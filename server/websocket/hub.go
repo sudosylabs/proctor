@@ -331,7 +331,7 @@ func (h *Hub) register(
 		shard.mu.RUnlock()
 		if state != nil && state.userID == principal.UserID.String() && state.sessionID == principal.SessionID.String() &&
 			time.Now().Before(state.expiresAt) && requestedSequence <= state.nextSequence &&
-			subscriptionsAuthorized(ctx, h.admission, invocation.New(principal, metadata), state.requiredSubscriptions()) {
+			state.authorized(ctx, h.admission, invocation.New(principal, metadata)) {
 			approved = state
 		}
 	}
@@ -517,7 +517,7 @@ func (h *Hub) UnbindExamAttemptConnection(connectionID model.AttemptConnectionID
 		shard.mu.RUnlock()
 	}
 	for _, connection := range connections {
-		connection.unbindExamAttemptConnection(connectionID)
+		connection.Unbind(examAttemptBindingKey, connectionID.String())
 		connection.release()
 	}
 }
@@ -565,7 +565,7 @@ func (h *Hub) publishWire(event *Event) {
 	}
 
 	for _, connection := range connections {
-		connection.enqueueEvent(event)
+		connection.enqueue(event, true)
 		connection.release()
 	}
 

@@ -50,8 +50,8 @@ type Conn struct {
 	send               chan outboundMessage
 	closeStarted       atomic.Bool
 	transportCloseOnce sync.Once
-	attemptClose       sync.Once
-	attempt            *examAttemptBinding
+	bindingClose       sync.Once
+	binding            *bindingSlot
 	// inbound is owned by the read pump; its shared budget is assigned at
 	// registration.
 	inbound inboundFrameGate
@@ -67,17 +67,6 @@ type Conn struct {
 	runCancel        context.CancelFunc
 	finalizeCancel   context.CancelFunc
 	shutdownDeadline time.Time
-}
-
-type examAttemptBinding struct {
-	access          attempt.CandidateConnectionAccess
-	attemptID       model.ExamAttemptID
-	sittingID       model.ExamSittingID
-	classID         model.ClassID
-	connectionID    model.AttemptConnectionID
-	participationID model.AttemptParticipationID
-	generation      int64
-	requestHash     [32]byte
 }
 
 func newConnectionRuntime(
@@ -148,7 +137,7 @@ func (c *Conn) run(ctx context.Context) {
 	cancel()
 	c.closeTransport()
 	pumps.Wait()
-	c.finalizeExamAttempt(ctx)
+	c.finalizeBinding(ctx)
 }
 
 // beginShutdown stops new connection work while retaining the shared deadline

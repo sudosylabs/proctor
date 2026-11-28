@@ -119,23 +119,23 @@ func TestHubUnbindExamAttemptConnectionClearsOnlyExactBindingAndKeepsSocketOpen(
 		require.NotNil(t, exact, "Hub did not register test connections")
 		require.NotNil(t, other, "Hub did not register test connections")
 		exactID, otherID := model.NewAttemptConnectionID(), model.NewAttemptConnectionID()
-		exactSubscription := bindRuntimeForUnbindTest(exact, exactID)
-		bindRuntimeForUnbindTest(other, otherID)
+		exactSubscription := bindRuntimeForUnbindTest(t, exact, exactID)
+		bindRuntimeForUnbindTest(t, other, otherID)
 
 		hub.UnbindExamAttemptConnection(exactID)
 
 		exact.mu.Lock()
-		exactBinding := exact.attempt
+		exactBinding := exact.binding
 		_, exactSubscribed := exact.subscriptions[exactSubscription.Key()]
 		exact.mu.Unlock()
 		other.mu.Lock()
-		otherBinding := other.attempt
+		otherBinding := other.binding
 		otherSubscribed := len(other.subscriptions) == 1
 		other.mu.Unlock()
 		require.Nil(t, exactBinding, "exact binding")
 		require.False(t, exactSubscribed, "exact binding")
 		require.NotNil(t, otherBinding, "exact binding")
-		require.Equal(t, otherID, otherBinding.connectionID, "exact binding")
+		require.Equal(t, otherID.String(), otherBinding.id, "exact binding")
 		require.True(t, otherSubscribed, "exact binding")
 		synctest.Wait()
 		require.False(t, exactPeer.ended(), "exact generic WebSocket was closed")
@@ -143,16 +143,14 @@ func TestHubUnbindExamAttemptConnectionClearsOnlyExactBindingAndKeepsSocketOpen(
 	})
 }
 
-func bindRuntimeForUnbindTest(runtime *Conn, connectionID model.AttemptConnectionID) Subscription {
-	runtime.mu.Lock()
-	defer runtime.mu.Unlock()
-	sittingID := model.NewExamSittingID()
-	runtime.attempt = &examAttemptBinding{attemptID: model.NewExamAttemptID(), sittingID: sittingID,
-		connectionID: connectionID, participationID: model.NewAttemptParticipationID(), generation: 1}
-	subscription := Subscription{Action: model.ActionExamSittingParticipate,
-		Resource: Resource{Type: model.ResourceExamSitting, ID: sittingID.String()}}
-	runtime.subscriptions[subscription.Key()] = subscription
-	return subscription
+func bindRuntimeForUnbindTest(t *testing.T, runtime *Conn, connectionID model.AttemptConnectionID) Subscription {
+	t.Helper()
+	binding := runtime.newAttemptBinding(examAttemptBindingData{
+		attemptID: model.NewExamAttemptID(), sittingID: model.NewExamSittingID(),
+		connectionID: connectionID, participationID: model.NewAttemptParticipationID(), generation: 1,
+	})
+	require.True(t, runtime.Bind(connectionID.String(), binding))
+	return binding.Pinned()[0]
 }
 
 func TestCloseCodeForRealtimeReason(t *testing.T) {

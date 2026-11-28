@@ -37,6 +37,7 @@ const (
 // Event is a wire event. Each connection stamps its own Sequence, which never
 // crosses the cluster transport.
 type Event struct {
+	binding   *bindingSlot
 	ID        string          `json:"id"`
 	Event     string          `json:"event"`
 	Sequence  int64           `json:"sequence"`

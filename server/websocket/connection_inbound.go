@@ -25,7 +25,6 @@ import (
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
 	"github.com/sudosylabs/proctor/server/app/invocation"
-	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -144,18 +143,16 @@ func (c *Conn) sessionPump(ctx context.Context) {
 func (c *Conn) subscriptionsStillAuthorized(ctx context.Context) bool {
 	c.mu.Lock()
 	subs := cloneSubscriptions(c.subscriptions)
-	binding := c.attempt
+	binding := c.binding
 	if binding != nil {
-		delete(subs, c.examAttemptSubscriptionLocked().Key())
+		for key := range binding.pinned {
+			delete(subs, key)
+		}
 	}
 	c.mu.Unlock()
 
-	if binding != nil {
-		current, err := c.attempts.RecheckCandidateConnection(ctx, binding.access)
-		if err != nil || current.ParticipationID != binding.participationID ||
-			current.Generation != binding.generation || current.SittingID != binding.sittingID {
-			return false
-		}
+	if binding != nil && !binding.Recheck(ctx) {
+		return false
 	}
 	return subscriptionsAuthorized(ctx, c.admission, invocation.New(c.principal, c.metadata), subs)
 }
@@ -164,11 +161,6 @@ func subscriptionsAuthorized(ctx context.Context, admission *app.RealtimeAdmissi
 	ctx, cancel := context.WithTimeout(ctx, sessionCheck)
 	defer cancel()
 	for _, sub := range subs {
-		// Participation belongs to a live Attempt Connection. A new socket
-		// must bind through exam_attempt.connect before receiving its events.
-		if sub.Action == model.ActionExamSittingParticipate {
-			return false
-		}
 		if err := admission.AuthorizeWebSocketSubscription(ctx, inv, sub.Action, sub.Resource.model()); err != nil {
 			return false
 		}
@@ -214,7 +206,13 @@ func (c *Conn) handleSubscribe(ctx context.Context, request *Request) {
 	}
 
 	c.mu.Lock()
-	_, existed := c.subscriptions[subscription.Key()]
+	key := subscription.Key()
+	if c.pinnedLocked(key) {
+		c.mu.Unlock()
+		c.enqueueError(request.Sequence, "authorization.request.invalid", websocketErrorSubscriptionFailed)
+		return
+	}
+	_, existed := c.subscriptions[key]
 	if !existed &&
 		len(c.subscriptions) >= maximumSubscriptions {
 		c.mu.Unlock()
@@ -226,7 +224,7 @@ func (c *Conn) handleSubscribe(ctx context.Context, request *Request) {
 		return
 	}
 
-	c.subscriptions[subscription.Key()] = subscription
+	c.subscriptions[key] = subscription
 	c.mu.Unlock()
 	if !existed && c.recorder != nil {
 		c.recorder.AddWebSocketSubscriptions(1)
@@ -245,7 +243,7 @@ func (c *Conn) handleUnsubscribe(_ context.Context, request *Request) {
 
 	c.mu.Lock()
 	_, existed := c.subscriptions[subscription.Key()]
-	if c.attempt == nil || subscription != c.examAttemptSubscriptionLocked() {
+	if !c.pinnedLocked(subscription.Key()) {
 		delete(c.subscriptions, subscription.Key())
 	} else {
 		existed = false
@@ -272,13 +270,10 @@ func (c *Conn) handleExamAttemptConnect(ctx context.Context, request Request) Re
 	}
 
 	requestHash := sha256.Sum256(canonicalRequest)
-	c.mu.Lock()
-	if c.attempt != nil && (c.attempt.sittingID != sittingID || c.attempt.requestHash != requestHash) {
-		c.mu.Unlock()
+	if binding := c.attemptBinding(); binding != nil && (binding.sittingID != sittingID || binding.requestHash != requestHash) {
 		return c.errorReply("exam.attempt.already_connected", websocketErrorAttemptAlreadyConnected)
 	}
 
-	c.mu.Unlock()
 	attempts := c.attempts
 	if attempts == nil {
 		return c.errorReply("exam.attempt.unavailable", websocketErrorAttemptConnectionFailed)
@@ -315,7 +310,7 @@ func (c *Conn) handleExamAttemptConnect(ctx context.Context, request Request) Re
 		return c.errorReply("exam.attempt.unavailable", websocketErrorAttemptConnectionFailed)
 	}
 
-	binding := &examAttemptBinding{
+	binding := c.newAttemptBinding(examAttemptBindingData{
 		access:          result.Access,
 		attemptID:       result.Attempt.ID,
 		sittingID:       sittingID,
@@ -324,21 +319,12 @@ func (c *Conn) handleExamAttemptConnect(ctx context.Context, request Request) Re
 		participationID: result.Participation.ID,
 		generation:      result.Participation.Generation,
 		requestHash:     requestHash,
-	}
-	subscription := Subscription{Action: model.ActionExamSittingParticipate,
-		Resource: Resource{Type: model.ResourceExamSitting, ID: sittingID.String()}}
-	c.mu.Lock()
-	if c.attempt != nil && *c.attempt != *binding {
-		c.mu.Unlock()
-		return c.errorReply("exam.attempt.already_connected", websocketErrorAttemptAlreadyConnected)
-	}
-
-	_, subscriptionExisted := c.subscriptions[subscription.Key()]
-	c.attempt = binding
-	c.subscriptions[subscription.Key()] = subscription
-	c.mu.Unlock()
-	if !subscriptionExisted && c.recorder != nil {
-		c.recorder.AddWebSocketSubscriptions(1)
+	})
+	if !c.Bind(binding.connectionID.String(), binding) {
+		current := c.attemptBinding()
+		if current == nil || current.examAttemptBindingData != binding.examAttemptBindingData {
+			return c.errorReply("exam.attempt.already_connected", websocketErrorAttemptAlreadyConnected)
+		}
 	}
 
 	encoded, err := json.Marshal(examAttemptConnectResponse{
@@ -370,14 +356,10 @@ func (c *Conn) handleExamAttemptBrowserStart(ctx context.Context, request Reques
 		return c.errorReply("websocket.request.invalid", websocketErrorBrowserActivityInvalid)
 	}
 
-	c.mu.Lock()
-	if c.attempt == nil || decoded.Generation != c.attempt.generation || decoded.ParticipationID != c.attempt.participationID.String() {
-		c.mu.Unlock()
+	binding := c.attemptBinding()
+	if binding == nil || decoded.Generation != binding.generation || decoded.ParticipationID != binding.participationID.String() {
 		return c.errorReply("exam.attempt.connection_closed", websocketErrorAttemptConnectionInactive)
 	}
-
-	binding := *c.attempt
-	c.mu.Unlock()
 	attempts := c.attempts
 	if attempts == nil {
 		return c.errorReply("exam.attempt.unavailable", websocketErrorBrowserActivityFailed)
@@ -429,14 +411,10 @@ func (c *Conn) handleExamAttemptBrowserAppend(ctx context.Context, request Reque
 		return c.errorReply("websocket.request.invalid", websocketErrorBrowserActivityInvalid)
 	}
 
-	c.mu.Lock()
-	if c.attempt == nil || decoded.Generation != c.attempt.generation || decoded.ParticipationID != c.attempt.participationID.String() {
-		c.mu.Unlock()
+	binding := c.attemptBinding()
+	if binding == nil || decoded.Generation != binding.generation || decoded.ParticipationID != binding.participationID.String() {
 		return c.errorReply("exam.attempt.connection_closed", websocketErrorAttemptConnectionInactive)
 	}
-
-	binding := *c.attempt
-	c.mu.Unlock()
 	attempts := c.attempts
 	if attempts == nil {
 		return c.errorReply("exam.attempt.unavailable", websocketErrorBrowserActivityFailed)
@@ -500,14 +478,10 @@ func (c *Conn) handleExamAttemptRenew(ctx context.Context, request Request) Repl
 		return c.errorReply("websocket.request.invalid", websocketErrorAttemptRenewalRequestInvalid)
 	}
 
-	c.mu.Lock()
-	if c.attempt == nil || decoded.Generation != c.attempt.generation {
-		c.mu.Unlock()
+	binding := c.attemptBinding()
+	if binding == nil || decoded.Generation != binding.generation {
 		return c.errorReply("exam.attempt.connection_closed", websocketErrorAttemptConnectionInactive)
 	}
-
-	binding := *c.attempt
-	c.mu.Unlock()
 	attempts := c.attempts
 	if attempts == nil {
 		return c.errorReply("exam.attempt.unavailable", websocketErrorAttemptRenewalFailed)
@@ -562,14 +536,10 @@ func (c *Conn) handleExamAttemptFocusLoss(ctx context.Context, request Request) 
 		return c.errorReply("websocket.request.invalid", websocketErrorFocusLossSignalInvalid)
 	}
 
-	c.mu.Lock()
-	if c.attempt == nil || decoded.Generation != c.attempt.generation {
-		c.mu.Unlock()
+	binding := c.attemptBinding()
+	if binding == nil || decoded.Generation != binding.generation {
 		return c.errorReply("exam.attempt.connection_closed", websocketErrorAttemptConnectionInactive)
 	}
-
-	binding := *c.attempt
-	c.mu.Unlock()
 	attempts := c.attempts
 	if attempts == nil {
 		return c.errorReply("exam.attempt.unavailable", websocketErrorFocusLossFailed)
@@ -622,89 +592,10 @@ func (c *Conn) handleExamAttemptFocusLoss(ctx context.Context, request Request) 
 	}
 
 	if result.ConnectionClosed || result.SuspensionCreated {
-		c.mu.Lock()
-		removedSubscription := false
-		if c.attempt != nil && *c.attempt == binding {
-			key := c.examAttemptSubscriptionLocked().Key()
-			_, removedSubscription = c.subscriptions[key]
-			delete(c.subscriptions, key)
-			c.attempt = nil
-		}
-
-		c.mu.Unlock()
-		if removedSubscription && c.recorder != nil {
-			c.recorder.AddWebSocketSubscriptions(-1)
-		}
+		c.Unbind(binding.Key(), binding.connectionID.String())
 	}
 
 	return Reply{Data: encoded}
-}
-
-func (c *Conn) examAttemptSubscriptionLocked() Subscription {
-	if c.attempt == nil {
-		return Subscription{}
-	}
-	return Subscription{Action: model.ActionExamSittingParticipate,
-		Resource: Resource{Type: model.ResourceExamSitting, ID: c.attempt.sittingID.String()}}
-}
-
-func (c *Conn) unbindExamAttemptConnection(connectionID model.AttemptConnectionID) bool {
-	c.mu.Lock()
-	if c.attempt == nil || c.attempt.connectionID != connectionID {
-		c.mu.Unlock()
-		return false
-	}
-	key := c.examAttemptSubscriptionLocked().Key()
-	_, removedSubscription := c.subscriptions[key]
-	delete(c.subscriptions, key)
-	c.attempt = nil
-	c.mu.Unlock()
-	if removedSubscription && c.recorder != nil {
-		c.recorder.AddWebSocketSubscriptions(-1)
-	}
-	return true
-}
-
-func (c *Conn) finalizeExamAttempt(ctx context.Context) {
-	c.attemptClose.Do(func() {
-		c.mu.Lock()
-		binding := c.attempt
-		removedSubscription := false
-		if binding != nil {
-			key := c.examAttemptSubscriptionLocked().Key()
-			_, removedSubscription = c.subscriptions[key]
-			delete(c.subscriptions, key)
-			c.attempt = nil
-		}
-
-		c.mu.Unlock()
-		if removedSubscription && c.recorder != nil {
-			c.recorder.AddWebSocketSubscriptions(-1)
-		}
-		if binding == nil {
-			return
-		}
-
-		attempts := c.attempts
-		if attempts == nil {
-			return
-		}
-
-		closeCtx, cancel := c.finalizationContext(ctx)
-		defer cancel()
-		metadata := c.metadata
-		metadata.RequestID = c.id + ":attempt-close"
-		_, err := attempts.CloseExamAttemptConnection(closeCtx, invocation.New(c.principal, metadata), attempt.CloseConnectionCommand{
-			AttemptID:    binding.attemptID,
-			SittingID:    binding.sittingID,
-			ClassID:      binding.classID,
-			ConnectionID: binding.connectionID,
-			Reason:       model.AttemptConnectionCloseTransport,
-		})
-		if err != nil && c.logger != nil {
-			c.logger.WarnContext(closeCtx, "Exam Attempt connection close failed", logging.Err(err))
-		}
-	})
 }
 
 func (c *Conn) hasSubscription(
@@ -722,14 +613,10 @@ func (c *Conn) handleExamAttemptSecurityUpdate(ctx context.Context, request Requ
 		return c.errorReply("websocket.request.invalid", websocketErrorAttemptRenewalRequestInvalid)
 	}
 
-	c.mu.Lock()
-	if c.attempt == nil || decoded.Generation != c.attempt.generation {
-		c.mu.Unlock()
+	binding := c.attemptBinding()
+	if binding == nil || decoded.Generation != binding.generation {
 		return c.errorReply("exam.attempt.connection_closed", websocketErrorAttemptConnectionInactive)
 	}
-
-	binding := *c.attempt
-	c.mu.Unlock()
 	attempts := c.attempts
 	if attempts == nil {
 		return c.errorReply("exam.attempt.unavailable", websocketErrorAttemptRenewalFailed)

@@ -12,8 +12,11 @@
 package websocket
 
 import (
+	"context"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app"
+	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 )
 
@@ -30,12 +33,31 @@ type replayState struct {
 func (s *replayState) requiredSubscriptions() map[string]Subscription {
 	checks := cloneSubscriptions(s.subscriptions)
 	for _, event := range s.history {
-		if event.Action != "" {
+		if event.Action != "" && event.binding == nil {
 			sub := Subscription{Action: event.Action, Resource: event.Resource}
 			checks[sub.Key()] = sub
 		}
 	}
 	return checks
+}
+
+func (s *replayState) authorized(ctx context.Context, admission *app.RealtimeAdmission, inv invocation.Invocation) bool {
+	ctx, cancel := context.WithTimeout(ctx, sessionCheck)
+	defer cancel()
+	checked := make(map[*bindingSlot]struct{})
+	for _, event := range s.history {
+		binding := event.binding
+		if binding == nil {
+			continue
+		}
+		if _, ok := checked[binding]; !ok {
+			if !binding.Recheck(ctx) {
+				return false
+			}
+			checked[binding] = struct{}{}
+		}
+	}
+	return subscriptionsAuthorized(ctx, admission, inv, s.requiredSubscriptions())
 }
 
 // connectionSnapshot is immutable once a stopped connection hands it to the

@@ -333,8 +333,8 @@ func TestConnectionRuntimeConnectsExamAttemptAndOwnsCandidateSubscription(t *tes
 
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	runtime.finalizeExamAttempt(canceled)
-	runtime.finalizeExamAttempt(context.Background())
+	runtime.finalizeBinding(canceled)
+	runtime.finalizeBinding(context.Background())
 	require.False(t, runtime.hasSubscription(candidate), "candidate subscription survived transport finalization")
 	closed := f.store.log()
 	require.Len(t, closed.closes, 1)
@@ -656,7 +656,7 @@ func TestConnectionRuntimeSubmitsBoundFocusLossAndClearsPolicySuspendedBinding(t
 	require.NotNil(t, rejected.Error)
 	require.Equal(t, "exam.attempt.connection_closed", rejected.Error.Code)
 	runtime.mu.Lock()
-	binding, subscriptions := runtime.attempt, len(runtime.subscriptions)
+	binding, subscriptions := runtime.binding, len(runtime.subscriptions)
 	runtime.mu.Unlock()
 	reached := f.store.log()
 	require.Empty(t, reached.renewals, "post-suspension renewals")
@@ -952,15 +952,15 @@ func TestConnectionRuntimeAppendBackpressurePreservesRenewalAndCancelsWorker(t *
 
 func TestControlRateRefusalHasRetryAdviceWithoutClosingBinding(t *testing.T) {
 	runtime, _ := newInboundRuntime(t, newAdmissionWorld(t, admissionOptions{}), nil)
-	binding := &examAttemptBinding{attemptID: model.NewExamAttemptID()}
-	runtime.attempt = binding
+	binding := runtime.newAttemptBinding(examAttemptBindingData{attemptID: model.NewExamAttemptID(), sittingID: model.NewExamSittingID()})
+	require.True(t, runtime.Bind(model.NewID(), binding))
 	runtime.enqueueError(77, "exam.delivery.control_rate_limited", websocketErrorAttemptRenewalFailed)
 	response := nextInboundResponse(t, runtime)
 	require.Equal(t, int64(77), response.Sequence, "control retry refusal changed authority or lost retry advice")
 	require.NotNil(t, response.Error, "control retry refusal changed authority or lost retry advice")
 	require.Equal(t, 1, response.Error.RetryAfterSeconds, "control retry refusal changed authority or lost retry advice")
 	require.Nil(t, response.Error.Delivery, "control retry refusal changed authority or lost retry advice")
-	require.Same(t, binding, runtime.attempt, "control retry refusal changed authority or lost retry advice")
+	require.Same(t, binding, runtime.Binding(), "control retry refusal changed authority or lost retry advice")
 }
 
 func TestPeriodicValidationClosesUnauthorizedSubscription(t *testing.T) {

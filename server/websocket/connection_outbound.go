@@ -98,7 +98,22 @@ func (c *Conn) enqueueHello(resumed, resyncRequired bool) {
 }
 
 func (c *Conn) enqueueEvent(event *Event) {
+	c.enqueue(event, false)
+}
+
+func (c *Conn) enqueue(event *Event, requireSubscription bool) {
 	c.mu.Lock()
+	var binding *bindingSlot
+	if event.Action != "" {
+		key := (Subscription{Action: event.Action, Resource: event.Resource}).Key()
+		if _, subscribed := c.subscriptions[key]; requireSubscription && !subscribed {
+			c.mu.Unlock()
+			return
+		}
+		if c.pinnedLocked(key) {
+			binding = c.binding
+		}
+	}
 	for _, sent := range c.history {
 		if sent.ID == event.ID {
 			c.mu.Unlock()
@@ -108,6 +123,7 @@ func (c *Conn) enqueueEvent(event *Event) {
 	c.nextSequence++
 	candidate := event.Clone()
 	candidate.Sequence = c.nextSequence
+	candidate.binding = binding
 	c.history = append(c.history, candidate.Clone())
 	if len(c.history) > replayQueueSize {
 		c.history = append([]*Event(nil), c.history[len(c.history)-replayQueueSize:]...)

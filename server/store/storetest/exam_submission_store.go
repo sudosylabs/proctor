@@ -126,10 +126,16 @@ func TestExamSubmissionStore(t *testing.T, ss store.Store, submissions store.Exa
 	writtenCursor := written.Changes[0].Cursor
 
 	access := store.ExamSubmissionSealAccess{
-		AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
-		Generation: connected.Participation.Generation, ConnectionID: connected.Connection.ID,
-		CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
-		ContinuityCredentialHash: credentialHash, ExpectedWorkspaceCursor: writtenCursor,
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                connected.Attempt.ID,
+			ParticipationID:          connected.Participation.ID,
+			Generation:               connected.Participation.Generation,
+			ConnectionID:             connected.Connection.ID,
+			CandidateUserID:          fixture.candidate.ID,
+			SessionID:                fixture.session.ID,
+			ContinuityCredentialHash: credentialHash,
+		},
+		ExpectedWorkspaceCursor:   writtenCursor,
 		ExpectedCurrentRevisionID: fixture.sitting.ExamRevisionID,
 	}
 	target, err := submissions.ResolveSealTarget(ctx, access)
@@ -1164,11 +1170,19 @@ func testExamSubmissionHistoricalIntegrityGap(t *testing.T, ctx context.Context,
 	require.NoError(t, err)
 	require.Equal(t, connected.Attempt.ID, reconnected.Attempt.ID)
 	require.Equal(t, connected.Participation.Generation+1, reconnected.Participation.Generation)
-	access := store.ExamSubmissionSealAccess{AttemptID: reconnected.Attempt.ID,
-		ParticipationID: reconnected.Participation.ID, Generation: reconnected.Participation.Generation,
-		ConnectionID: reconnected.Connection.ID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
-		ContinuityCredentialHash: secondCredentialHash, ExpectedWorkspaceCursor: reconnected.Workspace.Cursor,
-		ExpectedCurrentRevisionID: fixture.sitting.ExamRevisionID, FinalFocusLossSequence: 2,
+	access := store.ExamSubmissionSealAccess{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                reconnected.Attempt.ID,
+			ParticipationID:          reconnected.Participation.ID,
+			Generation:               reconnected.Participation.Generation,
+			ConnectionID:             reconnected.Connection.ID,
+			CandidateUserID:          fixture.candidate.ID,
+			SessionID:                fixture.session.ID,
+			ContinuityCredentialHash: secondCredentialHash,
+		},
+		ExpectedWorkspaceCursor:   reconnected.Workspace.Cursor,
+		ExpectedCurrentRevisionID: fixture.sitting.ExamRevisionID,
+		FinalFocusLossSequence:    2,
 	}
 	input := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: access,
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
@@ -1420,10 +1434,18 @@ func testConcurrentExamSubmission(t *testing.T, ctx context.Context, ss store.St
 func submissionAccess(access store.ExamAttemptFocusLossAccess, currentRevisionID model.ExamRevisionID,
 	workspaceCursor, finalFocusLossSequence int64,
 ) store.ExamSubmissionSealAccess {
-	return store.ExamSubmissionSealAccess{AttemptID: access.AttemptID, ParticipationID: access.ParticipationID,
-		Generation: access.Generation, ConnectionID: access.ConnectionID, CandidateUserID: access.CandidateUserID,
-		SessionID: access.SessionID, ContinuityCredentialHash: access.ContinuityCredentialHash,
-		ExpectedCurrentRevisionID: currentRevisionID, ExpectedWorkspaceCursor: workspaceCursor,
-		FinalFocusLossSequence: finalFocusLossSequence,
+	return store.ExamSubmissionSealAccess{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                access.AttemptID,
+			ParticipationID:          access.ParticipationID,
+			Generation:               access.Generation,
+			ConnectionID:             access.ConnectionID,
+			CandidateUserID:          access.CandidateUserID,
+			SessionID:                access.SessionID,
+			ContinuityCredentialHash: access.ContinuityCredentialHash,
+		},
+		ExpectedCurrentRevisionID: currentRevisionID,
+		ExpectedWorkspaceCursor:   workspaceCursor,
+		FinalFocusLossSequence:    finalFocusLossSequence,
 	}
 }

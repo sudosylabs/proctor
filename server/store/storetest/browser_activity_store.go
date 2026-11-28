@@ -215,11 +215,18 @@ func testBrowserActivityLifecycle(t *testing.T, ss store.Store, refill DeliveryR
 		SourceSessionID: replacementID, Events: replacementEvents,
 	})
 	require.NoError(t, err)
-	sealAccess := store.ExamSubmissionSealAccess{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
-		Generation: connected.Participation.Generation, ConnectionID: connected.Connection.ID,
-		CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
-		ContinuityCredentialHash: access.ContinuityCredentialHash, ExpectedCurrentRevisionID: fixture.revisionID,
-		ExpectedWorkspaceCursor: connected.Workspace.Cursor,
+	sealAccess := store.ExamSubmissionSealAccess{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                connected.Attempt.ID,
+			ParticipationID:          connected.Participation.ID,
+			Generation:               connected.Participation.Generation,
+			ConnectionID:             connected.Connection.ID,
+			CandidateUserID:          fixture.candidate.ID,
+			SessionID:                fixture.session.ID,
+			ContinuityCredentialHash: access.ContinuityCredentialHash,
+		},
+		ExpectedCurrentRevisionID: fixture.revisionID,
+		ExpectedWorkspaceCursor:   connected.Workspace.Cursor,
 	}
 	seal := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: sealAccess,
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
@@ -255,7 +262,19 @@ func testCompleteBrowserActivitySubmission(t *testing.T, ss store.Store) {
 		Events: []model.BrowserActivityEvent{browserActivityEvent(1, model.BrowserActivityOpened, fixture.revisionID)}})
 	require.NoError(t, err)
 
-	sealAccess := store.ExamSubmissionSealAccess{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, ConnectionID: connected.Connection.ID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID, ContinuityCredentialHash: access.ContinuityCredentialHash, ExpectedCurrentRevisionID: fixture.revisionID, ExpectedWorkspaceCursor: connected.Workspace.Cursor}
+	sealAccess := store.ExamSubmissionSealAccess{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                connected.Attempt.ID,
+			ParticipationID:          connected.Participation.ID,
+			Generation:               connected.Participation.Generation,
+			ConnectionID:             connected.Connection.ID,
+			CandidateUserID:          fixture.candidate.ID,
+			SessionID:                fixture.session.ID,
+			ContinuityCredentialHash: access.ContinuityCredentialHash,
+		},
+		ExpectedCurrentRevisionID: fixture.revisionID,
+		ExpectedWorkspaceCursor:   connected.Workspace.Cursor,
+	}
 	input := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: sealAccess, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 	attachSubmissionReceipt(t, ctx, ss, fixture.candidate, input)
 	sealed, err := ss.ExamSubmission().Seal(ctx, input, examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "browser-complete-submit", "browser-complete-submit"))

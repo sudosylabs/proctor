@@ -104,10 +104,19 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 	}
 	nativeInput := appendRetirementNativeCondition(t, ctx, ss, f, connected, access)
 	seal := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: store.ExamSubmissionSealAccess{
-		AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation,
-		ConnectionID: connected.Connection.ID, CandidateUserID: f.candidate.ID, SessionID: f.session.ID,
-		ContinuityCredentialHash: access.ContinuityCredentialHash, ExpectedCurrentRevisionID: f.revisionID,
-		ExpectedWorkspaceCursor: connected.Workspace.Cursor, FinalFocusLossSequence: 2},
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                connected.Attempt.ID,
+			ParticipationID:          connected.Participation.ID,
+			Generation:               connected.Participation.Generation,
+			ConnectionID:             connected.Connection.ID,
+			CandidateUserID:          f.candidate.ID,
+			SessionID:                f.session.ID,
+			ContinuityCredentialHash: access.ContinuityCredentialHash,
+		},
+		ExpectedCurrentRevisionID: f.revisionID,
+		ExpectedWorkspaceCursor:   connected.Workspace.Cursor,
+		FinalFocusLossSequence:    2,
+	},
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: model.NowUTC()}
 	usageStore := ss.AttemptEnvironment()
 	firstUse := model.NowUTC().Add(-2 * time.Second)

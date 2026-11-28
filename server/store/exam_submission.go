@@ -32,13 +32,7 @@ const (
 // Changes by the execution environment after it are accepted and sealed, so
 // the submission's cursor may be later than the expected one.
 type ExamSubmissionSealAccess struct {
-	AttemptID                 model.ExamAttemptID
-	ParticipationID           model.AttemptParticipationID
-	Generation                int64
-	ConnectionID              model.AttemptConnectionID
-	CandidateUserID           model.UserID
-	SessionID                 model.SessionID
-	ContinuityCredentialHash  string
+	CandidateAttemptProof
 	ExpectedCurrentRevisionID model.ExamRevisionID
 	ExpectedWorkspaceCursor   int64
 	FinalFocusLossSequence    int64

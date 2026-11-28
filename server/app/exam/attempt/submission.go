@@ -312,13 +312,7 @@ func (s *Service) SubmitExamAttempt(
 	}
 
 	sealAccess := store.ExamSubmissionSealAccess{
-		AttemptID:                 workspaceAccess.AttemptID,
-		ParticipationID:           workspaceAccess.ParticipationID,
-		Generation:                workspaceAccess.Generation,
-		ConnectionID:              workspaceAccess.ConnectionID,
-		CandidateUserID:           workspaceAccess.CandidateUserID,
-		SessionID:                 workspaceAccess.SessionID,
-		ContinuityCredentialHash:  workspaceAccess.ContinuityCredentialHash,
+		CandidateAttemptProof:     store.CandidateAttemptProof(workspaceAccess),
 		ExpectedCurrentRevisionID: command.ExpectedCurrentRevisionID,
 		ExpectedWorkspaceCursor:   command.ExpectedWorkspaceCursor,
 		FinalFocusLossSequence:    command.FinalFocusLossSequence,

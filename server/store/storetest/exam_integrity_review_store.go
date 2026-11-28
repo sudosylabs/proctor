@@ -613,10 +613,15 @@ func newIntegrityReviewFixtureWithFinalSequence(t *testing.T, ctx context.Contex
 	require.True(t, flagged.FlagCreated)
 	require.True(t, flagged.ThresholdCrossed)
 	sealAccess := store.ExamSubmissionSealAccess{
-		AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
-		Generation: connected.Participation.Generation, ConnectionID: connected.Connection.ID,
-		CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
-		ContinuityCredentialHash:  access.ContinuityCredentialHash,
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                connected.Attempt.ID,
+			ParticipationID:          connected.Participation.ID,
+			Generation:               connected.Participation.Generation,
+			ConnectionID:             connected.Connection.ID,
+			CandidateUserID:          fixture.candidate.ID,
+			SessionID:                fixture.session.ID,
+			ContinuityCredentialHash: access.ContinuityCredentialHash,
+		},
 		ExpectedCurrentRevisionID: fixture.sitting.ExamRevisionID,
 		ExpectedWorkspaceCursor:   connected.Workspace.Cursor,
 		FinalFocusLossSequence:    finalSequence,

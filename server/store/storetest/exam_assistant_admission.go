@@ -96,11 +96,19 @@ func testAssistantAdmissionStore(t *testing.T, ss store.Store, level model.Assis
 			current, readErr := ss.ExamAttemptWorkspace().List(ctx, store.CandidateWorkspaceListOptions{Access: store.CandidateAttemptProof{AttemptID: connect.AttemptID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID, DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, ConnectionID: connect.ConnectionID, ContinuityCredentialHash: connect.ContinuityCredentialHash}, ExpectedCursor: -1, Limit: 1})
 			require.NoError(t, readErr)
 
-			access := store.ExamSubmissionSealAccess{AttemptID: connect.AttemptID, ParticipationID: connect.ParticipationID,
-				Generation:   result.Participation.Generation,
-				ConnectionID: connect.ConnectionID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
-				ContinuityCredentialHash: connect.ContinuityCredentialHash,
-				ExpectedWorkspaceCursor:  current.Cursor, ExpectedCurrentRevisionID: fixture.sitting.ExamRevisionID}
+			access := store.ExamSubmissionSealAccess{
+				CandidateAttemptProof: store.CandidateAttemptProof{
+					AttemptID:                connect.AttemptID,
+					ParticipationID:          connect.ParticipationID,
+					Generation:               result.Participation.Generation,
+					ConnectionID:             connect.ConnectionID,
+					CandidateUserID:          fixture.candidate.ID,
+					SessionID:                fixture.session.ID,
+					ContinuityCredentialHash: connect.ContinuityCredentialHash,
+				},
+				ExpectedWorkspaceCursor:   current.Cursor,
+				ExpectedCurrentRevisionID: fixture.sitting.ExamRevisionID,
+			}
 			seal := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(),
 				Access: access, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 			attachSubmissionReceipt(t, ctx, ss, fixture.candidate, seal)

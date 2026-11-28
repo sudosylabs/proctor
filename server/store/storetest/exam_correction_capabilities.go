@@ -104,10 +104,18 @@ func testCorrectionCapabilityGates(t *testing.T, ss store.Store) {
 				require.NoError(t, err)
 			}
 			seal := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: store.ExamSubmissionSealAccess{
-				AttemptID: access.AttemptID, CandidateUserID: access.CandidateUserID, SessionID: access.SessionID,
-				ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation,
-				ConnectionID: access.ConnectionID, ContinuityCredentialHash: access.ContinuityCredentialHash,
-				ExpectedCurrentRevisionID: corrected.Revision.ID, ExpectedWorkspaceCursor: cursor},
+				CandidateAttemptProof: store.CandidateAttemptProof{
+					AttemptID:                access.AttemptID,
+					CandidateUserID:          access.CandidateUserID,
+					SessionID:                access.SessionID,
+					ParticipationID:          connected.Participation.ID,
+					Generation:               connected.Participation.Generation,
+					ConnectionID:             access.ConnectionID,
+					ContinuityCredentialHash: access.ContinuityCredentialHash,
+				},
+				ExpectedCurrentRevisionID: corrected.Revision.ID,
+				ExpectedWorkspaceCursor:   cursor,
+			},
 				AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 			attachSubmissionReceipt(t, ctx, ss, fixture.candidate, seal)
 			_, err = ss.ExamSubmission().Seal(ctx, seal, examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "correction-submit", "correction-submit"))

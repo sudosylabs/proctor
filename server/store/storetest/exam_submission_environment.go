@@ -20,10 +20,19 @@ import (
 
 // editorSealAccess is the voluntary seal access of the editor's connection.
 func editorSealAccess(editor store.ExamAttemptWorkspaceEditorAccess, revisionID model.ExamRevisionID, cursor int64) store.ExamSubmissionSealAccess {
-	return store.ExamSubmissionSealAccess{AttemptID: editor.AttemptID, ParticipationID: editor.ParticipationID,
-		Generation: editor.Generation, ConnectionID: editor.ConnectionID, CandidateUserID: editor.CandidateUserID,
-		SessionID: editor.SessionID, ContinuityCredentialHash: editor.ContinuityCredentialHash,
-		ExpectedCurrentRevisionID: revisionID, ExpectedWorkspaceCursor: cursor}
+	return store.ExamSubmissionSealAccess{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                editor.AttemptID,
+			ParticipationID:          editor.ParticipationID,
+			Generation:               editor.Generation,
+			ConnectionID:             editor.ConnectionID,
+			CandidateUserID:          editor.CandidateUserID,
+			SessionID:                editor.SessionID,
+			ContinuityCredentialHash: editor.ContinuityCredentialHash,
+		},
+		ExpectedCurrentRevisionID: revisionID,
+		ExpectedWorkspaceCursor:   cursor,
+	}
 }
 
 // testEnvironmentChangesBeforeTheSeal checks that a voluntary seal's

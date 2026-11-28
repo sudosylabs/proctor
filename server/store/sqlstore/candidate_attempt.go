@@ -65,37 +65,59 @@ func (r candidateAttemptRow) hasCurrentSession(now time.Time) bool {
 	return !r.SessionArchivedAt.Valid && !r.SessionRevokedAt.Valid && now.Before(r.SessionIdleExpiry) && now.Before(r.SessionExpiry)
 }
 
+type candidateAttemptProjection interface {
+	candidateAttemptData() *candidateAttemptRow
+}
+
+func (r *candidateAttemptRow) candidateAttemptData() *candidateAttemptRow { return r }
+
 type candidateAttemptLockOptions uint8
 
 const (
 	candidateAttemptWorkspaceWrite candidateAttemptLockOptions = iota + 1
 	candidateAttemptRead
+	candidateAttemptSubmission
 )
 
 // lockCandidateAttempt locks the rows that prove control of an Attempt. For
 // a workspace write, lock the candidate User and period enrollment first,
 // then the Attempt, Participation, Connection and Workspace with shared
 // locks on the authority rows. Check membership at database time after
-// those locks. Readers share-lock the attempt, sitting, participation,
+// those locks. Submission uses those same write locks, then takes the
+// membership history and integrity tail locks before reading database time.
+// Readers share-lock the attempt, sitting, participation,
 // connection, session and user together. The caller owns capability-specific
 // state and error checks.
 func lockCandidateAttempt(
 	ctx context.Context, tx *sqlxTxWrapper, proof store.CandidateAttemptProof, opts candidateAttemptLockOptions,
+	projection candidateAttemptProjection,
 ) (candidateAttemptRow, time.Time, error) {
 	var query, resource string
+	registeredDesktop := true
 	switch opts {
 	case candidateAttemptWorkspaceWrite:
 		query, resource = candidateAttemptWorkspaceSelect, "attempt_workspace_access"
-		if err := lockCandidateAttemptEnrollmentFence(ctx, tx, proof.AttemptID, proof.CandidateUserID); err != nil {
+		if err := lockCandidateAttemptEnrollmentFence(ctx, tx, proof.AttemptID, proof.CandidateUserID, resource); err != nil {
 			return candidateAttemptRow{}, time.Time{}, err
 		}
 	case candidateAttemptRead:
 		query, resource = candidateAttemptReadSelect, "exam_attempt_access"
+	case candidateAttemptSubmission:
+		query, resource = candidateAttemptSubmissionSelect, "exam_submission_access"
+		// The seal checks the causal connection and Session on replays, too.
+		// The candidate entry point has already verified the registered Desktop.
+		registeredDesktop = false
+		if err := lockCandidateAttemptEnrollmentFence(ctx, tx, proof.AttemptID, proof.CandidateUserID, resource); err != nil {
+			return candidateAttemptRow{}, time.Time{}, err
+		}
 	default:
 		return candidateAttemptRow{}, time.Time{}, store.NewErrInvalidInput("candidate_attempt", "lock_options", nil)
 	}
-	row, err := selectCandidateAttempt(ctx, tx, proof, query, resource)
-	if err != nil {
+	if projection == nil {
+		projection = &candidateAttemptRow{}
+	}
+	row, err := selectCandidateAttempt(ctx, tx, proof, query, resource, projection, registeredDesktop)
+	if err != nil || opts == candidateAttemptSubmission {
 		return row, time.Time{}, err
 	}
 	if opts == candidateAttemptWorkspaceWrite {
@@ -114,7 +136,7 @@ func lockCandidateGuard(ctx context.Context, tx *sqlxTxWrapper, proof store.Cand
 	if !proof.ValidConnection() {
 		return candidateAttemptGuard{}, store.NewErrInvalidInput("exam_attempt", "candidate_access", nil)
 	}
-	row, now, err := lockCandidateAttempt(ctx, tx, proof, candidateAttemptRead)
+	row, now, err := lockCandidateAttempt(ctx, tx, proof, candidateAttemptRead, nil)
 	if err != nil {
 		return candidateAttemptGuard{}, err
 	}
@@ -135,7 +157,8 @@ func readCandidateGuard(ctx context.Context, db sqlxExecutor, proof store.Candid
 	if !proof.ValidConnection() {
 		return candidateAttemptGuard{}, store.NewErrInvalidInput("exam_attempt", "candidate_access", nil)
 	}
-	row, err := selectCandidateAttempt(ctx, db, proof, candidateAttemptSnapshotSelect, "exam_attempt_access", proof.ContinuityCredentialHash)
+	row, err := selectCandidateAttempt(ctx, db, proof, candidateAttemptSnapshotSelect, "exam_attempt_access",
+		&candidateAttemptRow{}, true, proof.ContinuityCredentialHash)
 	return row.candidateAttemptGuard, err
 }
 
@@ -187,10 +210,11 @@ const candidateAttemptAcademicJoins = `
 		JOIN academic_periods ap ON ap.id = cl.academic_period_id
 			AND ap.institution_id = au.institution_id`
 
-const candidateAttemptWorkspaceSelect = `SELECT ` + candidateAttemptColumns + `, w.id AS workspace_id,
-			cl.archived_at AS class_archived_at,
+const candidateAttemptAcademicColumns = `, cl.archived_at AS class_archived_at,
 			pl.archived_at AS level_archived_at, pr.archived_at AS programme_archived_at,
-			au.archived_at AS unit_archived_at, ap.archived_at AS period_archived_at
+			au.archived_at AS unit_archived_at, ap.archived_at AS period_archived_at`
+
+const candidateAttemptWorkspaceSelect = `SELECT ` + candidateAttemptColumns + candidateAttemptAcademicColumns + `, w.id AS workspace_id
 		FROM exam_attempts a
 		JOIN exam_attempt_workspaces w ON w.exam_attempt_id = a.id` + candidateAttemptJoins + candidateAttemptAcademicJoins + candidateAttemptWhere + `
 		FOR UPDATE OF a, p, c, w
@@ -221,6 +245,7 @@ func lockCandidateAttemptEnrollmentFence(
 	tx *sqlxTxWrapper,
 	attemptID model.ExamAttemptID,
 	candidateID model.UserID,
+	resource string,
 ) error {
 	var periodID string
 	if err := tx.Get(
@@ -237,9 +262,9 @@ func lockCandidateAttemptEnrollmentFence(
 		candidateID.String(),
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return store.NewErrNotFound("attempt_workspace_access", attemptID.String())
+			return store.NewErrNotFound(resource, attemptID.String())
 		}
-		return fmt.Errorf("resolve Attempt Workspace enrollment fence: %w", err)
+		return fmt.Errorf("resolve candidate Attempt enrollment fence: %w", err)
 	}
 
 	if err := lockCandidateUser(ctx, tx, candidateID.String()); err != nil {
@@ -250,15 +275,17 @@ func lockCandidateAttemptEnrollmentFence(
 }
 
 func selectCandidateAttempt(
-	ctx context.Context, db sqlxExecutor, proof store.CandidateAttemptProof, query, resource string, extra ...any,
+	ctx context.Context, db sqlxExecutor, proof store.CandidateAttemptProof, query, resource string,
+	projection candidateAttemptProjection, registeredDesktop bool, extra ...any,
 ) (candidateAttemptRow, error) {
-	var row candidateAttemptRow
-	args := append([]any{
-		proof.ParticipationID.String(), proof.ConnectionID.String(), proof.SessionID.String(),
-		proof.DesktopRegistrationID.String(), proof.DPoPKeyThumbprint, proof.DPoPKeyThumbprint,
-		proof.AttemptID.String(), proof.CandidateUserID.String(),
-	}, extra...)
-	err := db.Get(ctx, &row, query, args...)
+	args := []any{proof.ParticipationID.String(), proof.ConnectionID.String(), proof.SessionID.String()}
+	if registeredDesktop {
+		args = append(args, proof.DesktopRegistrationID.String(), proof.DPoPKeyThumbprint, proof.DPoPKeyThumbprint)
+	}
+	args = append(args, proof.AttemptID.String(), proof.CandidateUserID.String())
+	args = append(args, extra...)
+	err := db.Get(ctx, projection, query, args...)
+	row := *projection.candidateAttemptData()
 	if errors.Is(err, sql.ErrNoRows) {
 		return row, store.NewErrNotFound(resource, proof.AttemptID.String())
 	}
@@ -268,9 +295,41 @@ func selectCandidateAttempt(
 	return row, nil
 }
 
-// lockCandidateAttemptMembership share-locks the candidate's class membership
-// history, reads the decision instant, and requires exactly one current
-// membership at that instant.
+type candidateAttemptMembershipRow struct {
+	StartAt    time.Time    `db:"start_at"`
+	EndAt      sql.NullTime `db:"end_at"`
+	ArchivedAt sql.NullTime `db:"archived_at"`
+}
+
+func lockCandidateAttemptMembershipHistory(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	classID string,
+	candidateID model.UserID,
+) ([]candidateAttemptMembershipRow, error) {
+	var memberships []candidateAttemptMembershipRow
+	err := tx.Select(ctx, &memberships, `SELECT start_at, end_at, archived_at
+		FROM class_members
+		WHERE class_id = ?
+			AND user_id = ?
+		ORDER BY start_at, id
+		FOR SHARE`, classID, candidateID.String())
+	return memberships, err
+}
+
+func currentCandidateAttemptMemberships(memberships []candidateAttemptMembershipRow, now time.Time) int {
+	current := 0
+	for _, membership := range memberships {
+		if !membership.ArchivedAt.Valid && !now.Before(membership.StartAt) &&
+			(!membership.EndAt.Valid || now.Before(membership.EndAt.Time)) {
+			current++
+		}
+	}
+	return current
+}
+
+// lockCandidateAttemptMembership reads the decision instant after locking
+// class membership history and requires exactly one current membership.
 func lockCandidateAttemptMembership(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -278,39 +337,20 @@ func lockCandidateAttemptMembership(
 	candidateID model.UserID,
 	classID string,
 ) (time.Time, error) {
-	var memberships []struct {
-		StartAt    time.Time    `db:"start_at"`
-		EndAt      sql.NullTime `db:"end_at"`
-		ArchivedAt sql.NullTime `db:"archived_at"`
-	}
-	if err := tx.Select(ctx, &memberships, `SELECT start_at, end_at, archived_at
-		FROM class_members
-		WHERE class_id = ?
-			AND user_id = ?
-		ORDER BY start_at, id
-		FOR SHARE`, classID, candidateID.String()); err != nil {
+	memberships, err := lockCandidateAttemptMembershipHistory(ctx, tx, classID, candidateID)
+	if err != nil {
 		return time.Time{}, fmt.Errorf("lock Attempt Workspace membership history: %w", err)
 	}
 
 	var databaseNow time.Time
-	if err := tx.Get(ctx, &databaseNow, `SELECT statement_timestamp()`); err != nil {
+	if err = tx.Get(ctx, &databaseNow, `SELECT statement_timestamp()`); err != nil {
 		return time.Time{}, fmt.Errorf("read Attempt Workspace decision time: %w", err)
 	}
 
 	databaseNow = model.TimeUTC(databaseNow)
-	currentMemberships := 0
-	for _, membership := range memberships {
-		if !membership.ArchivedAt.Valid &&
-			!databaseNow.Before(membership.StartAt) &&
-			(!membership.EndAt.Valid || databaseNow.Before(membership.EndAt.Time)) {
-			currentMemberships++
-		}
-	}
-
-	if currentMemberships != 1 {
+	if currentCandidateAttemptMemberships(memberships, databaseNow) != 1 {
 		return time.Time{}, store.NewErrNotFound("attempt_workspace_access", attemptID.String())
 	}
-
 	return databaseNow, nil
 }
 

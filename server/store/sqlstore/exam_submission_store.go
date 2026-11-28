@@ -31,47 +31,46 @@ func NewSQLExamSubmissionStore(sqlStore *SQLStore) store.ExamSubmissionStore {
 }
 
 type examSubmissionSealAccessRow struct {
-	ExamID                  string         `db:"exam_id"`
-	SittingID               string         `db:"exam_sitting_id"`
-	ClassID                 string         `db:"class_id"`
-	AcademicPeriodID        string         `db:"academic_period_id"`
-	CandidateID             string         `db:"candidate_user_id"`
-	AdmissionRevisionID     string         `db:"admission_revision_id"`
-	CurrentRevisionID       string         `db:"current_revision_id"`
-	AttemptState            string         `db:"attempt_state"`
-	AttemptCreatedAt        time.Time      `db:"attempt_created_at"`
-	AttemptUpdatedAt        time.Time      `db:"attempt_updated_at"`
-	AttemptSubmittedAt      sql.NullTime   `db:"attempt_submitted_at"`
-	WorkRetiredAt           sql.NullTime   `db:"work_retired_at"`
-	AttemptRevision         int64          `db:"attempt_revision"`
-	SittingState            string         `db:"sitting_state"`
-	ScheduledEndAt          time.Time      `db:"scheduled_end_at"`
-	WorkspaceID             string         `db:"workspace_id"`
-	WorkspaceCursor         int64          `db:"workspace_cursor"`
-	ParticipationState      string         `db:"participation_state"`
-	ParticipationGeneration int64          `db:"participation_generation"`
-	RenewalSequence         int64          `db:"renewal_sequence"`
-	CredentialHash          string         `db:"continuity_credential_hash"`
-	ParticipationStartedAt  time.Time      `db:"participation_started_at"`
-	ParticipationUpdatedAt  time.Time      `db:"participation_updated_at"`
-	LeaseExpiresAt          time.Time      `db:"lease_expires_at"`
-	ParticipationEndedAt    sql.NullTime   `db:"participation_ended_at"`
-	ParticipationEndReason  sql.NullString `db:"participation_end_reason"`
-	ConnectionState         string         `db:"connection_state"`
-	ConnectionOpenedAt      time.Time      `db:"connection_opened_at"`
-	ConnectionClosedAt      sql.NullTime   `db:"connection_closed_at"`
-	ConnectionCloseReason   sql.NullString `db:"connection_close_reason"`
-	SessionArchivedAt       sql.NullTime   `db:"session_archived_at"`
-	SessionRevokedAt        sql.NullTime   `db:"session_revoked_at"`
-	SessionIdleExpiresAt    time.Time      `db:"session_idle_expires_at"`
-	SessionExpiresAt        time.Time      `db:"session_expires_at"`
-	UserArchivedAt          sql.NullTime   `db:"user_archived_at"`
-	UserDisabledAt          sql.NullTime   `db:"user_disabled_at"`
-	ClassArchivedAt         sql.NullTime   `db:"class_archived_at"`
-	LevelArchivedAt         sql.NullTime   `db:"level_archived_at"`
-	ProgrammeArchivedAt     sql.NullTime   `db:"programme_archived_at"`
-	UnitArchivedAt          sql.NullTime   `db:"unit_archived_at"`
-	PeriodArchivedAt        sql.NullTime   `db:"period_archived_at"`
+	candidateAttemptRow
+	RetainedRevisionID     sql.NullString `db:"retained_revision_id"`
+	AttemptCreatedAt       time.Time      `db:"attempt_created_at"`
+	AttemptUpdatedAt       time.Time      `db:"attempt_updated_at"`
+	AttemptSubmittedAt     sql.NullTime   `db:"attempt_submitted_at"`
+	WorkRetiredAt          sql.NullTime   `db:"work_retired_at"`
+	AttemptRevision        int64          `db:"attempt_revision"`
+	WorkspaceCursor        int64          `db:"workspace_cursor"`
+	RenewalSequence        int64          `db:"renewal_sequence"`
+	ParticipationStartedAt time.Time      `db:"participation_started_at"`
+	ParticipationUpdatedAt time.Time      `db:"participation_updated_at"`
+	ParticipationEndedAt   sql.NullTime   `db:"participation_ended_at"`
+	ParticipationEndReason sql.NullString `db:"participation_end_reason"`
+	ConnectionOpenedAt     time.Time      `db:"connection_opened_at"`
+	ConnectionClosedAt     sql.NullTime   `db:"connection_closed_at"`
+	ConnectionCloseReason  sql.NullString `db:"connection_close_reason"`
+}
+
+const candidateAttemptSubmissionSelect = `SELECT ` + candidateAttemptColumns + candidateAttemptAcademicColumns + `,
+			retained.exam_revision_id AS retained_revision_id, retained.work_retired_at,
+			a.created_at AS attempt_created_at, a.updated_at AS attempt_updated_at,
+			a.submitted_at AS attempt_submitted_at, a.revision AS attempt_revision,
+			w.id AS workspace_id, w.cursor AS workspace_cursor, p.renewal_sequence,
+			p.started_at AS participation_started_at, p.updated_at AS participation_updated_at,
+			p.ended_at AS participation_ended_at, p.end_reason AS participation_end_reason,
+			c.opened_at AS connection_opened_at, c.closed_at AS connection_closed_at,
+			c.close_reason AS connection_close_reason
+		FROM exam_attempts a` + candidateAttemptSittingJoin + `
+		LEFT JOIN exam_submissions retained ON retained.exam_attempt_id = a.id
+			AND retained.sealed = true
+		JOIN exam_attempt_workspaces w ON w.exam_attempt_id = a.id` + candidateAttemptConnectionJoins +
+	candidateAttemptUserJoin + candidateAttemptAcademicJoins + candidateAttemptWhere + `
+		FOR UPDATE OF a, p, c, w
+		FOR SHARE OF s, se, u, cl, pl, pr, au, ap`
+
+func (row examSubmissionSealAccessRow) currentRevisionID() string {
+	if row.RetainedRevisionID.Valid {
+		return row.RetainedRevisionID.String
+	}
+	return row.RevisionID
 }
 
 func validExamSubmissionSealAccess(access store.ExamSubmissionSealAccess) bool {
@@ -124,22 +123,16 @@ func lockExamSubmissionSealAccess(
 	if !validExamSubmissionSealAccess(access) {
 		return zero, examSubmissionIntegrityTail{}, time.Time{}, store.NewErrInvalidInput("exam_submission", "seal_access", nil)
 	}
-	if err := lockExamSubmissionEnrollmentFence(ctx, tx, access); err != nil {
+	var row examSubmissionSealAccessRow
+	if _, _, err := lockCandidateAttempt(ctx, tx, access.CandidateAttemptProof, candidateAttemptSubmission, &row); err != nil {
 		return zero, examSubmissionIntegrityTail{}, time.Time{}, err
 	}
+	if row.WorkRetiredAt.Valid {
+		return zero, examSubmissionIntegrityTail{}, time.Time{}, store.NewErrNotFound("exam_submission_access", access.AttemptID.String())
+	}
 
-	row, err := lockExamSubmissionCausalAccessRow(ctx, tx, access)
+	memberships, err := lockCandidateAttemptMembershipHistory(ctx, tx, row.ClassID, access.CandidateUserID)
 	if err != nil {
-		return zero, examSubmissionIntegrityTail{}, time.Time{}, err
-	}
-
-	var memberships []examSubmissionMembershipRow
-	if err = tx.Select(ctx, &memberships, `SELECT start_at, end_at, archived_at
-		FROM class_members
-		WHERE class_id = ?
-			AND user_id = ?
-		ORDER BY start_at, id
-		FOR SHARE`, row.ClassID, access.CandidateUserID.String()); err != nil {
 		return zero, examSubmissionIntegrityTail{}, time.Time{}, fmt.Errorf("lock Exam Submission membership history: %w", err)
 	}
 
@@ -172,147 +165,27 @@ func lockExamSubmissionSealAccess(
 	return row, integrityTail, databaseNow, nil
 }
 
-// lockExamSubmissionEnrollmentFence resolves the attempt's academic period and
-// takes the candidate and class enrollment locks before the causal row lock.
-func lockExamSubmissionEnrollmentFence(ctx context.Context, tx *sqlxTxWrapper, access store.ExamSubmissionSealAccess) error {
-	var periodID string
-	if err := tx.Get(
-		ctx,
-		&periodID,
-		`SELECT cl.academic_period_id
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id AND s.exam_id = a.exam_id
-		JOIN classes cl ON cl.id = s.class_id
-		WHERE a.id = ?
-			AND a.candidate_user_id = ?`,
-		access.AttemptID.String(),
-		access.CandidateUserID.String(),
-	); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return store.NewErrNotFound("exam_submission_access", access.AttemptID.String())
-		}
-		return fmt.Errorf("resolve Exam Submission enrollment fence: %w", err)
-	}
-
-	if err := lockCandidateUser(ctx, tx, access.CandidateUserID.String()); err != nil {
-		return err
-	}
-
-	return lockClassEnrollment(ctx, tx, access.CandidateUserID.String(), periodID)
-}
-
-// lockExamSubmissionCausalAccessRow locks the attempt, participation,
-// connection and workspace with their causal context and rejects retired work.
-func lockExamSubmissionCausalAccessRow(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	access store.ExamSubmissionSealAccess,
-) (examSubmissionSealAccessRow, error) {
-	var row examSubmissionSealAccessRow
-	err := tx.Get(
-		ctx,
-		&row,
-		`SELECT a.exam_id, a.exam_sitting_id, s.class_id, cl.academic_period_id,
-			a.candidate_user_id, a.admission_revision_id,
-			COALESCE(retained.exam_revision_id, s.exam_revision_id) AS current_revision_id,
-			a.state AS attempt_state, a.created_at AS attempt_created_at,
-			a.updated_at AS attempt_updated_at, a.submitted_at AS attempt_submitted_at,
-			a.revision AS attempt_revision, retained.work_retired_at, s.state AS sitting_state,
-			s.scheduled_end_at, w.id AS workspace_id, w.cursor AS workspace_cursor,
-			p.state AS participation_state, p.generation AS participation_generation,
-			p.renewal_sequence, p.continuity_credential_hash,
-			p.started_at AS participation_started_at, p.updated_at AS participation_updated_at,
-			p.lease_expires_at, p.ended_at AS participation_ended_at,
-			p.end_reason AS participation_end_reason, c.state AS connection_state,
-			c.opened_at AS connection_opened_at, c.closed_at AS connection_closed_at,
-			c.close_reason AS connection_close_reason, se.archived_at AS session_archived_at,
-			se.revoked_at AS session_revoked_at, se.idle_expires_at AS session_idle_expires_at,
-			se.expires_at AS session_expires_at, u.archived_at AS user_archived_at,
-			u.disabled_at AS user_disabled_at, cl.archived_at AS class_archived_at,
-			pl.archived_at AS level_archived_at, pr.archived_at AS programme_archived_at,
-			au.archived_at AS unit_archived_at, ap.archived_at AS period_archived_at
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id AND s.exam_id = a.exam_id
-		LEFT JOIN exam_submissions retained ON retained.exam_attempt_id = a.id
-			AND retained.sealed = true
-		JOIN exam_attempt_workspaces w ON w.exam_attempt_id = a.id
-		JOIN exam_attempt_participations p ON p.id = ? AND p.exam_attempt_id = a.id
-		JOIN exam_attempt_connections c ON c.id = ?
-			AND c.exam_attempt_id = a.id
-			AND c.participation_id = p.id
-		JOIN sessions se ON se.id = ? AND se.user_id = a.candidate_user_id AND c.session_id = se.id
-		JOIN users u ON u.id = a.candidate_user_id
-		JOIN classes cl ON cl.id = s.class_id
-		JOIN programme_levels pl ON pl.id = cl.programme_level_id
-		JOIN programmes pr ON pr.id = pl.programme_id
-		JOIN academic_units au ON au.id = pr.academic_unit_id
-		JOIN academic_periods ap ON ap.id = cl.academic_period_id
-			AND ap.institution_id = au.institution_id
-		WHERE a.id = ?
-			AND a.candidate_user_id = ?
-		FOR UPDATE OF a, p, c, w
-		FOR SHARE OF s, se, u, cl, pl, pr, au, ap`,
-		access.ParticipationID.String(),
-		access.ConnectionID.String(),
-		access.SessionID.String(),
-		access.AttemptID.String(),
-		access.CandidateUserID.String(),
-	)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return examSubmissionSealAccessRow{}, store.NewErrNotFound("exam_submission_access", access.AttemptID.String())
-		}
-		return examSubmissionSealAccessRow{}, fmt.Errorf("lock Exam Submission causal access: %w", err)
-	}
-
-	if row.WorkRetiredAt.Valid {
-		return examSubmissionSealAccessRow{}, store.NewErrNotFound("exam_submission_access", access.AttemptID.String())
-	}
-
-	return row, nil
-}
-
-// examSubmissionMembershipRow is one locked class membership interval of the
-// sealing candidate.
-type examSubmissionMembershipRow struct {
-	StartAt    time.Time    `db:"start_at"`
-	EndAt      sql.NullTime `db:"end_at"`
-	ArchivedAt sql.NullTime `db:"archived_at"`
-}
-
 // verifyExamSubmissionCandidateAccess requires exactly one current membership,
 // a live session and academic chain, and the presented participation credential.
 func verifyExamSubmissionCandidateAccess(
 	row examSubmissionSealAccessRow,
-	memberships []examSubmissionMembershipRow,
+	memberships []candidateAttemptMembershipRow,
 	access store.ExamSubmissionSealAccess,
 	databaseNow time.Time,
 ) error {
-	currentMemberships := 0
-	for _, membership := range memberships {
-		if !membership.ArchivedAt.Valid &&
-			!databaseNow.Before(membership.StartAt) &&
-			(!membership.EndAt.Valid || databaseNow.Before(membership.EndAt.Time)) {
-			currentMemberships++
-		}
-	}
-
-	if currentMemberships != 1 ||
-		row.SessionArchivedAt.Valid ||
-		row.SessionRevokedAt.Valid ||
-		!databaseNow.Before(row.SessionIdleExpiresAt) ||
-		!databaseNow.Before(row.SessionExpiresAt) ||
+	if currentCandidateAttemptMemberships(memberships, databaseNow) != 1 ||
+		!row.hasCurrentSession(databaseNow) ||
 		row.UserArchivedAt.Valid ||
 		row.UserDisabledAt.Valid ||
-		row.ClassArchivedAt.Valid ||
-		row.LevelArchivedAt.Valid ||
-		row.ProgrammeArchivedAt.Valid ||
-		row.UnitArchivedAt.Valid ||
-		row.PeriodArchivedAt.Valid {
+		row.ClassArchived.Valid ||
+		row.LevelArchived.Valid ||
+		row.ProgrammeArchived.Valid ||
+		row.UnitArchived.Valid ||
+		row.PeriodArchived.Valid {
 		return store.NewErrNotFound("exam_submission_access", access.AttemptID.String())
 	}
 
-	if row.ParticipationGeneration != access.Generation {
+	if row.Generation != access.Generation {
 		return store.NewErrConflict("attempt_participation", "attempt_participation_generation", nil)
 	}
 	if subtle.ConstantTimeCompare([]byte(row.CredentialHash), []byte(access.ContinuityCredentialHash)) != 1 {
@@ -402,7 +275,7 @@ func verifyActiveExamSubmissionSealAccess(
 	if err := lockSecurityInteraction(ctx, tx, access.AttemptID); err != nil {
 		return err
 	}
-	if row.CurrentRevisionID != access.ExpectedCurrentRevisionID.String() {
+	if row.currentRevisionID() != access.ExpectedCurrentRevisionID.String() {
 		return store.NewErrConflict("exam_sitting", "exam_sitting_revision_selection", nil)
 	}
 
@@ -429,7 +302,7 @@ func verifyActiveExamSubmissionSealAccess(
 					AND acknowledgement.correction_revision_id = correction.id
 			)`,
 		row.AdmissionRevisionID,
-		row.CurrentRevisionID,
+		row.currentRevisionID(),
 		row.SittingID,
 		access.AttemptID.String(),
 	); err != nil {
@@ -503,7 +376,7 @@ func examSubmissionSealTarget(row examSubmissionSealAccessRow) (*store.ExamSubmi
 		return nil, invalidPersistedState("exam_submission", "workspace_id", err)
 	}
 
-	currentRevisionID, err := model.ParseExamRevisionID(row.CurrentRevisionID)
+	currentRevisionID, err := model.ParseExamRevisionID(row.currentRevisionID())
 	if err != nil {
 		return nil, invalidPersistedState("exam_submission", "exam_revision_id", err)
 	}
@@ -1187,7 +1060,7 @@ func (row examSubmissionSealAccessRow) activeDomain(
 		AttemptID:                access.AttemptID,
 		SessionID:                access.SessionID,
 		State:                    model.AttemptParticipationState(row.ParticipationState),
-		Generation:               row.ParticipationGeneration,
+		Generation:               row.Generation,
 		RenewalSequence:          row.RenewalSequence,
 		ContinuityCredentialHash: row.CredentialHash,
 		StartedAt:                model.TimeUTC(row.ParticipationStartedAt),

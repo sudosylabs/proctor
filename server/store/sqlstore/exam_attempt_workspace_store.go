@@ -167,7 +167,7 @@ func lockAttemptWorkspaceMutationTarget(
 	var err error
 	switch access := access.(type) {
 	case store.ExamAttemptWorkspaceEditorAccess:
-		row, databaseNow, err = lockCandidateAttempt(ctx, tx, store.CandidateAttemptProof(access), candidateAttemptWorkspaceWrite)
+		row, databaseNow, err = lockCandidateAttempt(ctx, tx, store.CandidateAttemptProof(access), candidateAttemptWorkspaceWrite, nil)
 		if err != nil {
 			return nil, time.Time{}, err
 		}

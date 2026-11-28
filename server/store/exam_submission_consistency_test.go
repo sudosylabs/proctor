@@ -153,11 +153,13 @@ func TestExamSubmissionSealResultConsistentWithRejectsEachInconsistency(t *testi
 		SealAt:            consistencyAt,
 	}
 	sealAccess := ExamSubmissionSealAccess{
-		AttemptID:                 prepared.AttemptID,
-		ParticipationID:           prepared.ParticipationID,
-		Generation:                prepared.Generation,
-		ConnectionID:              prepared.ConnectionID,
-		CandidateUserID:           prepared.CandidateUserID,
+		CandidateAttemptProof: CandidateAttemptProof{
+			AttemptID:       prepared.AttemptID,
+			ParticipationID: prepared.ParticipationID,
+			Generation:      prepared.Generation,
+			ConnectionID:    prepared.ConnectionID,
+			CandidateUserID: prepared.CandidateUserID,
+		},
 		ExpectedCurrentRevisionID: prepared.CurrentRevisionID,
 		ExpectedWorkspaceCursor:   4,
 	}

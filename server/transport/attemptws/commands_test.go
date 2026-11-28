@@ -177,7 +177,7 @@ func TestConnectionRuntimeBrowserActivityUsesAttemptBindingAndClosedWireContract
 	response := nextInboundResponse(t, runtime)
 	require.Equal(t, "ok", response.Status)
 	require.Nil(t, response.Error)
-	contract.RequireFrame(t, "exam_attempt_browser_start_reply", response)
+	contract.RequireFrame(t, "exam_attempt_browser_start_reply", response.raw)
 	components.require(t, "BrowserSourceStatus", response.Data)
 	var startAck examAttemptBrowserAcknowledgementResponse
 	require.NoError(t, json.Unmarshal(response.Data, &startAck))
@@ -200,7 +200,7 @@ func TestConnectionRuntimeBrowserActivityUsesAttemptBindingAndClosedWireContract
 	response = nextInboundResponse(t, runtime)
 	require.Equal(t, "ok", response.Status)
 	require.Nil(t, response.Error)
-	contract.RequireFrame(t, "exam_attempt_browser_append_reply", response)
+	contract.RequireFrame(t, "exam_attempt_browser_append_reply", response.raw)
 	components.require(t, "BrowserActivityAcknowledgement", response.Data)
 	var appendAck examAttemptBrowserAcknowledgementResponse
 	err = json.Unmarshal(response.Data, &appendAck)
@@ -445,6 +445,7 @@ type deliveryRecoveryTestError struct {
 
 func (e *deliveryRecoveryTestError) DeliveryRecovery() *model.DeliveryRecovery { return e.value }
 func TestDeliveryErrorHasBoundedPrivateRecoveryAndRetryDelay(t *testing.T) {
+	contract := asyncapitest.Load(t)
 	for _, name := range []string{"valid", "invalid", "unrelated"} {
 		t.Run(name, func(t *testing.T) {
 			at := time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC)
@@ -460,11 +461,18 @@ func TestDeliveryErrorHasBoundedPrivateRecoveryAndRetryDelay(t *testing.T) {
 			reply := deliveryError(runtime.conn, code, apperror.New(code).Wrap(&deliveryRecoveryTestError{
 				error: errors.New("private-native-payload"), value: state,
 			}))
+			contract.RequireFrame(t, "command_error", websocket.Response{Status: "error", Sequence: 3, Error: reply.Error})
 			raw, err := json.Marshal(reply.Error)
 			require.NoError(t, err)
 			var wire errorFrame
 			require.NoError(t, json.Unmarshal(raw, &wire))
-			require.Equal(t, name == "valid", wire.Delivery != nil, "invalid delivery error extension")
+			if name == "valid" {
+				var details deliveryRecoveryDetails
+				require.NoError(t, json.Unmarshal(wire.Details, &details))
+				require.Equal(t, *state, details.Delivery)
+			} else {
+				require.Empty(t, wire.Details)
+			}
 			if name != "unrelated" {
 				require.Equal(t, 1, wire.RetryAfterSeconds, "missing retry delay")
 			}
@@ -505,7 +513,7 @@ func TestConnectionRuntimeAppendBackpressurePreservesRenewalAndCancelsWorker(t *
 		require.NotNil(t, refused.Error)
 		require.Equal(t, "exam.delivery.append_rate_limited", refused.Error.Code)
 		require.Equal(t, 1, refused.Error.RetryAfterSeconds)
-		require.Nil(t, refused.Error.Delivery)
+		require.Empty(t, refused.Error.Details)
 		renewed := nextInboundResponse(t, runtime)
 		require.Equal(t, int64(4), renewed.Sequence)
 		require.Equal(t, "ok", renewed.Status)
@@ -531,6 +539,6 @@ func TestControlRateRefusalHasRetryAdviceWithoutClosingBinding(t *testing.T) {
 	require.True(t, runtime.conn.Bind(model.NewID(), binding))
 	reply := errorReply(runtime.conn, "exam.delivery.control_rate_limited", websocketErrorAttemptRenewalFailed)
 	require.Equal(t, 1, reply.Error.RetryAfterSeconds, "control refusal lost retry advice")
-	require.Nil(t, reply.Error.Fields, "control refusal carried delivery recovery")
+	require.Nil(t, reply.Error.Details, "control refusal carried delivery recovery")
 	require.Same(t, binding, runtime.conn.Binding(), "control refusal changed authority")
 }

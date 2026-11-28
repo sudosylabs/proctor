@@ -741,7 +741,7 @@
         "title": "Class changed"
       },
       "command_error": {
-        "description": "The connection stays open. A rate-limited command carries retry_after_seconds; 64 consecutive refusals close the connection with code 4005.",
+        "description": "The error code determines the shape of details when present. retry_after_seconds advises when to retry. The transport closes the connection with code 4005 after 64 consecutive frame-budget refusals.",
         "examples": [
           {
             "name": "subscription denied",
@@ -763,6 +763,23 @@
                 "retry_after_seconds": 1
               },
               "sequence": 9,
+              "status": "error"
+            }
+          },
+          {
+            "name": "metadata capacity refused",
+            "payload": {
+              "error": {
+                "code": "exam.delivery.metadata_capacity",
+                "details": {
+                  "control_metadata_bytes": 2097120,
+                  "control_metadata_limit_bytes": 2097152,
+                  "remaining_reservable_bytes": 32,
+                  "required_reservation_bytes": 64
+                },
+                "message": "Exam Attempt connection failed."
+              },
+              "sequence": 4,
               "status": "error"
             }
           }
@@ -6082,6 +6099,93 @@
         ],
         "type": "object"
       },
+      "browser_source_capacity_details": {
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "control_metadata_bytes",
+              "control_metadata_limit_bytes",
+              "required_reservation_bytes",
+              "remaining_reservable_bytes"
+            ]
+          },
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "control_metadata_bytes"
+                  ]
+                },
+                {
+                  "required": [
+                    "control_metadata_limit_bytes"
+                  ]
+                },
+                {
+                  "required": [
+                    "required_reservation_bytes"
+                  ]
+                },
+                {
+                  "required": [
+                    "remaining_reservable_bytes"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "browser_source_status": {
+            "$ref": "#/components/schemas/browser_source_status"
+          },
+          "candidate_runtime_capabilities": {
+            "$ref": "#/components/schemas/candidate_runtime_capabilities"
+          },
+          "control_metadata_bytes": {
+            "maximum": 2097152,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "control_metadata_limit_bytes": {
+            "const": 2097152,
+            "type": "integer"
+          },
+          "remaining_reservable_bytes": {
+            "maximum": 2097152,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "required_reservation_bytes": {
+            "maximum": 2097152,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "browser_source_status",
+          "candidate_runtime_capabilities"
+        ],
+        "type": "object"
+      },
+      "browser_source_refusal_details": {
+        "additionalProperties": false,
+        "properties": {
+          "browser_source_status": {
+            "$ref": "#/components/schemas/browser_source_status"
+          },
+          "candidate_runtime_capabilities": {
+            "$ref": "#/components/schemas/candidate_runtime_capabilities"
+          }
+        },
+        "required": [
+          "browser_source_status",
+          "candidate_runtime_capabilities"
+        ],
+        "type": "object"
+      },
       "browser_source_status": {
         "additionalProperties": false,
         "description": "Status of one browser activity source, at most 16 KiB. The policy and how the source started can't change. The server alone decides when it closes, and after that history can be uploaded only until a fixed deadline. The remaining-start counters cover the whole Participation, and neither retries nor retirement give starts back. The status grants no permission to navigate.",
@@ -6327,6 +6431,84 @@
         ],
         "type": "object"
       },
+      "candidate_runtime_capabilities": {
+        "additionalProperties": false,
+        "description": "What the candidate may do in the Attempt at the moment the server answered.",
+        "properties": {
+          "attempt_configuration": {
+            "description": "Exactly the OpenAPI component CandidateAttemptConfiguration.",
+            "type": "object"
+          },
+          "browser": {
+            "description": "Exactly the OpenAPI component CandidateBrowserCapability.",
+            "type": "object"
+          },
+          "departure": {
+            "description": "Exactly the OpenAPI component CandidateDepartureCapability.",
+            "type": "object"
+          },
+          "exam_revision": {
+            "description": "Exactly the OpenAPI component CandidateExamRevisionCapability.",
+            "type": "object"
+          },
+          "focus_loss_collection_enabled": {
+            "description": "Whether the Exam collects Focus Loss observations from the client.",
+            "type": "boolean"
+          },
+          "interaction_state": {
+            "description": "interactive while the Sitting is Open. sitting_paused while it is Paused, when Workspace changes and submission are blocked.",
+            "enum": [
+              "interactive",
+              "sitting_paused"
+            ],
+            "type": "string"
+          },
+          "pending_correction_capabilities": {
+            "description": "Capabilities blocked by live corrections that still need acknowledgement, sorted and without duplicates. Empty when nothing is waiting.",
+            "items": {
+              "description": "Exactly the OpenAPI component CandidateCapability.",
+              "type": "object"
+            },
+            "maxItems": 3,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "schema_version": {
+            "description": "Version of this object's layout. Currently always 1.",
+            "enum": [
+              1
+            ],
+            "type": "integer"
+          },
+          "server_time": {
+            "description": "Server time when these capabilities were worked out.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "submission_allowed": {
+            "description": "Whether the candidate may submit now. False while the Sitting is paused or a correction that affects submission awaits acknowledgement.",
+            "type": "boolean"
+          },
+          "workspace_mutation_allowed": {
+            "description": "Whether the candidate may change the Workspace now. False while the Sitting is paused or a correction that affects the Workspace awaits acknowledgement.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "schema_version",
+          "server_time",
+          "interaction_state",
+          "attempt_configuration",
+          "focus_loss_collection_enabled",
+          "pending_correction_capabilities",
+          "workspace_mutation_allowed",
+          "submission_allowed",
+          "browser",
+          "exam_revision",
+          "departure"
+        ],
+        "type": "object"
+      },
       "class_changed": {
         "additionalProperties": false,
         "description": "Names the Class to refetch and the Academic Unit that owns it through its Programme.",
@@ -6495,9 +6677,79 @@
         ],
         "title": "Connect security"
       },
+      "delivery_budget_snapshot": {
+        "additionalProperties": false,
+        "description": "Delivery usage of one Participation and of its Attempt.",
+        "properties": {
+          "browser": {
+            "$ref": "#/components/schemas/delivery_family_budget"
+          },
+          "browser_evidence_bytes": {
+            "description": "Total size in bytes of the browser Integrity Evidence kept for the Attempt. At most 8 MiB.",
+            "maximum": 8388608,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "browser_evidence_records": {
+            "description": "Number of browser Integrity Evidence records kept for the Attempt. At most 10,000.",
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "browser_flag_groups": {
+            "description": "Number of browser Integrity Flag groups recorded for the Attempt. At most 256.",
+            "maximum": 256,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "control_metadata_bytes": {
+            "description": "Bytes of delivery control metadata recorded for the Attempt, such as declarations and receipts. At most 2 MiB.",
+            "maximum": 2097152,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "explicit_missing_intervals": {
+            "description": "Number of declared missing ranges recorded for the Attempt. At most 4,096.",
+            "maximum": 4096,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "generation": {
+            "description": "Participation Generation of that Participation.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "native": {
+            "$ref": "#/components/schemas/delivery_family_budget"
+          },
+          "participation_id": {
+            "$ref": "#/components/schemas/id"
+          },
+          "server_time": {
+            "description": "Server time when the snapshot was taken.",
+            "format": "date-time",
+            "pattern": "Z$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "participation_id",
+          "generation",
+          "native",
+          "browser",
+          "browser_flag_groups",
+          "browser_evidence_records",
+          "browser_evidence_bytes",
+          "explicit_missing_intervals",
+          "control_metadata_bytes",
+          "server_time"
+        ],
+        "type": "object"
+      },
       "delivery_closure": {
         "additionalProperties": false,
-        "description": "Delivery closure. An open delivery carries only unknown_tail false; a closed one carries closed_at, close_reason, known_at_close and upload_expires_at, plus the final sequence, declaration and boundary origin when they are known. Absent members are omitted, never null.",
+        "description": "Delivery closure. An open delivery carries unknown_tail set to false. A closed delivery carries closed_at, close_reason, known_at_close and upload_expires_at, plus the final sequence, declaration and boundary origin when known. The server omits absent members.",
         "properties": {
           "close_reason": {
             "enum": [
@@ -6550,6 +6802,179 @@
         },
         "required": [
           "unknown_tail"
+        ],
+        "type": "object"
+      },
+      "delivery_family_budget": {
+        "additionalProperties": false,
+        "description": "Delivery usage for one family, native or browser.",
+        "properties": {
+          "attempt": {
+            "$ref": "#/components/schemas/delivery_quota_usage"
+          },
+          "participation": {
+            "$ref": "#/components/schemas/delivery_quota_usage"
+          },
+          "pending_byte_limit": {
+            "description": "Most bytes that may wait to be processed. Always 2 MiB.",
+            "enum": [
+              2097152
+            ],
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "pending_bytes": {
+            "description": "Bytes of records the server has received but not yet processed, for example because earlier positions are still missing.",
+            "maximum": 2097152,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "participation",
+          "attempt",
+          "pending_bytes",
+          "pending_byte_limit"
+        ],
+        "type": "object"
+      },
+      "delivery_quota_usage": {
+        "additionalProperties": false,
+        "description": "Usage and limits for one delivery family, for either the current Participation or the whole Attempt.",
+        "properties": {
+          "allocated_positions": {
+            "description": "Number of sequence positions reserved so far.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "byte_limit": {
+            "description": "Most bytes of records the server will keep.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "position_limit": {
+            "description": "Most sequence positions that can be reserved.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "record_limit": {
+            "description": "Most records the server will keep.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "retained_bytes": {
+            "description": "Total size in bytes of the records the server has kept so far.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "retained_records": {
+            "description": "Number of records the server has kept so far.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "stop_reason": {
+            "description": "Why detailed delivery stopped. records, bytes, positions and metadata name the limit that was reached. local_loss_inventory_exhausted means the client stopped it. Null while detailed delivery continues.",
+            "enum": [
+              "records",
+              "bytes",
+              "positions",
+              "metadata",
+              "local_loss_inventory_exhausted",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "summary_only": {
+            "description": "True once detailed delivery has stopped. After that the server keeps only summary counts, and the counters no longer change.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "retained_records",
+          "retained_bytes",
+          "allocated_positions",
+          "record_limit",
+          "byte_limit",
+          "position_limit",
+          "summary_only",
+          "stop_reason"
+        ],
+        "type": "object"
+      },
+      "delivery_recovery": {
+        "additionalProperties": false,
+        "description": "Current delivery progress and budget, sent with a refused delivery so the client can recover. It is at most 32 KiB. It does not mean the server accepted any of the refused data, and progress read at different moments may differ while other uploads run. Left out when the server can't confirm you still own the delivery, or the delivery has ended. Sent with `pending_capacity`, `replay_window_exceeded`, `detail_budget_exhausted`, `sequence_limit`, `declaration_conflict`, `upload_expired` and the delivery rate-limit errors.",
+        "oneOf": [
+          {
+            "not": {
+              "required": [
+                "browser_status"
+              ]
+            },
+            "properties": {
+              "family": {
+                "const": "native"
+              }
+            }
+          },
+          {
+            "not": {
+              "required": [
+                "native_status"
+              ]
+            },
+            "properties": {
+              "family": {
+                "const": "browser"
+              }
+            }
+          }
+        ],
+        "properties": {
+          "browser_status": {
+            "$ref": "#/components/schemas/browser_source_status"
+          },
+          "budget": {
+            "$ref": "#/components/schemas/delivery_budget_snapshot"
+          },
+          "family": {
+            "description": "Which delivery the data belongs to, `native` security data or `browser` activity.",
+            "enum": [
+              "native",
+              "browser"
+            ],
+            "type": "string"
+          },
+          "native_status": {
+            "description": "Exactly the OpenAPI component NativeSecurityStreamStatus.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "family",
+          "budget"
+        ],
+        "type": "object"
+      },
+      "delivery_recovery_details": {
+        "additionalProperties": false,
+        "properties": {
+          "delivery": {
+            "$ref": "#/components/schemas/delivery_recovery"
+          }
+        },
+        "required": [
+          "delivery"
         ],
         "type": "object"
       },
@@ -8572,6 +8997,37 @@
         "title": "Mail delivery changed",
         "type": "object"
       },
+      "metadata_capacity_details": {
+        "additionalProperties": false,
+        "properties": {
+          "control_metadata_bytes": {
+            "maximum": 2097152,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "control_metadata_limit_bytes": {
+            "const": 2097152,
+            "type": "integer"
+          },
+          "remaining_reservable_bytes": {
+            "maximum": 2097152,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "required_reservation_bytes": {
+            "maximum": 2097152,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "control_metadata_bytes",
+          "control_metadata_limit_bytes",
+          "required_reservation_bytes",
+          "remaining_reservable_bytes"
+        ],
+        "type": "object"
+      },
       "onboarding_import_changed": {
         "additionalProperties": false,
         "description": "Names an onboarding import that entered a new state. Rows, counts and the file name are never included.",
@@ -8641,11 +9097,82 @@
         "type": "object"
       },
       "protocol_error": {
-        "description": "A stable error code and a localized message. Exam Attempt commands may add recovery members; clients ignore members they do not know.",
+        "additionalProperties": false,
+        "description": "A stable error code and localized message. Some command failures include a details object defined by their error code.",
+        "oneOf": [
+          {
+            "not": {
+              "required": [
+                "details"
+              ]
+            }
+          },
+          {
+            "properties": {
+              "code": {
+                "enum": [
+                  "exam.delivery.pending_capacity",
+                  "exam.delivery.replay_window_exceeded",
+                  "exam.delivery.detail_budget_exhausted",
+                  "exam.delivery.sequence_limit",
+                  "exam.delivery.declaration_conflict",
+                  "exam.delivery.upload_expired",
+                  "exam.delivery.append_rate_limited",
+                  "exam.delivery.summary_rate_limited"
+                ]
+              },
+              "details": {
+                "$ref": "#/components/schemas/delivery_recovery_details"
+              }
+            },
+            "required": [
+              "details"
+            ]
+          },
+          {
+            "properties": {
+              "code": {
+                "const": "exam.delivery.metadata_capacity"
+              },
+              "details": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/metadata_capacity_details"
+                  },
+                  {
+                    "$ref": "#/components/schemas/browser_source_capacity_details"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "details"
+            ]
+          },
+          {
+            "properties": {
+              "code": {
+                "enum": [
+                  "exam.browser.source_budget_exhausted",
+                  "exam.attempt.unavailable"
+                ]
+              },
+              "details": {
+                "$ref": "#/components/schemas/browser_source_refusal_details"
+              }
+            },
+            "required": [
+              "details"
+            ]
+          }
+        ],
         "properties": {
           "code": {
             "minLength": 1,
             "type": "string"
+          },
+          "details": {
+            "type": "object"
           },
           "message": {
             "type": "string"

@@ -631,7 +631,7 @@ components:
       name: command_error
       title: Command error
       summary: A command was refused.
-      description: The connection stays open. A rate-limited command carries retry_after_seconds; 64 consecutive refusals close the connection with code 4005.
+      description: The error code determines the shape of details when present. retry_after_seconds advises when to retry. The transport closes the connection with code 4005 after 64 consecutive frame-budget refusals.
       tags:
         - name: reply
       payload:
@@ -652,3 +652,15 @@ components:
               code: websocket.rate_limited
               message: Too many WebSocket requests. Retry shortly.
               retry_after_seconds: 1
+        - name: metadata capacity refused
+          payload:
+            status: error
+            sequence: 4
+            error:
+              code: exam.delivery.metadata_capacity
+              message: Exam Attempt connection failed.
+              details:
+                control_metadata_bytes: 2097120
+                control_metadata_limit_bytes: 2097152
+                required_reservation_bytes: 64
+                remaining_reservable_bytes: 32

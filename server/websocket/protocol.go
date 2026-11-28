@@ -180,28 +180,7 @@ type Error struct {
 	Code              string `json:"code"`
 	Message           string `json:"message"`
 	RetryAfterSeconds int    `json:"retry_after_seconds,omitempty"`
-	Fields            any    `json:"-"`
-}
-
-// MarshalJSON preserves extension fields beside the common error fields.
-func (e Error) MarshalJSON() ([]byte, error) {
-	type common Error
-	base, err := json.Marshal(common(e))
-	if err != nil || e.Fields == nil {
-		return base, err
-	}
-	fields, err := json.Marshal(e.Fields)
-	if err != nil {
-		return nil, err
-	}
-	var merged map[string]json.RawMessage
-	if err = json.Unmarshal(fields, &merged); err != nil {
-		return nil, err
-	}
-	if err = json.Unmarshal(base, &merged); err != nil {
-		return nil, err
-	}
-	return json.Marshal(merged)
+	Details           any    `json:"details,omitempty"` // Command-owned object.
 }
 
 // Hello is the first-event payload identifying a connection.

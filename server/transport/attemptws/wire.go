@@ -31,6 +31,16 @@ const (
 	examAttemptBrowserAppendAction  = "exam_attempt.browser_activity.append"
 )
 
+type deliveryRecoveryDetails struct {
+	Delivery model.DeliveryRecovery `json:"delivery"`
+}
+
+type browserSourceRefusalDetails struct {
+	BrowserSourceStatus          model.BrowserSourceStatus            `json:"browser_source_status"`
+	CandidateRuntimeCapabilities candidateRuntimeCapabilitiesResponse `json:"candidate_runtime_capabilities"`
+	*model.DeliveryMetadataCapacity
+}
+
 type examAttemptConnectRequest struct {
 	Security                         model.ConnectSecurity                `json:"security"`
 	ExamSittingID                    string                               `json:"exam_sitting_id"`

@@ -203,7 +203,7 @@ func (c *Conn) handleSubscribe(ctx context.Context, request *Request) {
 	key := subscription.Key()
 	if c.pinnedLocked(key) {
 		c.mu.Unlock()
-		c.enqueueError(request.Sequence, "authorization.request.invalid", websocketErrorSubscriptionFailed)
+		c.enqueueError(request.Sequence, "websocket.subscription.invalid", websocketErrorSubscriptionInvalid)
 		return
 	}
 	_, existed := c.subscriptions[key]

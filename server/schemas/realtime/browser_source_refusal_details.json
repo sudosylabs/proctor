@@ -1,0 +1,16 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "browser_source_status",
+    "candidate_runtime_capabilities"
+  ],
+  "properties": {
+    "browser_source_status": {
+      "$ref": "browser_source_status.json"
+    },
+    "candidate_runtime_capabilities": {
+      "$ref": "candidate_runtime_capabilities.json"
+    }
+  }
+}

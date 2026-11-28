@@ -78,6 +78,7 @@ var schemaKeywords = map[string]struct{}{
 	"required":             {},
 	"title":                {},
 	"type":                 {},
+	"uniqueItems":          {},
 }
 
 // Compile reads source (the AsyncAPI source directory) and SchemaDirectory

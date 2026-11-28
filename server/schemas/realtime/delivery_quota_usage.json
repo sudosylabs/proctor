@@ -1,0 +1,72 @@
+{
+  "additionalProperties": false,
+  "description": "Usage and limits for one delivery family, for either the current Participation or the whole Attempt.",
+  "properties": {
+    "allocated_positions": {
+      "description": "Number of sequence positions reserved so far.",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "byte_limit": {
+      "description": "Most bytes of records the server will keep.",
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "position_limit": {
+      "description": "Most sequence positions that can be reserved.",
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "record_limit": {
+      "description": "Most records the server will keep.",
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "retained_bytes": {
+      "description": "Total size in bytes of the records the server has kept so far.",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "retained_records": {
+      "description": "Number of records the server has kept so far.",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "stop_reason": {
+      "description": "Why detailed delivery stopped. records, bytes, positions and metadata name the limit that was reached. local_loss_inventory_exhausted means the client stopped it. Null while detailed delivery continues.",
+      "enum": [
+        "records",
+        "bytes",
+        "positions",
+        "metadata",
+        "local_loss_inventory_exhausted",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "summary_only": {
+      "description": "True once detailed delivery has stopped. After that the server keeps only summary counts, and the counters no longer change.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "retained_records",
+    "retained_bytes",
+    "allocated_positions",
+    "record_limit",
+    "byte_limit",
+    "position_limit",
+    "summary_only",
+    "stop_reason"
+  ],
+  "type": "object"
+}

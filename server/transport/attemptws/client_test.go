@@ -45,11 +45,14 @@ type responseFrame struct {
 	Sequence int64           `json:"sequence"`
 	Data     json.RawMessage `json:"data,omitempty"`
 	Error    *errorFrame     `json:"error,omitempty"`
+	raw      json.RawMessage
 }
 
 type errorFrame struct {
-	websocket.Error
-	legacyErrorFields
+	Code              string          `json:"code"`
+	Message           string          `json:"message"`
+	RetryAfterSeconds int             `json:"retry_after_seconds,omitempty"`
+	Details           json.RawMessage `json:"details,omitempty"`
 }
 
 func newTestClient(t *testing.T, service *attempt.Service) *testClient {
@@ -164,7 +167,10 @@ func requestWithData(t *testing.T, sequence int64, action string, value any) *we
 
 func nextInboundResponse(t *testing.T, client *testClient) *responseFrame {
 	t.Helper()
+	var raw json.RawMessage
+	require.NoError(t, client.socket.ReadJSON(&raw))
 	var response responseFrame
-	require.NoError(t, client.socket.ReadJSON(&response))
+	require.NoError(t, json.Unmarshal(raw, &response))
+	response.raw = raw
 	return &response
 }

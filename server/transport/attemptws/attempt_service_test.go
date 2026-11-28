@@ -119,6 +119,7 @@ type attemptStore struct {
 	// runtimeCapabilities, when set, is the capability snapshot it reports.
 	generation          int64
 	runtimeCapabilities *store.CandidateRuntimeCapabilities
+	connectErr          error
 	// databaseTime is the database clock a renewal or Focus Loss reads.
 	databaseTime time.Time
 	renewErr     error
@@ -129,6 +130,7 @@ type attemptStore struct {
 	appendErr   error
 	appendGate  *appendGate
 	browserSeen int64
+	startErr    func(model.BrowserSourceStatus) error
 	// closeGate, when set, holds each Connection close until it returns.
 	closeGate func(context.Context) error
 
@@ -171,6 +173,9 @@ func (s *attemptStore) Connect(_ context.Context, input *store.ExamAttemptConnec
 	defer s.mu.Unlock()
 	s.connects = append(s.connects, input)
 	s.connectCommands = append(s.connectCommands, command)
+	if s.connectErr != nil {
+		return nil, s.connectErr
+	}
 	if admitted, replay := s.admissions[command.KeyDigest]; replay {
 		replayed := *admitted
 		replayed.Replayed, replayed.FirstAdmission, replayed.ConnectionOpened = true, false, false
@@ -225,6 +230,10 @@ func (s *attemptStore) Connect(_ context.Context, input *store.ExamAttemptConnec
 	s.attempts[input.AttemptID] = &admittedAttempt{attemptID: input.AttemptID, participationID: input.ParticipationID,
 		connectionID: input.ConnectionID, candidate: input.CandidateUserID, session: input.SessionID, generation: s.generation}
 	return result, nil
+}
+
+func (s *attemptStore) GetCandidatePresentation(context.Context, store.CandidateAttemptAccess) (*store.CandidateExamPresentation, error) {
+	return &store.CandidateExamPresentation{RuntimeCapabilities: *s.runtimeCapabilities}, nil
 }
 
 func (s *attemptStore) capabilities(configuration model.AttemptConfiguration) store.CandidateRuntimeCapabilities {
@@ -401,10 +410,14 @@ func (a attemptBrowserDelivery) StartBrowserActivity(_ context.Context, input *s
 	a.s.mu.Lock()
 	defer a.s.mu.Unlock()
 	a.s.browserStarts = append(a.s.browserStarts, input)
-	return &model.BrowserSourceStatus{SourceSessionID: input.SourceSessionID, AttemptID: input.Access.AttemptID,
+	status := &model.BrowserSourceStatus{SourceSessionID: input.SourceSessionID, AttemptID: input.Access.AttemptID,
 		ParticipationID: input.ParticipationID, Generation: input.Generation, PolicyRevisionID: input.PolicyRevisionID,
 		PolicyDigest: input.PolicyDigest, StartTransition: input.Transition.Kind, StartedAt: a.s.f.at, DetailMode: "collecting",
-		BrowserDeliveryProgress: model.BrowserDeliveryProgress{MissingRanges: []model.SequenceRange{}}, ServerTime: a.s.f.at}, nil
+		BrowserDeliveryProgress: model.BrowserDeliveryProgress{MissingRanges: []model.SequenceRange{}}, ServerTime: a.s.f.at}
+	if a.s.startErr != nil {
+		return nil, a.s.startErr(*status)
+	}
+	return status, nil
 }
 
 // AppendBrowserActivity acknowledges the events. A sequence the source saw

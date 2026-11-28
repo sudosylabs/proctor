@@ -51,11 +51,22 @@ func (c Contract) Messages() map[string]any {
 // against the payload of the named message.
 func (c Contract) RequireFrame(t *testing.T, key string, frame any) {
 	t.Helper()
+	require.NoError(t, c.ValidateFrame(key, frame), "%s frame %+v", key, frame)
+}
+
+// ValidateFrame reports whether a wire value matches the named message.
+func (c Contract) ValidateFrame(key string, frame any) error {
 	encoded, err := json.Marshal(frame)
-	require.NoError(t, err)
+	if err != nil {
+		return err
+	}
 	schema, err := c.compiler.Compile(asyncapidoc.DocumentURL + "#/components/messages/" + key + "/payload")
-	require.NoError(t, err, key)
+	if err != nil {
+		return err
+	}
 	decoded, err := jsonschema.UnmarshalJSON(bytes.NewReader(encoded))
-	require.NoError(t, err)
-	require.NoError(t, schema.Validate(decoded), "%s frame %s", key, encoded)
+	if err != nil {
+		return err
+	}
+	return schema.Validate(decoded)
 }

@@ -52,13 +52,6 @@ func Commands(attempts *attempt.Service) []websocket.Command {
 	}
 }
 
-type legacyErrorFields struct {
-	Delivery                     *model.DeliveryRecovery               `json:"delivery,omitempty"`
-	BrowserSourceStatus          *model.BrowserSourceStatus            `json:"browser_source_status,omitempty"`
-	CandidateRuntimeCapabilities *candidateRuntimeCapabilitiesResponse `json:"candidate_runtime_capabilities,omitempty"`
-	*model.DeliveryMetadataCapacity
-}
-
 func (cmd commandSet) connect(ctx context.Context, c *websocket.Conn, request websocket.Request) websocket.Reply {
 	decoded, err := decodeExamAttemptConnectRequest(request.Data)
 	if err != nil {
@@ -95,7 +88,7 @@ func (cmd commandSet) connect(ctx context.Context, c *websocket.Conn, request we
 		if code == "exam.delivery.metadata_capacity" && errors.As(err, &capacity) && capacity.Validate() == nil {
 			value := *capacity
 			return websocket.Reply{Error: &websocket.Error{
-				Fields:  legacyErrorFields{DeliveryMetadataCapacity: &value},
+				Details: value,
 				Code:    string(code),
 				Message: localized(c, presentation),
 			}}
@@ -186,8 +179,10 @@ func (cmd commandSet) startBrowserActivity(ctx context.Context, c *websocket.Con
 			return websocket.Reply{Error: &websocket.Error{
 				Code:    string(code),
 				Message: localized(c, websocketErrorBrowserActivityFailed),
-				Fields: legacyErrorFields{
-					BrowserSourceStatus: &refusal.Status, CandidateRuntimeCapabilities: &caps, DeliveryMetadataCapacity: refusal.Capacity,
+				Details: browserSourceRefusalDetails{
+					BrowserSourceStatus:          refusal.Status,
+					CandidateRuntimeCapabilities: caps,
+					DeliveryMetadataCapacity:     refusal.Capacity,
 				},
 			}}
 		}
@@ -416,7 +411,7 @@ func deliveryError(c *websocket.Conn, code apperror.Code, err error) websocket.R
 	}
 	if attempt.SupportsDeliveryRecovery(string(code)) && errors.As(err, &recovery) {
 		if state := recovery.DeliveryRecovery(); state != nil && state.Validate() == nil {
-			value.Fields = legacyErrorFields{Delivery: state}
+			value.Details = deliveryRecoveryDetails{Delivery: *state}
 		}
 	}
 

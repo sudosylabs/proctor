@@ -1,0 +1,31 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "control_metadata_bytes",
+    "control_metadata_limit_bytes",
+    "required_reservation_bytes",
+    "remaining_reservable_bytes"
+  ],
+  "properties": {
+    "control_metadata_bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2097152
+    },
+    "control_metadata_limit_bytes": {
+      "type": "integer",
+      "const": 2097152
+    },
+    "required_reservation_bytes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2097152
+    },
+    "remaining_reservable_bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2097152
+    }
+  }
+}

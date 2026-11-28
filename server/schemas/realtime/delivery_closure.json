@@ -1,6 +1,6 @@
 {
   "additionalProperties": false,
-  "description": "Delivery closure. An open delivery carries only unknown_tail false; a closed one carries closed_at, close_reason, known_at_close and upload_expires_at, plus the final sequence, declaration and boundary origin when they are known. Absent members are omitted, never null.",
+  "description": "Delivery closure. An open delivery carries unknown_tail set to false. A closed delivery carries closed_at, close_reason, known_at_close and upload_expires_at, plus the final sequence, declaration and boundary origin when known. The server omits absent members.",
   "properties": {
     "close_reason": {
       "enum": [

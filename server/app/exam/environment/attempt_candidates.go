@@ -10,18 +10,18 @@ package environment
 import (
 	"context"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 )
 
-// attemptCandidates checks a terminal's candidate through the attempt
+// attemptCandidates checks a terminal's candidate through the participation
 // service; every terminal call repeats the check.
 type attemptCandidates struct {
-	attempts *attempt.Service
+	attempts *participation.Service
 }
 
-// AttemptCandidates returns the CandidateVerifier backed by the attempt service.
-func AttemptCandidates(attempts *attempt.Service) CandidateVerifier {
+// AttemptCandidates returns the CandidateVerifier backed by participation.
+func AttemptCandidates(attempts *participation.Service) CandidateVerifier {
 	return attemptCandidates{attempts: attempts}
 }
 
@@ -30,7 +30,7 @@ func (c attemptCandidates) VerifyCandidate(
 	inv invocation.Invocation,
 	access CandidateAccess,
 ) (CandidateAttempt, error) {
-	verified, err := c.attempts.VerifyCandidateAttemptAccess(ctx, inv, attempt.CandidateAccess{
+	verified, err := c.attempts.VerifyCandidateAttemptAccess(ctx, inv, participation.CandidateAccess{
 		AttemptID: access.AttemptID, ConnectionID: access.ConnectionID, ContinuityCredential: access.ContinuityCredential,
 	})
 	if err != nil {

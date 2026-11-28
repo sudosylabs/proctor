@@ -14,6 +14,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/exam"
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	attemptworkspace "github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/exam/correction"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
@@ -411,19 +412,30 @@ func environmentSettler(deps Dependencies) attempt.EnvironmentSettler {
 	return settler
 }
 
-// newTerminals returns nil when the installation runs no execution
-// environments.
-func newTerminals(deps Dependencies, attempts *attempt.Service) (*environment.Terminals, error) {
-	if deps.EnvironmentHosts == nil || deps.Store.AttemptEnvironment() == nil || attempts == nil {
-		return nil, nil
+// newEnvironmentServices leaves both services disabled when the installation
+// has no execution host or environment store.
+func newEnvironmentServices(deps Dependencies, attempts *participation.Service) (*environment.Terminals, *environment.Previews, error) {
+	environments := deps.Store.AttemptEnvironment()
+	if deps.EnvironmentHosts == nil || environments == nil || attempts == nil {
+		return nil, nil, nil
 	}
-	return environment.NewTerminals(environment.TerminalsDependencies{
-		Environments: deps.Store.AttemptEnvironment(),
-		Evidence:     deps.Store.ExamAttemptWorkspace(),
-		Hosts:        deps.EnvironmentHosts,
-		Candidates:   environment.AttemptCandidates(attempts),
-		Report:       deps.EnvironmentDiagnostics,
+	access, err := environment.NewAccess(environments, deps.EnvironmentHosts, environment.AttemptCandidates(attempts))
+	if err != nil {
+		return nil, nil, err
+	}
+	terminals, err := environment.NewTerminals(environment.TerminalsDependencies{
+		Access: access, Evidence: deps.Store.ExamAttemptWorkspace(), Report: deps.EnvironmentDiagnostics,
 	})
+	if err != nil {
+		return nil, nil, err
+	}
+	previews, err := environment.NewPreviews(environment.PreviewsDependencies{
+		Access: access, Usage: environments, Report: deps.EnvironmentDiagnostics,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return terminals, previews, nil
 }
 
 // newAssistant returns nil when the installation has the assistant off, so

@@ -101,10 +101,13 @@ func (t OwnerTiming) withDefaults() OwnerTiming {
 	}
 }
 
+// AssistantSessionEnded publishes a settled assistant session closure.
+type AssistantSessionEnded func(context.Context, model.ExamSittingID, model.ExamAttemptID, model.UserID, *store.AssistantSessionEndResult) error
+
 // OwnerDependencies configures NewOwners; Environments, Evidence, Workspace
 // and Hosts are required.
 type OwnerDependencies struct {
-	AssistantSessionEnded func(context.Context, model.ExamSittingID, model.ExamAttemptID, model.UserID, *store.AssistantSessionEndResult) error
+	AssistantSessionEnded AssistantSessionEnded
 	AssistantSessions     store.AssistantTranscriptStore
 	Environments          store.AttemptEnvironmentStore
 	// Evidence stores attempt evidence through the owner's access.

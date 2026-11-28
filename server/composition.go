@@ -160,7 +160,7 @@ func composeConsumers(
 	// An absent runtime stays an untyped nil so the Server skips its stage.
 	var environmentRuntime runtimeComponent
 	if environments != nil {
-		if err = environments.Complete(application.Attempts, application.AttemptWorkspace); err != nil {
+		if err = environments.Complete(application.AttemptWorkspace, application.Attempts.PublishAssistantSessionEnded); err != nil {
 			return nil, err
 		}
 		environmentRuntime = environments

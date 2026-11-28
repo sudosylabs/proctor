@@ -679,11 +679,11 @@ type assistantRouteHosts struct{ environment.Hosts }
 
 func newFrozenAssistantService(t *testing.T, f *attemptFixture, ledger *transcriptLedger, storeErr error) *assistant.Service {
 	t.Helper()
-	terminals, err := environment.NewTerminals(environment.TerminalsDependencies{
-		Environments: assistantRouteEnvironment{row: model.AttemptEnvironment{State: model.AttemptEnvironmentFrozen,
-			Desired: model.AttemptEnvironmentDesiredFrozen}, err: storeErr},
-		Evidence: f.workspaceStore, Candidates: environment.AttemptCandidates(f.service), Hosts: assistantRouteHosts{},
-	})
+	environments := assistantRouteEnvironment{row: model.AttemptEnvironment{State: model.AttemptEnvironmentFrozen,
+		Desired: model.AttemptEnvironmentDesiredFrozen}, err: storeErr}
+	access, err := environment.NewAccess(environments, assistantRouteHosts{}, environment.AttemptCandidates(f.service.ParticipationService))
+	require.NoError(t, err)
+	terminals, err := environment.NewTerminals(environment.TerminalsDependencies{Access: access, Evidence: f.workspaceStore})
 	require.NoError(t, err)
 	service, err := assistant.New(assistant.Dependencies{Transcripts: ledger, Attempts: f.service, Workspace: f.workspaceService, Gateway: &scriptedModel{},
 		Terminals: terminals, Auditor: f.access.Auditor, Publisher: f.publisher, Now: time.Now, NewConversationID: model.NewAssistantConversationID,

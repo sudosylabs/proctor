@@ -17,7 +17,6 @@ import (
 	"github.com/sudosylabs/proctor/server/app/access/security"
 	"github.com/sudosylabs/proctor/server/app/administration"
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
-	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/exam/review"
 	"github.com/sudosylabs/proctor/server/app/exam/sitting"
@@ -94,7 +93,7 @@ func New(deps Dependencies) (*App, error) {
 	}
 
 	acceptor.accept = onboardingPorts.AcceptExternalIdentity
-	terminals, err := newTerminals(deps, exams.attempts)
+	terminals, previews, err := newEnvironmentServices(deps, exams.attempts.ParticipationService)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +135,7 @@ func New(deps Dependencies) (*App, error) {
 		OnboardingPeople:     people.New(deps.Store, authorizer).Reporting("onboarding_import.unavailable"),
 		ProgressionPeople:    people.New(deps.Store, authorizer).Reporting("student_progression.unavailable"),
 		Terminals:            terminals,
-		Previews:             environment.NewPreviews(terminals),
+		Previews:             previews,
 		Assistant:            assistants,
 		Identity:             identities,
 		Onboarding:           onboardings,

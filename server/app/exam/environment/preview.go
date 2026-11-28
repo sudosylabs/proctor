@@ -31,20 +31,33 @@ var (
 	ErrPreviewLimit = errors.New("the preview connection limit is reached")
 )
 
-// Previews serves candidates using the same access and machine fence as
-// terminals. The connection count is local and includes pending dials.
-type Previews struct {
-	terminals *Terminals
-	mu        sync.Mutex
-	open      map[model.ExamAttemptID]int
+// PreviewsDependencies configures NewPreviews. Access and Usage are required.
+type PreviewsDependencies struct {
+	Access *Access
+	Usage  store.AttemptEnvironmentStore
+	// Now defaults to time.Now.
+	Now func() time.Time
+	// Report receives metering errors. Nil drops them.
+	Report func(model.ExamAttemptID, error)
 }
 
-// NewPreviews shares the terminal authorizer and execution host.
-func NewPreviews(terminals *Terminals) *Previews {
-	if terminals == nil {
-		return nil
+// Previews serves the listeners a candidate can reach on the current grant.
+// The connection count is local and includes pending dials.
+type Previews struct {
+	deps PreviewsDependencies
+	mu   sync.Mutex
+	open map[model.ExamAttemptID]int
+}
+
+// NewPreviews constructs the preview service for a node.
+func NewPreviews(deps PreviewsDependencies) (*Previews, error) {
+	if deps.Access == nil || deps.Usage == nil {
+		return nil, errors.New("previews require environment access and usage storage")
 	}
-	return &Previews{terminals: terminals, open: make(map[model.ExamAttemptID]int)}
+	if deps.Now == nil {
+		deps.Now = time.Now
+	}
+	return &Previews{deps: deps, open: make(map[model.ExamAttemptID]int)}, nil
 }
 
 // PreviewPort describes a listener and whether the frozen policy permits it.
@@ -59,7 +72,7 @@ func (p *Previews) ListPreviewPorts(ctx context.Context, inv invocation.Invocati
 	if err != nil {
 		return nil, err
 	}
-	at, err := p.terminals.reach(ctx, candidate.AttemptID)
+	at, err := p.deps.Access.reach(ctx, candidate.AttemptID)
 	if err != nil {
 		return nil, previewEnvironmentFailure(err)
 	}
@@ -83,7 +96,7 @@ func (p *Previews) OpenPreview(ctx context.Context, inv invocation.Invocation, a
 	if err != nil {
 		return nil, err
 	}
-	at, err := p.terminals.reach(ctx, candidate.AttemptID)
+	at, err := p.deps.Access.reach(ctx, candidate.AttemptID)
 	if err != nil {
 		return nil, previewFailure(err)
 	}
@@ -98,7 +111,7 @@ func (p *Previews) OpenPreview(ctx context.Context, inv invocation.Invocation, a
 		return nil, previewFailure(ErrPreviewLimit)
 	}
 	var conn PortConn
-	err = p.terminals.fenced(ctx, &at, func(fence Fence) error {
+	err = p.deps.Access.fenced(ctx, &at, func(fence Fence) error {
 		if at.row.Generation != candidate.Generation {
 			return ErrEnvironmentNotRunning
 		}
@@ -117,7 +130,7 @@ func (p *Previews) verify(ctx context.Context, inv invocation.Invocation, access
 	if p == nil {
 		return CandidateAttempt{}, apperror.New("exam.attempt.environment_unavailable")
 	}
-	return p.terminals.verify(ctx, inv, access)
+	return p.deps.Access.verify(ctx, inv, access)
 }
 
 func (p *Previews) reserve(attemptID model.ExamAttemptID) bool {
@@ -186,10 +199,10 @@ func (c *PreviewConn) Close() error {
 		c.ioMu.Lock()
 		bytesIn, bytesOut := c.bytesIn.Load(), c.bytesOut.Load()
 		c.ioMu.Unlock()
-		deps := c.previews.terminals.deps
+		deps := c.previews.deps
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		err := deps.Environments.AddPreviewUsage(ctx, attemptID, c.port, bytesIn, bytesOut, deps.Now())
+		err := deps.Usage.AddPreviewUsage(ctx, attemptID, c.port, bytesIn, bytesOut, deps.Now())
 		if err != nil && !store.IsConflict(err) && deps.Report != nil {
 			deps.Report(attemptID, err)
 		}
@@ -199,11 +212,11 @@ func (c *PreviewConn) Close() error {
 
 // Check ends the stream if live access or the original running grant is gone.
 func (c *PreviewConn) Check(ctx context.Context) error {
-	t := c.previews.terminals
-	if _, err := t.verify(ctx, c.inv, c.access); err != nil {
+	access := c.previews.deps.Access
+	if _, err := access.verify(ctx, c.inv, c.access); err != nil {
 		return ErrTerminalAccessEnded
 	}
-	row, err := t.deps.Environments.Get(ctx, c.at.row.AttemptID)
+	row, err := access.environment(ctx, c.at.row.AttemptID)
 	if err != nil || row.Desired != model.AttemptEnvironmentDesiredRunning || row.State != model.AttemptEnvironmentRunning ||
 		row.GrantID != c.at.row.GrantID || row.Epoch != c.at.row.Epoch || row.Generation != c.at.row.Generation {
 		return ErrTerminalAccessEnded

@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/cluster"
 	"github.com/sudosylabs/proctor/server/logging"
@@ -23,7 +22,7 @@ import (
 // Node is this server node's execution environment runtime, inert until
 // Start. It is built in two steps, NewNode then Complete, because the
 // application needs the waker and settle signals before it exists, and the
-// owners need the attempt service the application builds.
+// owners need application workspace access and session events.
 type Node struct {
 	waker   *clusterWaker
 	settles *ClusterSettles
@@ -89,7 +88,7 @@ func (n *Node) Report(attemptID model.ExamAttemptID, err error) {
 
 // Complete builds the owners and their runtime with access to the attempt
 // workspace and assistant session events. It must run before Start.
-func (n *Node) Complete(attempts *attempt.Service, workspaces *workspace.Service) error {
+func (n *Node) Complete(workspaces *workspace.Service, assistantEnded AssistantSessionEnded) error {
 	ownersWorkspace, err := newAttemptWorkspace(workspaces)
 	if err != nil {
 		return fmt.Errorf("construct attempt environment workspace: %w", err)
@@ -97,7 +96,7 @@ func (n *Node) Complete(attempts *attempt.Service, workspaces *workspace.Service
 	owners, err := NewOwners(OwnerDependencies{
 		Environments:          n.deps.Environments,
 		AssistantSessions:     n.deps.AssistantSessions,
-		AssistantSessionEnded: attempts.PublishAssistantSessionEnded,
+		AssistantSessionEnded: assistantEnded,
 		Evidence:              n.deps.Evidence,
 		Workspace:             ownersWorkspace,
 		Hosts:                 n.hosts,

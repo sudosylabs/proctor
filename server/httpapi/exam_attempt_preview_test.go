@@ -63,10 +63,6 @@ func (s *previewEnvironmentStore) AddPreviewUsage(_ context.Context, id model.Ex
 	return nil
 }
 
-type previewWorkspaceStore struct {
-	store.ExamAttemptWorkspaceStore
-}
-
 type previewCandidate struct {
 	access  environment.CandidateAccess
 	revoked atomic.Bool
@@ -148,15 +144,15 @@ func newPreviewFixtureWithListener(t *testing.T, listener *net.TCPListener, conf
 		Desired: model.AttemptEnvironmentDesiredRunning, State: model.AttemptEnvironmentRunning,
 		Preview: model.PreviewPolicy{Enabled: true, Ports: []model.PortRange{{From: closedPort, To: closedPort}, {From: port, To: port}}},
 	}}
-	terminals, err := environment.NewTerminals(environment.TerminalsDependencies{
-		Environments: environments, Evidence: &previewWorkspaceStore{}, Hosts: hosts, Candidates: candidate,
-	})
+	access, err := environment.NewAccess(environments, hosts, candidate)
+	require.NoError(t, err)
+	previews, err := environment.NewPreviews(environment.PreviewsDependencies{Access: access, Usage: environments})
 	require.NoError(t, err)
 	hub, err := websocket.NewHub(&app.RealtimeAdmission{}, nil, testLogger(t), previewTestOrigin, "test", nil)
 	require.NoError(t, err)
 	require.NoError(t, hub.Start(t.Context()))
 	t.Cleanup(func() { _ = hub.Close(context.Background()) })
-	handlers := examAttemptPreviewHandlers{app: environment.NewPreviews(terminals), sockets: hub, recheck: 25 * time.Millisecond, idle: defaultPreviewIdle}
+	handlers := examAttemptPreviewHandlers{app: previews, sockets: hub, recheck: 25 * time.Millisecond, idle: defaultPreviewIdle}
 	for _, apply := range configure {
 		apply(&handlers)
 	}

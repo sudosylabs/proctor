@@ -227,10 +227,12 @@ func testSessionTool(t *testing.T, started time.Time, now func() time.Time) (*tu
 		Tag: model.AttemptEnvironmentProcessTag(tag), Streams: environment.ProcessStreamsPTY, Running: true,
 	}}
 	id := model.NewExamAttemptID()
+	environments := sessionToolEnvironment{row: model.AttemptEnvironment{AttemptID: id, State: model.AttemptEnvironmentRunning,
+		Desired: model.AttemptEnvironmentDesiredRunning, GrantID: "grant", Epoch: "epoch"}}
+	access, err := environment.NewAccess(environments, sessionToolHosts{machine: machine}, sessionToolCandidates{})
+	require.NoError(t, err)
 	terminals, err := environment.NewTerminals(environment.TerminalsDependencies{
-		Environments: sessionToolEnvironment{row: model.AttemptEnvironment{AttemptID: id, State: model.AttemptEnvironmentRunning,
-			Desired: model.AttemptEnvironmentDesiredRunning, GrantID: "grant", Epoch: "epoch"}},
-		Hosts: sessionToolHosts{machine: machine}, Candidates: sessionToolCandidates{}, Evidence: sessionToolEvidence{}, Now: now,
+		Access: access, Evidence: sessionToolEvidence{}, Now: now,
 	})
 	require.NoError(t, err)
 	transcript := &sessionToolStore{sessions: []model.AssistantSession{

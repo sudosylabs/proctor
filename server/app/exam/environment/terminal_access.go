@@ -17,29 +17,6 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// CandidateAccess is what a candidate presents for every terminal call: the
-// attempt, its open connection and that connection's continuity credential.
-type CandidateAccess struct {
-	AttemptID            model.ExamAttemptID
-	ConnectionID         model.AttemptConnectionID
-	ContinuityCredential string
-}
-
-// CandidateAttempt is an attempt whose candidate access is verified. Every
-// terminal a candidate opens is the candidate's.
-type CandidateAttempt struct {
-	AttemptID       model.ExamAttemptID
-	CandidateUserID model.UserID
-	Generation      int64
-}
-
-// CandidateVerifier proves a candidate's live access to an attempt and
-// writes nothing. A refusal carries its public code; exam.attempt.unavailable
-// is transient.
-type CandidateVerifier interface {
-	VerifyCandidate(ctx context.Context, inv invocation.Invocation, access CandidateAccess) (CandidateAttempt, error)
-}
-
 // ErrTerminalAccessEnded reports that a session's access no longer holds:
 // the attempt is sealed, the participation ended, or the machine ended.
 var ErrTerminalAccessEnded = errors.New("terminal access ended")
@@ -71,7 +48,7 @@ func (t *Terminals) verify(ctx context.Context, inv invocation.Invocation, acces
 	if t == nil {
 		return CandidateAttempt{}, apperror.New("exam.attempt.environment_unavailable")
 	}
-	return t.deps.Candidates.VerifyCandidate(ctx, inv, access)
+	return t.deps.Access.verify(ctx, inv, access)
 }
 
 // GetEnvironment returns the candidate's execution environment: what its
@@ -86,7 +63,7 @@ func (t *Terminals) GetEnvironment(
 	if err != nil {
 		return model.AttemptEnvironment{}, err
 	}
-	environment, err := t.deps.Environments.Get(ctx, candidate.AttemptID)
+	environment, err := t.deps.Access.environment(ctx, candidate.AttemptID)
 	if store.IsNotFound(err) {
 		return model.AttemptEnvironment{}, apperror.New("exam.attempt.environment_not_found")
 	}

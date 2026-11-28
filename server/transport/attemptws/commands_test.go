@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/internal/asyncapitest"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 	"github.com/sudosylabs/proctor/server/websocket"
@@ -157,6 +158,8 @@ func TestConnectionRuntimeRenewsBoundParticipationWithoutTreatingPingAsRenewal(t
 
 func TestConnectionRuntimeBrowserActivityUsesAttemptBindingAndClosedWireContracts(t *testing.T) {
 	t.Parallel()
+	contract := asyncapitest.Load(t)
+	components := loadOpenAPIComponents(t)
 
 	f := newAttemptFixture(t)
 	// An earlier batch already delivered event 4 of this source.
@@ -168,10 +171,14 @@ func TestConnectionRuntimeBrowserActivityUsesAttemptBindingAndClosedWireContract
 
 	start := examAttemptBrowserStartRequest{Generation: 2, PolicyRevisionID: model.NewExamRevisionID().String(), PolicyDigest: "sha256:" + strings.Repeat("a", 64), Transition: model.BrowserStartTransition{Kind: "initial"},
 		ContinuityCredential: credential, ParticipationID: binding.participationID.String(), SourceSessionID: string(sourceID)}
-	runtime.handleRequest(context.Background(), requestWithData(t, 40, examAttemptBrowserStartAction, start))
+	startFrame := requestWithData(t, 40, examAttemptBrowserStartAction, start)
+	contract.RequireFrame(t, examAttemptBrowserStartAction, startFrame)
+	runtime.handleRequest(t.Context(), startFrame)
 	response := nextInboundResponse(t, runtime)
 	require.Equal(t, "ok", response.Status)
 	require.Nil(t, response.Error)
+	contract.RequireFrame(t, "exam_attempt_browser_start_reply", response)
+	components.require(t, "BrowserSourceStatus", response.Data)
 	var startAck examAttemptBrowserAcknowledgementResponse
 	require.NoError(t, json.Unmarshal(response.Data, &startAck))
 	require.Equal(t, string(sourceID), startAck.SourceSessionID)
@@ -187,10 +194,14 @@ func TestConnectionRuntimeBrowserActivityUsesAttemptBindingAndClosedWireContract
 	appendRequest := examAttemptBrowserAppendRequest{Generation: 2, PolicyRevisionID: start.PolicyRevisionID, PolicyDigest: start.PolicyDigest,
 		ContinuityCredential: credential, ParticipationID: binding.participationID.String(), SourceSessionID: string(sourceID),
 		Events: []json.RawMessage{eventDocument}}
-	runtime.handleRequest(context.Background(), requestWithData(t, 41, examAttemptBrowserAppendAction, appendRequest))
+	appendFrame := requestWithData(t, 41, examAttemptBrowserAppendAction, appendRequest)
+	contract.RequireFrame(t, examAttemptBrowserAppendAction, appendFrame)
+	runtime.handleRequest(t.Context(), appendFrame)
 	response = nextInboundResponse(t, runtime)
 	require.Equal(t, "ok", response.Status)
 	require.Nil(t, response.Error)
+	contract.RequireFrame(t, "exam_attempt_browser_append_reply", response)
+	components.require(t, "BrowserActivityAcknowledgement", response.Data)
 	var appendAck examAttemptBrowserAcknowledgementResponse
 	err = json.Unmarshal(response.Data, &appendAck)
 	require.NoError(t, err)

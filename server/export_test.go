@@ -7,7 +7,11 @@
 
 package server
 
-import "context"
+import (
+	"context"
+
+	"github.com/sudosylabs/proctor/server/websocket"
+)
 
 // ErrDurableJobRuntimeUnavailable lets external tests match the missing Job
 // runtime failure.
@@ -44,4 +48,9 @@ func NewForTestingObservingRelease(
 		Application: result.application,
 		Handler:     result.handler,
 	}, releases, nil
+}
+
+// WebSocketCommandNames returns the commands from the composed hub.
+func (s *Server) WebSocketCommandNames() []string {
+	return s.components.websocket.(*websocket.Hub).CommandNames()
 }

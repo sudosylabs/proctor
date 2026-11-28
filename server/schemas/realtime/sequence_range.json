@@ -1,0 +1,20 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "first": {
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "last": {
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "first",
+    "last"
+  ],
+  "type": "object"
+}

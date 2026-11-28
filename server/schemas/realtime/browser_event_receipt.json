@@ -1,0 +1,29 @@
+{
+  "additionalProperties": false,
+  "description": "Receipt for one stored browser activity event.",
+  "properties": {
+    "event_digest": {
+      "description": "SHA-256 digest of the event record, prefixed with sha256:. It does not depend on how events were batched or sent.",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "received_at": {
+      "description": "When the server first stored the event.",
+      "format": "date-time",
+      "pattern": "Z$",
+      "type": "string"
+    },
+    "sequence": {
+      "description": "Sequence number of the event in its source.",
+      "maximum": 50000,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "sequence",
+    "event_digest",
+    "received_at"
+  ],
+  "type": "object"
+}

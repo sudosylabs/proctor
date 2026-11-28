@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 )
 
 // Command declares a bounded operation installed when the hub is constructed.
@@ -90,4 +91,17 @@ func (c *Conn) runCommand(ctx context.Context, command Command, request Request)
 		return
 	}
 	c.enqueueReply(request.Sequence, command.Handle(ctx, c, request))
+}
+
+// CommandNames returns every accepted command name, including the built-ins.
+func (h *Hub) CommandNames() []string {
+	names := make([]string, 0, len(builtinCommands)+len(h.commands))
+	for name := range builtinCommands {
+		names = append(names, name)
+	}
+	for name := range h.commands {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
 }

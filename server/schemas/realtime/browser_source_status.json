@@ -1,0 +1,245 @@
+{
+  "additionalProperties": false,
+  "description": "Status of one browser activity source, at most 16 KiB. The policy and how the source started can't change. The server alone decides when it closes, and after that history can be uploaded only until a fixed deadline. The remaining-start counters cover the whole Participation, and neither retries nor retirement give starts back. The status grants no permission to navigate.",
+  "properties": {
+    "allocated_through_sequence": {
+      "description": "Highest sequence number reserved for the source so far.",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "attempt_id": {
+      "$ref": "id.json",
+      "description": "ID of the Exam Attempt."
+    },
+    "budget_scope": {
+      "description": "Whether the Participation limit or the lifetime Attempt limit caused summary_only. Null while collecting.",
+      "enum": [
+        "participation",
+        "attempt",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "closure": {
+      "$ref": "delivery_closure.json",
+      "description": "Whether and how the server closed the source."
+    },
+    "declaration_revision": {
+      "description": "Number of gap and final declarations recorded for the source. Send it as expected_revision in the next declaration.",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "detail_mode": {
+      "description": "collecting while individual events are kept. summary_only after a delivery limit was reached or detailed delivery was stopped, when only summary counts are kept.",
+      "enum": [
+        "collecting",
+        "summary_only"
+      ],
+      "type": "string"
+    },
+    "generation": {
+      "description": "Participation Generation that started the source.",
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "highest_contiguous_sequence": {
+      "description": "Highest sequence number such that every event from 1 up to it has been received.",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "highest_seen_sequence": {
+      "description": "Highest sequence number the server has received.",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "missing_ranges": {
+      "description": "Up to the first 32 ranges of positions that are neither received nor declared missing, in ascending order.",
+      "items": {
+        "$ref": "sequence_range.json"
+      },
+      "maxItems": 32,
+      "type": "array"
+    },
+    "missing_ranges_truncated": {
+      "description": "True when there are more missing ranges than missing_ranges lists.",
+      "type": "boolean"
+    },
+    "participation_id": {
+      "$ref": "id.json",
+      "description": "ID of the Attempt Participation that started the source."
+    },
+    "policy_digest": {
+      "description": "SHA-256 digest of that Browser Policy, prefixed with sha256:.",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "policy_revision_id": {
+      "$ref": "id.json",
+      "description": "ID of the Exam Revision whose Browser Policy the source uses."
+    },
+    "predecessor_source_session_id": {
+      "description": "ID of the source this one replaced. Null when start_transition is initial.",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "remaining_correction_starts": {
+      "description": "How many more sources this Participation may start after a policy correction. It starts at 32.",
+      "maximum": 32,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "remaining_runtime_reset_starts": {
+      "description": "How many more sources this Participation may start after a runtime reset. It starts at 16.",
+      "maximum": 16,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "runtime_reset_reason": {
+      "description": "Why the browser runtime was reset. Present only when start_transition is runtime_reset, otherwise null.",
+      "enum": [
+        "coordinator_restarted",
+        "spool_unavailable",
+        "source_corrupt",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "server_time": {
+      "description": "Server time when the status was read.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "settled_through_sequence": {
+      "description": "Highest sequence number such that every position up to it has been received or declared missing.",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "source_session_id": {
+      "description": "ID of the browser activity source.",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "type": "string"
+    },
+    "start_transition": {
+      "description": "Why the source started. initial for the first source, policy_correction after a live correction to the Browser Policy, and runtime_reset after the browser runtime was reset.",
+      "enum": [
+        "initial",
+        "policy_correction",
+        "runtime_reset"
+      ],
+      "type": "string"
+    },
+    "started_at": {
+      "description": "When the source started.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "summary": {
+      "additionalProperties": false,
+      "description": "The latest summary of undelivered events. Null until the client sends one.",
+      "properties": {
+        "count_complete": {
+          "description": "Whether the count is exact.",
+          "type": "boolean"
+        },
+        "first_unretained_at": {
+          "description": "When the first undelivered event was produced, by the client clock. Omitted when unknown.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "last_unretained_at": {
+          "description": "When the most recent undelivered event was produced, by the client clock. Omitted when unknown.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "summary_sequence": {
+          "description": "Number of this summary. Each changed summary uses a higher number.",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "unretained_record_count": {
+          "description": "Total number of events produced but not delivered so far.",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "summary_sequence",
+        "unretained_record_count",
+        "count_complete"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "summary_only_reason": {
+      "description": "Which limit was reached, or local_loss_inventory_exhausted when the client stopped detailed delivery. Null while collecting.",
+      "enum": [
+        "records",
+        "bytes",
+        "positions",
+        "metadata",
+        "local_loss_inventory_exhausted",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "terminal_missing_through_sequence": {
+      "description": "Positions up to this one that were not received are permanently missing, for example after the upload deadline passed. Zero when there is no such cutoff.",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "missing_ranges_truncated",
+    "server_time",
+    "allocated_through_sequence",
+    "terminal_missing_through_sequence",
+    "closure",
+    "declaration_revision",
+    "detail_mode",
+    "budget_scope",
+    "summary_only_reason",
+    "summary",
+    "highest_contiguous_sequence",
+    "settled_through_sequence",
+    "highest_seen_sequence",
+    "missing_ranges",
+    "source_session_id",
+    "attempt_id",
+    "participation_id",
+    "generation",
+    "policy_revision_id",
+    "policy_digest",
+    "predecessor_source_session_id",
+    "start_transition",
+    "runtime_reset_reason",
+    "started_at",
+    "remaining_correction_starts",
+    "remaining_runtime_reset_starts"
+  ],
+  "type": "object"
+}

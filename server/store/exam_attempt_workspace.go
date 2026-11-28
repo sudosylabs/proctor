@@ -66,17 +66,7 @@ type ExamAttemptWorkspaceReadAccess interface {
 
 // ExamAttemptWorkspaceEditorAccess is the hash-only selector for a
 // candidate's own write from Desktop.
-type ExamAttemptWorkspaceEditorAccess struct {
-	AttemptID                model.ExamAttemptID
-	ParticipationID          model.AttemptParticipationID
-	Generation               int64
-	CandidateUserID          model.UserID
-	SessionID                model.SessionID
-	DesktopRegistrationID    model.DesktopRegistrationID
-	DPoPKeyThumbprint        string
-	ConnectionID             model.AttemptConnectionID
-	ContinuityCredentialHash string
-}
+type ExamAttemptWorkspaceEditorAccess CandidateAttemptProof
 
 func (a ExamAttemptWorkspaceEditorAccess) WorkspaceAttemptID() model.ExamAttemptID {
 	return a.AttemptID

@@ -12,6 +12,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/sudosylabs/proctor/server/internal/realtimeadmissiontest"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -41,7 +43,7 @@ func TestRegisteredCommandDispatchBoundsDataAndMetricLabel(t *testing.T) {
 		},
 	}})
 	require.NoError(t, err)
-	runtime, _ := newInboundRuntime(t, newAdmissionWorld(t, admissionOptions{}), nil)
+	runtime, _ := newInboundRuntime(t, realtimeadmissiontest.New(t, realtimeadmissiontest.Options{}))
 	runtime.commands = commands
 
 	runtime.handleRequest(t.Context(), &Request{Action: "example.run", Sequence: 1, Data: json.RawMessage(`123`)})

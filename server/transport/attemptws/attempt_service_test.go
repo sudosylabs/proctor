@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package websocket
+package attemptws
 
 import (
 	"context"
@@ -92,29 +92,9 @@ func newAttemptFixture(t testing.TB) *attemptFixture {
 	return f
 }
 
-// candidate is a fresh Desktop Session principal with a registered key: the
-// only principal the Attempt service admits.
-func (f *attemptFixture) candidate() model.Principal {
-	principal := testCandidatePrincipal()
-	principal.AuthenticatedAt = f.at
-	return principal
-}
-
-// testCandidatePrincipal is a Desktop Session principal of the fixture's
-// build, as Accept would be handed for a candidate.
-func testCandidatePrincipal() model.Principal {
-	return model.Principal{UserID: model.NewUserID(), SessionID: model.NewSessionID(),
-		CredentialID: model.PrincipalCredentialID(model.NewID()), CredentialType: model.CredentialSessionAccess,
-		AuthenticationMethod: "password", AuthenticationStrength: model.AuthenticationSingleFactor,
-		ClientType: model.SessionClientDesktop, DesktopRegistrationID: model.NewDesktopRegistrationID(),
-		DPoPKeyThumbprint: strings.Repeat("A", 43), RegisteredDesktopKey: true,
-		DesktopRelease: "1.0.0", DesktopBuildID: "test-build", DesktopPlatform: model.DesktopPlatformDarwin,
-		DesktopArchitecture: model.DesktopArchitectureARM64, DesktopRealtimeProtocol: 1, AuthenticatedAt: time.Now()}
-}
-
 // admit stores an Attempt the principal already joined at generation, as an
 // earlier connect would have, and binds runtime to it.
-func (f *attemptFixture) admit(runtime *Conn, generation int64) *examAttemptBinding {
+func (f *attemptFixture) admit(runtime *testClient, generation int64) *examAttemptBinding {
 	f.t.Helper()
 	admitted := &admittedAttempt{attemptID: model.NewExamAttemptID(), participationID: model.NewAttemptParticipationID(),
 		connectionID: model.NewAttemptConnectionID(), candidate: runtime.principal.UserID, session: runtime.principal.SessionID,
@@ -122,9 +102,9 @@ func (f *attemptFixture) admit(runtime *Conn, generation int64) *examAttemptBind
 	f.store.mu.Lock()
 	f.store.attempts[admitted.attemptID] = admitted
 	f.store.mu.Unlock()
-	binding := runtime.newAttemptBinding(examAttemptBindingData{attemptID: admitted.attemptID, sittingID: f.sitting.ID, classID: f.sitting.ClassID,
+	binding := (commandSet{attempts: f.service}).newBinding(runtime.conn, examAttemptBindingData{attemptID: admitted.attemptID, sittingID: f.sitting.ID, classID: f.sitting.ClassID,
 		connectionID: admitted.connectionID, participationID: admitted.participationID, generation: generation})
-	require.True(f.t, runtime.Bind(binding.connectionID.String(), binding))
+	require.True(f.t, runtime.conn.Bind(binding.connectionID.String(), binding))
 	return binding
 }
 

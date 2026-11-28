@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package websocket
+package attemptws
 
 import (
 	"context"
@@ -16,6 +16,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/websocket"
 )
 
 func TestConnectionRuntimeRejectsMissingOrUnknownFocusLossSchemaBeforeApplication(t *testing.T) {
@@ -31,10 +32,10 @@ func TestConnectionRuntimeRejectsMissingOrUnknownFocusLossSchemaBeforeApplicatio
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			f := newAttemptFixture(t)
-			runtime, _ := newInboundRuntime(t, newAdmissionWorld(t, admissionOptions{}), f.service)
+			runtime := newTestClient(t, f.service)
 			f.admit(runtime, 1)
 
-			runtime.handleRequest(context.Background(), &Request{Sequence: 1, Action: examAttemptFocusLossAction, Data: test.body})
+			runtime.handleRequest(context.Background(), &websocket.Request{Sequence: 1, Action: examAttemptFocusLossAction, Data: test.body})
 
 			response := nextInboundResponse(t, runtime)
 			require.Equal(t, "error", response.Status)
@@ -112,7 +113,7 @@ func TestExamAttemptFocusLossErrorPreservesOnlyStableCandidateSafeOutcomes(t *te
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			code, presentation := examAttemptFocusLossError(apperror.New(apperror.Code(test.code)))
-			message := websocketErrorMessage(presentation).fallback
+			message := websocketErrorMessages[presentation].fallback
 			require.Equal(t, test.wantCode, string(code))
 			require.Equal(t, test.wantMessage, message)
 		})

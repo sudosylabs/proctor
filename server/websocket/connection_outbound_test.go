@@ -23,46 +23,20 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 )
 
-// newFrenchLocalizer is a real localizer whose French catalog translates
-// two of the WebSocket error messages.
-func newFrenchLocalizer(t *testing.T) *localization.Localizer {
-	t.Helper()
-	catalog := func(invalid, focusLoss string) *fstest.MapFile {
-		return &fstest.MapFile{Data: []byte(`[` +
-			`{"id":"websocket.error.exam_attempt.focus_loss.signal_invalid","translation":"` + focusLoss + `"},` +
-			`{"id":"websocket.error.request.invalid","translation":"` + invalid + `"}]`)}
-	}
-	localizer, err := localization.New(fstest.MapFS{
-		"en.json": catalog("Invalid WebSocket request.", "Invalid Focus Loss signal."),
-		"fr.json": catalog("Requête WebSocket invalide.", "Signal de perte de focus invalide."),
-	}, localization.EnglishLocale)
-	require.NoError(t, err)
-	return localizer
-}
-
 func TestConnectionRuntimeLocalizesErrorWithoutChangingCode(t *testing.T) {
 	t.Parallel()
-	runtime := &Conn{
-		localizer: newFrenchLocalizer(t), locale: "fr",
-		send: make(chan outboundMessage, 2),
-	}
+	localizer, err := localization.New(fstest.MapFS{
+		"en.json": {Data: []byte(`[{"id":"websocket.error.request.invalid","translation":"Invalid WebSocket request."}]`)},
+		"fr.json": {Data: []byte(`[{"id":"websocket.error.request.invalid","translation":"Requête WebSocket invalide."}]`)},
+	}, localization.EnglishLocale)
+	require.NoError(t, err)
+	runtime := &Conn{localizer: localizer, locale: "fr", send: make(chan outboundMessage, 1)}
 	runtime.enqueueError(8, "websocket.request.invalid", websocketErrorRequestInvalid)
-	runtime.enqueueError(9, "websocket.request.invalid", websocketErrorFocusLossSignalInvalid)
-
-	for _, want := range []struct {
-		sequence int64
-		message  string
-	}{
-		{sequence: 8, message: "Requête WebSocket invalide."},
-		{sequence: 9, message: "Signal de perte de focus invalide."},
-	} {
-		t.Run(want.message, func(t *testing.T) {
-			response := (<-runtime.send).response
-			require.Equal(t, want.sequence, response.Sequence, "localized response = %#v, want sequence %d and message", response, want.sequence)
-			require.Equal(t, "websocket.request.invalid", response.Error.Code, "localized response = %#v, want sequence %d and message", response, want.sequence)
-			require.Equal(t, want.message, response.Error.Message, "localized response = %#v, want sequence %d and message", response, want.sequence)
-		})
-	}
+	response := (<-runtime.send).response
+	require.Equal(t, int64(8), response.Sequence)
+	require.NotNil(t, response.Error)
+	require.Equal(t, "websocket.request.invalid", response.Error.Code)
+	require.Equal(t, "Requête WebSocket invalide.", response.Error.Message)
 }
 
 func TestConnectionRuntimePreservesConcurrentEventSequenceOrder(t *testing.T) {
@@ -127,7 +101,7 @@ func TestConnectionRuntimeClosesOnOutboundQueueSaturation(t *testing.T) {
 			name: "error",
 			enqueue: func(runtime *Conn) {
 				runtime.enqueueError(8, "websocket.request.invalid", websocketErrorRequestInvalid)
-				runtime.enqueueError(9, "websocket.request.invalid", websocketErrorFocusLossSignalInvalid)
+				runtime.enqueueError(9, "websocket.request.invalid", websocketErrorSubscriptionInvalid)
 			},
 		},
 	}
@@ -175,7 +149,7 @@ func TestConnectionRuntimeWritesOutboundMessagesInQueueOrder(t *testing.T) {
 		})
 		runtime.enqueueResponse(7, json.RawMessage(`{"accepted":true}`))
 		runtime.enqueueError(8, "websocket.request.invalid", websocketErrorRequestInvalid)
-		runtime.enqueueError(9, "websocket.request.invalid", websocketErrorFocusLossSignalInvalid)
+		runtime.enqueueError(9, "websocket.request.invalid", websocketErrorSubscriptionInvalid)
 
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
@@ -202,7 +176,7 @@ func TestConnectionRuntimeWritesOutboundMessagesInQueueOrder(t *testing.T) {
 		require.Equal(t, "Invalid WebSocket request.", writes[2].Error.Message, "third write")
 		require.Equal(t, int64(9), writes[3].Sequence, "fourth write")
 		require.NotNil(t, writes[3].Error, "fourth write")
-		require.Equal(t, "Invalid Focus Loss signal.", writes[3].Error.Message, "fourth write")
+		require.Equal(t, "Invalid subscription.", writes[3].Error.Message, "fourth write")
 	})
 }
 

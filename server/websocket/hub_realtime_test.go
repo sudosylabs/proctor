@@ -145,12 +145,10 @@ func TestHubUnbindExamAttemptConnectionClearsOnlyExactBindingAndKeepsSocketOpen(
 
 func bindRuntimeForUnbindTest(t *testing.T, runtime *Conn, connectionID model.AttemptConnectionID) Subscription {
 	t.Helper()
-	binding := runtime.newAttemptBinding(examAttemptBindingData{
-		attemptID: model.NewExamAttemptID(), sittingID: model.NewExamSittingID(),
-		connectionID: connectionID, participationID: model.NewAttemptParticipationID(), generation: 1,
-	})
+	sub := validInboundSubscription()
+	binding := &testBinding{key: "exam_attempt", pins: []Subscription{sub}}
 	require.True(t, runtime.Bind(connectionID.String(), binding))
-	return binding.Pinned()[0]
+	return sub
 }
 
 func TestCloseCodeForRealtimeReason(t *testing.T) {
@@ -220,12 +218,12 @@ func TestHubDeliversAScopedEventOnlyToItsScopeSubscribers(t *testing.T) {
 	require.Empty(t, deliveredEventIDs(outOfScope))
 }
 
-func TestHubDoesNotSendDesktopEventsToOtherActionSubscriptions(t *testing.T) {
+func TestHubDeliversEachScopedEventToItsActionSubscribers(t *testing.T) {
 	t.Parallel()
 	hub := newInternalTestHub(t)
 	require.NoError(t, hub.Start(t.Context()))
 	t.Cleanup(func() { require.NoError(t, hub.Close(context.Background())) })
-	examID, sittingID, attemptID := model.NewExamID(), model.NewExamSittingID(), model.NewExamAttemptID()
+	examID, sittingID := model.NewExamID(), model.NewExamSittingID()
 	sitting := model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()}
 	register := func(action model.Action, resource model.Resource) *Conn {
 		socket, _ := newSocketPair(t)
@@ -246,11 +244,11 @@ func TestHubDoesNotSendDesktopEventsToOtherActionSubscriptions(t *testing.T) {
 			return realtime.NewSittingSubmissionsChangedEvent(examID, sittingID)
 		}, want: submissionViewer},
 		{build: func() (realtime.Event, error) {
-			return realtime.NewAttemptEvidenceChangedEvent(examID, sittingID, attemptID, model.NowUTC())
+			return realtime.Event{Name: "manager_event", Resource: sitting, Action: model.ActionExamSittingManage}, nil
 		}, want: evidenceViewer},
 		{build: func() (realtime.Event, error) {
-			return realtime.NewScreenClipChangedEvent(examID, sittingID, attemptID, model.NewScreenClipID())
-		}, want: evidenceViewer},
+			return realtime.NewManagerSittingBoardChangedEvent(examID, sittingID)
+		}, want: viewer},
 	}
 	for _, test := range events {
 		event, err := test.build()
@@ -320,7 +318,7 @@ func deliveredEventIDs(runtime *Conn) []string {
 	return ids
 }
 
-func TestHubAssistantEventsStayWithinTheOriginatingSession(t *testing.T) {
+func TestHubSessionEventsStayWithinTheOriginatingSession(t *testing.T) {
 	hub := newInternalTestHub(t)
 	recorder, scrape := newServedMetrics(t)
 	require.NoError(t, hub.AttachRecorder(recorder))
@@ -334,9 +332,7 @@ func TestHubAssistantEventsStayWithinTheOriginatingSession(t *testing.T) {
 		connection, _ := hub.register(t.Context(), socket, principal, model.RequestMetadata{}, "", 0, "")
 		require.NotNil(t, connection)
 	}
-	target := realtime.AssistantTarget{ExamID: model.NewExamID(), CandidateID: user, SessionID: origin.SessionID, SittingID: model.NewExamSittingID(), AttemptID: model.NewExamAttemptID(), TurnID: model.NewAssistantTurnID()}
-	event, err := realtime.NewAssistantTextDeltaEvent(target, 0, "A private hint.")
-	require.NoError(t, err)
+	event := realtime.Event{ID: model.NewID(), Name: "session_event", UserID: user, SessionID: origin.SessionID}
 	hub.PublishLocal(t.Context(), event)
 	require.Contains(t, scrape(), "proctor_websocket_broadcast_recipients_sum 1\n")
 	encoded, err := json.Marshal(eventFromRealtime(event))

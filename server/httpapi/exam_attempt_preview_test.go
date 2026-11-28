@@ -152,7 +152,7 @@ func newPreviewFixtureWithListener(t *testing.T, listener *net.TCPListener, conf
 		Environments: environments, Evidence: &previewWorkspaceStore{}, Hosts: hosts, Candidates: candidate,
 	})
 	require.NoError(t, err)
-	hub, err := websocket.NewHub(&app.RealtimeAdmission{}, nil, nil, testLogger(t), previewTestOrigin, "test", nil)
+	hub, err := websocket.NewHub(&app.RealtimeAdmission{}, nil, testLogger(t), previewTestOrigin, "test", nil)
 	require.NoError(t, err)
 	require.NoError(t, hub.Start(t.Context()))
 	t.Cleanup(func() { _ = hub.Close(context.Background()) })

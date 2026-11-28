@@ -720,6 +720,7 @@ Corresponding Proctor paths:
 - server/app/realtime/
 - server/server.go
 - server/websocket/
+- server/transport/attemptws/commands.go
 - server/httpapi/websocket.go
 - server/httpapi/route/middleware.go
 
@@ -743,7 +744,8 @@ Modifications:
 - substantially adapted Mattermost's CPU-sharded node-owned hub, bounded
   send/dead queue, per-connection sequencing, ping/pong, reconnect/replay,
   backpressure, and WebSocket router concepts for Proctor's Gorilla HTTP
-  boundary and immutable principals;
+  boundary and immutable principals; the candidate command handlers have
+  since moved from the inbound connection router to the Attempt adapter;
 - replaced Mattermost channel/team filters and session role snapshots with
   explicit Proctor action/resource subscriptions authorized through the same
   current-state, durably audited application authorization service as HTTP;

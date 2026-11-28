@@ -14,10 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/internal/realtimeadmissiontest"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/realtime"
-	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
 )
 
@@ -75,11 +76,10 @@ func TestConnectionRuntimeClonesTheAcceptedPrincipal(t *testing.T) {
 		SessionID:        model.NewSessionID(),
 		CredentialScopes: []string{"class.view"},
 	}
-	logger, _ := newTestLogger(t)
+	logger, _ := realtimeadmissiontest.Logger(t)
 	socket, _ := newSocketPair(t)
 	runtime := newConnectionRuntime(
-		newAdmissionWorld(t, admissionOptions{}).admission,
-		nil,
+		realtimeadmissiontest.New(t, realtimeadmissiontest.Options{}).Admission,
 		logger,
 		nil,
 		"",
@@ -191,11 +191,10 @@ func TestHubRetainsOnlyTheRuntimeFinalSnapshot(t *testing.T) {
 
 func newInternalTestHub(t *testing.T) *Hub {
 	t.Helper()
-	logger, _ := newTestLogger(t)
+	logger, _ := realtimeadmissiontest.Logger(t)
 	hub, err := NewHub(
-		newAdmissionWorld(t, admissionOptions{}).admission,
-		newAttemptFixture(t).service,
-		ExamAttemptCommands(),
+		realtimeadmissiontest.New(t, realtimeadmissiontest.Options{}).Admission,
+		nil,
 		logger,
 		"https://proctor.example",
 		"node-a",
@@ -203,22 +202,6 @@ func newInternalTestHub(t *testing.T) *Hub {
 	)
 	require.NoError(t, err)
 	return hub
-}
-
-// newTestLogger returns a real logger writing to a buffer the test may read.
-func newTestLogger(tb testing.TB) (*logging.Logger, *logging.Buffer) {
-	tb.Helper()
-	var logs logging.Buffer
-	logger, err := logging.New()
-	require.NoError(tb, err)
-	tb.Cleanup(func() { _ = logger.Shutdown() })
-	require.NoError(tb, logger.Configure(logging.Config{
-		MaxFieldBytes: 1024,
-		Targets: []logging.Target{{
-			Name: "test", Type: "console", Level: "debug", Format: "json", Writer: &logs,
-		}},
-	}))
-	return logger, &logs
 }
 
 func TestResumeRequiresCurrentResourceAuthority(t *testing.T) {
@@ -233,15 +216,15 @@ func TestResumeRequiresCurrentResourceAuthority(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			hub := newInternalTestHub(t)
-			world := newAdmissionWorld(t, admissionOptions{withoutClassView: !tc.granted})
-			hub.admission = world.admission
+			world := realtimeadmissiontest.New(t, realtimeadmissiontest.Options{WithoutClassView: !tc.granted})
+			hub.admission = world.Admission
 			require.NoError(t, hub.Start(t.Context()))
 			t.Cleanup(func() { _ = hub.Close(context.Background()) })
 			sub := validInboundSubscription()
 			id := model.NewID()
-			shard := hub.shardForUser(world.principal.UserID.String())
+			shard := hub.shardForUser(world.Principal.UserID.String())
 			state := &replayState{
-				userID: world.principal.UserID.String(), sessionID: world.principal.SessionID.String(),
+				userID: world.Principal.UserID.String(), sessionID: world.Principal.SessionID.String(),
 				expiresAt: time.Now().Add(time.Minute), nextSequence: 1,
 				history: []*Event{{Action: sub.Action, Resource: sub.Resource, Sequence: 1}},
 			}
@@ -255,7 +238,7 @@ func TestResumeRequiresCurrentResourceAuthority(t *testing.T) {
 				hub.CloseSession(state.sessionID, realtime.ConnectionCloseSessionRevoked)
 			}
 			socket, _ := newSocketPair(t)
-			conn, resumed := hub.register(t.Context(), socket, world.principal, model.RequestMetadata{}, id, 0, "")
+			conn, resumed := hub.register(t.Context(), socket, world.Principal, model.RequestMetadata{}, id, 0, "")
 			require.NotNil(t, conn)
 			defer hub.unregister(conn)
 			require.Equal(t, tc.resume, resumed)

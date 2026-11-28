@@ -5,21 +5,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package websocket
+package attemptws
 
 import (
 	"bytes"
-	"context"
+
 	"encoding/json"
 	"errors"
 	"io"
-	"sync/atomic"
+
 	"unicode/utf8"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
-	"github.com/sudosylabs/proctor/server/app/invocation"
-	"github.com/sudosylabs/proctor/server/logging"
+
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -583,97 +581,4 @@ func decodeExamAttemptSecurityUpdateRequest(raw json.RawMessage) (examAttemptSec
 	}
 
 	return value, nil
-}
-
-// ExamAttemptCommands declares the commands served by the attempt transport.
-func ExamAttemptCommands() []Command {
-	return []Command{
-		{Name: examAttemptConnectAction, MaxBytes: MaxMessageBytes, Handle: handler((*Conn).handleExamAttemptConnect)},
-		{Name: examAttemptSecurityUpdateAction, MaxBytes: MaxMessageBytes, Handle: handler((*Conn).handleExamAttemptSecurityUpdate)},
-		{Name: examAttemptRenewAction, MaxBytes: MaxMessageBytes, Handle: handler((*Conn).handleExamAttemptRenew)},
-		{Name: examAttemptFocusLossAction, MaxBytes: MaxMessageBytes, Handle: handler((*Conn).handleExamAttemptFocusLoss)},
-		{Name: examAttemptBrowserStartAction, MaxBytes: MaxMessageBytes, Handle: handler((*Conn).handleExamAttemptBrowserStart)},
-		{
-			Name: examAttemptBrowserAppendAction, MaxBytes: MaxMessageBytes,
-			Execution: Serial(func(c *Conn) Reply { return c.deliveryError("exam.delivery.append_rate_limited", nil) }),
-			Handle:    handler((*Conn).handleExamAttemptBrowserAppend),
-		},
-	}
-}
-
-func handler(method func(*Conn, context.Context, Request) Reply) func(context.Context, *Conn, Request) Reply {
-	return func(ctx context.Context, c *Conn, request Request) Reply {
-		return method(c, ctx, request)
-	}
-}
-
-type examAttemptBindingData struct {
-	access          attempt.CandidateConnectionAccess
-	attemptID       model.ExamAttemptID
-	sittingID       model.ExamSittingID
-	classID         model.ClassID
-	connectionID    model.AttemptConnectionID
-	participationID model.AttemptParticipationID
-	generation      int64
-	requestHash     [32]byte
-}
-
-const examAttemptBindingKey = "exam_attempt"
-
-type examAttemptBinding struct {
-	examAttemptBindingData
-	attempts *attempt.Service
-	inv      invocation.Invocation
-	logger   *logging.Logger
-	closed   atomic.Bool
-}
-
-func (c *Conn) attemptBinding() *examAttemptBinding {
-	binding, _ := c.Binding().(*examAttemptBinding)
-	return binding
-}
-
-func (c *Conn) newAttemptBinding(data examAttemptBindingData) *examAttemptBinding {
-	metadata := c.metadata
-	metadata.RequestID = c.id + ":attempt-close"
-	return &examAttemptBinding{
-		examAttemptBindingData: data,
-		attempts:               c.attempts,
-		inv:                    invocation.New(c.principal, metadata),
-		logger:                 c.logger,
-	}
-}
-
-func (*examAttemptBinding) Key() string { return examAttemptBindingKey }
-
-func (b *examAttemptBinding) Pinned() []Subscription {
-	return []Subscription{{Action: model.ActionExamSittingParticipate,
-		Resource: Resource{Type: model.ResourceExamSitting, ID: b.sittingID.String()}}}
-}
-
-func (b *examAttemptBinding) Recheck(ctx context.Context) bool {
-	// A disconnected socket can never transfer candidate authority to a replay.
-	if b.closed.Load() {
-		return false
-	}
-	current, err := b.attempts.RecheckCandidateConnection(ctx, b.access)
-	return err == nil && current.ParticipationID == b.participationID &&
-		current.Generation == b.generation && current.SittingID == b.sittingID
-}
-
-func (b *examAttemptBinding) Close(ctx context.Context) {
-	b.closed.Store(true)
-	if b.attempts == nil {
-		return
-	}
-	_, err := b.attempts.CloseExamAttemptConnection(ctx, b.inv, attempt.CloseConnectionCommand{
-		AttemptID:    b.attemptID,
-		SittingID:    b.sittingID,
-		ClassID:      b.classID,
-		ConnectionID: b.connectionID,
-		Reason:       model.AttemptConnectionCloseTransport,
-	})
-	if err != nil && b.logger != nil {
-		b.logger.WarnContext(ctx, "Exam Attempt connection close failed", logging.Err(err))
-	}
 }

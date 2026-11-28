@@ -27,7 +27,6 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app"
 	"github.com/sudosylabs/proctor/server/app/apperror"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/internal/weborigin"
@@ -77,7 +76,6 @@ const (
 type Hub struct {
 	commands     commandRegistry
 	admission    *app.RealtimeAdmission
-	attempts     *attempt.Service
 	logger       *logging.Logger
 	localizer    *localization.Localizer
 	publicOrigin string
@@ -121,7 +119,6 @@ type shard struct {
 // NewHub returns an inert hub; call Start before Accept.
 func NewHub(
 	admission *app.RealtimeAdmission,
-	attempts *attempt.Service,
 	commands []Command,
 	logger *logging.Logger,
 	publicURL string,
@@ -149,7 +146,6 @@ func NewHub(
 	hub := &Hub{
 		commands:     registry,
 		admission:    admission,
-		attempts:     attempts,
 		logger:       logger,
 		localizer:    localizer,
 		publicOrigin: publicOrigin,
@@ -354,7 +350,6 @@ func (h *Hub) register(
 	resume := takeReplayResumeLocked(shard, principal, resumeID, requestedSequence)
 	connection := newConnectionRuntime(
 		h.admission,
-		h.attempts,
 		h.logger,
 		h.localizer,
 		locale,
@@ -517,7 +512,7 @@ func (h *Hub) UnbindExamAttemptConnection(connectionID model.AttemptConnectionID
 		shard.mu.RUnlock()
 	}
 	for _, connection := range connections {
-		connection.Unbind(examAttemptBindingKey, connectionID.String())
+		connection.Unbind("exam_attempt", connectionID.String())
 		connection.release()
 	}
 }
@@ -663,7 +658,7 @@ func (h *Hub) closeMatching(
 }
 
 // Close stops admission, closes sockets and waits for connection work,
-// including attempt connection finalization, until ctx ends; ctx's deadline
+// including binding finalization, until ctx ends; ctx's deadline
 // bounds every finalization. An ended ctx cancels finalization and its error
 // is returned to concurrent and repeated callers too.
 func (h *Hub) Close(ctx context.Context) error {

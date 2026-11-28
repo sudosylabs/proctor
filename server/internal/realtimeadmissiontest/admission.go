@@ -5,11 +5,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package websocket
+// Package realtimeadmissiontest builds admission against in-memory stores.
+package realtimeadmissiontest
 
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -23,73 +25,74 @@ import (
 	"github.com/sudosylabs/proctor/server/app/mail"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/config"
+	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// admissionWorld is the real RealtimeAdmission a connection consults, over
+// World is the real RealtimeAdmission a connection consults, over
 // in-memory stores. The identity stores hold the principal's Session, User
 // and Desktop Registration, so revalidation accepts it unless the options
 // disable the User. Every Class resolves as a live Class of one Academic Unit
 // where the principal holds class.view, so a Class subscription is admitted
 // unless the options withhold the grant or the Class is made missing or
 // unreadable.
-type admissionWorld struct {
-	principal model.Principal
-	access    *accesstest.Fixture
+type World struct {
+	Principal model.Principal
+	Access    *accesstest.Fixture
 	sessions  *admissionSessions
 	users     *admissionUsers
 	classes   *admissionClasses
 	// sitting is set when the options ask for one: a Sitting of an Exam the
 	// principal manages in the unit, where it holds exam_sitting.view.
-	sitting   *model.ExamSitting
-	admission *app.RealtimeAdmission
+	Sitting   *model.ExamSitting
+	Admission *app.RealtimeAdmission
 }
 
-type admissionOptions struct {
+type Options struct {
 	// principal is the connection's principal; zero means a candidate's
 	// Desktop Session.
-	principal model.Principal
+	Principal model.Principal
 	// disabled stores the principal's User as disabled, so every
 	// revalidation refuses the principal.
-	disabled bool
+	Disabled bool
 	// withoutClassView withholds class.view, so a Class subscription is
 	// denied.
-	withoutClassView bool
+	WithoutClassView bool
 	// sitting adds a Sitting the principal may view.
-	sitting bool
+	Sitting bool
 }
 
-func newAdmissionWorld(t testing.TB, options admissionOptions) *admissionWorld {
+func New(t testing.TB, options Options) *World {
 	t.Helper()
-	principal := options.principal
+	principal := options.Principal
 	if principal.UserID.IsZero() {
-		principal = testCandidatePrincipal()
+		principal = CandidatePrincipal()
 	}
 	unitID := model.NewAcademicUnitID()
-	world := &admissionWorld{
-		principal: principal,
+	world := &World{
+		Principal: principal,
 		sessions: &admissionSessions{session: &model.Session{ID: principal.SessionID, UserID: principal.UserID,
 			DesktopRegistrationID: principal.DesktopRegistrationID, DPoPKeyThumbprint: principal.DPoPKeyThumbprint,
 			ExpiresAt: admissionFarFuture, IdleExpiresAt: admissionFarFuture}},
 		users:   &admissionUsers{user: &model.User{ID: principal.UserID}},
 		classes: &admissionClasses{unitID: unitID, periodID: model.NewAcademicPeriodID(), missing: map[model.ClassID]bool{}, failing: map[model.ClassID]bool{}},
 	}
-	if options.disabled {
+	if options.Disabled {
 		world.users.user.DisabledAt = model.OptionalTimeFrom(time.Now())
 	}
 
 	var actions []model.Action
-	if !options.withoutClassView {
+	if !options.WithoutClassView {
 		actions = append(actions, model.ActionClassView)
 	}
 	var sittings *admissionSittings
 	var exams admissionExams
-	if options.sitting {
+	if options.Sitting {
 		actions = append(actions, model.ActionExamSittingView)
-		world.sitting = &model.ExamSitting{ID: model.NewExamSittingID(), ExamID: model.NewExamID()}
-		sittings = &admissionSittings{snapshot: &store.ExamSittingSnapshot{Sitting: world.sitting, AcademicUnitID: unitID}}
-		exams = admissionExams{exam: &model.Exam{ID: world.sitting.ExamID, AcademicUnitID: unitID}, manager: principal.UserID}
+		world.Sitting = &model.ExamSitting{ID: model.NewExamSittingID(), ExamID: model.NewExamID()}
+		sittings = &admissionSittings{snapshot: &store.ExamSittingSnapshot{Sitting: world.Sitting, AcademicUnitID: unitID}}
+		exams = admissionExams{exam: &model.Exam{ID: world.Sitting.ExamID, AcademicUnitID: unitID}, manager: principal.UserID}
 	}
 	periods := &admissionPeriods{id: world.classes.periodID}
 	accessOptions := accesstest.Options{
@@ -99,26 +102,26 @@ func newAdmissionWorld(t testing.TB, options admissionOptions) *admissionWorld {
 	if sittings != nil {
 		accessOptions.Sittings, accessOptions.Exams = sittings, exams
 	}
-	world.access = accesstest.New(t, accessOptions)
-	periods.institutionID = world.access.Institution.ID
+	world.Access = accesstest.New(t, accessOptions)
+	periods.institutionID = world.Access.Institution.ID
 
 	deps := app.RealtimeAdmissionDependencies{
-		Principals: world.newIdentityService(t), Authorizer: world.access.Authorizer,
+		Principals: world.newIdentityService(t), Authorizer: world.Access.Authorizer,
 	}
 	if sittings != nil {
 		service, err := sitting.New(sitting.Dependencies{
 			Persistence: sittings,
 			Access:      exams,
 			Memberships: admissionMemberships{unitID: unitID, userID: principal.UserID},
-			Authorizer:  world.access.Authorizer, Auditor: world.access.Auditor, Publisher: &realtimetest.Publisher{},
-			Jobs: unusedLifecycleJobs{}, Mail: sitting.ScheduleMail{Composer: &mail.SittingComposer{},
-				Revisions: unusedRevisions{}, Classes: unusedClasses{}},
+			Authorizer:  world.Access.Authorizer, Auditor: world.Access.Auditor, Publisher: &realtimetest.Publisher{},
+			Jobs: struct{ sitting.LifecycleJobFactory }{}, Mail: sitting.ScheduleMail{Composer: &mail.SittingComposer{},
+				Revisions: struct{ store.ExamRevisionStore }{}, Classes: struct{ store.ClassStore }{}},
 			Now: time.Now, NewID: model.NewExamSittingID,
 		})
 		require.NoError(t, err)
 		deps.Sittings = service
 	}
-	world.admission = app.NewRealtimeAdmission(deps)
+	world.Admission = app.NewRealtimeAdmission(deps)
 	return world
 }
 
@@ -126,9 +129,9 @@ func newAdmissionWorld(t testing.TB, options admissionOptions) *admissionWorld {
 // stores. Revalidation reads only the Session, the User, their two-step
 // verification recovery state and the Desktop Registration; nothing else a
 // connection does reaches the other stores, so they are empty.
-func (w *admissionWorld) newIdentityService(t testing.TB) *identity.Service {
+func (w *World) newIdentityService(t testing.TB) *identity.Service {
 	t.Helper()
-	logger, _ := newTestLogger(t)
+	logger, _ := Logger(t)
 	cache := struct{ identity.AuthenticationCache }{}
 	attempts, err := identity.NewAttemptAccounting(identity.AttemptAccountingDependencies{Cache: cache})
 	require.NoError(t, err)
@@ -142,12 +145,12 @@ func (w *admissionWorld) newIdentityService(t testing.TB) *identity.Service {
 		ArgonSaltBytes: settings.ArgonSaltBytes, ArgonKeyBytes: settings.ArgonKeyBytes,
 	}})
 	require.NoError(t, err)
-	registration := &model.DesktopRegistration{ID: w.principal.DesktopRegistrationID, UserID: w.principal.UserID,
-		KeyThumbprint: w.principal.DPoPKeyThumbprint}
+	registration := &model.DesktopRegistration{ID: w.Principal.DesktopRegistrationID, UserID: w.Principal.UserID,
+		KeyThumbprint: w.Principal.DPoPKeyThumbprint}
 	service, err := identity.New(identity.Dependencies{
 		Store: admissionCatalog{sessions: w.sessions, users: w.users, registrations: admissionRegistrations{registration: registration},
-			institution: w.access.Institution},
-		Cache: cache, Registry: admissionProviders{}, Authorizer: w.access.Authorizer, Auditor: w.access.Auditor,
+			institution: w.Access.Institution},
+		Cache: cache, Registry: admissionProviders{}, Authorizer: w.Access.Authorizer, Auditor: w.Access.Auditor,
 		Capabilities: &identity.DeploymentCapabilities{}, Publisher: &realtimetest.Publisher{}, Mail: &mail.Composer{},
 		Hasher: hasher, Attempts: attempts, Invalidator: invalidator, Invitations: struct{ identity.InvitationAcceptor }{},
 		SkipDesktopCompatibility: true, NodeID: "node-a", PublicURL: "https://proctor.example",
@@ -160,18 +163,18 @@ func (w *admissionWorld) newIdentityService(t testing.TB) *identity.Service {
 	return service
 }
 
-// missingClass is a Class subscription whose Class does not resolve.
-func (w *admissionWorld) missingClass() Subscription {
-	subscription := validInboundSubscription()
-	w.classes.mark(w.classes.missing, model.ClassID(subscription.Resource.ID))
-	return subscription
+// MissingClass is a Class subscription whose Class does not resolve.
+func (w *World) MissingClass() model.ClassID {
+	id := model.NewClassID()
+	w.classes.mark(w.classes.missing, id)
+	return id
 }
 
-// unreadableClass is a Class subscription whose Class the store cannot read.
-func (w *admissionWorld) unreadableClass() Subscription {
-	subscription := validInboundSubscription()
-	w.classes.mark(w.classes.failing, model.ClassID(subscription.Resource.ID))
-	return subscription
+// UnreadableClass is a Class subscription whose Class the store cannot read.
+func (w *World) UnreadableClass() model.ClassID {
+	id := model.NewClassID()
+	w.classes.mark(w.classes.failing, id)
+	return id
 }
 
 // admissionFarFuture keeps the stored Session unexpired on the wall clock and
@@ -185,18 +188,18 @@ type admissionSessions struct {
 	session *model.Session
 
 	mu    sync.Mutex
-	reads []admissionSessionRead
+	reads []SessionRead
 }
 
-type admissionSessionRead struct {
-	id model.SessionID
-	at time.Time
+type SessionRead struct {
+	ID model.SessionID
+	At time.Time
 }
 
 func (s *admissionSessions) Get(_ context.Context, id model.SessionID) (*model.Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.reads = append(s.reads, admissionSessionRead{id: id, at: time.Now()})
+	s.reads = append(s.reads, SessionRead{ID: id, At: time.Now()})
 	if id != s.session.ID {
 		return nil, store.NewErrNotFound("session", id.String())
 	}
@@ -204,10 +207,10 @@ func (s *admissionSessions) Get(_ context.Context, id model.SessionID) (*model.S
 	return &copied, nil
 }
 
-func (s *admissionSessions) read() []admissionSessionRead {
+func (s *admissionSessions) read() []SessionRead {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]admissionSessionRead(nil), s.reads...)
+	return append([]SessionRead(nil), s.reads...)
 }
 
 // admissionUsers holds the principal's User and records each read.
@@ -438,3 +441,34 @@ func (s admissionMemberships) ListActiveByUser(_ context.Context, userID model.U
 }
 
 func (*admissionSessions) DatabaseNow(context.Context) (time.Time, error) { return model.NowUTC(), nil }
+
+// CandidatePrincipal is a Desktop Session principal of the fixture's
+// build, as Accept would be handed for a candidate.
+func CandidatePrincipal() model.Principal {
+	return model.Principal{UserID: model.NewUserID(), SessionID: model.NewSessionID(),
+		CredentialID: model.PrincipalCredentialID(model.NewID()), CredentialType: model.CredentialSessionAccess,
+		AuthenticationMethod: "password", AuthenticationStrength: model.AuthenticationSingleFactor,
+		ClientType: model.SessionClientDesktop, DesktopRegistrationID: model.NewDesktopRegistrationID(),
+		DPoPKeyThumbprint: strings.Repeat("A", 43), RegisteredDesktopKey: true,
+		DesktopRelease: "1.0.0", DesktopBuildID: "test-build", DesktopPlatform: model.DesktopPlatformDarwin,
+		DesktopArchitecture: model.DesktopArchitectureARM64, DesktopRealtimeProtocol: 1, AuthenticatedAt: time.Now()}
+}
+
+// Logger returns a real logger writing to a buffer the test may read.
+func Logger(tb testing.TB) (*logging.Logger, *logging.Buffer) {
+	tb.Helper()
+	var logs logging.Buffer
+	logger, err := logging.New()
+	require.NoError(tb, err)
+	tb.Cleanup(func() { _ = logger.Shutdown() })
+	require.NoError(tb, logger.Configure(logging.Config{
+		MaxFieldBytes: 1024,
+		Targets: []logging.Target{{
+			Name: "test", Type: "console", Level: "debug", Format: "json", Writer: &logs,
+		}},
+	}))
+	return logger, &logs
+}
+
+func (w *World) SessionReads() []SessionRead { return w.sessions.read() }
+func (w *World) UserReads() []model.UserID   { return w.users.read() }

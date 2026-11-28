@@ -13,6 +13,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/internal/realtimeadmissiontest"
+
 	gorilla "github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
@@ -38,9 +40,9 @@ func TestConnectionRuntimeUsesDeterministicLivenessAndValidation(t *testing.T) {
 			ClientType:             model.SessionClientWeb,
 			AuthenticatedAt:        time.Now(),
 		}
-		world := newAdmissionWorld(t, admissionOptions{principal: principal})
+		world := realtimeadmissiontest.New(t, realtimeadmissiontest.Options{Principal: principal})
 		runtime := &Conn{
-			admission:     world.admission,
+			admission:     world.Admission,
 			socket:        socket,
 			principal:     principal,
 			subscriptions: make(map[string]Subscription),
@@ -59,10 +61,10 @@ func TestConnectionRuntimeUsesDeterministicLivenessAndValidation(t *testing.T) {
 		require.Len(t, pings, 1, "pings after one ping interval")
 		require.Equal(t, started.Add(pingInterval), pings[0].at, "ping time")
 		// Each revalidation reads the principal's Session from the store.
-		validations := world.sessions.read()
+		validations := world.SessionReads()
 		require.Len(t, validations, int(pingInterval/sessionCheck), "principal revalidations after one ping interval")
-		require.Equal(t, started.Add(sessionCheck), validations[0].at, "first revalidation time")
-		require.Equal(t, principal.SessionID, validations[0].id, "validated session")
+		require.Equal(t, started.Add(sessionCheck), validations[0].At, "first revalidation time")
+		require.Equal(t, principal.SessionID, validations[0].ID, "validated session")
 
 		time.Sleep(pongWait - pingInterval - time.Nanosecond)
 		synctest.Wait()

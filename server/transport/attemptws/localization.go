@@ -1,0 +1,118 @@
+// ---------------------------------------------------------------------------------------------
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// Licensed under the GNU Affero General Public License, version 3 only.
+// See LICENSE in the server module root for license information.
+// SPDX-License-Identifier: AGPL-3.0-only
+// ---------------------------------------------------------------------------------------------
+
+package attemptws
+
+import (
+	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/localization"
+	"github.com/sudosylabs/proctor/server/websocket"
+)
+
+type localizedMessage struct {
+	id       string
+	fallback string
+}
+
+type websocketErrorPresentation string
+
+const (
+	websocketErrorAttemptAlreadyConnected      websocketErrorPresentation = "attempt_already_connected"
+	websocketErrorAttemptConnectionDenied      websocketErrorPresentation = "attempt_connection_denied"
+	websocketErrorAttemptConnectionFailed      websocketErrorPresentation = "attempt_connection_failed"
+	websocketErrorAttemptConnectionInactive    websocketErrorPresentation = "attempt_connection_inactive"
+	websocketErrorAttemptConnectionLost        websocketErrorPresentation = "attempt_connection_lost"
+	websocketErrorAttemptConnectRequestInvalid websocketErrorPresentation = "attempt_connect_request_invalid"
+	websocketErrorAttemptRenewalDenied         websocketErrorPresentation = "attempt_renewal_denied"
+	websocketErrorAttemptRenewalFailed         websocketErrorPresentation = "attempt_renewal_failed"
+	websocketErrorAttemptRenewalRequestInvalid websocketErrorPresentation = "attempt_renewal_request_invalid"
+	websocketErrorFocusLossConflict            websocketErrorPresentation = "focus_loss_conflict"
+	websocketErrorFocusLossDenied              websocketErrorPresentation = "focus_loss_denied"
+	websocketErrorFocusLossFailed              websocketErrorPresentation = "focus_loss_failed"
+	websocketErrorFocusLossSignalInvalid       websocketErrorPresentation = "focus_loss_signal_invalid"
+	websocketErrorBrowserActivityInvalid       websocketErrorPresentation = "browser_activity_invalid"
+	websocketErrorBrowserActivityFailed        websocketErrorPresentation = "browser_activity_failed"
+)
+
+var websocketErrorMessages = map[websocketErrorPresentation]localizedMessage{
+	websocketErrorAttemptAlreadyConnected: {
+		id:       "websocket.error.exam_attempt.connection.already_established",
+		fallback: "Exam Attempt connection is already established.",
+	},
+	websocketErrorAttemptConnectionDenied: {
+		id:       "websocket.error.exam_attempt.connection.denied",
+		fallback: "Exam Attempt connection denied.",
+	},
+	websocketErrorAttemptConnectionFailed: {
+		id:       "websocket.error.exam_attempt.connection.failed",
+		fallback: "Exam Attempt connection failed.",
+	},
+	websocketErrorAttemptConnectionInactive: {
+		id:       "websocket.error.exam_attempt.connection.inactive",
+		fallback: "Exam Attempt connection is not active.",
+	},
+	websocketErrorAttemptConnectionLost: {
+		id:       "websocket.error.exam_attempt.connection.lost",
+		fallback: "Secure connectivity could not be renewed. Ask a manager to re-allow access.",
+	},
+	websocketErrorAttemptConnectRequestInvalid: {
+		id:       "websocket.error.exam_attempt.connection.request_invalid",
+		fallback: "Invalid Exam Attempt connection request.",
+	},
+	websocketErrorAttemptRenewalDenied: {id: "websocket.error.exam_attempt.renewal.denied", fallback: "Exam Attempt renewal denied."},
+	websocketErrorAttemptRenewalFailed: {id: "websocket.error.exam_attempt.renewal.failed", fallback: "Exam Attempt renewal failed."},
+	websocketErrorAttemptRenewalRequestInvalid: {
+		id:       "websocket.error.exam_attempt.renewal.request_invalid",
+		fallback: "Invalid Exam Attempt renewal request.",
+	},
+	websocketErrorFocusLossConflict: {
+		id:       "websocket.error.exam_attempt.focus_loss.conflict",
+		fallback: "Focus Loss signal conflicts with an accepted sequence.",
+	},
+	websocketErrorFocusLossDenied: {
+		id:       "websocket.error.exam_attempt.focus_loss.denied",
+		fallback: "Focus Loss signal was denied.",
+	},
+	websocketErrorFocusLossFailed: {
+		id:       "websocket.error.exam_attempt.focus_loss.failed",
+		fallback: "Focus Loss signal could not be accepted.",
+	},
+	websocketErrorFocusLossSignalInvalid: {
+		id:       "websocket.error.exam_attempt.focus_loss.signal_invalid",
+		fallback: "Invalid Focus Loss signal.",
+	},
+	websocketErrorBrowserActivityInvalid: {
+		id:       "websocket.error.exam_attempt.browser_activity.invalid",
+		fallback: "Invalid browser activity record.",
+	},
+	websocketErrorBrowserActivityFailed: {
+		id:       "websocket.error.exam_attempt.browser_activity.failed",
+		fallback: "Browser activity could not be accepted.",
+	},
+}
+
+// LocalizationDefinitions declares the error presentations used by the adapter.
+func LocalizationDefinitions() []localization.Definition {
+	definitions := make([]localization.Definition, 0, len(websocketErrorMessages))
+	for _, message := range websocketErrorMessages {
+		definitions = append(definitions, localization.Definition{ID: message.id, Origin: "websocket"})
+	}
+	return definitions
+}
+
+func localized(c *websocket.Conn, presentation websocketErrorPresentation) string {
+	message := websocketErrorMessages[presentation]
+	return c.Localize(message.id, message.fallback)
+}
+
+func errorReply(c *websocket.Conn, code apperror.Code, presentation websocketErrorPresentation) websocket.Reply {
+	value := &websocket.Error{Code: string(code), Message: localized(c, presentation)}
+	if code == "exam.delivery.control_rate_limited" {
+		value.RetryAfterSeconds = 1
+	}
+	return websocket.Reply{Error: value}
+}

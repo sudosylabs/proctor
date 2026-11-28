@@ -12,6 +12,7 @@ import (
 	"github.com/sudosylabs/proctor/server/localization"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/transport/attemptws"
 )
 
 const (
@@ -25,7 +26,10 @@ const localizationOrigin = "httpapi"
 // HTTP presentation boundary: the routing kernel's Problem Details prose,
 // then the messages resources present.
 func LocalizationDefinitions() []localization.Definition {
-	return append(route.LocalizationDefinitions(), resourceLocalizationDefinitions()...)
+	definitions := append(route.LocalizationDefinitions(), resourceLocalizationDefinitions()...)
+	// These messages are presented after the realtime upgrade and on binary preview.
+	definitions = append(definitions, attemptws.LocalizationDefinitions()...)
+	return append(definitions, localization.Definition{ID: "websocket.error.exam_attempt.preview_connection_ended", Origin: "websocket"})
 }
 
 // resourceLocalizationDefinitions are the messages resources present: session

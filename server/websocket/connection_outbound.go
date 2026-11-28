@@ -153,7 +153,7 @@ func (c *Conn) errorReply(code apperror.Code, presentation websocketErrorPresent
 		Code:    string(code),
 		Message: localizedText(c.localizer, c.locale, websocketErrorMessage(presentation)),
 	}
-	if code == "exam.delivery.control_rate_limited" || code == "websocket.rate_limited" {
+	if code == "websocket.rate_limited" {
 		value.RetryAfterSeconds = 1
 	}
 	return Reply{Error: value}

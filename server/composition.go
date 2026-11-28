@@ -36,6 +36,7 @@ import (
 	"github.com/sudosylabs/proctor/server/plugin/zipexport"
 	"github.com/sudosylabs/proctor/server/pluginhost"
 	"github.com/sudosylabs/proctor/server/tracing"
+	"github.com/sudosylabs/proctor/server/transport/attemptws"
 	"github.com/sudosylabs/proctor/server/websocket"
 	"github.com/sudosylabs/proctor/server/webui"
 )
@@ -174,8 +175,7 @@ func composeConsumers(
 	buildInfo := resolveBuildInfo(input.overrides.BuildInfo)
 	webSocketHub, err := websocket.NewHub(
 		application.RealtimeAdmission,
-		application.Attempts,
-		websocket.ExamAttemptCommands(),
+		attemptws.Commands(application.Attempts),
 		capabilities.logger,
 		snapshot.Server.PublicURL,
 		capabilities.nodeID,

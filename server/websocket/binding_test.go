@@ -13,6 +13,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/internal/realtimeadmissiontest"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/model"
@@ -32,7 +34,7 @@ func (b *testBinding) Close(ctx context.Context)        { b.close(ctx) }
 
 func TestBindingOwnsPinnedSubscriptionsAndRechecksCurrentAuthority(t *testing.T) {
 	t.Parallel()
-	runtime, _ := newInboundRuntime(t, newAdmissionWorld(t, admissionOptions{}), nil)
+	runtime, _ := newInboundRuntime(t, realtimeadmissiontest.New(t, realtimeadmissiontest.Options{}))
 	sub := validInboundSubscription()
 	authorized := true
 	binding := &testBinding{
@@ -66,13 +68,13 @@ func TestResumeRechecksAuthorityOfPinnedHistory(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			world := newAdmissionWorld(t, admissionOptions{withoutClassView: true})
+			world := realtimeadmissiontest.New(t, realtimeadmissiontest.Options{WithoutClassView: true})
 			hub := newInternalTestHub(t)
-			hub.admission = world.admission
+			hub.admission = world.Admission
 			require.NoError(t, hub.Start(t.Context()))
 			t.Cleanup(func() { _ = hub.Close(context.Background()) })
 			socket, _ := newSocketPair(t)
-			conn, _ := hub.register(t.Context(), socket, world.principal, model.RequestMetadata{}, "", 0, "")
+			conn, _ := hub.register(t.Context(), socket, world.Principal, model.RequestMetadata{}, "", 0, "")
 			require.NotNil(t, conn)
 
 			sub := validInboundSubscription()
@@ -90,7 +92,7 @@ func TestResumeRechecksAuthorityOfPinnedHistory(t *testing.T) {
 			hub.unregister(conn)
 
 			resumeSocket, _ := newSocketPair(t)
-			resumedConn, resumed := hub.register(t.Context(), resumeSocket, world.principal, model.RequestMetadata{}, conn.id, 0, "")
+			resumedConn, resumed := hub.register(t.Context(), resumeSocket, world.Principal, model.RequestMetadata{}, conn.id, 0, "")
 			require.NotNil(t, resumedConn)
 			defer hub.unregister(resumedConn)
 			require.Equal(t, authorized, resumed)
@@ -103,7 +105,7 @@ func TestResumeRechecksAuthorityOfPinnedHistory(t *testing.T) {
 func TestBindingCloseIsAwaitedAndIndependentOfSocketCancellation(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		conn, _ := newInboundRuntime(t, newAdmissionWorld(t, admissionOptions{}), nil)
+		conn, _ := newInboundRuntime(t, realtimeadmissiontest.New(t, realtimeadmissiontest.Options{}))
 		entered := make(chan context.Context, 1)
 		release, done := make(chan struct{}), make(chan struct{})
 		require.True(t, conn.Bind("one", &testBinding{

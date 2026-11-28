@@ -20,7 +20,7 @@ import (
 	gorilla "github.com/gorilla/websocket"
 
 	"github.com/sudosylabs/proctor/server/app"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/localization"
 	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/metrics"
@@ -31,7 +31,6 @@ import (
 type Conn struct {
 	commands  commandRegistry
 	admission *app.RealtimeAdmission
-	attempts  *attempt.Service
 	logger    *logging.Logger
 	localizer *localization.Localizer
 	locale    string
@@ -71,7 +70,6 @@ type Conn struct {
 
 func newConnectionRuntime(
 	admission *app.RealtimeAdmission,
-	attempts *attempt.Service,
 	logger *logging.Logger,
 	localizer *localization.Localizer,
 	locale string,
@@ -87,7 +85,6 @@ func newConnectionRuntime(
 ) *Conn {
 	runtime := &Conn{
 		admission:     admission,
-		attempts:      attempts,
 		logger:        logger,
 		localizer:     localizer,
 		locale:        locale,
@@ -212,3 +209,18 @@ func (c *Conn) userID() string {
 func (c *Conn) connectionID() string {
 	return c.id
 }
+
+// Invocation attaches a command or lifecycle identifier to the authenticated principal.
+func (c *Conn) Invocation(suffix string) invocation.Invocation {
+	metadata := c.metadata
+	metadata.RequestID = c.id + ":" + suffix
+	return invocation.New(c.principal, metadata)
+}
+
+// Localize presents a registered message using the connection's locale.
+func (c *Conn) Localize(id, fallback string) string {
+	return localizedText(c.localizer, c.locale, localizedMessage{id: id, fallback: fallback})
+}
+
+// Logger returns the socket's logger for command and binding diagnostics.
+func (c *Conn) Logger() *logging.Logger { return c.logger }

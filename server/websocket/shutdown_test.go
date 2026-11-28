@@ -14,6 +14,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/internal/realtimeadmissiontest"
+
 	gorilla "github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,15 +23,14 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 )
 
-// shutdownAttempt holds the Store's close of the Attempt Connection a
-// shutdown finalizes until release, or until its context ends.
-type shutdownAttempt struct {
+// shutdownBinding holds binding finalization until release or cancellation.
+type shutdownBinding struct {
 	entered  chan struct{}
 	release  chan struct{}
 	canceled chan struct{}
 }
 
-func (a *shutdownAttempt) close(ctx context.Context) error {
+func (a *shutdownBinding) close(ctx context.Context) error {
 	close(a.entered)
 	select {
 	case <-a.release:
@@ -47,23 +48,20 @@ func closeWithin(hub *Hub, budget time.Duration) error {
 	return hub.Close(ctx)
 }
 
-// startShutdownAttempt runs one candidate connection bound to an admitted
-// Attempt on a started hub.
-func startShutdownAttempt(t *testing.T) (*Hub, *shutdownAttempt, <-chan struct{}) {
+// startShutdownBinding runs one connection with a binding on a started hub.
+func startShutdownBinding(t *testing.T) (*Hub, *shutdownBinding, <-chan struct{}) {
 	t.Helper()
-	held := &shutdownAttempt{entered: make(chan struct{}), release: make(chan struct{}), canceled: make(chan struct{})}
-	f := newAttemptFixture(t)
-	f.store.closeGate = held.close
-	logger, _ := newTestLogger(t)
-	hub, err := NewHub(newAdmissionWorld(t, admissionOptions{}).admission, f.service, ExamAttemptCommands(), logger, "https://proctor.example", "node-a", nil)
+	held := &shutdownBinding{entered: make(chan struct{}), release: make(chan struct{}), canceled: make(chan struct{})}
+	logger, _ := realtimeadmissiontest.Logger(t)
+	hub, err := NewHub(realtimeadmissiontest.New(t, realtimeadmissiontest.Options{}).Admission, nil, logger, "https://proctor.example", "node-a", nil)
 	require.NoError(t, err)
 	err = hub.Start(context.Background())
 	require.NoError(t, err)
 	socket, peer := newSocketPair(t)
 	peer.listen()
-	runtime, _ := hub.register(t.Context(), socket, f.candidate(), model.RequestMetadata{}, "", 0, "")
+	runtime, _ := hub.register(t.Context(), socket, realtimeadmissiontest.CandidatePrincipal(), model.RequestMetadata{}, "", 0, "")
 	require.NotNil(t, runtime, "register failed")
-	f.admit(runtime, 1)
+	require.True(t, runtime.Bind("one", &testBinding{key: "example", close: func(ctx context.Context) { _ = held.close(ctx) }}))
 	finished := make(chan struct{})
 	go func() {
 		runtime.run(context.Background())
@@ -88,18 +86,18 @@ func startShutdownAttempt(t *testing.T) (*Hub, *shutdownAttempt, <-chan struct{}
 	return hub, held, finished
 }
 
-// TestHubShutdownWaitsForDurableAttemptFinalization runs on the real clock:
+// TestHubShutdownWaitsForBindingFinalization runs on the real clock:
 // a concurrent Close waits on the first one's sync.Once, which a synctest
 // bubble cannot see as durably blocked.
-func TestHubShutdownWaitsForDurableAttemptFinalization(t *testing.T) {
+func TestHubShutdownWaitsForBindingFinalization(t *testing.T) {
 	t.Parallel()
-	hub, held, finished := startShutdownAttempt(t)
+	hub, held, finished := startShutdownBinding(t)
 	closed := make(chan error, 2)
 	go func() { closed <- closeWithin(hub, time.Second) }()
 	select {
 	case <-held.entered:
 	case <-time.After(time.Second):
-		require.FailNow(t, "Attempt Connection finalization was not entered")
+		require.FailNow(t, "Binding finalization was not entered")
 	}
 	go func() { closed <- closeWithin(hub, time.Second) }()
 	select {
@@ -126,7 +124,7 @@ func TestHubShutdownWaitsForDurableAttemptFinalization(t *testing.T) {
 func TestHubShutdownBudgetCancelsFinalizationAndRetainsError(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		hub, held, _ := startShutdownAttempt(t)
+		hub, held, _ := startShutdownBinding(t)
 		const budget = 50 * time.Millisecond
 		started := time.Now()
 		err := closeWithin(hub, budget)
@@ -200,7 +198,7 @@ func TestHubShutdownPreventsRegisteredConnectionFromStarting(t *testing.T) {
 func TestHubShutdownEndsAtOnceWhenTheBudgetIsSpent(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		hub, _, _ := startShutdownAttempt(t)
+		hub, _, _ := startShutdownBinding(t)
 		spent, cancel := context.WithCancel(context.Background())
 		cancel()
 		started := time.Now()

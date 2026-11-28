@@ -68,3 +68,27 @@ func TestAssistantTranscriptStore(t *testing.T) {
 		})
 	}
 }
+
+func TestAssistantProposalAppliedBeforeSeal(t *testing.T) {
+	t.Parallel()
+	persistence := openTestStore(t)
+	resetPristineTestStore(t, persistence)
+	storetest.TestAssistantProposalAttributionStore(t, persistence, nil)
+	require.Zero(t, persistence.AssistantAttributionFailures())
+}
+
+func TestAssistantAttributionLookupFailureKeepsSave(t *testing.T) {
+	t.Parallel()
+	persistence := openTestStore(t)
+	resetPristineTestStore(t, persistence)
+	storetest.TestAssistantProposalAttributionStore(t, persistence, func(t *testing.T) {
+		t.Helper()
+		_, err := persistence.GetMaster().Exec(t.Context(), `ALTER TABLE exam_attempt_assistant_proposals RENAME TO hidden_assistant_proposals`)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := persistence.GetMaster().Exec(context.Background(), `ALTER TABLE hidden_assistant_proposals RENAME TO exam_attempt_assistant_proposals`)
+			require.NoError(t, err)
+		})
+	})
+	require.Equal(t, uint64(1), persistence.AssistantAttributionFailures())
+}

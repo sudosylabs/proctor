@@ -424,7 +424,15 @@ func (s *SQLAssistantTranscriptStore) appendCall(ctx context.Context, input *sto
 			}
 		}
 
-		return appendAssistantRecord(ctx, tx, input.Access.Editor.AttemptID, model.AssistantRecord{Call: &input.Call, Gap: input.Gap}, false)
+		attemptID := input.Access.Editor.AttemptID
+		record, err := appendAssistantRecord(ctx, tx, attemptID, model.AssistantRecord{Call: &input.Call, Gap: input.Gap}, false)
+		if err != nil {
+			return nil, err
+		}
+		if err = indexAssistantProposal(ctx, tx, attemptID, record); err != nil {
+			return nil, err
+		}
+		return record, nil
 	})
 }
 

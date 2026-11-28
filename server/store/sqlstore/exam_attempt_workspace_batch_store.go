@@ -293,7 +293,7 @@ func (s *SQLExamAttemptWorkspaceStore) ApplyBatch(
 			command:      command,
 			auditEventID: prepared.AuditEventID,
 			execute: func(ctx context.Context, tx *sqlxTxWrapper) (attemptWorkspaceBatchOutcome, error) {
-				return applyAttemptWorkspaceBatch(ctx, tx, prepared, command)
+				return s.applyAttemptWorkspaceBatch(ctx, tx, prepared, command)
 			},
 			encode: func(outcome attemptWorkspaceBatchOutcome) ([]byte, error) {
 				return encodeOutcome(outcome)
@@ -459,7 +459,7 @@ func prepareAttemptWorkspaceMutation(input store.ExamAttemptWorkspaceMutation) (
 	return prepared, nil
 }
 
-func applyAttemptWorkspaceBatch(
+func (s *SQLExamAttemptWorkspaceStore) applyAttemptWorkspaceBatch(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptWorkspaceBatch,
@@ -512,6 +512,7 @@ func applyAttemptWorkspaceBatch(
 		ChangedAt:   databaseNow,
 		Items:       make([]attemptWorkspaceBatchOutcomeItem, 0, len(input.Mutations)),
 	}
+	var files []workspaceFileWrite
 	for index := range input.Mutations {
 		mutation := &input.Mutations[index]
 		effect := attemptWorkspaceMutationEffect{protected: make([]string, 0, 2)}
@@ -557,13 +558,14 @@ func applyAttemptWorkspaceBatch(
 			Version: effect.version.String(),
 		})
 		outcome.ProtectedObjectIDs = append(outcome.ProtectedObjectIDs, effect.protected...)
-	}
-
-	if author.Kind == model.AttemptWorkspaceAuthorCandidate {
-		if err = matchAssistantProposals(ctx, tx, input.Access.WorkspaceAttemptID(), input.Mutations); err != nil {
-			return zero, err
+		if mutation.Operation == model.AttemptWorkspaceMutationCreateFile || mutation.Operation == model.AttemptWorkspaceMutationReplaceFile {
+			files = append(files, workspaceFileWrite{
+				path: effect.entry.Path, base: mutation.ExpectedContentVersion, sha256: effect.entry.SHA256, size: effect.entry.SizeBytes,
+			})
 		}
 	}
+
+	s.recordAssistantAttribution(ctx, tx, input.Access.WorkspaceAttemptID(), author, files)
 
 	if err = trimAttemptWorkspaceJournal(ctx, tx, target.WorkspaceID); err != nil {
 		return zero, err

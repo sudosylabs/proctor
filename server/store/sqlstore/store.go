@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
@@ -28,6 +29,7 @@ import (
 	"github.com/lib/pq"
 
 	"github.com/sudosylabs/proctor/server/config"
+	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
@@ -51,6 +53,8 @@ type Settings struct {
 	// PostgreSQL itself rejects any write, DDL, or sequence advance the
 	// holder attempts. Operator inspection commands open the store this way.
 	ReadOnly bool
+	// Diagnostics receives store failures that do not abort the parent write.
+	Diagnostics *logging.Logger
 }
 
 // SettingsFromConfig copies the database configuration into Settings. ReadOnly
@@ -163,12 +167,13 @@ type SQLStore struct {
 	masterX *sqlxDBWrapper
 	// controlX serves only the serving node lease; it is masterX when
 	// Settings.ControlConnections is zero, as for operator commands.
-	controlX            *sqlxDBWrapper
-	opened              map[string]*countingConnector
-	stores              SQLStoreStores
-	settings            Settings
-	executionLeaseSlots chan struct{}
-	deliveryAppendSlots chan struct{}
+	controlX                     *sqlxDBWrapper
+	opened                       map[string]*countingConnector
+	stores                       SQLStoreStores
+	settings                     Settings
+	executionLeaseSlots          chan struct{}
+	deliveryAppendSlots          chan struct{}
+	assistantAttributionFailures atomic.Uint64
 }
 
 // sessionConnector connects with the session TimeZone fixed to UTC, replacing

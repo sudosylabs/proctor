@@ -46,9 +46,9 @@ type EnvironmentWorkspaceBatchCommand struct {
 	Owner EnvironmentOwner
 	// Resources size the write budget.
 	Resources               model.EnvironmentResources
-	Mutations               []WorkspaceBatchMutation
+	Mutations               []BatchMutation
 	ExpectedWorkspaceCursor *int64
-	Content                 WorkspaceBatchContent
+	Content                 BatchContent
 	IdempotencyKey          string
 }
 
@@ -59,17 +59,17 @@ func (s *Service) ApplyEnvironmentWorkspaceBatch(
 	ctx context.Context,
 	system invocation.System,
 	command EnvironmentWorkspaceBatchCommand,
-) (_ WorkspaceBatchResult, resultErr error) {
+) (_ BatchResult, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
 	if err := validateSystemCaller(system); err != nil {
-		return WorkspaceBatchResult{}, err
+		return BatchResult{}, err
 	}
 	environmentAccess, err := command.Owner.access()
 	if err != nil {
-		return WorkspaceBatchResult{}, err
+		return BatchResult{}, err
 	}
 	if !command.Resources.Valid() {
-		return WorkspaceBatchResult{}, apperror.Invalid("exam.attempt.invalid", "environment_resources")
+		return BatchResult{}, apperror.Invalid("exam.attempt.invalid", "environment_resources")
 	}
 
 	return s.applyWorkspaceWrite(ctx, workspaceWriter{
@@ -116,14 +116,14 @@ func (s *Service) ListEnvironmentWorkspace(
 	ctx context.Context,
 	system invocation.System,
 	query EnvironmentWorkspaceQuery,
-) (_ WorkspacePage, resultErr error) {
+) (_ Page, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
 	if err := validateSystemCaller(system); err != nil {
-		return WorkspacePage{}, err
+		return Page{}, err
 	}
 	environmentAccess, err := query.Owner.access()
 	if err != nil {
-		return WorkspacePage{}, err
+		return Page{}, err
 	}
 	return s.listWorkspace(ctx, environmentAccess, query.ExpectedCursor, query.AfterEntryID, query.Limit)
 }
@@ -141,14 +141,14 @@ func (s *Service) ListEnvironmentWorkspaceJournal(
 	ctx context.Context,
 	system invocation.System,
 	query EnvironmentWorkspaceJournalQuery,
-) (_ WorkspaceJournalPage, resultErr error) {
+) (_ JournalPage, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
 	if err := validateSystemCaller(system); err != nil {
-		return WorkspaceJournalPage{}, err
+		return JournalPage{}, err
 	}
 	environmentAccess, err := query.Owner.access()
 	if err != nil {
-		return WorkspaceJournalPage{}, err
+		return JournalPage{}, err
 	}
 	return s.listWorkspaceJournal(ctx, environmentAccess, query.AfterCursor, query.Limit)
 }

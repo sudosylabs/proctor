@@ -102,7 +102,7 @@ type Dependencies struct {
 	// EnvironmentWaker wakes an attempt environment's owner after its facts
 	// change. Nil wakes nobody and the runtime's backstop finds the change.
 	EnvironmentWaker   environment.Waker
-	WorkspaceObservers []func(context.Context, attemptworkspace.WorkspaceChanged)
+	WorkspaceObservers []func(context.Context, attemptworkspace.Changed)
 	// EnvironmentSettles delivers completed settles, which a seal waits on.
 	// Nil settles nothing before a seal.
 	EnvironmentSettles *environment.ClusterSettles

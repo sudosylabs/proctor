@@ -79,7 +79,7 @@ func (s *Service) GetCandidateExamPresentation(
 		InstructionsMarkdown: safemarkdown.Sanitize(stored.InstructionsMarkdown),
 		Capacity:             stored.Capacity,
 		RuntimeCapabilities:  stored.RuntimeCapabilities,
-		BrowserPolicy:        cloneCandidateBrowserPolicy(stored.BrowserPolicy),
+		BrowserPolicy:        attemptaccess.CloneCandidateBrowserPolicy(stored.BrowserPolicy),
 		LiveCorrections:      model.CloneCandidateLiveCorrections(stored.LiveCorrections),
 		Resources:            make([]Resource, len(stored.Resources)),
 	}
@@ -137,13 +137,4 @@ func (s *Service) OpenCandidateExamResource(
 		SizeBytes: resolved.Resource.SizeBytes,
 		SHA256:    resolved.Resource.SHA256,
 	}, nil
-}
-
-func cloneCandidateBrowserPolicy(value *store.CandidateBrowserPolicy) *store.CandidateBrowserPolicy {
-	if value == nil {
-		return nil
-	}
-	clone := *value
-	clone.Policy = value.Policy.Clone()
-	return &clone
 }

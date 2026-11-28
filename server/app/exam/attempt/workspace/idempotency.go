@@ -23,7 +23,7 @@ func prepareWorkspaceBatchIdempotency(
 	authorKind model.AttemptWorkspaceAuthorKind,
 	key string,
 	attemptID model.ExamAttemptID,
-	mutations []WorkspaceBatchMutation,
+	mutations []BatchMutation,
 	expectedWorkspaceCursor *int64,
 ) (*store.CommandIdempotency, error) {
 	type semanticMutation struct {

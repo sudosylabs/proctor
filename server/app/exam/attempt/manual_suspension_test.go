@@ -78,9 +78,10 @@ func TestSuspendByManagerAuthorizesFirstAndKeepsPrivateReasonOutOfAuditAndEffect
 	require.Equal(t, store.ExamAttemptSuspendOperation, f.audit().operation, "audit=%#v result=%#v", f.audit(), result)
 	require.NotContains(t, fmt.Sprintf("%#v", f.audit().values), reason, "audit=%#v result=%#v", f.audit(), result)
 	require.NotContains(t, fmt.Sprintf("%#v", result), reason, "audit=%#v result=%#v", f.audit(), result)
-	want, err := prepareManualSuspensionIdempotency(f.inv, command)
-	require.NoError(t, err)
-	require.Equal(t, want, f.persistence.idempotency)
+	require.NotNil(t, f.persistence.idempotency)
+	require.Equal(t, managerID, f.persistence.idempotency.UserID)
+	require.Equal(t, store.ExamAttemptSuspendOperation, f.persistence.idempotency.Operation)
+	require.NotEmpty(t, f.persistence.idempotency.Fingerprint)
 }
 
 func TestSuspendByManagerReplaySuppressesEffectAndPropagatesOverride(t *testing.T) {

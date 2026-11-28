@@ -39,7 +39,7 @@ func (r *turnRun) manifest() ([]store.CandidateAttemptWorkspaceItem, bool, error
 	var after model.AttemptWorkspaceEntryID
 	refreshes := 0
 	for {
-		page, err := r.service.workspaces.ListCandidateExamWorkspace(r.ctx, r.inv, workspace.WorkspaceQuery{Access: r.access,
+		page, err := r.service.workspaces.ListCandidateExamWorkspace(r.ctx, r.inv, workspace.Query{Access: r.access,
 			ExpectedCursor: cursor, AfterEntryID: after, Limit: 200})
 		if err != nil {
 			return nil, false, err

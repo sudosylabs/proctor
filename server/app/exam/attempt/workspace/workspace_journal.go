@@ -18,16 +18,16 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-type WorkspaceJournalQuery struct {
+type JournalQuery struct {
 	Access      attemptaccess.CandidateAccess
 	AfterCursor int64
 	Limit       int
 }
 
-// WorkspaceJournalPage is one page of entries up to CurrentCursor.
+// JournalPage is one page of entries up to CurrentCursor.
 // RefreshRequired tells the client to reload the manifest instead of applying
 // entries.
-type WorkspaceJournalPage struct {
+type JournalPage struct {
 	WorkspaceID     model.ExamAttemptWorkspaceID
 	CurrentCursor   int64
 	Entries         []model.AttemptWorkspaceJournalEntry
@@ -41,12 +41,12 @@ type WorkspaceJournalPage struct {
 func (s *Service) ListCandidateExamWorkspaceJournal(
 	ctx context.Context,
 	inv invocation.Invocation,
-	query WorkspaceJournalQuery,
-) (_ WorkspaceJournalPage, resultErr error) {
+	query JournalQuery,
+) (_ JournalPage, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
 	candidateAccess, err := attemptaccess.Candidate(inv, query.Access)
 	if err != nil {
-		return WorkspaceJournalPage{}, err
+		return JournalPage{}, err
 	}
 
 	return s.listWorkspaceJournal(ctx, candidateAccess, query.AfterCursor, query.Limit)
@@ -57,9 +57,9 @@ func (s *Service) listWorkspaceJournal(
 	readAccess store.ExamAttemptWorkspaceReadAccess,
 	afterCursor int64,
 	limit int,
-) (WorkspaceJournalPage, error) {
+) (JournalPage, error) {
 	if afterCursor < 0 || limit < 1 || limit > model.AttemptWorkspaceJournalReadMaximum {
-		return WorkspaceJournalPage{}, apperror.Invalid("exam.attempt.invalid", "workspace_journal")
+		return JournalPage{}, apperror.Invalid("exam.attempt.invalid", "workspace_journal")
 	}
 
 	stored, err := s.workspaces.ListJournal(ctx, store.CandidateWorkspaceJournalOptions{
@@ -68,11 +68,11 @@ func (s *Service) listWorkspaceJournal(
 		Limit:       limit,
 	})
 	if err != nil {
-		return WorkspaceJournalPage{}, storeError(err)
+		return JournalPage{}, storeError(err)
 	}
 
 	if !stored.NotBehind(afterCursor) {
-		return WorkspaceJournalPage{}, apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent Attempt Workspace journal page"))
+		return JournalPage{}, apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent Attempt Workspace journal page"))
 	}
 
 	entries := make([]model.AttemptWorkspaceJournalEntry, len(stored.Entries))
@@ -82,13 +82,13 @@ func (s *Service) listWorkspaceJournal(
 			entry.Cursor <= afterCursor ||
 			entry.Cursor > stored.CurrentCursor ||
 			(index > 0 && entry.Cursor != entries[index-1].Cursor+1) {
-			return WorkspaceJournalPage{}, apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent Attempt Workspace journal entry"))
+			return JournalPage{}, apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent Attempt Workspace journal entry"))
 		}
 
 		entries[index] = entry
 	}
 
-	return WorkspaceJournalPage{
+	return JournalPage{
 		WorkspaceID:     stored.WorkspaceID,
 		CurrentCursor:   stored.CurrentCursor,
 		Entries:         entries,

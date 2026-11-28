@@ -48,7 +48,7 @@ func parseEdit(arguments json.RawMessage) (editInput, string, bool) {
 }
 
 type preparedEdit struct {
-	mutation workspace.WorkspaceBatchMutation
+	mutation workspace.BatchMutation
 	content  string
 	oldFile  *store.CandidateAttemptWorkspaceItem
 }
@@ -165,7 +165,7 @@ func (r *turnRun) applyEdit(call model.AssistantCallID, plan *preparedEdit) tool
 	}
 	result, err := r.service.workspaces.ApplyAssistantWorkspaceBatch(r.ctx, invocation.Task(assistantTask), workspace.AssistantWorkspaceBatchCommand{
 		Editor: r.candidate.Editor, ConversationID: r.conversation, TurnID: r.key.TurnID, CallID: call,
-		Mutations: []workspace.WorkspaceBatchMutation{plan.mutation}, Content: &singleContent{body: plan.content}, IdempotencyKey: "assistant-" + call.String(),
+		Mutations: []workspace.BatchMutation{plan.mutation}, Content: &singleContent{body: plan.content}, IdempotencyKey: "assistant-" + call.String(),
 	})
 	if err != nil {
 		return toolError("The edit was refused: the file changed, or the workspace cannot take it now.")

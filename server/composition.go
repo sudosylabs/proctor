@@ -146,7 +146,7 @@ func composeConsumers(
 	}
 	if environments != nil {
 		applicationDeps.EnvironmentWaker = environments.Waker()
-		applicationDeps.WorkspaceObservers = []func(context.Context, workspace.WorkspaceChanged){environment.WorkspaceObserver(environments.Waker())}
+		applicationDeps.WorkspaceObservers = []func(context.Context, workspace.Changed){environment.WorkspaceObserver(environments.Waker())}
 		applicationDeps.EnvironmentSettles = environments.Settles()
 		applicationDeps.EnvironmentDiagnostics = environments.Report
 		applicationDeps.EnvironmentHosts = environments.Hosts()

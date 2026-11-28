@@ -28,8 +28,8 @@ func validWorkspaceTarget(target *store.ExamAttemptWorkspaceMutationTarget, cand
 		target.WorkspaceID.IsValid()
 }
 
-// WorkspaceChanged describes a newly committed workspace batch.
-type WorkspaceChanged struct {
+// Changed describes a newly committed workspace batch.
+type Changed struct {
 	AttemptID model.ExamAttemptID
 	Author    model.AttemptWorkspaceAuthor
 	Entries   []model.AttemptWorkspaceJournalEntry
@@ -41,7 +41,7 @@ func (s *Service) applyWorkspaceBatch(
 	target *store.ExamAttemptWorkspaceMutationTarget,
 	batch *store.ExamAttemptWorkspaceBatch,
 	commandIdempotency *store.CommandIdempotency,
-) (WorkspaceBatchResult, error) {
+) (BatchResult, error) {
 	value := map[string]any{
 		"exam_attempt_id": batch.Access.WorkspaceAttemptID().String(),
 		"mutation_count":  len(batch.Mutations),
@@ -50,19 +50,19 @@ func (s *Service) applyWorkspaceBatch(
 	}
 	auditID, err := writer.beginAudit(ctx, target, value)
 	if err != nil {
-		return WorkspaceBatchResult{}, err
+		return BatchResult{}, err
 	}
 
 	batch.AuditEventID, batch.AuditAt = auditID, model.TimeUTC(s.now())
 	stored, err := s.workspaces.ApplyBatch(ctx, batch, commandIdempotency)
 	if err != nil {
-		return WorkspaceBatchResult{}, s.failAudit(ctx, auditID, workspaceBatchStoreError(err))
+		return BatchResult{}, s.failAudit(ctx, auditID, workspaceBatchStoreError(err))
 	}
 	if !stored.ConsistentWith(target, batch.Access.WorkspaceAuthor(), batch.Mutations) {
-		return WorkspaceBatchResult{}, apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent Attempt Workspace batch result"))
+		return BatchResult{}, apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent Attempt Workspace batch result"))
 	}
 
-	result := WorkspaceBatchResult{
+	result := BatchResult{
 		AttemptID:       batch.Access.WorkspaceAttemptID(),
 		ExamID:          target.ExamID,
 		SittingID:       stored.SittingID,
@@ -73,7 +73,7 @@ func (s *Service) applyWorkspaceBatch(
 	}
 
 	if !result.Replayed {
-		changed := WorkspaceChanged{AttemptID: result.AttemptID, Author: batch.Access.WorkspaceAuthor(), Entries: result.Changes}
+		changed := Changed{AttemptID: result.AttemptID, Author: batch.Access.WorkspaceAuthor(), Entries: result.Changes}
 		for _, observe := range s.workspaceObservers {
 			observe(ctx, changed)
 		}

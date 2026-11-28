@@ -5,13 +5,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package participation
 
 import (
 	"context"
 	"errors"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
@@ -51,7 +53,7 @@ func (s *Service) ReallowExamAttempt(
 	inv invocation.Invocation,
 	command ReallowCommand,
 ) (_ ReallowResult, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	principal := inv.Principal()
 	if principal.Validate() != nil {
 		return ReallowResult{}, apperror.New("authentication.token_invalid")
@@ -73,7 +75,7 @@ func (s *Service) ReallowExamAttempt(
 
 	// Authorize the exact sitting before reading the attempt so existence is
 	// not probeable.
-	management, err := s.managers.AuthorizeSittingManage(ctx, inv, command.SittingID)
+	management, err := s.sittingAccess.AuthorizeSittingManage(ctx, inv, command.SittingID)
 	override := management.Override
 	if err != nil {
 		return ReallowResult{}, err
@@ -81,7 +83,7 @@ func (s *Service) ReallowExamAttempt(
 
 	snapshot, err := s.sittings.Resolve(ctx, command.SittingID)
 	if err != nil {
-		return ReallowResult{}, storeError(storeErrors, err)
+		return ReallowResult{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 
 	action := model.ActionExamSittingManage
@@ -108,24 +110,24 @@ func (s *Service) ReallowExamAttempt(
 		return ReallowResult{}, err
 	}
 	if snapshot.Sitting.ExamID != command.ExamID {
-		return ReallowResult{}, s.failAudit(ctx, auditID, apperror.New("exam.attempt.not_found"))
+		return ReallowResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, apperror.New("exam.attempt.not_found"))
 	}
 
 	managerSnapshot, err := s.attempts.Get(ctx, command.ExamID, command.AttemptID)
 	if err != nil {
-		return ReallowResult{}, s.failAudit(ctx, auditID, err)
+		return ReallowResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, err)
 	}
 
 	if !managerSnapshot.SuspensionActiveOrAbsent() {
-		return ReallowResult{}, s.failAudit(
-			ctx,
+		return ReallowResult{}, attemptfault.FailAudit(
+			ctx, s.auditor,
 			auditID,
 			apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent re-allow Attempt projection")),
 		)
 	}
 
 	if managerSnapshot.Attempt.SittingID != command.SittingID || managerSnapshot.Attempt.CandidateUserID == principal.UserID {
-		return ReallowResult{}, s.failAudit(ctx, auditID, apperror.New("exam.attempt.not_found"))
+		return ReallowResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, apperror.New("exam.attempt.not_found"))
 	}
 
 	at := model.TimeUTC(s.now())
@@ -142,7 +144,7 @@ func (s *Service) ReallowExamAttempt(
 		AuditAt:          at,
 	}, commandIdempotency)
 	if err != nil {
-		return ReallowResult{}, s.failAudit(ctx, auditID, err)
+		return ReallowResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, err)
 	}
 
 	if !stored.Reallowed(command.ExpectedAttemptRevision) {
@@ -159,7 +161,7 @@ func (s *Service) ReallowExamAttempt(
 		Replayed:        stored.Replayed,
 	}
 	if !result.Replayed {
-		if effectErr := s.publishAttemptReallowed(ctx, result); effectErr != nil {
+		if effectErr := s.effects.AttemptReallowed(ctx, result); effectErr != nil {
 			s.publisher.Report(ctx, "exam_attempt_reallowed", effectErr)
 		}
 	}

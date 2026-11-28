@@ -5,12 +5,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package participation
 
 import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
@@ -56,7 +58,7 @@ func (s *Service) RenewExamAttemptParticipation(
 	command RenewParticipationCommand,
 ) (_ ParticipationRenewal, resultErr error) {
 	defer func() { s.recordOperational("renew", resultErr) }()
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	// Refuse requests that can never renew before admission, so they take no
 	// worker, queue place or allowance from the live lane.
 	principal := inv.Principal()
@@ -77,7 +79,7 @@ func (s *Service) RenewExamAttemptParticipation(
 		return ParticipationRenewal{}, apperror.Invalid("exam.attempt.invalid", "renewal")
 	}
 
-	release, admissionErr := s.enterControl(ctx, inv, true)
+	release, admissionErr := s.enterLiveControl(ctx, inv)
 	if admissionErr != nil {
 		return ParticipationRenewal{}, admissionErr
 	}
@@ -111,7 +113,7 @@ func (s *Service) RenewExamAttemptParticipation(
 			return ParticipationRenewal{}, s.expireLapsedParticipation(ctx, command.AttemptID, command.ParticipationID, command.Generation, err)
 		}
 
-		return ParticipationRenewal{}, storeError(storeErrors, err)
+		return ParticipationRenewal{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 
 	if !stored.Renewed(command.Sequence) {

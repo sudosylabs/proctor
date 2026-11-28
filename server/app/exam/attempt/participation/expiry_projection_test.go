@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package participation
 
 import (
 	"testing"
@@ -44,10 +44,10 @@ func TestExpiryProjectionHelpersRejectEachInconsistency(t *testing.T) {
 			return expiryDecidedAfterLease(r.DatabaseTime, d)
 		},
 	}
-	f := newFixture(t)
-	due := expiryDueFixture(f)
+	lease := time.Date(2026, time.August, 18, 10, 0, 0, 0, time.UTC)
+	due := store.ExamAttemptParticipationExpiryDue{LeaseExpiresAt: lease}
 	for name, accept := range checks {
-		require.True(t, accept(expiryResultFixture(t, f, due, false), due), "%s rejected a consistent outcome", name)
+		require.True(t, accept(expiryProjectionFixture(lease), due), "%s rejected a consistent outcome", name)
 	}
 	for _, test := range []struct {
 		name   string
@@ -71,7 +71,7 @@ func TestExpiryProjectionHelpersRejectEachInconsistency(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			result := expiryResultFixture(t, f, due, false)
+			result := expiryProjectionFixture(lease)
 			test.mutate(result)
 			require.False(t, checks[test.check](result, due), "%s accepted the inconsistency", test.check)
 			_, err := projectExpiry(result, due)
@@ -87,12 +87,31 @@ func TestExpiryProjectionHelpersRejectEachInconsistency(t *testing.T) {
 	} {
 		t.Run(test.name+" passes through", func(t *testing.T) {
 			t.Parallel()
-			result := expiryResultFixture(t, f, due, false)
+			result := expiryProjectionFixture(lease)
 			test.mutate(result)
 			projected, err := projectExpiry(result, due)
 			require.NoError(t, err)
 			require.Equal(t, result.ClassID, projected.ClassID)
 			require.Equal(t, *result.Evidence, projected.Evidence)
 		})
+	}
+}
+
+func expiryProjectionFixture(lease time.Time) *store.ExamAttemptParticipationExpiryResult {
+	opened, closed := lease.Add(-time.Minute), lease.Add(time.Second)
+	return &store.ExamAttemptParticipationExpiryResult{
+		ClassID: model.NewClassID(),
+		Attempt: &model.ExamAttempt{State: model.ExamAttemptSuspended},
+		Participation: &store.ExamAttemptParticipationView{State: model.AttemptParticipationEnded,
+			EndReason: model.AttemptParticipationEndLeaseExpired, StartedAt: opened,
+			EndedAt: model.OptionalTimeFrom(closed), UpdatedAt: closed, LeaseExpiresAt: lease},
+		Connection: &store.ExamAttemptManagerConnection{State: model.AttemptConnectionClosed,
+			OpenedAt: opened, ClosedAt: model.OptionalTimeFrom(closed), CloseReason: model.AttemptConnectionCloseLeaseExpired},
+		ConnectionClosed: true,
+		Evidence:         &model.IntegrityEvidence{FlagID: model.NewIntegrityFlagID()},
+		Flag:             &model.IntegrityFlag{},
+		Suspension: &store.ExamAttemptSuspensionView{State: model.AttemptSuspensionActive,
+			Source: model.AttemptSuspensionSourcePolicy, CandidateReason: model.AttemptSuspensionCandidateReasonSecureContinuityLost},
+		DatabaseTime: closed,
 	}
 }

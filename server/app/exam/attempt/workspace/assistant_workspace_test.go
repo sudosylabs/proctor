@@ -29,7 +29,7 @@ func TestAssistantBatchUsesTheEditorPathAndExactAssistantAuthor(t *testing.T) {
 	require.NoError(t, err)
 	conversation, turn, call := model.NewAssistantConversationID(), model.NewAssistantTurnID(), model.NewAssistantCallID()
 	result, err := f.service.ApplyAssistantWorkspaceBatch(context.Background(), invocation.Task("exam.attempt.assistant"), AssistantWorkspaceBatchCommand{
-		Editor: editor, ConversationID: conversation, TurnID: turn, CallID: call, Mutations: []WorkspaceBatchMutation{createFile("main.go", checksum, 4)}, Content: batchContent(f, "main"), IdempotencyKey: "assistant-call",
+		Editor: editor, ConversationID: conversation, TurnID: turn, CallID: call, Mutations: []BatchMutation{createFile("main.go", checksum, 4)}, Content: batchContent(f, "main"), IdempotencyKey: "assistant-call",
 	})
 	require.NoError(t, err)
 	require.Len(t, result.Changes, 1)

@@ -38,8 +38,8 @@ func newAttemptWorkspace(workspaces *workspace.Service) (Workspace, error) {
 }
 
 // WorkspaceObserver wakes the owner for writes it did not make.
-func WorkspaceObserver(waker Waker) func(context.Context, workspace.WorkspaceChanged) {
-	return func(_ context.Context, changed workspace.WorkspaceChanged) {
+func WorkspaceObserver(waker Waker) func(context.Context, workspace.Changed) {
+	return func(_ context.Context, changed workspace.Changed) {
 		if changed.Author.Kind != model.AttemptWorkspaceAuthorEnvironment {
 			waker.Wake(changed.AttemptID)
 		}
@@ -107,15 +107,15 @@ func (w attemptWorkspace) Apply(
 	access WorkspaceAccess,
 	batch WorkspaceBatch,
 ) ([]model.AttemptWorkspaceJournalEntry, error) {
-	mutations := make([]workspace.WorkspaceBatchMutation, len(batch.Mutations))
+	mutations := make([]workspace.BatchMutation, len(batch.Mutations))
 	for index, mutation := range batch.Mutations {
-		mutations[index] = workspace.WorkspaceBatchMutation{
+		mutations[index] = workspace.BatchMutation{
 			Operation: mutation.Operation, EntryID: mutation.EntryID, ExpectedPath: mutation.ExpectedPath,
 			DestinationPath: mutation.DestinationPath, ExpectedContentVersion: mutation.ExpectedContentVersion,
 			Recursive: mutation.Recursive, MediaType: mutation.MediaType, SHA256: mutation.SHA256, Size: mutation.Size,
 		}
 	}
-	var content workspace.WorkspaceBatchContent
+	var content workspace.BatchContent
 	if batch.Content != nil {
 		content = batchContent(batch.Content)
 	}

@@ -61,7 +61,7 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-func (f *fixture) newService(t *testing.T, observers ...func(context.Context, WorkspaceChanged)) {
+func (f *fixture) newService(t *testing.T, observers ...func(context.Context, Changed)) {
 	t.Helper()
 	service, err := New(Dependencies{
 		Persistence: f.workspace, Starter: struct{ StarterStore }{},
@@ -190,7 +190,7 @@ func published(t *testing.T) func(realtime.Event, error) realtimetest.Call {
 
 // workspaceChangedCalls is the one call of an Attempt Workspace batch: its
 // first and last journal cursors.
-func workspaceChangedCalls(t *testing.T, result WorkspaceBatchResult) []realtimetest.Call {
+func workspaceChangedCalls(t *testing.T, result BatchResult) []realtimetest.Call {
 	t.Helper()
 	first, last := result.Changes[0], result.Changes[len(result.Changes)-1]
 	return []realtimetest.Call{

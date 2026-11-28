@@ -176,7 +176,7 @@ func (h examAttemptHandlers) workspace(request route.Request) (route.Result, err
 		return route.Result{}, err
 	}
 
-	query := workspace.WorkspaceQuery{Access: access, ExpectedCursor: -1, Limit: 50}
+	query := workspace.Query{Access: access, ExpectedCursor: -1, Limit: 50}
 	values := request.HTTP.URL.Query()
 	if raw := values.Get("limit"); raw != "" {
 		query.Limit, err = strconv.Atoi(raw)
@@ -251,7 +251,7 @@ func (h examAttemptHandlers) workspaceChanges(request route.Request) (route.Resu
 		return route.Result{}, route.InvalidRequest(errors.New("must be between 1 and 200"))
 	}
 
-	query := workspace.WorkspaceJournalQuery{Access: access, Limit: paging.Limit}
+	query := workspace.JournalQuery{Access: access, Limit: paging.Limit}
 	values := request.HTTP.URL.Query()
 	cursor, continued, err := route.DecodePageCursor(paging, candidateWorkspaceJournalCursorSpec())
 	if err != nil {

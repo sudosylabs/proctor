@@ -12,216 +12,46 @@ import (
 	"errors"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attempteffects"
+
 	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-func (s *Service) publishCandidateActivityChanged(ctx context.Context,
-	candidateID model.UserID,
-) error {
-	event, err := realtime.NewCandidateExamActivityChangedEvent(candidateID)
-	if err != nil {
-		return err
-	}
-	return s.publisher.Publish(ctx, event)
+func (s *Service) publishCandidateActivityChanged(ctx context.Context, candidateID model.UserID) error {
+	return attempteffects.PublishCandidateActivityChanged(ctx, s.publisher, candidateID)
 }
 
-// publishOperationalInvalidations publishes in order: the candidate's exam
-// activity, the sitting board, then the current-user context. A failure never
-// stops the ones after it.
-func (s *Service) publishOperationalInvalidations(
-	ctx context.Context,
-	examID model.ExamID,
-	sittingID model.ExamSittingID,
-	candidateID model.UserID,
-) error {
-	return errors.Join(
-		s.publishCandidateActivityChanged(ctx, candidateID),
-		examnotify.PublishSittingBoardChanged(ctx, s.publisher, examID, sittingID),
-		realtime.PublishCurrentUserContextChanged(ctx, s.publisher, candidateID),
-	)
+func (s *Service) publishOperationalInvalidations(ctx context.Context, examID model.ExamID, sittingID model.ExamSittingID, candidateID model.UserID) error {
+	return attempteffects.PublishOperationalInvalidations(ctx, s.publisher, examID, sittingID, candidateID)
 }
 
-// publishConnectionOpened closes the sessions and drops the cached access
-// tokens that admission revoked before it announces the opened connection.
-func (s *Service) publishConnectionOpened(ctx context.Context, result ConnectionResult) error {
-	if len(result.RevokedSessionIDs) > 0 || len(result.RevokedAccessTokenDigests) > 0 {
-		s.security.SessionsRevoked(ctx, result.Attempt.CandidateUserID, result.RevokedSessionIDs, result.RevokedAccessTokenDigests)
-	}
+const evidenceHintWindow = attempteffects.EvidenceHintWindow
 
-	event, err := realtime.NewExamAttemptConnectionOpenedEvent(
-		result.Attempt.ExamID,
-		result.Attempt.SittingID,
-		result.Attempt.ID,
-		result.Attempt.CandidateUserID,
-		result.Connection.ID,
-		result.Connection.OpenedAt,
-	)
-	if err != nil {
-		return err
-	}
+type integrityEffects = attempteffects.Outcome
+type integrityFlagNotice = attempteffects.FlagNotice
+type integritySuspensionNotice = attempteffects.SuspensionNotice
 
-	return errors.Join(s.publisher.Publish(ctx, event), s.publishOperationalInvalidations(
-		ctx,
-		result.Attempt.ExamID,
-		result.Attempt.SittingID,
-		result.Attempt.CandidateUserID,
-	))
+// CloseEvidenceHints stops trailing live evidence hints during node shutdown.
+func (s *Service) CloseEvidenceHints(ctx context.Context) error {
+	if s == nil {
+		return nil
+	}
+	return s.evidenceHints.Close(ctx)
 }
 
-func (s *Service) publishConnectionClosed(ctx context.Context, result ConnectionClosedResult) error {
-	if s.environments != nil {
-		s.environments.Wake(result.AttemptID)
-	}
-	event, err := realtime.NewExamAttemptConnectionClosedEvent(
-		result.ExamID,
-		result.SittingID,
-		result.AttemptID,
-		result.CandidateUserID,
-		result.Connection.ID,
-		result.Connection.CloseReason,
-		result.Connection.ClosedAt.Time,
-	)
-	if err != nil {
-		return err
-	}
-
-	return errors.Join(s.publisher.Publish(ctx, event),
-		examnotify.PublishSittingBoardChanged(ctx, s.publisher, result.ExamID, result.SittingID))
+func (s *Service) publishEvidenceChanged(ctx context.Context, examID model.ExamID, sittingID model.ExamSittingID, attemptID model.ExamAttemptID, at time.Time) {
+	s.integrityPublisher().EvidenceChanged(ctx, examID, sittingID, attemptID, at)
 }
 
-// publishParticipationExpired announces a lapsed lease and the suspension it
-// caused. When the expiry closed the connection, managers hear of the close
-// before the suspension, and the connection is unbound last so the Desktop
-// client still receives its suspension. Nothing is published unless every
-// event can be built.
-func (s *Service) publishParticipationExpired(ctx context.Context, result ParticipationExpiry) error {
-	effects := integrityEffects{
-		ExamID:          result.ExamID,
-		SittingID:       result.SittingID,
-		AttemptID:       result.Attempt.ID,
-		CandidateUserID: result.CandidateUserID,
-		At:              result.DatabaseTime,
-		EvidenceChanged: true,
-		Suspension: &integritySuspensionNotice{
-			ConnectionID:    result.Connection.ID,
-			FlagID:          result.Flag.ID,
-			Suspension:      result.Suspension,
-			AttemptRevision: result.Attempt.Revision,
-		},
-		Invalidate: func() error {
-			return s.publishOperationalInvalidations(ctx, result.ExamID, result.SittingID, result.CandidateUserID)
-		},
-	}
-	if result.ConnectionClosed {
-		effects.ClosedConnection = &result.Connection
-	}
-
-	return s.publishIntegrityOutcome(ctx, effects)
+func (s *Service) publishIntegrityOutcome(ctx context.Context, effects integrityEffects) error {
+	return s.integrityPublisher().Publish(ctx, effects)
 }
 
-func (s *Service) publishAttemptReallowed(ctx context.Context, result ReallowResult) error {
-	managerEvent, err := realtime.NewExamAttemptReallowedEvent(
-		result.ExamID,
-		result.SittingID,
-		result.Attempt.ID,
-		result.CandidateUserID,
-		result.Suspension.ID,
-		result.Attempt.Revision,
-		result.Attempt.UpdatedAt,
-	)
-	if err != nil {
-		return err
-	}
-
-	candidateEvent, err := realtime.NewCandidateExamAttemptReallowedEvent(
-		result.ExamID,
-		result.SittingID,
-		result.Attempt.ID,
-		result.CandidateUserID,
-		result.Attempt.UpdatedAt,
-	)
-	if err != nil {
-		return err
-	}
-
-	return errors.Join(
-		s.publisher.Publish(ctx, managerEvent),
-		s.publisher.Publish(ctx, candidateEvent),
-		s.publishOperationalInvalidations(ctx, result.ExamID, result.SittingID, result.CandidateUserID),
-	)
-}
-
-// publishAttemptSuspendedByManager unbinds the kicked live connection only
-// after the suspension facts and invalidations are published.
-func (s *Service) publishAttemptSuspendedByManager(ctx context.Context, result ManualSuspensionResult) error {
-	var connectionID model.AttemptConnectionID
-	if result.Connection != nil {
-		connectionID = result.Connection.ID
-	}
-
-	managerEvent, err := realtime.NewExamAttemptKickedEvent(
-		result.ExamID,
-		result.SittingID,
-		result.Attempt.ID,
-		result.CandidateUserID,
-		connectionID,
-		result.Suspension.ID,
-		result.Attempt.Revision,
-		result.Suspension.StartedAt,
-	)
-	if err != nil {
-		return err
-	}
-
-	candidateEvent, err := realtime.NewCandidateExamAttemptSuspendedEvent(
-		result.ExamID,
-		result.SittingID,
-		result.Attempt.ID,
-		result.CandidateUserID,
-		result.Suspension.Source,
-		result.Suspension.CandidateReason,
-		result.Suspension.StartedAt,
-	)
-	if err != nil {
-		return err
-	}
-
-	if !result.ConnectionClosed || result.Connection == nil {
-		return errors.Join(
-			s.publisher.Publish(ctx, managerEvent),
-			s.publisher.Publish(ctx, candidateEvent),
-			s.publishOperationalInvalidations(ctx, result.ExamID, result.SittingID, result.CandidateUserID),
-		)
-	}
-
-	connectionEvent, err := realtime.NewExamAttemptConnectionClosedEvent(
-		result.ExamID,
-		result.SittingID,
-		result.Attempt.ID,
-		result.CandidateUserID,
-		result.Connection.ID,
-		result.Connection.CloseReason,
-		result.Connection.ClosedAt.Time,
-	)
-	if err != nil {
-		return err
-	}
-
-	return errors.Join(
-		s.publisher.Publish(ctx, connectionEvent),
-		s.publisher.Publish(ctx, managerEvent),
-		s.publisher.Publish(ctx, candidateEvent),
-		s.publishOperationalInvalidations(
-			ctx,
-			result.ExamID,
-			result.SittingID,
-			result.CandidateUserID,
-		),
-		s.bindings.Unbind(ctx, ConnectionBindingKey, result.Connection.ID.String()),
-	)
+func (s *Service) integrityPublisher() attempteffects.Integrity {
+	return attempteffects.Integrity{Publisher: s.publisher, Bindings: s.bindings, Hints: s.evidenceHints}
 }
 
 // publishFocusLossEvaluated publishes only the recorded discrepancy and a
@@ -285,181 +115,6 @@ func (s *Service) publishFocusLossEvaluated(ctx context.Context, result FocusLos
 	}
 
 	return s.publishIntegrityOutcome(ctx, effects)
-}
-
-// integrityEffects are the realtime effects of one integrity policy decision;
-// every policy publishes them the same way.
-type integrityEffects struct {
-	ExamID           model.ExamID
-	SittingID        model.ExamSittingID
-	AttemptID        model.ExamAttemptID
-	CandidateUserID  model.UserID
-	At               time.Time
-	ClosedConnection *store.ExamAttemptManagerConnection
-	// Flagged is nil when managers are not told of the flag.
-	Flagged    *integrityFlagNotice
-	Suspension *integritySuspensionNotice
-	Warning    bool
-	// EvidenceChanged hints the managers' live evidence reads, after every
-	// other event.
-	EvidenceChanged bool
-	// Invalidate runs after the events and before the closed connection is
-	// unbound.
-	Invalidate func() error
-}
-
-// evidenceHintWindow is how often an attempt's managers may be told its
-// live evidence changed.
-const evidenceHintWindow = 5 * time.Second
-
-// CloseEvidenceHints stops trailing live evidence hints during node shutdown.
-func (s *Service) CloseEvidenceHints(ctx context.Context) error {
-	if s == nil {
-		return nil
-	}
-	return s.evidenceHints.Close(ctx)
-}
-
-// publishEvidenceChanged tells the sitting's managers that the attempt's
-// live evidence changed, throttled per attempt. A lost hint only delays the
-// refresh, so a failure is reported and nothing more.
-func (s *Service) publishEvidenceChanged(
-	ctx context.Context,
-	examID model.ExamID,
-	sittingID model.ExamSittingID,
-	attemptID model.ExamAttemptID,
-	at time.Time,
-) {
-	event, err := realtime.NewAttemptEvidenceChangedEvent(examID, sittingID, attemptID, at)
-	if err == nil {
-		err = s.evidenceHints.Publish(ctx, attemptID.String(), "exam_attempt.evidence.changed", event)
-	}
-	if err != nil {
-		s.publisher.Report(ctx, "exam_attempt.evidence.changed", err)
-	}
-}
-
-type integrityFlagNotice struct {
-	FlagID           model.IntegrityFlagID
-	Kind             model.IntegrityPolicyKind
-	Outcome          model.IntegrityOutcome
-	RetainedEvidence int
-	EvidenceOverflow int64
-}
-
-type integritySuspensionNotice struct {
-	ConnectionID    model.AttemptConnectionID
-	FlagID          model.IntegrityFlagID
-	Suspension      store.ExamAttemptSuspensionView
-	AttemptRevision int64
-}
-
-// publishIntegrityOutcome publishes, in this order and only when they apply:
-// the closed connection, the flag, the suspension to managers then to the
-// candidate, the warning, and the policy's invalidations. The closed
-// connection is unbound last so the Desktop client still receives its
-// suspension. Nothing is published unless every event can be built.
-func (s *Service) publishIntegrityOutcome(ctx context.Context, effects integrityEffects) error {
-	events := make([]realtime.Event, 0, 5)
-	if connection := effects.ClosedConnection; connection != nil {
-		event, err := realtime.NewExamAttemptConnectionClosedEvent(
-			effects.ExamID,
-			effects.SittingID,
-			effects.AttemptID,
-			effects.CandidateUserID,
-			connection.ID,
-			connection.CloseReason,
-			connection.ClosedAt.Time,
-		)
-		if err != nil {
-			return err
-		}
-
-		events = append(events, event)
-	}
-
-	if flagged := effects.Flagged; flagged != nil {
-		event, err := realtime.NewExamAttemptIntegrityFlaggedEvent(
-			effects.ExamID,
-			effects.SittingID,
-			effects.AttemptID,
-			effects.CandidateUserID,
-			flagged.FlagID,
-			flagged.Kind,
-			flagged.Outcome,
-			flagged.RetainedEvidence,
-			flagged.EvidenceOverflow,
-			effects.At,
-		)
-		if err != nil {
-			return err
-		}
-
-		events = append(events, event)
-	}
-
-	if suspended := effects.Suspension; suspended != nil {
-		managerEvent, err := realtime.NewExamAttemptPolicySuspendedEvent(
-			effects.ExamID,
-			effects.SittingID,
-			effects.AttemptID,
-			effects.CandidateUserID,
-			suspended.ConnectionID,
-			suspended.FlagID,
-			suspended.Suspension.ID,
-			suspended.AttemptRevision,
-			effects.At,
-		)
-		if err != nil {
-			return err
-		}
-
-		candidateEvent, err := realtime.NewCandidateExamAttemptSuspendedEvent(
-			effects.ExamID,
-			effects.SittingID,
-			effects.AttemptID,
-			effects.CandidateUserID,
-			suspended.Suspension.Source,
-			suspended.Suspension.CandidateReason,
-			effects.At,
-		)
-		if err != nil {
-			return err
-		}
-
-		events = append(events, managerEvent, candidateEvent)
-	}
-
-	if effects.Warning {
-		event, err := realtime.NewCandidateExamAttemptFocusLossWarningEvent(
-			effects.ExamID,
-			effects.SittingID,
-			effects.AttemptID,
-			effects.CandidateUserID,
-			effects.At,
-		)
-		if err != nil {
-			return err
-		}
-
-		events = append(events, event)
-	}
-
-	var joined error
-	for _, event := range events {
-		joined = errors.Join(joined, s.publisher.Publish(ctx, event))
-	}
-	if effects.Invalidate != nil {
-		joined = errors.Join(joined, effects.Invalidate())
-	}
-	if effects.ClosedConnection != nil {
-		joined = errors.Join(joined, s.bindings.Unbind(ctx, ConnectionBindingKey, effects.ClosedConnection.ID.String()))
-	}
-	if effects.EvidenceChanged && effects.ExamID.IsValid() {
-		s.publishEvidenceChanged(ctx, effects.ExamID, effects.SittingID, effects.AttemptID, effects.At)
-	}
-
-	return joined
 }
 
 // publishAttemptSubmitted unbinds the submitting connection last, after the

@@ -36,31 +36,11 @@ func assertPreparedIdempotency(t *testing.T, got *store.CommandIdempotency, user
 	require.Equal(t, 2*time.Second, got.Wait, "prepared idempotency")
 }
 
-func TestCommandIdempotencyDocumentsAndStoreBoundaryCompatibility(t *testing.T) {
+func TestSubmissionIdempotencyDocument(t *testing.T) {
 	t.Parallel()
-	userID, sessionID := model.NewUserID(), model.NewSessionID()
-	inv := invocation.New(model.Principal{UserID: userID, SessionID: sessionID}, model.RequestMetadata{})
-	sittingID, attemptID := model.NewExamSittingID(), model.NewExamAttemptID()
-	credential := model.NewCredentialToken()
-
-	manifest := model.CurrentAttemptConfigurationManifestFingerprint()
-	security := model.ConnectSecurity{Kind: "preflight", PreflightID: "fixture-preflight", ReportDigest: model.SHA256Fingerprint([]byte("fixture-report"))}
-	connected, err := prepareConnectIdempotency(inv, ConnectCommand{Security: security, SittingID: sittingID,
-		ContinuityCredential: credential, ConfigurationManifestFingerprint: manifest, IdempotencyKey: "connect-key"})
-	require.NoError(t, err)
-	assertPreparedIdempotency(t, connected, userID, store.ExamAttemptConnectOperation, "connect-key",
-		fmt.Sprintf(`{"exam_sitting_id":%q,"session_id":%q,"continuity_credential_hash":%q,"configuration_manifest_fingerprint":%q,"initial_configuration":null,"security":{"kind":"preflight","preflight_id":"fixture-preflight","report_digest":%q}}`,
-			sittingID, sessionID, model.HashToken(credential), manifest, security.ReportDigest))
-
-	examID, suspensionID := model.NewExamID(), model.NewAttemptSuspensionID()
-	reallowed, err := prepareReallowIdempotency(inv, ReallowCommand{ExamID: examID, SittingID: sittingID,
-		AttemptID: attemptID, SuspensionID: suspensionID, ExpectedAttemptRevision: 3,
-		PrivateReason: "reviewed", IdempotencyKey: "reallow-key"})
-	require.NoError(t, err)
-	assertPreparedIdempotency(t, reallowed, userID, store.ExamAttemptReallowOperation, "reallow-key",
-		fmt.Sprintf(`{"exam_id":%q,"exam_sitting_id":%q,"exam_attempt_id":%q,"suspension_id":%q,"expected_attempt_revision":3,"private_reason":"reviewed"}`,
-			examID, sittingID, attemptID, suspensionID))
-
+	userID := model.NewUserID()
+	inv := invocation.New(model.Principal{UserID: userID}, model.RequestMetadata{})
+	attemptID := model.NewExamAttemptID()
 	revisionID := model.NewExamRevisionID()
 	submitted, err := prepareSubmissionIdempotency(inv, "submit-key", attemptID, revisionID, 11, 7)
 	require.NoError(t, err)

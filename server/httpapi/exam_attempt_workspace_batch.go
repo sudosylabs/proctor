@@ -133,8 +133,8 @@ func decodeWorkspaceBatchManifest(request *http.Request) (*multipart.Reader, can
 
 // workspaceBatchMutations turns the wire mutations into commands and counts
 // the file bodies that must follow.
-func workspaceBatchMutations(wire []candidateWorkspaceBatchMutation) ([]workspace.WorkspaceBatchMutation, int, error) {
-	mutations := make([]workspace.WorkspaceBatchMutation, len(wire))
+func workspaceBatchMutations(wire []candidateWorkspaceBatchMutation) ([]workspace.BatchMutation, int, error) {
+	mutations := make([]workspace.BatchMutation, len(wire))
 	files := 0
 	for index, item := range wire {
 		operation := model.AttemptWorkspaceMutationKind(item.Operation)
@@ -142,7 +142,7 @@ func workspaceBatchMutations(wire []candidateWorkspaceBatchMutation) ([]workspac
 			return nil, 0, errors.New("unknown mutation operation")
 		}
 
-		mutation := workspace.WorkspaceBatchMutation{
+		mutation := workspace.BatchMutation{
 			Operation:       operation,
 			ExpectedPath:    item.ExpectedPath,
 			DestinationPath: item.DestinationPath,

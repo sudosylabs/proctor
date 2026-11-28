@@ -23,9 +23,9 @@ type AssistantWorkspaceBatchCommand struct {
 	ConversationID          model.AssistantConversationID
 	TurnID                  model.AssistantTurnID
 	CallID                  model.AssistantCallID
-	Mutations               []WorkspaceBatchMutation
+	Mutations               []BatchMutation
 	ExpectedWorkspaceCursor *int64
-	Content                 WorkspaceBatchContent
+	Content                 BatchContent
 	IdempotencyKey          string
 }
 
@@ -37,15 +37,15 @@ func (s *Service) ApplyAssistantWorkspaceBatch(
 	ctx context.Context,
 	system invocation.System,
 	command AssistantWorkspaceBatchCommand,
-) (_ WorkspaceBatchResult, resultErr error) {
+) (_ BatchResult, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
 	if err := validateSystemCaller(system); err != nil {
-		return WorkspaceBatchResult{}, err
+		return BatchResult{}, err
 	}
 	assistantAccess := store.ExamAttemptWorkspaceAssistantAccess{ExamAttemptWorkspaceEditorAccess: command.Editor,
 		ConversationID: command.ConversationID, TurnID: command.TurnID, CallID: command.CallID}
 	if !assistantAccess.WorkspaceAuthor().IsValid() {
-		return WorkspaceBatchResult{}, apperror.Invalid("exam.attempt.invalid", "assistant_author")
+		return BatchResult{}, apperror.Invalid("exam.attempt.invalid", "assistant_author")
 	}
 	return s.applyWorkspaceWrite(ctx, workspaceWriter{
 		access:    assistantAccess,

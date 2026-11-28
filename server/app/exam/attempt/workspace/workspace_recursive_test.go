@@ -15,8 +15,8 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 )
 
-func recursiveDelete(path string) WorkspaceBatchMutation {
-	return WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationDeleteEntry, EntryID: model.NewAttemptWorkspaceEntryID(),
+func recursiveDelete(path string) BatchMutation {
+	return BatchMutation{Operation: model.AttemptWorkspaceMutationDeleteEntry, EntryID: model.NewAttemptWorkspaceEntryID(),
 		ExpectedPath: path, Recursive: true}
 }
 
@@ -29,17 +29,17 @@ func TestRecursiveWorkspaceDeletionRequiresCandidateSnapshot(t *testing.T) {
 	versioned.ExpectedContentVersion = model.NewWorkspaceContentVersion()
 	for _, test := range []struct {
 		name      string
-		mutations []WorkspaceBatchMutation
+		mutations []BatchMutation
 		cursor    *int64
 		field     string
 		item      string
 	}{
-		{name: "missing cursor", mutations: []WorkspaceBatchMutation{recursiveDelete("src")}, field: "workspace_recursive_delete"},
-		{name: "missing cursor later in the batch", mutations: []WorkspaceBatchMutation{createDirectory("lib"), recursiveDelete("src")},
+		{name: "missing cursor", mutations: []BatchMutation{recursiveDelete("src")}, field: "workspace_recursive_delete"},
+		{name: "missing cursor later in the batch", mutations: []BatchMutation{createDirectory("lib"), recursiveDelete("src")},
 			field: "workspace_recursive_delete"},
-		{name: "negative cursor", mutations: []WorkspaceBatchMutation{recursiveDelete("src")}, cursor: &negative, field: "workspace_recursive_delete"},
-		{name: "content version", mutations: []WorkspaceBatchMutation{versioned}, cursor: &zero, field: "workspace_command", item: "0"},
-		{name: "cursor without recursive", mutations: []WorkspaceBatchMutation{plainDelete}, cursor: &zero, field: "workspace_recursive_delete"},
+		{name: "negative cursor", mutations: []BatchMutation{recursiveDelete("src")}, cursor: &negative, field: "workspace_recursive_delete"},
+		{name: "content version", mutations: []BatchMutation{versioned}, cursor: &zero, field: "workspace_command", item: "0"},
+		{name: "cursor without recursive", mutations: []BatchMutation{plainDelete}, cursor: &zero, field: "workspace_recursive_delete"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()

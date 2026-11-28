@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/realtime"
@@ -211,7 +213,6 @@ func requireEventDataOmits(t *testing.T, calls []realtimetest.Call, forbidden ..
 func TestConnectionOpenedEffectRevokesSupersededSessionsBeforeAnnouncingTheConnection(t *testing.T) {
 	t.Parallel()
 	publisher := &realtimetest.Publisher{}
-	service := effectService(t, publisher)
 	at := time.Date(2026, time.August, 18, 9, 0, 0, 0, time.UTC)
 	result := ConnectionResult{
 		Attempt: model.ExamAttempt{ID: model.NewExamAttemptID(), ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(),
@@ -220,7 +221,7 @@ func TestConnectionOpenedEffectRevokesSupersededSessionsBeforeAnnouncingTheConne
 		RevokedSessionIDs:         []model.SessionID{model.NewSessionID()},
 		RevokedAccessTokenDigests: []string{"digest"},
 	}
-	require.NoError(t, service.publishConnectionOpened(context.Background(), result))
+	require.NoError(t, newParticipationEffects(t, publisher).ConnectionOpened(context.Background(), result))
 	// Contract: the Sessions admission revoked are closed before anything
 	// announces the new Connection.
 	require.Equal(t, append([]realtimetest.Call{{
@@ -232,7 +233,6 @@ func TestConnectionOpenedEffectRevokesSupersededSessionsBeforeAnnouncingTheConne
 func TestParticipationExpiryEffectPublishesCloseManagerSuspensionAndCandidateSuspension(t *testing.T) {
 	t.Parallel()
 	publisher := &realtimetest.Publisher{}
-	service := effectService(t, publisher)
 	at := time.Date(2026, time.August, 18, 10, 0, 0, 0, time.UTC)
 	result := ParticipationExpiry{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(), CandidateUserID: model.NewUserID(), DatabaseTime: at,
 		Attempt: model.ExamAttempt{ID: model.NewExamAttemptID(), Revision: 2},
@@ -242,7 +242,7 @@ func TestParticipationExpiryEffectPublishesCloseManagerSuspensionAndCandidateSus
 		Flag:             model.IntegrityFlag{ID: model.NewIntegrityFlagID()},
 		Suspension: store.ExamAttemptSuspensionView{ID: model.NewAttemptSuspensionID(), Source: model.AttemptSuspensionSourcePolicy,
 			CandidateReason: model.AttemptSuspensionCandidateReasonSecureContinuityLost}}
-	require.NoError(t, service.publishParticipationExpired(context.Background(), result))
+	require.NoError(t, newParticipationEffects(t, publisher).ParticipationExpired(context.Background(), result))
 	calls := publisher.Calls()
 	// Contract: the Connection close reaches managers before the Suspension,
 	// the candidate learns of the Suspension next, the operational
@@ -267,7 +267,6 @@ func TestParticipationExpiryEffectPublishesCloseManagerSuspensionAndCandidateSus
 func TestManualSuspensionEffectPublishesKickedCloseAndSafeCandidateReason(t *testing.T) {
 	t.Parallel()
 	publisher := &realtimetest.Publisher{}
-	service := effectService(t, publisher)
 	at := time.Date(2026, time.August, 18, 10, 0, 0, 0, time.UTC)
 	result := ManualSuspensionResult{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(),
 		CandidateUserID: model.NewUserID(), Attempt: model.ExamAttempt{ID: model.NewExamAttemptID(), Revision: 3},
@@ -276,7 +275,7 @@ func TestManualSuspensionEffectPublishesKickedCloseAndSafeCandidateReason(t *tes
 		ConnectionClosed: true,
 		Suspension: store.ExamAttemptSuspensionView{ID: model.NewAttemptSuspensionID(), Source: model.AttemptSuspensionSourceManual,
 			CandidateReason: model.AttemptSuspensionCandidateReasonManagerSuspended, StartedAt: at, SuspendedByUserID: model.NewUserID()}}
-	require.NoError(t, service.publishAttemptSuspendedByManager(context.Background(), result))
+	require.NoError(t, newParticipationEffects(t, publisher).AttemptSuspendedByManager(context.Background(), result))
 	calls := publisher.Calls()
 	// Contract: the Connection close reaches managers before the kick, the
 	// candidate learns of the Suspension next, the operational invalidations
@@ -434,7 +433,6 @@ func TestFocusLossSuspensionEffectPublishesCloseFlagAndSeparatedSuspensions(t *t
 func TestParticipationExpiryEffectOmitsDuplicateCloseAfterTransportTeardown(t *testing.T) {
 	t.Parallel()
 	publisher := &realtimetest.Publisher{}
-	service := effectService(t, publisher)
 	at := time.Date(2026, time.August, 18, 10, 0, 0, 0, time.UTC)
 	result := ParticipationExpiry{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(), CandidateUserID: model.NewUserID(), DatabaseTime: at,
 		Attempt: model.ExamAttempt{ID: model.NewExamAttemptID(), Revision: 2},
@@ -443,7 +441,7 @@ func TestParticipationExpiryEffectOmitsDuplicateCloseAfterTransportTeardown(t *t
 		Flag: model.IntegrityFlag{ID: model.NewIntegrityFlagID()},
 		Suspension: store.ExamAttemptSuspensionView{ID: model.NewAttemptSuspensionID(), Source: model.AttemptSuspensionSourcePolicy,
 			CandidateReason: model.AttemptSuspensionCandidateReasonSecureContinuityLost}}
-	require.NoError(t, service.publishParticipationExpired(context.Background(), result))
+	require.NoError(t, newParticipationEffects(t, publisher).ParticipationExpired(context.Background(), result))
 	calls := publisher.Calls()
 	// Contract: a Connection the transport already closed is neither announced
 	// as closed again nor unbound; the Suspension reaches managers, then the
@@ -463,5 +461,13 @@ func effectService(t *testing.T, publisher *realtimetest.Publisher) *Service {
 	t.Helper()
 	hints, err := realtime.NewThrottledPublisher(publisher, evidenceHintWindow, nil, nil)
 	require.NoError(t, err)
-	return &Service{security: publisher, bindings: publisher, publisher: publisher, evidenceHints: hints}
+	return &Service{bindings: publisher, publisher: publisher, evidenceHints: hints}
+}
+
+// newParticipationEffects exercises the same effect publisher without a Store.
+func newParticipationEffects(t *testing.T, publisher *realtimetest.Publisher) participation.Effects {
+	t.Helper()
+	hints, err := realtime.NewThrottledPublisher(publisher, evidenceHintWindow, nil, nil)
+	require.NoError(t, err)
+	return participation.NewEffects(publisher, publisher, publisher, nil, hints)
 }

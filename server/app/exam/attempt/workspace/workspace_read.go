@@ -28,19 +28,19 @@ type OpenedContent struct {
 	ContentVersion model.WorkspaceContentVersion
 }
 
-// WorkspaceQuery selects one manifest page at ExpectedCursor, after
+// Query selects one manifest page at ExpectedCursor, after
 // AfterEntryID; ExpectedCursor -1 starts at the current cursor.
-type WorkspaceQuery struct {
+type Query struct {
 	Access         attemptaccess.CandidateAccess
 	ExpectedCursor int64
 	AfterEntryID   model.AttemptWorkspaceEntryID
 	Limit          int
 }
 
-// WorkspacePage is one manifest page at Cursor. RefreshRequired reports that
+// Page is one manifest page at Cursor. RefreshRequired reports that
 // the workspace changed since the expected cursor, and HasMore that a later
 // page exists.
-type WorkspacePage struct {
+type Page struct {
 	WorkspaceID     model.ExamAttemptWorkspaceID
 	Cursor          int64
 	Items           []store.CandidateAttemptWorkspaceItem
@@ -53,12 +53,12 @@ type WorkspacePage struct {
 func (s *Service) ListCandidateExamWorkspace(
 	ctx context.Context,
 	inv invocation.Invocation,
-	query WorkspaceQuery,
-) (_ WorkspacePage, resultErr error) {
+	query Query,
+) (_ Page, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
 	selector, err := attemptaccess.Candidate(inv, query.Access)
 	if err != nil {
-		return WorkspacePage{}, err
+		return Page{}, err
 	}
 
 	return s.listWorkspace(ctx, selector, query.ExpectedCursor, query.AfterEntryID, query.Limit)
@@ -70,12 +70,12 @@ func (s *Service) listWorkspace(
 	expectedCursor int64,
 	afterEntryID model.AttemptWorkspaceEntryID,
 	limit int,
-) (WorkspacePage, error) {
+) (Page, error) {
 	if limit < 1 ||
 		limit > model.AttemptWorkspaceJournalReadMaximum ||
 		expectedCursor < -1 ||
 		(expectedCursor == -1 && !afterEntryID.IsZero()) {
-		return WorkspacePage{}, apperror.Invalid("exam.attempt.invalid", "workspace_list")
+		return Page{}, apperror.Invalid("exam.attempt.invalid", "workspace_list")
 	}
 
 	page, err := s.workspaces.List(ctx, store.CandidateWorkspaceListOptions{
@@ -85,10 +85,10 @@ func (s *Service) listWorkspace(
 		Limit:          limit,
 	})
 	if err != nil {
-		return WorkspacePage{}, storeError(err)
+		return Page{}, storeError(err)
 	}
 
-	return WorkspacePage{
+	return Page{
 		WorkspaceID:     page.WorkspaceID,
 		Cursor:          page.Cursor,
 		Items:           append([]store.CandidateAttemptWorkspaceItem(nil), page.Items...),
@@ -100,40 +100,40 @@ func (s *Service) listWorkspace(
 // PrepareCandidateWorkspaceFile resolves a path through the candidate's Desktop connection.
 func (s *Service) PrepareCandidateWorkspaceFile(
 	ctx context.Context, inv invocation.Invocation, access attemptaccess.CandidateAccess, path string, content model.AttemptWorkspaceContent,
-) (WorkspaceBatchMutation, *store.CandidateAttemptWorkspaceItem, error) {
+) (BatchMutation, *store.CandidateAttemptWorkspaceItem, error) {
 	selector, err := attemptaccess.Candidate(inv, access)
 	if err != nil {
-		return WorkspaceBatchMutation{}, nil, publicFailures.Conceal(err)
+		return BatchMutation{}, nil, publicFailures.Conceal(err)
 	}
-	return s.PrepareWorkspaceFile(ctx, selector, path, content)
+	return s.prepareWorkspaceFile(ctx, selector, path, content)
 }
 
-// PrepareWorkspaceFile selects a create or a version-fenced replacement for
+// prepareWorkspaceFile selects a create or a version-fenced replacement for
 // a file at path using the writer's read selector. A replacement preserves the
 // existing media type. The eventual write checks the fence again.
-func (s *Service) PrepareWorkspaceFile(
+func (s *Service) prepareWorkspaceFile(
 	ctx context.Context, access store.ExamAttemptWorkspaceReadAccess, path string, content model.AttemptWorkspaceContent,
-) (_ WorkspaceBatchMutation, _ *store.CandidateAttemptWorkspaceItem, resultErr error) {
+) (_ BatchMutation, _ *store.CandidateAttemptWorkspaceItem, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
 	if _, err := validateWorkspacePath(path); err != nil {
-		return WorkspaceBatchMutation{}, nil, apperror.Invalid("exam.attempt.invalid", "workspace_path").Wrap(err)
+		return BatchMutation{}, nil, apperror.Invalid("exam.attempt.invalid", "workspace_path").Wrap(err)
 	}
 
 	entry, found, err := s.workspaces.ResolveWorkspacePath(ctx, access, path)
 	if err != nil {
-		return WorkspaceBatchMutation{}, nil, storeError(err)
+		return BatchMutation{}, nil, storeError(err)
 	}
 	if !found {
-		return WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationCreateFile, DestinationPath: path,
+		return BatchMutation{Operation: model.AttemptWorkspaceMutationCreateFile, DestinationPath: path,
 			MediaType: content.MediaType, SHA256: content.SHA256, Size: content.SizeBytes}, nil, nil
 	}
 	if entry == nil || entry.Path != path {
-		return WorkspaceBatchMutation{}, nil, apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent Workspace path result"))
+		return BatchMutation{}, nil, apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent Workspace path result"))
 	}
 	if entry.Kind != model.StarterWorkspaceEntryFile {
-		return WorkspaceBatchMutation{}, nil, apperror.Invalid("exam.attempt.invalid", "workspace_path")
+		return BatchMutation{}, nil, apperror.Invalid("exam.attempt.invalid", "workspace_path")
 	}
-	return WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationReplaceFile, EntryID: entry.EntryID,
+	return BatchMutation{Operation: model.AttemptWorkspaceMutationReplaceFile, EntryID: entry.EntryID,
 		ExpectedPath: path, ExpectedContentVersion: entry.ContentVersion, MediaType: entry.MediaType,
 		SHA256: content.SHA256, Size: content.SizeBytes}, entry, nil
 }

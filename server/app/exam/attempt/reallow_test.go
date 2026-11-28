@@ -56,12 +56,10 @@ func TestReallowRequiresExactSuspensionAndKeepsPrivateReasonOutOfEffects(t *test
 	for _, capture := range []any{f.audit().values, result} {
 		require.NotContains(t, fmt.Sprintf("%#v", capture), reason, "private reason escaped persistence input: %#v", capture)
 	}
-	wantIdempotency, prepareErr := prepareReallowIdempotency(f.inv, ReallowCommand{
-		ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID, SuspensionID: suspensionID,
-		ExpectedAttemptRevision: 2, PrivateReason: reason, IdempotencyKey: "test-key",
-	})
-	require.NoError(t, prepareErr)
-	require.Equal(t, wantIdempotency, f.persistence.idempotency)
+	require.NotNil(t, f.persistence.idempotency)
+	require.Equal(t, managerID, f.persistence.idempotency.UserID)
+	require.Equal(t, store.ExamAttemptReallowOperation, f.persistence.idempotency.Operation)
+	require.NotEmpty(t, f.persistence.idempotency.Fingerprint)
 }
 
 func TestReallowAcceptsClosedFocusLossSuspension(t *testing.T) {

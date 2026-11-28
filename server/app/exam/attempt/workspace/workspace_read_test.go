@@ -50,7 +50,7 @@ func TestWorkspaceListUsesPathFreeSnapshotCursor(t *testing.T) {
 	f.workspace.page = &store.CandidateAttemptWorkspacePage{WorkspaceID: workspaceID, Cursor: 7,
 		Items: []store.CandidateAttemptWorkspaceItem{{EntryID: model.NewAttemptWorkspaceEntryID(),
 			Kind: model.StarterWorkspaceEntryDirectory, Path: "cmd"}}, HasMore: true}
-	page, err := f.service.ListCandidateExamWorkspace(context.Background(), f.inv, WorkspaceQuery{Access: attemptaccess.CandidateAccess{
+	page, err := f.service.ListCandidateExamWorkspace(context.Background(), f.inv, Query{Access: attemptaccess.CandidateAccess{
 		AttemptID: f.attemptID, ConnectionID: f.connectionID, ContinuityCredential: model.NewCredentialToken(),
 	}, ExpectedCursor: -1, Limit: 20})
 	require.NoError(t, err)
@@ -66,7 +66,7 @@ func TestWorkspaceListUsesPathFreeSnapshotCursor(t *testing.T) {
 func TestWorkspaceListRejectsUnboundedOrInvalidCursorsBeforeStore(t *testing.T) {
 	t.Parallel()
 	candidateAccess := attemptaccess.CandidateAccess{ContinuityCredential: model.NewCredentialToken()}
-	for _, query := range []WorkspaceQuery{
+	for _, query := range []Query{
 		{Access: candidateAccess, ExpectedCursor: -1, Limit: 0},
 		{Access: candidateAccess, ExpectedCursor: -1, Limit: 201},
 		{Access: candidateAccess, ExpectedCursor: -2, Limit: 20},
@@ -117,7 +117,7 @@ func TestPrepareWorkspaceFileUsesPathLookupForCreateAndReplace(t *testing.T) {
 	mutation, entry, err = f.service.PrepareCandidateWorkspaceFile(t.Context(), f.inv, access, path, content)
 	require.NoError(t, err)
 	require.Equal(t, existing, entry)
-	require.Equal(t, WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationReplaceFile, EntryID: existing.EntryID,
+	require.Equal(t, BatchMutation{Operation: model.AttemptWorkspaceMutationReplaceFile, EntryID: existing.EntryID,
 		ExpectedPath: path, ExpectedContentVersion: existing.ContentVersion, MediaType: existing.MediaType,
 		SHA256: content.SHA256, Size: content.SizeBytes}, mutation)
 	require.Zero(t, f.workspace.lists)

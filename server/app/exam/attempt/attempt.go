@@ -13,6 +13,9 @@ import (
 	"io"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
+	"github.com/sudosylabs/proctor/server/app/invocation"
+
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/operational"
@@ -53,13 +56,6 @@ type SubmissionMailPreparation struct {
 type PreparedSubmissionMail struct {
 	Notice    *store.PreparedMail
 	Recipient *model.User
-}
-
-// DesktopBuildResolution is the Desktop build resolved for a principal and the
-// compatibility policy revision it was resolved under.
-type DesktopBuildResolution struct {
-	Build                       model.DesktopBuildTuple
-	CompatibilityPolicyRevision int64
 }
 
 // NativeDeliveryBuildIdentity is the release and compatibility matrix a
@@ -136,15 +132,11 @@ type EnvironmentSettler interface {
 	AwaitPendingSettle(ctx context.Context, attemptID model.ExamAttemptID)
 }
 
-// EnvironmentWaker wakes the owner of an attempt's execution environment,
-// wherever it runs. It never blocks.
-type EnvironmentWaker interface {
-	Wake(attemptID model.ExamAttemptID)
-}
-
-// Service holds every attempt use case. liveControls and deliveryControls
-// rate-limit control commands by user, per node.
+// Service holds remaining attempt use cases and composes participation.
+// The live lane still serves both renewal and security updates.
 type Service struct {
+	*participation.Service
+
 	attempts          store.ExamAttemptStore
 	focusLoss         store.ExamFocusLossStore
 	securityPreflight store.SecurityPreflightStore
@@ -160,7 +152,6 @@ type Service struct {
 	// enforcement records no actor and never manufactures a user principal.
 	systemAuditor access.SystemAuditAdapter
 	publisher     examnotify.Publisher
-	security      access.SessionInvalidator
 	bindings      realtime.BindingInvalidator
 	// evidenceHints sends exam_attempt.evidence.changed at most once per
 	// attempt per evidenceHintWindow.
@@ -175,10 +166,6 @@ type Service struct {
 	// environmentStore is nil when no attempt has an environment.
 	environmentStore store.AttemptEnvironmentStore
 
-	newAttemptID         func() model.ExamAttemptID
-	newWorkspaceID       func() model.ExamAttemptWorkspaceID
-	newParticipationID   func() model.AttemptParticipationID
-	newConnectionID      func() model.AttemptConnectionID
 	newEvidenceID        func() model.IntegrityEvidenceID
 	newFlagID            func() model.IntegrityFlagID
 	newSuspensionID      func() model.AttemptSuspensionID
@@ -234,7 +221,7 @@ func New(deps Dependencies) (*Service, error) {
 		return nil, err
 	}
 
-	return &Service{
+	service := &Service{
 		evidenceHints:        evidenceHints,
 		attempts:             deps.Persistence,
 		focusLoss:            deps.FocusLoss,
@@ -248,7 +235,6 @@ func New(deps Dependencies) (*Service, error) {
 		auditor:              deps.Auditor.MutationAudit(),
 		systemAuditor:        deps.Auditor.SystemAudit(),
 		publisher:            deps.Publisher,
-		security:             deps.Security,
 		bindings:             deps.Bindings,
 		content:              deps.Content,
 		mail:                 deps.Mail,
@@ -258,10 +244,6 @@ func New(deps Dependencies) (*Service, error) {
 		environments:         deps.EnvironmentWaker,
 		settler:              deps.EnvironmentSettler,
 		environmentStore:     deps.Environments,
-		newAttemptID:         deps.NewAttemptID,
-		newWorkspaceID:       deps.NewWorkspaceID,
-		newParticipationID:   deps.NewParticipation,
-		newConnectionID:      deps.NewConnection,
 		newEvidenceID:        deps.NewEvidence,
 		newFlagID:            deps.NewFlag,
 		newSuspensionID:      deps.NewSuspension,
@@ -273,5 +255,23 @@ func New(deps Dependencies) (*Service, error) {
 		newJobID:             deps.NewJob,
 		liveControls:         controlAdmission{lane: liveControlLane},
 		deliveryControls:     controlAdmission{lane: deliveryControlLane},
-	}, nil
+	}
+	live := &service.liveControls
+	now := deps.Now
+	service.Service, err = participation.New(participation.Dependencies{
+		Attempts: deps.Persistence, Sittings: deps.Sittings, SittingAccess: deps.Managers.Sittings,
+		Auditor: deps.Auditor, Publisher: deps.Publisher, Security: deps.Security,
+		Bindings: deps.Bindings, EnvironmentWaker: deps.EnvironmentWaker, EvidenceHints: evidenceHints,
+		DesktopBuilds: deps.DesktopBuilds, Now: now, Operational: deps.Operational,
+		EnterLiveControl: func(ctx context.Context, inv invocation.Invocation) (func(), error) {
+			return live.enter(ctx, inv.Principal().UserID, now())
+		},
+		NewAttempt: deps.NewAttemptID, NewWorkspace: deps.NewWorkspaceID,
+		NewParticipation: deps.NewParticipation, NewConnection: deps.NewConnection,
+		NewEvidence: deps.NewEvidence, NewFlag: deps.NewFlag, NewSuspension: deps.NewSuspension,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return service, nil
 }

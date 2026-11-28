@@ -192,8 +192,8 @@ func workspaceVersionOrNew(fake *attemptWorkspaceStoreFake) model.WorkspaceConte
 	return model.NewWorkspaceContentVersion()
 }
 
-func validWorkspaceMutationAccess(f *fixture) WorkspaceMutationAccess {
-	return WorkspaceMutationAccess{CandidateAccess: attemptaccess.CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID,
+func validWorkspaceMutationAccess(f *fixture) MutationAccess {
+	return MutationAccess{CandidateAccess: attemptaccess.CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID,
 		ContinuityCredential: model.NewCredentialToken()}, ParticipationID: model.NewAttemptParticipationID(), Generation: 1}
 }
 

@@ -5,12 +5,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package participation
 
 import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/invocation"
@@ -53,7 +55,7 @@ func (s *Service) ScanExpiredParticipations(ctx context.Context, system invocati
 	}
 	due, err := s.attempts.ListExpiredParticipations(ctx, limit)
 	if err != nil {
-		return ExpiryScanResult{}, storeError(storeErrors, err)
+		return ExpiryScanResult{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	result := ExpiryScanResult{Due: len(due)}
 	for _, item := range due {
@@ -105,7 +107,7 @@ func (s *Service) expireParticipation(ctx context.Context, due store.ExamAttempt
 		AuditAt:         at,
 	})
 	if err != nil {
-		mapped := storeError(storeErrors, err)
+		mapped := attemptfault.Store(attemptfault.StoreErrors, err)
 		code := apperror.CodeOf(mapped, "exam.attempt.unavailable")
 		if auditErr := s.systemAuditor.Fail(ctx, auditID, code); auditErr != nil {
 			return ParticipationExpiry{}, errors.Join(mapped, auditErr)
@@ -120,7 +122,7 @@ func (s *Service) expireParticipation(ctx context.Context, due store.ExamAttempt
 	}
 
 	if !result.Replayed {
-		if effectErr := s.publishParticipationExpired(ctx, result); effectErr != nil {
+		if effectErr := s.effects.ParticipationExpired(ctx, result); effectErr != nil {
 			s.publisher.Report(ctx, "exam_attempt_participation_expired", effectErr)
 		}
 	}
@@ -145,7 +147,7 @@ func (s *Service) expireLapsedParticipation(
 		if store.IsNotFound(err) {
 			return apperror.New("exam.attempt.connection_lost").Wrap(cause)
 		}
-		return storeError(storeErrors, err)
+		return attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 
 	if _, err = s.expireParticipation(ctx, *due); err != nil {

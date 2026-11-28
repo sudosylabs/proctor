@@ -5,11 +5,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package participation
 
 import (
 	"context"
 	"errors"
+
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attempteffects"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
@@ -20,7 +23,7 @@ import (
 )
 
 // ConnectionBindingKey identifies the realtime binding owned by a live connection.
-const ConnectionBindingKey = "exam_attempt"
+const ConnectionBindingKey = attempteffects.ConnectionBindingKey
 
 // ConnectCommand asks to admit the caller's registered desktop to a sitting.
 // It is idempotent by IdempotencyKey.
@@ -66,7 +69,7 @@ func (s *Service) ConnectExamAttempt(
 	command ConnectCommand,
 ) (_ ConnectionResult, resultErr error) {
 	defer func() { s.recordOperational("connect", resultErr) }()
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	if command.Security.Validate() != nil {
 		return ConnectionResult{}, apperror.Invalid("exam.attempt.invalid", "security")
 	}
@@ -100,7 +103,7 @@ func (s *Service) ConnectExamAttempt(
 
 	snapshot, err := s.sittings.Resolve(ctx, command.SittingID)
 	if err != nil {
-		return ConnectionResult{}, storeError(storeErrors, err)
+		return ConnectionResult{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 
 	if snapshot == nil ||
@@ -152,7 +155,7 @@ func (s *Service) ConnectExamAttempt(
 		AuditAt:                            at,
 	}, commandIdempotency)
 	if err != nil {
-		return ConnectionResult{}, s.failAudit(ctx, auditID, err)
+		return ConnectionResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, err)
 	}
 
 	result, err := projectConnection(stored, sitting.ClassID)
@@ -162,7 +165,7 @@ func (s *Service) ConnectExamAttempt(
 
 	result.Access = CandidateConnectionAccess{selector: attemptaccess.Connection(principal, result.Attempt.ID, result.Connection.ID, credentialHash)}
 	if result.ConnectionOpened && !result.Replayed {
-		if effectErr := s.publishConnectionOpened(ctx, result); effectErr != nil {
+		if effectErr := s.effects.ConnectionOpened(ctx, result); effectErr != nil {
 			s.publisher.Report(ctx, "exam_attempt_connection_opened", effectErr)
 		}
 	}
@@ -226,7 +229,7 @@ func (s *Service) CloseExamAttemptConnection(
 	command CloseConnectionCommand,
 ) (_ ConnectionClosedResult, resultErr error) {
 	defer func() { s.recordOperational("close", resultErr) }()
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	if inv.Principal().Validate() != nil ||
 		!command.AttemptID.IsValid() ||
 		!command.SittingID.IsValid() ||
@@ -258,7 +261,7 @@ func (s *Service) CloseExamAttemptConnection(
 		AuditAt:         model.TimeUTC(s.now()),
 	})
 	if err != nil {
-		return ConnectionClosedResult{}, s.failAudit(ctx, auditID, err)
+		return ConnectionClosedResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, err)
 	}
 
 	result := ConnectionClosedResult{
@@ -270,7 +273,7 @@ func (s *Service) CloseExamAttemptConnection(
 		Changed:         stored.Changed,
 	}
 	if result.Changed {
-		if effectErr := s.publishConnectionClosed(ctx, result); effectErr != nil {
+		if effectErr := s.effects.ConnectionClosed(ctx, result); effectErr != nil {
 			s.publisher.Report(ctx, "exam_attempt_connection_closed", effectErr)
 		}
 	}
@@ -304,7 +307,7 @@ func projectConnection(stored *store.ExamAttemptConnectResult, classID model.Cla
 		FirstAdmission:            stored.FirstAdmission,
 		Configuration:             stored.Configuration.Clone(),
 		RuntimeCapabilities:       stored.RuntimeCapabilities,
-		BrowserPolicy:             cloneCandidateBrowserPolicy(stored.BrowserPolicy),
+		BrowserPolicy:             attemptaccess.CloneCandidateBrowserPolicy(stored.BrowserPolicy),
 		LiveCorrections:           model.CloneCandidateLiveCorrections(stored.LiveCorrections),
 		ConnectionOpened:          stored.ConnectionOpened,
 		RevokedSessionIDs:         revokedSessionIDs,

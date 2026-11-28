@@ -37,7 +37,7 @@ func TestEnvironmentBatchWritesAsTheCandidateThroughTheSameBatch(t *testing.T) {
 	owner := environmentOwnerFixture(f)
 	// A change a terminal's program made is journaled under its tag.
 	owner.Tag = "terminal:1"
-	mutations := []WorkspaceBatchMutation{createFile("main.go", checksum, 4)}
+	mutations := []BatchMutation{createFile("main.go", checksum, 4)}
 
 	result, err := f.service.ApplyEnvironmentWorkspaceBatch(context.Background(), environmentCaller, EnvironmentWorkspaceBatchCommand{
 		Owner: owner, Resources: environmentResourcesFixture, Mutations: mutations, Content: batchContent(f, "main"),
@@ -95,7 +95,7 @@ func TestEnvironmentBatchRefusesAnIncompleteOwnerBeforeTheStore(t *testing.T) {
 			owner := environmentOwnerFixture(f)
 			change(&owner)
 			_, err := f.service.ApplyEnvironmentWorkspaceBatch(context.Background(), environmentCaller, EnvironmentWorkspaceBatchCommand{
-				Owner: owner, Mutations: []WorkspaceBatchMutation{createDirectory("src")}, IdempotencyKey: "harvest"})
+				Owner: owner, Mutations: []BatchMutation{createDirectory("src")}, IdempotencyKey: "harvest"})
 			requireBatchFault(t, err, "exam.attempt.invalid", "environment_owner", "")
 			require.Empty(t, f.order, "nothing reached the Store")
 		})
@@ -110,7 +110,7 @@ func TestEnvironmentUseCasesRequireASystemCaller(t *testing.T) {
 	for name, call := range map[string]func() error{
 		"batch": func() error {
 			_, err := f.service.ApplyEnvironmentWorkspaceBatch(context.Background(), invocation.System{},
-				EnvironmentWorkspaceBatchCommand{Owner: owner, Mutations: []WorkspaceBatchMutation{createDirectory("src")}, IdempotencyKey: "k"})
+				EnvironmentWorkspaceBatchCommand{Owner: owner, Mutations: []BatchMutation{createDirectory("src")}, IdempotencyKey: "k"})
 			return err
 		},
 		"list": func() error {
@@ -140,7 +140,7 @@ func TestEnvironmentBatchMapsAStaleOwnerToAClosedConnection(t *testing.T) {
 	workspaceTargetFixture(f)
 	f.workspace.reserveErr = store.NewErrConflict("attempt_environment", "attempt_environment_owner", nil)
 	_, err := f.service.ApplyEnvironmentWorkspaceBatch(context.Background(), environmentCaller, EnvironmentWorkspaceBatchCommand{
-		Owner: environmentOwnerFixture(f), Resources: environmentResourcesFixture, Mutations: []WorkspaceBatchMutation{createDirectory("src")},
+		Owner: environmentOwnerFixture(f), Resources: environmentResourcesFixture, Mutations: []BatchMutation{createDirectory("src")},
 		IdempotencyKey: "harvest"})
 	requireBatchFault(t, err, "exam.attempt.connection_closed", "", "")
 	require.Nil(t, f.systemAudit().values, "a refused writer begins no audit")

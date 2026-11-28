@@ -48,16 +48,16 @@ func batchContent(f *fixture, bodies ...string) *batchContentFake {
 	return &batchContentFake{f: f, bodies: bodies}
 }
 
-func createDirectory(path string) WorkspaceBatchMutation {
-	return WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationCreateDirectory, DestinationPath: path}
+func createDirectory(path string) BatchMutation {
+	return BatchMutation{Operation: model.AttemptWorkspaceMutationCreateDirectory, DestinationPath: path}
 }
 
-func createFile(path, checksum string, size int64) WorkspaceBatchMutation {
-	return WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationCreateFile, DestinationPath: path,
+func createFile(path, checksum string, size int64) BatchMutation {
+	return BatchMutation{Operation: model.AttemptWorkspaceMutationCreateFile, DestinationPath: path,
 		MediaType: "text/plain", SHA256: checksum, Size: size}
 }
 
-func applyBatch(f *fixture, content WorkspaceBatchContent, cursor *int64, mutations ...WorkspaceBatchMutation) (WorkspaceBatchResult, error) {
+func applyBatch(f *fixture, content BatchContent, cursor *int64, mutations ...BatchMutation) (BatchResult, error) {
 	return f.service.ApplyCandidateExamWorkspaceBatch(context.Background(), f.inv, ApplyWorkspaceBatchCommand{
 		Access: validWorkspaceMutationAccess(f), Mutations: mutations, ExpectedWorkspaceCursor: cursor,
 		Content: content, IdempotencyKey: "test-key"})
@@ -90,20 +90,20 @@ func TestWorkspaceBatchRevalidatesMutationAccessAuditsAndPublishesSafeChange(t *
 	workspaceID := workspaceTargetFixture(f)
 	f.workspace.cursor = 8
 	f.workspace.proposedEntryID = model.NewAttemptWorkspaceEntryID()
-	mutations := []WorkspaceBatchMutation{createDirectory("src")}
-	var observed []WorkspaceChanged
-	f.newService(t, func(_ context.Context, change WorkspaceChanged) {
+	mutations := []BatchMutation{createDirectory("src")}
+	var observed []Changed
+	f.newService(t, func(_ context.Context, change Changed) {
 		require.NotNil(t, f.workspace.batch(), "the observer follows the store write")
 		observed = append(observed, change)
 	})
 
 	result, err := f.service.ApplyCandidateExamWorkspaceBatch(context.Background(), f.inv, ApplyWorkspaceBatchCommand{
-		Access: WorkspaceMutationAccess{CandidateAccess: attemptaccess.CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID,
+		Access: MutationAccess{CandidateAccess: attemptaccess.CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID,
 			ContinuityCredential: credential}, ParticipationID: participationID, Generation: 4},
 		Mutations: mutations, IdempotencyKey: "test-key",
 	})
 	require.NoError(t, err)
-	require.Equal(t, []WorkspaceChanged{{AttemptID: f.attemptID, Author: result.Changes[0].Author, Entries: result.Changes}}, observed)
+	require.Equal(t, []Changed{{AttemptID: f.attemptID, Author: result.Changes[0].Author, Entries: result.Changes}}, observed)
 	require.Len(t, f.workspace.reservations, 1)
 	require.Empty(t, f.workspace.reservations[0].ObjectIDs, "a batch without files only resolves its target")
 	principal := f.inv.Principal()
@@ -163,10 +163,10 @@ func TestWorkspaceBatchCreateFileStagesBeforeAtomicApplyAndSuppressesPrivateEffe
 	f.workspace.proposedVersion = model.NewWorkspaceContentVersion()
 	checksum := strings.Repeat("a", 64)
 	f.content.attemptContent = &model.AttemptWorkspaceContent{MediaType: "text/plain", SizeBytes: 4, SHA256: checksum}
-	mutations := []WorkspaceBatchMutation{createFile("main.go", checksum, 4)}
+	mutations := []BatchMutation{createFile("main.go", checksum, 4)}
 
 	result, err := f.service.ApplyCandidateExamWorkspaceBatch(context.Background(), f.inv, ApplyWorkspaceBatchCommand{
-		Access: WorkspaceMutationAccess{CandidateAccess: attemptaccess.CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID,
+		Access: MutationAccess{CandidateAccess: attemptaccess.CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID,
 			ContinuityCredential: credential}, ParticipationID: model.NewAttemptParticipationID(), Generation: 2},
 		Mutations: mutations, Content: batchContent(f, "main"), IdempotencyKey: "test-key",
 	})
@@ -206,7 +206,7 @@ func TestWorkspaceBatchReplaceFilePassesOwnedIdempotencyToStore(t *testing.T) {
 	entryID, currentVersion := model.NewAttemptWorkspaceEntryID(), model.NewWorkspaceContentVersion()
 	checksum := strings.Repeat("c", 64)
 	f.content.attemptContent = &model.AttemptWorkspaceContent{MediaType: "text/plain", SizeBytes: 4, SHA256: checksum}
-	mutations := []WorkspaceBatchMutation{{Operation: model.AttemptWorkspaceMutationReplaceFile, EntryID: entryID,
+	mutations := []BatchMutation{{Operation: model.AttemptWorkspaceMutationReplaceFile, EntryID: entryID,
 		ExpectedPath: "main.go", ExpectedContentVersion: currentVersion, MediaType: "text/plain", SHA256: checksum, Size: 4}}
 	_, err := applyBatch(f, batchContent(f, "main"), nil, mutations...)
 	require.NoError(t, err)
@@ -225,7 +225,7 @@ func TestWorkspaceBatchReplayReclaimsStagedObjectsAndPublishesNoEffect(t *testin
 	f := newFixture(t)
 	workspaceTargetFixture(f)
 	f.workspace.replayed = true
-	f.newService(t, func(context.Context, WorkspaceChanged) {
+	f.newService(t, func(context.Context, Changed) {
 		t.Error("a replay called a workspace observer")
 	})
 	f.workspace.proposedEntryID = model.NewAttemptWorkspaceEntryID()
@@ -305,17 +305,17 @@ func TestWorkspaceBatchMetadataMutationsCarrySelectiveEntryFences(t *testing.T) 
 	t.Parallel()
 	for _, test := range []struct {
 		name  string
-		build func(model.AttemptWorkspaceEntryID, model.WorkspaceContentVersion) WorkspaceBatchMutation
+		build func(model.AttemptWorkspaceEntryID, model.WorkspaceContentVersion) BatchMutation
 		check func(*testing.T, store.ExamAttemptWorkspaceMutation)
 	}{
-		{name: "move", build: func(id model.AttemptWorkspaceEntryID, _ model.WorkspaceContentVersion) WorkspaceBatchMutation {
-			return WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationMoveEntry, EntryID: id, ExpectedPath: "old", DestinationPath: "new"}
+		{name: "move", build: func(id model.AttemptWorkspaceEntryID, _ model.WorkspaceContentVersion) BatchMutation {
+			return BatchMutation{Operation: model.AttemptWorkspaceMutationMoveEntry, EntryID: id, ExpectedPath: "old", DestinationPath: "new"}
 		}, check: func(t *testing.T, mutation store.ExamAttemptWorkspaceMutation) {
 			require.Equal(t, "old", mutation.ExpectedPath)
 			require.Equal(t, "new", mutation.DestinationPath)
 		}},
-		{name: "delete_file", build: func(id model.AttemptWorkspaceEntryID, version model.WorkspaceContentVersion) WorkspaceBatchMutation {
-			return WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationDeleteEntry, EntryID: id, ExpectedPath: "old", ExpectedContentVersion: version}
+		{name: "delete_file", build: func(id model.AttemptWorkspaceEntryID, version model.WorkspaceContentVersion) BatchMutation {
+			return BatchMutation{Operation: model.AttemptWorkspaceMutationDeleteEntry, EntryID: id, ExpectedPath: "old", ExpectedContentVersion: version}
 		}, check: func(t *testing.T, mutation store.ExamAttemptWorkspaceMutation) {
 			require.Equal(t, "old", mutation.ExpectedPath)
 			require.False(t, mutation.ExpectedContentVersion.IsZero())
@@ -333,7 +333,7 @@ func TestWorkspaceBatchMetadataMutationsCarrySelectiveEntryFences(t *testing.T) 
 			require.Equal(t, entryID, stored.EntryID)
 			require.True(t, stored.ObjectID.IsZero())
 			test.check(t, stored)
-			want, prepareErr := prepareWorkspaceBatchIdempotency(f.userID, model.AttemptWorkspaceAuthorCandidate, "test-key", f.attemptID, []WorkspaceBatchMutation{mutation}, nil)
+			want, prepareErr := prepareWorkspaceBatchIdempotency(f.userID, model.AttemptWorkspaceAuthorCandidate, "test-key", f.attemptID, []BatchMutation{mutation}, nil)
 			require.NoError(t, prepareErr)
 			require.Equal(t, want, f.workspace.idempotency)
 		})
@@ -353,10 +353,10 @@ func TestWorkspaceBatchStreamsEveryFileInOrderThroughOneReservation(t *testing.T
 	result, err := applyBatch(f, content, nil,
 		createDirectory("src"),
 		createFile("src/a.txt", checksum, 3),
-		WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationReplaceFile, EntryID: existingID, ExpectedPath: "notes.txt",
+		BatchMutation{Operation: model.AttemptWorkspaceMutationReplaceFile, EntryID: existingID, ExpectedPath: "notes.txt",
 			ExpectedContentVersion: existingVersion, MediaType: "text/plain", SHA256: checksum, Size: 3},
 		createFile("src/b.txt", checksum, 3),
-		WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationMoveEntry, EntryID: movedID, ExpectedPath: "docs", DestinationPath: "src/docs"},
+		BatchMutation{Operation: model.AttemptWorkspaceMutationMoveEntry, EntryID: movedID, ExpectedPath: "docs", DestinationPath: "src/docs"},
 	)
 	require.NoError(t, err)
 	require.Equal(t, 3, content.calls, "one body per file mutation")
@@ -415,9 +415,9 @@ func TestWorkspaceBatchWithoutFilesNeedsNoContentAndMarksNothingReady(t *testing
 	workspaceTargetFixture(f)
 	result, err := applyBatch(f, nil, nil,
 		createDirectory("src"),
-		WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationMoveEntry, EntryID: model.NewAttemptWorkspaceEntryID(),
+		BatchMutation{Operation: model.AttemptWorkspaceMutationMoveEntry, EntryID: model.NewAttemptWorkspaceEntryID(),
 			ExpectedPath: "old", DestinationPath: "src/new"},
-		WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationDeleteEntry, EntryID: model.NewAttemptWorkspaceEntryID(),
+		BatchMutation{Operation: model.AttemptWorkspaceMutationDeleteEntry, EntryID: model.NewAttemptWorkspaceEntryID(),
 			ExpectedPath: "gone"},
 	)
 	require.NoError(t, err)
@@ -502,7 +502,7 @@ func TestWorkspaceBatchStoreFailureNamesTheRefusingMutation(t *testing.T) {
 			f.workspace.batchErr = test.err
 			_, err := applyBatch(f, nil, nil,
 				createDirectory("a"), createDirectory("b"), createDirectory("c"),
-				WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationMoveEntry, EntryID: model.NewAttemptWorkspaceEntryID(),
+				BatchMutation{Operation: model.AttemptWorkspaceMutationMoveEntry, EntryID: model.NewAttemptWorkspaceEntryID(),
 					ExpectedPath: "old", DestinationPath: "a/new"})
 			requireBatchFault(t, err, test.wantCode, "", test.wantItem)
 			require.Equal(t, test.wantCode, f.audit().failedCode)
@@ -530,12 +530,12 @@ func TestWorkspaceBatchRejectsInvalidCommandsBeforeAnyWrite(t *testing.T) {
 	t.Parallel()
 	checksum := strings.Repeat("a", 64)
 	entryID, version := model.NewAttemptWorkspaceEntryID(), model.NewWorkspaceContentVersion()
-	tooMany := make([]WorkspaceBatchMutation, model.AttemptWorkspaceBatchMaximumMutations+1)
+	tooMany := make([]BatchMutation, model.AttemptWorkspaceBatchMaximumMutations+1)
 	for index := range tooMany {
 		tooMany[index] = createDirectory(fmt.Sprintf("d%d", index))
 	}
-	move := func(destination string) WorkspaceBatchMutation {
-		return WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationMoveEntry, EntryID: entryID, ExpectedPath: "old", DestinationPath: destination}
+	move := func(destination string) BatchMutation {
+		return BatchMutation{Operation: model.AttemptWorkspaceMutationMoveEntry, EntryID: entryID, ExpectedPath: "old", DestinationPath: destination}
 	}
 	withEntryID := createDirectory("src")
 	withEntryID.EntryID = entryID
@@ -545,10 +545,10 @@ func TestWorkspaceBatchRejectsInvalidCommandsBeforeAnyWrite(t *testing.T) {
 	directoryWithMedia.MediaType = "text/plain"
 	moveWithDigest := move("new")
 	moveWithDigest.SHA256 = checksum
-	deleteWithSize := WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationDeleteEntry, EntryID: entryID, ExpectedPath: "old", Size: 1}
-	replaceWithoutVersion := WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationReplaceFile, EntryID: entryID,
+	deleteWithSize := BatchMutation{Operation: model.AttemptWorkspaceMutationDeleteEntry, EntryID: entryID, ExpectedPath: "old", Size: 1}
+	replaceWithoutVersion := BatchMutation{Operation: model.AttemptWorkspaceMutationReplaceFile, EntryID: entryID,
 		ExpectedPath: "main.go", MediaType: "text/plain", SHA256: checksum, Size: 1}
-	replaceWithDestination := WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationReplaceFile, EntryID: entryID,
+	replaceWithDestination := BatchMutation{Operation: model.AttemptWorkspaceMutationReplaceFile, EntryID: entryID,
 		ExpectedPath: "main.go", DestinationPath: "other.go", ExpectedContentVersion: version, MediaType: "text/plain", SHA256: checksum, Size: 1}
 	badDigest := createFile("main.go", strings.ToUpper(checksum), 1)
 	noMedia := createFile("main.go", checksum, 1)
@@ -557,33 +557,33 @@ func TestWorkspaceBatchRejectsInvalidCommandsBeforeAnyWrite(t *testing.T) {
 
 	for _, test := range []struct {
 		name      string
-		mutations []WorkspaceBatchMutation
+		mutations []BatchMutation
 		content   bool
-		access    func(*WorkspaceMutationAccess)
+		access    func(*MutationAccess)
 		field     string
 		item      string
 	}{
 		{name: "no mutations", field: "workspace_batch"},
 		{name: "129 mutations", mutations: tooMany, field: "workspace_batch"},
-		{name: "create directory with entry id", mutations: []WorkspaceBatchMutation{withEntryID}, field: "workspace_command", item: "0"},
-		{name: "create file with entry id", mutations: []WorkspaceBatchMutation{createDirectory("src"), fileWithEntryID}, content: true,
+		{name: "create directory with entry id", mutations: []BatchMutation{withEntryID}, field: "workspace_command", item: "0"},
+		{name: "create file with entry id", mutations: []BatchMutation{createDirectory("src"), fileWithEntryID}, content: true,
 			field: "workspace_command", item: "1"},
-		{name: "directory with media type", mutations: []WorkspaceBatchMutation{directoryWithMedia}, field: "workspace_command", item: "0"},
-		{name: "move with digest", mutations: []WorkspaceBatchMutation{createDirectory("src"), moveWithDigest}, field: "workspace_command", item: "1"},
-		{name: "delete with size", mutations: []WorkspaceBatchMutation{deleteWithSize}, field: "workspace_command", item: "0"},
-		{name: "replace without version", mutations: []WorkspaceBatchMutation{replaceWithoutVersion}, content: true, field: "workspace_command", item: "0"},
-		{name: "replace with destination", mutations: []WorkspaceBatchMutation{replaceWithDestination}, content: true, field: "workspace_command", item: "0"},
-		{name: "unknown operation", mutations: []WorkspaceBatchMutation{createDirectory("src"), {Operation: "copy_entry"}}, field: "workspace_operation", item: "1"},
-		{name: "non-canonical path", mutations: []WorkspaceBatchMutation{createDirectory("src/../etc")}, field: "workspace_path", item: "0"},
-		{name: "move onto itself", mutations: []WorkspaceBatchMutation{move("old")}, field: "workspace_destination_path", item: "0"},
-		{name: "uppercase digest", mutations: []WorkspaceBatchMutation{badDigest}, content: true, field: "workspace_file", item: "0"},
-		{name: "missing media type", mutations: []WorkspaceBatchMutation{noMedia}, content: true, field: "workspace_file", item: "0"},
-		{name: "file too large", mutations: []WorkspaceBatchMutation{tooLarge}, content: true, field: "workspace_file", item: "0"},
-		{name: "file without content", mutations: []WorkspaceBatchMutation{createFile("main.go", checksum, 1)}, field: "workspace_content"},
-		{name: "missing participation", mutations: []WorkspaceBatchMutation{createDirectory("src")},
-			access: func(a *WorkspaceMutationAccess) { a.ParticipationID = "" }, field: "workspace_access"},
-		{name: "generation zero", mutations: []WorkspaceBatchMutation{createDirectory("src")},
-			access: func(a *WorkspaceMutationAccess) { a.Generation = 0 }, field: "workspace_access"},
+		{name: "directory with media type", mutations: []BatchMutation{directoryWithMedia}, field: "workspace_command", item: "0"},
+		{name: "move with digest", mutations: []BatchMutation{createDirectory("src"), moveWithDigest}, field: "workspace_command", item: "1"},
+		{name: "delete with size", mutations: []BatchMutation{deleteWithSize}, field: "workspace_command", item: "0"},
+		{name: "replace without version", mutations: []BatchMutation{replaceWithoutVersion}, content: true, field: "workspace_command", item: "0"},
+		{name: "replace with destination", mutations: []BatchMutation{replaceWithDestination}, content: true, field: "workspace_command", item: "0"},
+		{name: "unknown operation", mutations: []BatchMutation{createDirectory("src"), {Operation: "copy_entry"}}, field: "workspace_operation", item: "1"},
+		{name: "non-canonical path", mutations: []BatchMutation{createDirectory("src/../etc")}, field: "workspace_path", item: "0"},
+		{name: "move onto itself", mutations: []BatchMutation{move("old")}, field: "workspace_destination_path", item: "0"},
+		{name: "uppercase digest", mutations: []BatchMutation{badDigest}, content: true, field: "workspace_file", item: "0"},
+		{name: "missing media type", mutations: []BatchMutation{noMedia}, content: true, field: "workspace_file", item: "0"},
+		{name: "file too large", mutations: []BatchMutation{tooLarge}, content: true, field: "workspace_file", item: "0"},
+		{name: "file without content", mutations: []BatchMutation{createFile("main.go", checksum, 1)}, field: "workspace_content"},
+		{name: "missing participation", mutations: []BatchMutation{createDirectory("src")},
+			access: func(a *MutationAccess) { a.ParticipationID = "" }, field: "workspace_access"},
+		{name: "generation zero", mutations: []BatchMutation{createDirectory("src")},
+			access: func(a *MutationAccess) { a.Generation = 0 }, field: "workspace_access"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()

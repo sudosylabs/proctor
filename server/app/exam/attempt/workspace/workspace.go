@@ -22,10 +22,10 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// WorkspaceMutationAccess binds candidate access to a participation generation.
-type WorkspaceMutationAccess = attemptaccess.WorkspaceMutationAccess
+// MutationAccess binds candidate access to a participation generation.
+type MutationAccess = attemptaccess.WorkspaceMutationAccess
 
-// WorkspaceBatchMutation is one change in a workspace batch.
+// BatchMutation is one change in a workspace batch.
 //
 //   - create_file: DestinationPath, MediaType, SHA256 and Size; the batch's
 //     content supplies the body.
@@ -39,7 +39,7 @@ type WorkspaceMutationAccess = attemptaccess.WorkspaceMutationAccess
 //
 // A create names its entry by path; the server chooses its EntryID, so a
 // later mutation in the same batch reaches it by path, not by ID.
-type WorkspaceBatchMutation struct {
+type BatchMutation struct {
 	Operation              model.AttemptWorkspaceMutationKind
 	EntryID                model.AttemptWorkspaceEntryID
 	ExpectedPath           string
@@ -51,31 +51,31 @@ type WorkspaceBatchMutation struct {
 	Size                   int64
 }
 
-func (m WorkspaceBatchMutation) carriesContent() bool {
+func (m BatchMutation) carriesContent() bool {
 	return m.Operation == model.AttemptWorkspaceMutationCreateFile || m.Operation == model.AttemptWorkspaceMutationReplaceFile
 }
 
-// WorkspaceBatchContent supplies the bodies of a batch's file mutations, one
+// BatchContent supplies the bodies of a batch's file mutations, one
 // per create_file or replace_file, in batch order. Next is called at most once
 // per file mutation; the returned reader is read to its declared size before
 // Next is called again.
-type WorkspaceBatchContent interface {
+type BatchContent interface {
 	Next(context.Context) (io.Reader, error)
 }
 
 // ApplyWorkspaceBatchCommand carries 1..AttemptWorkspaceBatchMaximumMutations
 // mutations, applied all or nothing.
 type ApplyWorkspaceBatchCommand struct {
-	Access                  WorkspaceMutationAccess
-	Mutations               []WorkspaceBatchMutation
+	Access                  MutationAccess
+	Mutations               []BatchMutation
 	ExpectedWorkspaceCursor *int64
-	Content                 WorkspaceBatchContent
+	Content                 BatchContent
 	IdempotencyKey          string
 }
 
-// WorkspaceBatchResult holds one journal change per mutation, at consecutive
+// BatchResult holds one journal change per mutation, at consecutive
 // cursors. Replayed is true when an exact retry returned the stored result.
-type WorkspaceBatchResult struct {
+type BatchResult struct {
 	AttemptID       model.ExamAttemptID
 	ExamID          model.ExamID
 	SittingID       model.ExamSittingID
@@ -92,11 +92,11 @@ func (s *Service) ApplyCandidateExamWorkspaceBatch(
 	ctx context.Context,
 	inv invocation.Invocation,
 	command ApplyWorkspaceBatchCommand,
-) (_ WorkspaceBatchResult, resultErr error) {
+) (_ BatchResult, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
 	workspaceAccess, err := attemptaccess.Editor(inv, command.Access)
 	if err != nil {
-		return WorkspaceBatchResult{}, err
+		return BatchResult{}, err
 	}
 
 	return s.applyWorkspaceWrite(ctx, workspaceWriter{
@@ -133,23 +133,23 @@ type workspaceWriter struct {
 }
 
 type workspaceWrite struct {
-	Mutations               []WorkspaceBatchMutation
+	Mutations               []BatchMutation
 	ExpectedWorkspaceCursor *int64
-	Content                 WorkspaceBatchContent
+	Content                 BatchContent
 	IdempotencyKey          string
 }
 
 // applyWorkspaceWrite is the one batch write path for every writer.
-func (s *Service) applyWorkspaceWrite(ctx context.Context, writer workspaceWriter, write workspaceWrite) (WorkspaceBatchResult, error) {
+func (s *Service) applyWorkspaceWrite(ctx context.Context, writer workspaceWriter, write workspaceWrite) (BatchResult, error) {
 	attemptID := writer.access.WorkspaceAttemptID()
 	if len(write.Mutations) == 0 || len(write.Mutations) > model.AttemptWorkspaceBatchMaximumMutations {
-		return WorkspaceBatchResult{}, apperror.Invalid("exam.attempt.invalid", "workspace_batch")
+		return BatchResult{}, apperror.Invalid("exam.attempt.invalid", "workspace_batch")
 	}
 
 	recursive, files, bytes := false, 0, int64(0)
 	for index, mutation := range write.Mutations {
 		if err := validateWorkspaceBatchMutation(mutation); err != nil {
-			return WorkspaceBatchResult{}, workspaceBatchItemError(err, index)
+			return BatchResult{}, workspaceBatchItemError(err, index)
 		}
 		recursive = recursive || mutation.Recursive
 		if mutation.carriesContent() {
@@ -160,25 +160,25 @@ func (s *Service) applyWorkspaceWrite(ctx context.Context, writer workspaceWrite
 
 	if recursive != (write.ExpectedWorkspaceCursor != nil) ||
 		(write.ExpectedWorkspaceCursor != nil && *write.ExpectedWorkspaceCursor < 0) {
-		return WorkspaceBatchResult{}, apperror.Invalid("exam.attempt.invalid", "workspace_recursive_delete")
+		return BatchResult{}, apperror.Invalid("exam.attempt.invalid", "workspace_recursive_delete")
 	}
 	if files > 0 && write.Content == nil {
-		return WorkspaceBatchResult{}, apperror.Invalid("exam.attempt.invalid", "workspace_content")
+		return BatchResult{}, apperror.Invalid("exam.attempt.invalid", "workspace_content")
 	}
 	if write.IdempotencyKey == "" {
-		return WorkspaceBatchResult{}, apperror.New("idempotency.key_required")
+		return BatchResult{}, apperror.New("idempotency.key_required")
 	}
 
 	// Spend the budget before reserving or staging, so a writer that outruns
 	// it costs storage nothing. An exact retry spends again.
 	if !s.workspaceBudget.spend(attemptID, writer.access.WorkspaceAuthor().Kind, writer.rate, len(write.Mutations),
 		bytes, s.now()) {
-		return WorkspaceBatchResult{}, apperror.New("exam.attempt.workspace.rate_limited")
+		return BatchResult{}, apperror.New("exam.attempt.workspace.rate_limited")
 	}
 
 	mutations, objects, err := s.identifyWorkspaceBatch(write.Mutations)
 	if err != nil {
-		return WorkspaceBatchResult{}, err
+		return BatchResult{}, err
 	}
 
 	objectIDs := make([]model.AttemptWorkspaceObjectID, len(objects))
@@ -191,10 +191,10 @@ func (s *Service) applyWorkspaceWrite(ctx context.Context, writer workspaceWrite
 		ObjectIDs: objectIDs,
 	})
 	if err != nil {
-		return WorkspaceBatchResult{}, storeError(err)
+		return BatchResult{}, storeError(err)
 	}
 	if !validWorkspaceTarget(target, writer.candidate) {
-		return WorkspaceBatchResult{}, apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent Attempt Workspace mutation target"))
+		return BatchResult{}, apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent Attempt Workspace mutation target"))
 	}
 
 	// The outcome is the candidate's, whoever writes on their behalf.
@@ -208,12 +208,12 @@ func (s *Service) applyWorkspaceWrite(ctx context.Context, writer workspaceWrite
 	)
 	if err != nil {
 		s.reclaimWorkspaceObjects(ctx, objectIDs, err)
-		return WorkspaceBatchResult{}, err
+		return BatchResult{}, err
 	}
 
 	if err = s.stageWorkspaceBatch(ctx, writer.access, write, objects); err != nil {
 		s.reclaimWorkspaceObjects(ctx, objectIDs, err)
-		return WorkspaceBatchResult{}, err
+		return BatchResult{}, err
 	}
 
 	result, err := s.applyWorkspaceBatch(ctx, writer, target, &store.ExamAttemptWorkspaceBatch{
@@ -223,7 +223,7 @@ func (s *Service) applyWorkspaceWrite(ctx context.Context, writer workspaceWrite
 	}, commandIdempotency)
 	if err != nil {
 		s.reclaimWorkspaceObjects(ctx, objectIDs, err)
-		return WorkspaceBatchResult{}, err
+		return BatchResult{}, err
 	}
 
 	if result.Replayed {
@@ -240,7 +240,7 @@ type workspaceBatchObject struct {
 }
 
 func (s *Service) identifyWorkspaceBatch(
-	commands []WorkspaceBatchMutation,
+	commands []BatchMutation,
 ) ([]store.ExamAttemptWorkspaceMutation, []workspaceBatchObject, error) {
 	mutations := make([]store.ExamAttemptWorkspaceMutation, len(commands))
 	objects := make([]workspaceBatchObject, 0, len(commands))
@@ -335,7 +335,7 @@ func (s *Service) reclaimWorkspaceObjects(ctx context.Context, objectIDs []model
 	_ = s.workspaces.MarkObjectsReclaimable(ctx, objectIDs)
 }
 
-func validateWorkspaceBatchMutation(mutation WorkspaceBatchMutation) error {
+func validateWorkspaceBatchMutation(mutation BatchMutation) error {
 	var err error
 	switch mutation.Operation {
 	case model.AttemptWorkspaceMutationCreateFile, model.AttemptWorkspaceMutationCreateDirectory:

@@ -317,8 +317,8 @@ func runAttemptEnvironmentEndToEnd(t *testing.T, disconnect bool) {
 		}
 		return string(body)
 	}
-	journal := func() *attemptworkspace.WorkspaceJournalPage {
-		page, journalErr := helper.App.AttemptWorkspace.ListCandidateExamWorkspaceJournal(ctx, desktop.inv, attemptworkspace.WorkspaceJournalQuery{
+	journal := func() *attemptworkspace.JournalPage {
+		page, journalErr := helper.App.AttemptWorkspace.ListCandidateExamWorkspaceJournal(ctx, desktop.inv, attemptworkspace.JournalQuery{
 			Access: access, AfterCursor: 0, Limit: 200,
 		})
 		require.NoError(t, journalErr)
@@ -358,7 +358,7 @@ func runAttemptEnvironmentEndToEnd(t *testing.T, disconnect bool) {
 	savedSum := sha256.Sum256(saved)
 	_, err = helper.App.AttemptWorkspace.ApplyCandidateExamWorkspaceBatch(ctx, desktop.inv, attemptworkspace.ApplyWorkspaceBatchCommand{
 		Access: mutation, IdempotencyKey: "execution-flow-editor",
-		Mutations: []attemptworkspace.WorkspaceBatchMutation{{Operation: model.AttemptWorkspaceMutationCreateFile, DestinationPath: "editor.py",
+		Mutations: []attemptworkspace.BatchMutation{{Operation: model.AttemptWorkspaceMutationCreateFile, DestinationPath: "editor.py",
 			MediaType: "text/x-python", SHA256: hex.EncodeToString(savedSum[:]), Size: int64(len(saved))}},
 		Content: &integrationBodies{bodies: [][]byte{saved}},
 	})

@@ -5,11 +5,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package participation
 
 import (
 	"context"
 	"errors"
+
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
@@ -54,7 +56,7 @@ func (s *Service) SuspendExamAttempt(
 	inv invocation.Invocation,
 	command ManualSuspensionCommand,
 ) (_ ManualSuspensionResult, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	principal := inv.Principal()
 	if principal.Validate() != nil {
 		return ManualSuspensionResult{}, apperror.New("authentication.token_invalid")
@@ -73,7 +75,7 @@ func (s *Service) SuspendExamAttempt(
 		return ManualSuspensionResult{}, err
 	}
 
-	management, err := s.managers.AuthorizeSittingManage(ctx, inv, command.SittingID)
+	management, err := s.sittingAccess.AuthorizeSittingManage(ctx, inv, command.SittingID)
 	override := management.Override
 	if err != nil {
 		return ManualSuspensionResult{}, err
@@ -81,7 +83,7 @@ func (s *Service) SuspendExamAttempt(
 
 	sitting, err := s.sittings.Resolve(ctx, command.SittingID)
 	if err != nil {
-		return ManualSuspensionResult{}, storeError(storeErrors, err)
+		return ManualSuspensionResult{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 
 	action := model.ActionExamSittingManage
@@ -107,29 +109,29 @@ func (s *Service) SuspendExamAttempt(
 		return ManualSuspensionResult{}, err
 	}
 	if sitting.Sitting.ExamID != command.ExamID {
-		return ManualSuspensionResult{}, s.failAudit(ctx, auditID, apperror.New("exam.attempt.not_found"))
+		return ManualSuspensionResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, apperror.New("exam.attempt.not_found"))
 	}
 
 	managerSnapshot, err := s.attempts.Get(ctx, command.ExamID, command.AttemptID)
 	if err != nil {
-		return ManualSuspensionResult{}, s.failAudit(ctx, auditID, err)
+		return ManualSuspensionResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, err)
 	}
 
 	if !managerSnapshot.SuspensionActiveOrAbsent() {
-		return ManualSuspensionResult{}, s.failAudit(
-			ctx,
+		return ManualSuspensionResult{}, attemptfault.FailAudit(
+			ctx, s.auditor,
 			auditID,
 			apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent manual suspension Attempt projection")),
 		)
 	}
 
 	if managerSnapshot.Attempt.SittingID != command.SittingID || managerSnapshot.Attempt.CandidateUserID == principal.UserID {
-		return ManualSuspensionResult{}, s.failAudit(ctx, auditID, apperror.New("exam.attempt.not_found"))
+		return ManualSuspensionResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, apperror.New("exam.attempt.not_found"))
 	}
 
 	suspensionID := s.newSuspensionID()
 	if !suspensionID.IsValid() {
-		return ManualSuspensionResult{}, s.failAudit(ctx, auditID, apperror.Invalid("exam.attempt.invalid", "suspension_id"))
+		return ManualSuspensionResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, apperror.Invalid("exam.attempt.invalid", "suspension_id"))
 	}
 
 	stored, err := s.attempts.SuspendAttempt(ctx, &store.ExamAttemptManualSuspension{
@@ -151,18 +153,18 @@ func (s *Service) SuspendExamAttempt(
 		// with an outcome the manager can act on.
 		latest := managerSnapshot.LatestParticipation
 		if latest == nil || !latest.ID.IsValid() || latest.Generation < 1 {
-			return ManualSuspensionResult{}, s.failAudit(ctx, auditID, apperror.New("exam.attempt.connection_lost").Wrap(err))
+			return ManualSuspensionResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, apperror.New("exam.attempt.connection_lost").Wrap(err))
 		}
 
-		return ManualSuspensionResult{}, s.failAudit(
-			ctx,
+		return ManualSuspensionResult{}, attemptfault.FailAudit(
+			ctx, s.auditor,
 			auditID,
 			s.expireLapsedParticipation(ctx, command.AttemptID, latest.ID, latest.Generation, err),
 		)
 	}
 
 	if err != nil {
-		return ManualSuspensionResult{}, s.failAudit(ctx, auditID, err)
+		return ManualSuspensionResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, err)
 	}
 
 	result, err := projectManualSuspension(stored, command)
@@ -171,7 +173,7 @@ func (s *Service) SuspendExamAttempt(
 	}
 
 	if !result.Replayed {
-		if effectErr := s.publishAttemptSuspendedByManager(ctx, result); effectErr != nil {
+		if effectErr := s.effects.AttemptSuspendedByManager(ctx, result); effectErr != nil {
 			s.publisher.Report(ctx, "exam_attempt_suspended_by_manager", effectErr)
 		}
 	}

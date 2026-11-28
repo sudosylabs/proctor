@@ -52,7 +52,7 @@ type Dependencies struct {
 	NewEntry    func() model.AttemptWorkspaceEntryID
 	NewObject   func() model.AttemptWorkspaceObjectID
 	NewVersion  func() model.WorkspaceContentVersion
-	Observers   []func(context.Context, WorkspaceChanged)
+	Observers   []func(context.Context, Changed)
 }
 
 // Service reads and writes the live workspace through the writer's access proof.
@@ -67,7 +67,7 @@ type Service struct {
 	newWorkspaceEntryID  func() model.AttemptWorkspaceEntryID
 	newWorkspaceObjectID func() model.AttemptWorkspaceObjectID
 	newWorkspaceVersion  func() model.WorkspaceContentVersion
-	workspaceObservers   []func(context.Context, WorkspaceChanged)
+	workspaceObservers   []func(context.Context, Changed)
 	workspaceBudget      *workspaceWriteBudget
 }
 

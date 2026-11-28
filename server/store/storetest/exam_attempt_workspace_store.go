@@ -86,7 +86,7 @@ func TestExamAttemptWorkspaceStore(t *testing.T, ss store.Store, workspace store
 		_, renewErr := ss.ExamAttempt().RenewParticipation(ctx, renewal)
 		require.NoError(t, renewErr)
 	}
-	presentation, err := ss.ExamAttempt().GetCandidatePresentation(ctx, store.CandidateAttemptAccess{
+	presentation, err := ss.ExamAttempt().GetCandidatePresentation(ctx, store.CandidateAttemptProof{
 		AttemptID: access.AttemptID, CandidateUserID: access.CandidateUserID, SessionID: access.SessionID,
 		DesktopRegistrationID: access.DesktopRegistrationID, DPoPKeyThumbprint: access.DPoPKeyThumbprint,
 		ConnectionID: access.ConnectionID, ContinuityCredentialHash: access.ContinuityCredentialHash,
@@ -220,7 +220,7 @@ func TestExamAttemptWorkspaceStore(t *testing.T, ss store.Store, workspace store
 	require.Equal(t, created.Changes, replayedAfterReconnect.Changes)
 	requireSuccessfulAudit(t, ctx, ss, replayAfterReconnect.AuditEventID)
 	journal, err := workspace.ListJournal(ctx, store.CandidateWorkspaceJournalOptions{
-		Access: store.CandidateAttemptAccess{AttemptID: access.AttemptID, CandidateUserID: access.CandidateUserID,
+		Access: store.CandidateAttemptProof{AttemptID: access.AttemptID, CandidateUserID: access.CandidateUserID,
 			SessionID: access.SessionID, DesktopRegistrationID: fixture.session.DesktopRegistrationID,
 			DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, ConnectionID: access.ConnectionID, ContinuityCredentialHash: access.ContinuityCredentialHash},
 		AfterCursor: 0, Limit: model.AttemptWorkspaceJournalReadMaximum})
@@ -236,7 +236,7 @@ func TestExamAttemptWorkspaceStore(t *testing.T, ss store.Store, workspace store
 	require.Equal(t, entryID, journal.Entries[0].EntryID)
 	require.Equal(t, createFile.DestinationPath, journal.Entries[0].NewPath)
 	require.Equal(t, created.Changes[0], journal.Entries[0])
-	manifest, err := workspace.List(ctx, store.CandidateWorkspaceListOptions{Access: store.CandidateAttemptAccess{
+	manifest, err := workspace.List(ctx, store.CandidateWorkspaceListOptions{Access: store.CandidateAttemptProof{
 		AttemptID: access.AttemptID, CandidateUserID: access.CandidateUserID, SessionID: access.SessionID,
 		DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint,
 		ConnectionID: access.ConnectionID, ContinuityCredentialHash: access.ContinuityCredentialHash}, ExpectedCursor: -1, Limit: 200})
@@ -677,8 +677,8 @@ func testExamAttemptWorkspaceSuspensionAndMultiNodeReplay(t *testing.T, ctx cont
 	require.True(t, store.IsConflict(err), "ApplyBatch(suspended Attempt) error")
 }
 
-func journalAccess(access store.ExamAttemptWorkspaceEditorAccess) store.CandidateAttemptAccess {
-	return store.CandidateAttemptAccess{AttemptID: access.AttemptID, CandidateUserID: access.CandidateUserID,
+func journalAccess(access store.ExamAttemptWorkspaceEditorAccess) store.CandidateAttemptProof {
+	return store.CandidateAttemptProof{AttemptID: access.AttemptID, CandidateUserID: access.CandidateUserID,
 		SessionID: access.SessionID, DesktopRegistrationID: access.DesktopRegistrationID,
 		DPoPKeyThumbprint: access.DPoPKeyThumbprint, ConnectionID: access.ConnectionID,
 		ContinuityCredentialHash: access.ContinuityCredentialHash}
@@ -1109,7 +1109,7 @@ type attemptWorkspaceState struct {
 }
 
 func readAttemptWorkspaceState(t *testing.T, ctx context.Context, workspace store.ExamAttemptWorkspaceStore,
-	access store.CandidateAttemptAccess,
+	access store.CandidateAttemptProof,
 ) attemptWorkspaceState {
 	t.Helper()
 	page, err := workspace.List(ctx, store.CandidateWorkspaceListOptions{Access: access, ExpectedCursor: -1, Limit: 200})
@@ -1126,7 +1126,7 @@ func readAttemptWorkspaceState(t *testing.T, ctx context.Context, workspace stor
 }
 
 func requireAttemptWorkspaceStateUnchanged(t *testing.T, ctx context.Context, workspace store.ExamAttemptWorkspaceStore,
-	access store.CandidateAttemptAccess, before attemptWorkspaceState,
+	access store.CandidateAttemptProof, before attemptWorkspaceState,
 ) {
 	t.Helper()
 	after := readAttemptWorkspaceState(t, ctx, workspace, access)

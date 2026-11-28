@@ -384,7 +384,7 @@ func testBrowserActivitySourceLimit(t *testing.T, ss store.Store) {
 
 func newBrowserActivityFixture(t *testing.T, ctx context.Context, ss store.Store,
 	key string,
-) (examAttemptFixture, *store.ExamAttemptConnectResult, store.CandidateAttemptAccess) {
+) (examAttemptFixture, *store.ExamAttemptConnectResult, store.CandidateAttemptProof) {
 	t.Helper()
 	policy, err := model.NewBrowserPolicy(true, "start", []model.BrowserPolicyRule{{RuleID: "start",
 		Origin: "https://example.edu", PathPrefix: "/", HostMatch: model.BrowserPolicyHostExact,
@@ -392,7 +392,7 @@ func newBrowserActivityFixture(t *testing.T, ctx context.Context, ss store.Store
 	require.NoError(t, err)
 	fixture := newExamAttemptFixtureWithBrowserPolicy(t, ctx, ss, &policy)
 	connected, focusAccess := connectFocusLossFixture(t, ctx, ss, fixture, key)
-	access := store.CandidateAttemptAccess{AttemptID: connected.Attempt.ID, CandidateUserID: fixture.candidate.ID,
+	access := store.CandidateAttemptProof{AttemptID: connected.Attempt.ID, CandidateUserID: fixture.candidate.ID,
 		SessionID: fixture.session.ID, DesktopRegistrationID: fixture.session.DesktopRegistrationID,
 		DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, ConnectionID: connected.Connection.ID,
 		ContinuityCredentialHash: focusAccess.ContinuityCredentialHash}

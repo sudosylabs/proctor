@@ -281,7 +281,7 @@ func TestExamSubmissionStore(t *testing.T, ss store.Store, submissions store.Exa
 	require.Equal(t, model.AttemptWorkspaceAuthor{}, starterFile.Author, "an unchanged Starter entry has no author")
 	require.Equal(t, model.AttemptWorkspaceAuthor{}, directory.Author, "an unchanged Starter directory has no author")
 
-	_, err = ss.ExamAttemptWorkspace().List(ctx, store.CandidateWorkspaceListOptions{Access: store.CandidateAttemptAccess{
+	_, err = ss.ExamAttemptWorkspace().List(ctx, store.CandidateWorkspaceListOptions{Access: store.CandidateAttemptProof{
 		AttemptID: access.AttemptID, CandidateUserID: access.CandidateUserID, SessionID: access.SessionID,
 		DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint,
 		ConnectionID: access.ConnectionID, ContinuityCredentialHash: access.ContinuityCredentialHash,
@@ -394,7 +394,7 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 		require.NoError(t, err)
 		require.True(t, second.ConsistentWith(fixture.examID, fixture.sitting.ID, first.Revision.ID, first.Sitting.Sitting.Revision), "Apply returned a result inconsistent with its request")
 
-		candidateAccess := store.CandidateAttemptAccess{
+		candidateAccess := store.CandidateAttemptProof{
 			AttemptID: connected.Attempt.ID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
 			DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint,
 			ConnectionID: connected.Connection.ID, ContinuityCredentialHash: focusAccess.ContinuityCredentialHash,

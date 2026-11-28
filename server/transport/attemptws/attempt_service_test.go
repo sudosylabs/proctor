@@ -231,7 +231,7 @@ func (s *attemptStore) Connect(_ context.Context, input *store.ExamAttemptConnec
 	return result, nil
 }
 
-func (s *attemptStore) GetCandidatePresentation(context.Context, store.CandidateAttemptAccess) (*store.CandidateExamPresentation, error) {
+func (s *attemptStore) GetCandidatePresentation(context.Context, store.CandidateAttemptProof) (*store.CandidateExamPresentation, error) {
 	return &store.CandidateExamPresentation{RuntimeCapabilities: *s.runtimeCapabilities}, nil
 }
 
@@ -391,7 +391,7 @@ type attemptDeliveryBudget struct {
 	s *attemptStore
 }
 
-func (a attemptDeliveryBudget) ResolveLiveDeliveryTarget(_ context.Context, access store.CandidateAttemptAccess) (*store.DeliveryOwnerTarget, error) {
+func (a attemptDeliveryBudget) ResolveLiveDeliveryTarget(_ context.Context, access store.CandidateAttemptProof) (*store.DeliveryOwnerTarget, error) {
 	if _, err := a.s.attempt(access.CandidateUserID, access.SessionID, access.ConnectionID); err != nil {
 		return nil, err
 	}

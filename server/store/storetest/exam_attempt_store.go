@@ -192,7 +192,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	require.NotEqual(t, nextSettingsRevision, replayed.Configuration.UserSettingsRevision, "replay regenerated frozen configuration from newer User Settings")
 	testExamAttemptParticipationRenewal(t, ctx, ss, fixture, connected, credentialHash)
 
-	access := store.CandidateAttemptAccess{AttemptID: input.AttemptID, CandidateUserID: fixture.candidate.ID,
+	access := store.CandidateAttemptProof{AttemptID: input.AttemptID, CandidateUserID: fixture.candidate.ID,
 		SessionID: fixture.session.ID, DesktopRegistrationID: fixture.session.DesktopRegistrationID,
 		DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, ConnectionID: input.ConnectionID, ContinuityCredentialHash: credentialHash}
 	presentation, err := ss.ExamAttempt().GetCandidatePresentation(ctx, access)
@@ -515,7 +515,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	t.Run("ResolveCandidateResource returns the requested Resource", func(t *testing.T) {
 		resourceFixture := newExamAttemptFixtureWithResource(t, ctx, ss)
 		resourceConnected, resourceFocus := connectFocusLossFixture(t, ctx, ss, resourceFixture, "attempt-resource-connect")
-		resourceAccess := store.CandidateAttemptAccess{AttemptID: resourceConnected.Attempt.ID, CandidateUserID: resourceFixture.candidate.ID,
+		resourceAccess := store.CandidateAttemptProof{AttemptID: resourceConnected.Attempt.ID, CandidateUserID: resourceFixture.candidate.ID,
 			SessionID: resourceFixture.session.ID, DesktopRegistrationID: resourceFixture.session.DesktopRegistrationID,
 			DPoPKeyThumbprint: resourceFixture.session.DPoPKeyThumbprint, ConnectionID: resourceConnected.Connection.ID,
 			ContinuityCredentialHash: resourceFocus.ContinuityCredentialHash}
@@ -1006,7 +1006,7 @@ func testExamAttemptParticipationExpiry(t *testing.T, ctx context.Context, ss st
 	for _, candidate := range due {
 		require.NotEqual(t, connected.Participation.ID, candidate.ParticipationID, "expired Participation remained due: %#v", due)
 	}
-	access := store.CandidateAttemptAccess{AttemptID: connected.Attempt.ID, CandidateUserID: candidate.ID, SessionID: session.ID,
+	access := store.CandidateAttemptProof{AttemptID: connected.Attempt.ID, CandidateUserID: candidate.ID, SessionID: session.ID,
 		DesktopRegistrationID: session.DesktopRegistrationID, DPoPKeyThumbprint: session.DPoPKeyThumbprint,
 		ConnectionID: connected.Connection.ID, ContinuityCredentialHash: credentialHash}
 	_, err = ss.ExamAttempt().GetCandidatePresentation(ctx, access)

@@ -38,7 +38,7 @@ type Content interface {
 
 // StarterStore selects admitted starter files for an authorized candidate.
 type StarterStore interface {
-	ListCandidateStarterWorkspace(context.Context, store.CandidateAttemptAccess, int) ([]store.CandidateStarterWorkspaceFile, error)
+	ListCandidateStarterWorkspace(context.Context, store.CandidateAttemptProof, int) ([]store.CandidateStarterWorkspaceFile, error)
 }
 
 // Dependencies are the required adapters and ID sources. Observers are optional.

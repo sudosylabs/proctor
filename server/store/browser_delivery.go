@@ -43,7 +43,7 @@ const (
 type BrowserActivitySourceStart struct {
 	AuditEventID     model.AuditEventID
 	AuditAt          time.Time
-	Access           CandidateAttemptAccess
+	Access           CandidateAttemptProof
 	ParticipationID  model.AttemptParticipationID
 	Generation       int64
 	SourceSessionID  model.BrowserSourceSessionID
@@ -81,7 +81,7 @@ func (v *BrowserSourceRefusal) Unwrap() error {
 }
 
 type BrowserDeliveryAccess struct {
-	Access          CandidateAttemptAccess
+	Access          CandidateAttemptProof
 	SourceSessionID model.BrowserSourceSessionID
 	ParticipationID model.AttemptParticipationID
 }
@@ -91,7 +91,7 @@ type BrowserActivityAppend struct {
 	AuditAt          time.Time
 	PolicyRevisionID model.ExamRevisionID
 	PolicyDigest     string
-	Access           CandidateAttemptAccess
+	Access           CandidateAttemptProof
 	ParticipationID  model.AttemptParticipationID
 	Generation       int64
 	SourceSessionID  model.BrowserSourceSessionID

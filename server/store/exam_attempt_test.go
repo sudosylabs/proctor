@@ -116,7 +116,7 @@ func TestExamAttemptReallowContractIsRevisionFencedAndPrivateReasonSafe(t *testi
 func TestCandidateAttemptSelectorsBindTheAuthenticatedSession(t *testing.T) {
 	t.Parallel()
 	sessionID := model.NewSessionID()
-	access := CandidateAttemptAccess{AttemptID: model.NewExamAttemptID(), CandidateUserID: model.NewUserID(),
+	access := CandidateAttemptProof{AttemptID: model.NewExamAttemptID(), CandidateUserID: model.NewUserID(),
 		SessionID: sessionID, ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: model.HashToken(model.NewCredentialToken())}
 	closure := ExamAttemptConnectionClose{ConnectionID: access.ConnectionID, CandidateUserID: access.CandidateUserID, SessionID: sessionID}
 	require.Equal(t, sessionID, access.SessionID, "session-bound selectors = %#v / %#v", access, closure)

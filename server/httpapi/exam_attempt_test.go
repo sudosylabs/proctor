@@ -40,7 +40,7 @@ func TestCandidateExamPresentationRequiresBoundHeadersAndNeverEchoesSecrets(t *t
 	httpAPI.ServeHTTP(response, request)
 	require.Equal(t, http.StatusOK, response.Code, "status/cache = %d/%q: %s", response.Code, response.Header().Get("Cache-Control"), response.Body.String())
 	require.Equal(t, "no-store", response.Header().Get("Cache-Control"), "status/cache = %d/%q: %s", response.Code, response.Header().Get("Cache-Control"), response.Body.String())
-	require.Equal(t, []store.CandidateAttemptAccess{f.candidateAccess()}, f.attemptStore.accesses,
+	require.Equal(t, []store.CandidateAttemptProof{f.candidateAccess()}, f.attemptStore.accesses,
 		"the Store proves the Attempt, Connection and only the credential's hash")
 	require.NotContains(t, response.Body.String(), f.credential)
 	require.NotContains(t, response.Body.String(), "credential")

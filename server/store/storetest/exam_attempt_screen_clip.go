@@ -136,7 +136,7 @@ func connectScreenClipAttempt(
 	ss store.Store,
 	fixture examAttemptFixture,
 	key string,
-) (*store.ExamAttemptConnectResult, store.CandidateAttemptAccess) {
+) (*store.ExamAttemptConnectResult, store.CandidateAttemptProof) {
 	t.Helper()
 	credential := model.HashToken(model.NewCredentialToken())
 	input := &store.ExamAttemptConnect{
@@ -151,7 +151,7 @@ func connectScreenClipAttempt(
 	connected, err := ss.ExamAttempt().Connect(ctx, input,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "clip-connect-"+key, "clip-connect-"+key))
 	require.NoError(t, err)
-	return connected, store.CandidateAttemptAccess{
+	return connected, store.CandidateAttemptProof{
 		AttemptID: connected.Attempt.ID, ConnectionID: input.ConnectionID, ContinuityCredentialHash: credential,
 		CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
 		DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint,
@@ -178,7 +178,7 @@ func screenClipRequest(
 // testScreenClipUpload verifies a taken clip's upload: declared once,
 // bounded by the attempt's byte limit, chunk by chunk against the declared
 // hashes, and ready only once whole.
-func testScreenClipUpload(t *testing.T, ctx context.Context, ss store.Store, access store.CandidateAttemptAccess, clipID model.ScreenClipID) {
+func testScreenClipUpload(t *testing.T, ctx context.Context, ss store.Store, access store.CandidateAttemptProof, clipID model.ScreenClipID) {
 	t.Helper()
 	tooLarge := &model.ScreenClipUpload{MediaType: "video/mp4", SizeBytes: model.ScreenClipMaxBytes}
 	for range tooLarge.ChunkCount() {
@@ -276,7 +276,7 @@ func testIncidentScreenClip(t *testing.T, ctx context.Context, ss store.Store) {
 	connected, err := ss.ExamAttempt().Connect(ctx, input,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "incident-connect", "incident-connect"))
 	require.NoError(t, err)
-	access := store.CandidateAttemptAccess{
+	access := store.CandidateAttemptProof{
 		AttemptID: connected.Attempt.ID, ConnectionID: input.ConnectionID, ContinuityCredentialHash: credential,
 		CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
 		DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint,

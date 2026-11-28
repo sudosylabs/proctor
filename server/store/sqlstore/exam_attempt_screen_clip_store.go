@@ -375,7 +375,7 @@ func insertScreenClip(ctx context.Context, tx *sqlxTxWrapper, clip *model.Screen
 // ListPendingScreenClips returns the requests the live Desktop has not taken.
 func (s *SQLExamAttemptStore) ListPendingScreenClips(
 	ctx context.Context,
-	access store.CandidateAttemptAccess,
+	access store.CandidateAttemptProof,
 ) ([]store.ExamAttemptScreenClipView, error) {
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "list pending screen clips", func(
 		ctx context.Context,
@@ -443,7 +443,7 @@ func (s *SQLExamAttemptStore) DeliverScreenClip(
 func lockLiveScreenClip(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
-	access store.CandidateAttemptAccess,
+	access store.CandidateAttemptProof,
 	clipID model.ScreenClipID,
 ) (*model.ScreenClip, model.AttemptParticipationID, error) {
 	if access.ConnectionID == "" && access.ContinuityCredentialHash == "" {
@@ -486,7 +486,7 @@ func lockLiveScreenClip(
 func lockClosedScreenClip(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
-	access store.CandidateAttemptAccess,
+	access store.CandidateAttemptProof,
 	clipID model.ScreenClipID,
 ) (*model.ScreenClip, model.AttemptParticipationID, error) {
 	var owner struct {
@@ -658,7 +658,7 @@ func (s *SQLExamAttemptStore) BeginScreenClipUpload(
 // GetScreenClipUpload returns a clip and the chunks of it that arrived.
 func (s *SQLExamAttemptStore) GetScreenClipUpload(
 	ctx context.Context,
-	access store.CandidateAttemptAccess,
+	access store.CandidateAttemptProof,
 	clipID model.ScreenClipID,
 ) (*store.ExamAttemptScreenClipUploadStatus, error) {
 	if !clipID.IsValid() {

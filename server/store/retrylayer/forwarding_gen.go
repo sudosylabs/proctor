@@ -1462,7 +1462,7 @@ func (s *examSittingStore) ListCorrections(ctx context.Context, arg1 model.ExamS
 	})
 }
 
-func (s *examAttemptStore) ListCandidateStarterWorkspace(ctx context.Context, arg1 store.CandidateAttemptAccess, arg2 int) ([]store.CandidateStarterWorkspaceFile, error) {
+func (s *examAttemptStore) ListCandidateStarterWorkspace(ctx context.Context, arg1 store.CandidateAttemptProof, arg2 int) ([]store.CandidateStarterWorkspaceFile, error) {
 	return retryCall1(ctx, s.layer, func() ([]store.CandidateStarterWorkspaceFile, error) {
 		return s.ExamAttemptStore.ListCandidateStarterWorkspace(ctx, arg1, arg2)
 	})
@@ -1543,19 +1543,19 @@ func (s *examAttemptStore) ListManagerEnds(ctx context.Context, arg1 model.ExamS
 	})
 }
 
-func (s *examAttemptStore) GetCandidatePresentation(ctx context.Context, arg1 store.CandidateAttemptAccess) (*store.CandidateExamPresentation, error) {
+func (s *examAttemptStore) GetCandidatePresentation(ctx context.Context, arg1 store.CandidateAttemptProof) (*store.CandidateExamPresentation, error) {
 	return retryCall1(ctx, s.layer, func() (*store.CandidateExamPresentation, error) {
 		return s.ExamAttemptStore.GetCandidatePresentation(ctx, arg1)
 	})
 }
 
-func (s *examAttemptStore) ResolveCandidateAccess(ctx context.Context, arg1 store.CandidateAttemptAccess) (*store.CandidateAttemptAccessTarget, error) {
+func (s *examAttemptStore) ResolveCandidateAccess(ctx context.Context, arg1 store.CandidateAttemptProof) (*store.CandidateAttemptAccessTarget, error) {
 	return retryCall1(ctx, s.layer, func() (*store.CandidateAttemptAccessTarget, error) {
 		return s.ExamAttemptStore.ResolveCandidateAccess(ctx, arg1)
 	})
 }
 
-func (s *examAttemptStore) ResolveCandidateResource(ctx context.Context, arg1 store.CandidateAttemptAccess, arg2 model.ExamResourceID) (*store.CandidateResourceContent, error) {
+func (s *examAttemptStore) ResolveCandidateResource(ctx context.Context, arg1 store.CandidateAttemptProof, arg2 model.ExamResourceID) (*store.CandidateResourceContent, error) {
 	return retryCall1(ctx, s.layer, func() (*store.CandidateResourceContent, error) {
 		return s.ExamAttemptStore.ResolveCandidateResource(ctx, arg1, arg2)
 	})

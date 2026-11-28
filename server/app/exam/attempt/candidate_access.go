@@ -27,7 +27,7 @@ type WorkspaceMutationAccess = attemptaccess.WorkspaceMutationAccess
 // CandidateConnectionAccess retains the verified connection identity and a credential digest
 // so an admitted socket can recheck participation without retaining the Desktop credential.
 type CandidateConnectionAccess struct {
-	selector store.CandidateAttemptAccess
+	selector store.CandidateAttemptProof
 }
 
 // VerifiedCandidateAccess is what VerifyCandidateAttemptAccess proved. It
@@ -85,21 +85,21 @@ func (s *Service) RecheckCandidateConnection(ctx context.Context, connection Can
 // continue without the attempt credential and connection once the
 // participation that took the clip has closed. The store decides whether it
 // may; omitting both never grants that by itself.
-func screenClipUploadSelector(inv invocation.Invocation, candidateAccess CandidateAccess) (store.CandidateAttemptAccess, error) {
+func screenClipUploadSelector(inv invocation.Invocation, candidateAccess CandidateAccess) (store.CandidateAttemptProof, error) {
 	if candidateAccess.ConnectionID != "" || candidateAccess.ContinuityCredential != "" {
 		return attemptaccess.Candidate(inv, candidateAccess)
 	}
 	principal := inv.Principal()
 	if principal.Validate() != nil || principal.CredentialType != model.CredentialSessionAccess {
-		return store.CandidateAttemptAccess{}, apperror.New("authentication.token_invalid")
+		return store.CandidateAttemptProof{}, apperror.New("authentication.token_invalid")
 	}
 	if !principal.HasRegisteredDesktopKey() {
-		return store.CandidateAttemptAccess{}, apperror.New("exam.attempt.registered_desktop_required")
+		return store.CandidateAttemptProof{}, apperror.New("exam.attempt.registered_desktop_required")
 	}
 	if !candidateAccess.AttemptID.IsValid() {
-		return store.CandidateAttemptAccess{}, apperror.Invalid("exam.attempt.invalid", "candidate_access")
+		return store.CandidateAttemptProof{}, apperror.Invalid("exam.attempt.invalid", "candidate_access")
 	}
-	return store.CandidateAttemptAccess{
+	return store.CandidateAttemptProof{
 		AttemptID: candidateAccess.AttemptID, CandidateUserID: principal.UserID, SessionID: principal.SessionID,
 		DesktopRegistrationID: principal.DesktopRegistrationID, DPoPKeyThumbprint: principal.DPoPKeyThumbprint,
 	}, nil

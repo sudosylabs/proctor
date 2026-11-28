@@ -19,7 +19,7 @@ import (
 // historical one needs the closed owner and a current session of its key.
 // The server, never the client, decides which applies.
 type NativeDeliveryAccess struct {
-	Access          CandidateAttemptAccess
+	Access          CandidateAttemptProof
 	StreamID        string
 	ParticipationID model.AttemptParticipationID
 	Generation      int64

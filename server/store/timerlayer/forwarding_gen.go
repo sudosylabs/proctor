@@ -1663,7 +1663,7 @@ func (s *timedExamSittingStore) ReconcileMail(arg0 context.Context, arg1 *store.
 	})
 }
 
-func (s *timedExamAttemptStore) ListCandidateStarterWorkspace(arg0 context.Context, arg1 store.CandidateAttemptAccess, arg2 int) ([]store.CandidateStarterWorkspaceFile, error) {
+func (s *timedExamAttemptStore) ListCandidateStarterWorkspace(arg0 context.Context, arg1 store.CandidateAttemptProof, arg2 int) ([]store.CandidateStarterWorkspaceFile, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodListCandidateStarterWorkspace), func(callCtx context.Context) ([]store.CandidateStarterWorkspaceFile, error) {
 		return s.next.ListCandidateStarterWorkspace(callCtx, arg1, arg2)
 	})
@@ -1729,7 +1729,7 @@ func (s *timedExamAttemptStore) RequestScreenClip(arg0 context.Context, arg1 *st
 	})
 }
 
-func (s *timedExamAttemptStore) ListPendingScreenClips(arg0 context.Context, arg1 store.CandidateAttemptAccess) ([]store.ExamAttemptScreenClipView, error) {
+func (s *timedExamAttemptStore) ListPendingScreenClips(arg0 context.Context, arg1 store.CandidateAttemptProof) ([]store.ExamAttemptScreenClipView, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodListPendingScreenClips), func(callCtx context.Context) ([]store.ExamAttemptScreenClipView, error) {
 		return s.next.ListPendingScreenClips(callCtx, arg1)
 	})
@@ -1747,7 +1747,7 @@ func (s *timedExamAttemptStore) BeginScreenClipUpload(arg0 context.Context, arg1
 	})
 }
 
-func (s *timedExamAttemptStore) GetScreenClipUpload(arg0 context.Context, arg1 store.CandidateAttemptAccess, arg2 model.ScreenClipID) (*store.ExamAttemptScreenClipUploadStatus, error) {
+func (s *timedExamAttemptStore) GetScreenClipUpload(arg0 context.Context, arg1 store.CandidateAttemptProof, arg2 model.ScreenClipID) (*store.ExamAttemptScreenClipUploadStatus, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodGetScreenClipUpload), func(callCtx context.Context) (*store.ExamAttemptScreenClipUploadStatus, error) {
 		return s.next.GetScreenClipUpload(callCtx, arg1, arg2)
 	})
@@ -1837,19 +1837,19 @@ func (s *timedExamAttemptStore) ListCandidateActivity(arg0 context.Context, arg1
 	})
 }
 
-func (s *timedExamAttemptStore) GetCandidatePresentation(arg0 context.Context, arg1 store.CandidateAttemptAccess) (*store.CandidateExamPresentation, error) {
+func (s *timedExamAttemptStore) GetCandidatePresentation(arg0 context.Context, arg1 store.CandidateAttemptProof) (*store.CandidateExamPresentation, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodGetCandidatePresentation), func(callCtx context.Context) (*store.CandidateExamPresentation, error) {
 		return s.next.GetCandidatePresentation(callCtx, arg1)
 	})
 }
 
-func (s *timedExamAttemptStore) ResolveCandidateAccess(arg0 context.Context, arg1 store.CandidateAttemptAccess) (*store.CandidateAttemptAccessTarget, error) {
+func (s *timedExamAttemptStore) ResolveCandidateAccess(arg0 context.Context, arg1 store.CandidateAttemptProof) (*store.CandidateAttemptAccessTarget, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodResolveCandidateAccess), func(callCtx context.Context) (*store.CandidateAttemptAccessTarget, error) {
 		return s.next.ResolveCandidateAccess(callCtx, arg1)
 	})
 }
 
-func (s *timedExamAttemptStore) ResolveCandidateResource(arg0 context.Context, arg1 store.CandidateAttemptAccess, arg2 model.ExamResourceID) (*store.CandidateResourceContent, error) {
+func (s *timedExamAttemptStore) ResolveCandidateResource(arg0 context.Context, arg1 store.CandidateAttemptProof, arg2 model.ExamResourceID) (*store.CandidateResourceContent, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodResolveCandidateResource), func(callCtx context.Context) (*store.CandidateResourceContent, error) {
 		return s.next.ResolveCandidateResource(callCtx, arg1, arg2)
 	})
@@ -2017,7 +2017,7 @@ func (s *timedBrowserDeliveryStore) UpdateBrowserDeliverySummary(arg0 context.Co
 	})
 }
 
-func (s *timedDeliveryBudgetStore) ResolveLiveDeliveryTarget(arg0 context.Context, arg1 store.CandidateAttemptAccess) (*store.DeliveryOwnerTarget, error) {
+func (s *timedDeliveryBudgetStore) ResolveLiveDeliveryTarget(arg0 context.Context, arg1 store.CandidateAttemptProof) (*store.DeliveryOwnerTarget, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateDeliveryBudget, methodResolveLiveDeliveryTarget), func(callCtx context.Context) (*store.DeliveryOwnerTarget, error) {
 		return s.next.ResolveLiveDeliveryTarget(callCtx, arg1)
 	})

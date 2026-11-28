@@ -19,11 +19,11 @@ import (
 var ErrDeliveryAdmissionFull = errors.New("delivery admission capacity unavailable")
 
 type DeliveryBudgetAccess struct {
-	Access          CandidateAttemptAccess
+	Access          CandidateAttemptProof
 	ParticipationID model.AttemptParticipationID
 }
 type DeliveryDetailsStop struct {
-	Access       CandidateAttemptAccess
+	Access       CandidateAttemptProof
 	Request      model.StopDeliveryDetails
 	AuditEventID model.AuditEventID
 	AuditAt      time.Time
@@ -44,7 +44,7 @@ type DeliveryOwnerTarget struct {
 type DeliveryBudgetStore interface {
 	// ResolveLiveDeliveryTarget returns the owners of the candidate's live
 	// attempt.
-	ResolveLiveDeliveryTarget(context.Context, CandidateAttemptAccess) (*DeliveryOwnerTarget, error)
+	ResolveLiveDeliveryTarget(context.Context, CandidateAttemptProof) (*DeliveryOwnerTarget, error)
 	DeliveryBudget(context.Context, DeliveryBudgetAccess) (*model.DeliveryBudgetSnapshot, error)
 	StopDeliveryDetails(context.Context, *DeliveryDetailsStop, *CommandIdempotency) (*model.StopDeliveryDetailsResult, error)
 	// ListExpiredDeliveries returns up to limit (1..200) sources past their

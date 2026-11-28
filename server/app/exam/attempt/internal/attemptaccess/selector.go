@@ -25,16 +25,16 @@ type CandidateAccess struct {
 }
 
 // Candidate selects the Desktop connection behind a candidate request.
-func Candidate(inv invocation.Invocation, candidateAccess CandidateAccess) (store.CandidateAttemptAccess, error) {
+func Candidate(inv invocation.Invocation, candidateAccess CandidateAccess) (store.CandidateAttemptProof, error) {
 	principal := inv.Principal()
 	if principal.Validate() != nil || principal.CredentialType != model.CredentialSessionAccess {
-		return store.CandidateAttemptAccess{}, apperror.New("authentication.token_invalid")
+		return store.CandidateAttemptProof{}, apperror.New("authentication.token_invalid")
 	}
 	if !principal.HasRegisteredDesktopKey() {
-		return store.CandidateAttemptAccess{}, apperror.New("exam.attempt.registered_desktop_required")
+		return store.CandidateAttemptProof{}, apperror.New("exam.attempt.registered_desktop_required")
 	}
 	if !candidateAccess.AttemptID.IsValid() || !candidateAccess.ConnectionID.IsValid() || !model.IsValidCredentialToken(candidateAccess.ContinuityCredential) {
-		return store.CandidateAttemptAccess{}, apperror.Invalid("exam.attempt.invalid", "candidate_access")
+		return store.CandidateAttemptProof{}, apperror.Invalid("exam.attempt.invalid", "candidate_access")
 	}
 
 	return Connection(principal, candidateAccess.AttemptID, candidateAccess.ConnectionID,
@@ -47,8 +47,8 @@ func Connection(
 	attemptID model.ExamAttemptID,
 	connectionID model.AttemptConnectionID,
 	digest string,
-) store.CandidateAttemptAccess {
-	return store.CandidateAttemptAccess{
+) store.CandidateAttemptProof {
+	return store.CandidateAttemptProof{
 		AttemptID:                attemptID,
 		CandidateUserID:          principal.UserID,
 		SessionID:                principal.SessionID,

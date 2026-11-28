@@ -26,8 +26,13 @@ type CandidateAttemptProof struct {
 
 // Valid reports whether this proof names an exact participation generation.
 func (p CandidateAttemptProof) Valid() bool {
+	return p.ValidConnection() && p.ParticipationID.IsValid() && p.Generation > 0
+}
+
+// ValidConnection checks the connection proof without a generation. Read
+// calls can resolve the active participation through their connection.
+func (p CandidateAttemptProof) ValidConnection() bool {
 	return p.AttemptID.IsValid() && p.CandidateUserID.IsValid() && p.SessionID.IsValid() &&
 		p.DesktopRegistrationID.IsValid() && model.IsValidDPoPKeyThumbprint(p.DPoPKeyThumbprint) &&
-		p.ConnectionID.IsValid() && p.ParticipationID.IsValid() && p.Generation > 0 &&
-		model.IsValidTokenHash(p.ContinuityCredentialHash)
+		p.ConnectionID.IsValid() && model.IsValidTokenHash(p.ContinuityCredentialHash)
 }

@@ -265,7 +265,7 @@ func checkAttemptWorkspaceMutationAccess(
 		attemptID.String(),
 		row.SittingID,
 		row.AdmissionRevisionID,
-		row.CurrentRevisionID,
+		row.RevisionID,
 		model.CandidateCapabilityWorkspace,
 	)
 	if err != nil {
@@ -299,7 +299,7 @@ func lockAttemptWorkspaceReadGuard(
 	access store.ExamAttemptWorkspaceReadAccess,
 ) error {
 	switch access := access.(type) {
-	case store.CandidateAttemptAccess:
+	case store.CandidateAttemptProof:
 		_, err := lockCandidateGuard(ctx, tx, access)
 		return err
 	case store.ExamAttemptWorkspaceEnvironmentAccess:

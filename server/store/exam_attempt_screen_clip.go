@@ -91,14 +91,14 @@ func NewExamAttemptScreenClipView(clip *model.ScreenClip) ExamAttemptScreenClipV
 // ExamAttemptScreenClipDelivery is the candidate's Desktop taking one request
 // through its live connection.
 type ExamAttemptScreenClipDelivery struct {
-	Access CandidateAttemptAccess
+	Access CandidateAttemptProof
 	ClipID model.ScreenClipID
 }
 
 // ExamAttemptScreenClipUploadBegin is Desktop declaring the clip it is about
 // to upload, through its live connection.
 type ExamAttemptScreenClipUploadBegin struct {
-	Access CandidateAttemptAccess
+	Access CandidateAttemptProof
 	ClipID model.ScreenClipID
 	Upload *model.ScreenClipUpload
 }
@@ -106,7 +106,7 @@ type ExamAttemptScreenClipUploadBegin struct {
 // ExamAttemptScreenClipChunk is one chunk whose bytes are stored and match
 // the hash the clip declared for it.
 type ExamAttemptScreenClipChunk struct {
-	Access    CandidateAttemptAccess
+	Access    CandidateAttemptProof
 	ClipID    model.ScreenClipID
 	Index     int
 	SHA256    string
@@ -123,7 +123,7 @@ type ExamAttemptScreenClipUploadStatus struct {
 // ExamAttemptScreenClipCompletion finishes an upload with the installation's
 // signature over the clip's content digest.
 type ExamAttemptScreenClipCompletion struct {
-	Access        CandidateAttemptAccess
+	Access        CandidateAttemptProof
 	ClipID        model.ScreenClipID
 	ContentDigest string
 	Signature     string

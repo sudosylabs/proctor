@@ -57,7 +57,7 @@ type ExamAttemptWorkspaceWriteAccess interface {
 }
 
 // ExamAttemptWorkspaceReadAccess names who reads the live workspace: the
-// candidate's Desktop (CandidateAttemptAccess) or the owner of the attempt's
+// candidate's Desktop (CandidateAttemptProof) or the owner of the attempt's
 // execution environment (ExamAttemptWorkspaceEnvironmentAccess).
 type ExamAttemptWorkspaceReadAccess interface {
 	WorkspaceAttemptID() model.ExamAttemptID
@@ -124,9 +124,9 @@ func (ExamAttemptWorkspaceEnvironmentAccess) examAttemptWorkspaceWriteAccess() {
 
 func (ExamAttemptWorkspaceEnvironmentAccess) examAttemptWorkspaceReadAccess() {}
 
-func (a CandidateAttemptAccess) WorkspaceAttemptID() model.ExamAttemptID { return a.AttemptID }
+func (a CandidateAttemptProof) WorkspaceAttemptID() model.ExamAttemptID { return a.AttemptID }
 
-func (CandidateAttemptAccess) examAttemptWorkspaceReadAccess() {}
+func (CandidateAttemptProof) examAttemptWorkspaceReadAccess() {}
 
 // ExamAttemptWorkspaceMutationTarget is the preflight projection used to begin
 // the class-scoped audit attempt and address post-commit effects. It carries

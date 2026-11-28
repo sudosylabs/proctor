@@ -185,8 +185,8 @@ func (f *attemptFixture) managerRequest(t *testing.T, method, path string, body 
 // candidateAccess is the selector the candidate's requests prove at the
 // Store: their Session and Desktop key, the Connection, and only the hash of
 // the continuity credential.
-func (f *attemptFixture) candidateAccess() store.CandidateAttemptAccess {
-	return store.CandidateAttemptAccess{AttemptID: f.attempt.ID, CandidateUserID: f.candidate.UserID,
+func (f *attemptFixture) candidateAccess() store.CandidateAttemptProof {
+	return store.CandidateAttemptProof{AttemptID: f.attempt.ID, CandidateUserID: f.candidate.UserID,
 		SessionID: f.candidate.SessionID, DesktopRegistrationID: f.candidate.DesktopRegistrationID,
 		DPoPKeyThumbprint: f.candidate.DPoPKeyThumbprint, ConnectionID: f.connection.ID,
 		ContinuityCredentialHash: model.HashToken(f.credential)}
@@ -220,7 +220,7 @@ func (f *attemptFixture) candidatePath(suffix string) string {
 
 // admits reports whether access is the candidate's live Attempt access, as
 // the Store proves it.
-func (f *attemptFixture) admits(access store.CandidateAttemptAccess) error {
+func (f *attemptFixture) admits(access store.CandidateAttemptProof) error {
 	if access != f.candidateAccess() {
 		return store.NewErrNotFound("exam_attempt", access.AttemptID.String())
 	}
@@ -257,7 +257,7 @@ type attemptLedger struct {
 	activity      []store.CandidateExamActivityItem
 	activityLists []store.CandidateExamActivityListOptions
 
-	accesses         []store.CandidateAttemptAccess
+	accesses         []store.CandidateAttemptProof
 	gets             []attemptRead
 	lists            []store.ExamAttemptManagerListOptions
 	acknowledgements []*store.ExamAttemptCorrectionAcknowledgement
@@ -295,12 +295,12 @@ func (s *attemptLedger) lastCommand(t *testing.T) *store.CommandIdempotency {
 	return s.commands[len(s.commands)-1]
 }
 
-func (s *attemptLedger) prove(access store.CandidateAttemptAccess) error {
+func (s *attemptLedger) prove(access store.CandidateAttemptProof) error {
 	s.accesses = append(s.accesses, access)
 	return s.f.admits(access)
 }
 
-func (s *attemptLedger) GetCandidatePresentation(_ context.Context, access store.CandidateAttemptAccess) (*store.CandidateExamPresentation, error) {
+func (s *attemptLedger) GetCandidatePresentation(_ context.Context, access store.CandidateAttemptProof) (*store.CandidateExamPresentation, error) {
 	if err := s.prove(access); err != nil {
 		return nil, err
 	}
@@ -308,7 +308,7 @@ func (s *attemptLedger) GetCandidatePresentation(_ context.Context, access store
 	return &presentation, nil
 }
 
-func (s *attemptLedger) ResolveCandidateAccess(_ context.Context, access store.CandidateAttemptAccess) (*store.CandidateAttemptAccessTarget, error) {
+func (s *attemptLedger) ResolveCandidateAccess(_ context.Context, access store.CandidateAttemptProof) (*store.CandidateAttemptAccessTarget, error) {
 	if err := s.prove(access); err != nil {
 		return nil, err
 	}
@@ -316,7 +316,7 @@ func (s *attemptLedger) ResolveCandidateAccess(_ context.Context, access store.C
 		CandidateUserID: s.f.candidate.UserID, ParticipationID: s.f.participation.ID, Generation: s.f.participation.Generation}, nil
 }
 
-func (s *attemptLedger) ResolveCandidateResource(_ context.Context, access store.CandidateAttemptAccess, id model.ExamResourceID) (*store.CandidateResourceContent, error) {
+func (s *attemptLedger) ResolveCandidateResource(_ context.Context, access store.CandidateAttemptProof, id model.ExamResourceID) (*store.CandidateResourceContent, error) {
 	if err := s.prove(access); err != nil {
 		return nil, err
 	}
@@ -463,7 +463,7 @@ func (s *attemptLedger) deliverClip(state model.ScreenClipState, upload *model.S
 	return s.clip.ID
 }
 
-func (s *attemptLedger) candidateClip(access store.CandidateAttemptAccess, id model.ScreenClipID) (*store.ExamAttemptScreenClipView, error) {
+func (s *attemptLedger) candidateClip(access store.CandidateAttemptProof, id model.ScreenClipID) (*store.ExamAttemptScreenClipView, error) {
 	if err := s.prove(access); err != nil {
 		return nil, err
 	}
@@ -484,7 +484,7 @@ func (s *attemptLedger) BeginScreenClipUpload(_ context.Context, input *store.Ex
 	return &value, nil
 }
 
-func (s *attemptLedger) GetScreenClipUpload(_ context.Context, access store.CandidateAttemptAccess, id model.ScreenClipID) (*store.ExamAttemptScreenClipUploadStatus, error) {
+func (s *attemptLedger) GetScreenClipUpload(_ context.Context, access store.CandidateAttemptProof, id model.ScreenClipID) (*store.ExamAttemptScreenClipUploadStatus, error) {
 	clip, err := s.candidateClip(access, id)
 	if err != nil {
 		return nil, err
@@ -580,7 +580,7 @@ func (s *attemptWorkspaceLedger) lastBatch(t *testing.T) *store.ExamAttemptWorks
 }
 
 func (s *attemptWorkspaceLedger) readable(access store.ExamAttemptWorkspaceReadAccess) error {
-	candidate, ok := access.(store.CandidateAttemptAccess)
+	candidate, ok := access.(store.CandidateAttemptProof)
 	if !ok {
 		return errors.New("the Workspace was read without the candidate's access")
 	}
@@ -955,7 +955,7 @@ func (s *attemptDeliveryLedger) requests() int {
 
 // sameCandidate reports whether access is the candidate's, with or without
 // the live Connection and credential a historical read leaves out.
-func (s *attemptDeliveryLedger) sameCandidate(access store.CandidateAttemptAccess) error {
+func (s *attemptDeliveryLedger) sameCandidate(access store.CandidateAttemptProof) error {
 	live := s.f.candidateAccess()
 	if access.ConnectionID == "" && access.ContinuityCredentialHash == "" {
 		live.ConnectionID, live.ContinuityCredentialHash = "", ""
@@ -1025,7 +1025,7 @@ func (s *attemptDeliveryLedger) DeliveryBudget(_ context.Context, access store.D
 	return testHTTPDeliveryBudget(access.ParticipationID), nil
 }
 
-func (s *attemptDeliveryLedger) ResolveLiveDeliveryTarget(_ context.Context, access store.CandidateAttemptAccess) (*store.DeliveryOwnerTarget, error) {
+func (s *attemptDeliveryLedger) ResolveLiveDeliveryTarget(_ context.Context, access store.CandidateAttemptProof) (*store.DeliveryOwnerTarget, error) {
 	if err := s.f.admits(access); err != nil {
 		return nil, err
 	}
@@ -1177,6 +1177,6 @@ func candidateTestRuntimeCapabilities(t *testing.T, at time.Time, record *model.
 		Departure: store.CandidateDepartureCapability{Allowed: false, Reason: "attempt_in_progress"}}
 }
 
-func (s *attemptLedger) ListCandidateStarterWorkspace(_ context.Context, access store.CandidateAttemptAccess, _ int) ([]store.CandidateStarterWorkspaceFile, error) {
+func (s *attemptLedger) ListCandidateStarterWorkspace(_ context.Context, access store.CandidateAttemptProof, _ int) ([]store.CandidateStarterWorkspaceFile, error) {
 	return []store.CandidateStarterWorkspaceFile{}, s.prove(access)
 }

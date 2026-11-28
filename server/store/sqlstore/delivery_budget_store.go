@@ -256,7 +256,7 @@ func deliveryBudgetSnapshot(
 // candidate's live attempt, after locking its candidate guard.
 func (s *SQLDeliveryBudgetStore) ResolveLiveDeliveryTarget(
 	ctx context.Context,
-	access store.CandidateAttemptAccess,
+	access store.CandidateAttemptProof,
 ) (*store.DeliveryOwnerTarget, error) {
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "resolve Browser source owner", func(
 		ctx context.Context,
@@ -290,7 +290,7 @@ func (s *SQLDeliveryBudgetStore) DeliveryBudget(
 func (s *SQLDeliveryBudgetStore) lockDeliveryStop(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
-	access store.CandidateAttemptAccess,
+	access store.CandidateAttemptProof,
 ) (store.DeliveryBudgetAccess, error) {
 	var part string
 	if !access.ConnectionID.IsValid() {

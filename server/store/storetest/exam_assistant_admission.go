@@ -93,7 +93,7 @@ func testAssistantAdmissionStore(t *testing.T, ss store.Store, level model.Assis
 			DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, ConnectionID: connect.ConnectionID, ContinuityCredentialHash: connect.ContinuityCredentialHash,
 		}, ConversationID: model.NewAssistantConversationID(), TurnID: model.NewAssistantTurnID(), OwnerToken: model.NewCredentialToken(),
 			Text: "A hint, please.", AuditEventID: audit.ID, AuditAt: audit.CreatedAt}, func() {
-			current, readErr := ss.ExamAttemptWorkspace().List(ctx, store.CandidateWorkspaceListOptions{Access: store.CandidateAttemptAccess{AttemptID: connect.AttemptID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID, DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, ConnectionID: connect.ConnectionID, ContinuityCredentialHash: connect.ContinuityCredentialHash}, ExpectedCursor: -1, Limit: 1})
+			current, readErr := ss.ExamAttemptWorkspace().List(ctx, store.CandidateWorkspaceListOptions{Access: store.CandidateAttemptProof{AttemptID: connect.AttemptID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID, DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, ConnectionID: connect.ConnectionID, ContinuityCredentialHash: connect.ContinuityCredentialHash}, ExpectedCursor: -1, Limit: 1})
 			require.NoError(t, readErr)
 
 			access := store.ExamSubmissionSealAccess{AttemptID: connect.AttemptID, ParticipationID: connect.ParticipationID,

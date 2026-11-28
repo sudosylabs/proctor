@@ -51,14 +51,14 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 	defer cancel()
 	var f examAttemptFixture
 	var connected *store.ExamAttemptConnectResult
-	var access store.CandidateAttemptAccess
+	var access store.CandidateAttemptProof
 	if browserFirst {
 		policy, err := model.NewBrowserPolicy(true, strings.Repeat("r", 64), []model.BrowserPolicyRule{{RuleID: strings.Repeat("r", 64), Origin: "https://example.edu", PathPrefix: "/", HostMatch: model.BrowserPolicyHostExact, AllowRedirects: false, BlockedNavigationOutcome: model.BrowserPolicyBlockedNavigationIntegrityEvidence}})
 		require.NoError(t, err)
 		f = newExamAttemptFixtureWithBrowserPolicy(t, ctx, ss, &policy)
 		admitted, focus := connectFocusLossFixture(t, ctx, ss, f, "browser-retirement")
 		connected = admitted
-		access = store.CandidateAttemptAccess{AttemptID: connected.Attempt.ID, CandidateUserID: f.candidate.ID, SessionID: f.session.ID, DesktopRegistrationID: f.session.DesktopRegistrationID, DPoPKeyThumbprint: f.session.DPoPKeyThumbprint, ConnectionID: connected.Connection.ID, ContinuityCredentialHash: focus.ContinuityCredentialHash}
+		access = store.CandidateAttemptProof{AttemptID: connected.Attempt.ID, CandidateUserID: f.candidate.ID, SessionID: f.session.ID, DesktopRegistrationID: f.session.DesktopRegistrationID, DPoPKeyThumbprint: f.session.DPoPKeyThumbprint, ConnectionID: connected.Connection.ID, ContinuityCredentialHash: focus.ContinuityCredentialHash}
 	} else {
 		f, connected, access = newBrowserActivityFixture(t, ctx, ss, "retirement-privacy")
 	}
@@ -377,7 +377,7 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 
 }
 
-func appendRetirementNativeCondition(t *testing.T, ctx context.Context, ss store.Store, f examAttemptFixture, connected *store.ExamAttemptConnectResult, access store.CandidateAttemptAccess) *store.NativeDeliveryAppend {
+func appendRetirementNativeCondition(t *testing.T, ctx context.Context, ss store.Store, f examAttemptFixture, connected *store.ExamAttemptConnectResult, access store.CandidateAttemptProof) *store.NativeDeliveryAppend {
 	t.Helper()
 	renewal := &store.ExamAttemptParticipationRenewal{AttemptID: access.AttemptID, ParticipationID: connected.Participation.ID, ConnectionID: access.ConnectionID, CandidateUserID: access.CandidateUserID, SessionID: access.SessionID, DesktopRegistrationID: access.DesktopRegistrationID, DPoPKeyThumbprint: access.DPoPKeyThumbprint, ContinuityCredentialHash: access.ContinuityCredentialHash, Generation: connected.Participation.Generation, DesktopCompatibilityPolicyRevision: 1}
 	prepareParticipationSecurityControl(t, ctx, ss, renewal)

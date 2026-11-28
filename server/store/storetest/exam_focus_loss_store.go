@@ -146,7 +146,7 @@ func testExamAttemptFocusLossPolicies(t *testing.T, ctx context.Context, ss stor
 			Window: 10 * time.Second, Outcome: model.IntegrityOutcomeFlagAndSuspend}
 		fixture := newExamAttemptFixtureWithFocusLoss(t, ctx, ss, &policy)
 		connected, access := connectFocusLossFixture(t, ctx, ss, fixture, "focus-disabled")
-		presentation, err := ss.ExamAttempt().GetCandidatePresentation(ctx, store.CandidateAttemptAccess{AttemptID: connected.Attempt.ID,
+		presentation, err := ss.ExamAttempt().GetCandidatePresentation(ctx, store.CandidateAttemptProof{AttemptID: connected.Attempt.ID,
 			CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
 			DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint,
 			ConnectionID:             connected.Connection.ID,
@@ -197,7 +197,7 @@ func testExamAttemptFocusLossPolicies(t *testing.T, ctx context.Context, ss stor
 		fixture := newExamAttemptFixtureWithOptions(t, ctx, ss, &policy, nil, model.ExamCapacityPolicy{}, false,
 			func(native *model.NativeSecurityPolicy) { native.ScreenRecording.Enabled = true })
 		_, access := connectFocusLossFixture(t, ctx, ss, fixture, "focus-recording")
-		candidate := store.CandidateAttemptAccess{
+		candidate := store.CandidateAttemptProof{
 			AttemptID: access.AttemptID, ConnectionID: access.ConnectionID, ContinuityCredentialHash: access.ContinuityCredentialHash,
 			CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
 			DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint,

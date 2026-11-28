@@ -65,7 +65,7 @@ func nativeDeliverySelector(inv invocation.Invocation, query NativeDeliveryQuery
 	}
 
 	return store.NativeDeliveryAccess{
-		Access: store.CandidateAttemptAccess{
+		Access: store.CandidateAttemptProof{
 			AttemptID:                a.AttemptID,
 			ConnectionID:             a.ConnectionID,
 			ContinuityCredentialHash: credentialHash,

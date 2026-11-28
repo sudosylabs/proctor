@@ -47,59 +47,11 @@ func lockDeliveryParticipationOwner(ctx context.Context, tx *sqlxTxWrapper, acce
 		return store.NewErrInvalidInput("browser_activity", "owner", nil)
 	}
 
-	var id string
-	if err := tx.Get(
-		ctx,
-		&id,
-		`SELECT sit.id
-		FROM exam_sittings sit
-		JOIN exam_attempts a ON a.exam_sitting_id = sit.id
-		WHERE a.id = ?
-			AND a.candidate_user_id = ?
-		FOR UPDATE OF sit`,
-		a.AttemptID.String(),
-		a.CandidateUserID.String(),
-	); err != nil {
-		return translateError("browser_activity_source", access.ParticipationID.String(), err)
-	}
-
-	if err := tx.Get(ctx, &id, `SELECT id
-		FROM exam_attempts
-		WHERE id = ?
-		FOR UPDATE`, a.AttemptID.String()); err != nil {
+	if err := lockCandidateDeliveryOwner(ctx, tx, a, "browser_activity_source", access.ParticipationID.String()); err != nil {
 		return err
 	}
 
-	if err := tx.Get(
-		ctx,
-		&id,
-		`SELECT se.id
-		FROM sessions se
-		JOIN users u ON u.id = se.user_id
-		JOIN desktop_registrations dr ON dr.id = se.desktop_registration_id
-			AND dr.user_id = u.id
-		WHERE se.id = ?
-			AND se.user_id = ?
-			AND se.desktop_registration_id = ?
-			AND se.dpop_key_thumbprint = ?
-			AND dr.key_thumbprint = ?
-			AND dr.revoked_at IS NULL
-			AND se.archived_at IS NULL
-			AND se.revoked_at IS NULL
-			AND se.expires_at > clock_timestamp()
-			AND se.idle_expires_at > clock_timestamp()
-			AND u.archived_at IS NULL
-			AND u.disabled_at IS NULL
-		FOR SHARE OF se, u, dr`,
-		a.SessionID.String(),
-		a.CandidateUserID.String(),
-		a.DesktopRegistrationID.String(),
-		a.DPoPKeyThumbprint,
-		a.DPoPKeyThumbprint,
-	); err != nil {
-		return translateError("browser_activity_source", access.ParticipationID.String(), err)
-	}
-
+	var id string
 	if err := tx.Get(
 		ctx,
 		&id,

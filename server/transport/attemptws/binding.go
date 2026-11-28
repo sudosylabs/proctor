@@ -60,7 +60,7 @@ func (b *examAttemptBinding) Pinned() []websocket.Subscription {
 
 func (b *examAttemptBinding) Recheck(ctx context.Context) bool {
 	// A disconnected socket can never transfer candidate authority to a replay.
-	if b.closed.Load() || b.attempts == nil {
+	if b.closed.Load() {
 		return false
 	}
 	current, err := b.attempts.RecheckCandidateConnection(ctx, b.access)
@@ -70,9 +70,6 @@ func (b *examAttemptBinding) Recheck(ctx context.Context) bool {
 
 func (b *examAttemptBinding) Close(ctx context.Context) {
 	b.closed.Store(true)
-	if b.attempts == nil {
-		return
-	}
 	_, err := b.attempts.CloseExamAttemptConnection(ctx, b.inv, attempt.CloseConnectionCommand{
 		AttemptID:    b.attemptID,
 		SittingID:    b.sittingID,

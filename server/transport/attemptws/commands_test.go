@@ -449,7 +449,7 @@ func TestDeliveryErrorHasBoundedPrivateRecoveryAndRetryDelay(t *testing.T) {
 	for _, name := range []string{"valid", "invalid", "unrelated"} {
 		t.Run(name, func(t *testing.T) {
 			at := time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC)
-			runtime := newTestClient(t, nil)
+			runtime := newTestClient(t, newAttemptFixture(t).service)
 			state := &model.DeliveryRecovery{Family: "browser", Budget: model.DeliveryBudgetSnapshot{ParticipationID: model.NewAttemptParticipationID(), Generation: 1, ServerTime: at, Native: model.DeliveryFamilyBudget{Participation: model.NewDeliveryQuotaUsage(true, false), Attempt: model.NewDeliveryQuotaUsage(true, true), PendingByteLimit: model.DeliveryPendingByteLimit}, Browser: model.DeliveryFamilyBudget{Participation: model.NewDeliveryQuotaUsage(false, false), Attempt: model.NewDeliveryQuotaUsage(false, true), PendingByteLimit: model.DeliveryPendingByteLimit}}}
 			code := apperror.Code("exam.delivery.pending_capacity")
 			if name == "invalid" {
@@ -534,9 +534,9 @@ func TestConnectionRuntimeAppendBackpressurePreservesRenewalAndCancelsWorker(t *
 }
 
 func TestControlRateRefusalHasRetryAdviceWithoutClosingBinding(t *testing.T) {
-	runtime := newTestClient(t, nil)
-	binding := (commandSet{}).newBinding(runtime.conn, examAttemptBindingData{sittingID: model.NewExamSittingID()})
-	require.True(t, runtime.conn.Bind(model.NewID(), binding))
+	f := newAttemptFixture(t)
+	runtime := newTestClient(t, f.service)
+	binding := f.admit(runtime, 1)
 	reply := errorReply(runtime.conn, "exam.delivery.control_rate_limited", websocketErrorAttemptRenewalFailed)
 	require.Equal(t, 1, reply.Error.RetryAfterSeconds, "control refusal lost retry advice")
 	require.Nil(t, reply.Error.Details, "control refusal carried delivery recovery")

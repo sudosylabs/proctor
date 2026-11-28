@@ -17,6 +17,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
+	"github.com/sudosylabs/proctor/server/localization"
 	"github.com/sudosylabs/proctor/server/websocket"
 )
 
@@ -149,4 +150,8 @@ func previewSocketFailure(ctx context.Context, socket BinarySocket, err error) w
 		_ = socket.Write(ctx, append([]byte{previewServerError}, "exam.attempt.environment_unavailable"...))
 		return websocket.BinarySocketFailed
 	}
+}
+
+func previewSocketLocalizationDefinition() localization.Definition {
+	return localization.Definition{ID: "websocket.error.exam_attempt.preview_connection_ended", Origin: localizationOrigin}
 }

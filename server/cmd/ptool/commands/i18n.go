@@ -23,6 +23,7 @@ import (
 	"github.com/sudosylabs/proctor/server/cmd/proctor/commands"
 	"github.com/sudosylabs/proctor/server/httpapi"
 	"github.com/sudosylabs/proctor/server/localization"
+	"github.com/sudosylabs/proctor/server/transport/attemptws"
 	"github.com/sudosylabs/proctor/server/websocket"
 )
 
@@ -59,6 +60,7 @@ func localizationDefinitions() ([]localization.Definition, error) {
 		commands.LocalizationDefinitions(),
 		httpapi.LocalizationDefinitions(),
 		websocket.LocalizationDefinitions(),
+		attemptws.LocalizationDefinitions(),
 	)
 }
 

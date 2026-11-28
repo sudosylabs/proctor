@@ -313,3 +313,58 @@ func lockCandidateAttemptMembership(
 
 	return databaseNow, nil
 }
+
+// lockCandidateDeliveryOwner fences delayed uploads. A new registered
+// Session can finish a retained delivery after its connection ends, so the
+// delivery Store must separately prove it owns the retained source. Lock
+// sitting, then attempt, then share-lock the Session, User and registration.
+func lockCandidateDeliveryOwner(
+	ctx context.Context, tx *sqlxTxWrapper, a store.CandidateAttemptProof, resource, resourceID string,
+) error {
+	var attemptID string
+	if err := tx.Get(
+		ctx,
+		&attemptID,
+		`SELECT sit.id
+		FROM exam_sittings sit
+		JOIN exam_attempts a ON a.exam_sitting_id = sit.id
+		WHERE a.id = ?
+			AND a.candidate_user_id = ?
+		FOR UPDATE OF sit`,
+		a.AttemptID.String(),
+		a.CandidateUserID.String(),
+	); err != nil {
+		return translateError(resource, resourceID, err)
+	}
+
+	if err := tx.Get(ctx, &attemptID, `SELECT id
+		FROM exam_attempts
+		WHERE id = ?
+		FOR UPDATE`, a.AttemptID.String()); err != nil {
+		return err
+	}
+
+	var sessionID string
+	if err := tx.Get(
+		ctx,
+		&sessionID,
+		`SELECT se.id
+		FROM sessions se
+		JOIN users u ON u.id = se.user_id`+candidateAttemptDesktopJoin+`
+		WHERE se.id = ?
+			AND se.user_id = ?
+			AND se.archived_at IS NULL
+			AND se.revoked_at IS NULL
+			AND se.expires_at > clock_timestamp()
+			AND se.idle_expires_at > clock_timestamp()
+			AND u.archived_at IS NULL
+			AND u.disabled_at IS NULL
+		FOR SHARE OF se, u, dr`,
+		a.DesktopRegistrationID.String(), a.DPoPKeyThumbprint, a.DPoPKeyThumbprint,
+		a.SessionID.String(), a.CandidateUserID.String(),
+	); err != nil {
+		return translateError(resource, resourceID, err)
+	}
+
+	return nil
+}

@@ -39,7 +39,7 @@ func TestConnectionRuntimeUsesDeterministicLivenessAndValidation(t *testing.T) {
 			AuthenticatedAt:        time.Now(),
 		}
 		world := newAdmissionWorld(t, admissionOptions{principal: principal})
-		runtime := &connectionRuntime{
+		runtime := &Conn{
 			admission:     world.admission,
 			socket:        socket,
 			principal:     principal,

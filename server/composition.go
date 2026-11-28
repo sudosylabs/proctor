@@ -175,6 +175,7 @@ func composeConsumers(
 	webSocketHub, err := websocket.NewHub(
 		application.RealtimeAdmission,
 		application.Attempts,
+		websocket.ExamAttemptCommands(),
 		capabilities.logger,
 		snapshot.Server.PublicURL,
 		capabilities.nodeID,

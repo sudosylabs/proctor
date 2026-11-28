@@ -114,7 +114,7 @@ func testCandidatePrincipal() model.Principal {
 
 // admit stores an Attempt the principal already joined at generation, as an
 // earlier connect would have, and binds runtime to it.
-func (f *attemptFixture) admit(runtime *connectionRuntime, generation int64) *examAttemptBinding {
+func (f *attemptFixture) admit(runtime *Conn, generation int64) *examAttemptBinding {
 	f.t.Helper()
 	admitted := &admittedAttempt{attemptID: model.NewExamAttemptID(), participationID: model.NewAttemptParticipationID(),
 		connectionID: model.NewAttemptConnectionID(), candidate: runtime.principal.UserID, session: runtime.principal.SessionID,

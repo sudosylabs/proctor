@@ -143,7 +143,7 @@ func TestHubUnbindExamAttemptConnectionClearsOnlyExactBindingAndKeepsSocketOpen(
 	})
 }
 
-func bindRuntimeForUnbindTest(runtime *connectionRuntime, connectionID model.AttemptConnectionID) Subscription {
+func bindRuntimeForUnbindTest(runtime *Conn, connectionID model.AttemptConnectionID) Subscription {
 	runtime.mu.Lock()
 	defer runtime.mu.Unlock()
 	sittingID := model.NewExamSittingID()
@@ -229,7 +229,7 @@ func TestHubDoesNotSendDesktopEventsToOtherActionSubscriptions(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, hub.Close(context.Background())) })
 	examID, sittingID, attemptID := model.NewExamID(), model.NewExamSittingID(), model.NewExamAttemptID()
 	sitting := model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()}
-	register := func(action model.Action, resource model.Resource) *connectionRuntime {
+	register := func(action model.Action, resource model.Resource) *Conn {
 		socket, _ := newSocketPair(t)
 		runtime, _ := hub.register(t.Context(), socket,
 			model.Principal{UserID: model.NewUserID(), SessionID: model.NewSessionID()}, model.RequestMetadata{}, "", 0, "")
@@ -242,7 +242,7 @@ func TestHubDoesNotSendDesktopEventsToOtherActionSubscriptions(t *testing.T) {
 	evidenceViewer := register(model.ActionExamSittingManage, sitting)
 	events := []struct {
 		build func() (realtime.Event, error)
-		want  *connectionRuntime
+		want  *Conn
 	}{
 		{build: func() (realtime.Event, error) {
 			return realtime.NewSittingSubmissionsChangedEvent(examID, sittingID)
@@ -259,7 +259,7 @@ func TestHubDoesNotSendDesktopEventsToOtherActionSubscriptions(t *testing.T) {
 		require.NoError(t, err)
 		event.ID = model.NewID()
 		hub.PublishLocal(t.Context(), event)
-		for _, runtime := range []*connectionRuntime{viewer, submissionViewer, evidenceViewer} {
+		for _, runtime := range []*Conn{viewer, submissionViewer, evidenceViewer} {
 			if runtime == test.want {
 				require.Contains(t, deliveredEventIDs(runtime), event.ID)
 			} else {
@@ -276,7 +276,7 @@ func TestAuthorizationInvalidationClosesTheUserAndExactUserViewWatchers(t *testi
 	t.Cleanup(func() { require.NoError(t, hub.Close(context.Background())) })
 	subjectID := model.NewUserID()
 	resource := model.Resource{Type: model.ResourceUser, ID: subjectID.String()}
-	register := func(userID model.UserID) *connectionRuntime {
+	register := func(userID model.UserID) *Conn {
 		socket, peer := newSocketPair(t)
 		peer.listen()
 		connection, _ := hub.register(t.Context(), socket, model.Principal{UserID: userID, SessionID: model.NewSessionID()},
@@ -303,7 +303,7 @@ func TestAuthorizationInvalidationClosesTheUserAndExactUserViewWatchers(t *testi
 	require.False(t, unrelated.closeStarted.Load(), "unrelated observers keep their sockets")
 }
 
-func subscribeForScopeTest(t *testing.T, runtime *connectionRuntime, action model.Action, scope model.Resource) {
+func subscribeForScopeTest(t *testing.T, runtime *Conn, action model.Action, scope model.Resource) {
 	t.Helper()
 	subscription := Subscription{Action: action, Resource: resourceFromModel(scope)}
 	require.True(t, subscription.IsValid())
@@ -312,7 +312,7 @@ func subscribeForScopeTest(t *testing.T, runtime *connectionRuntime, action mode
 	runtime.subscriptions[subscription.Key()] = subscription
 }
 
-func deliveredEventIDs(runtime *connectionRuntime) []string {
+func deliveredEventIDs(runtime *Conn) []string {
 	runtime.mu.Lock()
 	defer runtime.mu.Unlock()
 	var ids []string
@@ -363,7 +363,7 @@ func TestHubDeliversDesktopPolicyChangesOnlyToThePolicyManagers(t *testing.T) {
 		model.Principal{UserID: model.NewUserID(), SessionID: model.NewSessionID()}, model.RequestMetadata{}, "", 0, "")
 	institutionID := model.NewInstitutionID()
 	institution := model.Resource{Type: model.ResourceInstitution, ID: institutionID.String()}
-	subscribe := func(runtime *connectionRuntime, action model.Action) {
+	subscribe := func(runtime *Conn, action model.Action) {
 		t.Helper()
 		subscription := Subscription{Action: action, Resource: resourceFromModel(institution)}
 		require.True(t, subscription.IsValid(), "%s accepts the Institution", action)

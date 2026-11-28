@@ -42,7 +42,7 @@ func newFrenchLocalizer(t *testing.T) *localization.Localizer {
 
 func TestConnectionRuntimeLocalizesErrorWithoutChangingCode(t *testing.T) {
 	t.Parallel()
-	runtime := &connectionRuntime{
+	runtime := &Conn{
 		localizer: newFrenchLocalizer(t), locale: "fr",
 		send: make(chan outboundMessage, 2),
 	}
@@ -69,7 +69,7 @@ func TestConnectionRuntimePreservesConcurrentEventSequenceOrder(t *testing.T) {
 	t.Parallel()
 
 	const eventCount = sendQueueSize
-	runtime := &connectionRuntime{
+	runtime := &Conn{
 		subscriptions: make(map[string]Subscription),
 		replayable:    true,
 		send:          make(chan outboundMessage, eventCount),
@@ -105,11 +105,11 @@ func TestConnectionRuntimeClosesOnOutboundQueueSaturation(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		enqueue func(*connectionRuntime)
+		enqueue func(*Conn)
 	}{
 		{
 			name: "event",
-			enqueue: func(runtime *connectionRuntime) {
+			enqueue: func(runtime *Conn) {
 				runtime.enqueueEvent(&Event{
 					ID:     model.NewID(),
 					Event:  "exam.updated",
@@ -119,13 +119,13 @@ func TestConnectionRuntimeClosesOnOutboundQueueSaturation(t *testing.T) {
 		},
 		{
 			name: "response",
-			enqueue: func(runtime *connectionRuntime) {
+			enqueue: func(runtime *Conn) {
 				runtime.enqueueResponse(7, json.RawMessage(`{"accepted":true}`))
 			},
 		},
 		{
 			name: "error",
-			enqueue: func(runtime *connectionRuntime) {
+			enqueue: func(runtime *Conn) {
 				runtime.enqueueError(8, "websocket.request.invalid", websocketErrorRequestInvalid)
 				runtime.enqueueError(9, "websocket.request.invalid", websocketErrorFocusLossSignalInvalid)
 			},
@@ -285,15 +285,15 @@ func TestConnectionRuntimeStopsAfterWriteFailure(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		prepare func(*connectionRuntime)
+		prepare func(*Conn)
 	}{
 		{
 			name:    "JSON write",
-			prepare: func(runtime *connectionRuntime) { runtime.enqueueResponse(1, nil) },
+			prepare: func(runtime *Conn) { runtime.enqueueResponse(1, nil) },
 		},
 		{
 			name:    "ping write",
-			prepare: func(*connectionRuntime) { time.Sleep(pingInterval) },
+			prepare: func(*Conn) { time.Sleep(pingInterval) },
 		},
 	}
 
@@ -402,10 +402,10 @@ func TestConnectionRuntimeBackpressureDoesNotAffectHealthyConnection(t *testing.
 
 // newOutboundTestRuntime is a connection on a real socket whose outbound
 // queue holds queueSize messages.
-func newOutboundTestRuntime(t testing.TB, queueSize int) (*connectionRuntime, *testPeer) {
+func newOutboundTestRuntime(t testing.TB, queueSize int) (*Conn, *testPeer) {
 	t.Helper()
 	socket, peer := newSocketPair(t)
-	return &connectionRuntime{
+	return &Conn{
 		socket:        socket,
 		subscriptions: make(map[string]Subscription),
 		replayable:    true,

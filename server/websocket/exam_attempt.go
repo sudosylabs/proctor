@@ -9,6 +9,7 @@ package websocket
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -578,4 +579,26 @@ func decodeExamAttemptSecurityUpdateRequest(raw json.RawMessage) (examAttemptSec
 	}
 
 	return value, nil
+}
+
+// ExamAttemptCommands declares the commands served by the attempt transport.
+func ExamAttemptCommands() []Command {
+	return []Command{
+		{Name: examAttemptConnectAction, MaxBytes: MaxMessageBytes, Handle: handler((*Conn).handleExamAttemptConnect)},
+		{Name: examAttemptSecurityUpdateAction, MaxBytes: MaxMessageBytes, Handle: handler((*Conn).handleExamAttemptSecurityUpdate)},
+		{Name: examAttemptRenewAction, MaxBytes: MaxMessageBytes, Handle: handler((*Conn).handleExamAttemptRenew)},
+		{Name: examAttemptFocusLossAction, MaxBytes: MaxMessageBytes, Handle: handler((*Conn).handleExamAttemptFocusLoss)},
+		{Name: examAttemptBrowserStartAction, MaxBytes: MaxMessageBytes, Handle: handler((*Conn).handleExamAttemptBrowserStart)},
+		{
+			Name: examAttemptBrowserAppendAction, MaxBytes: MaxMessageBytes,
+			Execution: Serial(func(c *Conn) Reply { return c.deliveryError("exam.delivery.append_rate_limited", nil) }),
+			Handle:    handler((*Conn).handleExamAttemptBrowserAppend),
+		},
+	}
+}
+
+func handler(method func(*Conn, context.Context, Request) Reply) func(context.Context, *Conn, Request) Reply {
+	return func(ctx context.Context, c *Conn, request Request) Reply {
+		return method(c, ctx, request)
+	}
 }

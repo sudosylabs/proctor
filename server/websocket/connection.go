@@ -27,7 +27,9 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 )
 
-type connectionRuntime struct {
+// Conn is the authenticated connection available to command handlers.
+type Conn struct {
+	commands  commandRegistry
 	admission *app.RealtimeAdmission
 	attempts  *attempt.Service
 	logger    *logging.Logger
@@ -93,8 +95,8 @@ func newConnectionRuntime(
 	history []*Event,
 	subscriptions map[string]Subscription,
 	replayEvents []*Event,
-) *connectionRuntime {
-	runtime := &connectionRuntime{
+) *Conn {
+	runtime := &Conn{
 		admission:     admission,
 		attempts:      attempts,
 		logger:        logger,
@@ -118,7 +120,7 @@ func newConnectionRuntime(
 	return runtime
 }
 
-func (c *connectionRuntime) run(ctx context.Context) {
+func (c *Conn) run(ctx context.Context) {
 	c.lifecycleMu.Lock()
 	if c.stopping || c.runStarted {
 		c.lifecycleMu.Unlock()
@@ -152,7 +154,7 @@ func (c *connectionRuntime) run(ctx context.Context) {
 // beginShutdown stops new connection work while retaining the shared deadline
 // for durable finalization. A registered socket whose pumps have not begun can
 // be disposed immediately and can never start afterward.
-func (c *connectionRuntime) beginShutdown(deadline time.Time) {
+func (c *Conn) beginShutdown(deadline time.Time) {
 	c.lifecycleMu.Lock()
 	defer c.lifecycleMu.Unlock()
 	if c.runDone == nil {
@@ -170,7 +172,7 @@ func (c *connectionRuntime) beginShutdown(deadline time.Time) {
 	}
 }
 
-func (c *connectionRuntime) finalizationContext(ctx context.Context) (context.Context, context.CancelFunc) {
+func (c *Conn) finalizationContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	c.lifecycleMu.Lock()
 	defer c.lifecycleMu.Unlock()
 	deadline := time.Now().Add(5 * time.Second)
@@ -182,7 +184,7 @@ func (c *connectionRuntime) finalizationContext(ctx context.Context) (context.Co
 	return finalizeCtx, cancel
 }
 
-func (c *connectionRuntime) cancelFinalization() {
+func (c *Conn) cancelFinalization() {
 	c.lifecycleMu.Lock()
 	defer c.lifecycleMu.Unlock()
 	if c.finalizeCancel != nil {
@@ -192,7 +194,7 @@ func (c *connectionRuntime) cancelFinalization() {
 
 // acquire is called under the shard read lock, so unregister cannot detach
 // and finalize the runtime between selection and retention.
-func (c *connectionRuntime) acquire() bool {
+func (c *Conn) acquire() bool {
 	c.activityMu.Lock()
 	defer c.activityMu.Unlock()
 	if c.finalized {
@@ -202,22 +204,22 @@ func (c *connectionRuntime) acquire() bool {
 	return true
 }
 
-func (c *connectionRuntime) release() {
+func (c *Conn) release() {
 	c.activities.Done()
 }
 
-func (c *connectionRuntime) belongsToUser(userID string) bool {
+func (c *Conn) belongsToUser(userID string) bool {
 	return c.principal.UserID.String() == userID
 }
 
-func (c *connectionRuntime) belongsToSession(sessionID string) bool {
+func (c *Conn) belongsToSession(sessionID string) bool {
 	return c.principal.SessionID.String() == sessionID
 }
 
-func (c *connectionRuntime) userID() string {
+func (c *Conn) userID() string {
 	return c.principal.UserID.String()
 }
 
-func (c *connectionRuntime) connectionID() string {
+func (c *Conn) connectionID() string {
 	return c.id
 }

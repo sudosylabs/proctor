@@ -51,6 +51,7 @@ func newTestHub(t *testing.T) *websocket.Hub {
 	hub, err := websocket.NewHub(
 		lifecycleAdmission(),
 		nil,
+		nil,
 		logger,
 		"https://proctor.example",
 		"node-a",
@@ -160,7 +161,7 @@ func TestHubOriginAllowedMatchesHTTPOriginNormalization(t *testing.T) {
 
 	for _, publicURL := range []string{"https://Proctor.Example:443/", "https://proctor.example", "HTTPS://PROCTOR.EXAMPLE"} {
 		logger, _ := newTestLogger(t)
-		hub, err := websocket.NewHub(lifecycleAdmission(), nil, logger, publicURL, "node-a", nil)
+		hub, err := websocket.NewHub(lifecycleAdmission(), nil, nil, logger, publicURL, "node-a", nil)
 		require.NoError(t, err, "NewHub(%q) error", publicURL)
 		t.Cleanup(func() { _ = hub.Close(context.Background()) })
 		for _, origin := range []string{"https://proctor.example", "https://PROCTOR.example", "https://proctor.example:443"} {

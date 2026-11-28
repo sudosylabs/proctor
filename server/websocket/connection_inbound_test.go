@@ -30,10 +30,13 @@ import (
 
 // newInboundRuntime is the connection of world's principal on a real socket,
 // not yet running, admitted by world and running Attempt commands on attempts.
-func newInboundRuntime(t testing.TB, world *admissionWorld, attempts *attempt.Service) (*connectionRuntime, *testPeer) {
+func newInboundRuntime(t testing.TB, world *admissionWorld, attempts *attempt.Service) (*Conn, *testPeer) {
 	t.Helper()
+	registry, err := newCommandRegistry(ExamAttemptCommands())
+	require.NoError(t, err)
 	socket, peer := newSocketPair(t)
-	return &connectionRuntime{
+	return &Conn{
+		commands:      registry,
 		admission:     world.admission,
 		attempts:      attempts,
 		socket:        socket,
@@ -63,7 +66,7 @@ func requestWithData(t *testing.T, sequence int64, action string, value any) *Re
 	return &Request{Sequence: sequence, Action: action, Data: data}
 }
 
-func nextInboundResponse(t *testing.T, runtime *connectionRuntime) *Response {
+func nextInboundResponse(t *testing.T, runtime *Conn) *Response {
 	t.Helper()
 	select {
 	case message := <-runtime.send:
@@ -878,7 +881,7 @@ func TestDeliveryErrorHasBoundedPrivateRecoveryAndRetryDelay(t *testing.T) {
 			if name == "unrelated" {
 				code = "exam.attempt.not_found"
 			}
-			runtime.enqueueDeliveryError(3, code, apperror.New(code).Wrap(&deliveryRecoveryTestError{error: errors.New("private-native-payload"), value: state}))
+			runtime.enqueueReply(3, runtime.deliveryError(code, apperror.New(code).Wrap(&deliveryRecoveryTestError{error: errors.New("private-native-payload"), value: state})))
 			response := nextInboundResponse(t, runtime)
 			require.NotNil(t, response.Error, "invalid delivery error extension")
 			require.Equal(t, int64(3), response.Sequence, "invalid delivery error extension")

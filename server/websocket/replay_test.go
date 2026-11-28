@@ -25,7 +25,7 @@ func TestConnectionRuntimeFinalSnapshotIsDeeplyImmutable(t *testing.T) {
 	t.Parallel()
 
 	subscription := validInboundSubscription()
-	runtime := &connectionRuntime{
+	runtime := &Conn{
 		id: model.NewID(),
 		principal: model.Principal{
 			UserID:           model.NewUserID(),
@@ -159,7 +159,7 @@ func TestHubRetainsOnlyTheRuntimeFinalSnapshot(t *testing.T) {
 	}
 	subscription := validInboundSubscription()
 	connectionID := model.NewID()
-	runtime := &connectionRuntime{
+	runtime := &Conn{
 		principal:     principal,
 		id:            connectionID,
 		nextSequence:  7,
@@ -195,6 +195,7 @@ func newInternalTestHub(t *testing.T) *Hub {
 	hub, err := NewHub(
 		newAdmissionWorld(t, admissionOptions{}).admission,
 		newAttemptFixture(t).service,
+		ExamAttemptCommands(),
 		logger,
 		"https://proctor.example",
 		"node-a",

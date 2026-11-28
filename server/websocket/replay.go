@@ -49,7 +49,7 @@ type connectionSnapshot struct {
 	replayable    bool
 }
 
-func (c *connectionRuntime) finalSnapshot() connectionSnapshot {
+func (c *Conn) finalSnapshot() connectionSnapshot {
 	c.activityMu.Lock()
 	c.finalized = true
 	c.activityMu.Unlock()

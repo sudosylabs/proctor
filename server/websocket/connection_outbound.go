@@ -23,7 +23,7 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 )
 
-func (c *connectionRuntime) writePump(ctx context.Context) {
+func (c *Conn) writePump(ctx context.Context) {
 	ticker := time.NewTicker(pingInterval)
 	defer ticker.Stop()
 	for {
@@ -76,7 +76,7 @@ func outboundMetric(message outboundMessage) (string, int) {
 	return "response", len(message.response.Data)
 }
 
-func (c *connectionRuntime) enqueueHello(resumed, resyncRequired bool) {
+func (c *Conn) enqueueHello(resumed, resyncRequired bool) {
 	data, _ := json.Marshal(Hello{
 		ConnectionID: c.id,
 		NodeID:       c.nodeID,
@@ -97,7 +97,7 @@ func (c *connectionRuntime) enqueueHello(resumed, resyncRequired bool) {
 	}
 }
 
-func (c *connectionRuntime) enqueueEvent(event *Event) {
+func (c *Conn) enqueueEvent(event *Event) {
 	c.mu.Lock()
 	for _, sent := range c.history {
 		if sent.ID == event.ID {
@@ -119,7 +119,7 @@ func (c *connectionRuntime) enqueueEvent(event *Event) {
 	}
 }
 
-func (c *connectionRuntime) enqueueResponse(sequence int64, data json.RawMessage) {
+func (c *Conn) enqueueResponse(sequence int64, data json.RawMessage) {
 	response := &Response{
 		Status:   "ok",
 		Sequence: sequence,
@@ -128,24 +128,36 @@ func (c *connectionRuntime) enqueueResponse(sequence int64, data json.RawMessage
 	c.enqueueOutbound(outboundMessage{response: response})
 }
 
-func (c *connectionRuntime) enqueueError(sequence int64, code apperror.Code, presentation websocketErrorPresentation) {
-	response := &Response{
-		Status:   "error",
-		Sequence: sequence,
-		Error:    &Error{Code: string(code), Message: localizedText(c.localizer, c.locale, websocketErrorMessage(presentation))},
-	}
-	if code == "exam.delivery.control_rate_limited" || code == "websocket.rate_limited" {
-		response.Error.RetryAfterSeconds = 1
-	}
-
-	c.enqueueOutbound(outboundMessage{response: response})
+func (c *Conn) enqueueError(sequence int64, code apperror.Code, presentation websocketErrorPresentation) {
+	c.enqueueReply(sequence, c.errorReply(code, presentation))
 }
 
-func (c *connectionRuntime) close(code int, reason string, replayable bool) {
+func (c *Conn) errorReply(code apperror.Code, presentation websocketErrorPresentation) Reply {
+	value := &Error{
+		Code:    string(code),
+		Message: localizedText(c.localizer, c.locale, websocketErrorMessage(presentation)),
+	}
+	if code == "exam.delivery.control_rate_limited" || code == "websocket.rate_limited" {
+		value.RetryAfterSeconds = 1
+	}
+	return Reply{Error: value}
+}
+
+func (c *Conn) enqueueReply(sequence int64, reply Reply) {
+	if reply.Error == nil {
+		c.enqueueResponse(sequence, reply.Data)
+		return
+	}
+	c.enqueueOutbound(outboundMessage{response: &Response{
+		Status: "error", Sequence: sequence, Error: reply.Error,
+	}})
+}
+
+func (c *Conn) close(code int, reason string, replayable bool) {
 	c.closeWithDeadline(code, reason, replayable, time.Now().Add(writeWait))
 }
 
-func (c *connectionRuntime) closeWithDeadline(code int, reason string, replayable bool, deadline time.Time) {
+func (c *Conn) closeWithDeadline(code int, reason string, replayable bool, deadline time.Time) {
 	if !replayable {
 		c.mu.Lock()
 		c.replayable = false
@@ -160,27 +172,27 @@ func (c *connectionRuntime) closeWithDeadline(code int, reason string, replayabl
 	}
 }
 
-func (c *connectionRuntime) closeTransport() {
+func (c *Conn) closeTransport() {
 	c.closeStarted.Store(true)
 	c.transportCloseOnce.Do(func() {
 		_ = c.socket.Close()
 	})
 }
 
-func (c *connectionRuntime) enqueueOutbound(message outboundMessage) {
+func (c *Conn) enqueueOutbound(message outboundMessage) {
 	if !c.tryEnqueueOutbound(message) {
 		c.closeForBackpressure()
 	}
 }
 
-func (c *connectionRuntime) closeForBackpressure() {
+func (c *Conn) closeForBackpressure() {
 	if c.recorder != nil {
 		c.recorder.Backpressure()
 	}
 	c.close(CloseBackpressure, localizedCloseReason(c.localizer, c.locale, websocketCloseMessages["backpressure"]), false)
 }
 
-func (c *connectionRuntime) tryEnqueueOutbound(message outboundMessage) bool {
+func (c *Conn) tryEnqueueOutbound(message outboundMessage) bool {
 	select {
 	case c.send <- message:
 		return true

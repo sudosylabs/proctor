@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -205,19 +205,21 @@ func (cmd commandSet) appendBrowserActivity(ctx context.Context, c *websocket.Co
 	if binding == nil || decoded.Generation != binding.generation || decoded.ParticipationID != binding.participationID.String() {
 		return errorReply(c, "exam.attempt.connection_closed", websocketErrorAttemptConnectionInactive)
 	}
-	result, err := cmd.integrity.AppendExamAttemptBrowserActivity(ctx, c.Invocation(strconv.FormatInt(request.Sequence, 10)), integrity.AppendBrowserActivityCommand{
-		CandidateAccess: participation.CandidateAccess{
-			AttemptID:            binding.attemptID,
-			ConnectionID:         binding.connectionID,
-			ContinuityCredential: decoded.ContinuityCredential,
+	result, err := cmd.integrity.AppendExamAttemptBrowserActivity(
+		ctx, c.Invocation(strconv.FormatInt(request.Sequence, 10)), integrity.AppendBrowserActivityCommand{
+			CandidateAccess: participation.CandidateAccess{
+				AttemptID:            binding.attemptID,
+				ConnectionID:         binding.connectionID,
+				ContinuityCredential: decoded.ContinuityCredential,
+			},
+			ParticipationID:  binding.participationID,
+			Generation:       binding.generation,
+			SourceSessionID:  model.BrowserSourceSessionID(decoded.SourceSessionID),
+			PolicyRevisionID: model.ExamRevisionID(decoded.PolicyRevisionID),
+			PolicyDigest:     decoded.PolicyDigest,
+			Events:           events,
 		},
-		ParticipationID:  binding.participationID,
-		Generation:       binding.generation,
-		SourceSessionID:  model.BrowserSourceSessionID(decoded.SourceSessionID),
-		PolicyRevisionID: model.ExamRevisionID(decoded.PolicyRevisionID),
-		PolicyDigest:     decoded.PolicyDigest,
-		Events:           events,
-	})
+	)
 	if err != nil {
 		code := apperror.Classify(err, "exam.attempt.unavailable")
 		return deliveryError(c, code, err)
@@ -241,15 +243,17 @@ func (cmd commandSet) renew(ctx context.Context, c *websocket.Conn, request webs
 	if binding == nil || decoded.Generation != binding.generation {
 		return errorReply(c, "exam.attempt.connection_closed", websocketErrorAttemptConnectionInactive)
 	}
-	result, err := cmd.participations.RenewExamAttemptParticipation(ctx, c.Invocation(strconv.FormatInt(request.Sequence, 10)), participation.RenewParticipationCommand{
-		Security:             decoded.SecurityControl,
-		AttemptID:            binding.attemptID,
-		ParticipationID:      binding.participationID,
-		ConnectionID:         binding.connectionID,
-		Generation:           decoded.Generation,
-		Sequence:             decoded.Sequence,
-		ContinuityCredential: decoded.ContinuityCredential,
-	})
+	result, err := cmd.participations.RenewExamAttemptParticipation(
+		ctx, c.Invocation(strconv.FormatInt(request.Sequence, 10)), participation.RenewParticipationCommand{
+			Security:             decoded.SecurityControl,
+			AttemptID:            binding.attemptID,
+			ParticipationID:      binding.participationID,
+			ConnectionID:         binding.connectionID,
+			Generation:           decoded.Generation,
+			Sequence:             decoded.Sequence,
+			ContinuityCredential: decoded.ContinuityCredential,
+		},
+	)
 	if err != nil {
 		code, presentation := examAttemptRenewError(err)
 		return errorReply(c, code, presentation)
@@ -386,7 +390,7 @@ func deliveryError(c *websocket.Conn, code apperror.Code, err error) websocket.R
 	var recovery interface {
 		DeliveryRecovery() *model.DeliveryRecovery
 	}
-	if attempt.SupportsDeliveryRecovery(string(code)) && errors.As(err, &recovery) {
+	if delivery.SupportsDeliveryRecovery(string(code)) && errors.As(err, &recovery) {
 		if state := recovery.DeliveryRecovery(); state != nil && state.Validate() == nil {
 			value.Details = deliveryRecoveryDetails{Delivery: *state}
 		}

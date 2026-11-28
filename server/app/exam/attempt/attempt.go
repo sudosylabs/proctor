@@ -13,6 +13,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
@@ -42,7 +43,7 @@ type Content interface {
 // DesktopBuildResolver maps a principal, or the build identity a native
 // delivery source declares, to a known Desktop build.
 type DesktopBuildResolver interface {
-	ResolveNativeDeliveryBuild(context.Context, NativeDeliveryBuildIdentity) (model.DesktopBuildTuple, error)
+	ResolveNativeDeliveryBuild(context.Context, delivery.NativeDeliveryBuildIdentity) (model.DesktopBuildTuple, error)
 	ResolveAttemptDesktopBuild(context.Context, model.Principal) (DesktopBuildResolution, error)
 	// AssessDesktopBuilds reports whether each build would be admitted now.
 	AssessDesktopBuilds(context.Context, []model.DesktopBuildTuple) ([]bool, error)
@@ -64,7 +65,7 @@ type Dependencies struct {
 	Security           access.SessionInvalidator
 	Bindings           realtime.BindingInvalidator
 	Content            Content
-	Mail               SubmissionReceiptMail
+	Mail               submission.ReceiptMail
 	DesktopBuilds      DesktopBuildResolver
 	Now                func() time.Time
 	NewAttemptID       func() model.ExamAttemptID
@@ -87,7 +88,7 @@ type Dependencies struct {
 	// backstop finds a candidate's workspace change.
 	EnvironmentWaker EnvironmentWaker
 	// EnvironmentSettler is optional for deployments without execution hosts.
-	EnvironmentSettler EnvironmentSettler
+	EnvironmentSettler submission.EnvironmentSettler
 	Environments       store.AttemptEnvironmentStore
 }
 
@@ -112,8 +113,8 @@ type Service struct {
 	content       ResourceContent
 	desktopBuilds DesktopBuildResolver
 	now           func() time.Time
-	operational   operational.Recorder
-	environments  EnvironmentWaker
+
+	environments EnvironmentWaker
 	// environmentStore is nil when no attempt has an environment.
 	environmentStore store.AttemptEnvironmentStore
 
@@ -173,7 +174,6 @@ func New(deps Dependencies) (*Service, error) {
 		content:          deps.Content,
 		desktopBuilds:    deps.DesktopBuilds,
 		now:              deps.Now,
-		operational:      deps.Operational,
 		environments:     deps.EnvironmentWaker,
 		environmentStore: deps.Environments,
 		liveControls:     controlAdmission{lane: liveControlLane},

@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
@@ -339,7 +341,7 @@ func TestEvaluateFocusLossRejectsInconsistentSuspensionAggregate(t *testing.T) {
 
 			result, err := f.service.EvaluateExamAttemptFocusLoss(context.Background(), f.inv, command)
 			require.Error(t, err, "result=%#v error=%v effects=%#v", result, err, f.publisher.Calls())
-			require.Equal(t, FocusLossEvaluation{}, result, "result=%#v error=%v effects=%#v", result, err, f.publisher.Calls())
+			require.Equal(t, integrity.FocusLossEvaluation{}, result, "result=%#v error=%v effects=%#v", result, err, f.publisher.Calls())
 			require.Empty(t, f.publisher.Calls(), "result=%#v error=%v effects=%#v", result, err, f.publisher.Calls())
 		})
 	}
@@ -365,7 +367,7 @@ func TestEvaluateFocusLossRejectsThresholdWithoutItsOpenFlag(t *testing.T) {
 		DurationMilliseconds: 2500, Source: model.FocusLossSourceDocumentHidden,
 		ContinuityCredential: model.NewCredentialToken()})
 	require.Error(t, err, "result=%#v error=%v effects=%#v", result, err, f.publisher.Calls())
-	require.Equal(t, FocusLossEvaluation{}, result, "result=%#v error=%v effects=%#v", result, err, f.publisher.Calls())
+	require.Equal(t, integrity.FocusLossEvaluation{}, result, "result=%#v error=%v effects=%#v", result, err, f.publisher.Calls())
 	require.Empty(t, f.publisher.Calls(), "result=%#v error=%v effects=%#v", result, err, f.publisher.Calls())
 }
 

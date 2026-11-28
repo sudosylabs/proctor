@@ -124,7 +124,7 @@ func (ExamAttemptWorkspaceEnvironmentAccess) examAttemptWorkspaceWriteAccess() {
 
 func (ExamAttemptWorkspaceEnvironmentAccess) examAttemptWorkspaceReadAccess() {}
 
-func (a CandidateAttemptProof) WorkspaceAttemptID() model.ExamAttemptID { return a.AttemptID }
+func (p CandidateAttemptProof) WorkspaceAttemptID() model.ExamAttemptID { return p.AttemptID }
 
 func (CandidateAttemptProof) examAttemptWorkspaceReadAccess() {}
 

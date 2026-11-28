@@ -17,6 +17,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/access/accesstest"
@@ -77,7 +80,7 @@ func newAttemptFixture(t testing.TB) *attemptFixture {
 		Auditor:  f.control.Auditor, Security: publisher, Bindings: publisher, Publisher: publisher, Content: unusedContent{},
 		// No candidate command a connection runs seals a Submission, so the
 		// receipt mail is never composed.
-		Mail:          attempt.SubmissionReceiptMail{Composer: &mail.Composer{}, Users: unusedUsers{}, Sittings: unusedSittings{}, Revisions: unusedRevisions{}},
+		Mail:          submission.ReceiptMail{Composer: &mail.Composer{}, Users: unusedUsers{}, Sittings: unusedSittings{}, Revisions: unusedRevisions{}},
 		DesktopBuilds: desktopBuilds{f: f},
 		Now:           func() time.Time { return f.at }, NewAttemptID: model.NewExamAttemptID, NewWorkspaceID: model.NewExamAttemptWorkspaceID,
 		NewParticipation: model.NewAttemptParticipationID, NewConnection: model.NewAttemptConnectionID,
@@ -491,7 +494,7 @@ func (d desktopBuilds) AssessDesktopBuilds(_ context.Context, builds []model.Des
 	return make([]bool, len(builds)), nil
 }
 
-func (d desktopBuilds) ResolveNativeDeliveryBuild(context.Context, attempt.NativeDeliveryBuildIdentity) (model.DesktopBuildTuple, error) {
+func (d desktopBuilds) ResolveNativeDeliveryBuild(context.Context, delivery.NativeDeliveryBuildIdentity) (model.DesktopBuildTuple, error) {
 	return d.f.build, nil
 }
 

@@ -17,6 +17,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/access/security"
 	"github.com/sudosylabs/proctor/server/app/administration"
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt"
 	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/exam/review"
 	"github.com/sudosylabs/proctor/server/app/exam/sitting"
@@ -219,7 +220,7 @@ type sharedMechanics struct {
 	invalidator *identity.CacheInvalidator
 	realtime    *realtime.Service
 	examChanges *examnotify.Changes
-	security    *security.Effects
+	security    *identity.SecurityChanges
 	audit       *access.Auditor
 	mail        *mail.Composer
 	mailHealth  *mail.Health
@@ -269,7 +270,9 @@ func newSharedMechanics(deps Dependencies) (sharedMechanics, error) {
 	if err != nil {
 		return sharedMechanics{}, err
 	}
-	securityEffects := security.NewEffects(delivery, examAttempts, examChanges)
+	securityChanges := identity.NewSecurityChanges(
+		security.NewEffects(delivery), publication, attempt.NewAccessChangeObserver(examAttempts, examChanges),
+	)
 
 	audit, err := access.NewAuditor(access.AuditorDependencies{
 		Audits:       deps.Store.Audit(),
@@ -294,7 +297,7 @@ func newSharedMechanics(deps Dependencies) (sharedMechanics, error) {
 		hasher:      hasher,
 		attempts:    attempts,
 		invalidator: invalidator,
-		realtime:    publication, examChanges: examChanges, security: securityEffects,
+		realtime:    publication, examChanges: examChanges, security: securityChanges,
 		audit:      audit,
 		mail:       composer,
 		mailHealth: mail.NewHealth(deps.MailDeliverySender.Enabled()),

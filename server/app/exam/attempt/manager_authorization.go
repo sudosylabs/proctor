@@ -65,8 +65,6 @@ func (a SittingManagerAuthorizer) AuthorizeBrowserActivityView(
 	return browserActivity, nil
 }
 
-type ScreenClipViewAuthorization = integrity.ScreenClipViewAuthorization
-
 // AuthorizeScreenClipView admits sitting managers with submission view and,
 // once the attempt is submitted, its reviewers. The manager path's self
 // fence runs against the attempt's identity before the clip store is read.
@@ -75,7 +73,7 @@ func (a SittingManagerAuthorizer) AuthorizeScreenClipView(
 	inv invocation.Invocation,
 	sittingID model.ExamSittingID,
 	attemptID model.ExamAttemptID,
-) (ScreenClipViewAuthorization, error) {
+) (integrity.ScreenClipViewAuthorization, error) {
 	management, err := a.Sittings.AuthorizeSittingManage(ctx, inv, sittingID)
 	if err == nil {
 		err = a.Sittings.AuthorizeSittingSubmissionView(ctx, inv, sittingID)
@@ -85,27 +83,27 @@ func (a SittingManagerAuthorizer) AuthorizeScreenClipView(
 		if management.Override {
 			action = model.ActionExamSittingManageOverride
 		}
-		return ScreenClipViewAuthorization{Action: action,
+		return integrity.ScreenClipViewAuthorization{Action: action,
 			Resource:  model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()},
 			ScopeType: model.RoleScopeClass}, nil
 	}
 	if a.Submissions == nil {
-		return ScreenClipViewAuthorization{}, err
+		return integrity.ScreenClipViewAuthorization{}, err
 	}
 	submission, resolveErr := a.Submissions.ResolveAttempt(ctx, attemptID)
 	if resolveErr != nil || submission.SittingID != sittingID ||
 		submission.CandidateUserID == inv.Principal().UserID {
-		return ScreenClipViewAuthorization{}, err
+		return integrity.ScreenClipViewAuthorization{}, err
 	}
 	review, reviewErr := a.Sittings.AuthorizeSubmissionReview(ctx, inv, submission.ExamID, submission.SubmissionID)
 	if reviewErr != nil {
-		return ScreenClipViewAuthorization{}, err
+		return integrity.ScreenClipViewAuthorization{}, err
 	}
 	action := model.ActionSubmissionReview
 	if review.Override {
 		action = model.ActionSubmissionReviewOverride
 	}
-	return ScreenClipViewAuthorization{Action: action,
+	return integrity.ScreenClipViewAuthorization{Action: action,
 		Resource:  model.Resource{Type: model.ResourceSubmission, ID: submission.SubmissionID.String()},
 		ScopeType: model.RoleScopeAcademicUnit, ScopeID: submission.AcademicUnitID.String()}, nil
 }

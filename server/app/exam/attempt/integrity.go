@@ -20,23 +20,17 @@ import (
 type IntegrityService = integrity.Service
 
 type FocusLossCommand = integrity.FocusLossCommand
-type FocusLossEvaluation = integrity.FocusLossEvaluation
 type PrepareSecurityPreflightCommand = integrity.PrepareSecurityPreflightCommand
 type ReportSecurityPreflightCommand = integrity.ReportSecurityPreflightCommand
 type UpdateExamSecurityCommand = integrity.UpdateExamSecurityCommand
 type RequestScreenClipCommand = integrity.RequestScreenClipCommand
-type RequestScreenClipResult = integrity.RequestScreenClipResult
 type UploadScreenClipChunkCommand = integrity.UploadScreenClipChunkCommand
 type BeginScreenClipUploadCommand = integrity.BeginScreenClipUploadCommand
 type CompleteScreenClipUploadCommand = integrity.CompleteScreenClipUploadCommand
 type ScreenClipQuery = integrity.ScreenClipQuery
-type PlayScreenClipResult = integrity.PlayScreenClipResult
 type StartBrowserActivityCommand = integrity.StartBrowserActivityCommand
 type AppendBrowserActivityCommand = integrity.AppendBrowserActivityCommand
 type BrowserActivityPageQuery = integrity.BrowserActivityPageQuery
-type BrowserActivityPage = integrity.BrowserActivityPage
-
-const ScreenClipPlaybackOperation = integrity.ScreenClipPlaybackOperation
 
 func newIntegrityService(s *Service, deps Dependencies) *IntegrityService {
 	return integrity.New(integrity.Dependencies{

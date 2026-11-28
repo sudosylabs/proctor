@@ -18,6 +18,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/realtime"
@@ -526,7 +527,7 @@ func desktopCompatibilityBounds(
 // live admission; the caller and the store check ownership.
 func (s *Service) ResolveNativeDeliveryBuild(
 	_ context.Context,
-	identity attempt.NativeDeliveryBuildIdentity,
+	identity delivery.NativeDeliveryBuildIdentity,
 ) (model.DesktopBuildTuple, error) {
 	for _, entry := range s.desktopBuilds.entries {
 		agreement := entry.NativeAgreement

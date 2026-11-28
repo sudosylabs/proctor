@@ -13,6 +13,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -46,7 +47,7 @@ func (s *Service) ReplaceExamAttemptEnvironment(
 	inv invocation.Invocation,
 	command ReplaceEnvironmentCommand,
 ) (_ ReplaceEnvironmentResult, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	principal := inv.Principal()
 	if principal.Validate() != nil {
 		return ReplaceEnvironmentResult{}, apperror.New("authentication.token_invalid")

@@ -148,8 +148,8 @@ func lockCandidateAttempt(
 		return row, time.Time{}, err
 	}
 	if opts == candidateAttemptWorkspaceWrite {
-		now, err := lockCandidateAttemptMembership(ctx, tx, proof.AttemptID, proof.CandidateUserID, row.ClassID)
-		return row, now, err
+		now, membershipErr := lockCandidateAttemptMembership(ctx, tx, proof.AttemptID, proof.CandidateUserID, row.ClassID)
+		return row, now, membershipErr
 	}
 
 	var now time.Time

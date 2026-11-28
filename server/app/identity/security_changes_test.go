@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package security
+package identity_test
 
 import (
 	"context"
@@ -13,39 +13,22 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/exam/attempt"
 	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
+	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
-	"github.com/sudosylabs/proctor/server/cluster/local"
-	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-type discardClusterLogger struct{}
-
-func (discardClusterLogger) ErrorContext(context.Context, string, error) {}
-
-type nullCacheInvalidator struct{}
-
-func (nullCacheInvalidator) InvalidateAccessCredentials(context.Context, []string)        {}
-func (nullCacheInvalidator) InvalidateSessionActivity(context.Context, []model.SessionID) {}
-
-func newTestEffects(t *testing.T, attempts store.ExamAttemptStore) (*Effects, *realtimetest.Publisher) {
+func newTestSecurityChanges(t *testing.T, attempts store.ExamAttemptStore) (*identity.SecurityChanges, *realtimetest.Publisher) {
 	t.Helper()
-	logger, err := logging.New()
-	require.NoError(t, err)
-	delivery, err := realtime.NewDelivery(realtime.DeliveryDependencies{AuthenticationInvalidator: nullCacheInvalidator{}, Diagnostics: logger})
-	require.NoError(t, err)
-	transport, err := local.New("test", discardClusterLogger{})
-	require.NoError(t, err)
-	require.NoError(t, transport.Start(t.Context()))
-	require.NoError(t, delivery.SetClusterFanout(transport))
 	publisher := &realtimetest.Publisher{}
 	changes, err := examnotify.NewChanges(publisher)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, changes.Close(context.Background())) })
-	return NewEffects(delivery, attempts, changes), publisher
+	return identity.NewSecurityChanges(publisher, publisher, attempt.NewAccessChangeObserver(attempts, changes)), publisher
 }
 
 func publishedEvents(publisher *realtimetest.Publisher) []realtime.Event {
@@ -68,7 +51,7 @@ func TestSessionRevocationPublishesAttemptProjectionInvalidations(t *testing.T) 
 		SittingID:       model.NewExamSittingID(),
 	}
 	attempts := &sessionAttemptTargetsFake{targets: []store.ExamAttemptInvalidationTarget{target}}
-	service, publisher := newTestEffects(t, attempts)
+	service, publisher := newTestSecurityChanges(t, attempts)
 
 	service.SessionsRevoked(
 		context.Background(), candidateID, []model.SessionID{sessionID}, nil,
@@ -76,6 +59,7 @@ func TestSessionRevocationPublishesAttemptProjectionInvalidations(t *testing.T) 
 	require.Equal(t, candidateID, attempts.candidateID, "attempt invalidation query = candidate")
 	require.Len(t, attempts.sessionIDs, 1, "attempt invalidation query = candidate")
 	require.Equal(t, sessionID, attempts.sessionIDs[0], "attempt invalidation query = candidate")
+	require.Equal(t, realtimetest.SessionsRevoked, publisher.Calls()[0].Method)
 	events := publishedEvents(publisher)
 	// The board change is followed by its exam's counts event.
 	require.Len(t, events, 5)
@@ -94,7 +78,7 @@ func TestSessionRevocationPublishesAttemptProjectionInvalidations(t *testing.T) 
 func TestSessionRevocationTellsOnlyTheUserTheirSessionsChanged(t *testing.T) {
 	t.Parallel()
 	userID := model.NewUserID()
-	service, publisher := newTestEffects(t, &sessionAttemptTargetsFake{})
+	service, publisher := newTestSecurityChanges(t, &sessionAttemptTargetsFake{})
 
 	service.SessionsRevoked(context.Background(), userID, []model.SessionID{model.NewSessionID()}, nil)
 
@@ -109,13 +93,30 @@ func TestSessionRevocationTellsOnlyTheUserTheirSessionsChanged(t *testing.T) {
 
 func TestSessionRevocationOfEveryConnectionPublishesNoSessionsEvent(t *testing.T) {
 	t.Parallel()
-	service, publisher := newTestEffects(t, &sessionAttemptTargetsFake{})
+	service, publisher := newTestSecurityChanges(t, &sessionAttemptTargetsFake{})
 
 	// No Session IDs closes every connection of the User, so none is left
 	// to tell.
 	service.SessionsRevoked(context.Background(), model.NewUserID(), nil, nil)
 
 	require.Empty(t, publishedEvents(publisher))
+}
+
+func TestAuthorizationChangeRefreshesActivityAfterInvalidation(t *testing.T) {
+	t.Parallel()
+	userID := model.NewUserID()
+	service, publisher := newTestSecurityChanges(t, &sessionAttemptTargetsFake{})
+
+	service.InvalidateAuthorization(t.Context(), userID)
+
+	calls := publisher.Calls()
+	require.Len(t, calls, 3)
+	require.Equal(t, realtimetest.InvalidateAuthorization, calls[0].Method)
+	require.Equal(t, userID, calls[0].UserID)
+	require.Equal(t, "current_user.context.changed", calls[1].Event.Name)
+	require.Equal(t, userID, calls[1].Event.UserID)
+	require.Equal(t, "candidate.exam_activity.changed", calls[2].Event.Name)
+	require.Equal(t, userID, calls[2].Event.UserID)
 }
 
 // sessionAttemptTargetsFake is the Exam Attempt Store as Session revocation

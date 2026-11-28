@@ -12,13 +12,10 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
-	"github.com/sudosylabs/proctor/server/app/operational"
 	"github.com/sudosylabs/proctor/server/model"
 )
 
-var publicFailures = attemptfault.PublicFailures
 var storeErrors = attemptfault.StoreErrors
-var deliveryConflictCodes = attemptfault.DeliveryConflictCodes
 
 func storeError(table apperror.StoreTable, err error) error {
 	return attemptfault.Store(table, err)
@@ -26,10 +23,4 @@ func storeError(table apperror.StoreTable, err error) error {
 
 func (s *Service) failAudit(ctx context.Context, auditID model.AuditEventID, err error) error {
 	return attemptfault.FailAudit(ctx, s.auditor, auditID, err)
-}
-
-func (s *Service) recordOperational(event string, err error) {
-	if s.operational != nil {
-		operational.Record(s.operational, "exam_attempt", event, err)
-	}
 }

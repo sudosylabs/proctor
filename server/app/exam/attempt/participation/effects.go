@@ -66,6 +66,7 @@ func (s Effects) ConnectionOpened(ctx context.Context, result ConnectionResult) 
 	))
 }
 
+// ConnectionClosed wakes the environment owner before publishing the close.
 func (s Effects) ConnectionClosed(ctx context.Context, result ConnectionClosedResult) error {
 	if s.environments != nil {
 		s.environments.Wake(result.AttemptID)
@@ -117,6 +118,7 @@ func (s Effects) ParticipationExpired(ctx context.Context, result ParticipationE
 	return s.integrity.Publish(ctx, effects)
 }
 
+// AttemptReallowed notifies the manager and candidate before invalidating their views.
 func (s Effects) AttemptReallowed(ctx context.Context, result ReallowResult) error {
 	managerEvent, err := realtime.NewExamAttemptReallowedEvent(
 		result.ExamID,

@@ -29,12 +29,6 @@ type BrowserDeliveryAppendCommand = delivery.BrowserDeliveryAppendCommand
 type BrowserSourceQuery = delivery.BrowserSourceQuery
 type DeliveryBudgetQuery = delivery.DeliveryBudgetQuery
 type StopDeliveryDetailsCommand = delivery.StopDeliveryDetailsCommand
-type NativeDeliveryBuildIdentity = delivery.NativeDeliveryBuildIdentity
-
-// SupportsDeliveryRecovery reports whether a failure may carry recovery progress.
-func SupportsDeliveryRecovery(code string) bool {
-	return delivery.SupportsDeliveryRecovery(code)
-}
 
 func newDeliveryService(s *Service, deps Dependencies) *DeliveryService {
 	lane := &s.deliveryControls

@@ -20,6 +20,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
@@ -105,7 +108,7 @@ func newAttemptFixture(t *testing.T) *attemptFixture {
 		Submissions: f.submissionStore, Sittings: f.sittingStore,
 		Managers: attempt.SittingManagerAuthorizer{Sittings: f.sittingService, Submissions: f.submissionStore, Audit: f.access.Auditor},
 		Auditor:  f.access.Auditor, Security: f.publisher, Bindings: f.publisher, Publisher: f.publisher, Content: f.content,
-		Mail: attempt.SubmissionReceiptMail{Composer: administrationComposer(t, &identityMailSender{}), Users: f.users,
+		Mail: submission.ReceiptMail{Composer: administrationComposer(t, &identityMailSender{}), Users: f.users,
 			Sittings: f.sittingStore, Revisions: sittingMailRevisions{}},
 		DesktopBuilds: attemptDesktopBuilds{f: f}, Environments: f.environmentStore,
 		Now: time.Now, NewAttemptID: model.NewExamAttemptID, NewWorkspaceID: model.NewExamAttemptWorkspaceID,
@@ -1151,7 +1154,7 @@ func (d attemptDesktopBuilds) AssessDesktopBuilds(_ context.Context, builds []mo
 	return admitted, nil
 }
 
-func (d attemptDesktopBuilds) ResolveNativeDeliveryBuild(context.Context, attempt.NativeDeliveryBuildIdentity) (model.DesktopBuildTuple, error) {
+func (d attemptDesktopBuilds) ResolveNativeDeliveryBuild(context.Context, delivery.NativeDeliveryBuildIdentity) (model.DesktopBuildTuple, error) {
 	return d.f.build, nil
 }
 

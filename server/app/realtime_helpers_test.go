@@ -17,13 +17,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/access/security"
-	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/cluster"
 	"github.com/sudosylabs/proctor/server/logging"
-	"github.com/sudosylabs/proctor/server/model"
-	"github.com/sudosylabs/proctor/server/store"
 )
 
 type testRealtimeService struct {
@@ -43,22 +40,7 @@ func newRealtimeService(
 	if err != nil {
 		return nil, err
 	}
-	changes, err := examnotify.NewChanges(service)
-	if err != nil {
-		return nil, err
-	}
-	return &testRealtimeService{Service: service, Effects: security.NewEffects(delivery, noSessionAttemptTargets{}, changes)}, nil
-}
-
-// noSessionAttemptTargets is the Exam Attempt Store of a realtime service
-// built without a real Store: no Attempt is ever affected by a Session
-// revocation.
-type noSessionAttemptTargets struct{ store.ExamAttemptStore }
-
-func (noSessionAttemptTargets) ListSessionRevocationInvalidationTargets(
-	context.Context, model.UserID, []model.SessionID,
-) ([]store.ExamAttemptInvalidationTarget, error) {
-	return nil, nil
+	return &testRealtimeService{Service: service, Effects: security.NewEffects(delivery)}, nil
 }
 
 type noopAuthenticationCache struct{}

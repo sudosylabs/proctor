@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/access/accesstest"
@@ -85,7 +87,7 @@ func newJobAttempts(t *testing.T, stores *jobAttemptStores, sittings *sitting.Se
 		Auditor:           control.Auditor,
 		Security:          &realtimetest.Publisher{}, Bindings: &realtimetest.Publisher{}, Publisher: &realtimetest.Publisher{},
 		Content: struct{ attempt.Content }{},
-		Mail: attempt.SubmissionReceiptMail{Composer: composer, Users: sealingCandidateStore{}, Sittings: sittingStore,
+		Mail: submission.ReceiptMail{Composer: composer, Users: sealingCandidateStore{}, Sittings: sittingStore,
 			Revisions: sittingMailRevisionStoreFake{summary: &store.ExamRevisionSummary{Title: "Algorithms"}}},
 		DesktopBuilds:      struct{ attempt.DesktopBuildResolver }{},
 		Now:                sealingTestNow,

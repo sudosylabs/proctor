@@ -13,6 +13,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/exam/safemarkdown"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -60,7 +61,7 @@ func (s *Service) GetCandidateExamPresentation(
 	inv invocation.Invocation,
 	candidateAccess CandidateAccess,
 ) (_ Presentation, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	selector, err := attemptaccess.Candidate(inv, candidateAccess)
 	if err != nil {
 		return Presentation{}, err
@@ -112,7 +113,7 @@ func (s *Service) OpenCandidateExamResource(
 	inv invocation.Invocation,
 	query OpenResourceQuery,
 ) (_ OpenedContent, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	selector, err := attemptaccess.Candidate(inv, query.Access)
 	if err != nil {
 		return OpenedContent{}, err

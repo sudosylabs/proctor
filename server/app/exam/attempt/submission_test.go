@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
@@ -326,12 +328,12 @@ type submissionStoreFake struct {
 	idempotency        *store.CommandIdempotency
 }
 
-// receiptMail is the production receipt preparation, SubmissionReceiptMail
+// receiptMail is the production receipt preparation, submission.ReceiptMail
 // over the real mail Composer and renderer. Reading the candidate enters the
 // call order as "submission.mail".
 type receiptMail struct {
 	f        *fixture
-	preparer SubmissionReceiptMail
+	preparer submission.ReceiptMail
 	sealer   *secretseal.Sealer
 	// candidate, examID and sittingID are what the preparation read: the
 	// candidate it addressed and the Exam and Sitting it read.
@@ -361,7 +363,7 @@ func newReceiptMail(t *testing.T, f *fixture) *receiptMail {
 		Sender: receiptSender{}, Sealer: sealer})
 	require.NoError(t, err)
 	m := &receiptMail{f: f, sealer: sealer}
-	m.preparer = SubmissionReceiptMail{Composer: composer, Users: receiptUsers{m: m},
+	m.preparer = submission.ReceiptMail{Composer: composer, Users: receiptUsers{m: m},
 		Sittings: receiptSittings{m: m}, Revisions: receiptRevisions{}}
 	return m
 }

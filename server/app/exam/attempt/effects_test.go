@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
+
 	"github.com/stretchr/testify/require"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
@@ -149,7 +151,7 @@ func manualSuspensionCalls(t *testing.T, result ManualSuspensionResult, closedCo
 // Connection when sealing for a closed
 // Sitting closed one, the operational invalidations, then the unbinding of
 // the submitting Connection.
-func submittedCalls(t *testing.T, result SubmissionResult, sittingClosedConnection bool) []realtimetest.Call {
+func submittedCalls(t *testing.T, result submission.SubmissionResult, sittingClosedConnection bool) []realtimetest.Call {
 	t.Helper()
 	pub := published(t)
 	calls := []realtimetest.Call{
@@ -190,8 +192,8 @@ func expiryOf(stored *store.ExamAttemptParticipationExpiryResult) ParticipationE
 
 // sealedSubmission is the Submission a use case derives from the Store's
 // committed seal, with the provenance of the use case that sealed it.
-func sealedSubmission(stored store.ExamSubmissionSealResult, provenance model.ExamSubmissionProvenance) SubmissionResult {
-	return SubmissionResult{
+func sealedSubmission(stored store.ExamSubmissionSealResult, provenance model.ExamSubmissionProvenance) submission.SubmissionResult {
+	return submission.SubmissionResult{
 		Receipt: stored.Receipt, Provenance: provenance, ExamID: stored.ExamID, SittingID: stored.SittingID,
 		CandidateUserID: stored.CandidateUserID, ConnectionID: stored.ConnectionID,
 	}
@@ -296,7 +298,7 @@ func TestFocusLossWarningEffectPublishesBoundedManagerFlagAndNeutralCandidateWar
 	publisher := &realtimetest.Publisher{}
 	service := effectService(t, publisher)
 	at := time.Date(2026, time.August, 20, 10, 0, 0, 0, time.UTC)
-	result := FocusLossEvaluation{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(), CandidateUserID: model.NewUserID(),
+	result := integrity.FocusLossEvaluation{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(), CandidateUserID: model.NewUserID(),
 		AttemptID: model.NewExamAttemptID(), ReceivedAt: at, PolicyOutcome: model.IntegrityOutcomeFlagAndWarn,
 		Flag: model.IntegrityFlag{ID: model.NewIntegrityFlagID()}, RetainedEvidenceCount: 3,
 		FlagCreated: true, ManagerNotificationRequired: true, CandidateWarningCreated: true}
@@ -326,7 +328,7 @@ func TestFocusLossSuspensionEffectPublishesCloseFlagAndSeparatedSuspensions(t *t
 	service := effectService(t, publisher)
 	at := time.Date(2026, time.August, 20, 10, 5, 0, 0, time.UTC)
 	flagID := model.NewIntegrityFlagID()
-	result := FocusLossEvaluation{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(), CandidateUserID: model.NewUserID(),
+	result := integrity.FocusLossEvaluation{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(), CandidateUserID: model.NewUserID(),
 		AttemptID: model.NewExamAttemptID(), ReceivedAt: at, PolicyOutcome: model.IntegrityOutcomeFlagAndSuspend,
 		Flag: model.IntegrityFlag{ID: flagID}, RetainedEvidenceCount: 3, FlagCreated: true,
 		ManagerNotificationRequired: true, ConnectionClosed: true,

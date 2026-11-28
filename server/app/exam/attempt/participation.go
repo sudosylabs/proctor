@@ -15,26 +15,43 @@ type ParticipationService = participation.Service
 // ConnectionBindingKey identifies the realtime binding owned by a live connection.
 const ConnectionBindingKey = participation.ConnectionBindingKey
 
-// These declarations let existing entry points use the extracted service while
-// callers are being moved to the specific attempt owner.
 type (
-	AssistantCandidate        = participation.AssistantCandidate
-	CandidateAccess           = participation.CandidateAccess
-	WorkspaceMutationAccess   = participation.WorkspaceMutationAccess
+	// AssistantCandidate is the live scope and policy the assistant can use.
+	AssistantCandidate = participation.AssistantCandidate
+	// CandidateAccess names the connection that proves a candidate request.
+	CandidateAccess = participation.CandidateAccess
+	// WorkspaceMutationAccess fences a candidate write to one participation generation.
+	WorkspaceMutationAccess = participation.WorkspaceMutationAccess
+	// CandidateConnectionAccess holds the admitted connection's own proof.
 	CandidateConnectionAccess = participation.CandidateConnectionAccess
-	VerifiedCandidateAccess   = participation.VerifiedCandidateAccess
-	ConnectCommand            = participation.ConnectCommand
-	ConnectionResult          = participation.ConnectionResult
-	CloseConnectionCommand    = participation.CloseConnectionCommand
-	ConnectionClosedResult    = participation.ConnectionClosedResult
+	// VerifiedCandidateAccess is the current authority resolved from an open connection.
+	VerifiedCandidateAccess = participation.VerifiedCandidateAccess
+	// ConnectCommand admits or reconnects a candidate to a sitting.
+	ConnectCommand = participation.ConnectCommand
+	// ConnectionResult is the admission and connection state that committed.
+	ConnectionResult = participation.ConnectionResult
+	// CloseConnectionCommand finalizes one established connection.
+	CloseConnectionCommand = participation.CloseConnectionCommand
+	// ConnectionClosedResult identifies the finalized connection and its scope.
+	ConnectionClosedResult = participation.ConnectionClosedResult
+	// RenewParticipationCommand renews one generation and applies its security control.
 	RenewParticipationCommand = participation.RenewParticipationCommand
-	ParticipationRenewal      = participation.ParticipationRenewal
-	ExpiryScanResult          = participation.ExpiryScanResult
-	ParticipationExpiry       = participation.ParticipationExpiry
-	ManualSuspensionCommand   = participation.ManualSuspensionCommand
-	ManualSuspensionResult    = participation.ManualSuspensionResult
-	ReallowCommand            = participation.ReallowCommand
-	ReallowResult             = participation.ReallowResult
-	DesktopBuildResolution    = participation.DesktopBuildResolution
-	EnvironmentWaker          = participation.EnvironmentWaker
+	// ParticipationRenewal carries the accepted sequence and lease deadline.
+	ParticipationRenewal = participation.ParticipationRenewal
+	// ExpiryScanResult summarizes one pass of due participations.
+	ExpiryScanResult = participation.ExpiryScanResult
+	// ParticipationExpiry describes an expired participation's committed suspension.
+	ParticipationExpiry = participation.ParticipationExpiry
+	// ManualSuspensionCommand requests a manager's revision-fenced suspension.
+	ManualSuspensionCommand = participation.ManualSuspensionCommand
+	// ManualSuspensionResult identifies the suspension that committed.
+	ManualSuspensionResult = participation.ManualSuspensionResult
+	// ReallowCommand requests a manager's decision to restore eligibility.
+	ReallowCommand = participation.ReallowCommand
+	// ReallowResult identifies the closed suspension and current attempt state.
+	ReallowResult = participation.ReallowResult
+	// DesktopBuildResolution identifies the build and the policy used to resolve it.
+	DesktopBuildResolution = participation.DesktopBuildResolution
+	// EnvironmentWaker signals the owner of an attempt's execution environment.
+	EnvironmentWaker = participation.EnvironmentWaker
 )

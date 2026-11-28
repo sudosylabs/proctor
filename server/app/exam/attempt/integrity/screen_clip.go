@@ -119,7 +119,8 @@ func (s *Service) RequestScreenClip(
 		return RequestScreenClipResult{}, s.failAudit(ctx, auditID, attemptfault.Store(attemptfault.StoreErrors, err))
 	}
 	if !stored.Replayed {
-		attempteffects.PublishScreenClipsRequested(ctx, s.publisher, command.ExamID, stored.SittingID, stored.Clip.AttemptID, stored.CandidateUserID, stored.Clip.RequestedAt)
+		attempteffects.PublishScreenClipsRequested(ctx, s.publisher, command.ExamID, stored.SittingID,
+			stored.Clip.AttemptID, stored.CandidateUserID, stored.Clip.RequestedAt)
 		s.publishScreenClipChanged(ctx, stored.ExamID, stored.SittingID, stored.Clip.AttemptID, stored.Clip.ID)
 	}
 	return RequestScreenClipResult{Clip: stored.Clip, Replayed: stored.Replayed}, nil

@@ -13,18 +13,10 @@ import "github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 type SubmissionService = submission.Service
 
 type SubmitCommand = submission.SubmitCommand
-type SubmissionResult = submission.SubmissionResult
 type GetSubmissionQuery = submission.GetSubmissionQuery
-type ManagedSubmission = submission.ManagedSubmission
 type ListSubmissionManifestQuery = submission.ListSubmissionManifestQuery
-type SubmissionManifestPage = submission.SubmissionManifestPage
 type OpenSubmissionFileQuery = submission.OpenSubmissionFileQuery
 type ManagerEndCommand = submission.ManagerEndCommand
-type AutomaticSubmissionResult = submission.AutomaticSubmissionResult
-type SubmissionReceiptMail = submission.ReceiptMail
-type SubmissionMailPreparation = submission.ReceiptPreparation
-type PreparedSubmissionMail = submission.PreparedReceiptMail
-type EnvironmentSettler = submission.EnvironmentSettler
 
 func newSubmissionService(deps Dependencies) (*submission.Service, error) {
 	return submission.New(submission.Dependencies{

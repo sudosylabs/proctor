@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
@@ -225,7 +227,7 @@ func TestScreenClipPlaybackIsAuditedFromItsFirstByteOnly(t *testing.T) {
 	body, err := clip.Open(0, 100)
 	require.NoError(t, err)
 	require.NoError(t, body.Close())
-	require.Equal(t, ScreenClipPlaybackOperation, f.audit().operation, "starting a playback is audited")
+	require.Equal(t, integrity.ScreenClipPlaybackOperation, f.audit().operation, "starting a playback is audited")
 	require.Equal(t, []string{"grants", "decision:exam.sitting.manage:success", "grants", "decision:submission.view:success", "sitting", "audit-begin:exam.sitting.manage", "audit-success"}, f.order,
 		"opening the clip asks for no second authorization")
 	require.Equal(t, model.ActionExamSittingManage, f.audit().action)

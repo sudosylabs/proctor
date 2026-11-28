@@ -10,6 +10,8 @@ package app
 import (
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
+
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/exam"
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
@@ -219,7 +221,7 @@ func newAttempts(
 	sittings *sitting.Service,
 	desktopBuilds *identity.Service,
 ) (*attempt.Service, error) {
-	submissionMail := attempt.SubmissionReceiptMail{
+	submissionMail := submission.ReceiptMail{
 		Composer:  shared.mail,
 		Users:     deps.Store.User(),
 		Sittings:  deps.Store.ExamSitting(),
@@ -394,7 +396,7 @@ func sittingLifecycleJobs(deps Dependencies) jobs.ExamSittingLifecycleJobFactory
 	return factory
 }
 
-func environmentSettler(deps Dependencies) attempt.EnvironmentSettler {
+func environmentSettler(deps Dependencies) submission.EnvironmentSettler {
 	if !deps.ExecutionEnabled || deps.Store.AttemptEnvironment() == nil || deps.EnvironmentSettles == nil {
 		return nil
 	}

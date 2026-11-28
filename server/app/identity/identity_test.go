@@ -17,14 +17,14 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/sudosylabs/proctor/server/app/access"
-	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
+	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
 type testIdentityEffects interface {
-	examnotify.Publisher
+	realtime.Publisher
 	access.SessionInvalidator
 }
 

@@ -262,17 +262,27 @@ func TestRenameSessionFailsItsAuditWhenTheStoreRefuses(t *testing.T) {
 	}
 }
 
+type desktopSetupObserverFunc func(context.Context, model.DesktopSetupChanged)
+
+func (f desktopSetupObserverFunc) DesktopSetupChanged(ctx context.Context, change model.DesktopSetupChanged) {
+	f(ctx, change)
+}
+
 func TestRenameDesktopRegistrationRenamesUnderAuditWithoutRecentAuthentication(t *testing.T) {
 	t.Parallel()
 	f := newDeviceRenameFixture(t)
 	registrationID := model.NewDesktopRegistrationID()
+	f.service.desktopSetupObserver = desktopSetupObserverFunc(func(_ context.Context, change model.DesktopSetupChanged) {
+		require.Equal(t, f.principal.UserID, change.UserID)
+		f.events = append(f.events, "desktop setup changed")
+	})
 
 	renamed, err := f.service.RenameDesktopRegistration(context.Background(), f.inv(), RenameDesktopRegistrationCommand{
 		RegistrationID: registrationID, DisplayName: " Library laptop\u2066 ",
 	})
 	require.NoError(t, err)
 	require.Equal(t, "Library laptop", renamed.DisplayName)
-	require.Equal(t, []string{"audit-begin:desktop_registration.rename", "rename", "Publish current_user.sessions.changed"}, f.events)
+	require.Equal(t, []string{"audit-begin:desktop_registration.rename", "rename", "Publish current_user.sessions.changed", "desktop setup changed"}, f.events)
 	sessionsChanged, err := realtime.NewCurrentUserSessionsChangedEvent(f.principal.UserID)
 	require.NoError(t, err)
 	require.Equal(t, []realtimetest.Call{{Method: realtimetest.Publish, Event: sessionsChanged}}, f.publisher.Calls())

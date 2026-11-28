@@ -20,6 +20,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/exam/review"
+	"github.com/sudosylabs/proctor/server/app/exam/sitting"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/app/mail"
@@ -414,13 +415,13 @@ func newIdentity(
 ) (*identity.Service, error) {
 	return identity.New(identity.Dependencies{
 		Store:                     deps.Store,
-		Sittings:                  deps.Store.ExamSitting(),
+		DesktopSetupObserver:      sitting.NewDesktopSetupObserver(deps.Store.ExamSitting(), shared.examChanges),
 		Cache:                     deps.Cache,
 		Registry:                  deps.Registry,
 		Authorizer:                authorizer,
 		Auditor:                   shared.audit,
 		Capabilities:              &capabilities,
-		Publisher:                 shared.examChanges,
+		Publisher:                 shared.realtime,
 		Security:                  shared.security,
 		Mail:                      shared.mail,
 		Hasher:                    shared.hasher,

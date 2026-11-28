@@ -11,7 +11,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
@@ -99,14 +98,15 @@ func (s *Service) sessionsRevoked(
 // publishSessionsChanged is for changes that end no session, such as a rename;
 // a revocation announces itself through SessionsRevoked. It is best effort, and
 // operation names what failed in the log.
-// publishDesktopSetupChanged tells the boards that list the user that their
-// Desktop setup changed. It is best effort, after commit.
+// DesktopSetupObserver receives a post-commit view hint.
+type DesktopSetupObserver interface {
+	DesktopSetupChanged(context.Context, model.DesktopSetupChanged)
+}
+
+// publishDesktopSetupChanged notifies the sitting area after commit.
 func (s *Service) publishDesktopSetupChanged(ctx context.Context, userID model.UserID) {
-	if s.sittings == nil {
-		return
-	}
-	if err := examnotify.PublishCandidateSittingBoardsChanged(ctx, s.publisher, s.sittings, userID); err != nil {
-		s.publisher.Report(ctx, "manager.sitting_board.changed", err)
+	if s.desktopSetupObserver != nil {
+		s.desktopSetupObserver.DesktopSetupChanged(ctx, model.DesktopSetupChanged{UserID: userID})
 	}
 }
 

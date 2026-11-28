@@ -258,3 +258,9 @@ func (r *DesktopRegistration) Auditable() map[string]any {
 		"revoked":        r.RevokedAt.Valid,
 	}
 }
+
+// DesktopSetupChanged is a committed change to a user's Desktop setup.
+// Consumers reread their views using the user's ID.
+type DesktopSetupChanged struct {
+	UserID UserID
+}

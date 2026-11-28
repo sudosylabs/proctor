@@ -309,7 +309,7 @@ func (s *Service) CreateRoleBinding(
 		return nil, err
 	}
 
-	s.publisher.InvalidateAuthorization(ctx, saved.UserID)
+	s.security.InvalidateAuthorization(ctx, saved.UserID)
 	s.publishRoleBindingChanged(ctx, saved)
 	return saved, nil
 }
@@ -503,7 +503,7 @@ func (s *Service) EndRoleBinding(
 		return nil, err
 	}
 
-	s.publisher.InvalidateAuthorization(ctx, ended.UserID)
+	s.security.InvalidateAuthorization(ctx, ended.UserID)
 	s.publishRoleBindingChanged(ctx, ended)
 	return ended, nil
 }

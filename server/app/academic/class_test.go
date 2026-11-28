@@ -99,7 +99,7 @@ func TestClassUpdateMoveAuthorizesCurrentAndDestinationOwners(t *testing.T) {
 	persistence := &classStoreFake{events: &events, current: current, unitID: world.unitID.String()}
 	access := world.access(t, &events, persistence, unitGrant(principal.UserID, world.unitID, model.ActionClassManage))
 	publisher := &realtimetest.Publisher{}
-	service := mustNew(Dependencies{Store: &catalogFake{class: persistence}, Authorizer: access.Authorizer, Auditor: access.Auditor, Publisher: publisher, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID})
+	service := mustNew(Dependencies{Store: &catalogFake{class: persistence}, Authorizer: access.Authorizer, Auditor: access.Auditor, Authorization: publisher, Publisher: publisher, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID})
 	updated, err := service.UpdateClass(context.Background(), caller, UpdateClassCommand{ID: current.ID, ProgrammeLevelID: &newLevelID})
 	require.NoError(t, err)
 	require.Equal(t, newLevelID, updated.ProgrammeLevelID)

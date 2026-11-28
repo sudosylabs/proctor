@@ -12,6 +12,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -38,8 +39,8 @@ func (s *Service) publishOperationalInvalidations(
 ) error {
 	return errors.Join(
 		s.publishCandidateActivityChanged(ctx, candidateID),
-		realtime.PublishSittingBoardChanged(ctx, s.publisher, examID, sittingID),
-		s.publisher.InvalidateCurrentUserContext(ctx, candidateID),
+		examnotify.PublishSittingBoardChanged(ctx, s.publisher, examID, sittingID),
+		realtime.PublishCurrentUserContextChanged(ctx, s.publisher, candidateID),
 	)
 }
 
@@ -47,7 +48,7 @@ func (s *Service) publishOperationalInvalidations(
 // tokens that admission revoked before it announces the opened connection.
 func (s *Service) publishConnectionOpened(ctx context.Context, result ConnectionResult) error {
 	if len(result.RevokedSessionIDs) > 0 || len(result.RevokedAccessTokenDigests) > 0 {
-		s.publisher.SessionsRevoked(ctx, result.Attempt.CandidateUserID, result.RevokedSessionIDs, result.RevokedAccessTokenDigests)
+		s.security.SessionsRevoked(ctx, result.Attempt.CandidateUserID, result.RevokedSessionIDs, result.RevokedAccessTokenDigests)
 	}
 
 	event, err := realtime.NewExamAttemptConnectionOpenedEvent(
@@ -88,7 +89,7 @@ func (s *Service) publishConnectionClosed(ctx context.Context, result Connection
 	}
 
 	return errors.Join(s.publisher.Publish(ctx, event),
-		realtime.PublishSittingBoardChanged(ctx, s.publisher, result.ExamID, result.SittingID))
+		examnotify.PublishSittingBoardChanged(ctx, s.publisher, result.ExamID, result.SittingID))
 }
 
 // publishParticipationExpired announces a lapsed lease and the suspension it
@@ -219,7 +220,7 @@ func (s *Service) publishAttemptSuspendedByManager(ctx context.Context, result M
 			result.SittingID,
 			result.CandidateUserID,
 		),
-		s.publisher.Unbind(ctx, ConnectionBindingKey, result.Connection.ID.String()),
+		s.bindings.Unbind(ctx, ConnectionBindingKey, result.Connection.ID.String()),
 	)
 }
 
@@ -240,7 +241,7 @@ func (s *Service) publishFocusLossEvaluated(ctx context.Context, result FocusLos
 		}
 
 		return errors.Join(s.publisher.Publish(ctx, event),
-			realtime.PublishSittingBoardChanged(ctx, s.publisher, result.ExamID, result.SittingID))
+			examnotify.PublishSittingBoardChanged(ctx, s.publisher, result.ExamID, result.SittingID))
 	}
 
 	effects := integrityEffects{
@@ -254,7 +255,7 @@ func (s *Service) publishFocusLossEvaluated(ctx context.Context, result FocusLos
 		Invalidate: func() error {
 			var joined error
 			if result.GapDetected || result.FlagCreated || result.SuspensionCreated {
-				joined = realtime.PublishSittingBoardChanged(ctx, s.publisher, result.ExamID, result.SittingID)
+				joined = examnotify.PublishSittingBoardChanged(ctx, s.publisher, result.ExamID, result.SittingID)
 			}
 			if result.SuspensionCreated {
 				joined = errors.Join(joined, s.publishCandidateActivityChanged(ctx, result.CandidateUserID))
@@ -452,7 +453,7 @@ func (s *Service) publishIntegrityOutcome(ctx context.Context, effects integrity
 		joined = errors.Join(joined, effects.Invalidate())
 	}
 	if effects.ClosedConnection != nil {
-		joined = errors.Join(joined, s.publisher.Unbind(ctx, ConnectionBindingKey, effects.ClosedConnection.ID.String()))
+		joined = errors.Join(joined, s.bindings.Unbind(ctx, ConnectionBindingKey, effects.ClosedConnection.ID.String()))
 	}
 	if effects.EvidenceChanged && effects.ExamID.IsValid() {
 		s.publishEvidenceChanged(ctx, effects.ExamID, effects.SittingID, effects.AttemptID, effects.At)
@@ -474,7 +475,7 @@ func (s *Service) publishAttemptSubmitted(ctx context.Context, result Submission
 		result.ExamID,
 		result.SittingID,
 		result.CandidateUserID,
-	), s.publisher.Unbind(ctx, ConnectionBindingKey, result.ConnectionID.String()))
+	), s.bindings.Unbind(ctx, ConnectionBindingKey, result.ConnectionID.String()))
 }
 
 // publishSubmittedFacts publishes to managers first. constructionErr reports
@@ -553,7 +554,7 @@ func (s *Service) publishAttemptSealedForSittingClose(ctx context.Context, resul
 		result.ExamID,
 		result.SittingID,
 		result.CandidateUserID,
-	), s.publisher.Unbind(ctx, ConnectionBindingKey, result.ConnectionID.String()))
+	), s.bindings.Unbind(ctx, ConnectionBindingKey, result.ConnectionID.String()))
 }
 
 // PublishAssistantSessionEnded delivers a session closure the environment owner committed.

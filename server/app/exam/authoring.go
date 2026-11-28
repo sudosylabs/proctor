@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/operational"
-	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -59,7 +59,8 @@ type Authoring struct {
 	// auditor fails an audit attempt whose mutation does not commit; the store
 	// completes a committed one in the mutation's own transaction.
 	auditor           access.MutationAuditAdapter
-	publisher         realtime.Publisher
+	publisher         examnotify.Publisher
+	authorization     access.AuthorizationInvalidator
 	now               func() time.Time
 	newID             func() model.ExamID
 	institutionOrigin string
@@ -75,7 +76,8 @@ type AuthoringDependencies struct {
 	Mail              ManagerMailPreparer
 	Authorizer        *access.Authorizer
 	Auditor           *access.Auditor
-	Publisher         realtime.Publisher
+	Publisher         examnotify.Publisher
+	Authorization     access.AuthorizationInvalidator
 	Now               func() time.Time
 	NewID             func() model.ExamID
 	InstitutionOrigin string
@@ -107,6 +109,7 @@ func NewAuthoring(deps AuthoringDependencies) (*Authoring, error) {
 		authorizer:          deps.Authorizer,
 		auditor:             deps.Auditor.MutationAudit(),
 		publisher:           deps.Publisher,
+		authorization:       deps.Authorization,
 		now:                 deps.Now,
 		newID:               deps.NewID,
 		institutionOrigin:   deps.InstitutionOrigin,

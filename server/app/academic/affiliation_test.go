@@ -67,7 +67,7 @@ func TestAffiliationEndFutureRangePreservesRejection(t *testing.T) {
 	}
 	persistence := &affiliationStoreFake{events: &events, current: current, endErr: store.NewErrConflict("affiliation", "affiliation_end_time", nil)}
 	access, caller := affiliationAccess(t, &events)
-	service := mustNew(Dependencies{Store: &catalogFake{affiliation: persistence, classMember: &affiliationEnrollmentFake{events: &events}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Publisher: &realtimetest.Publisher{}})
+	service := mustNew(Dependencies{Store: &catalogFake{affiliation: persistence, classMember: &affiliationEnrollmentFake{events: &events}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Authorization: &realtimetest.Publisher{}, Publisher: &realtimetest.Publisher{}})
 	_, err := service.EndAffiliation(context.Background(), caller, EndAffiliationCommand{ID: current.ID})
 	failure, ok := apperror.As(err)
 	require.True(t, ok)
@@ -108,7 +108,7 @@ func TestAffiliationCreateKeepsKindsNonExclusiveAndAudited(t *testing.T) {
 	service := mustNew(Dependencies{Store: &catalogFake{affiliation: persistence, classMember: &affiliationEnrollmentFake{events: &events}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: func() time.Time {
 		clockCalls++
 		return time.UnixMilli(int64(500 + clockCalls))
-	}, NewID: model.NewID, Publisher: &realtimetest.Publisher{}})
+	}, NewID: model.NewID, Authorization: &realtimetest.Publisher{}, Publisher: &realtimetest.Publisher{}})
 	for _, kind := range []model.AffiliationKind{model.AffiliationStudent, model.AffiliationTeacher} {
 		created, err := service.CreateAffiliation(context.Background(), caller, CreateAffiliationCommand{UserID: model.UserID(userID), Kind: kind, StartAt: 100})
 		require.NoError(t, err)
@@ -131,7 +131,7 @@ func TestAffiliationEndRejectsActiveStudentEnrollment(t *testing.T) {
 		Revision: 3, UserID: model.UserID(model.NewID()), Kind: model.AffiliationStudent, StartsAt: model.TimeFromMillis(100),
 	}
 	access, caller := affiliationAccess(t, &events)
-	service := mustNew(Dependencies{Store: &catalogFake{affiliation: &affiliationStoreFake{events: &events, current: current}, classMember: &affiliationEnrollmentFake{events: &events, values: []*model.ClassMember{{}}}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: time.Now, NewID: model.NewID, Publisher: &realtimetest.Publisher{}})
+	service := mustNew(Dependencies{Store: &catalogFake{affiliation: &affiliationStoreFake{events: &events, current: current}, classMember: &affiliationEnrollmentFake{events: &events, values: []*model.ClassMember{{}}}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: time.Now, NewID: model.NewID, Authorization: &realtimetest.Publisher{}, Publisher: &realtimetest.Publisher{}})
 	_, err := service.EndAffiliation(context.Background(), caller, EndAffiliationCommand{ID: current.ID})
 	require.True(t, apperror.Is(err, "affiliation.student_has_active_enrollment"), "End() error = %v", err)
 	require.Equal(t, []string{"get-affiliation", "grants", "decision:user.manage:success", "list-enrollments"}, events)
@@ -144,7 +144,7 @@ func TestAffiliationRetainedEndBypassesLaterStudentEnrollment(t *testing.T) {
 		Revision: 3, UserID: model.NewUserID(), Kind: model.AffiliationStudent, StartsAt: model.TimeFromMillis(100)}
 	persistence := &affiliationStoreFake{events: &events, current: current}
 	access, caller := affiliationAccess(t, &events)
-	service := mustNew(Dependencies{Store: &catalogFake{affiliation: persistence, classMember: &affiliationEnrollmentFake{events: &events, values: []*model.ClassMember{{ID: model.NewClassMemberID()}}}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Publisher: &realtimetest.Publisher{}})
+	service := mustNew(Dependencies{Store: &catalogFake{affiliation: persistence, classMember: &affiliationEnrollmentFake{events: &events, values: []*model.ClassMember{{ID: model.NewClassMemberID()}}}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Authorization: &realtimetest.Publisher{}, Publisher: &realtimetest.Publisher{}})
 	result, err := service.EndAffiliation(context.Background(), caller,
 		EndAffiliationCommand{ID: current.ID, IdempotencyKey: "row", Batch: batchitem.New(batchitem.Fields{RetainedOutcome: true})})
 	require.NoError(t, err, "retained end")
@@ -164,7 +164,7 @@ func TestAffiliationEndCarriesExpectedRevision(t *testing.T) {
 	}
 	persistence := &affiliationStoreFake{events: &events, current: current}
 	access, caller := affiliationAccess(t, &events)
-	service := mustNew(Dependencies{Store: &catalogFake{affiliation: persistence, classMember: &affiliationEnrollmentFake{events: &events}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Publisher: &realtimetest.Publisher{}})
+	service := mustNew(Dependencies{Store: &catalogFake{affiliation: persistence, classMember: &affiliationEnrollmentFake{events: &events}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Authorization: &realtimetest.Publisher{}, Publisher: &realtimetest.Publisher{}})
 	ended, err := service.EndAffiliation(context.Background(), caller, EndAffiliationCommand{ID: current.ID})
 	require.NoError(t, err)
 	require.Equal(t, current.Revision, persistence.endInput.ExpectedRevision, "end input/result = %#v / %#v", persistence.endInput, ended)
@@ -194,7 +194,7 @@ func TestAffiliationListReadsADisabledAccount(t *testing.T) {
 		Users:  disabledUserStoreTestFake{},
 	})
 	service := mustNew(Dependencies{Store: &catalogFake{affiliation: persistence, classMember: &affiliationEnrollmentFake{events: &events}},
-		Authorizer: access.Authorizer, Auditor: access.Auditor, Now: time.Now, NewID: model.NewID, Publisher: &realtimetest.Publisher{}})
+		Authorizer: access.Authorizer, Auditor: access.Auditor, Now: time.Now, NewID: model.NewID, Authorization: &realtimetest.Publisher{}, Publisher: &realtimetest.Publisher{}})
 
 	affiliations, err := service.ListAffiliations(context.Background(), caller, userID)
 	require.NoError(t, err, "an administrator still reads a disabled account's affiliations")

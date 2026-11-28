@@ -14,9 +14,11 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/academic"
 	"github.com/sudosylabs/proctor/server/app/access"
+	"github.com/sudosylabs/proctor/server/app/access/security"
 	"github.com/sudosylabs/proctor/server/app/administration"
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/exam/review"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/jobs"
@@ -106,7 +108,7 @@ func New(deps Dependencies) (*App, error) {
 		return nil, err
 	}
 	if runtime.engine != nil && deps.Store.Institution() != nil {
-		changes := realtime.NewJobChangePublisher(shared.realtime, deps.Store.Institution())
+		changes := jobs.NewJobChangePublisher(shared.realtime, deps.Store.Institution())
 		if err = runtime.engine.AttachChangeListener(changes); err != nil {
 			return nil, err
 		}
@@ -153,6 +155,7 @@ func New(deps Dependencies) (*App, error) {
 		Search:               searches,
 		Counts:               counts,
 		Realtime:             shared.realtime,
+		ExamChanges:          shared.examChanges,
 		RealtimeAdmission: NewRealtimeAdmission(RealtimeAdmissionDependencies{
 			Principals: identities,
 			Exams:      exams.authoring,
@@ -213,6 +216,8 @@ type sharedMechanics struct {
 	attempts    *identity.AttemptAccounting
 	invalidator *identity.CacheInvalidator
 	realtime    *realtime.Service
+	examChanges *examnotify.Changes
+	security    *security.Effects
 	audit       *access.Auditor
 	mail        *mail.Composer
 	mailHealth  *mail.Health
@@ -253,11 +258,16 @@ func newSharedMechanics(deps Dependencies) (sharedMechanics, error) {
 	publication, err := realtime.New(realtime.Dependencies{
 		Delivery:    delivery,
 		Diagnostics: deps.RealtimeDiagnostics,
-		Attempts:    examAttempts,
 	})
 	if err != nil {
 		return sharedMechanics{}, err
 	}
+
+	examChanges, err := examnotify.NewChanges(publication)
+	if err != nil {
+		return sharedMechanics{}, err
+	}
+	securityEffects := security.NewEffects(delivery, examAttempts, examChanges)
 
 	audit, err := access.NewAuditor(access.AuditorDependencies{
 		Audits:       deps.Store.Audit(),
@@ -282,10 +292,10 @@ func newSharedMechanics(deps Dependencies) (sharedMechanics, error) {
 		hasher:      hasher,
 		attempts:    attempts,
 		invalidator: invalidator,
-		realtime:    publication,
-		audit:       audit,
-		mail:        composer,
-		mailHealth:  mail.NewHealth(deps.MailDeliverySender.Enabled()),
+		realtime:    publication, examChanges: examChanges, security: securityEffects,
+		audit:      audit,
+		mail:       composer,
+		mailHealth: mail.NewHealth(deps.MailDeliverySender.Enabled()),
 	}, nil
 }
 
@@ -338,6 +348,7 @@ func newAdministration(
 		Capabilities:            capabilities,
 		Mail:                    shared.mail,
 		Publisher:               shared.realtime,
+		Security:                shared.security,
 		CanonicalOrigin:         deps.PublicURL,
 		SupportAddress:          deps.SupportAddress,
 		PasswordMinimumLength:   deps.Password.MinimumLength,
@@ -352,13 +363,14 @@ func newAdministration(
 
 func newAcademic(deps Dependencies, shared sharedMechanics, authorizer *access.Authorizer) (*academic.Service, error) {
 	return academic.New(academic.Dependencies{
-		Store:      deps.Store,
-		Authorizer: authorizer,
-		Auditor:    shared.audit,
-		Mail:       shared.mail,
-		Publisher:  shared.realtime,
-		Now:        time.Now,
-		NewID:      model.NewID,
+		Store:         deps.Store,
+		Authorizer:    authorizer,
+		Auditor:       shared.audit,
+		Mail:          shared.mail,
+		Publisher:     shared.examChanges,
+		Authorization: shared.security,
+		Now:           time.Now,
+		NewID:         model.NewID,
 	})
 }
 
@@ -408,7 +420,8 @@ func newIdentity(
 		Authorizer:                authorizer,
 		Auditor:                   shared.audit,
 		Capabilities:              &capabilities,
-		Publisher:                 shared.realtime,
+		Publisher:                 shared.examChanges,
+		Security:                  shared.security,
 		Mail:                      shared.mail,
 		Hasher:                    shared.hasher,
 		Attempts:                  shared.attempts,
@@ -457,7 +470,8 @@ func newOnboarding(
 		Academic:                academics,
 		Administration:          administrations,
 		Users:                   users,
-		Publisher:               shared.realtime,
+		Publisher:               shared.examChanges,
+		Authorization:           shared.security,
 		Wake:                    wake.Wake,
 		NodeID:                  deps.NodeID,
 		PublicURL:               deps.PublicURL,

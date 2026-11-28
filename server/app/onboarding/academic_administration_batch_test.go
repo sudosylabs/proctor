@@ -93,12 +93,12 @@ func newBatchWorld(t *testing.T, now time.Time, options batchWorldOptions) *batc
 	}
 
 	academicService, err := academic.New(academic.Dependencies{Store: catalog, Authorizer: fixture.Authorizer, Auditor: fixture.Auditor,
-		Mail: composer, Publisher: publisher, Now: func() time.Time { return now }, NewID: model.NewID})
+		Mail: composer, Authorization: publisher, Publisher: publisher, Now: func() time.Time { return now }, NewID: model.NewID})
 	require.NoError(t, err)
 
 	capabilities := &identity.DeploymentCapabilities{}
 	administrationService, err := administration.New(administration.Dependencies{Store: catalog, Authorizer: fixture.Authorizer,
-		Auditor: fixture.Auditor, Capabilities: capabilities, Mail: composer, Publisher: publisher,
+		Auditor: fixture.Auditor, Capabilities: capabilities, Mail: composer, Security: publisher, Publisher: publisher,
 		CanonicalOrigin: "https://proctor.example.edu", PasswordMinimumLength: 12, RecentAuthenticationTTL: 15 * time.Minute,
 		Now: func() time.Time { return now }})
 	require.NoError(t, err)
@@ -109,7 +109,7 @@ func newBatchWorld(t *testing.T, now time.Time, options batchWorldOptions) *batc
 	require.NoError(t, err)
 	identityService, err := identity.New(identity.Dependencies{
 		Store: catalog, Cache: cache, Registry: batchProviders{}, Authorizer: fixture.Authorizer, Auditor: fixture.Auditor,
-		Capabilities: capabilities, Publisher: publisher, Mail: composer, Hasher: testPasswordHasher(t), Attempts: testAttempts(t),
+		Capabilities: capabilities, Security: publisher, Publisher: publisher, Mail: composer, Hasher: testPasswordHasher(t), Attempts: testAttempts(t),
 		Invalidator: invalidator, Invitations: struct{ identity.InvitationAcceptor }{}, SkipDesktopCompatibility: true,
 		NodeID: "node-1", PublicURL: "https://proctor.example.edu",
 		Sessions: identity.SessionPolicy{AccessTTL: time.Minute, RefreshTTL: time.Hour, IdleTTL: time.Hour, AbsoluteTTL: 24 * time.Hour,

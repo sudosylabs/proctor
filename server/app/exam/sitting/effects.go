@@ -12,6 +12,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -82,8 +83,8 @@ func (s *Service) publishLifecycleChanged(
 	return errors.Join(
 		s.publisher.Publish(ctx, managerEvent),
 		s.publisher.Publish(ctx, candidateEvent),
-		realtime.PublishSittingBoardChanged(ctx, s.publisher, sitting.ExamID, sitting.ID),
-		realtime.PublishCandidateActivityChangedForSitting(ctx, s.publisher, s.sittings, sitting.ID),
+		examnotify.PublishSittingBoardChanged(ctx, s.publisher, sitting.ExamID, sitting.ID),
+		examnotify.PublishCandidateActivityChangedForSitting(ctx, s.publisher, s.sittings, sitting.ID),
 	)
 }
 
@@ -97,8 +98,8 @@ func (s *Service) publishWithInvalidations(
 ) error {
 	return errors.Join(
 		s.publisher.Publish(ctx, event),
-		realtime.PublishSittingBoardChanged(ctx, s.publisher, sitting.ExamID, sitting.ID),
-		realtime.PublishCandidateActivityChangedForSitting(ctx, s.publisher, s.sittings, sitting.ID),
+		examnotify.PublishSittingBoardChanged(ctx, s.publisher, sitting.ExamID, sitting.ID),
+		examnotify.PublishCandidateActivityChangedForSitting(ctx, s.publisher, s.sittings, sitting.ID),
 	)
 }
 

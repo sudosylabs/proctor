@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/mail"
 	"github.com/sudosylabs/proctor/server/app/operational"
 	"github.com/sudosylabs/proctor/server/app/realtime"
@@ -58,7 +59,8 @@ type Dependencies struct {
 	Authorizer   *access.Authorizer
 	Auditor      *access.Auditor
 	Capabilities *DeploymentCapabilities
-	Publisher    realtime.Publisher
+	Publisher    examnotify.Publisher
+	Security     access.SessionInvalidator
 	Mail         *mail.Composer
 	Hasher       *PasswordHasher
 	Attempts     *AttemptAccounting
@@ -123,7 +125,8 @@ type Service struct {
 	// When nil those flows fail closed rather than run unaudited.
 	securityAudit *access.Auditor
 	mail          *mail.Composer
-	publisher     realtime.Publisher
+	publisher     examnotify.Publisher
+	security      access.SessionInvalidator
 	invalidator   realtime.AuthenticationInvalidator
 	mfa           *mfaMechanics
 	operational   operational.Recorder
@@ -243,6 +246,7 @@ func (s *Service) constructSessionAuthentication(deps Dependencies, mfa *mfaMech
 	s.mfaCredentials, s.mfa = deps.Store.MFA(), mfa
 	s.accessPolicy, s.dpop, s.cache, s.attempts = authenticationAccess, dpop, deps.Cache, deps.Attempts
 	s.hasher = deps.Hasher
+	s.security = deps.Security
 	s.mail, s.publisher, s.capabilities = deps.Mail, deps.Publisher, deps.Capabilities
 	s.securityAudit = deps.Auditor
 

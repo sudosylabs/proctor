@@ -16,11 +16,17 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"github.com/sudosylabs/proctor/server/app/realtime"
+	"github.com/sudosylabs/proctor/server/app/access"
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
+
+type testIdentityEffects interface {
+	examnotify.Publisher
+	access.SessionInvalidator
+}
 
 type authenticationCacheFake struct {
 	mu       sync.Mutex
@@ -622,7 +628,7 @@ func newTestAuthenticationServiceWithEffects(
 	t *testing.T,
 	persistence *authenticationStoreFake,
 	cache AuthenticationCache,
-	effects realtime.Publisher,
+	effects testIdentityEffects,
 	mfaCredentials store.MFAStore,
 	personalTokens store.PersonalAccessTokenStore,
 	newCredential func() string,
@@ -639,7 +645,7 @@ func newTestAuthenticationServiceWithEffects(
 		accessPolicy: allowAllAuthenticationAccessPolicy(t), dpop: testAuthenticationDPoP(t, cache), cache: cache,
 		attempts: mustAuthenticationAttemptAccounting(t, cache), hasher: hasher,
 		auditor:       grantedAccess(t, nil).Auditor.MutationAudit(),
-		securityAudit: newSecurityAuditLog(t, nil).auditor, publisher: effects, mfaCredentials: mfaCredentials, mfa: mustTestMFAMechanics(t), diagnostics: newDiscardLogger(t),
+		securityAudit: newSecurityAuditLog(t, nil).auditor, security: effects, publisher: effects, mfaCredentials: mfaCredentials, mfa: mustTestMFAMechanics(t), diagnostics: newDiscardLogger(t),
 		sessionPolicy: SessionPolicy{
 			AccessTTL:              time.Hour,
 			RefreshTTL:             24 * time.Hour,

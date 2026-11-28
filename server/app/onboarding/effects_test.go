@@ -115,7 +115,7 @@ func newImportEffectsFixture() *importEffectsFixture {
 			{ID: f.unitID, InstitutionID: f.institutionID, ParentID: f.rootID},
 			{ID: f.rootID, InstitutionID: f.institutionID},
 		}},
-		publisher: f.publisher,
+		authorization: f.publisher, publisher: f.publisher,
 	}
 	return f
 }
@@ -278,7 +278,7 @@ func TestScopedRoleAcceptanceTellsInvitationAndRoleViewers(t *testing.T) {
 		service := newInvitationServiceForTest(t, persistence, invitationAcademicUnitStoreFake{unit: &model.AcademicUnit{ID: unitID, ParentID: parentID}}, invitationRoleStoreFake{},
 			permissiveAccess(t, accesstest.Options{}, nil), newTestComposer(t), now.Add(time.Minute))
 		publisher := &realtimetest.Publisher{}
-		service.publisher = publisher
+		service.publisher, service.authorization = publisher, publisher
 		principal := model.Principal{UserID: userID, SessionID: model.NewSessionID(), CredentialID: model.PrincipalCredentialID(model.NewID()),
 			CredentialType: model.CredentialSessionAccess, AuthenticationMethod: "password",
 			AuthenticationStrength: model.AuthenticationSingleFactor, ClientType: model.SessionClientWeb, AuthenticatedAt: now}

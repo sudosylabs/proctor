@@ -265,7 +265,7 @@ func newRealtimeGateFixture(t *testing.T, extraActions ...model.Action) realtime
 	authoring, err := exam.NewAuthoring(exam.AuthoringDependencies{
 		Persistence: exams, Memberships: memberships, Users: realtimeNoUsers{}, Sittings: sittings,
 		Mail: realtimeUnusedManagerMail{}, Authorizer: fixture.Authorizer, Auditor: fixture.Auditor,
-		Publisher: publisher, Now: time.Now, NewID: model.NewExamID,
+		Authorization: publisher, Publisher: publisher, Now: time.Now, NewID: model.NewExamID,
 	})
 	require.NoError(t, err)
 	// A subscription never schedules, so the schedule notices have nothing

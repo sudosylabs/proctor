@@ -342,7 +342,7 @@ func newInvitationServiceForTest(t *testing.T, persistence store.InvitationStore
 	t.Helper()
 	return &Service{invitations: persistence, classes: invitationClassStoreFake{}, periods: invitationPeriodStoreFake{}, academicUnits: units, roles: roles,
 		authorizer: authorization.Authorizer, auditor: authorization.Auditor.MutationAudit(), mail: composer, hasher: testPasswordHasher(t),
-		attempts: testAttempts(t), rateLimit: testRateLimit, publisher: &realtimetest.Publisher{}, nodeID: "node-1", publicURL: "https://proctor.example.edu",
+		attempts: testAttempts(t), rateLimit: testRateLimit, authorization: &realtimetest.Publisher{}, publisher: &realtimetest.Publisher{}, nodeID: "node-1", publicURL: "https://proctor.example.edu",
 		recentAuthenticationTTL: 15 * time.Minute, newToken: model.NewCredentialToken, now: func() time.Time { return now }}
 }
 

@@ -104,7 +104,7 @@ func newAttemptFixture(t *testing.T) *attemptFixture {
 		NativeDelivery: f.deliveryStore, BrowserDelivery: f.deliveryStore, DeliveryBudget: f.deliveryStore,
 		Submissions: f.submissionStore, Sittings: f.sittingStore,
 		Managers: attempt.SittingManagerAuthorizer{Sittings: f.sittingService, Submissions: f.submissionStore, Audit: f.access.Auditor},
-		Auditor:  f.access.Auditor, Publisher: f.publisher, Content: f.content,
+		Auditor:  f.access.Auditor, Security: f.publisher, Bindings: f.publisher, Publisher: f.publisher, Content: f.content,
 		Mail: attempt.SubmissionReceiptMail{Composer: administrationComposer(t, &identityMailSender{}), Users: f.users,
 			Sittings: f.sittingStore, Revisions: sittingMailRevisions{}},
 		DesktopBuilds: attemptDesktopBuilds{f: f}, Environments: f.environmentStore,

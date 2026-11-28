@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package realtime_test
+package jobs_test
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/job"
+	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/model"
@@ -38,7 +39,7 @@ func TestJobChangePublisherPublishesOnTheInstitutionAndReadsItOnce(t *testing.T)
 
 	institutions := &singletonInstitutionFake{institution: &model.Institution{ID: model.NewInstitutionID()}}
 	publisher := &realtimetest.Publisher{}
-	changes := realtime.NewJobChangePublisher(publisher, institutions)
+	changes := jobs.NewJobChangePublisher(publisher, institutions)
 	running := job.Change{ID: model.NewJobID(), Type: model.JobTypeOnboardingImportExecute, Status: model.JobStatusRunning,
 		Progress: &model.JobProgress{Current: 1, Total: 5, Stage: "executing"}}
 	succeeded := job.Change{ID: running.ID, Type: running.Type, Status: model.JobStatusSucceeded}
@@ -61,7 +62,7 @@ func TestJobChangePublisherIsSilentBeforeBootstrap(t *testing.T) {
 	t.Parallel()
 
 	publisher := &realtimetest.Publisher{}
-	changes := realtime.NewJobChangePublisher(publisher,
+	changes := jobs.NewJobChangePublisher(publisher,
 		&singletonInstitutionFake{err: store.NewErrNotFound("institution", "singleton")})
 
 	changes.JobChanged(context.Background(), job.Change{ID: model.NewJobID(), Type: model.JobTypeCleanup, Status: model.JobStatusRunning})
@@ -74,7 +75,7 @@ func TestJobChangePublisherReportsFailures(t *testing.T) {
 
 	unavailable := errors.New("database unavailable")
 	publisher := &realtimetest.Publisher{}
-	changes := realtime.NewJobChangePublisher(publisher, &singletonInstitutionFake{err: unavailable})
+	changes := jobs.NewJobChangePublisher(publisher, &singletonInstitutionFake{err: unavailable})
 
 	changes.JobChanged(context.Background(), job.Change{ID: model.NewJobID(), Type: model.JobTypeCleanup, Status: model.JobStatusRunning})
 

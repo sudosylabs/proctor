@@ -16,6 +16,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/internal/batchitem"
 	"github.com/sudosylabs/proctor/server/app/invocation"
+	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -139,7 +140,7 @@ func (s *Service) CreateAffiliation(
 	}
 
 	if changed {
-		if effectErr := s.publisher.InvalidateCurrentUserContext(ctx, result.UserID); effectErr != nil {
+		if effectErr := realtime.PublishCurrentUserContextChanged(ctx, s.publisher, result.UserID); effectErr != nil {
 			s.publisher.Report(ctx, "affiliation.changed", effectErr)
 		}
 		s.publishUserChanged(ctx, result.UserID)
@@ -232,7 +233,7 @@ func (s *Service) EndAffiliation(
 	}
 
 	if changed {
-		if effectErr := s.publisher.InvalidateCurrentUserContext(ctx, result.UserID); effectErr != nil {
+		if effectErr := realtime.PublishCurrentUserContextChanged(ctx, s.publisher, result.UserID); effectErr != nil {
 			s.publisher.Report(ctx, "affiliation.changed", effectErr)
 		}
 		s.publishUserChanged(ctx, result.UserID)

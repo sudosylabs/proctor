@@ -74,7 +74,7 @@ func newAttemptFixture(t testing.TB) *attemptFixture {
 		DeliveryBudget: attemptDeliveryBudget{s: f.store}, Submissions: unusedSubmissions{},
 		Sittings: attemptSittings{f: f},
 		Managers: attempt.SittingManagerAuthorizer{Sittings: managers, Submissions: unusedSubmissions{}, Audit: f.control.Auditor},
-		Auditor:  f.control.Auditor, Publisher: publisher, Content: unusedContent{},
+		Auditor:  f.control.Auditor, Security: publisher, Bindings: publisher, Publisher: publisher, Content: unusedContent{},
 		// No candidate command a connection runs seals a Submission, so the
 		// receipt mail is never composed.
 		Mail:          attempt.SubmissionReceiptMail{Composer: &mail.Composer{}, Users: unusedUsers{}, Sittings: unusedSittings{}, Revisions: unusedRevisions{}},

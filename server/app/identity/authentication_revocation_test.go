@@ -125,7 +125,8 @@ func TestSessionRevocationRejectsAfterLocalCacheDeleteFailure(t *testing.T) {
 	persistence := newAuthenticationStoreFake()
 	cache := &failingAuthenticationCacheDelete{authenticationCacheFake: newAuthenticationCacheFake()}
 	service := newTestAuthenticationServiceWithCache(t, persistence, cache)
-	service.publisher = newInvalidatingPublisher(t, cache)
+	effects := newInvalidatingPublisher(t, cache)
+	service.publisher, service.security = effects, effects
 	user, rawAccess := seedAuthenticatedSession(t, service)
 	hash := model.HashToken(rawAccess)
 	cacheLegacyAuthentication(t, cache, persistence.accessByHash[hash], persistence.sessionByCredential[hash], user)

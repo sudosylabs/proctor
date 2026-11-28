@@ -137,7 +137,7 @@ func (s *Service) CreateAcademicUnitMember(
 		AcademicUnitMemberStoreErrors.Translate,
 	)
 	if err == nil && changed {
-		s.publisher.InvalidateAuthorization(ctx, userID)
+		s.authorization.InvalidateAuthorization(ctx, userID)
 		s.publishMemberCountChanged(ctx, command.Batch, command.AcademicUnitID)
 		s.publishUserChanged(ctx, userID)
 	}
@@ -245,7 +245,7 @@ func (s *Service) EndAcademicUnitMember(
 		AcademicUnitMemberStoreErrors.Translate,
 	)
 	if err == nil && changed {
-		s.publisher.InvalidateAuthorization(ctx, current.UserID)
+		s.authorization.InvalidateAuthorization(ctx, current.UserID)
 		s.publishMemberCountChanged(ctx, command.Batch, current.AcademicUnitID)
 		s.publishUserChanged(ctx, current.UserID)
 	}

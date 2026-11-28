@@ -5,21 +5,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package realtime
+package jobs
 
 import (
 	"context"
 	"sync"
 
 	"github.com/sudosylabs/proctor/server/app/job"
+	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// JobChangePublisher publishes job engine changes as job.changed. It exists
-// because the engine may not import this package.
+// JobChangePublisher sends job and mail refetch hints after changes commit.
 type JobChangePublisher struct {
-	publisher    Publisher
+	publisher    realtime.Publisher
 	institutions store.InstitutionStore
 
 	mu sync.Mutex
@@ -30,7 +30,7 @@ type JobChangePublisher struct {
 
 // NewJobChangePublisher reads the institution lazily, so it works before
 // bootstrap.
-func NewJobChangePublisher(publisher Publisher, institutions store.InstitutionStore) *JobChangePublisher {
+func NewJobChangePublisher(publisher realtime.Publisher, institutions store.InstitutionStore) *JobChangePublisher {
 	return &JobChangePublisher{publisher: publisher, institutions: institutions}
 }
 
@@ -41,9 +41,9 @@ func (p *JobChangePublisher) JobChanged(ctx context.Context, change job.Change) 
 	if store.IsNotFound(err) {
 		return
 	}
-	var event Event
+	var event realtime.Event
 	if err == nil {
-		event, err = NewJobChangedEvent(institutionID, change.ID, change.Type, change.Status, change.Progress)
+		event, err = realtime.NewJobChangedEvent(institutionID, change.ID, change.Type, change.Status, change.Progress)
 	}
 	if err == nil {
 		err = p.publisher.Publish(ctx, event)
@@ -78,9 +78,9 @@ func (p *JobChangePublisher) MailDeliveryChanged(ctx context.Context, deliveryID
 	if store.IsNotFound(err) {
 		return
 	}
-	var event Event
+	var event realtime.Event
 	if err == nil {
-		event, err = NewMailDeliveryChangedEvent(institutionID, deliveryID)
+		event, err = realtime.NewMailDeliveryChangedEvent(institutionID, deliveryID)
 	}
 	if err == nil {
 		err = p.publisher.Publish(ctx, event)

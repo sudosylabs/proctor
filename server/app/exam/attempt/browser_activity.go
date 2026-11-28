@@ -15,8 +15,8 @@ import (
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/invocation"
-	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -192,7 +192,7 @@ func (s *Service) AppendExamAttemptBrowserActivity(
 	}
 
 	if acknowledgement.GapAttentionChanged {
-		if effectErr := realtime.PublishSittingBoardChanged(
+		if effectErr := examnotify.PublishSittingBoardChanged(
 			ctx,
 			s.publisher,
 			acknowledgement.ExamID,

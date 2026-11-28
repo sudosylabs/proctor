@@ -16,20 +16,21 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/mail"
-	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
 // Dependencies are the collaborators New distributes to the Service.
 type Dependencies struct {
-	Store      store.Catalog
-	Authorizer *access.Authorizer
-	Auditor    *access.Auditor
-	Mail       *mail.Composer
-	Publisher  realtime.Publisher
-	Now        func() time.Time
-	NewID      func() string
+	Store         store.Catalog
+	Authorizer    *access.Authorizer
+	Auditor       *access.Auditor
+	Mail          *mail.Composer
+	Publisher     examnotify.Publisher
+	Authorization access.AuthorizationInvalidator
+	Now           func() time.Time
+	NewID         func() string
 }
 
 // Service holds every academic use case.
@@ -48,12 +49,13 @@ type Service struct {
 	// sittings finds the sitting boards a class membership change refreshes.
 	sittings store.ExamSittingStore
 
-	authorizer *access.Authorizer
-	auditor    access.MutationAuditAdapter
-	mail       *mail.Composer
-	publisher  realtime.Publisher
-	now        func() time.Time
-	newID      func() string
+	authorizer    *access.Authorizer
+	auditor       access.MutationAuditAdapter
+	mail          *mail.Composer
+	publisher     examnotify.Publisher
+	authorization access.AuthorizationInvalidator
+	now           func() time.Time
+	newID         func() string
 }
 
 // New refuses missing collaborators.
@@ -81,6 +83,7 @@ func New(deps Dependencies) (*Service, error) {
 		auditor:             deps.Auditor.MutationAudit(),
 		mail:                deps.Mail,
 		publisher:           deps.Publisher,
+		authorization:       deps.Authorization,
 		now:                 deps.Now,
 		newID:               deps.NewID,
 	}, nil

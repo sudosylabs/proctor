@@ -248,7 +248,7 @@ func composeConsumers(
 		transport:             rootTransport,
 		websocket:             webSocketHub,
 		stopRealtimeHints: func(ctx context.Context) error {
-			return errors.Join(application.Attempts.CloseEvidenceHints(ctx), application.Realtime.Close(ctx))
+			return errors.Join(application.Attempts.CloseEvidenceHints(ctx), application.ExamChanges.Close(ctx))
 		},
 		plugins:          capabilities.plugins,
 		pluginReconciler: reconciler,

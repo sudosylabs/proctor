@@ -199,7 +199,7 @@ func newFixture(t *testing.T) *fixture {
 		BrowserDelivery: f.persistence, DeliveryBudget: f.persistence, Submissions: f.submissions, Sittings: &sittingFake{f: f},
 		Managers: SittingManagerAuthorizer{Sittings: f.managers.service(t, f.control, func() time.Time { return f.at }),
 			Submissions: f.submissions, Audit: f.control.Auditor},
-		Auditor: f.control.Auditor, Publisher: f.publisher, Content: f.content, Mail: f.mail.preparer,
+		Auditor: f.control.Auditor, Security: f.publisher, Bindings: f.publisher, Publisher: f.publisher, Content: f.content, Mail: f.mail.preparer,
 		DesktopBuilds: &desktopBuildResolverFake{f: f},
 		Now:           func() time.Time { return f.at }, NewAttemptID: model.NewExamAttemptID, NewWorkspaceID: model.NewExamAttemptWorkspaceID,
 		NewParticipation: model.NewAttemptParticipationID, NewConnection: model.NewAttemptConnectionID,

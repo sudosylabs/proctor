@@ -65,7 +65,7 @@ func TestAcademicUnitMemberCreateUsesAuthorizationWithoutGrantingPermission(t *t
 	service := mustNew(Dependencies{Store: &catalogFake{academicUnitMember: persistence, user: relationshipUserStoreTestFake{}, academicUnit: &academicUnitReadStore{unit: unit}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: func() time.Time {
 		clockCalls++
 		return time.UnixMilli(500)
-	}, NewID: model.NewID, Publisher: publisher})
+	}, NewID: model.NewID, Authorization: publisher, Publisher: publisher})
 	created, err := service.CreateAcademicUnitMember(context.Background(), caller, CreateAcademicUnitMemberCommand{AcademicUnitID: model.AcademicUnitID(unitID), UserID: model.UserID(userID), StartAt: 100})
 	require.NoError(t, err)
 	require.Equal(t, unitID, created.AcademicUnitID.String())
@@ -106,7 +106,7 @@ func TestAcademicUnitMemberEndCarriesRevision(t *testing.T) {
 	publisher := &realtimetest.Publisher{}
 	composer, rendered := newMail(t, &events)
 	unit := &model.AcademicUnit{ID: current.AcademicUnitID}
-	service := mustNew(Dependencies{Store: &catalogFake{academicUnitMember: persistence, user: relationshipUserStoreTestFake{}, academicUnit: &academicUnitReadStore{unit: unit}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Publisher: publisher})
+	service := mustNew(Dependencies{Store: &catalogFake{academicUnitMember: persistence, user: relationshipUserStoreTestFake{}, academicUnit: &academicUnitReadStore{unit: unit}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Authorization: publisher, Publisher: publisher})
 	ended, err := service.EndAcademicUnitMember(context.Background(), caller, EndAcademicUnitMemberCommand{ID: current.ID})
 	require.NoError(t, err)
 	require.Equal(t, current.Revision, persistence.endInput.ExpectedRevision, "end input/result = %#v / %#v", persistence.endInput, ended)
@@ -136,7 +136,7 @@ func TestAcademicUnitMemberEndDenialDoesNotInspectOpaqueMemberID(t *testing.T) {
 	_, caller := newCaller()
 	access := academicUnitAccess(t, &events, nil)
 	composer, _ := newMail(t, &events)
-	service := mustNew(Dependencies{Store: &catalogFake{academicUnitMember: &academicUnitMemberStoreFake{events: &events}, user: relationshipUserStoreTestFake{}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: time.Now, NewID: model.NewID, Publisher: &realtimetest.Publisher{}})
+	service := mustNew(Dependencies{Store: &catalogFake{academicUnitMember: &academicUnitMemberStoreFake{events: &events}, user: relationshipUserStoreTestFake{}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: time.Now, NewID: model.NewID, Authorization: &realtimetest.Publisher{}, Publisher: &realtimetest.Publisher{}})
 	_, err := service.EndAcademicUnitMember(context.Background(), caller, EndAcademicUnitMemberCommand{ID: model.NewAcademicUnitMemberID()})
 	require.True(t, apperror.Is(err, "authorization.denied"), "End() error = %v, want authorization.denied", err)
 	require.Equal(t, []string{"grants", "decision:academic_unit.members.manage:fail"}, events, "events")
@@ -154,7 +154,7 @@ func TestAcademicUnitMemberEndConcealsCrossScopeTarget(t *testing.T) {
 	access := academicUnitAccess(t, &events, []*model.AcademicUnit{{ID: current.AcademicUnitID, Name: "target"}},
 		unitGrant(principal.UserID, model.NewAcademicUnitID(), model.ActionAcademicUnitMembersManage))
 	composer, _ := newMail(t, &events)
-	service := mustNew(Dependencies{Store: &catalogFake{academicUnitMember: &academicUnitMemberStoreFake{events: &events, current: current}, user: relationshipUserStoreTestFake{}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: time.Now, NewID: model.NewID, Publisher: &realtimetest.Publisher{}})
+	service := mustNew(Dependencies{Store: &catalogFake{academicUnitMember: &academicUnitMemberStoreFake{events: &events, current: current}, user: relationshipUserStoreTestFake{}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: time.Now, NewID: model.NewID, Authorization: &realtimetest.Publisher{}, Publisher: &realtimetest.Publisher{}})
 	_, err := service.EndAcademicUnitMember(context.Background(), caller, EndAcademicUnitMemberCommand{ID: current.ID})
 	require.True(t, apperror.Is(err, "resource.not_found"), "End() error = %v, want concealed resource.not_found", err)
 }

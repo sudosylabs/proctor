@@ -24,11 +24,11 @@ import (
 	"github.com/sudosylabs/proctor/server/app/academic"
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/administration"
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/app/mail"
-	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/user"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -57,9 +57,10 @@ type Dependencies struct {
 	Academic       *academic.Service
 	Administration *administration.Service
 	// Users may be nil; filter previews are then unavailable.
-	Users     *user.Service
-	Publisher realtime.Publisher
-	Wake      func()
+	Users         *user.Service
+	Publisher     examnotify.Publisher
+	Authorization access.AuthorizationInvalidator
+	Wake          func()
 
 	NodeID                  string
 	PublicURL               string
@@ -102,7 +103,8 @@ type Service struct {
 	// derivation never returns.
 	hashHook       func(context.Context, string) (string, error)
 	attempts       *identity.AttemptAccounting
-	publisher      realtime.Publisher
+	publisher      examnotify.Publisher
+	authorization  access.AuthorizationInvalidator
 	academic       *academic.Service
 	administration *administration.Service
 	identity       *identity.Service
@@ -201,6 +203,7 @@ func New(deps Dependencies) (*Service, Ports, error) {
 		hasher:                  deps.Hasher,
 		attempts:                deps.Attempts,
 		publisher:               deps.Publisher,
+		authorization:           deps.Authorization,
 		academic:                deps.Academic,
 		administration:          deps.Administration,
 		identity:                deps.Identity,

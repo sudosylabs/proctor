@@ -36,7 +36,7 @@ func TestSelfSessionServiceUsesCallerOwnershipAndPostCommitEffects(t *testing.T)
 		hashes:  []string{"access-hash"},
 	}
 	effects := revocationsIn(&events, "effects")
-	service := &Service{sessions: persistence, auditor: accessWith(t, &events, accesstest.Options{}).Auditor.MutationAudit(), publisher: effects, now: func() time.Time { return now }}
+	service := &Service{sessions: persistence, auditor: accessWith(t, &events, accesstest.Options{}).Auditor.MutationAudit(), security: effects, publisher: effects, now: func() time.Time { return now }}
 	inv := invocation.New(principal, model.RequestMetadata{})
 	err := service.RevokeSession(
 		context.Background(),
@@ -66,7 +66,7 @@ func TestSelfSessionServiceHidesAnotherUsersSession(t *testing.T) {
 		events:  &[]string{},
 		session: &model.Session{ID: model.NewSessionID(), UserID: model.NewUserID()},
 	}
-	service := &Service{sessions: persistence, auditor: grantedAccess(t, nil).Auditor.MutationAudit(), publisher: &realtimetest.Publisher{}, now: func() time.Time { return now }}
+	service := &Service{sessions: persistence, auditor: grantedAccess(t, nil).Auditor.MutationAudit(), security: &realtimetest.Publisher{}, publisher: &realtimetest.Publisher{}, now: func() time.Time { return now }}
 
 	err := service.RevokeSession(
 		context.Background(),
@@ -82,7 +82,7 @@ func TestSelfSessionListUsesNativeDecisionTime(t *testing.T) {
 	at := time.Date(2026, 8, 12, 9, 30, 0, 123_456_789, time.FixedZone("offset", 7200))
 	principal := selfSessionPrincipal(model.TimeUTC(at))
 	persistence := &selfSessionStoreFake{session: &model.Session{ID: principal.SessionID, UserID: principal.UserID}}
-	service := &Service{sessions: persistence, auditor: grantedAccess(t, nil).Auditor.MutationAudit(), publisher: &realtimetest.Publisher{}, now: func() time.Time { return at }}
+	service := &Service{sessions: persistence, auditor: grantedAccess(t, nil).Auditor.MutationAudit(), security: &realtimetest.Publisher{}, publisher: &realtimetest.Publisher{}, now: func() time.Time { return at }}
 	_, err := service.ListSessions(context.Background(), invocation.New(principal, model.RequestMetadata{}))
 	require.NoError(t, err)
 	require.True(t, persistence.listedAt.Equal(model.TimeUTC(at)), "active Session listing time = %v", persistence.listedAt)
@@ -127,7 +127,7 @@ func TestSelfSessionRevocationsRequireAuditBeforeMutationAndEffects(t *testing.T
 				if outcome == "completion unavailable" {
 					persistence.revokeErr = errors.New("audit completion unavailable")
 				}
-				self := &Service{sessions: persistence, auditor: audit.Auditor.MutationAudit(), publisher: effects, now: func() time.Time { return now }}
+				self := &Service{sessions: persistence, auditor: audit.Auditor.MutationAudit(), security: effects, publisher: effects, now: func() time.Time { return now }}
 				var err error
 				inv := invocation.New(principal, model.RequestMetadata{})
 				switch operation {
@@ -214,7 +214,7 @@ func TestSelfSessionRevocationRepeatOutcomes(t *testing.T) {
 			}}
 			audit := accessWith(t, &events, accesstest.Options{})
 			effects := revocationsIn(&events, "effects")
-			self := &Service{sessions: persistence, auditor: audit.Auditor.MutationAudit(), publisher: effects, now: func() time.Time { return now }}
+			self := &Service{sessions: persistence, auditor: audit.Auditor.MutationAudit(), security: effects, publisher: effects, now: func() time.Time { return now }}
 			var err error
 			inv := invocation.New(principal, model.RequestMetadata{})
 			switch operation {

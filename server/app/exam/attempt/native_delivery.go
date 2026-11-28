@@ -14,9 +14,9 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
-	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -456,7 +456,7 @@ func (s *Service) AppendNativeDelivery(
 				RetainedEvidence: flagged.RetainedEvidence,
 			},
 			Invalidate: func() error {
-				return realtime.PublishSittingBoardChanged(ctx, s.publisher, target.ExamID, target.SittingID)
+				return examnotify.PublishSittingBoardChanged(ctx, s.publisher, target.ExamID, target.SittingID)
 			},
 		}
 		if suspended := flagged.Suspended; suspended != nil {
@@ -470,7 +470,7 @@ func (s *Service) AppendNativeDelivery(
 			}
 			effects.Invalidate = func() error {
 				return errors.Join(
-					realtime.PublishSittingBoardChanged(ctx, s.publisher, target.ExamID, target.SittingID),
+					examnotify.PublishSittingBoardChanged(ctx, s.publisher, target.ExamID, target.SittingID),
 					s.publishCandidateActivityChanged(ctx, deliveryAccess.Access.CandidateUserID),
 				)
 			}

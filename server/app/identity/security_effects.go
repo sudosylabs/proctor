@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
@@ -83,7 +84,7 @@ func (s *Service) authenticationCacheInvalidated(
 	userID string,
 	hashes []string,
 ) {
-	s.publisher.AuthenticationCacheInvalidated(ctx, model.UserID(userID), hashes)
+	s.security.AuthenticationCacheInvalidated(ctx, model.UserID(userID), hashes)
 }
 
 func (s *Service) sessionsRevoked(
@@ -92,7 +93,7 @@ func (s *Service) sessionsRevoked(
 	sessionIDs []model.SessionID,
 	hashes []string,
 ) {
-	s.publisher.SessionsRevoked(ctx, userID, sessionIDs, hashes)
+	s.security.SessionsRevoked(ctx, userID, sessionIDs, hashes)
 }
 
 // publishSessionsChanged is for changes that end no session, such as a rename;
@@ -104,7 +105,7 @@ func (s *Service) publishDesktopSetupChanged(ctx context.Context, userID model.U
 	if s.sittings == nil {
 		return
 	}
-	if err := realtime.PublishCandidateSittingBoardsChanged(ctx, s.publisher, s.sittings, userID); err != nil {
+	if err := examnotify.PublishCandidateSittingBoardsChanged(ctx, s.publisher, s.sittings, userID); err != nil {
 		s.publisher.Report(ctx, "manager.sitting_board.changed", err)
 	}
 }

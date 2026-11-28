@@ -132,10 +132,10 @@ func newOnboardingFixture(t *testing.T) *onboardingFixture {
 	catalog := onboardingCatalog{fixture: fixture}
 	clock := time.Now
 	academicService, err := academic.New(academic.Dependencies{Store: catalog, Authorizer: fixture.access.Authorizer,
-		Auditor: fixture.access.Auditor, Mail: composer, Publisher: fixture.publisher, Now: clock, NewID: model.NewID})
+		Auditor: fixture.access.Auditor, Mail: composer, Authorization: fixture.publisher, Publisher: fixture.publisher, Now: clock, NewID: model.NewID})
 	require.NoError(t, err)
 	fixture.administration, err = administration.New(administration.Dependencies{Store: catalog, Authorizer: fixture.access.Authorizer,
-		Auditor: fixture.access.Auditor, Capabilities: &identity.DeploymentCapabilities{}, Mail: composer, Publisher: fixture.publisher,
+		Auditor: fixture.access.Auditor, Capabilities: &identity.DeploymentCapabilities{}, Mail: composer, Security: fixture.publisher, Publisher: fixture.publisher,
 		CanonicalOrigin: identityPublicURL, PasswordMinimumLength: 8, RecentAuthenticationTTL: 15 * time.Minute, Now: clock})
 	require.NoError(t, err)
 	directory, err := user.New(user.Dependencies{Store: catalog, Authorizer: fixture.access.Authorizer,
@@ -145,7 +145,7 @@ func newOnboardingFixture(t *testing.T) *onboardingFixture {
 	fixture.service, _, err = onboarding.New(onboarding.Dependencies{
 		Store: catalog, Content: fixture.files, Authorizer: fixture.access.Authorizer, Auditor: fixture.access.Auditor,
 		Mail: composer, Hasher: hasher, Attempts: attempts, Identity: identities.service, Academic: academicService,
-		Administration: fixture.administration, Users: directory, Publisher: fixture.publisher, Wake: func() {},
+		Administration: fixture.administration, Users: directory, Authorization: fixture.publisher, Publisher: fixture.publisher, Wake: func() {},
 		NodeID: "node-a", PublicURL: identityPublicURL,
 		AccountRecovery: identity.AccountRecoveryPolicy{EmailVerificationTTL: 24 * time.Hour,
 			RateLimit: identity.LoginRateLimitPolicy{Window: time.Minute, MaximumAttempts: 1000, MaximumSourceAttempts: 1000}},

@@ -158,7 +158,7 @@ func newIdentityFixture(t *testing.T, options identityOptions) *identityFixture 
 		Capabilities: &identity.DeploymentCapabilities{
 			Providers: providers, Mail: fixture.mail, Health: mail.NewHealth(true), MFAEnabled: options.MFA,
 		},
-		Publisher:               fixture.publisher,
+		Security: fixture.publisher, Publisher: fixture.publisher,
 		Mail:                    composer,
 		Hasher:                  hasher,
 		Attempts:                attempts,

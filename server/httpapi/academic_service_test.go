@@ -107,13 +107,13 @@ func newAcademicFixture(t *testing.T, options academicOptions) *academicFixture 
 		now = time.Now
 	}
 	service, err := academic.New(academic.Dependencies{
-		Store:      academicCatalog{fixture: fixture},
-		Authorizer: fixture.access.Authorizer,
-		Auditor:    fixture.access.Auditor,
-		Mail:       composer,
-		Publisher:  fixture.publisher,
-		Now:        now,
-		NewID:      model.NewID,
+		Store:         academicCatalog{fixture: fixture},
+		Authorizer:    fixture.access.Authorizer,
+		Auditor:       fixture.access.Auditor,
+		Mail:          composer,
+		Authorization: fixture.publisher, Publisher: fixture.publisher,
+		Now:   now,
+		NewID: model.NewID,
 	})
 	require.NoError(t, err)
 	fixture.service = service

@@ -16,6 +16,7 @@ import (
 	attemptworkspace "github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/exam/correction"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/exam/resource"
 	"github.com/sudosylabs/proctor/server/app/exam/review"
 	"github.com/sudosylabs/proctor/server/app/exam/sitting"
@@ -74,6 +75,7 @@ type App struct {
 	OnboardingPeople    *people.Resolver
 	ProgressionPeople   *people.Resolver
 	Realtime            *realtime.Service
+	ExamChanges         *examnotify.Changes
 	RealtimeAdmission   *RealtimeAdmission
 	// Jobs is nil when the graph has no job store.
 	Jobs *job.Operations

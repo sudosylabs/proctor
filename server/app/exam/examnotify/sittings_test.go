@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package realtime_test
+package examnotify_test
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/model"
@@ -71,7 +72,7 @@ func TestCandidateActivityInvalidationReadsUntilAShortPage(t *testing.T) {
 	publisher := &realtimetest.Publisher{}
 	sittingID := model.NewExamSittingID()
 
-	require.NoError(t, realtime.PublishCandidateActivityChangedForSitting(context.Background(), publisher, candidates, sittingID))
+	require.NoError(t, examnotify.PublishCandidateActivityChangedForSitting(context.Background(), publisher, candidates, sittingID))
 	// Contract: a full page is followed by a read after its last candidate, and
 	// the short page ends the loop.
 	require.Equal(t, []model.UserID{"", full[199]}, candidates.afters)
@@ -94,7 +95,7 @@ func TestCandidateActivityInvalidationKeepsPublishingAfterAFailureAndJoinsAFaile
 		return nil
 	}}
 
-	err := realtime.PublishCandidateActivityChangedForSitting(context.Background(), publisher, candidates, model.NewExamSittingID())
+	err := examnotify.PublishCandidateActivityChangedForSitting(context.Background(), publisher, candidates, model.NewExamSittingID())
 	require.ErrorIs(t, err, unavailable)
 	require.ErrorIs(t, err, unreadable)
 	require.ErrorContains(t, err, "candidate Exam activity invalidation requires a valid User identity")
@@ -108,13 +109,13 @@ func TestSittingInvalidationsRequireTheirCollaborators(t *testing.T) {
 	publisher := &realtimetest.Publisher{}
 	examID, sittingID := model.NewExamID(), model.NewExamSittingID()
 
-	require.Error(t, realtime.PublishSittingBoardChanged(context.Background(), nil, examID, sittingID))
-	require.Error(t, realtime.PublishCandidateActivityChangedForSitting(context.Background(), publisher, nil, sittingID))
-	require.Error(t, realtime.PublishCandidateActivityChangedForSitting(context.Background(), nil, &candidatePagesFake{}, sittingID))
-	require.Error(t, realtime.PublishSittingBoardChanged(context.Background(), publisher, "", sittingID))
+	require.Error(t, examnotify.PublishSittingBoardChanged(context.Background(), nil, examID, sittingID))
+	require.Error(t, examnotify.PublishCandidateActivityChangedForSitting(context.Background(), publisher, nil, sittingID))
+	require.Error(t, examnotify.PublishCandidateActivityChangedForSitting(context.Background(), nil, &candidatePagesFake{}, sittingID))
+	require.Error(t, examnotify.PublishSittingBoardChanged(context.Background(), publisher, "", sittingID))
 	require.Empty(t, publisher.Calls())
 
-	require.NoError(t, realtime.PublishSittingBoardChanged(context.Background(), publisher, examID, sittingID))
+	require.NoError(t, examnotify.PublishSittingBoardChanged(context.Background(), publisher, examID, sittingID))
 	board, err := realtime.NewManagerSittingBoardChangedEvent(examID, sittingID)
 	require.NoError(t, err)
 	require.Equal(t, []realtimetest.Call{{Method: realtimetest.Publish, Event: board}}, publisher.Calls())

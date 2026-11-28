@@ -101,14 +101,14 @@ func newAuthoringFixture(t *testing.T, actions ...model.Action) authoringFixture
 	}
 	f.access = f.accessGranting(t, actions...)
 	service, err := NewAuthoring(AuthoringDependencies{
-		Persistence:       f.persistence,
-		Memberships:       f.memberships,
-		Users:             f.users,
-		Sittings:          f.sittings,
-		Mail:              f.mail,
-		Authorizer:        f.access.Authorizer,
-		Auditor:           f.access.Auditor,
-		Publisher:         f.publisher,
+		Persistence:   f.persistence,
+		Memberships:   f.memberships,
+		Users:         f.users,
+		Sittings:      f.sittings,
+		Mail:          f.mail,
+		Authorizer:    f.access.Authorizer,
+		Auditor:       f.access.Auditor,
+		Authorization: f.publisher, Publisher: f.publisher,
 		Now:               authoringNow,
 		NewID:             func() model.ExamID { return examID },
 		InstitutionOrigin: "https://institution.example",

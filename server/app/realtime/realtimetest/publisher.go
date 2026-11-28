@@ -27,8 +27,8 @@ const (
 	SessionsRevoked                Method = "SessionsRevoked"
 	AuthenticationCacheInvalidated Method = "AuthenticationCacheInvalidated"
 	InvalidateAuthorization        Method = "InvalidateAuthorization"
-	InvalidateCurrentUserContext   Method = "InvalidateCurrentUserContext"
-	Report                         Method = "Report"
+
+	Report Method = "Report"
 )
 
 // Call is one recorded Publisher call. Fields of other methods stay zero, so
@@ -115,11 +115,6 @@ func (p *Publisher) AuthenticationCacheInvalidated(_ context.Context, userID mod
 // InvalidateAuthorization records the user.
 func (p *Publisher) InvalidateAuthorization(_ context.Context, userID model.UserID) {
 	_ = p.record(Call{Method: InvalidateAuthorization, UserID: userID})
-}
-
-// InvalidateCurrentUserContext records the user.
-func (p *Publisher) InvalidateCurrentUserContext(_ context.Context, userID model.UserID) error {
-	return p.record(Call{Method: InvalidateCurrentUserContext, UserID: userID})
 }
 
 // Report records the operation and the error it failed with.

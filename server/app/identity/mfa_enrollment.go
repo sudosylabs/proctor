@@ -336,7 +336,7 @@ func (s *Service) ActivateMFA(
 		return nil, s.failMFAMutation(ctx, auditID, err)
 	}
 
-	s.publisher.SessionsRevoked(
+	s.security.SessionsRevoked(
 		ctx,
 		principal.UserID,
 		[]model.SessionID{principal.SessionID},
@@ -405,7 +405,7 @@ func (s *Service) DisableMFA(
 		return s.failMFAMutation(ctx, auditID, err)
 	}
 
-	s.publisher.SessionsRevoked(
+	s.security.SessionsRevoked(
 		ctx, principal.UserID, nil, result.AccessTokenHashes,
 	)
 	s.publishUserChanged(ctx, principal.UserID)

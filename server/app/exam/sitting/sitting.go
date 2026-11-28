@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/operational"
-	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -54,7 +54,7 @@ type Service struct {
 	// systemAuditor takes an invocation.System rather than an Invocation, so a
 	// job cannot act as a user.
 	systemAuditor access.SystemAuditAdapter
-	publisher     realtime.Publisher
+	publisher     examnotify.Publisher
 	jobs          LifecycleJobFactory
 	mail          ScheduleMail
 	now           func() time.Time
@@ -69,7 +69,7 @@ type Dependencies struct {
 	Memberships store.AcademicUnitMemberStore
 	Authorizer  *access.Authorizer
 	Auditor     *access.Auditor
-	Publisher   realtime.Publisher
+	Publisher   examnotify.Publisher
 	Jobs        LifecycleJobFactory
 	Mail        ScheduleMail
 	Now         func() time.Time

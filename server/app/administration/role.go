@@ -315,7 +315,7 @@ func (s *Service) UpdateRole(ctx context.Context, inv invocation.Invocation, com
 		return nil, err
 	}
 
-	s.publisher.InvalidateAuthorization(ctx, "")
+	s.security.InvalidateAuthorization(ctx, "")
 	s.publishRoleChanged(ctx, resource, updated.ID)
 	return updated, nil
 }
@@ -381,7 +381,7 @@ func (s *Service) ArchiveRole(ctx context.Context, inv invocation.Invocation, id
 		return err
 	}
 
-	s.publisher.InvalidateAuthorization(ctx, "")
+	s.security.InvalidateAuthorization(ctx, "")
 	s.publishRoleChanged(ctx, resource, id)
 	return nil
 }

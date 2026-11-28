@@ -11,6 +11,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/sudosylabs/proctor/server/app/access"
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -112,7 +114,8 @@ func (s *Service) publishUserChanged(ctx context.Context, userID model.UserID) {
 // store operation and owes the same publications.
 func PublishClassMembershipChanged(
 	ctx context.Context,
-	publisher realtime.Publisher,
+	publisher examnotify.Publisher,
+	authorization access.AuthorizationInvalidator,
 	sittings store.ExamSittingStore,
 	classes store.ClassStore,
 	candidateID model.UserID,
@@ -126,7 +129,7 @@ func PublishClassMembershipChanged(
 		return errors.New("Class Membership realtime requires a valid user")
 	}
 
-	publisher.InvalidateAuthorization(ctx, candidateID)
+	authorization.InvalidateAuthorization(ctx, candidateID)
 	errs := []error{
 		realtime.PublishUsersChanged(ctx, publisher, candidateID),
 		realtime.PublishClassesChanged(ctx, publisher, classes, classIDs...)}
@@ -151,7 +154,7 @@ func PublishClassMembershipChanged(
 			}
 
 			for _, target := range targets {
-				errs = append(errs, realtime.PublishSittingBoardChanged(ctx, publisher, target.ExamID, target.SittingID))
+				errs = append(errs, examnotify.PublishSittingBoardChanged(ctx, publisher, target.ExamID, target.SittingID))
 			}
 
 			if len(targets) < classMembershipSittingPage {

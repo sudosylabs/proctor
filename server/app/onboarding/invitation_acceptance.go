@@ -159,6 +159,7 @@ func (s *Service) acceptStudentClassByClaimHash(
 		if effectErr := academic.PublishClassMembershipChanged(
 			ctx,
 			s.publisher,
+			s.authorization,
 			s.sittings,
 			s.classes,
 			result.ClassMember.UserID,
@@ -323,7 +324,7 @@ func (s *Service) acceptTeacherAcademicUnitByClaimHash(
 		s.publishInvitationChanged(ctx, result.Invitation, "invitation.changed")
 	}
 	if !result.Replayed && result.User != nil {
-		s.publisher.InvalidateAuthorization(ctx, result.User.ID)
+		s.authorization.InvalidateAuthorization(ctx, result.User.ID)
 		s.publishAcceptedRelationships(ctx, result.User.ID, result.RoleBinding)
 	}
 
@@ -447,7 +448,7 @@ func (s *Service) acceptScopedRoleByClaimHash(
 		s.publishInvitationChanged(ctx, result.Invitation, "invitation.changed")
 	}
 	if !result.Replayed && result.User != nil {
-		s.publisher.InvalidateAuthorization(ctx, result.User.ID)
+		s.authorization.InvalidateAuthorization(ctx, result.User.ID)
 		s.publishAcceptedRelationships(ctx, result.User.ID, result.RoleBinding)
 	}
 

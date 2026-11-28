@@ -128,8 +128,9 @@ func newAccountStateTest(t *testing.T, events *[]string, users store.UserStore, 
 	if capabilities == nil {
 		capabilities = noCapabilities()
 	}
+	effects := accountStatePublisher(t, events)
 	service := withAccess(&Service{users: users, capabilities: capabilities, mail: composer,
-		publisher: accountStatePublisher(t, events), now: time.Now}, fixture)
+		security: effects, publisher: effects, now: time.Now}, fixture)
 	return accountStateTest{service: service, inv: invocation.New(principal, model.RequestMetadata{}), access: fixture, sender: sender, renders: renders}
 }
 

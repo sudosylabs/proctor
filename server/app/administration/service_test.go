@@ -66,7 +66,7 @@ func dependenciesOf(s *Service, auditor *access.Auditor) Dependencies {
 			roles: s.roles, roleBindings: s.roleBindings, users: s.users, institutions: s.institutions, audits: s.audits,
 			accessPolicies: s.accessPolicies, retentionPolicies: s.retentionPolicies, retention: s.retention,
 		},
-		Authorizer: s.authorizer, Auditor: auditor, Capabilities: s.capabilities, Mail: s.mail, Publisher: s.publisher,
+		Authorizer: s.authorizer, Auditor: auditor, Capabilities: s.capabilities, Mail: s.mail, Security: s.security, Publisher: s.publisher,
 		CanonicalOrigin: s.canonicalOrigin, SupportAddress: s.supportAddress, PasswordMinimumLength: s.passwordMinimumLength,
 		RecentAuthenticationTTL: s.recentAuthenticationTTL, Now: s.now,
 	}

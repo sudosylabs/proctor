@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/operational"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
@@ -91,7 +92,9 @@ type Dependencies struct {
 	Sittings           store.ExamSittingStore
 	Managers           SittingManagerAuthorizer
 	Auditor            *access.Auditor
-	Publisher          realtime.Publisher
+	Publisher          examnotify.Publisher
+	Security           access.SessionInvalidator
+	Bindings           realtime.BindingInvalidator
 	Content            Content
 	Mail               SubmissionReceiptMail
 	DesktopBuilds      DesktopBuildResolver
@@ -156,7 +159,9 @@ type Service struct {
 	// systemAuditor audits trusted work that has no principal: continuity
 	// enforcement records no actor and never manufactures a user principal.
 	systemAuditor access.SystemAuditAdapter
-	publisher     realtime.Publisher
+	publisher     examnotify.Publisher
+	security      access.SessionInvalidator
+	bindings      realtime.BindingInvalidator
 	// evidenceHints sends exam_attempt.evidence.changed at most once per
 	// attempt per evidenceHintWindow.
 	evidenceHints *realtime.ThrottledPublisher
@@ -243,6 +248,8 @@ func New(deps Dependencies) (*Service, error) {
 		auditor:              deps.Auditor.MutationAudit(),
 		systemAuditor:        deps.Auditor.SystemAudit(),
 		publisher:            deps.Publisher,
+		security:             deps.Security,
+		bindings:             deps.Bindings,
 		content:              deps.Content,
 		mail:                 deps.Mail,
 		desktopBuilds:        deps.DesktopBuilds,

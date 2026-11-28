@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
-	"github.com/sudosylabs/proctor/server/app/realtime"
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -41,7 +41,7 @@ type Dependencies struct {
 	Persistence   store.ExamIntegrityReviewStore
 	Authorizer    SittingManagerAuthorizer
 	Auditor       *access.Auditor
-	Publisher     realtime.Publisher
+	Publisher     examnotify.Publisher
 	Mail          ResultReleaseMail
 	Now           func() time.Time
 	NewReviewID   func() model.SubmissionReviewID
@@ -61,7 +61,7 @@ type Service struct {
 	// auditor begins and fails mutation audits; the store completes them with
 	// the change it commits.
 	auditor       access.MutationAuditAdapter
-	publisher     realtime.Publisher
+	publisher     examnotify.Publisher
 	mail          ResultReleaseMail
 	now           func() time.Time
 	newReviewID   func() model.SubmissionReviewID

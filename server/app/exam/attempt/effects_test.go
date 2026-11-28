@@ -65,7 +65,7 @@ func operationalInvalidationCalls(
 	return []realtimetest.Call{
 		published(t)(realtime.NewCandidateExamActivityChangedEvent(candidateID)),
 		sittingBoardChangedCall(t, examID, sittingID),
-		{Method: realtimetest.InvalidateCurrentUserContext, UserID: candidateID},
+		published(t)(realtime.NewCurrentUserContextChangedEvent(candidateID)),
 	}
 }
 
@@ -258,7 +258,7 @@ func TestParticipationExpiryEffectPublishesCloseManagerSuspensionAndCandidateSus
 	require.Equal(t, result.CandidateUserID, calls[2].Event.UserID)
 	require.Equal(t, "candidate.exam_activity.changed", calls[3].Event.Name)
 	require.Equal(t, "manager.sitting_board.changed", calls[4].Event.Name)
-	require.Equal(t, realtimetest.InvalidateCurrentUserContext, calls[5].Method)
+	require.Equal(t, "current_user.context.changed", calls[5].Event.Name)
 	require.Equal(t, realtimetest.Unbind, calls[6].Method)
 	requireEventDataOmits(t, calls, "continuity_credential", "credential_hash", "private_reason")
 	require.Contains(t, string(calls[2].Event.Data), `"reason_code":"secure_connectivity_lost"`)
@@ -319,7 +319,7 @@ func TestSubmissionEffectPublishesSafeManagerAndCandidateFactsThenUnbindsExactCo
 	require.Empty(t, calls[2].Event.UserID)
 	require.Equal(t, "candidate.exam_activity.changed", calls[3].Event.Name)
 	require.Equal(t, "manager.sitting_board.changed", calls[4].Event.Name)
-	require.Equal(t, realtimetest.Call{Method: realtimetest.InvalidateCurrentUserContext, UserID: result.CandidateUserID}, calls[5])
+	require.Equal(t, published(t)(realtime.NewCurrentUserContextChangedEvent(result.CandidateUserID)), calls[5])
 	require.Equal(t, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: ConnectionBindingKey, BindingID: result.ConnectionID.String()}, calls[6])
 	requireEventDataOmits(t, calls, "path", "content", "source", "evidence", "sequence", "credential", "session", "private")
 }
@@ -349,7 +349,7 @@ func TestAutomaticSubmissionEffectPublishesSittingClosedFactsAndUnbindsExactConn
 	require.Equal(t, "exam_attempt_connection_closed", calls[3].Event.Name)
 	require.Equal(t, "candidate.exam_activity.changed", calls[4].Event.Name)
 	require.Equal(t, "manager.sitting_board.changed", calls[5].Event.Name)
-	require.Equal(t, realtimetest.Call{Method: realtimetest.InvalidateCurrentUserContext, UserID: result.CandidateUserID}, calls[6])
+	require.Equal(t, published(t)(realtime.NewCurrentUserContextChangedEvent(result.CandidateUserID)), calls[6])
 	require.Equal(t, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: ConnectionBindingKey, BindingID: result.ConnectionID.String()}, calls[7])
 	require.Contains(t, string(calls[3].Event.Data), `"close_reason":"sitting_closed"`)
 	requireEventDataOmits(t, calls, "path", "content", "source", "evidence", "sequence", "credential", "session", "private")
@@ -454,7 +454,7 @@ func TestParticipationExpiryEffectOmitsDuplicateCloseAfterTransportTeardown(t *t
 	require.Equal(t, "exam_attempt_access_suspended", calls[1].Event.Name)
 	require.Equal(t, "candidate.exam_activity.changed", calls[2].Event.Name)
 	require.Equal(t, "manager.sitting_board.changed", calls[3].Event.Name)
-	require.Equal(t, realtimetest.Call{Method: realtimetest.InvalidateCurrentUserContext, UserID: result.CandidateUserID}, calls[4])
+	require.Equal(t, published(t)(realtime.NewCurrentUserContextChangedEvent(result.CandidateUserID)), calls[4])
 }
 
 // effectService publishes effects through publisher, with the live evidence
@@ -463,5 +463,5 @@ func effectService(t *testing.T, publisher *realtimetest.Publisher) *Service {
 	t.Helper()
 	hints, err := realtime.NewThrottledPublisher(publisher, evidenceHintWindow, nil, nil)
 	require.NoError(t, err)
-	return &Service{publisher: publisher, evidenceHints: hints}
+	return &Service{security: publisher, bindings: publisher, publisher: publisher, evidenceHints: hints}
 }

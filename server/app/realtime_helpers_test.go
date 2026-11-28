@@ -16,6 +16,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/access/security"
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/cluster"
@@ -24,15 +26,28 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
+type testRealtimeService struct {
+	*realtime.Service
+	*security.Effects
+}
+
 func newRealtimeService(
 	invalidator realtime.AuthenticationInvalidator,
 	diagnostics *logging.Logger,
-) (*realtime.Service, error) {
+) (*testRealtimeService, error) {
 	delivery, err := realtime.NewDelivery(realtime.DeliveryDependencies{AuthenticationInvalidator: invalidator, Diagnostics: diagnostics})
 	if err != nil {
 		return nil, err
 	}
-	return realtime.New(realtime.Dependencies{Delivery: delivery, Diagnostics: diagnostics, Attempts: noSessionAttemptTargets{}})
+	service, err := realtime.New(realtime.Dependencies{Delivery: delivery, Diagnostics: diagnostics})
+	if err != nil {
+		return nil, err
+	}
+	changes, err := examnotify.NewChanges(service)
+	if err != nil {
+		return nil, err
+	}
+	return &testRealtimeService{Service: service, Effects: security.NewEffects(delivery, noSessionAttemptTargets{}, changes)}, nil
 }
 
 // noSessionAttemptTargets is the Exam Attempt Store of a realtime service
@@ -62,7 +77,7 @@ func (noopAuthenticationCache) Add(context.Context, string, int64, time.Duration
 	return 0, nil
 }
 
-func newTestRealtimeService(t *testing.T, cache identity.AuthenticationCache) *realtime.Service {
+func newTestRealtimeService(t *testing.T, cache identity.AuthenticationCache) *testRealtimeService {
 	t.Helper()
 	invalidator, err := identity.NewCacheInvalidator(identity.CacheInvalidatorDependencies{Cache: cache, Diagnostics: newDiscardLogger(t)})
 	require.NoError(t, err)

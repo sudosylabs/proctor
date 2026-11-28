@@ -253,7 +253,7 @@ func (s *Service) CompletePasswordReset(
 		return nil, accountRecoveryStoreFailure(err)
 	}
 
-	s.publisher.SessionsRevoked(
+	s.security.SessionsRevoked(
 		ctx,
 		result.User.ID,
 		sessionIDs(result.RevokedSessions),

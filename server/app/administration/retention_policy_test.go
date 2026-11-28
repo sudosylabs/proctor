@@ -334,7 +334,7 @@ func newRetentionPolicyFixture(t *testing.T) retentionPolicyFixture {
 	access := grantedAccess(t, nil, institutionGrant(principal.UserID,
 		model.ActionRetentionPolicyView, model.ActionRetentionPolicyManage, model.ActionRetentionCleanupManage))
 	service := &Service{retentionPolicies: policies, retention: &retentionLifecycleFake{}, institutions: &institutionStoreFake{institution: institution},
-		authorizer: access.Authorizer, auditor: access.Auditor.MutationAudit(), publisher: &realtimetest.Publisher{},
+		authorizer: access.Authorizer, auditor: access.Auditor.MutationAudit(), security: &realtimetest.Publisher{}, publisher: &realtimetest.Publisher{},
 		recentAuthenticationTTL: time.Minute, now: func() time.Time { return at }}
 	inv := invocation.New(principal, model.RequestMetadata{RequestID: "retention-policy"})
 	return retentionPolicyFixture{service: service, policies: policies, access: access, institution: institution,

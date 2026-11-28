@@ -5,12 +5,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package realtime
+package examnotify
 
 import (
 	"context"
 	"errors"
 
+	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -29,7 +30,7 @@ func PublishSittingBoardChanged(
 		return errors.New("Exam collection invalidation dependencies are invalid")
 	}
 
-	event, err := NewManagerSittingBoardChangedEvent(examID, sittingID)
+	event, err := realtime.NewManagerSittingBoardChangedEvent(examID, sittingID)
 	if err != nil {
 		return err
 	}
@@ -43,7 +44,7 @@ func PublishSittingBoardChanged(
 // its error comes last.
 func PublishCandidateActivityChangedForSitting(
 	ctx context.Context,
-	publisher Publisher,
+	publisher realtime.Publisher,
 	candidates store.ExamSittingStore,
 	sittingID model.ExamSittingID,
 ) error {
@@ -60,7 +61,7 @@ func PublishCandidateActivityChangedForSitting(
 		}
 
 		for _, candidateID := range candidateIDs {
-			event, eventErr := NewCandidateExamActivityChangedEvent(candidateID)
+			event, eventErr := realtime.NewCandidateExamActivityChangedEvent(candidateID)
 			if eventErr != nil {
 				errs = append(errs, eventErr)
 				continue

@@ -110,7 +110,7 @@ func newDeviceRenameFixture(t *testing.T) *deviceRenameFixture {
 	}}
 	f.service = &Service{
 		sessions: f.sessions, desktopRegistrations: f.registrations, auditor: f.access.Auditor.MutationAudit(),
-		publisher: f.publisher, recentAuthenticationTTL: 5 * time.Minute,
+		security: f.publisher, publisher: f.publisher, recentAuthenticationTTL: 5 * time.Minute,
 		now: func() time.Time { return now },
 	}
 	return f

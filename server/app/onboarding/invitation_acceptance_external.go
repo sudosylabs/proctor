@@ -175,7 +175,7 @@ func (s *Service) acceptExternalIdentity(
 	}
 	s.publishInvitationChanged(ctx, result.Invitation, "invitation.changed")
 	if result.User != nil && (result.AcademicUnitMember != nil || result.RoleBinding != nil) {
-		s.publisher.InvalidateAuthorization(ctx, result.User.ID)
+		s.authorization.InvalidateAuthorization(ctx, result.User.ID)
 		s.publishAcceptedRelationships(ctx, result.User.ID, result.RoleBinding)
 	}
 
@@ -183,6 +183,7 @@ func (s *Service) acceptExternalIdentity(
 		if effectErr := academic.PublishClassMembershipChanged(
 			ctx,
 			s.publisher,
+			s.authorization,
 			s.sittings,
 			s.classes,
 			result.ClassMember.UserID,

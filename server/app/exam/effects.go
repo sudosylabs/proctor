@@ -12,6 +12,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -74,8 +75,8 @@ func (a *Authoring) publishArchivedExamSittings(ctx context.Context, examID mode
 		for _, target := range targets {
 			errs = append(
 				errs,
-				realtime.PublishSittingBoardChanged(ctx, a.publisher, target.ExamID, target.SittingID),
-				realtime.PublishCandidateActivityChangedForSitting(ctx, a.publisher, a.sittings, target.SittingID),
+				examnotify.PublishSittingBoardChanged(ctx, a.publisher, target.ExamID, target.SittingID),
+				examnotify.PublishCandidateActivityChangedForSitting(ctx, a.publisher, a.sittings, target.SittingID),
 			)
 		}
 
@@ -122,7 +123,7 @@ func (a *Authoring) publishManagerChanged(
 		return err
 	}
 
-	a.publisher.InvalidateAuthorization(ctx, userID)
+	a.authorization.InvalidateAuthorization(ctx, userID)
 	return a.publisher.Publish(ctx, event)
 }
 

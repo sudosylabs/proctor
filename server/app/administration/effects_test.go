@@ -49,7 +49,7 @@ func TestAccessPolicyChangeRevokesSessionsBeforePublishingTheRevision(t *testing
 	t.Run("published", func(t *testing.T) {
 		t.Parallel()
 		publisher := &realtimetest.Publisher{}
-		service := &Service{publisher: publisher}
+		service := &Service{security: publisher, publisher: publisher}
 		require.NoError(t, service.publishAccessPolicyChanged(context.Background(), institutionID, replacement))
 		// Contract: revoked Sessions close first, shortened Sessions lose only
 		// their cached authentication, and the refetch signal comes last.
@@ -60,7 +60,7 @@ func TestAccessPolicyChangeRevokesSessionsBeforePublishingTheRevision(t *testing
 		t.Parallel()
 		deliveryErr := errors.New("peer delivery unavailable")
 		publisher := &realtimetest.Publisher{Fail: func(realtimetest.Call) error { return deliveryErr }}
-		service := &Service{publisher: publisher}
+		service := &Service{security: publisher, publisher: publisher}
 		require.ErrorIs(t, service.publishAccessPolicyChanged(context.Background(), institutionID, replacement), deliveryErr)
 		// Contract: the Session effects are applied even when the signal fails.
 		require.Equal(t, append(sessionEffects[:2:2], policyChanged), publisher.Calls())
@@ -69,7 +69,7 @@ func TestAccessPolicyChangeRevokesSessionsBeforePublishingTheRevision(t *testing
 	t.Run("invalid institution", func(t *testing.T) {
 		t.Parallel()
 		publisher := &realtimetest.Publisher{}
-		service := &Service{publisher: publisher}
+		service := &Service{security: publisher, publisher: publisher}
 		require.Error(t, service.publishAccessPolicyChanged(context.Background(), "", replacement))
 		// Contract: the Session effects never wait on the signal being buildable.
 		require.Equal(t, sessionEffects, publisher.Calls())

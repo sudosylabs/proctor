@@ -23,7 +23,6 @@ import (
 	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/app/mail"
 	"github.com/sudosylabs/proctor/server/app/onboarding"
-	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/user"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -343,5 +342,5 @@ func mailDeliveryChanges(deps Dependencies, shared sharedMechanics) jobs.MailDel
 	if deps.Store.Institution() == nil {
 		return nil
 	}
-	return realtime.NewJobChangePublisher(shared.realtime, deps.Store.Institution())
+	return jobs.NewJobChangePublisher(shared.realtime, deps.Store.Institution())
 }

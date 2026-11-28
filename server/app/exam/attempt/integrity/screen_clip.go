@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package integrity
 
 import (
 	"context"
@@ -14,6 +14,8 @@ import (
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attempteffects"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/realtime"
@@ -47,7 +49,7 @@ func (s *Service) RequestScreenClip(
 	inv invocation.Invocation,
 	command RequestScreenClipCommand,
 ) (_ RequestScreenClipResult, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	principal := inv.Principal()
 	if principal.Validate() != nil {
 		return RequestScreenClipResult{}, apperror.New("authentication.token_invalid")
@@ -86,7 +88,7 @@ func (s *Service) RequestScreenClip(
 	}
 	sitting, err := s.sittings.Resolve(ctx, command.SittingID)
 	if err != nil {
-		return RequestScreenClipResult{}, storeError(storeErrors, err)
+		return RequestScreenClipResult{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 
 	auditID, err := s.auditor.Begin(ctx, access.Mutation{
@@ -114,32 +116,13 @@ func (s *Service) RequestScreenClip(
 		AuditEventID: auditID, AuditAt: at,
 	}, commandIdempotency)
 	if err != nil {
-		return RequestScreenClipResult{}, s.failAudit(ctx, auditID, storeError(storeErrors, err))
+		return RequestScreenClipResult{}, s.failAudit(ctx, auditID, attemptfault.Store(attemptfault.StoreErrors, err))
 	}
 	if !stored.Replayed {
-		s.publishScreenClipsRequested(ctx, command.ExamID, stored.SittingID, stored.Clip.AttemptID, stored.CandidateUserID, stored.Clip.RequestedAt)
+		attempteffects.PublishScreenClipsRequested(ctx, s.publisher, command.ExamID, stored.SittingID, stored.Clip.AttemptID, stored.CandidateUserID, stored.Clip.RequestedAt)
 		s.publishScreenClipChanged(ctx, stored.ExamID, stored.SittingID, stored.Clip.AttemptID, stored.Clip.ID)
 	}
 	return RequestScreenClipResult{Clip: stored.Clip, Replayed: stored.Replayed}, nil
-}
-
-// publishScreenClipsRequested is only a hint: Desktop also polls, so a lost
-// hint delays the request, and a hint with nothing pending is harmless.
-func (s *Service) publishScreenClipsRequested(
-	ctx context.Context,
-	examID model.ExamID,
-	sittingID model.ExamSittingID,
-	attemptID model.ExamAttemptID,
-	candidateID model.UserID,
-	at time.Time,
-) {
-	event, err := realtime.NewCandidateScreenClipsRequestedEvent(examID, sittingID, attemptID, candidateID, at)
-	if err == nil {
-		err = s.publisher.Publish(ctx, event)
-	}
-	if err != nil {
-		s.publisher.Report(ctx, "exam_attempt_screen_clips_requested", err)
-	}
 }
 
 // publishScreenClipChanged tells the sitting's managers to refetch the
@@ -176,16 +159,16 @@ func (s *Service) publishCandidateScreenClipChanged(ctx context.Context, clip st
 func (s *Service) PendingScreenClips(
 	ctx context.Context,
 	inv invocation.Invocation,
-	candidateAccess CandidateAccess,
+	candidateAccess attemptaccess.CandidateAccess,
 ) (_ []store.ExamAttemptScreenClipView, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	selector, err := attemptaccess.Candidate(inv, candidateAccess)
 	if err != nil {
 		return nil, err
 	}
 	clips, err := s.attempts.ListPendingScreenClips(ctx, selector)
 	if err != nil {
-		return nil, storeError(storeErrors, err)
+		return nil, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	return clips, nil
 }
@@ -195,10 +178,10 @@ func (s *Service) PendingScreenClips(
 func (s *Service) TakeScreenClip(
 	ctx context.Context,
 	inv invocation.Invocation,
-	candidateAccess CandidateAccess,
+	candidateAccess attemptaccess.CandidateAccess,
 	clipID model.ScreenClipID,
 ) (_ store.ExamAttemptScreenClipView, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	selector, err := attemptaccess.Candidate(inv, candidateAccess)
 	if err != nil {
 		return store.ExamAttemptScreenClipView{}, err
@@ -208,7 +191,7 @@ func (s *Service) TakeScreenClip(
 	}
 	clip, err := s.attempts.DeliverScreenClip(ctx, &store.ExamAttemptScreenClipDelivery{Access: selector, ClipID: clipID})
 	if err != nil {
-		return store.ExamAttemptScreenClipView{}, storeError(storeErrors, err)
+		return store.ExamAttemptScreenClipView{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	s.publishCandidateScreenClipChanged(ctx, *clip)
 	return *clip, nil

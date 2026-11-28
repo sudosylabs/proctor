@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package integrity
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -53,7 +54,7 @@ func (s *Service) ListScreenClips(
 	sittingID model.ExamSittingID,
 	attemptID model.ExamAttemptID,
 ) (_ []store.ExamAttemptManagedScreenClip, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	attempt := store.ExamAttemptClips{ExamID: examID, SittingID: sittingID, AttemptID: attemptID}
 	if !attempt.IsValid() {
 		return nil, apperror.Invalid("exam.attempt.invalid", "screen_clip")
@@ -64,7 +65,7 @@ func (s *Service) ListScreenClips(
 	}
 	clips, err := s.attempts.ListAttemptScreenClips(ctx, attempt)
 	if err != nil {
-		return nil, storeError(storeErrors, err)
+		return nil, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	reasons := viewer.Action == model.ActionExamSittingManage || viewer.Action == model.ActionExamSittingManageOverride
 	listed := make([]store.ExamAttemptManagedScreenClip, len(clips))
@@ -85,7 +86,7 @@ func (s *Service) PlayScreenClip(
 	inv invocation.Invocation,
 	query ScreenClipQuery,
 ) (_ PlayScreenClipResult, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	clip, viewer, err := s.readyScreenClip(ctx, inv, query)
 	if err != nil {
 		return PlayScreenClipResult{}, err
@@ -95,7 +96,7 @@ func (s *Service) PlayScreenClip(
 		MediaType: upload.MediaType,
 		SizeBytes: upload.SizeBytes,
 		Open: func(start, length int64) (_ io.ReadCloser, openErr error) {
-			defer func() { openErr = publicFailures.Conceal(openErr) }()
+			defer func() { openErr = attemptfault.PublicFailures.Conceal(openErr) }()
 			if start < 0 || length < 1 || start+length > upload.SizeBytes {
 				return nil, apperror.Invalid("exam.attempt.invalid", "screen_clip_range")
 			}
@@ -148,7 +149,7 @@ func (s *Service) readyScreenClip(
 	}
 	clip, err := s.attempts.GetAttemptScreenClip(ctx, attempt, query.ClipID)
 	if err != nil {
-		return nil, ScreenClipViewAuthorization{}, storeError(storeErrors, err)
+		return nil, ScreenClipViewAuthorization{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	if clip.State != model.ScreenClipReady {
 		return nil, ScreenClipViewAuthorization{}, apperror.New("exam.attempt.state_conflict")
@@ -167,7 +168,7 @@ func (s *Service) authorizeScreenClipView(
 	}
 	sitting, err := s.sittings.Resolve(ctx, query.SittingID)
 	if err != nil {
-		return ScreenClipViewAuthorization{}, storeError(storeErrors, err)
+		return ScreenClipViewAuthorization{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	if sitting.Sitting.ExamID != query.ExamID {
 		return ScreenClipViewAuthorization{}, apperror.New("exam.attempt.not_found")
@@ -176,7 +177,7 @@ func (s *Service) authorizeScreenClipView(
 		viewer.ScopeID = sitting.Sitting.ClassID.String()
 		target, err := s.attempts.ResolveAttemptSitting(ctx, query.AttemptID)
 		if err != nil {
-			return ScreenClipViewAuthorization{}, storeError(storeErrors, err)
+			return ScreenClipViewAuthorization{}, attemptfault.Store(attemptfault.StoreErrors, err)
 		}
 		if target == nil || target.AttemptID != query.AttemptID || !target.CandidateUserID.IsValid() {
 			return ScreenClipViewAuthorization{}, apperror.New("exam.attempt.unavailable")
@@ -185,10 +186,10 @@ func (s *Service) authorizeScreenClipView(
 			return ScreenClipViewAuthorization{}, apperror.New("exam.attempt.not_found")
 		}
 		if target.CandidateUserID == inv.Principal().UserID {
-			if s.managers.Audit == nil {
+			if s.managerAudit == nil {
 				return ScreenClipViewAuthorization{}, apperror.New("authorization.unavailable")
 			}
-			if err := s.managers.Audit.RecordAuthorizationDecision(ctx, inv.Principal(), viewer.Action, viewer.Resource,
+			if err := s.managerAudit.RecordAuthorizationDecision(ctx, inv.Principal(), viewer.Action, viewer.Resource,
 				viewer.ScopeType, viewer.ScopeID, inv.RequestMetadata(), false); err != nil {
 				return ScreenClipViewAuthorization{}, err
 			}

@@ -70,7 +70,7 @@ func productionResources(
 		examAttemptTerminalResource(application.Terminals, binarySockets, logger),
 		examAttemptPreviewResource(application.Previews, binarySockets),
 		examAttemptAssistantResource(application.Assistant),
-		securityPreflightResource(application.Attempts),
+		securityPreflightResource(application.Attempts.IntegrityService),
 		nativeDeliveryResource(application.Attempts),
 		browserDeliveryResource(application.Attempts),
 		deliveryBudgetResource(application.Attempts),

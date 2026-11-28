@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package integrity
 
 import (
 	"context"
@@ -15,6 +15,8 @@ import (
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attempteffects"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -77,7 +79,7 @@ func (s *Service) EvaluateExamAttemptFocusLoss(
 	command FocusLossCommand,
 ) (_ FocusLossEvaluation, resultErr error) {
 	defer func() { s.recordOperational("focus_loss", resultErr) }()
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	selector, err := focusLossSelector(inv, command)
 	if err != nil {
 		return FocusLossEvaluation{}, err
@@ -88,7 +90,7 @@ func (s *Service) EvaluateExamAttemptFocusLoss(
 		if endedFocusLossCandidate(err) {
 			return s.evaluateEndedFocusLoss(ctx, inv, command, selector)
 		}
-		return FocusLossEvaluation{}, storeError(storeErrors, err)
+		return FocusLossEvaluation{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 
 	if !validFocusLossTarget(target, selector) {
@@ -146,14 +148,14 @@ func (s *Service) EvaluateExamAttemptFocusLoss(
 			result.ManagerNotificationRequired ||
 			result.CandidateWarningCreated ||
 			result.SuspensionCreated) {
-		if effectErr := s.publishFocusLossEvaluated(ctx, result); effectErr != nil {
+		if effectErr := s.PublishFocusLossEvaluated(ctx, result); effectErr != nil {
 			s.publisher.Report(ctx, "exam_attempt_focus_loss_evaluated", effectErr)
 		}
 	}
 	if !result.Duplicate && result.ScreenClipRequested {
 		// The flag asked for the minute either side of it; Desktop reads its clip
 		// requests only when told there are some.
-		s.publishScreenClipsRequested(ctx, result.ExamID, result.SittingID, result.AttemptID, result.CandidateUserID, result.ReceivedAt)
+		attempteffects.PublishScreenClipsRequested(ctx, s.publisher, result.ExamID, result.SittingID, result.AttemptID, result.CandidateUserID, result.ReceivedAt)
 	}
 
 	return result, nil
@@ -174,7 +176,7 @@ func (s *Service) evaluateEndedFocusLoss(
 ) (FocusLossEvaluation, error) {
 	target, err := s.focusLoss.ResolveEndedFocusLossTarget(ctx, selector)
 	if err != nil {
-		return FocusLossEvaluation{}, storeError(storeErrors, err)
+		return FocusLossEvaluation{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	if target == nil || !target.SubmissionID.IsValid() || !validFocusLossTarget(&target.ExamAttemptFocusLossTarget, selector) {
 		return FocusLossEvaluation{}, apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent late Focus Loss audit target"))
@@ -230,7 +232,7 @@ func (s *Service) evaluateEndedFocusLoss(
 		DiscrepancyRecorded: true,
 	}
 	if !result.Duplicate {
-		if effectErr := s.publishFocusLossEvaluated(ctx, result); effectErr != nil {
+		if effectErr := s.PublishFocusLossEvaluated(ctx, result); effectErr != nil {
 			s.publisher.Report(ctx, "exam_attempt_focus_loss_discrepancy_recorded", effectErr)
 		}
 	}
@@ -239,7 +241,7 @@ func (s *Service) evaluateEndedFocusLoss(
 }
 
 func focusLossSelector(inv invocation.Invocation, command FocusLossCommand) (store.CandidateAttemptProof, error) {
-	selector, err := attemptaccess.Candidate(inv, CandidateAccess{
+	selector, err := attemptaccess.Candidate(inv, attemptaccess.CandidateAccess{
 		AttemptID:            command.AttemptID,
 		ConnectionID:         command.ConnectionID,
 		ContinuityCredential: command.ContinuityCredential,

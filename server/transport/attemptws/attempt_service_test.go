@@ -101,7 +101,7 @@ func (f *attemptFixture) admit(runtime *testClient, generation int64) *examAttem
 	f.store.mu.Lock()
 	f.store.attempts[admitted.attemptID] = admitted
 	f.store.mu.Unlock()
-	binding := (commandSet{attempts: f.service}).newBinding(runtime.conn, examAttemptBindingData{attemptID: admitted.attemptID, sittingID: f.sitting.ID, classID: f.sitting.ClassID,
+	binding := (commandSet{participations: f.service.ParticipationService}).newBinding(runtime.conn, examAttemptBindingData{attemptID: admitted.attemptID, sittingID: f.sitting.ID, classID: f.sitting.ClassID,
 		connectionID: admitted.connectionID, participationID: admitted.participationID, generation: generation})
 	require.True(f.t, runtime.conn.Bind(binding.connectionID.String(), binding))
 	return binding

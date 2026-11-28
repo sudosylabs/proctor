@@ -13,10 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
-
 	"github.com/stretchr/testify/require"
-
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/model"
@@ -363,7 +362,7 @@ func TestFocusLossWarningEffectPublishesBoundedManagerFlagAndNeutralCandidateWar
 		AttemptID: model.NewExamAttemptID(), ReceivedAt: at, PolicyOutcome: model.IntegrityOutcomeFlagAndWarn,
 		Flag: model.IntegrityFlag{ID: model.NewIntegrityFlagID()}, RetainedEvidenceCount: 3,
 		FlagCreated: true, ManagerNotificationRequired: true, CandidateWarningCreated: true}
-	require.NoError(t, service.publishFocusLossEvaluated(context.Background(), result))
+	require.NoError(t, service.PublishFocusLossEvaluated(context.Background(), result))
 	calls := publisher.Calls()
 	pub := published(t)
 	// Contract: managers learn of the Integrity Flag before the candidate is
@@ -398,7 +397,7 @@ func TestFocusLossSuspensionEffectPublishesCloseFlagAndSeparatedSuspensions(t *t
 		Attempt: model.ExamAttempt{Revision: 2}, SuspensionCreated: true,
 		Suspension: store.ExamAttemptSuspensionView{ID: model.NewAttemptSuspensionID(), Source: model.AttemptSuspensionSourcePolicy, FlagID: flagID,
 			CandidateReason: model.AttemptSuspensionCandidateReasonFocusLossPolicy}}
-	require.NoError(t, service.publishFocusLossEvaluated(context.Background(), result))
+	require.NoError(t, service.PublishFocusLossEvaluated(context.Background(), result))
 	calls := publisher.Calls()
 	pub := published(t)
 	// Contract: the Connection close leads, the Integrity Flag and the
@@ -461,7 +460,9 @@ func effectService(t *testing.T, publisher *realtimetest.Publisher) *Service {
 	t.Helper()
 	hints, err := realtime.NewThrottledPublisher(publisher, evidenceHintWindow, nil, nil)
 	require.NoError(t, err)
-	return &Service{bindings: publisher, publisher: publisher, evidenceHints: hints}
+	service := &Service{bindings: publisher, publisher: publisher, evidenceHints: hints}
+	service.IntegrityService = integrity.New(integrity.Dependencies{Effects: service.integrityPublisher(), Publisher: publisher})
+	return service
 }
 
 // newParticipationEffects exercises the same effect publisher without a Store.

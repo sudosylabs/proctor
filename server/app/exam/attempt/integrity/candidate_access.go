@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package integrity
 
 import (
 	"github.com/sudosylabs/proctor/server/app/apperror"
@@ -19,7 +19,7 @@ import (
 // continue without the attempt credential and connection once the
 // participation that took the clip has closed. The store decides whether it
 // may; omitting both never grants that by itself.
-func screenClipUploadSelector(inv invocation.Invocation, candidateAccess CandidateAccess) (store.CandidateAttemptProof, error) {
+func screenClipUploadSelector(inv invocation.Invocation, candidateAccess attemptaccess.CandidateAccess) (store.CandidateAttemptProof, error) {
 	if candidateAccess.ConnectionID != "" || candidateAccess.ContinuityCredential != "" {
 		return attemptaccess.Candidate(inv, candidateAccess)
 	}

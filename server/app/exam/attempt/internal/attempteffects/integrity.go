@@ -226,3 +226,23 @@ func (s Integrity) Publish(ctx context.Context, effects Outcome) error {
 
 	return joined
 }
+
+// PublishScreenClipsRequested is only a hint: Desktop also polls, so a lost
+// hint delays the request, and a hint with nothing pending is harmless.
+func PublishScreenClipsRequested(
+	ctx context.Context,
+	publisher realtime.Publisher,
+	examID model.ExamID,
+	sittingID model.ExamSittingID,
+	attemptID model.ExamAttemptID,
+	candidateID model.UserID,
+	at time.Time,
+) {
+	event, err := realtime.NewCandidateScreenClipsRequestedEvent(examID, sittingID, attemptID, candidateID, at)
+	if err == nil {
+		err = publisher.Publish(ctx, event)
+	}
+	if err != nil {
+		publisher.Report(ctx, "exam_attempt_screen_clips_requested", err)
+	}
+}

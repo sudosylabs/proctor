@@ -11,7 +11,7 @@ import (
 	"context"
 	"sync/atomic"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
@@ -19,7 +19,7 @@ import (
 )
 
 type examAttemptBindingData struct {
-	access          attempt.CandidateConnectionAccess
+	access          participation.CandidateConnectionAccess
 	attemptID       model.ExamAttemptID
 	sittingID       model.ExamSittingID
 	classID         model.ClassID
@@ -31,7 +31,7 @@ type examAttemptBindingData struct {
 
 type examAttemptBinding struct {
 	examAttemptBindingData
-	attempts *attempt.Service
+	attempts *participation.Service
 	inv      invocation.Invocation
 	logger   *logging.Logger
 	closed   atomic.Bool
@@ -45,13 +45,13 @@ func attemptBinding(c *websocket.Conn) *examAttemptBinding {
 func (cmd commandSet) newBinding(c *websocket.Conn, data examAttemptBindingData) *examAttemptBinding {
 	return &examAttemptBinding{
 		examAttemptBindingData: data,
-		attempts:               cmd.attempts,
+		attempts:               cmd.participations,
 		inv:                    c.Invocation("attempt-close"),
 		logger:                 c.Logger(),
 	}
 }
 
-func (*examAttemptBinding) Key() string { return attempt.ConnectionBindingKey }
+func (*examAttemptBinding) Key() string { return participation.ConnectionBindingKey }
 
 func (b *examAttemptBinding) Pinned() []websocket.Subscription {
 	return []websocket.Subscription{{Action: model.ActionExamSittingParticipate,
@@ -70,7 +70,7 @@ func (b *examAttemptBinding) Recheck(ctx context.Context) bool {
 
 func (b *examAttemptBinding) Close(ctx context.Context) {
 	b.closed.Store(true)
-	_, err := b.attempts.CloseExamAttemptConnection(ctx, b.inv, attempt.CloseConnectionCommand{
+	_, err := b.attempts.CloseExamAttemptConnection(ctx, b.inv, participation.CloseConnectionCommand{
 		AttemptID:    b.attemptID,
 		SittingID:    b.sittingID,
 		ClassID:      b.classID,

@@ -14,7 +14,6 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attempteffects"
 
-	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -54,67 +53,11 @@ func (s *Service) integrityPublisher() attempteffects.Integrity {
 	return attempteffects.Integrity{Publisher: s.publisher, Bindings: s.bindings, Hints: s.evidenceHints}
 }
 
-// publishFocusLossEvaluated publishes only the recorded discrepancy and a
-// sitting board invalidation for a late report against a sealed submission.
-func (s *Service) publishFocusLossEvaluated(ctx context.Context, result FocusLossEvaluation) error {
-	if result.DiscrepancyRecorded {
-		event, err := realtime.NewExamIntegrityDiscrepancyRecordedEvent(
-			result.SubmissionID,
-			result.SittingID,
-			result.AttemptID,
-			result.CandidateUserID,
-			result.DiscrepancyID,
-			result.ReceivedAt,
-		)
-		if err != nil {
-			return err
-		}
-
-		return errors.Join(s.publisher.Publish(ctx, event),
-			examnotify.PublishSittingBoardChanged(ctx, s.publisher, result.ExamID, result.SittingID))
-	}
-
-	effects := integrityEffects{
-		ExamID:          result.ExamID,
-		SittingID:       result.SittingID,
-		AttemptID:       result.AttemptID,
-		CandidateUserID: result.CandidateUserID,
-		At:              result.ReceivedAt,
-		Warning:         result.CandidateWarningCreated,
-		EvidenceChanged: result.FlagCreated || result.ManagerNotificationRequired || result.GapDetected,
-		Invalidate: func() error {
-			var joined error
-			if result.GapDetected || result.FlagCreated || result.SuspensionCreated {
-				joined = examnotify.PublishSittingBoardChanged(ctx, s.publisher, result.ExamID, result.SittingID)
-			}
-			if result.SuspensionCreated {
-				joined = errors.Join(joined, s.publishCandidateActivityChanged(ctx, result.CandidateUserID))
-			}
-			return joined
-		},
-	}
-	if result.ConnectionClosed {
-		effects.ClosedConnection = &result.Connection
-	}
-	if result.ManagerNotificationRequired {
-		effects.Flagged = &integrityFlagNotice{
-			FlagID:           result.Flag.ID,
-			Kind:             model.IntegrityPolicyFocusLoss,
-			Outcome:          result.PolicyOutcome,
-			RetainedEvidence: result.RetainedEvidenceCount,
-			EvidenceOverflow: result.EvidenceOverflowCount,
-		}
-	}
-	if result.SuspensionCreated {
-		effects.Suspension = &integritySuspensionNotice{
-			ConnectionID:    result.Connection.ID,
-			FlagID:          result.Flag.ID,
-			Suspension:      result.Suspension,
-			AttemptRevision: result.Attempt.Revision,
-		}
-	}
-
-	return s.publishIntegrityOutcome(ctx, effects)
+func (s *Service) publishScreenClipsRequested(
+	ctx context.Context, examID model.ExamID, sittingID model.ExamSittingID,
+	attemptID model.ExamAttemptID, candidateID model.UserID, at time.Time,
+) {
+	attempteffects.PublishScreenClipsRequested(ctx, s.publisher, examID, sittingID, attemptID, candidateID, at)
 }
 
 // publishAttemptSubmitted unbinds the submitting connection last, after the

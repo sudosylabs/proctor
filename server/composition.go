@@ -177,7 +177,7 @@ func composeConsumers(
 	buildInfo := resolveBuildInfo(input.overrides.BuildInfo)
 	webSocketHub, err := websocket.NewHub(
 		application.RealtimeAdmission,
-		attemptws.Commands(application.Attempts),
+		attemptws.Commands(application.Attempts.ParticipationService, application.Attempts.IntegrityService),
 		capabilities.logger,
 		snapshot.Server.PublicURL,
 		capabilities.nodeID,

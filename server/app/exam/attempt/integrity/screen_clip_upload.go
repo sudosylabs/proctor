@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package integrity
 
 import (
 	"context"
@@ -13,6 +13,8 @@ import (
 	"io"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -20,7 +22,7 @@ import (
 
 // UploadScreenClipChunkCommand is one chunk of a clip.
 type UploadScreenClipChunkCommand struct {
-	Access CandidateAccess
+	Access attemptaccess.CandidateAccess
 	ClipID model.ScreenClipID
 	Index  int
 	Body   io.Reader
@@ -29,7 +31,7 @@ type UploadScreenClipChunkCommand struct {
 
 // BeginScreenClipUploadCommand declares a clip before its chunks arrive.
 type BeginScreenClipUploadCommand struct {
-	Access CandidateAccess
+	Access attemptaccess.CandidateAccess
 	ClipID model.ScreenClipID
 	Upload model.ScreenClipUpload
 }
@@ -41,7 +43,7 @@ func (s *Service) BeginScreenClipUpload(
 	inv invocation.Invocation,
 	command BeginScreenClipUploadCommand,
 ) (_ store.ExamAttemptScreenClipView, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	clipID, upload := command.ClipID, command.Upload
 	selector, err := screenClipUploadSelector(inv, command.Access)
 	if err != nil {
@@ -54,7 +56,7 @@ func (s *Service) BeginScreenClipUpload(
 		Access: selector, ClipID: clipID, Upload: &upload,
 	})
 	if err != nil {
-		return store.ExamAttemptScreenClipView{}, storeError(storeErrors, err)
+		return store.ExamAttemptScreenClipView{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	s.publishCandidateScreenClipChanged(ctx, *clip)
 	return *clip, nil
@@ -65,17 +67,17 @@ func (s *Service) BeginScreenClipUpload(
 func (s *Service) ScreenClipUploadStatus(
 	ctx context.Context,
 	inv invocation.Invocation,
-	candidateAccess CandidateAccess,
+	candidateAccess attemptaccess.CandidateAccess,
 	clipID model.ScreenClipID,
 ) (_ store.ExamAttemptScreenClipUploadStatus, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	selector, err := screenClipUploadSelector(inv, candidateAccess)
 	if err != nil {
 		return store.ExamAttemptScreenClipUploadStatus{}, err
 	}
 	status, err := s.attempts.GetScreenClipUpload(ctx, selector, clipID)
 	if err != nil {
-		return store.ExamAttemptScreenClipUploadStatus{}, storeError(storeErrors, err)
+		return store.ExamAttemptScreenClipUploadStatus{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	if status.Clip.Upload == nil {
 		return store.ExamAttemptScreenClipUploadStatus{}, apperror.New("exam.attempt.state_conflict")
@@ -90,7 +92,7 @@ func (s *Service) UploadScreenClipChunk(
 	inv invocation.Invocation,
 	command UploadScreenClipChunkCommand,
 ) (resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	selector, err := screenClipUploadSelector(inv, command.Access)
 	if err != nil {
 		return err
@@ -100,7 +102,7 @@ func (s *Service) UploadScreenClipChunk(
 	}
 	status, err := s.attempts.GetScreenClipUpload(ctx, selector, command.ClipID)
 	if err != nil {
-		return storeError(storeErrors, err)
+		return attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	upload := status.Clip.Upload
 	switch {
@@ -120,7 +122,7 @@ func (s *Service) UploadScreenClipChunk(
 	if err = s.attempts.RecordScreenClipChunk(ctx, &store.ExamAttemptScreenClipChunk{
 		Access: selector, ClipID: command.ClipID, Index: command.Index, SHA256: expected, SizeBytes: command.Size,
 	}); err != nil {
-		return storeError(storeErrors, err)
+		return attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	return nil
 }
@@ -128,7 +130,7 @@ func (s *Service) UploadScreenClipChunk(
 // CompleteScreenClipUploadCommand carries the clip's content digest and the
 // installation key's ES256 signature over it.
 type CompleteScreenClipUploadCommand struct {
-	Access        CandidateAccess
+	Access        attemptaccess.CandidateAccess
 	ClipID        model.ScreenClipID
 	ContentDigest string
 	Signature     string
@@ -141,7 +143,7 @@ func (s *Service) CompleteScreenClipUpload(
 	inv invocation.Invocation,
 	command CompleteScreenClipUploadCommand,
 ) (_ store.ExamAttemptScreenClipView, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	selector, err := screenClipUploadSelector(inv, command.Access)
 	if err != nil {
 		return store.ExamAttemptScreenClipView{}, err
@@ -154,7 +156,7 @@ func (s *Service) CompleteScreenClipUpload(
 		Access: selector, ClipID: clipID, ContentDigest: command.ContentDigest, Signature: command.Signature,
 	})
 	if err != nil {
-		return store.ExamAttemptScreenClipView{}, storeError(storeErrors, err)
+		return store.ExamAttemptScreenClipView{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	if clip.State != model.ScreenClipReady {
 		return store.ExamAttemptScreenClipView{}, apperror.New("exam.attempt.unavailable")

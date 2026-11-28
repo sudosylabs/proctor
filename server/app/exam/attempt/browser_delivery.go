@@ -13,6 +13,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -367,7 +368,7 @@ func (s *Service) AppendHistoricalBrowserDelivery(
 		return nil, s.failAudit(ctx, audit, s.browserDeliveryFailure(ctx, deliveryAccess, err))
 	}
 
-	if !validBrowserActivityAcknowledgement(value, b.SourceSessionID, b.Events) {
+	if !integrity.ValidBrowserActivityAcknowledgement(value, b.SourceSessionID, b.Events) {
 		return nil, apperror.New("exam.attempt.unavailable").Wrap(model.ErrDeliveryInvalid)
 	}
 

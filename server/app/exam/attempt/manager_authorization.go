@@ -12,6 +12,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
 	"github.com/sudosylabs/proctor/server/app/exam/sitting"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -117,15 +118,7 @@ func (a SittingManagerAuthorizer) AuthorizeSubmissionView(
 	)
 }
 
-// ScreenClipViewAuthorization is what allowed a caller to see an attempt's
-// clips, and so the audit a playback is recorded under. A sitting decision is
-// scoped to the class, which the caller fills in once it resolves the sitting.
-type ScreenClipViewAuthorization struct {
-	Action    model.Action
-	Resource  model.Resource
-	ScopeType model.RoleScopeType
-	ScopeID   string
-}
+type ScreenClipViewAuthorization = integrity.ScreenClipViewAuthorization
 
 // AuthorizeScreenClipView admits sitting managers with submission view and,
 // once the attempt is submitted, its reviewers. The manager path's self

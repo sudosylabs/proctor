@@ -23,22 +23,25 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 	"github.com/sudosylabs/proctor/server/websocket"
 )
 
 type commandSet struct {
-	attempts *attempt.Service
+	participations *participation.Service
+	integrity      *integrity.Service
 }
 
 // Commands declares the candidate operations available on the realtime socket.
 // The service must be non-nil.
-func Commands(attempts *attempt.Service) []websocket.Command {
-	if attempts == nil {
-		panic("attemptws: attempt service is required")
+func Commands(participations *participation.Service, integrity *integrity.Service) []websocket.Command {
+	if participations == nil || integrity == nil {
+		panic("attemptws: participation and integrity services are required")
 	}
-	cmd := commandSet{attempts: attempts}
+	cmd := commandSet{participations: participations, integrity: integrity}
 	return []websocket.Command{
 		{Name: examAttemptConnectAction, MaxBytes: websocket.MaxMessageBytes, Handle: cmd.connect},
 		{Name: examAttemptSecurityUpdateAction, MaxBytes: websocket.MaxMessageBytes, Handle: cmd.updateSecurity},
@@ -73,7 +76,7 @@ func (cmd commandSet) connect(ctx context.Context, c *websocket.Conn, request we
 		return errorReply(c, "exam.attempt.already_connected", websocketErrorAttemptAlreadyConnected)
 	}
 
-	result, err := cmd.attempts.ConnectExamAttempt(ctx, c.Invocation(strconv.FormatInt(request.Sequence, 10)), attempt.ConnectCommand{
+	result, err := cmd.participations.ConnectExamAttempt(ctx, c.Invocation(strconv.FormatInt(request.Sequence, 10)), participation.ConnectCommand{
 		Security:                         decoded.Security,
 		SittingID:                        sittingID,
 		ContinuityCredential:             decoded.ContinuityCredential,
@@ -152,8 +155,8 @@ func (cmd commandSet) startBrowserActivity(ctx context.Context, c *websocket.Con
 	if binding == nil || decoded.Generation != binding.generation || decoded.ParticipationID != binding.participationID.String() {
 		return errorReply(c, "exam.attempt.connection_closed", websocketErrorAttemptConnectionInactive)
 	}
-	result, err := cmd.attempts.StartExamAttemptBrowserActivity(ctx, c.Invocation(strconv.FormatInt(request.Sequence, 10)), attempt.StartBrowserActivityCommand{
-		CandidateAccess: attempt.CandidateAccess{
+	result, err := cmd.integrity.StartExamAttemptBrowserActivity(ctx, c.Invocation(strconv.FormatInt(request.Sequence, 10)), integrity.StartBrowserActivityCommand{
+		CandidateAccess: participation.CandidateAccess{
 			AttemptID:            binding.attemptID,
 			ConnectionID:         binding.connectionID,
 			ContinuityCredential: decoded.ContinuityCredential,
@@ -202,8 +205,8 @@ func (cmd commandSet) appendBrowserActivity(ctx context.Context, c *websocket.Co
 	if binding == nil || decoded.Generation != binding.generation || decoded.ParticipationID != binding.participationID.String() {
 		return errorReply(c, "exam.attempt.connection_closed", websocketErrorAttemptConnectionInactive)
 	}
-	result, err := cmd.attempts.AppendExamAttemptBrowserActivity(ctx, c.Invocation(strconv.FormatInt(request.Sequence, 10)), attempt.AppendBrowserActivityCommand{
-		CandidateAccess: attempt.CandidateAccess{
+	result, err := cmd.integrity.AppendExamAttemptBrowserActivity(ctx, c.Invocation(strconv.FormatInt(request.Sequence, 10)), integrity.AppendBrowserActivityCommand{
+		CandidateAccess: participation.CandidateAccess{
 			AttemptID:            binding.attemptID,
 			ConnectionID:         binding.connectionID,
 			ContinuityCredential: decoded.ContinuityCredential,
@@ -238,7 +241,7 @@ func (cmd commandSet) renew(ctx context.Context, c *websocket.Conn, request webs
 	if binding == nil || decoded.Generation != binding.generation {
 		return errorReply(c, "exam.attempt.connection_closed", websocketErrorAttemptConnectionInactive)
 	}
-	result, err := cmd.attempts.RenewExamAttemptParticipation(ctx, c.Invocation(strconv.FormatInt(request.Sequence, 10)), attempt.RenewParticipationCommand{
+	result, err := cmd.participations.RenewExamAttemptParticipation(ctx, c.Invocation(strconv.FormatInt(request.Sequence, 10)), participation.RenewParticipationCommand{
 		Security:             decoded.SecurityControl,
 		AttemptID:            binding.attemptID,
 		ParticipationID:      binding.participationID,
@@ -286,10 +289,10 @@ func (cmd commandSet) focusLoss(ctx context.Context, c *websocket.Conn, request 
 	if binding == nil || decoded.Generation != binding.generation {
 		return errorReply(c, "exam.attempt.connection_closed", websocketErrorAttemptConnectionInactive)
 	}
-	result, err := cmd.attempts.EvaluateExamAttemptFocusLoss(
+	result, err := cmd.integrity.EvaluateExamAttemptFocusLoss(
 		ctx,
 		c.Invocation(strconv.FormatInt(request.Sequence, 10)),
-		attempt.FocusLossCommand{
+		integrity.FocusLossCommand{
 			SchemaVersion:        decoded.SchemaVersion,
 			AttemptID:            binding.attemptID,
 			ParticipationID:      binding.participationID,
@@ -347,8 +350,8 @@ func (cmd commandSet) updateSecurity(ctx context.Context, c *websocket.Conn, req
 	if binding == nil || decoded.Generation != binding.generation {
 		return errorReply(c, "exam.attempt.connection_closed", websocketErrorAttemptConnectionInactive)
 	}
-	result, err := cmd.attempts.UpdateExamSecurity(ctx, c.Invocation(strconv.FormatInt(request.Sequence, 10)), attempt.UpdateExamSecurityCommand{
-		Access: attempt.CandidateAccess{
+	result, err := cmd.integrity.UpdateExamSecurity(ctx, c.Invocation(strconv.FormatInt(request.Sequence, 10)), integrity.UpdateExamSecurityCommand{
+		Access: participation.CandidateAccess{
 			AttemptID:            binding.attemptID,
 			ConnectionID:         binding.connectionID,
 			ContinuityCredential: decoded.ContinuityCredential,

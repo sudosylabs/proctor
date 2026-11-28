@@ -135,15 +135,14 @@ type EnvironmentSettler interface {
 // Service holds remaining attempt use cases and composes participation.
 // The live lane still serves both renewal and security updates.
 type Service struct {
-	*participation.Service
+	*ParticipationService
+	*IntegrityService
 
-	attempts          store.ExamAttemptStore
-	focusLoss         store.ExamFocusLossStore
-	securityPreflight store.SecurityPreflightStore
-	nativeDelivery    store.NativeDeliveryStore
-	browserDelivery   store.BrowserDeliveryStore
-	deliveryBudget    store.DeliveryBudgetStore
-	submissions       store.ExamSubmissionStore
+	attempts        store.ExamAttemptStore
+	nativeDelivery  store.NativeDeliveryStore
+	browserDelivery store.BrowserDeliveryStore
+	deliveryBudget  store.DeliveryBudgetStore
+	submissions     store.ExamSubmissionStore
 
 	sittings store.ExamSittingStore
 	managers SittingManagerAuthorizer
@@ -166,15 +165,10 @@ type Service struct {
 	// environmentStore is nil when no attempt has an environment.
 	environmentStore store.AttemptEnvironmentStore
 
-	newEvidenceID        func() model.IntegrityEvidenceID
-	newFlagID            func() model.IntegrityFlagID
-	newSuspensionID      func() model.AttemptSuspensionID
-	newFocusLossSignalID func() model.FocusLossSignalID
-	newDiscrepancyID     func() model.IntegrityDiscrepancyID
-	newSubmissionID      func() model.SubmissionID
-	newReceiptCode       func() model.SubmissionReceiptCode
-	newDomainEventID     func() model.DomainEventID
-	newJobID             func() model.JobID
+	newSubmissionID  func() model.SubmissionID
+	newReceiptCode   func() model.SubmissionReceiptCode
+	newDomainEventID func() model.DomainEventID
+	newJobID         func() model.JobID
 
 	liveControls     controlAdmission
 	deliveryControls controlAdmission
@@ -222,43 +216,36 @@ func New(deps Dependencies) (*Service, error) {
 	}
 
 	service := &Service{
-		evidenceHints:        evidenceHints,
-		attempts:             deps.Persistence,
-		focusLoss:            deps.FocusLoss,
-		securityPreflight:    deps.SecurityPreflight,
-		nativeDelivery:       deps.NativeDelivery,
-		browserDelivery:      deps.BrowserDelivery,
-		deliveryBudget:       deps.DeliveryBudget,
-		submissions:          deps.Submissions,
-		sittings:             deps.Sittings,
-		managers:             deps.Managers,
-		auditor:              deps.Auditor.MutationAudit(),
-		systemAuditor:        deps.Auditor.SystemAudit(),
-		publisher:            deps.Publisher,
-		bindings:             deps.Bindings,
-		content:              deps.Content,
-		mail:                 deps.Mail,
-		desktopBuilds:        deps.DesktopBuilds,
-		now:                  deps.Now,
-		operational:          deps.Operational,
-		environments:         deps.EnvironmentWaker,
-		settler:              deps.EnvironmentSettler,
-		environmentStore:     deps.Environments,
-		newEvidenceID:        deps.NewEvidence,
-		newFlagID:            deps.NewFlag,
-		newSuspensionID:      deps.NewSuspension,
-		newFocusLossSignalID: deps.NewFocusLossSignal,
-		newDiscrepancyID:     deps.NewDiscrepancy,
-		newSubmissionID:      deps.NewSubmission,
-		newReceiptCode:       deps.NewReceiptCode,
-		newDomainEventID:     deps.NewDomainEvent,
-		newJobID:             deps.NewJob,
-		liveControls:         controlAdmission{lane: liveControlLane},
-		deliveryControls:     controlAdmission{lane: deliveryControlLane},
+		evidenceHints:    evidenceHints,
+		attempts:         deps.Persistence,
+		nativeDelivery:   deps.NativeDelivery,
+		browserDelivery:  deps.BrowserDelivery,
+		deliveryBudget:   deps.DeliveryBudget,
+		submissions:      deps.Submissions,
+		sittings:         deps.Sittings,
+		managers:         deps.Managers,
+		auditor:          deps.Auditor.MutationAudit(),
+		systemAuditor:    deps.Auditor.SystemAudit(),
+		publisher:        deps.Publisher,
+		bindings:         deps.Bindings,
+		content:          deps.Content,
+		mail:             deps.Mail,
+		desktopBuilds:    deps.DesktopBuilds,
+		now:              deps.Now,
+		operational:      deps.Operational,
+		environments:     deps.EnvironmentWaker,
+		settler:          deps.EnvironmentSettler,
+		environmentStore: deps.Environments,
+		newSubmissionID:  deps.NewSubmission,
+		newReceiptCode:   deps.NewReceiptCode,
+		newDomainEventID: deps.NewDomainEvent,
+		newJobID:         deps.NewJob,
+		liveControls:     controlAdmission{lane: liveControlLane},
+		deliveryControls: controlAdmission{lane: deliveryControlLane},
 	}
 	live := &service.liveControls
 	now := deps.Now
-	service.Service, err = participation.New(participation.Dependencies{
+	service.ParticipationService, err = participation.New(participation.Dependencies{
 		Attempts: deps.Persistence, Sittings: deps.Sittings, SittingAccess: deps.Managers.Sittings,
 		Auditor: deps.Auditor, Publisher: deps.Publisher, Security: deps.Security,
 		Bindings: deps.Bindings, EnvironmentWaker: deps.EnvironmentWaker, EvidenceHints: evidenceHints,
@@ -273,5 +260,6 @@ func New(deps Dependencies) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	service.IntegrityService = newIntegrityService(service, deps)
 	return service, nil
 }

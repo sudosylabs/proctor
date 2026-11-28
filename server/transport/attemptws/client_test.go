@@ -65,7 +65,7 @@ func newLocalizedTestClient(t *testing.T, service *attempt.Service, localizer *l
 	world := realtimeadmissiontest.New(t, realtimeadmissiontest.Options{})
 	logger, _ := realtimeadmissiontest.Logger(t)
 	captured := make(chan *websocket.Conn, 1)
-	commands := append(Commands(service), websocket.Command{
+	commands := append(Commands(service.ParticipationService, service.IntegrityService), websocket.Command{
 		Name: "test.capture", MaxBytes: 2,
 		Handle: func(_ context.Context, c *websocket.Conn, _ websocket.Request) websocket.Reply {
 			captured <- c

@@ -15,7 +15,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -124,7 +124,7 @@ type securityPolicyResponse struct {
 	ScreenRecordingDisclosure  *model.ScreenRecordingDisclosure  `json:"screen_recording_disclosure"`
 }
 
-func (h examAttemptHandlers) prepareSecurityPreflight(request route.Request) (route.Result, error) {
+func (h securityPreflightHandlers) prepareSecurityPreflight(request route.Request) (route.Result, error) {
 	sittingID, err := route.PathID[model.ExamSittingID](request, "exam_sitting_id")
 	if err != nil {
 		return route.Result{}, err
@@ -135,7 +135,7 @@ func (h examAttemptHandlers) prepareSecurityPreflight(request route.Request) (ro
 		return route.Result{}, err
 	}
 
-	prepared, err := h.app.PrepareExamSecurityPreflight(request.Context, request.Invocation(), attempt.PrepareSecurityPreflightCommand{
+	prepared, err := h.app.PrepareExamSecurityPreflight(request.Context, request.Invocation(), integrity.PrepareSecurityPreflightCommand{
 		SittingID:                        sittingID,
 		AttemptID:                        model.ExamAttemptID(body.AttemptID),
 		NativeRegistryDigest:             body.NativeRegistryDigest,
@@ -220,7 +220,7 @@ func candidateBrowserSitesFrom(sites []model.CandidateBrowserSite) []candidateBr
 	return response
 }
 
-func (h examAttemptHandlers) securityPolicyOverview(request route.Request) (route.Result, error) {
+func (h securityPreflightHandlers) securityPolicyOverview(request route.Request) (route.Result, error) {
 	sittingID, err := route.PathID[model.ExamSittingID](request, "exam_sitting_id")
 	if err != nil {
 		return route.Result{}, err
@@ -253,7 +253,7 @@ func (h examAttemptHandlers) securityPolicyOverview(request route.Request) (rout
 	return route.JSON(http.StatusOK, result).WithHeaders(privateNoStoreHeaders()), nil
 }
 
-func (h examAttemptHandlers) reportSecurityPreflight(request route.Request) (route.Result, error) {
+func (h securityPreflightHandlers) reportSecurityPreflight(request route.Request) (route.Result, error) {
 	id, err := route.OpaquePathID(request, "security_preflight_id")
 	if err != nil {
 		return route.Result{}, err
@@ -264,7 +264,7 @@ func (h examAttemptHandlers) reportSecurityPreflight(request route.Request) (rou
 		return route.Result{}, err
 	}
 
-	result, err := h.app.ReportExamSecurityPreflight(request.Context, request.Invocation(), attempt.ReportSecurityPreflightCommand{
+	result, err := h.app.ReportExamSecurityPreflight(request.Context, request.Invocation(), integrity.ReportSecurityPreflightCommand{
 		PreflightID:    id,
 		Report:         report,
 		IdempotencyKey: request.IdempotencyKey,
@@ -279,8 +279,10 @@ func (h examAttemptHandlers) reportSecurityPreflight(request route.Request) (rou
 	return route.JSON(http.StatusOK, result), nil
 }
 
-func securityPreflightResource(app *attempt.Service) route.Resource {
-	h := examAttemptHandlers{app: app}
+type securityPreflightHandlers struct{ app *integrity.Service }
+
+func securityPreflightResource(app *integrity.Service) route.Resource {
+	h := securityPreflightHandlers{app: app}
 	return route.NewResource(
 		"security-preflights",
 		route.Endpoint{
@@ -406,7 +408,7 @@ func securityPreflightResource(app *attempt.Service) route.Resource {
 	)
 }
 
-func (h examAttemptHandlers) recoverSecurityPolicy(request route.Request) (route.Result, error) {
+func (h securityPreflightHandlers) recoverSecurityPolicy(request route.Request) (route.Result, error) {
 	attemptID, err := route.PathID[model.ExamAttemptID](request, "exam_attempt_id")
 	if err != nil {
 		return route.Result{}, err

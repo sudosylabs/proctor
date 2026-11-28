@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package integrity
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/exam/safemarkdown"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
@@ -47,8 +48,8 @@ func (s *Service) securityPreflightAccess(
 		return store.SecurityPreflightAccess{}, apperror.New("exam.attempt.registered_desktop_required")
 	}
 
-	build, err := s.desktopBuilds.ResolveAttemptDesktopBuild(ctx, principal)
-	if err != nil || build.Build.Validate() != nil || build.Build.NativeAgreement == nil || build.CompatibilityPolicyRevision < 1 {
+	build, policyRevision, err := s.desktopBuild(ctx, principal)
+	if err != nil || build.Validate() != nil || build.NativeAgreement == nil || policyRevision < 1 {
 		return store.SecurityPreflightAccess{}, apperror.New("exam.attempt.desktop_incompatible").Wrap(err)
 	}
 
@@ -58,8 +59,8 @@ func (s *Service) securityPreflightAccess(
 		SessionID:                          principal.SessionID,
 		DesktopRegistrationID:              principal.DesktopRegistrationID,
 		DPoPKeyThumbprint:                  principal.DPoPKeyThumbprint,
-		DesktopBuild:                       build.Build,
-		DesktopCompatibilityPolicyRevision: build.CompatibilityPolicyRevision,
+		DesktopBuild:                       build,
+		DesktopCompatibilityPolicyRevision: policyRevision,
 	}, nil
 }
 func (s *Service) beginPreflightAudit(
@@ -70,7 +71,7 @@ func (s *Service) beginPreflightAudit(
 ) (model.AuditEventID, error) {
 	snapshot, err := s.sittings.Resolve(ctx, sittingID)
 	if err != nil {
-		return "", storeError(storeErrors, err)
+		return "", attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 
 	return s.auditor.Begin(ctx, access.Mutation{
@@ -91,8 +92,8 @@ func (s *Service) PrepareExamSecurityPreflight(
 	inv invocation.Invocation,
 	command PrepareSecurityPreflightCommand,
 ) (_ *store.SecurityPreflightPrepared, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	release, admissionErr := s.enterControl(ctx, inv, false)
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
+	release, admissionErr := s.enterDeliveryControl(ctx, inv)
 	if admissionErr != nil {
 		return nil, admissionErr
 	}
@@ -150,7 +151,7 @@ func (s *Service) PrepareExamSecurityPreflight(
 		commandIdempotency,
 	)
 	if err != nil {
-		return nil, s.failAudit(ctx, audit, storeError(securityPreflightStoreErrors, err))
+		return nil, s.failAudit(ctx, audit, attemptfault.Store(securityPreflightStoreErrors, err))
 	}
 
 	return result, nil
@@ -164,8 +165,8 @@ func (s *Service) ReportExamSecurityPreflight(
 	inv invocation.Invocation,
 	command ReportSecurityPreflightCommand,
 ) (_ *model.SecurityPreflightResult, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	release, admissionErr := s.enterControl(ctx, inv, false)
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
+	release, admissionErr := s.enterDeliveryControl(ctx, inv)
 	if admissionErr != nil {
 		return nil, admissionErr
 	}
@@ -184,7 +185,7 @@ func (s *Service) ReportExamSecurityPreflight(
 
 	sittingID, err := s.securityPreflight.ResolveSecurityPreflightSitting(ctx, command.PreflightID, principal.UserID, principal.SessionID)
 	if err != nil {
-		return nil, storeError(securityPreflightStoreErrors, err)
+		return nil, attemptfault.Store(securityPreflightStoreErrors, err)
 	}
 
 	preflightAccess.SittingID = sittingID
@@ -213,7 +214,7 @@ func (s *Service) ReportExamSecurityPreflight(
 		commandIdempotency,
 	)
 	if err != nil {
-		return nil, s.failAudit(ctx, audit, storeError(securityPreflightStoreErrors, err))
+		return nil, s.failAudit(ctx, audit, attemptfault.Store(securityPreflightStoreErrors, err))
 	}
 
 	if result == nil ||
@@ -227,15 +228,6 @@ func (s *Service) ReportExamSecurityPreflight(
 	return result, nil
 }
 
-var securityPreflightStoreErrors = storeErrors.With(
-	apperror.StoreRule{Kind: apperror.StoreSentinel, Sentinel: model.ErrNativeCatalogUnavailable, Code: "exam.security.catalog_missing"},
-	apperror.StoreRule{
-		Kind:     apperror.StoreSentinel,
-		Sentinel: model.ErrNativeCoverageUnsupported,
-		Code:     "exam.security.unsupported_capability",
-	},
-)
-
 // RecoverExamSecurityPolicy returns the frozen policy, coverage and source
 // state of the caller's active attempt. It does not grant or renew a lease.
 func (s *Service) RecoverExamSecurityPolicy(
@@ -243,8 +235,8 @@ func (s *Service) RecoverExamSecurityPolicy(
 	inv invocation.Invocation,
 	attemptID model.ExamAttemptID,
 ) (_ *store.SecurityPolicyRecovery, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	release, admissionErr := s.enterControl(ctx, inv, false)
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
+	release, admissionErr := s.enterDeliveryControl(ctx, inv)
 	if admissionErr != nil {
 		return nil, admissionErr
 	}
@@ -261,7 +253,7 @@ func (s *Service) RecoverExamSecurityPolicy(
 
 	result, err := s.securityPreflight.RecoverSecurityPolicy(ctx, preflightAccess, attemptID)
 	if err != nil {
-		return nil, storeError(securityPreflightStoreErrors, err)
+		return nil, attemptfault.Store(securityPreflightStoreErrors, err)
 	}
 
 	return result, nil
@@ -269,7 +261,7 @@ func (s *Service) RecoverExamSecurityPolicy(
 
 // UpdateExamSecurityCommand is fenced by its participation generation.
 type UpdateExamSecurityCommand struct {
-	Access          CandidateAccess
+	Access          attemptaccess.CandidateAccess
 	ParticipationID model.AttemptParticipationID
 	Generation      int64
 	Control         model.SecurityControl
@@ -282,7 +274,7 @@ func (s *Service) UpdateExamSecurity(
 	inv invocation.Invocation,
 	command UpdateExamSecurityCommand,
 ) (_ model.SecurityControlResult, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	// Malformed updates are refused before they can occupy the live lane.
 	selector, err := attemptaccess.Candidate(inv, command.Access)
 	if err != nil {
@@ -292,14 +284,14 @@ func (s *Service) UpdateExamSecurity(
 		return model.SecurityControlResult{}, apperror.Invalid("exam.attempt.invalid", "security_control")
 	}
 
-	release, admissionErr := s.enterControl(ctx, inv, true)
+	release, admissionErr := s.enterLiveControl(ctx, inv)
 	if admissionErr != nil {
 		return model.SecurityControlResult{}, admissionErr
 	}
 	defer release()
 
-	build, err := s.desktopBuilds.ResolveAttemptDesktopBuild(ctx, inv.Principal())
-	if err != nil || build.Build.Validate() != nil || build.Build.NativeAgreement == nil || build.CompatibilityPolicyRevision < 1 {
+	build, policyRevision, err := s.desktopBuild(ctx, inv.Principal())
+	if err != nil || build.Validate() != nil || build.NativeAgreement == nil || policyRevision < 1 {
 		return model.SecurityControlResult{}, apperror.New("exam.attempt.desktop_incompatible").Wrap(err)
 	}
 
@@ -307,12 +299,12 @@ func (s *Service) UpdateExamSecurity(
 		Access:                             selector,
 		ParticipationID:                    command.ParticipationID,
 		Generation:                         command.Generation,
-		DesktopBuild:                       build.Build,
-		DesktopCompatibilityPolicyRevision: build.CompatibilityPolicyRevision,
+		DesktopBuild:                       build,
+		DesktopCompatibilityPolicyRevision: policyRevision,
 		Control:                            command.Control,
 	})
 	if err != nil {
-		return model.SecurityControlResult{}, storeError(securityPreflightStoreErrors, err)
+		return model.SecurityControlResult{}, attemptfault.Store(securityPreflightStoreErrors, err)
 	}
 	if result.Validate() != nil {
 		return model.SecurityControlResult{}, apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent security control result"))
@@ -329,7 +321,7 @@ func (s *Service) SecurityPolicyOverview(
 	inv invocation.Invocation,
 	sittingID model.ExamSittingID,
 ) (_ *store.SecurityPolicyOverview, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	if !sittingID.IsValid() {
 		return nil, apperror.Invalid("exam.attempt.invalid", "exam_sitting_id")
 	}
@@ -339,7 +331,7 @@ func (s *Service) SecurityPolicyOverview(
 	}
 	overview, err := s.securityPreflight.ReadSecurityPolicyOverview(ctx, preflightAccess)
 	if err != nil {
-		return nil, storeError(securityPreflightStoreErrors, err)
+		return nil, attemptfault.Store(securityPreflightStoreErrors, err)
 	}
 	if overview != nil {
 		overview.InstructionsMarkdown = safemarkdown.Sanitize(overview.InstructionsMarkdown)

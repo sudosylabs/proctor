@@ -9,6 +9,9 @@ package attempt
 
 import "github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 
+// ParticipationService owns the attempt's participation entry points.
+type ParticipationService = participation.Service
+
 // ConnectionBindingKey identifies the realtime binding owned by a live connection.
 const ConnectionBindingKey = participation.ConnectionBindingKey
 

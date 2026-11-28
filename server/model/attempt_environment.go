@@ -349,7 +349,7 @@ type AttemptEnvironmentFact struct {
 }
 
 // AttemptEnvironmentFact returns the environment fact a domain event
-// carries; every topic carries one.
+// carries for an environment subscription.
 func (e *DomainEvent) AttemptEnvironmentFact() (AttemptEnvironmentFact, error) {
 	if err := e.Validate(); err != nil {
 		return AttemptEnvironmentFact{}, err
@@ -379,6 +379,10 @@ func (e *DomainEvent) AttemptEnvironmentFact() (AttemptEnvironmentFact, error) {
 			DomainEventTopicExamSittingResumed: AttemptEnvironmentFactSittingResumed,
 			DomainEventTopicExamSittingClosing: AttemptEnvironmentFactSittingClosing,
 		}[e.Topic]
+	default:
+		return AttemptEnvironmentFact{}, invalidModelError(
+			"DomainEvent.AttemptEnvironmentFact", "domain_event", "topic", "topic does not carry an environment fact", "",
+		)
 	}
 	return fact, nil
 }

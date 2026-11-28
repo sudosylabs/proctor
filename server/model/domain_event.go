@@ -49,6 +49,8 @@ const (
 	// DomainEventTopicExamSittingClosing is recorded when a sitting starts
 	// closing, before its unfinished attempts are sealed.
 	DomainEventTopicExamSittingClosing DomainEventTopic = "exam.sitting.closing"
+	// DomainEventTopicExamSittingContentCorrected is recorded with a live correction.
+	DomainEventTopicExamSittingContentCorrected DomainEventTopic = "exam.sitting.content_corrected"
 )
 
 var domainEventTopics = []DomainEventTopic{
@@ -58,6 +60,7 @@ var domainEventTopics = []DomainEventTopic{
 	DomainEventTopicExamSittingPaused,
 	DomainEventTopicExamSittingResumed,
 	DomainEventTopicExamSittingClosing,
+	DomainEventTopicExamSittingContentCorrected,
 }
 
 // IsValid reports whether t is a known domain event topic.
@@ -170,7 +173,7 @@ func (e *DomainEvent) Validate() error {
 	case DomainEventTopicExamAttemptParticipationEnded:
 		var data examAttemptParticipationEndedData
 		valid = decodeStrictDomainEventData(e.Data, &data) && data.valid()
-	case DomainEventTopicExamSittingPaused, DomainEventTopicExamSittingResumed, DomainEventTopicExamSittingClosing:
+	case DomainEventTopicExamSittingPaused, DomainEventTopicExamSittingResumed, DomainEventTopicExamSittingClosing, DomainEventTopicExamSittingContentCorrected:
 		var data examSittingData
 		valid = decodeStrictDomainEventData(e.Data, &data) && data.valid()
 	}
@@ -187,6 +190,25 @@ func decodeStrictDomainEventData(raw json.RawMessage, target any) bool {
 		return false
 	}
 	return decoder.Decode(&struct{}{}) != nil
+}
+
+// ExamLifecycleTarget is the typed scope of an exam lifecycle fact. Sitting
+// facts omit AttemptID; attempt facts include both IDs.
+type ExamLifecycleTarget struct {
+	AttemptID ExamAttemptID `json:"attempt_id,omitempty"`
+	SittingID ExamSittingID `json:"sitting_id"`
+}
+
+// ExamLifecycleTarget validates and reads the shared scope of an exam lifecycle fact.
+func (e *DomainEvent) ExamLifecycleTarget() (ExamLifecycleTarget, error) {
+	if err := e.Validate(); err != nil {
+		return ExamLifecycleTarget{}, err
+	}
+	var target ExamLifecycleTarget
+	if err := json.Unmarshal(e.Data, &target); err != nil || !target.SittingID.IsValid() {
+		return ExamLifecycleTarget{}, invalidModelError("DomainEvent.ExamLifecycleTarget", "domain_event", "data", "missing exam lifecycle scope", "")
+	}
+	return target, nil
 }
 
 // DomainEventDispatchCommand is the payload of a domain-event dispatch job.

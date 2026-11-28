@@ -9,7 +9,6 @@ package assistant
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"sync"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/realtime"
+	"github.com/sudosylabs/proctor/server/cluster"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -27,7 +27,7 @@ import (
 // when the installation runs no execution environments; the assistant then
 // offers no terminal or command tool.
 type Dependencies struct {
-	Wake        func(context.Context, model.ExamAttemptID) error
+	Cluster     cluster.Transport
 	Transcripts store.AssistantTranscriptStore
 	Attempts    *attempt.Service
 	Workspace   *workspace.Service
@@ -89,7 +89,7 @@ func (l Limits) withDefaults() Limits {
 // from any node or the end of the candidate's participation takes the fence
 // away, and the turn stops at its next renewal or store call.
 type Service struct {
-	wake        func(context.Context, model.ExamAttemptID) error
+	cluster     cluster.Transport
 	transcripts store.AssistantTranscriptStore
 	attempts    *attempt.Service
 	workspaces  *workspace.Service
@@ -120,12 +120,19 @@ func New(deps Dependencies) (*Service, error) {
 		return nil, errors.New("assistant dependencies are required")
 	}
 	base, shutdown := context.WithCancel(context.Background())
-	return &Service{
-		wake: deps.Wake, transcripts: deps.Transcripts, attempts: deps.Attempts, workspaces: deps.Workspace, terminals: deps.Terminals, gateway: deps.Gateway,
+	service := &Service{
+		cluster: deps.Cluster, transcripts: deps.Transcripts, attempts: deps.Attempts, workspaces: deps.Workspace, terminals: deps.Terminals, gateway: deps.Gateway,
 		auditor: deps.Auditor.MutationAudit(), publisher: deps.Publisher, now: deps.Now, limits: deps.Limits.withDefaults(),
 		newConversationID: deps.NewConversationID, newTurnID: deps.NewTurnID, newCallID: deps.NewCallID,
 		newOwnerToken: deps.NewOwnerToken, base: base, shutdown: shutdown, runs: map[model.ExamAttemptID]*turnRun{},
-	}, nil
+	}
+	if deps.Cluster != nil {
+		if err := deps.Cluster.RegisterHandler(wakeEvent, service.receiveWake); err != nil {
+			shutdown()
+			return nil, err
+		}
+	}
+	return service, nil
 }
 
 // Close stops every turn this node runs and waits for them to record their
@@ -187,42 +194,5 @@ func (s *Service) publish(ctx context.Context, operation string, event realtime.
 	}
 	if err != nil {
 		s.publisher.Report(ctx, operation, err)
-	}
-}
-
-// NotifyEvent is a hint only; renewal rechecks the candidate proof and run fence.
-func (s *Service) NotifyEvent(event realtime.Event) {
-	var data struct {
-		AttemptID string `json:"exam_attempt_id"`
-		SittingID string `json:"exam_sitting_id"`
-	}
-	if json.Unmarshal(event.Data, &data) != nil {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for id, run := range s.runs {
-		if data.AttemptID == id.String() || (data.AttemptID == "" && data.SittingID == run.candidate.SittingID.String()) {
-			// A submitted event follows the durable seal, which already closed the run.
-			if event.Name == "exam_attempt_submitted" && data.AttemptID == id.String() {
-				run.stop(errFenceLost)
-				continue
-			}
-			select {
-			case run.wake <- struct{}{}:
-			default:
-			}
-		}
-	}
-}
-func (s *Service) notifyCommitted(ctx context.Context, id model.ExamAttemptID) {
-	data, _ := json.Marshal(struct {
-		AttemptID string `json:"exam_attempt_id"`
-	}{id.String()})
-	s.NotifyEvent(realtime.Event{Data: data})
-	if s.wake != nil {
-		if err := s.wake(ctx, id); err != nil {
-			s.publisher.Report(ctx, "assistant_wake", err)
-		}
 	}
 }

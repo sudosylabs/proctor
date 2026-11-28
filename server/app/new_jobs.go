@@ -16,6 +16,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/administration"
 	"github.com/sudosylabs/proctor/server/app/events"
+	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/job"
@@ -46,6 +47,7 @@ func newJobRuntime(
 	defaultPictureJobs *jobs.DefaultProfilePictureJobs,
 	onboardingPorts onboarding.Ports,
 	wake *jobWake,
+	subscriptions []events.Subscription,
 ) (jobRuntime, error) {
 	if deps.Store.Job() == nil {
 		return jobRuntime{}, nil
@@ -68,7 +70,7 @@ func newJobRuntime(
 		mailHealth = mail.NewHealth(deps.MailDeliverySender != nil && deps.MailDeliverySender.Enabled())
 	}
 
-	domainEvents, err := events.NewDispatcher(domainEventSubscriptions(deps))
+	domainEvents, err := events.NewDispatcher(subscriptions)
 	if err != nil {
 		return jobRuntime{}, err
 	}
@@ -319,20 +321,18 @@ func administrationCountsDependencies(onboardingPorts onboarding.Ports, runtime 
 	return deps
 }
 
-// domainEventSubscriptions subscribes the attempt environment facts only when
-// the store keeps environments.
-func domainEventSubscriptions(deps Dependencies) []events.Subscription {
+// domainEventSubscriptions assembles the consumers of committed facts.
+func domainEventSubscriptions(deps Dependencies, assistants *assistant.Service) []events.Subscription {
+	subscriptions := assistants.Subscriptions()
 	if deps.Store.AttemptEnvironment() == nil {
-		return nil
+		return subscriptions
 	}
 	facts, err := environment.NewFacts(deps.Store.AttemptEnvironment(), deps.EnvironmentWaker)
 	if err != nil {
-		return nil
+		return subscriptions
 	}
-	topics := environment.Topics()
-	subscriptions := make([]events.Subscription, len(topics))
-	for index, topic := range topics {
-		subscriptions[index] = events.Subscription{Key: "attempt_environment:" + string(topic), Topic: topic, Handle: facts.HandleEvent}
+	for _, topic := range environment.Topics() {
+		subscriptions = append(subscriptions, events.Subscription{Key: "attempt_environment:" + string(topic), Topic: topic, Handle: facts.HandleEvent})
 	}
 	return subscriptions
 }

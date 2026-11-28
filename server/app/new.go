@@ -90,7 +90,16 @@ func New(deps Dependencies) (*App, error) {
 	}
 
 	acceptor.accept = onboardingPorts.AcceptExternalIdentity
-	runtime, err := newJobRuntime(deps, shared, authorizer, exams, administrations, users, defaultPictureJobs, onboardingPorts, wake)
+	terminals, err := newTerminals(deps, exams.attempts)
+	if err != nil {
+		return nil, err
+	}
+	assistants, err := newAssistant(deps, shared, exams.attempts, exams.attemptWorkspace, terminals)
+	if err != nil {
+		return nil, err
+	}
+	runtime, err := newJobRuntime(deps, shared, authorizer, exams, administrations, users, defaultPictureJobs, onboardingPorts, wake,
+		domainEventSubscriptions(deps, assistants))
 	if err != nil {
 		return nil, err
 	}
@@ -108,19 +117,6 @@ func New(deps Dependencies) (*App, error) {
 		Classes:            deps.Store.Class(),
 	})
 	counts := administration.NewCounts(administrationCountsDependencies(onboardingPorts, runtime, identities))
-	terminals, err := newTerminals(deps, exams.attempts)
-	if err != nil {
-		return nil, err
-	}
-	assistants, err := newAssistant(deps, shared, exams.attempts, exams.attemptWorkspace, terminals)
-	if err != nil {
-		return nil, err
-	}
-	if assistants != nil {
-		if err = shared.realtime.AttachAssistantListener(assistants.NotifyEvent); err != nil {
-			return nil, err
-		}
-	}
 
 	return &App{
 		ExamPeople:           people.New(deps.Store, authorizer).Reporting("exam.unavailable"),

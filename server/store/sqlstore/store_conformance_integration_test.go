@@ -1003,6 +1003,16 @@ func TestExamCorrectionStore(t *testing.T) {
 	persistence := openTestStore(t)
 	resetTestStore(t, persistence)
 	storetest.TestExamCorrectionStore(t, persistence, examCorrectionSQLProbe(t, persistence))
+	var corrections, events, jobs int
+	require.NoError(t, persistence.GetMaster().Get(t.Context(), &corrections, `SELECT count(*) FROM exam_sitting_live_corrections`))
+	require.Positive(t, corrections)
+	require.NoError(t, persistence.GetMaster().Get(t.Context(), &events, `SELECT count(*) FROM domain_events WHERE topic=?`,
+		string(model.DomainEventTopicExamSittingContentCorrected)))
+	require.NoError(t, persistence.GetMaster().Get(t.Context(), &jobs, `SELECT count(*) FROM jobs j
+        JOIN domain_events e ON e.id = j.command->>'event_id'
+        WHERE j.type=? AND e.topic=?`, string(model.JobTypeDomainEventDispatch), string(model.DomainEventTopicExamSittingContentCorrected)))
+	require.Equal(t, corrections, events, "exact replays and refused corrections add no facts")
+	require.Equal(t, events, jobs)
 }
 
 func examCorrectionSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamCorrectionSQLProbe {

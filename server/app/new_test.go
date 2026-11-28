@@ -158,6 +158,7 @@ func TestJobRecipePreservesLifecycleOnlyGraphs(t *testing.T) {
 		nil,
 		onboarding.Ports{},
 		nil,
+		nil,
 	)
 	require.NoError(t, err)
 	require.Nil(t, constructed.engine, "constructed Jobs = %#v, want empty lifecycle-only result", constructed)
@@ -289,6 +290,7 @@ func TestJobRecipeConnectsRuntimeOperationsAndProfileWake(t *testing.T) {
 		defaultJobs,
 		onboarding.Ports{},
 		wake,
+		nil,
 	)
 	require.NoError(t, err)
 	require.NotNil(t, runtime.engine, "constructed Jobs = %#v, want runtime and operations", runtime)

@@ -158,7 +158,6 @@ func TestRealtimeHandlerRegistrationFailureUnwindsComposition(t *testing.T) {
 	require.Equal(t, []cluster.Event{
 		cluster.Event("store.academic_period.invalidated"),
 		cluster.Event("websocket.publish"),
-		cluster.Event("assistant.changed"),
 		cluster.Event("websocket.unbind"),
 		cluster.Event("authentication.session_revoked"),
 	}, clusterTransport.registered(), "cluster handler registrations")

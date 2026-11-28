@@ -280,7 +280,7 @@ CREATE TABLE domain_events (
     CONSTRAINT domain_events_id_canonical_check CHECK (id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
     CONSTRAINT domain_events_topic_check CHECK (topic IN (
         'exam.attempt.submitted', 'exam.attempt.participation.started', 'exam.attempt.participation.ended',
-        'exam.sitting.paused', 'exam.sitting.resumed', 'exam.sitting.closing'
+        'exam.sitting.paused', 'exam.sitting.resumed', 'exam.sitting.closing', 'exam.sitting.content_corrected'
     )),
     CONSTRAINT domain_events_data_check CHECK (jsonb_typeof(data) = 'object' AND octet_length(data::text) <= 4096)
 );

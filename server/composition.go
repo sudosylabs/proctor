@@ -138,6 +138,7 @@ func composeConsumers(
 	if err != nil {
 		return nil, err
 	}
+	applicationDeps.AssistantCluster = capabilities.cluster
 	applicationDeps.Plugins = pluginhost.Catalog(capabilities.plugins, reconciler)
 	environments, err := composeEnvironments(snapshot, capabilities, input)
 	if err != nil {

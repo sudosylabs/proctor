@@ -27,6 +27,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/onboarding"
 	"github.com/sudosylabs/proctor/server/app/operational"
 	"github.com/sudosylabs/proctor/server/app/user"
+	"github.com/sudosylabs/proctor/server/cluster"
 	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/secretseal"
@@ -91,6 +92,7 @@ type Dependencies struct {
 	// ExecutionEnabled is whether exams may publish with an execution
 	// environment.
 	ExecutionEnabled   bool
+	AssistantCluster   cluster.Transport
 	AssistantEnabled   bool
 	AssistantProviders []string
 	// AssistantGateway reaches the configured model providers. Nil, as when

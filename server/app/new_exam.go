@@ -434,7 +434,7 @@ func newAssistant(deps Dependencies, shared sharedMechanics, attempts *attempt.S
 		return nil, nil
 	}
 	return assistant.New(assistant.Dependencies{
-		Wake:              shared.realtime.NotifyAssistantChanged,
+		Cluster:           deps.AssistantCluster,
 		Transcripts:       deps.Store.AssistantTranscript(),
 		Attempts:          attempts,
 		Workspace:         workspaces,

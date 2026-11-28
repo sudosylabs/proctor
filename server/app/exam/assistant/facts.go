@@ -13,8 +13,10 @@ import (
 	"errors"
 
 	"github.com/sudosylabs/proctor/server/app/events"
+	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/cluster"
 	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/store"
 )
 
 const wakeEvent cluster.Event = "assistant.wake"
@@ -24,41 +26,111 @@ type wakeMessage struct {
 	SittingID model.ExamSittingID `json:"sitting_id,omitempty"`
 }
 
-// Subscriptions handles committed facts that can affect a live assistant turn.
-func (s *Service) Subscriptions() []events.Subscription {
-	if s == nil {
-		return nil
+// Facts handles lifecycle facts even if this node has no assistant provider.
+type Facts struct {
+	runs        *Service
+	transcripts store.AssistantTranscriptStore
+	killSealed  func(context.Context, model.ExamAttemptID, []string) error
+	publisher   realtime.Publisher
+}
+
+// NewFacts builds the subscriber for the assistant's committed lifecycle effects.
+func NewFacts(
+	runs *Service, transcripts store.AssistantTranscriptStore,
+	killSealed func(context.Context, model.ExamAttemptID, []string) error, publisher realtime.Publisher,
+) *Facts {
+	return &Facts{runs: runs, transcripts: transcripts, killSealed: killSealed, publisher: publisher}
+}
+
+// Subscriptions lists the committed facts the assistant acts on.
+func (f *Facts) Subscriptions() []events.Subscription {
+	var subscriptions []events.Subscription
+	if f.transcripts != nil || f.runs != nil {
+		subscriptions = append(subscriptions, events.Subscription{
+			Key:   "assistant:" + string(model.DomainEventTopicExamAttemptSubmitted),
+			Topic: model.DomainEventTopicExamAttemptSubmitted, Handle: f.handleSubmitted,
+		})
 	}
-	topics := []model.DomainEventTopic{
-		model.DomainEventTopicExamAttemptSubmitted,
+	if f.runs == nil {
+		return subscriptions
+	}
+	for _, topic := range []model.DomainEventTopic{
 		model.DomainEventTopicExamAttemptParticipationEnded,
 		model.DomainEventTopicExamSittingPaused,
 		model.DomainEventTopicExamSittingResumed,
 		model.DomainEventTopicExamSittingClosing,
 		model.DomainEventTopicExamSittingContentCorrected,
-	}
-	subscriptions := make([]events.Subscription, 0, len(topics))
-	for _, topic := range topics {
-		subscriptions = append(subscriptions, events.Subscription{
-			Key: "assistant:" + string(topic), Topic: topic, Handle: s.handleFact,
-		})
+	} {
+		subscriptions = append(subscriptions, events.Subscription{Key: "assistant:" + string(topic), Topic: topic, Handle: f.handleFact})
 	}
 	return subscriptions
 }
 
 // handleFact turns a durable fact into a best-effort wake. Renewal rechecks
 // the candidate proof and run fence and remains the authority check.
-func (s *Service) handleFact(ctx context.Context, event model.DomainEvent) error {
+func (f *Facts) handleFact(ctx context.Context, event model.DomainEvent) error {
 	target, err := event.ExamLifecycleTarget()
 	if err != nil {
 		return err
 	}
-	if target.AttemptID.IsValid() {
-		s.wake(ctx, wakeMessage{AttemptID: target.AttemptID})
-	} else {
-		s.wake(ctx, wakeMessage{SittingID: target.SittingID})
-	}
+	f.wakeRun(ctx, target)
 	return nil
+}
+
+func (f *Facts) wakeRun(ctx context.Context, target model.ExamLifecycleTarget) {
+	if f.runs == nil {
+		return
+	}
+	if target.AttemptID.IsValid() {
+		f.runs.wake(ctx, wakeMessage{AttemptID: target.AttemptID})
+	} else {
+		f.runs.wake(ctx, wakeMessage{SittingID: target.SittingID})
+	}
+}
+
+// handleSubmitted wakes the run and cleans up the PTYs the committed seal
+// ended. A failed kill can be retried without replaying the seal.
+func (f *Facts) handleSubmitted(ctx context.Context, event model.DomainEvent) error {
+	target, err := event.ExamLifecycleTarget()
+	if err != nil {
+		return err
+	}
+	f.wakeRun(ctx, target)
+	if f.transcripts == nil {
+		return nil
+	}
+
+	rows, err := f.transcripts.ListSessions(ctx, store.AssistantSessionQuery{ReviewSubmissionID: target.SubmissionID})
+	if store.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var tags []string
+	for _, row := range rows {
+		if row.Outcome == "sealed" {
+			tags = append(tags, row.Tag)
+		}
+	}
+	if len(tags) > 0 && f.killSealed != nil {
+		err = f.killSealed(ctx, target.AttemptID, tags)
+	}
+	for _, row := range rows {
+		if row.Outcome != "sealed" {
+			continue
+		}
+		event, effectErr := realtime.NewAssistantSessionEndedEvent(
+			target.ExamID, target.SittingID, target.AttemptID, row.CandidateUserID, row.Tag, row.Outcome, row.EndedAt,
+		)
+		if effectErr == nil {
+			effectErr = f.publisher.Publish(ctx, event)
+		}
+		if effectErr != nil {
+			f.publisher.Report(ctx, "assistant_sealed_session_ended", effectErr)
+		}
+	}
+	return err
 }
 
 func (s *Service) notifyCommitted(ctx context.Context, id model.ExamAttemptID) {

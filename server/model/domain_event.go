@@ -195,8 +195,10 @@ func decodeStrictDomainEventData(raw json.RawMessage, target any) bool {
 // ExamLifecycleTarget is the typed scope of an exam lifecycle fact. Sitting
 // facts omit AttemptID; attempt facts include both IDs.
 type ExamLifecycleTarget struct {
-	AttemptID ExamAttemptID `json:"attempt_id,omitempty"`
-	SittingID ExamSittingID `json:"sitting_id"`
+	ExamID       ExamID        `json:"exam_id"`
+	SubmissionID SubmissionID  `json:"submission_id,omitempty"`
+	AttemptID    ExamAttemptID `json:"attempt_id,omitempty"`
+	SittingID    ExamSittingID `json:"sitting_id"`
 }
 
 // ExamLifecycleTarget validates and reads the shared scope of an exam lifecycle fact.

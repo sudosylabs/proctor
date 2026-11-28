@@ -322,8 +322,8 @@ func administrationCountsDependencies(onboardingPorts onboarding.Ports, runtime 
 }
 
 // domainEventSubscriptions assembles the consumers of committed facts.
-func domainEventSubscriptions(deps Dependencies, assistants *assistant.Service) []events.Subscription {
-	subscriptions := assistants.Subscriptions()
+func domainEventSubscriptions(deps Dependencies, assistantFacts *assistant.Facts) []events.Subscription {
+	subscriptions := assistantFacts.Subscriptions()
 	if deps.Store.AttemptEnvironment() == nil {
 		return subscriptions
 	}

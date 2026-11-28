@@ -15,6 +15,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/academic"
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/administration"
+	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/exam/review"
 	"github.com/sudosylabs/proctor/server/app/identity"
@@ -98,8 +99,9 @@ func New(deps Dependencies) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	assistantFacts := assistant.NewFacts(assistants, deps.Store.AssistantTranscript(), deps.KillSealedAssistantSessions, shared.realtime)
 	runtime, err := newJobRuntime(deps, shared, authorizer, exams, administrations, users, defaultPictureJobs, onboardingPorts, wake,
-		domainEventSubscriptions(deps, assistants))
+		domainEventSubscriptions(deps, assistantFacts))
 	if err != nil {
 		return nil, err
 	}

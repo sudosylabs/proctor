@@ -757,22 +757,8 @@ func listCandidateWorkspaceSnapshot(
 		}
 	}
 
-	var rows []struct {
-		EntryID        string         `db:"entry_id"`
-		Kind           string         `db:"kind"`
-		Path           string         `db:"path"`
-		ContentVersion sql.NullString `db:"content_version"`
-		MediaType      sql.NullString `db:"media_type"`
-		SizeBytes      sql.NullInt64  `db:"size_bytes"`
-		SHA256         sql.NullString `db:"sha256"`
-	}
-	query := `SELECT e.id AS entry_id, e.kind, e.path, o.content_version, o.media_type,
-			o.size_bytes, o.sha256
-		FROM exam_attempt_workspaces w
-		JOIN exam_attempt_workspace_entries e ON e.workspace_id = w.id
-		LEFT JOIN exam_attempt_workspace_objects o ON o.id = e.current_object_id
-			AND o.workspace_id = e.workspace_id
-		WHERE w.exam_attempt_id = ?`
+	var rows []candidateWorkspaceEntryRow
+	query := candidateWorkspaceEntrySelect
 	args := []any{options.Access.WorkspaceAttemptID().String()}
 	if continuation {
 		query += ` AND (e.path, e.id) > (?, ?)`
@@ -792,28 +778,11 @@ func listCandidateWorkspaceSnapshot(
 
 	result := make([]store.CandidateAttemptWorkspaceItem, 0, len(rows))
 	for _, row := range rows {
-		id, err := model.ParseAttemptWorkspaceEntryID(row.EntryID)
+		item, err := row.item()
 		if err != nil {
-			return nil, invalidPersistedState("attempt_workspace_entry", "id", err)
+			return nil, err
 		}
-
-		var version model.WorkspaceContentVersion
-		if row.ContentVersion.Valid {
-			version, err = model.ParseWorkspaceContentVersion(row.ContentVersion.String)
-			if err != nil {
-				return nil, invalidPersistedState("attempt_workspace_object", "content_version", err)
-			}
-		}
-
-		result = append(result, store.CandidateAttemptWorkspaceItem{
-			EntryID:        id,
-			Kind:           model.StarterWorkspaceEntryKind(row.Kind),
-			Path:           row.Path,
-			ContentVersion: version,
-			MediaType:      row.MediaType.String,
-			SizeBytes:      row.SizeBytes.Int64,
-			SHA256:         row.SHA256.String,
-		})
+		result = append(result, *item)
 	}
 
 	return &store.CandidateAttemptWorkspacePage{WorkspaceID: workspaceID, Cursor: workspace.Cursor, Items: result, HasMore: hasMore}, nil

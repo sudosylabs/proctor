@@ -59,6 +59,77 @@ func (s *SQLExamAttemptWorkspaceStore) ResolveFile(
 	})
 }
 
+// ResolveWorkspacePath finds a file or directory using the workspace's
+// unique path index after verifying the same access as a manifest read.
+func (s *SQLExamAttemptWorkspaceStore) ResolveWorkspacePath(
+	ctx context.Context, access store.ExamAttemptWorkspaceReadAccess, path string,
+) (*store.CandidateAttemptWorkspaceItem, bool, error) {
+	normalized, normalizeErr := model.NormalizeAttemptWorkspacePath(path)
+	if normalizeErr != nil || normalized != path {
+		return nil, false, store.NewErrInvalidInput("attempt_workspace_entry", "path", nil)
+	}
+	item, err := runSQLTransaction(ctx, s.GetMaster().Begin, "resolve Attempt Workspace path", func(
+		ctx context.Context, tx *sqlxTxWrapper,
+	) (*store.CandidateAttemptWorkspaceItem, error) {
+		if err := lockAttemptWorkspaceReadGuard(ctx, tx, access); err != nil {
+			return nil, err
+		}
+		var row candidateWorkspaceEntryRow
+		err := tx.Get(ctx, &row, candidateWorkspaceEntrySelect+` AND e.path = ?`, access.WorkspaceAttemptID().String(), path)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("resolve Attempt Workspace path: %w", err)
+		}
+		return row.item()
+	})
+	return item, item != nil, err
+}
+
+type candidateWorkspaceEntryRow struct {
+	EntryID        string         `db:"entry_id"`
+	Kind           string         `db:"kind"`
+	Path           string         `db:"path"`
+	ContentVersion sql.NullString `db:"content_version"`
+	MediaType      sql.NullString `db:"media_type"`
+	SizeBytes      sql.NullInt64  `db:"size_bytes"`
+	SHA256         sql.NullString `db:"sha256"`
+}
+
+const candidateWorkspaceEntrySelect = `SELECT e.id AS entry_id, e.kind, e.path, o.content_version, o.media_type,
+			o.size_bytes, o.sha256
+		FROM exam_attempt_workspaces w
+		JOIN exam_attempt_workspace_entries e ON e.workspace_id = w.id
+		LEFT JOIN exam_attempt_workspace_objects o ON o.id = e.current_object_id
+			AND o.workspace_id = e.workspace_id
+		WHERE w.exam_attempt_id = ?`
+
+func (row candidateWorkspaceEntryRow) item() (*store.CandidateAttemptWorkspaceItem, error) {
+	id, err := model.ParseAttemptWorkspaceEntryID(row.EntryID)
+	if err != nil {
+		return nil, invalidPersistedState("attempt_workspace_entry", "id", err)
+	}
+
+	var version model.WorkspaceContentVersion
+	if row.ContentVersion.Valid {
+		version, err = model.ParseWorkspaceContentVersion(row.ContentVersion.String)
+		if err != nil {
+			return nil, invalidPersistedState("attempt_workspace_object", "content_version", err)
+		}
+	}
+
+	return &store.CandidateAttemptWorkspaceItem{
+		EntryID:        id,
+		Kind:           model.StarterWorkspaceEntryKind(row.Kind),
+		Path:           row.Path,
+		ContentVersion: version,
+		MediaType:      row.MediaType.String,
+		SizeBytes:      row.SizeBytes.Int64,
+		SHA256:         row.SHA256.String,
+	}, nil
+}
+
 type attemptWorkspaceMutationTargetRow struct {
 	ExamID              string       `db:"exam_id"`
 	SittingID           string       `db:"exam_sitting_id"`

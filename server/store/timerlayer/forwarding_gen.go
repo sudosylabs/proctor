@@ -2071,6 +2071,12 @@ func (s *timedExamAttemptWorkspaceStore) ResolveFile(arg0 context.Context, arg1 
 	})
 }
 
+func (s *timedExamAttemptWorkspaceStore) ResolveWorkspacePath(arg0 context.Context, arg1 store.ExamAttemptWorkspaceReadAccess, arg2 string) (*store.CandidateAttemptWorkspaceItem, bool, error) {
+	return timeStoreCall2(arg0, s.layer, storeOperation(aggregateExamAttemptWorkspace, methodResolveWorkspacePath), func(callCtx context.Context) (*store.CandidateAttemptWorkspaceItem, bool, error) {
+		return s.next.ResolveWorkspacePath(callCtx, arg1, arg2)
+	})
+}
+
 func (s *timedExamAttemptWorkspaceStore) ListJournal(arg0 context.Context, arg1 store.CandidateWorkspaceJournalOptions) (*store.CandidateWorkspaceJournalPage, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttemptWorkspace, methodListJournal), func(callCtx context.Context) (*store.CandidateWorkspaceJournalPage, error) {
 		return s.next.ListJournal(callCtx, arg1)

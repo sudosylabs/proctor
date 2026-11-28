@@ -114,6 +114,7 @@ ExamFocusLossStore.ResolveFocusLossTarget                  always
 
 ExamAttemptWorkspaceStore.List                             always
 ExamAttemptWorkspaceStore.ResolveFile                      always
+ExamAttemptWorkspaceStore.ResolveWorkspacePath             always
 ExamAttemptWorkspaceStore.ListJournal                      always
 # Re-reserving an object this batch already staged is a no-op, and marking
 # it ready again with the same content returns success.

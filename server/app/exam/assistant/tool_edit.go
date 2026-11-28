@@ -58,27 +58,14 @@ func (r *turnRun) prepareEdit(arguments json.RawMessage) (*preparedEdit, error) 
 	if !ok {
 		return nil, errors.New("the path must be a workspace path and the content valid text")
 	}
-	items, cut, err := r.manifest()
+	digest := sha256.Sum256([]byte(input.Content))
+	mutation, existing, err := r.service.attempts.PrepareWorkspaceFile(r.ctx, r.inv, r.access, path, model.AttemptWorkspaceContent{
+		MediaType: "text/plain", SHA256: hex.EncodeToString(digest[:]), SizeBytes: int64(len(input.Content)),
+	})
 	if err != nil {
 		return nil, err
 	}
-	existing, found := findFile(items, path)
-	if !found && cut {
-		return nil, errors.New("the workspace listing is incomplete")
-	}
-	digest := sha256.Sum256([]byte(input.Content))
-	plan := &preparedEdit{content: input.Content,
-		mutation: attempt.WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationCreateFile, DestinationPath: path,
-			MediaType: "text/plain", SHA256: hex.EncodeToString(digest[:]), Size: int64(len(input.Content))}}
-	if found {
-		if existing.Kind != model.StarterWorkspaceEntryFile {
-			return nil, errors.New("that path is a directory")
-		}
-		plan.oldFile = &existing
-		plan.mutation = attempt.WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationReplaceFile, EntryID: existing.EntryID,
-			ExpectedPath: path, ExpectedContentVersion: existing.ContentVersion, MediaType: existing.MediaType, SHA256: plan.mutation.SHA256, Size: plan.mutation.Size}
-	}
-	return plan, nil
+	return &preparedEdit{content: input.Content, mutation: mutation, oldFile: existing}, nil
 }
 
 // proposeEdit writes nothing. Its complete replacement diff and fingerprints

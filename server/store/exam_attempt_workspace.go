@@ -369,6 +369,8 @@ type ExamAttemptWorkspaceStore interface {
 	AppendTerminalInput(context.Context, *ExamAttemptTerminalInputAppend) (*ExamAttemptEvidenceAppendResult, error)
 	List(context.Context, CandidateWorkspaceListOptions) (*CandidateAttemptWorkspacePage, error)
 	ResolveFile(context.Context, ExamAttemptWorkspaceReadAccess, model.AttemptWorkspaceEntryID) (*CandidateWorkspaceContent, error)
+	// ResolveWorkspacePath reports absence only after checking the read proof.
+	ResolveWorkspacePath(context.Context, ExamAttemptWorkspaceReadAccess, string) (*CandidateAttemptWorkspaceItem, bool, error)
 	ListJournal(context.Context, CandidateWorkspaceJournalOptions) (*CandidateWorkspaceJournalPage, error)
 	ReserveObjects(context.Context, *ExamAttemptWorkspaceObjectReservation) (*ExamAttemptWorkspaceMutationTarget, error)
 	MarkObjectsReady(context.Context, *ExamAttemptWorkspaceObjectsReady) error

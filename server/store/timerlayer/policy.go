@@ -365,6 +365,7 @@ const (
 	methodRecordEndedFocusLoss                      methodName = "record_ended_focus_loss"
 	methodResolveParticipationExpiry                methodName = "resolve_participation_expiry"
 	methodResolveFile                               methodName = "resolve_file"
+	methodResolveWorkspacePath                      methodName = "resolve_workspace_path"
 	methodDeliveryBudget                            methodName = "delivery_budget"
 	methodStopDeliveryDetails                       methodName = "stop_delivery_details"
 	methodListExpiredDeliveries                     methodName = "list_expired_deliveries"

@@ -96,6 +96,39 @@ func (s *Service) listWorkspace(
 	}, nil
 }
 
+// PrepareWorkspaceFile selects a create or a version-fenced replacement for
+// a file at path. The eventual write checks the fence again.
+func (s *Service) PrepareWorkspaceFile(
+	ctx context.Context, inv invocation.Invocation, access CandidateAccess, path string, content model.AttemptWorkspaceContent,
+) (_ WorkspaceBatchMutation, _ *store.CandidateAttemptWorkspaceItem, resultErr error) {
+	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	selector, err := candidateSelector(inv, access)
+	if err != nil {
+		return WorkspaceBatchMutation{}, nil, err
+	}
+	if _, err = validateWorkspacePath(path); err != nil {
+		return WorkspaceBatchMutation{}, nil, apperror.Invalid("exam.attempt.invalid", "workspace_path").Wrap(err)
+	}
+
+	entry, found, err := s.workspaces.ResolveWorkspacePath(ctx, selector, path)
+	if err != nil {
+		return WorkspaceBatchMutation{}, nil, storeError(storeErrors, err)
+	}
+	if !found {
+		return WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationCreateFile, DestinationPath: path,
+			MediaType: content.MediaType, SHA256: content.SHA256, Size: content.SizeBytes}, nil, nil
+	}
+	if entry == nil || entry.Path != path {
+		return WorkspaceBatchMutation{}, nil, apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent Workspace path result"))
+	}
+	if entry.Kind != model.StarterWorkspaceEntryFile {
+		return WorkspaceBatchMutation{}, nil, apperror.Invalid("exam.attempt.invalid", "workspace_path")
+	}
+	return WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationReplaceFile, EntryID: entry.EntryID,
+		ExpectedPath: path, ExpectedContentVersion: entry.ContentVersion, MediaType: entry.MediaType,
+		SHA256: content.SHA256, Size: content.SizeBytes}, entry, nil
+}
+
 // OpenWorkspaceFileQuery names one workspace file through the candidate's
 // access.
 type OpenWorkspaceFileQuery struct {

@@ -1609,6 +1609,12 @@ func (s *examAttemptWorkspaceStore) ResolveFile(ctx context.Context, arg1 store.
 	})
 }
 
+func (s *examAttemptWorkspaceStore) ResolveWorkspacePath(ctx context.Context, arg1 store.ExamAttemptWorkspaceReadAccess, arg2 string) (*store.CandidateAttemptWorkspaceItem, bool, error) {
+	return retryCall2(ctx, s.layer, func() (*store.CandidateAttemptWorkspaceItem, bool, error) {
+		return s.ExamAttemptWorkspaceStore.ResolveWorkspacePath(ctx, arg1, arg2)
+	})
+}
+
 func (s *examAttemptWorkspaceStore) ListJournal(ctx context.Context, arg1 store.CandidateWorkspaceJournalOptions) (*store.CandidateWorkspaceJournalPage, error) {
 	return retryCall1(ctx, s.layer, func() (*store.CandidateWorkspaceJournalPage, error) {
 		return s.ExamAttemptWorkspaceStore.ListJournal(ctx, arg1)

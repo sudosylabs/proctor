@@ -19,6 +19,8 @@ import (
 // set, ApplyBatch acknowledges the batch it was given: one valid journal
 // change per mutation at consecutive cursors after cursor.
 type attemptWorkspaceStoreFake struct {
+	pathEntry       *store.CandidateAttemptWorkspaceItem
+	resolvedPath    string
 	f               *fixture
 	target          *store.ExamAttemptWorkspaceMutationTarget
 	reservations    []*store.ExamAttemptWorkspaceObjectReservation
@@ -201,4 +203,11 @@ func workspaceTargetFixture(f *fixture) model.ExamAttemptWorkspaceID {
 	f.workspace.target = &store.ExamAttemptWorkspaceMutationTarget{ExamID: f.sitting.ExamID, SittingID: f.sitting.ID,
 		ClassID: f.sitting.ClassID, CandidateUserID: f.userID, WorkspaceID: workspaceID}
 	return workspaceID
+}
+
+func (f *attemptWorkspaceStoreFake) ResolveWorkspacePath(
+	_ context.Context, _ store.ExamAttemptWorkspaceReadAccess, path string,
+) (*store.CandidateAttemptWorkspaceItem, bool, error) {
+	f.resolvedPath = path
+	return f.pathEntry, f.pathEntry != nil, nil
 }

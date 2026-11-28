@@ -97,3 +97,27 @@ func TestOpenAttemptOriginWorkspaceFileUsesOpaqueAttemptObject(t *testing.T) {
 	require.Equal(t, objectID, f.content.openAttemptID, "opened=%#v object", opened)
 	require.Equal(t, version, opened.ContentVersion, "opened=%#v object", opened)
 }
+
+func TestPrepareWorkspaceFileUsesPathLookupForCreateAndReplace(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	access := validWorkspaceMutationAccess(f).CandidateAccess
+	content := model.AttemptWorkspaceContent{MediaType: "text/plain", SHA256: strings.Repeat("a", 64), SizeBytes: 4}
+	const path = "answer.go"
+	mutation, entry, err := f.service.PrepareWorkspaceFile(t.Context(), f.inv, access, path, content)
+	require.NoError(t, err)
+	require.Nil(t, entry)
+	require.Equal(t, createFile(path, content.SHA256, content.SizeBytes), mutation)
+	require.Equal(t, path, f.workspace.resolvedPath)
+
+	existing := &store.CandidateAttemptWorkspaceItem{EntryID: model.NewAttemptWorkspaceEntryID(),
+		Kind: model.StarterWorkspaceEntryFile, Path: path, ContentVersion: model.NewWorkspaceContentVersion(), MediaType: "text/x-go"}
+	f.workspace.pathEntry = existing
+	mutation, entry, err = f.service.PrepareWorkspaceFile(t.Context(), f.inv, access, path, content)
+	require.NoError(t, err)
+	require.Equal(t, existing, entry)
+	require.Equal(t, WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationReplaceFile, EntryID: existing.EntryID,
+		ExpectedPath: path, ExpectedContentVersion: existing.ContentVersion, MediaType: existing.MediaType,
+		SHA256: content.SHA256, Size: content.SizeBytes}, mutation)
+	require.Zero(t, f.workspace.lists)
+}

@@ -723,6 +723,20 @@ func testAttemptWorkspaceBatches(t *testing.T, ss store.Store, workspace store.E
 		}
 	}
 	require.True(t, starterFile.EntryID.IsValid(), "fixture has no Starter-origin file")
+	readAccess := journalAccess(access)
+	resolved, found, err := workspace.ResolveWorkspacePath(ctx, readAccess, starterFile.Path)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, &starterFile, resolved)
+	missing, found, err := workspace.ResolveWorkspacePath(ctx, readAccess, "missing.go")
+	require.NoError(t, err)
+	require.False(t, found)
+	require.Nil(t, missing)
+	denied := readAccess
+	denied.ContinuityCredentialHash = model.HashToken(model.NewCredentialToken())
+	_, found, err = workspace.ResolveWorkspacePath(ctx, denied, "missing.go")
+	require.Error(t, err, "a refused selector must not look like an absent path")
+	require.False(t, found)
 
 	// A batch applies its mutations in order, each seeing the ones before it,
 	// at consecutive cursors, with one aggregate audit and no paths in it.

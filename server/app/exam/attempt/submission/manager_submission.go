@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package submission
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -39,7 +40,7 @@ func (s *Service) EndExamAttemptByManager(
 	inv invocation.Invocation,
 	command ManagerEndCommand,
 ) (_ store.ExamSubmissionReceipt, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	principal := inv.Principal()
 	if principal.Validate() != nil {
 		return store.ExamSubmissionReceipt{}, apperror.New("authentication.token_invalid")
@@ -68,7 +69,7 @@ func (s *Service) EndExamAttemptByManager(
 
 	sitting, err := s.sittings.Resolve(ctx, command.SittingID)
 	if err != nil {
-		return store.ExamSubmissionReceipt{}, storeError(storeErrors, err)
+		return store.ExamSubmissionReceipt{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 
 	action := model.ActionExamSittingManage
@@ -125,7 +126,7 @@ func (s *Service) EndExamAttemptByManager(
 	}
 	preparation, err := s.submissions.PrepareManagerEnd(ctx, request)
 	if err != nil {
-		return store.ExamSubmissionReceipt{}, s.failAudit(ctx, auditID, storeError(storeErrors, err))
+		return store.ExamSubmissionReceipt{}, s.failAudit(ctx, auditID, attemptfault.Store(attemptfault.StoreErrors, err))
 	}
 	if err = checkManagerEndPreparation(preparation, command, managerSnapshot.Attempt.CandidateUserID, sitting.Sitting.ClassID); err != nil {
 		return store.ExamSubmissionReceipt{}, s.failAudit(ctx, auditID, err)
@@ -165,7 +166,7 @@ func (s *Service) EndExamAttemptByManager(
 		DomainEventJobID: eventJobID,
 	}, commandIdempotency)
 	if err != nil {
-		return store.ExamSubmissionReceipt{}, s.failAudit(ctx, auditID, storeError(storeErrors, err))
+		return store.ExamSubmissionReceipt{}, s.failAudit(ctx, auditID, attemptfault.Store(attemptfault.StoreErrors, err))
 	}
 
 	result, err := projectManagerEndResult(stored)
@@ -214,7 +215,7 @@ func (s *Service) prepareManagerEndReceiptMail(
 	var notice *store.PreparedMail
 	var recipient *model.User
 	if !preparation.Replayed {
-		preparedMail, prepareErr := s.mail.PrepareSubmissionReceipt(ctx, SubmissionMailPreparation{
+		preparedMail, prepareErr := s.mail.PrepareSubmissionReceipt(ctx, ReceiptPreparation{
 			CandidateUserID: preparation.Target.CandidateUserID,
 			ExamID:          preparation.Target.ExamID,
 			SittingID:       preparation.Target.SittingID,

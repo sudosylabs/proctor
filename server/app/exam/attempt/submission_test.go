@@ -85,9 +85,9 @@ func TestSubmitSealsExactAcknowledgedStateBeforePublishingEffects(t *testing.T) 
 	}
 	require.Len(t, f.audit().values, 1)
 	require.Equal(t, f.attemptID.String(), f.audit().values["exam_attempt_id"])
-	wantIdempotency, prepareErr := prepareSubmissionIdempotency(f.inv, "test-key", f.attemptID, revisionID, 11, 7)
-	require.NoError(t, prepareErr)
-	require.Equal(t, wantIdempotency, f.submissions.idempotency)
+	assertPreparedIdempotency(t, f.submissions.idempotency, principal.UserID, store.ExamSubmissionSealOperation, "test-key",
+		fmt.Sprintf(`{"exam_attempt_id":%q,"expected_current_revision_id":%q,"expected_workspace_cursor":11,"final_focus_loss_sequence":7}`,
+			f.attemptID, revisionID))
 	require.Equal(t, f.userID, f.mail.receipt().CandidateUserID, "mail request=%#v seal=%#v", f.mail.receipt(), f.submissions.seal)
 	require.Equal(t, f.sitting.ExamID, f.mail.receipt().ExamID, "mail request=%#v seal=%#v", f.mail.receipt(), f.submissions.seal)
 	require.Equal(t, f.sitting.ID, f.mail.receipt().SittingID, "mail request=%#v seal=%#v", f.mail.receipt(), f.submissions.seal)

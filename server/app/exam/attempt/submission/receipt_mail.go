@@ -4,20 +4,41 @@
 // See LICENSE in the server module root for license information.
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
-package attempt
+package submission
 
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/sudosylabs/proctor/server/app/mail"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// SubmissionReceiptMail prepares the candidate's receipt, frozen for that
+// ReceiptPreparation carries only the safe identity needed to freeze a
+// candidate receipt; the preparer resolves the recipient and exam title so the
+// attempt use cases never see them.
+type ReceiptPreparation struct {
+	CandidateUserID model.UserID
+	ExamID          model.ExamID
+	SittingID       model.ExamSittingID
+	SubmissionID    model.SubmissionID
+	ReceiptCode     model.SubmissionReceiptCode
+	SealedAt        time.Time
+	Provenance      model.ExamSubmissionProvenance
+}
+
+// PreparedReceiptMail is a frozen receipt notice and the User it was
+// written for, which the sealing store operation uses as its fence.
+type PreparedReceiptMail struct {
+	Notice    *store.PreparedMail
+	Recipient *model.User
+}
+
+// ReceiptMail prepares the candidate's receipt, frozen for that
 // candidate alone.
-type SubmissionReceiptMail struct {
+type ReceiptMail struct {
 	Composer  *mail.Composer
 	Users     store.UserStore
 	Sittings  store.ExamSittingStore
@@ -26,10 +47,10 @@ type SubmissionReceiptMail struct {
 
 // PrepareSubmissionReceipt words the receipt by how the submission was
 // sealed. The submission itself identifies the mail occurrence.
-func (m SubmissionReceiptMail) PrepareSubmissionReceipt(
+func (m ReceiptMail) PrepareSubmissionReceipt(
 	ctx context.Context,
-	request SubmissionMailPreparation,
-) (*PreparedSubmissionMail, error) {
+	request ReceiptPreparation,
+) (*PreparedReceiptMail, error) {
 	if m.Composer == nil ||
 		m.Users == nil ||
 		m.Sittings == nil ||
@@ -86,7 +107,7 @@ func (m SubmissionReceiptMail) PrepareSubmissionReceipt(
 		return nil, err
 	}
 
-	return &PreparedSubmissionMail{Notice: &store.PreparedMail{
+	return &PreparedReceiptMail{Notice: &store.PreparedMail{
 		Occurrence: prepared.Occurrence,
 		Delivery:   prepared.Delivery,
 		Job:        prepared.Job,

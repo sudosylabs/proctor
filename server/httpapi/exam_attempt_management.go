@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 	"github.com/sudosylabs/proctor/server/app/people"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
@@ -466,10 +467,10 @@ func (h examAttemptHandlers) endByManager(request route.Request) (route.Result, 
 		return route.Result{}, route.InvalidRequest(errors.New("must be positive"))
 	}
 
-	receipt, err := h.app.EndExamAttemptByManager(
+	receipt, err := h.app.SubmissionService.EndExamAttemptByManager(
 		request.Context,
 		request.Invocation(),
-		attempt.ManagerEndCommand{
+		submission.ManagerEndCommand{
 			ExamID:                  examID,
 			SittingID:               sittingID,
 			AttemptID:               attemptID,

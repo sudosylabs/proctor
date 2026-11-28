@@ -291,68 +291,6 @@ func TestManualSuspensionEffectPublishesKickedCloseAndSafeCandidateReason(t *tes
 	require.Equal(t, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: ConnectionBindingKey, BindingID: result.Connection.ID.String()}, calls[6])
 }
 
-func TestSubmissionEffectPublishesSafeManagerAndCandidateFactsThenUnbindsExactConnection(t *testing.T) {
-	t.Parallel()
-	publisher := &realtimetest.Publisher{}
-	service := effectService(t, publisher)
-	result := SubmissionResult{Receipt: store.ExamSubmissionReceipt{AssistantTranscriptDigest: model.NewAssistantInventory().Digest, BrowserActivity: model.BrowserSubmissionSettlement{State: "not_applicable", InventoryRevision: 1},
-		SubmissionID: model.NewSubmissionID(), AttemptID: model.NewExamAttemptID(), State: model.ExamAttemptSubmitted,
-		WorkspaceCursor: 13, ManifestDigest: strings.Repeat("d", 64),
-		SubmittedAt: time.Date(2026, time.August, 21, 11, 0, 0, 0, time.UTC),
-	}, Provenance: model.ExamSubmissionCandidateSubmitted, ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(), CandidateUserID: model.NewUserID(),
-		ConnectionID: model.NewAttemptConnectionID()}
-
-	require.NoError(t, service.publishAttemptSubmitted(context.Background(), result))
-	calls := publisher.Calls()
-	// Contract: managers learn of the Submission before the candidate, the
-	// operational invalidations follow, and the submitting Connection is
-	// unbound last.
-	require.Equal(t, submittedCalls(t, result, false), calls)
-	require.Len(t, calls, 7)
-	require.Equal(t, "exam_attempt_submitted", calls[0].Event.Name)
-	require.Empty(t, calls[0].Event.UserID)
-	require.Equal(t, "exam_attempt_submitted", calls[1].Event.Name)
-	require.Equal(t, result.CandidateUserID, calls[1].Event.UserID)
-	require.Equal(t, "exam_sitting.submissions.changed", calls[2].Event.Name)
-	require.Empty(t, calls[2].Event.UserID)
-	require.Equal(t, "candidate.exam_activity.changed", calls[3].Event.Name)
-	require.Equal(t, "manager.sitting_board.changed", calls[4].Event.Name)
-	require.Equal(t, published(t)(realtime.NewCurrentUserContextChangedEvent(result.CandidateUserID)), calls[5])
-	require.Equal(t, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: ConnectionBindingKey, BindingID: result.ConnectionID.String()}, calls[6])
-	requireEventDataOmits(t, calls, "path", "content", "source", "evidence", "sequence", "credential", "session", "private")
-}
-
-func TestAutomaticSubmissionEffectPublishesSittingClosedFactsAndUnbindsExactConnection(t *testing.T) {
-	t.Parallel()
-	publisher := &realtimetest.Publisher{}
-	service := effectService(t, publisher)
-	result := AutomaticSubmissionResult{SubmissionResult: SubmissionResult{
-		Receipt: store.ExamSubmissionReceipt{AssistantTranscriptDigest: model.NewAssistantInventory().Digest, BrowserActivity: model.BrowserSubmissionSettlement{State: "not_applicable", InventoryRevision: 1}, SubmissionID: model.NewSubmissionID(), AttemptID: model.NewExamAttemptID(),
-			State: model.ExamAttemptSubmitted, WorkspaceCursor: 21, ManifestDigest: strings.Repeat("e", 64),
-			SubmittedAt: time.Date(2026, time.August, 22, 11, 0, 0, 0, time.UTC)},
-		Provenance: model.ExamSubmissionSittingClosed, ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(),
-		CandidateUserID: model.NewUserID(), ConnectionID: model.NewAttemptConnectionID()},
-		ConnectionClosed: true}
-	require.NoError(t, service.publishAttemptSealedForSittingClose(context.Background(), result))
-	calls := publisher.Calls()
-	// Contract: the Submission facts precede the Connection close, the
-	// operational invalidations follow, and the Connection is unbound last.
-	require.Equal(t, submittedCalls(t, result.SubmissionResult, true), calls)
-	require.Len(t, calls, 8)
-	require.Equal(t, "exam_attempt_submitted", calls[0].Event.Name)
-	require.Empty(t, calls[0].Event.UserID)
-	require.Equal(t, "exam_attempt_submitted", calls[1].Event.Name)
-	require.Equal(t, result.CandidateUserID, calls[1].Event.UserID)
-	require.Equal(t, "exam_sitting.submissions.changed", calls[2].Event.Name)
-	require.Equal(t, "exam_attempt_connection_closed", calls[3].Event.Name)
-	require.Equal(t, "candidate.exam_activity.changed", calls[4].Event.Name)
-	require.Equal(t, "manager.sitting_board.changed", calls[5].Event.Name)
-	require.Equal(t, published(t)(realtime.NewCurrentUserContextChangedEvent(result.CandidateUserID)), calls[6])
-	require.Equal(t, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: ConnectionBindingKey, BindingID: result.ConnectionID.String()}, calls[7])
-	require.Contains(t, string(calls[3].Event.Data), `"close_reason":"sitting_closed"`)
-	requireEventDataOmits(t, calls, "path", "content", "source", "evidence", "sequence", "credential", "session", "private")
-}
-
 func TestFocusLossWarningEffectPublishesBoundedManagerFlagAndNeutralCandidateWarning(t *testing.T) {
 	t.Parallel()
 	publisher := &realtimetest.Publisher{}

@@ -13,7 +13,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 	"github.com/sudosylabs/proctor/server/app/exam/sitting"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/job"
@@ -45,7 +45,7 @@ type ExamSittingSealingResult struct {
 
 type examSittingSealingHandler struct {
 	sittings *sitting.Service
-	attempts *attempt.Service
+	attempts *submission.Service
 	jobs     store.JobStore
 	now      func() time.Time
 	newID    func() model.JobID
@@ -332,7 +332,7 @@ func examSittingSealingDescriptor(handler job.Handler) job.Descriptor {
 // sitting closes.
 func NewExamSittingSealing(
 	sittings *sitting.Service,
-	attempts *attempt.Service,
+	attempts *submission.Service,
 	jobs store.JobStore,
 	now func() time.Time,
 	newID func() model.JobID,

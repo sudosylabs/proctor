@@ -13,7 +13,10 @@ import (
 	"io"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
+	"github.com/sudosylabs/proctor/server/app/exam/sitting"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 
 	"github.com/sudosylabs/proctor/server/app/access"
@@ -24,38 +27,16 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// Content opens exam resources and sealed submission files, and
-// stages and opens screen clips. It never checks access: the store decides which
-// object a candidate or manager may reach.
-type Content interface {
+// ResourceContent opens the exact resource selected by the attempt Store.
+type ResourceContent interface {
 	OpenExamResource(context.Context, model.FileRevisionID, model.FileRenditionID) (io.ReadCloser, error)
-	OpenStarterWorkspaceObject(context.Context, model.StarterWorkspaceObjectID) (io.ReadCloser, error)
-	OpenAttemptWorkspaceObject(context.Context, model.AttemptWorkspaceObjectID) (io.ReadCloser, error)
-	// StageScreenClipChunk stores one chunk of a screen clip if its bytes are
-	// the given size and match the given hash.
-	StageScreenClipChunk(context.Context, model.ScreenClipID, int, io.Reader, int64, string) error
-	// OpenScreenClipChunk opens length bytes of one stored chunk from offset.
-	OpenScreenClipChunk(context.Context, model.ScreenClipID, int, int64, int64) (io.ReadCloser, error)
 }
 
-// SubmissionMailPreparation carries only the safe identity needed to freeze a
-// candidate receipt; the preparer resolves the recipient and exam title so the
-// attempt use cases never see them.
-type SubmissionMailPreparation struct {
-	CandidateUserID model.UserID
-	ExamID          model.ExamID
-	SittingID       model.ExamSittingID
-	SubmissionID    model.SubmissionID
-	ReceiptCode     model.SubmissionReceiptCode
-	SealedAt        time.Time
-	Provenance      model.ExamSubmissionProvenance
-}
-
-// PreparedSubmissionMail is a frozen receipt notice and the User it was
-// written for, which the sealing store operation uses as its fence.
-type PreparedSubmissionMail struct {
-	Notice    *store.PreparedMail
-	Recipient *model.User
+// Content supplies byte storage to the parts when the attempt area is composed.
+type Content interface {
+	ResourceContent
+	integrity.Content
+	submission.Content
 }
 
 // DesktopBuildResolver maps a principal, or the build identity a native
@@ -105,59 +86,36 @@ type Dependencies struct {
 	// EnvironmentWaker is optional: without one, the environment owner's
 	// backstop finds a candidate's workspace change.
 	EnvironmentWaker EnvironmentWaker
-	// EnvironmentSettler is optional: without one, nothing is settled before
-	// a seal.
+	// EnvironmentSettler is optional for deployments without execution hosts.
 	EnvironmentSettler EnvironmentSettler
-	// Environments is optional: without it, no attempt has an environment.
-	Environments store.AttemptEnvironmentStore
+	Environments       store.AttemptEnvironmentStore
 }
 
-// EnvironmentSettler harvests the guest's changes into an attempt's workspace
-// before its seal. Settle returns once the settle is done or its bounded budget
-// is spent; AwaitPendingSettle only waits, within what is left of the budget,
-// for a settle a closing sitting already asked for. An incomplete settle is
-// recorded as an execution gap, never returned as a refusal, so the seal always
-// goes ahead.
-type EnvironmentSettler interface {
-	Settle(ctx context.Context, attemptID model.ExamAttemptID)
-	AwaitPendingSettle(ctx context.Context, attemptID model.ExamAttemptID)
-}
-
-// Service holds remaining attempt use cases and composes participation.
-// The live lane still serves both renewal and security updates.
+// Service composes the attempt parts and serves the remaining presentation
+// and manager views. The parts share one live and one delivery lane per node.
 type Service struct {
 	*ParticipationService
 	*IntegrityService
 	*DeliveryService
+	*SubmissionService
 
-	attempts    store.ExamAttemptStore
-	submissions store.ExamSubmissionStore
+	attempts store.ExamAttemptStore
 
-	sittings store.ExamSittingStore
-	managers SittingManagerAuthorizer
-	auditor  access.MutationAuditAdapter
-	// systemAuditor audits trusted work that has no principal: continuity
-	// enforcement records no actor and never manufactures a user principal.
-	systemAuditor access.SystemAuditAdapter
-	publisher     examnotify.Publisher
-	bindings      realtime.BindingInvalidator
+	sittings  store.ExamSittingStore
+	managers  *sitting.Service
+	auditor   access.MutationAuditAdapter
+	publisher examnotify.Publisher
+	bindings  realtime.BindingInvalidator
 	// evidenceHints sends exam_attempt.evidence.changed at most once per
 	// attempt per evidenceHintWindow.
 	evidenceHints *realtime.ThrottledPublisher
-	content       Content
-	mail          SubmissionReceiptMail
+	content       ResourceContent
 	desktopBuilds DesktopBuildResolver
 	now           func() time.Time
 	operational   operational.Recorder
 	environments  EnvironmentWaker
-	settler       EnvironmentSettler
 	// environmentStore is nil when no attempt has an environment.
 	environmentStore store.AttemptEnvironmentStore
-
-	newSubmissionID  func() model.SubmissionID
-	newReceiptCode   func() model.SubmissionReceiptCode
-	newDomainEventID func() model.DomainEventID
-	newJobID         func() model.JobID
 
 	liveControls     controlAdmission
 	deliveryControls controlAdmission
@@ -207,25 +165,17 @@ func New(deps Dependencies) (*Service, error) {
 	service := &Service{
 		evidenceHints:    evidenceHints,
 		attempts:         deps.Persistence,
-		submissions:      deps.Submissions,
 		sittings:         deps.Sittings,
-		managers:         deps.Managers,
+		managers:         deps.Managers.Sittings,
 		auditor:          deps.Auditor.MutationAudit(),
-		systemAuditor:    deps.Auditor.SystemAudit(),
 		publisher:        deps.Publisher,
 		bindings:         deps.Bindings,
 		content:          deps.Content,
-		mail:             deps.Mail,
 		desktopBuilds:    deps.DesktopBuilds,
 		now:              deps.Now,
 		operational:      deps.Operational,
 		environments:     deps.EnvironmentWaker,
-		settler:          deps.EnvironmentSettler,
 		environmentStore: deps.Environments,
-		newSubmissionID:  deps.NewSubmission,
-		newReceiptCode:   deps.NewReceiptCode,
-		newDomainEventID: deps.NewDomainEvent,
-		newJobID:         deps.NewJob,
 		liveControls:     controlAdmission{lane: liveControlLane},
 		deliveryControls: controlAdmission{lane: deliveryControlLane},
 	}
@@ -243,6 +193,10 @@ func New(deps Dependencies) (*Service, error) {
 		NewParticipation: deps.NewParticipation, NewConnection: deps.NewConnection,
 		NewEvidence: deps.NewEvidence, NewFlag: deps.NewFlag, NewSuspension: deps.NewSuspension,
 	})
+	if err != nil {
+		return nil, err
+	}
+	service.SubmissionService, err = newSubmissionService(deps)
 	if err != nil {
 		return nil, err
 	}

@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package submission
 
 import (
 	"github.com/sudosylabs/proctor/server/app/idempotency"

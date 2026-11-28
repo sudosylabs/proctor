@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package submission
 
 import (
 	"context"
@@ -15,13 +15,14 @@ import (
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
 type SubmitCommand struct {
-	Access                    WorkspaceMutationAccess
+	Access                    attemptaccess.WorkspaceMutationAccess
 	ExpectedCurrentRevisionID model.ExamRevisionID
 	ExpectedWorkspaceCursor   int64
 	FinalFocusLossSequence    int64
@@ -78,13 +79,22 @@ type OpenSubmissionFileQuery struct {
 	EntryID model.AttemptWorkspaceEntryID
 }
 
+// OpenedContent is an open stream of protected bytes. The caller closes Body.
+type OpenedContent struct {
+	Body           io.ReadCloser
+	MediaType      string
+	SizeBytes      int64
+	SHA256         string
+	ContentVersion model.WorkspaceContentVersion
+}
+
 // OpenExamSubmissionFile requires submission view.
 func (s *Service) OpenExamSubmissionFile(
 	ctx context.Context,
 	inv invocation.Invocation,
 	query OpenSubmissionFileQuery,
 ) (_ OpenedContent, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	if !query.EntryID.IsValid() {
 		return OpenedContent{}, apperror.Invalid("exam.attempt.invalid", "submission_entry_id")
 	}
@@ -94,7 +104,7 @@ func (s *Service) OpenExamSubmissionFile(
 
 	selector, err := s.submissions.ResolveFile(ctx, query.SubmissionID, query.EntryID)
 	if err != nil {
-		return OpenedContent{}, storeError(storeErrors, err)
+		return OpenedContent{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	if !validSubmissionFileSelector(selector, query.EntryID) {
 		return OpenedContent{}, apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent Submission file selector"))
@@ -150,7 +160,7 @@ func (s *Service) ListExamSubmissionManifest(
 	inv invocation.Invocation,
 	query ListSubmissionManifestQuery,
 ) (_ SubmissionManifestPage, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	if query.Limit < 1 || query.Limit > model.ExamSubmissionManifestReadMaximum {
 		return SubmissionManifestPage{}, apperror.Invalid("exam.attempt.invalid", "submission_manifest")
 	}
@@ -164,7 +174,7 @@ func (s *Service) ListExamSubmissionManifest(
 		Limit:        query.Limit,
 	})
 	if err != nil {
-		return SubmissionManifestPage{}, storeError(storeErrors, err)
+		return SubmissionManifestPage{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	if !validSubmissionManifestPage(stored, query) {
 		return SubmissionManifestPage{}, apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent Submission manifest page"))
@@ -234,7 +244,7 @@ func (s *Service) GetExamSubmission(
 	inv invocation.Invocation,
 	query GetSubmissionQuery,
 ) (_ ManagedSubmission, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	authorization, err := s.resolveManagedSubmission(ctx, inv, query)
 	if err != nil {
 		return ManagedSubmission{}, err
@@ -242,7 +252,7 @@ func (s *Service) GetExamSubmission(
 
 	submission, err := s.submissions.Get(ctx, query.SubmissionID)
 	if err != nil {
-		return ManagedSubmission{}, storeError(storeErrors, err)
+		return ManagedSubmission{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 
 	if submission == nil ||
@@ -263,13 +273,13 @@ func (s *Service) resolveManagedSubmission(
 	if !query.ExamID.IsValid() || !query.SittingID.IsValid() || !query.AttemptID.IsValid() || !query.SubmissionID.IsValid() {
 		return nil, apperror.Invalid("exam.attempt.invalid", "submission")
 	}
-	if err := s.managers.AuthorizeSubmissionView(ctx, inv, query.SubmissionID); err != nil {
+	if err := s.views.AuthorizeSubmissionView(ctx, inv, query.SubmissionID); err != nil {
 		return nil, err
 	}
 
 	authorization, err := s.submissions.Resolve(ctx, query.SubmissionID)
 	if err != nil {
-		return nil, storeError(storeErrors, err)
+		return nil, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 
 	if authorization.ExamID != query.ExamID ||
@@ -290,7 +300,7 @@ func (s *Service) SubmitExamAttempt(
 	command SubmitCommand,
 ) (_ store.ExamSubmissionReceipt, resultErr error) {
 	defer func() { s.recordOperational("submit", resultErr) }()
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	workspaceAccess, err := attemptaccess.Editor(inv, command.Access)
 	if err != nil {
 		return store.ExamSubmissionReceipt{}, err
@@ -319,7 +329,7 @@ func (s *Service) SubmitExamAttempt(
 	}
 	target, err := s.submissions.ResolveSealTarget(ctx, sealAccess)
 	if err != nil {
-		return store.ExamSubmissionReceipt{}, storeError(storeErrors, err)
+		return store.ExamSubmissionReceipt{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	if !validSubmissionTarget(target, sealAccess) {
 		return store.ExamSubmissionReceipt{}, apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent Submission seal target"))
@@ -360,7 +370,7 @@ func (s *Service) SubmitExamAttempt(
 	var notice *store.PreparedMail
 	var recipient *model.User
 	if !target.Replayed {
-		preparedMail, prepareErr := s.mail.PrepareSubmissionReceipt(ctx, SubmissionMailPreparation{
+		preparedMail, prepareErr := s.mail.PrepareSubmissionReceipt(ctx, ReceiptPreparation{
 			CandidateUserID: target.CandidateUserID,
 			ExamID:          target.ExamID,
 			SittingID:       target.SittingID,

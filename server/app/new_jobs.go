@@ -243,7 +243,7 @@ func buildApplicationJobDefinitions(
 		jobs.NewMFARekey(deps.Store.MFA(), deps.MFASecretSealer),
 		jobs.NewInvitationMaintenance(deps.Store.Invitation(), deps.Store.OnboardingImport(), deps.FileContent, jobStore, now),
 		jobs.NewExamSittingLifecycle(exams.sittings),
-		jobs.NewExamSittingSealing(exams.sittings, exams.attempts, jobStore, now, model.NewJobID),
+		jobs.NewExamSittingSealing(exams.sittings, exams.attempts.SubmissionService, jobStore, now, model.NewJobID),
 		jobs.NewExamSittingLifecycleRecovery(exams.sittings, jobStore, now),
 		jobs.NewExamExportBuild(exams.exports),
 		jobs.NewExamExportCleanup(deps.Store.ExamExport(), deps.FileContent, jobStore, now),

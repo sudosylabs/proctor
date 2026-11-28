@@ -39,7 +39,7 @@ func TestExamSittingSealingJobCheckpointsEachAttemptThenCloses(t *testing.T) {
 			checkpoints = append(checkpoints, value)
 			return nil
 		}, allowJobWorkReservation())
-	outcome := (examSittingSealingHandler{sittings: sittings, attempts: attempts.service, jobs: jobs, now: sealingTestNow, newID: model.NewJobID}).Run(context.Background(), execution)
+	outcome := (examSittingSealingHandler{sittings: sittings, attempts: attempts.service.SubmissionService, jobs: jobs, now: sealingTestNow, newID: model.NewJobID}).Run(context.Background(), execution)
 	require.Equal(t, job.OutcomeSucceeded, outcome.Kind, "outcome=%#v sealed=%d checkpoints=%d finish=%d continuations", outcome, len(stores.sealed()), len(checkpoints), len(persistence.finished))
 	require.NoError(t, outcome.Err, "outcome=%#v sealed=%d checkpoints=%d finish=%d continuations", outcome, len(stores.sealed()), len(checkpoints), len(persistence.finished))
 	require.Len(t, stores.sealed(), 2, "outcome=%#v sealed=%d checkpoints=%d finish=%d continuations", outcome, len(stores.sealed()), len(checkpoints), len(persistence.finished))
@@ -82,7 +82,7 @@ func TestExamSittingSealingJobBoundsPassAndDurablyContinues(t *testing.T) {
 	stores := &jobAttemptStores{sitting: sitting, targets: automaticTargetsForSealingTest(sitting, examSittingSealingMaximumWork+1)}
 	attempts := newJobAttempts(t, stores, sittings)
 	record := mustExamSittingSealingJob(t, sitting.ID, at)
-	outcome := (examSittingSealingHandler{sittings: sittings, attempts: attempts.service, jobs: jobs, now: sealingTestNow, newID: model.NewJobID}).Run(
+	outcome := (examSittingSealingHandler{sittings: sittings, attempts: attempts.service.SubmissionService, jobs: jobs, now: sealingTestNow, newID: model.NewJobID}).Run(
 		context.Background(), job.NewExecution(record, &model.JobAttempt{ID: model.NewJobAttemptID()},
 			func(context.Context, job.CheckpointValue) error { return nil }, allowJobWorkReservation()))
 	require.Equal(t, job.OutcomeSucceeded, outcome.Kind, "outcome=%#v sealed=%d finish=%d continuations", outcome, len(stores.sealed()), len(persistence.finished))
@@ -129,7 +129,7 @@ func TestExamSittingSealingJobLeavesUnfinishedClosingStateRetryable(t *testing.T
 	jobs := &deduplicatingJobEnqueuerFake{jobs: map[string]*model.Job{}}
 	attempts := newJobAttempts(t, &jobAttemptStores{sitting: sitting}, sittings)
 	record := mustExamSittingSealingJob(t, sitting.ID, at)
-	outcome := (examSittingSealingHandler{sittings: sittings, attempts: attempts.service, jobs: jobs, now: sealingTestNow, newID: model.NewJobID}).Run(context.Background(),
+	outcome := (examSittingSealingHandler{sittings: sittings, attempts: attempts.service.SubmissionService, jobs: jobs, now: sealingTestNow, newID: model.NewJobID}).Run(context.Background(),
 		job.NewExecution(record, &model.JobAttempt{ID: model.NewJobAttemptID()}, nil, allowJobWorkReservation()))
 	require.Equal(t, job.OutcomeRetryableFailure, outcome.Kind, "outcome=%#v finish", outcome)
 	require.Equal(t, "dependency.unavailable", outcome.PublicErrorCode, "outcome=%#v finish", outcome)
@@ -157,7 +157,7 @@ func TestExamSittingSealingJobRetriesDatabaseConstraintRejection(t *testing.T) {
 			sittings, _ := newLifecycleSittings(t, persistence)
 			jobs := &deduplicatingJobEnqueuerFake{jobs: map[string]*model.Job{}}
 			attempts := newJobAttempts(t, &jobAttemptStores{sitting: sitting}, sittings)
-			outcome := (examSittingSealingHandler{sittings: sittings, attempts: attempts.service, jobs: jobs, now: sealingTestNow, newID: model.NewJobID}).Run(context.Background(),
+			outcome := (examSittingSealingHandler{sittings: sittings, attempts: attempts.service.SubmissionService, jobs: jobs, now: sealingTestNow, newID: model.NewJobID}).Run(context.Background(),
 				job.NewExecution(record, &model.JobAttempt{ID: model.NewJobAttemptID()}, nil, allowJobWorkReservation()))
 			require.Equal(t, test.kind, outcome.Kind, "outcome=%#v", outcome)
 			require.Equal(t, test.code, outcome.PublicErrorCode, "outcome=%#v", outcome)
@@ -191,7 +191,7 @@ func TestExamSittingSealingJobRecoversReservationAheadOfCheckpoint(t *testing.T)
 			reserved += units
 			return true, nil
 		})
-	outcome := (examSittingSealingHandler{sittings: sittings, attempts: attempts.service, jobs: jobs, now: sealingTestNow, newID: model.NewJobID}).Run(context.Background(), execution)
+	outcome := (examSittingSealingHandler{sittings: sittings, attempts: attempts.service.SubmissionService, jobs: jobs, now: sealingTestNow, newID: model.NewJobID}).Run(context.Background(), execution)
 	require.Equal(t, job.OutcomeSucceeded, outcome.Kind, "outcome=%#v reserved=%d sealed=%d checkpoints", outcome, reserved, len(stores.sealed()))
 	require.Equal(t, 1, reserved, "outcome=%#v reserved=%d sealed=%d checkpoints", outcome, reserved, len(stores.sealed()))
 	require.Len(t, stores.sealed(), 1, "outcome=%#v reserved=%d sealed=%d checkpoints", outcome, reserved, len(stores.sealed()))

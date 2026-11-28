@@ -13,6 +13,7 @@ import (
 	"strconv"
 
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -145,10 +146,10 @@ func (h examAttemptHandlers) submit(request route.Request) (route.Result, error)
 		return route.Result{}, err
 	}
 
-	receipt, err := h.app.SubmitExamAttempt(
+	receipt, err := h.app.SubmissionService.SubmitExamAttempt(
 		request.Context,
 		request.Invocation(),
-		attempt.SubmitCommand{
+		submission.SubmitCommand{
 			Access:                    mutationAccess,
 			ExpectedCurrentRevisionID: revisionID,
 			ExpectedWorkspaceCursor:   body.ExpectedWorkspaceCursor,
@@ -181,7 +182,7 @@ func (h examAttemptHandlers) getSubmission(request route.Request) (route.Result,
 		return route.Result{}, err
 	}
 
-	view, err := h.app.GetExamSubmission(request.Context, request.Invocation(), query)
+	view, err := h.app.SubmissionService.GetExamSubmission(request.Context, request.Invocation(), query)
 	if err != nil {
 		return route.Result{}, err
 	}
@@ -221,7 +222,7 @@ func (h examAttemptHandlers) listSubmissionManifest(request route.Request) (rout
 		return route.Result{}, err
 	}
 
-	query := attempt.ListSubmissionManifestQuery{GetSubmissionQuery: ownership, Limit: 50}
+	query := submission.ListSubmissionManifestQuery{GetSubmissionQuery: ownership, Limit: 50}
 	values := request.HTTP.URL.Query()
 	if raw := values.Get("limit"); raw != "" {
 		query.Limit, err = strconv.Atoi(raw)
@@ -296,27 +297,27 @@ func (h examAttemptHandlers) openSubmissionFile(request route.Request) (route.Pr
 	opened, err := h.app.OpenExamSubmissionFile(
 		request.Context,
 		request.Invocation(),
-		attempt.OpenSubmissionFileQuery{GetSubmissionQuery: ownership, EntryID: entryID},
+		submission.OpenSubmissionFileQuery{GetSubmissionQuery: ownership, EntryID: entryID},
 	)
 	if err != nil {
 		return route.ProtocolResult{}, err
 	}
 
-	return candidateAttemptContentResult(request, opened, `"`+opened.SHA256+`"`, untrustedWorkspaceContentHeaders)
+	return candidateAttemptContentResult(request, attempt.OpenedContent(opened), `"`+opened.SHA256+`"`, untrustedWorkspaceContentHeaders)
 }
 
-func managedSubmissionQuery(request route.Request) (attempt.GetSubmissionQuery, error) {
+func managedSubmissionQuery(request route.Request) (submission.GetSubmissionQuery, error) {
 	examID, sittingID, attemptID, err := managedExamAttemptIDs(request)
 	if err != nil {
-		return attempt.GetSubmissionQuery{}, err
+		return submission.GetSubmissionQuery{}, err
 	}
 
 	submissionID, err := route.PathID[model.SubmissionID](request, "submission_id")
 	if err != nil {
-		return attempt.GetSubmissionQuery{}, err
+		return submission.GetSubmissionQuery{}, err
 	}
 
-	return attempt.GetSubmissionQuery{
+	return submission.GetSubmissionQuery{
 		ExamID:       examID,
 		SittingID:    sittingID,
 		AttemptID:    attemptID,

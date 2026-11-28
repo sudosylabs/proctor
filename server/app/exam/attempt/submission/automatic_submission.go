@@ -5,13 +5,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package submission
 
 import (
 	"context"
 	"errors"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -44,7 +45,7 @@ func (s *Service) ListAutomaticSealTargets(
 		Limit:          limit,
 	})
 	if err != nil {
-		return nil, storeError(storeErrors, err)
+		return nil, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 
 	previous := after
@@ -91,7 +92,7 @@ func (s *Service) SealForSittingClose(
 
 	preparation, err := s.submissions.PrepareAutomaticSeal(ctx, target)
 	if err != nil {
-		return AutomaticSubmissionResult{}, storeError(storeErrors, err)
+		return AutomaticSubmissionResult{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	if preparation == nil || preparation.SealAt.IsZero() {
 		return AutomaticSubmissionResult{}, apperror.New("exam.attempt.unavailable").Wrap(errors.New("invalid automatic Submission preparation"))
@@ -139,7 +140,7 @@ func (s *Service) SealForSittingClose(
 	var notice *store.PreparedMail
 	var recipient *model.User
 	if !preparation.Replayed {
-		preparedMail, prepareErr := s.mail.PrepareSubmissionReceipt(ctx, SubmissionMailPreparation{
+		preparedMail, prepareErr := s.mail.PrepareSubmissionReceipt(ctx, ReceiptPreparation{
 			CandidateUserID: target.CandidateUserID,
 			ExamID:          target.ExamID,
 			SittingID:       target.SittingID,
@@ -170,7 +171,7 @@ func (s *Service) SealForSittingClose(
 		DomainEventJobID: eventJobID,
 	})
 	if err != nil {
-		return AutomaticSubmissionResult{}, s.failSystemAudit(ctx, auditID, storeError(storeErrors, err))
+		return AutomaticSubmissionResult{}, s.failSystemAudit(ctx, auditID, attemptfault.Store(attemptfault.StoreErrors, err))
 	}
 
 	result, err := projectAutomaticSubmissionResult(stored)

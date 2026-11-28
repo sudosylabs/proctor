@@ -9,7 +9,6 @@ package attempt
 
 import (
 	"crypto/sha256"
-	"fmt"
 	"testing"
 	"time"
 
@@ -34,19 +33,6 @@ func assertPreparedIdempotency(t *testing.T, got *store.CommandIdempotency, user
 	require.Equal(t, wantFingerprint, got.Fingerprint, "prepared idempotency")
 	require.Equal(t, 24*time.Hour, got.Retention, "prepared idempotency")
 	require.Equal(t, 2*time.Second, got.Wait, "prepared idempotency")
-}
-
-func TestSubmissionIdempotencyDocument(t *testing.T) {
-	t.Parallel()
-	userID := model.NewUserID()
-	inv := invocation.New(model.Principal{UserID: userID}, model.RequestMetadata{})
-	attemptID := model.NewExamAttemptID()
-	revisionID := model.NewExamRevisionID()
-	submitted, err := prepareSubmissionIdempotency(inv, "submit-key", attemptID, revisionID, 11, 7)
-	require.NoError(t, err)
-	assertPreparedIdempotency(t, submitted, userID, store.ExamSubmissionSealOperation, "submit-key",
-		fmt.Sprintf(`{"exam_attempt_id":%q,"expected_current_revision_id":%q,"expected_workspace_cursor":11,"final_focus_loss_sequence":7}`,
-			attemptID, revisionID))
 }
 
 func TestIdempotencyOperationCompatibility(t *testing.T) {

@@ -57,11 +57,9 @@ func TestManagerEndSealsWithPrivateReasonOutsideCandidateReceipt(t *testing.T) {
 	require.True(t, f.submissions.managerInput.DomainEventJobID.IsValid(), "the proposed dispatch Job reaches the manager seal")
 	require.Equal(t, model.ExamSubmissionManagerEndedAttempt, f.mail.receipt().Provenance, "result=%#v input=%#v mail=%#v effects", result, f.submissions.managerInput, f.mail.receipt())
 	require.NotContains(t, fmt.Sprintf("%#v", f.audit().values), privateReason, "private reason entered ordinary audit fields: %#v", f.audit().values)
-	wantIdempotency, prepareErr := prepareManagerEndIdempotency(f.inv, ManagerEndCommand{ExamID: target.ExamID,
-		SittingID: target.SittingID, AttemptID: target.AttemptID, ExpectedAttemptRevision: 4,
-		PrivateReason: privateReason, IdempotencyKey: "manager-end-once"})
-	require.NoError(t, prepareErr)
-	require.Equal(t, wantIdempotency, f.submissions.idempotency)
+	assertPreparedIdempotency(t, f.submissions.idempotency, managerID, store.ExamSubmissionManagerEndOperation, "manager-end-once",
+		fmt.Sprintf(`{"exam_id":%q,"exam_sitting_id":%q,"exam_attempt_id":%q,"expected_attempt_revision":4,"private_reason":%q}`,
+			target.ExamID, target.SittingID, target.AttemptID, privateReason))
 }
 
 func TestManagerEndConcealsSelfAccessAndFailsClosedOnAuditFailure(t *testing.T) {

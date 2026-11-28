@@ -90,6 +90,11 @@ func TestWorkspaceBatchRevalidatesMutationAccessAuditsAndPublishesSafeChange(t *
 	f.workspace.cursor = 8
 	f.workspace.proposedEntryID = model.NewAttemptWorkspaceEntryID()
 	mutations := []WorkspaceBatchMutation{createDirectory("src")}
+	var observed []WorkspaceChanged
+	f.service.workspaceObservers = []func(context.Context, WorkspaceChanged){func(_ context.Context, change WorkspaceChanged) {
+		require.NotNil(t, f.workspace.batch(), "the observer follows the store write")
+		observed = append(observed, change)
+	}}
 
 	result, err := f.service.ApplyCandidateExamWorkspaceBatch(context.Background(), f.inv, ApplyWorkspaceBatchCommand{
 		Access: WorkspaceMutationAccess{CandidateAccess: CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID,
@@ -97,6 +102,7 @@ func TestWorkspaceBatchRevalidatesMutationAccessAuditsAndPublishesSafeChange(t *
 		Mutations: mutations, IdempotencyKey: "test-key",
 	})
 	require.NoError(t, err)
+	require.Equal(t, []WorkspaceChanged{{AttemptID: f.attemptID, Author: result.Changes[0].Author, Entries: result.Changes}}, observed)
 	require.Len(t, f.workspace.reservations, 1)
 	require.Empty(t, f.workspace.reservations[0].ObjectIDs, "a batch without files only resolves its target")
 	principal := f.inv.Principal()
@@ -218,6 +224,9 @@ func TestWorkspaceBatchReplayReclaimsStagedObjectsAndPublishesNoEffect(t *testin
 	f := newFixture(t)
 	workspaceTargetFixture(f)
 	f.workspace.replayed = true
+	f.service.workspaceObservers = []func(context.Context, WorkspaceChanged){func(context.Context, WorkspaceChanged) {
+		t.Error("a replay called a workspace observer")
+	}}
 	f.workspace.proposedEntryID = model.NewAttemptWorkspaceEntryID()
 	f.workspace.proposedVersion = model.NewWorkspaceContentVersion()
 	checksum := strings.Repeat("b", 64)

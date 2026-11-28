@@ -54,6 +54,13 @@ func validWorkspaceTarget(target *store.ExamAttemptWorkspaceMutationTarget, cand
 		target.WorkspaceID.IsValid()
 }
 
+// WorkspaceChanged describes a newly committed workspace batch.
+type WorkspaceChanged struct {
+	AttemptID model.ExamAttemptID
+	Author    model.AttemptWorkspaceAuthor
+	Entries   []model.AttemptWorkspaceJournalEntry
+}
+
 func (s *Service) applyWorkspaceBatch(
 	ctx context.Context,
 	writer workspaceWriter,
@@ -66,9 +73,6 @@ func (s *Service) applyWorkspaceBatch(
 		"mutation_count":  len(batch.Mutations),
 		"author_kind":     string(batch.Access.WorkspaceAuthor().Kind),
 		"author_ref":      batch.Access.WorkspaceAuthor().Ref,
-	}
-	if environment, ok := batch.Access.(store.ExamAttemptWorkspaceEnvironmentAccess); ok {
-		value["environment_lease_fence"] = environment.Fence
 	}
 	auditID, err := writer.beginAudit(ctx, target, value)
 	if err != nil {
@@ -95,10 +99,9 @@ func (s *Service) applyWorkspaceBatch(
 	}
 
 	if !result.Replayed {
-		// The environment's own writes need no wake; its owner made them.
-		kind := batch.Access.WorkspaceAuthor().Kind
-		if s.environments != nil && (kind == model.AttemptWorkspaceAuthorCandidate || kind == model.AttemptWorkspaceAuthorAssistant) {
-			s.environments.Wake(result.AttemptID)
+		changed := WorkspaceChanged{AttemptID: result.AttemptID, Author: batch.Access.WorkspaceAuthor(), Entries: result.Changes}
+		for _, observe := range s.workspaceObservers {
+			observe(ctx, changed)
 		}
 		if effectErr := s.publishWorkspaceChanged(ctx, result); effectErr != nil {
 			s.publisher.Report(ctx, "exam_attempt_workspace_changed", effectErr)

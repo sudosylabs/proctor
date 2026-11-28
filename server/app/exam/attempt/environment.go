@@ -83,6 +83,7 @@ func (s *Service) ApplyEnvironmentWorkspaceBatch(
 		access:    environmentAccess,
 		resources: command.Resources,
 		beginAudit: func(ctx context.Context, target *store.ExamAttemptWorkspaceMutationTarget, value map[string]any) (model.AuditEventID, error) {
+			value["environment_lease_fence"] = environmentAccess.Fence
 			if system.Task != "" {
 				value["system_task"] = system.Task
 			} else {

@@ -96,9 +96,9 @@ type Dependencies struct {
 	AssistantGateway assistant.ModelGateway
 	AssistantLimits  assistant.Limits
 	// EnvironmentWaker wakes an attempt environment's owner after its facts
-	// or workspace change. Nil wakes nobody; the runtime's backstop still
-	// finds the change.
-	EnvironmentWaker environment.Waker
+	// change. Nil wakes nobody and the runtime's backstop finds the change.
+	EnvironmentWaker   environment.Waker
+	WorkspaceObservers []func(context.Context, attempt.WorkspaceChanged)
 	// EnvironmentSettles delivers completed settles, which a seal waits on.
 	// Nil settles nothing before a seal.
 	EnvironmentSettles *environment.ClusterSettles

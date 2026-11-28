@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
@@ -99,6 +100,7 @@ type Dependencies struct {
 	BrowserDelivery     store.BrowserDeliveryStore
 	DeliveryBudget      store.DeliveryBudgetStore
 	Workspace           store.ExamAttemptWorkspaceStore
+	WorkspaceObservers  []func(context.Context, WorkspaceChanged)
 	Submissions         store.ExamSubmissionStore
 	Sittings            store.ExamSittingStore
 	Managers            SittingManagerAuthorizer
@@ -159,15 +161,16 @@ type EnvironmentWaker interface {
 type Service struct {
 	killSealedAssistantSessions func(context.Context, model.ExamAttemptID, []string) error
 
-	assistantSessions store.AssistantTranscriptStore
-	attempts          store.ExamAttemptStore
-	focusLoss         store.ExamFocusLossStore
-	securityPreflight store.SecurityPreflightStore
-	nativeDelivery    store.NativeDeliveryStore
-	browserDelivery   store.BrowserDeliveryStore
-	deliveryBudget    store.DeliveryBudgetStore
-	workspaces        store.ExamAttemptWorkspaceStore
-	submissions       store.ExamSubmissionStore
+	assistantSessions  store.AssistantTranscriptStore
+	attempts           store.ExamAttemptStore
+	focusLoss          store.ExamFocusLossStore
+	securityPreflight  store.SecurityPreflightStore
+	nativeDelivery     store.NativeDeliveryStore
+	browserDelivery    store.BrowserDeliveryStore
+	deliveryBudget     store.DeliveryBudgetStore
+	workspaces         store.ExamAttemptWorkspaceStore
+	workspaceObservers []func(context.Context, WorkspaceChanged)
+	submissions        store.ExamSubmissionStore
 
 	sittings store.ExamSittingStore
 	managers SittingManagerAuthorizer
@@ -269,6 +272,7 @@ func New(deps Dependencies) (*Service, error) {
 		browserDelivery:      deps.BrowserDelivery,
 		deliveryBudget:       deps.DeliveryBudget,
 		workspaces:           deps.Workspace,
+		workspaceObservers:   slices.Clone(deps.WorkspaceObservers),
 		submissions:          deps.Submissions,
 		sittings:             deps.Sittings,
 		managers:             deps.Managers,

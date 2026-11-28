@@ -37,6 +37,15 @@ func newAttemptWorkspace(attempts *attempt.Service) (Workspace, error) {
 	return attemptWorkspace{attempts: attempts}, nil
 }
 
+// WorkspaceObserver wakes the owner for writes it did not make.
+func WorkspaceObserver(waker Waker) func(context.Context, attempt.WorkspaceChanged) {
+	return func(_ context.Context, changed attempt.WorkspaceChanged) {
+		if changed.Author.Kind != model.AttemptWorkspaceAuthorEnvironment {
+			waker.Wake(changed.AttemptID)
+		}
+	}
+}
+
 func environmentOwner(access WorkspaceAccess) attempt.EnvironmentOwner {
 	return attempt.EnvironmentOwner{AttemptID: access.AttemptID, Incarnation: access.Incarnation, Fence: access.Fence,
 		Tag: access.Tag}

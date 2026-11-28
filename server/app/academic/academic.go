@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
-	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/mail"
+	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
@@ -27,7 +27,7 @@ type Dependencies struct {
 	Authorizer    *access.Authorizer
 	Auditor       *access.Auditor
 	Mail          *mail.Composer
-	Publisher     examnotify.Publisher
+	Publisher     realtime.Publisher
 	Authorization access.AuthorizationInvalidator
 	Now           func() time.Time
 	NewID         func() string
@@ -47,12 +47,11 @@ type Service struct {
 	academicUnitMembers store.AcademicUnitMemberStore
 	roleBindings        store.RoleBindingStore
 	// sittings finds the sitting boards a class membership change refreshes.
-	sittings store.ExamSittingStore
 
 	authorizer    *access.Authorizer
 	auditor       access.MutationAuditAdapter
 	mail          *mail.Composer
-	publisher     examnotify.Publisher
+	publisher     realtime.Publisher
 	authorization access.AuthorizationInvalidator
 	now           func() time.Time
 	newID         func() string
@@ -78,13 +77,13 @@ func New(deps Dependencies) (*Service, error) {
 		affiliations:        deps.Store.Affiliation(),
 		academicUnitMembers: deps.Store.AcademicUnitMember(),
 		roleBindings:        deps.Store.RoleBinding(),
-		sittings:            deps.Store.ExamSitting(),
-		authorizer:          deps.Authorizer,
-		auditor:             deps.Auditor.MutationAudit(),
-		mail:                deps.Mail,
-		publisher:           deps.Publisher,
-		authorization:       deps.Authorization,
-		now:                 deps.Now,
-		newID:               deps.NewID,
+
+		authorizer:    deps.Authorizer,
+		auditor:       deps.Auditor.MutationAudit(),
+		mail:          deps.Mail,
+		publisher:     deps.Publisher,
+		authorization: deps.Authorization,
+		now:           deps.Now,
+		newID:         deps.NewID,
 	}, nil
 }

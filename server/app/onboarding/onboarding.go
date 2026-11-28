@@ -24,11 +24,11 @@ import (
 	"github.com/sudosylabs/proctor/server/app/academic"
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/administration"
-	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/app/mail"
+	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/user"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -58,7 +58,7 @@ type Dependencies struct {
 	Administration *administration.Service
 	// Users may be nil; filter previews are then unavailable.
 	Users         *user.Service
-	Publisher     examnotify.Publisher
+	Publisher     realtime.Publisher
 	Authorization access.AuthorizationInvalidator
 	Wake          func()
 
@@ -87,7 +87,7 @@ type Service struct {
 	unitMembers           store.AcademicUnitMemberStore
 	classMembers          store.ClassMemberStore
 	roleBindings          store.RoleBindingStore
-	sittings              store.ExamSittingStore
+
 	// imports is nil when the catalog has no onboarding imports; every
 	// import use case then refuses (see requireImports).
 	imports store.OnboardingImportStore
@@ -103,7 +103,7 @@ type Service struct {
 	// derivation never returns.
 	hashHook       func(context.Context, string) (string, error)
 	attempts       *identity.AttemptAccounting
-	publisher      examnotify.Publisher
+	publisher      realtime.Publisher
 	authorization  access.AuthorizationInvalidator
 	academic       *academic.Service
 	administration *administration.Service
@@ -179,24 +179,24 @@ func New(deps Dependencies) (*Service, Ports, error) {
 	}
 
 	s := &Service{
-		invitations:             catalog.Invitation(),
-		browserAuthentication:   catalog.BrowserAuthentication(),
-		institutions:            catalog.Institution(),
-		academicUnits:           catalog.AcademicUnit(),
-		programmes:              catalog.Programme(),
-		levels:                  catalog.ProgrammeLevel(),
-		periods:                 catalog.AcademicPeriod(),
-		classes:                 catalog.Class(),
-		roles:                   catalog.Role(),
-		users:                   catalog.User(),
-		accessPolicies:          catalog.AccessPolicy(),
-		commandOutcomes:         catalog.CommandOutcome(),
-		tokens:                  catalog.PersonalAccessToken(),
-		affiliations:            catalog.Affiliation(),
-		unitMembers:             catalog.AcademicUnitMember(),
-		classMembers:            catalog.ClassMember(),
-		roleBindings:            catalog.RoleBinding(),
-		sittings:                catalog.ExamSitting(),
+		invitations:           catalog.Invitation(),
+		browserAuthentication: catalog.BrowserAuthentication(),
+		institutions:          catalog.Institution(),
+		academicUnits:         catalog.AcademicUnit(),
+		programmes:            catalog.Programme(),
+		levels:                catalog.ProgrammeLevel(),
+		periods:               catalog.AcademicPeriod(),
+		classes:               catalog.Class(),
+		roles:                 catalog.Role(),
+		users:                 catalog.User(),
+		accessPolicies:        catalog.AccessPolicy(),
+		commandOutcomes:       catalog.CommandOutcome(),
+		tokens:                catalog.PersonalAccessToken(),
+		affiliations:          catalog.Affiliation(),
+		unitMembers:           catalog.AcademicUnitMember(),
+		classMembers:          catalog.ClassMember(),
+		roleBindings:          catalog.RoleBinding(),
+
 		authorizer:              deps.Authorizer,
 		auditor:                 deps.Auditor.MutationAudit(),
 		mail:                    deps.Mail,

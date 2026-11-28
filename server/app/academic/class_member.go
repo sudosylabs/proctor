@@ -43,18 +43,11 @@ type EndClassMemberCommand struct {
 	Batch          batchitem.Item
 }
 
-// publishMembershipChanged reports a failed publication without failing the
-// use case.
-func (s *Service) publishMembershipChanged(
-	ctx context.Context,
-	candidateID model.UserID,
-	classIDs ...model.ClassID,
-) {
-	if s.publisher == nil {
-		return
-	}
-	if err := PublishClassMembershipChanged(ctx, s.publisher, s.authorization, s.sittings, s.classes, candidateID, classIDs); err != nil {
-		s.publisher.Report(ctx, "class_member.membership_changed", err)
+// invalidateMembership closes stale authorization immediately after commit.
+// View refreshes follow the durable class membership fact.
+func (s *Service) invalidateMembership(ctx context.Context, userID model.UserID) {
+	if s.authorization != nil {
+		s.authorization.InvalidateAuthorization(ctx, userID)
 	}
 }
 
@@ -280,7 +273,7 @@ func (s *Service) enrollRetainedClassMember(
 		return nil, replayErr
 	}
 	if freshMutation {
-		s.publishEnrollmentChanged(ctx, result)
+		s.invalidateEnrollment(ctx, result)
 	}
 
 	return &model.ClassEnrollment{Membership: result.Membership, Previous: result.Previous}, nil
@@ -519,7 +512,7 @@ func (s *Service) runClassEnrollment(
 		return nil, err
 	}
 	if freshMutation {
-		s.publishEnrollmentChanged(ctx, result)
+		s.invalidateEnrollment(ctx, result)
 	}
 
 	return &model.ClassEnrollment{Membership: result.Membership, Previous: result.Previous}, nil
@@ -627,7 +620,7 @@ func (s *Service) EndClassMember(
 		return nil, mutationErr
 	}
 	if freshMutation {
-		s.publishMembershipChanged(ctx, ended.UserID, ended.ClassID)
+		s.invalidateMembership(ctx, ended.UserID)
 	}
 
 	return ended, nil
@@ -704,21 +697,16 @@ func (s *Service) endRetainedClassMember(
 		return nil, mutationErr
 	}
 	if freshMutation {
-		s.publishMembershipChanged(ctx, ended.UserID, ended.ClassID)
+		s.invalidateMembership(ctx, ended.UserID)
 	}
 
 	return ended, nil
 }
 
-func (s *Service) publishEnrollmentChanged(ctx context.Context, result *store.ClassEnrollmentResult) {
-	if result == nil || result.Membership == nil {
-		return
+func (s *Service) invalidateEnrollment(ctx context.Context, result *store.ClassEnrollmentResult) {
+	if result != nil && result.Membership != nil {
+		s.invalidateMembership(ctx, result.Membership.UserID)
 	}
-	classIDs := []model.ClassID{result.Membership.ClassID}
-	if result.Previous != nil {
-		classIDs = append(classIDs, result.Previous.ClassID)
-	}
-	s.publishMembershipChanged(ctx, result.Membership.UserID, classIDs...)
 }
 
 func (s *Service) authorizeClass(

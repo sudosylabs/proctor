@@ -11,7 +11,6 @@ import (
 	"context"
 	"strings"
 
-	"github.com/sudosylabs/proctor/server/app/academic"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/app/mail"
@@ -180,17 +179,7 @@ func (s *Service) acceptExternalIdentity(
 	}
 
 	if result.ClassMember != nil {
-		if effectErr := academic.PublishClassMembershipChanged(
-			ctx,
-			s.publisher,
-			s.authorization,
-			s.sittings,
-			s.classes,
-			result.ClassMember.UserID,
-			[]model.ClassID{result.ClassMember.ClassID},
-		); effectErr != nil {
-			s.publisher.Report(ctx, "invitation.external_student_class_membership_changed", effectErr)
-		}
+		s.authorization.InvalidateAuthorization(ctx, result.ClassMember.UserID)
 	}
 
 	return result, nil

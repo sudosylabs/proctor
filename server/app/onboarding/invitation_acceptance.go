@@ -10,7 +10,6 @@ package onboarding
 import (
 	"context"
 
-	"github.com/sudosylabs/proctor/server/app/academic"
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/identity"
@@ -156,17 +155,7 @@ func (s *Service) acceptStudentClassByClaimHash(
 		s.publishInvitationChanged(ctx, result.Invitation, "invitation.changed")
 	}
 	if !result.Replayed && result.ClassMember != nil {
-		if effectErr := academic.PublishClassMembershipChanged(
-			ctx,
-			s.publisher,
-			s.authorization,
-			s.sittings,
-			s.classes,
-			result.ClassMember.UserID,
-			[]model.ClassID{result.ClassMember.ClassID},
-		); effectErr != nil {
-			s.publisher.Report(ctx, "invitation.student_class_membership_changed", effectErr)
-		}
+		s.authorization.InvalidateAuthorization(ctx, result.ClassMember.UserID)
 	}
 
 	return &InvitationAcceptanceView{

@@ -95,9 +95,6 @@ func (s *Service) sessionsRevoked(
 	s.security.SessionsRevoked(ctx, userID, sessionIDs, hashes)
 }
 
-// publishSessionsChanged is for changes that end no session, such as a rename;
-// a revocation announces itself through SessionsRevoked. It is best effort, and
-// operation names what failed in the log.
 // DesktopSetupObserver receives a post-commit view hint.
 type DesktopSetupObserver interface {
 	DesktopSetupChanged(context.Context, model.DesktopSetupChanged)
@@ -110,6 +107,9 @@ func (s *Service) publishDesktopSetupChanged(ctx context.Context, userID model.U
 	}
 }
 
+// publishSessionsChanged is for changes that end no session, such as a rename.
+// A revocation announces itself through SessionsRevoked. It is best effort, and
+// operation names what failed in the log.
 func (s *Service) publishSessionsChanged(ctx context.Context, userID model.UserID, operation string) {
 	event, err := realtime.NewCurrentUserSessionsChangedEvent(userID)
 	if err == nil {

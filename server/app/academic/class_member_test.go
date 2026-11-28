@@ -18,7 +18,6 @@ import (
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/internal/batchitem"
 	"github.com/sudosylabs/proctor/server/app/invocation"
-	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -116,10 +115,9 @@ func TestClassMemberEnrollUsesDestinationPeriodAndAtomicStore(t *testing.T) {
 	users := &classMemberUserStoreFake{events: &events, value: user}
 	composer, rendered := newMail(t, &events)
 	publisher := &realtimetest.Publisher{}
-	sitting := store.ExamSittingInvalidationTarget{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID()}
-	sittings := &sittingTargetsFake{targets: map[model.ClassID][]store.ExamSittingInvalidationTarget{model.ClassID(classID): {sitting}}}
+
 	clockCalls := 0
-	service := mustNew(Dependencies{Store: &catalogFake{classMember: persistence, class: classes, user: users, examSitting: sittings}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: func() time.Time {
+	service := mustNew(Dependencies{Store: &catalogFake{classMember: persistence, class: classes, user: users}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: func() time.Time {
 		clockCalls++
 		return time.UnixMilli(500)
 	}, NewID: model.NewID, Authorization: publisher, Publisher: publisher})
@@ -140,17 +138,11 @@ func TestClassMemberEnrollUsesDestinationPeriodAndAtomicStore(t *testing.T) {
 	// Class's scope for the decision.
 	accesstest.RequireContract(t, events, []string{"get-class", "list-active", "get-user"},
 		"grants", "decision:class.members.manage:success", "render-mail", "audit-begin:class.members.manage", "store-enroll")
-	boardEvent, err := realtime.NewManagerSittingBoardChangedEvent(sitting.ExamID, sitting.SittingID)
-	require.NoError(t, err)
-	// The commit invalidates the candidate's socket permissions before
-	// viewers receive the Class and Sitting board changes.
+	// Authorization is invalidated in the request. The Store's committed
+	// fact owns the view refreshes.
 	require.Equal(t, []realtimetest.Call{
 		{Method: realtimetest.InvalidateAuthorization, UserID: model.UserID(userID)},
-		userChangedCall(t, model.UserID(userID)),
-		classChangedCall(t, model.ClassID(classID), world.unitID),
-		{Method: realtimetest.Publish, Event: boardEvent},
 	}, publisher.Calls())
-	require.Equal(t, []model.ClassID{model.ClassID(classID)}, sittings.listed)
 }
 
 func TestClassMemberEnrollReplayDoesNotPublishMembershipChange(t *testing.T) {

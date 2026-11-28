@@ -55,7 +55,7 @@ func (s *Changes) PublishExamChange(ctx context.Context, event realtime.Event, e
 		err = s.counts.Publish(ctx, examID.String(), counts.Name, counts)
 	}
 	if err != nil {
-		s.Report(ctx, "exam_counts_changed", err)
+		s.Report(ctx, "exam.counts.changed", err)
 	}
 	return nil
 }

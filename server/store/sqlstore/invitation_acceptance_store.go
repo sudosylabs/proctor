@@ -726,6 +726,10 @@ func ensureInvitationClassMember(
 		return nil, fmt.Errorf("insert invitation class membership: %w", translateError("class_member", candidate.ID.String(), err))
 	}
 
+	if err := recordClassMembershipChanged(ctx, tx, userID, candidate.ClassID); err != nil {
+		return nil, err
+	}
+
 	return &candidate, nil
 }
 

@@ -104,7 +104,9 @@ func New(deps Dependencies) (*App, error) {
 	}
 	assistantFacts := assistant.NewFacts(assistants, deps.Store.AssistantTranscript(), deps.KillSealedAssistantSessions, shared.realtime)
 	runtime, err := newJobRuntime(deps, shared, authorizer, exams, administrations, users, defaultPictureJobs, onboardingPorts, wake,
-		domainEventSubscriptions(deps, assistantFacts))
+		domainEventSubscriptions(deps, assistantFacts,
+			academics.ClassMembershipSubscription(), users.ClassMembershipSubscription(), exams.sittings.ClassMembershipSubscription(),
+		))
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +370,7 @@ func newAcademic(deps Dependencies, shared sharedMechanics, authorizer *access.A
 		Authorizer:    authorizer,
 		Auditor:       shared.audit,
 		Mail:          shared.mail,
-		Publisher:     shared.examChanges,
+		Publisher:     shared.realtime,
 		Authorization: shared.security,
 		Now:           time.Now,
 		NewID:         model.NewID,
@@ -471,7 +473,7 @@ func newOnboarding(
 		Academic:                academics,
 		Administration:          administrations,
 		Users:                   users,
-		Publisher:               shared.examChanges,
+		Publisher:               shared.realtime,
 		Authorization:           shared.security,
 		Wake:                    wake.Wake,
 		NodeID:                  deps.NodeID,

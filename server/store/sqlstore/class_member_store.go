@@ -496,6 +496,13 @@ func (s SQLClassMemberStore) enrollInTransaction(
 		}
 	}
 
+	classes := []model.ClassID{candidate.ClassID}
+	if previous != nil {
+		classes = append(classes, previous.ClassID)
+	}
+	if err := recordClassMembershipChanged(ctx, tx, candidate.UserID, classes...); err != nil {
+		return nil, err
+	}
 	return &classMemberMutationResult{Enrollment: result}, nil
 }
 
@@ -978,6 +985,9 @@ func (s SQLClassMemberStore) End(
 			return nil, fmt.Errorf("complete class member end audit: %w", err)
 		}
 
+		if err := recordClassMembershipChanged(ctx, tx, ended.UserID, ended.ClassID); err != nil {
+			return nil, err
+		}
 		return &classMemberMutationResult{Enrollment: &store.ClassEnrollmentResult{Membership: ended}}, nil
 	}
 	if input.Command == nil {

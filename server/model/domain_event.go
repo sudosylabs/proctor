@@ -50,6 +50,8 @@ const (
 	DomainEventTopicExamSittingClosing DomainEventTopic = "exam.sitting.closing"
 	// DomainEventTopicExamSittingContentCorrected is recorded with a live correction.
 	DomainEventTopicExamSittingContentCorrected DomainEventTopic = "exam.sitting.content_corrected"
+	// DomainEventTopicClassMembershipChanged is recorded with changes to Class enrollment.
+	DomainEventTopicClassMembershipChanged DomainEventTopic = "class.membership.changed"
 )
 
 // A topic declares its payload once. Both standalone stores and subscribers
@@ -62,6 +64,7 @@ var domainEventTopics = map[DomainEventTopic]func(json.RawMessage) bool{
 	DomainEventTopicExamSittingResumed:              validateEventData[examSittingData],
 	DomainEventTopicExamSittingClosing:              validateEventData[examSittingData],
 	DomainEventTopicExamSittingContentCorrected:     validateEventData[examSittingData],
+	DomainEventTopicClassMembershipChanged:          validateEventData[ClassMembershipChanged],
 }
 
 // IsValid reports whether t has a registered payload validator.

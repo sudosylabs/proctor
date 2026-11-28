@@ -230,24 +230,6 @@ func (w classWorld) access(t *testing.T, events *[]string, classes store.ClassSt
 	})
 }
 
-// sittingTargetsFake answers the Sitting boards a Class Membership change
-// refreshes and records each Class it was asked for.
-type sittingTargetsFake struct {
-	store.ExamSittingStore
-	targets map[model.ClassID][]store.ExamSittingInvalidationTarget
-	listed  []model.ClassID
-}
-
-func (s *sittingTargetsFake) ListInvalidationTargetsByClass(
-	_ context.Context,
-	classID model.ClassID,
-	_ model.ExamSittingID,
-	_ int,
-) ([]store.ExamSittingInvalidationTarget, error) {
-	s.listed = append(s.listed, classID)
-	return s.targets[classID], nil
-}
-
 // relationshipUserStoreTestFake holds an active User, at revision 1, for
 // every identifier, so mail can be prepared for any member.
 type relationshipUserStoreTestFake struct{ store.UserStore }

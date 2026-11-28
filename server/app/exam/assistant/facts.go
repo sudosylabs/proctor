@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/sudosylabs/proctor/server/app/events"
 	"github.com/sudosylabs/proctor/server/app/realtime"
@@ -100,7 +101,10 @@ func (f *Facts) handleSubmitted(ctx context.Context, event model.DomainEvent) er
 		return nil
 	}
 
-	rows, err := f.transcripts.ListSessions(ctx, store.AssistantSessionQuery{ReviewSubmissionID: target.SubmissionID})
+	// A slow host must leave time for the other subscribers on this dispatch.
+	cleanupCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	rows, err := f.transcripts.ListSessions(cleanupCtx, store.AssistantSessionQuery{ReviewSubmissionID: target.SubmissionID})
 	if store.IsNotFound(err) {
 		return nil
 	}
@@ -114,7 +118,7 @@ func (f *Facts) handleSubmitted(ctx context.Context, event model.DomainEvent) er
 		}
 	}
 	if len(tags) > 0 && f.killSealed != nil {
-		err = f.killSealed(ctx, target.AttemptID, tags)
+		err = f.killSealed(cleanupCtx, target.AttemptID, tags)
 	}
 	for _, row := range rows {
 		if row.Outcome != "sealed" {

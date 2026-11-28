@@ -150,5 +150,9 @@ func TestDispatchRejectsAnInvalidEvent(t *testing.T) {
 	dispatcher := mustDispatcher(t, subscription("first", recordingHandler{name: "first", calls: &calls, events: &received}.HandleEvent))
 	_, err := dispatcher.Dispatch(context.Background(), &model.DomainEvent{}, nil)
 	require.Error(t, err)
+	wrongShape := newSubmittedEvent(t)
+	wrongShape.Topic = model.DomainEventTopicExamSittingPaused
+	_, err = dispatcher.Dispatch(t.Context(), wrongShape, nil)
+	require.Error(t, err, "a known topic still rejects another topic's payload")
 	require.Empty(t, calls)
 }

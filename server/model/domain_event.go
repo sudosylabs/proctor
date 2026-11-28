@@ -10,7 +10,6 @@ package model
 import (
 	"bytes"
 	"encoding/json"
-	"slices"
 	"time"
 )
 
@@ -53,18 +52,25 @@ const (
 	DomainEventTopicExamSittingContentCorrected DomainEventTopic = "exam.sitting.content_corrected"
 )
 
-var domainEventTopics = []DomainEventTopic{
-	DomainEventTopicExamAttemptSubmitted,
-	DomainEventTopicExamAttemptParticipationStarted,
-	DomainEventTopicExamAttemptParticipationEnded,
-	DomainEventTopicExamSittingPaused,
-	DomainEventTopicExamSittingResumed,
-	DomainEventTopicExamSittingClosing,
-	DomainEventTopicExamSittingContentCorrected,
+// A topic declares its payload once. Both standalone stores and subscribers
+// validate against the same declaration.
+var domainEventTopics = map[DomainEventTopic]func(json.RawMessage) bool{
+	DomainEventTopicExamAttemptSubmitted:            validateEventData[examAttemptSubmittedData],
+	DomainEventTopicExamAttemptParticipationStarted: validateEventData[examAttemptParticipationData],
+	DomainEventTopicExamAttemptParticipationEnded:   validateEventData[examAttemptParticipationEndedData],
+	DomainEventTopicExamSittingPaused:               validateEventData[examSittingData],
+	DomainEventTopicExamSittingResumed:              validateEventData[examSittingData],
+	DomainEventTopicExamSittingClosing:              validateEventData[examSittingData],
+	DomainEventTopicExamSittingContentCorrected:     validateEventData[examSittingData],
 }
 
-// IsValid reports whether t is a known domain event topic.
-func (t DomainEventTopic) IsValid() bool { return slices.Contains(domainEventTopics, t) }
+// IsValid reports whether t has a registered payload validator.
+func (t DomainEventTopic) IsValid() bool { return domainEventTopics[t] != nil }
+
+func validateEventData[T interface{ valid() bool }](raw json.RawMessage) bool {
+	var data T
+	return decodeStrictDomainEventData(raw, &data) && data.valid()
+}
 
 // DomainEvent is one committed fact waiting in the outbox. Data is the topic's
 // canonical JSON and holds IDs only, never a candidate's identity, answers,
@@ -162,22 +168,7 @@ func (e *DomainEvent) Validate() error {
 	if len(e.Data) == 0 || len(e.Data) > DomainEventMaximumDataBytes {
 		return invalidModelError("DomainEvent.Validate", "domain_event", "data", "invalid domain event data size", "")
 	}
-	var valid bool
-	switch e.Topic {
-	case DomainEventTopicExamAttemptSubmitted:
-		var data examAttemptSubmittedData
-		valid = decodeStrictDomainEventData(e.Data, &data) && data.valid()
-	case DomainEventTopicExamAttemptParticipationStarted:
-		var data examAttemptParticipationData
-		valid = decodeStrictDomainEventData(e.Data, &data) && data.valid()
-	case DomainEventTopicExamAttemptParticipationEnded:
-		var data examAttemptParticipationEndedData
-		valid = decodeStrictDomainEventData(e.Data, &data) && data.valid()
-	case DomainEventTopicExamSittingPaused, DomainEventTopicExamSittingResumed, DomainEventTopicExamSittingClosing, DomainEventTopicExamSittingContentCorrected:
-		var data examSittingData
-		valid = decodeStrictDomainEventData(e.Data, &data) && data.valid()
-	}
-	if !valid {
+	if !domainEventTopics[e.Topic](e.Data) {
 		return invalidModelError("DomainEvent.Validate", "domain_event", "data", "invalid "+string(e.Topic)+" data", "")
 	}
 	return nil

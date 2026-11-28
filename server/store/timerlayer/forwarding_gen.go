@@ -1855,7 +1855,7 @@ func (s *timedExamAttemptStore) ResolveCandidateResource(arg0 context.Context, a
 	})
 }
 
-func (s *timedExamFocusLossStore) ResolveFocusLossTarget(arg0 context.Context, arg1 store.ExamAttemptFocusLossAccess) (*store.ExamAttemptFocusLossTarget, error) {
+func (s *timedExamFocusLossStore) ResolveFocusLossTarget(arg0 context.Context, arg1 store.CandidateAttemptProof) (*store.ExamAttemptFocusLossTarget, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamFocusLoss, methodResolveFocusLossTarget), func(callCtx context.Context) (*store.ExamAttemptFocusLossTarget, error) {
 		return s.next.ResolveFocusLossTarget(callCtx, arg1)
 	})
@@ -1867,7 +1867,7 @@ func (s *timedExamFocusLossStore) RecordFocusLoss(arg0 context.Context, arg1 *st
 	})
 }
 
-func (s *timedExamFocusLossStore) ResolveEndedFocusLossTarget(arg0 context.Context, arg1 store.ExamAttemptFocusLossAccess) (*store.ExamAttemptFocusLossDiscrepancyTarget, error) {
+func (s *timedExamFocusLossStore) ResolveEndedFocusLossTarget(arg0 context.Context, arg1 store.CandidateAttemptProof) (*store.ExamAttemptFocusLossDiscrepancyTarget, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamFocusLoss, methodResolveEndedFocusLossTarget), func(callCtx context.Context) (*store.ExamAttemptFocusLossDiscrepancyTarget, error) {
 		return s.next.ResolveEndedFocusLossTarget(callCtx, arg1)
 	})

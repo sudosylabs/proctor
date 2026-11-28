@@ -58,7 +58,7 @@ type attemptStoreFake struct {
 	renew                           *store.ExamAttemptParticipationRenewal
 	renewResult                     *store.ExamAttemptParticipationRenewalResult
 	renewErr                        error
-	focusAccess                     store.ExamAttemptFocusLossAccess
+	focusAccess                     store.CandidateAttemptProof
 	focusTarget                     *store.ExamAttemptFocusLossTarget
 	focusSignal                     *store.ExamAttemptFocusLossSignal
 	focusResult                     *store.ExamAttemptFocusLossResult
@@ -146,7 +146,7 @@ func (f *attemptStoreFake) RenewParticipation(_ context.Context, input *store.Ex
 	return f.renewResult, f.renewErr
 }
 
-func (f *attemptStoreFake) ResolveFocusLossTarget(_ context.Context, focusLossAccess store.ExamAttemptFocusLossAccess) (*store.ExamAttemptFocusLossTarget, error) {
+func (f *attemptStoreFake) ResolveFocusLossTarget(_ context.Context, focusLossAccess store.CandidateAttemptProof) (*store.ExamAttemptFocusLossTarget, error) {
 	f.f.order = append(f.f.order, "focus.resolve")
 	f.focusAccess = focusLossAccess
 	return f.focusTarget, f.focusErr
@@ -158,7 +158,7 @@ func (f *attemptStoreFake) RecordFocusLoss(_ context.Context, input *store.ExamA
 	return f.focusResult, f.focusErr
 }
 
-func (f *attemptStoreFake) ResolveEndedFocusLossTarget(_ context.Context, focusLossAccess store.ExamAttemptFocusLossAccess) (*store.ExamAttemptFocusLossDiscrepancyTarget, error) {
+func (f *attemptStoreFake) ResolveEndedFocusLossTarget(_ context.Context, focusLossAccess store.CandidateAttemptProof) (*store.ExamAttemptFocusLossDiscrepancyTarget, error) {
 	f.f.order = append(f.f.order, "focus.late.resolve")
 	f.focusAccess = focusLossAccess
 	return f.lateFocusTarget, f.lateFocusErr

@@ -495,7 +495,7 @@ func revokeIntegrityReviewManager(t *testing.T, ctx context.Context, ss store.St
 func testEndedFocusLossAfterAutomaticSeal(t *testing.T, ctx context.Context, ss store.Store) {
 	t.Helper()
 	newSuspended := func(t *testing.T, prefix string) (examAttemptFixture, *store.ExamAttemptFocusLossResult,
-		store.ExamAttemptFocusLossAccess) {
+		store.CandidateAttemptProof) {
 		t.Helper()
 		policy := model.FocusLossPolicy{Enabled: true, MinimumDuration: 500 * time.Millisecond, IncidentCount: 1,
 			Window: 10 * time.Second, Outcome: model.IntegrityOutcomeFlagAndSuspend}
@@ -592,7 +592,7 @@ func testEndedFocusLossAfterAutomaticSeal(t *testing.T, ctx context.Context, ss 
 
 func newIntegrityReviewFixture(t *testing.T, ctx context.Context, ss store.Store, prefix string) (
 	examAttemptFixture, *store.ExamAttemptConnectResult, *store.ExamAttemptFocusLossResult, *store.ExamSubmissionSealResult,
-	store.ExamAttemptFocusLossAccess,
+	store.CandidateAttemptProof,
 ) {
 	return newIntegrityReviewFixtureWithFinalSequence(t, ctx, ss, prefix, 1)
 }
@@ -601,7 +601,7 @@ func newIntegrityReviewFixtureWithFinalSequence(t *testing.T, ctx context.Contex
 	finalSequence int64,
 ) (
 	examAttemptFixture, *store.ExamAttemptConnectResult, *store.ExamAttemptFocusLossResult, *store.ExamSubmissionSealResult,
-	store.ExamAttemptFocusLossAccess,
+	store.CandidateAttemptProof,
 ) {
 	t.Helper()
 	policy := model.FocusLossPolicy{Enabled: true, MinimumDuration: 500 * time.Millisecond, IncidentCount: 1,

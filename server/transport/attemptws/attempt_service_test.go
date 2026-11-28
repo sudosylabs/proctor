@@ -324,7 +324,7 @@ type attemptFocusLoss struct {
 	s *attemptStore
 }
 
-func (a attemptFocusLoss) ResolveFocusLossTarget(_ context.Context, selector store.ExamAttemptFocusLossAccess) (*store.ExamAttemptFocusLossTarget, error) {
+func (a attemptFocusLoss) ResolveFocusLossTarget(_ context.Context, selector store.CandidateAttemptProof) (*store.ExamAttemptFocusLossTarget, error) {
 	if _, err := a.s.attempt(selector.CandidateUserID, selector.SessionID, selector.ConnectionID); err != nil {
 		return nil, err
 	}

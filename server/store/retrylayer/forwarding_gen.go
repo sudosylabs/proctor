@@ -1561,7 +1561,7 @@ func (s *examAttemptStore) ResolveCandidateResource(ctx context.Context, arg1 st
 	})
 }
 
-func (s *examFocusLossStore) ResolveFocusLossTarget(ctx context.Context, arg1 store.ExamAttemptFocusLossAccess) (*store.ExamAttemptFocusLossTarget, error) {
+func (s *examFocusLossStore) ResolveFocusLossTarget(ctx context.Context, arg1 store.CandidateAttemptProof) (*store.ExamAttemptFocusLossTarget, error) {
 	return retryCall1(ctx, s.layer, func() (*store.ExamAttemptFocusLossTarget, error) {
 		return s.ExamFocusLossStore.ResolveFocusLossTarget(ctx, arg1)
 	})

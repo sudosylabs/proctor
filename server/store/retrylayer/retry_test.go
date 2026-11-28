@@ -243,7 +243,7 @@ func (s *examAttemptRetryStub) RenewParticipation(context.Context, *store.ExamAt
 	return nil, s.err
 }
 
-func (s *examFocusLossRetryStub) ResolveFocusLossTarget(context.Context, store.ExamAttemptFocusLossAccess) (*store.ExamAttemptFocusLossTarget, error) {
+func (s *examFocusLossRetryStub) ResolveFocusLossTarget(context.Context, store.CandidateAttemptProof) (*store.ExamAttemptFocusLossTarget, error) {
 	s.resolveFocusAttempts++
 	return nil, s.err
 }
@@ -435,7 +435,7 @@ func TestRetryReadsButDoesNotAutomaticallyRetryAuditedFocusLossMutation(t *testi
 	}, nil)
 	require.NoError(t, err)
 	ctx := context.Background()
-	_, _ = layer.ExamFocusLoss().ResolveFocusLossTarget(ctx, store.ExamAttemptFocusLossAccess{})
+	_, _ = layer.ExamFocusLoss().ResolveFocusLossTarget(ctx, store.CandidateAttemptProof{})
 	_, _ = layer.ExamFocusLoss().RecordFocusLoss(ctx, &store.ExamAttemptFocusLossSignal{})
 	require.Equal(t, 3, stub.resolveFocusAttempts, "Focus Loss attempts resolve/record")
 	require.Equal(t, 1, stub.recordFocusAttempts, "Focus Loss attempts resolve/record")

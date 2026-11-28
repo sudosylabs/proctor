@@ -25,7 +25,7 @@ func testExamAttemptFocusLoss(t *testing.T, ctx context.Context, ss store.Store,
 	connected *store.ExamAttemptConnectResult, credentialHash string, probes ...ExamAttemptSQLProbe,
 ) *store.ExamAttemptFocusLossSignal {
 	t.Helper()
-	access := store.ExamAttemptFocusLossAccess{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
+	access := store.CandidateAttemptProof{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
 		Generation: connected.Participation.Generation, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
 		ConnectionID: connected.Connection.ID, ContinuityCredentialHash: credentialHash}
 	target, err := ss.ExamFocusLoss().ResolveFocusLossTarget(ctx, access)
@@ -493,7 +493,7 @@ func testExamAttemptFocusLossPolicies(t *testing.T, ctx context.Context, ss stor
 	}
 }
 
-func connectFocusLossFixture(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture, key string) (*store.ExamAttemptConnectResult, store.ExamAttemptFocusLossAccess) {
+func connectFocusLossFixture(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture, key string) (*store.ExamAttemptConnectResult, store.CandidateAttemptProof) {
 	t.Helper()
 	credentialHash := model.HashToken(model.NewCredentialToken())
 	input := &store.ExamAttemptConnect{SittingID: fixture.sitting.ID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
@@ -505,13 +505,13 @@ func connectFocusLossFixture(t *testing.T, ctx context.Context, ss store.Store, 
 	connected, err := ss.ExamAttempt().Connect(ctx, input, examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, key, key))
 	require.NoError(t, err)
 	require.True(t, connected.ConsistentWith(fixture.class.ID, fixture.candidate.ID, fixture.session.ID, fixture.sitting.ID), "Connect returned a result inconsistent with its request")
-	return connected, store.ExamAttemptFocusLossAccess{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
+	return connected, store.CandidateAttemptProof{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
 		Generation: connected.Participation.Generation, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
 		ConnectionID: connected.Connection.ID, ContinuityCredentialHash: credentialHash}
 }
 
 func recordFocusLoss(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture,
-	access store.ExamAttemptFocusLossAccess, sequence, duration int64, source model.FocusLossSource,
+	access store.CandidateAttemptProof, sequence, duration int64, source model.FocusLossSource,
 ) *store.ExamAttemptFocusLossResult {
 	t.Helper()
 	target, err := ss.ExamFocusLoss().ResolveFocusLossTarget(ctx, access)
@@ -528,7 +528,7 @@ func recordFocusLoss(t *testing.T, ctx context.Context, ss store.Store, fixture 
 // focus loss outcome that the application does not re-check: each record the
 // outcome carries is valid, belongs to the reporting attempt, participation,
 // generation and connection, and a suspension links the outcome's flag.
-func requireFocusLossEnforcementLinks(t *testing.T, result *store.ExamAttemptFocusLossResult, access store.ExamAttemptFocusLossAccess) {
+func requireFocusLossEnforcementLinks(t *testing.T, result *store.ExamAttemptFocusLossResult, access store.CandidateAttemptProof) {
 	t.Helper()
 	if result.Overflow != nil {
 		require.NoError(t, result.Overflow.Validate())
@@ -577,7 +577,7 @@ func requireFocusLossEnforcementLinks(t *testing.T, result *store.ExamAttemptFoc
 }
 
 func newFocusLossInput(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture,
-	access store.ExamAttemptFocusLossAccess, sequence, duration int64, source model.FocusLossSource,
+	access store.CandidateAttemptProof, sequence, duration int64, source model.FocusLossSource,
 ) *store.ExamAttemptFocusLossSignal {
 	t.Helper()
 	return &store.ExamAttemptFocusLossSignal{Access: access, SignalID: model.NewFocusLossSignalID(), EvidenceID: model.NewIntegrityEvidenceID(), FlagID: model.NewIntegrityFlagID(),

@@ -9,7 +9,6 @@ package sqlstore
 
 import (
 	"context"
-	"crypto/subtle"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -188,7 +187,7 @@ func verifyExamSubmissionCandidateAccess(
 	if row.Generation != access.Generation {
 		return store.NewErrConflict("attempt_participation", "attempt_participation_generation", nil)
 	}
-	if subtle.ConstantTimeCompare([]byte(row.CredentialHash), []byte(access.ContinuityCredentialHash)) != 1 {
+	if !row.matchesCredential(access.CandidateAttemptProof) {
 		return store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
 	}
 

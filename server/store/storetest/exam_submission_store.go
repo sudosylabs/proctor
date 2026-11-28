@@ -1431,7 +1431,7 @@ func testConcurrentExamSubmission(t *testing.T, ctx context.Context, ss store.St
 	requireNoDomainEvent(t, ctx, ss, losing.DomainEventID, losing.DomainEventJobID)
 }
 
-func submissionAccess(access store.ExamAttemptFocusLossAccess, currentRevisionID model.ExamRevisionID,
+func submissionAccess(access store.CandidateAttemptProof, currentRevisionID model.ExamRevisionID,
 	workspaceCursor, finalFocusLossSequence int64,
 ) store.ExamSubmissionSealAccess {
 	return store.ExamSubmissionSealAccess{

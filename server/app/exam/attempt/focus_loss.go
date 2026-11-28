@@ -170,7 +170,7 @@ func (s *Service) evaluateEndedFocusLoss(
 	ctx context.Context,
 	inv invocation.Invocation,
 	command FocusLossCommand,
-	selector store.ExamAttemptFocusLossAccess,
+	selector store.CandidateAttemptProof,
 ) (FocusLossEvaluation, error) {
 	target, err := s.focusLoss.ResolveEndedFocusLossTarget(ctx, selector)
 	if err != nil {
@@ -238,14 +238,14 @@ func (s *Service) evaluateEndedFocusLoss(
 	return result, nil
 }
 
-func focusLossSelector(inv invocation.Invocation, command FocusLossCommand) (store.ExamAttemptFocusLossAccess, error) {
+func focusLossSelector(inv invocation.Invocation, command FocusLossCommand) (store.CandidateAttemptProof, error) {
 	selector, err := attemptaccess.Candidate(inv, CandidateAccess{
 		AttemptID:            command.AttemptID,
 		ConnectionID:         command.ConnectionID,
 		ContinuityCredential: command.ContinuityCredential,
 	})
 	if err != nil {
-		return store.ExamAttemptFocusLossAccess{}, err
+		return store.CandidateAttemptProof{}, err
 	}
 
 	if command.SchemaVersion != model.FocusLossSignalSchemaVersion ||
@@ -255,21 +255,15 @@ func focusLossSelector(inv invocation.Invocation, command FocusLossCommand) (sto
 		command.DurationMilliseconds < 1 ||
 		command.DurationMilliseconds > model.FocusLossMaximumDurationMilliseconds ||
 		!command.Source.IsValid() {
-		return store.ExamAttemptFocusLossAccess{}, apperror.Invalid("exam.attempt.invalid", "focus_loss")
+		return store.CandidateAttemptProof{}, apperror.Invalid("exam.attempt.invalid", "focus_loss")
 	}
 
-	return store.ExamAttemptFocusLossAccess{
-		AttemptID:                selector.AttemptID,
-		ParticipationID:          command.ParticipationID,
-		Generation:               command.Generation,
-		CandidateUserID:          selector.CandidateUserID,
-		SessionID:                selector.SessionID,
-		ConnectionID:             selector.ConnectionID,
-		ContinuityCredentialHash: selector.ContinuityCredentialHash,
-	}, nil
+	selector.ParticipationID = command.ParticipationID
+	selector.Generation = command.Generation
+	return selector, nil
 }
 
-func validFocusLossTarget(target *store.ExamAttemptFocusLossTarget, focusLossAccess store.ExamAttemptFocusLossAccess) bool {
+func validFocusLossTarget(target *store.ExamAttemptFocusLossTarget, focusLossAccess store.CandidateAttemptProof) bool {
 	return target != nil &&
 		target.ExamID.IsValid() &&
 		target.SittingID.IsValid() &&

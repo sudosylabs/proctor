@@ -64,8 +64,8 @@ func TestExamAttemptCorrectionAcknowledgementConsistencyChecksRejectEachInconsis
 	})
 }
 
-func focusLossAccessFixture() ExamAttemptFocusLossAccess {
-	return ExamAttemptFocusLossAccess{
+func focusLossAccessFixture() CandidateAttemptProof {
+	return CandidateAttemptProof{
 		AttemptID:       model.NewExamAttemptID(),
 		ParticipationID: model.NewAttemptParticipationID(),
 		Generation:      3,
@@ -75,7 +75,7 @@ func focusLossAccessFixture() ExamAttemptFocusLossAccess {
 	}
 }
 
-func focusLossTargetFixture(access ExamAttemptFocusLossAccess) ExamAttemptFocusLossTarget {
+func focusLossTargetFixture(access CandidateAttemptProof) ExamAttemptFocusLossTarget {
 	return ExamAttemptFocusLossTarget{
 		ExamID:          model.NewExamID(),
 		SittingID:       model.NewExamSittingID(),

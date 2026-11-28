@@ -19,23 +19,6 @@ const (
 	ExamAttemptFocusLossDiscrepancyOperation = "exam.attempt.focus_loss.discrepancy"
 )
 
-// ExamAttemptFocusLossAccess selects one focus loss claim by credential hash.
-// The store rechecks the attempt, an open or paused sitting, the active
-// unexpired participation generation and the session's open connection before
-// accepting a sequence. Class membership is checked at connect, not here. The
-// one exception for a closed selector is an exact retry of a claim whose own
-// FlagAndSuspend closed the participation and connection; it must still match
-// the retained generation, hash, candidate, session, connection and scope.
-type ExamAttemptFocusLossAccess struct {
-	AttemptID                model.ExamAttemptID
-	ParticipationID          model.AttemptParticipationID
-	Generation               int64
-	CandidateUserID          model.UserID
-	SessionID                model.SessionID
-	ConnectionID             model.AttemptConnectionID
-	ContinuityCredentialHash string
-}
-
 // ExamAttemptFocusLossTarget is the scope a focus loss audit begins under. It
 // may resolve a policy_suspended selector only so a possible duplicate can be
 // audited; RecordFocusLoss lets only the identical retained claim through and
@@ -55,7 +38,7 @@ type ExamAttemptFocusLossTarget struct {
 // outcome, severity, receipt time or flag state. Sequence is the idempotency
 // key; unused proposed identities are harmless.
 type ExamAttemptFocusLossSignal struct {
-	Access               ExamAttemptFocusLossAccess
+	Access               CandidateAttemptProof
 	SignalID             model.FocusLossSignalID
 	EvidenceID           model.IntegrityEvidenceID
 	FlagID               model.IntegrityFlagID
@@ -123,7 +106,7 @@ type ExamAttemptFocusLossResult struct {
 // carries counts within their bounds. The caller has already checked target.
 func (r *ExamAttemptFocusLossResult) ConsistentWith(
 	target *ExamAttemptFocusLossTarget,
-	focusLossAccess ExamAttemptFocusLossAccess,
+	focusLossAccess CandidateAttemptProof,
 	sequence int64,
 	durationMilliseconds int64,
 	source model.FocusLossSource,
@@ -171,7 +154,7 @@ type ExamAttemptFocusLossDiscrepancyTarget struct {
 // ExamAttemptFocusLossDiscrepancy records a late claim against an ended
 // generation. Sequence is the idempotency key.
 type ExamAttemptFocusLossDiscrepancy struct {
-	Access               ExamAttemptFocusLossAccess
+	Access               CandidateAttemptProof
 	DiscrepancyID        model.IntegrityDiscrepancyID
 	SignalID             model.FocusLossSignalID
 	Sequence             int64
@@ -194,7 +177,7 @@ type ExamAttemptFocusLossDiscrepancyResult struct {
 // duplicate of an earlier report. The caller has already checked target.
 func (r *ExamAttemptFocusLossDiscrepancyResult) ConsistentWith(
 	target *ExamAttemptFocusLossDiscrepancyTarget,
-	selector ExamAttemptFocusLossAccess,
+	selector CandidateAttemptProof,
 	sequence int64,
 	durationMilliseconds int64,
 	source model.FocusLossSource,
@@ -220,13 +203,13 @@ func (r *ExamAttemptFocusLossDiscrepancyResult) ConsistentWith(
 // sealing as an integrity discrepancy.
 type ExamFocusLossStore interface {
 	// ResolveFocusLossTarget evaluates and changes nothing.
-	ResolveFocusLossTarget(context.Context, ExamAttemptFocusLossAccess) (*ExamAttemptFocusLossTarget, error)
+	ResolveFocusLossTarget(context.Context, CandidateAttemptProof) (*ExamAttemptFocusLossTarget, error)
 	// RecordFocusLoss applies the flag, warning or suspension the policy calls
 	// for. An exact repeat of the latest sequence returns the retained result.
 	RecordFocusLoss(context.Context, *ExamAttemptFocusLossSignal) (*ExamAttemptFocusLossResult, error)
 	// ResolveEndedFocusLossTarget is ResolveFocusLossTarget for a sealed
 	// submission. It changes nothing.
-	ResolveEndedFocusLossTarget(context.Context, ExamAttemptFocusLossAccess) (*ExamAttemptFocusLossDiscrepancyTarget, error)
+	ResolveEndedFocusLossTarget(context.Context, CandidateAttemptProof) (*ExamAttemptFocusLossDiscrepancyTarget, error)
 	// RecordEndedFocusLoss never changes the submission or its review.
 	RecordEndedFocusLoss(context.Context, *ExamAttemptFocusLossDiscrepancy) (*ExamAttemptFocusLossDiscrepancyResult, error)
 }

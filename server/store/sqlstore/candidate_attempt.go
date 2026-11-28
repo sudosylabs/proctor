@@ -57,8 +57,11 @@ type candidateAttemptRow struct {
 }
 
 func (r candidateAttemptRow) matchesConnection(proof store.CandidateAttemptProof) bool {
-	return r.ConnectionState == string(model.AttemptConnectionOpen) &&
-		subtle.ConstantTimeCompare([]byte(r.CredentialHash), []byte(proof.ContinuityCredentialHash)) == 1
+	return r.ConnectionState == string(model.AttemptConnectionOpen) && r.matchesCredential(proof)
+}
+
+func (r candidateAttemptRow) matchesCredential(proof store.CandidateAttemptProof) bool {
+	return subtle.ConstantTimeCompare([]byte(r.CredentialHash), []byte(proof.ContinuityCredentialHash)) == 1
 }
 
 func (r candidateAttemptRow) hasCurrentSession(now time.Time) bool {
@@ -77,6 +80,9 @@ const (
 	candidateAttemptWorkspaceWrite candidateAttemptLockOptions = iota + 1
 	candidateAttemptRead
 	candidateAttemptSubmission
+	candidateAttemptFocusLoss
+	candidateAttemptEndedFocusLossRead
+	candidateAttemptEndedFocusLossWrite
 )
 
 // lockCandidateAttempt locks the rows that prove control of an Attempt. For
@@ -85,9 +91,11 @@ const (
 // locks on the authority rows. Check membership at database time after
 // those locks. Submission uses those same write locks, then takes the
 // membership history and integrity tail locks before reading database time.
-// Readers share-lock the attempt, sitting, participation,
-// connection, session and user together. The caller owns capability-specific
-// state and error checks.
+// Readers share-lock the attempt, sitting, participation, connection, session
+// and user together. Live focus loss takes write locks on the attempt,
+// participation and connection. Ended focus loss pre-locks the sitting before
+// the sealed submission, matching records completion and retirement. The
+// caller owns capability-specific state and error checks.
 func lockCandidateAttempt(
 	ctx context.Context, tx *sqlxTxWrapper, proof store.CandidateAttemptProof, opts candidateAttemptLockOptions,
 	projection candidateAttemptProjection,
@@ -110,6 +118,15 @@ func lockCandidateAttempt(
 		if err := lockCandidateAttemptEnrollmentFence(ctx, tx, proof.AttemptID, proof.CandidateUserID, resource); err != nil {
 			return candidateAttemptRow{}, time.Time{}, err
 		}
+	case candidateAttemptFocusLoss:
+		query, resource = candidateAttemptFocusLossSelect, "exam_attempt_access"
+		registeredDesktop = false
+	case candidateAttemptEndedFocusLossRead:
+		query, resource = candidateAttemptEndedFocusLossReadSelect, "exam_attempt_access"
+		registeredDesktop = false
+	case candidateAttemptEndedFocusLossWrite:
+		query, resource = candidateAttemptEndedFocusLossWriteSelect, "exam_attempt_access"
+		registeredDesktop = false
 	default:
 		return candidateAttemptRow{}, time.Time{}, store.NewErrInvalidInput("candidate_attempt", "lock_options", nil)
 	}

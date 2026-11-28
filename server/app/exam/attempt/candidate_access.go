@@ -12,57 +12,22 @@ import (
 	"errors"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// CandidateAccess names the attempt and connection a candidate request acts
-// through, with the continuity credential that proves it. Only the
-// credential's hash reaches the store.
-type CandidateAccess struct {
-	AttemptID            model.ExamAttemptID
-	ConnectionID         model.AttemptConnectionID
-	ContinuityCredential string
-}
+// CandidateAccess names the candidate's attempt, connection and continuity credential.
+type CandidateAccess = attemptaccess.CandidateAccess
 
-func candidateSelector(inv invocation.Invocation, candidateAccess CandidateAccess) (store.CandidateAttemptAccess, error) {
-	principal := inv.Principal()
-	if principal.Validate() != nil || principal.CredentialType != model.CredentialSessionAccess {
-		return store.CandidateAttemptAccess{}, apperror.New("authentication.token_invalid")
-	}
-	if !principal.HasRegisteredDesktopKey() {
-		return store.CandidateAttemptAccess{}, apperror.New("exam.attempt.registered_desktop_required")
-	}
-	if !candidateAccess.AttemptID.IsValid() || !candidateAccess.ConnectionID.IsValid() || !model.IsValidCredentialToken(candidateAccess.ContinuityCredential) {
-		return store.CandidateAttemptAccess{}, apperror.Invalid("exam.attempt.invalid", "candidate_access")
-	}
-
-	return candidateConnectionSelector(principal, candidateAccess.AttemptID, candidateAccess.ConnectionID,
-		model.HashToken(candidateAccess.ContinuityCredential)), nil
-}
+// WorkspaceMutationAccess binds candidate access to a participation generation.
+type WorkspaceMutationAccess = attemptaccess.WorkspaceMutationAccess
 
 // CandidateConnectionAccess retains the verified connection identity and a credential digest
 // so an admitted socket can recheck participation without retaining the Desktop credential.
 type CandidateConnectionAccess struct {
 	selector store.CandidateAttemptAccess
-}
-
-func candidateConnectionSelector(
-	principal model.Principal,
-	attemptID model.ExamAttemptID,
-	connectionID model.AttemptConnectionID,
-	digest string,
-) store.CandidateAttemptAccess {
-	return store.CandidateAttemptAccess{
-		AttemptID:                attemptID,
-		CandidateUserID:          principal.UserID,
-		SessionID:                principal.SessionID,
-		DesktopRegistrationID:    principal.DesktopRegistrationID,
-		DPoPKeyThumbprint:        principal.DPoPKeyThumbprint,
-		ConnectionID:             connectionID,
-		ContinuityCredentialHash: digest,
-	}
 }
 
 // VerifiedCandidateAccess is what VerifyCandidateAttemptAccess proved. It
@@ -85,7 +50,7 @@ func (s *Service) VerifyCandidateAttemptAccess(
 	inv invocation.Invocation,
 	candidateAccess CandidateAccess,
 ) (VerifiedCandidateAccess, error) {
-	selector, err := candidateSelector(inv, candidateAccess)
+	selector, err := attemptaccess.Candidate(inv, candidateAccess)
 	if err != nil {
 		return VerifiedCandidateAccess{}, publicFailures.Conceal(err)
 	}
@@ -122,7 +87,7 @@ func (s *Service) RecheckCandidateConnection(ctx context.Context, connection Can
 // may; omitting both never grants that by itself.
 func screenClipUploadSelector(inv invocation.Invocation, candidateAccess CandidateAccess) (store.CandidateAttemptAccess, error) {
 	if candidateAccess.ConnectionID != "" || candidateAccess.ContinuityCredential != "" {
-		return candidateSelector(inv, candidateAccess)
+		return attemptaccess.Candidate(inv, candidateAccess)
 	}
 	principal := inv.Principal()
 	if principal.Validate() != nil || principal.CredentialType != model.CredentialSessionAccess {

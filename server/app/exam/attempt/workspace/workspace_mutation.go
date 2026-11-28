@@ -5,42 +5,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package workspace
 
 import (
 	"context"
 	"errors"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
-	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
-
-func workspaceMutationSelector(
-	inv invocation.Invocation,
-	mutationAccess WorkspaceMutationAccess,
-) (store.ExamAttemptWorkspaceEditorAccess, error) {
-	read, err := candidateSelector(inv, mutationAccess.CandidateAccess)
-	if err != nil {
-		return store.ExamAttemptWorkspaceEditorAccess{}, err
-	}
-	if !mutationAccess.ParticipationID.IsValid() || mutationAccess.Generation < 1 {
-		return store.ExamAttemptWorkspaceEditorAccess{}, apperror.Invalid("exam.attempt.invalid", "workspace_access")
-	}
-
-	return store.ExamAttemptWorkspaceEditorAccess{
-		AttemptID:                read.AttemptID,
-		ParticipationID:          mutationAccess.ParticipationID,
-		Generation:               mutationAccess.Generation,
-		CandidateUserID:          read.CandidateUserID,
-		SessionID:                read.SessionID,
-		DesktopRegistrationID:    read.DesktopRegistrationID,
-		DPoPKeyThumbprint:        read.DPoPKeyThumbprint,
-		ConnectionID:             read.ConnectionID,
-		ContinuityCredentialHash: read.ContinuityCredentialHash,
-	}, nil
-}
 
 // validWorkspaceTarget checks that the resolved target names the writer's
 // candidate when the writer names one.

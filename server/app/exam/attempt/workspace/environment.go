@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package workspace
 
 import (
 	"context"
@@ -20,13 +20,6 @@ import (
 // invocation.System with no principal. It acts only under its current lease and incarnation and only until the
 // attempt has a submission; what it writes is audited as the candidate's own
 // work.
-
-func validEnvironmentCaller(system invocation.System) error {
-	if !system.Valid() {
-		return apperror.Invalid("exam.attempt.invalid", "system")
-	}
-	return nil
-}
 
 // EnvironmentOwner is the lease fence and incarnation an environment acts
 // through; the store requires both to be current. Tag, when set, names the
@@ -68,7 +61,7 @@ func (s *Service) ApplyEnvironmentWorkspaceBatch(
 	command EnvironmentWorkspaceBatchCommand,
 ) (_ WorkspaceBatchResult, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	if err := validEnvironmentCaller(system); err != nil {
+	if err := validateSystemCaller(system); err != nil {
 		return WorkspaceBatchResult{}, err
 	}
 	environmentAccess, err := command.Owner.access()
@@ -80,8 +73,8 @@ func (s *Service) ApplyEnvironmentWorkspaceBatch(
 	}
 
 	return s.applyWorkspaceWrite(ctx, workspaceWriter{
-		access:    environmentAccess,
-		resources: command.Resources,
+		access: environmentAccess,
+		rate:   environmentWriteRate(command.Resources),
 		beginAudit: func(ctx context.Context, target *store.ExamAttemptWorkspaceMutationTarget, value map[string]any) (model.AuditEventID, error) {
 			value["environment_lease_fence"] = environmentAccess.Fence
 			if system.Task != "" {
@@ -125,7 +118,7 @@ func (s *Service) ListEnvironmentWorkspace(
 	query EnvironmentWorkspaceQuery,
 ) (_ WorkspacePage, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	if err := validEnvironmentCaller(system); err != nil {
+	if err := validateSystemCaller(system); err != nil {
 		return WorkspacePage{}, err
 	}
 	environmentAccess, err := query.Owner.access()
@@ -150,7 +143,7 @@ func (s *Service) ListEnvironmentWorkspaceJournal(
 	query EnvironmentWorkspaceJournalQuery,
 ) (_ WorkspaceJournalPage, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	if err := validEnvironmentCaller(system); err != nil {
+	if err := validateSystemCaller(system); err != nil {
 		return WorkspaceJournalPage{}, err
 	}
 	environmentAccess, err := query.Owner.access()
@@ -174,7 +167,7 @@ func (s *Service) OpenEnvironmentWorkspaceFile(
 	query EnvironmentWorkspaceFileQuery,
 ) (_ OpenedContent, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	if err := validEnvironmentCaller(system); err != nil {
+	if err := validateSystemCaller(system); err != nil {
 		return OpenedContent{}, err
 	}
 	environmentAccess, err := query.Owner.access()

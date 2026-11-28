@@ -21,6 +21,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -89,7 +90,7 @@ func (m *commandIntegrationModel) Stream(ctx context.Context, request assistant.
 }
 
 func checkAssistantCommandFlow(t *testing.T, service *assistant.Service, inv invocation.Invocation, access attempt.CandidateAccess,
-	gateway *commandIntegrationModel, journal func() *attempt.WorkspaceJournalPage) {
+	gateway *commandIntegrationModel, journal func() *workspace.WorkspaceJournalPage) {
 	t.Helper()
 	ctx := t.Context()
 	transcript := func() []model.AssistantRecord {
@@ -107,7 +108,7 @@ func checkAssistantCommandFlow(t *testing.T, service *assistant.Service, inv inv
 }
 
 func checkAssistantCommandDecision(t *testing.T, service *assistant.Service, inv invocation.Invocation, access attempt.CandidateAccess,
-	gateway *commandIntegrationModel, transcript func() []model.AssistantRecord, journal func() *attempt.WorkspaceJournalPage, decision string) {
+	gateway *commandIntegrationModel, transcript func() []model.AssistantRecord, journal func() *workspace.WorkspaceJournalPage, decision string) {
 	t.Helper()
 	ctx := t.Context()
 	started, err := service.SendMessage(ctx, inv, assistant.SendMessageCommand{Access: access,
@@ -159,7 +160,7 @@ func checkAssistantCommandDecision(t *testing.T, service *assistant.Service, inv
 	checkAssistantCommandEvidence(t, completed, preview, journal)
 }
 
-func checkAssistantCommandEvidence(t *testing.T, completed *model.AssistantCall, preview assistant.ModelMessage, journal func() *attempt.WorkspaceJournalPage) {
+func checkAssistantCommandEvidence(t *testing.T, completed *model.AssistantCall, preview assistant.ModelMessage, journal func() *workspace.WorkspaceJournalPage) {
 	t.Helper()
 	require.Equal(t, "assistant:1", completed.ProcessTag, "only the accepted command used a process slot")
 	require.Equal(t, "ok", completed.Outcome)

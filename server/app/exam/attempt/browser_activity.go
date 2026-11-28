@@ -14,6 +14,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
@@ -55,7 +56,7 @@ func (s *Service) StartExamAttemptBrowserActivity(
 	}
 	defer release()
 
-	candidateAccess, err := candidateSelector(inv, command.CandidateAccess)
+	candidateAccess, err := attemptaccess.Candidate(inv, command.CandidateAccess)
 	if err != nil {
 		return model.BrowserSourceStatus{}, err
 	}
@@ -127,7 +128,7 @@ func (s *Service) AppendExamAttemptBrowserActivity(
 	command AppendBrowserActivityCommand,
 ) (_ model.BrowserActivityAcknowledgement, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	candidateAccess, err := candidateSelector(inv, command.CandidateAccess)
+	candidateAccess, err := attemptaccess.Candidate(inv, command.CandidateAccess)
 	if err != nil ||
 		!command.ParticipationID.IsValid() ||
 		command.Generation < 1 ||

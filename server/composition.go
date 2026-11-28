@@ -15,11 +15,10 @@ import (
 	"net"
 	"net/http"
 	"os"
-
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/mail"
@@ -146,7 +145,7 @@ func composeConsumers(
 	}
 	if environments != nil {
 		applicationDeps.EnvironmentWaker = environments.Waker()
-		applicationDeps.WorkspaceObservers = []func(context.Context, attempt.WorkspaceChanged){environment.WorkspaceObserver(environments.Waker())}
+		applicationDeps.WorkspaceObservers = []func(context.Context, workspace.WorkspaceChanged){environment.WorkspaceObserver(environments.Waker())}
 		applicationDeps.EnvironmentSettles = environments.Settles()
 		applicationDeps.EnvironmentDiagnostics = environments.Report
 		applicationDeps.EnvironmentHosts = environments.Hosts()
@@ -160,7 +159,7 @@ func composeConsumers(
 	// An absent runtime stays an untyped nil so the Server skips its stage.
 	var environmentRuntime runtimeComponent
 	if environments != nil {
-		if err = environments.Complete(application.Attempts); err != nil {
+		if err = environments.Complete(application.Attempts, application.AttemptWorkspace); err != nil {
 			return nil, err
 		}
 		environmentRuntime = environments

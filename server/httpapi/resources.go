@@ -66,7 +66,7 @@ func productionResources(
 		examSittingCorrectionResource(application.Corrections),
 		examResourceResource(application.Resources),
 		examStarterWorkspaceResource(application.StarterWorkspaces),
-		examAttemptResource(application.Attempts, application.AttemptPeople),
+		examAttemptResource(application.Attempts, application.AttemptWorkspace, application.AttemptPeople),
 		examAttemptTerminalResource(application.Terminals, binarySockets, logger),
 		examAttemptPreviewResource(application.Previews, binarySockets),
 		examAttemptAssistantResource(application.Assistant),

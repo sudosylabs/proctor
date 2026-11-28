@@ -14,6 +14,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -238,7 +239,7 @@ func (s *Service) evaluateEndedFocusLoss(
 }
 
 func focusLossSelector(inv invocation.Invocation, command FocusLossCommand) (store.ExamAttemptFocusLossAccess, error) {
-	selector, err := candidateSelector(inv, CandidateAccess{
+	selector, err := attemptaccess.Candidate(inv, CandidateAccess{
 		AttemptID:            command.AttemptID,
 		ConnectionID:         command.ConnectionID,
 		ContinuityCredential: command.ContinuityCredential,

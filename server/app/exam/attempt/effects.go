@@ -223,26 +223,6 @@ func (s *Service) publishAttemptSuspendedByManager(ctx context.Context, result M
 	)
 }
 
-// publishWorkspaceChanged publishes once per batch. The event carries journal
-// cursors only, never a path or content.
-func (s *Service) publishWorkspaceChanged(ctx context.Context, result WorkspaceBatchResult) error {
-	first, last := result.Changes[0], result.Changes[len(result.Changes)-1]
-	event, err := realtime.NewCandidateExamAttemptWorkspaceChangedEvent(
-		result.ExamID,
-		result.SittingID,
-		result.AttemptID,
-		result.CandidateUserID,
-		first.Cursor,
-		last.Cursor,
-		last.ChangedAt,
-	)
-	if err != nil {
-		return err
-	}
-
-	return errors.Join(s.publisher.Publish(ctx, event))
-}
-
 // publishFocusLossEvaluated publishes only the recorded discrepancy and a
 // sitting board invalidation for a late report against a sealed submission.
 func (s *Service) publishFocusLossEvaluated(ctx context.Context, result FocusLossEvaluation) error {

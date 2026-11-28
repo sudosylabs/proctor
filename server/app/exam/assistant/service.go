@@ -16,6 +16,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
@@ -29,6 +30,7 @@ type Dependencies struct {
 	Wake        func(context.Context, model.ExamAttemptID) error
 	Transcripts store.AssistantTranscriptStore
 	Attempts    *attempt.Service
+	Workspace   *workspace.Service
 	Terminals   *environment.Terminals
 	Gateway     ModelGateway
 	Auditor     *access.Auditor
@@ -90,6 +92,7 @@ type Service struct {
 	wake        func(context.Context, model.ExamAttemptID) error
 	transcripts store.AssistantTranscriptStore
 	attempts    *attempt.Service
+	workspaces  *workspace.Service
 	terminals   *environment.Terminals
 	gateway     ModelGateway
 	auditor     access.MutationAuditAdapter
@@ -112,13 +115,13 @@ type Service struct {
 
 // New fails when a required collaborator is missing.
 func New(deps Dependencies) (*Service, error) {
-	if deps.Transcripts == nil || deps.Attempts == nil || deps.Gateway == nil || deps.Auditor == nil || deps.Publisher == nil ||
+	if deps.Transcripts == nil || deps.Attempts == nil || deps.Workspace == nil || deps.Gateway == nil || deps.Auditor == nil || deps.Publisher == nil ||
 		deps.Now == nil || deps.NewConversationID == nil || deps.NewTurnID == nil || deps.NewCallID == nil || deps.NewOwnerToken == nil {
 		return nil, errors.New("assistant dependencies are required")
 	}
 	base, shutdown := context.WithCancel(context.Background())
 	return &Service{
-		wake: deps.Wake, transcripts: deps.Transcripts, attempts: deps.Attempts, terminals: deps.Terminals, gateway: deps.Gateway,
+		wake: deps.Wake, transcripts: deps.Transcripts, attempts: deps.Attempts, workspaces: deps.Workspace, terminals: deps.Terminals, gateway: deps.Gateway,
 		auditor: deps.Auditor.MutationAudit(), publisher: deps.Publisher, now: deps.Now, limits: deps.Limits.withDefaults(),
 		newConversationID: deps.NewConversationID, newTurnID: deps.NewTurnID, newCallID: deps.NewCallID,
 		newOwnerToken: deps.NewOwnerToken, base: base, shutdown: shutdown, runs: map[model.ExamAttemptID]*turnRun{},

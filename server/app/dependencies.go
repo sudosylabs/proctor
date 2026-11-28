@@ -15,6 +15,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/exam"
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	attemptworkspace "github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/exam/correction"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/exam/resource"
@@ -44,6 +45,7 @@ type FileContent interface {
 	exam.CopyContent
 	administration.AuditExportContent
 	attempt.Content
+	attemptworkspace.Content
 	resource.FileContent
 	correction.Content
 	workspace.Content
@@ -98,7 +100,7 @@ type Dependencies struct {
 	// EnvironmentWaker wakes an attempt environment's owner after its facts
 	// change. Nil wakes nobody and the runtime's backstop finds the change.
 	EnvironmentWaker   environment.Waker
-	WorkspaceObservers []func(context.Context, attempt.WorkspaceChanged)
+	WorkspaceObservers []func(context.Context, attemptworkspace.WorkspaceChanged)
 	// EnvironmentSettles delivers completed settles, which a seal waits on.
 	// Nil settles nothing before a seal.
 	EnvironmentSettles *environment.ClusterSettles

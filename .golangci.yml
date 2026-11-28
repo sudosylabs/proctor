@@ -57,6 +57,8 @@ linters:
           alias: memoryvfs
         - pkg: github.com/sudosylabs/proctor/server/app/mail
           alias: appmail
+        - pkg: github.com/sudosylabs/proctor/server/app/exam/attempt/workspace
+          alias: attemptworkspace
         - pkg: github.com/sudosylabs/proctor/(?:[\w/]+/)?(\w+)
           alias: $1
     lll:

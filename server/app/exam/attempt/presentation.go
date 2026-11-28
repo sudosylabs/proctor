@@ -9,13 +9,24 @@ package attempt
 
 import (
 	"context"
+	"io"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
 	"github.com/sudosylabs/proctor/server/app/exam/safemarkdown"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
+
+// OpenedContent is an open stream of protected bytes. The caller closes Body.
+type OpenedContent struct {
+	Body           io.ReadCloser
+	MediaType      string
+	SizeBytes      int64
+	SHA256         string
+	ContentVersion model.WorkspaceContentVersion
+}
 
 // Presentation is what the candidate's live attempt displays; its
 // instructions are already sanitized.
@@ -50,7 +61,7 @@ func (s *Service) GetCandidateExamPresentation(
 	candidateAccess CandidateAccess,
 ) (_ Presentation, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	selector, err := candidateSelector(inv, candidateAccess)
+	selector, err := attemptaccess.Candidate(inv, candidateAccess)
 	if err != nil {
 		return Presentation{}, err
 	}
@@ -102,7 +113,7 @@ func (s *Service) OpenCandidateExamResource(
 	query OpenResourceQuery,
 ) (_ OpenedContent, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	selector, err := candidateSelector(inv, query.Access)
+	selector, err := attemptaccess.Candidate(inv, query.Access)
 	if err != nil {
 		return OpenedContent{}, err
 	}

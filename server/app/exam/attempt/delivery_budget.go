@@ -11,6 +11,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -78,7 +79,7 @@ func (s *Service) StopDeliveryDetails(
 	}
 	defer release()
 
-	candidateAccess, err := candidateSelector(inv, command.Access)
+	candidateAccess, err := attemptaccess.Candidate(inv, command.Access)
 	if err != nil {
 		return nil, err
 	}

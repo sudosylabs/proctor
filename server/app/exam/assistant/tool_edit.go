@@ -19,7 +19,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -48,7 +48,7 @@ func parseEdit(arguments json.RawMessage) (editInput, string, bool) {
 }
 
 type preparedEdit struct {
-	mutation attempt.WorkspaceBatchMutation
+	mutation workspace.WorkspaceBatchMutation
 	content  string
 	oldFile  *store.CandidateAttemptWorkspaceItem
 }
@@ -59,7 +59,7 @@ func (r *turnRun) prepareEdit(arguments json.RawMessage) (*preparedEdit, error) 
 		return nil, errors.New("the path must be a workspace path and the content valid text")
 	}
 	digest := sha256.Sum256([]byte(input.Content))
-	mutation, existing, err := r.service.attempts.PrepareWorkspaceFile(r.ctx, r.inv, r.access, path, model.AttemptWorkspaceContent{
+	mutation, existing, err := r.service.workspaces.PrepareCandidateWorkspaceFile(r.ctx, r.inv, r.access, path, model.AttemptWorkspaceContent{
 		MediaType: "text/plain", SHA256: hex.EncodeToString(digest[:]), SizeBytes: int64(len(input.Content)),
 	})
 	if err != nil {
@@ -163,9 +163,9 @@ func (r *turnRun) applyEdit(call model.AssistantCallID, plan *preparedEdit) tool
 	if plan == nil {
 		return toolError("The edit could not be prepared.")
 	}
-	result, err := r.service.attempts.ApplyAssistantWorkspaceBatch(r.ctx, invocation.Task(assistantTask), attempt.AssistantWorkspaceBatchCommand{
-		Candidate: r.candidate, ConversationID: r.conversation, TurnID: r.key.TurnID, CallID: call,
-		Mutations: []attempt.WorkspaceBatchMutation{plan.mutation}, Content: &singleContent{body: plan.content}, IdempotencyKey: "assistant-" + call.String(),
+	result, err := r.service.workspaces.ApplyAssistantWorkspaceBatch(r.ctx, invocation.Task(assistantTask), workspace.AssistantWorkspaceBatchCommand{
+		Editor: r.candidate.Editor, ConversationID: r.conversation, TurnID: r.key.TurnID, CallID: call,
+		Mutations: []workspace.WorkspaceBatchMutation{plan.mutation}, Content: &singleContent{body: plan.content}, IdempotencyKey: "assistant-" + call.String(),
 	})
 	if err != nil {
 		return toolError("The edit was refused: the file changed, or the workspace cannot take it now.")

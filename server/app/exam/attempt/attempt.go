@@ -11,7 +11,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"slices"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
@@ -21,19 +20,12 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// Content opens and stages the bytes behind exam resources and starter and
-// attempt workspace objects. It never checks access: the store decides which
+// Content opens exam resources and sealed submission files, and
+// stages and opens screen clips. It never checks access: the store decides which
 // object a candidate or manager may reach.
 type Content interface {
 	OpenExamResource(context.Context, model.FileRevisionID, model.FileRenditionID) (io.ReadCloser, error)
 	OpenStarterWorkspaceObject(context.Context, model.StarterWorkspaceObjectID) (io.ReadCloser, error)
-	StageAttemptWorkspaceObject(
-		context.Context,
-		model.AttemptWorkspaceObjectID,
-		io.Reader,
-		int64,
-		string,
-	) (*model.AttemptWorkspaceContent, error)
 	OpenAttemptWorkspaceObject(context.Context, model.AttemptWorkspaceObjectID) (io.ReadCloser, error)
 	// StageScreenClipChunk stores one chunk of a screen clip if its bytes are
 	// the given size and match the given hash.
@@ -93,37 +85,32 @@ type Dependencies struct {
 
 	KillSealedAssistantSessions func(context.Context, model.ExamAttemptID, []string) error
 
-	Persistence         store.ExamAttemptStore
-	FocusLoss           store.ExamFocusLossStore
-	SecurityPreflight   store.SecurityPreflightStore
-	NativeDelivery      store.NativeDeliveryStore
-	BrowserDelivery     store.BrowserDeliveryStore
-	DeliveryBudget      store.DeliveryBudgetStore
-	Workspace           store.ExamAttemptWorkspaceStore
-	WorkspaceObservers  []func(context.Context, WorkspaceChanged)
-	Submissions         store.ExamSubmissionStore
-	Sittings            store.ExamSittingStore
-	Managers            SittingManagerAuthorizer
-	Auditor             *access.Auditor
-	Publisher           realtime.Publisher
-	Content             Content
-	Mail                SubmissionReceiptMail
-	DesktopBuilds       DesktopBuildResolver
-	Now                 func() time.Time
-	NewAttemptID        func() model.ExamAttemptID
-	NewWorkspaceID      func() model.ExamAttemptWorkspaceID
-	NewParticipation    func() model.AttemptParticipationID
-	NewConnection       func() model.AttemptConnectionID
-	NewEvidence         func() model.IntegrityEvidenceID
-	NewFlag             func() model.IntegrityFlagID
-	NewSuspension       func() model.AttemptSuspensionID
-	NewFocusLossSignal  func() model.FocusLossSignalID
-	NewDiscrepancy      func() model.IntegrityDiscrepancyID
-	NewWorkspaceEntry   func() model.AttemptWorkspaceEntryID
-	NewWorkspaceObject  func() model.AttemptWorkspaceObjectID
-	NewWorkspaceVersion func() model.WorkspaceContentVersion
-	NewSubmission       func() model.SubmissionID
-	NewReceiptCode      func() model.SubmissionReceiptCode
+	Persistence        store.ExamAttemptStore
+	FocusLoss          store.ExamFocusLossStore
+	SecurityPreflight  store.SecurityPreflightStore
+	NativeDelivery     store.NativeDeliveryStore
+	BrowserDelivery    store.BrowserDeliveryStore
+	DeliveryBudget     store.DeliveryBudgetStore
+	Submissions        store.ExamSubmissionStore
+	Sittings           store.ExamSittingStore
+	Managers           SittingManagerAuthorizer
+	Auditor            *access.Auditor
+	Publisher          realtime.Publisher
+	Content            Content
+	Mail               SubmissionReceiptMail
+	DesktopBuilds      DesktopBuildResolver
+	Now                func() time.Time
+	NewAttemptID       func() model.ExamAttemptID
+	NewWorkspaceID     func() model.ExamAttemptWorkspaceID
+	NewParticipation   func() model.AttemptParticipationID
+	NewConnection      func() model.AttemptConnectionID
+	NewEvidence        func() model.IntegrityEvidenceID
+	NewFlag            func() model.IntegrityFlagID
+	NewSuspension      func() model.AttemptSuspensionID
+	NewFocusLossSignal func() model.FocusLossSignalID
+	NewDiscrepancy     func() model.IntegrityDiscrepancyID
+	NewSubmission      func() model.SubmissionID
+	NewReceiptCode     func() model.SubmissionReceiptCode
 	// NewDomainEvent and NewJob propose the exam.attempt.submitted outbox row
 	// and its dispatch job, committed with every fresh seal.
 	NewDomainEvent func() model.DomainEventID
@@ -161,23 +148,20 @@ type EnvironmentWaker interface {
 type Service struct {
 	killSealedAssistantSessions func(context.Context, model.ExamAttemptID, []string) error
 
-	assistantSessions  store.AssistantTranscriptStore
-	attempts           store.ExamAttemptStore
-	focusLoss          store.ExamFocusLossStore
-	securityPreflight  store.SecurityPreflightStore
-	nativeDelivery     store.NativeDeliveryStore
-	browserDelivery    store.BrowserDeliveryStore
-	deliveryBudget     store.DeliveryBudgetStore
-	workspaces         store.ExamAttemptWorkspaceStore
-	workspaceObservers []func(context.Context, WorkspaceChanged)
-	submissions        store.ExamSubmissionStore
+	assistantSessions store.AssistantTranscriptStore
+	attempts          store.ExamAttemptStore
+	focusLoss         store.ExamFocusLossStore
+	securityPreflight store.SecurityPreflightStore
+	nativeDelivery    store.NativeDeliveryStore
+	browserDelivery   store.BrowserDeliveryStore
+	deliveryBudget    store.DeliveryBudgetStore
+	submissions       store.ExamSubmissionStore
 
 	sittings store.ExamSittingStore
 	managers SittingManagerAuthorizer
 	auditor  access.MutationAuditAdapter
 	// systemAuditor audits trusted work that has no principal: continuity
-	// enforcement records no actor, and an environment writing a candidate's
-	// workspace names that candidate. Neither manufactures a user principal.
+	// enforcement records no actor and never manufactures a user principal.
 	systemAuditor access.SystemAuditAdapter
 	publisher     realtime.Publisher
 	// evidenceHints sends exam_attempt.evidence.changed at most once per
@@ -202,9 +186,6 @@ type Service struct {
 	newSuspensionID      func() model.AttemptSuspensionID
 	newFocusLossSignalID func() model.FocusLossSignalID
 	newDiscrepancyID     func() model.IntegrityDiscrepancyID
-	newWorkspaceEntryID  func() model.AttemptWorkspaceEntryID
-	newWorkspaceObjectID func() model.AttemptWorkspaceObjectID
-	newWorkspaceVersion  func() model.WorkspaceContentVersion
 	newSubmissionID      func() model.SubmissionID
 	newReceiptCode       func() model.SubmissionReceiptCode
 	newDomainEventID     func() model.DomainEventID
@@ -212,7 +193,6 @@ type Service struct {
 
 	liveControls     controlAdmission
 	deliveryControls controlAdmission
-	workspaceBudget  *workspaceWriteBudget
 }
 
 // New fails when a required collaborator is missing. Operational and the
@@ -224,7 +204,6 @@ func New(deps Dependencies) (*Service, error) {
 		deps.NativeDelivery == nil ||
 		deps.BrowserDelivery == nil ||
 		deps.DeliveryBudget == nil ||
-		deps.Workspace == nil ||
 		deps.Submissions == nil ||
 		deps.Sittings == nil ||
 		deps.Managers.Sittings == nil ||
@@ -246,9 +225,6 @@ func New(deps Dependencies) (*Service, error) {
 		deps.NewSuspension == nil ||
 		deps.NewFocusLossSignal == nil ||
 		deps.NewDiscrepancy == nil ||
-		deps.NewWorkspaceEntry == nil ||
-		deps.NewWorkspaceObject == nil ||
-		deps.NewWorkspaceVersion == nil ||
 		deps.NewSubmission == nil ||
 		deps.NewReceiptCode == nil ||
 		deps.NewDomainEvent == nil ||
@@ -271,8 +247,6 @@ func New(deps Dependencies) (*Service, error) {
 		nativeDelivery:       deps.NativeDelivery,
 		browserDelivery:      deps.BrowserDelivery,
 		deliveryBudget:       deps.DeliveryBudget,
-		workspaces:           deps.Workspace,
-		workspaceObservers:   slices.Clone(deps.WorkspaceObservers),
 		submissions:          deps.Submissions,
 		sittings:             deps.Sittings,
 		managers:             deps.Managers,
@@ -296,15 +270,11 @@ func New(deps Dependencies) (*Service, error) {
 		newSuspensionID:      deps.NewSuspension,
 		newFocusLossSignalID: deps.NewFocusLossSignal,
 		newDiscrepancyID:     deps.NewDiscrepancy,
-		newWorkspaceEntryID:  deps.NewWorkspaceEntry,
-		newWorkspaceObjectID: deps.NewWorkspaceObject,
-		newWorkspaceVersion:  deps.NewWorkspaceVersion,
 		newSubmissionID:      deps.NewSubmission,
 		newReceiptCode:       deps.NewReceiptCode,
 		newDomainEventID:     deps.NewDomainEvent,
 		newJobID:             deps.NewJob,
 		liveControls:         controlAdmission{lane: liveControlLane},
 		deliveryControls:     controlAdmission{lane: deliveryControlLane},
-		workspaceBudget:      newWorkspaceWriteBudget(workspaceWriteRateFor),
 	}, nil
 }

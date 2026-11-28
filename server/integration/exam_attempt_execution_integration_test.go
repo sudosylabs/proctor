@@ -33,7 +33,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-
 	"github.com/sudosylabs/execenv"
 	"github.com/sudosylabs/execenv/memory"
 
@@ -41,6 +40,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/exam"
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	attemptworkspace "github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/exam/sitting"
 	"github.com/sudosylabs/proctor/server/app/exam/workspace"
@@ -317,8 +317,8 @@ func runAttemptEnvironmentEndToEnd(t *testing.T, disconnect bool) {
 		}
 		return string(body)
 	}
-	journal := func() *attempt.WorkspaceJournalPage {
-		page, journalErr := helper.App.Attempts.ListCandidateExamWorkspaceJournal(ctx, desktop.inv, attempt.WorkspaceJournalQuery{
+	journal := func() *attemptworkspace.WorkspaceJournalPage {
+		page, journalErr := helper.App.AttemptWorkspace.ListCandidateExamWorkspaceJournal(ctx, desktop.inv, attemptworkspace.WorkspaceJournalQuery{
 			Access: access, AfterCursor: 0, Limit: 200,
 		})
 		require.NoError(t, journalErr)
@@ -356,9 +356,9 @@ func runAttemptEnvironmentEndToEnd(t *testing.T, disconnect bool) {
 		ParticipationID: connected.Security.ParticipationID, Generation: connected.Security.Generation}
 	saved := []byte("print('editor')\n")
 	savedSum := sha256.Sum256(saved)
-	_, err = helper.App.Attempts.ApplyCandidateExamWorkspaceBatch(ctx, desktop.inv, attempt.ApplyWorkspaceBatchCommand{
+	_, err = helper.App.AttemptWorkspace.ApplyCandidateExamWorkspaceBatch(ctx, desktop.inv, attemptworkspace.ApplyWorkspaceBatchCommand{
 		Access: mutation, IdempotencyKey: "execution-flow-editor",
-		Mutations: []attempt.WorkspaceBatchMutation{{Operation: model.AttemptWorkspaceMutationCreateFile, DestinationPath: "editor.py",
+		Mutations: []attemptworkspace.WorkspaceBatchMutation{{Operation: model.AttemptWorkspaceMutationCreateFile, DestinationPath: "editor.py",
 			MediaType: "text/x-python", SHA256: hex.EncodeToString(savedSum[:]), Size: int64(len(saved))}},
 		Content: &integrationBodies{bodies: [][]byte{saved}},
 	})

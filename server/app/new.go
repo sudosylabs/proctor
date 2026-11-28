@@ -112,7 +112,7 @@ func New(deps Dependencies) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	assistants, err := newAssistant(deps, shared, exams.attempts, terminals)
+	assistants, err := newAssistant(deps, shared, exams.attempts, exams.attemptWorkspace, terminals)
 	if err != nil {
 		return nil, err
 	}
@@ -144,6 +144,7 @@ func New(deps Dependencies) (*App, error) {
 		ExamPublication:      exams.publication,
 		Sittings:             exams.sittings,
 		Attempts:             exams.attempts,
+		AttemptWorkspace:     exams.attemptWorkspace,
 		Reviews:              exams.reviews,
 		ExamRecords:          exams.records,
 		ExamExports:          exams.exports,

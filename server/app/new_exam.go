@@ -14,6 +14,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/exam"
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	attemptworkspace "github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/exam/correction"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/exam/resource"
@@ -33,6 +34,7 @@ type examServices struct {
 	publication            *exam.Publication
 	sittings               *sitting.Service
 	attempts               *attempt.Service
+	attemptWorkspace       *attemptworkspace.Service
 	reviews                *review.Service
 	records                *exam.Records
 	exports                *exam.Exports
@@ -84,6 +86,14 @@ func newExamServices(
 		return examServices{}, err
 	}
 	if built.attempts, err = newAttempts(deps, shared, built.sittings, desktopBuilds); err != nil {
+		return examServices{}, err
+	}
+	if built.attemptWorkspace, err = attemptworkspace.New(attemptworkspace.Dependencies{
+		Persistence: deps.Store.ExamAttemptWorkspace(), Starter: deps.Store.ExamAttempt(),
+		Auditor: shared.audit, Publisher: shared.realtime, Content: deps.FileContent, Now: time.Now,
+		NewEntry: model.NewAttemptWorkspaceEntryID, NewObject: model.NewAttemptWorkspaceObjectID,
+		NewVersion: model.NewWorkspaceContentVersion, Observers: deps.WorkspaceObservers,
+	}); err != nil {
 		return examServices{}, err
 	}
 	if built.reviews, err = newReviews(deps, shared, built.sittings); err != nil {
@@ -216,48 +226,43 @@ func newAttempts(
 	return attempt.New(attempt.Dependencies{
 		KillSealedAssistantSessions: deps.KillSealedAssistantSessions,
 
-		AssistantSessions:  deps.Store.AssistantTranscript(),
-		Persistence:        deps.Store.ExamAttempt(),
-		FocusLoss:          deps.Store.ExamFocusLoss(),
-		SecurityPreflight:  deps.Store.SecurityPreflight(),
-		NativeDelivery:     deps.Store.NativeDelivery(),
-		BrowserDelivery:    deps.Store.BrowserDelivery(),
-		DeliveryBudget:     deps.Store.DeliveryBudget(),
-		Workspace:          deps.Store.ExamAttemptWorkspace(),
-		WorkspaceObservers: deps.WorkspaceObservers,
-		Submissions:        deps.Store.ExamSubmission(),
-		Sittings:           deps.Store.ExamSitting(),
+		AssistantSessions: deps.Store.AssistantTranscript(),
+		Persistence:       deps.Store.ExamAttempt(),
+		FocusLoss:         deps.Store.ExamFocusLoss(),
+		SecurityPreflight: deps.Store.SecurityPreflight(),
+		NativeDelivery:    deps.Store.NativeDelivery(),
+		BrowserDelivery:   deps.Store.BrowserDelivery(),
+		DeliveryBudget:    deps.Store.DeliveryBudget(),
+		Submissions:       deps.Store.ExamSubmission(),
+		Sittings:          deps.Store.ExamSitting(),
 		Managers: attempt.SittingManagerAuthorizer{
 			Sittings:    sittings,
 			Submissions: deps.Store.ExamSubmission(),
 			Audit:       shared.audit,
 		},
-		Auditor:             shared.audit,
-		Publisher:           shared.realtime,
-		Content:             deps.FileContent,
-		Mail:                submissionMail,
-		DesktopBuilds:       desktopBuilds,
-		Now:                 time.Now,
-		NewAttemptID:        model.NewExamAttemptID,
-		NewWorkspaceID:      model.NewExamAttemptWorkspaceID,
-		NewParticipation:    model.NewAttemptParticipationID,
-		NewConnection:       model.NewAttemptConnectionID,
-		NewEvidence:         model.NewIntegrityEvidenceID,
-		NewFlag:             model.NewIntegrityFlagID,
-		NewSuspension:       model.NewAttemptSuspensionID,
-		NewFocusLossSignal:  model.NewFocusLossSignalID,
-		EnvironmentWaker:    deps.EnvironmentWaker,
-		EnvironmentSettler:  environmentSettler(deps),
-		Environments:        deps.Store.AttemptEnvironment(),
-		NewDiscrepancy:      model.NewIntegrityDiscrepancyID,
-		NewWorkspaceEntry:   model.NewAttemptWorkspaceEntryID,
-		NewWorkspaceObject:  model.NewAttemptWorkspaceObjectID,
-		NewWorkspaceVersion: model.NewWorkspaceContentVersion,
-		NewSubmission:       model.NewSubmissionID,
-		NewReceiptCode:      model.NewSubmissionReceiptCode,
-		NewDomainEvent:      model.NewDomainEventID,
-		NewJob:              model.NewJobID,
-		Operational:         deps.OperationalRecorder,
+		Auditor:            shared.audit,
+		Publisher:          shared.realtime,
+		Content:            deps.FileContent,
+		Mail:               submissionMail,
+		DesktopBuilds:      desktopBuilds,
+		Now:                time.Now,
+		NewAttemptID:       model.NewExamAttemptID,
+		NewWorkspaceID:     model.NewExamAttemptWorkspaceID,
+		NewParticipation:   model.NewAttemptParticipationID,
+		NewConnection:      model.NewAttemptConnectionID,
+		NewEvidence:        model.NewIntegrityEvidenceID,
+		NewFlag:            model.NewIntegrityFlagID,
+		NewSuspension:      model.NewAttemptSuspensionID,
+		NewFocusLossSignal: model.NewFocusLossSignalID,
+		EnvironmentWaker:   deps.EnvironmentWaker,
+		EnvironmentSettler: environmentSettler(deps),
+		Environments:       deps.Store.AttemptEnvironment(),
+		NewDiscrepancy:     model.NewIntegrityDiscrepancyID,
+		NewSubmission:      model.NewSubmissionID,
+		NewReceiptCode:     model.NewSubmissionReceiptCode,
+		NewDomainEvent:     model.NewDomainEventID,
+		NewJob:             model.NewJobID,
+		Operational:        deps.OperationalRecorder,
 	})
 }
 
@@ -424,7 +429,7 @@ func newTerminals(deps Dependencies, attempts *attempt.Service) (*environment.Te
 // newAssistant returns nil when the installation has the assistant off, so
 // every assistant route answers exam.attempt.assistant_unavailable.
 func newAssistant(deps Dependencies, shared sharedMechanics, attempts *attempt.Service,
-	terminals *environment.Terminals) (*assistant.Service, error) {
+	workspaces *attemptworkspace.Service, terminals *environment.Terminals) (*assistant.Service, error) {
 	if !deps.AssistantEnabled || deps.AssistantGateway == nil || deps.Store.AssistantTranscript() == nil {
 		return nil, nil
 	}
@@ -432,6 +437,7 @@ func newAssistant(deps Dependencies, shared sharedMechanics, attempts *attempt.S
 		Wake:              shared.realtime.NotifyAssistantChanged,
 		Transcripts:       deps.Store.AssistantTranscript(),
 		Attempts:          attempts,
+		Workspace:         workspaces,
 		Terminals:         terminals,
 		Gateway:           deps.AssistantGateway,
 		Limits:            deps.AssistantLimits,

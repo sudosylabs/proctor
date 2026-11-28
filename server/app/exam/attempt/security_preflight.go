@@ -13,6 +13,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
 	"github.com/sudosylabs/proctor/server/app/exam/safemarkdown"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
@@ -283,7 +284,7 @@ func (s *Service) UpdateExamSecurity(
 ) (_ model.SecurityControlResult, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
 	// Malformed updates are refused before they can occupy the live lane.
-	selector, err := candidateSelector(inv, command.Access)
+	selector, err := attemptaccess.Candidate(inv, command.Access)
 	if err != nil {
 		return model.SecurityControlResult{}, err
 	}

@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package workspace
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -25,7 +26,7 @@ func TestWorkspaceJournalReturnsOrderedRecoveryWithoutPathsInSelector(t *testing
 		Entries: []model.AttemptWorkspaceJournalEntry{{WorkspaceID: workspaceID, Cursor: 5, EntryID: entryID,
 			EntryKind: model.StarterWorkspaceEntryDirectory, Operation: model.AttemptWorkspaceMutationCreateDirectory,
 			NewPath: "src", ChangedAt: f.at, Author: model.NewEnvironmentWorkspaceAuthor(1, "terminal:1")}}}
-	page, err := f.service.ListCandidateExamWorkspaceJournal(context.Background(), f.inv, WorkspaceJournalQuery{Access: CandidateAccess{
+	page, err := f.service.ListCandidateExamWorkspaceJournal(context.Background(), f.inv, WorkspaceJournalQuery{Access: attemptaccess.CandidateAccess{
 		AttemptID: f.attemptID, ConnectionID: f.connectionID, ContinuityCredential: model.NewCredentialToken(),
 	}, AfterCursor: 4, Limit: 20})
 	require.NoError(t, err, "page=%#v options=%#v error", page, f.workspace.journalOptions)

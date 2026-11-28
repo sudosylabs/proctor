@@ -13,6 +13,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -159,7 +160,7 @@ func (s *Service) ConnectExamAttempt(
 		return ConnectionResult{}, err
 	}
 
-	result.Access = CandidateConnectionAccess{selector: candidateConnectionSelector(principal, result.Attempt.ID, result.Connection.ID, credentialHash)}
+	result.Access = CandidateConnectionAccess{selector: attemptaccess.Connection(principal, result.Attempt.ID, result.Connection.ID, credentialHash)}
 	if result.ConnectionOpened && !result.Replayed {
 		if effectErr := s.publishConnectionOpened(ctx, result); effectErr != nil {
 			s.publisher.Report(ctx, "exam_attempt_connection_opened", effectErr)

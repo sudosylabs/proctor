@@ -12,6 +12,7 @@ import (
 	"errors"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/realtime"
@@ -44,7 +45,7 @@ func (s *Service) AcknowledgeExamAttemptCorrection(
 	command AcknowledgeCorrectionCommand,
 ) (_ CorrectionAcknowledgementResult, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	selector, err := candidateSelector(inv, command.Access.CandidateAccess)
+	selector, err := attemptaccess.Candidate(inv, command.Access.CandidateAccess)
 	if err != nil ||
 		!command.Access.ParticipationID.IsValid() ||
 		command.Access.Generation < 1 ||

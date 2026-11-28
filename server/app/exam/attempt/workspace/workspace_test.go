@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package workspace
 
 import (
 	"context"
@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -91,13 +92,13 @@ func TestWorkspaceBatchRevalidatesMutationAccessAuditsAndPublishesSafeChange(t *
 	f.workspace.proposedEntryID = model.NewAttemptWorkspaceEntryID()
 	mutations := []WorkspaceBatchMutation{createDirectory("src")}
 	var observed []WorkspaceChanged
-	f.service.workspaceObservers = []func(context.Context, WorkspaceChanged){func(_ context.Context, change WorkspaceChanged) {
+	f.newService(t, func(_ context.Context, change WorkspaceChanged) {
 		require.NotNil(t, f.workspace.batch(), "the observer follows the store write")
 		observed = append(observed, change)
-	}}
+	})
 
 	result, err := f.service.ApplyCandidateExamWorkspaceBatch(context.Background(), f.inv, ApplyWorkspaceBatchCommand{
-		Access: WorkspaceMutationAccess{CandidateAccess: CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID,
+		Access: WorkspaceMutationAccess{CandidateAccess: attemptaccess.CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID,
 			ContinuityCredential: credential}, ParticipationID: participationID, Generation: 4},
 		Mutations: mutations, IdempotencyKey: "test-key",
 	})
@@ -165,7 +166,7 @@ func TestWorkspaceBatchCreateFileStagesBeforeAtomicApplyAndSuppressesPrivateEffe
 	mutations := []WorkspaceBatchMutation{createFile("main.go", checksum, 4)}
 
 	result, err := f.service.ApplyCandidateExamWorkspaceBatch(context.Background(), f.inv, ApplyWorkspaceBatchCommand{
-		Access: WorkspaceMutationAccess{CandidateAccess: CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID,
+		Access: WorkspaceMutationAccess{CandidateAccess: attemptaccess.CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID,
 			ContinuityCredential: credential}, ParticipationID: model.NewAttemptParticipationID(), Generation: 2},
 		Mutations: mutations, Content: batchContent(f, "main"), IdempotencyKey: "test-key",
 	})
@@ -224,9 +225,9 @@ func TestWorkspaceBatchReplayReclaimsStagedObjectsAndPublishesNoEffect(t *testin
 	f := newFixture(t)
 	workspaceTargetFixture(f)
 	f.workspace.replayed = true
-	f.service.workspaceObservers = []func(context.Context, WorkspaceChanged){func(context.Context, WorkspaceChanged) {
+	f.newService(t, func(context.Context, WorkspaceChanged) {
 		t.Error("a replay called a workspace observer")
-	}}
+	})
 	f.workspace.proposedEntryID = model.NewAttemptWorkspaceEntryID()
 	f.workspace.proposedVersion = model.NewWorkspaceContentVersion()
 	checksum := strings.Repeat("b", 64)

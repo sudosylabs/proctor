@@ -15,7 +15,7 @@ import (
 	"strconv"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -24,30 +24,30 @@ import (
 // environmentTask names the runtime task the owners' Workspace calls run as.
 const environmentTask = "execution"
 
-// attemptWorkspace is the owners' Workspace over the attempt service, which
+// attemptWorkspace is the owners' Workspace over the workspace service, which
 // fences every call by the owner's lease.
 type attemptWorkspace struct {
-	attempts *attempt.Service
+	workspaces *workspace.Service
 }
 
-func newAttemptWorkspace(attempts *attempt.Service) (Workspace, error) {
-	if attempts == nil {
-		return nil, errors.New("the environment Workspace needs the Attempt service")
+func newAttemptWorkspace(workspaces *workspace.Service) (Workspace, error) {
+	if workspaces == nil {
+		return nil, errors.New("the environment Workspace needs the attempt workspace service")
 	}
-	return attemptWorkspace{attempts: attempts}, nil
+	return attemptWorkspace{workspaces: workspaces}, nil
 }
 
 // WorkspaceObserver wakes the owner for writes it did not make.
-func WorkspaceObserver(waker Waker) func(context.Context, attempt.WorkspaceChanged) {
-	return func(_ context.Context, changed attempt.WorkspaceChanged) {
+func WorkspaceObserver(waker Waker) func(context.Context, workspace.WorkspaceChanged) {
+	return func(_ context.Context, changed workspace.WorkspaceChanged) {
 		if changed.Author.Kind != model.AttemptWorkspaceAuthorEnvironment {
 			waker.Wake(changed.AttemptID)
 		}
 	}
 }
 
-func environmentOwner(access WorkspaceAccess) attempt.EnvironmentOwner {
-	return attempt.EnvironmentOwner{AttemptID: access.AttemptID, Incarnation: access.Incarnation, Fence: access.Fence,
+func environmentOwner(access WorkspaceAccess) workspace.EnvironmentOwner {
+	return workspace.EnvironmentOwner{AttemptID: access.AttemptID, Incarnation: access.Incarnation, Fence: access.Fence,
 		Tag: access.Tag}
 }
 
@@ -58,7 +58,7 @@ func (w attemptWorkspace) List(
 	after model.AttemptWorkspaceEntryID,
 	limit int,
 ) (WorkspacePage, error) {
-	page, err := w.attempts.ListEnvironmentWorkspace(ctx, invocation.Task(environmentTask), attempt.EnvironmentWorkspaceQuery{
+	page, err := w.workspaces.ListEnvironmentWorkspace(ctx, invocation.Task(environmentTask), workspace.EnvironmentWorkspaceQuery{
 		Owner: environmentOwner(access), ExpectedCursor: expectedCursor, AfterEntryID: after, Limit: limit,
 	})
 	if err != nil {
@@ -79,8 +79,8 @@ func (w attemptWorkspace) Journal(
 	afterCursor int64,
 	limit int,
 ) (WorkspaceJournal, error) {
-	page, err := w.attempts.ListEnvironmentWorkspaceJournal(ctx, invocation.Task(environmentTask),
-		attempt.EnvironmentWorkspaceJournalQuery{Owner: environmentOwner(access), AfterCursor: afterCursor, Limit: limit})
+	page, err := w.workspaces.ListEnvironmentWorkspaceJournal(ctx, invocation.Task(environmentTask),
+		workspace.EnvironmentWorkspaceJournalQuery{Owner: environmentOwner(access), AfterCursor: afterCursor, Limit: limit})
 	if err != nil {
 		return WorkspaceJournal{}, environmentReadError(err)
 	}
@@ -93,8 +93,8 @@ func (w attemptWorkspace) Open(
 	access WorkspaceAccess,
 	entryID model.AttemptWorkspaceEntryID,
 ) (WorkspaceFile, error) {
-	opened, err := w.attempts.OpenEnvironmentWorkspaceFile(ctx, invocation.Task(environmentTask),
-		attempt.EnvironmentWorkspaceFileQuery{Owner: environmentOwner(access), EntryID: entryID})
+	opened, err := w.workspaces.OpenEnvironmentWorkspaceFile(ctx, invocation.Task(environmentTask),
+		workspace.EnvironmentWorkspaceFileQuery{Owner: environmentOwner(access), EntryID: entryID})
 	if err != nil {
 		return WorkspaceFile{}, environmentReadError(err)
 	}
@@ -107,20 +107,20 @@ func (w attemptWorkspace) Apply(
 	access WorkspaceAccess,
 	batch WorkspaceBatch,
 ) ([]model.AttemptWorkspaceJournalEntry, error) {
-	mutations := make([]attempt.WorkspaceBatchMutation, len(batch.Mutations))
+	mutations := make([]workspace.WorkspaceBatchMutation, len(batch.Mutations))
 	for index, mutation := range batch.Mutations {
-		mutations[index] = attempt.WorkspaceBatchMutation{
+		mutations[index] = workspace.WorkspaceBatchMutation{
 			Operation: mutation.Operation, EntryID: mutation.EntryID, ExpectedPath: mutation.ExpectedPath,
 			DestinationPath: mutation.DestinationPath, ExpectedContentVersion: mutation.ExpectedContentVersion,
 			Recursive: mutation.Recursive, MediaType: mutation.MediaType, SHA256: mutation.SHA256, Size: mutation.Size,
 		}
 	}
-	var content attempt.WorkspaceBatchContent
+	var content workspace.WorkspaceBatchContent
 	if batch.Content != nil {
 		content = batchContent(batch.Content)
 	}
-	result, err := w.attempts.ApplyEnvironmentWorkspaceBatch(ctx, invocation.Task(environmentTask),
-		attempt.EnvironmentWorkspaceBatchCommand{
+	result, err := w.workspaces.ApplyEnvironmentWorkspaceBatch(ctx, invocation.Task(environmentTask),
+		workspace.EnvironmentWorkspaceBatchCommand{
 			Owner: environmentOwner(access), Mutations: mutations, ExpectedWorkspaceCursor: batch.ExpectedCursor,
 			Content: content, IdempotencyKey: batch.IdempotencyKey, Resources: batch.Resources,
 		})

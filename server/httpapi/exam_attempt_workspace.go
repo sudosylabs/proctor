@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -175,7 +176,7 @@ func (h examAttemptHandlers) workspace(request route.Request) (route.Result, err
 		return route.Result{}, err
 	}
 
-	query := attempt.WorkspaceQuery{Access: access, ExpectedCursor: -1, Limit: 50}
+	query := workspace.WorkspaceQuery{Access: access, ExpectedCursor: -1, Limit: 50}
 	values := request.HTTP.URL.Query()
 	if raw := values.Get("limit"); raw != "" {
 		query.Limit, err = strconv.Atoi(raw)
@@ -193,7 +194,7 @@ func (h examAttemptHandlers) workspace(request route.Request) (route.Result, err
 		query.ExpectedCursor, query.AfterEntryID = cursor.ExpectedCursor, cursor.ID
 	}
 
-	page, err := h.app.ListCandidateExamWorkspace(request.Context, request.Invocation(), query)
+	page, err := h.workspaces.ListCandidateExamWorkspace(request.Context, request.Invocation(), query)
 	if err != nil {
 		return route.Result{}, err
 	}
@@ -250,7 +251,7 @@ func (h examAttemptHandlers) workspaceChanges(request route.Request) (route.Resu
 		return route.Result{}, route.InvalidRequest(errors.New("must be between 1 and 200"))
 	}
 
-	query := attempt.WorkspaceJournalQuery{Access: access, Limit: paging.Limit}
+	query := workspace.WorkspaceJournalQuery{Access: access, Limit: paging.Limit}
 	values := request.HTTP.URL.Query()
 	cursor, continued, err := route.DecodePageCursor(paging, candidateWorkspaceJournalCursorSpec())
 	if err != nil {
@@ -269,7 +270,7 @@ func (h examAttemptHandlers) workspaceChanges(request route.Request) (route.Resu
 		}
 	}
 
-	page, err := h.app.ListCandidateExamWorkspaceJournal(request.Context, request.Invocation(), query)
+	page, err := h.workspaces.ListCandidateExamWorkspaceJournal(request.Context, request.Invocation(), query)
 	if err != nil {
 		return route.Result{}, err
 	}
@@ -362,16 +363,16 @@ func (h examAttemptHandlers) openWorkspaceFile(request route.Request) (route.Pro
 		return route.ProtocolResult{}, err
 	}
 
-	opened, err := h.app.OpenCandidateExamWorkspaceFile(
+	opened, err := h.workspaces.OpenCandidateExamWorkspaceFile(
 		request.Context,
 		request.Invocation(),
-		attempt.OpenWorkspaceFileQuery{Access: access, EntryID: entryID},
+		workspace.OpenWorkspaceFileQuery{Access: access, EntryID: entryID},
 	)
 	if err != nil {
 		return route.ProtocolResult{}, err
 	}
 
-	return candidateAttemptContentResult(request, opened, `"`+opened.ContentVersion.String()+`"`, untrustedWorkspaceContentHeaders)
+	return candidateAttemptContentResult(request, attempt.OpenedContent(opened), `"`+opened.ContentVersion.String()+`"`, untrustedWorkspaceContentHeaders)
 }
 
 // untrustedWorkspaceContentHeaders keeps workspace bytes, whose media type an

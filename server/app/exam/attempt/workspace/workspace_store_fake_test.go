@@ -5,12 +5,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package workspace
 
 import (
 	"context"
 	"slices"
 
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -192,7 +193,7 @@ func workspaceVersionOrNew(fake *attemptWorkspaceStoreFake) model.WorkspaceConte
 }
 
 func validWorkspaceMutationAccess(f *fixture) WorkspaceMutationAccess {
-	return WorkspaceMutationAccess{CandidateAccess: CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID,
+	return WorkspaceMutationAccess{CandidateAccess: attemptaccess.CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID,
 		ContinuityCredential: model.NewCredentialToken()}, ParticipationID: model.NewAttemptParticipationID(), Generation: 1}
 }
 

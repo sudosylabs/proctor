@@ -13,6 +13,7 @@ import (
 	"fmt"
 
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/cluster"
 	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
@@ -86,10 +87,10 @@ func (n *Node) Report(attemptID model.ExamAttemptID, err error) {
 		logging.String("exam_attempt_id", attemptID.String()), logging.Err(err))
 }
 
-// Complete builds the owners and their runtime over the attempt service. It
-// must run before Start.
-func (n *Node) Complete(attempts *attempt.Service) error {
-	workspace, err := newAttemptWorkspace(attempts)
+// Complete builds the owners and their runtime with access to the attempt
+// workspace and assistant session events. It must run before Start.
+func (n *Node) Complete(attempts *attempt.Service, workspaces *workspace.Service) error {
+	ownersWorkspace, err := newAttemptWorkspace(workspaces)
 	if err != nil {
 		return fmt.Errorf("construct attempt environment workspace: %w", err)
 	}
@@ -98,7 +99,7 @@ func (n *Node) Complete(attempts *attempt.Service) error {
 		AssistantSessions:     n.deps.AssistantSessions,
 		AssistantSessionEnded: attempts.PublishAssistantSessionEnded,
 		Evidence:              n.deps.Evidence,
-		Workspace:             workspace,
+		Workspace:             ownersWorkspace,
 		Hosts:                 n.hosts,
 		Settled:               n.settles,
 		Report:                n.Report,

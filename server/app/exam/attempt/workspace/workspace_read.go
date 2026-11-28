@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package workspace
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"io"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -30,7 +31,7 @@ type OpenedContent struct {
 // WorkspaceQuery selects one manifest page at ExpectedCursor, after
 // AfterEntryID; ExpectedCursor -1 starts at the current cursor.
 type WorkspaceQuery struct {
-	Access         CandidateAccess
+	Access         attemptaccess.CandidateAccess
 	ExpectedCursor int64
 	AfterEntryID   model.AttemptWorkspaceEntryID
 	Limit          int
@@ -55,7 +56,7 @@ func (s *Service) ListCandidateExamWorkspace(
 	query WorkspaceQuery,
 ) (_ WorkspacePage, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	selector, err := candidateSelector(inv, query.Access)
+	selector, err := attemptaccess.Candidate(inv, query.Access)
 	if err != nil {
 		return WorkspacePage{}, err
 	}
@@ -84,7 +85,7 @@ func (s *Service) listWorkspace(
 		Limit:          limit,
 	})
 	if err != nil {
-		return WorkspacePage{}, storeError(storeErrors, err)
+		return WorkspacePage{}, storeError(err)
 	}
 
 	return WorkspacePage{
@@ -96,23 +97,31 @@ func (s *Service) listWorkspace(
 	}, nil
 }
 
+// PrepareCandidateWorkspaceFile resolves a path through the candidate's Desktop connection.
+func (s *Service) PrepareCandidateWorkspaceFile(
+	ctx context.Context, inv invocation.Invocation, access attemptaccess.CandidateAccess, path string, content model.AttemptWorkspaceContent,
+) (WorkspaceBatchMutation, *store.CandidateAttemptWorkspaceItem, error) {
+	selector, err := attemptaccess.Candidate(inv, access)
+	if err != nil {
+		return WorkspaceBatchMutation{}, nil, publicFailures.Conceal(err)
+	}
+	return s.PrepareWorkspaceFile(ctx, selector, path, content)
+}
+
 // PrepareWorkspaceFile selects a create or a version-fenced replacement for
-// a file at path. The eventual write checks the fence again.
+// a file at path using the writer's read selector. A replacement preserves the
+// existing media type. The eventual write checks the fence again.
 func (s *Service) PrepareWorkspaceFile(
-	ctx context.Context, inv invocation.Invocation, access CandidateAccess, path string, content model.AttemptWorkspaceContent,
+	ctx context.Context, access store.ExamAttemptWorkspaceReadAccess, path string, content model.AttemptWorkspaceContent,
 ) (_ WorkspaceBatchMutation, _ *store.CandidateAttemptWorkspaceItem, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	selector, err := candidateSelector(inv, access)
-	if err != nil {
-		return WorkspaceBatchMutation{}, nil, err
-	}
-	if _, err = validateWorkspacePath(path); err != nil {
+	if _, err := validateWorkspacePath(path); err != nil {
 		return WorkspaceBatchMutation{}, nil, apperror.Invalid("exam.attempt.invalid", "workspace_path").Wrap(err)
 	}
 
-	entry, found, err := s.workspaces.ResolveWorkspacePath(ctx, selector, path)
+	entry, found, err := s.workspaces.ResolveWorkspacePath(ctx, access, path)
 	if err != nil {
-		return WorkspaceBatchMutation{}, nil, storeError(storeErrors, err)
+		return WorkspaceBatchMutation{}, nil, storeError(err)
 	}
 	if !found {
 		return WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationCreateFile, DestinationPath: path,
@@ -132,7 +141,7 @@ func (s *Service) PrepareWorkspaceFile(
 // OpenWorkspaceFileQuery names one workspace file through the candidate's
 // access.
 type OpenWorkspaceFileQuery struct {
-	Access  CandidateAccess
+	Access  attemptaccess.CandidateAccess
 	EntryID model.AttemptWorkspaceEntryID
 }
 
@@ -144,7 +153,7 @@ func (s *Service) OpenCandidateExamWorkspaceFile(
 	query OpenWorkspaceFileQuery,
 ) (_ OpenedContent, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	selector, err := candidateSelector(inv, query.Access)
+	selector, err := attemptaccess.Candidate(inv, query.Access)
 	if err != nil {
 		return OpenedContent{}, err
 	}
@@ -163,7 +172,7 @@ func (s *Service) openWorkspaceFile(
 
 	resolved, err := s.workspaces.ResolveFile(ctx, readAccess, entryID)
 	if err != nil {
-		return OpenedContent{}, storeError(storeErrors, err)
+		return OpenedContent{}, storeError(err)
 	}
 	if resolved == nil || resolved.Entry.EntryID != entryID || resolved.ContentVersion.IsZero() {
 		return OpenedContent{}, apperror.New("exam.attempt.unavailable").Wrap(errors.New("incomplete candidate Workspace selector"))

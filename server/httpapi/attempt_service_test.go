@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/httpapi/route/routetest"
 	"github.com/sudosylabs/proctor/server/internal/nativetest"
@@ -57,7 +58,8 @@ type attemptFixture struct {
 	environmentStore *attemptEnvironmentLedger
 	content          *attemptContent
 
-	service *attempt.Service
+	workspaceService *workspace.Service
+	service          *attempt.Service
 }
 
 // attemptFixtureTime is when the seeded Attempt started.
@@ -100,7 +102,7 @@ func newAttemptFixture(t *testing.T) *attemptFixture {
 	f.service, err = attempt.New(attempt.Dependencies{
 		Persistence: f.attemptStore, FocusLoss: unusedAttemptStores{}, SecurityPreflight: unusedAttemptStores{},
 		NativeDelivery: f.deliveryStore, BrowserDelivery: f.deliveryStore, DeliveryBudget: f.deliveryStore,
-		Workspace: f.workspaceStore, Submissions: f.submissionStore, Sittings: f.sittingStore,
+		Submissions: f.submissionStore, Sittings: f.sittingStore,
 		Managers: attempt.SittingManagerAuthorizer{Sittings: f.sittingService, Submissions: f.submissionStore, Audit: f.access.Auditor},
 		Auditor:  f.access.Auditor, Publisher: f.publisher, Content: f.content,
 		Mail: attempt.SubmissionReceiptMail{Composer: administrationComposer(t, &identityMailSender{}), Users: f.users,
@@ -110,10 +112,15 @@ func newAttemptFixture(t *testing.T) *attemptFixture {
 		NewParticipation: model.NewAttemptParticipationID, NewConnection: model.NewAttemptConnectionID,
 		NewEvidence: model.NewIntegrityEvidenceID, NewFlag: model.NewIntegrityFlagID, NewSuspension: model.NewAttemptSuspensionID,
 		NewFocusLossSignal: model.NewFocusLossSignalID, NewDiscrepancy: model.NewIntegrityDiscrepancyID,
-		NewWorkspaceEntry: model.NewAttemptWorkspaceEntryID, NewWorkspaceObject: model.NewAttemptWorkspaceObjectID,
-		NewWorkspaceVersion: model.NewWorkspaceContentVersion, NewSubmission: model.NewSubmissionID,
+		NewSubmission:  model.NewSubmissionID,
 		NewReceiptCode: func() model.SubmissionReceiptCode { return attemptReceiptCode },
 		NewDomainEvent: model.NewDomainEventID, NewJob: model.NewJobID,
+	})
+	require.NoError(t, err)
+	f.workspaceService, err = workspace.New(workspace.Dependencies{
+		Persistence: f.workspaceStore, Starter: f.attemptStore, Auditor: f.access.Auditor,
+		Publisher: f.publisher, Content: f.content, Now: time.Now,
+		NewEntry: model.NewAttemptWorkspaceEntryID, NewObject: model.NewAttemptWorkspaceObjectID, NewVersion: model.NewWorkspaceContentVersion,
 	})
 	require.NoError(t, err)
 	return f
@@ -616,6 +623,20 @@ func (s *attemptWorkspaceLedger) ResolveFile(_ context.Context, access store.Exa
 		}
 	}
 	return nil, store.NewErrNotFound("attempt_workspace_entry", id.String())
+}
+
+func (s *attemptWorkspaceLedger) ResolveWorkspacePath(
+	_ context.Context, access store.ExamAttemptWorkspaceReadAccess, path string,
+) (*store.CandidateAttemptWorkspaceItem, bool, error) {
+	if err := s.readable(access); err != nil {
+		return nil, false, err
+	}
+	for _, item := range s.items {
+		if item.Path == path {
+			return &item, true, nil
+		}
+	}
+	return nil, false, nil
 }
 
 func (s *attemptWorkspaceLedger) ListJournal(_ context.Context, options store.CandidateWorkspaceJournalOptions) (*store.CandidateWorkspaceJournalPage, error) {

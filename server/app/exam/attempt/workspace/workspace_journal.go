@@ -5,20 +5,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package workspace
 
 import (
 	"context"
 	"errors"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
 type WorkspaceJournalQuery struct {
-	Access      CandidateAccess
+	Access      attemptaccess.CandidateAccess
 	AfterCursor int64
 	Limit       int
 }
@@ -43,7 +44,7 @@ func (s *Service) ListCandidateExamWorkspaceJournal(
 	query WorkspaceJournalQuery,
 ) (_ WorkspaceJournalPage, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	candidateAccess, err := candidateSelector(inv, query.Access)
+	candidateAccess, err := attemptaccess.Candidate(inv, query.Access)
 	if err != nil {
 		return WorkspaceJournalPage{}, err
 	}
@@ -67,7 +68,7 @@ func (s *Service) listWorkspaceJournal(
 		Limit:       limit,
 	})
 	if err != nil {
-		return WorkspaceJournalPage{}, storeError(storeErrors, err)
+		return WorkspaceJournalPage{}, storeError(err)
 	}
 
 	if !stored.NotBehind(afterCursor) {

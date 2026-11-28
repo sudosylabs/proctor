@@ -11,9 +11,9 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strconv"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/operational"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -87,13 +87,6 @@ var storeErrors = apperror.StoreTable{
 		"attempt_participation_expired":            "exam.attempt.connection_lost",
 		"attempt_connection_open":                  "exam.attempt.already_connected",
 		"attempt_connection_closed":                "exam.attempt.connection_closed",
-		"attempt_workspace_path":                   "exam.attempt.workspace.path_conflict",
-		"attempt_workspace_entry":                  "exam.attempt.workspace.entry_conflict",
-		"attempt_workspace_content_version":        "exam.attempt.workspace.content_conflict",
-		"attempt_workspace_not_empty":              "exam.attempt.workspace.directory_not_empty",
-		"attempt_workspace_entry_limit":            "exam.attempt.workspace.entry_limit",
-		"attempt_workspace_size_limit":             "exam.attempt.workspace.size_limit",
-		"attempt_workspace_object_state":           "exam.attempt.workspace.object_conflict",
 		"attempt_workspace_cursor":                 "exam.attempt.workspace.cursor_conflict",
 		// A stale environment owner is in the position of a closed connection.
 		"attempt_environment_owner":       "exam.attempt.connection_closed",
@@ -133,12 +126,7 @@ func storeError(table apperror.StoreTable, err error) error {
 	case errors.As(err, &browserRefusal):
 		return apperror.New(deliveryRefusalCode(browserRefusal.Reason)).Wrap(err)
 	case errors.As(err, &capacity):
-		return apperror.New("exam.delivery.metadata_capacity").WithFields(map[string]string{
-			"control_metadata_bytes":       strconv.FormatInt(capacity.ControlMetadataBytes, 10),
-			"control_metadata_limit_bytes": strconv.FormatInt(capacity.ControlMetadataLimitBytes, 10),
-			"required_reservation_bytes":   strconv.FormatInt(capacity.RequiredReservationBytes, 10),
-			"remaining_reservable_bytes":   strconv.FormatInt(capacity.RemainingReservableBytes, 10),
-		}).Wrap(err)
+		return attemptfault.DeliveryMetadataCapacity(capacity, err)
 	default:
 		return table.Translate(err)
 	}

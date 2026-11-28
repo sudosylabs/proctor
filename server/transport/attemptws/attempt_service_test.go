@@ -71,7 +71,7 @@ func newAttemptFixture(t testing.TB) *attemptFixture {
 	service, err := attempt.New(attempt.Dependencies{
 		Persistence: f.store, FocusLoss: attemptFocusLoss{s: f.store}, SecurityPreflight: unusedSecurityPreflight{},
 		NativeDelivery: unusedNativeDelivery{}, BrowserDelivery: attemptBrowserDelivery{s: f.store},
-		DeliveryBudget: attemptDeliveryBudget{s: f.store}, Workspace: unusedWorkspaces{}, Submissions: unusedSubmissions{},
+		DeliveryBudget: attemptDeliveryBudget{s: f.store}, Submissions: unusedSubmissions{},
 		Sittings: attemptSittings{f: f},
 		Managers: attempt.SittingManagerAuthorizer{Sittings: managers, Submissions: unusedSubmissions{}, Audit: f.control.Auditor},
 		Auditor:  f.control.Auditor, Publisher: publisher, Content: unusedContent{},
@@ -83,8 +83,7 @@ func newAttemptFixture(t testing.TB) *attemptFixture {
 		NewParticipation: model.NewAttemptParticipationID, NewConnection: model.NewAttemptConnectionID,
 		NewEvidence: model.NewIntegrityEvidenceID, NewFlag: model.NewIntegrityFlagID, NewSuspension: model.NewAttemptSuspensionID,
 		NewFocusLossSignal: model.NewFocusLossSignalID, NewDiscrepancy: model.NewIntegrityDiscrepancyID,
-		NewWorkspaceEntry: model.NewAttemptWorkspaceEntryID, NewWorkspaceObject: model.NewAttemptWorkspaceObjectID,
-		NewWorkspaceVersion: model.NewWorkspaceContentVersion, NewSubmission: model.NewSubmissionID,
+		NewSubmission:  model.NewSubmissionID,
 		NewReceiptCode: model.NewSubmissionReceiptCode, NewDomainEvent: model.NewDomainEventID, NewJob: model.NewJobID,
 	})
 	require.NoError(t, err)
@@ -502,9 +501,7 @@ func (d desktopBuilds) ResolveNativeDeliveryBuild(context.Context, attempt.Nativ
 type (
 	unusedSecurityPreflight struct{ store.SecurityPreflightStore }
 	unusedNativeDelivery    struct{ store.NativeDeliveryStore }
-	unusedWorkspaces        struct {
-		store.ExamAttemptWorkspaceStore
-	}
+
 	unusedSubmissions   struct{ store.ExamSubmissionStore }
 	unusedSittings      struct{ store.ExamSittingStore }
 	unusedExams         struct{ store.ExamAuthoringStore }

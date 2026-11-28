@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/people"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
@@ -53,12 +54,13 @@ func candidateAttemptAccessHeaders(request *http.Request) (candidateAttemptHeade
 // browser delivery and delivery budget resources, which live in their own
 // files.
 type examAttemptHandlers struct {
-	app    *attempt.Service
-	people *people.Resolver
+	app        *attempt.Service
+	people     *people.Resolver
+	workspaces *workspace.Service
 }
 
-func examAttemptResource(app *attempt.Service, resolver *people.Resolver) route.Resource {
-	h := examAttemptHandlers{app: app, people: resolver}
+func examAttemptResource(app *attempt.Service, workspaces *workspace.Service, resolver *people.Resolver) route.Resource {
+	h := examAttemptHandlers{app: app, workspaces: workspaces, people: resolver}
 	managerCollection := "/exams/{exam_id}/sittings/{exam_sitting_id}/attempts"
 	managerMember := "/exams/{exam_id}/sittings/{exam_sitting_id}/attempts/{exam_attempt_id}"
 	managerBrowserActivity := "/exams/{exam_id}/sittings/{exam_sitting_id}/attempts/{exam_attempt_id}/browser-activity"

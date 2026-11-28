@@ -13,6 +13,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/realtime"
@@ -178,7 +179,7 @@ func (s *Service) PendingScreenClips(
 	candidateAccess CandidateAccess,
 ) (_ []store.ExamAttemptScreenClipView, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	selector, err := candidateSelector(inv, candidateAccess)
+	selector, err := attemptaccess.Candidate(inv, candidateAccess)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +199,7 @@ func (s *Service) TakeScreenClip(
 	clipID model.ScreenClipID,
 ) (_ store.ExamAttemptScreenClipView, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	selector, err := candidateSelector(inv, candidateAccess)
+	selector, err := attemptaccess.Candidate(inv, candidateAccess)
 	if err != nil {
 		return store.ExamAttemptScreenClipView{}, err
 	}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -290,7 +291,7 @@ func (s *Service) SubmitExamAttempt(
 ) (_ store.ExamSubmissionReceipt, resultErr error) {
 	defer func() { s.recordOperational("submit", resultErr) }()
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	workspaceAccess, err := workspaceMutationSelector(inv, command.Access)
+	workspaceAccess, err := attemptaccess.Editor(inv, command.Access)
 	if err != nil {
 		return store.ExamSubmissionReceipt{}, err
 	}

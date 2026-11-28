@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package workspace
 
 import (
 	"sync"
@@ -57,24 +57,6 @@ func environmentWriteRate(resources model.EnvironmentResources) workspaceWriteRa
 	}
 }
 
-// workspaceWriteRateFor reports false for an author kind without a rate,
-// which is then refused.
-func workspaceWriteRateFor(kind model.AttemptWorkspaceAuthorKind, resources model.EnvironmentResources) (workspaceWriteRate, bool) {
-	switch kind {
-	case model.AttemptWorkspaceAuthorCandidate:
-		return candidateWriteRate, true
-	case model.AttemptWorkspaceAuthorAssistant:
-		return assistantWriteRate, true
-	case model.AttemptWorkspaceAuthorEnvironment:
-		if !resources.Valid() {
-			return workspaceWriteRate{}, false
-		}
-		return environmentWriteRate(resources), true
-	default:
-		return workspaceWriteRate{}, false
-	}
-}
-
 // workspaceBudgetSweepSize is the tracked-bucket count past which full idle
 // buckets are forgotten; a forgotten bucket is the same as a full one.
 const workspaceBudgetSweepSize = 4096
@@ -90,7 +72,6 @@ type workspaceWriteRate struct {
 // node. Nodes do not share buckets: the limit protects each node's storage
 // traffic and is not a cluster-wide quota.
 type workspaceWriteBudget struct {
-	rate    func(model.AttemptWorkspaceAuthorKind, model.EnvironmentResources) (workspaceWriteRate, bool)
 	mu      sync.Mutex
 	buckets map[workspaceBudgetKey]*workspaceWriteBucket
 }
@@ -109,27 +90,20 @@ type workspaceWriteBucket struct {
 	at        time.Time
 }
 
-func newWorkspaceWriteBudget(
-	rate func(model.AttemptWorkspaceAuthorKind, model.EnvironmentResources) (workspaceWriteRate, bool),
-) *workspaceWriteBudget {
-	return &workspaceWriteBudget{rate: rate, buckets: make(map[workspaceBudgetKey]*workspaceWriteBucket)}
+func newWorkspaceWriteBudget() *workspaceWriteBudget {
+	return &workspaceWriteBudget{buckets: make(map[workspaceBudgetKey]*workspaceWriteBucket)}
 }
 
 // spend takes nothing and reports false when mutations or bytes would go
-// below zero, or when the kind has no rate.
+// below zero.
 func (b *workspaceWriteBudget) spend(
 	attemptID model.ExamAttemptID,
 	kind model.AttemptWorkspaceAuthorKind,
-	resources model.EnvironmentResources,
+	rate workspaceWriteRate,
 	mutations int,
 	bytes int64,
 	now time.Time,
 ) bool {
-	rate, ok := b.rate(kind, resources)
-	if !ok {
-		return false
-	}
-
 	b.mu.Lock()
 	defer b.mu.Unlock()
 

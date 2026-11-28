@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package workspace
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -32,7 +33,7 @@ func TestStarterOriginWorkspaceFileOpensPinnedStarterBytesWithAttemptObjectIdent
 		StorageOrigin: model.AttemptWorkspaceStorageStarter, StarterObjectID: starterID,
 		AttemptObjectID: attemptObjectID, ContentVersion: version,
 	}
-	opened, err := f.service.OpenCandidateExamWorkspaceFile(context.Background(), f.inv, OpenWorkspaceFileQuery{Access: CandidateAccess{
+	opened, err := f.service.OpenCandidateExamWorkspaceFile(context.Background(), f.inv, OpenWorkspaceFileQuery{Access: attemptaccess.CandidateAccess{
 		AttemptID: f.attemptID, ConnectionID: f.connectionID, ContinuityCredential: model.NewCredentialToken(),
 	}, EntryID: entryID})
 	require.NoError(t, err)
@@ -49,7 +50,7 @@ func TestWorkspaceListUsesPathFreeSnapshotCursor(t *testing.T) {
 	f.workspace.page = &store.CandidateAttemptWorkspacePage{WorkspaceID: workspaceID, Cursor: 7,
 		Items: []store.CandidateAttemptWorkspaceItem{{EntryID: model.NewAttemptWorkspaceEntryID(),
 			Kind: model.StarterWorkspaceEntryDirectory, Path: "cmd"}}, HasMore: true}
-	page, err := f.service.ListCandidateExamWorkspace(context.Background(), f.inv, WorkspaceQuery{Access: CandidateAccess{
+	page, err := f.service.ListCandidateExamWorkspace(context.Background(), f.inv, WorkspaceQuery{Access: attemptaccess.CandidateAccess{
 		AttemptID: f.attemptID, ConnectionID: f.connectionID, ContinuityCredential: model.NewCredentialToken(),
 	}, ExpectedCursor: -1, Limit: 20})
 	require.NoError(t, err)
@@ -64,7 +65,7 @@ func TestWorkspaceListUsesPathFreeSnapshotCursor(t *testing.T) {
 
 func TestWorkspaceListRejectsUnboundedOrInvalidCursorsBeforeStore(t *testing.T) {
 	t.Parallel()
-	candidateAccess := CandidateAccess{ContinuityCredential: model.NewCredentialToken()}
+	candidateAccess := attemptaccess.CandidateAccess{ContinuityCredential: model.NewCredentialToken()}
 	for _, query := range []WorkspaceQuery{
 		{Access: candidateAccess, ExpectedCursor: -1, Limit: 0},
 		{Access: candidateAccess, ExpectedCursor: -1, Limit: 201},
@@ -90,7 +91,7 @@ func TestOpenAttemptOriginWorkspaceFileUsesOpaqueAttemptObject(t *testing.T) {
 		SizeBytes: 4, SHA256: strings.Repeat("c", 64)}, StorageOrigin: model.AttemptWorkspaceStorageAttempt,
 		AttemptObjectID: objectID, ContentVersion: version}
 	f.content.openAttemptBody = "work"
-	opened, err := f.service.OpenCandidateExamWorkspaceFile(context.Background(), f.inv, OpenWorkspaceFileQuery{Access: CandidateAccess{AttemptID: f.attemptID,
+	opened, err := f.service.OpenCandidateExamWorkspaceFile(context.Background(), f.inv, OpenWorkspaceFileQuery{Access: attemptaccess.CandidateAccess{AttemptID: f.attemptID,
 		ConnectionID: f.connectionID, ContinuityCredential: model.NewCredentialToken()}, EntryID: entryID})
 	require.NoError(t, err)
 	defer opened.Body.Close()
@@ -104,7 +105,7 @@ func TestPrepareWorkspaceFileUsesPathLookupForCreateAndReplace(t *testing.T) {
 	access := validWorkspaceMutationAccess(f).CandidateAccess
 	content := model.AttemptWorkspaceContent{MediaType: "text/plain", SHA256: strings.Repeat("a", 64), SizeBytes: 4}
 	const path = "answer.go"
-	mutation, entry, err := f.service.PrepareWorkspaceFile(t.Context(), f.inv, access, path, content)
+	mutation, entry, err := f.service.PrepareCandidateWorkspaceFile(t.Context(), f.inv, access, path, content)
 	require.NoError(t, err)
 	require.Nil(t, entry)
 	require.Equal(t, createFile(path, content.SHA256, content.SizeBytes), mutation)
@@ -113,7 +114,7 @@ func TestPrepareWorkspaceFileUsesPathLookupForCreateAndReplace(t *testing.T) {
 	existing := &store.CandidateAttemptWorkspaceItem{EntryID: model.NewAttemptWorkspaceEntryID(),
 		Kind: model.StarterWorkspaceEntryFile, Path: path, ContentVersion: model.NewWorkspaceContentVersion(), MediaType: "text/x-go"}
 	f.workspace.pathEntry = existing
-	mutation, entry, err = f.service.PrepareWorkspaceFile(t.Context(), f.inv, access, path, content)
+	mutation, entry, err = f.service.PrepareCandidateWorkspaceFile(t.Context(), f.inv, access, path, content)
 	require.NoError(t, err)
 	require.Equal(t, existing, entry)
 	require.Equal(t, WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationReplaceFile, EntryID: existing.EntryID,

@@ -95,7 +95,7 @@ func TestManagerAttemptOperationsAuthorizeBeforeReadingAttempts(t *testing.T) {
 	}
 }
 
-func TestContentSelectorsPreserveCandidateAccessErrors(t *testing.T) {
+func TestResourceSelectorPreservesCandidateAccessErrors(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	invalidCall := invocation.New(model.Principal{}, model.RequestMetadata{})
@@ -103,10 +103,6 @@ func TestContentSelectorsPreserveCandidateAccessErrors(t *testing.T) {
 	for _, open := range []func() error{
 		func() error {
 			_, err := f.service.OpenCandidateExamResource(context.Background(), invalidCall, OpenResourceQuery{Access: candidateAccess, ResourceID: model.NewExamResourceID()})
-			return err
-		},
-		func() error {
-			_, err := f.service.OpenCandidateExamWorkspaceFile(context.Background(), invalidCall, OpenWorkspaceFileQuery{Access: candidateAccess, EntryID: model.NewAttemptWorkspaceEntryID()})
 			return err
 		},
 	} {
@@ -129,7 +125,6 @@ type fixture struct {
 	revision     *model.ExamRevision
 	order        []string
 	persistence  *attemptStoreFake
-	workspace    *attemptWorkspaceStoreFake
 	submissions  *submissionStoreFake
 	mail         *receiptMail
 	// control is the real auditor. What it records joins order as
@@ -169,7 +164,6 @@ func newFixture(t *testing.T) *fixture {
 			ContentVersion: model.NewWorkspaceContentVersion(), MediaType: "text/x-go", SizeBytes: 4, SHA256: strings.Repeat("a", 64)},
 	}}
 	f.persistence = &attemptStoreFake{f: f, firstAdmission: true, connectionOpened: true}
-	f.workspace = &attemptWorkspaceStoreFake{f: f}
 	f.submissions = &submissionStoreFake{f: f}
 	f.mail = newReceiptMail(t, f)
 	f.managerID, f.reviewerID = model.NewUserID(), model.NewUserID()
@@ -202,7 +196,7 @@ func newFixture(t *testing.T) *fixture {
 	require.NoError(t, configurationErr)
 	service, err := New(Dependencies{
 		Persistence: f.persistence, FocusLoss: f.persistence, SecurityPreflight: f.persistence, NativeDelivery: f.persistence,
-		BrowserDelivery: f.persistence, DeliveryBudget: f.persistence, Workspace: f.workspace, Submissions: f.submissions, Sittings: &sittingFake{f: f},
+		BrowserDelivery: f.persistence, DeliveryBudget: f.persistence, Submissions: f.submissions, Sittings: &sittingFake{f: f},
 		Managers: SittingManagerAuthorizer{Sittings: f.managers.service(t, f.control, func() time.Time { return f.at }),
 			Submissions: f.submissions, Audit: f.control.Auditor},
 		Auditor: f.control.Auditor, Publisher: f.publisher, Content: f.content, Mail: f.mail.preparer,
@@ -227,9 +221,6 @@ func newFixture(t *testing.T) *fixture {
 			}
 			return model.NewIntegrityDiscrepancyID()
 		},
-		NewWorkspaceEntry:   func() model.AttemptWorkspaceEntryID { return entryIDOrNew(f.workspace) },
-		NewWorkspaceObject:  model.NewAttemptWorkspaceObjectID,
-		NewWorkspaceVersion: func() model.WorkspaceContentVersion { return workspaceVersionOrNew(f.workspace) },
 		NewSubmission: func() model.SubmissionID {
 			if f.submissionID.IsValid() {
 				return f.submissionID
@@ -402,8 +393,6 @@ func decodeAuditRecord(t testing.TB, event *model.AuditEvent) auditRecord {
 type contentFake struct {
 	f               *fixture
 	starterID       model.StarterWorkspaceObjectID
-	attemptObjectID model.AttemptWorkspaceObjectID
-	attemptContent  *model.AttemptWorkspaceContent
 	openAttemptID   model.AttemptWorkspaceObjectID
 	openAttemptBody string
 	clipChunkSHA256 string
@@ -421,11 +410,6 @@ func (f *contentFake) StageScreenClipChunk(_ context.Context, _ model.ScreenClip
 	return f.clipChunkErr
 }
 
-func (f *contentFake) StageAttemptWorkspaceObject(_ context.Context, id model.AttemptWorkspaceObjectID, _ io.Reader, _ int64, _ string) (*model.AttemptWorkspaceContent, error) {
-	f.f.order = append(f.f.order, "content.stage")
-	f.attemptObjectID = id
-	return f.attemptContent, nil
-}
 func (f *contentFake) OpenAttemptWorkspaceObject(_ context.Context, id model.AttemptWorkspaceObjectID) (io.ReadCloser, error) {
 	f.openAttemptID = id
 	return io.NopCloser(strings.NewReader(f.openAttemptBody)), nil
@@ -439,6 +423,13 @@ func (f *contentFake) OpenStarterWorkspaceObject(_ context.Context, id model.Sta
 	return io.NopCloser(strings.NewReader("workspace")), nil
 }
 
+func validWorkspaceMutationAccess(f *fixture) WorkspaceMutationAccess {
+	return WorkspaceMutationAccess{CandidateAccess: CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID,
+		ContinuityCredential: model.NewCredentialToken()}, ParticipationID: model.NewAttemptParticipationID(), Generation: 1}
+}
+
+// workspaceTargetFixture points the fake Store at a fresh Attempt Workspace of
+// the fixture's Sitting and candidate.
 func syntheticNativeAgreement(t *testing.T, build model.DesktopBuildTuple) *model.DesktopNativeAgreement {
 	t.Helper()
 	return nativetest.NativeAgreement(t, build)

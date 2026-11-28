@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package workspace
 
 import (
 	"context"
@@ -16,18 +16,14 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// WorkspaceMutationAccess is CandidateAccess fenced to one participation
-// generation, so a superseded participation cannot change the workspace.
-type WorkspaceMutationAccess struct {
-	CandidateAccess
-	ParticipationID model.AttemptParticipationID
-	Generation      int64
-}
+// WorkspaceMutationAccess binds candidate access to a participation generation.
+type WorkspaceMutationAccess = attemptaccess.WorkspaceMutationAccess
 
 // WorkspaceBatchMutation is one change in a workspace batch.
 //
@@ -98,13 +94,14 @@ func (s *Service) ApplyCandidateExamWorkspaceBatch(
 	command ApplyWorkspaceBatchCommand,
 ) (_ WorkspaceBatchResult, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	workspaceAccess, err := workspaceMutationSelector(inv, command.Access)
+	workspaceAccess, err := attemptaccess.Editor(inv, command.Access)
 	if err != nil {
 		return WorkspaceBatchResult{}, err
 	}
 
 	return s.applyWorkspaceWrite(ctx, workspaceWriter{
 		access:    workspaceAccess,
+		rate:      candidateWriteRate,
 		candidate: workspaceAccess.CandidateUserID,
 		beginAudit: func(ctx context.Context, target *store.ExamAttemptWorkspaceMutationTarget, value map[string]any) (model.AuditEventID, error) {
 			return s.auditor.Begin(ctx, access.Mutation{
@@ -125,14 +122,13 @@ func (s *Service) ApplyCandidateExamWorkspaceBatch(
 	})
 }
 
-// workspaceWriter is who writes a batch. Both kinds write as the candidate;
-// they differ in how the store proves them and how the audit records the
-// candidate. The environment names no candidate until the store resolves one.
+// workspaceWriter supplies the writer's access, budget and audit for a batch.
+// The environment names no candidate until the store resolves one.
 type workspaceWriter struct {
 	access    store.ExamAttemptWorkspaceWriteAccess
 	candidate model.UserID
-	// resources size the budget; zero for the editor.
-	resources  model.EnvironmentResources
+	// rate is the write budget selected by the entry point.
+	rate       workspaceWriteRate
 	beginAudit func(context.Context, *store.ExamAttemptWorkspaceMutationTarget, map[string]any) (model.AuditEventID, error)
 }
 
@@ -175,7 +171,7 @@ func (s *Service) applyWorkspaceWrite(ctx context.Context, writer workspaceWrite
 
 	// Spend the budget before reserving or staging, so a writer that outruns
 	// it costs storage nothing. An exact retry spends again.
-	if !s.workspaceBudget.spend(attemptID, writer.access.WorkspaceAuthor().Kind, writer.resources, len(write.Mutations),
+	if !s.workspaceBudget.spend(attemptID, writer.access.WorkspaceAuthor().Kind, writer.rate, len(write.Mutations),
 		bytes, s.now()) {
 		return WorkspaceBatchResult{}, apperror.New("exam.attempt.workspace.rate_limited")
 	}
@@ -195,7 +191,7 @@ func (s *Service) applyWorkspaceWrite(ctx context.Context, writer workspaceWrite
 		ObjectIDs: objectIDs,
 	})
 	if err != nil {
-		return WorkspaceBatchResult{}, storeError(storeErrors, err)
+		return WorkspaceBatchResult{}, storeError(err)
 	}
 	if !validWorkspaceTarget(target, writer.candidate) {
 		return WorkspaceBatchResult{}, apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent Attempt Workspace mutation target"))
@@ -403,9 +399,9 @@ func workspaceBatchItemError(err error, index int) error {
 func workspaceBatchStoreError(err error) error {
 	var item *store.ErrAttemptWorkspaceBatchItem
 	if errors.As(err, &item) {
-		return workspaceBatchItemError(storeError(storeErrors, item.Err), item.Index)
+		return workspaceBatchItemError(storeError(item.Err), item.Index)
 	}
-	return storeError(storeErrors, err)
+	return storeError(err)
 }
 
 func isInvalidAttemptWorkspaceContent(err error) bool {

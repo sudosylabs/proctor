@@ -11,6 +11,7 @@ import (
 	"context"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -38,61 +39,13 @@ func (s *Service) VerifyAssistantCandidate(
 	if err != nil {
 		return AssistantCandidate{}, err
 	}
-	editor, err := workspaceMutationSelector(inv, WorkspaceMutationAccess{
+	editor, err := attemptaccess.Editor(inv, WorkspaceMutationAccess{
 		CandidateAccess: candidateAccess, ParticipationID: verified.ParticipationID, Generation: verified.Generation,
 	})
 	if err != nil {
 		return AssistantCandidate{}, err
 	}
 	return AssistantCandidate{ExamID: verified.ExamID, Editor: editor, SittingID: verified.SittingID, ClassID: verified.ClassID}, nil
-}
-
-// AssistantWorkspaceBatchCommand is an assistant edit. The candidate's live
-// editor proof grants it; the conversation, turn and call only attribute it.
-type AssistantWorkspaceBatchCommand struct {
-	Candidate               AssistantCandidate
-	ConversationID          model.AssistantConversationID
-	TurnID                  model.AssistantTurnID
-	CallID                  model.AssistantCallID
-	Mutations               []WorkspaceBatchMutation
-	ExpectedWorkspaceCursor *int64
-	Content                 WorkspaceBatchContent
-	IdempotencyKey          string
-}
-
-// ApplyAssistantWorkspaceBatch is the editor's batch written by the assistant
-// on the candidate's behalf. It takes the one write path, with the assistant
-// author and its own budget; the audit names the candidate as actor and the
-// assistant call as the author, as an environment write does.
-func (s *Service) ApplyAssistantWorkspaceBatch(
-	ctx context.Context,
-	system invocation.System,
-	command AssistantWorkspaceBatchCommand,
-) (_ WorkspaceBatchResult, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	if err := validEnvironmentCaller(system); err != nil {
-		return WorkspaceBatchResult{}, err
-	}
-	assistantAccess := store.ExamAttemptWorkspaceAssistantAccess{ExamAttemptWorkspaceEditorAccess: command.Candidate.Editor,
-		ConversationID: command.ConversationID, TurnID: command.TurnID, CallID: command.CallID}
-	if !assistantAccess.WorkspaceAuthor().IsValid() {
-		return WorkspaceBatchResult{}, apperror.Invalid("exam.attempt.invalid", "assistant_author")
-	}
-	return s.applyWorkspaceWrite(ctx, workspaceWriter{
-		access:    assistantAccess,
-		candidate: command.Candidate.Editor.CandidateUserID,
-		beginAudit: func(ctx context.Context, target *store.ExamAttemptWorkspaceMutationTarget, value map[string]any) (model.AuditEventID, error) {
-			value["system_task"] = system.Task
-			return s.systemAuditor.BeginOnBehalf(ctx, target.CandidateUserID, model.ActionExamSittingParticipate,
-				model.Resource{Type: model.ResourceExamSitting, ID: target.SittingID.String()}, model.RoleScopeClass,
-				target.ClassID.String(), store.ExamAttemptWorkspaceBatchOperation, value)
-		},
-	}, workspaceWrite{
-		Mutations:               command.Mutations,
-		ExpectedWorkspaceCursor: command.ExpectedWorkspaceCursor,
-		Content:                 command.Content,
-		IdempotencyKey:          command.IdempotencyKey,
-	})
 }
 
 // AssistantStoreError presents a store refusal as the editor would see it,

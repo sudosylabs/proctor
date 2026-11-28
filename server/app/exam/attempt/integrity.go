@@ -61,6 +61,6 @@ func newIntegrityService(s *Service, deps Dependencies) *IntegrityService {
 			presentation, err := s.GetCandidateExamPresentation(ctx, inv, proof)
 			return presentation.RuntimeCapabilities, err
 		},
-		BrowserDeliveryFailure: s.browserDeliveryFailure,
+		BrowserDeliveryFailure: s.DeliveryService.BrowserDeliveryFailure,
 	})
 }

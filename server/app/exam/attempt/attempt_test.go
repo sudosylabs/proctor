@@ -151,7 +151,7 @@ type fixture struct {
 	desktopBuild  model.DesktopBuildTuple
 }
 
-func newFixture(t *testing.T) *fixture {
+func newFixture(t *testing.T, configure ...func(*fixture, *Dependencies)) *fixture {
 	t.Helper()
 	f := &fixture{t: t, userID: model.NewUserID(), attemptID: model.NewExamAttemptID(), connectionID: model.NewAttemptConnectionID(),
 		at: time.Date(2026, time.August, 17, 9, 0, 0, 0, time.UTC), settler: &settlerFake{}}
@@ -194,7 +194,7 @@ func newFixture(t *testing.T) *fixture {
 	var configurationErr error
 	f.configuration, configurationErr = (model.AttemptConfigurationCandidate{ManifestFingerprint: f.desktopBuild.AttemptConfigurationManifestFingerprint, RegistryFingerprint: f.desktopBuild.DesktopSettingsRegistryFingerprint, UserSettingsRevision: model.NewUserSettingsRevision(), DesktopBuild: f.desktopBuild.DesktopBuildID, DesktopTarget: f.desktopBuild.TargetTuple(), Presentation: model.AttemptConfigurationPresentation{ColorTheme: "dark", ZoomPercent: 100, EditorFontSizePX: 14, EditorLineHeightPX: 22, ScreenReaderMode: "auto", AnnouncementMode: "auto", CursorStyle: "line", CursorBlinking: "blink"}, ApprovedCommands: []string{}, ApprovedKeybindings: []string{}}).Freeze(model.NewID())
 	require.NoError(t, configurationErr)
-	service, err := New(Dependencies{
+	deps := Dependencies{
 		Persistence: f.persistence, FocusLoss: f.persistence, SecurityPreflight: f.persistence, NativeDelivery: f.persistence,
 		BrowserDelivery: f.persistence, DeliveryBudget: f.persistence, Submissions: f.submissions, Sittings: &sittingFake{f: f},
 		Managers: SittingManagerAuthorizer{Sittings: f.managers.service(t, f.control, func() time.Time { return f.at }),
@@ -236,7 +236,11 @@ func newFixture(t *testing.T) *fixture {
 		NewDomainEvent:     model.NewDomainEventID,
 		NewJob:             model.NewJobID,
 		EnvironmentSettler: f.settler,
-	})
+	}
+	for _, option := range configure {
+		option(f, &deps)
+	}
+	service, err := New(deps)
 	require.NoError(t, err)
 	f.service = service
 	f.inv = invocation.New(model.Principal{UserID: f.userID, SessionID: model.NewSessionID(), CredentialID: model.PrincipalCredentialID(model.NewID()),

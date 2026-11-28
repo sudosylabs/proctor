@@ -21,7 +21,7 @@ import (
 
 func TestDeliveryBudgetHTTPRequiresOwnedSelectorAndLiveStopFences(t *testing.T) {
 	f := newAttemptFixture(t)
-	api := f.api(t, deliveryBudgetResource(f.service))
+	api := f.api(t, deliveryBudgetResource(f.service.DeliveryService))
 	base := f.candidatePath("/delivery-limits")
 	request := f.candidateRequest(t, http.MethodGet, base+"?participation_id="+f.participation.ID.String())
 	request.Header.Del(candidateAttemptCredentialHeader)

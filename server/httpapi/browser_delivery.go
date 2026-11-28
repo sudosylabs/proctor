@@ -12,13 +12,14 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
 )
 
-func browserDeliveryResource(app *attempt.Service) route.Resource {
-	h := examAttemptHandlers{app: app}
+func browserDeliveryResource(app *delivery.Service) route.Resource {
+	h := deliveryHandlers{app: app}
 	return route.NewResource(
 		"browser-delivery",
 		route.Endpoint{
@@ -221,14 +222,14 @@ func browserDeliveryResource(app *attempt.Service) route.Resource {
 	)
 }
 
-func browserSourceQuery(request route.Request, list bool) (attempt.BrowserSourceQuery, error) {
+func browserSourceQuery(request route.Request, list bool) (delivery.BrowserSourceQuery, error) {
 	attemptID, err := route.PathID[model.ExamAttemptID](request, "exam_attempt_id")
 	if err != nil {
-		return attempt.BrowserSourceQuery{}, err
+		return delivery.BrowserSourceQuery{}, err
 	}
 
-	query := attempt.BrowserSourceQuery{
-		Access:          attempt.CandidateAccess{AttemptID: attemptID},
+	query := delivery.BrowserSourceQuery{
+		Access:          participation.CandidateAccess{AttemptID: attemptID},
 		SourceSessionID: model.BrowserSourceSessionID(request.Params["source_session_id"]),
 	}
 	if list {
@@ -255,7 +256,7 @@ func browserSourceQuery(request route.Request, list bool) (attempt.BrowserSource
 
 	return query, nil
 }
-func (h examAttemptHandlers) browserSourceStatus(request route.Request) (route.Result, error) {
+func (h deliveryHandlers) browserSourceStatus(request route.Request) (route.Result, error) {
 	query, err := browserSourceQuery(request, false)
 	if err != nil {
 		return route.Result{}, err
@@ -269,7 +270,7 @@ func (h examAttemptHandlers) browserSourceStatus(request route.Request) (route.R
 	}
 	return route.JSON(http.StatusOK, value).WithHeaders(noStoreHeaders()), nil
 }
-func (h examAttemptHandlers) browserSourceList(request route.Request) (route.Result, error) {
+func (h deliveryHandlers) browserSourceList(request route.Request) (route.Result, error) {
 	query, err := browserSourceQuery(request, true)
 	if err != nil {
 		return route.Result{}, err
@@ -307,7 +308,7 @@ func (h examAttemptHandlers) browserSourceList(request route.Request) (route.Res
 	return route.JSON(http.StatusOK, response).WithHeaders(noStoreHeaders()), nil
 }
 
-func (h examAttemptHandlers) browserDeliveryReceipts(request route.Request) (route.Result, error) {
+func (h deliveryHandlers) browserDeliveryReceipts(request route.Request) (route.Result, error) {
 	query, err := browserSourceQuery(request, false)
 	if err != nil {
 		return route.Result{}, err
@@ -378,7 +379,7 @@ func browserReceiptCursorSpec() route.CursorSpec[browserReceiptCursor] {
 		},
 	}
 }
-func (h examAttemptHandlers) declareBrowserDeliveryGaps(request route.Request) (route.Result, error) {
+func (h deliveryHandlers) declareBrowserDeliveryGaps(request route.Request) (route.Result, error) {
 	query, err := browserSourceQuery(request, false)
 	if err != nil {
 		return route.Result{}, err
@@ -389,7 +390,7 @@ func (h examAttemptHandlers) declareBrowserDeliveryGaps(request route.Request) (
 		return route.Result{}, err
 	}
 
-	value, err := h.app.DeclareBrowserDeliveryGaps(request.Context, request.Invocation(), attempt.BrowserDeliveryGapsCommand{
+	value, err := h.app.DeclareBrowserDeliveryGaps(request.Context, request.Invocation(), delivery.BrowserDeliveryGapsCommand{
 		Query:          query,
 		Declaration:    body,
 		IdempotencyKey: request.IdempotencyKey,
@@ -414,7 +415,7 @@ type browserDeliveryGapResponse struct {
 	Status  model.BrowserSourceStatus `json:"status"`
 }
 
-func (h examAttemptHandlers) sealBrowserDelivery(request route.Request) (route.Result, error) {
+func (h deliveryHandlers) sealBrowserDelivery(request route.Request) (route.Result, error) {
 	query, err := browserSourceQuery(request, false)
 	if err != nil {
 		return route.Result{}, err
@@ -425,7 +426,7 @@ func (h examAttemptHandlers) sealBrowserDelivery(request route.Request) (route.R
 		return route.Result{}, err
 	}
 
-	value, err := h.app.SealBrowserDelivery(request.Context, request.Invocation(), attempt.BrowserDeliveryFinalCommand{
+	value, err := h.app.SealBrowserDelivery(request.Context, request.Invocation(), delivery.BrowserDeliveryFinalCommand{
 		Query:          query,
 		Declaration:    body,
 		IdempotencyKey: request.IdempotencyKey,
@@ -439,7 +440,7 @@ func (h examAttemptHandlers) sealBrowserDelivery(request route.Request) (route.R
 
 	return route.JSON(http.StatusOK, value).WithHeaders(noStoreHeaders()), nil
 }
-func (h examAttemptHandlers) updateBrowserDeliverySummary(request route.Request) (route.Result, error) {
+func (h deliveryHandlers) updateBrowserDeliverySummary(request route.Request) (route.Result, error) {
 	query, err := browserSourceQuery(request, false)
 	if err != nil {
 		return route.Result{}, err
@@ -450,7 +451,7 @@ func (h examAttemptHandlers) updateBrowserDeliverySummary(request route.Request)
 		return route.Result{}, err
 	}
 
-	value, err := h.app.UpdateBrowserDeliverySummary(request.Context, request.Invocation(), attempt.BrowserDeliverySummaryCommand{
+	value, err := h.app.UpdateBrowserDeliverySummary(request.Context, request.Invocation(), delivery.BrowserDeliverySummaryCommand{
 		Query:          query,
 		Summary:        body,
 		IdempotencyKey: request.IdempotencyKey,
@@ -464,7 +465,7 @@ func (h examAttemptHandlers) updateBrowserDeliverySummary(request route.Request)
 
 	return route.JSON(http.StatusOK, value).WithHeaders(noStoreHeaders()), nil
 }
-func (h examAttemptHandlers) appendHistoricalBrowserDelivery(request route.Request) (route.Result, error) {
+func (h deliveryHandlers) appendHistoricalBrowserDelivery(request route.Request) (route.Result, error) {
 	query, err := browserSourceQuery(request, false)
 	if err != nil {
 		return route.Result{}, err
@@ -478,7 +479,7 @@ func (h examAttemptHandlers) appendHistoricalBrowserDelivery(request route.Reque
 		return route.Result{}, err
 	}
 
-	value, err := h.app.AppendHistoricalBrowserDelivery(request.Context, request.Invocation(), attempt.BrowserDeliveryAppendCommand{
+	value, err := h.app.AppendHistoricalBrowserDelivery(request.Context, request.Invocation(), delivery.BrowserDeliveryAppendCommand{
 		Query:          query,
 		Batch:          body,
 		IdempotencyKey: request.IdempotencyKey,

@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package delivery
 
 import (
 	"context"
@@ -13,7 +13,8 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/browseractivity"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -73,8 +74,8 @@ func (s *Service) DeclareBrowserDeliveryGaps(
 	inv invocation.Invocation,
 	command BrowserDeliveryGapsCommand,
 ) (_ *model.BrowserDeliveryGapResult, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	release, admissionErr := s.enterControl(ctx, inv, false)
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
+	release, admissionErr := s.enterControl(ctx, inv)
 	if admissionErr != nil {
 		return nil, admissionErr
 	}
@@ -110,15 +111,15 @@ func (s *Service) DeclareBrowserDeliveryGaps(
 	if err != nil {
 		var capacity *model.DeliveryMetadataCapacity
 		if errors.As(err, &capacity) {
-			return nil, s.browserDeliveryFailure(ctx, deliveryAccess, err)
+			return nil, s.BrowserDeliveryFailure(ctx, deliveryAccess, err)
 		}
 
 		var refusal *store.BrowserDeliveryRefusal
 		if errors.As(err, &refusal) {
-			return nil, s.browserDeliveryFailure(ctx, deliveryAccess, err)
+			return nil, s.BrowserDeliveryFailure(ctx, deliveryAccess, err)
 		}
 
-		return nil, s.failAudit(ctx, audit, s.browserDeliveryFailure(ctx, deliveryAccess, err))
+		return nil, attemptfault.FailAudit(ctx, s.auditor, audit, s.BrowserDeliveryFailure(ctx, deliveryAccess, err))
 	}
 
 	if value == nil ||
@@ -131,7 +132,7 @@ func (s *Service) DeclareBrowserDeliveryGaps(
 	}
 
 	if value.Status.InterpretationAdvanced {
-		s.publishEvidenceChanged(ctx, value.Status.ExamID, value.Status.SittingID, deliveryAccess.Access.AttemptID, value.Status.ServerTime)
+		s.effects.EvidenceChanged(ctx, value.Status.ExamID, value.Status.SittingID, deliveryAccess.Access.AttemptID, value.Status.ServerTime)
 	}
 
 	return value, nil
@@ -144,8 +145,8 @@ func (s *Service) SealBrowserDelivery(
 	inv invocation.Invocation,
 	command BrowserDeliveryFinalCommand,
 ) (_ *model.BrowserSourceStatus, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	release, admissionErr := s.enterControl(ctx, inv, false)
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
+	release, admissionErr := s.enterControl(ctx, inv)
 	if admissionErr != nil {
 		return nil, admissionErr
 	}
@@ -181,15 +182,15 @@ func (s *Service) SealBrowserDelivery(
 	if err != nil {
 		var capacity *model.DeliveryMetadataCapacity
 		if errors.As(err, &capacity) {
-			return nil, s.browserDeliveryFailure(ctx, deliveryAccess, err)
+			return nil, s.BrowserDeliveryFailure(ctx, deliveryAccess, err)
 		}
 
 		var refusal *store.BrowserDeliveryRefusal
 		if errors.As(err, &refusal) {
-			return nil, s.browserDeliveryFailure(ctx, deliveryAccess, err)
+			return nil, s.BrowserDeliveryFailure(ctx, deliveryAccess, err)
 		}
 
-		return nil, s.failAudit(ctx, audit, s.browserDeliveryFailure(ctx, deliveryAccess, err))
+		return nil, attemptfault.FailAudit(ctx, s.auditor, audit, s.BrowserDeliveryFailure(ctx, deliveryAccess, err))
 	}
 
 	if value == nil || value.Validate() != nil || value.SourceSessionID != deliveryAccess.SourceSessionID {
@@ -197,7 +198,7 @@ func (s *Service) SealBrowserDelivery(
 	}
 
 	if value.InterpretationAdvanced {
-		s.publishEvidenceChanged(ctx, value.ExamID, value.SittingID, deliveryAccess.Access.AttemptID, value.ServerTime)
+		s.effects.EvidenceChanged(ctx, value.ExamID, value.SittingID, deliveryAccess.Access.AttemptID, value.ServerTime)
 	}
 
 	return value, nil
@@ -210,8 +211,8 @@ func (s *Service) UpdateBrowserDeliverySummary(
 	inv invocation.Invocation,
 	command BrowserDeliverySummaryCommand,
 ) (_ *model.BrowserDeliverySummaryResult, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	release, admissionErr := s.enterControl(ctx, inv, false)
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
+	release, admissionErr := s.enterControl(ctx, inv)
 	if admissionErr != nil {
 		return nil, admissionErr
 	}
@@ -245,7 +246,7 @@ func (s *Service) UpdateBrowserDeliverySummary(
 		idem,
 	)
 	if err != nil {
-		return nil, s.failAudit(ctx, audit, s.browserDeliveryFailure(ctx, deliveryAccess, err))
+		return nil, attemptfault.FailAudit(ctx, s.auditor, audit, s.BrowserDeliveryFailure(ctx, deliveryAccess, err))
 	}
 
 	if value == nil ||
@@ -268,8 +269,8 @@ func (s *Service) BrowserDeliveryReceipts(
 	first int64,
 	limit int,
 ) (_ *model.BrowserReceiptPage, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	release, admissionErr := s.enterControl(ctx, inv, false)
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
+	release, admissionErr := s.enterControl(ctx, inv)
 	if admissionErr != nil {
 		return nil, admissionErr
 	}
@@ -285,7 +286,7 @@ func (s *Service) BrowserDeliveryReceipts(
 
 	value, err := s.browserDelivery.BrowserDeliveryReceipts(ctx, deliveryAccess, first, limit)
 	if err != nil {
-		return nil, s.browserDeliveryFailure(ctx, deliveryAccess, err)
+		return nil, s.BrowserDeliveryFailure(ctx, deliveryAccess, err)
 	}
 	if value == nil || value.Receipts == nil || len(value.Receipts) > limit {
 		return nil, apperror.New("exam.attempt.unavailable").Wrap(model.ErrDeliveryInvalid)
@@ -316,7 +317,7 @@ func (s *Service) AppendHistoricalBrowserDelivery(
 	inv invocation.Invocation,
 	command BrowserDeliveryAppendCommand,
 ) (_ *model.BrowserActivityAcknowledgement, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	deliveryAccess, err := browserSourceSelector(inv, command.Query)
 	if err != nil {
 		return nil, err
@@ -362,18 +363,18 @@ func (s *Service) AppendHistoricalBrowserDelivery(
 	if err != nil {
 		var refusal *store.BrowserDeliveryRefusal
 		if errors.As(err, &refusal) {
-			return nil, s.browserDeliveryFailure(ctx, deliveryAccess, err)
+			return nil, s.BrowserDeliveryFailure(ctx, deliveryAccess, err)
 		}
 
-		return nil, s.failAudit(ctx, audit, s.browserDeliveryFailure(ctx, deliveryAccess, err))
+		return nil, attemptfault.FailAudit(ctx, s.auditor, audit, s.BrowserDeliveryFailure(ctx, deliveryAccess, err))
 	}
 
-	if !integrity.ValidBrowserActivityAcknowledgement(value, b.SourceSessionID, b.Events) {
+	if !browseractivity.ValidAcknowledgement(value, b.SourceSessionID, b.Events) {
 		return nil, apperror.New("exam.attempt.unavailable").Wrap(model.ErrDeliveryInvalid)
 	}
 
 	if value.InterpretationAdvanced {
-		s.publishEvidenceChanged(ctx, value.ExamID, value.SittingID, deliveryAccess.Access.AttemptID, value.ServerTime)
+		s.effects.EvidenceChanged(ctx, value.ExamID, value.SittingID, deliveryAccess.Access.AttemptID, value.ServerTime)
 	}
 
 	return value, nil

@@ -273,7 +273,7 @@ func buildApplicationJobDefinitions(
 	recurrences = append(recurrences, *historyCleanup.Recurrence)
 
 	periodicTasks := []job.PeriodicTask{
-		jobs.NewExamAttemptExpiryTask(exams.attempts),
+		jobs.NewExamAttemptExpiryTask(exams.attempts.ParticipationService, exams.attempts.DeliveryService),
 		jobs.NewLostAttemptSweepTask(jobStore, deps.JobRecorder),
 	}
 	periodicTasks = append(periodicTasks, identity.MaintenanceTasks(deps.Store)...)

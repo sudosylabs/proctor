@@ -5,19 +5,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package delivery
 
 import (
 	"context"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
 type BrowserSourceQuery struct {
-	Access          CandidateAccess
+	Access          attemptaccess.CandidateAccess
 	SourceSessionID model.BrowserSourceSessionID
 	ParticipationID model.AttemptParticipationID
 }
@@ -53,8 +55,8 @@ func (s *Service) BrowserSourceStatus(
 	inv invocation.Invocation,
 	query BrowserSourceQuery,
 ) (_ *model.BrowserSourceStatus, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	release, admissionErr := s.enterControl(ctx, inv, false)
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
+	release, admissionErr := s.enterControl(ctx, inv)
 	if admissionErr != nil {
 		return nil, admissionErr
 	}
@@ -67,7 +69,7 @@ func (s *Service) BrowserSourceStatus(
 
 	value, err := s.browserDelivery.BrowserSourceStatus(ctx, deliveryAccess)
 	if err != nil {
-		return nil, storeError(storeErrors, err)
+		return nil, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	if value == nil || value.Validate() != nil || value.SourceSessionID != query.SourceSessionID {
 		return nil, apperror.New("exam.attempt.unavailable").Wrap(model.ErrDeliveryInvalid)
@@ -84,8 +86,8 @@ func (s *Service) BrowserSourceList(
 	inv invocation.Invocation,
 	query BrowserSourceQuery,
 ) (_ []model.BrowserSourceStatus, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	release, admissionErr := s.enterControl(ctx, inv, false)
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
+	release, admissionErr := s.enterControl(ctx, inv)
 	if admissionErr != nil {
 		return nil, admissionErr
 	}
@@ -102,7 +104,7 @@ func (s *Service) BrowserSourceList(
 
 	values, err := s.browserDelivery.BrowserSourceList(ctx, deliveryAccess)
 	if err != nil {
-		return nil, storeError(storeErrors, err)
+		return nil, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	if values == nil || len(values) > model.BrowserSourceMaximumPerParticipation {
 		return nil, apperror.New("exam.attempt.unavailable").Wrap(model.ErrDeliveryInvalid)

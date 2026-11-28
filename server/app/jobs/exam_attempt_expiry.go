@@ -10,7 +10,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/job"
 )
@@ -28,25 +29,28 @@ const (
 // ExamAttemptExpiryRunner runs the attempt expiry scans as a non-durable
 // periodic task. Cross-node claiming and idempotency stay in the store
 // operation.
-type ExamAttemptExpiryRunner struct{ Attempts *attempt.Service }
+type ExamAttemptExpiryRunner struct {
+	Participations *participation.Service
+	Deliveries     *delivery.Service
+}
 
 // Run scans expired participations and then abandoned deliveries, one batch
 // each. A failed participation scan ends the pass.
 func (r ExamAttemptExpiryRunner) Run(ctx context.Context) error {
 	system := invocation.Task(ExamAttemptExpiryTaskName)
-	_, err := r.Attempts.ScanExpiredParticipations(ctx, system, examAttemptExpiryBatchLimit)
+	_, err := r.Participations.ScanExpiredParticipations(ctx, system, examAttemptExpiryBatchLimit)
 	if err != nil {
 		return err
 	}
-	_, err = r.Attempts.ScanExpiredDeliveries(ctx, system, examAttemptExpiryBatchLimit)
+	_, err = r.Deliveries.ScanExpiredDeliveries(ctx, system, examAttemptExpiryBatchLimit)
 	return err
 }
 
 // NewExamAttemptExpiryTask runs the attempt expiry scans on every node.
-func NewExamAttemptExpiryTask(attempts *attempt.Service) job.PeriodicTask {
+func NewExamAttemptExpiryTask(participations *participation.Service, deliveries *delivery.Service) job.PeriodicTask {
 	return job.PeriodicTask{
 		Name:     ExamAttemptExpiryTaskName,
 		Interval: ExamAttemptExpiryScanInterval,
-		Runner:   ExamAttemptExpiryRunner{Attempts: attempts},
+		Runner:   ExamAttemptExpiryRunner{Participations: participations, Deliveries: deliveries},
 	}
 }

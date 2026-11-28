@@ -36,10 +36,14 @@ func (f *expiryDeliveryStoreFake) ExpireDelivery(_ context.Context, input *store
 	return f.err == nil, f.err
 }
 func TestDeliveryExpiryScanAuditsBeforeCommitAndRejectsUnboundedWork(t *testing.T) {
-	f := newFixture(t)
+	persistence := &expiryDeliveryStoreFake{}
+	f := newFixture(t, func(f *fixture, deps *Dependencies) {
+		persistence.DeliveryBudgetStore = f.persistence
+		deps.DeliveryBudget = persistence
+	})
 	due := expiryDueFixture(f)
-	persistence := &expiryDeliveryStoreFake{DeliveryBudgetStore: f.persistence, due: []store.DeliveryExpiryDue{{Family: "native", SourceID: model.NewID(), AttemptID: due.AttemptID, ParticipationID: due.ParticipationID, SittingID: due.SittingID, ClassID: due.ClassID}}}
-	f.service.deliveryBudget = persistence
+	persistence.due = []store.DeliveryExpiryDue{{Family: "native", SourceID: model.NewID(), AttemptID: due.AttemptID,
+		ParticipationID: due.ParticipationID, SittingID: due.SittingID, ClassID: due.ClassID}}
 	result, err := f.service.ScanExpiredDeliveries(context.Background(), expiryScanSystem, 1)
 	require.NoError(t, err, "scan=%#v calls=%d order=%v", result, persistence.calls, f.order)
 	require.Equal(t, 1, result.Completed, "scan=%#v calls=%d order=%v", result, persistence.calls, f.order)

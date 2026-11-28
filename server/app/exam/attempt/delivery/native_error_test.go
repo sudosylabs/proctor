@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package delivery
 
 import (
 	"errors"
@@ -14,14 +14,19 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
 func TestDeliveryCorruptionRemainsInternal(t *testing.T) {
-	for _, cause := range []error{model.ErrDeliveryInvalid, model.ErrNativeDeliveryInvalid, model.ErrDeliveryConflict, store.NewErrConflict("browser_delivery", "declaration_conflict", nil)} {
+	causes := []error{
+		model.ErrDeliveryInvalid, model.ErrNativeDeliveryInvalid, model.ErrDeliveryConflict,
+		store.NewErrConflict("browser_delivery", "declaration_conflict", nil),
+	}
+	for _, cause := range causes {
 		corruption := errors.Join(store.ErrInvalidState, cause)
-		for _, mapper := range []func(error) error{deliveryStoreError, func(err error) error { return storeError(storeErrors, err) }} {
+		for _, mapper := range []func(error) error{deliveryStoreError, func(err error) error { return attemptfault.Store(attemptfault.StoreErrors, err) }} {
 			var fault *apperror.Error
 			mapped := mapper(corruption)
 			require.ErrorAs(t, mapped, &fault)

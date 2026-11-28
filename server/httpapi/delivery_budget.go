@@ -9,13 +9,14 @@ package httpapi
 import (
 	"net/http"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
 )
 
-func deliveryBudgetResource(app *attempt.Service) route.Resource {
-	h := examAttemptHandlers{app: app}
+func deliveryBudgetResource(app *delivery.Service) route.Resource {
+	h := deliveryHandlers{app: app}
 	return route.NewResource(
 		"delivery-budget",
 		route.Endpoint{
@@ -75,7 +76,7 @@ func deliveryBudgetResource(app *attempt.Service) route.Resource {
 		},
 	)
 }
-func (h examAttemptHandlers) deliveryBudget(request route.Request) (route.Result, error) {
+func (h deliveryHandlers) deliveryBudget(request route.Request) (route.Result, error) {
 	query, err := browserSourceQuery(request, true)
 	if err != nil {
 		return route.Result{}, err
@@ -84,7 +85,7 @@ func (h examAttemptHandlers) deliveryBudget(request route.Request) (route.Result
 	value, err := h.app.DeliveryBudget(
 		request.Context,
 		request.Invocation(),
-		attempt.DeliveryBudgetQuery{Access: query.Access, ParticipationID: query.ParticipationID},
+		delivery.DeliveryBudgetQuery{Access: query.Access, ParticipationID: query.ParticipationID},
 	)
 	if err != nil {
 		return route.Result{}, err
@@ -95,7 +96,7 @@ func (h examAttemptHandlers) deliveryBudget(request route.Request) (route.Result
 
 	return route.JSON(http.StatusOK, value).WithHeaders(noStoreHeaders()), nil
 }
-func (h examAttemptHandlers) stopDeliveryDetails(request route.Request) (route.Result, error) {
+func (h deliveryHandlers) stopDeliveryDetails(request route.Request) (route.Result, error) {
 	attemptID, err := route.PathID[model.ExamAttemptID](request, "exam_attempt_id")
 	if err != nil {
 		return route.Result{}, err
@@ -114,8 +115,8 @@ func (h examAttemptHandlers) stopDeliveryDetails(request route.Request) (route.R
 		return route.Result{}, route.InvalidRequest(nil)
 	}
 
-	value, err := h.app.StopDeliveryDetails(request.Context, request.Invocation(), attempt.StopDeliveryDetailsCommand{
-		Access: attempt.CandidateAccess{
+	value, err := h.app.StopDeliveryDetails(request.Context, request.Invocation(), delivery.StopDeliveryDetailsCommand{
+		Access: participation.CandidateAccess{
 			AttemptID:            attemptID,
 			ConnectionID:         headers.ConnectionID,
 			ContinuityCredential: headers.ContinuityCredential,

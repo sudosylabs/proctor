@@ -11,13 +11,16 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
 )
 
-func nativeDeliveryResource(app *attempt.Service) route.Resource {
-	h := examAttemptHandlers{app: app}
+type deliveryHandlers struct{ app *delivery.Service }
+
+func nativeDeliveryResource(app *delivery.Service) route.Resource {
+	h := deliveryHandlers{app: app}
 	return route.NewResource(
 		"native-delivery",
 		route.Endpoint{
@@ -199,17 +202,17 @@ func nativeDeliveryResource(app *attempt.Service) route.Resource {
 // nativeDeliveryQuery builds the query for one delivery stream. streamID names
 // a delivery stream, participation, or source session chosen by the store, so
 // it stays an untyped opaque identifier.
-func nativeDeliveryQuery(request route.Request, streamID string) (attempt.NativeDeliveryQuery, error) {
+func nativeDeliveryQuery(request route.Request, streamID string) (delivery.NativeDeliveryQuery, error) {
 	attemptID, err := route.PathID[model.ExamAttemptID](request, "exam_attempt_id")
 	if err != nil {
-		return attempt.NativeDeliveryQuery{}, err
+		return delivery.NativeDeliveryQuery{}, err
 	}
 
 	if !model.IsValidOpaqueID(streamID) {
-		return attempt.NativeDeliveryQuery{}, route.InvalidRequest(nil)
+		return delivery.NativeDeliveryQuery{}, route.InvalidRequest(nil)
 	}
 
-	query := attempt.NativeDeliveryQuery{Access: attempt.CandidateAccess{AttemptID: attemptID}, StreamID: streamID}
+	query := delivery.NativeDeliveryQuery{Access: participation.CandidateAccess{AttemptID: attemptID}, StreamID: streamID}
 	// Omission does not select historical authority. The store decides from the
 	// recorded source closure, and rejects omission for a live source.
 	if len(request.HTTP.Header.Values(candidateAttemptCredentialHeader)) > 0 ||
@@ -225,7 +228,7 @@ func nativeDeliveryQuery(request route.Request, streamID string) (attempt.Native
 
 	return query, nil
 }
-func (h examAttemptHandlers) nativeDeliveryStatus(request route.Request) (route.Result, error) {
+func (h deliveryHandlers) nativeDeliveryStatus(request route.Request) (route.Result, error) {
 	query, err := nativeDeliveryQuery(request, request.Params["stream_id"])
 	if err != nil {
 		return route.Result{}, err
@@ -236,7 +239,7 @@ func (h examAttemptHandlers) nativeDeliveryStatus(request route.Request) (route.
 	}
 	return nativeDeliveryStatusResult(value)
 }
-func (h examAttemptHandlers) nativeDeliveryReceipt(request route.Request) (route.Result, error) {
+func (h deliveryHandlers) nativeDeliveryReceipt(request route.Request) (route.Result, error) {
 	query, err := nativeDeliveryQuery(request, request.Params["stream_id"])
 	if err != nil {
 		return route.Result{}, err
@@ -254,7 +257,7 @@ func (h examAttemptHandlers) nativeDeliveryReceipt(request route.Request) (route
 	}
 	return route.JSON(http.StatusOK, value).WithHeaders(noStoreHeaders()), nil
 }
-func (h examAttemptHandlers) declareNativeDeliveryGaps(request route.Request) (route.Result, error) {
+func (h deliveryHandlers) declareNativeDeliveryGaps(request route.Request) (route.Result, error) {
 	query, err := nativeDeliveryQuery(request, request.Params["stream_id"])
 	if err != nil {
 		return route.Result{}, err
@@ -265,7 +268,7 @@ func (h examAttemptHandlers) declareNativeDeliveryGaps(request route.Request) (r
 		return route.Result{}, err
 	}
 
-	value, err := h.app.DeclareNativeDeliveryGaps(request.Context, request.Invocation(), attempt.NativeDeliveryGapsCommand{
+	value, err := h.app.DeclareNativeDeliveryGaps(request.Context, request.Invocation(), delivery.NativeDeliveryGapsCommand{
 		Query:          query,
 		Declaration:    body,
 		IdempotencyKey: request.IdempotencyKey,
@@ -276,7 +279,7 @@ func (h examAttemptHandlers) declareNativeDeliveryGaps(request route.Request) (r
 
 	return route.JSON(http.StatusOK, value).WithHeaders(noStoreHeaders()), nil
 }
-func (h examAttemptHandlers) sealNativeDelivery(request route.Request) (route.Result, error) {
+func (h deliveryHandlers) sealNativeDelivery(request route.Request) (route.Result, error) {
 	query, err := nativeDeliveryQuery(request, request.Params["stream_id"])
 	if err != nil {
 		return route.Result{}, err
@@ -287,7 +290,7 @@ func (h examAttemptHandlers) sealNativeDelivery(request route.Request) (route.Re
 		return route.Result{}, err
 	}
 
-	value, err := h.app.SealNativeDelivery(request.Context, request.Invocation(), attempt.NativeDeliveryFinalCommand{
+	value, err := h.app.SealNativeDelivery(request.Context, request.Invocation(), delivery.NativeDeliveryFinalCommand{
 		Query:          query,
 		Declaration:    body,
 		IdempotencyKey: request.IdempotencyKey,
@@ -298,7 +301,7 @@ func (h examAttemptHandlers) sealNativeDelivery(request route.Request) (route.Re
 
 	return nativeDeliveryStatusResult(value)
 }
-func (h examAttemptHandlers) updateNativeDeliverySummary(request route.Request) (route.Result, error) {
+func (h deliveryHandlers) updateNativeDeliverySummary(request route.Request) (route.Result, error) {
 	query, err := nativeDeliveryQuery(request, request.Params["stream_id"])
 	if err != nil {
 		return route.Result{}, err
@@ -309,7 +312,7 @@ func (h examAttemptHandlers) updateNativeDeliverySummary(request route.Request) 
 		return route.Result{}, err
 	}
 
-	value, err := h.app.UpdateNativeDeliverySummary(request.Context, request.Invocation(), attempt.NativeDeliverySummaryCommand{
+	value, err := h.app.UpdateNativeDeliverySummary(request.Context, request.Invocation(), delivery.NativeDeliverySummaryCommand{
 		Query:          query,
 		Summary:        body,
 		IdempotencyKey: request.IdempotencyKey,
@@ -327,7 +330,7 @@ func nativeDeliveryStatusResult(value *model.NativeSecurityStreamStatus) (route.
 	return route.JSON(http.StatusOK, value).WithHeaders(noStoreHeaders()), nil
 }
 
-func (h examAttemptHandlers) appendNativeDelivery(request route.Request) (route.Result, error) {
+func (h deliveryHandlers) appendNativeDelivery(request route.Request) (route.Result, error) {
 	var body model.NativeSecurityBatch
 	if err := request.DecodeJSON(&body); err != nil {
 		return route.Result{}, err
@@ -339,7 +342,7 @@ func (h examAttemptHandlers) appendNativeDelivery(request route.Request) (route.
 		return route.Result{}, err
 	}
 
-	value, err := h.app.AppendNativeDelivery(request.Context, request.Invocation(), attempt.NativeDeliveryAppendCommand{
+	value, err := h.app.AppendNativeDelivery(request.Context, request.Invocation(), delivery.NativeDeliveryAppendCommand{
 		Query:          query,
 		Batch:          body,
 		IdempotencyKey: request.IdempotencyKey,

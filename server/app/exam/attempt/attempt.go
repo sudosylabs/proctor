@@ -58,15 +58,6 @@ type PreparedSubmissionMail struct {
 	Recipient *model.User
 }
 
-// NativeDeliveryBuildIdentity is the release and compatibility matrix a
-// native delivery source declares for itself.
-type NativeDeliveryBuildIdentity struct {
-	ReleaseID    string
-	MatrixID     string
-	MatrixDigest string
-	TargetTuple  string
-}
-
 // DesktopBuildResolver maps a principal, or the build identity a native
 // delivery source declares, to a known Desktop build.
 type DesktopBuildResolver interface {
@@ -137,12 +128,10 @@ type EnvironmentSettler interface {
 type Service struct {
 	*ParticipationService
 	*IntegrityService
+	*DeliveryService
 
-	attempts        store.ExamAttemptStore
-	nativeDelivery  store.NativeDeliveryStore
-	browserDelivery store.BrowserDeliveryStore
-	deliveryBudget  store.DeliveryBudgetStore
-	submissions     store.ExamSubmissionStore
+	attempts    store.ExamAttemptStore
+	submissions store.ExamSubmissionStore
 
 	sittings store.ExamSittingStore
 	managers SittingManagerAuthorizer
@@ -218,9 +207,6 @@ func New(deps Dependencies) (*Service, error) {
 	service := &Service{
 		evidenceHints:    evidenceHints,
 		attempts:         deps.Persistence,
-		nativeDelivery:   deps.NativeDelivery,
-		browserDelivery:  deps.BrowserDelivery,
-		deliveryBudget:   deps.DeliveryBudget,
 		submissions:      deps.Submissions,
 		sittings:         deps.Sittings,
 		managers:         deps.Managers,
@@ -260,6 +246,7 @@ func New(deps Dependencies) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	service.DeliveryService = newDeliveryService(service, deps)
 	service.IntegrityService = newIntegrityService(service, deps)
 	return service, nil
 }

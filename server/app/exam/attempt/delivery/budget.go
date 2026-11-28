@@ -4,7 +4,7 @@
 // See LICENSE in the server module root for license information.
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
-package attempt
+package delivery
 
 import (
 	"context"
@@ -12,6 +12,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -19,11 +20,11 @@ import (
 )
 
 type DeliveryBudgetQuery struct {
-	Access          CandidateAccess
+	Access          attemptaccess.CandidateAccess
 	ParticipationID model.AttemptParticipationID
 }
 type StopDeliveryDetailsCommand struct {
-	Access         CandidateAccess
+	Access         attemptaccess.CandidateAccess
 	Request        model.StopDeliveryDetails
 	IdempotencyKey string
 }
@@ -35,8 +36,8 @@ func (s *Service) DeliveryBudget(
 	inv invocation.Invocation,
 	query DeliveryBudgetQuery,
 ) (_ *model.DeliveryBudgetSnapshot, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	release, admissionErr := s.enterControl(ctx, inv, false)
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
+	release, admissionErr := s.enterControl(ctx, inv)
 	if admissionErr != nil {
 		return nil, admissionErr
 	}
@@ -72,8 +73,8 @@ func (s *Service) StopDeliveryDetails(
 	inv invocation.Invocation,
 	command StopDeliveryDetailsCommand,
 ) (_ *model.StopDeliveryDetailsResult, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	release, admissionErr := s.enterControl(ctx, inv, false)
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
+	release, admissionErr := s.enterControl(ctx, inv)
 	if admissionErr != nil {
 		return nil, admissionErr
 	}
@@ -97,7 +98,7 @@ func (s *Service) StopDeliveryDetails(
 
 	target, err := s.deliveryBudget.ResolveLiveDeliveryTarget(ctx, candidateAccess)
 	if err != nil {
-		return nil, storeError(storeErrors, err)
+		return nil, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	if target == nil || !target.SittingID.IsValid() || !target.ClassID.IsValid() {
 		return nil, apperror.New("exam.attempt.unavailable").Wrap(model.ErrDeliveryInvalid)
@@ -122,7 +123,7 @@ func (s *Service) StopDeliveryDetails(
 		commandIdempotency,
 	)
 	if err != nil {
-		return nil, s.failAudit(ctx, audit, deliveryStoreError(err))
+		return nil, attemptfault.FailAudit(ctx, s.auditor, audit, deliveryStoreError(err))
 	}
 	if value == nil || value.Validate(command.Request.Family) != nil {
 		return nil, apperror.New("exam.attempt.unavailable").Wrap(model.ErrDeliveryInvalid)

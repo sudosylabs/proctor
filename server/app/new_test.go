@@ -419,7 +419,8 @@ func TestApplicationJobDefinitionsIncludeSittingLifecycleAndDailyRecovery(t *tes
 	require.Equal(t, jobs.ExamAttemptExpiryScanInterval, periodic.Interval)
 	runner, ok := periodic.Runner.(jobs.ExamAttemptExpiryRunner)
 	require.True(t, ok)
-	require.NotNil(t, runner.Attempts)
+	require.NotNil(t, runner.Participations)
+	require.NotNil(t, runner.Deliveries)
 	// The identity area defines its maintenance passes; the application graph
 	// runs each one unchanged.
 	for _, maintenance := range identity.MaintenanceTasks(catalog) {

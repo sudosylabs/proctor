@@ -16,6 +16,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/browseractivity"
 	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -186,7 +187,7 @@ func (s *Service) AppendExamAttemptBrowserActivity(
 		return model.BrowserActivityAcknowledgement{}, s.failAudit(ctx, auditID, s.browserDeliveryFailure(ctx, deliveryAccess, err))
 	}
 
-	if !ValidBrowserActivityAcknowledgement(acknowledgement, command.SourceSessionID, events) {
+	if !browseractivity.ValidAcknowledgement(acknowledgement, command.SourceSessionID, events) {
 		return model.BrowserActivityAcknowledgement{}, apperror.New("exam.attempt.unavailable").Wrap(
 			errors.New("invalid Browser Activity acknowledgement"),
 		)
@@ -208,54 +209,6 @@ func (s *Service) AppendExamAttemptBrowserActivity(
 	}
 
 	return *acknowledgement, nil
-}
-
-// ValidBrowserActivityAcknowledgement checks receipts against the submitted batch.
-func ValidBrowserActivityAcknowledgement(
-	value *model.BrowserActivityAcknowledgement,
-	sourceID model.BrowserSourceSessionID,
-	events []model.BrowserActivityEvent,
-) bool {
-	if value == nil ||
-		value.SourceSessionID != sourceID ||
-		!value.ExamID.IsValid() ||
-		!value.SittingID.IsValid() ||
-		value.HighestContiguous < 0 ||
-		value.HighestSeen < value.HighestContiguous ||
-		value.ServerTime.IsZero() ||
-		len(value.MissingRanges) > model.BrowserActivityMaximumMissingRanges {
-		return false
-	}
-
-	progress := model.BrowserDeliveryProgress{
-		HighestContiguous:      value.HighestContiguous,
-		SettledThrough:         value.SettledThrough,
-		HighestSeen:            value.HighestSeen,
-		AllocatedThrough:       value.AllocatedThrough,
-		TerminalMissingThrough: value.TerminalMissingThrough,
-		MissingRanges:          []model.SequenceRange{},
-		MissingRangesTruncated: value.MissingRangesTruncated,
-	}
-	for _, missing := range value.MissingRanges {
-		progress.MissingRanges = append(progress.MissingRanges, model.SequenceRange(missing))
-	}
-
-	if progress.Validate() != nil || len(value.Receipts) != len(events) {
-		return false
-	}
-
-	for i, receipt := range value.Receipts {
-		digest, err := events[i].Fingerprint()
-		if err != nil ||
-			receipt.Validate() != nil ||
-			receipt.Sequence != events[i].Sequence ||
-			receipt.EventDigest != digest ||
-			receipt.ReceivedAt.After(value.ServerTime) {
-			return false
-		}
-	}
-
-	return true
 }
 
 type BrowserActivityPageQuery struct {

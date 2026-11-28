@@ -31,7 +31,7 @@ func TestExamAttemptExpiryPeriodicRunnerUsesBoundedBatchAndPreservesFailure(t *t
 	wantErr := errors.New("database unavailable")
 	stores := &jobAttemptStores{participationErr: wantErr}
 	attempts := newJobAttempts(t, stores, nil)
-	err := (ExamAttemptExpiryRunner{Attempts: attempts.service}).Run(context.Background())
+	err := (ExamAttemptExpiryRunner{Participations: attempts.service.ParticipationService, Deliveries: attempts.service.DeliveryService}).Run(context.Background())
 	require.ErrorIs(t, err, wantErr, "Run() error")
 	require.Equal(t, []int{examAttemptExpiryBatchLimit}, stores.participationLimits, "Run() error")
 	// The service refuses an invalid system caller before it reads anything,
@@ -44,7 +44,7 @@ func TestExamAttemptExpiryPeriodicRunnerUsesBoundedBatchAndPreservesFailure(t *t
 func TestExpiryRunnerAlsoSettlesAbandonedDeliveries(t *testing.T) {
 	stores := &jobAttemptStores{}
 	attempts := newJobAttempts(t, stores, nil)
-	require.NoError(t, (ExamAttemptExpiryRunner{Attempts: attempts.service}).Run(context.Background()), "delivery scan bound")
+	require.NoError(t, (ExamAttemptExpiryRunner{Participations: attempts.service.ParticipationService, Deliveries: attempts.service.DeliveryService}).Run(context.Background()), "delivery scan bound")
 	require.Equal(t, []int{200}, stores.deliveryLimits, "delivery scan bound")
 }
 

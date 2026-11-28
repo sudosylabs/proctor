@@ -13,25 +13,16 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attempteffects"
-
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
-
-func (s *Service) publishCandidateActivityChanged(ctx context.Context, candidateID model.UserID) error {
-	return attempteffects.PublishCandidateActivityChanged(ctx, s.publisher, candidateID)
-}
 
 func (s *Service) publishOperationalInvalidations(ctx context.Context, examID model.ExamID, sittingID model.ExamSittingID, candidateID model.UserID) error {
 	return attempteffects.PublishOperationalInvalidations(ctx, s.publisher, examID, sittingID, candidateID)
 }
 
 const evidenceHintWindow = attempteffects.EvidenceHintWindow
-
-type integrityEffects = attempteffects.Outcome
-type integrityFlagNotice = attempteffects.FlagNotice
-type integritySuspensionNotice = attempteffects.SuspensionNotice
 
 // CloseEvidenceHints stops trailing live evidence hints during node shutdown.
 func (s *Service) CloseEvidenceHints(ctx context.Context) error {
@@ -41,23 +32,8 @@ func (s *Service) CloseEvidenceHints(ctx context.Context) error {
 	return s.evidenceHints.Close(ctx)
 }
 
-func (s *Service) publishEvidenceChanged(ctx context.Context, examID model.ExamID, sittingID model.ExamSittingID, attemptID model.ExamAttemptID, at time.Time) {
-	s.integrityPublisher().EvidenceChanged(ctx, examID, sittingID, attemptID, at)
-}
-
-func (s *Service) publishIntegrityOutcome(ctx context.Context, effects integrityEffects) error {
-	return s.integrityPublisher().Publish(ctx, effects)
-}
-
 func (s *Service) integrityPublisher() attempteffects.Integrity {
 	return attempteffects.Integrity{Publisher: s.publisher, Bindings: s.bindings, Hints: s.evidenceHints}
-}
-
-func (s *Service) publishScreenClipsRequested(
-	ctx context.Context, examID model.ExamID, sittingID model.ExamSittingID,
-	attemptID model.ExamAttemptID, candidateID model.UserID, at time.Time,
-) {
-	attempteffects.PublishScreenClipsRequested(ctx, s.publisher, examID, sittingID, attemptID, candidateID, at)
 }
 
 // publishAttemptSubmitted unbinds the submitting connection last, after the

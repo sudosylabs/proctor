@@ -4,7 +4,7 @@
 // See LICENSE in the server module root for license information.
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
-package attempt
+package delivery
 
 import (
 	"context"
@@ -40,7 +40,8 @@ func (s *Service) nativeDeliveryFailure(ctx context.Context, deliveryAccess stor
 	return withDeliveryRecovery(fault, model.DeliveryRecovery{Family: "native", Budget: *budget, Native: status})
 }
 
-func (s *Service) browserDeliveryFailure(ctx context.Context, deliveryAccess store.BrowserDeliveryAccess, err error) error {
+// BrowserDeliveryFailure adds recovery progress only after reading the current owner.
+func (s *Service) BrowserDeliveryFailure(ctx context.Context, deliveryAccess store.BrowserDeliveryAccess, err error) error {
 	mapped := deliveryStoreError(err)
 	var fault *apperror.Error
 	if errors.Is(err, store.ErrDeliveryAdmissionFull) || !errors.As(mapped, &fault) || !SupportsDeliveryRecovery(fault.Code()) {

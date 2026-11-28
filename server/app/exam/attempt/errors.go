@@ -28,14 +28,6 @@ func (s *Service) failAudit(ctx context.Context, auditID model.AuditEventID, err
 	return attemptfault.FailAudit(ctx, s.auditor, auditID, err)
 }
 
-// recordStatusDiscrepancies only measures native rule statuses on which
-// Desktop disagreed; the server's status always decides.
-func (s *Service) recordStatusDiscrepancies(count int64) {
-	for range count {
-		s.recordOperational("native_status_discrepancy", nil)
-	}
-}
-
 func (s *Service) recordOperational(event string, err error) {
 	if s.operational != nil {
 		operational.Record(s.operational, "exam_attempt", event, err)

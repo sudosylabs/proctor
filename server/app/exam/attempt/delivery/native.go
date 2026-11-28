@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package delivery
 
 import (
 	"context"
@@ -14,6 +14,9 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attempteffects"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
@@ -22,7 +25,7 @@ import (
 )
 
 type NativeDeliveryQuery struct {
-	Access   CandidateAccess
+	Access   attemptaccess.CandidateAccess
 	StreamID string
 }
 type NativeDeliveryGapsCommand struct {
@@ -85,8 +88,8 @@ func (s *Service) NativeDeliveryStatus(
 	inv invocation.Invocation,
 	query NativeDeliveryQuery,
 ) (_ *model.NativeSecurityStreamStatus, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	release, admissionErr := s.enterControl(ctx, inv, false)
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
+	release, admissionErr := s.enterControl(ctx, inv)
 	if admissionErr != nil {
 		return nil, admissionErr
 	}
@@ -116,8 +119,8 @@ func (s *Service) NativeDeliveryReceipt(
 	query NativeDeliveryQuery,
 	sequence int64,
 ) (_ *model.NativeBatchReceipt, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	release, admissionErr := s.enterControl(ctx, inv, false)
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
+	release, admissionErr := s.enterControl(ctx, inv)
 	if admissionErr != nil {
 		return nil, admissionErr
 	}
@@ -173,8 +176,8 @@ func (s *Service) DeclareNativeDeliveryGaps(
 	inv invocation.Invocation,
 	command NativeDeliveryGapsCommand,
 ) (_ *model.DeliveryGapReceipt, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	release, admissionErr := s.enterControl(ctx, inv, false)
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
+	release, admissionErr := s.enterControl(ctx, inv)
 	if admissionErr != nil {
 		return nil, admissionErr
 	}
@@ -218,7 +221,7 @@ func (s *Service) DeclareNativeDeliveryGaps(
 			return nil, s.nativeDeliveryFailure(ctx, deliveryAccess, err)
 		}
 
-		return nil, s.failAudit(ctx, audit, s.nativeDeliveryFailure(ctx, deliveryAccess, err))
+		return nil, attemptfault.FailAudit(ctx, s.auditor, audit, s.nativeDeliveryFailure(ctx, deliveryAccess, err))
 	}
 
 	if value == nil ||
@@ -238,8 +241,8 @@ func (s *Service) SealNativeDelivery(
 	inv invocation.Invocation,
 	command NativeDeliveryFinalCommand,
 ) (_ *model.NativeSecurityStreamStatus, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	release, admissionErr := s.enterControl(ctx, inv, false)
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
+	release, admissionErr := s.enterControl(ctx, inv)
 	if admissionErr != nil {
 		return nil, admissionErr
 	}
@@ -283,7 +286,7 @@ func (s *Service) SealNativeDelivery(
 			return nil, s.nativeDeliveryFailure(ctx, deliveryAccess, err)
 		}
 
-		return nil, s.failAudit(ctx, audit, s.nativeDeliveryFailure(ctx, deliveryAccess, err))
+		return nil, attemptfault.FailAudit(ctx, s.auditor, audit, s.nativeDeliveryFailure(ctx, deliveryAccess, err))
 	}
 
 	if value == nil || value.Validate() != nil || value.StreamID != deliveryAccess.StreamID {
@@ -300,8 +303,8 @@ func (s *Service) UpdateNativeDeliverySummary(
 	inv invocation.Invocation,
 	command NativeDeliverySummaryCommand,
 ) (_ *model.NativeSecurityStreamStatus, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
-	release, admissionErr := s.enterControl(ctx, inv, false)
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
+	release, admissionErr := s.enterControl(ctx, inv)
 	if admissionErr != nil {
 		return nil, admissionErr
 	}
@@ -335,7 +338,7 @@ func (s *Service) UpdateNativeDeliverySummary(
 		commandIdempotency,
 	)
 	if err != nil {
-		return nil, s.failAudit(ctx, audit, s.nativeDeliveryFailure(ctx, deliveryAccess, err))
+		return nil, attemptfault.FailAudit(ctx, s.auditor, audit, s.nativeDeliveryFailure(ctx, deliveryAccess, err))
 	}
 	if value == nil || value.Validate() != nil || value.StreamID != deliveryAccess.StreamID {
 		return nil, apperror.New("exam.attempt.unavailable").Wrap(model.ErrNativeDeliveryInvalid)
@@ -344,19 +347,19 @@ func (s *Service) UpdateNativeDeliverySummary(
 	return value, nil
 }
 
-var nativeDeliveryStoreErrors = storeErrors.With(slices.Concat(
+var nativeDeliveryStoreErrors = attemptfault.StoreErrors.With(slices.Concat(
 	[]apperror.StoreRule{
 		{Kind: apperror.StoreSentinel, Sentinel: model.ErrDeliveryExpired, Code: "exam.delivery.upload_expired"},
 		{Kind: apperror.StoreSentinel, Sentinel: model.ErrDeliveryConflict, Code: "exam.delivery.declaration_conflict"},
 	},
-	apperror.Conflicts("native_delivery", deliveryConflictCodes),
+	apperror.Conflicts("native_delivery", attemptfault.DeliveryConflictCodes),
 )...)
 
 func deliveryStoreError(err error) error {
 	if !errors.Is(err, store.ErrInvalidState) && (errors.Is(err, model.ErrDeliveryInvalid) || errors.Is(err, model.ErrNativeDeliveryInvalid)) {
 		return apperror.Invalid("exam.attempt.invalid", "native_delivery").Wrap(err)
 	}
-	return storeError(nativeDeliveryStoreErrors, err)
+	return attemptfault.Store(nativeDeliveryStoreErrors, err)
 }
 
 type NativeDeliveryAppendCommand struct {
@@ -373,7 +376,7 @@ func (s *Service) AppendNativeDelivery(
 	inv invocation.Invocation,
 	command NativeDeliveryAppendCommand,
 ) (_ *model.NativeSecurityAcknowledgement, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	deliveryAccess, err := nativeDeliverySelector(inv, command.Query)
 	if err != nil {
 		return nil, err
@@ -431,7 +434,7 @@ func (s *Service) AppendNativeDelivery(
 			return nil, s.nativeDeliveryFailure(ctx, deliveryAccess, err)
 		}
 
-		return nil, s.failAudit(ctx, audit, s.nativeDeliveryFailure(ctx, deliveryAccess, err))
+		return nil, attemptfault.FailAudit(ctx, s.auditor, audit, s.nativeDeliveryFailure(ctx, deliveryAccess, err))
 	}
 
 	if value == nil ||
@@ -443,13 +446,13 @@ func (s *Service) AppendNativeDelivery(
 	s.recordStatusDiscrepancies(value.StatusDiscrepancies)
 
 	for _, flagged := range value.Flagged {
-		effects := integrityEffects{
+		effects := attempteffects.Outcome{
 			ExamID:          target.ExamID,
 			SittingID:       target.SittingID,
 			AttemptID:       deliveryAccess.Access.AttemptID,
 			CandidateUserID: deliveryAccess.Access.CandidateUserID,
 			At:              value.Acknowledgement.Receipt.ReceivedAt,
-			Flagged: &integrityFlagNotice{
+			Flagged: &attempteffects.FlagNotice{
 				FlagID:           flagged.FlagID,
 				Kind:             flagged.Kind,
 				Outcome:          model.IntegrityOutcomeFlag,
@@ -462,7 +465,7 @@ func (s *Service) AppendNativeDelivery(
 		if suspended := flagged.Suspended; suspended != nil {
 			effects.Flagged.Outcome = model.IntegrityOutcomeFlagAndSuspend
 			effects.ClosedConnection = &suspended.ClosedConnection
-			effects.Suspension = &integritySuspensionNotice{
+			effects.Suspension = &attempteffects.SuspensionNotice{
 				ConnectionID:    suspended.ClosedConnection.ID,
 				FlagID:          flagged.FlagID,
 				Suspension:      suspended.Suspension,
@@ -471,22 +474,22 @@ func (s *Service) AppendNativeDelivery(
 			effects.Invalidate = func() error {
 				return errors.Join(
 					examnotify.PublishSittingBoardChanged(ctx, s.publisher, target.ExamID, target.SittingID),
-					s.publishCandidateActivityChanged(ctx, deliveryAccess.Access.CandidateUserID),
+					attempteffects.PublishCandidateActivityChanged(ctx, s.publisher, deliveryAccess.Access.CandidateUserID),
 				)
 			}
 		}
-		if effectErr := s.publishIntegrityOutcome(ctx, effects); effectErr != nil {
+		if effectErr := s.effects.Publish(ctx, effects); effectErr != nil {
 			s.publisher.Report(ctx, "exam_attempt_native_flagged", effectErr)
 		}
 	}
 	// A newly retained batch may add native conditions when a missing
 	// position is repaired. Retained receipts on replay announce nothing.
 	if value.Accepted {
-		s.publishEvidenceChanged(ctx, target.ExamID, target.SittingID, deliveryAccess.Access.AttemptID,
+		s.effects.EvidenceChanged(ctx, target.ExamID, target.SittingID, deliveryAccess.Access.AttemptID,
 			value.Acknowledgement.Receipt.ReceivedAt)
 	}
 	if slices.ContainsFunc(value.Flagged, func(f store.NativeIntegrityFlagged) bool { return f.ScreenClipRequested }) {
-		s.publishScreenClipsRequested(ctx, target.ExamID, target.SittingID, deliveryAccess.Access.AttemptID,
+		attempteffects.PublishScreenClipsRequested(ctx, s.publisher, target.ExamID, target.SittingID, deliveryAccess.Access.AttemptID,
 			deliveryAccess.Access.CandidateUserID, value.Acknowledgement.Receipt.ReceivedAt)
 	}
 

@@ -4,17 +4,25 @@
 // See LICENSE in the server module root for license information.
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
-package attempt
+package delivery
 
 import (
 	"context"
 	"errors"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
+
+// ExpiryScanResult counts examined, completed and previously committed expiry work.
+type ExpiryScanResult struct {
+	Due       int
+	Completed int
+	Replayed  int
+}
 
 // ScanExpiredDeliveries expires up to limit (1 to 200) overdue delivery
 // sources under system audit. The result may be partial when an error is
@@ -26,7 +34,7 @@ func (s *Service) ScanExpiredDeliveries(ctx context.Context, system invocation.S
 
 	due, err := s.deliveryBudget.ListExpiredDeliveries(ctx, limit)
 	if err != nil {
-		return ExpiryScanResult{}, storeError(storeErrors, err)
+		return ExpiryScanResult{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 
 	result := ExpiryScanResult{Due: len(due)}
@@ -55,9 +63,9 @@ func (s *Service) ScanExpiredDeliveries(ctx context.Context, system invocation.S
 		changed, err := s.deliveryBudget.ExpireDelivery(ctx, &store.DeliveryExpiry{Due: d, AuditEventID: audit, AuditAt: s.now()})
 		if err != nil {
 			if auditErr := s.systemAuditor.Fail(ctx, audit, "exam.attempt.unavailable"); auditErr != nil {
-				return result, errors.Join(storeError(storeErrors, err), auditErr)
+				return result, errors.Join(attemptfault.Store(attemptfault.StoreErrors, err), auditErr)
 			}
-			return result, storeError(storeErrors, err)
+			return result, attemptfault.Store(attemptfault.StoreErrors, err)
 		}
 
 		result.Completed++

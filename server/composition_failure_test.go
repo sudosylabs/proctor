@@ -159,7 +159,7 @@ func TestRealtimeHandlerRegistrationFailureUnwindsComposition(t *testing.T) {
 		cluster.Event("store.academic_period.invalidated"),
 		cluster.Event("websocket.publish"),
 		cluster.Event("assistant.changed"),
-		cluster.Event("exam_attempt.connection_unbound"),
+		cluster.Event("websocket.unbind"),
 		cluster.Event("authentication.session_revoked"),
 	}, clusterTransport.registered(), "cluster handler registrations")
 }

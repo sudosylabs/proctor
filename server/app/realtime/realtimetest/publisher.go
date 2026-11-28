@@ -23,7 +23,7 @@ type Method string
 // The Publisher methods a Call can record.
 const (
 	Publish                        Method = "Publish"
-	UnbindExamAttemptConnection    Method = "UnbindExamAttemptConnection"
+	Unbind                         Method = "Unbind"
 	SessionsRevoked                Method = "SessionsRevoked"
 	AuthenticationCacheInvalidated Method = "AuthenticationCacheInvalidated"
 	InvalidateAuthorization        Method = "InvalidateAuthorization"
@@ -36,7 +36,8 @@ const (
 type Call struct {
 	Method            Method
 	Event             realtime.Event
-	ConnectionID      model.AttemptConnectionID
+	BindingKey        string
+	BindingID         string
 	UserID            model.UserID
 	SessionIDs        []model.SessionID
 	AccessTokenHashes []string
@@ -91,9 +92,9 @@ func (p *Publisher) PublishExamChange(ctx context.Context, event realtime.Event,
 	return p.Publish(ctx, event)
 }
 
-// UnbindExamAttemptConnection records the connection ID.
-func (p *Publisher) UnbindExamAttemptConnection(_ context.Context, connectionID model.AttemptConnectionID) error {
-	return p.record(Call{Method: UnbindExamAttemptConnection, ConnectionID: connectionID})
+// Unbind records the binding selector.
+func (p *Publisher) Unbind(_ context.Context, key, id string) error {
+	return p.record(Call{Method: Unbind, BindingKey: key, BindingID: id})
 }
 
 // SessionsRevoked records the user, sessions and access token hashes.

@@ -494,11 +494,9 @@ func (h *Hub) PublishLocal(_ context.Context, event realtime.Event) {
 	h.publishWire(eventFromRealtime(event))
 }
 
-// UnbindExamAttemptConnection implements realtime.Sink. It clears only the
-// matching attempt binding and its subscription; the socket stays open for
-// other actions.
-func (h *Hub) UnbindExamAttemptConnection(connectionID model.AttemptConnectionID) {
-	if !connectionID.IsValid() {
+// Unbind clears only the matching binding and its pinned subscriptions.
+func (h *Hub) Unbind(key, id string) {
+	if key == "" || id == "" {
 		return
 	}
 	var connections []*Conn
@@ -512,7 +510,7 @@ func (h *Hub) UnbindExamAttemptConnection(connectionID model.AttemptConnectionID
 		shard.mu.RUnlock()
 	}
 	for _, connection := range connections {
-		connection.Unbind("exam_attempt", connectionID.String())
+		connection.Unbind(key, id)
 		connection.release()
 	}
 }

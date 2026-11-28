@@ -219,7 +219,7 @@ func (s *Service) publishAttemptSuspendedByManager(ctx context.Context, result M
 			result.SittingID,
 			result.CandidateUserID,
 		),
-		s.publisher.UnbindExamAttemptConnection(ctx, result.Connection.ID),
+		s.publisher.Unbind(ctx, ConnectionBindingKey, result.Connection.ID.String()),
 	)
 }
 
@@ -472,7 +472,7 @@ func (s *Service) publishIntegrityOutcome(ctx context.Context, effects integrity
 		joined = errors.Join(joined, effects.Invalidate())
 	}
 	if effects.ClosedConnection != nil {
-		joined = errors.Join(joined, s.publisher.UnbindExamAttemptConnection(ctx, effects.ClosedConnection.ID))
+		joined = errors.Join(joined, s.publisher.Unbind(ctx, ConnectionBindingKey, effects.ClosedConnection.ID.String()))
 	}
 	if effects.EvidenceChanged && effects.ExamID.IsValid() {
 		s.publishEvidenceChanged(ctx, effects.ExamID, effects.SittingID, effects.AttemptID, effects.At)
@@ -494,7 +494,7 @@ func (s *Service) publishAttemptSubmitted(ctx context.Context, result Submission
 		result.ExamID,
 		result.SittingID,
 		result.CandidateUserID,
-	), s.publisher.UnbindExamAttemptConnection(ctx, result.ConnectionID))
+	), s.publisher.Unbind(ctx, ConnectionBindingKey, result.ConnectionID.String()))
 }
 
 // publishSubmittedFacts publishes to managers first. constructionErr reports
@@ -574,7 +574,7 @@ func (s *Service) publishAttemptSealedForSittingClose(ctx context.Context, resul
 		result.ExamID,
 		result.SittingID,
 		result.CandidateUserID,
-	), s.publisher.UnbindExamAttemptConnection(ctx, result.ConnectionID))
+	), s.publisher.Unbind(ctx, ConnectionBindingKey, result.ConnectionID.String()))
 }
 
 // PublishAssistantSessionEnded delivers a session closure the environment owner committed.

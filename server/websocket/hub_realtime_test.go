@@ -102,7 +102,7 @@ func TestHubMetricsObserveBroadcastFanoutAndResumeOutcome(t *testing.T) {
 	require.NotContains(t, observed, `proctor_websocket_replays_total{outcome="resumed"}`, "one replay outcome")
 }
 
-func TestHubUnbindExamAttemptConnectionClearsOnlyExactBindingAndKeepsSocketOpen(t *testing.T) {
+func TestHubUnbindClearsOnlyExactBindingAndKeepsSocketOpen(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
@@ -118,11 +118,13 @@ func TestHubUnbindExamAttemptConnectionClearsOnlyExactBindingAndKeepsSocketOpen(
 		other, _ := hub.register(t.Context(), otherSocket, principal, model.RequestMetadata{}, "", 0, "")
 		require.NotNil(t, exact, "Hub did not register test connections")
 		require.NotNil(t, other, "Hub did not register test connections")
-		exactID, otherID := model.NewAttemptConnectionID(), model.NewAttemptConnectionID()
+		exactID, otherID := model.NewID(), model.NewID()
 		exactSubscription := bindRuntimeForUnbindTest(t, exact, exactID)
 		bindRuntimeForUnbindTest(t, other, otherID)
 
-		hub.UnbindExamAttemptConnection(exactID)
+		hub.Unbind("other", exactID)
+		require.NotNil(t, exact.Binding(), "different binding key")
+		hub.Unbind("example", exactID)
 
 		exact.mu.Lock()
 		exactBinding := exact.binding
@@ -135,7 +137,7 @@ func TestHubUnbindExamAttemptConnectionClearsOnlyExactBindingAndKeepsSocketOpen(
 		require.Nil(t, exactBinding, "exact binding")
 		require.False(t, exactSubscribed, "exact binding")
 		require.NotNil(t, otherBinding, "exact binding")
-		require.Equal(t, otherID.String(), otherBinding.id, "exact binding")
+		require.Equal(t, otherID, otherBinding.id, "exact binding")
 		require.True(t, otherSubscribed, "exact binding")
 		synctest.Wait()
 		require.False(t, exactPeer.ended(), "exact generic WebSocket was closed")
@@ -143,11 +145,11 @@ func TestHubUnbindExamAttemptConnectionClearsOnlyExactBindingAndKeepsSocketOpen(
 	})
 }
 
-func bindRuntimeForUnbindTest(t *testing.T, runtime *Conn, connectionID model.AttemptConnectionID) Subscription {
+func bindRuntimeForUnbindTest(t *testing.T, runtime *Conn, id string) Subscription {
 	t.Helper()
 	sub := validInboundSubscription()
-	binding := &testBinding{key: "exam_attempt", pins: []Subscription{sub}}
-	require.True(t, runtime.Bind(connectionID.String(), binding))
+	binding := &testBinding{key: "example", pins: []Subscription{sub}}
+	require.True(t, runtime.Bind(id, binding))
 	return sub
 }
 

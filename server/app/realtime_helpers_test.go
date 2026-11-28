@@ -74,18 +74,18 @@ func newTestRealtimeService(t *testing.T, cache identity.AuthenticationCache) *r
 }
 
 type recordingRealtimeSink struct {
-	mu             sync.Mutex
-	events         []realtime.Event
-	sessionCloses  []closeRecord
-	userCloses     []closeRecord
-	allCloses      []realtime.ConnectionCloseReason
-	attemptUnbinds []model.AttemptConnectionID
+	mu            sync.Mutex
+	events        []realtime.Event
+	sessionCloses []closeRecord
+	userCloses    []closeRecord
+	allCloses     []realtime.ConnectionCloseReason
+	unbinds       [][2]string
 }
 
-func (s *recordingRealtimeSink) UnbindExamAttemptConnection(connectionID model.AttemptConnectionID) {
+func (s *recordingRealtimeSink) Unbind(key, id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.attemptUnbinds = append(s.attemptUnbinds, connectionID)
+	s.unbinds = append(s.unbinds, [2]string{key, id})
 }
 
 type closeRecord struct {

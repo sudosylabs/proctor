@@ -100,10 +100,10 @@ func (s *Service) PublishExamChange(ctx context.Context, event Event, examID mod
 	return nil
 }
 
-// UnbindExamAttemptConnection unbinds one attempt connection locally and then
+// Unbind clears one binding locally and then
 // on peers, leaving its socket open.
-func (s *Service) UnbindExamAttemptConnection(ctx context.Context, connectionID model.AttemptConnectionID) error {
-	err := s.deps.Delivery.UnbindExamAttemptConnection(ctx, connectionID)
+func (s *Service) Unbind(ctx context.Context, key, id string) error {
+	err := s.deps.Delivery.Unbind(ctx, key, id)
 	if err == nil {
 		return nil
 	}

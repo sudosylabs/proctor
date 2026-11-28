@@ -18,6 +18,9 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
+// ConnectionBindingKey identifies the realtime binding owned by a live connection.
+const ConnectionBindingKey = "exam_attempt"
+
 // ConnectCommand asks to admit the caller's registered desktop to a sitting.
 // It is idempotent by IdempotencyKey.
 type ConnectCommand struct {

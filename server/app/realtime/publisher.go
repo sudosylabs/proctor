@@ -20,9 +20,9 @@ type Publisher interface {
 	Publish(ctx context.Context, event Event) error
 	// PublishExamChange also coalesces a hint to refetch the affected exam's counts.
 	PublishExamChange(ctx context.Context, event Event, examID model.ExamID) error
-	// UnbindExamAttemptConnection unbinds one attempt connection on every
+	// Unbind clears the exact binding on every
 	// node and leaves its socket open.
-	UnbindExamAttemptConnection(ctx context.Context, connectionID model.AttemptConnectionID) error
+	Unbind(ctx context.Context, key, id string) error
 	// SessionsRevoked closes the revoked sessions and drops the cached
 	// authentication of the given access token hashes.
 	SessionsRevoked(ctx context.Context, userID model.UserID, sessionIDs []model.SessionID, accessTokenHashes []string)

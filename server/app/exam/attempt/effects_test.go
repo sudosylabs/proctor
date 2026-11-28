@@ -99,7 +99,7 @@ func expiryCalls(t *testing.T, result ParticipationExpiry, closedConnection bool
 	)
 	calls = append(calls, operationalInvalidationCalls(t, result.ExamID, result.SittingID, result.CandidateUserID)...)
 	if closedConnection {
-		calls = append(calls, realtimetest.Call{Method: realtimetest.UnbindExamAttemptConnection, ConnectionID: result.Connection.ID})
+		calls = append(calls, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: ConnectionBindingKey, BindingID: result.Connection.ID.String()})
 	}
 	return append(calls, pub(realtime.NewAttemptEvidenceChangedEvent(result.ExamID, result.SittingID, result.Attempt.ID, result.DatabaseTime)))
 }
@@ -139,7 +139,7 @@ func manualSuspensionCalls(t *testing.T, result ManualSuspensionResult, closedCo
 	)
 	calls = append(calls, operationalInvalidationCalls(t, result.ExamID, result.SittingID, result.CandidateUserID)...)
 	if closedConnection {
-		calls = append(calls, realtimetest.Call{Method: realtimetest.UnbindExamAttemptConnection, ConnectionID: connectionID})
+		calls = append(calls, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: ConnectionBindingKey, BindingID: connectionID.String()})
 	}
 	return calls
 }
@@ -164,7 +164,7 @@ func submittedCalls(t *testing.T, result SubmissionResult, sittingClosedConnecti
 			result.ConnectionID, model.AttemptConnectionCloseSittingClosed, result.Receipt.SubmittedAt)))
 	}
 	calls = append(calls, operationalInvalidationCalls(t, result.ExamID, result.SittingID, result.CandidateUserID)...)
-	return append(calls, realtimetest.Call{Method: realtimetest.UnbindExamAttemptConnection, ConnectionID: result.ConnectionID})
+	return append(calls, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: ConnectionBindingKey, BindingID: result.ConnectionID.String()})
 }
 
 // connectionClosedCalls are the calls of a closed Attempt Connection: the
@@ -271,7 +271,7 @@ func TestParticipationExpiryEffectPublishesCloseManagerSuspensionAndCandidateSus
 	require.Equal(t, "candidate.exam_activity.changed", calls[3].Event.Name)
 	require.Equal(t, "manager.sitting_board.changed", calls[4].Event.Name)
 	require.Equal(t, realtimetest.InvalidateCurrentUserContext, calls[5].Method)
-	require.Equal(t, realtimetest.UnbindExamAttemptConnection, calls[6].Method)
+	require.Equal(t, realtimetest.Unbind, calls[6].Method)
 	requireEventDataOmits(t, calls, "continuity_credential", "credential_hash", "private_reason")
 	require.Contains(t, string(calls[2].Event.Data), `"reason_code":"secure_connectivity_lost"`)
 }
@@ -302,7 +302,7 @@ func TestManualSuspensionEffectPublishesKickedCloseAndSafeCandidateReason(t *tes
 	require.NotContains(t, string(calls[1].Event.Data), "integrity_flag_id")
 	require.Contains(t, string(calls[0].Event.Data), `"kicked"`)
 	require.Contains(t, string(calls[2].Event.Data), `"reason_code":"manager_suspended"`)
-	require.Equal(t, realtimetest.Call{Method: realtimetest.UnbindExamAttemptConnection, ConnectionID: result.Connection.ID}, calls[6])
+	require.Equal(t, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: ConnectionBindingKey, BindingID: result.Connection.ID.String()}, calls[6])
 }
 
 func TestSubmissionEffectPublishesSafeManagerAndCandidateFactsThenUnbindsExactConnection(t *testing.T) {
@@ -332,7 +332,7 @@ func TestSubmissionEffectPublishesSafeManagerAndCandidateFactsThenUnbindsExactCo
 	require.Equal(t, "candidate.exam_activity.changed", calls[3].Event.Name)
 	require.Equal(t, "manager.sitting_board.changed", calls[4].Event.Name)
 	require.Equal(t, realtimetest.Call{Method: realtimetest.InvalidateCurrentUserContext, UserID: result.CandidateUserID}, calls[5])
-	require.Equal(t, realtimetest.Call{Method: realtimetest.UnbindExamAttemptConnection, ConnectionID: result.ConnectionID}, calls[6])
+	require.Equal(t, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: ConnectionBindingKey, BindingID: result.ConnectionID.String()}, calls[6])
 	requireEventDataOmits(t, calls, "path", "content", "source", "evidence", "sequence", "credential", "session", "private")
 }
 
@@ -362,7 +362,7 @@ func TestAutomaticSubmissionEffectPublishesSittingClosedFactsAndUnbindsExactConn
 	require.Equal(t, "candidate.exam_activity.changed", calls[4].Event.Name)
 	require.Equal(t, "manager.sitting_board.changed", calls[5].Event.Name)
 	require.Equal(t, realtimetest.Call{Method: realtimetest.InvalidateCurrentUserContext, UserID: result.CandidateUserID}, calls[6])
-	require.Equal(t, realtimetest.Call{Method: realtimetest.UnbindExamAttemptConnection, ConnectionID: result.ConnectionID}, calls[7])
+	require.Equal(t, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: ConnectionBindingKey, BindingID: result.ConnectionID.String()}, calls[7])
 	require.Contains(t, string(calls[3].Event.Data), `"close_reason":"sitting_closed"`)
 	requireEventDataOmits(t, calls, "path", "content", "source", "evidence", "sequence", "credential", "session", "private")
 }
@@ -429,7 +429,7 @@ func TestFocusLossSuspensionEffectPublishesCloseFlagAndSeparatedSuspensions(t *t
 			result.Suspension.Source, result.Suspension.CandidateReason, at)),
 		sittingBoardChangedCall(t, result.ExamID, result.SittingID),
 		pub(realtime.NewCandidateExamActivityChangedEvent(result.CandidateUserID)),
-		{Method: realtimetest.UnbindExamAttemptConnection, ConnectionID: result.Connection.ID},
+		{Method: realtimetest.Unbind, BindingKey: ConnectionBindingKey, BindingID: result.Connection.ID.String()},
 		pub(realtime.NewAttemptEvidenceChangedEvent(result.ExamID, result.SittingID, result.AttemptID, at)),
 	}, calls)
 	require.Equal(t, "exam_attempt_connection_closed", calls[0].Event.Name)

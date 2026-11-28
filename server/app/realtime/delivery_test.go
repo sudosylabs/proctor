@@ -216,13 +216,14 @@ func TestPublishPreservesOrdinaryPeerWireFixtureAndDoesNotRebroadcast(t *testing
 	require.Len(t, fanout.broadcasts, 1, "peer delivery rebroadcast")
 }
 
-func TestUnbindExamAttemptConnectionAppliesExactLocalEffectBeforePeerFanout(t *testing.T) {
+func TestUnbindAppliesExactLocalEffectBeforePeerFanout(t *testing.T) {
 	t.Parallel()
 
-	connectionID := model.NewAttemptConnectionID()
+	id := model.NewID()
 	order := &orderedCalls{}
-	sink := &recordingSink{unbind: func(got model.AttemptConnectionID) {
-		require.Equal(t, connectionID, got, "unbound Connection")
+	sink := &recordingSink{unbind: func(key, gotID string) {
+		require.Equal(t, "example", key, "binding key")
+		require.Equal(t, id, gotID, "binding ID")
 		order.add("local")
 	}}
 	fanout := &recordingFanout{broadcast: func(_ string, _ []byte) error {
@@ -233,22 +234,22 @@ func TestUnbindExamAttemptConnectionAppliesExactLocalEffectBeforePeerFanout(t *t
 	require.NoError(t, service.SetSink(sink))
 	require.NoError(t, service.SetClusterFanout(fanout))
 
-	require.NoError(t, service.UnbindExamAttemptConnection(context.Background(), connectionID))
+	require.NoError(t, service.Unbind(context.Background(), "example", id))
 	// Contract: ordinary publication delivers locally before the best-effort
 	// peer fan-out.
 	require.Equal(t, []string{"local", "peer"}, order.snapshot())
 	require.Len(t, fanout.broadcasts, 1)
-	require.Equal(t, clusterEventExamAttemptUnbound, fanout.broadcasts[0].event)
-	require.Equal(t, `{"attempt_connection_id":"`+connectionID.String()+`"}`, string(fanout.broadcasts[0].data))
+	require.Equal(t, clusterEventUnbind, fanout.broadcasts[0].event)
+	require.Equal(t, `{"key":"example","id":"`+id+`"}`, string(fanout.broadcasts[0].data))
 
-	handler := fanout.handler(clusterEventExamAttemptUnbound)
-	require.NotNil(t, handler, "Attempt unbind handler was not registered")
+	handler := fanout.handler(clusterEventUnbind)
+	require.NotNil(t, handler, "Binding unbind handler was not registered")
 	require.NoError(t, handler(context.Background(), fanout.broadcasts[0].data))
 	require.Equal(t, 2, sink.unboundCount(), "peer effect count")
 	require.Len(t, fanout.broadcasts, 1, "peer effect count")
 }
 
-func TestPeerExamAttemptUnbindRejectsNonCanonicalPayloadWithoutLocalEffect(t *testing.T) {
+func TestPeerUnbindRejectsNonCanonicalPayloadWithoutLocalEffect(t *testing.T) {
 	t.Parallel()
 
 	service := newOrdinaryTestDelivery(t)
@@ -256,10 +257,17 @@ func TestPeerExamAttemptUnbindRejectsNonCanonicalPayloadWithoutLocalEffect(t *te
 	fanout := &recordingFanout{}
 	require.NoError(t, service.SetSink(sink))
 	require.NoError(t, service.SetClusterFanout(fanout))
-	handler := fanout.handler(clusterEventExamAttemptUnbound)
-	connectionID := model.NewAttemptConnectionID()
-	payload := []byte(`{"attempt_connection_id":"` + connectionID.String() + `","credential":"forbidden"}`)
-	require.Error(t, handler(context.Background(), payload), "peer unbind accepted an unknown payload field")
+	handler := fanout.handler(clusterEventUnbind)
+	id := model.NewID()
+	for _, payload := range []string{
+		`{"key":"example","id":"` + id + `","credential":"forbidden"}`,
+		`{"key":"example","id":"invalid"}`,
+		`{"key":"example with space","id":"` + id + `"}`,
+		`{"id":"` + id + `"}`,
+		`{"attempt_connection_id":"` + id + `"}`,
+	} {
+		require.Error(t, handler(context.Background(), []byte(payload)), "peer unbind accepted %s", payload)
+	}
 	require.Equal(t, 0, sink.unboundCount(), "invalid peer unbound")
 }
 
@@ -409,17 +417,17 @@ type recordingSink struct {
 	mu      sync.Mutex
 	events  []Event
 	publish func(Event)
-	unbound []model.AttemptConnectionID
-	unbind  func(model.AttemptConnectionID)
+	unbound [][2]string
+	unbind  func(key, id string)
 }
 
-func (s *recordingSink) UnbindExamAttemptConnection(value model.AttemptConnectionID) {
+func (s *recordingSink) Unbind(key, id string) {
 	s.mu.Lock()
-	s.unbound = append(s.unbound, value)
+	s.unbound = append(s.unbound, [2]string{key, id})
 	unbind := s.unbind
 	s.mu.Unlock()
 	if unbind != nil {
-		unbind(value)
+		unbind(key, id)
 	}
 }
 

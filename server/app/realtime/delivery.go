@@ -29,8 +29,8 @@ import (
 )
 
 const (
-	clusterEventPublication        = "websocket.publish"
-	clusterEventExamAttemptUnbound = "exam_attempt.connection_unbound"
+	clusterEventPublication = "websocket.publish"
+	clusterEventUnbind      = "websocket.unbind"
 )
 
 // Sink delivers already-authorized events and connection closes to this
@@ -38,7 +38,7 @@ const (
 // transport-neutral.
 type Sink interface {
 	PublishLocal(context.Context, Event)
-	UnbindExamAttemptConnection(model.AttemptConnectionID)
+	Unbind(key, id string)
 	CloseSession(string, ConnectionCloseReason)
 	CloseUser(string, ConnectionCloseReason)
 	CloseAll(ConnectionCloseReason)
@@ -135,7 +135,7 @@ func (s *Delivery) SetClusterFanout(fanout cluster.Transport) error {
 	}{
 		{event: clusterEventPublication, handler: s.handlePeerPublication},
 		{event: "assistant.changed", handler: s.handleAssistantChanged},
-		{event: clusterEventExamAttemptUnbound, handler: s.handlePeerExamAttemptUnbound},
+		{event: clusterEventUnbind, handler: s.handlePeerUnbind},
 		{event: clusterEventSessionRevoked, handler: s.handlePeerSessionRevocation},
 		{event: clusterEventAuthorizationInvalidated, handler: s.handlePeerAuthorizationInvalidation},
 	}
@@ -147,46 +147,52 @@ func (s *Delivery) SetClusterFanout(fanout cluster.Transport) error {
 	return nil
 }
 
-// UnbindExamAttemptConnection clears one attempt connection's binding,
-// locally first and then on peers. The socket stays open for other uses.
-func (s *Delivery) UnbindExamAttemptConnection(ctx context.Context, connectionID model.AttemptConnectionID) error {
-	if !connectionID.IsValid() {
-		return &InvalidPublicationError{err: errors.New("Exam Attempt Connection identity is invalid")}
+// Unbind clears the named binding locally before propagating the same hint to
+// peers. Its socket remains open.
+func (s *Delivery) Unbind(ctx context.Context, key, id string) error {
+	message := unbindMessage{Key: key, ID: id}
+	if !message.valid() {
+		return &InvalidPublicationError{err: errors.New("invalid realtime binding selector")}
 	}
-	s.unbindExamAttemptConnectionLocal(connectionID)
-	payload, err := json.Marshal(examAttemptUnboundMessage{AttemptConnectionID: connectionID.String()})
+	s.unbindLocal(message)
+	payload, err := json.Marshal(message)
 	if err != nil {
 		return &DeliveryError{err: err}
 	}
-	if err = s.broadcast(ctx, clusterEventExamAttemptUnbound, payload); err != nil {
+	if err = s.broadcast(ctx, clusterEventUnbind, payload); err != nil {
 		return &DeliveryError{err: err}
 	}
 	return nil
 }
 
-func (s *Delivery) unbindExamAttemptConnectionLocal(connectionID model.AttemptConnectionID) {
+func (s *Delivery) unbindLocal(message unbindMessage) {
 	s.mu.RLock()
 	sink := s.sink
 	s.mu.RUnlock()
 	if sink != nil {
-		sink.UnbindExamAttemptConnection(connectionID)
+		sink.Unbind(message.Key, message.ID)
 	}
 }
 
-type examAttemptUnboundMessage struct {
-	AttemptConnectionID string `json:"attempt_connection_id"`
+type unbindMessage struct {
+	Key string `json:"key"`
+	ID  string `json:"id"`
 }
 
-func (s *Delivery) handlePeerExamAttemptUnbound(_ context.Context, data []byte) error {
-	var message examAttemptUnboundMessage
+func (m unbindMessage) valid() bool {
+	return m.Key != "" && len(m.Key) <= maxRealtimeEventNameBytes && validRealtimeName(m.Key) &&
+		model.IsValidOpaqueID(m.ID)
+}
+
+func (s *Delivery) handlePeerUnbind(_ context.Context, data []byte) error {
+	var message unbindMessage
 	if err := decodeStrictPayload(data, &message); err != nil {
 		return err
 	}
-	connectionID, err := model.ParseAttemptConnectionID(message.AttemptConnectionID)
-	if err != nil {
-		return errors.New("cluster Exam Attempt Connection identity is invalid")
+	if !message.valid() {
+		return errors.New("invalid cluster realtime binding selector")
 	}
-	s.unbindExamAttemptConnectionLocal(connectionID)
+	s.unbindLocal(message)
 	return nil
 }
 

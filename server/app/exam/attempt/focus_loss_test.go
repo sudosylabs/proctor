@@ -290,7 +290,7 @@ func TestEvaluateFocusLossProjectsCommittedPolicySuspensionAndPublishesOnce(t *t
 			result.Suspension.Source, result.Suspension.CandidateReason, result.ReceivedAt)),
 		sittingBoardChangedCall(t, result.ExamID, result.SittingID),
 		pub(realtime.NewCandidateExamActivityChangedEvent(result.CandidateUserID)),
-		{Method: realtimetest.UnbindExamAttemptConnection, ConnectionID: result.Connection.ID},
+		{Method: realtimetest.Unbind, BindingKey: ConnectionBindingKey, BindingID: result.Connection.ID.String()},
 		pub(realtime.NewAttemptEvidenceChangedEvent(result.ExamID, result.SittingID, result.AttemptID, result.ReceivedAt)),
 	}, f.publisher.Calls())
 }

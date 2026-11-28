@@ -29,8 +29,6 @@ type examAttemptBindingData struct {
 	requestHash     [32]byte
 }
 
-const examAttemptBindingKey = "exam_attempt"
-
 type examAttemptBinding struct {
 	examAttemptBindingData
 	attempts *attempt.Service
@@ -53,7 +51,7 @@ func (cmd commandSet) newBinding(c *websocket.Conn, data examAttemptBindingData)
 	}
 }
 
-func (*examAttemptBinding) Key() string { return examAttemptBindingKey }
+func (*examAttemptBinding) Key() string { return attempt.ConnectionBindingKey }
 
 func (b *examAttemptBinding) Pinned() []websocket.Subscription {
 	return []websocket.Subscription{{Action: model.ActionExamSittingParticipate,

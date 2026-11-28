@@ -47,9 +47,16 @@ func TestExamAttemptParticipationRenewalContractIsHashOnlyAndSafe(t *testing.T) 
 	t.Parallel()
 	credentialHash := model.HashToken(model.NewCredentialToken())
 	input := ExamAttemptParticipationRenewal{
-		AttemptID: model.NewExamAttemptID(), ParticipationID: model.NewAttemptParticipationID(),
-		ConnectionID: model.NewAttemptConnectionID(), CandidateUserID: model.NewUserID(), SessionID: model.NewSessionID(),
-		Generation: 4, Sequence: 9, ContinuityCredentialHash: credentialHash,
+		CandidateAttemptProof: CandidateAttemptProof{
+			AttemptID:                model.NewExamAttemptID(),
+			ParticipationID:          model.NewAttemptParticipationID(),
+			ConnectionID:             model.NewAttemptConnectionID(),
+			CandidateUserID:          model.NewUserID(),
+			SessionID:                model.NewSessionID(),
+			Generation:               4,
+			ContinuityCredentialHash: credentialHash,
+		},
+		Sequence: 9,
 	}
 	databaseNow := time.Date(2026, time.August, 18, 9, 0, 0, 0, time.UTC)
 	result := ExamAttemptParticipationRenewalResult{AttemptID: input.AttemptID, ParticipationID: input.ParticipationID,

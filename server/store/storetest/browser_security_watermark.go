@@ -22,7 +22,20 @@ func TestBrowserSecurityWatermarks(t *testing.T, ss store.Store) {
 	first, second := browserSourceID(8001), browserSourceID(8002)
 	_, err := startBrowserSourceFixture(t, ctx, ss, &store.BrowserActivitySourceStart{Access: access, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, SourceSessionID: first})
 	require.NoError(t, err)
-	renewal := &store.ExamAttemptParticipationRenewal{AttemptID: access.AttemptID, ParticipationID: connected.Participation.ID, ConnectionID: access.ConnectionID, CandidateUserID: access.CandidateUserID, SessionID: access.SessionID, DesktopRegistrationID: access.DesktopRegistrationID, DPoPKeyThumbprint: access.DPoPKeyThumbprint, ContinuityCredentialHash: access.ContinuityCredentialHash, Generation: connected.Participation.Generation, DesktopCompatibilityPolicyRevision: 1}
+	renewal := &store.ExamAttemptParticipationRenewal{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                access.AttemptID,
+			ParticipationID:          connected.Participation.ID,
+			ConnectionID:             access.ConnectionID,
+			CandidateUserID:          access.CandidateUserID,
+			SessionID:                access.SessionID,
+			DesktopRegistrationID:    access.DesktopRegistrationID,
+			DPoPKeyThumbprint:        access.DPoPKeyThumbprint,
+			ContinuityCredentialHash: access.ContinuityCredentialHash,
+			Generation:               connected.Participation.Generation,
+		},
+		DesktopCompatibilityPolicyRevision: 1,
+	}
 	prepareParticipationSecurityControl(t, ctx, ss, renewal)
 	control := renewal.Security
 	control.DeliveryWatermarks = []model.DeliveryWatermark{{Family: "browser", SourceID: string(first), AllocatedThroughSequence: 3}}

@@ -749,11 +749,20 @@ func testAutomaticExamSubmissionSealing(t *testing.T, ctx context.Context, ss st
 
 		noShowFixture := addExamAttemptCandidate(t, ctx, ss, fixture, fixture.sitting.OpenedAt.Time.Add(-time.Minute))
 		lateFixture := addExamAttemptCandidate(t, ctx, ss, fixture, fixture.sitting.OpenedAt.Time.Add(time.Minute))
-		renewal := &store.ExamAttemptParticipationRenewal{DesktopCompatibilityPolicyRevision: 1,
-			AttemptID: active.Attempt.ID, ParticipationID: active.Participation.ID, ConnectionID: active.Connection.ID,
-			CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID, Generation: active.Participation.Generation,
-			DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint,
-			Sequence: 1, ContinuityCredentialHash: activeAccess.ContinuityCredentialHash,
+		renewal := &store.ExamAttemptParticipationRenewal{
+			CandidateAttemptProof: store.CandidateAttemptProof{
+				AttemptID:                active.Attempt.ID,
+				ParticipationID:          active.Participation.ID,
+				ConnectionID:             active.Connection.ID,
+				CandidateUserID:          fixture.candidate.ID,
+				SessionID:                fixture.session.ID,
+				Generation:               active.Participation.Generation,
+				DesktopRegistrationID:    fixture.session.DesktopRegistrationID,
+				DPoPKeyThumbprint:        fixture.session.DPoPKeyThumbprint,
+				ContinuityCredentialHash: activeAccess.ContinuityCredentialHash,
+			},
+			DesktopCompatibilityPolicyRevision: 1,
+			Sequence:                           1,
 		}
 		prepareParticipationSecurityControl(t, ctx, ss, renewal)
 		closeAt := model.NowUTC()

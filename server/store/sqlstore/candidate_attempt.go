@@ -83,6 +83,7 @@ const (
 	candidateAttemptFocusLoss
 	candidateAttemptEndedFocusLossRead
 	candidateAttemptEndedFocusLossWrite
+	candidateAttemptRenewal
 )
 
 // lockCandidateAttempt locks the rows that prove control of an Attempt. For
@@ -95,7 +96,9 @@ const (
 // and user together. Live focus loss takes write locks on the attempt,
 // participation and connection. Ended focus loss pre-locks the sitting before
 // the sealed submission, matching records completion and retirement. The
-// caller owns capability-specific state and error checks.
+// caller owns capability-specific state and error checks. Renewal takes the
+// attempt and sitting locks, then the participation, session and registration
+// locks, then the connection; the caller reads time after the last lock.
 func lockCandidateAttempt(
 	ctx context.Context, tx *sqlxTxWrapper, proof store.CandidateAttemptProof, opts candidateAttemptLockOptions,
 	projection candidateAttemptProjection,
@@ -108,6 +111,13 @@ func lockCandidateAttempt(
 		if err := lockCandidateAttemptEnrollmentFence(ctx, tx, proof.AttemptID, proof.CandidateUserID, resource); err != nil {
 			return candidateAttemptRow{}, time.Time{}, err
 		}
+	case candidateAttemptRenewal:
+		row, ok := projection.(*participationRenewalProofRow)
+		if !ok || row == nil {
+			return candidateAttemptRow{}, time.Time{}, store.NewErrInvalidInput("candidate_attempt", "renewal_projection", nil)
+		}
+		err := lockCandidateAttemptForRenewal(ctx, tx, proof, row)
+		return row.candidateAttemptRow, time.Time{}, err
 	case candidateAttemptRead:
 		query, resource = candidateAttemptReadSelect, "exam_attempt_access"
 	case candidateAttemptSubmission:
@@ -201,12 +211,13 @@ const candidateAttemptConnectionJoins = `
 			AND se.user_id = a.candidate_user_id
 			AND c.session_id = se.id`
 
-const candidateAttemptDesktopJoin = `
+const candidateAttemptDesktopRegistrationJoin = `
 		JOIN desktop_registrations dr ON dr.id = se.desktop_registration_id
-			AND dr.user_id = se.user_id
+			AND dr.user_id = se.user_id AND dr.revoked_at IS NULL`
+
+const candidateAttemptDesktopJoin = candidateAttemptDesktopRegistrationJoin + `
 			AND se.desktop_registration_id = ?
 			AND se.dpop_key_thumbprint = ?
-			AND dr.revoked_at IS NULL
 			AND dr.key_thumbprint = ?`
 
 const candidateAttemptUserJoin = `
@@ -421,6 +432,129 @@ func lockCandidateDeliveryOwner(
 		a.SessionID.String(), a.CandidateUserID.String(),
 	); err != nil {
 		return translateError(resource, resourceID, err)
+	}
+
+	return nil
+}
+
+// lockCandidateAttemptForRenewal keeps renewal's conflict order so a stale
+// control message cannot be mistaken for a valid renewal of another fence.
+func lockCandidateAttemptForRenewal(
+	ctx context.Context, tx *sqlxTxWrapper, proof store.CandidateAttemptProof, row *participationRenewalProofRow,
+) error {
+	var err error
+	row.candidateAttemptRow, row.examID, row.sittingID, err = lockParticipationRenewalAttempt(ctx, tx, proof)
+	if err != nil {
+		return err
+	}
+	row.renewal, err = lockParticipationRenewalCredential(ctx, tx, proof, row.AttemptState)
+	if err != nil {
+		return err
+	}
+	return lockParticipationRenewalConnection(ctx, tx, proof)
+}
+
+// lockParticipationRenewalAttempt locks the attempt and shares its sitting,
+// requiring the input candidate to own the attempt.
+func lockParticipationRenewalAttempt(ctx context.Context, tx *sqlxTxWrapper, input store.CandidateAttemptProof,
+) (candidateAttemptRow, model.ExamID, model.ExamSittingID, error) {
+	var attempt candidateAttemptRow
+	if err := tx.Get(ctx, &attempt, `SELECT a.candidate_user_id, a.exam_id, a.exam_sitting_id,
+			a.state AS attempt_state, s.state AS sitting_state, s.scheduled_end_at
+		FROM exam_attempts a`+candidateAttemptSittingJoin+`
+		WHERE a.id = ?
+		FOR UPDATE OF a
+		FOR SHARE OF s`, input.AttemptID.String()); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return attempt, "", "", store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
+		}
+		return attempt, "", "", fmt.Errorf("lock Exam Attempt for renewal: %w", err)
+	}
+
+	if attempt.CandidateID != input.CandidateUserID.String() {
+		return attempt, "", "", store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
+	}
+
+	examID, examErr := model.ParseExamID(attempt.ExamID)
+	sittingID, sittingErr := model.ParseExamSittingID(attempt.SittingID)
+	if examErr != nil || sittingErr != nil {
+		return attempt, "", "", invalidPersistedState("exam_attempt", "ownership", errors.Join(examErr, sittingErr))
+	}
+
+	return attempt, examID, sittingID, nil
+}
+
+// lockParticipationRenewalCredential locks the participation with its session
+// and desktop registration and checks the credential, generation and states.
+func lockParticipationRenewalCredential(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	input store.CandidateAttemptProof,
+	attemptState string,
+) (attemptParticipationRenewalRow, error) {
+	var row attemptParticipationRenewalRow
+	if err := tx.Get(ctx, &row, `SELECT p.state, p.session_id, se.desktop_registration_id,
+			se.dpop_key_thumbprint, p.generation, p.renewal_sequence, p.continuity_credential_hash,
+			p.started_at, p.updated_at, p.lease_expires_at, p.ended_at, p.end_reason,
+			se.idle_expires_at AS session_idle_expires_at, se.expires_at AS session_expires_at
+		FROM exam_attempt_participations p
+		JOIN sessions se ON se.id = p.session_id
+		`+candidateAttemptDesktopRegistrationJoin+`
+		WHERE p.id = ?
+			AND p.exam_attempt_id = ?
+			AND se.user_id = ?
+			AND se.archived_at IS NULL
+			AND se.revoked_at IS NULL
+		FOR UPDATE OF p, se, dr`, input.ParticipationID.String(), input.AttemptID.String(), input.CandidateUserID.String()); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return row, store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
+		}
+		return row, fmt.Errorf("lock Attempt Participation renewal: %w", err)
+	}
+
+	if row.SessionID != input.SessionID.String() ||
+		row.RegistrationID != input.DesktopRegistrationID.String() ||
+		row.KeyThumbprint != input.DPoPKeyThumbprint {
+		return row, store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
+	}
+
+	if input.Generation != row.Generation {
+		return row, store.NewErrConflict("attempt_participation", "attempt_participation_generation", nil)
+	}
+	if !(candidateAttemptRow{CredentialHash: row.CredentialHash}).matchesCredential(input) {
+		return row, store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
+	}
+	if row.State != string(model.AttemptParticipationActive) {
+		return row, store.NewErrConflict("attempt_participation", "attempt_participation_expired", nil)
+	}
+	if attemptState != string(model.ExamAttemptActive) {
+		return row, store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
+	}
+
+	return row, nil
+}
+
+// lockParticipationRenewalConnection locks the renewing connection and
+// requires it to be open on the input session.
+func lockParticipationRenewalConnection(ctx context.Context, tx *sqlxTxWrapper, input store.CandidateAttemptProof) error {
+	var connection struct {
+		SessionID string `db:"session_id"`
+		State     string `db:"state"`
+	}
+	if err := tx.Get(ctx, &connection, `SELECT session_id, state
+		FROM exam_attempt_connections
+		WHERE id = ?
+			AND exam_attempt_id = ?
+			AND participation_id = ?
+		FOR UPDATE`, input.ConnectionID.String(), input.AttemptID.String(), input.ParticipationID.String()); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
+		}
+		return fmt.Errorf("lock Attempt Connection renewal: %w", err)
+	}
+
+	if connection.SessionID != input.SessionID.String() || connection.State != string(model.AttemptConnectionOpen) {
+		return store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
 	}
 
 	return nil

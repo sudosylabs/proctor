@@ -336,10 +336,20 @@ func testAttemptWorkspaceJournalRetention(t *testing.T, ctx context.Context, ss 
 	// window, while the projection stays behind. The loop outlasts one
 	// participation lease, so it renews the lease each pass as a connected
 	// client does; otherwise the editor's access lapses mid-build.
-	renewal := &store.ExamAttemptParticipationRenewal{DesktopCompatibilityPolicyRevision: 1, AttemptID: attemptID,
-		ParticipationID: editor.ParticipationID, ConnectionID: editor.ConnectionID, CandidateUserID: editor.CandidateUserID,
-		SessionID: editor.SessionID, Generation: editor.Generation, DesktopRegistrationID: editor.DesktopRegistrationID,
-		DPoPKeyThumbprint: editor.DPoPKeyThumbprint, ContinuityCredentialHash: editor.ContinuityCredentialHash}
+	renewal := &store.ExamAttemptParticipationRenewal{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                attemptID,
+			ParticipationID:          editor.ParticipationID,
+			ConnectionID:             editor.ConnectionID,
+			CandidateUserID:          editor.CandidateUserID,
+			SessionID:                editor.SessionID,
+			Generation:               editor.Generation,
+			DesktopRegistrationID:    editor.DesktopRegistrationID,
+			DPoPKeyThumbprint:        editor.DPoPKeyThumbprint,
+			ContinuityCredentialHash: editor.ContinuityCredentialHash,
+		},
+		DesktopCompatibilityPolicyRevision: 1,
+	}
 	prepareParticipationSecurityControl(t, ctx, ss, renewal)
 	cursor := projected
 	for batch := 0; cursor-projected <= model.AttemptWorkspaceJournalRetention+model.AttemptWorkspaceBatchMaximumMutations; batch++ {

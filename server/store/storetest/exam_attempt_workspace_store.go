@@ -74,10 +74,20 @@ func TestExamAttemptWorkspaceStore(t *testing.T, ss store.Store, workspace store
 		ConnectionID: connected.Connection.ID, ContinuityCredentialHash: credentialHash}
 	// This scenario outlasts one initial participation lease on a loaded
 	// database, so the fixture renews it between phases as a live client would.
-	renewal := &store.ExamAttemptParticipationRenewal{DesktopCompatibilityPolicyRevision: 1, AttemptID: connected.Attempt.ID,
-		ParticipationID: connected.Participation.ID, ConnectionID: connected.Connection.ID, CandidateUserID: fixture.candidate.ID,
-		SessionID: fixture.session.ID, Generation: connected.Participation.Generation, DesktopRegistrationID: fixture.session.DesktopRegistrationID,
-		DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, ContinuityCredentialHash: credentialHash}
+	renewal := &store.ExamAttemptParticipationRenewal{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                connected.Attempt.ID,
+			ParticipationID:          connected.Participation.ID,
+			ConnectionID:             connected.Connection.ID,
+			CandidateUserID:          fixture.candidate.ID,
+			SessionID:                fixture.session.ID,
+			Generation:               connected.Participation.Generation,
+			DesktopRegistrationID:    fixture.session.DesktopRegistrationID,
+			DPoPKeyThumbprint:        fixture.session.DPoPKeyThumbprint,
+			ContinuityCredentialHash: credentialHash,
+		},
+		DesktopCompatibilityPolicyRevision: 1,
+	}
 	prepareParticipationSecurityControl(t, ctx, ss, renewal)
 	renew := func() {
 		t.Helper()

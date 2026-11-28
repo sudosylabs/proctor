@@ -304,10 +304,21 @@ func TestExamAttemptManagementLockAdmitsSittingRenewals(t *testing.T, ss store.S
 	connected, err := ss.ExamAttempt().Connect(ctx, renewing,
 		examCommand(candidate.ID, store.ExamAttemptConnectOperation, "lock-renewing", "lock-renewing"))
 	require.NoError(t, err)
-	renewal := &store.ExamAttemptParticipationRenewal{DesktopCompatibilityPolicyRevision: 1, AttemptID: connected.Attempt.ID,
-		ParticipationID: connected.Participation.ID, ConnectionID: connected.Connection.ID, CandidateUserID: candidate.ID,
-		SessionID: session.ID, DesktopRegistrationID: session.DesktopRegistrationID, DPoPKeyThumbprint: session.DPoPKeyThumbprint,
-		Generation: connected.Participation.Generation, Sequence: 1, ContinuityCredentialHash: credentialHash}
+	renewal := &store.ExamAttemptParticipationRenewal{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                connected.Attempt.ID,
+			ParticipationID:          connected.Participation.ID,
+			ConnectionID:             connected.Connection.ID,
+			CandidateUserID:          candidate.ID,
+			SessionID:                session.ID,
+			DesktopRegistrationID:    session.DesktopRegistrationID,
+			DPoPKeyThumbprint:        session.DPoPKeyThumbprint,
+			Generation:               connected.Participation.Generation,
+			ContinuityCredentialHash: credentialHash,
+		},
+		DesktopCompatibilityPolicyRevision: 1,
+		Sequence:                           1,
+	}
 	prepareParticipationSecurityControl(t, ctx, ss, renewal)
 
 	err = hold(t, ctx, &store.ExamAttemptReallow{ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: kicked.AttemptID,

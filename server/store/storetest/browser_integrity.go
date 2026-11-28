@@ -212,7 +212,20 @@ func TestBrowserIntegrityGroupCapacity(t *testing.T, ss store.Store) {
 	f := newExamAttemptFixtureWithBrowserPolicy(t, ctx, ss, &policy)
 	connected, focus := connectFocusLossFixture(t, ctx, ss, f, "group-capacity")
 	access := store.CandidateAttemptProof{AttemptID: connected.Attempt.ID, CandidateUserID: f.candidate.ID, SessionID: f.session.ID, DesktopRegistrationID: f.session.DesktopRegistrationID, DPoPKeyThumbprint: f.session.DPoPKeyThumbprint, ConnectionID: connected.Connection.ID, ContinuityCredentialHash: focus.ContinuityCredentialHash}
-	renewal := &store.ExamAttemptParticipationRenewal{DesktopCompatibilityPolicyRevision: 1, AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID, ConnectionID: connected.Connection.ID, CandidateUserID: f.candidate.ID, SessionID: f.session.ID, Generation: connected.Participation.Generation, DesktopRegistrationID: f.session.DesktopRegistrationID, DPoPKeyThumbprint: f.session.DPoPKeyThumbprint, ContinuityCredentialHash: focus.ContinuityCredentialHash}
+	renewal := &store.ExamAttemptParticipationRenewal{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                connected.Attempt.ID,
+			ParticipationID:          connected.Participation.ID,
+			ConnectionID:             connected.Connection.ID,
+			CandidateUserID:          f.candidate.ID,
+			SessionID:                f.session.ID,
+			Generation:               connected.Participation.Generation,
+			DesktopRegistrationID:    f.session.DesktopRegistrationID,
+			DPoPKeyThumbprint:        f.session.DPoPKeyThumbprint,
+			ContinuityCredentialHash: focus.ContinuityCredentialHash,
+		},
+		DesktopCompatibilityPolicyRevision: 1,
+	}
 	prepareParticipationSecurityControl(t, ctx, ss, renewal)
 	renew := func() {
 		renewal.Sequence++

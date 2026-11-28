@@ -478,7 +478,23 @@ func testProcessedSecurityControl(t *testing.T, ctx context.Context, ss store.St
 
 	renewalControl := control
 	renewalControl.ControlSequence = 11
-	renewed, err := ss.ExamAttempt().RenewParticipation(ctx, &store.ExamAttemptParticipationRenewal{AttemptID: access.AttemptID, ParticipationID: connected.Participation.ID, ConnectionID: access.ConnectionID, CandidateUserID: access.CandidateUserID, SessionID: access.SessionID, DesktopRegistrationID: access.DesktopRegistrationID, DPoPKeyThumbprint: access.DPoPKeyThumbprint, ContinuityCredentialHash: access.ContinuityCredentialHash, Generation: connected.Participation.Generation, Sequence: 1, DesktopBuild: connect.DesktopBuild, DesktopCompatibilityPolicyRevision: connect.DesktopCompatibilityPolicyRevision, Security: renewalControl})
+	renewed, err := ss.ExamAttempt().RenewParticipation(ctx, &store.ExamAttemptParticipationRenewal{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                access.AttemptID,
+			ParticipationID:          connected.Participation.ID,
+			ConnectionID:             access.ConnectionID,
+			CandidateUserID:          access.CandidateUserID,
+			SessionID:                access.SessionID,
+			DesktopRegistrationID:    access.DesktopRegistrationID,
+			DPoPKeyThumbprint:        access.DPoPKeyThumbprint,
+			ContinuityCredentialHash: access.ContinuityCredentialHash,
+			Generation:               connected.Participation.Generation,
+		},
+		Sequence:                           1,
+		DesktopBuild:                       connect.DesktopBuild,
+		DesktopCompatibilityPolicyRevision: connect.DesktopCompatibilityPolicyRevision,
+		Security:                           renewalControl,
+	})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), renewed.AcceptedSequence)
 	require.Equal(t, int64(11), renewed.Security.ProcessedControlSequence)

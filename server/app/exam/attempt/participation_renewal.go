@@ -89,19 +89,21 @@ func (s *Service) RenewExamAttemptParticipation(
 	}
 
 	stored, err := s.attempts.RenewParticipation(ctx, &store.ExamAttemptParticipationRenewal{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                command.AttemptID,
+			ParticipationID:          command.ParticipationID,
+			ConnectionID:             command.ConnectionID,
+			CandidateUserID:          principal.UserID,
+			SessionID:                principal.SessionID,
+			Generation:               command.Generation,
+			DesktopRegistrationID:    principal.DesktopRegistrationID,
+			DPoPKeyThumbprint:        principal.DPoPKeyThumbprint,
+			ContinuityCredentialHash: model.HashToken(command.ContinuityCredential),
+		},
 		Security:                           command.Security,
 		DesktopBuild:                       build.Build,
-		AttemptID:                          command.AttemptID,
-		ParticipationID:                    command.ParticipationID,
-		ConnectionID:                       command.ConnectionID,
-		CandidateUserID:                    principal.UserID,
-		SessionID:                          principal.SessionID,
-		Generation:                         command.Generation,
-		DesktopRegistrationID:              principal.DesktopRegistrationID,
-		DPoPKeyThumbprint:                  principal.DPoPKeyThumbprint,
 		DesktopCompatibilityPolicyRevision: build.CompatibilityPolicyRevision,
 		Sequence:                           command.Sequence,
-		ContinuityCredentialHash:           model.HashToken(command.ContinuityCredential),
 	})
 	if err != nil {
 		var conflict *store.ErrConflict

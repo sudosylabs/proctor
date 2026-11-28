@@ -191,18 +191,10 @@ func (v *ExamAttemptParticipationView) LifecycleInOrder() bool {
 // continuity credential never reaches the store, only its hash. Generation
 // and Sequence are client fences; PostgreSQL's clock decides.
 type ExamAttemptParticipationRenewal struct {
+	CandidateAttemptProof
 	Security                           model.SecurityControl
 	DesktopBuild                       model.DesktopBuildTuple
-	AttemptID                          model.ExamAttemptID
-	ParticipationID                    model.AttemptParticipationID
-	ConnectionID                       model.AttemptConnectionID
-	CandidateUserID                    model.UserID
-	SessionID                          model.SessionID
-	DesktopRegistrationID              model.DesktopRegistrationID
-	DPoPKeyThumbprint                  string
-	Generation                         int64
 	Sequence                           int64
-	ContinuityCredentialHash           string
 	DesktopCompatibilityPolicyRevision int64
 }
 

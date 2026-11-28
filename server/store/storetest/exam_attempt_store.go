@@ -718,10 +718,21 @@ func testExamAttemptParticipationExpiry(t *testing.T, ctx context.Context, ss st
 	require.NoError(t, err)
 	require.True(t, connected.ConsistentWith(fixture.class.ID, candidate.ID, session.ID, fixture.sitting.ID), "Connect returned a result inconsistent with its request")
 	if probe.FenceRenewalPastDeadline != nil {
-		renewal := &store.ExamAttemptParticipationRenewal{DesktopCompatibilityPolicyRevision: 1, AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
-			ConnectionID: connected.Connection.ID, CandidateUserID: candidate.ID, SessionID: session.ID,
-			DesktopRegistrationID: session.DesktopRegistrationID, DPoPKeyThumbprint: session.DPoPKeyThumbprint,
-			Generation: connected.Participation.Generation, Sequence: 1, ContinuityCredentialHash: credentialHash}
+		renewal := &store.ExamAttemptParticipationRenewal{
+			CandidateAttemptProof: store.CandidateAttemptProof{
+				AttemptID:                connected.Attempt.ID,
+				ParticipationID:          connected.Participation.ID,
+				ConnectionID:             connected.Connection.ID,
+				CandidateUserID:          candidate.ID,
+				SessionID:                session.ID,
+				DesktopRegistrationID:    session.DesktopRegistrationID,
+				DPoPKeyThumbprint:        session.DPoPKeyThumbprint,
+				Generation:               connected.Participation.Generation,
+				ContinuityCredentialHash: credentialHash,
+			},
+			DesktopCompatibilityPolicyRevision: 1,
+			Sequence:                           1,
+		}
 		prepareParticipationSecurityControl(t, ctx, ss, renewal)
 		renewErr := probe.FenceRenewalPastDeadline(t, ctx, connected.Participation.ID, func() error {
 			_, contenderErr := ss.ExamAttempt().RenewParticipation(ctx, renewal)
@@ -1036,11 +1047,20 @@ func testExamAttemptParticipationRenewal(t *testing.T, ctx context.Context, ss s
 	connected *store.ExamAttemptConnectResult, credentialHash string,
 ) {
 	t.Helper()
-	input := &store.ExamAttemptParticipationRenewal{DesktopCompatibilityPolicyRevision: 1,
-		AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID, ConnectionID: connected.Connection.ID,
-		CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID, Generation: connected.Participation.Generation,
-		DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint,
-		Sequence: 1, ContinuityCredentialHash: credentialHash,
+	input := &store.ExamAttemptParticipationRenewal{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                connected.Attempt.ID,
+			ParticipationID:          connected.Participation.ID,
+			ConnectionID:             connected.Connection.ID,
+			CandidateUserID:          fixture.candidate.ID,
+			SessionID:                fixture.session.ID,
+			Generation:               connected.Participation.Generation,
+			DesktopRegistrationID:    fixture.session.DesktopRegistrationID,
+			DPoPKeyThumbprint:        fixture.session.DPoPKeyThumbprint,
+			ContinuityCredentialHash: credentialHash,
+		},
+		DesktopCompatibilityPolicyRevision: 1,
+		Sequence:                           1,
 	}
 	prepareParticipationSecurityControl(t, ctx, ss, input)
 	renewed, err := ss.ExamAttempt().RenewParticipation(ctx, input)

@@ -212,6 +212,16 @@ func (s *SQLAuditExportStore) TopologyRevision(ctx context.Context) (int64, erro
 	return getOne[int64](ctx, s.GetMaster(), "academic_topology_revision", "", `SELECT revision FROM academic_topology_revision WHERE singleton`)
 }
 
+// bumpAcademicTopologyRevision invalidates subtree-scoped audit exports in
+// the same transaction as the ownership move.
+func bumpAcademicTopologyRevision(ctx context.Context, tx *sqlxTxWrapper) error {
+	var revision int64
+	if err := tx.Get(ctx, &revision, `UPDATE academic_topology_revision SET revision = revision + 1 WHERE singleton RETURNING revision`); err != nil {
+		return fmt.Errorf("bump academic topology revision: %w", err)
+	}
+	return nil
+}
+
 func requireAuditExportTopology(ctx context.Context, tx *sqlxTxWrapper, expected sql.NullInt64) error {
 	if !expected.Valid {
 		return nil

@@ -369,6 +369,14 @@ func (s SQLClassStore) updateClass(
 			return nil, err
 		}
 
+		var moved bool
+		if err := tx.Get(ctx, &moved,
+			`SELECT (SELECT programme_level_id FROM classes WHERE id = ? FOR UPDATE) IS DISTINCT FROM ?`,
+			candidate.ID.String(), candidate.ProgrammeLevelID.String(),
+		); err != nil {
+			return nil, fmt.Errorf("read previous academic placement: %w", err)
+		}
+
 		result, err := tx.NamedExec(ctx, `UPDATE classes
 			SET updated_at = :updated_at, programme_level_id = :programme_level_id,
 				academic_period_id = :academic_period_id, revision = :revision, name = :name,
@@ -391,6 +399,11 @@ func (s SQLClassStore) updateClass(
 		}
 		if err := requireClassRevisionAffected(ctx, tx, result, candidate.ID.String()); err != nil {
 			return nil, err
+		}
+		if moved {
+			if err := bumpAcademicTopologyRevision(ctx, tx); err != nil {
+				return nil, err
+			}
 		}
 		if err := audit.complete(ctx, tx, candidate.Auditable()); err != nil {
 			return nil, err

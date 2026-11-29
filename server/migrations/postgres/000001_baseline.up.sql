@@ -5469,33 +5469,6 @@ CREATE TABLE academic_topology_revision (
 );
 INSERT INTO academic_topology_revision DEFAULT VALUES;
 
--- Subtree-scoped audit files are invalid after an ownership move. Taking
--- this fence in the same transaction as the move lets export creation and
--- publication see either topology, never an unfenced mixture.
-CREATE FUNCTION bump_academic_topology_revision() RETURNS trigger AS $$
-BEGIN
-    UPDATE academic_topology_revision SET revision = revision + 1 WHERE singleton;
-    RETURN NULL;
-END;
-$$ LANGUAGE plpgsql;
-
-CREATE TRIGGER academic_units_audit_topology_update
-    AFTER UPDATE OF parent_id ON academic_units
-    FOR EACH ROW WHEN (OLD.parent_id IS DISTINCT FROM NEW.parent_id)
-    EXECUTE FUNCTION bump_academic_topology_revision();
-CREATE TRIGGER programmes_audit_topology_update
-    AFTER UPDATE OF academic_unit_id ON programmes
-    FOR EACH ROW WHEN (OLD.academic_unit_id IS DISTINCT FROM NEW.academic_unit_id)
-    EXECUTE FUNCTION bump_academic_topology_revision();
-CREATE TRIGGER programme_levels_audit_topology_update
-    AFTER UPDATE OF programme_id ON programme_levels
-    FOR EACH ROW WHEN (OLD.programme_id IS DISTINCT FROM NEW.programme_id)
-    EXECUTE FUNCTION bump_academic_topology_revision();
-CREATE TRIGGER classes_audit_topology_update
-    AFTER UPDATE OF programme_level_id ON classes
-    FOR EACH ROW WHEN (OLD.programme_level_id IS DISTINCT FROM NEW.programme_level_id)
-    EXECUTE FUNCTION bump_academic_topology_revision();
-
 -- Temporary files of audit events. Visibility is the requester's audit
 -- visibility, frozen at the request and checked again on every read. The
 -- query holds the frozen filters and exists only while the file is pending.

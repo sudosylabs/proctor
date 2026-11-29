@@ -213,6 +213,14 @@ func (s SQLProgrammeLevelStore) updateProgrammeLevel(
 		}
 
 		row := newProgrammeLevelRow(candidate)
+		var moved bool
+		if err := tx.Get(ctx, &moved,
+			`SELECT (SELECT programme_id FROM programme_levels WHERE id = ? FOR UPDATE) IS DISTINCT FROM ?`,
+			candidate.ID.String(), row.ProgrammeID,
+		); err != nil {
+			return nil, fmt.Errorf("read previous academic placement: %w", err)
+		}
+
 		result, err := tx.NamedExec(ctx, `
 			UPDATE programme_levels
 			   SET updated_at = :updated_at,
@@ -258,6 +266,11 @@ func (s SQLProgrammeLevelStore) updateProgrammeLevel(
 			return nil, err
 		}
 
+		if moved {
+			if err := bumpAcademicTopologyRevision(ctx, tx); err != nil {
+				return nil, err
+			}
+		}
 		if err := audit.complete(ctx, tx, candidate.Auditable()); err != nil {
 			return nil, err
 		}

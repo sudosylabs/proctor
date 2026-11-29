@@ -60,11 +60,54 @@ func (s *ExamSittingSnapshot) ConsistentWithOwningUnit(sittingID model.ExamSitti
 		!s.AcademicUnitID.IsValid())
 }
 
-// ExamSittingInvalidationTarget names a manager sitting board to invalidate
-// after a class or exam change.
+// InvalidationScope selects which exam projections a committed change affects.
+type InvalidationScope interface {
+	invalidationScope()
+}
+
+// ClassBoardInvalidationScope lists a class's boards after AfterSittingID.
+// Limit is 1..201.
+type ClassBoardInvalidationScope struct {
+	ClassID        model.ClassID
+	AfterSittingID model.ExamSittingID
+	Limit          int
+}
+
+// ExamBoardInvalidationScope lists an exam's boards after AfterSittingID.
+// Limit is 1..201.
+type ExamBoardInvalidationScope struct {
+	ExamID         model.ExamID
+	AfterSittingID model.ExamSittingID
+	Limit          int
+}
+
+// SittingCandidateInvalidationScope lists candidates whose activity can show
+// the sitting, including former class members and candidates with an attempt.
+// Targets are distinct and ordered by user ID after AfterUserID. Limit is 1..201.
+type SittingCandidateInvalidationScope struct {
+	SittingID   model.ExamSittingID
+	AfterUserID model.UserID
+	Limit       int
+}
+
+// SessionRevocationInvalidationScope selects the user's distinct boards and
+// candidate activity affected by suspensions from the given sessions (1..1000).
+type SessionRevocationInvalidationScope struct {
+	UserID     model.UserID
+	SessionIDs []model.SessionID
+}
+
+func (ClassBoardInvalidationScope) invalidationScope()        {}
+func (ExamBoardInvalidationScope) invalidationScope()         {}
+func (SittingCandidateInvalidationScope) invalidationScope()  {}
+func (SessionRevocationInvalidationScope) invalidationScope() {}
+
+// ExamSittingInvalidationTarget carries the exam and sitting for a board
+// refresh, the candidate user for an activity refresh, or both.
 type ExamSittingInvalidationTarget struct {
-	ExamID    model.ExamID
-	SittingID model.ExamSittingID
+	ExamID          model.ExamID
+	SittingID       model.ExamSittingID
+	CandidateUserID model.UserID
 }
 
 // ExamSittingListOptions filters an exam's sittings. ClassID and States are
@@ -343,17 +386,8 @@ type ExamSittingStore interface {
 	// ListAcrossExams returns one page of sittings of every exam the
 	// visibility reaches, with candidate counts for the open ones.
 	ListAcrossExams(context.Context, ExamSittingAcrossListOptions) (*ExamSittingAcrossPage, error)
-	// ListInvalidationTargetsByClass orders by sitting ID after the exclusive
-	// cursor; the limit is 1..201.
-	ListInvalidationTargetsByClass(context.Context, model.ClassID, model.ExamSittingID, int) ([]ExamSittingInvalidationTarget, error)
-	// ListInvalidationTargetsByExam orders by sitting ID after the exclusive
-	// cursor; the limit is 1..201.
-	ListInvalidationTargetsByExam(context.Context, model.ExamID, model.ExamSittingID, int) ([]ExamSittingInvalidationTarget, error)
-	// ListCandidateInvalidationTargetsBySitting returns every user whose
-	// candidate activity can show the sitting, including former class members
-	// and candidates with an attempt. Results are distinct, ordered by user ID
-	// after the exclusive cursor; the limit is 1..201.
-	ListCandidateInvalidationTargetsBySitting(context.Context, model.ExamSittingID, model.UserID, int) ([]model.UserID, error)
+	// ListInvalidationTargets returns post-commit refresh targets for scope.
+	ListInvalidationTargets(context.Context, InvalidationScope) ([]ExamSittingInvalidationTarget, error)
 	ListLifecycleDue(context.Context, ExamSittingLifecycleDueOptions) ([]ExamSittingLifecycleDue, error)
 	Schedule(context.Context, *ExamSittingSchedule, *CommandIdempotency) (*ExamSittingCommandResult, error)
 	UpdateSchedule(context.Context, *ExamSittingScheduleUpdate, *CommandIdempotency) (*ExamSittingCommandResult, error)

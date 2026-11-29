@@ -183,7 +183,7 @@ func (o screenClipOutcome) result() (*store.ExamAttemptScreenClipResult, error) 
 }
 
 // RequestScreenClip saves an exam manager's request.
-func (s *SQLExamAttemptStore) RequestScreenClip(
+func (s *SQLExamAttemptScreenClipStore) RequestScreenClip(
 	ctx context.Context,
 	input *store.ExamAttemptScreenClipRequest,
 	command *store.CommandIdempotency,
@@ -373,7 +373,7 @@ func insertScreenClip(ctx context.Context, tx *sqlxTxWrapper, clip *model.Screen
 }
 
 // ListPendingScreenClips returns the requests the live Desktop has not taken.
-func (s *SQLExamAttemptStore) ListPendingScreenClips(
+func (s *SQLExamAttemptScreenClipStore) ListPendingScreenClips(
 	ctx context.Context,
 	access store.CandidateAttemptProof,
 ) ([]store.ExamAttemptScreenClipView, error) {
@@ -404,7 +404,7 @@ func (s *SQLExamAttemptStore) ListPendingScreenClips(
 }
 
 // DeliverScreenClip records that the live Desktop took a request.
-func (s *SQLExamAttemptStore) DeliverScreenClip(
+func (s *SQLExamAttemptScreenClipStore) DeliverScreenClip(
 	ctx context.Context,
 	input *store.ExamAttemptScreenClipDelivery,
 ) (*store.ExamAttemptScreenClipView, error) {
@@ -607,7 +607,7 @@ func updateScreenClip(ctx context.Context, tx *sqlxTxWrapper, clip *model.Screen
 }
 
 // BeginScreenClipUpload records the clip Desktop is about to upload.
-func (s *SQLExamAttemptStore) BeginScreenClipUpload(
+func (s *SQLExamAttemptScreenClipStore) BeginScreenClipUpload(
 	ctx context.Context,
 	input *store.ExamAttemptScreenClipUploadBegin,
 ) (*store.ExamAttemptScreenClipView, error) {
@@ -656,7 +656,7 @@ func (s *SQLExamAttemptStore) BeginScreenClipUpload(
 }
 
 // GetScreenClipUpload returns a clip and the chunks of it that arrived.
-func (s *SQLExamAttemptStore) GetScreenClipUpload(
+func (s *SQLExamAttemptScreenClipStore) GetScreenClipUpload(
 	ctx context.Context,
 	access store.CandidateAttemptProof,
 	clipID model.ScreenClipID,
@@ -682,7 +682,7 @@ func (s *SQLExamAttemptStore) GetScreenClipUpload(
 }
 
 // RecordScreenClipChunk records a stored chunk that matches its declared hash.
-func (s *SQLExamAttemptStore) RecordScreenClipChunk(ctx context.Context, input *store.ExamAttemptScreenClipChunk) error {
+func (s *SQLExamAttemptScreenClipStore) RecordScreenClipChunk(ctx context.Context, input *store.ExamAttemptScreenClipChunk) error {
 	if input == nil || !input.ClipID.IsValid() {
 		return store.NewErrInvalidInput("screen_clip", "chunk", nil)
 	}
@@ -718,7 +718,7 @@ func (s *SQLExamAttemptStore) RecordScreenClipChunk(ctx context.Context, input *
 }
 
 // CompleteScreenClipUpload makes a clip whose every chunk arrived ready.
-func (s *SQLExamAttemptStore) CompleteScreenClipUpload(
+func (s *SQLExamAttemptScreenClipStore) CompleteScreenClipUpload(
 	ctx context.Context,
 	input *store.ExamAttemptScreenClipCompletion,
 ) (*store.ExamAttemptScreenClipView, error) {
@@ -779,7 +779,7 @@ func (s *SQLExamAttemptStore) CompleteScreenClipUpload(
 
 // ListAttemptScreenClips returns every clip requested for an attempt, with
 // each manager clip's private reason.
-func (s *SQLExamAttemptStore) ListAttemptScreenClips(
+func (s *SQLExamAttemptScreenClipStore) ListAttemptScreenClips(
 	ctx context.Context,
 	attempt store.ExamAttemptClips,
 ) ([]store.ExamAttemptManagedScreenClip, error) {
@@ -812,7 +812,7 @@ func (s *SQLExamAttemptStore) ListAttemptScreenClips(
 }
 
 // GetAttemptScreenClip returns one clip of an attempt.
-func (s *SQLExamAttemptStore) GetAttemptScreenClip(
+func (s *SQLExamAttemptScreenClipStore) GetAttemptScreenClip(
 	ctx context.Context,
 	attempt store.ExamAttemptClips,
 	clipID model.ScreenClipID,
@@ -838,7 +838,7 @@ func (s *SQLExamAttemptStore) GetAttemptScreenClip(
 }
 
 // ResolveAttemptSitting returns the exam, sitting and candidate of an attempt.
-func (s *SQLExamAttemptStore) ResolveAttemptSitting(
+func (s *SQLExamAttemptScreenClipStore) ResolveAttemptSitting(
 	ctx context.Context,
 	attemptID model.ExamAttemptID,
 ) (*store.ExamAttemptSitting, error) {

@@ -143,7 +143,7 @@ func testBrowserDeliveryWindowAfterPermanentGaps(t *testing.T, ss store.Store) {
 func testBrowserSourceReservationRace(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	f, connected, access := newBrowserActivityFixture(t, ctx, ss, "browser-start-race")
-	presentation, err := ss.ExamAttempt().GetCandidatePresentation(ctx, access)
+	presentation, err := ss.ExamAttemptView().GetCandidatePresentation(ctx, access)
 	require.NoError(t, err)
 	results := make(chan error, 2)
 	start := make(chan struct{})
@@ -214,7 +214,7 @@ func testBrowserPendingRepairReservation(t *testing.T, ss store.Store, refill De
 	prepareParticipationSecurityControl(t, ctx, ss, renewal)
 	renew := func() {
 		renewal.Sequence++
-		_, renewErr := ss.ExamAttempt().RenewParticipation(ctx, renewal)
+		_, renewErr := ss.ExamAttemptParticipation().RenewParticipation(ctx, renewal)
 		require.NoError(t, renewErr)
 	}
 	next := int64(2)

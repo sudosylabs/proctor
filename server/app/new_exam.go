@@ -99,7 +99,7 @@ func newExamServices(
 		return examServices{}, err
 	}
 	if built.attemptWorkspace, err = attemptworkspace.New(attemptworkspace.Dependencies{
-		Persistence: deps.Store.ExamAttemptWorkspace(), Starter: deps.Store.ExamAttempt(),
+		Persistence: deps.Store.ExamAttemptWorkspace(), Starter: deps.Store.ExamAttemptView(),
 		Auditor: shared.audit, Publisher: shared.realtime, Content: deps.FileContent, Now: time.Now,
 		NewEntry: model.NewAttemptWorkspaceEntryID, NewObject: model.NewAttemptWorkspaceObjectID,
 		NewVersion: model.NewWorkspaceContentVersion, Observers: deps.WorkspaceObservers,
@@ -237,7 +237,10 @@ func newAttempts(
 	sittings *sitting.Service,
 	desktopBuilds *identity.Service,
 ) (attemptServices, error) {
-	attemptStore := deps.Store.ExamAttempt()
+	attemptView := deps.Store.ExamAttemptView()
+	participationStore := deps.Store.ExamAttemptParticipation()
+	supervision := deps.Store.ExamAttemptSupervision()
+	screenClips := deps.Store.ExamAttemptScreenClip()
 	sittingStore := deps.Store.ExamSitting()
 	focusLoss := deps.Store.ExamFocusLoss()
 	preflights := deps.Store.SecurityPreflight()
@@ -245,12 +248,12 @@ func newAttempts(
 	browser := deps.Store.BrowserDelivery()
 	budget := deps.Store.DeliveryBudget()
 	submissions := deps.Store.ExamSubmission()
-	if focusLoss == nil || preflights == nil || native == nil || browser == nil || budget == nil {
+	if focusLoss == nil || preflights == nil || native == nil || browser == nil || budget == nil || screenClips == nil {
 		return attemptServices{}, errors.New("Exam Attempt dependencies are required")
 	}
 
 	views, err := attempt.New(attempt.Dependencies{
-		Persistence: attemptStore, Sittings: sittingStore, Managers: sittings,
+		Persistence: attemptView, Sittings: sittingStore, Managers: sittings,
 		Auditor: shared.audit, Content: deps.FileContent, DesktopBuilds: desktopBuilds, Now: time.Now,
 	})
 	if err != nil {
@@ -261,7 +264,8 @@ func newAttempts(
 		return attemptServices{}, err
 	}
 	participants, err := participation.New(participation.Dependencies{
-		Attempts: attemptStore, Sittings: sittingStore, SittingAccess: sittings,
+		Attempts: participationStore, Supervision: supervision, AttemptViews: attemptView,
+		Sittings: sittingStore, SittingAccess: sittings,
 		Auditor: shared.audit, Publisher: shared.examChanges, Security: shared.security,
 		Bindings: shared.realtime, EnvironmentWaker: deps.EnvironmentWaker,
 		Environments: deps.Store.AttemptEnvironment(), CandidatePresentation: views.GetCandidateCorrectionPresentation,
@@ -275,7 +279,7 @@ func newAttempts(
 		return attemptServices{}, err
 	}
 	seals, err := submission.New(submission.Dependencies{
-		Persistence: submissions, Attempts: attemptStore, Sittings: sittingStore, Managers: sittings,
+		Persistence: submissions, Attempts: attemptView, Sittings: sittingStore, Managers: sittings,
 		Auditor: shared.audit, Publisher: shared.examChanges, Bindings: shared.realtime,
 		Content: deps.FileContent, Settler: environmentSettler(deps), Operational: deps.OperationalRecorder,
 		Mail: submission.ReceiptMail{
@@ -295,7 +299,8 @@ func newAttempts(
 		EnterControl: views.EnterDeliveryControl,
 	})
 	integrityService := integrity.New(integrity.Dependencies{
-		Effects: integrityEffects, Attempts: attemptStore, Sittings: sittingStore, FocusLoss: focusLoss,
+		Effects: integrityEffects, AttemptViews: attemptView, Participation: participationStore, ScreenClips: screenClips,
+		Sittings: sittingStore, FocusLoss: focusLoss,
 		SecurityPreflight: preflights, BrowserDelivery: browser, DeliveryBudget: budget,
 		Managers:     integrity.SittingManagerAuthorizer{Sittings: sittings, Submissions: submissions},
 		ManagerAudit: shared.audit, Auditor: shared.audit.MutationAudit(), Content: deps.FileContent,

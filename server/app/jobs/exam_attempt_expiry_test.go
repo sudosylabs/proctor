@@ -61,7 +61,10 @@ func newJobExpiryRunner(t *testing.T, stores *jobAttemptStores) ExamAttemptExpir
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, hints.Close(context.Background())) })
 	participations, err := participation.New(participation.Dependencies{
-		Attempts: stores, Sittings: sealingSittingStore{}, SittingAccess: sittings, Auditor: control.Auditor,
+		Attempts: stores, Supervision: struct {
+			store.ExamAttemptSupervisionStore
+		}{},
+		AttemptViews: stores, Sittings: sealingSittingStore{}, SittingAccess: sittings, Auditor: control.Auditor,
 		Publisher: publisher, DesktopBuilds: struct {
 			participation.DesktopBuildResolver
 		}{},
@@ -108,7 +111,8 @@ func newJobSubmission(t *testing.T, stores *jobAttemptStores, sittings *sitting.
 // jobAttemptStores records what the Attempt Jobs ask of persistence: the
 // expiry scans' bounds and the automatic seals the sealing Job commits.
 type jobAttemptStores struct {
-	store.ExamAttemptStore
+	store.ExamAttemptParticipationStore
+	store.ExamAttemptViewStore
 	mu                  sync.Mutex
 	participationErr    error
 	participationLimits []int

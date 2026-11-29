@@ -113,7 +113,7 @@ func (s *Service) ReallowExamAttempt(
 		return ReallowResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, apperror.New("exam.attempt.not_found"))
 	}
 
-	managerSnapshot, err := s.attempts.Get(ctx, command.ExamID, command.AttemptID)
+	managerSnapshot, err := s.attemptViews.Get(ctx, command.ExamID, command.AttemptID)
 	if err != nil {
 		return ReallowResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, err)
 	}
@@ -131,7 +131,7 @@ func (s *Service) ReallowExamAttempt(
 	}
 
 	at := model.TimeUTC(s.now())
-	stored, err := s.attempts.ReallowAttempt(ctx, &store.ExamAttemptReallow{
+	stored, err := s.supervision.ReallowAttempt(ctx, &store.ExamAttemptReallow{
 		ExamID:           command.ExamID,
 		SittingID:        command.SittingID,
 		AttemptID:        command.AttemptID,

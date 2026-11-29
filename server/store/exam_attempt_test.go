@@ -96,8 +96,8 @@ func TestExamAttemptParticipationExpiryContractIsConditionalBoundedAndSafe(t *te
 	for _, target := range []any{due, result} {
 		assertNoCredentialMaterialFields(t, reflect.TypeOf(target))
 	}
-	_, exists := reflect.TypeOf((*ExamAttemptStore)(nil)).Elem().MethodByName("ResolveParticipationExpiry")
-	require.True(t, exists, "ExamAttemptStore is missing exact late-renew expiry resolution")
+	_, exists := reflect.TypeOf((*ExamAttemptParticipationStore)(nil)).Elem().MethodByName("ResolveParticipationExpiry")
+	require.True(t, exists, "ExamAttemptParticipationStore is missing exact late-renew expiry resolution")
 }
 
 func TestExamAttemptReallowContractIsRevisionFencedAndPrivateReasonSafe(t *testing.T) {

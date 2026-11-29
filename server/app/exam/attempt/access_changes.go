@@ -17,21 +17,16 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// SessionRevocationTargets finds the attempt views a revoked Session affected.
-type SessionRevocationTargets interface {
-	ListSessionRevocationInvalidationTargets(context.Context, model.UserID, []model.SessionID) ([]store.ExamAttemptInvalidationTarget, error)
-}
-
 // AccessChangeObserver refreshes attempt projections after committed security
 // changes.
 type AccessChangeObserver struct {
-	attempts  SessionRevocationTargets
+	sittings  store.ExamSittingStore
 	publisher examnotify.Publisher
 }
 
 // NewAccessChangeObserver wires the attempt area's security view hints.
-func NewAccessChangeObserver(attempts SessionRevocationTargets, publisher examnotify.Publisher) *AccessChangeObserver {
-	return &AccessChangeObserver{attempts: attempts, publisher: publisher}
+func NewAccessChangeObserver(sittings store.ExamSittingStore, publisher examnotify.Publisher) *AccessChangeObserver {
+	return &AccessChangeObserver{sittings: sittings, publisher: publisher}
 }
 
 // ObserveRevokedSessions finds the affected sitting boards. A revocation can
@@ -39,7 +34,9 @@ func NewAccessChangeObserver(attempts SessionRevocationTargets, publisher examno
 // so there may be no fresh participation-ended fact for this change.
 func (s *AccessChangeObserver) ObserveRevokedSessions(ctx context.Context, change model.SessionsRevoked) {
 	const operation = "session_revocation.attempt_invalidations"
-	targets, err := s.attempts.ListSessionRevocationInvalidationTargets(ctx, change.UserID, change.SessionIDs)
+	targets, err := s.sittings.ListInvalidationTargets(ctx, store.SessionRevocationInvalidationScope{
+		UserID: change.UserID, SessionIDs: change.SessionIDs,
+	})
 	if err != nil {
 		s.publisher.Report(ctx, operation, err)
 		return

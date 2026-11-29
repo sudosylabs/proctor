@@ -295,7 +295,7 @@ func (s *Service) UpdateExamSecurity(
 		return model.SecurityControlResult{}, apperror.New("exam.attempt.desktop_incompatible").Wrap(err)
 	}
 
-	result, err := s.attempts.UpdateSecurity(ctx, &store.ExamAttemptSecurityUpdate{
+	result, err := s.participation.UpdateSecurity(ctx, &store.ExamAttemptSecurityUpdate{
 		Access:                             selector,
 		ParticipationID:                    command.ParticipationID,
 		Generation:                         command.Generation,

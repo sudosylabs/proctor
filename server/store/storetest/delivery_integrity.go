@@ -123,7 +123,7 @@ func TestDeliveryCorruptReads(t *testing.T, ss store.Store, corrupt func(model.A
 	require.NoError(t, err)
 	corrected, err := ss.ExamCorrection().Apply(ctx, &store.ExamCorrectionApplication{RevisionID: model.NewExamRevisionID(), ExamID: fixture.examID, SittingID: fixture.sitting.ID, CurrentRevisionID: fixture.revisionID, ExpectedSittingRevision: fixture.sitting.Revision, ActorUserID: fixture.manager.ID, Resources: []store.ExamCorrectionResourceManifestItem{}, BrowserPolicy: &policy, CandidateSummary: "Updated browser references", AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser}, PrivateReason: "Validate retained source boundary", AppliedAt: model.NowUTC(), AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC()}, examCommand(fixture.manager.ID, "exam.sitting.correction.apply", "corrupt-predecessor-correction", "corrupt-predecessor-correction"))
 	require.NoError(t, err)
-	presentation, err := ss.ExamAttempt().GetCandidatePresentation(ctx, access)
+	presentation, err := ss.ExamAttemptView().GetCandidatePresentation(ctx, access)
 	require.NoError(t, err)
 	successor := &store.BrowserActivitySourceStart{Access: access, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, SourceSessionID: browserSourceID(19902), PolicyRevisionID: corrected.Revision.ID, PolicyDigest: presentation.RuntimeCapabilities.Browser.PolicyDigest, Transition: model.BrowserStartTransition{Kind: "policy_correction", PredecessorSourceSessionID: source}}
 	for _, field := range []string{"browser_predecessor_malformed", "browser_predecessor_incomplete"} {

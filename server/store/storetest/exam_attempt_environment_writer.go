@@ -121,7 +121,7 @@ func connectEnvironmentFixture(t *testing.T, ctx context.Context, ss store.Store
 		ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: credentialHash,
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 	prepareExamAttemptConnect(t, ctx, ss, input)
-	connected, err := ss.ExamAttempt().Connect(ctx, input,
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, key, key))
 	require.NoError(t, err)
 	return connected, store.ExamAttemptWorkspaceEditorAccess{AttemptID: connected.Attempt.ID,
@@ -297,7 +297,7 @@ func testAttemptEnvironmentWriterLifecycle(t *testing.T, ctx context.Context, ss
 		AttemptID: attemptID, SuspensionID: model.NewAttemptSuspensionID(), ActorUserID: fixture.manager.ID,
 		ExpectedRevision: connected.Attempt.Revision, PrivateReason: "candidate left the examination room",
 		AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
-	_, err = ss.ExamAttempt().SuspendAttempt(ctx, kick,
+	_, err = ss.ExamAttemptSupervision().SuspendAttempt(ctx, kick,
 		examCommand(fixture.manager.ID, store.ExamAttemptSuspendOperation, "environment-kick", "environment-kick"))
 	require.NoError(t, err)
 	requireEnvironmentWrites(t, ctx, ss, fixture, reclaimed, "after-kick", "a Kick")
@@ -359,7 +359,7 @@ func testAttemptWorkspaceJournalRetention(t *testing.T, ctx context.Context, ss 
 		require.NotNil(t, lease)
 		owner.lease = *lease
 		renewal.Sequence++
-		_, renewErr := ss.ExamAttempt().RenewParticipation(ctx, renewal)
+		_, renewErr := ss.ExamAttemptParticipation().RenewParticipation(ctx, renewal)
 		require.NoError(t, renewErr)
 		mutations := make([]store.ExamAttemptWorkspaceMutation, model.AttemptWorkspaceBatchMaximumMutations)
 		for index := range mutations {

@@ -24,22 +24,6 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// AttemptStore carries the exam attempt operations the integrity service owns.
-type AttemptStore interface {
-	Get(context.Context, model.ExamID, model.ExamAttemptID) (*store.ExamAttemptManagerSnapshot, error)
-	ResolveAttemptSitting(context.Context, model.ExamAttemptID) (*store.ExamAttemptSitting, error)
-	UpdateSecurity(context.Context, *store.ExamAttemptSecurityUpdate) (model.SecurityControlResult, error)
-	RequestScreenClip(context.Context, *store.ExamAttemptScreenClipRequest, *store.CommandIdempotency) (*store.ExamAttemptScreenClipResult, error)
-	ListPendingScreenClips(context.Context, store.CandidateAttemptProof) ([]store.ExamAttemptScreenClipView, error)
-	DeliverScreenClip(context.Context, *store.ExamAttemptScreenClipDelivery) (*store.ExamAttemptScreenClipView, error)
-	BeginScreenClipUpload(context.Context, *store.ExamAttemptScreenClipUploadBegin) (*store.ExamAttemptScreenClipView, error)
-	GetScreenClipUpload(context.Context, store.CandidateAttemptProof, model.ScreenClipID) (*store.ExamAttemptScreenClipUploadStatus, error)
-	RecordScreenClipChunk(context.Context, *store.ExamAttemptScreenClipChunk) error
-	CompleteScreenClipUpload(context.Context, *store.ExamAttemptScreenClipCompletion) (*store.ExamAttemptScreenClipView, error)
-	ListAttemptScreenClips(context.Context, store.ExamAttemptClips) ([]store.ExamAttemptManagedScreenClip, error)
-	GetAttemptScreenClip(context.Context, store.ExamAttemptClips, model.ScreenClipID) (*store.ExamAttemptScreenClipView, error)
-}
-
 // SittingStore resolves the scope used for integrity decisions and audits.
 type SittingStore interface {
 	Resolve(context.Context, model.ExamSittingID) (*store.ExamSittingSnapshot, error)
@@ -83,7 +67,9 @@ type ScreenClipViewAuthorization struct {
 // Dependencies contains the stores and capabilities integrity uses.
 type Dependencies struct {
 	Effects                effects.Integrity
-	Attempts               AttemptStore
+	AttemptViews           store.ExamAttemptViewStore
+	Participation          store.ExamAttemptParticipationStore
+	ScreenClips            store.ExamAttemptScreenClipStore
 	Sittings               SittingStore
 	FocusLoss              store.ExamFocusLossStore
 	SecurityPreflight      store.SecurityPreflightStore
@@ -111,7 +97,9 @@ type Dependencies struct {
 // Service owns focus loss, browser evidence, preflight and screen clips.
 type Service struct {
 	effects                effects.Integrity
-	attempts               AttemptStore
+	attemptViews           store.ExamAttemptViewStore
+	participation          store.ExamAttemptParticipationStore
+	screenClips            store.ExamAttemptScreenClipStore
 	sittings               SittingStore
 	focusLoss              store.ExamFocusLossStore
 	securityPreflight      store.SecurityPreflightStore
@@ -139,7 +127,8 @@ type Service struct {
 // New builds the integrity service from composed dependencies.
 func New(deps Dependencies) *Service {
 	return &Service{
-		effects: deps.Effects, attempts: deps.Attempts, sittings: deps.Sittings, focusLoss: deps.FocusLoss,
+		effects: deps.Effects, attemptViews: deps.AttemptViews, participation: deps.Participation, screenClips: deps.ScreenClips,
+		sittings: deps.Sittings, focusLoss: deps.FocusLoss,
 		securityPreflight: deps.SecurityPreflight, browserDelivery: deps.BrowserDelivery, deliveryBudget: deps.DeliveryBudget,
 		managers: deps.Managers, managerAudit: deps.ManagerAudit, auditor: deps.Auditor, content: deps.Content,
 		publisher: deps.Publisher, operational: deps.Operational, now: deps.Now,

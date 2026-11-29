@@ -205,9 +205,9 @@ func (f *sittingLifecycleStore) ListLifecycleDue(_ context.Context, options stor
 	return page, nil
 }
 
-// ListCandidateInvalidationTargetsBySitting answers that the Sitting has no
+// ListInvalidationTargets answers that the Sitting has no
 // candidate whose views a lifecycle change must invalidate.
-func (f *sittingLifecycleStore) ListCandidateInvalidationTargetsBySitting(context.Context, model.ExamSittingID, model.UserID, int) ([]model.UserID, error) {
+func (f *sittingLifecycleStore) ListInvalidationTargets(context.Context, store.InvalidationScope) ([]store.ExamSittingInvalidationTarget, error) {
 	return nil, nil
 }
 

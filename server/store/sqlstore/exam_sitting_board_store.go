@@ -247,7 +247,7 @@ func (s SQLExamSittingStore) ListCorrections(
 	return corrections, nil
 }
 
-func (s *SQLExamAttemptStore) ListSittingCandidateDetails(
+func (s *SQLExamAttemptViewStore) ListSittingCandidateDetails(
 	ctx context.Context,
 	options store.SittingCandidateDetailOptions,
 ) ([]store.SittingCandidateDetail, error) {
@@ -380,7 +380,7 @@ func (row sittingCandidateDetailRow) detail() (store.SittingCandidateDetail, err
 	return detail, nil
 }
 
-func (s *SQLExamAttemptStore) ListManagerEnds(
+func (s *SQLExamAttemptViewStore) ListManagerEnds(
 	ctx context.Context,
 	sittingID model.ExamSittingID,
 	attemptIDs []model.ExamAttemptID,

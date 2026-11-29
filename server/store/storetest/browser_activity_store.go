@@ -348,7 +348,7 @@ func testBrowserActivitySourceLimit(t *testing.T, ss store.Store) {
 	require.Len(t, statuses, 17)
 	require.Equal(t, browserSourceID(100), statuses[0].SourceSessionID)
 	require.Equal(t, current, statuses[16].SourceSessionID)
-	presentation, err := ss.ExamAttempt().GetCandidatePresentation(ctx, access)
+	presentation, err := ss.ExamAttemptView().GetCandidatePresentation(ctx, access)
 	require.NoError(t, err)
 	require.Equal(t, store.CandidateBrowserTemporarilyUnavailable, presentation.RuntimeCapabilities.Browser.State)
 	require.True(t, presentation.RuntimeCapabilities.WorkspaceMutationAllowed)
@@ -372,7 +372,7 @@ func testBrowserActivitySourceLimit(t *testing.T, ss store.Store) {
 	prepareParticipationSecurityControl(t, ctx, ss, renewal)
 	for index := 1; index <= model.BrowserCorrectionStartLimit; index++ {
 		renewal.Sequence++
-		_, err = ss.ExamAttempt().RenewParticipation(ctx, renewal)
+		_, err = ss.ExamAttemptParticipation().RenewParticipation(ctx, renewal)
 		require.NoError(t, err)
 		policy, newErr := model.NewBrowserPolicy(true, "start", []model.BrowserPolicyRule{{RuleID: "start", Origin: "https://example.edu", PathPrefix: fmt.Sprintf("/revision-%d", index), HostMatch: model.BrowserPolicyHostExact, AllowRedirects: true, BlockedNavigationOutcome: model.BrowserPolicyBlockedNavigationRecord}})
 		require.NoError(t, newErr)
@@ -464,7 +464,7 @@ func assertBrowserActivityAcknowledgement(t *testing.T, value *model.BrowserActi
 
 func startBrowserSourceFixture(t *testing.T, ctx context.Context, ss store.Store, input *store.BrowserActivitySourceStart) (*model.BrowserSourceStatus, error) {
 	t.Helper()
-	presentation, err := ss.ExamAttempt().GetCandidatePresentation(ctx, input.Access)
+	presentation, err := ss.ExamAttemptView().GetCandidatePresentation(ctx, input.Access)
 	if err != nil {
 		return nil, err
 	}

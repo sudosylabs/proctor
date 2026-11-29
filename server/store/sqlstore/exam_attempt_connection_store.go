@@ -49,7 +49,7 @@ func (examAttemptConnectOutcome) outcomeDocument() {}
 // first attempt and workspace when needed. Admission commits atomically with
 // audit and the outcome; a replay rechecks the current session, sitting and
 // class membership before returning the stored outcome.
-func (s *SQLExamAttemptStore) Connect(
+func (s *SQLExamAttemptParticipationStore) Connect(
 	ctx context.Context,
 	input *store.ExamAttemptConnect,
 	command *store.CommandIdempotency,
@@ -179,7 +179,7 @@ func validateExamAttemptConnect(input *store.ExamAttemptConnect, command *store.
 	return nil
 }
 
-func (s *SQLExamAttemptStore) connect(
+func (s *SQLExamAttemptParticipationStore) connect(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptConnect,
@@ -283,7 +283,7 @@ func validateExistingAttemptConfiguration(
 	return configuration, nil
 }
 
-func (s *SQLExamAttemptStore) examAttemptConnectResult(
+func (s *SQLExamAttemptParticipationStore) examAttemptConnectResult(
 	ctx context.Context,
 	outcome examAttemptConnectOutcome,
 ) (*store.ExamAttemptConnectResult, error) {
@@ -333,7 +333,7 @@ func (s *SQLExamAttemptStore) examAttemptConnectResult(
 		return nil, invalidPersistedState("exam_attempt_workspace", "outcome", err)
 	}
 
-	current, err := s.Get(ctx, examID, attemptID)
+	current, err := s.ExamAttemptView().Get(ctx, examID, attemptID)
 	if err != nil {
 		return nil, err
 	}
@@ -418,7 +418,7 @@ func (s *SQLExamAttemptStore) examAttemptConnectResult(
 	}, nil
 }
 
-func (s *SQLExamAttemptStore) loadConnectRuntimeCapabilities(
+func (s *SQLExamAttemptParticipationStore) loadConnectRuntimeCapabilities(
 	ctx context.Context,
 	outcome examAttemptConnectOutcome,
 ) (model.AttemptConfiguration, store.CandidateRuntimeCapabilities, *store.CandidateBrowserPolicy, []model.CandidateLiveCorrection, error) {
@@ -679,7 +679,7 @@ func examAttemptConnectAudit(outcome examAttemptConnectOutcome, replayed bool, o
 // input.Reason at database time and completes the audit event. Closing an
 // already-closed connection changes nothing and reports Changed false; a
 // connection of another candidate or session is not found.
-func (s *SQLExamAttemptStore) CloseConnection(
+func (s *SQLExamAttemptParticipationStore) CloseConnection(
 	ctx context.Context,
 	input *store.ExamAttemptConnectionClose,
 ) (*store.ExamAttemptConnectionCloseResult, error) {

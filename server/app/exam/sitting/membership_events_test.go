@@ -26,11 +26,12 @@ type membershipBoards struct {
 	classes []model.ClassID
 }
 
-func (m *membershipBoards) ListInvalidationTargetsByClass(
-	_ context.Context, class model.ClassID, _ model.ExamSittingID, _ int,
+func (m *membershipBoards) ListInvalidationTargets(
+	_ context.Context, raw store.InvalidationScope,
 ) ([]store.ExamSittingInvalidationTarget, error) {
-	m.classes = append(m.classes, class)
-	return []store.ExamSittingInvalidationTarget{m.targets[class]}, nil
+	scope := raw.(store.ClassBoardInvalidationScope)
+	m.classes = append(m.classes, scope.ClassID)
+	return []store.ExamSittingInvalidationTarget{m.targets[scope.ClassID]}, nil
 }
 
 func TestMembershipFactRefreshesBothTransferBoards(t *testing.T) {

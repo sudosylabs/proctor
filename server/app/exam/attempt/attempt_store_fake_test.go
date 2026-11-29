@@ -323,14 +323,6 @@ func (f *attemptStoreFake) ListManagerEnds(_ context.Context, _ model.ExamSittin
 	return f.managerEnds, nil
 }
 
-func (*attemptStoreFake) ListSessionRevocationInvalidationTargets(
-	context.Context,
-	model.UserID,
-	[]model.SessionID,
-) ([]store.ExamAttemptInvalidationTarget, error) {
-	return nil, nil
-}
-
 func (f *attemptStoreFake) GetCandidatePresentation(_ context.Context, candidateAccess store.CandidateAttemptProof) (*store.CandidateExamPresentation, error) {
 	f.candidateAccess = candidateAccess
 	if f.authorizedSession.IsValid() && candidateAccess.SessionID != f.authorizedSession {

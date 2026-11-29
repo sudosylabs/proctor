@@ -568,10 +568,10 @@ func draftUpdated(t *testing.T, examID model.ExamID, revision int64) realtimetes
 // fixture's Exam.
 type sittingsFake struct {
 	store.ExamSittingStore
-	order        *[]string
-	examID       model.ExamID
-	targets      []store.ExamSittingInvalidationTarget
-	candidateIDs []model.UserID
+	order            *[]string
+	examID           model.ExamID
+	targets          []store.ExamSittingInvalidationTarget
+	candidateTargets []store.ExamSittingInvalidationTarget
 }
 
 func (f *sittingsFake) Resolve(_ context.Context, id model.ExamSittingID) (*store.ExamSittingSnapshot, error) {
@@ -593,23 +593,16 @@ func (f *submissionsFake) Resolve(_ context.Context, id model.SubmissionID) (*st
 	}, nil
 }
 
-func (f *sittingsFake) ListInvalidationTargetsByExam(
-	context.Context,
-	model.ExamID,
-	model.ExamSittingID,
-	int,
-) ([]store.ExamSittingInvalidationTarget, error) {
-	*f.order = append(*f.order, "store.archived_sittings")
-	return f.targets, nil
-}
-
-func (f *sittingsFake) ListCandidateInvalidationTargetsBySitting(
-	context.Context,
-	model.ExamSittingID,
-	model.UserID,
-	int,
-) ([]model.UserID, error) {
-	return f.candidateIDs, nil
+func (f *sittingsFake) ListInvalidationTargets(_ context.Context, scope store.InvalidationScope) ([]store.ExamSittingInvalidationTarget, error) {
+	switch scope.(type) {
+	case store.ExamBoardInvalidationScope:
+		*f.order = append(*f.order, "store.archived_sittings")
+		return f.targets, nil
+	case store.SittingCandidateInvalidationScope:
+		return f.candidateTargets, nil
+	default:
+		panic("unexpected invalidation scope")
+	}
 }
 
 func (f *authoringStoreFake) UpdateDraftNativePolicy(_ context.Context, input *store.ExamDraftNativePolicyUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {

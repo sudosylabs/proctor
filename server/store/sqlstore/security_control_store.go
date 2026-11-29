@@ -38,7 +38,7 @@ type securityControlBudget struct {
 // locks. It deliberately does not renew or expire the participation lease.
 // It checks the control against the admitted policy, replays a processed
 // control, and applies the delivery watermarks.
-func (s *SQLExamAttemptStore) processSecurityControl(
+func (s *SQLExamAttemptParticipationStore) processSecurityControl(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptParticipationRenewal,
@@ -438,7 +438,7 @@ func projectSecurityControl(
 // UpdateSecurity records the security control sent over the candidate's
 // open connection, applying the same participation, connection, and
 // credential checks as RenewParticipation without extending the lease.
-func (s *SQLExamAttemptStore) UpdateSecurity(
+func (s *SQLExamAttemptParticipationStore) UpdateSecurity(
 	ctx context.Context,
 	input *store.ExamAttemptSecurityUpdate,
 ) (model.SecurityControlResult, error) {

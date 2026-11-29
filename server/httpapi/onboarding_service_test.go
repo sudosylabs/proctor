@@ -1029,7 +1029,7 @@ func (s *onboardingClassMembers) End(_ context.Context, input *store.ClassMember
 // onboardingSittings finds no Sitting board for any Class.
 type onboardingSittings struct{ store.ExamSittingStore }
 
-func (onboardingSittings) ListInvalidationTargetsByClass(context.Context, model.ClassID, model.ExamSittingID, int) ([]store.ExamSittingInvalidationTarget, error) {
+func (onboardingSittings) ListInvalidationTargets(context.Context, store.InvalidationScope) ([]store.ExamSittingInvalidationTarget, error) {
 	return nil, nil
 }
 

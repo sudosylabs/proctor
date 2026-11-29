@@ -437,7 +437,7 @@ func (s *examSittingRecords) Resolve(_ context.Context, id model.ExamSittingID) 
 	return &store.ExamSittingSnapshot{Sitting: &model.ExamSitting{ID: id, ExamID: s.fixture.examID}}, nil
 }
 
-func (s *examSittingRecords) ListInvalidationTargetsByExam(context.Context, model.ExamID, model.ExamSittingID, int) ([]store.ExamSittingInvalidationTarget, error) {
+func (s *examSittingRecords) ListInvalidationTargets(context.Context, store.InvalidationScope) ([]store.ExamSittingInvalidationTarget, error) {
 	return nil, nil
 }
 

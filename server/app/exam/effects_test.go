@@ -26,7 +26,7 @@ func TestExamArchiveInvalidatesEveryAffectedCollection(t *testing.T) {
 	fixture := newAuthoringFixture(t)
 	sittingID, candidateID := model.NewExamSittingID(), model.NewUserID()
 	fixture.sittings.targets = []store.ExamSittingInvalidationTarget{{ExamID: fixture.examID, SittingID: sittingID}}
-	fixture.sittings.candidateIDs = []model.UserID{candidateID}
+	fixture.sittings.candidateTargets = []store.ExamSittingInvalidationTarget{{CandidateUserID: candidateID}}
 	require.NoError(t, fixture.service.publishExamArchived(context.Background(), fixture.examID, 4, time.Unix(100, 0)))
 	// Contract: the archived fact reaches the Exam's viewers first; each
 	// Sitting's board is then invalidated before its candidates' Exam activity.

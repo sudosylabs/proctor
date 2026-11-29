@@ -129,7 +129,7 @@ func TestIntegrityReviewHTTPUsesBoundedOpaqueEvidenceCursor(t *testing.T) {
 	listed := f.reviewStore.evidenceLists[0]
 	require.Equal(t, 1, listed.Limit, "listed=%#v", listed)
 	require.Equal(t, f.flag.ID, listed.FlagID, "listed=%#v", listed)
-	require.Equal(t, f.submission.ID, listed.SubmissionID, "listed=%#v", listed)
+	require.Equal(t, f.submission.ID, listed.Scope.SubmissionID, "listed=%#v", listed)
 	var page examIntegrityEvidenceListResponse
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &page), "page=%#v error", page)
 	require.Len(t, page.Items, 1, "page=%#v error", page)

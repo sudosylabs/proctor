@@ -37,7 +37,7 @@ func TestExamAttemptScreenClipStore(t *testing.T, ss store.Store) {
 	t.Run("RecordingOff", func(t *testing.T) {
 		fixture := newExamAttemptFixture(t, ctx, ss)
 		connected, _ := connectScreenClipAttempt(t, ctx, ss, fixture, "off")
-		_, err := ss.ExamAttempt().RequestScreenClip(ctx, screenClipRequest(t, ctx, ss, fixture, connected.Attempt.ID),
+		_, err := ss.ExamAttemptScreenClip().RequestScreenClip(ctx, screenClipRequest(t, ctx, ss, fixture, connected.Attempt.ID),
 			examCommand(fixture.manager.ID, store.ExamAttemptScreenClipRequestOperation, "clip-off", "clip-off"))
 		requireConflictConstraint(t, err, "screen_recording_disabled")
 	})
@@ -51,13 +51,13 @@ func TestExamAttemptScreenClipStore(t *testing.T, ss store.Store) {
 
 	self := screenClipRequest(t, ctx, ss, fixture, connected.Attempt.ID)
 	self.Clip.RequestedByUserID = fixture.candidate.ID
-	_, err := ss.ExamAttempt().RequestScreenClip(ctx, self,
+	_, err := ss.ExamAttemptScreenClip().RequestScreenClip(ctx, self,
 		examCommand(fixture.candidate.ID, store.ExamAttemptScreenClipRequestOperation, "clip-self", "clip-self"))
 	require.True(t, store.IsNotFound(err), "a candidate cannot request clips of their own Attempt")
 
 	future := screenClipRequest(t, ctx, ss, fixture, connected.Attempt.ID)
 	future.Clip.Range = model.ScreenClipRange{Start: model.NowUTC(), End: model.NowUTC().Add(time.Hour)}
-	_, err = ss.ExamAttempt().RequestScreenClip(ctx, future,
+	_, err = ss.ExamAttemptScreenClip().RequestScreenClip(ctx, future,
 		examCommand(fixture.manager.ID, store.ExamAttemptScreenClipRequestOperation, "clip-future", "clip-future"))
 	var invalid *store.ErrInvalidInput
 	require.ErrorAs(t, err, &invalid, "a range may not end long after the request")
@@ -65,7 +65,7 @@ func TestExamAttemptScreenClipStore(t *testing.T, ss store.Store) {
 
 	first := screenClipRequest(t, ctx, ss, fixture, connected.Attempt.ID)
 	command := examCommand(fixture.manager.ID, store.ExamAttemptScreenClipRequestOperation, "clip-1", "clip-1")
-	requested, err := ss.ExamAttempt().RequestScreenClip(ctx, first, command)
+	requested, err := ss.ExamAttemptScreenClip().RequestScreenClip(ctx, first, command)
 	require.NoError(t, err)
 	require.False(t, requested.Replayed)
 	require.Equal(t, fixture.candidate.ID, requested.CandidateUserID)
@@ -77,55 +77,55 @@ func TestExamAttemptScreenClipStore(t *testing.T, ss store.Store) {
 
 	replay := *first
 	replay.AuditEventID = saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID
-	replayed, err := ss.ExamAttempt().RequestScreenClip(ctx, &replay, command)
+	replayed, err := ss.ExamAttemptScreenClip().RequestScreenClip(ctx, &replay, command)
 	require.NoError(t, err)
 	require.True(t, replayed.Replayed)
 	require.Equal(t, requested.Clip, replayed.Clip, "a replay returns the request as made")
 
-	pending, err := ss.ExamAttempt().ListPendingScreenClips(ctx, access)
+	pending, err := ss.ExamAttemptScreenClip().ListPendingScreenClips(ctx, access)
 	require.NoError(t, err)
 	require.Len(t, pending, 1)
 	require.Equal(t, first.Clip.ID, pending[0].ID)
 
-	delivered, err := ss.ExamAttempt().DeliverScreenClip(ctx, &store.ExamAttemptScreenClipDelivery{Access: access, ClipID: first.Clip.ID})
+	delivered, err := ss.ExamAttemptScreenClip().DeliverScreenClip(ctx, &store.ExamAttemptScreenClipDelivery{Access: access, ClipID: first.Clip.ID})
 	require.NoError(t, err)
 	require.Equal(t, first.Clip.ID, delivered.ID, "the taken clip is the one asked for")
 	require.Equal(t, model.ScreenClipRecording, delivered.State)
 	require.Equal(t, connected.Participation.ID, delivered.DeliveredParticipationID)
-	again, err := ss.ExamAttempt().DeliverScreenClip(ctx, &store.ExamAttemptScreenClipDelivery{Access: access, ClipID: first.Clip.ID})
+	again, err := ss.ExamAttemptScreenClip().DeliverScreenClip(ctx, &store.ExamAttemptScreenClipDelivery{Access: access, ClipID: first.Clip.ID})
 	require.NoError(t, err)
 	require.Equal(t, *delivered, *again, "taking a request again through the same Participation changes nothing")
 
-	pending, err = ss.ExamAttempt().ListPendingScreenClips(ctx, access)
+	pending, err = ss.ExamAttemptScreenClip().ListPendingScreenClips(ctx, access)
 	require.NoError(t, err)
 	require.Empty(t, pending, "a taken request is no longer pending")
 
 	testScreenClipUpload(t, ctx, ss, access, first.Clip.ID)
 
-	listed, err := ss.ExamAttempt().ListAttemptScreenClips(ctx, store.ExamAttemptClips{ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID})
+	listed, err := ss.ExamAttemptScreenClip().ListAttemptScreenClips(ctx, store.ExamAttemptClips{ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID})
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
 	require.Equal(t, first.Clip.ID, listed[0].ID)
 	require.Equal(t, "candidate appeared to read from a second screen", listed[0].PrivateReason,
 		"the attempt's clip list carries the manager's reason for the use case to show or withhold")
 	require.Equal(t, fixture.manager.ID, listed[0].RequestedByUserID)
-	played, err := ss.ExamAttempt().GetAttemptScreenClip(ctx, store.ExamAttemptClips{ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID}, first.Clip.ID)
+	played, err := ss.ExamAttemptScreenClip().GetAttemptScreenClip(ctx, store.ExamAttemptClips{ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID}, first.Clip.ID)
 	require.NoError(t, err)
 	require.Equal(t, model.ScreenClipReady, played.State)
 	require.NotEmpty(t, played.Signature)
-	_, err = ss.ExamAttempt().GetAttemptScreenClip(ctx, store.ExamAttemptClips{ExamID: fixture.examID, SittingID: model.NewExamSittingID(), AttemptID: connected.Attempt.ID}, first.Clip.ID)
+	_, err = ss.ExamAttemptScreenClip().GetAttemptScreenClip(ctx, store.ExamAttemptClips{ExamID: fixture.examID, SittingID: model.NewExamSittingID(), AttemptID: connected.Attempt.ID}, first.Clip.ID)
 	require.True(t, store.IsNotFound(err), "a clip is read only through its own Exam, Sitting and Attempt")
 
-	_, err = ss.ExamAttempt().DeliverScreenClip(ctx, &store.ExamAttemptScreenClipDelivery{Access: access, ClipID: model.NewScreenClipID()})
+	_, err = ss.ExamAttemptScreenClip().DeliverScreenClip(ctx, &store.ExamAttemptScreenClipDelivery{Access: access, ClipID: model.NewScreenClipID()})
 	require.True(t, store.IsNotFound(err))
 
 	for i := 1; i < model.ScreenClipManagerRequestLimit; i++ {
 		key := fmt.Sprintf("clip-%d", i+1)
-		_, err = ss.ExamAttempt().RequestScreenClip(ctx, screenClipRequest(t, ctx, ss, fixture, connected.Attempt.ID),
+		_, err = ss.ExamAttemptScreenClip().RequestScreenClip(ctx, screenClipRequest(t, ctx, ss, fixture, connected.Attempt.ID),
 			examCommand(fixture.manager.ID, store.ExamAttemptScreenClipRequestOperation, key, key))
 		require.NoError(t, err)
 	}
-	_, err = ss.ExamAttempt().RequestScreenClip(ctx, screenClipRequest(t, ctx, ss, fixture, connected.Attempt.ID),
+	_, err = ss.ExamAttemptScreenClip().RequestScreenClip(ctx, screenClipRequest(t, ctx, ss, fixture, connected.Attempt.ID),
 		examCommand(fixture.manager.ID, store.ExamAttemptScreenClipRequestOperation, "clip-over", "clip-over"))
 	requireConflictConstraint(t, err, "screen_clip_limit")
 }
@@ -148,7 +148,7 @@ func connectScreenClipAttempt(
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC(),
 	}
 	prepareExamAttemptConnect(t, ctx, ss, input)
-	connected, err := ss.ExamAttempt().Connect(ctx, input,
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "clip-connect-"+key, "clip-connect-"+key))
 	require.NoError(t, err)
 	return connected, store.CandidateAttemptProof{
@@ -188,21 +188,21 @@ func testScreenClipUpload(t *testing.T, ctx context.Context, ss store.Store, acc
 
 	upload := &model.ScreenClipUpload{MediaType: "video/webm", SizeBytes: model.ScreenClipChunkBytes + 10,
 		ChunkSHA256: []string{strings.Repeat("a", 64), strings.Repeat("b", 64)}}
-	begun, err := ss.ExamAttempt().BeginScreenClipUpload(ctx, &store.ExamAttemptScreenClipUploadBegin{Access: access, ClipID: clipID, Upload: upload})
+	begun, err := ss.ExamAttemptScreenClip().BeginScreenClipUpload(ctx, &store.ExamAttemptScreenClipUploadBegin{Access: access, ClipID: clipID, Upload: upload})
 	require.NoError(t, err)
 	require.Equal(t, clipID, begun.ID, "the declared clip is the one asked for")
 	require.Equal(t, model.ScreenClipUploading, begun.State)
 	require.Equal(t, upload.Digest(), begun.Upload.Digest())
-	again, err := ss.ExamAttempt().BeginScreenClipUpload(ctx, &store.ExamAttemptScreenClipUploadBegin{Access: access, ClipID: clipID, Upload: upload})
+	again, err := ss.ExamAttemptScreenClip().BeginScreenClipUpload(ctx, &store.ExamAttemptScreenClipUploadBegin{Access: access, ClipID: clipID, Upload: upload})
 	require.NoError(t, err)
 	require.Equal(t, begun.Revision, again.Revision, "declaring the same clip again changes nothing")
 	changed := upload.Clone()
 	changed.MediaType = "video/mp4"
-	_, err = ss.ExamAttempt().BeginScreenClipUpload(ctx, &store.ExamAttemptScreenClipUploadBegin{Access: access, ClipID: clipID, Upload: changed})
+	_, err = ss.ExamAttemptScreenClip().BeginScreenClipUpload(ctx, &store.ExamAttemptScreenClipUploadBegin{Access: access, ClipID: clipID, Upload: changed})
 	requireConflictConstraint(t, err, "screen_clip_state")
 
 	chunk := func(index int, sha string, size int64) error {
-		return ss.ExamAttempt().RecordScreenClipChunk(ctx, &store.ExamAttemptScreenClipChunk{
+		return ss.ExamAttemptScreenClip().RecordScreenClipChunk(ctx, &store.ExamAttemptScreenClipChunk{
 			Access: access, ClipID: clipID, Index: index, SHA256: sha, SizeBytes: size,
 		})
 	}
@@ -215,13 +215,13 @@ func testScreenClipUpload(t *testing.T, ctx context.Context, ss store.Store, acc
 
 	digest := upload.Digest()
 	complete := func(contentDigest, signature string) (*store.ExamAttemptScreenClipView, error) {
-		return ss.ExamAttempt().CompleteScreenClipUpload(ctx, &store.ExamAttemptScreenClipCompletion{
+		return ss.ExamAttemptScreenClip().CompleteScreenClipUpload(ctx, &store.ExamAttemptScreenClipCompletion{
 			Access: access, ClipID: clipID, ContentDigest: contentDigest, Signature: signature,
 		})
 	}
 	_, err = complete(digest, storetestDesktopSignature(t, []byte(digest)))
 	requireConflictConstraint(t, err, "screen_clip_incomplete")
-	status, err := ss.ExamAttempt().GetScreenClipUpload(ctx, access, clipID)
+	status, err := ss.ExamAttemptScreenClip().GetScreenClipUpload(ctx, access, clipID)
 	require.NoError(t, err)
 	require.Equal(t, clipID, status.Clip.ID)
 	require.Equal(t, []int{1}, status.Received, "Desktop resumes with what is missing")
@@ -273,7 +273,7 @@ func testIncidentScreenClip(t *testing.T, ctx context.Context, ss store.Store) {
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC(),
 	}
 	prepareExamAttemptConnect(t, ctx, ss, input)
-	connected, err := ss.ExamAttempt().Connect(ctx, input,
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "incident-connect", "incident-connect"))
 	require.NoError(t, err)
 	access := store.CandidateAttemptProof{
@@ -301,7 +301,7 @@ func testIncidentScreenClip(t *testing.T, ctx context.Context, ss store.Store) {
 	flagged := appendRecords(1, secondDisplay(2, at)).Flagged
 	require.Len(t, flagged, 1)
 	require.True(t, flagged[0].ScreenClipRequested, "the append says it asked for a clip")
-	pending, err := ss.ExamAttempt().ListPendingScreenClips(ctx, access)
+	pending, err := ss.ExamAttemptScreenClip().ListPendingScreenClips(ctx, access)
 	require.NoError(t, err)
 	require.Len(t, pending, 1, "the Flag asks for an incident clip")
 	require.Equal(t, model.ScreenClipSourceIncident, pending[0].Source)
@@ -314,7 +314,7 @@ func testIncidentScreenClip(t *testing.T, ctx context.Context, ss store.Store) {
 	require.Len(t, again.Flagged, 1, "a new occurrence adds evidence to the same Flag")
 	require.Equal(t, flagged[0].FlagID, again.Flagged[0].FlagID)
 	require.False(t, again.Flagged[0].ScreenClipRequested)
-	pending, err = ss.ExamAttempt().ListPendingScreenClips(ctx, access)
+	pending, err = ss.ExamAttemptScreenClip().ListPendingScreenClips(ctx, access)
 	require.NoError(t, err)
 	require.Len(t, pending, 1, "only a new Flag asks for a clip")
 	incident := pending[0].ID
@@ -333,10 +333,10 @@ func testIncidentScreenClip(t *testing.T, ctx context.Context, ss store.Store) {
 	// A manager clip Desktop took before submission may finish uploading
 	// after it, without the connection; one never taken fails.
 	taken := screenClipRequest(t, ctx, ss, fixture, connected.Attempt.ID)
-	_, err = ss.ExamAttempt().RequestScreenClip(ctx, taken,
+	_, err = ss.ExamAttemptScreenClip().RequestScreenClip(ctx, taken,
 		examCommand(fixture.manager.ID, store.ExamAttemptScreenClipRequestOperation, "incident-manager", "incident-manager"))
 	require.NoError(t, err)
-	_, err = ss.ExamAttempt().DeliverScreenClip(ctx, &store.ExamAttemptScreenClipDelivery{Access: access, ClipID: taken.Clip.ID})
+	_, err = ss.ExamAttemptScreenClip().DeliverScreenClip(ctx, &store.ExamAttemptScreenClipDelivery{Access: access, ClipID: taken.Clip.ID})
 	require.NoError(t, err)
 	seal := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: store.ExamSubmissionSealAccess{
 		CandidateAttemptProof: store.CandidateAttemptProof{
@@ -355,7 +355,7 @@ func testIncidentScreenClip(t *testing.T, ctx context.Context, ss store.Store) {
 	_, err = ss.ExamSubmission().Seal(ctx, seal, examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "incident-submit", "incident-submit"))
 	require.NoError(t, err)
 
-	clips, err := ss.ExamAttempt().ListAttemptScreenClips(ctx, store.ExamAttemptClips{ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID})
+	clips, err := ss.ExamAttemptScreenClip().ListAttemptScreenClips(ctx, store.ExamAttemptClips{ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID})
 	require.NoError(t, err)
 	states := map[model.ScreenClipID]store.ExamAttemptScreenClipView{}
 	for _, clip := range clips {
@@ -374,13 +374,13 @@ func testIncidentScreenClip(t *testing.T, ctx context.Context, ss store.Store) {
 	closed := access
 	closed.ConnectionID, closed.ContinuityCredentialHash = "", ""
 	upload := &model.ScreenClipUpload{MediaType: "video/mp4", SizeBytes: 10, ChunkSHA256: []string{strings.Repeat("a", 64)}}
-	begun, err := ss.ExamAttempt().BeginScreenClipUpload(ctx, &store.ExamAttemptScreenClipUploadBegin{Access: closed, ClipID: taken.Clip.ID, Upload: upload})
+	begun, err := ss.ExamAttemptScreenClip().BeginScreenClipUpload(ctx, &store.ExamAttemptScreenClipUploadBegin{Access: closed, ClipID: taken.Clip.ID, Upload: upload})
 	require.NoError(t, err, "the upload continues after submission")
 	require.Equal(t, model.ScreenClipUploading, begun.State)
 	other := closed
 	other.DPoPKeyThumbprint = strings.Repeat("A", len(closed.DPoPKeyThumbprint))
-	_, err = ss.ExamAttempt().BeginScreenClipUpload(ctx, &store.ExamAttemptScreenClipUploadBegin{Access: other, ClipID: taken.Clip.ID, Upload: upload})
+	_, err = ss.ExamAttemptScreenClip().BeginScreenClipUpload(ctx, &store.ExamAttemptScreenClipUploadBegin{Access: other, ClipID: taken.Clip.ID, Upload: upload})
 	require.Error(t, err, "only the Desktop that took the clip continues it")
-	_, err = ss.ExamAttempt().BeginScreenClipUpload(ctx, &store.ExamAttemptScreenClipUploadBegin{Access: closed, ClipID: incident, Upload: upload})
+	_, err = ss.ExamAttemptScreenClip().BeginScreenClipUpload(ctx, &store.ExamAttemptScreenClipUploadBegin{Access: closed, ClipID: incident, Upload: upload})
 	require.Error(t, err, "a failed clip takes no upload")
 }

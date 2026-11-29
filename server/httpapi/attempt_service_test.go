@@ -121,7 +121,7 @@ func newAttemptFixture(t *testing.T) *attemptFixture {
 	require.NoError(t, err)
 	integrityEffects := effects.Integrity{Publisher: f.publisher, Bindings: f.publisher, Hints: hints}
 	f.participationService, err = participation.New(participation.Dependencies{
-		Attempts: f.attemptStore, Sittings: f.sittingStore, SittingAccess: f.sittingService,
+		Attempts: f.attemptStore, Supervision: f.attemptStore, AttemptViews: f.attemptStore, Sittings: f.sittingStore, SittingAccess: f.sittingService,
 		Auditor: f.access.Auditor, Publisher: f.publisher, Security: f.publisher, Bindings: f.publisher,
 		DesktopBuilds: builds, EvidenceHints: hints, Environments: f.environmentStore, Now: time.Now,
 		EnterLiveControl: f.service.EnterLiveControl, CandidatePresentation: f.service.GetCandidateCorrectionPresentation,
@@ -136,7 +136,7 @@ func newAttemptFixture(t *testing.T) *attemptFixture {
 		Now: time.Now, EnterControl: f.service.EnterDeliveryControl,
 	})
 	f.integrityService = integrity.New(integrity.Dependencies{
-		Effects: integrityEffects, Attempts: f.attemptStore, Sittings: f.sittingStore,
+		Effects: integrityEffects, AttemptViews: f.attemptStore, Participation: f.attemptStore, ScreenClips: f.attemptStore, Sittings: f.sittingStore,
 		FocusLoss: unusedAttemptStores{}, SecurityPreflight: unusedAttemptStores{},
 		BrowserDelivery: f.deliveryStore, DeliveryBudget: f.deliveryStore,
 		Managers:     integrity.SittingManagerAuthorizer{Sittings: f.sittingService, Submissions: f.submissionStore},
@@ -294,7 +294,10 @@ func (f *attemptFixture) managerSnapshot() store.ExamAttemptManagerSnapshot {
 
 // attemptLedger is the Exam Attempt Store of the one seeded Attempt.
 type attemptLedger struct {
-	store.ExamAttemptStore
+	store.ExamAttemptParticipationStore
+	store.ExamAttemptSupervisionStore
+	store.ExamAttemptScreenClipStore
+	store.ExamAttemptViewStore
 	f *attemptFixture
 
 	presentation     *store.CandidateExamPresentation

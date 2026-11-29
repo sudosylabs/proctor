@@ -67,7 +67,9 @@ func (a *Authoring) publishArchivedExamSittings(ctx context.Context, examID mode
 	var after model.ExamSittingID
 	var errs []error
 	for {
-		targets, err := a.sittings.ListInvalidationTargetsByExam(ctx, examID, after, archivedExamSittingPage)
+		targets, err := a.sittings.ListInvalidationTargets(ctx, store.ExamBoardInvalidationScope{
+			ExamID: examID, AfterSittingID: after, Limit: archivedExamSittingPage,
+		})
 		if err != nil {
 			return errors.Join(append(errs, err)...)
 		}

@@ -22,13 +22,13 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-func newTestSecurityChanges(t *testing.T, attempts store.ExamAttemptStore) (*identity.SecurityChanges, *realtimetest.Publisher) {
+func newTestSecurityChanges(t *testing.T, sittings store.ExamSittingStore) (*identity.SecurityChanges, *realtimetest.Publisher) {
 	t.Helper()
 	publisher := &realtimetest.Publisher{}
 	changes, err := examnotify.NewChanges(publisher)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, changes.Close(context.Background())) })
-	return identity.NewSecurityChanges(publisher, publisher, attempt.NewAccessChangeObserver(attempts, changes)), publisher
+	return identity.NewSecurityChanges(publisher, publisher, attempt.NewAccessChangeObserver(sittings, changes)), publisher
 }
 
 func publishedEvents(publisher *realtimetest.Publisher) []realtime.Event {
@@ -45,12 +45,12 @@ func TestSessionRevocationPublishesAttemptProjectionInvalidations(t *testing.T) 
 	t.Parallel()
 	candidateID := model.NewUserID()
 	sessionID := model.NewSessionID()
-	target := store.ExamAttemptInvalidationTarget{
+	target := store.ExamSittingInvalidationTarget{
 		CandidateUserID: candidateID,
 		ExamID:          model.NewExamID(),
 		SittingID:       model.NewExamSittingID(),
 	}
-	attempts := &sessionAttemptTargetsFake{targets: []store.ExamAttemptInvalidationTarget{target}}
+	attempts := &sessionAttemptTargetsFake{targets: []store.ExamSittingInvalidationTarget{target}}
 	service, publisher := newTestSecurityChanges(t, attempts)
 
 	service.SessionsRevoked(
@@ -119,22 +119,21 @@ func TestAuthorizationChangeRefreshesActivityAfterInvalidation(t *testing.T) {
 	require.Equal(t, userID, calls[2].Event.UserID)
 }
 
-// sessionAttemptTargetsFake is the Exam Attempt Store as Session revocation
+// sessionAttemptTargetsFake is the Exam Sitting Store as Session revocation
 // reads it: it answers the revocation lookup and records what was asked.
 type sessionAttemptTargetsFake struct {
-	store.ExamAttemptStore
+	store.ExamSittingStore
 	candidateID model.UserID
 	sessionIDs  []model.SessionID
-	targets     []store.ExamAttemptInvalidationTarget
+	targets     []store.ExamSittingInvalidationTarget
 	err         error
 }
 
-func (f *sessionAttemptTargetsFake) ListSessionRevocationInvalidationTargets(
-	_ context.Context,
-	candidateID model.UserID,
-	sessionIDs []model.SessionID,
-) ([]store.ExamAttemptInvalidationTarget, error) {
-	f.candidateID = candidateID
-	f.sessionIDs = append([]model.SessionID(nil), sessionIDs...)
-	return append([]store.ExamAttemptInvalidationTarget(nil), f.targets...), f.err
+func (f *sessionAttemptTargetsFake) ListInvalidationTargets(
+	_ context.Context, raw store.InvalidationScope,
+) ([]store.ExamSittingInvalidationTarget, error) {
+	scope := raw.(store.SessionRevocationInvalidationScope)
+	f.candidateID = scope.UserID
+	f.sessionIDs = append([]model.SessionID(nil), scope.SessionIDs...)
+	return append([]store.ExamSittingInvalidationTarget(nil), f.targets...), f.err
 }

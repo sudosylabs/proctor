@@ -34,7 +34,7 @@ type connectSecurityAllocation struct {
 	capabilities []model.NativeCapabilityReadiness
 }
 
-func (s *SQLExamAttemptStore) prepareConnectSecurity(
+func (s *SQLExamAttemptParticipationStore) prepareConnectSecurity(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptConnect,

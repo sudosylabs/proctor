@@ -35,8 +35,14 @@ type retryStores struct {
 	examRevisionOnce               sync.Once
 	examSitting                    store.ExamSittingStore
 	examSittingOnce                sync.Once
-	examAttempt                    store.ExamAttemptStore
-	examAttemptOnce                sync.Once
+	examAttemptParticipation       store.ExamAttemptParticipationStore
+	examAttemptParticipationOnce   sync.Once
+	examAttemptSupervision         store.ExamAttemptSupervisionStore
+	examAttemptSupervisionOnce     sync.Once
+	examAttemptScreenClip          store.ExamAttemptScreenClipStore
+	examAttemptScreenClipOnce      sync.Once
+	examAttemptView                store.ExamAttemptViewStore
+	examAttemptViewOnce            sync.Once
 	examFocusLoss                  store.ExamFocusLossStore
 	examFocusLossOnce              sync.Once
 	securityPreflight              store.SecurityPreflightStore
@@ -185,8 +191,23 @@ type examSittingStore struct {
 	layer *Layer
 }
 
-type examAttemptStore struct {
-	store.ExamAttemptStore
+type examAttemptParticipationStore struct {
+	store.ExamAttemptParticipationStore
+	layer *Layer
+}
+
+type examAttemptSupervisionStore struct {
+	store.ExamAttemptSupervisionStore
+	layer *Layer
+}
+
+type examAttemptScreenClipStore struct {
+	store.ExamAttemptScreenClipStore
+	layer *Layer
+}
+
+type examAttemptViewStore struct {
+	store.ExamAttemptViewStore
 	layer *Layer
 }
 
@@ -535,14 +556,44 @@ func (l *Layer) ExamSitting() store.ExamSittingStore {
 	return l.stores.examSitting
 }
 
-func (l *Layer) ExamAttempt() store.ExamAttemptStore {
-	l.stores.examAttemptOnce.Do(func() {
-		next := l.Store.ExamAttempt()
+func (l *Layer) ExamAttemptParticipation() store.ExamAttemptParticipationStore {
+	l.stores.examAttemptParticipationOnce.Do(func() {
+		next := l.Store.ExamAttemptParticipation()
 		if next != nil {
-			l.stores.examAttempt = &examAttemptStore{ExamAttemptStore: next, layer: l}
+			l.stores.examAttemptParticipation = &examAttemptParticipationStore{ExamAttemptParticipationStore: next, layer: l}
 		}
 	})
-	return l.stores.examAttempt
+	return l.stores.examAttemptParticipation
+}
+
+func (l *Layer) ExamAttemptSupervision() store.ExamAttemptSupervisionStore {
+	l.stores.examAttemptSupervisionOnce.Do(func() {
+		next := l.Store.ExamAttemptSupervision()
+		if next != nil {
+			l.stores.examAttemptSupervision = &examAttemptSupervisionStore{ExamAttemptSupervisionStore: next, layer: l}
+		}
+	})
+	return l.stores.examAttemptSupervision
+}
+
+func (l *Layer) ExamAttemptScreenClip() store.ExamAttemptScreenClipStore {
+	l.stores.examAttemptScreenClipOnce.Do(func() {
+		next := l.Store.ExamAttemptScreenClip()
+		if next != nil {
+			l.stores.examAttemptScreenClip = &examAttemptScreenClipStore{ExamAttemptScreenClipStore: next, layer: l}
+		}
+	})
+	return l.stores.examAttemptScreenClip
+}
+
+func (l *Layer) ExamAttemptView() store.ExamAttemptViewStore {
+	l.stores.examAttemptViewOnce.Do(func() {
+		next := l.Store.ExamAttemptView()
+		if next != nil {
+			l.stores.examAttemptView = &examAttemptViewStore{ExamAttemptViewStore: next, layer: l}
+		}
+	})
+	return l.stores.examAttemptView
 }
 
 func (l *Layer) ExamFocusLoss() store.ExamFocusLossStore {
@@ -1462,102 +1513,102 @@ func (s *examSittingStore) ListCorrections(ctx context.Context, arg1 model.ExamS
 	})
 }
 
-func (s *examAttemptStore) ListCandidateStarterWorkspace(ctx context.Context, arg1 store.CandidateAttemptProof, arg2 int) ([]store.CandidateStarterWorkspaceFile, error) {
-	return retryCall1(ctx, s.layer, func() ([]store.CandidateStarterWorkspaceFile, error) {
-		return s.ExamAttemptStore.ListCandidateStarterWorkspace(ctx, arg1, arg2)
-	})
-}
-
-func (s *examAttemptStore) Connect(ctx context.Context, arg1 *store.ExamAttemptConnect, command *store.CommandIdempotency) (*store.ExamAttemptConnectResult, error) {
+func (s *examAttemptParticipationStore) Connect(ctx context.Context, arg1 *store.ExamAttemptConnect, command *store.CommandIdempotency) (*store.ExamAttemptConnectResult, error) {
 	if command == nil {
-		return s.ExamAttemptStore.Connect(ctx, arg1, command)
+		return s.ExamAttemptParticipationStore.Connect(ctx, arg1, command)
 	}
 	return retryCall1(ctx, s.layer, func() (*store.ExamAttemptConnectResult, error) {
-		return s.ExamAttemptStore.Connect(ctx, arg1, command)
+		return s.ExamAttemptParticipationStore.Connect(ctx, arg1, command)
 	})
 }
 
-func (s *examAttemptStore) RenewParticipation(ctx context.Context, arg1 *store.ExamAttemptParticipationRenewal) (*store.ExamAttemptParticipationRenewalResult, error) {
+func (s *examAttemptParticipationStore) RenewParticipation(ctx context.Context, arg1 *store.ExamAttemptParticipationRenewal) (*store.ExamAttemptParticipationRenewalResult, error) {
 	return retryCall1(ctx, s.layer, func() (*store.ExamAttemptParticipationRenewalResult, error) {
-		return s.ExamAttemptStore.RenewParticipation(ctx, arg1)
+		return s.ExamAttemptParticipationStore.RenewParticipation(ctx, arg1)
 	})
 }
 
-func (s *examAttemptStore) UpdateSecurity(ctx context.Context, arg1 *store.ExamAttemptSecurityUpdate) (model.SecurityControlResult, error) {
+func (s *examAttemptParticipationStore) UpdateSecurity(ctx context.Context, arg1 *store.ExamAttemptSecurityUpdate) (model.SecurityControlResult, error) {
 	return retryCall1(ctx, s.layer, func() (model.SecurityControlResult, error) {
-		return s.ExamAttemptStore.UpdateSecurity(ctx, arg1)
+		return s.ExamAttemptParticipationStore.UpdateSecurity(ctx, arg1)
 	})
 }
 
-func (s *examAttemptStore) ResolveParticipationExpiry(ctx context.Context, arg1 model.ExamAttemptID, arg2 model.AttemptParticipationID, arg3 int64) (*store.ExamAttemptParticipationExpiryDue, error) {
+func (s *examAttemptParticipationStore) ResolveParticipationExpiry(ctx context.Context, arg1 model.ExamAttemptID, arg2 model.AttemptParticipationID, arg3 int64) (*store.ExamAttemptParticipationExpiryDue, error) {
 	return retryCall1(ctx, s.layer, func() (*store.ExamAttemptParticipationExpiryDue, error) {
-		return s.ExamAttemptStore.ResolveParticipationExpiry(ctx, arg1, arg2, arg3)
+		return s.ExamAttemptParticipationStore.ResolveParticipationExpiry(ctx, arg1, arg2, arg3)
 	})
 }
 
-func (s *examAttemptStore) ListExpiredParticipations(ctx context.Context, arg1 int) ([]store.ExamAttemptParticipationExpiryDue, error) {
+func (s *examAttemptParticipationStore) ListExpiredParticipations(ctx context.Context, arg1 int) ([]store.ExamAttemptParticipationExpiryDue, error) {
 	return retryCall1(ctx, s.layer, func() ([]store.ExamAttemptParticipationExpiryDue, error) {
-		return s.ExamAttemptStore.ListExpiredParticipations(ctx, arg1)
+		return s.ExamAttemptParticipationStore.ListExpiredParticipations(ctx, arg1)
 	})
 }
 
-func (s *examAttemptStore) SuspendAttempt(ctx context.Context, arg1 *store.ExamAttemptManualSuspension, command *store.CommandIdempotency) (*store.ExamAttemptManualSuspensionResult, error) {
+func (s *examAttemptParticipationStore) ResolveCandidateAccess(ctx context.Context, arg1 store.CandidateAttemptProof) (*store.CandidateAttemptAccessTarget, error) {
+	return retryCall1(ctx, s.layer, func() (*store.CandidateAttemptAccessTarget, error) {
+		return s.ExamAttemptParticipationStore.ResolveCandidateAccess(ctx, arg1)
+	})
+}
+
+func (s *examAttemptSupervisionStore) SuspendAttempt(ctx context.Context, arg1 *store.ExamAttemptManualSuspension, command *store.CommandIdempotency) (*store.ExamAttemptManualSuspensionResult, error) {
 	if command == nil {
-		return s.ExamAttemptStore.SuspendAttempt(ctx, arg1, command)
+		return s.ExamAttemptSupervisionStore.SuspendAttempt(ctx, arg1, command)
 	}
 	return retryCall1(ctx, s.layer, func() (*store.ExamAttemptManualSuspensionResult, error) {
-		return s.ExamAttemptStore.SuspendAttempt(ctx, arg1, command)
+		return s.ExamAttemptSupervisionStore.SuspendAttempt(ctx, arg1, command)
 	})
 }
 
-func (s *examAttemptStore) ReallowAttempt(ctx context.Context, arg1 *store.ExamAttemptReallow, command *store.CommandIdempotency) (*store.ExamAttemptReallowResult, error) {
+func (s *examAttemptSupervisionStore) ReallowAttempt(ctx context.Context, arg1 *store.ExamAttemptReallow, command *store.CommandIdempotency) (*store.ExamAttemptReallowResult, error) {
 	if command == nil {
-		return s.ExamAttemptStore.ReallowAttempt(ctx, arg1, command)
+		return s.ExamAttemptSupervisionStore.ReallowAttempt(ctx, arg1, command)
 	}
 	return retryCall1(ctx, s.layer, func() (*store.ExamAttemptReallowResult, error) {
-		return s.ExamAttemptStore.ReallowAttempt(ctx, arg1, command)
+		return s.ExamAttemptSupervisionStore.ReallowAttempt(ctx, arg1, command)
 	})
 }
 
-func (s *examAttemptStore) Get(ctx context.Context, arg1 model.ExamID, arg2 model.ExamAttemptID) (*store.ExamAttemptManagerSnapshot, error) {
+func (s *examAttemptViewStore) ListCandidateStarterWorkspace(ctx context.Context, arg1 store.CandidateAttemptProof, arg2 int) ([]store.CandidateStarterWorkspaceFile, error) {
+	return retryCall1(ctx, s.layer, func() ([]store.CandidateStarterWorkspaceFile, error) {
+		return s.ExamAttemptViewStore.ListCandidateStarterWorkspace(ctx, arg1, arg2)
+	})
+}
+
+func (s *examAttemptViewStore) Get(ctx context.Context, arg1 model.ExamID, arg2 model.ExamAttemptID) (*store.ExamAttemptManagerSnapshot, error) {
 	return retryCall1(ctx, s.layer, func() (*store.ExamAttemptManagerSnapshot, error) {
-		return s.ExamAttemptStore.Get(ctx, arg1, arg2)
+		return s.ExamAttemptViewStore.Get(ctx, arg1, arg2)
 	})
 }
 
-func (s *examAttemptStore) List(ctx context.Context, arg1 store.ExamAttemptManagerListOptions) ([]store.ExamAttemptManagerSnapshot, error) {
+func (s *examAttemptViewStore) List(ctx context.Context, arg1 store.ExamAttemptManagerListOptions) ([]store.ExamAttemptManagerSnapshot, error) {
 	return retryCall1(ctx, s.layer, func() ([]store.ExamAttemptManagerSnapshot, error) {
-		return s.ExamAttemptStore.List(ctx, arg1)
+		return s.ExamAttemptViewStore.List(ctx, arg1)
 	})
 }
 
-func (s *examAttemptStore) ListSittingCandidateDetails(ctx context.Context, arg1 store.SittingCandidateDetailOptions) ([]store.SittingCandidateDetail, error) {
+func (s *examAttemptViewStore) ListSittingCandidateDetails(ctx context.Context, arg1 store.SittingCandidateDetailOptions) ([]store.SittingCandidateDetail, error) {
 	return retryCall1(ctx, s.layer, func() ([]store.SittingCandidateDetail, error) {
-		return s.ExamAttemptStore.ListSittingCandidateDetails(ctx, arg1)
+		return s.ExamAttemptViewStore.ListSittingCandidateDetails(ctx, arg1)
 	})
 }
 
-func (s *examAttemptStore) ListManagerEnds(ctx context.Context, arg1 model.ExamSittingID, arg2 []model.ExamAttemptID) ([]store.ExamAttemptManagerEnd, error) {
+func (s *examAttemptViewStore) ListManagerEnds(ctx context.Context, arg1 model.ExamSittingID, arg2 []model.ExamAttemptID) ([]store.ExamAttemptManagerEnd, error) {
 	return retryCall1(ctx, s.layer, func() ([]store.ExamAttemptManagerEnd, error) {
-		return s.ExamAttemptStore.ListManagerEnds(ctx, arg1, arg2)
+		return s.ExamAttemptViewStore.ListManagerEnds(ctx, arg1, arg2)
 	})
 }
 
-func (s *examAttemptStore) GetCandidatePresentation(ctx context.Context, arg1 store.CandidateAttemptProof) (*store.CandidateExamPresentation, error) {
+func (s *examAttemptViewStore) GetCandidatePresentation(ctx context.Context, arg1 store.CandidateAttemptProof) (*store.CandidateExamPresentation, error) {
 	return retryCall1(ctx, s.layer, func() (*store.CandidateExamPresentation, error) {
-		return s.ExamAttemptStore.GetCandidatePresentation(ctx, arg1)
+		return s.ExamAttemptViewStore.GetCandidatePresentation(ctx, arg1)
 	})
 }
 
-func (s *examAttemptStore) ResolveCandidateAccess(ctx context.Context, arg1 store.CandidateAttemptProof) (*store.CandidateAttemptAccessTarget, error) {
-	return retryCall1(ctx, s.layer, func() (*store.CandidateAttemptAccessTarget, error) {
-		return s.ExamAttemptStore.ResolveCandidateAccess(ctx, arg1)
-	})
-}
-
-func (s *examAttemptStore) ResolveCandidateResource(ctx context.Context, arg1 store.CandidateAttemptProof, arg2 model.ExamResourceID) (*store.CandidateResourceContent, error) {
+func (s *examAttemptViewStore) ResolveCandidateResource(ctx context.Context, arg1 store.CandidateAttemptProof, arg2 model.ExamResourceID) (*store.CandidateResourceContent, error) {
 	return retryCall1(ctx, s.layer, func() (*store.CandidateResourceContent, error) {
-		return s.ExamAttemptStore.ResolveCandidateResource(ctx, arg1, arg2)
+		return s.ExamAttemptViewStore.ResolveCandidateResource(ctx, arg1, arg2)
 	})
 }
 
@@ -2336,7 +2387,10 @@ var (
 	_ store.ExamAuthoringStore              = (*examAuthoringStore)(nil)
 	_ store.ExamRevisionStore               = (*examRevisionStore)(nil)
 	_ store.ExamSittingStore                = (*examSittingStore)(nil)
-	_ store.ExamAttemptStore                = (*examAttemptStore)(nil)
+	_ store.ExamAttemptParticipationStore   = (*examAttemptParticipationStore)(nil)
+	_ store.ExamAttemptSupervisionStore     = (*examAttemptSupervisionStore)(nil)
+	_ store.ExamAttemptScreenClipStore      = (*examAttemptScreenClipStore)(nil)
+	_ store.ExamAttemptViewStore            = (*examAttemptViewStore)(nil)
 	_ store.ExamFocusLossStore              = (*examFocusLossStore)(nil)
 	_ store.SecurityPreflightStore          = (*securityPreflightStore)(nil)
 	_ store.NativeDeliveryStore             = (*nativeDeliveryStore)(nil)

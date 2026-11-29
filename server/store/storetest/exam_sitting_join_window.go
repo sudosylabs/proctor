@@ -83,11 +83,11 @@ func TestExamSittingJoinWindow(t *testing.T, ss store.Store) {
 			ContinuityCredentialHash: model.HashToken(model.NewCredentialToken())}
 		input.AuditEventID, input.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
 		prepareExamAttemptConnect(t, ctx, ss, input)
-		result, connectErr := ss.ExamAttempt().Connect(ctx, input, examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, key, key))
+		result, connectErr := ss.ExamAttemptParticipation().Connect(ctx, input, examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, key, key))
 		return input, result, connectErr
 	}
 	activityItem := func(candidate *model.User, session *model.Session) store.CandidateExamActivityItem {
-		activity, listErr := ss.ExamAttempt().ListCandidateActivity(ctx, store.CandidateExamActivityListOptions{
+		activity, listErr := ss.ExamAttemptView().ListCandidateActivity(ctx, store.CandidateExamActivityListOptions{
 			CandidateUserID: candidate.ID, DesktopSessionID: session.ID, DesktopRegistrationID: session.DesktopRegistrationID,
 			DPoPKeyThumbprint: session.DPoPKeyThumbprint, Limit: 50,
 		})
@@ -118,7 +118,7 @@ func TestExamSittingJoinWindow(t *testing.T, ss store.Store) {
 	require.Empty(t, waiting.AllowedActions, "nobody can enter before the start")
 	earlyInput, _, err := connect(joined, "join-window-early")
 	requireConflictConstraint(t, err, "exam_sitting_state")
-	_, err = ss.ExamAttempt().Get(ctx, fixture.examID, earlyInput.AttemptID)
+	_, err = ss.ExamAttemptView().Get(ctx, fixture.examID, earlyInput.AttemptID)
 	require.True(t, store.IsNotFound(err), "an early join created an Attempt, and so a workspace")
 	stillScheduled, err := ss.ExamSitting().Get(ctx, fixture.examID, sitting.ID)
 	require.NoError(t, err)
@@ -142,7 +142,7 @@ func TestExamSittingJoinWindow(t *testing.T, ss store.Store) {
 	lateFixture.candidate, lateFixture.session = late, lateSession
 	lateInput, _, err := connect(lateFixture, "join-window-late")
 	requireConflictConstraint(t, err, "exam_sitting_join_closed")
-	_, err = ss.ExamAttempt().Get(ctx, fixture.examID, lateInput.AttemptID)
+	_, err = ss.ExamAttemptView().Get(ctx, fixture.examID, lateInput.AttemptID)
 	require.True(t, store.IsNotFound(err), "a refused first entry created an Attempt")
 
 	resume := *firstInput
@@ -150,7 +150,7 @@ func TestExamSittingJoinWindow(t *testing.T, ss store.Store) {
 	resume.AttemptID, resume.WorkspaceID = model.NewExamAttemptID(), model.NewExamAttemptWorkspaceID()
 	resume.ParticipationID, resume.ConnectionID = model.NewAttemptParticipationID(), model.NewAttemptConnectionID()
 	resume.AuditEventID, resume.AuditAt = saveExamAttemptAudit(t, ctx, ss, joined).ID, model.NowUTC()
-	resumed, err := ss.ExamAttempt().Connect(ctx, &resume,
+	resumed, err := ss.ExamAttemptParticipation().Connect(ctx, &resume,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "join-window-resume", "join-window-resume"))
 	require.NoError(t, err, "a started candidate reconnects after the window closes")
 	require.Equal(t, first.Attempt.ID, resumed.Attempt.ID)

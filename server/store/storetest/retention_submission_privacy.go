@@ -169,12 +169,12 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 	var browserFlag model.IntegrityFlagID
 	var browserDigest string
 	if browserFirst {
-		flags, examErr := ss.ExamIntegrityReview().ListFlags(ctx, store.ExamIntegrityFlagListOptions{SubmissionID: subID, Limit: 100})
+		flags, examErr := ss.ExamIntegrityReview().ListFlags(ctx, store.ExamIntegrityFlagListOptions{Scope: store.EvidenceScope{SubmissionID: subID}, Limit: 100})
 		require.NoError(t, examErr)
 		require.Len(t, flags.Items, 1, "fixture lacks independent Browser evidence")
 		require.Equal(t, 1, flags.Items[0].EvidenceCount, "fixture lacks independent Browser evidence")
 		browserFlag = flags.Items[0].Flag.ID
-		initialEvidence, examErr := ss.ExamIntegrityReview().ListEvidence(ctx, store.ExamIntegrityEvidenceListOptions{SubmissionID: subID, FlagID: browserFlag, Limit: 100})
+		initialEvidence, examErr := ss.ExamIntegrityReview().ListEvidence(ctx, store.ExamIntegrityEvidenceListOptions{Scope: store.EvidenceScope{SubmissionID: subID}, FlagID: browserFlag, Limit: 100})
 		require.NoError(t, examErr)
 		require.Len(t, initialEvidence.Items, 1, "missing evidence fixture")
 		require.NotNil(t, initialEvidence.Items[0].Browser, "missing evidence fixture")
@@ -270,14 +270,14 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 		}
 		if browserFirst {
 			probe.InspectBrowser(t, ctx, subID)
-			evidence, examErr := ss.ExamIntegrityReview().ListEvidence(ctx, store.ExamIntegrityEvidenceListOptions{SubmissionID: subID, FlagID: browserFlag, Limit: 100})
+			evidence, examErr := ss.ExamIntegrityReview().ListEvidence(ctx, store.ExamIntegrityEvidenceListOptions{Scope: store.EvidenceScope{SubmissionID: subID}, FlagID: browserFlag, Limit: 100})
 			require.NoError(t, examErr)
 			require.Len(t, evidence.Items, 1, "Browser retirement erased the Review copy")
 			require.NotNil(t, evidence.Items[0].Browser, "Browser retirement erased the Review copy")
 			require.NoError(t, evidence.Items[0].Validate(), "Browser retirement erased the Review copy")
 			require.Equal(t, browserDigest, evidence.Items[0].Browser.PolicyDigest, "Browser retirement erased the Review copy")
 		}
-		page, examErr := ss.ExamIntegrityReview().ListNativeConditions(ctx, store.NativeConditionListOptions{SubmissionID: subID, Limit: 100})
+		page, examErr := ss.ExamIntegrityReview().ListNativeConditions(ctx, store.NativeConditionListOptions{Scope: store.EvidenceScope{SubmissionID: subID}, Limit: 100})
 		require.NoError(t, examErr)
 		require.Len(t, page.Items, 2, "operational retirement erased independent native review evidence")
 		require.NoError(t, page.Items[0].Validate(), "operational retirement erased independent native review evidence")
@@ -291,7 +291,7 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 	probe.Inspect(t, ctx, subID, true)
 	_, err = usageStore.ListPreviewUsage(ctx, subID)
 	require.True(t, store.IsNotFound(err), "retired usage is no longer visible: %v", err)
-	nativePage, err := ss.ExamIntegrityReview().ListNativeConditions(ctx, store.NativeConditionListOptions{SubmissionID: subID, Limit: 100})
+	nativePage, err := ss.ExamIntegrityReview().ListNativeConditions(ctx, store.NativeConditionListOptions{Scope: store.EvidenceScope{SubmissionID: subID}, Limit: 100})
 	require.NoError(t, err)
 	require.Empty(t, nativePage.Items, "retired native conditions remained readable")
 	nativeInput.Access.Access.ConnectionID = ""
@@ -334,7 +334,7 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 	}
 	_, err = appendBrowserActivityFixture(t, ctx, ss, appendInput)
 	require.Error(t, err, "old Browser Activity source regained authority")
-	statuses, err := ss.ExamAttempt().ListSittingCandidateStatuses(ctx, store.SittingCandidateStatusListOptions{ExamID: f.examID, SittingID: f.sitting.ID, ExcludeCandidateUserID: f.manager.ID, Limit: 100})
+	statuses, err := ss.ExamAttemptView().ListSittingCandidateStatuses(ctx, store.SittingCandidateStatusListOptions{ExamID: f.examID, SittingID: f.sitting.ID, ExcludeCandidateUserID: f.manager.ID, Limit: 100})
 	require.NoError(t, err)
 	for _, item := range statuses.Items {
 		if item.Candidate.UserID == f.candidate.ID {

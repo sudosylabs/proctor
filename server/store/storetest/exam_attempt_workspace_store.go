@@ -63,7 +63,7 @@ func TestExamAttemptWorkspaceStore(t *testing.T, ss store.Store, workspace store
 		ContinuityCredentialHash: credentialHash,
 		AuditEventID:             saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 	prepareExamAttemptConnect(t, ctx, ss, connect)
-	connected, err := ss.ExamAttempt().Connect(ctx, connect,
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, connect,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "workspace-connect", "workspace-connect"))
 	require.NoError(t, err)
 
@@ -93,10 +93,10 @@ func TestExamAttemptWorkspaceStore(t *testing.T, ss store.Store, workspace store
 		t.Helper()
 		renewal.ConnectionID = access.ConnectionID
 		renewal.Sequence++
-		_, renewErr := ss.ExamAttempt().RenewParticipation(ctx, renewal)
+		_, renewErr := ss.ExamAttemptParticipation().RenewParticipation(ctx, renewal)
 		require.NoError(t, renewErr)
 	}
-	presentation, err := ss.ExamAttempt().GetCandidatePresentation(ctx, store.CandidateAttemptProof{
+	presentation, err := ss.ExamAttemptView().GetCandidatePresentation(ctx, store.CandidateAttemptProof{
 		AttemptID: access.AttemptID, CandidateUserID: access.CandidateUserID, SessionID: access.SessionID,
 		DesktopRegistrationID: access.DesktopRegistrationID, DPoPKeyThumbprint: access.DPoPKeyThumbprint,
 		ConnectionID: access.ConnectionID, ContinuityCredentialHash: access.ContinuityCredentialHash,
@@ -189,7 +189,7 @@ func TestExamAttemptWorkspaceStore(t *testing.T, ss store.Store, workspace store
 	require.Equal(t, created.Changes, replayedCreate.Changes, "ApplyBatch(replay) = %#v, first = %#v", replayedCreate, created)
 	requireSuccessfulAudit(t, ctx, ss, batch.AuditEventID)
 	requireSuccessfulAudit(t, ctx, ss, replayBatch.AuditEventID)
-	closed, err := ss.ExamAttempt().CloseConnection(ctx, &store.ExamAttemptConnectionClose{
+	closed, err := ss.ExamAttemptParticipation().CloseConnection(ctx, &store.ExamAttemptConnectionClose{
 		ConnectionID: access.ConnectionID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
 		Reason: model.AttemptConnectionCloseTransport, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC(),
 	})
@@ -209,7 +209,7 @@ func TestExamAttemptWorkspaceStore(t *testing.T, ss store.Store, workspace store
 		ParticipationID: model.NewAttemptParticipationID(), ConnectionID: model.NewAttemptConnectionID(),
 		ContinuityCredentialHash: credentialHash, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 	prepareExamAttemptConnect(t, ctx, ss, reconnect)
-	reconnected, err := ss.ExamAttempt().Connect(ctx, reconnect,
+	reconnected, err := ss.ExamAttemptParticipation().Connect(ctx, reconnect,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "workspace-reconnect", "workspace-reconnect"))
 	require.NoError(t, err)
 	require.True(t, reconnected.ConsistentWith(fixture.class.ID, fixture.candidate.ID, fixture.session.ID, fixture.sitting.ID), "Connect returned a result inconsistent with its request")
@@ -374,12 +374,12 @@ writesComplete:
 	require.Equal(t, model.AttemptWorkspaceStorageAttempt, cowResolved.StorageOrigin)
 	require.Equal(t, cowObject.ObjectID, cowResolved.AttemptObjectID)
 	require.Equal(t, starterFile.EntryID, cowResolved.Entry.EntryID)
-	originals, err := ss.ExamAttempt().ListCandidateStarterWorkspace(ctx, journalAccess(access), 128)
+	originals, err := ss.ExamAttemptView().ListCandidateStarterWorkspace(ctx, journalAccess(access), 128)
 	require.NoError(t, err)
 	require.Contains(t, originals, store.CandidateStarterWorkspaceFile{ObjectID: starterResolved.StarterObjectID}, "candidate replacement keeps original admitted starter context")
 	outsider := journalAccess(access)
 	outsider.CandidateUserID = model.NewUserID()
-	_, err = ss.ExamAttempt().ListCandidateStarterWorkspace(ctx, outsider, 128)
+	_, err = ss.ExamAttemptView().ListCandidateStarterWorkspace(ctx, outsider, 128)
 	require.True(t, store.IsNotFound(err), "another candidate cannot read original starter context")
 
 	childObject := stage(textContent("child"))[0]
@@ -608,7 +608,7 @@ func testExamAttemptWorkspaceSuspensionAndMultiNodeReplay(t *testing.T, ctx cont
 		ContinuityCredentialHash: credentialHash,
 		AuditEventID:             saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 	prepareExamAttemptConnect(t, ctx, ss, connect)
-	connected, err := ss.ExamAttempt().Connect(ctx, connect,
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, connect,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "workspace-fence-connect", "workspace-fence-connect"))
 	require.NoError(t, err)
 	access := store.ExamAttemptWorkspaceEditorAccess{AttemptID: connected.Attempt.ID,
@@ -665,7 +665,7 @@ func testExamAttemptWorkspaceSuspensionAndMultiNodeReplay(t *testing.T, ctx cont
 
 	probe.SetParticipationLeaseExpired(t, ctx, connected.Participation.ID)
 	audit := saveExamAttemptSystemAudit(t, ctx, ss, fixture)
-	expired, err := ss.ExamAttempt().ExpireParticipation(ctx, &store.ExamAttemptParticipationExpiry{
+	expired, err := ss.ExamAttemptParticipation().ExpireParticipation(ctx, &store.ExamAttemptParticipationExpiry{
 		AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
 		Generation: connected.Participation.Generation, EvidenceID: model.NewIntegrityEvidenceID(),
 		FlagID: model.NewIntegrityFlagID(), SuspensionID: model.NewAttemptSuspensionID(),
@@ -708,7 +708,7 @@ func testAttemptWorkspaceBatches(t *testing.T, ss store.Store, workspace store.E
 		ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: credential,
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 	prepareExamAttemptConnect(t, ctx, ss, connect)
-	connected, err := ss.ExamAttempt().Connect(ctx, connect,
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, connect,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "batch-connect", "batch-connect"))
 	require.NoError(t, err)
 	access := store.ExamAttemptWorkspaceEditorAccess{AttemptID: connected.Attempt.ID,

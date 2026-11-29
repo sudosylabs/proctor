@@ -63,7 +63,7 @@ func (s *Service) ListScreenClips(
 	if err != nil {
 		return nil, err
 	}
-	clips, err := s.attempts.ListAttemptScreenClips(ctx, attempt)
+	clips, err := s.screenClips.ListAttemptScreenClips(ctx, attempt)
 	if err != nil {
 		return nil, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
@@ -147,7 +147,7 @@ func (s *Service) readyScreenClip(
 	if err != nil {
 		return nil, ScreenClipViewAuthorization{}, err
 	}
-	clip, err := s.attempts.GetAttemptScreenClip(ctx, attempt, query.ClipID)
+	clip, err := s.screenClips.GetAttemptScreenClip(ctx, attempt, query.ClipID)
 	if err != nil {
 		return nil, ScreenClipViewAuthorization{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
@@ -175,7 +175,7 @@ func (s *Service) authorizeScreenClipView(
 	}
 	if viewer.ScopeType == model.RoleScopeClass {
 		viewer.ScopeID = sitting.Sitting.ClassID.String()
-		target, err := s.attempts.ResolveAttemptSitting(ctx, query.AttemptID)
+		target, err := s.screenClips.ResolveAttemptSitting(ctx, query.AttemptID)
 		if err != nil {
 			return ScreenClipViewAuthorization{}, attemptfault.Store(attemptfault.StoreErrors, err)
 		}

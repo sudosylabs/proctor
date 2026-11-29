@@ -40,7 +40,7 @@ func TestBrowserSecurityWatermarks(t *testing.T, ss store.Store) {
 	control := renewal.Security
 	control.DeliveryWatermarks = []model.DeliveryWatermark{{Family: "browser", SourceID: string(first), AllocatedThroughSequence: 3}}
 	update := func(body model.SecurityControl) (model.SecurityControlResult, error) {
-		return ss.ExamAttempt().UpdateSecurity(ctx, &store.ExamAttemptSecurityUpdate{Access: access, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, DesktopBuild: renewal.DesktopBuild, DesktopCompatibilityPolicyRevision: 1, Control: body})
+		return ss.ExamAttemptParticipation().UpdateSecurity(ctx, &store.ExamAttemptSecurityUpdate{Access: access, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, DesktopBuild: renewal.DesktopBuild, DesktopCompatibilityPolicyRevision: 1, Control: body})
 	}
 	result, err := update(control)
 	require.NoError(t, err)

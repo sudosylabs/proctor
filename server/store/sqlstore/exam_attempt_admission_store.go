@@ -355,7 +355,7 @@ func requireExamAttemptEligibilityAtDecisionTime(
 // firstAdmission freezes the attempt configuration and creates the attempt,
 // its workspace, the first participation and connection, revoking the
 // candidate's other interactive sessions.
-func (s *SQLExamAttemptStore) firstAdmission(
+func (s *SQLExamAttemptParticipationStore) firstAdmission(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptConnect,
@@ -606,7 +606,7 @@ type reconnectParticipation struct {
 // reconnect resumes the existing attempt's active participation, or starts
 // its next generation when a re-allowed attempt is ready, and opens or reuses
 // the attempt connection.
-func (s *SQLExamAttemptStore) reconnect(
+func (s *SQLExamAttemptParticipationStore) reconnect(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptConnect,
@@ -683,7 +683,7 @@ func (s *SQLExamAttemptStore) reconnect(
 
 // lockReconnectParticipation locks the attempt's active participation; for a
 // ready attempt, which must have none, it starts the next generation instead.
-func (s *SQLExamAttemptStore) lockReconnectParticipation(
+func (s *SQLExamAttemptParticipationStore) lockReconnectParticipation(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptConnect,
@@ -718,7 +718,7 @@ func (s *SQLExamAttemptStore) lockReconnectParticipation(
 
 // startNextAttemptParticipation prepares connect security for the next
 // participation generation of a ready attempt and inserts that generation.
-func (s *SQLExamAttemptStore) startNextAttemptParticipation(
+func (s *SQLExamAttemptParticipationStore) startNextAttemptParticipation(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptConnect,

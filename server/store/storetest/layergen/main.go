@@ -365,6 +365,11 @@ func renderTimer(interfaces []interfaceSpec, _ map[string]struct{}) ([]byte, err
 	}
 	for _, spec := range modelStores {
 		aggregate := camelToSnake(strings.TrimSuffix(spec.name, "Store"))
+		// The four attempt adapters report under the original attempt aggregate.
+		switch spec.name {
+		case "ExamAttemptParticipationStore", "ExamAttemptSupervisionStore", "ExamAttemptScreenClipStore", "ExamAttemptViewStore":
+			aggregate = "exam_attempt"
+		}
 		for _, method := range spec.methods {
 			if err := renderMethod(&output, "timed"+spec.name, "s", "s.layer", "s.next", aggregate, method); err != nil {
 				return nil, err

@@ -59,10 +59,19 @@ type ExamIntegrityFlagSummary struct {
 	UnresolvedMissingCount int64
 }
 
-type ExamIntegrityFlagListOptions struct {
+// EvidenceScope identifies a read by its attempt or its sealed submission.
+// Supply exactly one ID. Attempt reads support a time window and continue
+// to work after sealing. Both scopes conceal retired evidence.
+type EvidenceScope struct {
+	AttemptID    model.ExamAttemptID
 	SubmissionID model.SubmissionID
-	AfterFlagID  model.IntegrityFlagID
-	Limit        int
+}
+
+type ExamIntegrityFlagListOptions struct {
+	Scope       EvidenceScope
+	Window      LiveEvidenceWindow
+	AfterFlagID model.IntegrityFlagID
+	Limit       int
 }
 
 type ExamIntegrityFlagPage struct {
@@ -71,7 +80,8 @@ type ExamIntegrityFlagPage struct {
 }
 
 type ExamIntegrityEvidenceListOptions struct {
-	SubmissionID    model.SubmissionID
+	Scope           EvidenceScope
+	Window          LiveEvidenceWindow
 	FlagID          model.IntegrityFlagID
 	AfterEvidenceID model.IntegrityEvidenceID
 	Limit           int
@@ -260,18 +270,16 @@ type ExamIntegrityReviewStore interface {
 	// ResolveLiveEvidence names an attempt for the live evidence reads, which
 	// page its flags, evidence and native conditions while it runs.
 	ResolveLiveEvidence(context.Context, model.ExamAttemptID) (*LiveEvidenceScope, error)
-	ListLiveFlags(context.Context, LiveFlagListOptions) (*ExamIntegrityFlagPage, error)
-	ListLiveEvidence(context.Context, LiveEvidenceListOptions) (*ExamIntegrityEvidencePage, error)
-	ListLiveNativeConditions(context.Context, LiveNativeConditionListOptions) (*NativeConditionPage, error)
 	ListLiveTimeline(context.Context, LiveTimelineListOptions) (*LiveTimelinePage, error)
 }
 
 // NativeConditionListOptions pages native condition records, which are
 // reviewable without a flag or a decision.
 type NativeConditionListOptions struct {
-	SubmissionID model.SubmissionID
-	AfterID      model.IntegrityEvidenceID
-	Limit        int
+	Scope   EvidenceScope
+	Window  LiveEvidenceWindow
+	AfterID model.IntegrityEvidenceID
+	Limit   int
 }
 type NativeConditionPage struct {
 	Items   []model.NativeConditionEvidence

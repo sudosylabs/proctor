@@ -225,7 +225,7 @@ func newFixture(t *testing.T, configure ...func(*fixture, *delivery.Dependencies
 		return model.NewIntegrityFlagID()
 	}
 	f.participation, err = participation.New(participation.Dependencies{
-		Attempts: f.persistence, Sittings: sittings, SittingAccess: managers, Auditor: f.control.Auditor,
+		Attempts: f.persistence, Supervision: f.persistence, AttemptViews: f.persistence, Sittings: sittings, SittingAccess: managers, Auditor: f.control.Auditor,
 		Publisher: f.publisher, Security: f.publisher, Bindings: f.publisher, EvidenceHints: hints,
 		DesktopBuilds: desktopBuilds, Now: now, EnterLiveControl: f.service.EnterLiveControl,
 		CandidatePresentation: f.service.GetCandidateCorrectionPresentation,
@@ -245,7 +245,7 @@ func newFixture(t *testing.T, configure ...func(*fixture, *delivery.Dependencies
 	}
 	f.delivery = delivery.New(deliveryDeps)
 	f.integrity = integrity.New(integrity.Dependencies{
-		Effects: notifications, Attempts: f.persistence, Sittings: sittings, FocusLoss: f.persistence,
+		Effects: notifications, AttemptViews: f.persistence, Participation: f.persistence, ScreenClips: f.persistence, Sittings: sittings, FocusLoss: f.persistence,
 		SecurityPreflight: f.persistence, BrowserDelivery: deliveryDeps.Browser, DeliveryBudget: deliveryDeps.Budget,
 		Managers:     integrity.SittingManagerAuthorizer{Sittings: managers, Submissions: f.submissions},
 		ManagerAudit: f.control.Auditor, Auditor: f.control.Auditor.MutationAudit(),

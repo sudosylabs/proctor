@@ -40,7 +40,7 @@ func TestNativeConditionsRequireCurrentDetailedReviewAuthority(t *testing.T) {
 	f := newReviewFixture(t)
 	p := &nativeReviewStore{ExamIntegrityReviewStore: f.persistence}
 	f.service.reviews = p
-	query := store.NativeConditionListOptions{SubmissionID: f.submissionID, Limit: 100}
+	query := ListNativeConditionsQuery{SubmissionID: f.submissionID, Limit: 100}
 	_, err := f.service.ListNativeConditions(context.Background(), outsiderInvocation(f), query)
 	// A refused caller cannot tell the Submission exists: the denial is
 	// concealed as not found.

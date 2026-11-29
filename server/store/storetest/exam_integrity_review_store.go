@@ -125,7 +125,7 @@ func TestExamIntegrityReviewStore(t *testing.T, ss store.Store, reviews store.Ex
 	require.Nil(t, result, "GetReleasedStudentResult(before release)")
 
 	flags, err := reviews.ListFlags(ctx, store.ExamIntegrityFlagListOptions{
-		SubmissionID: sealed.Receipt.SubmissionID, Limit: 1,
+		Scope: store.EvidenceScope{SubmissionID: sealed.Receipt.SubmissionID}, Limit: 1,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, flags, "ListFlags() = %#v, flagged = %#v", flags, flagged)
@@ -137,7 +137,7 @@ func TestExamIntegrityReviewStore(t *testing.T, ss store.Store, reviews store.Ex
 	require.Equal(t, int64(0), flags.Items[0].OverflowCount, "ListFlags() = %#v, flagged = %#v", flags, flagged)
 	require.Equal(t, int64(0), flags.Items[0].UnresolvedMissingCount, "ListFlags() = %#v, flagged = %#v", flags, flagged)
 	evidence, err := reviews.ListEvidence(ctx, store.ExamIntegrityEvidenceListOptions{
-		SubmissionID: sealed.Receipt.SubmissionID, FlagID: flagged.Flag.ID, Limit: 1,
+		Scope: store.EvidenceScope{SubmissionID: sealed.Receipt.SubmissionID}, FlagID: flagged.Flag.ID, Limit: 1,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, evidence)
@@ -574,7 +574,7 @@ func testEndedFocusLossAfterAutomaticSeal(t *testing.T, ctx context.Context, ss 
 			ExpectedRevision: suspended.Attempt.Revision, PrivateReason: "resume exact retained generation",
 			AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID,
 			AuditAt:      model.NowUTC()}
-		_, err := ss.ExamAttempt().ReallowAttempt(ctx, reallow, examCommand(fixture.manager.ID,
+		_, err := ss.ExamAttemptSupervision().ReallowAttempt(ctx, reallow, examCommand(fixture.manager.ID,
 			store.ExamAttemptReallowOperation, "review-automatic-selector-reallow", "review-automatic-selector-reallow"))
 		require.NoError(t, err)
 		connected, currentAccess := connectFocusLossFixture(t, ctx, ss, fixture, "review-automatic-selector-reconnect")
@@ -893,24 +893,30 @@ func testLiveEvidence(
 	_, err = reviews.ResolveLiveEvidence(ctx, model.NewExamAttemptID())
 	require.True(t, store.IsNotFound(err))
 
-	sealedFlags, err := reviews.ListFlags(ctx, store.ExamIntegrityFlagListOptions{SubmissionID: submissionID, Limit: 100})
+	sealedFlags, err := reviews.ListFlags(ctx, store.ExamIntegrityFlagListOptions{Scope: store.EvidenceScope{SubmissionID: submissionID}, Limit: 100})
 	require.NoError(t, err)
-	live, err := reviews.ListLiveFlags(ctx, store.LiveFlagListOptions{AttemptID: attemptID, Limit: 100})
+	live, err := reviews.ListFlags(ctx, store.ExamIntegrityFlagListOptions{Scope: store.EvidenceScope{AttemptID: attemptID}, Limit: 100})
 	require.NoError(t, err)
 	require.Equal(t, sealedFlags.Items, live.Items, "the live read shows what the Submission's read shows")
 	require.NotEmpty(t, live.Items)
 
+	_, err = reviews.ListFlags(ctx, store.ExamIntegrityFlagListOptions{
+		Scope: store.EvidenceScope{AttemptID: attemptID, SubmissionID: submissionID}, Limit: 100,
+	})
+	var invalidScope *store.ErrInvalidInput
+	require.ErrorAs(t, err, &invalidScope, "a scope must name just one lineage")
+
 	future := store.LiveEvidenceWindow{From: model.NowUTC().Add(time.Hour)}
-	none, err := reviews.ListLiveFlags(ctx, store.LiveFlagListOptions{AttemptID: attemptID, Window: future, Limit: 100})
+	none, err := reviews.ListFlags(ctx, store.ExamIntegrityFlagListOptions{Scope: store.EvidenceScope{AttemptID: attemptID}, Window: future, Limit: 100})
 	require.NoError(t, err)
 	require.Empty(t, none.Items, "the window keeps only records inside it")
 
-	evidence, err := reviews.ListLiveEvidence(ctx, store.LiveEvidenceListOptions{AttemptID: attemptID,
+	evidence, err := reviews.ListEvidence(ctx, store.ExamIntegrityEvidenceListOptions{Scope: store.EvidenceScope{AttemptID: attemptID},
 		FlagID: live.Items[0].Flag.ID, Limit: 100})
 	require.NoError(t, err)
 	require.Len(t, evidence.Items, live.Items[0].EvidenceCount)
 
-	conditions, err := reviews.ListLiveNativeConditions(ctx, store.LiveNativeConditionListOptions{AttemptID: attemptID, Limit: 100})
+	conditions, err := reviews.ListNativeConditions(ctx, store.NativeConditionListOptions{Scope: store.EvidenceScope{AttemptID: attemptID}, Limit: 100})
 	require.NoError(t, err)
 	require.NotNil(t, conditions.Items)
 

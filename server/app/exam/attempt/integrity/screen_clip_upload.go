@@ -52,7 +52,7 @@ func (s *Service) BeginScreenClipUpload(
 	if !clipID.IsValid() || upload.Validate() != nil {
 		return store.ExamAttemptScreenClipView{}, apperror.Invalid("exam.attempt.invalid", "screen_clip_upload")
 	}
-	clip, err := s.attempts.BeginScreenClipUpload(ctx, &store.ExamAttemptScreenClipUploadBegin{
+	clip, err := s.screenClips.BeginScreenClipUpload(ctx, &store.ExamAttemptScreenClipUploadBegin{
 		Access: selector, ClipID: clipID, Upload: &upload,
 	})
 	if err != nil {
@@ -75,7 +75,7 @@ func (s *Service) ScreenClipUploadStatus(
 	if err != nil {
 		return store.ExamAttemptScreenClipUploadStatus{}, err
 	}
-	status, err := s.attempts.GetScreenClipUpload(ctx, selector, clipID)
+	status, err := s.screenClips.GetScreenClipUpload(ctx, selector, clipID)
 	if err != nil {
 		return store.ExamAttemptScreenClipUploadStatus{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
@@ -100,7 +100,7 @@ func (s *Service) UploadScreenClipChunk(
 	if !command.ClipID.IsValid() || command.Body == nil {
 		return apperror.Invalid("exam.attempt.invalid", "screen_clip_chunk")
 	}
-	status, err := s.attempts.GetScreenClipUpload(ctx, selector, command.ClipID)
+	status, err := s.screenClips.GetScreenClipUpload(ctx, selector, command.ClipID)
 	if err != nil {
 		return attemptfault.Store(attemptfault.StoreErrors, err)
 	}
@@ -119,7 +119,7 @@ func (s *Service) UploadScreenClipChunk(
 		}
 		return apperror.New("exam.attempt.unavailable").Wrap(err)
 	}
-	if err = s.attempts.RecordScreenClipChunk(ctx, &store.ExamAttemptScreenClipChunk{
+	if err = s.screenClips.RecordScreenClipChunk(ctx, &store.ExamAttemptScreenClipChunk{
 		Access: selector, ClipID: command.ClipID, Index: command.Index, SHA256: expected, SizeBytes: command.Size,
 	}); err != nil {
 		return attemptfault.Store(attemptfault.StoreErrors, err)
@@ -152,7 +152,7 @@ func (s *Service) CompleteScreenClipUpload(
 	if !clipID.IsValid() || len(command.ContentDigest) != 64 || len(command.Signature) != model.DesktopSignatureLength {
 		return store.ExamAttemptScreenClipView{}, apperror.Invalid("exam.attempt.invalid", "screen_clip_completion")
 	}
-	clip, err := s.attempts.CompleteScreenClipUpload(ctx, &store.ExamAttemptScreenClipCompletion{
+	clip, err := s.screenClips.CompleteScreenClipUpload(ctx, &store.ExamAttemptScreenClipCompletion{
 		Access: selector, ClipID: clipID, ContentDigest: command.ContentDigest, Signature: command.Signature,
 	})
 	if err != nil {

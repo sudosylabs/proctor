@@ -112,7 +112,7 @@ func (s *Service) SuspendExamAttempt(
 		return ManualSuspensionResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, apperror.New("exam.attempt.not_found"))
 	}
 
-	managerSnapshot, err := s.attempts.Get(ctx, command.ExamID, command.AttemptID)
+	managerSnapshot, err := s.attemptViews.Get(ctx, command.ExamID, command.AttemptID)
 	if err != nil {
 		return ManualSuspensionResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, err)
 	}
@@ -134,7 +134,7 @@ func (s *Service) SuspendExamAttempt(
 		return ManualSuspensionResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, apperror.Invalid("exam.attempt.invalid", "suspension_id"))
 	}
 
-	stored, err := s.attempts.SuspendAttempt(ctx, &store.ExamAttemptManualSuspension{
+	stored, err := s.supervision.SuspendAttempt(ctx, &store.ExamAttemptManualSuspension{
 		ExamID:           command.ExamID,
 		SittingID:        command.SittingID,
 		AttemptID:        command.AttemptID,

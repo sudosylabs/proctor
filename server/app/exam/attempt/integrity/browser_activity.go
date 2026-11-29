@@ -273,7 +273,7 @@ func (s *Service) ListExamAttemptBrowserActivity(
 		return BrowserActivityPage{}, err
 	}
 
-	snapshot, err := s.attempts.Get(ctx, query.ExamID, query.AttemptID)
+	snapshot, err := s.attemptViews.Get(ctx, query.ExamID, query.AttemptID)
 	if err != nil {
 		return BrowserActivityPage{}, s.failAudit(ctx, auditID, err)
 	}

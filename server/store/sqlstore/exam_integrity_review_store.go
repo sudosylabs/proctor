@@ -331,56 +331,6 @@ func (s *SQLExamIntegrityReviewStore) Get(
 	})
 }
 
-func (s *SQLExamIntegrityReviewStore) ListFlags(
-	ctx context.Context,
-	options store.ExamIntegrityFlagListOptions,
-) (*store.ExamIntegrityFlagPage, error) {
-	if !options.SubmissionID.IsValid() ||
-		options.Limit < 1 ||
-		options.Limit > store.ExamIntegrityReviewFlagReadMaximum ||
-		(!options.AfterFlagID.IsZero() && !options.AfterFlagID.IsValid()) {
-		return nil, store.NewErrInvalidInput("integrity_flag", "list_options", nil)
-	}
-
-	query := `SELECT ` + integrityFlagSummaryColumns + `
-		FROM exam_submissions sub
-		JOIN integrity_flags f ON f.exam_attempt_id = sub.exam_attempt_id
-		` + integrityFlagSummaryJoins + `
-		WHERE sub.id = ?
-			AND sub.sealed = true
-			AND sub.integrity_retired_at IS NULL`
-	args := []any{options.SubmissionID.String()}
-	if !options.AfterFlagID.IsZero() {
-		query += ` AND f.id > ?`
-		args = append(args, options.AfterFlagID.String())
-	}
-
-	query += ` GROUP BY ` + integrityFlagSummaryGroup + `
-		ORDER BY f.id
-		LIMIT ?`
-	args = append(args, options.Limit+1)
-	var rows []integrityFlagSummaryRow
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
-		return nil, fmt.Errorf("list Integrity Flags: %w", err)
-	}
-
-	page := &store.ExamIntegrityFlagPage{HasMore: len(rows) > options.Limit}
-	if page.HasMore {
-		rows = rows[:options.Limit]
-	}
-
-	page.Items = make([]store.ExamIntegrityFlagSummary, 0, len(rows))
-	for _, row := range rows {
-		summary, err := row.summary()
-		if err != nil {
-			return nil, err
-		}
-		page.Items = append(page.Items, summary)
-	}
-
-	return page, nil
-}
-
 // integrityFlagSummaryColumns and integrityFlagSummaryJoins read one flag
 // summary per integrity_flags row f; group by integrityFlagSummaryGroup.
 const (
@@ -474,59 +424,6 @@ func (row integrityFlagSummaryRow) summary() (store.ExamIntegrityFlagSummary, er
 		OverflowCount:          row.OverflowCount,
 		UnresolvedMissingCount: row.UnresolvedMissingCount,
 	}, nil
-}
-
-func (s *SQLExamIntegrityReviewStore) ListEvidence(
-	ctx context.Context,
-	options store.ExamIntegrityEvidenceListOptions,
-) (*store.ExamIntegrityEvidencePage, error) {
-	if !options.SubmissionID.IsValid() ||
-		!options.FlagID.IsValid() ||
-		options.Limit < 1 ||
-		options.Limit > store.ExamIntegrityReviewEvidenceReadMaximum ||
-		(!options.AfterEvidenceID.IsZero() && !options.AfterEvidenceID.IsValid()) {
-		return nil, store.NewErrInvalidInput("integrity_evidence", "list_options", nil)
-	}
-
-	query := `SELECT ev.id, ev.exam_attempt_id, ev.participation_id, ev.integrity_flag_id,
-			ev.generation, ev.policy_kind, ev.focus_loss_signal_id, ev.sequence,
-			ev.duration_milliseconds, ev.source, ev.missing_before, ev.observed_at, ev.recorded_at,
-			ev.browser_detail_canonical, ev.detail
-		FROM exam_submissions sub
-		JOIN integrity_evidence ev ON ev.exam_attempt_id = sub.exam_attempt_id
-		WHERE sub.id = ?
-			AND sub.sealed = true
-			AND sub.integrity_retired_at IS NULL
-			AND ev.integrity_flag_id = ?`
-	args := []any{options.SubmissionID.String(), options.FlagID.String()}
-	if !options.AfterEvidenceID.IsZero() {
-		query += ` AND ev.id > ?`
-		args = append(args, options.AfterEvidenceID.String())
-	}
-
-	query += ` ORDER BY ev.id LIMIT ?`
-	args = append(args, options.Limit+1)
-	var rows []examIntegrityEvidenceRow
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
-		return nil, fmt.Errorf("list Integrity Evidence: %w", err)
-	}
-
-	page := &store.ExamIntegrityEvidencePage{HasMore: len(rows) > options.Limit}
-	if page.HasMore {
-		rows = rows[:options.Limit]
-	}
-
-	page.Items = make([]model.IntegrityEvidence, 0, len(rows))
-	for _, row := range rows {
-		evidence, err := row.value()
-		if err != nil {
-			return nil, err
-		}
-
-		page.Items = append(page.Items, *evidence)
-	}
-
-	return page, nil
 }
 
 type examIntegrityEvidenceRow struct {

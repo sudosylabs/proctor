@@ -71,20 +71,28 @@ func TestExamSittingStore(t *testing.T, ss store.Store) {
 		Notice:       classMemberPreparedMail(t, membership, model.MailTemplateAcademicClassEnrolled, membership.CreatedAt),
 		AuditEventID: membershipAudit.ID, AuditAt: model.NowUTC()})
 	require.NoError(t, err)
-	candidateInvalidations, err := ss.ExamSitting().ListCandidateInvalidationTargetsBySitting(
-		ctx, sitting.ID, model.UserID(""), 200,
-	)
+	candidateInvalidations, err := ss.ExamSitting().ListInvalidationTargets(ctx, store.SittingCandidateInvalidationScope{
+		SittingID: sitting.ID, Limit: 200,
+	})
 	require.NoError(t, err)
 	require.Len(t, candidateInvalidations, 1)
-	require.Equal(t, candidate.ID, candidateInvalidations[0])
-	boardInvalidations, err := ss.ExamSitting().ListInvalidationTargetsByExam(
-		ctx, fixture.examID, model.ExamSittingID(""), 200,
-	)
+	require.Equal(t, candidate.ID, candidateInvalidations[0].CandidateUserID)
+	board := store.ExamSittingInvalidationTarget{ExamID: fixture.examID, SittingID: sitting.ID}
+	boardInvalidations, err := ss.ExamSitting().ListInvalidationTargets(ctx, store.ExamBoardInvalidationScope{
+		ExamID: fixture.examID, Limit: 200,
+	})
 	require.NoError(t, err)
-	require.Len(t, boardInvalidations, 1)
-	require.Equal(t, store.ExamSittingInvalidationTarget{
-		ExamID: fixture.examID, SittingID: sitting.ID,
-	}, boardInvalidations[0])
+	require.Equal(t, []store.ExamSittingInvalidationTarget{board}, boardInvalidations)
+	boardInvalidations, err = ss.ExamSitting().ListInvalidationTargets(ctx, store.ClassBoardInvalidationScope{
+		ClassID: fixture.class.ID, Limit: 1,
+	})
+	require.NoError(t, err)
+	require.Equal(t, []store.ExamSittingInvalidationTarget{board}, boardInvalidations)
+	boardInvalidations, err = ss.ExamSitting().ListInvalidationTargets(ctx, store.ClassBoardInvalidationScope{
+		ClassID: fixture.class.ID, AfterSittingID: sitting.ID, Limit: 1,
+	})
+	require.NoError(t, err)
+	require.Empty(t, boardInvalidations)
 	mailPage, err := ss.ExamSitting().ListMailRecipients(ctx, store.ExamSittingMailRecipientPageRequest{
 		OccurrenceID: scheduleMail.Occurrence.ID, Limit: model.SittingMailExpansionPageSize})
 	require.NoError(t, err)

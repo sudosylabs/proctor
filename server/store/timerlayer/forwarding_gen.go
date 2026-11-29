@@ -19,458 +19,452 @@ import (
 )
 
 const (
-	methodAcceptExternalIdentity                    methodName = "accept_external_identity"
-	methodAcceptScopedRole                          methodName = "accept_scoped_role"
-	methodAcceptStudentClass                        methodName = "accept_student_class"
-	methodAcceptTeacherAcademicUnit                 methodName = "accept_teacher_academic_unit"
-	methodAccess                                    methodName = "access"
-	methodAcknowledgeCorrection                     methodName = "acknowledge_correction"
-	methodAcquireSendPermit                         methodName = "acquire_send_permit"
-	methodActivate                                  methodName = "activate"
-	methodAddManager                                methodName = "add_manager"
-	methodAddPreviewUsage                           methodName = "add_preview_usage"
-	methodAdvanceDue                                methodName = "advance_due"
-	methodAdvanceSessionRead                        methodName = "advance_session_read"
-	methodAppendAttemptEvidence                     methodName = "append_environment_evidence"
-	methodAppendBrowserActivity                     methodName = "append_browser_activity"
-	methodAppendCall                                methodName = "append_call"
-	methodAppendHistoricalBrowserDelivery           methodName = "append_historical_browser_delivery"
-	methodAppendNativeDelivery                      methodName = "append_native_delivery"
-	methodAppendTerminalInput                       methodName = "append_terminal_input"
-	methodAppendTurn                                methodName = "append_turn"
-	methodApply                                     methodName = "apply"
-	methodApplyBatch                                methodName = "apply_batch"
-	methodApplyFact                                 methodName = "apply_fact"
-	methodArchive                                   methodName = "archive"
-	methodAuthenticateDesktopAuthorization          methodName = "authenticate_desktop_authorization"
-	methodAuthenticateDesktopReauthentication       methodName = "authenticate_desktop_reauthentication"
-	methodBeginBuild                                methodName = "begin_build"
-	methodBeginPurgeBatch                           methodName = "begin_purge_batch"
-	methodBeginScreenClipUpload                     methodName = "begin_screen_clip_upload"
-	methodBindDesktopAuthorization                  methodName = "bind_desktop_authorization"
-	methodBindDesktopReauthentication               methodName = "bind_desktop_reauthentication"
-	methodBootstrap                                 methodName = "bootstrap"
-	methodBrowserDeliveryReceipts                   methodName = "browser_delivery_receipts"
-	methodBrowserSourceList                         methodName = "browser_source_list"
-	methodBrowserSourceStatus                       methodName = "browser_source_status"
-	methodCancel                                    methodName = "cancel"
-	methodCancelDelivery                            methodName = "cancel_delivery"
-	methodCancelDesktopReauthentication             methodName = "cancel_desktop_reauthentication"
-	methodCancelOnboardingImport                    methodName = "cancel_onboarding_import"
-	methodCancellationRequested                     methodName = "cancellation_requested"
-	methodChallenge                                 methodName = "challenge"
-	methodChange                                    methodName = "change"
-	methodChangeControl                             methodName = "change_control"
-	methodChangeCount                               methodName = "change_count"
-	methodChangeEmail                               methodName = "change_email"
-	methodChangeState                               methodName = "change_state"
-	methodCheckPublication                          methodName = "check_publication"
-	methodCheckpoint                                methodName = "checkpoint"
-	methodClaim                                     methodName = "claim"
-	methodClaimAvailable                            methodName = "claim_available"
-	methodClaimDueHoldNotifications                 methodName = "claim_due_hold_notifications"
-	methodClaimNext                                 methodName = "claim_next"
-	methodClaimObjectsForCleanup                    methodName = "claim_objects_for_cleanup"
-	methodClaimPurgeCandidate                       methodName = "claim_purge_candidate"
-	methodClaimResultReleaseBatch                   methodName = "claim_result_release_batch"
-	methodCleanupTerminal                           methodName = "cleanup_terminal"
-	methodClose                                     methodName = "close"
-	methodCloseConnection                           methodName = "close_connection"
-	methodCommitCopy                                methodName = "commit_copy"
-	methodCommitMailRecipient                       methodName = "commit_mail_recipient"
-	methodCommitOnboardingImport                    methodName = "commit_onboarding_import"
-	methodComplete                                  methodName = "complete"
-	methodCompleteCall                              methodName = "complete_call"
-	methodCompleteDelivery                          methodName = "complete_delivery"
-	methodCompleteDesktopReauthentication           methodName = "complete_desktop_reauthentication"
-	methodCompleteMailExpansion                     methodName = "complete_mail_expansion"
-	methodCompleteModel                             methodName = "complete_model"
-	methodCompleteNotice                            methodName = "complete_notice"
-	methodCompleteObjectCleanup                     methodName = "complete_object_cleanup"
-	methodCompleteOnboardingImportPreview           methodName = "complete_onboarding_import_preview"
-	methodCompleteOnboardingImportRow               methodName = "complete_onboarding_import_row"
-	methodCompletePurge                             methodName = "complete_purge"
-	methodCompleteRecords                           methodName = "complete_records"
-	methodCompleteResultReleaseBatch                methodName = "complete_result_release_batch"
-	methodCompleteScreenClipUpload                  methodName = "complete_screen_clip_upload"
-	methodConnect                                   methodName = "connect"
-	methodConsume                                   methodName = "consume"
-	methodConsumeEmailChangeUndo                    methodName = "consume_email_change_undo"
-	methodConsumeEmailVerification                  methodName = "consume_email_verification"
-	methodConsumeExternalSecondFactorState          methodName = "consume_external_second_factor_state"
-	methodConsumePasswordReset                      methodName = "consume_password_reset"
-	methodConsumeSecondFactor                       methodName = "consume_second_factor"
-	methodCount                                     methodName = "count"
-	methodCountAcademicAdministrationPreviewGroups  methodName = "count_academic_administration_preview_groups"
-	methodCountByAcademicUnit                       methodName = "count_by_academic_unit"
-	methodCountByProgramme                          methodName = "count_by_programme"
-	methodCountByProgrammeLevel                     methodName = "count_by_programme_level"
-	methodCountByProgrammes                         methodName = "count_by_programmes"
-	methodCountCandidates                           methodName = "count_candidates"
-	methodCountCurrentByAcademicUnits               methodName = "count_current_by_academic_units"
-	methodCountCurrentByClasses                     methodName = "count_current_by_classes"
-	methodCountCurrentByRoles                       methodName = "count_current_by_roles"
-	methodCountDeliveries                           methodName = "count_deliveries"
-	methodCountExamActions                          methodName = "count_exam_actions"
-	methodCountHoldersByRoles                       methodName = "count_holders_by_roles"
-	methodCountOpenOnboardingImports                methodName = "count_open_onboarding_imports"
-	methodCountOpenSittings                         methodName = "count_open_sittings"
-	methodCountPageByAcademicUnit                   methodName = "count_page_by_academic_unit"
-	methodCountPageByClass                          methodName = "count_page_by_class"
-	methodCountRepeats                              methodName = "count_repeats"
-	methodCountSelf                                 methodName = "count_self"
-	methodCountStudentProgressions                  methodName = "count_student_progressions"
-	methodCreate                                    methodName = "create"
-	methodCreateDesktopAuthorization                methodName = "create_desktop_authorization"
-	methodCreateDesktopReauthentication             methodName = "create_desktop_reauthentication"
-	methodCreateDirectory                           methodName = "create_directory"
-	methodCreateExternalSecondFactorState           methodName = "create_external_second_factor_state"
-	methodCreateFile                                methodName = "create_file"
-	methodCreateHold                                methodName = "create_hold"
-	methodCreateInvitation                          methodName = "create_invitation"
-	methodCreateOnboardingImport                    methodName = "create_onboarding_import"
-	methodCreatePreview                             methodName = "create_preview"
-	methodCreateRevisionUpload                      methodName = "create_revision_upload"
-	methodCreateUpload                              methodName = "create_upload"
-	methodDatabaseNow                               methodName = "database_now"
-	methodDecide                                    methodName = "decide"
-	methodDecision                                  methodName = "decision"
-	methodDeclareBrowserDeliveryGaps                methodName = "declare_browser_delivery_gaps"
-	methodDeclareNativeDeliveryGaps                 methodName = "declare_native_delivery_gaps"
-	methodDelete                                    methodName = "delete"
-	methodDeleteExpired                             methodName = "delete_expired"
-	methodDeleteLapsedExamCopies                    methodName = "delete_lapsed_exam_copies"
-	methodDeleteTerminalHistory                     methodName = "delete_terminal_history"
-	methodDeliverScreenClip                         methodName = "deliver_screen_clip"
-	methodDeliveryBudget                            methodName = "delivery_budget"
-	methodDisable                                   methodName = "disable"
-	methodDiscardProfilePictureUpload               methodName = "discard_profile_picture_upload"
-	methodEarlyClose                                methodName = "early_close"
-	methodEnd                                       methodName = "end"
-	methodEndByManager                              methodName = "end_by_manager"
-	methodEndSession                                methodName = "end_session"
-	methodEnforceExpiry                             methodName = "enforce_expiry"
-	methodEnqueue                                   methodName = "enqueue"
-	methodEnqueueTest                               methodName = "enqueue_test"
-	methodEnroll                                    methodName = "enroll"
-	methodExchange                                  methodName = "exchange"
-	methodExpireDelivery                            methodName = "expire_delivery"
-	methodExpireExternalSecondFactorState           methodName = "expire_external_second_factor_state"
-	methodExpireParticipation                       methodName = "expire_participation"
-	methodExtend                                    methodName = "extend"
-	methodFailAbandonedAttempts                     methodName = "fail_abandoned_attempts"
-	methodFailMutation                              methodName = "fail_mutation"
-	methodFailOnboardingImport                      methodName = "fail_onboarding_import"
-	methodFinalize                                  methodName = "finalize"
-	methodFinalizeUpload                            methodName = "finalize_upload"
-	methodFindCommandOutcome                        methodName = "find_command_outcome"
-	methodFindCopy                                  methodName = "find_copy"
-	methodFindCreation                              methodName = "find_creation"
-	methodFindReviewWaiver                          methodName = "find_review_waiver"
-	methodFinishOnboardingImport                    methodName = "finish_onboarding_import"
-	methodFinishSealing                             methodName = "finish_sealing"
-	methodFinishWriter                              methodName = "finish_writer"
-	methodGet                                       methodName = "get"
-	methodGetAcademicUnitID                         methodName = "get_academic_unit_id"
-	methodGetAttemptScreenClip                      methodName = "get_attempt_screen_clip"
-	methodGetByClaimHash                            methodName = "get_by_claim_hash"
-	methodGetByEmail                                methodName = "get_by_email"
-	methodGetByHash                                 methodName = "get_by_hash"
-	methodGetByIDs                                  methodName = "get_by_ids"
-	methodGetByName                                 methodName = "get_by_name"
-	methodGetByOwnerName                            methodName = "get_by_owner_name"
-	methodGetByProviderSubject                      methodName = "get_by_provider_subject"
-	methodGetByStateHash                            methodName = "get_by_state_hash"
-	methodGetByUser                                 methodName = "get_by_user"
-	methodGetByUsername                             methodName = "get_by_username"
-	methodGetCandidatePresentation                  methodName = "get_candidate_presentation"
-	methodGetCompletion                             methodName = "get_completion"
-	methodGetControl                                methodName = "get_control"
-	methodGetCurrentContext                         methodName = "get_current_context"
-	methodGetDBSchemaVersion                        methodName = "get_db_schema_version"
-	methodGetDelivery                               methodName = "get_delivery"
-	methodGetDesktopAuthorizationContext            methodName = "get_desktop_authorization_context"
-	methodGetDesktopReauthenticationContext         methodName = "get_desktop_reauthentication_context"
-	methodGetDesktopReauthenticationContextByID     methodName = "get_desktop_reauthentication_context_by_id"
-	methodGetExternalSecondFactorStateByBinding     methodName = "get_external_second_factor_state_by_binding"
-	methodGetFile                                   methodName = "get_file"
-	methodGetForAdministration                      methodName = "get_for_administration"
-	methodGetIncludingArchived                      methodName = "get_including_archived"
-	methodGetLocalSchemaVersion                     methodName = "get_local_schema_version"
-	methodGetMailFanout                             methodName = "get_mail_fanout"
-	methodGetOnboardingImport                       methodName = "get_onboarding_import"
-	methodGetPreview                                methodName = "get_preview"
-	methodGetProfilePictureRendition                methodName = "get_profile_picture_rendition"
-	methodGetProfilePictureState                    methodName = "get_profile_picture_state"
-	methodGetRecoveryState                          methodName = "get_recovery_state"
-	methodGetReleasedStudentResult                  methodName = "get_released_student_result"
-	methodGetScreenClipUpload                       methodName = "get_screen_clip_upload"
-	methodGetSessionByTokenHash                     methodName = "get_session_by_token_hash"
-	methodGetSingleton                              methodName = "get_singleton"
-	methodGetSnapshot                               methodName = "get_snapshot"
-	methodGetSummary                                methodName = "get_summary"
-	methodHas                                       methodName = "has"
-	methodHasRoleHolderMFARequirement               methodName = "has_role_holder_mfa_requirement"
-	methodHeartbeat                                 methodName = "heartbeat"
-	methodInspectKeyState                           methodName = "inspect_key_state"
-	methodInventory                                 methodName = "inventory"
-	methodIssue                                     methodName = "issue"
-	methodIssueCode                                 methodName = "issue_code"
-	methodIssueDesktopReauthenticationCode          methodName = "issue_desktop_reauthentication_code"
-	methodIssueScopedRole                           methodName = "issue_scoped_role"
-	methodIssueStudentClass                         methodName = "issue_student_class"
-	methodIssueTeacherAcademicUnit                  methodName = "issue_teacher_academic_unit"
-	methodLink                                      methodName = "link"
-	methodList                                      methodName = "list"
-	methodListAcademicAdministrationPreviewRows     methodName = "list_academic_administration_preview_rows"
-	methodListAcademicUnitAdministrators            methodName = "list_academic_unit_administrators"
-	methodListAcrossExams                           methodName = "list_across_exams"
-	methodListActiveByUser                          methodName = "list_active_by_user"
-	methodListAncestors                             methodName = "list_ancestors"
-	methodListAttemptEvidence                       methodName = "list_attempt_evidence"
-	methodListAttemptScreenClips                    methodName = "list_attempt_screen_clips"
-	methodListAttemptsPage                          methodName = "list_attempts_page"
-	methodListAutomaticSealTargets                  methodName = "list_automatic_seal_targets"
-	methodListBrowserActivity                       methodName = "list_browser_activity"
-	methodListBuildTitles                           methodName = "list_build_titles"
-	methodListByAcademicPeriod                      methodName = "list_by_academic_period"
-	methodListByAcademicUnit                        methodName = "list_by_academic_unit"
-	methodListByClass                               methodName = "list_by_class"
-	methodListByProgramme                           methodName = "list_by_programme"
-	methodListByProgrammeLevel                      methodName = "list_by_programme_level"
-	methodListByScope                               methodName = "list_by_scope"
-	methodListByUser                                methodName = "list_by_user"
-	methodListCandidateActivity                     methodName = "list_candidate_activity"
-	methodListCandidateBoardTargets                 methodName = "list_candidate_board_targets"
-	methodListCandidateInvalidationTargetsBySitting methodName = "list_candidate_invalidation_targets_by_sitting"
-	methodListCandidateStarterWorkspace             methodName = "list_candidate_starter_workspace"
-	methodListChildren                              methodName = "list_children"
-	methodListCorrections                           methodName = "list_corrections"
-	methodListCreationScope                         methodName = "list_creation_scope"
-	methodListCurrentByRoles                        methodName = "list_current_by_roles"
-	methodListDeliveries                            methodName = "list_deliveries"
-	methodListDirectorySummaries                    methodName = "list_directory_summaries"
-	methodListDiscrepancies                         methodName = "list_discrepancies"
-	methodListDisplayNames                          methodName = "list_display_names"
-	methodListEvidence                              methodName = "list_evidence"
-	methodListExpiredDeliveries                     methodName = "list_expired_deliveries"
-	methodListExpiredOnboardingImports              methodName = "list_expired_onboarding_imports"
-	methodListExpiredParticipations                 methodName = "list_expired_participations"
-	methodListExpiries                              methodName = "list_expiries"
-	methodListExpiryRecords                         methodName = "list_expiry_records"
-	methodListFlags                                 methodName = "list_flags"
-	methodListForAttempt                            methodName = "list_for_attempt"
-	methodListHistory                               methodName = "list_history"
-	methodListHolds                                 methodName = "list_holds"
-	methodListIdentities                            methodName = "list_identities"
-	methodListInvalidationTargetsByClass            methodName = "list_invalidation_targets_by_class"
-	methodListInvalidationTargetsByExam             methodName = "list_invalidation_targets_by_exam"
-	methodListJournal                               methodName = "list_journal"
-	methodListLifecycleDue                          methodName = "list_lifecycle_due"
-	methodListLive                                  methodName = "list_live"
-	methodListLiveEvidence                          methodName = "list_live_evidence"
-	methodListLiveFlags                             methodName = "list_live_flags"
-	methodListLiveNativeConditions                  methodName = "list_live_native_conditions"
-	methodListLiveTimeline                          methodName = "list_live_timeline"
-	methodListMFAStates                             methodName = "list_mfa_states"
-	methodListMailRecipients                        methodName = "list_mail_recipients"
-	methodListMailReconciliationDue                 methodName = "list_mail_reconciliation_due"
-	methodListManagerEnds                           methodName = "list_manager_ends"
-	methodListManagers                              methodName = "list_managers"
-	methodListManifest                              methodName = "list_manifest"
-	methodListMemberships                           methodName = "list_memberships"
-	methodListNames                                 methodName = "list_names"
-	methodListNativeConditions                      methodName = "list_native_conditions"
-	methodListNoShows                               methodName = "list_no_shows"
-	methodListNotices                               methodName = "list_notices"
-	methodListOnboardingImportRows                  methodName = "list_onboarding_import_rows"
-	methodListOnboardingImports                     methodName = "list_onboarding_imports"
-	methodListPageByAcademicUnit                    methodName = "list_page_by_academic_unit"
-	methodListPageByClass                           methodName = "list_page_by_class"
-	methodListPendingNotices                        methodName = "list_pending_notices"
-	methodListPendingScreenClips                    methodName = "list_pending_screen_clips"
-	methodListPreviewUsage                          methodName = "list_preview_usage"
-	methodListPurgeCandidates                       methodName = "list_purge_candidates"
-	methodListRecords                               methodName = "list_records"
-	methodListRekeyTargets                          methodName = "list_rekey_targets"
-	methodListScope                                 methodName = "list_scope"
-	methodListSelf                                  methodName = "list_self"
-	methodListSessionRevocationInvalidationTargets  methodName = "list_session_revocation_invalidation_targets"
-	methodListSessions                              methodName = "list_sessions"
-	methodListSittingCandidateDetails               methodName = "list_sitting_candidate_details"
-	methodListSittingCandidateStatuses              methodName = "list_sitting_candidate_statuses"
-	methodListStudentProgressionRoster              methodName = "list_student_progression_roster"
-	methodListStudentProgressions                   methodName = "list_student_progressions"
-	methodListSubmissions                           methodName = "list_submissions"
-	methodListTeachersByClasses                     methodName = "list_teachers_by_classes"
-	methodListTransfers                             methodName = "list_transfers"
-	methodListVisible                               methodName = "list_visible"
-	methodListVisibleByUser                         methodName = "list_visible_by_user"
-	methodListVisibleDisplayNames                   methodName = "list_visible_display_names"
-	methodListVisibleSummariesByUsers               methodName = "list_visible_summaries_by_users"
-	methodListWithinSubtrees                        methodName = "list_within_subtrees"
-	methodMaintain                                  methodName = "maintain"
-	methodMaintainMailExpansions                    methodName = "maintain_mail_expansions"
-	methodMaintainMutationPreparations              methodName = "maintain_mutation_preparations"
-	methodMarkObjectReclaimable                     methodName = "mark_object_reclaimable"
-	methodMarkObjectsReady                          methodName = "mark_objects_ready"
-	methodMarkObjectsReclaimable                    methodName = "mark_objects_reclaimable"
-	methodMarkResourceStageReady                    methodName = "mark_resource_stage_ready"
-	methodMatchVisibility                           methodName = "match_visibility"
-	methodMoveEntry                                 methodName = "move_entry"
-	methodNativeDeliveryReceipt                     methodName = "native_delivery_receipt"
-	methodNativeDeliveryStatus                      methodName = "native_delivery_status"
-	methodNextDue                                   methodName = "next_due"
-	methodPause                                     methodName = "pause"
-	methodPing                                      methodName = "ping"
-	methodPreflight                                 methodName = "preflight"
-	methodPrepareAutomaticSeal                      methodName = "prepare_automatic_seal"
-	methodPrepareManagerEnd                         methodName = "prepare_manager_end"
-	methodPrepareMutation                           methodName = "prepare_mutation"
-	methodPrepareRelease                            methodName = "prepare_release"
-	methodPrepareSecurityPreflight                  methodName = "prepare_security_preflight"
-	methodProveRekey                                methodName = "prove_rekey"
-	methodPublish                                   methodName = "publish"
-	methodPublishDefaultProfilePicture              methodName = "publish_default_profile_picture"
-	methodPublishProfilePicture                     methodName = "publish_profile_picture"
-	methodPurgeOnboardingImport                     methodName = "purge_onboarding_import"
-	methodPurgeRetired                              methodName = "purge_retired"
-	methodQueueDepth                                methodName = "queue_depth"
-	methodQueueSnapshot                             methodName = "queue_snapshot"
-	methodReadSecurityPolicyOverview                methodName = "read_security_policy_overview"
-	methodReallowAttempt                            methodName = "reallow_attempt"
-	methodReauthenticateExternal                    methodName = "reauthenticate_external"
-	methodReauthenticatePassword                    methodName = "reauthenticate_password"
-	methodReconcile                                 methodName = "reconcile"
-	methodReconcileAdministratorRecovery            methodName = "reconcile_administrator_recovery"
-	methodReconcileCleanupAuditExpiry               methodName = "reconcile_cleanup_audit_expiry"
-	methodReconcileExpiry                           methodName = "reconcile_expiry"
-	methodReconcileMail                             methodName = "reconcile_mail"
-	methodReconcileSubmission                       methodName = "reconcile_submission"
-	methodReconcileSystemAdministratorRole          methodName = "reconcile_system_administrator_role"
-	methodRecordBatchDuplicate                      methodName = "record_batch_duplicate"
-	methodRecordEndedFocusLoss                      methodName = "record_ended_focus_loss"
-	methodRecordFocusLoss                           methodName = "record_focus_loss"
-	methodRecordScreenClipChunk                     methodName = "record_screen_clip_chunk"
-	methodRecordSettleIncomplete                    methodName = "record_settle_incomplete"
-	methodRecoverAdministratorAccess                methodName = "recover_administrator_access"
-	methodRecoverLostAttempts                       methodName = "recover_lost_attempts"
-	methodRecoverSecurityPolicy                     methodName = "recover_security_policy"
-	methodRegisterLocal                             methodName = "register_local"
-	methodRehash                                    methodName = "rehash"
-	methodRelease                                   methodName = "release"
-	methodReleaseHold                               methodName = "release_hold"
-	methodReleaseObjectCleanup                      methodName = "release_object_cleanup"
-	methodRemove                                    methodName = "remove"
-	methodRemoveEntry                               methodName = "remove_entry"
-	methodRemoveManager                             methodName = "remove_manager"
-	methodRemoveProfilePicture                      methodName = "remove_profile_picture"
-	methodRename                                    methodName = "rename"
-	methodRenew                                     methodName = "renew"
-	methodRenewParticipation                        methodName = "renew_participation"
-	methodRenewUploadLease                          methodName = "renew_upload_lease"
-	methodReopen                                    methodName = "reopen"
-	methodReorder                                   methodName = "reorder"
-	methodReplace                                   methodName = "replace"
-	methodReplaceFile                               methodName = "replace_file"
-	methodReplaceRecoveryCodes                      methodName = "replace_recovery_codes"
-	methodReplaceRekeyTarget                        methodName = "replace_rekey_target"
-	methodReplayAdministration                      methodName = "replay_administration"
-	methodReplayIssue                               methodName = "replay_issue"
-	methodReportSecurityPreflight                   methodName = "report_security_preflight"
-	methodRequestScreenClip                         methodName = "request_screen_clip"
-	methodRequestSettle                             methodName = "request_settle"
-	methodResend                                    methodName = "resend"
-	methodReserveCommand                            methodName = "reserve_command"
-	methodReserveCopy                               methodName = "reserve_copy"
-	methodReserveModel                              methodName = "reserve_model"
-	methodReserveObject                             methodName = "reserve_object"
-	methodReserveObjects                            methodName = "reserve_objects"
-	methodReserveResourceStage                      methodName = "reserve_resource_stage"
-	methodReserveSession                            methodName = "reserve_session"
-	methodReserveUpload                             methodName = "reserve_upload"
-	methodReserveWork                               methodName = "reserve_work"
-	methodReset                                     methodName = "reset"
-	methodResetAdministratorMFA                     methodName = "reset_administrator_mfa"
-	methodResetDesktopAuthorizationAccount          methodName = "reset_desktop_authorization_account"
-	methodResolve                                   methodName = "resolve"
-	methodResolveAttempt                            methodName = "resolve_attempt"
-	methodResolveAttemptSitting                     methodName = "resolve_attempt_sitting"
-	methodResolveBrowserDeliveryTarget              methodName = "resolve_browser_delivery_target"
-	methodResolveCandidateAccess                    methodName = "resolve_candidate_access"
-	methodResolveCandidateResource                  methodName = "resolve_candidate_resource"
-	methodResolveCorrectionAcknowledgementTarget    methodName = "resolve_correction_acknowledgement_target"
-	methodResolveDesktopAuthorizationExchange       methodName = "resolve_desktop_authorization_exchange"
-	methodResolveEndedFocusLossTarget               methodName = "resolve_ended_focus_loss_target"
-	methodResolveFile                               methodName = "resolve_file"
-	methodResolveFocusLossTarget                    methodName = "resolve_focus_loss_target"
-	methodResolveInvitation                         methodName = "resolve_invitation"
-	methodResolveLiveDeliveryTarget                 methodName = "resolve_live_delivery_target"
-	methodResolveLiveEvidence                       methodName = "resolve_live_evidence"
-	methodResolveNativeDeliveryTarget               methodName = "resolve_native_delivery_target"
-	methodResolveOnboardingInvitationNoOp           methodName = "resolve_onboarding_invitation_no_op"
-	methodResolveOrProvision                        methodName = "resolve_or_provision"
-	methodResolveParticipationExpiry                methodName = "resolve_participation_expiry"
-	methodResolveSealTarget                         methodName = "resolve_seal_target"
-	methodResolveSecurityPreflightSitting           methodName = "resolve_security_preflight_sitting"
-	methodResolveWorkspacePath                      methodName = "resolve_workspace_path"
-	methodResume                                    methodName = "resume"
-	methodRetire                                    methodName = "retire"
-	methodRetry                                     methodName = "retry"
-	methodRetryDelivery                             methodName = "retry_delivery"
-	methodRevoke                                    methodName = "revoke"
-	methodRevokeAllForUser                          methodName = "revoke_all_for_user"
-	methodRotateRefresh                             methodName = "rotate_refresh"
-	methodSave                                      methodName = "save"
-	methodSaveDecision                              methodName = "save_decision"
-	methodSaveInvitationAdmission                   methodName = "save_invitation_admission"
-	methodSaveOwner                                 methodName = "save_owner"
-	methodSavePending                               methodName = "save_pending"
-	methodSchedule                                  methodName = "schedule"
-	methodSeal                                      methodName = "seal"
-	methodSealBrowserDelivery                       methodName = "seal_browser_delivery"
-	methodSealForSittingClose                       methodName = "seal_for_sitting_close"
-	methodSealNativeDelivery                        methodName = "seal_native_delivery"
-	methodSearch                                    methodName = "search"
-	methodSearchByAcademicUnit                      methodName = "search_by_academic_unit"
-	methodSearchByProgramme                         methodName = "search_by_programme"
-	methodSearchVisible                             methodName = "search_visible"
-	methodSetDisabled                               methodName = "set_disabled"
-	methodStart                                     methodName = "start"
-	methodStartBrowserActivity                      methodName = "start_browser_activity"
-	methodStartDelivery                             methodName = "start_delivery"
-	methodStartRekey                                methodName = "start_rekey"
-	methodStopDeliveryDetails                       methodName = "stop_delivery_details"
-	methodSummarizeRecordsByExam                    methodName = "summarize_records_by_exam"
-	methodSummarizeRecoveryCodes                    methodName = "summarize_recovery_codes"
-	methodSuppressExpired                           methodName = "suppress_expired"
-	methodSuppressOutstanding                       methodName = "suppress_outstanding"
-	methodSuspendAttempt                            methodName = "suspend_attempt"
-	methodTally                                     methodName = "tally"
-	methodTopologyRevision                          methodName = "topology_revision"
-	methodTransferOwner                             methodName = "transfer_owner"
-	methodUnlink                                    methodName = "unlink"
-	methodUpdate                                    methodName = "update"
-	methodUpdateActivity                            methodName = "update_activity"
-	methodUpdateBrowserDeliverySummary              methodName = "update_browser_delivery_summary"
-	methodUpdateDraft                               methodName = "update_draft"
-	methodUpdateDraftAssistant                      methodName = "update_draft_assistant"
-	methodUpdateDraftBrowserPolicy                  methodName = "update_draft_browser_policy"
-	methodUpdateDraftExecution                      methodName = "update_draft_execution"
-	methodUpdateDraftFocusLoss                      methodName = "update_draft_focus_loss"
-	methodUpdateDraftNativePolicy                   methodName = "update_draft_native_policy"
-	methodUpdateDraftText                           methodName = "update_draft_text"
-	methodUpdateMetadata                            methodName = "update_metadata"
-	methodUpdateNativeDeliverySummary               methodName = "update_native_delivery_summary"
-	methodUpdateProfile                             methodName = "update_profile"
-	methodUpdateSchedule                            methodName = "update_schedule"
-	methodUpdateSecurity                            methodName = "update_security"
-	methodUpsert                                    methodName = "upsert"
-	methodUsage                                     methodName = "usage"
-	methodValidateSchema                            methodName = "validate_schema"
-	methodVerifyEmailPrivileged                     methodName = "verify_email_privileged"
-	methodWaiveReview                               methodName = "waive_review"
-	methodWithdraw                                  methodName = "withdraw"
+	methodAcceptExternalIdentity                   methodName = "accept_external_identity"
+	methodAcceptScopedRole                         methodName = "accept_scoped_role"
+	methodAcceptStudentClass                       methodName = "accept_student_class"
+	methodAcceptTeacherAcademicUnit                methodName = "accept_teacher_academic_unit"
+	methodAccess                                   methodName = "access"
+	methodAcknowledgeCorrection                    methodName = "acknowledge_correction"
+	methodAcquireSendPermit                        methodName = "acquire_send_permit"
+	methodActivate                                 methodName = "activate"
+	methodAddManager                               methodName = "add_manager"
+	methodAddPreviewUsage                          methodName = "add_preview_usage"
+	methodAdvanceDue                               methodName = "advance_due"
+	methodAdvanceSessionRead                       methodName = "advance_session_read"
+	methodAppendAttemptEvidence                    methodName = "append_environment_evidence"
+	methodAppendBrowserActivity                    methodName = "append_browser_activity"
+	methodAppendCall                               methodName = "append_call"
+	methodAppendHistoricalBrowserDelivery          methodName = "append_historical_browser_delivery"
+	methodAppendNativeDelivery                     methodName = "append_native_delivery"
+	methodAppendTerminalInput                      methodName = "append_terminal_input"
+	methodAppendTurn                               methodName = "append_turn"
+	methodApply                                    methodName = "apply"
+	methodApplyBatch                               methodName = "apply_batch"
+	methodApplyFact                                methodName = "apply_fact"
+	methodArchive                                  methodName = "archive"
+	methodAuthenticateDesktopAuthorization         methodName = "authenticate_desktop_authorization"
+	methodAuthenticateDesktopReauthentication      methodName = "authenticate_desktop_reauthentication"
+	methodBeginBuild                               methodName = "begin_build"
+	methodBeginPurgeBatch                          methodName = "begin_purge_batch"
+	methodBeginScreenClipUpload                    methodName = "begin_screen_clip_upload"
+	methodBindDesktopAuthorization                 methodName = "bind_desktop_authorization"
+	methodBindDesktopReauthentication              methodName = "bind_desktop_reauthentication"
+	methodBootstrap                                methodName = "bootstrap"
+	methodBrowserDeliveryReceipts                  methodName = "browser_delivery_receipts"
+	methodBrowserSourceList                        methodName = "browser_source_list"
+	methodBrowserSourceStatus                      methodName = "browser_source_status"
+	methodCancel                                   methodName = "cancel"
+	methodCancelDelivery                           methodName = "cancel_delivery"
+	methodCancelDesktopReauthentication            methodName = "cancel_desktop_reauthentication"
+	methodCancelOnboardingImport                   methodName = "cancel_onboarding_import"
+	methodCancellationRequested                    methodName = "cancellation_requested"
+	methodChallenge                                methodName = "challenge"
+	methodChange                                   methodName = "change"
+	methodChangeControl                            methodName = "change_control"
+	methodChangeCount                              methodName = "change_count"
+	methodChangeEmail                              methodName = "change_email"
+	methodChangeState                              methodName = "change_state"
+	methodCheckPublication                         methodName = "check_publication"
+	methodCheckpoint                               methodName = "checkpoint"
+	methodClaim                                    methodName = "claim"
+	methodClaimAvailable                           methodName = "claim_available"
+	methodClaimDueHoldNotifications                methodName = "claim_due_hold_notifications"
+	methodClaimNext                                methodName = "claim_next"
+	methodClaimObjectsForCleanup                   methodName = "claim_objects_for_cleanup"
+	methodClaimPurgeCandidate                      methodName = "claim_purge_candidate"
+	methodClaimResultReleaseBatch                  methodName = "claim_result_release_batch"
+	methodCleanupTerminal                          methodName = "cleanup_terminal"
+	methodClose                                    methodName = "close"
+	methodCloseConnection                          methodName = "close_connection"
+	methodCommitCopy                               methodName = "commit_copy"
+	methodCommitMailRecipient                      methodName = "commit_mail_recipient"
+	methodCommitOnboardingImport                   methodName = "commit_onboarding_import"
+	methodComplete                                 methodName = "complete"
+	methodCompleteCall                             methodName = "complete_call"
+	methodCompleteDelivery                         methodName = "complete_delivery"
+	methodCompleteDesktopReauthentication          methodName = "complete_desktop_reauthentication"
+	methodCompleteMailExpansion                    methodName = "complete_mail_expansion"
+	methodCompleteModel                            methodName = "complete_model"
+	methodCompleteNotice                           methodName = "complete_notice"
+	methodCompleteObjectCleanup                    methodName = "complete_object_cleanup"
+	methodCompleteOnboardingImportPreview          methodName = "complete_onboarding_import_preview"
+	methodCompleteOnboardingImportRow              methodName = "complete_onboarding_import_row"
+	methodCompletePurge                            methodName = "complete_purge"
+	methodCompleteRecords                          methodName = "complete_records"
+	methodCompleteResultReleaseBatch               methodName = "complete_result_release_batch"
+	methodCompleteScreenClipUpload                 methodName = "complete_screen_clip_upload"
+	methodConnect                                  methodName = "connect"
+	methodConsume                                  methodName = "consume"
+	methodConsumeEmailChangeUndo                   methodName = "consume_email_change_undo"
+	methodConsumeEmailVerification                 methodName = "consume_email_verification"
+	methodConsumeExternalSecondFactorState         methodName = "consume_external_second_factor_state"
+	methodConsumePasswordReset                     methodName = "consume_password_reset"
+	methodConsumeSecondFactor                      methodName = "consume_second_factor"
+	methodCount                                    methodName = "count"
+	methodCountAcademicAdministrationPreviewGroups methodName = "count_academic_administration_preview_groups"
+	methodCountByAcademicUnit                      methodName = "count_by_academic_unit"
+	methodCountByProgramme                         methodName = "count_by_programme"
+	methodCountByProgrammeLevel                    methodName = "count_by_programme_level"
+	methodCountByProgrammes                        methodName = "count_by_programmes"
+	methodCountCandidates                          methodName = "count_candidates"
+	methodCountCurrentByAcademicUnits              methodName = "count_current_by_academic_units"
+	methodCountCurrentByClasses                    methodName = "count_current_by_classes"
+	methodCountCurrentByRoles                      methodName = "count_current_by_roles"
+	methodCountDeliveries                          methodName = "count_deliveries"
+	methodCountExamActions                         methodName = "count_exam_actions"
+	methodCountHoldersByRoles                      methodName = "count_holders_by_roles"
+	methodCountOpenOnboardingImports               methodName = "count_open_onboarding_imports"
+	methodCountOpenSittings                        methodName = "count_open_sittings"
+	methodCountPageByAcademicUnit                  methodName = "count_page_by_academic_unit"
+	methodCountPageByClass                         methodName = "count_page_by_class"
+	methodCountRepeats                             methodName = "count_repeats"
+	methodCountSelf                                methodName = "count_self"
+	methodCountStudentProgressions                 methodName = "count_student_progressions"
+	methodCreate                                   methodName = "create"
+	methodCreateDesktopAuthorization               methodName = "create_desktop_authorization"
+	methodCreateDesktopReauthentication            methodName = "create_desktop_reauthentication"
+	methodCreateDirectory                          methodName = "create_directory"
+	methodCreateExternalSecondFactorState          methodName = "create_external_second_factor_state"
+	methodCreateFile                               methodName = "create_file"
+	methodCreateHold                               methodName = "create_hold"
+	methodCreateInvitation                         methodName = "create_invitation"
+	methodCreateOnboardingImport                   methodName = "create_onboarding_import"
+	methodCreatePreview                            methodName = "create_preview"
+	methodCreateRevisionUpload                     methodName = "create_revision_upload"
+	methodCreateUpload                             methodName = "create_upload"
+	methodDatabaseNow                              methodName = "database_now"
+	methodDecide                                   methodName = "decide"
+	methodDecision                                 methodName = "decision"
+	methodDeclareBrowserDeliveryGaps               methodName = "declare_browser_delivery_gaps"
+	methodDeclareNativeDeliveryGaps                methodName = "declare_native_delivery_gaps"
+	methodDelete                                   methodName = "delete"
+	methodDeleteExpired                            methodName = "delete_expired"
+	methodDeleteLapsedExamCopies                   methodName = "delete_lapsed_exam_copies"
+	methodDeleteTerminalHistory                    methodName = "delete_terminal_history"
+	methodDeliverScreenClip                        methodName = "deliver_screen_clip"
+	methodDeliveryBudget                           methodName = "delivery_budget"
+	methodDisable                                  methodName = "disable"
+	methodDiscardProfilePictureUpload              methodName = "discard_profile_picture_upload"
+	methodEarlyClose                               methodName = "early_close"
+	methodEnd                                      methodName = "end"
+	methodEndByManager                             methodName = "end_by_manager"
+	methodEndSession                               methodName = "end_session"
+	methodEnforceExpiry                            methodName = "enforce_expiry"
+	methodEnqueue                                  methodName = "enqueue"
+	methodEnqueueTest                              methodName = "enqueue_test"
+	methodEnroll                                   methodName = "enroll"
+	methodExchange                                 methodName = "exchange"
+	methodExpireDelivery                           methodName = "expire_delivery"
+	methodExpireExternalSecondFactorState          methodName = "expire_external_second_factor_state"
+	methodExpireParticipation                      methodName = "expire_participation"
+	methodExtend                                   methodName = "extend"
+	methodFailAbandonedAttempts                    methodName = "fail_abandoned_attempts"
+	methodFailMutation                             methodName = "fail_mutation"
+	methodFailOnboardingImport                     methodName = "fail_onboarding_import"
+	methodFinalize                                 methodName = "finalize"
+	methodFinalizeUpload                           methodName = "finalize_upload"
+	methodFindCommandOutcome                       methodName = "find_command_outcome"
+	methodFindCopy                                 methodName = "find_copy"
+	methodFindCreation                             methodName = "find_creation"
+	methodFindReviewWaiver                         methodName = "find_review_waiver"
+	methodFinishOnboardingImport                   methodName = "finish_onboarding_import"
+	methodFinishSealing                            methodName = "finish_sealing"
+	methodFinishWriter                             methodName = "finish_writer"
+	methodGet                                      methodName = "get"
+	methodGetAcademicUnitID                        methodName = "get_academic_unit_id"
+	methodGetAttemptScreenClip                     methodName = "get_attempt_screen_clip"
+	methodGetByClaimHash                           methodName = "get_by_claim_hash"
+	methodGetByEmail                               methodName = "get_by_email"
+	methodGetByHash                                methodName = "get_by_hash"
+	methodGetByIDs                                 methodName = "get_by_ids"
+	methodGetByName                                methodName = "get_by_name"
+	methodGetByOwnerName                           methodName = "get_by_owner_name"
+	methodGetByProviderSubject                     methodName = "get_by_provider_subject"
+	methodGetByStateHash                           methodName = "get_by_state_hash"
+	methodGetByUser                                methodName = "get_by_user"
+	methodGetByUsername                            methodName = "get_by_username"
+	methodGetCandidatePresentation                 methodName = "get_candidate_presentation"
+	methodGetCompletion                            methodName = "get_completion"
+	methodGetControl                               methodName = "get_control"
+	methodGetCurrentContext                        methodName = "get_current_context"
+	methodGetDBSchemaVersion                       methodName = "get_db_schema_version"
+	methodGetDelivery                              methodName = "get_delivery"
+	methodGetDesktopAuthorizationContext           methodName = "get_desktop_authorization_context"
+	methodGetDesktopReauthenticationContext        methodName = "get_desktop_reauthentication_context"
+	methodGetDesktopReauthenticationContextByID    methodName = "get_desktop_reauthentication_context_by_id"
+	methodGetExternalSecondFactorStateByBinding    methodName = "get_external_second_factor_state_by_binding"
+	methodGetFile                                  methodName = "get_file"
+	methodGetForAdministration                     methodName = "get_for_administration"
+	methodGetIncludingArchived                     methodName = "get_including_archived"
+	methodGetLocalSchemaVersion                    methodName = "get_local_schema_version"
+	methodGetMailFanout                            methodName = "get_mail_fanout"
+	methodGetOnboardingImport                      methodName = "get_onboarding_import"
+	methodGetPreview                               methodName = "get_preview"
+	methodGetProfilePictureRendition               methodName = "get_profile_picture_rendition"
+	methodGetProfilePictureState                   methodName = "get_profile_picture_state"
+	methodGetRecoveryState                         methodName = "get_recovery_state"
+	methodGetReleasedStudentResult                 methodName = "get_released_student_result"
+	methodGetScreenClipUpload                      methodName = "get_screen_clip_upload"
+	methodGetSessionByTokenHash                    methodName = "get_session_by_token_hash"
+	methodGetSingleton                             methodName = "get_singleton"
+	methodGetSnapshot                              methodName = "get_snapshot"
+	methodGetSummary                               methodName = "get_summary"
+	methodHas                                      methodName = "has"
+	methodHasRoleHolderMFARequirement              methodName = "has_role_holder_mfa_requirement"
+	methodHeartbeat                                methodName = "heartbeat"
+	methodInspectKeyState                          methodName = "inspect_key_state"
+	methodInventory                                methodName = "inventory"
+	methodIssue                                    methodName = "issue"
+	methodIssueCode                                methodName = "issue_code"
+	methodIssueDesktopReauthenticationCode         methodName = "issue_desktop_reauthentication_code"
+	methodIssueScopedRole                          methodName = "issue_scoped_role"
+	methodIssueStudentClass                        methodName = "issue_student_class"
+	methodIssueTeacherAcademicUnit                 methodName = "issue_teacher_academic_unit"
+	methodLink                                     methodName = "link"
+	methodList                                     methodName = "list"
+	methodListAcademicAdministrationPreviewRows    methodName = "list_academic_administration_preview_rows"
+	methodListAcademicUnitAdministrators           methodName = "list_academic_unit_administrators"
+	methodListAcrossExams                          methodName = "list_across_exams"
+	methodListActiveByUser                         methodName = "list_active_by_user"
+	methodListAncestors                            methodName = "list_ancestors"
+	methodListAttemptEvidence                      methodName = "list_attempt_evidence"
+	methodListAttemptScreenClips                   methodName = "list_attempt_screen_clips"
+	methodListAttemptsPage                         methodName = "list_attempts_page"
+	methodListAutomaticSealTargets                 methodName = "list_automatic_seal_targets"
+	methodListBrowserActivity                      methodName = "list_browser_activity"
+	methodListBuildTitles                          methodName = "list_build_titles"
+	methodListByAcademicPeriod                     methodName = "list_by_academic_period"
+	methodListByAcademicUnit                       methodName = "list_by_academic_unit"
+	methodListByClass                              methodName = "list_by_class"
+	methodListByProgramme                          methodName = "list_by_programme"
+	methodListByProgrammeLevel                     methodName = "list_by_programme_level"
+	methodListByScope                              methodName = "list_by_scope"
+	methodListByUser                               methodName = "list_by_user"
+	methodListCandidateActivity                    methodName = "list_candidate_activity"
+	methodListCandidateBoardTargets                methodName = "list_candidate_board_targets"
+	methodListCandidateStarterWorkspace            methodName = "list_candidate_starter_workspace"
+	methodListChildren                             methodName = "list_children"
+	methodListCorrections                          methodName = "list_corrections"
+	methodListCreationScope                        methodName = "list_creation_scope"
+	methodListCurrentByRoles                       methodName = "list_current_by_roles"
+	methodListDeliveries                           methodName = "list_deliveries"
+	methodListDirectorySummaries                   methodName = "list_directory_summaries"
+	methodListDiscrepancies                        methodName = "list_discrepancies"
+	methodListDisplayNames                         methodName = "list_display_names"
+	methodListEvidence                             methodName = "list_evidence"
+	methodListExpiredDeliveries                    methodName = "list_expired_deliveries"
+	methodListExpiredOnboardingImports             methodName = "list_expired_onboarding_imports"
+	methodListExpiredParticipations                methodName = "list_expired_participations"
+	methodListExpiries                             methodName = "list_expiries"
+	methodListExpiryRecords                        methodName = "list_expiry_records"
+	methodListFlags                                methodName = "list_flags"
+	methodListForAttempt                           methodName = "list_for_attempt"
+	methodListHistory                              methodName = "list_history"
+	methodListHolds                                methodName = "list_holds"
+	methodListIdentities                           methodName = "list_identities"
+	methodListInvalidationTargets                  methodName = "list_invalidation_targets"
+	methodListJournal                              methodName = "list_journal"
+	methodListLifecycleDue                         methodName = "list_lifecycle_due"
+	methodListLive                                 methodName = "list_live"
+	methodListLiveTimeline                         methodName = "list_live_timeline"
+	methodListMFAStates                            methodName = "list_mfa_states"
+	methodListMailRecipients                       methodName = "list_mail_recipients"
+	methodListMailReconciliationDue                methodName = "list_mail_reconciliation_due"
+	methodListManagerEnds                          methodName = "list_manager_ends"
+	methodListManagers                             methodName = "list_managers"
+	methodListManifest                             methodName = "list_manifest"
+	methodListMemberships                          methodName = "list_memberships"
+	methodListNames                                methodName = "list_names"
+	methodListNativeConditions                     methodName = "list_native_conditions"
+	methodListNoShows                              methodName = "list_no_shows"
+	methodListNotices                              methodName = "list_notices"
+	methodListOnboardingImportRows                 methodName = "list_onboarding_import_rows"
+	methodListOnboardingImports                    methodName = "list_onboarding_imports"
+	methodListPageByAcademicUnit                   methodName = "list_page_by_academic_unit"
+	methodListPageByClass                          methodName = "list_page_by_class"
+	methodListPendingNotices                       methodName = "list_pending_notices"
+	methodListPendingScreenClips                   methodName = "list_pending_screen_clips"
+	methodListPreviewUsage                         methodName = "list_preview_usage"
+	methodListPurgeCandidates                      methodName = "list_purge_candidates"
+	methodListRecords                              methodName = "list_records"
+	methodListRekeyTargets                         methodName = "list_rekey_targets"
+	methodListScope                                methodName = "list_scope"
+	methodListSelf                                 methodName = "list_self"
+	methodListSessions                             methodName = "list_sessions"
+	methodListSittingCandidateDetails              methodName = "list_sitting_candidate_details"
+	methodListSittingCandidateStatuses             methodName = "list_sitting_candidate_statuses"
+	methodListStudentProgressionRoster             methodName = "list_student_progression_roster"
+	methodListStudentProgressions                  methodName = "list_student_progressions"
+	methodListSubmissions                          methodName = "list_submissions"
+	methodListTeachersByClasses                    methodName = "list_teachers_by_classes"
+	methodListTransfers                            methodName = "list_transfers"
+	methodListVisible                              methodName = "list_visible"
+	methodListVisibleByUser                        methodName = "list_visible_by_user"
+	methodListVisibleDisplayNames                  methodName = "list_visible_display_names"
+	methodListVisibleSummariesByUsers              methodName = "list_visible_summaries_by_users"
+	methodListWithinSubtrees                       methodName = "list_within_subtrees"
+	methodMaintain                                 methodName = "maintain"
+	methodMaintainMailExpansions                   methodName = "maintain_mail_expansions"
+	methodMaintainMutationPreparations             methodName = "maintain_mutation_preparations"
+	methodMarkObjectReclaimable                    methodName = "mark_object_reclaimable"
+	methodMarkObjectsReady                         methodName = "mark_objects_ready"
+	methodMarkObjectsReclaimable                   methodName = "mark_objects_reclaimable"
+	methodMarkResourceStageReady                   methodName = "mark_resource_stage_ready"
+	methodMatchVisibility                          methodName = "match_visibility"
+	methodMoveEntry                                methodName = "move_entry"
+	methodNativeDeliveryReceipt                    methodName = "native_delivery_receipt"
+	methodNativeDeliveryStatus                     methodName = "native_delivery_status"
+	methodNextDue                                  methodName = "next_due"
+	methodPause                                    methodName = "pause"
+	methodPing                                     methodName = "ping"
+	methodPreflight                                methodName = "preflight"
+	methodPrepareAutomaticSeal                     methodName = "prepare_automatic_seal"
+	methodPrepareManagerEnd                        methodName = "prepare_manager_end"
+	methodPrepareMutation                          methodName = "prepare_mutation"
+	methodPrepareRelease                           methodName = "prepare_release"
+	methodPrepareSecurityPreflight                 methodName = "prepare_security_preflight"
+	methodProveRekey                               methodName = "prove_rekey"
+	methodPublish                                  methodName = "publish"
+	methodPublishDefaultProfilePicture             methodName = "publish_default_profile_picture"
+	methodPublishProfilePicture                    methodName = "publish_profile_picture"
+	methodPurgeOnboardingImport                    methodName = "purge_onboarding_import"
+	methodPurgeRetired                             methodName = "purge_retired"
+	methodQueueDepth                               methodName = "queue_depth"
+	methodQueueSnapshot                            methodName = "queue_snapshot"
+	methodReadSecurityPolicyOverview               methodName = "read_security_policy_overview"
+	methodReallowAttempt                           methodName = "reallow_attempt"
+	methodReauthenticateExternal                   methodName = "reauthenticate_external"
+	methodReauthenticatePassword                   methodName = "reauthenticate_password"
+	methodReconcile                                methodName = "reconcile"
+	methodReconcileAdministratorRecovery           methodName = "reconcile_administrator_recovery"
+	methodReconcileCleanupAuditExpiry              methodName = "reconcile_cleanup_audit_expiry"
+	methodReconcileExpiry                          methodName = "reconcile_expiry"
+	methodReconcileMail                            methodName = "reconcile_mail"
+	methodReconcileSubmission                      methodName = "reconcile_submission"
+	methodReconcileSystemAdministratorRole         methodName = "reconcile_system_administrator_role"
+	methodRecordBatchDuplicate                     methodName = "record_batch_duplicate"
+	methodRecordEndedFocusLoss                     methodName = "record_ended_focus_loss"
+	methodRecordFocusLoss                          methodName = "record_focus_loss"
+	methodRecordScreenClipChunk                    methodName = "record_screen_clip_chunk"
+	methodRecordSettleIncomplete                   methodName = "record_settle_incomplete"
+	methodRecoverAdministratorAccess               methodName = "recover_administrator_access"
+	methodRecoverLostAttempts                      methodName = "recover_lost_attempts"
+	methodRecoverSecurityPolicy                    methodName = "recover_security_policy"
+	methodRegisterLocal                            methodName = "register_local"
+	methodRehash                                   methodName = "rehash"
+	methodRelease                                  methodName = "release"
+	methodReleaseHold                              methodName = "release_hold"
+	methodReleaseObjectCleanup                     methodName = "release_object_cleanup"
+	methodRemove                                   methodName = "remove"
+	methodRemoveEntry                              methodName = "remove_entry"
+	methodRemoveManager                            methodName = "remove_manager"
+	methodRemoveProfilePicture                     methodName = "remove_profile_picture"
+	methodRename                                   methodName = "rename"
+	methodRenew                                    methodName = "renew"
+	methodRenewParticipation                       methodName = "renew_participation"
+	methodRenewUploadLease                         methodName = "renew_upload_lease"
+	methodReopen                                   methodName = "reopen"
+	methodReorder                                  methodName = "reorder"
+	methodReplace                                  methodName = "replace"
+	methodReplaceFile                              methodName = "replace_file"
+	methodReplaceRecoveryCodes                     methodName = "replace_recovery_codes"
+	methodReplaceRekeyTarget                       methodName = "replace_rekey_target"
+	methodReplayAdministration                     methodName = "replay_administration"
+	methodReplayIssue                              methodName = "replay_issue"
+	methodReportSecurityPreflight                  methodName = "report_security_preflight"
+	methodRequestScreenClip                        methodName = "request_screen_clip"
+	methodRequestSettle                            methodName = "request_settle"
+	methodResend                                   methodName = "resend"
+	methodReserveCommand                           methodName = "reserve_command"
+	methodReserveCopy                              methodName = "reserve_copy"
+	methodReserveModel                             methodName = "reserve_model"
+	methodReserveObject                            methodName = "reserve_object"
+	methodReserveObjects                           methodName = "reserve_objects"
+	methodReserveResourceStage                     methodName = "reserve_resource_stage"
+	methodReserveSession                           methodName = "reserve_session"
+	methodReserveUpload                            methodName = "reserve_upload"
+	methodReserveWork                              methodName = "reserve_work"
+	methodReset                                    methodName = "reset"
+	methodResetAdministratorMFA                    methodName = "reset_administrator_mfa"
+	methodResetDesktopAuthorizationAccount         methodName = "reset_desktop_authorization_account"
+	methodResolve                                  methodName = "resolve"
+	methodResolveAttempt                           methodName = "resolve_attempt"
+	methodResolveAttemptSitting                    methodName = "resolve_attempt_sitting"
+	methodResolveBrowserDeliveryTarget             methodName = "resolve_browser_delivery_target"
+	methodResolveCandidateAccess                   methodName = "resolve_candidate_access"
+	methodResolveCandidateResource                 methodName = "resolve_candidate_resource"
+	methodResolveCorrectionAcknowledgementTarget   methodName = "resolve_correction_acknowledgement_target"
+	methodResolveDesktopAuthorizationExchange      methodName = "resolve_desktop_authorization_exchange"
+	methodResolveEndedFocusLossTarget              methodName = "resolve_ended_focus_loss_target"
+	methodResolveFile                              methodName = "resolve_file"
+	methodResolveFocusLossTarget                   methodName = "resolve_focus_loss_target"
+	methodResolveInvitation                        methodName = "resolve_invitation"
+	methodResolveLiveDeliveryTarget                methodName = "resolve_live_delivery_target"
+	methodResolveLiveEvidence                      methodName = "resolve_live_evidence"
+	methodResolveNativeDeliveryTarget              methodName = "resolve_native_delivery_target"
+	methodResolveOnboardingInvitationNoOp          methodName = "resolve_onboarding_invitation_no_op"
+	methodResolveOrProvision                       methodName = "resolve_or_provision"
+	methodResolveParticipationExpiry               methodName = "resolve_participation_expiry"
+	methodResolveSealTarget                        methodName = "resolve_seal_target"
+	methodResolveSecurityPreflightSitting          methodName = "resolve_security_preflight_sitting"
+	methodResolveWorkspacePath                     methodName = "resolve_workspace_path"
+	methodResume                                   methodName = "resume"
+	methodRetire                                   methodName = "retire"
+	methodRetry                                    methodName = "retry"
+	methodRetryDelivery                            methodName = "retry_delivery"
+	methodRevoke                                   methodName = "revoke"
+	methodRevokeAllForUser                         methodName = "revoke_all_for_user"
+	methodRotateRefresh                            methodName = "rotate_refresh"
+	methodSave                                     methodName = "save"
+	methodSaveDecision                             methodName = "save_decision"
+	methodSaveInvitationAdmission                  methodName = "save_invitation_admission"
+	methodSaveOwner                                methodName = "save_owner"
+	methodSavePending                              methodName = "save_pending"
+	methodSchedule                                 methodName = "schedule"
+	methodSeal                                     methodName = "seal"
+	methodSealBrowserDelivery                      methodName = "seal_browser_delivery"
+	methodSealForSittingClose                      methodName = "seal_for_sitting_close"
+	methodSealNativeDelivery                       methodName = "seal_native_delivery"
+	methodSearch                                   methodName = "search"
+	methodSearchByAcademicUnit                     methodName = "search_by_academic_unit"
+	methodSearchByProgramme                        methodName = "search_by_programme"
+	methodSearchVisible                            methodName = "search_visible"
+	methodSetDisabled                              methodName = "set_disabled"
+	methodStart                                    methodName = "start"
+	methodStartBrowserActivity                     methodName = "start_browser_activity"
+	methodStartDelivery                            methodName = "start_delivery"
+	methodStartRekey                               methodName = "start_rekey"
+	methodStopDeliveryDetails                      methodName = "stop_delivery_details"
+	methodSummarizeRecordsByExam                   methodName = "summarize_records_by_exam"
+	methodSummarizeRecoveryCodes                   methodName = "summarize_recovery_codes"
+	methodSuppressExpired                          methodName = "suppress_expired"
+	methodSuppressOutstanding                      methodName = "suppress_outstanding"
+	methodSuspendAttempt                           methodName = "suspend_attempt"
+	methodTally                                    methodName = "tally"
+	methodTopologyRevision                         methodName = "topology_revision"
+	methodTransferOwner                            methodName = "transfer_owner"
+	methodUnlink                                   methodName = "unlink"
+	methodUpdate                                   methodName = "update"
+	methodUpdateActivity                           methodName = "update_activity"
+	methodUpdateBrowserDeliverySummary             methodName = "update_browser_delivery_summary"
+	methodUpdateDraft                              methodName = "update_draft"
+	methodUpdateDraftAssistant                     methodName = "update_draft_assistant"
+	methodUpdateDraftBrowserPolicy                 methodName = "update_draft_browser_policy"
+	methodUpdateDraftExecution                     methodName = "update_draft_execution"
+	methodUpdateDraftFocusLoss                     methodName = "update_draft_focus_loss"
+	methodUpdateDraftNativePolicy                  methodName = "update_draft_native_policy"
+	methodUpdateDraftText                          methodName = "update_draft_text"
+	methodUpdateMetadata                           methodName = "update_metadata"
+	methodUpdateNativeDeliverySummary              methodName = "update_native_delivery_summary"
+	methodUpdateProfile                            methodName = "update_profile"
+	methodUpdateSchedule                           methodName = "update_schedule"
+	methodUpdateSecurity                           methodName = "update_security"
+	methodUpsert                                   methodName = "upsert"
+	methodUsage                                    methodName = "usage"
+	methodValidateSchema                           methodName = "validate_schema"
+	methodVerifyEmailPrivileged                    methodName = "verify_email_privileged"
+	methodWaiveReview                              methodName = "waive_review"
+	methodWithdraw                                 methodName = "withdraw"
 )
 
 type timedStores struct {
@@ -490,8 +484,14 @@ type timedStores struct {
 	examRevisionOnce               sync.Once
 	examSitting                    store.ExamSittingStore
 	examSittingOnce                sync.Once
-	examAttempt                    store.ExamAttemptStore
-	examAttemptOnce                sync.Once
+	examAttemptParticipation       store.ExamAttemptParticipationStore
+	examAttemptParticipationOnce   sync.Once
+	examAttemptSupervision         store.ExamAttemptSupervisionStore
+	examAttemptSupervisionOnce     sync.Once
+	examAttemptScreenClip          store.ExamAttemptScreenClipStore
+	examAttemptScreenClipOnce      sync.Once
+	examAttemptView                store.ExamAttemptViewStore
+	examAttemptViewOnce            sync.Once
 	examFocusLoss                  store.ExamFocusLossStore
 	examFocusLossOnce              sync.Once
 	securityPreflight              store.SecurityPreflightStore
@@ -640,9 +640,24 @@ type timedExamSittingStore struct {
 	next  store.ExamSittingStore
 }
 
-type timedExamAttemptStore struct {
+type timedExamAttemptParticipationStore struct {
 	layer *Layer
-	next  store.ExamAttemptStore
+	next  store.ExamAttemptParticipationStore
+}
+
+type timedExamAttemptSupervisionStore struct {
+	layer *Layer
+	next  store.ExamAttemptSupervisionStore
+}
+
+type timedExamAttemptScreenClipStore struct {
+	layer *Layer
+	next  store.ExamAttemptScreenClipStore
+}
+
+type timedExamAttemptViewStore struct {
+	layer *Layer
+	next  store.ExamAttemptViewStore
 }
 
 type timedExamFocusLossStore struct {
@@ -990,14 +1005,44 @@ func (l *Layer) ExamSitting() store.ExamSittingStore {
 	return l.stores.examSitting
 }
 
-func (l *Layer) ExamAttempt() store.ExamAttemptStore {
-	l.stores.examAttemptOnce.Do(func() {
-		next := l.next.ExamAttempt()
+func (l *Layer) ExamAttemptParticipation() store.ExamAttemptParticipationStore {
+	l.stores.examAttemptParticipationOnce.Do(func() {
+		next := l.next.ExamAttemptParticipation()
 		if next != nil {
-			l.stores.examAttempt = &timedExamAttemptStore{layer: l, next: next}
+			l.stores.examAttemptParticipation = &timedExamAttemptParticipationStore{layer: l, next: next}
 		}
 	})
-	return l.stores.examAttempt
+	return l.stores.examAttemptParticipation
+}
+
+func (l *Layer) ExamAttemptSupervision() store.ExamAttemptSupervisionStore {
+	l.stores.examAttemptSupervisionOnce.Do(func() {
+		next := l.next.ExamAttemptSupervision()
+		if next != nil {
+			l.stores.examAttemptSupervision = &timedExamAttemptSupervisionStore{layer: l, next: next}
+		}
+	})
+	return l.stores.examAttemptSupervision
+}
+
+func (l *Layer) ExamAttemptScreenClip() store.ExamAttemptScreenClipStore {
+	l.stores.examAttemptScreenClipOnce.Do(func() {
+		next := l.next.ExamAttemptScreenClip()
+		if next != nil {
+			l.stores.examAttemptScreenClip = &timedExamAttemptScreenClipStore{layer: l, next: next}
+		}
+	})
+	return l.stores.examAttemptScreenClip
+}
+
+func (l *Layer) ExamAttemptView() store.ExamAttemptViewStore {
+	l.stores.examAttemptViewOnce.Do(func() {
+		next := l.next.ExamAttemptView()
+		if next != nil {
+			l.stores.examAttemptView = &timedExamAttemptViewStore{layer: l, next: next}
+		}
+	})
+	return l.stores.examAttemptView
 }
 
 func (l *Layer) ExamFocusLoss() store.ExamFocusLossStore {
@@ -1956,21 +2001,9 @@ func (s *timedExamSittingStore) ListAcrossExams(arg0 context.Context, arg1 store
 	})
 }
 
-func (s *timedExamSittingStore) ListInvalidationTargetsByClass(arg0 context.Context, arg1 model.ClassID, arg2 model.ExamSittingID, arg3 int) ([]store.ExamSittingInvalidationTarget, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamSitting, methodListInvalidationTargetsByClass), func(callCtx context.Context) ([]store.ExamSittingInvalidationTarget, error) {
-		return s.next.ListInvalidationTargetsByClass(callCtx, arg1, arg2, arg3)
-	})
-}
-
-func (s *timedExamSittingStore) ListInvalidationTargetsByExam(arg0 context.Context, arg1 model.ExamID, arg2 model.ExamSittingID, arg3 int) ([]store.ExamSittingInvalidationTarget, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamSitting, methodListInvalidationTargetsByExam), func(callCtx context.Context) ([]store.ExamSittingInvalidationTarget, error) {
-		return s.next.ListInvalidationTargetsByExam(callCtx, arg1, arg2, arg3)
-	})
-}
-
-func (s *timedExamSittingStore) ListCandidateInvalidationTargetsBySitting(arg0 context.Context, arg1 model.ExamSittingID, arg2 model.UserID, arg3 int) ([]model.UserID, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamSitting, methodListCandidateInvalidationTargetsBySitting), func(callCtx context.Context) ([]model.UserID, error) {
-		return s.next.ListCandidateInvalidationTargetsBySitting(callCtx, arg1, arg2, arg3)
+func (s *timedExamSittingStore) ListInvalidationTargets(arg0 context.Context, arg1 store.InvalidationScope) ([]store.ExamSittingInvalidationTarget, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamSitting, methodListInvalidationTargets), func(callCtx context.Context) ([]store.ExamSittingInvalidationTarget, error) {
+		return s.next.ListInvalidationTargets(callCtx, arg1)
 	})
 }
 
@@ -2106,193 +2139,187 @@ func (s *timedExamSittingStore) ReconcileMail(arg0 context.Context, arg1 *store.
 	})
 }
 
-func (s *timedExamAttemptStore) ListCandidateStarterWorkspace(arg0 context.Context, arg1 store.CandidateAttemptProof, arg2 int) ([]store.CandidateStarterWorkspaceFile, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodListCandidateStarterWorkspace), func(callCtx context.Context) ([]store.CandidateStarterWorkspaceFile, error) {
-		return s.next.ListCandidateStarterWorkspace(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAttemptStore) Connect(arg0 context.Context, arg1 *store.ExamAttemptConnect, arg2 *store.CommandIdempotency) (*store.ExamAttemptConnectResult, error) {
+func (s *timedExamAttemptParticipationStore) Connect(arg0 context.Context, arg1 *store.ExamAttemptConnect, arg2 *store.CommandIdempotency) (*store.ExamAttemptConnectResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodConnect), func(callCtx context.Context) (*store.ExamAttemptConnectResult, error) {
 		return s.next.Connect(callCtx, arg1, arg2)
 	})
 }
 
-func (s *timedExamAttemptStore) CloseConnection(arg0 context.Context, arg1 *store.ExamAttemptConnectionClose) (*store.ExamAttemptConnectionCloseResult, error) {
+func (s *timedExamAttemptParticipationStore) CloseConnection(arg0 context.Context, arg1 *store.ExamAttemptConnectionClose) (*store.ExamAttemptConnectionCloseResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodCloseConnection), func(callCtx context.Context) (*store.ExamAttemptConnectionCloseResult, error) {
 		return s.next.CloseConnection(callCtx, arg1)
 	})
 }
 
-func (s *timedExamAttemptStore) RenewParticipation(arg0 context.Context, arg1 *store.ExamAttemptParticipationRenewal) (*store.ExamAttemptParticipationRenewalResult, error) {
+func (s *timedExamAttemptParticipationStore) RenewParticipation(arg0 context.Context, arg1 *store.ExamAttemptParticipationRenewal) (*store.ExamAttemptParticipationRenewalResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodRenewParticipation), func(callCtx context.Context) (*store.ExamAttemptParticipationRenewalResult, error) {
 		return s.next.RenewParticipation(callCtx, arg1)
 	})
 }
 
-func (s *timedExamAttemptStore) UpdateSecurity(arg0 context.Context, arg1 *store.ExamAttemptSecurityUpdate) (model.SecurityControlResult, error) {
+func (s *timedExamAttemptParticipationStore) UpdateSecurity(arg0 context.Context, arg1 *store.ExamAttemptSecurityUpdate) (model.SecurityControlResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodUpdateSecurity), func(callCtx context.Context) (model.SecurityControlResult, error) {
 		return s.next.UpdateSecurity(callCtx, arg1)
 	})
 }
 
-func (s *timedExamAttemptStore) ResolveParticipationExpiry(arg0 context.Context, arg1 model.ExamAttemptID, arg2 model.AttemptParticipationID, arg3 int64) (*store.ExamAttemptParticipationExpiryDue, error) {
+func (s *timedExamAttemptParticipationStore) ResolveParticipationExpiry(arg0 context.Context, arg1 model.ExamAttemptID, arg2 model.AttemptParticipationID, arg3 int64) (*store.ExamAttemptParticipationExpiryDue, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodResolveParticipationExpiry), func(callCtx context.Context) (*store.ExamAttemptParticipationExpiryDue, error) {
 		return s.next.ResolveParticipationExpiry(callCtx, arg1, arg2, arg3)
 	})
 }
 
-func (s *timedExamAttemptStore) ListExpiredParticipations(arg0 context.Context, arg1 int) ([]store.ExamAttemptParticipationExpiryDue, error) {
+func (s *timedExamAttemptParticipationStore) ListExpiredParticipations(arg0 context.Context, arg1 int) ([]store.ExamAttemptParticipationExpiryDue, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodListExpiredParticipations), func(callCtx context.Context) ([]store.ExamAttemptParticipationExpiryDue, error) {
 		return s.next.ListExpiredParticipations(callCtx, arg1)
 	})
 }
 
-func (s *timedExamAttemptStore) ExpireParticipation(arg0 context.Context, arg1 *store.ExamAttemptParticipationExpiry) (*store.ExamAttemptParticipationExpiryResult, error) {
+func (s *timedExamAttemptParticipationStore) ExpireParticipation(arg0 context.Context, arg1 *store.ExamAttemptParticipationExpiry) (*store.ExamAttemptParticipationExpiryResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodExpireParticipation), func(callCtx context.Context) (*store.ExamAttemptParticipationExpiryResult, error) {
 		return s.next.ExpireParticipation(callCtx, arg1)
 	})
 }
 
-func (s *timedExamAttemptStore) SuspendAttempt(arg0 context.Context, arg1 *store.ExamAttemptManualSuspension, arg2 *store.CommandIdempotency) (*store.ExamAttemptManualSuspensionResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodSuspendAttempt), func(callCtx context.Context) (*store.ExamAttemptManualSuspensionResult, error) {
-		return s.next.SuspendAttempt(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAttemptStore) ReallowAttempt(arg0 context.Context, arg1 *store.ExamAttemptReallow, arg2 *store.CommandIdempotency) (*store.ExamAttemptReallowResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodReallowAttempt), func(callCtx context.Context) (*store.ExamAttemptReallowResult, error) {
-		return s.next.ReallowAttempt(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAttemptStore) RequestScreenClip(arg0 context.Context, arg1 *store.ExamAttemptScreenClipRequest, arg2 *store.CommandIdempotency) (*store.ExamAttemptScreenClipResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodRequestScreenClip), func(callCtx context.Context) (*store.ExamAttemptScreenClipResult, error) {
-		return s.next.RequestScreenClip(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAttemptStore) ListPendingScreenClips(arg0 context.Context, arg1 store.CandidateAttemptProof) ([]store.ExamAttemptScreenClipView, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodListPendingScreenClips), func(callCtx context.Context) ([]store.ExamAttemptScreenClipView, error) {
-		return s.next.ListPendingScreenClips(callCtx, arg1)
-	})
-}
-
-func (s *timedExamAttemptStore) DeliverScreenClip(arg0 context.Context, arg1 *store.ExamAttemptScreenClipDelivery) (*store.ExamAttemptScreenClipView, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodDeliverScreenClip), func(callCtx context.Context) (*store.ExamAttemptScreenClipView, error) {
-		return s.next.DeliverScreenClip(callCtx, arg1)
-	})
-}
-
-func (s *timedExamAttemptStore) BeginScreenClipUpload(arg0 context.Context, arg1 *store.ExamAttemptScreenClipUploadBegin) (*store.ExamAttemptScreenClipView, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodBeginScreenClipUpload), func(callCtx context.Context) (*store.ExamAttemptScreenClipView, error) {
-		return s.next.BeginScreenClipUpload(callCtx, arg1)
-	})
-}
-
-func (s *timedExamAttemptStore) GetScreenClipUpload(arg0 context.Context, arg1 store.CandidateAttemptProof, arg2 model.ScreenClipID) (*store.ExamAttemptScreenClipUploadStatus, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodGetScreenClipUpload), func(callCtx context.Context) (*store.ExamAttemptScreenClipUploadStatus, error) {
-		return s.next.GetScreenClipUpload(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAttemptStore) RecordScreenClipChunk(arg0 context.Context, arg1 *store.ExamAttemptScreenClipChunk) error {
-	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateExamAttempt, methodRecordScreenClipChunk), func(callCtx context.Context) error {
-		return s.next.RecordScreenClipChunk(callCtx, arg1)
-	})
-}
-
-func (s *timedExamAttemptStore) CompleteScreenClipUpload(arg0 context.Context, arg1 *store.ExamAttemptScreenClipCompletion) (*store.ExamAttemptScreenClipView, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodCompleteScreenClipUpload), func(callCtx context.Context) (*store.ExamAttemptScreenClipView, error) {
-		return s.next.CompleteScreenClipUpload(callCtx, arg1)
-	})
-}
-
-func (s *timedExamAttemptStore) ListAttemptScreenClips(arg0 context.Context, arg1 store.ExamAttemptClips) ([]store.ExamAttemptManagedScreenClip, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodListAttemptScreenClips), func(callCtx context.Context) ([]store.ExamAttemptManagedScreenClip, error) {
-		return s.next.ListAttemptScreenClips(callCtx, arg1)
-	})
-}
-
-func (s *timedExamAttemptStore) GetAttemptScreenClip(arg0 context.Context, arg1 store.ExamAttemptClips, arg2 model.ScreenClipID) (*store.ExamAttemptScreenClipView, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodGetAttemptScreenClip), func(callCtx context.Context) (*store.ExamAttemptScreenClipView, error) {
-		return s.next.GetAttemptScreenClip(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAttemptStore) ResolveAttemptSitting(arg0 context.Context, arg1 model.ExamAttemptID) (*store.ExamAttemptSitting, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodResolveAttemptSitting), func(callCtx context.Context) (*store.ExamAttemptSitting, error) {
-		return s.next.ResolveAttemptSitting(callCtx, arg1)
-	})
-}
-
-func (s *timedExamAttemptStore) ResolveCorrectionAcknowledgementTarget(arg0 context.Context, arg1 store.ExamAttemptCorrectionAcknowledgement) (*store.ExamAttemptCorrectionAcknowledgementTarget, error) {
+func (s *timedExamAttemptParticipationStore) ResolveCorrectionAcknowledgementTarget(arg0 context.Context, arg1 store.ExamAttemptCorrectionAcknowledgement) (*store.ExamAttemptCorrectionAcknowledgementTarget, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodResolveCorrectionAcknowledgementTarget), func(callCtx context.Context) (*store.ExamAttemptCorrectionAcknowledgementTarget, error) {
 		return s.next.ResolveCorrectionAcknowledgementTarget(callCtx, arg1)
 	})
 }
 
-func (s *timedExamAttemptStore) AcknowledgeCorrection(arg0 context.Context, arg1 *store.ExamAttemptCorrectionAcknowledgement, arg2 *store.CommandIdempotency) (*store.ExamAttemptCorrectionAcknowledgementResult, error) {
+func (s *timedExamAttemptParticipationStore) AcknowledgeCorrection(arg0 context.Context, arg1 *store.ExamAttemptCorrectionAcknowledgement, arg2 *store.CommandIdempotency) (*store.ExamAttemptCorrectionAcknowledgementResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodAcknowledgeCorrection), func(callCtx context.Context) (*store.ExamAttemptCorrectionAcknowledgementResult, error) {
 		return s.next.AcknowledgeCorrection(callCtx, arg1, arg2)
 	})
 }
 
-func (s *timedExamAttemptStore) Get(arg0 context.Context, arg1 model.ExamID, arg2 model.ExamAttemptID) (*store.ExamAttemptManagerSnapshot, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodGet), func(callCtx context.Context) (*store.ExamAttemptManagerSnapshot, error) {
-		return s.next.Get(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAttemptStore) List(arg0 context.Context, arg1 store.ExamAttemptManagerListOptions) ([]store.ExamAttemptManagerSnapshot, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodList), func(callCtx context.Context) ([]store.ExamAttemptManagerSnapshot, error) {
-		return s.next.List(callCtx, arg1)
-	})
-}
-
-func (s *timedExamAttemptStore) ListSittingCandidateStatuses(arg0 context.Context, arg1 store.SittingCandidateStatusListOptions) (*store.SittingCandidateStatusPage, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodListSittingCandidateStatuses), func(callCtx context.Context) (*store.SittingCandidateStatusPage, error) {
-		return s.next.ListSittingCandidateStatuses(callCtx, arg1)
-	})
-}
-
-func (s *timedExamAttemptStore) ListSittingCandidateDetails(arg0 context.Context, arg1 store.SittingCandidateDetailOptions) ([]store.SittingCandidateDetail, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodListSittingCandidateDetails), func(callCtx context.Context) ([]store.SittingCandidateDetail, error) {
-		return s.next.ListSittingCandidateDetails(callCtx, arg1)
-	})
-}
-
-func (s *timedExamAttemptStore) ListManagerEnds(arg0 context.Context, arg1 model.ExamSittingID, arg2 []model.ExamAttemptID) ([]store.ExamAttemptManagerEnd, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodListManagerEnds), func(callCtx context.Context) ([]store.ExamAttemptManagerEnd, error) {
-		return s.next.ListManagerEnds(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAttemptStore) ListSessionRevocationInvalidationTargets(arg0 context.Context, arg1 model.UserID, arg2 []model.SessionID) ([]store.ExamAttemptInvalidationTarget, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodListSessionRevocationInvalidationTargets), func(callCtx context.Context) ([]store.ExamAttemptInvalidationTarget, error) {
-		return s.next.ListSessionRevocationInvalidationTargets(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedExamAttemptStore) ListCandidateActivity(arg0 context.Context, arg1 store.CandidateExamActivityListOptions) (*store.CandidateExamActivityPage, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodListCandidateActivity), func(callCtx context.Context) (*store.CandidateExamActivityPage, error) {
-		return s.next.ListCandidateActivity(callCtx, arg1)
-	})
-}
-
-func (s *timedExamAttemptStore) GetCandidatePresentation(arg0 context.Context, arg1 store.CandidateAttemptProof) (*store.CandidateExamPresentation, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodGetCandidatePresentation), func(callCtx context.Context) (*store.CandidateExamPresentation, error) {
-		return s.next.GetCandidatePresentation(callCtx, arg1)
-	})
-}
-
-func (s *timedExamAttemptStore) ResolveCandidateAccess(arg0 context.Context, arg1 store.CandidateAttemptProof) (*store.CandidateAttemptAccessTarget, error) {
+func (s *timedExamAttemptParticipationStore) ResolveCandidateAccess(arg0 context.Context, arg1 store.CandidateAttemptProof) (*store.CandidateAttemptAccessTarget, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodResolveCandidateAccess), func(callCtx context.Context) (*store.CandidateAttemptAccessTarget, error) {
 		return s.next.ResolveCandidateAccess(callCtx, arg1)
 	})
 }
 
-func (s *timedExamAttemptStore) ResolveCandidateResource(arg0 context.Context, arg1 store.CandidateAttemptProof, arg2 model.ExamResourceID) (*store.CandidateResourceContent, error) {
+func (s *timedExamAttemptSupervisionStore) SuspendAttempt(arg0 context.Context, arg1 *store.ExamAttemptManualSuspension, arg2 *store.CommandIdempotency) (*store.ExamAttemptManualSuspensionResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodSuspendAttempt), func(callCtx context.Context) (*store.ExamAttemptManualSuspensionResult, error) {
+		return s.next.SuspendAttempt(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedExamAttemptSupervisionStore) ReallowAttempt(arg0 context.Context, arg1 *store.ExamAttemptReallow, arg2 *store.CommandIdempotency) (*store.ExamAttemptReallowResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodReallowAttempt), func(callCtx context.Context) (*store.ExamAttemptReallowResult, error) {
+		return s.next.ReallowAttempt(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedExamAttemptScreenClipStore) RequestScreenClip(arg0 context.Context, arg1 *store.ExamAttemptScreenClipRequest, arg2 *store.CommandIdempotency) (*store.ExamAttemptScreenClipResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodRequestScreenClip), func(callCtx context.Context) (*store.ExamAttemptScreenClipResult, error) {
+		return s.next.RequestScreenClip(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedExamAttemptScreenClipStore) ListPendingScreenClips(arg0 context.Context, arg1 store.CandidateAttemptProof) ([]store.ExamAttemptScreenClipView, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodListPendingScreenClips), func(callCtx context.Context) ([]store.ExamAttemptScreenClipView, error) {
+		return s.next.ListPendingScreenClips(callCtx, arg1)
+	})
+}
+
+func (s *timedExamAttemptScreenClipStore) DeliverScreenClip(arg0 context.Context, arg1 *store.ExamAttemptScreenClipDelivery) (*store.ExamAttemptScreenClipView, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodDeliverScreenClip), func(callCtx context.Context) (*store.ExamAttemptScreenClipView, error) {
+		return s.next.DeliverScreenClip(callCtx, arg1)
+	})
+}
+
+func (s *timedExamAttemptScreenClipStore) BeginScreenClipUpload(arg0 context.Context, arg1 *store.ExamAttemptScreenClipUploadBegin) (*store.ExamAttemptScreenClipView, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodBeginScreenClipUpload), func(callCtx context.Context) (*store.ExamAttemptScreenClipView, error) {
+		return s.next.BeginScreenClipUpload(callCtx, arg1)
+	})
+}
+
+func (s *timedExamAttemptScreenClipStore) GetScreenClipUpload(arg0 context.Context, arg1 store.CandidateAttemptProof, arg2 model.ScreenClipID) (*store.ExamAttemptScreenClipUploadStatus, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodGetScreenClipUpload), func(callCtx context.Context) (*store.ExamAttemptScreenClipUploadStatus, error) {
+		return s.next.GetScreenClipUpload(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedExamAttemptScreenClipStore) RecordScreenClipChunk(arg0 context.Context, arg1 *store.ExamAttemptScreenClipChunk) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateExamAttempt, methodRecordScreenClipChunk), func(callCtx context.Context) error {
+		return s.next.RecordScreenClipChunk(callCtx, arg1)
+	})
+}
+
+func (s *timedExamAttemptScreenClipStore) CompleteScreenClipUpload(arg0 context.Context, arg1 *store.ExamAttemptScreenClipCompletion) (*store.ExamAttemptScreenClipView, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodCompleteScreenClipUpload), func(callCtx context.Context) (*store.ExamAttemptScreenClipView, error) {
+		return s.next.CompleteScreenClipUpload(callCtx, arg1)
+	})
+}
+
+func (s *timedExamAttemptScreenClipStore) ListAttemptScreenClips(arg0 context.Context, arg1 store.ExamAttemptClips) ([]store.ExamAttemptManagedScreenClip, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodListAttemptScreenClips), func(callCtx context.Context) ([]store.ExamAttemptManagedScreenClip, error) {
+		return s.next.ListAttemptScreenClips(callCtx, arg1)
+	})
+}
+
+func (s *timedExamAttemptScreenClipStore) GetAttemptScreenClip(arg0 context.Context, arg1 store.ExamAttemptClips, arg2 model.ScreenClipID) (*store.ExamAttemptScreenClipView, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodGetAttemptScreenClip), func(callCtx context.Context) (*store.ExamAttemptScreenClipView, error) {
+		return s.next.GetAttemptScreenClip(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedExamAttemptScreenClipStore) ResolveAttemptSitting(arg0 context.Context, arg1 model.ExamAttemptID) (*store.ExamAttemptSitting, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodResolveAttemptSitting), func(callCtx context.Context) (*store.ExamAttemptSitting, error) {
+		return s.next.ResolveAttemptSitting(callCtx, arg1)
+	})
+}
+
+func (s *timedExamAttemptViewStore) ListCandidateStarterWorkspace(arg0 context.Context, arg1 store.CandidateAttemptProof, arg2 int) ([]store.CandidateStarterWorkspaceFile, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodListCandidateStarterWorkspace), func(callCtx context.Context) ([]store.CandidateStarterWorkspaceFile, error) {
+		return s.next.ListCandidateStarterWorkspace(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedExamAttemptViewStore) Get(arg0 context.Context, arg1 model.ExamID, arg2 model.ExamAttemptID) (*store.ExamAttemptManagerSnapshot, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodGet), func(callCtx context.Context) (*store.ExamAttemptManagerSnapshot, error) {
+		return s.next.Get(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedExamAttemptViewStore) List(arg0 context.Context, arg1 store.ExamAttemptManagerListOptions) ([]store.ExamAttemptManagerSnapshot, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodList), func(callCtx context.Context) ([]store.ExamAttemptManagerSnapshot, error) {
+		return s.next.List(callCtx, arg1)
+	})
+}
+
+func (s *timedExamAttemptViewStore) ListSittingCandidateStatuses(arg0 context.Context, arg1 store.SittingCandidateStatusListOptions) (*store.SittingCandidateStatusPage, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodListSittingCandidateStatuses), func(callCtx context.Context) (*store.SittingCandidateStatusPage, error) {
+		return s.next.ListSittingCandidateStatuses(callCtx, arg1)
+	})
+}
+
+func (s *timedExamAttemptViewStore) ListSittingCandidateDetails(arg0 context.Context, arg1 store.SittingCandidateDetailOptions) ([]store.SittingCandidateDetail, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodListSittingCandidateDetails), func(callCtx context.Context) ([]store.SittingCandidateDetail, error) {
+		return s.next.ListSittingCandidateDetails(callCtx, arg1)
+	})
+}
+
+func (s *timedExamAttemptViewStore) ListManagerEnds(arg0 context.Context, arg1 model.ExamSittingID, arg2 []model.ExamAttemptID) ([]store.ExamAttemptManagerEnd, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodListManagerEnds), func(callCtx context.Context) ([]store.ExamAttemptManagerEnd, error) {
+		return s.next.ListManagerEnds(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedExamAttemptViewStore) ListCandidateActivity(arg0 context.Context, arg1 store.CandidateExamActivityListOptions) (*store.CandidateExamActivityPage, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodListCandidateActivity), func(callCtx context.Context) (*store.CandidateExamActivityPage, error) {
+		return s.next.ListCandidateActivity(callCtx, arg1)
+	})
+}
+
+func (s *timedExamAttemptViewStore) GetCandidatePresentation(arg0 context.Context, arg1 store.CandidateAttemptProof) (*store.CandidateExamPresentation, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodGetCandidatePresentation), func(callCtx context.Context) (*store.CandidateExamPresentation, error) {
+		return s.next.GetCandidatePresentation(callCtx, arg1)
+	})
+}
+
+func (s *timedExamAttemptViewStore) ResolveCandidateResource(arg0 context.Context, arg1 store.CandidateAttemptProof, arg2 model.ExamResourceID) (*store.CandidateResourceContent, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodResolveCandidateResource), func(callCtx context.Context) (*store.CandidateResourceContent, error) {
 		return s.next.ResolveCandidateResource(callCtx, arg1, arg2)
 	})
@@ -2745,24 +2772,6 @@ func (s *timedExamIntegrityReviewStore) ListSubmissions(arg0 context.Context, ar
 func (s *timedExamIntegrityReviewStore) ResolveLiveEvidence(arg0 context.Context, arg1 model.ExamAttemptID) (*store.LiveEvidenceScope, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamIntegrityReview, methodResolveLiveEvidence), func(callCtx context.Context) (*store.LiveEvidenceScope, error) {
 		return s.next.ResolveLiveEvidence(callCtx, arg1)
-	})
-}
-
-func (s *timedExamIntegrityReviewStore) ListLiveFlags(arg0 context.Context, arg1 store.LiveFlagListOptions) (*store.ExamIntegrityFlagPage, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamIntegrityReview, methodListLiveFlags), func(callCtx context.Context) (*store.ExamIntegrityFlagPage, error) {
-		return s.next.ListLiveFlags(callCtx, arg1)
-	})
-}
-
-func (s *timedExamIntegrityReviewStore) ListLiveEvidence(arg0 context.Context, arg1 store.LiveEvidenceListOptions) (*store.ExamIntegrityEvidencePage, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamIntegrityReview, methodListLiveEvidence), func(callCtx context.Context) (*store.ExamIntegrityEvidencePage, error) {
-		return s.next.ListLiveEvidence(callCtx, arg1)
-	})
-}
-
-func (s *timedExamIntegrityReviewStore) ListLiveNativeConditions(arg0 context.Context, arg1 store.LiveNativeConditionListOptions) (*store.NativeConditionPage, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamIntegrityReview, methodListLiveNativeConditions), func(callCtx context.Context) (*store.NativeConditionPage, error) {
-		return s.next.ListLiveNativeConditions(callCtx, arg1)
 	})
 }
 
@@ -5194,7 +5203,10 @@ var (
 	_ store.ExamAuthoringStore              = (*timedExamAuthoringStore)(nil)
 	_ store.ExamRevisionStore               = (*timedExamRevisionStore)(nil)
 	_ store.ExamSittingStore                = (*timedExamSittingStore)(nil)
-	_ store.ExamAttemptStore                = (*timedExamAttemptStore)(nil)
+	_ store.ExamAttemptParticipationStore   = (*timedExamAttemptParticipationStore)(nil)
+	_ store.ExamAttemptSupervisionStore     = (*timedExamAttemptSupervisionStore)(nil)
+	_ store.ExamAttemptScreenClipStore      = (*timedExamAttemptScreenClipStore)(nil)
+	_ store.ExamAttemptViewStore            = (*timedExamAttemptViewStore)(nil)
 	_ store.ExamFocusLossStore              = (*timedExamFocusLossStore)(nil)
 	_ store.SecurityPreflightStore          = (*timedSecurityPreflightStore)(nil)
 	_ store.NativeDeliveryStore             = (*timedNativeDeliveryStore)(nil)

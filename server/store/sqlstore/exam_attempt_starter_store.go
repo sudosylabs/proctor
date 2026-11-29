@@ -16,7 +16,7 @@ import (
 
 // ListCandidateStarterWorkspace is only for comparison with already-admitted
 // starter code; it never reads a later draft or another attempt's bytes.
-func (s *SQLExamAttemptStore) ListCandidateStarterWorkspace(ctx context.Context,
+func (s *SQLExamAttemptViewStore) ListCandidateStarterWorkspace(ctx context.Context,
 	access store.CandidateAttemptProof, limit int) ([]store.CandidateStarterWorkspaceFile, error) {
 	if limit < 1 || limit > 128 {
 		return nil, store.NewErrInvalidInput("exam_attempt", "starter_limit", nil)

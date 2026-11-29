@@ -47,7 +47,7 @@ type rootStub struct {
 	institution          store.InstitutionStore
 	examAuthoring        store.ExamAuthoringStore
 	examSitting          store.ExamSittingStore
-	examAttempt          store.ExamAttemptStore
+	examAttempt          *examAttemptRetryStub
 	examFocusLoss        store.ExamFocusLossStore
 	examAttemptWorkspace store.ExamAttemptWorkspaceStore
 	personalAccessToken  store.PersonalAccessTokenStore
@@ -65,7 +65,10 @@ func (s *rootStub) ExamAuthoring() store.ExamAuthoringStore {
 	return s.examAuthoring
 }
 func (s *rootStub) ExamSitting() store.ExamSittingStore { return s.examSitting }
-func (s *rootStub) ExamAttempt() store.ExamAttemptStore { return s.examAttempt }
+func (s *rootStub) ExamAttemptParticipation() store.ExamAttemptParticipationStore {
+	return s.examAttempt
+}
+func (s *rootStub) ExamAttemptSupervision() store.ExamAttemptSupervisionStore { return s.examAttempt }
 func (s *rootStub) ExamFocusLoss() store.ExamFocusLossStore {
 	return s.examFocusLoss
 }
@@ -175,7 +178,8 @@ type examSittingUnsafeMutationStub struct {
 }
 
 type examAttemptRetryStub struct {
-	store.ExamAttemptStore
+	store.ExamAttemptParticipationStore
+	store.ExamAttemptSupervisionStore
 	connectAttempts       int
 	renewAttempts         int
 	resolveExpiryAttempts int
@@ -376,9 +380,9 @@ func TestRetryOnlyRetriesExamAttemptMutationWithDurableCommandOutcome(t *testing
 	}, nil)
 	require.NoError(t, err)
 	command := &store.CommandIdempotency{UserID: model.NewUserID()}
-	_, got := layer.ExamAttempt().Connect(context.Background(), &store.ExamAttemptConnect{}, command)
+	_, got := layer.ExamAttemptParticipation().Connect(context.Background(), &store.ExamAttemptConnect{}, command)
 	require.Equal(t, transientErr, got)
-	_, got = layer.ExamAttempt().CloseConnection(context.Background(), &store.ExamAttemptConnectionClose{})
+	_, got = layer.ExamAttemptParticipation().CloseConnection(context.Background(), &store.ExamAttemptConnectionClose{})
 	require.Equal(t, transientErr, got)
 	require.Equal(t, 3, stub.connectAttempts, "Exam Attempt mutation attempts = connect")
 	require.Equal(t, 1, stub.closeAttempts, "Exam Attempt mutation attempts = connect")
@@ -411,17 +415,17 @@ func TestRetryExamAttemptRenewalExpiryAndReallowUseTheirDurableFences(t *testing
 	}, nil)
 	require.NoError(t, err)
 	ctx := context.Background()
-	_, _ = layer.ExamAttempt().RenewParticipation(ctx, &store.ExamAttemptParticipationRenewal{DesktopCompatibilityPolicyRevision: 1})
-	_, _ = layer.ExamAttempt().ResolveParticipationExpiry(ctx, model.NewExamAttemptID(), model.NewAttemptParticipationID(), 1)
-	_, _ = layer.ExamAttempt().ListExpiredParticipations(ctx, 10)
-	_, _ = layer.ExamAttempt().ExpireParticipation(ctx, &store.ExamAttemptParticipationExpiry{})
-	_, _ = layer.ExamAttempt().ReallowAttempt(ctx, &store.ExamAttemptReallow{}, &store.CommandIdempotency{})
+	_, _ = layer.ExamAttemptParticipation().RenewParticipation(ctx, &store.ExamAttemptParticipationRenewal{DesktopCompatibilityPolicyRevision: 1})
+	_, _ = layer.ExamAttemptParticipation().ResolveParticipationExpiry(ctx, model.NewExamAttemptID(), model.NewAttemptParticipationID(), 1)
+	_, _ = layer.ExamAttemptParticipation().ListExpiredParticipations(ctx, 10)
+	_, _ = layer.ExamAttemptParticipation().ExpireParticipation(ctx, &store.ExamAttemptParticipationExpiry{})
+	_, _ = layer.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{}, &store.CommandIdempotency{})
 	require.Equal(t, 3, stub.renewAttempts, "attempts renew/resolve/list/expire/reallow")
 	require.Equal(t, 3, stub.resolveExpiryAttempts, "attempts renew/resolve/list/expire/reallow")
 	require.Equal(t, 3, stub.listExpiryAttempts, "attempts renew/resolve/list/expire/reallow")
 	require.Equal(t, 1, stub.expireAttempts, "attempts renew/resolve/list/expire/reallow")
 	require.Equal(t, 3, stub.reallowAttempts, "attempts renew/resolve/list/expire/reallow")
-	_, _ = layer.ExamAttempt().ReallowAttempt(ctx, &store.ExamAttemptReallow{}, nil)
+	_, _ = layer.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{}, nil)
 	require.Equal(t, 4, stub.reallowAttempts, "ReallowAttempt() attempts without command")
 }
 

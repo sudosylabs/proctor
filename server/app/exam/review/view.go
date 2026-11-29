@@ -84,7 +84,9 @@ func (s *Service) ListExamIntegrityFlags(
 		return nil, err
 	}
 
-	page, err := s.reviews.ListFlags(ctx, store.ExamIntegrityFlagListOptions(query))
+	page, err := s.reviews.ListFlags(ctx, store.ExamIntegrityFlagListOptions{
+		Scope: store.EvidenceScope{SubmissionID: query.SubmissionID}, AfterFlagID: query.AfterFlagID, Limit: query.Limit,
+	})
 	if err != nil {
 		return nil, storeErrors.Translate(err)
 	}
@@ -126,7 +128,9 @@ func (s *Service) ListExamIntegrityEvidence(
 		return nil, err
 	}
 
-	page, err := s.reviews.ListEvidence(ctx, store.ExamIntegrityEvidenceListOptions(query))
+	page, err := s.reviews.ListEvidence(ctx, store.ExamIntegrityEvidenceListOptions{
+		Scope: store.EvidenceScope{SubmissionID: query.SubmissionID}, FlagID: query.FlagID, AfterEvidenceID: query.AfterEvidenceID, Limit: query.Limit,
+	})
 	if err != nil {
 		return nil, storeErrors.Translate(err)
 	}

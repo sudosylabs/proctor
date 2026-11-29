@@ -95,7 +95,7 @@ func newAttemptFixture(t testing.TB) *attemptFixture {
 		EnterControl: views.EnterDeliveryControl,
 	})
 	f.participations, err = participation.New(participation.Dependencies{
-		Attempts: f.store, Sittings: sittings, SittingAccess: managers, Auditor: f.control.Auditor,
+		Attempts: f.store, Supervision: f.store, AttemptViews: f.store, Sittings: sittings, SittingAccess: managers, Auditor: f.control.Auditor,
 		Publisher: publisher, Security: publisher, Bindings: publisher, DesktopBuilds: builds,
 		EvidenceHints: hints, Now: now, EnterLiveControl: views.EnterLiveControl,
 		NewAttempt: model.NewExamAttemptID, NewWorkspace: model.NewExamAttemptWorkspaceID,
@@ -104,7 +104,7 @@ func newAttemptFixture(t testing.TB) *attemptFixture {
 	})
 	require.NoError(t, err)
 	f.integrity = integrity.New(integrity.Dependencies{
-		Effects: integrityEffects, Attempts: f.store, Sittings: sittings, FocusLoss: attemptFocusLoss{s: f.store},
+		Effects: integrityEffects, AttemptViews: f.store, Participation: f.store, ScreenClips: f.store, Sittings: sittings, FocusLoss: attemptFocusLoss{s: f.store},
 		BrowserDelivery: browser, DeliveryBudget: budget,
 		Auditor: f.control.Auditor.MutationAudit(), Publisher: publisher, Now: now,
 		NewEvidence: model.NewIntegrityEvidenceID, NewFlag: model.NewIntegrityFlagID, NewSuspension: model.NewAttemptSuspensionID,
@@ -142,7 +142,10 @@ func (f *attemptFixture) admit(runtime *testClient, generation int64) *examAttem
 // attemptStore is the Exam Attempt Store. Connect admits once per
 // idempotency key, so an exact replay finds the first admission again.
 type attemptStore struct {
-	store.ExamAttemptStore
+	store.ExamAttemptParticipationStore
+	store.ExamAttemptSupervisionStore
+	store.ExamAttemptScreenClipStore
+	store.ExamAttemptViewStore
 	f *attemptFixture
 
 	mu sync.Mutex

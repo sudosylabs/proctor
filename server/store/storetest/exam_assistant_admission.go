@@ -67,12 +67,12 @@ func testAssistantAdmissionStore(t *testing.T, ss store.Store, level model.Assis
 		AuditAt: model.NowUTC()}
 	prepareExamAttemptConnect(t, ctx, ss, connect)
 	command := examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "assistant-admission", "assistant-admission")
-	result, err := ss.ExamAttempt().Connect(ctx, connect, command)
+	result, err := ss.ExamAttemptParticipation().Connect(ctx, connect, command)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	verify(t, connect.AttemptID, policy)
 	connect.AuditEventID = saveExamAttemptAudit(t, ctx, ss, fixture).ID
-	_, err = ss.ExamAttempt().Connect(ctx, connect, command)
+	_, err = ss.ExamAttemptParticipation().Connect(ctx, connect, command)
 	require.NoError(t, err)
 	verify(t, connect.AttemptID, policy)
 	// The attempt keeps its admitted allowances after the draft switches off.

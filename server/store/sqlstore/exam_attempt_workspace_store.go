@@ -23,13 +23,13 @@ import (
 // candidate workspace state and attempt-owned staged content metadata.
 type SQLExamAttemptWorkspaceStore struct {
 	*SQLStore
-	attempts *SQLExamAttemptStore
+	attempts *SQLExamAttemptViewStore
 }
 
 // NewSQLExamAttemptWorkspaceStore constructs the adapter for registration by
 // the root SQL Store. It performs no I/O and owns no lifecycle.
 func NewSQLExamAttemptWorkspaceStore(sqlStore *SQLStore) store.ExamAttemptWorkspaceStore {
-	return &SQLExamAttemptWorkspaceStore{SQLStore: sqlStore, attempts: &SQLExamAttemptStore{SQLStore: sqlStore}}
+	return &SQLExamAttemptWorkspaceStore{SQLStore: sqlStore, attempts: &SQLExamAttemptViewStore{SQLStore: sqlStore}}
 }
 
 func (s *SQLExamAttemptWorkspaceStore) List(

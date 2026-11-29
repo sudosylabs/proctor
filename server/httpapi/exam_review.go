@@ -1307,7 +1307,7 @@ func (h examIntegrityReviewHandlers) listNativeConditions(request route.Request)
 		return route.Result{}, err
 	}
 
-	query := store.NativeConditionListOptions{SubmissionID: submissionID, Limit: 50}
+	query := review.ListNativeConditionsQuery{SubmissionID: submissionID, Limit: 50}
 	if err = applyReviewPageQuery(
 		request,
 		"native_condition",

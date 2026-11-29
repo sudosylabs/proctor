@@ -190,11 +190,19 @@ func (f *reviewStoreFake) Resolve(_ context.Context, id model.SubmissionID) (*st
 func (f *reviewStoreFake) Get(context.Context, model.SubmissionID) (*store.ExamSubmissionReviewSnapshot, error) {
 	return nil, errors.New("unused")
 }
-func (f *reviewStoreFake) ListFlags(context.Context, store.ExamIntegrityFlagListOptions) (*store.ExamIntegrityFlagPage, error) {
-	return nil, errors.New("unused")
+func (f *reviewStoreFake) ListFlags(_ context.Context, options store.ExamIntegrityFlagListOptions) (*store.ExamIntegrityFlagPage, error) {
+	if options.Scope.AttemptID.IsZero() {
+		return nil, errors.New("unused")
+	}
+	f.liveReads++
+	return &store.ExamIntegrityFlagPage{Items: []store.ExamIntegrityFlagSummary{}}, nil
 }
-func (f *reviewStoreFake) ListEvidence(context.Context, store.ExamIntegrityEvidenceListOptions) (*store.ExamIntegrityEvidencePage, error) {
-	return nil, errors.New("unused")
+func (f *reviewStoreFake) ListEvidence(_ context.Context, options store.ExamIntegrityEvidenceListOptions) (*store.ExamIntegrityEvidencePage, error) {
+	if options.Scope.AttemptID.IsZero() {
+		return nil, errors.New("unused")
+	}
+	f.liveReads++
+	return &store.ExamIntegrityEvidencePage{Items: []model.IntegrityEvidence{}}, nil
 }
 func (f *reviewStoreFake) ListDiscrepancies(context.Context, store.ExamIntegrityDiscrepancyListOptions) (*store.ExamIntegrityDiscrepancyPage, error) {
 	return nil, errors.New("unused")
@@ -243,18 +251,6 @@ func (f *reviewStoreFake) ResolveLiveEvidence(_ context.Context, attemptID model
 	}
 	return &store.LiveEvidenceScope{AttemptID: attemptID, ExamID: f.f.examID, SittingID: f.f.sittingID,
 		CandidateUserID: f.f.candidateID, AsOf: f.f.at}, nil
-}
-func (f *reviewStoreFake) ListLiveFlags(_ context.Context, options store.LiveFlagListOptions) (*store.ExamIntegrityFlagPage, error) {
-	f.liveReads++
-	return &store.ExamIntegrityFlagPage{Items: []store.ExamIntegrityFlagSummary{}}, nil
-}
-func (f *reviewStoreFake) ListLiveEvidence(context.Context, store.LiveEvidenceListOptions) (*store.ExamIntegrityEvidencePage, error) {
-	f.liveReads++
-	return &store.ExamIntegrityEvidencePage{Items: []model.IntegrityEvidence{}}, nil
-}
-func (f *reviewStoreFake) ListLiveNativeConditions(context.Context, store.LiveNativeConditionListOptions) (*store.NativeConditionPage, error) {
-	f.liveReads++
-	return &store.NativeConditionPage{Items: []model.NativeConditionEvidence{}}, nil
 }
 func (f *reviewStoreFake) ListLiveTimeline(context.Context, store.LiveTimelineListOptions) (*store.LiveTimelinePage, error) {
 	f.liveReads++
@@ -470,7 +466,10 @@ func reviewCalls(
 	}
 }
 
-func (f *reviewStoreFake) ListNativeConditions(context.Context, store.NativeConditionListOptions) (*store.NativeConditionPage, error) {
+func (f *reviewStoreFake) ListNativeConditions(_ context.Context, options store.NativeConditionListOptions) (*store.NativeConditionPage, error) {
+	if !options.Scope.AttemptID.IsZero() {
+		f.liveReads++
+	}
 	return &store.NativeConditionPage{Items: []model.NativeConditionEvidence{}}, nil
 }
 

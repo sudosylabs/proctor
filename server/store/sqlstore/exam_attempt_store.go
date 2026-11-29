@@ -19,14 +19,17 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// SQLExamAttemptStore is the PostgreSQL store.ExamAttemptStore, which owns
-// attempt admission, participation leases, suspension and re-allow, correction
-// acknowledgement, and the manager and candidate projections of the attempt.
-type SQLExamAttemptStore struct{ *SQLStore }
+// SQLExamAttemptParticipationStore implements store.ExamAttemptParticipationStore on PostgreSQL.
+type SQLExamAttemptParticipationStore struct{ *SQLStore }
 
-func newSQLExamAttemptStore(sqlStore *SQLStore) store.ExamAttemptStore {
-	return &SQLExamAttemptStore{SQLStore: sqlStore}
-}
+// SQLExamAttemptSupervisionStore implements store.ExamAttemptSupervisionStore on PostgreSQL.
+type SQLExamAttemptSupervisionStore struct{ *SQLStore }
+
+// SQLExamAttemptScreenClipStore implements store.ExamAttemptScreenClipStore on PostgreSQL.
+type SQLExamAttemptScreenClipStore struct{ *SQLStore }
+
+// SQLExamAttemptViewStore implements store.ExamAttemptViewStore on PostgreSQL.
+type SQLExamAttemptViewStore struct{ *SQLStore }
 
 type examAttemptManagerRow struct {
 	AttemptID                 string         `db:"attempt_id"`
@@ -113,7 +116,7 @@ const examAttemptManagerSelect = `SELECT a.id AS attempt_id, ` + attemptIdentity
 
 // Get returns the exam manager's snapshot of the attempt within examID, or a
 // not-found error.
-func (s *SQLExamAttemptStore) Get(
+func (s *SQLExamAttemptViewStore) Get(
 	ctx context.Context,
 	examID model.ExamID,
 	attemptID model.ExamAttemptID,
@@ -134,7 +137,7 @@ func (s *SQLExamAttemptStore) Get(
 // List returns one page of the sitting's Attempts for an exam manager, newest
 // first, excluding ExcludeCandidateUserID and optionally filtered by state.
 // Limit is 1..201 and the Before cursor fields must be set together.
-func (s *SQLExamAttemptStore) List(
+func (s *SQLExamAttemptViewStore) List(
 	ctx context.Context,
 	options store.ExamAttemptManagerListOptions,
 ) ([]store.ExamAttemptManagerSnapshot, error) {
@@ -341,7 +344,7 @@ func (row examAttemptManagerRow) snapshot() (*store.ExamAttemptManagerSnapshot, 
 // GetCandidatePresentation returns the sealed exam content, policies, capacity
 // limits, and frozen attempt configuration the candidate sees for the live
 // attempt named by access.
-func (s *SQLExamAttemptStore) GetCandidatePresentation(
+func (s *SQLExamAttemptViewStore) GetCandidatePresentation(
 	ctx context.Context,
 	access store.CandidateAttemptProof,
 ) (*store.CandidateExamPresentation, error) {
@@ -506,7 +509,7 @@ func (s *SQLExamAttemptStore) GetCandidatePresentation(
 	})
 }
 
-func (s *SQLExamAttemptStore) listCandidateWorkspace(
+func (s *SQLExamAttemptViewStore) listCandidateWorkspace(
 	ctx context.Context,
 	options store.CandidateWorkspaceListOptions,
 ) (*store.CandidateAttemptWorkspacePage, error) {
@@ -604,7 +607,7 @@ func listCandidateWorkspaceSnapshot(
 // ResolveCandidateAccess verifies the candidate's live attempt access under
 // the same locked checks as the presentation read and returns what it
 // resolves to.
-func (s *SQLExamAttemptStore) ResolveCandidateAccess(
+func (s *SQLExamAttemptParticipationStore) ResolveCandidateAccess(
 	ctx context.Context,
 	access store.CandidateAttemptProof,
 ) (*store.CandidateAttemptAccessTarget, error) {
@@ -647,7 +650,7 @@ func (s *SQLExamAttemptStore) ResolveCandidateAccess(
 // ResolveCandidateResource returns the metadata and stored file rendition of an
 // exam resource in the candidate's admitted exam revision, or a not-found
 // error.
-func (s *SQLExamAttemptStore) ResolveCandidateResource(
+func (s *SQLExamAttemptViewStore) ResolveCandidateResource(
 	ctx context.Context,
 	access store.CandidateAttemptProof,
 	resourceID model.ExamResourceID,
@@ -773,7 +776,10 @@ func resolveCandidateWorkspaceFile(
 	}, nil
 }
 
-var _ store.ExamAttemptStore = (*SQLExamAttemptStore)(nil)
+var _ store.ExamAttemptParticipationStore = (*SQLExamAttemptParticipationStore)(nil)
+var _ store.ExamAttemptSupervisionStore = (*SQLExamAttemptSupervisionStore)(nil)
+var _ store.ExamAttemptScreenClipStore = (*SQLExamAttemptScreenClipStore)(nil)
+var _ store.ExamAttemptViewStore = (*SQLExamAttemptViewStore)(nil)
 
 func boundedParticipationLease(now, end time.Time) time.Time {
 	deadline := now.Add(model.AttemptParticipationInitialLease)

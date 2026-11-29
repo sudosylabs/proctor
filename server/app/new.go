@@ -258,9 +258,9 @@ func newSharedMechanics(deps Dependencies) (sharedMechanics, error) {
 		return sharedMechanics{}, err
 	}
 
-	examAttempts := deps.Store.ExamAttempt()
-	if examAttempts == nil {
-		return sharedMechanics{}, errors.New("realtime publication requires the Exam Attempt store")
+	examSittings := deps.Store.ExamSitting()
+	if examSittings == nil {
+		return sharedMechanics{}, errors.New("realtime publication requires the Exam Sitting store")
 	}
 
 	publication, err := realtime.New(realtime.Dependencies{
@@ -276,7 +276,7 @@ func newSharedMechanics(deps Dependencies) (sharedMechanics, error) {
 		return sharedMechanics{}, err
 	}
 	securityChanges := identity.NewSecurityChanges(
-		security.NewEffects(delivery), publication, attempt.NewAccessChangeObserver(examAttempts, examChanges),
+		security.NewEffects(delivery), publication, attempt.NewAccessChangeObserver(examSittings, examChanges),
 	)
 
 	audit, err := access.NewAuditor(access.AuditorDependencies{

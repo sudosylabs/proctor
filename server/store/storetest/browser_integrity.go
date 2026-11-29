@@ -90,13 +90,13 @@ func TestBrowserIntegrityStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	reviews := ss.ExamIntegrityReview()
 	sub := sealed.Receipt.SubmissionID
-	flags, err := reviews.ListFlags(ctx, store.ExamIntegrityFlagListOptions{SubmissionID: sub, Limit: 200})
+	flags, err := reviews.ListFlags(ctx, store.ExamIntegrityFlagListOptions{Scope: store.EvidenceScope{SubmissionID: sub}, Limit: 200})
 	require.NoError(t, err)
 	require.Len(t, flags.Items, 1)
 	require.NotNil(t, flags.Items[0].Browser)
 	require.Equal(t, 100, flags.Items[0].EvidenceCount)
 	require.Equal(t, int64(1), flags.Items[0].OverflowCount)
-	details, err := reviews.ListEvidence(ctx, store.ExamIntegrityEvidenceListOptions{SubmissionID: sub, FlagID: flags.Items[0].Flag.ID, Limit: 100})
+	details, err := reviews.ListEvidence(ctx, store.ExamIntegrityEvidenceListOptions{Scope: store.EvidenceScope{SubmissionID: sub}, FlagID: flags.Items[0].Flag.ID, Limit: 100})
 	require.NoError(t, err)
 	require.Len(t, details.Items, 100, "bounded independent evidence copies unavailable")
 	require.NotNil(t, details.Items[0].Browser, "bounded independent evidence copies unavailable")
@@ -188,7 +188,7 @@ func TestBrowserIntegrityStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.Equal(t, budget.BrowserEvidenceBytes, finalBudget.BrowserEvidenceBytes, "overflow or replay copied more details")
 	require.Equal(t, int64(100), finalBudget.BrowserEvidenceRecords, "overflow or replay copied more details")
-	flags, err = reviews.ListFlags(ctx, store.ExamIntegrityFlagListOptions{SubmissionID: sub, Limit: 200})
+	flags, err = reviews.ListFlags(ctx, store.ExamIntegrityFlagListOptions{Scope: store.EvidenceScope{SubmissionID: sub}, Limit: 200})
 	require.NoError(t, err)
 	require.Equal(t, int64(2), flags.Items[0].OverflowCount, "overflow counted rejected bytes or replay")
 }
@@ -229,7 +229,7 @@ func TestBrowserIntegrityGroupCapacity(t *testing.T, ss store.Store) {
 	prepareParticipationSecurityControl(t, ctx, ss, renewal)
 	renew := func() {
 		renewal.Sequence++
-		_, err := ss.ExamAttempt().RenewParticipation(ctx, renewal)
+		_, err := ss.ExamAttemptParticipation().RenewParticipation(ctx, renewal)
 		require.NoError(t, err)
 	}
 	var predecessor model.BrowserSourceSessionID
@@ -386,7 +386,7 @@ func TestBrowserIntegrityCopyBoundaries(t *testing.T, ss store.Store, seed func(
 			sealed, err := ss.ExamSubmission().Seal(ctx, seal, examCommand(f.candidate.ID, store.ExamSubmissionSealOperation, "copy-seal", "copy-seal"))
 			require.NoError(t, err)
 			sub := sealed.Receipt.SubmissionID
-			flags, err := ss.ExamIntegrityReview().ListFlags(ctx, store.ExamIntegrityFlagListOptions{SubmissionID: sub, Limit: 100})
+			flags, err := ss.ExamIntegrityReview().ListFlags(ctx, store.ExamIntegrityFlagListOptions{Scope: store.EvidenceScope{SubmissionID: sub}, Limit: 100})
 			require.NoError(t, err)
 			require.Len(t, flags.Items, 1)
 			require.Equal(t, copies, int64(flags.Items[0].EvidenceCount))

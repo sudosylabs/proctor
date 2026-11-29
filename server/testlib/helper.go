@@ -322,7 +322,19 @@ func (s *LifecycleStore) ExamCorrection() store.ExamCorrectionStore {
 	return lifecycleExamCorrectionStore{}
 }
 
-func (s *LifecycleStore) ExamAttempt() store.ExamAttemptStore {
+func (s *LifecycleStore) ExamAttemptParticipation() store.ExamAttemptParticipationStore {
+	return lifecycleExamAttemptStore{}
+}
+
+func (s *LifecycleStore) ExamAttemptSupervision() store.ExamAttemptSupervisionStore {
+	return lifecycleExamAttemptStore{}
+}
+
+func (s *LifecycleStore) ExamAttemptScreenClip() store.ExamAttemptScreenClipStore {
+	return lifecycleExamAttemptStore{}
+}
+
+func (s *LifecycleStore) ExamAttemptView() store.ExamAttemptViewStore {
 	return lifecycleExamAttemptStore{}
 }
 func (s *LifecycleStore) ExamFocusLoss() store.ExamFocusLossStore {
@@ -483,7 +495,12 @@ type lifecycleAcademicUnitMemberStore struct{ store.AcademicUnitMemberStore }
 type lifecycleExamAuthoringStore struct{ store.ExamAuthoringStore }
 type lifecycleExamResourceStore struct{ store.ExamResourceStore }
 type lifecycleExamCorrectionStore struct{ store.ExamCorrectionStore }
-type lifecycleExamAttemptStore struct{ store.ExamAttemptStore }
+type lifecycleExamAttemptStore struct {
+	store.ExamAttemptParticipationStore
+	store.ExamAttemptSupervisionStore
+	store.ExamAttemptScreenClipStore
+	store.ExamAttemptViewStore
+}
 type lifecycleExamFocusLossStore struct{ store.ExamFocusLossStore }
 type lifecycleSecurityPreflightStore struct {
 	store.SecurityPreflightStore

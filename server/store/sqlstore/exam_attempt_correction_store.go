@@ -67,7 +67,7 @@ func hasPendingCandidateCorrectionCapability(ctx context.Context, executor sqlxE
 
 // ResolveCorrectionAcknowledgementTarget validates the acknowledgement and
 // resolves its audit scope without mutating anything.
-func (s *SQLExamAttemptStore) ResolveCorrectionAcknowledgementTarget(
+func (s *SQLExamAttemptParticipationStore) ResolveCorrectionAcknowledgementTarget(
 	ctx context.Context,
 	input store.ExamAttemptCorrectionAcknowledgement,
 ) (*store.ExamAttemptCorrectionAcknowledgementTarget, error) {
@@ -98,7 +98,7 @@ func (correctionAcknowledgementOutcome) outcomeDocument() {}
 // AcknowledgeCorrection records the candidate's acknowledgement of an exam
 // correction under command. Replays recheck the target and return the retained
 // result with Replayed set.
-func (s *SQLExamAttemptStore) AcknowledgeCorrection(
+func (s *SQLExamAttemptParticipationStore) AcknowledgeCorrection(
 	ctx context.Context,
 	input *store.ExamAttemptCorrectionAcknowledgement,
 	command *store.CommandIdempotency,
@@ -192,7 +192,7 @@ func validateCorrectionAcknowledgement(input *store.ExamAttemptCorrectionAcknowl
 	return nil
 }
 
-func (s *SQLExamAttemptStore) resolveCorrectionAcknowledgementTarget(
+func (s *SQLExamAttemptParticipationStore) resolveCorrectionAcknowledgementTarget(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptCorrectionAcknowledgement,
@@ -320,7 +320,7 @@ func (s *SQLExamAttemptStore) resolveCorrectionAcknowledgementTarget(
 	}, nil
 }
 
-func (s *SQLExamAttemptStore) acknowledgeCorrection(
+func (s *SQLExamAttemptParticipationStore) acknowledgeCorrection(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptCorrectionAcknowledgement,

@@ -88,111 +88,10 @@ func validLiveWindow(window store.LiveEvidenceWindow) bool {
 	return window.From.IsZero() || window.To.IsZero() || window.From.Before(window.To)
 }
 
-// ListLiveFlags returns one page of an attempt's flags, live or sealed.
-func (s *SQLExamIntegrityReviewStore) ListLiveFlags(
-	ctx context.Context,
-	options store.LiveFlagListOptions,
-) (*store.ExamIntegrityFlagPage, error) {
-	if !options.AttemptID.IsValid() || options.Limit < 1 || options.Limit > store.LiveEvidenceReadMaximum ||
-		!options.AfterFlagID.IsZero() && !options.AfterFlagID.IsValid() || !validLiveWindow(options.Window) {
-		return nil, store.NewErrInvalidInput("integrity_flag", "live_list_options", nil)
-	}
-	window, windowArgs := liveWindowSQL("f.created_at", options.Window)
-	query := `SELECT ` + integrityFlagSummaryColumns + `
-		FROM integrity_flags f
-		` + integrityFlagSummaryJoins + `
-		WHERE f.exam_attempt_id = ? AND f.id > ? AND NOT ` + liveEvidenceRetiredSQL + window + `
-		GROUP BY ` + integrityFlagSummaryGroup + `
-		ORDER BY f.id
-		LIMIT ?`
-	args := append([]any{options.AttemptID.String(), options.AfterFlagID.String(), options.AttemptID.String()}, windowArgs...)
-	args = append(args, options.Limit+1)
-	var rows []integrityFlagSummaryRow
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
-		return nil, fmt.Errorf("list live Integrity Flags: %w", err)
-	}
-	page := &store.ExamIntegrityFlagPage{HasMore: len(rows) > options.Limit, Items: []store.ExamIntegrityFlagSummary{}}
-	for _, row := range rows[:min(len(rows), options.Limit)] {
-		summary, err := row.summary()
-		if err != nil {
-			return nil, err
-		}
-		page.Items = append(page.Items, summary)
-	}
-	return page, nil
-}
-
-const liveEvidenceColumns = `ev.id, ev.exam_attempt_id, ev.participation_id, ev.integrity_flag_id,
+const integrityEvidenceColumns = `ev.id, ev.exam_attempt_id, ev.participation_id, ev.integrity_flag_id,
 			ev.generation, ev.policy_kind, ev.focus_loss_signal_id, ev.sequence,
 			ev.duration_milliseconds, ev.source, ev.missing_before, ev.observed_at, ev.recorded_at,
 			ev.browser_detail_canonical, ev.detail`
-
-// ListLiveEvidence returns one page of one flag's evidence.
-func (s *SQLExamIntegrityReviewStore) ListLiveEvidence(
-	ctx context.Context,
-	options store.LiveEvidenceListOptions,
-) (*store.ExamIntegrityEvidencePage, error) {
-	if !options.AttemptID.IsValid() || !options.FlagID.IsValid() || options.Limit < 1 ||
-		options.Limit > store.LiveEvidenceReadMaximum || !validLiveWindow(options.Window) ||
-		!options.AfterEvidenceID.IsZero() && !options.AfterEvidenceID.IsValid() {
-		return nil, store.NewErrInvalidInput("integrity_evidence", "live_list_options", nil)
-	}
-	window, windowArgs := liveWindowSQL("ev.observed_at", options.Window)
-	query := `SELECT ` + liveEvidenceColumns + `
-		FROM integrity_evidence ev
-		WHERE ev.exam_attempt_id = ? AND ev.integrity_flag_id = ? AND ev.id > ? AND NOT ` + liveEvidenceRetiredSQL + window + `
-		ORDER BY ev.id
-		LIMIT ?`
-	args := append([]any{options.AttemptID.String(), options.FlagID.String(), options.AfterEvidenceID.String(),
-		options.AttemptID.String()}, windowArgs...)
-	args = append(args, options.Limit+1)
-	var rows []examIntegrityEvidenceRow
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
-		return nil, fmt.Errorf("list live Integrity Evidence: %w", err)
-	}
-	page := &store.ExamIntegrityEvidencePage{HasMore: len(rows) > options.Limit, Items: []model.IntegrityEvidence{}}
-	for _, row := range rows[:min(len(rows), options.Limit)] {
-		evidence, err := row.value()
-		if err != nil {
-			return nil, err
-		}
-		page.Items = append(page.Items, *evidence)
-	}
-	return page, nil
-}
-
-// ListLiveNativeConditions returns one page of an attempt's native condition
-// records.
-func (s *SQLExamIntegrityReviewStore) ListLiveNativeConditions(
-	ctx context.Context,
-	options store.LiveNativeConditionListOptions,
-) (*store.NativeConditionPage, error) {
-	if !options.AttemptID.IsValid() || options.Limit < 1 || options.Limit > store.LiveEvidenceReadMaximum ||
-		options.AfterID != "" && !options.AfterID.IsValid() || !validLiveWindow(options.Window) {
-		return nil, store.NewErrInvalidInput("native_condition", "live_list_options", nil)
-	}
-	window, windowArgs := liveWindowSQL(nativeConditionAtSQL, options.Window)
-	query := `SELECT e.canonical
-		FROM native_condition_evidence e
-		WHERE e.exam_attempt_id = ? AND e.id > ? AND NOT ` + liveEvidenceRetiredSQL + window + `
-		ORDER BY e.id
-		LIMIT ?`
-	args := append([]any{options.AttemptID.String(), options.AfterID.String(), options.AttemptID.String()}, windowArgs...)
-	args = append(args, options.Limit+1)
-	var rows [][]byte
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
-		return nil, fmt.Errorf("list live native conditions: %w", err)
-	}
-	page := &store.NativeConditionPage{Items: []model.NativeConditionEvidence{}, HasMore: len(rows) > options.Limit}
-	for _, raw := range rows[:min(len(rows), options.Limit)] {
-		value, err := nativeConditionValue(raw)
-		if err != nil {
-			return nil, err
-		}
-		page.Items = append(page.Items, value)
-	}
-	return page, nil
-}
 
 func nativeConditionValue(raw []byte) (model.NativeConditionEvidence, error) {
 	var value model.NativeConditionEvidence
@@ -306,7 +205,7 @@ func liveTimelineRecords(
 	}
 	if list := ids[store.LiveTimelineEvidence]; len(list) > 0 {
 		var rows []examIntegrityEvidenceRow
-		if err := tx.Select(ctx, &rows, `SELECT `+liveEvidenceColumns+`
+		if err := tx.Select(ctx, &rows, `SELECT `+integrityEvidenceColumns+`
 			FROM integrity_evidence ev WHERE ev.exam_attempt_id = ? AND ev.id = ANY(?)`, attempt, pq.Array(list)); err != nil {
 			return nil, nil, nil, fmt.Errorf("read timeline Evidence: %w", err)
 		}

@@ -41,7 +41,7 @@ func (examAttemptManualSuspensionOutcome) outcomeDocument() {}
 // a kick, and conflicts as attempt_participation_expired so the caller records
 // it through ExpireParticipation. The candidate's own attempt and a missing
 // manager relationship are not found.
-func (s *SQLExamAttemptStore) SuspendAttempt(
+func (s *SQLExamAttemptSupervisionStore) SuspendAttempt(
 	ctx context.Context,
 	input *store.ExamAttemptManualSuspension,
 	command *store.CommandIdempotency,
@@ -458,7 +458,7 @@ func examAttemptManualSuspensionAudit(value examAttemptManualSuspensionOutcome, 
 // loadExamAttemptManualSuspensionResult rehydrates the committed kick from
 // its immutable episode start, ended generation, and closed connection, so an
 // exact replay returns the original result even after a later re-allow.
-func (s *SQLExamAttemptStore) loadExamAttemptManualSuspensionResult(ctx context.Context,
+func (s *SQLExamAttemptSupervisionStore) loadExamAttemptManualSuspensionResult(ctx context.Context,
 	value examAttemptManualSuspensionOutcome,
 ) (*store.ExamAttemptManualSuspensionResult, error) {
 	attemptID, err := model.ParseExamAttemptID(value.AttemptID)

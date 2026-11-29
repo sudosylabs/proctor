@@ -33,7 +33,7 @@ func (examAttemptReallowOutcome) outcomeDocument() {}
 // ReallowAttempt closes the attempt's active suspension and returns it to
 // active under command. It keeps all evidence and creates no participation or
 // credential; a retry returns the retained result after rechecking authority.
-func (s *SQLExamAttemptStore) ReallowAttempt(
+func (s *SQLExamAttemptSupervisionStore) ReallowAttempt(
 	ctx context.Context,
 	input *store.ExamAttemptReallow,
 	command *store.CommandIdempotency,
@@ -423,7 +423,7 @@ type examAttemptReallowResultRow struct {
 
 // loadExamAttemptReallowResult reads the re-allowed attempt and suspension
 // named by value outside the command transaction.
-func (s *SQLExamAttemptStore) loadExamAttemptReallowResult(
+func (s *SQLExamAttemptSupervisionStore) loadExamAttemptReallowResult(
 	ctx context.Context,
 	value examAttemptReallowOutcome,
 ) (*store.ExamAttemptReallowResult, error) {

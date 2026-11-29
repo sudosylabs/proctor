@@ -311,9 +311,9 @@ func (s *sittingLedger) ListNoShows(_ context.Context, options store.ExamSitting
 	return slices.Clone(s.noShows), nil
 }
 
-// ListCandidateInvalidationTargetsBySitting finds no candidate whose Exam
+// ListInvalidationTargets finds no candidate whose Exam
 // activity a change refreshes.
-func (s *sittingLedger) ListCandidateInvalidationTargetsBySitting(context.Context, model.ExamSittingID, model.UserID, int) ([]model.UserID, error) {
+func (s *sittingLedger) ListInvalidationTargets(context.Context, store.InvalidationScope) ([]store.ExamSittingInvalidationTarget, error) {
 	return nil, nil
 }
 

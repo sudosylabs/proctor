@@ -32,18 +32,21 @@ type candidatePagesFake struct {
 	limits []int
 }
 
-func (f *candidatePagesFake) ListCandidateInvalidationTargetsBySitting(
-	_ context.Context,
-	_ model.ExamSittingID,
-	after model.UserID,
-	limit int,
-) ([]model.UserID, error) {
-	f.afters = append(f.afters, after)
-	f.limits = append(f.limits, limit)
+func (f *candidatePagesFake) ListInvalidationTargets(
+	_ context.Context, raw store.InvalidationScope,
+) ([]store.ExamSittingInvalidationTarget, error) {
+	scope := raw.(store.SittingCandidateInvalidationScope)
+	f.afters = append(f.afters, scope.AfterUserID)
+	f.limits = append(f.limits, scope.Limit)
 	if len(f.afters) > len(f.pages) {
 		return nil, f.err
 	}
-	return f.pages[len(f.afters)-1], nil
+	ids := f.pages[len(f.afters)-1]
+	targets := make([]store.ExamSittingInvalidationTarget, 0, len(ids))
+	for _, id := range ids {
+		targets = append(targets, store.ExamSittingInvalidationTarget{CandidateUserID: id})
+	}
+	return targets, nil
 }
 
 func candidateIDs(count int) []model.UserID {

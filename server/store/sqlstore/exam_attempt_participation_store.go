@@ -40,7 +40,7 @@ type attemptParticipationRenewalRow struct {
 // database time plus 20 seconds and the sitting end. An equal sequence is a
 // duplicate and an older one conflicts. An expired lease returns the
 // attempt_participation_expired conflict and is never revived.
-func (s *SQLExamAttemptStore) RenewParticipation(
+func (s *SQLExamAttemptParticipationStore) RenewParticipation(
 	ctx context.Context,
 	input *store.ExamAttemptParticipationRenewal,
 ) (*store.ExamAttemptParticipationRenewalResult, error) {
@@ -56,7 +56,7 @@ type participationRenewalProofRow struct {
 	renewal   attemptParticipationRenewalRow
 }
 
-func (s *SQLExamAttemptStore) changeParticipationControl(
+func (s *SQLExamAttemptParticipationStore) changeParticipationControl(
 	ctx context.Context,
 	input *store.ExamAttemptParticipationRenewal,
 	renew bool,
@@ -92,7 +92,7 @@ func validParticipationControl(input *store.ExamAttemptParticipationRenewal, ren
 // changeParticipationControlInTx locks and checks the attempt, participation,
 // session and connection, processes the security control, and advances the lease
 // when renew carries a new sequence.
-func (s *SQLExamAttemptStore) changeParticipationControlInTx(
+func (s *SQLExamAttemptParticipationStore) changeParticipationControlInTx(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptParticipationRenewal,
@@ -265,7 +265,7 @@ const participationExpiryDueSelect = `SELECT a.exam_id, a.exam_sitting_id, s.cla
 // ResolveParticipationExpiry returns the active generation only when its lease
 // has expired by the database clock, so a late renewal can begin audit before
 // ExpireParticipation. It never performs the transition.
-func (s *SQLExamAttemptStore) ResolveParticipationExpiry(
+func (s *SQLExamAttemptParticipationStore) ResolveParticipationExpiry(
 	ctx context.Context,
 	attemptID model.ExamAttemptID,
 	participationID model.AttemptParticipationID,
@@ -303,7 +303,7 @@ func (s *SQLExamAttemptStore) ResolveParticipationExpiry(
 // generations whose lease has expired by the database clock, oldest expiry
 // first: expiry at or before PostgreSQL's current time, ordered by
 // (LeaseExpiresAt, ParticipationID).
-func (s *SQLExamAttemptStore) ListExpiredParticipations(ctx context.Context, limit int) ([]store.ExamAttemptParticipationExpiryDue, error) {
+func (s *SQLExamAttemptParticipationStore) ListExpiredParticipations(ctx context.Context, limit int) ([]store.ExamAttemptParticipationExpiryDue, error) {
 	if limit < 1 || limit > 200 {
 		return nil, store.NewErrInvalidInput("attempt_participation", "expiry_limit", limit)
 	}
@@ -397,7 +397,7 @@ type participationExpiryLockRow struct {
 // one transaction; a later call returns the retained outcome. Late renewal and
 // the recurring scan share it. A generation renewed before the lock conflicts
 // as attempt_participation_not_expired.
-func (s *SQLExamAttemptStore) ExpireParticipation(
+func (s *SQLExamAttemptParticipationStore) ExpireParticipation(
 	ctx context.Context,
 	input *store.ExamAttemptParticipationExpiry,
 ) (*store.ExamAttemptParticipationExpiryResult, error) {

@@ -111,7 +111,7 @@ func (s *Service) RequestScreenClip(
 		return RequestScreenClipResult{}, s.failAudit(ctx, auditID, apperror.New("exam.attempt.not_found"))
 	}
 
-	stored, err := s.attempts.RequestScreenClip(ctx, &store.ExamAttemptScreenClipRequest{
+	stored, err := s.screenClips.RequestScreenClip(ctx, &store.ExamAttemptScreenClipRequest{
 		ExamID: command.ExamID, SittingID: command.SittingID, Clip: clip,
 		AuditEventID: auditID, AuditAt: at,
 	}, commandIdempotency)
@@ -148,7 +148,7 @@ func (s *Service) publishScreenClipChanged(
 // which names only the attempt, so it first reads the attempt's sitting. A
 // repeated transition changes nothing and its hint is harmless.
 func (s *Service) publishCandidateScreenClipChanged(ctx context.Context, clip store.ExamAttemptScreenClipView) {
-	target, err := s.attempts.ResolveAttemptSitting(ctx, clip.AttemptID)
+	target, err := s.screenClips.ResolveAttemptSitting(ctx, clip.AttemptID)
 	if err != nil {
 		s.publisher.Report(ctx, "exam_attempt.screen_clip.changed", err)
 		return
@@ -167,7 +167,7 @@ func (s *Service) PendingScreenClips(
 	if err != nil {
 		return nil, err
 	}
-	clips, err := s.attempts.ListPendingScreenClips(ctx, selector)
+	clips, err := s.screenClips.ListPendingScreenClips(ctx, selector)
 	if err != nil {
 		return nil, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
@@ -190,7 +190,7 @@ func (s *Service) TakeScreenClip(
 	if !clipID.IsValid() {
 		return store.ExamAttemptScreenClipView{}, apperror.Invalid("exam.attempt.invalid", "screen_clip_id")
 	}
-	clip, err := s.attempts.DeliverScreenClip(ctx, &store.ExamAttemptScreenClipDelivery{Access: selector, ClipID: clipID})
+	clip, err := s.screenClips.DeliverScreenClip(ctx, &store.ExamAttemptScreenClipDelivery{Access: selector, ClipID: clipID})
 	if err != nil {
 		return store.ExamAttemptScreenClipView{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}

@@ -31,7 +31,7 @@ type DesktopBuildAssessment interface {
 
 // Dependencies supplies the stores and authorization used by attempt views.
 type Dependencies struct {
-	Persistence   store.ExamAttemptStore
+	Persistence   store.ExamAttemptViewStore
 	Sittings      store.ExamSittingStore
 	Managers      *sitting.Service
 	Auditor       *access.Auditor
@@ -43,7 +43,7 @@ type Dependencies struct {
 // Service serves candidate presentation and manager views and owns the node's
 // shared attempt control lanes.
 type Service struct {
-	attempts      store.ExamAttemptStore
+	attempts      store.ExamAttemptViewStore
 	sittings      store.ExamSittingStore
 	managers      *sitting.Service
 	auditor       access.MutationAuditAdapter

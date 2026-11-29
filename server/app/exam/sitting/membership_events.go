@@ -14,6 +14,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/events"
 	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/store"
 )
 
 // ClassMembershipSubscription refreshes this area's views after enrollment commits.
@@ -40,7 +41,9 @@ func (s *Service) refreshMembershipBoards(ctx context.Context, classIDs []model.
 	for _, classID := range classIDs {
 		var after model.ExamSittingID
 		for {
-			targets, err := s.sittings.ListInvalidationTargetsByClass(ctx, classID, after, membershipBoardPage)
+			targets, err := s.sittings.ListInvalidationTargets(ctx, store.ClassBoardInvalidationScope{
+				ClassID: classID, AfterSittingID: after, Limit: membershipBoardPage,
+			})
 			if err != nil {
 				failures = errors.Join(failures, err)
 				break

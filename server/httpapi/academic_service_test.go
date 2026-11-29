@@ -217,7 +217,7 @@ func (c academicCatalog) AcademicUnitMember() store.AcademicUnitMemberStore {
 // academicNoSittings has no Sitting board a membership change refreshes.
 type academicNoSittings struct{ store.ExamSittingStore }
 
-func (academicNoSittings) ListInvalidationTargetsByClass(context.Context, model.ClassID, model.ExamSittingID, int) ([]store.ExamSittingInvalidationTarget, error) {
+func (academicNoSittings) ListInvalidationTargets(context.Context, store.InvalidationScope) ([]store.ExamSittingInvalidationTarget, error) {
 	return nil, nil
 }
 

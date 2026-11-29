@@ -55,13 +55,15 @@ func PublishCandidateActivityChangedForSitting(
 	var after model.UserID
 	var errs []error
 	for {
-		candidateIDs, err := candidates.ListCandidateInvalidationTargetsBySitting(ctx, sittingID, after, sittingCandidatePage)
+		targets, err := candidates.ListInvalidationTargets(ctx, store.SittingCandidateInvalidationScope{
+			SittingID: sittingID, AfterUserID: after, Limit: sittingCandidatePage,
+		})
 		if err != nil {
 			return errors.Join(append(errs, err)...)
 		}
 
-		for _, candidateID := range candidateIDs {
-			event, eventErr := realtime.NewCandidateExamActivityChangedEvent(candidateID)
+		for _, target := range targets {
+			event, eventErr := realtime.NewCandidateExamActivityChangedEvent(target.CandidateUserID)
 			if eventErr != nil {
 				errs = append(errs, eventErr)
 				continue
@@ -70,10 +72,10 @@ func PublishCandidateActivityChangedForSitting(
 			errs = append(errs, publisher.Publish(ctx, event))
 		}
 
-		if len(candidateIDs) < sittingCandidatePage {
+		if len(targets) < sittingCandidatePage {
 			return errors.Join(errs...)
 		}
 
-		after = candidateIDs[len(candidateIDs)-1]
+		after = targets[len(targets)-1].CandidateUserID
 	}
 }

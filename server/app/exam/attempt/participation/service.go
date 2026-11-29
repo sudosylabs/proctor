@@ -44,7 +44,9 @@ type DesktopBuildResolver interface {
 
 // Dependencies supplies participation stores, admission helpers and effects.
 type Dependencies struct {
-	Attempts              store.ExamAttemptStore
+	Attempts              store.ExamAttemptParticipationStore
+	Supervision           store.ExamAttemptSupervisionStore
+	AttemptViews          store.ExamAttemptViewStore
 	Sittings              store.ExamSittingStore
 	SittingAccess         *sitting.Service
 	Auditor               *access.Auditor
@@ -70,7 +72,9 @@ type Dependencies struct {
 
 // Service owns admission, renewal, expiry and manager transitions.
 type Service struct {
-	attempts              store.ExamAttemptStore
+	attempts              store.ExamAttemptParticipationStore
+	supervision           store.ExamAttemptSupervisionStore
+	attemptViews          store.ExamAttemptViewStore
 	sittings              store.ExamSittingStore
 	sittingAccess         *sitting.Service
 	auditor               access.MutationAuditAdapter
@@ -94,7 +98,8 @@ type Service struct {
 
 // New checks the dependencies before the service receives commands.
 func New(deps Dependencies) (*Service, error) {
-	if deps.Attempts == nil || deps.Sittings == nil || deps.SittingAccess == nil ||
+	if deps.Attempts == nil || deps.Supervision == nil || deps.AttemptViews == nil ||
+		deps.Sittings == nil || deps.SittingAccess == nil ||
 		deps.Auditor == nil || deps.Publisher == nil || deps.DesktopBuilds == nil ||
 		deps.EvidenceHints == nil || deps.Now == nil || deps.EnterLiveControl == nil ||
 		deps.NewAttempt == nil || deps.NewWorkspace == nil || deps.NewParticipation == nil ||
@@ -102,7 +107,8 @@ func New(deps Dependencies) (*Service, error) {
 		return nil, errors.New("participation dependencies are required")
 	}
 	return &Service{
-		attempts: deps.Attempts, sittings: deps.Sittings, sittingAccess: deps.SittingAccess,
+		attempts: deps.Attempts, supervision: deps.Supervision, attemptViews: deps.AttemptViews,
+		sittings: deps.Sittings, sittingAccess: deps.SittingAccess,
 		auditor: deps.Auditor.MutationAudit(), systemAuditor: deps.Auditor.SystemAudit(), publisher: deps.Publisher,
 		environmentStore: deps.Environments, candidatePresentation: deps.CandidatePresentation,
 		effects:       NewEffects(deps.Publisher, deps.Security, deps.Bindings, deps.EnvironmentWaker, deps.EvidenceHints),

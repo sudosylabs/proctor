@@ -106,7 +106,10 @@ type SQLStoreStores struct {
 	examAuthoring              store.ExamAuthoringStore
 	examRevision               store.ExamRevisionStore
 	examSitting                store.ExamSittingStore
-	examAttempt                store.ExamAttemptStore
+	examAttemptParticipation   store.ExamAttemptParticipationStore
+	examAttemptSupervision     store.ExamAttemptSupervisionStore
+	examAttemptScreenClip      store.ExamAttemptScreenClipStore
+	examAttemptView            store.ExamAttemptViewStore
 	examFocusLoss              store.ExamFocusLossStore
 	securityPreflight          store.SecurityPreflightStore
 	nativeDelivery             store.NativeDeliveryStore
@@ -262,7 +265,10 @@ func New(ctx context.Context, settings Settings) (*SQLStore, error) {
 	sqlStore.stores.examAuthoring = newSQLExamAuthoringStore(sqlStore)
 	sqlStore.stores.examRevision = newSQLExamRevisionStore(sqlStore)
 	sqlStore.stores.examSitting = newSQLExamSittingStore(sqlStore)
-	sqlStore.stores.examAttempt = newSQLExamAttemptStore(sqlStore)
+	sqlStore.stores.examAttemptParticipation = &SQLExamAttemptParticipationStore{SQLStore: sqlStore}
+	sqlStore.stores.examAttemptSupervision = &SQLExamAttemptSupervisionStore{SQLStore: sqlStore}
+	sqlStore.stores.examAttemptScreenClip = &SQLExamAttemptScreenClipStore{SQLStore: sqlStore}
+	sqlStore.stores.examAttemptView = &SQLExamAttemptViewStore{SQLStore: sqlStore}
 	sqlStore.stores.examFocusLoss = newSQLExamFocusLossStore(sqlStore)
 	sqlStore.stores.securityPreflight = newSQLSecurityPreflightStore(sqlStore)
 	sqlStore.stores.nativeDelivery = newSQLNativeDeliveryStore(sqlStore)
@@ -385,8 +391,20 @@ func (ss *SQLStore) ExamSitting() store.ExamSittingStore {
 	return ss.stores.examSitting
 }
 
-func (ss *SQLStore) ExamAttempt() store.ExamAttemptStore {
-	return ss.stores.examAttempt
+func (ss *SQLStore) ExamAttemptParticipation() store.ExamAttemptParticipationStore {
+	return ss.stores.examAttemptParticipation
+}
+
+func (ss *SQLStore) ExamAttemptSupervision() store.ExamAttemptSupervisionStore {
+	return ss.stores.examAttemptSupervision
+}
+
+func (ss *SQLStore) ExamAttemptScreenClip() store.ExamAttemptScreenClipStore {
+	return ss.stores.examAttemptScreenClip
+}
+
+func (ss *SQLStore) ExamAttemptView() store.ExamAttemptViewStore {
+	return ss.stores.examAttemptView
 }
 
 func (ss *SQLStore) ExamFocusLoss() store.ExamFocusLossStore {

@@ -140,7 +140,7 @@ func TestSecurityPreflightStore(t *testing.T, ss store.Store, probes ...Security
 	require.NoError(t, err)
 	require.Equal(t, eligible.ReportDigest, retried.ReportDigest, "retry changed report receipt or freshness")
 	require.True(t, retried.ServerTime.Equal(eligible.ServerTime), "retry changed report receipt or freshness")
-	attempts, err := ss.ExamAttempt().List(ctx, store.ExamAttemptManagerListOptions{ExamID: fixture.examID, SittingID: fixture.sitting.ID, ExcludeCandidateUserID: fixture.manager.ID, Limit: 10})
+	attempts, err := ss.ExamAttemptView().List(ctx, store.ExamAttemptManagerListOptions{ExamID: fixture.examID, SittingID: fixture.sitting.ID, ExcludeCandidateUserID: fixture.manager.ID, Limit: 10})
 	require.NoError(t, err)
 	require.Empty(t, attempts, "preflight created an Attempt")
 	// Concurrent copies of one command have one retained receipt/freshness instant.
@@ -242,9 +242,9 @@ func TestSecureConnectStore(t *testing.T, ss store.Store, probes ...SecureConnec
 	accepted, err := ss.SecurityPreflight().ReportSecurityPreflight(ctx, report, examCommand(input.CandidateUserID, store.SecurityPreflightReportOperation, "secure-report", "secure-report"))
 	require.NoError(t, err)
 	input.Security = model.ConnectSecurity{Kind: "preflight", PreflightID: prepare.PreflightID, ReportDigest: model.SHA256Fingerprint([]byte("wrong report"))}
-	_, err = ss.ExamAttempt().Connect(ctx, input, examCommand(input.CandidateUserID, store.ExamAttemptConnectOperation, "wrong-report", "wrong-report"))
+	_, err = ss.ExamAttemptParticipation().Connect(ctx, input, examCommand(input.CandidateUserID, store.ExamAttemptConnectOperation, "wrong-report", "wrong-report"))
 	requireConflictConstraint(t, err, "preflight_report_changed")
-	_, err = ss.ExamAttempt().Get(ctx, fixture.examID, input.AttemptID)
+	_, err = ss.ExamAttemptView().Get(ctx, fixture.examID, input.AttemptID)
 	require.True(t, store.IsNotFound(err), "refusal allocated Attempt")
 	if len(probes) > 0 && probes[0].AgeReport != nil {
 		// Report freshness is independent of the still-valid 120-second challenge.
@@ -252,11 +252,11 @@ func TestSecureConnectStore(t *testing.T, ss store.Store, probes ...SecureConnec
 		stale := *input
 		stale.Security.ReportDigest = accepted.ReportDigest
 		stale.AuditEventID = saveExamAttemptAudit(t, ctx, ss, fixture).ID
-		_, staleErr := ss.ExamAttempt().Connect(ctx, &stale, examCommand(input.CandidateUserID, store.ExamAttemptConnectOperation, "stale-report", "stale-report"))
+		_, staleErr := ss.ExamAttemptParticipation().Connect(ctx, &stale, examCommand(input.CandidateUserID, store.ExamAttemptConnectOperation, "stale-report", "stale-report"))
 		restore()
 		requireConflictConstraint(t, staleErr, "preflight_expired")
 		require.False(t, probes[0].Consumed(prepare.PreflightID), "stale report consumed preflight")
-		_, err = ss.ExamAttempt().Get(ctx, fixture.examID, input.AttemptID)
+		_, err = ss.ExamAttemptView().Get(ctx, fixture.examID, input.AttemptID)
 		require.True(t, store.IsNotFound(err), "stale report created partial Attempt")
 	}
 	input.Security.ReportDigest = accepted.ReportDigest
@@ -264,14 +264,14 @@ func TestSecureConnectStore(t *testing.T, ss store.Store, probes ...SecureConnec
 	command := examCommand(input.CandidateUserID, store.ExamAttemptConnectOperation, "secure-connect", "secure-connect")
 	if len(probes) > 0 && probes[0].CorruptReport != nil {
 		restore := probes[0].CorruptReport(prepare.PreflightID)
-		_, corruptErr := ss.ExamAttempt().Connect(ctx, input, command)
+		_, corruptErr := ss.ExamAttemptParticipation().Connect(ctx, input, command)
 		restore()
 		assert.ErrorIs(t, corruptErr, store.ErrInvalidState)
 		require.False(t, probes[0].Consumed(prepare.PreflightID), "corrupt report consumed preflight")
-		_, err = ss.ExamAttempt().Get(ctx, fixture.examID, input.AttemptID)
+		_, err = ss.ExamAttemptView().Get(ctx, fixture.examID, input.AttemptID)
 		require.True(t, store.IsNotFound(err), "corrupt report allocated Attempt")
 	}
-	connected, err := ss.ExamAttempt().Connect(ctx, input, command)
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input, command)
 	require.NoError(t, err)
 	require.True(t, connected.ConsistentWith(fixture.class.ID, input.CandidateUserID, input.SessionID, input.SittingID), "Connect returned a result inconsistent with its request")
 	receipt := connected.Security
@@ -294,7 +294,7 @@ func TestSecureConnectStore(t *testing.T, ss store.Store, probes ...SecureConnec
 		require.True(t, store.IsNotFound(err), "foreign recovery exposed owner")
 	}
 	input.AuditEventID = saveExamAttemptAudit(t, ctx, ss, fixture).ID
-	replay, err := ss.ExamAttempt().Connect(ctx, input, command)
+	replay, err := ss.ExamAttemptParticipation().Connect(ctx, input, command)
 	require.NoError(t, err)
 	originalBytes, _ := json.Marshal(receipt)
 	replayedBytes, _ := json.Marshal(replay.Security)
@@ -302,18 +302,18 @@ func TestSecureConnectStore(t *testing.T, ss store.Store, probes ...SecureConnec
 	require.False(t, replay.ConnectionOpened, "replay changed binding or duplicated connection effect")
 	require.True(t, bytes.Equal(originalBytes, replayedBytes), "replay changed binding or duplicated connection effect")
 	input.AuditEventID = saveExamAttemptAudit(t, ctx, ss, fixture).ID
-	_, err = ss.ExamAttempt().Connect(ctx, input, examCommand(input.CandidateUserID, store.ExamAttemptConnectOperation, "consumed-new-key", "consumed-new-key"))
+	_, err = ss.ExamAttemptParticipation().Connect(ctx, input, examCommand(input.CandidateUserID, store.ExamAttemptConnectOperation, "consumed-new-key", "consumed-new-key"))
 	requireConflictConstraint(t, err, "resume_required")
 	input.Security = model.ConnectSecurity{Kind: "resume", ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, PolicyDigest: receipt.Policy.Digest}
 	input.AuditEventID = saveExamAttemptAudit(t, ctx, ss, fixture).ID
-	resumed, err := ss.ExamAttempt().Connect(ctx, input, examCommand(input.CandidateUserID, store.ExamAttemptConnectOperation, "secure-resume", "secure-resume"))
+	resumed, err := ss.ExamAttemptParticipation().Connect(ctx, input, examCommand(input.CandidateUserID, store.ExamAttemptConnectOperation, "secure-resume", "secure-resume"))
 	require.NoError(t, err)
 	resumedBytes, _ := json.Marshal(resumed.Security)
 	require.Equal(t, connected.Participation.ID, resumed.Participation.ID, "resume replaced source ownership")
 	require.True(t, bytes.Equal(originalBytes, resumedBytes), "resume replaced source ownership")
 	input.Security.Generation++
 	input.AuditEventID = saveExamAttemptAudit(t, ctx, ss, fixture).ID
-	_, err = ss.ExamAttempt().Connect(ctx, input, examCommand(input.CandidateUserID, store.ExamAttemptConnectOperation, "wrong-generation", "wrong-generation"))
+	_, err = ss.ExamAttemptParticipation().Connect(ctx, input, examCommand(input.CandidateUserID, store.ExamAttemptConnectOperation, "wrong-generation", "wrong-generation"))
 	requireConflictConstraint(t, err, "resume_required")
 	if len(probes) > 0 {
 		probe := probes[0]
@@ -329,10 +329,10 @@ func TestSecureConnectStore(t *testing.T, ss store.Store, probes ...SecureConnec
 		}
 		deliveryAccess := testNativeDeliveryGaps(t, ctx, ss, input, resumed, fixture)
 		probe.ExpireLease(connected.Participation.ID)
-		expired, err := ss.ExamAttempt().ExpireParticipation(ctx, &store.ExamAttemptParticipationExpiry{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, EvidenceID: model.NewIntegrityEvidenceID(), FlagID: model.NewIntegrityFlagID(), SuspensionID: model.NewAttemptSuspensionID(), AuditEventID: saveExamAttemptSystemAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()})
+		expired, err := ss.ExamAttemptParticipation().ExpireParticipation(ctx, &store.ExamAttemptParticipationExpiry{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, EvidenceID: model.NewIntegrityEvidenceID(), FlagID: model.NewIntegrityFlagID(), SuspensionID: model.NewAttemptSuspensionID(), AuditEventID: saveExamAttemptSystemAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()})
 		require.NoError(t, err)
 		testClosedNativeDelivery(t, ctx, ss, deliveryAccess, fixture)
-		_, err = ss.ExamAttempt().ReallowAttempt(ctx, &store.ExamAttemptReallow{ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID, SuspensionID: expired.Suspension.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: expired.Attempt.Revision, PrivateReason: "secure rejoin capacity test", AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}, examCommand(fixture.manager.ID, store.ExamAttemptReallowOperation, "secure-reallow", "secure-reallow"))
+		_, err = ss.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID, SuspensionID: expired.Suspension.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: expired.Attempt.Revision, PrivateReason: "secure rejoin capacity test", AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}, examCommand(fixture.manager.ID, store.ExamAttemptReallowOperation, "secure-reallow", "secure-reallow"))
 		require.NoError(t, err)
 		_, err = ss.SecurityPreflight().RecoverSecurityPolicy(ctx, access, connected.Attempt.ID)
 		require.True(t, store.IsNotFound(err), "Ready recovered obsolete active receipt")
@@ -343,14 +343,14 @@ func TestSecureConnectStore(t *testing.T, ss store.Store, probes ...SecureConnec
 		input.ParticipationID = model.NewAttemptParticipationID()
 		input.ConnectionID = model.NewAttemptConnectionID()
 		input.AuditEventID = saveExamAttemptAudit(t, ctx, ss, fixture).ID
-		_, err = ss.ExamAttempt().Connect(ctx, input, examCommand(input.CandidateUserID, store.ExamAttemptConnectOperation, "metadata-refused", "metadata-refused"))
+		_, err = ss.ExamAttemptParticipation().Connect(ctx, input, examCommand(input.CandidateUserID, store.ExamAttemptConnectOperation, "metadata-refused", "metadata-refused"))
 		var capacity *model.DeliveryMetadataCapacity
 		require.ErrorAs(t, err, &capacity)
 		require.Equal(t, int64(0), capacity.RemainingReservableBytes)
 		require.False(t, probe.Consumed(input.Security.PreflightID), "capacity refusal consumed preflight")
 		_, owners = probe.Totals(connected.Attempt.ID)
 		require.Equal(t, int64(1), owners, "capacity refusal created security owner")
-		snapshot, err := ss.ExamAttempt().Get(ctx, fixture.examID, connected.Attempt.ID)
+		snapshot, err := ss.ExamAttemptView().Get(ctx, fixture.examID, connected.Attempt.ID)
 		require.NoError(t, err)
 		require.Equal(t, model.ExamAttemptReady, snapshot.Attempt.State, "capacity refusal activated Ready Attempt")
 	}
@@ -371,7 +371,7 @@ func prepareConnectSecurityFixture(t *testing.T, ctx context.Context, ss store.S
 	require.NoError(t, err)
 	require.True(t, sitting.ConsistentWithOwningClass(input.SittingID), "Resolve returned a result inconsistent with its request")
 	access := store.SecurityPreflightAccess{SittingID: input.SittingID, CandidateUserID: input.CandidateUserID, SessionID: input.SessionID, DesktopRegistrationID: input.DesktopRegistrationID, DPoPKeyThumbprint: input.DPoPKeyThumbprint, DesktopBuild: input.DesktopBuild, DesktopCompatibilityPolicyRevision: input.DesktopCompatibilityPolicyRevision}
-	attempts, err := ss.ExamAttempt().List(ctx, store.ExamAttemptManagerListOptions{ExamID: sitting.Sitting.ExamID, SittingID: input.SittingID, ExcludeCandidateUserID: model.NewUserID(), Limit: 100})
+	attempts, err := ss.ExamAttemptView().List(ctx, store.ExamAttemptManagerListOptions{ExamID: sitting.Sitting.ExamID, SittingID: input.SittingID, ExcludeCandidateUserID: model.NewUserID(), Limit: 100})
 	require.NoError(t, err)
 	for _, row := range attempts {
 		require.True(t, row.ConsistentWithExamAndSitting(sitting.Sitting.ExamID, input.SittingID), "List returned a row inconsistent with its request")
@@ -449,7 +449,7 @@ func testProcessedSecurityControl(t *testing.T, ctx context.Context, ss store.St
 	control := model.SecurityControl{ControlSequence: 9, PolicyDigest: connected.Security.Policy.Digest, SecuritySessionID: connected.Security.SecuritySessionID, StreamID: connected.Security.DeliveryStreamID, DeliveryWatermarks: []model.DeliveryWatermark{}}
 	update := func(body model.SecurityControl) model.SecurityControlResult {
 		t.Helper()
-		result, err := ss.ExamAttempt().UpdateSecurity(ctx, &store.ExamAttemptSecurityUpdate{Access: access, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, DesktopBuild: connect.DesktopBuild, DesktopCompatibilityPolicyRevision: connect.DesktopCompatibilityPolicyRevision, Control: body})
+		result, err := ss.ExamAttemptParticipation().UpdateSecurity(ctx, &store.ExamAttemptSecurityUpdate{Access: access, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, DesktopBuild: connect.DesktopBuild, DesktopCompatibilityPolicyRevision: connect.DesktopCompatibilityPolicyRevision, Control: body})
 		require.NoError(t, err)
 		require.NoError(t, result.Validate())
 		return result
@@ -467,18 +467,18 @@ func testProcessedSecurityControl(t *testing.T, ctx context.Context, ss store.St
 
 	altered := control
 	altered.DeliveryWatermarks = []model.DeliveryWatermark{{Family: "native", SourceID: control.StreamID, AllocatedThroughSequence: 3, AcknowledgedThroughSequence: 0}}
-	_, err := ss.ExamAttempt().UpdateSecurity(ctx, &store.ExamAttemptSecurityUpdate{Access: access, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, DesktopBuild: connect.DesktopBuild, DesktopCompatibilityPolicyRevision: connect.DesktopCompatibilityPolicyRevision, Control: altered})
+	_, err := ss.ExamAttemptParticipation().UpdateSecurity(ctx, &store.ExamAttemptSecurityUpdate{Access: access, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, DesktopBuild: connect.DesktopBuild, DesktopCompatibilityPolicyRevision: connect.DesktopCompatibilityPolicyRevision, Control: altered})
 	requireConflictConstraint(t, err, "control_conflict")
 
 	foreign := control
 	foreign.ControlSequence = 10
 	foreign.DeliveryWatermarks = []model.DeliveryWatermark{{Family: "native", SourceID: model.NewID(), AllocatedThroughSequence: 1, AcknowledgedThroughSequence: 0}}
-	_, err = ss.ExamAttempt().UpdateSecurity(ctx, &store.ExamAttemptSecurityUpdate{Access: access, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, DesktopBuild: connect.DesktopBuild, DesktopCompatibilityPolicyRevision: connect.DesktopCompatibilityPolicyRevision, Control: foreign})
+	_, err = ss.ExamAttemptParticipation().UpdateSecurity(ctx, &store.ExamAttemptSecurityUpdate{Access: access, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, DesktopBuild: connect.DesktopBuild, DesktopCompatibilityPolicyRevision: connect.DesktopCompatibilityPolicyRevision, Control: foreign})
 	require.True(t, store.IsNotFound(err), "a watermark for another stream is refused")
 
 	renewalControl := control
 	renewalControl.ControlSequence = 11
-	renewed, err := ss.ExamAttempt().RenewParticipation(ctx, &store.ExamAttemptParticipationRenewal{
+	renewed, err := ss.ExamAttemptParticipation().RenewParticipation(ctx, &store.ExamAttemptParticipationRenewal{
 		CandidateAttemptProof: store.CandidateAttemptProof{
 			AttemptID:                access.AttemptID,
 			ParticipationID:          connected.Participation.ID,

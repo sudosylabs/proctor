@@ -67,8 +67,8 @@ func (s SQLInstallationStore) Bootstrap(
 			return nil, fmt.Errorf("lock installation bootstrap: %w", err)
 		}
 
-		var databaseNow time.Time
-		if err := tx.Get(ctx, &databaseNow, `SELECT CURRENT_TIMESTAMP`); err != nil {
+		databaseNow, err := databaseWallTime(ctx, tx)
+		if err != nil {
 			return nil, fmt.Errorf("read installation bootstrap time: %w", err)
 		}
 		prepared, err := prepareInstallationBootstrap(input, databaseNow)

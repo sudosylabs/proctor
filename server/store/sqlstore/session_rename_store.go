@@ -34,13 +34,19 @@ func (s SQLSessionStore) Rename(ctx context.Context, input *store.SessionRename)
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*model.Session, error) {
+		if err := lockSessionRowForUpdate(ctx, tx, input.SessionID.String(), input.UserID.String()); err != nil {
+			return nil, err
+		}
+		now, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
 		var row sessionRow
 		if err := tx.Get(ctx, &row, `SELECT `+strings.Join(sessionSliceColumns(), ",")+`
 		  FROM sessions
 		 WHERE sessions.id = ? AND sessions.user_id = ?
 		   AND sessions.archived_at IS NULL AND sessions.revoked_at IS NULL
-		   AND sessions.idle_expires_at > statement_timestamp() AND sessions.expires_at > statement_timestamp()
-		 FOR UPDATE`, input.SessionID.String(), input.UserID.String()); err != nil {
+		   AND sessions.idle_expires_at > ? AND sessions.expires_at > ?`, input.SessionID.String(), input.UserID.String(), now, now); err != nil {
 			return nil, translateError("session", input.SessionID.String(), err)
 		}
 

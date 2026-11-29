@@ -97,7 +97,7 @@ func (s SQLPersonalAccessTokenStore) Create(
 			return nil, preparationErr
 		}
 
-		if requireErr := requireMFARecoveryPATSource(ctx, tx, preparation.UserID, preparation.SessionID.String, databaseAt); requireErr != nil {
+		if requireErr := requireMFARecoveryPATSource(ctx, tx, preparation.UserID, preparation.SessionID.String); requireErr != nil {
 			return nil, requireErr
 		}
 
@@ -341,7 +341,7 @@ func (s SQLPersonalAccessTokenStore) ChangeState(
 		if err = requirePersonalAccessTokenPreparation(preparation, kind, input.UserID.String(), input.ID.String(), databaseAt); err != nil {
 			return nil, err
 		}
-		if requireErr := requireMFARecoveryPATSource(ctx, tx, preparation.UserID, preparation.SessionID.String, databaseAt); requireErr != nil {
+		if requireErr := requireMFARecoveryPATSource(ctx, tx, preparation.UserID, preparation.SessionID.String); requireErr != nil {
 			return nil, requireErr
 		}
 
@@ -462,7 +462,7 @@ func (s SQLPersonalAccessTokenStore) Revoke(
 			return nil, err
 		}
 
-		if requireErr := requireMFARecoveryPATSource(ctx, tx, preparation.UserID, preparation.SessionID.String, databaseAt); requireErr != nil {
+		if requireErr := requireMFARecoveryPATSource(ctx, tx, preparation.UserID, preparation.SessionID.String); requireErr != nil {
 			return nil, requireErr
 		}
 

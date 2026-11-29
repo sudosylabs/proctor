@@ -48,12 +48,8 @@ func (s SQLServingNodeLeaseStore) Upsert(ctx context.Context, claim *store.Servi
 		return nil, store.NewErrInvalidInput("serving_node_lease", "upsert", nil)
 	}
 
-	// The lease runs on the control pool, so ordinary load never makes a
-	// renewal wait for a connection. It is four round trips: BEGIN, the
-	// locks, one statement that decides and writes, and COMMIT. The locks
-	// stay a statement of their own because a statement reads with the
-	// snapshot it started with: a decision made in the locking statement could
-	// miss a renewal that committed while the lock was being waited for.
+	// The control pool keeps renewals independent of request load. Sample
+	// time after the node locks, then decide using a fresh statement snapshot.
 	return runSQLTransaction(ctx, s.GetControl().Begin, "upsert serving node lease", func(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
@@ -62,9 +58,13 @@ func (s SQLServingNodeLeaseStore) Upsert(ctx context.Context, claim *store.Servi
 			return nil, err
 		}
 
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
 		var row servingNodeLeaseUpsertRow
 		if err := tx.Get(ctx, &row, servingNodeLeaseUpsertSQL,
-			leaseID, leaseID, nodeID, nodeID, leaseID, lifetime.Microseconds()); err != nil {
+			at, leaseID, leaseID, nodeID, nodeID, leaseID, lifetime.Microseconds()); err != nil {
 			return nil, fmt.Errorf("upsert serving node lease: %w", translateError("serving_node_lease", nodeID, err))
 		}
 		if row.Conflict != "" {
@@ -83,7 +83,7 @@ func (s SQLServingNodeLeaseStore) Upsert(ctx context.Context, claim *store.Servi
 // (node_id_live); otherwise the lease is written with a fresh expiry.
 const servingNodeLeaseUpsertSQL = `
 WITH clock AS (
-	SELECT clock_timestamp() AS at
+	SELECT ?::timestamptz AS at
 ), verdict AS (
 	SELECT clock.at, CASE
 		WHEN current.lease_id = ? AND current.expires_at <= clock.at THEN 'lease_expired'

@@ -160,7 +160,7 @@ const currentSessionRecoveryPredicate = `sessions.authentication_generation = CO
 // access credential. Once recovery exists, that session must still belong to
 // the current generation; an old request cannot create new PAT authority after
 // reenrollment clears the restriction.
-func requireMFARecoveryPATSource(ctx context.Context, executor sqlxExecutor, userID, sessionID string, at time.Time) error {
+func requireMFARecoveryPATSource(ctx context.Context, executor sqlxExecutor, userID, sessionID string) error {
 	state, err := getMFARecoveryState(ctx, executor, model.UserID(userID))
 	if err != nil {
 		return err
@@ -172,11 +172,14 @@ func requireMFARecoveryPATSource(ctx context.Context, executor sqlxExecutor, use
 		return nil
 	}
 
-	var active bool
+	var expiry struct {
+		Idle     time.Time `db:"idle_expires_at"`
+		Absolute time.Time `db:"expires_at"`
+	}
 	if err := executor.Get(
 		ctx,
-		&active,
-		`SELECT true
+		&expiry,
+		`SELECT idle_expires_at, expires_at
 		FROM sessions
 		WHERE id = ?
 			AND user_id = ?
@@ -185,18 +188,21 @@ func requireMFARecoveryPATSource(ctx context.Context, executor sqlxExecutor, use
 			AND NOT mfa_enrollment_required
 			AND archived_at IS NULL
 			AND revoked_at IS NULL
-			AND idle_expires_at > ?
-			AND expires_at > ?
 		FOR SHARE`,
 		sessionID,
 		userID,
 		state.Generation,
-		at,
-		at,
 	); err != nil {
 		return translateError("session", "pat_preparation", err)
 	}
 
+	at, err := databaseWallTime(ctx, executor)
+	if err != nil {
+		return err
+	}
+	if !at.Before(expiry.Idle) || !at.Before(expiry.Absolute) {
+		return store.NewErrNotFound("session", "pat_preparation")
+	}
 	return nil
 }
 
@@ -220,14 +226,11 @@ func requireMFARecoveryAuthenticationMethodSource(
 	if state.Generation == 0 {
 		return nil
 	}
-	var source struct {
-		SessionID sql.NullString `db:"session_id"`
-		At        time.Time      `db:"at"`
-	}
+	var sessionID sql.NullString
 	if err := executor.Get(
 		ctx,
-		&source,
-		`SELECT session_id, clock_timestamp() AS at
+		&sessionID,
+		`SELECT session_id
 		FROM audit_events
 		WHERE id = ?
 			AND actor_id = ?
@@ -238,5 +241,5 @@ func requireMFARecoveryAuthenticationMethodSource(
 	); err != nil {
 		return translateError("audit_event", auditID.String(), err)
 	}
-	return requireMFARecoveryPATSource(ctx, executor, userID.String(), source.SessionID.String, source.At)
+	return requireMFARecoveryPATSource(ctx, executor, userID.String(), sessionID.String)
 }

@@ -49,12 +49,16 @@ func mfaRecoveryFixture(t *testing.T, ctx context.Context) mfaRecoverySQLFixture
 
 func saveMFARecoverySQLSession(t *testing.T, ctx context.Context, s *SQLStore, userID model.UserID, generation int64, restricted, strong bool) (*model.Session, *model.SessionCredential, string, string) {
 	t.Helper()
-	at := model.NowUTC()
+	at := storetest.DatabaseNow(t, s)
+	authenticatedAt := model.NowUTC()
+	if at.Before(authenticatedAt) {
+		authenticatedAt = at
+	}
 	access, refresh := model.NewCredentialToken(), model.NewCredentialToken()
-	candidate := &model.Session{UserID: userID, AuthenticationGeneration: generation, MFARecoveryRequired: restricted, ClientType: model.SessionClientWeb, AuthenticationMethod: "password", AuthenticationStrength: model.AuthenticationSingleFactor, AuthenticatedAt: at, IdleExpiresAt: at.Add(time.Hour), ExpiresAt: at.Add(2 * time.Hour)}
+	candidate := &model.Session{UserID: userID, AuthenticationGeneration: generation, MFARecoveryRequired: restricted, ClientType: model.SessionClientWeb, AuthenticationMethod: "password", AuthenticationStrength: model.AuthenticationSingleFactor, AuthenticatedAt: authenticatedAt, IdleExpiresAt: at.Add(time.Hour), ExpiresAt: at.Add(2 * time.Hour)}
 	if strong {
 		candidate.AuthenticationStrength = model.AuthenticationMultiFactor
-		candidate.MFACompletedAt = model.OptionalTimeFrom(at)
+		candidate.MFACompletedAt = model.OptionalTimeFrom(authenticatedAt)
 	}
 	input := sessionCreationForSQLTest(t, ctx, s, candidate, []*model.SessionCredential{{Kind: model.SessionCredentialAccess, TokenHash: model.HashToken(access), ExpiresAt: at.Add(time.Hour)}, {Kind: model.SessionCredentialRefresh, TokenHash: model.HashToken(refresh), ExpiresAt: at.Add(2 * time.Hour)}}, 10)
 	session, credentials, err := storetest.SaveSession(ctx, s, input)
@@ -70,7 +74,7 @@ func saveMFARecoverySQLSession(t *testing.T, ctx context.Context, s *SQLStore, u
 
 func (f mfaRecoverySQLFixture) resetInput(t *testing.T, ctx context.Context) *store.MFAAssistedReset {
 	t.Helper()
-	at := model.NowUTC().Truncate(time.Millisecond)
+	at := storetest.DatabaseNow(t, f.persistence).Truncate(time.Millisecond)
 	audit, notice := mfaSQLSecurityNoticeFixture(t, ctx, f.persistence, f.target, model.MailTemplateIdentityMFAReset, at)
 	return &store.MFAAssistedReset{Principal: f.principal, UserID: f.target.ID, IdentityVerified: true, Reason: "Authenticator lost", VerificationReference: "case-123", RecentAuthenticationTTL: time.Hour, AuditEventID: audit.ID, Notice: notice, NoticeAt: at}
 }
@@ -81,12 +85,12 @@ func TestMFAAssistedResetAtomicRetirementAndRestrictedReenrollment(t *testing.T)
 	defer cancel()
 	f := mfaRecoveryFixture(t, ctx)
 	s := f.persistence
-	pending, err := s.SeedPendingMFA(ctx, &model.MFACredential{UserID: f.target.ID, State: model.MFAStatePending, EncryptedSecret: "encrypted-secret", EncryptionKeyID: "0123456789abcdef0123456789abcdef", PendingExpiresAt: model.OptionalTimeFrom(model.NowUTC().Add(time.Minute))})
+	pending, err := s.SeedPendingMFA(ctx, &model.MFACredential{UserID: f.target.ID, State: model.MFAStatePending, EncryptedSecret: "encrypted-secret", EncryptionKeyID: "0123456789abcdef0123456789abcdef", PendingExpiresAt: model.OptionalTimeFrom(storetest.DatabaseNow(t, s).Add(time.Minute))})
 	require.NoError(t, err)
 	oldCode := model.HashToken(model.NewCredentialToken())
-	activationAt := model.NowUTC().Truncate(time.Millisecond)
+	activationAt := storetest.DatabaseNow(t, s).Truncate(time.Millisecond)
 	audit, notice := mfaSQLSecurityNoticeFixture(t, ctx, s, f.target, model.MailTemplateIdentityMFAEnabled, activationAt)
-	_, err = s.MFA().Activate(ctx, &store.MFAActivationMutation{Principal: mfaSQLPrincipal(f.targetSession, f.targetCredential), RecentAuthenticationTTL: time.Hour, CredentialID: pending.ID, UserID: f.target.ID, TimeStep: time.Now().Unix() / 30, RecoveryCodes: []*model.MFARecoveryCode{{CodeHash: oldCode}}, SessionID: f.targetSession.ID, At: activationAt, AuditEventID: audit.ID, AuditAt: activationAt, Notice: notice})
+	_, err = s.MFA().Activate(ctx, &store.MFAActivationMutation{Principal: mfaSQLPrincipal(f.targetSession, f.targetCredential), RecentAuthenticationTTL: time.Hour, CredentialID: pending.ID, UserID: f.target.ID, TimeStep: activationAt.Unix() / 30, RecoveryCodes: []*model.MFARecoveryCode{{CodeHash: oldCode}}, SessionID: f.targetSession.ID, At: activationAt, AuditEventID: audit.ID, AuditAt: activationAt, Notice: notice})
 	require.NoError(t, err)
 	patHash := model.HashToken(model.NewCredentialToken())
 	at := model.NowUTC()
@@ -163,9 +167,9 @@ func TestMFAAssistedResetAtomicRetirementAndRestrictedReenrollment(t *testing.T)
 	challengeAudit, _ := mfaSQLSecurityNoticeFixture(t, ctx, s, f.target, model.MailTemplateIdentityMFAEnabled, model.NowUTC())
 	_, err = s.MFA().Challenge(ctx, &store.MFAChallenge{Principal: principal, CredentialID: newPending.ID, RecoveryCodeHash: oldCode, VerifiedAt: model.NowUTC(), AuditEventID: challengeAudit.ID})
 	require.Error(t, err, "challenge bypassed required reenrollment")
-	activationAt = model.NowUTC().Truncate(time.Millisecond)
+	activationAt = storetest.DatabaseNow(t, s).Truncate(time.Millisecond)
 	audit, notice = mfaSQLSecurityNoticeFixture(t, ctx, s, f.target, model.MailTemplateIdentityMFAEnabled, activationAt)
-	activated, err := s.MFA().Activate(ctx, &store.MFAActivationMutation{Principal: principal, RecentAuthenticationTTL: time.Hour, CredentialID: newPending.ID, UserID: f.target.ID, TimeStep: time.Now().Unix() / 30, RecoveryCodes: []*model.MFARecoveryCode{{CodeHash: model.HashToken(model.NewCredentialToken())}}, SessionID: freshSession.ID, At: activationAt, AuditEventID: audit.ID, AuditAt: activationAt, Notice: notice})
+	activated, err := s.MFA().Activate(ctx, &store.MFAActivationMutation{Principal: principal, RecentAuthenticationTTL: time.Hour, CredentialID: newPending.ID, UserID: f.target.ID, TimeStep: activationAt.Unix() / 30, RecoveryCodes: []*model.MFARecoveryCode{{CodeHash: model.HashToken(model.NewCredentialToken())}}, SessionID: freshSession.ID, At: activationAt, AuditEventID: audit.ID, AuditAt: activationAt, Notice: notice})
 	require.NoError(t, err)
 	state, err = s.MFA().GetRecoveryState(ctx, f.target.ID)
 	require.NoError(t, err, "activation lost permanent fence: %#v", state)
@@ -176,7 +180,7 @@ func TestMFAAssistedResetAtomicRetirementAndRestrictedReenrollment(t *testing.T)
 	require.True(t, mfaSQLPrincipal(activated.Session, freshCredential).HasStrongAuthentication(), "activation did not restore exact current Session")
 	_, _, err = s.SessionCredential().GetSessionByTokenHash(ctx, model.HashToken(otherAccess), model.SessionCredentialAccess)
 	require.True(t, store.IsNotFound(err), "other recovery Session gained normal access")
-	err = requireMFARecoveryPATSource(ctx, s.GetMaster(), f.target.ID.String(), f.targetSession.ID.String(), model.NowUTC())
+	err = requireMFARecoveryPATSource(ctx, s.GetMaster(), f.target.ID.String(), f.targetSession.ID.String())
 	require.Error(t, err, "old request can issue PAT after reenrollment")
 	err = requireSessionAuthenticationGeneration(ctx, s.GetMaster(), otherSession)
 	require.Error(t, err, "stale restricted Session accepted after activation")
@@ -201,6 +205,18 @@ func TestMFAAssistedResetAtomicRetirementAndRestrictedReenrollment(t *testing.T)
 			}
 		})
 	}
+	t.Run("expired current Session", func(t *testing.T) {
+		audit, auditErr := s.Audit().Save(ctx, &model.AuditEvent{
+			ActorID: f.target.ID, SessionID: activated.Session.ID, Action: string(model.ActionExternalIdentityManage),
+			Resource:  model.Resource{Type: model.ResourceUser, ID: f.target.ID.String()},
+			ScopeType: model.RoleScopeInstitution, ScopeID: model.NewInstitutionID().String(),
+			Status: model.AuditStatusAttempt, NodeID: "recovery-fence",
+		})
+		require.NoError(t, auditErr)
+		storetest.AdvanceClock(t, s, activated.Session.IdleExpiresAt.Sub(storetest.DatabaseNow(t, s))+time.Second)
+		sourceErr := requireMFARecoveryAuthenticationMethodSource(ctx, s.GetMaster(), f.target.ID, audit.ID)
+		require.True(t, store.IsNotFound(sourceErr), "expired source retained credential change authority: %v", sourceErr)
+	})
 	_ = otherCredential
 	err = requireSessionIssuanceRecovery(ctx, s.GetMaster(), &model.Session{UserID: f.target.ID, AuthenticationGeneration: 1, AuthenticationMethod: "oidc", AuthenticationProviderID: "campus", ClientType: model.SessionClientWeb}, oldState.ID)
 	require.ErrorIs(t, err, store.ErrAuthenticationGenerationChanged)

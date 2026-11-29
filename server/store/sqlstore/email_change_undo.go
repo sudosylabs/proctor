@@ -50,12 +50,7 @@ func (s SQLUserTokenStore) ConsumeEmailChangeUndo(ctx context.Context, input *st
 			}
 		}
 
-		databaseNow, err := jobDatabaseNow(ctx, tx)
-		if err != nil {
-			return nil, err
-		}
-
-		token, err := lockActiveUserToken(ctx, tx, input.TokenHash, model.UserTokenEmailChangeUndo, databaseNow)
+		token, err := lockActiveUserToken(ctx, tx, input.TokenHash, model.UserTokenEmailChangeUndo)
 		if err != nil {
 			return nil, err
 		}
@@ -85,6 +80,14 @@ func (s SQLUserTokenStore) ConsumeEmailChangeUndo(ctx context.Context, input *st
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("check email change undo target: %w", err)
+		}
+
+		databaseNow, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		if !databaseNow.Before(token.ExpiresAt) {
+			return nil, store.NewErrNotFound("user_token", "")
 		}
 
 		at := transitionInstant(databaseNow, token.CreatedAt, token.UpdatedAt, user.UpdatedAt)

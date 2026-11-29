@@ -66,11 +66,11 @@ func TestAdministratorRecoveryStore(t *testing.T, ss store.Store, probes ...Admi
 	require.Equal(t, 0, noPendingAfterLiveNode.Reconciled)
 	require.NoError(t, ss.ServingNodeLease().Delete(ctx, &store.ServingNodeLeaseDeletion{NodeID: "serving-node-a", LeaseID: liveLeaseID}))
 	staleLeaseID := model.NewID()
-	_, err = ss.ServingNodeLease().Upsert(ctx, &store.ServingNodeLeaseClaim{
+	staleLease, err := ss.ServingNodeLease().Upsert(ctx, &store.ServingNodeLeaseClaim{
 		NodeID: "stale-serving-node", LeaseID: staleLeaseID, Lifetime: store.ServingNodeLeaseMinimumLifetime,
 	})
 	require.NoError(t, err)
-	time.Sleep(5 * store.ServingNodeLeaseMinimumLifetime)
+	AdvanceClock(t, ss, staleLease.ExpiresAt.Sub(DatabaseNow(t, ss))+time.Second)
 	_, err = ss.ServingNodeLease().Upsert(ctx, &store.ServingNodeLeaseClaim{
 		NodeID: "stale-serving-node", LeaseID: staleLeaseID, Lifetime: 30 * time.Second,
 	})
@@ -87,7 +87,7 @@ func TestAdministratorRecoveryStore(t *testing.T, ss store.Store, probes ...Admi
 	mfaAudit, mfaNotice := mfaSecurityNoticeFixture(t, ctx, ss, installed.Administrator, model.MailTemplateIdentityMFAEnabled, mfaAt)
 	_, err = ss.MFA().Activate(ctx, &store.MFAActivationMutation{
 		Principal: mfaPrincipal(t, ctx, ss, raw.access), RecentAuthenticationTTL: time.Hour,
-		CredentialID: pendingMFA.ID, UserID: installed.Administrator.ID, TimeStep: time.Now().Unix() / 30,
+		CredentialID: pendingMFA.ID, UserID: installed.Administrator.ID, TimeStep: DatabaseNow(t, ss).Unix() / 30,
 		RecoveryCodes: []*model.MFARecoveryCode{{CodeHash: model.HashToken(model.NewCredentialToken())}},
 		SessionID:     preservedSession.ID, At: model.TimeUTC(mfaAt), AuditEventID: mfaAudit.ID, AuditAt: mfaAt,
 		Notice: mfaNotice,

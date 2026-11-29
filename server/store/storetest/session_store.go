@@ -934,7 +934,13 @@ func saveSession(
 	maximum int,
 ) (*model.Session, []*model.SessionCredential, rawSessionCredentials) {
 	t.Helper()
-	session, credentials, raw := newSessionAt(userID, DatabaseNow(t, ss))
+	// Save stamps creation on the node. Keep the proof visible to both clocks.
+	at := DatabaseNow(t, ss)
+	session, credentials, raw := newSessionAt(userID, at)
+	session.AuthenticatedAt = model.NowUTC()
+	if at.Before(session.AuthenticatedAt) {
+		session.AuthenticatedAt = at
+	}
 	savedSession, savedCredentials, err := SaveSession(ctx, ss, testSessionCreation(t, ctx, ss, session, credentials, maximum))
 	require.NoError(t, err)
 	return savedSession, savedCredentials, raw

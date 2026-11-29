@@ -40,11 +40,11 @@ func TestAdministratorMFAResetStore(t *testing.T, ss store.Store, probes ...Admi
 	input := &store.AdministratorMFAReset{InstitutionID: installed.Institution.ID, UserID: userID, MFAEnabled: true}
 	session, _, raw := saveSession(t, ctx, ss, userID.String(), 10)
 	pending := savePendingMFA(t, ctx, ss, userID)
-	at := model.NowUTC()
+	at := DatabaseNow(t, ss)
 	audit, notice := mfaSecurityNoticeFixture(t, ctx, ss, installed.Administrator, model.MailTemplateIdentityMFAEnabled, at)
 	_, err = ss.MFA().Activate(ctx, &store.MFAActivationMutation{
 		Principal: mfaPrincipal(t, ctx, ss, raw.access), RecentAuthenticationTTL: time.Hour,
-		CredentialID: pending.ID, UserID: userID, TimeStep: time.Now().Unix() / 30,
+		CredentialID: pending.ID, UserID: userID, TimeStep: at.Unix() / 30,
 		RecoveryCodes: []*model.MFARecoveryCode{{CodeHash: model.HashToken(model.NewCredentialToken())}},
 		SessionID:     session.ID, At: at, AuditEventID: audit.ID, AuditAt: at, Notice: notice,
 	})

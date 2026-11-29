@@ -19,6 +19,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/storetest"
 )
 
 // TestServingNodeLeaseUpsertDecidesOnTheDatabaseClock pins the renewal rules
@@ -45,8 +46,7 @@ func TestServingNodeLeaseUpsertDecidesOnTheDatabaseClock(t *testing.T) {
 	_, err = leases.Upsert(ctx, &store.ServingNodeLeaseClaim{NodeID: "node-a", LeaseID: model.NewID(), Lifetime: 30 * time.Second})
 	require.True(t, store.IsConflict(err), "another live lease for the node is never replaced: %v", err)
 
-	_, err = sqlStore.GetMaster().Exec(ctx, `UPDATE serving_node_leases SET updated_at = clock_timestamp() - interval '2 minutes', expires_at = clock_timestamp() - interval '1 minute' WHERE node_id = 'node-a'`)
-	require.NoError(t, err)
+	storetest.AdvanceClock(t, sqlStore, renewed.ExpiresAt.Sub(storetest.DatabaseNow(t, sqlStore))+time.Second)
 	_, err = leases.Upsert(ctx, &store.ServingNodeLeaseClaim{NodeID: "node-a", LeaseID: first, Lifetime: 30 * time.Second})
 	require.True(t, store.IsConflict(err), "a lease that expired under its own ID is never revived: %v", err)
 

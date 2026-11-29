@@ -159,8 +159,32 @@ func (s SQLUserTokenStore) ChangeEmail(ctx context.Context, input *store.UserEma
 			return nil, err
 		}
 
-		var databaseNow time.Time
-		if err := tx.Get(ctx, &databaseNow, `SELECT clock_timestamp()`); err != nil {
+		user, err := lockActiveUserForEmailTransition(ctx, tx, input.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if user.Revision != input.ExpectedRevision || user.Email == input.NewEmail || user.Email != undoToken.Target {
+			return nil, store.NewErrConflict("user", "email_revision", nil)
+		}
+
+		mailEligibilityRevision, err := advanceUserMailEligibilityRevision(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+
+		var priorIDs []string
+		if err = tx.Select(
+			ctx,
+			&priorIDs,
+			`SELECT id FROM user_tokens WHERE user_id = ? AND purpose = ? AND archived_at IS NULL AND consumed_at IS NULL FOR UPDATE`,
+			input.UserID.String(),
+			model.UserTokenEmailVerification,
+		); err != nil {
+			return nil, fmt.Errorf("lock prior email tokens: %w", err)
+		}
+
+		databaseNow, err := databaseWallTime(ctx, tx)
+		if err != nil {
 			return nil, fmt.Errorf("read user email change database time: %w", err)
 		}
 
@@ -191,30 +215,6 @@ func (s SQLUserTokenStore) ChangeEmail(ctx context.Context, input *store.UserEma
 		)
 		if err != nil {
 			return nil, err
-		}
-
-		user, err := lockActiveUserForEmailTransition(ctx, tx, input.UserID)
-		if err != nil {
-			return nil, err
-		}
-		if user.Revision != input.ExpectedRevision || user.Email == input.NewEmail || user.Email != undoToken.Target {
-			return nil, store.NewErrConflict("user", "email_revision", nil)
-		}
-
-		mailEligibilityRevision, err := advanceUserMailEligibilityRevision(ctx, tx)
-		if err != nil {
-			return nil, err
-		}
-
-		var priorIDs []string
-		if err = tx.Select(
-			ctx,
-			&priorIDs,
-			`SELECT id FROM user_tokens WHERE user_id = ? AND purpose = ? AND archived_at IS NULL AND consumed_at IS NULL FOR UPDATE`,
-			input.UserID.String(),
-			model.UserTokenEmailVerification,
-		); err != nil {
-			return nil, fmt.Errorf("lock prior email tokens: %w", err)
 		}
 
 		// Existing lifecycle times can lead the database clock. Preserve their
@@ -864,13 +864,8 @@ func (s SQLUserTokenStore) ConsumeEmailVerification(
 			return nil, err
 		}
 
-		databaseNow, err := jobDatabaseNow(ctx, tx)
-		if err != nil {
-			return nil, err
-		}
-
 		token, err := lockActiveUserToken(
-			ctx, tx, tokenHash, model.UserTokenEmailVerification, databaseNow,
+			ctx, tx, tokenHash, model.UserTokenEmailVerification,
 		)
 		if err != nil {
 			return nil, err
@@ -879,6 +874,14 @@ func (s SQLUserTokenStore) ConsumeEmailVerification(
 		user, err := lockTokenUser(ctx, tx, token)
 		if err != nil {
 			return nil, err
+		}
+
+		databaseNow, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		if !databaseNow.Before(token.ExpiresAt) {
+			return nil, store.NewErrNotFound("user_token", "")
 		}
 
 		at := transitionInstant(databaseNow, token.CreatedAt, token.UpdatedAt, user.UpdatedAt)
@@ -1000,13 +1003,8 @@ func (s SQLUserTokenStore) ConsumePasswordReset(
 			return nil, err
 		}
 
-		databaseNow, err := jobDatabaseNow(ctx, tx)
-		if err != nil {
-			return nil, err
-		}
-
 		token, err := lockActiveUserToken(
-			ctx, tx, input.TokenHash, model.UserTokenPasswordReset, databaseNow,
+			ctx, tx, input.TokenHash, model.UserTokenPasswordReset,
 		)
 		if err != nil {
 			return nil, err
@@ -1047,6 +1045,14 @@ func (s SQLUserTokenStore) ConsumePasswordReset(
 				AND s.archived_at IS NULL
 				AND s.revoked_at IS NULL`, token.UserID); err != nil {
 			return nil, fmt.Errorf("read password reset Session floor: %w", err)
+		}
+
+		databaseNow, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		if !databaseNow.Before(token.ExpiresAt) {
+			return nil, store.NewErrNotFound("user_token", "")
 		}
 
 		at := passwordChangeInstant(transitionInstant(
@@ -1248,7 +1254,6 @@ func lockActiveUserToken(
 	executor sqlxExecutor,
 	tokenHash string,
 	purpose model.UserTokenPurpose,
-	at time.Time,
 ) (*userTokenRow, error) {
 	var row userTokenRow
 	if err := executor.Get(
@@ -1259,13 +1264,21 @@ func lockActiveUserToken(
 		       token_hash, target, expires_at, consumed_at
 		  FROM user_tokens
 		 WHERE token_hash = ? AND purpose = ?
-		   AND archived_at IS NULL AND consumed_at IS NULL AND expires_at > ?
+		   AND archived_at IS NULL AND consumed_at IS NULL
 		 FOR UPDATE`,
 		tokenHash,
 		purpose,
-		model.TimeUTC(at),
 	); err != nil {
 		return nil, translateError("user_token", "", err)
+	}
+	// Refuse an already-expired token before looking up related rows.
+	// The caller checks again after acquiring its later locks.
+	at, err := databaseWallTime(ctx, executor)
+	if err != nil {
+		return nil, err
+	}
+	if !at.Before(row.ExpiresAt) {
+		return nil, store.NewErrNotFound("user_token", "")
 	}
 	return &row, nil
 }

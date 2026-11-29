@@ -67,13 +67,11 @@ something an installation will live with for years.
 - **Move Store time in tests** with `storetest.AdvanceClock`. Take fixtures
   and comparison instants from `storetest.DatabaseNow`. Each node in a
   multi-node test has its own Store clock.
-- **Inline SQL clocks** remain in the areas awaiting conversion: account
-  recovery, access policy and authorization, password and user-token
-  stores, Session naming and MFA recovery fences, academic administration
-  and invitations, Exam and Sitting operations, Attempt runtime and
-  Workspace, browser and native exam delivery, exports and files, Jobs and
-  mail, audit and retention, platform settings and cluster leases, and
-  migration support.
+- **Inline SQL clocks** remain in the areas awaiting conversion: general
+  authorization, academic administration and invitations, Exam and Sitting
+  operations, Attempt runtime and Workspace, browser and native exam
+  delivery, exports and files, Jobs and mail, audit and retention, platform
+  settings and cluster discovery, and migration support.
 - **Never move backwards:** a recorded instant never precedes the one it
   supersedes (`updated_at = GREATEST(updated_at, ?)`).
 

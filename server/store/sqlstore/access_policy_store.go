@@ -92,8 +92,8 @@ func (s SQLAccessPolicyStore) Preflight(
 			return nil, &store.ErrAccessPolicyRevisionConflict{CurrentRevision: current.Revision}
 		}
 
-		var databaseNow time.Time
-		if getErr := tx.Get(ctx, &databaseNow, `SELECT clock_timestamp()`); getErr != nil {
+		databaseNow, getErr := databaseWallTime(ctx, tx)
+		if getErr != nil {
 			return nil, fmt.Errorf("read access policy preflight time: %w", getErr)
 		}
 
@@ -431,8 +431,8 @@ func lockUnblockedAccessPolicy(
 		return nil, time.Time{}, &store.ErrAccessPolicyRevisionConflict{CurrentRevision: current.Revision}
 	}
 
-	var databaseNow time.Time
-	if err = tx.Get(ctx, &databaseNow, `SELECT clock_timestamp()`); err != nil {
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return nil, time.Time{}, fmt.Errorf("read access policy mutation time: %w", err)
 	}
 

@@ -58,42 +58,69 @@ func NewScopeResolver(deps ScopeResolverDependencies) (*ScopeResolver, error) {
 	return resolver, nil
 }
 
+type resourceResolver struct {
+	resolve    func(*ScopeResolver, context.Context, model.Resource, *resolvedAuthorizationResource) error
+	auditScope func(model.Resource, resolvedAuthorizationResource) (model.RoleScopeType, string)
+	unitToken  bool
+}
+
+// The row for a resource owns its scope lookup, audit attribution and
+// eligibility for an academic-unit-bound personal access token.
+var resourceResolvers = map[model.ResourceType]resourceResolver{
+	model.ResourceInstitution:    {resolve: (*ScopeResolver).resolveInstitution, auditScope: institutionAuditScope},
+	model.ResourceAcademicUnit:   {resolve: (*ScopeResolver).resolveAcademicUnit, auditScope: academicUnitAuditScope, unitToken: true},
+	model.ResourceAcademicPeriod: {resolve: (*ScopeResolver).resolveAcademicPeriod, auditScope: academicPeriodAuditScope, unitToken: true},
+	model.ResourceProgramme:      {resolve: (*ScopeResolver).resolveProgramme, auditScope: descendantAuditScope, unitToken: true},
+	model.ResourceProgrammeLevel: {resolve: (*ScopeResolver).resolveProgrammeLevel, auditScope: descendantAuditScope, unitToken: true},
+	model.ResourceClass:          {resolve: (*ScopeResolver).resolveClass, auditScope: classAuditScope, unitToken: true},
+	model.ResourceExam:           {resolve: (*ScopeResolver).resolveExam, auditScope: descendantAuditScope, unitToken: true},
+	model.ResourceExamSitting:    {resolve: (*ScopeResolver).resolveExamSitting, auditScope: descendantAuditScope},
+	model.ResourceSubmission:     {resolve: (*ScopeResolver).resolveSubmission, auditScope: descendantAuditScope},
+	model.ResourceUser:           {resolve: (*ScopeResolver).resolveUser, auditScope: institutionAuditScope},
+}
+
 func (r *ScopeResolver) resolve(
 	ctx context.Context,
 	resource model.Resource,
 ) (resolvedAuthorizationResource, error) {
 	resolved := resolvedAuthorizationResource{academicUnitID: make(map[model.AcademicUnitID]struct{})}
-	var err error
-	switch resource.Type {
-	case model.ResourceInstitution:
-		err = r.resolveInstitution(ctx, resource, &resolved)
-	case model.ResourceAcademicUnit:
-		err = r.resolveAcademicUnit(ctx, resource, &resolved)
-	case model.ResourceAcademicPeriod:
-		err = r.resolveAcademicPeriod(ctx, resource, &resolved)
-	case model.ResourceProgramme:
-		err = r.resolveProgramme(ctx, resource, &resolved)
-	case model.ResourceProgrammeLevel:
-		err = r.resolveProgrammeLevel(ctx, resource, &resolved)
-	case model.ResourceClass:
-		err = r.resolveClass(ctx, resource, &resolved)
-	case model.ResourceExam:
-		err = r.resolveExam(ctx, resource, &resolved)
-	case model.ResourceExamSitting:
-		err = r.resolveExamSitting(ctx, resource, &resolved)
-	case model.ResourceSubmission:
-		err = r.resolveSubmission(ctx, resource, &resolved)
-	case model.ResourceUser:
-		err = r.resolveUser(ctx, resource, &resolved)
-	default:
+	entry, ok := resourceResolvers[resource.Type]
+	if !ok {
 		return resolved, apperror.New("authorization.request.invalid")
 	}
+	err := entry.resolve(r, ctx, resource, &resolved)
+	return resolved, err
+}
 
-	if err != nil {
-		return resolved, err
+func authorizationAuditScope(resource model.Resource, resolved resolvedAuthorizationResource) (model.RoleScopeType, string) {
+	entry, ok := resourceResolvers[resource.Type]
+	if !ok {
+		return "", ""
 	}
+	return entry.auditScope(resource, resolved)
+}
 
-	return resolved, nil
+func institutionAuditScope(_ model.Resource, resolved resolvedAuthorizationResource) (model.RoleScopeType, string) {
+	return model.RoleScopeInstitution, resolved.institutionID.String()
+}
+
+func academicUnitAuditScope(resource model.Resource, _ resolvedAuthorizationResource) (model.RoleScopeType, string) {
+	return model.RoleScopeAcademicUnit, resource.ID
+}
+
+func academicPeriodAuditScope(resource model.Resource, resolved resolvedAuthorizationResource) (model.RoleScopeType, string) {
+	if resolved.targetAcademicUnitID.IsZero() {
+		return institutionAuditScope(resource, resolved)
+	}
+	return descendantAuditScope(resource, resolved)
+}
+
+func descendantAuditScope(_ model.Resource, resolved resolvedAuthorizationResource) (model.RoleScopeType, string) {
+	return model.RoleScopeAcademicUnit, resolved.targetAcademicUnitID.String()
+}
+
+func classAuditScope(resource model.Resource, _ resolvedAuthorizationResource) (model.RoleScopeType, string) {
+	return model.RoleScopeClass, resource.ID
 }
 
 func (r *ScopeResolver) listScopeAncestors(
@@ -269,7 +296,8 @@ func (r *ScopeResolver) resolveClass(ctx context.Context, resource model.Resourc
 		return err
 	}
 
-	periodScope, err := r.resolve(ctx, model.Resource{Type: model.ResourceAcademicPeriod, ID: class.AcademicPeriodID.String()})
+	periodScope := resolvedAuthorizationResource{academicUnitID: make(map[model.AcademicUnitID]struct{})}
+	err = r.resolveAcademicPeriod(ctx, model.Resource{Type: model.ResourceAcademicPeriod, ID: class.AcademicPeriodID.String()}, &periodScope)
 	if err != nil {
 		if apperror.Is(err, "resource.not_found") {
 			return apperror.New("resource.not_found").WithField("resource", "class")

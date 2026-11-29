@@ -6,8 +6,8 @@ import { reauthenticationDestination, type ReauthenticationActions, type Reauthe
 import { message } from "../../i18n/messages";
 import { RailItem, TaskRail } from "../AccessPageShell/AccessPageShell";
 import { AccessTaskIntro } from "../AccessTaskIntro/AccessTaskIntro";
-import { SecurityCodeForm } from "../AccountSecurity/SecurityCodeForm";
-import { securityFailureMessage } from "../AccountSecurity/SecurityFeedback";
+import { SecurityCodeForm } from "../SecurityCode/SecurityCodeForm";
+import { securityFailureMessage } from "../SecurityCode/securityFailureMessage";
 import { Button, ButtonLink } from "../Button/Button";
 import { FormFeedback } from "../FormFeedback/FormFeedback";
 import { PasswordField } from "../InputField/PasswordField";

@@ -4,7 +4,7 @@ import { message } from "../../i18n/messages";
 import { AuthenticationCodeField, isCompleteAuthenticationCode, type AuthenticationCodeValue } from "../AuthenticationCodeField/AuthenticationCodeField";
 import { Button } from "../Button/Button";
 import { TaskStateActions } from "../TaskState/TaskState";
-import styles from "./AccountSecurity.module.css";
+import styles from "./SecurityCode.module.css";
 
 export function SecurityCodeForm({ cancel, describedBy, deadline, errorMessage, onSubmit, pending, enrollment = false, submitLabel }: {
   /** Quiet escape placed after the submit action in the same row. */
@@ -44,7 +44,7 @@ export function SecurityCodeForm({ cancel, describedBy, deadline, errorMessage, 
   }
 
   return (
-    <form className={styles.stack} onSubmit={submit} aria-busy={pending} noValidate>
+    <form className={styles.form} onSubmit={submit} aria-busy={pending} noValidate>
       <AuthenticationCodeField
         ref={input}
         id="security-code"

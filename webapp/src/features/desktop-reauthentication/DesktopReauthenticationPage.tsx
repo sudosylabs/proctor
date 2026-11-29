@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { AccessPageShell, RailItem, TaskRail } from "../../components/AccessPageShell/AccessPageShell";
-import { SecurityCodeForm } from "../../components/AccountSecurity/SecurityCodeForm";
+import { SecurityCodeForm } from "../../components/SecurityCode/SecurityCodeForm";
 import { AccessTaskIntro } from "../../components/AccessTaskIntro/AccessTaskIntro";
 import { Button } from "../../components/Button/Button";
 import { Fact, FactList } from "../../components/FactList/FactList";

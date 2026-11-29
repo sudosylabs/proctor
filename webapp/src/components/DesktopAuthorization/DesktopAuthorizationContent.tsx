@@ -2,7 +2,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { desktopAccountName, type DesktopAuthorizationAccount, type DesktopAuthorizationContext, type DesktopAuthorizationProvider, type DesktopLocalAuthenticationSubmission } from "../../features/desktop-authorization/DesktopAuthorizationApi";
 import type { DesktopAuthorizationJourney, DesktopJourneySnapshot, DesktopLocalFeedback, DesktopSecondFactorFeedback, DesktopTerminalState } from "../../features/desktop-authorization/DesktopAuthorizationJourney";
-import { SecurityCodeForm } from "../AccountSecurity/SecurityCodeForm";
+import { SecurityCodeForm } from "../SecurityCode/SecurityCodeForm";
 import { formatDateTime } from "../../i18n/dateTime";
 import { message } from "../../i18n/messages";
 import { RailItem, TaskRail } from "../AccessPageShell/AccessPageShell";

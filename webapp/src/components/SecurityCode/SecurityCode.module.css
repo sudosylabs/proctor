@@ -1,0 +1,18 @@
+@layer components {
+  .form {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+    gap: var(--proctor-space-5);
+  }
+
+  .hint {
+    color: var(--proctor-color-foreground-muted);
+    font-size: var(--proctor-font-size-body-small);
+    line-height: var(--proctor-line-height-body-small);
+  }
+
+  .hint:empty {
+    display: none;
+  }
+}

@@ -400,3 +400,34 @@ type OnboardingImportPurge struct {
 	ID model.OnboardingImportID
 	At time.Time
 }
+
+// OnboardingImportLookup names the retained import to read.
+type OnboardingImportLookup struct{ ID model.OnboardingImportID }
+
+// Validate checks the import selector before reading.
+func (q OnboardingImportLookup) Validate() error {
+	if !q.ID.IsValid() {
+		return NewErrInvalidInput("onboarding_import", "id", nil)
+	}
+	return nil
+}
+
+// Validate checks the states a caller wants to see.
+func (o OnboardingImportListOptions) Validate() error {
+	for _, state := range o.States {
+		if !state.IsValid() {
+			return NewErrInvalidInput("onboarding_import", "list_options", nil)
+		}
+	}
+	return nil
+}
+
+// Validate checks the states a caller wants to see.
+func (o StudentProgressionListOptions) Validate() error {
+	for _, state := range o.States {
+		if !state.IsValid() {
+			return NewErrInvalidInput("student_progression", "list_options", nil)
+		}
+	}
+	return nil
+}

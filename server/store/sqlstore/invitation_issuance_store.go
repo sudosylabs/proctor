@@ -31,10 +31,6 @@ func validateStudentClassInvitationIssue(input *store.StudentClassInvitationIssu
 		return store.NewErrInvalidInput("invitation", "issue", nil)
 	}
 
-	if err := input.Invitation.Validate(); err != nil {
-		return store.NewErrInvalidInput("invitation", "value", err)
-	}
-
 	if input.Invitation.Purpose != model.InvitationPurposeStudentClass ||
 		input.Invitation.State != model.InvitationPending ||
 		input.Occurrence.Kind != model.MailOccurrenceInvitation ||
@@ -105,10 +101,6 @@ func validateTeacherAcademicUnitInvitationIssue(input *store.TeacherAcademicUnit
 		!input.AuditEventID.IsValid() ||
 		input.AuditAt.IsZero() {
 		return store.NewErrInvalidInput("invitation", "issue", nil)
-	}
-
-	if err := input.Invitation.Validate(); err != nil {
-		return store.NewErrInvalidInput("invitation", "value", err)
 	}
 
 	if input.Invitation.Purpose != model.InvitationPurposeTeacherAcademicUnit ||
@@ -185,10 +177,6 @@ func validateScopedRoleInvitationIssue(input *store.ScopedRoleInvitationIssue) e
 		!input.AuditEventID.IsValid() ||
 		input.AuditAt.IsZero() {
 		return store.NewErrInvalidInput("invitation", "issue", nil)
-	}
-
-	if err := input.Invitation.Validate(); err != nil {
-		return store.NewErrInvalidInput("invitation", "value", err)
 	}
 
 	expectedKey := model.MailTemplateAccessAcademicUnitRoleInvitation
@@ -1166,9 +1154,6 @@ func (s SQLInvitationStore) ResolveOnboardingInvitationNoOp(
 	ctx context.Context,
 	candidate *model.Invitation,
 ) (*model.Invitation, bool, error) {
-	if candidate == nil || candidate.Validate() != nil {
-		return nil, false, store.NewErrInvalidInput("invitation", "onboarding_no_op", nil)
-	}
 	result, err := runSQLTransaction(ctx, s.GetMaster().Begin, "resolve onboarding invitation no-op", func(
 		ctx context.Context,
 		tx *sqlxTxWrapper,

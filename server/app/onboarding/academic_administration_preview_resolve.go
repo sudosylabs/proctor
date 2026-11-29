@@ -50,7 +50,7 @@ func AcademicAdministrationPreviewSkipReasons() []string {
 // AcademicAdministrationPreviewMaximumRows users match, so the caller
 // narrows the filter rather than acting on a truncated list.
 func (s *Service) resolveAcademicAdministrationPreview(ctx context.Context, id model.OnboardingImportID) error {
-	current, err := s.imports.GetOnboardingImport(ctx, id)
+	current, err := s.getStoredOnboardingImport(ctx, id)
 	if err != nil {
 		return err
 	}

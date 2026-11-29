@@ -21,7 +21,7 @@ import (
 )
 
 func (s *Service) executeImport(ctx context.Context, id model.OnboardingImportID, startAfter int, checkpoint func(int, int) error) error {
-	current, err := s.imports.GetOnboardingImport(ctx, id)
+	current, err := s.getStoredOnboardingImport(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -45,7 +45,7 @@ func (s *Service) executeImport(ctx context.Context, id model.OnboardingImportID
 		default:
 		}
 
-		latest, getErr := s.imports.GetOnboardingImport(ctx, id)
+		latest, getErr := s.getStoredOnboardingImport(ctx, id)
 		if getErr != nil {
 			return getErr
 		}
@@ -78,7 +78,7 @@ func (s *Service) executeImport(ctx context.Context, id model.OnboardingImportID
 			default:
 			}
 
-			latest, getErr = s.imports.GetOnboardingImport(ctx, id)
+			latest, getErr = s.getStoredOnboardingImport(ctx, id)
 			if getErr != nil {
 				return getErr
 			}

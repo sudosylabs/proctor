@@ -27,7 +27,11 @@ func (s *Service) resolveOnboardingInvitationNoOp(
 	candidate *model.Invitation,
 	commandIdempotency *store.CommandIdempotency,
 ) (view InvitationView, handled bool, err error) {
-	_, noOp, noOpErr := s.invitations.ResolveOnboardingInvitationNoOp(ctx, candidate)
+	selector := store.OnboardingInvitationCandidate{Invitation: candidate}
+	if validationErr := selector.Validate(); validationErr != nil {
+		return InvitationView{}, true, invitationStoreErrors.Translate(validationErr)
+	}
+	_, noOp, noOpErr := s.invitations.ResolveOnboardingInvitationNoOp(ctx, selector.Invitation)
 	if noOpErr != nil {
 		return InvitationView{}, true, invitationStoreErrors.Translate(noOpErr)
 	}

@@ -30,7 +30,7 @@ func (s *Service) acceptExternalIdentity(
 	if state == nil ||
 		state.Purpose != model.ExternalAuthenticationPurposeInvitationAdmission ||
 		!state.ID.IsValid() ||
-		!state.InvitationID.IsValid() ||
+		(store.InvitationLookup{ID: state.InvitationID}).Validate() != nil ||
 		!state.ConsumedAt.Valid ||
 		assertion == nil ||
 		assertion.ProviderID != state.Provider ||

@@ -62,7 +62,7 @@ func (s *Service) commitImport(
 		return nil, err
 	}
 
-	current, err := s.imports.GetOnboardingImport(ctx, id)
+	current, err := s.getStoredOnboardingImport(ctx, id)
 	if err != nil {
 		return nil, onboardingImportStoreErrors.Translate(err)
 	}
@@ -200,7 +200,7 @@ func (s *Service) cancelImport(
 		return nil, err
 	}
 
-	current, err := s.imports.GetOnboardingImport(ctx, id)
+	current, err := s.getStoredOnboardingImport(ctx, id)
 	if err != nil {
 		return nil, onboardingImportStoreErrors.Translate(err)
 	}

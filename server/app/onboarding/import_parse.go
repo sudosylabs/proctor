@@ -34,7 +34,7 @@ type onboardingImportJobCommand struct {
 }
 
 func (s *Service) parseImport(ctx context.Context, id model.OnboardingImportID) error {
-	current, err := s.imports.GetOnboardingImport(ctx, id)
+	current, err := s.getStoredOnboardingImport(ctx, id)
 	if err != nil {
 		return err
 	}

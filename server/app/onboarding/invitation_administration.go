@@ -147,7 +147,7 @@ func (s *Service) GetInvitation(
 		return InvitationAdministrationView{}, err
 	}
 
-	record, err := s.invitations.GetForAdministration(ctx, id, visibility)
+	record, err := s.getInvitationForAdministration(ctx, id, visibility)
 	if err != nil {
 		return InvitationAdministrationView{}, invitationStoreErrors.Translate(err)
 	}
@@ -171,7 +171,7 @@ func (s *Service) ResendInvitation(
 		return InvitationAdministrationView{}, err
 	}
 
-	current, err := s.invitations.GetForAdministration(ctx, id, visibility)
+	current, err := s.getInvitationForAdministration(ctx, id, visibility)
 	if err != nil {
 		return InvitationAdministrationView{}, invitationStoreErrors.Translate(err)
 	}
@@ -320,7 +320,7 @@ func (s *Service) RevokeInvitation(
 		return InvitationAdministrationView{}, err
 	}
 
-	current, err := s.invitations.GetForAdministration(ctx, id, visibility)
+	current, err := s.getInvitationForAdministration(ctx, id, visibility)
 	if err != nil {
 		return InvitationAdministrationView{}, invitationStoreErrors.Translate(err)
 	}
@@ -434,4 +434,14 @@ func (s *Service) RevokeInvitation(
 	view := invitationAdministrationView(result.Record)
 	view.Replayed = result.Replayed
 	return view, nil
+}
+
+func (s *Service) getInvitationForAdministration(
+	ctx context.Context, id model.InvitationID, visibility store.InvitationVisibilityScope,
+) (*store.InvitationAdministrationRecord, error) {
+	query := store.InvitationLookup{ID: id}
+	if err := query.Validate(); err != nil {
+		return nil, err
+	}
+	return s.invitations.GetForAdministration(ctx, query.ID, visibility)
 }

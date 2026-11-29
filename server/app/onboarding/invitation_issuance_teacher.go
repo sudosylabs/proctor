@@ -251,6 +251,9 @@ func (s *Service) storeTeacherAcademicUnitInvitation(
 		AuditEventID: reference.ID,
 		AuditAt:      reference.MutationAt,
 	}
+	if validationErr := input.Validate(); validationErr != nil {
+		return nil, validationErr
+	}
 	value, storeErr := s.invitations.IssueTeacherAcademicUnit(ctx, input, commandIdempotency)
 	if storeErr == nil && value.Duplicate {
 		return nil, apperror.New("onboarding_batch.duplicate")

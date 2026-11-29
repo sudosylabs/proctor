@@ -23,24 +23,18 @@ import (
 
 // Get returns the invitation with the given ID.
 func (s SQLInvitationStore) Get(ctx context.Context, id model.InvitationID) (*model.Invitation, error) {
-	if !id.IsValid() {
-		return nil, store.NewErrInvalidInput("invitation", "id", nil)
-	}
-	var row invitationRow
-	if err := s.GetMaster().Get(ctx, &row, `SELECT `+invitationColumns+` FROM invitations WHERE id = ?`, id.String()); err != nil {
-		return nil, translateError("invitation", id.String(), err)
+	row, readErr := getOne[invitationRow](ctx, s.GetMaster(), "invitation", id.String(), `SELECT `+invitationColumns+` FROM invitations WHERE id = ?`, id.String())
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }
 
 // GetByClaimHash returns the invitation whose current claim hash matches.
 func (s SQLInvitationStore) GetByClaimHash(ctx context.Context, claimHash string) (*model.Invitation, error) {
-	if !model.IsValidTokenHash(claimHash) {
-		return nil, store.NewErrInvalidInput("invitation", "claim_hash", nil)
-	}
-	var row invitationRow
-	if err := s.GetMaster().Get(ctx, &row, `SELECT `+invitationColumns+` FROM invitations WHERE claim_hash = ?`, claimHash); err != nil {
-		return nil, translateError("invitation", "claim", err)
+	row, readErr2 := getOne[invitationRow](ctx, s.GetMaster(), "invitation", "claim", `SELECT `+invitationColumns+` FROM invitations WHERE claim_hash = ?`, claimHash)
+	if readErr2 != nil {
+		return nil, readErr2
 	}
 	return row.model()
 }
@@ -55,10 +49,7 @@ func (s SQLInvitationStore) List(ctx context.Context, options store.InvitationLi
 	if err != nil {
 		return nil, err
 	}
-	more := len(rows) > options.Limit
-	if more {
-		rows = rows[:options.Limit]
-	}
+	rows, more := trimLookahead(rows, options.Limit)
 	items := make([]*store.InvitationAdministrationRecord, 0, len(rows))
 	for index := range rows {
 		record, recordErr := s.administrationRecord(ctx, rows[index])
@@ -77,9 +68,6 @@ func (s SQLInvitationStore) GetForAdministration(
 	id model.InvitationID,
 	visibility store.InvitationVisibilityScope,
 ) (*store.InvitationAdministrationRecord, error) {
-	if !id.IsValid() {
-		return nil, store.NewErrInvalidInput("invitation", "id", nil)
-	}
 	options := store.InvitationListOptions{Visibility: visibility, Limit: 1}
 	if err := validateInvitationListOptions(options); err != nil {
 		return nil, err
@@ -142,23 +130,18 @@ func (s SQLInvitationStore) listAdministrationRows(
 	exactID model.InvitationID,
 ) ([]invitationRow, error) {
 	conditions, args := invitationListConditions(options, exactID)
-	key, direction, keyset := "created_at", "ASC", ">"
+	order := keysetOrder{first: "created_at", second: "id", descending: options.Descending}
 	if options.Order == store.InvitationOrderExpires {
-		key = "expires_at"
+		order.first = "expires_at"
 	}
-	if options.Descending {
-		direction, keyset = "DESC", "<"
-	}
+	var cursor *keysetCursor
 	if !options.AfterAt.IsZero() {
-		conditions += " AND (" + key + ", id) " + keyset + " (?, ?)"
-		args = append(args, model.TimeUTC(options.AfterAt), options.AfterID.String())
+		cursor = &keysetCursor{model.TimeUTC(options.AfterAt), options.AfterID.String()}
 	}
-	query := `SELECT ` + invitationColumns + ` FROM invitations WHERE ` + conditions +
-		" ORDER BY " + key + " " + direction + ", id " + direction + " LIMIT ?"
-	args = append(args, options.Limit+1)
-	rows := []invitationRow{}
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
-		return nil, fmt.Errorf("list Invitations: %w", err)
+	query, args := order.appendPage(`SELECT `+invitationColumns+` FROM invitations WHERE `+conditions, args, cursor, lookaheadLimit(options.Limit))
+	rows, readErr3 := list[invitationRow](ctx, s.GetMaster(), "invitation_administration", "", query, args...)
+	if readErr3 != nil {
+		return nil, fmt.Errorf("list Invitations: %w", readErr3)
 	}
 	return rows, nil
 }

@@ -49,7 +49,7 @@ func (s *Service) acceptStudentClassByClaimHash(
 		return nil, apperror.New("invitation.invalid")
 	}
 
-	invitation, err := s.invitations.GetByClaimHash(ctx, claimHash)
+	invitation, err := s.getInvitationByClaimHash(ctx, claimHash)
 	if err != nil {
 		return nil, invalidInvitationError(err)
 	}
@@ -195,7 +195,7 @@ func (s *Service) acceptTeacherAcademicUnitByClaimHash(
 		return nil, apperror.New("invitation.invalid")
 	}
 
-	invitation, err := s.invitations.GetByClaimHash(ctx, claimHash)
+	invitation, err := s.getInvitationByClaimHash(ctx, claimHash)
 	if err != nil || invitation.Purpose != model.InvitationPurposeTeacherAcademicUnit {
 		return nil, invalidInvitationError(err)
 	}
@@ -382,7 +382,7 @@ func (s *Service) acceptScopedRoleByClaimHash(
 		return nil, access.InvalidTokenAppError()
 	}
 
-	invitation, err := s.invitations.GetByClaimHash(ctx, claimHash)
+	invitation, err := s.getInvitationByClaimHash(ctx, claimHash)
 	if err != nil || invitation.Purpose != purpose {
 		return nil, invalidInvitationError(err)
 	}
@@ -447,4 +447,12 @@ func (s *Service) acceptScopedRoleByClaimHash(
 		RoleBinding: result.RoleBinding,
 		Replayed:    result.Replayed,
 	}, nil
+}
+
+func (s *Service) getInvitationByClaimHash(ctx context.Context, hash string) (*model.Invitation, error) {
+	query := store.InvitationClaimLookup{Hash: hash}
+	if err := query.Validate(); err != nil {
+		return nil, err
+	}
+	return s.invitations.GetByClaimHash(ctx, query.Hash)
 }

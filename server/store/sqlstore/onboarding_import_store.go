@@ -312,17 +312,9 @@ func validStudentProgressionImport(value *store.OnboardingImport) bool {
 }
 
 func (s SQLInvitationStore) GetOnboardingImport(ctx context.Context, id model.OnboardingImportID) (*store.OnboardingImport, error) {
-	if !id.IsValid() {
-		return nil, store.NewErrInvalidInput("onboarding_import", "id", nil)
-	}
-	var row onboardingImportRow
-	if err := s.GetMaster().Get(
-		ctx,
-		&row,
-		`SELECT `+onboardingImportColumns+` FROM onboarding_imports WHERE id = ? AND expires_at > CURRENT_TIMESTAMP`,
-		id.String(),
-	); err != nil {
-		return nil, translateError("onboarding_import", id.String(), err)
+	row, readErr := getOne[onboardingImportRow](ctx, s.GetMaster(), "onboarding_import", id.String(), `SELECT `+onboardingImportColumns+` FROM onboarding_imports WHERE id = ? AND expires_at > CURRENT_TIMESTAMP`, id.String())
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.value()
 }
@@ -337,10 +329,6 @@ func (s SQLInvitationStore) ListOnboardingImports(
 	visibility := options.Visibility
 	states := make([]string, 0, len(options.States))
 	for _, state := range options.States {
-		if !state.IsValid() {
-			return nil, store.NewErrInvalidInput("onboarding_import", "list_options", nil)
-		}
-
 		states = append(states, string(state))
 	}
 
@@ -405,19 +393,15 @@ func (s SQLInvitationStore) ListOnboardingImports(
 		args = append(args, pq.Array(states))
 	}
 
-	direction, keyset := "DESC", "<"
-	if options.Ascending {
-		direction, keyset = "ASC", ">"
-	}
+	order := keysetOrder{first: "oi.created_at", second: "oi.id", descending: !options.Ascending}
+	var cursor *keysetCursor
 	if options.BeforeID.IsValid() {
-		conditions = append(conditions, "(oi.created_at, oi.id) "+keyset+" (?, ?)")
-		args = append(args, model.TimeUTC(options.BeforeCreatedAt), options.BeforeID.String())
+		cursor = &keysetCursor{model.TimeUTC(options.BeforeCreatedAt), options.BeforeID.String()}
 	}
-
-	args = append(args, options.Limit)
-	rows := []onboardingImportRow{}
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT `+onboardingImportColumns+` FROM onboarding_imports oi WHERE `+
-		strings.Join(conditions, " AND ")+` ORDER BY oi.created_at `+direction+`, oi.id `+direction+` LIMIT ?`, args...); err != nil {
+	query, args := order.appendPage(`SELECT `+onboardingImportColumns+` FROM onboarding_imports oi WHERE `+
+		strings.Join(conditions, " AND "), args, cursor, options.Limit)
+	rows, err := list[onboardingImportRow](ctx, s.GetMaster(), "onboarding_import", "", query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list onboarding imports: %w", err)
 	}
 
@@ -526,14 +510,15 @@ func (s SQLInvitationStore) ListStudentProgressionRoster(
 	if !classID.IsValid() || at.IsZero() || limit < 1 || limit > store.OnboardingImportMaximumRows+1 {
 		return nil, store.NewErrInvalidInput("student_progression", "roster", nil)
 	}
-	rows := make([]classMemberRow, 0, min(limit, 256))
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT `+strings.Join(classMemberColumns(), ",")+` FROM class_members
+	rows, err := list[classMemberRow](ctx, s.GetMaster(), "student_progression", classID.String(),
+		`SELECT `+strings.Join(classMemberColumns(), ",")+` FROM class_members
 		WHERE class_id = ?
 			AND archived_at IS NULL
 			AND start_at <= ?
 			AND (end_at IS NULL OR end_at > ?)
 		ORDER BY user_id, id
-		LIMIT ?`, classID.String(), at, at, limit); err != nil {
+		LIMIT ?`, classID.String(), at, at, limit)
+	if err != nil {
 		return nil, fmt.Errorf("list bounded student progression roster: %w", err)
 	}
 	members := make([]*model.ClassMember, 0, len(rows))
@@ -1002,25 +987,16 @@ func (s SQLInvitationStore) ListOnboardingImportRows(
 	if !id.IsValid() || after < 0 || limit < 1 || limit > store.OnboardingImportPageSize {
 		return nil, store.NewErrInvalidInput("onboarding_import", "rows", nil)
 	}
-	rows := make([]onboardingImportDetailRow, 0, limit+1)
-	if err := s.GetMaster().Select(
-		ctx,
-		&rows,
-		`SELECT `+onboardingImportDetailColumns+` FROM onboarding_import_rows
-		WHERE import_id = ?
-			AND row_number > ?
-		ORDER BY row_number
-		LIMIT ?`,
-		id.String(),
-		after,
-		limit+1,
-	); err != nil {
-		return nil, translateError("onboarding_import", id.String(), err)
+	order := keysetOrder{first: "row_number"}
+	cursor := keysetCursor{after}
+	query, args := order.appendPage(`SELECT `+onboardingImportDetailColumns+` FROM onboarding_import_rows WHERE import_id = ?`,
+		[]any{id.String()}, &cursor, lookaheadLimit(limit))
+	rows, err := list[onboardingImportDetailRow](ctx, s.GetMaster(), "onboarding_import", id.String(), query, args...)
+	if err != nil {
+		return nil, err
 	}
-	page := &store.OnboardingImportPage{Rows: make([]store.OnboardingImportRow, 0, min(limit, len(rows))), More: len(rows) > limit}
-	if page.More {
-		rows = rows[:limit]
-	}
+	rows, more := trimLookahead(rows, limit)
+	page := &store.OnboardingImportPage{Rows: make([]store.OnboardingImportRow, 0, len(rows)), More: more}
 	for _, row := range rows {
 		page.Rows = append(page.Rows, row.value())
 	}
@@ -1993,20 +1969,13 @@ func (s SQLInvitationStore) FailOnboardingImport(
 	if !id.IsValid() || !onboardingImportPublicCode.MatchString(code) || at.IsZero() {
 		return nil, store.NewErrInvalidInput("onboarding_import", "failure", nil)
 	}
-	var row onboardingImportRow
-	if err := s.GetMaster().Get(
-		ctx,
-		&row,
-		`UPDATE onboarding_imports
+	row, readErr2 := getOne[onboardingImportRow](ctx, s.GetMaster(), "onboarding_import", id.String(), `UPDATE onboarding_imports
 		SET state = 'failed', failure_code = ?, updated_at = ?, revision = revision+1
 		WHERE id = ?
 			AND state IN ('uploading', 'parsing', 'executing')
-		RETURNING `+onboardingImportColumns,
-		code,
-		at,
-		id.String(),
-	); err != nil {
-		return nil, translateError("onboarding_import", id.String(), err)
+		RETURNING `+onboardingImportColumns, code, at, id.String())
+	if readErr2 != nil {
+		return nil, readErr2
 	}
 	return row.value()
 }
@@ -2015,10 +1984,8 @@ func (s SQLInvitationStore) ListExpiredOnboardingImports(ctx context.Context, li
 	if limit < 1 || limit > 500 || at.IsZero() {
 		return nil, store.NewErrInvalidInput("onboarding_import", "retention", nil)
 	}
-	rows := make([]string, 0, limit)
-	if err := s.GetMaster().Select(
-		ctx,
-		&rows,
+	rows, err := list[string](
+		ctx, s.GetMaster(), "onboarding_import", "",
 		`SELECT id
 		FROM onboarding_imports
 		WHERE expires_at <= ?
@@ -2026,7 +1993,8 @@ func (s SQLInvitationStore) ListExpiredOnboardingImports(ctx context.Context, li
 		LIMIT ?`,
 		at,
 		limit,
-	); err != nil {
+	)
+	if err != nil {
 		return nil, fmt.Errorf("list expired onboarding imports: %w", err)
 	}
 	result := make([]model.OnboardingImportID, 0, len(rows))

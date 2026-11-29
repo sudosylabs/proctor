@@ -40,7 +40,7 @@ func (s *Service) ReplaceInvitation(
 		return InvitationAdministrationView{}, err
 	}
 
-	current, err := s.invitations.GetForAdministration(ctx, id, visibility)
+	current, err := s.getInvitationForAdministration(ctx, id, visibility)
 	if err != nil {
 		return InvitationAdministrationView{}, invitationStoreErrors.Translate(err)
 	}

@@ -89,7 +89,12 @@ func insertExamAttemptSubmittedEvent(ctx context.Context, tx *sqlxTxWrapper, ids
 	if err != nil {
 		return store.NewErrInvalidInput("domain_event", "value", nil).Wrap(err)
 	}
-	job, err := model.NewDomainEventDispatchJob(ids.JobID, event)
+	return insertDomainEvent(ctx, tx, event, ids.JobID)
+}
+
+// insertDomainEvent records the fact and its dispatch job in the mutation's transaction.
+func insertDomainEvent(ctx context.Context, tx *sqlxTxWrapper, event *model.DomainEvent, jobID model.JobID) error {
+	job, err := model.NewDomainEventDispatchJob(jobID, event)
 	if err != nil {
 		return store.NewErrInvalidInput("job", "domain_event_dispatch", nil).Wrap(err)
 	}

@@ -1116,9 +1116,12 @@ func retargetExamCorrectionSitting(
 		return previousRevisionID, fmt.Errorf("record live correction provenance: %w", err)
 	}
 
-	if _, err = tx.Exec(ctx, `SELECT enqueue_domain_event(?, jsonb_build_object('sitting_id', ?::text, 'exam_id', ?::text), ?)`,
-		string(model.DomainEventTopicExamSittingContentCorrected), input.SittingID.String(), input.ExamID.String(), databaseNow,
-	); err != nil {
+	event, err := model.NewExamSittingEvent(model.NewDomainEventID(),
+		model.DomainEventTopicExamSittingContentCorrected, databaseNow, input.SittingID, input.ExamID)
+	if err != nil {
+		return previousRevisionID, fmt.Errorf("build live correction event: %w", err)
+	}
+	if err = insertDomainEvent(ctx, tx, event, model.NewJobID()); err != nil {
 		return previousRevisionID, fmt.Errorf("record live correction event: %w", err)
 	}
 	return previousRevisionID, nil

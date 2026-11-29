@@ -9,7 +9,6 @@ package sqlstore
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/sudosylabs/proctor/server/model"
@@ -18,12 +17,16 @@ import (
 // recordClassMembershipChanged enqueues a single fact in the mutation's
 // transaction, including both classes for a transfer.
 func recordClassMembershipChanged(ctx context.Context, tx *sqlxTxWrapper, userID model.UserID, classIDs ...model.ClassID) error {
-	data, err := json.Marshal(model.ClassMembershipChanged{UserID: userID, ClassIDs: classIDs})
+	at, err := jobDatabaseNow(ctx, tx)
 	if err != nil {
-		return err
+		return fmt.Errorf("read class membership event time: %w", err)
 	}
-	if _, err = tx.Exec(ctx, `SELECT enqueue_domain_event(?, ?::jsonb, clock_timestamp())`,
-		string(model.DomainEventTopicClassMembershipChanged), string(data)); err != nil {
+	event, err := model.NewClassMembershipChangedEvent(model.NewDomainEventID(), at,
+		model.ClassMembershipChanged{UserID: userID, ClassIDs: classIDs})
+	if err != nil {
+		return fmt.Errorf("build class membership event: %w", err)
+	}
+	if err := insertDomainEvent(ctx, tx, event, model.NewJobID()); err != nil {
 		return fmt.Errorf("record class membership change: %w", err)
 	}
 	return nil

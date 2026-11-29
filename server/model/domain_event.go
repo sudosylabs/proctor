@@ -151,11 +151,20 @@ type ExamAttemptSubmittedEvent struct {
 func NewExamAttemptSubmittedEvent(spec ExamAttemptSubmittedEvent) (*DomainEvent, error) {
 	data := examAttemptSubmittedData{SubmissionID: spec.SubmissionID, AttemptID: spec.AttemptID,
 		SittingID: spec.SittingID, ExamID: spec.ExamID}
+	return newDomainEvent(spec.ID, DomainEventTopicExamAttemptSubmitted, spec.OccurredAt, data)
+}
+
+// NewExamSittingEvent builds a sitting lifecycle or content-correction fact.
+func NewExamSittingEvent(id DomainEventID, topic DomainEventTopic, at time.Time, sittingID ExamSittingID, examID ExamID) (*DomainEvent, error) {
+	return newDomainEvent(id, topic, at, examSittingData{SittingID: sittingID, ExamID: examID})
+}
+
+func newDomainEvent(id DomainEventID, topic DomainEventTopic, at time.Time, data any) (*DomainEvent, error) {
 	encoded, err := json.Marshal(data)
 	if err != nil {
-		return nil, invalidModelError("NewExamAttemptSubmittedEvent", "domain_event", "data", "encode exam.attempt.submitted data", "")
+		return nil, invalidModelError("newDomainEvent", "domain_event", "data", "cannot encode event data", "")
 	}
-	event := &DomainEvent{ID: spec.ID, Topic: DomainEventTopicExamAttemptSubmitted, OccurredAt: TimeUTC(spec.OccurredAt), Data: encoded}
+	event := &DomainEvent{ID: id, Topic: topic, OccurredAt: TimeUTC(at), Data: encoded}
 	if err = event.Validate(); err != nil {
 		return nil, err
 	}

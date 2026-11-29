@@ -689,6 +689,15 @@ func testSessionRevocationAttemptFence(t *testing.T, ss store.Store,
 
 func connectAttemptForSessionFence(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture) *store.ExamAttemptConnectResult {
 	t.Helper()
+	input := prepareAttemptConnection(t, ctx, ss, fixture)
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input,
+		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "session-fence-connect", "session-fence-connect"))
+	require.NoError(t, err)
+	return connected
+}
+
+func prepareAttemptConnection(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture) *store.ExamAttemptConnect {
+	t.Helper()
 	credentialHash := model.HashToken(model.NewCredentialToken())
 	input := &store.ExamAttemptConnect{
 		SittingID: fixture.sitting.ID, CandidateUserID: fixture.candidate.ID,
@@ -699,10 +708,67 @@ func connectAttemptForSessionFence(t *testing.T, ctx context.Context, ss store.S
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC(),
 	}
 	prepareExamAttemptConnect(t, ctx, ss, input)
-	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input,
-		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "session-fence-connect", "session-fence-connect"))
+	return input
+}
+
+// TestParticipationLeasesCutShortBySitting exercises both initial lease inserts
+// including a ready Attempt rejoining from a new Session.
+// The Sitting end is set right before each Connect so the window covers one call.
+func TestParticipationLeasesCutShortBySitting(t *testing.T, ss store.Store,
+	shortenSitting func(*testing.T, context.Context, *model.ExamSitting) (time.Time, func()),
+) {
+	t.Helper()
+	ctx := t.Context()
+	fixture := newExamAttemptFixture(t, ctx, ss)
+	first := prepareAttemptConnection(t, ctx, ss, fixture)
+	firstEnd, restoreSitting := shortenSitting(t, ctx, fixture.sitting)
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, first,
+		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "short-lease-connect", "short-lease-connect"))
 	require.NoError(t, err)
-	return connected
+	restoreSitting()
+	require.True(t, connected.FirstAdmission)
+	require.Equal(t, int64(1), connected.Participation.Generation)
+	requireShortParticipationLease(t, connected.Participation, firstEnd)
+
+	audit := saveExamAttemptReallowAudit(t, ctx, ss, fixture)
+	suspended, err := ss.ExamAttemptSupervision().SuspendAttempt(ctx, &store.ExamAttemptManualSuspension{
+		ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID,
+		SuspensionID: model.NewAttemptSuspensionID(), ActorUserID: fixture.manager.ID,
+		ExpectedRevision: connected.Attempt.Revision, PrivateReason: "check candidate setup",
+		AuditEventID: audit.ID, AuditAt: audit.CreatedAt,
+	}, examCommand(fixture.manager.ID, store.ExamAttemptSuspendOperation, "short-lease-suspend", "short-lease-suspend"))
+	require.NoError(t, err)
+	audit = saveExamAttemptReallowAudit(t, ctx, ss, fixture)
+	_, err = ss.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{
+		ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID,
+		SuspensionID: suspended.Suspension.ID, ActorUserID: fixture.manager.ID,
+		ExpectedRevision: suspended.Attempt.Revision, PrivateReason: "candidate setup checked",
+		AuditEventID: audit.ID, AuditAt: audit.CreatedAt,
+	}, examCommand(fixture.manager.ID, store.ExamAttemptReallowOperation, "short-lease-reallow", "short-lease-reallow"))
+	require.NoError(t, err)
+
+	firstSessionID := fixture.session.ID
+	fixture.session = saveRegisteredDesktopSession(t, ctx, ss, fixture.candidate.ID, fixture.institutionID)
+	require.NotEqual(t, firstSessionID, fixture.session.ID)
+	second := prepareAttemptConnection(t, ctx, ss, fixture)
+	secondEnd, restoreSitting := shortenSitting(t, ctx, fixture.sitting)
+	reconnected, err := ss.ExamAttemptParticipation().Connect(ctx, second,
+		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "short-lease-reconnect", "short-lease-reconnect"))
+	require.NoError(t, err)
+	restoreSitting()
+	require.False(t, reconnected.FirstAdmission)
+	require.Equal(t, connected.Attempt.ID, reconnected.Attempt.ID)
+	require.Equal(t, fixture.session.ID, reconnected.Connection.SessionID)
+	require.Equal(t, int64(2), reconnected.Participation.Generation)
+	requireShortParticipationLease(t, reconnected.Participation, secondEnd)
+}
+
+func requireShortParticipationLease(t *testing.T, participation *store.ExamAttemptParticipationView, end time.Time) {
+	t.Helper()
+	require.Zero(t, participation.RenewalSequence)
+	require.WithinDuration(t, end, participation.LeaseExpiresAt, 0)
+	require.Positive(t, participation.LeaseExpiresAt.Sub(participation.StartedAt))
+	require.Less(t, participation.LeaseExpiresAt.Sub(participation.StartedAt), model.AttemptParticipationInitialLease)
 }
 
 // TestBulkAccessPolicyAttemptFence proves a single replacement fences both candidates.

@@ -26,7 +26,7 @@ import (
 // lifecycleAdmission has no collaborators: no test here gets as far as
 // admitting a subscription or revalidating a principal.
 func lifecycleAdmission() *app.RealtimeAdmission {
-	return app.NewRealtimeAdmission(app.RealtimeAdmissionDependencies{})
+	return &app.RealtimeAdmission{}
 }
 
 // newTestLogger returns a real logger writing to a buffer the test may read.

@@ -125,6 +125,26 @@ func New(deps Dependencies) (*App, error) {
 	})
 	counts := administration.NewCounts(administrationCountsDependencies(onboardingPorts, runtime, identities))
 
+	reviewAuthorization := review.SittingManagerAuthorizer{
+		Reviews:  deps.Store.ExamIntegrityReview(),
+		Sittings: exams.sittings,
+		Audit:    shared.audit,
+	}
+	rules := []access.SubscriptionRule{
+		exams.authoring.Subscription(),
+		reviewAuthorization.Subscription(),
+		authorizer.UserSubscription(deps.OperationalRecorder),
+	}
+	admission, err := NewRealtimeAdmission(RealtimeAdmissionDependencies{
+		Principals:  identities,
+		Authorizer:  authorizer,
+		Operational: deps.OperationalRecorder,
+		Rules:       append(rules, exams.sittings.Subscriptions()...),
+	})
+	if err != nil {
+		return nil, err
+	}
+
 	return &App{
 		ExamPeople:           people.New(deps.Store, authorizer).Reporting("exam.unavailable"),
 		ReviewPeople:         people.New(deps.Store, authorizer).Reporting("exam.integrity_review.unavailable"),
@@ -164,21 +184,10 @@ func New(deps Dependencies) (*App, error) {
 		Counts:               counts,
 		Realtime:             shared.realtime,
 		ExamChanges:          shared.examChanges,
-		RealtimeAdmission: NewRealtimeAdmission(RealtimeAdmissionDependencies{
-			Principals: identities,
-			Exams:      exams.authoring,
-			Sittings:   exams.sittings,
-			Reviews: review.SittingManagerAuthorizer{
-				Reviews:  deps.Store.ExamIntegrityReview(),
-				Sittings: exams.sittings,
-				Audit:    shared.audit,
-			},
-			Authorizer:  authorizer,
-			Operational: deps.OperationalRecorder,
-		}),
-		Jobs:      runtime.operations,
-		Mail:      runtime.mail,
-		jobEngine: runtime.engine,
+		RealtimeAdmission:    admission,
+		Jobs:                 runtime.operations,
+		Mail:                 runtime.mail,
+		jobEngine:            runtime.engine,
 	}, nil
 }
 

@@ -119,9 +119,11 @@ func New(t testing.TB, options Options) *World {
 			Now: time.Now, NewID: model.NewExamSittingID,
 		})
 		require.NoError(t, err)
-		deps.Sittings = service
+		deps.Rules = service.Subscriptions()
 	}
-	world.Admission = app.NewRealtimeAdmission(deps)
+	admission, err := app.NewRealtimeAdmission(deps)
+	require.NoError(t, err)
+	world.Admission = admission
 	return world
 }
 

@@ -33,9 +33,9 @@ architecture:
 	$(GO_TEST) ./architecture
 
 # generate reruns every code generator in the module: the HTTP error mapping,
-# the OpenAPI and AsyncAPI artifacts, and each //go:generate line (the typed model IDs and
-# the three Store layers). It must leave a clean tree unchanged. Mail template
-# HTML needs Node and stays in mail-templates-generate.
+# the OpenAPI and AsyncAPI artifacts, the typed model IDs, and the timer and
+# retry Store layers. It must leave a clean tree unchanged. Mail template HTML
+# needs Node and stays in mail-templates-generate.
 generate: errors-generate openapi-build asyncapi-build
 	go generate ./...
 

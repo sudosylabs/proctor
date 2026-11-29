@@ -10,9 +10,6 @@ package localcachelayer_test
 import (
 	"context"
 	"errors"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -495,23 +492,6 @@ func TestLocalCacheRejectsUnboundedConstruction(t *testing.T) {
 	require.Error(t, err, "New() accepted nil recorder")
 	_, err = localcachelayer.New(validRoot, cache, localcachelayer.DefaultPolicy(), localcachelayer.NopRecorder{}, nil)
 	require.Error(t, err, "New() accepted nil invalidation fan-out")
-}
-
-func TestLocalCacheGeneratedForwardingIsCurrent(t *testing.T) {
-	t.Parallel()
-
-	temporary := t.TempDir()
-	generatedPath := filepath.Join(temporary, "forwarding_gen.go")
-	command := exec.CommandContext(t.Context(),
-		"go", "run", "../storetest/layergen", "-layer", "localcache", "-source", "..", "-output", generatedPath,
-	)
-	output, err := command.CombinedOutput()
-	require.NoError(t, err, "regenerate forwarding: %v\n%s", err, output)
-	want, err := os.ReadFile("forwarding_gen.go")
-	require.NoError(t, err)
-	got, err := os.ReadFile(generatedPath)
-	require.NoError(t, err)
-	require.Equal(t, string(want), string(got), "forwarding_gen.go is stale; run go generate ./store/localcachelayer")
 }
 
 func validAcademicPeriod() *model.AcademicPeriod {

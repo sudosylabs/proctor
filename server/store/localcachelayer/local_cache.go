@@ -81,8 +81,7 @@ func (NopInvalidationFanout) RegisterAcademicPeriod(func(context.Context, string
 }
 func (NopInvalidationFanout) BroadcastAcademicPeriod(context.Context, string) error { return nil }
 
-// Layer caches only its handwritten methods; every promoted store method
-// passes straight through.
+// Layer decorates AcademicPeriod and forwards the other stores unchanged.
 type Layer struct {
 	store.Store
 	cache        Cache
@@ -91,8 +90,11 @@ type Layer struct {
 	invalidation InvalidationFanout
 	cacheMu      sync.Mutex
 	generation   uint64
-	stores       localCacheStores
+	periods      store.AcademicPeriodStore
+	periodsOnce  sync.Once
 }
+
+var _ store.Store = (*Layer)(nil)
 
 // New wraps next and registers for academic period invalidations.
 func New(
@@ -130,6 +132,21 @@ func New(
 	}
 
 	return layer, nil
+}
+
+// AcademicPeriod returns the period store with caching for Get.
+func (l *Layer) AcademicPeriod() store.AcademicPeriodStore {
+	l.periodsOnce.Do(func() {
+		if next := l.Store.AcademicPeriod(); next != nil {
+			l.periods = &academicPeriodStore{AcademicPeriodStore: next, layer: l}
+		}
+	})
+	return l.periods
+}
+
+type academicPeriodStore struct {
+	store.AcademicPeriodStore
+	layer *Layer
 }
 
 func (s *academicPeriodStore) Get(ctx context.Context, id model.AcademicPeriodID) (*model.AcademicPeriod, error) {

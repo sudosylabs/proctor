@@ -274,16 +274,34 @@ func TestOwnerReplacesALostMachine(t *testing.T) {
 
 func TestOwnerWaitsForCapacityAndRecordsTheWait(t *testing.T) {
 	t.Parallel()
+	saved := make(chan struct{}, 1)
 	r := newPreparedRig(t, environment.OwnerTiming{}, func(r *rig) {
+		r.environments.saved = saved
 		r.host.SetDraining(true)
 	})
-	require.Eventually(t, func() bool {
-		row := r.environments.snapshot()
-		return row.State == model.AttemptEnvironmentWaitingCapacity && !row.WaitingSince.IsZero()
-	}, eventually, tick)
+	ctx, cancel := context.WithTimeout(t.Context(), eventually)
+	defer cancel()
+	waitState := func(state model.AttemptEnvironmentState) model.AttemptEnvironment {
+		t.Helper()
+		for {
+			row := r.environments.snapshot()
+			if row.State == state && (state != model.AttemptEnvironmentRunning || row.ProjectionCursor == r.workspace.cursor()) {
+				return row
+			}
+			select {
+			case <-saved:
+			case err := <-r.done:
+				t.Fatalf("owner stopped before reaching %s: %v", state, err)
+			case <-ctx.Done():
+				t.Fatalf("owner did not reach %s: %v", state, ctx.Err())
+			}
+		}
+	}
+	require.False(t, waitState(model.AttemptEnvironmentWaitingCapacity).WaitingSince.IsZero())
 	r.host.SetDraining(false)
-	r.running()
-	require.True(t, r.environments.snapshot().WaitingSince.IsZero())
+	r.poke()
+
+	require.True(t, waitState(model.AttemptEnvironmentRunning).WaitingSince.IsZero())
 	require.Equal(t, 1, r.evidence.gaps("environment_waiting_capacity"))
 }
 

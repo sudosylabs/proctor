@@ -22,7 +22,7 @@ type periodicTestRunner struct {
 	mu    sync.Mutex
 	calls int
 	err   error
-	seen  chan struct{}
+	seen  chan time.Time
 }
 
 func (r *periodicTestRunner) Run(context.Context) error {
@@ -30,7 +30,7 @@ func (r *periodicTestRunner) Run(context.Context) error {
 	r.calls++
 	r.mu.Unlock()
 	select {
-	case r.seen <- struct{}{}:
+	case r.seen <- time.Now():
 	default:
 	}
 	return r.err
@@ -75,8 +75,9 @@ func TestClonePeriodicTasksValidatesAndClones(t *testing.T) {
 func TestRunPeriodicTaskSpreadsItsRunsAroundTheInterval(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		runner := &periodicTestRunner{seen: make(chan struct{}, 3)}
+		runner := &periodicTestRunner{seen: make(chan time.Time, 3)}
 		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
 		done := make(chan struct{})
 		logger := newDiscardLogger(t)
 		go func() {
@@ -85,10 +86,10 @@ func TestRunPeriodicTaskSpreadsItsRunsAroundTheInterval(t *testing.T) {
 		}()
 
 		// The first run comes within one interval, at a random offset.
-		waitPeriodicWithin(t, runner.seen, 0, 2*time.Second)
+		first := waitPeriodicWithin(t, runner.seen, time.Now(), 0, 2*time.Second)
 		// Each later run comes after the interval, give or take a tenth.
-		waitPeriodicWithin(t, runner.seen, 1800*time.Millisecond, 2200*time.Millisecond)
-		waitPeriodicWithin(t, runner.seen, 1800*time.Millisecond, 2200*time.Millisecond)
+		second := waitPeriodicWithin(t, runner.seen, first, 1800*time.Millisecond, 2200*time.Millisecond)
+		waitPeriodicWithin(t, runner.seen, second, 1800*time.Millisecond, 2200*time.Millisecond)
 		cancel()
 		<-done
 		require.Equal(t, 3, runner.count(), "Run() calls")
@@ -98,19 +99,20 @@ func TestRunPeriodicTaskSpreadsItsRunsAroundTheInterval(t *testing.T) {
 func TestRunPeriodicTaskReportsErrorAndBacksOff(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		runner := &periodicTestRunner{err: errors.New("database unavailable"), seen: make(chan struct{}, 2)}
+		runner := &periodicTestRunner{err: errors.New("database unavailable"), seen: make(chan time.Time, 2)}
 		diagnostics, logs := newTestLogger(t)
 		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
 		done := make(chan struct{})
 		go func() {
 			runPeriodicTask(ctx, PeriodicTask{Name: "scan", Interval: 2 * time.Second, Runner: runner}, diagnostics, nil)
 			close(done)
 		}()
-		waitPeriodicWithin(t, runner.seen, 0, 2*time.Second)
+		first := waitPeriodicWithin(t, runner.seen, time.Now(), 0, 2*time.Second)
 		require.Contains(t, logs.String(), "run periodic runtime task scan", "periodic task error was not reported")
 		require.Contains(t, logs.String(), "database unavailable", "periodic task error was not reported")
 		// After a failure the wait doubles: four seconds, give or take a tenth.
-		waitPeriodicWithin(t, runner.seen, 3600*time.Millisecond, 4400*time.Millisecond)
+		waitPeriodicWithin(t, runner.seen, first, 3600*time.Millisecond, 4400*time.Millisecond)
 		cancel()
 		<-done
 	})
@@ -130,8 +132,8 @@ func TestPeriodicWaitDoublesUpToTenIntervals(t *testing.T) {
 func TestEngineOwnsPeriodicTaskLifecycleAndCopiesDefinitions(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		original := &periodicTestRunner{seen: make(chan struct{}, 1)}
-		replacement := &periodicTestRunner{seen: make(chan struct{}, 1)}
+		original := &periodicTestRunner{seen: make(chan time.Time, 1)}
+		replacement := &periodicTestRunner{seen: make(chan time.Time, 1)}
 		tasks := []PeriodicTask{{Name: "scan", Interval: 2 * time.Second, Runner: original}}
 		descriptor := testDescriptor(handlerFunc(func(context.Context, Execution) Outcome { return succeededOutcome() }))
 		engine, err := New(Dependencies{
@@ -142,7 +144,7 @@ func TestEngineOwnsPeriodicTaskLifecycleAndCopiesDefinitions(t *testing.T) {
 		tasks[0] = PeriodicTask{Name: "replacement", Interval: time.Hour, Runner: replacement}
 		err = engine.Start(context.Background())
 		require.NoError(t, err)
-		waitPeriodicWithin(t, original.seen, 0, 2*time.Second)
+		waitPeriodicWithin(t, original.seen, time.Now(), 0, 2*time.Second)
 		select {
 		case <-replacement.seen:
 			require.FailNow(t, "Engine retained the caller-owned periodic task slice")
@@ -159,28 +161,18 @@ func TestEngineOwnsPeriodicTaskLifecycleAndCopiesDefinitions(t *testing.T) {
 	})
 }
 
-// waitPeriodicWithin requires that the task runs again no sooner than
-// earliest and no later than latest from now.
-func waitPeriodicWithin(t *testing.T, seen <-chan struct{}, earliest, latest time.Duration) {
+// waitPeriodicWithin measures from the preceding run, at the instant it ran.
+func waitPeriodicWithin(t *testing.T, seen <-chan time.Time, start time.Time, earliest, latest time.Duration) time.Time {
 	t.Helper()
-	if earliest > 0 {
-		time.Sleep(earliest - time.Nanosecond)
-		synctest.Wait()
-		select {
-		case <-seen:
-			require.FailNow(t, "periodic task ran too early")
-		default:
-		}
+	timer := time.NewTimer(time.Until(start.Add(latest)) + time.Nanosecond)
+	defer timer.Stop()
+	select {
+	case at := <-seen:
+		require.GreaterOrEqual(t, at.Sub(start), earliest, "periodic task ran too early")
+		require.LessOrEqual(t, at.Sub(start), latest, "periodic task ran too late")
+		return at
+	case <-timer.C:
+		t.Fatal("periodic task did not run in time")
+		return time.Time{}
 	}
-	deadline := time.Now().Add(latest - max(earliest-time.Nanosecond, 0))
-	for time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-		synctest.Wait()
-		select {
-		case <-seen:
-			return
-		default:
-		}
-	}
-	require.FailNow(t, "periodic task did not run in time")
 }

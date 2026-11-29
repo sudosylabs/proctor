@@ -103,8 +103,10 @@ func TestExamSittingIntegration(t *testing.T) {
 	managerPrincipal, appErr := helper.App.Identity.AuthenticateAccess(ctx, managerLogin.Tokens.AccessToken)
 	require.NoError(t, appErr)
 	managerInvocation := invocation.New(*managerPrincipal, model.RequestMetadata{RequestID: "exam-sitting-manager-integration"})
+	databaseNow, err := persistence.DatabaseNow(ctx)
+	require.NoError(t, err)
 	managerMembership, err := persistence.SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{
-		AcademicUnitID: unit.ID, UserID: manager.ID, StartsAt: model.TimeFromMillis(model.GetMillis() - 1_000),
+		AcademicUnitID: unit.ID, UserID: manager.ID, StartsAt: databaseNow.Add(-time.Hour),
 	})
 	require.NoError(t, err)
 	managerRole, err := storetest.SaveRole(ctx, persistence, &model.Role{
@@ -118,7 +120,7 @@ func TestExamSittingIntegration(t *testing.T) {
 	require.NoError(t, err)
 	managerBinding, err := storetest.SaveRoleBinding(ctx, persistence, &model.RoleBinding{
 		UserID: manager.ID, RoleID: managerRole.ID, ScopeType: model.RoleScopeAcademicUnit,
-		ScopeID: unit.ID.String(), StartsAt: model.TimeFromMillis(model.GetMillis() - 1_000),
+		ScopeID: unit.ID.String(), StartsAt: databaseNow.Add(-time.Hour),
 	})
 	require.NoError(t, err)
 
@@ -263,7 +265,10 @@ func TestExamSittingIntegration(t *testing.T) {
 	require.Equal(t, closedEarly.Sitting.Revision, closedReplay.Sitting.Revision, "close live replay = %#v", closedReplay)
 	require.True(t, closedReplay.Sitting.ClosingAt.Time.Equal(closedEarly.Sitting.ClosingAt.Time), "close live replay = %#v", closedReplay)
 
-	_, err = storetest.EndAcademicUnitMember(ctx, persistence, managerMembership.ID, managerMembership.Revision, model.NowUTC().Add(-100*time.Millisecond))
+	databaseNow, err = persistence.DatabaseNow(ctx)
+	require.NoError(t, err)
+	endedAt := databaseNow.Add(-time.Minute)
+	_, err = storetest.EndAcademicUnitMember(ctx, persistence, managerMembership.ID, managerMembership.Revision, endedAt)
 	require.NoError(t, err)
 	_, appErr = helper.App.Sittings.GetExamSitting(ctx, managerInvocation, created.Exam.ID, scheduled.Sitting.ID)
 	require.True(t, apperror.Is(appErr, "resource.not_found"), "get after membership revocation error = %v", appErr)
@@ -271,7 +276,7 @@ func TestExamSittingIntegration(t *testing.T) {
 		model.ActionExamSittingView, model.Resource{Type: model.ResourceExamSitting, ID: scheduled.Sitting.ID.String()})
 	require.True(t, apperror.Is(appErr, "resource.not_found"), "subscription after membership revocation error = %v", appErr)
 	_, err = persistence.SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{
-		AcademicUnitID: unit.ID, UserID: manager.ID, StartsAt: model.TimeFromMillis(model.GetMillis() - 50),
+		AcademicUnitID: unit.ID, UserID: manager.ID, StartsAt: databaseNow.Add(-30 * time.Second),
 	})
 	require.NoError(t, err)
 	_, err = storetest.EndRoleBinding(ctx, persistence, managerBinding.ID, model.NowUTC().Add(-25*time.Millisecond))

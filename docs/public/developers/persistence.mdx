@@ -112,6 +112,16 @@ replace the constraint or lock that closes the race. Translate expected
 constraint outcomes into typed Store errors. Keep unexpected driver detail only
 in the wrapped internal cause.
 
+Keep lifetimes, quotas and lifecycle transitions in the owning Go operation.
+Use PostgreSQL constraints for identities, uniqueness and persisted row shape.
+The baseline's triggers reject forbidden changes to append-only records and
+cancel audit expiry when a new reference must keep an audit event.
+
+The Go operation that causes a durable fact commits the outbox row and its
+dispatch Job together with the change. An operation that queues work also sends
+a PostgreSQL notification in its transaction. Listeners receive the wake after
+commit, and workers can still find queued Jobs when a wake is missed.
+
 When a transaction touches several aggregates, lock them in one agreed order.
 Before you add another order, review the existing named operations that touch
 the same rows.

@@ -57,7 +57,7 @@ func TestExamSubmissionSealWritesOneDomainEvent(t *testing.T) {
 	})
 }
 
-func TestLifecycleTriggersWriteDomainEvents(t *testing.T) {
+func TestLifecycleWritesDomainEvents(t *testing.T) {
 	t.Parallel()
 	persistence := openTestStore(t)
 	resetTestStore(t, persistence)

@@ -70,8 +70,8 @@ type examAttemptManagerRow struct {
 	SuspensionSuspendedBy     sql.NullString `db:"suspension_suspended_by"`
 }
 
-const examAttemptManagerSelect = `SELECT a.id AS attempt_id, a.exam_id, a.exam_sitting_id,
-		a.candidate_user_id, a.admission_revision_id, a.state AS attempt_state,
+const examAttemptManagerSelect = `SELECT a.id AS attempt_id, ` + attemptIdentityColumns + `,
+		a.admission_revision_id, a.state AS attempt_state,
 		a.created_at AS attempt_created_at, a.updated_at AS attempt_updated_at, a.submitted_at,
 		a.revision AS attempt_revision, w.id AS workspace_id, w.cursor AS workspace_cursor,
 		w.created_at AS workspace_created_at, w.updated_at AS workspace_updated_at,
@@ -122,10 +122,10 @@ func (s *SQLExamAttemptStore) Get(
 		return nil, store.NewErrInvalidInput("exam_attempt", "identity", nil)
 	}
 
-	var row examAttemptManagerRow
-	if err := s.GetMaster().Get(ctx, &row, examAttemptManagerSelect+` WHERE a.exam_id = ?
-			AND a.id = ?`, examID.String(), attemptID.String()); err != nil {
-		return nil, translateError("exam_attempt", attemptID.String(), err)
+	row, err := getOne[examAttemptManagerRow](ctx, s.GetMaster(), "exam_attempt", attemptID.String(),
+		examAttemptManagerSelect+` WHERE a.exam_id = ? AND a.id = ?`, examID.String(), attemptID.String())
+	if err != nil {
+		return nil, err
 	}
 
 	return row.snapshot()
@@ -168,15 +168,14 @@ func (s *SQLExamAttemptStore) List(
 		args = append(args, pq.Array(states))
 	}
 
+	var cursor *keysetCursor
 	if !options.BeforeCreatedAt.IsZero() {
-		query += ` AND (a.created_at, a.id) < (?, ?)`
-		args = append(args, model.TimeUTC(options.BeforeCreatedAt), options.BeforeAttemptID.String())
+		cursor = &keysetCursor{model.TimeUTC(options.BeforeCreatedAt), options.BeforeAttemptID.String()}
 	}
-
-	query += ` ORDER BY a.created_at DESC, a.id DESC LIMIT ?`
-	args = append(args, options.Limit)
-	var rows []examAttemptManagerRow
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
+	order := keysetOrder{first: "a.created_at", second: "a.id", descending: true}
+	query, args = order.appendPage(query, args, cursor, options.Limit)
+	rows, err := list[examAttemptManagerRow](ctx, s.GetMaster(), "exam_attempt", options.ExamID.String(), query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list Exam Attempts: %w", err)
 	}
 
@@ -355,7 +354,7 @@ func (s *SQLExamAttemptStore) GetCandidatePresentation(
 			return nil, err
 		}
 
-		var header struct {
+		type presentationHeader struct {
 			examCapacityPolicyRow
 			Title                string    `db:"title"`
 			Instructions         string    `db:"instructions_markdown"`
@@ -369,7 +368,8 @@ func (s *SQLExamAttemptStore) GetCandidatePresentation(
 			SittingState         string    `db:"sitting_state"`
 			DatabaseNow          time.Time `db:"database_now"`
 		}
-		if err = tx.Get(ctx, &header, `SELECT r.title, r.instructions_markdown, r.policy_canonical,
+		header, err := getOne[presentationHeader](ctx, tx, "exam_revision", guard.RevisionID,
+			`SELECT r.title, r.instructions_markdown, r.policy_canonical,
 				r.browser_policy_canonical, r.browser_policy_digest,
 				r.number AS policy_revision_number, admitted.exam_resource_max_count,
 				admitted.exam_resource_max_bytes, admitted.exam_workspace_max_entries,
@@ -384,16 +384,16 @@ func (s *SQLExamAttemptStore) GetCandidatePresentation(
 				) AS browser_unavailable,
 				a.attempt_configuration_canonical, a.attempt_configuration_digest,
 				s.state AS sitting_state, statement_timestamp() AS database_now
-			FROM exam_revisions r
-			JOIN exam_sittings s ON s.exam_revision_id = r.id
-			JOIN exam_attempts a ON a.id = ?
-				AND a.exam_sitting_id = s.id
+			`+attemptSittingFrom+`
+			JOIN exam_revisions r ON r.id = s.exam_revision_id
 			JOIN exam_revisions admitted ON admitted.id = a.admission_revision_id
 				AND admitted.sealed = true
-			WHERE r.id = ?
+			WHERE a.id = ?
+				AND r.id = ?
 				AND r.sealed = true
-			FOR SHARE OF r, s, a`, guard.AttemptID, guard.RevisionID); err != nil {
-			return nil, translateError("exam_revision", guard.RevisionID, err)
+			FOR SHARE OF r, s, a`, guard.AttemptID, guard.RevisionID)
+		if err != nil {
+			return nil, err
 		}
 
 		capacity, err := header.examCapacityPolicyRow.policy()
@@ -444,7 +444,7 @@ func (s *SQLExamAttemptStore) GetCandidatePresentation(
 			return nil, err
 		}
 
-		var rows []struct {
+		type resourceRow struct {
 			ResourceID  string `db:"resource_id"`
 			DisplayName string `db:"display_name"`
 			Description string `db:"description"`
@@ -453,11 +453,13 @@ func (s *SQLExamAttemptStore) GetCandidatePresentation(
 			Position    int    `db:"position"`
 			SizeBytes   int64  `db:"size_bytes"`
 		}
-		if err = tx.Select(ctx, &rows, `SELECT resource_id, display_name,
+		rows, err := list[resourceRow](ctx, tx, "exam_revision_resource", guard.RevisionID,
+			`SELECT resource_id, display_name,
 				description_markdown AS description, position, media_type, size_bytes, sha256
 			FROM exam_revision_resources
 			WHERE exam_revision_id = ?
-			ORDER BY position`, guard.RevisionID); err != nil {
+			ORDER BY position`, guard.RevisionID)
+		if err != nil {
 			return nil, fmt.Errorf("list candidate Exam Resources: %w", err)
 		}
 
@@ -574,24 +576,18 @@ func listCandidateWorkspaceSnapshot(
 		}
 	}
 
-	var rows []candidateWorkspaceEntryRow
-	query := candidateWorkspaceEntrySelect
-	args := []any{options.Access.WorkspaceAttemptID().String()}
+	attemptID := options.Access.WorkspaceAttemptID().String()
+	var cursor *keysetCursor
 	if continuation {
-		query += ` AND (e.path, e.id) > (?, ?)`
-		args = append(args, afterPath, options.AfterEntryID.String())
+		cursor = &keysetCursor{afterPath, options.AfterEntryID.String()}
 	}
-
-	query += ` ORDER BY e.path, e.id LIMIT ?`
-	args = append(args, options.Limit+1)
-	if err := tx.Select(ctx, &rows, query, args...); err != nil {
+	order := keysetOrder{first: "e.path", second: "e.id"}
+	query, args := order.appendPage(candidateWorkspaceEntrySelect, []any{attemptID}, cursor, options.Limit+1)
+	rows, err := list[candidateWorkspaceEntryRow](ctx, tx, "attempt_workspace", attemptID, query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list candidate Attempt Workspace: %w", err)
 	}
-
-	hasMore := len(rows) > options.Limit
-	if hasMore {
-		rows = rows[:options.Limit]
-	}
+	rows, hasMore := trimLookahead(rows, options.Limit)
 
 	result := make([]store.CandidateAttemptWorkspaceItem, 0, len(rows))
 	for _, row := range rows {

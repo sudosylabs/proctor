@@ -172,7 +172,7 @@ func listSubmissions(
 func submissionListScope(options store.SubmissionListOptions) (string, []any) {
 	var ctes []string
 	var cteArgs []any
-	scope := `s.exam_sitting_id = ? AND s.exam_id = ?`
+	scope := `a.exam_sitting_id = ? AND a.exam_id = ?`
 	scopeArgs := []any{options.SittingID.String(), options.ExamID.String()}
 	reviewVisible := `?::boolean`
 	reviewArgs := []any{options.ReviewVisible}
@@ -207,9 +207,9 @@ func submissionListScope(options store.SubmissionListOptions) (string, []any) {
 	// count for every row before applying the limit.
 	cte := prefix + `submission_list AS NOT MATERIALIZED (
 			SELECT submission.id AS submission_id, e.id AS exam_id, d.title AS exam_title,
-				s.exam_sitting_id, s.id AS exam_attempt_id, candidate.id AS candidate_user_id,
-				candidate.username, candidate.display_name, submission.submitted_at, submission.receipt_code,
-				(SELECT COUNT(*) FROM integrity_flags flag WHERE flag.exam_attempt_id = s.id) AS flag_count,
+				a.exam_sitting_id, a.id AS exam_attempt_id, u.id AS candidate_user_id,
+				u.username, u.display_name, submission.submitted_at, submission.receipt_code,
+				(SELECT COUNT(*) FROM integrity_flags flag WHERE flag.exam_attempt_id = a.id) AS flag_count,
 				CASE WHEN submission.integrity_retired_at IS NULL THEN submission.unresolved_integrity_count ELSE 0 END
 					AS unresolved_integrity_count,
 				CASE WHEN submission.integrity_retired_at IS NULL THEN submission.integrity_state ELSE 'retired' END
@@ -217,14 +217,13 @@ func submissionListScope(options store.SubmissionListOptions) (string, []any) {
 				` + reviewVisible + ` AS review_visible,
 				review.id AS review_id, review.state AS review_state, review.release_state,
 				review.revision AS review_revision, review.finalized_by_user_id, review.finalized_at, review.released_at
-			FROM exam_submissions submission
-			JOIN exam_attempts s ON s.id = submission.exam_attempt_id
-			JOIN exams e ON e.id = s.exam_id
+			` + attemptCandidateFrom + `
+			JOIN exam_submissions submission ON submission.exam_attempt_id = a.id
+			JOIN exams e ON e.id = a.exam_id
 			JOIN exam_drafts d ON d.exam_id = e.id
-			JOIN users candidate ON candidate.id = s.candidate_user_id
 			LEFT JOIN submission_reviews review ON review.submission_id = submission.id
 			WHERE submission.sealed
-				AND candidate.id <> ?
+				AND u.id <> ?
 				AND ` + scope + `
 		)`
 	cteArgs = append(cteArgs, reviewArgs...)

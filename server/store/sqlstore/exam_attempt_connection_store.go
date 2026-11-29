@@ -464,9 +464,7 @@ func (s *SQLExamAttemptStore) loadConnectRuntimeCapabilities(
 					AND p.session_id = ?
 					AND c.session_id = ?
 			) AS runtime_available
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id
-			AND s.exam_id = a.exam_id
+		`+attemptSittingFrom+`
 		JOIN exam_revisions r ON r.id = s.exam_revision_id
 			AND r.exam_id = s.exam_id
 			AND r.sealed = true

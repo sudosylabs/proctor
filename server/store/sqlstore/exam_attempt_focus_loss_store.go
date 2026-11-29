@@ -531,9 +531,9 @@ const focusLossAccessColumns = candidateAttemptColumns + `,
 			c.closed_at AS connection_closed_at, c.close_reason AS connection_close_reason, r.policy_canonical`
 
 const candidateAttemptFocusLossSelect = `SELECT ` + focusLossAccessColumns + `
-		FROM exam_attempts a` + candidateAttemptSittingJoin + `
+		` + attemptSittingFrom + `
 		JOIN exam_revisions r ON r.id = a.admission_revision_id
-			AND r.sealed = true` + candidateAttemptConnectionJoins + candidateAttemptUserJoin + candidateAttemptWhere + `
+			AND r.sealed = true` + candidateAttemptConnectionJoins + attemptCandidateJoin + attemptCandidateWhere + `
 		FOR UPDATE OF a, p, c
 		FOR SHARE OF s, r, se, u`
 

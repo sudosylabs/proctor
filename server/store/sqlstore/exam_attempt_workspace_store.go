@@ -208,13 +208,12 @@ func lockAttemptWorkspaceEnvironmentRow(
 	err := tx.Get(
 		ctx,
 		&row,
-		`SELECT a.exam_id, a.exam_sitting_id, s.class_id, a.candidate_user_id, w.id AS workspace_id,
+		`SELECT `+attemptSittingIdentityColumns+`, w.id AS workspace_id,
 			a.admission_revision_id, s.exam_revision_id AS current_revision_id,
 			a.state AS attempt_state, s.state AS sitting_state, s.scheduled_end_at
 		FROM exam_attempts a
 		JOIN exam_attempt_workspaces w ON w.exam_attempt_id = a.id
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id
-			AND s.exam_id = a.exam_id
+		`+attemptSittingJoin+`
 		WHERE a.id = ?
 		FOR UPDATE OF a, w
 		FOR SHARE OF s`,
@@ -523,10 +522,7 @@ func listAttemptWorkspaceJournalSnapshot(
 		return nil, fmt.Errorf("list Attempt Workspace journal: %w", err)
 	}
 
-	page.HasMore = len(rows) > options.Limit
-	if page.HasMore {
-		rows = rows[:options.Limit]
-	}
+	rows, page.HasMore = trimLookahead(rows, options.Limit)
 
 	for _, row := range rows {
 		entryID, parseErr := model.ParseAttemptWorkspaceEntryID(row.EntryID)

@@ -854,15 +854,10 @@ func (s SQLExamRevisionStore) GetSummary(
 		return nil, store.NewErrInvalidInput("exam_revision", "identity", nil)
 	}
 
-	var row examRevisionHeaderRow
-	if err := s.GetMaster().Get(
-		ctx,
-		&row,
-		examRevisionHeaderSelect+` WHERE exam_id = ? AND id = ?`,
-		examID.String(),
-		revisionID.String(),
-	); err != nil {
-		return nil, translateError("exam_revision", revisionID.String(), err)
+	row, err := getOne[examRevisionHeaderRow](ctx, s.GetMaster(), "exam_revision", revisionID.String(),
+		examRevisionHeaderSelect+` WHERE exam_id = ? AND id = ?`, examID.String(), revisionID.String())
+	if err != nil {
+		return nil, err
 	}
 
 	return row.summary()
@@ -880,15 +875,14 @@ func (s SQLExamRevisionStore) List(ctx context.Context, options store.ExamRevisi
 
 	query := examRevisionHeaderSelect + ` WHERE exam_id = ?`
 	args := []any{options.ExamID.String()}
+	var cursor *keysetCursor
 	if options.BeforeNumber > 0 {
-		query += ` AND (number, id) < (?, ?)`
-		args = append(args, options.BeforeNumber, options.BeforeRevisionID.String())
+		cursor = &keysetCursor{options.BeforeNumber, options.BeforeRevisionID.String()}
 	}
-
-	query += ` ORDER BY number DESC, id DESC LIMIT ?`
-	args = append(args, options.Limit)
-	var rows []examRevisionHeaderRow
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
+	order := keysetOrder{first: "number", second: "id", descending: true}
+	query, args = order.appendPage(query, args, cursor, options.Limit)
+	rows, err := list[examRevisionHeaderRow](ctx, s.GetMaster(), "exam_revision", options.ExamID.String(), query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list Exam Revisions: %w", err)
 	}
 
@@ -922,15 +916,10 @@ func getExamRevisionSnapshot(
 	examID model.ExamID,
 	revisionID model.ExamRevisionID,
 ) (*model.ExamRevision, error) {
-	var header examRevisionHeaderRow
-	if err := executor.Get(
-		ctx,
-		&header,
-		examRevisionHeaderSelect+` WHERE exam_id = ? AND id = ?`,
-		examID.String(),
-		revisionID.String(),
-	); err != nil {
-		return nil, translateError("exam_revision", revisionID.String(), err)
+	header, err := getOne[examRevisionHeaderRow](ctx, executor, "exam_revision", revisionID.String(),
+		examRevisionHeaderSelect+` WHERE exam_id = ? AND id = ?`, examID.String(), revisionID.String())
+	if err != nil {
+		return nil, err
 	}
 
 	resources, err := getExamRevisionResourceSnapshots(ctx, executor, examID, revisionID)

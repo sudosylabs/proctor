@@ -48,8 +48,7 @@ func (s *SQLExamSubmissionStore) ListAutomaticSealTargets(ctx context.Context,
 			e.academic_unit_id, a.candidate_user_id AS candidate_id, a.id AS attempt_id,
 			w.id AS workspace_id, s.exam_revision_id AS current_revision_id,
 			p.id AS participation_id, p.generation, c.id AS connection_id
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id AND s.exam_id = a.exam_id
+		`+attemptSittingFrom+`
 		JOIN exams e ON e.id = a.exam_id
 		JOIN exam_attempt_workspaces w ON w.exam_attempt_id = a.id
 		JOIN LATERAL (
@@ -540,8 +539,7 @@ func lockAutomaticExamSubmission(
 			p.end_reason AS participation_end_reason, c.session_id, c.state AS connection_state,
 			c.opened_at AS connection_opened_at, c.closed_at AS connection_closed_at,
 			c.close_reason AS connection_close_reason, r.policy_canonical
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id AND s.exam_id = a.exam_id
+		`+attemptSittingFrom+`
 		JOIN exams e ON e.id = a.exam_id
 		JOIN exam_attempt_workspaces w ON w.exam_attempt_id = a.id
 		LEFT JOIN exam_submissions sub ON sub.exam_attempt_id = a.id AND sub.sealed = true

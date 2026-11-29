@@ -100,9 +100,7 @@ func guardExamAttemptReallowAuthority(
 	var guard examAttemptReallowGuard
 	query := `SELECT a.state AS attempt_state, s.state AS sitting_state, a.candidate_user_id,
 			` + attemptExamManagerExistsSQL + ` AS actor_is_manager
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id
-			AND s.exam_id = a.exam_id
+		` + attemptSittingFrom + `
 		WHERE a.id = ?
 			AND a.exam_id = ?
 			AND a.exam_sitting_id = ?`

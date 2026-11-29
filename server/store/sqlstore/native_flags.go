@@ -142,9 +142,7 @@ func suspendForNativeRule(
 		ctx,
 		&row,
 		`SELECT `+focusLossAccessColumns+`
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id
-			AND s.exam_id = a.exam_id
+		`+attemptSittingFrom+`
 		JOIN exam_revisions r ON r.id = a.admission_revision_id
 			AND r.sealed = true
 		JOIN exam_attempt_participations p ON p.id = ?

@@ -257,10 +257,8 @@ func (s *SQLExamAttemptStore) resolveCorrectionAcknowledgementTarget(
 	if err = tx.Get(
 		ctx,
 		&target,
-		`SELECT a.exam_id, a.exam_sitting_id, s.class_id, a.candidate_user_id
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id
-			AND s.exam_id = a.exam_id
+		`SELECT `+attemptSittingIdentityColumns+`
+		`+attemptSittingFrom+`
 		JOIN exam_revisions admission ON admission.id = a.admission_revision_id
 			AND admission.exam_id = a.exam_id
 		JOIN exam_revisions correction ON correction.id = ?

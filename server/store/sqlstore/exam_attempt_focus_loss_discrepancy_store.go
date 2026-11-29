@@ -31,9 +31,9 @@ type endedFocusLossAccessRow struct {
 const candidateAttemptEndedFocusLossSelect = `SELECT ` + candidateAttemptColumns + `,
 			sub.id AS submission_id, sub.final_focus_loss_sequence, p.end_reason AS participation_end_reason,
 			c.id AS connection_id, c.close_reason AS connection_close_reason
-		FROM exam_attempts a` + candidateAttemptSittingJoin + candidateAttemptConnectionJoins + candidateAttemptUserJoin + `
+		` + attemptSittingFrom + candidateAttemptConnectionJoins + attemptCandidateJoin + `
 		JOIN exam_submissions sub ON sub.exam_attempt_id = a.id AND sub.sealed = true AND sub.integrity_retired_at IS NULL
-			AND p.id = sub.participation_id AND p.generation = sub.generation AND c.id = sub.connection_id` + candidateAttemptWhere
+			AND p.id = sub.participation_id AND p.generation = sub.generation AND c.id = sub.connection_id` + attemptCandidateWhere
 
 const candidateAttemptEndedFocusLossReadSelect = candidateAttemptEndedFocusLossSelect + `
 		FOR SHARE OF a, p, c, sub, s, se, u`

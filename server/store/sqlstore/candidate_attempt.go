@@ -189,7 +189,7 @@ func readCandidateGuard(ctx context.Context, db sqlxExecutor, proof store.Candid
 	return row.candidateAttemptGuard, err
 }
 
-const candidateAttemptColumns = `a.id AS attempt_id, a.exam_id, a.exam_sitting_id, s.class_id, a.candidate_user_id,
+const candidateAttemptColumns = `a.id AS attempt_id, ` + attemptSittingIdentityColumns + `,
 			a.admission_revision_id, s.exam_revision_id AS current_revision_id,
 			a.state AS attempt_state, s.state AS sitting_state, s.scheduled_end_at,
 			p.id AS participation_id, p.state AS participation_state, p.generation, p.continuity_credential_hash,
@@ -197,9 +197,6 @@ const candidateAttemptColumns = `a.id AS attempt_id, a.exam_id, a.exam_sitting_i
 			se.revoked_at AS session_revoked_at, se.idle_expires_at AS session_idle_expires_at,
 			se.expires_at AS session_expires_at, u.archived_at AS user_archived_at,
 			u.disabled_at AS user_disabled_at`
-
-const candidateAttemptSittingJoin = `
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id AND s.exam_id = a.exam_id`
 
 const candidateAttemptConnectionJoins = `
 		JOIN exam_attempt_participations p ON p.exam_attempt_id = a.id
@@ -220,15 +217,7 @@ const candidateAttemptDesktopJoin = candidateAttemptDesktopRegistrationJoin + `
 			AND se.dpop_key_thumbprint = ?
 			AND dr.key_thumbprint = ?`
 
-const candidateAttemptUserJoin = `
-		JOIN users u ON u.id = a.candidate_user_id`
-
-const candidateAttemptJoins = candidateAttemptSittingJoin + candidateAttemptConnectionJoins +
-	candidateAttemptDesktopJoin + candidateAttemptUserJoin
-
-const candidateAttemptWhere = `
-		WHERE a.id = ?
-			AND a.candidate_user_id = ?`
+const candidateAttemptProofJoins = candidateAttemptConnectionJoins + candidateAttemptDesktopJoin + attemptCandidateJoin
 
 const candidateAttemptAcademicJoins = `
 		JOIN classes cl ON cl.id = s.class_id
@@ -244,12 +233,13 @@ const candidateAttemptAcademicColumns = `, cl.archived_at AS class_archived_at,
 
 const candidateAttemptWorkspaceSelect = `SELECT ` + candidateAttemptColumns + candidateAttemptAcademicColumns + `, w.id AS workspace_id
 		FROM exam_attempts a
-		JOIN exam_attempt_workspaces w ON w.exam_attempt_id = a.id` + candidateAttemptJoins + candidateAttemptAcademicJoins + candidateAttemptWhere + `
+		JOIN exam_attempt_workspaces w ON w.exam_attempt_id = a.id` +
+	attemptSittingJoin + candidateAttemptProofJoins + candidateAttemptAcademicJoins + attemptCandidateWhere + `
 		FOR UPDATE OF a, p, c, w
 		FOR SHARE OF s, se, dr, u, cl, pl, pr, au, ap`
 
 const candidateAttemptReadBase = `SELECT ` + candidateAttemptColumns + `
-		FROM exam_attempts a` + candidateAttemptJoins + candidateAttemptWhere + `
+		` + attemptSittingFrom + candidateAttemptProofJoins + attemptCandidateWhere + `
 			AND p.session_id = se.id`
 
 const candidateAttemptReadSelect = candidateAttemptReadBase + `
@@ -280,12 +270,8 @@ func lockCandidateAttemptEnrollmentFence(
 		ctx,
 		&periodID,
 		`SELECT cl.academic_period_id
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id
-			AND s.exam_id = a.exam_id
-		JOIN classes cl ON cl.id = s.class_id
-		WHERE a.id = ?
-			AND a.candidate_user_id = ?`,
+		`+attemptSittingFrom+`
+		JOIN classes cl ON cl.id = s.class_id`+attemptCandidateWhere,
 		attemptID.String(),
 		candidateID.String(),
 	); err != nil {
@@ -461,7 +447,7 @@ func lockParticipationRenewalAttempt(ctx context.Context, tx *sqlxTxWrapper, inp
 	var attempt candidateAttemptRow
 	if err := tx.Get(ctx, &attempt, `SELECT a.candidate_user_id, a.exam_id, a.exam_sitting_id,
 			a.state AS attempt_state, s.state AS sitting_state, s.scheduled_end_at
-		FROM exam_attempts a`+candidateAttemptSittingJoin+`
+		`+attemptSittingFrom+`
 		WHERE a.id = ?
 		FOR UPDATE OF a
 		FOR SHARE OF s`, input.AttemptID.String()); err != nil {

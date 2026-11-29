@@ -632,16 +632,14 @@ func lockParticipationExpiry(
 	participationID model.AttemptParticipationID,
 ) (participationExpiryLockRow, error) {
 	var row participationExpiryLockRow
-	err := tx.Get(ctx, &row, `SELECT a.exam_id, a.exam_sitting_id, s.class_id, a.candidate_user_id,
+	err := tx.Get(ctx, &row, `SELECT `+attemptSittingIdentityColumns+`,
 			a.id AS attempt_id, p.id AS participation_id, p.generation, p.lease_expires_at,
 			a.state AS attempt_state, a.admission_revision_id, a.created_at AS attempt_created_at,
 			a.updated_at AS attempt_updated_at, a.submitted_at, a.revision AS attempt_revision,
 			p.state AS participation_state, p.session_id, p.renewal_sequence,
 			p.continuity_credential_hash, p.started_at, p.updated_at AS participation_updated_at,
 			p.ended_at, p.end_reason
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id
-			AND s.exam_id = a.exam_id
+		`+attemptSittingFrom+`
 		JOIN exam_attempt_participations p ON p.exam_attempt_id = a.id
 		WHERE a.id = ?
 			AND p.id = ?

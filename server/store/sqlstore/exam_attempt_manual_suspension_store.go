@@ -160,9 +160,7 @@ func (row manualSuspensionAttemptRow) domain(attemptID model.ExamAttemptID) (*mo
 const manualSuspensionAttemptSelect = `SELECT a.exam_id, a.exam_sitting_id, s.class_id,
 		a.candidate_user_id, a.admission_revision_id, a.state, a.created_at, a.updated_at,
 		a.submitted_at, s.scheduled_end_at, a.revision
-	FROM exam_attempts a
-	JOIN exam_sittings s ON s.id = a.exam_sitting_id
-		AND s.exam_id = a.exam_id
+	` + attemptSittingFrom + `
 	WHERE a.id = ?`
 
 type manualSuspensionParticipationRow struct {

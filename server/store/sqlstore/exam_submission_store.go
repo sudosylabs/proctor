@@ -57,11 +57,11 @@ const candidateAttemptSubmissionSelect = `SELECT ` + candidateAttemptColumns + c
 			p.ended_at AS participation_ended_at, p.end_reason AS participation_end_reason,
 			c.opened_at AS connection_opened_at, c.closed_at AS connection_closed_at,
 			c.close_reason AS connection_close_reason
-		FROM exam_attempts a` + candidateAttemptSittingJoin + `
+		` + attemptSittingFrom + `
 		LEFT JOIN exam_submissions retained ON retained.exam_attempt_id = a.id
 			AND retained.sealed = true
 		JOIN exam_attempt_workspaces w ON w.exam_attempt_id = a.id` + candidateAttemptConnectionJoins +
-	candidateAttemptUserJoin + candidateAttemptAcademicJoins + candidateAttemptWhere + `
+	attemptCandidateJoin + candidateAttemptAcademicJoins + attemptCandidateWhere + `
 		FOR UPDATE OF a, p, c, w
 		FOR SHARE OF s, se, u, cl, pl, pr, au, ap`
 
@@ -1581,11 +1581,8 @@ func (s *SQLExamSubmissionStore) ListManifest(
 		SubmissionID:    header.ID,
 		WorkspaceCursor: header.WorkspaceCursor,
 		ManifestDigest:  header.ManifestDigest,
-		HasMore:         len(rows) > options.Limit,
 	}
-	if page.HasMore {
-		rows = rows[:options.Limit]
-	}
+	rows, page.HasMore = trimLookahead(rows, options.Limit)
 
 	page.Items = make([]store.ExamSubmissionManifestItem, 0, len(rows))
 	for _, row := range rows {

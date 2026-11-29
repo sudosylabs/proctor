@@ -130,11 +130,10 @@ func (s SQLExamSittingStore) Get(ctx context.Context, examID model.ExamID, id mo
 	if !examID.IsValid() || !id.IsValid() {
 		return nil, store.NewErrInvalidInput("exam_sitting", "identity", nil)
 	}
-	var row examSittingRow
-	if err := s.GetMaster().Get(ctx, &row, examSittingSelect+`
-		WHERE exam_id = ?
-			AND id = ?`, examID.String(), id.String()); err != nil {
-		return nil, translateError("exam_sitting", id.String(), err)
+	row, err := getOne[examSittingRow](ctx, s.GetMaster(), "exam_sitting", id.String(),
+		examSittingSelect+` WHERE exam_id = ? AND id = ?`, examID.String(), id.String())
+	if err != nil {
+		return nil, err
 	}
 	return examSittingSnapshot(row)
 }
@@ -181,15 +180,14 @@ func (s SQLExamSittingStore) List(ctx context.Context, options store.ExamSitting
 		args = append(args, model.TimeUTC(options.OverlapEndAt), model.TimeUTC(options.OverlapStartAt))
 	}
 
+	var cursor *keysetCursor
 	if !options.BeforeScheduledStartAt.IsZero() {
-		query += ` AND (scheduled_start_at, id) < (?, ?)`
-		args = append(args, model.TimeUTC(options.BeforeScheduledStartAt), options.BeforeSittingID.String())
+		cursor = &keysetCursor{model.TimeUTC(options.BeforeScheduledStartAt), options.BeforeSittingID.String()}
 	}
-
-	query += ` ORDER BY scheduled_start_at DESC, id DESC LIMIT ?`
-	args = append(args, options.Limit)
-	var rows []examSittingRow
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
+	order := keysetOrder{first: "scheduled_start_at", second: "id", descending: true}
+	query, args = order.appendPage(query, args, cursor, options.Limit)
+	rows, err := list[examSittingRow](ctx, s.GetMaster(), "exam_sitting", options.ExamID.String(), query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list Exam Sittings: %w", err)
 	}
 

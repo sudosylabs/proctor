@@ -53,7 +53,7 @@ func (s SQLExamSittingStore) listBoardInvalidationTargets(
 	query := `SELECT exam_id, id FROM exam_sittings WHERE ` + predicate
 	args := []any{id}
 	if after.IsValid() {
-		query += ` AND id > ?`
+		query += ` AND ` + (keysetOrder{first: "id"}).predicate()
 		args = append(args, after.String())
 	}
 	query += ` ORDER BY id LIMIT ?`
@@ -110,7 +110,7 @@ func (s SQLExamSittingStore) listCandidateInvalidationTargets(
 		FROM candidates`
 	args := []any{scope.SittingID.String(), scope.SittingID.String()}
 	if scope.AfterUserID.IsValid() {
-		query += ` WHERE user_id > ?`
+		query += ` WHERE ` + (keysetOrder{first: "user_id"}).predicate()
 		args = append(args, scope.AfterUserID.String())
 	}
 	query += ` ORDER BY user_id LIMIT ?`
@@ -153,12 +153,11 @@ func (s SQLExamSittingStore) listRevocationInvalidationTargets(
 		encoded[index] = sessionID.String()
 	}
 
-	var rows []struct {
+	rows, err := list[struct {
 		ExamID          string `db:"exam_id"`
 		SittingID       string `db:"exam_sitting_id"`
 		CandidateUserID string `db:"candidate_user_id"`
-	}
-	if err := s.GetMaster().Select(ctx, &rows, `
+	}](ctx, s.GetMaster(), "exam_invalidation", "", `
 		SELECT DISTINCT a.exam_id, a.exam_sitting_id, a.candidate_user_id
 		FROM exam_attempt_participations p
 		JOIN exam_attempts a ON a.id = p.exam_attempt_id
@@ -169,7 +168,8 @@ func (s SQLExamSittingStore) listRevocationInvalidationTargets(
 			AND a.state = 'suspended'
 			AND p.session_id = ANY(?)
 			AND p.end_reason IN ('policy_suspended', 'kicked')
-		ORDER BY a.exam_id, a.exam_sitting_id`, candidateID.String(), pq.Array(encoded)); err != nil {
+		ORDER BY a.exam_id, a.exam_sitting_id`, candidateID.String(), pq.Array(encoded))
+	if err != nil {
 		return nil, fmt.Errorf("list Session revocation Attempt invalidation targets: %w", err)
 	}
 

@@ -294,7 +294,11 @@ func (r *ScopeResolver) resolveExam(ctx context.Context, resource model.Resource
 	if r.deps.Exams == nil {
 		return UnavailableError(errors.New("exam persistence is required"))
 	}
-	exam, err := r.deps.Exams.Resolve(ctx, model.ExamID(resource.ID))
+	examID := model.ExamID(resource.ID)
+	if !examID.IsValid() {
+		return ResourceError("exam", store.NewErrInvalidInput("exam", "id", nil))
+	}
+	exam, err := r.deps.Exams.Resolve(ctx, examID)
 	if err != nil {
 		return ResourceError("exam", err)
 	}
@@ -302,7 +306,11 @@ func (r *ScopeResolver) resolveExam(ctx context.Context, resource model.Resource
 }
 
 func (r *ScopeResolver) resolveExamSitting(ctx context.Context, resource model.Resource, resolved *resolvedAuthorizationResource) error {
-	snapshot, err := r.deps.Sittings.Resolve(ctx, model.ExamSittingID(resource.ID))
+	sittingID := model.ExamSittingID(resource.ID)
+	if !sittingID.IsValid() {
+		return ResourceError("exam_sitting", store.NewErrInvalidInput("exam_sitting", "id", nil))
+	}
+	snapshot, err := r.deps.Sittings.Resolve(ctx, sittingID)
 	if err != nil {
 		return ResourceError("exam_sitting", err)
 	}

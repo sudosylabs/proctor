@@ -90,8 +90,8 @@ func listCandidateActivity(
 
 	serverTime = model.TimeUTC(serverTime)
 	query, args := candidateActivityQuery(options, serverTime)
-	var rows []candidateExamActivityRow
-	if err := tx.Select(ctx, &rows, query, args...); err != nil {
+	rows, err := list[candidateExamActivityRow](ctx, tx, "exam_sitting", "", query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list candidate Exam activity: %w", err)
 	}
 
@@ -300,7 +300,7 @@ func candidateActivityQuery(options store.CandidateExamActivityListOptions, serv
 	)
 	query += `)`
 	if !options.BeforeScheduledStart.IsZero() {
-		query += ` AND (s.scheduled_start_at, s.id) < (?, ?)`
+		query += ` AND ` + (keysetOrder{first: "s.scheduled_start_at", second: "s.id", descending: true}).predicate()
 		args = append(args, model.TimeUTC(options.BeforeScheduledStart), options.BeforeSittingID.String())
 	}
 
@@ -609,27 +609,22 @@ func listSittingCandidateStatuses(
 	tx *sqlxTxWrapper,
 	options store.SittingCandidateStatusListOptions,
 ) (*store.SittingCandidateStatusPage, error) {
-	var header sittingCandidateStatusHeaderRow
-	if err := tx.Get(
-		ctx,
-		&header,
+	header, err := getOne[sittingCandidateStatusHeaderRow](ctx, tx, "exam_sitting", options.SittingID.String(),
 		`SELECT statement_timestamp() AS server_time, s.exam_id, s.id AS sitting_id, s.class_id,
 			s.state, s.revision, s.scheduled_start_at, s.scheduled_end_at, s.opened_at,
 			e.archived_at AS exam_archived_at
 		FROM exam_sittings s
 		JOIN exams e ON e.id = s.exam_id
 		WHERE s.id = ?
-			AND s.exam_id = ?`,
-		options.SittingID.String(),
-		options.ExamID.String(),
-	); err != nil {
-		return nil, translateError("exam_sitting", options.SittingID.String(), err)
+			AND s.exam_id = ?`, options.SittingID.String(), options.ExamID.String())
+	if err != nil {
+		return nil, err
 	}
 
 	serverTime := model.TimeUTC(header.ServerTime)
 	query, args := sittingCandidateStatusQuery(options, serverTime)
-	var rows []sittingCandidateStatusRow
-	if err := tx.Select(ctx, &rows, query, args...); err != nil {
+	rows, err := list[sittingCandidateStatusRow](ctx, tx, "exam_sitting", "", query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list Sitting candidate statuses: %w", err)
 	}
 
@@ -638,9 +633,10 @@ func listSittingCandidateStatuses(
 		return nil, err
 	}
 
-	if err = tx.Get(ctx, &page.EnvironmentsWaitingCapacity, `SELECT COUNT(*)
+	page.EnvironmentsWaitingCapacity, err = getOne[int64](ctx, tx, "exam_attempt_environment", options.SittingID.String(), `SELECT COUNT(*)
 		FROM exam_attempt_environments
-		WHERE exam_sitting_id = ? AND state = 'waiting_capacity'`, options.SittingID.String()); err != nil {
+		WHERE exam_sitting_id = ? AND state = 'waiting_capacity'`, options.SittingID.String())
+	if err != nil {
 		return nil, fmt.Errorf("count environments waiting for capacity: %w", err)
 	}
 
@@ -693,7 +689,7 @@ func sittingCandidateStatusQuery(
 	return cte + `
 		SELECT status.*
 		FROM candidate_status status
-		WHERE status.candidate_user_id > ?
+		WHERE ` + (keysetOrder{first: "status.candidate_user_id"}).predicate() + `
 			AND ` + filter + `
 		ORDER BY status.candidate_user_id
 		LIMIT ?`, args

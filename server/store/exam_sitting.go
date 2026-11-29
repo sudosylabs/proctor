@@ -422,3 +422,24 @@ type ExamSittingStore interface {
 	ListMailReconciliationDue(context.Context, ExamSittingMailReconciliationOptions) ([]ExamSittingMailReconciliationCandidate, error)
 	ReconcileMail(context.Context, *ExamSittingMailReconciliation) (*ExamSittingMailFanoutSnapshot, error)
 }
+
+// Validate checks the requested sitting window and state filters.
+func (o ExamSittingListOptions) Validate() error {
+	if !o.OverlapStartAt.IsZero() && !o.OverlapStartAt.Before(o.OverlapEndAt) {
+		return NewErrInvalidInput("exam_sitting", "overlap", nil)
+	}
+
+	seen := make(map[model.ExamSittingState]struct{}, len(o.States))
+	for _, state := range o.States {
+		if !state.IsValid() {
+			return NewErrInvalidInput("exam_sitting", "state", state)
+		}
+		if _, duplicate := seen[state]; duplicate {
+			return NewErrInvalidInput("exam_sitting", "states", nil)
+		}
+
+		seen[state] = struct{}{}
+	}
+
+	return nil
+}

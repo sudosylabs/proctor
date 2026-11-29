@@ -26,18 +26,21 @@ func TestValidateExamSittingListOptions(t *testing.T) {
 	now := model.NowUTC()
 	valid := store.ExamSittingListOptions{ExamID: examID, Limit: 201}
 	require.NoError(t, validateExamSittingListOptions(valid))
-	invalid := []store.ExamSittingListOptions{
+	var invalid *store.ErrInvalidInput
+	for _, options := range []store.ExamSittingListOptions{
 		{ExamID: examID, Limit: 202},
 		{ExamID: examID, Limit: 1, OverlapStartAt: now},
-		{ExamID: examID, Limit: 1, OverlapStartAt: now, OverlapEndAt: now},
 		{ExamID: examID, Limit: 1, BeforeScheduledStartAt: now},
 		{ExamID: examID, Limit: 1, BeforeSittingID: sittingID},
-		{ExamID: examID, Limit: 1, States: []model.ExamSittingState{model.ExamSittingScheduled, model.ExamSittingScheduled}},
-		{ExamID: examID, Limit: 1, States: []model.ExamSittingState{"invented"}},
+	} {
+		assert.ErrorAs(t, validateExamSittingListOptions(options), &invalid)
 	}
-	for index, options := range invalid {
-		var invalid *store.ErrInvalidInput
-		assert.ErrorAs(t, validateExamSittingListOptions(options), &invalid, "invalid[%d] error", index)
+	for _, options := range []store.ExamSittingListOptions{
+		{OverlapStartAt: now, OverlapEndAt: now},
+		{States: []model.ExamSittingState{model.ExamSittingScheduled, model.ExamSittingScheduled}},
+		{States: []model.ExamSittingState{"invented"}},
+	} {
+		assert.ErrorAs(t, options.Validate(), &invalid)
 	}
 }
 

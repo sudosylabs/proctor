@@ -115,33 +115,27 @@ func listOptions(query ListQuery) (store.ExamSittingListOptions, error) {
 	invalidIdentity := !query.ExamID.IsValid() || !query.ClassID.IsZero() && !query.ClassID.IsValid()
 	invalidCursor := query.BeforeScheduledStartAt.IsZero() != query.BeforeSittingID.IsZero() ||
 		!query.BeforeSittingID.IsZero() && !query.BeforeSittingID.IsValid()
-	invalidOverlap := query.OverlapStartAt.IsZero() != query.OverlapEndAt.IsZero() ||
-		!query.OverlapStartAt.IsZero() && !query.OverlapStartAt.Before(query.OverlapEndAt)
+	invalidOverlap := query.OverlapStartAt.IsZero() != query.OverlapEndAt.IsZero()
 	if invalidIdentity || invalidCursor || invalidOverlap || query.Limit < 1 || query.Limit > 200 || len(query.States) > 6 {
 		return store.ExamSittingListOptions{}, apperror.Invalid("exam.sitting.invalid", "list_query")
 	}
 
-	states := append([]model.ExamSittingState(nil), query.States...)
-	seen := make(map[model.ExamSittingState]struct{}, len(states))
-	for _, state := range states {
-		if !state.IsValid() {
-			return store.ExamSittingListOptions{}, apperror.Invalid("exam.sitting.invalid", "state")
-		}
-		if _, duplicate := seen[state]; duplicate {
-			return store.ExamSittingListOptions{}, apperror.Invalid("exam.sitting.invalid", "state")
-		}
-
-		seen[state] = struct{}{}
-	}
-
-	return store.ExamSittingListOptions{
+	opts := store.ExamSittingListOptions{
 		ExamID:                 query.ExamID,
 		ClassID:                query.ClassID,
-		States:                 states,
+		States:                 append([]model.ExamSittingState(nil), query.States...),
 		OverlapStartAt:         model.TimeUTC(query.OverlapStartAt),
 		OverlapEndAt:           model.TimeUTC(query.OverlapEndAt),
 		BeforeScheduledStartAt: model.TimeUTC(query.BeforeScheduledStartAt),
 		BeforeSittingID:        query.BeforeSittingID,
 		Limit:                  query.Limit,
-	}, nil
+	}
+	if err := opts.Validate(); err != nil {
+		var input *store.ErrInvalidInput
+		if errors.As(err, &input) && (input.Field == "state" || input.Field == "states") {
+			return store.ExamSittingListOptions{}, apperror.Invalid("exam.sitting.invalid", "state")
+		}
+		return store.ExamSittingListOptions{}, apperror.Invalid("exam.sitting.invalid", "list_query")
+	}
+	return opts, nil
 }

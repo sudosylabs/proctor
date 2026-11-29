@@ -161,6 +161,9 @@ func (p *Publication) GetExamRevision(
 		return store.ExamRevisionSummary{}, err
 	}
 
+	if !revisionID.IsValid() {
+		return store.ExamRevisionSummary{}, examStoreErrors.Translate(store.NewErrInvalidInput("exam_revision", "identity", nil))
+	}
 	revision, err := p.revisions.GetSummary(ctx, examID, revisionID)
 	if err != nil {
 		return store.ExamRevisionSummary{}, examStoreErrors.Translate(err)

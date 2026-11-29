@@ -41,19 +41,11 @@ func (s *Service) ReorderExamResources(
 		return nil, apperror.Invalid("exam.resource.invalid", "resource_ids")
 	}
 
-	seen := make(map[model.ExamResourceID]struct{}, len(c.ResourceIDs))
-	for _, id := range c.ResourceIDs {
-		if !id.IsValid() {
-			return nil, apperror.Invalid("exam.resource.invalid", "resource_ids")
-		}
-		if _, exists := seen[id]; exists {
-			return nil, apperror.Invalid("exam.resource.invalid", "resource_ids")
-		}
-
-		seen[id] = struct{}{}
+	input := &store.ExamResourceReorder{ResourceIDs: c.ResourceIDs}
+	if err := input.Validate(); err != nil {
+		return nil, apperror.Invalid("exam.resource.invalid", "resource_ids")
 	}
 
-	c.ResourceIDs = append([]model.ExamResourceID(nil), c.ResourceIDs...)
 	ids := make([]string, len(c.ResourceIDs))
 	for index, id := range c.ResourceIDs {
 		ids[index] = id.String()
@@ -120,20 +112,14 @@ func (s *Service) ReorderExamResources(
 		return nil, err
 	}
 
-	result, err := s.resources.Reorder(
-		ctx,
-		&store.ExamResourceReorder{
-			ExamID:                c.ExamID,
-			ActorUserID:           inv.Principal().UserID,
-			ManagerOverride:       authorization.override,
-			ExpectedDraftRevision: c.ExpectedDraftRevision,
-			ResourceIDs:           append([]model.ExamResourceID(nil), c.ResourceIDs...),
-			ChangedAt:             at,
-			AuditEventID:          auditID,
-			AuditAt:               at,
-		},
-		commandIdempotency,
-	)
+	input.ExamID = c.ExamID
+	input.ActorUserID = inv.Principal().UserID
+	input.ManagerOverride = authorization.override
+	input.ExpectedDraftRevision = c.ExpectedDraftRevision
+	input.ChangedAt = at
+	input.AuditEventID = auditID
+	input.AuditAt = at
+	result, err := s.resources.Reorder(ctx, input, commandIdempotency)
 	if err != nil {
 		return nil, s.failAudit(ctx, auditID, err)
 	}

@@ -379,3 +379,96 @@ type ExamAuthoringStore interface {
 	Get(context.Context, model.ExamID, model.UserID) (*ExamAuthoringSnapshot, error)
 	Resolve(context.Context, model.ExamID) (*model.Exam, error)
 }
+
+// Validate checks the exam, draft and manager before they are written.
+func (in ExamAuthoringCreation) Validate() error {
+	if err := in.Exam.Validate(); err != nil {
+		return NewErrInvalidInput("exam", "value", nil).Wrap(err)
+	}
+	if err := in.Draft.Validate(); err != nil {
+		return NewErrInvalidInput("exam", "draft", nil).Wrap(err)
+	}
+	if err := in.Manager.Validate(); err != nil {
+		return NewErrInvalidInput("exam", "manager", nil).Wrap(err)
+	}
+
+	return nil
+}
+
+// Validate checks the proposed focus loss policy.
+func (in ExamDraftFocusLossUpdate) Validate() error {
+	policy := model.DefaultExamPolicySet()
+	policy.FocusLoss = in.FocusLoss
+	if err := policy.Validate(); err != nil {
+		return NewErrInvalidInput("exam_draft", "focus_loss", nil).Wrap(err)
+	}
+
+	return nil
+}
+
+// Validate checks the proposed native policy policy.
+func (in ExamDraftNativePolicyUpdate) Validate() error {
+	policy := model.DefaultExamPolicySet()
+	policy.Native = in.NativePolicy
+	if err := policy.Validate(); err != nil {
+		return NewErrInvalidInput("exam_draft", "native_policy", nil).Wrap(err)
+	}
+
+	return nil
+}
+
+// Validate checks the proposed assistant policy.
+func (in ExamDraftAssistantUpdate) Validate() error {
+	if err := in.Assistant.Validate(); err != nil {
+		return NewErrInvalidInput("exam_draft", "assistant", nil).Wrap(err)
+	}
+	return nil
+}
+
+// Validate checks the proposed execution policy.
+func (in ExamDraftExecutionUpdate) Validate() error {
+	if err := in.Execution.Validate(); err != nil {
+		return NewErrInvalidInput("exam_draft", "execution", nil).Wrap(err)
+	}
+	return nil
+}
+
+// Validate checks the proposed browser policy and its institution pin.
+func (in ExamDraftBrowserPolicyUpdate) Validate() error {
+	if err := in.Policy.ValidateInstitutionOrigin(in.InstitutionOrigin); err != nil {
+		return NewErrInvalidInput("exam_draft", "browser_policy", nil).Wrap(err)
+	}
+	return nil
+}
+
+// Validate checks filters supplied by a catalog reader.
+func (o ExamListOptions) Validate() error {
+	switch o.ArchiveFilter {
+	case ExamArchiveActive, ExamArchiveArchived, ExamArchiveAll:
+	default:
+		return NewErrInvalidInput("exam", "archive_filter", nil)
+	}
+
+	if !o.AcademicUnitID.IsZero() && !o.AcademicUnitID.IsValid() {
+		return NewErrInvalidInput("exam", "academic_unit_id", nil)
+	}
+
+	if o.EndsAfter.IsZero() != o.StartsBefore.IsZero() ||
+		(!o.EndsAfter.IsZero() && !o.EndsAfter.Before(o.StartsBefore)) {
+		return NewErrInvalidInput("exam", "sitting_interval", nil)
+	}
+
+	seenStates := make(map[model.ExamSittingState]struct{}, len(o.SittingStates))
+	for _, state := range o.SittingStates {
+		if !state.IsValid() {
+			return NewErrInvalidInput("exam", "sitting_state", nil)
+		}
+		if _, exists := seenStates[state]; exists {
+			return NewErrInvalidInput("exam", "sitting_state", nil)
+		}
+
+		seenStates[state] = struct{}{}
+	}
+
+	return nil
+}

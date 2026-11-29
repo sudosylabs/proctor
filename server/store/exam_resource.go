@@ -113,3 +113,17 @@ type ExamResourceStore interface {
 	Reorder(context.Context, *ExamResourceReorder, *CommandIdempotency) (*ExamResourceCommandResult, error)
 	Remove(context.Context, *ExamResourceRemoval, *CommandIdempotency) (*ExamResourceCommandResult, error)
 }
+
+// Validate checks the IDs in the proposed resource order.
+func (in ExamResourceReorder) Validate() error {
+	seen := map[model.ExamResourceID]bool{}
+	for _, id := range in.ResourceIDs {
+		if !id.IsValid() || seen[id] {
+			return NewErrInvalidInput("exam_resource", "resource_ids", nil)
+		}
+
+		seen[id] = true
+	}
+
+	return nil
+}

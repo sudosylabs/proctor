@@ -28,9 +28,6 @@ func (s SQLExamAuthoringStore) UpdateDraftAssistant(
 		input.UpdatedAt.IsZero() || !input.AuditEventID.IsValid() || input.AuditAt.IsZero() {
 		return nil, store.NewErrInvalidInput("exam_draft", "assistant_update", nil)
 	}
-	if err := input.Assistant.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("exam_draft", "assistant", nil).Wrap(err)
-	}
 	if command == nil {
 		return nil, store.NewErrInvalidInput("exam_draft", "idempotency", nil)
 	}

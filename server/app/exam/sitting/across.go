@@ -59,22 +59,22 @@ func (s *Service) ListSittingsAcrossExams(
 		!query.StartsBefore.IsZero() && !query.EndsAfter.IsZero() && !query.EndsAfter.Before(query.StartsBefore) {
 		return AcrossExamsPage{}, apperror.Invalid("exam.sitting.invalid", "sitting_list")
 	}
-	for i, state := range query.States {
-		if !state.IsValid() || slices.Contains(query.States[:i], state) {
-			return AcrossExamsPage{}, apperror.Invalid("exam.sitting.invalid", "state")
-		}
+	opts := store.ExamSittingAcrossListOptions{
+		ReaderUserID: principal.UserID, States: slices.Clone(query.States),
+		StartsBefore: model.TimeUTC(query.StartsBefore), EndsAfter: model.TimeUTC(query.EndsAfter),
+		AcademicUnitID: query.AcademicUnitID, AfterScheduledStartAt: model.TimeUTC(query.AfterScheduledStartAt),
+		AfterSittingID: query.AfterSittingID, Limit: query.Limit + 1,
+	}
+	if err := opts.Validate(); err != nil {
+		return AcrossExamsPage{}, apperror.Invalid("exam.sitting.invalid", "state")
 	}
 
 	visibility, err := s.authorizer.AuthorizeExamManagerList(ctx, inv, model.ActionExamSittingView, model.ActionExamSittingViewOverride)
 	if err != nil {
 		return AcrossExamsPage{}, err
 	}
-	stored, err := s.sittings.ListAcrossExams(ctx, store.ExamSittingAcrossListOptions{
-		Visibility: visibility, ReaderUserID: principal.UserID, States: slices.Clone(query.States),
-		StartsBefore: model.TimeUTC(query.StartsBefore), EndsAfter: model.TimeUTC(query.EndsAfter),
-		AcademicUnitID: query.AcademicUnitID, AfterScheduledStartAt: model.TimeUTC(query.AfterScheduledStartAt),
-		AfterSittingID: query.AfterSittingID, Limit: query.Limit + 1,
-	})
+	opts.Visibility = visibility
+	stored, err := s.sittings.ListAcrossExams(ctx, opts)
 	if err != nil {
 		return AcrossExamsPage{}, storeErrors.Translate(err)
 	}

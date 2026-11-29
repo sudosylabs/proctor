@@ -373,9 +373,9 @@ func (s SQLExamAuthoringStore) Get(ctx context.Context, examID model.ExamID, act
 	if !examID.IsValid() || !actorID.IsValid() {
 		return nil, store.NewErrInvalidInput("exam", "identity", nil)
 	}
-	var row examAuthoringRow
-	if err := s.GetMaster().Get(ctx, &row, examAuthoringSelect+` AND e.id = ?`, actorID.String(), examID.String()); err != nil {
-		return nil, translateError("exam", examID.String(), err)
+	row, err := getOne[examAuthoringRow](ctx, s.GetMaster(), "exam", examID.String(), examAuthoringSelect+` AND e.id = ?`, actorID.String(), examID.String())
+	if err != nil {
+		return nil, err
 	}
 	return row.model()
 }
@@ -388,9 +388,6 @@ func (s SQLExamAuthoringStore) Access(ctx context.Context, examID model.ExamID, 
 }
 
 func (s SQLExamAuthoringStore) Resolve(ctx context.Context, examID model.ExamID) (*model.Exam, error) {
-	if !examID.IsValid() {
-		return nil, store.NewErrInvalidInput("exam", "id", nil)
-	}
 	access, err := s.getAccess(ctx, examID, "")
 	if err != nil {
 		return nil, err
@@ -399,9 +396,9 @@ func (s SQLExamAuthoringStore) Resolve(ctx context.Context, examID model.ExamID)
 }
 
 func (s SQLExamAuthoringStore) getAccess(ctx context.Context, examID model.ExamID, actorID string) (*store.ExamAccessSnapshot, error) {
-	var row examAccessRow
-	if err := s.GetMaster().Get(ctx, &row, examAccessSelect, actorID, examID.String()); err != nil {
-		return nil, translateError("exam", examID.String(), err)
+	row, err := getOne[examAccessRow](ctx, s.GetMaster(), "exam", examID.String(), examAccessSelect, actorID, examID.String())
+	if err != nil {
+		return nil, err
 	}
 	exam, err := row.model()
 	if err != nil {
@@ -467,15 +464,6 @@ func prepareExamAuthoringCreation(input *store.ExamAuthoringCreation) (*store.Ex
 	exam := *input.Exam
 	draft := *input.Draft
 	manager := *input.Manager
-	if err := exam.Validate(); err != nil {
-		return nil, nil, store.NewErrInvalidInput("exam", "value", nil).Wrap(err)
-	}
-	if err := draft.Validate(); err != nil {
-		return nil, nil, store.NewErrInvalidInput("exam", "draft", nil).Wrap(err)
-	}
-	if err := manager.Validate(); err != nil {
-		return nil, nil, store.NewErrInvalidInput("exam", "manager", nil).Wrap(err)
-	}
 
 	if draft.ExamID != exam.ID ||
 		manager.ExamID != exam.ID ||
@@ -528,12 +516,6 @@ func prepareExamDraftFocusLossUpdate(input *store.ExamDraftFocusLossUpdate) (*st
 		return nil, store.NewErrInvalidInput("exam_draft", "focus_loss_update", nil)
 	}
 
-	policy := model.DefaultExamPolicySet()
-	policy.FocusLoss = input.FocusLoss
-	if err := policy.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("exam_draft", "focus_loss", nil).Wrap(err)
-	}
-
 	prepared := *input
 	return &prepared, nil
 }
@@ -549,13 +531,8 @@ func prepareExamDraftBrowserPolicyUpdate(input *store.ExamDraftBrowserPolicyUpda
 		return nil, store.NewErrInvalidInput("exam_draft", "browser_policy_update", nil)
 	}
 
-	canonical, err := model.NewBrowserPolicy(input.Policy.Enabled, input.Policy.StartRuleID, input.Policy.Rules)
-	if err != nil {
-		return nil, store.NewErrInvalidInput("exam_draft", "browser_policy", nil).Wrap(err)
-	}
-
 	prepared := *input
-	prepared.Policy = canonical
+	prepared.Policy = input.Policy.Clone()
 	return &prepared, nil
 }
 
@@ -1148,12 +1125,6 @@ func prepareExamDraftNativePolicyUpdate(input *store.ExamDraftNativePolicyUpdate
 		!input.AuditEventID.IsValid() ||
 		input.AuditAt.IsZero() {
 		return nil, store.NewErrInvalidInput("exam_draft", "native_policy_update", nil)
-	}
-
-	policy := model.DefaultExamPolicySet()
-	policy.Native = input.NativePolicy
-	if err := policy.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("exam_draft", "native_policy", nil).Wrap(err)
 	}
 
 	prepared := *input

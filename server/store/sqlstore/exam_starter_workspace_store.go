@@ -105,22 +105,12 @@ const starterWorkspaceSelect = `SELECT e.id AS entry_id, e.exam_id, e.kind, e.pa
 		AND o.id = e.current_object_id`
 
 func (s SQLExamStarterWorkspaceStore) List(ctx context.Context, examID model.ExamID) ([]store.ExamStarterWorkspaceItem, error) {
-	if !examID.IsValid() {
-		return nil, store.NewErrInvalidInput("exam_starter_workspace", "exam_id", nil)
-	}
-
-	var rows []starterWorkspaceRow
-	if err := s.GetMaster().Select(
-		ctx,
-		&rows,
-		starterWorkspaceSelect+`
+	rows, err := list[starterWorkspaceRow](ctx, s.GetMaster(), "exam_starter_workspace", "", starterWorkspaceSelect+`
 		WHERE e.exam_id = ?
 			AND e.archived_at IS NULL
 		ORDER BY e.path
-		LIMIT ?`,
-		examID.String(),
-		model.StarterWorkspaceMaximumEntries+1,
-	); err != nil {
+		LIMIT ?`, examID.String(), lookaheadLimit(model.StarterWorkspaceMaximumEntries))
+	if err != nil {
 		return nil, fmt.Errorf("list Starter Workspace: %w", err)
 	}
 
@@ -146,17 +136,13 @@ func (s SQLExamStarterWorkspaceStore) GetFile(
 	examID model.ExamID,
 	entryID model.StarterWorkspaceEntryID,
 ) (*store.ExamStarterWorkspaceItem, error) {
-	if !examID.IsValid() || !entryID.IsValid() {
-		return nil, store.NewErrInvalidInput("exam_starter_workspace", "identity", nil)
-	}
-
-	var row starterWorkspaceRow
-	if err := s.GetMaster().Get(ctx, &row, starterWorkspaceSelect+`
+	row, err := getOne[starterWorkspaceRow](ctx, s.GetMaster(), "exam_starter_workspace_entry", entryID.String(), starterWorkspaceSelect+`
 		WHERE e.exam_id = ?
 			AND e.id = ?
 			AND e.kind = 'file'
-			AND e.archived_at IS NULL`, examID.String(), entryID.String()); err != nil {
-		return nil, translateError("exam_starter_workspace_entry", entryID.String(), err)
+			AND e.archived_at IS NULL`, examID.String(), entryID.String())
+	if err != nil {
+		return nil, err
 	}
 
 	return row.item()
@@ -1209,15 +1195,12 @@ func getStarterWorkspaceItem(
 	examID model.ExamID,
 	entryID model.StarterWorkspaceEntryID,
 ) (*store.ExamStarterWorkspaceItem, error) {
-	var row starterWorkspaceRow
-	if err := executor.Get(
-		ctx,
-		&row,
+	row, err := getOne[starterWorkspaceRow](ctx, executor, "exam_starter_workspace_entry", entryID.String(),
 		starterWorkspaceSelect+` WHERE e.exam_id = ? AND e.id = ? AND e.archived_at IS NULL`,
-		examID.String(),
-		entryID.String(),
-	); err != nil {
-		return nil, translateError("exam_starter_workspace_entry", entryID.String(), err)
+		examID.String(), entryID.String(),
+	)
+	if err != nil {
+		return nil, err
 	}
 
 	return row.item()
@@ -1347,13 +1330,6 @@ func prepareStarterWorkspaceMutation(input *store.ExamStarterWorkspaceMutation) 
 	prepared.ChangedAt = model.TimeUTC(prepared.ChangedAt)
 	if !prepared.ExpectedContentVersion.IsZero() && !prepared.ExpectedContentVersion.IsValid() {
 		return nil, store.NewErrInvalidInput("exam_starter_workspace_object", "expected_content_version", nil)
-	}
-
-	if prepared.Path != "" {
-		normalized, err := model.NormalizeStarterWorkspacePath(prepared.Path)
-		if err != nil || normalized != prepared.Path {
-			return nil, store.NewErrInvalidInput("exam_starter_workspace_entry", "path", prepared.Path).Wrap(err)
-		}
 	}
 
 	if prepared.ObjectID.IsZero() {

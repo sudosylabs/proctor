@@ -122,10 +122,54 @@ func (s *Service) ApplyExamSittingCorrection(
 	}
 
 	c.Resources = append([]ResourceManifestItem(nil), c.Resources...)
+	var instructions *string
+	if c.Instructions.Present {
+		v := c.Instructions.Markdown
+		instructions = &v
+	}
+
+	var browserPolicy *model.BrowserPolicy
 	if c.BrowserPolicy.Present {
-		if err := c.BrowserPolicy.Policy.ValidateInstitutionOrigin(s.institutionOrigin); err != nil {
-			return AppliedCorrection{}, apperror.Invalid("exam.sitting.correction.invalid", "browser_policy").Wrap(err)
+		value := c.BrowserPolicy.Policy.Clone()
+		browserPolicy = &value
+	}
+
+	resources := make([]store.ExamCorrectionResourceManifestItem, len(c.Resources))
+	for i, r := range c.Resources {
+		resources[i] = store.ExamCorrectionResourceManifestItem{
+			ResourceID:          r.ResourceID,
+			DisplayName:         r.DisplayName,
+			DescriptionMarkdown: r.DescriptionMarkdown,
+			StageID:             r.StageID,
 		}
+	}
+
+	input := &store.ExamCorrectionApplication{
+		InstitutionOrigin:       s.institutionOrigin,
+		ExamID:                  c.ExamID,
+		SittingID:               c.SittingID,
+		CurrentRevisionID:       c.ExpectedCurrentRevisionID,
+		ExpectedSittingRevision: c.ExpectedSittingRevision,
+		ActorUserID:             inv.Principal().UserID,
+		InstructionsMarkdown:    instructions,
+		BrowserPolicy:           browserPolicy,
+		Resources:               resources,
+		CandidateSummary:        c.CandidateSummary,
+		AcknowledgementRequired: c.AcknowledgementRequired,
+		AffectedCapabilities:    append([]model.CandidateCapability{}, c.AffectedCapabilities...),
+		PrivateReason:           c.PrivateReason,
+	}
+	if err := input.Validate(); err != nil {
+		var invalid *store.ErrInvalidInput
+		if errors.As(err, &invalid) {
+			switch invalid.Field {
+			case "resource_manifest", "resource_stage_id":
+				return AppliedCorrection{}, apperror.Invalid("exam.sitting.correction.invalid", "resources")
+			default:
+				return AppliedCorrection{}, apperror.Invalid("exam.sitting.correction.invalid", invalid.Field)
+			}
+		}
+		return AppliedCorrection{}, err
 	}
 
 	commandIdempotency, err := prepareApplyIdempotency(inv, c)
@@ -162,52 +206,12 @@ func (s *Service) ApplyExamSittingCorrection(
 		return AppliedCorrection{}, err
 	}
 
-	var instructions *string
-	if c.Instructions.Present {
-		v := c.Instructions.Markdown
-		instructions = &v
-	}
-
-	var browserPolicy *model.BrowserPolicy
-	if c.BrowserPolicy.Present {
-		value := c.BrowserPolicy.Policy.Clone()
-		browserPolicy = &value
-	}
-
-	resources := make([]store.ExamCorrectionResourceManifestItem, len(c.Resources))
-	for i, r := range c.Resources {
-		resources[i] = store.ExamCorrectionResourceManifestItem{
-			ResourceID:          r.ResourceID,
-			DisplayName:         strings.TrimSpace(r.DisplayName),
-			DescriptionMarkdown: r.DescriptionMarkdown,
-			StageID:             r.StageID,
-		}
-	}
-
-	stored, err := s.corrections.Apply(
-		ctx,
-		&store.ExamCorrectionApplication{
-			InstitutionOrigin:       s.institutionOrigin,
-			RevisionID:              s.newExamRevisionID(),
-			ExamID:                  c.ExamID,
-			SittingID:               c.SittingID,
-			CurrentRevisionID:       c.ExpectedCurrentRevisionID,
-			ExpectedSittingRevision: c.ExpectedSittingRevision,
-			ActorUserID:             inv.Principal().UserID,
-			ManagerOverride:         auth.override,
-			InstructionsMarkdown:    instructions,
-			BrowserPolicy:           browserPolicy,
-			Resources:               resources,
-			CandidateSummary:        c.CandidateSummary,
-			AcknowledgementRequired: c.AcknowledgementRequired,
-			AffectedCapabilities:    append([]model.CandidateCapability{}, c.AffectedCapabilities...),
-			PrivateReason:           c.PrivateReason,
-			AppliedAt:               at,
-			AuditEventID:            auditID,
-			AuditAt:                 at,
-		},
-		commandIdempotency,
-	)
+	input.RevisionID = s.newExamRevisionID()
+	input.ManagerOverride = auth.override
+	input.AppliedAt = at
+	input.AuditEventID = auditID
+	input.AuditAt = at
+	stored, err := s.corrections.Apply(ctx, input, commandIdempotency)
 	if err != nil {
 		return AppliedCorrection{}, s.failAudit(ctx, auditID, err)
 	}
@@ -244,43 +248,19 @@ func validateApply(c ApplyCommand) error {
 		return apperror.Invalid("exam.sitting.correction.invalid", "instructions_markdown")
 	}
 
-	if c.Instructions.Present &&
-		(!utf8.ValidString(c.Instructions.Markdown) || len(c.Instructions.Markdown) > model.ExamInstructionsMarkdownMaxBytes) {
-		return apperror.Invalid("exam.sitting.correction.invalid", "instructions_markdown")
-	}
-
 	if !c.BrowserPolicy.Present &&
-		(c.BrowserPolicy.Policy.Enabled || c.BrowserPolicy.Policy.StartRuleID != "" || len(c.BrowserPolicy.Policy.Rules) != 0) ||
-		c.BrowserPolicy.Present && c.BrowserPolicy.Policy.Validate() != nil {
+		(c.BrowserPolicy.Policy.Enabled || c.BrowserPolicy.Policy.StartRuleID != "" || len(c.BrowserPolicy.Policy.Rules) != 0) {
 		return apperror.Invalid("exam.sitting.correction.invalid", "browser_policy")
-	}
-
-	if err := model.ValidateCandidateCorrectionSelection(c.CandidateSummary, c.AffectedCapabilities); err != nil {
-		return apperror.Invalid("exam.sitting.correction.invalid", "candidate_summary")
 	}
 
 	resourceIDs := map[model.ExamResourceID]struct{}{}
 	stageIDs := map[model.ExamCorrectionResourceStageID]struct{}{}
 	for _, r := range c.Resources {
-		if !r.ResourceID.IsValid() ||
-			strings.TrimSpace(r.DisplayName) != r.DisplayName ||
-			r.DisplayName == "" ||
-			!utf8.ValidString(r.DisplayName) ||
-			utf8.RuneCountInString(r.DisplayName) > model.ExamResourceDisplayNameMaxRunes ||
-			!utf8.ValidString(r.DescriptionMarkdown) ||
-			len(r.DescriptionMarkdown) > model.ExamResourceDescriptionMaxBytes {
-			return apperror.Invalid("exam.sitting.correction.invalid", "resources")
-		}
-
 		if _, ok := resourceIDs[r.ResourceID]; ok {
 			return apperror.Invalid("exam.sitting.correction.invalid", "resources")
 		}
 
 		resourceIDs[r.ResourceID] = struct{}{}
-		if !r.StageID.IsZero() && !r.StageID.IsValid() {
-			return apperror.Invalid("exam.sitting.correction.invalid", "resources")
-		}
-
 		if r.StageID.IsValid() {
 			if _, ok := stageIDs[r.StageID]; ok {
 				return apperror.Invalid("exam.sitting.correction.invalid", "resources")

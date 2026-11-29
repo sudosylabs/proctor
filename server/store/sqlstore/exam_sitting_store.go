@@ -114,22 +114,16 @@ func (row examSittingRow) model() (*model.ExamSitting, error) {
 // Resolve returns the minimal sitting snapshot needed to map an authorization
 // resource to its exam, or a not-found error.
 func (s SQLExamSittingStore) Resolve(ctx context.Context, id model.ExamSittingID) (*store.ExamSittingSnapshot, error) {
-	if !id.IsValid() {
-		return nil, store.NewErrInvalidInput("exam_sitting", "id", nil)
-	}
-	var row examSittingRow
-	if err := s.GetMaster().Get(ctx, &row, examSittingSelect+`
-		WHERE id = ?`, id.String()); err != nil {
-		return nil, translateError("exam_sitting", id.String(), err)
+	row, err := getOne[examSittingRow](ctx, s.GetMaster(), "exam_sitting", id.String(), examSittingSelect+`
+		WHERE id = ?`, id.String())
+	if err != nil {
+		return nil, err
 	}
 	return examSittingSnapshot(row)
 }
 
 // Get returns the sitting of examID with id, or a not-found error.
 func (s SQLExamSittingStore) Get(ctx context.Context, examID model.ExamID, id model.ExamSittingID) (*store.ExamSittingSnapshot, error) {
-	if !examID.IsValid() || !id.IsValid() {
-		return nil, store.NewErrInvalidInput("exam_sitting", "identity", nil)
-	}
 	row, err := getOne[examSittingRow](ctx, s.GetMaster(), "exam_sitting", id.String(),
 		examSittingSelect+` WHERE exam_id = ? AND id = ?`, examID.String(), id.String())
 	if err != nil {
@@ -216,11 +210,11 @@ func (s SQLExamSittingStore) ListLifecycleDue(
 	}
 
 	query, args := examSittingLifecycleDueQuery(options)
-	var rows []struct {
+	rows, err := list[struct {
 		examSittingRow
 		DueAt time.Time `db:"due_at"`
-	}
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
+	}](ctx, s.GetMaster(), "exam_sitting", "", query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list lifecycle-due Exam Sittings: %w", err)
 	}
 
@@ -255,9 +249,9 @@ func examSittingLifecycleDueQuery(options store.ExamSittingLifecycleDueOptions) 
 			AND closing_at <= statement_timestamp()`
 	args := []any{}
 	if !options.AfterDueAt.IsZero() {
-		scheduled += ` AND (scheduled_start_at, id) > (?, ?)`
-		deadline += ` AND (scheduled_end_at, id) > (?, ?)`
-		closing += ` AND (closing_at, id) > (?, ?)`
+		scheduled += ` AND ` + (keysetOrder{first: "scheduled_start_at", second: "id"}).predicate()
+		deadline += ` AND ` + (keysetOrder{first: "scheduled_end_at", second: "id"}).predicate()
+		closing += ` AND ` + (keysetOrder{first: "closing_at", second: "id"}).predicate()
 		args = append(args, model.TimeUTC(options.AfterDueAt), options.AfterSittingID.String())
 	}
 
@@ -290,23 +284,6 @@ func validateExamSittingListOptions(options store.ExamSittingListOptions) error 
 		(options.BeforeScheduledStartAt.IsZero() != options.BeforeSittingID.IsZero()) {
 		return store.NewErrInvalidInput("exam_sitting", "list_options", nil)
 	}
-
-	if !options.OverlapStartAt.IsZero() && !options.OverlapStartAt.Before(options.OverlapEndAt) {
-		return store.NewErrInvalidInput("exam_sitting", "overlap", nil)
-	}
-
-	seen := make(map[model.ExamSittingState]struct{}, len(options.States))
-	for _, state := range options.States {
-		if !state.IsValid() {
-			return store.NewErrInvalidInput("exam_sitting", "state", state)
-		}
-		if _, duplicate := seen[state]; duplicate {
-			return store.NewErrInvalidInput("exam_sitting", "states", nil)
-		}
-
-		seen[state] = struct{}{}
-	}
-
 	return nil
 }
 
@@ -955,13 +932,12 @@ func (s SQLExamSittingStore) ListNoShows(
 		return nil, store.NewErrInvalidInput("exam_sitting", "no_show_list", nil)
 	}
 
-	var rows []struct {
+	rows, err := list[struct {
 		CandidateUserID string    `db:"user_id"`
 		Username        string    `db:"username"`
 		DisplayName     string    `db:"display_name"`
 		MemberSince     time.Time `db:"member_since"`
-	}
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT cm.user_id, candidate.username, candidate.display_name,
+	}](ctx, s.GetMaster(), "exam_sitting", "", `SELECT cm.user_id, candidate.username, candidate.display_name,
 			MIN(cm.start_at) AS member_since
 		FROM exam_sittings s
 		JOIN class_members cm ON cm.class_id = s.class_id
@@ -972,7 +948,7 @@ func (s SQLExamSittingStore) ListNoShows(
 			AND cm.start_at <= s.opened_at
 			AND (cm.end_at IS NULL OR cm.end_at > s.opened_at)
 			AND (cm.archived_at IS NULL OR cm.archived_at > s.opened_at)
-			AND cm.user_id > ?
+			AND `+(keysetOrder{first: "cm.user_id"}).predicate()+`
 			AND NOT EXISTS (
 				SELECT 1
 				FROM exam_attempts a
@@ -981,7 +957,8 @@ func (s SQLExamSittingStore) ListNoShows(
 			)
 		GROUP BY cm.user_id, candidate.username, candidate.display_name
 		ORDER BY cm.user_id
-		LIMIT ?`, options.SittingID.String(), options.AfterCandidateUserID.String(), options.Limit); err != nil {
+		LIMIT ?`, options.SittingID.String(), options.AfterCandidateUserID.String(), options.Limit)
+	if err != nil {
 		return nil, fmt.Errorf("list Exam Sitting no-shows: %w", err)
 	}
 
@@ -1023,11 +1000,11 @@ func (s SQLExamSittingStore) completeCommittedSnapshot(ctx context.Context, snap
 	if snapshot == nil || snapshot.Sitting == nil {
 		return invalidPersistedState("exam_sitting", "outcome", errors.New("missing committed Sitting"))
 	}
-	var raw string
-	if err := s.GetMaster().Get(ctx, &raw, `SELECT academic_unit_id
+	raw, err := getOne[string](ctx, s.GetMaster(), "exam", snapshot.Sitting.ExamID.String(), `SELECT academic_unit_id
 		FROM exams
-		WHERE id = ?`, snapshot.Sitting.ExamID.String()); err != nil {
-		return translateError("exam", snapshot.Sitting.ExamID.String(), err)
+		WHERE id = ?`, snapshot.Sitting.ExamID.String())
+	if err != nil {
+		return err
 	}
 	unitID, err := model.ParseAcademicUnitID(raw)
 	if err != nil {

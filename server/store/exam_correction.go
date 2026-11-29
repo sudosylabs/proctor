@@ -9,7 +9,9 @@ package store
 
 import (
 	"context"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -224,4 +226,33 @@ type ExamCorrectionStore interface {
 	ReserveResourceStage(context.Context, *ExamCorrectionResourceStageReservation, *CommandIdempotency) (*ExamCorrectionResourceStage, error)
 	MarkResourceStageReady(context.Context, *ExamCorrectionResourceStageReadiness) (*ExamCorrectionResourceStage, error)
 	Apply(context.Context, *ExamCorrectionApplication, *CommandIdempotency) (*ExamCorrectionResult, error)
+}
+
+// Validate checks the authored content and resource manifest identifiers.
+func (in ExamCorrectionApplication) Validate() error {
+	if in.BrowserPolicy != nil && in.BrowserPolicy.ValidateInstitutionOrigin(in.InstitutionOrigin) != nil {
+		return NewErrInvalidInput("exam_correction", "browser_policy", nil)
+	}
+	if err := model.ValidateCandidateCorrectionSelection(in.CandidateSummary, in.AffectedCapabilities); err != nil {
+		return NewErrInvalidInput("exam_correction", "candidate_summary", err)
+	}
+	if in.InstructionsMarkdown != nil && (!utf8.ValidString(*in.InstructionsMarkdown) || len(*in.InstructionsMarkdown) > model.ExamInstructionsMarkdownMaxBytes) {
+		return NewErrInvalidInput("exam_correction", "instructions_markdown", nil)
+	}
+	for _, item := range in.Resources {
+		if !item.ResourceID.IsValid() ||
+			strings.TrimSpace(item.DisplayName) != item.DisplayName ||
+			item.DisplayName == "" ||
+			!utf8.ValidString(item.DisplayName) ||
+			utf8.RuneCountInString(item.DisplayName) > model.ExamResourceDisplayNameMaxRunes ||
+			!utf8.ValidString(item.DescriptionMarkdown) ||
+			len(item.DescriptionMarkdown) > model.ExamResourceDescriptionMaxBytes {
+			return NewErrInvalidInput("exam_correction", "resource_manifest", nil)
+		}
+		if !item.StageID.IsZero() && !item.StageID.IsValid() {
+			return NewErrInvalidInput("exam_correction", "resource_stage_id", nil)
+		}
+	}
+
+	return nil
 }

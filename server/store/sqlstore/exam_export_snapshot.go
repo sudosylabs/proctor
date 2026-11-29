@@ -36,18 +36,15 @@ func (b *examExportSnapshotBudget) collect(ctx context.Context, tx *sqlxTxWrappe
 	// applies before JSON aggregation, so a large sitting cannot build an
 	// unbounded PostgreSQL aggregate or application slice.
 	query = `SELECT row_to_json(r) FROM (` + query + ` LIMIT ?) r`
-	args = append(args, remaining+1)
-	var values []json.RawMessage
-	if err := tx.Select(ctx, &values, query, args...); err != nil {
+	args = append(args, lookaheadLimit(remaining))
+	values, err := list[json.RawMessage](ctx, tx, "exam_export", "", query, args...)
+	if err != nil {
 		return nil, err
 	}
 	if len(values) > remaining {
 		return nil, store.NewErrConflict("exam_export", "limit", nil)
 	}
 	b.rows += len(values)
-	if values == nil {
-		values = []json.RawMessage{}
-	}
 	for _, v := range values {
 		b.bytes += len(v)
 		if b.bytes > model.ExamExportMaximumSnapshotBytes {
@@ -421,14 +418,14 @@ func loadExamExportEntries(
 	id model.SubmissionID,
 	limit int,
 ) ([]model.ExamSubmissionManifestEntry, error) {
-	var rows []examSubmissionManifestPersistenceRow
-	if err := tx.Select(ctx, &rows, `SELECT entry_id, kind, path, workspace_object_id,
+	rows, err := list[examSubmissionManifestPersistenceRow](ctx, tx, "exam_export", "", `SELECT entry_id, kind, path, workspace_object_id,
 			content_version, media_type, size_bytes, sha256, storage_origin, starter_object_id,
 			attempt_object_id, author_kind, author_ref
 		FROM exam_submission_manifest_entries
 		WHERE submission_id = ?
 		ORDER BY entry_id
-		LIMIT ?`, id.String(), limit+1); err != nil {
+		LIMIT ?`, id.String(), lookaheadLimit(limit))
+	if err != nil {
 		return nil, err
 	}
 

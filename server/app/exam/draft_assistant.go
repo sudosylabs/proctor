@@ -42,7 +42,8 @@ func (a *Authoring) ConfigureExamDraftAssistant(
 	if principal.Validate() != nil || !command.ExamID.IsValid() || command.ExpectedDraftRevision < 1 {
 		return View{}, apperror.Invalid("exam.invalid", "draft_revision")
 	}
-	if err := command.Assistant.Validate(); err != nil {
+	input := &store.ExamDraftAssistantUpdate{Assistant: command.Assistant}
+	if err := input.Validate(); err != nil {
 		return View{}, apperror.Invalid("exam.invalid", "assistant").Wrap(err)
 	}
 
@@ -104,16 +105,14 @@ func (a *Authoring) ConfigureExamDraftAssistant(
 		return View{}, err
 	}
 
-	result, err := a.exams.UpdateDraftAssistant(ctx, &store.ExamDraftAssistantUpdate{
-		ExamID:           command.ExamID,
-		ActorUserID:      principal.UserID,
-		ManagerOverride:  action == model.ActionExamManageOverride,
-		ExpectedRevision: command.ExpectedDraftRevision,
-		Assistant:        command.Assistant,
-		UpdatedAt:        candidate.UpdatedAt,
-		AuditEventID:     auditID,
-		AuditAt:          at,
-	}, commandIdempotency)
+	input.ExamID = command.ExamID
+	input.ActorUserID = principal.UserID
+	input.ManagerOverride = action == model.ActionExamManageOverride
+	input.ExpectedRevision = command.ExpectedDraftRevision
+	input.UpdatedAt = candidate.UpdatedAt
+	input.AuditEventID = auditID
+	input.AuditAt = at
+	result, err := a.exams.UpdateDraftAssistant(ctx, input, commandIdempotency)
 	if err != nil {
 		mapped := examStoreErrors.Translate(err)
 		if auditErr := a.auditor.Fail(ctx, auditID, apperror.CodeOf(mapped, "exam.unavailable")); auditErr != nil {

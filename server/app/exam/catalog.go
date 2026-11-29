@@ -67,37 +67,8 @@ func (a *Authoring) ListExams(ctx context.Context, inv invocation.Invocation, qu
 	if principal.Validate() != nil ||
 		query.Limit < 1 ||
 		query.Limit > 200 ||
-		(query.BeforeUpdatedAt.IsZero() != query.BeforeExamID.IsZero()) ||
-		(query.EndsAfter.IsZero() != query.StartsBefore.IsZero()) ||
-		(!query.EndsAfter.IsZero() && !query.EndsAfter.Before(query.StartsBefore)) ||
-		(!query.AcademicUnitID.IsZero() && !query.AcademicUnitID.IsValid()) {
+		(query.BeforeUpdatedAt.IsZero() != query.BeforeExamID.IsZero()) {
 		return CatalogPage{}, apperror.Invalid("exam.invalid", "list_query")
-	}
-
-	switch query.ArchiveFilter {
-	case store.ExamArchiveActive, store.ExamArchiveArchived, store.ExamArchiveAll:
-	default:
-		return CatalogPage{}, apperror.Invalid("exam.invalid", "archive_filter")
-	}
-
-	visibility, err := a.authorizer.AuthorizeExamList(ctx, inv)
-	if err != nil {
-		return CatalogPage{}, err
-	}
-
-	visibility.ActorUserID = principal.UserID
-	states := make([]model.ExamSittingState, 0, len(query.SittingStates))
-	seenStates := make(map[model.ExamSittingState]struct{}, len(query.SittingStates))
-	for _, state := range query.SittingStates {
-		if !state.IsValid() {
-			return CatalogPage{}, apperror.Invalid("exam.invalid", "sitting_state")
-		}
-		if _, exists := seenStates[state]; exists {
-			return CatalogPage{}, apperror.Invalid("exam.invalid", "sitting_state")
-		}
-
-		seenStates[state] = struct{}{}
-		states = append(states, state)
 	}
 
 	options := store.ExamListOptions{
@@ -105,14 +76,30 @@ func (a *Authoring) ListExams(ctx context.Context, inv invocation.Invocation, qu
 		Query:           strings.TrimSpace(query.Query),
 		ArchiveFilter:   query.ArchiveFilter,
 		BeforeUpdatedAt: query.BeforeUpdatedAt,
-		SittingStates:   states,
+		SittingStates:   append([]model.ExamSittingState(nil), query.SittingStates...),
 		EndsAfter:       model.TimeUTC(query.EndsAfter),
 		StartsBefore:    model.TimeUTC(query.StartsBefore),
 		BeforeExamID:    query.BeforeExamID,
 		HasSittings:     query.HasSittings,
 		Limit:           query.Limit + 1,
-		Visibility:      visibility,
 	}
+	if err := options.Validate(); err != nil {
+		var input *store.ErrInvalidInput
+		if errors.As(err, &input) {
+			switch input.Field {
+			case "archive_filter", "sitting_state":
+				return CatalogPage{}, apperror.Invalid("exam.invalid", input.Field)
+			}
+		}
+		return CatalogPage{}, apperror.Invalid("exam.invalid", "list_query")
+	}
+
+	visibility, err := a.authorizer.AuthorizeExamList(ctx, inv)
+	if err != nil {
+		return CatalogPage{}, err
+	}
+	visibility.ActorUserID = principal.UserID
+	options.Visibility = visibility
 	items, err := a.exams.List(ctx, options)
 	if err != nil {
 		return CatalogPage{}, examStoreErrors.Translate(err)

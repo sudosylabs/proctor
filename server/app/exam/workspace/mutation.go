@@ -98,11 +98,10 @@ func validateMutation(examID model.ExamID, entryID model.StarterWorkspaceEntryID
 	if err := validateMutationBase(examID, entryID, revision); err != nil {
 		return "", err
 	}
-	normalized, err := NormalizePath(path)
-	if err != nil || normalized != path {
+	if err := (store.ExamStarterWorkspaceMutation{Path: path}).Validate(); err != nil {
 		return "", apperror.Invalid("exam.starter_workspace.invalid", "path").Wrap(err)
 	}
-	return normalized, nil
+	return path, nil
 }
 
 func validateMutationBase(examID model.ExamID, entryID model.StarterWorkspaceEntryID, revision int64) error {

@@ -232,17 +232,9 @@ func (r examResourceRow) record() (*store.ExamResourceRecord, error) {
 }
 
 func (s SQLExamResourceStore) List(ctx context.Context, examID model.ExamID) ([]store.ExamResourceRecord, error) {
-	if !examID.IsValid() {
-		return nil, store.NewErrInvalidInput("exam_resource", "exam_id", examID)
-	}
-
-	rows := []examResourceRow{}
-	if err := s.GetMaster().Select(
-		ctx,
-		&rows,
-		examResourceSelect+` WHERE r.exam_id = ? AND r.archived_at IS NULL ORDER BY r.position`,
-		examID.String(),
-	); err != nil {
+	rows, err := list[examResourceRow](ctx, s.GetMaster(), "exam_resource", "",
+		examResourceSelect+` WHERE r.exam_id = ? AND r.archived_at IS NULL ORDER BY r.position`, examID.String())
+	if err != nil {
 		return nil, fmt.Errorf("list exam resources: %w", err)
 	}
 
@@ -271,19 +263,10 @@ func (s SQLExamResourceStore) Get(
 	examID model.ExamID,
 	resourceID model.ExamResourceID,
 ) (*store.ExamResourceRecord, error) {
-	if !examID.IsValid() || !resourceID.IsValid() {
-		return nil, store.NewErrInvalidInput("exam_resource", "identity", nil)
-	}
-
-	var row examResourceRow
-	if err := s.GetMaster().Get(
-		ctx,
-		&row,
-		examResourceSelect+` WHERE r.exam_id = ? AND r.id = ? AND r.archived_at IS NULL`,
-		examID.String(),
-		resourceID.String(),
-	); err != nil {
-		return nil, translateError("exam_resource", resourceID.String(), err)
+	row, err := getOne[examResourceRow](ctx, s.GetMaster(), "exam_resource", resourceID.String(),
+		examResourceSelect+` WHERE r.exam_id = ? AND r.id = ? AND r.archived_at IS NULL`, examID.String(), resourceID.String())
+	if err != nil {
+		return nil, err
 	}
 
 	return row.record()
@@ -747,15 +730,10 @@ func getExamResourceRecord(
 	examID model.ExamID,
 	resourceID model.ExamResourceID,
 ) (*store.ExamResourceRecord, error) {
-	var row examResourceRow
-	if err := executor.Get(
-		ctx,
-		&row,
-		examResourceSelect+` WHERE r.exam_id = ? AND r.id = ? AND r.archived_at IS NULL`,
-		examID.String(),
-		resourceID.String(),
-	); err != nil {
-		return nil, translateError("exam_resource", resourceID.String(), err)
+	row, err := getOne[examResourceRow](ctx, executor, "exam_resource", resourceID.String(),
+		examResourceSelect+` WHERE r.exam_id = ? AND r.id = ? AND r.archived_at IS NULL`, examID.String(), resourceID.String())
+	if err != nil {
+		return nil, err
 	}
 
 	return row.record()
@@ -930,13 +908,9 @@ func (s SQLExamResourceStore) Reorder(
 		return nil, store.NewErrInvalidInput("exam_resource", "reorder", nil)
 	}
 
-	seen := map[model.ExamResourceID]bool{}
+	requested := make(map[model.ExamResourceID]struct{}, len(input.ResourceIDs))
 	for _, id := range input.ResourceIDs {
-		if !id.IsValid() || seen[id] {
-			return nil, store.NewErrInvalidInput("exam_resource", "resource_ids", nil)
-		}
-
-		seen[id] = true
+		requested[id] = struct{}{}
 	}
 
 	result, err := runIdempotentMutation(ctx, s.SQLStore, "exam resource reorder", idempotentMutation[examResourceReorderOutcome]{
@@ -978,7 +952,7 @@ func (s SQLExamResourceStore) Reorder(
 
 			changed := false
 			for i, row := range current {
-				if !seen[model.ExamResourceID(row.ID)] {
+				if _, exists := requested[model.ExamResourceID(row.ID)]; !exists {
 					return examResourceReorderOutcome{}, store.NewErrConflict("exam_resource", "exam_resource_order", nil)
 				}
 				if row.ID != input.ResourceIDs[i].String() {
@@ -1259,13 +1233,9 @@ func requireExamResourceAffected(result sql.Result, expected int64, reason strin
 	return nil
 }
 func listExamResourceRecords(ctx context.Context, executor sqlxExecutor, examID model.ExamID) ([]store.ExamResourceRecord, error) {
-	rows := []examResourceRow{}
-	if err := executor.Select(
-		ctx,
-		&rows,
-		examResourceSelect+` WHERE r.exam_id = ? AND r.archived_at IS NULL ORDER BY r.position`,
-		examID.String(),
-	); err != nil {
+	rows, err := list[examResourceRow](ctx, executor, "exam_resource", "",
+		examResourceSelect+` WHERE r.exam_id = ? AND r.archived_at IS NULL ORDER BY r.position`, examID.String())
+	if err != nil {
 		return nil, err
 	}
 

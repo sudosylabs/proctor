@@ -195,7 +195,7 @@ func lockIdempotentCommand(ctx context.Context, tx *sqlxTxWrapper, command *stor
 	if err := lockCommandIdempotency(ctx, tx, command); err != nil {
 		return err
 	}
-	if command.Operation == "user.enabled_state" || command.Operation == "role_binding.end" {
+	if command.LockAdministratorAuthenticationPaths {
 		if err := lockSystemAdministratorAuthenticationPaths(ctx, tx); err != nil {
 			return err
 		}

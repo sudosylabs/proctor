@@ -111,12 +111,14 @@ func (s SQLUserStore) setDisabledIdempotently(
 	input *store.UserDisabledStateChange,
 	execute func(context.Context, *sqlxTxWrapper) (*userDisabledMutationResult, error),
 ) (*store.UserDisabledStateResult, error) {
+	command := *input.Command
+	command.LockAdministratorAuthenticationPaths = true
 	result, err := runIdempotentMutation(
 		ctx,
 		s.SQLStore,
 		"idempotent user disabled state change",
 		idempotentMutation[*userDisabledMutationResult]{
-			command:      input.Command,
+			command:      &command,
 			auditEventID: input.AuditEventID,
 			execute:      execute,
 			encode:       encodeUserDisabledMutationOutcome,

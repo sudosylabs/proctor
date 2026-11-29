@@ -1060,10 +1060,16 @@ func (s SQLRoleBindingStore) End(
 
 		return &roleBindingMutationResult{Value: ended}, nil
 	}
+	command := input.Command
+	if command != nil {
+		withLock := *command
+		withLock.LockAdministratorAuthenticationPaths = true
+		command = &withLock
+	}
 	return s.runRoleBindingMutation(
 		ctx,
 		"audited role binding end",
-		input.Command,
+		command,
 		input.AuditEventID,
 		input.AuditAt,
 		func(replayed, noOp bool) { input.Replayed, input.NoOp = replayed, noOp },

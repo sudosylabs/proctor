@@ -522,6 +522,10 @@ func retireSubmissionIntegrity(ctx context.Context, tx *sqlxTxWrapper, id model.
 		`DELETE FROM exam_attempt_evidence WHERE exam_attempt_id = (SELECT exam_attempt_id FROM exam_submissions WHERE id = ?)`,
 		`DELETE FROM exam_attempt_evidence_inventories WHERE submission_id = ?`,
 		`DELETE FROM exam_attempt_assistant_sessions WHERE exam_attempt_id = (SELECT exam_attempt_id FROM exam_submissions WHERE id = ?)`,
+		`SELECT sequence FROM exam_attempt_assistant_calls
+		WHERE exam_attempt_id = (SELECT exam_attempt_id FROM exam_submissions WHERE id = ?)
+		ORDER BY sequence FOR UPDATE`,
+		`DELETE FROM exam_attempt_assistant_proposals WHERE exam_attempt_id = (SELECT exam_attempt_id FROM exam_submissions WHERE id = ?)`,
 		`DELETE FROM exam_attempt_assistant_calls WHERE exam_attempt_id = (SELECT exam_attempt_id FROM exam_submissions WHERE id = ?)`,
 		`DELETE FROM exam_attempt_assistant_turns WHERE exam_attempt_id = (SELECT exam_attempt_id FROM exam_submissions WHERE id = ?)`,
 		`DELETE FROM exam_attempt_assistant_runs WHERE id = (SELECT exam_attempt_id FROM exam_submissions WHERE id = ?)`,
@@ -536,15 +540,22 @@ func retireSubmissionIntegrity(ctx context.Context, tx *sqlxTxWrapper, id model.
 				FROM exam_attempt_security_owners
 				WHERE exam_attempt_id = (SELECT exam_attempt_id FROM exam_submissions WHERE id = ?)
 			)`,
+		`SELECT id FROM submission_reviews WHERE submission_id = ? ORDER BY id FOR UPDATE`,
 		`DELETE FROM submission_review_finalizations WHERE submission_review_id IN (SELECT id FROM submission_reviews WHERE submission_id = ?)`,
 		`DELETE FROM submission_review_inventory_evidence
 		WHERE submission_review_id IN (SELECT id FROM submission_reviews WHERE submission_id = ?)`,
 		`DELETE FROM submission_review_inventory_flags WHERE submission_review_id IN (SELECT id FROM submission_reviews WHERE submission_id = ?)`,
 		`DELETE FROM submission_review_inventory_discrepancies WHERE submission_id = ?`,
 		`DELETE FROM integrity_review_decisions WHERE submission_review_id IN (SELECT id FROM submission_reviews WHERE submission_id = ?)`,
+		`DELETE FROM submission_review_release_preparations WHERE submission_review_id IN (SELECT id FROM submission_reviews WHERE submission_id = ?)`,
+		`DELETE FROM submission_review_reopenings WHERE submission_review_id IN (SELECT id FROM submission_reviews WHERE submission_id = ?)`,
 		`DELETE FROM submission_reviews WHERE submission_id = ?`,
 		`DELETE FROM submission_review_waivers WHERE submission_id = ?`,
 		`DELETE FROM integrity_discrepancies WHERE submission_id = ?`,
+		`SELECT generation FROM exam_attempt_focus_loss_evaluations
+		WHERE exam_attempt_id = (SELECT exam_attempt_id FROM exam_submissions WHERE id = ?)
+		ORDER BY generation FOR UPDATE`,
+		`DELETE FROM exam_attempt_focus_loss_pending WHERE exam_attempt_id = (SELECT exam_attempt_id FROM exam_submissions WHERE id = ?)`,
 		`DELETE FROM exam_attempt_focus_loss_evaluations WHERE exam_attempt_id = (SELECT exam_attempt_id FROM exam_submissions WHERE id = ?)`,
 		`DELETE FROM exam_attempt_suspensions WHERE exam_attempt_id = (SELECT exam_attempt_id FROM exam_submissions WHERE id = ?)`,
 		`DELETE FROM integrity_evidence WHERE exam_attempt_id = (SELECT exam_attempt_id FROM exam_submissions WHERE id = ?)`,

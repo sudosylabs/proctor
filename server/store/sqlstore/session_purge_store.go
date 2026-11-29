@@ -29,7 +29,8 @@ const sessionCredentialRetiredAt = `LEAST(
 	)`
 
 // sessionUnreferenced holds while no durable record outside the session's own
-// credentials names the session or one of its credentials. Audit, examination
+// credentials and browser reauthentication transactions names the session or
+// one of its credentials. Audit, examination
 // and authentication records keep their session until their own retention
 // removes them.
 const sessionUnreferenced = `
@@ -50,7 +51,8 @@ const sessionUnreferenced = `
 			AND other.session_id <> sessions.id)`
 
 // PurgeRetired deletes sessions retired longer than Grace ago, with their
-// credentials, examining at most Limit retired sessions after the cursor.
+// credentials and browser reauthentication transactions. It examines at most
+// Limit retired sessions after the cursor.
 func (s SQLSessionStore) PurgeRetired(ctx context.Context, input *store.SessionPurge) (*store.SessionPurgeResult, error) {
 	if input == nil ||
 		input.Grace <= 0 ||
@@ -119,6 +121,11 @@ func (s SQLSessionStore) PurgeRetired(ctx context.Context, input *store.SessionP
 		}
 		if result.Credentials, err = credentials.RowsAffected(); err != nil {
 			return nil, fmt.Errorf("count retired session credentials: %w", err)
+		}
+
+		if _, deleteErr := tx.Exec(ctx, `DELETE FROM browser_authentication_transactions WHERE session_id = ANY(?)`, pq.Array(purgeable)); deleteErr != nil {
+			return nil, fmt.Errorf("delete retired session browser reauthentication transactions: %w",
+				translateError("browser_authentication_transaction", "", deleteErr))
 		}
 
 		sessions, err := tx.Exec(ctx, `DELETE FROM sessions WHERE id = ANY(?)`, pq.Array(purgeable))

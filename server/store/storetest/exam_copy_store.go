@@ -19,8 +19,8 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// ExamCopyLapse moves a reservation's deadline into the past, as time would.
-type ExamCopyLapse func(t *testing.T, ctx context.Context, examID model.ExamID)
+// ExamCopyLapse ages the reservation and returns an assertion for its removal.
+type ExamCopyLapse func(t *testing.T, ctx context.Context, examID model.ExamID) func()
 
 // TestExamCopyStore verifies that a reserved copy is invisible to every exam
 // read, that its commit copies only the draft's content and audits both
@@ -120,7 +120,7 @@ func TestExamCopyStore(t *testing.T, ss store.Store, lapse ExamCopyLapse) {
 
 	// The replay's own reservation was never committed. Once it lapses, the
 	// purge path removes its staged objects and then the exam.
-	lapse(t, ctx, replay.ExamID)
+	assertRemoved := lapse(t, ctx, replay.ExamID)
 	stillReferenced, err := ss.ExamStarterWorkspace().DeleteLapsedExamCopies(ctx, 10)
 	require.NoError(t, err)
 	require.Zero(t, stillReferenced, "a lapsed copy with staged objects waits for their cleanup")
@@ -138,6 +138,7 @@ func TestExamCopyStore(t *testing.T, ss store.Store, lapse ExamCopyLapse) {
 	deleted, err := ss.ExamStarterWorkspace().DeleteLapsedExamCopies(ctx, 10)
 	require.NoError(t, err)
 	require.Equal(t, 1, deleted, "the lapsed copy goes once its objects have")
+	assertRemoved()
 	_, err = ss.ExamAuthoring().Resolve(ctx, replay.ExamID)
 	require.True(t, store.IsNotFound(err))
 	_, err = ss.ExamAuthoring().Get(ctx, copyID, manager.ID)

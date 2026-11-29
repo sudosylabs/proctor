@@ -771,8 +771,11 @@ func expireRetentionRecord(
 			WHERE retirement_id = ? AND absence_verified_at IS NOT NULL`, id); err != nil {
 			return err
 		}
-		// FK-owned notices have the same lifetime as their receipt. All immutable
-		// submission identities and category markers survive this history deletion.
+		// Notices expire with their receipt. Submission identities and category
+		// markers survive this history deletion.
+		if _, err := tx.Exec(ctx, `DELETE FROM retention_notices WHERE retirement_id = ?`, id); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM retention_retirements WHERE id = ? AND state IN ('canceled', 'retired')`, id); err != nil {
 			return err
 		}

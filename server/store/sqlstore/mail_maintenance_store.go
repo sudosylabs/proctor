@@ -258,6 +258,10 @@ func (s SQLMailStore) CleanupTerminal(ctx context.Context, limit int) (*store.Ma
 				return nil, fmt.Errorf("clear retained Sitting mail projection: %w", err)
 			}
 
+			if _, err := tx.Exec(ctx, `UPDATE retention_notices SET mail_delivery_id = NULL WHERE mail_delivery_id = ?`, row.ID); err != nil {
+				return nil, fmt.Errorf("detach retained notices from terminal mail delivery: %w", err)
+			}
+
 			if _, err := tx.Exec(ctx, `DELETE FROM mail_deliveries WHERE id = ?`, row.ID); err != nil {
 				return nil, fmt.Errorf("delete terminal mail delivery: %w", err)
 			}

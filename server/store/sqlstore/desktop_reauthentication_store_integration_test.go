@@ -182,6 +182,19 @@ func TestDesktopReauthenticationIsRefusedAfterTheSessionIsRevoked(t *testing.T) 
 	require.NoError(t, persistence.GetMaster().Get(ctx, &reauthenticated,
 		`SELECT reauthenticated_at IS NOT NULL FROM sessions WHERE id=?`, fixture.session.ID.String()))
 	require.False(t, reauthenticated, "a revoked Session recorded fresh proof")
+
+	var transactions int
+	const countTransactions = `SELECT count(*) FROM browser_authentication_transactions WHERE session_id = ?`
+	require.NoError(t, persistence.GetMaster().Get(ctx, &transactions, countTransactions, fixture.session.ID.String()))
+	require.Equal(t, 1, transactions, "purge fixture must have a bound transaction")
+	_, err = persistence.GetMaster().Exec(ctx, `UPDATE sessions SET revoked_at = clock_timestamp() - interval '2 days' WHERE id = ?`,
+		fixture.session.ID.String())
+	require.NoError(t, err)
+	purged, err := persistence.Session().PurgeRetired(ctx, &store.SessionPurge{Grace: time.Hour, Limit: 10})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, purged.Sessions)
+	require.NoError(t, persistence.GetMaster().Get(ctx, &transactions, countTransactions, fixture.session.ID.String()))
+	require.Zero(t, transactions, "retired Session kept its browser reauthentication transaction")
 }
 
 func TestDesktopReauthenticationDeniesProofOfAnotherAccount(t *testing.T) {

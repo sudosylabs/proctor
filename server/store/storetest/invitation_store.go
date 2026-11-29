@@ -589,22 +589,19 @@ func testOnboardingImportLifecycle(t *testing.T, ss store.Store) {
 	require.Equal(t, model.OnboardingImportCanceled, canceled.State, "canceled import/job = %#v / %#v", canceled, storedJob)
 	require.Equal(t, model.JobStatusCanceled, storedJob.Status, "canceled import/job = %#v / %#v", canceled, storedJob)
 
-	oldAt := at.Add(-8 * 24 * time.Hour)
-	expiredID := model.NewOnboardingImportID()
-	expiredJob, err := model.NewJob(model.NewJobID(), model.JobTypeOnboardingImportParse, json.RawMessage(`{"import_id":"`+expiredID.String()+`"}`), "parse:"+expiredID.String(), oldAt, oldAt, 3)
+	purged, err := ss.OnboardingImport().PurgeOnboardingImport(ctx, &store.OnboardingImportPurge{ID: importID, At: at})
 	require.NoError(t, err)
-	expiredAudit := saveOnboardingImportAuditAttempt(t, ctx, ss, actor.ID, model.RoleScopeClass, scopeID, "onboarding_import.upload")
-	_, err = ss.OnboardingImport().CreateOnboardingImport(ctx, &store.OnboardingImportCreation{Import: &store.OnboardingImport{ID: expiredID,
-		Mode: model.OnboardingImportStudentClass, State: model.OnboardingImportParsing, ScopeType: model.RoleScopeClass, ScopeID: scopeID,
-		ActorUserID: actor.ID, Principal: principal, ParseJobID: expiredJob.ID, CreatedAt: oldAt, UpdatedAt: oldAt, ExpiresAt: oldAt.Add(7 * 24 * time.Hour), Revision: 1},
-		ParseJob: expiredJob, AuditEventID: expiredAudit.ID, AuditAt: at})
+	require.False(t, purged, "unexpired onboarding import was purged")
+	expiry := created.ExpiresAt
+	expired, err := ss.OnboardingImport().ListExpiredOnboardingImports(ctx, 100, expiry)
 	require.NoError(t, err)
-	expired, err := ss.OnboardingImport().ListExpiredOnboardingImports(ctx, 100, at)
-	require.NoError(t, err)
-	require.Contains(t, expired, expiredID)
-	purged, err := ss.OnboardingImport().PurgeOnboardingImport(ctx, &store.OnboardingImportPurge{ID: expiredID, At: at})
+	require.Contains(t, expired, importID)
+	purged, err = ss.OnboardingImport().PurgeOnboardingImport(ctx, &store.OnboardingImportPurge{ID: importID, At: expiry})
 	require.NoError(t, err)
 	require.True(t, purged, "expired onboarding import was not purged")
+	page, err = ss.OnboardingImport().ListOnboardingImportRows(ctx, importID, 0, 10)
+	require.NoError(t, err)
+	require.Empty(t, page.Rows, "purged onboarding import retained its rows")
 }
 
 // testOnboardingImportOpenCount proves the open import count: a parsing and

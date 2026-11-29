@@ -431,9 +431,18 @@ func TestExamCopyStore(t *testing.T) {
 	t.Parallel()
 	persistence := openTestStore(t)
 	resetTestStore(t, persistence)
-	storetest.TestExamCopyStore(t, persistence, func(t *testing.T, ctx context.Context, examID model.ExamID) {
+	storetest.TestExamCopyStore(t, persistence, func(t *testing.T, ctx context.Context, examID model.ExamID) func() {
 		t.Helper()
-		_, err := persistence.GetMaster().Exec(ctx, `UPDATE exams
+		// Normal copy commit attaches resources and entries and publishes the
+		// Exam atomically. Seed attachments on the reservation to exercise
+		// every dependent row the lapsed-copy delete can encounter.
+		createExamRevisionConstraintResource(t, ctx, persistence, examID)
+		_, err := persistence.GetMaster().Exec(ctx, `INSERT INTO exam_starter_workspace_entries
+			(id, exam_id, kind, path, created_at, updated_at)
+			VALUES (?, ?, 'directory', 'copy-directory', statement_timestamp(), statement_timestamp())`,
+			model.NewStarterWorkspaceEntryID().String(), examID.String())
+		require.NoError(t, err)
+		_, err = persistence.GetMaster().Exec(ctx, `UPDATE exams
 			SET created_at = statement_timestamp() - interval '2 days', updated_at = statement_timestamp() - interval '2 days',
 				copying_until = statement_timestamp() - interval '1 day'
 			WHERE id = ?`, examID.String())
@@ -443,6 +452,19 @@ func TestExamCopyStore(t *testing.T) {
 				expires_at = statement_timestamp() - interval '1 day'
 			WHERE exam_id = ?`, examID.String())
 		require.NoError(t, err)
+
+		assertChildCounts := func(expected int) {
+			for _, table := range []string{
+				"exam_drafts", "exam_managers", "exam_resource_identities", "exam_resources",
+				"exam_starter_workspace_objects", "exam_starter_workspace_entries",
+			} {
+				var count int
+				require.NoError(t, persistence.GetMaster().Get(ctx, &count, `SELECT count(*) FROM `+table+` WHERE exam_id = ?`, examID.String()))
+				require.Equal(t, expected, count, "%s rows for lapsed copy", table)
+			}
+		}
+		assertChildCounts(1)
+		return func() { assertChildCounts(0) }
 	})
 }
 
@@ -1228,7 +1250,7 @@ func TestUserSettingsStore(t *testing.T) {
 	StoreTest(t, storetest.TestUserSettingsStore)
 }
 
-func TestUserSettingsRequiredRowAndCascade(t *testing.T) {
+func TestUserSettingsRequiredRowAndUserDeleteRestriction(t *testing.T) {
 	t.Parallel()
 	persistence := openTestStore(t)
 	resetTestStore(t, persistence)
@@ -1249,20 +1271,17 @@ func TestUserSettingsRequiredRowAndCascade(t *testing.T) {
 	require.False(t, store.IsNotFound(err))
 	require.NotContains(t, err.Error(), missing.ID.String())
 
-	cascaded := saveIntegrationUser(t, ctx, persistence, &model.User{
-		Username: "settings-cascade",
-		Email:    "settings-cascade@example.test",
+	referenced := saveIntegrationUser(t, ctx, persistence, &model.User{
+		Username: "settings-user-delete",
+		Email:    "settings-user-delete@example.test",
 	})
-	_, err = persistence.GetMaster().Exec(ctx, "DELETE FROM users WHERE id = $1", cascaded.ID.String())
-	require.NoError(t, err)
-	var count int
-	require.NoError(t, persistence.GetMaster().Get(
-		ctx,
-		&count,
-		"SELECT count(*) FROM user_settings_documents WHERE user_id = $1",
-		cascaded.ID.String(),
-	))
-	require.Equal(t, 0, count, "hard-deleted User retained")
+	_, err = persistence.GetMaster().Exec(ctx, "DELETE FROM users WHERE id = $1", referenced.ID.String())
+	var foreignKey *pq.Error
+	require.ErrorAs(t, err, &foreignKey)
+	require.Equal(t, "23503", string(foreignKey.Code))
+	require.Equal(t, "user_settings_documents_user_id_fkey", foreignKey.Constraint)
+	_, err = persistence.UserSettings().Get(ctx, referenced.ID)
+	require.NoError(t, err, "rejected User delete must keep settings")
 }
 
 func TestFileStore(t *testing.T) {

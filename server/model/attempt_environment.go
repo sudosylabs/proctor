@@ -361,7 +361,7 @@ func (e *DomainEvent) AttemptEnvironmentFact() (AttemptEnvironmentFact, error) {
 		decodeStrictDomainEventData(e.Data, &data)
 		fact.Kind, fact.AttemptID, fact.SittingID = AttemptEnvironmentFactSubmitted, data.AttemptID, data.SittingID
 	case DomainEventTopicExamAttemptParticipationStarted:
-		var data examAttemptParticipationData
+		var data AttemptParticipationEventData
 		decodeStrictDomainEventData(e.Data, &data)
 		fact.Kind, fact.AttemptID, fact.SittingID = AttemptEnvironmentFactParticipationStarted, data.AttemptID, data.SittingID
 		fact.RevisionID, fact.Generation = data.ExamRevisionID, data.Generation

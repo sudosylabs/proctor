@@ -309,26 +309,7 @@ func suspendExamAttemptByManager(
 		return zero, fmt.Errorf("suspend kicked Exam Attempt: %w", err)
 	}
 
-	if _, err = tx.Exec(
-		ctx,
-		`UPDATE exam_attempt_participations
-		SET state = ?, updated_at = ?, ended_at = ?, end_reason = ?
-		WHERE id = ?
-			AND exam_attempt_id = ?
-			AND generation = ?
-			AND state = 'active'`,
-		participation.State,
-		participation.UpdatedAt,
-		participation.EndedAt.Time,
-		participation.EndReason,
-		participation.ID.String(),
-		attempt.ID.String(),
-		participation.Generation,
-	); err != nil {
-		return zero, fmt.Errorf("end kicked Attempt Participation: %w", err)
-	}
-
-	if err = closeNativeDelivery(ctx, tx, participation.ID, model.DeliveryClosedSuspension, at); err != nil {
+	if err = endParticipation(ctx, tx, participation, model.DeliveryClosedSuspension, at); err != nil {
 		return zero, err
 	}
 

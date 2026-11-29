@@ -564,6 +564,30 @@ func prepareParticipationExpiry(
 	return change, nil
 }
 
+// endParticipation persists a validated end transition and closes its native
+// delivery in the caller's transaction. Lease expiry closes delivery at the
+// lease boundary even when the worker records the end later.
+func endParticipation(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	participation *model.AttemptParticipation,
+	deliveryReason model.DeliveryCloseReason,
+	deliveryAt time.Time,
+) error {
+	result, err := tx.Exec(ctx, `UPDATE exam_attempt_participations
+		SET state = 'ended', updated_at = ?, ended_at = ?, end_reason = ?
+		WHERE id = ? AND exam_attempt_id = ? AND generation = ? AND state = 'active'`,
+		participation.UpdatedAt, participation.EndedAt.Time, participation.EndReason,
+		participation.ID.String(), participation.AttemptID.String(), participation.Generation)
+	if err != nil {
+		return fmt.Errorf("end Attempt Participation: %w", err)
+	}
+	if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
+		return store.NewErrConflict("attempt_participation", "attempt_participation_expired", rowsErr)
+	}
+	return closeNativeDelivery(ctx, tx, participation.ID, deliveryReason, deliveryAt)
+}
+
 func persistParticipationExpiry(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -587,21 +611,7 @@ func persistParticipationExpiry(
 		return fmt.Errorf("suspend Exam Attempt: %w", err)
 	}
 
-	if _, err := tx.Exec(
-		ctx,
-		`UPDATE exam_attempt_participations
-		SET state = ?, updated_at = ?, ended_at = ?, end_reason = ?
-		WHERE id = ?`,
-		participation.State,
-		participation.UpdatedAt,
-		participation.EndedAt.Time,
-		participation.EndReason,
-		input.ParticipationID.String(),
-	); err != nil {
-		return fmt.Errorf("end Attempt Participation: %w", err)
-	}
-
-	if err := closeNativeDelivery(ctx, tx, input.ParticipationID, model.DeliveryClosedParticipation, row.LeaseExpiresAt); err != nil {
+	if err := endParticipation(ctx, tx, participation, model.DeliveryClosedParticipation, row.LeaseExpiresAt); err != nil {
 		return err
 	}
 

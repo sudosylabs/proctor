@@ -458,6 +458,10 @@ func (s *SQLExamAttemptParticipationStore) firstAdmission(
 		return zero, fmt.Errorf("insert Attempt Participation: %w", translateError("attempt_participation", input.ParticipationID.String(), err))
 	}
 
+	if err = recordParticipationStarted(ctx, tx, input.AttemptID, input.ParticipationID, 1, guard.DatabaseNow); err != nil {
+		return zero, err
+	}
+
 	if err = persistConnectSecurity(ctx, tx, input, security); err != nil {
 		return zero, err
 	}
@@ -763,6 +767,10 @@ func (s *SQLExamAttemptParticipationStore) startNextAttemptParticipation(
 		participation.LeaseExpiresAt,
 	); err != nil {
 		return participation, fmt.Errorf("insert next Attempt Participation: %w", translateError("attempt_participation", participation.ID, err))
+	}
+
+	if err := recordParticipationStarted(ctx, tx, parsedAttemptID, input.ParticipationID, participation.Generation, guard.DatabaseNow); err != nil {
+		return participation, err
 	}
 
 	if err := persistConnectSecurity(ctx, tx, input, security); err != nil {

@@ -2426,7 +2426,7 @@ CREATE TRIGGER exam_attempt_participations_guard
     EXECUTE FUNCTION guard_attempt_participation_mutation();
 
 -- attempt_participation_event_data is the identifier-only document of the
--- Participation events: model's examAttemptParticipationData.
+-- Participation-ended event, including the SQL Session fence.
 CREATE FUNCTION attempt_participation_event_data(participation exam_attempt_participations) RETURNS jsonb
 LANGUAGE sql STABLE AS $$
     SELECT jsonb_build_object('attempt_id', a.id, 'participation_id', participation.id,
@@ -2435,20 +2435,6 @@ LANGUAGE sql STABLE AS $$
       FROM exam_attempts a
      WHERE a.id = participation.exam_attempt_id
 $$;
-
--- A Participation generation becomes active only by being inserted, at
--- admission, including the admission that follows a re-allow.
-CREATE FUNCTION start_attempt_participation_generation() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    PERFORM enqueue_domain_event('exam.attempt.participation.started', attempt_participation_event_data(NEW),
-        NEW.started_at);
-    RETURN NEW;
-END;
-$$;
-CREATE TRIGGER exam_attempt_participations_started
-    AFTER INSERT ON exam_attempt_participations FOR EACH ROW
-    EXECUTE FUNCTION start_attempt_participation_generation();
 
 -- Every path that ends a Participation generation (lease expiry, Kick, policy
 -- suspension, Session revocation, Submission, manager end, automatic seal)

@@ -58,7 +58,7 @@ const (
 // validate against the same declaration.
 var domainEventTopics = map[DomainEventTopic]func(json.RawMessage) bool{
 	DomainEventTopicExamAttemptSubmitted:            validateEventData[examAttemptSubmittedData],
-	DomainEventTopicExamAttemptParticipationStarted: validateEventData[examAttemptParticipationData],
+	DomainEventTopicExamAttemptParticipationStarted: validateEventData[AttemptParticipationEventData],
 	DomainEventTopicExamAttemptParticipationEnded:   validateEventData[examAttemptParticipationEndedData],
 	DomainEventTopicExamSittingPaused:               validateEventData[examSittingData],
 	DomainEventTopicExamSittingResumed:              validateEventData[examSittingData],
@@ -96,9 +96,9 @@ func (d examAttemptSubmittedData) valid() bool {
 	return d.SubmissionID.IsValid() && d.AttemptID.IsValid() && d.SittingID.IsValid() && d.ExamID.IsValid()
 }
 
-// ExamRevisionID is the revision the attempt was admitted to, whose frozen
-// plugin sections apply.
-type examAttemptParticipationData struct {
+// AttemptParticipationEventData identifies a generation and its admission
+// revision, whose frozen plugin sections apply.
+type AttemptParticipationEventData struct {
 	AttemptID       ExamAttemptID          `json:"attempt_id"`
 	ParticipationID AttemptParticipationID `json:"participation_id"`
 	Generation      int64                  `json:"generation"`
@@ -107,7 +107,12 @@ type examAttemptParticipationData struct {
 	ExamRevisionID  ExamRevisionID         `json:"exam_revision_id"`
 }
 
-func (d examAttemptParticipationData) valid() bool {
+// NewAttemptParticipationStartedEvent identifies a newly active generation.
+func NewAttemptParticipationStartedEvent(id DomainEventID, at time.Time, data AttemptParticipationEventData) (*DomainEvent, error) {
+	return newDomainEvent(id, DomainEventTopicExamAttemptParticipationStarted, at, data)
+}
+
+func (d AttemptParticipationEventData) valid() bool {
 	return d.AttemptID.IsValid() && d.ParticipationID.IsValid() && d.Generation > 0 && securitySafeInt(d.Generation) &&
 		d.SittingID.IsValid() && d.ExamID.IsValid() && d.ExamRevisionID.IsValid()
 }
@@ -123,7 +128,7 @@ type examAttemptParticipationEndedData struct {
 }
 
 func (d examAttemptParticipationEndedData) valid() bool {
-	return examAttemptParticipationData{AttemptID: d.AttemptID, ParticipationID: d.ParticipationID,
+	return AttemptParticipationEventData{AttemptID: d.AttemptID, ParticipationID: d.ParticipationID,
 		Generation: d.Generation, SittingID: d.SittingID, ExamID: d.ExamID, ExamRevisionID: d.ExamRevisionID}.valid() &&
 		d.Reason.IsValid()
 }

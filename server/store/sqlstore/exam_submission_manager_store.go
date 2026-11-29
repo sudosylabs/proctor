@@ -483,33 +483,8 @@ func persistManagerEndedExamAttempt(
 	}
 
 	if beforeParticipation == model.AttemptParticipationActive {
-		result, err = tx.Exec(
-			ctx,
-			`UPDATE exam_attempt_participations
-			SET state = ?, updated_at = ?, ended_at = ?, end_reason = ?
-			WHERE id = ?
-				AND exam_attempt_id = ?
-				AND generation = ?
-				AND state = 'active'`,
-			string(participation.State),
-			participation.UpdatedAt,
-			participation.EndedAt.Time,
-			string(participation.EndReason),
-			participation.ID.String(),
-			participation.AttemptID.String(),
-			participation.Generation,
-		)
-		if err != nil {
-			return fmt.Errorf("end manager-ended Attempt Participation: %w", err)
-		}
-		if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
-			return store.NewErrConflict("attempt_participation", "attempt_participation_expired", rowsErr)
-		}
-	}
-
-	if beforeParticipation == model.AttemptParticipationActive {
-		if closeErr := closeNativeDelivery(ctx, tx, participation.ID, model.DeliveryClosedManagerEnd, participation.EndedAt.Time); closeErr != nil {
-			return closeErr
+		if err = endParticipation(ctx, tx, participation, model.DeliveryClosedManagerEnd, participation.EndedAt.Time); err != nil {
+			return err
 		}
 	}
 

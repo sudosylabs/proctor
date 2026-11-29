@@ -217,12 +217,13 @@ func (s SQLExternalLoginStateStore) GetByStateHash(
 	ctx context.Context,
 	stateHash string,
 ) (*model.ExternalLoginState, error) {
-	var row externalLoginStateRow
+
 	query := s.statesQuery.Where(sq.Eq{
 		"external_login_states.state_hash": stateHash,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("external_login_state", "", err)
+	row, readErr := getOneBuilder[externalLoginStateRow](ctx, s.GetMaster(), "external_login_state", "", query)
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }

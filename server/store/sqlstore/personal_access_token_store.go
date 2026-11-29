@@ -157,19 +157,14 @@ func (s SQLPersonalAccessTokenStore) Get(ctx context.Context, id model.PersonalA
 	if !id.IsValid() {
 		return nil, store.NewErrInvalidInput("personal_access_token", "id", id)
 	}
-	var row personalAccessTokenRow
-	if err := s.GetMaster().Get(
-		ctx,
-		&row,
-		`
+	row, readErr := getOne[personalAccessTokenRow](ctx, s.GetMaster(), "personal_access_token", id.String(), `
 		SELECT id, created_at, updated_at, archived_at, user_id, description,
 		       token_hash, scopes, academic_unit_id, expires_at, last_used_at,
 		       disabled_at, revoked_at
 		  FROM personal_access_tokens
-		 WHERE id = ? AND archived_at IS NULL`,
-		id,
-	); err != nil {
-		return nil, translateError("personal_access_token", id.String(), err)
+		 WHERE id = ? AND archived_at IS NULL`, id)
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }
@@ -180,20 +175,15 @@ func (s SQLPersonalAccessTokenStore) ListByUser(ctx context.Context, userID mode
 	if !userID.IsValid() {
 		return nil, store.NewErrInvalidInput("personal_access_token", "user_id", userID)
 	}
-	var rows []personalAccessTokenRow
-	if err := s.GetMaster().Select(
-		ctx,
-		&rows,
-		`
+	rows, readErr := list[personalAccessTokenRow](ctx, s.GetMaster(), "personal_access_token", "", `
 		SELECT id, created_at, updated_at, archived_at, user_id, description,
 		       token_hash, scopes, academic_unit_id, expires_at, last_used_at,
 		       disabled_at, revoked_at
 		  FROM personal_access_tokens
 		 WHERE user_id = ? AND archived_at IS NULL
-		 ORDER BY created_at DESC, id DESC`,
-		userID,
-	); err != nil {
-		return nil, fmt.Errorf("list personal access tokens: %w", err)
+		 ORDER BY created_at DESC, id DESC`, userID)
+	if readErr != nil {
+		return nil, fmt.Errorf("list personal access tokens: %w", readErr)
 	}
 	result := make([]*model.PersonalAccessToken, 0, len(rows))
 	for i := range rows {

@@ -71,12 +71,11 @@ func planUserDisabledStateChange(input *store.UserDisabledStateChange) (userDisa
 		return userDisabledStatePlan{}, store.NewErrInvalidInput("user", "disabled_state_change", nil)
 	}
 
-	plan := userDisabledStatePlan{
-		revocationReason: model.SessionRevocationReason(model.SanitizeUnicode(string(input.RevocationReason))),
+	reason, err := input.ValidatedRevocationReason()
+	if err != nil {
+		return userDisabledStatePlan{}, err
 	}
-	if input.Disabled && !plan.revocationReason.IsValid() {
-		return userDisabledStatePlan{}, store.NewErrInvalidInput("session", "revocation_reason", nil)
-	}
+	plan := userDisabledStatePlan{revocationReason: reason}
 
 	templateKey := model.MailTemplateIdentityAccountEnabled
 	if input.Disabled {

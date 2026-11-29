@@ -225,11 +225,15 @@ func (s *Service) CreateRole(ctx context.Context, inv invocation.Invocation, com
 			At:         s.now(),
 		},
 		func(ctx context.Context, reference access.MutationReference) (*model.Role, error) {
-			return s.roles.Save(ctx, &store.RoleCreation{
+			input := &store.RoleCreation{
 				Role:         candidate,
 				AuditEventID: reference.ID,
 				AuditAt:      reference.MutationAt,
-			})
+			}
+			if err := input.Validate(); err != nil {
+				return nil, err
+			}
+			return s.roles.Save(ctx, input)
 		},
 		roleStoreErrors.Translate,
 	)
@@ -303,11 +307,15 @@ func (s *Service) UpdateRole(ctx context.Context, inv invocation.Invocation, com
 			At:         s.now(),
 		},
 		func(ctx context.Context, reference access.MutationReference) (*model.Role, error) {
-			return s.roles.Update(ctx, &store.RoleUpdate{
+			input := &store.RoleUpdate{
 				Role:         candidate,
 				AuditEventID: reference.ID,
 				AuditAt:      reference.MutationAt,
-			})
+			}
+			if err := input.Validate(); err != nil {
+				return nil, err
+			}
+			return s.roles.Update(ctx, input)
 		},
 		roleStoreErrors.Translate,
 	)

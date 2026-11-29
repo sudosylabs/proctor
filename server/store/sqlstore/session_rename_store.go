@@ -26,8 +26,8 @@ func (s SQLSessionStore) Rename(ctx context.Context, input *store.SessionRename)
 		input.AuditAt.IsZero() {
 		return nil, store.NewErrInvalidInput("session", "rename", nil)
 	}
-	if name, err := model.NormalizeSessionDeviceName(input.DeviceName); err != nil || name != input.DeviceName {
-		return nil, store.NewErrInvalidInput("session", "device_name", nil)
+	if err := input.ValidateCanonical(); err != nil {
+		return nil, err
 	}
 
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "rename session", func(

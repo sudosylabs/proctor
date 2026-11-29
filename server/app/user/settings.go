@@ -138,7 +138,7 @@ func (s *Service) ReplaceOwnUserSettings(
 		}
 	}
 
-	stored, err := s.settings.Replace(ctx, &store.UserSettingsReplacement{
+	input := &store.UserSettingsReplacement{
 		UserID:           principal.UserID,
 		Source:           command.Source,
 		FormatVersion:    command.FormatVersion,
@@ -146,7 +146,11 @@ func (s *Service) ReplaceOwnUserSettings(
 		NextRevision:     nextRevision,
 		UpdatedAt:        updatedAt,
 		AuditEvent:       audit,
-	}, idempotency)
+	}
+	if err := input.Validate(); err != nil {
+		return UserSettingsReplacementResult{}, userSettingsReplacementError(err)
+	}
+	stored, err := s.settings.Replace(ctx, input, idempotency)
 	if err != nil {
 		return UserSettingsReplacementResult{}, userSettingsReplacementError(err)
 	}

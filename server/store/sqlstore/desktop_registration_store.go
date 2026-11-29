@@ -79,9 +79,9 @@ func newSQLDesktopRegistrationStore(sqlStore *SQLStore) store.DesktopRegistratio
 // Get returns the desktop registration with id, revoked or not, or a not-found
 // error.
 func (s SQLDesktopRegistrationStore) Get(ctx context.Context, id model.DesktopRegistrationID) (*model.DesktopRegistration, error) {
-	var row desktopRegistrationRow
-	if err := s.GetMaster().GetBuilder(ctx, &row, s.query.Where(sq.Eq{"id": id})); err != nil {
-		return nil, translateError("desktop_registration", id.String(), err)
+	row, readErr := getOneBuilder[desktopRegistrationRow](ctx, s.GetMaster(), "desktop_registration", id.String(), s.query.Where(sq.Eq{"id": id}))
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }
@@ -92,11 +92,12 @@ func (s SQLDesktopRegistrationStore) ListByUser(ctx context.Context, userID mode
 	if !userID.IsValid() {
 		return nil, store.NewErrInvalidInput("desktop_registration", "user_id", userID)
 	}
-	rows := []desktopRegistrationRow{}
+
 	query := s.query.Where(sq.Eq{"user_id": userID}).
 		OrderBy("last_used_at DESC", "created_at DESC", "id")
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list Desktop Registrations: %w", err)
+	rows, readErr := listBuilder[desktopRegistrationRow](ctx, s.GetMaster(), "desktop_registration", "", query)
+	if readErr != nil {
+		return nil, fmt.Errorf("list Desktop Registrations: %w", readErr)
 	}
 	result := make([]*model.DesktopRegistration, 0, len(rows))
 	for _, row := range rows {
@@ -233,8 +234,8 @@ func (s SQLDesktopRegistrationStore) Rename(
 		input.AuditAt.IsZero() {
 		return nil, store.NewErrInvalidInput("desktop_registration", "rename", nil)
 	}
-	if name, err := model.NormalizeDesktopRegistrationDisplayName(input.DisplayName); err != nil || name != input.DisplayName {
-		return nil, store.NewErrInvalidInput("desktop_registration", "display_name", nil)
+	if err := input.ValidateCanonical(); err != nil {
+		return nil, err
 	}
 
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "rename Desktop Registration", func(

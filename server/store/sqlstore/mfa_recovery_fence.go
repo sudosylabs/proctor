@@ -33,10 +33,7 @@ func getMFARecoveryState(ctx context.Context, executor sqlxExecutor, userID mode
 		return nil, store.NewErrInvalidInput("user_mfa_recovery", "user_id", nil)
 	}
 
-	var row mfaRecoveryRow
-	if err := executor.Get(
-		ctx,
-		&row,
+	row, err := getOne[mfaRecoveryRow](ctx, executor, "user_mfa_recovery", userID.String(),
 		`SELECT u.id user_id, COALESCE(r.generation, 0) generation, r.reset_at,
 			COALESCE(r.reenrollment_required, false) reenrollment_required, r.updated_at
 		FROM users u
@@ -45,8 +42,9 @@ func getMFARecoveryState(ctx context.Context, executor sqlxExecutor, userID mode
 			AND u.archived_at IS NULL
 			AND u.disabled_at IS NULL`,
 		userID.String(),
-	); err != nil {
-		return nil, translateError("user_mfa_recovery", userID.String(), err)
+	)
+	if err != nil {
+		return nil, err
 	}
 
 	state := &model.UserMFARecovery{

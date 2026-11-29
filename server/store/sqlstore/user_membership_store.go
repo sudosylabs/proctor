@@ -11,6 +11,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 
 	"github.com/lib/pq"
 
@@ -88,16 +89,17 @@ func (s SQLUserStore) ListMemberships(ctx context.Context, options store.UserMem
 		options.UserID.String(), activeAt, activeAt, options.ClassVisibility.InstitutionWide,
 		pq.Array(idStrings(options.ClassVisibility.ClassIDs)),
 	}
+	order := keysetOrder{first: "kind", second: "start_at", third: "id"}
 	if options.AfterID != "" {
-		query += ` WHERE (kind, start_at, id) > (?, ?, ?)`
+		query += " WHERE " + order.predicate()
 		args = append(args, string(options.AfterKind), model.TimeUTC(options.AfterStartAt), options.AfterID)
 	}
-	query += ` ORDER BY kind, start_at, id LIMIT ?`
+	query += " ORDER BY " + strings.Join(order.orderColumns(), ", ") + " LIMIT ?"
 	args = append(args, options.Limit)
 
-	rows := []userMembershipRow{}
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
-		return nil, fmt.Errorf("list user memberships: %w", err)
+	rows, readErr := list[userMembershipRow](ctx, s.GetMaster(), "user_membership", "", query, args...)
+	if readErr != nil {
+		return nil, fmt.Errorf("list user memberships: %w", readErr)
 	}
 	memberships := make([]store.UserMembership, 0, len(rows))
 	for _, row := range rows {

@@ -32,6 +32,9 @@ func (s *Service) revokeSession(
 		func(ctx context.Context, reference access.MutationReference) (*store.SessionRevocationResult, error) {
 			input.RevokedAt = reference.MutationAt
 			input.AuditEventID, input.AuditAt = reference.ID, reference.MutationAt
+			if err := input.Validate(); err != nil {
+				return nil, err
+			}
 			return s.sessions.Revoke(ctx, input)
 		},
 		mapError,
@@ -76,6 +79,9 @@ func (s *Service) revokeAllSessionsCounted(
 		func(ctx context.Context, reference access.MutationReference) (*store.UserSessionsRevocationResult, error) {
 			input.RevokedAt = reference.MutationAt
 			input.AuditEventID, input.AuditAt = reference.ID, reference.MutationAt
+			if err := input.Validate(); err != nil {
+				return nil, err
+			}
 			value, err := s.sessions.RevokeAllForUser(ctx, input)
 			// Batch callers need the replay/no-op observation even when the
 			// mutation fails; an unavailable audit attempt leaves it untouched.

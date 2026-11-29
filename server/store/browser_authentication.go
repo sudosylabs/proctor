@@ -37,6 +37,42 @@ type DesktopAuthorizationCreation struct {
 	Lifetime                time.Duration
 }
 
+// Validate checks the proposed authentication path before the application starts the handoff.
+func (input *DesktopAuthorizationCreation) Validate() error {
+	if input == nil || input.TransactionAt(time.Unix(1, 0)).Validate() != nil {
+		return NewErrInvalidInput("browser_authentication_transaction", "value", nil)
+	}
+	return nil
+}
+
+// TransactionAt prepares a candidate at the supplied clock time.
+func (input *DesktopAuthorizationCreation) TransactionAt(now time.Time) *model.BrowserAuthenticationTransaction {
+	now = model.TimeUTC(now)
+	candidate := &model.BrowserAuthenticationTransaction{
+		Purpose:                 model.BrowserAuthenticationPurposeDesktopAuthorization,
+		InstitutionID:           input.InstitutionID,
+		Issuer:                  input.Issuer,
+		HandleHash:              input.HandleHash,
+		BrowserProofHash:        input.BrowserProofHash,
+		StateHash:               input.StateHash,
+		CallbackURL:             input.CallbackURL,
+		CodeChallenge:           input.CodeChallenge,
+		ClientType:              model.SessionClientDesktop,
+		DeviceID:                input.DeviceID,
+		DeviceName:              input.DeviceName,
+		ProposedPublicJWK:       input.ProposedPublicJWK,
+		ProposedKeyThumbprint:   input.ProposedKeyThumbprint,
+		DesktopRelease:          input.DesktopRelease,
+		DesktopBuildID:          input.DesktopBuildID,
+		DesktopPlatform:         input.DesktopPlatform,
+		DesktopArchitecture:     input.DesktopArchitecture,
+		DesktopRealtimeProtocol: input.DesktopRealtimeProtocol,
+		ExpiresAt:               now.Add(input.Lifetime),
+	}
+	candidate.PrepareCreate(input.ID, now)
+	return candidate
+}
+
 type DesktopAuthorizationCreated struct {
 	ID        model.BrowserAuthenticationTransactionID
 	ExpiresAt time.Time
@@ -123,6 +159,19 @@ type BrowserInvitationTransactionCreation struct {
 	InvitationClaimHash string
 	HandleHash          string
 	BrowserProofHash    string
+}
+
+// Validate checks which invitation purposes support the browser handoff.
+func (input *BrowserInvitationTransactionCreation) Validate() error {
+	switch input.InvitationPurpose {
+	case model.InvitationPurposeStudentClass,
+		model.InvitationPurposeTeacherAcademicUnit,
+		model.InvitationPurposeAcademicUnitRole,
+		model.InvitationPurposeInstitutionRole:
+		return nil
+	default:
+		return NewErrInvalidInput("browser_authentication_transaction", "invitation_purpose", nil)
+	}
 }
 
 type BrowserInvitationCreated struct {

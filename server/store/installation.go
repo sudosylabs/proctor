@@ -10,6 +10,7 @@ package store
 import (
 	"context"
 	"crypto/sha256"
+	"strings"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
@@ -68,6 +69,18 @@ type AdministratorRecoveryResult struct {
 // offline recovery records into audit events.
 type AdministratorRecoveryReconciliation struct {
 	NodeID string
+}
+
+// Validate checks the reconciliation's audit node name.
+func (input *AdministratorRecoveryReconciliation) Validate() error {
+	if input == nil {
+		return NewErrInvalidInput("administrator_recovery", "reconciliation", nil)
+	}
+	nodeID := strings.TrimSpace(input.NodeID)
+	if nodeID == "" || len(nodeID) > 128 {
+		return NewErrInvalidInput("administrator_recovery", "reconciliation", nil)
+	}
+	return nil
 }
 
 type AdministratorRecoveryReconciliationResult struct {

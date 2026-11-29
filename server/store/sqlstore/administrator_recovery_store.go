@@ -151,8 +151,8 @@ func (s SQLInstallationStore) ReconcileAdministratorRecovery(
 	ctx context.Context,
 	input *store.AdministratorRecoveryReconciliation,
 ) (*store.AdministratorRecoveryReconciliationResult, error) {
-	if input == nil || strings.TrimSpace(input.NodeID) == "" || len(strings.TrimSpace(input.NodeID)) > 128 {
-		return nil, store.NewErrInvalidInput("administrator_recovery", "reconciliation", nil)
+	if err := input.Validate(); err != nil {
+		return nil, err
 	}
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "reconcile offline administrator recovery", func(
 		ctx context.Context,

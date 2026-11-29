@@ -118,7 +118,11 @@ func (s *Service) ReconcileAdministratorRecovery(ctx context.Context, system inv
 	if !system.Valid() {
 		return errors.New("reconcile offline administrator recovery: invalid system identity")
 	}
-	_, err := s.installations.ReconcileAdministratorRecovery(ctx, &store.AdministratorRecoveryReconciliation{NodeID: s.nodeID})
+	input := &store.AdministratorRecoveryReconciliation{NodeID: s.nodeID}
+	if err := input.Validate(); err != nil {
+		return fmt.Errorf("reconcile offline administrator recovery: %w", err)
+	}
+	_, err := s.installations.ReconcileAdministratorRecovery(ctx, input)
 	if err != nil {
 		return fmt.Errorf("reconcile offline administrator recovery: %w", err)
 	}

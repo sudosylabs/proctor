@@ -347,9 +347,9 @@ func getDesktopCompatibilityPolicy(
 	if lock != "" {
 		query += " " + lock
 	}
-	var row desktopCompatibilityPolicyRow
-	if err := executor.Get(ctx, &row, query); err != nil {
-		return nil, translateError("desktop_compatibility_policy", "singleton", err)
+	row, err := getOne[desktopCompatibilityPolicyRow](ctx, executor, "desktop_compatibility_policy", "singleton", query)
+	if err != nil {
+		return nil, err
 	}
 	return row.model()
 }

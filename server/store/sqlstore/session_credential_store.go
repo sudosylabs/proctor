@@ -104,16 +104,17 @@ func (s SQLSessionCredentialStore) GetSessionByTokenHash(
 	tokenHash string,
 	kind model.SessionCredentialKind,
 ) (*model.SessionCredential, *model.Session, error) {
-	var credentialRow sessionCredentialRow
+
 	query := s.credentialsQuery.Where(sq.Eq{
 		"session_credentials.token_hash":  tokenHash,
 		"session_credentials.kind":        string(kind),
 		"session_credentials.archived_at": nil,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &credentialRow, query); err != nil {
-		return nil, nil, translateError("session_credential", tokenHash, err)
+	credentialRow, readErr := getOneBuilder[sessionCredentialRow](ctx, s.GetMaster(), "session_credential", tokenHash, query)
+	if readErr != nil {
+		return nil, nil, readErr
 	}
-	var lockedSessionRow sessionRow
+
 	sessionQuery := s.getQueryBuilder().
 		Select(sessionSliceColumns()...).
 		From("sessions").
@@ -121,8 +122,9 @@ func (s SQLSessionCredentialStore) GetSessionByTokenHash(
 			"sessions.id":          credentialRow.SessionID,
 			"sessions.archived_at": nil,
 		}).Where(currentSessionRecoveryPredicate)
-	if err := s.GetMaster().GetBuilder(ctx, &lockedSessionRow, sessionQuery); err != nil {
-		return nil, nil, translateError("session", credentialRow.SessionID, err)
+	lockedSessionRow, sessionErr := getOneBuilder[sessionRow](ctx, s.GetMaster(), "session", credentialRow.SessionID, sessionQuery)
+	if sessionErr != nil {
+		return nil, nil, sessionErr
 	}
 	credential, err := credentialRow.model()
 	if err != nil {

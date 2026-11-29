@@ -487,13 +487,14 @@ func validateSystemAdministratorScope(
 
 // Get returns the unarchived role binding with id, or a not-found error.
 func (s SQLRoleBindingStore) Get(ctx context.Context, id model.RoleBindingID) (*model.RoleBinding, error) {
-	var row roleBindingRow
+
 	query := s.bindingsQuery.Where(sq.Eq{
 		"role_bindings.id":          id,
 		"role_bindings.archived_at": nil,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("role_binding", id.String(), err)
+	row, readErr := getOneBuilder[roleBindingRow](ctx, s.GetMaster(), "role_binding", id.String(), query)
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }
@@ -610,8 +611,7 @@ func (s SQLRoleBindingStore) ListVisibleSummariesByUsers(
 		ScopeName   string `db:"scope_name"`
 		Total       int    `db:"total"`
 	}
-	rows := []summaryRow{}
-	if err := s.GetMaster().Select(ctx, &rows, prefix+`visible_bindings AS (
+	rows, readErr := list[summaryRow](ctx, s.GetMaster(), "role_binding", "", prefix+`visible_bindings AS (
 		SELECT role_bindings.user_id, role_bindings.role_id, roles.display_name,
 			role_bindings.scope_type, role_bindings.scope_id,
 			COALESCE(scope_institution.display_name, scope_unit.display_name, scope_class.display_name) AS scope_name,
@@ -637,8 +637,9 @@ func (s SQLRoleBindingStore) ListVisibleSummariesByUsers(
 		AND (?::text = '' OR (role_bindings.scope_type = ? AND role_bindings.scope_id = ?))
 	)
 	SELECT user_id, role_id, display_name, scope_type, scope_id, scope_name, total
-	FROM visible_bindings WHERE position <= ? ORDER BY user_id, position`, args...); err != nil {
-		return nil, fmt.Errorf("list visible role binding summaries: %w", err)
+	FROM visible_bindings WHERE position <= ? ORDER BY user_id, position`, args...)
+	if readErr != nil {
+		return nil, fmt.Errorf("list visible role binding summaries: %w", readErr)
 	}
 
 	summaries := []store.UserRoleBindingSummary{}
@@ -712,10 +713,10 @@ func (s SQLRoleBindingStore) ListTeachersByClasses(
 		UserID  string `db:"user_id"`
 		Total   int    `db:"total"`
 	}
-	rows := []teacherRow{}
+
 	// One person holding two roles at a class is one teacher, so holders are
 	// made distinct before they are ranked and counted.
-	if err := s.GetMaster().Select(ctx, &rows, `
+	rows, readErr := list[teacherRow](ctx, s.GetMaster(), "role_binding", "", `
 	WITH holders AS (
 		SELECT DISTINCT role_bindings.scope_id AS class_id, role_bindings.user_id, users.sort_name
 		FROM role_bindings
@@ -733,15 +734,14 @@ func (s SQLRoleBindingStore) ListTeachersByClasses(
 			count(*) OVER (PARTITION BY class_id) AS total
 		FROM holders
 	)
-	SELECT class_id, user_id, total FROM ranked WHERE position <= ? ORDER BY class_id, position`,
-		pq.Array([]string{
-			string(model.ActionExamManage),
-			string(model.ActionExamManageOverride),
-			string(model.ActionSubmissionReview),
-			string(model.ActionSubmissionReviewOverride),
-		}),
-		pq.Array(idStrings(options.ClassIDs)), activeAt, activeAt, options.Limit); err != nil {
-		return nil, fmt.Errorf("list class teachers: %w", err)
+	SELECT class_id, user_id, total FROM ranked WHERE position <= ? ORDER BY class_id, position`, pq.Array([]string{
+		string(model.ActionExamManage),
+		string(model.ActionExamManageOverride),
+		string(model.ActionSubmissionReview),
+		string(model.ActionSubmissionReviewOverride),
+	}), pq.Array(idStrings(options.ClassIDs)), activeAt, activeAt, options.Limit)
+	if readErr != nil {
+		return nil, fmt.Errorf("list class teachers: %w", readErr)
 	}
 
 	result := []store.ClassTeachers{}
@@ -841,12 +841,15 @@ func (s SQLRoleBindingStore) ListCurrentByRoles(
 		return nil, store.NewErrInvalidInput("role_binding", "role_list_options", nil)
 	}
 	query := s.currentRoleBindingsByRoles(roleBindingSliceColumns(), options.RoleIDs, options.Visibility)
+	order := keysetOrder{
+		first: "role_bindings.created_at", second: "role_bindings.id", descending: true,
+	}
 	if !options.BeforeID.IsZero() {
-		query = query.Where("(role_bindings.created_at, role_bindings.id) < (?, ?)",
+		query = query.Where(order.predicate(),
 			model.TimeUTC(options.BeforeCreatedAt), options.BeforeID.String())
 	}
 	return s.selectBindings(ctx, query.
-		OrderBy("role_bindings.created_at DESC", "role_bindings.id DESC").
+		OrderBy(order.orderColumns()...).
 		Limit(uint64(options.Limit)), "list current role bindings by roles") //nolint:gosec // G115: validRoleBindingRoleListOptions bounds Limit to 1..201.
 }
 
@@ -899,17 +902,18 @@ func (s SQLRoleBindingStore) CountHoldersByRoles(
 		Users    int    `db:"users"`
 		Scopes   int    `db:"scopes"`
 	}
-	rows := []holderRow{}
+
 	args := append([]any{pq.Array(idStrings(options.RoleIDs))}, countedArgs...)
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT requested.role_id,
+	rows, readErr := list[holderRow](ctx, s.GetMaster(), "role_binding", "", `SELECT requested.role_id,
 			count(*) AS bindings,
 			count(DISTINCT counted.user_id) AS users,
 			count(DISTINCT (counted.scope_type, counted.scope_id)) AS scopes
 		FROM (SELECT DISTINCT role_id FROM unnest(?::text[]) AS listed(role_id)) requested
 		CROSS JOIN LATERAL (`+counted+`) counted
 		GROUP BY requested.role_id
-		ORDER BY requested.role_id`, args...); err != nil {
-		return nil, fmt.Errorf("count role holders: %w", err)
+		ORDER BY requested.role_id`, args...)
+	if readErr != nil {
+		return nil, fmt.Errorf("count role holders: %w", readErr)
 	}
 
 	counts := make([]store.RoleHolderCount, 0, len(rows))
@@ -942,8 +946,8 @@ func (s SQLRoleBindingStore) selectBindings(
 	query sq.SelectBuilder,
 	operation string,
 ) ([]*model.RoleBinding, error) {
-	rows := []roleBindingRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
+	rows, err := listBuilder[roleBindingRow](ctx, s.GetMaster(), "role_binding", "", query)
+	if err != nil {
 		return nil, fmt.Errorf("%s: %w", operation, err)
 	}
 	bindings := make([]*model.RoleBinding, 0, len(rows))
@@ -1176,18 +1180,16 @@ func decodeRoleBindingMutationOutcome(data []byte) (*roleBindingMutationResult, 
 }
 
 func getRoleBindingInTransaction(ctx context.Context, tx sqlxExecutor, id string) (*model.RoleBinding, error) {
-	var row roleBindingRow
-	if err := tx.Get(
-		ctx,
-		&row,
+	row, err := getOne[roleBindingRow](ctx, tx, "role_binding", id,
 		`SELECT id, created_at, updated_at, archived_at, user_id, role_id, origin_invitation_id,
 			origin_academic_unit_member_id, scope_type, scope_id, start_at, end_at, granted_by_user_id, granted_via
 		FROM role_bindings
 		WHERE id = ?
 			AND archived_at IS NULL`,
 		id,
-	); err != nil {
-		return nil, translateError("role_binding", id, err)
+	)
+	if err != nil {
+		return nil, err
 	}
 	return row.model()
 }

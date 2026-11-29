@@ -817,9 +817,9 @@ func (s SQLUserTokenStore) Get(ctx context.Context, id model.UserTokenID) (*mode
 	if !id.IsValid() {
 		return nil, store.NewErrInvalidInput("user_token", "id", nil)
 	}
-	var row userTokenRow
-	if err := s.GetMaster().GetBuilder(ctx, &row, s.tokensQuery.Where(sq.Eq{"user_tokens.id": id.String()})); err != nil {
-		return nil, translateError("user_token", id.String(), err)
+	row, readErr := getOneBuilder[userTokenRow](ctx, s.GetMaster(), "user_token", id.String(), s.tokensQuery.Where(sq.Eq{"user_tokens.id": id.String()}))
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }
@@ -832,13 +832,14 @@ func (s SQLUserTokenStore) GetByHash(
 	if !model.IsValidTokenHash(tokenHash) || !purpose.IsValid() {
 		return nil, store.NewErrInvalidInput("user_token", "lookup", nil)
 	}
-	var row userTokenRow
+
 	query := s.tokensQuery.Where(sq.Eq{
 		"user_tokens.token_hash": tokenHash,
 		"user_tokens.purpose":    purpose,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("user_token", "", err)
+	row, readErr := getOneBuilder[userTokenRow](ctx, s.GetMaster(), "user_token", "", query)
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }

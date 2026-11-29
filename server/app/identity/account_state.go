@@ -202,6 +202,9 @@ func (s *Service) setUserEnabledFromCurrent(
 				AuditAt:          reference.MutationAt,
 				Command:          commandIdempotency,
 			}
+			if err := input.Validate(); err != nil {
+				return nil, err
+			}
 			value, storeErr := s.users.SetDisabled(ctx, input)
 			var conflict *store.ErrConflict
 			stale = errors.As(storeErr, &conflict) && conflict.Resource == "user" && conflict.Constraint == "user_changed"

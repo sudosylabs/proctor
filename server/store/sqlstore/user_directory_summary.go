@@ -61,12 +61,9 @@ func (s SQLUserStore) ListDirectorySummaries(
 		Total    int    `db:"total"`
 		Position int    `db:"position"`
 	}
-	rows := []summaryRow{}
+
 	scopeUnits, scopeRoots := academicSubtreeCTE("summary_scope_units", visibility.AcademicUnitRootIDs)
-	if err := s.GetMaster().Select(
-		ctx,
-		&rows,
-		`WITH RECURSIVE `+scopeUnits+`, current_affiliations AS (
+	rows, readErr := list[summaryRow](ctx, s.GetMaster(), "user_directory_summary", "", `WITH RECURSIVE `+scopeUnits+`, current_affiliations AS (
 		SELECT user_id, kind, min(start_at) AS start_at FROM affiliations
 		WHERE user_id = ANY(?)
 			AND archived_at IS NULL
@@ -98,18 +95,9 @@ func (s SQLUserStore) ListDirectorySummaries(
 	SELECT user_id, 'academic_unit', id, display_name, total, position
 	FROM ranked_units WHERE position <= ?
 	ORDER BY user_id, entry DESC, position`,
-		scopeRoots,
-		userIDs,
-		activeAt,
-		activeAt,
-		userIDs,
-		activeAt,
-		activeAt,
-		visibility.InstitutionWide,
-		options.AffiliationLimit,
-		options.AcademicUnitLimit,
-	); err != nil {
-		return nil, fmt.Errorf("list User directory summaries: %w", err)
+		scopeRoots, userIDs, activeAt, activeAt, userIDs, activeAt, activeAt, visibility.InstitutionWide, options.AffiliationLimit, options.AcademicUnitLimit)
+	if readErr != nil {
+		return nil, fmt.Errorf("list User directory summaries: %w", readErr)
 	}
 
 	summaries := []store.UserDirectorySummary{}
@@ -165,14 +153,10 @@ func (s SQLUserStore) ListIdentities(ctx context.Context, ids []model.UserID) ([
 		Email       string       `db:"email"`
 		DisabledAt  sql.NullTime `db:"disabled_at"`
 	}
-	rows := []identityRow{}
-	if err := s.GetMaster().Select(
-		ctx,
-		&rows,
-		`SELECT id, username, display_name, email, disabled_at FROM users WHERE id = ANY(?)`,
-		pq.Array(idStrings(ids)),
-	); err != nil {
-		return nil, fmt.Errorf("list User identities: %w", err)
+	rows, readErr := list[identityRow](ctx, s.GetMaster(), "user_directory_summary", "",
+		`SELECT id, username, display_name, email, disabled_at FROM users WHERE id = ANY(?)`, pq.Array(idStrings(ids)))
+	if readErr != nil {
+		return nil, fmt.Errorf("list User identities: %w", readErr)
 	}
 
 	identities := make([]store.UserIdentity, 0, len(rows))

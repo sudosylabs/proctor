@@ -98,8 +98,12 @@ func (s *Service) RenameSession(
 	if !command.SessionID.IsValid() {
 		return nil, apperror.Invalid("session.id.invalid", "session_id")
 	}
-	deviceName, err := model.NormalizeSessionDeviceName(command.DeviceName)
-	if err != nil {
+	input := &store.SessionRename{
+		SessionID:  command.SessionID,
+		UserID:     principal.UserID,
+		DeviceName: command.DeviceName,
+	}
+	if err := input.Validate(); err != nil {
 		return nil, apperror.Invalid("session.invalid", "device_name").Wrap(err)
 	}
 
@@ -130,13 +134,9 @@ func (s *Service) RenameSession(
 			At:         at,
 		},
 		func(ctx context.Context, reference access.MutationReference) (*model.Session, error) {
-			return s.sessions.Rename(ctx, &store.SessionRename{
-				SessionID:    session.ID,
-				UserID:       principal.UserID,
-				DeviceName:   deviceName,
-				AuditEventID: reference.ID,
-				AuditAt:      reference.MutationAt,
-			})
+			input.SessionID = session.ID
+			input.AuditEventID, input.AuditAt = reference.ID, reference.MutationAt
+			return s.sessions.Rename(ctx, input)
 		},
 		selfSessionRenameStoreErrors.Translate,
 	)

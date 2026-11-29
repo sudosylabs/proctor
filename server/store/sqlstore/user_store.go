@@ -361,7 +361,9 @@ func (s SQLUserStore) List(
 	if err != nil {
 		return nil, err
 	}
-	key, direction, keyset := userListKey(options)
+	order := keysetOrder{
+		first: userListKey(options), second: "users.id", descending: options.Descending,
+	}
 	if options.AfterID != "" {
 		var after any
 		switch options.Order {
@@ -374,13 +376,13 @@ func (s SQLUserStore) List(
 		default:
 			after = options.AfterUsername
 		}
-		query = query.Where(sq.Expr("("+key+", users.id) "+keyset+" (?, ?)", after, options.AfterID))
+		query = query.Where(sq.Expr(order.predicate(), after, options.AfterID))
 	}
-	query = query.OrderBy(key+" "+direction, "users.id "+direction).
+	query = query.OrderBy(order.orderColumns()...).
 		Limit(uint64(options.Limit)) //nolint:gosec // G115: validUserListOptions bounds Limit to 1..201.
-	rows := []userRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list users: %w", err)
+	rows, readErr := listBuilder[userRow](ctx, s.GetMaster(), "user", "", query)
+	if readErr != nil {
+		return nil, fmt.Errorf("list users: %w", readErr)
 	}
 	users := make([]*model.User, 0, len(rows))
 	for _, row := range rows {
@@ -440,22 +442,17 @@ func filterUserList(query sq.SelectBuilder, options store.UserListOptions) (sq.S
 	return filterUserListActivity(query, options), nil
 }
 
-// userListKey returns the ordered expression of options.Order, its direction,
-// and the keyset comparison that continues past a key in that direction.
-func userListKey(options store.UserListOptions) (string, string, string) {
-	direction, keyset := "ASC", ">"
-	if options.Descending {
-		direction, keyset = "DESC", "<"
-	}
+// userListKey returns the SQL expression for the selected sort order.
+func userListKey(options store.UserListOptions) string {
 	switch options.Order {
 	case store.UserOrderName:
-		return "users.sort_name", direction, keyset
+		return "users.sort_name"
 	case store.UserOrderCreated:
-		return "users.created_at", direction, keyset
+		return "users.created_at"
 	case store.UserOrderLastActive:
-		return "COALESCE(users.last_activity_at, '-infinity'::timestamptz)", direction, keyset
+		return "COALESCE(users.last_activity_at, '-infinity'::timestamptz)"
 	default:
-		return "users.username", direction, keyset
+		return "users.username"
 	}
 }
 
@@ -821,7 +818,7 @@ func (s SQLUserStore) currentUserProductAreas(
 	userID model.UserID,
 	examManagementActions, administrationActions any,
 ) (*store.CurrentUserContext, error) {
-	var row struct {
+	row, err := getOne[struct {
 		UserID             string `db:"user_id"`
 		Username           string `db:"username"`
 		DisplayName        string `db:"display_name"`
@@ -831,10 +828,7 @@ func (s SQLUserStore) currentUserProductAreas(
 		HasStudentActivity bool   `db:"has_student_activity"`
 		HasExamManagement  bool   `db:"has_exam_management"`
 		HasAdministration  bool   `db:"has_administration"`
-	}
-	err := s.GetMaster().Get(
-		ctx,
-		&row,
+	}](ctx, s.GetMaster(), "user", userID.String(),
 		`WITH RECURSIVE `+activeRoleBindingsCTE+`,
 		`+unitAncestorsByRootCTE+`,
 		`+managedExamsCTE+`
@@ -889,7 +883,7 @@ func (s SQLUserStore) currentUserProductAreas(
 		userID.String(),
 	)
 	if err != nil {
-		return nil, translateError("user", userID.String(), err)
+		return nil, err
 	}
 
 	result := &store.CurrentUserContext{
@@ -937,11 +931,7 @@ func (s SQLUserStore) loadCurrentUserManagementScopes(
 		ScopeID     string `db:"scope_id"`
 		DisplayName string `db:"display_name"`
 	}
-	rows := []scopeRow{}
-	if err := s.GetMaster().Select(
-		ctx,
-		&rows,
-		`WITH RECURSIVE `+activeRoleBindingsCTE+`,
+	rows, readErr := list[scopeRow](ctx, s.GetMaster(), "user", "", `WITH RECURSIVE `+activeRoleBindingsCTE+`,
 	`+unitAncestorsByRootCTE+`,
 	`+managedExamsCTE+`,
 	navigable_bindings AS (
@@ -958,22 +948,13 @@ func (s SQLUserStore) loadCurrentUserManagementScopes(
 		JOIN academic_units unit ON binding.scope_type = 'academic_unit' AND unit.id = binding.scope_id WHERE unit.archived_at IS NULL
 	)
 	SELECT scope_type, scope_id, display_name FROM scopes ORDER BY scope_type, display_name, scope_id LIMIT ?`,
-		userID.String(),
-		userID.String(),
-		userID.String(),
-		administrationActions,
-		model.SystemAdministratorRoleName,
-		string(model.ActionExamManageOverride),
-		examManagementActions,
-		scopeLimit,
-	); err != nil {
-		return fmt.Errorf("list current User management scopes: %w", err)
+		userID.String(), userID.String(), userID.String(), administrationActions,
+		model.SystemAdministratorRoleName, string(model.ActionExamManageOverride), examManagementActions, scopeLimit)
+	if readErr != nil {
+		return fmt.Errorf("list current User management scopes: %w", readErr)
 	}
 
-	result.ManagementScopesHasMore = len(rows) == scopeLimit
-	if result.ManagementScopesHasMore {
-		rows = rows[:len(rows)-1]
-	}
+	rows, result.ManagementScopesHasMore = trimLookahead(rows, scopeLimit-1)
 
 	result.ManagementScopes = make([]store.CurrentUserManagementScope, 0, len(rows))
 	for _, scope := range rows {
@@ -1205,9 +1186,9 @@ func (s SQLUserStore) get(
 	query sq.SelectBuilder,
 	key string,
 ) (*model.User, error) {
-	var row userRow
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("user", key, err)
+	row, readErr := getOneBuilder[userRow](ctx, s.GetMaster(), "user", key, query)
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }
@@ -1281,16 +1262,16 @@ func getUserByIDForUpdate(ctx context.Context, executor sqlxExecutor, id string)
 }
 
 func getUserByID(ctx context.Context, executor sqlxExecutor, id string) (*model.User, error) {
-	var row userRow
-	if err := executor.Get(ctx, &row, `
+	row, err := getOne[userRow](ctx, executor, "user", id, `
 		SELECT id, created_at, updated_at, archived_at, revision, username, email,
 		       email_verified, display_name, first_name, last_name, locale,
 		       timezone, last_login_at, last_activity_at, disabled_at, disabled_by_user_id, disabled_reason
 		       , default_profile_picture_seed, default_profile_picture_file_id,
 		       custom_profile_picture_file_id, profile_picture_changed_at
 		  FROM users
-		 WHERE id = ? AND archived_at IS NULL`, id); err != nil {
-		return nil, translateError("user", id, err)
+		 WHERE id = ? AND archived_at IS NULL`, id)
+	if err != nil {
+		return nil, err
 	}
 	return row.model()
 }
@@ -1371,14 +1352,14 @@ func (s SQLUserStore) ListMFAStates(ctx context.Context, userIDs []model.UserID)
 	if len(userIDs) > 200 || !validVisibilityIDs(userIDs) {
 		return nil, store.NewErrInvalidInput("user", "mfa_states", nil)
 	}
-	rows := []struct {
+	rows, readErr := list[struct {
 		UserID      string       `db:"user_id"`
 		ActivatedAt sql.NullTime `db:"activated_at"`
-	}{}
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT mc.user_id, mc.activated_at
+	}](ctx, s.GetMaster(), "user", "", `SELECT mc.user_id, mc.activated_at
 		FROM mfa_credentials mc
-		WHERE mc.user_id = ANY(?) AND `+activeMFACondition, pq.Array(idStrings(userIDs))); err != nil {
-		return nil, fmt.Errorf("list user MFA states: %w", err)
+		WHERE mc.user_id = ANY(?) AND `+activeMFACondition, pq.Array(idStrings(userIDs)))
+	if readErr != nil {
+		return nil, fmt.Errorf("list user MFA states: %w", readErr)
 	}
 	states := make([]store.UserMFAState, 0, len(rows))
 	for _, row := range rows {
@@ -1397,15 +1378,15 @@ func (s SQLUserStore) ListDisplayNames(ctx context.Context, userIDs []model.User
 	if len(ids) == 0 {
 		return result, nil
 	}
-	var rows []struct {
+	rows, readErr := list[struct {
 		ID               string `db:"id"`
 		DisplayName      string `db:"display_name"`
 		UsernameFallback bool   `db:"username_fallback"`
-	}
-	if err = s.GetMaster().Select(ctx, &rows, `SELECT id, COALESCE(NULLIF(display_name, ''), username) AS display_name,
+	}](ctx, s.GetMaster(), "user", "display_names", `SELECT id, COALESCE(NULLIF(display_name, ''), username) AS display_name,
 			display_name = '' AS username_fallback
-		FROM users WHERE id = ANY(?) AND archived_at IS NULL ORDER BY id`, pq.Array(ids)); err != nil {
-		return nil, translateError("user", "display_names", err)
+		FROM users WHERE id = ANY(?) AND archived_at IS NULL ORDER BY id`, pq.Array(ids))
+	if readErr != nil {
+		return nil, readErr
 	}
 	for _, row := range rows {
 		id, err := parsePersistedID("user", "id", row.ID, model.ParseUserID)
@@ -1439,13 +1420,13 @@ func (s SQLUserStore) ListVisibleDisplayNames(
 	if err != nil {
 		return nil, err
 	}
-	var rows []struct {
+	rows, readErr := listBuilder[struct {
 		ID          string `db:"id"`
 		Name        string `db:"name"`
 		DisplayName string `db:"display_name"`
-	}
-	if err = s.GetMaster().SelectBuilder(ctx, &rows, query.OrderBy("users.id")); err != nil {
-		return nil, translateError("user", "visible_display_names", err)
+	}](ctx, s.GetMaster(), "user", "visible_display_names", query.OrderBy("users.id"))
+	if readErr != nil {
+		return nil, readErr
 	}
 	for _, row := range rows {
 		id, err := parsePersistedID("user", "id", row.ID, model.ParseUserID)

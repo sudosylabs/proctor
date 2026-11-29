@@ -120,8 +120,12 @@ func (s *Service) RenameDesktopRegistration(
 	if !command.RegistrationID.IsValid() {
 		return nil, apperror.New("request.invalid").WithField("field", "desktop_registration_id")
 	}
-	displayName, err := model.NormalizeDesktopRegistrationDisplayName(command.DisplayName)
-	if err != nil {
+	input := &store.DesktopRegistrationRename{
+		RegistrationID: command.RegistrationID,
+		UserID:         principal.UserID,
+		DisplayName:    command.DisplayName,
+	}
+	if err := input.Validate(); err != nil {
 		return nil, apperror.Invalid("desktop_registration.invalid", "display_name").Wrap(err)
 	}
 
@@ -137,13 +141,8 @@ func (s *Service) RenameDesktopRegistration(
 			At:         at,
 		},
 		func(ctx context.Context, reference access.MutationReference) (*model.DesktopRegistration, error) {
-			return s.desktopRegistrations.Rename(ctx, &store.DesktopRegistrationRename{
-				RegistrationID: command.RegistrationID,
-				UserID:         principal.UserID,
-				DisplayName:    displayName,
-				AuditEventID:   reference.ID,
-				AuditAt:        reference.MutationAt,
-			})
+			input.AuditEventID, input.AuditAt = reference.ID, reference.MutationAt
+			return s.desktopRegistrations.Rename(ctx, input)
 		},
 		desktopRegistrationRenameStoreErrors.Translate,
 	)

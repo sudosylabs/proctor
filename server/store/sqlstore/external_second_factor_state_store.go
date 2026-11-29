@@ -150,12 +150,12 @@ func (s SQLExternalLoginStateStore) GetExternalSecondFactorStateByBinding(
 	if !model.IsValidTokenHash(bindingHash) {
 		return nil, store.NewErrInvalidInput(secondFactorEntity, "binding", nil)
 	}
-	var row externalSecondFactorStateRow
-	err := s.GetMaster().Get(ctx, &row, `SELECT `+secondFactorStateColumns+` FROM external_second_factor_states
+	row, err := getOne[externalSecondFactorStateRow](ctx, s.GetMaster(), secondFactorEntity, "",
+		`SELECT `+secondFactorStateColumns+` FROM external_second_factor_states
         WHERE binding_hash = ? AND consumed_at IS NULL AND expires_at > ? AND expires_at > clock_timestamp()`,
 		bindingHash, model.TimeUTC(now))
 	if err != nil {
-		return nil, translateError(secondFactorEntity, "", err)
+		return nil, err
 	}
 	return row.model()
 }

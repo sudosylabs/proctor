@@ -201,14 +201,14 @@ func (s SQLAccessPolicyStore) HasRoleHolderMFARequirement(ctx context.Context, u
 	if !userID.IsValid() || at.IsZero() {
 		return false, store.NewErrInvalidInput("access_policy", "has_role_holder_mfa_requirement", nil)
 	}
-	var required bool
-	if err := s.GetMaster().Get(ctx, &required, `SELECT EXISTS (
+	required, err := getOne[bool](ctx, s.GetMaster(), "access_policy", "", `SELECT EXISTS (
 			SELECT 1
 			FROM access_policies p
 			JOIN users u ON u.id = ?
 			WHERE p.singleton = 1
 				AND p.role_holder_mfa_required
-				AND `+roleHolderUserPredicate("u")+`)`, userID.String(), model.TimeUTC(at), model.TimeUTC(at)); err != nil {
+				AND `+roleHolderUserPredicate("u")+`)`, userID.String(), model.TimeUTC(at), model.TimeUTC(at))
+	if err != nil {
 		return false, fmt.Errorf("check access policy MFA requirement: %w", err)
 	}
 	return required, nil
@@ -991,7 +991,6 @@ func accessPolicyRevokedSessionCount(revocations []store.AccessPolicySessionRevo
 }
 
 func getAccessPolicy(ctx context.Context, executor sqlxExecutor, lock string) (*model.AccessPolicy, error) {
-	var row accessPolicyRow
 	query := `SELECT id, revision, created_at, updated_at, local_login_enabled,
 			public_registration_enabled, invitation_admission_enabled,
 			invitation_local_credential_enabled, desktop_authorization_enabled, provider_admissions,
@@ -1001,8 +1000,9 @@ func getAccessPolicy(ctx context.Context, executor sqlxExecutor, lock string) (*
 	if lock != "" {
 		query += " " + lock
 	}
-	if err := executor.Get(ctx, &row, query); err != nil {
-		return nil, translateError("access_policy", "singleton", err)
+	row, err := getOne[accessPolicyRow](ctx, executor, "access_policy", "singleton", query)
+	if err != nil {
+		return nil, err
 	}
 	return row.model()
 }
@@ -1050,10 +1050,7 @@ func listAccessPolicyHistory(
 		return []*model.AccessPolicyTransition{}, nil
 	}
 
-	rows := []accessPolicyTransitionRow{}
-	if err := executor.Select(
-		ctx,
-		&rows,
+	rows, err := list[accessPolicyTransitionRow](ctx, executor, "access_policy_transition", policyID.String(),
 		`SELECT access_policy_id, from_revision, to_revision, actor_user_id, changed_fields,
 			changed_at, outcome
 		FROM access_policy_transitions
@@ -1062,7 +1059,8 @@ func listAccessPolicyHistory(
 		LIMIT ?`,
 		policyID.String(),
 		limit,
-	); err != nil {
+	)
+	if err != nil {
 		return nil, fmt.Errorf("list access policy transitions: %w", err)
 	}
 

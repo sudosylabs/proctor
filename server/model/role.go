@@ -138,6 +138,14 @@ func (r *Role) IsArchived() bool {
 
 // Validate checks the role's fields, for new and stored values alike.
 func (r *Role) Validate() error {
+	if err := r.ValidateLifecycle(); err != nil {
+		return err
+	}
+	return r.validateDefinition(r.Name, r.DisplayName, r.Description)
+}
+
+// ValidateLifecycle checks the role's persisted identifier and timestamps.
+func (r *Role) ValidateLifecycle() error {
 	const where = "Role.Validate"
 	if r == nil {
 		return invalidModelError(where, "role", "value", "is required", "")
@@ -156,9 +164,25 @@ func (r *Role) Validate() error {
 	if r.ArchivedAt.Valid && r.ArchivedAt.Time.Before(r.CreatedAt) {
 		return invalidModelError(where, "role", "archived_at", "must not precede created_at", details)
 	}
-	if err := validateNamed(where, "role", r.ID.String(), r.Name, r.DisplayName, r.Description); err != nil {
+	return nil
+}
+
+// ValidateDefinition checks the role fields supplied by a create or update.
+func (r *Role) ValidateDefinition() error {
+	if r == nil {
+		return invalidModelError("Role.Validate", "role", "value", "is required", "")
+	}
+	name, displayName, description := r.Name, r.DisplayName, r.Description
+	sanitizeNamed(&name, &displayName, &description)
+	return r.validateDefinition(name, displayName, description)
+}
+
+func (r *Role) validateDefinition(name, displayName, description string) error {
+	const where = "Role.Validate"
+	if err := validateNamed(where, "role", r.ID.String(), name, displayName, description); err != nil {
 		return err
 	}
+	details := "id=" + r.ID.String()
 	if len(r.Permissions) > RolePermissionMaxCount {
 		return invalidModelError(where, "role", "permissions", "contains too many values", details)
 	}

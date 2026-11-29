@@ -879,7 +879,7 @@ func (s *Auditor) List(
 	if query.Action != "" {
 		actions = []string{query.Action}
 	}
-	events, err := s.deps.Audits.List(ctx, store.AuditListOptions{
+	options := store.AuditListOptions{
 		ActorID:         model.UserID(query.ActorID),
 		Actions:         actions,
 		Resource:        query.Resource,
@@ -887,7 +887,11 @@ func (s *Auditor) List(
 		BeforeID:        model.AuditEventID(query.BeforeID),
 		Limit:           query.Limit,
 		Visibility:      store.AuditVisibilityScope{InstitutionWide: true},
-	})
+	}
+	if err := options.Validate(); err != nil {
+		return nil, AuditUnavailable(err)
+	}
+	events, err := s.deps.Audits.List(ctx, options)
 	if err != nil {
 		return nil, AuditUnavailable(err)
 	}

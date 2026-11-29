@@ -316,11 +316,7 @@ func testAuditListFilters(t *testing.T, ctx context.Context, ss store.Store, ins
 		"too many actions": {Actions: tooMany},
 	} {
 		t.Run(name, func(t *testing.T) {
-			options.Limit, options.Visibility = 10, institution
-			_, err := ss.Audit().List(ctx, options)
-			require.ErrorAs(t, err, &invalid)
-			_, err = ss.Audit().Count(ctx, options, store.MaximumListCount)
-			require.ErrorAs(t, err, &invalid)
+			require.ErrorAs(t, options.Validate(), &invalid)
 		})
 	}
 }
@@ -381,10 +377,7 @@ func testAuditListKind(t *testing.T, ctx context.Context, ss store.Store, instit
 
 	var invalid *store.ErrInvalidInput
 	options := store.AuditListOptions{Kind: "other", Limit: 10, Visibility: institution}
-	_, err := ss.Audit().List(ctx, options)
-	require.ErrorAs(t, err, &invalid)
-	_, err = ss.Audit().Count(ctx, options, store.MaximumListCount)
-	require.ErrorAs(t, err, &invalid)
+	require.ErrorAs(t, options.Validate(), &invalid)
 }
 
 // testAuditListCreatedRange proves the operator list's created_at range:
@@ -424,10 +417,8 @@ func testAuditListCreatedRange(t *testing.T, ctx context.Context, ss store.Store
 	require.NoError(t, err)
 	require.Len(t, open, 3, "an open Until reads to the newest row")
 	var invalid *store.ErrInvalidInput
-	_, err = ss.Audit().List(ctx, store.AuditListOptions{ActorID: actor.ID, Since: since, Until: since, Limit: 10, Visibility: visibility})
-	require.ErrorAs(t, err, &invalid, "empty range")
-	_, err = ss.Audit().List(ctx, store.AuditListOptions{ActorID: actor.ID, Since: until, Until: since, Limit: 10, Visibility: visibility})
-	require.ErrorAs(t, err, &invalid, "reversed range")
+	require.ErrorAs(t, (store.AuditListOptions{Since: since, Until: since}).Validate(), &invalid, "empty range")
+	require.ErrorAs(t, (store.AuditListOptions{Since: until, Until: since}).Validate(), &invalid, "reversed range")
 }
 
 // testAuditSelfHistory proves the self-history read: the subject and actor
@@ -582,17 +573,21 @@ func testAuditSelfHistory(t *testing.T, ctx context.Context, ss store.Store, ins
 	var invalid *store.ErrInvalidInput
 	for name, bad := range map[string]store.AuditSelfListOptions{
 		"no events": {UserID: me.ID, Limit: 10},
-		"attempt":   {UserID: me.ID, Limit: 10, Events: []model.AuditSelfEventKey{{Action: string(model.ActionMFAActivate), Status: model.AuditStatusAttempt}}},
-		"relation":  {UserID: me.ID, Limit: 10, Events: all, Relation: "observer"},
 		"limit":     {UserID: me.ID, Limit: 202, Events: all},
 		"cursor":    {UserID: me.ID, Limit: 10, Events: all, BeforeCreatedAt: model.NowUTC()},
 	} {
 		_, err = ss.Audit().ListSelf(ctx, bad)
 		require.ErrorAs(t, err, &invalid, name)
-		if name != "limit" && name != "cursor" {
+		if name == "no events" {
 			_, err = ss.Audit().CountSelf(ctx, bad)
 			require.ErrorAs(t, err, &invalid, "count "+name)
 		}
+	}
+	for name, bad := range map[string]store.AuditSelfListOptions{
+		"attempt":  {UserID: me.ID, Events: []model.AuditSelfEventKey{{Action: string(model.ActionMFAActivate), Status: model.AuditStatusAttempt}}},
+		"relation": {UserID: me.ID, Events: all, Relation: "observer"},
+	} {
+		require.ErrorAs(t, bad.Validate(), &invalid, name)
 	}
 }
 

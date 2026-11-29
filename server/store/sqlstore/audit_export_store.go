@@ -102,13 +102,11 @@ func (r auditExportRow) value(at time.Time) (*model.AuditExport, error) {
 }
 
 func getAuditExport(ctx context.Context, executor sqlxExecutor, id model.AuditExportID, lock bool) (auditExportRow, error) {
-	var row auditExportRow
 	q := `SELECT ` + auditExportColumns + ` FROM audit_exports WHERE id = ?`
 	if lock {
 		q += ` FOR UPDATE`
 	}
-	err := executor.Get(ctx, &row, q, id.String())
-	return row, translateError("audit_export", id.String(), err)
+	return getOne[auditExportRow](ctx, executor, "audit_export", id.String(), q, id.String())
 }
 
 // auditExportQuery is the frozen listing as stored. It is private to the
@@ -185,6 +183,9 @@ func decodeAuditExportQuery(data []byte) (store.AuditListOptions, error) {
 	if q.Until != nil {
 		o.Until = model.TimeUTC(*q.Until)
 	}
+	if err := o.Validate(); err != nil {
+		return store.AuditListOptions{}, invalidPersistedState("audit_export", "query", err)
+	}
 	return o, nil
 }
 
@@ -208,9 +209,7 @@ func decodeAuditExportOutcome(data []byte) (*model.AuditExport, error) {
 }
 
 func (s *SQLAuditExportStore) TopologyRevision(ctx context.Context) (int64, error) {
-	var revision int64
-	err := s.GetMaster().Get(ctx, &revision, `SELECT revision FROM academic_topology_revision WHERE singleton`)
-	return revision, err
+	return getOne[int64](ctx, s.GetMaster(), "academic_topology_revision", "", `SELECT revision FROM academic_topology_revision WHERE singleton`)
 }
 
 func requireAuditExportTopology(ctx context.Context, tx *sqlxTxWrapper, expected sql.NullInt64) error {
@@ -376,23 +375,20 @@ const auditExportBuildActive = `EXISTS (
 )`
 
 func (s *SQLAuditExportStore) Get(ctx context.Context, id model.AuditExportID) (*store.AuditExportRead, error) {
-	if !id.IsValid() {
-		return nil, store.NewErrInvalidInput("audit_export", "id", nil)
-	}
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "read audit export", func(ctx context.Context, tx *sqlxTxWrapper) (*store.AuditExportRead, error) {
-		var row struct {
+		row, err := getOne[struct {
 			auditExportRow
 			Visibility      []byte `db:"visibility"`
 			TopologyChanged bool   `db:"topology_changed"`
 			BuildEnded      bool   `db:"build_ended"`
-		}
-		if err := tx.Get(ctx, &row, `SELECT `+auditExportColumns+`, visibility,
+		}](ctx, tx, "audit_export", id.String(), `SELECT `+auditExportColumns+`, visibility,
 				topology_revision IS NOT NULL AND topology_revision IS DISTINCT FROM
 					(SELECT revision FROM academic_topology_revision WHERE singleton) AS topology_changed,
 				state = 'queued' AND NOT `+auditExportBuildActive+` AS build_ended
 			FROM audit_exports e
-			WHERE id = ?`, id.String()); err != nil {
-			return nil, translateError("audit_export", id.String(), err)
+			WHERE id = ?`, id.String())
+		if err != nil {
+			return nil, err
 		}
 		var at time.Time
 		if err := tx.Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {

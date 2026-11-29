@@ -9,6 +9,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
@@ -214,4 +215,59 @@ type AuditCompletion struct {
 	ErrorCode string
 	Result    []byte
 	UpdateAt  time.Time
+}
+
+// Validate checks the client-facing audit filters.
+func (o AuditListOptions) Validate() error {
+	if !o.Since.IsZero() && !o.Until.IsZero() && !o.Since.Before(o.Until) {
+		return NewErrInvalidInput("audit_event", "range", nil)
+	}
+
+	if o.SubjectUserID != "" && !o.SubjectUserID.IsValid() {
+		return NewErrInvalidInput("audit_event", "subject_user_id", nil)
+	}
+	switch o.Status {
+	case "", model.AuditStatusAttempt, model.AuditStatusSuccess, model.AuditStatusFail:
+	default:
+		return NewErrInvalidInput("audit_event", "status", o.Status)
+	}
+	if o.Kind != "" && !o.Kind.IsValid() {
+		return NewErrInvalidInput("audit_event", "kind", o.Kind)
+	}
+	if len(o.Actions) > MaximumAuditListActions {
+		return NewErrInvalidInput("audit_event", "actions", len(o.Actions))
+	}
+	for _, action := range o.Actions {
+		if strings.TrimSpace(action) == "" || len(action) > 128 {
+			return NewErrInvalidInput("audit_event", "action", action)
+		}
+	}
+	return nil
+}
+
+// Validate checks the self-history filters before executing a read.
+func (o AuditSelfListOptions) Validate() error {
+	if !o.UserID.IsValid() {
+		return NewErrInvalidInput("audit_event", "user_id", nil)
+	}
+	switch o.Relation {
+	case "", AuditSelfRelationSubject, AuditSelfRelationActor:
+	default:
+		return NewErrInvalidInput("audit_event", "relation", o.Relation)
+	}
+
+	for _, key := range o.Events {
+		if strings.TrimSpace(key.Action) == "" ||
+			len(key.Action) > 128 ||
+			len(key.Operation) > 128 ||
+			(key.Status != model.AuditStatusSuccess && key.Status != model.AuditStatusFail) {
+			return NewErrInvalidInput("audit_event", "event_key", key.Action)
+		}
+	}
+
+	if !o.Since.IsZero() && !o.Until.IsZero() && !o.Since.Before(o.Until) {
+		return NewErrInvalidInput("audit_event", "range", nil)
+	}
+
+	return nil
 }

@@ -59,8 +59,21 @@ something an installation will live with for years.
   precision, stored as `timestamptz`. Normalize with `model.TimeUTC`.
   Truncation never extends a deadline. Optional instants are nullable, never
   zero sentinels.
-- **PostgreSQL time decides** validity, expiry, deadlines and leases. Node
-  clocks drift.
+- **PostgreSQL time decides** validity, expiry, deadlines and leases. Take
+  the Store clock through `databaseWallTime(ctx, tx)` after acquiring the locks
+  that protect the decision. Bind that instant in SQL and reuse it for the
+  transition. A read before locking may narrow candidates. Recheck those rows
+  under lock before changing them.
+- **Move Store time in tests** with `storetest.AdvanceClock`. Take fixtures
+  and comparison instants from `storetest.DatabaseNow`. Each node in a
+  multi-node test has its own Store clock.
+- **Inline SQL clocks** remain in the areas awaiting conversion: account
+  recovery, access policy and authorization, password and user-token
+  stores, Session naming and MFA recovery fences, academic administration
+  and invitations, Exam and Sitting operations, Attempt runtime and
+  Workspace, browser and native exam delivery, exports and files, Jobs and
+  mail, audit and retention, platform settings and cluster leases, and
+  migration support.
 - **Never move backwards:** a recorded instant never precedes the one it
   supersedes (`updated_at = GREATEST(updated_at, ?)`).
 

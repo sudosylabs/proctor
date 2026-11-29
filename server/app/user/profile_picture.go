@@ -171,7 +171,7 @@ func (s *Service) checkProfilePicturePrecondition(
 	}
 
 	var currentState *store.ProfilePictureState
-	activeState, stateErr := s.files.GetProfilePictureState(ctx, current.ID)
+	activeState, stateErr := s.getProfilePictureState(ctx, current.ID)
 	if stateErr == nil {
 		currentState = activeState
 		expectedEntryID := current.DefaultProfilePictureFileID
@@ -376,7 +376,7 @@ func (s *Service) RemoveProfilePicture(
 		return nil, apperror.New("user.conflict").WithField("resource", "profile_picture")
 	}
 
-	state, err := s.files.GetProfilePictureState(ctx, current.ID)
+	state, err := s.getProfilePictureState(ctx, current.ID)
 	if err != nil {
 		return nil, profilePictureStoreErrors.Translate(err)
 	}
@@ -435,8 +435,9 @@ func (s *Service) GetProfilePicture(
 	inv invocation.Invocation,
 	query GetProfilePictureQuery,
 ) (*ProfilePictureContent, error) {
-	id := query.UserID
-	if !id.IsValid() || (query.Size != 128 && query.Size != 256 && query.Size != 512) {
+	lookup := store.ProfilePictureRenditionLookup{UserID: query.UserID, Name: fmt.Sprintf("profile_%d", query.Size)}
+	id := lookup.UserID
+	if lookup.Validate() != nil || (query.Size != 128 && query.Size != 256 && query.Size != 512) {
 		return nil, apperror.New("request.invalid")
 	}
 	if _, err := s.authorizer.AuthorizeProfileRead(ctx, inv, id); err != nil {
@@ -448,7 +449,7 @@ func (s *Service) GetProfilePicture(
 		return nil, StoreErrors.Translate(err)
 	}
 
-	rendition, err := s.files.GetProfilePictureRendition(ctx, id, fmt.Sprintf("profile_%d", query.Size))
+	rendition, err := s.files.GetProfilePictureRendition(ctx, id, lookup.Name)
 	if err != nil {
 		if store.IsNotFound(err) && user.CustomProfilePictureFileID.IsZero() && user.DefaultProfilePictureFileID.IsZero() {
 			rendered, renderErr := s.pictures.RenderDefaultProfilePicture(ctx, user.DefaultProfilePictureSeed, query.Size)
@@ -576,4 +577,12 @@ var profilePictureStoreErrors = apperror.StoreTable{
 	NotFound:    "resource.not_found",
 	Conflict:    "user.conflict",
 	Unavailable: "profile_picture.unavailable",
+}
+
+func (s *Service) getProfilePictureState(ctx context.Context, userID model.UserID) (*store.ProfilePictureState, error) {
+	query := store.ProfilePictureLookup{UserID: userID}
+	if err := query.Validate(); err != nil {
+		return nil, err
+	}
+	return s.files.GetProfilePictureState(ctx, query.UserID)
 }

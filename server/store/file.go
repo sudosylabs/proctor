@@ -172,3 +172,28 @@ type UploadLeaseRenewal struct {
 	BytesReceived    int64
 	ExpiresAt        time.Time
 }
+
+// ProfilePictureLookup identifies a user's active picture.
+type ProfilePictureLookup struct{ UserID model.UserID }
+
+// Validate checks the user ID before the app reads the picture.
+func (q ProfilePictureLookup) Validate() error {
+	if !q.UserID.IsValid() {
+		return NewErrInvalidInput("file", "profile_picture", nil)
+	}
+	return nil
+}
+
+// ProfilePictureRenditionLookup selects a rendition of an active picture.
+type ProfilePictureRenditionLookup struct {
+	UserID model.UserID
+	Name   string
+}
+
+// Validate checks the user ID and rendition name.
+func (q ProfilePictureRenditionLookup) Validate() error {
+	if !q.UserID.IsValid() || q.Name == "" {
+		return NewErrInvalidInput("file", "profile_picture", nil)
+	}
+	return nil
+}

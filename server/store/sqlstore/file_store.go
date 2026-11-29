@@ -532,8 +532,8 @@ func (s SQLFileStore) ListPurgeCandidates(
 		return nil, store.NewErrInvalidInput("file", "purge_candidates", nil)
 	}
 
-	rows := []filePurgeCandidateRow{}
-	err := s.GetMaster().Select(ctx, &rows, `
+	order := keysetOrder{first: "cursor"}
+	query, args := order.appendPage(`
 		SELECT cursor, kind, lease_id, entry_id, revision_id, rendition_ids
 		FROM (
 			SELECT 'lease:' || l.id AS cursor, 'expired_lease' AS kind, l.id AS lease_id,
@@ -586,9 +586,9 @@ func (s SQLFileStore) ListPurgeCandidates(
 				)
 			GROUP BY e.id, v.id
 		) candidates
-		WHERE cursor > ?
-		ORDER BY cursor
-		LIMIT ?`, store.ExamCorrectionResourceStageOperation, input.After, input.Limit)
+		WHERE `+order.predicate(),
+		[]any{store.ExamCorrectionResourceStageOperation, input.After}, nil, input.Limit)
+	rows, err := list[filePurgeCandidateRow](ctx, s.GetMaster(), "file", "", query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list file purge candidates: %w", err)
 	}
@@ -1221,14 +1221,8 @@ func publishProfilePictureRevision(
 }
 
 func (s SQLFileStore) GetProfilePictureRendition(ctx context.Context, userID model.UserID, name string) (*model.FileRendition, error) {
-	if !userID.IsValid() || name == "" {
-		return nil, store.NewErrInvalidInput("file", "profile_picture", nil)
-	}
-
-	var row fileRenditionRow
-	err := s.GetMaster().Get(
-		ctx,
-		&row,
+	row, err := getOne[fileRenditionRow](
+		ctx, s.GetMaster(), "profile_picture", userID.String(),
 		`SELECT r.id, r.file_revision_id, r.created_at, r.name, r.media_type, r.size_bytes, r.width,
 			r.height, r.sha256
 		FROM users u
@@ -1243,21 +1237,15 @@ func (s SQLFileStore) GetProfilePictureRendition(ctx context.Context, userID mod
 		userID.String(),
 	)
 	if err != nil {
-		return nil, translateError("profile_picture", userID.String(), err)
+		return nil, err
 	}
 
 	return row.model("file_rendition")
 }
 
 func (s SQLFileStore) GetProfilePictureState(ctx context.Context, userID model.UserID) (*store.ProfilePictureState, error) {
-	if !userID.IsValid() {
-		return nil, store.NewErrInvalidInput("file", "profile_picture", nil)
-	}
-
-	rows := []profilePictureRenditionRow{}
-	err := s.GetMaster().Select(
-		ctx,
-		&rows,
+	rows, err := list[profilePictureRenditionRow](
+		ctx, s.GetMaster(), "profile_picture", userID.String(),
 		`SELECT e.id AS file_entry_id, r.file_revision_id, r.id, r.created_at, r.name, r.media_type,
 			r.size_bytes, r.width, r.height, r.sha256
 		FROM users u

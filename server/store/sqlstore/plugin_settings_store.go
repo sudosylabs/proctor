@@ -67,10 +67,10 @@ func newSQLPluginSettingsStore(sqlStore *SQLStore) store.PluginSettingsStore {
 
 // List returns every saved plugin's settings, ordered by plugin ID.
 func (s SQLPluginSettingsStore) List(ctx context.Context) ([]*model.PluginSettings, error) {
-	var rows []pluginSettingsRow
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT plugin_id, revision, enabled, settings, created_at, updated_at
-		FROM plugin_settings ORDER BY plugin_id`); err != nil {
-		return nil, fmt.Errorf("list plugin settings: %w", err)
+	rows, readErr := list[pluginSettingsRow](ctx, s.GetMaster(), "plugin_settings", "", `SELECT plugin_id, revision, enabled, settings, created_at, updated_at
+		FROM plugin_settings ORDER BY plugin_id`)
+	if readErr != nil {
+		return nil, fmt.Errorf("list plugin settings: %w", readErr)
 	}
 	settings := make([]*model.PluginSettings, 0, len(rows))
 	for _, row := range rows {

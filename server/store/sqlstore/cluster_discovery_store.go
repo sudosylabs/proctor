@@ -115,9 +115,9 @@ func (s SQLClusterDiscoveryStore) ListLive(
 		return nil, fmt.Errorf("build cluster discovery list: %w", err)
 	}
 
-	var rows []clusterDiscoveryNodeRow
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
-		return nil, translateError("cluster_discovery", "list_live", err)
+	rows, readErr := list[clusterDiscoveryNodeRow](ctx, s.GetMaster(), "cluster_discovery", "list_live", query, args...)
+	if readErr != nil {
+		return nil, readErr
 	}
 
 	nodes := make([]*store.ClusterDiscoveryNode, 0, len(rows))

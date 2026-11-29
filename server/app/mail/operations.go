@@ -296,7 +296,7 @@ func (s *Operations) GetMailDelivery(
 		return DeliveryView{}, err
 	}
 	lookup := store.MailDeliveryLookup{ID: id}
-	if err := lookup.Validate(); err != nil {
+	if validationErr := lookup.Validate(); validationErr != nil {
 		return DeliveryView{}, apperror.New("request.invalid")
 	}
 
@@ -497,7 +497,7 @@ func (s *Operations) mutate(
 		return DeliveryView{}, err
 	}
 	lookup := store.MailDeliveryLookup{ID: id}
-	if err := lookup.Validate(); err != nil {
+	if validationErr := lookup.Validate(); validationErr != nil {
 		return DeliveryView{}, apperror.New("request.invalid")
 	}
 

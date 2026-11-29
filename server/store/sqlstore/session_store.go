@@ -456,36 +456,49 @@ func (s SQLSessionStore) UpdateActivity(ctx context.Context, input *store.Sessio
 	id := input.ID
 	activityAt := model.TimeUTC(input.LastActivityAt)
 	idleAt := model.TimeUTC(input.IdleExpiresAt)
-	var touched int
-	err := s.GetMaster().Get(
-		ctx,
-		&touched,
-		`
-		WITH touched AS (
-			UPDATE sessions
-			   SET updated_at = GREATEST(updated_at, ?),
-			       last_activity_at = ?,
-			       idle_expires_at = LEAST(?, expires_at)
-			 WHERE id = ?
-			   AND archived_at IS NULL
-			   AND revoked_at IS NULL
-			   AND idle_expires_at > GREATEST(clock_timestamp(), ?::timestamptz)
-			   AND expires_at > GREATEST(clock_timestamp(), ?::timestamptz)
-			RETURNING user_id
-		), advanced AS (
-			UPDATE users
-			   SET last_activity_at = GREATEST(last_activity_at, created_at, ?)
-			 WHERE id IN (SELECT user_id FROM touched) AND archived_at IS NULL
+	touched, err := runSQLTransaction(ctx, s.GetMaster().Begin, "update session activity", func(
+		ctx context.Context, tx *sqlxTxWrapper,
+	) (int, error) {
+		// Lock the User before the Session so a candidate proof can wait
+		// for activity without holding a lock activity still needs.
+		if _, err := tx.Exec(ctx, `SELECT u.id FROM users u
+			JOIN sessions se ON se.user_id = u.id
+			WHERE se.id = ?
+			FOR NO KEY UPDATE OF u`, id); err != nil {
+			return 0, fmt.Errorf("lock session activity User: %w", err)
+		}
+		var touched int
+		err := tx.Get(
+			ctx,
+			&touched,
+			`
+			WITH touched AS (
+				UPDATE sessions
+				   SET updated_at = GREATEST(updated_at, ?),
+				       last_activity_at = ?,
+				       idle_expires_at = LEAST(?, expires_at)
+				 WHERE id = ?
+				   AND archived_at IS NULL
+				   AND revoked_at IS NULL
+				   AND idle_expires_at > GREATEST(clock_timestamp(), ?::timestamptz)
+				   AND expires_at > GREATEST(clock_timestamp(), ?::timestamptz)
+				RETURNING user_id
+			), advanced AS (
+				UPDATE users
+				   SET last_activity_at = GREATEST(last_activity_at, created_at, ?)
+				 WHERE id IN (SELECT user_id FROM touched) AND archived_at IS NULL
+			)
+			SELECT count(*) FROM touched`,
+			activityAt,
+			activityAt,
+			idleAt,
+			id,
+			activityAt,
+			activityAt,
+			activityAt,
 		)
-		SELECT count(*) FROM touched`,
-		activityAt,
-		activityAt,
-		idleAt,
-		id,
-		activityAt,
-		activityAt,
-		activityAt,
-	)
+		return touched, err
+	})
 	if err != nil {
 		return fmt.Errorf("update session activity: %w", err)
 	}
@@ -963,7 +976,8 @@ func revokeOneUserSessionAt(
 		`
 		SELECT id
 		  FROM sessions
-		 WHERE id = ? AND user_id = ? AND archived_at IS NULL AND revoked_at IS NULL`,
+		 WHERE id = ? AND user_id = ? AND archived_at IS NULL AND revoked_at IS NULL
+		 FOR UPDATE`,
 		id,
 		userID,
 	); err != nil {
@@ -1031,6 +1045,31 @@ func revokeUserSessionsExceptAt(
 ) ([]sessionRow, []string, []model.SessionFencedAttempt, error) {
 	at = model.TimeUTC(at)
 	kept := keep.String()
+	rows := []sessionRow{}
+	if err := executor.Select(
+		ctx,
+		&rows,
+		`
+		SELECT id, created_at, updated_at, archived_at, user_id, authentication_generation,
+			mfa_recovery_required, mfa_enrollment_required, client_type, desktop_registration_id,
+			dpop_key_thumbprint, desktop_release, desktop_build_id, desktop_platform, desktop_architecture,
+			desktop_realtime_protocol, device_id, device_name, authentication_method,
+			authentication_provider_id, external_identity_id, authentication_strength, authenticated_at,
+			reauthenticated_at, mfa_completed_at, last_activity_at, idle_expires_at, expires_at, revoked_at,
+			revocation_reason
+		FROM sessions
+		WHERE user_id = ?
+			AND archived_at IS NULL
+			AND revoked_at IS NULL
+			AND (? = '' OR id <> ?)
+		ORDER BY id FOR UPDATE`,
+		userID,
+		kept,
+		kept,
+	); err != nil {
+		return nil, nil, nil, fmt.Errorf("select user sessions: %w", err)
+	}
+
 	hashes := []string{}
 	if err := executor.Select(
 		ctx,
@@ -1051,31 +1090,6 @@ func revokeUserSessionsExceptAt(
 		kept,
 	); err != nil {
 		return nil, nil, nil, fmt.Errorf("select user session credentials: %w", err)
-	}
-
-	rows := []sessionRow{}
-	if err := executor.Select(
-		ctx,
-		&rows,
-		`
-		SELECT id, created_at, updated_at, archived_at, user_id, authentication_generation,
-			mfa_recovery_required, mfa_enrollment_required, client_type, desktop_registration_id,
-			dpop_key_thumbprint, desktop_release, desktop_build_id, desktop_platform, desktop_architecture,
-			desktop_realtime_protocol, device_id, device_name, authentication_method,
-			authentication_provider_id, external_identity_id, authentication_strength, authenticated_at,
-			reauthenticated_at, mfa_completed_at, last_activity_at, idle_expires_at, expires_at, revoked_at,
-			revocation_reason
-		FROM sessions
-		WHERE user_id = ?
-			AND archived_at IS NULL
-			AND revoked_at IS NULL
-			AND (? = '' OR id <> ?)
-		FOR UPDATE`,
-		userID,
-		kept,
-		kept,
-	); err != nil {
-		return nil, nil, nil, fmt.Errorf("select user sessions: %w", err)
 	}
 
 	if _, err := executor.Exec(

@@ -356,6 +356,9 @@ func replaceAccessPolicy(
 		if err = transition.Validate(); err != nil {
 			return accessPolicyReplacementOutcome{}, store.NewErrInvalidInput("access_policy", "transition", nil).Wrap(err)
 		}
+		if err = lockSessionsForCombinedPolicyChanges(ctx, tx, current, candidate, input.Preflight.SessionLimits, databaseNow); err != nil {
+			return accessPolicyReplacementOutcome{}, err
+		}
 
 		revocations, err = revokeSessionsForDisabledAccessMethods(ctx, tx, current, candidate, databaseNow)
 		if err != nil {
@@ -849,6 +852,40 @@ func mergeAccessPolicySessionRevocations(first, second []store.AccessPolicySessi
 	return merged
 }
 
+// lockSessionsForCombinedPolicyChanges locks live Sessions and then their
+// credentials when several policy changes affect them. Ordering each sweep
+// independently could put a later sweep behind a transaction holding an
+// earlier Session.
+func lockSessionsForCombinedPolicyChanges(ctx context.Context, tx *sqlxTxWrapper,
+	current, candidate *model.AccessPolicy, limits model.SessionLengthLimits, at time.Time,
+) error {
+	localDisabled, providerIDs := disabledAccessPolicyAuthenticationMethods(current, candidate)
+	disabledMethod := localDisabled || len(providerIDs) > 0
+	roleHolderMFA := candidate.RoleHolderMFARequired && !current.RoleHolderMFARequired
+	_, _, shorter := accessPolicySessionDeadlines(current, candidate, limits)
+	if !(disabledMethod && roleHolderMFA || shorter && (disabledMethod || roleHolderMFA)) {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `SELECT id FROM sessions
+		WHERE archived_at IS NULL AND revoked_at IS NULL AND expires_at > ? AND idle_expires_at > ?
+		ORDER BY user_id, id FOR UPDATE`, at, at); err != nil {
+		return fmt.Errorf("lock Sessions for combined access-policy changes: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT c.id FROM session_credentials c JOIN sessions s ON s.id = c.session_id
+		WHERE s.archived_at IS NULL AND s.revoked_at IS NULL AND s.expires_at > ? AND s.idle_expires_at > ?
+			AND c.archived_at IS NULL AND c.revoked_at IS NULL
+		ORDER BY s.user_id, s.id, c.id FOR UPDATE OF c`, at, at); err != nil {
+		return fmt.Errorf("lock Session credentials for combined access-policy changes: %w", err)
+	}
+	return nil
+}
+
+func accessPolicySessionDeadlines(current, candidate *model.AccessPolicy, limits model.SessionLengthLimits) (idle, absolute int, shorter bool) {
+	currentIdle, currentAbsolute := current.Settings().EffectiveSessionMinutes(limits)
+	idle, absolute = candidate.Settings().EffectiveSessionMinutes(limits)
+	return idle, absolute, idle < currentIdle || absolute < currentAbsolute
+}
+
 // shortenLiveSessionDeadlines pulls every live session's idle, absolute and
 // credential deadlines in to a shorter session length. LEAST never extends a
 // running session, so a longer length leaves it unchanged.
@@ -859,9 +896,8 @@ func shortenLiveSessionDeadlines(
 	limits model.SessionLengthLimits,
 	at time.Time,
 ) ([]store.AccessPolicySessionDeadlineChange, error) {
-	currentIdle, currentAbsolute := current.Settings().EffectiveSessionMinutes(limits)
-	idle, absolute := candidate.Settings().EffectiveSessionMinutes(limits)
-	if idle >= currentIdle && absolute >= currentAbsolute {
+	idle, absolute, shorter := accessPolicySessionDeadlines(current, candidate, limits)
+	if !shorter {
 		return []store.AccessPolicySessionDeadlineChange{}, nil
 	}
 
@@ -884,6 +920,7 @@ func shortenLiveSessionDeadlines(
 				AND revoked_at IS NULL
 				AND expires_at > $1
 				AND idle_expires_at > $1
+			ORDER BY user_id, id
 			FOR UPDATE
 		)
 		UPDATE sessions s

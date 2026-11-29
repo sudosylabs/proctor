@@ -11,6 +11,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/lib/pq"
@@ -199,6 +200,10 @@ func requireCurrentPrincipalCredential(ctx context.Context, tx *sqlxTxWrapper, p
 
 	switch principal.CredentialType {
 	case model.CredentialSessionAccess:
+		if _, err = tx.Exec(ctx, `SELECT id FROM sessions WHERE id = ? AND user_id = ? FOR SHARE`,
+			principal.SessionID.String(), principal.UserID.String()); err != nil {
+			return time.Time{}, fmt.Errorf("lock authorization Session: %w", err)
+		}
 		err = tx.Get(
 			ctx,
 			&active,
@@ -219,7 +224,7 @@ func requireCurrentPrincipalCredential(ctx context.Context, tx *sqlxTxWrapper, p
 				AND c.archived_at IS NULL
 				AND c.revoked_at IS NULL
 				AND c.expires_at > ?
-			FOR SHARE OF s, c`,
+			FOR SHARE OF c`,
 			principal.SessionID.String(),
 			principal.UserID.String(),
 			at,

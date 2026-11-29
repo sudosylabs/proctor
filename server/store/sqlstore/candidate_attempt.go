@@ -140,6 +140,12 @@ func lockCandidateAttempt(
 	default:
 		return candidateAttemptRow{}, time.Time{}, store.NewErrInvalidInput("candidate_attempt", "lock_options", nil)
 	}
+	if err := lockCandidateIdentity(ctx, tx, proof); err != nil {
+		return candidateAttemptRow{}, time.Time{}, err
+	}
+	if err := lockCandidateExamRows(ctx, tx, proof, opts); err != nil {
+		return candidateAttemptRow{}, time.Time{}, err
+	}
 	if projection == nil {
 		projection = &candidateAttemptRow{}
 	}
@@ -157,6 +163,56 @@ func lockCandidateAttempt(
 		return row, time.Time{}, fmt.Errorf("read candidate Exam Attempt access time: %w", err)
 	}
 	return row, model.TimeUTC(now), nil
+}
+
+// lockCandidateIdentity pins the User, registration and Session in revocation
+// order. The caller's proof still decides ownership and maps missing rows.
+func lockCandidateIdentity(ctx context.Context, tx *sqlxTxWrapper, proof store.CandidateAttemptProof) error {
+	if err := lockCandidateUser(ctx, tx, proof.CandidateUserID.String()); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `SELECT dr.id FROM desktop_registrations dr
+		JOIN sessions se ON se.desktop_registration_id = dr.id AND se.user_id = dr.user_id
+		WHERE se.id = ? AND se.user_id = ?
+		FOR SHARE OF dr`, proof.SessionID.String(), proof.CandidateUserID.String()); err != nil {
+		return fmt.Errorf("lock candidate Desktop registration: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT id FROM sessions WHERE id = ? AND user_id = ? FOR SHARE`,
+		proof.SessionID.String(), proof.CandidateUserID.String()); err != nil {
+		return fmt.Errorf("lock candidate Session: %w", err)
+	}
+	return nil
+}
+
+// lockCandidateExamRows orders the exam row locks before the joined proof.
+// Ended Focus Loss writes also exclude records completion for the sitting.
+func lockCandidateExamRows(ctx context.Context, tx *sqlxTxWrapper, proof store.CandidateAttemptProof, opts candidateAttemptLockOptions) error {
+	sittingLock, rowLock := ` FOR SHARE`, ` FOR UPDATE`
+	if opts == candidateAttemptEndedFocusLossWrite {
+		sittingLock = ` FOR UPDATE`
+	}
+	if opts == candidateAttemptRead || opts == candidateAttemptEndedFocusLossRead {
+		rowLock = ` FOR SHARE`
+	}
+	if _, err := tx.Exec(ctx, `SELECT s.id `+attemptSittingFrom+attemptCandidateWhere+sittingLock+` OF s`,
+		proof.AttemptID.String(), proof.CandidateUserID.String()); err != nil {
+		return fmt.Errorf("lock candidate Exam Sitting: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT id FROM exam_attempts WHERE id = ? AND candidate_user_id = ?`+rowLock,
+		proof.AttemptID.String(), proof.CandidateUserID.String()); err != nil {
+		return fmt.Errorf("lock candidate Exam Attempt: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT p.id FROM exam_attempt_participations p
+		JOIN exam_attempts a ON a.id = p.exam_attempt_id
+		JOIN exam_attempt_connections c ON c.participation_id = p.id AND c.exam_attempt_id = p.exam_attempt_id
+		WHERE c.id = ? AND c.session_id = ? AND p.exam_attempt_id = ?
+			AND a.candidate_user_id = ?
+			AND p.id = COALESCE(NULLIF(?, ''), p.id)`+rowLock+` OF p`,
+		proof.ConnectionID.String(), proof.SessionID.String(), proof.AttemptID.String(),
+		proof.CandidateUserID.String(), proof.ParticipationID.String()); err != nil {
+		return fmt.Errorf("lock candidate Attempt Participation: %w", err)
+	}
+	return nil
 }
 
 func lockCandidateGuard(ctx context.Context, tx *sqlxTxWrapper, proof store.CandidateAttemptProof) (candidateAttemptGuard, error) {
@@ -370,11 +426,14 @@ func lockCandidateAttemptMembership(
 
 // lockCandidateDeliveryOwner fences delayed uploads. A new registered
 // Session can finish a retained delivery after its connection ends, so the
-// delivery Store must separately prove it owns the retained source. Lock
-// sitting, then attempt, then share-lock the Session, User and registration.
+// delivery Store must separately prove it owns the retained source. Lock the
+// candidate identity before the sitting and attempt.
 func lockCandidateDeliveryOwner(
 	ctx context.Context, tx *sqlxTxWrapper, a store.CandidateAttemptProof, resource, resourceID string,
 ) error {
+	if err := lockCandidateIdentity(ctx, tx, a); err != nil {
+		return err
+	}
 	_, readErr := getOne[string](ctx, tx, resource, resourceID, `SELECT sit.id
 		FROM exam_sittings sit
 		JOIN exam_attempts a ON a.exam_sitting_id = sit.id
@@ -417,6 +476,9 @@ func lockCandidateDeliveryOwner(
 func lockCandidateAttemptForRenewal(
 	ctx context.Context, tx *sqlxTxWrapper, proof store.CandidateAttemptProof, row *participationRenewalProofRow,
 ) error {
+	if err := lockCandidateIdentity(ctx, tx, proof); err != nil {
+		return err
+	}
 	var err error
 	row.candidateAttemptRow, row.examID, row.sittingID, err = lockParticipationRenewalAttempt(ctx, tx, proof)
 	if err != nil {
@@ -429,25 +491,24 @@ func lockCandidateAttemptForRenewal(
 	return lockParticipationRenewalConnection(ctx, tx, proof)
 }
 
-// lockParticipationRenewalAttempt locks the attempt and shares its sitting,
+// lockParticipationRenewalAttempt shares the sitting and locks its attempt,
 // requiring the input candidate to own the attempt.
 func lockParticipationRenewalAttempt(ctx context.Context, tx *sqlxTxWrapper, input store.CandidateAttemptProof,
 ) (candidateAttemptRow, model.ExamID, model.ExamSittingID, error) {
 	var attempt candidateAttemptRow
+	if _, err := tx.Exec(ctx, `SELECT s.id `+attemptSittingFrom+attemptCandidateWhere+` FOR SHARE OF s`,
+		input.AttemptID.String(), input.CandidateUserID.String()); err != nil {
+		return attempt, "", "", fmt.Errorf("lock Exam Sitting for renewal: %w", err)
+	}
 	if err := tx.Get(ctx, &attempt, `SELECT a.candidate_user_id, a.exam_id, a.exam_sitting_id,
 			a.state AS attempt_state, s.state AS sitting_state, s.scheduled_end_at
 		`+attemptSittingFrom+`
-		WHERE a.id = ?
-		FOR UPDATE OF a
-		FOR SHARE OF s`, input.AttemptID.String()); err != nil {
+		`+attemptCandidateWhere+`
+		FOR UPDATE OF a`, input.AttemptID.String(), input.CandidateUserID.String()); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return attempt, "", "", store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
 		}
 		return attempt, "", "", fmt.Errorf("lock Exam Attempt for renewal: %w", err)
-	}
-
-	if attempt.CandidateID != input.CandidateUserID.String() {
-		return attempt, "", "", store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
 	}
 
 	examID, examErr := model.ParseExamID(attempt.ExamID)
@@ -459,8 +520,8 @@ func lockParticipationRenewalAttempt(ctx context.Context, tx *sqlxTxWrapper, inp
 	return attempt, examID, sittingID, nil
 }
 
-// lockParticipationRenewalCredential locks the participation with its session
-// and desktop registration and checks the credential, generation and states.
+// lockParticipationRenewalCredential locks the participation and checks the
+// credential, generation and states against the already locked identity.
 func lockParticipationRenewalCredential(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -477,10 +538,11 @@ func lockParticipationRenewalCredential(
 		`+candidateAttemptDesktopRegistrationJoin+`
 		WHERE p.id = ?
 			AND p.exam_attempt_id = ?
+			AND se.id = ?
 			AND se.user_id = ?
 			AND se.archived_at IS NULL
 			AND se.revoked_at IS NULL
-		FOR UPDATE OF p, se, dr`, input.ParticipationID.String(), input.AttemptID.String(), input.CandidateUserID.String()); err != nil {
+		FOR UPDATE OF p`, input.ParticipationID.String(), input.AttemptID.String(), input.SessionID.String(), input.CandidateUserID.String()); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return row, store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
 		}

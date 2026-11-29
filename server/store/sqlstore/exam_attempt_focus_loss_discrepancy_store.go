@@ -234,21 +234,12 @@ func lockEndedFocusLossAccess(
 	mutating bool,
 ) (endedFocusLossAccessRow, error) {
 	var row endedFocusLossAccessRow
-	// Records completion and retirement lock the sitting before its submissions.
-	// Use that same order so late accepted data cannot race a completion check.
-	sittingID, readErr := getOne[string](
+	// Preserve the missing-attempt error before checking the retained proof.
+	_, readErr := getOne[string](
 		ctx, tx, "exam_attempt", input.AttemptID.String(),
 		`SELECT exam_sitting_id FROM exam_attempts WHERE id = ? AND candidate_user_id = ?`, input.AttemptID.String(), input.CandidateUserID.String())
 	if readErr != nil {
 		return row, readErr
-	}
-
-	sittingLock := ` FOR SHARE`
-	if mutating {
-		sittingLock = ` FOR UPDATE`
-	}
-	if err := tx.Get(ctx, &sittingID, `SELECT id FROM exam_sittings WHERE id = ?`+sittingLock, sittingID); err != nil {
-		return row, err
 	}
 
 	opts := candidateAttemptEndedFocusLossRead

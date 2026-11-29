@@ -66,23 +66,31 @@ something an installation will live with for years.
 
 ## Locking
 
-The known deadlock cycles, which you must not create:
+When a transaction needs identity and attempt locks, take them in this order
+and skip any level it does not need.
+
+1. Per-User Session advisory lock (`lockUserSessions`), where already used.
+2. `users`.
+3. `desktop_registrations`.
+4. `sessions`, ordered by `id`, or by `user_id, id` for bulk paths.
+5. `session_credentials`.
+6. `exam_sittings`.
+7. `exam_attempts`.
+8. `exam_attempt_participations`.
+9. `exam_attempt_connections`, `exam_attempt_workspaces` and other per-Attempt rows.
+
+Take each level in its own statement. PostgreSQL's query plan controls the
+order in which a joined locking statement acquires its row locks. The joined
+proof can repeat locks on rows already held while it checks ownership.
+
+Other fences keep their established order.
+
 - Lock the User row before any lock Invitation acceptance takes after it.
 - Attempt admission comes before Class enrollment.
 - Holding a fence while waiting for a User row deadlocks, even through a
   foreign key probe.
 - Mail reconciliation locks User, then the eligibility singleton, then Class.
 - Password reset takes the per-User Session lock first.
-- Session revocation keeps each caller's existing Session and credential locks
-  before it fences Attempts, then locks Participations and Connections.
-  Admission shares its own Session before locking its Attempt.
-- Existing cycles PostgreSQL detects with `40P01`:
-  - Bulk revocation can hold one Session while admission shares another and
-    later tries to lock that first Session.
-  - Participation renewal and delayed delivery can hold an Attempt before
-    sharing or locking a Session that a revoker already holds.
-  - Refresh locks the credential before its Session, while bulk revocation
-    can lock the Session before updating the credential.
 
 ## Layers and the cache
 

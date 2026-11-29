@@ -79,14 +79,28 @@ func lockExamAttemptEligibility(
 	input *store.ExamAttemptConnect,
 	mode examAttemptAdmissionMode,
 ) (examAttemptAdmissionGuard, error) {
-	var zero examAttemptAdmissionGuard
-	initial, err := lockExamAttemptAdmissionLineage(ctx, tx, input)
+	initial, err := lockExamAttemptAdmissionFences(ctx, tx, input)
 	if err != nil {
+		return examAttemptAdmissionGuard{}, err
+	}
+	return lockExamAttemptEligibilityAfterFences(ctx, tx, input, mode, initial)
+}
+
+func lockExamAttemptEligibilityAfterFences(
+	ctx context.Context, tx *sqlxTxWrapper, input *store.ExamAttemptConnect,
+	mode examAttemptAdmissionMode, initial examAttemptAdmissionLineage,
+) (examAttemptAdmissionGuard, error) {
+	var zero examAttemptAdmissionGuard
+	if _, err := getOne[string](ctx, tx, "exam_sitting", input.SittingID.String(), `SELECT id
+		FROM exams
+		WHERE id = ?
+			AND archived_at IS NULL
+		FOR SHARE`, initial.ExamID); err != nil {
 		return zero, err
 	}
 
 	var guard examAttemptAdmissionGuard
-	if err = tx.Get(ctx, &guard, `SELECT s.exam_id, e.academic_unit_id, s.exam_revision_id,
+	err := tx.Get(ctx, &guard, `SELECT s.exam_id, e.academic_unit_id, s.exam_revision_id,
 			s.class_id, c.academic_period_id, s.state, s.scheduled_start_at, s.scheduled_end_at,
 			statement_timestamp() AS sitting_read_at, s.join_opens_at, s.join_closes_at
 		FROM exam_sittings s
@@ -94,12 +108,13 @@ func lockExamAttemptEligibility(
 		JOIN classes c ON c.id = s.class_id
 		WHERE s.id = ?
 			AND s.exam_id = ?
-		FOR SHARE OF s, c`, input.SittingID.String(), initial.ExamID); err != nil {
+		FOR SHARE OF s, c`, input.SittingID.String(), initial.ExamID)
+	if err != nil {
 		return zero, translateError("exam_sitting", input.SittingID.String(), err)
 	}
 
-	// These rules need only the sitting and its class, so they are decided
-	// before the session is locked and a refusal takes no further locks.
+	// These rules need only the sitting and its class. A refusal skips the
+	// remaining eligibility proof.
 	if err = model.CheckAttemptAdmissionSitting(model.AttemptAdmissionSitting{
 		PeriodMatches: guard.PeriodID == initial.PeriodID,
 		State:         model.ExamSittingState(guard.State),
@@ -170,10 +185,10 @@ type examAttemptAdmissionLineage struct {
 	PeriodID string `db:"academic_period_id"`
 }
 
-// lockExamAttemptAdmissionLineage locks the candidate user and admission
+// lockExamAttemptAdmissionFences locks the candidate user and admission
 // advisory lock, then the candidate's class enrollment in the sitting's
-// academic period, then shares the unarchived exam.
-func lockExamAttemptAdmissionLineage(
+// academic period.
+func lockExamAttemptAdmissionFences(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptConnect,
@@ -197,15 +212,6 @@ func lockExamAttemptAdmissionLineage(
 
 	if err := lockClassEnrollment(ctx, tx, input.CandidateUserID.String(), initial.PeriodID); err != nil {
 		return initial, err
-	}
-
-	_, readErr := getOne[string](ctx, tx, "exam_sitting", input.SittingID.String(), `SELECT id
-		FROM exams
-		WHERE id = ?
-			AND archived_at IS NULL
-		FOR SHARE`, initial.ExamID)
-	if readErr != nil {
-		return initial, readErr
 	}
 
 	return initial, nil

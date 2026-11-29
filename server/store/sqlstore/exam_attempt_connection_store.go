@@ -191,11 +191,40 @@ func (s *SQLExamAttemptParticipationStore) connect(
 	if err := lockUserSessions(ctx, tx, input.CandidateUserID.String()); err != nil {
 		return zero, err
 	}
+	if err := lockCandidateUser(ctx, tx, input.CandidateUserID.String()); err != nil {
+		return zero, err
+	}
 	if err := requireDesktopCompatibilityPolicyRevision(ctx, tx, input.DesktopCompatibilityPolicyRevision); err != nil {
 		return zero, err
 	}
+	// Replay and preparation take the same admission and enrollment fences
+	// before proving the Session. Take them before prelocking Sessions here.
+	lineage, err := lockExamAttemptAdmissionFences(ctx, tx, input)
+	if err != nil {
+		return zero, err
+	}
+	if _, err = tx.Exec(ctx, `SELECT id FROM desktop_registrations WHERE id = ? AND user_id = ? FOR SHARE`,
+		input.DesktopRegistrationID.String(), input.CandidateUserID.String()); err != nil {
+		return zero, fmt.Errorf("lock admission desktop registration: %w", err)
+	}
+	// Activation may revoke any of these Sessions. Lock them in the same
+	// order as bulk revocation, before locking the sitting or attempt.
+	if _, err = tx.Exec(ctx, `SELECT id FROM sessions
+		WHERE user_id = ? AND client_type IN ('web', 'desktop')
+			AND archived_at IS NULL AND revoked_at IS NULL
+		ORDER BY id FOR UPDATE`, input.CandidateUserID.String()); err != nil {
+		return zero, fmt.Errorf("lock admission sessions: %w", err)
+	}
+	if _, err = tx.Exec(ctx, `SELECT c.id FROM session_credentials c
+		JOIN sessions se ON se.id = c.session_id
+		WHERE se.user_id = ? AND se.id <> ? AND se.client_type IN ('web', 'desktop')
+			AND se.archived_at IS NULL AND se.revoked_at IS NULL
+			AND c.archived_at IS NULL AND c.revoked_at IS NULL
+		ORDER BY c.id FOR UPDATE OF c`, input.CandidateUserID.String(), input.SessionID.String()); err != nil {
+		return zero, fmt.Errorf("lock other interactive Session credentials for admission: %w", err)
+	}
 
-	guard, err := lockExamAttemptEligibility(ctx, tx, input, admitOpen)
+	guard, err := lockExamAttemptEligibilityAfterFences(ctx, tx, input, admitOpen, lineage)
 	if err != nil {
 		return zero, err
 	}

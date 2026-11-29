@@ -341,9 +341,16 @@ func (s SQLDesktopRegistrationStore) Revoke(
 		hashes := []string{}
 		var fenced []model.SessionFencedAttempt
 		if !alreadyRevoked {
+			// The credential sweep includes retired Sessions for this registration.
+			if _, err = tx.Exec(ctx, `SELECT id FROM sessions
+				WHERE desktop_registration_id = ? AND user_id = ?
+				ORDER BY id FOR UPDATE`, input.RegistrationID.String(), input.UserID.String()); err != nil {
+				return nil, fmt.Errorf("lock Desktop Registration Sessions: %w", err)
+			}
+
 			if err = tx.Select(ctx, &sessionRows, `SELECT `+strings.Join(sessionSliceColumns(), ",")+`
 			  FROM sessions WHERE desktop_registration_id = ? AND user_id = ? AND archived_at IS NULL
-			    AND revoked_at IS NULL FOR UPDATE`, input.RegistrationID.String(), input.UserID.String()); err != nil {
+			    AND revoked_at IS NULL ORDER BY id`, input.RegistrationID.String(), input.UserID.String()); err != nil {
 				return nil, fmt.Errorf("select Desktop Registration Sessions: %w", err)
 			}
 

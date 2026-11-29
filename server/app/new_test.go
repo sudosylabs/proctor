@@ -152,15 +152,7 @@ func TestJobRecipePreservesLifecycleOnlyGraphs(t *testing.T) {
 
 	constructed, err := newJobRuntime(
 		Dependencies{Store: constructionCatalogWithoutJobs{}},
-		sharedMechanics{},
-		nil,
-		examServices{},
-		nil,
-		nil,
-		nil,
-		onboarding.Ports{},
-		nil,
-		nil,
+		sharedMechanics{}, nil, nil, nil,
 	)
 	require.NoError(t, err)
 	require.Nil(t, constructed.engine, "constructed Jobs = %#v, want empty lifecycle-only result", constructed)
@@ -267,8 +259,10 @@ func (constructionCommandOutcomeStoreStub) Has(context.Context, *store.CommandId
 func TestJobRecipeConnectsRuntimeOperationsAndProfileWake(t *testing.T) {
 	t.Parallel()
 
-	defaultJobs := jobs.NewDefaultProfilePictureJobs(jobs.DefaultProfilePictureJobsDependencies{Jobs: constructionEnqueueJobStoreStub{}})
-	wake := &jobWake{}
+	wake := job.NewWaker(nil)
+	defaultJobs := jobs.NewDefaultProfilePictureJobs(jobs.DefaultProfilePictureJobsDependencies{
+		Jobs: constructionEnqueueJobStoreStub{}, Wake: wake.Wake,
+	})
 	// The operator Job service is built over the composition's authorizer
 	// and auditor, which production always has.
 	control := accesstest.New(t, accesstest.Options{})
@@ -286,27 +280,14 @@ func TestJobRecipeConnectsRuntimeOperationsAndProfileWake(t *testing.T) {
 		},
 		sharedMechanics{audit: control.Auditor},
 		control.Authorizer,
-		examServices{sittings: &sitting.Service{}, attempts: attemptServices{
-			participation: &participation.Service{},
-			delivery:      &delivery.Service{},
-			submission:    &submission.Service{},
-		}},
-		nil,
-		nil,
-		defaultJobs,
-		onboarding.Ports{},
 		wake,
-		nil,
+		[]job.Module{jobs.ProfilePictureModule(nil, constructionUserStoreStub{}, defaultJobs, constructionJobStoreStub{}, time.Now)},
 	)
 	require.NoError(t, err)
 	require.NotNil(t, runtime.engine, "constructed Jobs = %#v, want runtime and operations", runtime)
 	require.NotNil(t, runtime.operations, "constructed Jobs = %#v, want runtime and operations", runtime)
-	// Contract: the proposal the profile service makes wakes the constructed
-	// runtime, which is only possible once newJobRuntime has attached it.
+	// The producer retains the same wake supplied to the runtime.
 	require.NoError(t, defaultJobs.ProposeDefaultProfilePicture(context.Background(), model.NewUserID(), time.Now()))
-	// Contract: the wake that identity and onboarding were built with now
-	// reaches the constructed runtime.
-	require.NotNil(t, wake.wake, "the identity and onboarding Job wake was not connected to the runtime")
 	// Contract: New assembles App from this runtime.
 	values := appLiteralFieldValues(t)
 	require.Equal(t, "runtime.engine", values["jobEngine"], "assembled application did not retain the constructed Job runtime and operations")
@@ -357,25 +338,17 @@ func TestApplicationJobDefinitionsIncludeSittingLifecycleAndDailyRecovery(t *tes
 		desktop: constructionBrowserAuthenticationStoreStub{}, externalLoginStates: constructionExternalLoginStateStoreStub{}, invitations: constructionInvitationStoreStub{},
 		onboardingImports: constructionOnboardingImportStoreStub{}, personalAccessTokens: constructionPersonalAccessTokenStoreStub{},
 	}
-	definitions := buildApplicationJobDefinitions(
-		Dependencies{
-			Store:       catalog,
-			FileContent: constructionFileContentStub{},
-		},
-		sharedMechanics{},
-		examServices{sittings: &sitting.Service{}, attempts: attemptServices{
-			participation: &participation.Service{},
-			delivery:      &delivery.Service{},
-			submission:    &submission.Service{},
-		}},
-		nil,
-		nil,
-		jobs.NewDefaultProfilePictureJobs(jobs.DefaultProfilePictureJobsDependencies{Jobs: constructionJobStoreStub{}}),
-		onboarding.Ports{ImportJobs: constructionOnboardingImportJobsStub{}},
-		mail.NewHealth(false),
-		nil,
-	)
-	_, err := job.NewRegistry(definitions.descriptors)
+	modules := []job.Module{
+		jobs.SittingModule(jobs.SittingModuleDependencies{
+			Sittings: &sitting.Service{}, Submission: &submission.Service{}, Queue: catalog.Job(), Now: time.Now,
+		}),
+		jobs.AttemptModule(&participation.Service{}, &delivery.Service{}),
+		identity.Module(catalog, nil, 0, time.Now),
+		(onboarding.Ports{ImportJobs: constructionOnboardingImportJobsStub{}}).Module(catalog, constructionFileContentStub{}, time.Now),
+	}
+	definitions, err := buildApplicationJobDefinitions(catalog, time.Now, modules)
+	require.NoError(t, err)
+	_, err = job.NewRegistry(definitions.descriptors)
 	require.NoError(t, err)
 	descriptors := make(map[model.JobType]job.Descriptor, len(definitions.descriptors))
 	for _, descriptor := range definitions.descriptors {

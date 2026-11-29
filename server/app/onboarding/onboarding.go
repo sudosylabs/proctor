@@ -125,16 +125,6 @@ type Service struct {
 // Ports are trusted entry points for composition only. None authorizes a
 // transport caller, so none may be exposed on Service.
 type Ports struct {
-	// AcceptExternalIdentity must only be called after the provider's
-	// assertion has been verified.
-	AcceptExternalIdentity func(
-		context.Context,
-		*model.ExternalLoginState,
-		*model.ExternalAuthenticationAssertion,
-		store.AccessDeploymentCapabilities,
-		model.RequestMetadata,
-		string,
-	) (*store.ExternalIdentityInvitationAcceptanceResult, error)
 	// CountOpenImports and ImportJobs are nil when the Service has no
 	// onboarding imports.
 	CountPendingInvitations func(context.Context, invocation.Invocation, int) (int, error)
@@ -221,7 +211,7 @@ func New(deps Dependencies) (*Service, Ports, error) {
 		return nil, Ports{}, err
 	}
 
-	ports := Ports{AcceptExternalIdentity: s.acceptExternalIdentity, CountPendingInvitations: s.countPendingInvitations}
+	ports := Ports{CountPendingInvitations: s.countPendingInvitations}
 	if enabled {
 		s.imports = announcingImports{OnboardingImportStore: catalog.OnboardingImport(), service: s}
 		s.content, s.wake = deps.Content, deps.Wake

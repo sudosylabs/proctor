@@ -109,7 +109,7 @@ func TestSealedSessionFactRetriesCleanupWithoutResealing(t *testing.T) {
 		}
 		return nil
 	}, publisher)
-	subscriptions := facts.Subscriptions()
+	subscriptions := facts.Module().Subscriptions
 	require.Len(t, subscriptions, 1, "cleanup still subscribes with no local assistant")
 	require.ErrorIs(t, subscriptions[0].Handle(t.Context(), *event), unavailable)
 	require.NoError(t, subscriptions[0].Handle(t.Context(), *event))

@@ -24,23 +24,19 @@ import (
 // DefaultProfilePictureJobs.
 type DefaultProfilePictureJobsDependencies struct {
 	Jobs store.JobStore
+	Wake func()
 }
 
 // DefaultProfilePictureJobs enqueues default profile picture generation and
 // wakes the engine once one is enqueued.
 type DefaultProfilePictureJobs struct {
 	deps DefaultProfilePictureJobsDependencies
-
-	wake func()
 }
 
-// NewDefaultProfilePictureJobs has no wake until SetWake is called.
+// NewDefaultProfilePictureJobs wires the proposal store and its optional wake.
 func NewDefaultProfilePictureJobs(deps DefaultProfilePictureJobsDependencies) *DefaultProfilePictureJobs {
 	return &DefaultProfilePictureJobs{deps: deps}
 }
-
-// SetWake connects the engine wake, which is built after this value.
-func (p *DefaultProfilePictureJobs) SetWake(wake func()) { p.wake = wake }
 
 // PrepareUserDefaultProfilePictureJob returns a copy of account prepared for
 // creation, with the job that generates its default profile picture.
@@ -99,8 +95,8 @@ func (p DefaultProfilePictureJobs) ProposeDefaultProfilePicture(ctx context.Cont
 		return err
 	}
 	_, _, err = p.deps.Jobs.Enqueue(ctx, &store.JobEnqueue{Job: job})
-	if err == nil && p.wake != nil {
-		p.wake()
+	if err == nil && p.deps.Wake != nil {
+		p.deps.Wake()
 	}
 	return err
 }

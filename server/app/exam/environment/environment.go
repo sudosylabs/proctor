@@ -19,6 +19,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/sudosylabs/proctor/server/app/events"
+	"github.com/sudosylabs/proctor/server/app/job"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -65,14 +67,24 @@ func (f *Facts) HandleEvent(ctx context.Context, event model.DomainEvent) error 
 	return nil
 }
 
-// Topics returns the domain-event topics Facts handles.
-func Topics() []model.DomainEventTopic {
-	return []model.DomainEventTopic{
+// Module registers lifecycle facts for the execution environment when enabled.
+func Module(environments store.AttemptEnvironmentStore, waker Waker) job.Module {
+	facts, err := NewFacts(environments, waker)
+	if err != nil {
+		return job.Module{}
+	}
+	var module job.Module
+	for _, topic := range []model.DomainEventTopic{
 		model.DomainEventTopicExamAttemptParticipationStarted,
 		model.DomainEventTopicExamAttemptParticipationEnded,
 		model.DomainEventTopicExamAttemptSubmitted,
 		model.DomainEventTopicExamSittingPaused,
 		model.DomainEventTopicExamSittingResumed,
 		model.DomainEventTopicExamSittingClosing,
+	} {
+		module.Subscriptions = append(module.Subscriptions, events.Subscription{
+			Key: "attempt_environment:" + string(topic), Topic: topic, Handle: facts.HandleEvent,
+		})
 	}
+	return module
 }

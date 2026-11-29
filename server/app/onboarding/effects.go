@@ -95,7 +95,7 @@ func (s *Service) publishImportChanged(ctx context.Context, value *store.Onboard
 		s.publishCreatorImportChanged(ctx, value)
 		return
 	}
-	scopes, err := s.onboardingAudience(ctx, value.ScopeType, value.ScopeID)
+	scopes, err := s.invitationEffects().onboardingAudience(ctx, value.ScopeType, value.ScopeID)
 	for _, scope := range scopes {
 		event, eventErr := realtime.NewOnboardingImportChangedEvent(value.ID, value.State, scope)
 		if eventErr == nil {
@@ -122,7 +122,17 @@ func (s *Service) publishCreatorImportChanged(ctx context.Context, value *store.
 	}
 }
 
-func (s *Service) onboardingAudience(ctx context.Context, scopeType model.RoleScopeType, scopeID string) ([]model.Resource, error) {
+type invitationEffects struct {
+	classes       store.ClassStore
+	academicUnits store.AcademicUnitStore
+	publisher     realtime.Publisher
+}
+
+func (s *Service) invitationEffects() invitationEffects {
+	return invitationEffects{classes: s.classes, academicUnits: s.academicUnits, publisher: s.publisher}
+}
+
+func (s invitationEffects) onboardingAudience(ctx context.Context, scopeType model.RoleScopeType, scopeID string) ([]model.Resource, error) {
 	own := onboardingImportResource(scopeType, scopeID)
 	audience := []model.Resource{own}
 
@@ -158,7 +168,7 @@ func (s *Service) onboardingAudience(ctx context.Context, scopeType model.RoleSc
 // publishAcceptedRelationships tells the accepting User's viewers that their
 // memberships changed and, when the package granted a Role, the binding's
 // scope that it was granted. Best effort.
-func (s *Service) publishAcceptedRelationships(ctx context.Context, userID model.UserID, binding *model.RoleBinding) {
+func (s invitationEffects) publishAcceptedRelationships(ctx context.Context, userID model.UserID, binding *model.RoleBinding) {
 	err := realtime.PublishUsersChanged(ctx, s.publisher, userID)
 	if binding != nil {
 		err = errors.Join(err, realtime.PublishRoleBindingChanged(ctx, s.publisher, s.classes, s.academicUnits, binding))
@@ -170,7 +180,7 @@ func (s *Service) publishAcceptedRelationships(ctx context.Context, userID model
 
 // publishInvitationChanged notifies viewers of the invitation's scope and
 // enclosing scopes. The issuer alone may no longer hold read access.
-func (s *Service) publishInvitationChanged(ctx context.Context, invitation *model.Invitation, operation string) {
+func (s invitationEffects) publishInvitationChanged(ctx context.Context, invitation *model.Invitation, operation string) {
 	if invitation == nil {
 		return
 	}

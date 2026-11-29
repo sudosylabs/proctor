@@ -11,6 +11,7 @@ import (
 	"context"
 
 	"github.com/sudosylabs/proctor/server/app/events"
+	"github.com/sudosylabs/proctor/server/app/job"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -29,4 +30,9 @@ func (s *Service) handleClassMembershipChanged(ctx context.Context, event model.
 		return err
 	}
 	return realtime.PublishClassesChanged(ctx, s.publisher, s.classes, change.ClassIDs...)
+}
+
+// Module refreshes academic membership views from committed facts.
+func (s *Service) Module() job.Module {
+	return job.Module{Subscriptions: []events.Subscription{s.ClassMembershipSubscription()}}
 }

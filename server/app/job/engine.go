@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -28,9 +29,7 @@ type Engine struct {
 	// claims bounds how many claim transactions run at once, so a wave of
 	// work can never take the whole pool.
 	claims chan struct{}
-	// changes hears committed transitions once attached; progress coalesces
-	// the checkpoint announcements.
-	changes  ChangeListener
+	// Progress updates coalesce before the observers see them.
 	progress *progressCoalescer
 
 	mu      sync.Mutex
@@ -56,6 +55,10 @@ type Dependencies struct {
 	Now           func() time.Time
 	Recurrences   []Recurrence
 	PeriodicTasks []PeriodicTask
+	// Waker can be shared with collaborators that enqueue before the engine starts.
+	Waker *Waker
+	// Observers read committed, operator-visible changes.
+	Observers []ChangeListener
 	// Notifications, when set, wakes this node's workers when any node
 	// commits work for them. Without it, work from other nodes waits for its
 	// due time or the backstop.
@@ -106,11 +109,20 @@ func New(deps Dependencies) (*Engine, error) {
 	if deps.Now == nil {
 		deps.Now = time.Now
 	}
+	if deps.Waker == nil {
+		deps.Waker = NewWaker(deps.Recorder)
+	}
+	for _, observer := range deps.Observers {
+		if observer == nil {
+			return nil, errors.New("job change observer is nil")
+		}
+	}
+	deps.Observers = slices.Clone(deps.Observers)
 	deps.Recurrences, deps.PeriodicTasks = recurrences, periodicTasks
 	return &Engine{
 		deps:     deps,
 		registry: registry,
-		dispatch: newDispatcher(deps.Store, registry, deps.Policy.BackstopInterval, deps.Diagnostics, deps.Recorder, deps.Now),
+		dispatch: newDispatcher(deps.Store, registry, deps.Policy.BackstopInterval, deps.Diagnostics, deps.Recorder, deps.Now, deps.Waker),
 		claims:   make(chan struct{}, deps.Policy.MaximumConcurrentClaims),
 		progress: newProgressCoalescer(progressWindow, deps.Now),
 	}, nil
@@ -229,7 +241,7 @@ func (r *Engine) Close(ctx context.Context) error {
 // Wake makes every type's workers look for work now rather than at the next
 // due time or backstop. It never blocks, and wakes before Start are kept.
 func (r *Engine) Wake() {
-	r.dispatch.wake(WakeLocal)
+	r.deps.Waker.Wake()
 }
 
 // WakeTypes makes the listed types' workers look for work now. Call it after

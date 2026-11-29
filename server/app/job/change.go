@@ -9,7 +9,6 @@ package job
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"time"
 
@@ -37,24 +36,6 @@ type ChangeListener interface {
 	JobChanged(context.Context, Change)
 }
 
-// AttachChangeListener is called once, before Start; until then the engine
-// announces nothing.
-func (r *Engine) AttachChangeListener(listener ChangeListener) error {
-	if listener == nil {
-		return errors.New("job change listener is nil")
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.started || r.closed {
-		return errors.New("job change listener must be attached before the engine starts")
-	}
-	if r.changes != nil {
-		return errors.New("job change listener is already attached")
-	}
-	r.changes = listener
-	return nil
-}
-
 // announceStatus bypasses and clears the progress window: the status
 // announcement carries the latest progress, so the next checkpoint is
 // announced at once.
@@ -67,14 +48,14 @@ func (r *Engine) announceStatus(ctx context.Context, record *model.Job) {
 }
 
 func (r *Engine) announceProgress(ctx context.Context, record *model.Job) {
-	if record == nil || r.changes == nil || !r.progress.admit(record.ID) {
+	if record == nil || len(r.deps.Observers) == 0 || !r.progress.admit(record.ID) {
 		return
 	}
 	r.announce(ctx, record)
 }
 
 func (r *Engine) announce(ctx context.Context, record *model.Job) {
-	if r.changes == nil {
+	if len(r.deps.Observers) == 0 {
 		return
 	}
 	descriptor, err := r.registry.Descriptor(record.Type)
@@ -82,11 +63,13 @@ func (r *Engine) announce(ctx context.Context, record *model.Job) {
 		return
 	}
 	change := Change{ID: record.ID, Type: record.Type, Status: record.Status}
-	if len(descriptor.ProgressStages) > 0 && record.Progress != nil {
-		progress := *record.Progress
-		change.Progress = &progress
+	for _, observer := range r.deps.Observers {
+		if len(descriptor.ProgressStages) > 0 && record.Progress != nil {
+			progress := *record.Progress
+			change.Progress = &progress
+		}
+		observer.JobChanged(ctx, change)
 	}
-	r.changes.JobChanged(ctx, change)
 }
 
 // progressCoalescer admits at most one progress announcement per job within

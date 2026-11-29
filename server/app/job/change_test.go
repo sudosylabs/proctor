@@ -203,27 +203,48 @@ func TestEngineAnnouncesTheClaimAndOperatorControls(t *testing.T) {
 	}, listener.recorded())
 }
 
-func TestAttachChangeListenerOnlyOnceBeforeStart(t *testing.T) {
+func TestWakerKeepsSignalsBeforeEngineConstruction(t *testing.T) {
 	t.Parallel()
 
+	wake := NewWaker(nil)
+	wake.Wake()
 	descriptor := testDescriptor(handlerFunc(func(context.Context, Execution) Outcome { return succeededOutcome() }))
 	engine, err := New(Dependencies{
 		Store: &jobRunnerStoreFake{}, Descriptors: []Descriptor{descriptor}, NodeID: "node-a",
-		Diagnostics: newDiscardLogger(t), Policy: Policy{BackstopInterval: time.Hour},
+		Diagnostics: newDiscardLogger(t), Policy: Policy{BackstopInterval: time.Hour}, Waker: wake,
 	})
 	require.NoError(t, err)
-	require.Error(t, engine.AttachChangeListener(nil))
-	require.NoError(t, engine.AttachChangeListener(&changeRecorder{}))
-	require.Error(t, engine.AttachChangeListener(&changeRecorder{}), "a second listener")
+	select {
+	case <-engine.dispatch.notify:
+	default:
+		t.Fatal("the wake should be buffered until the dispatcher reads it")
+	}
+	require.Equal(t, []model.JobType{descriptor.Type}, engine.dispatch.takePending())
+}
 
-	started, err := New(Dependencies{
+func TestJobObserversAreBoundAtConstruction(t *testing.T) {
+	t.Parallel()
+
+	descriptor := testDescriptor(handlerFunc(func(context.Context, Execution) Outcome { return succeededOutcome() }))
+	deps := Dependencies{
 		Store: &jobRunnerStoreFake{}, Descriptors: []Descriptor{descriptor}, NodeID: "node-a",
 		Diagnostics: newDiscardLogger(t), Policy: Policy{BackstopInterval: time.Hour},
-	})
+		Observers: []ChangeListener{nil},
+	}
+	_, err := New(deps)
+	require.ErrorContains(t, err, "job change observer is nil")
+
+	first, second := &changeRecorder{}, &changeRecorder{}
+	deps.Observers = []ChangeListener{first, second}
+	engine, err := New(deps)
 	require.NoError(t, err)
-	require.NoError(t, started.Start(context.Background()))
-	defer func() { require.NoError(t, started.Close(context.Background())) }()
-	require.Error(t, started.AttachChangeListener(&changeRecorder{}), "a listener after Start")
+	deps.Observers[0] = nil
+
+	record := &model.Job{ID: model.NewJobID(), Type: descriptor.Type, Status: model.JobStatusQueued}
+	engine.announceStatus(t.Context(), record)
+	want := []Change{{ID: record.ID, Type: record.Type, Status: record.Status}}
+	require.Equal(t, want, first.recorded())
+	require.Equal(t, want, second.recorded())
 }
 
 func newChangeTestEngine(t *testing.T, persistence store.JobStore, descriptor Descriptor, now func() time.Time, listener ChangeListener) *Engine {
@@ -231,9 +252,9 @@ func newChangeTestEngine(t *testing.T, persistence store.JobStore, descriptor De
 	engine, err := New(Dependencies{
 		Store: persistence, Descriptors: []Descriptor{descriptor}, NodeID: "node-a",
 		Diagnostics: newDiscardLogger(t), Policy: Policy{BackstopInterval: time.Hour}, Now: now,
+		Observers: []ChangeListener{listener},
 	})
 	require.NoError(t, err)
-	require.NoError(t, engine.AttachChangeListener(listener))
 	return engine
 }
 

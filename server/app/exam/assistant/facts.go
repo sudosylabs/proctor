@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/events"
+	"github.com/sudosylabs/proctor/server/app/job"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/cluster"
 	"github.com/sudosylabs/proctor/server/model"
@@ -43,8 +44,8 @@ func NewFacts(
 	return &Facts{runs: runs, transcripts: transcripts, killSealed: killSealed, publisher: publisher}
 }
 
-// Subscriptions lists the committed facts the assistant acts on.
-func (f *Facts) Subscriptions() []events.Subscription {
+// Module registers the committed facts the assistant acts on.
+func (f *Facts) Module() job.Module {
 	var subscriptions []events.Subscription
 	if f.transcripts != nil || f.runs != nil {
 		subscriptions = append(subscriptions, events.Subscription{
@@ -53,7 +54,7 @@ func (f *Facts) Subscriptions() []events.Subscription {
 		})
 	}
 	if f.runs == nil {
-		return subscriptions
+		return job.Module{Subscriptions: subscriptions}
 	}
 	for _, topic := range []model.DomainEventTopic{
 		model.DomainEventTopicExamAttemptParticipationEnded,
@@ -64,7 +65,7 @@ func (f *Facts) Subscriptions() []events.Subscription {
 	} {
 		subscriptions = append(subscriptions, events.Subscription{Key: "assistant:" + string(topic), Topic: topic, Handle: f.handleFact})
 	}
-	return subscriptions
+	return job.Module{Subscriptions: subscriptions}
 }
 
 // handleFact turns a durable fact into a best-effort wake. Renewal rechecks

@@ -152,7 +152,7 @@ func (s *Service) acceptStudentClassByClaimHash(
 	}
 
 	if !result.Replayed {
-		s.publishInvitationChanged(ctx, result.Invitation, "invitation.changed")
+		s.invitationEffects().publishInvitationChanged(ctx, result.Invitation, "invitation.changed")
 	}
 	if !result.Replayed && result.ClassMember != nil {
 		s.authorization.InvalidateAuthorization(ctx, result.ClassMember.UserID)
@@ -310,11 +310,11 @@ func (s *Service) acceptTeacherAcademicUnitByClaimHash(
 		return nil, invalidInvitationError(err)
 	}
 	if !result.Replayed {
-		s.publishInvitationChanged(ctx, result.Invitation, "invitation.changed")
+		s.invitationEffects().publishInvitationChanged(ctx, result.Invitation, "invitation.changed")
 	}
 	if !result.Replayed && result.User != nil {
 		s.authorization.InvalidateAuthorization(ctx, result.User.ID)
-		s.publishAcceptedRelationships(ctx, result.User.ID, result.RoleBinding)
+		s.invitationEffects().publishAcceptedRelationships(ctx, result.User.ID, result.RoleBinding)
 	}
 
 	return &InvitationAcceptanceView{
@@ -434,11 +434,11 @@ func (s *Service) acceptScopedRoleByClaimHash(
 		return nil, err
 	}
 	if !result.Replayed {
-		s.publishInvitationChanged(ctx, result.Invitation, "invitation.changed")
+		s.invitationEffects().publishInvitationChanged(ctx, result.Invitation, "invitation.changed")
 	}
 	if !result.Replayed && result.User != nil {
 		s.authorization.InvalidateAuthorization(ctx, result.User.ID)
-		s.publishAcceptedRelationships(ctx, result.User.ID, result.RoleBinding)
+		s.invitationEffects().publishAcceptedRelationships(ctx, result.User.ID, result.RoleBinding)
 	}
 
 	return &InvitationAcceptanceView{

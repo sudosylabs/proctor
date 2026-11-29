@@ -10,16 +10,53 @@ package onboarding
 import (
 	"context"
 	"strings"
+	"time"
 
+	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/app/mail"
+	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/user"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-func (s *Service) acceptExternalIdentity(
+// ExternalAdmissionDependencies contain the invitation transaction and its
+// post-commit effects. Browser authentication and batch execution need other stores.
+type ExternalAdmissionDependencies struct {
+	Invitations   store.InvitationStore
+	Classes       store.ClassStore
+	AcademicUnits store.AcademicUnitStore
+	Mail          *mail.Composer
+	Publisher     realtime.Publisher
+	Authorization access.AuthorizationInvalidator
+	NodeID        string
+	Now           func() time.Time
+}
+
+// ExternalAdmission accepts a provider assertion verified by identity.
+type ExternalAdmission struct {
+	invitations   store.InvitationStore
+	mail          *mail.Composer
+	effects       invitationEffects
+	authorization access.AuthorizationInvalidator
+	nodeID        string
+	now           func() time.Time
+}
+
+// NewExternalAdmission wires the admission before identity is constructed.
+func NewExternalAdmission(deps ExternalAdmissionDependencies) *ExternalAdmission {
+	return &ExternalAdmission{
+		invitations: deps.Invitations, mail: deps.Mail, authorization: deps.Authorization,
+		effects: invitationEffects{classes: deps.Classes, academicUnits: deps.AcademicUnits, publisher: deps.Publisher},
+		nodeID:  deps.NodeID, now: deps.Now,
+	}
+}
+
+// AcceptExternalIdentity uses the consumed login state to select the exact
+// invitation whose acceptance the Store rechecks and commits.
+func (s *ExternalAdmission) AcceptExternalIdentity(
 	ctx context.Context,
 	state *model.ExternalLoginState,
 	assertion *model.ExternalAuthenticationAssertion,
@@ -172,10 +209,10 @@ func (s *Service) acceptExternalIdentity(
 	if err != nil {
 		return nil, err
 	}
-	s.publishInvitationChanged(ctx, result.Invitation, "invitation.changed")
+	s.effects.publishInvitationChanged(ctx, result.Invitation, "invitation.changed")
 	if result.User != nil && (result.AcademicUnitMember != nil || result.RoleBinding != nil) {
 		s.authorization.InvalidateAuthorization(ctx, result.User.ID)
-		s.publishAcceptedRelationships(ctx, result.User.ID, result.RoleBinding)
+		s.effects.publishAcceptedRelationships(ctx, result.User.ID, result.RoleBinding)
 	}
 
 	if result.ClassMember != nil {

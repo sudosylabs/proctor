@@ -32,14 +32,14 @@ type SessionRevocation struct {
 }
 
 // Validate checks the revocation reason before preparing the mutation.
-func (input *SessionRevocation) Validate() error {
-	_, err := input.ValidatedReason()
+func (in *SessionRevocation) Validate() error {
+	_, err := in.ValidatedReason()
 	return err
 }
 
 // ValidatedReason returns the normalized reason used by the Store's notice and state checks.
-func (input *SessionRevocation) ValidatedReason() (model.SessionRevocationReason, error) {
-	return validateSessionRevocationReason(input.Reason)
+func (in *SessionRevocation) ValidatedReason() (model.SessionRevocationReason, error) {
+	return validateSessionRevocationReason(in.Reason)
 }
 
 func validateSessionRevocationReason(reason model.SessionRevocationReason) (model.SessionRevocationReason, error) {
@@ -68,19 +68,19 @@ type SessionRename struct {
 }
 
 // Validate normalizes the requested name before the mutation is prepared.
-func (input *SessionRename) Validate() error {
-	name, err := model.NormalizeSessionDeviceName(input.DeviceName)
+func (in *SessionRename) Validate() error {
+	name, err := model.NormalizeSessionDeviceName(in.DeviceName)
 	if err != nil {
 		return err
 	}
-	input.DeviceName = name
+	in.DeviceName = name
 	return nil
 }
 
 // ValidateCanonical protects Store callers that bypass the application.
-func (input SessionRename) ValidateCanonical() error {
-	name := input.DeviceName
-	if err := input.Validate(); err != nil || input.DeviceName != name {
+func (in SessionRename) ValidateCanonical() error {
+	name := in.DeviceName
+	if err := in.Validate(); err != nil || in.DeviceName != name {
 		return NewErrInvalidInput("session", "device_name", nil)
 	}
 	return nil
@@ -116,14 +116,14 @@ type UserSessionsRevocation struct {
 }
 
 // Validate checks the revocation reason before preparing the mutation.
-func (input *UserSessionsRevocation) Validate() error {
-	_, err := input.ValidatedReason()
+func (in *UserSessionsRevocation) Validate() error {
+	_, err := in.ValidatedReason()
 	return err
 }
 
 // ValidatedReason returns the normalized reason used by the Store's scope and notice checks.
-func (input *UserSessionsRevocation) ValidatedReason() (model.SessionRevocationReason, error) {
-	return validateSessionRevocationReason(input.Reason)
+func (in *UserSessionsRevocation) ValidatedReason() (model.SessionRevocationReason, error) {
+	return validateSessionRevocationReason(in.Reason)
 }
 
 // UserSessionsRevocationResult is what post-commit cache and realtime

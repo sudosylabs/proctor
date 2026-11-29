@@ -41,19 +41,19 @@ type DesktopRegistrationRename struct {
 }
 
 // Validate normalizes the requested name before the mutation is prepared.
-func (input *DesktopRegistrationRename) Validate() error {
-	name, err := model.NormalizeDesktopRegistrationDisplayName(input.DisplayName)
+func (in *DesktopRegistrationRename) Validate() error {
+	name, err := model.NormalizeDesktopRegistrationDisplayName(in.DisplayName)
 	if err != nil {
 		return err
 	}
-	input.DisplayName = name
+	in.DisplayName = name
 	return nil
 }
 
 // ValidateCanonical protects Store callers that bypass the application.
-func (input DesktopRegistrationRename) ValidateCanonical() error {
-	name := input.DisplayName
-	if err := input.Validate(); err != nil || input.DisplayName != name {
+func (in DesktopRegistrationRename) ValidateCanonical() error {
+	name := in.DisplayName
+	if err := in.Validate(); err != nil || in.DisplayName != name {
 		return NewErrInvalidInput("desktop_registration", "display_name", nil)
 	}
 	return nil

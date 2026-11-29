@@ -72,11 +72,11 @@ type AdministratorRecoveryReconciliation struct {
 }
 
 // Validate checks the reconciliation's audit node name.
-func (input *AdministratorRecoveryReconciliation) Validate() error {
-	if input == nil {
+func (in *AdministratorRecoveryReconciliation) Validate() error {
+	if in == nil {
 		return NewErrInvalidInput("administrator_recovery", "reconciliation", nil)
 	}
-	nodeID := strings.TrimSpace(input.NodeID)
+	nodeID := strings.TrimSpace(in.NodeID)
 	if nodeID == "" || len(nodeID) > 128 {
 		return NewErrInvalidInput("administrator_recovery", "reconciliation", nil)
 	}

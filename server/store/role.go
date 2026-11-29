@@ -22,8 +22,8 @@ type RoleCreation struct {
 }
 
 // Validate checks the role definition before the application persists it.
-func (input *RoleCreation) Validate() error {
-	if err := input.Role.ValidateDefinition(); err != nil {
+func (in *RoleCreation) Validate() error {
+	if err := in.Role.ValidateDefinition(); err != nil {
 		return NewErrInvalidInput("role", "value", nil).Wrap(err)
 	}
 	return nil
@@ -37,8 +37,8 @@ type RoleUpdate struct {
 }
 
 // Validate checks the role definition before the application persists it.
-func (input *RoleUpdate) Validate() error {
-	if err := input.Role.ValidateDefinition(); err != nil {
+func (in *RoleUpdate) Validate() error {
+	if err := in.Role.ValidateDefinition(); err != nil {
 		return NewErrInvalidInput("role", "value", nil).Wrap(err)
 	}
 	return nil

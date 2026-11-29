@@ -123,8 +123,8 @@ func (s *Service) StartBrowserInvitation(
 		HandleHash:          model.HashToken(handle),
 		BrowserProofHash:    model.HashToken(proof),
 	}
-	if err := creation.Validate(); err != nil {
-		return nil, browserInvitationStoreErrors.Translate(err)
+	if validationErr := creation.Validate(); validationErr != nil {
+		return nil, browserInvitationStoreErrors.Translate(validationErr)
 	}
 	saved, err := s.browserAuthentication.CreateInvitation(ctx, creation)
 	if err != nil || saved == nil {

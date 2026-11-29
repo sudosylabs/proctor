@@ -265,17 +265,17 @@ type UserDisabledStateChange struct {
 }
 
 // Validate checks the session revocation reason for a disable operation.
-func (input *UserDisabledStateChange) Validate() error {
-	_, err := input.ValidatedRevocationReason()
+func (in *UserDisabledStateChange) Validate() error {
+	_, err := in.ValidatedRevocationReason()
 	return err
 }
 
 // ValidatedRevocationReason returns the reason used to revoke sessions when disabling the user.
-func (input *UserDisabledStateChange) ValidatedRevocationReason() (model.SessionRevocationReason, error) {
-	if !input.Disabled {
+func (in *UserDisabledStateChange) ValidatedRevocationReason() (model.SessionRevocationReason, error) {
+	if !in.Disabled {
 		return "", nil
 	}
-	return validateSessionRevocationReason(input.RevocationReason)
+	return validateSessionRevocationReason(in.RevocationReason)
 }
 
 // UserDisabledStateResult is the committed user and what post-commit cache

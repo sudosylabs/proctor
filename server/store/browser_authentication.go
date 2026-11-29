@@ -38,38 +38,38 @@ type DesktopAuthorizationCreation struct {
 }
 
 // Validate checks the proposed authentication path before the application starts the handoff.
-func (input *DesktopAuthorizationCreation) Validate() error {
-	if input == nil || input.TransactionAt(time.Unix(1, 0)).Validate() != nil {
+func (in *DesktopAuthorizationCreation) Validate() error {
+	if in == nil || in.TransactionAt(time.Unix(1, 0)).Validate() != nil {
 		return NewErrInvalidInput("browser_authentication_transaction", "value", nil)
 	}
 	return nil
 }
 
 // TransactionAt prepares a candidate at the supplied clock time.
-func (input *DesktopAuthorizationCreation) TransactionAt(now time.Time) *model.BrowserAuthenticationTransaction {
+func (in *DesktopAuthorizationCreation) TransactionAt(now time.Time) *model.BrowserAuthenticationTransaction {
 	now = model.TimeUTC(now)
 	candidate := &model.BrowserAuthenticationTransaction{
 		Purpose:                 model.BrowserAuthenticationPurposeDesktopAuthorization,
-		InstitutionID:           input.InstitutionID,
-		Issuer:                  input.Issuer,
-		HandleHash:              input.HandleHash,
-		BrowserProofHash:        input.BrowserProofHash,
-		StateHash:               input.StateHash,
-		CallbackURL:             input.CallbackURL,
-		CodeChallenge:           input.CodeChallenge,
+		InstitutionID:           in.InstitutionID,
+		Issuer:                  in.Issuer,
+		HandleHash:              in.HandleHash,
+		BrowserProofHash:        in.BrowserProofHash,
+		StateHash:               in.StateHash,
+		CallbackURL:             in.CallbackURL,
+		CodeChallenge:           in.CodeChallenge,
 		ClientType:              model.SessionClientDesktop,
-		DeviceID:                input.DeviceID,
-		DeviceName:              input.DeviceName,
-		ProposedPublicJWK:       input.ProposedPublicJWK,
-		ProposedKeyThumbprint:   input.ProposedKeyThumbprint,
-		DesktopRelease:          input.DesktopRelease,
-		DesktopBuildID:          input.DesktopBuildID,
-		DesktopPlatform:         input.DesktopPlatform,
-		DesktopArchitecture:     input.DesktopArchitecture,
-		DesktopRealtimeProtocol: input.DesktopRealtimeProtocol,
-		ExpiresAt:               now.Add(input.Lifetime),
+		DeviceID:                in.DeviceID,
+		DeviceName:              in.DeviceName,
+		ProposedPublicJWK:       in.ProposedPublicJWK,
+		ProposedKeyThumbprint:   in.ProposedKeyThumbprint,
+		DesktopRelease:          in.DesktopRelease,
+		DesktopBuildID:          in.DesktopBuildID,
+		DesktopPlatform:         in.DesktopPlatform,
+		DesktopArchitecture:     in.DesktopArchitecture,
+		DesktopRealtimeProtocol: in.DesktopRealtimeProtocol,
+		ExpiresAt:               now.Add(in.Lifetime),
 	}
-	candidate.PrepareCreate(input.ID, now)
+	candidate.PrepareCreate(in.ID, now)
 	return candidate
 }
 
@@ -162,8 +162,8 @@ type BrowserInvitationTransactionCreation struct {
 }
 
 // Validate checks which invitation purposes support the browser handoff.
-func (input *BrowserInvitationTransactionCreation) Validate() error {
-	switch input.InvitationPurpose {
+func (in *BrowserInvitationTransactionCreation) Validate() error {
+	switch in.InvitationPurpose {
 	case model.InvitationPurposeStudentClass,
 		model.InvitationPurposeTeacherAcademicUnit,
 		model.InvitationPurposeAcademicUnitRole,

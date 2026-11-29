@@ -147,8 +147,8 @@ func (s *Service) ReplaceOwnUserSettings(
 		UpdatedAt:        updatedAt,
 		AuditEvent:       audit,
 	}
-	if err := input.Validate(); err != nil {
-		return UserSettingsReplacementResult{}, userSettingsReplacementError(err)
+	if validationErr := input.Validate(); validationErr != nil {
+		return UserSettingsReplacementResult{}, userSettingsReplacementError(validationErr)
 	}
 	stored, err := s.settings.Replace(ctx, input, idempotency)
 	if err != nil {

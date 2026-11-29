@@ -230,8 +230,8 @@ func (s *Service) CreateRole(ctx context.Context, inv invocation.Invocation, com
 				AuditEventID: reference.ID,
 				AuditAt:      reference.MutationAt,
 			}
-			if err := input.Validate(); err != nil {
-				return nil, err
+			if validationErr := input.Validate(); validationErr != nil {
+				return nil, validationErr
 			}
 			return s.roles.Save(ctx, input)
 		},
@@ -312,8 +312,8 @@ func (s *Service) UpdateRole(ctx context.Context, inv invocation.Invocation, com
 				AuditEventID: reference.ID,
 				AuditAt:      reference.MutationAt,
 			}
-			if err := input.Validate(); err != nil {
-				return nil, err
+			if validationErr := input.Validate(); validationErr != nil {
+				return nil, validationErr
 			}
 			return s.roles.Update(ctx, input)
 		},

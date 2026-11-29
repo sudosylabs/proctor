@@ -388,8 +388,8 @@ func (s *Service) StartDesktopAuthorization(
 		DesktopRealtimeProtocol: command.RealtimeProtocol,
 		Lifetime:                s.desktopPolicy.TransactionLifetime,
 	}
-	if err := creation.Validate(); err != nil {
-		return nil, apperror.New("authentication.desktop_authorization.unavailable").Wrap(err)
+	if validationErr := creation.Validate(); validationErr != nil {
+		return nil, apperror.New("authentication.desktop_authorization.unavailable").Wrap(validationErr)
 	}
 	saved, err := s.browserAuthentications.CreateDesktopAuthorization(ctx, creation)
 	if err != nil {

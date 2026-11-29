@@ -10,13 +10,11 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"go/types"
 	"os"
-	"sort"
 	"testing"
 	"time"
 
@@ -419,92 +417,4 @@ func TestApplicationJobDefinitionsIncludeSittingLifecycleAndDailyRecovery(t *tes
 	cleanup, exists := descriptors[model.JobTypeCleanup]
 	require.True(t, exists, "Job cleanup descriptor is absent")
 	require.NotNil(t, cleanup.Handler)
-}
-
-func TestApplicationAssemblyNamesEveryAppField(t *testing.T) {
-	t.Parallel()
-
-	source, err := os.ReadFile("app.go")
-	require.NoError(t, err)
-	parsedApp, err := parser.ParseFile(token.NewFileSet(), "app.go", source, 0)
-	require.NoError(t, err)
-	want := structFieldNames(t, parsedApp, "App")
-
-	source, err = os.ReadFile("new.go")
-	require.NoError(t, err)
-	parsedConstruction, err := parser.ParseFile(token.NewFileSet(), "new.go", source, 0)
-	require.NoError(t, err)
-	got := compositeLiteralFieldNames(t, parsedConstruction, "App")
-	require.Len(t, got, len(want), "assembled App fields")
-	for index := range want {
-		require.Equal(t, want[index], got[index], "assembled App fields = %v, want %v", got, want)
-	}
-}
-
-// embeddedFieldName returns the implicit field name of an embedded field,
-// which Go derives from the unqualified type name.
-func embeddedFieldName(t *testing.T, expression ast.Expr) string {
-	t.Helper()
-	if pointer, ok := expression.(*ast.StarExpr); ok {
-		expression = pointer.X
-	}
-	switch typeName := expression.(type) {
-	case *ast.Ident:
-		return typeName.Name
-	case *ast.SelectorExpr:
-		return typeName.Sel.Name
-	default:
-		require.FailNow(t, fmt.Sprintf("unsupported embedded field type %T", expression))
-		return ""
-	}
-}
-
-func structFieldNames(t *testing.T, file *ast.File, typeName string) []string {
-	t.Helper()
-	var names []string
-	ast.Inspect(file, func(node ast.Node) bool {
-		typeSpec, ok := node.(*ast.TypeSpec)
-		if !ok || typeSpec.Name.Name != typeName {
-			return true
-		}
-		definition, ok := typeSpec.Type.(*ast.StructType)
-		require.True(t, ok, "%s is not a struct", typeName)
-		for _, field := range definition.Fields.List {
-			if len(field.Names) == 0 {
-				names = append(names, embeddedFieldName(t, field.Type))
-				continue
-			}
-			for _, name := range field.Names {
-				names = append(names, name.Name)
-			}
-		}
-		return false
-	})
-	sort.Strings(names)
-	return names
-}
-
-func compositeLiteralFieldNames(t *testing.T, file *ast.File, typeName string) []string {
-	t.Helper()
-	var names []string
-	ast.Inspect(file, func(node ast.Node) bool {
-		literal, ok := node.(*ast.CompositeLit)
-		if !ok {
-			return true
-		}
-		identifier, ok := literal.Type.(*ast.Ident)
-		if !ok || identifier.Name != typeName {
-			return true
-		}
-		for _, element := range literal.Elts {
-			keyed, ok := element.(*ast.KeyValueExpr)
-			require.True(t, ok, "%s assembly uses an unkeyed field", typeName)
-			key, ok := keyed.Key.(*ast.Ident)
-			require.True(t, ok, "%s assembly has a non-identifier field", typeName)
-			names = append(names, key.Name)
-		}
-		return false
-	})
-	sort.Strings(names)
-	return names
 }

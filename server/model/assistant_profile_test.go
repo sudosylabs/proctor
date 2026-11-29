@@ -26,6 +26,12 @@ func TestAssistantProfileValidatesCeilingsAndImmutableRecipe(t *testing.T) {
 	require.True(t, AssistantLevelPair.Within(profile.MaxLevel))
 	require.False(t, AssistantLevelAgent.Within(AssistantLevelReviewer))
 	require.True(t, spec.Budgets.Within(profile.Budgets))
+	maximum := spec.Budgets
+	maximum.CommandTimeoutSeconds = int64(AssistantCommandMaximumTimeout / time.Second)
+	maximum.CommandSeconds = maximum.CommandTimeoutSeconds + 1
+	require.True(t, maximum.Valid())
+	maximum.CommandTimeoutSeconds++
+	require.False(t, maximum.Valid())
 	for name, change := range map[string]func(*AssistantProfileSpecification){
 		"control in display":    func(p *AssistantProfileSpecification) { p.DisplayName = "bad\x00label" },
 		"control in model":      func(p *AssistantProfileSpecification) { p.Model = "bad\x00model" },

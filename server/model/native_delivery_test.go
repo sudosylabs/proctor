@@ -10,12 +10,25 @@ package model
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestNativeSecurityBatchRecordCountBoundary(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC)
+	fact := NativeCapabilityFact{Kind: "capability_fact", ObservedAt: at, NativeCapabilityReadiness: readinessOf("display", NativeCertaintyComplete, `{"targets":[]}`, `{"active_physical":1}`)}
+	batch := NativeSecurityBatch{StreamID: NewID(), BatchSequence: 1, ParticipationID: NewAttemptParticipationID(), Generation: 1,
+		SecuritySessionID: NewID(), PolicyDigest: SHA256Fingerprint([]byte("policy")), ApplicationReleaseID: "release", MatrixID: "matrix",
+		Records: slices.Repeat([]NativeRecord{{Fact: &fact}}, NativeSecurityBatchMaximumRecords)}
+	require.NoError(t, batch.Validate())
+	batch.Records = append(batch.Records, NativeRecord{Fact: &fact})
+	require.ErrorIs(t, batch.Validate(), ErrNativeDeliveryInvalid)
+}
 
 func TestNativeDeliveryClosedRecords(t *testing.T) {
 	at := time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC)

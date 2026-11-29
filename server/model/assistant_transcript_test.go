@@ -45,10 +45,16 @@ func TestAssistantInventoryChainsOrderedCanonicalRecordsIndependently(t *testing
 	require.Equal(t, int64(1), next.Gaps)
 	full := next
 	full.Records = AssistantTranscriptMaximumRecords
+	require.NoError(t, full.Validate())
 	require.False(t, full.Admits(1))
+	full.Records++
+	require.ErrorIs(t, full.Validate(), ErrAssistantTranscriptInvalid)
 	full = next
 	full.Bytes = AssistantTranscriptMaximumBytes
+	require.NoError(t, full.Validate())
 	require.False(t, full.Admits(1))
+	full.Bytes++
+	require.ErrorIs(t, full.Validate(), ErrAssistantTranscriptInvalid)
 	require.NotEqual(t, NewAttemptEvidenceInventory().Digest, inventory.Digest)
 }
 func TestAssistantTranscriptRejectsUnboundedOrInvalidRecords(t *testing.T) {
@@ -66,7 +72,11 @@ func TestAssistantTranscriptRejectsUnboundedOrInvalidRecords(t *testing.T) {
 	turn.Final = false
 	require.False(t, turn.Valid())
 	call := AssistantCall{ConversationID: turn.ConversationID, TurnID: turn.TurnID, CallID: NewAssistantCallID(), Tool: "run_command", Phase: "requested", Arguments: json.RawMessage(`{"command":"go test ./..."}`), Approval: "pending", ProcessTag: "assistant:1"}
+	call.DurationMilliseconds = AssistantCallMaximumDurationMilliseconds
 	require.True(t, call.Valid())
+	call.DurationMilliseconds++
+	require.False(t, call.Valid())
+	call.DurationMilliseconds = 0
 	call.ProcessTag = "candidate:1"
 	require.False(t, call.Valid())
 	call.ProcessTag = "assistant:01"

@@ -9,6 +9,7 @@ package model
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -176,6 +177,38 @@ func TestExamSubmissionManifestRejectsMutationAndAmbiguousOrigin(t *testing.T) {
 	entry.StarterObjectID = NewStarterWorkspaceObjectID()
 	_, err = NewExamSubmissionManifest(1, []ExamSubmissionManifestEntry{entry})
 	require.Error(t, err, "manifest file accepted both starter and attempt origins")
+}
+
+func TestExamSubmissionManifestCountAndFileSizeCeilings(t *testing.T) {
+	t.Parallel()
+	directories := make([]ExamSubmissionManifestEntry, ExamWorkspaceMaximumEntries)
+	for i := range directories {
+		directories[i] = ExamSubmissionManifestEntry{EntryID: NewAttemptWorkspaceEntryID(), Kind: StarterWorkspaceEntryDirectory, Path: "directory-" + strconv.Itoa(i)}
+	}
+	_, err := NewExamSubmissionManifest(1, directories)
+	require.NoError(t, err)
+	_, err = NewExamSubmissionManifest(1, append(directories, ExamSubmissionManifestEntry{
+		EntryID: NewAttemptWorkspaceEntryID(), Kind: StarterWorkspaceEntryDirectory, Path: "extra",
+	}))
+	require.Error(t, err)
+
+	var files []ExamSubmissionManifestEntry
+	for remaining := ExamWorkspaceMaximumTotalBytes; remaining > 0; {
+		size := min(remaining, ExamWorkspaceMaximumFileBytes)
+		files = append(files, ExamSubmissionManifestEntry{EntryID: NewAttemptWorkspaceEntryID(), Kind: StarterWorkspaceEntryFile,
+			Path: "file-" + strconv.Itoa(len(files)), ContentVersion: WorkspaceContentVersion(NewID()), MediaType: "text/plain",
+			SizeBytes: size, SHA256: strings.Repeat("a", 64), StorageOrigin: AttemptWorkspaceStorageAttempt, AttemptObjectID: NewAttemptWorkspaceObjectID()})
+		remaining -= size
+	}
+	_, err = NewExamSubmissionManifest(1, files)
+	require.NoError(t, err)
+	files[len(files)-1].SizeBytes++
+	_, err = NewExamSubmissionManifest(1, files)
+	require.Error(t, err)
+	file := files[0]
+	require.NoError(t, file.Validate())
+	file.SizeBytes++
+	require.Error(t, file.Validate())
 }
 
 func TestSubmitExamAttemptKeepsLifecycleTimesMonotonic(t *testing.T) {

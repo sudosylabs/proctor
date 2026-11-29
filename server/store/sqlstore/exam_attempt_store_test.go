@@ -18,6 +18,16 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
+func TestBoundedParticipationLeaseStopsAtSittingDeadline(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, time.August, 15, 12, 0, 0, 0, time.UTC)
+	ceiling := now.Add(model.AttemptParticipationInitialLease)
+	require.Equal(t, ceiling, boundedParticipationLease(now, ceiling))
+	require.Equal(t, ceiling, boundedParticipationLease(now, ceiling.Add(time.Microsecond)))
+	shorter := ceiling.Add(-time.Microsecond)
+	require.Equal(t, shorter, boundedParticipationLease(now, shorter))
+}
+
 func TestExamAttemptConnectOutcomeIsBoundedAndCredentialFree(t *testing.T) {
 	outcome := examAttemptConnectOutcome{
 		AttemptID: "01J00000000000000000000001", WorkspaceID: "01J00000000000000000000002",

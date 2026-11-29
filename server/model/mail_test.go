@@ -210,8 +210,11 @@ func TestMailDeliveryOperatorControlCancelsQueuedAndRetriesFailedInPlace(t *test
 	require.Equal(t, MailDeliveryOperatorRetryCode, orphanedSending.PublicFailureCode)
 	exhausted := sending.Clone()
 	exhausted.AttemptCount = MailMaximumAttempts
+	require.NoError(t, exhausted.Validate())
 	_, err = exhausted.OperatorRetry(at.Add(2 * time.Second))
 	require.Error(t, err, "OperatorRetry() accepted a delivery without attempts left")
+	exhausted.AttemptCount++
+	require.Error(t, exhausted.Validate())
 }
 
 func TestMailDeliverySuppressionDestroysRecoverablePayload(t *testing.T) {

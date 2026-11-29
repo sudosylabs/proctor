@@ -15,6 +15,14 @@ import (
 // provenance.
 const BrowserIntegrityEvidenceMaxBytes = BrowserActivityAppendMaximumBytes + 512
 
+// BrowserFlagEvidenceLimit bounds the details kept for one browser flag.
+const BrowserFlagEvidenceLimit = 100
+
+// ValidBrowserFlagEvidenceCount reports whether a flag may keep count details.
+func ValidBrowserFlagEvidenceCount(count int64) bool {
+	return count >= 0 && count <= BrowserFlagEvidenceLimit
+}
+
 // BrowserIntegrityEvidence is an immutable minimized copy. Retiring ordinary
 // browser activity cannot erase it, and it is never required for
 // authorization.

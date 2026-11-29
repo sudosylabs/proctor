@@ -78,6 +78,9 @@ func (t AssistantTurn) Valid() bool {
 	}
 }
 
+// AssistantCallMaximumDurationMilliseconds bounds the duration kept in the transcript.
+const AssistantCallMaximumDurationMilliseconds = int64(24 * time.Hour / time.Millisecond)
+
 // AssistantCall records each phase independently; a decision or completion
 // appends another record rather than rewriting the requested arguments.
 type AssistantCall struct {
@@ -99,7 +102,8 @@ type AssistantCall struct {
 
 func (c AssistantCall) Valid() bool {
 	if !c.ConversationID.IsValid() || !c.TurnID.IsValid() || !c.CallID.IsValid() || len(c.Arguments) > 64<<10 || !json.Valid(c.Arguments) ||
-		!utf8.ValidString(c.Result) || len(c.Result) > AssistantCallResultMaximumBytes || c.DurationMilliseconds < 0 || c.DurationMilliseconds > 86400000 {
+		!utf8.ValidString(c.Result) || len(c.Result) > AssistantCallResultMaximumBytes ||
+		c.DurationMilliseconds < 0 || c.DurationMilliseconds > AssistantCallMaximumDurationMilliseconds {
 		return false
 	}
 	if len(c.Arguments) == 0 || c.Arguments[0] != '{' {

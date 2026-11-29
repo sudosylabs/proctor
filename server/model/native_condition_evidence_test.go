@@ -13,6 +13,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestNativeConditionTransitionCountBoundary(t *testing.T) {
+	t.Parallel()
+	require.NoError(t, ValidateNativeConditionTransitionCount(NativeConditionMaximumTransitions))
+	require.ErrorIs(t, ValidateNativeConditionTransitionCount(NativeConditionMaximumTransitions+1), ErrNativeDeliveryInvalid)
+}
+
 func TestNativeConditionInventoryBindsOrderAndReview(t *testing.T) {
 	empty := NewNativeConditionInventory()
 	require.NoError(t, empty.Validate(), "invalid empty inventory")

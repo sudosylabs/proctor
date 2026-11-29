@@ -57,6 +57,9 @@ func TestFocusLossSignalRejectsUnboundedOrClientInventedValues(t *testing.T) {
 	t.Parallel()
 	receivedAt := time.Date(2026, time.August, 21, 9, 0, 0, 0, time.UTC)
 	validID, attemptID, participationID := NewFocusLossSignalID(), NewExamAttemptID(), NewAttemptParticipationID()
+	_, err := NewFocusLossSignal(validID, attemptID, participationID, 1, 1,
+		FocusLossMaximumDurationMilliseconds, FocusLossSourceWindowBlur, receivedAt)
+	require.NoError(t, err)
 	for _, test := range []struct {
 		name       string
 		id         FocusLossSignalID

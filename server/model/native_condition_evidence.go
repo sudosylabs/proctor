@@ -17,6 +17,18 @@ import (
 // server provenance.
 const NativeConditionEvidenceMaxBytes = 256*1024 + 2048
 
+// NativeConditionMaximumTransitions bounds the transitions retained for one record.
+const NativeConditionMaximumTransitions = 128
+
+// ValidateNativeConditionTransitionCount rejects a record with more transitions
+// than evidence can index.
+func ValidateNativeConditionTransitionCount(count int) error {
+	if count < 0 || count > NativeConditionMaximumTransitions {
+		return ErrNativeDeliveryInvalid
+	}
+	return nil
+}
+
 // NativeConditionEvidence keeps one change of a native rule's status as the
 // server evaluated it, with the delivery position of the record that caused it
 // (batch 0 is the state reported at start). Raw platform identity is left out.
@@ -53,7 +65,7 @@ func (v NativeConditionEvidence) Validate() error {
 		v.BatchSequence < 0 ||
 		v.BatchSequence > NativeParticipationPositionLimit ||
 		v.RecordIndex < 0 ||
-		v.RecordIndex > 63 ||
+		v.RecordIndex >= NativeSecurityBatchMaximumRecords ||
 		v.Transition.Validate() != nil ||
 		!securityInstant(v.ReceivedAt) ||
 		!securityInstant(v.InterpretedAt) {

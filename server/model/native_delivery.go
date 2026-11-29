@@ -245,6 +245,9 @@ func (r *NativeRecord) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+// NativeSecurityBatchMaximumRecords also bounds the record indices retained for a batch.
+const NativeSecurityBatchMaximumRecords = 64
+
 type NativeSecurityBatch struct {
 	StreamID             string                 `json:"stream_id"`
 	BatchSequence        int64                  `json:"batch_sequence"`
@@ -271,7 +274,7 @@ func (b NativeSecurityBatch) Validate() error {
 		!IsValidAgreementID(b.ApplicationReleaseID) ||
 		!IsValidAgreementID(b.MatrixID) ||
 		len(b.Records) == 0 ||
-		len(b.Records) > 64 {
+		len(b.Records) > NativeSecurityBatchMaximumRecords {
 		return ErrNativeDeliveryInvalid
 	}
 

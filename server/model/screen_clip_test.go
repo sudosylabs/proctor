@@ -107,6 +107,12 @@ func TestScreenClipUploadsAreChunkedAndDigestedByTheirManifest(t *testing.T) {
 	require.Equal(t, int64(5), upload.ChunkSize(2), "the last chunk holds the rest")
 	require.Zero(t, upload.ChunkSize(3))
 	require.Equal(t, 1, screenClipUpload(ScreenClipChunkBytes).ChunkCount(), "an exact multiple has no empty chunk")
+	maximum := screenClipUpload(ScreenClipMaxBytes)
+	require.NoError(t, maximum.Validate())
+	require.Equal(t, ScreenClipMaxChunks, maximum.ChunkCount())
+	require.Equal(t, ScreenClipChunkBytes, maximum.ChunkSize(ScreenClipMaxChunks-1))
+	require.Zero(t, maximum.ChunkSize(ScreenClipMaxChunks))
+	require.Error(t, screenClipUpload(ScreenClipMaxBytes+1).Validate())
 
 	digest := upload.Digest()
 	require.Len(t, digest, 64)

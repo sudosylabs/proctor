@@ -121,6 +121,17 @@ Other fences keep their established order.
 
 ## Schema and migrations
 
+- **Boundary.** PostgreSQL may forbid an operation. Go decides and performs
+  it. Use `reject_change()` for triggers, with `cancel_referenced_audit_expiry()`
+  as the audit-expiry exception (D8).
+- **CHECK constraints** enforce types, enums, formats and relations between
+  columns of the same row. A Go constant owns each product ceiling. Text and
+  document length limits are an open question.
+- **Enum value lists stay** even though Go validates the type. Store SQL
+  writes state literals that never pass through `IsValid`, and partial
+  indexes and lifecycle CHECKs already name the values, so the list costs
+  nothing to keep in step. A CHECK may say which values a column holds, never
+  how much of something is allowed.
 - **Names:**
   - tables are plural snake_case, with an `id` primary key, `<entity>_id`
     foreign keys and meaningful `_at` columns;

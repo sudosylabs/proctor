@@ -316,17 +316,24 @@ func lockDisabledExamSittingMailChronology(
 	return currentUserMailEligibilityRevision(ctx, tx)
 }
 
+// lockSittingMailBundleKey reads the key under the bundle lock so a concurrent
+// rekey cannot move the reference before the bundle is deleted.
+func lockSittingMailBundleKey(ctx context.Context, tx *sqlxTxWrapper, bundleID string) (string, error) {
+	var keyID string
+	if err := tx.Get(ctx, &keyID, `SELECT payload_key_id FROM mail_fanout_bundles WHERE id = ? FOR UPDATE`, bundleID); err != nil {
+		return "", translateError("mail_fanout_bundle", bundleID, err)
+	}
+	return keyID, nil
+}
+
 func supersedeActiveSittingMailFanouts(ctx context.Context, tx *sqlxTxWrapper, sittingID model.ExamSittingID, at time.Time) error {
 	var rows []struct {
 		OccurrenceID string         `db:"occurrence_id"`
 		BundleID     sql.NullString `db:"bundle_id"`
-		PayloadKeyID sql.NullString `db:"payload_key_id"`
 		JobID        string         `db:"job_id"`
 	}
-	if err := tx.Select(ctx, &rows, `SELECT f.occurrence_id, f.bundle_id, b.payload_key_id,
-			j.id job_id
+	if err := tx.Select(ctx, &rows, `SELECT f.occurrence_id, f.bundle_id, j.id AS job_id
 		FROM exam_sitting_mail_fanouts f
-		LEFT JOIN mail_fanout_bundles b ON b.id = f.bundle_id
 		JOIN jobs j ON j.type = 'mail.expand_sitting'
 			AND j.dedupe_key = 'sitting-mail:' || f.occurrence_id
 		WHERE f.exam_sitting_id = ?
@@ -358,6 +365,14 @@ func supersedeActiveSittingMailFanouts(ctx context.Context, tx *sqlxTxWrapper, s
 			}
 		}
 
+		var keyID string
+		if row.BundleID.Valid {
+			keyID, err = lockSittingMailBundleKey(ctx, tx, row.BundleID.String)
+			if err != nil {
+				return err
+			}
+		}
+
 		if _, err = tx.Exec(
 			ctx,
 			`UPDATE exam_sitting_mail_fanouts
@@ -376,10 +391,7 @@ func supersedeActiveSittingMailFanouts(ctx context.Context, tx *sqlxTxWrapper, s
 				WHERE id = ?`, row.BundleID.String); err != nil {
 				return fmt.Errorf("destroy superseded Sitting mail bundle: %w", err)
 			}
-			if !row.PayloadKeyID.Valid {
-				return invalidPersistedState("mail_fanout_bundle", "payload_key_id", errors.New("missing payload key"))
-			}
-			if err = decrementMailPayloadKeyReference(ctx, tx, row.PayloadKeyID.String); err != nil {
+			if err = decrementMailPayloadKeyReference(ctx, tx, keyID); err != nil {
 				return err
 			}
 		}

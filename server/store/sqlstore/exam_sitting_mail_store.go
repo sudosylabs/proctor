@@ -1104,17 +1104,10 @@ func (s SQLExamSittingStore) CompleteMailExpansion(
 				return fanout, nil
 			}
 
-			var bundle struct {
-				ID           string `db:"id"`
-				PayloadKeyID string `db:"payload_key_id"`
-			}
-			if err = tx.Get(
-				ctx,
-				&bundle,
-				`SELECT id, payload_key_id FROM mail_fanout_bundles WHERE id = ? FOR UPDATE`,
-				input.OccurrenceID.String(),
-			); err != nil {
-				return nil, translateError("mail_fanout_bundle", input.OccurrenceID.String(), err)
+			bundleID := input.OccurrenceID.String()
+			keyID, err := lockSittingMailBundleKey(ctx, tx, bundleID)
+			if err != nil {
+				return nil, err
 			}
 
 			if _, err = tx.Exec(
@@ -1127,16 +1120,16 @@ func (s SQLExamSittingStore) CompleteMailExpansion(
 					AND completed_at IS NULL`,
 				now,
 				input.OccurrenceID.String(),
-				bundle.ID,
+				bundleID,
 			); err != nil {
 				return nil, fmt.Errorf("complete Sitting mail fan-out: %w", err)
 			}
 
 			if _, err = tx.Exec(ctx, `DELETE FROM mail_fanout_bundles
-				WHERE id = ?`, bundle.ID); err != nil {
+				WHERE id = ?`, bundleID); err != nil {
 				return nil, fmt.Errorf("destroy Sitting mail fan-out bundle: %w", err)
 			}
-			if err = decrementMailPayloadKeyReference(ctx, tx, bundle.PayloadKeyID); err != nil {
+			if err = decrementMailPayloadKeyReference(ctx, tx, keyID); err != nil {
 				return nil, err
 			}
 
@@ -1262,20 +1255,9 @@ func terminalizeSittingMailExpansion(
 	occurrenceID model.MailOccurrenceID,
 	deadline, now time.Time,
 ) (bool, error) {
-	var bundle struct {
-		ID           sql.NullString `db:"bundle_id"`
-		PayloadKeyID sql.NullString `db:"payload_key_id"`
-	}
-	if err := tx.Get(
-		ctx,
-		&bundle,
-		`SELECT f.bundle_id, b.payload_key_id
-		FROM exam_sitting_mail_fanouts f
-		LEFT JOIN mail_fanout_bundles b ON b.id = f.bundle_id
-		WHERE f.occurrence_id = ?
-			AND f.completed_at IS NULL`,
-		occurrenceID.String(),
-	); err != nil {
+	var bundleID sql.NullString
+	if err := tx.Get(ctx, &bundleID, `SELECT bundle_id FROM exam_sitting_mail_fanouts
+		WHERE occurrence_id = ? AND completed_at IS NULL`, occurrenceID.String()); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
 		}
@@ -1328,6 +1310,15 @@ func terminalizeSittingMailExpansion(
 		}
 	}
 
+	var keyID string
+	if bundleID.Valid {
+		var err error
+		keyID, err = lockSittingMailBundleKey(ctx, tx, bundleID.String)
+		if err != nil {
+			return false, err
+		}
+	}
+
 	if _, err := tx.Exec(ctx, `UPDATE exam_sitting_mail_fanouts
 		SET bundle_id = NULL, completed_at = GREATEST(created_at, ?), terminal_reason = ?
 		WHERE occurrence_id = ?
@@ -1335,15 +1326,12 @@ func terminalizeSittingMailExpansion(
 		return false, fmt.Errorf("terminalize Sitting mail expansion: %w", err)
 	}
 
-	if bundle.ID.Valid {
+	if bundleID.Valid {
 		if _, err := tx.Exec(ctx, `DELETE FROM mail_fanout_bundles
-			WHERE id = ?`, bundle.ID.String); err != nil {
+			WHERE id = ?`, bundleID.String); err != nil {
 			return false, fmt.Errorf("destroy terminal Sitting mail bundle: %w", err)
 		}
-		if !bundle.PayloadKeyID.Valid {
-			return false, invalidPersistedState("mail_fanout_bundle", "payload_key_id", errors.New("missing payload key"))
-		}
-		if err := decrementMailPayloadKeyReference(ctx, tx, bundle.PayloadKeyID.String); err != nil {
+		if err := decrementMailPayloadKeyReference(ctx, tx, keyID); err != nil {
 			return false, err
 		}
 	}

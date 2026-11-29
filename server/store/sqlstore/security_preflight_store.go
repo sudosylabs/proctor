@@ -722,16 +722,12 @@ func (s *SQLSecurityPreflightStore) ResolveSecurityPreflightSitting(
 	if !model.IsValidAgreementID(id) || !userID.IsValid() || !sessionID.IsValid() {
 		return "", store.NewErrInvalidInput("security_preflight", "selector", nil)
 	}
-	var sitting string
-	if err := s.GetMaster().Get(
-		ctx,
-		&sitting,
+	sitting, readErr := getOne[string](
+		ctx, s.GetMaster(), "security_preflight", id,
 		`SELECT sitting_id FROM exam_security_preflights WHERE preflight_id = ? AND candidate_user_id = ? AND session_id = ?`,
-		id,
-		userID.String(),
-		sessionID.String(),
-	); err != nil {
-		return "", translateError("security_preflight", id, err)
+		id, userID.String(), sessionID.String())
+	if readErr != nil {
+		return "", readErr
 	}
 	return model.ParseExamSittingID(sitting)
 }

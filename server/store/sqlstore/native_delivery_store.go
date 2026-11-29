@@ -534,18 +534,12 @@ func (s *SQLNativeDeliveryStore) NativeDeliveryReceipt(
 			return nil, model.ErrDeliveryExpired
 		}
 
-		var raw []byte
-		if err := tx.Get(
-			ctx,
-			&raw,
-			`SELECT receipt_canonical
+		raw, readErr := getOne[[]byte](ctx, tx, "native_receipt", access.StreamID, `SELECT receipt_canonical
 			FROM exam_native_delivery_batches
 			WHERE participation_id = ?
-				AND batch_sequence = ?`,
-			owner.ParticipationID,
-			sequence,
-		); err != nil {
-			return nil, translateError("native_receipt", access.StreamID, err)
+				AND batch_sequence = ?`, owner.ParticipationID, sequence)
+		if readErr != nil {
+			return nil, readErr
 		}
 
 		var receipt model.NativeBatchReceipt
@@ -622,7 +616,7 @@ func (s *SQLNativeDeliveryStore) DeclareNativeDeliveryGaps(
 	input *store.NativeDeliveryGapDeclaration,
 	command *store.CommandIdempotency,
 ) (*model.DeliveryGapReceipt, error) {
-	if input == nil || input.Declaration.Validate() != nil {
+	if input == nil {
 		return nil, store.NewErrInvalidInput("native_delivery", "gaps", nil)
 	}
 	raw, err := input.Declaration.Canonical()
@@ -654,7 +648,7 @@ func (s *SQLNativeDeliveryStore) SealNativeDelivery(
 	input *store.NativeDeliveryFinalDeclaration,
 	command *store.CommandIdempotency,
 ) (*model.NativeSecurityStreamStatus, error) {
-	if input == nil || input.Declaration.Validate() != nil {
+	if input == nil {
 		return nil, store.NewErrInvalidInput("native_delivery", "final", nil)
 	}
 	raw, err := input.Declaration.Canonical()

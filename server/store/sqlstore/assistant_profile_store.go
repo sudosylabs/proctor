@@ -264,11 +264,13 @@ func (s SQLAssistantProfileStore) Get(ctx context.Context, id model.AssistantPro
 	if !id.IsValid() {
 		return nil, store.NewErrInvalidInput("assistant_profile", "id", nil)
 	}
-	var row assistantProfileRow
-	if err := s.GetMaster().Get(ctx, &row, `SELECT `+assistantProfileColumns+` FROM assistant_profiles WHERE id = ?`,
-		id.String()); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, store.NewErrNotFound("assistant_profile", id.String())
+	row, err := getOne[assistantProfileRow](
+		ctx, s.GetMaster(), "assistant_profile", id.String(),
+		`SELECT `+assistantProfileColumns+` FROM assistant_profiles WHERE id = ?`,
+		id.String())
+	if err != nil {
+		if store.IsNotFound(err) {
+			return nil, err
 		}
 		return nil, fmt.Errorf("get assistant profile: %w", err)
 	}
@@ -283,9 +285,9 @@ func (s SQLAssistantProfileStore) List(ctx context.Context, includeRetired bool)
 		query = `SELECT ` + assistantProfileColumns + ` FROM assistant_profiles
 			ORDER BY retired_at IS NOT NULL, CASE WHEN retired_at IS NULL THEN name END, retired_at DESC, id`
 	}
-	var rows []assistantProfileRow
-	if err := s.GetMaster().Select(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list assistant profiles: %w", err)
+	rows, readErr := list[assistantProfileRow](ctx, s.GetMaster(), "assistant_profile", "", query)
+	if readErr != nil {
+		return nil, fmt.Errorf("list assistant profiles: %w", readErr)
 	}
 	profiles := make([]*model.AssistantProfile, 0, len(rows))
 	for _, row := range rows {

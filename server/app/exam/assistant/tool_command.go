@@ -34,14 +34,18 @@ func (r *turnRun) runCommand(arguments json.RawMessage, call model.AssistantCall
 		TimeoutSeconds int64  `json:"timeout_seconds"`
 	}
 	if json.Unmarshal(arguments, &input) != nil || strings.TrimSpace(input.Command) == "" || len(input.Command) > commandMaximumBytes ||
-		!utf8.ValidString(input.Command) || strings.ContainsRune(input.Command, 0) || input.TimeoutSeconds < 0 || input.TimeoutSeconds > 600 {
+		!utf8.ValidString(input.Command) || strings.ContainsRune(input.Command, 0) {
 		return toolError("The arguments do not match the tool.")
 	}
 	requestedTimeout := input.TimeoutSeconds
 	if requestedTimeout == 0 {
 		requestedTimeout = 60
 	}
-	slot, err := r.service.transcripts.ReserveCommand(r.ctx, &store.AssistantCommandReservation{Access: r.key, CallID: call, TimeoutSeconds: requestedTimeout})
+	reservation := store.AssistantCommandReservation{Access: r.key, CallID: call, TimeoutSeconds: requestedTimeout}
+	if reservation.Validate() != nil {
+		return toolError("The arguments do not match the tool.")
+	}
+	slot, err := r.service.transcripts.ReserveCommand(r.ctx, &reservation)
 	var conflict *store.ErrConflict
 	if errors.As(err, &conflict) {
 		return toolError("No more commands may run in this attempt.")

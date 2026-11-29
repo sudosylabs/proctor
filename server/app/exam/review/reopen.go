@@ -11,7 +11,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
@@ -44,7 +43,8 @@ func (s *Service) ReopenExamIntegrityReview(
 	if !command.SubmissionID.IsValid() || !command.ReviewID.IsValid() || command.ExpectedReviewRevision < 1 {
 		return Result{}, apperror.Invalid("exam.integrity_review.invalid", "review")
 	}
-	if command.Reason == "" || utf8.RuneCountInString(command.Reason) > model.SubmissionReviewReopenReasonMaxRunes {
+	input := store.ExamIntegrityReviewReopen{Reason: command.Reason}
+	if input.Validate() != nil {
 		return Result{}, apperror.Invalid("exam.integrity_review.invalid", "reason")
 	}
 
@@ -88,17 +88,11 @@ func (s *Service) ReopenExamIntegrityReview(
 	}
 
 	at := model.TimeUTC(s.now())
-	stored, err := s.reviews.Reopen(ctx, &store.ExamIntegrityReviewReopen{
-		SubmissionID:     command.SubmissionID,
-		ReviewID:         command.ReviewID,
-		ActorUserID:      principal.UserID,
-		ManagerOverride:  override,
-		ExpectedRevision: command.ExpectedReviewRevision,
-		Reason:           command.Reason,
-		ChangedAt:        at,
-		AuditEventID:     auditID,
-		AuditAt:          at,
-	}, commandIdempotency)
+	input.SubmissionID, input.ReviewID, input.ActorUserID = command.SubmissionID, command.ReviewID, principal.UserID
+	input.ExpectedRevision = command.ExpectedReviewRevision
+	input.ManagerOverride, input.ChangedAt = override, at
+	input.AuditEventID, input.AuditAt = auditID, at
+	stored, err := s.reviews.Reopen(ctx, &input, commandIdempotency)
 	if err != nil {
 		return Result{}, s.failAudit(ctx, auditID, err)
 	}

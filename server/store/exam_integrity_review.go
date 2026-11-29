@@ -9,7 +9,9 @@ package store
 
 import (
 	"context"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -136,6 +138,12 @@ type ExamIntegrityReviewDecisionMutation struct {
 	AuditAt                time.Time
 }
 
+// Validate checks an unsaved decision independently of the stored review.
+func (v ExamIntegrityReviewDecisionMutation) Validate() error {
+	_, err := model.NewIntegrityReviewDecision(v.DecisionID, v.ReviewID, v.FlagID, v.Outcome, v.ActorUserID, v.PrivateRationale, v.ChangedAt)
+	return err
+}
+
 type ExamIntegrityReviewDraftMutation struct {
 	SubmissionID           model.SubmissionID
 	ReviewID               model.SubmissionReviewID
@@ -147,6 +155,15 @@ type ExamIntegrityReviewDraftMutation struct {
 	ChangedAt              time.Time
 	AuditEventID           model.AuditEventID
 	AuditAt                time.Time
+}
+
+// Validate checks the proposed draft without applying its stored revision fence.
+func (v ExamIntegrityReviewDraftMutation) Validate() error {
+	review, err := model.NewSubmissionReview(v.ReviewID, v.SubmissionID, v.ActorUserID, v.ChangedAt)
+	if err != nil {
+		return err
+	}
+	return review.UpdateDraft(1, v.ManagerNotes, v.StudentRemarksMarkdown, v.ChangedAt)
 }
 
 type ExamIntegrityReviewFinalize struct {
@@ -173,6 +190,14 @@ type ExamIntegrityReviewReopen struct {
 	ChangedAt        time.Time
 	AuditEventID     model.AuditEventID
 	AuditAt          time.Time
+}
+
+// Validate checks the normalized manager reason.
+func (v ExamIntegrityReviewReopen) Validate() error {
+	if strings.TrimSpace(v.Reason) != v.Reason || v.Reason == "" || utf8.RuneCountInString(v.Reason) > model.SubmissionReviewReopenReasonMaxRunes {
+		return NewErrInvalidInput("submission_review", "reason", nil)
+	}
+	return nil
 }
 
 type ExamIntegrityReviewRelease struct {

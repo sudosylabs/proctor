@@ -145,8 +145,8 @@ func (s *SQLExamAttemptWorkspaceStore) MarkObjectsReady(
 
 	ids := make([]model.AttemptWorkspaceObjectID, len(input.Objects))
 	for index, ready := range input.Objects {
-		if !ready.ContentVersion.IsValid() || ready.Content.Validate() != nil {
-			return store.NewErrInvalidInput("attempt_workspace_object", "ready", nil)
+		if err := ready.Validate(); err != nil {
+			return err
 		}
 		ids[index] = ready.ObjectID
 	}
@@ -189,15 +189,11 @@ func markAttemptWorkspaceObjectReady(
 	ready store.ExamAttemptWorkspaceReadyObject,
 	databaseNow time.Time,
 ) error {
-	var row attemptWorkspaceObjectRow
-	if err := tx.Get(
-		ctx,
-		&row,
-		attemptWorkspaceObjectSelect+` WHERE id = ? AND workspace_id = ? FOR UPDATE`,
-		ready.ObjectID.String(),
-		workspaceID.String(),
-	); err != nil {
-		return translateError("attempt_workspace_object", ready.ObjectID.String(), err)
+	row, readErr := getOne[attemptWorkspaceObjectRow](
+		ctx, tx, "attempt_workspace_object", ready.ObjectID.String(),
+		attemptWorkspaceObjectSelect+` WHERE id = ? AND workspace_id = ? FOR UPDATE`, ready.ObjectID.String(), workspaceID.String())
+	if readErr != nil {
+		return readErr
 	}
 
 	object, err := row.model()
@@ -373,14 +369,13 @@ func prepareAttemptWorkspaceBatch(
 	recursive := false
 	objects := make([]model.AttemptWorkspaceObjectID, 0, len(input.Mutations))
 	for index, mutation := range input.Mutations {
-		normalized, err := prepareAttemptWorkspaceMutation(mutation)
-		if err != nil {
+		if err := mutation.Validate(); err != nil {
 			return nil, &store.ErrAttemptWorkspaceBatchItem{Index: index, Err: err}
 		}
-		prepared.Mutations[index] = normalized
-		recursive = recursive || normalized.Recursive
-		if !normalized.ObjectID.IsZero() {
-			objects = append(objects, normalized.ObjectID)
+		prepared.Mutations[index] = mutation
+		recursive = recursive || mutation.Recursive
+		if !mutation.ObjectID.IsZero() {
+			objects = append(objects, mutation.ObjectID)
 		}
 	}
 
@@ -398,67 +393,6 @@ func prepareAttemptWorkspaceBatch(
 	}
 
 	return &prepared, nil
-}
-
-func prepareAttemptWorkspaceMutation(input store.ExamAttemptWorkspaceMutation) (store.ExamAttemptWorkspaceMutation, error) {
-	prepared := input
-	if !prepared.EntryID.IsValid() {
-		return prepared, store.NewErrInvalidInput("attempt_workspace", "mutation", nil)
-	}
-	if prepared.Recursive &&
-		(prepared.Operation != model.AttemptWorkspaceMutationDeleteEntry || !prepared.ExpectedContentVersion.IsZero()) {
-		return prepared, store.NewErrInvalidInput("attempt_workspace", "recursive_delete", nil)
-	}
-
-	normalize := func(value string) (string, bool) {
-		path, normalizeErr := model.NormalizeAttemptWorkspacePath(value)
-		return path, normalizeErr == nil && path == value
-	}
-	switch prepared.Operation {
-	case model.AttemptWorkspaceMutationCreateFile:
-		path, valid := normalize(prepared.DestinationPath)
-		if !valid || prepared.ExpectedPath != "" || !prepared.ExpectedContentVersion.IsZero() || !prepared.ObjectID.IsValid() {
-			return prepared, store.NewErrInvalidInput("attempt_workspace", "create_file", nil)
-		}
-
-		prepared.DestinationPath = path
-	case model.AttemptWorkspaceMutationCreateDirectory:
-		path, valid := normalize(prepared.DestinationPath)
-		if !valid || prepared.ExpectedPath != "" || !prepared.ExpectedContentVersion.IsZero() || !prepared.ObjectID.IsZero() {
-			return prepared, store.NewErrInvalidInput("attempt_workspace", "create_directory", nil)
-		}
-
-		prepared.DestinationPath = path
-	case model.AttemptWorkspaceMutationReplaceFile:
-		path, valid := normalize(prepared.ExpectedPath)
-		if !valid || prepared.DestinationPath != "" || !prepared.ExpectedContentVersion.IsValid() || !prepared.ObjectID.IsValid() {
-			return prepared, store.NewErrInvalidInput("attempt_workspace", "replace_file", nil)
-		}
-
-		prepared.ExpectedPath = path
-	case model.AttemptWorkspaceMutationMoveEntry:
-		oldPath, oldValid := normalize(prepared.ExpectedPath)
-		newPath, newValid := normalize(prepared.DestinationPath)
-		if !oldValid || !newValid || oldPath == newPath || !prepared.ExpectedContentVersion.IsZero() || !prepared.ObjectID.IsZero() {
-			return prepared, store.NewErrInvalidInput("attempt_workspace", "move_entry", nil)
-		}
-
-		prepared.ExpectedPath, prepared.DestinationPath = oldPath, newPath
-	case model.AttemptWorkspaceMutationDeleteEntry:
-		path, valid := normalize(prepared.ExpectedPath)
-		if !valid ||
-			prepared.DestinationPath != "" ||
-			!prepared.ObjectID.IsZero() ||
-			(!prepared.ExpectedContentVersion.IsZero() && !prepared.ExpectedContentVersion.IsValid()) {
-			return prepared, store.NewErrInvalidInput("attempt_workspace", "delete_entry", nil)
-		}
-
-		prepared.ExpectedPath = path
-	default:
-		return prepared, store.NewErrInvalidInput("attempt_workspace", "operation", nil)
-	}
-
-	return prepared, nil
 }
 
 func (s *SQLExamAttemptWorkspaceStore) applyAttemptWorkspaceBatch(

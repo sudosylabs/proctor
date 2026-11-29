@@ -187,10 +187,11 @@ func (s *Service) TakeScreenClip(
 	if err != nil {
 		return store.ExamAttemptScreenClipView{}, err
 	}
-	if !clipID.IsValid() {
+	input := store.ExamAttemptScreenClipDelivery{Access: selector, ClipID: clipID}
+	if input.Validate() != nil {
 		return store.ExamAttemptScreenClipView{}, apperror.Invalid("exam.attempt.invalid", "screen_clip_id")
 	}
-	clip, err := s.screenClips.DeliverScreenClip(ctx, &store.ExamAttemptScreenClipDelivery{Access: selector, ClipID: clipID})
+	clip, err := s.screenClips.DeliverScreenClip(ctx, &input)
 	if err != nil {
 		return store.ExamAttemptScreenClipView{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}

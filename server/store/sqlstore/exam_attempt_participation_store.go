@@ -308,13 +308,13 @@ func (s *SQLExamAttemptParticipationStore) ListExpiredParticipations(ctx context
 		return nil, store.NewErrInvalidInput("attempt_participation", "expiry_limit", limit)
 	}
 
-	var rows []participationExpiryDueRow
-	if err := s.GetMaster().Select(ctx, &rows, participationExpiryDueSelect+`
+	rows, readErr := list[participationExpiryDueRow](ctx, s.GetMaster(), "exam_attempt_participation", "", participationExpiryDueSelect+`
 		WHERE p.state = 'active'
 			AND p.lease_expires_at <= statement_timestamp()
 		ORDER BY p.lease_expires_at, p.id
-		LIMIT ?`, limit); err != nil {
-		return nil, fmt.Errorf("list expired Attempt Participations: %w", err)
+		LIMIT ?`, limit)
+	if readErr != nil {
+		return nil, fmt.Errorf("list expired Attempt Participations: %w", readErr)
 	}
 
 	result := make([]store.ExamAttemptParticipationExpiryDue, 0, len(rows))

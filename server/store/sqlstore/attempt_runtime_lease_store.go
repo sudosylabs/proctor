@@ -105,8 +105,7 @@ func (s SQLAttemptRuntimeLeaseStore) ClaimAvailable(
 	if claim == nil || !validLeaseClaim(claim.NodeID, claim.Lifetime) || claim.Limit < 1 || claim.Limit > 1000 {
 		return nil, store.NewErrInvalidInput("attempt_runtime_lease", "claim", nil)
 	}
-	var rows []attemptRuntimeLeaseRow
-	if err := s.GetMaster().Select(ctx, &rows, `
+	rows, readErr := list[attemptRuntimeLeaseRow](ctx, s.GetMaster(), "attempt_runtime_lease", "", `
 		WITH now AS (SELECT clock_timestamp() AS at),
 		wanted AS (
 			SELECT environment.exam_attempt_id FROM exam_attempt_environments environment, now
@@ -117,9 +116,9 @@ func (s SQLAttemptRuntimeLeaseStore) ClaimAvailable(
 				)
 			ORDER BY environment.created_at, environment.exam_attempt_id
 			LIMIT ?
-		)`+claimAttemptRuntimeLeasesQuery,
-		claim.Limit, claim.NodeID, claim.Lifetime.Milliseconds()); err != nil {
-		return nil, fmt.Errorf("claim available attempt runtime leases: %w", err)
+		)`+claimAttemptRuntimeLeasesQuery, claim.Limit, claim.NodeID, claim.Lifetime.Milliseconds())
+	if readErr != nil {
+		return nil, fmt.Errorf("claim available attempt runtime leases: %w", readErr)
 	}
 	leases := make([]store.AttemptRuntimeLease, 0, len(rows))
 	for _, row := range rows {

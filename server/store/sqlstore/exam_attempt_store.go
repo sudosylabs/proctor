@@ -157,13 +157,6 @@ func (s *SQLExamAttemptViewStore) List(
 	if len(options.States) != 0 {
 		states := make([]string, len(options.States))
 		for i, state := range options.States {
-			if state != model.ExamAttemptReady &&
-				state != model.ExamAttemptActive &&
-				state != model.ExamAttemptSuspended &&
-				state != model.ExamAttemptSubmitted {
-				return nil, store.NewErrInvalidInput("exam_attempt", "states", nil)
-			}
-
 			states[i] = string(state)
 		}
 
@@ -585,7 +578,7 @@ func listCandidateWorkspaceSnapshot(
 		cursor = &keysetCursor{afterPath, options.AfterEntryID.String()}
 	}
 	order := keysetOrder{first: "e.path", second: "e.id"}
-	query, args := order.appendPage(candidateWorkspaceEntrySelect, []any{attemptID}, cursor, options.Limit+1)
+	query, args := order.appendPage(candidateWorkspaceEntrySelect, []any{attemptID}, cursor, lookaheadLimit(options.Limit))
 	rows, err := list[candidateWorkspaceEntryRow](ctx, tx, "attempt_workspace", attemptID, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list candidate Attempt Workspace: %w", err)
@@ -663,7 +656,7 @@ func (s *SQLExamAttemptViewStore) ResolveCandidateResource(
 		return nil, store.NewErrInvalidInput("exam_resource", "id", nil)
 	}
 
-	var row struct {
+	row, err := getOne[struct {
 		ResourceID     string `db:"resource_id"`
 		DisplayName    string `db:"display_name"`
 		Description    string `db:"description"`
@@ -673,15 +666,14 @@ func (s *SQLExamAttemptViewStore) ResolveCandidateResource(
 		RenditionID    string `db:"rendition_id"`
 		Position       int    `db:"position"`
 		SizeBytes      int64  `db:"size_bytes"`
-	}
-	err = s.GetMaster().Get(ctx, &row, `SELECT resource_id, display_name,
+	}](ctx, s.GetMaster(), "exam_resource", resourceID.String(), `SELECT resource_id, display_name,
 			description_markdown AS description, position, media_type, size_bytes, sha256,
 			file_revision_id, rendition_id
 		FROM exam_revision_resources
 		WHERE exam_revision_id = ?
 			AND resource_id = ?`, guard.RevisionID, resourceID.String())
 	if err != nil {
-		return nil, translateError("exam_resource", resourceID.String(), err)
+		return nil, err
 	}
 
 	fileRevisionID, err := model.ParseFileRevisionID(row.FileRevisionID)

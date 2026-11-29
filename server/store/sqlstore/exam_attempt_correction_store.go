@@ -481,8 +481,7 @@ func listCandidateLiveCorrections(
 	attemptID model.ExamAttemptID,
 	currentRevisionID model.ExamRevisionID,
 ) ([]model.CandidateLiveCorrection, []model.CandidateCapability, error) {
-	var rows []candidateLiveCorrectionRow
-	if err := executor.Select(ctx, &rows, `SELECT correction.id AS revision_id,
+	rows, err := list[candidateLiveCorrectionRow](ctx, executor, "exam_live_correction", attemptID.String(), `SELECT correction.id AS revision_id,
 			correction.number AS revision_number, correction.published_at AS effective_at,
 			correction.candidate_correction_summary, correction.candidate_correction_changed_areas,
 			correction.candidate_correction_affected_capabilities,
@@ -504,7 +503,8 @@ func listCandidateLiveCorrections(
 			AND correction.number > admission.number
 			AND correction.number <= current_revision.number
 		ORDER BY correction.number
-		LIMIT ?`, currentRevisionID.String(), attemptID.String(), model.ExamSittingMaximumLiveCorrections+1); err != nil {
+		LIMIT ?`, currentRevisionID.String(), attemptID.String(), model.ExamSittingMaximumLiveCorrections+1)
+	if err != nil {
 		return nil, nil, err
 	}
 

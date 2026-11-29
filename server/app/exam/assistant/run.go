@@ -94,7 +94,7 @@ func (r *turnRun) abandon() {
 	r.cancel(nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, _ = r.service.transcripts.AppendTurn(ctx, &store.AssistantTurnAppend{Access: r.key, Gap: true, Turn: model.AssistantTurn{
+	_, _ = r.service.appendTurn(ctx, &store.AssistantTurnAppend{Access: r.key, Gap: true, Turn: model.AssistantTurn{
 		ConversationID: r.conversation, TurnID: r.key.TurnID, Role: "assistant", Model: r.recipe.Model, Final: true,
 		StopReason: "canceled"}})
 }
@@ -398,7 +398,7 @@ func (r *turnRun) publishDelta(text string) {
 		if r.publicationErr != nil {
 			return
 		}
-		_, appendErr := r.service.transcripts.AppendTurn(r.ctx, &store.AssistantTurnAppend{Access: r.key,
+		_, appendErr := r.service.appendTurn(r.ctx, &store.AssistantTurnAppend{Access: r.key,
 			Turn: model.AssistantTurn{ConversationID: r.conversation, TurnID: r.key.TurnID, Role: "assistant", Model: r.recipe.Model, Text: chunk}})
 		if appendErr != nil {
 			r.publicationErr = appendErr
@@ -441,7 +441,7 @@ func (r *turnRun) finish(end turnEnd) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	record, err := s.transcripts.AppendTurn(ctx, &store.AssistantTurnAppend{Access: r.key, Gap: end.failure != nil ||
+	record, err := s.appendTurn(ctx, &store.AssistantTurnAppend{Access: r.key, Gap: end.failure != nil ||
 		end.reason == "access_lost", Turn: model.AssistantTurn{ConversationID: r.conversation, TurnID: r.key.TurnID,
 		Role: "assistant", Model: r.recipe.Model, Final: true, StopReason: end.reason}})
 	if err != nil {
@@ -453,6 +453,13 @@ func (r *turnRun) finish(end turnEnd) {
 		s.publish(ctx, "assistant_unavailable", event, eventErr)
 	}
 	s.publishEnded(ctx, r.target, end.reason, record.Turn.Usage)
+}
+
+func (s *Service) appendTurn(ctx context.Context, input *store.AssistantTurnAppend) (*model.AssistantRecord, error) {
+	if err := input.Validate(); err != nil {
+		return nil, err
+	}
+	return s.transcripts.AppendTurn(ctx, input)
 }
 
 func (s *Service) publishEnded(ctx context.Context, target realtime.AssistantTarget, reason string, usage model.AssistantUsage) {

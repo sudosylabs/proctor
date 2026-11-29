@@ -375,22 +375,17 @@ func lockCandidateAttemptMembership(
 func lockCandidateDeliveryOwner(
 	ctx context.Context, tx *sqlxTxWrapper, a store.CandidateAttemptProof, resource, resourceID string,
 ) error {
-	var attemptID string
-	if err := tx.Get(
-		ctx,
-		&attemptID,
-		`SELECT sit.id
+	_, readErr := getOne[string](ctx, tx, resource, resourceID, `SELECT sit.id
 		FROM exam_sittings sit
 		JOIN exam_attempts a ON a.exam_sitting_id = sit.id
 		WHERE a.id = ?
 			AND a.candidate_user_id = ?
-		FOR UPDATE OF sit`,
-		a.AttemptID.String(),
-		a.CandidateUserID.String(),
-	); err != nil {
-		return translateError(resource, resourceID, err)
+		FOR UPDATE OF sit`, a.AttemptID.String(), a.CandidateUserID.String())
+	if readErr != nil {
+		return readErr
 	}
 
+	var attemptID string
 	if err := tx.Get(ctx, &attemptID, `SELECT id
 		FROM exam_attempts
 		WHERE id = ?
@@ -398,11 +393,7 @@ func lockCandidateDeliveryOwner(
 		return err
 	}
 
-	var sessionID string
-	if err := tx.Get(
-		ctx,
-		&sessionID,
-		`SELECT se.id
+	_, readErr = getOne[string](ctx, tx, resource, resourceID, `SELECT se.id
 		FROM sessions se
 		JOIN users u ON u.id = se.user_id`+candidateAttemptDesktopJoin+`
 		WHERE se.id = ?
@@ -413,11 +404,9 @@ func lockCandidateDeliveryOwner(
 			AND se.idle_expires_at > clock_timestamp()
 			AND u.archived_at IS NULL
 			AND u.disabled_at IS NULL
-		FOR SHARE OF se, u, dr`,
-		a.DesktopRegistrationID.String(), a.DPoPKeyThumbprint, a.DPoPKeyThumbprint,
-		a.SessionID.String(), a.CandidateUserID.String(),
-	); err != nil {
-		return translateError(resource, resourceID, err)
+		FOR SHARE OF se, u, dr`, a.DesktopRegistrationID.String(), a.DPoPKeyThumbprint, a.DPoPKeyThumbprint, a.SessionID.String(), a.CandidateUserID.String())
+	if readErr != nil {
+		return readErr
 	}
 
 	return nil

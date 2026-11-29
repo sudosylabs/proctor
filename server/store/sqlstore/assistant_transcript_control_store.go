@@ -61,6 +61,9 @@ func (s *SQLAssistantTranscriptStore) ReserveCommand(ctx context.Context,
 	if input == nil {
 		return nil, store.NewErrInvalidInput("assistant_command", "reservation", nil)
 	}
+	if input.TimeoutSeconds < 1 {
+		return nil, store.NewErrInvalidInput("assistant_command", "request", nil)
+	}
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "reserve assistant command", func(ctx context.Context,
 		tx *sqlxTxWrapper) (*store.AssistantCommandSlot, error) {
 		run, _, err := lockAssistantRun(ctx, tx, input.Access, true)
@@ -73,9 +76,6 @@ func (s *SQLAssistantTranscriptStore) ReserveCommand(ctx context.Context,
 		}
 		if !recipe.Execution {
 			return nil, store.NewErrConflict("assistant_command", "assistant_tool_unavailable", nil)
-		}
-		if !input.CallID.IsValid() || input.TimeoutSeconds < 1 || input.TimeoutSeconds > 600 {
-			return nil, store.NewErrInvalidInput("assistant_command", "request", nil)
 		}
 		if recipe.Policy.Level != model.AssistantLevelPair && recipe.Policy.Level != model.AssistantLevelAgent {
 			return nil, store.NewErrConflict("assistant_command", "assistant_tool_unavailable", nil)
@@ -124,10 +124,12 @@ func (s *SQLAssistantTranscriptStore) ReserveCommand(ctx context.Context,
 // call and, when required, a timely candidate approval.
 func readAssistantExecutionRequest(ctx context.Context, tx *sqlxTxWrapper, id model.ExamAttemptID, run assistantRunRow,
 	callID model.AssistantCallID, tool string, mode model.AssistantApprovalMode) (*model.AssistantCall, error) {
-	var raw []byte
-	if err := tx.Get(ctx, &raw, `SELECT canonical FROM exam_attempt_assistant_calls WHERE exam_attempt_id=? AND turn_id=? AND call_id=?
-	AND phase='requested'`, id.String(), run.TurnID, callID.String()); err != nil {
-		return nil, translateError("assistant_call", callID.String(), err)
+	raw, readErr := getOne[[]byte](
+		ctx, tx, "assistant_call", callID.String(),
+		`SELECT canonical FROM exam_attempt_assistant_calls WHERE exam_attempt_id=? AND turn_id=? AND call_id=?
+	AND phase='requested'`, id.String(), run.TurnID, callID.String())
+	if readErr != nil {
+		return nil, readErr
 	}
 	request, err := model.DecodeAssistantRecord(raw)
 	if err != nil {

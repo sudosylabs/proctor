@@ -37,22 +37,22 @@ func (s *SQLExamIntegrityReviewStore) ResolveLiveEvidence(
 	if !attemptID.IsValid() {
 		return nil, store.NewErrInvalidInput("exam_attempt", "id", nil)
 	}
-	var row struct {
+	row, readErr := getOne[struct {
 		ExamID    string    `db:"exam_id"`
 		SittingID string    `db:"exam_sitting_id"`
 		Candidate string    `db:"candidate_user_id"`
 		Submitted bool      `db:"submitted"`
 		Retired   bool      `db:"retired"`
 		AsOf      time.Time `db:"as_of"`
-	}
-	if err := s.GetMaster().Get(ctx, &row, `SELECT a.exam_id, a.exam_sitting_id, a.candidate_user_id,
+	}](ctx, s.GetMaster(), "exam_attempt", attemptID.String(), `SELECT a.exam_id, a.exam_sitting_id, a.candidate_user_id,
 			EXISTS (SELECT 1 FROM exam_submissions sub WHERE sub.exam_attempt_id = a.id AND sub.sealed) AS submitted,
 			EXISTS (SELECT 1 FROM exam_submissions sub WHERE sub.exam_attempt_id = a.id
 				AND sub.integrity_retired_at IS NOT NULL) AS retired,
 			statement_timestamp() AS as_of
 		FROM exam_attempts a
-		WHERE a.id = ?`, attemptID.String()); err != nil {
-		return nil, translateError("exam_attempt", attemptID.String(), err)
+		WHERE a.id = ?`, attemptID.String())
+	if readErr != nil {
+		return nil, readErr
 	}
 	examID, err := model.ParseExamID(row.ExamID)
 	if err != nil {
@@ -137,18 +137,18 @@ func (s *SQLExamIntegrityReviewStore) ListLiveTimeline(
 			) entry
 			WHERE NOT ` + liveEvidenceRetiredSQL + window
 		args := append([]any{attempt, attempt, attempt, attempt}, windowArgs...)
+		order := keysetOrder{first: "entry.at", second: "entry.kind", third: "entry.id"}
+		var cursor *keysetCursor
 		if after := options.After; after != nil {
-			query += ` AND (entry.at, entry.kind, entry.id) > (?, ?, ?)`
-			args = append(args, model.TimeUTC(after.At), string(after.Kind), after.ID)
+			cursor = &keysetCursor{model.TimeUTC(after.At), string(after.Kind), after.ID}
 		}
-		query += ` ORDER BY entry.at, entry.kind, entry.id LIMIT ?`
-		args = append(args, options.Limit+1)
-		var entries []liveTimelineRow
-		if err := tx.Select(ctx, &entries, query, args...); err != nil {
+		query, args = order.appendPage(query, args, cursor, lookaheadLimit(options.Limit))
+		entries, err := list[liveTimelineRow](ctx, tx, "integrity_timeline", attempt, query, args...)
+		if err != nil {
 			return nil, fmt.Errorf("list live Attempt timeline: %w", err)
 		}
-		page := &store.LiveTimelinePage{HasMore: len(entries) > options.Limit, Items: []store.LiveTimelineItem{}}
-		entries = entries[:min(len(entries), options.Limit)]
+		entries, more := trimLookahead(entries, options.Limit)
+		page := &store.LiveTimelinePage{HasMore: more, Items: []store.LiveTimelineItem{}}
 
 		ids := map[store.LiveTimelineKind][]string{}
 		for _, entry := range entries {

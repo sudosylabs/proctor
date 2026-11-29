@@ -68,16 +68,18 @@ func (s SQLAttemptEnvironmentStore) ListPreviewUsage(ctx context.Context, submis
 		return nil, store.NewErrInvalidInput("preview_usage", "submission_id", nil)
 	}
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "read preview usage", func(ctx context.Context, tx *sqlxTxWrapper) ([]model.PreviewUsage, error) {
-		var id string
 		// Retirement locks the Submission before deleting its usage rows.
-		if err := tx.Get(ctx, &id, `SELECT id FROM exam_submissions
+		id, err := getOne[string](ctx, tx, "submission", submissionID.String(), `SELECT id FROM exam_submissions
 			WHERE id = ? AND sealed AND work_retired_at IS NULL AND integrity_retired_at IS NULL
-			FOR SHARE`, submissionID.String()); err != nil {
-			return nil, translateError("submission", submissionID.String(), err)
+			FOR SHARE`, submissionID.String())
+		if err != nil {
+			return nil, err
 		}
-		var rows []previewUsageRow
-		if err := tx.Select(ctx, &rows, `SELECT port, connections, bytes_in, bytes_out, first_used_at, last_used_at
-			FROM exam_attempt_preview_usage WHERE submission_id = ? ORDER BY port`, id); err != nil {
+		rows, err := list[previewUsageRow](
+			ctx, tx, "preview_usage", submissionID.String(),
+			`SELECT port, connections, bytes_in, bytes_out, first_used_at, last_used_at
+			FROM exam_attempt_preview_usage WHERE submission_id = ? ORDER BY port`, id)
+		if err != nil {
 			return nil, fmt.Errorf("list preview usage: %w", err)
 		}
 		result := make([]model.PreviewUsage, len(rows))

@@ -102,10 +102,11 @@ func listSubmissions(
 	}
 
 	nameOrder := `LOWER(CASE WHEN listed.display_name <> '' THEN listed.display_name ELSE listed.username END)`
-	order := ` ORDER BY listed.submitted_at, listed.submission_id`
+	order := keysetOrder{first: "listed.submitted_at", second: "listed.submission_id"}
 	if options.Sort == store.SubmissionListByName {
-		order = ` ORDER BY ` + nameOrder + `, listed.submission_id`
+		order.first = nameOrder
 	}
+	var cursor *keysetCursor
 	if after := options.After; after != nil {
 		if options.Sort == store.SubmissionListByName {
 			query += ` AND (` + nameOrder + `, listed.submission_id) > (
@@ -115,15 +116,13 @@ func listSubmissions(
 			)`
 			args = append(args, after.SubmissionID.String())
 		} else {
-			query += ` AND (listed.submitted_at, listed.submission_id) > (?, ?)`
-			args = append(args, model.TimeUTC(after.SubmittedAt), after.SubmissionID.String())
+			cursor = &keysetCursor{model.TimeUTC(after.SubmittedAt), after.SubmissionID.String()}
 		}
 	}
-	query += order + ` LIMIT ?`
-	args = append(args, options.Limit)
+	query, args = order.appendPage(query, args, cursor, options.Limit)
 
-	var rows []submissionListRow
-	if err := reader.Select(ctx, &rows, query, args...); err != nil {
+	rows, err := list[submissionListRow](ctx, reader, "submission", "", query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list Submissions: %w", err)
 	}
 	// An absent or newly hidden anchor is not the end of the list.

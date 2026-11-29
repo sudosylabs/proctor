@@ -10,6 +10,8 @@ package store
 import (
 	"context"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -45,6 +47,20 @@ type AssistantMessageStart struct {
 	AuditEventID   model.AuditEventID
 	AuditAt        time.Time
 }
+
+// Validate checks candidate text before resolving the live attempt.
+func (v AssistantMessageStart) Validate() error {
+	if v.Text == "" || len(v.Text) > model.AssistantCandidateMessageMaximumBytes || !utf8.ValidString(v.Text) {
+		return NewErrInvalidInput("assistant_message", "text", nil)
+	}
+	for _, r := range v.Text {
+		if r != '\n' && r != '\r' && r != '\t' && unicode.IsControl(r) {
+			return NewErrInvalidInput("assistant_message", "text", nil)
+		}
+	}
+	return nil
+}
+
 type AssistantRunStart struct {
 	RemainingInputTokens  int64
 	RemainingOutputTokens int64
@@ -84,6 +100,14 @@ type AssistantCommandReservation struct {
 	Access         AssistantRunAccess
 }
 
+// Validate checks the caller-supplied timeout and call ID.
+func (v AssistantCommandReservation) Validate() error {
+	if !v.CallID.IsValid() || v.TimeoutSeconds < 1 || v.TimeoutSeconds > 600 {
+		return NewErrInvalidInput("assistant_command", "request", nil)
+	}
+	return nil
+}
+
 // AssistantCommandSlot names the process tag a reserved command runs under.
 // The sequence is per attempt and never reused.
 type AssistantCommandSlot struct {
@@ -95,6 +119,14 @@ type AssistantSessionReservation struct {
 	Access         AssistantRunAccess
 	CallID         model.AssistantCallID
 	TimeoutSeconds int64
+}
+
+// Validate checks the caller-supplied timeout and call ID.
+func (v AssistantSessionReservation) Validate() error {
+	if !v.CallID.IsValid() || v.TimeoutSeconds < 1 || v.TimeoutSeconds > 600 {
+		return NewErrInvalidInput("assistant_session", "reservation", nil)
+	}
+	return nil
 }
 
 type AssistantSessionSlot struct {
@@ -150,6 +182,15 @@ type AssistantTurnAppend struct {
 	Turn   model.AssistantTurn
 	Gap    bool
 }
+
+// Validate checks the proposed assistant record.
+func (v AssistantTurnAppend) Validate() error {
+	if v.Turn.Role != "assistant" || !v.Turn.Valid() {
+		return NewErrInvalidInput("assistant_turn", "append", nil)
+	}
+	return nil
+}
+
 type AssistantCallAppend struct {
 	Access AssistantRunAccess
 	Call   model.AssistantCall

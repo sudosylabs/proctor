@@ -13,9 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -83,9 +81,12 @@ func (s *SQLExamIntegrityReviewStore) Resolve(
 		return nil, store.NewErrInvalidInput("submission_review", "submission_id", nil)
 	}
 
-	var row examIntegrityReviewAuthorizationRow
-	if err := s.GetMaster().Get(ctx, &row, examIntegrityReviewAuthorizationSelect, submissionID.String()); err != nil {
-		return nil, translateError("submission", submissionID.String(), err)
+	row, readErr := getOne[examIntegrityReviewAuthorizationRow](
+		ctx,
+		s.GetMaster(),
+		"submission", submissionID.String(), examIntegrityReviewAuthorizationSelect, submissionID.String())
+	if readErr != nil {
+		return nil, readErr
 	}
 
 	return row.value()
@@ -225,10 +226,13 @@ func (s *SQLExamIntegrityReviewStore) Get(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*store.ExamSubmissionReviewSnapshot, error) {
-		var authorizationRow examIntegrityReviewAuthorizationRow
-		if err := tx.Get(ctx, &authorizationRow, examIntegrityReviewAuthorizationSelect+` FOR SHARE OF sub,
-				a`, submissionID.String()); err != nil {
-			return nil, translateError("submission", submissionID.String(), err)
+		authorizationRow, readErr := getOne[examIntegrityReviewAuthorizationRow](
+			ctx,
+			tx,
+			"submission", submissionID.String(), examIntegrityReviewAuthorizationSelect+` FOR SHARE OF sub,
+				a`, submissionID.String())
+		if readErr != nil {
+			return nil, readErr
 		}
 
 		authorization, err := authorizationRow.value()
@@ -236,12 +240,12 @@ func (s *SQLExamIntegrityReviewStore) Get(
 			return nil, err
 		}
 
-		var submissionRow examSubmissionHeaderRow
-		if err = tx.Get(ctx, &submissionRow, examSubmissionHeaderSelect+` WHERE id = ?
+		submissionRow, err := getOne[examSubmissionHeaderRow](ctx, tx, "submission", submissionID.String(), examSubmissionHeaderSelect+` WHERE id = ?
 				AND sealed = true
 				AND work_retired_at IS NULL
-				AND integrity_retired_at IS NULL`, submissionID.String()); err != nil {
-			return nil, translateError("submission", submissionID.String(), err)
+				AND integrity_retired_at IS NULL`, submissionID.String())
+		if err != nil {
+			return nil, err
 		}
 
 		submission, err := submissionRow.model()
@@ -307,9 +311,12 @@ func (s *SQLExamIntegrityReviewStore) Get(
 			return nil, fmt.Errorf("read latest Integrity Review reopening: %w", err)
 		}
 
-		var rows []examIntegrityReviewDecisionRow
-		if err = tx.Select(ctx, &rows, examIntegrityReviewDecisionSelect+` WHERE submission_review_id = ?
-			ORDER BY integrity_flag_id`, reviewRow.ID); err != nil {
+		rows, err := list[examIntegrityReviewDecisionRow](
+			ctx,
+			tx,
+			"integrity_decision", reviewRow.ID, examIntegrityReviewDecisionSelect+` WHERE submission_review_id = ?
+			ORDER BY integrity_flag_id`, reviewRow.ID)
+		if err != nil {
 			return nil, fmt.Errorf("list Integrity Review decisions: %w", err)
 		}
 
@@ -632,24 +639,19 @@ func (s *SQLExamIntegrityReviewStore) ListDiscrepancies(ctx context.Context,
 					AND sub.integrity_retired_at IS NULL
 			)`
 	args := []any{options.SubmissionID.String()}
+	order := keysetOrder{first: "id"}
+	var cursor *keysetCursor
 	if !options.AfterDiscrepancyID.IsZero() {
-		query += ` AND id > ?`
-		args = append(args, options.AfterDiscrepancyID.String())
+		cursor = &keysetCursor{options.AfterDiscrepancyID.String()}
 	}
-
-	query += ` ORDER BY id LIMIT ?`
-	args = append(args, options.Limit+1)
-	var rows []integrityDiscrepancyRow
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
+	query, args = order.appendPage(query, args, cursor, lookaheadLimit(options.Limit))
+	rows, err := list[integrityDiscrepancyRow](ctx, s.GetMaster(), "exam_integrity_review", "", query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list Integrity Discrepancies: %w", err)
 	}
 
-	page := &store.ExamIntegrityDiscrepancyPage{HasMore: len(rows) > options.Limit}
-	if page.HasMore {
-		rows = rows[:options.Limit]
-	}
-
-	page.Items = make([]model.IntegrityDiscrepancy, 0, len(rows))
+	rows, more := trimLookahead(rows, options.Limit)
+	page := &store.ExamIntegrityDiscrepancyPage{HasMore: more, Items: make([]model.IntegrityDiscrepancy, 0, len(rows))}
 	for _, row := range rows {
 		value, err := row.value()
 		if err != nil {
@@ -903,10 +905,6 @@ func (s *SQLExamIntegrityReviewStore) Reopen(
 	if err := validateReviewFinalizeInput(probe, command, store.ExamIntegrityReviewReopenOperation); err != nil {
 		return nil, err
 	}
-	if reason := strings.TrimSpace(input.Reason); reason != input.Reason || reason == "" ||
-		utf8.RuneCountInString(reason) > model.SubmissionReviewReopenReasonMaxRunes {
-		return nil, store.NewErrInvalidInput("submission_review", "reason", nil)
-	}
 
 	return s.runReviewMutation(
 		ctx,
@@ -1117,19 +1115,6 @@ func validateReviewDecisionInput(input *store.ExamIntegrityReviewDecisionMutatio
 		return store.NewErrInvalidInput("submission_review", "decision", nil)
 	}
 
-	_, err := model.NewIntegrityReviewDecision(
-		input.DecisionID,
-		input.ReviewID,
-		input.FlagID,
-		input.Outcome,
-		input.ActorUserID,
-		input.PrivateRationale,
-		input.ChangedAt,
-	)
-	if err != nil {
-		return store.NewErrInvalidInput("submission_review", "decision", nil).Wrap(err)
-	}
-
 	return nil
 }
 
@@ -1147,11 +1132,7 @@ func validateReviewDraftInput(input *store.ExamIntegrityReviewDraftMutation, com
 		return store.NewErrInvalidInput("submission_review", "draft", nil)
 	}
 
-	review, err := model.NewSubmissionReview(input.ReviewID, input.SubmissionID, input.ActorUserID, input.ChangedAt)
-	if err != nil {
-		return store.NewErrInvalidInput("submission_review", "draft", nil).Wrap(err)
-	}
-	if err = review.UpdateDraft(1, input.ManagerNotes, input.StudentRemarksMarkdown, input.ChangedAt); err != nil {
+	if _, err := model.NewSubmissionReview(input.ReviewID, input.SubmissionID, input.ActorUserID, input.ChangedAt); err != nil {
 		return store.NewErrInvalidInput("submission_review", "draft", nil).Wrap(err)
 	}
 
@@ -1185,13 +1166,13 @@ func lockReviewScope(
 	// Submission identity is immutable. Resolve its owning exam without taking
 	// a lower-aggregate lock, then preserve the installation lock order by
 	// authorizing/locking the exam before locking submission and attempt.
-	var examIDString string
-	if err := tx.Get(ctx, &examIDString, `SELECT a.exam_id
+	examIDString, readErr := getOne[string](ctx, tx, "submission", submissionID.String(), `SELECT a.exam_id
 		FROM exam_submissions sub
 		JOIN exam_attempts a ON a.id = sub.exam_attempt_id
 		WHERE sub.id = ?
-			AND sub.sealed = true`, submissionID.String()); err != nil {
-		return nil, translateError("submission", submissionID.String(), err)
+			AND sub.sealed = true`, submissionID.String())
+	if readErr != nil {
+		return nil, readErr
 	}
 
 	examID, err := model.ParseExamID(examIDString)
@@ -1212,9 +1193,12 @@ func lockReviewScope(
 		return nil, translateError("submission", submissionID.String(), err)
 	}
 
-	var row examIntegrityReviewAuthorizationRow
-	if getErr := tx.Get(ctx, &row, examIntegrityReviewAuthorizationSelect+` FOR UPDATE OF sub, a`, submissionID.String()); getErr != nil {
-		return nil, translateError("submission", submissionID.String(), getErr)
+	row, readErr := getOne[examIntegrityReviewAuthorizationRow](
+		ctx,
+		tx,
+		"submission", submissionID.String(), examIntegrityReviewAuthorizationSelect+` FOR UPDATE OF sub, a`, submissionID.String())
+	if readErr != nil {
+		return nil, readErr
 	}
 
 	auth, err := row.value()
@@ -1229,10 +1213,10 @@ func lockReviewScope(
 }
 
 func loadReviewForMutation(ctx context.Context, tx *sqlxTxWrapper, submissionID model.SubmissionID) (*model.SubmissionReview, error) {
-	var row examSubmissionReviewRow
-	if err := tx.Get(ctx, &row, examSubmissionReviewSelect+` WHERE submission_id = ?
-		FOR UPDATE`, submissionID.String()); err != nil {
-		return nil, translateError("submission_review", submissionID.String(), err)
+	row, readErr := getOne[examSubmissionReviewRow](ctx, tx, "submission_review", submissionID.String(), examSubmissionReviewSelect+` WHERE submission_id = ?
+		FOR UPDATE`, submissionID.String())
+	if readErr != nil {
+		return nil, readErr
 	}
 
 	return row.value()
@@ -1708,7 +1692,7 @@ func (s *SQLExamIntegrityReviewStore) GetReleasedStudentResult(
 		return nil, store.NewErrInvalidInput("student_result", "identity", nil)
 	}
 
-	var row struct {
+	row, err := getOne[struct {
 		ReviewID        string    `db:"review_id"`
 		SubmissionID    string    `db:"submission_id"`
 		ReceiptCode     string    `db:"receipt_code"`
@@ -1716,8 +1700,7 @@ func (s *SQLExamIntegrityReviewStore) GetReleasedStudentResult(
 		CandidateUserID string    `db:"candidate_user_id"`
 		StudentRemarks  string    `db:"student_remarks"`
 		ReleasedAt      time.Time `db:"released_at"`
-	}
-	if err := s.GetMaster().Get(ctx, &row, `SELECT r.id AS review_id, r.submission_id, sub.receipt_code,
+	}](ctx, s.GetMaster(), "student_result", attemptID.String(), `SELECT r.id AS review_id, r.submission_id, sub.receipt_code,
 			a.id AS attempt_id, a.candidate_user_id, r.student_remarks_markdown AS student_remarks,
 			r.released_at
 		FROM submission_reviews r
@@ -1727,8 +1710,9 @@ func (s *SQLExamIntegrityReviewStore) GetReleasedStudentResult(
 			AND a.candidate_user_id = ?
 			AND sub.integrity_retired_at IS NULL
 			AND r.state = 'finalized'
-			AND r.release_state = 'released'`, attemptID.String(), candidateID.String()); err != nil {
-		return nil, translateError("student_result", attemptID.String(), err)
+			AND r.release_state = 'released'`, attemptID.String(), candidateID.String())
+	if err != nil {
+		return nil, err
 	}
 
 	reviewID, err := model.ParseSubmissionReviewID(row.ReviewID)

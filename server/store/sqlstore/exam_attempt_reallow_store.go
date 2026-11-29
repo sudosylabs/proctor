@@ -300,9 +300,6 @@ func examAttemptReallowDomain(
 	if err = suspension.Validate(); err != nil {
 		return nil, nil, invalidPersistedState("attempt_suspension", "value", err)
 	}
-	if !model.IsValidAttemptSuspensionPrivateReason(input.PrivateReason) {
-		return nil, nil, store.NewErrInvalidInput("attempt_suspension", "private_reason", nil)
-	}
 
 	return attempt, suspension, nil
 }
@@ -427,8 +424,8 @@ func (s *SQLExamAttemptSupervisionStore) loadExamAttemptReallowResult(
 	ctx context.Context,
 	value examAttemptReallowOutcome,
 ) (*store.ExamAttemptReallowResult, error) {
-	var row examAttemptReallowResultRow
-	err := s.GetMaster().Get(ctx, &row, `SELECT a.exam_id, a.exam_sitting_id, s.class_id,
+	row, err := getOne[examAttemptReallowResultRow](ctx, s.GetMaster(), "attempt_suspension", value.SuspensionID,
+		`SELECT a.exam_id, a.exam_sitting_id, s.class_id,
 			a.candidate_user_id, a.id AS attempt_id, a.admission_revision_id,
 			a.state AS attempt_state, a.created_at AS attempt_created_at,
 			a.updated_at AS attempt_updated_at, a.submitted_at, a.revision AS attempt_revision,
@@ -443,7 +440,7 @@ func (s *SQLExamAttemptSupervisionStore) loadExamAttemptReallowResult(
 		WHERE a.id = ?
 			AND su.id = ?`, value.AttemptID, value.SuspensionID)
 	if err != nil {
-		return nil, translateError("attempt_suspension", value.SuspensionID, err)
+		return nil, err
 	}
 
 	examID, err := model.ParseExamID(row.ExamID)

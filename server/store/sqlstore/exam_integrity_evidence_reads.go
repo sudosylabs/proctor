@@ -55,15 +55,15 @@ func (s *SQLExamIntegrityReviewStore) ListFlags(
 	query := `SELECT ` + integrityFlagSummaryColumns + ` FROM integrity_flags f ` + join +
 		" " + integrityFlagSummaryJoins + ` WHERE ` + predicate
 	if !options.Scope.AttemptID.IsZero() || !options.AfterFlagID.IsZero() {
-		query += ` AND f.id > ?`
+		query += " AND " + (keysetOrder{first: "f.id"}).predicate()
 		args = append(args, options.AfterFlagID.String())
 	}
 	window, windowArgs := liveWindowSQL("f.created_at", options.Window)
 	query += window + ` GROUP BY ` + integrityFlagSummaryGroup + ` ORDER BY f.id LIMIT ?`
 	args = append(args, windowArgs...)
-	args = append(args, options.Limit+1)
-	var rows []integrityFlagSummaryRow
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
+	args = append(args, lookaheadLimit(options.Limit))
+	rows, err := list[integrityFlagSummaryRow](ctx, s.GetMaster(), "integrity_flag", "", query, args...)
+	if err != nil {
 		if !options.Scope.AttemptID.IsZero() {
 			return nil, fmt.Errorf("list live Integrity Flags: %w", err)
 		}
@@ -94,15 +94,15 @@ func (s *SQLExamIntegrityReviewStore) ListEvidence(
 		` WHERE ` + predicate + ` AND ev.integrity_flag_id = ?`
 	args = append(args, options.FlagID.String())
 	if !options.Scope.AttemptID.IsZero() || !options.AfterEvidenceID.IsZero() {
-		query += ` AND ev.id > ?`
+		query += " AND " + (keysetOrder{first: "ev.id"}).predicate()
 		args = append(args, options.AfterEvidenceID.String())
 	}
 	window, windowArgs := liveWindowSQL("ev.observed_at", options.Window)
 	query += window + ` ORDER BY ev.id LIMIT ?`
 	args = append(args, windowArgs...)
-	args = append(args, options.Limit+1)
-	var rows []examIntegrityEvidenceRow
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
+	args = append(args, lookaheadLimit(options.Limit))
+	rows, err := list[examIntegrityEvidenceRow](ctx, s.GetMaster(), "integrity_evidence", options.FlagID.String(), query, args...)
+	if err != nil {
 		if !options.Scope.AttemptID.IsZero() {
 			return nil, fmt.Errorf("list live Integrity Evidence: %w", err)
 		}
@@ -131,12 +131,12 @@ func (s *SQLExamIntegrityReviewStore) ListNativeConditions(
 	join, predicate, args := evidenceReadSQL(options.Scope, "e.exam_attempt_id")
 	window, windowArgs := liveWindowSQL(nativeConditionAtSQL, options.Window)
 	query := `SELECT e.canonical FROM native_condition_evidence e ` + join +
-		` WHERE ` + predicate + ` AND e.id > ?` + window + ` ORDER BY e.id LIMIT ?`
+		` WHERE ` + predicate + " AND " + (keysetOrder{first: "e.id"}).predicate() + window + ` ORDER BY e.id LIMIT ?`
 	args = append(args, options.AfterID.String())
 	args = append(args, windowArgs...)
-	args = append(args, options.Limit+1)
-	var rows [][]byte
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
+	args = append(args, lookaheadLimit(options.Limit))
+	rows, err := list[[]byte](ctx, s.GetMaster(), "native_condition", "", query, args...)
+	if err != nil {
 		if !options.Scope.AttemptID.IsZero() {
 			return nil, fmt.Errorf("list live native conditions: %w", err)
 		}

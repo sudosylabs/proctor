@@ -63,9 +63,8 @@ func (s *SQLExamAttemptWorkspaceStore) ResolveFile(
 func (s *SQLExamAttemptWorkspaceStore) ResolveWorkspacePath(
 	ctx context.Context, access store.ExamAttemptWorkspaceReadAccess, path string,
 ) (*store.CandidateAttemptWorkspaceItem, bool, error) {
-	normalized, normalizeErr := model.NormalizeAttemptWorkspacePath(path)
-	if normalizeErr != nil || normalized != path {
-		return nil, false, store.NewErrInvalidInput("attempt_workspace_entry", "path", nil)
+	if err := store.ExamAttemptWorkspacePath(path).Validate(); err != nil {
+		return nil, false, err
 	}
 	item, err := runSQLTransaction(ctx, s.GetMaster().Begin, "resolve Attempt Workspace path", func(
 		ctx context.Context, tx *sqlxTxWrapper,
@@ -447,20 +446,17 @@ func listAttemptWorkspaceJournalSnapshot(
 	tx *sqlxTxWrapper,
 	options store.CandidateWorkspaceJournalOptions,
 ) (*store.CandidateWorkspaceJournalPage, error) {
-	var workspace struct {
+	type workspaceRow struct {
 		ID     string `db:"id"`
 		Cursor int64  `db:"cursor"`
 	}
-	if err := tx.Get(
-		ctx,
-		&workspace,
-		`SELECT id, cursor
+	attemptID := options.Access.WorkspaceAttemptID().String()
+	workspace, err := getOne[workspaceRow](ctx, tx, "attempt_workspace", attemptID, `SELECT id, cursor
 		FROM exam_attempt_workspaces
 		WHERE exam_attempt_id = ?
-		FOR SHARE`,
-		options.Access.WorkspaceAttemptID().String(),
-	); err != nil {
-		return nil, translateError("attempt_workspace", options.Access.WorkspaceAttemptID().String(), err)
+		FOR SHARE`, attemptID)
+	if err != nil {
+		return nil, err
 	}
 
 	workspaceID, err := model.ParseExamAttemptWorkspaceID(workspace.ID)
@@ -490,7 +486,7 @@ func listAttemptWorkspaceJournalSnapshot(
 		return page, nil
 	}
 
-	var rows []struct {
+	type journalRow struct {
 		Cursor         int64          `db:"cursor"`
 		EntryID        string         `db:"entry_id"`
 		EntryKind      string         `db:"entry_kind"`
@@ -503,22 +499,16 @@ func listAttemptWorkspaceJournalSnapshot(
 		AuthorKind     string         `db:"author_kind"`
 		AuthorRef      string         `db:"author_ref"`
 	}
-	if err = tx.Select(
-		ctx,
-		&rows,
-		`SELECT cursor, entry_id, entry_kind, operation, old_path, new_path, content_version,
+	order := keysetOrder{first: "cursor"}
+	query := `SELECT cursor, entry_id, entry_kind, operation, old_path, new_path, content_version,
 			changed_at, recursive, author_kind, author_ref
 		FROM exam_attempt_workspace_journal
 		WHERE workspace_id = ?
-			AND cursor > ?
-			AND cursor <= ?
-		ORDER BY cursor
-		LIMIT ?`,
-		workspace.ID,
-		options.AfterCursor,
-		workspace.Cursor,
-		options.Limit+1,
-	); err != nil {
+			AND cursor <= ?`
+	cursor := keysetCursor{options.AfterCursor}
+	query, args := order.appendPage(query, []any{workspace.ID, workspace.Cursor}, &cursor, lookaheadLimit(options.Limit))
+	rows, err := list[journalRow](ctx, tx, "attempt_workspace_journal", workspace.ID, query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list Attempt Workspace journal: %w", err)
 	}
 
@@ -1035,11 +1025,11 @@ func consumeAttemptWorkspaceObject(
 	objectID model.AttemptWorkspaceObjectID,
 	databaseNow time.Time,
 ) (*model.AttemptWorkspaceObject, error) {
-	var row attemptWorkspaceObjectRow
-	if err := tx.Get(ctx, &row, attemptWorkspaceObjectSelect+` WHERE id = ?
+	row, readErr := getOne[attemptWorkspaceObjectRow](ctx, tx, "attempt_workspace_object", objectID.String(), attemptWorkspaceObjectSelect+` WHERE id = ?
 			AND workspace_id = ?
-		FOR UPDATE`, objectID.String(), workspaceID.String()); err != nil {
-		return nil, translateError("attempt_workspace_object", objectID.String(), err)
+		FOR UPDATE`, objectID.String(), workspaceID.String())
+	if readErr != nil {
+		return nil, readErr
 	}
 
 	object, err := row.model()

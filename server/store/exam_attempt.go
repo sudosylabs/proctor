@@ -425,6 +425,14 @@ type ExamAttemptReallow struct {
 	AuditAt          time.Time
 }
 
+// Validate checks the private reason before acquiring the supervision fence.
+func (v ExamAttemptReallow) Validate() error {
+	if !model.IsValidAttemptSuspensionPrivateReason(v.PrivateReason) {
+		return NewErrInvalidInput("attempt_suspension", "private_reason", nil)
+	}
+	return nil
+}
+
 // ExamAttemptReallowResult is a committed re-allow. Re-allow keeps all
 // evidence and creates neither a participation nor a continuity credential.
 type ExamAttemptReallowResult struct {
@@ -1039,6 +1047,18 @@ type ExamAttemptManagerListOptions struct {
 	BeforeCreatedAt        time.Time
 	BeforeAttemptID        model.ExamAttemptID
 	Limit                  int
+}
+
+// Validate accepts only states the manager board exposes.
+func (v ExamAttemptManagerListOptions) Validate() error {
+	for _, state := range v.States {
+		switch state {
+		case model.ExamAttemptReady, model.ExamAttemptActive, model.ExamAttemptSuspended, model.ExamAttemptSubmitted:
+		default:
+			return NewErrInvalidInput("exam_attempt", "states", nil)
+		}
+	}
+	return nil
 }
 
 type CandidateExamActivityState string

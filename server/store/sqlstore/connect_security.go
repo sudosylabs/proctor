@@ -366,14 +366,11 @@ func persistConnectSecurity(
 }
 
 func loadAdmittedSecurity(ctx context.Context, executor sqlxExecutor, participationID string) (model.AdmittedSecurity, error) {
-	var raw []byte
-	if err := executor.Get(
-		ctx,
-		&raw,
-		`SELECT binding_canonical FROM exam_attempt_security_owners WHERE participation_id = ?`,
-		participationID,
-	); err != nil {
-		return model.AdmittedSecurity{}, translateError("security_owner", participationID, err)
+	raw, readErr := getOne[[]byte](
+		ctx, executor, "security_owner", participationID,
+		`SELECT binding_canonical FROM exam_attempt_security_owners WHERE participation_id = ?`, participationID)
+	if readErr != nil {
+		return model.AdmittedSecurity{}, readErr
 	}
 
 	var binding admittedSecurityBinding
@@ -503,15 +500,11 @@ func (s *SQLSecurityPreflightStore) RecoverSecurityPolicy(
 				access.DPoPKeyThumbprint,
 			)
 		}
-		var sittingSelector string
-		if err := tx.Get(
-			ctx,
-			&sittingSelector,
-			`SELECT exam_sitting_id FROM exam_attempts WHERE id = ? AND candidate_user_id = ?`,
-			attemptID.String(),
-			access.CandidateUserID.String(),
-		); err != nil {
-			return nil, translateError("security_owner", attemptID.String(), err)
+		sittingSelector, readErr := getOne[string](
+			ctx, tx, "security_owner", attemptID.String(),
+			`SELECT exam_sitting_id FROM exam_attempts WHERE id = ? AND candidate_user_id = ?`, attemptID.String(), access.CandidateUserID.String())
+		if readErr != nil {
+			return nil, readErr
 		}
 
 		sittingID, err := model.ParseExamSittingID(sittingSelector)

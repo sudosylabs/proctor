@@ -302,7 +302,7 @@ func (s *Service) ListExamAttempts(
 		return ManagedAttemptPage{}, err
 	}
 
-	rows, err := s.attempts.List(ctx, store.ExamAttemptManagerListOptions{
+	options := store.ExamAttemptManagerListOptions{
 		ExamID:                 query.ExamID,
 		SittingID:              query.SittingID,
 		ExcludeCandidateUserID: inv.Principal().UserID,
@@ -310,7 +310,11 @@ func (s *Service) ListExamAttempts(
 		BeforeCreatedAt:        model.TimeUTC(query.BeforeCreatedAt),
 		BeforeAttemptID:        query.BeforeAttemptID,
 		Limit:                  query.Limit + 1,
-	})
+	}
+	if err = options.Validate(); err != nil {
+		return ManagedAttemptPage{}, storeError(storeErrors, err)
+	}
+	rows, err := s.attempts.List(ctx, options)
 	if err != nil {
 		return ManagedAttemptPage{}, storeError(storeErrors, err)
 	}

@@ -26,10 +26,12 @@ func (s *SQLExamAttemptViewStore) ListCandidateStarterWorkspace(ctx context.Cont
 		if _, err := lockCandidateGuard(ctx, tx, access); err != nil {
 			return nil, err
 		}
-		var ids []string
-		if err := tx.Select(ctx, &ids, `SELECT e.object_id FROM exam_revision_starter_workspace_entries e
+		ids, err := list[string](
+			ctx, tx, "exam_revision_starter_workspace", access.AttemptID.String(),
+			`SELECT e.object_id FROM exam_revision_starter_workspace_entries e
  JOIN exam_attempts a ON a.admission_revision_id=e.exam_revision_id
- WHERE a.id=? AND e.kind='file' ORDER BY e.entry_id LIMIT ?`, access.AttemptID.String(), limit); err != nil {
+ WHERE a.id=? AND e.kind='file' ORDER BY e.entry_id LIMIT ?`, access.AttemptID.String(), limit)
+		if err != nil {
 			return nil, err
 		}
 		result := make([]store.CandidateStarterWorkspaceFile, 0, len(ids))

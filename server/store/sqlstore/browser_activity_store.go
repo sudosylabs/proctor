@@ -44,16 +44,15 @@ func (s *SQLBrowserDeliveryStore) ListBrowserActivity(
 			AND e.exam_sitting_id = ?
 			AND e.exam_attempt_id = ?`
 	args := []any{options.ExamID.String(), options.SittingID.String(), options.AttemptID.String()}
+	order := keysetOrder{first: "e.received_at", second: "e.source_session_id", third: "e.sequence", secondCast: "uuid"}
+	var after *keysetCursor
 	if !options.AfterReceivedAt.IsZero() {
-		query += ` AND (e.received_at, e.source_session_id, e.sequence) > (?, ?::uuid, ?)`
-		args = append(args, model.TimeUTC(options.AfterReceivedAt), string(options.AfterSourceID), options.AfterSequence)
+		after = &keysetCursor{model.TimeUTC(options.AfterReceivedAt), string(options.AfterSourceID), options.AfterSequence}
 	}
-
-	query += ` ORDER BY e.received_at, e.source_session_id, e.sequence LIMIT ?`
-	args = append(args, options.Limit)
-	var rows []browserActivityRecordRow
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
-		return nil, fmt.Errorf("list Browser Activity: %w", err)
+	query, args = order.appendPage(query, args, after, options.Limit)
+	rows, readErr := list[browserActivityRecordRow](ctx, s.GetMaster(), "browser_activity", "", query, args...)
+	if readErr != nil {
+		return nil, fmt.Errorf("list Browser Activity: %w", readErr)
 	}
 
 	result := make([]store.BrowserActivityRecord, len(rows))

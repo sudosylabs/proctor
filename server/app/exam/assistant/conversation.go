@@ -11,7 +11,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"unicode/utf8"
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
@@ -78,8 +77,8 @@ func (s *Service) SendMessage(ctx context.Context, inv invocation.Invocation, co
 	if s == nil {
 		return SendMessageResult{}, unavailable()
 	}
-	if command.Text == "" || len(command.Text) > model.AssistantCandidateMessageMaximumBytes || !utf8.ValidString(command.Text) ||
-		model.ContainsControlCharacter(stripLayout(command.Text)) {
+	input := store.AssistantMessageStart{Text: command.Text}
+	if input.Validate() != nil {
 		return SendMessageResult{}, apperror.Invalid("exam.attempt.invalid", "text")
 	}
 	candidate, err := s.participation.VerifyAssistantCandidate(ctx, inv, command.Access)
@@ -107,9 +106,10 @@ func (s *Service) SendMessage(ctx context.Context, inv invocation.Invocation, co
 		return SendMessageResult{}, err
 	}
 	token := s.newOwnerToken()
-	started, err := s.transcripts.Start(ctx, &store.AssistantMessageStart{Access: candidate.Editor,
-		ConversationID: s.newConversationID(), TurnID: s.newTurnID(), OwnerToken: token, Text: command.Text,
-		AuditEventID: auditID, AuditAt: model.TimeUTC(s.now())}, commandIdempotency)
+	input.Access, input.OwnerToken = candidate.Editor, token
+	input.ConversationID, input.TurnID = s.newConversationID(), s.newTurnID()
+	input.AuditEventID, input.AuditAt = auditID, model.TimeUTC(s.now())
+	started, err := s.transcripts.Start(ctx, &input, commandIdempotency)
 	if err != nil {
 		return SendMessageResult{}, s.failAudit(ctx, auditID, err)
 	}
@@ -277,18 +277,6 @@ func (s *Service) DecideApproval(ctx context.Context, inv invocation.Invocation,
 	}
 	s.notifyCommitted(ctx, candidate.Editor.AttemptID)
 	return nil
-}
-
-// stripLayout leaves the control characters a message may not hold; line
-// breaks and tabs are text.
-func stripLayout(text string) string {
-	out := make([]rune, 0, len(text))
-	for _, r := range text {
-		if r != '\n' && r != '\r' && r != '\t' {
-			out = append(out, r)
-		}
-	}
-	return string(out)
 }
 
 func (s *Service) beginControlAudit(ctx context.Context, inv invocation.Invocation, candidate participation.AssistantCandidate,

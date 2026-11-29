@@ -384,11 +384,11 @@ func (s *SQLExamAttemptScreenClipStore) ListPendingScreenClips(
 		if _, err := lockCandidateGuard(ctx, tx, access); err != nil {
 			return nil, err
 		}
-		var rows []screenClipRow
-		if err := tx.Select(ctx, &rows, `SELECT `+screenClipColumns+` FROM exam_attempt_screen_clips
+		rows, err := list[screenClipRow](ctx, tx, "screen_clip", access.AttemptID.String(), `SELECT `+screenClipColumns+` FROM exam_attempt_screen_clips
 			WHERE exam_attempt_id = ? AND state = 'requested'
 			ORDER BY requested_at, id
-			LIMIT ?`, access.AttemptID.String(), model.ScreenClipManagerRequestLimit+model.ScreenClipIncidentRequestLimit); err != nil {
+			LIMIT ?`, access.AttemptID.String(), model.ScreenClipManagerRequestLimit+model.ScreenClipIncidentRequestLimit)
+		if err != nil {
 			return nil, fmt.Errorf("list pending screen clips: %w", err)
 		}
 		clips := make([]store.ExamAttemptScreenClipView, 0, len(rows))
@@ -408,7 +408,7 @@ func (s *SQLExamAttemptScreenClipStore) DeliverScreenClip(
 	ctx context.Context,
 	input *store.ExamAttemptScreenClipDelivery,
 ) (*store.ExamAttemptScreenClipView, error) {
-	if input == nil || !input.ClipID.IsValid() {
+	if input == nil {
 		return nil, store.NewErrInvalidInput("screen_clip", "delivery", nil)
 	}
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "deliver screen clip", func(
@@ -452,10 +452,10 @@ func lockLiveScreenClip(
 	if _, err := lockCandidateGuard(ctx, tx, access); err != nil {
 		return nil, "", err
 	}
-	var participation string
-	if err := tx.Get(ctx, &participation, `SELECT participation_id FROM exam_attempt_connections
-		WHERE id = ? AND exam_attempt_id = ?`, access.ConnectionID.String(), access.AttemptID.String()); err != nil {
-		return nil, "", translateError("attempt_connection", access.ConnectionID.String(), err)
+	participation, readErr := getOne[string](ctx, tx, "attempt_connection", access.ConnectionID.String(), `SELECT participation_id FROM exam_attempt_connections
+		WHERE id = ? AND exam_attempt_id = ?`, access.ConnectionID.String(), access.AttemptID.String())
+	if readErr != nil {
+		return nil, "", readErr
 	}
 	participationID, err := model.ParseAttemptParticipationID(participation)
 	if err != nil {
@@ -611,7 +611,7 @@ func (s *SQLExamAttemptScreenClipStore) BeginScreenClipUpload(
 	ctx context.Context,
 	input *store.ExamAttemptScreenClipUploadBegin,
 ) (*store.ExamAttemptScreenClipView, error) {
-	if input == nil || !input.ClipID.IsValid() || input.Upload.Validate() != nil {
+	if input == nil || input.Upload == nil {
 		return nil, store.NewErrInvalidInput("screen_clip", "upload", nil)
 	}
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "begin screen clip upload", func(
@@ -672,9 +672,9 @@ func (s *SQLExamAttemptScreenClipStore) GetScreenClipUpload(
 		if err != nil {
 			return nil, err
 		}
-		received := []int{}
-		if err = tx.Select(ctx, &received, `SELECT chunk_index FROM exam_attempt_screen_clip_chunks
-			WHERE screen_clip_id = ? ORDER BY chunk_index`, clipID.String()); err != nil {
+		received, err := list[int](ctx, tx, "screen_clip", clipID.String(), `SELECT chunk_index FROM exam_attempt_screen_clip_chunks
+			WHERE screen_clip_id = ? ORDER BY chunk_index`, clipID.String())
+		if err != nil {
 			return nil, fmt.Errorf("list screen clip chunks: %w", err)
 		}
 		return &store.ExamAttemptScreenClipUploadStatus{Clip: store.NewExamAttemptScreenClipView(clip), Received: received}, nil
@@ -683,7 +683,7 @@ func (s *SQLExamAttemptScreenClipStore) GetScreenClipUpload(
 
 // RecordScreenClipChunk records a stored chunk that matches its declared hash.
 func (s *SQLExamAttemptScreenClipStore) RecordScreenClipChunk(ctx context.Context, input *store.ExamAttemptScreenClipChunk) error {
-	if input == nil || !input.ClipID.IsValid() {
+	if input == nil {
 		return store.NewErrInvalidInput("screen_clip", "chunk", nil)
 	}
 	_, err := runSQLTransaction(ctx, s.GetMaster().Begin, "record screen clip chunk", func(
@@ -722,7 +722,7 @@ func (s *SQLExamAttemptScreenClipStore) CompleteScreenClipUpload(
 	ctx context.Context,
 	input *store.ExamAttemptScreenClipCompletion,
 ) (*store.ExamAttemptScreenClipView, error) {
-	if input == nil || !input.ClipID.IsValid() || len(input.Signature) != model.DesktopSignatureLength {
+	if input == nil {
 		return nil, store.NewErrInvalidInput("screen_clip", "completion", nil)
 	}
 	access, clipID := input.Access, input.ClipID
@@ -786,15 +786,14 @@ func (s *SQLExamAttemptScreenClipStore) ListAttemptScreenClips(
 	if !attempt.IsValid() {
 		return nil, store.NewErrInvalidInput("screen_clip", "attempt", nil)
 	}
-	var rows []screenClipRow
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT `+prefixedScreenClipColumns+`
+	rows, err := list[screenClipRow](ctx, s.GetMaster(), "exam_attempt_screen_clip", "", `SELECT `+prefixedScreenClipColumns+`
 		FROM exam_attempt_screen_clips c
 		JOIN exam_attempts a ON a.id = c.exam_attempt_id
 		WHERE a.id = ? AND a.exam_id = ? AND a.exam_sitting_id = ?
 		ORDER BY c.requested_at DESC, c.id DESC
 		LIMIT ?`,
-		attempt.AttemptID.String(), attempt.ExamID.String(), attempt.SittingID.String(),
-		model.ScreenClipManagerRequestLimit+model.ScreenClipIncidentRequestLimit); err != nil {
+		attempt.AttemptID.String(), attempt.ExamID.String(), attempt.SittingID.String(), model.ScreenClipManagerRequestLimit+model.ScreenClipIncidentRequestLimit)
+	if err != nil {
 		return nil, fmt.Errorf("list Attempt screen clips: %w", err)
 	}
 	clips := make([]store.ExamAttemptManagedScreenClip, 0, len(rows))
@@ -820,14 +819,13 @@ func (s *SQLExamAttemptScreenClipStore) GetAttemptScreenClip(
 	if !attempt.IsValid() || !clipID.IsValid() {
 		return nil, store.NewErrInvalidInput("screen_clip", "id", nil)
 	}
-	var row screenClipRow
-	err := s.GetMaster().Get(ctx, &row, `SELECT `+prefixedScreenClipColumns+`
+	row, err := getOne[screenClipRow](ctx, s.GetMaster(), "screen_clip", clipID.String(), `SELECT `+prefixedScreenClipColumns+`
 		FROM exam_attempt_screen_clips c
 		JOIN exam_attempts a ON a.id = c.exam_attempt_id
 		WHERE c.id = ? AND a.id = ? AND a.exam_id = ? AND a.exam_sitting_id = ?`,
 		clipID.String(), attempt.AttemptID.String(), attempt.ExamID.String(), attempt.SittingID.String())
 	if err != nil {
-		return nil, translateError("screen_clip", clipID.String(), err)
+		return nil, err
 	}
 	clip, err := row.model()
 	if err != nil {
@@ -845,14 +843,14 @@ func (s *SQLExamAttemptScreenClipStore) ResolveAttemptSitting(
 	if !attemptID.IsValid() {
 		return nil, store.NewErrInvalidInput("exam_attempt", "id", nil)
 	}
-	var row struct {
+	row, err := getOne[struct {
 		ExamID          string `db:"exam_id"`
 		SittingID       string `db:"exam_sitting_id"`
 		CandidateUserID string `db:"candidate_user_id"`
-	}
-	if err := s.GetMaster().Get(ctx, &row, `SELECT exam_id, exam_sitting_id, candidate_user_id FROM exam_attempts WHERE id = ?`,
-		attemptID.String()); err != nil {
-		return nil, translateError("exam_attempt", attemptID.String(), err)
+	}](ctx, s.GetMaster(), "exam_attempt", attemptID.String(), `SELECT exam_id, exam_sitting_id, candidate_user_id FROM exam_attempts WHERE id = ?`,
+		attemptID.String())
+	if err != nil {
+		return nil, err
 	}
 	examID, err := model.ParseExamID(row.ExamID)
 	if err != nil {

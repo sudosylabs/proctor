@@ -201,24 +201,14 @@ func (s *SQLBrowserDeliveryStore) lockBrowserSourceStart(
 	input *store.BrowserActivitySourceStart,
 ) (candidateAttemptGuard, browserSourceStartParticipation, error) {
 	// Serialize browser owner changes before acquiring the shared live guard.
-	var locked string
-	if err := tx.Get(
-		ctx,
-		&locked,
-		`SELECT a.id
+	locked, readErr := getOne[string](ctx, tx, "browser_activity_source", string(input.SourceSessionID), `SELECT a.id
 		FROM exam_attempts a
 		JOIN exam_sittings sit ON sit.id = a.exam_sitting_id
 		WHERE a.id = ?
 			AND a.candidate_user_id = ?
-		FOR SHARE OF sit`,
-		input.Access.AttemptID.String(),
-		input.Access.CandidateUserID.String(),
-	); err != nil {
-		return candidateAttemptGuard{}, browserSourceStartParticipation{}, translateError(
-			"browser_activity_source",
-			string(input.SourceSessionID),
-			err,
-		)
+		FOR SHARE OF sit`, input.Access.AttemptID.String(), input.Access.CandidateUserID.String())
+	if readErr != nil {
+		return candidateAttemptGuard{}, browserSourceStartParticipation{}, readErr
 	}
 
 	if err := tx.Get(ctx, &locked, `SELECT id
@@ -233,10 +223,8 @@ func (s *SQLBrowserDeliveryStore) lockBrowserSourceStart(
 		return candidateAttemptGuard{}, browserSourceStartParticipation{}, err
 	}
 
-	var part browserSourceStartParticipation
-	if err := tx.Get(
-		ctx,
-		&part,
+	part, readErr := getOne[browserSourceStartParticipation](
+		ctx, tx, "browser_activity_source", string(input.SourceSessionID),
 		`SELECT p.generation, o.browser_initial_started, o.browser_correction_starts,
 			o.browser_runtime_reset_starts
 		FROM exam_attempt_participations p
@@ -250,17 +238,9 @@ func (s *SQLBrowserDeliveryStore) lockBrowserSourceStart(
 			AND p.session_id = ?
 			AND c.session_id = ?
 		FOR UPDATE OF p, o`,
-		input.ParticipationID.String(),
-		guard.AttemptID,
-		input.Access.ConnectionID.String(),
-		input.Access.SessionID.String(),
-		input.Access.SessionID.String(),
-	); err != nil {
-		return candidateAttemptGuard{}, browserSourceStartParticipation{}, translateError(
-			"browser_activity_source",
-			string(input.SourceSessionID),
-			err,
-		)
+		input.ParticipationID.String(), guard.AttemptID, input.Access.ConnectionID.String(), input.Access.SessionID.String(), input.Access.SessionID.String())
+	if readErr != nil {
+		return candidateAttemptGuard{}, browserSourceStartParticipation{}, readErr
 	}
 
 	if part.Generation != input.Generation {
@@ -1006,17 +986,16 @@ func (s *SQLBrowserDeliveryStore) BrowserSourceList(
 			return nil, err
 		}
 
-		var ids []string
-		if err := tx.Select(
-			ctx,
-			&ids,
+		ids, err := list[string](
+			ctx, tx, "browser_activity", access.ParticipationID.String(),
 			`SELECT id::text
 			FROM browser_activity_sources
 			WHERE participation_id = ?
 			ORDER BY start_ordinal
 			LIMIT 49`,
 			access.ParticipationID.String(),
-		); err != nil {
+		)
+		if err != nil {
 			return nil, err
 		}
 

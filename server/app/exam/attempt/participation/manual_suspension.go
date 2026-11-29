@@ -66,7 +66,7 @@ func (s *Service) SuspendExamAttempt(
 		!command.SittingID.IsValid() ||
 		!command.AttemptID.IsValid() ||
 		command.ExpectedAttemptRevision < 1 ||
-		!validReallowReason(command.PrivateReason) {
+		!model.IsValidAttemptSuspensionPrivateReason(command.PrivateReason) {
 		return ManualSuspensionResult{}, apperror.Invalid("exam.attempt.invalid", "manual_suspension")
 	}
 

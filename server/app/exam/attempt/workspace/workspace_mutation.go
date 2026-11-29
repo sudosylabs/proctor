@@ -42,6 +42,9 @@ func (s *Service) applyWorkspaceBatch(
 	batch *store.ExamAttemptWorkspaceBatch,
 	commandIdempotency *store.CommandIdempotency,
 ) (BatchResult, error) {
+	if err := batch.Validate(); err != nil {
+		return BatchResult{}, workspaceBatchStoreError(err)
+	}
 	value := map[string]any{
 		"exam_attempt_id": batch.Access.WorkspaceAttemptID().String(),
 		"mutation_count":  len(batch.Mutations),
@@ -109,9 +112,8 @@ func validateWorkspaceMove(entryID model.AttemptWorkspaceEntryID, expectedPath, 
 }
 
 func validateWorkspacePath(value string) (string, error) {
-	normalized, err := model.NormalizeAttemptWorkspacePath(value)
-	if err != nil || normalized != value {
-		return "", errors.New("Workspace path is not canonical")
+	if err := store.ExamAttemptWorkspacePath(value).Validate(); err != nil {
+		return "", err
 	}
-	return normalized, nil
+	return value, nil
 }

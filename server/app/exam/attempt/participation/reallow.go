@@ -10,8 +10,6 @@ package participation
 import (
 	"context"
 	"errors"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 
@@ -59,12 +57,13 @@ func (s *Service) ReallowExamAttempt(
 		return ReallowResult{}, apperror.New("authentication.token_invalid")
 	}
 
-	if !command.ExamID.IsValid() ||
-		!command.SittingID.IsValid() ||
-		!command.AttemptID.IsValid() ||
-		!command.SuspensionID.IsValid() ||
-		command.ExpectedAttemptRevision < 1 ||
-		!validReallowReason(command.PrivateReason) {
+	input := store.ExamAttemptReallow{
+		ExamID: command.ExamID, SittingID: command.SittingID, AttemptID: command.AttemptID,
+		SuspensionID: command.SuspensionID, ActorUserID: principal.UserID,
+		ExpectedRevision: command.ExpectedAttemptRevision, PrivateReason: command.PrivateReason,
+	}
+	if !input.ExamID.IsValid() || !input.SittingID.IsValid() || !input.AttemptID.IsValid() ||
+		!input.SuspensionID.IsValid() || input.ExpectedRevision < 1 || input.Validate() != nil {
 		return ReallowResult{}, apperror.Invalid("exam.attempt.invalid", "reallow")
 	}
 
@@ -130,19 +129,9 @@ func (s *Service) ReallowExamAttempt(
 		return ReallowResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, apperror.New("exam.attempt.not_found"))
 	}
 
-	at := model.TimeUTC(s.now())
-	stored, err := s.supervision.ReallowAttempt(ctx, &store.ExamAttemptReallow{
-		ExamID:           command.ExamID,
-		SittingID:        command.SittingID,
-		AttemptID:        command.AttemptID,
-		SuspensionID:     command.SuspensionID,
-		ActorUserID:      principal.UserID,
-		ManagerOverride:  override,
-		ExpectedRevision: command.ExpectedAttemptRevision,
-		PrivateReason:    command.PrivateReason,
-		AuditEventID:     auditID,
-		AuditAt:          at,
-	}, commandIdempotency)
+	input.ManagerOverride = override
+	input.AuditEventID, input.AuditAt = auditID, model.TimeUTC(s.now())
+	stored, err := s.supervision.ReallowAttempt(ctx, &input, commandIdempotency)
 	if err != nil {
 		return ReallowResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, err)
 	}
@@ -167,12 +156,4 @@ func (s *Service) ReallowExamAttempt(
 	}
 
 	return result, nil
-}
-
-func validReallowReason(reason string) bool {
-	return utf8.ValidString(reason) &&
-		reason == strings.TrimSpace(reason) &&
-		utf8.RuneCountInString(reason) >= 1 &&
-		utf8.RuneCountInString(reason) <= model.AttemptSuspensionPrivateReasonMaximumRunes &&
-		len(reason) <= 4000
 }

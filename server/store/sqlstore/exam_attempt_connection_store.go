@@ -339,7 +339,7 @@ func (s *SQLExamAttemptParticipationStore) examAttemptConnectResult(
 	}
 
 	attempt, workspace := current.Attempt, current.Workspace
-	var participationRow struct {
+	participationRow, readErr := getOne[struct {
 		State           string         `db:"state"`
 		Generation      int64          `db:"generation"`
 		RenewalSequence int64          `db:"renewal_sequence"`
@@ -349,14 +349,14 @@ func (s *SQLExamAttemptParticipationStore) examAttemptConnectResult(
 		EndedAt         sql.NullTime   `db:"ended_at"`
 		EndReason       sql.NullString `db:"end_reason"`
 		LeaseCurrent    bool           `db:"lease_current"`
-	}
-	if err = s.GetMaster().Get(ctx, &participationRow, `SELECT state, generation, renewal_sequence,
+	}](ctx, s.GetMaster(), "attempt_participation", participationID.String(), `SELECT state, generation, renewal_sequence,
 			started_at, updated_at, lease_expires_at, ended_at, end_reason,
 			lease_expires_at > statement_timestamp() AS lease_current
 		FROM exam_attempt_participations
 		WHERE id = ?
-			AND exam_attempt_id = ?`, participationID.String(), attemptID.String()); err != nil {
-		return nil, translateError("attempt_participation", participationID.String(), err)
+			AND exam_attempt_id = ?`, participationID.String(), attemptID.String())
+	if readErr != nil {
+		return nil, readErr
 	}
 
 	if !participationRow.LeaseCurrent {
@@ -375,12 +375,14 @@ func (s *SQLExamAttemptParticipationStore) examAttemptConnectResult(
 		EndedAt:         OptionalTimeFromNullTime(participationRow.EndedAt),
 		EndReason:       model.AttemptParticipationEndReason(participationRow.EndReason.String),
 	}
-	var connectionRow attemptConnectionRow
-	if err = s.GetMaster().Get(ctx, &connectionRow, `SELECT id, exam_attempt_id, participation_id,
+	connectionRow, err := getOne[attemptConnectionRow](
+		ctx, s.GetMaster(), "attempt_connection", connectionID.String(),
+		`SELECT id, exam_attempt_id, participation_id,
 			session_id, state, opened_at, closed_at, close_reason
 		FROM exam_attempt_connections
-		WHERE id = ?`, connectionID.String()); err != nil {
-		return nil, translateError("attempt_connection", connectionID.String(), err)
+		WHERE id = ?`, connectionID.String())
+	if err != nil {
+		return nil, err
 	}
 
 	connection, err := connectionRow.model()
@@ -422,7 +424,7 @@ func (s *SQLExamAttemptParticipationStore) loadConnectRuntimeCapabilities(
 	ctx context.Context,
 	outcome examAttemptConnectOutcome,
 ) (model.AttemptConfiguration, store.CandidateRuntimeCapabilities, *store.CandidateBrowserPolicy, []model.CandidateLiveCorrection, error) {
-	var row struct {
+	row, err := getOne[struct {
 		Configuration        []byte    `db:"attempt_configuration_canonical"`
 		ConfigurationDigest  string    `db:"attempt_configuration_digest"`
 		AdmissionRevisionID  string    `db:"admission_revision_id"`
@@ -435,11 +437,7 @@ func (s *SQLExamAttemptParticipationStore) loadConnectRuntimeCapabilities(
 		PolicyRevisionNumber int64     `db:"policy_revision_number"`
 		BrowserUnavailable   bool      `db:"browser_unavailable"`
 		RuntimeAvailable     bool      `db:"runtime_available"`
-	}
-	if err := s.GetMaster().Get(
-		ctx,
-		&row,
-		`SELECT a.attempt_configuration_canonical, a.attempt_configuration_digest,
+	}](ctx, s.GetMaster(), "exam_attempt", outcome.AttemptID, `SELECT a.attempt_configuration_canonical, a.attempt_configuration_digest,
 			a.admission_revision_id, s.exam_revision_id AS current_revision_id,
 			s.state AS sitting_state, statement_timestamp() AS database_now, r.policy_canonical,
 			r.browser_policy_canonical, r.browser_policy_digest, r.number AS policy_revision_number,
@@ -469,19 +467,9 @@ func (s *SQLExamAttemptParticipationStore) loadConnectRuntimeCapabilities(
 			AND r.exam_id = s.exam_id
 			AND r.sealed = true
 		WHERE a.id = ?
-			AND a.candidate_user_id = ?`,
-		outcome.ParticipationID,
-		outcome.ConnectionID,
-		outcome.SessionID,
-		outcome.SessionID,
-		outcome.AttemptID,
-		outcome.CandidateID,
-	); err != nil {
-		return model.AttemptConfiguration{}, store.CandidateRuntimeCapabilities{}, nil, nil, translateError(
-			"exam_attempt",
-			outcome.AttemptID,
-			err,
-		)
+			AND a.candidate_user_id = ?`, outcome.ParticipationID, outcome.ConnectionID, outcome.SessionID, outcome.SessionID, outcome.AttemptID, outcome.CandidateID)
+	if err != nil {
+		return model.AttemptConfiguration{}, store.CandidateRuntimeCapabilities{}, nil, nil, err
 	}
 
 	configuration, err := model.DecodeAttemptConfiguration(row.Configuration, row.ConfigurationDigest)

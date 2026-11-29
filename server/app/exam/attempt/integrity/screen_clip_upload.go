@@ -49,12 +49,11 @@ func (s *Service) BeginScreenClipUpload(
 	if err != nil {
 		return store.ExamAttemptScreenClipView{}, err
 	}
-	if !clipID.IsValid() || upload.Validate() != nil {
+	input := store.ExamAttemptScreenClipUploadBegin{Access: selector, ClipID: clipID, Upload: &upload}
+	if input.Validate() != nil {
 		return store.ExamAttemptScreenClipView{}, apperror.Invalid("exam.attempt.invalid", "screen_clip_upload")
 	}
-	clip, err := s.screenClips.BeginScreenClipUpload(ctx, &store.ExamAttemptScreenClipUploadBegin{
-		Access: selector, ClipID: clipID, Upload: &upload,
-	})
+	clip, err := s.screenClips.BeginScreenClipUpload(ctx, &input)
 	if err != nil {
 		return store.ExamAttemptScreenClipView{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
@@ -97,7 +96,8 @@ func (s *Service) UploadScreenClipChunk(
 	if err != nil {
 		return err
 	}
-	if !command.ClipID.IsValid() || command.Body == nil {
+	input := store.ExamAttemptScreenClipChunk{Access: selector, ClipID: command.ClipID, Index: command.Index, SizeBytes: command.Size}
+	if input.Validate() != nil || command.Body == nil {
 		return apperror.Invalid("exam.attempt.invalid", "screen_clip_chunk")
 	}
 	status, err := s.screenClips.GetScreenClipUpload(ctx, selector, command.ClipID)
@@ -119,9 +119,8 @@ func (s *Service) UploadScreenClipChunk(
 		}
 		return apperror.New("exam.attempt.unavailable").Wrap(err)
 	}
-	if err = s.screenClips.RecordScreenClipChunk(ctx, &store.ExamAttemptScreenClipChunk{
-		Access: selector, ClipID: command.ClipID, Index: command.Index, SHA256: expected, SizeBytes: command.Size,
-	}); err != nil {
+	input.SHA256 = expected
+	if err = s.screenClips.RecordScreenClipChunk(ctx, &input); err != nil {
 		return attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	return nil
@@ -148,13 +147,13 @@ func (s *Service) CompleteScreenClipUpload(
 	if err != nil {
 		return store.ExamAttemptScreenClipView{}, err
 	}
-	clipID := command.ClipID
-	if !clipID.IsValid() || len(command.ContentDigest) != 64 || len(command.Signature) != model.DesktopSignatureLength {
+	input := store.ExamAttemptScreenClipCompletion{
+		Access: selector, ClipID: command.ClipID, ContentDigest: command.ContentDigest, Signature: command.Signature,
+	}
+	if input.Validate() != nil {
 		return store.ExamAttemptScreenClipView{}, apperror.Invalid("exam.attempt.invalid", "screen_clip_completion")
 	}
-	clip, err := s.screenClips.CompleteScreenClipUpload(ctx, &store.ExamAttemptScreenClipCompletion{
-		Access: selector, ClipID: clipID, ContentDigest: command.ContentDigest, Signature: command.Signature,
-	})
+	clip, err := s.screenClips.CompleteScreenClipUpload(ctx, &input)
 	if err != nil {
 		return store.ExamAttemptScreenClipView{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}

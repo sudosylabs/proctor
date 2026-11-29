@@ -51,23 +51,15 @@ func lockDeliveryParticipationOwner(ctx context.Context, tx *sqlxTxWrapper, acce
 		return err
 	}
 
-	var id string
-	if err := tx.Get(
-		ctx,
-		&id,
-		`SELECT participation_id
+	_, readErr := getOne[string](ctx, tx, "browser_activity_source", access.ParticipationID.String(), `SELECT participation_id
 		FROM exam_attempt_security_owners
 		WHERE participation_id = ?
 			AND exam_attempt_id = ?
 			AND registration_id = ?
 			AND key_thumbprint = ?
-		FOR UPDATE`,
-		access.ParticipationID.String(),
-		a.AttemptID.String(),
-		a.DesktopRegistrationID.String(),
-		a.DPoPKeyThumbprint,
-	); err != nil {
-		return translateError("browser_activity_source", access.ParticipationID.String(), err)
+		FOR UPDATE`, access.ParticipationID.String(), a.AttemptID.String(), a.DesktopRegistrationID.String(), a.DPoPKeyThumbprint)
+	if readErr != nil {
+		return readErr
 	}
 
 	return nil

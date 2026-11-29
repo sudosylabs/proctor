@@ -187,7 +187,8 @@ func (s *Service) DeclareNativeDeliveryGaps(
 	if err != nil {
 		return nil, err
 	}
-	if command.Declaration.Validate() != nil {
+	input := store.NativeDeliveryGapDeclaration{Access: deliveryAccess, Declaration: command.Declaration}
+	if input.Validate() != nil {
 		return nil, apperror.Invalid("exam.attempt.invalid", "delivery_gaps")
 	}
 
@@ -205,11 +206,8 @@ func (s *Service) DeclareNativeDeliveryGaps(
 		return nil, err
 	}
 
-	value, err := s.nativeDelivery.DeclareNativeDeliveryGaps(
-		ctx,
-		&store.NativeDeliveryGapDeclaration{Access: deliveryAccess, Declaration: command.Declaration, AuditEventID: audit, AuditAt: s.now()},
-		commandIdempotency,
-	)
+	input.AuditEventID, input.AuditAt = audit, s.now()
+	value, err := s.nativeDelivery.DeclareNativeDeliveryGaps(ctx, &input, commandIdempotency)
 	if err != nil {
 		var capacity *model.DeliveryMetadataCapacity
 		if errors.As(err, &capacity) {
@@ -252,7 +250,8 @@ func (s *Service) SealNativeDelivery(
 	if err != nil {
 		return nil, err
 	}
-	if command.Declaration.Validate() != nil {
+	input := store.NativeDeliveryFinalDeclaration{Access: deliveryAccess, Declaration: command.Declaration}
+	if input.Validate() != nil {
 		return nil, apperror.Invalid("exam.attempt.invalid", "delivery_final")
 	}
 
@@ -270,11 +269,8 @@ func (s *Service) SealNativeDelivery(
 		return nil, err
 	}
 
-	value, err := s.nativeDelivery.SealNativeDelivery(
-		ctx,
-		&store.NativeDeliveryFinalDeclaration{Access: deliveryAccess, Declaration: command.Declaration, AuditEventID: audit, AuditAt: s.now()},
-		commandIdempotency,
-	)
+	input.AuditEventID, input.AuditAt = audit, s.now()
+	value, err := s.nativeDelivery.SealNativeDelivery(ctx, &input, commandIdempotency)
 	if err != nil {
 		var capacity *model.DeliveryMetadataCapacity
 		if errors.As(err, &capacity) {

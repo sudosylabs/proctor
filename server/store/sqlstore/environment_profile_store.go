@@ -281,11 +281,13 @@ func (s SQLEnvironmentProfileStore) Get(ctx context.Context, id model.Environmen
 	if !id.IsValid() {
 		return nil, store.NewErrInvalidInput("environment_profile", "id", nil)
 	}
-	var row environmentProfileRow
-	if err := s.GetMaster().Get(ctx, &row, `SELECT `+environmentProfileColumns+` FROM environment_profiles WHERE id = ?`,
-		id.String()); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, store.NewErrNotFound("environment_profile", id.String())
+	row, err := getOne[environmentProfileRow](
+		ctx, s.GetMaster(), "environment_profile", id.String(),
+		`SELECT `+environmentProfileColumns+` FROM environment_profiles WHERE id = ?`,
+		id.String())
+	if err != nil {
+		if store.IsNotFound(err) {
+			return nil, err
 		}
 		return nil, fmt.Errorf("get environment profile: %w", err)
 	}
@@ -300,9 +302,9 @@ func (s SQLEnvironmentProfileStore) List(ctx context.Context, includeRetired boo
 		query = `SELECT ` + environmentProfileColumns + ` FROM environment_profiles
 			ORDER BY retired_at IS NOT NULL, CASE WHEN retired_at IS NULL THEN name END, retired_at DESC, id`
 	}
-	var rows []environmentProfileRow
-	if err := s.GetMaster().Select(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list environment profiles: %w", err)
+	rows, readErr := list[environmentProfileRow](ctx, s.GetMaster(), "environment_profile", "", query)
+	if readErr != nil {
+		return nil, fmt.Errorf("list environment profiles: %w", readErr)
 	}
 	profiles := make([]*model.EnvironmentProfile, 0, len(rows))
 	for _, row := range rows {

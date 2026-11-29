@@ -236,15 +236,11 @@ func lockEndedFocusLossAccess(
 	var row endedFocusLossAccessRow
 	// Records completion and retirement lock the sitting before its submissions.
 	// Use that same order so late accepted data cannot race a completion check.
-	var sittingID string
-	if err := tx.Get(
-		ctx,
-		&sittingID,
-		`SELECT exam_sitting_id FROM exam_attempts WHERE id = ? AND candidate_user_id = ?`,
-		input.AttemptID.String(),
-		input.CandidateUserID.String(),
-	); err != nil {
-		return row, translateError("exam_attempt", input.AttemptID.String(), err)
+	sittingID, readErr := getOne[string](
+		ctx, tx, "exam_attempt", input.AttemptID.String(),
+		`SELECT exam_sitting_id FROM exam_attempts WHERE id = ? AND candidate_user_id = ?`, input.AttemptID.String(), input.CandidateUserID.String())
+	if readErr != nil {
+		return row, readErr
 	}
 
 	sittingLock := ` FOR SHARE`

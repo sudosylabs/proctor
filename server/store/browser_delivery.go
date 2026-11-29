@@ -20,12 +20,24 @@ type BrowserDeliveryGapDeclaration struct {
 	AuditEventID model.AuditEventID
 	AuditAt      time.Time
 }
+
+// Validate checks the declaration before the delivery owner is written.
+func (v BrowserDeliveryGapDeclaration) Validate() error {
+	return v.Declaration.Validate()
+}
+
 type BrowserDeliveryFinalDeclaration struct {
 	Access       BrowserDeliveryAccess
 	Declaration  model.FinalDeliveryDeclaration
 	AuditEventID model.AuditEventID
 	AuditAt      time.Time
 }
+
+// Validate checks the declaration before the delivery owner is written.
+func (v BrowserDeliveryFinalDeclaration) Validate() error {
+	return v.Declaration.Validate()
+}
+
 type BrowserDeliverySummaryUpdate struct {
 	Access       BrowserDeliveryAccess
 	Summary      model.UnretainedDeliverySummary

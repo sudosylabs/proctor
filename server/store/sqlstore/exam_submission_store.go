@@ -1412,26 +1412,25 @@ func (s *SQLExamSubmissionStore) ResolveAttempt(ctx context.Context, attemptID m
 // resolveSubmission reads the authorization projection of the sealed
 // submission whose column equals value.
 func (s *SQLExamSubmissionStore) resolveSubmission(ctx context.Context, column, value string) (*store.ExamSubmissionAuthorization, error) {
-	var row struct {
+	row, err := getOne[struct {
 		SubmissionID    string `db:"submission_id"`
 		ExamID          string `db:"exam_id"`
 		SittingID       string `db:"exam_sitting_id"`
 		AttemptID       string `db:"exam_attempt_id"`
 		CandidateUserID string `db:"candidate_user_id"`
 		AcademicUnitID  string `db:"academic_unit_id"`
-	}
-	if err := s.GetMaster().Get(ctx, &row, `SELECT sub.id AS submission_id, a.exam_id,
+	}](ctx, s.GetMaster(), "exam_submission", value, `SELECT sub.id AS submission_id, a.exam_id,
 			a.exam_sitting_id, a.id AS exam_attempt_id, a.candidate_user_id, e.academic_unit_id
 		FROM exam_submissions sub
 		JOIN exam_attempts a ON a.id = sub.exam_attempt_id
 		JOIN exams e ON e.id = a.exam_id
 		WHERE `+column+` = ?
-			AND sub.sealed = true`, value); err != nil {
-		return nil, translateError("exam_submission", value, err)
+			AND sub.sealed = true`, value)
+	if err != nil {
+		return nil, err
 	}
 
 	result := &store.ExamSubmissionAuthorization{}
-	var err error
 	if result.SubmissionID, err = model.ParseSubmissionID(row.SubmissionID); err != nil {
 		return nil, invalidPersistedState("exam_submission", "id", err)
 	}
@@ -1462,18 +1461,13 @@ func (s *SQLExamSubmissionStore) Get(ctx context.Context, submissionID model.Sub
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*model.ExamSubmission, error) {
-		var row examSubmissionHeaderRow
-		if err := tx.Get(
-			ctx,
-			&row,
-			examSubmissionHeaderSelect+`
+		row, readErr := getOne[examSubmissionHeaderRow](ctx, tx, "exam_submission", submissionID.String(), examSubmissionHeaderSelect+`
 			WHERE id = ?
 				AND sealed = true
 				AND work_retired_at IS NULL
-			FOR SHARE`,
-			submissionID.String(),
-		); err != nil {
-			return nil, translateError("exam_submission", submissionID.String(), err)
+			FOR SHARE`, submissionID.String())
+		if readErr != nil {
+			return nil, readErr
 		}
 
 		submission, err := row.model()
@@ -1552,15 +1546,14 @@ func (s *SQLExamSubmissionStore) ListManifest(
 		FROM exam_submission_manifest_entries
 		WHERE submission_id = ?`
 	args := []any{options.SubmissionID.String()}
+	order := keysetOrder{first: "entry_id"}
+	var cursor *keysetCursor
 	if !options.AfterEntryID.IsZero() {
-		query += ` AND entry_id > ?`
-		args = append(args, options.AfterEntryID.String())
+		cursor = &keysetCursor{options.AfterEntryID.String()}
 	}
-
-	query += ` ORDER BY entry_id LIMIT ?`
-	args = append(args, options.Limit+1)
-	var rows []examSubmissionManifestPersistenceRow
-	if err = s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
+	query, args = order.appendPage(query, args, cursor, lookaheadLimit(options.Limit))
+	rows, err := list[examSubmissionManifestPersistenceRow](ctx, s.GetMaster(), "exam_submission", "", query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list Exam Submission manifest: %w", err)
 	}
 
@@ -1596,14 +1589,16 @@ func (s *SQLExamSubmissionStore) ResolveFile(
 		return nil, err
 	}
 
-	var row examSubmissionManifestPersistenceRow
-	if err := s.GetMaster().Get(ctx, &row, `SELECT entry_id, kind, path, workspace_object_id,
+	row, readErr := getOne[examSubmissionManifestPersistenceRow](
+		ctx, s.GetMaster(), "exam_submission_manifest_entry", entryID.String(),
+		`SELECT entry_id, kind, path, workspace_object_id,
 			content_version, media_type, size_bytes, sha256, storage_origin, starter_object_id,
 			attempt_object_id, author_kind, author_ref
 		FROM exam_submission_manifest_entries
 		WHERE submission_id = ?
-			AND entry_id = ?`, submissionID.String(), entryID.String()); err != nil {
-		return nil, translateError("exam_submission_manifest_entry", entryID.String(), err)
+			AND entry_id = ?`, submissionID.String(), entryID.String())
+	if readErr != nil {
+		return nil, readErr
 	}
 
 	entry, err := row.model()

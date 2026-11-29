@@ -85,7 +85,8 @@ func (s *Service) DeclareBrowserDeliveryGaps(
 	if err != nil {
 		return nil, err
 	}
-	if command.Declaration.Validate() != nil {
+	input := store.BrowserDeliveryGapDeclaration{Access: deliveryAccess, Declaration: command.Declaration}
+	if input.Validate() != nil {
 		return nil, apperror.Invalid("exam.attempt.invalid", "delivery_gaps")
 	}
 
@@ -103,11 +104,8 @@ func (s *Service) DeclareBrowserDeliveryGaps(
 		return nil, err
 	}
 
-	value, err := s.browserDelivery.DeclareBrowserDeliveryGaps(
-		ctx,
-		&store.BrowserDeliveryGapDeclaration{Access: deliveryAccess, Declaration: command.Declaration, AuditEventID: audit, AuditAt: s.now()},
-		commandIdempotency,
-	)
+	input.AuditEventID, input.AuditAt = audit, s.now()
+	value, err := s.browserDelivery.DeclareBrowserDeliveryGaps(ctx, &input, commandIdempotency)
 	if err != nil {
 		var capacity *model.DeliveryMetadataCapacity
 		if errors.As(err, &capacity) {
@@ -156,7 +154,8 @@ func (s *Service) SealBrowserDelivery(
 	if err != nil {
 		return nil, err
 	}
-	if command.Declaration.Validate() != nil {
+	input := store.BrowserDeliveryFinalDeclaration{Access: deliveryAccess, Declaration: command.Declaration}
+	if input.Validate() != nil {
 		return nil, apperror.Invalid("exam.attempt.invalid", "delivery_final")
 	}
 
@@ -174,11 +173,8 @@ func (s *Service) SealBrowserDelivery(
 		return nil, err
 	}
 
-	value, err := s.browserDelivery.SealBrowserDelivery(
-		ctx,
-		&store.BrowserDeliveryFinalDeclaration{Access: deliveryAccess, Declaration: command.Declaration, AuditEventID: audit, AuditAt: s.now()},
-		commandIdempotency,
-	)
+	input.AuditEventID, input.AuditAt = audit, s.now()
+	value, err := s.browserDelivery.SealBrowserDelivery(ctx, &input, commandIdempotency)
 	if err != nil {
 		var capacity *model.DeliveryMetadataCapacity
 		if errors.As(err, &capacity) {

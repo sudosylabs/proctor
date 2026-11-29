@@ -100,18 +100,21 @@ func (r *turnRun) startSession(arguments json.RawMessage, call model.AssistantCa
 		return toolError("The arguments do not match the tool.")
 	}
 	wait, valid := sessionWait(input.Wait, 5*time.Second)
-	if !valid || (input.Timeout != nil && (*input.Timeout < 1 || *input.Timeout > 600)) {
+	if !valid {
 		return toolError("The arguments do not match the tool.")
 	}
 	timeout := int64(environment.DefaultAssistantSessionTimeout / time.Second)
 	if input.Timeout != nil {
 		timeout = *input.Timeout
 	}
+	reservation := store.AssistantSessionReservation{Access: r.key, CallID: call, TimeoutSeconds: timeout}
+	if reservation.Validate() != nil {
+		return toolError("The arguments do not match the tool.")
+	}
 	if _, err := r.service.reconcileSessions(r.ctx, r.inv, r.environmentAccess(), r.target.ExamID, r.target.SittingID, r.key.Editor, ""); err != nil {
 		return toolError("The assistant sessions cannot be checked now.")
 	}
-	slot, err := r.service.transcripts.ReserveSession(r.ctx,
-		&store.AssistantSessionReservation{Access: r.key, CallID: call, TimeoutSeconds: timeout})
+	slot, err := r.service.transcripts.ReserveSession(r.ctx, &reservation)
 	if apperror.Is(storeFailure(err), "exam.attempt.assistant_session_limit") {
 		return toolError("Two sessions are already running. Stop one first.")
 	}

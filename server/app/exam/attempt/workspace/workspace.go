@@ -309,11 +309,15 @@ func (s *Service) stageWorkspaceBatch(
 			return workspaceBatchItemError(apperror.Invalid("exam.attempt.invalid", "workspace_sha256"), object.Index)
 		}
 
-		ready[position] = store.ExamAttemptWorkspaceReadyObject{
+		value := store.ExamAttemptWorkspaceReadyObject{
 			ObjectID:       object.ObjectID,
 			ContentVersion: object.Version,
 			Content:        *staged,
 		}
+		if err := value.Validate(); err != nil {
+			return workspaceBatchItemError(workspaceBatchStoreError(err), object.Index)
+		}
+		ready[position] = value
 	}
 
 	if err := s.workspaces.MarkObjectsReady(ctx, &store.ExamAttemptWorkspaceObjectsReady{

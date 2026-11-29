@@ -119,11 +119,7 @@ func lockSecurityControlOwner(
 		return securityControlBudget{}, nativeControlOwnerRow{}, admittedSecurityBinding{}, err
 	}
 
-	var owner nativeControlOwnerRow
-	if err := tx.Get(
-		ctx,
-		&owner,
-		`SELECT binding_canonical, control_ledger_canonical,
+	owner, readErr := getOne[nativeControlOwnerRow](ctx, tx, "security_owner", input.ParticipationID.String(), `SELECT binding_canonical, control_ledger_canonical,
 			security_interaction_allowed, allocated_through_sequence, acknowledged_through_sequence,
 			summary_only
 		FROM exam_attempt_security_owners
@@ -133,17 +129,9 @@ func lockSecurityControlOwner(
 			AND registration_id = ?
 			AND key_thumbprint = ?
 		FOR UPDATE`,
-		input.ParticipationID.String(),
-		input.AttemptID.String(),
-		input.SessionID.String(),
-		input.DesktopRegistrationID.String(),
-		input.DPoPKeyThumbprint,
-	); err != nil {
-		return securityControlBudget{}, nativeControlOwnerRow{}, admittedSecurityBinding{}, translateError(
-			"security_owner",
-			input.ParticipationID.String(),
-			err,
-		)
+		input.ParticipationID.String(), input.AttemptID.String(), input.SessionID.String(), input.DesktopRegistrationID.String(), input.DPoPKeyThumbprint)
+	if readErr != nil {
+		return securityControlBudget{}, nativeControlOwnerRow{}, admittedSecurityBinding{}, readErr
 	}
 
 	var binding admittedSecurityBinding

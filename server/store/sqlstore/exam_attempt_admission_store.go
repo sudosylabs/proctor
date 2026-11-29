@@ -199,13 +199,13 @@ func lockExamAttemptAdmissionLineage(
 		return initial, err
 	}
 
-	var lockedExamID string
-	if err := tx.Get(ctx, &lockedExamID, `SELECT id
+	_, readErr := getOne[string](ctx, tx, "exam_sitting", input.SittingID.String(), `SELECT id
 		FROM exams
 		WHERE id = ?
 			AND archived_at IS NULL
-		FOR SHARE`, initial.ExamID); err != nil {
-		return initial, translateError("exam_sitting", input.SittingID.String(), err)
+		FOR SHARE`, initial.ExamID)
+	if readErr != nil {
+		return initial, readErr
 	}
 
 	return initial, nil
@@ -375,12 +375,12 @@ func (s *SQLExamAttemptParticipationStore) firstAdmission(
 		return zero, store.NewErrInvalidInput("exam_attempt", "initial_configuration", nil)
 	}
 
-	var settingsRevision string
-	if err := tx.Get(ctx, &settingsRevision, `SELECT revision
+	settingsRevision, readErr := getOne[string](ctx, tx, "user_settings_document", input.CandidateUserID.String(), `SELECT revision
 		FROM user_settings_documents
 		WHERE user_id = ?
-		FOR SHARE`, input.CandidateUserID.String()); err != nil {
-		return zero, translateError("user_settings_document", input.CandidateUserID.String(), err)
+		FOR SHARE`, input.CandidateUserID.String())
+	if readErr != nil {
+		return zero, readErr
 	}
 
 	if settingsRevision != candidate.UserSettingsRevision.String() {

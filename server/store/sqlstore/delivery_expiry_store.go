@@ -25,7 +25,7 @@ func (s *SQLDeliveryBudgetStore) ListExpiredDeliveries(ctx context.Context, limi
 		return nil, store.NewErrInvalidInput("delivery_expiry", "limit", nil)
 	}
 
-	var rows []struct {
+	type expiryRow struct {
 		Family  string `db:"family"`
 		Source  string `db:"source"`
 		Attempt string `db:"attempt"`
@@ -33,9 +33,9 @@ func (s *SQLDeliveryBudgetStore) ListExpiredDeliveries(ctx context.Context, limi
 		Sitting string `db:"sitting"`
 		Class   string `db:"class"`
 	}
-	err := s.GetMaster().Select(
+	rows, err := list[expiryRow](
 		ctx,
-		&rows,
+		s.GetMaster(), "delivery_expiry", "",
 		`SELECT d.family, d.source, d.attempt, d.part, a.exam_sitting_id AS sitting,
 			sit.class_id AS class
 		FROM (

@@ -136,7 +136,7 @@ func (s *SQLBrowserDeliveryStore) DeclareBrowserDeliveryGaps(
 	input *store.BrowserDeliveryGapDeclaration,
 	command *store.CommandIdempotency,
 ) (*model.BrowserDeliveryGapResult, error) {
-	if input == nil || input.Declaration.Validate() != nil {
+	if input == nil {
 		return nil, store.NewErrInvalidInput("browser_delivery", "gaps", nil)
 	}
 
@@ -171,7 +171,7 @@ func (s *SQLBrowserDeliveryStore) SealBrowserDelivery(
 	input *store.BrowserDeliveryFinalDeclaration,
 	command *store.CommandIdempotency,
 ) (*model.BrowserSourceStatus, error) {
-	if input == nil || input.Declaration.Validate() != nil {
+	if input == nil {
 		return nil, store.NewErrInvalidInput("browser_delivery", "final", nil)
 	}
 
@@ -747,10 +747,11 @@ func (s *SQLBrowserDeliveryStore) BrowserDeliveryReceipts(
 			return nil, err
 		}
 
-		var rows [][]byte
-		if err := tx.Select(
+		rows, err := list[[]byte](
 			ctx,
-			&rows,
+			tx,
+			"browser_delivery",
+			string(access.SourceSessionID),
 			`SELECT receipt_canonical
 			FROM browser_activity_events
 			WHERE source_session_id = ?::uuid
@@ -759,24 +760,26 @@ func (s *SQLBrowserDeliveryStore) BrowserDeliveryReceipts(
 			LIMIT ?`,
 			string(access.SourceSessionID),
 			first,
-			limit+1,
-		); err != nil {
+			lookaheadLimit(limit),
+		)
+		if err != nil {
 			return nil, err
 		}
 
-		value := &model.BrowserReceiptPage{Receipts: []model.BrowserEventReceipt{}}
-		for i, raw := range rows {
+		receipts := make([]model.BrowserEventReceipt, 0, len(rows))
+		for _, raw := range rows {
 			var receipt model.BrowserEventReceipt
 			if json.Unmarshal(raw, &receipt) != nil || receipt.Validate() != nil {
 				return nil, invalidPersistedState("browser_delivery", "value", model.ErrDeliveryInvalid)
 			}
 
-			if i == limit {
-				next := receipt.Sequence
-				value.NextSequence = &next
-			} else {
-				value.Receipts = append(value.Receipts, receipt)
-			}
+			receipts = append(receipts, receipt)
+		}
+		pageReceipts, more := trimLookahead(receipts, limit)
+		value := &model.BrowserReceiptPage{Receipts: pageReceipts}
+		if more {
+			next := receipts[limit].Sequence
+			value.NextSequence = &next
 		}
 
 		raw, err := canonicalPreflightValue(value)

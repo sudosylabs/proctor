@@ -13,6 +13,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/internal/canonicaljson"
 	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/store"
 )
 
 // retainNativeTransitions keeps each rule status change one delivery record
@@ -49,6 +50,9 @@ func retainNativeTransitions(
 
 	if retired {
 		return nil
+	}
+	if err := model.ValidateNativeConditionTransitionCount(len(transitions)); err != nil {
+		return store.NewErrInvalidInput("native_condition", "transition_index", nil).Wrap(err)
 	}
 
 	received := owner.Now

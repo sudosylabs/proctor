@@ -45,6 +45,9 @@ func (l AssistantLevel) Within(maximum AssistantLevel) bool {
 	return l.IsValid() && maximum.IsValid() && l.rank() <= maximum.rank()
 }
 
+// AssistantCommandMaximumTimeout bounds an individual assistant command or session.
+const AssistantCommandMaximumTimeout = 10 * time.Minute
+
 // AssistantBudgets is the canonical per-attempt allowance, never a provider promise.
 type AssistantBudgets struct {
 	Turns                 int   `json:"turns"`
@@ -60,7 +63,7 @@ func (b AssistantBudgets) Valid() bool {
 	return b.Turns >= 1 && b.Turns <= 2000 && b.InputTokens >= 1 && b.InputTokens <= 100_000_000 &&
 		b.OutputTokens >= 1 && b.OutputTokens <= 10_000_000 && b.ToolCalls >= 0 && b.ToolCalls <= 20000 &&
 		b.Commands >= 0 && b.Commands <= 2000 && b.CommandSeconds >= 0 && b.CommandSeconds <= 86400 &&
-		b.CommandTimeoutSeconds >= 1 && b.CommandTimeoutSeconds <= 600 &&
+		b.CommandTimeoutSeconds >= 1 && b.CommandTimeoutSeconds <= int64(AssistantCommandMaximumTimeout/time.Second) &&
 		(b.Commands == 0 || b.CommandSeconds >= b.CommandTimeoutSeconds)
 }
 func (b AssistantBudgets) Within(c AssistantBudgets) bool {

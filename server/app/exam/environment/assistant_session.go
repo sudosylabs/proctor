@@ -71,7 +71,7 @@ func (t *Terminals) StartAssistantSession(ctx context.Context, inv invocation.In
 	if err != nil {
 		return err
 	}
-	if start.Timeout < time.Second || start.Timeout > MaxAssistantCommandTimeout {
+	if start.Timeout < time.Second || start.Timeout > model.AssistantCommandMaximumTimeout {
 		return ErrAssistantCommandInvalid
 	}
 	window := AssistantSessionWindow

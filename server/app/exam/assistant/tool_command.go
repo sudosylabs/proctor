@@ -57,7 +57,7 @@ func (r *turnRun) runCommand(arguments json.RawMessage, call model.AssistantCall
 	if input.TimeoutSeconds > 0 {
 		timeout = time.Duration(input.TimeoutSeconds) * time.Second
 	}
-	timeout = min(timeout, time.Duration(slot.TimeoutSeconds)*time.Second, environment.MaxAssistantCommandTimeout)
+	timeout = min(timeout, time.Duration(slot.TimeoutSeconds)*time.Second, model.AssistantCommandMaximumTimeout)
 	tag := model.AttemptEnvironmentProcessTag(slot.Tag)
 	result, err := r.service.terminals.RunAssistantCommand(r.ctx, r.inv, r.environmentAccess(), environment.AssistantCommand{
 		Tag: tag, Argv: []string{"/bin/sh", "-c", input.Command}, Timeout: timeout, OutputLimit: model.AssistantCallResultMaximumBytes})

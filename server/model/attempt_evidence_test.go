@@ -122,6 +122,8 @@ func TestAttemptEvidenceInventoryChainsRecords(t *testing.T) {
 	require.False(t, full.Admits(1))
 	_, err = full.Append([]byte(`{}`), false)
 	require.Error(t, err)
+	full.Records++
+	require.Error(t, full.Validate())
 	heavy := AttemptEvidenceInventory{Records: 1, Bytes: AttemptEvidenceMaximumBytes - 1, Digest: first.Digest}
 	require.True(t, heavy.Admits(1))
 	require.False(t, heavy.Admits(2))

@@ -24,9 +24,6 @@ import (
 // they change to the tag.
 const AssistantTagPrefix = "assistant:"
 
-// MaxAssistantCommandTimeout is the longest an assistant command may run.
-const MaxAssistantCommandTimeout = 10 * time.Minute
-
 // AssistantCommand is one non-interactive command: no terminal, input closed,
 // run from the workspace root. OutputLimit bounds each stream's evidence
 // prefix. A small trailing buffer lets the model still see how it ended.
@@ -72,7 +69,7 @@ func (t *Terminals) RunAssistantCommand(
 		return AssistantCommandResult{}, err
 	}
 	if !command.Tag.IsValid() || !strings.HasPrefix(string(command.Tag), AssistantTagPrefix) || len(command.Argv) == 0 ||
-		command.Timeout <= 0 || command.Timeout > MaxAssistantCommandTimeout || command.OutputLimit < 1 ||
+		command.Timeout <= 0 || command.Timeout > model.AssistantCommandMaximumTimeout || command.OutputLimit < 1 ||
 		command.OutputLimit > model.AssistantCallResultMaximumBytes {
 		return AssistantCommandResult{}, ErrAssistantCommandInvalid
 	}

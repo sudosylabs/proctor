@@ -49,11 +49,11 @@ func TestRetentionPolicySettingsAcceptOnlyBoundedNonNegativeDays(t *testing.T) {
 		{"submission", 36500, func(s *RetentionPolicySettings, days int) { s.SubmissionRetentionDays = days }},
 		{"integrity", 36500, func(s *RetentionPolicySettings, days int) { s.IntegrityRetentionDays = days }},
 		{"audit", 36500, func(s *RetentionPolicySettings, days int) { s.AuditRetentionDays = days }},
-		{"export", 7, func(s *RetentionPolicySettings, days int) { s.ExportRetentionDays = days }},
+		{"export", ExamExportMaximumDays, func(s *RetentionPolicySettings, days int) { s.ExportRetentionDays = days }},
 		{"grace", 36500, func(s *RetentionPolicySettings, days int) { s.DeletionGraceDays = days }},
 	} {
 		t.Run(field.name, func(t *testing.T) {
-			for _, days := range []int{0, 1, 7, 8, 36500, -1, 36501, math.MaxInt} {
+			for _, days := range []int{0, 1, field.maximum, field.maximum + 1, -1, math.MaxInt} {
 				settings := RetentionPolicySettings{}
 				field.set(&settings, days)
 				err := settings.Validate()

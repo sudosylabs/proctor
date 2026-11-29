@@ -113,6 +113,26 @@ func TestExamRevisionRejectsIncompleteOrUnboundedSnapshots(t *testing.T) {
 	}
 }
 
+func TestExamRevisionResourceAndStarterFileCeilings(t *testing.T) {
+	t.Parallel()
+	sha := fmt.Sprintf("%x", sha256.Sum256([]byte("file")))
+	resource := ExamRevisionResource{ResourceID: NewExamResourceID(), FileEntryID: NewFileEntryID(), FileRevisionID: NewFileRevisionID(),
+		RenditionID: NewFileRenditionID(), DisplayName: "Reference", Position: ExamResourceMaximumCount - 1,
+		MediaType: ExamResourceMediaText, SizeBytes: ExamResourceMaximumBytes, SHA256: sha}
+	require.NoError(t, resource.Validate())
+	resource.Position++
+	require.Error(t, resource.Validate())
+	resource.Position--
+	resource.SizeBytes++
+	require.Error(t, resource.Validate())
+	entry := ExamRevisionStarterWorkspaceEntry{EntryID: NewStarterWorkspaceEntryID(), Kind: StarterWorkspaceEntryFile, Path: "starter.txt",
+		ObjectID: NewStarterWorkspaceObjectID(), ContentVersion: WorkspaceContentVersion(NewID()), MediaType: "text/plain",
+		SizeBytes: StarterWorkspaceMaximumFileBytes, SHA256: sha}
+	require.NoError(t, entry.Validate())
+	entry.SizeBytes++
+	require.Error(t, entry.Validate())
+}
+
 func TestNewLiveCorrectionExamRevisionChangesOnlyCorrectableMaterial(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 8, 15, 14, 0, 0, 0, time.UTC)

@@ -192,7 +192,7 @@ func retainBrowserIntegrity(
 		return err
 	}
 
-	if group.Details < 100 &&
+	if model.ValidBrowserFlagEvidenceCount(group.Details+1) &&
 		budget.Records < model.BrowserEvidenceRecordLimit &&
 		budget.Bytes+int64(len(raw)) <= model.BrowserEvidenceByteLimit {
 		evidence, evidenceErr := browserIntegrityEvidence(attempt, owner.Part, group.Flag, owner.Generation, detail, receivedAt, budget.Now)

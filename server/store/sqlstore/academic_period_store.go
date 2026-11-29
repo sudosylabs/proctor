@@ -217,13 +217,14 @@ func createAcademicPeriod(
 
 // Get returns a not-found error when the period is absent or archived.
 func (s SQLAcademicPeriodStore) Get(ctx context.Context, id model.AcademicPeriodID) (*model.AcademicPeriod, error) {
-	var row academicPeriodRow
+
 	query := s.academicPeriodsQuery.Where(sq.Eq{
 		"academic_periods.id":          id,
 		"academic_periods.archived_at": nil,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("academic_period", id.String(), err)
+	row, readErr := getOneBuilder[academicPeriodRow](ctx, s.GetMaster(), "academic_period", id.String(), query)
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }
@@ -233,10 +234,7 @@ func (s SQLAcademicPeriodStore) GetByOwnerName(
 	owner model.Resource,
 	name string,
 ) (*model.AcademicPeriod, error) {
-	if owner.Validate() != nil || (owner.Type != model.ResourceInstitution && owner.Type != model.ResourceAcademicUnit) {
-		return nil, store.NewErrInvalidInput("academic_period", "owner", owner)
-	}
-	var row academicPeriodRow
+
 	ownerColumn := "academic_periods.institution_id"
 	if owner.Type == model.ResourceAcademicUnit {
 		ownerColumn = "academic_periods.academic_unit_id"
@@ -247,8 +245,9 @@ func (s SQLAcademicPeriodStore) GetByOwnerName(
 		"academic_periods.name":        name,
 		"academic_periods.archived_at": nil,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("academic_period", owner.ID+"/"+name, err)
+	row, readErr2 := getOneBuilder[academicPeriodRow](ctx, s.GetMaster(), "academic_period", owner.ID+"/"+name, query)
+	if readErr2 != nil {
+		return nil, readErr2
 	}
 	return row.model()
 }
@@ -348,30 +347,22 @@ func (s SQLAcademicPeriodStore) ListVisible(
 		query = query.Where(sq.Lt{"academic_periods.start_at": model.TimeUTC(options.OverlapsUntil)})
 	}
 
-	comparison, direction := ">", ""
-	if options.Descending {
-		comparison, direction = "<", " DESC"
+	order := keysetOrder{first: "academic_periods.name", second: "academic_periods.id", descending: options.Descending}
+	if !byName {
+		order.first, order.second, order.third = "academic_periods.start_at", order.first, order.second
 	}
-	if byName {
-		if !options.AfterID.IsZero() {
-			query = query.Where("(academic_periods.name, academic_periods.id) "+comparison+" (?, ?)", options.AfterName, options.AfterID)
+	if !options.AfterID.IsZero() {
+		if byName {
+			query = query.Where(order.predicate(), options.AfterName, options.AfterID)
+		} else {
+			query = query.Where(order.predicate(), model.TimeUTC(options.AfterStartAt), options.AfterName, options.AfterID)
 		}
-		query = query.OrderBy("academic_periods.name"+direction, "academic_periods.id"+direction)
-	} else {
-		if !options.AfterID.IsZero() {
-			query = query.Where(
-				"(academic_periods.start_at, academic_periods.name, academic_periods.id) "+comparison+" (?, ?, ?)",
-				model.TimeUTC(options.AfterStartAt),
-				options.AfterName,
-				options.AfterID,
-			)
-		}
-		query = query.OrderBy("academic_periods.start_at"+direction, "academic_periods.name"+direction, "academic_periods.id"+direction)
 	}
+	query = query.OrderBy(order.orderColumns()...)
 	query = query.Limit(uint64(options.Limit))
-	rows := []academicPeriodRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list visible academic periods: %w", err)
+	rows, readErr3 := listBuilder[academicPeriodRow](ctx, s.GetMaster(), "academic_period", "", query)
+	if readErr3 != nil {
+		return nil, fmt.Errorf("list visible academic periods: %w", readErr3)
 	}
 
 	result := make([]*model.AcademicPeriod, 0, len(rows))

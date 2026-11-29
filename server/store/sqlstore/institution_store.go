@@ -141,25 +141,27 @@ func (s SQLInstitutionStore) Save(ctx context.Context, institution *model.Instit
 
 // Get returns the unarchived institution with id, or a not-found error.
 func (s SQLInstitutionStore) Get(ctx context.Context, id model.InstitutionID) (*model.Institution, error) {
-	var row institutionRow
+
 	query := s.institutionsQuery.Where(sq.Eq{
 		"institutions.id":          id,
 		"institutions.archived_at": nil,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("institution", id.String(), err)
+	row, readErr := getOneBuilder[institutionRow](ctx, s.GetMaster(), "institution", id.String(), query)
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }
 
 func (s SQLInstitutionStore) GetSingleton(ctx context.Context) (*model.Institution, error) {
-	var row institutionRow
+
 	query := s.institutionsQuery.Where(sq.Eq{
 		"institutions.singleton":   true,
 		"institutions.archived_at": nil,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("institution", "singleton", err)
+	row, readErr2 := getOneBuilder[institutionRow](ctx, s.GetMaster(), "institution", "singleton", query)
+	if readErr2 != nil {
+		return nil, readErr2
 	}
 	return row.model()
 }

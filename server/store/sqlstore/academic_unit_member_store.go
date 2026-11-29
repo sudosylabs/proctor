@@ -254,12 +254,12 @@ func (s SQLAcademicUnitMemberStore) Save(
 
 // Get returns a not-found error when the membership is absent or archived.
 func (s SQLAcademicUnitMemberStore) Get(ctx context.Context, id model.AcademicUnitMemberID) (*model.AcademicUnitMember, error) {
-	var row academicUnitMemberRow
-	if err := s.GetMaster().GetBuilder(ctx, &row, s.query.Where(sq.Eq{
+	row, readErr := getOneBuilder[academicUnitMemberRow](ctx, s.GetMaster(), "academic_unit_member", id.String(), s.query.Where(sq.Eq{
 		"academic_unit_members.id":          id,
 		"academic_unit_members.archived_at": nil,
-	})); err != nil {
-		return nil, translateError("academic_unit_member", id.String(), err)
+	}))
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }
@@ -649,9 +649,9 @@ func (s SQLAcademicUnitMemberStore) selectMembers(
 	ctx context.Context,
 	query sq.SelectBuilder,
 ) ([]*model.AcademicUnitMember, error) {
-	rows := []academicUnitMemberRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list academic unit members: %w", err)
+	rows, readErr2 := listBuilder[academicUnitMemberRow](ctx, s.GetMaster(), "academic_unit_member", "", query)
+	if readErr2 != nil {
+		return nil, fmt.Errorf("list academic unit members: %w", readErr2)
 	}
 	result := make([]*model.AcademicUnitMember, 0, len(rows))
 	for _, row := range rows {
@@ -724,15 +724,12 @@ func (s SQLAcademicUnitMemberStore) ListPageByAcademicUnit(
 		options.MembershipPageKeyset,
 		options.AfterID.String(),
 	)
-	members, err := s.selectMembers(ctx, query.Limit(uint64(options.Limit+1))) //nolint:gosec // G115: validAcademicUnitMemberPageOptions bounds Limit to 1..200.
+	members, err := s.selectMembers(ctx, query.Limit(uint64(lookaheadLimit(options.Limit)))) //nolint:gosec // G115: validAcademicUnitMemberPageOptions bounds Limit to 1..200.
 	if err != nil {
 		return nil, err
 	}
 
-	more := len(members) > options.Limit
-	if more {
-		members = members[:options.Limit]
-	}
+	members, more := trimLookahead(members, options.Limit)
 
 	return &store.AcademicUnitMemberPage{Members: members, HasMore: more}, nil
 }

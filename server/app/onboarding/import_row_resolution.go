@@ -186,17 +186,14 @@ func (s *Service) resolveInstitutionImportRow(
 		return invitationStoreErrors.Translate(err)
 	}
 
-	period, err := s.periods.GetByOwnerName(
-		ctx,
-		model.Resource{Type: model.ResourceAcademicUnit, ID: unit.ID.String()},
-		values["academic_period"],
-	)
+	periodQuery := store.AcademicPeriodNameLookup{
+		Owner: model.Resource{Type: model.ResourceAcademicUnit, ID: unit.ID.String()},
+		Name:  values["academic_period"],
+	}
+	period, err := s.lookupImportAcademicPeriod(ctx, periodQuery)
 	if store.IsNotFound(err) {
-		period, err = s.periods.GetByOwnerName(
-			ctx,
-			model.Resource{Type: model.ResourceInstitution, ID: institution.ID.String()},
-			values["academic_period"],
-		)
+		periodQuery.Owner = model.Resource{Type: model.ResourceInstitution, ID: institution.ID.String()}
+		period, err = s.lookupImportAcademicPeriod(ctx, periodQuery)
 	}
 
 	if err != nil {
@@ -223,16 +220,24 @@ func (s *Service) resolveInstitutionImportRow(
 	return validateImportStudentCandidate(current.ActorUserID, class, period, row)
 }
 
+func (s *Service) lookupImportAcademicPeriod(ctx context.Context, query store.AcademicPeriodNameLookup) (*model.AcademicPeriod, error) {
+	if err := query.Validate(); err != nil {
+		return nil, err
+	}
+	return s.periods.GetByOwnerName(ctx, query.Owner, query.Name)
+}
+
 func (s *Service) resolveExactAcademicUnit(
 	ctx context.Context,
 	institutionID model.InstitutionID,
 	name string,
 ) (*model.AcademicUnit, error) {
-	if !institutionID.IsValid() || name == "" {
+	query := store.AcademicUnitNameLookup{InstitutionID: institutionID, Name: name}
+	if err := query.Validate(); err != nil {
 		return nil, apperror.New("request.invalid")
 	}
 
-	exact, err := s.academicUnits.GetByName(ctx, institutionID, name)
+	exact, err := s.academicUnits.GetByName(ctx, query.InstitutionID, query.Name)
 	if err != nil {
 		return nil, invitationStoreErrors.Translate(err)
 	}

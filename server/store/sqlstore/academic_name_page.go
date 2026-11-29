@@ -32,14 +32,11 @@ func academicNamePage(query sq.SelectBuilder, table string, options store.Academ
 		return query, false
 	}
 	query = academicNameFilter(query, table, options.Term)
-	direction, comparison := "ASC", ">"
-	if options.Descending {
-		direction, comparison = "DESC", "<"
-	}
+	order := keysetOrder{first: table + ".name", second: table + ".id", descending: options.Descending}
 	if options.AfterID != "" {
-		query = query.Where("("+table+".name, "+table+".id) "+comparison+" (?, ?)", options.AfterName, options.AfterID)
+		query = query.Where(order.predicate(), options.AfterName, options.AfterID)
 	}
-	return query.OrderBy(table+".name "+direction, table+".id "+direction).Limit(uint64(options.Limit)), true
+	return query.OrderBy(order.orderColumns()...).Limit(uint64(options.Limit)), true
 }
 
 // academicNameFilter applies the optional term filter, the only filter an

@@ -217,13 +217,14 @@ func createAcademicUnit(
 
 // Get returns a not-found error when the unit is absent or archived.
 func (s SQLAcademicUnitStore) Get(ctx context.Context, id model.AcademicUnitID) (*model.AcademicUnit, error) {
-	var row academicUnitRow
+
 	query := s.academicUnitsQuery.Where(sq.Eq{
 		"academic_units.id":          id,
 		"academic_units.archived_at": nil,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("academic_unit", id.String(), err)
+	row, readErr := getOneBuilder[academicUnitRow](ctx, s.GetMaster(), "academic_unit", id.String(), query)
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }
@@ -232,8 +233,7 @@ func (s SQLAcademicUnitStore) Get(ctx context.Context, id model.AcademicUnitID) 
 // the root. The recursive query is bounded by the cycle invariant enforced by
 // Save and Update.
 func (s SQLAcademicUnitStore) ListAncestors(ctx context.Context, id model.AcademicUnitID) ([]*model.AcademicUnit, error) {
-	rows := []academicUnitRow{}
-	if err := s.GetMaster().Select(ctx, &rows, `
+	rows, readErr2 := list[academicUnitRow](ctx, s.GetMaster(), "academic_unit", "", `
 		WITH RECURSIVE ancestors AS (
 			SELECT id, created_at, updated_at, archived_at, revision, institution_id, parent_id,
 				kind, name, display_name, description, 0 AS depth
@@ -251,8 +251,9 @@ func (s SQLAcademicUnitStore) ListAncestors(ctx context.Context, id model.Academ
 		SELECT id, created_at, updated_at, archived_at, revision, institution_id, parent_id, kind,
 			name, display_name, description
 		FROM ancestors
-		ORDER BY depth`, id); err != nil {
-		return nil, fmt.Errorf("list academic unit ancestors: %w", err)
+		ORDER BY depth`, id)
+	if readErr2 != nil {
+		return nil, fmt.Errorf("list academic unit ancestors: %w", readErr2)
 	}
 
 	if len(rows) == 0 {
@@ -290,9 +291,9 @@ func (s SQLAcademicUnitStore) ListChildren(
 		return nil, store.NewErrInvalidInput("academic_unit", "list_options", options)
 	}
 
-	rows := []academicUnitRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list academic unit children: %w", err)
+	rows, readErr3 := listBuilder[academicUnitRow](ctx, s.GetMaster(), "academic_unit", "", query)
+	if readErr3 != nil {
+		return nil, fmt.Errorf("list academic unit children: %w", readErr3)
 	}
 
 	units := make([]*model.AcademicUnit, 0, len(rows))
@@ -324,9 +325,9 @@ func (s SQLAcademicUnitStore) Search(
 		return nil, store.NewErrInvalidInput("academic_unit", "list_options", options)
 	}
 
-	rows := []academicUnitRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("search academic units: %w", err)
+	rows, readErr4 := listBuilder[academicUnitRow](ctx, s.GetMaster(), "academic_unit", "", query)
+	if readErr4 != nil {
+		return nil, fmt.Errorf("search academic units: %w", readErr4)
 	}
 
 	units := make([]*model.AcademicUnit, 0, len(rows))
@@ -345,18 +346,15 @@ func (s SQLAcademicUnitStore) Search(
 // GetByName returns the unarchived academic unit of the institution with the
 // exact name, or a not-found error.
 func (s SQLAcademicUnitStore) GetByName(ctx context.Context, institutionID model.InstitutionID, name string) (*model.AcademicUnit, error) {
-	if !institutionID.IsValid() || name == "" {
-		return nil, store.NewErrInvalidInput("academic_unit", "name", nil)
-	}
 
-	var row academicUnitRow
 	query := s.academicUnitsQuery.Where(sq.Eq{
 		"academic_units.institution_id": institutionID,
 		"academic_units.name":           name,
 		"academic_units.archived_at":    nil,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("academic_unit", name, err)
+	row, readErr5 := getOneBuilder[academicUnitRow](ctx, s.GetMaster(), "academic_unit", name, query)
+	if readErr5 != nil {
+		return nil, readErr5
 	}
 
 	return row.model()

@@ -50,6 +50,34 @@ func (in *InstitutionUpdate) Validate() error {
 	return in.Institution.Validate()
 }
 
+// AcademicUnitNameLookup identifies a unit by its exact institutional name.
+type AcademicUnitNameLookup struct {
+	InstitutionID model.InstitutionID
+	Name          string
+}
+
+// Validate checks the selector before attempting the lookup.
+func (q AcademicUnitNameLookup) Validate() error {
+	if !q.InstitutionID.IsValid() || q.Name == "" {
+		return NewErrInvalidInput("academic_unit", "name", nil)
+	}
+	return nil
+}
+
+// AcademicPeriodNameLookup identifies a period by name within one owner.
+type AcademicPeriodNameLookup struct {
+	Owner model.Resource
+	Name  string
+}
+
+// Validate requires an owner kind that can hold academic periods.
+func (q AcademicPeriodNameLookup) Validate() error {
+	if q.Owner.Validate() != nil || (q.Owner.Type != model.ResourceInstitution && q.Owner.Type != model.ResourceAcademicUnit) {
+		return NewErrInvalidInput("academic_period", "owner", q.Owner)
+	}
+	return nil
+}
+
 // AcademicUnitCreation creates a unit and completes its recorded audit attempt
 // in one transaction.
 type AcademicUnitCreation struct {

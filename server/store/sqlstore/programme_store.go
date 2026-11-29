@@ -123,13 +123,14 @@ func (s SQLProgrammeStore) createProgramme(
 
 // Get returns the unarchived programme with id, or a not-found error.
 func (s SQLProgrammeStore) Get(ctx context.Context, id model.ProgrammeID) (*model.Programme, error) {
-	var row programmeRow
+
 	query := s.programmesQuery.Where(sq.Eq{
 		"programmes.id":          id,
 		"programmes.archived_at": nil,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("programme", id.String(), err)
+	row, readErr := getOneBuilder[programmeRow](ctx, s.GetMaster(), "programme", id.String(), query)
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }
@@ -137,14 +138,15 @@ func (s SQLProgrammeStore) Get(ctx context.Context, id model.ProgrammeID) (*mode
 // GetByName returns the unarchived programme of the academic unit with the
 // exact name, or a not-found error.
 func (s SQLProgrammeStore) GetByName(ctx context.Context, academicUnitID model.AcademicUnitID, name string) (*model.Programme, error) {
-	var row programmeRow
+
 	query := s.programmesQuery.Where(sq.Eq{
 		"programmes.academic_unit_id": academicUnitID,
 		"programmes.name":             name,
 		"programmes.archived_at":      nil,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("programme", academicUnitID.String()+"/"+name, err)
+	row, readErr2 := getOneBuilder[programmeRow](ctx, s.GetMaster(), "programme", academicUnitID.String()+"/"+name, query)
+	if readErr2 != nil {
+		return nil, readErr2
 	}
 	return row.model()
 }
@@ -159,9 +161,9 @@ func (s SQLProgrammeStore) ListByAcademicUnit(ctx context.Context, academicUnitI
 		}).
 		OrderBy("programmes.name", "programmes.id")
 
-	rows := []programmeRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list programmes by academic unit: %w", err)
+	rows, readErr3 := listBuilder[programmeRow](ctx, s.GetMaster(), "programme", "", query)
+	if readErr3 != nil {
+		return nil, fmt.Errorf("list programmes by academic unit: %w", readErr3)
 	}
 	programmes := make([]*model.Programme, 0, len(rows))
 	for _, row := range rows {
@@ -185,9 +187,9 @@ func (s SQLProgrammeStore) SearchByAcademicUnit(
 	if !valid {
 		return nil, store.NewErrInvalidInput("programme", "list_options", options)
 	}
-	rows := []programmeRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("search programmes: %w", err)
+	rows, readErr4 := listBuilder[programmeRow](ctx, s.GetMaster(), "programme", "", query)
+	if readErr4 != nil {
+		return nil, fmt.Errorf("search programmes: %w", readErr4)
 	}
 	result := make([]*model.Programme, 0, len(rows))
 	for _, row := range rows {

@@ -37,15 +37,13 @@ func (s SQLAcademicUnitStore) ListWithinSubtrees(
 	}
 
 	subtree, rootsArg := academicSubtreeCTE("granted_units", roots)
-	found := []string{}
-	if err := s.GetMaster().Select(ctx, &found, `
+	found, readErr := list[string](ctx, s.GetMaster(), "academic_unit_summary", "", `
 		WITH RECURSIVE `+subtree+`
 		SELECT DISTINCT granted_units.id
 		FROM granted_units
-		WHERE granted_units.id = ANY(?)`,
-		rootsArg, pq.Array(idStrings(ids)),
-	); err != nil {
-		return nil, fmt.Errorf("list academic units within subtrees: %w", err)
+		WHERE granted_units.id = ANY(?)`, rootsArg, pq.Array(idStrings(ids)))
+	if readErr != nil {
+		return nil, fmt.Errorf("list academic units within subtrees: %w", readErr)
 	}
 	return typedIDs[model.AcademicUnitID](found), nil
 }
@@ -101,22 +99,20 @@ func (s SQLAcademicUnitMemberStore) CountCurrentByAcademicUnits(
 					)`))
 	}
 
-	rows := []struct {
+	rows, readErr2 := list[struct {
 		AcademicUnitID string `db:"academic_unit_id"`
 		Members        int    `db:"members"`
 		Student        int    `db:"student"`
 		Staff          int    `db:"staff"`
 		Teacher        int    `db:"teacher"`
 		External       int    `db:"external"`
-	}{}
-	if err := s.GetMaster().Select(ctx, &rows, `
+	}](ctx, s.GetMaster(), "academic_unit_summary", "", `
 		SELECT `+strings.Join(columns, ", ")+`
 		FROM (SELECT DISTINCT id FROM unnest($2::text[]) AS listed(id)) units
 		`+strings.Join(joins, "\n\t\t")+`
-		ORDER BY units.id`,
-		at, pq.Array(idStrings(options.AcademicUnitIDs)),
-	); err != nil {
-		return nil, fmt.Errorf("count academic unit members: %w", err)
+		ORDER BY units.id`, at, pq.Array(idStrings(options.AcademicUnitIDs)))
+	if readErr2 != nil {
+		return nil, fmt.Errorf("count academic unit members: %w", readErr2)
 	}
 
 	counts := make([]store.AcademicUnitMemberCount, 0, len(rows))
@@ -152,12 +148,11 @@ func (s SQLRoleBindingStore) ListAcademicUnitAdministrators(
 		return []store.AcademicUnitAdministrators{}, nil
 	}
 
-	rows := []struct {
+	rows, readErr3 := list[struct {
 		AcademicUnitID string         `db:"academic_unit_id"`
 		UserIDs        pq.StringArray `db:"user_ids"`
 		Total          int            `db:"total"`
-	}{}
-	if err := s.GetMaster().Select(ctx, &rows, `
+	}](ctx, s.GetMaster(), "academic_unit_summary", "", `
 		WITH administrators AS (
 			SELECT role_bindings.scope_id AS academic_unit_id, role_bindings.user_id,
 				min(role_bindings.start_at) AS since
@@ -177,14 +172,9 @@ func (s SQLRoleBindingStore) ListAcademicUnitAdministrators(
 			count(*) AS total
 		FROM administrators
 		GROUP BY academic_unit_id
-		ORDER BY academic_unit_id`,
-		string(model.RoleScopeAcademicUnit),
-		pq.Array(idStrings(options.AcademicUnitIDs)),
-		model.TimeUTC(options.ActiveAt),
-		string(model.ActionAcademicUnitManage),
-		options.Limit,
-	); err != nil {
-		return nil, fmt.Errorf("list academic unit administrators: %w", err)
+		ORDER BY academic_unit_id`, string(model.RoleScopeAcademicUnit), pq.Array(idStrings(options.AcademicUnitIDs)), model.TimeUTC(options.ActiveAt), string(model.ActionAcademicUnitManage), options.Limit)
+	if readErr3 != nil {
+		return nil, fmt.Errorf("list academic unit administrators: %w", readErr3)
 	}
 
 	result := make([]store.AcademicUnitAdministrators, 0, len(rows))

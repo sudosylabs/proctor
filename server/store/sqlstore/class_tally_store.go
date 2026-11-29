@@ -116,11 +116,10 @@ func (s SQLProgrammeLevelStore) CountByProgrammes(
 		return []store.ProgrammeLevelCount{}, nil
 	}
 
-	rows := []struct {
+	rows, readErr := list[struct {
 		ProgrammeID string `db:"programme_id"`
 		Count       int    `db:"count"`
-	}{}
-	if err := s.GetMaster().Select(ctx, &rows, `
+	}](ctx, s.GetMaster(), "class_tally", "", `
 		SELECT programmes.id AS programme_id, counted.count
 		FROM (SELECT DISTINCT id FROM unnest(?::text[]) AS listed(id)) programmes
 		CROSS JOIN LATERAL (
@@ -132,8 +131,9 @@ func (s SQLProgrammeLevelStore) CountByProgrammes(
 				LIMIT `+strconv.Itoa(maximum+1)+`
 			) bounded
 		) counted
-		ORDER BY programmes.id`, pq.Array(idStrings(programmeIDs))); err != nil {
-		return nil, fmt.Errorf("count programme levels: %w", err)
+		ORDER BY programmes.id`, pq.Array(idStrings(programmeIDs)))
+	if readErr != nil {
+		return nil, fmt.Errorf("count programme levels: %w", readErr)
 	}
 
 	counts := make([]store.ProgrammeLevelCount, 0, len(rows))

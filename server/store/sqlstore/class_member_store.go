@@ -821,12 +821,12 @@ func recordClassEnrollmentAudits(
 
 // Get returns the unarchived class member with id, or a not-found error.
 func (s SQLClassMemberStore) Get(ctx context.Context, id model.ClassMemberID) (*model.ClassMember, error) {
-	var row classMemberRow
-	if err := s.GetMaster().GetBuilder(ctx, &row, s.query.Where(sq.Eq{
+	row, readErr := getOneBuilder[classMemberRow](ctx, s.GetMaster(), "class_member", id.String(), s.query.Where(sq.Eq{
 		"class_members.id":          id,
 		"class_members.archived_at": nil,
-	})); err != nil {
-		return nil, translateError("class_member", id.String(), err)
+	}))
+	if readErr != nil {
+		return nil, readErr
 	}
 
 	return row.model()
@@ -1216,9 +1216,9 @@ func (s SQLClassMemberStore) selectMembers(
 	ctx context.Context,
 	query sq.SelectBuilder,
 ) ([]*model.ClassMember, error) {
-	rows := []classMemberRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list class members: %w", err)
+	rows, readErr2 := listBuilder[classMemberRow](ctx, s.GetMaster(), "class_member", "", query)
+	if readErr2 != nil {
+		return nil, fmt.Errorf("list class members: %w", readErr2)
 	}
 	result := make([]*model.ClassMember, 0, len(rows))
 	for _, row := range rows {
@@ -1294,15 +1294,12 @@ func (s SQLClassMemberStore) ListPageByClass(ctx context.Context, options store.
 	}
 
 	query := orderMembershipPage(filterClassMemberPage(s.query, options), "class_members", options.MembershipPageKeyset, options.AfterID.String())
-	members, err := s.selectMembers(ctx, query.Limit(uint64(options.Limit+1))) //nolint:gosec // G115: validClassMemberPageOptions bounds Limit to 1..200.
+	members, err := s.selectMembers(ctx, query.Limit(uint64(lookaheadLimit(options.Limit)))) //nolint:gosec // G115: validClassMemberPageOptions bounds Limit to 1..200.
 	if err != nil {
 		return nil, err
 	}
 
-	more := len(members) > options.Limit
-	if more {
-		members = members[:options.Limit]
-	}
+	members, more := trimLookahead(members, options.Limit)
 
 	return &store.ClassMemberPage{Members: members, HasMore: more}, nil
 }
@@ -1334,11 +1331,10 @@ func (s SQLClassMemberStore) CountCurrentByClasses(
 	}
 
 	at = model.TimeUTC(at)
-	rows := []struct {
+	rows, readErr3 := list[struct {
 		ClassID string `db:"class_id"`
 		Count   int    `db:"count"`
-	}{}
-	if err := s.GetMaster().Select(ctx, &rows, `
+	}](ctx, s.GetMaster(), "class_member", "", `
 		SELECT classes.id AS class_id, counted.count
 		FROM unnest(?::text[]) AS classes(id)
 		CROSS JOIN LATERAL (
@@ -1353,10 +1349,9 @@ func (s SQLClassMemberStore) CountCurrentByClasses(
 				LIMIT `+strconv.Itoa(maximum+1)+`
 			) bounded
 		) counted
-		WHERE counted.count > 0`,
-		pq.Array(idStrings(classIDs)), at, at,
-	); err != nil {
-		return nil, fmt.Errorf("count current class members: %w", err)
+		WHERE counted.count > 0`, pq.Array(idStrings(classIDs)), at, at)
+	if readErr3 != nil {
+		return nil, fmt.Errorf("count current class members: %w", readErr3)
 	}
 
 	counts := make([]store.ClassStudentCount, 0, len(rows))
@@ -1415,12 +1410,6 @@ func (s SQLClassMemberStore) ListTransfers(
 		return []store.ClassMemberTransfer{}, nil
 	}
 
-	rows := []struct {
-		ClassMemberID string    `db:"class_member_id"`
-		ToClassID     string    `db:"to_class_id"`
-		ToClassName   string    `db:"to_class_name"`
-		At            time.Time `db:"transfer_at"`
-	}{}
 	query := filterClassVisibility(sq.Select(
 		"DISTINCT ON (ended.id) ended.id AS class_member_id",
 		"next.class_id AS to_class_id",
@@ -1435,8 +1424,14 @@ func (s SQLClassMemberStore) ListTransfers(
 		Where("ended.id = ANY(?)", pq.Array(idStrings(memberIDs))).
 		Where("ended.archived_at IS NULL AND ended.end_at IS NOT NULL"), visibility).
 		OrderBy("ended.id", "next.id")
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list class member transfers: %w", err)
+	rows, readErr4 := listBuilder[struct {
+		ClassMemberID string    `db:"class_member_id"`
+		ToClassID     string    `db:"to_class_id"`
+		ToClassName   string    `db:"to_class_name"`
+		At            time.Time `db:"transfer_at"`
+	}](ctx, s.GetMaster(), "class_member", "", query)
+	if readErr4 != nil {
+		return nil, fmt.Errorf("list class member transfers: %w", readErr4)
 	}
 
 	transfers := make([]store.ClassMemberTransfer, 0, len(rows))

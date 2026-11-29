@@ -130,13 +130,14 @@ func (s SQLClassStore) createClass(ctx context.Context, candidate *model.Class, 
 
 // Get returns the unarchived class with id, or a not-found error.
 func (s SQLClassStore) Get(ctx context.Context, id model.ClassID) (*model.Class, error) {
-	var row classRow
+
 	query := s.classesQuery.Where(sq.Eq{
 		"classes.id":          id,
 		"classes.archived_at": nil,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("class", id.String(), err)
+	row, readErr := getOneBuilder[classRow](ctx, s.GetMaster(), "class", id.String(), query)
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }
@@ -268,8 +269,7 @@ func filterClassVisibility(query sq.SelectBuilder, visibility store.ClassVisibil
 // programme level and programme, or a not-found error when any link is absent
 // or archived.
 func (s SQLClassStore) GetAcademicUnitID(ctx context.Context, id model.ClassID) (model.AcademicUnitID, error) {
-	var academicUnitID string
-	if err := s.GetMaster().Get(ctx, &academicUnitID, `
+	academicUnitID, readErr2 := getOne[string](ctx, s.GetMaster(), "class", id.String(), `
 		SELECT programmes.academic_unit_id
 		FROM classes
 		JOIN programme_levels ON programme_levels.id = classes.programme_level_id
@@ -277,8 +277,9 @@ func (s SQLClassStore) GetAcademicUnitID(ctx context.Context, id model.ClassID) 
 		WHERE classes.id = ?
 			AND classes.archived_at IS NULL
 			AND programme_levels.archived_at IS NULL
-			AND programmes.archived_at IS NULL`, id); err != nil {
-		return "", translateError("class", id.String(), err)
+			AND programmes.archived_at IS NULL`, id)
+	if readErr2 != nil {
+		return "", readErr2
 	}
 	parsed, err := parsePersistedID("class", "academic_unit_id", academicUnitID, model.ParseAcademicUnitID)
 	if err != nil {

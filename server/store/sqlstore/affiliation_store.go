@@ -230,12 +230,12 @@ func (s SQLAffiliationStore) Save(
 
 // Get returns the unarchived affiliation with id, or a not-found error.
 func (s SQLAffiliationStore) Get(ctx context.Context, id model.AffiliationID) (*model.Affiliation, error) {
-	var row affiliationRow
-	if err := s.GetMaster().GetBuilder(ctx, &row, s.query.Where(sq.Eq{
+	row, readErr := getOneBuilder[affiliationRow](ctx, s.GetMaster(), "affiliation", id.String(), s.query.Where(sq.Eq{
 		"affiliations.id":          id,
 		"affiliations.archived_at": nil,
-	})); err != nil {
-		return nil, translateError("affiliation", id.String(), err)
+	}))
+	if readErr != nil {
+		return nil, readErr
 	}
 
 	return row.model()
@@ -534,9 +534,9 @@ func (s SQLAffiliationStore) selectAffiliations(
 	ctx context.Context,
 	query sq.SelectBuilder,
 ) ([]*model.Affiliation, error) {
-	rows := []affiliationRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list affiliations: %w", err)
+	rows, readErr2 := listBuilder[affiliationRow](ctx, s.GetMaster(), "affiliation", "", query)
+	if readErr2 != nil {
+		return nil, fmt.Errorf("list affiliations: %w", readErr2)
 	}
 	result := make([]*model.Affiliation, 0, len(rows))
 	for _, row := range rows {

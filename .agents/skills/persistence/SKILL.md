@@ -67,6 +67,9 @@ something an installation will live with for years.
 - **Move Store time in tests** with `storetest.AdvanceClock`. Take fixtures
   and comparison instants from `storetest.DatabaseNow`. Each node in a
   multi-node test has its own Store clock.
+- **Advance time only on converted paths.** An inline `clock_timestamp()`
+  reads real PostgreSQL time, so mixing it with the Store's offset can make
+  a test pass or fail for the wrong reason.
 - **Inline SQL clocks** remain in the areas awaiting conversion: general
   authorization, academic administration and invitations, Exam and Sitting
   operations, Attempt runtime and Workspace, browser and native exam

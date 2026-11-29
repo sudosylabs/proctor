@@ -208,9 +208,9 @@ labels it, and the daily `Flake report` workflow lists what flaked.
 - **A test earns its place by failing for a bug a user would see.** Show a
   regression test failing on the old code once and say how in the PR.
 - **One decision, one owner, one test.** Test validation in the model,
-  persistence and locking in `storetest`, and application ordering with
-  `accesstest.RequireContract`. Let lookups vary while keeping the
-  authorization, audit, writes and effects exact.
+  persistence and locking in `storetest`, and the order the application
+  promises, such as authorization before a read, with
+  `accesstest.RequireContract` while leaving incidental calls flexible.
 - **Keep conventions in lint.** A mechanical rule belongs in lint. A
   regression test exercises the behavior it protects.
 - **Stress new tests.** CI runs each test a change adds or edits 20 times

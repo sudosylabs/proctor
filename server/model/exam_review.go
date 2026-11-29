@@ -377,7 +377,6 @@ func (r *SubmissionReview) Validate() error {
 		r.CreatedAt.IsZero() ||
 		r.UpdatedAt.IsZero() ||
 		r.UpdatedAt.Before(r.CreatedAt) ||
-		!validBoundedReviewText(r.ManagerNotes, 0, SubmissionReviewPrivateNotesMaximumRunes, SubmissionReviewPrivateNotesMaximumBytes) ||
 		!validBoundedReviewText(
 			r.StudentRemarksMarkdown,
 			0,
@@ -385,6 +384,19 @@ func (r *SubmissionReview) Validate() error {
 			SubmissionReviewStudentRemarksMaximumBytes,
 		) {
 		return invalidModelError("SubmissionReview.Validate", "submission_review", "", "invalid Submission Review", "")
+	}
+
+	if !validBoundedReviewText(r.ManagerNotes, 0, SubmissionReviewPrivateNotesMaximumRunes, SubmissionReviewPrivateNotesMaximumBytes) {
+		return invalidModelError("SubmissionReview.Validate", "submission_review", "manager_notes", "is out of bounds", "")
+	}
+	if r.FlagCount < 0 || r.FlagCount > SubmissionReviewMaximumFlags {
+		return invalidModelError("SubmissionReview.Validate", "submission_review", "flag_count", "is out of bounds", "")
+	}
+	if r.EvidenceCount < 0 || r.EvidenceCount > SubmissionReviewMaximumEvidence {
+		return invalidModelError("SubmissionReview.Validate", "submission_review", "evidence_count", "is out of bounds", "")
+	}
+	if r.DiscrepancyCount < 0 || r.DiscrepancyCount > SubmissionReviewMaximumDiscrepancies {
+		return invalidModelError("SubmissionReview.Validate", "submission_review", "discrepancy_count", "is out of bounds", "")
 	}
 
 	switch r.State {
@@ -401,13 +413,7 @@ func (r *SubmissionReview) Validate() error {
 			return invalidModelError("SubmissionReview.Validate", "submission_review", "", "invalid draft Submission Review", "")
 		}
 	case SubmissionReviewFinalized:
-		if r.FlagCount < 0 ||
-			r.FlagCount > SubmissionReviewMaximumFlags ||
-			r.EvidenceCount < 0 ||
-			r.EvidenceCount > SubmissionReviewMaximumEvidence ||
-			r.DiscrepancyCount < 0 ||
-			r.DiscrepancyCount > SubmissionReviewMaximumDiscrepancies ||
-			!validLowerSHA256(r.EvidenceInventoryDigest) ||
+		if !validLowerSHA256(r.EvidenceInventoryDigest) ||
 			!r.FinalizedAt.Valid ||
 			r.FinalizedAt.Time.Before(r.CreatedAt) ||
 			!r.FinalizedByUserID.IsValid() {

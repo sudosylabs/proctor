@@ -187,11 +187,11 @@ func (s AccessPolicySettings) Validate() error {
 		return invalidModelError("AccessPolicySettings.Validate", "access_policy_settings", "", "public registration requires local login", "")
 	}
 
-	if s.SessionIdleMinutes < 0 ||
-		s.SessionIdleMinutes > AccessPolicySessionMinutesMaximum ||
-		s.SessionAbsoluteMinutes < 0 ||
-		s.SessionAbsoluteMinutes > AccessPolicySessionMinutesMaximum {
-		return invalidModelError("AccessPolicySettings.Validate", "access_policy_settings", "", "session lengths are out of range", "")
+	if s.SessionIdleMinutes < 0 || s.SessionIdleMinutes > AccessPolicySessionMinutesMaximum {
+		return invalidModelError("AccessPolicySettings.Validate", "access_policy_settings", "session_idle_minutes", "is out of range", "")
+	}
+	if s.SessionAbsoluteMinutes < 0 || s.SessionAbsoluteMinutes > AccessPolicySessionMinutesMaximum {
+		return invalidModelError("AccessPolicySettings.Validate", "access_policy_settings", "session_absolute_minutes", "is out of range", "")
 	}
 
 	if s.SessionIdleMinutes != 0 && s.SessionAbsoluteMinutes != 0 && s.SessionIdleMinutes > s.SessionAbsoluteMinutes {

@@ -45,8 +45,7 @@ func TestExamSubmissionSealWritesOneDomainEvent(t *testing.T) {
 	resetTestStore(t, persistence)
 	storetest.TestExamSubmissionDomainEvents(t, persistence, func(t *testing.T, ctx context.Context) (int, int) {
 		t.Helper()
-		// A seal also ends the Participation, whose event the schema writes;
-		// only the seal's own exam.attempt.submitted row is counted here.
+		// A seal also ends the Participation. Count only the submission fact.
 		var events, jobs int
 		require.NoError(t, persistence.GetMaster().Get(ctx, &events, `SELECT count(*) FROM domain_events WHERE topic=?`,
 			string(model.DomainEventTopicExamAttemptSubmitted)))
@@ -109,6 +108,14 @@ func TestDomainEventSchemaRejectsInvalidRows(t *testing.T) {
 	persistence := openTestStore(t)
 	resetTestStore(t, persistence)
 	ctx := context.Background()
+	_, err := runSQLTransaction(ctx, persistence.GetMaster().Begin, "unknown outbox topic", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
+		event := &model.DomainEvent{ID: model.NewDomainEventID(), Topic: "exam.attempt.started", OccurredAt: model.NowUTC(), Data: []byte(`{}`)}
+		return struct{}{}, insertDomainEvent(ctx, tx, event, model.NewJobID())
+	})
+	var fieldErr *model.ValidationError
+	require.ErrorAs(t, err, &fieldErr)
+	require.Equal(t, "topic", fieldErr.Field)
+
 	data := `{"submission_id":"` + model.NewSubmissionID().String() + `"}`
 	tests := []struct {
 		name       string
@@ -118,7 +125,6 @@ func TestDomainEventSchemaRejectsInvalidRows(t *testing.T) {
 		constraint string
 	}{
 		{name: "noncanonical id", id: "bad", topic: "exam.attempt.submitted", data: data, constraint: "domain_events_id_canonical_check"},
-		{name: "unknown topic", id: model.NewDomainEventID().String(), topic: "exam.attempt.started", data: data, constraint: "domain_events_topic_check"},
 		{name: "non-object data", id: model.NewDomainEventID().String(), topic: "exam.attempt.submitted", data: `[]`, constraint: "domain_events_data_check"},
 		{name: "oversized data", id: model.NewDomainEventID().String(), topic: "exam.attempt.submitted",
 			data: `{"padding":"` + strings.Repeat("a", 4096) + `"}`, constraint: "domain_events_data_check"},

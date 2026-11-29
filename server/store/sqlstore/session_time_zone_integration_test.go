@@ -24,7 +24,7 @@ import (
 // whose default zone observes daylight saving time (simulated by startup
 // options, which a server default behaves like). An invitation created a few
 // days before the October transition must still expire exactly 168 hours
-// later, as invitations_lifetime_check requires.
+// later to preserve the policy lifetime across the clock change.
 func TestSessionsComputeIntervalsInUTCWhateverTheServerZone(t *testing.T) {
 	t.Parallel()
 	settings := testSettings(t)

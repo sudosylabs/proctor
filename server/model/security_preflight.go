@@ -56,10 +56,12 @@ func (c SecurityPreflightChallenge) Validate() error {
 		err != nil ||
 		len(raw) != 32 ||
 		base64.RawURLEncoding.EncodeToString(raw) != c.Challenge ||
-		!securityInstant(c.IssuedAt) ||
-		!securityInstant(c.ExpiresAt) ||
-		c.ExpiresAt.Sub(c.IssuedAt) != SecurityPreflightLifetime {
+		!securityInstant(c.IssuedAt) {
 		return ErrSecurityPreflightInvalid
+	}
+	if !securityInstant(c.ExpiresAt) || c.ExpiresAt.Sub(c.IssuedAt) != SecurityPreflightLifetime {
+		return invalidModelError("SecurityPreflightChallenge.Validate", "security_preflight", "expires_at",
+			"must match the challenge lifetime", "").wrap(ErrSecurityPreflightInvalid)
 	}
 
 	return nil

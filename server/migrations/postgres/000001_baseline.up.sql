@@ -27,12 +27,12 @@ CREATE TABLE institutions (
     name varchar(64) NOT NULL,
     display_name varchar(512) NOT NULL,
     description varchar(4096) NOT NULL DEFAULT '',
-    exam_resource_max_count integer NOT NULL DEFAULT 10 CHECK (exam_resource_max_count BETWEEN 1 AND 100),
-    exam_resource_max_bytes bigint NOT NULL DEFAULT 10485760 CHECK (exam_resource_max_bytes BETWEEN 1 AND 104857600),
-    exam_workspace_max_entries integer NOT NULL DEFAULT 500 CHECK (exam_workspace_max_entries BETWEEN 1 AND 5000),
-    exam_workspace_max_file_bytes bigint NOT NULL DEFAULT 10485760 CHECK (exam_workspace_max_file_bytes BETWEEN 1 AND 104857600),
+    exam_resource_max_count integer NOT NULL DEFAULT 10 CHECK (exam_resource_max_count > 0),
+    exam_resource_max_bytes bigint NOT NULL DEFAULT 10485760 CHECK (exam_resource_max_bytes > 0),
+    exam_workspace_max_entries integer NOT NULL DEFAULT 500 CHECK (exam_workspace_max_entries > 0),
+    exam_workspace_max_file_bytes bigint NOT NULL DEFAULT 10485760 CHECK (exam_workspace_max_file_bytes > 0),
     exam_workspace_max_total_bytes bigint NOT NULL DEFAULT 52428800 CHECK (
-        exam_workspace_max_total_bytes BETWEEN exam_workspace_max_file_bytes AND 1073741824
+        exam_workspace_max_total_bytes >= exam_workspace_max_file_bytes
     ),
     singleton boolean NOT NULL DEFAULT true CHECK (singleton),
     CONSTRAINT institutions_name_key UNIQUE (name),
@@ -278,11 +278,6 @@ CREATE TABLE domain_events (
     data jsonb NOT NULL,
     occurred_at timestamptz NOT NULL,
     CONSTRAINT domain_events_id_canonical_check CHECK (id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
-    CONSTRAINT domain_events_topic_check CHECK (topic IN (
-        'exam.attempt.submitted', 'exam.attempt.participation.started', 'exam.attempt.participation.ended',
-        'exam.sitting.paused', 'exam.sitting.resumed', 'exam.sitting.closing', 'exam.sitting.content_corrected',
-        'class.membership.changed'
-    )),
     CONSTRAINT domain_events_data_check CHECK (jsonb_typeof(data) = 'object' AND octet_length(data::text) <= 4096)
 );
 
@@ -539,7 +534,7 @@ CREATE TABLE invitations (
         AND suggested_first_name !~ '[\x01-\x1f\x7f-\x9f]'
         AND suggested_last_name !~ '[\x01-\x1f\x7f-\x9f]'
     ),
-    CONSTRAINT invitations_lifetime_check CHECK (expires_at BETWEEN created_at + interval '24 hours' AND created_at + interval '720 hours'),
+    CONSTRAINT invitations_lifetime_check CHECK (expires_at > created_at),
     CONSTRAINT invitations_lifecycle_check CHECK (
         updated_at >= created_at AND
         ((state = 'accepted') = (accepted_at IS NOT NULL AND accepted_user_id IS NOT NULL AND
@@ -603,7 +598,7 @@ CREATE TABLE onboarding_imports (
     principal jsonb NOT NULL,
     preview_digest char(64) NOT NULL DEFAULT '' CHECK (preview_digest = '' OR preview_digest ~ '^[0-9a-f]{64}$'),
     ignored_headers text[] NOT NULL DEFAULT '{}',
-    total_rows integer NOT NULL DEFAULT 0 CHECK (total_rows BETWEEN 0 AND 50000),
+    total_rows integer NOT NULL DEFAULT 0 CHECK (total_rows >= 0),
     valid_rows integer NOT NULL DEFAULT 0 CHECK (valid_rows >= 0),
     invalid_rows integer NOT NULL DEFAULT 0 CHECK (invalid_rows >= 0),
     succeeded_rows integer NOT NULL DEFAULT 0 CHECK (succeeded_rows >= 0),
@@ -630,19 +625,12 @@ CREATE TABLE onboarding_imports (
     updated_at timestamptz NOT NULL,
     expires_at timestamptz NOT NULL,
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
-    CONSTRAINT onboarding_imports_scope_check CHECK (
-        (mode = 'student_class' AND scope_type = 'class' AND role_id IS NULL) OR
-        (mode = 'teacher_academic_unit' AND scope_type = 'academic_unit' AND role_id IS NOT NULL) OR
-        (mode = 'institution' AND scope_type = 'institution' AND role_id IS NULL) OR
-        (mode = 'academic_administration' AND scope_type IN ('institution', 'academic_unit', 'class') AND role_id IS NULL) OR
-        (mode = 'academic_administration_filter' AND scope_type IN ('institution', 'academic_unit', 'class') AND role_id IS NULL) OR
-        (mode = 'student_progression' AND scope_type = 'class' AND role_id IS NULL AND
-         source_period_id IS NOT NULL AND source_class_id IS NOT NULL AND destination_period_id IS NOT NULL AND
-         destination_class_id = scope_id AND effective_at IS NOT NULL AND source_period_revision > 0 AND
-         source_class_revision > 0 AND destination_period_revision > 0 AND destination_class_revision > 0)
-    ),
     CONSTRAINT onboarding_imports_progression_package_check CHECK (
-        (mode = 'student_progression' AND source_class_id <> destination_class_id) OR
+        (mode = 'student_progression' AND source_period_id IS NOT NULL AND source_class_id IS NOT NULL AND
+         destination_period_id IS NOT NULL AND destination_class_id IS NOT NULL AND
+         source_class_id <> destination_class_id AND destination_class_id = scope_id AND
+         effective_at IS NOT NULL AND source_period_revision > 0 AND source_class_revision > 0 AND
+         destination_period_revision > 0 AND destination_class_revision > 0) OR
         (mode <> 'student_progression' AND source_period_id IS NULL AND source_class_id IS NULL AND
          destination_period_id IS NULL AND destination_class_id IS NULL AND effective_at IS NULL AND
          source_period_revision = 0 AND source_class_revision = 0 AND destination_period_revision = 0 AND destination_class_revision = 0)
@@ -650,7 +638,6 @@ CREATE TABLE onboarding_imports (
     CONSTRAINT onboarding_imports_filter_package_check CHECK (
         (mode = 'academic_administration_filter') = (filter IS NOT NULL) AND
         (mode = 'academic_administration_filter' OR preview_expires_at IS NULL) AND
-        (mode <> 'academic_administration_filter' OR total_rows <= 10000) AND
         (mode <> 'academic_administration_filter' OR
          state NOT IN ('preview_ready', 'executing', 'completed', 'completed_with_errors') OR
          preview_expires_at IS NOT NULL)
@@ -660,7 +647,7 @@ CREATE TABLE onboarding_imports (
         succeeded_rows + no_op_rows + failed_rows + skipped_rows <= total_rows
     ),
     CONSTRAINT onboarding_imports_lifecycle_check CHECK (
-        updated_at >= created_at AND expires_at = created_at + interval '168 hours' AND
+        updated_at >= created_at AND expires_at > created_at AND
         (state NOT IN ('uploading', 'parsing') OR preview_digest = '') AND
         (state NOT IN ('preview_ready', 'executing', 'completed', 'completed_with_errors') OR preview_digest <> '') AND
         ((state IN ('executing', 'completed', 'completed_with_errors') AND execution_job_id IS NOT NULL) OR
@@ -686,7 +673,7 @@ CREATE INDEX onboarding_imports_progression_source_idx
 
 CREATE TABLE onboarding_import_rows (
     import_id varchar(26) NOT NULL REFERENCES onboarding_imports(id) ON DELETE CASCADE,
-    row_number integer NOT NULL CHECK (row_number BETWEEN 1 AND 50000),
+    row_number integer NOT NULL CHECK (row_number > 0),
     reference varchar(128) NOT NULL,
     operation varchar(64) NOT NULL,
     scope_type varchar(32) NOT NULL CHECK (scope_type IN ('class', 'academic_unit', 'institution')),
@@ -1285,16 +1272,16 @@ CREATE TABLE exam_revisions (
     candidate_correction_acknowledgement_required boolean,
     starter_workspace_digest char(64) NOT NULL CHECK (starter_workspace_digest ~ '^[0-9a-f]{64}$'),
     content_digest char(64) NOT NULL CHECK (content_digest ~ '^[0-9a-f]{64}$'),
-    exam_resource_max_count integer NOT NULL DEFAULT 10 CHECK (exam_resource_max_count BETWEEN 1 AND 100),
-    exam_resource_max_bytes bigint NOT NULL DEFAULT 10485760 CHECK (exam_resource_max_bytes BETWEEN 1 AND 104857600),
-    exam_workspace_max_entries integer NOT NULL DEFAULT 500 CHECK (exam_workspace_max_entries BETWEEN 1 AND 5000),
-    exam_workspace_max_file_bytes bigint NOT NULL DEFAULT 10485760 CHECK (exam_workspace_max_file_bytes BETWEEN 1 AND 104857600),
+    exam_resource_max_count integer NOT NULL DEFAULT 10 CHECK (exam_resource_max_count > 0),
+    exam_resource_max_bytes bigint NOT NULL DEFAULT 10485760 CHECK (exam_resource_max_bytes > 0),
+    exam_workspace_max_entries integer NOT NULL DEFAULT 500 CHECK (exam_workspace_max_entries > 0),
+    exam_workspace_max_file_bytes bigint NOT NULL DEFAULT 10485760 CHECK (exam_workspace_max_file_bytes > 0),
     exam_workspace_max_total_bytes bigint NOT NULL DEFAULT 52428800 CHECK (
-        exam_workspace_max_total_bytes BETWEEN exam_workspace_max_file_bytes AND 1073741824
+        exam_workspace_max_total_bytes >= exam_workspace_max_file_bytes
     ),
-    resource_count smallint NOT NULL CHECK (resource_count BETWEEN 0 AND exam_resource_max_count),
-    starter_entry_count integer NOT NULL CHECK (starter_entry_count BETWEEN 0 AND exam_workspace_max_entries),
-    starter_total_bytes bigint NOT NULL CHECK (starter_total_bytes BETWEEN 0 AND exam_workspace_max_total_bytes),
+    resource_count smallint NOT NULL CHECK (resource_count >= 0),
+    starter_entry_count integer NOT NULL CHECK (starter_entry_count >= 0),
+    starter_total_bytes bigint NOT NULL CHECK (starter_total_bytes >= 0),
     published_by_user_id varchar(26) NOT NULL REFERENCES users(id),
     published_at timestamptz NOT NULL,
     base_revision_id varchar(26),
@@ -2430,7 +2417,7 @@ CREATE TABLE exam_attempt_suspensions (
     suspension_attempt_revision bigint NOT NULL CHECK (suspension_attempt_revision > 1),
     state varchar(16) NOT NULL CHECK (state IN ('active', 'closed')),
     source varchar(16) NOT NULL CHECK (source IN ('policy', 'manual')),
-    candidate_reason varchar(64) NOT NULL CHECK (candidate_reason IN ('secure_connectivity_lost', 'focus_policy_review_required', 'native_policy_review_required', 'manager_suspended')),
+    candidate_reason varchar(64) NOT NULL,
     started_at timestamptz NOT NULL,
     ended_at timestamptz,
     reallowed_by_user_id varchar(26) REFERENCES users(id),
@@ -2440,9 +2427,9 @@ CREATE TABLE exam_attempt_suspensions (
     UNIQUE (id, exam_attempt_id, participation_id, generation),
     CONSTRAINT exam_attempt_suspensions_provenance_check CHECK (
         (source = 'policy' AND integrity_flag_id IS NOT NULL AND suspended_by_user_id IS NULL AND
-         suspension_private_reason IS NULL AND candidate_reason IN ('secure_connectivity_lost', 'focus_policy_review_required', 'native_policy_review_required')) OR
+         suspension_private_reason IS NULL) OR
         (source = 'manual' AND integrity_flag_id IS NULL AND suspended_by_user_id IS NOT NULL AND
-         candidate_reason = 'manager_suspended' AND suspension_private_reason = btrim(suspension_private_reason) AND
+         suspension_private_reason IS NOT NULL AND suspension_private_reason = btrim(suspension_private_reason) AND
          char_length(suspension_private_reason) BETWEEN 1 AND 1000 AND octet_length(suspension_private_reason) <= 4000)
     ),
     CONSTRAINT exam_attempt_suspensions_participation_fkey
@@ -2503,7 +2490,7 @@ CREATE TABLE exam_attempt_screen_clips (
     ),
     CONSTRAINT exam_attempt_screen_clips_range_check CHECK (
         (range_from_session_start AND range_start IS NULL) OR
-        (NOT range_from_session_start AND range_start < range_end AND range_end - range_start <= interval '6 hours')
+        (NOT range_from_session_start AND range_start < range_end)
     ),
     CONSTRAINT exam_attempt_screen_clips_lifecycle_check CHECK (
         (state = 'requested' AND delivered_participation_id IS NULL AND failure IS NULL) OR
@@ -2744,9 +2731,9 @@ CREATE TABLE submission_reviews (
     created_by_user_id varchar(26) NOT NULL REFERENCES users(id),
     manager_notes text NOT NULL DEFAULT '',
     student_remarks_markdown text NOT NULL DEFAULT '',
-    flag_count integer NOT NULL DEFAULT 0 CHECK (flag_count BETWEEN 0 AND 456),
-    evidence_count integer NOT NULL DEFAULT 0 CHECK (evidence_count BETWEEN 0 AND 30000),
-    discrepancy_count integer NOT NULL DEFAULT 0 CHECK (discrepancy_count BETWEEN 0 AND 200),
+    flag_count integer NOT NULL DEFAULT 0 CHECK (flag_count >= 0),
+    evidence_count integer NOT NULL DEFAULT 0 CHECK (evidence_count >= 0),
+    discrepancy_count integer NOT NULL DEFAULT 0 CHECK (discrepancy_count >= 0),
     evidence_inventory_digest char(64),
     delivery_inventory_revision bigint NOT NULL DEFAULT 0 CHECK(delivery_inventory_revision>=0),
     created_at timestamptz NOT NULL,
@@ -2762,7 +2749,7 @@ CREATE TABLE submission_reviews (
         FOREIGN KEY (submission_id, exam_attempt_id)
         REFERENCES exam_submissions(id, exam_attempt_id),
     CONSTRAINT submission_reviews_text_check CHECK (
-        manager_notes = btrim(manager_notes) AND char_length(manager_notes) <= 3000 AND octet_length(manager_notes) <= 12000 AND
+        manager_notes = btrim(manager_notes) AND octet_length(manager_notes) <= 12000 AND
         student_remarks_markdown = btrim(student_remarks_markdown) AND char_length(student_remarks_markdown) <= 8192 AND
         octet_length(student_remarks_markdown) <= 32768
     ),
@@ -2980,12 +2967,6 @@ CREATE TABLE personal_access_token_mutation_preparations (
         (kind <> 'create' AND token_id IS NOT NULL)
     ),
     CONSTRAINT personal_access_token_mutation_preparations_actor_check CHECK (actor_id = user_id),
-    CONSTRAINT personal_access_token_mutation_preparations_action_check CHECK (
-        (kind = 'create' AND action = 'personal_access_token.create') OR
-        (kind = 'enable' AND action = 'personal_access_token.enable') OR
-        (kind = 'disable' AND action = 'personal_access_token.disable') OR
-        (kind = 'revoke' AND action = 'personal_access_token.revoke')
-    ),
     CONSTRAINT personal_access_token_mutation_preparations_payload_check CHECK (
         COALESCE(octet_length(parameters::text), 0) <= 16384 AND
         COALESCE(octet_length(prior_state::text), 0) <= 16384
@@ -3177,7 +3158,7 @@ CREATE TABLE browser_authentication_transactions (
         password_credential_id IS NULL OR password_credential_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'
     ),
     CONSTRAINT browser_authentication_transactions_lifecycle_check CHECK (
-        updated_at >= created_at AND expires_at > created_at AND expires_at <= created_at + interval '5 minutes'
+        updated_at >= created_at AND expires_at > created_at
     ),
     CONSTRAINT browser_authentication_transactions_expected_path_check CHECK (
         (purpose <> 'desktop_reauthentication' AND expected_authentication_method = '' AND expected_provider_id IS NULL) OR
@@ -3233,7 +3214,7 @@ CREATE TABLE browser_authentication_transactions (
          ((authentication_strength = 'single_factor' AND mfa_completed_at IS NULL) OR
           (authentication_strength = 'multi_factor' AND mfa_completed_at BETWEEN authenticated_at AND updated_at)) AND
          code_hash IS NOT NULL AND code_expires_at > updated_at AND
-         code_expires_at <= LEAST(expires_at, updated_at + interval '1 minute') AND
+         code_expires_at <= expires_at AND
          canceled_at IS NULL AND denied_at IS NULL AND denial_reason IS NULL AND exchanged_at IS NULL AND expired_at IS NULL) OR
         (state = 'canceled' AND handle_hash IS NULL AND browser_proof_hash IS NULL AND
          state_hash IS NULL AND callback_url IS NULL AND code_challenge IS NULL AND
@@ -3288,7 +3269,7 @@ CREATE TABLE browser_authentication_transactions (
          authenticated_at IS NOT NULL AND authenticated_at <= updated_at AND
          ((state = 'authenticated' AND code_hash IS NULL AND code_expires_at IS NULL) OR
           (state = 'code_issued' AND code_hash IS NOT NULL AND code_expires_at > updated_at AND
-           code_expires_at <= LEAST(expires_at, updated_at + interval '1 minute'))) AND
+           code_expires_at <= expires_at)) AND
          canceled_at IS NULL AND denied_at IS NULL AND denial_reason IS NULL AND exchanged_at IS NULL AND expired_at IS NULL) OR
         (state IN ('exchanged', 'canceled', 'denied', 'expired') AND handle_hash IS NULL AND browser_proof_hash IS NULL AND
          state_hash IS NULL AND callback_url IS NULL AND code_challenge IS NULL AND code_hash IS NULL AND code_expires_at IS NULL AND (
@@ -3622,8 +3603,8 @@ CREATE TABLE access_policies (
     role_holder_mfa_required boolean NOT NULL DEFAULT false,
     -- Shorter idle and absolute Session lengths; NULL keeps the deployment
     -- default, which is also the ceiling the application enforces.
-    session_idle_minutes integer CHECK (session_idle_minutes BETWEEN 1 AND 527040),
-    session_absolute_minutes integer CHECK (session_absolute_minutes BETWEEN 1 AND 527040),
+    session_idle_minutes integer CHECK (session_idle_minutes > 0),
+    session_absolute_minutes integer CHECK (session_absolute_minutes > 0),
     CONSTRAINT access_policies_session_lengths_check CHECK (
         session_idle_minutes IS NULL OR session_absolute_minutes IS NULL OR
         session_idle_minutes <= session_absolute_minutes
@@ -3638,13 +3619,13 @@ CREATE TABLE access_policies (
 CREATE TABLE retention_policies (
     institution_id varchar(26) PRIMARY KEY REFERENCES institutions(id),
     revision bigint NOT NULL CHECK (revision > 0),
-    submission_retention_days integer NOT NULL CHECK (submission_retention_days BETWEEN 0 AND 36500),
-    integrity_retention_days integer NOT NULL CHECK (integrity_retention_days BETWEEN 0 AND 36500),
-    browser_activity_retention_days integer NOT NULL CHECK (browser_activity_retention_days BETWEEN 0 AND 36500),
-    security_operational_retention_days integer NOT NULL CHECK (security_operational_retention_days BETWEEN 0 AND 36500),
-    audit_retention_days integer NOT NULL CHECK (audit_retention_days BETWEEN 0 AND 36500),
+    submission_retention_days integer NOT NULL CHECK (submission_retention_days >= 0),
+    integrity_retention_days integer NOT NULL CHECK (integrity_retention_days >= 0),
+    browser_activity_retention_days integer NOT NULL CHECK (browser_activity_retention_days >= 0),
+    security_operational_retention_days integer NOT NULL CHECK (security_operational_retention_days >= 0),
+    audit_retention_days integer NOT NULL CHECK (audit_retention_days >= 0),
     export_retention_days integer NOT NULL CHECK (export_retention_days BETWEEN 0 AND 7),
-    deletion_grace_days integer NOT NULL CHECK (deletion_grace_days BETWEEN 0 AND 36500),
+    deletion_grace_days integer NOT NULL CHECK (deletion_grace_days >= 0),
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL CHECK (updated_at >= created_at),
     CONSTRAINT retention_policies_institution_id_canonical_check
@@ -3710,12 +3691,12 @@ CREATE TABLE environment_profiles (
     id varchar(26) PRIMARY KEY CHECK (id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
     name varchar(63) NOT NULL CHECK (name ~ '^[a-z][a-z0-9-]{0,62}$'),
     image varchar(64) NOT NULL CHECK (image ~ '^[A-Za-z0-9._:-]{1,64}$'),
-    cpu_millis bigint NOT NULL CHECK (cpu_millis BETWEEN 100 AND 64000),
-    memory_bytes bigint NOT NULL CHECK (memory_bytes BETWEEN 134217728 AND 68719476736),
-    disk_bytes bigint NOT NULL CHECK (disk_bytes BETWEEN 67108864 AND 274877906944),
+    cpu_millis bigint NOT NULL CHECK (cpu_millis > 0),
+    memory_bytes bigint NOT NULL CHECK (memory_bytes > 0),
+    disk_bytes bigint NOT NULL CHECK (disk_bytes > 0),
     network varchar(16) NOT NULL CHECK (network IN ('none', 'allowlist')),
-    idle_window_seconds integer NOT NULL CHECK (idle_window_seconds BETWEEN 60 AND 86400),
-    max_terminals smallint NOT NULL CHECK (max_terminals BETWEEN 1 AND 8),
+    idle_window_seconds integer NOT NULL CHECK (idle_window_seconds > 0),
+    max_terminals smallint NOT NULL CHECK (max_terminals > 0),
     created_by_user_id varchar(26) NOT NULL REFERENCES users(id),
     created_at timestamptz NOT NULL,
     retired_at timestamptz CHECK (retired_at IS NULL OR retired_at >= created_at)
@@ -4690,7 +4671,7 @@ CREATE TABLE retention_previews (
     proposed boolean NOT NULL DEFAULT false,
     created_by_user_id varchar(26) NOT NULL REFERENCES users(id),
     created_at timestamptz NOT NULL,
-    expires_at timestamptz NOT NULL CHECK (expires_at > created_at AND expires_at <= created_at + interval '1 hour'),
+    expires_at timestamptz NOT NULL CHECK (expires_at > created_at),
     counts jsonb NOT NULL CHECK (jsonb_typeof(counts) = 'object' AND octet_length(counts::text) <= 4096)
 );
 
@@ -4822,11 +4803,11 @@ CREATE TABLE exam_exports (
     state varchar(16) NOT NULL CHECK (state IN ('queued','ready','failed','expired')),
     policy_revision bigint NOT NULL CHECK (policy_revision > 0),
     created_at timestamptz NOT NULL,
-    expires_at timestamptz NOT NULL CHECK (expires_at > created_at AND expires_at <= created_at + interval '168 hours'),
-    source_expires_at timestamptz NOT NULL CHECK (source_expires_at > created_at AND source_expires_at <= created_at + interval '24 hours' AND source_expires_at <= expires_at),
-    submission_count integer NOT NULL CHECK (submission_count BETWEEN 1 AND 200),
-    file_count integer NOT NULL CHECK (file_count BETWEEN 0 AND 50000),
-    source_bytes bigint NOT NULL CHECK (source_bytes BETWEEN 0 AND 8589934592),
+    expires_at timestamptz NOT NULL CHECK (expires_at > created_at),
+    source_expires_at timestamptz NOT NULL CHECK (source_expires_at > created_at AND source_expires_at <= expires_at),
+    submission_count integer NOT NULL CHECK (submission_count > 0),
+    file_count integer NOT NULL CHECK (file_count >= 0),
+    source_bytes bigint NOT NULL CHECK (source_bytes >= 0),
     job_id varchar(26) NOT NULL UNIQUE,
     snapshot jsonb,
     archive_attempt_id varchar(26),
@@ -4835,7 +4816,7 @@ CREATE TABLE exam_exports (
     ready_at timestamptz,
     CHECK (snapshot IS NULL OR octet_length(snapshot::text) <= 67108864),
     CHECK ((state = 'queued' AND snapshot IS NOT NULL) OR (state <> 'queued' AND snapshot IS NULL)),
-    CHECK ((state = 'ready' AND archive_attempt_id IS NOT NULL AND archive_size_bytes BETWEEN 1 AND 8724152320 AND archive_sha256 ~ '^[0-9a-f]{64}$' AND ready_at >= created_at AND ready_at < expires_at) OR
+    CHECK ((state = 'ready' AND archive_attempt_id IS NOT NULL AND archive_size_bytes > 0 AND archive_sha256 ~ '^[0-9a-f]{64}$' AND ready_at >= created_at AND ready_at < expires_at) OR
         (state <> 'ready' AND archive_attempt_id IS NULL AND archive_size_bytes IS NULL AND archive_sha256 IS NULL AND ready_at IS NULL))
 );
 CREATE INDEX exam_exports_cleanup_idx ON exam_exports (expires_at, id);
@@ -4873,8 +4854,8 @@ CREATE TABLE audit_exports (
     redacted boolean NOT NULL,
     state varchar(16) NOT NULL CHECK (state IN ('queued','ready','failed','expired')),
     created_at timestamptz NOT NULL,
-    expires_at timestamptz NOT NULL CHECK (expires_at > created_at AND expires_at <= created_at + interval '168 hours'),
-    event_count integer NOT NULL CHECK (event_count BETWEEN 0 AND 100000),
+    expires_at timestamptz NOT NULL CHECK (expires_at > created_at),
+    event_count integer NOT NULL CHECK (event_count >= 0),
     job_id varchar(26) NOT NULL UNIQUE,
     visibility jsonb NOT NULL CHECK (octet_length(visibility::text) <= 65536),
     query jsonb,
@@ -4885,7 +4866,7 @@ CREATE TABLE audit_exports (
     ready_at timestamptz,
     CHECK (query IS NULL OR octet_length(query::text) <= 65536),
     CHECK ((state = 'queued' AND query IS NOT NULL) OR (state <> 'queued' AND query IS NULL)),
-    CHECK ((state = 'ready' AND archive_attempt_id IS NOT NULL AND archive_size_bytes BETWEEN 0 AND 536870912 AND archive_sha256 ~ '^[0-9a-f]{64}$' AND ready_at >= created_at AND ready_at < expires_at) OR
+    CHECK ((state = 'ready' AND archive_attempt_id IS NOT NULL AND archive_size_bytes >= 0 AND archive_sha256 ~ '^[0-9a-f]{64}$' AND ready_at >= created_at AND ready_at < expires_at) OR
         (state <> 'ready' AND archive_attempt_id IS NULL AND archive_size_bytes IS NULL AND archive_sha256 IS NULL AND ready_at IS NULL))
 );
 CREATE INDEX audit_exports_requester_user_id_idx ON audit_exports (requester_user_id);
@@ -5126,7 +5107,7 @@ CREATE TABLE exam_security_preflights (
     reported_at timestamptz,
     consumed_at timestamptz,
     PRIMARY KEY (session_id,sitting_id),
-    CHECK (expires_at = issued_at + interval '120 seconds'),
+    CHECK (expires_at > issued_at),
     CHECK ((report_canonical IS NULL) = (result_canonical IS NULL)),
     CHECK ((report_canonical IS NULL) = (reported_at IS NULL))
 );
@@ -5135,11 +5116,11 @@ CREATE INDEX exam_security_preflights_expiry_idx ON exam_security_preflights(exp
 -- Lifetime delivery metadata is shared across all Participation generations.
 -- Reserved owner capacity is never refunded, including on detail retirement.
 CREATE TABLE exam_attempt_delivery_budgets (
- native_condition_records bigint NOT NULL DEFAULT 0 CHECK(native_condition_records BETWEEN 0 AND 200000),
+ native_condition_records bigint NOT NULL DEFAULT 0 CHECK(native_condition_records >= 0),
  native_condition_digest varchar(71) NOT NULL DEFAULT 'sha256:b29f78624e0ba2ee6710a9b4e892d0ed2b66077bcc9ba397eb22d3302cfdcbb5' CHECK(native_condition_digest ~ '^sha256:[0-9a-f]{64}$'),
- browser_flag_groups bigint NOT NULL DEFAULT 0 CHECK(browser_flag_groups BETWEEN 0 AND 256),
- browser_evidence_records bigint NOT NULL DEFAULT 0 CHECK(browser_evidence_records BETWEEN 0 AND 10000),
- browser_evidence_bytes bigint NOT NULL DEFAULT 0 CHECK(browser_evidence_bytes BETWEEN 0 AND 8388608),
+ browser_flag_groups bigint NOT NULL DEFAULT 0 CHECK(browser_flag_groups >= 0),
+ browser_evidence_records bigint NOT NULL DEFAULT 0 CHECK(browser_evidence_records >= 0),
+ browser_evidence_bytes bigint NOT NULL DEFAULT 0 CHECK(browser_evidence_bytes >= 0),
  browser_retired_at timestamptz,
  security_retired_at timestamptz,
  browser_state varchar(16) NOT NULL DEFAULT 'not_applicable' CHECK(browser_state IN ('not_applicable','settled','pending','incomplete')),
@@ -5149,24 +5130,24 @@ CREATE TABLE exam_attempt_delivery_budgets (
  browser_pending_count bigint NOT NULL DEFAULT 0 CHECK(browser_pending_count BETWEEN 0 AND browser_source_count),
  browser_incomplete_count bigint NOT NULL DEFAULT 0 CHECK(browser_incomplete_count BETWEEN 0 AND browser_source_count),
  exam_attempt_id varchar(26) PRIMARY KEY REFERENCES exam_attempts(id),
- control_metadata_bytes bigint NOT NULL CHECK(control_metadata_bytes BETWEEN 0 AND 2097152),
- native_allocated_positions bigint NOT NULL DEFAULT 0 CHECK(native_allocated_positions BETWEEN 0 AND 80000),
- browser_allocated_positions bigint NOT NULL DEFAULT 0 CHECK(browser_allocated_positions BETWEEN 0 AND 200000),
- browser_retained_records bigint NOT NULL DEFAULT 0 CHECK(browser_retained_records BETWEEN 0 AND 200000),
- browser_retained_bytes bigint NOT NULL DEFAULT 0 CHECK(browser_retained_bytes BETWEEN 0 AND 134217728),
- browser_pending_bytes bigint NOT NULL DEFAULT 0 CHECK(browser_pending_bytes BETWEEN 0 AND 2097152),
- browser_rate_tokens integer NOT NULL DEFAULT 8000 CHECK(browser_rate_tokens BETWEEN 0 AND 8000),
+ control_metadata_bytes bigint NOT NULL CHECK(control_metadata_bytes >= 0),
+ native_allocated_positions bigint NOT NULL DEFAULT 0 CHECK(native_allocated_positions >= 0),
+ browser_allocated_positions bigint NOT NULL DEFAULT 0 CHECK(browser_allocated_positions >= 0),
+ browser_retained_records bigint NOT NULL DEFAULT 0 CHECK(browser_retained_records >= 0),
+ browser_retained_bytes bigint NOT NULL DEFAULT 0 CHECK(browser_retained_bytes >= 0),
+ browser_pending_bytes bigint NOT NULL DEFAULT 0 CHECK(browser_pending_bytes >= 0),
+ browser_rate_tokens integer NOT NULL DEFAULT 8000 CHECK(browser_rate_tokens >= 0),
  browser_rate_at timestamptz,
  native_summary_only boolean NOT NULL DEFAULT false,
-    explicit_missing_intervals bigint NOT NULL DEFAULT 0 CHECK (explicit_missing_intervals BETWEEN 0 AND 4096),
+    explicit_missing_intervals bigint NOT NULL DEFAULT 0 CHECK (explicit_missing_intervals >= 0),
     native_stop_reason varchar(40) CHECK (native_stop_reason IN ('records','bytes','positions','metadata','local_loss_inventory_exhausted')),
     browser_summary_only boolean NOT NULL DEFAULT false,
     browser_stop_reason varchar(40) CHECK (browser_stop_reason IN ('records','bytes','positions','metadata','local_loss_inventory_exhausted')),
- native_retained_records bigint NOT NULL DEFAULT 0 CHECK(native_retained_records BETWEEN 0 AND 200000),
- native_retained_bytes bigint NOT NULL DEFAULT 0 CHECK(native_retained_bytes BETWEEN 0 AND 268435456),
- native_rate_tokens integer NOT NULL DEFAULT 8000 CHECK(native_rate_tokens BETWEEN 0 AND 8000),
+ native_retained_records bigint NOT NULL DEFAULT 0 CHECK(native_retained_records >= 0),
+ native_retained_bytes bigint NOT NULL DEFAULT 0 CHECK(native_retained_bytes >= 0),
+ native_rate_tokens integer NOT NULL DEFAULT 8000 CHECK(native_rate_tokens >= 0),
     native_rate_at timestamptz,
-    native_pending_bytes bigint NOT NULL DEFAULT 0 CHECK(native_pending_bytes BETWEEN 0 AND 2097152)
+    native_pending_bytes bigint NOT NULL DEFAULT 0 CHECK(native_pending_bytes >= 0)
 );
 CREATE TABLE exam_attempt_security_owners (
  upload_expires_at timestamptz,
@@ -5181,21 +5162,21 @@ CREATE TABLE exam_attempt_security_owners (
  binding_canonical bytea NOT NULL CHECK(octet_length(binding_canonical) <= 131072),
  control_ledger_canonical bytea NOT NULL CHECK(octet_length(control_ledger_canonical)<=262656),
  control_body_canonical bytea CHECK(octet_length(control_body_canonical)<=65536),
- browser_correction_starts integer NOT NULL DEFAULT 0 CHECK(browser_correction_starts BETWEEN 0 AND 32),
- browser_runtime_reset_starts integer NOT NULL DEFAULT 0 CHECK(browser_runtime_reset_starts BETWEEN 0 AND 16),
+ browser_correction_starts integer NOT NULL DEFAULT 0 CHECK(browser_correction_starts >= 0),
+ browser_runtime_reset_starts integer NOT NULL DEFAULT 0 CHECK(browser_runtime_reset_starts >= 0),
  browser_initial_started boolean NOT NULL DEFAULT false,
  browser_source_unavailable boolean NOT NULL DEFAULT false,
  browser_summary_only boolean NOT NULL DEFAULT false,
  browser_stop_reason varchar(40) CHECK(browser_stop_reason IN ('records','bytes','positions','metadata','local_loss_inventory_exhausted')),
- browser_allocated_positions bigint NOT NULL DEFAULT 0 CHECK(browser_allocated_positions BETWEEN 0 AND 50000),
- browser_retained_records bigint NOT NULL DEFAULT 0 CHECK(browser_retained_records BETWEEN 0 AND 50000),
- browser_retained_bytes bigint NOT NULL DEFAULT 0 CHECK(browser_retained_bytes BETWEEN 0 AND 33554432),
+ browser_allocated_positions bigint NOT NULL DEFAULT 0 CHECK(browser_allocated_positions >= 0),
+ browser_retained_records bigint NOT NULL DEFAULT 0 CHECK(browser_retained_records >= 0),
+ browser_retained_bytes bigint NOT NULL DEFAULT 0 CHECK(browser_retained_bytes >= 0),
  security_interaction_allowed boolean NOT NULL DEFAULT true,
- allocated_through_sequence bigint NOT NULL DEFAULT 0 CHECK(allocated_through_sequence BETWEEN 0 AND 20000),
+ allocated_through_sequence bigint NOT NULL DEFAULT 0 CHECK(allocated_through_sequence >= 0),
  acknowledged_through_sequence bigint NOT NULL DEFAULT 0 CHECK(acknowledged_through_sequence BETWEEN 0 AND allocated_through_sequence),
  summary_only boolean NOT NULL DEFAULT false,
  terminal_missing_through_sequence bigint NOT NULL DEFAULT 0 CHECK(terminal_missing_through_sequence BETWEEN 0 AND allocated_through_sequence),
- reserved_bytes bigint NOT NULL CHECK(reserved_bytes > 0 AND reserved_bytes <= 2097152),
+ reserved_bytes bigint NOT NULL CHECK(reserved_bytes > 0),
  created_at timestamptz NOT NULL,
     closure_canonical bytea CHECK (octet_length(closure_canonical) <= 2048),
     declaration_revision bigint NOT NULL DEFAULT 0 CHECK (declaration_revision BETWEEN 0 AND 9007199254740991),
@@ -5203,9 +5184,9 @@ CREATE TABLE exam_attempt_security_owners (
     summary_received_at timestamptz,
     summary_final boolean NOT NULL DEFAULT false,
     stop_reason varchar(40) CHECK (stop_reason IN ('records','bytes','positions','metadata','local_loss_inventory_exhausted')),
- retained_records bigint NOT NULL DEFAULT 0 CHECK(retained_records BETWEEN 0 AND 50000),
- retained_bytes bigint NOT NULL DEFAULT 0 CHECK(retained_bytes BETWEEN 0 AND 67108864),
- interpreted_through_sequence bigint NOT NULL DEFAULT 0 CHECK(interpreted_through_sequence BETWEEN 0 AND 20000),
+ retained_records bigint NOT NULL DEFAULT 0 CHECK(retained_records >= 0),
+ retained_bytes bigint NOT NULL DEFAULT 0 CHECK(retained_bytes >= 0),
+ interpreted_through_sequence bigint NOT NULL DEFAULT 0 CHECK(interpreted_through_sequence >= 0),
  -- The server's evaluation of the native rules: each capability's latest
  -- facts and each rule's tracker. NULL once retired.
  native_interpretation_canonical bytea CHECK(octet_length(native_interpretation_canonical) <= 262144)
@@ -5360,12 +5341,12 @@ CREATE TABLE exam_attempt_environments (
     exam_sitting_id varchar(26) NOT NULL REFERENCES exam_sittings(id),
     environment_profile_id varchar(26) NOT NULL REFERENCES environment_profiles(id),
     image varchar(64) NOT NULL CHECK (image ~ '^[A-Za-z0-9._:-]{1,64}$'),
-    cpu_millis bigint NOT NULL CHECK (cpu_millis BETWEEN 100 AND 64000),
-    memory_bytes bigint NOT NULL CHECK (memory_bytes BETWEEN 134217728 AND 68719476736),
-    disk_bytes bigint NOT NULL CHECK (disk_bytes BETWEEN 67108864 AND 274877906944),
+    cpu_millis bigint NOT NULL CHECK (cpu_millis > 0),
+    memory_bytes bigint NOT NULL CHECK (memory_bytes > 0),
+    disk_bytes bigint NOT NULL CHECK (disk_bytes > 0),
     network varchar(16) NOT NULL CHECK (network IN ('none', 'allowlist')),
-    idle_window_seconds integer NOT NULL CHECK (idle_window_seconds BETWEEN 60 AND 86400),
-    terminals smallint NOT NULL CHECK (terminals BETWEEN 1 AND 8),
+    idle_window_seconds integer NOT NULL CHECK (idle_window_seconds > 0),
+    terminals smallint NOT NULL CHECK (terminals > 0),
     record_input boolean NOT NULL,
     preview_policy jsonb NOT NULL CHECK (jsonb_typeof(preview_policy) = 'object'),
     desired varchar(16) NOT NULL CHECK (desired IN ('running', 'frozen', 'ended')),

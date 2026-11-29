@@ -125,10 +125,11 @@ func (p *RetentionPreview) Validate() error {
 		!p.InstitutionID.IsValid() ||
 		p.PolicyRevision < 1 ||
 		!p.CreatedByUserID.IsValid() ||
-		p.CreatedAt.IsZero() ||
-		!p.ExpiresAt.After(p.CreatedAt) ||
-		p.ExpiresAt.Sub(p.CreatedAt) > RetentionPreviewLifetime {
+		p.CreatedAt.IsZero() {
 		return invalidModelError("RetentionPreview.Validate", "retention_preview", "", "invalid retention preview", "")
+	}
+	if !p.ExpiresAt.After(p.CreatedAt) || p.ExpiresAt.Sub(p.CreatedAt) > RetentionPreviewLifetime {
+		return invalidModelError("RetentionPreview.Validate", "retention_preview", "expires_at", "is outside the preview lifetime", "")
 	}
 
 	for _, c := range []RetentionPreviewCounts{p.Work, p.Integrity, p.BrowserActivity, p.SecurityOperational} {

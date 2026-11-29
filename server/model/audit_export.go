@@ -62,13 +62,14 @@ func (e *AuditExport) Validate() error {
 		!e.ID.IsValid() ||
 		!e.RequesterUserID.IsValid() ||
 		!e.Format.IsValid() ||
-		!e.JobID.IsValid() ||
-		e.EventCount < 0 ||
-		e.EventCount > AuditExportMaximumEvents ||
-		e.CreatedAt.IsZero() ||
-		!e.ExpiresAt.After(e.CreatedAt) ||
-		e.ExpiresAt.After(e.CreatedAt.Add(ExamExportMaximumDays*24*time.Hour)) {
+		!e.JobID.IsValid() {
 		return invalidModelError("AuditExport.Validate", "audit_export", "", "invalid audit export", "")
+	}
+	if e.CreatedAt.IsZero() || !e.ExpiresAt.After(e.CreatedAt) || e.ExpiresAt.After(e.CreatedAt.Add(ExamExportMaximumDays*24*time.Hour)) {
+		return invalidModelError("AuditExport.Validate", "audit_export", "expires_at", "is out of bounds", "")
+	}
+	if e.EventCount < 0 || e.EventCount > AuditExportMaximumEvents {
+		return invalidModelError("AuditExport.Validate", "audit_export", "event_count", "is out of bounds", "")
 	}
 
 	switch e.State {

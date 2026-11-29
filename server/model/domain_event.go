@@ -179,8 +179,11 @@ func newDomainEvent(id DomainEventID, topic DomainEventTopic, at time.Time, data
 // Validate checks the event and its topic's Data, decoded strictly so an
 // unknown or missing member fails.
 func (e *DomainEvent) Validate() error {
-	if e == nil || !e.ID.IsValid() || !e.Topic.IsValid() || e.OccurredAt.IsZero() {
+	if e == nil || !e.ID.IsValid() || e.OccurredAt.IsZero() {
 		return invalidModelError("DomainEvent.Validate", "domain_event", "", "invalid domain event", "")
+	}
+	if !e.Topic.IsValid() {
+		return invalidModelError("DomainEvent.Validate", "domain_event", "topic", "is unknown", "")
 	}
 	if len(e.Data) == 0 || len(e.Data) > DomainEventMaximumDataBytes {
 		return invalidModelError("DomainEvent.Validate", "domain_event", "data", "invalid domain event data size", "")

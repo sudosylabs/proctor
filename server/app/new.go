@@ -480,10 +480,10 @@ func newOnboarding(
 	deps Dependencies,
 	shared sharedMechanics,
 	authorizer *access.Authorizer,
-	identities *identity.Service,
-	academics *academic.Service,
-	administrations *administration.Service,
-	users *user.Service,
+	identities onboarding.AccountOperations,
+	academics onboarding.AcademicOperations,
+	administrations onboarding.RoleBindingOperations,
+	users onboarding.UserDirectory,
 	wake *job.Waker,
 ) (*onboarding.Service, onboarding.Ports, error) {
 	return onboarding.New(onboarding.Dependencies{

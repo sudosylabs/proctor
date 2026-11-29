@@ -28,6 +28,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/app/mail"
+	"github.com/sudosylabs/proctor/server/app/paging"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/user"
 	"github.com/sudosylabs/proctor/server/model"
@@ -43,6 +44,35 @@ type OnboardingImportFiles interface {
 	ListOnboardingImportFiles(context.Context, string, int, time.Time) ([]model.OnboardingImportID, string, error)
 }
 
+// AccountOperations revalidates saved import principals and applies account rows.
+type AccountOperations interface {
+	ValidatePrincipal(context.Context, model.Principal) error
+	SetUserEnabled(context.Context, invocation.Invocation, identity.SetUserEnabledCommand) (*model.User, error)
+	RevokeUserSessions(context.Context, invocation.Invocation, identity.RevokeUserSessionsCommand) error
+}
+
+// AcademicOperations applies membership and affiliation rows through the
+// academic area's audited commands.
+type AcademicOperations interface {
+	CreateAffiliation(context.Context, invocation.Invocation, academic.CreateAffiliationCommand) (*model.Affiliation, error)
+	EndAffiliation(context.Context, invocation.Invocation, academic.EndAffiliationCommand) (*model.Affiliation, error)
+	CreateAcademicUnitMember(context.Context, invocation.Invocation, academic.CreateAcademicUnitMemberCommand) (*model.AcademicUnitMember, error)
+	EndAcademicUnitMember(context.Context, invocation.Invocation, academic.EndAcademicUnitMemberCommand) (*model.AcademicUnitMember, error)
+	EnrollClassMember(context.Context, invocation.Invocation, academic.EnrollClassMemberCommand) (*model.ClassEnrollment, error)
+	EndClassMember(context.Context, invocation.Invocation, academic.EndClassMemberCommand) (*model.ClassMember, error)
+}
+
+// RoleBindingOperations applies role-binding rows through administration.
+type RoleBindingOperations interface {
+	CreateRoleBinding(context.Context, invocation.Invocation, administration.CreateRoleBindingCommand) (*model.RoleBinding, error)
+	EndRoleBinding(context.Context, invocation.Invocation, administration.EndRoleBindingCommand) (*model.RoleBinding, error)
+}
+
+// UserDirectory reads the authorized user pages used by filter previews.
+type UserDirectory interface {
+	SearchUserPage(context.Context, invocation.Invocation, user.SearchUsersQuery) (paging.Page[*model.User], error)
+}
+
 // Dependencies are the collaborators New wires into the Service. Hasher and
 // Attempts are shared with every other password flow.
 type Dependencies struct {
@@ -53,11 +83,11 @@ type Dependencies struct {
 	Mail           *mail.Composer
 	Hasher         *identity.PasswordHasher
 	Attempts       *identity.AttemptAccounting
-	Identity       *identity.Service
-	Academic       *academic.Service
-	Administration *administration.Service
+	Identity       AccountOperations
+	Academic       AcademicOperations
+	Administration RoleBindingOperations
 	// Users may be nil; filter previews are then unavailable.
-	Users         *user.Service
+	Users         UserDirectory
 	Publisher     realtime.Publisher
 	Authorization access.AuthorizationInvalidator
 	Wake          func()
@@ -105,11 +135,11 @@ type Service struct {
 	attempts       *identity.AttemptAccounting
 	publisher      realtime.Publisher
 	authorization  access.AuthorizationInvalidator
-	academic       *academic.Service
-	administration *administration.Service
-	identity       *identity.Service
+	academic       AcademicOperations
+	administration RoleBindingOperations
+	identity       AccountOperations
 	// directory may be nil; filter previews then refuse.
-	directory *user.Service
+	directory UserDirectory
 	wake      func()
 
 	nodeID    string

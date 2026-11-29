@@ -478,15 +478,14 @@ func lifecycleCalls(
 	}
 }
 
-// ListCandidateInvalidationTargetsBySitting answers the candidates whose Exam
+// ListInvalidationTargets answers the candidates whose Exam
 // activity a Sitting change invalidates.
-func (f *sittingStoreFake) ListCandidateInvalidationTargetsBySitting(
-	context.Context,
-	model.ExamSittingID,
-	model.UserID,
-	int,
-) ([]model.UserID, error) {
-	return f.candidateIDs, nil
+func (f *sittingStoreFake) ListInvalidationTargets(context.Context, store.InvalidationScope) ([]store.ExamSittingInvalidationTarget, error) {
+	targets := make([]store.ExamSittingInvalidationTarget, 0, len(f.candidateIDs))
+	for _, id := range f.candidateIDs {
+		targets = append(targets, store.ExamSittingInvalidationTarget{CandidateUserID: id})
+	}
+	return targets, nil
 }
 
 type lifecycleJobFactoryFake struct {

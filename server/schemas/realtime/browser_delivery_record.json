@@ -1,0 +1,320 @@
+{
+  "description": "One Browser Activity record sent by Proctor Desktop. `kind` decides which members it has: open and close records carry no location, and members a record does not use are left out, never null. A redirect names an earlier successful navigation of the same source and policy. The server checks every record against the browser policy and rejects URLs that are not already in minimal form, unsafe integers, and times that are not UTC with millisecond precision.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "client_occurred_at": {
+          "description": "When it happened by the Desktop's clock, in UTC with millisecond precision.",
+          "format": "date-time",
+          "pattern": "Z$",
+          "type": "string"
+        },
+        "kind": {
+          "const": "browser_opened",
+          "description": "The exam browser opened.",
+          "type": "string"
+        },
+        "policy_revision_id": {
+          "$ref": "id.json",
+          "description": "The Exam Revision whose browser policy was in force."
+        },
+        "sequence": {
+          "description": "Position of the record in this browser source. Each record's number is higher than the last.",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sequence",
+        "kind",
+        "policy_revision_id",
+        "client_occurred_at"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "client_occurred_at": {
+          "description": "When it happened by the Desktop's clock, in UTC with millisecond precision.",
+          "format": "date-time",
+          "pattern": "Z$",
+          "type": "string"
+        },
+        "kind": {
+          "const": "browser_closed",
+          "description": "The exam browser closed.",
+          "type": "string"
+        },
+        "policy_revision_id": {
+          "$ref": "id.json",
+          "description": "The Exam Revision whose browser policy was in force."
+        },
+        "sequence": {
+          "description": "Position of the record in this browser source. Each record's number is higher than the last.",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sequence",
+        "kind",
+        "policy_revision_id",
+        "client_occurred_at"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "client_occurred_at": {
+          "description": "When it happened by the Desktop's clock, in UTC with millisecond precision.",
+          "format": "date-time",
+          "pattern": "Z$",
+          "type": "string"
+        },
+        "kind": {
+          "const": "top_level_navigation",
+          "description": "The browser moved to a page the policy allows.",
+          "type": "string"
+        },
+        "location": {
+          "additionalProperties": false,
+          "description": "The page address with the query and fragment removed.",
+          "properties": {
+            "host": {
+              "description": "Host name in lowercase. Empty when the scheme has no host.",
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "path": {
+              "description": "URL path.",
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "port": {
+              "description": "Port number. Omitted when it is the scheme's default port.",
+              "maxLength": 5,
+              "minLength": 1,
+              "type": "string"
+            },
+            "scheme": {
+              "description": "URL scheme in lowercase, such as `https`.",
+              "maxLength": 32,
+              "type": "string"
+            }
+          },
+          "required": [
+            "scheme",
+            "host",
+            "path"
+          ],
+          "type": "object"
+        },
+        "matched_rule_id": {
+          "description": "The browser policy rule that allowed the page.",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z0-9_-]{1,64}$",
+          "type": "string"
+        },
+        "policy_revision_id": {
+          "$ref": "id.json",
+          "description": "The Exam Revision whose browser policy was in force."
+        },
+        "sequence": {
+          "description": "Position of the record in this browser source. Each record's number is higher than the last.",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sequence",
+        "kind",
+        "policy_revision_id",
+        "client_occurred_at",
+        "location",
+        "matched_rule_id"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "client_occurred_at": {
+          "description": "When it happened by the Desktop's clock, in UTC with millisecond precision.",
+          "format": "date-time",
+          "pattern": "Z$",
+          "type": "string"
+        },
+        "kind": {
+          "const": "top_level_redirect",
+          "description": "A page redirected to another page the policy allows.",
+          "type": "string"
+        },
+        "location": {
+          "additionalProperties": false,
+          "description": "The page address with the query and fragment removed.",
+          "properties": {
+            "host": {
+              "description": "Host name in lowercase. Empty when the scheme has no host.",
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "path": {
+              "description": "URL path.",
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "port": {
+              "description": "Port number. Omitted when it is the scheme's default port.",
+              "maxLength": 5,
+              "minLength": 1,
+              "type": "string"
+            },
+            "scheme": {
+              "description": "URL scheme in lowercase, such as `https`.",
+              "maxLength": 32,
+              "type": "string"
+            }
+          },
+          "required": [
+            "scheme",
+            "host",
+            "path"
+          ],
+          "type": "object"
+        },
+        "matched_rule_id": {
+          "description": "The browser policy rule that allowed the target page.",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z0-9_-]{1,64}$",
+          "type": "string"
+        },
+        "policy_revision_id": {
+          "$ref": "id.json",
+          "description": "The Exam Revision whose browser policy was in force."
+        },
+        "redirect_from_sequence": {
+          "description": "The `sequence` of the earlier navigation that redirected here.",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "sequence": {
+          "description": "Position of the record in this browser source. Each record's number is higher than the last.",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sequence",
+        "kind",
+        "policy_revision_id",
+        "client_occurred_at",
+        "location",
+        "matched_rule_id",
+        "redirect_from_sequence"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "block_reason": {
+          "description": "Why the page was blocked.",
+          "enum": [
+            "scheme_not_allowed",
+            "origin_not_allowed",
+            "path_not_allowed",
+            "redirect_not_allowed",
+            "invalid_url"
+          ],
+          "type": "string"
+        },
+        "client_occurred_at": {
+          "description": "When it happened by the Desktop's clock, in UTC with millisecond precision.",
+          "format": "date-time",
+          "pattern": "Z$",
+          "type": "string"
+        },
+        "kind": {
+          "const": "blocked_top_level_navigation",
+          "description": "The browser blocked a page the policy does not allow.",
+          "type": "string"
+        },
+        "location": {
+          "additionalProperties": false,
+          "description": "The page address with the query and fragment removed.",
+          "properties": {
+            "host": {
+              "description": "Host name in lowercase. Empty when the scheme has no host.",
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "path": {
+              "description": "URL path.",
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "port": {
+              "description": "Port number. Omitted when it is the scheme's default port.",
+              "maxLength": 5,
+              "minLength": 1,
+              "type": "string"
+            },
+            "scheme": {
+              "description": "URL scheme in lowercase, such as `https`.",
+              "maxLength": 32,
+              "type": "string"
+            }
+          },
+          "required": [
+            "scheme",
+            "host",
+            "path"
+          ],
+          "type": "object"
+        },
+        "matched_rule_id": {
+          "description": "The browser policy rule that matched the page, when one did. Never sent for `scheme_not_allowed` or `invalid_url`.",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z0-9_-]{1,64}$",
+          "type": "string"
+        },
+        "policy_revision_id": {
+          "$ref": "id.json",
+          "description": "The Exam Revision whose browser policy was in force."
+        },
+        "redirect_from_sequence": {
+          "description": "The `sequence` of the earlier navigation that tried to redirect here. Required when `block_reason` is `redirect_not_allowed`.",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "sequence": {
+          "description": "Position of the record in this browser source. Each record's number is higher than the last.",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sequence",
+        "kind",
+        "policy_revision_id",
+        "client_occurred_at",
+        "location",
+        "block_reason"
+      ],
+      "type": "object"
+    }
+  ]
+}

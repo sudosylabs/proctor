@@ -18,9 +18,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
+
 	"github.com/stretchr/testify/require"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
 	"github.com/sudosylabs/proctor/server/internal/errorcatalog"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -28,7 +29,7 @@ import (
 
 func TestNativeDeliveryHTTPPreservesOptionalHistoricalFences(t *testing.T) {
 	f := newAttemptFixture(t)
-	api := f.api(t, nativeDeliveryResource(f.service))
+	api := f.api(t, nativeDeliveryResource(f.deliveryService))
 	path := f.candidatePath("/security-streams/" + model.NewID())
 	for _, live := range []bool{true, false} {
 		request := f.candidateRequest(t, http.MethodGet, path)
@@ -63,7 +64,7 @@ func TestNativeDeliveryHTTPPreservesOptionalHistoricalFences(t *testing.T) {
 func TestNativeDeliverySummaryStrictBodyAndRetryDelay(t *testing.T) {
 	f := newAttemptFixture(t)
 	f.deliveryStore.summaryErr = store.NewErrConflict("native_delivery", "summary_rate_limited", nil)
-	api := f.api(t, nativeDeliveryResource(f.service))
+	api := f.api(t, nativeDeliveryResource(f.deliveryService))
 	path := f.candidatePath("/security-streams/" + model.NewID() + "/summary")
 	for _, body := range []string{
 		`{"summary_sequence":1,"unretained_record_count":0,"count_complete":false,"raw_content":"forbidden"}`,
@@ -91,7 +92,7 @@ func TestNativeDeliverySummaryStrictBodyAndRetryDelay(t *testing.T) {
 
 func TestNativeDeliveryAppendClosedBodyAndBounds(t *testing.T) {
 	f := newAttemptFixture(t)
-	api := f.api(t, nativeDeliveryResource(f.service))
+	api := f.api(t, nativeDeliveryResource(f.deliveryService))
 	path := f.candidatePath("/security-batches")
 	batch := model.NativeSecurityBatch{StreamID: model.NewID(), BatchSequence: 1, ParticipationID: f.participation.ID, Generation: 1, SecuritySessionID: model.NewID(), PolicyDigest: model.SHA256Fingerprint([]byte("synthetic-policy")), ApplicationReleaseID: "synthetic-release", MatrixID: "synthetic-matrix", Records: []model.NativeRecord{{Gap: &model.NativeSourceGap{Kind: "source_gap", Capability: "display", SourceInstanceID: model.NewID(), Reason: "source_loss", OccurredAt: time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC)}}}}
 	raw, err := json.Marshal(batch)
@@ -135,7 +136,7 @@ func TestDeliveryRecoveryCodesAgreeWithTheErrorCatalog(t *testing.T) {
 		if entry.Extension == "delivery" {
 			catalogued = append(catalogued, entry.Code)
 		}
-		if attempt.SupportsDeliveryRecovery(entry.Code) {
+		if delivery.SupportsDeliveryRecovery(entry.Code) {
 			supported = append(supported, entry.Code)
 		}
 	}

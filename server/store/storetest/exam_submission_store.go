@@ -111,7 +111,7 @@ func TestExamSubmissionStore(t *testing.T, ss store.Store, submissions store.Exa
 		AuditEventID:             saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC(),
 	}
 	prepareExamAttemptConnect(t, ctx, ss, connect)
-	connected, err := ss.ExamAttempt().Connect(ctx, connect,
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, connect,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "submission-connect", "submission-connect"))
 	require.NoError(t, err)
 
@@ -126,10 +126,16 @@ func TestExamSubmissionStore(t *testing.T, ss store.Store, submissions store.Exa
 	writtenCursor := written.Changes[0].Cursor
 
 	access := store.ExamSubmissionSealAccess{
-		AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
-		Generation: connected.Participation.Generation, ConnectionID: connected.Connection.ID,
-		CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
-		ContinuityCredentialHash: credentialHash, ExpectedWorkspaceCursor: writtenCursor,
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                connected.Attempt.ID,
+			ParticipationID:          connected.Participation.ID,
+			Generation:               connected.Participation.Generation,
+			ConnectionID:             connected.Connection.ID,
+			CandidateUserID:          fixture.candidate.ID,
+			SessionID:                fixture.session.ID,
+			ContinuityCredentialHash: credentialHash,
+		},
+		ExpectedWorkspaceCursor:   writtenCursor,
 		ExpectedCurrentRevisionID: fixture.sitting.ExamRevisionID,
 	}
 	target, err := submissions.ResolveSealTarget(ctx, access)
@@ -166,7 +172,7 @@ func TestExamSubmissionStore(t *testing.T, ss store.Store, submissions store.Exa
 	require.Equal(t, connected.Participation.Generation, sealed.Generation)
 	require.Equal(t, connected.Connection.ID, sealed.ConnectionID)
 	requireSuccessfulAudit(t, ctx, ss, input.AuditEventID)
-	activity, err := ss.ExamAttempt().ListCandidateActivity(ctx, store.CandidateExamActivityListOptions{
+	activity, err := ss.ExamAttemptView().ListCandidateActivity(ctx, store.CandidateExamActivityListOptions{
 		CandidateUserID: fixture.candidate.ID, Limit: 50,
 	})
 	require.NoError(t, err)
@@ -281,13 +287,13 @@ func TestExamSubmissionStore(t *testing.T, ss store.Store, submissions store.Exa
 	require.Equal(t, model.AttemptWorkspaceAuthor{}, starterFile.Author, "an unchanged Starter entry has no author")
 	require.Equal(t, model.AttemptWorkspaceAuthor{}, directory.Author, "an unchanged Starter directory has no author")
 
-	_, err = ss.ExamAttemptWorkspace().List(ctx, store.CandidateWorkspaceListOptions{Access: store.CandidateAttemptAccess{
+	_, err = ss.ExamAttemptWorkspace().List(ctx, store.CandidateWorkspaceListOptions{Access: store.CandidateAttemptProof{
 		AttemptID: access.AttemptID, CandidateUserID: access.CandidateUserID, SessionID: access.SessionID,
 		DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint,
 		ConnectionID: access.ConnectionID, ContinuityCredentialHash: access.ContinuityCredentialHash,
 	}, ExpectedCursor: -1, Limit: 200})
 	require.True(t, store.IsNotFound(err), "candidate Workspace read after Submission error")
-	manager, err := ss.ExamAttempt().Get(ctx, fixture.examID, connected.Attempt.ID)
+	manager, err := ss.ExamAttemptView().Get(ctx, fixture.examID, connected.Attempt.ID)
 	require.NoError(t, err)
 	require.True(t, manager.ConsistentWith(fixture.examID), "Get returned a result inconsistent with its request")
 	require.Equal(t, model.ExamAttemptSubmitted, manager.Attempt.State)
@@ -394,12 +400,12 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 		require.NoError(t, err)
 		require.True(t, second.ConsistentWith(fixture.examID, fixture.sitting.ID, first.Revision.ID, first.Sitting.Sitting.Revision), "Apply returned a result inconsistent with its request")
 
-		candidateAccess := store.CandidateAttemptAccess{
+		candidateAccess := store.CandidateAttemptProof{
 			AttemptID: connected.Attempt.ID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
 			DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint,
 			ConnectionID: connected.Connection.ID, ContinuityCredentialHash: focusAccess.ContinuityCredentialHash,
 		}
-		presentation, err := ss.ExamAttempt().GetCandidatePresentation(ctx, candidateAccess)
+		presentation, err := ss.ExamAttemptView().GetCandidatePresentation(ctx, candidateAccess)
 		require.NoError(t, err)
 		require.True(t, presentation.Consistent(), "GetCandidatePresentation returned a result inconsistent with its request")
 		require.True(t, presentation.RuntimeCapabilities.ExamRevision.AcknowledgementRequired)
@@ -416,10 +422,10 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 				AuditEvent: newExamAttemptAudit(fixture)}
 		}
 		stale := newAcknowledgement(first.Revision.ID, first.Revision.ID)
-		_, err = ss.ExamAttempt().ResolveCorrectionAcknowledgementTarget(ctx, *stale)
+		_, err = ss.ExamAttemptParticipation().ResolveCorrectionAcknowledgementTarget(ctx, *stale)
 		requireConflictConstraint(t, err, "exam_sitting_revision_selection")
 		outOfOrder := newAcknowledgement(second.Revision.ID, second.Revision.ID)
-		_, err = ss.ExamAttempt().AcknowledgeCorrection(ctx, outOfOrder,
+		_, err = ss.ExamAttemptParticipation().AcknowledgeCorrection(ctx, outOfOrder,
 			examCommand(fixture.candidate.ID, store.ExamAttemptCorrectionAcknowledgementOperation,
 				"correction-acknowledgement-out-of-order", "correction-acknowledgement-out-of-order"))
 		requireConflictConstraint(t, err, "exam_correction_acknowledgement_order")
@@ -449,7 +455,7 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 			examCommand(fixture.candidate.ID, store.ExamAttemptCorrectionAcknowledgementOperation,
 				"correction-acknowledgement-first-ack-b", "correction-acknowledgement-first-ack"),
 		}
-		target, err := ss.ExamAttempt().ResolveCorrectionAcknowledgementTarget(ctx, *firstInputs[0])
+		target, err := ss.ExamAttemptParticipation().ResolveCorrectionAcknowledgementTarget(ctx, *firstInputs[0])
 		require.NoError(t, err)
 		require.True(t, target.ConsistentWith(connected.Attempt.ID, fixture.candidate.ID, first.Revision.ID, second.Revision.ID),
 			"ResolveCorrectionAcknowledgementTarget returned a result inconsistent with its request")
@@ -469,7 +475,7 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 			acknowledgements.Add(1)
 			go func(index int) {
 				defer acknowledgements.Done()
-				result, acknowledgeErr := ss.ExamAttempt().AcknowledgeCorrection(ctx, firstInputs[index], firstCommands[index])
+				result, acknowledgeErr := ss.ExamAttemptParticipation().AcknowledgeCorrection(ctx, firstInputs[index], firstCommands[index])
 				outcomes <- acknowledgementOutcome{index: index, result: result, err: acknowledgeErr}
 			}(index)
 		}
@@ -504,7 +510,7 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 		require.True(t, duplicateAcknowledgement.ConsistentWith(connected.Attempt.ID, first.Revision.ID, second.Revision.ID), "AcknowledgeCorrection returned a result inconsistent with its request")
 
 		replayInput := newAcknowledgement(first.Revision.ID, second.Revision.ID)
-		replayed, err := ss.ExamAttempt().AcknowledgeCorrection(ctx, replayInput, firstCommands[winnerIndex]) //nolint:gosec // G602: exactly one fresh outcome is required above, so winnerIndex is 0 or 1.
+		replayed, err := ss.ExamAttemptParticipation().AcknowledgeCorrection(ctx, replayInput, firstCommands[winnerIndex]) //nolint:gosec // G602: exactly one fresh outcome is required above, so winnerIndex is 0 or 1.
 		require.NoError(t, err)
 		require.True(t, replayed.ConsistentWith(connected.Attempt.ID, first.Revision.ID, second.Revision.ID), "AcknowledgeCorrection returned a result inconsistent with its request")
 		require.NotNil(t, replayed, "AcknowledgeCorrection(exact replay) = %#v, first=%#v", replayed, acknowledged)
@@ -520,7 +526,7 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 		require.False(t, bytes.Contains(replayAudit.Result, []byte(fixture.session.ID.String())))
 
 		duplicateInput := newAcknowledgement(first.Revision.ID, second.Revision.ID)
-		duplicate, err := ss.ExamAttempt().AcknowledgeCorrection(ctx, duplicateInput,
+		duplicate, err := ss.ExamAttemptParticipation().AcknowledgeCorrection(ctx, duplicateInput,
 			examCommand(fixture.candidate.ID, store.ExamAttemptCorrectionAcknowledgementOperation,
 				"correction-acknowledgement-alternate-key", "correction-acknowledgement-first-ack"))
 		require.NoError(t, err)
@@ -531,7 +537,7 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 		require.Equal(t, acknowledged.AcknowledgedAt, duplicate.AcknowledgedAt)
 
 		secondInput := newAcknowledgement(second.Revision.ID, second.Revision.ID)
-		secondAcknowledged, err := ss.ExamAttempt().AcknowledgeCorrection(ctx, secondInput,
+		secondAcknowledged, err := ss.ExamAttemptParticipation().AcknowledgeCorrection(ctx, secondInput,
 			examCommand(fixture.candidate.ID, store.ExamAttemptCorrectionAcknowledgementOperation,
 				"correction-acknowledgement-second-ack", "correction-acknowledgement-second-ack"))
 		require.NoError(t, err)
@@ -539,7 +545,7 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 		require.NotNil(t, secondAcknowledged)
 		require.False(t, secondAcknowledged.Duplicate)
 		require.False(t, secondAcknowledged.Replayed)
-		presentation, err = ss.ExamAttempt().GetCandidatePresentation(ctx, candidateAccess)
+		presentation, err = ss.ExamAttemptView().GetCandidatePresentation(ctx, candidateAccess)
 		require.NoError(t, err)
 		require.True(t, presentation.Consistent(), "GetCandidatePresentation returned a result inconsistent with its request")
 		require.False(t, presentation.RuntimeCapabilities.ExamRevision.AcknowledgementRequired)
@@ -574,7 +580,7 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 		require.NoError(t, err)
 		require.True(t, third.ConsistentWith(fixture.examID, fixture.sitting.ID, second.Revision.ID, resumed.Value.Sitting.Revision), "Apply returned a result inconsistent with its request")
 		afterCorrectionReplay := newAcknowledgement(first.Revision.ID, second.Revision.ID)
-		replayed, err = ss.ExamAttempt().AcknowledgeCorrection(ctx, afterCorrectionReplay, firstCommands[winnerIndex]) //nolint:gosec // G602: exactly one fresh outcome is required above, so winnerIndex is 0 or 1.
+		replayed, err = ss.ExamAttemptParticipation().AcknowledgeCorrection(ctx, afterCorrectionReplay, firstCommands[winnerIndex]) //nolint:gosec // G602: exactly one fresh outcome is required above, so winnerIndex is 0 or 1.
 		require.NoError(t, err)
 		require.True(t, replayed.ConsistentWith(connected.Attempt.ID, first.Revision.ID, second.Revision.ID), "AcknowledgeCorrection returned a result inconsistent with its request")
 		require.NotNil(t, replayed)
@@ -583,7 +589,7 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 		require.Equal(t, second.Revision.ID, replayed.CurrentRevisionID)
 		require.Equal(t, acknowledged.AcknowledgedAt, replayed.AcknowledgedAt)
 		afterCorrectionDuplicate := newAcknowledgement(first.Revision.ID, second.Revision.ID)
-		duplicate, err = ss.ExamAttempt().AcknowledgeCorrection(ctx, afterCorrectionDuplicate,
+		duplicate, err = ss.ExamAttemptParticipation().AcknowledgeCorrection(ctx, afterCorrectionDuplicate,
 			examCommand(fixture.candidate.ID, store.ExamAttemptCorrectionAcknowledgementOperation,
 				"correction-acknowledgement-after-later-correction", "correction-acknowledgement-first-ack"))
 		require.NoError(t, err)
@@ -603,7 +609,7 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 		require.NoError(t, err)
 		require.Equal(t, third.Revision.ID, sealed.Receipt.ExamRevisionID)
 		terminalAcknowledgement := newAcknowledgement(first.Revision.ID, second.Revision.ID)
-		_, err = ss.ExamAttempt().AcknowledgeCorrection(ctx, terminalAcknowledgement,
+		_, err = ss.ExamAttemptParticipation().AcknowledgeCorrection(ctx, terminalAcknowledgement,
 			examCommand(fixture.candidate.ID, store.ExamAttemptCorrectionAcknowledgementOperation,
 				"correction-acknowledgement-after-terminal", "correction-acknowledgement-after-terminal"))
 		require.Error(t, err, "AcknowledgeCorrection(after Submission) succeeded")
@@ -649,12 +655,12 @@ func testManagerEndedExamSubmission(t *testing.T, ctx context.Context, ss store.
 		require.Equal(t, input.ReceiptCode, ended.Receipt.ReceiptCode)
 		require.Equal(t, connected.Attempt.ID, ended.Receipt.AttemptID)
 		require.Equal(t, fixture.sitting.ExamRevisionID, ended.Receipt.ExamRevisionID)
-		managerEnds, err := ss.ExamAttempt().ListManagerEnds(ctx, fixture.sitting.ID, []model.ExamAttemptID{connected.Attempt.ID})
+		managerEnds, err := ss.ExamAttemptView().ListManagerEnds(ctx, fixture.sitting.ID, []model.ExamAttemptID{connected.Attempt.ID})
 		require.NoError(t, err)
 		require.Len(t, managerEnds, 1, "a manager-ended attempt names who ended it")
 		require.Equal(t, fixture.manager.ID, managerEnds[0].ActorUserID)
 		require.Equal(t, request.PrivateReason, managerEnds[0].Reason)
-		details, err := ss.ExamAttempt().ListSittingCandidateDetails(ctx, store.SittingCandidateDetailOptions{
+		details, err := ss.ExamAttemptView().ListSittingCandidateDetails(ctx, store.SittingCandidateDetailOptions{
 			ExamID: fixture.examID, SittingID: fixture.sitting.ID, CandidateUserIDs: []model.UserID{fixture.candidate.ID}})
 		require.NoError(t, err)
 		require.Len(t, details, 1)
@@ -673,7 +679,7 @@ func testManagerEndedExamSubmission(t *testing.T, ctx context.Context, ss store.
 		require.Equal(t, model.IntegrityDiscrepancyFocusLossGap, discrepancies.Items[0].Kind)
 		require.Equal(t, string(model.IntegrityDiscrepancyFocusLossSourceNotFinalized), discrepancies.Items[0].GapReason)
 		require.Equal(t, int64(1), discrepancies.Items[0].UnresolvedCount)
-		managed, err := ss.ExamAttempt().Get(ctx, fixture.examID, connected.Attempt.ID)
+		managed, err := ss.ExamAttemptView().Get(ctx, fixture.examID, connected.Attempt.ID)
 		require.NoError(t, err)
 		require.True(t, managed.ConsistentWith(fixture.examID), "Get returned a result inconsistent with its request")
 		require.Equal(t, model.ExamAttemptSubmitted, managed.Attempt.State)
@@ -743,11 +749,20 @@ func testAutomaticExamSubmissionSealing(t *testing.T, ctx context.Context, ss st
 
 		noShowFixture := addExamAttemptCandidate(t, ctx, ss, fixture, fixture.sitting.OpenedAt.Time.Add(-time.Minute))
 		lateFixture := addExamAttemptCandidate(t, ctx, ss, fixture, fixture.sitting.OpenedAt.Time.Add(time.Minute))
-		renewal := &store.ExamAttemptParticipationRenewal{DesktopCompatibilityPolicyRevision: 1,
-			AttemptID: active.Attempt.ID, ParticipationID: active.Participation.ID, ConnectionID: active.Connection.ID,
-			CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID, Generation: active.Participation.Generation,
-			DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint,
-			Sequence: 1, ContinuityCredentialHash: activeAccess.ContinuityCredentialHash,
+		renewal := &store.ExamAttemptParticipationRenewal{
+			CandidateAttemptProof: store.CandidateAttemptProof{
+				AttemptID:                active.Attempt.ID,
+				ParticipationID:          active.Participation.ID,
+				ConnectionID:             active.Connection.ID,
+				CandidateUserID:          fixture.candidate.ID,
+				SessionID:                fixture.session.ID,
+				Generation:               active.Participation.Generation,
+				DesktopRegistrationID:    fixture.session.DesktopRegistrationID,
+				DPoPKeyThumbprint:        fixture.session.DPoPKeyThumbprint,
+				ContinuityCredentialHash: activeAccess.ContinuityCredentialHash,
+			},
+			DesktopCompatibilityPolicyRevision: 1,
+			Sequence:                           1,
 		}
 		prepareParticipationSecurityControl(t, ctx, ss, renewal)
 		closeAt := model.NowUTC()
@@ -761,7 +776,7 @@ func testAutomaticExamSubmissionSealing(t *testing.T, ctx context.Context, ss st
 		require.NoError(t, err)
 		require.True(t, closing.Changed)
 		require.Equal(t, model.ExamSittingClosing, closing.Value.Sitting.State)
-		_, err = ss.ExamAttempt().RenewParticipation(ctx, renewal)
+		_, err = ss.ExamAttemptParticipation().RenewParticipation(ctx, renewal)
 		requireConflictConstraint(t, err, "exam_sitting_state")
 
 		unfinished, err := ss.ExamSitting().FinishSealing(ctx, &store.ExamSittingFinishSealing{SittingID: fixture.sitting.ID,
@@ -859,12 +874,12 @@ func testAutomaticExamSubmissionSealing(t *testing.T, ctx context.Context, ss st
 			require.Equal(t, int64(1), discrepancies.Items[0].UnresolvedCount)
 		}
 
-		activeManager, err := ss.ExamAttempt().Get(ctx, fixture.examID, active.Attempt.ID)
+		activeManager, err := ss.ExamAttemptView().Get(ctx, fixture.examID, active.Attempt.ID)
 		require.NoError(t, err)
 		require.Equal(t, model.ExamAttemptSubmitted, activeManager.Attempt.State)
 		require.NotNil(t, activeManager.LatestParticipation)
 		require.Equal(t, model.AttemptParticipationEndSittingClosed, activeManager.LatestParticipation.EndReason)
-		suspendedManager, err := ss.ExamAttempt().Get(ctx, fixture.examID, suspended.Attempt.ID)
+		suspendedManager, err := ss.ExamAttemptView().Get(ctx, fixture.examID, suspended.Attempt.ID)
 		require.NoError(t, err)
 		require.Equal(t, model.ExamAttemptSubmitted, suspendedManager.Attempt.State)
 		require.NotNil(t, suspendedManager.LatestParticipation)
@@ -1045,7 +1060,7 @@ func testExamSubmissionReceiptCodeIsUnique(t *testing.T, ctx context.Context, ss
 	got, err := submissions.Get(ctx, input.SubmissionID)
 	require.True(t, store.IsNotFound(err), "Get(Submission with a duplicate receipt code)")
 	require.Nil(t, got)
-	manager, err := ss.ExamAttempt().Get(ctx, fixture.examID, connected.Attempt.ID)
+	manager, err := ss.ExamAttemptView().Get(ctx, fixture.examID, connected.Attempt.ID)
 	require.NoError(t, err)
 	require.Equal(t, model.ExamAttemptActive, manager.Attempt.State)
 }
@@ -1070,7 +1085,7 @@ func testExamSubmissionRollback(t *testing.T, ctx context.Context, ss store.Stor
 	requireNoDomainEvent(t, ctx, ss, input.DomainEventID, input.DomainEventJobID)
 	_, err = submissions.ResolveSealTarget(ctx, access)
 	require.NoError(t, err)
-	manager, err := ss.ExamAttempt().Get(ctx, fixture.examID, connected.Attempt.ID)
+	manager, err := ss.ExamAttemptView().Get(ctx, fixture.examID, connected.Attempt.ID)
 	require.NoError(t, err)
 	require.Equal(t, model.ExamAttemptActive, manager.Attempt.State)
 	require.NotNil(t, manager.LatestParticipation)
@@ -1141,7 +1156,7 @@ func testExamSubmissionHistoricalIntegrityGap(t *testing.T, ctx context.Context,
 	require.NotNil(t, crossed.Suspension)
 	require.NotNil(t, crossed.Attempt)
 	require.Equal(t, model.ExamAttemptSuspended, crossed.Attempt.State)
-	reallowed, err := ss.ExamAttempt().ReallowAttempt(ctx, &store.ExamAttemptReallow{ExamID: fixture.examID,
+	reallowed, err := ss.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{ExamID: fixture.examID,
 		SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID, SuspensionID: crossed.Suspension.ID,
 		ActorUserID: fixture.manager.ID, ExpectedRevision: crossed.Attempt.Revision,
 		PrivateReason: "verify Submission retains uncertainty across Participation generations",
@@ -1159,16 +1174,24 @@ func testExamSubmissionHistoricalIntegrityGap(t *testing.T, ctx context.Context,
 		ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: secondCredentialHash,
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 	prepareExamAttemptConnect(t, ctx, ss, reconnect)
-	reconnected, err := ss.ExamAttempt().Connect(ctx, reconnect,
+	reconnected, err := ss.ExamAttemptParticipation().Connect(ctx, reconnect,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "submission-history-reconnect", "submission-history-reconnect"))
 	require.NoError(t, err)
 	require.Equal(t, connected.Attempt.ID, reconnected.Attempt.ID)
 	require.Equal(t, connected.Participation.Generation+1, reconnected.Participation.Generation)
-	access := store.ExamSubmissionSealAccess{AttemptID: reconnected.Attempt.ID,
-		ParticipationID: reconnected.Participation.ID, Generation: reconnected.Participation.Generation,
-		ConnectionID: reconnected.Connection.ID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
-		ContinuityCredentialHash: secondCredentialHash, ExpectedWorkspaceCursor: reconnected.Workspace.Cursor,
-		ExpectedCurrentRevisionID: fixture.sitting.ExamRevisionID, FinalFocusLossSequence: 2,
+	access := store.ExamSubmissionSealAccess{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                reconnected.Attempt.ID,
+			ParticipationID:          reconnected.Participation.ID,
+			Generation:               reconnected.Participation.Generation,
+			ConnectionID:             reconnected.Connection.ID,
+			CandidateUserID:          fixture.candidate.ID,
+			SessionID:                fixture.session.ID,
+			ContinuityCredentialHash: secondCredentialHash,
+		},
+		ExpectedWorkspaceCursor:   reconnected.Workspace.Cursor,
+		ExpectedCurrentRevisionID: fixture.sitting.ExamRevisionID,
+		FinalFocusLossSequence:    2,
 	}
 	input := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: access,
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
@@ -1200,7 +1223,7 @@ func testExamSubmissionAccessFences(t *testing.T, ctx context.Context, ss store.
 	t.Run("closed Connection", func(t *testing.T) {
 		fixture := newExamAttemptFixture(t, ctx, ss)
 		connected, focusAccess := connectFocusLossFixture(t, ctx, ss, fixture, "submission-closed-connect")
-		_, err := ss.ExamAttempt().CloseConnection(ctx, &store.ExamAttemptConnectionClose{
+		_, err := ss.ExamAttemptParticipation().CloseConnection(ctx, &store.ExamAttemptConnectionClose{
 			ConnectionID: connected.Connection.ID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
 			Reason:       model.AttemptConnectionCloseTransport,
 			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC(),
@@ -1270,7 +1293,7 @@ func testExamSubmissionAccessFences(t *testing.T, ctx context.Context, ss store.
 		got, getErr := submissions.Get(ctx, input.SubmissionID)
 		require.True(t, store.IsNotFound(getErr), "Get(Suspended-denied Submission)")
 		require.Nil(t, got, "Get(Suspended-denied Submission)")
-		manager, err := ss.ExamAttempt().Get(ctx, fixture.examID, connected.Attempt.ID)
+		manager, err := ss.ExamAttemptView().Get(ctx, fixture.examID, connected.Attempt.ID)
 		require.NoError(t, err)
 		require.Equal(t, model.ExamAttemptSuspended, manager.Attempt.State)
 	})
@@ -1417,13 +1440,21 @@ func testConcurrentExamSubmission(t *testing.T, ctx context.Context, ss store.St
 	requireNoDomainEvent(t, ctx, ss, losing.DomainEventID, losing.DomainEventJobID)
 }
 
-func submissionAccess(access store.ExamAttemptFocusLossAccess, currentRevisionID model.ExamRevisionID,
+func submissionAccess(access store.CandidateAttemptProof, currentRevisionID model.ExamRevisionID,
 	workspaceCursor, finalFocusLossSequence int64,
 ) store.ExamSubmissionSealAccess {
-	return store.ExamSubmissionSealAccess{AttemptID: access.AttemptID, ParticipationID: access.ParticipationID,
-		Generation: access.Generation, ConnectionID: access.ConnectionID, CandidateUserID: access.CandidateUserID,
-		SessionID: access.SessionID, ContinuityCredentialHash: access.ContinuityCredentialHash,
-		ExpectedCurrentRevisionID: currentRevisionID, ExpectedWorkspaceCursor: workspaceCursor,
-		FinalFocusLossSequence: finalFocusLossSequence,
+	return store.ExamSubmissionSealAccess{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                access.AttemptID,
+			ParticipationID:          access.ParticipationID,
+			Generation:               access.Generation,
+			ConnectionID:             access.ConnectionID,
+			CandidateUserID:          access.CandidateUserID,
+			SessionID:                access.SessionID,
+			ContinuityCredentialHash: access.ContinuityCredentialHash,
+		},
+		ExpectedCurrentRevisionID: currentRevisionID,
+		ExpectedWorkspaceCursor:   workspaceCursor,
+		FinalFocusLossSequence:    finalFocusLossSequence,
 	}
 }

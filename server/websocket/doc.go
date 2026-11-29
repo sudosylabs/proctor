@@ -10,8 +10,8 @@
 // See server/NOTICE for exact provenance.
 
 // Package websocket is the realtime transport: the one authenticated socket a
-// signed-in client keeps open for events and, during an exam, its attempt
-// connection. Hub is the realtime.Sink for this node.
+// signed-in client keeps open for commands and events. Hub is the
+// realtime.Sink for this node.
 //
 // Nothing here is durable, and nothing here decides who may see what; the
 // application authorizes subscriptions. Replay after a reconnect covers only

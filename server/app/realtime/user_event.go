@@ -8,6 +8,7 @@
 package realtime
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -121,4 +122,13 @@ func NewUserProfilePictureChangedEvent(
 	}
 
 	return Event{Name: userProfilePictureChangedMessage.name, UserID: userID, Data: data}, nil
+}
+
+// PublishCurrentUserContextChanged tells a user's clients to refetch their context.
+func PublishCurrentUserContextChanged(ctx context.Context, publisher Publisher, userID model.UserID) error {
+	event, err := NewCurrentUserContextChangedEvent(userID)
+	if err != nil {
+		return err
+	}
+	return publisher.Publish(ctx, event)
 }

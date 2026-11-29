@@ -15,79 +15,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/lib/pq"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
-
-// ListSessionRevocationInvalidationTargets returns the distinct exams and
-// sittings of the candidate's Attempts suspended in place, by policy or by an
-// exam manager's kick, through a participation bound to one of sessionIDs
-// (1..1000).
-func (s *SQLExamAttemptStore) ListSessionRevocationInvalidationTargets(
-	ctx context.Context,
-	candidateID model.UserID,
-	sessionIDs []model.SessionID,
-) ([]store.ExamAttemptInvalidationTarget, error) {
-	if !candidateID.IsValid() || len(sessionIDs) == 0 || len(sessionIDs) > 1000 {
-		return nil, store.NewErrInvalidInput("exam_attempt", "session_revocation_invalidation_targets", nil)
-	}
-
-	encoded := make([]string, len(sessionIDs))
-	for index, sessionID := range sessionIDs {
-		if !sessionID.IsValid() {
-			return nil, store.NewErrInvalidInput("exam_attempt", "session_revocation_invalidation_targets", nil)
-		}
-
-		encoded[index] = sessionID.String()
-	}
-
-	var rows []struct {
-		ExamID          string `db:"exam_id"`
-		SittingID       string `db:"exam_sitting_id"`
-		CandidateUserID string `db:"candidate_user_id"`
-	}
-	if err := s.GetMaster().Select(ctx, &rows, `
-		SELECT DISTINCT a.exam_id, a.exam_sitting_id, a.candidate_user_id
-		FROM exam_attempt_participations p
-		JOIN exam_attempts a ON a.id = p.exam_attempt_id
-		JOIN exam_attempt_suspensions sus ON sus.exam_attempt_id = a.id
-			AND sus.participation_id = p.id
-			AND sus.state = 'active'
-		WHERE a.candidate_user_id = ?
-			AND a.state = 'suspended'
-			AND p.session_id = ANY(?)
-			AND p.end_reason IN ('policy_suspended', 'kicked')
-		ORDER BY a.exam_id, a.exam_sitting_id`, candidateID.String(), pq.Array(encoded)); err != nil {
-		return nil, fmt.Errorf("list Session revocation Attempt invalidation targets: %w", err)
-	}
-
-	targets := make([]store.ExamAttemptInvalidationTarget, 0, len(rows))
-	for _, row := range rows {
-		examID, err := model.ParseExamID(row.ExamID)
-		if err != nil {
-			return nil, invalidPersistedState("exam_attempt", "exam_id", err)
-		}
-
-		sittingID, err := model.ParseExamSittingID(row.SittingID)
-		if err != nil {
-			return nil, invalidPersistedState("exam_attempt", "exam_sitting_id", err)
-		}
-
-		rowCandidateID, err := model.ParseUserID(row.CandidateUserID)
-		if err != nil || rowCandidateID != candidateID {
-			return nil, invalidPersistedState("exam_attempt", "candidate_user_id", err)
-		}
-
-		targets = append(targets, store.ExamAttemptInvalidationTarget{
-			ExamID:          examID,
-			SittingID:       sittingID,
-			CandidateUserID: rowCandidateID,
-		})
-	}
-
-	return targets, nil
-}
 
 type candidateExamActivityRow struct {
 	ServerTime              time.Time      `db:"server_time"`
@@ -127,7 +57,7 @@ type candidateExamActivityRow struct {
 // attempt state and desktop eligibility, evaluated at database time. Limit is
 // 1..201, the Before cursor fields must be set together, and the desktop
 // selector fields must be all set or all empty.
-func (s *SQLExamAttemptStore) ListCandidateActivity(ctx context.Context,
+func (s *SQLExamAttemptViewStore) ListCandidateActivity(ctx context.Context,
 	options store.CandidateExamActivityListOptions,
 ) (*store.CandidateExamActivityPage, error) {
 	desktopSelector := options.DesktopSessionID.IsValid() &&
@@ -160,8 +90,8 @@ func listCandidateActivity(
 
 	serverTime = model.TimeUTC(serverTime)
 	query, args := candidateActivityQuery(options, serverTime)
-	var rows []candidateExamActivityRow
-	if err := tx.Select(ctx, &rows, query, args...); err != nil {
+	rows, err := list[candidateExamActivityRow](ctx, tx, "exam_sitting", "", query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list candidate Exam activity: %w", err)
 	}
 
@@ -370,7 +300,7 @@ func candidateActivityQuery(options store.CandidateExamActivityListOptions, serv
 	)
 	query += `)`
 	if !options.BeforeScheduledStart.IsZero() {
-		query += ` AND (s.scheduled_start_at, s.id) < (?, ?)`
+		query += ` AND ` + (keysetOrder{first: "s.scheduled_start_at", second: "s.id", descending: true}).predicate()
 		args = append(args, model.TimeUTC(options.BeforeScheduledStart), options.BeforeSittingID.String())
 	}
 
@@ -655,7 +585,7 @@ type sittingCandidateStatusRow struct {
 // ListSittingCandidateStatuses returns one page of the sitting's candidates,
 // ordered by user ID after AfterCandidateUserID, with their attempt, presence,
 // suspension, and integrity state at database time. Limit is 1..201.
-func (s *SQLExamAttemptStore) ListSittingCandidateStatuses(ctx context.Context,
+func (s *SQLExamAttemptViewStore) ListSittingCandidateStatuses(ctx context.Context,
 	options store.SittingCandidateStatusListOptions,
 ) (*store.SittingCandidateStatusPage, error) {
 	if !options.ExamID.IsValid() ||
@@ -679,27 +609,22 @@ func listSittingCandidateStatuses(
 	tx *sqlxTxWrapper,
 	options store.SittingCandidateStatusListOptions,
 ) (*store.SittingCandidateStatusPage, error) {
-	var header sittingCandidateStatusHeaderRow
-	if err := tx.Get(
-		ctx,
-		&header,
+	header, err := getOne[sittingCandidateStatusHeaderRow](ctx, tx, "exam_sitting", options.SittingID.String(),
 		`SELECT statement_timestamp() AS server_time, s.exam_id, s.id AS sitting_id, s.class_id,
 			s.state, s.revision, s.scheduled_start_at, s.scheduled_end_at, s.opened_at,
 			e.archived_at AS exam_archived_at
 		FROM exam_sittings s
 		JOIN exams e ON e.id = s.exam_id
 		WHERE s.id = ?
-			AND s.exam_id = ?`,
-		options.SittingID.String(),
-		options.ExamID.String(),
-	); err != nil {
-		return nil, translateError("exam_sitting", options.SittingID.String(), err)
+			AND s.exam_id = ?`, options.SittingID.String(), options.ExamID.String())
+	if err != nil {
+		return nil, err
 	}
 
 	serverTime := model.TimeUTC(header.ServerTime)
 	query, args := sittingCandidateStatusQuery(options, serverTime)
-	var rows []sittingCandidateStatusRow
-	if err := tx.Select(ctx, &rows, query, args...); err != nil {
+	rows, err := list[sittingCandidateStatusRow](ctx, tx, "exam_sitting", "", query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list Sitting candidate statuses: %w", err)
 	}
 
@@ -708,9 +633,10 @@ func listSittingCandidateStatuses(
 		return nil, err
 	}
 
-	if err = tx.Get(ctx, &page.EnvironmentsWaitingCapacity, `SELECT COUNT(*)
+	page.EnvironmentsWaitingCapacity, err = getOne[int64](ctx, tx, "exam_attempt_environment", options.SittingID.String(), `SELECT COUNT(*)
 		FROM exam_attempt_environments
-		WHERE exam_sitting_id = ? AND state = 'waiting_capacity'`, options.SittingID.String()); err != nil {
+		WHERE exam_sitting_id = ? AND state = 'waiting_capacity'`, options.SittingID.String())
+	if err != nil {
 		return nil, fmt.Errorf("count environments waiting for capacity: %w", err)
 	}
 
@@ -763,7 +689,7 @@ func sittingCandidateStatusQuery(
 	return cte + `
 		SELECT status.*
 		FROM candidate_status status
-		WHERE status.candidate_user_id > ?
+		WHERE ` + (keysetOrder{first: "status.candidate_user_id"}).predicate() + `
 			AND ` + filter + `
 		ORDER BY status.candidate_user_id
 		LIMIT ?`, args

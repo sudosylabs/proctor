@@ -9,7 +9,6 @@ package sqlstore
 
 import (
 	"context"
-	"crypto/subtle"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -30,43 +29,23 @@ func newSQLExamFocusLossStore(sqlStore *SQLStore) store.ExamFocusLossStore {
 }
 
 type focusLossAccessRow struct {
-	ExamID                 string         `db:"exam_id"`
-	SittingID              string         `db:"sitting_id"`
-	ClassID                string         `db:"class_id"`
-	CandidateID            string         `db:"candidate_user_id"`
-	AttemptID              string         `db:"attempt_id"`
-	AdmissionRevisionID    string         `db:"admission_revision_id"`
-	AttemptState           string         `db:"attempt_state"`
+	candidateAttemptRow
 	AttemptCreatedAt       time.Time      `db:"attempt_created_at"`
 	AttemptUpdatedAt       time.Time      `db:"attempt_updated_at"`
 	AttemptRevision        int64          `db:"attempt_revision"`
 	AttemptSubmittedAt     sql.NullTime   `db:"attempt_submitted_at"`
-	ParticipationID        string         `db:"participation_id"`
-	ParticipationState     string         `db:"participation_state"`
-	Generation             int64          `db:"generation"`
 	RenewalSequence        int64          `db:"renewal_sequence"`
-	CredentialHash         string         `db:"continuity_credential_hash"`
 	ParticipationStartedAt time.Time      `db:"participation_started_at"`
 	ParticipationUpdatedAt time.Time      `db:"participation_updated_at"`
-	LeaseExpiresAt         time.Time      `db:"lease_expires_at"`
 	ParticipationEndedAt   sql.NullTime   `db:"participation_ended_at"`
 	ParticipationEndReason sql.NullString `db:"participation_end_reason"`
 	ConnectionID           string         `db:"connection_id"`
 	ConnectionSessionID    string         `db:"connection_session_id"`
-	ConnectionState        string         `db:"connection_state"`
 	ConnectionOpenedAt     time.Time      `db:"connection_opened_at"`
 	ConnectionClosedAt     sql.NullTime   `db:"connection_closed_at"`
 	ConnectionCloseReason  sql.NullString `db:"connection_close_reason"`
-	SittingState           string         `db:"sitting_state"`
-	ScheduledEndAt         time.Time      `db:"scheduled_end_at"`
 	PolicyCanonical        []byte         `db:"policy_canonical"`
-	SessionArchivedAt      sql.NullTime   `db:"session_archived_at"`
-	SessionRevokedAt       sql.NullTime   `db:"session_revoked_at"`
-	SessionIdleExpiresAt   time.Time      `db:"session_idle_expires_at"`
-	SessionExpiresAt       time.Time      `db:"session_expires_at"`
-	UserArchivedAt         sql.NullTime   `db:"user_archived_at"`
-	UserDisabledAt         sql.NullTime   `db:"user_disabled_at"`
-	DatabaseNow            time.Time      `db:"database_now"`
+	DatabaseNow            time.Time
 }
 
 type focusLossEvaluationRow struct {
@@ -112,7 +91,7 @@ const focusLossEvaluationColumns = `exam_attempt_id, participation_id, generatio
 		last_warning_created, last_manager_notification_required, last_connection_closed,
 		last_suspension_id`
 
-func validateFocusLossAccess(access store.ExamAttemptFocusLossAccess) error {
+func validateFocusLossAccess(access store.CandidateAttemptProof) error {
 	if !access.AttemptID.IsValid() ||
 		!access.ParticipationID.IsValid() ||
 		access.Generation < 1 ||
@@ -150,7 +129,7 @@ func validateFocusLossSignal(input *store.ExamAttemptFocusLossSignal) error {
 // may resolve serves duplicate-audit preflight only and grants no new claim.
 func (s *SQLExamFocusLossStore) ResolveFocusLossTarget(
 	ctx context.Context,
-	access store.ExamAttemptFocusLossAccess,
+	access store.CandidateAttemptProof,
 ) (*store.ExamAttemptFocusLossTarget, error) {
 	if err := validateFocusLossAccess(access); err != nil {
 		return nil, err
@@ -171,7 +150,7 @@ func (s *SQLExamFocusLossStore) ResolveFocusLossTarget(
 			}
 		}
 
-		return focusLossTarget(row)
+		return focusLossTarget(row.candidateAttemptRow)
 	})
 }
 
@@ -265,7 +244,7 @@ func recordFocusLoss(
 		return nil, err
 	}
 	result.ScreenClipRequested = applied.clipRequested
-	if err = completeFocusLossAudit(ctx, tx, result, input.AuditEventID, input.AuditAt); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, focusLossAudit(result)); err != nil {
 		return nil, err
 	}
 
@@ -292,7 +271,7 @@ func replayFocusLoss(
 	if loadErr != nil {
 		return nil, loadErr
 	}
-	if auditErr := completeFocusLossAudit(ctx, tx, result, input.AuditEventID, input.AuditAt); auditErr != nil {
+	if auditErr := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, focusLossAudit(result)); auditErr != nil {
 		return nil, auditErr
 	}
 
@@ -543,90 +522,54 @@ func retainFocusLossOutcome(
 	return nil
 }
 
-// focusLossAccessColumns are the columns of a focusLossAccessRow, over a, s,
-// r, p, co, se and u.
-const focusLossAccessColumns = `a.exam_id, a.exam_sitting_id AS sitting_id, s.class_id, a.candidate_user_id,
-			a.id AS attempt_id, a.admission_revision_id, a.state AS attempt_state,
+const focusLossAccessColumns = candidateAttemptColumns + `,
 			a.created_at AS attempt_created_at, a.updated_at AS attempt_updated_at,
 			a.revision AS attempt_revision, a.submitted_at AS attempt_submitted_at,
-			p.id AS participation_id, p.state AS participation_state, p.generation,
-			p.renewal_sequence, p.continuity_credential_hash,
-			p.started_at AS participation_started_at, p.updated_at AS participation_updated_at,
-			p.lease_expires_at, p.ended_at AS participation_ended_at,
-			p.end_reason AS participation_end_reason, co.id AS connection_id,
-			co.session_id AS connection_session_id, co.state AS connection_state,
-			co.opened_at AS connection_opened_at, co.closed_at AS connection_closed_at,
-			co.close_reason AS connection_close_reason, s.state AS sitting_state,
-			s.scheduled_end_at, r.policy_canonical, se.archived_at AS session_archived_at,
-			se.revoked_at AS session_revoked_at, se.idle_expires_at AS session_idle_expires_at,
-			se.expires_at AS session_expires_at, u.archived_at AS user_archived_at,
-			u.disabled_at AS user_disabled_at`
+			p.renewal_sequence, p.started_at AS participation_started_at, p.updated_at AS participation_updated_at,
+			p.ended_at AS participation_ended_at, p.end_reason AS participation_end_reason,
+			c.id AS connection_id, c.session_id AS connection_session_id, c.opened_at AS connection_opened_at,
+			c.closed_at AS connection_closed_at, c.close_reason AS connection_close_reason, r.policy_canonical`
 
-func lockFocusLossAccess(ctx context.Context, tx *sqlxTxWrapper, input store.ExamAttemptFocusLossAccess) (focusLossAccessRow, error) {
-	var zero focusLossAccessRow
-	var row focusLossAccessRow
-	err := tx.Get(
-		ctx,
-		&row,
-		`SELECT `+focusLossAccessColumns+`
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id
-			AND s.exam_id = a.exam_id
+const candidateAttemptFocusLossSelect = `SELECT ` + focusLossAccessColumns + `
+		` + attemptSittingFrom + `
 		JOIN exam_revisions r ON r.id = a.admission_revision_id
-			AND r.sealed = true
-		JOIN exam_attempt_participations p ON p.id = ?
-			AND p.exam_attempt_id = a.id
-		JOIN exam_attempt_connections co ON co.id = ?
-			AND co.participation_id = p.id
-			AND co.exam_attempt_id = a.id
-		JOIN sessions se ON se.id = co.session_id
-		JOIN users u ON u.id = se.user_id
-		WHERE a.id = ?
-			AND a.candidate_user_id = ?
-		FOR UPDATE OF a, p, co
-		FOR SHARE OF s, r, se, u`,
-		input.ParticipationID.String(),
-		input.ConnectionID.String(),
-		input.AttemptID.String(),
-		input.CandidateUserID.String(),
-	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return zero, focusLossAccessDenied(input.AttemptID)
-	}
+			AND r.sealed = true` + candidateAttemptConnectionJoins + attemptCandidateJoin + attemptCandidateWhere + `
+		FOR UPDATE OF a, p, c
+		FOR SHARE OF s, r, se, u`
+
+func lockFocusLossAccess(ctx context.Context, tx *sqlxTxWrapper, input store.CandidateAttemptProof) (focusLossAccessRow, error) {
+	var row focusLossAccessRow
+	_, now, err := lockCandidateAttempt(ctx, tx, input, candidateAttemptFocusLoss, &row)
 	if err != nil {
-		return zero, fmt.Errorf("lock Focus Loss access: %w", err)
+		return focusLossAccessRow{}, err
 	}
-	if err = tx.Get(ctx, &row.DatabaseNow, `SELECT statement_timestamp()`); err != nil {
-		return zero, fmt.Errorf("read Focus Loss decision time: %w", err)
-	}
-
-	row.DatabaseNow = model.TimeUTC(row.DatabaseNow)
-	if row.ConnectionSessionID != input.SessionID.String() ||
-		row.SessionArchivedAt.Valid ||
-		row.SessionRevokedAt.Valid ||
-		!row.DatabaseNow.Before(row.SessionIdleExpiresAt) ||
-		!row.DatabaseNow.Before(row.SessionExpiresAt) ||
-		row.UserArchivedAt.Valid ||
-		row.UserDisabledAt.Valid {
-		return zero, focusLossAccessDenied(input.AttemptID)
-	}
-
-	if subtle.ConstantTimeCompare([]byte(row.CredentialHash), []byte(input.ContinuityCredentialHash)) != 1 {
-		return zero, store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
-	}
-	if row.Generation != input.Generation {
-		return zero, store.NewErrConflict("attempt_participation", "attempt_participation_generation", nil)
+	row.DatabaseNow = now
+	if err = checkFocusLossProof(row.candidateAttemptRow, input, now); err != nil {
+		return focusLossAccessRow{}, err
 	}
 
 	if (row.SittingState != string(model.ExamSittingOpen) && row.SittingState != string(model.ExamSittingPaused)) ||
 		!row.DatabaseNow.Before(row.ScheduledEndAt) {
-		return zero, store.NewErrConflict("exam_sitting", "exam_sitting_state", nil)
+		return focusLossAccessRow{}, store.NewErrConflict("exam_sitting", "exam_sitting_state", nil)
 	}
 
 	return row, nil
 }
 
-func requireActiveFocusLossAccess(row focusLossAccessRow, input store.ExamAttemptFocusLossAccess) error {
+func checkFocusLossProof(row candidateAttemptRow, input store.CandidateAttemptProof, now time.Time) error {
+	if !row.hasCurrentSession(now) || row.UserArchivedAt.Valid || row.UserDisabledAt.Valid {
+		return focusLossAccessDenied(input.AttemptID)
+	}
+	if !row.matchesCredential(input) {
+		return store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
+	}
+	if row.Generation != input.Generation {
+		return store.NewErrConflict("attempt_participation", "attempt_participation_generation", nil)
+	}
+	return nil
+}
+
+func requireActiveFocusLossAccess(row focusLossAccessRow, input store.CandidateAttemptProof) error {
 	if row.AttemptState != string(model.ExamAttemptActive) {
 		return store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
 	}
@@ -642,7 +585,7 @@ func requireActiveFocusLossAccess(row focusLossAccessRow, input store.ExamAttemp
 	return nil
 }
 
-func requireFocusLossReplayAccess(row focusLossAccessRow, state focusLossEvaluationRow, input store.ExamAttemptFocusLossAccess) error {
+func requireFocusLossReplayAccess(row focusLossAccessRow, state focusLossEvaluationRow, input store.CandidateAttemptProof) error {
 	activeErr := requireActiveFocusLossAccess(row, input)
 	if activeErr == nil {
 		return nil
@@ -666,7 +609,7 @@ func focusLossAccessDenied(attemptID model.ExamAttemptID) error {
 	return store.NewErrNotFound("exam_attempt_access", attemptID.String())
 }
 
-func focusLossTarget(row focusLossAccessRow) (*store.ExamAttemptFocusLossTarget, error) {
+func focusLossTarget(row candidateAttemptRow) (*store.ExamAttemptFocusLossTarget, error) {
 	examID, err := model.ParseExamID(row.ExamID)
 	if err != nil {
 		return nil, invalidPersistedState("exam_attempt", "exam_id", err)
@@ -743,7 +686,7 @@ type focusLossPendingRow struct {
 
 // evidence is the retained episode row as focus loss evidence for flagID.
 func (row focusLossPendingRow) evidence(
-	access store.ExamAttemptFocusLossAccess,
+	access store.CandidateAttemptProof,
 	flagID model.IntegrityFlagID,
 	recordedAt time.Time,
 ) (*model.IntegrityEvidence, error) {
@@ -776,7 +719,7 @@ func (row focusLossPendingRow) evidence(
 func consumeFocusLossBucket(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
-	access store.ExamAttemptFocusLossAccess,
+	access store.CandidateAttemptProof,
 	state *focusLossEvaluationRow,
 	recordedAt time.Time,
 ) error {
@@ -1099,7 +1042,7 @@ func loadFocusLossResult(
 	state focusLossEvaluationRow,
 	duplicate bool,
 ) (*store.ExamAttemptFocusLossResult, error) {
-	target, err := focusLossTarget(access)
+	target, err := focusLossTarget(access.candidateAttemptRow)
 	if err != nil {
 		return nil, err
 	}
@@ -1439,14 +1382,8 @@ func focusLossSuspensionView(
 	}, nil
 }
 
-func completeFocusLossAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	result *store.ExamAttemptFocusLossResult,
-	auditID model.AuditEventID,
-	auditAt time.Time,
-) error {
-	data, err := model.EncodeAuditData(map[string]any{
+func focusLossAudit(result *store.ExamAttemptFocusLossResult) commandAudit {
+	return commandAudit{result: map[string]any{
 		"exam_id":           result.ExamID.String(),
 		"exam_sitting_id":   result.SittingID.String(),
 		"exam_attempt_id":   result.AttemptID.String(),
@@ -1455,13 +1392,5 @@ func completeFocusLossAudit(
 		"signal_id":         result.Signal.ID.String(),
 		"accepted_sequence": result.AcceptedSequence,
 		"replayed":          result.Duplicate,
-	})
-	if err != nil {
-		return err
-	}
-	if _, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", data, auditAt); err != nil {
-		return fmt.Errorf("complete Focus Loss audit: %w", err)
-	}
-
-	return nil
+	}, operation: "Focus Loss"}
 }

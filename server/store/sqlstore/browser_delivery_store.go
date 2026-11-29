@@ -66,21 +66,8 @@ func (s *SQLBrowserDeliveryStore) lockBrowserDeclaration(
 		Now:                 status.ServerTime,
 	}, nil
 }
-func completeBrowserDeliveryAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	id model.AuditEventID,
-	at time.Time,
-	source model.BrowserSourceSessionID,
-	replayed bool,
-) error {
-	data, err := model.EncodeAuditData(map[string]any{"source_session_id": string(source), "idempotency_replayed": replayed})
-	if err != nil {
-		return err
-	}
-
-	_, err = completeAuditEvent(ctx, tx, id, model.AuditStatusSuccess, "", data, at)
-	return err
+func browserDeliveryAudit(source model.BrowserSourceSessionID, replayed bool) commandAudit {
+	return commandAudit{result: map[string]any{"source_session_id": string(source), "idempotency_replayed": replayed}}
 }
 func browserDeliveryConflict() error {
 	return store.NewErrConflict("browser_delivery", "declaration_conflict", nil)
@@ -149,7 +136,7 @@ func (s *SQLBrowserDeliveryStore) DeclareBrowserDeliveryGaps(
 	input *store.BrowserDeliveryGapDeclaration,
 	command *store.CommandIdempotency,
 ) (*model.BrowserDeliveryGapResult, error) {
-	if input == nil || input.Declaration.Validate() != nil {
+	if input == nil {
 		return nil, store.NewErrInvalidInput("browser_delivery", "gaps", nil)
 	}
 
@@ -184,7 +171,7 @@ func (s *SQLBrowserDeliveryStore) SealBrowserDelivery(
 	input *store.BrowserDeliveryFinalDeclaration,
 	command *store.CommandIdempotency,
 ) (*model.BrowserSourceStatus, error) {
-	if input == nil || input.Declaration.Validate() != nil {
+	if input == nil {
 		return nil, store.NewErrInvalidInput("browser_delivery", "final", nil)
 	}
 
@@ -252,7 +239,9 @@ func (s *SQLBrowserDeliveryStore) declareBrowserDelivery(
 			return s.hydrateBrowserDeclaration(ctx, tx, request, value)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value *browserDeclarationOutcome, original string) error {
-			return completeBrowserDeliveryAudit(ctx, tx, auditID, auditAt, access.SourceSessionID, true)
+			return completeCommandAudit(ctx, tx, auditID, auditAt,
+				browserDeliveryAudit(access.SourceSessionID, true),
+			)
 		},
 	})
 	if err != nil {
@@ -356,7 +345,9 @@ func (s *SQLBrowserDeliveryStore) executeBrowserDeclaration(
 		if statusErr != nil {
 			return nil, statusErr
 		}
-		if err = completeBrowserDeliveryAudit(ctx, tx, request.auditID, request.auditAt, access.SourceSessionID, true); err != nil {
+		if err = completeCommandAudit(ctx, tx, request.auditID, request.auditAt,
+			browserDeliveryAudit(access.SourceSessionID, true),
+		); err != nil {
 			return nil, err
 		}
 
@@ -402,7 +393,9 @@ func (s *SQLBrowserDeliveryStore) executeBrowserDeclaration(
 	}
 
 	if refusal != "" {
-		if err = completeBrowserDeliveryAudit(ctx, tx, request.auditID, request.auditAt, access.SourceSessionID, false); err != nil {
+		if err = completeCommandAudit(ctx, tx, request.auditID, request.auditAt,
+			browserDeliveryAudit(access.SourceSessionID, false),
+		); err != nil {
 			return nil, err
 		}
 		return &browserDeclarationOutcome{Refusal: refusal}, nil
@@ -549,7 +542,9 @@ func storeBrowserDeclaration(
 			if err = latchDeliveryMetadata(ctx, tx, access.Access.AttemptID); err != nil {
 				return nil, err
 			}
-			if err = completeBrowserDeliveryAudit(ctx, tx, request.auditID, request.auditAt, access.SourceSessionID, false); err != nil {
+			if err = completeCommandAudit(ctx, tx, request.auditID, request.auditAt,
+				browserDeliveryAudit(access.SourceSessionID, false),
+			); err != nil {
 				return nil, err
 			}
 
@@ -606,7 +601,9 @@ func storeBrowserDeclaration(
 		return nil, err
 	}
 
-	if err = completeBrowserDeliveryAudit(ctx, tx, request.auditID, request.auditAt, access.SourceSessionID, false); err != nil {
+	if err = completeCommandAudit(ctx, tx, request.auditID, request.auditAt,
+		browserDeliveryAudit(access.SourceSessionID, false),
+	); err != nil {
 		return nil, err
 	}
 
@@ -750,10 +747,11 @@ func (s *SQLBrowserDeliveryStore) BrowserDeliveryReceipts(
 			return nil, err
 		}
 
-		var rows [][]byte
-		if err := tx.Select(
+		rows, err := list[[]byte](
 			ctx,
-			&rows,
+			tx,
+			"browser_delivery",
+			string(access.SourceSessionID),
 			`SELECT receipt_canonical
 			FROM browser_activity_events
 			WHERE source_session_id = ?::uuid
@@ -762,24 +760,26 @@ func (s *SQLBrowserDeliveryStore) BrowserDeliveryReceipts(
 			LIMIT ?`,
 			string(access.SourceSessionID),
 			first,
-			limit+1,
-		); err != nil {
+			lookaheadLimit(limit),
+		)
+		if err != nil {
 			return nil, err
 		}
 
-		value := &model.BrowserReceiptPage{Receipts: []model.BrowserEventReceipt{}}
-		for i, raw := range rows {
+		receipts := make([]model.BrowserEventReceipt, 0, len(rows))
+		for _, raw := range rows {
 			var receipt model.BrowserEventReceipt
 			if json.Unmarshal(raw, &receipt) != nil || receipt.Validate() != nil {
 				return nil, invalidPersistedState("browser_delivery", "value", model.ErrDeliveryInvalid)
 			}
 
-			if i == limit {
-				next := receipt.Sequence
-				value.NextSequence = &next
-			} else {
-				value.Receipts = append(value.Receipts, receipt)
-			}
+			receipts = append(receipts, receipt)
+		}
+		pageReceipts, more := trimLookahead(receipts, limit)
+		value := &model.BrowserReceiptPage{Receipts: pageReceipts}
+		if more {
+			next := receipts[limit].Sequence
+			value.NextSequence = &next
 		}
 
 		raw, err := canonicalPreflightValue(value)
@@ -906,7 +906,9 @@ func (s *SQLBrowserDeliveryStore) UpdateBrowserDeliverySummary(
 				}
 			}
 
-			if err := completeBrowserDeliveryAudit(ctx, tx, input.AuditEventID, input.AuditAt, input.Access.SourceSessionID, replay); err != nil {
+			if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				browserDeliveryAudit(input.Access.SourceSessionID, replay),
+			); err != nil {
 				return nil, err
 			}
 
@@ -925,7 +927,9 @@ func (s *SQLBrowserDeliveryStore) UpdateBrowserDeliverySummary(
 		},
 		hydrateReplay: hydrate,
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value *model.BrowserDeliverySummaryResult, original string) error {
-			return completeBrowserDeliveryAudit(ctx, tx, input.AuditEventID, input.AuditAt, input.Access.SourceSessionID, true)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				browserDeliveryAudit(input.Access.SourceSessionID, true),
+			)
 		},
 	})
 	if err != nil {

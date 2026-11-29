@@ -66,7 +66,7 @@ func TestErrAttemptWorkspaceBatchItemNamesTheMutationAndUnwraps(t *testing.T) {
 
 func TestCandidateWorkspaceRecoveryCursorsNeverCarryPaths(t *testing.T) {
 	t.Parallel()
-	access := CandidateAttemptAccess{AttemptID: model.NewExamAttemptID(), CandidateUserID: model.NewUserID(),
+	access := CandidateAttemptProof{AttemptID: model.NewExamAttemptID(), CandidateUserID: model.NewUserID(),
 		SessionID: model.NewSessionID(), DesktopRegistrationID: model.NewDesktopRegistrationID(),
 		DPoPKeyThumbprint: strings.Repeat("A", 43), ConnectionID: model.NewAttemptConnectionID(),
 		ContinuityCredentialHash: model.HashToken(model.NewCredentialToken())}

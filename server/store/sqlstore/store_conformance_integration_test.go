@@ -1003,6 +1003,16 @@ func TestExamCorrectionStore(t *testing.T) {
 	persistence := openTestStore(t)
 	resetTestStore(t, persistence)
 	storetest.TestExamCorrectionStore(t, persistence, examCorrectionSQLProbe(t, persistence))
+	var corrections, events, jobs int
+	require.NoError(t, persistence.GetMaster().Get(t.Context(), &corrections, `SELECT count(*) FROM exam_sitting_live_corrections`))
+	require.Positive(t, corrections)
+	require.NoError(t, persistence.GetMaster().Get(t.Context(), &events, `SELECT count(*) FROM domain_events WHERE topic=?`,
+		string(model.DomainEventTopicExamSittingContentCorrected)))
+	require.NoError(t, persistence.GetMaster().Get(t.Context(), &jobs, `SELECT count(*) FROM jobs j
+        JOIN domain_events e ON e.id = j.command->>'event_id'
+        WHERE j.type=? AND e.topic=?`, string(model.JobTypeDomainEventDispatch), string(model.DomainEventTopicExamSittingContentCorrected)))
+	require.Equal(t, corrections, events, "exact replays and refused corrections add no facts")
+	require.Equal(t, events, jobs)
 }
 
 func examCorrectionSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamCorrectionSQLProbe {
@@ -1465,6 +1475,7 @@ func TestInvitationStore(t *testing.T) {
 	storetest.TestInvitationStore(t, sqlStore, invitationAuthoritySQLProbe(t, sqlStore))
 	storetest.TestInvitationHierarchyFences(t, sqlStore, invitationHierarchySQLProbe(t, sqlStore))
 	storetest.TestInvitationTerminalizationSuppressesCredentialDelivery(t, sqlStore)
+	requireMembershipEvent(t, sqlStore, 1)
 	ctx := context.Background()
 	var target struct {
 		InvitationID string `db:"invitation_id"`
@@ -1526,7 +1537,26 @@ func TestAcademicUnitMemberStore(t *testing.T) {
 
 func TestClassMemberStore(t *testing.T) {
 	t.Parallel()
-	StoreTest(t, storetest.TestClassMemberStore)
+	persistence := openTestStore(t)
+	resetTestStore(t, persistence)
+	storetest.TestClassMemberStore(t, persistence)
+	requireMembershipEvent(t, persistence, 2)
+}
+
+func requireMembershipEvent(t *testing.T, persistence *SQLStore, wantClasses int) {
+	t.Helper()
+	var id model.DomainEventID
+	require.NoError(t, persistence.GetMaster().Get(t.Context(), &id, `SELECT e.id
+        FROM domain_events e
+        JOIN jobs j ON j.command->>'event_id'=e.id AND j.type=?
+        WHERE e.topic=? AND jsonb_array_length(e.data->'class_ids')=?
+        ORDER BY e.occurred_at,e.id LIMIT 1`, string(model.JobTypeDomainEventDispatch), string(model.DomainEventTopicClassMembershipChanged), wantClasses))
+	event, err := persistence.DomainEvent().Get(t.Context(), id)
+	require.NoError(t, err)
+	change, err := event.ClassMembershipChanged()
+	require.NoError(t, err)
+	require.Len(t, change.ClassIDs, wantClasses)
+	require.True(t, change.UserID.IsValid())
 }
 
 func TestRoleStore(t *testing.T) {

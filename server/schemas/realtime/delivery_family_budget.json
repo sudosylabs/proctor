@@ -1,0 +1,34 @@
+{
+  "additionalProperties": false,
+  "description": "Delivery usage for one family, native or browser.",
+  "properties": {
+    "attempt": {
+      "$ref": "delivery_quota_usage.json"
+    },
+    "participation": {
+      "$ref": "delivery_quota_usage.json"
+    },
+    "pending_byte_limit": {
+      "description": "Most bytes that may wait to be processed. Always 2 MiB.",
+      "enum": [
+        2097152
+      ],
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "pending_bytes": {
+      "description": "Bytes of records the server has received but not yet processed, for example because earlier positions are still missing.",
+      "maximum": 2097152,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "participation",
+    "attempt",
+    "pending_bytes",
+    "pending_byte_limit"
+  ],
+  "type": "object"
+}

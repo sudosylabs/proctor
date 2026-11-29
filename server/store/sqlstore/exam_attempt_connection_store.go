@@ -49,7 +49,7 @@ func (examAttemptConnectOutcome) outcomeDocument() {}
 // first attempt and workspace when needed. Admission commits atomically with
 // audit and the outcome; a replay rechecks the current session, sitting and
 // class membership before returning the stored outcome.
-func (s *SQLExamAttemptStore) Connect(
+func (s *SQLExamAttemptParticipationStore) Connect(
 	ctx context.Context,
 	input *store.ExamAttemptConnect,
 	command *store.CommandIdempotency,
@@ -122,7 +122,7 @@ func (s *SQLExamAttemptStore) Connect(
 				return lockErr
 			}
 
-			return completeExamAttemptConnectAudit(ctx, tx, outcome, true, originalAuditID, input.AuditEventID, input.AuditAt)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptConnectAudit(outcome, true, originalAuditID))
 		},
 	})
 	if err != nil {
@@ -179,7 +179,7 @@ func validateExamAttemptConnect(input *store.ExamAttemptConnect, command *store.
 	return nil
 }
 
-func (s *SQLExamAttemptStore) connect(
+func (s *SQLExamAttemptParticipationStore) connect(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptConnect,
@@ -283,7 +283,7 @@ func validateExistingAttemptConfiguration(
 	return configuration, nil
 }
 
-func (s *SQLExamAttemptStore) examAttemptConnectResult(
+func (s *SQLExamAttemptParticipationStore) examAttemptConnectResult(
 	ctx context.Context,
 	outcome examAttemptConnectOutcome,
 ) (*store.ExamAttemptConnectResult, error) {
@@ -333,13 +333,13 @@ func (s *SQLExamAttemptStore) examAttemptConnectResult(
 		return nil, invalidPersistedState("exam_attempt_workspace", "outcome", err)
 	}
 
-	current, err := s.Get(ctx, examID, attemptID)
+	current, err := s.ExamAttemptView().Get(ctx, examID, attemptID)
 	if err != nil {
 		return nil, err
 	}
 
 	attempt, workspace := current.Attempt, current.Workspace
-	var participationRow struct {
+	participationRow, readErr := getOne[struct {
 		State           string         `db:"state"`
 		Generation      int64          `db:"generation"`
 		RenewalSequence int64          `db:"renewal_sequence"`
@@ -349,14 +349,14 @@ func (s *SQLExamAttemptStore) examAttemptConnectResult(
 		EndedAt         sql.NullTime   `db:"ended_at"`
 		EndReason       sql.NullString `db:"end_reason"`
 		LeaseCurrent    bool           `db:"lease_current"`
-	}
-	if err = s.GetMaster().Get(ctx, &participationRow, `SELECT state, generation, renewal_sequence,
+	}](ctx, s.GetMaster(), "attempt_participation", participationID.String(), `SELECT state, generation, renewal_sequence,
 			started_at, updated_at, lease_expires_at, ended_at, end_reason,
 			lease_expires_at > statement_timestamp() AS lease_current
 		FROM exam_attempt_participations
 		WHERE id = ?
-			AND exam_attempt_id = ?`, participationID.String(), attemptID.String()); err != nil {
-		return nil, translateError("attempt_participation", participationID.String(), err)
+			AND exam_attempt_id = ?`, participationID.String(), attemptID.String())
+	if readErr != nil {
+		return nil, readErr
 	}
 
 	if !participationRow.LeaseCurrent {
@@ -375,12 +375,14 @@ func (s *SQLExamAttemptStore) examAttemptConnectResult(
 		EndedAt:         OptionalTimeFromNullTime(participationRow.EndedAt),
 		EndReason:       model.AttemptParticipationEndReason(participationRow.EndReason.String),
 	}
-	var connectionRow attemptConnectionRow
-	if err = s.GetMaster().Get(ctx, &connectionRow, `SELECT id, exam_attempt_id, participation_id,
+	connectionRow, err := getOne[attemptConnectionRow](
+		ctx, s.GetMaster(), "attempt_connection", connectionID.String(),
+		`SELECT id, exam_attempt_id, participation_id,
 			session_id, state, opened_at, closed_at, close_reason
 		FROM exam_attempt_connections
-		WHERE id = ?`, connectionID.String()); err != nil {
-		return nil, translateError("attempt_connection", connectionID.String(), err)
+		WHERE id = ?`, connectionID.String())
+	if err != nil {
+		return nil, err
 	}
 
 	connection, err := connectionRow.model()
@@ -418,11 +420,11 @@ func (s *SQLExamAttemptStore) examAttemptConnectResult(
 	}, nil
 }
 
-func (s *SQLExamAttemptStore) loadConnectRuntimeCapabilities(
+func (s *SQLExamAttemptParticipationStore) loadConnectRuntimeCapabilities(
 	ctx context.Context,
 	outcome examAttemptConnectOutcome,
 ) (model.AttemptConfiguration, store.CandidateRuntimeCapabilities, *store.CandidateBrowserPolicy, []model.CandidateLiveCorrection, error) {
-	var row struct {
+	row, err := getOne[struct {
 		Configuration        []byte    `db:"attempt_configuration_canonical"`
 		ConfigurationDigest  string    `db:"attempt_configuration_digest"`
 		AdmissionRevisionID  string    `db:"admission_revision_id"`
@@ -435,11 +437,7 @@ func (s *SQLExamAttemptStore) loadConnectRuntimeCapabilities(
 		PolicyRevisionNumber int64     `db:"policy_revision_number"`
 		BrowserUnavailable   bool      `db:"browser_unavailable"`
 		RuntimeAvailable     bool      `db:"runtime_available"`
-	}
-	if err := s.GetMaster().Get(
-		ctx,
-		&row,
-		`SELECT a.attempt_configuration_canonical, a.attempt_configuration_digest,
+	}](ctx, s.GetMaster(), "exam_attempt", outcome.AttemptID, `SELECT a.attempt_configuration_canonical, a.attempt_configuration_digest,
 			a.admission_revision_id, s.exam_revision_id AS current_revision_id,
 			s.state AS sitting_state, statement_timestamp() AS database_now, r.policy_canonical,
 			r.browser_policy_canonical, r.browser_policy_digest, r.number AS policy_revision_number,
@@ -464,26 +462,14 @@ func (s *SQLExamAttemptStore) loadConnectRuntimeCapabilities(
 					AND p.session_id = ?
 					AND c.session_id = ?
 			) AS runtime_available
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id
-			AND s.exam_id = a.exam_id
+		`+attemptSittingFrom+`
 		JOIN exam_revisions r ON r.id = s.exam_revision_id
 			AND r.exam_id = s.exam_id
 			AND r.sealed = true
 		WHERE a.id = ?
-			AND a.candidate_user_id = ?`,
-		outcome.ParticipationID,
-		outcome.ConnectionID,
-		outcome.SessionID,
-		outcome.SessionID,
-		outcome.AttemptID,
-		outcome.CandidateID,
-	); err != nil {
-		return model.AttemptConfiguration{}, store.CandidateRuntimeCapabilities{}, nil, nil, translateError(
-			"exam_attempt",
-			outcome.AttemptID,
-			err,
-		)
+			AND a.candidate_user_id = ?`, outcome.ParticipationID, outcome.ConnectionID, outcome.SessionID, outcome.SessionID, outcome.AttemptID, outcome.CandidateID)
+	if err != nil {
+		return model.AttemptConfiguration{}, store.CandidateRuntimeCapabilities{}, nil, nil, err
 	}
 
 	configuration, err := model.DecodeAttemptConfiguration(row.Configuration, row.ConfigurationDigest)
@@ -657,15 +643,7 @@ func candidateRuntimeCapabilities(
 	}, browserProjection, nil
 }
 
-func completeExamAttemptConnectAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	outcome examAttemptConnectOutcome,
-	replayed bool,
-	originalAuditID string,
-	auditID model.AuditEventID,
-	auditAt time.Time,
-) error {
+func examAttemptConnectAudit(outcome examAttemptConnectOutcome, replayed bool, originalAuditID string) commandAudit {
 	data := map[string]any{
 		"exam_id":               outcome.ExamID,
 		"exam_sitting_id":       outcome.SittingID,
@@ -682,23 +660,14 @@ func completeExamAttemptConnectAudit(
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = originalAuditID
 	}
-
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-	if _, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", encoded, auditAt); err != nil {
-		return fmt.Errorf("complete Exam Attempt connect audit: %w", err)
-	}
-
-	return nil
+	return commandAudit{result: data, operation: "Exam Attempt connect"}
 }
 
 // CloseConnection closes the candidate's open attempt connection with
 // input.Reason at database time and completes the audit event. Closing an
 // already-closed connection changes nothing and reports Changed false; a
 // connection of another candidate or session is not found.
-func (s *SQLExamAttemptStore) CloseConnection(
+func (s *SQLExamAttemptParticipationStore) CloseConnection(
 	ctx context.Context,
 	input *store.ExamAttemptConnectionClose,
 ) (*store.ExamAttemptConnectionCloseResult, error) {

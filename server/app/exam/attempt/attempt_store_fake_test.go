@@ -47,7 +47,7 @@ type attemptStoreFake struct {
 	connection                      *model.AttemptConnection
 	presentation                    *store.CandidateExamPresentation
 	accessTarget                    *store.CandidateAttemptAccessTarget
-	candidateAccess                 store.CandidateAttemptAccess
+	candidateAccess                 store.CandidateAttemptProof
 	authorizedSession               model.SessionID
 	managerOptions                  store.ExamAttemptManagerListOptions
 	candidateStatusOptions          []store.SittingCandidateStatusListOptions
@@ -58,7 +58,7 @@ type attemptStoreFake struct {
 	renew                           *store.ExamAttemptParticipationRenewal
 	renewResult                     *store.ExamAttemptParticipationRenewalResult
 	renewErr                        error
-	focusAccess                     store.ExamAttemptFocusLossAccess
+	focusAccess                     store.CandidateAttemptProof
 	focusTarget                     *store.ExamAttemptFocusLossTarget
 	focusSignal                     *store.ExamAttemptFocusLossSignal
 	focusResult                     *store.ExamAttemptFocusLossResult
@@ -146,7 +146,7 @@ func (f *attemptStoreFake) RenewParticipation(_ context.Context, input *store.Ex
 	return f.renewResult, f.renewErr
 }
 
-func (f *attemptStoreFake) ResolveFocusLossTarget(_ context.Context, focusLossAccess store.ExamAttemptFocusLossAccess) (*store.ExamAttemptFocusLossTarget, error) {
+func (f *attemptStoreFake) ResolveFocusLossTarget(_ context.Context, focusLossAccess store.CandidateAttemptProof) (*store.ExamAttemptFocusLossTarget, error) {
 	f.f.order = append(f.f.order, "focus.resolve")
 	f.focusAccess = focusLossAccess
 	return f.focusTarget, f.focusErr
@@ -158,7 +158,7 @@ func (f *attemptStoreFake) RecordFocusLoss(_ context.Context, input *store.ExamA
 	return f.focusResult, f.focusErr
 }
 
-func (f *attemptStoreFake) ResolveEndedFocusLossTarget(_ context.Context, focusLossAccess store.ExamAttemptFocusLossAccess) (*store.ExamAttemptFocusLossDiscrepancyTarget, error) {
+func (f *attemptStoreFake) ResolveEndedFocusLossTarget(_ context.Context, focusLossAccess store.CandidateAttemptProof) (*store.ExamAttemptFocusLossDiscrepancyTarget, error) {
 	f.f.order = append(f.f.order, "focus.late.resolve")
 	f.focusAccess = focusLossAccess
 	return f.lateFocusTarget, f.lateFocusErr
@@ -212,7 +212,7 @@ func (f *attemptStoreFake) RequestScreenClip(
 		Clip: store.NewExamAttemptScreenClipView(input.Clip), Replayed: f.screenClipReplayed}, nil
 }
 
-func (f *attemptStoreFake) ListPendingScreenClips(context.Context, store.CandidateAttemptAccess) ([]store.ExamAttemptScreenClipView, error) {
+func (f *attemptStoreFake) ListPendingScreenClips(context.Context, store.CandidateAttemptProof) ([]store.ExamAttemptScreenClipView, error) {
 	return []store.ExamAttemptScreenClipView{}, nil
 }
 
@@ -222,7 +222,7 @@ func (f *attemptStoreFake) BeginScreenClipUpload(context.Context, *store.ExamAtt
 
 func (f *attemptStoreFake) GetScreenClipUpload(
 	_ context.Context,
-	_ store.CandidateAttemptAccess,
+	_ store.CandidateAttemptProof,
 	clipID model.ScreenClipID,
 ) (*store.ExamAttemptScreenClipUploadStatus, error) {
 	if f.screenClipUpload == nil {
@@ -323,15 +323,7 @@ func (f *attemptStoreFake) ListManagerEnds(_ context.Context, _ model.ExamSittin
 	return f.managerEnds, nil
 }
 
-func (*attemptStoreFake) ListSessionRevocationInvalidationTargets(
-	context.Context,
-	model.UserID,
-	[]model.SessionID,
-) ([]store.ExamAttemptInvalidationTarget, error) {
-	return nil, nil
-}
-
-func (f *attemptStoreFake) GetCandidatePresentation(_ context.Context, candidateAccess store.CandidateAttemptAccess) (*store.CandidateExamPresentation, error) {
+func (f *attemptStoreFake) GetCandidatePresentation(_ context.Context, candidateAccess store.CandidateAttemptProof) (*store.CandidateExamPresentation, error) {
 	f.candidateAccess = candidateAccess
 	if f.authorizedSession.IsValid() && candidateAccess.SessionID != f.authorizedSession {
 		return nil, store.NewErrNotFound("exam_attempt_access", candidateAccess.AttemptID.String())
@@ -339,7 +331,7 @@ func (f *attemptStoreFake) GetCandidatePresentation(_ context.Context, candidate
 	return f.presentation, nil
 }
 
-func (f *attemptStoreFake) ResolveCandidateAccess(_ context.Context, candidateAccess store.CandidateAttemptAccess) (*store.CandidateAttemptAccessTarget, error) {
+func (f *attemptStoreFake) ResolveCandidateAccess(_ context.Context, candidateAccess store.CandidateAttemptProof) (*store.CandidateAttemptAccessTarget, error) {
 	f.candidateAccess = candidateAccess
 	if f.authorizedSession.IsValid() && candidateAccess.SessionID != f.authorizedSession {
 		return nil, store.NewErrNotFound("exam_attempt_access", candidateAccess.AttemptID.String())
@@ -372,7 +364,7 @@ func (f *attemptStoreFake) AcknowledgeCorrection(_ context.Context, input *store
 	return f.correctionAcknowledgementResult, f.correctionAcknowledgementErr
 }
 
-func (*attemptStoreFake) ResolveCandidateResource(context.Context, store.CandidateAttemptAccess, model.ExamResourceID) (*store.CandidateResourceContent, error) {
+func (*attemptStoreFake) ResolveCandidateResource(context.Context, store.CandidateAttemptProof, model.ExamResourceID) (*store.CandidateResourceContent, error) {
 	return nil, errors.New("not configured")
 }
 
@@ -437,7 +429,7 @@ func (f *attemptStoreFake) BrowserSourceList(context.Context, store.BrowserDeliv
 	return nil, errors.New("unexpected browser source query")
 }
 
-func (f *attemptStoreFake) ResolveLiveDeliveryTarget(context.Context, store.CandidateAttemptAccess) (*store.DeliveryOwnerTarget, error) {
+func (f *attemptStoreFake) ResolveLiveDeliveryTarget(context.Context, store.CandidateAttemptProof) (*store.DeliveryOwnerTarget, error) {
 	return nil, errors.New("unexpected browser source target")
 }
 
@@ -481,6 +473,6 @@ func (f *attemptStoreFake) StopDeliveryDetails(context.Context, *store.DeliveryD
 	return nil, errors.New("unexpected StopDeliveryDetails")
 }
 
-func (f *attemptStoreFake) ListCandidateStarterWorkspace(context.Context, store.CandidateAttemptAccess, int) ([]store.CandidateStarterWorkspaceFile, error) {
+func (f *attemptStoreFake) ListCandidateStarterWorkspace(context.Context, store.CandidateAttemptProof, int) ([]store.CandidateStarterWorkspaceFile, error) {
 	return []store.CandidateStarterWorkspaceFile{}, nil
 }

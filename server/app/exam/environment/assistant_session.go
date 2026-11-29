@@ -60,7 +60,7 @@ func (t *Terminals) assistantSessionMachine(ctx context.Context, inv invocation.
 	if !strings.HasPrefix(string(tag), AssistantTagPrefix) || !model.ValidAssistantProcessTag(string(tag)) {
 		return reached{}, ErrAssistantCommandInvalid
 	}
-	at, err := t.reach(ctx, candidate.AttemptID)
+	at, err := t.deps.Access.reach(ctx, candidate.AttemptID)
 	return at, terminalFailure(err)
 }
 
@@ -79,7 +79,7 @@ func (t *Terminals) StartAssistantSession(ctx context.Context, inv invocation.In
 		Tag: start.Tag, Argv: []string{"/bin/sh", "-c", start.Command}, Streams: ProcessStreamsPTY, PTY: &window, Timeout: start.Timeout,
 		Env: []string{"TERM=xterm-256color", "NO_COLOR=1", "PAGER=cat", "GIT_PAGER=cat", "LANG=C.UTF-8"},
 	}
-	err = t.fenced(ctx, &at, func(fence Fence) error {
+	err = t.deps.Access.fenced(ctx, &at, func(fence Fence) error {
 		_, startErr := at.machine.StartProcess(ctx, fence, spec)
 		return startErr
 	})
@@ -134,7 +134,7 @@ func (t *Terminals) CheckAssistantSession(ctx context.Context, inv invocation.In
 		return AssistantSessionStatus{}, err
 	}
 	return checkAssistantSession(ctx, at, session, t.deps.Now(), func() error {
-		return t.fenced(ctx, &at, func(fence Fence) error { return at.machine.SignalProcess(ctx, fence, tag, SignalKill) })
+		return t.deps.Access.fenced(ctx, &at, func(fence Fence) error { return at.machine.SignalProcess(ctx, fence, tag, SignalKill) })
 	})
 }
 
@@ -184,7 +184,7 @@ func (t *Terminals) WriteAssistantInput(ctx context.Context, inv invocation.Invo
 	if !info.Running {
 		return terminalFailure(ErrTerminalExited)
 	}
-	err = t.fenced(ctx, &at, func(fence Fence) error {
+	err = t.deps.Access.fenced(ctx, &at, func(fence Fence) error {
 		_, writeErr := at.machine.WriteInput(ctx, fence, tag, info.Input, data)
 		return writeErr
 	})
@@ -298,7 +298,7 @@ func (t *Terminals) StopAssistantSession(ctx context.Context, inv invocation.Inv
 		return AssistantSessionOutput{}, err
 	}
 	signal := func(name ProcessSignal) error {
-		signalErr := t.fenced(ctx, &at, func(fence Fence) error { return at.machine.SignalProcess(ctx, fence, tag, name) })
+		signalErr := t.deps.Access.fenced(ctx, &at, func(fence Fence) error { return at.machine.SignalProcess(ctx, fence, tag, name) })
 		if errors.Is(signalErr, ErrProcessExited) {
 			return nil
 		}

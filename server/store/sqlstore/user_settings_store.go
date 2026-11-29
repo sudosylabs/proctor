@@ -270,18 +270,7 @@ func validateUserSettingsReplacement(input *store.UserSettingsReplacement, comma
 		command.Wait <= 0 {
 		return store.NewErrInvalidInput("user_settings_document", "replacement", nil)
 	}
-	candidate := &model.UserSettingsDocument{
-		UserID:        input.UserID,
-		Source:        input.Source,
-		FormatVersion: input.FormatVersion,
-		Revision:      input.NextRevision,
-		CreatedAt:     input.UpdatedAt,
-		UpdatedAt:     input.UpdatedAt,
-	}
-	if err := candidate.Validate(); err != nil {
-		return store.NewErrInvalidInput("user_settings_document", "replacement", nil).Wrap(err)
-	}
-	return nil
+	return input.Validate()
 }
 
 func validateUserSettingsReplacementAudit(input *store.UserSettingsReplacement) error {

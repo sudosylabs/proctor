@@ -38,7 +38,7 @@ type securityControlBudget struct {
 // locks. It deliberately does not renew or expire the participation lease.
 // It checks the control against the admitted policy, replays a processed
 // control, and applies the delivery watermarks.
-func (s *SQLExamAttemptStore) processSecurityControl(
+func (s *SQLExamAttemptParticipationStore) processSecurityControl(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptParticipationRenewal,
@@ -119,11 +119,7 @@ func lockSecurityControlOwner(
 		return securityControlBudget{}, nativeControlOwnerRow{}, admittedSecurityBinding{}, err
 	}
 
-	var owner nativeControlOwnerRow
-	if err := tx.Get(
-		ctx,
-		&owner,
-		`SELECT binding_canonical, control_ledger_canonical,
+	owner, readErr := getOne[nativeControlOwnerRow](ctx, tx, "security_owner", input.ParticipationID.String(), `SELECT binding_canonical, control_ledger_canonical,
 			security_interaction_allowed, allocated_through_sequence, acknowledged_through_sequence,
 			summary_only
 		FROM exam_attempt_security_owners
@@ -133,17 +129,9 @@ func lockSecurityControlOwner(
 			AND registration_id = ?
 			AND key_thumbprint = ?
 		FOR UPDATE`,
-		input.ParticipationID.String(),
-		input.AttemptID.String(),
-		input.SessionID.String(),
-		input.DesktopRegistrationID.String(),
-		input.DPoPKeyThumbprint,
-	); err != nil {
-		return securityControlBudget{}, nativeControlOwnerRow{}, admittedSecurityBinding{}, translateError(
-			"security_owner",
-			input.ParticipationID.String(),
-			err,
-		)
+		input.ParticipationID.String(), input.AttemptID.String(), input.SessionID.String(), input.DesktopRegistrationID.String(), input.DPoPKeyThumbprint)
+	if readErr != nil {
+		return securityControlBudget{}, nativeControlOwnerRow{}, admittedSecurityBinding{}, readErr
 	}
 
 	var binding admittedSecurityBinding
@@ -438,7 +426,7 @@ func projectSecurityControl(
 // UpdateSecurity records the security control sent over the candidate's
 // open connection, applying the same participation, connection, and
 // credential checks as RenewParticipation without extending the lease.
-func (s *SQLExamAttemptStore) UpdateSecurity(
+func (s *SQLExamAttemptParticipationStore) UpdateSecurity(
 	ctx context.Context,
 	input *store.ExamAttemptSecurityUpdate,
 ) (model.SecurityControlResult, error) {
@@ -448,15 +436,17 @@ func (s *SQLExamAttemptStore) UpdateSecurity(
 	result, err := s.changeParticipationControl(
 		ctx,
 		&store.ExamAttemptParticipationRenewal{
-			AttemptID:                          input.Access.AttemptID,
-			ParticipationID:                    input.ParticipationID,
-			ConnectionID:                       input.Access.ConnectionID,
-			CandidateUserID:                    input.Access.CandidateUserID,
-			SessionID:                          input.Access.SessionID,
-			DesktopRegistrationID:              input.Access.DesktopRegistrationID,
-			DPoPKeyThumbprint:                  input.Access.DPoPKeyThumbprint,
-			Generation:                         input.Generation,
-			ContinuityCredentialHash:           input.Access.ContinuityCredentialHash,
+			CandidateAttemptProof: store.CandidateAttemptProof{
+				AttemptID:                input.Access.AttemptID,
+				ParticipationID:          input.ParticipationID,
+				ConnectionID:             input.Access.ConnectionID,
+				CandidateUserID:          input.Access.CandidateUserID,
+				SessionID:                input.Access.SessionID,
+				DesktopRegistrationID:    input.Access.DesktopRegistrationID,
+				DPoPKeyThumbprint:        input.Access.DPoPKeyThumbprint,
+				Generation:               input.Generation,
+				ContinuityCredentialHash: input.Access.ContinuityCredentialHash,
+			},
 			DesktopCompatibilityPolicyRevision: input.DesktopCompatibilityPolicyRevision,
 			DesktopBuild:                       input.DesktopBuild,
 			Security:                           input.Control,

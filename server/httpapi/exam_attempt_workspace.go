@@ -8,8 +8,6 @@
 package httpapi
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"io"
 	"mime"
@@ -17,7 +15,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -175,7 +174,7 @@ func (h examAttemptHandlers) workspace(request route.Request) (route.Result, err
 		return route.Result{}, err
 	}
 
-	query := attempt.WorkspaceQuery{Access: access, ExpectedCursor: -1, Limit: 50}
+	query := workspace.Query{Access: access, ExpectedCursor: -1, Limit: 50}
 	values := request.HTTP.URL.Query()
 	if raw := values.Get("limit"); raw != "" {
 		query.Limit, err = strconv.Atoi(raw)
@@ -193,7 +192,7 @@ func (h examAttemptHandlers) workspace(request route.Request) (route.Result, err
 		query.ExpectedCursor, query.AfterEntryID = cursor.ExpectedCursor, cursor.ID
 	}
 
-	page, err := h.app.ListCandidateExamWorkspace(request.Context, request.Invocation(), query)
+	page, err := h.workspaces.ListCandidateExamWorkspace(request.Context, request.Invocation(), query)
 	if err != nil {
 		return route.Result{}, err
 	}
@@ -250,7 +249,7 @@ func (h examAttemptHandlers) workspaceChanges(request route.Request) (route.Resu
 		return route.Result{}, route.InvalidRequest(errors.New("must be between 1 and 200"))
 	}
 
-	query := attempt.WorkspaceJournalQuery{Access: access, Limit: paging.Limit}
+	query := workspace.JournalQuery{Access: access, Limit: paging.Limit}
 	values := request.HTTP.URL.Query()
 	cursor, continued, err := route.DecodePageCursor(paging, candidateWorkspaceJournalCursorSpec())
 	if err != nil {
@@ -269,7 +268,7 @@ func (h examAttemptHandlers) workspaceChanges(request route.Request) (route.Resu
 		}
 	}
 
-	page, err := h.app.ListCandidateExamWorkspaceJournal(request.Context, request.Invocation(), query)
+	page, err := h.workspaces.ListCandidateExamWorkspaceJournal(request.Context, request.Invocation(), query)
 	if err != nil {
 		return route.Result{}, err
 	}
@@ -313,15 +312,15 @@ func candidateWorkspaceJournalEntry(entry model.AttemptWorkspaceJournalEntry) ca
 	}
 }
 
-func candidateWorkspaceMutationAccess(access attempt.CandidateAccess,
+func candidateWorkspaceMutationAccess(access participation.CandidateAccess,
 	wire candidateWorkspaceMutationAccessRequest,
-) (attempt.WorkspaceMutationAccess, error) {
+) (workspace.MutationAccess, error) {
 	participationID, err := model.ParseAttemptParticipationID(wire.ParticipationID)
 	if err != nil || wire.Generation < 1 {
-		return attempt.WorkspaceMutationAccess{}, route.InvalidRequest(errors.New("valid participation_id and generation are required"))
+		return workspace.MutationAccess{}, route.InvalidRequest(errors.New("valid participation_id and generation are required"))
 	}
 
-	return attempt.WorkspaceMutationAccess{
+	return workspace.MutationAccess{
 		CandidateAccess: access,
 		ParticipationID: participationID,
 		Generation:      wire.Generation,
@@ -336,17 +335,11 @@ func decodeCandidateWorkspaceJSON(request route.Request, target any) error {
 		return route.InvalidRequest(err)
 	}
 	raw, err := io.ReadAll(io.LimitReader(request.HTTP.Body, (64<<10)+1))
-	if err != nil || len(raw) > 64<<10 || rejectDuplicateTopLevelJSONMembers(raw) != nil {
+	if err != nil || len(raw) > 64<<10 {
 		return route.InvalidRequest(errors.New("invalid strict JSON body"))
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err = decoder.Decode(target); err != nil {
+	if err = route.DecodeJSONObject(raw, target); err != nil {
 		return route.InvalidRequest(err)
-	}
-	var trailing any
-	if err = decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return route.InvalidRequest(errors.New("request body must contain one JSON value"))
 	}
 	return nil
 }
@@ -362,16 +355,17 @@ func (h examAttemptHandlers) openWorkspaceFile(request route.Request) (route.Pro
 		return route.ProtocolResult{}, err
 	}
 
-	opened, err := h.app.OpenCandidateExamWorkspaceFile(
+	opened, err := h.workspaces.OpenCandidateExamWorkspaceFile(
 		request.Context,
 		request.Invocation(),
-		attempt.OpenWorkspaceFileQuery{Access: access, EntryID: entryID},
+		workspace.OpenWorkspaceFileQuery{Access: access, EntryID: entryID},
 	)
 	if err != nil {
 		return route.ProtocolResult{}, err
 	}
 
-	return candidateAttemptContentResult(request, opened, `"`+opened.ContentVersion.String()+`"`, untrustedWorkspaceContentHeaders)
+	return candidateAttemptContentResult(request, opened.Body, opened.SizeBytes, opened.MediaType,
+		`"`+opened.ContentVersion.String()+`"`, untrustedWorkspaceContentHeaders)
 }
 
 // untrustedWorkspaceContentHeaders keeps workspace bytes, whose media type an

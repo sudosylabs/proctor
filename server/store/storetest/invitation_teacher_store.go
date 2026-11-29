@@ -68,16 +68,18 @@ func testTeacherAcademicUnitInvitationIntervalCoverage(t *testing.T, ss store.St
 	firstIssue.Invitation.TargetEmail = "teacher-coverage@example.edu"
 	firstIssue.Invitation.Suggestions.Username = "teacher-coverage-" + model.NewID()
 	firstIssue.Invitation.IntendedEndsAt = model.OptionalTimeFrom(issuedAt.Add(4 * time.Hour))
-	first, err := ss.Invitation().IssueTeacherAcademicUnit(ctx, firstIssue)
+	firstIssued, err := ss.Invitation().IssueTeacherAcademicUnit(ctx, firstIssue, nil)
 	require.NoError(t, err)
+	first := firstIssued.Invitation
 	firstAccepted, err := ss.Invitation().AcceptTeacherAcademicUnit(ctx, teacherAcademicUnitInvitationAcceptanceFixture(t, first, issuedAt.Add(time.Minute)))
 	require.NoError(t, err)
 
 	coveredIssue := teacherAcademicUnitInvitationIssueFixture(t, ss, inviter, unit, packageRole, issuedAt.Add(time.Second))
 	coveredIssue.Invitation.TargetEmail = first.TargetEmail
 	coveredIssue.Invitation.IntendedEndsAt = model.OptionalTimeFrom(issuedAt.Add(3 * time.Hour))
-	covered, err := ss.Invitation().IssueTeacherAcademicUnit(ctx, coveredIssue)
+	coveredIssued, err := ss.Invitation().IssueTeacherAcademicUnit(ctx, coveredIssue, nil)
 	require.NoError(t, err)
+	covered := coveredIssued.Invitation
 	coveredAccepted, err := ss.Invitation().AcceptTeacherAcademicUnit(ctx, teacherAcademicUnitInvitationAcceptanceFixture(t, covered, issuedAt.Add(2*time.Minute)))
 	require.NoError(t, err)
 	require.Equal(t, firstAccepted.AcademicUnitMember.ID, coveredAccepted.AcademicUnitMember.ID, "bounded compatible package did not reuse covering relationships: %#v / %#v", firstAccepted, coveredAccepted)
@@ -88,8 +90,9 @@ func testTeacherAcademicUnitInvitationIntervalCoverage(t *testing.T, ss store.St
 	require.NoError(t, err)
 	unboundedIssue := teacherAcademicUnitInvitationIssueFixture(t, ss, inviter, unit, unboundedRole, issuedAt.Add(2*time.Second))
 	unboundedIssue.Invitation.TargetEmail = first.TargetEmail
-	unbounded, err := ss.Invitation().IssueTeacherAcademicUnit(ctx, unboundedIssue)
+	unboundedIssued, err := ss.Invitation().IssueTeacherAcademicUnit(ctx, unboundedIssue, nil)
 	require.NoError(t, err)
+	unbounded := unboundedIssued.Invitation
 	_, err = ss.Invitation().AcceptTeacherAcademicUnit(ctx, teacherAcademicUnitInvitationAcceptanceFixture(t, unbounded, issuedAt.Add(3*time.Minute)))
 	require.True(t, store.IsConflict(err), "unbounded package reused finite membership")
 	persisted, err := ss.Invitation().Get(ctx, unbounded.ID)
@@ -115,7 +118,7 @@ func teacherInvitationMailFixture(t *testing.T, ss store.Store, suffix string) (
 	require.NoError(t, err)
 	issue := teacherAcademicUnitInvitationIssueFixture(t, ss, inviter, unit, packageRole, issuedAt)
 	issue.Invitation.TargetEmail = "teacher-mail-" + suffix + "@example.edu"
-	_, err = ss.Invitation().IssueTeacherAcademicUnit(ctx, issue)
+	_, err = ss.Invitation().IssueTeacherAcademicUnit(ctx, issue, nil)
 	require.NoError(t, err)
 	return ctx, unit, packageRole, issue
 }
@@ -169,8 +172,9 @@ func testTeacherInvitationSerializesWithUnitArchive(t *testing.T, ss store.Store
 	require.NoError(t, err)
 	issue := teacherAcademicUnitInvitationIssueFixture(t, ss, inviter, unit, packageRole, issuedAt)
 	issue.Invitation.TargetEmail = "teacher-unit-race@example.edu"
-	invitation, err := ss.Invitation().IssueTeacherAcademicUnit(ctx, issue)
+	invitationIssued, err := ss.Invitation().IssueTeacherAcademicUnit(ctx, issue, nil)
 	require.NoError(t, err)
+	invitation := invitationIssued.Invitation
 	acceptance := teacherAcademicUnitInvitationAcceptanceFixture(t, invitation, issuedAt.Add(30*time.Second))
 	err = archive(t, ctx, unit, func() error {
 		_, acceptErr := ss.Invitation().AcceptTeacherAcademicUnit(ctx, acceptance)
@@ -199,8 +203,9 @@ func testTeacherAcademicUnitInvitationIssue(t *testing.T, ss store.Store) {
 		ScopeType: model.RoleScopeInstitution, ScopeID: unit.InstitutionID.String(), StartsAt: issuedAt.Add(-time.Second)})
 	require.NoError(t, err)
 	input := teacherAcademicUnitInvitationIssueFixture(t, ss, inviter, unit, packageRole, issuedAt)
-	created, err := ss.Invitation().IssueTeacherAcademicUnit(ctx, input)
+	creationResult, err := ss.Invitation().IssueTeacherAcademicUnit(ctx, input, nil)
 	require.NoError(t, err)
+	created := creationResult.Invitation
 	require.Equal(t, input.Invitation.ID, created.ID)
 	require.Equal(t, model.InvitationPurposeTeacherAcademicUnit, created.Purpose)
 	require.Equal(t, unit.ID, created.AcademicUnitID)
@@ -219,7 +224,7 @@ func testTeacherAcademicUnitInvitationIssue(t *testing.T, ss store.Store) {
 	rollback := teacherAcademicUnitInvitationIssueFixture(t, ss, inviter, unit, packageRole, issuedAt.Add(time.Second))
 	rollback.Invitation.TargetEmail = "rollback-teacher@example.edu"
 	rollback.AuditEventID = model.NewAuditEventID()
-	_, err = ss.Invitation().IssueTeacherAcademicUnit(ctx, rollback)
+	_, err = ss.Invitation().IssueTeacherAcademicUnit(ctx, rollback, nil)
 	require.Error(t, err, "IssueTeacherAcademicUnit() succeeded without durable audit attempt")
 	_, err = ss.Invitation().Get(ctx, rollback.Invitation.ID)
 	require.True(t, store.IsNotFound(err), "rolled-back teacher Invitation")
@@ -234,7 +239,7 @@ func testTeacherAcademicUnitInvitationIssue(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	protected := teacherAcademicUnitInvitationIssueFixture(t, ss, inviter, unit, protectedRole, issuedAt.Add(2*time.Second))
 	protected.Invitation.TargetEmail = "protected-teacher@example.edu"
-	_, err = ss.Invitation().IssueTeacherAcademicUnit(ctx, protected)
+	_, err = ss.Invitation().IssueTeacherAcademicUnit(ctx, protected, nil)
 	require.Error(t, err, "IssueTeacherAcademicUnit() delegated a protected action at the same Academic Unit scope")
 	for name, lifetime := range map[string]time.Duration{
 		"zero":             0,
@@ -246,7 +251,7 @@ func testTeacherAcademicUnitInvitationIssue(t *testing.T, ss store.Store) {
 			unbounded.Invitation.TargetEmail = "teacher-unbounded-" + model.NewID() + "@example.edu"
 			unbounded.Lifetime = lifetime
 			var invalidInput *store.ErrInvalidInput
-			_, issueErr := ss.Invitation().IssueTeacherAcademicUnit(ctx, unbounded)
+			_, issueErr := ss.Invitation().IssueTeacherAcademicUnit(ctx, unbounded, nil)
 			require.ErrorAs(t, issueErr, &invalidInput)
 		})
 	}
@@ -255,8 +260,9 @@ func testTeacherAcademicUnitInvitationIssue(t *testing.T, ss store.Store) {
 			bounded := teacherAcademicUnitInvitationIssueFixture(t, ss, inviter, unit, packageRole, issuedAt.Add(3*time.Second))
 			bounded.Invitation.TargetEmail = "teacher-bounded-" + model.NewID() + "@example.edu"
 			bounded.Lifetime = lifetime
-			persisted, issueErr := ss.Invitation().IssueTeacherAcademicUnit(ctx, bounded)
+			issueResult, issueErr := ss.Invitation().IssueTeacherAcademicUnit(ctx, bounded, nil)
 			require.NoError(t, issueErr)
+			persisted := issueResult.Invitation
 			require.Equal(t, lifetime, persisted.ExpiresAt.Sub(persisted.CreatedAt))
 			delivery, deliveryErr := ss.Mail().GetDelivery(ctx, bounded.Delivery.ID)
 			require.NoError(t, deliveryErr)
@@ -269,9 +275,10 @@ func testTeacherAcademicUnitInvitationIssue(t *testing.T, ss store.Store) {
 		skewed := teacherAcademicUnitInvitationIssueFixture(t, ss, inviter, unit, packageRole, skewedAt)
 		skewed.Invitation.TargetEmail = "teacher-skew-" + model.NewID() + "@example.edu"
 		before := model.NowUTC()
-		persisted, issueErr := ss.Invitation().IssueTeacherAcademicUnit(ctx, skewed)
+		issueResult, issueErr := ss.Invitation().IssueTeacherAcademicUnit(ctx, skewed, nil)
 		after := model.NowUTC()
 		require.NoError(t, issueErr)
+		persisted := issueResult.Invitation
 		require.False(t, persisted.CreatedAt.Before(before.Add(-time.Second)), "skew %v teacher Invitation lifecycle = %v..%v; local window %v..%v", skew, persisted.CreatedAt, persisted.ExpiresAt, before, after)
 		require.False(t, persisted.CreatedAt.After(after.Add(time.Second)), "skew %v teacher Invitation lifecycle = %v..%v; local window %v..%v", skew, persisted.CreatedAt, persisted.ExpiresAt, before, after)
 		require.Equal(t, model.InvitationLifetime, persisted.ExpiresAt.Sub(persisted.CreatedAt), "skew %v teacher Invitation lifecycle = %v..%v; local window %v..%v", skew, persisted.CreatedAt, persisted.ExpiresAt, before, after)
@@ -299,8 +306,9 @@ func testTeacherAcademicUnitInvitationAcceptance(t *testing.T, ss store.Store) {
 		ScopeType: model.RoleScopeInstitution, ScopeID: unit.InstitutionID.String(), StartsAt: issuedAt.Add(-time.Second)})
 	require.NoError(t, err)
 	issue := teacherAcademicUnitInvitationIssueFixture(t, ss, inviter, unit, packageRole, issuedAt)
-	invitation, err := ss.Invitation().IssueTeacherAcademicUnit(ctx, issue)
+	invitationIssued, err := ss.Invitation().IssueTeacherAcademicUnit(ctx, issue, nil)
 	require.NoError(t, err)
+	invitation := invitationIssued.Invitation
 	startedCredential, err := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: issue.Delivery.ID, ExpectedRevision: issue.Delivery.Revision, At: issuedAt.Add(20 * time.Second)})
 	require.NoError(t, err)
 	require.Equal(t, model.MailDeliverySending, startedCredential.State)
@@ -327,8 +335,9 @@ func testTeacherAcademicUnitInvitationAcceptance(t *testing.T, ss store.Store) {
 		Permissions: []string{string(model.ActionAcademicUnitView)}})
 	require.NoError(t, err)
 	secondIssue := teacherAcademicUnitInvitationIssueFixture(t, ss, inviter, unit, secondRole, issuedAt.Add(time.Second))
-	secondInvitation, err := ss.Invitation().IssueTeacherAcademicUnit(ctx, secondIssue)
+	secondResult, err := ss.Invitation().IssueTeacherAcademicUnit(ctx, secondIssue, nil)
 	require.NoError(t, err)
+	secondInvitation := secondResult.Invitation
 	secondInput := teacherAcademicUnitInvitationAcceptanceFixture(t, secondInvitation, issuedAt.Add(40*time.Second))
 	secondAccepted, err := ss.Invitation().AcceptTeacherAcademicUnit(ctx, secondInput)
 	require.NoError(t, err)

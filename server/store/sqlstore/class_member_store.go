@@ -185,29 +185,15 @@ func (s SQLClassMemberStore) Enroll(
 			return administrativeOnboardingOutcome(value.Enrollment.Membership.ID.String(), value.NoOp)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value *classMemberMutationResult, original string) error {
-			if err := completeAdministrativeReplayAudit(
-				ctx,
-				tx,
-				input.AuditEventID,
-				input.AuditAt,
-				"class_member_id",
-				value.Enrollment.Membership.ID.String(),
-				value.NoOp,
-				original,
+			if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				administrativeReplayAudit("class_member_id", value.Enrollment.Membership.ID.String(), value.NoOp, original),
 			); err != nil {
 				return err
 			}
 
 			if input.PreviousAuditEventID != "" && value.Enrollment.Previous != nil {
-				if err := completeAdministrativeReplayAudit(
-					ctx,
-					tx,
-					input.PreviousAuditEventID,
-					input.AuditAt,
-					"class_member_id",
-					value.Enrollment.Previous.ID.String(),
-					value.NoOp,
-					value.PreviousAuditEventID,
+				if err := completeCommandAudit(ctx, tx, input.PreviousAuditEventID, input.AuditAt,
+					administrativeReplayAudit("class_member_id", value.Enrollment.Previous.ID.String(), value.NoOp, value.PreviousAuditEventID),
 				); err != nil {
 					return err
 				}
@@ -216,12 +202,12 @@ func (s SQLClassMemberStore) Enroll(
 			return completeClassProgressionAudits(ctx, tx, input, value, true, false)
 		},
 		completeDuplicate: func(ctx context.Context, tx *sqlxTxWrapper, value *classMemberMutationResult, original string) error {
-			if err := completeCommandBatchDuplicateAudit(ctx, tx, input.AuditEventID, original); err != nil {
+			if err := recordCommandBatchDuplicateAudit(ctx, tx, input.AuditEventID, original); err != nil {
 				return err
 			}
 
 			if input.PreviousAuditEventID != "" && value.Enrollment.Previous != nil {
-				if err := completeCommandBatchDuplicateAudit(ctx, tx, input.PreviousAuditEventID, value.PreviousAuditEventID); err != nil {
+				if err := recordCommandBatchDuplicateAudit(ctx, tx, input.PreviousAuditEventID, value.PreviousAuditEventID); err != nil {
 					return err
 				}
 			}
@@ -491,11 +477,18 @@ func (s SQLClassMemberStore) enrollInTransaction(
 
 	result := &store.ClassEnrollmentResult{Membership: candidate, Previous: previous}
 	if auditEventID != "" {
-		if err := completeClassEnrollmentAudit(ctx, tx, candidate, previous, auditEventID, previousAuditEventID, auditAt); err != nil {
+		if err := recordClassEnrollmentAudits(ctx, tx, candidate, previous, auditEventID, previousAuditEventID, auditAt); err != nil {
 			return nil, err
 		}
 	}
 
+	classes := []model.ClassID{candidate.ClassID}
+	if previous != nil {
+		classes = append(classes, previous.ClassID)
+	}
+	if err := recordClassMembershipChanged(ctx, tx, candidate.UserID, classes...); err != nil {
+		return nil, err
+	}
 	return &classMemberMutationResult{Enrollment: result}, nil
 }
 
@@ -628,7 +621,9 @@ func completeClassEnrollmentNoOp(
 	auditAt time.Time,
 ) (*classMemberMutationResult, error) {
 	if auditEventID != "" {
-		if err := completeAdministrativeNoOpAudit(ctx, tx, auditEventID, auditAt, "class_member_id", membership.ID.String()); err != nil {
+		if err := completeCommandAudit(ctx, tx, auditEventID, auditAt,
+			commandAudit{result: map[string]any{"class_member_id": membership.ID.String(), "no_op": true}, operation: "administrative no-op"},
+		); err != nil {
 			return nil, err
 		}
 	}
@@ -804,42 +799,34 @@ func insertClassEnrollment(ctx context.Context, tx *sqlxTxWrapper, candidate *mo
 	return nil
 }
 
-func completeClassEnrollmentAudit(
+func recordClassEnrollmentAudits(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	candidate, previous *model.ClassMember,
 	auditEventID, previousAuditEventID model.AuditEventID,
 	auditAt time.Time,
 ) error {
-	encoded, appErr := model.EncodeAuditData(candidate.Auditable())
-	if appErr != nil {
-		return appErr
+	if err := completeCommandAudit(ctx, tx, auditEventID, auditAt,
+		commandAudit{operation: "class enrollment", result: candidate.Auditable()},
+	); err != nil {
+		return err
 	}
-	if _, err := completeAuditEvent(ctx, tx, auditEventID, model.AuditStatusSuccess, "", encoded, auditAt); err != nil {
-		return fmt.Errorf("complete class enrollment audit: %w", err)
-	}
-
 	if previous != nil {
-		previousEncoded, encodeErr := model.EncodeAuditData(previous.Auditable())
-		if encodeErr != nil {
-			return encodeErr
-		}
-		if _, err := completeAuditEvent(ctx, tx, previousAuditEventID, model.AuditStatusSuccess, "", previousEncoded, auditAt); err != nil {
-			return fmt.Errorf("complete previous class enrollment audit: %w", err)
-		}
+		return completeCommandAudit(ctx, tx, previousAuditEventID, auditAt,
+			commandAudit{operation: "previous class enrollment", result: previous.Auditable()},
+		)
 	}
-
 	return nil
 }
 
 // Get returns the unarchived class member with id, or a not-found error.
 func (s SQLClassMemberStore) Get(ctx context.Context, id model.ClassMemberID) (*model.ClassMember, error) {
-	var row classMemberRow
-	if err := s.GetMaster().GetBuilder(ctx, &row, s.query.Where(sq.Eq{
+	row, readErr := getOneBuilder[classMemberRow](ctx, s.GetMaster(), "class_member", id.String(), s.query.Where(sq.Eq{
 		"class_members.id":          id,
 		"class_members.archived_at": nil,
-	})); err != nil {
-		return nil, translateError("class_member", id.String(), err)
+	}))
+	if readErr != nil {
+		return nil, readErr
 	}
 
 	return row.model()
@@ -917,13 +904,8 @@ func (s SQLClassMemberStore) End(
 				return nil, store.NewErrConflict("class_member", "revision", nil)
 			}
 
-			if err := completeAdministrativeNoOpAudit(
-				ctx,
-				tx,
-				input.AuditEventID,
-				input.AuditAt,
-				"class_member_id",
-				current.ID.String(),
+			if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				commandAudit{result: map[string]any{"class_member_id": current.ID.String(), "no_op": true}, operation: "administrative no-op"},
 			); err != nil {
 				return nil, err
 			}
@@ -978,6 +960,9 @@ func (s SQLClassMemberStore) End(
 			return nil, fmt.Errorf("complete class member end audit: %w", err)
 		}
 
+		if err := recordClassMembershipChanged(ctx, tx, ended.UserID, ended.ClassID); err != nil {
+			return nil, err
+		}
 		return &classMemberMutationResult{Enrollment: &store.ClassEnrollmentResult{Membership: ended}}, nil
 	}
 	if input.Command == nil {
@@ -1001,15 +986,8 @@ func (s SQLClassMemberStore) End(
 			return administrativeOnboardingOutcome(value.Enrollment.Membership.ID.String(), value.NoOp)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value *classMemberMutationResult, original string) error {
-			return completeAdministrativeReplayAudit(
-				ctx,
-				tx,
-				input.AuditEventID,
-				input.AuditAt,
-				"class_member_id",
-				value.Enrollment.Membership.ID.String(),
-				value.NoOp,
-				original,
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				administrativeReplayAudit("class_member_id", value.Enrollment.Membership.ID.String(), value.NoOp, original),
 			)
 		},
 	})
@@ -1238,9 +1216,9 @@ func (s SQLClassMemberStore) selectMembers(
 	ctx context.Context,
 	query sq.SelectBuilder,
 ) ([]*model.ClassMember, error) {
-	rows := []classMemberRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list class members: %w", err)
+	rows, readErr2 := listBuilder[classMemberRow](ctx, s.GetMaster(), "class_member", "", query)
+	if readErr2 != nil {
+		return nil, fmt.Errorf("list class members: %w", readErr2)
 	}
 	result := make([]*model.ClassMember, 0, len(rows))
 	for _, row := range rows {
@@ -1316,15 +1294,13 @@ func (s SQLClassMemberStore) ListPageByClass(ctx context.Context, options store.
 	}
 
 	query := orderMembershipPage(filterClassMemberPage(s.query, options), "class_members", options.MembershipPageKeyset, options.AfterID.String())
-	members, err := s.selectMembers(ctx, query.Limit(uint64(options.Limit+1))) //nolint:gosec // G115: validClassMemberPageOptions bounds Limit to 1..200.
+	probe := uint64(lookaheadLimit(options.Limit)) //nolint:gosec // G115: validClassMemberPageOptions bounds Limit to 1..200.
+	members, err := s.selectMembers(ctx, query.Limit(probe))
 	if err != nil {
 		return nil, err
 	}
 
-	more := len(members) > options.Limit
-	if more {
-		members = members[:options.Limit]
-	}
+	members, more := trimLookahead(members, options.Limit)
 
 	return &store.ClassMemberPage{Members: members, HasMore: more}, nil
 }
@@ -1356,11 +1332,10 @@ func (s SQLClassMemberStore) CountCurrentByClasses(
 	}
 
 	at = model.TimeUTC(at)
-	rows := []struct {
+	rows, readErr3 := list[struct {
 		ClassID string `db:"class_id"`
 		Count   int    `db:"count"`
-	}{}
-	if err := s.GetMaster().Select(ctx, &rows, `
+	}](ctx, s.GetMaster(), "class_member", "", `
 		SELECT classes.id AS class_id, counted.count
 		FROM unnest(?::text[]) AS classes(id)
 		CROSS JOIN LATERAL (
@@ -1375,10 +1350,9 @@ func (s SQLClassMemberStore) CountCurrentByClasses(
 				LIMIT `+strconv.Itoa(maximum+1)+`
 			) bounded
 		) counted
-		WHERE counted.count > 0`,
-		pq.Array(idStrings(classIDs)), at, at,
-	); err != nil {
-		return nil, fmt.Errorf("count current class members: %w", err)
+		WHERE counted.count > 0`, pq.Array(idStrings(classIDs)), at, at)
+	if readErr3 != nil {
+		return nil, fmt.Errorf("count current class members: %w", readErr3)
 	}
 
 	counts := make([]store.ClassStudentCount, 0, len(rows))
@@ -1437,12 +1411,6 @@ func (s SQLClassMemberStore) ListTransfers(
 		return []store.ClassMemberTransfer{}, nil
 	}
 
-	rows := []struct {
-		ClassMemberID string    `db:"class_member_id"`
-		ToClassID     string    `db:"to_class_id"`
-		ToClassName   string    `db:"to_class_name"`
-		At            time.Time `db:"transfer_at"`
-	}{}
 	query := filterClassVisibility(sq.Select(
 		"DISTINCT ON (ended.id) ended.id AS class_member_id",
 		"next.class_id AS to_class_id",
@@ -1457,8 +1425,14 @@ func (s SQLClassMemberStore) ListTransfers(
 		Where("ended.id = ANY(?)", pq.Array(idStrings(memberIDs))).
 		Where("ended.archived_at IS NULL AND ended.end_at IS NOT NULL"), visibility).
 		OrderBy("ended.id", "next.id")
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list class member transfers: %w", err)
+	rows, readErr4 := listBuilder[struct {
+		ClassMemberID string    `db:"class_member_id"`
+		ToClassID     string    `db:"to_class_id"`
+		ToClassName   string    `db:"to_class_name"`
+		At            time.Time `db:"transfer_at"`
+	}](ctx, s.GetMaster(), "class_member", "", query)
+	if readErr4 != nil {
+		return nil, fmt.Errorf("list class member transfers: %w", readErr4)
 	}
 
 	transfers := make([]store.ClassMemberTransfer, 0, len(rows))

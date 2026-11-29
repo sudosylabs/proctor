@@ -30,8 +30,9 @@ func testInvitationAdministrationListingFilters(t *testing.T, ss store.Store) {
 		value.Invitation.TargetEmail = email
 		value.Invitation.Suggestions.DisplayName = displayName
 		require.NoError(t, value.Invitation.Validate())
-		invitation, err := ss.Invitation().IssueStudentClass(ctx, value)
+		invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, value, nil)
 		require.NoError(t, err)
+		invitation := invitationIssued.Invitation
 		return invitation
 	}
 	amina := issue("amina.diallo@example.edu", "Amina Diallo", issuedAt)

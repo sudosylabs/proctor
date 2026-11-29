@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -499,13 +498,13 @@ func getExamCorrectionStage(
 	id model.ExamCorrectionResourceStageID,
 	forUpdate bool,
 ) (*store.ExamCorrectionResourceStage, error) {
-	var row examCorrectionStageRow
 	query := examCorrectionStageSelect + ` WHERE s.id = ?`
 	if forUpdate {
 		query += ` FOR UPDATE OF s, l`
 	}
-	if err := executor.Get(ctx, &row, query, id.String()); err != nil {
-		return nil, translateError("exam_correction_resource_stage", id.String(), err)
+	row, err := getOne[examCorrectionStageRow](ctx, executor, "exam_correction_resource_stage", id.String(), query, id.String())
+	if err != nil {
+		return nil, err
 	}
 
 	return row.value()
@@ -695,48 +694,19 @@ func validateExamCorrectionApplication(input *store.ExamCorrectionApplication, c
 		return store.NewErrInvalidInput("exam_correction", "application", nil)
 	}
 
-	if input.BrowserPolicy != nil && input.BrowserPolicy.ValidateInstitutionOrigin(input.InstitutionOrigin) != nil {
-		return store.NewErrInvalidInput("exam_correction", "browser_policy", nil)
-	}
-	if err := model.ValidateCandidateCorrectionSelection(input.CandidateSummary, input.AffectedCapabilities); err != nil {
-		return store.NewErrInvalidInput("exam_correction", "candidate_summary", err)
-	}
-	if input.InstructionsMarkdown != nil && (!utf8.ValidString(*input.InstructionsMarkdown) || len(*input.InstructionsMarkdown) > 65536) {
-		return store.NewErrInvalidInput("exam_correction", "instructions_markdown", nil)
-	}
 	if len(input.Resources) > model.ExamResourceMaximumCount {
 		return store.NewErrConflict("exam_correction", "exam_correction_resource_limit", nil)
 	}
 
 	resourceIDs := make(map[model.ExamResourceID]struct{}, len(input.Resources))
 	stageIDs := make(map[model.ExamCorrectionResourceStageID]struct{}, len(input.Resources))
-	for position, item := range input.Resources {
-		if !item.ResourceID.IsValid() || !utf8.ValidString(item.DisplayName) || !utf8.ValidString(item.DescriptionMarkdown) {
-			return store.NewErrInvalidInput("exam_correction", "resource_manifest", nil)
-		}
-
-		probe, err := model.NewExamResource(
-			item.ResourceID,
-			model.NewExamID(),
-			model.NewFileEntryID(),
-			model.NewFileRevisionID(),
-			item.DisplayName,
-			item.DescriptionMarkdown,
-			position,
-			input.AppliedAt,
-		)
-		if err != nil || probe.DisplayName != item.DisplayName || probe.DescriptionMarkdown != item.DescriptionMarkdown {
-			return store.NewErrInvalidInput("exam_correction", "resource_manifest", nil)
-		}
+	for _, item := range input.Resources {
 		if _, duplicate := resourceIDs[item.ResourceID]; duplicate {
 			return store.NewErrConflict("exam_correction", "exam_correction_resource_manifest", nil)
 		}
 
 		resourceIDs[item.ResourceID] = struct{}{}
 		if !item.StageID.IsZero() {
-			if !item.StageID.IsValid() {
-				return store.NewErrInvalidInput("exam_correction", "resource_stage_id", nil)
-			}
 			if _, duplicate := stageIDs[item.StageID]; duplicate {
 				return store.NewErrConflict("exam_correction", "exam_correction_resource_manifest", nil)
 			}
@@ -1146,6 +1116,11 @@ func retargetExamCorrectionSitting(
 		return previousRevisionID, fmt.Errorf("record live correction provenance: %w", err)
 	}
 
+	if _, err = tx.Exec(ctx, `SELECT enqueue_domain_event(?, jsonb_build_object('sitting_id', ?::text, 'exam_id', ?::text), ?)`,
+		string(model.DomainEventTopicExamSittingContentCorrected), input.SittingID.String(), input.ExamID.String(), databaseNow,
+	); err != nil {
+		return previousRevisionID, fmt.Errorf("record live correction event: %w", err)
+	}
 	return previousRevisionID, nil
 }
 

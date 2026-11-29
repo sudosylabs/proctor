@@ -16,34 +16,31 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/access/security"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/cluster"
 	"github.com/sudosylabs/proctor/server/logging"
-	"github.com/sudosylabs/proctor/server/model"
-	"github.com/sudosylabs/proctor/server/store"
 )
+
+type testRealtimeService struct {
+	*realtime.Service
+	*security.Effects
+}
 
 func newRealtimeService(
 	invalidator realtime.AuthenticationInvalidator,
 	diagnostics *logging.Logger,
-) (*realtime.Service, error) {
+) (*testRealtimeService, error) {
 	delivery, err := realtime.NewDelivery(realtime.DeliveryDependencies{AuthenticationInvalidator: invalidator, Diagnostics: diagnostics})
 	if err != nil {
 		return nil, err
 	}
-	return realtime.New(realtime.Dependencies{Delivery: delivery, Diagnostics: diagnostics, Attempts: noSessionAttemptTargets{}})
-}
-
-// noSessionAttemptTargets is the Exam Attempt Store of a realtime service
-// built without a real Store: no Attempt is ever affected by a Session
-// revocation.
-type noSessionAttemptTargets struct{ store.ExamAttemptStore }
-
-func (noSessionAttemptTargets) ListSessionRevocationInvalidationTargets(
-	context.Context, model.UserID, []model.SessionID,
-) ([]store.ExamAttemptInvalidationTarget, error) {
-	return nil, nil
+	service, err := realtime.New(realtime.Dependencies{Delivery: delivery, Diagnostics: diagnostics})
+	if err != nil {
+		return nil, err
+	}
+	return &testRealtimeService{Service: service, Effects: security.NewEffects(delivery)}, nil
 }
 
 type noopAuthenticationCache struct{}
@@ -62,7 +59,7 @@ func (noopAuthenticationCache) Add(context.Context, string, int64, time.Duration
 	return 0, nil
 }
 
-func newTestRealtimeService(t *testing.T, cache identity.AuthenticationCache) *realtime.Service {
+func newTestRealtimeService(t *testing.T, cache identity.AuthenticationCache) *testRealtimeService {
 	t.Helper()
 	invalidator, err := identity.NewCacheInvalidator(identity.CacheInvalidatorDependencies{Cache: cache, Diagnostics: newDiscardLogger(t)})
 	require.NoError(t, err)
@@ -74,18 +71,18 @@ func newTestRealtimeService(t *testing.T, cache identity.AuthenticationCache) *r
 }
 
 type recordingRealtimeSink struct {
-	mu             sync.Mutex
-	events         []realtime.Event
-	sessionCloses  []closeRecord
-	userCloses     []closeRecord
-	allCloses      []realtime.ConnectionCloseReason
-	attemptUnbinds []model.AttemptConnectionID
+	mu            sync.Mutex
+	events        []realtime.Event
+	sessionCloses []closeRecord
+	userCloses    []closeRecord
+	allCloses     []realtime.ConnectionCloseReason
+	unbinds       [][2]string
 }
 
-func (s *recordingRealtimeSink) UnbindExamAttemptConnection(connectionID model.AttemptConnectionID) {
+func (s *recordingRealtimeSink) Unbind(key, id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.attemptUnbinds = append(s.attemptUnbinds, connectionID)
+	s.unbinds = append(s.unbinds, [2]string{key, id})
 }
 
 type closeRecord struct {

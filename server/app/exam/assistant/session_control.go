@@ -12,7 +12,7 @@ import (
 	"errors"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -21,11 +21,11 @@ import (
 
 // SessionCommand identifies a session within the candidate's attempt.
 type SessionCommand struct {
-	Access attempt.CandidateAccess
+	Access participation.CandidateAccess
 	Tag    string
 }
 
-func sessionEnvironmentAccess(access attempt.CandidateAccess) environment.CandidateAccess {
+func sessionEnvironmentAccess(access participation.CandidateAccess) environment.CandidateAccess {
 	return environment.CandidateAccess{AttemptID: access.AttemptID, ConnectionID: access.ConnectionID,
 		ContinuityCredential: access.ContinuityCredential}
 }
@@ -33,14 +33,14 @@ func sessionEnvironmentAccess(access attempt.CandidateAccess) environment.Candid
 func sessionNotFound() error { return apperror.New("exam.attempt.assistant_session_not_found") }
 
 // ListSessions reconciles the candidate's live sessions before returning them.
-func (s *Service) ListSessions(ctx context.Context, inv invocation.Invocation, access attempt.CandidateAccess) (
+func (s *Service) ListSessions(ctx context.Context, inv invocation.Invocation, access participation.CandidateAccess) (
 	_ []model.AssistantSession, resultErr error,
 ) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
 	if s == nil {
 		return nil, unavailable()
 	}
-	candidate, err := s.attempts.VerifyAssistantCandidate(ctx, inv, access)
+	candidate, err := s.participation.VerifyAssistantCandidate(ctx, inv, access)
 	if err != nil {
 		return nil, err
 	}
@@ -128,9 +128,9 @@ func (s *Service) ViewSession(ctx context.Context, inv invocation.Invocation, co
 }
 
 func (s *Service) candidateSession(ctx context.Context, inv invocation.Invocation, command SessionCommand) (
-	attempt.AssistantCandidate, model.AssistantSession, error,
+	participation.AssistantCandidate, model.AssistantSession, error,
 ) {
-	candidate, err := s.attempts.VerifyAssistantCandidate(ctx, inv, command.Access)
+	candidate, err := s.participation.VerifyAssistantCandidate(ctx, inv, command.Access)
 	if err != nil {
 		return candidate, model.AssistantSession{}, err
 	}

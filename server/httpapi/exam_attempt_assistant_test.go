@@ -269,7 +269,9 @@ func newAssistantService(t *testing.T, f *attemptFixture, transcripts *transcrip
 	if len(publishers) > 0 {
 		publisher = publishers[0]
 	}
-	service, err := assistant.New(assistant.Dependencies{Transcripts: transcripts, Attempts: f.service, Gateway: gateway,
+	service, err := assistant.New(assistant.Dependencies{
+		Transcripts: transcripts, Attempts: f.service, Participation: f.participationService,
+		Workspace: f.workspaceService, Gateway: gateway,
 		Auditor: f.access.Auditor, Publisher: publisher, Now: time.Now,
 		NewConversationID: model.NewAssistantConversationID, NewTurnID: model.NewAssistantTurnID,
 		NewCallID: model.NewAssistantCallID, NewOwnerToken: model.NewCredentialToken})
@@ -679,13 +681,15 @@ type assistantRouteHosts struct{ environment.Hosts }
 
 func newFrozenAssistantService(t *testing.T, f *attemptFixture, ledger *transcriptLedger, storeErr error) *assistant.Service {
 	t.Helper()
-	terminals, err := environment.NewTerminals(environment.TerminalsDependencies{
-		Environments: assistantRouteEnvironment{row: model.AttemptEnvironment{State: model.AttemptEnvironmentFrozen,
-			Desired: model.AttemptEnvironmentDesiredFrozen}, err: storeErr},
-		Evidence: f.workspaceStore, Candidates: environment.AttemptCandidates(f.service), Hosts: assistantRouteHosts{},
-	})
+	environments := assistantRouteEnvironment{row: model.AttemptEnvironment{State: model.AttemptEnvironmentFrozen,
+		Desired: model.AttemptEnvironmentDesiredFrozen}, err: storeErr}
+	access, err := environment.NewAccess(environments, assistantRouteHosts{}, environment.AttemptCandidates(f.participationService))
 	require.NoError(t, err)
-	service, err := assistant.New(assistant.Dependencies{Transcripts: ledger, Attempts: f.service, Gateway: &scriptedModel{},
+	terminals, err := environment.NewTerminals(environment.TerminalsDependencies{Access: access, Evidence: f.workspaceStore})
+	require.NoError(t, err)
+	service, err := assistant.New(assistant.Dependencies{
+		Transcripts: ledger, Attempts: f.service, Participation: f.participationService,
+		Workspace: f.workspaceService, Gateway: &scriptedModel{},
 		Terminals: terminals, Auditor: f.access.Auditor, Publisher: f.publisher, Now: time.Now, NewConversationID: model.NewAssistantConversationID,
 		NewTurnID: model.NewAssistantTurnID, NewCallID: model.NewAssistantCallID, NewOwnerToken: model.NewCredentialToken})
 	require.NoError(t, err)

@@ -91,7 +91,7 @@ func (s *Service) ResetUserMFA(ctx context.Context, inv invocation.Invocation, c
 		return authenticationUnavailable(errors.New("MFA reset returned no recovery state"))
 	}
 
-	s.publisher.SessionsRevoked(ctx, command.UserID, mfaResetSessionIDs(result.Sessions), result.AccessTokenHashes)
+	s.security.SessionsRevoked(ctx, command.UserID, mfaResetSessionIDs(result.Sessions), result.AccessTokenHashes)
 	s.publishUserChanged(ctx, command.UserID)
 	return nil
 }

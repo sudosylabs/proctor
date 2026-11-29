@@ -8,11 +8,8 @@
 package httpapi
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -70,7 +67,7 @@ type extendExamSittingRequest struct {
 func (b *scheduleExamSittingRequest) UnmarshalJSON(encoded []byte) error {
 	type wire scheduleExamSittingRequest
 	var decoded wire
-	if err := decodeDuplicateFreeExamSittingObject(encoded, &decoded); err != nil {
+	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
 		return err
 	}
 	*b = scheduleExamSittingRequest(decoded)
@@ -80,7 +77,7 @@ func (b *scheduleExamSittingRequest) UnmarshalJSON(encoded []byte) error {
 func (b *examSittingJoinWindowRequest) UnmarshalJSON(encoded []byte) error {
 	type wire examSittingJoinWindowRequest
 	var decoded wire
-	if err := decodeDuplicateFreeExamSittingObject(encoded, &decoded); err != nil {
+	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
 		return err
 	}
 	*b = examSittingJoinWindowRequest(decoded)
@@ -90,7 +87,7 @@ func (b *examSittingJoinWindowRequest) UnmarshalJSON(encoded []byte) error {
 func (b *updateExamSittingScheduleRequest) UnmarshalJSON(encoded []byte) error {
 	type wire updateExamSittingScheduleRequest
 	var decoded wire
-	if err := decodeDuplicateFreeExamSittingObject(encoded, &decoded); err != nil {
+	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
 		return err
 	}
 	*b = updateExamSittingScheduleRequest(decoded)
@@ -100,7 +97,7 @@ func (b *updateExamSittingScheduleRequest) UnmarshalJSON(encoded []byte) error {
 func (b *cancelExamSittingRequest) UnmarshalJSON(encoded []byte) error {
 	type wire cancelExamSittingRequest
 	var decoded wire
-	if err := decodeDuplicateFreeExamSittingObject(encoded, &decoded); err != nil {
+	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
 		return err
 	}
 	*b = cancelExamSittingRequest(decoded)
@@ -110,7 +107,7 @@ func (b *cancelExamSittingRequest) UnmarshalJSON(encoded []byte) error {
 func (b *examSittingManagerTransitionRequest) UnmarshalJSON(encoded []byte) error {
 	type wire examSittingManagerTransitionRequest
 	var decoded wire
-	if err := decodeDuplicateFreeExamSittingObject(encoded, &decoded); err != nil {
+	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
 		return err
 	}
 	*b = examSittingManagerTransitionRequest(decoded)
@@ -120,56 +117,18 @@ func (b *examSittingManagerTransitionRequest) UnmarshalJSON(encoded []byte) erro
 func (b *extendExamSittingRequest) UnmarshalJSON(encoded []byte) error {
 	type wire extendExamSittingRequest
 	var decoded wire
-	if err := decodeDuplicateFreeExamSittingObject(encoded, &decoded); err != nil {
+	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
 		return err
 	}
 	*b = extendExamSittingRequest(decoded)
 	return nil
 }
 
-func decodeDuplicateFreeExamSittingObject(encoded []byte, target any) error {
+func decodeUTF8JSONObject(encoded []byte, target any) error {
 	if !utf8.Valid(encoded) {
-		return errors.New("Exam Sitting request must be valid UTF-8")
+		return errors.New("request must be valid UTF-8")
 	}
-
-	decoder := json.NewDecoder(bytes.NewReader(encoded))
-	token, err := decoder.Token()
-	if err != nil || token != json.Delim('{') {
-		return errors.New("Exam Sitting request must be a JSON object")
-	}
-
-	seen := make(map[string]struct{})
-	for decoder.More() {
-		keyToken, tokenErr := decoder.Token()
-		if tokenErr != nil {
-			return tokenErr
-		}
-
-		key, ok := keyToken.(string)
-		if !ok {
-			return errors.New("Exam Sitting request member is invalid")
-		}
-		if _, duplicate := seen[key]; duplicate {
-			return errors.New("Exam Sitting request contains a duplicate member")
-		}
-
-		seen[key] = struct{}{}
-		var value json.RawMessage
-		if tokenErr = decoder.Decode(&value); tokenErr != nil {
-			return tokenErr
-		}
-	}
-
-	if _, err = decoder.Token(); err != nil {
-		return err
-	}
-	if _, err = decoder.Token(); err != io.EOF {
-		return errors.New("Exam Sitting request contains trailing JSON")
-	}
-
-	strict := json.NewDecoder(bytes.NewReader(encoded))
-	strict.DisallowUnknownFields()
-	return strict.Decode(target)
+	return route.DecodeJSONObject(encoded, target)
 }
 
 // examSittingResponse exposes only the candidate-safe reason code. Private

@@ -37,33 +37,6 @@ type LiveEvidenceWindow struct {
 	To   time.Time
 }
 
-// LiveFlagListOptions pages an attempt's flags by ID, by when they opened.
-type LiveFlagListOptions struct {
-	AttemptID   model.ExamAttemptID
-	Window      LiveEvidenceWindow
-	AfterFlagID model.IntegrityFlagID
-	Limit       int
-}
-
-// LiveEvidenceListOptions pages one flag's evidence by ID, by when it was
-// observed.
-type LiveEvidenceListOptions struct {
-	AttemptID       model.ExamAttemptID
-	FlagID          model.IntegrityFlagID
-	Window          LiveEvidenceWindow
-	AfterEvidenceID model.IntegrityEvidenceID
-	Limit           int
-}
-
-// LiveNativeConditionListOptions pages an attempt's native condition records
-// by ID, by when their rule changed.
-type LiveNativeConditionListOptions struct {
-	AttemptID model.ExamAttemptID
-	Window    LiveEvidenceWindow
-	AfterID   model.IntegrityEvidenceID
-	Limit     int
-}
-
 // LiveTimelineKind is what one timeline entry is.
 type LiveTimelineKind string
 

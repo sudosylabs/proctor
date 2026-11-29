@@ -5,13 +5,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-// Package store declares the persistence contracts: one <Model>Store
-// interface per aggregate, plus plain input and result types. store/sqlstore
+// Package store declares the persistence contracts as capability-specific
+// interfaces with plain input and result types. Package sqlstore
 // implements them on PostgreSQL. Each mutation runs in one transaction, so its
 // audit record commits with the change. Consistent predicates on result types
 // are part of the contract and storetest asserts them. After adding a method,
-// run make -C server generate; a new method name also needs a constant in
-// timerlayer/policy.go.
+// regenerate the retry and timer layers with go generate.
 package store
 
 import (
@@ -29,7 +28,10 @@ type Catalog interface {
 	ExamAuthoring() ExamAuthoringStore
 	ExamRevision() ExamRevisionStore
 	ExamSitting() ExamSittingStore
-	ExamAttempt() ExamAttemptStore
+	ExamAttemptParticipation() ExamAttemptParticipationStore
+	ExamAttemptSupervision() ExamAttemptSupervisionStore
+	ExamAttemptScreenClip() ExamAttemptScreenClipStore
+	ExamAttemptView() ExamAttemptViewStore
 	ExamFocusLoss() ExamFocusLossStore
 	SecurityPreflight() SecurityPreflightStore
 	NativeDelivery() NativeDeliveryStore

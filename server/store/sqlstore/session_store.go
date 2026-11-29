@@ -353,13 +353,14 @@ func insertSession(ctx context.Context, executor sqlxExecutor, session *model.Se
 // Get returns the unarchived session with id, revoked or expired or not, or a
 // not-found error.
 func (s SQLSessionStore) Get(ctx context.Context, id model.SessionID) (*model.Session, error) {
-	var row sessionRow
+
 	query := s.sessionsQuery.Where(sq.Eq{
 		"sessions.id":          id,
 		"sessions.archived_at": nil,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("session", id.String(), err)
+	row, readErr := getOneBuilder[sessionRow](ctx, s.GetMaster(), "session", id.String(), query)
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }
@@ -396,9 +397,9 @@ func (s SQLSessionStore) ListByUser(ctx context.Context, page *store.SessionPage
 	}
 
 	query = query.OrderBy("sessions.created_at DESC", "sessions.id").Limit(uint64(page.Limit))
-	rows := []sessionRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list sessions by user: %w", err)
+	rows, readErr := listBuilder[sessionRow](ctx, s.GetMaster(), "session", "", query)
+	if readErr != nil {
+		return nil, fmt.Errorf("list sessions by user: %w", readErr)
 	}
 
 	sessions := make([]*model.Session, 0, len(rows))
@@ -431,9 +432,9 @@ func (s SQLSessionStore) ListActiveByUser(ctx context.Context, userID model.User
 			"sessions.created_at DESC",
 			"sessions.id",
 		)
-	rows := []sessionRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list active sessions by user: %w", err)
+	rows, readErr := listBuilder[sessionRow](ctx, s.GetMaster(), "session", "", query)
+	if readErr != nil {
+		return nil, fmt.Errorf("list active sessions by user: %w", readErr)
 	}
 	sessions := make([]*model.Session, 0, len(rows))
 	for _, row := range rows {
@@ -603,9 +604,9 @@ func (s SQLSessionStore) Revoke(
 		return nil, store.NewErrInvalidInput("session", "revocation", nil)
 	}
 
-	reason := model.SessionRevocationReason(model.SanitizeUnicode(string(input.Reason)))
-	if !reason.IsValid() {
-		return nil, store.NewErrInvalidInput("session", "revocation_reason", nil)
+	reason, err := input.ValidatedReason()
+	if err != nil {
+		return nil, err
 	}
 
 	selfRevocation := reason == model.SessionRevocationUserSession || reason == model.SessionRevocationUserLogout
@@ -775,10 +776,11 @@ func planUserSessionsRevocation(input *store.UserSessionsRevocation) (userSessio
 		return userSessionsRevocationPlan{}, store.NewErrInvalidInput("session", "user_revocation", nil)
 	}
 
-	plan := userSessionsRevocationPlan{reason: model.SessionRevocationReason(model.SanitizeUnicode(string(input.Reason)))}
-	if !plan.reason.IsValid() {
-		return userSessionsRevocationPlan{}, store.NewErrInvalidInput("session", "revocation_reason", nil)
+	reason, err := input.ValidatedReason()
+	if err != nil {
+		return userSessionsRevocationPlan{}, err
 	}
+	plan := userSessionsRevocationPlan{reason: reason}
 
 	plan.mailUnprepared = input.Occurrence == nil && input.Delivery == nil && input.DeliveryJob == nil
 	plan.selfRevocation = plan.reason == model.SessionRevocationUserAllSessions ||
@@ -916,7 +918,9 @@ func (s SQLSessionStore) revokeAllForUserIdempotently(
 				return administrativeOnboardingOutcome(input.UserID.String(), value.NoOp)
 			},
 			completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value *userSessionsMutationResult, original string) error {
-				return completeAdministrativeReplayAudit(ctx, tx, input.AuditEventID, input.AuditAt, "user_id", value.UserID, value.NoOp, original)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+					administrativeReplayAudit("user_id", value.UserID, value.NoOp, original),
+				)
 			},
 		},
 	)

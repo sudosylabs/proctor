@@ -9,7 +9,6 @@ package sqlstore
 
 import (
 	"context"
-	"crypto/subtle"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -41,7 +40,7 @@ type attemptParticipationRenewalRow struct {
 // database time plus 20 seconds and the sitting end. An equal sequence is a
 // duplicate and an older one conflicts. An expired lease returns the
 // attempt_participation_expired conflict and is never revived.
-func (s *SQLExamAttemptStore) RenewParticipation(
+func (s *SQLExamAttemptParticipationStore) RenewParticipation(
 	ctx context.Context,
 	input *store.ExamAttemptParticipationRenewal,
 ) (*store.ExamAttemptParticipationRenewalResult, error) {
@@ -50,16 +49,14 @@ func (s *SQLExamAttemptStore) RenewParticipation(
 
 // participationRenewalAttemptRow is the attempt and sitting state a
 // participation renewal locks before the participation itself.
-type participationRenewalAttemptRow struct {
-	CandidateID    string    `db:"candidate_user_id"`
-	ExamID         string    `db:"exam_id"`
-	SittingID      string    `db:"exam_sitting_id"`
-	State          string    `db:"state"`
-	SittingState   string    `db:"sitting_state"`
-	ScheduledEndAt time.Time `db:"scheduled_end_at"`
+type participationRenewalProofRow struct {
+	candidateAttemptRow
+	examID    model.ExamID
+	sittingID model.ExamSittingID
+	renewal   attemptParticipationRenewalRow
 }
 
-func (s *SQLExamAttemptStore) changeParticipationControl(
+func (s *SQLExamAttemptParticipationStore) changeParticipationControl(
 	ctx context.Context,
 	input *store.ExamAttemptParticipationRenewal,
 	renew bool,
@@ -79,21 +76,13 @@ func (s *SQLExamAttemptStore) changeParticipationControl(
 // or with renew false a well-formed sequence-zero control check.
 func validParticipationControl(input *store.ExamAttemptParticipationRenewal, renew bool) bool {
 	if input == nil ||
-		!input.AttemptID.IsValid() ||
-		!input.ParticipationID.IsValid() ||
-		!input.ConnectionID.IsValid() ||
-		!input.CandidateUserID.IsValid() ||
-		!input.SessionID.IsValid() ||
-		input.Generation < 1 ||
+		!input.CandidateAttemptProof.Valid() ||
 		renew && input.Sequence < 1 ||
 		!renew && input.Sequence != 0 ||
 		input.DesktopCompatibilityPolicyRevision < 1 ||
 		input.DesktopBuild.Validate() != nil ||
 		input.DesktopBuild.NativeAgreement == nil ||
-		input.Security.Validate() != nil ||
-		!input.DesktopRegistrationID.IsValid() ||
-		!model.IsValidDPoPKeyThumbprint(input.DPoPKeyThumbprint) ||
-		!model.IsValidTokenHash(input.ContinuityCredentialHash) {
+		input.Security.Validate() != nil {
 		return false
 	}
 
@@ -103,7 +92,7 @@ func validParticipationControl(input *store.ExamAttemptParticipationRenewal, ren
 // changeParticipationControlInTx locks and checks the attempt, participation,
 // session and connection, processes the security control, and advances the lease
 // when renew carries a new sequence.
-func (s *SQLExamAttemptStore) changeParticipationControlInTx(
+func (s *SQLExamAttemptParticipationStore) changeParticipationControlInTx(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptParticipationRenewal,
@@ -113,18 +102,12 @@ func (s *SQLExamAttemptStore) changeParticipationControlInTx(
 		return nil, err
 	}
 
-	attempt, examID, sittingID, err := lockParticipationRenewalAttempt(ctx, tx, input)
+	var proof participationRenewalProofRow
+	attempt, _, err := lockCandidateAttempt(ctx, tx, input.CandidateAttemptProof, candidateAttemptRenewal, &proof)
 	if err != nil {
 		return nil, err
 	}
-
-	row, err := lockParticipationRenewalCredential(ctx, tx, input, attempt.State)
-	if err != nil {
-		return nil, err
-	}
-	if err = lockParticipationRenewalConnection(ctx, tx, input); err != nil {
-		return nil, err
-	}
+	examID, sittingID, row := proof.examID, proof.sittingID, proof.renewal
 	if attempt.SittingState != string(model.ExamSittingOpen) && attempt.SittingState != string(model.ExamSittingPaused) {
 		return nil, store.NewErrConflict("exam_sitting", "exam_sitting_state", nil)
 	}
@@ -170,116 +153,6 @@ func (s *SQLExamAttemptStore) changeParticipationControlInTx(
 		DatabaseTime:     participation.UpdatedAt,
 		LeaseExpiresAt:   participation.LeaseExpiresAt,
 	}, nil
-}
-
-// lockParticipationRenewalAttempt locks the attempt and shares its sitting,
-// requiring the input candidate to own the attempt.
-func lockParticipationRenewalAttempt(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamAttemptParticipationRenewal,
-) (participationRenewalAttemptRow, model.ExamID, model.ExamSittingID, error) {
-	var attempt participationRenewalAttemptRow
-	if err := tx.Get(ctx, &attempt, `SELECT a.candidate_user_id, a.exam_id, a.exam_sitting_id,
-			a.state, s.state AS sitting_state, s.scheduled_end_at
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id
-			AND s.exam_id = a.exam_id
-		WHERE a.id = ?
-		FOR UPDATE OF a
-		FOR SHARE OF s`, input.AttemptID.String()); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return attempt, "", "", store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
-		}
-		return attempt, "", "", fmt.Errorf("lock Exam Attempt for renewal: %w", err)
-	}
-
-	if attempt.CandidateID != input.CandidateUserID.String() {
-		return attempt, "", "", store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
-	}
-
-	examID, examErr := model.ParseExamID(attempt.ExamID)
-	sittingID, sittingErr := model.ParseExamSittingID(attempt.SittingID)
-	if examErr != nil || sittingErr != nil {
-		return attempt, "", "", invalidPersistedState("exam_attempt", "ownership", errors.Join(examErr, sittingErr))
-	}
-
-	return attempt, examID, sittingID, nil
-}
-
-// lockParticipationRenewalCredential locks the participation with its session
-// and desktop registration and checks the credential, generation and states.
-func lockParticipationRenewalCredential(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	input *store.ExamAttemptParticipationRenewal,
-	attemptState string,
-) (attemptParticipationRenewalRow, error) {
-	var row attemptParticipationRenewalRow
-	if err := tx.Get(ctx, &row, `SELECT p.state, p.session_id, se.desktop_registration_id,
-			se.dpop_key_thumbprint, p.generation, p.renewal_sequence, p.continuity_credential_hash,
-			p.started_at, p.updated_at, p.lease_expires_at, p.ended_at, p.end_reason,
-			se.idle_expires_at AS session_idle_expires_at, se.expires_at AS session_expires_at
-		FROM exam_attempt_participations p
-		JOIN sessions se ON se.id = p.session_id
-		JOIN desktop_registrations dr ON dr.id = se.desktop_registration_id
-			AND dr.user_id = se.user_id
-		WHERE p.id = ?
-			AND p.exam_attempt_id = ?
-			AND se.user_id = ?
-			AND se.archived_at IS NULL
-			AND se.revoked_at IS NULL
-			AND dr.revoked_at IS NULL
-		FOR UPDATE OF p, se, dr`, input.ParticipationID.String(), input.AttemptID.String(), input.CandidateUserID.String()); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return row, store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
-		}
-		return row, fmt.Errorf("lock Attempt Participation renewal: %w", err)
-	}
-
-	if row.SessionID != input.SessionID.String() ||
-		row.RegistrationID != input.DesktopRegistrationID.String() ||
-		row.KeyThumbprint != input.DPoPKeyThumbprint {
-		return row, store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
-	}
-
-	if input.Generation != row.Generation {
-		return row, store.NewErrConflict("attempt_participation", "attempt_participation_generation", nil)
-	}
-	if subtle.ConstantTimeCompare([]byte(row.CredentialHash), []byte(input.ContinuityCredentialHash)) != 1 {
-		return row, store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
-	}
-	if row.State != string(model.AttemptParticipationActive) {
-		return row, store.NewErrConflict("attempt_participation", "attempt_participation_expired", nil)
-	}
-	if attemptState != string(model.ExamAttemptActive) {
-		return row, store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
-	}
-
-	return row, nil
-}
-
-// lockParticipationRenewalConnection locks the renewing connection and
-// requires it to be open on the input session.
-func lockParticipationRenewalConnection(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamAttemptParticipationRenewal) error {
-	var connection struct {
-		SessionID string `db:"session_id"`
-		State     string `db:"state"`
-	}
-	if err := tx.Get(ctx, &connection, `SELECT session_id, state
-		FROM exam_attempt_connections
-		WHERE id = ?
-			AND exam_attempt_id = ?
-			AND participation_id = ?
-		FOR UPDATE`, input.ConnectionID.String(), input.AttemptID.String(), input.ParticipationID.String()); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
-		}
-		return fmt.Errorf("lock Attempt Connection renewal: %w", err)
-	}
-
-	if connection.SessionID != input.SessionID.String() || connection.State != string(model.AttemptConnectionOpen) {
-		return store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
-	}
-
-	return nil
 }
 
 // checkParticipationRenewalTime reads the decision time into row and checks
@@ -392,7 +265,7 @@ const participationExpiryDueSelect = `SELECT a.exam_id, a.exam_sitting_id, s.cla
 // ResolveParticipationExpiry returns the active generation only when its lease
 // has expired by the database clock, so a late renewal can begin audit before
 // ExpireParticipation. It never performs the transition.
-func (s *SQLExamAttemptStore) ResolveParticipationExpiry(
+func (s *SQLExamAttemptParticipationStore) ResolveParticipationExpiry(
 	ctx context.Context,
 	attemptID model.ExamAttemptID,
 	participationID model.AttemptParticipationID,
@@ -430,18 +303,18 @@ func (s *SQLExamAttemptStore) ResolveParticipationExpiry(
 // generations whose lease has expired by the database clock, oldest expiry
 // first: expiry at or before PostgreSQL's current time, ordered by
 // (LeaseExpiresAt, ParticipationID).
-func (s *SQLExamAttemptStore) ListExpiredParticipations(ctx context.Context, limit int) ([]store.ExamAttemptParticipationExpiryDue, error) {
+func (s *SQLExamAttemptParticipationStore) ListExpiredParticipations(ctx context.Context, limit int) ([]store.ExamAttemptParticipationExpiryDue, error) {
 	if limit < 1 || limit > 200 {
 		return nil, store.NewErrInvalidInput("attempt_participation", "expiry_limit", limit)
 	}
 
-	var rows []participationExpiryDueRow
-	if err := s.GetMaster().Select(ctx, &rows, participationExpiryDueSelect+`
+	rows, readErr := list[participationExpiryDueRow](ctx, s.GetMaster(), "exam_attempt_participation", "", participationExpiryDueSelect+`
 		WHERE p.state = 'active'
 			AND p.lease_expires_at <= statement_timestamp()
 		ORDER BY p.lease_expires_at, p.id
-		LIMIT ?`, limit); err != nil {
-		return nil, fmt.Errorf("list expired Attempt Participations: %w", err)
+		LIMIT ?`, limit)
+	if readErr != nil {
+		return nil, fmt.Errorf("list expired Attempt Participations: %w", readErr)
 	}
 
 	result := make([]store.ExamAttemptParticipationExpiryDue, 0, len(rows))
@@ -524,7 +397,7 @@ type participationExpiryLockRow struct {
 // one transaction; a later call returns the retained outcome. Late renewal and
 // the recurring scan share it. A generation renewed before the lock conflicts
 // as attempt_participation_not_expired.
-func (s *SQLExamAttemptStore) ExpireParticipation(
+func (s *SQLExamAttemptParticipationStore) ExpireParticipation(
 	ctx context.Context,
 	input *store.ExamAttemptParticipationExpiry,
 ) (*store.ExamAttemptParticipationExpiryResult, error) {
@@ -605,7 +478,7 @@ func finishParticipationExpiry(
 	if err != nil {
 		return nil, err
 	}
-	if err = completeParticipationExpiryAudit(ctx, tx, result, input.AuditEventID, input.AuditAt); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, participationExpiryAudit(result)); err != nil {
 		return nil, err
 	}
 
@@ -759,16 +632,14 @@ func lockParticipationExpiry(
 	participationID model.AttemptParticipationID,
 ) (participationExpiryLockRow, error) {
 	var row participationExpiryLockRow
-	err := tx.Get(ctx, &row, `SELECT a.exam_id, a.exam_sitting_id, s.class_id, a.candidate_user_id,
+	err := tx.Get(ctx, &row, `SELECT `+attemptSittingIdentityColumns+`,
 			a.id AS attempt_id, p.id AS participation_id, p.generation, p.lease_expires_at,
 			a.state AS attempt_state, a.admission_revision_id, a.created_at AS attempt_created_at,
 			a.updated_at AS attempt_updated_at, a.submitted_at, a.revision AS attempt_revision,
 			p.state AS participation_state, p.session_id, p.renewal_sequence,
 			p.continuity_credential_hash, p.started_at, p.updated_at AS participation_updated_at,
 			p.ended_at, p.end_reason
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id
-			AND s.exam_id = a.exam_id
+		`+attemptSittingFrom+`
 		JOIN exam_attempt_participations p ON p.exam_attempt_id = a.id
 		WHERE a.id = ?
 			AND p.id = ?
@@ -1103,14 +974,8 @@ func loadExpiredAttemptConnection(
 		domainConnection.CloseReason == model.AttemptConnectionCloseLeaseExpired, nil
 }
 
-func completeParticipationExpiryAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	result *store.ExamAttemptParticipationExpiryResult,
-	auditID model.AuditEventID,
-	auditAt time.Time,
-) error {
-	data, err := model.EncodeAuditData(map[string]any{
+func participationExpiryAudit(result *store.ExamAttemptParticipationExpiryResult) commandAudit {
+	return commandAudit{result: map[string]any{
 		"exam_id":               result.ExamID.String(),
 		"exam_sitting_id":       result.SittingID.String(),
 		"exam_attempt_id":       result.Attempt.ID.String(),
@@ -1120,13 +985,5 @@ func completeParticipationExpiryAudit(
 		"integrity_flag_id":     result.Flag.ID.String(),
 		"suspension_id":         result.Suspension.ID.String(),
 		"replayed":              result.Replayed,
-	})
-	if err != nil {
-		return err
-	}
-	if _, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", data, auditAt); err != nil {
-		return fmt.Errorf("complete Attempt Participation expiry audit: %w", err)
-	}
-
-	return nil
+	}, operation: "Attempt Participation expiry"}
 }

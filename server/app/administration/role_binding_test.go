@@ -136,7 +136,7 @@ func TestRoleBindingCreateCommitsBeforeInvalidation(t *testing.T) {
 	fixture := grantedAccess(t, &events, institutionGrant(caller.UserID, model.ActionRoleBindingManage, model.ActionClassView))
 	mail, rendered := newMail(t)
 	publisher := publisherIn(&events)
-	service := &Service{roleBindings: &roleBindingStoreFake{events: &events, createResult: created}, roles: &roleBindingRoleStoreFake{events: &events, role: role}, users: relationshipUserStoreTestFake{}, institutions: anyInstitution(), authorizer: fixture.Authorizer, capabilities: noCapabilities(), auditor: fixture.Auditor.MutationAudit(), mail: mail, publisher: publisher, now: func() time.Time { return time.UnixMilli(500) }}
+	service := &Service{roleBindings: &roleBindingStoreFake{events: &events, createResult: created}, roles: &roleBindingRoleStoreFake{events: &events, role: role}, users: relationshipUserStoreTestFake{}, institutions: anyInstitution(), authorizer: fixture.Authorizer, capabilities: noCapabilities(), auditor: fixture.Auditor.MutationAudit(), mail: mail, security: publisher, publisher: publisher, now: func() time.Time { return time.UnixMilli(500) }}
 	got, err := service.CreateRoleBinding(context.Background(), inv, CreateRoleBindingCommand{
 		UserID: model.UserID(userID), RoleID: created.RoleID, ScopeType: model.RoleScopeInstitution,
 		ScopeID: model.NewID(), StartAt: 100,
@@ -165,7 +165,7 @@ func TestRoleBindingCreateRejectsSystemAdminOutsideInstitution(t *testing.T) {
 	world := newClassWorld()
 	caller, inv := newCaller()
 	fixture := accessWith(t, &events, world.options(institutionGrant(caller.UserID, model.ActionRoleBindingManage)))
-	service := &Service{roleBindings: &roleBindingStoreFake{events: &events}, roles: &roleBindingRoleStoreFake{events: &events, role: &model.Role{ID: model.RoleID(roleID), Name: model.SystemAdministratorRoleName}}, users: relationshipUserStoreTestFake{}, institutions: anyInstitution(), authorizer: fixture.Authorizer, capabilities: noCapabilities(), auditor: fixture.Auditor.MutationAudit(), publisher: publisherIn(&events), now: time.Now}
+	service := &Service{roleBindings: &roleBindingStoreFake{events: &events}, roles: &roleBindingRoleStoreFake{events: &events, role: &model.Role{ID: model.RoleID(roleID), Name: model.SystemAdministratorRoleName}}, users: relationshipUserStoreTestFake{}, institutions: anyInstitution(), authorizer: fixture.Authorizer, capabilities: noCapabilities(), auditor: fixture.Auditor.MutationAudit(), security: publisherIn(&events), publisher: publisherIn(&events), now: time.Now}
 	_, err := service.CreateRoleBinding(context.Background(), inv, CreateRoleBindingCommand{
 		UserID: model.UserID(model.NewID()), RoleID: model.RoleID(roleID), ScopeType: model.RoleScopeClass,
 		ScopeID: world.class.ID.String(), StartAt: 100,
@@ -185,7 +185,7 @@ func TestRoleBindingRetainedCreateUsesArchivedRoleForCurrentDelegation(t *testin
 	caller, inv := newCaller()
 	fixture := grantedAccess(t, &events, institutionGrant(caller.UserID, model.ActionRoleBindingManage, model.ActionClassMembersManage))
 	publisher := publisherIn(&events)
-	service := &Service{roleBindings: persistence, roles: &roleBindingRoleStoreFake{events: &events, role: archivedRole}, users: relationshipUserStoreTestFake{}, institutions: anyInstitution(), authorizer: fixture.Authorizer, capabilities: noCapabilities(), auditor: fixture.Auditor.MutationAudit(), publisher: publisher, now: func() time.Time { return time.UnixMilli(500) }}
+	service := &Service{roleBindings: persistence, roles: &roleBindingRoleStoreFake{events: &events, role: archivedRole}, users: relationshipUserStoreTestFake{}, institutions: anyInstitution(), authorizer: fixture.Authorizer, capabilities: noCapabilities(), auditor: fixture.Auditor.MutationAudit(), security: publisher, publisher: publisher, now: func() time.Time { return time.UnixMilli(500) }}
 	result, err := service.CreateRoleBinding(context.Background(), inv,
 		CreateRoleBindingCommand{UserID: userID, RoleID: roleID, ScopeType: model.RoleScopeInstitution,
 			ScopeID: scopeID, StartAt: 100, IdempotencyKey: "row", Batch: batchitem.New(batchitem.Fields{RetainedOutcome: true})})
@@ -218,7 +218,7 @@ func TestRoleBindingEndFailurePublishesNoInvalidation(t *testing.T) {
 		events: &events, binding: binding,
 		endErr: store.NewErrConflict("role_binding", "role_bindings_last_system_admin", errors.New("last")),
 	}
-	service := &Service{roleBindings: persistence, roles: &roleBindingRoleStoreFake{events: &events}, users: relationshipUserStoreTestFake{}, institutions: anyInstitution(), authorizer: fixture.Authorizer, capabilities: deploymentCapabilities(providers, false), auditor: fixture.Auditor.MutationAudit(), mail: mail, publisher: publisherIn(&events), now: time.Now}
+	service := &Service{roleBindings: persistence, roles: &roleBindingRoleStoreFake{events: &events}, users: relationshipUserStoreTestFake{}, institutions: anyInstitution(), authorizer: fixture.Authorizer, capabilities: deploymentCapabilities(providers, false), auditor: fixture.Auditor.MutationAudit(), mail: mail, security: publisherIn(&events), publisher: publisherIn(&events), now: time.Now}
 	_, err := service.EndRoleBinding(context.Background(), inv, EndRoleBindingCommand{ID: binding.ID})
 	require.True(t, apperror.Is(err, "role_binding.last_system_admin"), "error = %v", err)
 	_, available := persistence.endInput.Capabilities.Providers["campus"]
@@ -245,7 +245,7 @@ func TestRoleBindingListByUserAuthorizesThenReads(t *testing.T) {
 	institutions := anyInstitution()
 	caller, inv := newCaller()
 	fixture := grantedAccess(t, &events, institutionGrant(caller.UserID, model.ActionRoleBindingView))
-	service := &Service{roleBindings: &roleBindingStoreFake{events: &events, list: []*model.RoleBinding{{ID: model.NewRoleBindingID(), UserID: model.UserID(userID)}}}, roles: &roleBindingRoleStoreFake{events: &events}, users: relationshipUserStoreTestFake{}, institutions: institutions, authorizer: fixture.Authorizer, capabilities: noCapabilities(), auditor: fixture.Auditor.MutationAudit(), publisher: publisherIn(&events), now: time.Now}
+	service := &Service{roleBindings: &roleBindingStoreFake{events: &events, list: []*model.RoleBinding{{ID: model.NewRoleBindingID(), UserID: model.UserID(userID)}}}, roles: &roleBindingRoleStoreFake{events: &events}, users: relationshipUserStoreTestFake{}, institutions: institutions, authorizer: fixture.Authorizer, capabilities: noCapabilities(), auditor: fixture.Auditor.MutationAudit(), security: publisherIn(&events), publisher: publisherIn(&events), now: time.Now}
 	got, err := service.ListRoleBindings(context.Background(), inv, ListRoleBindingsQuery{UserID: model.UserID(userID)})
 	require.NoError(t, err, "list")
 	require.Len(t, got.Items, 1, "list")
@@ -265,7 +265,7 @@ func TestRoleBindingListByUserPassesAcademicScopeToPersistence(t *testing.T) {
 	persistence := &roleBindingStoreFake{events: &events}
 	caller, inv := newCaller()
 	fixture := grantedAccess(t, &events, unitGrant(caller.UserID, model.AcademicUnitID(rootID), model.ActionRoleBindingView))
-	service := &Service{roleBindings: persistence, roles: &roleBindingRoleStoreFake{events: &events}, users: relationshipUserStoreTestFake{}, institutions: anyInstitution(), authorizer: fixture.Authorizer, capabilities: noCapabilities(), auditor: fixture.Auditor.MutationAudit(), publisher: publisherIn(&events), now: time.Now}
+	service := &Service{roleBindings: persistence, roles: &roleBindingRoleStoreFake{events: &events}, users: relationshipUserStoreTestFake{}, institutions: anyInstitution(), authorizer: fixture.Authorizer, capabilities: noCapabilities(), auditor: fixture.Auditor.MutationAudit(), security: publisherIn(&events), publisher: publisherIn(&events), now: time.Now}
 	_, err := service.ListRoleBindings(context.Background(), inv, ListRoleBindingsQuery{UserID: model.NewUserID()})
 	require.NoError(t, err)
 	require.Equal(t, []model.AcademicUnitID{model.AcademicUnitID(rootID)}, persistence.visibility.AcademicUnitRootIDs)

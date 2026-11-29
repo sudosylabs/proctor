@@ -83,7 +83,8 @@ func (s *Service) UpdateInstitution(
 	}
 
 	candidate.PrepareUpdate(s.now())
-	if err := candidate.Validate(); err != nil {
+	input := &store.InstitutionUpdate{Institution: &candidate}
+	if err := input.Validate(); err != nil {
 		return nil, apperror.DomainInvalid("institution.invalid", err)
 	}
 
@@ -100,11 +101,8 @@ func (s *Service) UpdateInstitution(
 			At:         s.now(),
 		},
 		func(ctx context.Context, reference access.MutationReference) (*model.Institution, error) {
-			return s.institutions.Update(ctx, &store.InstitutionUpdate{
-				Institution:  &candidate,
-				AuditEventID: reference.ID,
-				AuditAt:      reference.MutationAt,
-			})
+			input.AuditEventID, input.AuditAt = reference.ID, reference.MutationAt
+			return s.institutions.Update(ctx, input)
 		},
 		access.InstitutionStoreErrors.Translate,
 	)

@@ -132,10 +132,10 @@ func newOnboardingFixture(t *testing.T) *onboardingFixture {
 	catalog := onboardingCatalog{fixture: fixture}
 	clock := time.Now
 	academicService, err := academic.New(academic.Dependencies{Store: catalog, Authorizer: fixture.access.Authorizer,
-		Auditor: fixture.access.Auditor, Mail: composer, Publisher: fixture.publisher, Now: clock, NewID: model.NewID})
+		Auditor: fixture.access.Auditor, Mail: composer, Authorization: fixture.publisher, Publisher: fixture.publisher, Now: clock, NewID: model.NewID})
 	require.NoError(t, err)
 	fixture.administration, err = administration.New(administration.Dependencies{Store: catalog, Authorizer: fixture.access.Authorizer,
-		Auditor: fixture.access.Auditor, Capabilities: &identity.DeploymentCapabilities{}, Mail: composer, Publisher: fixture.publisher,
+		Auditor: fixture.access.Auditor, Capabilities: &identity.DeploymentCapabilities{}, Mail: composer, Security: fixture.publisher, Publisher: fixture.publisher,
 		CanonicalOrigin: identityPublicURL, PasswordMinimumLength: 8, RecentAuthenticationTTL: 15 * time.Minute, Now: clock})
 	require.NoError(t, err)
 	directory, err := user.New(user.Dependencies{Store: catalog, Authorizer: fixture.access.Authorizer,
@@ -145,7 +145,7 @@ func newOnboardingFixture(t *testing.T) *onboardingFixture {
 	fixture.service, _, err = onboarding.New(onboarding.Dependencies{
 		Store: catalog, Content: fixture.files, Authorizer: fixture.access.Authorizer, Auditor: fixture.access.Auditor,
 		Mail: composer, Hasher: hasher, Attempts: attempts, Identity: identities.service, Academic: academicService,
-		Administration: fixture.administration, Users: directory, Publisher: fixture.publisher, Wake: func() {},
+		Administration: fixture.administration, Users: directory, Authorization: fixture.publisher, Publisher: fixture.publisher, Wake: func() {},
 		NodeID: "node-a", PublicURL: identityPublicURL,
 		AccountRecovery: identity.AccountRecoveryPolicy{EmailVerificationTTL: 24 * time.Hour,
 			RateLimit: identity.LoginRateLimitPolicy{Window: time.Minute, MaximumAttempts: 1000, MaximumSourceAttempts: 1000}},
@@ -678,17 +678,13 @@ func (s *onboardingInvitations) FindCommandOutcome(context.Context, *store.Comma
 	return nil, store.NewErrNotFound("command_outcome", "")
 }
 
-func (s *onboardingInvitations) IssueStudentClass(_ context.Context, input *store.StudentClassInvitationIssue) (*model.Invitation, error) {
+func (s *onboardingInvitations) IssueStudentClass(_ context.Context, input *store.StudentClassInvitationIssue, command *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.studentIssues = append(s.studentIssues, input)
-	return input.Invitation, nil
-}
-
-func (s *onboardingInvitations) IssueStudentClassIdempotently(_ context.Context, input *store.StudentClassInvitationIssue, command *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.studentIssues = append(s.studentIssues, input)
+	if command == nil {
+		return &store.InvitationCommandResult{Invitation: input.Invitation}, nil
+	}
 	s.studentIssueCommands = append(s.studentIssueCommands, command)
 	switch {
 	case s.conflictEmails[input.Invitation.TargetEmail]:
@@ -700,34 +696,34 @@ func (s *onboardingInvitations) IssueStudentClassIdempotently(_ context.Context,
 	}
 }
 
-func (s *onboardingInvitations) IssueTeacherAcademicUnit(_ context.Context, input *store.TeacherAcademicUnitInvitationIssue) (*model.Invitation, error) {
+func (s *onboardingInvitations) IssueTeacherAcademicUnit(_ context.Context, input *store.TeacherAcademicUnitInvitationIssue, _ *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.teacherIssues = append(s.teacherIssues, input)
-	return input.Invitation, nil
+	return &store.InvitationCommandResult{Invitation: input.Invitation}, nil
 }
 
-func (s *onboardingInvitations) IssueScopedRole(_ context.Context, input *store.ScopedRoleInvitationIssue) (*model.Invitation, error) {
+func (s *onboardingInvitations) IssueScopedRole(_ context.Context, input *store.ScopedRoleInvitationIssue, _ *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.scopedRoleIssues = append(s.scopedRoleIssues, input)
-	return input.Invitation, nil
+	return &store.InvitationCommandResult{Invitation: input.Invitation}, nil
 }
 
-func (s *onboardingInvitations) Resend(_ context.Context, input *store.InvitationResend) (*store.InvitationAdministrationRecord, error) {
+func (s *onboardingInvitations) Resend(_ context.Context, input *store.InvitationResend, _ *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.resends = append(s.resends, input)
-	return onboardingInvitationRecord(s.byID[input.ID]), nil
+	return &store.InvitationAdministrationCommandResult{Record: onboardingInvitationRecord(s.byID[input.ID])}, nil
 }
 
-func (s *onboardingInvitations) Revoke(_ context.Context, input *store.InvitationRevocation) (*store.InvitationAdministrationRecord, error) {
+func (s *onboardingInvitations) Revoke(_ context.Context, input *store.InvitationRevocation, _ *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.revocations = append(s.revocations, input)
 	revoked := *s.byID[input.ID]
 	revoked.State = model.InvitationRevoked
-	return onboardingInvitationRecord(&revoked), nil
+	return &store.InvitationAdministrationCommandResult{Record: onboardingInvitationRecord(&revoked)}, nil
 }
 
 func (s *onboardingInvitations) Replace(_ context.Context, input *store.InvitationReplacement) (*store.InvitationAdministrationRecord, error) {
@@ -1033,7 +1029,7 @@ func (s *onboardingClassMembers) End(_ context.Context, input *store.ClassMember
 // onboardingSittings finds no Sitting board for any Class.
 type onboardingSittings struct{ store.ExamSittingStore }
 
-func (onboardingSittings) ListInvalidationTargetsByClass(context.Context, model.ClassID, model.ExamSittingID, int) ([]store.ExamSittingInvalidationTarget, error) {
+func (onboardingSittings) ListInvalidationTargets(context.Context, store.InvalidationScope) ([]store.ExamSittingInvalidationTarget, error) {
 	return nil, nil
 }
 

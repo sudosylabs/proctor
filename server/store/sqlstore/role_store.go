@@ -88,8 +88,11 @@ func (s SQLRoleStore) Save(ctx context.Context, input *store.RoleCreation) (*mod
 	}
 
 	candidate.PrepareCreate(model.NewRoleID(), at)
-	if err := candidate.Validate(); err != nil {
+	if err := candidate.ValidateLifecycle(); err != nil {
 		return nil, store.NewErrInvalidInput("role", "value", nil).Wrap(err)
+	}
+	if err := input.Validate(); err != nil {
+		return nil, err
 	}
 
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "audited role creation", func(
@@ -151,9 +154,9 @@ func (s SQLRoleStore) GetByName(ctx context.Context, name string) (*model.Role, 
 }
 
 func (s SQLRoleStore) get(ctx context.Context, query sq.SelectBuilder, key string) (*model.Role, error) {
-	var row roleRow
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("role", key, err)
+	row, readErr := getOneBuilder[roleRow](ctx, s.GetMaster(), "role", key, query)
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }
@@ -186,8 +189,8 @@ func (s SQLRoleStore) selectRoles(
 	query sq.SelectBuilder,
 	operation string,
 ) ([]*model.Role, error) {
-	rows := []roleRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
+	rows, err := listBuilder[roleRow](ctx, s.GetMaster(), "role", "", query)
+	if err != nil {
 		return nil, fmt.Errorf("%s: %w", operation, err)
 	}
 	roles := make([]*model.Role, 0, len(rows))
@@ -225,8 +228,11 @@ func (s SQLRoleStore) Update(ctx context.Context, input *store.RoleUpdate) (*mod
 	}
 
 	candidate.PrepareUpdate(at)
-	if err := candidate.Validate(); err != nil {
+	if err := candidate.ValidateLifecycle(); err != nil {
 		return nil, store.NewErrInvalidInput("role", "value", nil).Wrap(err)
+	}
+	if err := input.Validate(); err != nil {
+		return nil, err
 	}
 
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "audited role update", func(

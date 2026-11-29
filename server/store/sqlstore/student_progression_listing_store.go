@@ -56,21 +56,16 @@ func (s SQLInvitationStore) ListStudentProgressions(
 		return nil, err
 	}
 
+	order := keysetOrder{first: "oi.created_at", second: "oi.id", descending: true}
+	var cursor *keysetCursor
 	if options.BeforeID.IsValid() {
-		before := model.TimeUTC(options.BeforeCreatedAt)
-		conditions += " AND (oi.created_at < ? OR (oi.created_at = ? AND oi.id < ?))"
-		args = append(args, before, before, options.BeforeID.String())
+		cursor = &keysetCursor{model.TimeUTC(options.BeforeCreatedAt), options.BeforeID.String()}
 	}
-
-	args = append(args, options.Limit)
-	rows := []studentProgressionSummaryRow{}
-	if err = s.GetMaster().Select(
-		ctx,
-		&rows,
+	query, args := order.appendPage(
 		`SELECT `+studentProgressionColumns+`, sc.display_name AS source_class_name, dc.display_name AS destination_class_name`+
-			studentProgressionListFrom+` WHERE `+conditions+` ORDER BY oi.created_at DESC, oi.id DESC LIMIT ?`,
-		args...,
-	); err != nil {
+			studentProgressionListFrom+` WHERE `+conditions, args, cursor, options.Limit)
+	rows, err := list[studentProgressionSummaryRow](ctx, s.GetMaster(), "student_progression", "", query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list student progressions: %w", err)
 	}
 
@@ -125,10 +120,6 @@ func studentProgressionListConditions(options store.StudentProgressionListOption
 	visibility := options.Visibility
 	states := make([]string, 0, len(options.States))
 	for _, state := range options.States {
-		if !state.IsValid() {
-			return "", nil, store.NewErrInvalidInput("student_progression", "list_options", nil)
-		}
-
 		states = append(states, string(state))
 	}
 

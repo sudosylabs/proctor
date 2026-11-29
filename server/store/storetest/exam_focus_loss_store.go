@@ -25,7 +25,7 @@ func testExamAttemptFocusLoss(t *testing.T, ctx context.Context, ss store.Store,
 	connected *store.ExamAttemptConnectResult, credentialHash string, probes ...ExamAttemptSQLProbe,
 ) *store.ExamAttemptFocusLossSignal {
 	t.Helper()
-	access := store.ExamAttemptFocusLossAccess{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
+	access := store.CandidateAttemptProof{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
 		Generation: connected.Participation.Generation, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
 		ConnectionID: connected.Connection.ID, ContinuityCredentialHash: credentialHash}
 	target, err := ss.ExamFocusLoss().ResolveFocusLossTarget(ctx, access)
@@ -146,7 +146,7 @@ func testExamAttemptFocusLossPolicies(t *testing.T, ctx context.Context, ss stor
 			Window: 10 * time.Second, Outcome: model.IntegrityOutcomeFlagAndSuspend}
 		fixture := newExamAttemptFixtureWithFocusLoss(t, ctx, ss, &policy)
 		connected, access := connectFocusLossFixture(t, ctx, ss, fixture, "focus-disabled")
-		presentation, err := ss.ExamAttempt().GetCandidatePresentation(ctx, store.CandidateAttemptAccess{AttemptID: connected.Attempt.ID,
+		presentation, err := ss.ExamAttemptView().GetCandidatePresentation(ctx, store.CandidateAttemptProof{AttemptID: connected.Attempt.ID,
 			CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
 			DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint,
 			ConnectionID:             connected.Connection.ID,
@@ -197,7 +197,7 @@ func testExamAttemptFocusLossPolicies(t *testing.T, ctx context.Context, ss stor
 		fixture := newExamAttemptFixtureWithOptions(t, ctx, ss, &policy, nil, model.ExamCapacityPolicy{}, false,
 			func(native *model.NativeSecurityPolicy) { native.ScreenRecording.Enabled = true })
 		_, access := connectFocusLossFixture(t, ctx, ss, fixture, "focus-recording")
-		candidate := store.CandidateAttemptAccess{
+		candidate := store.CandidateAttemptProof{
 			AttemptID: access.AttemptID, ConnectionID: access.ConnectionID, ContinuityCredentialHash: access.ContinuityCredentialHash,
 			CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
 			DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint,
@@ -206,7 +206,7 @@ func testExamAttemptFocusLossPolicies(t *testing.T, ctx context.Context, ss stor
 		first := recordFocusLoss(t, ctx, ss, fixture, access, 1, 900, "")
 		require.True(t, first.FlagCreated)
 		require.True(t, first.ScreenClipRequested, "the new Focus Loss Flag asks for its clip")
-		pending, err := ss.ExamAttempt().ListPendingScreenClips(ctx, candidate)
+		pending, err := ss.ExamAttemptScreenClip().ListPendingScreenClips(ctx, candidate)
 		require.NoError(t, err)
 		require.Len(t, pending, 1)
 		require.Equal(t, model.ScreenClipSourceIncident, pending[0].Source)
@@ -216,7 +216,7 @@ func testExamAttemptFocusLossPolicies(t *testing.T, ctx context.Context, ss stor
 		again := recordFocusLoss(t, ctx, ss, fixture, access, 2, 900, "")
 		require.False(t, again.FlagCreated)
 		require.False(t, again.ScreenClipRequested, "more evidence on the same Flag asks for nothing new")
-		pending, err = ss.ExamAttempt().ListPendingScreenClips(ctx, candidate)
+		pending, err = ss.ExamAttemptScreenClip().ListPendingScreenClips(ctx, candidate)
 		require.NoError(t, err)
 		require.Len(t, pending, 1)
 	})
@@ -323,7 +323,7 @@ func testExamAttemptFocusLossPolicies(t *testing.T, ctx context.Context, ss stor
 			SuspensionID: crossed.Suspension.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: crossed.Attempt.Revision,
 			PrivateReason: "reviewed the focus policy episode",
 			AuditEventID:  saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
-		reallowed, err := ss.ExamAttempt().ReallowAttempt(ctx, reallow,
+		reallowed, err := ss.ExamAttemptSupervision().ReallowAttempt(ctx, reallow,
 			examCommand(fixture.manager.ID, store.ExamAttemptReallowOperation, "focus-reallow", "focus-reallow"))
 		require.NoError(t, err)
 		require.True(t, reallowed.ConsistentWith(fixture.examID, fixture.sitting.ID, fixture.class.ID, connected.Attempt.ID, crossed.Attempt.Revision, crossed.Suspension.ID, fixture.manager.ID),
@@ -363,7 +363,7 @@ func testExamAttemptFocusLossPolicies(t *testing.T, ctx context.Context, ss stor
 		accepted := recordFocusLoss(t, ctx, ss, fixture, access, 1, 500, "")
 		require.True(t, accepted.Qualified)
 		require.Equal(t, 1, accepted.WindowIncidentCount)
-		closed, err := ss.ExamAttempt().CloseConnection(ctx, &store.ExamAttemptConnectionClose{ConnectionID: connected.Connection.ID,
+		closed, err := ss.ExamAttemptParticipation().CloseConnection(ctx, &store.ExamAttemptConnectionClose{ConnectionID: connected.Connection.ID,
 			CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID, Reason: model.AttemptConnectionCloseTransport,
 			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()})
 		require.NoError(t, err)
@@ -406,7 +406,7 @@ func testExamAttemptFocusLossPolicies(t *testing.T, ctx context.Context, ss stor
 		connected, access := connectFocusLossFixture(t, ctx, ss, fixture, "focus-connection-loss")
 		recordFocusLoss(t, ctx, ss, fixture, access, 1, 500, "")
 		probe.SetParticipationLeaseExpired(t, ctx, connected.Participation.ID)
-		expired, err := ss.ExamAttempt().ExpireParticipation(ctx, &store.ExamAttemptParticipationExpiry{AttemptID: connected.Attempt.ID,
+		expired, err := ss.ExamAttemptParticipation().ExpireParticipation(ctx, &store.ExamAttemptParticipationExpiry{AttemptID: connected.Attempt.ID,
 			ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation,
 			EvidenceID: model.NewIntegrityEvidenceID(), FlagID: model.NewIntegrityFlagID(), SuspensionID: model.NewAttemptSuspensionID(),
 			AuditEventID: saveExamAttemptSystemAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()})
@@ -415,7 +415,7 @@ func testExamAttemptFocusLossPolicies(t *testing.T, ctx context.Context, ss stor
 			SuspensionID: expired.Suspension.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: expired.Attempt.Revision,
 			PrivateReason: "connectivity was restored",
 			AuditEventID:  saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
-		reallowed, err := ss.ExamAttempt().ReallowAttempt(ctx, reallow,
+		reallowed, err := ss.ExamAttemptSupervision().ReallowAttempt(ctx, reallow,
 			examCommand(fixture.manager.ID, store.ExamAttemptReallowOperation, "connection-loss-reallow-focus", "connection-loss-reallow-focus"))
 		require.NoError(t, err)
 		require.False(t, reallowed.FocusLossWindowReset)
@@ -493,7 +493,7 @@ func testExamAttemptFocusLossPolicies(t *testing.T, ctx context.Context, ss stor
 	}
 }
 
-func connectFocusLossFixture(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture, key string) (*store.ExamAttemptConnectResult, store.ExamAttemptFocusLossAccess) {
+func connectFocusLossFixture(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture, key string) (*store.ExamAttemptConnectResult, store.CandidateAttemptProof) {
 	t.Helper()
 	credentialHash := model.HashToken(model.NewCredentialToken())
 	input := &store.ExamAttemptConnect{SittingID: fixture.sitting.ID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
@@ -502,16 +502,16 @@ func connectFocusLossFixture(t *testing.T, ctx context.Context, ss store.Store, 
 		ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: credentialHash,
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 	prepareExamAttemptConnect(t, ctx, ss, input)
-	connected, err := ss.ExamAttempt().Connect(ctx, input, examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, key, key))
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input, examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, key, key))
 	require.NoError(t, err)
 	require.True(t, connected.ConsistentWith(fixture.class.ID, fixture.candidate.ID, fixture.session.ID, fixture.sitting.ID), "Connect returned a result inconsistent with its request")
-	return connected, store.ExamAttemptFocusLossAccess{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
+	return connected, store.CandidateAttemptProof{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
 		Generation: connected.Participation.Generation, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
 		ConnectionID: connected.Connection.ID, ContinuityCredentialHash: credentialHash}
 }
 
 func recordFocusLoss(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture,
-	access store.ExamAttemptFocusLossAccess, sequence, duration int64, source model.FocusLossSource,
+	access store.CandidateAttemptProof, sequence, duration int64, source model.FocusLossSource,
 ) *store.ExamAttemptFocusLossResult {
 	t.Helper()
 	target, err := ss.ExamFocusLoss().ResolveFocusLossTarget(ctx, access)
@@ -528,7 +528,7 @@ func recordFocusLoss(t *testing.T, ctx context.Context, ss store.Store, fixture 
 // focus loss outcome that the application does not re-check: each record the
 // outcome carries is valid, belongs to the reporting attempt, participation,
 // generation and connection, and a suspension links the outcome's flag.
-func requireFocusLossEnforcementLinks(t *testing.T, result *store.ExamAttemptFocusLossResult, access store.ExamAttemptFocusLossAccess) {
+func requireFocusLossEnforcementLinks(t *testing.T, result *store.ExamAttemptFocusLossResult, access store.CandidateAttemptProof) {
 	t.Helper()
 	if result.Overflow != nil {
 		require.NoError(t, result.Overflow.Validate())
@@ -577,7 +577,7 @@ func requireFocusLossEnforcementLinks(t *testing.T, result *store.ExamAttemptFoc
 }
 
 func newFocusLossInput(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture,
-	access store.ExamAttemptFocusLossAccess, sequence, duration int64, source model.FocusLossSource,
+	access store.CandidateAttemptProof, sequence, duration int64, source model.FocusLossSource,
 ) *store.ExamAttemptFocusLossSignal {
 	t.Helper()
 	return &store.ExamAttemptFocusLossSignal{Access: access, SignalID: model.NewFocusLossSignalID(), EvidenceID: model.NewIntegrityEvidenceID(), FlagID: model.NewIntegrityFlagID(),

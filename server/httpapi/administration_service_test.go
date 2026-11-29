@@ -89,7 +89,7 @@ func newAdministrationFixture(t *testing.T, grants ...accesstest.Grant) *adminis
 		Auditor:      fixture.access.Auditor,
 		Capabilities: &identity.DeploymentCapabilities{Providers: providers, Mail: sender, Health: mail.NewHealth(true)},
 		Mail:         administrationComposer(t, sender),
-		Publisher:    fixture.publisher,
+		Security:     fixture.publisher, Publisher: fixture.publisher,
 
 		CanonicalOrigin:         "https://proctor.example.edu",
 		PasswordMinimumLength:   12,
@@ -662,12 +662,12 @@ func (administrationMailMetrics) Snapshot() mail.MetricsSnapshot { return mail.M
 func newAdministrationAcademic(t *testing.T, fixture *administrationFixture) *academic.Service {
 	t.Helper()
 	service, err := academic.New(academic.Dependencies{
-		Store:      administrationAcademicCatalog{institution: fixture.institution()},
-		Authorizer: fixture.access.Authorizer,
-		Auditor:    fixture.access.Auditor,
-		Publisher:  &realtimetest.Publisher{},
-		Now:        time.Now,
-		NewID:      model.NewID,
+		Store:         administrationAcademicCatalog{institution: fixture.institution()},
+		Authorizer:    fixture.access.Authorizer,
+		Auditor:       fixture.access.Auditor,
+		Authorization: &realtimetest.Publisher{}, Publisher: &realtimetest.Publisher{},
+		Now:   time.Now,
+		NewID: model.NewID,
 	})
 	require.NoError(t, err)
 	return service

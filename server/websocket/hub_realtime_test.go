@@ -102,7 +102,7 @@ func TestHubMetricsObserveBroadcastFanoutAndResumeOutcome(t *testing.T) {
 	require.NotContains(t, observed, `proctor_websocket_replays_total{outcome="resumed"}`, "one replay outcome")
 }
 
-func TestHubUnbindExamAttemptConnectionClearsOnlyExactBindingAndKeepsSocketOpen(t *testing.T) {
+func TestHubUnbindClearsOnlyExactBindingAndKeepsSocketOpen(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
@@ -118,24 +118,26 @@ func TestHubUnbindExamAttemptConnectionClearsOnlyExactBindingAndKeepsSocketOpen(
 		other, _ := hub.register(t.Context(), otherSocket, principal, model.RequestMetadata{}, "", 0, "")
 		require.NotNil(t, exact, "Hub did not register test connections")
 		require.NotNil(t, other, "Hub did not register test connections")
-		exactID, otherID := model.NewAttemptConnectionID(), model.NewAttemptConnectionID()
-		exactSubscription := bindRuntimeForUnbindTest(exact, exactID)
-		bindRuntimeForUnbindTest(other, otherID)
+		exactID, otherID := model.NewID(), model.NewID()
+		exactSubscription := bindRuntimeForUnbindTest(t, exact, exactID)
+		bindRuntimeForUnbindTest(t, other, otherID)
 
-		hub.UnbindExamAttemptConnection(exactID)
+		hub.Unbind("other", exactID)
+		require.NotNil(t, exact.Binding(), "different binding key")
+		hub.Unbind("example", exactID)
 
 		exact.mu.Lock()
-		exactBinding := exact.attempt
+		exactBinding := exact.binding
 		_, exactSubscribed := exact.subscriptions[exactSubscription.Key()]
 		exact.mu.Unlock()
 		other.mu.Lock()
-		otherBinding := other.attempt
+		otherBinding := other.binding
 		otherSubscribed := len(other.subscriptions) == 1
 		other.mu.Unlock()
 		require.Nil(t, exactBinding, "exact binding")
 		require.False(t, exactSubscribed, "exact binding")
 		require.NotNil(t, otherBinding, "exact binding")
-		require.Equal(t, otherID, otherBinding.connectionID, "exact binding")
+		require.Equal(t, otherID, otherBinding.id, "exact binding")
 		require.True(t, otherSubscribed, "exact binding")
 		synctest.Wait()
 		require.False(t, exactPeer.ended(), "exact generic WebSocket was closed")
@@ -143,16 +145,12 @@ func TestHubUnbindExamAttemptConnectionClearsOnlyExactBindingAndKeepsSocketOpen(
 	})
 }
 
-func bindRuntimeForUnbindTest(runtime *connectionRuntime, connectionID model.AttemptConnectionID) Subscription {
-	runtime.mu.Lock()
-	defer runtime.mu.Unlock()
-	sittingID := model.NewExamSittingID()
-	runtime.attempt = &examAttemptBinding{attemptID: model.NewExamAttemptID(), sittingID: sittingID,
-		connectionID: connectionID, participationID: model.NewAttemptParticipationID(), generation: 1}
-	subscription := Subscription{Action: model.ActionExamSittingParticipate,
-		Resource: Resource{Type: model.ResourceExamSitting, ID: sittingID.String()}}
-	runtime.subscriptions[subscription.Key()] = subscription
-	return subscription
+func bindRuntimeForUnbindTest(t *testing.T, runtime *Conn, id string) Subscription {
+	t.Helper()
+	sub := validInboundSubscription()
+	binding := &testBinding{key: "example", pins: []Subscription{sub}}
+	require.True(t, runtime.Bind(id, binding))
+	return sub
 }
 
 func TestCloseCodeForRealtimeReason(t *testing.T) {
@@ -222,14 +220,14 @@ func TestHubDeliversAScopedEventOnlyToItsScopeSubscribers(t *testing.T) {
 	require.Empty(t, deliveredEventIDs(outOfScope))
 }
 
-func TestHubDoesNotSendDesktopEventsToOtherActionSubscriptions(t *testing.T) {
+func TestHubDeliversEachScopedEventToItsActionSubscribers(t *testing.T) {
 	t.Parallel()
 	hub := newInternalTestHub(t)
 	require.NoError(t, hub.Start(t.Context()))
 	t.Cleanup(func() { require.NoError(t, hub.Close(context.Background())) })
-	examID, sittingID, attemptID := model.NewExamID(), model.NewExamSittingID(), model.NewExamAttemptID()
+	examID, sittingID := model.NewExamID(), model.NewExamSittingID()
 	sitting := model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()}
-	register := func(action model.Action, resource model.Resource) *connectionRuntime {
+	register := func(action model.Action, resource model.Resource) *Conn {
 		socket, _ := newSocketPair(t)
 		runtime, _ := hub.register(t.Context(), socket,
 			model.Principal{UserID: model.NewUserID(), SessionID: model.NewSessionID()}, model.RequestMetadata{}, "", 0, "")
@@ -242,24 +240,24 @@ func TestHubDoesNotSendDesktopEventsToOtherActionSubscriptions(t *testing.T) {
 	evidenceViewer := register(model.ActionExamSittingManage, sitting)
 	events := []struct {
 		build func() (realtime.Event, error)
-		want  *connectionRuntime
+		want  *Conn
 	}{
 		{build: func() (realtime.Event, error) {
 			return realtime.NewSittingSubmissionsChangedEvent(examID, sittingID)
 		}, want: submissionViewer},
 		{build: func() (realtime.Event, error) {
-			return realtime.NewAttemptEvidenceChangedEvent(examID, sittingID, attemptID, model.NowUTC())
+			return realtime.Event{Name: "manager_event", Resource: sitting, Action: model.ActionExamSittingManage}, nil
 		}, want: evidenceViewer},
 		{build: func() (realtime.Event, error) {
-			return realtime.NewScreenClipChangedEvent(examID, sittingID, attemptID, model.NewScreenClipID())
-		}, want: evidenceViewer},
+			return realtime.NewManagerSittingBoardChangedEvent(examID, sittingID)
+		}, want: viewer},
 	}
 	for _, test := range events {
 		event, err := test.build()
 		require.NoError(t, err)
 		event.ID = model.NewID()
 		hub.PublishLocal(t.Context(), event)
-		for _, runtime := range []*connectionRuntime{viewer, submissionViewer, evidenceViewer} {
+		for _, runtime := range []*Conn{viewer, submissionViewer, evidenceViewer} {
 			if runtime == test.want {
 				require.Contains(t, deliveredEventIDs(runtime), event.ID)
 			} else {
@@ -276,7 +274,7 @@ func TestAuthorizationInvalidationClosesTheUserAndExactUserViewWatchers(t *testi
 	t.Cleanup(func() { require.NoError(t, hub.Close(context.Background())) })
 	subjectID := model.NewUserID()
 	resource := model.Resource{Type: model.ResourceUser, ID: subjectID.String()}
-	register := func(userID model.UserID) *connectionRuntime {
+	register := func(userID model.UserID) *Conn {
 		socket, peer := newSocketPair(t)
 		peer.listen()
 		connection, _ := hub.register(t.Context(), socket, model.Principal{UserID: userID, SessionID: model.NewSessionID()},
@@ -303,7 +301,7 @@ func TestAuthorizationInvalidationClosesTheUserAndExactUserViewWatchers(t *testi
 	require.False(t, unrelated.closeStarted.Load(), "unrelated observers keep their sockets")
 }
 
-func subscribeForScopeTest(t *testing.T, runtime *connectionRuntime, action model.Action, scope model.Resource) {
+func subscribeForScopeTest(t *testing.T, runtime *Conn, action model.Action, scope model.Resource) {
 	t.Helper()
 	subscription := Subscription{Action: action, Resource: resourceFromModel(scope)}
 	require.True(t, subscription.IsValid())
@@ -312,7 +310,7 @@ func subscribeForScopeTest(t *testing.T, runtime *connectionRuntime, action mode
 	runtime.subscriptions[subscription.Key()] = subscription
 }
 
-func deliveredEventIDs(runtime *connectionRuntime) []string {
+func deliveredEventIDs(runtime *Conn) []string {
 	runtime.mu.Lock()
 	defer runtime.mu.Unlock()
 	var ids []string
@@ -322,7 +320,7 @@ func deliveredEventIDs(runtime *connectionRuntime) []string {
 	return ids
 }
 
-func TestHubAssistantEventsStayWithinTheOriginatingSession(t *testing.T) {
+func TestHubSessionEventsStayWithinTheOriginatingSession(t *testing.T) {
 	hub := newInternalTestHub(t)
 	recorder, scrape := newServedMetrics(t)
 	require.NoError(t, hub.AttachRecorder(recorder))
@@ -336,9 +334,7 @@ func TestHubAssistantEventsStayWithinTheOriginatingSession(t *testing.T) {
 		connection, _ := hub.register(t.Context(), socket, principal, model.RequestMetadata{}, "", 0, "")
 		require.NotNil(t, connection)
 	}
-	target := realtime.AssistantTarget{ExamID: model.NewExamID(), CandidateID: user, SessionID: origin.SessionID, SittingID: model.NewExamSittingID(), AttemptID: model.NewExamAttemptID(), TurnID: model.NewAssistantTurnID()}
-	event, err := realtime.NewAssistantTextDeltaEvent(target, 0, "A private hint.")
-	require.NoError(t, err)
+	event := realtime.Event{ID: model.NewID(), Name: "session_event", UserID: user, SessionID: origin.SessionID}
 	hub.PublishLocal(t.Context(), event)
 	require.Contains(t, scrape(), "proctor_websocket_broadcast_recipients_sum 1\n")
 	encoded, err := json.Marshal(eventFromRealtime(event))
@@ -363,7 +359,7 @@ func TestHubDeliversDesktopPolicyChangesOnlyToThePolicyManagers(t *testing.T) {
 		model.Principal{UserID: model.NewUserID(), SessionID: model.NewSessionID()}, model.RequestMetadata{}, "", 0, "")
 	institutionID := model.NewInstitutionID()
 	institution := model.Resource{Type: model.ResourceInstitution, ID: institutionID.String()}
-	subscribe := func(runtime *connectionRuntime, action model.Action) {
+	subscribe := func(runtime *Conn, action model.Action) {
 		t.Helper()
 		subscription := Subscription{Action: action, Resource: resourceFromModel(institution)}
 		require.True(t, subscription.IsValid(), "%s accepts the Institution", action)

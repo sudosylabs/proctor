@@ -57,7 +57,7 @@ type ExamAttemptWorkspaceWriteAccess interface {
 }
 
 // ExamAttemptWorkspaceReadAccess names who reads the live workspace: the
-// candidate's Desktop (CandidateAttemptAccess) or the owner of the attempt's
+// candidate's Desktop (CandidateAttemptProof) or the owner of the attempt's
 // execution environment (ExamAttemptWorkspaceEnvironmentAccess).
 type ExamAttemptWorkspaceReadAccess interface {
 	WorkspaceAttemptID() model.ExamAttemptID
@@ -66,17 +66,7 @@ type ExamAttemptWorkspaceReadAccess interface {
 
 // ExamAttemptWorkspaceEditorAccess is the hash-only selector for a
 // candidate's own write from Desktop.
-type ExamAttemptWorkspaceEditorAccess struct {
-	AttemptID                model.ExamAttemptID
-	ParticipationID          model.AttemptParticipationID
-	Generation               int64
-	CandidateUserID          model.UserID
-	SessionID                model.SessionID
-	DesktopRegistrationID    model.DesktopRegistrationID
-	DPoPKeyThumbprint        string
-	ConnectionID             model.AttemptConnectionID
-	ContinuityCredentialHash string
-}
+type ExamAttemptWorkspaceEditorAccess CandidateAttemptProof
 
 func (a ExamAttemptWorkspaceEditorAccess) WorkspaceAttemptID() model.ExamAttemptID {
 	return a.AttemptID
@@ -134,9 +124,22 @@ func (ExamAttemptWorkspaceEnvironmentAccess) examAttemptWorkspaceWriteAccess() {
 
 func (ExamAttemptWorkspaceEnvironmentAccess) examAttemptWorkspaceReadAccess() {}
 
-func (a CandidateAttemptAccess) WorkspaceAttemptID() model.ExamAttemptID { return a.AttemptID }
+func (p CandidateAttemptProof) WorkspaceAttemptID() model.ExamAttemptID { return p.AttemptID }
 
-func (CandidateAttemptAccess) examAttemptWorkspaceReadAccess() {}
+func (CandidateAttemptProof) examAttemptWorkspaceReadAccess() {}
+
+// ExamAttemptWorkspacePath is a canonical relative path within an attempt workspace.
+type ExamAttemptWorkspacePath string
+
+// Validate checks the canonical form of a workspace path.
+func (v ExamAttemptWorkspacePath) Validate() error {
+	value := string(v)
+	path, err := model.NormalizeAttemptWorkspacePath(value)
+	if err != nil || path != value {
+		return NewErrInvalidInput("attempt_workspace_entry", "path", nil)
+	}
+	return nil
+}
 
 // ExamAttemptWorkspaceMutationTarget is the preflight projection used to begin
 // the class-scoped audit attempt and address post-commit effects. It carries
@@ -176,6 +179,14 @@ type ExamAttemptWorkspaceReadyObject struct {
 	Content        model.AttemptWorkspaceContent
 }
 
+// Validate checks the staged object's version and content metadata.
+func (v ExamAttemptWorkspaceReadyObject) Validate() error {
+	if !v.ContentVersion.IsValid() || v.Content.Validate() != nil {
+		return NewErrInvalidInput("attempt_workspace_object", "ready", nil)
+	}
+	return nil
+}
+
 // ExamAttemptWorkspaceMutation is one entry-level change inside a batch, with
 // its own fence. Create uses EntryID and DestinationPath. Move additionally
 // requires ExpectedPath. Replace requires EntryID, ExpectedPath,
@@ -198,6 +209,54 @@ type ExamAttemptWorkspaceMutation struct {
 	ObjectID               model.AttemptWorkspaceObjectID
 }
 
+// Validate checks the mutation before staging or writing its workspace paths.
+func (v ExamAttemptWorkspaceMutation) Validate() error {
+	if !v.EntryID.IsValid() {
+		return NewErrInvalidInput("attempt_workspace", "mutation", nil)
+	}
+	if v.Recursive &&
+		(v.Operation != model.AttemptWorkspaceMutationDeleteEntry || !v.ExpectedContentVersion.IsZero()) {
+		return NewErrInvalidInput("attempt_workspace", "recursive_delete", nil)
+	}
+
+	switch v.Operation {
+	case model.AttemptWorkspaceMutationCreateFile:
+		if ExamAttemptWorkspacePath(v.DestinationPath).Validate() != nil || v.ExpectedPath != "" || !v.ExpectedContentVersion.IsZero() || !v.ObjectID.IsValid() {
+			return NewErrInvalidInput("attempt_workspace", "create_file", nil)
+		}
+
+	case model.AttemptWorkspaceMutationCreateDirectory:
+		if ExamAttemptWorkspacePath(v.DestinationPath).Validate() != nil || v.ExpectedPath != "" || !v.ExpectedContentVersion.IsZero() || !v.ObjectID.IsZero() {
+			return NewErrInvalidInput("attempt_workspace", "create_directory", nil)
+		}
+
+	case model.AttemptWorkspaceMutationReplaceFile:
+		if ExamAttemptWorkspacePath(v.ExpectedPath).Validate() != nil || v.DestinationPath != "" || !v.ExpectedContentVersion.IsValid() || !v.ObjectID.IsValid() {
+			return NewErrInvalidInput("attempt_workspace", "replace_file", nil)
+		}
+
+	case model.AttemptWorkspaceMutationMoveEntry:
+		if ExamAttemptWorkspacePath(v.ExpectedPath).Validate() != nil ||
+			ExamAttemptWorkspacePath(v.DestinationPath).Validate() != nil ||
+			v.ExpectedPath == v.DestinationPath || !v.ExpectedContentVersion.IsZero() || !v.ObjectID.IsZero() {
+			return NewErrInvalidInput("attempt_workspace", "move_entry", nil)
+		}
+
+	case model.AttemptWorkspaceMutationDeleteEntry:
+		if ExamAttemptWorkspacePath(v.ExpectedPath).Validate() != nil ||
+			v.DestinationPath != "" ||
+			!v.ObjectID.IsZero() ||
+			(!v.ExpectedContentVersion.IsZero() && !v.ExpectedContentVersion.IsValid()) {
+			return NewErrInvalidInput("attempt_workspace", "delete_entry", nil)
+		}
+
+	default:
+		return NewErrInvalidInput("attempt_workspace", "operation", nil)
+	}
+
+	return nil
+}
+
 // ExamAttemptWorkspaceBatch applies 1..AttemptWorkspaceBatchMaximumMutations
 // mutations in order, all or nothing. Each mutation sees the effects of the
 // ones before it. ExpectedWorkspaceCursor is required exactly when a mutation
@@ -209,6 +268,16 @@ type ExamAttemptWorkspaceBatch struct {
 	ExpectedWorkspaceCursor *int64
 	AuditEventID            model.AuditEventID
 	AuditAt                 time.Time
+}
+
+// Validate checks item shape independently of the write authority and batch fences.
+func (v ExamAttemptWorkspaceBatch) Validate() error {
+	for i, mutation := range v.Mutations {
+		if err := mutation.Validate(); err != nil {
+			return &ErrAttemptWorkspaceBatchItem{Index: i, Err: err}
+		}
+	}
+	return nil
 }
 
 // ExamAttemptWorkspaceBatchResult is the acknowledged state. Changes has one
@@ -369,6 +438,8 @@ type ExamAttemptWorkspaceStore interface {
 	AppendTerminalInput(context.Context, *ExamAttemptTerminalInputAppend) (*ExamAttemptEvidenceAppendResult, error)
 	List(context.Context, CandidateWorkspaceListOptions) (*CandidateAttemptWorkspacePage, error)
 	ResolveFile(context.Context, ExamAttemptWorkspaceReadAccess, model.AttemptWorkspaceEntryID) (*CandidateWorkspaceContent, error)
+	// ResolveWorkspacePath reports absence only after checking the read proof.
+	ResolveWorkspacePath(context.Context, ExamAttemptWorkspaceReadAccess, string) (*CandidateAttemptWorkspaceItem, bool, error)
 	ListJournal(context.Context, CandidateWorkspaceJournalOptions) (*CandidateWorkspaceJournalPage, error)
 	ReserveObjects(context.Context, *ExamAttemptWorkspaceObjectReservation) (*ExamAttemptWorkspaceMutationTarget, error)
 	MarkObjectsReady(context.Context, *ExamAttemptWorkspaceObjectsReady) error

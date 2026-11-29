@@ -1,0 +1,55 @@
+{
+  "additionalProperties": false,
+  "description": "Current delivery progress and budget, sent with a refused delivery so the client can recover. It is at most 32 KiB. It does not mean the server accepted any of the refused data, and progress read at different moments may differ while other uploads run. Left out when the server can't confirm you still own the delivery, or the delivery has ended. Sent with `pending_capacity`, `replay_window_exceeded`, `detail_budget_exhausted`, `sequence_limit`, `declaration_conflict`, `upload_expired` and the delivery rate-limit errors.",
+  "oneOf": [
+    {
+      "not": {
+        "required": [
+          "browser_status"
+        ]
+      },
+      "properties": {
+        "family": {
+          "const": "native"
+        }
+      }
+    },
+    {
+      "not": {
+        "required": [
+          "native_status"
+        ]
+      },
+      "properties": {
+        "family": {
+          "const": "browser"
+        }
+      }
+    }
+  ],
+  "properties": {
+    "browser_status": {
+      "$ref": "browser_source_status.json"
+    },
+    "budget": {
+      "$ref": "delivery_budget_snapshot.json"
+    },
+    "family": {
+      "description": "Which delivery the data belongs to, `native` security data or `browser` activity.",
+      "enum": [
+        "native",
+        "browser"
+      ],
+      "type": "string"
+    },
+    "native_status": {
+      "type": "object",
+      "description": "Exactly the OpenAPI component NativeSecurityStreamStatus."
+    }
+  },
+  "required": [
+    "family",
+    "budget"
+  ],
+  "type": "object"
+}

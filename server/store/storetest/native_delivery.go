@@ -27,9 +27,9 @@ func TestNativeDeliveryAppendStore(t *testing.T, ss store.Store, refill Delivery
 	fixture := newExamAttemptFixture(t, ctx, ss)
 	connect := &store.ExamAttemptConnect{SittingID: fixture.sitting.ID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID, DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, AttemptID: model.NewExamAttemptID(), WorkspaceID: model.NewExamAttemptWorkspaceID(), ParticipationID: model.NewAttemptParticipationID(), ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: model.HashToken(model.NewCredentialToken()), AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 	prepareExamAttemptConnect(t, ctx, ss, connect)
-	connected, err := ss.ExamAttempt().Connect(ctx, connect, examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "native-intake-connect", "native-intake-connect"))
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, connect, examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "native-intake-connect", "native-intake-connect"))
 	require.NoError(t, err)
-	access := store.NativeDeliveryAccess{Access: store.CandidateAttemptAccess{AttemptID: connected.Attempt.ID, ConnectionID: connected.Connection.ID, CandidateUserID: connect.CandidateUserID, SessionID: connect.SessionID, DesktopRegistrationID: connect.DesktopRegistrationID, DPoPKeyThumbprint: connect.DPoPKeyThumbprint, ContinuityCredentialHash: connect.ContinuityCredentialHash}, StreamID: connected.Security.DeliveryStreamID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation}
+	access := store.NativeDeliveryAccess{Access: store.CandidateAttemptProof{AttemptID: connected.Attempt.ID, ConnectionID: connected.Connection.ID, CandidateUserID: connect.CandidateUserID, SessionID: connect.SessionID, DesktopRegistrationID: connect.DesktopRegistrationID, DPoPKeyThumbprint: connect.DPoPKeyThumbprint, ContinuityCredentialHash: connect.ContinuityCredentialHash}, StreamID: connected.Security.DeliveryStreamID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation}
 	at := time.Now().UTC().Truncate(time.Millisecond)
 	batch := func(seq int64, records ...model.NativeRecord) model.NativeSecurityBatch {
 		return model.NativeSecurityBatch{StreamID: access.StreamID, BatchSequence: seq, ParticipationID: access.ParticipationID, Generation: access.Generation, SecuritySessionID: connected.Security.SecuritySessionID, PolicyDigest: connected.Security.Policy.Digest, ApplicationReleaseID: connected.Security.Policy.ApplicationReleaseID, MatrixID: connected.Security.Policy.MatrixID, Records: records}
@@ -100,7 +100,7 @@ func TestNativeDeliveryAppendStore(t *testing.T, ss store.Store, refill Delivery
 	foreign.Access.ContinuityCredentialHash = ""
 	_, err = ss.NativeDelivery().NativeDeliveryStatus(ctx, foreign)
 	require.Error(t, err, "live stream allowed historical header omission")
-	board, err := ss.ExamAttempt().ListSittingCandidateStatuses(ctx, store.SittingCandidateStatusListOptions{ExamID: fixture.sitting.ExamID, SittingID: fixture.sitting.ID, ExcludeCandidateUserID: fixture.manager.ID, Limit: 100})
+	board, err := ss.ExamAttemptView().ListSittingCandidateStatuses(ctx, store.SittingCandidateStatusListOptions{ExamID: fixture.sitting.ExamID, SittingID: fixture.sitting.ID, ExcludeCandidateUserID: fixture.manager.ID, Limit: 100})
 	require.NoError(t, err)
 	found := false
 	for _, candidate := range board.Items {
@@ -134,12 +134,24 @@ func TestNativeDeliveryAppendStore(t *testing.T, ss store.Store, refill Delivery
 		}
 	}
 	require.Len(t, liveConditions, 7, "the live timeline includes every native condition")
-	seal := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: store.ExamSubmissionSealAccess{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, ConnectionID: connected.Connection.ID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID, ContinuityCredentialHash: access.Access.ContinuityCredentialHash, ExpectedCurrentRevisionID: fixture.revisionID, ExpectedWorkspaceCursor: connected.Workspace.Cursor}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+	seal := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: store.ExamSubmissionSealAccess{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                connected.Attempt.ID,
+			ParticipationID:          connected.Participation.ID,
+			Generation:               connected.Participation.Generation,
+			ConnectionID:             connected.Connection.ID,
+			CandidateUserID:          fixture.candidate.ID,
+			SessionID:                fixture.session.ID,
+			ContinuityCredentialHash: access.Access.ContinuityCredentialHash,
+		},
+		ExpectedCurrentRevisionID: fixture.revisionID,
+		ExpectedWorkspaceCursor:   connected.Workspace.Cursor,
+	}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 	attachSubmissionReceipt(t, ctx, ss, fixture.candidate, seal)
 	sealed, err := ss.ExamSubmission().Seal(ctx, seal, examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "native-review-submit", "native-review-submit"))
 	require.NoError(t, err)
 	sub := sealed.Receipt.SubmissionID
-	page, err := ss.ExamIntegrityReview().ListNativeConditions(ctx, store.NativeConditionListOptions{SubmissionID: sub, Limit: 100})
+	page, err := ss.ExamIntegrityReview().ListNativeConditions(ctx, store.NativeConditionListOptions{Scope: store.EvidenceScope{SubmissionID: sub}, Limit: 100})
 	require.NoError(t, err)
 	// Start (2), the confirmed window (1), the second display (1) and the
 	// lost batch 4, which made every rule unknown (3).
@@ -163,7 +175,7 @@ func TestNativeDeliveryAppendStore(t *testing.T, ss store.Store, refill Delivery
 	for _, transition := range positions[5] {
 		require.Equal(t, model.NativeUnknownGap, transition.To.UnknownCause)
 	}
-	flags, err := ss.ExamIntegrityReview().ListFlags(ctx, store.ExamIntegrityFlagListOptions{SubmissionID: sub, Limit: 200})
+	flags, err := ss.ExamIntegrityReview().ListFlags(ctx, store.ExamIntegrityFlagListOptions{Scope: store.EvidenceScope{SubmissionID: sub}, Limit: 200})
 	require.NoError(t, err)
 	require.Len(t, flags.Items, 1, "the enforce occurrence raised one native Flag")
 	require.Equal(t, model.IntegrityPolicyKind("native.display"), flags.Items[0].Flag.Kind)
@@ -225,7 +237,7 @@ func TestNativeMaximumRecordStore(t *testing.T, ss store.Store) {
 	accepted, err := ss.SecurityPreflight().ReportSecurityPreflight(ctx, &store.SecurityPreflightReport{Access: access, PreflightID: prepare.PreflightID, Report: report, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}, examCommand(input.CandidateUserID, store.SecurityPreflightReportOperation, "maximum-report", "maximum-report"))
 	require.NoError(t, err)
 	input.Security = model.ConnectSecurity{Kind: "preflight", PreflightID: prepare.PreflightID, ReportDigest: accepted.ReportDigest}
-	connected, err := ss.ExamAttempt().Connect(ctx, input, examCommand(input.CandidateUserID, store.ExamAttemptConnectOperation, "maximum-connect", "maximum-connect"))
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input, examCommand(input.CandidateUserID, store.ExamAttemptConnectOperation, "maximum-connect", "maximum-connect"))
 	require.NoError(t, err)
 	at := time.Date(2026, 9, 9, 12, 0, 0, 0, time.UTC)
 	record := singleDisplay(2, at)
@@ -250,7 +262,7 @@ func TestNativeMaximumRecordStore(t *testing.T, ss store.Store) {
 	canonical, err = batch.Canonical()
 	require.NoError(t, err)
 	require.Len(t, canonical, 256*1024, "fact batch did not reach exact request limit")
-	deliveryAccess := store.NativeDeliveryAccess{Access: store.CandidateAttemptAccess{AttemptID: connected.Attempt.ID, CandidateUserID: input.CandidateUserID, SessionID: input.SessionID, DesktopRegistrationID: input.DesktopRegistrationID, DPoPKeyThumbprint: input.DPoPKeyThumbprint, ConnectionID: connected.Connection.ID, ContinuityCredentialHash: input.ContinuityCredentialHash}, StreamID: batch.StreamID, ParticipationID: batch.ParticipationID, Generation: batch.Generation}
+	deliveryAccess := store.NativeDeliveryAccess{Access: store.CandidateAttemptProof{AttemptID: connected.Attempt.ID, CandidateUserID: input.CandidateUserID, SessionID: input.SessionID, DesktopRegistrationID: input.DesktopRegistrationID, DPoPKeyThumbprint: input.DPoPKeyThumbprint, ConnectionID: connected.Connection.ID, ContinuityCredentialHash: input.ContinuityCredentialHash}, StreamID: batch.StreamID, ParticipationID: batch.ParticipationID, Generation: batch.Generation}
 	appendBatch := func(key string) (*model.NativeSecurityAcknowledgement, error) {
 		appended, appendErr := ss.NativeDelivery().AppendNativeDelivery(ctx, &store.NativeDeliveryAppend{Access: deliveryAccess, Batch: batch, DesktopBuild: input.DesktopBuild, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}, examCommand(input.CandidateUserID, store.NativeDeliveryAppendOperation, key, model.SHA256Fingerprint(canonical)))
 		if appendErr != nil {
@@ -265,11 +277,23 @@ func TestNativeMaximumRecordStore(t *testing.T, ss store.Store) {
 	require.Equal(t, int64(1), result.HighestContiguousBatchSequence, "large legal native record failed exact acknowledgement/replay")
 	require.Equal(t, replay.Receipt, result.Receipt, "large legal native record failed exact acknowledgement/replay")
 	require.Equal(t, model.SHA256Fingerprint(canonical), result.Receipt.RequestDigest, "large legal native record failed exact acknowledgement/replay")
-	seal := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: store.ExamSubmissionSealAccess{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, ConnectionID: connected.Connection.ID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID, ContinuityCredentialHash: deliveryAccess.Access.ContinuityCredentialHash, ExpectedCurrentRevisionID: fixture.revisionID, ExpectedWorkspaceCursor: connected.Workspace.Cursor}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+	seal := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: store.ExamSubmissionSealAccess{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                connected.Attempt.ID,
+			ParticipationID:          connected.Participation.ID,
+			Generation:               connected.Participation.Generation,
+			ConnectionID:             connected.Connection.ID,
+			CandidateUserID:          fixture.candidate.ID,
+			SessionID:                fixture.session.ID,
+			ContinuityCredentialHash: deliveryAccess.Access.ContinuityCredentialHash,
+		},
+		ExpectedCurrentRevisionID: fixture.revisionID,
+		ExpectedWorkspaceCursor:   connected.Workspace.Cursor,
+	}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 	attachSubmissionReceipt(t, ctx, ss, fixture.candidate, seal)
 	sealed, err := ss.ExamSubmission().Seal(ctx, seal, examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "maximum-seal", "maximum-seal"))
 	require.NoError(t, err)
-	page, err := ss.ExamIntegrityReview().ListNativeConditions(ctx, store.NativeConditionListOptions{SubmissionID: sealed.Receipt.SubmissionID, Limit: 10})
+	page, err := ss.ExamIntegrityReview().ListNativeConditions(ctx, store.NativeConditionListOptions{Scope: store.EvidenceScope{SubmissionID: sealed.Receipt.SubmissionID}, Limit: 10})
 	require.NoError(t, err)
 	require.Len(t, page.Items, 2, "the large fact changed no rule; only Start's statuses are kept")
 	reset := nativeResetWithLongTimestamp(t, model.NativeSourceReset{Kind: "source_reset", ResetID: model.NewID(), Capability: report.Capabilities[0].Capability, PreviousSourceInstanceID: report.Capabilities[0].SourceInstanceID, PreviousFinalSequence: 1, NewSourceInstanceID: model.NewID(), Reason: "restart", OccurredAt: at}, 240000)
@@ -327,11 +351,11 @@ func TestNativeSuspensionStore(t *testing.T, ss store.Store) {
 		})
 	connect := &store.ExamAttemptConnect{SittingID: fixture.sitting.ID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID, DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, AttemptID: model.NewExamAttemptID(), WorkspaceID: model.NewExamAttemptWorkspaceID(), ParticipationID: model.NewAttemptParticipationID(), ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: model.HashToken(model.NewCredentialToken()), AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 	prepareExamAttemptConnect(t, ctx, ss, connect)
-	connected, err := ss.ExamAttempt().Connect(ctx, connect, examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "native-suspend-connect", "native-suspend-connect"))
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, connect, examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "native-suspend-connect", "native-suspend-connect"))
 	require.NoError(t, err)
 	require.Contains(t, connected.Security.Policy.Activations, model.NativeActivation{Capability: "virtualization", Categories: []string{}},
 		"the enforced family runs")
-	access := store.NativeDeliveryAccess{Access: store.CandidateAttemptAccess{AttemptID: connected.Attempt.ID, ConnectionID: connected.Connection.ID, CandidateUserID: connect.CandidateUserID, SessionID: connect.SessionID, DesktopRegistrationID: connect.DesktopRegistrationID, DPoPKeyThumbprint: connect.DPoPKeyThumbprint, ContinuityCredentialHash: connect.ContinuityCredentialHash}, StreamID: connected.Security.DeliveryStreamID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation}
+	access := store.NativeDeliveryAccess{Access: store.CandidateAttemptProof{AttemptID: connected.Attempt.ID, ConnectionID: connected.Connection.ID, CandidateUserID: connect.CandidateUserID, SessionID: connect.SessionID, DesktopRegistrationID: connect.DesktopRegistrationID, DPoPKeyThumbprint: connect.DPoPKeyThumbprint, ContinuityCredentialHash: connect.ContinuityCredentialHash}, StreamID: connected.Security.DeliveryStreamID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation}
 
 	guest := nativeFact("virtualization", 2, model.NowUTC().Truncate(time.Millisecond), `{"classification":"recognized_guest","hypervisor":"vmware"}`, `{}`)
 	batch := model.NativeSecurityBatch{StreamID: access.StreamID, BatchSequence: 1, ParticipationID: access.ParticipationID, Generation: access.Generation, SecuritySessionID: connected.Security.SecuritySessionID, PolicyDigest: connected.Security.Policy.Digest, ApplicationReleaseID: connected.Security.Policy.ApplicationReleaseID, MatrixID: connected.Security.Policy.MatrixID, Records: []model.NativeRecord{guest}}
@@ -347,7 +371,7 @@ func TestNativeSuspensionStore(t *testing.T, ss store.Store) {
 	require.Equal(t, model.AttemptSuspensionCandidateReasonNativePolicy, flagged.Suspended.Suspension.CandidateReason)
 	require.Equal(t, connected.Connection.ID, flagged.Suspended.ClosedConnection.ID)
 
-	snapshot, err := ss.ExamAttempt().Get(ctx, fixture.examID, connected.Attempt.ID)
+	snapshot, err := ss.ExamAttemptView().Get(ctx, fixture.examID, connected.Attempt.ID)
 	require.NoError(t, err)
 	require.Equal(t, model.ExamAttemptSuspended, snapshot.Attempt.State)
 	require.NotNil(t, snapshot.ActiveSuspension)

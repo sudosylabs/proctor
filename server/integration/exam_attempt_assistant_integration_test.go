@@ -23,7 +23,9 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/exam"
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 	"github.com/sudosylabs/proctor/server/app/exam/sitting"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/invocation"
@@ -211,12 +213,12 @@ func TestAssistantTutorEndToEnd(t *testing.T) {
 
 	startIntegrationServer(t, helper)
 	desktop := signInDesktop(t, ctx, helper, origin, build, candidate.Username, password)
-	prepared, err := helper.App.Attempts.PrepareExamSecurityPreflight(ctx, desktop.inv, attempt.PrepareSecurityPreflightCommand{
+	prepared, err := helper.App.AttemptIntegrity.PrepareExamSecurityPreflight(ctx, desktop.inv, integrity.PrepareSecurityPreflightCommand{
 		SittingID: sittingID, NativeRegistryDigest: build.NativeAgreement.RegistryDigest(),
 		ConfigurationManifestFingerprint: build.ConfigurationManifest.Fingerprint(), IdempotencyKey: "assistant-flow-prepare",
 	})
 	require.NoError(t, err)
-	eligible, err := helper.App.Attempts.ReportExamSecurityPreflight(ctx, desktop.inv, attempt.ReportSecurityPreflightCommand{
+	eligible, err := helper.App.AttemptIntegrity.ReportExamSecurityPreflight(ctx, desktop.inv, integrity.ReportSecurityPreflightCommand{
 		PreflightID: prepared.Challenge.PreflightID, IdempotencyKey: "assistant-flow-report",
 		Report: model.SecurityPreflightReport{
 			Challenge: prepared.Challenge.Challenge, PolicyDigest: prepared.Resolved.Policy.Digest,
@@ -236,13 +238,13 @@ func TestAssistantTutorEndToEnd(t *testing.T) {
 		Presentation: model.AttemptConfigurationPresentation{ColorTheme: "dark", ZoomPercent: 100, EditorFontSizePX: 14,
 			EditorLineHeightPX: 22, ScreenReaderMode: "auto", AnnouncementMode: "auto", CursorStyle: "line", CursorBlinking: "blink"},
 		ApprovedCommands: []string{}, ApprovedKeybindings: []string{}}
-	connected, err := helper.App.Attempts.ConnectExamAttempt(ctx, desktop.inv, attempt.ConnectCommand{
+	connected, err := helper.App.AttemptParticipation.ConnectExamAttempt(ctx, desktop.inv, participation.ConnectCommand{
 		Security:  model.ConnectSecurity{Kind: "preflight", PreflightID: prepared.Challenge.PreflightID, ReportDigest: eligible.ReportDigest},
 		SittingID: sittingID, ContinuityCredential: credential, IdempotencyKey: "assistant-flow-connect",
 		ConfigurationManifestFingerprint: build.ConfigurationManifest.Fingerprint(), InitialConfiguration: &configuration,
 	})
 	require.NoError(t, err)
-	access := attempt.CandidateAccess{AttemptID: connected.Attempt.ID, ConnectionID: connected.Connection.ID, ContinuityCredential: credential}
+	access := participation.CandidateAccess{AttemptID: connected.Attempt.ID, ConnectionID: connected.Connection.ID, ContinuityCredential: credential}
 	transcript := func() *store.AssistantTranscriptPage {
 		page, listErr := helper.App.Assistant.ListTranscript(ctx, desktop.inv, assistant.TranscriptQuery{AttemptID: connected.Attempt.ID,
 			Limit: 200})
@@ -291,9 +293,9 @@ func TestAssistantTutorEndToEnd(t *testing.T) {
 		Text: "Hello?", IdempotencyKey: "assistant-flow-third"})
 	require.Error(t, err, "one turn at a time")
 
-	mutation := attempt.WorkspaceMutationAccess{CandidateAccess: access,
+	mutation := participation.WorkspaceMutationAccess{CandidateAccess: access,
 		ParticipationID: connected.Security.ParticipationID, Generation: connected.Security.Generation}
-	receipt, err := helper.App.Attempts.SubmitExamAttempt(ctx, desktop.inv, attempt.SubmitCommand{
+	receipt, err := helper.App.AttemptSubmission.SubmitExamAttempt(ctx, desktop.inv, submission.SubmitCommand{
 		Access: mutation, ExpectedCurrentRevisionID: published.ID, ExpectedWorkspaceCursor: connected.Workspace.Cursor,
 		IdempotencyKey: "assistant-flow-submit",
 	})
@@ -346,7 +348,7 @@ func saveIntegrationAssistantProfile(t *testing.T, ctx context.Context, persiste
 	return created.Profile.ID
 }
 
-func checkAssistantSessionFlow(t *testing.T, service *assistant.Service, inv invocation.Invocation, access attempt.CandidateAccess,
+func checkAssistantSessionFlow(t *testing.T, service *assistant.Service, inv invocation.Invocation, access participation.CandidateAccess,
 	gateway *commandIntegrationModel, stopOne bool) {
 	t.Helper()
 	ctx := t.Context()

@@ -106,9 +106,10 @@ func (c *candidatesFake) refuseWith(code string) {
 
 func newTerminals(t *testing.T, r *rig, candidates environment.CandidateVerifier) *environment.Terminals {
 	t.Helper()
+	access, err := environment.NewAccess(r.environments, r.hosts, candidates)
+	require.NoError(t, err)
 	terminals, err := environment.NewTerminals(environment.TerminalsDependencies{
-		Environments: r.environments, Evidence: r.evidence, Hosts: r.hosts, Candidates: candidates,
-		InputFlush: 20 * time.Millisecond,
+		Access: access, Evidence: r.evidence, InputFlush: 20 * time.Millisecond,
 	})
 	require.NoError(t, err)
 	return terminals

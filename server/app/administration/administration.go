@@ -36,6 +36,7 @@ type Dependencies struct {
 	Capabilities  *identity.DeploymentCapabilities
 	Mail          *mail.Composer
 	Publisher     realtime.Publisher
+	Security      access.SecurityInvalidator
 	// CanonicalOrigin, SupportAddress and PasswordMinimumLength are published
 	// by access discovery unchanged.
 	CanonicalOrigin         string
@@ -82,6 +83,7 @@ type Service struct {
 	// completes a committed one.
 	auditor      access.MutationAuditAdapter
 	publisher    realtime.Publisher
+	security     access.SecurityInvalidator
 	mail         *mail.Composer
 	capabilities *identity.DeploymentCapabilities
 	plugins      PluginCatalog
@@ -151,6 +153,7 @@ func New(deps Dependencies) (*Service, error) {
 		people:                  people.New(catalog, deps.Authorizer),
 		auditor:                 deps.Auditor.MutationAudit(),
 		publisher:               deps.Publisher,
+		security:                deps.Security,
 		mail:                    deps.Mail,
 		capabilities:            deps.Capabilities,
 		plugins:                 deps.Plugins,

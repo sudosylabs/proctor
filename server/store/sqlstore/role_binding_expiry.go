@@ -25,13 +25,13 @@ func (s SQLRoleBindingStore) ListExpiries(ctx context.Context, cursor store.Role
 	if !cursor.At.IsZero() {
 		after = model.TimeUTC(cursor.At)
 	}
-	var rows []struct {
+	type expiryRow struct {
 		CheckedAt time.Time      `db:"checked_at"`
 		EndAt     sql.NullTime   `db:"end_at"`
 		ID        sql.NullString `db:"id"`
 		UserID    sql.NullString `db:"user_id"`
 	}
-	err := s.GetMaster().Select(ctx, &rows, `WITH boundary AS (
+	rows, err := list[expiryRow](ctx, s.GetMaster(), "role_binding", "", `WITH boundary AS (
 		SELECT GREATEST(statement_timestamp(), ?::timestamptz) AS checked_at,
 			COALESCE(?::timestamptz, statement_timestamp() - interval '1 minute') AS after_at
 	)

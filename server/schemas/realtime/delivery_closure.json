@@ -1,0 +1,58 @@
+{
+  "additionalProperties": false,
+  "description": "Delivery closure. An open delivery carries unknown_tail set to false. A closed delivery carries closed_at, close_reason, known_at_close and upload_expires_at, plus the final sequence, declaration and boundary origin when known. The server omits absent members.",
+  "properties": {
+    "close_reason": {
+      "enum": [
+        "submission",
+        "suspension",
+        "manager_end",
+        "sitting_closed",
+        "participation_ended",
+        "security_session_lost",
+        "policy_correction",
+        "runtime_reset",
+        "browser_disabled"
+      ],
+      "type": "string"
+    },
+    "closed_at": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "final_boundary_origin": {
+      "enum": [
+        "client_declared",
+        "server_known"
+      ],
+      "type": "string"
+    },
+    "final_declaration_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+      "type": "string"
+    },
+    "final_sequence": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "known_at_close": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "unknown_tail": {
+      "type": "boolean"
+    },
+    "upload_expires_at": {
+      "format": "date-time",
+      "type": "string"
+    }
+  },
+  "required": [
+    "unknown_tail"
+  ],
+  "type": "object"
+}

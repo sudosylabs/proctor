@@ -15,10 +15,11 @@ import (
 	"net"
 	"net/http"
 	"os"
-
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/mail"
@@ -35,7 +36,9 @@ import (
 	"github.com/sudosylabs/proctor/server/platform/executionhost"
 	"github.com/sudosylabs/proctor/server/plugin/zipexport"
 	"github.com/sudosylabs/proctor/server/pluginhost"
+	"github.com/sudosylabs/proctor/server/store"
 	"github.com/sudosylabs/proctor/server/tracing"
+	"github.com/sudosylabs/proctor/server/transport/attemptws"
 	"github.com/sudosylabs/proctor/server/websocket"
 	"github.com/sudosylabs/proctor/server/webui"
 )
@@ -137,6 +140,7 @@ func composeConsumers(
 	if err != nil {
 		return nil, err
 	}
+	applicationDeps.AssistantCluster = capabilities.cluster
 	applicationDeps.Plugins = pluginhost.Catalog(capabilities.plugins, reconciler)
 	environments, err := composeEnvironments(snapshot, capabilities, input)
 	if err != nil {
@@ -144,6 +148,7 @@ func composeConsumers(
 	}
 	if environments != nil {
 		applicationDeps.EnvironmentWaker = environments.Waker()
+		applicationDeps.WorkspaceObservers = []func(context.Context, workspace.Changed){environment.WorkspaceObserver(environments.Waker())}
 		applicationDeps.EnvironmentSettles = environments.Settles()
 		applicationDeps.EnvironmentDiagnostics = environments.Report
 		applicationDeps.EnvironmentHosts = environments.Hosts()
@@ -157,7 +162,13 @@ func composeConsumers(
 	// An absent runtime stays an untyped nil so the Server skips its stage.
 	var environmentRuntime runtimeComponent
 	if environments != nil {
-		if err = environments.Complete(application.Attempts); err != nil {
+		sittings := capabilities.persistence.ExamSitting()
+		publishEnd := func(ctx context.Context, sittingID model.ExamSittingID, attemptID model.ExamAttemptID,
+			candidate model.UserID, result *store.AssistantSessionEndResult,
+		) error {
+			return effects.PublishAssistantSessionEnded(ctx, sittings, application.ExamChanges, sittingID, attemptID, candidate, result)
+		}
+		if err = environments.Complete(application.AttemptWorkspace, publishEnd); err != nil {
 			return nil, err
 		}
 		environmentRuntime = environments
@@ -174,7 +185,7 @@ func composeConsumers(
 	buildInfo := resolveBuildInfo(input.overrides.BuildInfo)
 	webSocketHub, err := websocket.NewHub(
 		application.RealtimeAdmission,
-		application.Attempts,
+		attemptws.Commands(application.AttemptParticipation, application.AttemptIntegrity),
 		capabilities.logger,
 		snapshot.Server.PublicURL,
 		capabilities.nodeID,
@@ -245,7 +256,7 @@ func composeConsumers(
 		transport:             rootTransport,
 		websocket:             webSocketHub,
 		stopRealtimeHints: func(ctx context.Context) error {
-			return errors.Join(application.Attempts.CloseEvidenceHints(ctx), application.Realtime.Close(ctx))
+			return errors.Join(application.CloseAttemptEvidenceHints(ctx), application.ExamChanges.Close(ctx))
 		},
 		plugins:          capabilities.plugins,
 		pluginReconciler: reconciler,

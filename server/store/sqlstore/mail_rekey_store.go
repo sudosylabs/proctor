@@ -206,7 +206,14 @@ func (s SQLMailStore) StartRekey(ctx context.Context, input *store.MailRekeyStar
 				return nil, fmt.Errorf("fence mail primary key: %w", err)
 			}
 
-			if err := completeMailRekeyStartAudit(ctx, tx, input); err != nil {
+			if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				commandAudit{result: map[string]any{
+					"operation":       "start_rekey",
+					"job_id":          input.Job.ID.String(),
+					"primary_key_id":  input.PrimaryKeyID,
+					"retiring_key_id": input.RetiringKeyID,
+				}, operation: "mail rekey start", encodingResource: "mail_rekey"},
+			); err != nil {
 				return nil, err
 			}
 
@@ -218,22 +225,6 @@ func (s SQLMailStore) StartRekey(ctx context.Context, input *store.MailRekeyStar
 			}, nil
 		},
 	)
-}
-
-func completeMailRekeyStartAudit(ctx context.Context, tx *sqlxTxWrapper, input *store.MailRekeyStart) error {
-	data, err := model.EncodeAuditData(map[string]any{
-		"operation":       "start_rekey",
-		"job_id":          input.Job.ID.String(),
-		"primary_key_id":  input.PrimaryKeyID,
-		"retiring_key_id": input.RetiringKeyID,
-	})
-	if err != nil {
-		return store.NewErrInvalidInput("mail_rekey", "audit", nil).Wrap(err)
-	}
-	if _, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", data, input.AuditAt); err != nil {
-		return fmt.Errorf("complete mail rekey start audit: %w", err)
-	}
-	return nil
 }
 
 func completedMailRekeyAllowsPromotion(job mailRekeyCompletionRow, requiredPrimaryKeyID string) bool {
@@ -323,11 +314,9 @@ func (s SQLMailStore) ListRekeyTargets(ctx context.Context, request *store.MailR
 		return nil, store.NewErrInvalidInput("mail_rekey", "page", nil)
 	}
 
-	rows := make([]mailRekeyTargetRow, 0, request.Limit+1)
-	err := s.GetMaster().Select(
-		ctx,
-		&rows,
-		`
+	order := keysetOrder{first: "targets.kind", second: "targets.id"}
+	cursor := keysetCursor{string(request.AfterKind), request.AfterID}
+	query, args := order.appendPage(`
 		WITH targets AS (
 			SELECT 'delivery'::text AS kind, id, payload_key_id, encrypted_payload
 			FROM mail_deliveries
@@ -343,26 +332,16 @@ func (s SQLMailStore) ListRekeyTargets(ctx context.Context, request *store.MailR
 		FROM targets CROSS JOIN mail_key_state
 		WHERE mail_key_state.singleton = TRUE
 			AND mail_key_state.active_rekey_job_id = ?
-			AND mail_key_state.required_primary_key_id = ?
-			AND (targets.kind, targets.id) > (?, ?)
-		ORDER BY targets.kind, targets.id
-		LIMIT ?`,
-		request.PrimaryKeyID,
-		request.PrimaryKeyID,
-		request.JobID.String(),
-		request.PrimaryKeyID,
-		string(request.AfterKind),
-		request.AfterID,
-		request.Limit+1,
+			AND mail_key_state.required_primary_key_id = ?`,
+		[]any{request.PrimaryKeyID, request.PrimaryKeyID, request.JobID.String(), request.PrimaryKeyID},
+		&cursor, lookaheadLimit(request.Limit),
 	)
+	rows, err := list[mailRekeyTargetRow](ctx, s.GetMaster(), "mail_rekey", "", query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list mail rekey targets: %w", err)
 	}
 
-	more := len(rows) > request.Limit
-	if more {
-		rows = rows[:request.Limit]
-	}
+	rows, more := trimLookahead(rows, request.Limit)
 
 	targets := make([]store.MailRekeyTarget, 0, len(rows))
 	for _, row := range rows {

@@ -8,6 +8,7 @@
 package store
 
 import (
+	"slices"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
@@ -50,4 +51,14 @@ type ExamSittingAcrossItem struct {
 type ExamSittingAcrossPage struct {
 	ServerTime time.Time
 	Items      []ExamSittingAcrossItem
+}
+
+// Validate checks the state filters across exams.
+func (o ExamSittingAcrossListOptions) Validate() error {
+	for i, state := range o.States {
+		if !state.IsValid() || slices.Contains(o.States[:i], state) {
+			return NewErrInvalidInput("exam_sitting", "state", nil)
+		}
+	}
+	return nil
 }

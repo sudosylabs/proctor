@@ -202,6 +202,9 @@ func (s *Service) setUserEnabledFromCurrent(
 				AuditAt:          reference.MutationAt,
 				Command:          commandIdempotency,
 			}
+			if validationErr := input.Validate(); validationErr != nil {
+				return nil, validationErr
+			}
 			value, storeErr := s.users.SetDisabled(ctx, input)
 			var conflict *store.ErrConflict
 			stale = errors.As(storeErr, &conflict) && conflict.Resource == "user" && conflict.Constraint == "user_changed"
@@ -217,7 +220,7 @@ func (s *Service) setUserEnabledFromCurrent(
 		return nil, stale, err
 	}
 	if disabled && result != nil && len(result.RevokedSessions) > 0 {
-		s.publisher.SessionsRevoked(ctx, userID, sessionIDs(result.RevokedSessions), result.RevokedTokenHashes)
+		s.security.SessionsRevoked(ctx, userID, sessionIDs(result.RevokedSessions), result.RevokedTokenHashes)
 	}
 	s.publishUserChanged(ctx, userID)
 

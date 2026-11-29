@@ -175,6 +175,14 @@ channels:
         $ref: '#/components/messages/unsubscribe'
       subscription_reply:
         $ref: '#/components/messages/subscription_reply'
+      exam_attempt.browser_activity.start:
+        $ref: '#/components/messages/exam_attempt.browser_activity.start'
+      exam_attempt.browser_activity.append:
+        $ref: '#/components/messages/exam_attempt.browser_activity.append'
+      exam_attempt_browser_start_reply:
+        $ref: '#/components/messages/exam_attempt_browser_start_reply'
+      exam_attempt_browser_append_reply:
+        $ref: '#/components/messages/exam_attempt_browser_append_reply'
       command_error:
         $ref: '#/components/messages/command_error'
     bindings:
@@ -409,6 +417,77 @@ operations:
       - exam.security.policy_changed
       - resource.not_found
       - authorization.denied
+  receiveExamAttemptBrowserActivityStart:
+    action: receive
+    channel:
+      $ref: '#/channels/websocket'
+    title: Start browser activity
+    summary: Registers or transitions the active browser source.
+    messages:
+      - $ref: '#/channels/websocket/messages/exam_attempt.browser_activity.start'
+    reply:
+      channel:
+        $ref: '#/channels/websocket'
+      messages:
+        - $ref: '#/channels/websocket/messages/exam_attempt_browser_start_reply'
+        - $ref: '#/channels/websocket/messages/command_error'
+    x-proctor-error-codes:
+      - websocket.request.invalid
+      - websocket.rate_limited
+      - authentication.token_invalid
+      - authorization.denied
+      - audit.unavailable
+      - resource.not_found
+      - exam.attempt.connection_closed
+      - exam.attempt.connection_lost
+      - exam.attempt.invalid
+      - exam.attempt.registered_desktop_required
+      - exam.attempt.sitting_not_open
+      - exam.attempt.state_conflict
+      - exam.attempt.unavailable
+      - exam.attempt.browser_activity_conflict
+      - exam.delivery.metadata_capacity
+      - exam.delivery.control_rate_limited
+      - exam.browser.source_budget_exhausted
+  receiveExamAttemptBrowserActivityAppend:
+    action: receive
+    channel:
+      $ref: '#/channels/websocket'
+    title: Append browser activity
+    summary: Appends activity in a serial worker while the reader continues servicing renewal. One append can run and one can wait.
+    messages:
+      - $ref: '#/channels/websocket/messages/exam_attempt.browser_activity.append'
+    reply:
+      channel:
+        $ref: '#/channels/websocket'
+      messages:
+        - $ref: '#/channels/websocket/messages/exam_attempt_browser_append_reply'
+        - $ref: '#/channels/websocket/messages/command_error'
+    x-proctor-error-codes:
+      - websocket.request.invalid
+      - websocket.rate_limited
+      - authentication.token_invalid
+      - authorization.denied
+      - audit.unavailable
+      - resource.not_found
+      - exam.attempt.connection_closed
+      - exam.attempt.connection_lost
+      - exam.attempt.invalid
+      - exam.attempt.registered_desktop_required
+      - exam.attempt.sitting_not_open
+      - exam.attempt.state_conflict
+      - exam.attempt.unavailable
+      - exam.attempt.browser_activity_conflict
+      - exam.delivery.metadata_capacity
+      - exam.delivery.batch_conflict
+      - exam.delivery.pending_capacity
+      - exam.delivery.replay_window_exceeded
+      - exam.delivery.sequence_limit
+      - exam.delivery.detail_budget_exhausted
+      - exam.delivery.declaration_conflict
+      - exam.delivery.upload_expired
+      - exam.delivery.append_rate_limited
+      - exam.delivery.summary_rate_limited
   receiveSubscribe:
     action: receive
     channel:

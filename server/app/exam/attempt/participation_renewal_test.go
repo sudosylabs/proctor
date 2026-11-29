@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/model"
@@ -33,7 +34,7 @@ func TestRenewParticipationBindsAuthenticatedConnectionAndPassesOnlyCredentialHa
 		CandidateUserID: f.inv.Principal().UserID, ParticipationID: participationID, Generation: 3, AcceptedSequence: 7,
 		DatabaseTime: databaseNow, LeaseExpiresAt: databaseNow.Add(model.AttemptParticipationInitialLease),
 	}
-	result, err := f.service.RenewExamAttemptParticipation(context.Background(), f.inv, RenewParticipationCommand{Security: securityControlFixture(),
+	result, err := f.participation.RenewExamAttemptParticipation(context.Background(), f.inv, participation.RenewParticipationCommand{Security: securityControlFixture(),
 		AttemptID: f.attemptID, ParticipationID: participationID, ConnectionID: f.connectionID,
 		Generation: 3, Sequence: 7, ContinuityCredential: credential,
 	})
@@ -65,7 +66,7 @@ func TestDuplicateParticipationRenewalDoesNotRepublishRenewal(t *testing.T) {
 		CandidateUserID: f.inv.Principal().UserID, ParticipationID: participationID, Generation: 2,
 		AcceptedSequence: 4, DatabaseTime: f.at, LeaseExpiresAt: f.at.Add(model.AttemptParticipationInitialLease), Duplicate: true,
 	}
-	_, err := f.service.RenewExamAttemptParticipation(context.Background(), f.inv, RenewParticipationCommand{Security: securityControlFixture(),
+	_, err := f.participation.RenewExamAttemptParticipation(context.Background(), f.inv, participation.RenewParticipationCommand{Security: securityControlFixture(),
 		AttemptID: f.attemptID, ParticipationID: participationID, ConnectionID: f.connectionID,
 		Generation: 2, Sequence: 4, ContinuityCredential: model.NewCredentialToken(),
 	})
@@ -75,22 +76,24 @@ func TestDuplicateParticipationRenewalDoesNotRepublishRenewal(t *testing.T) {
 
 func TestRenewParticipationRejectsInvalidPrincipalAndFieldsBeforeStore(t *testing.T) {
 	t.Parallel()
-	for _, mutate := range []func(*fixture, *RenewParticipationCommand){
-		func(f *fixture, command *RenewParticipationCommand) {
+	for _, mutate := range []func(*fixture, *participation.RenewParticipationCommand){
+		func(f *fixture, command *participation.RenewParticipationCommand) {
 			f.inv = invocation.New(model.Principal{}, model.RequestMetadata{})
 		},
-		func(_ *fixture, command *RenewParticipationCommand) { command.AttemptID = "" },
-		func(_ *fixture, command *RenewParticipationCommand) { command.ParticipationID = "" },
-		func(_ *fixture, command *RenewParticipationCommand) { command.ConnectionID = "" },
-		func(_ *fixture, command *RenewParticipationCommand) { command.Generation = 0 },
-		func(_ *fixture, command *RenewParticipationCommand) { command.Sequence = 0 },
-		func(_ *fixture, command *RenewParticipationCommand) { command.ContinuityCredential = "not-canonical" },
+		func(_ *fixture, command *participation.RenewParticipationCommand) { command.AttemptID = "" },
+		func(_ *fixture, command *participation.RenewParticipationCommand) { command.ParticipationID = "" },
+		func(_ *fixture, command *participation.RenewParticipationCommand) { command.ConnectionID = "" },
+		func(_ *fixture, command *participation.RenewParticipationCommand) { command.Generation = 0 },
+		func(_ *fixture, command *participation.RenewParticipationCommand) { command.Sequence = 0 },
+		func(_ *fixture, command *participation.RenewParticipationCommand) {
+			command.ContinuityCredential = "not-canonical"
+		},
 	} {
 		f := newFixture(t)
-		command := RenewParticipationCommand{Security: securityControlFixture(), AttemptID: f.attemptID, ParticipationID: model.NewAttemptParticipationID(),
+		command := participation.RenewParticipationCommand{Security: securityControlFixture(), AttemptID: f.attemptID, ParticipationID: model.NewAttemptParticipationID(),
 			ConnectionID: f.connectionID, Generation: 1, Sequence: 1, ContinuityCredential: model.NewCredentialToken()}
 		mutate(f, &command)
-		_, err := f.service.RenewExamAttemptParticipation(context.Background(), f.inv, command)
+		_, err := f.participation.RenewExamAttemptParticipation(context.Background(), f.inv, command)
 		require.Error(t, err, "RenewParticipation(%#v) error=%v input", command, err)
 		require.Nil(t, f.persistence.renew, "RenewParticipation(%#v) error=%v input", command, err)
 	}
@@ -107,7 +110,7 @@ func TestRenewParticipationRejectsInconsistentStoreProjection(t *testing.T) {
 		AttemptID: f.attemptID, ParticipationID: participationID, Generation: 1,
 		AcceptedSequence: 2, DatabaseTime: f.at, LeaseExpiresAt: f.at.Add(model.AttemptParticipationInitialLease),
 	}
-	_, err := f.service.RenewExamAttemptParticipation(context.Background(), f.inv, RenewParticipationCommand{Security: securityControlFixture(),
+	_, err := f.participation.RenewExamAttemptParticipation(context.Background(), f.inv, participation.RenewParticipationCommand{Security: securityControlFixture(),
 		AttemptID: f.attemptID, ParticipationID: participationID, ConnectionID: f.connectionID,
 		Generation: 1, Sequence: 1, ContinuityCredential: model.NewCredentialToken(),
 	})
@@ -129,7 +132,7 @@ func TestRenewParticipationMapsStableCandidateFaults(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)
 			f.persistence.renewErr = store.NewErrConflict("attempt_participation", test.constraint, nil)
-			_, err := f.service.RenewExamAttemptParticipation(context.Background(), f.inv, RenewParticipationCommand{Security: securityControlFixture(),
+			_, err := f.participation.RenewExamAttemptParticipation(context.Background(), f.inv, participation.RenewParticipationCommand{Security: securityControlFixture(),
 				AttemptID: f.attemptID, ParticipationID: model.NewAttemptParticipationID(), ConnectionID: f.connectionID,
 				Generation: 1, Sequence: 1, ContinuityCredential: model.NewCredentialToken(),
 			})
@@ -145,7 +148,7 @@ func TestLateRenewalUsesExactExpiryTransitionAndReturnsSafeConnectionLoss(t *tes
 	f.persistence.renewErr = store.NewErrConflict("attempt_participation", "attempt_participation_expired", nil)
 	f.persistence.resolvedExpiry = &due
 	f.persistence.expireResult = expiryResultFixture(t, f, due, false)
-	_, err := f.service.RenewExamAttemptParticipation(context.Background(), f.inv, RenewParticipationCommand{Security: securityControlFixture(),
+	_, err := f.participation.RenewExamAttemptParticipation(context.Background(), f.inv, participation.RenewParticipationCommand{Security: securityControlFixture(),
 		AttemptID: due.AttemptID, ParticipationID: due.ParticipationID, ConnectionID: f.connectionID,
 		Generation: due.Generation, Sequence: 5, ContinuityCredential: model.NewCredentialToken(),
 	})
@@ -167,7 +170,7 @@ func TestLateRenewalConcealsScannerWinningBeforeTargetResolution(t *testing.T) {
 	f := newFixture(t)
 	f.persistence.renewErr = store.NewErrConflict("attempt_participation", "attempt_participation_expired", nil)
 	f.persistence.resolveExpiryErr = store.NewErrNotFound("attempt_participation", "ended")
-	_, err := f.service.RenewExamAttemptParticipation(context.Background(), f.inv, RenewParticipationCommand{Security: securityControlFixture(),
+	_, err := f.participation.RenewExamAttemptParticipation(context.Background(), f.inv, participation.RenewParticipationCommand{Security: securityControlFixture(),
 		AttemptID: f.attemptID, ParticipationID: model.NewAttemptParticipationID(), ConnectionID: f.connectionID,
 		Generation: 2, Sequence: 5, ContinuityCredential: model.NewCredentialToken(),
 	})

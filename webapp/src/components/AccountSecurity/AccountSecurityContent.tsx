@@ -16,7 +16,7 @@ import { Notice } from "../Notice/Notice";
 import { TaskState, TaskStateActions, TaskStateAnnouncement, type TaskStatus } from "../TaskState/TaskState";
 import { RecoveryCodes } from "./RecoveryCodes";
 import { AuthenticatorSetup as AuthenticatorSetupContent } from "./AuthenticatorSetup";
-import { SecurityCodeForm } from "./SecurityCodeForm";
+import { SecurityCodeForm } from "../SecurityCode/SecurityCodeForm";
 import { SecurityFeedback } from "./SecurityFeedback";
 import { SecuritySignOut } from "./SecuritySignOut";
 import styles from "./AccountSecurity.module.css";

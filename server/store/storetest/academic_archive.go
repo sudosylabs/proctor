@@ -135,10 +135,11 @@ func academicArchiveFixture(
 			InstitutionID: parents.institution.ID, Name: "archive-target", DisplayName: "Archive target",
 		}
 		candidate.PrepareCreate(model.NewAcademicUnitID(), createdAt)
-		created, err := ss.AcademicUnit().Create(ctx, &store.AcademicUnitCreation{
+		createdResult, err := ss.AcademicUnit().Create(ctx, &store.AcademicUnitCreation{
 			Unit: candidate, AuditEventID: audit.ID, AuditAt: model.NowUTC(),
-		})
+		}, nil)
 		require.NoError(t, err)
+		created := createdResult.Value
 		resource.ID = created.ID.String()
 		return resource, func(at time.Time, auditID model.AuditEventID) (academicArchivedModel, error) {
 			if auditID == "" {
@@ -155,10 +156,11 @@ func academicArchiveFixture(
 			StartsAt: createdAt, EndsAt: createdAt.AddDate(1, 0, 0),
 		}
 		candidate.PrepareCreate(model.NewAcademicPeriodID(), createdAt)
-		created, err := ss.AcademicPeriod().Create(ctx, &store.AcademicPeriodCreation{
+		createdResult, err := ss.AcademicPeriod().Create(ctx, &store.AcademicPeriodCreation{
 			Period: candidate, AuditEventID: audit.ID, AuditAt: model.NowUTC(),
-		})
+		}, nil)
 		require.NoError(t, err)
+		created := createdResult.Value
 		resource.ID = created.ID.String()
 		return resource, func(at time.Time, auditID model.AuditEventID) (academicArchivedModel, error) {
 			if auditID == "" {

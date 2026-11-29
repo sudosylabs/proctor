@@ -20,12 +20,24 @@ type BrowserDeliveryGapDeclaration struct {
 	AuditEventID model.AuditEventID
 	AuditAt      time.Time
 }
+
+// Validate checks the declaration before the delivery owner is written.
+func (v BrowserDeliveryGapDeclaration) Validate() error {
+	return v.Declaration.Validate()
+}
+
 type BrowserDeliveryFinalDeclaration struct {
 	Access       BrowserDeliveryAccess
 	Declaration  model.FinalDeliveryDeclaration
 	AuditEventID model.AuditEventID
 	AuditAt      time.Time
 }
+
+// Validate checks the declaration before the delivery owner is written.
+func (v BrowserDeliveryFinalDeclaration) Validate() error {
+	return v.Declaration.Validate()
+}
+
 type BrowserDeliverySummaryUpdate struct {
 	Access       BrowserDeliveryAccess
 	Summary      model.UnretainedDeliverySummary
@@ -43,7 +55,7 @@ const (
 type BrowserActivitySourceStart struct {
 	AuditEventID     model.AuditEventID
 	AuditAt          time.Time
-	Access           CandidateAttemptAccess
+	Access           CandidateAttemptProof
 	ParticipationID  model.AttemptParticipationID
 	Generation       int64
 	SourceSessionID  model.BrowserSourceSessionID
@@ -81,7 +93,7 @@ func (v *BrowserSourceRefusal) Unwrap() error {
 }
 
 type BrowserDeliveryAccess struct {
-	Access          CandidateAttemptAccess
+	Access          CandidateAttemptProof
 	SourceSessionID model.BrowserSourceSessionID
 	ParticipationID model.AttemptParticipationID
 }
@@ -91,7 +103,7 @@ type BrowserActivityAppend struct {
 	AuditAt          time.Time
 	PolicyRevisionID model.ExamRevisionID
 	PolicyDigest     string
-	Access           CandidateAttemptAccess
+	Access           CandidateAttemptProof
 	ParticipationID  model.AttemptParticipationID
 	Generation       int64
 	SourceSessionID  model.BrowserSourceSessionID

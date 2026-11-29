@@ -9,7 +9,6 @@ package sqlstore
 
 import (
 	"context"
-	"crypto/subtle"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -24,13 +23,13 @@ import (
 // candidate workspace state and attempt-owned staged content metadata.
 type SQLExamAttemptWorkspaceStore struct {
 	*SQLStore
-	attempts *SQLExamAttemptStore
+	attempts *SQLExamAttemptViewStore
 }
 
 // NewSQLExamAttemptWorkspaceStore constructs the adapter for registration by
 // the root SQL Store. It performs no I/O and owns no lifecycle.
 func NewSQLExamAttemptWorkspaceStore(sqlStore *SQLStore) store.ExamAttemptWorkspaceStore {
-	return &SQLExamAttemptWorkspaceStore{SQLStore: sqlStore, attempts: &SQLExamAttemptStore{SQLStore: sqlStore}}
+	return &SQLExamAttemptWorkspaceStore{SQLStore: sqlStore, attempts: &SQLExamAttemptViewStore{SQLStore: sqlStore}}
 }
 
 func (s *SQLExamAttemptWorkspaceStore) List(
@@ -59,35 +58,74 @@ func (s *SQLExamAttemptWorkspaceStore) ResolveFile(
 	})
 }
 
-type attemptWorkspaceMutationTargetRow struct {
-	ExamID              string       `db:"exam_id"`
-	SittingID           string       `db:"exam_sitting_id"`
-	ClassID             string       `db:"class_id"`
-	CandidateID         string       `db:"candidate_user_id"`
-	WorkspaceID         string       `db:"workspace_id"`
-	AdmissionRevisionID string       `db:"admission_revision_id"`
-	CurrentRevisionID   string       `db:"current_revision_id"`
-	AttemptState        string       `db:"attempt_state"`
-	SittingState        string       `db:"sitting_state"`
-	ScheduledEndAt      time.Time    `db:"scheduled_end_at"`
-	ParticipationState  string       `db:"participation_state"`
-	Generation          int64        `db:"generation"`
-	LeaseExpiresAt      time.Time    `db:"lease_expires_at"`
-	UserArchivedAt      sql.NullTime `db:"user_archived_at"`
-	UserDisabledAt      sql.NullTime `db:"user_disabled_at"`
-	ClassArchived       sql.NullTime `db:"class_archived_at"`
-	LevelArchived       sql.NullTime `db:"level_archived_at"`
-	ProgrammeArchived   sql.NullTime `db:"programme_archived_at"`
-	UnitArchived        sql.NullTime `db:"unit_archived_at"`
-	PeriodArchived      sql.NullTime `db:"period_archived_at"`
+// ResolveWorkspacePath finds a file or directory using the workspace's
+// unique path index after verifying the same access as a manifest read.
+func (s *SQLExamAttemptWorkspaceStore) ResolveWorkspacePath(
+	ctx context.Context, access store.ExamAttemptWorkspaceReadAccess, path string,
+) (*store.CandidateAttemptWorkspaceItem, bool, error) {
+	if err := store.ExamAttemptWorkspacePath(path).Validate(); err != nil {
+		return nil, false, err
+	}
+	item, err := runSQLTransaction(ctx, s.GetMaster().Begin, "resolve Attempt Workspace path", func(
+		ctx context.Context, tx *sqlxTxWrapper,
+	) (*store.CandidateAttemptWorkspaceItem, error) {
+		if err := lockAttemptWorkspaceReadGuard(ctx, tx, access); err != nil {
+			return nil, err
+		}
+		var row candidateWorkspaceEntryRow
+		err := tx.Get(ctx, &row, candidateWorkspaceEntrySelect+` AND e.path = ?`, access.WorkspaceAttemptID().String(), path)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("resolve Attempt Workspace path: %w", err)
+		}
+		return row.item()
+	})
+	return item, item != nil, err
+}
 
-	// The editor's Desktop proof.
-	CredentialHash    string       `db:"continuity_credential_hash"`
-	ConnectionState   string       `db:"connection_state"`
-	SessionArchivedAt sql.NullTime `db:"session_archived_at"`
-	SessionRevokedAt  sql.NullTime `db:"session_revoked_at"`
-	SessionIdleExpiry time.Time    `db:"session_idle_expires_at"`
-	SessionExpiry     time.Time    `db:"session_expires_at"`
+type candidateWorkspaceEntryRow struct {
+	EntryID        string         `db:"entry_id"`
+	Kind           string         `db:"kind"`
+	Path           string         `db:"path"`
+	ContentVersion sql.NullString `db:"content_version"`
+	MediaType      sql.NullString `db:"media_type"`
+	SizeBytes      sql.NullInt64  `db:"size_bytes"`
+	SHA256         sql.NullString `db:"sha256"`
+}
+
+const candidateWorkspaceEntrySelect = `SELECT e.id AS entry_id, e.kind, e.path, o.content_version, o.media_type,
+			o.size_bytes, o.sha256
+		FROM exam_attempt_workspaces w
+		JOIN exam_attempt_workspace_entries e ON e.workspace_id = w.id
+		LEFT JOIN exam_attempt_workspace_objects o ON o.id = e.current_object_id
+			AND o.workspace_id = e.workspace_id
+		WHERE w.exam_attempt_id = ?`
+
+func (row candidateWorkspaceEntryRow) item() (*store.CandidateAttemptWorkspaceItem, error) {
+	id, err := model.ParseAttemptWorkspaceEntryID(row.EntryID)
+	if err != nil {
+		return nil, invalidPersistedState("attempt_workspace_entry", "id", err)
+	}
+
+	var version model.WorkspaceContentVersion
+	if row.ContentVersion.Valid {
+		version, err = model.ParseWorkspaceContentVersion(row.ContentVersion.String)
+		if err != nil {
+			return nil, invalidPersistedState("attempt_workspace_object", "content_version", err)
+		}
+	}
+
+	return &store.CandidateAttemptWorkspaceItem{
+		EntryID:        id,
+		Kind:           model.StarterWorkspaceEntryKind(row.Kind),
+		Path:           row.Path,
+		ContentVersion: version,
+		MediaType:      row.MediaType.String,
+		SizeBytes:      row.SizeBytes.Int64,
+		SHA256:         row.SHA256.String,
+	}, nil
 }
 
 func validAttemptWorkspaceWriteAccess(access store.ExamAttemptWorkspaceWriteAccess) bool {
@@ -95,15 +133,7 @@ func validAttemptWorkspaceWriteAccess(access store.ExamAttemptWorkspaceWriteAcce
 	case store.ExamAttemptWorkspaceAssistantAccess:
 		return access.WorkspaceAuthor().IsValid() && validAttemptWorkspaceWriteAccess(access.ExamAttemptWorkspaceEditorAccess)
 	case store.ExamAttemptWorkspaceEditorAccess:
-		return access.AttemptID.IsValid() &&
-			access.ParticipationID.IsValid() &&
-			access.Generation > 0 &&
-			access.CandidateUserID.IsValid() &&
-			access.SessionID.IsValid() &&
-			access.DesktopRegistrationID.IsValid() &&
-			model.IsValidDPoPKeyThumbprint(access.DPoPKeyThumbprint) &&
-			access.ConnectionID.IsValid() &&
-			model.IsValidTokenHash(access.ContinuityCredentialHash)
+		return store.CandidateAttemptProof(access).Valid()
 	case store.ExamAttemptWorkspaceEnvironmentAccess:
 		return access.Valid()
 	default:
@@ -131,27 +161,27 @@ func lockAttemptWorkspaceMutationTarget(
 	if assistant, ok := access.(store.ExamAttemptWorkspaceAssistantAccess); ok {
 		access = assistant.ExamAttemptWorkspaceEditorAccess
 	}
-	attemptID := access.WorkspaceAttemptID()
-	var candidateID model.UserID
-	var row attemptWorkspaceMutationTargetRow
+	var row candidateAttemptRow
+	var databaseNow time.Time
 	var err error
 	switch access := access.(type) {
 	case store.ExamAttemptWorkspaceEditorAccess:
-		candidateID = access.CandidateUserID
-		if err = lockAttemptWorkspaceEnrollmentFence(ctx, tx, attemptID, candidateID); err != nil {
+		row, databaseNow, err = lockCandidateAttempt(ctx, tx, store.CandidateAttemptProof(access), candidateAttemptWorkspaceWrite, nil)
+		if err != nil {
 			return nil, time.Time{}, err
 		}
-		row, err = lockAttemptWorkspaceEditorRow(ctx, tx, access)
+		if err = checkAttemptWorkspaceMutationAccess(ctx, tx, access, row, databaseNow); err != nil {
+			return nil, time.Time{}, err
+		}
+		// Only a candidate's own interaction requires the native security gate.
+		if err = lockSecurityInteraction(ctx, tx, access.AttemptID); err != nil {
+			return nil, time.Time{}, err
+		}
 	case store.ExamAttemptWorkspaceEnvironmentAccess:
 		row, err = lockAttemptWorkspaceEnvironmentRow(ctx, tx, access)
-	}
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-
-	var databaseNow time.Time
-	switch access := access.(type) {
-	case store.ExamAttemptWorkspaceEnvironmentAccess:
+		if err != nil {
+			return nil, time.Time{}, err
+		}
 		if err = checkAttemptEnvironmentOwner(ctx, tx, access, row.AttemptState); err != nil {
 			return nil, time.Time{}, err
 		}
@@ -159,127 +189,10 @@ func lockAttemptWorkspaceMutationTarget(
 			return nil, time.Time{}, fmt.Errorf("read Attempt Workspace decision time: %w", err)
 		}
 		databaseNow = model.TimeUTC(databaseNow)
-	default:
-		if databaseNow, err = lockAttemptWorkspaceMembership(ctx, tx, attemptID, candidateID, row.ClassID); err != nil {
-			return nil, time.Time{}, err
-		}
-		if err = checkAttemptWorkspaceMutationAccess(ctx, tx, access, row, databaseNow); err != nil {
-			return nil, time.Time{}, err
-		}
-		// The native security gate admits the candidate's own interaction;
-		// the environment owner is not candidate interaction.
-		if err = lockSecurityInteraction(ctx, tx, attemptID); err != nil {
-			return nil, time.Time{}, err
-		}
 	}
 
 	target, err := attemptWorkspaceTarget(row)
 	return target, databaseNow, err
-}
-
-// lockAttemptWorkspaceEnrollmentFence resolves the attempt's academic period
-// and locks the candidate and their class enrollment in that period.
-func lockAttemptWorkspaceEnrollmentFence(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	attemptID model.ExamAttemptID,
-	candidateID model.UserID,
-) error {
-	var periodID string
-	if err := tx.Get(
-		ctx,
-		&periodID,
-		`SELECT cl.academic_period_id
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id
-			AND s.exam_id = a.exam_id
-		JOIN classes cl ON cl.id = s.class_id
-		WHERE a.id = ?
-			AND a.candidate_user_id = ?`,
-		attemptID.String(),
-		candidateID.String(),
-	); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return store.NewErrNotFound("attempt_workspace_access", attemptID.String())
-		}
-		return fmt.Errorf("resolve Attempt Workspace enrollment fence: %w", err)
-	}
-
-	if err := lockCandidateUser(ctx, tx, candidateID.String()); err != nil {
-		return err
-	}
-
-	return lockClassEnrollment(ctx, tx, candidateID.String(), periodID)
-}
-
-// lockAttemptWorkspaceEditorRow locks the attempt, its participation,
-// connection and workspace, and share-locks the sitting, session, Desktop
-// registration, user and academic structure behind them.
-func lockAttemptWorkspaceEditorRow(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	access store.ExamAttemptWorkspaceEditorAccess,
-) (attemptWorkspaceMutationTargetRow, error) {
-	var row attemptWorkspaceMutationTargetRow
-	err := tx.Get(
-		ctx,
-		&row,
-		`SELECT a.exam_id, a.exam_sitting_id, s.class_id, a.candidate_user_id, w.id AS workspace_id,
-			a.admission_revision_id, s.exam_revision_id AS current_revision_id,
-			a.state AS attempt_state, s.state AS sitting_state, s.scheduled_end_at,
-			p.state AS participation_state, p.generation, p.continuity_credential_hash,
-			p.lease_expires_at, c.state AS connection_state, se.archived_at AS session_archived_at,
-			se.revoked_at AS session_revoked_at, se.idle_expires_at AS session_idle_expires_at,
-			se.expires_at AS session_expires_at, u.archived_at AS user_archived_at,
-			u.disabled_at AS user_disabled_at, cl.archived_at AS class_archived_at,
-			pl.archived_at AS level_archived_at, pr.archived_at AS programme_archived_at,
-			au.archived_at AS unit_archived_at, ap.archived_at AS period_archived_at
-		FROM exam_attempts a
-		JOIN exam_attempt_workspaces w ON w.exam_attempt_id = a.id
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id
-			AND s.exam_id = a.exam_id
-		JOIN exam_attempt_participations p ON p.id = ?
-			AND p.exam_attempt_id = a.id
-		JOIN exam_attempt_connections c ON c.id = ?
-			AND c.exam_attempt_id = a.id
-			AND c.participation_id = p.id
-		JOIN sessions se ON se.id = ?
-			AND se.user_id = a.candidate_user_id
-			AND c.session_id = se.id
-			AND se.desktop_registration_id = ?
-			AND se.dpop_key_thumbprint = ?
-		JOIN desktop_registrations dr ON dr.id = se.desktop_registration_id
-			AND dr.user_id = se.user_id
-			AND dr.revoked_at IS NULL
-			AND dr.key_thumbprint = ?
-		JOIN users u ON u.id = a.candidate_user_id
-		JOIN classes cl ON cl.id = s.class_id
-		JOIN programme_levels pl ON pl.id = cl.programme_level_id
-		JOIN programmes pr ON pr.id = pl.programme_id
-		JOIN academic_units au ON au.id = pr.academic_unit_id
-		JOIN academic_periods ap ON ap.id = cl.academic_period_id
-			AND ap.institution_id = au.institution_id
-		WHERE a.id = ?
-			AND a.candidate_user_id = ?
-		FOR UPDATE OF a, p, c, w
-		FOR SHARE OF s, se, dr, u, cl, pl, pr, au, ap`,
-		access.ParticipationID.String(),
-		access.ConnectionID.String(),
-		access.SessionID.String(),
-		access.DesktopRegistrationID.String(),
-		access.DPoPKeyThumbprint,
-		access.DPoPKeyThumbprint,
-		access.AttemptID.String(),
-		access.CandidateUserID.String(),
-	)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return row, store.NewErrNotFound("attempt_workspace_access", access.AttemptID.String())
-		}
-		return row, fmt.Errorf("lock Attempt Workspace mutation access: %w", err)
-	}
-
-	return row, nil
 }
 
 // lockAttemptWorkspaceEnvironmentRow locks the attempt and its workspace and
@@ -289,18 +202,17 @@ func lockAttemptWorkspaceEnvironmentRow(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	access store.ExamAttemptWorkspaceEnvironmentAccess,
-) (attemptWorkspaceMutationTargetRow, error) {
-	var row attemptWorkspaceMutationTargetRow
+) (candidateAttemptRow, error) {
+	var row candidateAttemptRow
 	err := tx.Get(
 		ctx,
 		&row,
-		`SELECT a.exam_id, a.exam_sitting_id, s.class_id, a.candidate_user_id, w.id AS workspace_id,
+		`SELECT `+attemptSittingIdentityColumns+`, w.id AS workspace_id,
 			a.admission_revision_id, s.exam_revision_id AS current_revision_id,
 			a.state AS attempt_state, s.state AS sitting_state, s.scheduled_end_at
 		FROM exam_attempts a
 		JOIN exam_attempt_workspaces w ON w.exam_attempt_id = a.id
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id
-			AND s.exam_id = a.exam_id
+		`+attemptSittingJoin+`
 		WHERE a.id = ?
 		FOR UPDATE OF a, w
 		FOR SHARE OF s`,
@@ -316,52 +228,6 @@ func lockAttemptWorkspaceEnvironmentRow(
 	return row, nil
 }
 
-// lockAttemptWorkspaceMembership share-locks the candidate's class membership
-// history, reads the decision instant, and requires exactly one current
-// membership at that instant.
-func lockAttemptWorkspaceMembership(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	attemptID model.ExamAttemptID,
-	candidateID model.UserID,
-	classID string,
-) (time.Time, error) {
-	var memberships []struct {
-		StartAt    time.Time    `db:"start_at"`
-		EndAt      sql.NullTime `db:"end_at"`
-		ArchivedAt sql.NullTime `db:"archived_at"`
-	}
-	if err := tx.Select(ctx, &memberships, `SELECT start_at, end_at, archived_at
-		FROM class_members
-		WHERE class_id = ?
-			AND user_id = ?
-		ORDER BY start_at, id
-		FOR SHARE`, classID, candidateID.String()); err != nil {
-		return time.Time{}, fmt.Errorf("lock Attempt Workspace membership history: %w", err)
-	}
-
-	var databaseNow time.Time
-	if err := tx.Get(ctx, &databaseNow, `SELECT statement_timestamp()`); err != nil {
-		return time.Time{}, fmt.Errorf("read Attempt Workspace decision time: %w", err)
-	}
-
-	databaseNow = model.TimeUTC(databaseNow)
-	currentMemberships := 0
-	for _, membership := range memberships {
-		if !membership.ArchivedAt.Valid &&
-			!databaseNow.Before(membership.StartAt) &&
-			(!membership.EndAt.Valid || databaseNow.Before(membership.EndAt.Time)) {
-			currentMemberships++
-		}
-	}
-
-	if currentMemberships != 1 {
-		return time.Time{}, store.NewErrNotFound("attempt_workspace_access", attemptID.String())
-	}
-
-	return databaseNow, nil
-}
-
 // checkAttemptWorkspaceMutationAccess requires the editor's current
 // participation generation, credential, open connection and active session,
 // live attempt and sitting states, no pending workspace correction
@@ -369,20 +235,16 @@ func lockAttemptWorkspaceMembership(
 func checkAttemptWorkspaceMutationAccess(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
-	access store.ExamAttemptWorkspaceWriteAccess,
-	row attemptWorkspaceMutationTargetRow,
+	access store.ExamAttemptWorkspaceEditorAccess,
+	row candidateAttemptRow,
 	databaseNow time.Time,
 ) error {
-	attemptID := access.WorkspaceAttemptID()
-	switch access := access.(type) {
-	case store.ExamAttemptWorkspaceEditorAccess:
-		if row.Generation != access.Generation {
-			return store.NewErrConflict("attempt_participation", "attempt_participation_generation", nil)
-		}
-		if subtle.ConstantTimeCompare([]byte(row.CredentialHash), []byte(access.ContinuityCredentialHash)) != 1 ||
-			row.ConnectionState != string(model.AttemptConnectionOpen) {
-			return store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
-		}
+	attemptID := access.AttemptID
+	if row.Generation != access.Generation {
+		return store.NewErrConflict("attempt_participation", "attempt_participation_generation", nil)
+	}
+	if !row.matchesConnection(store.CandidateAttemptProof(access)) {
+		return store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
 	}
 
 	if row.ParticipationState != string(model.AttemptParticipationActive) || !databaseNow.Before(row.LeaseExpiresAt) {
@@ -401,7 +263,7 @@ func checkAttemptWorkspaceMutationAccess(
 		attemptID.String(),
 		row.SittingID,
 		row.AdmissionRevisionID,
-		row.CurrentRevisionID,
+		row.RevisionID,
 		model.CandidateCapabilityWorkspace,
 	)
 	if err != nil {
@@ -411,11 +273,7 @@ func checkAttemptWorkspaceMutationAccess(
 		return store.NewErrConflict("attempt_workspace", "exam_correction_acknowledgement_required", nil)
 	}
 
-	if _, editor := access.(store.ExamAttemptWorkspaceEditorAccess); editor &&
-		(row.SessionArchivedAt.Valid ||
-			row.SessionRevokedAt.Valid ||
-			!databaseNow.Before(row.SessionIdleExpiry) ||
-			!databaseNow.Before(row.SessionExpiry)) {
+	if !row.hasCurrentSession(databaseNow) {
 		return store.NewErrNotFound("attempt_workspace_access", attemptID.String())
 	}
 	if row.UserArchivedAt.Valid ||
@@ -439,7 +297,7 @@ func lockAttemptWorkspaceReadGuard(
 	access store.ExamAttemptWorkspaceReadAccess,
 ) error {
 	switch access := access.(type) {
-	case store.CandidateAttemptAccess:
+	case store.CandidateAttemptProof:
 		_, err := lockCandidateGuard(ctx, tx, access)
 		return err
 	case store.ExamAttemptWorkspaceEnvironmentAccess:
@@ -449,7 +307,7 @@ func lockAttemptWorkspaceReadGuard(
 	}
 }
 
-func attemptWorkspaceTarget(row attemptWorkspaceMutationTargetRow) (*store.ExamAttemptWorkspaceMutationTarget, error) {
+func attemptWorkspaceTarget(row candidateAttemptRow) (*store.ExamAttemptWorkspaceMutationTarget, error) {
 	examID, err := model.ParseExamID(row.ExamID)
 	if err != nil {
 		return nil, invalidPersistedState("exam_attempt", "exam_id", err)
@@ -588,20 +446,17 @@ func listAttemptWorkspaceJournalSnapshot(
 	tx *sqlxTxWrapper,
 	options store.CandidateWorkspaceJournalOptions,
 ) (*store.CandidateWorkspaceJournalPage, error) {
-	var workspace struct {
+	type workspaceRow struct {
 		ID     string `db:"id"`
 		Cursor int64  `db:"cursor"`
 	}
-	if err := tx.Get(
-		ctx,
-		&workspace,
-		`SELECT id, cursor
+	attemptID := options.Access.WorkspaceAttemptID().String()
+	workspace, err := getOne[workspaceRow](ctx, tx, "attempt_workspace", attemptID, `SELECT id, cursor
 		FROM exam_attempt_workspaces
 		WHERE exam_attempt_id = ?
-		FOR SHARE`,
-		options.Access.WorkspaceAttemptID().String(),
-	); err != nil {
-		return nil, translateError("attempt_workspace", options.Access.WorkspaceAttemptID().String(), err)
+		FOR SHARE`, attemptID)
+	if err != nil {
+		return nil, err
 	}
 
 	workspaceID, err := model.ParseExamAttemptWorkspaceID(workspace.ID)
@@ -631,7 +486,7 @@ func listAttemptWorkspaceJournalSnapshot(
 		return page, nil
 	}
 
-	var rows []struct {
+	type journalRow struct {
 		Cursor         int64          `db:"cursor"`
 		EntryID        string         `db:"entry_id"`
 		EntryKind      string         `db:"entry_kind"`
@@ -644,29 +499,20 @@ func listAttemptWorkspaceJournalSnapshot(
 		AuthorKind     string         `db:"author_kind"`
 		AuthorRef      string         `db:"author_ref"`
 	}
-	if err = tx.Select(
-		ctx,
-		&rows,
-		`SELECT cursor, entry_id, entry_kind, operation, old_path, new_path, content_version,
+	order := keysetOrder{first: "cursor"}
+	query := `SELECT cursor, entry_id, entry_kind, operation, old_path, new_path, content_version,
 			changed_at, recursive, author_kind, author_ref
 		FROM exam_attempt_workspace_journal
 		WHERE workspace_id = ?
-			AND cursor > ?
-			AND cursor <= ?
-		ORDER BY cursor
-		LIMIT ?`,
-		workspace.ID,
-		options.AfterCursor,
-		workspace.Cursor,
-		options.Limit+1,
-	); err != nil {
+			AND cursor <= ?`
+	cursor := keysetCursor{options.AfterCursor}
+	query, args := order.appendPage(query, []any{workspace.ID, workspace.Cursor}, &cursor, lookaheadLimit(options.Limit))
+	rows, err := list[journalRow](ctx, tx, "attempt_workspace_journal", workspace.ID, query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list Attempt Workspace journal: %w", err)
 	}
 
-	page.HasMore = len(rows) > options.Limit
-	if page.HasMore {
-		rows = rows[:options.Limit]
-	}
+	rows, page.HasMore = trimLookahead(rows, options.Limit)
 
 	for _, row := range rows {
 		entryID, parseErr := model.ParseAttemptWorkspaceEntryID(row.EntryID)
@@ -1179,11 +1025,11 @@ func consumeAttemptWorkspaceObject(
 	objectID model.AttemptWorkspaceObjectID,
 	databaseNow time.Time,
 ) (*model.AttemptWorkspaceObject, error) {
-	var row attemptWorkspaceObjectRow
-	if err := tx.Get(ctx, &row, attemptWorkspaceObjectSelect+` WHERE id = ?
+	row, readErr := getOne[attemptWorkspaceObjectRow](ctx, tx, "attempt_workspace_object", objectID.String(), attemptWorkspaceObjectSelect+` WHERE id = ?
 			AND workspace_id = ?
-		FOR UPDATE`, objectID.String(), workspaceID.String()); err != nil {
-		return nil, translateError("attempt_workspace_object", objectID.String(), err)
+		FOR UPDATE`, objectID.String(), workspaceID.String())
+	if readErr != nil {
+		return nil, readErr
 	}
 
 	object, err := row.model()

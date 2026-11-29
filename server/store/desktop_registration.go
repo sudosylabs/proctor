@@ -40,6 +40,25 @@ type DesktopRegistrationRename struct {
 	AuditAt        time.Time
 }
 
+// Validate normalizes the requested name before the mutation is prepared.
+func (in *DesktopRegistrationRename) Validate() error {
+	name, err := model.NormalizeDesktopRegistrationDisplayName(in.DisplayName)
+	if err != nil {
+		return err
+	}
+	in.DisplayName = name
+	return nil
+}
+
+// ValidateCanonical protects Store callers that bypass the application.
+func (in DesktopRegistrationRename) ValidateCanonical() error {
+	name := in.DisplayName
+	if err := in.Validate(); err != nil || in.DisplayName != name {
+		return NewErrInvalidInput("desktop_registration", "display_name", nil)
+	}
+	return nil
+}
+
 // DesktopRegistrationStore lists and renames a user's registrations. Revoke is
 // irreversible and revokes the key, its sessions and token families atomically.
 type DesktopRegistrationStore interface {

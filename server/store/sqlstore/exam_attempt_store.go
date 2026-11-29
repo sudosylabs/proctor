@@ -9,7 +9,6 @@ package sqlstore
 
 import (
 	"context"
-	"crypto/subtle"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -20,14 +19,17 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// SQLExamAttemptStore is the PostgreSQL store.ExamAttemptStore, which owns
-// attempt admission, participation leases, suspension and re-allow, correction
-// acknowledgement, and the manager and candidate projections of the attempt.
-type SQLExamAttemptStore struct{ *SQLStore }
+// SQLExamAttemptParticipationStore implements store.ExamAttemptParticipationStore on PostgreSQL.
+type SQLExamAttemptParticipationStore struct{ *SQLStore }
 
-func newSQLExamAttemptStore(sqlStore *SQLStore) store.ExamAttemptStore {
-	return &SQLExamAttemptStore{SQLStore: sqlStore}
-}
+// SQLExamAttemptSupervisionStore implements store.ExamAttemptSupervisionStore on PostgreSQL.
+type SQLExamAttemptSupervisionStore struct{ *SQLStore }
+
+// SQLExamAttemptScreenClipStore implements store.ExamAttemptScreenClipStore on PostgreSQL.
+type SQLExamAttemptScreenClipStore struct{ *SQLStore }
+
+// SQLExamAttemptViewStore implements store.ExamAttemptViewStore on PostgreSQL.
+type SQLExamAttemptViewStore struct{ *SQLStore }
 
 type examAttemptManagerRow struct {
 	AttemptID                 string         `db:"attempt_id"`
@@ -71,8 +73,8 @@ type examAttemptManagerRow struct {
 	SuspensionSuspendedBy     sql.NullString `db:"suspension_suspended_by"`
 }
 
-const examAttemptManagerSelect = `SELECT a.id AS attempt_id, a.exam_id, a.exam_sitting_id,
-		a.candidate_user_id, a.admission_revision_id, a.state AS attempt_state,
+const examAttemptManagerSelect = `SELECT a.id AS attempt_id, ` + attemptIdentityColumns + `,
+		a.admission_revision_id, a.state AS attempt_state,
 		a.created_at AS attempt_created_at, a.updated_at AS attempt_updated_at, a.submitted_at,
 		a.revision AS attempt_revision, w.id AS workspace_id, w.cursor AS workspace_cursor,
 		w.created_at AS workspace_created_at, w.updated_at AS workspace_updated_at,
@@ -114,7 +116,7 @@ const examAttemptManagerSelect = `SELECT a.id AS attempt_id, a.exam_id, a.exam_s
 
 // Get returns the exam manager's snapshot of the attempt within examID, or a
 // not-found error.
-func (s *SQLExamAttemptStore) Get(
+func (s *SQLExamAttemptViewStore) Get(
 	ctx context.Context,
 	examID model.ExamID,
 	attemptID model.ExamAttemptID,
@@ -123,10 +125,10 @@ func (s *SQLExamAttemptStore) Get(
 		return nil, store.NewErrInvalidInput("exam_attempt", "identity", nil)
 	}
 
-	var row examAttemptManagerRow
-	if err := s.GetMaster().Get(ctx, &row, examAttemptManagerSelect+` WHERE a.exam_id = ?
-			AND a.id = ?`, examID.String(), attemptID.String()); err != nil {
-		return nil, translateError("exam_attempt", attemptID.String(), err)
+	row, err := getOne[examAttemptManagerRow](ctx, s.GetMaster(), "exam_attempt", attemptID.String(),
+		examAttemptManagerSelect+` WHERE a.exam_id = ? AND a.id = ?`, examID.String(), attemptID.String())
+	if err != nil {
+		return nil, err
 	}
 
 	return row.snapshot()
@@ -135,7 +137,7 @@ func (s *SQLExamAttemptStore) Get(
 // List returns one page of the sitting's Attempts for an exam manager, newest
 // first, excluding ExcludeCandidateUserID and optionally filtered by state.
 // Limit is 1..201 and the Before cursor fields must be set together.
-func (s *SQLExamAttemptStore) List(
+func (s *SQLExamAttemptViewStore) List(
 	ctx context.Context,
 	options store.ExamAttemptManagerListOptions,
 ) ([]store.ExamAttemptManagerSnapshot, error) {
@@ -155,13 +157,6 @@ func (s *SQLExamAttemptStore) List(
 	if len(options.States) != 0 {
 		states := make([]string, len(options.States))
 		for i, state := range options.States {
-			if state != model.ExamAttemptReady &&
-				state != model.ExamAttemptActive &&
-				state != model.ExamAttemptSuspended &&
-				state != model.ExamAttemptSubmitted {
-				return nil, store.NewErrInvalidInput("exam_attempt", "states", nil)
-			}
-
 			states[i] = string(state)
 		}
 
@@ -169,15 +164,14 @@ func (s *SQLExamAttemptStore) List(
 		args = append(args, pq.Array(states))
 	}
 
+	var cursor *keysetCursor
 	if !options.BeforeCreatedAt.IsZero() {
-		query += ` AND (a.created_at, a.id) < (?, ?)`
-		args = append(args, model.TimeUTC(options.BeforeCreatedAt), options.BeforeAttemptID.String())
+		cursor = &keysetCursor{model.TimeUTC(options.BeforeCreatedAt), options.BeforeAttemptID.String()}
 	}
-
-	query += ` ORDER BY a.created_at DESC, a.id DESC LIMIT ?`
-	args = append(args, options.Limit)
-	var rows []examAttemptManagerRow
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
+	order := keysetOrder{first: "a.created_at", second: "a.id", descending: true}
+	query, args = order.appendPage(query, args, cursor, options.Limit)
+	rows, err := list[examAttemptManagerRow](ctx, s.GetMaster(), "exam_attempt", options.ExamID.String(), query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list Exam Attempts: %w", err)
 	}
 
@@ -340,194 +334,12 @@ func (row examAttemptManagerRow) snapshot() (*store.ExamAttemptManagerSnapshot, 
 	return result, nil
 }
 
-type candidateAttemptGuard struct {
-	AttemptID           string `db:"attempt_id"`
-	ExamID              string `db:"exam_id"`
-	SittingID           string `db:"sitting_id"`
-	ClassID             string `db:"class_id"`
-	SittingState        string `db:"sitting_state"`
-	AdmissionRevisionID string `db:"admission_revision_id"`
-	RevisionID          string `db:"revision_id"`
-	ParticipationID     string `db:"participation_id"`
-	Generation          int64  `db:"generation"`
-}
-
-func (s *SQLExamAttemptStore) candidateGuard(ctx context.Context, access store.CandidateAttemptAccess) (candidateAttemptGuard, error) {
-	if !access.AttemptID.IsValid() ||
-		!access.CandidateUserID.IsValid() ||
-		!access.SessionID.IsValid() ||
-		!access.DesktopRegistrationID.IsValid() ||
-		!model.IsValidDPoPKeyThumbprint(access.DPoPKeyThumbprint) ||
-		!access.ConnectionID.IsValid() ||
-		!model.IsValidTokenHash(access.ContinuityCredentialHash) {
-		return candidateAttemptGuard{}, store.NewErrInvalidInput("exam_attempt", "candidate_access", nil)
-	}
-
-	var guard candidateAttemptGuard
-	err := s.GetMaster().Get(
-		ctx,
-		&guard,
-		`SELECT a.id AS attempt_id, a.exam_id, a.exam_sitting_id AS sitting_id, s.class_id,
-			s.state AS sitting_state, a.admission_revision_id, s.exam_revision_id AS revision_id,
-			p.id AS participation_id, p.generation
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id
-			AND s.exam_id = a.exam_id
-		JOIN exam_attempt_participations p ON p.exam_attempt_id = a.id
-			AND p.state = 'active'
-		JOIN exam_attempt_connections c ON c.participation_id = p.id
-			AND c.exam_attempt_id = a.id
-			AND c.state = 'open'
-		JOIN sessions se ON se.id = p.session_id
-			AND se.id = c.session_id
-			AND se.user_id = a.candidate_user_id
-		JOIN desktop_registrations dr ON dr.id = se.desktop_registration_id
-			AND dr.user_id = se.user_id
-		WHERE a.id = ?
-			AND a.candidate_user_id = ?
-			AND a.state = 'active'
-			AND c.id = ?
-			AND c.session_id = ?
-			AND p.session_id = ?
-			AND se.desktop_registration_id = ?
-			AND se.dpop_key_thumbprint = ?
-			AND dr.revoked_at IS NULL
-			AND dr.key_thumbprint = ?
-			AND se.revoked_at IS NULL
-			AND se.archived_at IS NULL
-			AND p.continuity_credential_hash = ?
-			AND p.lease_expires_at > statement_timestamp()
-			AND s.state IN ('open', 'paused')
-			AND s.scheduled_end_at > statement_timestamp()`,
-		access.AttemptID.String(),
-		access.CandidateUserID.String(),
-		access.ConnectionID.String(),
-		access.SessionID.String(),
-		access.SessionID.String(),
-		access.DesktopRegistrationID.String(),
-		access.DPoPKeyThumbprint,
-		access.DPoPKeyThumbprint,
-		access.ContinuityCredentialHash,
-	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return candidateAttemptGuard{}, store.NewErrNotFound("exam_attempt_access", access.AttemptID.String())
-	}
-	if err != nil {
-		return candidateAttemptGuard{}, fmt.Errorf("authorize candidate Exam Attempt access: %w", err)
-	}
-
-	return guard, nil
-}
-
-func lockCandidateGuard(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	access store.CandidateAttemptAccess,
-) (candidateAttemptGuard, error) {
-	if !access.AttemptID.IsValid() ||
-		!access.CandidateUserID.IsValid() ||
-		!access.SessionID.IsValid() ||
-		!access.DesktopRegistrationID.IsValid() ||
-		!model.IsValidDPoPKeyThumbprint(access.DPoPKeyThumbprint) ||
-		!access.ConnectionID.IsValid() ||
-		!model.IsValidTokenHash(access.ContinuityCredentialHash) {
-		return candidateAttemptGuard{}, store.NewErrInvalidInput("exam_attempt", "candidate_access", nil)
-	}
-
-	var row struct {
-		candidateAttemptGuard
-		AttemptState       string       `db:"attempt_state"`
-		ScheduledEndAt     time.Time    `db:"scheduled_end_at"`
-		ParticipationState string       `db:"participation_state"`
-		CredentialHash     string       `db:"continuity_credential_hash"`
-		LeaseExpiresAt     time.Time    `db:"lease_expires_at"`
-		ConnectionState    string       `db:"connection_state"`
-		SessionArchivedAt  sql.NullTime `db:"session_archived_at"`
-		SessionRevokedAt   sql.NullTime `db:"session_revoked_at"`
-		SessionIdleExpiry  time.Time    `db:"session_idle_expires_at"`
-		SessionExpiry      time.Time    `db:"session_expires_at"`
-		UserArchivedAt     sql.NullTime `db:"user_archived_at"`
-		UserDisabledAt     sql.NullTime `db:"user_disabled_at"`
-	}
-	err := tx.Get(
-		ctx,
-		&row,
-		`SELECT a.id AS attempt_id, a.exam_id, a.exam_sitting_id AS sitting_id, s.class_id,
-			s.state AS sitting_state, a.admission_revision_id, s.exam_revision_id AS revision_id,
-			p.id AS participation_id, p.generation, a.state AS attempt_state, s.state AS sitting_state, s.scheduled_end_at,
-			p.state AS participation_state, p.continuity_credential_hash, p.lease_expires_at,
-			c.state AS connection_state, se.archived_at AS session_archived_at,
-			se.revoked_at AS session_revoked_at, se.idle_expires_at AS session_idle_expires_at,
-			se.expires_at AS session_expires_at, u.archived_at AS user_archived_at,
-			u.disabled_at AS user_disabled_at
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id
-			AND s.exam_id = a.exam_id
-		JOIN exam_attempt_participations p ON p.exam_attempt_id = a.id
-		JOIN exam_attempt_connections c ON c.participation_id = p.id
-			AND c.exam_attempt_id = a.id
-		JOIN sessions se ON se.id = p.session_id
-			AND se.id = c.session_id
-		JOIN users u ON u.id = se.user_id
-		JOIN desktop_registrations dr ON dr.id = se.desktop_registration_id
-			AND dr.user_id = se.user_id
-		WHERE a.id = ?
-			AND a.candidate_user_id = ?
-			AND c.id = ?
-			AND c.session_id = ?
-			AND p.session_id = ?
-			AND se.desktop_registration_id = ?
-			AND se.dpop_key_thumbprint = ?
-			AND dr.revoked_at IS NULL
-			AND dr.key_thumbprint = ?
-		FOR SHARE OF a, s, p, c, se, u`,
-		access.AttemptID.String(),
-		access.CandidateUserID.String(),
-		access.ConnectionID.String(),
-		access.SessionID.String(),
-		access.SessionID.String(),
-		access.DesktopRegistrationID.String(),
-		access.DPoPKeyThumbprint,
-		access.DPoPKeyThumbprint,
-	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return candidateAttemptGuard{}, store.NewErrNotFound("exam_attempt_access", access.AttemptID.String())
-	}
-	if err != nil {
-		return candidateAttemptGuard{}, fmt.Errorf("lock candidate Exam Attempt access: %w", err)
-	}
-
-	var databaseNow time.Time
-	if err = tx.Get(ctx, &databaseNow, `SELECT statement_timestamp()`); err != nil {
-		return candidateAttemptGuard{}, fmt.Errorf("read candidate Exam Attempt access time: %w", err)
-	}
-
-	databaseNow = model.TimeUTC(databaseNow)
-	if row.AttemptState != string(model.ExamAttemptActive) ||
-		row.ParticipationState != string(model.AttemptParticipationActive) ||
-		row.ConnectionState != string(model.AttemptConnectionOpen) ||
-		subtle.ConstantTimeCompare([]byte(row.CredentialHash), []byte(access.ContinuityCredentialHash)) != 1 ||
-		!databaseNow.Before(row.LeaseExpiresAt) ||
-		(row.SittingState != string(model.ExamSittingOpen) && row.SittingState != string(model.ExamSittingPaused)) ||
-		!databaseNow.Before(row.ScheduledEndAt) ||
-		row.SessionArchivedAt.Valid ||
-		row.SessionRevokedAt.Valid ||
-		!databaseNow.Before(row.SessionIdleExpiry) ||
-		!databaseNow.Before(row.SessionExpiry) ||
-		row.UserArchivedAt.Valid ||
-		row.UserDisabledAt.Valid {
-		return candidateAttemptGuard{}, store.NewErrNotFound("exam_attempt_access", access.AttemptID.String())
-	}
-
-	return row.candidateAttemptGuard, nil
-}
-
 // GetCandidatePresentation returns the sealed exam content, policies, capacity
 // limits, and frozen attempt configuration the candidate sees for the live
 // attempt named by access.
-func (s *SQLExamAttemptStore) GetCandidatePresentation(
+func (s *SQLExamAttemptViewStore) GetCandidatePresentation(
 	ctx context.Context,
-	access store.CandidateAttemptAccess,
+	access store.CandidateAttemptProof,
 ) (*store.CandidateExamPresentation, error) {
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "get candidate Exam presentation", func(
 		ctx context.Context,
@@ -538,7 +350,7 @@ func (s *SQLExamAttemptStore) GetCandidatePresentation(
 			return nil, err
 		}
 
-		var header struct {
+		type presentationHeader struct {
 			examCapacityPolicyRow
 			Title                string    `db:"title"`
 			Instructions         string    `db:"instructions_markdown"`
@@ -552,7 +364,8 @@ func (s *SQLExamAttemptStore) GetCandidatePresentation(
 			SittingState         string    `db:"sitting_state"`
 			DatabaseNow          time.Time `db:"database_now"`
 		}
-		if err = tx.Get(ctx, &header, `SELECT r.title, r.instructions_markdown, r.policy_canonical,
+		header, err := getOne[presentationHeader](ctx, tx, "exam_revision", guard.RevisionID,
+			`SELECT r.title, r.instructions_markdown, r.policy_canonical,
 				r.browser_policy_canonical, r.browser_policy_digest,
 				r.number AS policy_revision_number, admitted.exam_resource_max_count,
 				admitted.exam_resource_max_bytes, admitted.exam_workspace_max_entries,
@@ -567,16 +380,16 @@ func (s *SQLExamAttemptStore) GetCandidatePresentation(
 				) AS browser_unavailable,
 				a.attempt_configuration_canonical, a.attempt_configuration_digest,
 				s.state AS sitting_state, statement_timestamp() AS database_now
-			FROM exam_revisions r
-			JOIN exam_sittings s ON s.exam_revision_id = r.id
-			JOIN exam_attempts a ON a.id = ?
-				AND a.exam_sitting_id = s.id
+			`+attemptSittingFrom+`
+			JOIN exam_revisions r ON r.id = s.exam_revision_id
 			JOIN exam_revisions admitted ON admitted.id = a.admission_revision_id
 				AND admitted.sealed = true
-			WHERE r.id = ?
+			WHERE a.id = ?
+				AND r.id = ?
 				AND r.sealed = true
-			FOR SHARE OF r, s, a`, guard.AttemptID, guard.RevisionID); err != nil {
-			return nil, translateError("exam_revision", guard.RevisionID, err)
+			FOR SHARE OF r, s, a`, guard.AttemptID, guard.RevisionID)
+		if err != nil {
+			return nil, err
 		}
 
 		capacity, err := header.examCapacityPolicyRow.policy()
@@ -627,7 +440,7 @@ func (s *SQLExamAttemptStore) GetCandidatePresentation(
 			return nil, err
 		}
 
-		var rows []struct {
+		type resourceRow struct {
 			ResourceID  string `db:"resource_id"`
 			DisplayName string `db:"display_name"`
 			Description string `db:"description"`
@@ -636,11 +449,13 @@ func (s *SQLExamAttemptStore) GetCandidatePresentation(
 			Position    int    `db:"position"`
 			SizeBytes   int64  `db:"size_bytes"`
 		}
-		if err = tx.Select(ctx, &rows, `SELECT resource_id, display_name,
+		rows, err := list[resourceRow](ctx, tx, "exam_revision_resource", guard.RevisionID,
+			`SELECT resource_id, display_name,
 				description_markdown AS description, position, media_type, size_bytes, sha256
 			FROM exam_revision_resources
 			WHERE exam_revision_id = ?
-			ORDER BY position`, guard.RevisionID); err != nil {
+			ORDER BY position`, guard.RevisionID)
+		if err != nil {
 			return nil, fmt.Errorf("list candidate Exam Resources: %w", err)
 		}
 
@@ -687,7 +502,7 @@ func (s *SQLExamAttemptStore) GetCandidatePresentation(
 	})
 }
 
-func (s *SQLExamAttemptStore) listCandidateWorkspace(
+func (s *SQLExamAttemptViewStore) listCandidateWorkspace(
 	ctx context.Context,
 	options store.CandidateWorkspaceListOptions,
 ) (*store.CandidateAttemptWorkspacePage, error) {
@@ -757,63 +572,26 @@ func listCandidateWorkspaceSnapshot(
 		}
 	}
 
-	var rows []struct {
-		EntryID        string         `db:"entry_id"`
-		Kind           string         `db:"kind"`
-		Path           string         `db:"path"`
-		ContentVersion sql.NullString `db:"content_version"`
-		MediaType      sql.NullString `db:"media_type"`
-		SizeBytes      sql.NullInt64  `db:"size_bytes"`
-		SHA256         sql.NullString `db:"sha256"`
-	}
-	query := `SELECT e.id AS entry_id, e.kind, e.path, o.content_version, o.media_type,
-			o.size_bytes, o.sha256
-		FROM exam_attempt_workspaces w
-		JOIN exam_attempt_workspace_entries e ON e.workspace_id = w.id
-		LEFT JOIN exam_attempt_workspace_objects o ON o.id = e.current_object_id
-			AND o.workspace_id = e.workspace_id
-		WHERE w.exam_attempt_id = ?`
-	args := []any{options.Access.WorkspaceAttemptID().String()}
+	attemptID := options.Access.WorkspaceAttemptID().String()
+	var cursor *keysetCursor
 	if continuation {
-		query += ` AND (e.path, e.id) > (?, ?)`
-		args = append(args, afterPath, options.AfterEntryID.String())
+		cursor = &keysetCursor{afterPath, options.AfterEntryID.String()}
 	}
-
-	query += ` ORDER BY e.path, e.id LIMIT ?`
-	args = append(args, options.Limit+1)
-	if err := tx.Select(ctx, &rows, query, args...); err != nil {
+	order := keysetOrder{first: "e.path", second: "e.id"}
+	query, args := order.appendPage(candidateWorkspaceEntrySelect, []any{attemptID}, cursor, lookaheadLimit(options.Limit))
+	rows, err := list[candidateWorkspaceEntryRow](ctx, tx, "attempt_workspace", attemptID, query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list candidate Attempt Workspace: %w", err)
 	}
-
-	hasMore := len(rows) > options.Limit
-	if hasMore {
-		rows = rows[:options.Limit]
-	}
+	rows, hasMore := trimLookahead(rows, options.Limit)
 
 	result := make([]store.CandidateAttemptWorkspaceItem, 0, len(rows))
 	for _, row := range rows {
-		id, err := model.ParseAttemptWorkspaceEntryID(row.EntryID)
+		item, err := row.item()
 		if err != nil {
-			return nil, invalidPersistedState("attempt_workspace_entry", "id", err)
+			return nil, err
 		}
-
-		var version model.WorkspaceContentVersion
-		if row.ContentVersion.Valid {
-			version, err = model.ParseWorkspaceContentVersion(row.ContentVersion.String)
-			if err != nil {
-				return nil, invalidPersistedState("attempt_workspace_object", "content_version", err)
-			}
-		}
-
-		result = append(result, store.CandidateAttemptWorkspaceItem{
-			EntryID:        id,
-			Kind:           model.StarterWorkspaceEntryKind(row.Kind),
-			Path:           row.Path,
-			ContentVersion: version,
-			MediaType:      row.MediaType.String,
-			SizeBytes:      row.SizeBytes.Int64,
-			SHA256:         row.SHA256.String,
-		})
+		result = append(result, *item)
 	}
 
 	return &store.CandidateAttemptWorkspacePage{WorkspaceID: workspaceID, Cursor: workspace.Cursor, Items: result, HasMore: hasMore}, nil
@@ -822,9 +600,9 @@ func listCandidateWorkspaceSnapshot(
 // ResolveCandidateAccess verifies the candidate's live attempt access under
 // the same locked checks as the presentation read and returns what it
 // resolves to.
-func (s *SQLExamAttemptStore) ResolveCandidateAccess(
+func (s *SQLExamAttemptParticipationStore) ResolveCandidateAccess(
 	ctx context.Context,
-	access store.CandidateAttemptAccess,
+	access store.CandidateAttemptProof,
 ) (*store.CandidateAttemptAccessTarget, error) {
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "resolve candidate Exam Attempt access", func(
 		ctx context.Context,
@@ -865,12 +643,12 @@ func (s *SQLExamAttemptStore) ResolveCandidateAccess(
 // ResolveCandidateResource returns the metadata and stored file rendition of an
 // exam resource in the candidate's admitted exam revision, or a not-found
 // error.
-func (s *SQLExamAttemptStore) ResolveCandidateResource(
+func (s *SQLExamAttemptViewStore) ResolveCandidateResource(
 	ctx context.Context,
-	access store.CandidateAttemptAccess,
+	access store.CandidateAttemptProof,
 	resourceID model.ExamResourceID,
 ) (*store.CandidateResourceContent, error) {
-	guard, err := s.candidateGuard(ctx, access)
+	guard, err := readCandidateGuard(ctx, s.GetMaster(), access)
 	if err != nil {
 		return nil, err
 	}
@@ -878,7 +656,7 @@ func (s *SQLExamAttemptStore) ResolveCandidateResource(
 		return nil, store.NewErrInvalidInput("exam_resource", "id", nil)
 	}
 
-	var row struct {
+	row, err := getOne[struct {
 		ResourceID     string `db:"resource_id"`
 		DisplayName    string `db:"display_name"`
 		Description    string `db:"description"`
@@ -888,15 +666,14 @@ func (s *SQLExamAttemptStore) ResolveCandidateResource(
 		RenditionID    string `db:"rendition_id"`
 		Position       int    `db:"position"`
 		SizeBytes      int64  `db:"size_bytes"`
-	}
-	err = s.GetMaster().Get(ctx, &row, `SELECT resource_id, display_name,
+	}](ctx, s.GetMaster(), "exam_resource", resourceID.String(), `SELECT resource_id, display_name,
 			description_markdown AS description, position, media_type, size_bytes, sha256,
 			file_revision_id, rendition_id
 		FROM exam_revision_resources
 		WHERE exam_revision_id = ?
 			AND resource_id = ?`, guard.RevisionID, resourceID.String())
 	if err != nil {
-		return nil, translateError("exam_resource", resourceID.String(), err)
+		return nil, err
 	}
 
 	fileRevisionID, err := model.ParseFileRevisionID(row.FileRevisionID)
@@ -991,7 +768,10 @@ func resolveCandidateWorkspaceFile(
 	}, nil
 }
 
-var _ store.ExamAttemptStore = (*SQLExamAttemptStore)(nil)
+var _ store.ExamAttemptParticipationStore = (*SQLExamAttemptParticipationStore)(nil)
+var _ store.ExamAttemptSupervisionStore = (*SQLExamAttemptSupervisionStore)(nil)
+var _ store.ExamAttemptScreenClipStore = (*SQLExamAttemptScreenClipStore)(nil)
+var _ store.ExamAttemptViewStore = (*SQLExamAttemptViewStore)(nil)
 
 func boundedParticipationLease(now, end time.Time) time.Time {
 	deadline := now.Add(model.AttemptParticipationInitialLease)

@@ -51,7 +51,7 @@ func userSettingsResource(users *user.Service) route.Resource {
 		Auth:         route.AuthSessionRequired,
 		Idempotency:  route.IdempotencyRequired,
 		MaxBodyBytes: userSettingsReplacementBodyMaxBytes,
-		Errors: userSettingsSessionMutationCodes(
+		Errors: []string{
 			"request.invalid",
 			"user_settings.invalid",
 			"user_settings.format_unsupported",
@@ -62,7 +62,7 @@ func userSettingsResource(users *user.Service) route.Resource {
 			"idempotency.key_invalid",
 			"idempotency.conflict",
 			"idempotency.in_progress",
-		),
+		},
 		Handle: h.replace,
 	}
 	return route.NewResource(
@@ -71,19 +71,11 @@ func userSettingsResource(users *user.Service) route.Resource {
 			Method: http.MethodGet,
 			Path:   path,
 			Auth:   route.AuthSessionRequired,
-			Errors: userSettingsSessionCodes("user_settings.unavailable"),
+			Errors: []string{"user_settings.unavailable"},
 			Handle: h.read,
 		},
 		replace,
 	)
-}
-
-func userSettingsSessionCodes(extra ...string) []string {
-	return append([]string(nil), extra...)
-}
-
-func userSettingsSessionMutationCodes(extra ...string) []string {
-	return userSettingsSessionCodes(extra...)
 }
 
 func (h userSettingsHandlers) read(request route.Request) (route.Result, error) {

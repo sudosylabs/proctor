@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
-	"github.com/sudosylabs/proctor/server/app/realtime"
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -46,7 +46,7 @@ type Service struct {
 	// auditor only begins and fails audits; the store completes them in the
 	// same transaction as the change.
 	auditor           access.MutationAuditAdapter
-	publisher         realtime.Publisher
+	publisher         examnotify.Publisher
 	content           Content
 	now               func() time.Time
 	institutionOrigin string
@@ -70,7 +70,7 @@ type Dependencies struct {
 	Memberships       store.AcademicUnitMemberStore
 	Authorizer        *access.Authorizer
 	Auditor           *access.Auditor
-	Publisher         realtime.Publisher
+	Publisher         examnotify.Publisher
 	Content           Content
 	Now               func() time.Time
 	NewStageID        func() model.ExamCorrectionResourceStageID

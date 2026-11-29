@@ -26,7 +26,7 @@ func TestBrowserIntegrityStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	f := newExamAttemptFixtureWithBrowserPolicy(t, ctx, ss, &policy)
 	connected, focus := connectFocusLossFixture(t, ctx, ss, f, "browser-evidence")
-	access := store.CandidateAttemptAccess{AttemptID: connected.Attempt.ID, CandidateUserID: f.candidate.ID, SessionID: f.session.ID, DesktopRegistrationID: f.session.DesktopRegistrationID, DPoPKeyThumbprint: f.session.DPoPKeyThumbprint, ConnectionID: connected.Connection.ID, ContinuityCredentialHash: focus.ContinuityCredentialHash}
+	access := store.CandidateAttemptProof{AttemptID: connected.Attempt.ID, CandidateUserID: f.candidate.ID, SessionID: f.session.ID, DesktopRegistrationID: f.session.DesktopRegistrationID, DPoPKeyThumbprint: f.session.DPoPKeyThumbprint, ConnectionID: connected.Connection.ID, ContinuityCredentialHash: focus.ContinuityCredentialHash}
 	source := browserSourceID(9001)
 	status, err := startBrowserSourceFixture(t, ctx, ss, &store.BrowserActivitySourceStart{Access: access, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, SourceSessionID: source})
 	require.NoError(t, err)
@@ -65,7 +65,21 @@ func TestBrowserIntegrityStore(t *testing.T, ss store.Store) {
 	require.Equal(t, int64(1), budget.BrowserFlagGroups)
 	require.Equal(t, int64(100), budget.BrowserEvidenceRecords)
 	require.GreaterOrEqual(t, budget.BrowserEvidenceBytes, int64(1))
-	seal := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: store.ExamSubmissionSealAccess{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, ConnectionID: connected.Connection.ID, CandidateUserID: f.candidate.ID, SessionID: f.session.ID, ContinuityCredentialHash: access.ContinuityCredentialHash, ExpectedCurrentRevisionID: f.revisionID, ExpectedWorkspaceCursor: connected.Workspace.Cursor}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: model.NowUTC()}
+	seal := &store.ExamSubmissionSeal{
+		SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(),
+		Access: store.ExamSubmissionSealAccess{
+			CandidateAttemptProof: store.CandidateAttemptProof{
+				AttemptID:                connected.Attempt.ID,
+				ParticipationID:          connected.Participation.ID,
+				Generation:               connected.Participation.Generation,
+				ConnectionID:             connected.Connection.ID,
+				CandidateUserID:          f.candidate.ID,
+				SessionID:                f.session.ID,
+				ContinuityCredentialHash: access.ContinuityCredentialHash,
+			},
+			ExpectedCurrentRevisionID: f.revisionID,
+			ExpectedWorkspaceCursor:   connected.Workspace.Cursor,
+		}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: model.NowUTC()}
 	attachSubmissionReceipt(t, ctx, ss, f.candidate, seal)
 	sealed, err := ss.ExamSubmission().Seal(ctx, seal, examCommand(f.candidate.ID, store.ExamSubmissionSealOperation, "browser-evidence-submit", "browser-evidence-submit"))
 	require.NoError(t, err)
@@ -76,13 +90,13 @@ func TestBrowserIntegrityStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	reviews := ss.ExamIntegrityReview()
 	sub := sealed.Receipt.SubmissionID
-	flags, err := reviews.ListFlags(ctx, store.ExamIntegrityFlagListOptions{SubmissionID: sub, Limit: 200})
+	flags, err := reviews.ListFlags(ctx, store.ExamIntegrityFlagListOptions{Scope: store.EvidenceScope{SubmissionID: sub}, Limit: 200})
 	require.NoError(t, err)
 	require.Len(t, flags.Items, 1)
 	require.NotNil(t, flags.Items[0].Browser)
 	require.Equal(t, 100, flags.Items[0].EvidenceCount)
 	require.Equal(t, int64(1), flags.Items[0].OverflowCount)
-	details, err := reviews.ListEvidence(ctx, store.ExamIntegrityEvidenceListOptions{SubmissionID: sub, FlagID: flags.Items[0].Flag.ID, Limit: 100})
+	details, err := reviews.ListEvidence(ctx, store.ExamIntegrityEvidenceListOptions{Scope: store.EvidenceScope{SubmissionID: sub}, FlagID: flags.Items[0].Flag.ID, Limit: 100})
 	require.NoError(t, err)
 	require.Len(t, details.Items, 100, "bounded independent evidence copies unavailable")
 	require.NotNil(t, details.Items[0].Browser, "bounded independent evidence copies unavailable")
@@ -174,7 +188,7 @@ func TestBrowserIntegrityStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.Equal(t, budget.BrowserEvidenceBytes, finalBudget.BrowserEvidenceBytes, "overflow or replay copied more details")
 	require.Equal(t, int64(100), finalBudget.BrowserEvidenceRecords, "overflow or replay copied more details")
-	flags, err = reviews.ListFlags(ctx, store.ExamIntegrityFlagListOptions{SubmissionID: sub, Limit: 200})
+	flags, err = reviews.ListFlags(ctx, store.ExamIntegrityFlagListOptions{Scope: store.EvidenceScope{SubmissionID: sub}, Limit: 200})
 	require.NoError(t, err)
 	require.Equal(t, int64(2), flags.Items[0].OverflowCount, "overflow counted rejected bytes or replay")
 }
@@ -197,12 +211,25 @@ func TestBrowserIntegrityGroupCapacity(t *testing.T, ss store.Store) {
 	policy := policyFor(0)
 	f := newExamAttemptFixtureWithBrowserPolicy(t, ctx, ss, &policy)
 	connected, focus := connectFocusLossFixture(t, ctx, ss, f, "group-capacity")
-	access := store.CandidateAttemptAccess{AttemptID: connected.Attempt.ID, CandidateUserID: f.candidate.ID, SessionID: f.session.ID, DesktopRegistrationID: f.session.DesktopRegistrationID, DPoPKeyThumbprint: f.session.DPoPKeyThumbprint, ConnectionID: connected.Connection.ID, ContinuityCredentialHash: focus.ContinuityCredentialHash}
-	renewal := &store.ExamAttemptParticipationRenewal{DesktopCompatibilityPolicyRevision: 1, AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID, ConnectionID: connected.Connection.ID, CandidateUserID: f.candidate.ID, SessionID: f.session.ID, Generation: connected.Participation.Generation, DesktopRegistrationID: f.session.DesktopRegistrationID, DPoPKeyThumbprint: f.session.DPoPKeyThumbprint, ContinuityCredentialHash: focus.ContinuityCredentialHash}
+	access := store.CandidateAttemptProof{AttemptID: connected.Attempt.ID, CandidateUserID: f.candidate.ID, SessionID: f.session.ID, DesktopRegistrationID: f.session.DesktopRegistrationID, DPoPKeyThumbprint: f.session.DPoPKeyThumbprint, ConnectionID: connected.Connection.ID, ContinuityCredentialHash: focus.ContinuityCredentialHash}
+	renewal := &store.ExamAttemptParticipationRenewal{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                connected.Attempt.ID,
+			ParticipationID:          connected.Participation.ID,
+			ConnectionID:             connected.Connection.ID,
+			CandidateUserID:          f.candidate.ID,
+			SessionID:                f.session.ID,
+			Generation:               connected.Participation.Generation,
+			DesktopRegistrationID:    f.session.DesktopRegistrationID,
+			DPoPKeyThumbprint:        f.session.DPoPKeyThumbprint,
+			ContinuityCredentialHash: focus.ContinuityCredentialHash,
+		},
+		DesktopCompatibilityPolicyRevision: 1,
+	}
 	prepareParticipationSecurityControl(t, ctx, ss, renewal)
 	renew := func() {
 		renewal.Sequence++
-		_, err := ss.ExamAttempt().RenewParticipation(ctx, renewal)
+		_, err := ss.ExamAttemptParticipation().RenewParticipation(ctx, renewal)
 		require.NoError(t, err)
 	}
 	var predecessor model.BrowserSourceSessionID
@@ -261,7 +288,21 @@ func TestBrowserIntegrityGroupCapacity(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.Equal(t, int64(256), budget.BrowserFlagGroups)
 	require.Equal(t, int64(256), budget.BrowserEvidenceRecords)
-	seal := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: store.ExamSubmissionSealAccess{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, ConnectionID: connected.Connection.ID, CandidateUserID: f.candidate.ID, SessionID: f.session.ID, ContinuityCredentialHash: access.ContinuityCredentialHash, ExpectedCurrentRevisionID: f.revisionID, ExpectedWorkspaceCursor: connected.Workspace.Cursor}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: model.NowUTC()}
+	seal := &store.ExamSubmissionSeal{
+		SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(),
+		Access: store.ExamSubmissionSealAccess{
+			CandidateAttemptProof: store.CandidateAttemptProof{
+				AttemptID:                connected.Attempt.ID,
+				ParticipationID:          connected.Participation.ID,
+				Generation:               connected.Participation.Generation,
+				ConnectionID:             connected.Connection.ID,
+				CandidateUserID:          f.candidate.ID,
+				SessionID:                f.session.ID,
+				ContinuityCredentialHash: access.ContinuityCredentialHash,
+			},
+			ExpectedCurrentRevisionID: f.revisionID,
+			ExpectedWorkspaceCursor:   connected.Workspace.Cursor,
+		}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: model.NowUTC()}
 	attachSubmissionReceipt(t, ctx, ss, f.candidate, seal)
 	sealed, err := ss.ExamSubmission().Seal(ctx, seal, examCommand(f.candidate.ID, store.ExamSubmissionSealOperation, "group-seal", "group-seal"))
 	require.NoError(t, err)
@@ -283,7 +324,7 @@ func TestBrowserIntegrityCopyBoundaries(t *testing.T, ss store.Store, seed func(
 			require.NoError(t, err)
 			f := newExamAttemptFixtureWithBrowserPolicy(t, ctx, ss, &policy)
 			connected, focus := connectFocusLossFixture(t, ctx, ss, f, "copy-boundary")
-			access := store.CandidateAttemptAccess{AttemptID: connected.Attempt.ID, CandidateUserID: f.candidate.ID, SessionID: f.session.ID, DesktopRegistrationID: f.session.DesktopRegistrationID, DPoPKeyThumbprint: f.session.DPoPKeyThumbprint, ConnectionID: connected.Connection.ID, ContinuityCredentialHash: focus.ContinuityCredentialHash}
+			access := store.CandidateAttemptProof{AttemptID: connected.Attempt.ID, CandidateUserID: f.candidate.ID, SessionID: f.session.ID, DesktopRegistrationID: f.session.DesktopRegistrationID, DPoPKeyThumbprint: f.session.DPoPKeyThumbprint, ConnectionID: connected.Connection.ID, ContinuityCredentialHash: focus.ContinuityCredentialHash}
 			source := browserSourceID(9300 + caseIndex)
 			_, err = startBrowserSourceFixture(t, ctx, ss, &store.BrowserActivitySourceStart{Access: access, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, SourceSessionID: source})
 			require.NoError(t, err)
@@ -326,12 +367,26 @@ func TestBrowserIntegrityCopyBoundaries(t *testing.T, ss store.Store, seed func(
 			require.Equal(t, bytes+copies*int64(len(raw)), budget.BrowserEvidenceBytes, "copied evidence crossed %s: %#v", mode, budget)
 			_, err = appendBrowserActivityFixture(t, ctx, ss, batch)
 			require.NoError(t, err)
-			seal := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: store.ExamSubmissionSealAccess{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, ConnectionID: connected.Connection.ID, CandidateUserID: f.candidate.ID, SessionID: f.session.ID, ContinuityCredentialHash: access.ContinuityCredentialHash, ExpectedCurrentRevisionID: f.revisionID, ExpectedWorkspaceCursor: connected.Workspace.Cursor}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: model.NowUTC()}
+			seal := &store.ExamSubmissionSeal{
+				SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(),
+				Access: store.ExamSubmissionSealAccess{
+					CandidateAttemptProof: store.CandidateAttemptProof{
+						AttemptID:                connected.Attempt.ID,
+						ParticipationID:          connected.Participation.ID,
+						Generation:               connected.Participation.Generation,
+						ConnectionID:             connected.Connection.ID,
+						CandidateUserID:          f.candidate.ID,
+						SessionID:                f.session.ID,
+						ContinuityCredentialHash: access.ContinuityCredentialHash,
+					},
+					ExpectedCurrentRevisionID: f.revisionID,
+					ExpectedWorkspaceCursor:   connected.Workspace.Cursor,
+				}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: model.NowUTC()}
 			attachSubmissionReceipt(t, ctx, ss, f.candidate, seal)
 			sealed, err := ss.ExamSubmission().Seal(ctx, seal, examCommand(f.candidate.ID, store.ExamSubmissionSealOperation, "copy-seal", "copy-seal"))
 			require.NoError(t, err)
 			sub := sealed.Receipt.SubmissionID
-			flags, err := ss.ExamIntegrityReview().ListFlags(ctx, store.ExamIntegrityFlagListOptions{SubmissionID: sub, Limit: 100})
+			flags, err := ss.ExamIntegrityReview().ListFlags(ctx, store.ExamIntegrityFlagListOptions{Scope: store.EvidenceScope{SubmissionID: sub}, Limit: 100})
 			require.NoError(t, err)
 			require.Len(t, flags.Items, 1)
 			require.Equal(t, copies, int64(flags.Items[0].EvidenceCount))

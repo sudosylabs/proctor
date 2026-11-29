@@ -16,8 +16,8 @@ import (
 
 // ListCandidateStarterWorkspace is only for comparison with already-admitted
 // starter code; it never reads a later draft or another attempt's bytes.
-func (s *SQLExamAttemptStore) ListCandidateStarterWorkspace(ctx context.Context,
-	access store.CandidateAttemptAccess, limit int) ([]store.CandidateStarterWorkspaceFile, error) {
+func (s *SQLExamAttemptViewStore) ListCandidateStarterWorkspace(ctx context.Context,
+	access store.CandidateAttemptProof, limit int) ([]store.CandidateStarterWorkspaceFile, error) {
 	if limit < 1 || limit > 128 {
 		return nil, store.NewErrInvalidInput("exam_attempt", "starter_limit", nil)
 	}
@@ -26,10 +26,12 @@ func (s *SQLExamAttemptStore) ListCandidateStarterWorkspace(ctx context.Context,
 		if _, err := lockCandidateGuard(ctx, tx, access); err != nil {
 			return nil, err
 		}
-		var ids []string
-		if err := tx.Select(ctx, &ids, `SELECT e.object_id FROM exam_revision_starter_workspace_entries e
+		ids, err := list[string](
+			ctx, tx, "exam_revision_starter_workspace", access.AttemptID.String(),
+			`SELECT e.object_id FROM exam_revision_starter_workspace_entries e
  JOIN exam_attempts a ON a.admission_revision_id=e.exam_revision_id
- WHERE a.id=? AND e.kind='file' ORDER BY e.entry_id LIMIT ?`, access.AttemptID.String(), limit); err != nil {
+ WHERE a.id=? AND e.kind='file' ORDER BY e.entry_id LIMIT ?`, access.AttemptID.String(), limit)
+		if err != nil {
 			return nil, err
 		}
 		result := make([]store.CandidateStarterWorkspaceFile, 0, len(ids))

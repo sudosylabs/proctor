@@ -333,7 +333,7 @@ func (s *SQLAssistantTranscriptStore) CompleteModel(ctx context.Context, input *
 }
 
 func (s *SQLAssistantTranscriptStore) AppendTurn(ctx context.Context, input *store.AssistantTurnAppend) (*model.AssistantRecord, error) {
-	if input == nil || input.Turn.Role != "assistant" || !input.Turn.Valid() {
+	if input == nil || input.Turn.Role != "assistant" {
 		return nil, store.NewErrInvalidInput("assistant_turn", "append", nil)
 	}
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "append assistant turn", func(ctx context.Context, tx *sqlxTxWrapper) (*model.AssistantRecord, error) {
@@ -424,7 +424,15 @@ func (s *SQLAssistantTranscriptStore) appendCall(ctx context.Context, input *sto
 			}
 		}
 
-		return appendAssistantRecord(ctx, tx, input.Access.Editor.AttemptID, model.AssistantRecord{Call: &input.Call, Gap: input.Gap}, false)
+		attemptID := input.Access.Editor.AttemptID
+		record, err := appendAssistantRecord(ctx, tx, attemptID, model.AssistantRecord{Call: &input.Call, Gap: input.Gap}, false)
+		if err != nil {
+			return nil, err
+		}
+		if err = indexAssistantProposal(ctx, tx, attemptID, record); err != nil {
+			return nil, err
+		}
+		return record, nil
 	})
 }
 

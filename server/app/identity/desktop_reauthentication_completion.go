@@ -152,9 +152,9 @@ func (s *Service) CompleteDesktopReauthentication(
 
 	if principal.AuthenticationStrength != model.AuthenticationMultiFactor &&
 		result.Session.AuthenticationStrength == model.AuthenticationMultiFactor {
-		s.publisher.SessionsRevoked(ctx, principal.UserID, []model.SessionID{principal.SessionID}, result.AccessTokenHashes)
+		s.security.SessionsRevoked(ctx, principal.UserID, []model.SessionID{principal.SessionID}, result.AccessTokenHashes)
 	} else {
-		s.publisher.AuthenticationCacheInvalidated(ctx, principal.UserID, result.AccessTokenHashes)
+		s.security.AuthenticationCacheInvalidated(ctx, principal.UserID, result.AccessTokenHashes)
 	}
 	latest := result.Session.AuthenticatedAt
 	if result.Session.ReauthenticatedAt.Time.After(latest) {

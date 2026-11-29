@@ -10,7 +10,6 @@ package job
 import (
 	"context"
 	"math/rand/v2"
-	"sync"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/logging"
@@ -37,6 +36,7 @@ const (
 // long a lost wake can delay a Job. One per engine replaces a timer per
 // worker, so an idle node reads the queue once per backstop.
 type dispatcher struct {
+	*Waker
 	store       store.JobStore
 	types       []model.JobType
 	ready       map[model.JobType]chan struct{}
@@ -44,24 +44,18 @@ type dispatcher struct {
 	diagnostics *logging.Logger
 	queue       QueueRecorder
 	now         func() time.Time
-
-	mu         sync.Mutex
-	pending    map[model.JobType]struct{}
-	pendingAll bool
-	notify     chan struct{}
 }
 
 func newDispatcher(persistence store.JobStore, registry *Registry, backstop time.Duration,
-	diagnostics *logging.Logger, recorder Recorder, now func() time.Time) *dispatcher {
+	diagnostics *logging.Logger, recorder Recorder, now func() time.Time, waker *Waker) *dispatcher {
 	d := &dispatcher{
+		Waker:       waker,
 		store:       persistence,
 		types:       registry.Types(),
 		ready:       map[model.JobType]chan struct{}{},
 		backstop:    backstop,
 		diagnostics: diagnostics,
 		now:         now,
-		pending:     map[model.JobType]struct{}{},
-		notify:      make(chan struct{}, 1),
 	}
 	d.queue, _ = recorder.(QueueRecorder)
 	for _, jobType := range d.types {
@@ -69,24 +63,6 @@ func newDispatcher(persistence store.JobStore, registry *Registry, backstop time
 		d.ready[jobType] = make(chan struct{}, max(descriptor.Concurrency, 1))
 	}
 	return d
-}
-
-// wake asks for the types' workers to look for work now; no types means
-// every type. It never blocks, and wakes that arrive together coalesce.
-func (d *dispatcher) wake(source WakeSource, types ...model.JobType) {
-	d.record(source)
-	d.mu.Lock()
-	if len(types) == 0 {
-		d.pendingAll = true
-	}
-	for _, jobType := range types {
-		d.pending[jobType] = struct{}{}
-	}
-	d.mu.Unlock()
-	select {
-	case d.notify <- struct{}{}:
-	default:
-	}
 }
 
 // heard is the listener's wake: a type it was told about, or every type
@@ -97,12 +73,6 @@ func (d *dispatcher) heard(types ...model.JobType) {
 		return
 	}
 	d.wake(WakeNotify, types...)
-}
-
-func (d *dispatcher) record(source WakeSource) {
-	if d.queue != nil && source != "" {
-		d.queue.Woke(source)
-	}
 }
 
 func (d *dispatcher) takePending() []model.JobType {

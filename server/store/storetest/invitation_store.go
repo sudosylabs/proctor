@@ -381,8 +381,9 @@ func testOnboardingImportTeacherAndRoleNoOps(t *testing.T, ss store.Store) {
 	teacherIssue := teacherAcademicUnitInvitationIssueFixture(t, ss, actor, unit, targetRole, at)
 	teacherIssue.Invitation.TargetEmail = "onboarding-teacher-" + model.NewID() + "@example.edu"
 	require.NoError(t, teacherIssue.Invitation.Validate())
-	teacher, err := ss.Invitation().IssueTeacherAcademicUnit(ctx, teacherIssue)
+	teacherIssued, err := ss.Invitation().IssueTeacherAcademicUnit(ctx, teacherIssue, nil)
 	require.NoError(t, err)
+	teacher := teacherIssued.Invitation
 	teacherImportID := createExecutingOnboardingImport(t, ctx, ss, actor, principal, model.OnboardingImportTeacherAcademicUnit,
 		model.RoleScopeAcademicUnit, unit.ID.String(), targetRole.ID, at, store.OnboardingImportRow{Operation: "teacher_academic_unit.create",
 			ScopeType: model.RoleScopeAcademicUnit, ScopeID: unit.ID.String(), TargetRevision: unit.Revision, RoleID: targetRole.ID,
@@ -393,7 +394,7 @@ func testOnboardingImportTeacherAndRoleNoOps(t *testing.T, ss store.Store) {
 	teacherNoMail.Occurrence, teacherNoMail.Delivery, teacherNoMail.DeliveryJob = nil, nil, nil
 	teacherCommand := invitationTestCommand(actor.ID, "invitation.teacher_academic_unit.issue", "onboarding-teacher-row", "onboarding-teacher-row")
 	teacherCommand.OnboardingImportID, teacherCommand.OnboardingImportRowNumber = teacherImportID, 1
-	teacherResult, err := ss.Invitation().IssueTeacherAcademicUnitIdempotently(ctx, teacherNoMail, teacherCommand)
+	teacherResult, err := ss.Invitation().IssueTeacherAcademicUnit(ctx, teacherNoMail, teacherCommand)
 	require.NoError(t, err)
 	require.True(t, teacherResult.NoOp)
 	require.NotNil(t, teacherResult.Invitation)
@@ -404,8 +405,9 @@ func testOnboardingImportTeacherAndRoleNoOps(t *testing.T, ss store.Store) {
 		IntendedStartsAt: at, InviterUserID: actor.ID, ScopeType: model.RoleScopeAcademicUnit, ScopeID: unit.ID.String(),
 		ClaimHash: model.HashInvitationClaim(model.NewCredentialToken()), IssuedAt: at})
 	require.NoError(t, err)
-	roleInvitation, err := ss.Invitation().IssueScopedRole(ctx, scopedRoleInvitationIssueFixture(t, ss, roleCandidate))
+	roleInvitationIssued, err := ss.Invitation().IssueScopedRole(ctx, scopedRoleInvitationIssueFixture(t, ss, roleCandidate), nil)
 	require.NoError(t, err)
+	roleInvitation := roleInvitationIssued.Invitation
 	roleImportID := createExecutingOnboardingImport(t, ctx, ss, actor, principal, model.OnboardingImportInstitution,
 		model.RoleScopeInstitution, unit.InstitutionID.String(), "", at, store.OnboardingImportRow{Operation: "academic_unit_role.create",
 			ScopeType: model.RoleScopeAcademicUnit, ScopeID: unit.ID.String(), TargetRevision: unit.Revision, RoleID: targetRole.ID,
@@ -417,7 +419,7 @@ func testOnboardingImportTeacherAndRoleNoOps(t *testing.T, ss store.Store) {
 	roleNoMail.Occurrence, roleNoMail.Delivery, roleNoMail.DeliveryJob = nil, nil, nil
 	roleCommand := invitationTestCommand(actor.ID, "invitation.academic_unit_role.issue", "onboarding-role-row", "onboarding-role-row")
 	roleCommand.OnboardingImportID, roleCommand.OnboardingImportRowNumber = roleImportID, 1
-	roleResult, err := ss.Invitation().IssueScopedRoleIdempotently(ctx, roleNoMail, roleCommand)
+	roleResult, err := ss.Invitation().IssueScopedRole(ctx, roleNoMail, roleCommand)
 	require.NoError(t, err)
 	require.True(t, roleResult.NoOp)
 	require.NotNil(t, roleResult.Invitation)
@@ -479,7 +481,7 @@ func testOnboardingImportLifecycle(t *testing.T, ss store.Store) {
 	issue := studentClassInvitationIssueFixture(t, ss, actor, class, fixture.period, at)
 	command := invitationTestCommand(actor.ID, "invitation.student_class.issue", "onboarding-row-1", "onboarding-row-1")
 	command.OnboardingImportID, command.OnboardingImportRowNumber = importID, 1
-	issued, err := ss.Invitation().IssueStudentClassIdempotently(ctx, issue, command)
+	issued, err := ss.Invitation().IssueStudentClass(ctx, issue, command)
 	require.NoError(t, err)
 	invitationID := issued.Invitation.ID
 	completed, err := ss.OnboardingImport().GetOnboardingImport(ctx, importID)
@@ -517,7 +519,7 @@ func testOnboardingImportLifecycle(t *testing.T, ss store.Store) {
 	noOpIssue.Occurrence, noOpIssue.Delivery, noOpIssue.DeliveryJob = nil, nil, nil
 	noOpCommand := invitationTestCommand(actor.ID, "invitation.student_class.issue", "onboarding-row-no-op", "onboarding-row-no-op")
 	noOpCommand.OnboardingImportID, noOpCommand.OnboardingImportRowNumber = noOpID, 1
-	noOpResult, err := ss.Invitation().IssueStudentClassIdempotently(ctx, noOpIssue, noOpCommand)
+	noOpResult, err := ss.Invitation().IssueStudentClass(ctx, noOpIssue, noOpCommand)
 	require.NoError(t, err)
 	require.True(t, noOpResult.NoOp)
 	require.NotNil(t, noOpResult.Invitation)
@@ -539,7 +541,7 @@ func testOnboardingImportLifecycle(t *testing.T, ss store.Store) {
 	require.NoError(t, canceledIssue.Invitation.Validate())
 	canceledCommand := invitationTestCommand(actor.ID, "invitation.student_class.issue", "onboarding-row-canceled", "onboarding-row-canceled")
 	canceledCommand.OnboardingImportID, canceledCommand.OnboardingImportRowNumber = cancelRaceID, 1
-	_, err = ss.Invitation().IssueStudentClassIdempotently(ctx, canceledIssue, canceledCommand)
+	_, err = ss.Invitation().IssueStudentClass(ctx, canceledIssue, canceledCommand)
 	require.True(t, store.IsConflict(err), "canceled row issue error")
 	_, err = ss.Invitation().Get(ctx, canceledIssue.Invitation.ID)
 	require.True(t, store.IsNotFound(err), "canceled row Invitation error")
@@ -737,7 +739,7 @@ func testInvitationBatchCommandIdempotency(t *testing.T, ss store.Store) {
 	issue.Invitation.TargetEmail = "batch-" + model.NewID() + "@example.edu"
 	require.NoError(t, issue.Invitation.Validate())
 	issueCommand := invitationTestCommand(inviter.ID, "invitation.student_class.issue", "batch-row-0", "same-issue")
-	created, err := ss.Invitation().IssueStudentClassIdempotently(ctx, issue, issueCommand)
+	created, err := ss.Invitation().IssueStudentClass(ctx, issue, issueCommand)
 	require.NoError(t, err)
 	require.False(t, created.Replayed)
 	require.Equal(t, issue.Invitation.ID, created.Invitation.ID)
@@ -745,7 +747,7 @@ func testInvitationBatchCommandIdempotency(t *testing.T, ss store.Store) {
 	replayIssue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt.Add(time.Second))
 	replayIssue.Invitation.TargetEmail = issue.Invitation.TargetEmail
 	require.NoError(t, replayIssue.Invitation.Validate())
-	replayed, err := ss.Invitation().IssueStudentClassIdempotently(ctx, replayIssue, issueCommand)
+	replayed, err := ss.Invitation().IssueStudentClass(ctx, replayIssue, issueCommand)
 	require.NoError(t, err)
 	require.True(t, replayed.Replayed)
 	require.Equal(t, created.Invitation.ID, replayed.Invitation.ID)
@@ -757,7 +759,7 @@ func testInvitationBatchCommandIdempotency(t *testing.T, ss store.Store) {
 	require.Contains(t, string(replayAudit.Result), "idempotency_replayed")
 	require.NotContains(t, string(replayAudit.Result), issue.Invitation.TargetEmail)
 	conflicting := invitationTestCommand(inviter.ID, issueCommand.Operation, "batch-row-0", "changed-issue")
-	if _, err = ss.Invitation().IssueStudentClassIdempotently(ctx, replayIssue, conflicting); err == nil {
+	if _, err = ss.Invitation().IssueStudentClass(ctx, replayIssue, conflicting); err == nil {
 		require.FailNow(t, "conflicting Invitation issue idempotency reuse succeeded")
 	} else {
 		var conflict *store.ErrIdempotencyConflict
@@ -772,7 +774,7 @@ func testInvitationBatchCommandIdempotency(t *testing.T, ss store.Store) {
 		ClaimHash: newHash, Occurrence: occurrence, Delivery: delivery, DeliveryJob: job, ActorUserID: inviter.ID,
 		AuditEventID: resendAudit.ID, AuditAt: model.NowUTC()}
 	resendCommand := invitationTestCommand(inviter.ID, "invitation.resend", "batch-row-1", "same-resend")
-	resent, err := ss.Invitation().ResendIdempotently(ctx, resend, resendCommand)
+	resent, err := ss.Invitation().Resend(ctx, resend, resendCommand)
 	require.NoError(t, err)
 	require.False(t, resent.Replayed)
 	require.Equal(t, created.Invitation.Revision+1, resent.Record.Invitation.Revision)
@@ -783,7 +785,7 @@ func testInvitationBatchCommandIdempotency(t *testing.T, ss store.Store) {
 	replayResend := &store.InvitationResend{ID: created.Invitation.ID, ExpectedRevision: created.Invitation.Revision,
 		ClaimHash: model.HashInvitationClaim(model.NewCredentialToken()), Occurrence: replayOccurrence, Delivery: replayDelivery,
 		DeliveryJob: replayJob, ActorUserID: inviter.ID, AuditEventID: replayResendAudit.ID, AuditAt: model.NowUTC()}
-	replayedResend, err := ss.Invitation().ResendIdempotently(ctx, replayResend, resendCommand)
+	replayedResend, err := ss.Invitation().Resend(ctx, replayResend, resendCommand)
 	require.NoError(t, err)
 	require.True(t, replayedResend.Replayed)
 	require.Equal(t, resent.Record.Invitation.Revision, replayedResend.Record.Invitation.Revision)
@@ -847,8 +849,9 @@ func testInvitationAdministrationPaginationIsStable(t *testing.T, ss store.Store
 		issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
 		issue.Invitation.TargetEmail = "pagination-" + model.NewID() + "@example.edu"
 		require.NoError(t, issue.Invitation.Validate())
-		invitation, err := ss.Invitation().IssueStudentClass(ctx, issue)
+		invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 		require.NoError(t, err)
+		invitation := invitationIssued.Invitation
 		created[invitation.ID] = struct{}{}
 	}
 
@@ -926,8 +929,9 @@ func testInvitationAdministrationRevokeAndReplaceAreRevisionFenced(t *testing.T,
 	issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
 	issue.Invitation.TargetEmail = "revoke-replace-race-" + model.NewID() + "@example.edu"
 	require.NoError(t, issue.Invitation.Validate())
-	current, err := ss.Invitation().IssueStudentClass(ctx, issue)
+	currentIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
+	current := currentIssued.Invitation
 
 	changed, err := model.NewStudentClassInvitation(model.StudentClassInvitationInput{ID: model.NewInvitationID(),
 		TargetEmail: "revoke-replace-winner-" + model.NewID() + "@example.edu", ClassID: class.ID,
@@ -953,7 +957,8 @@ func testInvitationAdministrationRevokeAndReplaceAreRevisionFenced(t *testing.T,
 		RevocationNotice: &store.PreparedMail{Occurrence: revocationOccurrence, Delivery: revocationDelivery, Job: revocationJob},
 		AuditEventID:     revocationAudit.ID, AuditAt: model.NowUTC()}
 
-	var revoked, replaced *store.InvitationAdministrationRecord
+	var revoked *store.InvitationAdministrationCommandResult
+	var replaced *store.InvitationAdministrationRecord
 	var revokeErr, replaceErr error
 	start := make(chan struct{})
 	var wait sync.WaitGroup
@@ -961,7 +966,7 @@ func testInvitationAdministrationRevokeAndReplaceAreRevisionFenced(t *testing.T,
 	go func() {
 		defer wait.Done()
 		<-start
-		revoked, revokeErr = ss.Invitation().Revoke(ctx, revocation)
+		revoked, revokeErr = ss.Invitation().Revoke(ctx, revocation, nil)
 	}()
 	go func() {
 		defer wait.Done()
@@ -1003,8 +1008,9 @@ func testInvitationAdministrationResendIsRevisionFenced(t *testing.T, ss store.S
 	issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
 	issue.Invitation.TargetEmail = "resend-race-" + model.NewID() + "@example.edu"
 	require.NoError(t, issue.Invitation.Validate())
-	invitation, err := ss.Invitation().IssueStudentClass(ctx, issue)
+	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
+	invitation := invitationIssued.Invitation
 
 	inputs := make([]*store.InvitationResend, 2)
 	for index := range inputs {
@@ -1015,7 +1021,7 @@ func testInvitationAdministrationResendIsRevisionFenced(t *testing.T, ss store.S
 			ClaimHash: model.HashInvitationClaim(model.NewCredentialToken()), Occurrence: occurrence, Delivery: delivery,
 			DeliveryJob: job, ActorUserID: inviter.ID, AuditEventID: audit.ID, AuditAt: model.NowUTC()}
 	}
-	results := make([]*store.InvitationAdministrationRecord, 2)
+	results := make([]*store.InvitationAdministrationCommandResult, 2)
 	errors := make([]error, 2)
 	start := make(chan struct{})
 	var wait sync.WaitGroup
@@ -1024,7 +1030,7 @@ func testInvitationAdministrationResendIsRevisionFenced(t *testing.T, ss store.S
 		go func(index int) {
 			defer wait.Done()
 			<-start
-			results[index], errors[index] = ss.Invitation().Resend(ctx, inputs[index])
+			results[index], errors[index] = ss.Invitation().Resend(ctx, inputs[index], nil)
 		}(index)
 	}
 	close(start)
@@ -1040,7 +1046,7 @@ func testInvitationAdministrationResendIsRevisionFenced(t *testing.T, ss store.S
 	require.GreaterOrEqual(t, winner, 0, "concurrent Resend() results=%#v errors=%v", results, errors)
 	require.Error(t, errors[1-winner], "concurrent Resend() results=%#v errors=%v", results, errors)
 	require.NotNil(t, results[winner], "concurrent Resend() results=%#v errors=%v", results, errors)
-	require.Equal(t, invitation.Revision+1, results[winner].Invitation.Revision, "concurrent Resend() results=%#v errors=%v", results, errors)
+	require.Equal(t, invitation.Revision+1, results[winner].Record.Invitation.Revision, "concurrent Resend() results=%#v errors=%v", results, errors)
 	_, err = ss.Invitation().GetByClaimHash(ctx, inputs[winner].ClaimHash)
 	require.NoError(t, err)
 	_, err = ss.Invitation().GetByClaimHash(ctx, inputs[1-winner].ClaimHash)
@@ -1055,8 +1061,9 @@ func testInvitationAdministrationLifecycle(t *testing.T, ss store.Store) {
 	issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
 	issue.Invitation.TargetEmail = "lifecycle-" + model.NewID() + "@example.edu"
 	require.NoError(t, issue.Invitation.Validate())
-	invitation, err := ss.Invitation().IssueStudentClass(ctx, issue)
+	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
+	invitation := invitationIssued.Invitation
 
 	visibility := store.InvitationVisibilityScope{ClassIDs: []model.ClassID{class.ID}}
 	page, err := ss.Invitation().List(ctx, store.InvitationListOptions{Visibility: visibility,
@@ -1082,10 +1089,11 @@ func testInvitationAdministrationLifecycle(t *testing.T, ss store.Store) {
 	occurrence, delivery, job := invitationLifecycleMailFixture(t, invitation.ID, inviter.ID,
 		model.MailTemplateAccessStudentClassInvitation, model.JobTypeMailDeliverCredential, model.NowUTC(), invitation.ExpiresAt)
 	audit := saveInvitationLifecycleAuditAttempt(t, ctx, ss, inviter.ID, class.ID.String(), "invitation.resend")
-	resent, err := ss.Invitation().Resend(ctx, &store.InvitationResend{ID: invitation.ID, ExpectedRevision: invitation.Revision,
+	resentResult, err := ss.Invitation().Resend(ctx, &store.InvitationResend{ID: invitation.ID, ExpectedRevision: invitation.Revision,
 		ClaimHash: newHash, Occurrence: occurrence, Delivery: delivery, DeliveryJob: job, ActorUserID: inviter.ID,
-		AuditEventID: audit.ID, AuditAt: model.NowUTC()})
+		AuditEventID: audit.ID, AuditAt: model.NowUTC()}, nil)
 	require.NoError(t, err)
+	resent := resentResult.Record
 	require.Equal(t, newHash, resent.Invitation.ClaimHash)
 	require.Equal(t, invitation.Revision+1, resent.Invitation.Revision)
 	require.Equal(t, invitation.ExpiresAt, resent.Invitation.ExpiresAt)
@@ -1109,11 +1117,12 @@ func testInvitationAdministrationLifecycle(t *testing.T, ss store.Store) {
 	revocationOccurrence, revocationDelivery, revocationJob := invitationLifecycleMailFixture(t, invitation.ID, inviter.ID,
 		model.MailTemplateAccessInvitationRevoked, model.JobTypeMailDeliver, model.NowUTC(), model.NowUTC().Add(24*time.Hour))
 	revocationAudit := saveInvitationLifecycleAuditAttempt(t, ctx, ss, inviter.ID, class.ID.String(), "invitation.revoke")
-	revoked, err := ss.Invitation().Revoke(ctx, &store.InvitationRevocation{ID: invitation.ID,
+	revokedResult, err := ss.Invitation().Revoke(ctx, &store.InvitationRevocation{ID: invitation.ID,
 		ExpectedRevision: resent.Invitation.Revision, ActorUserID: inviter.ID,
 		RevocationNotice: &store.PreparedMail{Occurrence: revocationOccurrence, Delivery: revocationDelivery, Job: revocationJob},
-		AuditEventID:     revocationAudit.ID, AuditAt: model.NowUTC()})
+		AuditEventID:     revocationAudit.ID, AuditAt: model.NowUTC()}, nil)
 	require.NoError(t, err)
+	revoked := revokedResult.Record
 	require.Equal(t, model.InvitationRevoked, revoked.Invitation.State)
 	require.NotNil(t, revoked.Delivery)
 	require.Equal(t, model.MailTemplateAccessInvitationRevoked, revoked.Delivery.TemplateKey)
@@ -1125,16 +1134,18 @@ func testInvitationAdministrationLifecycle(t *testing.T, ss store.Store) {
 	unsentIssue := studentClassInvitationIssueFixture(t, ss, unsentInviter, unsentClass, unsentFixture.period, unsentAt)
 	unsentIssue.Invitation.TargetEmail = "unsent-revoke-" + model.NewID() + "@example.edu"
 	require.NoError(t, unsentIssue.Invitation.Validate())
-	unsent, err := ss.Invitation().IssueStudentClass(ctx, unsentIssue)
+	unsentIssued, err := ss.Invitation().IssueStudentClass(ctx, unsentIssue, nil)
 	require.NoError(t, err)
+	unsent := unsentIssued.Invitation
 	unusedOccurrence, unusedDelivery, unusedJob := invitationLifecycleMailFixture(t, unsent.ID, unsentInviter.ID,
 		model.MailTemplateAccessInvitationRevoked, model.JobTypeMailDeliver, model.NowUTC(), model.NowUTC().Add(24*time.Hour))
 	unsentAudit := saveInvitationLifecycleAuditAttempt(t, ctx, ss, unsentInviter.ID, unsentClass.ID.String(), "invitation.revoke")
-	unsentRevoked, err := ss.Invitation().Revoke(ctx, &store.InvitationRevocation{ID: unsent.ID,
+	unsentRevokedResult, err := ss.Invitation().Revoke(ctx, &store.InvitationRevocation{ID: unsent.ID,
 		ExpectedRevision: unsent.Revision, ActorUserID: unsentInviter.ID,
 		RevocationNotice: &store.PreparedMail{Occurrence: unusedOccurrence, Delivery: unusedDelivery, Job: unusedJob},
-		AuditEventID:     unsentAudit.ID, AuditAt: model.NowUTC()})
+		AuditEventID:     unsentAudit.ID, AuditAt: model.NowUTC()}, nil)
 	require.NoError(t, err)
+	unsentRevoked := unsentRevokedResult.Record
 	require.Equal(t, model.InvitationRevoked, unsentRevoked.Invitation.State)
 	require.Nil(t, unsentRevoked.Delivery)
 	_, err = ss.Mail().GetDelivery(ctx, unusedDelivery.ID)
@@ -1148,8 +1159,9 @@ func testInvitationAdministrationLifecycle(t *testing.T, ss store.Store) {
 	replacementIssue := studentClassInvitationIssueFixture(t, ss, replacementInviter, replacementClass, replacementFixture.period, replacementAt)
 	replacementIssue.Invitation.TargetEmail = "replace-current-" + model.NewID() + "@example.edu"
 	require.NoError(t, replacementIssue.Invitation.Validate())
-	current, err := ss.Invitation().IssueStudentClass(ctx, replacementIssue)
+	currentIssued, err := ss.Invitation().IssueStudentClass(ctx, replacementIssue, nil)
 	require.NoError(t, err)
+	current := currentIssued.Invitation
 	samePackage := *current
 	samePackage.ID, samePackage.ClaimHash = model.NewInvitationID(), model.HashInvitationClaim(model.NewCredentialToken())
 	samePackage.CreatedAt, samePackage.UpdatedAt = model.NowUTC(), model.NowUTC()
@@ -1309,8 +1321,9 @@ func scopedRoleInvitationRaceFixture(t *testing.T, ctx context.Context, ss store
 		InviterUserID: inviter.ID, ScopeType: model.RoleScopeAcademicUnit, ScopeID: unit.ID.String(),
 		ClaimHash: model.HashInvitationClaim(model.NewCredentialToken()), IssuedAt: at})
 	require.NoError(t, err)
-	invitation, err := ss.Invitation().IssueScopedRole(ctx, scopedRoleInvitationIssueFixture(t, ss, candidate))
+	invitationIssued, err := ss.Invitation().IssueScopedRole(ctx, scopedRoleInvitationIssueFixture(t, ss, candidate), nil)
 	require.NoError(t, err)
+	invitation := invitationIssued.Invitation
 	session, _, _ := saveSession(t, ctx, ss, existing.ID.String(), 10)
 	acceptance := scopedRoleInvitationAcceptanceFixture(t, ctx, ss, invitation, existing.ID, session.ID, model.NowUTC())
 	return invitation, issuerBinding, targetRole, acceptance
@@ -1337,8 +1350,9 @@ func testInstitutionRoleInvitationExistingUserAtomicAndReplaySafe(t *testing.T, 
 		ClaimHash: model.HashInvitationClaim(model.NewCredentialToken()), IssuedAt: issuedAt})
 	require.NoError(t, err)
 	issue := scopedRoleInvitationIssueFixture(t, ss, invitation)
-	created, err := ss.Invitation().IssueScopedRole(ctx, issue)
+	creationResult, err := ss.Invitation().IssueScopedRole(ctx, issue, nil)
 	require.NoError(t, err)
+	created := creationResult.Invitation
 	session, _, _ := saveSession(t, ctx, ss, existing.ID.String(), 10)
 	acceptances := []*store.ScopedRoleInvitationAcceptance{
 		scopedRoleInvitationAcceptanceFixture(t, ctx, ss, created, existing.ID, session.ID, model.NowUTC()),
@@ -1403,8 +1417,9 @@ func testScopedRoleInvitationExistingUserAtomicAndReplaySafe(t *testing.T, ss st
 		ClaimHash: model.HashInvitationClaim(model.NewCredentialToken()), IssuedAt: issuedAt})
 	require.NoError(t, err)
 	issue := scopedRoleInvitationIssueFixture(t, ss, invitation)
-	created, err := ss.Invitation().IssueScopedRole(ctx, issue)
+	creationResult, err := ss.Invitation().IssueScopedRole(ctx, issue, nil)
 	require.NoError(t, err)
+	created := creationResult.Invitation
 	require.Equal(t, model.InvitationPurposeAcademicUnitRole, created.Purpose)
 	require.Equal(t, targetRole.ID, created.RoleID)
 	existingBinding, err := SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: existing.ID, RoleID: targetRole.ID,
@@ -1520,7 +1535,7 @@ func testInvitationIssueSerializesWithInviterDisable(
 	fixture, class, inviter, _, _, issuedAt := invitationAcceptanceStoreFixture(t, ctx, ss, "disable-race")
 	issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
 	err := disable(t, ctx, inviter, func() error {
-		_, issueErr := ss.Invitation().IssueStudentClass(ctx, issue)
+		_, issueErr := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 		return issueErr
 	})
 	require.True(t, store.IsConflict(err), "IssueStudentClass() concurrent disable error")
@@ -1536,8 +1551,9 @@ func testInvitationAcceptSerializesWithBindingEnd(
 	ctx := context.Background()
 	fixture, class, inviter, _, binding, issuedAt := invitationAcceptanceStoreFixture(t, ctx, ss, "binding-race")
 	issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
-	invitation, err := ss.Invitation().IssueStudentClass(ctx, issue)
+	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
+	invitation := invitationIssued.Invitation
 	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, model.NowUTC())
 	err = end(t, ctx, binding, func() error {
 		_, acceptErr := ss.Invitation().AcceptStudentClass(ctx, acceptance)
@@ -1557,8 +1573,9 @@ func testInvitationAcceptSerializesWithRoleArchive(
 	ctx := context.Background()
 	fixture, class, inviter, role, _, issuedAt := invitationAcceptanceStoreFixture(t, ctx, ss, "role-race")
 	issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
-	invitation, err := ss.Invitation().IssueStudentClass(ctx, issue)
+	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
+	invitation := invitationIssued.Invitation
 	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, model.NowUTC())
 	err = archive(t, ctx, role, func() error {
 		_, acceptErr := ss.Invitation().AcceptStudentClass(ctx, acceptance)
@@ -1574,8 +1591,9 @@ func testInvitationAcceptStudentClassCommitsSuppressedNoticeWhenMailDisabled(t *
 	ctx := context.Background()
 	fixture, class, inviter, _, _, issuedAt := invitationAcceptanceStoreFixture(t, ctx, ss, "disabled-mail")
 	issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
-	invitation, err := ss.Invitation().IssueStudentClass(ctx, issue)
+	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
+	invitation := invitationIssued.Invitation
 	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, model.NowUTC())
 	acceptance.Delivery.State = model.MailDeliverySuppressed
 	acceptance.Delivery.PublicFailureCode = model.MailDeliveryDisabledCode
@@ -1624,8 +1642,9 @@ func testInvitationIssueStudentClassTerminalizesElapsedPendingInvitation(
 	first.Invitation.IntendedStartsAt = issuedAt
 	// The window must outlast claiming and starting the delivery on a loaded host.
 	first.Invitation.IntendedEndsAt = model.OptionalTimeFrom(model.NowUTC().Add(6 * time.Second))
-	created, err := ss.Invitation().IssueStudentClass(ctx, first)
+	creationResult, err := ss.Invitation().IssueStudentClass(ctx, first, nil)
 	require.NoError(t, err)
+	created := creationResult.Invitation
 	claimed := false
 	for attempt := 0; attempt < 32 && !claimed; attempt++ {
 		claim, claimErr := ss.Job().ClaimNext(ctx, &store.JobClaimRequest{
@@ -1642,8 +1661,9 @@ func testInvitationIssueStudentClassTerminalizesElapsedPendingInvitation(
 	second := studentClassInvitationIssueFixture(t, ss, inviter, class, period, model.NowUTC())
 	second.Invitation.IntendedStartsAt = model.NowUTC()
 	second.Invitation.TargetEmail = first.Invitation.TargetEmail
-	replacement, err := ss.Invitation().IssueStudentClass(ctx, second)
+	replacementResult, err := ss.Invitation().IssueStudentClass(ctx, second, nil)
 	require.NoError(t, err)
+	replacement := replacementResult.Invitation
 	old, err := ss.Invitation().Get(ctx, created.ID)
 	require.NoError(t, err)
 	require.Equal(t, model.InvitationExpired, old.State, "elapsed/replacement Invitations = %#v / %#v", old, replacement)
@@ -1674,8 +1694,9 @@ func testInvitationAcceptStudentClassResolvesExistingUser(t *testing.T, ss store
 	require.NoError(t, err)
 	issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
 	issue.Invitation.TargetEmail = existing.Email
-	invitation, err := ss.Invitation().IssueStudentClass(ctx, issue)
+	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
+	invitation := invitationIssued.Invitation
 	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, model.NowUTC())
 	handle, proof := model.NewCredentialToken(), model.NewCredentialToken()
 	transaction, err := ss.BrowserAuthentication().CreateInvitation(ctx, &store.BrowserInvitationTransactionCreation{
@@ -1693,8 +1714,9 @@ func testInvitationAcceptStudentClassResolvesExistingUser(t *testing.T, ss store
 	otherIssue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, model.NowUTC())
 	otherIssue.Invitation.TargetEmail = "cross-proof-" + model.NewID() + "@example.edu"
 	otherIssue.Invitation.Suggestions.Username = "cross-proof-" + model.NewID()
-	otherInvitation, err := ss.Invitation().IssueStudentClass(ctx, otherIssue)
+	otherInvitationIssued, err := ss.Invitation().IssueStudentClass(ctx, otherIssue, nil)
 	require.NoError(t, err)
+	otherInvitation := otherInvitationIssued.Invitation
 	otherAcceptance := studentClassInvitationAcceptanceFixture(t, otherInvitation, model.NowUTC())
 	otherHandle, otherProof := model.NewCredentialToken(), model.NewCredentialToken()
 	otherTransaction, err := ss.BrowserAuthentication().CreateInvitation(ctx, &store.BrowserInvitationTransactionCreation{
@@ -1775,8 +1797,9 @@ func testBrowserInvitationTransactionCreation(t *testing.T, ss store.Store, prob
 		input.Invitation.TargetEmail = "browser-" + unique + "@example.edu"
 		input.Invitation.Suggestions.Username = "browser-" + unique
 		input.Invitation.IntendedEndsAt = intendedEnd
-		created, err := ss.Invitation().IssueStudentClass(ctx, input)
+		creationResult, err := ss.Invitation().IssueStudentClass(ctx, input, nil)
 		require.NoError(t, err)
+		created := creationResult.Invitation
 		return created
 	}
 	newCreation := func(invitation *model.Invitation) (*store.BrowserInvitationTransactionCreation, string, string) {
@@ -1925,8 +1948,9 @@ func testInvitationAcceptStudentClassRejectsConflictingMembershipAtomically(t *t
 	require.NoError(t, err)
 	issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
 	issue.Invitation.TargetEmail = existing.Email
-	invitation, err := ss.Invitation().IssueStudentClass(ctx, issue)
+	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
+	invitation := invitationIssued.Invitation
 	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, model.NowUTC())
 	_, err = ss.Invitation().AcceptStudentClass(ctx, acceptance)
 	require.Error(t, err, "AcceptStudentClass() accepted a conflicting active Class membership")
@@ -1972,8 +1996,9 @@ func testInvitationIssueStudentClassAtomic(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 
 	input := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
-	created, err := ss.Invitation().IssueStudentClass(ctx, input)
+	creationResult, err := ss.Invitation().IssueStudentClass(ctx, input, nil)
 	require.NoError(t, err)
+	created := creationResult.Invitation
 	require.Equal(t, input.Invitation.ID, created.ID)
 	require.Equal(t, "student@example.edu", created.TargetEmail)
 	require.Equal(t, input.Invitation.ClaimHash, created.ClaimHash)
@@ -2002,7 +2027,7 @@ func testInvitationIssueStudentClassAtomic(t *testing.T, ss store.Store) {
 	rollback := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt.Add(time.Second))
 	rollback.Invitation.TargetEmail = "rollback@example.edu"
 	rollback.AuditEventID = model.NewAuditEventID()
-	_, err = ss.Invitation().IssueStudentClass(ctx, rollback)
+	_, err = ss.Invitation().IssueStudentClass(ctx, rollback, nil)
 	require.Error(t, err, "IssueStudentClass() succeeded without its durable audit attempt")
 	_, err = ss.Invitation().Get(ctx, rollback.Invitation.ID)
 	require.True(t, store.IsNotFound(err), "rolled-back Invitation error")
@@ -2066,8 +2091,9 @@ func testInvitationAcceptStudentClassAtomicAndReplaySafe(t *testing.T, ss store.
 	require.NoError(t, err)
 
 	issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
-	invitation, err := ss.Invitation().IssueStudentClass(ctx, issue)
+	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
+	invitation := invitationIssued.Invitation
 	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, model.NowUTC())
 	accepted, err := ss.Invitation().AcceptStudentClass(ctx, acceptance)
 	require.NoError(t, err)

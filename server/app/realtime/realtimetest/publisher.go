@@ -23,12 +23,12 @@ type Method string
 // The Publisher methods a Call can record.
 const (
 	Publish                        Method = "Publish"
-	UnbindExamAttemptConnection    Method = "UnbindExamAttemptConnection"
+	Unbind                         Method = "Unbind"
 	SessionsRevoked                Method = "SessionsRevoked"
 	AuthenticationCacheInvalidated Method = "AuthenticationCacheInvalidated"
 	InvalidateAuthorization        Method = "InvalidateAuthorization"
-	InvalidateCurrentUserContext   Method = "InvalidateCurrentUserContext"
-	Report                         Method = "Report"
+
+	Report Method = "Report"
 )
 
 // Call is one recorded Publisher call. Fields of other methods stay zero, so
@@ -36,7 +36,8 @@ const (
 type Call struct {
 	Method            Method
 	Event             realtime.Event
-	ConnectionID      model.AttemptConnectionID
+	BindingKey        string
+	BindingID         string
 	UserID            model.UserID
 	SessionIDs        []model.SessionID
 	AccessTokenHashes []string
@@ -91,9 +92,9 @@ func (p *Publisher) PublishExamChange(ctx context.Context, event realtime.Event,
 	return p.Publish(ctx, event)
 }
 
-// UnbindExamAttemptConnection records the connection ID.
-func (p *Publisher) UnbindExamAttemptConnection(_ context.Context, connectionID model.AttemptConnectionID) error {
-	return p.record(Call{Method: UnbindExamAttemptConnection, ConnectionID: connectionID})
+// Unbind records the binding selector.
+func (p *Publisher) Unbind(_ context.Context, key, id string) error {
+	return p.record(Call{Method: Unbind, BindingKey: key, BindingID: id})
 }
 
 // SessionsRevoked records the user, sessions and access token hashes.
@@ -114,11 +115,6 @@ func (p *Publisher) AuthenticationCacheInvalidated(_ context.Context, userID mod
 // InvalidateAuthorization records the user.
 func (p *Publisher) InvalidateAuthorization(_ context.Context, userID model.UserID) {
 	_ = p.record(Call{Method: InvalidateAuthorization, UserID: userID})
-}
-
-// InvalidateCurrentUserContext records the user.
-func (p *Publisher) InvalidateCurrentUserContext(_ context.Context, userID model.UserID) error {
-	return p.record(Call{Method: InvalidateCurrentUserContext, UserID: userID})
 }
 
 // Report records the operation and the error it failed with.

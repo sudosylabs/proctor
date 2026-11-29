@@ -1016,8 +1016,8 @@
       "visual_system": "proctor-diagrams-v2",
       "last_reviewed": "2026-11-15",
       "review_triggers": [
-        "server/app/exam/attempt/candidate_access.go",
-        "server/app/exam/attempt/connection.go",
+        "server/app/exam/attempt/participation/candidate_access.go",
+        "server/app/exam/attempt/participation/connection.go",
         "server/httpapi/exam_attempt.go"
       ],
       "visual_review": {
@@ -1067,9 +1067,9 @@
       "visual_system": "proctor-diagrams-v2",
       "last_reviewed": "2026-11-15",
       "review_triggers": [
-        "server/app/exam/attempt/participation_renewal.go",
-        "server/app/exam/attempt/participation_expiry.go",
-        "server/app/exam/attempt/reallow.go",
+        "server/app/exam/attempt/participation/participation_renewal.go",
+        "server/app/exam/attempt/participation/participation_expiry.go",
+        "server/app/exam/attempt/participation/reallow.go",
         "server/app/jobs/exam_attempt_expiry.go",
         "server/model/exam_attempt.go",
         "server/store/sqlstore/exam_attempt_store.go"
@@ -1121,7 +1121,8 @@
       "visual_system": "proctor-diagrams-v2",
       "last_reviewed": "2026-11-15",
       "review_triggers": [
-        "server/app/exam/attempt/browser_activity.go",
+        "server/app/exam/attempt/integrity/browser_activity.go",
+        "server/app/exam/attempt/delivery/browser_source.go",
         "server/model/browser_activity.go",
         "server/openapi/fragments/attempts-and-workspaces/exam-attempts-presentation.yaml"
       ],
@@ -1173,7 +1174,7 @@
       "last_reviewed": "2026-11-15",
       "review_triggers": [
         "server/model/exam_submission.go",
-        "server/app/exam/attempt/submission.go",
+        "server/app/exam/attempt/submission/submission.go",
         "server/store/sqlstore/exam_submission_store.go"
       ],
       "visual_review": {

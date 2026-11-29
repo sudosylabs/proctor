@@ -47,9 +47,16 @@ func TestExamAttemptParticipationRenewalContractIsHashOnlyAndSafe(t *testing.T) 
 	t.Parallel()
 	credentialHash := model.HashToken(model.NewCredentialToken())
 	input := ExamAttemptParticipationRenewal{
-		AttemptID: model.NewExamAttemptID(), ParticipationID: model.NewAttemptParticipationID(),
-		ConnectionID: model.NewAttemptConnectionID(), CandidateUserID: model.NewUserID(), SessionID: model.NewSessionID(),
-		Generation: 4, Sequence: 9, ContinuityCredentialHash: credentialHash,
+		CandidateAttemptProof: CandidateAttemptProof{
+			AttemptID:                model.NewExamAttemptID(),
+			ParticipationID:          model.NewAttemptParticipationID(),
+			ConnectionID:             model.NewAttemptConnectionID(),
+			CandidateUserID:          model.NewUserID(),
+			SessionID:                model.NewSessionID(),
+			Generation:               4,
+			ContinuityCredentialHash: credentialHash,
+		},
+		Sequence: 9,
 	}
 	databaseNow := time.Date(2026, time.August, 18, 9, 0, 0, 0, time.UTC)
 	result := ExamAttemptParticipationRenewalResult{AttemptID: input.AttemptID, ParticipationID: input.ParticipationID,
@@ -89,8 +96,8 @@ func TestExamAttemptParticipationExpiryContractIsConditionalBoundedAndSafe(t *te
 	for _, target := range []any{due, result} {
 		assertNoCredentialMaterialFields(t, reflect.TypeOf(target))
 	}
-	_, exists := reflect.TypeOf((*ExamAttemptStore)(nil)).Elem().MethodByName("ResolveParticipationExpiry")
-	require.True(t, exists, "ExamAttemptStore is missing exact late-renew expiry resolution")
+	_, exists := reflect.TypeOf((*ExamAttemptParticipationStore)(nil)).Elem().MethodByName("ResolveParticipationExpiry")
+	require.True(t, exists, "ExamAttemptParticipationStore is missing exact late-renew expiry resolution")
 }
 
 func TestExamAttemptReallowContractIsRevisionFencedAndPrivateReasonSafe(t *testing.T) {
@@ -116,7 +123,7 @@ func TestExamAttemptReallowContractIsRevisionFencedAndPrivateReasonSafe(t *testi
 func TestCandidateAttemptSelectorsBindTheAuthenticatedSession(t *testing.T) {
 	t.Parallel()
 	sessionID := model.NewSessionID()
-	access := CandidateAttemptAccess{AttemptID: model.NewExamAttemptID(), CandidateUserID: model.NewUserID(),
+	access := CandidateAttemptProof{AttemptID: model.NewExamAttemptID(), CandidateUserID: model.NewUserID(),
 		SessionID: sessionID, ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: model.HashToken(model.NewCredentialToken())}
 	closure := ExamAttemptConnectionClose{ConnectionID: access.ConnectionID, CandidateUserID: access.CandidateUserID, SessionID: sessionID}
 	require.Equal(t, sessionID, access.SessionID, "session-bound selectors = %#v / %#v", access, closure)

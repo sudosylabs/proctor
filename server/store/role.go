@@ -21,11 +21,27 @@ type RoleCreation struct {
 	AuditAt      time.Time
 }
 
+// Validate checks the role definition before the application persists it.
+func (in *RoleCreation) Validate() error {
+	if err := in.Role.ValidateDefinition(); err != nil {
+		return NewErrInvalidInput("role", "value", nil).Wrap(err)
+	}
+	return nil
+}
+
 // RoleUpdate updates a custom role and completes its recorded audit attempt.
 type RoleUpdate struct {
 	Role         *model.Role
 	AuditEventID model.AuditEventID
 	AuditAt      time.Time
+}
+
+// Validate checks the role definition before the application persists it.
+func (in *RoleUpdate) Validate() error {
+	if err := in.Role.ValidateDefinition(); err != nil {
+		return NewErrInvalidInput("role", "value", nil).Wrap(err)
+	}
+	return nil
 }
 
 // RoleArchive archives a custom role and completes its recorded audit attempt.

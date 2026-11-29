@@ -147,7 +147,7 @@ func (s *Service) GetInvitation(
 		return InvitationAdministrationView{}, err
 	}
 
-	record, err := s.invitations.GetForAdministration(ctx, id, visibility)
+	record, err := s.getInvitationForAdministration(ctx, id, visibility)
 	if err != nil {
 		return InvitationAdministrationView{}, invitationStoreErrors.Translate(err)
 	}
@@ -171,7 +171,7 @@ func (s *Service) ResendInvitation(
 		return InvitationAdministrationView{}, err
 	}
 
-	current, err := s.invitations.GetForAdministration(ctx, id, visibility)
+	current, err := s.getInvitationForAdministration(ctx, id, visibility)
 	if err != nil {
 		return InvitationAdministrationView{}, invitationStoreErrors.Translate(err)
 	}
@@ -287,17 +287,11 @@ func (s *Service) ResendInvitation(
 				AuditEventID:     reference.ID,
 				AuditAt:          reference.MutationAt,
 			}
-			if commandIdempotency != nil {
-				value, storeErr := s.invitations.ResendIdempotently(ctx, input, commandIdempotency)
-				if storeErr == nil && value.Duplicate {
-					return nil, apperror.New("onboarding_batch.duplicate")
-				}
-
-				return value, storeErr
+			value, storeErr := s.invitations.Resend(ctx, input, commandIdempotency)
+			if storeErr == nil && value.Duplicate {
+				return nil, apperror.New("onboarding_batch.duplicate")
 			}
-
-			record, storeErr := s.invitations.Resend(ctx, input)
-			return &store.InvitationAdministrationCommandResult{Record: record}, storeErr
+			return value, storeErr
 		},
 		invitationStoreErrors.Translate,
 	)
@@ -326,7 +320,7 @@ func (s *Service) RevokeInvitation(
 		return InvitationAdministrationView{}, err
 	}
 
-	current, err := s.invitations.GetForAdministration(ctx, id, visibility)
+	current, err := s.getInvitationForAdministration(ctx, id, visibility)
 	if err != nil {
 		return InvitationAdministrationView{}, invitationStoreErrors.Translate(err)
 	}
@@ -425,17 +419,11 @@ func (s *Service) RevokeInvitation(
 				AuditEventID: reference.ID,
 				AuditAt:      reference.MutationAt,
 			}
-			if commandIdempotency != nil {
-				value, storeErr := s.invitations.RevokeIdempotently(ctx, input, commandIdempotency)
-				if storeErr == nil && value.Duplicate {
-					return nil, apperror.New("onboarding_batch.duplicate")
-				}
-
-				return value, storeErr
+			value, storeErr := s.invitations.Revoke(ctx, input, commandIdempotency)
+			if storeErr == nil && value.Duplicate {
+				return nil, apperror.New("onboarding_batch.duplicate")
 			}
-
-			record, storeErr := s.invitations.Revoke(ctx, input)
-			return &store.InvitationAdministrationCommandResult{Record: record}, storeErr
+			return value, storeErr
 		},
 		invitationStoreErrors.Translate,
 	)
@@ -446,4 +434,14 @@ func (s *Service) RevokeInvitation(
 	view := invitationAdministrationView(result.Record)
 	view.Replayed = result.Replayed
 	return view, nil
+}
+
+func (s *Service) getInvitationForAdministration(
+	ctx context.Context, id model.InvitationID, visibility store.InvitationVisibilityScope,
+) (*store.InvitationAdministrationRecord, error) {
+	query := store.InvitationLookup{ID: id}
+	if err := query.Validate(); err != nil {
+		return nil, err
+	}
+	return s.invitations.GetForAdministration(ctx, query.ID, visibility)
 }

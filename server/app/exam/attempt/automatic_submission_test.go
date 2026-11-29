@@ -38,15 +38,15 @@ func TestAutomaticSealUsesBoundedSystemAuditAndPublishesOnlyFreshResult(t *testi
 		ExamID: target.ExamID, SittingID: target.SittingID, ClassID: target.ClassID, CandidateUserID: target.CandidateUserID,
 		ParticipationID: target.ParticipationID, Generation: target.Generation, ConnectionID: target.ConnectionID},
 		ConnectionClosed: true}
-	_, err := f.service.ListAutomaticSealTargets(context.Background(), invocation.System{}, target.SittingID, model.ExamAttemptID(""), 20)
+	_, err := f.submission.ListAutomaticSealTargets(context.Background(), invocation.System{}, target.SittingID, model.ExamAttemptID(""), 20)
 	require.Equal(t, "exam.attempt.invalid", apperror.CodeOf(err, ""), "a seal-target page without its Job identity")
-	items, err := f.service.ListAutomaticSealTargets(context.Background(), invocation.Job(model.NewJobID(), model.NewJobAttemptID()), target.SittingID, model.ExamAttemptID(""), 20)
+	items, err := f.submission.ListAutomaticSealTargets(context.Background(), invocation.Job(model.NewJobID(), model.NewJobAttemptID()), target.SittingID, model.ExamAttemptID(""), 20)
 	require.NoError(t, err, "targets=%#v options=%#v err", items, f.submissions.automaticOptions)
 	require.Len(t, items, 1, "targets=%#v options=%#v err", items, f.submissions.automaticOptions)
 	require.Equal(t, target, items[0], "targets=%#v options=%#v err", items, f.submissions.automaticOptions)
 	require.Equal(t, 20, f.submissions.automaticOptions.Limit, "targets=%#v options=%#v err", items, f.submissions.automaticOptions)
 	jobID, jobAttemptID := model.NewJobID(), model.NewJobAttemptID()
-	result, err := f.service.SealForSittingClose(context.Background(), invocation.System{JobID: jobID, AttemptID: jobAttemptID}, target)
+	result, err := f.submission.SealForSittingClose(context.Background(), invocation.System{JobID: jobID, AttemptID: jobAttemptID}, target)
 	require.NoError(t, err, "result=%#v input=%#v effects=%d err", result, f.submissions.automaticInput, len(f.publisher.Calls()))
 	require.Equal(t, retained, result.Receipt.SubmissionID, "result=%#v input=%#v effects=%d err", result, f.submissions.automaticInput, len(f.publisher.Calls()))
 	require.True(t, result.ConnectionClosed, "result=%#v input=%#v effects=%d err", result, f.submissions.automaticInput, len(f.publisher.Calls()))
@@ -72,7 +72,7 @@ func TestAutomaticSealUsesBoundedSystemAuditAndPublishesOnlyFreshResult(t *testi
 	require.Empty(t, f.settler.settled, "the automatic seal asks for no new settle")
 	f.submissions.automaticResult.Replayed = true
 	f.submissions.automaticResult.ConnectionClosed = false
-	_, err = f.service.SealForSittingClose(context.Background(), invocation.System{JobID: jobID, AttemptID: jobAttemptID}, target)
+	_, err = f.submission.SealForSittingClose(context.Background(), invocation.System{JobID: jobID, AttemptID: jobAttemptID}, target)
 	require.NoError(t, err)
 	require.Equal(t, submittedCalls(t, result.SubmissionResult, true), f.publisher.Calls(), "replay duplicated effects")
 }

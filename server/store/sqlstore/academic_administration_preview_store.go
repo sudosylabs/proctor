@@ -315,13 +315,13 @@ func (s SQLInvitationStore) CountAcademicAdministrationPreviewGroups(
 	}
 	query = query.GroupBy("1", "2").OrderBy("1", "2")
 
-	rows := []struct {
+	rows, readErr := listBuilder[struct {
 		Class  string `db:"class"`
 		Reason string `db:"reason"`
 		Rows   int    `db:"rows"`
-	}{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("count academic administration preview groups: %w", err)
+	}](ctx, s.GetMaster(), "academic_administration_preview", "", query)
+	if readErr != nil {
+		return nil, fmt.Errorf("count academic administration preview groups: %w", readErr)
 	}
 	groups := make([]store.AcademicAdministrationPreviewGroup, 0, len(rows))
 	for _, row := range rows {
@@ -363,7 +363,7 @@ func (s SQLInvitationStore) ListAcademicAdministrationPreviewRows(
 		From("onboarding_import_rows r").
 		Join("onboarding_imports oi ON oi.id = r.import_id AND oi.mode = 'academic_administration_filter'").
 		Where(sq.Eq{"r.import_id": options.ImportID.String()}).
-		Where(sq.Gt{"r.row_number": options.AfterRowNumber}).
+		Where(keysetOrder{first: "r.row_number"}.predicate(), options.AfterRowNumber).
 		Where(academicAdministrationPreviewClassSQL+" = ?", string(options.Class))
 	if options.Reason != "" {
 		query = query.Where(sq.Eq{"r.preview_code": options.Reason})
@@ -374,7 +374,7 @@ func (s SQLInvitationStore) ListAcademicAdministrationPreviewRows(
 	}
 	query = query.OrderBy("r.row_number").Limit(uint64(options.Limit))
 
-	rows := []struct {
+	rows, readErr2 := listBuilder[struct {
 		RowNumber   int                             `db:"row_number"`
 		UserID      string                          `db:"user_id"`
 		Username    string                          `db:"username"`
@@ -384,9 +384,9 @@ func (s SQLInvitationStore) ListAcademicAdministrationPreviewRows(
 		Status      model.OnboardingImportRowStatus `db:"status"`
 		PublicCode  string                          `db:"public_code"`
 		ResourceID  string                          `db:"result_ref"`
-	}{}
-	if err = s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list academic administration preview rows: %w", err)
+	}](ctx, s.GetMaster(), "academic_administration_preview", "", query)
+	if readErr2 != nil {
+		return nil, fmt.Errorf("list academic administration preview rows: %w", readErr2)
 	}
 	values := make([]store.AcademicAdministrationPreviewRow, 0, len(rows))
 	for _, row := range rows {

@@ -20,7 +20,7 @@ import (
 
 func TestFocusLossSignalContractIsHashOnlySequencedAndEffectSafe(t *testing.T) {
 	t.Parallel()
-	access := ExamAttemptFocusLossAccess{AttemptID: model.NewExamAttemptID(), ParticipationID: model.NewAttemptParticipationID(),
+	access := CandidateAttemptProof{AttemptID: model.NewExamAttemptID(), ParticipationID: model.NewAttemptParticipationID(),
 		Generation: 3, CandidateUserID: model.NewUserID(), SessionID: model.NewSessionID(), ConnectionID: model.NewAttemptConnectionID(),
 		ContinuityCredentialHash: model.HashToken(model.NewCredentialToken())}
 	target := ExamAttemptFocusLossTarget{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(), ClassID: model.NewClassID(),

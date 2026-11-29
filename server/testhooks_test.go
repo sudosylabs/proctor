@@ -81,7 +81,19 @@ func (s *hookStore) AcademicPeriod() store.AcademicPeriodStore { return hookAcad
 func (s *hookStore) ExamAuthoring() store.ExamAuthoringStore {
 	return hookExamAuthoringStore{}
 }
-func (s *hookStore) ExamAttempt() store.ExamAttemptStore {
+func (s *hookStore) ExamAttemptParticipation() store.ExamAttemptParticipationStore {
+	return hookExamAttemptStore{}
+}
+
+func (s *hookStore) ExamAttemptSupervision() store.ExamAttemptSupervisionStore {
+	return hookExamAttemptStore{}
+}
+
+func (s *hookStore) ExamAttemptScreenClip() store.ExamAttemptScreenClipStore {
+	return hookExamAttemptStore{}
+}
+
+func (s *hookStore) ExamAttemptView() store.ExamAttemptViewStore {
 	return hookExamAttemptStore{}
 }
 func (s *hookStore) ExamFocusLoss() store.ExamFocusLossStore {
@@ -213,7 +225,12 @@ func (s *hookStore) Close() error {
 }
 
 type hookExamAuthoringStore struct{ store.ExamAuthoringStore }
-type hookExamAttemptStore struct{ store.ExamAttemptStore }
+type hookExamAttemptStore struct {
+	store.ExamAttemptParticipationStore
+	store.ExamAttemptSupervisionStore
+	store.ExamAttemptScreenClipStore
+	store.ExamAttemptViewStore
+}
 type hookExamFocusLossStore struct{ store.ExamFocusLossStore }
 type hookSecurityPreflightStore struct{ store.SecurityPreflightStore }
 type hookNativeDeliveryStore struct{ store.NativeDeliveryStore }

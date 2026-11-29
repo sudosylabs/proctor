@@ -411,7 +411,7 @@ func (s *Service) readAcademicAdministrationPreview(
 		return nil, apperror.New("request.invalid")
 	}
 
-	value, err := s.imports.GetOnboardingImport(ctx, id)
+	value, err := s.getStoredOnboardingImport(ctx, id)
 	if err != nil {
 		return nil, academicAdministrationPreviewStoreErrors.Translate(err)
 	}

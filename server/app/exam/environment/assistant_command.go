@@ -76,12 +76,12 @@ func (t *Terminals) RunAssistantCommand(
 		command.OutputLimit > model.AssistantCallResultMaximumBytes {
 		return AssistantCommandResult{}, ErrAssistantCommandInvalid
 	}
-	at, err := t.reach(ctx, candidate.AttemptID)
+	at, err := t.deps.Access.reach(ctx, candidate.AttemptID)
 	if err != nil {
 		return AssistantCommandResult{}, terminalFailure(err)
 	}
 	started := t.deps.Now()
-	err = t.fenced(ctx, &at, func(fence Fence) error {
+	err = t.deps.Access.fenced(ctx, &at, func(fence Fence) error {
 		_, startErr := at.machine.StartProcess(ctx, fence, ProcessSpec{Tag: command.Tag, Argv: command.Argv,
 			Streams: ProcessStreamsPipes, Timeout: command.Timeout})
 		return startErr
@@ -152,7 +152,7 @@ func (t *Terminals) RunAssistantCommand(
 func (t *Terminals) killAssistantCommand(at reached, tag model.AttemptEnvironmentProcessTag) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = t.fenced(ctx, &at, func(fence Fence) error { return at.machine.SignalProcess(ctx, fence, tag, SignalKill) })
+	_ = t.deps.Access.fenced(ctx, &at, func(fence Fence) error { return at.machine.SignalProcess(ctx, fence, tag, SignalKill) })
 }
 
 func (s *AssistantStream) add(data []byte, limit int) {

@@ -13,12 +13,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
-	"github.com/sudosylabs/proctor/server/store"
 )
-
-// classMembershipSittingPage is how many sittings of one class a membership
-// change reads at a time.
-const classMembershipSittingPage = 200
 
 func (s *Service) publishAcademicUnitCreated(ctx context.Context, unit *model.AcademicUnit) error {
 	return s.publishAcademicUnit(ctx, realtime.NewAcademicUnitCreatedEvent, unit)
@@ -99,68 +94,4 @@ func (s *Service) publishUserChanged(ctx context.Context, userID model.UserID) {
 	if err := realtime.PublishUsersChanged(ctx, s.publisher, userID); err != nil {
 		s.publisher.Report(ctx, "user.changed", err)
 	}
-}
-
-// PublishClassMembershipChanged invalidates the candidate's socket permissions,
-// tells the candidate's viewers and each class's viewers to refetch them,
-// then tells the managers of every sitting
-// of each class to refresh their board. One failed publication never stops
-// the rest; failures are returned joined.
-//
-// It is a function rather than a Service method because invitation
-// acceptance in app/onboarding grants a class membership through its own
-// store operation and owes the same publications.
-func PublishClassMembershipChanged(
-	ctx context.Context,
-	publisher realtime.Publisher,
-	sittings store.ExamSittingStore,
-	classes store.ClassStore,
-	candidateID model.UserID,
-	classIDs []model.ClassID,
-) error {
-	if sittings == nil || publisher == nil || classes == nil {
-		return errors.New("Class Membership realtime dependencies are invalid")
-	}
-
-	if !candidateID.IsValid() {
-		return errors.New("Class Membership realtime requires a valid user")
-	}
-
-	publisher.InvalidateAuthorization(ctx, candidateID)
-	errs := []error{
-		realtime.PublishUsersChanged(ctx, publisher, candidateID),
-		realtime.PublishClassesChanged(ctx, publisher, classes, classIDs...)}
-	seen := make(map[model.ClassID]struct{}, len(classIDs))
-	for _, classID := range classIDs {
-		if !classID.IsValid() {
-			errs = append(errs, errors.New("Class Membership invalidation requires a valid Class identity"))
-			continue
-		}
-
-		if _, exists := seen[classID]; exists {
-			continue
-		}
-
-		seen[classID] = struct{}{}
-		var after model.ExamSittingID
-		for {
-			targets, listErr := sittings.ListInvalidationTargetsByClass(ctx, classID, after, classMembershipSittingPage)
-			if listErr != nil {
-				errs = append(errs, listErr)
-				break
-			}
-
-			for _, target := range targets {
-				errs = append(errs, realtime.PublishSittingBoardChanged(ctx, publisher, target.ExamID, target.SittingID))
-			}
-
-			if len(targets) < classMembershipSittingPage {
-				break
-			}
-
-			after = targets[len(targets)-1].SittingID
-		}
-	}
-
-	return errors.Join(errs...)
 }

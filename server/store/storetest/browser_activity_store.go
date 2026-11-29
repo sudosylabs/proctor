@@ -215,11 +215,18 @@ func testBrowserActivityLifecycle(t *testing.T, ss store.Store, refill DeliveryR
 		SourceSessionID: replacementID, Events: replacementEvents,
 	})
 	require.NoError(t, err)
-	sealAccess := store.ExamSubmissionSealAccess{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
-		Generation: connected.Participation.Generation, ConnectionID: connected.Connection.ID,
-		CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
-		ContinuityCredentialHash: access.ContinuityCredentialHash, ExpectedCurrentRevisionID: fixture.revisionID,
-		ExpectedWorkspaceCursor: connected.Workspace.Cursor,
+	sealAccess := store.ExamSubmissionSealAccess{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                connected.Attempt.ID,
+			ParticipationID:          connected.Participation.ID,
+			Generation:               connected.Participation.Generation,
+			ConnectionID:             connected.Connection.ID,
+			CandidateUserID:          fixture.candidate.ID,
+			SessionID:                fixture.session.ID,
+			ContinuityCredentialHash: access.ContinuityCredentialHash,
+		},
+		ExpectedCurrentRevisionID: fixture.revisionID,
+		ExpectedWorkspaceCursor:   connected.Workspace.Cursor,
 	}
 	seal := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: sealAccess,
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
@@ -255,7 +262,19 @@ func testCompleteBrowserActivitySubmission(t *testing.T, ss store.Store) {
 		Events: []model.BrowserActivityEvent{browserActivityEvent(1, model.BrowserActivityOpened, fixture.revisionID)}})
 	require.NoError(t, err)
 
-	sealAccess := store.ExamSubmissionSealAccess{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, ConnectionID: connected.Connection.ID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID, ContinuityCredentialHash: access.ContinuityCredentialHash, ExpectedCurrentRevisionID: fixture.revisionID, ExpectedWorkspaceCursor: connected.Workspace.Cursor}
+	sealAccess := store.ExamSubmissionSealAccess{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                connected.Attempt.ID,
+			ParticipationID:          connected.Participation.ID,
+			Generation:               connected.Participation.Generation,
+			ConnectionID:             connected.Connection.ID,
+			CandidateUserID:          fixture.candidate.ID,
+			SessionID:                fixture.session.ID,
+			ContinuityCredentialHash: access.ContinuityCredentialHash,
+		},
+		ExpectedCurrentRevisionID: fixture.revisionID,
+		ExpectedWorkspaceCursor:   connected.Workspace.Cursor,
+	}
 	input := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: sealAccess, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 	attachSubmissionReceipt(t, ctx, ss, fixture.candidate, input)
 	sealed, err := ss.ExamSubmission().Seal(ctx, input, examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "browser-complete-submit", "browser-complete-submit"))
@@ -329,18 +348,31 @@ func testBrowserActivitySourceLimit(t *testing.T, ss store.Store) {
 	require.Len(t, statuses, 17)
 	require.Equal(t, browserSourceID(100), statuses[0].SourceSessionID)
 	require.Equal(t, current, statuses[16].SourceSessionID)
-	presentation, err := ss.ExamAttempt().GetCandidatePresentation(ctx, access)
+	presentation, err := ss.ExamAttemptView().GetCandidatePresentation(ctx, access)
 	require.NoError(t, err)
 	require.Equal(t, store.CandidateBrowserTemporarilyUnavailable, presentation.RuntimeCapabilities.Browser.State)
 	require.True(t, presentation.RuntimeCapabilities.WorkspaceMutationAllowed)
 	require.True(t, presentation.RuntimeCapabilities.SubmissionAllowed)
 	// Exhausting runtime resets does not spend correction starts. A genuine
 	// later policy revision recovers the Browser and may use all 32 successors.
-	renewal := &store.ExamAttemptParticipationRenewal{DesktopCompatibilityPolicyRevision: 1, AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID, ConnectionID: connected.Connection.ID, CandidateUserID: f.candidate.ID, SessionID: f.session.ID, Generation: connected.Participation.Generation, DesktopRegistrationID: f.session.DesktopRegistrationID, DPoPKeyThumbprint: f.session.DPoPKeyThumbprint, ContinuityCredentialHash: access.ContinuityCredentialHash}
+	renewal := &store.ExamAttemptParticipationRenewal{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                connected.Attempt.ID,
+			ParticipationID:          connected.Participation.ID,
+			ConnectionID:             connected.Connection.ID,
+			CandidateUserID:          f.candidate.ID,
+			SessionID:                f.session.ID,
+			Generation:               connected.Participation.Generation,
+			DesktopRegistrationID:    f.session.DesktopRegistrationID,
+			DPoPKeyThumbprint:        f.session.DPoPKeyThumbprint,
+			ContinuityCredentialHash: access.ContinuityCredentialHash,
+		},
+		DesktopCompatibilityPolicyRevision: 1,
+	}
 	prepareParticipationSecurityControl(t, ctx, ss, renewal)
 	for index := 1; index <= model.BrowserCorrectionStartLimit; index++ {
 		renewal.Sequence++
-		_, err = ss.ExamAttempt().RenewParticipation(ctx, renewal)
+		_, err = ss.ExamAttemptParticipation().RenewParticipation(ctx, renewal)
 		require.NoError(t, err)
 		policy, newErr := model.NewBrowserPolicy(true, "start", []model.BrowserPolicyRule{{RuleID: "start", Origin: "https://example.edu", PathPrefix: fmt.Sprintf("/revision-%d", index), HostMatch: model.BrowserPolicyHostExact, AllowRedirects: true, BlockedNavigationOutcome: model.BrowserPolicyBlockedNavigationRecord}})
 		require.NoError(t, newErr)
@@ -384,7 +416,7 @@ func testBrowserActivitySourceLimit(t *testing.T, ss store.Store) {
 
 func newBrowserActivityFixture(t *testing.T, ctx context.Context, ss store.Store,
 	key string,
-) (examAttemptFixture, *store.ExamAttemptConnectResult, store.CandidateAttemptAccess) {
+) (examAttemptFixture, *store.ExamAttemptConnectResult, store.CandidateAttemptProof) {
 	t.Helper()
 	policy, err := model.NewBrowserPolicy(true, "start", []model.BrowserPolicyRule{{RuleID: "start",
 		Origin: "https://example.edu", PathPrefix: "/", HostMatch: model.BrowserPolicyHostExact,
@@ -392,7 +424,7 @@ func newBrowserActivityFixture(t *testing.T, ctx context.Context, ss store.Store
 	require.NoError(t, err)
 	fixture := newExamAttemptFixtureWithBrowserPolicy(t, ctx, ss, &policy)
 	connected, focusAccess := connectFocusLossFixture(t, ctx, ss, fixture, key)
-	access := store.CandidateAttemptAccess{AttemptID: connected.Attempt.ID, CandidateUserID: fixture.candidate.ID,
+	access := store.CandidateAttemptProof{AttemptID: connected.Attempt.ID, CandidateUserID: fixture.candidate.ID,
 		SessionID: fixture.session.ID, DesktopRegistrationID: fixture.session.DesktopRegistrationID,
 		DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, ConnectionID: connected.Connection.ID,
 		ContinuityCredentialHash: focusAccess.ContinuityCredentialHash}
@@ -432,7 +464,7 @@ func assertBrowserActivityAcknowledgement(t *testing.T, value *model.BrowserActi
 
 func startBrowserSourceFixture(t *testing.T, ctx context.Context, ss store.Store, input *store.BrowserActivitySourceStart) (*model.BrowserSourceStatus, error) {
 	t.Helper()
-	presentation, err := ss.ExamAttempt().GetCandidatePresentation(ctx, input.Access)
+	presentation, err := ss.ExamAttemptView().GetCandidatePresentation(ctx, input.Access)
 	if err != nil {
 		return nil, err
 	}

@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/model"
@@ -27,10 +29,10 @@ func TestScreenClipRequestAuthorizesFirstAndKeepsItsReasonPrivate(t *testing.T) 
 	f := newFixture(t)
 	managerID := useManagerCall(f)
 	reason := "candidate seemed to read from a second screen"
-	command := RequestScreenClipCommand{ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID,
+	command := integrity.RequestScreenClipCommand{ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID,
 		Range: model.ScreenClipRange{FromSessionStart: true, End: f.at}, PrivateReason: reason, IdempotencyKey: "clip-key"}
 
-	result, err := f.service.RequestScreenClip(context.Background(), f.inv, command)
+	result, err := f.integrity.RequestScreenClip(context.Background(), f.inv, command)
 	require.NoError(t, err)
 	input := f.persistence.screenClipRequest
 	require.NotNil(t, input)
@@ -63,7 +65,7 @@ func TestScreenClipListShowsTheReasonOnlyToTheSittingsManagers(t *testing.T) {
 	manager := newFixture(t)
 	useManagerCall(manager)
 	manager.persistence.attemptScreenClips = []store.ExamAttemptManagedScreenClip{managerClip, incidentClip}
-	clips, err := manager.service.ListScreenClips(context.Background(), manager.inv, manager.sitting.ExamID, manager.sitting.ID, manager.attemptID)
+	clips, err := manager.integrity.ListScreenClips(context.Background(), manager.inv, manager.sitting.ExamID, manager.sitting.ID, manager.attemptID)
 	require.NoError(t, err)
 	require.Len(t, clips, 2)
 	require.Equal(t, reason, clips[0].PrivateReason, "a sitting manager sees why the clip was asked for")
@@ -76,7 +78,7 @@ func TestScreenClipListShowsTheReasonOnlyToTheSittingsManagers(t *testing.T) {
 		ExamID: reviewer.sitting.ExamID, SittingID: reviewer.sitting.ID, AttemptID: reviewer.attemptID,
 		CandidateUserID: reviewer.userID, AcademicUnitID: reviewer.otherUnitID}
 	reviewer.persistence.attemptScreenClips = []store.ExamAttemptManagedScreenClip{managerClip, incidentClip}
-	clips, err = reviewer.service.ListScreenClips(context.Background(), reviewer.inv, reviewer.sitting.ExamID, reviewer.sitting.ID, reviewer.attemptID)
+	clips, err = reviewer.integrity.ListScreenClips(context.Background(), reviewer.inv, reviewer.sitting.ExamID, reviewer.sitting.ID, reviewer.attemptID)
 	require.NoError(t, err)
 	require.Len(t, clips, 2)
 	require.Empty(t, clips[0].PrivateReason, "a reviewer sees who asked for a clip, never why")
@@ -87,7 +89,7 @@ func TestScreenClipListShowsTheReasonOnlyToTheSittingsManagers(t *testing.T) {
 	useOutsiderCall(outsider)
 	outsider.submissions.authorization = reviewer.submissions.authorization
 	outsider.persistence.attemptScreenClips = []store.ExamAttemptManagedScreenClip{managerClip}
-	_, err = outsider.service.ListScreenClips(context.Background(), outsider.inv, outsider.sitting.ExamID, outsider.sitting.ID, outsider.attemptID)
+	_, err = outsider.integrity.ListScreenClips(context.Background(), outsider.inv, outsider.sitting.ExamID, outsider.sitting.ID, outsider.attemptID)
 	require.Error(t, err, "a caller who neither manages nor reviews sees no clips")
 }
 
@@ -109,10 +111,10 @@ func TestScreenClipReadsRefuseTheCandidateEvenWithManagementOverride(t *testing.
 		Upload: &model.ScreenClipUpload{MediaType: "video/mp4", SizeBytes: 1},
 	}
 
-	clips, err := f.service.ListScreenClips(t.Context(), f.inv, f.sitting.ExamID, f.sitting.ID, f.attemptID)
+	clips, err := f.integrity.ListScreenClips(t.Context(), f.inv, f.sitting.ExamID, f.sitting.ID, f.attemptID)
 	require.True(t, apperror.Is(err, "resource.not_found"), "own clip list: %v", err)
 	require.Empty(t, clips)
-	_, err = f.service.PlayScreenClip(t.Context(), f.inv, ScreenClipQuery{
+	_, err = f.integrity.PlayScreenClip(t.Context(), f.inv, integrity.ScreenClipQuery{
 		ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID, ClipID: clipID,
 	})
 	require.True(t, apperror.Is(err, "resource.not_found"), "own clip playback: %v", err)
@@ -125,7 +127,7 @@ func TestScreenClipRequestRefusesAManagementOverride(t *testing.T) {
 	f := newFixture(t)
 	useManagerCall(f)
 	useManagerOverride(f)
-	_, err := f.service.RequestScreenClip(context.Background(), f.inv, RequestScreenClipCommand{
+	_, err := f.integrity.RequestScreenClip(context.Background(), f.inv, integrity.RequestScreenClipCommand{
 		ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID,
 		Range: model.ScreenClipRange{FromSessionStart: true, End: f.at}, PrivateReason: "r", IdempotencyKey: "clip-override",
 	})
@@ -139,7 +141,7 @@ func TestScreenClipRequestValidatesBeforeAuthorizationAndTranslatesRefusals(t *t
 	t.Parallel()
 	f := newFixture(t)
 	useManagerCall(f)
-	_, err := f.service.RequestScreenClip(context.Background(), f.inv, RequestScreenClipCommand{
+	_, err := f.integrity.RequestScreenClip(context.Background(), f.inv, integrity.RequestScreenClipCommand{
 		ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID,
 		Range: model.ScreenClipRange{Start: f.at, End: f.at}, PrivateReason: "r", IdempotencyKey: "clip-bad",
 	})
@@ -154,7 +156,7 @@ func TestScreenClipRequestValidatesBeforeAuthorizationAndTranslatesRefusals(t *t
 		f := newFixture(t)
 		useManagerCall(f)
 		f.persistence.screenClipErr = store.NewErrConflict("screen_clip", constraint, nil)
-		_, err = f.service.RequestScreenClip(context.Background(), f.inv, RequestScreenClipCommand{
+		_, err = f.integrity.RequestScreenClip(context.Background(), f.inv, integrity.RequestScreenClipCommand{
 			ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID,
 			Range: model.ScreenClipRange{FromSessionStart: true, End: f.at}, PrivateReason: "r", IdempotencyKey: "clip-refused",
 		})
@@ -165,7 +167,7 @@ func TestScreenClipRequestValidatesBeforeAuthorizationAndTranslatesRefusals(t *t
 func TestScreenClipChunksAreStagedAgainstTheirDeclaredHashThenRecorded(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	access := CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID, ContinuityCredential: model.NewCredentialToken()}
+	access := participation.CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID, ContinuityCredential: model.NewCredentialToken()}
 	clipID := model.NewScreenClipID()
 	upload := &model.ScreenClipUpload{MediaType: "video/mp4", SizeBytes: model.ScreenClipChunkBytes + 3,
 		ChunkSHA256: []string{strings.Repeat("a", 64), strings.Repeat("b", 64)}}
@@ -173,7 +175,7 @@ func TestScreenClipChunksAreStagedAgainstTheirDeclaredHashThenRecorded(t *testin
 		ID: clipID, AttemptID: f.attemptID, State: model.ScreenClipUploading, Upload: upload,
 	}}
 	chunk := func(index int, size int64) error {
-		return f.service.UploadScreenClipChunk(context.Background(), f.inv, UploadScreenClipChunkCommand{
+		return f.integrity.UploadScreenClipChunk(context.Background(), f.inv, integrity.UploadScreenClipChunkCommand{
 			Access: access, ClipID: clipID, Index: index, Body: strings.NewReader(strings.Repeat("x", int(size))), Size: size,
 		})
 	}
@@ -213,9 +215,9 @@ func TestScreenClipPlaybackIsAuditedFromItsFirstByteOnly(t *testing.T) {
 	upload := &model.ScreenClipUpload{MediaType: "video/webm", SizeBytes: 100, ChunkSHA256: []string{strings.Repeat("a", 64)}}
 	f.persistence.attemptScreenClip = &store.ExamAttemptScreenClipView{ID: clipID, AttemptID: f.attemptID,
 		State: model.ScreenClipReady, Upload: upload, Signature: strings.Repeat("s", model.DesktopSignatureLength)}
-	query := ScreenClipQuery{ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID, ClipID: clipID}
+	query := integrity.ScreenClipQuery{ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID, ClipID: clipID}
 
-	clip, err := f.service.PlayScreenClip(context.Background(), f.inv, query)
+	clip, err := f.integrity.PlayScreenClip(context.Background(), f.inv, query)
 	require.NoError(t, err)
 	require.Equal(t, "video/webm", clip.MediaType)
 	require.Equal(t, int64(100), clip.SizeBytes)
@@ -225,7 +227,7 @@ func TestScreenClipPlaybackIsAuditedFromItsFirstByteOnly(t *testing.T) {
 	body, err := clip.Open(0, 100)
 	require.NoError(t, err)
 	require.NoError(t, body.Close())
-	require.Equal(t, ScreenClipPlaybackOperation, f.audit().operation, "starting a playback is audited")
+	require.Equal(t, integrity.ScreenClipPlaybackOperation, f.audit().operation, "starting a playback is audited")
 	require.Equal(t, []string{"grants", "decision:exam.sitting.manage:success", "grants", "decision:submission.view:success", "sitting", "audit-begin:exam.sitting.manage", "audit-success"}, f.order,
 		"opening the clip asks for no second authorization")
 	require.Equal(t, model.ActionExamSittingManage, f.audit().action)
@@ -249,7 +251,7 @@ func TestScreenClipPlaybackIsAuditedFromItsFirstByteOnly(t *testing.T) {
 	useReviewerCall(f)
 	f.submissions.authorization = &store.ExamSubmissionAuthorization{SubmissionID: submissionID, ExamID: f.sitting.ExamID,
 		SittingID: f.sitting.ID, AttemptID: f.attemptID, CandidateUserID: f.userID, AcademicUnitID: unitID}
-	reviewed, err := f.service.PlayScreenClip(context.Background(), f.inv, query)
+	reviewed, err := f.integrity.PlayScreenClip(context.Background(), f.inv, query)
 	require.NoError(t, err)
 	body, err = reviewed.Open(0, 100)
 	require.NoError(t, err)
@@ -260,6 +262,6 @@ func TestScreenClipPlaybackIsAuditedFromItsFirstByteOnly(t *testing.T) {
 	useManagerCall(f)
 
 	f.persistence.attemptScreenClip.State = model.ScreenClipUploading
-	_, err = f.service.PlayScreenClip(context.Background(), f.inv, query)
+	_, err = f.integrity.PlayScreenClip(context.Background(), f.inv, query)
 	require.True(t, apperror.Is(err, "exam.attempt.state_conflict"), "only a ready clip plays")
 }

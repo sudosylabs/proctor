@@ -10,7 +10,6 @@ package model
 import (
 	"bytes"
 	"encoding/json"
-	"slices"
 	"time"
 )
 
@@ -49,19 +48,32 @@ const (
 	// DomainEventTopicExamSittingClosing is recorded when a sitting starts
 	// closing, before its unfinished attempts are sealed.
 	DomainEventTopicExamSittingClosing DomainEventTopic = "exam.sitting.closing"
+	// DomainEventTopicExamSittingContentCorrected is recorded with a live correction.
+	DomainEventTopicExamSittingContentCorrected DomainEventTopic = "exam.sitting.content_corrected"
+	// DomainEventTopicClassMembershipChanged is recorded with changes to Class enrollment.
+	DomainEventTopicClassMembershipChanged DomainEventTopic = "class.membership.changed"
 )
 
-var domainEventTopics = []DomainEventTopic{
-	DomainEventTopicExamAttemptSubmitted,
-	DomainEventTopicExamAttemptParticipationStarted,
-	DomainEventTopicExamAttemptParticipationEnded,
-	DomainEventTopicExamSittingPaused,
-	DomainEventTopicExamSittingResumed,
-	DomainEventTopicExamSittingClosing,
+// A topic declares its payload once. Both standalone stores and subscribers
+// validate against the same declaration.
+var domainEventTopics = map[DomainEventTopic]func(json.RawMessage) bool{
+	DomainEventTopicExamAttemptSubmitted:            validateEventData[examAttemptSubmittedData],
+	DomainEventTopicExamAttemptParticipationStarted: validateEventData[examAttemptParticipationData],
+	DomainEventTopicExamAttemptParticipationEnded:   validateEventData[examAttemptParticipationEndedData],
+	DomainEventTopicExamSittingPaused:               validateEventData[examSittingData],
+	DomainEventTopicExamSittingResumed:              validateEventData[examSittingData],
+	DomainEventTopicExamSittingClosing:              validateEventData[examSittingData],
+	DomainEventTopicExamSittingContentCorrected:     validateEventData[examSittingData],
+	DomainEventTopicClassMembershipChanged:          validateEventData[ClassMembershipChanged],
 }
 
-// IsValid reports whether t is a known domain event topic.
-func (t DomainEventTopic) IsValid() bool { return slices.Contains(domainEventTopics, t) }
+// IsValid reports whether t has a registered payload validator.
+func (t DomainEventTopic) IsValid() bool { return domainEventTopics[t] != nil }
+
+func validateEventData[T interface{ valid() bool }](raw json.RawMessage) bool {
+	var data T
+	return decodeStrictDomainEventData(raw, &data) && data.valid()
+}
 
 // DomainEvent is one committed fact waiting in the outbox. Data is the topic's
 // canonical JSON and holds IDs only, never a candidate's identity, answers,
@@ -159,22 +171,7 @@ func (e *DomainEvent) Validate() error {
 	if len(e.Data) == 0 || len(e.Data) > DomainEventMaximumDataBytes {
 		return invalidModelError("DomainEvent.Validate", "domain_event", "data", "invalid domain event data size", "")
 	}
-	var valid bool
-	switch e.Topic {
-	case DomainEventTopicExamAttemptSubmitted:
-		var data examAttemptSubmittedData
-		valid = decodeStrictDomainEventData(e.Data, &data) && data.valid()
-	case DomainEventTopicExamAttemptParticipationStarted:
-		var data examAttemptParticipationData
-		valid = decodeStrictDomainEventData(e.Data, &data) && data.valid()
-	case DomainEventTopicExamAttemptParticipationEnded:
-		var data examAttemptParticipationEndedData
-		valid = decodeStrictDomainEventData(e.Data, &data) && data.valid()
-	case DomainEventTopicExamSittingPaused, DomainEventTopicExamSittingResumed, DomainEventTopicExamSittingClosing:
-		var data examSittingData
-		valid = decodeStrictDomainEventData(e.Data, &data) && data.valid()
-	}
-	if !valid {
+	if !domainEventTopics[e.Topic](e.Data) {
 		return invalidModelError("DomainEvent.Validate", "domain_event", "data", "invalid "+string(e.Topic)+" data", "")
 	}
 	return nil
@@ -187,6 +184,27 @@ func decodeStrictDomainEventData(raw json.RawMessage, target any) bool {
 		return false
 	}
 	return decoder.Decode(&struct{}{}) != nil
+}
+
+// ExamLifecycleTarget is the typed scope of an exam lifecycle fact. Sitting
+// facts omit AttemptID; attempt facts include both IDs.
+type ExamLifecycleTarget struct {
+	ExamID       ExamID        `json:"exam_id"`
+	SubmissionID SubmissionID  `json:"submission_id,omitempty"`
+	AttemptID    ExamAttemptID `json:"attempt_id,omitempty"`
+	SittingID    ExamSittingID `json:"sitting_id"`
+}
+
+// ExamLifecycleTarget validates and reads the shared scope of an exam lifecycle fact.
+func (e *DomainEvent) ExamLifecycleTarget() (ExamLifecycleTarget, error) {
+	if err := e.Validate(); err != nil {
+		return ExamLifecycleTarget{}, err
+	}
+	var target ExamLifecycleTarget
+	if err := json.Unmarshal(e.Data, &target); err != nil || !target.SittingID.IsValid() {
+		return ExamLifecycleTarget{}, invalidModelError("DomainEvent.ExamLifecycleTarget", "domain_event", "data", "missing exam lifecycle scope", "")
+	}
+	return target, nil
 }
 
 // DomainEventDispatchCommand is the payload of a domain-event dispatch job.

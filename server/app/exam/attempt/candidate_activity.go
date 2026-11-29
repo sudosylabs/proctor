@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -43,7 +44,7 @@ func (s *Service) ListCandidateExamActivity(
 	inv invocation.Invocation,
 	query CandidateActivityQuery,
 ) (_ CandidateActivityPage, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	principal := inv.Principal()
 	if principal.Validate() != nil ||
 		principal.CredentialType != model.CredentialSessionAccess ||

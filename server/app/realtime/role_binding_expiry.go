@@ -68,3 +68,11 @@ func (r *roleBindingExpiry) Run(ctx context.Context) error {
 	}
 	return nil
 }
+
+// Module registers expiry hints for role bindings.
+func (s *Service) Module(bindings store.RoleBindingStore) job.Module {
+	if s == nil || bindings == nil {
+		return job.Module{}
+	}
+	return job.Module{Tasks: []job.PeriodicTask{s.NewRoleBindingExpiryTask(bindings)}}
+}

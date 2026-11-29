@@ -76,8 +76,9 @@ func roleService(t *testing.T, events *[]string, roles *roleStoreFake, actions .
 	t.Helper()
 	principal, inv := newCaller()
 	fixture := grantedAccess(t, events, institutionGrant(principal.UserID, actions...))
+	effects := publisherIn(events)
 	service := &Service{roles: roles, institutions: &institutionStoreFake{institution: fixture.Institution}, authorizer: fixture.Authorizer,
-		auditor: fixture.Auditor.MutationAudit(), publisher: publisherIn(events), now: func() time.Time { return time.UnixMilli(500) }}
+		auditor: fixture.Auditor.MutationAudit(), security: effects, publisher: effects, now: func() time.Time { return time.UnixMilli(500) }}
 	return service, fixture, inv
 }
 

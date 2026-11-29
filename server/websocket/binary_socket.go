@@ -23,7 +23,7 @@ import (
 // The close codes a binary socket ends with besides the standard ones.
 const (
 	// CloseBinaryAccessEnded closes a binary socket whose access no longer
-	// holds, such as an attempt that ended.
+	// holds.
 	CloseBinaryAccessEnded = 4003
 	// binarySocketPingInterval is how often the server pings a binary
 	// socket; the client must answer within pongWait.

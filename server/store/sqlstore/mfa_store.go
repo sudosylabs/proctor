@@ -60,15 +60,10 @@ func (s SQLMFAStore) GetByUser(ctx context.Context, userID model.UserID) (*model
 	if !userID.IsValid() {
 		return nil, store.NewErrInvalidInput("mfa_credential", "user_id", userID)
 	}
-	var row mfaCredentialRow
-	if err := s.GetMaster().Get(
-		ctx,
-		&row,
-		mfaCredentialSelect+`
-		 WHERE user_id = ? AND archived_at IS NULL`,
-		userID,
-	); err != nil {
-		return nil, translateError("mfa_credential", userID.String(), err)
+	row, readErr := getOne[mfaCredentialRow](ctx, s.GetMaster(), "mfa_credential", userID.String(), mfaCredentialSelect+`
+		 WHERE user_id = ? AND archived_at IS NULL`, userID)
+	if readErr != nil {
+		return nil, readErr
 	}
 	credential, err := row.model()
 	if err != nil {
@@ -471,14 +466,11 @@ func (s SQLMFAStore) SummarizeRecoveryCodes(ctx context.Context, userID model.Us
 	if !userID.IsValid() {
 		return nil, store.NewErrInvalidInput("mfa_recovery_code", "user_id", userID)
 	}
-	var row struct {
+	row, err := getOne[struct {
 		Issued      int          `db:"issued"`
 		Remaining   int          `db:"remaining"`
 		GeneratedAt sql.NullTime `db:"generated_at"`
-	}
-	if err := s.GetMaster().Get(
-		ctx,
-		&row,
+	}](ctx, s.GetMaster(), "mfa_recovery_code", userID.String(),
 		`
 		SELECT COUNT(*) AS issued,
 		       COUNT(*) FILTER (WHERE consumed_at IS NULL) AS remaining,
@@ -486,7 +478,8 @@ func (s SQLMFAStore) SummarizeRecoveryCodes(ctx context.Context, userID model.Us
 		  FROM mfa_recovery_codes
 		 WHERE user_id = ? AND archived_at IS NULL`,
 		userID,
-	); err != nil {
+	)
+	if err != nil {
 		return nil, fmt.Errorf("summarize MFA recovery codes: %w", err)
 	}
 	summary := &store.MFARecoveryCodeSummary{Issued: row.Issued, Remaining: row.Remaining}
@@ -907,13 +900,14 @@ func (s SQLMFAStore) SeedPending(
 
 // listMFASecretKeyUsage groups unarchived TOTP credentials by sealing key.
 func listMFASecretKeyUsage(ctx context.Context, executor sqlxExecutor) ([]store.MFASecretKeyUsage, error) {
-	var rows []struct {
+	type keyUsageRow struct {
 		KeyID       string `db:"key_id"`
 		Credentials int64  `db:"credentials"`
 	}
-	if err := executor.Select(ctx, &rows, `
+	rows, err := list[keyUsageRow](ctx, executor, "mfa_credential", "", `
 		SELECT encryption_key_id AS key_id, COUNT(*) AS credentials FROM mfa_credentials
-		 WHERE archived_at IS NULL GROUP BY encryption_key_id ORDER BY encryption_key_id`); err != nil {
+		 WHERE archived_at IS NULL GROUP BY encryption_key_id ORDER BY encryption_key_id`)
+	if err != nil {
 		return nil, fmt.Errorf("list MFA secret key usage: %w", err)
 	}
 	usage := make([]store.MFASecretKeyUsage, 0, len(rows))

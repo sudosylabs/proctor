@@ -23,24 +23,21 @@ import (
 
 // Get returns the invitation with the given ID.
 func (s SQLInvitationStore) Get(ctx context.Context, id model.InvitationID) (*model.Invitation, error) {
-	if !id.IsValid() {
-		return nil, store.NewErrInvalidInput("invitation", "id", nil)
-	}
-	var row invitationRow
-	if err := s.GetMaster().Get(ctx, &row, `SELECT `+invitationColumns+` FROM invitations WHERE id = ?`, id.String()); err != nil {
-		return nil, translateError("invitation", id.String(), err)
+	row, readErr := getOne[invitationRow](ctx, s.GetMaster(), "invitation", id.String(), `SELECT `+invitationColumns+` FROM invitations WHERE id = ?`, id.String())
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }
 
 // GetByClaimHash returns the invitation whose current claim hash matches.
 func (s SQLInvitationStore) GetByClaimHash(ctx context.Context, claimHash string) (*model.Invitation, error) {
-	if !model.IsValidTokenHash(claimHash) {
-		return nil, store.NewErrInvalidInput("invitation", "claim_hash", nil)
-	}
-	var row invitationRow
-	if err := s.GetMaster().Get(ctx, &row, `SELECT `+invitationColumns+` FROM invitations WHERE claim_hash = ?`, claimHash); err != nil {
-		return nil, translateError("invitation", "claim", err)
+	row, readErr2 := getOne[invitationRow](
+		ctx, s.GetMaster(), "invitation", "claim",
+		`SELECT `+invitationColumns+` FROM invitations WHERE claim_hash = ?`, claimHash,
+	)
+	if readErr2 != nil {
+		return nil, readErr2
 	}
 	return row.model()
 }
@@ -55,10 +52,7 @@ func (s SQLInvitationStore) List(ctx context.Context, options store.InvitationLi
 	if err != nil {
 		return nil, err
 	}
-	more := len(rows) > options.Limit
-	if more {
-		rows = rows[:options.Limit]
-	}
+	rows, more := trimLookahead(rows, options.Limit)
 	items := make([]*store.InvitationAdministrationRecord, 0, len(rows))
 	for index := range rows {
 		record, recordErr := s.administrationRecord(ctx, rows[index])
@@ -77,9 +71,6 @@ func (s SQLInvitationStore) GetForAdministration(
 	id model.InvitationID,
 	visibility store.InvitationVisibilityScope,
 ) (*store.InvitationAdministrationRecord, error) {
-	if !id.IsValid() {
-		return nil, store.NewErrInvalidInput("invitation", "id", nil)
-	}
 	options := store.InvitationListOptions{Visibility: visibility, Limit: 1}
 	if err := validateInvitationListOptions(options); err != nil {
 		return nil, err
@@ -142,23 +133,18 @@ func (s SQLInvitationStore) listAdministrationRows(
 	exactID model.InvitationID,
 ) ([]invitationRow, error) {
 	conditions, args := invitationListConditions(options, exactID)
-	key, direction, keyset := "created_at", "ASC", ">"
+	order := keysetOrder{first: "created_at", second: "id", descending: options.Descending}
 	if options.Order == store.InvitationOrderExpires {
-		key = "expires_at"
+		order.first = "expires_at"
 	}
-	if options.Descending {
-		direction, keyset = "DESC", "<"
-	}
+	var cursor *keysetCursor
 	if !options.AfterAt.IsZero() {
-		conditions += " AND (" + key + ", id) " + keyset + " (?, ?)"
-		args = append(args, model.TimeUTC(options.AfterAt), options.AfterID.String())
+		cursor = &keysetCursor{model.TimeUTC(options.AfterAt), options.AfterID.String()}
 	}
-	query := `SELECT ` + invitationColumns + ` FROM invitations WHERE ` + conditions +
-		" ORDER BY " + key + " " + direction + ", id " + direction + " LIMIT ?"
-	args = append(args, options.Limit+1)
-	rows := []invitationRow{}
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
-		return nil, fmt.Errorf("list Invitations: %w", err)
+	query, args := order.appendPage(`SELECT `+invitationColumns+` FROM invitations WHERE `+conditions, args, cursor, lookaheadLimit(options.Limit))
+	rows, readErr3 := list[invitationRow](ctx, s.GetMaster(), "invitation_administration", "", query, args...)
+	if readErr3 != nil {
+		return nil, fmt.Errorf("list Invitations: %w", readErr3)
 	}
 	return rows, nil
 }
@@ -354,30 +340,15 @@ func invitationDeliverySummary(delivery *model.MailDelivery) *store.InvitationDe
 
 // Resend rotates a pending invitation's claim and queues a fresh delivery,
 // suppressing the mail that carried the previous claim.
-func (s SQLInvitationStore) Resend(ctx context.Context, input *store.InvitationResend) (*store.InvitationAdministrationRecord, error) {
-	if err := validateInvitationResend(input); err != nil {
-		return nil, err
-	}
-	payloadKeyID, err := mailPayloadKeyID(input.Delivery.EncryptedPayload)
-	if err != nil {
-		return nil, store.NewErrInvalidInput("invitation", "delivery_payload", err)
-	}
-	return runSQLTransaction(ctx, s.GetMaster().Begin, "Invitation resend", func(
-		ctx context.Context,
-		tx *sqlxTxWrapper,
-	) (*store.InvitationAdministrationRecord, error) {
-		return resendInvitation(ctx, tx, input, payloadKeyID)
-	})
-}
-
-// ResendIdempotently performs Resend under command idempotency, replaying
-// the recorded outcome of an earlier identical command.
-func (s SQLInvitationStore) ResendIdempotently(
+func (s SQLInvitationStore) Resend(
 	ctx context.Context,
 	input *store.InvitationResend,
 	command *store.CommandIdempotency,
 ) (*store.InvitationAdministrationCommandResult, error) {
-	if err := validateInvitationResend(input); err != nil || command == nil {
+	if err := validateInvitationResend(input); err != nil {
+		if command == nil {
+			return nil, err
+		}
 		return nil, store.NewErrInvalidInput("invitation", "idempotent_resend", err)
 	}
 
@@ -386,10 +357,10 @@ func (s SQLInvitationStore) ResendIdempotently(
 		return nil, store.NewErrInvalidInput("invitation", "delivery_payload", err)
 	}
 
-	result, err := runIdempotentMutation(
+	result, err := runCommandMutation(
 		ctx,
 		s.SQLStore,
-		"idempotent Invitation resend",
+		"Invitation resend",
 		idempotentMutation[*store.InvitationAdministrationCommandResult]{
 			command:      command,
 			auditEventID: input.AuditEventID,
@@ -409,7 +380,7 @@ func (s SQLInvitationStore) ResendIdempotently(
 				if value.Duplicate {
 					return nil
 				}
-				return completeInvitationReplayAudit(ctx, tx, input.AuditEventID, input.AuditAt, value.Record.Invitation, originalAuditID)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationReplayAudit(value.Record.Invitation, originalAuditID))
 			},
 		},
 	)
@@ -463,7 +434,9 @@ func resendInvitation(
 	if err = insertInvitationMail(ctx, tx, occurrence, delivery, job, payloadKeyID); err != nil {
 		return nil, err
 	}
-	if err = completeInvitationLifecycleAudit(ctx, tx, input.AuditEventID, input.AuditAt, current.Auditable()); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		commandAudit{result: current.Auditable(), operation: "Invitation lifecycle"},
+	); err != nil {
 		return nil, err
 	}
 
@@ -472,26 +445,7 @@ func resendInvitation(
 
 // Revoke ends a pending invitation and suppresses its outstanding
 // credential mail.
-func (s SQLInvitationStore) Revoke(ctx context.Context, input *store.InvitationRevocation) (*store.InvitationAdministrationRecord, error) {
-	if input == nil ||
-		!input.ID.IsValid() ||
-		input.ExpectedRevision < 1 ||
-		!input.ActorUserID.IsValid() ||
-		!input.AuditEventID.IsValid() ||
-		input.AuditAt.IsZero() {
-		return nil, store.NewErrInvalidInput("invitation", "revocation", nil)
-	}
-	return runSQLTransaction(ctx, s.GetMaster().Begin, "Invitation revocation", func(
-		ctx context.Context,
-		tx *sqlxTxWrapper,
-	) (*store.InvitationAdministrationRecord, error) {
-		return revokeInvitation(ctx, tx, input)
-	})
-}
-
-// RevokeIdempotently performs Revoke under command idempotency, replaying
-// the recorded outcome of an earlier identical command.
-func (s SQLInvitationStore) RevokeIdempotently(
+func (s SQLInvitationStore) Revoke(
 	ctx context.Context,
 	input *store.InvitationRevocation,
 	command *store.CommandIdempotency,
@@ -501,15 +455,17 @@ func (s SQLInvitationStore) RevokeIdempotently(
 		input.ExpectedRevision < 1 ||
 		!input.ActorUserID.IsValid() ||
 		!input.AuditEventID.IsValid() ||
-		input.AuditAt.IsZero() ||
-		command == nil {
+		input.AuditAt.IsZero() {
+		if command == nil {
+			return nil, store.NewErrInvalidInput("invitation", "revocation", nil)
+		}
 		return nil, store.NewErrInvalidInput("invitation", "idempotent_revocation", nil)
 	}
 
-	result, err := runIdempotentMutation(
+	result, err := runCommandMutation(
 		ctx,
 		s.SQLStore,
-		"idempotent Invitation revocation",
+		"Invitation revocation",
 		idempotentMutation[*store.InvitationAdministrationCommandResult]{
 			command:      command,
 			auditEventID: input.AuditEventID,
@@ -529,7 +485,7 @@ func (s SQLInvitationStore) RevokeIdempotently(
 				if value.Duplicate {
 					return nil
 				}
-				return completeInvitationReplayAudit(ctx, tx, input.AuditEventID, input.AuditAt, value.Record.Invitation, originalAuditID)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationReplayAudit(value.Record.Invitation, originalAuditID))
 			},
 		},
 	)
@@ -624,7 +580,9 @@ func revokeInvitation(
 		summary = invitationDeliverySummary(delivery)
 	}
 
-	if err = completeInvitationLifecycleAudit(ctx, tx, input.AuditEventID, input.AuditAt, current.Auditable()); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		commandAudit{result: current.Auditable(), operation: "Invitation lifecycle"},
+	); err != nil {
 		return nil, err
 	}
 
@@ -751,10 +709,14 @@ func (s SQLInvitationStore) Replace(
 		if err = insertInvitationMail(ctx, tx, occurrence, delivery, job, payloadKeyID); err != nil {
 			return nil, err
 		}
-		if err = completeInvitationLifecycleAudit(ctx, tx, input.CurrentAuditEventID, input.AuditAt, current.Auditable()); err != nil {
+		if err = completeCommandAudit(ctx, tx, input.CurrentAuditEventID, input.AuditAt,
+			commandAudit{result: current.Auditable(), operation: "Invitation lifecycle"},
+		); err != nil {
 			return nil, err
 		}
-		if err = completeInvitationLifecycleAudit(ctx, tx, input.ReplacementAuditEventID, input.AuditAt, candidate.Auditable()); err != nil {
+		if err = completeCommandAudit(ctx, tx, input.ReplacementAuditEventID, input.AuditAt,
+			commandAudit{result: candidate.Auditable(), operation: "Invitation lifecycle"},
+		); err != nil {
 			return nil, err
 		}
 
@@ -794,17 +756,6 @@ func updateInvitationLifecycle(ctx context.Context, tx *sqlxTxWrapper, invitatio
 	affected, err := result.RowsAffected()
 	if err != nil || affected != 1 {
 		return store.NewErrConflict("invitation", "invitation_revision", err)
-	}
-	return nil
-}
-
-func completeInvitationLifecycleAudit(ctx context.Context, tx *sqlxTxWrapper, id model.AuditEventID, at time.Time, value any) error {
-	encoded, err := model.EncodeAuditData(value)
-	if err != nil {
-		return err
-	}
-	if _, err = completeAuditEvent(ctx, tx, id, model.AuditStatusSuccess, "", encoded, at); err != nil {
-		return fmt.Errorf("complete Invitation lifecycle audit: %w", err)
 	}
 	return nil
 }

@@ -202,7 +202,7 @@ func TestCompleteHandlerRegistrationFailureIsTerminal(t *testing.T) {
 	err := service.SetClusterFanout(fanout)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "register authorization.invalidated cluster handler")
-	wantRegistered := []string{clusterEventPublication, "assistant.changed", clusterEventExamAttemptUnbound,
+	wantRegistered := []string{clusterEventPublication, clusterEventUnbind,
 		clusterEventSessionRevoked, clusterEventAuthorizationInvalidated}
 	require.Equal(t, wantRegistered, registered, "registration order")
 	err = service.SetClusterFanout(&recordingFanout{})
@@ -305,8 +305,8 @@ type securityRecordingSink struct {
 	order    *orderedCalls
 }
 
-func (*securityRecordingSink) PublishLocal(context.Context, Event)                   {}
-func (*securityRecordingSink) UnbindExamAttemptConnection(model.AttemptConnectionID) {}
+func (*securityRecordingSink) PublishLocal(context.Context, Event) {}
+func (*securityRecordingSink) Unbind(string, string)               {}
 
 func (s *securityRecordingSink) CloseSession(value string, _ ConnectionCloseReason) {
 	s.mu.Lock()

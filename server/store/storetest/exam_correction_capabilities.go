@@ -32,7 +32,7 @@ func testCorrectionCapabilityGates(t *testing.T, ss store.Store) {
 		t.Run(test.name, func(t *testing.T) {
 			ctx := context.Background()
 			fixture, connected, access := newBrowserActivityFixture(t, ctx, ss, "correction-capabilities-connect")
-			before, err := ss.ExamAttempt().GetCandidatePresentation(ctx, access)
+			before, err := ss.ExamAttemptView().GetCandidatePresentation(ctx, access)
 			require.NoError(t, err)
 			command := &store.ExamCorrectionApplication{
 				RevisionID: model.NewExamRevisionID(), ExamID: fixture.examID, SittingID: fixture.sitting.ID,
@@ -55,7 +55,7 @@ func testCorrectionCapabilityGates(t *testing.T, ss store.Store) {
 			snapshot, err := ss.ExamRevision().GetSnapshot(ctx, fixture.examID, corrected.Revision.ID)
 			require.NoError(t, err)
 			require.True(t, slices.Equal(snapshot.CandidateCorrection.AffectedCapabilities, test.selected), "revision lost its selection")
-			presentation, err := ss.ExamAttempt().GetCandidatePresentation(ctx, access)
+			presentation, err := ss.ExamAttemptView().GetCandidatePresentation(ctx, access)
 			require.NoError(t, err)
 			require.Equal(t, before.Capacity, presentation.Capacity)
 			require.NoError(t, presentation.Capacity.Validate())
@@ -104,10 +104,18 @@ func testCorrectionCapabilityGates(t *testing.T, ss store.Store) {
 				require.NoError(t, err)
 			}
 			seal := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: store.ExamSubmissionSealAccess{
-				AttemptID: access.AttemptID, CandidateUserID: access.CandidateUserID, SessionID: access.SessionID,
-				ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation,
-				ConnectionID: access.ConnectionID, ContinuityCredentialHash: access.ContinuityCredentialHash,
-				ExpectedCurrentRevisionID: corrected.Revision.ID, ExpectedWorkspaceCursor: cursor},
+				CandidateAttemptProof: store.CandidateAttemptProof{
+					AttemptID:                access.AttemptID,
+					CandidateUserID:          access.CandidateUserID,
+					SessionID:                access.SessionID,
+					ParticipationID:          connected.Participation.ID,
+					Generation:               connected.Participation.Generation,
+					ConnectionID:             access.ConnectionID,
+					ContinuityCredentialHash: access.ContinuityCredentialHash,
+				},
+				ExpectedCurrentRevisionID: corrected.Revision.ID,
+				ExpectedWorkspaceCursor:   cursor,
+			},
 				AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 			attachSubmissionReceipt(t, ctx, ss, fixture.candidate, seal)
 			_, err = ss.ExamSubmission().Seal(ctx, seal, examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "correction-submit", "correction-submit"))
@@ -164,7 +172,7 @@ func testCorrectionPublicationWorkspaceRace(t *testing.T, ss store.Store) {
 	write.AuditEventID = saveExamAttemptAudit(t, ctx, ss, fixture).ID
 	_, err := ss.ExamAttemptWorkspace().ApplyBatch(ctx, write, writeKey)
 	requireConflictConstraint(t, err, "exam_correction_acknowledgement_required")
-	presentation, err := ss.ExamAttempt().GetCandidatePresentation(ctx, access)
+	presentation, err := ss.ExamAttemptView().GetCandidatePresentation(ctx, access)
 	require.NoError(t, err)
 	require.False(t, presentation.RuntimeCapabilities.WorkspaceMutationAllowed, "post-publication state lost its gate")
 	require.Equal(t, published.Revision.ID, presentation.RuntimeCapabilities.ExamRevision.CurrentRevisionID, "post-publication state lost its gate")

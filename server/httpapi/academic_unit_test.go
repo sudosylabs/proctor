@@ -290,7 +290,7 @@ func TestAcademicUnitHTTPReadShowsCountsAndAdministratorsOnlyWithTheirGrants(t *
 		service, err := academic.New(academic.Dependencies{
 			Store:      &academicSummaryCatalog{Catalog: academicCatalog{fixture: fixture}, members: members, bindings: bindings},
 			Authorizer: fixture.access.Authorizer, Auditor: fixture.access.Auditor, Now: time.Now, NewID: model.NewID,
-			Publisher: fixture.publisher,
+			Authorization: fixture.publisher, Publisher: fixture.publisher,
 		})
 		require.NoError(t, err)
 		logger, _ := routetest.NewLogger(t)

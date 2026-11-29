@@ -295,11 +295,12 @@ func (s *Operations) GetMailDelivery(
 	if _, err := s.deps.Authorization.AuthorizeInstitution(ctx, inv, model.ActionMailView); err != nil {
 		return DeliveryView{}, err
 	}
-	if !id.IsValid() {
+	lookup := store.MailDeliveryLookup{ID: id}
+	if validationErr := lookup.Validate(); validationErr != nil {
 		return DeliveryView{}, apperror.New("request.invalid")
 	}
 
-	delivery, err := s.deps.Mail.GetDelivery(ctx, id)
+	delivery, err := s.deps.Mail.GetDelivery(ctx, lookup.ID)
 	if err != nil {
 		return DeliveryView{}, storeErrors.Translate(err)
 	}
@@ -346,6 +347,9 @@ func (s *Operations) ListMailDeliveries(
 		BeforeAt:        query.BeforeAt,
 		BeforeID:        query.BeforeID,
 		Limit:           query.Limit + 1,
+	}
+	if err := options.Validate(); err != nil {
+		return DeliveryPage{}, listError(err)
 	}
 	deliveries, err := s.deps.Mail.ListDeliveries(ctx, options)
 	if err != nil {
@@ -492,11 +496,12 @@ func (s *Operations) mutate(
 	if err != nil {
 		return DeliveryView{}, err
 	}
-	if !id.IsValid() {
+	lookup := store.MailDeliveryLookup{ID: id}
+	if validationErr := lookup.Validate(); validationErr != nil {
 		return DeliveryView{}, apperror.New("request.invalid")
 	}
 
-	delivery, err := s.deps.Mail.GetDelivery(ctx, id)
+	delivery, err := s.deps.Mail.GetDelivery(ctx, lookup.ID)
 	if err != nil {
 		return DeliveryView{}, storeErrors.Translate(err)
 	}

@@ -151,7 +151,9 @@ func (s *SQLNativeDeliveryStore) AppendNativeDelivery(
 			return s.hydrateNativeAppend(ctx, tx, input, digest, value)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, _ *nativeAppendOutcome, _ string) error {
-			return completeNativeDeliveryAudit(ctx, tx, input.AuditEventID, input.AuditAt, input.Access.StreamID, true)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				nativeDeliveryAudit(input.Access.StreamID, true),
+			)
 		},
 	})
 	if err != nil {
@@ -226,7 +228,9 @@ func (s *SQLNativeDeliveryStore) finishNativeAppend(
 	value *nativeAppendOutcome,
 	replay bool,
 ) (*nativeAppendOutcome, error) {
-	if err := completeNativeDeliveryAudit(ctx, tx, input.AuditEventID, input.AuditAt, input.Batch.StreamID, replay); err != nil {
+	if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		nativeDeliveryAudit(input.Batch.StreamID, replay),
+	); err != nil {
 		return nil, err
 	}
 	return s.hydrateNativeAppend(ctx, tx, input, digest, value)

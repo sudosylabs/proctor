@@ -16,6 +16,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -42,15 +43,15 @@ func TestAcknowledgeCorrectionUsesExactParticipationFenceAndSemanticIdempotency(
 		RuntimeCapabilities: runtimeCapabilitiesFixture(f, currentRevisionID), BrowserPolicy: disabledCandidateBrowserPolicyFixture(currentRevisionID),
 		Title: "Algorithms", Resources: []store.CandidateExamResource{},
 	}
-	command := AcknowledgeCorrectionCommand{
-		Access: WorkspaceMutationAccess{CandidateAccess: CandidateAccess{
+	command := participation.AcknowledgeCorrectionCommand{
+		Access: participation.WorkspaceMutationAccess{CandidateAccess: participation.CandidateAccess{
 			AttemptID: f.attemptID, ConnectionID: f.connectionID, ContinuityCredential: credential,
 		}, ParticipationID: participationID, Generation: 4},
 		CorrectionRevisionID: correctionRevisionID, ExpectedCurrentRevisionID: currentRevisionID,
 		IdempotencyKey: "acknowledge-key",
 	}
 
-	result, err := f.service.AcknowledgeExamAttemptCorrection(context.Background(), f.inv, command)
+	result, err := f.participation.AcknowledgeExamAttemptCorrection(context.Background(), f.inv, command)
 	require.NoError(t, err)
 	input := f.persistence.correctionAcknowledgement
 	principal := f.inv.Principal()
@@ -118,10 +119,10 @@ func TestAcknowledgeCorrectionReplayReturnsRetainedResultAfterFreshAuthorization
 		RuntimeCapabilities: runtimeCapabilitiesFixture(f, currentRevisionID), BrowserPolicy: disabledCandidateBrowserPolicyFixture(currentRevisionID),
 		Title: "Algorithms", Resources: []store.CandidateExamResource{},
 	}
-	command := AcknowledgeCorrectionCommand{Access: validWorkspaceMutationAccess(f), CorrectionRevisionID: correctionRevisionID,
+	command := participation.AcknowledgeCorrectionCommand{Access: validWorkspaceMutationAccess(f), CorrectionRevisionID: correctionRevisionID,
 		ExpectedCurrentRevisionID: currentRevisionID, IdempotencyKey: "replay-key"}
 
-	result, err := f.service.AcknowledgeExamAttemptCorrection(context.Background(), f.inv, command)
+	result, err := f.participation.AcknowledgeExamAttemptCorrection(context.Background(), f.inv, command)
 	require.NoError(t, err)
 	require.Equal(t, f.at.Add(-time.Minute), result.AcknowledgedAt.Time, "result=%#v calls=%d order=%v", result, f.persistence.correctionAcknowledgementCalls, f.order)
 	require.Equal(t, 1, f.persistence.correctionAcknowledgementCalls, "result=%#v calls=%d order=%v", result, f.persistence.correctionAcknowledgementCalls, f.order)
@@ -143,7 +144,7 @@ func TestAcknowledgeCorrectionReplayReturnsRetainedResultAfterFreshAuthorization
 		ChangedAreas:            []model.ExamCorrectionChangedArea{model.ExamCorrectionChangedBrowserPolicy},
 		AffectedCapabilities:    []model.CandidateCapability{model.CandidateCapabilityBrowser},
 		AcknowledgementRequired: true, AcknowledgementState: model.CorrectionAcknowledgementPending}}
-	result, err = f.service.AcknowledgeExamAttemptCorrection(context.Background(), f.inv, command)
+	result, err = f.participation.AcknowledgeExamAttemptCorrection(context.Background(), f.inv, command)
 	require.NoError(t, err, "stale acknowledgement reopened capability: %#v", result)
 	require.Equal(t, laterRevisionID, result.CurrentRevisionID, "stale acknowledgement reopened capability: %#v", result)
 	require.Equal(t, f.at.Add(-time.Minute), result.AcknowledgedAt.Time, "stale acknowledgement reopened capability: %#v", result)

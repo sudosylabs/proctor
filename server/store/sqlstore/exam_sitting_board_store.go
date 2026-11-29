@@ -63,16 +63,16 @@ func (s SQLExamSittingStore) CountCandidates(
 		ids[index] = id.String()
 	}
 
-	var rows []struct {
+	rows, err := list[struct {
 		SittingID string `db:"exam_sitting_id"`
 		Count     int    `db:"candidate_count"`
-	}
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT s.id AS exam_sitting_id, (
+	}](ctx, s.GetMaster(), "exam_sitting_board", "", `SELECT s.id AS exam_sitting_id, (
 			SELECT COUNT(*)
 			FROM (`+sittingCandidatePopulationSQL("statement_timestamp()")+` LIMIT ?) population
 		) AS candidate_count
 		FROM exam_sittings s
-		WHERE s.id = ANY(?)`, viewerUserID.String(), store.MaximumListCount, pq.Array(ids)); err != nil {
+		WHERE s.id = ANY(?)`, viewerUserID.String(), store.MaximumListCount, pq.Array(ids))
+	if err != nil {
 		return nil, fmt.Errorf("count Exam Sitting candidates: %w", err)
 	}
 
@@ -97,14 +97,13 @@ func (s SQLExamSittingStore) ListCandidateBoardTargets(
 		return nil, store.NewErrInvalidInput("exam_sitting", "candidate_board_targets", nil)
 	}
 
-	var rows []struct {
+	rows, err := list[struct {
 		ExamID    string `db:"exam_id"`
 		SittingID string `db:"id"`
-	}
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT s.exam_id, s.id
+	}](ctx, s.GetMaster(), "exam_sitting_board", "", `SELECT s.exam_id, s.id
 		FROM exam_sittings s
 		WHERE s.state IN ('scheduled', 'open', 'paused', 'closing')
-			AND s.id > ?
+			AND `+(keysetOrder{first: "s.id"}).predicate()+`
 			AND (
 				EXISTS (
 					SELECT 1
@@ -123,7 +122,8 @@ func (s SQLExamSittingStore) ListCandidateBoardTargets(
 				)
 			)
 		ORDER BY s.id
-		LIMIT ?`, afterSittingID.String(), userID.String(), userID.String(), limit); err != nil {
+		LIMIT ?`, afterSittingID.String(), userID.String(), userID.String(), limit)
+	if err != nil {
 		return nil, fmt.Errorf("list candidate Exam Sitting board targets: %w", err)
 	}
 
@@ -148,17 +148,17 @@ func (s SQLExamSittingStore) ListHistory(
 		return nil, store.NewErrInvalidInput("exam_sitting", "history", nil)
 	}
 
-	var rows []struct {
+	rows, err := list[struct {
 		ActionCode  string    `db:"action_code"`
 		CreatedAt   time.Time `db:"created_at"`
 		ActorUserID string    `db:"actor_user_id"`
 		Reason      string    `db:"private_reason"`
-	}
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT action_code, created_at, actor_user_id, private_reason
+	}](ctx, s.GetMaster(), "exam_sitting_board", "", `SELECT action_code, created_at, actor_user_id, private_reason
 		FROM exam_sitting_private_actions
 		WHERE exam_sitting_id = ?
 		ORDER BY sitting_revision DESC
-		LIMIT ?`, sittingID.String(), limit); err != nil {
+		LIMIT ?`, sittingID.String(), limit)
+	if err != nil {
 		return nil, fmt.Errorf("list Exam Sitting history: %w", err)
 	}
 
@@ -189,19 +189,14 @@ func (s SQLExamSittingStore) ListCorrections(
 	ctx context.Context,
 	sittingID model.ExamSittingID,
 ) ([]store.ExamSittingCorrectionSummary, error) {
-	if !sittingID.IsValid() {
-		return nil, store.NewErrInvalidInput("exam_sitting", "corrections", nil)
-	}
-
-	var rows []struct {
+	rows, err := list[struct {
 		RevisionID    string    `db:"correction_revision_id"`
 		Number        int64     `db:"number"`
 		EffectiveAt   time.Time `db:"effective_at"`
 		Required      bool      `db:"acknowledgement_required"`
 		Acknowledged  int       `db:"acknowledged_count"`
 		RequiredCount int       `db:"required_count"`
-	}
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT live.correction_revision_id, correction.number, live.effective_at,
+	}](ctx, s.GetMaster(), "exam_sitting_board", "", `SELECT live.correction_revision_id, correction.number, live.effective_at,
 			COALESCE(correction.candidate_correction_acknowledgement_required, false) AS acknowledgement_required,
 			(
 				SELECT COUNT(*)
@@ -225,7 +220,8 @@ func (s SQLExamSittingStore) ListCorrections(
 			AND correction.exam_id = live.exam_id
 		WHERE live.exam_sitting_id = ?
 		ORDER BY correction.number
-		LIMIT ?`, sittingID.String(), model.ExamSittingMaximumLiveCorrections+1); err != nil {
+		LIMIT ?`, sittingID.String(), lookaheadLimit(model.ExamSittingMaximumLiveCorrections))
+	if err != nil {
 		return nil, fmt.Errorf("list Exam Sitting corrections: %w", err)
 	}
 	if len(rows) > model.ExamSittingMaximumLiveCorrections {
@@ -247,7 +243,7 @@ func (s SQLExamSittingStore) ListCorrections(
 	return corrections, nil
 }
 
-func (s *SQLExamAttemptStore) ListSittingCandidateDetails(
+func (s *SQLExamAttemptViewStore) ListSittingCandidateDetails(
 	ctx context.Context,
 	options store.SittingCandidateDetailOptions,
 ) ([]store.SittingCandidateDetail, error) {
@@ -265,8 +261,7 @@ func (s *SQLExamAttemptStore) ListSittingCandidateDetails(
 		ids[index] = id.String()
 	}
 
-	var rows []sittingCandidateDetailRow
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT candidate.id AS candidate_user_id,
+	rows, err := list[sittingCandidateDetailRow](ctx, s.GetMaster(), "exam_sitting_board", "", `SELECT candidate.id AS candidate_user_id,
 			registration.desktop_release, registration.desktop_build_id, registration.platform,
 			registration.architecture, registration.realtime_protocol,
 			COALESCE(device.display_name, '') AS device_name,
@@ -324,7 +319,8 @@ func (s *SQLExamAttemptStore) ListSittingCandidateDetails(
 		LEFT JOIN exam_attempt_correction_acknowledgements acknowledgement ON acknowledgement.exam_attempt_id = a.id
 			AND acknowledgement.correction_revision_id = s.exam_revision_id
 		WHERE candidate.id = ANY(?)
-		ORDER BY candidate.id`, options.SittingID.String(), options.ExamID.String(), pq.Array(ids)); err != nil {
+		ORDER BY candidate.id`, options.SittingID.String(), options.ExamID.String(), pq.Array(ids))
+	if err != nil {
 		return nil, fmt.Errorf("list Sitting candidate details: %w", err)
 	}
 
@@ -380,7 +376,7 @@ func (row sittingCandidateDetailRow) detail() (store.SittingCandidateDetail, err
 	return detail, nil
 }
 
-func (s *SQLExamAttemptStore) ListManagerEnds(
+func (s *SQLExamAttemptViewStore) ListManagerEnds(
 	ctx context.Context,
 	sittingID model.ExamSittingID,
 	attemptIDs []model.ExamAttemptID,
@@ -399,19 +395,19 @@ func (s *SQLExamAttemptStore) ListManagerEnds(
 		ids[index] = id.String()
 	}
 
-	var rows []struct {
+	rows, err := list[struct {
 		AttemptID   string    `db:"exam_attempt_id"`
 		ActorUserID string    `db:"actor_user_id"`
 		Reason      string    `db:"private_reason"`
 		EndedAt     time.Time `db:"ended_at"`
-	}
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT action.exam_attempt_id, action.actor_user_id,
+	}](ctx, s.GetMaster(), "exam_sitting_board", "", `SELECT action.exam_attempt_id, action.actor_user_id,
 			action.private_reason, action.ended_at
 		FROM exam_attempt_manager_end_actions action
 		JOIN exam_attempts a ON a.id = action.exam_attempt_id
 		WHERE a.exam_sitting_id = ?
 			AND action.exam_attempt_id = ANY(?)
-		ORDER BY action.exam_attempt_id`, sittingID.String(), pq.Array(ids)); err != nil {
+		ORDER BY action.exam_attempt_id`, sittingID.String(), pq.Array(ids))
+	if err != nil {
 		return nil, fmt.Errorf("list Exam Attempt manager ends: %w", err)
 	}
 

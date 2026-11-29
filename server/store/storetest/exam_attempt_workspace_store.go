@@ -63,7 +63,7 @@ func TestExamAttemptWorkspaceStore(t *testing.T, ss store.Store, workspace store
 		ContinuityCredentialHash: credentialHash,
 		AuditEventID:             saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 	prepareExamAttemptConnect(t, ctx, ss, connect)
-	connected, err := ss.ExamAttempt().Connect(ctx, connect,
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, connect,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "workspace-connect", "workspace-connect"))
 	require.NoError(t, err)
 
@@ -74,19 +74,29 @@ func TestExamAttemptWorkspaceStore(t *testing.T, ss store.Store, workspace store
 		ConnectionID: connected.Connection.ID, ContinuityCredentialHash: credentialHash}
 	// This scenario outlasts one initial participation lease on a loaded
 	// database, so the fixture renews it between phases as a live client would.
-	renewal := &store.ExamAttemptParticipationRenewal{DesktopCompatibilityPolicyRevision: 1, AttemptID: connected.Attempt.ID,
-		ParticipationID: connected.Participation.ID, ConnectionID: connected.Connection.ID, CandidateUserID: fixture.candidate.ID,
-		SessionID: fixture.session.ID, Generation: connected.Participation.Generation, DesktopRegistrationID: fixture.session.DesktopRegistrationID,
-		DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, ContinuityCredentialHash: credentialHash}
+	renewal := &store.ExamAttemptParticipationRenewal{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                connected.Attempt.ID,
+			ParticipationID:          connected.Participation.ID,
+			ConnectionID:             connected.Connection.ID,
+			CandidateUserID:          fixture.candidate.ID,
+			SessionID:                fixture.session.ID,
+			Generation:               connected.Participation.Generation,
+			DesktopRegistrationID:    fixture.session.DesktopRegistrationID,
+			DPoPKeyThumbprint:        fixture.session.DPoPKeyThumbprint,
+			ContinuityCredentialHash: credentialHash,
+		},
+		DesktopCompatibilityPolicyRevision: 1,
+	}
 	prepareParticipationSecurityControl(t, ctx, ss, renewal)
 	renew := func() {
 		t.Helper()
 		renewal.ConnectionID = access.ConnectionID
 		renewal.Sequence++
-		_, renewErr := ss.ExamAttempt().RenewParticipation(ctx, renewal)
+		_, renewErr := ss.ExamAttemptParticipation().RenewParticipation(ctx, renewal)
 		require.NoError(t, renewErr)
 	}
-	presentation, err := ss.ExamAttempt().GetCandidatePresentation(ctx, store.CandidateAttemptAccess{
+	presentation, err := ss.ExamAttemptView().GetCandidatePresentation(ctx, store.CandidateAttemptProof{
 		AttemptID: access.AttemptID, CandidateUserID: access.CandidateUserID, SessionID: access.SessionID,
 		DesktopRegistrationID: access.DesktopRegistrationID, DPoPKeyThumbprint: access.DPoPKeyThumbprint,
 		ConnectionID: access.ConnectionID, ContinuityCredentialHash: access.ContinuityCredentialHash,
@@ -179,7 +189,7 @@ func TestExamAttemptWorkspaceStore(t *testing.T, ss store.Store, workspace store
 	require.Equal(t, created.Changes, replayedCreate.Changes, "ApplyBatch(replay) = %#v, first = %#v", replayedCreate, created)
 	requireSuccessfulAudit(t, ctx, ss, batch.AuditEventID)
 	requireSuccessfulAudit(t, ctx, ss, replayBatch.AuditEventID)
-	closed, err := ss.ExamAttempt().CloseConnection(ctx, &store.ExamAttemptConnectionClose{
+	closed, err := ss.ExamAttemptParticipation().CloseConnection(ctx, &store.ExamAttemptConnectionClose{
 		ConnectionID: access.ConnectionID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
 		Reason: model.AttemptConnectionCloseTransport, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC(),
 	})
@@ -199,7 +209,7 @@ func TestExamAttemptWorkspaceStore(t *testing.T, ss store.Store, workspace store
 		ParticipationID: model.NewAttemptParticipationID(), ConnectionID: model.NewAttemptConnectionID(),
 		ContinuityCredentialHash: credentialHash, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 	prepareExamAttemptConnect(t, ctx, ss, reconnect)
-	reconnected, err := ss.ExamAttempt().Connect(ctx, reconnect,
+	reconnected, err := ss.ExamAttemptParticipation().Connect(ctx, reconnect,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "workspace-reconnect", "workspace-reconnect"))
 	require.NoError(t, err)
 	require.True(t, reconnected.ConsistentWith(fixture.class.ID, fixture.candidate.ID, fixture.session.ID, fixture.sitting.ID), "Connect returned a result inconsistent with its request")
@@ -220,7 +230,7 @@ func TestExamAttemptWorkspaceStore(t *testing.T, ss store.Store, workspace store
 	require.Equal(t, created.Changes, replayedAfterReconnect.Changes)
 	requireSuccessfulAudit(t, ctx, ss, replayAfterReconnect.AuditEventID)
 	journal, err := workspace.ListJournal(ctx, store.CandidateWorkspaceJournalOptions{
-		Access: store.CandidateAttemptAccess{AttemptID: access.AttemptID, CandidateUserID: access.CandidateUserID,
+		Access: store.CandidateAttemptProof{AttemptID: access.AttemptID, CandidateUserID: access.CandidateUserID,
 			SessionID: access.SessionID, DesktopRegistrationID: fixture.session.DesktopRegistrationID,
 			DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, ConnectionID: access.ConnectionID, ContinuityCredentialHash: access.ContinuityCredentialHash},
 		AfterCursor: 0, Limit: model.AttemptWorkspaceJournalReadMaximum})
@@ -236,7 +246,7 @@ func TestExamAttemptWorkspaceStore(t *testing.T, ss store.Store, workspace store
 	require.Equal(t, entryID, journal.Entries[0].EntryID)
 	require.Equal(t, createFile.DestinationPath, journal.Entries[0].NewPath)
 	require.Equal(t, created.Changes[0], journal.Entries[0])
-	manifest, err := workspace.List(ctx, store.CandidateWorkspaceListOptions{Access: store.CandidateAttemptAccess{
+	manifest, err := workspace.List(ctx, store.CandidateWorkspaceListOptions{Access: store.CandidateAttemptProof{
 		AttemptID: access.AttemptID, CandidateUserID: access.CandidateUserID, SessionID: access.SessionID,
 		DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint,
 		ConnectionID: access.ConnectionID, ContinuityCredentialHash: access.ContinuityCredentialHash}, ExpectedCursor: -1, Limit: 200})
@@ -364,12 +374,12 @@ writesComplete:
 	require.Equal(t, model.AttemptWorkspaceStorageAttempt, cowResolved.StorageOrigin)
 	require.Equal(t, cowObject.ObjectID, cowResolved.AttemptObjectID)
 	require.Equal(t, starterFile.EntryID, cowResolved.Entry.EntryID)
-	originals, err := ss.ExamAttempt().ListCandidateStarterWorkspace(ctx, journalAccess(access), 128)
+	originals, err := ss.ExamAttemptView().ListCandidateStarterWorkspace(ctx, journalAccess(access), 128)
 	require.NoError(t, err)
 	require.Contains(t, originals, store.CandidateStarterWorkspaceFile{ObjectID: starterResolved.StarterObjectID}, "candidate replacement keeps original admitted starter context")
 	outsider := journalAccess(access)
 	outsider.CandidateUserID = model.NewUserID()
-	_, err = ss.ExamAttempt().ListCandidateStarterWorkspace(ctx, outsider, 128)
+	_, err = ss.ExamAttemptView().ListCandidateStarterWorkspace(ctx, outsider, 128)
 	require.True(t, store.IsNotFound(err), "another candidate cannot read original starter context")
 
 	childObject := stage(textContent("child"))[0]
@@ -598,7 +608,7 @@ func testExamAttemptWorkspaceSuspensionAndMultiNodeReplay(t *testing.T, ctx cont
 		ContinuityCredentialHash: credentialHash,
 		AuditEventID:             saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 	prepareExamAttemptConnect(t, ctx, ss, connect)
-	connected, err := ss.ExamAttempt().Connect(ctx, connect,
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, connect,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "workspace-fence-connect", "workspace-fence-connect"))
 	require.NoError(t, err)
 	access := store.ExamAttemptWorkspaceEditorAccess{AttemptID: connected.Attempt.ID,
@@ -655,7 +665,7 @@ func testExamAttemptWorkspaceSuspensionAndMultiNodeReplay(t *testing.T, ctx cont
 
 	probe.SetParticipationLeaseExpired(t, ctx, connected.Participation.ID)
 	audit := saveExamAttemptSystemAudit(t, ctx, ss, fixture)
-	expired, err := ss.ExamAttempt().ExpireParticipation(ctx, &store.ExamAttemptParticipationExpiry{
+	expired, err := ss.ExamAttemptParticipation().ExpireParticipation(ctx, &store.ExamAttemptParticipationExpiry{
 		AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
 		Generation: connected.Participation.Generation, EvidenceID: model.NewIntegrityEvidenceID(),
 		FlagID: model.NewIntegrityFlagID(), SuspensionID: model.NewAttemptSuspensionID(),
@@ -677,8 +687,8 @@ func testExamAttemptWorkspaceSuspensionAndMultiNodeReplay(t *testing.T, ctx cont
 	require.True(t, store.IsConflict(err), "ApplyBatch(suspended Attempt) error")
 }
 
-func journalAccess(access store.ExamAttemptWorkspaceEditorAccess) store.CandidateAttemptAccess {
-	return store.CandidateAttemptAccess{AttemptID: access.AttemptID, CandidateUserID: access.CandidateUserID,
+func journalAccess(access store.ExamAttemptWorkspaceEditorAccess) store.CandidateAttemptProof {
+	return store.CandidateAttemptProof{AttemptID: access.AttemptID, CandidateUserID: access.CandidateUserID,
 		SessionID: access.SessionID, DesktopRegistrationID: access.DesktopRegistrationID,
 		DPoPKeyThumbprint: access.DPoPKeyThumbprint, ConnectionID: access.ConnectionID,
 		ContinuityCredentialHash: access.ContinuityCredentialHash}
@@ -698,7 +708,7 @@ func testAttemptWorkspaceBatches(t *testing.T, ss store.Store, workspace store.E
 		ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: credential,
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
 	prepareExamAttemptConnect(t, ctx, ss, connect)
-	connected, err := ss.ExamAttempt().Connect(ctx, connect,
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, connect,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "batch-connect", "batch-connect"))
 	require.NoError(t, err)
 	access := store.ExamAttemptWorkspaceEditorAccess{AttemptID: connected.Attempt.ID,
@@ -723,6 +733,20 @@ func testAttemptWorkspaceBatches(t *testing.T, ss store.Store, workspace store.E
 		}
 	}
 	require.True(t, starterFile.EntryID.IsValid(), "fixture has no Starter-origin file")
+	readAccess := journalAccess(access)
+	resolved, found, err := workspace.ResolveWorkspacePath(ctx, readAccess, starterFile.Path)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, &starterFile, resolved)
+	missing, found, err := workspace.ResolveWorkspacePath(ctx, readAccess, "missing.go")
+	require.NoError(t, err)
+	require.False(t, found)
+	require.Nil(t, missing)
+	denied := readAccess
+	denied.ContinuityCredentialHash = model.HashToken(model.NewCredentialToken())
+	_, found, err = workspace.ResolveWorkspacePath(ctx, denied, "missing.go")
+	require.Error(t, err, "a refused selector must not look like an absent path")
+	require.False(t, found)
 
 	// A batch applies its mutations in order, each seeing the ones before it,
 	// at consecutive cursors, with one aggregate audit and no paths in it.
@@ -1095,7 +1119,7 @@ type attemptWorkspaceState struct {
 }
 
 func readAttemptWorkspaceState(t *testing.T, ctx context.Context, workspace store.ExamAttemptWorkspaceStore,
-	access store.CandidateAttemptAccess,
+	access store.CandidateAttemptProof,
 ) attemptWorkspaceState {
 	t.Helper()
 	page, err := workspace.List(ctx, store.CandidateWorkspaceListOptions{Access: access, ExpectedCursor: -1, Limit: 200})
@@ -1112,7 +1136,7 @@ func readAttemptWorkspaceState(t *testing.T, ctx context.Context, workspace stor
 }
 
 func requireAttemptWorkspaceStateUnchanged(t *testing.T, ctx context.Context, workspace store.ExamAttemptWorkspaceStore,
-	access store.CandidateAttemptAccess, before attemptWorkspaceState,
+	access store.CandidateAttemptProof, before attemptWorkspaceState,
 ) {
 	t.Helper()
 	after := readAttemptWorkspaceState(t, ctx, workspace, access)

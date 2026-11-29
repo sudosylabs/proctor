@@ -133,7 +133,7 @@ jobs:
         run: make mail-templates-check
       - name: Check server contracts and static rules
         if: ${{ !cancelled() }}
-        run: make -C server architecture errors-check i18n-check openapi-agreement asyncapi-check vet
+        run: make -C server architecture errors-check actions-check i18n-check openapi-agreement asyncapi-check vet
       - name: Run server tests
         if: ${{ !cancelled() }}
         run: make -C server test

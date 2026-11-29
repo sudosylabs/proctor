@@ -371,7 +371,19 @@ func newRetentionFixture(t *testing.T, ctx context.Context, ss store.Store) (exa
 	stageAttemptWorkspaceReservations(t, ctx, ss.ExamAttemptWorkspace(), access, 1)
 	object, created := createAttemptWorkspaceTestFile(t, ctx, ss, f, access, "private-answer.txt",
 		model.AttemptWorkspaceContent{MediaType: "text/plain", SizeBytes: 12, SHA256: strings.Repeat("a", 64)}, "retention-file")
-	sealAccess := store.ExamSubmissionSealAccess{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, ConnectionID: connected.Connection.ID, CandidateUserID: f.candidate.ID, SessionID: f.session.ID, ContinuityCredentialHash: focus.ContinuityCredentialHash, ExpectedCurrentRevisionID: f.sitting.ExamRevisionID, ExpectedWorkspaceCursor: created.Changes[0].Cursor}
+	sealAccess := store.ExamSubmissionSealAccess{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                connected.Attempt.ID,
+			ParticipationID:          connected.Participation.ID,
+			Generation:               connected.Participation.Generation,
+			ConnectionID:             connected.Connection.ID,
+			CandidateUserID:          f.candidate.ID,
+			SessionID:                f.session.ID,
+			ContinuityCredentialHash: focus.ContinuityCredentialHash,
+		},
+		ExpectedCurrentRevisionID: f.sitting.ExamRevisionID,
+		ExpectedWorkspaceCursor:   created.Changes[0].Cursor,
+	}
 	target, err := ss.ExamSubmission().ResolveSealTarget(ctx, sealAccess)
 	require.NoError(t, err)
 	input := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: sealAccess, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: target.SealAt}

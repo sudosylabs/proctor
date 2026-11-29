@@ -41,17 +41,17 @@ func (s *SQLExamExportStore) ListBuildTitles(ctx context.Context, jobIDs []model
 		return result, nil
 	}
 
-	var rows []struct {
+	rows, err := list[struct {
 		JobID string `db:"job_id"`
 		Title string `db:"title"`
-	}
-	if err = s.GetMaster().Select(ctx, &rows, `SELECT e.job_id, r.title
+	}](ctx, s.GetMaster(), "exam_export", "build_titles", `SELECT e.job_id, r.title
 		FROM exam_exports e
 		JOIN exam_sittings sitting ON sitting.id = e.exam_sitting_id
 		JOIN exam_revisions r ON r.id = sitting.exam_revision_id
 		WHERE e.job_id = ANY(?)
-		ORDER BY e.job_id`, pq.Array(ids)); err != nil {
-		return nil, translateError("exam_export", "build_titles", err)
+		ORDER BY e.job_id`, pq.Array(ids))
+	if err != nil {
+		return nil, err
 	}
 
 	for _, row := range rows {
@@ -158,14 +158,12 @@ func (r examExportRow) value(at time.Time) (*model.ExamExport, error) {
 }
 
 func getExamExport(ctx context.Context, executor sqlxExecutor, id model.ExamExportID, lock bool) (examExportRow, error) {
-	var row examExportRow
 	q := `SELECT ` + examExportColumns + ` FROM exam_exports WHERE id = ?`
 	if lock {
 		q += ` FOR UPDATE`
 	}
 
-	err := executor.Get(ctx, &row, q, id.String())
-	return row, translateError("exam_export", id.String(), err)
+	return getOne[examExportRow](ctx, executor, "exam_export", id.String(), q, id.String())
 }
 
 func (s *SQLExamExportStore) ListScope(ctx context.Context, scope model.RetentionHoldScope) ([]store.ExamSubmissionAuthorization, error) {
@@ -247,12 +245,6 @@ func listExamExportScope(
 	exportID model.ExamExportID,
 	lock bool,
 ) ([]store.ExamSubmissionAuthorization, error) {
-	var rows []struct {
-		ID          string `db:"id"`
-		AttemptID   string `db:"exam_attempt_id"`
-		CandidateID string `db:"candidate_user_id"`
-		UnitID      string `db:"academic_unit_id"`
-	}
 	q := `SELECT sub.id, sub.exam_attempt_id, a.candidate_user_id, e.academic_unit_id
 		FROM exam_submissions sub
 		JOIN exam_attempts a ON a.id = sub.exam_attempt_id
@@ -273,11 +265,17 @@ func listExamExportScope(
 	}
 
 	q += ` ORDER BY sub.id LIMIT ?`
-	args = append(args, model.ExamExportMaximumSubmissions+1)
+	args = append(args, lookaheadLimit(model.ExamExportMaximumSubmissions))
 	if lock {
 		q += ` FOR UPDATE OF sub`
 	}
-	if err := ex.Select(ctx, &rows, q, args...); err != nil {
+	rows, err := list[struct {
+		ID          string `db:"id"`
+		AttemptID   string `db:"exam_attempt_id"`
+		CandidateID string `db:"candidate_user_id"`
+		UnitID      string `db:"academic_unit_id"`
+	}](ctx, ex, "exam_export", "", q, args...)
+	if err != nil {
 		return nil, err
 	}
 	if len(rows) < 1 {
@@ -458,7 +456,13 @@ func (s *SQLExamExportStore) Create(
 			return value.Export, nil
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, e *model.ExamExport, original string) error {
-			return completeExamRecordsAudit(ctx, tx, input.ExamRecordsMutation, map[string]any{"exam_export_id": e.ID.String()}, original)
+			return completeCommandAudit(ctx, tx, input.ExamRecordsMutation.AuditEventID, input.ExamRecordsMutation.AuditAt,
+				examRecordsAudit(
+					input.ExamRecordsMutation,
+					map[string]any{"exam_export_id": e.ID.String()},
+					original,
+				),
+			)
 		},
 	})
 	if err != nil {
@@ -605,12 +609,12 @@ func createExamExport(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamE
 		return nil, err
 	}
 
-	if err = completeExamRecordsAudit(
-		ctx,
-		tx,
-		input.ExamRecordsMutation,
-		map[string]any{"exam_export_id": e.ID.String(), "submission_count": e.SubmissionCount, "category_count": len(e.Categories)},
-		"",
+	if err = completeCommandAudit(ctx, tx, input.ExamRecordsMutation.AuditEventID, input.ExamRecordsMutation.AuditAt,
+		examRecordsAudit(
+			input.ExamRecordsMutation,
+			map[string]any{"exam_export_id": e.ID.String(), "submission_count": e.SubmissionCount, "category_count": len(e.Categories)},
+			"",
+		),
 	); err != nil {
 		return nil, err
 	}

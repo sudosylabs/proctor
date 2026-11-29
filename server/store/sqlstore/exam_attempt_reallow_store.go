@@ -33,7 +33,7 @@ func (examAttemptReallowOutcome) outcomeDocument() {}
 // ReallowAttempt closes the attempt's active suspension and returns it to
 // active under command. It keeps all evidence and creates no participation or
 // credential; a retry returns the retained result after rechecking authority.
-func (s *SQLExamAttemptStore) ReallowAttempt(
+func (s *SQLExamAttemptSupervisionStore) ReallowAttempt(
 	ctx context.Context,
 	input *store.ExamAttemptReallow,
 	command *store.CommandIdempotency,
@@ -68,7 +68,7 @@ func (s *SQLExamAttemptStore) ReallowAttempt(
 			if err := guardExamAttemptReallowAuthority(ctx, tx, input, false); err != nil {
 				return err
 			}
-			return completeExamAttemptReallowAudit(ctx, tx, value, true, originalAuditID, input.AuditEventID, input.AuditAt)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptReallowAudit(value, true, originalAuditID))
 		},
 	})
 	if err != nil {
@@ -100,9 +100,7 @@ func guardExamAttemptReallowAuthority(
 	var guard examAttemptReallowGuard
 	query := `SELECT a.state AS attempt_state, s.state AS sitting_state, a.candidate_user_id,
 			` + attemptExamManagerExistsSQL + ` AS actor_is_manager
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id
-			AND s.exam_id = a.exam_id
+		` + attemptSittingFrom + `
 		WHERE a.id = ?
 			AND a.exam_id = ?
 			AND a.exam_sitting_id = ?`
@@ -187,7 +185,7 @@ func reallowExamAttempt(ctx context.Context, tx *sqlxTxWrapper, input *store.Exa
 		SuspensionID:         input.SuspensionID.String(),
 		FocusLossWindowReset: focusLossWindowReset,
 	}
-	if err = completeExamAttemptReallowAudit(ctx, tx, value, false, "", input.AuditEventID, input.AuditAt); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptReallowAudit(value, false, "")); err != nil {
 		return zero, err
 	}
 
@@ -302,9 +300,6 @@ func examAttemptReallowDomain(
 	if err = suspension.Validate(); err != nil {
 		return nil, nil, invalidPersistedState("attempt_suspension", "value", err)
 	}
-	if !model.IsValidAttemptSuspensionPrivateReason(input.PrivateReason) {
-		return nil, nil, store.NewErrInvalidInput("attempt_suspension", "private_reason", nil)
-	}
 
 	return attempt, suspension, nil
 }
@@ -381,15 +376,7 @@ func applyExamAttemptReallow(
 	return focusLossWindowReset, nil
 }
 
-func completeExamAttemptReallowAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	value examAttemptReallowOutcome,
-	replayed bool,
-	originalAuditID string,
-	auditID model.AuditEventID,
-	auditAt time.Time,
-) error {
+func examAttemptReallowAudit(value examAttemptReallowOutcome, replayed bool, originalAuditID string) commandAudit {
 	data := map[string]any{
 		"exam_id":                 value.ExamID,
 		"exam_sitting_id":         value.SittingID,
@@ -401,16 +388,7 @@ func completeExamAttemptReallowAudit(
 	if replayed {
 		data["original_audit_event_id"] = originalAuditID
 	}
-
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-	if _, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", encoded, auditAt); err != nil {
-		return fmt.Errorf("complete Exam Attempt re-allow audit: %w", err)
-	}
-
-	return nil
+	return commandAudit{result: data, operation: "Exam Attempt re-allow"}
 }
 
 type examAttemptReallowResultRow struct {
@@ -442,12 +420,12 @@ type examAttemptReallowResultRow struct {
 
 // loadExamAttemptReallowResult reads the re-allowed attempt and suspension
 // named by value outside the command transaction.
-func (s *SQLExamAttemptStore) loadExamAttemptReallowResult(
+func (s *SQLExamAttemptSupervisionStore) loadExamAttemptReallowResult(
 	ctx context.Context,
 	value examAttemptReallowOutcome,
 ) (*store.ExamAttemptReallowResult, error) {
-	var row examAttemptReallowResultRow
-	err := s.GetMaster().Get(ctx, &row, `SELECT a.exam_id, a.exam_sitting_id, s.class_id,
+	row, err := getOne[examAttemptReallowResultRow](ctx, s.GetMaster(), "attempt_suspension", value.SuspensionID,
+		`SELECT a.exam_id, a.exam_sitting_id, s.class_id,
 			a.candidate_user_id, a.id AS attempt_id, a.admission_revision_id,
 			a.state AS attempt_state, a.created_at AS attempt_created_at,
 			a.updated_at AS attempt_updated_at, a.submitted_at, a.revision AS attempt_revision,
@@ -462,7 +440,7 @@ func (s *SQLExamAttemptStore) loadExamAttemptReallowResult(
 		WHERE a.id = ?
 			AND su.id = ?`, value.AttemptID, value.SuspensionID)
 	if err != nil {
-		return nil, translateError("attempt_suspension", value.SuspensionID, err)
+		return nil, err
 	}
 
 	examID, err := model.ParseExamID(row.ExamID)

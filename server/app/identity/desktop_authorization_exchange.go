@@ -286,7 +286,7 @@ func (s *Service) withdrawUndisclosedDesktopSession(
 		return apperror.New("authentication.desktop_authorization.unavailable").Wrap(errors.Join(nonceErr, revokeErr, auditErr))
 	}
 
-	s.publisher.SessionsRevoked(
+	s.security.SessionsRevoked(
 		revokeCtx,
 		result.Session.UserID,
 		[]model.SessionID{result.Session.ID},

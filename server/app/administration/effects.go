@@ -48,12 +48,12 @@ func (s *Service) publishAccessPolicyChanged(
 	replacement *store.AccessPolicyReplacementResult,
 ) error {
 	for _, revocation := range replacement.SessionRevocations {
-		s.publisher.SessionsRevoked(ctx, revocation.UserID, revocation.SessionIDs, revocation.AccessTokenHashes)
+		s.security.SessionsRevoked(ctx, revocation.UserID, revocation.SessionIDs, revocation.AccessTokenHashes)
 	}
 	// Shortened sessions stay live, so only their cached authentication is
 	// dropped.
 	for _, deadline := range replacement.SessionDeadlineChanges {
-		s.publisher.AuthenticationCacheInvalidated(ctx, deadline.UserID, deadline.AccessTokenHashes)
+		s.security.AuthenticationCacheInvalidated(ctx, deadline.UserID, deadline.AccessTokenHashes)
 	}
 	event, err := realtime.NewAccessPolicyChangedEvent(institutionID, replacement.Snapshot.Policy.Revision)
 	if err != nil {

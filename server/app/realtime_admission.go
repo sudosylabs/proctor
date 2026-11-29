@@ -9,72 +9,62 @@ package app
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
-	"github.com/sudosylabs/proctor/server/app/exam"
-	"github.com/sudosylabs/proctor/server/app/exam/review"
-	"github.com/sudosylabs/proctor/server/app/exam/sitting"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/operational"
 	"github.com/sudosylabs/proctor/server/model"
 )
 
-// RealtimeAdmission admits long-lived WebSocket clients. It lives in app
-// rather than app/realtime because it needs identity and exam services that
-// realtime cannot import without a cycle. Subscriptions are authorized
-// against current state, concealing exams, sittings, and submissions outside
-// the caller's visibility.
+// RealtimeAdmission revalidates principals and authorizes subscriptions
+// against current state.
 type RealtimeAdmission struct {
 	principals    *identity.Service
-	exams         *exam.Authoring
-	sittings      *sitting.Service
-	reviews       review.SittingManagerAuthorizer
 	authorization *access.Authorizer
 	operational   operational.Recorder
+	rules         map[model.Action]map[model.ResourceType]access.SubscriptionRule
 }
 
-// RealtimeAdmissionDependencies may omit the exam services when the caller
-// never subscribes to their resources.
+// RealtimeAdmissionDependencies binds the generic authorizer and each
+// feature's specialized rules.
 type RealtimeAdmissionDependencies struct {
 	Principals  *identity.Service
-	Exams       *exam.Authoring
-	Sittings    *sitting.Service
-	Reviews     review.SittingManagerAuthorizer
 	Authorizer  *access.Authorizer
 	Operational operational.Recorder
+	Rules       []access.SubscriptionRule
 }
 
-// NewRealtimeAdmission returns the admission over deps.
-func NewRealtimeAdmission(deps RealtimeAdmissionDependencies) *RealtimeAdmission {
-	return &RealtimeAdmission{
+// NewRealtimeAdmission indexes the supplied rules once and rejects conflicts.
+func NewRealtimeAdmission(deps RealtimeAdmissionDependencies) (*RealtimeAdmission, error) {
+	admission := &RealtimeAdmission{
 		principals:    deps.Principals,
-		exams:         deps.Exams,
-		sittings:      deps.Sittings,
-		reviews:       deps.Reviews,
 		authorization: deps.Authorizer,
 		operational:   deps.Operational,
+		rules:         make(map[model.Action]map[model.ResourceType]access.SubscriptionRule),
 	}
+	for _, rule := range deps.Rules {
+		definition, known := model.DefinitionForAction(rule.Action)
+		if !known || !definition.AcceptsResource(rule.ResourceType) || rule.Authorize == nil {
+			return nil, fmt.Errorf("invalid subscription rule for %q on %q", rule.Action, rule.ResourceType)
+		}
+		byResource := admission.rules[rule.Action]
+		if byResource == nil {
+			byResource = make(map[model.ResourceType]access.SubscriptionRule)
+			admission.rules[rule.Action] = byResource
+		}
+		if _, duplicate := byResource[rule.ResourceType]; duplicate {
+			return nil, fmt.Errorf("duplicate subscription rule for %q on %q", rule.Action, rule.ResourceType)
+		}
+		byResource[rule.ResourceType] = rule
+	}
+	return admission, nil
 }
 
-var (
-	realtimeExamFailures = apperror.Concealment{
-		Unavailable: "exam.unavailable",
-		Concealed:   []apperror.Code{"exam.not_found"},
-	}
-	realtimeSittingFailures = apperror.Concealment{
-		Unavailable: "exam.sitting.unavailable",
-		Concealed:   []apperror.Code{"exam.sitting.not_found"},
-	}
-	realtimeSubmissionFailures = apperror.Concealment{
-		Unavailable: "exam.integrity_review.unavailable",
-		Concealed:   []apperror.Code{"exam.integrity_review.not_found"},
-	}
-)
-
-// AuthorizeWebSocketSubscription uses the relationship gates for exams and
-// sittings and submissions, plus the audited access decision for other resources.
+// AuthorizeWebSocketSubscription uses a feature's rule when registered and
+// the audited access decision otherwise.
 func (s *RealtimeAdmission) AuthorizeWebSocketSubscription(
 	ctx context.Context,
 	inv invocation.Invocation,
@@ -84,53 +74,10 @@ func (s *RealtimeAdmission) AuthorizeWebSocketSubscription(
 	defer func() { operational.Record(s.operational, "realtime", "subscription_authorize", resultErr) }()
 	definition, ok := model.DefinitionForAction(action)
 	if !ok || resource.Validate() != nil || !definition.AcceptsResource(resource.Type) {
-		return invalidRealtimeRequest("subscription")
+		return apperror.New("websocket.request.invalid").WithField("field", "subscription")
 	}
-	if action == model.ActionExamView && resource.Type == model.ResourceExam {
-		examID, err := model.ParseExamID(resource.ID)
-		if err != nil {
-			return invalidRealtimeRequest("subscription")
-		}
-		return realtimeExamFailures.Conceal(s.exams.AuthorizeExamView(ctx, inv, examID))
-	}
-	if action == model.ActionExamSittingView && resource.Type == model.ResourceExamSitting {
-		sittingID, err := model.ParseExamSittingID(resource.ID)
-		if err != nil {
-			return invalidRealtimeRequest("subscription")
-		}
-		return realtimeSittingFailures.Conceal(s.sittings.AuthorizeSittingView(ctx, inv, sittingID))
-	}
-	if resource.Type == model.ResourceExamSitting && (action == model.ActionSubmissionView || action == model.ActionExamSittingManage) {
-		sittingID, err := model.ParseExamSittingID(resource.ID)
-		if err != nil {
-			return invalidRealtimeRequest("subscription")
-		}
-		if action == model.ActionExamSittingManage {
-			// Clip and evidence subscriptions need the same two permissions
-			// as the reads they announce.
-			if _, err = s.sittings.AuthorizeSittingManage(ctx, inv, sittingID); err != nil {
-				return realtimeSittingFailures.Conceal(err)
-			}
-		}
-		return realtimeSittingFailures.Conceal(s.sittings.AuthorizeSittingSubmissionView(ctx, inv, sittingID))
-	}
-	if action == model.ActionSubmissionView && resource.Type == model.ResourceSubmission {
-		submissionID, err := model.ParseSubmissionID(resource.ID)
-		if err != nil {
-			return invalidRealtimeRequest("subscription")
-		}
-		return realtimeSubmissionFailures.Conceal(s.reviews.AuthorizeSubmissionView(ctx, inv, submissionID))
-	}
-	// A User is read through the caller's user visibility, which a
-	// unit-scoped grant reaches only through relationships in its subtree.
-	if action == model.ActionUserView && resource.Type == model.ResourceUser {
-		userID, err := model.ParseUserID(resource.ID)
-		if err != nil {
-			return invalidRealtimeRequest("subscription")
-		}
-		err = s.authorization.AuthorizeUserRead(ctx, inv, userID)
-		operational.Record(s.operational, "authorization", "decision", err)
-		return err
+	if rule, ok := s.rules[action][resource.Type]; ok {
+		return rule.Authorize(ctx, inv, resource)
 	}
 	err := s.authorization.Authorize(ctx, inv, action, resource)
 	operational.Record(s.operational, "authorization", "decision", err)
@@ -143,8 +90,4 @@ func (s *RealtimeAdmission) ValidateWebSocketPrincipal(ctx context.Context, prin
 	err := s.principals.ValidatePrincipal(ctx, principal)
 	operational.Record(s.operational, "realtime", "principal_validate", err)
 	return err
-}
-
-func invalidRealtimeRequest(field string) error {
-	return apperror.New("websocket.request.invalid").WithField("field", field)
 }

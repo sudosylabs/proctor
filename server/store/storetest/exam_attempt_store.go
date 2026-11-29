@@ -94,10 +94,10 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 		ContinuityCredentialHash: model.HashToken(model.NewCredentialToken()),
 		AuditEventID:             saveExamAttemptAudit(t, ctx, ss, ineligibleFixture).ID, AuditAt: model.NowUTC()}
 	prepareExamAttemptConnect(t, ctx, ss, ineligibleInput)
-	_, err := ss.ExamAttempt().Connect(ctx, ineligibleInput,
+	_, err := ss.ExamAttemptParticipation().Connect(ctx, ineligibleInput,
 		examCommand(ineligible.ID, store.ExamAttemptConnectOperation, "attempt-ineligible", "attempt-ineligible"))
 	require.True(t, store.IsNotFound(err), "Connect(without current membership) error")
-	_, err = ss.ExamAttempt().Get(ctx, fixture.examID, ineligibleInput.AttemptID)
+	_, err = ss.ExamAttemptView().Get(ctx, fixture.examID, ineligibleInput.AttemptID)
 	require.True(t, store.IsNotFound(err), "Get(ineligible proposed Attempt) error")
 	configurationCandidate, configurationSession, configurationFixture := fixture.candidate, fixture.session, fixture
 	configurationInput := &store.ExamAttemptConnect{SittingID: fixture.sitting.ID, CandidateUserID: configurationCandidate.ID,
@@ -108,10 +108,10 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, configurationFixture).ID, AuditAt: model.NowUTC()}
 	prepareExamAttemptConnect(t, ctx, ss, configurationInput)
 	configurationInput.InitialConfiguration = nil
-	_, err = ss.ExamAttempt().Connect(ctx, configurationInput,
+	_, err = ss.ExamAttemptParticipation().Connect(ctx, configurationInput,
 		examCommand(configurationCandidate.ID, store.ExamAttemptConnectOperation, "attempt-config-missing", "attempt-config-missing"))
 	requireConflictConstraint(t, err, "attempt_configuration_required")
-	_, err = ss.ExamAttempt().Get(ctx, fixture.examID, configurationInput.AttemptID)
+	_, err = ss.ExamAttemptView().Get(ctx, fixture.examID, configurationInput.AttemptID)
 	require.True(t, store.IsNotFound(err), "missing configuration created partial Attempt")
 	prepareExamAttemptConnect(t, ctx, ss, configurationInput)
 	stale := configurationInput.InitialConfiguration.Clone()
@@ -120,10 +120,10 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	configurationInput.InitialConfiguration = &stale
 	configurationInput.AttemptID = model.NewExamAttemptID()
 	configurationInput.AuditEventID = saveExamAttemptAudit(t, ctx, ss, configurationFixture).ID
-	_, err = ss.ExamAttempt().Connect(ctx, configurationInput,
+	_, err = ss.ExamAttemptParticipation().Connect(ctx, configurationInput,
 		examCommand(configurationCandidate.ID, store.ExamAttemptConnectOperation, "attempt-config-stale", "attempt-config-stale"))
 	requireConflictConstraint(t, err, "attempt_configuration_stale")
-	_, err = ss.ExamAttempt().Get(ctx, fixture.examID, configurationInput.AttemptID)
+	_, err = ss.ExamAttemptView().Get(ctx, fixture.examID, configurationInput.AttemptID)
 	require.True(t, store.IsNotFound(err), "stale configuration created partial Attempt")
 	credentialHash := model.HashToken(model.NewCredentialToken())
 	input := &store.ExamAttemptConnect{SittingID: fixture.sitting.ID, CandidateUserID: fixture.candidate.ID,
@@ -136,12 +136,12 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	stalePolicy := *input
 	stalePolicy.DesktopCompatibilityPolicyRevision++
 	stalePolicy.AuditEventID = saveExamAttemptAudit(t, ctx, ss, fixture).ID
-	_, err = ss.ExamAttempt().Connect(ctx, &stalePolicy,
+	_, err = ss.ExamAttemptParticipation().Connect(ctx, &stalePolicy,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "attempt-stale-desktop-policy", "attempt-stale-desktop-policy"))
 	requireConflictConstraint(t, err, "desktop_compatibility_policy_revision")
 	command := examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "attempt-connect", "attempt-connect")
 
-	connected, err := ss.ExamAttempt().Connect(ctx, input, command)
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input, command)
 	require.NoError(t, err)
 	require.True(t, connected.ConsistentWith(fixture.class.ID, fixture.candidate.ID, fixture.session.ID, fixture.sitting.ID), "Connect returned a result inconsistent with its request")
 	require.True(t, connected.RuntimeCapabilities.ConsistentWithBrowserPolicy(connected.BrowserPolicy), "Connect returned a result inconsistent with its request")
@@ -179,7 +179,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	require.False(t, bytes.Contains(connectedAudit.Result, []byte(credentialHash)), "Connect audit exposed the continuity credential hash")
 	replayInput := *input
 	replayInput.AuditEventID, replayInput.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
-	replayed, err := ss.ExamAttempt().Connect(ctx, &replayInput, command)
+	replayed, err := ss.ExamAttemptParticipation().Connect(ctx, &replayInput, command)
 	require.NoError(t, err)
 	require.True(t, replayed.ConsistentWith(fixture.class.ID, fixture.candidate.ID, fixture.session.ID, fixture.sitting.ID), "Connect replay returned a result inconsistent with its request")
 	require.True(t, replayed.Replayed)
@@ -192,10 +192,10 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	require.NotEqual(t, nextSettingsRevision, replayed.Configuration.UserSettingsRevision, "replay regenerated frozen configuration from newer User Settings")
 	testExamAttemptParticipationRenewal(t, ctx, ss, fixture, connected, credentialHash)
 
-	access := store.CandidateAttemptAccess{AttemptID: input.AttemptID, CandidateUserID: fixture.candidate.ID,
+	access := store.CandidateAttemptProof{AttemptID: input.AttemptID, CandidateUserID: fixture.candidate.ID,
 		SessionID: fixture.session.ID, DesktopRegistrationID: fixture.session.DesktopRegistrationID,
 		DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, ConnectionID: input.ConnectionID, ContinuityCredentialHash: credentialHash}
-	presentation, err := ss.ExamAttempt().GetCandidatePresentation(ctx, access)
+	presentation, err := ss.ExamAttemptView().GetCandidatePresentation(ctx, access)
 	require.NoError(t, err)
 	require.True(t, presentation.Consistent(), "GetCandidatePresentation returned a result inconsistent with its request")
 	require.True(t, presentation.RuntimeCapabilities.ConsistentWithBrowserPolicy(presentation.BrowserPolicy), "GetCandidatePresentation returned a result inconsistent with its request")
@@ -206,7 +206,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	require.True(t, presentation.RuntimeCapabilities.FocusLossCollectionEnabled)
 	require.NotEmpty(t, connected.Configuration.Digest)
 	require.Equal(t, connected.Configuration.Digest, presentation.RuntimeCapabilities.AttemptConfiguration.Digest)
-	resolved, err := ss.ExamAttempt().ResolveCandidateAccess(ctx, access)
+	resolved, err := ss.ExamAttemptParticipation().ResolveCandidateAccess(ctx, access)
 	require.NoError(t, err)
 	require.True(t, resolved.ConsistentWith(access), "ResolveCandidateAccess returned a result inconsistent with its request")
 	require.Equal(t, store.CandidateAttemptAccessTarget{
@@ -236,7 +236,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC()},
 		examCommand(fixture.manager.ID, "exam.sitting.pause", "attempt-pause", "attempt-pause"))
 	require.NoError(t, err)
-	pausedPresentation, err := ss.ExamAttempt().GetCandidatePresentation(ctx, access)
+	pausedPresentation, err := ss.ExamAttemptView().GetCandidatePresentation(ctx, access)
 	require.NoError(t, err)
 	require.True(t, pausedPresentation.Consistent(), "GetCandidatePresentation returned a result inconsistent with its request")
 	pausedFocusInput.AuditEventID, pausedFocusInput.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
@@ -251,7 +251,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	require.NoError(t, err)
 	pausedReplayInput := *input
 	pausedReplayInput.AuditEventID, pausedReplayInput.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
-	pausedReplay, err := ss.ExamAttempt().Connect(ctx, &pausedReplayInput, command)
+	pausedReplay, err := ss.ExamAttemptParticipation().Connect(ctx, &pausedReplayInput, command)
 	require.NoError(t, err)
 	require.True(t, pausedReplay.ConsistentWith(fixture.class.ID, fixture.candidate.ID, fixture.session.ID, fixture.sitting.ID), "Connect replay returned a result inconsistent with its request")
 	require.True(t, pausedReplay.Replayed)
@@ -262,7 +262,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	freshWhilePaused.ParticipationID, freshWhilePaused.ConnectionID = model.NewAttemptParticipationID(), model.NewAttemptConnectionID()
 	freshWhilePaused.ContinuityCredentialHash = model.HashToken(model.NewCredentialToken())
 	freshWhilePaused.AuditEventID, freshWhilePaused.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
-	_, err = ss.ExamAttempt().Connect(ctx, &freshWhilePaused,
+	_, err = ss.ExamAttemptParticipation().Connect(ctx, &freshWhilePaused,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "attempt-connect-paused", "attempt-connect-paused"))
 	var pausedConflict *store.ErrConflict
 	require.ErrorAs(t, err, &pausedConflict)
@@ -279,7 +279,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	openConnectionInput.AttemptID, openConnectionInput.WorkspaceID = model.NewExamAttemptID(), model.NewExamAttemptWorkspaceID()
 	openConnectionInput.ParticipationID, openConnectionInput.ConnectionID = model.NewAttemptParticipationID(), model.NewAttemptConnectionID()
 	openConnectionInput.AuditEventID, openConnectionInput.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
-	convergedOpen, err := ss.ExamAttempt().Connect(ctx, &openConnectionInput,
+	convergedOpen, err := ss.ExamAttemptParticipation().Connect(ctx, &openConnectionInput,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "attempt-open-connection", "attempt-open-connection"))
 	require.NoError(t, err)
 	require.True(t, convergedOpen.ConsistentWith(fixture.class.ID, fixture.candidate.ID, fixture.session.ID, fixture.sitting.ID), "Connect returned a result inconsistent with its request")
@@ -292,7 +292,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	alternateSessionInput.DesktopRegistrationID = alternateSession.DesktopRegistrationID
 	alternateSessionInput.DPoPKeyThumbprint = alternateSession.DPoPKeyThumbprint
 	alternateSessionInput.AuditEventID, alternateSessionInput.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
-	_, err = ss.ExamAttempt().Connect(ctx, &alternateSessionInput,
+	_, err = ss.ExamAttemptParticipation().Connect(ctx, &alternateSessionInput,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "attempt-open-other-session", "attempt-open-other-session"))
 	require.True(t, store.IsNotFound(err), "Connect(from Session revoked at active-entry) error")
 	revokedAlternate, err := ss.Session().Get(ctx, alternateSession.ID)
@@ -301,19 +301,19 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	require.False(t, revokedAlternate.RevokedAt.Time.Before(revokedAlternate.CreatedAt))
 	wrongSession := access
 	wrongSession.SessionID = model.NewSessionID()
-	_, err = ss.ExamAttempt().GetCandidatePresentation(ctx, wrongSession)
+	_, err = ss.ExamAttemptView().GetCandidatePresentation(ctx, wrongSession)
 	require.True(t, store.IsNotFound(err), "candidate access from another Session error")
-	_, err = ss.ExamAttempt().ResolveCandidateAccess(ctx, wrongSession)
+	_, err = ss.ExamAttemptParticipation().ResolveCandidateAccess(ctx, wrongSession)
 	require.True(t, store.IsNotFound(err), "resolved candidate access from another Session error")
 
-	manager, err := ss.ExamAttempt().Get(ctx, fixture.examID, input.AttemptID)
+	manager, err := ss.ExamAttemptView().Get(ctx, fixture.examID, input.AttemptID)
 	require.NoError(t, err)
 	require.True(t, manager.ConsistentWith(fixture.examID), "Get returned a result inconsistent with its request")
 	require.True(t, manager.ConsistentWithExamAndSitting(fixture.examID, fixture.sitting.ID), "Get returned a result inconsistent with its request")
 	require.Equal(t, input.AttemptID, manager.Attempt.ID)
 	require.NotNil(t, manager.LatestParticipation)
 	require.NotNil(t, manager.CurrentConnection)
-	listed, err := ss.ExamAttempt().List(ctx, store.ExamAttemptManagerListOptions{ExamID: fixture.examID, SittingID: fixture.sitting.ID,
+	listed, err := ss.ExamAttemptView().List(ctx, store.ExamAttemptManagerListOptions{ExamID: fixture.examID, SittingID: fixture.sitting.ID,
 		ExcludeCandidateUserID: fixture.manager.ID, Limit: 201})
 	require.NoError(t, err)
 	for _, row := range listed {
@@ -321,7 +321,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	}
 	require.Len(t, listed, 1)
 	require.Equal(t, input.AttemptID, listed[0].Attempt.ID)
-	activity, err := ss.ExamAttempt().ListCandidateActivity(ctx, store.CandidateExamActivityListOptions{
+	activity, err := ss.ExamAttemptView().ListCandidateActivity(ctx, store.CandidateExamActivityListOptions{
 		CandidateUserID: fixture.candidate.ID, DesktopSessionID: fixture.session.ID,
 		DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint,
 		Limit: 50,
@@ -337,7 +337,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	require.Equal(t, input.AttemptID, activity.Items[0].Attempt.ID)
 	require.Len(t, activity.Items[0].AllowedActions, 1)
 	require.Equal(t, store.CandidateExamActionResume, activity.Items[0].AllowedActions[0])
-	statuses, err := ss.ExamAttempt().ListSittingCandidateStatuses(ctx, store.SittingCandidateStatusListOptions{
+	statuses, err := ss.ExamAttemptView().ListSittingCandidateStatuses(ctx, store.SittingCandidateStatusListOptions{
 		ExamID: fixture.examID, SittingID: fixture.sitting.ID, ExcludeCandidateUserID: fixture.manager.ID,
 		ReallowAuthorized: true, Limit: 50,
 	})
@@ -365,15 +365,15 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	foreignClose := *closeInput
 	foreignClose.SessionID = model.NewSessionID()
 	foreignClose.AuditEventID = saveExamAttemptAudit(t, ctx, ss, fixture).ID
-	_, err = ss.ExamAttempt().CloseConnection(ctx, &foreignClose)
+	_, err = ss.ExamAttemptParticipation().CloseConnection(ctx, &foreignClose)
 	require.True(t, store.IsNotFound(err), "CloseConnection(foreign Session) error")
-	closed, err := ss.ExamAttempt().CloseConnection(ctx, closeInput)
+	closed, err := ss.ExamAttemptParticipation().CloseConnection(ctx, closeInput)
 	require.NoError(t, err)
 	require.True(t, closed.ConsistentWith(input.AttemptID, fixture.sitting.ID, input.ConnectionID), "CloseConnection returned a result inconsistent with its request")
 	require.True(t, closed.Changed)
 	require.Equal(t, model.AttemptConnectionClosed, closed.Connection.State)
 	closeInput.AuditEventID, closeInput.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
-	closedAgain, err := ss.ExamAttempt().CloseConnection(ctx, closeInput)
+	closedAgain, err := ss.ExamAttemptParticipation().CloseConnection(ctx, closeInput)
 	require.NoError(t, err)
 	require.True(t, closedAgain.ConsistentWith(input.AttemptID, fixture.sitting.ID, input.ConnectionID), "CloseConnection returned a result inconsistent with its request")
 	require.False(t, closedAgain.Changed)
@@ -383,7 +383,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	wrongCredentialInput.ParticipationID, wrongCredentialInput.ConnectionID = model.NewAttemptParticipationID(), model.NewAttemptConnectionID()
 	wrongCredentialInput.ContinuityCredentialHash = model.HashToken(model.NewCredentialToken())
 	wrongCredentialInput.AuditEventID, wrongCredentialInput.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
-	_, err = ss.ExamAttempt().Connect(ctx, &wrongCredentialInput,
+	_, err = ss.ExamAttemptParticipation().Connect(ctx, &wrongCredentialInput,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "attempt-wrong-credential", "attempt-wrong-credential"))
 	requireConflictConstraint(t, err, "attempt_participation_credential")
 
@@ -392,7 +392,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	wrongReconnectSession.ParticipationID, wrongReconnectSession.ConnectionID = model.NewAttemptParticipationID(), model.NewAttemptConnectionID()
 	wrongReconnectSession.SessionID = model.NewSessionID()
 	wrongReconnectSession.AuditEventID, wrongReconnectSession.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
-	_, err = ss.ExamAttempt().Connect(ctx, &wrongReconnectSession,
+	_, err = ss.ExamAttemptParticipation().Connect(ctx, &wrongReconnectSession,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "attempt-wrong-session", "attempt-wrong-session"))
 	require.True(t, store.IsNotFound(err), "Connect(reconnect with foreign Session) error")
 
@@ -401,7 +401,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	reconnectInput.AttemptID, reconnectInput.WorkspaceID = model.NewExamAttemptID(), model.NewExamAttemptWorkspaceID()
 	reconnectInput.ParticipationID, reconnectInput.ConnectionID = model.NewAttemptParticipationID(), model.NewAttemptConnectionID()
 	reconnectInput.AuditEventID, reconnectInput.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
-	reconnected, err := ss.ExamAttempt().Connect(ctx, &reconnectInput,
+	reconnected, err := ss.ExamAttemptParticipation().Connect(ctx, &reconnectInput,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "attempt-reconnect", "attempt-reconnect"))
 	require.NoError(t, err)
 	require.True(t, reconnected.ConsistentWith(fixture.class.ID, fixture.candidate.ID, fixture.session.ID, fixture.sitting.ID), "Connect returned a result inconsistent with its request")
@@ -414,7 +414,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	require.Equal(t, reconnectInput.ConnectionID, reconnected.Connection.ID)
 	closeInput.ConnectionID = reconnected.Connection.ID
 	closeInput.AuditEventID, closeInput.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
-	reconnectedClosed, err := ss.ExamAttempt().CloseConnection(ctx, closeInput)
+	reconnectedClosed, err := ss.ExamAttemptParticipation().CloseConnection(ctx, closeInput)
 	require.NoError(t, err)
 	require.True(t, reconnectedClosed.ConsistentWith(input.AttemptID, fixture.sitting.ID, reconnected.Connection.ID), "CloseConnection returned a result inconsistent with its request")
 
@@ -427,12 +427,12 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	time.Sleep(100 * time.Millisecond)
 	revokedReplayInput := *input
 	revokedReplayInput.AuditEventID, revokedReplayInput.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
-	_, err = ss.ExamAttempt().Connect(ctx, &revokedReplayInput, command)
+	_, err = ss.ExamAttemptParticipation().Connect(ctx, &revokedReplayInput, command)
 	require.True(t, store.IsNotFound(err), "Connect(exact replay after membership revoke) error")
 	revokedFreshInput := reconnectInput
 	revokedFreshInput.ConnectionID = model.NewAttemptConnectionID()
 	revokedFreshInput.AuditEventID, revokedFreshInput.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
-	_, err = ss.ExamAttempt().Connect(ctx, &revokedFreshInput,
+	_, err = ss.ExamAttemptParticipation().Connect(ctx, &revokedFreshInput,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "attempt-revoked", "attempt-revoked"))
 	require.True(t, store.IsNotFound(err), "Connect(fresh after membership revoke) error")
 	restored, err := seeder(ss).SeedClassEnrollment(ctx, &model.ClassMember{ClassID: fixture.class.ID, UserID: fixture.candidate.ID,
@@ -442,7 +442,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	restoredInput := reconnectInput
 	restoredInput.ConnectionID = model.NewAttemptConnectionID()
 	restoredInput.AuditEventID, restoredInput.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
-	restoredConnection, err := ss.ExamAttempt().Connect(ctx, &restoredInput,
+	restoredConnection, err := ss.ExamAttemptParticipation().Connect(ctx, &restoredInput,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "attempt-restored", "attempt-restored"))
 	require.NoError(t, err)
 	require.True(t, restoredConnection.ConsistentWith(fixture.class.ID, fixture.candidate.ID, fixture.session.ID, fixture.sitting.ID), "Connect returned a result inconsistent with its request")
@@ -451,26 +451,26 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	require.Equal(t, connected.Participation.Generation, restoredConnection.Participation.Generation, "Connect(after membership restore) = %#v; ended membership=%#v", restoredConnection, endedMembership)
 	closeInput.ConnectionID = restoredConnection.Connection.ID
 	closeInput.AuditEventID, closeInput.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
-	_, err = ss.ExamAttempt().CloseConnection(ctx, closeInput)
+	_, err = ss.ExamAttemptParticipation().CloseConnection(ctx, closeInput)
 	require.NoError(t, err)
 	closedReplayInput := *input
 	closedReplayInput.AuditEventID, closedReplayInput.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
-	closedReplay, err := ss.ExamAttempt().Connect(ctx, &closedReplayInput, command)
+	closedReplay, err := ss.ExamAttemptParticipation().Connect(ctx, &closedReplayInput, command)
 	require.NoError(t, err)
 	require.True(t, closedReplay.ConsistentWith(fixture.class.ID, fixture.candidate.ID, fixture.session.ID, fixture.sitting.ID), "Connect replay returned a result inconsistent with its request")
 	require.True(t, closedReplay.Replayed)
 	require.False(t, closedReplay.ConnectionOpened)
 	require.Equal(t, model.AttemptConnectionClosed, closedReplay.Connection.State)
 	require.Equal(t, model.AttemptConnectionCloseTransport, closedReplay.Connection.CloseReason)
-	_, err = ss.ExamAttempt().GetCandidatePresentation(ctx, access)
+	_, err = ss.ExamAttemptView().GetCandidatePresentation(ctx, access)
 	require.True(t, store.IsNotFound(err), "candidate access after close error")
-	_, err = ss.ExamAttempt().ResolveCandidateAccess(ctx, access)
+	_, err = ss.ExamAttemptParticipation().ResolveCandidateAccess(ctx, access)
 	require.True(t, store.IsNotFound(err), "resolved candidate access after close error")
 	if len(probes) != 0 && probes[0].SetParticipationLeaseExpired != nil {
 		probes[0].SetParticipationLeaseExpired(t, ctx, input.ParticipationID)
 		expiredReplay := *input
 		expiredReplay.AuditEventID, expiredReplay.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
-		_, replayErr := ss.ExamAttempt().Connect(ctx, &expiredReplay, command)
+		_, replayErr := ss.ExamAttemptParticipation().Connect(ctx, &expiredReplay, command)
 		var conflict *store.ErrConflict
 		require.ErrorAs(t, replayErr, &conflict)
 		require.Equal(t, "attempt_participation_expired", conflict.Constraint)
@@ -479,7 +479,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 		batchInput := &store.ExamAttemptParticipationExpiry{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
 			Generation: connected.Participation.Generation, EvidenceID: model.NewIntegrityEvidenceID(), FlagID: model.NewIntegrityFlagID(),
 			SuspensionID: model.NewAttemptSuspensionID(), AuditEventID: batchAudit.ID, AuditAt: model.NowUTC()}
-		batchExpired, batchErr := ss.ExamAttempt().ExpireParticipation(ctx, batchInput)
+		batchExpired, batchErr := ss.ExamAttemptParticipation().ExpireParticipation(ctx, batchInput)
 		require.NoError(t, batchErr)
 		require.NotEqual(t, otherExpired.Evidence.ID, batchExpired.Evidence.ID, "installation-wide expiry outcomes = %#v, %#v", batchExpired, otherExpired)
 		require.NotEqual(t, otherExpired.Flag.ID, batchExpired.Flag.ID, "installation-wide expiry outcomes = %#v, %#v", batchExpired, otherExpired)
@@ -501,7 +501,7 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	require.NoError(t, err)
 	closingReplayInput := *input
 	closingReplayInput.AuditEventID, closingReplayInput.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
-	_, err = ss.ExamAttempt().Connect(ctx, &closingReplayInput, command)
+	_, err = ss.ExamAttemptParticipation().Connect(ctx, &closingReplayInput, command)
 	requireConflictConstraint(t, err, "exam_sitting_state")
 	unfinished, err := ss.ExamSitting().FinishSealing(ctx, &store.ExamSittingFinishSealing{SittingID: fixture.sitting.ID,
 		AuditEventID: saveExamSittingSystemAudit(t, ctx, ss, fixture.sitting.ID, fixture.unitID).ID, AuditAt: model.NowUTC()})
@@ -515,14 +515,14 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	t.Run("ResolveCandidateResource returns the requested Resource", func(t *testing.T) {
 		resourceFixture := newExamAttemptFixtureWithResource(t, ctx, ss)
 		resourceConnected, resourceFocus := connectFocusLossFixture(t, ctx, ss, resourceFixture, "attempt-resource-connect")
-		resourceAccess := store.CandidateAttemptAccess{AttemptID: resourceConnected.Attempt.ID, CandidateUserID: resourceFixture.candidate.ID,
+		resourceAccess := store.CandidateAttemptProof{AttemptID: resourceConnected.Attempt.ID, CandidateUserID: resourceFixture.candidate.ID,
 			SessionID: resourceFixture.session.ID, DesktopRegistrationID: resourceFixture.session.DesktopRegistrationID,
 			DPoPKeyThumbprint: resourceFixture.session.DPoPKeyThumbprint, ConnectionID: resourceConnected.Connection.ID,
 			ContinuityCredentialHash: resourceFocus.ContinuityCredentialHash}
-		content, resolveErr := ss.ExamAttempt().ResolveCandidateResource(ctx, resourceAccess, resourceFixture.resourceID)
+		content, resolveErr := ss.ExamAttemptView().ResolveCandidateResource(ctx, resourceAccess, resourceFixture.resourceID)
 		require.NoError(t, resolveErr)
 		require.True(t, content.ConsistentWith(resourceFixture.resourceID), "ResolveCandidateResource returned a result inconsistent with its request")
-		_, resolveErr = ss.ExamAttempt().ResolveCandidateResource(ctx, resourceAccess, model.NewExamResourceID())
+		_, resolveErr = ss.ExamAttemptView().ResolveCandidateResource(ctx, resourceAccess, model.NewExamResourceID())
 		require.True(t, store.IsNotFound(resolveErr), "ResolveCandidateResource(unknown Resource) error")
 	})
 }
@@ -554,7 +554,7 @@ func TestExamAttemptCompatibilityPolicySerialization(
 	var connected *store.ExamAttemptConnectResult
 	err := serialize(t, ctx, func() error {
 		var connectErr error
-		connected, connectErr = ss.ExamAttempt().Connect(ctx, input, command)
+		connected, connectErr = ss.ExamAttemptParticipation().Connect(ctx, input, command)
 		return connectErr
 	})
 	require.NoError(t, err)
@@ -588,7 +588,7 @@ func TestExamAttemptConnectCandidateLockOrder(t *testing.T, ss store.Store, prob
 	var connected *store.ExamAttemptConnectResult
 	err := probe(t, ctx, fixture.candidate.ID, CandidateFence{Kind: CandidateFenceClassEnrollment, AcademicPeriodID: fixture.class.AcademicPeriodID}, func() error {
 		var connectErr error
-		connected, connectErr = ss.ExamAttempt().Connect(ctx, input, command)
+		connected, connectErr = ss.ExamAttemptParticipation().Connect(ctx, input, command)
 		return connectErr
 	})
 	require.NoError(t, err)
@@ -613,12 +613,12 @@ func TestSessionRevocationAttemptFence(t *testing.T, ss store.Store) {
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC(),
 	}
 	prepareExamAttemptConnect(t, ctx, ss, input)
-	connected, err := ss.ExamAttempt().Connect(ctx, input,
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "session-fence-connect", "session-fence-connect"))
 	require.NoError(t, err)
 	_, err = ss.Session().Withdraw(ctx, &store.SessionWithdrawal{ID: fixture.session.ID, UserID: fixture.candidate.ID, RevokedAt: model.NowUTC(), Reason: model.SessionRevocationInactiveUser})
 	require.NoError(t, err)
-	statuses, err := ss.ExamAttempt().ListSittingCandidateStatuses(ctx, store.SittingCandidateStatusListOptions{
+	statuses, err := ss.ExamAttemptView().ListSittingCandidateStatuses(ctx, store.SittingCandidateStatusListOptions{
 		ExamID: fixture.examID, SittingID: fixture.sitting.ID, ExcludeCandidateUserID: fixture.manager.ID,
 		ReallowAuthorized: true, Limit: 50,
 	})
@@ -632,7 +632,7 @@ func TestSessionRevocationAttemptFence(t *testing.T, ss store.Store) {
 	require.True(t, statuses.Items[0].Suspension.ReallowAvailable)
 	require.Equal(t, store.SittingCandidateSuspended, statuses.Items[0].Presence.State)
 	reallowAudit := saveExamAttemptReallowAudit(t, ctx, ss, fixture)
-	reallowed, err := ss.ExamAttempt().ReallowAttempt(ctx, &store.ExamAttemptReallow{
+	reallowed, err := ss.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{
 		ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID,
 		SuspensionID: statuses.Items[0].Suspension.ID, ActorUserID: fixture.manager.ID,
 		ExpectedRevision: statuses.Items[0].Attempt.Revision,
@@ -666,7 +666,7 @@ func TestSessionExpiryAttemptFence(t *testing.T, ss store.Store) {
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC(),
 	}
 	prepareExamAttemptConnect(t, ctx, ss, input)
-	connected, err := ss.ExamAttempt().Connect(ctx, input,
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "session-expiry-fence-connect", "session-expiry-fence-connect"))
 	require.NoError(t, err)
 	require.NoError(t, seeder(ss).SeedExpiredSession(ctx, fixture.session.ID))
@@ -679,7 +679,7 @@ func TestSessionExpiryAttemptFence(t *testing.T, ss store.Store) {
 	require.True(t, expired.Expired)
 	require.NotNil(t, expired.Session)
 	require.Equal(t, model.SessionRevocationExpired, expired.Session.RevocationReason)
-	statuses, err := ss.ExamAttempt().ListSittingCandidateStatuses(ctx, store.SittingCandidateStatusListOptions{
+	statuses, err := ss.ExamAttemptView().ListSittingCandidateStatuses(ctx, store.SittingCandidateStatusListOptions{
 		ExamID: fixture.examID, SittingID: fixture.sitting.ID, ExcludeCandidateUserID: fixture.manager.ID,
 		ReallowAuthorized: true, Limit: 50,
 	})
@@ -713,25 +713,36 @@ func testExamAttemptParticipationExpiry(t *testing.T, ctx context.Context, ss st
 		ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: credentialHash,
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, expiryFixture).ID, AuditAt: model.NowUTC()}
 	prepareExamAttemptConnect(t, ctx, ss, connect)
-	connected, err := ss.ExamAttempt().Connect(ctx, connect,
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, connect,
 		examCommand(candidate.ID, store.ExamAttemptConnectOperation, "attempt-expiry-connect", "attempt-expiry-connect"))
 	require.NoError(t, err)
 	require.True(t, connected.ConsistentWith(fixture.class.ID, candidate.ID, session.ID, fixture.sitting.ID), "Connect returned a result inconsistent with its request")
 	if probe.FenceRenewalPastDeadline != nil {
-		renewal := &store.ExamAttemptParticipationRenewal{DesktopCompatibilityPolicyRevision: 1, AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
-			ConnectionID: connected.Connection.ID, CandidateUserID: candidate.ID, SessionID: session.ID,
-			DesktopRegistrationID: session.DesktopRegistrationID, DPoPKeyThumbprint: session.DPoPKeyThumbprint,
-			Generation: connected.Participation.Generation, Sequence: 1, ContinuityCredentialHash: credentialHash}
+		renewal := &store.ExamAttemptParticipationRenewal{
+			CandidateAttemptProof: store.CandidateAttemptProof{
+				AttemptID:                connected.Attempt.ID,
+				ParticipationID:          connected.Participation.ID,
+				ConnectionID:             connected.Connection.ID,
+				CandidateUserID:          candidate.ID,
+				SessionID:                session.ID,
+				DesktopRegistrationID:    session.DesktopRegistrationID,
+				DPoPKeyThumbprint:        session.DPoPKeyThumbprint,
+				Generation:               connected.Participation.Generation,
+				ContinuityCredentialHash: credentialHash,
+			},
+			DesktopCompatibilityPolicyRevision: 1,
+			Sequence:                           1,
+		}
 		prepareParticipationSecurityControl(t, ctx, ss, renewal)
 		renewErr := probe.FenceRenewalPastDeadline(t, ctx, connected.Participation.ID, func() error {
-			_, contenderErr := ss.ExamAttempt().RenewParticipation(ctx, renewal)
+			_, contenderErr := ss.ExamAttemptParticipation().RenewParticipation(ctx, renewal)
 			return contenderErr
 		})
 		requireConflictConstraint(t, renewErr, "attempt_participation_expired")
 	}
 	probe.SetParticipationLeaseExpired(t, ctx, connected.Participation.ID)
 
-	due, err := ss.ExamAttempt().ListExpiredParticipations(ctx, 200)
+	due, err := ss.ExamAttemptParticipation().ListExpiredParticipations(ctx, 200)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, len(due), 2, "installation-wide expiry batch")
 	var selected *store.ExamAttemptParticipationExpiryDue
@@ -749,7 +760,7 @@ func testExamAttemptParticipationExpiry(t *testing.T, ctx context.Context, ss st
 	require.Equal(t, fixture.class.ID, selected.ClassID)
 	require.Equal(t, candidate.ID, selected.CandidateUserID)
 	require.False(t, selected.LeaseExpiresAt.IsZero())
-	resolved, err := ss.ExamAttempt().ResolveParticipationExpiry(ctx, connected.Attempt.ID, connected.Participation.ID,
+	resolved, err := ss.ExamAttemptParticipation().ResolveParticipationExpiry(ctx, connected.Attempt.ID, connected.Participation.ID,
 		connected.Participation.Generation)
 	require.NoError(t, err)
 	require.True(t, resolved.ConsistentWith(connected.Attempt.ID, connected.Participation.ID, connected.Participation.Generation),
@@ -765,9 +776,9 @@ func testExamAttemptParticipationExpiry(t *testing.T, ctx context.Context, ss st
 	failedInput := &store.ExamAttemptParticipationExpiry{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
 		Generation: connected.Participation.Generation, EvidenceID: model.NewIntegrityEvidenceID(), FlagID: model.NewIntegrityFlagID(),
 		SuspensionID: model.NewAttemptSuspensionID(), AuditEventID: model.NewAuditEventID(), AuditAt: model.NowUTC()}
-	_, err = ss.ExamAttempt().ExpireParticipation(ctx, failedInput)
+	_, err = ss.ExamAttemptParticipation().ExpireParticipation(ctx, failedInput)
 	require.Error(t, err, "ExpireParticipation(with missing Audit) succeeded")
-	unchanged, err := ss.ExamAttempt().Get(ctx, fixture.examID, connected.Attempt.ID)
+	unchanged, err := ss.ExamAttemptView().Get(ctx, fixture.examID, connected.Attempt.ID)
 	require.NoError(t, err)
 	require.True(t, unchanged.ConsistentWith(fixture.examID), "Get returned a result inconsistent with its request")
 	require.Equal(t, model.ExamAttemptActive, unchanged.Attempt.State)
@@ -790,7 +801,7 @@ func testExamAttemptParticipationExpiry(t *testing.T, ctx context.Context, ss st
 	for _, proposal := range []*store.ExamAttemptParticipationExpiry{input, &concurrentInput} {
 		go func(proposal *store.ExamAttemptParticipationExpiry) {
 			<-start
-			result, expireErr := ss.ExamAttempt().ExpireParticipation(ctx, proposal)
+			result, expireErr := ss.ExamAttemptParticipation().ExpireParticipation(ctx, proposal)
 			results <- result
 			errorsFound <- expireErr
 		}(proposal)
@@ -841,13 +852,13 @@ func testExamAttemptParticipationExpiry(t *testing.T, ctx context.Context, ss st
 	require.NotEqual(t, secondProposalWon, firstProposalWon, "ExpireParticipation retained mixed or unknown proposal IDs: %#v", expired)
 	requireSuccessfulAudit(t, ctx, ss, audit.ID)
 	requireSuccessfulAudit(t, ctx, ss, concurrentAudit.ID)
-	managerSnapshot, err := ss.ExamAttempt().Get(ctx, fixture.examID, connected.Attempt.ID)
+	managerSnapshot, err := ss.ExamAttemptView().Get(ctx, fixture.examID, connected.Attempt.ID)
 	require.NoError(t, err)
 	require.True(t, managerSnapshot.ConsistentWith(fixture.examID), "Get returned a result inconsistent with its request")
 	require.True(t, managerSnapshot.ActiveSuspension.ConsistentActiveOrAbsent(connected.Attempt.ID), "Get returned a result inconsistent with its request")
 	require.NotNil(t, managerSnapshot.ActiveSuspension)
 	require.Equal(t, expired.Suspension.ID, managerSnapshot.ActiveSuspension.ID)
-	managerList, err := ss.ExamAttempt().List(ctx, store.ExamAttemptManagerListOptions{ExamID: fixture.examID,
+	managerList, err := ss.ExamAttemptView().List(ctx, store.ExamAttemptManagerListOptions{ExamID: fixture.examID,
 		SittingID: fixture.sitting.ID, ExcludeCandidateUserID: fixture.manager.ID, Limit: 201})
 	require.NoError(t, err)
 	for _, row := range managerList {
@@ -865,7 +876,7 @@ func testExamAttemptParticipationExpiry(t *testing.T, ctx context.Context, ss st
 	replayInput := *input
 	replayInput.EvidenceID, replayInput.FlagID, replayInput.SuspensionID = model.NewIntegrityEvidenceID(), model.NewIntegrityFlagID(), model.NewAttemptSuspensionID()
 	replayInput.AuditEventID, replayInput.AuditAt = replayAudit.ID, model.NowUTC()
-	replayed, err := ss.ExamAttempt().ExpireParticipation(ctx, &replayInput)
+	replayed, err := ss.ExamAttemptParticipation().ExpireParticipation(ctx, &replayInput)
 	require.NoError(t, err)
 	require.True(t, replayed.Participation.Consistent(), "ExpireParticipation returned a result inconsistent with its request")
 	require.NotNil(t, replayed, "ExpireParticipation(replay) = %#v, first = %#v", replayed, expired)
@@ -887,7 +898,7 @@ func testExamAttemptParticipationExpiry(t *testing.T, ctx context.Context, ss st
 	selfReallow := *reallowInput
 	selfReallow.ActorUserID = expired.CandidateUserID
 	selfReallow.ManagerOverride = true
-	selfResult, selfErr := ss.ExamAttempt().ReallowAttempt(ctx, &selfReallow,
+	selfResult, selfErr := ss.ExamAttemptSupervision().ReallowAttempt(ctx, &selfReallow,
 		examCommand(expired.CandidateUserID, store.ExamAttemptReallowOperation, "attempt-reallow-self", "attempt-reallow-self"))
 	require.Nil(t, selfResult, "ReallowAttempt(self)")
 	require.True(t, store.IsNotFound(selfErr), "ReallowAttempt(self)")
@@ -908,7 +919,7 @@ func testExamAttemptParticipationExpiry(t *testing.T, ctx context.Context, ss st
 		command := []*store.CommandIdempotency{reallowCommand, competingCommand}[index]
 		go func(index int, proposal *store.ExamAttemptReallow, command *store.CommandIdempotency) {
 			<-reallowStart
-			result, reallowErr := ss.ExamAttempt().ReallowAttempt(ctx, proposal, command)
+			result, reallowErr := ss.ExamAttemptSupervision().ReallowAttempt(ctx, proposal, command)
 			reallowOutcomes <- reallowOutcome{index: index, result: result, err: reallowErr}
 		}(index, proposal, command)
 	}
@@ -942,7 +953,7 @@ func testExamAttemptParticipationExpiry(t *testing.T, ctx context.Context, ss st
 	require.True(t, reallowed.Suspension.EndedAt.Valid)
 	require.Equal(t, fixture.manager.ID, reallowed.Suspension.ReallowedByUserID)
 	require.Equal(t, candidate.ID, reallowed.CandidateUserID)
-	managerSnapshot, err = ss.ExamAttempt().Get(ctx, fixture.examID, connected.Attempt.ID)
+	managerSnapshot, err = ss.ExamAttemptView().Get(ctx, fixture.examID, connected.Attempt.ID)
 	require.NoError(t, err)
 	require.True(t, managerSnapshot.ConsistentWith(fixture.examID), "Get returned a result inconsistent with its request")
 	require.Nil(t, managerSnapshot.ActiveSuspension)
@@ -952,7 +963,7 @@ func testExamAttemptParticipationExpiry(t *testing.T, ctx context.Context, ss st
 	reallowReplayAudit := saveExamAttemptReallowAudit(t, ctx, ss, fixture)
 	reallowReplay := *reallowInput
 	reallowReplay.AuditEventID, reallowReplay.AuditAt = reallowReplayAudit.ID, model.NowUTC()
-	replayedReallow, err := ss.ExamAttempt().ReallowAttempt(ctx, &reallowReplay, reallowCommand)
+	replayedReallow, err := ss.ExamAttemptSupervision().ReallowAttempt(ctx, &reallowReplay, reallowCommand)
 	require.NoError(t, err)
 	require.True(t, replayedReallow.ConsistentWith(fixture.examID, fixture.sitting.ID, fixture.class.ID, expired.Attempt.ID, expired.Attempt.Revision, expired.Suspension.ID, fixture.manager.ID), "ReallowAttempt replay returned a result inconsistent with its request")
 	require.NotNil(t, replayedReallow)
@@ -964,7 +975,7 @@ func testExamAttemptParticipationExpiry(t *testing.T, ctx context.Context, ss st
 	expiryAfterReallow.EvidenceID, expiryAfterReallow.FlagID, expiryAfterReallow.SuspensionID =
 		model.NewIntegrityEvidenceID(), model.NewIntegrityFlagID(), model.NewAttemptSuspensionID()
 	expiryAfterReallow.AuditEventID, expiryAfterReallow.AuditAt = expiryAfterReallowAudit.ID, model.NowUTC()
-	retainedExpiry, err := ss.ExamAttempt().ExpireParticipation(ctx, &expiryAfterReallow)
+	retainedExpiry, err := ss.ExamAttemptParticipation().ExpireParticipation(ctx, &expiryAfterReallow)
 	require.NoError(t, err)
 	require.True(t, retainedExpiry.Participation.Consistent(), "ExpireParticipation returned a result inconsistent with its request")
 	require.NotNil(t, retainedExpiry, "ExpireParticipation(replay after re-allow) = %#v, first = %#v", retainedExpiry, expired)
@@ -982,7 +993,7 @@ func testExamAttemptParticipationExpiry(t *testing.T, ctx context.Context, ss st
 	reallowDifferentAudit := saveExamAttemptReallowAudit(t, ctx, ss, fixture)
 	reallowDifferent := reallowReplay
 	reallowDifferent.AuditEventID = reallowDifferentAudit.ID
-	_, err = ss.ExamAttempt().ReallowAttempt(ctx, &reallowDifferent,
+	_, err = ss.ExamAttemptSupervision().ReallowAttempt(ctx, &reallowDifferent,
 		examCommand(fixture.manager.ID, store.ExamAttemptReallowOperation, "attempt-reallow-different", "attempt-reallow-different"))
 	requireConflictConstraint(t, err, "attempt_suspension_active")
 
@@ -992,7 +1003,7 @@ func testExamAttemptParticipationExpiry(t *testing.T, ctx context.Context, ss st
 		ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: model.HashToken(model.NewCredentialToken()),
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, expiryFixture).ID, AuditAt: model.NowUTC()}
 	prepareExamAttemptConnect(t, ctx, ss, nextConnect)
-	next, err := ss.ExamAttempt().Connect(ctx, nextConnect,
+	next, err := ss.ExamAttemptParticipation().Connect(ctx, nextConnect,
 		examCommand(candidate.ID, store.ExamAttemptConnectOperation, "attempt-next-generation", "attempt-next-generation"))
 	require.NoError(t, err)
 	require.True(t, next.ConsistentWith(fixture.class.ID, candidate.ID, session.ID, fixture.sitting.ID), "Connect returned a result inconsistent with its request")
@@ -1001,15 +1012,15 @@ func testExamAttemptParticipationExpiry(t *testing.T, ctx context.Context, ss st
 	require.Equal(t, connected.Workspace.ID, next.Workspace.ID)
 	require.True(t, next.ConnectionOpened)
 
-	due, err = ss.ExamAttempt().ListExpiredParticipations(ctx, 200)
+	due, err = ss.ExamAttemptParticipation().ListExpiredParticipations(ctx, 200)
 	require.NoError(t, err)
 	for _, candidate := range due {
 		require.NotEqual(t, connected.Participation.ID, candidate.ParticipationID, "expired Participation remained due: %#v", due)
 	}
-	access := store.CandidateAttemptAccess{AttemptID: connected.Attempt.ID, CandidateUserID: candidate.ID, SessionID: session.ID,
+	access := store.CandidateAttemptProof{AttemptID: connected.Attempt.ID, CandidateUserID: candidate.ID, SessionID: session.ID,
 		DesktopRegistrationID: session.DesktopRegistrationID, DPoPKeyThumbprint: session.DPoPKeyThumbprint,
 		ConnectionID: connected.Connection.ID, ContinuityCredentialHash: credentialHash}
-	_, err = ss.ExamAttempt().GetCandidatePresentation(ctx, access)
+	_, err = ss.ExamAttemptView().GetCandidatePresentation(ctx, access)
 	require.True(t, store.IsNotFound(err), "candidate access after expiry error")
 	return expired
 }
@@ -1036,14 +1047,23 @@ func testExamAttemptParticipationRenewal(t *testing.T, ctx context.Context, ss s
 	connected *store.ExamAttemptConnectResult, credentialHash string,
 ) {
 	t.Helper()
-	input := &store.ExamAttemptParticipationRenewal{DesktopCompatibilityPolicyRevision: 1,
-		AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID, ConnectionID: connected.Connection.ID,
-		CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID, Generation: connected.Participation.Generation,
-		DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint,
-		Sequence: 1, ContinuityCredentialHash: credentialHash,
+	input := &store.ExamAttemptParticipationRenewal{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                connected.Attempt.ID,
+			ParticipationID:          connected.Participation.ID,
+			ConnectionID:             connected.Connection.ID,
+			CandidateUserID:          fixture.candidate.ID,
+			SessionID:                fixture.session.ID,
+			Generation:               connected.Participation.Generation,
+			DesktopRegistrationID:    fixture.session.DesktopRegistrationID,
+			DPoPKeyThumbprint:        fixture.session.DPoPKeyThumbprint,
+			ContinuityCredentialHash: credentialHash,
+		},
+		DesktopCompatibilityPolicyRevision: 1,
+		Sequence:                           1,
 	}
 	prepareParticipationSecurityControl(t, ctx, ss, input)
-	renewed, err := ss.ExamAttempt().RenewParticipation(ctx, input)
+	renewed, err := ss.ExamAttemptParticipation().RenewParticipation(ctx, input)
 	require.NoError(t, err)
 	require.True(t, renewed.ConsistentWith(input.AttemptID, input.ParticipationID, fixture.candidate.ID, input.Generation, input.Sequence), "RenewParticipation returned a result inconsistent with its request")
 	require.NotNil(t, renewed)
@@ -1055,7 +1075,7 @@ func testExamAttemptParticipationRenewal(t *testing.T, ctx context.Context, ss s
 	require.False(t, renewed.DatabaseTime.IsZero())
 	require.Equal(t, model.AttemptParticipationInitialLease, renewed.LeaseExpiresAt.Sub(renewed.DatabaseTime))
 
-	duplicate, err := ss.ExamAttempt().RenewParticipation(ctx, input)
+	duplicate, err := ss.ExamAttemptParticipation().RenewParticipation(ctx, input)
 	require.NoError(t, err)
 	require.True(t, duplicate.ConsistentWith(input.AttemptID, input.ParticipationID, fixture.candidate.ID, input.Generation, input.Sequence), "RenewParticipation returned a result inconsistent with its request")
 	require.NotNil(t, duplicate, "RenewParticipation(duplicate) = %#v, first = %#v", duplicate, renewed)
@@ -1065,7 +1085,7 @@ func testExamAttemptParticipationRenewal(t *testing.T, ctx context.Context, ss s
 	require.True(t, duplicate.LeaseExpiresAt.Equal(renewed.LeaseExpiresAt), "RenewParticipation(duplicate) = %#v, first = %#v", duplicate, renewed)
 
 	input.Sequence = 2
-	advanced, err := ss.ExamAttempt().RenewParticipation(ctx, input)
+	advanced, err := ss.ExamAttemptParticipation().RenewParticipation(ctx, input)
 	require.NoError(t, err)
 	require.True(t, advanced.ConsistentWith(input.AttemptID, input.ParticipationID, fixture.candidate.ID, input.Generation, input.Sequence), "RenewParticipation returned a result inconsistent with its request")
 	require.False(t, advanced.Duplicate, "RenewParticipation(advanced) = %#v, first = %#v", advanced, renewed)
@@ -1073,15 +1093,15 @@ func testExamAttemptParticipationRenewal(t *testing.T, ctx context.Context, ss s
 	require.False(t, advanced.DatabaseTime.Before(renewed.DatabaseTime), "RenewParticipation(advanced) = %#v, first = %#v", advanced, renewed)
 	require.Equal(t, model.AttemptParticipationInitialLease, advanced.LeaseExpiresAt.Sub(advanced.DatabaseTime), "RenewParticipation(advanced) = %#v, first = %#v", advanced, renewed)
 	input.Sequence = 1
-	_, err = ss.ExamAttempt().RenewParticipation(ctx, input)
+	_, err = ss.ExamAttemptParticipation().RenewParticipation(ctx, input)
 	requireConflictConstraint(t, err, "attempt_participation_sequence")
 	input.Sequence = 3
 	input.Generation++
-	_, err = ss.ExamAttempt().RenewParticipation(ctx, input)
+	_, err = ss.ExamAttemptParticipation().RenewParticipation(ctx, input)
 	requireConflictConstraint(t, err, "attempt_participation_generation")
 	input.Generation--
 	input.ContinuityCredentialHash = model.HashToken(model.NewCredentialToken())
-	_, err = ss.ExamAttempt().RenewParticipation(ctx, input)
+	_, err = ss.ExamAttemptParticipation().RenewParticipation(ctx, input)
 	requireConflictConstraint(t, err, "attempt_participation_credential")
 }
 
@@ -1369,7 +1389,7 @@ func testConcurrentExamAttemptAdmission(t *testing.T, ctx context.Context, ss st
 		go func(index int) {
 			defer wait.Done()
 			<-start
-			result, connectErr := ss.ExamAttempt().Connect(ctx, inputs[index], commands[index])
+			result, connectErr := ss.ExamAttemptParticipation().Connect(ctx, inputs[index], commands[index])
 			results <- result
 			errorsFound <- connectErr
 		}(index)
@@ -1394,7 +1414,7 @@ func testConcurrentExamAttemptAdmission(t *testing.T, ctx context.Context, ss st
 	require.Equal(t, connected[1].Connection.ID, connected[0].Connection.ID)
 	require.NotEqual(t, connected[1].Replayed, connected[0].Replayed)
 	require.NotEqual(t, connected[1].ConnectionOpened, connected[0].ConnectionOpened)
-	closeResult, err := ss.ExamAttempt().CloseConnection(ctx, &store.ExamAttemptConnectionClose{ConnectionID: connected[0].Connection.ID,
+	closeResult, err := ss.ExamAttemptParticipation().CloseConnection(ctx, &store.ExamAttemptConnectionClose{ConnectionID: connected[0].Connection.ID,
 		CandidateUserID: candidate.ID, SessionID: session.ID, Reason: model.AttemptConnectionCloseTransport,
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, concurrentFixture).ID, AuditAt: model.NowUTC()})
 	require.NoError(t, err)
@@ -1476,7 +1496,7 @@ func testSittingCandidateStatusFilters(t *testing.T, ctx context.Context, ss sto
 	var counts *store.SittingCandidateStatusCounts
 	list := func(filter store.SittingCandidateStatusFilter) *store.SittingCandidateStatusPage {
 		t.Helper()
-		page, err := ss.ExamAttempt().ListSittingCandidateStatuses(ctx, store.SittingCandidateStatusListOptions{
+		page, err := ss.ExamAttemptView().ListSittingCandidateStatuses(ctx, store.SittingCandidateStatusListOptions{
 			ExamID: fixture.examID, SittingID: fixture.sitting.ID, ExcludeCandidateUserID: fixture.manager.ID,
 			Filter: filter, IncludeCounts: true, Limit: 50,
 		})

@@ -1,0 +1,124 @@
+{
+  "additionalProperties": false,
+  "description": "Starts or transitions a browser activity source under the current participation and frozen policy. The data object is at most 8 KiB.",
+  "properties": {
+    "generation": {
+      "description": "Participation Generation that started the source.",
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "participation_id": {
+      "$ref": "id.json",
+      "description": "ID of the Attempt Participation that started the source."
+    },
+    "policy_digest": {
+      "description": "SHA-256 digest of that Browser Policy, prefixed with sha256:.",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "policy_revision_id": {
+      "$ref": "id.json",
+      "description": "ID of the Exam Revision whose Browser Policy the source uses."
+    },
+    "source_session_id": {
+      "description": "ID of the active browser activity source.",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "type": "string"
+    },
+    "continuity_credential": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$",
+      "description": "The Attempt Connection's continuity credential."
+    },
+    "transition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "initial",
+            "policy_correction",
+            "runtime_reset"
+          ]
+        },
+        "predecessor_source_session_id": {
+          "format": "uuid",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "coordinator_restarted",
+            "spool_unavailable",
+            "source_corrupt"
+          ]
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "initial"
+            }
+          },
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "predecessor_source_session_id"
+                ]
+              },
+              {
+                "required": [
+                  "reason"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "policy_correction"
+            }
+          },
+          "required": [
+            "predecessor_source_session_id"
+          ],
+          "not": {
+            "required": [
+              "reason"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "runtime_reset"
+            }
+          },
+          "required": [
+            "predecessor_source_session_id",
+            "reason"
+          ]
+        }
+      ]
+    }
+  },
+  "required": [
+    "source_session_id",
+    "participation_id",
+    "generation",
+    "policy_revision_id",
+    "policy_digest",
+    "continuity_credential",
+    "transition"
+  ],
+  "type": "object",
+  "title": "Browser activity source start"
+}

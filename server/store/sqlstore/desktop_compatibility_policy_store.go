@@ -175,13 +175,8 @@ func (s SQLDesktopCompatibilityPolicyStore) Replace(
 				outcome desktopCompatibilityPolicyReplacementOutcome,
 				originalAuditID string,
 			) error {
-				return completeDesktopCompatibilityPolicyAudit(
-					ctx,
-					tx,
-					input,
-					outcome,
-					true,
-					originalAuditID,
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+					desktopCompatibilityPolicyAudit(input, outcome, true, originalAuditID),
 				)
 			},
 		},
@@ -270,13 +265,8 @@ func replaceDesktopCompatibilityPolicy(
 		Policy:  candidate,
 		Changed: changed,
 	}
-	if err = completeDesktopCompatibilityPolicyAudit(
-		ctx,
-		tx,
-		input,
-		outcome,
-		false,
-		"",
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		desktopCompatibilityPolicyAudit(input, outcome, false, ""),
 	); err != nil {
 		return desktopCompatibilityPolicyReplacementOutcome{}, err
 	}
@@ -357,9 +347,9 @@ func getDesktopCompatibilityPolicy(
 	if lock != "" {
 		query += " " + lock
 	}
-	var row desktopCompatibilityPolicyRow
-	if err := executor.Get(ctx, &row, query); err != nil {
-		return nil, translateError("desktop_compatibility_policy", "singleton", err)
+	row, err := getOne[desktopCompatibilityPolicyRow](ctx, executor, "desktop_compatibility_policy", "singleton", query)
+	if err != nil {
+		return nil, err
 	}
 	return row.model()
 }
@@ -444,14 +434,12 @@ func decodeDesktopCompatibilityPolicyReplacementOutcome(encoded []byte) (desktop
 	return outcome, nil
 }
 
-func completeDesktopCompatibilityPolicyAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
+func desktopCompatibilityPolicyAudit(
 	input *store.DesktopCompatibilityPolicyReplacement,
 	outcome desktopCompatibilityPolicyReplacementOutcome,
 	replayed bool,
 	originalAuditID string,
-) error {
+) commandAudit {
 	data := map[string]any{
 		"operation":                 "replace",
 		"expected_revision":         input.ExpectedRevision,
@@ -467,25 +455,7 @@ func completeDesktopCompatibilityPolicyAudit(
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = originalAuditID
 	}
-
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return store.NewErrInvalidInput("desktop_compatibility_policy", "audit", nil).Wrap(err)
-	}
-
-	if _, err := completeAuditEvent(
-		ctx,
-		tx,
-		input.AuditEventID,
-		model.AuditStatusSuccess,
-		"",
-		encoded,
-		input.AuditAt,
-	); err != nil {
-		return fmt.Errorf("complete desktop compatibility policy audit: %w", err)
-	}
-
-	return nil
+	return commandAudit{result: data, operation: "desktop compatibility policy", encodingResource: "desktop_compatibility_policy"}
 }
 
 var _ store.DesktopCompatibilityPolicyStore = (*SQLDesktopCompatibilityPolicyStore)(nil)

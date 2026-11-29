@@ -9,7 +9,9 @@ package store
 
 import (
 	"context"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -59,10 +61,19 @@ type ExamIntegrityFlagSummary struct {
 	UnresolvedMissingCount int64
 }
 
-type ExamIntegrityFlagListOptions struct {
+// EvidenceScope identifies a read by its attempt or its sealed submission.
+// Supply exactly one ID. Attempt reads support a time window and continue
+// to work after sealing. Both scopes conceal retired evidence.
+type EvidenceScope struct {
+	AttemptID    model.ExamAttemptID
 	SubmissionID model.SubmissionID
-	AfterFlagID  model.IntegrityFlagID
-	Limit        int
+}
+
+type ExamIntegrityFlagListOptions struct {
+	Scope       EvidenceScope
+	Window      LiveEvidenceWindow
+	AfterFlagID model.IntegrityFlagID
+	Limit       int
 }
 
 type ExamIntegrityFlagPage struct {
@@ -71,7 +82,8 @@ type ExamIntegrityFlagPage struct {
 }
 
 type ExamIntegrityEvidenceListOptions struct {
-	SubmissionID    model.SubmissionID
+	Scope           EvidenceScope
+	Window          LiveEvidenceWindow
 	FlagID          model.IntegrityFlagID
 	AfterEvidenceID model.IntegrityEvidenceID
 	Limit           int
@@ -126,6 +138,12 @@ type ExamIntegrityReviewDecisionMutation struct {
 	AuditAt                time.Time
 }
 
+// Validate checks an unsaved decision independently of the stored review.
+func (v ExamIntegrityReviewDecisionMutation) Validate() error {
+	_, err := model.NewIntegrityReviewDecision(v.DecisionID, v.ReviewID, v.FlagID, v.Outcome, v.ActorUserID, v.PrivateRationale, v.ChangedAt)
+	return err
+}
+
 type ExamIntegrityReviewDraftMutation struct {
 	SubmissionID           model.SubmissionID
 	ReviewID               model.SubmissionReviewID
@@ -137,6 +155,15 @@ type ExamIntegrityReviewDraftMutation struct {
 	ChangedAt              time.Time
 	AuditEventID           model.AuditEventID
 	AuditAt                time.Time
+}
+
+// Validate checks the proposed draft without applying its stored revision fence.
+func (v ExamIntegrityReviewDraftMutation) Validate() error {
+	review, err := model.NewSubmissionReview(v.ReviewID, v.SubmissionID, v.ActorUserID, v.ChangedAt)
+	if err != nil {
+		return err
+	}
+	return review.UpdateDraft(1, v.ManagerNotes, v.StudentRemarksMarkdown, v.ChangedAt)
 }
 
 type ExamIntegrityReviewFinalize struct {
@@ -163,6 +190,14 @@ type ExamIntegrityReviewReopen struct {
 	ChangedAt        time.Time
 	AuditEventID     model.AuditEventID
 	AuditAt          time.Time
+}
+
+// Validate checks the normalized manager reason.
+func (v ExamIntegrityReviewReopen) Validate() error {
+	if strings.TrimSpace(v.Reason) != v.Reason || v.Reason == "" || utf8.RuneCountInString(v.Reason) > model.SubmissionReviewReopenReasonMaxRunes {
+		return NewErrInvalidInput("submission_review", "reason", nil)
+	}
+	return nil
 }
 
 type ExamIntegrityReviewRelease struct {
@@ -260,18 +295,16 @@ type ExamIntegrityReviewStore interface {
 	// ResolveLiveEvidence names an attempt for the live evidence reads, which
 	// page its flags, evidence and native conditions while it runs.
 	ResolveLiveEvidence(context.Context, model.ExamAttemptID) (*LiveEvidenceScope, error)
-	ListLiveFlags(context.Context, LiveFlagListOptions) (*ExamIntegrityFlagPage, error)
-	ListLiveEvidence(context.Context, LiveEvidenceListOptions) (*ExamIntegrityEvidencePage, error)
-	ListLiveNativeConditions(context.Context, LiveNativeConditionListOptions) (*NativeConditionPage, error)
 	ListLiveTimeline(context.Context, LiveTimelineListOptions) (*LiveTimelinePage, error)
 }
 
 // NativeConditionListOptions pages native condition records, which are
 // reviewable without a flag or a decision.
 type NativeConditionListOptions struct {
-	SubmissionID model.SubmissionID
-	AfterID      model.IntegrityEvidenceID
-	Limit        int
+	Scope   EvidenceScope
+	Window  LiveEvidenceWindow
+	AfterID model.IntegrityEvidenceID
+	Limit   int
 }
 type NativeConditionPage struct {
 	Items   []model.NativeConditionEvidence

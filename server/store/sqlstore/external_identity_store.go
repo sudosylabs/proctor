@@ -114,9 +114,9 @@ func (s SQLExternalIdentityStore) ListByUser(ctx context.Context, userID model.U
 			"external_identities.archived_at": nil,
 		}).
 		OrderBy("external_identities.provider", "external_identities.id")
-	rows := []externalIdentityRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list external identities by user: %w", err)
+	rows, readErr := listBuilder[externalIdentityRow](ctx, s.GetMaster(), "external_identity", "", query)
+	if readErr != nil {
+		return nil, fmt.Errorf("list external identities by user: %w", readErr)
 	}
 	identities := make([]*model.ExternalIdentity, 0, len(rows))
 	for _, row := range rows {
@@ -420,9 +420,9 @@ func (s SQLExternalIdentityStore) get(
 	query sq.SelectBuilder,
 	key string,
 ) (*model.ExternalIdentity, error) {
-	var row externalIdentityRow
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("external_identity", key, err)
+	row, readErr := getOneBuilder[externalIdentityRow](ctx, s.GetMaster(), "external_identity", key, query)
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }

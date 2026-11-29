@@ -105,7 +105,11 @@ func (h invitationMaintenanceHandler) Run(ctx context.Context, execution job.Exe
 		}
 
 		for _, id := range staged {
-			current, getErr := h.imports.GetOnboardingImport(ctx, id)
+			query := store.OnboardingImportLookup{ID: id}
+			if err := query.Validate(); err != nil {
+				return job.RetryableFailure("dependency.unavailable", err)
+			}
+			current, getErr := h.imports.GetOnboardingImport(ctx, query.ID)
 			if getErr != nil && !store.IsNotFound(getErr) {
 				return job.RetryableFailure("dependency.unavailable", getErr)
 			}

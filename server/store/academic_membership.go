@@ -142,6 +142,14 @@ type AffiliationCreation struct {
 	NoOp         bool
 }
 
+// Validate checks the proposed relationship independently of the live enrollment state.
+func (in *AffiliationCreation) Validate() error {
+	if in == nil {
+		return NewErrInvalidInput("affiliation", "value", nil)
+	}
+	return in.Affiliation.Validate()
+}
+
 type AffiliationEnd struct {
 	ID               model.AffiliationID
 	ExpectedRevision int64
@@ -173,6 +181,14 @@ type AcademicUnitMemberCreation struct {
 	Command      *CommandIdempotency
 	Replayed     bool
 	NoOp         bool
+}
+
+// Validate checks the proposed relationship independently of the live enrollment state.
+func (in *AcademicUnitMemberCreation) Validate() error {
+	if in == nil {
+		return NewErrInvalidInput("academic_unit_member", "value", nil)
+	}
+	return in.Member.Validate()
 }
 
 type AcademicUnitMemberEnd struct {

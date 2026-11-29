@@ -51,14 +51,14 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 	defer cancel()
 	var f examAttemptFixture
 	var connected *store.ExamAttemptConnectResult
-	var access store.CandidateAttemptAccess
+	var access store.CandidateAttemptProof
 	if browserFirst {
 		policy, err := model.NewBrowserPolicy(true, strings.Repeat("r", 64), []model.BrowserPolicyRule{{RuleID: strings.Repeat("r", 64), Origin: "https://example.edu", PathPrefix: "/", HostMatch: model.BrowserPolicyHostExact, AllowRedirects: false, BlockedNavigationOutcome: model.BrowserPolicyBlockedNavigationIntegrityEvidence}})
 		require.NoError(t, err)
 		f = newExamAttemptFixtureWithBrowserPolicy(t, ctx, ss, &policy)
 		admitted, focus := connectFocusLossFixture(t, ctx, ss, f, "browser-retirement")
 		connected = admitted
-		access = store.CandidateAttemptAccess{AttemptID: connected.Attempt.ID, CandidateUserID: f.candidate.ID, SessionID: f.session.ID, DesktopRegistrationID: f.session.DesktopRegistrationID, DPoPKeyThumbprint: f.session.DPoPKeyThumbprint, ConnectionID: connected.Connection.ID, ContinuityCredentialHash: focus.ContinuityCredentialHash}
+		access = store.CandidateAttemptProof{AttemptID: connected.Attempt.ID, CandidateUserID: f.candidate.ID, SessionID: f.session.ID, DesktopRegistrationID: f.session.DesktopRegistrationID, DPoPKeyThumbprint: f.session.DPoPKeyThumbprint, ConnectionID: connected.Connection.ID, ContinuityCredentialHash: focus.ContinuityCredentialHash}
 	} else {
 		f, connected, access = newBrowserActivityFixture(t, ctx, ss, "retirement-privacy")
 	}
@@ -104,10 +104,19 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 	}
 	nativeInput := appendRetirementNativeCondition(t, ctx, ss, f, connected, access)
 	seal := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: store.ExamSubmissionSealAccess{
-		AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation,
-		ConnectionID: connected.Connection.ID, CandidateUserID: f.candidate.ID, SessionID: f.session.ID,
-		ContinuityCredentialHash: access.ContinuityCredentialHash, ExpectedCurrentRevisionID: f.revisionID,
-		ExpectedWorkspaceCursor: connected.Workspace.Cursor, FinalFocusLossSequence: 2},
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                connected.Attempt.ID,
+			ParticipationID:          connected.Participation.ID,
+			Generation:               connected.Participation.Generation,
+			ConnectionID:             connected.Connection.ID,
+			CandidateUserID:          f.candidate.ID,
+			SessionID:                f.session.ID,
+			ContinuityCredentialHash: access.ContinuityCredentialHash,
+		},
+		ExpectedCurrentRevisionID: f.revisionID,
+		ExpectedWorkspaceCursor:   connected.Workspace.Cursor,
+		FinalFocusLossSequence:    2,
+	},
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: model.NowUTC()}
 	usageStore := ss.AttemptEnvironment()
 	firstUse := model.NowUTC().Add(-2 * time.Second)
@@ -160,12 +169,12 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 	var browserFlag model.IntegrityFlagID
 	var browserDigest string
 	if browserFirst {
-		flags, examErr := ss.ExamIntegrityReview().ListFlags(ctx, store.ExamIntegrityFlagListOptions{SubmissionID: subID, Limit: 100})
+		flags, examErr := ss.ExamIntegrityReview().ListFlags(ctx, store.ExamIntegrityFlagListOptions{Scope: store.EvidenceScope{SubmissionID: subID}, Limit: 100})
 		require.NoError(t, examErr)
 		require.Len(t, flags.Items, 1, "fixture lacks independent Browser evidence")
 		require.Equal(t, 1, flags.Items[0].EvidenceCount, "fixture lacks independent Browser evidence")
 		browserFlag = flags.Items[0].Flag.ID
-		initialEvidence, examErr := ss.ExamIntegrityReview().ListEvidence(ctx, store.ExamIntegrityEvidenceListOptions{SubmissionID: subID, FlagID: browserFlag, Limit: 100})
+		initialEvidence, examErr := ss.ExamIntegrityReview().ListEvidence(ctx, store.ExamIntegrityEvidenceListOptions{Scope: store.EvidenceScope{SubmissionID: subID}, FlagID: browserFlag, Limit: 100})
 		require.NoError(t, examErr)
 		require.Len(t, initialEvidence.Items, 1, "missing evidence fixture")
 		require.NotNil(t, initialEvidence.Items[0].Browser, "missing evidence fixture")
@@ -261,14 +270,14 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 		}
 		if browserFirst {
 			probe.InspectBrowser(t, ctx, subID)
-			evidence, examErr := ss.ExamIntegrityReview().ListEvidence(ctx, store.ExamIntegrityEvidenceListOptions{SubmissionID: subID, FlagID: browserFlag, Limit: 100})
+			evidence, examErr := ss.ExamIntegrityReview().ListEvidence(ctx, store.ExamIntegrityEvidenceListOptions{Scope: store.EvidenceScope{SubmissionID: subID}, FlagID: browserFlag, Limit: 100})
 			require.NoError(t, examErr)
 			require.Len(t, evidence.Items, 1, "Browser retirement erased the Review copy")
 			require.NotNil(t, evidence.Items[0].Browser, "Browser retirement erased the Review copy")
 			require.NoError(t, evidence.Items[0].Validate(), "Browser retirement erased the Review copy")
 			require.Equal(t, browserDigest, evidence.Items[0].Browser.PolicyDigest, "Browser retirement erased the Review copy")
 		}
-		page, examErr := ss.ExamIntegrityReview().ListNativeConditions(ctx, store.NativeConditionListOptions{SubmissionID: subID, Limit: 100})
+		page, examErr := ss.ExamIntegrityReview().ListNativeConditions(ctx, store.NativeConditionListOptions{Scope: store.EvidenceScope{SubmissionID: subID}, Limit: 100})
 		require.NoError(t, examErr)
 		require.Len(t, page.Items, 2, "operational retirement erased independent native review evidence")
 		require.NoError(t, page.Items[0].Validate(), "operational retirement erased independent native review evidence")
@@ -282,7 +291,7 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 	probe.Inspect(t, ctx, subID, true)
 	_, err = usageStore.ListPreviewUsage(ctx, subID)
 	require.True(t, store.IsNotFound(err), "retired usage is no longer visible: %v", err)
-	nativePage, err := ss.ExamIntegrityReview().ListNativeConditions(ctx, store.NativeConditionListOptions{SubmissionID: subID, Limit: 100})
+	nativePage, err := ss.ExamIntegrityReview().ListNativeConditions(ctx, store.NativeConditionListOptions{Scope: store.EvidenceScope{SubmissionID: subID}, Limit: 100})
 	require.NoError(t, err)
 	require.Empty(t, nativePage.Items, "retired native conditions remained readable")
 	nativeInput.Access.Access.ConnectionID = ""
@@ -325,7 +334,7 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 	}
 	_, err = appendBrowserActivityFixture(t, ctx, ss, appendInput)
 	require.Error(t, err, "old Browser Activity source regained authority")
-	statuses, err := ss.ExamAttempt().ListSittingCandidateStatuses(ctx, store.SittingCandidateStatusListOptions{ExamID: f.examID, SittingID: f.sitting.ID, ExcludeCandidateUserID: f.manager.ID, Limit: 100})
+	statuses, err := ss.ExamAttemptView().ListSittingCandidateStatuses(ctx, store.SittingCandidateStatusListOptions{ExamID: f.examID, SittingID: f.sitting.ID, ExcludeCandidateUserID: f.manager.ID, Limit: 100})
 	require.NoError(t, err)
 	for _, item := range statuses.Items {
 		if item.Candidate.UserID == f.candidate.ID {
@@ -377,9 +386,22 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 
 }
 
-func appendRetirementNativeCondition(t *testing.T, ctx context.Context, ss store.Store, f examAttemptFixture, connected *store.ExamAttemptConnectResult, access store.CandidateAttemptAccess) *store.NativeDeliveryAppend {
+func appendRetirementNativeCondition(t *testing.T, ctx context.Context, ss store.Store, f examAttemptFixture, connected *store.ExamAttemptConnectResult, access store.CandidateAttemptProof) *store.NativeDeliveryAppend {
 	t.Helper()
-	renewal := &store.ExamAttemptParticipationRenewal{AttemptID: access.AttemptID, ParticipationID: connected.Participation.ID, ConnectionID: access.ConnectionID, CandidateUserID: access.CandidateUserID, SessionID: access.SessionID, DesktopRegistrationID: access.DesktopRegistrationID, DPoPKeyThumbprint: access.DPoPKeyThumbprint, ContinuityCredentialHash: access.ContinuityCredentialHash, Generation: connected.Participation.Generation, DesktopCompatibilityPolicyRevision: 1}
+	renewal := &store.ExamAttemptParticipationRenewal{
+		CandidateAttemptProof: store.CandidateAttemptProof{
+			AttemptID:                access.AttemptID,
+			ParticipationID:          connected.Participation.ID,
+			ConnectionID:             access.ConnectionID,
+			CandidateUserID:          access.CandidateUserID,
+			SessionID:                access.SessionID,
+			DesktopRegistrationID:    access.DesktopRegistrationID,
+			DPoPKeyThumbprint:        access.DPoPKeyThumbprint,
+			ContinuityCredentialHash: access.ContinuityCredentialHash,
+			Generation:               connected.Participation.Generation,
+		},
+		DesktopCompatibilityPolicyRevision: 1,
+	}
 	prepareParticipationSecurityControl(t, ctx, ss, renewal)
 	at := model.NowUTC().Truncate(time.Millisecond)
 	// Desktop agrees the window rule is met: no rule changes, so the attempt's

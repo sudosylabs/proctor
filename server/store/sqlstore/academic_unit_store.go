@@ -120,50 +120,24 @@ func newSQLAcademicUnitStore(sqlStore *SQLStore) store.AcademicUnitStore {
 func (s SQLAcademicUnitStore) Create(
 	ctx context.Context,
 	input *store.AcademicUnitCreation,
-) (*model.AcademicUnit, error) {
+	command *store.CommandIdempotency,
+) (*store.AcademicUnitCommandResult, error) {
+	if command != nil && (input == nil || input.Unit == nil || !input.AuditEventID.IsValid() || input.AuditAt.IsZero()) {
+		return nil, store.NewErrInvalidInput("academic_unit", "idempotent_creation", nil)
+	}
 	if input == nil || input.Unit == nil {
 		return nil, store.NewErrInvalidInput("academic_unit", "creation", nil)
 	}
 	if !input.AuditEventID.IsValid() || input.AuditAt.IsZero() {
 		return nil, store.NewErrInvalidInput("academic_unit", "audit", nil)
 	}
-	if !input.Unit.ID.IsValid() {
-		return nil, store.NewErrInvalidInput("academic_unit", "id", input.Unit.ID.String())
-	}
-
-	candidate := *input.Unit
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput(
-			"academic_unit", "value", nil,
-		).Wrap(err)
-	}
-
-	return runSQLTransaction(ctx, s.GetMaster().Begin, "academic unit creation", func(
-		ctx context.Context,
-		tx *sqlxTxWrapper,
-	) (*model.AcademicUnit, error) {
-		return createAcademicUnit(ctx, tx, &candidate, &academicMutationAudit{eventID: input.AuditEventID, at: input.AuditAt})
-	})
-}
-
-func (s SQLAcademicUnitStore) CreateIdempotently(
-	ctx context.Context,
-	input *store.AcademicUnitCreation,
-	command *store.CommandIdempotency,
-) (*store.AcademicUnitCommandResult, error) {
-	if input == nil || input.Unit == nil || command == nil || !input.AuditEventID.IsValid() || input.AuditAt.IsZero() {
-		return nil, store.NewErrInvalidInput("academic_unit", "idempotent_creation", nil)
-	}
 
 	candidate := *input.Unit
 	if !candidate.ID.IsValid() {
 		return nil, store.NewErrInvalidInput("academic_unit", "id", candidate.ID.String())
 	}
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("academic_unit", "value", nil).Wrap(err)
-	}
 
-	result, err := runIdempotentMutation(ctx, s.SQLStore, "idempotent academic unit creation", idempotentMutation[*model.AcademicUnit]{
+	result, err := runCommandMutation(ctx, s.SQLStore, "academic unit creation", idempotentMutation[*model.AcademicUnit]{
 		command:      command,
 		auditEventID: input.AuditEventID,
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (*model.AcademicUnit, error) {
@@ -243,13 +217,14 @@ func createAcademicUnit(
 
 // Get returns a not-found error when the unit is absent or archived.
 func (s SQLAcademicUnitStore) Get(ctx context.Context, id model.AcademicUnitID) (*model.AcademicUnit, error) {
-	var row academicUnitRow
+
 	query := s.academicUnitsQuery.Where(sq.Eq{
 		"academic_units.id":          id,
 		"academic_units.archived_at": nil,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("academic_unit", id.String(), err)
+	row, readErr := getOneBuilder[academicUnitRow](ctx, s.GetMaster(), "academic_unit", id.String(), query)
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }
@@ -258,8 +233,7 @@ func (s SQLAcademicUnitStore) Get(ctx context.Context, id model.AcademicUnitID) 
 // the root. The recursive query is bounded by the cycle invariant enforced by
 // Save and Update.
 func (s SQLAcademicUnitStore) ListAncestors(ctx context.Context, id model.AcademicUnitID) ([]*model.AcademicUnit, error) {
-	rows := []academicUnitRow{}
-	if err := s.GetMaster().Select(ctx, &rows, `
+	rows, readErr2 := list[academicUnitRow](ctx, s.GetMaster(), "academic_unit", "", `
 		WITH RECURSIVE ancestors AS (
 			SELECT id, created_at, updated_at, archived_at, revision, institution_id, parent_id,
 				kind, name, display_name, description, 0 AS depth
@@ -277,8 +251,9 @@ func (s SQLAcademicUnitStore) ListAncestors(ctx context.Context, id model.Academ
 		SELECT id, created_at, updated_at, archived_at, revision, institution_id, parent_id, kind,
 			name, display_name, description
 		FROM ancestors
-		ORDER BY depth`, id); err != nil {
-		return nil, fmt.Errorf("list academic unit ancestors: %w", err)
+		ORDER BY depth`, id)
+	if readErr2 != nil {
+		return nil, fmt.Errorf("list academic unit ancestors: %w", readErr2)
 	}
 
 	if len(rows) == 0 {
@@ -316,9 +291,9 @@ func (s SQLAcademicUnitStore) ListChildren(
 		return nil, store.NewErrInvalidInput("academic_unit", "list_options", options)
 	}
 
-	rows := []academicUnitRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list academic unit children: %w", err)
+	rows, readErr3 := listBuilder[academicUnitRow](ctx, s.GetMaster(), "academic_unit", "", query)
+	if readErr3 != nil {
+		return nil, fmt.Errorf("list academic unit children: %w", readErr3)
 	}
 
 	units := make([]*model.AcademicUnit, 0, len(rows))
@@ -350,9 +325,9 @@ func (s SQLAcademicUnitStore) Search(
 		return nil, store.NewErrInvalidInput("academic_unit", "list_options", options)
 	}
 
-	rows := []academicUnitRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("search academic units: %w", err)
+	rows, readErr4 := listBuilder[academicUnitRow](ctx, s.GetMaster(), "academic_unit", "", query)
+	if readErr4 != nil {
+		return nil, fmt.Errorf("search academic units: %w", readErr4)
 	}
 
 	units := make([]*model.AcademicUnit, 0, len(rows))
@@ -371,26 +346,22 @@ func (s SQLAcademicUnitStore) Search(
 // GetByName returns the unarchived academic unit of the institution with the
 // exact name, or a not-found error.
 func (s SQLAcademicUnitStore) GetByName(ctx context.Context, institutionID model.InstitutionID, name string) (*model.AcademicUnit, error) {
-	if !institutionID.IsValid() || name == "" {
-		return nil, store.NewErrInvalidInput("academic_unit", "name", nil)
-	}
 
-	var row academicUnitRow
 	query := s.academicUnitsQuery.Where(sq.Eq{
 		"academic_units.institution_id": institutionID,
 		"academic_units.name":           name,
 		"academic_units.archived_at":    nil,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("academic_unit", name, err)
+	row, readErr5 := getOneBuilder[academicUnitRow](ctx, s.GetMaster(), "academic_unit", name, query)
+	if readErr5 != nil {
+		return nil, readErr5
 	}
 
 	return row.model()
 }
 
-// Update validates input.Unit, including its parent placement, and writes it in
-// one audited transaction fenced on the stored revision immediately preceding
-// the candidate's Revision.
+// Update checks parent placement and fences the audited write on the stored
+// revision immediately preceding the proposed revision.
 func (s SQLAcademicUnitStore) Update(
 	ctx context.Context,
 	input *store.AcademicUnitUpdate,
@@ -403,9 +374,6 @@ func (s SQLAcademicUnitStore) Update(
 	}
 
 	candidate := *input.Unit
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("academic_unit", "value", nil).Wrap(err)
-	}
 
 	return s.updateAcademicUnit(ctx, &candidate, &academicMutationAudit{
 		eventID: input.AuditEventID,

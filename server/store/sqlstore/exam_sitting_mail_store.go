@@ -30,7 +30,7 @@ func (s SQLExamSittingStore) GetMailFanout(
 		return nil, store.NewErrInvalidInput("exam_sitting_mail_fanout", "id", nil)
 	}
 
-	var row struct {
+	row, err := getOne[struct {
 		Kind            string         `db:"kind"`
 		TemplateKey     string         `db:"template_key"`
 		ActorUserID     string         `db:"actor_user_id"`
@@ -45,16 +45,16 @@ func (s SQLExamSittingStore) GetMailFanout(
 		ChangeKind      string         `db:"change_kind"`
 		Deadline        time.Time      `db:"deadline"`
 		CompletedAt     sql.NullTime   `db:"completed_at"`
-	}
-	if err := s.GetMaster().Get(ctx, &row, `SELECT o.kind, o.template_key, o.actor_user_id,
+	}](ctx, s.GetMaster(), "exam_sitting_mail_fanout", occurrenceID.String(), `SELECT o.kind, o.template_key, o.actor_user_id,
 			o.created_at, f.bundle_id, b.encrypted_payload, b.created_at bundle_created_at,
 			b.revision bundle_revision, f.exam_sitting_id, f.sitting_revision, f.prior_class_id,
 			f.change_kind, f.deadline, f.completed_at
 		FROM exam_sitting_mail_fanouts f
 		JOIN mail_occurrences o ON o.id = f.occurrence_id
 		LEFT JOIN mail_fanout_bundles b ON b.id = f.bundle_id
-		WHERE f.occurrence_id = ?`, occurrenceID.String()); err != nil {
-		return nil, translateError("exam_sitting_mail_fanout", occurrenceID.String(), err)
+		WHERE f.occurrence_id = ?`, occurrenceID.String())
+	if err != nil {
+		return nil, err
 	}
 
 	actorID, err := model.ParseUserID(row.ActorUserID)
@@ -179,10 +179,10 @@ func (s SQLExamSittingStore) ListMailRecipients(
 		JOIN current_sitting s ON TRUE
 		LEFT JOIN exam_sitting_mail_recipients p ON p.exam_sitting_id = s.id
 			AND p.user_id = c.user_id
-		WHERE c.user_id > ?
+		WHERE ` + (keysetOrder{first: "c.user_id"}).predicate() + `
 		ORDER BY c.user_id
 		LIMIT ?`
-	var rows []struct {
+	rows, err := list[struct {
 		userRow
 		Eligible                    bool           `db:"eligible"`
 		MailAudienceRevision        int64          `db:"mail_audience_revision"`
@@ -198,23 +198,14 @@ func (s SQLExamSittingStore) ListMailRecipients(
 		DisabledEligibilityRevision sql.NullInt64  `db:"mail_disabled_suppressed_eligibility_revision"`
 		ScheduledStartAt            time.Time      `db:"scheduled_start_at"`
 		Now                         time.Time      `db:"now"`
-	}
-	if err = s.GetMaster().Select(
-		ctx,
-		&rows,
-		query,
-		fanout.SittingID.String(),
-		fanout.SittingID.String(),
-		request.AfterUserID.String(),
-		request.Limit+1,
-	); err != nil {
+	}](ctx, s.GetMaster(), "exam_sitting_mail", "", query,
+		fanout.SittingID.String(), fanout.SittingID.String(), request.AfterUserID.String(), lookaheadLimit(request.Limit),
+	)
+	if err != nil {
 		return nil, fmt.Errorf("list Sitting mail recipients: %w", err)
 	}
 
-	if len(rows) > request.Limit {
-		page.More = true
-		rows = rows[:request.Limit]
-	}
+	rows, page.More = trimLookahead(rows, request.Limit)
 
 	for index := range rows {
 		row := rows[index]
@@ -958,18 +949,15 @@ func getSittingOccurrenceDelivery(
 	occurrenceID model.MailOccurrenceID,
 	userID model.UserID,
 ) (*model.MailDelivery, error) {
-	var row mailDeliveryRow
-	if err := tx.Get(
-		ctx,
-		&row,
+	row, err := getOne[mailDeliveryRow](ctx, tx, "mail_delivery", occurrenceID.String(),
 		`SELECT `+mailDeliveryColumns+`
 		FROM mail_deliveries
 		WHERE occurrence_id = ?
 			AND target_user_id = ?`,
-		occurrenceID.String(),
-		userID.String(),
-	); err != nil {
-		return nil, translateError("mail_delivery", occurrenceID.String(), err)
+		occurrenceID.String(), userID.String(),
+	)
+	if err != nil {
+		return nil, err
 	}
 
 	return row.model()
@@ -1202,14 +1190,11 @@ func (s SQLExamSittingStore) MaintainMailExpansions(ctx context.Context, limit i
 					)
 				ORDER BY f.deadline, f.occurrence_id
 				LIMIT ?
-				FOR UPDATE OF f SKIP LOCKED`, now, limit+1); err != nil {
+				FOR UPDATE OF f SKIP LOCKED`, now, lookaheadLimit(limit)); err != nil {
 				return nil, fmt.Errorf("select terminal Sitting mail expansions: %w", err)
 			}
 
-			if len(candidates) > limit {
-				result.More = true
-				candidates = candidates[:limit]
-			}
+			candidates, result.More = trimLookahead(candidates, limit)
 
 			for _, candidate := range candidates {
 				terminalized, terminalErr := terminalizeSittingMailExpansion(
@@ -1377,14 +1362,11 @@ func suppressTerminalSittingMailChildren(ctx context.Context, tx *sqlxTxWrapper,
 		WHERE f.terminal_reason IN ('expired', 'failed', 'orphaned')
 			AND d.state IN ('queued', 'sending', 'failed')
 		ORDER BY f.completed_at, f.occurrence_id, d.id
-		LIMIT ?`, limit+1); err != nil {
+		LIMIT ?`, lookaheadLimit(limit)); err != nil {
 		return 0, false, fmt.Errorf("select terminal Sitting mail children: %w", err)
 	}
 
-	more := len(candidates) > limit
-	if more {
-		candidates = candidates[:limit]
-	}
+	candidates, more := trimLookahead(candidates, limit)
 
 	suppressed := 0
 	for _, candidate := range candidates {
@@ -1485,10 +1467,6 @@ func (s SQLExamSittingStore) ListMailReconciliationDue(ctx context.Context,
 		return nil, store.NewErrInvalidInput("exam_sitting_mail_reconciliation", "list", nil)
 	}
 
-	var rows []struct {
-		examSittingRow
-		ActorUserID string `db:"actor_user_id"`
-	}
 	query := `SELECT s.id, s.exam_id, s.exam_revision_id, s.class_id, s.scheduled_start_at,
 			s.scheduled_end_at, s.join_opens_at, s.join_closes_at, s.state, s.created_at, s.updated_at, s.opened_at, s.paused_at,
 			s.closing_at, s.closed_at, s.canceled_at, s.reason_code, s.revision, e.academic_unit_id,
@@ -1518,14 +1496,18 @@ func (s SQLExamSittingStore) ListMailReconciliationDue(ctx context.Context,
 					AND active.completed_at IS NULL
 			)
 			AND (` + sittingMailReconciliationDueSQL("s") + `)
-		AND (?::timestamptz IS NULL OR (s.scheduled_start_at, s.id) > (?, ?))
+		AND (?::timestamptz IS NULL OR ` + (keysetOrder{first: "s.scheduled_start_at", second: "s.id"}).predicate() + `)
 		ORDER BY s.scheduled_start_at, s.id
 		LIMIT ?`
 	var cursor any
 	if !options.AfterScheduledStartAt.IsZero() {
 		cursor = model.TimeUTC(options.AfterScheduledStartAt)
 	}
-	if err := s.GetMaster().Select(ctx, &rows, query, cursor, cursor, nullableID(options.AfterSittingID.String()), options.Limit); err != nil {
+	rows, err := list[struct {
+		examSittingRow
+		ActorUserID string `db:"actor_user_id"`
+	}](ctx, s.GetMaster(), "exam_sitting_mail", "", query, cursor, cursor, nullableID(options.AfterSittingID.String()), options.Limit)
+	if err != nil {
 		return nil, fmt.Errorf("list Sitting mail reconciliation: %w", err)
 	}
 

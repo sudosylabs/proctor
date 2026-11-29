@@ -293,7 +293,9 @@ func (s *SQLBrowserDeliveryStore) runHistoricalBrowserAppend(
 			return s.hydrateBrowserAppendReplay(ctx, tx, input, access, command, value)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value browserAppendResult, original string) error {
-			return completeBrowserDeliveryAudit(ctx, tx, input.AuditEventID, input.AuditAt, input.SourceSessionID, true)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				browserDeliveryAudit(input.SourceSessionID, true),
+			)
 		},
 	})
 	var result browserAppendResult
@@ -1156,19 +1158,6 @@ func advanceBrowserInterpretation(
 
 	return nil
 }
-func completeBrowserAppendAudit(ctx context.Context, tx *sqlxTxWrapper, input *store.BrowserActivityAppend, result string) error {
-	data, err := model.EncodeAuditData(map[string]any{
-		"source_session_id":     string(input.SourceSessionID),
-		"submitted_event_count": len(input.Events),
-		"result":                result,
-	})
-	if err != nil {
-		return err
-	}
-
-	_, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", data, input.AuditAt)
-	return err
-}
 
 func completeBrowserAppendAuditIf(
 	ctx context.Context,
@@ -1180,5 +1169,11 @@ func completeBrowserAppendAuditIf(
 	if !complete {
 		return nil
 	}
-	return completeBrowserAppendAudit(ctx, tx, input, result)
+	return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		commandAudit{result: map[string]any{
+			"source_session_id":     string(input.SourceSessionID),
+			"submitted_event_count": len(input.Events),
+			"result":                result,
+		}},
+	)
 }

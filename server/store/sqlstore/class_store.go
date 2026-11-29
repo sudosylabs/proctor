@@ -17,6 +17,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -80,9 +81,6 @@ func (s SQLClassStore) Create(ctx context.Context, input *store.ClassCreation) (
 		return nil, store.NewErrInvalidInput("class", "id", input.Class.ID.String())
 	}
 	candidate := *input.Class
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("class", "value", nil).Wrap(err)
-	}
 	if err := s.validateInstitution(ctx, &candidate); err != nil {
 		return nil, err
 	}
@@ -132,13 +130,14 @@ func (s SQLClassStore) createClass(ctx context.Context, candidate *model.Class, 
 
 // Get returns the unarchived class with id, or a not-found error.
 func (s SQLClassStore) Get(ctx context.Context, id model.ClassID) (*model.Class, error) {
-	var row classRow
+
 	query := s.classesQuery.Where(sq.Eq{
 		"classes.id":          id,
 		"classes.archived_at": nil,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("class", id.String(), err)
+	row, readErr := getOneBuilder[classRow](ctx, s.GetMaster(), "class", id.String(), query)
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }
@@ -151,16 +150,16 @@ func (s SQLClassStore) GetByName(
 	academicPeriodID model.AcademicPeriodID,
 	name string,
 ) (*model.Class, error) {
-	var row classRow
 	query := s.classesQuery.Where(sq.Eq{
 		"classes.programme_level_id": programmeLevelID,
 		"classes.academic_period_id": academicPeriodID,
 		"classes.name":               name,
 		"classes.archived_at":        nil,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		key := programmeLevelID.String() + "/" + academicPeriodID.String() + "/" + name
-		return nil, translateError("class", key, err)
+	key := programmeLevelID.String() + "/" + academicPeriodID.String() + "/" + name
+	row, err := getOneBuilder[classRow](ctx, s.GetMaster(), "class", key, query)
+	if err != nil {
+		return nil, err
 	}
 
 	return row.model()
@@ -270,8 +269,7 @@ func filterClassVisibility(query sq.SelectBuilder, visibility store.ClassVisibil
 // programme level and programme, or a not-found error when any link is absent
 // or archived.
 func (s SQLClassStore) GetAcademicUnitID(ctx context.Context, id model.ClassID) (model.AcademicUnitID, error) {
-	var academicUnitID string
-	if err := s.GetMaster().Get(ctx, &academicUnitID, `
+	academicUnitID, readErr2 := getOne[string](ctx, s.GetMaster(), "class", id.String(), `
 		SELECT programmes.academic_unit_id
 		FROM classes
 		JOIN programme_levels ON programme_levels.id = classes.programme_level_id
@@ -279,8 +277,9 @@ func (s SQLClassStore) GetAcademicUnitID(ctx context.Context, id model.ClassID) 
 		WHERE classes.id = ?
 			AND classes.archived_at IS NULL
 			AND programme_levels.archived_at IS NULL
-			AND programmes.archived_at IS NULL`, id); err != nil {
-		return "", translateError("class", id.String(), err)
+			AND programmes.archived_at IS NULL`, id)
+	if readErr2 != nil {
+		return "", readErr2
 	}
 	parsed, err := parsePersistedID("class", "academic_unit_id", academicUnitID, model.ParseAcademicUnitID)
 	if err != nil {
@@ -294,8 +293,8 @@ func (s SQLClassStore) selectClasses(
 	query sq.SelectBuilder,
 	operation string,
 ) ([]*model.Class, error) {
-	rows := []classRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
+	rows, err := listBuilder[classRow](ctx, s.GetMaster(), "class", "", query)
+	if err != nil {
 		return nil, fmt.Errorf("%s: %w", operation, err)
 	}
 	classes := make([]*model.Class, 0, len(rows))
@@ -316,7 +315,7 @@ func (s SQLClassStore) Update(ctx context.Context, input *store.ClassUpdate) (*m
 	if input == nil ||
 		input.Class == nil ||
 		!input.ExpectedAcademicUnitID.IsValid() ||
-		input.ExpectedRevision <= 0 ||
+		input.ExpectedRevision <= 0 || input.ExpectedRevision == math.MaxInt64 ||
 		!input.AuditEventID.IsValid() ||
 		input.AuditAt.IsZero() {
 		return nil, store.NewErrInvalidInput("class", "update", nil)
@@ -324,9 +323,6 @@ func (s SQLClassStore) Update(ctx context.Context, input *store.ClassUpdate) (*m
 
 	candidate := *input.Class
 	candidate.Revision = input.ExpectedRevision + 1
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("class", "value", nil).Wrap(err)
-	}
 	if err := s.validateInstitution(ctx, &candidate); err != nil {
 		return nil, err
 	}

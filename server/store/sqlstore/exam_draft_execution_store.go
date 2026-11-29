@@ -28,9 +28,6 @@ func (s SQLExamAuthoringStore) UpdateDraftExecution(
 		input.UpdatedAt.IsZero() || !input.AuditEventID.IsValid() || input.AuditAt.IsZero() {
 		return nil, store.NewErrInvalidInput("exam_draft", "execution_update", nil)
 	}
-	if err := input.Execution.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("exam_draft", "execution", nil).Wrap(err)
-	}
 	if command == nil {
 		return nil, store.NewErrInvalidInput("exam_draft", "idempotency", nil)
 	}

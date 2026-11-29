@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sudosylabs/proctor/server/app/access/accesstest"
-
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/access/accesstest"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -31,7 +31,7 @@ func TestReallowRequiresExactSuspensionAndKeepsPrivateReasonOutOfEffects(t *test
 	f.persistence.attempt, f.persistence.managerSuspension = managerAttemptFixture(t, f, model.ExamAttemptSuspended, 2, suspensionID)
 	f.persistence.reallowResult = reallowResultFixture(t, f, suspensionID, false)
 	reason := "manager verified secure connectivity"
-	result, err := f.service.ReallowExamAttempt(context.Background(), f.inv, ReallowCommand{
+	result, err := f.participation.ReallowExamAttempt(context.Background(), f.inv, participation.ReallowCommand{
 		ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID, SuspensionID: suspensionID,
 		ExpectedAttemptRevision: 2, PrivateReason: reason, IdempotencyKey: "test-key",
 	})
@@ -56,12 +56,10 @@ func TestReallowRequiresExactSuspensionAndKeepsPrivateReasonOutOfEffects(t *test
 	for _, capture := range []any{f.audit().values, result} {
 		require.NotContains(t, fmt.Sprintf("%#v", capture), reason, "private reason escaped persistence input: %#v", capture)
 	}
-	wantIdempotency, prepareErr := prepareReallowIdempotency(f.inv, ReallowCommand{
-		ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID, SuspensionID: suspensionID,
-		ExpectedAttemptRevision: 2, PrivateReason: reason, IdempotencyKey: "test-key",
-	})
-	require.NoError(t, prepareErr)
-	require.Equal(t, wantIdempotency, f.persistence.idempotency)
+	require.NotNil(t, f.persistence.idempotency)
+	require.Equal(t, managerID, f.persistence.idempotency.UserID)
+	require.Equal(t, store.ExamAttemptReallowOperation, f.persistence.idempotency.Operation)
+	require.NotEmpty(t, f.persistence.idempotency.Fingerprint)
 }
 
 func TestReallowAcceptsClosedFocusLossSuspension(t *testing.T) {
@@ -72,7 +70,7 @@ func TestReallowAcceptsClosedFocusLossSuspension(t *testing.T) {
 	f.persistence.attempt, f.persistence.managerSuspension = managerAttemptFixture(t, f, model.ExamAttemptSuspended, 2, suspensionID)
 	f.persistence.reallowResult = reallowResultFixtureWithReason(t, f, suspensionID, false,
 		model.AttemptSuspensionCandidateReasonFocusLossPolicy)
-	result, err := f.service.ReallowExamAttempt(context.Background(), f.inv, ReallowCommand{
+	result, err := f.participation.ReallowExamAttempt(context.Background(), f.inv, participation.ReallowCommand{
 		ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID, SuspensionID: suspensionID,
 		ExpectedAttemptRevision: 2, PrivateReason: "manager reviewed the focus loss", IdempotencyKey: "test-key",
 	})
@@ -88,7 +86,7 @@ func TestManagerAttemptMissingAfterAuthorizationCompletesFailedAudit(t *testing.
 	f.persistence.attempt, f.persistence.managerSuspension = managerAttemptFixture(t, f, model.ExamAttemptSuspended, 2,
 		model.NewAttemptSuspensionID())
 	f.persistence.getErr = store.NewErrNotFound("exam_attempt", "missing")
-	_, err := f.service.ReallowExamAttempt(context.Background(), f.inv, ReallowCommand{
+	_, err := f.participation.ReallowExamAttempt(context.Background(), f.inv, participation.ReallowCommand{
 		ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: model.NewExamAttemptID(), SuspensionID: model.NewAttemptSuspensionID(),
 		ExpectedAttemptRevision: 2, PrivateReason: "probe", IdempotencyKey: "probe-key"})
 	require.True(t, apperror.Is(err, "resource.not_found"), "error=%v audit=%#v order=%v", err, f.audit(), f.order)
@@ -101,7 +99,7 @@ func TestReallowValidatesReasonBeforeAuthorization(t *testing.T) {
 	t.Parallel()
 	for _, reason := range []string{"", " padded ", "\xff", strings.Repeat("é", model.AttemptSuspensionPrivateReasonMaximumRunes+1)} {
 		f := newFixture(t)
-		_, err := f.service.ReallowExamAttempt(context.Background(), f.inv, ReallowCommand{
+		_, err := f.participation.ReallowExamAttempt(context.Background(), f.inv, participation.ReallowCommand{
 			ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID, SuspensionID: model.NewAttemptSuspensionID(),
 			ExpectedAttemptRevision: 1, PrivateReason: reason, IdempotencyKey: "test-key",
 		})
@@ -119,7 +117,7 @@ func TestReallowReplaySuppressesEffectAndPropagatesAuthorizedOverride(t *testing
 	suspensionID := model.NewAttemptSuspensionID()
 	f.persistence.attempt, f.persistence.managerSuspension = managerAttemptFixture(t, f, model.ExamAttemptSuspended, 2, suspensionID)
 	f.persistence.reallowResult = reallowResultFixture(t, f, suspensionID, true)
-	result, err := f.service.ReallowExamAttempt(context.Background(), f.inv, ReallowCommand{
+	result, err := f.participation.ReallowExamAttempt(context.Background(), f.inv, participation.ReallowCommand{
 		ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID, SuspensionID: suspensionID,
 		ExpectedAttemptRevision: 2, PrivateReason: "authorized override review", IdempotencyKey: "test-key",
 	})

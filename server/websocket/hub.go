@@ -27,7 +27,6 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app"
 	"github.com/sudosylabs/proctor/server/app/apperror"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/internal/weborigin"
@@ -75,8 +74,8 @@ const (
 // PublishLocal after the application has published to cluster peers.
 // Construction is inert until Start; Close is idempotent.
 type Hub struct {
+	commands     commandRegistry
 	admission    *app.RealtimeAdmission
-	attempts     *attempt.Service
 	logger       *logging.Logger
 	localizer    *localization.Localizer
 	publicOrigin string
@@ -110,7 +109,7 @@ func (h *Hub) AttachRecorder(recorder *metrics.Module) error {
 
 type shard struct {
 	mu     sync.RWMutex
-	conns  map[string]*connectionRuntime
+	conns  map[string]*Conn
 	replay map[string]*replayState
 	// budgets outlive their last connection briefly, so reconnecting does not
 	// reset a spent budget.
@@ -120,7 +119,7 @@ type shard struct {
 // NewHub returns an inert hub; call Start before Accept.
 func NewHub(
 	admission *app.RealtimeAdmission,
-	attempts *attempt.Service,
+	commands []Command,
 	logger *logging.Logger,
 	publicURL string,
 	nodeID string,
@@ -138,10 +137,15 @@ func NewHub(
 		return nil, errors.New("WebSocket public URL is invalid")
 	}
 
+	registry, err := newCommandRegistry(commands)
+	if err != nil {
+		return nil, err
+	}
+
 	shardCount := max(runtime.NumCPU(), 1)
 	hub := &Hub{
+		commands:     registry,
 		admission:    admission,
-		attempts:     attempts,
 		logger:       logger,
 		localizer:    localizer,
 		publicOrigin: publicOrigin,
@@ -152,7 +156,7 @@ func NewHub(
 	}
 	for index := range hub.shards {
 		hub.shards[index] = &shard{
-			conns:   make(map[string]*connectionRuntime),
+			conns:   make(map[string]*Conn),
 			replay:  make(map[string]*replayState),
 			budgets: make(map[string]*sharedFrameBudget),
 		}
@@ -305,7 +309,7 @@ func (h *Hub) register(
 	requestedID string,
 	requestedSequence int64,
 	locale string,
-) (*connectionRuntime, bool) {
+) (*Conn, bool) {
 	h.mu.RLock()
 	started := h.state == hubStarted
 	h.mu.RUnlock()
@@ -323,7 +327,7 @@ func (h *Hub) register(
 		shard.mu.RUnlock()
 		if state != nil && state.userID == principal.UserID.String() && state.sessionID == principal.SessionID.String() &&
 			time.Now().Before(state.expiresAt) && requestedSequence <= state.nextSequence &&
-			subscriptionsAuthorized(ctx, h.admission, invocation.New(principal, metadata), state.requiredSubscriptions()) {
+			state.authorized(ctx, h.admission, invocation.New(principal, metadata)) {
 			approved = state
 		}
 	}
@@ -346,7 +350,6 @@ func (h *Hub) register(
 	resume := takeReplayResumeLocked(shard, principal, resumeID, requestedSequence)
 	connection := newConnectionRuntime(
 		h.admission,
-		h.attempts,
 		h.logger,
 		h.localizer,
 		locale,
@@ -360,6 +363,7 @@ func (h *Hub) register(
 		resume.subscriptions,
 		resume.replayEvents,
 	)
+	connection.commands = h.commands
 	connection.recorder = h.recorder
 	attachFrameBudgetLocked(shard, connection, principal)
 	shard.conns[resume.connectionID] = connection
@@ -436,7 +440,7 @@ func takeReplayResumeLocked(
 	return resume
 }
 
-func attachFrameBudgetLocked(shard *shard, connection *connectionRuntime, principal model.Principal) {
+func attachFrameBudgetLocked(shard *shard, connection *Conn, principal model.Principal) {
 	budgetKey := frameBudgetKey(principal)
 	budget := shard.budgets[budgetKey]
 	if budget == nil {
@@ -447,7 +451,7 @@ func attachFrameBudgetLocked(shard *shard, connection *connectionRuntime, princi
 	connection.inbound.shared = budget
 }
 
-func (h *Hub) unregister(connection *connectionRuntime) {
+func (h *Hub) unregister(connection *Conn) {
 	shard := h.shardForUser(connection.userID())
 	shard.mu.Lock()
 	defer shard.mu.Unlock()
@@ -490,14 +494,12 @@ func (h *Hub) PublishLocal(_ context.Context, event realtime.Event) {
 	h.publishWire(eventFromRealtime(event))
 }
 
-// UnbindExamAttemptConnection implements realtime.Sink. It clears only the
-// matching attempt binding and its subscription; the socket stays open for
-// other actions.
-func (h *Hub) UnbindExamAttemptConnection(connectionID model.AttemptConnectionID) {
-	if !connectionID.IsValid() {
+// Unbind clears only the matching binding and its pinned subscriptions.
+func (h *Hub) Unbind(key, id string) {
+	if key == "" || id == "" {
 		return
 	}
-	var connections []*connectionRuntime
+	var connections []*Conn
 	for _, shard := range h.shards {
 		shard.mu.RLock()
 		for _, connection := range shard.conns {
@@ -508,7 +510,7 @@ func (h *Hub) UnbindExamAttemptConnection(connectionID model.AttemptConnectionID
 		shard.mu.RUnlock()
 	}
 	for _, connection := range connections {
-		connection.unbindExamAttemptConnection(connectionID)
+		connection.Unbind(key, id)
 		connection.release()
 	}
 }
@@ -528,7 +530,7 @@ func (h *Hub) publishWire(event *Event) {
 		shards = h.shards
 	}
 
-	var connections []*connectionRuntime
+	var connections []*Conn
 	for _, shard := range shards {
 		shard.mu.RLock()
 		for _, connection := range shard.conns {
@@ -556,7 +558,7 @@ func (h *Hub) publishWire(event *Event) {
 	}
 
 	for _, connection := range connections {
-		connection.enqueueEvent(event)
+		connection.enqueue(event, true)
 		connection.release()
 	}
 
@@ -572,7 +574,7 @@ func (h *Hub) publishWire(event *Event) {
 // CloseSession implements realtime.Sink.
 func (h *Hub) CloseSession(sessionID string, reason realtime.ConnectionCloseReason) {
 	code, text := closeCodeForReason(reason)
-	h.closeMatching(code, text, func(connection *connectionRuntime) bool {
+	h.closeMatching(code, text, func(connection *Conn) bool {
 		return connection.belongsToSession(sessionID)
 	}, func(state *replayState) bool { return state.sessionID == sessionID })
 }
@@ -581,7 +583,7 @@ func (h *Hub) CloseSession(sessionID string, reason realtime.ConnectionCloseReas
 func (h *Hub) CloseUser(userID string, reason realtime.ConnectionCloseReason) {
 	code, text := closeCodeForReason(reason)
 	userView := Subscription{Action: model.ActionUserView, Resource: Resource{Type: model.ResourceUser, ID: userID}}
-	h.closeMatching(code, text, func(connection *connectionRuntime) bool {
+	h.closeMatching(code, text, func(connection *Conn) bool {
 		// A change to the subject's memberships can also remove a viewer's
 		// relationship to that User. Reconnect checks the subscription again.
 		return connection.belongsToUser(userID) ||
@@ -595,7 +597,7 @@ func (h *Hub) CloseUser(userID string, reason realtime.ConnectionCloseReason) {
 // CloseAll implements realtime.Sink.
 func (h *Hub) CloseAll(reason realtime.ConnectionCloseReason) {
 	code, text := closeCodeForReason(reason)
-	h.closeMatching(code, text, func(*connectionRuntime) bool { return true }, func(*replayState) bool { return true })
+	h.closeMatching(code, text, func(*Conn) bool { return true }, func(*replayState) bool { return true })
 }
 
 func eventFromRealtime(event realtime.Event) *Event {
@@ -626,10 +628,10 @@ var _ realtime.Sink = (*Hub)(nil)
 func (h *Hub) closeMatching(
 	code int,
 	reason localizedMessage,
-	matches func(*connectionRuntime) bool,
+	matches func(*Conn) bool,
 	matchesReplay func(*replayState) bool,
 ) {
-	var connections []*connectionRuntime
+	var connections []*Conn
 	for _, shard := range h.shards {
 		shard.mu.Lock()
 		for id, state := range shard.replay {
@@ -654,7 +656,7 @@ func (h *Hub) closeMatching(
 }
 
 // Close stops admission, closes sockets and waits for connection work,
-// including attempt connection finalization, until ctx ends; ctx's deadline
+// including binding finalization, until ctx ends; ctx's deadline
 // bounds every finalization. An ended ctx cancels finalization and its error
 // is returned to concurrent and repeated callers too.
 func (h *Hub) Close(ctx context.Context) error {
@@ -691,7 +693,7 @@ func (h *Hub) shutdown(ctx context.Context) error {
 		close(h.stop)
 		done := h.done
 		h.mu.Unlock()
-		var connections []*connectionRuntime
+		var connections []*Conn
 		for _, shard := range h.shards {
 			shard.mu.Lock()
 			for _, connection := range shard.conns {

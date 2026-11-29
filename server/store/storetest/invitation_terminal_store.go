@@ -23,8 +23,9 @@ func TestInvitationTerminalizationSuppressesCredentialDelivery(t *testing.T, ss 
 		ctx := context.Background()
 		fixture, class, inviter, _, _, issuedAt := invitationAcceptanceStoreFixture(t, ctx, ss, "accept-suppression")
 		issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
-		invitation, err := ss.Invitation().IssueStudentClass(ctx, issue)
+		invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 		require.NoError(t, err)
+		invitation := invitationIssued.Invitation
 		_, err = ss.Invitation().AcceptStudentClass(ctx, studentClassInvitationAcceptanceFixture(t, invitation, model.NowUTC()))
 		require.NoError(t, err)
 		assertInvitationCredentialDeliverySuppressed(t, ctx, ss, issue)
@@ -46,8 +47,9 @@ func TestInvitationTerminalizationSuppressesCredentialDelivery(t *testing.T, ss 
 		issue := studentClassInvitationIssueFixture(t, ss, inviter, class, period, issuedAt)
 		issue.Invitation.IntendedStartsAt = model.NowUTC()
 		issue.Invitation.IntendedEndsAt = model.OptionalTimeFrom(model.NowUTC().Add(500 * time.Millisecond))
-		invitation, err := ss.Invitation().IssueStudentClass(ctx, issue)
+		invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 		require.NoError(t, err)
+		invitation := invitationIssued.Invitation
 		WaitUntilPassed(t, ctx, ss, issue.Invitation.IntendedEndsAt.Time)
 		result, err := ss.Invitation().Maintain(ctx, 1)
 		require.NoError(t, err)

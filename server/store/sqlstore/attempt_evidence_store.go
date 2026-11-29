@@ -219,30 +219,22 @@ func (s *SQLExamIntegrityReviewStore) ListAttemptEvidence(
 		return nil, store.NewErrInvalidInput("attempt_evidence", "list_options", nil)
 	}
 
-	var rows [][]byte
-	if err := s.GetMaster().Select(
-		ctx,
-		&rows,
-		`SELECT e.canonical
+	order := keysetOrder{first: "e.id"}
+	query := `SELECT e.canonical
 		FROM exam_submissions sub
 		JOIN exam_attempt_evidence e ON e.exam_attempt_id = sub.exam_attempt_id
 		WHERE sub.id = ?
 			AND sub.sealed = true
-			AND sub.integrity_retired_at IS NULL
-			AND e.id > ?
-		ORDER BY e.id
-		LIMIT ?`,
-		options.SubmissionID.String(),
-		options.AfterID.String(),
-		options.Limit+1,
-	); err != nil {
+			AND sub.integrity_retired_at IS NULL`
+	cursor := keysetCursor{options.AfterID.String()}
+	query, args := order.appendPage(query, []any{options.SubmissionID.String()}, &cursor, lookaheadLimit(options.Limit))
+	rows, err := list[[]byte](ctx, s.GetMaster(), "attempt_evidence", options.SubmissionID.String(), query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list Attempt evidence: %w", err)
 	}
 
-	page := &store.AttemptEvidencePage{Items: []model.AttemptEvidence{}, HasMore: len(rows) > options.Limit}
-	if page.HasMore {
-		rows = rows[:options.Limit]
-	}
+	rows, more := trimLookahead(rows, options.Limit)
+	page := &store.AttemptEvidencePage{Items: []model.AttemptEvidence{}, HasMore: more}
 	for _, raw := range rows {
 		value, err := model.DecodeAttemptEvidence(raw)
 		if err != nil {

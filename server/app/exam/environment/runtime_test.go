@@ -218,5 +218,5 @@ func TestFactsApplyEachEventAndWakeWhatChanged(t *testing.T) {
 	require.Len(t, environments.facts, 1)
 	require.Equal(t, model.AttemptEnvironmentFactSubmitted, environments.facts[0].Kind)
 	require.Equal(t, []model.ExamAttemptID{attemptID}, waker.woken)
-	require.Len(t, Topics(), 6)
+	require.Len(t, Module(environments, waker).Subscriptions, 6)
 }

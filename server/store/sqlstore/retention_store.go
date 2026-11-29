@@ -50,9 +50,9 @@ func getRetentionControl(
 	if lock {
 		query += " FOR UPDATE"
 	}
-	var row retentionControlRow
-	if err := executor.Get(ctx, &row, query, institution.String()); err != nil {
-		return nil, translateError("retention_control", institution.String(), err)
+	row, err := getOne[retentionControlRow](ctx, executor, "retention_control", institution.String(), query, institution.String())
+	if err != nil {
+		return nil, err
 	}
 	value := &model.RetentionControl{
 		InstitutionID:          model.InstitutionID(row.InstitutionID),
@@ -87,14 +87,11 @@ type retentionPreviewCounts struct {
 }
 
 func (s *SQLRetentionStore) GetPreview(ctx context.Context, id model.RetentionPreviewID) (*model.RetentionPreview, error) {
-	if !id.IsValid() {
-		return nil, store.NewErrInvalidInput("retention_preview", "id", nil)
-	}
 	return getRetentionPreview(ctx, s.GetMaster(), id)
 }
 
 func getRetentionPreview(ctx context.Context, executor sqlxExecutor, id model.RetentionPreviewID) (*model.RetentionPreview, error) {
-	var row struct {
+	row, err := getOne[struct {
 		ID             string    `db:"id"`
 		InstitutionID  string    `db:"institution_id"`
 		PolicyRevision int64     `db:"policy_revision"`
@@ -103,15 +100,14 @@ func getRetentionPreview(ctx context.Context, executor sqlxExecutor, id model.Re
 		CreatedAt      time.Time `db:"created_at"`
 		ExpiresAt      time.Time `db:"expires_at"`
 		Counts         []byte    `db:"counts"`
-	}
-	err := executor.Get(ctx, &row, `SELECT p.id, p.institution_id, p.policy_revision, p.proposed, p.created_by_user_id, p.created_at,
+	}](ctx, executor, "retention_preview", id.String(), `SELECT p.id, p.institution_id, p.policy_revision, p.proposed, p.created_by_user_id, p.created_at,
 			p.expires_at, p.counts
 		FROM retention_previews p
 		JOIN institutions i ON i.id = p.institution_id
 		WHERE p.id = ?
 			AND i.archived_at IS NULL`, id.String())
 	if err != nil {
-		return nil, translateError("retention_preview", id.String(), err)
+		return nil, err
 	}
 
 	var counts retentionPreviewCounts
@@ -265,22 +261,11 @@ func lockRetentionAuthority(
 	return policy, at, nil
 }
 
-func completeRetentionAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	input store.RetentionMutation,
-	data map[string]any,
-	original string,
-) error {
+func retentionAudit(data map[string]any, original string) commandAudit {
 	if original != "" {
 		data["idempotency_replayed"], data["original_audit_event_id"] = true, original
 	}
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-	_, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", encoded, input.AuditAt)
-	return err
+	return commandAudit{result: data}
 }
 
 func (s *SQLRetentionStore) CreatePreview(
@@ -362,12 +347,8 @@ func (s *SQLRetentionStore) CreatePreview(
 				return nil, err
 			}
 
-			if err = completeRetentionAudit(
-				ctx,
-				tx,
-				input.RetentionMutation,
-				map[string]any{"preview_id": p.ID.String(), "policy_revision": p.PolicyRevision, "proposed": p.Proposed},
-				"",
+			if err = completeCommandAudit(ctx, tx, input.RetentionMutation.AuditEventID, input.RetentionMutation.AuditAt,
+				retentionAudit(map[string]any{"preview_id": p.ID.String(), "policy_revision": p.PolicyRevision, "proposed": p.Proposed}, ""),
 			); err != nil {
 				return nil, err
 			}
@@ -388,12 +369,8 @@ func (s *SQLRetentionStore) CreatePreview(
 			return p, nil
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, p *model.RetentionPreview, original string) error {
-			return completeRetentionAudit(
-				ctx,
-				tx,
-				input.RetentionMutation,
-				map[string]any{"preview_id": p.ID.String(), "policy_revision": p.PolicyRevision, "proposed": p.Proposed},
-				original,
+			return completeCommandAudit(ctx, tx, input.RetentionMutation.AuditEventID, input.RetentionMutation.AuditAt,
+				retentionAudit(map[string]any{"preview_id": p.ID.String(), "policy_revision": p.PolicyRevision, "proposed": p.Proposed}, original),
 			)
 		},
 	})
@@ -500,7 +477,9 @@ func (s *SQLRetentionStore) ChangeControl(
 			if err = cancelInstitutionRetirements(ctx, tx, current.InstitutionID, at, "control_changed"); err != nil {
 				return nil, err
 			}
-			if err = completeRetentionAudit(ctx, tx, input.RetentionMutation, retentionControlAudit(current), ""); err != nil {
+			if err = completeCommandAudit(ctx, tx, input.RetentionMutation.AuditEventID, input.RetentionMutation.AuditAt,
+				retentionAudit(retentionControlAudit(current), ""),
+			); err != nil {
 				return nil, err
 			}
 
@@ -528,7 +507,9 @@ func (s *SQLRetentionStore) ChangeControl(
 			return c, nil
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, c *model.RetentionControl, original string) error {
-			return completeRetentionAudit(ctx, tx, input.RetentionMutation, retentionControlAudit(c), original)
+			return completeCommandAudit(ctx, tx, input.RetentionMutation.AuditEventID, input.RetentionMutation.AuditAt,
+				retentionAudit(retentionControlAudit(c), original),
+			)
 		},
 	})
 	if err != nil {
@@ -814,27 +795,23 @@ func (s *SQLRetentionStore) ListRecords(ctx context.Context, options store.Reten
 			return nil, err
 		}
 
-		var rows []retentionFactsRow
-		err = tx.Select(
-			ctx,
-			&rows,
-			retentionFactsQuery+` AND sub.id > ? ORDER BY sub.id LIMIT ?`,
+		rows, err := list[retentionFactsRow](
+			ctx, tx, "retention_records", "",
+			retentionFactsQuery+` AND `+(keysetOrder{first: "sub.id"}).predicate()+` ORDER BY sub.id LIMIT ?`,
 			policy.InstitutionID.String(),
 			options.AfterSubmissionID.String(),
-			options.Limit+1,
+			lookaheadLimit(options.Limit),
 		)
 		if err != nil {
 			return nil, err
 		}
 
+		rows, more := trimLookahead(rows, options.Limit)
 		page := &store.RetentionRecordPage{
 			PolicyRevision: policy.Revision,
 			AsOf:           model.TimeUTC(at),
 			Items:          make([]store.RetentionRecordItem, 0, len(rows)*4),
-			HasMore:        len(rows) > options.Limit,
-		}
-		if page.HasMore {
-			rows = rows[:options.Limit]
+			HasMore:        more,
 		}
 
 		retirements := make(map[string]*model.RetentionRetirement, len(rows)*4)
@@ -844,14 +821,13 @@ func (s *SQLRetentionStore) ListRecords(ctx context.Context, options store.Reten
 				placeholders[i], args[i] = "?", row.SubmissionID
 			}
 
-			var values []retentionRetirementRow
-			if err = tx.Select(
-				ctx,
-				&values,
+			values, readErr := list[retentionRetirementRow](
+				ctx, tx, "retention_retirement", "",
 				retentionRetirementQuery+` WHERE r.state <> 'canceled' AND r.submission_id IN (`+strings.Join(placeholders, ",")+`)`,
 				args...,
-			); err != nil {
-				return nil, err
+			)
+			if readErr != nil {
+				return nil, readErr
 			}
 
 			for _, row := range values {
@@ -995,11 +971,11 @@ func listExamTitles(ctx context.Context, executor sqlxExecutor, examIDs []string
 	if len(examIDs) == 0 {
 		return titles, nil
 	}
-	rows := []struct {
+	rows, err := list[struct {
 		ExamID string `db:"exam_id"`
 		Title  string `db:"title"`
-	}{}
-	if err := executor.Select(ctx, &rows, `SELECT exam_id, title FROM exam_drafts WHERE exam_id = ANY(?)`, pq.Array(examIDs)); err != nil {
+	}](ctx, executor, "exam", "", `SELECT exam_id, title FROM exam_drafts WHERE exam_id = ANY(?)`, pq.Array(examIDs))
+	if err != nil {
 		return nil, fmt.Errorf("list exam titles: %w", err)
 	}
 	for _, row := range rows {
@@ -1035,30 +1011,28 @@ func (s *SQLRetentionStore) SummarizeRecordsByExam(
 			return nil, err
 		}
 
-		var exams []string
-		if err = tx.Select(ctx, &exams, `
+		exams, err := list[string](ctx, tx, "exam", "", `
 			SELECT DISTINCT a.exam_id
 			FROM exam_submissions sub
 			JOIN exam_attempts a ON a.id = sub.exam_attempt_id
 			JOIN exams e ON e.id = a.exam_id
 			JOIN academic_units u ON u.id = e.academic_unit_id
-			WHERE sub.sealed = true AND u.institution_id = ? AND a.exam_id > ?
+			WHERE sub.sealed = true AND u.institution_id = ? AND `+(keysetOrder{first: "a.exam_id"}).predicate()+`
 			ORDER BY a.exam_id
-			LIMIT ?`, policy.InstitutionID.String(), options.AfterExamID.String(), options.Limit+1); err != nil {
+			LIMIT ?`, policy.InstitutionID.String(), options.AfterExamID.String(), lookaheadLimit(options.Limit))
+		if err != nil {
 			return nil, err
 		}
-		page := &store.RetentionExamSummaryPage{PolicyRevision: policy.Revision, AsOf: model.TimeUTC(at), HasMore: len(exams) > options.Limit}
-		if page.HasMore {
-			exams = exams[:options.Limit]
-		}
+		exams, more := trimLookahead(exams, options.Limit)
+		page := &store.RetentionExamSummaryPage{PolicyRevision: policy.Revision, AsOf: model.TimeUTC(at), HasMore: more}
 		if len(exams) == 0 {
 			page.Items = []store.RetentionExamSummary{}
 			return page, nil
 		}
 
-		var rows []retentionFactsRow
-		if err = tx.Select(ctx, &rows, retentionFactsQuery+` AND a.exam_id = ANY(?)`,
-			policy.InstitutionID.String(), pq.Array(exams)); err != nil {
+		rows, err := list[retentionFactsRow](ctx, tx, "retention_records", "", retentionFactsQuery+` AND a.exam_id = ANY(?)`,
+			policy.InstitutionID.String(), pq.Array(exams))
+		if err != nil {
 			return nil, err
 		}
 		summaries := make(map[string]*store.RetentionExamSummary, len(exams))
@@ -1172,28 +1146,24 @@ func (s *SQLRetentionStore) ListHolds(ctx context.Context, options store.Retenti
 		return nil, store.NewErrInvalidInput("retention_hold", "list", nil)
 	}
 
-	var rows []retentionHoldRow
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT `+retentionHoldColumns+`
+	rows, err := list[retentionHoldRow](ctx, s.GetMaster(), "retention", "", `SELECT `+retentionHoldColumns+`
 		FROM retention_holds
-		WHERE id > ?
+		WHERE `+(keysetOrder{first: "id"}).predicate()+`
 			AND (? OR released_at IS NULL)
 			AND (? = '' OR exam_id = ?)
 			AND (? = '' OR reason_code = ?)
 		ORDER BY id
 		LIMIT ?`,
-		options.After.String(),
-		options.IncludeReleased,
+		options.After.String(), options.IncludeReleased,
 		options.ExamID.String(), options.ExamID.String(),
-		options.ReasonCode, options.ReasonCode,
-		options.Limit+1,
-	); err != nil {
+		options.ReasonCode, options.ReasonCode, lookaheadLimit(options.Limit),
+	)
+	if err != nil {
 		return nil, fmt.Errorf("list retention holds: %w", err)
 	}
 
-	page := &store.RetentionHoldPage{Holds: make([]model.RetentionHold, 0, len(rows)), HasMore: len(rows) > options.Limit}
-	if page.HasMore {
-		rows = rows[:options.Limit]
-	}
+	rows, more := trimLookahead(rows, options.Limit)
+	page := &store.RetentionHoldPage{Holds: make([]model.RetentionHold, 0, len(rows)), HasMore: more}
 	examIDs := make([]string, 0, len(rows))
 	for _, row := range rows {
 		hold, err := row.value()

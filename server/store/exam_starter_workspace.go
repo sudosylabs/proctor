@@ -107,3 +107,12 @@ type StarterWorkspaceCleanupRelease struct {
 	ObjectID   model.StarterWorkspaceObjectID
 	ClaimToken string
 }
+
+// Validate checks the canonical path for a mutation that names a destination.
+func (in ExamStarterWorkspaceMutation) Validate() error {
+	normalized, err := model.NormalizeStarterWorkspacePath(in.Path)
+	if err != nil || normalized != in.Path {
+		return NewErrInvalidInput("exam_starter_workspace_entry", "path", in.Path).Wrap(err)
+	}
+	return nil
+}

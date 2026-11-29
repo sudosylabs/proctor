@@ -97,7 +97,7 @@ func academicRevisionFixture(t *testing.T, kind string, events *[]string, denied
 		current := &model.AcademicUnit{ID: model.NewAcademicUnitID(), CreatedAt: at, UpdatedAt: at, Revision: 7, Name: "academic", DisplayName: "Academic", InstitutionID: model.NewInstitutionID()}
 		access := academicUnitAccess(t, events, nil, unitGrant(principal.UserID, current.ID, granted(model.ActionAcademicUnitManage, model.ActionAcademicUnitView)))
 		persistence := &academicUnitMutationStore{events: events, current: current, updated: current, archived: current}
-		service := mustNew(Dependencies{Store: &catalogFake{academicUnit: persistence}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: now, NewID: model.NewID, Publisher: academicUnitPublisherIn(events)})
+		service := mustNew(Dependencies{Store: &catalogFake{academicUnit: persistence}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: now, NewID: model.NewID, Authorization: academicUnitPublisherIn(events), Publisher: academicUnitPublisherIn(events)})
 		return func(expected *int64) error {
 				_, err := service.UpdateAcademicUnit(ctx, call, UpdateAcademicUnitCommand{ID: current.ID, ExpectedRevision: expected})
 				return err

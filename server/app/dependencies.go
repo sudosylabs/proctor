@@ -15,6 +15,9 @@ import (
 	"github.com/sudosylabs/proctor/server/app/exam"
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
+	attemptworkspace "github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/exam/correction"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/exam/resource"
@@ -26,6 +29,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/onboarding"
 	"github.com/sudosylabs/proctor/server/app/operational"
 	"github.com/sudosylabs/proctor/server/app/user"
+	"github.com/sudosylabs/proctor/server/cluster"
 	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/secretseal"
@@ -43,7 +47,10 @@ type FileContent interface {
 	exam.ExportContent
 	exam.CopyContent
 	administration.AuditExportContent
-	attempt.Content
+	attempt.ResourceContent
+	integrity.Content
+	submission.Content
+	attemptworkspace.Content
 	resource.FileContent
 	correction.Content
 	workspace.Content
@@ -89,6 +96,7 @@ type Dependencies struct {
 	// ExecutionEnabled is whether exams may publish with an execution
 	// environment.
 	ExecutionEnabled   bool
+	AssistantCluster   cluster.Transport
 	AssistantEnabled   bool
 	AssistantProviders []string
 	// AssistantGateway reaches the configured model providers. Nil, as when
@@ -96,9 +104,9 @@ type Dependencies struct {
 	AssistantGateway assistant.ModelGateway
 	AssistantLimits  assistant.Limits
 	// EnvironmentWaker wakes an attempt environment's owner after its facts
-	// or workspace change. Nil wakes nobody; the runtime's backstop still
-	// finds the change.
-	EnvironmentWaker environment.Waker
+	// change. Nil wakes nobody and the runtime's backstop finds the change.
+	EnvironmentWaker   environment.Waker
+	WorkspaceObservers []func(context.Context, attemptworkspace.Changed)
 	// EnvironmentSettles delivers completed settles, which a seal waits on.
 	// Nil settles nothing before a seal.
 	EnvironmentSettles *environment.ClusterSettles

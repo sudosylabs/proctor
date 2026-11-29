@@ -1,0 +1,70 @@
+{
+  "additionalProperties": false,
+  "description": "Delivery usage of one Participation and of its Attempt.",
+  "properties": {
+    "browser": {
+      "$ref": "delivery_family_budget.json"
+    },
+    "browser_evidence_bytes": {
+      "description": "Total size in bytes of the browser Integrity Evidence kept for the Attempt. At most 8 MiB.",
+      "maximum": 8388608,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "browser_evidence_records": {
+      "description": "Number of browser Integrity Evidence records kept for the Attempt. At most 10,000.",
+      "maximum": 10000,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "browser_flag_groups": {
+      "description": "Number of browser Integrity Flag groups recorded for the Attempt. At most 256.",
+      "maximum": 256,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "control_metadata_bytes": {
+      "description": "Bytes of delivery control metadata recorded for the Attempt, such as declarations and receipts. At most 2 MiB.",
+      "maximum": 2097152,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "explicit_missing_intervals": {
+      "description": "Number of declared missing ranges recorded for the Attempt. At most 4,096.",
+      "maximum": 4096,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "generation": {
+      "description": "Participation Generation of that Participation.",
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "native": {
+      "$ref": "delivery_family_budget.json"
+    },
+    "participation_id": {
+      "$ref": "id.json"
+    },
+    "server_time": {
+      "description": "Server time when the snapshot was taken.",
+      "format": "date-time",
+      "pattern": "Z$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "participation_id",
+    "generation",
+    "native",
+    "browser",
+    "browser_flag_groups",
+    "browser_evidence_records",
+    "browser_evidence_bytes",
+    "explicit_missing_intervals",
+    "control_metadata_bytes",
+    "server_time"
+  ],
+  "type": "object"
+}

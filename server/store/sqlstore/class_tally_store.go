@@ -59,11 +59,10 @@ func (s SQLClassStore) Tally(ctx context.Context, options store.ClassTallyOption
 	}
 	args = append(args, visibility.InstitutionWide, pq.Array(idStrings(visibility.ClassIDs)))
 
-	rows := []struct {
+	rows, err := list[struct {
 		ContainerID string `db:"container_id"`
 		Count       int    `db:"count"`
-	}{}
-	if err := s.GetMaster().Select(ctx, &rows, `
+	}](ctx, s.GetMaster(), "class", "", `
 		WITH RECURSIVE tally_visible_units AS (
 			SELECT id FROM academic_units WHERE id = ANY(?) AND archived_at IS NULL
 			UNION ALL
@@ -92,7 +91,8 @@ func (s SQLClassStore) Tally(ctx context.Context, options store.ClassTallyOption
 				LIMIT `+strconv.Itoa(options.Maximum+1)+`
 			) bounded
 		) counted
-		ORDER BY containers.id`, args...); err != nil {
+		ORDER BY containers.id`, args...)
+	if err != nil {
 		return nil, fmt.Errorf("tally classes by %s: %w", options.By, err)
 	}
 
@@ -116,11 +116,10 @@ func (s SQLProgrammeLevelStore) CountByProgrammes(
 		return []store.ProgrammeLevelCount{}, nil
 	}
 
-	rows := []struct {
+	rows, readErr := list[struct {
 		ProgrammeID string `db:"programme_id"`
 		Count       int    `db:"count"`
-	}{}
-	if err := s.GetMaster().Select(ctx, &rows, `
+	}](ctx, s.GetMaster(), "class_tally", "", `
 		SELECT programmes.id AS programme_id, counted.count
 		FROM (SELECT DISTINCT id FROM unnest(?::text[]) AS listed(id)) programmes
 		CROSS JOIN LATERAL (
@@ -132,8 +131,9 @@ func (s SQLProgrammeLevelStore) CountByProgrammes(
 				LIMIT `+strconv.Itoa(maximum+1)+`
 			) bounded
 		) counted
-		ORDER BY programmes.id`, pq.Array(idStrings(programmeIDs))); err != nil {
-		return nil, fmt.Errorf("count programme levels: %w", err)
+		ORDER BY programmes.id`, pq.Array(idStrings(programmeIDs)))
+	if readErr != nil {
+		return nil, fmt.Errorf("count programme levels: %w", readErr)
 	}
 
 	counts := make([]store.ProgrammeLevelCount, 0, len(rows))

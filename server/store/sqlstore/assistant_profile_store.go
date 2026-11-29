@@ -126,7 +126,7 @@ func (s SQLAssistantProfileStore) Create(
 				if _, err := requireSystemAdministrator(ctx, tx, "assistant_profile", input.Profile.CreatedByUserID); err != nil {
 					return err
 				}
-				return completeAssistantProfileAudit(ctx, tx, "create", outcome, input.AuditEventID, input.AuditAt, true, originalAuditID)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, assistantProfileAudit("create", outcome, true, originalAuditID))
 			},
 		})
 	if err != nil {
@@ -168,7 +168,7 @@ func createAssistantProfile(
 		return assistantProfileOutcome{}, fmt.Errorf("insert assistant profile: %w", translated)
 	}
 	outcome := assistantProfileOutcomeFrom(&profile, true)
-	if err = completeAssistantProfileAudit(ctx, tx, "create", outcome, input.AuditEventID, input.AuditAt, false, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, assistantProfileAudit("create", outcome, false, "")); err != nil {
 		return assistantProfileOutcome{}, err
 	}
 	return outcome, nil
@@ -198,7 +198,7 @@ func (s SQLAssistantProfileStore) Retire(
 				if _, err := requireSystemAdministrator(ctx, tx, "assistant_profile", input.ActorID); err != nil {
 					return err
 				}
-				return completeAssistantProfileAudit(ctx, tx, "retire", outcome, input.AuditEventID, input.AuditAt, true, originalAuditID)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, assistantProfileAudit("retire", outcome, true, originalAuditID))
 			},
 		})
 	if err != nil {
@@ -238,22 +238,13 @@ func retireAssistantProfile(
 		}
 	}
 	outcome := assistantProfileOutcomeFrom(profile, changed)
-	if err = completeAssistantProfileAudit(ctx, tx, "retire", outcome, input.AuditEventID, input.AuditAt, false, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, assistantProfileAudit("retire", outcome, false, "")); err != nil {
 		return assistantProfileOutcome{}, err
 	}
 	return outcome, nil
 }
 
-func completeAssistantProfileAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	operation string,
-	outcome assistantProfileOutcome,
-	auditEventID model.AuditEventID,
-	auditAt time.Time,
-	replayed bool,
-	originalAuditID string,
-) error {
+func assistantProfileAudit(operation string, outcome assistantProfileOutcome, replayed bool, originalAuditID string) commandAudit {
 	data := map[string]any{
 		"operation":            operation,
 		"assistant_profile_id": outcome.Profile.ID,
@@ -265,14 +256,7 @@ func completeAssistantProfileAudit(
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = originalAuditID
 	}
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return store.NewErrInvalidInput("assistant_profile", "audit", nil).Wrap(err)
-	}
-	if _, err = completeAuditEvent(ctx, tx, auditEventID, model.AuditStatusSuccess, "", encoded, auditAt); err != nil {
-		return fmt.Errorf("complete assistant profile audit: %w", err)
-	}
-	return nil
+	return commandAudit{result: data, operation: "assistant profile", encodingResource: "assistant_profile"}
 }
 
 // Get returns one profile, retired or not.
@@ -280,11 +264,13 @@ func (s SQLAssistantProfileStore) Get(ctx context.Context, id model.AssistantPro
 	if !id.IsValid() {
 		return nil, store.NewErrInvalidInput("assistant_profile", "id", nil)
 	}
-	var row assistantProfileRow
-	if err := s.GetMaster().Get(ctx, &row, `SELECT `+assistantProfileColumns+` FROM assistant_profiles WHERE id = ?`,
-		id.String()); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, store.NewErrNotFound("assistant_profile", id.String())
+	row, err := getOne[assistantProfileRow](
+		ctx, s.GetMaster(), "assistant_profile", id.String(),
+		`SELECT `+assistantProfileColumns+` FROM assistant_profiles WHERE id = ?`,
+		id.String())
+	if err != nil {
+		if store.IsNotFound(err) {
+			return nil, err
 		}
 		return nil, fmt.Errorf("get assistant profile: %w", err)
 	}
@@ -299,9 +285,9 @@ func (s SQLAssistantProfileStore) List(ctx context.Context, includeRetired bool)
 		query = `SELECT ` + assistantProfileColumns + ` FROM assistant_profiles
 			ORDER BY retired_at IS NOT NULL, CASE WHEN retired_at IS NULL THEN name END, retired_at DESC, id`
 	}
-	var rows []assistantProfileRow
-	if err := s.GetMaster().Select(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list assistant profiles: %w", err)
+	rows, readErr := list[assistantProfileRow](ctx, s.GetMaster(), "assistant_profile", "", query)
+	if readErr != nil {
+		return nil, fmt.Errorf("list assistant profiles: %w", readErr)
 	}
 	profiles := make([]*model.AssistantProfile, 0, len(rows))
 	for _, row := range rows {

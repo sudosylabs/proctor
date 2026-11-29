@@ -88,7 +88,7 @@ func newPluginFixture(t *testing.T) pluginFixture {
 	publisher := &realtimetest.Publisher{}
 	service := &Service{
 		institutions: &institutionStoreFake{institution: institution}, pluginSettings: saved, plugins: catalog,
-		authorizer: access.Authorizer, auditor: access.Auditor.MutationAudit(), publisher: publisher,
+		authorizer: access.Authorizer, auditor: access.Auditor.MutationAudit(), security: publisher, publisher: publisher,
 		recentAuthenticationTTL: time.Minute, now: func() time.Time { return at },
 	}
 	inv := invocation.New(principal, model.RequestMetadata{RequestID: "plugins"})

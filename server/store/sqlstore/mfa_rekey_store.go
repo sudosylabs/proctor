@@ -307,32 +307,27 @@ func (s SQLMFAStore) ListRekeyTargets(ctx context.Context, request *store.MFARek
 			return nil, err
 		}
 
-		rows := make([]struct {
+		type targetRow struct {
 			ID              string `db:"id"`
 			UserID          string `db:"user_id"`
 			KeyID           string `db:"encryption_key_id"`
 			EncryptedSecret string `db:"encrypted_secret"`
-		}, 0, request.Limit+1)
-		if err := tx.Select(
-			ctx,
-			&rows,
-			`SELECT id, user_id, encryption_key_id, encrypted_secret
-			FROM mfa_credentials
-			WHERE archived_at IS NULL
-				AND encryption_key_id <> ?
-				AND id > ?
-			ORDER BY id
-			LIMIT ?`,
-			request.PrimaryKeyID,
-			request.AfterCredentialID.String(),
-			request.Limit+1,
-		); err != nil {
+		}
+		order := keysetOrder{first: "id"}
+		query, args := order.appendPage(`SELECT id, user_id, encryption_key_id, encrypted_secret
+            FROM mfa_credentials
+            WHERE archived_at IS NULL AND encryption_key_id <> ?`,
+			[]any{request.PrimaryKeyID},
+			&keysetCursor{request.AfterCredentialID.String()},
+			lookaheadLimit(request.Limit),
+		)
+		rows, err := list[targetRow](ctx, tx, "mfa_rekey", "", query, args...)
+		if err != nil {
 			return nil, fmt.Errorf("list MFA rekey targets: %w", err)
 		}
 
-		page := &store.MFARekeyTargetPage{More: len(rows) > request.Limit}
-		rows = rows[:min(len(rows), request.Limit)]
-		page.Targets = make([]store.MFARekeyTarget, 0, len(rows))
+		rows, more := trimLookahead(rows, request.Limit)
+		page := &store.MFARekeyTargetPage{More: more, Targets: make([]store.MFARekeyTarget, 0, len(rows))}
 		for _, row := range rows {
 			target := store.MFARekeyTarget{
 				CredentialID:    model.MFACredentialID(row.ID),
@@ -412,14 +407,11 @@ func (s SQLMFAStore) ProveRekey(ctx context.Context, request *store.MFARekeyProo
 		return nil, store.NewErrInvalidInput("mfa_rekey", "proof", nil)
 	}
 
-	var proof struct {
+	proof, err := getOne[struct {
 		Fenced               bool  `db:"fenced"`
 		NonPrimaryReferences int64 `db:"non_primary_references"`
 		RetiringReferences   int64 `db:"retiring_references"`
-	}
-	err := s.GetMaster().Get(
-		ctx,
-		&proof,
+	}](ctx, s.GetMaster(), "mfa_rekey", request.JobID.String(),
 		`
 		SELECT
 			EXISTS (SELECT 1 FROM mfa_key_state WHERE singleton = TRUE AND active_rekey_job_id = ? AND required_primary_key_id = ?) AS fenced,

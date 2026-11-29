@@ -212,7 +212,11 @@ func (s *Service) issueAuthorizedScopedRole(
 			return InvitationView{}, apperror.DomainInvalid("invitation.invalid", candidateErr)
 		}
 
-		_, noOp, noOpErr := s.invitations.ResolveOnboardingInvitationNoOp(ctx, candidate)
+		selector := store.OnboardingInvitationCandidate{Invitation: candidate}
+		if validationErr := selector.Validate(); validationErr != nil {
+			return InvitationView{}, invitationStoreErrors.Translate(validationErr)
+		}
+		_, noOp, noOpErr := s.invitations.ResolveOnboardingInvitationNoOp(ctx, selector.Invitation)
 		if noOpErr != nil {
 			return InvitationView{}, invitationStoreErrors.Translate(noOpErr)
 		}
@@ -307,17 +311,14 @@ func (s *Service) issueAuthorizedScopedRole(
 				AuditEventID: reference.ID,
 				AuditAt:      reference.MutationAt,
 			}
-			if issue.idempotency != nil {
-				value, storeErr := s.invitations.IssueScopedRoleIdempotently(ctx, input, issue.idempotency)
-				if storeErr == nil && value.Duplicate {
-					return nil, apperror.New("onboarding_batch.duplicate")
-				}
-
-				return value, storeErr
+			if validationErr := input.Validate(); validationErr != nil {
+				return nil, validationErr
 			}
-
-			value, storeErr := s.invitations.IssueScopedRole(ctx, input)
-			return &store.InvitationCommandResult{Invitation: value}, storeErr
+			value, storeErr := s.invitations.IssueScopedRole(ctx, input, issue.idempotency)
+			if storeErr == nil && value.Duplicate {
+				return nil, apperror.New("onboarding_batch.duplicate")
+			}
+			return value, storeErr
 		},
 		invitationStoreErrors.Translate,
 	)

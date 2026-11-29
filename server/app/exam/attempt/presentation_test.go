@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -33,7 +34,7 @@ func TestProtectedPresentationUsesCurrentRevisionAndSanitizesCandidateMarkdown(t
 		Resources: []store.CandidateExamResource{{ResourceID: model.NewExamResourceID(), DisplayName: "Reference",
 			DescriptionMarkdown: "Read _carefully_. <iframe src=https://evil.test></iframe> [data](data:text/html,bad)", Position: 0, MediaType: model.ExamResourceMediaText, SizeBytes: 4, SHA256: strings.Repeat("a", 64)}},
 	}
-	result, err := f.service.GetCandidateExamPresentation(context.Background(), f.inv, CandidateAccess{
+	result, err := f.service.GetCandidateExamPresentation(context.Background(), f.inv, participation.CandidateAccess{
 		AttemptID: f.attemptID, ConnectionID: f.connectionID, ContinuityCredential: credential,
 	})
 	require.NoError(t, err)
@@ -73,7 +74,7 @@ func TestProtectedPresentationRejectsInvalidFrozenCapacity(t *testing.T) {
 				AttemptID: f.attemptID, SittingID: f.sitting.ID, Capacity: test.capacity,
 				RuntimeCapabilities: runtimeCapabilitiesFixture(f, f.revision.ID), BrowserPolicy: disabledCandidateBrowserPolicyFixture(f.revision.ID),
 			}
-			presentation, err := f.service.GetCandidateExamPresentation(context.Background(), f.inv, CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID, ContinuityCredential: model.NewCredentialToken()})
+			presentation, err := f.service.GetCandidateExamPresentation(context.Background(), f.inv, participation.CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID, ContinuityCredential: model.NewCredentialToken()})
 			require.NoError(t, err)
 			require.Equal(t, test.capacity, presentation.Capacity)
 		})
@@ -87,7 +88,7 @@ func TestProtectedPresentationRejectsAConnectionFromAnotherSession(t *testing.T)
 	principal := f.inv.Principal()
 	principal.SessionID = model.NewSessionID()
 	otherSession := invocation.New(principal, f.inv.RequestMetadata())
-	_, err := f.service.GetCandidateExamPresentation(context.Background(), otherSession, CandidateAccess{
+	_, err := f.service.GetCandidateExamPresentation(context.Background(), otherSession, participation.CandidateAccess{
 		AttemptID: f.attemptID, ConnectionID: f.connectionID, ContinuityCredential: model.NewCredentialToken(),
 	})
 	require.True(t, apperror.Is(err, "resource.not_found"), "error=%v access=%#v", err, f.persistence.candidateAccess)

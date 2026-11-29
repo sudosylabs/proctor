@@ -18,7 +18,6 @@ import (
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/internal/batchitem"
 	"github.com/sudosylabs/proctor/server/app/invocation"
-	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -116,13 +115,12 @@ func TestClassMemberEnrollUsesDestinationPeriodAndAtomicStore(t *testing.T) {
 	users := &classMemberUserStoreFake{events: &events, value: user}
 	composer, rendered := newMail(t, &events)
 	publisher := &realtimetest.Publisher{}
-	sitting := store.ExamSittingInvalidationTarget{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID()}
-	sittings := &sittingTargetsFake{targets: map[model.ClassID][]store.ExamSittingInvalidationTarget{model.ClassID(classID): {sitting}}}
+
 	clockCalls := 0
-	service := mustNew(Dependencies{Store: &catalogFake{classMember: persistence, class: classes, user: users, examSitting: sittings}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: func() time.Time {
+	service := mustNew(Dependencies{Store: &catalogFake{classMember: persistence, class: classes, user: users}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: func() time.Time {
 		clockCalls++
 		return time.UnixMilli(500)
-	}, NewID: model.NewID, Publisher: publisher})
+	}, NewID: model.NewID, Authorization: publisher, Publisher: publisher})
 	enrollment, err := service.EnrollClassMember(context.Background(), caller, EnrollClassMemberCommand{ClassID: model.ClassID(classID), UserID: model.UserID(userID), StartAt: 100})
 	require.NoError(t, err)
 	require.Equal(t, periodID, enrollment.Membership.AcademicPeriodID.String(), "enrollment/input = %#v / %#v", enrollment, persistence.enrollInput)
@@ -140,17 +138,11 @@ func TestClassMemberEnrollUsesDestinationPeriodAndAtomicStore(t *testing.T) {
 	// Class's scope for the decision.
 	accesstest.RequireContract(t, events, []string{"get-class", "list-active", "get-user"},
 		"grants", "decision:class.members.manage:success", "render-mail", "audit-begin:class.members.manage", "store-enroll")
-	boardEvent, err := realtime.NewManagerSittingBoardChangedEvent(sitting.ExamID, sitting.SittingID)
-	require.NoError(t, err)
-	// The commit invalidates the candidate's socket permissions before
-	// viewers receive the Class and Sitting board changes.
+	// Authorization is invalidated in the request. The Store's committed
+	// fact owns the view refreshes.
 	require.Equal(t, []realtimetest.Call{
 		{Method: realtimetest.InvalidateAuthorization, UserID: model.UserID(userID)},
-		userChangedCall(t, model.UserID(userID)),
-		classChangedCall(t, model.ClassID(classID), world.unitID),
-		{Method: realtimetest.Publish, Event: boardEvent},
 	}, publisher.Calls())
-	require.Equal(t, []model.ClassID{model.ClassID(classID)}, sittings.listed)
 }
 
 func TestClassMemberEnrollReplayDoesNotPublishMembershipChange(t *testing.T) {
@@ -165,7 +157,7 @@ func TestClassMemberEnrollReplayDoesNotPublishMembershipChange(t *testing.T) {
 	}}
 	access, caller := classMemberAccess(t, &events, world, classes, world.unitID, model.ActionClassMembersManage)
 	composer, _ := newMail(t, &events)
-	service := mustNew(Dependencies{Store: &catalogFake{classMember: persistence, class: classes, user: &classMemberUserStoreFake{events: &events, value: mailTestUser(model.Principal{UserID: userID}, time.UnixMilli(500))}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Publisher: publisher})
+	service := mustNew(Dependencies{Store: &catalogFake{classMember: persistence, class: classes, user: &classMemberUserStoreFake{events: &events, value: mailTestUser(model.Principal{UserID: userID}, time.UnixMilli(500))}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Authorization: publisher, Publisher: publisher})
 	result, err := service.EnrollClassMember(
 		context.Background(),
 		caller,
@@ -186,7 +178,7 @@ func TestClassMemberRetainedEnrollmentBypassesChangedMembershipAndMail(t *testin
 	classes := &classMemberClassStoreFake{events: &events, unitID: world.unitID, value: world.class()}
 	access, caller := classMemberAccess(t, &events, world, classes, world.unitID, model.ActionClassMembersManage)
 	composer, rendered := newMail(t, &events)
-	service := mustNew(Dependencies{Store: &catalogFake{classMember: persistence, class: classes, user: &classMemberUserStoreFake{events: &events}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: func() time.Time { return time.UnixMilli(500) }, NewID: func() string { return model.NewClassMemberID().String() }, Publisher: &realtimetest.Publisher{}})
+	service := mustNew(Dependencies{Store: &catalogFake{classMember: persistence, class: classes, user: &classMemberUserStoreFake{events: &events}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: func() time.Time { return time.UnixMilli(500) }, NewID: func() string { return model.NewClassMemberID().String() }, Authorization: &realtimetest.Publisher{}, Publisher: &realtimetest.Publisher{}})
 	result, err := service.EnrollClassMember(context.Background(), caller, EnrollClassMemberCommand{ClassID: classes.value.ID,
 		UserID: model.NewUserID(), StartAt: 100, IdempotencyKey: "row", Batch: batchitem.New(batchitem.Fields{RetainedOutcome: true})})
 	require.NoError(t, err, "retained enrollment")
@@ -210,7 +202,7 @@ func TestClassMemberAlreadySatisfiedEnrollmentPreparesNoticeForAuthoritativeRace
 	classes := &classMemberClassStoreFake{events: &events, unitID: world.unitID, value: class}
 	access, caller := classMemberAccess(t, &events, world, classes, world.unitID, model.ActionClassMembersManage)
 	composer, rendered := newMail(t, &events)
-	service := mustNew(Dependencies{Store: &catalogFake{classMember: persistence, class: classes, user: &classMemberUserStoreFake{events: &events, value: mailTestUser(model.Principal{UserID: userID}, time.UnixMilli(500))}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: func() time.Time { return time.UnixMilli(500) }, NewID: func() string { return model.NewClassMemberID().String() }, Publisher: &realtimetest.Publisher{}})
+	service := mustNew(Dependencies{Store: &catalogFake{classMember: persistence, class: classes, user: &classMemberUserStoreFake{events: &events, value: mailTestUser(model.Principal{UserID: userID}, time.UnixMilli(500))}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: func() time.Time { return time.UnixMilli(500) }, NewID: func() string { return model.NewClassMemberID().String() }, Authorization: &realtimetest.Publisher{}, Publisher: &realtimetest.Publisher{}})
 	result, err := service.EnrollClassMember(context.Background(), caller,
 		EnrollClassMemberCommand{ClassID: classID, UserID: userID, StartAt: 100, IdempotencyKey: "row"})
 	require.NoError(t, err, "already-satisfied enrollment")
@@ -233,7 +225,7 @@ func TestClassMemberEnrollCommitsTerminalNoticeForInactiveRecipient(t *testing.T
 	user.DisabledAt = model.OptionalTimeFrom(time.UnixMilli(450))
 	users := &classMemberUserStoreFake{events: &events, value: user}
 	composer, rendered := newMail(t, &events)
-	service := mustNew(Dependencies{Store: &catalogFake{classMember: persistence, class: classes, user: users}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Publisher: &realtimetest.Publisher{}})
+	service := mustNew(Dependencies{Store: &catalogFake{classMember: persistence, class: classes, user: users}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Authorization: &realtimetest.Publisher{}, Publisher: &realtimetest.Publisher{}})
 	_, err := service.EnrollClassMember(context.Background(), caller,
 		EnrollClassMemberCommand{ClassID: classID, UserID: userID, StartAt: 100})
 	require.NoError(t, err)
@@ -262,7 +254,7 @@ func TestClassMemberTransferAuthorizesSourceAndCreatesOneTransferNotice(t *testi
 	access := world.access(t, &events, classes, unitGrant(principal.UserID, world.unitID, model.ActionClassMembersManage))
 	users := &classMemberUserStoreFake{events: &events, value: mailTestUser(model.Principal{UserID: userID}, time.UnixMilli(500))}
 	composer, rendered := newMail(t, &events)
-	service := mustNew(Dependencies{Store: &catalogFake{classMember: persistence, class: classes, user: users}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Publisher: &realtimetest.Publisher{}})
+	service := mustNew(Dependencies{Store: &catalogFake{classMember: persistence, class: classes, user: users}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Authorization: &realtimetest.Publisher{}, Publisher: &realtimetest.Publisher{}})
 	authority := &store.CommandAuthorization{Principal: principal, ScopeType: model.RoleScopeClass, ScopeID: destination.ID.String(),
 		Actions: []model.Action{model.ActionOnboardingBatchManage, model.ActionClassMembersManage}}
 	_, err := service.EnrollClassMember(context.Background(), caller,
@@ -315,7 +307,7 @@ func TestClassMemberEndCarriesRevision(t *testing.T) {
 	access, caller := classMemberAccess(t, &events, world, classes, world.unitID, model.ActionClassMembersManage)
 	users := &classMemberUserStoreFake{events: &events, value: mailTestUser(model.Principal{UserID: current.UserID}, time.UnixMilli(500))}
 	composer, rendered := newMail(t, &events)
-	service := mustNew(Dependencies{Store: &catalogFake{classMember: persistence, class: classes, user: users}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Publisher: &realtimetest.Publisher{}})
+	service := mustNew(Dependencies{Store: &catalogFake{classMember: persistence, class: classes, user: users}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Authorization: &realtimetest.Publisher{}, Publisher: &realtimetest.Publisher{}})
 	ended, err := service.EndClassMember(context.Background(), caller, EndClassMemberCommand{ID: current.ID})
 	require.NoError(t, err)
 	require.Equal(t, int64(4), persistence.endInput.ExpectedRevision, "end input/result = %#v / %#v", persistence.endInput, ended)
@@ -339,7 +331,7 @@ func TestClassMemberEndDenialDoesNotInspectOpaqueMemberID(t *testing.T) {
 	classes := &classMemberClassStoreFake{events: &events, unitID: world.unitID}
 	access := world.access(t, &events, classes)
 	composer, _ := newMail(t, &events)
-	service := mustNew(Dependencies{Store: &catalogFake{classMember: &classMemberStoreFake{events: &events}, class: classes, user: &classMemberUserStoreFake{events: &events}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: time.Now, NewID: model.NewID, Publisher: &realtimetest.Publisher{}})
+	service := mustNew(Dependencies{Store: &catalogFake{classMember: &classMemberStoreFake{events: &events}, class: classes, user: &classMemberUserStoreFake{events: &events}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: time.Now, NewID: model.NewID, Authorization: &realtimetest.Publisher{}, Publisher: &realtimetest.Publisher{}})
 	_, err := service.EndClassMember(context.Background(), caller, EndClassMemberCommand{ID: model.NewClassMemberID()})
 	require.True(t, apperror.Is(err, "authorization.denied"), "End() error = %v, want authorization.denied", err)
 	require.Equal(t, []string{"grants", "decision:class.members.manage:fail"}, events, "events")
@@ -357,7 +349,7 @@ func TestClassMemberEndConcealsCrossScopeTarget(t *testing.T) {
 	// The caller manages the members of another unit's Classes only.
 	access, caller := classMemberAccess(t, &events, world, classes, model.NewAcademicUnitID(), model.ActionClassMembersManage)
 	composer, _ := newMail(t, &events)
-	service := mustNew(Dependencies{Store: &catalogFake{classMember: &classMemberStoreFake{events: &events, current: current}, class: classes, user: &classMemberUserStoreFake{events: &events}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: time.Now, NewID: model.NewID, Publisher: &realtimetest.Publisher{}})
+	service := mustNew(Dependencies{Store: &catalogFake{classMember: &classMemberStoreFake{events: &events, current: current}, class: classes, user: &classMemberUserStoreFake{events: &events}}, Authorizer: access.Authorizer, Auditor: access.Auditor, Mail: composer, Now: time.Now, NewID: model.NewID, Authorization: &realtimetest.Publisher{}, Publisher: &realtimetest.Publisher{}})
 	_, err := service.EndClassMember(context.Background(), caller, EndClassMemberCommand{ID: current.ID})
 	require.True(t, apperror.Is(err, "resource.not_found"), "End() error = %v, want concealed resource.not_found", err)
 }

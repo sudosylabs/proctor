@@ -75,18 +75,19 @@ func (s *SQLAssistantTranscriptStore) ListForAttempt(ctx context.Context, query 
 		if err != nil {
 			return nil, err
 		}
-		var rows [][]byte
-		if err = tx.Select(ctx, &rows, `SELECT canonical FROM (
- SELECT sequence,canonical FROM exam_attempt_assistant_turns WHERE exam_attempt_id=? AND sequence>? AND sequence<=?
- UNION ALL SELECT sequence,canonical FROM exam_attempt_assistant_calls WHERE exam_attempt_id=? AND sequence>? AND sequence<=?
- ) history ORDER BY sequence LIMIT ?`, id.String(), query.AfterSequence, inventory.Records, id.String(), query.AfterSequence,
-			inventory.Records, query.Limit+1); err != nil {
+		seek := (keysetOrder{first: "sequence"}).predicate()
+		rows, err := list[[]byte](ctx, tx, "assistant_transcript", id.String(), `SELECT canonical FROM (
+			SELECT sequence, canonical FROM exam_attempt_assistant_turns
+			WHERE exam_attempt_id = ? AND `+seek+` AND sequence <= ?
+			UNION ALL
+			SELECT sequence, canonical FROM exam_attempt_assistant_calls
+			WHERE exam_attempt_id = ? AND `+seek+` AND sequence <= ?
+		) history ORDER BY sequence LIMIT ?`, id.String(), query.AfterSequence, inventory.Records,
+			id.String(), query.AfterSequence, inventory.Records, lookaheadLimit(query.Limit))
+		if err != nil {
 			return nil, fmt.Errorf("list assistant transcript: %w", err)
 		}
-		more := len(rows) > query.Limit
-		if more {
-			rows = rows[:query.Limit]
-		}
+		rows, more := trimLookahead(rows, query.Limit)
 		page := &store.AssistantTranscriptPage{Records: make([]model.AssistantRecord, 0, len(rows)), Inventory: inventory}
 		previous := query.AfterSequence
 		for _, raw := range rows {

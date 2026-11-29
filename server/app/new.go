@@ -8,16 +8,21 @@
 package app
 
 import (
-	"context"
 	"errors"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/academic"
 	"github.com/sudosylabs/proctor/server/app/access"
+	"github.com/sudosylabs/proctor/server/app/access/security"
 	"github.com/sudosylabs/proctor/server/app/administration"
+	"github.com/sudosylabs/proctor/server/app/exam/assistant"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/exam/review"
+	"github.com/sudosylabs/proctor/server/app/exam/sitting"
 	"github.com/sudosylabs/proctor/server/app/identity"
+	"github.com/sudosylabs/proctor/server/app/job"
 	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/app/mail"
 	"github.com/sudosylabs/proctor/server/app/onboarding"
@@ -26,7 +31,6 @@ import (
 	"github.com/sudosylabs/proctor/server/app/search"
 	"github.com/sudosylabs/proctor/server/app/user"
 	"github.com/sudosylabs/proctor/server/model"
-	"github.com/sudosylabs/proctor/server/store"
 )
 
 // New builds the application graph. Only the module-root composition package
@@ -62,19 +66,22 @@ func New(deps Dependencies) (*App, error) {
 		return nil, err
 	}
 
-	// The job runtime is built last; newJobRuntime attaches its wake to these
-	// proposals.
-	defaultPictureJobs := newDefaultProfilePictureJobs(deps)
+	wake := job.NewWaker(deps.JobRecorder)
+	queue := deps.Store.Job()
+	var defaultPictureJobs *jobs.DefaultProfilePictureJobs
+	if queue != nil {
+		defaultPictureJobs = jobs.NewDefaultProfilePictureJobs(jobs.DefaultProfilePictureJobsDependencies{Jobs: queue, Wake: wake.Wake})
+	}
 	users, err := newUsers(deps, shared, authorizer, defaultPictureJobs)
 	if err != nil {
 		return nil, err
 	}
 
-	// External sign-in admits through an invitation and MFA rekey proposes
-	// jobs, but onboarding and the job runtime are built after identity, so
-	// identity gets handles that are connected once they exist.
-	wake, acceptor := &jobWake{}, &externalInvitationAcceptor{}
-	identities, err := newIdentity(deps, shared, authorizer, capabilities, acceptor, wake)
+	admission := onboarding.NewExternalAdmission(onboarding.ExternalAdmissionDependencies{
+		Invitations: deps.Store.Invitation(), Classes: deps.Store.Class(), AcademicUnits: deps.Store.AcademicUnit(),
+		Mail: shared.mail, Publisher: shared.realtime, Authorization: shared.security, NodeID: deps.NodeID, Now: time.Now,
+	})
+	identities, err := newIdentity(deps, shared, authorizer, capabilities, admission, wake)
 	if err != nil {
 		return nil, err
 	}
@@ -89,14 +96,40 @@ func New(deps Dependencies) (*App, error) {
 		return nil, err
 	}
 
-	acceptor.accept = onboardingPorts.AcceptExternalIdentity
-	runtime, err := newJobRuntime(deps, shared, authorizer, exams, administrations, users, defaultPictureJobs, onboardingPorts, wake)
+	terminals, previews, err := newEnvironmentServices(deps, exams.attempts.participation)
 	if err != nil {
 		return nil, err
 	}
-	if runtime.engine != nil && deps.Store.Institution() != nil {
-		changes := realtime.NewJobChangePublisher(shared.realtime, deps.Store.Institution())
-		if err = runtime.engine.AttachChangeListener(changes); err != nil {
+	assistants, err := newAssistant(deps, shared, exams.attempts.views, exams.attempts.participation, exams.attemptWorkspace, terminals)
+	if err != nil {
+		return nil, err
+	}
+	var runtime jobRuntime
+	if queue != nil {
+		now := time.Now
+		assistantFacts := assistant.NewFacts(assistants, deps.Store.AssistantTranscript(), deps.KillSealedAssistantSessions, shared.realtime)
+		changes := newJobChangePublisher(deps, shared)
+		modules := []job.Module{
+			assistantFacts.Module(),
+			academics.Module(),
+			jobs.ProfilePictureModule(users, deps.Store.User(), defaultPictureJobs, queue, now),
+			jobs.SittingModule(jobs.SittingModuleDependencies{
+				Sittings: exams.sittings, Submission: exams.attempts.submission, Persistence: deps.Store.ExamSitting(),
+				Mail: exams.sittingMail, ScheduleMail: exams.sittingMailPreparation, Queue: queue, Now: now,
+			}),
+			environment.Module(deps.Store.AttemptEnvironment(), deps.EnvironmentWaker),
+			jobs.AttemptModule(exams.attempts.participation, exams.attempts.delivery),
+			jobs.ExamExportModule(exams.exports, deps.Store.ExamExport(), deps.FileContent, queue, now),
+			newFileModule(deps, now),
+			newMailModule(deps, shared, changes, now),
+			identity.Module(deps.Store, deps.MFASecretSealer, deps.Sessions.RetiredRetention, now),
+			onboardingPorts.Module(deps.Store, deps.FileContent, now),
+			administrations.Module(deps.Store, deps.FileContent, shared.audit, shared.mail, now),
+			shared.realtime.Module(deps.Store.RoleBinding()),
+			jobs.OperationsModule(deps.Store.CommandOutcome(), queue, deps.JobRecorder, changes, now),
+		}
+		runtime, err = newJobRuntime(deps, shared, authorizer, wake, modules)
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -108,18 +141,25 @@ func New(deps Dependencies) (*App, error) {
 		Classes:            deps.Store.Class(),
 	})
 	counts := administration.NewCounts(administrationCountsDependencies(onboardingPorts, runtime, identities))
-	terminals, err := newTerminals(deps, exams.attempts)
+
+	reviewAuthorization := review.SittingManagerAuthorizer{
+		Reviews:  deps.Store.ExamIntegrityReview(),
+		Sittings: exams.sittings,
+		Audit:    shared.audit,
+	}
+	rules := []access.SubscriptionRule{
+		exams.authoring.Subscription(),
+		reviewAuthorization.Subscription(),
+		authorizer.UserSubscription(deps.OperationalRecorder),
+	}
+	realtimeAdmission, err := NewRealtimeAdmission(RealtimeAdmissionDependencies{
+		Principals:  identities,
+		Authorizer:  authorizer,
+		Operational: deps.OperationalRecorder,
+		Rules:       append(rules, exams.sittings.Subscriptions()...),
+	})
 	if err != nil {
 		return nil, err
-	}
-	assistants, err := newAssistant(deps, shared, exams.attempts, terminals)
-	if err != nil {
-		return nil, err
-	}
-	if assistants != nil {
-		if err = shared.realtime.AttachAssistantListener(assistants.NotifyEvent); err != nil {
-			return nil, err
-		}
 	}
 
 	return &App{
@@ -133,7 +173,7 @@ func New(deps Dependencies) (*App, error) {
 		OnboardingPeople:     people.New(deps.Store, authorizer).Reporting("onboarding_import.unavailable"),
 		ProgressionPeople:    people.New(deps.Store, authorizer).Reporting("student_progression.unavailable"),
 		Terminals:            terminals,
-		Previews:             environment.NewPreviews(terminals),
+		Previews:             previews,
 		Assistant:            assistants,
 		Identity:             identities,
 		Onboarding:           onboardings,
@@ -143,7 +183,13 @@ func New(deps Dependencies) (*App, error) {
 		ExamCopies:           exams.copies,
 		ExamPublication:      exams.publication,
 		Sittings:             exams.sittings,
-		Attempts:             exams.attempts,
+		Attempts:             exams.attempts.views,
+		AttemptParticipation: exams.attempts.participation,
+		AttemptIntegrity:     exams.attempts.integrity,
+		AttemptDelivery:      exams.attempts.delivery,
+		AttemptSubmission:    exams.attempts.submission,
+		attemptEvidenceHints: exams.attempts.evidenceHints,
+		AttemptWorkspace:     exams.attemptWorkspace,
 		Reviews:              exams.reviews,
 		ExamRecords:          exams.records,
 		ExamExports:          exams.exports,
@@ -154,21 +200,11 @@ func New(deps Dependencies) (*App, error) {
 		Search:               searches,
 		Counts:               counts,
 		Realtime:             shared.realtime,
-		RealtimeAdmission: NewRealtimeAdmission(RealtimeAdmissionDependencies{
-			Principals: identities,
-			Exams:      exams.authoring,
-			Sittings:   exams.sittings,
-			Reviews: review.SittingManagerAuthorizer{
-				Reviews:  deps.Store.ExamIntegrityReview(),
-				Sittings: exams.sittings,
-				Audit:    shared.audit,
-			},
-			Authorizer:  authorizer,
-			Operational: deps.OperationalRecorder,
-		}),
-		Jobs:      runtime.operations,
-		Mail:      runtime.mail,
-		jobEngine: runtime.engine,
+		ExamChanges:          shared.examChanges,
+		RealtimeAdmission:    realtimeAdmission,
+		Jobs:                 runtime.operations,
+		Mail:                 runtime.mail,
+		jobEngine:            runtime.engine,
 	}, nil
 }
 
@@ -214,6 +250,8 @@ type sharedMechanics struct {
 	attempts    *identity.AttemptAccounting
 	invalidator *identity.CacheInvalidator
 	realtime    *realtime.Service
+	examChanges *examnotify.Changes
+	security    *identity.SecurityChanges
 	audit       *access.Auditor
 	mail        *mail.Composer
 	mailHealth  *mail.Health
@@ -246,19 +284,26 @@ func newSharedMechanics(deps Dependencies) (sharedMechanics, error) {
 		return sharedMechanics{}, err
 	}
 
-	examAttempts := deps.Store.ExamAttempt()
-	if examAttempts == nil {
-		return sharedMechanics{}, errors.New("realtime publication requires the Exam Attempt store")
+	examSittings := deps.Store.ExamSitting()
+	if examSittings == nil {
+		return sharedMechanics{}, errors.New("realtime publication requires the Exam Sitting store")
 	}
 
 	publication, err := realtime.New(realtime.Dependencies{
 		Delivery:    delivery,
 		Diagnostics: deps.RealtimeDiagnostics,
-		Attempts:    examAttempts,
 	})
 	if err != nil {
 		return sharedMechanics{}, err
 	}
+
+	examChanges, err := examnotify.NewChanges(publication)
+	if err != nil {
+		return sharedMechanics{}, err
+	}
+	securityChanges := identity.NewSecurityChanges(
+		security.NewEffects(delivery), publication, attempt.NewAccessChangeObserver(examSittings, examChanges),
+	)
 
 	audit, err := access.NewAuditor(access.AuditorDependencies{
 		Audits:       deps.Store.Audit(),
@@ -283,10 +328,10 @@ func newSharedMechanics(deps Dependencies) (sharedMechanics, error) {
 		hasher:      hasher,
 		attempts:    attempts,
 		invalidator: invalidator,
-		realtime:    publication,
-		audit:       audit,
-		mail:        composer,
-		mailHealth:  mail.NewHealth(deps.MailDeliverySender.Enabled()),
+		realtime:    publication, examChanges: examChanges, security: securityChanges,
+		audit:      audit,
+		mail:       composer,
+		mailHealth: mail.NewHealth(deps.MailDeliverySender.Enabled()),
 	}, nil
 }
 
@@ -339,6 +384,7 @@ func newAdministration(
 		Capabilities:            capabilities,
 		Mail:                    shared.mail,
 		Publisher:               shared.realtime,
+		Security:                shared.security,
 		CanonicalOrigin:         deps.PublicURL,
 		SupportAddress:          deps.SupportAddress,
 		PasswordMinimumLength:   deps.Password.MinimumLength,
@@ -353,22 +399,15 @@ func newAdministration(
 
 func newAcademic(deps Dependencies, shared sharedMechanics, authorizer *access.Authorizer) (*academic.Service, error) {
 	return academic.New(academic.Dependencies{
-		Store:      deps.Store,
-		Authorizer: authorizer,
-		Auditor:    shared.audit,
-		Mail:       shared.mail,
-		Publisher:  shared.realtime,
-		Now:        time.Now,
-		NewID:      model.NewID,
+		Store:         deps.Store,
+		Authorizer:    authorizer,
+		Auditor:       shared.audit,
+		Mail:          shared.mail,
+		Publisher:     shared.realtime,
+		Authorization: shared.security,
+		Now:           time.Now,
+		NewID:         model.NewID,
 	})
-}
-
-// newDefaultProfilePictureJobs returns nil when jobs are disabled.
-func newDefaultProfilePictureJobs(deps Dependencies) *jobs.DefaultProfilePictureJobs {
-	if deps.Store.Job() == nil {
-		return nil
-	}
-	return jobs.NewDefaultProfilePictureJobs(jobs.DefaultProfilePictureJobsDependencies{Jobs: deps.Store.Job()})
 }
 
 func newUsers(
@@ -398,18 +437,19 @@ func newIdentity(
 	shared sharedMechanics,
 	authorizer *access.Authorizer,
 	capabilities identity.DeploymentCapabilities,
-	invitations *externalInvitationAcceptor,
-	wake *jobWake,
+	invitations identity.InvitationAcceptor,
+	wake *job.Waker,
 ) (*identity.Service, error) {
 	return identity.New(identity.Dependencies{
 		Store:                     deps.Store,
-		Sittings:                  deps.Store.ExamSitting(),
+		DesktopSetupObserver:      sitting.NewDesktopSetupObserver(deps.Store.ExamSitting(), shared.examChanges),
 		Cache:                     deps.Cache,
 		Registry:                  deps.Registry,
 		Authorizer:                authorizer,
 		Auditor:                   shared.audit,
 		Capabilities:              &capabilities,
 		Publisher:                 shared.realtime,
+		Security:                  shared.security,
 		Mail:                      shared.mail,
 		Hasher:                    shared.hasher,
 		Attempts:                  shared.attempts,
@@ -440,11 +480,11 @@ func newOnboarding(
 	deps Dependencies,
 	shared sharedMechanics,
 	authorizer *access.Authorizer,
-	identities *identity.Service,
-	academics *academic.Service,
-	administrations *administration.Service,
-	users *user.Service,
-	wake *jobWake,
+	identities onboarding.AccountOperations,
+	academics onboarding.AcademicOperations,
+	administrations onboarding.RoleBindingOperations,
+	users onboarding.UserDirectory,
+	wake *job.Waker,
 ) (*onboarding.Service, onboarding.Ports, error) {
 	return onboarding.New(onboarding.Dependencies{
 		Store:                   deps.Store,
@@ -459,44 +499,11 @@ func newOnboarding(
 		Administration:          administrations,
 		Users:                   users,
 		Publisher:               shared.realtime,
+		Authorization:           shared.security,
 		Wake:                    wake.Wake,
 		NodeID:                  deps.NodeID,
 		PublicURL:               deps.PublicURL,
 		AccountRecovery:         deps.AccountRecovery,
 		RecentAuthenticationTTL: deps.RecentAuthenticationTTL,
 	})
-}
-
-// externalInvitationAcceptor breaks the build-order cycle: identity is built
-// before onboarding, so New connects this to onboarding afterwards.
-type externalInvitationAcceptor struct {
-	accept func(
-		context.Context,
-		*model.ExternalLoginState,
-		*model.ExternalAuthenticationAssertion,
-		store.AccessDeploymentCapabilities,
-		model.RequestMetadata,
-		string,
-	) (*store.ExternalIdentityInvitationAcceptanceResult, error)
-}
-
-func (a *externalInvitationAcceptor) AcceptExternalIdentity(
-	ctx context.Context,
-	state *model.ExternalLoginState,
-	assertion *model.ExternalAuthenticationAssertion,
-	capabilities store.AccessDeploymentCapabilities,
-	metadata model.RequestMetadata,
-	sessionClientType string,
-) (*store.ExternalIdentityInvitationAcceptanceResult, error) {
-	return a.accept(ctx, state, assertion, capabilities, metadata, sessionClientType)
-}
-
-// jobWake breaks the build-order cycle: identity and onboarding need the wake
-// before the job runtime they propose jobs to exists.
-type jobWake struct{ wake func() }
-
-func (w *jobWake) Wake() {
-	if w.wake != nil {
-		w.wake()
-	}
 }

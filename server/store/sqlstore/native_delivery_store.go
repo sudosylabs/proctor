@@ -239,58 +239,8 @@ func lockNativeDeliveryAccess(ctx context.Context, tx *sqlxTxWrapper, access sto
 		return store.NewErrInvalidInput("native_delivery", "access", nil)
 	}
 
-	var attemptID string
-	if err := tx.Get(
-		ctx,
-		&attemptID,
-		`SELECT sit.id
-		FROM exam_sittings sit
-		JOIN exam_attempts a ON a.exam_sitting_id = sit.id
-		WHERE a.id = ?
-			AND a.candidate_user_id = ?
-		FOR UPDATE OF sit`,
-		a.AttemptID.String(),
-		a.CandidateUserID.String(),
-	); err != nil {
-		return translateError("native_delivery", access.StreamID, err)
-	}
-
-	if err := tx.Get(ctx, &attemptID, `SELECT id
-		FROM exam_attempts
-		WHERE id = ?
-		FOR UPDATE`, a.AttemptID.String()); err != nil {
+	if err := lockCandidateDeliveryOwner(ctx, tx, a, "native_delivery", access.StreamID); err != nil {
 		return err
-	}
-
-	var sessionID string
-	if err := tx.Get(
-		ctx,
-		&sessionID,
-		`SELECT se.id
-		FROM sessions se
-		JOIN users u ON u.id = se.user_id
-		JOIN desktop_registrations dr ON dr.id = se.desktop_registration_id
-			AND dr.user_id = u.id
-		WHERE se.id = ?
-			AND se.user_id = ?
-			AND se.desktop_registration_id = ?
-			AND se.dpop_key_thumbprint = ?
-			AND dr.key_thumbprint = ?
-			AND dr.revoked_at IS NULL
-			AND se.archived_at IS NULL
-			AND se.revoked_at IS NULL
-			AND se.expires_at > clock_timestamp()
-			AND se.idle_expires_at > clock_timestamp()
-			AND u.archived_at IS NULL
-			AND u.disabled_at IS NULL
-		FOR SHARE OF se, u, dr`,
-		a.SessionID.String(),
-		a.CandidateUserID.String(),
-		a.DesktopRegistrationID.String(),
-		a.DPoPKeyThumbprint,
-		a.DPoPKeyThumbprint,
-	); err != nil {
-		return translateError("native_delivery", access.StreamID, err)
 	}
 
 	var retired bool
@@ -584,18 +534,12 @@ func (s *SQLNativeDeliveryStore) NativeDeliveryReceipt(
 			return nil, model.ErrDeliveryExpired
 		}
 
-		var raw []byte
-		if err := tx.Get(
-			ctx,
-			&raw,
-			`SELECT receipt_canonical
+		raw, readErr := getOne[[]byte](ctx, tx, "native_receipt", access.StreamID, `SELECT receipt_canonical
 			FROM exam_native_delivery_batches
 			WHERE participation_id = ?
-				AND batch_sequence = ?`,
-			owner.ParticipationID,
-			sequence,
-		); err != nil {
-			return nil, translateError("native_receipt", access.StreamID, err)
+				AND batch_sequence = ?`, owner.ParticipationID, sequence)
+		if readErr != nil {
+			return nil, readErr
 		}
 
 		var receipt model.NativeBatchReceipt
@@ -672,7 +616,7 @@ func (s *SQLNativeDeliveryStore) DeclareNativeDeliveryGaps(
 	input *store.NativeDeliveryGapDeclaration,
 	command *store.CommandIdempotency,
 ) (*model.DeliveryGapReceipt, error) {
-	if input == nil || input.Declaration.Validate() != nil {
+	if input == nil {
 		return nil, store.NewErrInvalidInput("native_delivery", "gaps", nil)
 	}
 	raw, err := input.Declaration.Canonical()
@@ -704,7 +648,7 @@ func (s *SQLNativeDeliveryStore) SealNativeDelivery(
 	input *store.NativeDeliveryFinalDeclaration,
 	command *store.CommandIdempotency,
 ) (*model.NativeSecurityStreamStatus, error) {
-	if input == nil || input.Declaration.Validate() != nil {
+	if input == nil {
 		return nil, store.NewErrInvalidInput("native_delivery", "final", nil)
 	}
 	raw, err := input.Declaration.Canonical()
@@ -758,7 +702,9 @@ func (s *SQLNativeDeliveryStore) declareNativeDelivery(
 			return s.hydrateNativeDeclaration(ctx, tx, request, value)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value *nativeDeclarationOutcome, original string) error {
-			return completeNativeDeliveryAudit(ctx, tx, auditID, auditAt, access.StreamID, true)
+			return completeCommandAudit(ctx, tx, auditID, auditAt,
+				nativeDeliveryAudit(access.StreamID, true),
+			)
 		},
 	})
 	if err != nil {
@@ -853,7 +799,9 @@ func (s *SQLNativeDeliveryStore) executeNativeDeclaration(
 		if statusErr != nil {
 			return nil, statusErr
 		}
-		if err = completeNativeDeliveryAudit(ctx, tx, request.auditID, request.auditAt, access.StreamID, true); err != nil {
+		if err = completeCommandAudit(ctx, tx, request.auditID, request.auditAt,
+			nativeDeliveryAudit(access.StreamID, true),
+		); err != nil {
 			return nil, err
 		}
 		return &nativeDeclarationOutcome{Receipt: prior.Receipt, Status: status}, nil
@@ -888,7 +836,9 @@ func (s *SQLNativeDeliveryStore) executeNativeDeclaration(
 		return nil, err
 	}
 	if refusal != "" {
-		if err = completeNativeDeliveryAudit(ctx, tx, request.auditID, request.auditAt, access.StreamID, false); err != nil {
+		if err = completeCommandAudit(ctx, tx, request.auditID, request.auditAt,
+			nativeDeliveryAudit(access.StreamID, false),
+		); err != nil {
 			return nil, err
 		}
 		return &nativeDeclarationOutcome{Refusal: refusal}, nil
@@ -1023,7 +973,9 @@ func storeNativeDeclaration(
 			if err = latchDeliveryMetadata(ctx, tx, access.Access.AttemptID); err != nil {
 				return nil, err
 			}
-			if err = completeNativeDeliveryAudit(ctx, tx, request.auditID, request.auditAt, access.StreamID, false); err != nil {
+			if err = completeCommandAudit(ctx, tx, request.auditID, request.auditAt,
+				nativeDeliveryAudit(access.StreamID, false),
+			); err != nil {
 				return nil, err
 			}
 			return &nativeDeclarationOutcome{Capacity: capacity}, nil
@@ -1075,7 +1027,9 @@ func storeNativeDeclaration(
 	); err != nil {
 		return nil, err
 	}
-	if err = completeNativeDeliveryAudit(ctx, tx, request.auditID, request.auditAt, access.StreamID, false); err != nil {
+	if err = completeCommandAudit(ctx, tx, request.auditID, request.auditAt,
+		nativeDeliveryAudit(access.StreamID, false),
+	); err != nil {
 		return nil, err
 	}
 	return &nativeDeclarationOutcome{Receipt: record.Receipt, Status: status}, nil
@@ -1105,20 +1059,8 @@ func latchDeliveryMetadata(ctx context.Context, tx *sqlxTxWrapper, attemptID mod
 	}
 	return settleExhaustedBrowserSources(ctx, tx, attemptID, "")
 }
-func completeNativeDeliveryAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	id model.AuditEventID,
-	at time.Time,
-	streamID string,
-	replayed bool,
-) error {
-	data, err := model.EncodeAuditData(map[string]any{"stream_id": streamID, "idempotency_replayed": replayed})
-	if err != nil {
-		return err
-	}
-	_, err = completeAuditEvent(ctx, tx, id, model.AuditStatusSuccess, "", data, at)
-	return err
+func nativeDeliveryAudit(streamID string, replayed bool) commandAudit {
+	return commandAudit{result: map[string]any{"stream_id": streamID, "idempotency_replayed": replayed}}
 }
 
 // UpdateNativeDeliverySummary records the stream's unretained-delivery summary
@@ -1208,7 +1150,9 @@ func (s *SQLNativeDeliveryStore) UpdateNativeDeliverySummary(
 				owner.SummaryRaw = raw
 			}
 
-			if err := completeNativeDeliveryAudit(ctx, tx, input.AuditEventID, input.AuditAt, input.Access.StreamID, replay); err != nil {
+			if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				nativeDeliveryAudit(input.Access.StreamID, replay),
+			); err != nil {
 				return nil, err
 			}
 
@@ -1227,7 +1171,9 @@ func (s *SQLNativeDeliveryStore) UpdateNativeDeliverySummary(
 		},
 		hydrateReplay: hydrate,
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, v *model.NativeSecurityStreamStatus, original string) error {
-			return completeNativeDeliveryAudit(ctx, tx, input.AuditEventID, input.AuditAt, input.Access.StreamID, true)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				nativeDeliveryAudit(input.Access.StreamID, true),
+			)
 		},
 	})
 	if err != nil {

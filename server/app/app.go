@@ -8,42 +8,54 @@
 package app
 
 import (
+	"context"
+
 	"github.com/sudosylabs/proctor/server/app/academic"
 	"github.com/sudosylabs/proctor/server/app/administration"
 	"github.com/sudosylabs/proctor/server/app/exam"
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
+	attemptworkspace "github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/exam/correction"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/exam/resource"
 	"github.com/sudosylabs/proctor/server/app/exam/review"
 	"github.com/sudosylabs/proctor/server/app/exam/sitting"
 	"github.com/sudosylabs/proctor/server/app/exam/workspace"
 	"github.com/sudosylabs/proctor/server/app/identity"
-	"github.com/sudosylabs/proctor/server/app/mail"
-	"github.com/sudosylabs/proctor/server/app/search"
-
 	"github.com/sudosylabs/proctor/server/app/job"
+	"github.com/sudosylabs/proctor/server/app/mail"
 	"github.com/sudosylabs/proctor/server/app/onboarding"
 	"github.com/sudosylabs/proctor/server/app/people"
 	"github.com/sudosylabs/proctor/server/app/realtime"
+	"github.com/sudosylabs/proctor/server/app/search"
 	"github.com/sudosylabs/proctor/server/app/user"
 )
 
 // App is the application's public surface: one field per service, nothing
 // embedded, so every use case is a method on the service that owns it.
 type App struct {
-	Identity        *identity.Service
-	Onboarding      *onboarding.Service
-	Administration  *administration.Service
-	Academic        *academic.Service
-	ExamAuthoring   *exam.Authoring
-	ExamCopies      *exam.Copier
-	ExamPublication *exam.Publication
-	ExamRecords     *exam.Records
-	ExamExports     *exam.Exports
-	Sittings        *sitting.Service
-	Attempts        *attempt.Service
+	Identity             *identity.Service
+	Onboarding           *onboarding.Service
+	Administration       *administration.Service
+	Academic             *academic.Service
+	ExamAuthoring        *exam.Authoring
+	ExamCopies           *exam.Copier
+	ExamPublication      *exam.Publication
+	ExamRecords          *exam.Records
+	ExamExports          *exam.Exports
+	Sittings             *sitting.Service
+	Attempts             *attempt.Service
+	AttemptParticipation *participation.Service
+	AttemptIntegrity     *integrity.Service
+	AttemptDelivery      *delivery.Service
+	AttemptSubmission    *submission.Service
+	AttemptWorkspace     *attemptworkspace.Service
 	// Terminals is nil when the installation runs no execution environments.
 	Terminals *environment.Terminals
 	Previews  *environment.Previews
@@ -73,13 +85,15 @@ type App struct {
 	OnboardingPeople    *people.Resolver
 	ProgressionPeople   *people.Resolver
 	Realtime            *realtime.Service
+	ExamChanges         *examnotify.Changes
 	RealtimeAdmission   *RealtimeAdmission
 	// Jobs is nil when the graph has no job store.
 	Jobs *job.Operations
 	// Mail is nil when the graph has no job or mail store.
 	Mail *mail.Operations
 
-	jobEngine *job.Engine
+	jobEngine            *job.Engine
+	attemptEvidenceHints *realtime.ThrottledPublisher
 }
 
 // JobEngine returns the durable job runtime, or nil for test graphs built
@@ -89,4 +103,9 @@ func (a *App) JobEngine() *job.Engine {
 		return nil
 	}
 	return a.jobEngine
+}
+
+// CloseAttemptEvidenceHints stops trailing evidence hints during node shutdown.
+func (a *App) CloseAttemptEvidenceHints(ctx context.Context) error {
+	return a.attemptEvidenceHints.Close(ctx)
 }

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -39,7 +39,7 @@ func (r *turnRun) manifest() ([]store.CandidateAttemptWorkspaceItem, bool, error
 	var after model.AttemptWorkspaceEntryID
 	refreshes := 0
 	for {
-		page, err := r.service.attempts.ListCandidateExamWorkspace(r.ctx, r.inv, attempt.WorkspaceQuery{Access: r.access,
+		page, err := r.service.workspaces.ListCandidateExamWorkspace(r.ctx, r.inv, workspace.Query{Access: r.access,
 			ExpectedCursor: cursor, AfterEntryID: after, Limit: 200})
 		if err != nil {
 			return nil, false, err
@@ -78,7 +78,7 @@ func (r *turnRun) readText(item store.CandidateAttemptWorkspaceItem, limit int) 
 	if item.Kind != model.StarterWorkspaceEntryFile {
 		return "", false, errNotFound
 	}
-	opened, err := r.service.attempts.OpenCandidateExamWorkspaceFile(r.ctx, r.inv, attempt.OpenWorkspaceFileQuery{Access: r.access,
+	opened, err := r.service.workspaces.OpenCandidateExamWorkspaceFile(r.ctx, r.inv, workspace.OpenWorkspaceFileQuery{Access: r.access,
 		EntryID: item.EntryID})
 	if err != nil {
 		return "", false, err
@@ -128,7 +128,7 @@ func (r *turnRun) knownLines() map[[32]byte]struct{} {
 			}
 		}
 	}
-	starter, starterErr := r.service.attempts.CandidateStarterWorkspaceText(r.ctx, r.inv, r.access)
+	starter, starterErr := r.service.workspaces.CandidateStarterWorkspaceText(r.ctx, r.inv, r.access)
 	if starterErr == nil {
 		for _, text := range starter {
 			for _, line := range strings.Split(text, "\n") {

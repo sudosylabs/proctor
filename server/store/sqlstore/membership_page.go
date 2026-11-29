@@ -34,11 +34,6 @@ func validMembershipPageKeyset(keyset store.MembershipPageKeyset, continued bool
 // keyset and continues it past afterID. The name order joins the member's
 // user and resumes from that user's current sort name.
 func orderMembershipPage(query sq.SelectBuilder, table string, keyset store.MembershipPageKeyset, afterID string) sq.SelectBuilder {
-	direction, comparison := "ASC", ">"
-	if keyset.Descending {
-		direction, comparison = "DESC", "<"
-	}
-
 	key := table + ".start_at"
 	var after any = model.TimeUTC(keyset.AfterStartAt)
 	if keyset.Order == store.MembershipOrderName {
@@ -47,9 +42,9 @@ func orderMembershipPage(query sq.SelectBuilder, table string, keyset store.Memb
 		query = query.Join("users membership_users ON membership_users.id = " + table + ".user_id")
 	}
 
+	order := keysetOrder{first: key, second: table + ".id", descending: keyset.Descending}
 	if afterID != "" {
-		query = query.Where(sq.Expr("("+key+", "+table+".id) "+comparison+" (?, ?)", after, afterID))
+		query = query.Where(sq.Expr(order.predicate(), after, afterID))
 	}
-
-	return query.OrderBy(key+" "+direction, table+".id "+direction)
+	return query.OrderBy(order.orderColumns()...)
 }

@@ -77,9 +77,6 @@ func (s SQLProgrammeLevelStore) Create(ctx context.Context, input *store.Program
 		return nil, store.NewErrInvalidInput("programme_level", "id", input.Level.ID.String())
 	}
 	candidate := *input.Level
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("programme_level", "value", nil).Wrap(err)
-	}
 	return s.createProgrammeLevel(ctx, &candidate, &academicMutationAudit{eventID: input.AuditEventID, at: input.AuditAt})
 }
 
@@ -119,13 +116,14 @@ func (s SQLProgrammeLevelStore) createProgrammeLevel(
 
 // Get returns the unarchived programme level with id, or a not-found error.
 func (s SQLProgrammeLevelStore) Get(ctx context.Context, id model.ProgrammeLevelID) (*model.ProgrammeLevel, error) {
-	var row programmeLevelRow
+
 	query := s.programmeLevelsQuery.Where(sq.Eq{
 		"programme_levels.id":          id,
 		"programme_levels.archived_at": nil,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("programme_level", id.String(), err)
+	row, readErr := getOneBuilder[programmeLevelRow](ctx, s.GetMaster(), "programme_level", id.String(), query)
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }
@@ -133,14 +131,15 @@ func (s SQLProgrammeLevelStore) Get(ctx context.Context, id model.ProgrammeLevel
 // GetByName returns the unarchived programme level of the programme with the
 // exact name, or a not-found error.
 func (s SQLProgrammeLevelStore) GetByName(ctx context.Context, programmeID model.ProgrammeID, name string) (*model.ProgrammeLevel, error) {
-	var row programmeLevelRow
+
 	query := s.programmeLevelsQuery.Where(sq.Eq{
 		"programme_levels.programme_id": programmeID,
 		"programme_levels.name":         name,
 		"programme_levels.archived_at":  nil,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		return nil, translateError("programme_level", programmeID.String()+"/"+name, err)
+	row, readErr2 := getOneBuilder[programmeLevelRow](ctx, s.GetMaster(), "programme_level", programmeID.String()+"/"+name, query)
+	if readErr2 != nil {
+		return nil, readErr2
 	}
 	return row.model()
 }
@@ -155,9 +154,9 @@ func (s SQLProgrammeLevelStore) ListByProgramme(ctx context.Context, programmeID
 		}).
 		OrderBy("programme_levels.name", "programme_levels.id")
 
-	rows := []programmeLevelRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list programme levels by programme: %w", err)
+	rows, readErr3 := listBuilder[programmeLevelRow](ctx, s.GetMaster(), "programme_level", "", query)
+	if readErr3 != nil {
+		return nil, fmt.Errorf("list programme levels by programme: %w", readErr3)
 	}
 	levels := make([]*model.ProgrammeLevel, 0, len(rows))
 	for _, row := range rows {
@@ -181,9 +180,9 @@ func (s SQLProgrammeLevelStore) SearchByProgramme(
 	if !valid {
 		return nil, store.NewErrInvalidInput("programme_level", "list_options", options)
 	}
-	rows := []programmeLevelRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("search programme levels: %w", err)
+	rows, readErr4 := listBuilder[programmeLevelRow](ctx, s.GetMaster(), "programme_level", "", query)
+	if readErr4 != nil {
+		return nil, fmt.Errorf("search programme levels: %w", readErr4)
 	}
 	result := make([]*model.ProgrammeLevel, 0, len(rows))
 	for _, row := range rows {
@@ -274,9 +273,6 @@ func (s SQLProgrammeLevelStore) Update(ctx context.Context, input *store.Program
 		return nil, store.NewErrInvalidInput("programme_level", "update", nil)
 	}
 	candidate := *input.Level
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("programme_level", "value", nil).Wrap(err)
-	}
 	return s.updateProgrammeLevel(
 		ctx,
 		&candidate,

@@ -13,7 +13,6 @@ import (
 
 	"github.com/sudosylabs/proctor/server/internal/canonicaljson"
 	"github.com/sudosylabs/proctor/server/model"
-	"github.com/sudosylabs/proctor/server/store"
 )
 
 // retainNativeTransitions keeps each rule status change one delivery record
@@ -145,51 +144,6 @@ func retainNativeTransitions(
 	}
 
 	return invalidateDeliveryReviewInventory(ctx, tx, attempt)
-}
-
-func (s *SQLExamIntegrityReviewStore) ListNativeConditions(
-	ctx context.Context,
-	options store.NativeConditionListOptions,
-) (*store.NativeConditionPage, error) {
-	if !options.SubmissionID.IsValid() || options.Limit < 1 || options.Limit > 100 || options.AfterID != "" && !options.AfterID.IsValid() {
-		return nil, store.NewErrInvalidInput("native_condition", "list", nil)
-	}
-
-	var rows [][]byte
-	if err := s.GetMaster().Select(
-		ctx,
-		&rows,
-		`SELECT e.canonical
-		FROM native_condition_evidence e
-		JOIN exam_submissions sub ON sub.exam_attempt_id = e.exam_attempt_id
-		WHERE sub.id = ?
-			AND sub.sealed = true
-			AND sub.integrity_retired_at IS NULL
-			AND e.id > ?
-		ORDER BY e.id
-		LIMIT ?`,
-		options.SubmissionID.String(),
-		options.AfterID.String(),
-		options.Limit+1,
-	); err != nil {
-		return nil, err
-	}
-
-	page := &store.NativeConditionPage{Items: []model.NativeConditionEvidence{}, HasMore: len(rows) > options.Limit}
-	if page.HasMore {
-		rows = rows[:options.Limit]
-	}
-
-	for _, raw := range rows {
-		var value model.NativeConditionEvidence
-		if json.Unmarshal(raw, &value) != nil || value.Validate() != nil {
-			return nil, invalidPersistedState("native_condition", "value", model.ErrNativeDeliveryInvalid)
-		}
-
-		page.Items = append(page.Items, value)
-	}
-
-	return page, nil
 }
 
 func nativeConditionInventory(ctx context.Context, tx *sqlxTxWrapper, attempt model.ExamAttemptID) (model.NativeConditionInventory, error) {

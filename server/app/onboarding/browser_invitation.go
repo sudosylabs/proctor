@@ -72,7 +72,7 @@ func (s *Service) StartBrowserInvitation(
 		return nil, err
 	}
 
-	invitation, err := s.invitations.GetByClaimHash(ctx, claimHash)
+	invitation, err := s.getInvitationByClaimHash(ctx, claimHash)
 	if err != nil || invitation == nil {
 		return nil, invalidInvitationError(err)
 	}
@@ -122,6 +122,9 @@ func (s *Service) StartBrowserInvitation(
 		InvitationClaimHash: claimHash,
 		HandleHash:          model.HashToken(handle),
 		BrowserProofHash:    model.HashToken(proof),
+	}
+	if validationErr := creation.Validate(); validationErr != nil {
+		return nil, browserInvitationStoreErrors.Translate(validationErr)
 	}
 	saved, err := s.browserAuthentication.CreateInvitation(ctx, creation)
 	if err != nil || saved == nil {
@@ -250,7 +253,7 @@ func (s *Service) resolveBrowserInvitation(
 		return nil, nil, apperror.New("invitation.unavailable")
 	}
 
-	invitation, err := s.invitations.GetByClaimHash(ctx, resolution.InvitationClaimHash)
+	invitation, err := s.getInvitationByClaimHash(ctx, resolution.InvitationClaimHash)
 	if err != nil || invitation == nil || invitation.ID != resolution.InvitationID {
 		return nil, nil, browserInvitationStoreErrors.Translate(err)
 	}

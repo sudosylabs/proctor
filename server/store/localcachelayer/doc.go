@@ -5,9 +5,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-// Package localcachelayer caches a handwritten allowlist of store reads in
-// bounded process memory. PostgreSQL stays authoritative: a cache failure is
-// a miss, and security state is never cached here.
-//
-//go:generate go run ../storetest/layergen -layer localcache -source .. -output forwarding_gen.go
+// Package localcachelayer caches Academic Period reads by ID in bounded
+// process memory. A cache failure falls back to the authoritative Store.
 package localcachelayer

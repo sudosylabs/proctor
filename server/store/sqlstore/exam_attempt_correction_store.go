@@ -67,7 +67,7 @@ func hasPendingCandidateCorrectionCapability(ctx context.Context, executor sqlxE
 
 // ResolveCorrectionAcknowledgementTarget validates the acknowledgement and
 // resolves its audit scope without mutating anything.
-func (s *SQLExamAttemptStore) ResolveCorrectionAcknowledgementTarget(
+func (s *SQLExamAttemptParticipationStore) ResolveCorrectionAcknowledgementTarget(
 	ctx context.Context,
 	input store.ExamAttemptCorrectionAcknowledgement,
 ) (*store.ExamAttemptCorrectionAcknowledgementTarget, error) {
@@ -98,7 +98,7 @@ func (correctionAcknowledgementOutcome) outcomeDocument() {}
 // AcknowledgeCorrection records the candidate's acknowledgement of an exam
 // correction under command. Replays recheck the target and return the retained
 // result with Replayed set.
-func (s *SQLExamAttemptStore) AcknowledgeCorrection(
+func (s *SQLExamAttemptParticipationStore) AcknowledgeCorrection(
 	ctx context.Context,
 	input *store.ExamAttemptCorrectionAcknowledgement,
 	command *store.CommandIdempotency,
@@ -192,7 +192,7 @@ func validateCorrectionAcknowledgement(input *store.ExamAttemptCorrectionAcknowl
 	return nil
 }
 
-func (s *SQLExamAttemptStore) resolveCorrectionAcknowledgementTarget(
+func (s *SQLExamAttemptParticipationStore) resolveCorrectionAcknowledgementTarget(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptCorrectionAcknowledgement,
@@ -257,10 +257,8 @@ func (s *SQLExamAttemptStore) resolveCorrectionAcknowledgementTarget(
 	if err = tx.Get(
 		ctx,
 		&target,
-		`SELECT a.exam_id, a.exam_sitting_id, s.class_id, a.candidate_user_id
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id
-			AND s.exam_id = a.exam_id
+		`SELECT `+attemptSittingIdentityColumns+`
+		`+attemptSittingFrom+`
 		JOIN exam_revisions admission ON admission.id = a.admission_revision_id
 			AND admission.exam_id = a.exam_id
 		JOIN exam_revisions correction ON correction.id = ?
@@ -322,7 +320,7 @@ func (s *SQLExamAttemptStore) resolveCorrectionAcknowledgementTarget(
 	}, nil
 }
 
-func (s *SQLExamAttemptStore) acknowledgeCorrection(
+func (s *SQLExamAttemptParticipationStore) acknowledgeCorrection(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptCorrectionAcknowledgement,
@@ -436,33 +434,18 @@ func (s *SQLExamAttemptStore) acknowledgeCorrection(
 		AcknowledgedAt:       databaseNow,
 		MutationAuditEventID: auditEvent.ID,
 	}
-	if err = completeCorrectionAcknowledgementAudit(ctx, tx, result, auditEvent.ID, databaseNow); err != nil {
+	if err = completeCommandAudit(ctx, tx, auditEvent.ID, databaseNow,
+		commandAudit{result: map[string]any{
+			"exam_attempt_id":        result.AttemptID.String(),
+			"correction_revision_id": result.CorrectionRevisionID.String(),
+			"current_revision_id":    result.CurrentRevisionID.String(),
+			"acknowledged_at":        model.MillisFromTime(result.AcknowledgedAt),
+		}},
+	); err != nil {
 		return nil, err
 	}
 
 	return result, nil
-}
-
-func completeCorrectionAcknowledgementAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	result *store.ExamAttemptCorrectionAcknowledgementResult,
-	auditID model.AuditEventID,
-	at time.Time,
-) error {
-	data := map[string]any{
-		"exam_attempt_id":        result.AttemptID.String(),
-		"correction_revision_id": result.CorrectionRevisionID.String(),
-		"current_revision_id":    result.CurrentRevisionID.String(),
-		"acknowledged_at":        model.MillisFromTime(result.AcknowledgedAt),
-	}
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-
-	_, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", encoded, at)
-	return err
 }
 
 func validateCorrectionAcknowledgementResult(
@@ -498,8 +481,7 @@ func listCandidateLiveCorrections(
 	attemptID model.ExamAttemptID,
 	currentRevisionID model.ExamRevisionID,
 ) ([]model.CandidateLiveCorrection, []model.CandidateCapability, error) {
-	var rows []candidateLiveCorrectionRow
-	if err := executor.Select(ctx, &rows, `SELECT correction.id AS revision_id,
+	rows, err := list[candidateLiveCorrectionRow](ctx, executor, "exam_live_correction", attemptID.String(), `SELECT correction.id AS revision_id,
 			correction.number AS revision_number, correction.published_at AS effective_at,
 			correction.candidate_correction_summary, correction.candidate_correction_changed_areas,
 			correction.candidate_correction_affected_capabilities,
@@ -521,7 +503,8 @@ func listCandidateLiveCorrections(
 			AND correction.number > admission.number
 			AND correction.number <= current_revision.number
 		ORDER BY correction.number
-		LIMIT ?`, currentRevisionID.String(), attemptID.String(), model.ExamSittingMaximumLiveCorrections+1); err != nil {
+		LIMIT ?`, currentRevisionID.String(), attemptID.String(), model.ExamSittingMaximumLiveCorrections+1)
+	if err != nil {
 		return nil, nil, err
 	}
 

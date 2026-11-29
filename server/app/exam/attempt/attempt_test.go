@@ -20,6 +20,11 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access/accesstest"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/internal/nativetest"
@@ -46,25 +51,25 @@ func TestManagerAttemptOperationsAuthorizeBeforeReadingAttempts(t *testing.T) {
 			return err
 		}},
 		"reallow": {authorization: manageDenied, code: "resource.not_found", run: func(f *fixture, attemptID model.ExamAttemptID) error {
-			_, err := f.service.ReallowExamAttempt(context.Background(), f.inv, ReallowCommand{
+			_, err := f.participation.ReallowExamAttempt(context.Background(), f.inv, participation.ReallowCommand{
 				ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: attemptID, SuspensionID: model.NewAttemptSuspensionID(),
 				ExpectedAttemptRevision: 2, PrivateReason: "probe", IdempotencyKey: "probe-key"})
 			return err
 		}},
 		"end": {authorization: manageDenied, code: "resource.not_found", run: func(f *fixture, attemptID model.ExamAttemptID) error {
-			_, err := f.service.EndExamAttemptByManager(context.Background(), f.inv, ManagerEndCommand{
+			_, err := f.submission.EndExamAttemptByManager(context.Background(), f.inv, submission.ManagerEndCommand{
 				ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: attemptID,
 				ExpectedAttemptRevision: 2, PrivateReason: "probe", IdempotencyKey: "probe-key"})
 			return err
 		}},
 		"suspend": {authorization: manageDenied, code: "resource.not_found", run: func(f *fixture, attemptID model.ExamAttemptID) error {
-			_, err := f.service.SuspendExamAttempt(context.Background(), f.inv, ManualSuspensionCommand{
+			_, err := f.participation.SuspendExamAttempt(context.Background(), f.inv, participation.ManualSuspensionCommand{
 				ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: attemptID,
 				ExpectedAttemptRevision: 2, PrivateReason: "probe", IdempotencyKey: "probe-key"})
 			return err
 		}},
 		"browser_activity": {authorization: browserDenied, code: "resource.not_found", run: func(f *fixture, attemptID model.ExamAttemptID) error {
-			_, err := f.service.ListExamAttemptBrowserActivity(context.Background(), f.inv, BrowserActivityPageQuery{
+			_, err := f.integrity.ListExamAttemptBrowserActivity(context.Background(), f.inv, integrity.BrowserActivityPageQuery{
 				ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: attemptID, Limit: 10})
 			return err
 		}},
@@ -95,18 +100,14 @@ func TestManagerAttemptOperationsAuthorizeBeforeReadingAttempts(t *testing.T) {
 	}
 }
 
-func TestContentSelectorsPreserveCandidateAccessErrors(t *testing.T) {
+func TestResourceSelectorPreservesCandidateAccessErrors(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	invalidCall := invocation.New(model.Principal{}, model.RequestMetadata{})
-	candidateAccess := CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID, ContinuityCredential: model.NewCredentialToken()}
+	candidateAccess := participation.CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID, ContinuityCredential: model.NewCredentialToken()}
 	for _, open := range []func() error{
 		func() error {
 			_, err := f.service.OpenCandidateExamResource(context.Background(), invalidCall, OpenResourceQuery{Access: candidateAccess, ResourceID: model.NewExamResourceID()})
-			return err
-		},
-		func() error {
-			_, err := f.service.OpenCandidateExamWorkspaceFile(context.Background(), invalidCall, OpenWorkspaceFileQuery{Access: candidateAccess, EntryID: model.NewAttemptWorkspaceEntryID()})
 			return err
 		},
 	} {
@@ -117,9 +118,15 @@ func TestContentSelectorsPreserveCandidateAccessErrors(t *testing.T) {
 }
 
 type fixture struct {
-	t            testing.TB
-	settler      *settlerFake
-	service      *Service
+	t       testing.TB
+	settler *settlerFake
+
+	service       *Service
+	participation *participation.Service
+	integrity     *integrity.Service
+	delivery      *delivery.Service
+	submission    *submission.Service
+
 	inv          invocation.Invocation
 	userID       model.UserID
 	attemptID    model.ExamAttemptID
@@ -129,7 +136,6 @@ type fixture struct {
 	revision     *model.ExamRevision
 	order        []string
 	persistence  *attemptStoreFake
-	workspace    *attemptWorkspaceStoreFake
 	submissions  *submissionStoreFake
 	mail         *receiptMail
 	// control is the real auditor. What it records joins order as
@@ -156,7 +162,7 @@ type fixture struct {
 	desktopBuild  model.DesktopBuildTuple
 }
 
-func newFixture(t *testing.T) *fixture {
+func newFixture(t *testing.T, configure ...func(*fixture, *delivery.Dependencies)) *fixture {
 	t.Helper()
 	f := &fixture{t: t, userID: model.NewUserID(), attemptID: model.NewExamAttemptID(), connectionID: model.NewAttemptConnectionID(),
 		at: time.Date(2026, time.August, 17, 9, 0, 0, 0, time.UTC), settler: &settlerFake{}}
@@ -169,7 +175,6 @@ func newFixture(t *testing.T) *fixture {
 			ContentVersion: model.NewWorkspaceContentVersion(), MediaType: "text/x-go", SizeBytes: 4, SHA256: strings.Repeat("a", 64)},
 	}}
 	f.persistence = &attemptStoreFake{f: f, firstAdmission: true, connectionOpened: true}
-	f.workspace = &attemptWorkspaceStoreFake{f: f}
 	f.submissions = &submissionStoreFake{f: f}
 	f.mail = newReceiptMail(t, f)
 	f.managerID, f.reviewerID = model.NewUserID(), model.NewUserID()
@@ -200,21 +205,52 @@ func newFixture(t *testing.T) *fixture {
 	var configurationErr error
 	f.configuration, configurationErr = (model.AttemptConfigurationCandidate{ManifestFingerprint: f.desktopBuild.AttemptConfigurationManifestFingerprint, RegistryFingerprint: f.desktopBuild.DesktopSettingsRegistryFingerprint, UserSettingsRevision: model.NewUserSettingsRevision(), DesktopBuild: f.desktopBuild.DesktopBuildID, DesktopTarget: f.desktopBuild.TargetTuple(), Presentation: model.AttemptConfigurationPresentation{ColorTheme: "dark", ZoomPercent: 100, EditorFontSizePX: 14, EditorLineHeightPX: 22, ScreenReaderMode: "auto", AnnouncementMode: "auto", CursorStyle: "line", CursorBlinking: "blink"}, ApprovedCommands: []string{}, ApprovedKeybindings: []string{}}).Freeze(model.NewID())
 	require.NoError(t, configurationErr)
+	now := func() time.Time { return f.at }
+	sittings := &sittingFake{f: f}
+	managers := f.managers.service(t, f.control, now)
+	desktopBuilds := &desktopBuildResolverFake{f: f}
 	service, err := New(Dependencies{
-		Persistence: f.persistence, FocusLoss: f.persistence, SecurityPreflight: f.persistence, NativeDelivery: f.persistence,
-		BrowserDelivery: f.persistence, DeliveryBudget: f.persistence, Workspace: f.workspace, Submissions: f.submissions, Sittings: &sittingFake{f: f},
-		Managers: SittingManagerAuthorizer{Sittings: f.managers.service(t, f.control, func() time.Time { return f.at }),
-			Submissions: f.submissions, Audit: f.control.Auditor},
-		Auditor: f.control.Auditor, Publisher: f.publisher, Content: f.content, Mail: f.mail.preparer,
-		DesktopBuilds: &desktopBuildResolverFake{f: f},
-		Now:           func() time.Time { return f.at }, NewAttemptID: model.NewExamAttemptID, NewWorkspaceID: model.NewExamAttemptWorkspaceID,
+		Persistence: f.persistence, Sittings: sittings, Managers: managers,
+		Auditor: f.control.Auditor, Content: f.content, DesktopBuilds: desktopBuilds, Now: now,
+	})
+	require.NoError(t, err)
+	f.service = service
+
+	hints := newEvidenceHints(t, f.publisher)
+	notifications := effects.Integrity{Publisher: f.publisher, Bindings: f.publisher, Hints: hints}
+	newFlag := func() model.IntegrityFlagID {
+		if f.focusFlagID.IsValid() {
+			return f.focusFlagID
+		}
+		return model.NewIntegrityFlagID()
+	}
+	f.participation, err = participation.New(participation.Dependencies{
+		Attempts: f.persistence, Supervision: f.persistence, AttemptViews: f.persistence, Sittings: sittings, SittingAccess: managers, Auditor: f.control.Auditor,
+		Publisher: f.publisher, Security: f.publisher, Bindings: f.publisher, EvidenceHints: hints,
+		DesktopBuilds: desktopBuilds, Now: now, EnterLiveControl: f.service.EnterLiveControl,
+		CandidatePresentation: f.service.GetCandidateCorrectionPresentation,
+		NewAttempt:            model.NewExamAttemptID, NewWorkspace: model.NewExamAttemptWorkspaceID,
 		NewParticipation: model.NewAttemptParticipationID, NewConnection: model.NewAttemptConnectionID,
-		NewEvidence: model.NewIntegrityEvidenceID, NewFlag: func() model.IntegrityFlagID {
-			if f.focusFlagID.IsValid() {
-				return f.focusFlagID
-			}
-			return model.NewIntegrityFlagID()
-		}, NewSuspension: model.NewAttemptSuspensionID,
+		NewEvidence: model.NewIntegrityEvidenceID, NewFlag: newFlag, NewSuspension: model.NewAttemptSuspensionID,
+	})
+	require.NoError(t, err)
+
+	deliveryDeps := delivery.Dependencies{
+		Native: f.persistence, Browser: f.persistence, Budget: f.persistence,
+		Auditor: f.control.Auditor, Publisher: f.publisher, Effects: notifications,
+		DesktopBuilds: desktopBuilds, Now: now, EnterControl: f.service.EnterDeliveryControl,
+	}
+	for _, option := range configure {
+		option(f, &deliveryDeps)
+	}
+	f.delivery = delivery.New(deliveryDeps)
+	f.integrity = integrity.New(integrity.Dependencies{
+		Effects: notifications, AttemptViews: f.persistence, Participation: f.persistence, ScreenClips: f.persistence, Sittings: sittings, FocusLoss: f.persistence,
+		SecurityPreflight: f.persistence, BrowserDelivery: deliveryDeps.Browser, DeliveryBudget: deliveryDeps.Budget,
+		Managers:     integrity.SittingManagerAuthorizer{Sittings: managers, Submissions: f.submissions},
+		ManagerAudit: f.control.Auditor, Auditor: f.control.Auditor.MutationAudit(),
+		Content: f.content, Publisher: f.publisher, Now: now,
+		NewEvidence: model.NewIntegrityEvidenceID, NewFlag: newFlag, NewSuspension: model.NewAttemptSuspensionID,
 		NewFocusLossSignal: func() model.FocusLossSignalID {
 			if f.focusSignalID.IsValid() {
 				return f.focusSignalID
@@ -227,9 +263,21 @@ func newFixture(t *testing.T) *fixture {
 			}
 			return model.NewIntegrityDiscrepancyID()
 		},
-		NewWorkspaceEntry:   func() model.AttemptWorkspaceEntryID { return entryIDOrNew(f.workspace) },
-		NewWorkspaceObject:  model.NewAttemptWorkspaceObjectID,
-		NewWorkspaceVersion: func() model.WorkspaceContentVersion { return workspaceVersionOrNew(f.workspace) },
+		EnterLiveControl: f.service.EnterLiveControl, EnterDeliveryControl: f.service.EnterDeliveryControl,
+		ResolveDesktopBuild: func(ctx context.Context, principal model.Principal) (model.DesktopBuildTuple, int64, error) {
+			build, buildErr := desktopBuilds.ResolveAttemptDesktopBuild(ctx, principal)
+			return build.Build, build.CompatibilityPolicyRevision, buildErr
+		},
+		CandidateCapabilities: func(ctx context.Context, inv invocation.Invocation, proof participation.CandidateAccess) (store.CandidateRuntimeCapabilities, error) {
+			presentation, presentationErr := f.service.GetCandidateExamPresentation(ctx, inv, proof)
+			return presentation.RuntimeCapabilities, presentationErr
+		},
+		BrowserDeliveryFailure: f.delivery.BrowserDeliveryFailure,
+	})
+	f.submission, err = submission.New(submission.Dependencies{
+		Persistence: f.submissions, Attempts: f.persistence, Sittings: sittings, Managers: managers,
+		Auditor: f.control.Auditor, Publisher: f.publisher, Bindings: f.publisher,
+		Content: f.content, Mail: f.mail.preparer, Settler: f.settler,
 		NewSubmission: func() model.SubmissionID {
 			if f.submissionID.IsValid() {
 				return f.submissionID
@@ -242,12 +290,9 @@ func newFixture(t *testing.T) *fixture {
 			}
 			return model.NewSubmissionReceiptCode()
 		},
-		NewDomainEvent:     model.NewDomainEventID,
-		NewJob:             model.NewJobID,
-		EnvironmentSettler: f.settler,
+		NewDomainEvent: model.NewDomainEventID, NewJob: model.NewJobID,
 	})
 	require.NoError(t, err)
-	f.service = service
 	f.inv = invocation.New(model.Principal{UserID: f.userID, SessionID: model.NewSessionID(), CredentialID: model.PrincipalCredentialID(model.NewID()),
 		CredentialType: model.CredentialSessionAccess, AuthenticationMethod: "password", AuthenticationStrength: model.AuthenticationSingleFactor,
 		ClientType: model.SessionClientDesktop, DesktopRegistrationID: model.NewDesktopRegistrationID(),
@@ -258,9 +303,9 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-func validConnectCommand(f *fixture, credential, key string) ConnectCommand {
+func validConnectCommand(f *fixture, credential, key string) participation.ConnectCommand {
 	configuration := f.configuration.Clone()
-	return ConnectCommand{Security: model.ConnectSecurity{Kind: "preflight", PreflightID: "fixture-preflight", ReportDigest: model.SHA256Fingerprint([]byte("fixture-report"))}, SittingID: f.sitting.ID, ContinuityCredential: credential,
+	return participation.ConnectCommand{Security: model.ConnectSecurity{Kind: "preflight", PreflightID: "fixture-preflight", ReportDigest: model.SHA256Fingerprint([]byte("fixture-report"))}, SittingID: f.sitting.ID, ContinuityCredential: credential,
 		ConfigurationManifestFingerprint: model.CurrentAttemptConfigurationManifestFingerprint(),
 		InitialConfiguration:             &configuration.AttemptConfigurationCandidate, IdempotencyKey: key}
 }
@@ -323,8 +368,8 @@ func runtimeCapabilitiesFixture(f *fixture, currentRevisionID model.ExamRevision
 
 type desktopBuildResolverFake struct{ f *fixture }
 
-func (f *desktopBuildResolverFake) ResolveAttemptDesktopBuild(context.Context, model.Principal) (DesktopBuildResolution, error) {
-	return DesktopBuildResolution{Build: f.f.desktopBuild, CompatibilityPolicyRevision: 1}, nil
+func (f *desktopBuildResolverFake) ResolveAttemptDesktopBuild(context.Context, model.Principal) (participation.DesktopBuildResolution, error) {
+	return participation.DesktopBuildResolution{Build: f.f.desktopBuild, CompatibilityPolicyRevision: 1}, nil
 }
 
 func (f *desktopBuildResolverFake) AssessDesktopBuilds(_ context.Context, builds []model.DesktopBuildTuple) ([]bool, error) {
@@ -402,8 +447,6 @@ func decodeAuditRecord(t testing.TB, event *model.AuditEvent) auditRecord {
 type contentFake struct {
 	f               *fixture
 	starterID       model.StarterWorkspaceObjectID
-	attemptObjectID model.AttemptWorkspaceObjectID
-	attemptContent  *model.AttemptWorkspaceContent
 	openAttemptID   model.AttemptWorkspaceObjectID
 	openAttemptBody string
 	clipChunkSHA256 string
@@ -421,11 +464,6 @@ func (f *contentFake) StageScreenClipChunk(_ context.Context, _ model.ScreenClip
 	return f.clipChunkErr
 }
 
-func (f *contentFake) StageAttemptWorkspaceObject(_ context.Context, id model.AttemptWorkspaceObjectID, _ io.Reader, _ int64, _ string) (*model.AttemptWorkspaceContent, error) {
-	f.f.order = append(f.f.order, "content.stage")
-	f.attemptObjectID = id
-	return f.attemptContent, nil
-}
 func (f *contentFake) OpenAttemptWorkspaceObject(_ context.Context, id model.AttemptWorkspaceObjectID) (io.ReadCloser, error) {
 	f.openAttemptID = id
 	return io.NopCloser(strings.NewReader(f.openAttemptBody)), nil
@@ -439,6 +477,13 @@ func (f *contentFake) OpenStarterWorkspaceObject(_ context.Context, id model.Sta
 	return io.NopCloser(strings.NewReader("workspace")), nil
 }
 
+func validWorkspaceMutationAccess(f *fixture) participation.WorkspaceMutationAccess {
+	return participation.WorkspaceMutationAccess{CandidateAccess: participation.CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID,
+		ContinuityCredential: model.NewCredentialToken()}, ParticipationID: model.NewAttemptParticipationID(), Generation: 1}
+}
+
+// workspaceTargetFixture points the fake Store at a fresh Attempt Workspace of
+// the fixture's Sitting and candidate.
 func syntheticNativeAgreement(t *testing.T, build model.DesktopBuildTuple) *model.DesktopNativeAgreement {
 	t.Helper()
 	return nativetest.NativeAgreement(t, build)
@@ -452,7 +497,7 @@ func securityControlResultFixture() model.SecurityControlResult {
 	return model.SecurityControlResult{ProcessedControlSequence: 1, ProcessedControlDigest: &digest, SecurityInteractionAllowed: true, DeliveryWatermarkRejections: []model.DeliveryWatermarkRejection{}}
 }
 
-func (f *desktopBuildResolverFake) ResolveNativeDeliveryBuild(context.Context, NativeDeliveryBuildIdentity) (model.DesktopBuildTuple, error) {
+func (f *desktopBuildResolverFake) ResolveNativeDeliveryBuild(context.Context, delivery.NativeDeliveryBuildIdentity) (model.DesktopBuildTuple, error) {
 	return f.f.desktopBuild, nil
 }
 

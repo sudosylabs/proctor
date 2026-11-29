@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 )
 
@@ -45,7 +46,7 @@ func (s *Service) publishCorrected(ctx context.Context, result Result) error {
 	return errors.Join(
 		s.publisher.Publish(ctx, managerEvent),
 		s.publisher.Publish(ctx, candidateEvent),
-		realtime.PublishSittingBoardChanged(ctx, s.publisher, result.ExamID, result.SittingID),
-		realtime.PublishCandidateActivityChangedForSitting(ctx, s.publisher, s.sittings, result.SittingID),
+		examnotify.PublishSittingBoardChanged(ctx, s.publisher, result.ExamID, result.SittingID),
+		examnotify.PublishCandidateActivityChangedForSitting(ctx, s.publisher, s.sittings, result.SittingID),
 	)
 }

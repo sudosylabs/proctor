@@ -15,7 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
@@ -42,8 +42,8 @@ const liveDeltaBytes = 512
 type turnRun struct {
 	service      *Service
 	inv          invocation.Invocation
-	access       attempt.CandidateAccess
-	candidate    attempt.AssistantCandidate
+	access       participation.CandidateAccess
+	candidate    participation.AssistantCandidate
 	recipe       store.AssistantRecipe
 	conversation model.AssistantConversationID
 	key          store.AssistantRunAccess
@@ -62,7 +62,7 @@ type turnRun struct {
 	remainingOutput int64
 }
 
-func newTurnRun(s *Service, inv invocation.Invocation, access attempt.CandidateAccess, candidate attempt.AssistantCandidate,
+func newTurnRun(s *Service, inv invocation.Invocation, access participation.CandidateAccess, candidate participation.AssistantCandidate,
 	started *store.AssistantRunStart, token string) *turnRun {
 	ctx, cancel := context.WithCancelCause(s.base)
 	return &turnRun{service: s, inv: inv, access: access, candidate: candidate, recipe: started.Recipe,
@@ -72,7 +72,7 @@ func newTurnRun(s *Service, inv invocation.Invocation, access attempt.CandidateA
 		target: targetOf(candidate, started.TurnID), ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), decided: make(chan struct{}, 1)}
 }
 
-func targetOf(candidate attempt.AssistantCandidate, turn model.AssistantTurnID) realtime.AssistantTarget {
+func targetOf(candidate participation.AssistantCandidate, turn model.AssistantTurnID) realtime.AssistantTarget {
 	return realtime.AssistantTarget{ExamID: candidate.ExamID, SittingID: candidate.SittingID, AttemptID: candidate.Editor.AttemptID,
 		CandidateID: candidate.Editor.CandidateUserID, SessionID: candidate.Editor.SessionID, TurnID: turn}
 }
@@ -94,7 +94,7 @@ func (r *turnRun) abandon() {
 	r.cancel(nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, _ = r.service.transcripts.AppendTurn(ctx, &store.AssistantTurnAppend{Access: r.key, Gap: true, Turn: model.AssistantTurn{
+	_, _ = r.service.appendTurn(ctx, &store.AssistantTurnAppend{Access: r.key, Gap: true, Turn: model.AssistantTurn{
 		ConversationID: r.conversation, TurnID: r.key.TurnID, Role: "assistant", Model: r.recipe.Model, Final: true,
 		StopReason: "canceled"}})
 }
@@ -398,7 +398,7 @@ func (r *turnRun) publishDelta(text string) {
 		if r.publicationErr != nil {
 			return
 		}
-		_, appendErr := r.service.transcripts.AppendTurn(r.ctx, &store.AssistantTurnAppend{Access: r.key,
+		_, appendErr := r.service.appendTurn(r.ctx, &store.AssistantTurnAppend{Access: r.key,
 			Turn: model.AssistantTurn{ConversationID: r.conversation, TurnID: r.key.TurnID, Role: "assistant", Model: r.recipe.Model, Text: chunk}})
 		if appendErr != nil {
 			r.publicationErr = appendErr
@@ -441,7 +441,7 @@ func (r *turnRun) finish(end turnEnd) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	record, err := s.transcripts.AppendTurn(ctx, &store.AssistantTurnAppend{Access: r.key, Gap: end.failure != nil ||
+	record, err := s.appendTurn(ctx, &store.AssistantTurnAppend{Access: r.key, Gap: end.failure != nil ||
 		end.reason == "access_lost", Turn: model.AssistantTurn{ConversationID: r.conversation, TurnID: r.key.TurnID,
 		Role: "assistant", Model: r.recipe.Model, Final: true, StopReason: end.reason}})
 	if err != nil {
@@ -453,6 +453,13 @@ func (r *turnRun) finish(end turnEnd) {
 		s.publish(ctx, "assistant_unavailable", event, eventErr)
 	}
 	s.publishEnded(ctx, r.target, end.reason, record.Turn.Usage)
+}
+
+func (s *Service) appendTurn(ctx context.Context, input *store.AssistantTurnAppend) (*model.AssistantRecord, error) {
+	if err := input.Validate(); err != nil {
+		return nil, err
+	}
+	return s.transcripts.AppendTurn(ctx, input)
 }
 
 func (s *Service) publishEnded(ctx context.Context, target realtime.AssistantTarget, reason string, usage model.AssistantUsage) {

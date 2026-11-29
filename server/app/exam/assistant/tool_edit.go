@@ -19,7 +19,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -48,7 +48,7 @@ func parseEdit(arguments json.RawMessage) (editInput, string, bool) {
 }
 
 type preparedEdit struct {
-	mutation attempt.WorkspaceBatchMutation
+	mutation workspace.BatchMutation
 	content  string
 	oldFile  *store.CandidateAttemptWorkspaceItem
 }
@@ -58,27 +58,14 @@ func (r *turnRun) prepareEdit(arguments json.RawMessage) (*preparedEdit, error) 
 	if !ok {
 		return nil, errors.New("the path must be a workspace path and the content valid text")
 	}
-	items, cut, err := r.manifest()
+	digest := sha256.Sum256([]byte(input.Content))
+	mutation, existing, err := r.service.workspaces.PrepareCandidateWorkspaceFile(r.ctx, r.inv, r.access, path, model.AttemptWorkspaceContent{
+		MediaType: "text/plain", SHA256: hex.EncodeToString(digest[:]), SizeBytes: int64(len(input.Content)),
+	})
 	if err != nil {
 		return nil, err
 	}
-	existing, found := findFile(items, path)
-	if !found && cut {
-		return nil, errors.New("the workspace listing is incomplete")
-	}
-	digest := sha256.Sum256([]byte(input.Content))
-	plan := &preparedEdit{content: input.Content,
-		mutation: attempt.WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationCreateFile, DestinationPath: path,
-			MediaType: "text/plain", SHA256: hex.EncodeToString(digest[:]), Size: int64(len(input.Content))}}
-	if found {
-		if existing.Kind != model.StarterWorkspaceEntryFile {
-			return nil, errors.New("that path is a directory")
-		}
-		plan.oldFile = &existing
-		plan.mutation = attempt.WorkspaceBatchMutation{Operation: model.AttemptWorkspaceMutationReplaceFile, EntryID: existing.EntryID,
-			ExpectedPath: path, ExpectedContentVersion: existing.ContentVersion, MediaType: existing.MediaType, SHA256: plan.mutation.SHA256, Size: plan.mutation.Size}
-	}
-	return plan, nil
+	return &preparedEdit{content: input.Content, mutation: mutation, oldFile: existing}, nil
 }
 
 // proposeEdit writes nothing. Its complete replacement diff and fingerprints
@@ -176,9 +163,9 @@ func (r *turnRun) applyEdit(call model.AssistantCallID, plan *preparedEdit) tool
 	if plan == nil {
 		return toolError("The edit could not be prepared.")
 	}
-	result, err := r.service.attempts.ApplyAssistantWorkspaceBatch(r.ctx, invocation.Task(assistantTask), attempt.AssistantWorkspaceBatchCommand{
-		Candidate: r.candidate, ConversationID: r.conversation, TurnID: r.key.TurnID, CallID: call,
-		Mutations: []attempt.WorkspaceBatchMutation{plan.mutation}, Content: &singleContent{body: plan.content}, IdempotencyKey: "assistant-" + call.String(),
+	result, err := r.service.workspaces.ApplyAssistantWorkspaceBatch(r.ctx, invocation.Task(assistantTask), workspace.AssistantWorkspaceBatchCommand{
+		Editor: r.candidate.Editor, ConversationID: r.conversation, TurnID: r.key.TurnID, CallID: call,
+		Mutations: []workspace.BatchMutation{plan.mutation}, Content: &singleContent{body: plan.content}, IdempotencyKey: "assistant-" + call.String(),
 	})
 	if err != nil {
 		return toolError("The edit was refused: the file changed, or the workspace cannot take it now.")

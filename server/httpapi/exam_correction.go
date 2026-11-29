@@ -83,7 +83,7 @@ type examSittingCorrectionResponse struct {
 func (b *applyExamSittingCorrectionRequest) UnmarshalJSON(encoded []byte) error {
 	type wire applyExamSittingCorrectionRequest
 	var decoded wire
-	if err := decodeDuplicateFreeExamCorrectionObject(encoded, &decoded); err != nil {
+	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
 		return err
 	}
 
@@ -122,29 +122,10 @@ func (b *applyExamSittingCorrectionRequest) UnmarshalJSON(encoded []byte) error 
 func (i *examSittingCorrectionResourceRequest) UnmarshalJSON(encoded []byte) error {
 	type wire examSittingCorrectionResourceRequest
 	var decoded wire
-	if err := decodeDuplicateFreeExamCorrectionObject(encoded, &decoded); err != nil {
+	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
 		return err
 	}
 	*i = examSittingCorrectionResourceRequest(decoded)
-	return nil
-}
-
-func decodeDuplicateFreeExamCorrectionObject(encoded []byte, target any) error {
-	if !utf8.Valid(encoded) {
-		return errors.New("Exam Sitting correction must be valid UTF-8")
-	}
-	if err := rejectDuplicateTopLevelJSONMembers(encoded); err != nil {
-		return err
-	}
-	decoder := json.NewDecoder(bytes.NewReader(encoded))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
-		return err
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); err == nil {
-		return errors.New("Exam Sitting correction contains trailing JSON")
-	}
 	return nil
 }
 

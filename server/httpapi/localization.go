@@ -58,6 +58,7 @@ func resourceLocalizationDefinitions() []localization.Definition {
 	}
 	definitions = append(definitions, accessPolicyLocalizationDefinitions()...)
 	definitions = append(definitions, integrityFlagSummaryLocalizationDefinitions()...)
+	definitions = append(definitions, previewSocketLocalizationDefinition())
 	return append(definitions, auditSummaryLocalizationDefinitions()...)
 }
 

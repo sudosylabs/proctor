@@ -69,7 +69,7 @@ func (a onboardingImportJobs) Parse(ctx context.Context, id model.OnboardingImpo
 }
 
 func (a onboardingImportJobs) Get(ctx context.Context, id model.OnboardingImportID) (*store.OnboardingImport, error) {
-	return a.service.imports.GetOnboardingImport(ctx, id)
+	return a.service.getStoredOnboardingImport(ctx, id)
 }
 
 func (a onboardingImportJobs) Execute(

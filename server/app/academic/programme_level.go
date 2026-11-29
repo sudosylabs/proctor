@@ -167,7 +167,8 @@ func (s *Service) CreateProgrammeLevel(
 		Description: command.Description,
 	}
 	candidate.PrepareCreate(levelID, s.now())
-	if err := candidate.Validate(); err != nil {
+	input := &store.ProgrammeLevelCreation{Level: candidate}
+	if err := input.Validate(); err != nil {
 		return nil, apperror.DomainInvalid("programme_level.invalid", err)
 	}
 
@@ -185,11 +186,8 @@ func (s *Service) CreateProgrammeLevel(
 			At:         s.now(),
 		},
 		func(ctx context.Context, reference access.MutationReference) (*model.ProgrammeLevel, error) {
-			return s.programmeLevels.Create(ctx, &store.ProgrammeLevelCreation{
-				Level:        candidate,
-				AuditEventID: reference.ID,
-				AuditAt:      reference.MutationAt,
-			})
+			input.AuditEventID, input.AuditAt = reference.ID, reference.MutationAt
+			return s.programmeLevels.Create(ctx, input)
 		},
 		programmeLevelStoreErrors.Translate,
 	)
@@ -223,7 +221,8 @@ func (s *Service) UpdateProgrammeLevel(
 	}
 
 	candidate.PrepareUpdate(s.now())
-	if err := candidate.Validate(); err != nil {
+	input := &store.ProgrammeLevelUpdate{Level: &candidate}
+	if err := input.Validate(); err != nil {
 		return nil, apperror.DomainInvalid("programme_level.invalid", err)
 	}
 
@@ -242,11 +241,8 @@ func (s *Service) UpdateProgrammeLevel(
 			At:         s.now(),
 		},
 		func(ctx context.Context, reference access.MutationReference) (*model.ProgrammeLevel, error) {
-			return s.programmeLevels.Update(ctx, &store.ProgrammeLevelUpdate{
-				Level:        &candidate,
-				AuditEventID: reference.ID,
-				AuditAt:      reference.MutationAt,
-			})
+			input.AuditEventID, input.AuditAt = reference.ID, reference.MutationAt
+			return s.programmeLevels.Update(ctx, input)
 		},
 		programmeLevelStoreErrors.Translate,
 	)

@@ -103,7 +103,10 @@ func (a *Authoring) CreateExam(ctx context.Context, inv invocation.Invocation, c
 	}
 
 	creation := &store.ExamAuthoringCreation{Exam: exam, Draft: draft, Manager: manager, AuditEventID: auditID, AuditAt: at}
-	result, err := a.exams.Create(ctx, creation, commandIdempotency)
+	var result *store.ExamAuthoringCommandResult
+	if err = creation.Validate(); err == nil {
+		result, err = a.exams.Create(ctx, creation, commandIdempotency)
+	}
 	if err != nil {
 		mapped := examStoreErrors.Translate(err)
 		if auditErr := a.auditor.Fail(ctx, auditID, apperror.CodeOf(mapped, "exam.unavailable")); auditErr != nil {

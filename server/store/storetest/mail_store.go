@@ -262,8 +262,6 @@ func testMailDeliveryCount(t *testing.T, ctx context.Context, ss store.Store, at
 	require.NoError(t, err)
 	require.Equal(t, 1, capped, "several deliveries stop at the bound")
 	var invalid *store.ErrInvalidInput
-	_, err = ss.Mail().CountDeliveries(ctx, store.MailDeliveryListOptions{States: []model.MailDeliveryState{"secret-state"}}, 10)
-	require.ErrorAs(t, err, &invalid, "an unknown state")
 	_, err = ss.Mail().CountDeliveries(ctx, store.MailDeliveryListOptions{}, 0)
 	require.ErrorAs(t, err, &invalid, "a zero bound")
 }
@@ -292,8 +290,9 @@ func testMailOperatorStore(t *testing.T, ctx context.Context, ss store.Store, us
 	require.NoError(t, err)
 	require.Len(t, next, 1)
 	require.Equal(t, first.ID, next[0].ID)
-	_, err = ss.Mail().ListDeliveries(ctx, store.MailDeliveryListOptions{States: []model.MailDeliveryState{"secret-state"}, Limit: 10})
-	require.Error(t, err, "ListDeliveries accepted an unknown state")
+	var invalid *store.ErrInvalidInput
+	require.ErrorAs(t, (store.MailDeliveryListOptions{States: []model.MailDeliveryState{"secret-state"}}).Validate(), &invalid)
+	require.ErrorAs(t, (store.MailDeliveryListOptions{TemplateKeys: []model.MailTemplateKey{"unknown-template"}}).Validate(), &invalid)
 
 	cancelAudit := saveMailMutationAudit(t, ctx, ss, institution, second, "cancel")
 	canceled, err := ss.Mail().CancelDelivery(ctx, &store.MailDeliveryMutation{ID: second.ID, ExpectedRevision: second.Revision, AuditEventID: cancelAudit.ID, AuditAt: model.NowUTC()})

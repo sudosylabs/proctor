@@ -87,7 +87,7 @@ func accessPolicyFixture(t *testing.T) accessPolicyWorld {
 	service, err := New(Dependencies{
 		Store: &catalogFake{accessPolicies: persistence, institutions: &institutionStoreFake{institution: institution},
 			retentionPolicies: &retentionPolicyStoreFake{}, retention: &retentionLifecycleFake{}},
-		Authorizer: access.Authorizer, Capabilities: deploymentCapabilities(providers, true), Auditor: access.Auditor, Publisher: publisher,
+		Authorizer: access.Authorizer, Capabilities: deploymentCapabilities(providers, true), Auditor: access.Auditor, Security: publisher, Publisher: publisher,
 		CanonicalOrigin: "https://proctor.example.edu", SupportAddress: " Help@Example.edu ", PasswordMinimumLength: 12,
 		RecentAuthenticationTTL: time.Minute, Now: func() time.Time { return at.Add(time.Minute) },
 	})

@@ -168,8 +168,8 @@ func (s SQLAuditStore) listAuditRoleNames(ctx context.Context, ids []string, inc
 }
 
 func (s SQLAuditStore) selectAuditNames(ctx context.Context, query sq.SelectBuilder, entity string, keep func(auditNameRow) error) error {
-	rows := []auditNameRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
+	rows, err := listBuilder[auditNameRow](ctx, s.GetMaster(), "audit_event", "", query)
+	if err != nil {
 		return fmt.Errorf("list audit %s names: %w", entity, err)
 	}
 	for _, row := range rows {

@@ -17,7 +17,6 @@ import (
 	"github.com/sudosylabs/proctor/server/app/access/accesstest"
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/invocation"
-	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -34,7 +33,7 @@ func authenticationMethodTestService(
 	capabilities *DeploymentCapabilities,
 	hasher *PasswordHasher,
 	audit *accesstest.Fixture,
-	effects realtime.Publisher,
+	effects testIdentityEffects,
 	now time.Time,
 ) *Service {
 	t.Helper()
@@ -42,7 +41,7 @@ func authenticationMethodTestService(
 	return &Service{
 		users: &accountTokenUserStoreFake{byID: user}, mail: composer, passwords: passwords,
 		externalIdentities: identities, externalProviders: externalProviderSourceSet{}, capabilities: capabilities,
-		hasher: hasher, auditor: audit.Auditor.MutationAudit(), publisher: effects,
+		hasher: hasher, auditor: audit.Auditor.MutationAudit(), security: effects, publisher: effects,
 		recentAuthenticationTTL: 15 * time.Minute, now: func() time.Time { return now },
 	}
 }

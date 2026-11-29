@@ -249,22 +249,14 @@ func personalAccessTokenAllows(
 		return true
 	}
 
-	switch resource.Type {
-	case model.ResourceAcademicUnit,
-		model.ResourceProgramme,
-		model.ResourceProgrammeLevel,
-		model.ResourceAcademicPeriod,
-		model.ResourceClass,
-		model.ResourceExam:
-		if resource.Type == model.ResourceAcademicPeriod && resolved.academicPeriodInstitutionOwned {
-			return action == model.ActionAcademicPeriodView
-		}
-
-		_, applies := resolved.academicUnitID[principal.AcademicUnitID]
-		return applies
-	default:
+	if !resourceResolvers[resource.Type].unitToken {
 		return false
 	}
+	if resource.Type == model.ResourceAcademicPeriod && resolved.academicPeriodInstitutionOwned {
+		return action == model.ActionAcademicPeriodView
+	}
+	_, applies := resolved.academicUnitID[principal.AcademicUnitID]
+	return applies
 }
 
 // Authorize fails closed: an action is allowed only after the decision has
@@ -579,31 +571,6 @@ func (s *Authorizer) authorizeUserRead(
 // not found.
 func DeniedError() error {
 	return apperror.New("authorization.denied")
-}
-
-func authorizationAuditScope(
-	resource model.Resource,
-	resolved resolvedAuthorizationResource,
-) (model.RoleScopeType, string) {
-	switch resource.Type {
-	case model.ResourceInstitution:
-		return model.RoleScopeInstitution, resolved.institutionID.String()
-	case model.ResourceAcademicUnit:
-		return model.RoleScopeAcademicUnit, resource.ID
-	case model.ResourceAcademicPeriod:
-		if resolved.targetAcademicUnitID == "" {
-			return model.RoleScopeInstitution, resolved.institutionID.String()
-		}
-		return model.RoleScopeAcademicUnit, resolved.targetAcademicUnitID.String()
-	case model.ResourceProgramme, model.ResourceProgrammeLevel, model.ResourceExam, model.ResourceExamSitting, model.ResourceSubmission:
-		return model.RoleScopeAcademicUnit, resolved.targetAcademicUnitID.String()
-	case model.ResourceClass:
-		return model.RoleScopeClass, resource.ID
-	case model.ResourceUser:
-		return model.RoleScopeInstitution, resolved.institutionID.String()
-	default:
-		return "", ""
-	}
 }
 
 func roleBindingApplies(

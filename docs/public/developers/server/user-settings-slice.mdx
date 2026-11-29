@@ -99,7 +99,7 @@ There is no User ID from the caller. The application works out the owner from
 the immutable Session principal. That is a deliberate self-service policy, not
 a shortcut taken by HTTP.
 
-Follow `ReplaceOwn` in order:
+Follow `user.Service.ReplaceOwnUserSettings` in order:
 
 1. Require a valid interactive Session principal.
 2. Require the idempotency key and a supported format.
@@ -111,7 +111,7 @@ Follow `ReplaceOwn` in order:
 6. Prepare idempotency, by meaning, for `user_settings.replace`.
 7. Prepare a safe audit event, but only when the expected revision matches and
    the content really changes.
-8. Call the named Store replacement.
+8. Validate the typed replacement and call the named Store operation.
 9. Map typed Store conflicts to stable application errors.
 10. Publish one refetch event, and only for a new committed change.
 
@@ -122,7 +122,7 @@ Run the focused application tests:
 
 ~~~sh
 cd server
-go test ./app -run '^TestUserSettings' -count=1
+go test ./app/user -run '^TestUserSettings' -count=1
 ~~~
 
 Read the test names as a checklist of the policy. They cover reading the exact
@@ -191,6 +191,8 @@ real locking, concurrent writers and outcomes at persistence time are proved.
 
 Read [server/httpapi/user_settings.go](https://github.com/sudosylabs/Proctor/blob/main/server/httpapi/user_settings.go).
 
+HTTP assembly passes `application.Users` to `userSettingsResource`. Its
+handler holds `*user.Service` and calls `ReplaceOwnUserSettings` directly.
 The resource has separate request and response DTOs. The replacement route:
 
 - is a `PUT` on the single literal self path
@@ -201,10 +203,11 @@ The resource has separate request and response DTOs. The replacement route:
 - declares its full allowlist of public errors
 - returns `Cache-Control: private, no-store`
 
-The handler strictly decodes one JSON value, parses the opaque revision, maps
-it to the application command, and maps the safe result back. It doesn't parse
-JSONC itself, read the Store, authorize another User, write audit or publish
-realtime.
+The route decoder reads one JSON value and rejects unknown fields and
+duplicate member names, including nested names. The handler parses the
+opaque revision and maps the input to the application command. The service
+owns the JSONC checks, self-service policy, Store call, audit and realtime
+hint.
 
 Run the transport and agreement tests:
 

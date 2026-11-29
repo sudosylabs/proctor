@@ -104,7 +104,7 @@ func (s SQLBrowserAuthenticationStore) CreateDesktopAuthorization(
 			return nil, fmt.Errorf("read browser authentication creation time: %w", err)
 		}
 
-		candidate := desktopAuthorizationCreationTransaction(input, now)
+		candidate := input.TransactionAt(now)
 		if err := candidate.Validate(); err != nil {
 			return nil, store.NewErrInvalidInput("browser_authentication_transaction", "value", err)
 		}
@@ -157,15 +157,14 @@ func (s SQLBrowserAuthenticationStore) GetDesktopAuthorizationContext(
 		return nil, store.NewErrInvalidInput("browser_authentication_transaction", "binding", nil)
 	}
 
-	var row struct {
+	row, readErr := getOne[struct {
 		ID         string         `db:"id"`
 		State      string         `db:"state"`
 		UserID     sql.NullString `db:"user_id"`
 		DeviceName string         `db:"device_name"`
 		CreatedAt  time.Time      `db:"created_at"`
 		ExpiresAt  time.Time      `db:"expires_at"`
-	}
-	if err := s.GetMaster().Get(ctx, &row, `SELECT id,
+	}](ctx, s.GetMaster(), "browser_authentication_transaction", "binding", `SELECT id,
         CASE WHEN state = 'bound' AND EXISTS (
             SELECT 1 FROM external_second_factor_states AS pause
             WHERE pause.browser_authentication_transaction_id = browser_authentication_transactions.id
@@ -178,8 +177,9 @@ func (s SQLBrowserAuthenticationStore) GetDesktopAuthorizationContext(
 			AND state IN ('bound', 'authenticated')
 			AND browser_proof_hash = ?
 			AND created_at <= clock_timestamp()
-			AND expires_at > clock_timestamp()`, bindingHash); err != nil {
-		return nil, translateError("browser_authentication_transaction", "binding", err)
+			AND expires_at > clock_timestamp()`, bindingHash)
+	if readErr != nil {
+		return nil, readErr
 	}
 
 	id, err := model.ParseBrowserAuthenticationTransactionID(row.ID)
@@ -529,42 +529,7 @@ func validateDesktopAuthorizationCreation(input *store.DesktopAuthorizationCreat
 		return store.NewErrInvalidInput("browser_authentication_transaction", "value", nil)
 	}
 
-	// Reuse aggregate validation for the exact authentication-path vocabulary.
-	if desktopAuthorizationCreationTransaction(input, time.Unix(1, 0)).Validate() != nil {
-		return store.NewErrInvalidInput("browser_authentication_transaction", "value", nil)
-	}
-
 	return nil
-}
-
-func desktopAuthorizationCreationTransaction(
-	input *store.DesktopAuthorizationCreation,
-	now time.Time,
-) *model.BrowserAuthenticationTransaction {
-	now = model.TimeUTC(now)
-	candidate := &model.BrowserAuthenticationTransaction{
-		Purpose:                 model.BrowserAuthenticationPurposeDesktopAuthorization,
-		InstitutionID:           input.InstitutionID,
-		Issuer:                  input.Issuer,
-		HandleHash:              input.HandleHash,
-		BrowserProofHash:        input.BrowserProofHash,
-		StateHash:               input.StateHash,
-		CallbackURL:             input.CallbackURL,
-		CodeChallenge:           input.CodeChallenge,
-		ClientType:              model.SessionClientDesktop,
-		DeviceID:                input.DeviceID,
-		DeviceName:              input.DeviceName,
-		ProposedPublicJWK:       input.ProposedPublicJWK,
-		ProposedKeyThumbprint:   input.ProposedKeyThumbprint,
-		DesktopRelease:          input.DesktopRelease,
-		DesktopBuildID:          input.DesktopBuildID,
-		DesktopPlatform:         input.DesktopPlatform,
-		DesktopArchitecture:     input.DesktopArchitecture,
-		DesktopRealtimeProtocol: input.DesktopRealtimeProtocol,
-		ExpiresAt:               now.Add(input.Lifetime),
-	}
-	candidate.PrepareCreate(input.ID, now)
-	return candidate
 }
 
 // CreateInvitation is the named aggregate for hosted invitation handoff. It
@@ -725,15 +690,7 @@ func validateBrowserInvitationTransactionCreation(input *store.BrowserInvitation
 		return store.NewErrInvalidInput("browser_authentication_transaction", "invitation", nil)
 	}
 
-	switch input.InvitationPurpose {
-	case model.InvitationPurposeStudentClass,
-		model.InvitationPurposeTeacherAcademicUnit,
-		model.InvitationPurposeAcademicUnitRole,
-		model.InvitationPurposeInstitutionRole:
-		return nil
-	default:
-		return store.NewErrInvalidInput("browser_authentication_transaction", "invitation_purpose", nil)
-	}
+	return input.Validate()
 }
 
 func (s SQLBrowserAuthenticationStore) ResolveInvitation(
@@ -744,12 +701,11 @@ func (s SQLBrowserAuthenticationStore) ResolveInvitation(
 		return nil, store.NewErrInvalidInput("browser_authentication_transaction", "invitation_proof", nil)
 	}
 
-	var row struct {
+	row, readErr := getOne[struct {
 		ID                  string `db:"id"`
 		InvitationID        string `db:"invitation_id"`
 		InvitationClaimHash string `db:"invitation_claim_hash"`
-	}
-	if err := s.GetMaster().Get(ctx, &row, `SELECT id, invitation_id, invitation_claim_hash
+	}](ctx, s.GetMaster(), "browser_authentication_transaction", "invitation", `SELECT id, invitation_id, invitation_claim_hash
 		FROM browser_authentication_transactions
 		CROSS JOIN (SELECT clock_timestamp() AS at) AS observed
 		WHERE purpose = 'invitation_acceptance'
@@ -759,8 +715,9 @@ func (s SQLBrowserAuthenticationStore) ResolveInvitation(
 			AND created_at <= observed.at
 			AND expires_at > observed.at
 			AND invitation_id IS NOT NULL
-			AND invitation_claim_hash IS NOT NULL`, handleHash, proofHash); err != nil {
-		return nil, translateError("browser_authentication_transaction", "invitation", err)
+			AND invitation_claim_hash IS NOT NULL`, handleHash, proofHash)
+	if readErr != nil {
+		return nil, readErr
 	}
 
 	id, err := model.ParseBrowserAuthenticationTransactionID(row.ID)
@@ -1059,13 +1016,10 @@ func (s SQLBrowserAuthenticationStore) ResolveDesktopAuthorizationExchange(ctx c
 		return nil, store.NewErrInvalidInput("browser_authentication_transaction", "exchange_proof", nil)
 	}
 
-	var row struct {
+	row, err := getOne[struct {
 		ID     string `db:"id"`
 		UserID string `db:"user_id"`
-	}
-	err := s.GetMaster().Get(
-		ctx,
-		&row,
+	}](ctx, s.GetMaster(), "browser_authentication_transaction", "desktop_exchange",
 		`SELECT id, user_id
 		FROM browser_authentication_transactions
 		WHERE code_hash = ?
@@ -1094,7 +1048,7 @@ func (s SQLBrowserAuthenticationStore) ResolveDesktopAuthorizationExchange(ctx c
 		input.DesktopRealtimeProtocol,
 	)
 	if err != nil {
-		return nil, translateError("browser_authentication_transaction", "desktop_exchange", err)
+		return nil, err
 	}
 
 	id, err := model.ParseBrowserAuthenticationTransactionID(row.ID)

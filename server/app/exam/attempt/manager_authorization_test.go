@@ -17,6 +17,8 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access/accesstest"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 	"github.com/sudosylabs/proctor/server/app/exam/sitting"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/mail"
@@ -206,7 +208,7 @@ func TestExamAttemptSubmissionAuthorizationResolvesCanonicalExamBeforeCurrentMan
 		SubmissionID: submissionID, ExamID: managers.exam.ID, SittingID: managers.sitting.ID,
 		AttemptID: model.NewExamAttemptID(), CandidateUserID: model.NewUserID(), AcademicUnitID: managers.exam.AcademicUnitID,
 	}
-	adapter := SittingManagerAuthorizer{Sittings: managers.service, Audit: managers.control.Auditor, Submissions: submissions}
+	adapter := submission.ViewAuthorizer{Sittings: managers.service, Audit: managers.control.Auditor, Submissions: submissions}
 	call := managers.call(managers.managerID, "submission-view")
 	// The caller names only the Submission; the Sitting area decides against
 	// the Exam the canonical projection names, which it reads the manager
@@ -229,7 +231,7 @@ func TestExamAttemptSubmissionAuthorizationAuditsSelfDenialFailClosed(t *testing
 		t.Parallel()
 		submissions := &submissionAuthorizationStoreFake{authorization: authorization}
 		managers := newStandaloneManagers(t, submissions)
-		adapter := SittingManagerAuthorizer{Sittings: managers.service, Submissions: submissions, Audit: managers.control.Auditor}
+		adapter := submission.ViewAuthorizer{Sittings: managers.service, Submissions: submissions, Audit: managers.control.Auditor}
 		err := adapter.AuthorizeSubmissionView(context.Background(), invocation.New(principal, metadata), submissionID)
 		var fault *apperror.Error
 		require.ErrorAs(t, err, &fault, "AuthorizeSubmissionView() error")
@@ -250,7 +252,7 @@ func TestExamAttemptSubmissionAuthorizationAuditsSelfDenialFailClosed(t *testing
 		submissions := &submissionAuthorizationStoreFake{authorization: authorization}
 		managers := newStandaloneManagers(t, submissions)
 		managers.control.Audits.FailDecisions(auditErr)
-		adapter := SittingManagerAuthorizer{Sittings: managers.service, Submissions: submissions, Audit: managers.control.Auditor}
+		adapter := submission.ViewAuthorizer{Sittings: managers.service, Submissions: submissions, Audit: managers.control.Auditor}
 		require.ErrorIs(t, adapter.AuthorizeSubmissionView(context.Background(), invocation.New(principal, metadata), submissionID), auditErr, "AuthorizeSubmissionView() error")
 	})
 	t.Run("projection of another Submission is refused before self-denial", func(t *testing.T) {
@@ -259,7 +261,7 @@ func TestExamAttemptSubmissionAuthorizationAuditsSelfDenialFailClosed(t *testing
 		other.SubmissionID = model.NewSubmissionID()
 		submissions := &submissionAuthorizationStoreFake{authorization: &other}
 		managers := newStandaloneManagers(t, submissions)
-		adapter := SittingManagerAuthorizer{Sittings: managers.service, Submissions: submissions, Audit: managers.control.Auditor}
+		adapter := submission.ViewAuthorizer{Sittings: managers.service, Submissions: submissions, Audit: managers.control.Auditor}
 		err := adapter.AuthorizeSubmissionView(context.Background(), invocation.New(principal, metadata), submissionID)
 		var fault *apperror.Error
 		require.ErrorAs(t, err, &fault, "AuthorizeSubmissionView() error")
@@ -300,7 +302,7 @@ func TestScreenClipsAreForTheSittingsManagersAndTheSubmissionsReviewers(t *testi
 	submission := &store.ExamSubmissionAuthorization{SubmissionID: model.NewSubmissionID(), ExamID: managers.exam.ID,
 		SittingID: sittingID, AttemptID: attemptID, CandidateUserID: model.NewUserID(), AcademicUnitID: unitID}
 	submissions.authorization = submission
-	adapter := SittingManagerAuthorizer{Sittings: managers.service, Submissions: submissions}
+	adapter := integrity.SittingManagerAuthorizer{Sittings: managers.service, Submissions: submissions}
 
 	viewer, err := adapter.AuthorizeScreenClipView(context.Background(), managers.call(managers.managerID, "clip-view"), sittingID, attemptID)
 	require.NoError(t, err)

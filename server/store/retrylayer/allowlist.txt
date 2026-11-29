@@ -22,7 +22,7 @@ AcademicUnitStore.Get                                      always
 AcademicUnitStore.ListChildren                             always
 AcademicUnitStore.ListAncestors                            always
 AcademicUnitStore.Search                                   always
-AcademicUnitStore.CreateIdempotently                       command
+AcademicUnitStore.Create                                    command
 
 ProgrammeStore.Get                                         always
 ProgrammeStore.GetByName                                   always
@@ -37,13 +37,13 @@ ProgrammeLevelStore.SearchByProgramme                      always
 AcademicPeriodStore.Get                                    always
 AcademicPeriodStore.GetByOwnerName                         always
 AcademicPeriodStore.ListVisible                            always
-AcademicPeriodStore.CreateIdempotently                     command
+AcademicPeriodStore.Create                                  command
 
-InvitationStore.IssueStudentClassIdempotently              command
-InvitationStore.IssueTeacherAcademicUnitIdempotently       command
-InvitationStore.IssueScopedRoleIdempotently                command
-InvitationStore.ResendIdempotently                         command
-InvitationStore.RevokeIdempotently                         command
+InvitationStore.IssueStudentClass                           command
+InvitationStore.IssueTeacherAcademicUnit                    command
+InvitationStore.IssueScopedRole                             command
+InvitationStore.Resend                                      command
+InvitationStore.Revoke                                      command
 # Only reads the outcome recorded for the command.
 InvitationStore.FindCommandOutcome                         always
 # The two replays return a retained outcome and never run the mutation.
@@ -89,23 +89,23 @@ ExamSittingStore.Resume                                    command
 ExamSittingStore.Extend                                    command
 ExamSittingStore.EarlyClose                                command
 
-ExamAttemptStore.Connect                                   command
+ExamAttemptParticipationStore.Connect                                   command
 # Repeating the current renewal sequence returns the existing lease.
-ExamAttemptStore.RenewParticipation                        always
-ExamAttemptStore.ResolveParticipationExpiry                always
-ExamAttemptStore.ListExpiredParticipations                 always
-ExamAttemptStore.SuspendAttempt                            command
-ExamAttemptStore.ReallowAttempt                            command
-ExamAttemptStore.Get                                       always
-ExamAttemptStore.List                                      always
-ExamAttemptStore.ListSittingCandidateDetails               always
-ExamAttemptStore.ListManagerEnds                           always
-ExamAttemptStore.GetCandidatePresentation                  always
-ExamAttemptStore.ResolveCandidateAccess                    always
-ExamAttemptStore.ResolveCandidateResource                  always
+ExamAttemptParticipationStore.RenewParticipation                        always
+ExamAttemptParticipationStore.ResolveParticipationExpiry                always
+ExamAttemptParticipationStore.ListExpiredParticipations                 always
+ExamAttemptSupervisionStore.SuspendAttempt                            command
+ExamAttemptSupervisionStore.ReallowAttempt                            command
+ExamAttemptViewStore.Get                                       always
+ExamAttemptViewStore.List                                      always
+ExamAttemptViewStore.ListSittingCandidateDetails               always
+ExamAttemptViewStore.ListManagerEnds                           always
+ExamAttemptViewStore.GetCandidatePresentation                  always
+ExamAttemptParticipationStore.ResolveCandidateAccess                    always
+ExamAttemptViewStore.ResolveCandidateResource                  always
 # A replay finds its own receipt in the security control ledger, keyed by
 # control sequence and digest, and returns it without applying again.
-ExamAttemptStore.UpdateSecurity                            always
+ExamAttemptParticipationStore.UpdateSecurity                            always
 
 # RecordFocusLoss is deliberately absent: after an unknown commit an
 # in-process retry would reuse the completed audit event. The client's retry
@@ -114,6 +114,7 @@ ExamFocusLossStore.ResolveFocusLossTarget                  always
 
 ExamAttemptWorkspaceStore.List                             always
 ExamAttemptWorkspaceStore.ResolveFile                      always
+ExamAttemptWorkspaceStore.ResolveWorkspacePath             always
 ExamAttemptWorkspaceStore.ListJournal                      always
 # Re-reserving an object this batch already staged is a no-op, and marking
 # it ready again with the same content returns success.
@@ -251,7 +252,7 @@ AssistantTranscriptStore.Decision always
 
 AssistantProfileStore.Usage always
 
-ExamAttemptStore.ListCandidateStarterWorkspace always
+ExamAttemptViewStore.ListCandidateStarterWorkspace always
 
 AuditExportStore.FindCreation                             always
 AuditExportStore.TopologyRevision                         always

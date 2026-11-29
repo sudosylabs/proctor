@@ -64,8 +64,10 @@ func sessionTerminals(t *testing.T, hosts sessionTestHosts) (*environment.Termin
 	r.running()
 	hosts.Hosts = r.hosts
 	candidate := &candidatesFake{userID: model.NewUserID()}
+	access, err := environment.NewAccess(r.environments, hosts, candidate)
+	require.NoError(t, err)
 	terminals, err := environment.NewTerminals(environment.TerminalsDependencies{
-		Environments: r.environments, Evidence: r.evidence, Hosts: hosts, Candidates: candidate, Now: hosts.now,
+		Access: access, Evidence: r.evidence, Now: hosts.now,
 	})
 	require.NoError(t, err)
 	return terminals, environment.CandidateAccess{AttemptID: r.attemptID, ConnectionID: model.NewAttemptConnectionID()}, candidate

@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -39,7 +40,7 @@ func (s *Service) publishSittingBoardChanged(ctx context.Context, result Result)
 	if result.inBatch {
 		return nil
 	}
-	board := realtime.PublishSittingBoardChanged(
+	board := examnotify.PublishSittingBoardChanged(
 		ctx,
 		s.publisher,
 		result.Authorization.ExamID,

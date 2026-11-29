@@ -31,10 +31,6 @@ func validateStudentClassInvitationIssue(input *store.StudentClassInvitationIssu
 		return store.NewErrInvalidInput("invitation", "issue", nil)
 	}
 
-	if err := input.Invitation.Validate(); err != nil {
-		return store.NewErrInvalidInput("invitation", "value", err)
-	}
-
 	if input.Invitation.Purpose != model.InvitationPurposeStudentClass ||
 		input.Invitation.State != model.InvitationPending ||
 		input.Occurrence.Kind != model.MailOccurrenceInvitation ||
@@ -75,7 +71,7 @@ func validateStudentClassInvitationIssue(input *store.StudentClassInvitationIssu
 	return nil
 }
 
-func validateStudentClassInvitationIssueIdempotently(input *store.StudentClassInvitationIssue, command *store.CommandIdempotency) error {
+func validateStudentClassInvitationIssueCommand(input *store.StudentClassInvitationIssue, command *store.CommandIdempotency) error {
 	if command != nil &&
 		command.OnboardingImportID.IsValid() &&
 		input != nil &&
@@ -105,10 +101,6 @@ func validateTeacherAcademicUnitInvitationIssue(input *store.TeacherAcademicUnit
 		!input.AuditEventID.IsValid() ||
 		input.AuditAt.IsZero() {
 		return store.NewErrInvalidInput("invitation", "issue", nil)
-	}
-
-	if err := input.Invitation.Validate(); err != nil {
-		return store.NewErrInvalidInput("invitation", "value", err)
 	}
 
 	if input.Invitation.Purpose != model.InvitationPurposeTeacherAcademicUnit ||
@@ -151,7 +143,7 @@ func validateTeacherAcademicUnitInvitationIssue(input *store.TeacherAcademicUnit
 	return nil
 }
 
-func validateTeacherAcademicUnitInvitationIssueIdempotently(
+func validateTeacherAcademicUnitInvitationIssueCommand(
 	input *store.TeacherAcademicUnitInvitationIssue,
 	command *store.CommandIdempotency,
 ) error {
@@ -185,10 +177,6 @@ func validateScopedRoleInvitationIssue(input *store.ScopedRoleInvitationIssue) e
 		!input.AuditEventID.IsValid() ||
 		input.AuditAt.IsZero() {
 		return store.NewErrInvalidInput("invitation", "issue", nil)
-	}
-
-	if err := input.Invitation.Validate(); err != nil {
-		return store.NewErrInvalidInput("invitation", "value", err)
 	}
 
 	expectedKey := model.MailTemplateAccessAcademicUnitRoleInvitation
@@ -237,7 +225,7 @@ func validateScopedRoleInvitationIssue(input *store.ScopedRoleInvitationIssue) e
 	return nil
 }
 
-func validateScopedRoleInvitationIssueIdempotently(input *store.ScopedRoleInvitationIssue, command *store.CommandIdempotency) error {
+func validateScopedRoleInvitationIssueCommand(input *store.ScopedRoleInvitationIssue, command *store.CommandIdempotency) error {
 	if command != nil &&
 		command.OnboardingImportID.IsValid() &&
 		input != nil &&
@@ -1166,9 +1154,6 @@ func (s SQLInvitationStore) ResolveOnboardingInvitationNoOp(
 	ctx context.Context,
 	candidate *model.Invitation,
 ) (*model.Invitation, bool, error) {
-	if candidate == nil || candidate.Validate() != nil {
-		return nil, false, store.NewErrInvalidInput("invitation", "onboarding_no_op", nil)
-	}
 	result, err := runSQLTransaction(ctx, s.GetMaster().Begin, "resolve onboarding invitation no-op", func(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
@@ -1190,31 +1175,15 @@ func (s SQLInvitationStore) ResolveOnboardingInvitationNoOp(
 
 // IssueStudentClass creates a pending student class invitation and queues
 // its delivery.
-func (s SQLInvitationStore) IssueStudentClass(ctx context.Context, input *store.StudentClassInvitationIssue) (*model.Invitation, error) {
-	if err := validateStudentClassInvitationIssue(input); err != nil {
-		return nil, err
-	}
-	invitation := *input.Invitation
-	payloadKeyID, err := mailPayloadKeyID(input.Delivery.EncryptedPayload)
-	if err != nil {
-		return nil, store.NewErrInvalidInput("mail_delivery", "encrypted_payload", err)
-	}
-	return runSQLTransaction(ctx, s.GetMaster().Begin, "student class invitation issue", func(
-		ctx context.Context,
-		tx *sqlxTxWrapper,
-	) (*model.Invitation, error) {
-		return issueStudentClassInvitation(ctx, tx, input, &invitation, payloadKeyID)
-	})
-}
-
-// IssueStudentClassIdempotently performs IssueStudentClass under command
-// idempotency, replaying the recorded outcome of an earlier identical command.
-func (s SQLInvitationStore) IssueStudentClassIdempotently(
+func (s SQLInvitationStore) IssueStudentClass(
 	ctx context.Context,
 	input *store.StudentClassInvitationIssue,
 	command *store.CommandIdempotency,
 ) (*store.InvitationCommandResult, error) {
-	if err := validateStudentClassInvitationIssueIdempotently(input, command); err != nil || command == nil {
+	if err := validateStudentClassInvitationIssueCommand(input, command); err != nil {
+		if command == nil {
+			return nil, err
+		}
 		return nil, store.NewErrInvalidInput("invitation", "idempotent_student_issue", err)
 	}
 
@@ -1229,22 +1198,22 @@ func (s SQLInvitationStore) IssueStudentClassIdempotently(
 		}
 	}
 
-	result, err := runIdempotentMutation(
+	result, err := runCommandMutation(
 		ctx,
 		s.SQLStore,
-		"idempotent student class invitation issue",
+		"student class invitation issue",
 		idempotentMutation[*store.InvitationCommandResult]{
 			command:      command,
 			auditEventID: input.AuditEventID,
 			execute: func(ctx context.Context, tx *sqlxTxWrapper) (*store.InvitationCommandResult, error) {
-				if command.OnboardingImportID.IsValid() {
+				if command != nil && command.OnboardingImportID.IsValid() {
 					existing, noOp, noOpErr := resolveOnboardingInvitationNoOp(ctx, tx, &invitation)
 					if noOpErr != nil {
 						return nil, noOpErr
 					}
 
 					if noOp {
-						if noOpErr = completeInvitationNoOpAudit(ctx, tx, input.AuditEventID, input.AuditAt, existing); noOpErr != nil {
+						if noOpErr = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationNoOpAudit(existing, false, "")); noOpErr != nil {
 							return nil, noOpErr
 						}
 						return &store.InvitationCommandResult{Invitation: existing, NoOp: true}, nil
@@ -1267,10 +1236,10 @@ func (s SQLInvitationStore) IssueStudentClassIdempotently(
 					return nil
 				}
 				if value.NoOp {
-					return completeInvitationNoOpReplayAudit(ctx, tx, input.AuditEventID, input.AuditAt, value.Invitation, originalAuditID)
+					return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationNoOpAudit(value.Invitation, true, originalAuditID))
 				}
 
-				return completeInvitationReplayAudit(ctx, tx, input.AuditEventID, input.AuditAt, value.Invitation, originalAuditID)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationReplayAudit(value.Invitation, originalAuditID))
 			},
 		},
 	)
@@ -1343,32 +1312,12 @@ func issueStudentClassInvitation(
 func (s SQLInvitationStore) IssueTeacherAcademicUnit(
 	ctx context.Context,
 	input *store.TeacherAcademicUnitInvitationIssue,
-) (*model.Invitation, error) {
-	if err := validateTeacherAcademicUnitInvitationIssue(input); err != nil {
-		return nil, err
-	}
-	invitation := *input.Invitation
-	payloadKeyID, err := mailPayloadKeyID(input.Delivery.EncryptedPayload)
-	if err != nil {
-		return nil, store.NewErrInvalidInput("mail_delivery", "encrypted_payload", err)
-	}
-	return runSQLTransaction(ctx, s.GetMaster().Begin, "teacher academic unit invitation issue", func(
-		ctx context.Context,
-		tx *sqlxTxWrapper,
-	) (*model.Invitation, error) {
-		return issueTeacherAcademicUnitInvitation(ctx, tx, input, &invitation, payloadKeyID)
-	})
-}
-
-// IssueTeacherAcademicUnitIdempotently performs IssueTeacherAcademicUnit under
-// command idempotency, replaying the recorded outcome of an earlier identical
-// command.
-func (s SQLInvitationStore) IssueTeacherAcademicUnitIdempotently(
-	ctx context.Context,
-	input *store.TeacherAcademicUnitInvitationIssue,
 	command *store.CommandIdempotency,
 ) (*store.InvitationCommandResult, error) {
-	if err := validateTeacherAcademicUnitInvitationIssueIdempotently(input, command); err != nil || command == nil {
+	if err := validateTeacherAcademicUnitInvitationIssueCommand(input, command); err != nil {
+		if command == nil {
+			return nil, err
+		}
 		return nil, store.NewErrInvalidInput("invitation", "idempotent_teacher_issue", err)
 	}
 
@@ -1383,22 +1332,22 @@ func (s SQLInvitationStore) IssueTeacherAcademicUnitIdempotently(
 		}
 	}
 
-	result, err := runIdempotentMutation(
+	result, err := runCommandMutation(
 		ctx,
 		s.SQLStore,
-		"idempotent teacher academic unit invitation issue",
+		"teacher academic unit invitation issue",
 		idempotentMutation[*store.InvitationCommandResult]{
 			command:      command,
 			auditEventID: input.AuditEventID,
 			execute: func(ctx context.Context, tx *sqlxTxWrapper) (*store.InvitationCommandResult, error) {
-				if command.OnboardingImportID.IsValid() {
+				if command != nil && command.OnboardingImportID.IsValid() {
 					existing, noOp, noOpErr := resolveOnboardingInvitationNoOp(ctx, tx, &invitation)
 					if noOpErr != nil {
 						return nil, noOpErr
 					}
 
 					if noOp {
-						if noOpErr = completeInvitationNoOpAudit(ctx, tx, input.AuditEventID, input.AuditAt, existing); noOpErr != nil {
+						if noOpErr = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationNoOpAudit(existing, false, "")); noOpErr != nil {
 							return nil, noOpErr
 						}
 						return &store.InvitationCommandResult{Invitation: existing, NoOp: true}, nil
@@ -1421,10 +1370,10 @@ func (s SQLInvitationStore) IssueTeacherAcademicUnitIdempotently(
 					return nil
 				}
 				if value.NoOp {
-					return completeInvitationNoOpReplayAudit(ctx, tx, input.AuditEventID, input.AuditAt, value.Invitation, originalAuditID)
+					return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationNoOpAudit(value.Invitation, true, originalAuditID))
 				}
 
-				return completeInvitationReplayAudit(ctx, tx, input.AuditEventID, input.AuditAt, value.Invitation, originalAuditID)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationReplayAudit(value.Invitation, originalAuditID))
 			},
 		},
 	)
@@ -1500,31 +1449,15 @@ func issueTeacherAcademicUnitInvitation(
 
 // IssueScopedRole creates a pending academic unit or institution role
 // invitation and queues its delivery.
-func (s SQLInvitationStore) IssueScopedRole(ctx context.Context, input *store.ScopedRoleInvitationIssue) (*model.Invitation, error) {
-	if err := validateScopedRoleInvitationIssue(input); err != nil {
-		return nil, err
-	}
-	invitation := *input.Invitation
-	payloadKeyID, err := mailPayloadKeyID(input.Delivery.EncryptedPayload)
-	if err != nil {
-		return nil, store.NewErrInvalidInput("mail_delivery", "encrypted_payload", err)
-	}
-	return runSQLTransaction(ctx, s.GetMaster().Begin, "scoped Role invitation issue", func(
-		ctx context.Context,
-		tx *sqlxTxWrapper,
-	) (*model.Invitation, error) {
-		return issueScopedRoleInvitation(ctx, tx, input, &invitation, payloadKeyID)
-	})
-}
-
-// IssueScopedRoleIdempotently performs IssueScopedRole under command
-// idempotency, replaying the recorded outcome of an earlier identical command.
-func (s SQLInvitationStore) IssueScopedRoleIdempotently(
+func (s SQLInvitationStore) IssueScopedRole(
 	ctx context.Context,
 	input *store.ScopedRoleInvitationIssue,
 	command *store.CommandIdempotency,
 ) (*store.InvitationCommandResult, error) {
-	if err := validateScopedRoleInvitationIssueIdempotently(input, command); err != nil || command == nil {
+	if err := validateScopedRoleInvitationIssueCommand(input, command); err != nil {
+		if command == nil {
+			return nil, err
+		}
 		return nil, store.NewErrInvalidInput("invitation", "idempotent_role_issue", err)
 	}
 
@@ -1539,22 +1472,22 @@ func (s SQLInvitationStore) IssueScopedRoleIdempotently(
 		}
 	}
 
-	result, err := runIdempotentMutation(
+	result, err := runCommandMutation(
 		ctx,
 		s.SQLStore,
-		"idempotent scoped Role invitation issue",
+		"scoped Role invitation issue",
 		idempotentMutation[*store.InvitationCommandResult]{
 			command:      command,
 			auditEventID: input.AuditEventID,
 			execute: func(ctx context.Context, tx *sqlxTxWrapper) (*store.InvitationCommandResult, error) {
-				if command.OnboardingImportID.IsValid() {
+				if command != nil && command.OnboardingImportID.IsValid() {
 					existing, noOp, noOpErr := resolveOnboardingInvitationNoOp(ctx, tx, &invitation)
 					if noOpErr != nil {
 						return nil, noOpErr
 					}
 
 					if noOp {
-						if noOpErr = completeInvitationNoOpAudit(ctx, tx, input.AuditEventID, input.AuditAt, existing); noOpErr != nil {
+						if noOpErr = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationNoOpAudit(existing, false, "")); noOpErr != nil {
 							return nil, noOpErr
 						}
 						return &store.InvitationCommandResult{Invitation: existing, NoOp: true}, nil
@@ -1577,10 +1510,10 @@ func (s SQLInvitationStore) IssueScopedRoleIdempotently(
 					return nil
 				}
 				if value.NoOp {
-					return completeInvitationNoOpReplayAudit(ctx, tx, input.AuditEventID, input.AuditAt, value.Invitation, originalAuditID)
+					return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationNoOpAudit(value.Invitation, true, originalAuditID))
 				}
 
-				return completeInvitationReplayAudit(ctx, tx, input.AuditEventID, input.AuditAt, value.Invitation, originalAuditID)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationReplayAudit(value.Invitation, originalAuditID))
 			},
 		},
 	)

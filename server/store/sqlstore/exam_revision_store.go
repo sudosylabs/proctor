@@ -565,14 +565,13 @@ func publishedStarterWorkspaceSnapshots(
 	tx *sqlxTxWrapper,
 	examID model.ExamID,
 ) ([]model.ExamRevisionStarterWorkspaceEntry, error) {
-	var workspaceRows []starterWorkspaceRow
-	if err := tx.Select(
-		ctx,
-		&workspaceRows,
+	workspaceRows, err := list[starterWorkspaceRow](
+		ctx, tx, "exam_starter_workspace", examID.String(),
 		starterWorkspaceSelect+` WHERE e.exam_id = ? AND e.archived_at IS NULL LIMIT ?`,
 		examID.String(),
-		model.StarterWorkspaceMaximumEntries+1,
-	); err != nil {
+		lookaheadLimit(model.StarterWorkspaceMaximumEntries),
+	)
+	if err != nil {
 		return nil, err
 	}
 
@@ -850,19 +849,10 @@ func (s SQLExamRevisionStore) GetSummary(
 	examID model.ExamID,
 	revisionID model.ExamRevisionID,
 ) (*store.ExamRevisionSummary, error) {
-	if !examID.IsValid() || !revisionID.IsValid() {
-		return nil, store.NewErrInvalidInput("exam_revision", "identity", nil)
-	}
-
-	var row examRevisionHeaderRow
-	if err := s.GetMaster().Get(
-		ctx,
-		&row,
-		examRevisionHeaderSelect+` WHERE exam_id = ? AND id = ?`,
-		examID.String(),
-		revisionID.String(),
-	); err != nil {
-		return nil, translateError("exam_revision", revisionID.String(), err)
+	row, err := getOne[examRevisionHeaderRow](ctx, s.GetMaster(), "exam_revision", revisionID.String(),
+		examRevisionHeaderSelect+` WHERE exam_id = ? AND id = ?`, examID.String(), revisionID.String())
+	if err != nil {
+		return nil, err
 	}
 
 	return row.summary()
@@ -880,15 +870,14 @@ func (s SQLExamRevisionStore) List(ctx context.Context, options store.ExamRevisi
 
 	query := examRevisionHeaderSelect + ` WHERE exam_id = ?`
 	args := []any{options.ExamID.String()}
+	var cursor *keysetCursor
 	if options.BeforeNumber > 0 {
-		query += ` AND (number, id) < (?, ?)`
-		args = append(args, options.BeforeNumber, options.BeforeRevisionID.String())
+		cursor = &keysetCursor{options.BeforeNumber, options.BeforeRevisionID.String()}
 	}
-
-	query += ` ORDER BY number DESC, id DESC LIMIT ?`
-	args = append(args, options.Limit)
-	var rows []examRevisionHeaderRow
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
+	order := keysetOrder{first: "number", second: "id", descending: true}
+	query, args = order.appendPage(query, args, cursor, options.Limit)
+	rows, err := list[examRevisionHeaderRow](ctx, s.GetMaster(), "exam_revision", options.ExamID.String(), query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list Exam Revisions: %w", err)
 	}
 
@@ -910,9 +899,6 @@ func (s SQLExamRevisionStore) GetSnapshot(
 	examID model.ExamID,
 	revisionID model.ExamRevisionID,
 ) (*model.ExamRevision, error) {
-	if !examID.IsValid() || !revisionID.IsValid() {
-		return nil, store.NewErrInvalidInput("exam_revision", "identity", nil)
-	}
 	return getExamRevisionSnapshot(ctx, s.GetMaster(), examID, revisionID)
 }
 
@@ -922,15 +908,10 @@ func getExamRevisionSnapshot(
 	examID model.ExamID,
 	revisionID model.ExamRevisionID,
 ) (*model.ExamRevision, error) {
-	var header examRevisionHeaderRow
-	if err := executor.Get(
-		ctx,
-		&header,
-		examRevisionHeaderSelect+` WHERE exam_id = ? AND id = ?`,
-		examID.String(),
-		revisionID.String(),
-	); err != nil {
-		return nil, translateError("exam_revision", revisionID.String(), err)
+	header, err := getOne[examRevisionHeaderRow](ctx, executor, "exam_revision", revisionID.String(),
+		examRevisionHeaderSelect+` WHERE exam_id = ? AND id = ?`, examID.String(), revisionID.String())
+	if err != nil {
+		return nil, err
 	}
 
 	resources, err := getExamRevisionResourceSnapshots(ctx, executor, examID, revisionID)
@@ -1030,19 +1011,14 @@ func getExamRevisionResourceSnapshots(
 	examID model.ExamID,
 	revisionID model.ExamRevisionID,
 ) ([]model.ExamRevisionResource, error) {
-	var resourceRows []examRevisionResourceRow
-	if err := executor.Select(
-		ctx,
-		&resourceRows,
+	resourceRows, err := list[examRevisionResourceRow](ctx, executor, "exam_revision", "",
 		`SELECT resource_id, file_entry_id, file_revision_id, rendition_id, display_name,
 			description_markdown, position, media_type, size_bytes, sha256
 		FROM exam_revision_resources
 		WHERE exam_id = ?
 			AND exam_revision_id = ?
-		ORDER BY position`,
-		examID.String(),
-		revisionID.String(),
-	); err != nil {
+		ORDER BY position`, examID.String(), revisionID.String())
+	if err != nil {
 		return nil, err
 	}
 
@@ -1093,18 +1069,13 @@ func getExamRevisionWorkspaceSnapshots(
 	examID model.ExamID,
 	revisionID model.ExamRevisionID,
 ) ([]model.ExamRevisionStarterWorkspaceEntry, error) {
-	var workspaceRows []examRevisionWorkspaceRow
-	if err := executor.Select(
-		ctx,
-		&workspaceRows,
+	workspaceRows, err := list[examRevisionWorkspaceRow](ctx, executor, "exam_revision", "",
 		`SELECT entry_id, kind, path, object_id, content_version, media_type, size_bytes, sha256
 		FROM exam_revision_starter_workspace_entries
 		WHERE exam_id = ?
 			AND exam_revision_id = ?
-		ORDER BY convert_to(path, 'UTF8'), entry_id`,
-		examID.String(),
-		revisionID.String(),
-	); err != nil {
+		ORDER BY convert_to(path, 'UTF8'), entry_id`, examID.String(), revisionID.String())
+	if err != nil {
 		return nil, err
 	}
 

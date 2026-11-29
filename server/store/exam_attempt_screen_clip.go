@@ -91,26 +91,50 @@ func NewExamAttemptScreenClipView(clip *model.ScreenClip) ExamAttemptScreenClipV
 // ExamAttemptScreenClipDelivery is the candidate's Desktop taking one request
 // through its live connection.
 type ExamAttemptScreenClipDelivery struct {
-	Access CandidateAttemptAccess
+	Access CandidateAttemptProof
 	ClipID model.ScreenClipID
+}
+
+// Validate checks the proposed clip input before looking up the upload.
+func (v ExamAttemptScreenClipDelivery) Validate() error {
+	if !v.ClipID.IsValid() {
+		return NewErrInvalidInput("screen_clip", "delivery", nil)
+	}
+	return nil
 }
 
 // ExamAttemptScreenClipUploadBegin is Desktop declaring the clip it is about
 // to upload, through its live connection.
 type ExamAttemptScreenClipUploadBegin struct {
-	Access CandidateAttemptAccess
+	Access CandidateAttemptProof
 	ClipID model.ScreenClipID
 	Upload *model.ScreenClipUpload
+}
+
+// Validate checks the proposed clip input before looking up the upload.
+func (v ExamAttemptScreenClipUploadBegin) Validate() error {
+	if !v.ClipID.IsValid() || v.Upload.Validate() != nil {
+		return NewErrInvalidInput("screen_clip", "upload", nil)
+	}
+	return nil
 }
 
 // ExamAttemptScreenClipChunk is one chunk whose bytes are stored and match
 // the hash the clip declared for it.
 type ExamAttemptScreenClipChunk struct {
-	Access    CandidateAttemptAccess
+	Access    CandidateAttemptProof
 	ClipID    model.ScreenClipID
 	Index     int
 	SHA256    string
 	SizeBytes int64
+}
+
+// Validate checks the proposed clip input before looking up the upload.
+func (v ExamAttemptScreenClipChunk) Validate() error {
+	if !v.ClipID.IsValid() {
+		return NewErrInvalidInput("screen_clip", "chunk", nil)
+	}
+	return nil
 }
 
 // ExamAttemptScreenClipUploadStatus is where an upload stands: the clip and
@@ -123,10 +147,18 @@ type ExamAttemptScreenClipUploadStatus struct {
 // ExamAttemptScreenClipCompletion finishes an upload with the installation's
 // signature over the clip's content digest.
 type ExamAttemptScreenClipCompletion struct {
-	Access        CandidateAttemptAccess
+	Access        CandidateAttemptProof
 	ClipID        model.ScreenClipID
 	ContentDigest string
 	Signature     string
+}
+
+// Validate checks the proposed clip input before looking up the upload.
+func (v ExamAttemptScreenClipCompletion) Validate() error {
+	if !v.ClipID.IsValid() || len(v.ContentDigest) != 64 || len(v.Signature) != model.DesktopSignatureLength {
+		return NewErrInvalidInput("screen_clip", "completion", nil)
+	}
+	return nil
 }
 
 // ExamAttemptSitting is the identity needed to scope clip access and

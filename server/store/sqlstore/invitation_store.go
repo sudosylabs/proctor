@@ -195,9 +195,9 @@ func (s SQLInvitationStore) ReplayIssue(
 				return nil
 			}
 			if value.NoOp {
-				return completeInvitationNoOpReplayAudit(ctx, tx, auditID, auditAt, value.Invitation, originalAuditID)
+				return completeCommandAudit(ctx, tx, auditID, auditAt, invitationNoOpAudit(value.Invitation, true, originalAuditID))
 			}
-			return completeInvitationReplayAudit(ctx, tx, auditID, auditAt, value.Invitation, originalAuditID)
+			return completeCommandAudit(ctx, tx, auditID, auditAt, invitationReplayAudit(value.Invitation, originalAuditID))
 		},
 	})
 	if err != nil {
@@ -261,7 +261,7 @@ func (s SQLInvitationStore) ReplayAdministration(
 				if value.Duplicate {
 					return nil
 				}
-				return completeInvitationReplayAudit(ctx, tx, auditID, auditAt, value.Record.Invitation, originalAuditID)
+				return completeCommandAudit(ctx, tx, auditID, auditAt, invitationReplayAudit(value.Record.Invitation, originalAuditID))
 			},
 		},
 	)
@@ -293,7 +293,7 @@ func (s SQLInvitationStore) RecordBatchDuplicate(
 				if authorityErr := validateInvitationBatchDuplicateAuthority(ctx, tx, input, command); authorityErr != nil {
 					return nil, authorityErr
 				}
-				if completeErr := completeInvitationBatchDuplicateAudit(ctx, tx, input, true, ""); completeErr != nil {
+				if completeErr := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationBatchDuplicateAudit(true, "")); completeErr != nil {
 					return nil, completeErr
 				}
 
@@ -326,7 +326,7 @@ func (s SQLInvitationStore) RecordBatchDuplicate(
 				}
 			},
 			completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value *store.InvitationBatchCommandResult, originalAuditID string) error {
-				return completeInvitationBatchDuplicateAudit(ctx, tx, input, value.Duplicate, originalAuditID)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationBatchDuplicateAudit(value.Duplicate, originalAuditID))
 			},
 		},
 	)
@@ -462,13 +462,7 @@ func validateInvitationBatchDuplicateAuthority(
 	return nil
 }
 
-func completeInvitationBatchDuplicateAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	input *store.InvitationBatchDuplicate,
-	duplicate bool,
-	originalAuditID string,
-) error {
+func invitationBatchDuplicateAudit(duplicate bool, originalAuditID string) commandAudit {
 	status, code := model.AuditStatusSuccess, ""
 	if duplicate {
 		status, code = model.AuditStatusFail, "onboarding_batch.duplicate"
@@ -478,53 +472,24 @@ func completeInvitationBatchDuplicateAudit(
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = originalAuditID
 	}
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-	_, err = completeAuditEvent(ctx, tx, input.AuditEventID, status, code, encoded, input.AuditAt)
-	return err
+	return commandAudit{result: data, status: status, errorCode: code}
 }
 
-func completeInvitationReplayAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	auditID model.AuditEventID,
-	at time.Time,
-	invitation *model.Invitation,
-	originalAuditID string,
-) error {
+func invitationReplayAudit(invitation *model.Invitation, originalAuditID string) commandAudit {
 	data := invitation.Auditable()
 	data["idempotency_replayed"] = true
 	data["original_audit_event_id"] = originalAuditID
-	return completeInvitationLifecycleAudit(ctx, tx, auditID, at, data)
+	return commandAudit{result: data, operation: "Invitation lifecycle"}
 }
 
-func completeInvitationNoOpReplayAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	auditID model.AuditEventID,
-	at time.Time,
-	invitation *model.Invitation,
-	originalAuditID string,
-) error {
-	data := map[string]any{"no_op": true, "idempotency_replayed": true, "original_audit_event_id": originalAuditID}
-	if invitation != nil && invitation.ID.IsValid() {
-		data["invitation_id"] = invitation.ID.String()
-	}
-	return completeInvitationLifecycleAudit(ctx, tx, auditID, at, data)
-}
-
-func completeInvitationNoOpAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	auditID model.AuditEventID,
-	at time.Time,
-	invitation *model.Invitation,
-) error {
+func invitationNoOpAudit(invitation *model.Invitation, replayed bool, originalAuditID string) commandAudit {
 	data := map[string]any{"no_op": true}
 	if invitation != nil && invitation.ID.IsValid() {
 		data["invitation_id"] = invitation.ID.String()
 	}
-	return completeInvitationLifecycleAudit(ctx, tx, auditID, at, data)
+	if replayed {
+		data["idempotency_replayed"] = true
+		data["original_audit_event_id"] = originalAuditID
+	}
+	return commandAudit{result: data, operation: "Invitation lifecycle"}
 }

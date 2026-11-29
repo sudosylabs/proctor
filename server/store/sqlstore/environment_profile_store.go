@@ -149,7 +149,7 @@ func (s SQLEnvironmentProfileStore) Create(
 			encode: func(outcome environmentProfileOutcome) ([]byte, error) { return encodeOutcome(outcome) },
 			decode: decodeEnvironmentProfileOutcome,
 			completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, outcome environmentProfileOutcome, originalAuditID string) error {
-				return completeEnvironmentProfileAudit(ctx, tx, "create", outcome, input.AuditEventID, input.AuditAt, true, originalAuditID)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, environmentProfileAudit("create", outcome, true, originalAuditID))
 			},
 		})
 	if err != nil {
@@ -189,7 +189,7 @@ func createEnvironmentProfile(
 		return environmentProfileOutcome{}, fmt.Errorf("insert environment profile: %w", translated)
 	}
 	outcome := environmentProfileOutcomeFrom(&profile, true)
-	if err = completeEnvironmentProfileAudit(ctx, tx, "create", outcome, input.AuditEventID, input.AuditAt, false, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, environmentProfileAudit("create", outcome, false, "")); err != nil {
 		return environmentProfileOutcome{}, err
 	}
 	return outcome, nil
@@ -216,7 +216,7 @@ func (s SQLEnvironmentProfileStore) Retire(
 			encode: func(outcome environmentProfileOutcome) ([]byte, error) { return encodeOutcome(outcome) },
 			decode: decodeEnvironmentProfileOutcome,
 			completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, outcome environmentProfileOutcome, originalAuditID string) error {
-				return completeEnvironmentProfileAudit(ctx, tx, "retire", outcome, input.AuditEventID, input.AuditAt, true, originalAuditID)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, environmentProfileAudit("retire", outcome, true, originalAuditID))
 			},
 		})
 	if err != nil {
@@ -255,22 +255,13 @@ func retireEnvironmentProfile(
 		}
 	}
 	outcome := environmentProfileOutcomeFrom(profile, changed)
-	if err = completeEnvironmentProfileAudit(ctx, tx, "retire", outcome, input.AuditEventID, input.AuditAt, false, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, environmentProfileAudit("retire", outcome, false, "")); err != nil {
 		return environmentProfileOutcome{}, err
 	}
 	return outcome, nil
 }
 
-func completeEnvironmentProfileAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	operation string,
-	outcome environmentProfileOutcome,
-	auditEventID model.AuditEventID,
-	auditAt time.Time,
-	replayed bool,
-	originalAuditID string,
-) error {
+func environmentProfileAudit(operation string, outcome environmentProfileOutcome, replayed bool, originalAuditID string) commandAudit {
 	data := map[string]any{
 		"operation":              operation,
 		"environment_profile_id": outcome.Profile.ID,
@@ -282,14 +273,7 @@ func completeEnvironmentProfileAudit(
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = originalAuditID
 	}
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return store.NewErrInvalidInput("environment_profile", "audit", nil).Wrap(err)
-	}
-	if _, err = completeAuditEvent(ctx, tx, auditEventID, model.AuditStatusSuccess, "", encoded, auditAt); err != nil {
-		return fmt.Errorf("complete environment profile audit: %w", err)
-	}
-	return nil
+	return commandAudit{result: data, operation: "environment profile", encodingResource: "environment_profile"}
 }
 
 // Get returns one profile, retired or not.
@@ -297,11 +281,13 @@ func (s SQLEnvironmentProfileStore) Get(ctx context.Context, id model.Environmen
 	if !id.IsValid() {
 		return nil, store.NewErrInvalidInput("environment_profile", "id", nil)
 	}
-	var row environmentProfileRow
-	if err := s.GetMaster().Get(ctx, &row, `SELECT `+environmentProfileColumns+` FROM environment_profiles WHERE id = ?`,
-		id.String()); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, store.NewErrNotFound("environment_profile", id.String())
+	row, err := getOne[environmentProfileRow](
+		ctx, s.GetMaster(), "environment_profile", id.String(),
+		`SELECT `+environmentProfileColumns+` FROM environment_profiles WHERE id = ?`,
+		id.String())
+	if err != nil {
+		if store.IsNotFound(err) {
+			return nil, err
 		}
 		return nil, fmt.Errorf("get environment profile: %w", err)
 	}
@@ -316,9 +302,9 @@ func (s SQLEnvironmentProfileStore) List(ctx context.Context, includeRetired boo
 		query = `SELECT ` + environmentProfileColumns + ` FROM environment_profiles
 			ORDER BY retired_at IS NOT NULL, CASE WHEN retired_at IS NULL THEN name END, retired_at DESC, id`
 	}
-	var rows []environmentProfileRow
-	if err := s.GetMaster().Select(ctx, &rows, query); err != nil {
-		return nil, fmt.Errorf("list environment profiles: %w", err)
+	rows, readErr := list[environmentProfileRow](ctx, s.GetMaster(), "environment_profile", "", query)
+	if readErr != nil {
+		return nil, fmt.Errorf("list environment profiles: %w", readErr)
 	}
 	profiles := make([]*model.EnvironmentProfile, 0, len(rows))
 	for _, row := range rows {

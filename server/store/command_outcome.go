@@ -28,6 +28,9 @@ type CommandIdempotency struct {
 	Fingerprint [sha256.Size]byte
 	Retention   time.Duration
 	Wait        time.Duration
+	// LockAdministratorAuthenticationPaths keeps path changes ahead of
+	// onboarding and authorization locks, including on replay.
+	LockAdministratorAuthenticationPaths bool
 	// OnboardingImportID and OnboardingImportRowNumber are set only for an
 	// import or progression row, whose row fence must commit with the
 	// mutation.

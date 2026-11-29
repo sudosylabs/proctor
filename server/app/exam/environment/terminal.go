@@ -36,11 +36,6 @@ var DefaultTerminalWindow = Window{Cols: 80, Rows: 24}
 
 // The refusals of the terminal use cases.
 var (
-	// ErrNoEnvironment means the attempt's revision does not enable execution.
-	ErrNoEnvironment = errors.New("the Attempt has no execution environment")
-	// ErrEnvironmentNotRunning means the environment has no running machine
-	// this node can reach now.
-	ErrEnvironmentNotRunning = errors.New("the execution environment is not running")
 	// ErrTerminalLimit means the candidate has as many terminals open as the
 	// policy allows, or the machine opened as many as it may.
 	ErrTerminalLimit = errors.New("the terminal limit is reached")
@@ -109,16 +104,11 @@ func terminalOf(info ProcessInfo) Terminal {
 	return terminal
 }
 
-// TerminalsDependencies configures NewTerminals; Environments, Evidence,
-// Hosts and Candidates are required.
+// TerminalsDependencies configures NewTerminals. Access and Evidence are required.
 type TerminalsDependencies struct {
-	Environments store.AttemptEnvironmentStore
+	Access *Access
 	// Evidence stores recorded terminal input.
 	Evidence store.ExamAttemptWorkspaceStore
-	Hosts    Hosts
-	// Candidates proves a candidate's access before every call, and again
-	// while a session stays attached.
-	Candidates CandidateVerifier
 	// Now is the clock; nil uses time.Now.
 	Now func() time.Time
 	// Report receives failures a terminal survives, such as input that
@@ -147,8 +137,8 @@ type Terminals struct {
 
 // NewTerminals returns Terminals, defaulting Now and the input bounds.
 func NewTerminals(deps TerminalsDependencies) (*Terminals, error) {
-	if deps.Environments == nil || deps.Evidence == nil || deps.Hosts == nil || deps.Candidates == nil {
-		return nil, errors.New("terminals need the environments, evidence, hosts and candidate verification")
+	if deps.Access == nil || deps.Evidence == nil {
+		return nil, errors.New("terminals require environment access and evidence storage")
 	}
 	if deps.Now == nil {
 		deps.Now = time.Now
@@ -160,72 +150,6 @@ func NewTerminals(deps TerminalsDependencies) (*Terminals, error) {
 		deps.InputChunkBytes = DefaultInputChunkBytes
 	}
 	return &Terminals{deps: deps}, nil
-}
-
-// reached is the machine an environment row names, as this node reached it.
-type reached struct {
-	row     *model.AttemptEnvironment
-	machine Machine
-}
-
-func (r reached) fence() Fence {
-	return Fence{GrantID: r.row.GrantID, Epoch: r.row.Epoch, Revision: r.row.ControlFence}
-}
-
-// reach reads the environment row and reaches the running machine it
-// names, ensuring exactly the spec the owner ensures. A machine under
-// another epoch is not the row's: the one the row names is gone, and the
-// one Ensure just placed belongs to nobody, so it is given back.
-func (t *Terminals) reach(ctx context.Context, attemptID model.ExamAttemptID) (reached, error) {
-	row, err := t.deps.Environments.Get(ctx, attemptID)
-	if store.IsNotFound(err) {
-		return reached{}, ErrNoEnvironment
-	}
-	if err != nil {
-		return reached{}, fmt.Errorf("read the attempt environment: %w", err)
-	}
-	if row.Desired != model.AttemptEnvironmentDesiredRunning || row.State != model.AttemptEnvironmentRunning ||
-		row.GrantID == "" {
-		return reached{}, ErrEnvironmentNotRunning
-	}
-	machine, err := t.deps.Hosts.Ensure(ctx, grantOf(row), machineSpec(row))
-	if err != nil {
-		if errors.Is(err, context.Canceled) {
-			return reached{}, err
-		}
-		return reached{}, fmt.Errorf("%w: %w", ErrEnvironmentNotRunning, err)
-	}
-	if machine.Epoch() != row.Epoch {
-		_ = machine.Revoke(ctx)
-		return reached{}, ErrEnvironmentNotRunning
-	}
-	return reached{row: row, machine: machine}, nil
-}
-
-// fenced runs a fenced call under the row's control fence. A conflict may
-// mean the owner moved the fence since the row was read, so the row is read
-// once more and the call repeated under its fence while it still names the
-// same machine.
-func (t *Terminals) fenced(ctx context.Context, at *reached, call func(Fence) error) error {
-	err := call(at.fence())
-	if !errors.Is(err, ErrMachineConflict) {
-		return err
-	}
-	row, readErr := t.deps.Environments.Get(ctx, at.row.AttemptID)
-	if readErr != nil {
-		return err
-	}
-	if row.GrantID != at.row.GrantID || row.Epoch != at.row.Epoch || row.State == model.AttemptEnvironmentEnded {
-		return ErrTerminalEnded
-	}
-	if row.State != model.AttemptEnvironmentRunning || row.Desired != model.AttemptEnvironmentDesiredRunning {
-		return ErrEnvironmentNotRunning
-	}
-	if row.ControlFence == at.row.ControlFence {
-		return err
-	}
-	at.row = row
-	return call(at.fence())
 }
 
 func terminalError(err error) error {
@@ -275,7 +199,7 @@ func (t *Terminals) open(ctx context.Context, candidate CandidateAttempt, window
 	if !window.Valid() {
 		return Terminal{}, errors.New("the terminal window is out of bounds")
 	}
-	at, err := t.reach(ctx, candidate.AttemptID)
+	at, err := t.deps.Access.reach(ctx, candidate.AttemptID)
 	if err != nil {
 		return Terminal{}, err
 	}
@@ -296,7 +220,7 @@ func (t *Terminals) open(ctx context.Context, candidate CandidateAttempt, window
 			return Terminal{}, ErrTerminalLimit
 		}
 		var started ProcessInfo
-		err = t.fenced(ctx, &at, func(fence Fence) error {
+		err = t.deps.Access.fenced(ctx, &at, func(fence Fence) error {
 			var startErr error
 			started, startErr = at.machine.StartProcess(ctx, fence, ProcessSpec{Tag: TerminalTag(highest + 1),
 				Streams: ProcessStreamsPTY, PTY: &window})
@@ -325,7 +249,7 @@ type TerminalList struct {
 }
 
 func (t *Terminals) list(ctx context.Context, candidate CandidateAttempt) (TerminalList, error) {
-	at, err := t.reach(ctx, candidate.AttemptID)
+	at, err := t.deps.Access.reach(ctx, candidate.AttemptID)
 	if err != nil {
 		return TerminalList{}, err
 	}
@@ -353,11 +277,11 @@ func (t *Terminals) signal(
 	if signal != SignalInterrupt {
 		return ErrTerminalNotAuthor
 	}
-	at, err := t.reach(ctx, candidate.AttemptID)
+	at, err := t.deps.Access.reach(ctx, candidate.AttemptID)
 	if err != nil {
 		return err
 	}
-	return terminalError(t.fenced(ctx, &at, func(fence Fence) error {
+	return terminalError(t.deps.Access.fenced(ctx, &at, func(fence Fence) error {
 		return at.machine.SignalProcess(ctx, fence, tag, signal)
 	}))
 }
@@ -375,7 +299,7 @@ func (t *Terminals) attach(
 	if !IsTerminalTag(tag) {
 		return nil, ProcessInfo{}, ErrTerminalNotFound
 	}
-	at, err := t.reach(ctx, candidate.AttemptID)
+	at, err := t.deps.Access.reach(ctx, candidate.AttemptID)
 	if err != nil {
 		return nil, ProcessInfo{}, err
 	}
@@ -482,7 +406,7 @@ func (s *terminalSession) Write(ctx context.Context, offset uint64, data []byte)
 		return 0, ErrTerminalNotAuthor
 	}
 	var next uint64
-	err := s.terminals.fenced(ctx, &s.at, func(fence Fence) error {
+	err := s.terminals.deps.Access.fenced(ctx, &s.at, func(fence Fence) error {
 		var writeErr error
 		next, writeErr = s.at.machine.WriteInput(ctx, fence, s.tag, offset, data)
 		return writeErr
@@ -528,7 +452,7 @@ func (s *terminalSession) Resize(ctx context.Context, window Window) error {
 	if !window.Valid() {
 		return errors.New("the terminal window is out of bounds")
 	}
-	err := s.terminals.fenced(ctx, &s.at, func(fence Fence) error {
+	err := s.terminals.deps.Access.fenced(ctx, &s.at, func(fence Fence) error {
 		return s.at.machine.Resize(ctx, fence, s.tag, window)
 	})
 	if err != nil {
@@ -543,7 +467,7 @@ func (s *terminalSession) Resize(ctx context.Context, window Window) error {
 // ended rereads the environment row and reports ErrTerminalEnded once the
 // machine the session is attached to is no longer the running one.
 func (s *terminalSession) ended(ctx context.Context) error {
-	row, err := s.terminals.deps.Environments.Get(ctx, s.at.row.AttemptID)
+	row, err := s.terminals.deps.Access.environment(ctx, s.at.row.AttemptID)
 	if err != nil {
 		return err
 	}

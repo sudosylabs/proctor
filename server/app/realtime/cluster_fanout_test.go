@@ -89,8 +89,7 @@ func TestClusterFanoutRegistersStableEventsAndPropagatesFailure(t *testing.T) {
 	require.ErrorIs(t, err, registrationErr, "SetClusterFanout() error")
 	want := []cluster.Event{
 		cluster.Event("websocket.publish"),
-		cluster.Event("assistant.changed"),
-		cluster.Event("exam_attempt.connection_unbound"),
+		cluster.Event("websocket.unbind"),
 		cluster.Event("authentication.session_revoked"),
 		cluster.Event("authorization.invalidated"),
 	}
@@ -139,10 +138,10 @@ func (s *countingRealtimeSink) PublishLocal(context.Context, Event) {
 	s.mu.Unlock()
 }
 
-func (*countingRealtimeSink) CloseSession(string, ConnectionCloseReason)            {}
-func (*countingRealtimeSink) CloseUser(string, ConnectionCloseReason)               {}
-func (*countingRealtimeSink) CloseAll(ConnectionCloseReason)                        {}
-func (*countingRealtimeSink) UnbindExamAttemptConnection(model.AttemptConnectionID) {}
+func (*countingRealtimeSink) CloseSession(string, ConnectionCloseReason) {}
+func (*countingRealtimeSink) CloseUser(string, ConnectionCloseReason)    {}
+func (*countingRealtimeSink) CloseAll(ConnectionCloseReason)             {}
+func (*countingRealtimeSink) Unbind(string, string)                      {}
 
 func (s *countingRealtimeSink) publishCount() int {
 	s.mu.Lock()

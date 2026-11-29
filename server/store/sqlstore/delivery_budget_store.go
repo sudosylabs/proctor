@@ -47,75 +47,19 @@ func lockDeliveryParticipationOwner(ctx context.Context, tx *sqlxTxWrapper, acce
 		return store.NewErrInvalidInput("browser_activity", "owner", nil)
 	}
 
-	var id string
-	if err := tx.Get(
-		ctx,
-		&id,
-		`SELECT sit.id
-		FROM exam_sittings sit
-		JOIN exam_attempts a ON a.exam_sitting_id = sit.id
-		WHERE a.id = ?
-			AND a.candidate_user_id = ?
-		FOR UPDATE OF sit`,
-		a.AttemptID.String(),
-		a.CandidateUserID.String(),
-	); err != nil {
-		return translateError("browser_activity_source", access.ParticipationID.String(), err)
-	}
-
-	if err := tx.Get(ctx, &id, `SELECT id
-		FROM exam_attempts
-		WHERE id = ?
-		FOR UPDATE`, a.AttemptID.String()); err != nil {
+	if err := lockCandidateDeliveryOwner(ctx, tx, a, "browser_activity_source", access.ParticipationID.String()); err != nil {
 		return err
 	}
 
-	if err := tx.Get(
-		ctx,
-		&id,
-		`SELECT se.id
-		FROM sessions se
-		JOIN users u ON u.id = se.user_id
-		JOIN desktop_registrations dr ON dr.id = se.desktop_registration_id
-			AND dr.user_id = u.id
-		WHERE se.id = ?
-			AND se.user_id = ?
-			AND se.desktop_registration_id = ?
-			AND se.dpop_key_thumbprint = ?
-			AND dr.key_thumbprint = ?
-			AND dr.revoked_at IS NULL
-			AND se.archived_at IS NULL
-			AND se.revoked_at IS NULL
-			AND se.expires_at > clock_timestamp()
-			AND se.idle_expires_at > clock_timestamp()
-			AND u.archived_at IS NULL
-			AND u.disabled_at IS NULL
-		FOR SHARE OF se, u, dr`,
-		a.SessionID.String(),
-		a.CandidateUserID.String(),
-		a.DesktopRegistrationID.String(),
-		a.DPoPKeyThumbprint,
-		a.DPoPKeyThumbprint,
-	); err != nil {
-		return translateError("browser_activity_source", access.ParticipationID.String(), err)
-	}
-
-	if err := tx.Get(
-		ctx,
-		&id,
-		`SELECT participation_id
+	_, readErr := getOne[string](ctx, tx, "browser_activity_source", access.ParticipationID.String(), `SELECT participation_id
 		FROM exam_attempt_security_owners
 		WHERE participation_id = ?
 			AND exam_attempt_id = ?
 			AND registration_id = ?
 			AND key_thumbprint = ?
-		FOR UPDATE`,
-		access.ParticipationID.String(),
-		a.AttemptID.String(),
-		a.DesktopRegistrationID.String(),
-		a.DPoPKeyThumbprint,
-	); err != nil {
-		return translateError("browser_activity_source", access.ParticipationID.String(), err)
+		FOR UPDATE`, access.ParticipationID.String(), a.AttemptID.String(), a.DesktopRegistrationID.String(), a.DPoPKeyThumbprint)
+	if readErr != nil {
+		return readErr
 	}
 
 	return nil
@@ -256,7 +200,7 @@ func deliveryBudgetSnapshot(
 // candidate's live attempt, after locking its candidate guard.
 func (s *SQLDeliveryBudgetStore) ResolveLiveDeliveryTarget(
 	ctx context.Context,
-	access store.CandidateAttemptAccess,
+	access store.CandidateAttemptProof,
 ) (*store.DeliveryOwnerTarget, error) {
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "resolve Browser source owner", func(
 		ctx context.Context,
@@ -290,7 +234,7 @@ func (s *SQLDeliveryBudgetStore) DeliveryBudget(
 func (s *SQLDeliveryBudgetStore) lockDeliveryStop(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
-	access store.CandidateAttemptAccess,
+	access store.CandidateAttemptProof,
 ) (store.DeliveryBudgetAccess, error) {
 	var part string
 	if !access.ConnectionID.IsValid() {
@@ -370,7 +314,7 @@ func (s *SQLDeliveryBudgetStore) StopDeliveryDetails(
 			return s.projectDeliveryStop(ctx, tx, input, prior)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, _ *model.StopDeliveryDetailsResult, _ string) error {
-			return completeDeliveryStopAudit(ctx, tx, input, true)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, deliveryStopAudit(input, true))
 		},
 	})
 	if err != nil {
@@ -406,7 +350,7 @@ func (s *SQLDeliveryBudgetStore) executeDeliveryStop(
 	if err != nil {
 		return nil, err
 	}
-	if err = completeDeliveryStopAudit(ctx, tx, input, false); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, deliveryStopAudit(input, false)); err != nil {
 		return nil, err
 	}
 
@@ -505,17 +449,11 @@ func (s *SQLDeliveryBudgetStore) projectDeliveryStop(
 	return value, nil
 }
 
-func completeDeliveryStopAudit(ctx context.Context, tx *sqlxTxWrapper, input *store.DeliveryDetailsStop, replay bool) error {
-	raw, err := model.EncodeAuditData(map[string]any{
+func deliveryStopAudit(input *store.DeliveryDetailsStop, replay bool) commandAudit {
+	return commandAudit{result: map[string]any{
 		"exam_attempt_id":      input.Access.AttemptID.String(),
 		"family":               input.Request.Family,
 		"reason":               string(input.Request.Reason),
 		"idempotency_replayed": replay,
-	})
-	if err != nil {
-		return err
-	}
-
-	_, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", raw, input.AuditAt)
-	return err
+	}}
 }

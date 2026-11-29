@@ -540,7 +540,7 @@ func newTestDesktopAuthorizationService(t *testing.T, transactions store.Browser
 	require.NoError(t, err)
 	service := &Service{
 		users: desktopAuthorizationUserStoreStub{}, sessions: &desktopAuthorizationSessionStoreStub{},
-		publisher: &realtimetest.Publisher{}, securityAudit: newSecurityAuditLog(t, nil).auditor, dpop: security,
+		security: &realtimetest.Publisher{}, publisher: &realtimetest.Publisher{}, securityAudit: newSecurityAuditLog(t, nil).auditor, dpop: security,
 		attempts:       mustAuthenticationAttemptAccounting(t, newAuthenticationCacheFake()),
 		loginRateLimit: LoginRateLimitPolicy{Window: time.Minute, MaximumAttempts: 20, MaximumSourceAttempts: 100},
 		sessionPolicy:  testDesktopSessionPolicy(), newCredential: model.NewCredentialToken, now: now,

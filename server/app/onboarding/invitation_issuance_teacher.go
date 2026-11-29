@@ -251,15 +251,12 @@ func (s *Service) storeTeacherAcademicUnitInvitation(
 		AuditEventID: reference.ID,
 		AuditAt:      reference.MutationAt,
 	}
-	if commandIdempotency != nil {
-		value, storeErr := s.invitations.IssueTeacherAcademicUnitIdempotently(ctx, input, commandIdempotency)
-		if storeErr == nil && value.Duplicate {
-			return nil, apperror.New("onboarding_batch.duplicate")
-		}
-
-		return value, storeErr
+	if validationErr := input.Validate(); validationErr != nil {
+		return nil, validationErr
 	}
-
-	value, storeErr := s.invitations.IssueTeacherAcademicUnit(ctx, input)
-	return &store.InvitationCommandResult{Invitation: value}, storeErr
+	value, storeErr := s.invitations.IssueTeacherAcademicUnit(ctx, input, commandIdempotency)
+	if storeErr == nil && value.Duplicate {
+		return nil, apperror.New("onboarding_batch.duplicate")
+	}
+	return value, storeErr
 }

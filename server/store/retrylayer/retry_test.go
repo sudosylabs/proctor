@@ -47,7 +47,7 @@ type rootStub struct {
 	institution          store.InstitutionStore
 	examAuthoring        store.ExamAuthoringStore
 	examSitting          store.ExamSittingStore
-	examAttempt          store.ExamAttemptStore
+	examAttempt          *examAttemptRetryStub
 	examFocusLoss        store.ExamFocusLossStore
 	examAttemptWorkspace store.ExamAttemptWorkspaceStore
 	personalAccessToken  store.PersonalAccessTokenStore
@@ -65,7 +65,10 @@ func (s *rootStub) ExamAuthoring() store.ExamAuthoringStore {
 	return s.examAuthoring
 }
 func (s *rootStub) ExamSitting() store.ExamSittingStore { return s.examSitting }
-func (s *rootStub) ExamAttempt() store.ExamAttemptStore { return s.examAttempt }
+func (s *rootStub) ExamAttemptParticipation() store.ExamAttemptParticipationStore {
+	return s.examAttempt
+}
+func (s *rootStub) ExamAttemptSupervision() store.ExamAttemptSupervisionStore { return s.examAttempt }
 func (s *rootStub) ExamFocusLoss() store.ExamFocusLossStore {
 	return s.examFocusLoss
 }
@@ -98,12 +101,12 @@ type invitationRetryStub struct {
 	err            error
 }
 
-func (s *invitationRetryStub) IssueStudentClassIdempotently(context.Context, *store.StudentClassInvitationIssue, *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
+func (s *invitationRetryStub) IssueStudentClass(context.Context, *store.StudentClassInvitationIssue, *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
 	s.issueAttempts++
 	return nil, s.err
 }
 
-func (s *invitationRetryStub) ResendIdempotently(context.Context, *store.InvitationResend, *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {
+func (s *invitationRetryStub) Resend(context.Context, *store.InvitationResend, *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {
 	s.resendAttempts++
 	return nil, s.err
 }
@@ -175,7 +178,8 @@ type examSittingUnsafeMutationStub struct {
 }
 
 type examAttemptRetryStub struct {
-	store.ExamAttemptStore
+	store.ExamAttemptParticipationStore
+	store.ExamAttemptSupervisionStore
 	connectAttempts       int
 	renewAttempts         int
 	resolveExpiryAttempts int
@@ -243,7 +247,7 @@ func (s *examAttemptRetryStub) RenewParticipation(context.Context, *store.ExamAt
 	return nil, s.err
 }
 
-func (s *examFocusLossRetryStub) ResolveFocusLossTarget(context.Context, store.ExamAttemptFocusLossAccess) (*store.ExamAttemptFocusLossTarget, error) {
+func (s *examFocusLossRetryStub) ResolveFocusLossTarget(context.Context, store.CandidateAttemptProof) (*store.ExamAttemptFocusLossTarget, error) {
 	s.resolveFocusAttempts++
 	return nil, s.err
 }
@@ -376,9 +380,9 @@ func TestRetryOnlyRetriesExamAttemptMutationWithDurableCommandOutcome(t *testing
 	}, nil)
 	require.NoError(t, err)
 	command := &store.CommandIdempotency{UserID: model.NewUserID()}
-	_, got := layer.ExamAttempt().Connect(context.Background(), &store.ExamAttemptConnect{}, command)
+	_, got := layer.ExamAttemptParticipation().Connect(context.Background(), &store.ExamAttemptConnect{}, command)
 	require.Equal(t, transientErr, got)
-	_, got = layer.ExamAttempt().CloseConnection(context.Background(), &store.ExamAttemptConnectionClose{})
+	_, got = layer.ExamAttemptParticipation().CloseConnection(context.Background(), &store.ExamAttemptConnectionClose{})
 	require.Equal(t, transientErr, got)
 	require.Equal(t, 3, stub.connectAttempts, "Exam Attempt mutation attempts = connect")
 	require.Equal(t, 1, stub.closeAttempts, "Exam Attempt mutation attempts = connect")
@@ -394,9 +398,9 @@ func TestRetryInvitationMutationsOnlyWithDurableCommandOutcomes(t *testing.T) {
 	}, nil)
 	require.NoError(t, err)
 	command := &store.CommandIdempotency{UserID: model.NewUserID()}
-	_, _ = layer.Invitation().IssueStudentClassIdempotently(context.Background(), &store.StudentClassInvitationIssue{}, command)
-	_, _ = layer.Invitation().ResendIdempotently(context.Background(), &store.InvitationResend{}, command)
-	_, _ = layer.Invitation().IssueStudentClassIdempotently(context.Background(), &store.StudentClassInvitationIssue{}, nil)
+	_, _ = layer.Invitation().IssueStudentClass(context.Background(), &store.StudentClassInvitationIssue{}, command)
+	_, _ = layer.Invitation().Resend(context.Background(), &store.InvitationResend{}, command)
+	_, _ = layer.Invitation().IssueStudentClass(context.Background(), &store.StudentClassInvitationIssue{}, nil)
 	require.Equal(t, 4, stub.issueAttempts, "Invitation attempts issue/resend")
 	require.Equal(t, 3, stub.resendAttempts, "Invitation attempts issue/resend")
 }
@@ -411,17 +415,17 @@ func TestRetryExamAttemptRenewalExpiryAndReallowUseTheirDurableFences(t *testing
 	}, nil)
 	require.NoError(t, err)
 	ctx := context.Background()
-	_, _ = layer.ExamAttempt().RenewParticipation(ctx, &store.ExamAttemptParticipationRenewal{DesktopCompatibilityPolicyRevision: 1})
-	_, _ = layer.ExamAttempt().ResolveParticipationExpiry(ctx, model.NewExamAttemptID(), model.NewAttemptParticipationID(), 1)
-	_, _ = layer.ExamAttempt().ListExpiredParticipations(ctx, 10)
-	_, _ = layer.ExamAttempt().ExpireParticipation(ctx, &store.ExamAttemptParticipationExpiry{})
-	_, _ = layer.ExamAttempt().ReallowAttempt(ctx, &store.ExamAttemptReallow{}, &store.CommandIdempotency{})
+	_, _ = layer.ExamAttemptParticipation().RenewParticipation(ctx, &store.ExamAttemptParticipationRenewal{DesktopCompatibilityPolicyRevision: 1})
+	_, _ = layer.ExamAttemptParticipation().ResolveParticipationExpiry(ctx, model.NewExamAttemptID(), model.NewAttemptParticipationID(), 1)
+	_, _ = layer.ExamAttemptParticipation().ListExpiredParticipations(ctx, 10)
+	_, _ = layer.ExamAttemptParticipation().ExpireParticipation(ctx, &store.ExamAttemptParticipationExpiry{})
+	_, _ = layer.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{}, &store.CommandIdempotency{})
 	require.Equal(t, 3, stub.renewAttempts, "attempts renew/resolve/list/expire/reallow")
 	require.Equal(t, 3, stub.resolveExpiryAttempts, "attempts renew/resolve/list/expire/reallow")
 	require.Equal(t, 3, stub.listExpiryAttempts, "attempts renew/resolve/list/expire/reallow")
 	require.Equal(t, 1, stub.expireAttempts, "attempts renew/resolve/list/expire/reallow")
 	require.Equal(t, 3, stub.reallowAttempts, "attempts renew/resolve/list/expire/reallow")
-	_, _ = layer.ExamAttempt().ReallowAttempt(ctx, &store.ExamAttemptReallow{}, nil)
+	_, _ = layer.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{}, nil)
 	require.Equal(t, 4, stub.reallowAttempts, "ReallowAttempt() attempts without command")
 }
 
@@ -435,7 +439,7 @@ func TestRetryReadsButDoesNotAutomaticallyRetryAuditedFocusLossMutation(t *testi
 	}, nil)
 	require.NoError(t, err)
 	ctx := context.Background()
-	_, _ = layer.ExamFocusLoss().ResolveFocusLossTarget(ctx, store.ExamAttemptFocusLossAccess{})
+	_, _ = layer.ExamFocusLoss().ResolveFocusLossTarget(ctx, store.CandidateAttemptProof{})
 	_, _ = layer.ExamFocusLoss().RecordFocusLoss(ctx, &store.ExamAttemptFocusLossSignal{})
 	require.Equal(t, 3, stub.resolveFocusAttempts, "Focus Loss attempts resolve/record")
 	require.Equal(t, 1, stub.recordFocusAttempts, "Focus Loss attempts resolve/record")

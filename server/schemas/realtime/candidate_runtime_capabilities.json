@@ -1,0 +1,78 @@
+{
+  "additionalProperties": false,
+  "description": "What the candidate may do in the Attempt at the moment the server answered.",
+  "properties": {
+    "attempt_configuration": {
+      "type": "object",
+      "description": "Exactly the OpenAPI component CandidateAttemptConfiguration."
+    },
+    "browser": {
+      "type": "object",
+      "description": "Exactly the OpenAPI component CandidateBrowserCapability."
+    },
+    "departure": {
+      "type": "object",
+      "description": "Exactly the OpenAPI component CandidateDepartureCapability."
+    },
+    "exam_revision": {
+      "type": "object",
+      "description": "Exactly the OpenAPI component CandidateExamRevisionCapability."
+    },
+    "focus_loss_collection_enabled": {
+      "description": "Whether the Exam collects Focus Loss observations from the client.",
+      "type": "boolean"
+    },
+    "interaction_state": {
+      "description": "interactive while the Sitting is Open. sitting_paused while it is Paused, when Workspace changes and submission are blocked.",
+      "enum": [
+        "interactive",
+        "sitting_paused"
+      ],
+      "type": "string"
+    },
+    "pending_correction_capabilities": {
+      "description": "Capabilities blocked by live corrections that still need acknowledgement, sorted and without duplicates. Empty when nothing is waiting.",
+      "items": {
+        "type": "object",
+        "description": "Exactly the OpenAPI component CandidateCapability."
+      },
+      "maxItems": 3,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "schema_version": {
+      "description": "Version of this object's layout. Currently always 1.",
+      "enum": [
+        1
+      ],
+      "type": "integer"
+    },
+    "server_time": {
+      "description": "Server time when these capabilities were worked out.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "submission_allowed": {
+      "description": "Whether the candidate may submit now. False while the Sitting is paused or a correction that affects submission awaits acknowledgement.",
+      "type": "boolean"
+    },
+    "workspace_mutation_allowed": {
+      "description": "Whether the candidate may change the Workspace now. False while the Sitting is paused or a correction that affects the Workspace awaits acknowledgement.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "schema_version",
+    "server_time",
+    "interaction_state",
+    "attempt_configuration",
+    "focus_loss_collection_enabled",
+    "pending_correction_capabilities",
+    "workspace_mutation_allowed",
+    "submission_allowed",
+    "browser",
+    "exam_revision",
+    "departure"
+  ],
+  "type": "object"
+}

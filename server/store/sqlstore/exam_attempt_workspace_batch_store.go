@@ -145,8 +145,8 @@ func (s *SQLExamAttemptWorkspaceStore) MarkObjectsReady(
 
 	ids := make([]model.AttemptWorkspaceObjectID, len(input.Objects))
 	for index, ready := range input.Objects {
-		if !ready.ContentVersion.IsValid() || ready.Content.Validate() != nil {
-			return store.NewErrInvalidInput("attempt_workspace_object", "ready", nil)
+		if err := ready.Validate(); err != nil {
+			return err
 		}
 		ids[index] = ready.ObjectID
 	}
@@ -189,15 +189,11 @@ func markAttemptWorkspaceObjectReady(
 	ready store.ExamAttemptWorkspaceReadyObject,
 	databaseNow time.Time,
 ) error {
-	var row attemptWorkspaceObjectRow
-	if err := tx.Get(
-		ctx,
-		&row,
-		attemptWorkspaceObjectSelect+` WHERE id = ? AND workspace_id = ? FOR UPDATE`,
-		ready.ObjectID.String(),
-		workspaceID.String(),
-	); err != nil {
-		return translateError("attempt_workspace_object", ready.ObjectID.String(), err)
+	row, readErr := getOne[attemptWorkspaceObjectRow](
+		ctx, tx, "attempt_workspace_object", ready.ObjectID.String(),
+		attemptWorkspaceObjectSelect+` WHERE id = ? AND workspace_id = ? FOR UPDATE`, ready.ObjectID.String(), workspaceID.String())
+	if readErr != nil {
+		return readErr
 	}
 
 	object, err := row.model()
@@ -293,7 +289,7 @@ func (s *SQLExamAttemptWorkspaceStore) ApplyBatch(
 			command:      command,
 			auditEventID: prepared.AuditEventID,
 			execute: func(ctx context.Context, tx *sqlxTxWrapper) (attemptWorkspaceBatchOutcome, error) {
-				return applyAttemptWorkspaceBatch(ctx, tx, prepared, command)
+				return s.applyAttemptWorkspaceBatch(ctx, tx, prepared, command)
 			},
 			encode: func(outcome attemptWorkspaceBatchOutcome) ([]byte, error) {
 				return encodeOutcome(outcome)
@@ -328,7 +324,9 @@ func (s *SQLExamAttemptWorkspaceStore) ApplyBatch(
 					return store.NewErrNotFound("attempt_workspace_access", prepared.Access.WorkspaceAttemptID().String())
 				}
 
-				return completeAttemptWorkspaceBatchAudit(ctx, tx, outcome, prepared, true, originalAuditID)
+				return completeCommandAudit(ctx, tx, prepared.AuditEventID, prepared.AuditAt,
+					attemptWorkspaceBatchAudit(outcome, prepared, true, originalAuditID),
+				)
 			},
 		},
 	)
@@ -371,14 +369,13 @@ func prepareAttemptWorkspaceBatch(
 	recursive := false
 	objects := make([]model.AttemptWorkspaceObjectID, 0, len(input.Mutations))
 	for index, mutation := range input.Mutations {
-		normalized, err := prepareAttemptWorkspaceMutation(mutation)
-		if err != nil {
+		if err := mutation.Validate(); err != nil {
 			return nil, &store.ErrAttemptWorkspaceBatchItem{Index: index, Err: err}
 		}
-		prepared.Mutations[index] = normalized
-		recursive = recursive || normalized.Recursive
-		if !normalized.ObjectID.IsZero() {
-			objects = append(objects, normalized.ObjectID)
+		prepared.Mutations[index] = mutation
+		recursive = recursive || mutation.Recursive
+		if !mutation.ObjectID.IsZero() {
+			objects = append(objects, mutation.ObjectID)
 		}
 	}
 
@@ -398,68 +395,7 @@ func prepareAttemptWorkspaceBatch(
 	return &prepared, nil
 }
 
-func prepareAttemptWorkspaceMutation(input store.ExamAttemptWorkspaceMutation) (store.ExamAttemptWorkspaceMutation, error) {
-	prepared := input
-	if !prepared.EntryID.IsValid() {
-		return prepared, store.NewErrInvalidInput("attempt_workspace", "mutation", nil)
-	}
-	if prepared.Recursive &&
-		(prepared.Operation != model.AttemptWorkspaceMutationDeleteEntry || !prepared.ExpectedContentVersion.IsZero()) {
-		return prepared, store.NewErrInvalidInput("attempt_workspace", "recursive_delete", nil)
-	}
-
-	normalize := func(value string) (string, bool) {
-		path, normalizeErr := model.NormalizeAttemptWorkspacePath(value)
-		return path, normalizeErr == nil && path == value
-	}
-	switch prepared.Operation {
-	case model.AttemptWorkspaceMutationCreateFile:
-		path, valid := normalize(prepared.DestinationPath)
-		if !valid || prepared.ExpectedPath != "" || !prepared.ExpectedContentVersion.IsZero() || !prepared.ObjectID.IsValid() {
-			return prepared, store.NewErrInvalidInput("attempt_workspace", "create_file", nil)
-		}
-
-		prepared.DestinationPath = path
-	case model.AttemptWorkspaceMutationCreateDirectory:
-		path, valid := normalize(prepared.DestinationPath)
-		if !valid || prepared.ExpectedPath != "" || !prepared.ExpectedContentVersion.IsZero() || !prepared.ObjectID.IsZero() {
-			return prepared, store.NewErrInvalidInput("attempt_workspace", "create_directory", nil)
-		}
-
-		prepared.DestinationPath = path
-	case model.AttemptWorkspaceMutationReplaceFile:
-		path, valid := normalize(prepared.ExpectedPath)
-		if !valid || prepared.DestinationPath != "" || !prepared.ExpectedContentVersion.IsValid() || !prepared.ObjectID.IsValid() {
-			return prepared, store.NewErrInvalidInput("attempt_workspace", "replace_file", nil)
-		}
-
-		prepared.ExpectedPath = path
-	case model.AttemptWorkspaceMutationMoveEntry:
-		oldPath, oldValid := normalize(prepared.ExpectedPath)
-		newPath, newValid := normalize(prepared.DestinationPath)
-		if !oldValid || !newValid || oldPath == newPath || !prepared.ExpectedContentVersion.IsZero() || !prepared.ObjectID.IsZero() {
-			return prepared, store.NewErrInvalidInput("attempt_workspace", "move_entry", nil)
-		}
-
-		prepared.ExpectedPath, prepared.DestinationPath = oldPath, newPath
-	case model.AttemptWorkspaceMutationDeleteEntry:
-		path, valid := normalize(prepared.ExpectedPath)
-		if !valid ||
-			prepared.DestinationPath != "" ||
-			!prepared.ObjectID.IsZero() ||
-			(!prepared.ExpectedContentVersion.IsZero() && !prepared.ExpectedContentVersion.IsValid()) {
-			return prepared, store.NewErrInvalidInput("attempt_workspace", "delete_entry", nil)
-		}
-
-		prepared.ExpectedPath = path
-	default:
-		return prepared, store.NewErrInvalidInput("attempt_workspace", "operation", nil)
-	}
-
-	return prepared, nil
-}
-
-func applyAttemptWorkspaceBatch(
+func (s *SQLExamAttemptWorkspaceStore) applyAttemptWorkspaceBatch(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptWorkspaceBatch,
@@ -512,6 +448,7 @@ func applyAttemptWorkspaceBatch(
 		ChangedAt:   databaseNow,
 		Items:       make([]attemptWorkspaceBatchOutcomeItem, 0, len(input.Mutations)),
 	}
+	var files []workspaceFileWrite
 	for index := range input.Mutations {
 		mutation := &input.Mutations[index]
 		effect := attemptWorkspaceMutationEffect{protected: make([]string, 0, 2)}
@@ -557,13 +494,14 @@ func applyAttemptWorkspaceBatch(
 			Version: effect.version.String(),
 		})
 		outcome.ProtectedObjectIDs = append(outcome.ProtectedObjectIDs, effect.protected...)
-	}
-
-	if author.Kind == model.AttemptWorkspaceAuthorCandidate {
-		if err = matchAssistantProposals(ctx, tx, input.Access.WorkspaceAttemptID(), input.Mutations); err != nil {
-			return zero, err
+		if mutation.Operation == model.AttemptWorkspaceMutationCreateFile || mutation.Operation == model.AttemptWorkspaceMutationReplaceFile {
+			files = append(files, workspaceFileWrite{
+				path: effect.entry.Path, base: mutation.ExpectedContentVersion, sha256: effect.entry.SHA256, size: effect.entry.SizeBytes,
+			})
 		}
 	}
+
+	s.recordAssistantAttribution(ctx, tx, input.Access.WorkspaceAttemptID(), author, files)
 
 	if err = trimAttemptWorkspaceJournal(ctx, tx, target.WorkspaceID); err != nil {
 		return zero, err
@@ -571,24 +509,23 @@ func applyAttemptWorkspaceBatch(
 	if err = ensureAttemptWorkspaceCapacity(ctx, tx, target.WorkspaceID); err != nil {
 		return zero, err
 	}
-	if err = completeAttemptWorkspaceBatchAudit(ctx, tx, outcome, input, false, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		attemptWorkspaceBatchAudit(outcome, input, false, ""),
+	); err != nil {
 		return zero, err
 	}
 
 	return outcome, nil
 }
 
-// completeAttemptWorkspaceBatchAudit records what the batch did in aggregate:
-// counts by operation, the cursor range and the writer's author, never paths
-// or content. An environment batch also names its binding.
-func completeAttemptWorkspaceBatchAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
+// attemptWorkspaceBatchAudit records operation counts, cursor range and writer identity. The result
+// excludes paths and content. Environment writers include the binding fence.
+func attemptWorkspaceBatchAudit(
 	outcome attemptWorkspaceBatchOutcome,
 	batch *store.ExamAttemptWorkspaceBatch,
 	replayed bool,
 	originalAuditID string,
-) error {
+) commandAudit {
 	counts := make(map[string]int, 5)
 	for _, mutation := range batch.Mutations {
 		counts[string(mutation.Operation)]++
@@ -612,16 +549,7 @@ func completeAttemptWorkspaceBatchAudit(
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = originalAuditID
 	}
-
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-	if _, err = completeAuditEvent(ctx, tx, batch.AuditEventID, model.AuditStatusSuccess, "", encoded, batch.AuditAt); err != nil {
-		return fmt.Errorf("complete Attempt Workspace batch audit: %w", err)
-	}
-
-	return nil
+	return commandAudit{result: data, operation: "Attempt Workspace batch"}
 }
 
 // attemptWorkspaceBatchResult rebuilds the journal changes of a batch from

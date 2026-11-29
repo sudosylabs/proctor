@@ -1,6 +1,6 @@
 {
   "title": "Protocol error",
-  "description": "A stable error code and a localized message. Exam Attempt commands may add recovery members; clients ignore members they do not know.",
+  "description": "A stable error code and localized message. Some command failures include a details object defined by their error code.",
   "type": "object",
   "required": [
     "code",
@@ -18,6 +18,77 @@
       "type": "integer",
       "minimum": 1,
       "description": "Seconds to wait before retrying a rate-limited command."
+    },
+    "details": {
+      "type": "object"
     }
-  }
+  },
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "not": {
+        "required": [
+          "details"
+        ]
+      }
+    },
+    {
+      "required": [
+        "details"
+      ],
+      "properties": {
+        "code": {
+          "enum": [
+            "exam.delivery.pending_capacity",
+            "exam.delivery.replay_window_exceeded",
+            "exam.delivery.detail_budget_exhausted",
+            "exam.delivery.sequence_limit",
+            "exam.delivery.declaration_conflict",
+            "exam.delivery.upload_expired",
+            "exam.delivery.append_rate_limited",
+            "exam.delivery.summary_rate_limited"
+          ]
+        },
+        "details": {
+          "$ref": "delivery_recovery_details.json"
+        }
+      }
+    },
+    {
+      "required": [
+        "details"
+      ],
+      "properties": {
+        "code": {
+          "const": "exam.delivery.metadata_capacity"
+        },
+        "details": {
+          "oneOf": [
+            {
+              "$ref": "metadata_capacity_details.json"
+            },
+            {
+              "$ref": "browser_source_capacity_details.json"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "required": [
+        "details"
+      ],
+      "properties": {
+        "code": {
+          "enum": [
+            "exam.browser.source_budget_exhausted",
+            "exam.attempt.unavailable"
+          ]
+        },
+        "details": {
+          "$ref": "browser_source_refusal_details.json"
+        }
+      }
+    }
+  ]
 }

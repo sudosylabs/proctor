@@ -267,7 +267,7 @@ func (s *Service) getImport(
 		return OnboardingImportView{}, nil, err
 	}
 
-	value, err := s.imports.GetOnboardingImport(ctx, id)
+	value, err := s.getStoredOnboardingImport(ctx, id)
 	if err != nil {
 		return OnboardingImportView{}, nil, onboardingImportStoreErrors.Translate(err)
 	}
@@ -314,11 +314,11 @@ func (s *Service) ListOnboardingImports(
 		return paging.Page[OnboardingImportView]{}, apperror.Invalid("request.invalid", "state")
 	}
 
+	if validationErr := (store.OnboardingImportListOptions{States: query.States}).Validate(); validationErr != nil {
+		return paging.Page[OnboardingImportView]{}, apperror.Invalid("request.invalid", "state")
+	}
 	states := make([]model.OnboardingImportState, 0, len(query.States))
 	for _, state := range query.States {
-		if !state.IsValid() {
-			return paging.Page[OnboardingImportView]{}, apperror.Invalid("request.invalid", "state")
-		}
 		if !slices.Contains(states, state) {
 			states = append(states, state)
 		}
@@ -496,4 +496,12 @@ var onboardingImportStoreErrors = apperror.StoreTable{
 	Conflict:    "onboarding_import.conflict",
 	Invalid:     "request.invalid",
 	Unavailable: "onboarding_import.unavailable",
+}
+
+func (s *Service) getStoredOnboardingImport(ctx context.Context, id model.OnboardingImportID) (*store.OnboardingImport, error) {
+	query := store.OnboardingImportLookup{ID: id}
+	if err := query.Validate(); err != nil {
+		return nil, err
+	}
+	return s.imports.GetOnboardingImport(ctx, query.ID)
 }

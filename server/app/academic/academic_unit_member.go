@@ -69,7 +69,8 @@ func (s *Service) CreateAcademicUnitMember(
 	}
 	at := model.TimeUTC(s.now())
 	candidate.PrepareCreate(memberID, at)
-	if validateErr := candidate.Validate(); validateErr != nil {
+	input := &store.AcademicUnitMemberCreation{Member: candidate}
+	if validateErr := input.Validate(); validateErr != nil {
 		return nil, apperror.DomainInvalid("academic_unit_member.invalid", validateErr)
 	}
 
@@ -118,14 +119,8 @@ func (s *Service) CreateAcademicUnitMember(
 			At:         at,
 		},
 		func(ctx context.Context, reference access.MutationReference) (*model.AcademicUnitMember, error) {
-			input := &store.AcademicUnitMemberCreation{
-				Member:       candidate,
-				Recipient:    recipient,
-				Notice:       notice,
-				AuditEventID: reference.ID,
-				AuditAt:      reference.MutationAt,
-				Command:      commandIdempotency,
-			}
+			input.AuditEventID, input.AuditAt, input.Command = reference.ID, reference.MutationAt, commandIdempotency
+			input.Recipient, input.Notice = recipient, notice
 			value, storeErr := s.academicUnitMembers.Create(ctx, input)
 			changed = storeErr == nil && !input.Replayed && !input.NoOp
 			if command.Batch.Fields().Replayed != nil {
@@ -137,7 +132,7 @@ func (s *Service) CreateAcademicUnitMember(
 		AcademicUnitMemberStoreErrors.Translate,
 	)
 	if err == nil && changed {
-		s.publisher.InvalidateAuthorization(ctx, userID)
+		s.authorization.InvalidateAuthorization(ctx, userID)
 		s.publishMemberCountChanged(ctx, command.Batch, command.AcademicUnitID)
 		s.publishUserChanged(ctx, userID)
 	}
@@ -245,7 +240,7 @@ func (s *Service) EndAcademicUnitMember(
 		AcademicUnitMemberStoreErrors.Translate,
 	)
 	if err == nil && changed {
-		s.publisher.InvalidateAuthorization(ctx, current.UserID)
+		s.authorization.InvalidateAuthorization(ctx, current.UserID)
 		s.publishMemberCountChanged(ctx, command.Batch, current.AcademicUnitID)
 		s.publishUserChanged(ctx, current.UserID)
 	}

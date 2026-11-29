@@ -54,9 +54,8 @@ func (a *Authoring) ConfigureExamDraftFocusLoss(
 
 	focusLoss.MinimumDuration = time.Duration(focusLoss.MinimumDuration.Milliseconds()) * time.Millisecond
 	focusLoss.Window = time.Duration(focusLoss.Window.Milliseconds()) * time.Millisecond
-	policy := model.DefaultExamPolicySet()
-	policy.FocusLoss = focusLoss
-	if err := policy.Validate(); err != nil {
+	input := &store.ExamDraftFocusLossUpdate{FocusLoss: focusLoss}
+	if err := input.Validate(); err != nil {
 		return View{}, apperror.Invalid("exam.invalid", "focus_loss").Wrap(err)
 	}
 
@@ -128,16 +127,14 @@ func (a *Authoring) ConfigureExamDraftFocusLoss(
 		return View{}, err
 	}
 
-	result, err := a.exams.UpdateDraftFocusLoss(ctx, &store.ExamDraftFocusLossUpdate{
-		ExamID:           command.ExamID,
-		ActorUserID:      principal.UserID,
-		ManagerOverride:  action == model.ActionExamManageOverride,
-		ExpectedRevision: command.ExpectedDraftRevision,
-		FocusLoss:        focusLoss,
-		UpdatedAt:        candidate.UpdatedAt,
-		AuditEventID:     auditID,
-		AuditAt:          at,
-	}, commandIdempotency)
+	input.ExamID = command.ExamID
+	input.ActorUserID = principal.UserID
+	input.ManagerOverride = action == model.ActionExamManageOverride
+	input.ExpectedRevision = command.ExpectedDraftRevision
+	input.UpdatedAt = candidate.UpdatedAt
+	input.AuditEventID = auditID
+	input.AuditAt = at
+	result, err := a.exams.UpdateDraftFocusLoss(ctx, input, commandIdempotency)
 	if err != nil {
 		mapped := examStoreErrors.Translate(err)
 		if auditErr := a.auditor.Fail(ctx, auditID, apperror.CodeOf(mapped, "exam.unavailable")); auditErr != nil {

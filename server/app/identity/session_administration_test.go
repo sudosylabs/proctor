@@ -89,7 +89,8 @@ func newSessionAdministrationTest(t *testing.T, events *[]string, sessions store
 		Users:  accountStateResolvedUsers{},
 	})
 	composer, _, renders := accountStateMail(t, events)
-	service := withAccess(&Service{sessions: sessions, users: users, mail: composer, publisher: sessionAdministrationPublisher(events), now: now}, fixture)
+	effects := sessionAdministrationPublisher(events)
+	service := withAccess(&Service{sessions: sessions, users: users, mail: composer, security: effects, publisher: effects, now: now}, fixture)
 	return sessionAdministrationTest{service: service, inv: invocation.New(principal, model.RequestMetadata{}), access: fixture, renders: renders}
 }
 
@@ -354,7 +355,7 @@ func TestAdminSessionRevocationOutcomesPreserveAuditAndBatchResult(t *testing.T)
 			effects := sessionAdministrationPublisher(&events)
 			test := newSessionAdministrationTest(t, &events, persistence, &sessionAdministrationUserStoreFake{events: &events, user: sessionAdministrationTestUser(userID)}, func() time.Time { return now })
 			service := test.service
-			service.publisher = effects
+			service.publisher, service.security = effects, effects
 			switch outcome {
 			case "empty", "replay":
 				persistence.revokeAllResult = &store.UserSessionsRevocationResult{}

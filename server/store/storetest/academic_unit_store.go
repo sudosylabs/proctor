@@ -164,12 +164,13 @@ func testAcademicUnitStoreCreateWithAudit(t *testing.T, ss store.Store) {
 		DisplayName: "Audited Engineering",
 	}
 	unit.PrepareCreate(model.AcademicUnitID(model.NewID()), model.NowUTC())
-	saved, err := ss.AcademicUnit().Create(ctx, &store.AcademicUnitCreation{
+	savedResult, err := ss.AcademicUnit().Create(ctx, &store.AcademicUnitCreation{
 		Unit:         unit,
 		AuditEventID: attempt.ID,
 		AuditAt:      model.NowUTC(),
-	})
+	}, nil)
 	require.NoError(t, err)
+	saved := savedResult.Value
 	completed, err := ss.Audit().Get(ctx, attempt.ID)
 	require.NoError(t, err)
 	require.Equal(t, model.AuditStatusSuccess, completed.Status, "audit status")
@@ -186,7 +187,7 @@ func testAcademicUnitStoreCreateWithAudit(t *testing.T, ss store.Store) {
 		Unit:         rolledBack,
 		AuditEventID: model.NewAuditEventID(),
 		AuditAt:      model.NowUTC(),
-	})
+	}, nil)
 	require.Error(t, err, "Create() succeeded without its audit attempt")
 	found, searchErr := ss.AcademicUnit().Search(ctx, institution.ID, store.AcademicNameListOptions{Term: "rolled-back-unit", Limit: 10})
 	require.NoError(t, searchErr)

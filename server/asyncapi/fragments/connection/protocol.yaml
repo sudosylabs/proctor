@@ -478,11 +478,160 @@ components:
           payload:
             status: ok
             sequence: 2
+    exam_attempt.browser_activity.start:
+      name: exam_attempt.browser_activity.start
+      title: Start a browser activity source
+      summary: Start or transition the source for the bound Participation.
+      tags:
+        - name: command
+      payload:
+        allOf:
+          - $ref: '../../../schemas/realtime/command_request.json'
+          - type: object
+            required:
+              - data
+            properties:
+              action:
+                type: string
+                const: exam_attempt.browser_activity.start
+              data:
+                $ref: '../../../schemas/realtime/exam_attempt_browser_start.json'
+      examples:
+        - name: start browser activity
+          payload:
+            sequence: 30
+            action: exam_attempt.browser_activity.start
+            data:
+              generation: 1
+              continuity_credential: Y29udGludWl0eS1jcmVkZW50aWFsLWV4YW1wbGUtMzI
+              participation_id: h9nfemqtwz47ydgjcx1ia56br8
+              source_session_id: 018f47a0-6e53-4cc4-9d0b-97c9b6d98011
+              policy_revision_id: krc6o4sg86fsfp5ww9td55pgic
+              policy_digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              transition:
+                kind: initial
+    exam_attempt.browser_activity.append:
+      name: exam_attempt.browser_activity.append
+      title: Append browser activity
+      summary: Send an ordered batch from the bound source.
+      tags:
+        - name: command
+      payload:
+        allOf:
+          - $ref: '../../../schemas/realtime/command_request.json'
+          - type: object
+            required:
+              - data
+            properties:
+              action:
+                type: string
+                const: exam_attempt.browser_activity.append
+              data:
+                $ref: '../../../schemas/realtime/exam_attempt_browser_append.json'
+      examples:
+        - name: append browser activity
+          payload:
+            sequence: 31
+            action: exam_attempt.browser_activity.append
+            data:
+              generation: 1
+              continuity_credential: Y29udGludWl0eS1jcmVkZW50aWFsLWV4YW1wbGUtMzI
+              participation_id: h9nfemqtwz47ydgjcx1ia56br8
+              source_session_id: 018f47a0-6e53-4cc4-9d0b-97c9b6d98011
+              policy_revision_id: krc6o4sg86fsfp5ww9td55pgic
+              policy_digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              events:
+                - sequence: 1
+                  kind: browser_opened
+                  policy_revision_id: krc6o4sg86fsfp5ww9td55pgic
+                  client_occurred_at: '2026-08-17T10:00:00Z'
+    exam_attempt_browser_start_reply:
+      name: exam_attempt_browser_start_reply
+      title: Browser activity source status
+      summary: The source and its current delivery progress.
+      tags:
+        - name: reply
+      payload:
+        allOf:
+          - $ref: '../../../schemas/realtime/command_reply.json'
+          - type: object
+            required:
+              - data
+            properties:
+              data:
+                $ref: '../../../schemas/realtime/browser_source_status.json'
+      examples:
+        - name: active browser source
+          payload:
+            status: ok
+            sequence: 30
+            data:
+              allocated_through_sequence: 0
+              attempt_id: yyyyyyyyyyyyyyyyyyyyyyyyyy
+              budget_scope: null
+              closure:
+                unknown_tail: false
+              declaration_revision: 0
+              detail_mode: collecting
+              generation: 1
+              highest_contiguous_sequence: 0
+              highest_seen_sequence: 0
+              missing_ranges: []
+              missing_ranges_truncated: false
+              participation_id: h9nfemqtwz47ydgjcx1ia56br8
+              policy_digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              policy_revision_id: krc6o4sg86fsfp5ww9td55pgic
+              predecessor_source_session_id: null
+              remaining_correction_starts: 32
+              remaining_runtime_reset_starts: 16
+              runtime_reset_reason: null
+              server_time: '2026-08-17T10:00:00Z'
+              settled_through_sequence: 0
+              source_session_id: 018f47a0-6e53-4cc4-9d0b-97c9b6d98011
+              start_transition: initial
+              started_at: '2026-08-17T10:00:00Z'
+              summary: null
+              summary_only_reason: null
+              terminal_missing_through_sequence: 0
+    exam_attempt_browser_append_reply:
+      name: exam_attempt_browser_append_reply
+      title: Browser activity acknowledgement
+      summary: Receipts and current delivery progress for the submitted batch.
+      tags:
+        - name: reply
+      payload:
+        allOf:
+          - $ref: '../../../schemas/realtime/command_reply.json'
+          - type: object
+            required:
+              - data
+            properties:
+              data:
+                $ref: '../../../schemas/realtime/browser_activity_acknowledgement.json'
+      examples:
+        - name: one acknowledged event
+          payload:
+            status: ok
+            sequence: 31
+            data:
+              source_session_id: 018f47a0-6e53-4cc4-9d0b-97c9b6d98011
+              allocated_through_sequence: 1
+              highest_contiguous_sequence: 1
+              highest_seen_sequence: 1
+              missing_ranges: []
+              missing_ranges_truncated: false
+              receipts:
+                - sequence: 1
+                  event_digest: sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+                  received_at: '2026-08-17T10:00:00Z'
+              server_time: '2026-08-17T10:00:00Z'
+              settled_through_sequence: 1
+              terminal_missing_through_sequence: 0
     command_error:
       name: command_error
       title: Command error
       summary: A command was refused.
-      description: The connection stays open. A rate-limited command carries retry_after_seconds; 64 consecutive refusals close the connection with code 4005.
+      description: The error code determines the shape of details when present. retry_after_seconds advises when to retry. The transport closes the connection with code 4005 after 64 consecutive frame-budget refusals.
       tags:
         - name: reply
       payload:
@@ -503,3 +652,15 @@ components:
               code: websocket.rate_limited
               message: Too many WebSocket requests. Retry shortly.
               retry_after_seconds: 1
+        - name: metadata capacity refused
+          payload:
+            status: error
+            sequence: 4
+            error:
+              code: exam.delivery.metadata_capacity
+              message: Exam Attempt connection failed.
+              details:
+                control_metadata_bytes: 2097120
+                control_metadata_limit_bytes: 2097152
+                required_reservation_bytes: 64
+                remaining_reservable_bytes: 32

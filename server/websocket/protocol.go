@@ -37,6 +37,7 @@ const (
 // Event is a wire event. Each connection stamps its own Sequence, which never
 // crosses the cluster transport.
 type Event struct {
+	binding   *bindingSlot
 	ID        string          `json:"id"`
 	Event     string          `json:"event"`
 	Sequence  int64           `json:"sequence"`
@@ -176,13 +177,10 @@ type Response struct {
 
 // Error is the versioned WebSocket protocol error body.
 type Error struct {
-	Delivery                     *model.DeliveryRecovery               `json:"delivery,omitempty"`
-	RetryAfterSeconds            int                                   `json:"retry_after_seconds,omitempty"`
-	BrowserSourceStatus          *model.BrowserSourceStatus            `json:"browser_source_status,omitempty"`
-	CandidateRuntimeCapabilities *candidateRuntimeCapabilitiesResponse `json:"candidate_runtime_capabilities,omitempty"`
-	*model.DeliveryMetadataCapacity
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code              string `json:"code"`
+	Message           string `json:"message"`
+	RetryAfterSeconds int    `json:"retry_after_seconds,omitempty"`
+	Details           any    `json:"details,omitempty"` // Command-owned object.
 }
 
 // Hello is the first-event payload identifying a connection.

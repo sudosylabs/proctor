@@ -8,12 +8,20 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/exam"
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
+	attemptworkspace "github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/exam/correction"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/exam/resource"
@@ -21,10 +29,13 @@ import (
 	"github.com/sudosylabs/proctor/server/app/exam/sitting"
 	"github.com/sudosylabs/proctor/server/app/exam/workspace"
 	"github.com/sudosylabs/proctor/server/app/identity"
+	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/app/mail"
+	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/secretseal"
+	"github.com/sudosylabs/proctor/server/store"
 )
 
 type examServices struct {
@@ -32,7 +43,8 @@ type examServices struct {
 	copies                 *exam.Copier
 	publication            *exam.Publication
 	sittings               *sitting.Service
-	attempts               *attempt.Service
+	attempts               attemptServices
+	attemptWorkspace       *attemptworkspace.Service
 	reviews                *review.Service
 	records                *exam.Records
 	exports                *exam.Exports
@@ -86,6 +98,14 @@ func newExamServices(
 	if built.attempts, err = newAttempts(deps, shared, built.sittings, desktopBuilds); err != nil {
 		return examServices{}, err
 	}
+	if built.attemptWorkspace, err = attemptworkspace.New(attemptworkspace.Dependencies{
+		Persistence: deps.Store.ExamAttemptWorkspace(), Starter: deps.Store.ExamAttemptView(),
+		Auditor: shared.audit, Publisher: shared.realtime, Content: deps.FileContent, Now: time.Now,
+		NewEntry: model.NewAttemptWorkspaceEntryID, NewObject: model.NewAttemptWorkspaceObjectID,
+		NewVersion: model.NewWorkspaceContentVersion, Observers: deps.WorkspaceObservers,
+	}); err != nil {
+		return examServices{}, err
+	}
 	if built.reviews, err = newReviews(deps, shared, built.sittings); err != nil {
 		return examServices{}, err
 	}
@@ -121,7 +141,8 @@ func newExamAuthoring(
 		Mail:              shared.mail,
 		Authorizer:        authorizer,
 		Auditor:           shared.audit,
-		Publisher:         shared.realtime,
+		Publisher:         shared.examChanges,
+		Authorization:     shared.security,
 		Now:               time.Now,
 		NewID:             model.NewExamID,
 		InstitutionOrigin: deps.PublicURL,
@@ -192,7 +213,7 @@ func newSittings(
 		Memberships: deps.Store.AcademicUnitMember(),
 		Authorizer:  authorizer,
 		Auditor:     shared.audit,
-		Publisher:   shared.realtime,
+		Publisher:   shared.examChanges,
 		Jobs:        sittingLifecycleJobs(deps),
 		Mail:        scheduleMail,
 		Now:         time.Now,
@@ -201,63 +222,106 @@ func newSittings(
 	})
 }
 
+type attemptServices struct {
+	views         *attempt.Service
+	participation *participation.Service
+	integrity     *integrity.Service
+	delivery      *delivery.Service
+	submission    *submission.Service
+	evidenceHints *realtime.ThrottledPublisher
+}
+
 func newAttempts(
 	deps Dependencies,
 	shared sharedMechanics,
 	sittings *sitting.Service,
 	desktopBuilds *identity.Service,
-) (*attempt.Service, error) {
-	submissionMail := attempt.SubmissionReceiptMail{
-		Composer:  shared.mail,
-		Users:     deps.Store.User(),
-		Sittings:  deps.Store.ExamSitting(),
-		Revisions: deps.Store.ExamRevision(),
+) (attemptServices, error) {
+	attemptView := deps.Store.ExamAttemptView()
+	participationStore := deps.Store.ExamAttemptParticipation()
+	supervision := deps.Store.ExamAttemptSupervision()
+	screenClips := deps.Store.ExamAttemptScreenClip()
+	sittingStore := deps.Store.ExamSitting()
+	focusLoss := deps.Store.ExamFocusLoss()
+	preflights := deps.Store.SecurityPreflight()
+	native := deps.Store.NativeDelivery()
+	browser := deps.Store.BrowserDelivery()
+	budget := deps.Store.DeliveryBudget()
+	submissions := deps.Store.ExamSubmission()
+	if focusLoss == nil || preflights == nil || native == nil || browser == nil || budget == nil || screenClips == nil {
+		return attemptServices{}, errors.New("Exam Attempt dependencies are required")
 	}
-	return attempt.New(attempt.Dependencies{
-		KillSealedAssistantSessions: deps.KillSealedAssistantSessions,
 
-		AssistantSessions: deps.Store.AssistantTranscript(),
-		Persistence:       deps.Store.ExamAttempt(),
-		FocusLoss:         deps.Store.ExamFocusLoss(),
-		SecurityPreflight: deps.Store.SecurityPreflight(),
-		NativeDelivery:    deps.Store.NativeDelivery(),
-		BrowserDelivery:   deps.Store.BrowserDelivery(),
-		DeliveryBudget:    deps.Store.DeliveryBudget(),
-		Workspace:         deps.Store.ExamAttemptWorkspace(),
-		Submissions:       deps.Store.ExamSubmission(),
-		Sittings:          deps.Store.ExamSitting(),
-		Managers: attempt.SittingManagerAuthorizer{
-			Sittings:    sittings,
-			Submissions: deps.Store.ExamSubmission(),
-			Audit:       shared.audit,
-		},
-		Auditor:             shared.audit,
-		Publisher:           shared.realtime,
-		Content:             deps.FileContent,
-		Mail:                submissionMail,
-		DesktopBuilds:       desktopBuilds,
-		Now:                 time.Now,
-		NewAttemptID:        model.NewExamAttemptID,
-		NewWorkspaceID:      model.NewExamAttemptWorkspaceID,
-		NewParticipation:    model.NewAttemptParticipationID,
-		NewConnection:       model.NewAttemptConnectionID,
-		NewEvidence:         model.NewIntegrityEvidenceID,
-		NewFlag:             model.NewIntegrityFlagID,
-		NewSuspension:       model.NewAttemptSuspensionID,
-		NewFocusLossSignal:  model.NewFocusLossSignalID,
-		EnvironmentWaker:    deps.EnvironmentWaker,
-		EnvironmentSettler:  environmentSettler(deps),
-		Environments:        deps.Store.AttemptEnvironment(),
-		NewDiscrepancy:      model.NewIntegrityDiscrepancyID,
-		NewWorkspaceEntry:   model.NewAttemptWorkspaceEntryID,
-		NewWorkspaceObject:  model.NewAttemptWorkspaceObjectID,
-		NewWorkspaceVersion: model.NewWorkspaceContentVersion,
-		NewSubmission:       model.NewSubmissionID,
-		NewReceiptCode:      model.NewSubmissionReceiptCode,
-		NewDomainEvent:      model.NewDomainEventID,
-		NewJob:              model.NewJobID,
-		Operational:         deps.OperationalRecorder,
+	views, err := attempt.New(attempt.Dependencies{
+		Persistence: attemptView, Sittings: sittingStore, Managers: sittings,
+		Auditor: shared.audit, Content: deps.FileContent, DesktopBuilds: desktopBuilds, Now: time.Now,
 	})
+	if err != nil {
+		return attemptServices{}, err
+	}
+	hints, err := realtime.NewThrottledPublisher(shared.examChanges, effects.EvidenceHintWindow, nil, nil)
+	if err != nil {
+		return attemptServices{}, err
+	}
+	participants, err := participation.New(participation.Dependencies{
+		Attempts: participationStore, Supervision: supervision, AttemptViews: attemptView,
+		Sittings: sittingStore, SittingAccess: sittings,
+		Auditor: shared.audit, Publisher: shared.examChanges, Security: shared.security,
+		Bindings: shared.realtime, EnvironmentWaker: deps.EnvironmentWaker,
+		Environments: deps.Store.AttemptEnvironment(), CandidatePresentation: views.GetCandidateCorrectionPresentation,
+		EvidenceHints: hints, DesktopBuilds: desktopBuilds, Now: time.Now,
+		Operational: deps.OperationalRecorder, EnterLiveControl: views.EnterLiveControl,
+		NewAttempt: model.NewExamAttemptID, NewWorkspace: model.NewExamAttemptWorkspaceID,
+		NewParticipation: model.NewAttemptParticipationID, NewConnection: model.NewAttemptConnectionID,
+		NewEvidence: model.NewIntegrityEvidenceID, NewFlag: model.NewIntegrityFlagID, NewSuspension: model.NewAttemptSuspensionID,
+	})
+	if err != nil {
+		return attemptServices{}, err
+	}
+	seals, err := submission.New(submission.Dependencies{
+		Persistence: submissions, Attempts: attemptView, Sittings: sittingStore, Managers: sittings,
+		Auditor: shared.audit, Publisher: shared.examChanges, Bindings: shared.realtime,
+		Content: deps.FileContent, Settler: environmentSettler(deps), Operational: deps.OperationalRecorder,
+		Mail: submission.ReceiptMail{
+			Composer: shared.mail, Users: deps.Store.User(), Sittings: sittingStore, Revisions: deps.Store.ExamRevision(),
+		},
+		NewSubmission: model.NewSubmissionID, NewReceiptCode: model.NewSubmissionReceiptCode,
+		NewDomainEvent: model.NewDomainEventID, NewJob: model.NewJobID,
+	})
+	if err != nil {
+		return attemptServices{}, err
+	}
+	integrityEffects := effects.Integrity{Publisher: shared.examChanges, Bindings: shared.realtime, Hints: hints}
+	deliveries := delivery.New(delivery.Dependencies{
+		Native: native, Browser: browser, Budget: budget,
+		Auditor: shared.audit, Publisher: shared.examChanges, Effects: integrityEffects,
+		DesktopBuilds: desktopBuilds, Operational: deps.OperationalRecorder, Now: time.Now,
+		EnterControl: views.EnterDeliveryControl,
+	})
+	integrityService := integrity.New(integrity.Dependencies{
+		Effects: integrityEffects, AttemptViews: attemptView, Participation: participationStore, ScreenClips: screenClips,
+		Sittings: sittingStore, FocusLoss: focusLoss,
+		SecurityPreflight: preflights, BrowserDelivery: browser, DeliveryBudget: budget,
+		Managers:     integrity.SittingManagerAuthorizer{Sittings: sittings, Submissions: submissions},
+		ManagerAudit: shared.audit, Auditor: shared.audit.MutationAudit(), Content: deps.FileContent,
+		Publisher: shared.examChanges, Operational: deps.OperationalRecorder, Now: time.Now,
+		NewEvidence: model.NewIntegrityEvidenceID, NewFlag: model.NewIntegrityFlagID, NewSuspension: model.NewAttemptSuspensionID,
+		NewFocusLossSignal: model.NewFocusLossSignalID, NewDiscrepancy: model.NewIntegrityDiscrepancyID,
+		EnterLiveControl: views.EnterLiveControl, EnterDeliveryControl: views.EnterDeliveryControl,
+		ResolveDesktopBuild: func(ctx context.Context, principal model.Principal) (model.DesktopBuildTuple, int64, error) {
+			build, err := desktopBuilds.ResolveAttemptDesktopBuild(ctx, principal)
+			return build.Build, build.CompatibilityPolicyRevision, err
+		},
+		CandidateCapabilities: func(ctx context.Context, inv invocation.Invocation, proof participation.CandidateAccess) (store.CandidateRuntimeCapabilities, error) {
+			presentation, err := views.GetCandidateExamPresentation(ctx, inv, proof)
+			return presentation.RuntimeCapabilities, err
+		},
+		BrowserDeliveryFailure: deliveries.BrowserDeliveryFailure,
+	})
+	return attemptServices{
+		views: views, participation: participants, integrity: integrityService,
+		delivery: deliveries, submission: seals, evidenceHints: hints,
+	}, nil
 }
 
 func newReviews(deps Dependencies, shared sharedMechanics, sittings *sitting.Service) (*review.Service, error) {
@@ -275,7 +339,7 @@ func newReviews(deps Dependencies, shared sharedMechanics, sittings *sitting.Ser
 			Audit:    shared.audit,
 		},
 		Auditor:       shared.audit,
-		Publisher:     shared.realtime,
+		Publisher:     shared.examChanges,
 		Mail:          resultReleaseMail,
 		Now:           time.Now,
 		NewReviewID:   model.NewSubmissionReviewID,
@@ -315,7 +379,7 @@ func newCorrections(
 		Memberships:       deps.Store.AcademicUnitMember(),
 		Authorizer:        authorizer,
 		Auditor:           shared.audit,
-		Publisher:         shared.realtime,
+		Publisher:         shared.examChanges,
 		Content:           deps.FileContent,
 		Now:               time.Now,
 		NewStageID:        model.NewExamCorrectionResourceStageID,
@@ -387,7 +451,7 @@ func sittingLifecycleJobs(deps Dependencies) jobs.ExamSittingLifecycleJobFactory
 	return factory
 }
 
-func environmentSettler(deps Dependencies) attempt.EnvironmentSettler {
+func environmentSettler(deps Dependencies) submission.EnvironmentSettler {
 	if !deps.ExecutionEnabled || deps.Store.AttemptEnvironment() == nil || deps.EnvironmentSettles == nil {
 		return nil
 	}
@@ -405,32 +469,45 @@ func environmentSettler(deps Dependencies) attempt.EnvironmentSettler {
 	return settler
 }
 
-// newTerminals returns nil when the installation runs no execution
-// environments.
-func newTerminals(deps Dependencies, attempts *attempt.Service) (*environment.Terminals, error) {
-	if deps.EnvironmentHosts == nil || deps.Store.AttemptEnvironment() == nil || attempts == nil {
-		return nil, nil
+// newEnvironmentServices leaves both services disabled when the installation
+// has no execution host or environment store.
+func newEnvironmentServices(deps Dependencies, attempts *participation.Service) (*environment.Terminals, *environment.Previews, error) {
+	environments := deps.Store.AttemptEnvironment()
+	if deps.EnvironmentHosts == nil || environments == nil || attempts == nil {
+		return nil, nil, nil
 	}
-	return environment.NewTerminals(environment.TerminalsDependencies{
-		Environments: deps.Store.AttemptEnvironment(),
-		Evidence:     deps.Store.ExamAttemptWorkspace(),
-		Hosts:        deps.EnvironmentHosts,
-		Candidates:   environment.AttemptCandidates(attempts),
-		Report:       deps.EnvironmentDiagnostics,
+	access, err := environment.NewAccess(environments, deps.EnvironmentHosts, environment.AttemptCandidates(attempts))
+	if err != nil {
+		return nil, nil, err
+	}
+	terminals, err := environment.NewTerminals(environment.TerminalsDependencies{
+		Access: access, Evidence: deps.Store.ExamAttemptWorkspace(), Report: deps.EnvironmentDiagnostics,
 	})
+	if err != nil {
+		return nil, nil, err
+	}
+	previews, err := environment.NewPreviews(environment.PreviewsDependencies{
+		Access: access, Usage: environments, Report: deps.EnvironmentDiagnostics,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return terminals, previews, nil
 }
 
 // newAssistant returns nil when the installation has the assistant off, so
 // every assistant route answers exam.attempt.assistant_unavailable.
-func newAssistant(deps Dependencies, shared sharedMechanics, attempts *attempt.Service,
-	terminals *environment.Terminals) (*assistant.Service, error) {
+func newAssistant(deps Dependencies, shared sharedMechanics, attempts *attempt.Service, participants *participation.Service,
+	workspaces *attemptworkspace.Service, terminals *environment.Terminals) (*assistant.Service, error) {
 	if !deps.AssistantEnabled || deps.AssistantGateway == nil || deps.Store.AssistantTranscript() == nil {
 		return nil, nil
 	}
 	return assistant.New(assistant.Dependencies{
-		Wake:              shared.realtime.NotifyAssistantChanged,
+		Cluster:           deps.AssistantCluster,
 		Transcripts:       deps.Store.AssistantTranscript(),
 		Attempts:          attempts,
+		Participation:     participants,
+		Workspace:         workspaces,
 		Terminals:         terminals,
 		Gateway:           deps.AssistantGateway,
 		Limits:            deps.AssistantLimits,

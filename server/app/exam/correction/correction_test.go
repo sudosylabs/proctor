@@ -223,14 +223,13 @@ type correctionSittingsFake struct {
 	candidateIDs []model.UserID
 }
 
-func (s *correctionSittingsFake) ListCandidateInvalidationTargetsBySitting(
-	context.Context,
-	model.ExamSittingID,
-	model.UserID,
-	int,
-) ([]model.UserID, error) {
+func (s *correctionSittingsFake) ListInvalidationTargets(context.Context, store.InvalidationScope) ([]store.ExamSittingInvalidationTarget, error) {
 	s.f.order = append(s.f.order, "candidates")
-	return s.candidateIDs, nil
+	targets := make([]store.ExamSittingInvalidationTarget, 0, len(s.candidateIDs))
+	for _, id := range s.candidateIDs {
+		targets = append(targets, store.ExamSittingInvalidationTarget{CandidateUserID: id})
+	}
+	return targets, nil
 }
 
 // Resolve gives the real authorizer the Sitting's Exam.

@@ -43,13 +43,11 @@ func (s *SQLExamSubmissionStore) ListAutomaticSealTargets(ctx context.Context,
 		return nil, store.NewErrInvalidInput("exam_submission", "automatic_seal_list", nil)
 	}
 
-	var rows []automaticExamSubmissionTargetRow
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT a.exam_id, a.exam_sitting_id, s.class_id,
+	query := `SELECT a.exam_id, a.exam_sitting_id, s.class_id,
 			e.academic_unit_id, a.candidate_user_id AS candidate_id, a.id AS attempt_id,
 			w.id AS workspace_id, s.exam_revision_id AS current_revision_id,
 			p.id AS participation_id, p.generation, c.id AS connection_id
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id AND s.exam_id = a.exam_id
+		` + attemptSittingFrom + `
 		JOIN exams e ON e.id = a.exam_id
 		JOIN exam_attempt_workspaces w ON w.exam_attempt_id = a.id
 		JOIN LATERAL (
@@ -70,15 +68,17 @@ func (s *SQLExamSubmissionStore) ListAutomaticSealTargets(ctx context.Context,
 		WHERE a.exam_sitting_id = ?
 			AND s.state = 'closing'
 			AND a.state IN ('active', 'ready', 'suspended')
-			AND a.id > ?
 			AND NOT EXISTS (
 				SELECT 1
 				FROM exam_submissions sub
 				WHERE sub.exam_attempt_id = a.id
 					AND sub.sealed = true
-			)
-		ORDER BY a.id
-		LIMIT ?`, options.SittingID.String(), options.AfterAttemptID.String(), options.Limit); err != nil {
+			)`
+	order := keysetOrder{first: "a.id"}
+	cursor := keysetCursor{options.AfterAttemptID.String()}
+	query, args := order.appendPage(query, []any{options.SittingID.String()}, &cursor, options.Limit)
+	rows, err := list[automaticExamSubmissionTargetRow](ctx, s.GetMaster(), "exam_submission", options.SittingID.String(), query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list automatic Exam Submission targets: %w", err)
 	}
 
@@ -376,7 +376,9 @@ func sealAutomaticExamSubmission(
 	if err = bindAssistantDigest(ctx, tx, &outcome); err != nil {
 		return nil, err
 	}
-	if err = completeExamSubmissionAudit(ctx, tx, outcome, input.AuditEventID, input.AuditAt, false, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		examSubmissionAudit(outcome, false, ""),
+	); err != nil {
 		return nil, err
 	}
 	if err = insertExamSubmissionReceiptMail(ctx, tx, input.Notice, payloadKeyID); err != nil {
@@ -540,8 +542,7 @@ func lockAutomaticExamSubmission(
 			p.end_reason AS participation_end_reason, c.session_id, c.state AS connection_state,
 			c.opened_at AS connection_opened_at, c.closed_at AS connection_closed_at,
 			c.close_reason AS connection_close_reason, r.policy_canonical
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id AND s.exam_id = a.exam_id
+		`+attemptSittingFrom+`
 		JOIN exams e ON e.id = a.exam_id
 		JOIN exam_attempt_workspaces w ON w.exam_attempt_id = a.id
 		LEFT JOIN exam_submissions sub ON sub.exam_attempt_id = a.id AND sub.sealed = true
@@ -931,18 +932,13 @@ func replayAutomaticExamSubmission(
 	input *store.ExamSubmissionAutomaticSeal,
 	target store.ExamSubmissionAutomaticSealTarget,
 ) (*store.ExamSubmissionAutomaticSealResult, error) {
-	var row examSubmissionHeaderRow
-	if err := tx.Get(
-		ctx,
-		&row,
-		examSubmissionHeaderSelect+`
+	row, readErr := getOne[examSubmissionHeaderRow](ctx, tx, "exam_submission", target.AttemptID.String(), examSubmissionHeaderSelect+`
 		WHERE exam_attempt_id = ?
 			AND sealed = true
 			AND work_retired_at IS NULL
-		FOR UPDATE`,
-		target.AttemptID.String(),
-	); err != nil {
-		return nil, translateError("exam_submission", target.AttemptID.String(), err)
+		FOR UPDATE`, target.AttemptID.String())
+	if readErr != nil {
+		return nil, readErr
 	}
 
 	submission, err := row.model()
@@ -975,7 +971,9 @@ func replayAutomaticExamSubmission(
 	if err = bindAssistantDigest(ctx, tx, &outcome); err != nil {
 		return nil, err
 	}
-	if err = completeExamSubmissionAudit(ctx, tx, outcome, input.AuditEventID, input.AuditAt, true, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		examSubmissionAudit(outcome, true, ""),
+	); err != nil {
 		return nil, err
 	}
 

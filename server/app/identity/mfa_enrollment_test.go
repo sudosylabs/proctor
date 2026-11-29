@@ -163,7 +163,7 @@ func newTestMFAApplicationService(
 	service := &Service{
 		users: mfaApplicationUserStoreFake{}, mfaCredentials: persistence, passwords: mfaPasswordCredentialsFake{},
 		sessions: mfaApplicationSessionStoreFake{persistence: persistence}, institutions: mfaApplicationInstitutionStoreFake{persistence: persistence},
-		securityAudit: audit.auditor, publisher: effects, mail: composer, mfa: mustTestMFAMechanics(t),
+		securityAudit: audit.auditor, security: effects, publisher: effects, mail: composer, mfa: mustTestMFAMechanics(t),
 		authorizer: mfaTestAccess(t).Authorizer, capabilities: noCapabilities(),
 		attempts:       &AttemptAccounting{deps: AttemptAccountingDependencies{Cache: newAuthenticationCacheFake()}},
 		loginRateLimit: LoginRateLimitPolicy{MaximumAttempts: 100, MaximumSourceAttempts: 1000, Window: time.Minute},

@@ -67,10 +67,10 @@ func newSQLPluginSettingsStore(sqlStore *SQLStore) store.PluginSettingsStore {
 
 // List returns every saved plugin's settings, ordered by plugin ID.
 func (s SQLPluginSettingsStore) List(ctx context.Context) ([]*model.PluginSettings, error) {
-	var rows []pluginSettingsRow
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT plugin_id, revision, enabled, settings, created_at, updated_at
-		FROM plugin_settings ORDER BY plugin_id`); err != nil {
-		return nil, fmt.Errorf("list plugin settings: %w", err)
+	rows, readErr := list[pluginSettingsRow](ctx, s.GetMaster(), "plugin_settings", "", `SELECT plugin_id, revision, enabled, settings, created_at, updated_at
+		FROM plugin_settings ORDER BY plugin_id`)
+	if readErr != nil {
+		return nil, fmt.Errorf("list plugin settings: %w", readErr)
 	}
 	settings := make([]*model.PluginSettings, 0, len(rows))
 	for _, row := range rows {
@@ -126,7 +126,9 @@ func (s SQLPluginSettingsStore) Replace(
 				outcome pluginSettingsReplacementOutcome,
 				originalAuditID string,
 			) error {
-				return completePluginSettingsAudit(ctx, tx, input, outcome, true, originalAuditID)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+					pluginSettingsAudit(input, outcome, true, originalAuditID),
+				)
 			},
 		},
 	)
@@ -203,7 +205,9 @@ func replacePluginSettings(
 		outcome = pluginSettingsReplacementOutcome{Settings: candidate, Changed: changed}
 	}
 
-	if err = completePluginSettingsAudit(ctx, tx, input, outcome, false, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		pluginSettingsAudit(input, outcome, false, ""),
+	); err != nil {
 		return pluginSettingsReplacementOutcome{}, err
 	}
 	return outcome, nil
@@ -316,14 +320,12 @@ func decodePluginSettingsReplacementOutcome(encoded []byte) (pluginSettingsRepla
 	return outcome, nil
 }
 
-func completePluginSettingsAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
+func pluginSettingsAudit(
 	input *store.PluginSettingsReplacement,
 	outcome pluginSettingsReplacementOutcome,
 	replayed bool,
 	originalAuditID string,
-) error {
+) commandAudit {
 	data := map[string]any{
 		"operation":          "replace",
 		"expected_revision":  input.ExpectedRevision,
@@ -337,14 +339,7 @@ func completePluginSettingsAudit(
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = originalAuditID
 	}
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return store.NewErrInvalidInput("plugin_settings", "audit", nil).Wrap(err)
-	}
-	if _, err := completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", encoded, input.AuditAt); err != nil {
-		return fmt.Errorf("complete plugin settings audit: %w", err)
-	}
-	return nil
+	return commandAudit{result: data, operation: "plugin settings", encodingResource: "plugin_settings"}
 }
 
 var _ store.PluginSettingsStore = (*SQLPluginSettingsStore)(nil)

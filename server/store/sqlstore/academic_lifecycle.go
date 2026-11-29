@@ -9,7 +9,6 @@ package sqlstore
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
@@ -28,14 +27,7 @@ func (a *academicMutationAudit) complete(ctx context.Context, tx *sqlxTxWrapper,
 	if a == nil {
 		return nil
 	}
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-	if _, err := completeAuditEvent(ctx, tx, a.eventID, model.AuditStatusSuccess, "", encoded, a.at); err != nil {
-		return fmt.Errorf("complete academic mutation audit: %w", err)
-	}
-	return nil
+	return completeCommandAudit(ctx, tx, a.eventID, a.at, commandAudit{operation: "academic mutation", result: data})
 }
 
 func requireAcademicRevision(entity string, expected, current int64) error {

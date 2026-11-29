@@ -41,7 +41,7 @@ func (examAttemptManualSuspensionOutcome) outcomeDocument() {}
 // a kick, and conflicts as attempt_participation_expired so the caller records
 // it through ExpireParticipation. The candidate's own attempt and a missing
 // manager relationship are not found.
-func (s *SQLExamAttemptStore) SuspendAttempt(
+func (s *SQLExamAttemptSupervisionStore) SuspendAttempt(
 	ctx context.Context,
 	input *store.ExamAttemptManualSuspension,
 	command *store.CommandIdempotency,
@@ -87,7 +87,7 @@ func (s *SQLExamAttemptStore) SuspendAttempt(
 			if err := guardExamAttemptReallowAuthority(ctx, tx, guard, false); err != nil {
 				return err
 			}
-			return completeExamAttemptManualSuspensionAudit(ctx, tx, value, true, originalAuditID, input.AuditEventID, input.AuditAt)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptManualSuspensionAudit(value, true, originalAuditID))
 		},
 	})
 	if err != nil {
@@ -160,9 +160,7 @@ func (row manualSuspensionAttemptRow) domain(attemptID model.ExamAttemptID) (*mo
 const manualSuspensionAttemptSelect = `SELECT a.exam_id, a.exam_sitting_id, s.class_id,
 		a.candidate_user_id, a.admission_revision_id, a.state, a.created_at, a.updated_at,
 		a.submitted_at, s.scheduled_end_at, a.revision
-	FROM exam_attempts a
-	JOIN exam_sittings s ON s.id = a.exam_sitting_id
-		AND s.exam_id = a.exam_id
+	` + attemptSittingFrom + `
 	WHERE a.id = ?`
 
 type manualSuspensionParticipationRow struct {
@@ -238,9 +236,12 @@ func suspendExamAttemptByManager(
 	input *store.ExamAttemptManualSuspension,
 ) (examAttemptManualSuspensionOutcome, error) {
 	var zero examAttemptManualSuspensionOutcome
-	var attemptRow manualSuspensionAttemptRow
-	if err := tx.Get(ctx, &attemptRow, manualSuspensionAttemptSelect, input.AttemptID.String()); err != nil {
-		return zero, translateError("exam_attempt", input.AttemptID.String(), err)
+	attemptRow, readErr := getOne[manualSuspensionAttemptRow](
+		ctx,
+		tx,
+		"exam_attempt", input.AttemptID.String(), manualSuspensionAttemptSelect, input.AttemptID.String())
+	if readErr != nil {
+		return zero, readErr
 	}
 	if attemptRow.Revision != input.ExpectedRevision {
 		return zero, store.NewErrConflict("exam_attempt", "exam_attempt_revision", nil)
@@ -385,7 +386,7 @@ func suspendExamAttemptByManager(
 		return zero, fmt.Errorf("create manual Attempt Suspension: %w", translateError("attempt_suspension", suspension.ID.String(), err))
 	}
 
-	if err = completeExamAttemptManualSuspensionAudit(ctx, tx, outcome, false, "", input.AuditEventID, input.AuditAt); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptManualSuspensionAudit(outcome, false, "")); err != nil {
 		return zero, err
 	}
 
@@ -441,15 +442,7 @@ func lockKickedParticipation(ctx context.Context, tx *sqlxTxWrapper, attemptID m
 	return participation, connection, nil
 }
 
-func completeExamAttemptManualSuspensionAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	value examAttemptManualSuspensionOutcome,
-	replayed bool,
-	originalAuditID string,
-	auditID model.AuditEventID,
-	auditAt time.Time,
-) error {
+func examAttemptManualSuspensionAudit(value examAttemptManualSuspensionOutcome, replayed bool, originalAuditID string) commandAudit {
 	data := map[string]any{
 		"exam_id":           value.ExamID,
 		"exam_sitting_id":   value.SittingID,
@@ -462,22 +455,13 @@ func completeExamAttemptManualSuspensionAudit(
 	if replayed {
 		data["original_audit_event_id"] = originalAuditID
 	}
-
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-	if _, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", encoded, auditAt); err != nil {
-		return fmt.Errorf("complete Exam Attempt manual suspension audit: %w", err)
-	}
-
-	return nil
+	return commandAudit{result: data, operation: "Exam Attempt manual suspension"}
 }
 
 // loadExamAttemptManualSuspensionResult rehydrates the committed kick from
 // its immutable episode start, ended generation, and closed connection, so an
 // exact replay returns the original result even after a later re-allow.
-func (s *SQLExamAttemptStore) loadExamAttemptManualSuspensionResult(ctx context.Context,
+func (s *SQLExamAttemptSupervisionStore) loadExamAttemptManualSuspensionResult(ctx context.Context,
 	value examAttemptManualSuspensionOutcome,
 ) (*store.ExamAttemptManualSuspensionResult, error) {
 	attemptID, err := model.ParseExamAttemptID(value.AttemptID)
@@ -490,9 +474,12 @@ func (s *SQLExamAttemptStore) loadExamAttemptManualSuspensionResult(ctx context.
 		return nil, invalidPersistedState("command_outcome", "class_id", err)
 	}
 
-	var attemptRow manualSuspensionAttemptRow
-	if err = s.GetMaster().Get(ctx, &attemptRow, manualSuspensionAttemptSelect, attemptID.String()); err != nil {
-		return nil, translateError("exam_attempt", attemptID.String(), err)
+	attemptRow, err := getOne[manualSuspensionAttemptRow](
+		ctx,
+		s.GetMaster(),
+		"exam_attempt", attemptID.String(), manualSuspensionAttemptSelect, attemptID.String())
+	if err != nil {
+		return nil, err
 	}
 
 	attempt, err := attemptRow.domain(attemptID)
@@ -500,7 +487,7 @@ func (s *SQLExamAttemptStore) loadExamAttemptManualSuspensionResult(ctx context.
 		return nil, err
 	}
 
-	var suspensionRow struct {
+	suspensionRow, err := getOne[struct {
 		ParticipationID string    `db:"participation_id"`
 		Generation      int64     `db:"generation"`
 		AttemptRevision int64     `db:"suspension_attempt_revision"`
@@ -509,15 +496,15 @@ func (s *SQLExamAttemptStore) loadExamAttemptManualSuspensionResult(ctx context.
 		StartedAt       time.Time `db:"started_at"`
 		FlagID          string    `db:"flag_id"`
 		SuspendedBy     string    `db:"suspended_by_user_id"`
-	}
-	if err = s.GetMaster().Get(ctx, &suspensionRow, `SELECT participation_id, generation,
+	}](ctx, s.GetMaster(), "attempt_suspension", value.SuspensionID, `SELECT participation_id, generation,
 			suspension_attempt_revision, source, candidate_reason, started_at,
 			COALESCE(integrity_flag_id, '') AS flag_id,
 			COALESCE(suspended_by_user_id, '') AS suspended_by_user_id
 		FROM exam_attempt_suspensions
 		WHERE id = ?
-			AND exam_attempt_id = ?`, value.SuspensionID, attemptID.String()); err != nil {
-		return nil, translateError("attempt_suspension", value.SuspensionID, err)
+			AND exam_attempt_id = ?`, value.SuspensionID, attemptID.String())
+	if err != nil {
+		return nil, err
 	}
 
 	source := model.AttemptSuspensionSource(suspensionRow.Source)
@@ -535,12 +522,14 @@ func (s *SQLExamAttemptStore) loadExamAttemptManualSuspensionResult(ctx context.
 		return nil, invalidPersistedState("attempt_suspension", "manual_outcome", errors.New("mismatched manual Suspension outcome"))
 	}
 
-	var participationRow manualSuspensionParticipationRow
-	if err = s.GetMaster().Get(ctx, &participationRow, `SELECT `+manualSuspensionParticipationColumns+`
+	participationRow, err := getOne[manualSuspensionParticipationRow](
+		ctx, s.GetMaster(), "attempt_participation", value.ParticipationID,
+		`SELECT `+manualSuspensionParticipationColumns+`
 		FROM exam_attempt_participations
 		WHERE id = ?
-			AND exam_attempt_id = ?`, value.ParticipationID, attemptID.String()); err != nil {
-		return nil, translateError("attempt_participation", value.ParticipationID, err)
+			AND exam_attempt_id = ?`, value.ParticipationID, attemptID.String())
+	if err != nil {
+		return nil, err
 	}
 
 	participation, err := participationRow.domain(attemptID)
@@ -583,21 +572,16 @@ func (s *SQLExamAttemptStore) loadExamAttemptManualSuspensionResult(ctx context.
 		},
 	}
 	if value.ConnectionID != "" {
-		var connectionRow attemptConnectionRow
-		if err = s.GetMaster().Get(
-			ctx,
-			&connectionRow,
+		connectionRow, err := getOne[attemptConnectionRow](
+			ctx, s.GetMaster(), "attempt_connection", value.ConnectionID,
 			`SELECT id, exam_attempt_id, participation_id, session_id, state, opened_at, closed_at,
 				close_reason
 			FROM exam_attempt_connections
 			WHERE id = ?
 				AND exam_attempt_id = ?
-				AND participation_id = ?`,
-			value.ConnectionID,
-			attemptID.String(),
-			participation.ID.String(),
-		); err != nil {
-			return nil, translateError("attempt_connection", value.ConnectionID, err)
+				AND participation_id = ?`, value.ConnectionID, attemptID.String(), participation.ID.String())
+		if err != nil {
+			return nil, err
 		}
 
 		connection, connectionErr := connectionRow.model()

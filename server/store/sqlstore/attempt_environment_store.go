@@ -116,11 +116,11 @@ func (s SQLAttemptEnvironmentStore) Get(ctx context.Context, attemptID model.Exa
 	if !attemptID.IsValid() {
 		return nil, store.NewErrInvalidInput("attempt_environment", "attempt_id", nil)
 	}
-	var row attemptEnvironmentRow
-	if err := s.GetMaster().Get(ctx, &row, `SELECT `+attemptEnvironmentColumns+`
-		FROM exam_attempt_environments WHERE exam_attempt_id = ?`, attemptID.String()); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, store.NewErrNotFound("attempt_environment", attemptID.String())
+	row, err := getOne[attemptEnvironmentRow](ctx, s.GetMaster(), "attempt_environment", attemptID.String(), `SELECT `+attemptEnvironmentColumns+`
+		FROM exam_attempt_environments WHERE exam_attempt_id = ?`, attemptID.String())
+	if err != nil {
+		if store.IsNotFound(err) {
+			return nil, err
 		}
 		return nil, fmt.Errorf("get attempt environment: %w", err)
 	}
@@ -490,15 +490,16 @@ func (s SQLAttemptEnvironmentStore) RecordSettleIncomplete(ctx context.Context, 
 	) (struct{}, error) {
 		// The attempt row first, as the seal and the environment's writes
 		// take it, so no seal interleaves.
-		var attemptState string
-		if err := tx.Get(ctx, &attemptState, `SELECT state FROM exam_attempts WHERE id = ? FOR UPDATE`,
-			input.AttemptID.String()); err != nil {
-			return struct{}{}, translateError("exam_attempt", input.AttemptID.String(), err)
+		attemptState, readErr := getOne[string](
+			ctx, tx, "exam_attempt", input.AttemptID.String(),
+			`SELECT state FROM exam_attempts WHERE id = ? FOR UPDATE`, input.AttemptID.String())
+		if readErr != nil {
+			return struct{}{}, readErr
 		}
-		var row attemptEnvironmentRow
-		if err := tx.Get(ctx, &row, `SELECT `+attemptEnvironmentColumns+`
-			FROM exam_attempt_environments WHERE exam_attempt_id = ? FOR UPDATE`, input.AttemptID.String()); err != nil {
-			return struct{}{}, translateError("attempt_environment", input.AttemptID.String(), err)
+		row, readErr := getOne[attemptEnvironmentRow](ctx, tx, "attempt_environment", input.AttemptID.String(), `SELECT `+attemptEnvironmentColumns+`
+			FROM exam_attempt_environments WHERE exam_attempt_id = ? FOR UPDATE`, input.AttemptID.String())
+		if readErr != nil {
+			return struct{}{}, readErr
 		}
 		environment, err := row.model()
 		if err != nil {

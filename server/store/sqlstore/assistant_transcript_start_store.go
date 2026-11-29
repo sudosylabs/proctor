@@ -43,10 +43,6 @@ func (s *SQLAssistantTranscriptStore) Start(ctx context.Context, input *store.As
 		!input.TurnID.IsValid() || !model.IsValidCredentialToken(input.OwnerToken) || !input.AuditEventID.IsValid() || input.AuditAt.IsZero() {
 		return nil, store.NewErrInvalidInput("assistant_message", "start", nil)
 	}
-	turn := model.AssistantTurn{ConversationID: input.ConversationID, TurnID: input.TurnID, Role: "candidate", Text: input.Text, Final: true}
-	if !turn.Valid() {
-		return nil, store.NewErrInvalidInput("assistant_message", "text", nil)
-	}
 	result, err := runIdempotentMutation(ctx, s.SQLStore, "start assistant turn", idempotentMutation[assistantStartOutcome]{
 		command: command, auditEventID: input.AuditEventID,
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (assistantStartOutcome, error) {

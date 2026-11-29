@@ -45,12 +45,12 @@ func newSQLInstallationStore(sqlStore *SQLStore) store.InstallationStore {
 }
 
 func (s SQLInstallationStore) Get(ctx context.Context) (*model.InstallationState, error) {
-	var row installationStateRow
-	if err := s.GetMaster().Get(ctx, &row, `
+	row, readErr := getOne[installationStateRow](ctx, s.GetMaster(), "installation", "singleton", `
 		SELECT initialized_at, institution_id, administrator_user_id
 		FROM installation_states
-		WHERE singleton = 1`); err != nil {
-		return nil, translateError("installation", "singleton", err)
+		WHERE singleton = 1`)
+	if readErr != nil {
+		return nil, readErr
 	}
 	return row.model()
 }

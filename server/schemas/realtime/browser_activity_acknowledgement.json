@@ -1,0 +1,82 @@
+{
+  "additionalProperties": false,
+  "description": "Receipts for the events just sent, with the source's current delivery progress.",
+  "properties": {
+    "allocated_through_sequence": {
+      "description": "Highest sequence number reserved for the source so far.",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "highest_contiguous_sequence": {
+      "description": "Highest sequence number such that every event from 1 up to it has been received.",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "highest_seen_sequence": {
+      "description": "Highest sequence number the server has received.",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "missing_ranges": {
+      "description": "Up to the first 32 ranges of positions that are neither received nor declared missing, in ascending order.",
+      "items": {
+        "$ref": "sequence_range.json"
+      },
+      "maxItems": 32,
+      "type": "array"
+    },
+    "missing_ranges_truncated": {
+      "description": "True when there are more missing ranges than missing_ranges lists.",
+      "type": "boolean"
+    },
+    "receipts": {
+      "description": "One receipt for each event in the request.",
+      "items": {
+        "$ref": "browser_event_receipt.json"
+      },
+      "maxItems": 64,
+      "minItems": 1,
+      "type": "array"
+    },
+    "server_time": {
+      "description": "Server time when the events were acknowledged.",
+      "format": "date-time",
+      "pattern": "Z$",
+      "type": "string"
+    },
+    "settled_through_sequence": {
+      "description": "Highest sequence number such that every position up to it has been received or declared missing.",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "source_session_id": {
+      "description": "ID of the browser activity source.",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "type": "string"
+    },
+    "terminal_missing_through_sequence": {
+      "description": "Positions up to this one that were not received are permanently missing. Zero when there is no such cutoff.",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "highest_contiguous_sequence",
+    "settled_through_sequence",
+    "highest_seen_sequence",
+    "allocated_through_sequence",
+    "terminal_missing_through_sequence",
+    "missing_ranges",
+    "missing_ranges_truncated",
+    "source_session_id",
+    "receipts",
+    "server_time"
+  ],
+  "type": "object"
+}

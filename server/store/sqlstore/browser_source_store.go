@@ -186,7 +186,7 @@ func (s *SQLBrowserDeliveryStore) startBrowserActivity(
 	if err != nil {
 		return browserSourceStartOutcome{}, err
 	}
-	if err := completeBrowserSourceAudit(ctx, tx, input, false, "started"); err != nil {
+	if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, browserSourceAudit(input, false, "started")); err != nil {
 		return browserSourceStartOutcome{}, err
 	}
 
@@ -201,24 +201,14 @@ func (s *SQLBrowserDeliveryStore) lockBrowserSourceStart(
 	input *store.BrowserActivitySourceStart,
 ) (candidateAttemptGuard, browserSourceStartParticipation, error) {
 	// Serialize browser owner changes before acquiring the shared live guard.
-	var locked string
-	if err := tx.Get(
-		ctx,
-		&locked,
-		`SELECT a.id
+	locked, readErr := getOne[string](ctx, tx, "browser_activity_source", string(input.SourceSessionID), `SELECT a.id
 		FROM exam_attempts a
 		JOIN exam_sittings sit ON sit.id = a.exam_sitting_id
 		WHERE a.id = ?
 			AND a.candidate_user_id = ?
-		FOR SHARE OF sit`,
-		input.Access.AttemptID.String(),
-		input.Access.CandidateUserID.String(),
-	); err != nil {
-		return candidateAttemptGuard{}, browserSourceStartParticipation{}, translateError(
-			"browser_activity_source",
-			string(input.SourceSessionID),
-			err,
-		)
+		FOR SHARE OF sit`, input.Access.AttemptID.String(), input.Access.CandidateUserID.String())
+	if readErr != nil {
+		return candidateAttemptGuard{}, browserSourceStartParticipation{}, readErr
 	}
 
 	if err := tx.Get(ctx, &locked, `SELECT id
@@ -233,10 +223,8 @@ func (s *SQLBrowserDeliveryStore) lockBrowserSourceStart(
 		return candidateAttemptGuard{}, browserSourceStartParticipation{}, err
 	}
 
-	var part browserSourceStartParticipation
-	if err := tx.Get(
-		ctx,
-		&part,
+	part, readErr := getOne[browserSourceStartParticipation](
+		ctx, tx, "browser_activity_source", string(input.SourceSessionID),
 		`SELECT p.generation, o.browser_initial_started, o.browser_correction_starts,
 			o.browser_runtime_reset_starts
 		FROM exam_attempt_participations p
@@ -250,17 +238,9 @@ func (s *SQLBrowserDeliveryStore) lockBrowserSourceStart(
 			AND p.session_id = ?
 			AND c.session_id = ?
 		FOR UPDATE OF p, o`,
-		input.ParticipationID.String(),
-		guard.AttemptID,
-		input.Access.ConnectionID.String(),
-		input.Access.SessionID.String(),
-		input.Access.SessionID.String(),
-	); err != nil {
-		return candidateAttemptGuard{}, browserSourceStartParticipation{}, translateError(
-			"browser_activity_source",
-			string(input.SourceSessionID),
-			err,
-		)
+		input.ParticipationID.String(), guard.AttemptID, input.Access.ConnectionID.String(), input.Access.SessionID.String(), input.Access.SessionID.String())
+	if readErr != nil {
+		return candidateAttemptGuard{}, browserSourceStartParticipation{}, readErr
 	}
 
 	if part.Generation != input.Generation {
@@ -313,7 +293,7 @@ func replayBrowserSourceStart(
 		if statusErr != nil {
 			return nil, statusErr
 		}
-		if err = completeBrowserSourceAudit(ctx, tx, input, true, "started"); err != nil {
+		if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, browserSourceAudit(input, true, "started")); err != nil {
 			return nil, err
 		}
 
@@ -369,7 +349,7 @@ func replayBrowserSourceStart(
 		if err != nil {
 			return nil, err
 		}
-		if err := completeBrowserSourceAudit(ctx, tx, input, true, refusal.Code); err != nil {
+		if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, browserSourceAudit(input, true, refusal.Code)); err != nil {
 			return nil, err
 		}
 
@@ -547,7 +527,7 @@ func refuseBrowserSourceStart(
 	if err != nil {
 		return browserSourceStartOutcome{}, err
 	}
-	if err := completeBrowserSourceAudit(ctx, tx, input, false, code); err != nil {
+	if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, browserSourceAudit(input, false, code)); err != nil {
 		return browserSourceStartOutcome{}, err
 	}
 
@@ -1006,17 +986,16 @@ func (s *SQLBrowserDeliveryStore) BrowserSourceList(
 			return nil, err
 		}
 
-		var ids []string
-		if err := tx.Select(
-			ctx,
-			&ids,
+		ids, err := list[string](
+			ctx, tx, "browser_activity", access.ParticipationID.String(),
 			`SELECT id::text
 			FROM browser_activity_sources
 			WHERE participation_id = ?
 			ORDER BY start_ordinal
 			LIMIT 49`,
 			access.ParticipationID.String(),
-		); err != nil {
+		)
+		if err != nil {
 			return nil, err
 		}
 
@@ -1196,23 +1175,15 @@ func closeSittingBrowserSources(ctx context.Context, tx *sqlxTxWrapper, sittingI
 	}
 }
 
-func completeBrowserSourceAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
+func browserSourceAudit(
 	input *store.BrowserActivitySourceStart,
 	replayed bool,
 	reason string,
-) error {
-	data, err := model.EncodeAuditData(map[string]any{
+) commandAudit {
+	return commandAudit{result: map[string]any{
 		"source_session_id": string(input.SourceSessionID),
 		"start_transition":  input.Transition.Kind,
 		"replayed":          replayed,
 		"result":            reason,
-	})
-	if err != nil {
-		return err
-	}
-
-	_, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", data, input.AuditAt)
-	return err
+	}}
 }

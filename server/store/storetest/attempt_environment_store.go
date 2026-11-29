@@ -97,7 +97,7 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	require.Empty(t, repeated.Changed)
 
 	// The sitting's managers see the environment on the board.
-	board, err := ss.ExamAttempt().ListSittingCandidateStatuses(ctx, store.SittingCandidateStatusListOptions{
+	board, err := ss.ExamAttemptView().ListSittingCandidateStatuses(ctx, store.SittingCandidateStatusListOptions{
 		ExamID: fixture.examID, SittingID: sittingID, ExcludeCandidateUserID: fixture.manager.ID, Limit: 10})
 	require.NoError(t, err)
 	require.Zero(t, board.EnvironmentsWaitingCapacity)

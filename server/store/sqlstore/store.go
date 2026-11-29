@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
@@ -28,6 +29,7 @@ import (
 	"github.com/lib/pq"
 
 	"github.com/sudosylabs/proctor/server/config"
+	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
@@ -51,6 +53,8 @@ type Settings struct {
 	// PostgreSQL itself rejects any write, DDL, or sequence advance the
 	// holder attempts. Operator inspection commands open the store this way.
 	ReadOnly bool
+	// Diagnostics receives store failures that do not abort the parent write.
+	Diagnostics *logging.Logger
 }
 
 // SettingsFromConfig copies the database configuration into Settings. ReadOnly
@@ -102,7 +106,10 @@ type SQLStoreStores struct {
 	examAuthoring              store.ExamAuthoringStore
 	examRevision               store.ExamRevisionStore
 	examSitting                store.ExamSittingStore
-	examAttempt                store.ExamAttemptStore
+	examAttemptParticipation   store.ExamAttemptParticipationStore
+	examAttemptSupervision     store.ExamAttemptSupervisionStore
+	examAttemptScreenClip      store.ExamAttemptScreenClipStore
+	examAttemptView            store.ExamAttemptViewStore
 	examFocusLoss              store.ExamFocusLossStore
 	securityPreflight          store.SecurityPreflightStore
 	nativeDelivery             store.NativeDeliveryStore
@@ -163,12 +170,13 @@ type SQLStore struct {
 	masterX *sqlxDBWrapper
 	// controlX serves only the serving node lease; it is masterX when
 	// Settings.ControlConnections is zero, as for operator commands.
-	controlX            *sqlxDBWrapper
-	opened              map[string]*countingConnector
-	stores              SQLStoreStores
-	settings            Settings
-	executionLeaseSlots chan struct{}
-	deliveryAppendSlots chan struct{}
+	controlX                     *sqlxDBWrapper
+	opened                       map[string]*countingConnector
+	stores                       SQLStoreStores
+	settings                     Settings
+	executionLeaseSlots          chan struct{}
+	deliveryAppendSlots          chan struct{}
+	assistantAttributionFailures atomic.Uint64
 }
 
 // sessionConnector connects with the session TimeZone fixed to UTC, replacing
@@ -257,7 +265,10 @@ func New(ctx context.Context, settings Settings) (*SQLStore, error) {
 	sqlStore.stores.examAuthoring = newSQLExamAuthoringStore(sqlStore)
 	sqlStore.stores.examRevision = newSQLExamRevisionStore(sqlStore)
 	sqlStore.stores.examSitting = newSQLExamSittingStore(sqlStore)
-	sqlStore.stores.examAttempt = newSQLExamAttemptStore(sqlStore)
+	sqlStore.stores.examAttemptParticipation = &SQLExamAttemptParticipationStore{SQLStore: sqlStore}
+	sqlStore.stores.examAttemptSupervision = &SQLExamAttemptSupervisionStore{SQLStore: sqlStore}
+	sqlStore.stores.examAttemptScreenClip = &SQLExamAttemptScreenClipStore{SQLStore: sqlStore}
+	sqlStore.stores.examAttemptView = &SQLExamAttemptViewStore{SQLStore: sqlStore}
 	sqlStore.stores.examFocusLoss = newSQLExamFocusLossStore(sqlStore)
 	sqlStore.stores.securityPreflight = newSQLSecurityPreflightStore(sqlStore)
 	sqlStore.stores.nativeDelivery = newSQLNativeDeliveryStore(sqlStore)
@@ -380,8 +391,20 @@ func (ss *SQLStore) ExamSitting() store.ExamSittingStore {
 	return ss.stores.examSitting
 }
 
-func (ss *SQLStore) ExamAttempt() store.ExamAttemptStore {
-	return ss.stores.examAttempt
+func (ss *SQLStore) ExamAttemptParticipation() store.ExamAttemptParticipationStore {
+	return ss.stores.examAttemptParticipation
+}
+
+func (ss *SQLStore) ExamAttemptSupervision() store.ExamAttemptSupervisionStore {
+	return ss.stores.examAttemptSupervision
+}
+
+func (ss *SQLStore) ExamAttemptScreenClip() store.ExamAttemptScreenClipStore {
+	return ss.stores.examAttemptScreenClip
+}
+
+func (ss *SQLStore) ExamAttemptView() store.ExamAttemptViewStore {
+	return ss.stores.examAttemptView
 }
 
 func (ss *SQLStore) ExamFocusLoss() store.ExamFocusLossStore {

@@ -44,7 +44,12 @@ func TestInvitationExternalIdentityAcceptancePreparesTheExactTerminalPackage(t *
 		Username: "provider-name", Email: " Provider.Mailbox@Example.EDU ", EmailVerified: true,
 		DisplayName: "Provider Person"}
 	capabilities := store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{"campus": {}}}
-	result, err := service.acceptExternalIdentity(context.Background(), state, assertion, capabilities,
+	admission := NewExternalAdmission(ExternalAdmissionDependencies{
+		Invitations: service.invitations, Classes: service.classes, AcademicUnits: service.academicUnits,
+		Publisher: service.publisher, Authorization: service.authorization, Mail: service.mail,
+		NodeID: service.nodeID, Now: service.now,
+	})
+	result, err := admission.AcceptExternalIdentity(context.Background(), state, assertion, capabilities,
 		model.RequestMetadata{RequestID: "request-1", IPAddress: "192.0.2.10"}, "oidc")
 	require.NoError(t, err)
 	accepted := persistence.externalAccepted
@@ -72,7 +77,7 @@ func TestInvitationExternalIdentityAcceptancePreparesTheExactTerminalPackage(t *
 	require.Equal(t, model.MailTemplateAccessInvitationAccepted, accepted.Notice.Delivery.TemplateKey)
 	sender.fail()
 	assertion.Username = strings.Repeat("x", 1_000)
-	result, err = service.acceptExternalIdentity(context.Background(), state, assertion, capabilities,
+	result, err = admission.AcceptExternalIdentity(context.Background(), state, assertion, capabilities,
 		model.RequestMetadata{RequestID: "request-2"}, "oidc")
 	require.NoError(t, err, "existing-User candidate fallback result")
 	require.NotNil(t, result, "existing-User candidate fallback result")

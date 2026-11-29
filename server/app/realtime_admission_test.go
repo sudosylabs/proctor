@@ -15,6 +15,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/access/accesstest"
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam"
@@ -196,8 +197,12 @@ func TestAuthorizeWebSocketUserSubscriptionFollowsUserVisibility(t *testing.T) {
 					ScopeType: model.RoleScopeAcademicUnit, ScopeID: test.unitID.String()}},
 				Users: subscriptionUsers{user: subject, unitID: related},
 			})
-			admission := NewRealtimeAdmission(RealtimeAdmissionDependencies{Authorizer: fixture.Authorizer})
-			err := admission.AuthorizeWebSocketSubscription(context.Background(), invocation.New(caller, model.RequestMetadata{}),
+			admission, err := NewRealtimeAdmission(RealtimeAdmissionDependencies{
+				Authorizer: fixture.Authorizer,
+				Rules:      []access.SubscriptionRule{fixture.Authorizer.UserSubscription(nil)},
+			})
+			require.NoError(t, err)
+			err = admission.AuthorizeWebSocketSubscription(context.Background(), invocation.New(caller, model.RequestMetadata{}),
 				model.ActionUserView, resource)
 			if test.allowed {
 				require.NoError(t, err)
@@ -265,7 +270,7 @@ func newRealtimeGateFixture(t *testing.T, extraActions ...model.Action) realtime
 	authoring, err := exam.NewAuthoring(exam.AuthoringDependencies{
 		Persistence: exams, Memberships: memberships, Users: realtimeNoUsers{}, Sittings: sittings,
 		Mail: realtimeUnusedManagerMail{}, Authorizer: fixture.Authorizer, Auditor: fixture.Auditor,
-		Publisher: publisher, Now: time.Now, NewID: model.NewExamID,
+		Authorization: publisher, Publisher: publisher, Now: time.Now, NewID: model.NewExamID,
 	})
 	require.NoError(t, err)
 	// A subscription never schedules, so the schedule notices have nothing
@@ -279,14 +284,19 @@ func newRealtimeGateFixture(t *testing.T, extraActions ...model.Action) realtime
 		Mail: sitting.ScheduleMail{Composer: sittingMail, Revisions: realtimeNoRevisions{}, Classes: realtimeNoClasses{}}, Now: time.Now, NewID: model.NewExamSittingID,
 	})
 	require.NoError(t, err)
+	reviewAuthorization := review.SittingManagerAuthorizer{
+		Reviews: realtimeReviewStoreFake{submission: submission}, Sittings: sittingService, Audit: fixture.Auditor,
+	}
+	rules := []access.SubscriptionRule{authoring.Subscription(), reviewAuthorization.Subscription()}
+	admission, err := NewRealtimeAdmission(RealtimeAdmissionDependencies{
+		Authorizer: fixture.Authorizer,
+		Rules:      append(rules, sittingService.Subscriptions()...),
+	})
+	require.NoError(t, err)
+
 	return realtimeGateFixture{
-		access: fixture,
-		admission: NewRealtimeAdmission(RealtimeAdmissionDependencies{
-			Exams: authoring, Sittings: sittingService, Authorizer: fixture.Authorizer,
-			Reviews: review.SittingManagerAuthorizer{
-				Reviews: realtimeReviewStoreFake{submission: submission}, Sittings: sittingService, Audit: fixture.Auditor,
-			},
-		}),
+		access:     fixture,
+		admission:  admission,
 		manager:    manager,
 		exam:       examRecord,
 		sitting:    sittingRecord,

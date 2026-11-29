@@ -37,9 +37,10 @@ type LogStats struct {
 }
 
 type Sources struct {
-	Database func() []DatabasePool
-	Logging  func() LogStats
-	ErrorLog *log.Logger
+	Database                     func() []DatabasePool
+	AssistantAttributionFailures func() uint64
+	Logging                      func() LogStats
+	ErrorLog                     *log.Logger
 }
 
 // Module owns the registry, its instruments and the authenticated scrape
@@ -157,6 +158,15 @@ func New(settings config.Metrics, build BuildInfo, sources Sources) (*Module, er
 	module.registerCollectors(registry, build)
 	if sources.Database != nil {
 		registerDatabaseCollectors(registry, sources.Database)
+	}
+
+	if sources.AssistantAttributionFailures != nil {
+		registry.MustRegister(prometheus.NewCounterFunc(prometheus.CounterOpts{
+			Namespace: "proctor",
+			Subsystem: "assistant",
+			Name:      "attribution_failures_total",
+			Help:      "Workspace batches whose best-effort assistant attribution failed.",
+		}, func() float64 { return float64(sources.AssistantAttributionFailures()) }))
 	}
 
 	if sources.Logging != nil {

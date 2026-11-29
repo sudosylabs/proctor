@@ -33,7 +33,7 @@ type academicUnitMutationStore struct {
 	archiveErr   error
 }
 
-func (*academicUnitMutationStore) Create(context.Context, *store.AcademicUnitCreation) (*model.AcademicUnit, error) {
+func (*academicUnitMutationStore) Create(context.Context, *store.AcademicUnitCreation, *store.CommandIdempotency) (*store.AcademicUnitCommandResult, error) {
 	panic("unexpected Create")
 }
 func (*academicUnitMutationStore) Save(context.Context, *model.AcademicUnit) (*model.AcademicUnit, error) {
@@ -89,7 +89,7 @@ func TestAcademicUnitUpdateReparentAuthorizesBothScopesBeforeCommit(t *testing.T
 		events: &events, current: current, updated: &updated,
 	}
 	publisher := academicUnitPublisherIn(&events)
-	service := mustNew(Dependencies{Store: &catalogFake{academicUnit: persistence}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Publisher: publisher})
+	service := mustNew(Dependencies{Store: &catalogFake{academicUnit: persistence}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Authorization: publisher, Publisher: publisher})
 	got, err := service.UpdateAcademicUnit(context.Background(), caller, UpdateAcademicUnitCommand{
 		ID: unitID, ParentID: &newParentID,
 		DisplayName: stringPointer("Applied Computing"),
@@ -129,7 +129,7 @@ func TestAcademicUnitUpdateReparentToRootRequiresInstitutionAuthority(t *testing
 		Name: "computing", DisplayName: "Computing", Revision: 1,
 	}
 	persistence := &academicUnitMutationStore{events: &events, current: current}
-	service := mustNew(Dependencies{Store: &catalogFake{academicUnit: persistence}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: time.Now, NewID: model.NewID, Publisher: academicUnitPublisherIn(&events)})
+	service := mustNew(Dependencies{Store: &catalogFake{academicUnit: persistence}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: time.Now, NewID: model.NewID, Authorization: academicUnitPublisherIn(&events), Publisher: academicUnitPublisherIn(&events)})
 	emptyParent := model.AcademicUnitID("")
 	_, err := service.UpdateAcademicUnit(context.Background(), caller, UpdateAcademicUnitCommand{ID: unitID, ParentID: &emptyParent})
 	require.True(t, apperror.Is(err, "authorization.denied"), "Update() error = %v, want authorization.denied", err)
@@ -163,7 +163,7 @@ func TestAcademicUnitUpdateCycleFailureIsAuditedWithoutPublication(t *testing.T)
 			"academic_unit", "academic_units_acyclic", errors.New("cycle"),
 		),
 	}
-	service := mustNew(Dependencies{Store: &catalogFake{academicUnit: persistence}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: time.Now, NewID: model.NewID, Publisher: academicUnitPublisherIn(&events)})
+	service := mustNew(Dependencies{Store: &catalogFake{academicUnit: persistence}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: time.Now, NewID: model.NewID, Authorization: academicUnitPublisherIn(&events), Publisher: academicUnitPublisherIn(&events)})
 	_, err := service.UpdateAcademicUnit(context.Background(), caller, UpdateAcademicUnitCommand{
 		ID: unitID, ParentID: &missingParentID,
 	})
@@ -194,7 +194,7 @@ func TestAcademicUnitArchiveCommitsBeforePublishing(t *testing.T) {
 	persistence := &academicUnitMutationStore{
 		events: &events, current: current, archived: &archived,
 	}
-	service := mustNew(Dependencies{Store: &catalogFake{academicUnit: persistence}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Publisher: academicUnitPublisherIn(&events)})
+	service := mustNew(Dependencies{Store: &catalogFake{academicUnit: persistence}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Authorization: academicUnitPublisherIn(&events), Publisher: academicUnitPublisherIn(&events)})
 	err := service.ArchiveAcademicUnit(context.Background(), caller, ArchiveAcademicUnitCommand{ID: unitID})
 	require.NoError(t, err)
 	require.NotNil(t, persistence.archiveInput)

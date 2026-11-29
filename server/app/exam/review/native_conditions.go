@@ -17,12 +17,19 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
+// ListNativeConditionsQuery names the sealed submission and the requested page.
+type ListNativeConditionsQuery struct {
+	SubmissionID model.SubmissionID
+	AfterID      model.IntegrityEvidenceID
+	Limit        int
+}
+
 // ListNativeConditions returns one page of native condition evidence for a
 // submission to a caller allowed to view its review.
 func (s *Service) ListNativeConditions(
 	ctx context.Context,
 	inv invocation.Invocation,
-	query store.NativeConditionListOptions,
+	query ListNativeConditionsQuery,
 ) (_ *store.NativeConditionPage, resultErr error) {
 	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
 	if !query.SubmissionID.IsValid() || query.Limit < 1 || query.Limit > 100 || query.AfterID != "" && !query.AfterID.IsValid() {
@@ -32,7 +39,9 @@ func (s *Service) ListNativeConditions(
 		return nil, err
 	}
 
-	page, err := s.reviews.ListNativeConditions(ctx, query)
+	page, err := s.reviews.ListNativeConditions(ctx, store.NativeConditionListOptions{
+		Scope: store.EvidenceScope{SubmissionID: query.SubmissionID}, AfterID: query.AfterID, Limit: query.Limit,
+	})
 	if err != nil {
 		return nil, storeErrors.Translate(err)
 	}

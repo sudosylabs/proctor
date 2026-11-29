@@ -14,46 +14,38 @@ package websocket
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
+	"strconv"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app"
 	"github.com/sudosylabs/proctor/server/app/apperror"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
 	"github.com/sudosylabs/proctor/server/app/invocation"
-	"github.com/sudosylabs/proctor/server/logging"
-	"github.com/sudosylabs/proctor/server/model"
-	"github.com/sudosylabs/proctor/server/store"
 )
 
-func (c *connectionRuntime) readPump(ctx context.Context) {
-	// One running append and one queued request bound per-connection detail work.
-	// The reader continues processing lease/control requests while intake waits.
-	appendCtx, cancelAppends := context.WithCancel(ctx)
-	appends := make(chan Request, 1)
-	appendDone := make(chan struct{})
+func (c *Conn) readPump(ctx context.Context) {
+	workerCtx, cancelWorker := context.WithCancel(ctx)
+	queue := make(chan Request, 1)
+	workerDone := make(chan struct{})
 	go func() {
-		defer close(appendDone)
+		defer close(workerDone)
 		for {
 			select {
-			case <-appendCtx.Done():
+			case <-workerCtx.Done():
 				return
-			case request := <-appends:
-				if appendCtx.Err() != nil {
+			case request := <-queue:
+				if workerCtx.Err() != nil {
 					return
 				}
-
-				c.handleExamAttemptBrowserAppend(appendCtx, &request)
+				c.runCommand(workerCtx, c.commands[request.Action], request)
 			}
 		}
 	}()
 	defer func() {
-		cancelAppends()
-		<-appendDone
+		cancelWorker()
+		<-workerDone
 	}()
 	c.socket.SetReadLimit(MaxMessageBytes)
 	_ = c.socket.SetReadDeadline(time.Now().Add(pongWait))
@@ -81,7 +73,7 @@ func (c *connectionRuntime) readPump(ctx context.Context) {
 		// dispatch, so no action can drive unbounded application work.
 		if !c.inbound.allow(time.Now()) {
 			if c.recorder != nil {
-				c.recorder.ObserveWebSocketMessage("inbound", boundedWebSocketAction(request.Action), "rate_limited", len(request.Data))
+				c.recorder.ObserveWebSocketMessage("inbound", c.commands.metricAction(request.Action), "rate_limited", len(request.Data))
 			}
 
 			if c.inbound.exhausted() {
@@ -95,7 +87,7 @@ func (c *connectionRuntime) readPump(ctx context.Context) {
 
 		if err := request.Validate(); err != nil {
 			if c.recorder != nil {
-				c.recorder.ObserveWebSocketMessage("inbound", boundedWebSocketAction(request.Action), "invalid", len(request.Data))
+				c.recorder.ObserveWebSocketMessage("inbound", c.commands.metricAction(request.Action), "invalid", len(request.Data))
 			}
 
 			c.enqueueError(request.Sequence, "websocket.request.invalid", websocketErrorRequestInvalid)
@@ -103,18 +95,15 @@ func (c *connectionRuntime) readPump(ctx context.Context) {
 		}
 
 		if c.recorder != nil {
-			c.recorder.ObserveWebSocketMessage("inbound", boundedWebSocketAction(request.Action), "accepted", len(request.Data))
+			c.recorder.ObserveWebSocketMessage("inbound", c.commands.metricAction(request.Action), "accepted", len(request.Data))
 		}
 
-		if request.Action == examAttemptBrowserAppendAction {
+		if command, exists := c.commands[request.Action]; exists && command.Execution.serial {
 			select {
-			case appends <- request:
+			case queue <- request:
 			default:
-				// No application call occurred, so no private recovery snapshot is
-				// available. The normal shared append bucket still applies on retry.
-				c.enqueueDeliveryError(request.Sequence, "exam.delivery.append_rate_limited", nil)
+				c.enqueueReply(request.Sequence, command.Execution.busy(c))
 			}
-
 			continue
 		}
 
@@ -122,7 +111,7 @@ func (c *connectionRuntime) readPump(ctx context.Context) {
 	}
 }
 
-func (c *connectionRuntime) sessionPump(ctx context.Context) {
+func (c *Conn) sessionPump(ctx context.Context) {
 	ticker := time.NewTicker(sessionCheck)
 	defer ticker.Stop()
 	for {
@@ -147,21 +136,19 @@ func (c *connectionRuntime) sessionPump(ctx context.Context) {
 	}
 }
 
-func (c *connectionRuntime) subscriptionsStillAuthorized(ctx context.Context) bool {
+func (c *Conn) subscriptionsStillAuthorized(ctx context.Context) bool {
 	c.mu.Lock()
 	subs := cloneSubscriptions(c.subscriptions)
-	binding := c.attempt
+	binding := c.binding
 	if binding != nil {
-		delete(subs, c.examAttemptSubscriptionLocked().Key())
+		for key := range binding.pinned {
+			delete(subs, key)
+		}
 	}
 	c.mu.Unlock()
 
-	if binding != nil {
-		current, err := c.attempts.RecheckCandidateConnection(ctx, binding.access)
-		if err != nil || current.ParticipationID != binding.participationID ||
-			current.Generation != binding.generation || current.SittingID != binding.sittingID {
-			return false
-		}
+	if binding != nil && !binding.Recheck(ctx) {
+		return false
 	}
 	return subscriptionsAuthorized(ctx, c.admission, invocation.New(c.principal, c.metadata), subs)
 }
@@ -170,11 +157,6 @@ func subscriptionsAuthorized(ctx context.Context, admission *app.RealtimeAdmissi
 	ctx, cancel := context.WithTimeout(ctx, sessionCheck)
 	defer cancel()
 	for _, sub := range subs {
-		// Participation belongs to a live Attempt Connection. A new socket
-		// must bind through exam_attempt.connect before receiving its events.
-		if sub.Action == model.ActionExamSittingParticipate {
-			return false
-		}
 		if err := admission.AuthorizeWebSocketSubscription(ctx, inv, sub.Action, sub.Resource.model()); err != nil {
 			return false
 		}
@@ -182,348 +164,91 @@ func subscriptionsAuthorized(ctx context.Context, admission *app.RealtimeAdmissi
 	return true
 }
 
-func (c *connectionRuntime) handleRequest(
-	ctx context.Context,
-	request *Request,
-) {
-	switch request.Action {
-	case "ping":
-		c.enqueueResponse(request.Sequence, json.RawMessage(`{"pong":true}`))
-	case "subscribe":
-		var subscription Subscription
-		if err := json.Unmarshal(request.Data, &subscription); err != nil ||
-			!subscription.IsValid() {
-			c.enqueueError(request.Sequence, "websocket.subscription.invalid", websocketErrorSubscriptionInvalid)
-			return
-		}
-
-		metadata := c.metadata
-		metadata.RequestID = fmt.Sprintf("%s:%d", c.id, request.Sequence)
-		if err := c.admission.AuthorizeWebSocketSubscription(
-			ctx,
-			invocation.New(c.principal, metadata),
-			subscription.Action,
-			subscription.Resource.model(),
-		); err != nil {
-			code, presentation := subscriptionFailure(err)
-			c.enqueueError(request.Sequence, code, presentation)
-			return
-		}
-
-		c.mu.Lock()
-		_, existed := c.subscriptions[subscription.Key()]
-		if !existed &&
-			len(c.subscriptions) >= maximumSubscriptions {
-			c.mu.Unlock()
-			c.enqueueError(
-				request.Sequence,
-				"websocket.subscription.limit",
-				websocketErrorSubscriptionLimit,
-			)
-			return
-		}
-
-		c.subscriptions[subscription.Key()] = subscription
-		c.mu.Unlock()
-		if !existed && c.recorder != nil {
-			c.recorder.AddWebSocketSubscriptions(1)
-		}
-
-		c.enqueueResponse(request.Sequence, nil)
-	case "unsubscribe":
-		var subscription Subscription
-		if err := json.Unmarshal(request.Data, &subscription); err != nil ||
-			!subscription.IsValid() {
-			c.enqueueError(request.Sequence, "websocket.subscription.invalid", websocketErrorSubscriptionInvalid)
-			return
-		}
-
-		c.mu.Lock()
-		_, existed := c.subscriptions[subscription.Key()]
-		if c.attempt == nil || subscription != c.examAttemptSubscriptionLocked() {
-			delete(c.subscriptions, subscription.Key())
-		} else {
-			existed = false
-		}
-
-		c.mu.Unlock()
-		if existed && c.recorder != nil {
-			c.recorder.AddWebSocketSubscriptions(-1)
-		}
-
-		c.enqueueResponse(request.Sequence, nil)
-	case examAttemptConnectAction:
-		c.handleExamAttemptConnect(ctx, request)
-	case examAttemptSecurityUpdateAction:
-		c.handleExamAttemptSecurityUpdate(ctx, request)
-	case examAttemptRenewAction:
-		c.handleExamAttemptRenew(ctx, request)
-	case examAttemptFocusLossAction:
-		c.handleExamAttemptFocusLoss(ctx, request)
-	case examAttemptBrowserStartAction:
-		c.handleExamAttemptBrowserStart(ctx, request)
-	case examAttemptBrowserAppendAction:
-		c.handleExamAttemptBrowserAppend(ctx, request)
-	default:
-		c.enqueueError(request.Sequence, "websocket.action.unknown", websocketErrorActionUnknown)
+func (c *Conn) handleRequest(ctx context.Context, request *Request) {
+	if handler, exists := builtinCommands[request.Action]; exists {
+		handler(c, ctx, request)
+		return
 	}
+	if command, exists := c.commands[request.Action]; exists {
+		c.runCommand(ctx, command, *request)
+		return
+	}
+	c.enqueueError(request.Sequence, "websocket.action.unknown", websocketErrorActionUnknown)
 }
 
-func (c *connectionRuntime) handleExamAttemptConnect(ctx context.Context, request *Request) {
-	decoded, err := decodeExamAttemptConnectRequest(request.Data)
-	if err != nil {
-		c.enqueueError(request.Sequence, "websocket.request.invalid", websocketErrorAttemptConnectRequestInvalid)
+func (c *Conn) handlePing(_ context.Context, request *Request) {
+	c.enqueueResponse(request.Sequence, json.RawMessage(`{"pong":true}`))
+}
+
+func (c *Conn) handleSubscribe(ctx context.Context, request *Request) {
+	var subscription Subscription
+	if err := json.Unmarshal(request.Data, &subscription); err != nil ||
+		!subscription.IsValid() {
+		c.enqueueError(request.Sequence, "websocket.subscription.invalid", websocketErrorSubscriptionInvalid)
 		return
 	}
 
-	sittingID, _ := model.ParseExamSittingID(decoded.ExamSittingID)
-	canonicalRequest, marshalErr := json.Marshal(decoded)
-	if marshalErr != nil {
-		c.enqueueError(request.Sequence, "websocket.request.invalid", websocketErrorAttemptConnectRequestInvalid)
+	if err := c.admission.AuthorizeWebSocketSubscription(
+		ctx,
+		c.Invocation(strconv.FormatInt(request.Sequence, 10)),
+		subscription.Action,
+		subscription.Resource.model(),
+	); err != nil {
+		code, presentation := subscriptionFailure(err)
+		c.enqueueError(request.Sequence, code, presentation)
 		return
 	}
 
-	requestHash := sha256.Sum256(canonicalRequest)
 	c.mu.Lock()
-	if c.attempt != nil && (c.attempt.sittingID != sittingID || c.attempt.requestHash != requestHash) {
+	key := subscription.Key()
+	if c.pinnedLocked(key) {
 		c.mu.Unlock()
-		c.enqueueError(request.Sequence, "exam.attempt.already_connected", websocketErrorAttemptAlreadyConnected)
+		c.enqueueError(request.Sequence, "websocket.subscription.invalid", websocketErrorSubscriptionInvalid)
 		return
 	}
-
-	c.mu.Unlock()
-	attempts := c.attempts
-	if attempts == nil {
-		c.enqueueError(request.Sequence, "exam.attempt.unavailable", websocketErrorAttemptConnectionFailed)
-		return
-	}
-
-	metadata := c.metadata
-	metadata.RequestID = fmt.Sprintf("%s:%d", c.id, request.Sequence)
-	result, err := attempts.ConnectExamAttempt(ctx, invocation.New(c.principal, metadata), attempt.ConnectCommand{
-		Security:                         decoded.Security,
-		SittingID:                        sittingID,
-		ContinuityCredential:             decoded.ContinuityCredential,
-		ConfigurationManifestFingerprint: decoded.ConfigurationManifestFingerprint,
-		InitialConfiguration:             decoded.InitialConfiguration,
-		IdempotencyKey:                   decoded.IdempotencyKey,
-	})
-	if err != nil {
-		code, presentation := examAttemptConnectError(err)
-		var capacity *model.DeliveryMetadataCapacity
-		if code == "exam.delivery.metadata_capacity" && errors.As(err, &capacity) && capacity.Validate() == nil {
-			value := *capacity
-			c.enqueueOutbound(outboundMessage{response: &Response{
-				Status:   "error",
-				Sequence: request.Sequence,
-				Error: &Error{
-					DeliveryMetadataCapacity: &value,
-					Code:                     string(code),
-					Message:                  localizedText(c.localizer, c.locale, websocketErrorMessage(presentation)),
-				},
-			}})
-		} else {
-			c.enqueueError(request.Sequence, code, presentation)
-		}
-
-		return
-	}
-
-	if result.Connection.State != model.AttemptConnectionOpen ||
-		result.Attempt.SittingID != sittingID ||
-		result.Connection.AttemptID != result.Attempt.ID ||
-		result.Connection.ParticipationID != result.Participation.ID {
-		c.enqueueError(request.Sequence, "exam.attempt.unavailable", websocketErrorAttemptConnectionFailed)
-		return
-	}
-
-	binding := &examAttemptBinding{
-		access:          result.Access,
-		attemptID:       result.Attempt.ID,
-		sittingID:       sittingID,
-		classID:         result.ClassID,
-		connectionID:    result.Connection.ID,
-		participationID: result.Participation.ID,
-		generation:      result.Participation.Generation,
-		requestHash:     requestHash,
-	}
-	subscription := Subscription{Action: model.ActionExamSittingParticipate,
-		Resource: Resource{Type: model.ResourceExamSitting, ID: sittingID.String()}}
-	c.mu.Lock()
-	if c.attempt != nil && *c.attempt != *binding {
+	_, existed := c.subscriptions[key]
+	if !existed &&
+		len(c.subscriptions) >= maximumSubscriptions {
 		c.mu.Unlock()
-		c.enqueueError(request.Sequence, "exam.attempt.already_connected", websocketErrorAttemptAlreadyConnected)
+		c.enqueueError(
+			request.Sequence,
+			"websocket.subscription.limit",
+			websocketErrorSubscriptionLimit,
+		)
 		return
 	}
 
-	_, subscriptionExisted := c.subscriptions[subscription.Key()]
-	c.attempt = binding
-	c.subscriptions[subscription.Key()] = subscription
+	c.subscriptions[key] = subscription
 	c.mu.Unlock()
-	if !subscriptionExisted && c.recorder != nil {
+	if !existed && c.recorder != nil {
 		c.recorder.AddWebSocketSubscriptions(1)
 	}
 
-	encoded, err := json.Marshal(examAttemptConnectResponse{
-		Security:                     result.Security,
-		AttemptID:                    result.Attempt.ID.String(),
-		WorkspaceID:                  result.Workspace.ID.String(),
-		ParticipationID:              result.Participation.ID.String(),
-		AttemptConnectionID:          result.Connection.ID.String(),
-		Generation:                   result.Participation.Generation,
-		RenewalIntervalSeconds:       int64(model.AttemptParticipationRenewalInterval / time.Second),
-		StartedAt:                    model.FormatRFC3339(result.Participation.StartedAt),
-		LeaseExpiresAt:               model.FormatRFC3339(result.Participation.LeaseExpiresAt),
-		FirstAdmission:               result.FirstAdmission,
-		Replayed:                     result.Replayed,
-		CandidateRuntimeCapabilities: candidateRuntimeCapabilitiesWire(result.RuntimeCapabilities),
-		BrowserPolicy:                candidateBrowserPolicyWire(result.BrowserPolicy),
-		LiveCorrections:              candidateLiveCorrectionsWire(result.LiveCorrections),
-	})
-	if err != nil {
-		c.enqueueError(request.Sequence, "exam.attempt.unavailable", websocketErrorAttemptConnectionFailed)
-		return
-	}
-
-	c.enqueueResponse(request.Sequence, encoded)
+	c.enqueueResponse(request.Sequence, nil)
 }
 
-func boundedWebSocketAction(action string) string {
-	switch action {
-	case "ping",
-		"subscribe",
-		"unsubscribe",
-		examAttemptConnectAction,
-		examAttemptRenewAction,
-		examAttemptSecurityUpdateAction,
-		examAttemptFocusLossAction,
-		examAttemptBrowserStartAction,
-		examAttemptBrowserAppendAction:
-		return action
-	default:
-		return "unknown"
-	}
-}
-
-func (c *connectionRuntime) handleExamAttemptBrowserStart(ctx context.Context, request *Request) {
-	decoded, err := decodeExamAttemptBrowserStartRequest(request.Data)
-	if err != nil {
-		c.enqueueError(request.Sequence, "websocket.request.invalid", websocketErrorBrowserActivityInvalid)
+func (c *Conn) handleUnsubscribe(_ context.Context, request *Request) {
+	var subscription Subscription
+	if err := json.Unmarshal(request.Data, &subscription); err != nil ||
+		!subscription.IsValid() {
+		c.enqueueError(request.Sequence, "websocket.subscription.invalid", websocketErrorSubscriptionInvalid)
 		return
 	}
 
 	c.mu.Lock()
-	if c.attempt == nil || decoded.Generation != c.attempt.generation || decoded.ParticipationID != c.attempt.participationID.String() {
-		c.mu.Unlock()
-		c.enqueueError(request.Sequence, "exam.attempt.connection_closed", websocketErrorAttemptConnectionInactive)
-		return
+	_, existed := c.subscriptions[subscription.Key()]
+	if !c.pinnedLocked(subscription.Key()) {
+		delete(c.subscriptions, subscription.Key())
+	} else {
+		existed = false
 	}
 
-	binding := *c.attempt
 	c.mu.Unlock()
-	attempts := c.attempts
-	if attempts == nil {
-		c.enqueueError(request.Sequence, "exam.attempt.unavailable", websocketErrorBrowserActivityFailed)
-		return
+	if existed && c.recorder != nil {
+		c.recorder.AddWebSocketSubscriptions(-1)
 	}
 
-	metadata := c.metadata
-	metadata.RequestID = fmt.Sprintf("%s:%d", c.id, request.Sequence)
-	result, err := attempts.StartExamAttemptBrowserActivity(ctx, invocation.New(c.principal, metadata), attempt.StartBrowserActivityCommand{
-		CandidateAccess: attempt.CandidateAccess{
-			AttemptID:            binding.attemptID,
-			ConnectionID:         binding.connectionID,
-			ContinuityCredential: decoded.ContinuityCredential,
-		},
-		ParticipationID:  binding.participationID,
-		Generation:       binding.generation,
-		SourceSessionID:  model.BrowserSourceSessionID(decoded.SourceSessionID),
-		PolicyRevisionID: model.ExamRevisionID(decoded.PolicyRevisionID),
-		PolicyDigest:     decoded.PolicyDigest,
-		Transition:       decoded.Transition,
-	})
-	if err != nil {
-		code := apperror.Classify(err, "exam.attempt.unavailable")
-		var refusal *store.BrowserSourceRefusal
-		if errors.As(err, &refusal) && refusal.Status.Validate() == nil && refusal.Capabilities != nil && refusal.Capabilities.Validate() == nil {
-			caps := candidateRuntimeCapabilitiesWire(*refusal.Capabilities)
-			c.enqueueOutbound(outboundMessage{response: &Response{
-				Status:   "error",
-				Sequence: request.Sequence,
-				Error: &Error{
-					Code:                         string(code),
-					Message:                      localizedText(c.localizer, c.locale, websocketErrorMessage(websocketErrorBrowserActivityFailed)),
-					BrowserSourceStatus:          &refusal.Status,
-					CandidateRuntimeCapabilities: &caps,
-					DeliveryMetadataCapacity:     refusal.Capacity,
-				},
-			}})
-			return
-		}
-
-		c.enqueueError(request.Sequence, code, websocketErrorBrowserActivityFailed)
-		return
-	}
-
-	encoded, err := json.Marshal(result)
-	if err != nil {
-		c.enqueueError(request.Sequence, "exam.attempt.unavailable", websocketErrorBrowserActivityFailed)
-		return
-	}
-
-	c.enqueueResponse(request.Sequence, encoded)
-}
-
-func (c *connectionRuntime) handleExamAttemptBrowserAppend(ctx context.Context, request *Request) {
-	decoded, events, err := decodeExamAttemptBrowserAppendRequest(request.Data)
-	if err != nil {
-		c.enqueueError(request.Sequence, "websocket.request.invalid", websocketErrorBrowserActivityInvalid)
-		return
-	}
-
-	c.mu.Lock()
-	if c.attempt == nil || decoded.Generation != c.attempt.generation || decoded.ParticipationID != c.attempt.participationID.String() {
-		c.mu.Unlock()
-		c.enqueueError(request.Sequence, "exam.attempt.connection_closed", websocketErrorAttemptConnectionInactive)
-		return
-	}
-
-	binding := *c.attempt
-	c.mu.Unlock()
-	attempts := c.attempts
-	if attempts == nil {
-		c.enqueueError(request.Sequence, "exam.attempt.unavailable", websocketErrorBrowserActivityFailed)
-		return
-	}
-
-	metadata := c.metadata
-	metadata.RequestID = fmt.Sprintf("%s:%d", c.id, request.Sequence)
-	result, err := attempts.AppendExamAttemptBrowserActivity(ctx, invocation.New(c.principal, metadata), attempt.AppendBrowserActivityCommand{
-		CandidateAccess: attempt.CandidateAccess{
-			AttemptID:            binding.attemptID,
-			ConnectionID:         binding.connectionID,
-			ContinuityCredential: decoded.ContinuityCredential,
-		},
-		ParticipationID:  binding.participationID,
-		Generation:       binding.generation,
-		SourceSessionID:  model.BrowserSourceSessionID(decoded.SourceSessionID),
-		PolicyRevisionID: model.ExamRevisionID(decoded.PolicyRevisionID),
-		PolicyDigest:     decoded.PolicyDigest,
-		Events:           events,
-	})
-	if err != nil {
-		code := apperror.Classify(err, "exam.attempt.unavailable")
-		c.enqueueDeliveryError(request.Sequence, code, err)
-		return
-	}
-
-	encoded, err := json.Marshal(browserActivityAcknowledgementWire(result))
-	if err != nil {
-		c.enqueueError(request.Sequence, "exam.attempt.unavailable", websocketErrorBrowserActivityFailed)
-		return
-	}
-
-	c.enqueueResponse(request.Sequence, encoded)
+	c.enqueueResponse(request.Sequence, nil)
 }
 
 // subscriptionFailure maps a refused subscription to its protocol code and
@@ -550,317 +275,11 @@ func streamResult(err error) string {
 	}
 }
 
-func (c *connectionRuntime) handleExamAttemptRenew(ctx context.Context, request *Request) {
-	decoded, err := decodeExamAttemptRenewRequest(request.Data)
-	if err != nil {
-		c.enqueueError(request.Sequence, "websocket.request.invalid", websocketErrorAttemptRenewalRequestInvalid)
-		return
-	}
-
-	c.mu.Lock()
-	if c.attempt == nil || decoded.Generation != c.attempt.generation {
-		c.mu.Unlock()
-		c.enqueueError(request.Sequence, "exam.attempt.connection_closed", websocketErrorAttemptConnectionInactive)
-		return
-	}
-
-	binding := *c.attempt
-	c.mu.Unlock()
-	attempts := c.attempts
-	if attempts == nil {
-		c.enqueueError(request.Sequence, "exam.attempt.unavailable", websocketErrorAttemptRenewalFailed)
-		return
-	}
-
-	metadata := c.metadata
-	metadata.RequestID = fmt.Sprintf("%s:%d", c.id, request.Sequence)
-	result, err := attempts.RenewExamAttemptParticipation(ctx, invocation.New(
-		c.principal,
-		metadata,
-	), attempt.RenewParticipationCommand{
-		Security:             decoded.SecurityControl,
-		AttemptID:            binding.attemptID,
-		ParticipationID:      binding.participationID,
-		ConnectionID:         binding.connectionID,
-		Generation:           decoded.Generation,
-		Sequence:             decoded.Sequence,
-		ContinuityCredential: decoded.ContinuityCredential,
-	})
-	if err != nil {
-		code, presentation := examAttemptRenewError(err)
-		c.enqueueError(request.Sequence, code, presentation)
-		return
-	}
-
-	if result.AttemptID != binding.attemptID ||
-		result.ParticipationID != binding.participationID ||
-		result.Generation != binding.generation ||
-		result.AcceptedSequence != decoded.Sequence ||
-		result.DatabaseTime.IsZero() ||
-		result.LeaseExpiresAt.IsZero() {
-		c.enqueueError(request.Sequence, "exam.attempt.unavailable", websocketErrorAttemptRenewalFailed)
-		return
-	}
-
-	encoded, err := json.Marshal(examAttemptRenewResponse{
-		SecurityControl:  securityControlFrom(result.Security),
-		Generation:       result.Generation,
-		AcceptedSequence: result.AcceptedSequence,
-		DatabaseTime:     model.FormatRFC3339(result.DatabaseTime),
-		LeaseExpiresAt:   model.FormatRFC3339(result.LeaseExpiresAt),
-		Duplicate:        result.Duplicate,
-	})
-	if err != nil {
-		c.enqueueError(request.Sequence, "exam.attempt.unavailable", websocketErrorAttemptRenewalFailed)
-		return
-	}
-
-	c.enqueueResponse(request.Sequence, encoded)
-}
-
-func (c *connectionRuntime) handleExamAttemptFocusLoss(ctx context.Context, request *Request) {
-	decoded, err := decodeExamAttemptFocusLossRequest(request.Data)
-	if err != nil {
-		c.enqueueError(request.Sequence, "websocket.request.invalid", websocketErrorFocusLossSignalInvalid)
-		return
-	}
-
-	c.mu.Lock()
-	if c.attempt == nil || decoded.Generation != c.attempt.generation {
-		c.mu.Unlock()
-		c.enqueueError(request.Sequence, "exam.attempt.connection_closed", websocketErrorAttemptConnectionInactive)
-		return
-	}
-
-	binding := *c.attempt
-	c.mu.Unlock()
-	attempts := c.attempts
-	if attempts == nil {
-		c.enqueueError(request.Sequence, "exam.attempt.unavailable", websocketErrorFocusLossFailed)
-		return
-	}
-
-	metadata := c.metadata
-	metadata.RequestID = fmt.Sprintf("%s:%d", c.id, request.Sequence)
-	result, err := attempts.EvaluateExamAttemptFocusLoss(
-		ctx,
-		invocation.New(c.principal, metadata),
-		attempt.FocusLossCommand{
-			SchemaVersion:        decoded.SchemaVersion,
-			AttemptID:            binding.attemptID,
-			ParticipationID:      binding.participationID,
-			ConnectionID:         binding.connectionID,
-			Generation:           decoded.Generation,
-			Sequence:             decoded.Sequence,
-			DurationMilliseconds: decoded.DurationMilliseconds,
-			Source:               model.FocusLossSource(decoded.Source),
-			ContinuityCredential: decoded.ContinuityCredential,
-		},
-	)
-	if err != nil {
-		code, presentation := examAttemptFocusLossError(err)
-		c.enqueueError(request.Sequence, code, presentation)
-		return
-	}
-
-	if result.AttemptID != binding.attemptID ||
-		result.ParticipationID != binding.participationID ||
-		result.Generation != binding.generation ||
-		result.AcceptedSequence != decoded.Sequence ||
-		result.ReceivedAt.IsZero() ||
-		(result.SuspensionCreated && !result.ConnectionClosed) {
-		c.enqueueError(request.Sequence, "exam.attempt.unavailable", websocketErrorFocusLossFailed)
-		return
-	}
-
-	encoded, err := json.Marshal(examAttemptFocusLossResponse{
-		Generation:          result.Generation,
-		AcceptedSequence:    result.AcceptedSequence,
-		ReceivedAt:          model.FormatRFC3339(result.ReceivedAt),
-		Duplicate:           result.Duplicate,
-		GapDetected:         result.GapDetected,
-		PolicyDisabled:      result.PolicyDisabled,
-		WarningCreated:      result.CandidateWarningCreated,
-		SuspensionCreated:   result.SuspensionCreated,
-		DiscrepancyRecorded: result.DiscrepancyRecorded,
-	})
-	if err != nil {
-		c.enqueueError(request.Sequence, "exam.attempt.unavailable", websocketErrorFocusLossFailed)
-		return
-	}
-
-	if result.ConnectionClosed || result.SuspensionCreated {
-		c.mu.Lock()
-		removedSubscription := false
-		if c.attempt != nil && *c.attempt == binding {
-			key := c.examAttemptSubscriptionLocked().Key()
-			_, removedSubscription = c.subscriptions[key]
-			delete(c.subscriptions, key)
-			c.attempt = nil
-		}
-
-		c.mu.Unlock()
-		if removedSubscription && c.recorder != nil {
-			c.recorder.AddWebSocketSubscriptions(-1)
-		}
-	}
-
-	c.enqueueResponse(request.Sequence, encoded)
-}
-
-func (c *connectionRuntime) examAttemptSubscriptionLocked() Subscription {
-	if c.attempt == nil {
-		return Subscription{}
-	}
-	return Subscription{Action: model.ActionExamSittingParticipate,
-		Resource: Resource{Type: model.ResourceExamSitting, ID: c.attempt.sittingID.String()}}
-}
-
-func (c *connectionRuntime) unbindExamAttemptConnection(connectionID model.AttemptConnectionID) bool {
-	c.mu.Lock()
-	if c.attempt == nil || c.attempt.connectionID != connectionID {
-		c.mu.Unlock()
-		return false
-	}
-	key := c.examAttemptSubscriptionLocked().Key()
-	_, removedSubscription := c.subscriptions[key]
-	delete(c.subscriptions, key)
-	c.attempt = nil
-	c.mu.Unlock()
-	if removedSubscription && c.recorder != nil {
-		c.recorder.AddWebSocketSubscriptions(-1)
-	}
-	return true
-}
-
-func (c *connectionRuntime) finalizeExamAttempt(ctx context.Context) {
-	c.attemptClose.Do(func() {
-		c.mu.Lock()
-		binding := c.attempt
-		removedSubscription := false
-		if binding != nil {
-			key := c.examAttemptSubscriptionLocked().Key()
-			_, removedSubscription = c.subscriptions[key]
-			delete(c.subscriptions, key)
-			c.attempt = nil
-		}
-
-		c.mu.Unlock()
-		if removedSubscription && c.recorder != nil {
-			c.recorder.AddWebSocketSubscriptions(-1)
-		}
-		if binding == nil {
-			return
-		}
-
-		attempts := c.attempts
-		if attempts == nil {
-			return
-		}
-
-		closeCtx, cancel := c.finalizationContext(ctx)
-		defer cancel()
-		metadata := c.metadata
-		metadata.RequestID = c.id + ":attempt-close"
-		_, err := attempts.CloseExamAttemptConnection(closeCtx, invocation.New(c.principal, metadata), attempt.CloseConnectionCommand{
-			AttemptID:    binding.attemptID,
-			SittingID:    binding.sittingID,
-			ClassID:      binding.classID,
-			ConnectionID: binding.connectionID,
-			Reason:       model.AttemptConnectionCloseTransport,
-		})
-		if err != nil && c.logger != nil {
-			c.logger.WarnContext(closeCtx, "Exam Attempt connection close failed", logging.Err(err))
-		}
-	})
-}
-
-func (c *connectionRuntime) hasSubscription(
+func (c *Conn) hasSubscription(
 	subscription Subscription,
 ) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	_, exists := c.subscriptions[subscription.Key()]
 	return exists
-}
-
-func (c *connectionRuntime) handleExamAttemptSecurityUpdate(ctx context.Context, request *Request) {
-	decoded, err := decodeExamAttemptSecurityUpdateRequest(request.Data)
-	if err != nil {
-		c.enqueueError(request.Sequence, "websocket.request.invalid", websocketErrorAttemptRenewalRequestInvalid)
-		return
-	}
-
-	c.mu.Lock()
-	if c.attempt == nil || decoded.Generation != c.attempt.generation {
-		c.mu.Unlock()
-		c.enqueueError(request.Sequence, "exam.attempt.connection_closed", websocketErrorAttemptConnectionInactive)
-		return
-	}
-
-	binding := *c.attempt
-	c.mu.Unlock()
-	attempts := c.attempts
-	if attempts == nil {
-		c.enqueueError(request.Sequence, "exam.attempt.unavailable", websocketErrorAttemptRenewalFailed)
-		return
-	}
-
-	metadata := c.metadata
-	metadata.RequestID = fmt.Sprintf("%s:%d", c.id, request.Sequence)
-	result, err := attempts.UpdateExamSecurity(ctx, invocation.New(
-		c.principal,
-		metadata,
-	), attempt.UpdateExamSecurityCommand{
-		Access: attempt.CandidateAccess{
-			AttemptID:            binding.attemptID,
-			ConnectionID:         binding.connectionID,
-			ContinuityCredential: decoded.ContinuityCredential,
-		},
-		ParticipationID: binding.participationID,
-		Generation:      binding.generation,
-		Control:         decoded.SecurityControl,
-	})
-	if err != nil {
-		code, presentation := examAttemptRenewError(err)
-		c.enqueueError(request.Sequence, code, presentation)
-		return
-	}
-
-	if result.Validate() != nil {
-		c.enqueueError(request.Sequence, "exam.attempt.unavailable", websocketErrorAttemptRenewalFailed)
-		return
-	}
-
-	encoded, err := json.Marshal(securityControlFrom(result))
-	if err != nil {
-		c.enqueueError(request.Sequence, "exam.attempt.unavailable", websocketErrorAttemptRenewalFailed)
-		return
-	}
-
-	c.enqueueResponse(request.Sequence, encoded)
-}
-
-// Live and historical delivery share the same bounded recovery projection.
-func (c *connectionRuntime) enqueueDeliveryError(sequence int64, code apperror.Code, err error) {
-	value := &Error{
-		Code:    string(code),
-		Message: localizedText(c.localizer, c.locale, websocketErrorMessage(websocketErrorBrowserActivityFailed)),
-	}
-	var recovery interface {
-		DeliveryRecovery() *model.DeliveryRecovery
-	}
-	if attempt.SupportsDeliveryRecovery(string(code)) && errors.As(err, &recovery) {
-		if state := recovery.DeliveryRecovery(); state != nil && state.Validate() == nil {
-			value.Delivery = state
-		}
-	}
-
-	if code == "exam.delivery.pending_capacity" ||
-		code == "exam.delivery.append_rate_limited" ||
-		code == "exam.delivery.summary_rate_limited" {
-		value.RetryAfterSeconds = 1
-	}
-
-	c.enqueueOutbound(outboundMessage{response: &Response{Status: "error", Sequence: sequence, Error: value}})
 }

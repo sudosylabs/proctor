@@ -77,7 +77,7 @@ func (s *Service) ListLiveFlags(ctx context.Context, inv invocation.Invocation, 
 	if err != nil {
 		return LiveFlagPage{}, err
 	}
-	page, err := s.reviews.ListLiveFlags(ctx, store.LiveFlagListOptions{AttemptID: query.AttemptID, Window: query.Window,
+	page, err := s.reviews.ListFlags(ctx, store.ExamIntegrityFlagListOptions{Scope: store.EvidenceScope{AttemptID: query.AttemptID}, Window: query.Window,
 		AfterFlagID: after, Limit: query.Limit})
 	if err != nil {
 		return LiveFlagPage{}, storeErrors.Translate(err)
@@ -102,7 +102,7 @@ func (s *Service) ListLiveEvidence(ctx context.Context, inv invocation.Invocatio
 	if err != nil {
 		return LiveEvidencePage{}, err
 	}
-	page, err := s.reviews.ListLiveEvidence(ctx, store.LiveEvidenceListOptions{AttemptID: query.AttemptID, FlagID: query.FlagID,
+	page, err := s.reviews.ListEvidence(ctx, store.ExamIntegrityEvidenceListOptions{Scope: store.EvidenceScope{AttemptID: query.AttemptID}, FlagID: query.FlagID,
 		Window: query.Window, AfterEvidenceID: after, Limit: query.Limit})
 	if err != nil {
 		return LiveEvidencePage{}, storeErrors.Translate(err)
@@ -136,7 +136,7 @@ func (s *Service) ListLiveNativeConditions(
 	if err != nil {
 		return LiveNativeConditionPage{}, err
 	}
-	page, err := s.reviews.ListLiveNativeConditions(ctx, store.LiveNativeConditionListOptions{AttemptID: query.AttemptID,
+	page, err := s.reviews.ListNativeConditions(ctx, store.NativeConditionListOptions{Scope: store.EvidenceScope{AttemptID: query.AttemptID},
 		Window: query.Window, AfterID: after, Limit: query.Limit})
 	if err != nil {
 		return LiveNativeConditionPage{}, storeErrors.Translate(err)

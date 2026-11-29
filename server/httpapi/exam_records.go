@@ -195,7 +195,7 @@ type releaseRetentionHoldRequest struct {
 func (b *completeExamRecordsRequest) UnmarshalJSON(data []byte) error {
 	type wire completeExamRecordsRequest
 	var value wire
-	if err := decodeDuplicateFreeExamIntegrityReviewObject(data, &value); err != nil {
+	if err := decodeUTF8JSONObject(data, &value); err != nil {
 		return err
 	}
 	*b = completeExamRecordsRequest(value)
@@ -204,7 +204,7 @@ func (b *completeExamRecordsRequest) UnmarshalJSON(data []byte) error {
 func (b *waiveSubmissionReviewRequest) UnmarshalJSON(data []byte) error {
 	type wire waiveSubmissionReviewRequest
 	var value wire
-	if err := decodeDuplicateFreeExamIntegrityReviewObject(data, &value); err != nil {
+	if err := decodeUTF8JSONObject(data, &value); err != nil {
 		return err
 	}
 	*b = waiveSubmissionReviewRequest(value)
@@ -213,7 +213,7 @@ func (b *waiveSubmissionReviewRequest) UnmarshalJSON(data []byte) error {
 func (b *createRetentionHoldRequest) UnmarshalJSON(data []byte) error {
 	type wire createRetentionHoldRequest
 	var value wire
-	if err := decodeDuplicateFreeExamIntegrityReviewObject(data, &value); err != nil {
+	if err := decodeUTF8JSONObject(data, &value); err != nil {
 		return err
 	}
 	*b = createRetentionHoldRequest(value)
@@ -222,7 +222,7 @@ func (b *createRetentionHoldRequest) UnmarshalJSON(data []byte) error {
 func (b *releaseRetentionHoldRequest) UnmarshalJSON(data []byte) error {
 	type wire releaseRetentionHoldRequest
 	var value wire
-	if err := decodeDuplicateFreeExamIntegrityReviewObject(data, &value); err != nil {
+	if err := decodeUTF8JSONObject(data, &value); err != nil {
 		return err
 	}
 	*b = releaseRetentionHoldRequest(value)

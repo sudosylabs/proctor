@@ -63,7 +63,11 @@ func SaveAcademicUnit(ctx context.Context, ss store.Store, unit *model.AcademicU
 	}
 	candidate := *unit
 	candidate.PrepareCreate(model.NewAcademicUnitID(), model.NowUTC())
-	return ss.AcademicUnit().Create(ctx, &store.AcademicUnitCreation{Unit: &candidate, AuditEventID: auditID, AuditAt: at})
+	result, err := ss.AcademicUnit().Create(ctx, &store.AcademicUnitCreation{Unit: &candidate, AuditEventID: auditID, AuditAt: at}, nil)
+	if err != nil {
+		return nil, err
+	}
+	return result.Value, nil
 }
 
 // UpdateAcademicUnit applies a fixture update through the audited store operation.
@@ -176,7 +180,11 @@ func SaveAcademicPeriod(ctx context.Context, ss store.Store, period *model.Acade
 	}
 	candidate := *period
 	candidate.PrepareCreate(model.NewAcademicPeriodID(), model.NowUTC())
-	return ss.AcademicPeriod().Create(ctx, &store.AcademicPeriodCreation{Period: &candidate, AuditEventID: auditID, AuditAt: at})
+	result, err := ss.AcademicPeriod().Create(ctx, &store.AcademicPeriodCreation{Period: &candidate, AuditEventID: auditID, AuditAt: at}, nil)
+	if err != nil {
+		return nil, err
+	}
+	return result.Value, nil
 }
 
 // UpdateAcademicPeriod applies a fixture update through the audited store operation.

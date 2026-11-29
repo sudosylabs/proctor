@@ -54,7 +54,9 @@ func (s SQLAttemptEnvironmentStore) Replace(
 			if err != nil {
 				return attemptEnvironmentReplaceOutcome{}, err
 			}
-			return outcome, completeAttemptEnvironmentReplaceAudit(ctx, tx, outcome, "", input)
+			return outcome, completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				attemptEnvironmentReplaceAudit(outcome, ""),
+			)
 		},
 		encode: func(value attemptEnvironmentReplaceOutcome) ([]byte, error) { return encodeOutcome(value) },
 		decode: func(encoded []byte) (attemptEnvironmentReplaceOutcome, error) {
@@ -65,7 +67,9 @@ func (s SQLAttemptEnvironmentStore) Replace(
 			if err := guardExamAttemptReallowAuthority(ctx, tx, guard, false); err != nil {
 				return err
 			}
-			return completeAttemptEnvironmentReplaceAudit(ctx, tx, value, originalAuditID, input)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				attemptEnvironmentReplaceAudit(value, originalAuditID),
+			)
 		},
 	})
 	if err != nil {
@@ -119,25 +123,11 @@ func replaceAttemptEnvironment(
 	return outcome, nil
 }
 
-func completeAttemptEnvironmentReplaceAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	value attemptEnvironmentReplaceOutcome,
-	originalAuditID string,
-	input *store.AttemptEnvironmentReplacement,
-) error {
+func attemptEnvironmentReplaceAudit(value attemptEnvironmentReplaceOutcome, originalAuditID string) commandAudit {
 	data := map[string]any{"exam_id": value.ExamID, "exam_sitting_id": value.SittingID,
 		"exam_attempt_id": value.AttemptID, "replace_before": value.ReplaceBefore, "replayed": originalAuditID != ""}
 	if originalAuditID != "" {
 		data["original_audit_event_id"] = originalAuditID
 	}
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-	if _, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", encoded,
-		input.AuditAt); err != nil {
-		return fmt.Errorf("complete attempt environment replacement audit: %w", err)
-	}
-	return nil
+	return commandAudit{result: data, operation: "attempt environment replacement"}
 }

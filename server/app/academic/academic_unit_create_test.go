@@ -30,23 +30,22 @@ type academicUnitCreateStore struct {
 	idempotentResult *store.AcademicUnitCommandResult
 }
 
-func (s *academicUnitCreateStore) CreateIdempotently(_ context.Context, input *store.AcademicUnitCreation, _ *store.CommandIdempotency) (*store.AcademicUnitCommandResult, error) {
-	if s.events != nil {
-		*s.events = append(*s.events, "store-idempotent")
-	}
-	s.input = input
-	return s.idempotentResult, s.err
-}
-
 func (s *academicUnitCreateStore) Create(
 	_ context.Context,
 	input *store.AcademicUnitCreation,
-) (*model.AcademicUnit, error) {
+	command *store.CommandIdempotency,
+) (*store.AcademicUnitCommandResult, error) {
+	s.input = input
+	if command != nil {
+		if s.events != nil {
+			*s.events = append(*s.events, "store-idempotent")
+		}
+		return s.idempotentResult, s.err
+	}
 	if s.events != nil {
 		*s.events = append(*s.events, "store")
 	}
-	s.input = input
-	return s.result, s.err
+	return &store.AcademicUnitCommandResult{Value: s.result}, s.err
 }
 
 func (s *academicUnitCreateStore) Update(
@@ -94,7 +93,7 @@ func TestAcademicUnitCreateRootCommitsAuditBeforePublishing(t *testing.T) {
 	creator := &academicUnitCreateStore{events: &events, result: saved}
 	publisher := academicUnitPublisherIn(&events)
 	createdID := model.NewID()
-	service := mustNew(Dependencies{Store: &catalogFake{academicUnit: creator}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: func() time.Time { return time.UnixMilli(500) }, NewID: func() string { return createdID }, Publisher: publisher})
+	service := mustNew(Dependencies{Store: &catalogFake{academicUnit: creator}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: func() time.Time { return time.UnixMilli(500) }, NewID: func() string { return createdID }, Authorization: publisher, Publisher: publisher})
 
 	got, err := service.CreateAcademicUnit(context.Background(), caller, CreateAcademicUnitCommand{
 		Name: "engineering", DisplayName: "Engineering", Description: "Faculty",
@@ -122,7 +121,7 @@ func TestAcademicUnitCreateReplayDoesNotPublishAgain(t *testing.T) {
 	access := academicUnitAccess(t, &events, nil, institutionGrant(principal.UserID, model.ActionAcademicUnitManage))
 	saved := &model.AcademicUnit{ID: model.NewAcademicUnitID(), InstitutionID: access.Institution.ID, Name: "engineering", DisplayName: "Engineering"}
 	creator := &academicUnitCreateStore{events: &events, idempotentResult: &store.AcademicUnitCommandResult{Value: saved, Replayed: true}}
-	service := mustNew(Dependencies{Store: &catalogFake{academicUnit: creator}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Publisher: academicUnitPublisherIn(&events)})
+	service := mustNew(Dependencies{Store: &catalogFake{academicUnit: creator}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: func() time.Time { return time.UnixMilli(500) }, NewID: model.NewID, Authorization: academicUnitPublisherIn(&events), Publisher: academicUnitPublisherIn(&events)})
 	got, err := service.CreateAcademicUnit(context.Background(), caller, CreateAcademicUnitCommand{Name: "engineering", DisplayName: "Engineering", IdempotencyKey: "retry-key"})
 	require.NoError(t, err)
 	require.Same(t, saved, got, "Create()")
@@ -136,7 +135,7 @@ func TestAcademicUnitCreateDenialStopsBeforeDurableWork(t *testing.T) {
 	_, caller := newCaller()
 	access := academicUnitAccess(t, nil, nil)
 	creator := &academicUnitCreateStore{}
-	service := mustNew(Dependencies{Store: &catalogFake{academicUnit: creator}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: time.Now, NewID: model.NewID, Publisher: academicUnitPublisherIn(&events)})
+	service := mustNew(Dependencies{Store: &catalogFake{academicUnit: creator}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: time.Now, NewID: model.NewID, Authorization: academicUnitPublisherIn(&events), Publisher: academicUnitPublisherIn(&events)})
 	_, err := service.CreateAcademicUnit(context.Background(), caller, CreateAcademicUnitCommand{Name: "engineering"})
 	require.True(t, apperror.Is(err, "authorization.denied"), "Create() error = %v, want authorization.denied", err)
 	require.Nil(t, creator.input, "work after denial: input")
@@ -155,7 +154,7 @@ func TestAcademicUnitCreateFailureAuditsAndDoesNotPublish(t *testing.T) {
 		events: &events,
 		err:    store.NewErrConflict("academic_unit", "name", errors.New("duplicate")),
 	}
-	service := mustNew(Dependencies{Store: &catalogFake{academicUnit: creator}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: time.Now, NewID: model.NewID, Publisher: academicUnitPublisherIn(&events)})
+	service := mustNew(Dependencies{Store: &catalogFake{academicUnit: creator}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: time.Now, NewID: model.NewID, Authorization: academicUnitPublisherIn(&events), Publisher: academicUnitPublisherIn(&events)})
 	_, err := service.CreateAcademicUnit(context.Background(), caller, CreateAcademicUnitCommand{
 		ParentID: parentID, Name: "computing", DisplayName: "Computing",
 	})
@@ -179,7 +178,7 @@ func TestAcademicUnitCreateIgnoresPostCommitEffectFailure(t *testing.T) {
 	effectErr := errors.New("cluster unavailable")
 	publisher := academicUnitPublisherIn(&events)
 	publisher.Fail = func(realtimetest.Call) error { return effectErr }
-	service := mustNew(Dependencies{Store: &catalogFake{academicUnit: creator}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: time.Now, NewID: model.NewID, Publisher: publisher})
+	service := mustNew(Dependencies{Store: &catalogFake{academicUnit: creator}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: time.Now, NewID: model.NewID, Authorization: publisher, Publisher: publisher})
 	got, err := service.CreateAcademicUnit(context.Background(), caller, CreateAcademicUnitCommand{
 		Name: "engineering", DisplayName: "Engineering",
 	})
@@ -208,7 +207,7 @@ func TestAcademicUnitCreateKeepsKindAndDefaultsToOther(t *testing.T) {
 	principal, caller := newCaller()
 	access := academicUnitAccess(t, nil, nil, institutionGrant(principal.UserID, model.ActionAcademicUnitManage))
 	creator := &academicUnitCreateStore{result: &model.AcademicUnit{ID: model.NewAcademicUnitID()}}
-	service := mustNew(Dependencies{Store: &catalogFake{academicUnit: creator}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: time.Now, NewID: model.NewID, Publisher: academicUnitPublisherIn(&[]string{})})
+	service := mustNew(Dependencies{Store: &catalogFake{academicUnit: creator}, Authorizer: access.Authorizer, Auditor: access.Auditor, Now: time.Now, NewID: model.NewID, Authorization: academicUnitPublisherIn(&[]string{}), Publisher: academicUnitPublisherIn(&[]string{})})
 
 	_, err := service.CreateAcademicUnit(context.Background(), caller, CreateAcademicUnitCommand{
 		Kind: model.AcademicUnitKindFaculty, Name: "engineering", DisplayName: "Engineering",

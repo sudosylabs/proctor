@@ -108,7 +108,7 @@ func (s SQLExternalIdentityStore) Link(
 		if err := insertExternalIdentity(ctx, tx, &identity); err != nil {
 			return nil, err
 		}
-		if err := completeAuthenticationMethodAudit(ctx, tx, input.AuditEventID, input.AuditAt, identity.Auditable()); err != nil {
+		if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, commandAudit{result: identity.Auditable()}); err != nil {
 			return nil, err
 		}
 
@@ -221,7 +221,7 @@ func (s SQLExternalIdentityStore) Unlink(
 		if err != nil {
 			return nil, err
 		}
-		if err := completeAuthenticationMethodAudit(ctx, tx, input.AuditEventID, input.AuditAt, identity.Auditable()); err != nil {
+		if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, commandAudit{result: identity.Auditable()}); err != nil {
 			return nil, err
 		}
 
@@ -277,7 +277,7 @@ func (s SQLPasswordCredentialStore) Enroll(
 		if err := insertPasswordCredential(ctx, tx, &credential); err != nil {
 			return nil, err
 		}
-		if err := completeAuthenticationMethodAudit(ctx, tx, input.AuditEventID, input.AuditAt, credential.Auditable()); err != nil {
+		if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, commandAudit{result: credential.Auditable()}); err != nil {
 			return nil, err
 		}
 
@@ -387,7 +387,7 @@ func (s SQLPasswordCredentialStore) Remove(
 		if err != nil {
 			return nil, err
 		}
-		if err := completeAuthenticationMethodAudit(ctx, tx, input.AuditEventID, input.AuditAt, credential.Auditable()); err != nil {
+		if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, commandAudit{result: credential.Auditable()}); err != nil {
 			return nil, err
 		}
 
@@ -525,7 +525,7 @@ func (s SQLPasswordCredentialStore) Change(
 		if err := insertRecoveryMail(ctx, tx, occurrence, delivery, job, keyID); err != nil {
 			return nil, err
 		}
-		if err := completeAuthenticationMethodAudit(ctx, tx, input.AuditEventID, input.AuditAt, credential.Auditable()); err != nil {
+		if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, commandAudit{result: credential.Auditable()}); err != nil {
 			return nil, err
 		}
 
@@ -742,22 +742,6 @@ func revokeUserSessionsForAuthenticationMethod(
 	}
 
 	return rows, hashes, nil
-}
-
-func completeAuthenticationMethodAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	auditID model.AuditEventID,
-	auditAt time.Time,
-	result any,
-) error {
-	encoded, err := model.EncodeAuditData(result)
-	if err != nil {
-		return err
-	}
-
-	_, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", encoded, auditAt)
-	return err
 }
 
 func normalizeProviderID(value string) string { return strings.ToLower(strings.TrimSpace(value)) }

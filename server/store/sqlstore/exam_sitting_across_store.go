@@ -46,12 +46,6 @@ func (s *SQLExamSittingStore) ListAcrossExams(
 		len(options.States) > 7 {
 		return nil, store.NewErrInvalidInput("exam_sitting", "list_options", nil)
 	}
-	for _, state := range options.States {
-		if !state.IsValid() {
-			return nil, store.NewErrInvalidInput("exam_sitting", "state", nil)
-		}
-	}
-
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "list Sittings across Exams", func(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
@@ -93,14 +87,14 @@ func (s *SQLExamSittingStore) ListAcrossExams(
 			args = append(args, options.AcademicUnitID.String())
 		}
 		if !options.AfterSittingID.IsZero() {
-			query += ` AND (s.scheduled_start_at, s.id) > (?, ?)`
+			query += ` AND ` + (keysetOrder{first: "s.scheduled_start_at", second: "s.id"}).predicate()
 			args = append(args, model.TimeUTC(options.AfterScheduledStartAt), options.AfterSittingID.String())
 		}
 		query += ` ORDER BY s.scheduled_start_at, s.id LIMIT ?`
 		args = append(args, options.Limit)
 
-		var rows []examSittingAcrossRow
-		if err := tx.Select(ctx, &rows, query, args...); err != nil {
+		rows, err := list[examSittingAcrossRow](ctx, tx, "exam_sitting", "", query, args...)
+		if err != nil {
 			return nil, fmt.Errorf("list Sittings across Exams: %w", err)
 		}
 

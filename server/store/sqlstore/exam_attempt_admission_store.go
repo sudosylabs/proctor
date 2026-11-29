@@ -199,13 +199,13 @@ func lockExamAttemptAdmissionLineage(
 		return initial, err
 	}
 
-	var lockedExamID string
-	if err := tx.Get(ctx, &lockedExamID, `SELECT id
+	_, readErr := getOne[string](ctx, tx, "exam_sitting", input.SittingID.String(), `SELECT id
 		FROM exams
 		WHERE id = ?
 			AND archived_at IS NULL
-		FOR SHARE`, initial.ExamID); err != nil {
-		return initial, translateError("exam_sitting", input.SittingID.String(), err)
+		FOR SHARE`, initial.ExamID)
+	if readErr != nil {
+		return initial, readErr
 	}
 
 	return initial, nil
@@ -355,7 +355,7 @@ func requireExamAttemptEligibilityAtDecisionTime(
 // firstAdmission freezes the attempt configuration and creates the attempt,
 // its workspace, the first participation and connection, revoking the
 // candidate's other interactive sessions.
-func (s *SQLExamAttemptStore) firstAdmission(
+func (s *SQLExamAttemptParticipationStore) firstAdmission(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptConnect,
@@ -375,12 +375,12 @@ func (s *SQLExamAttemptStore) firstAdmission(
 		return zero, store.NewErrInvalidInput("exam_attempt", "initial_configuration", nil)
 	}
 
-	var settingsRevision string
-	if err := tx.Get(ctx, &settingsRevision, `SELECT revision
+	settingsRevision, readErr := getOne[string](ctx, tx, "user_settings_document", input.CandidateUserID.String(), `SELECT revision
 		FROM user_settings_documents
 		WHERE user_id = ?
-		FOR SHARE`, input.CandidateUserID.String()); err != nil {
-		return zero, translateError("user_settings_document", input.CandidateUserID.String(), err)
+		FOR SHARE`, input.CandidateUserID.String())
+	if readErr != nil {
+		return zero, readErr
 	}
 
 	if settingsRevision != candidate.UserSettingsRevision.String() {
@@ -508,7 +508,7 @@ func (s *SQLExamAttemptStore) firstAdmission(
 		RevokedSessionIDs:  revokedSessionIDs,
 		RevokedTokenHashes: revokedTokenHashes,
 	}
-	if err = completeExamAttemptConnectAudit(ctx, tx, outcome, false, "", input.AuditEventID, input.AuditAt); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptConnectAudit(outcome, false, "")); err != nil {
 		return zero, err
 	}
 
@@ -606,7 +606,7 @@ type reconnectParticipation struct {
 // reconnect resumes the existing attempt's active participation, or starts
 // its next generation when a re-allowed attempt is ready, and opens or reuses
 // the attempt connection.
-func (s *SQLExamAttemptStore) reconnect(
+func (s *SQLExamAttemptParticipationStore) reconnect(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptConnect,
@@ -674,7 +674,7 @@ func (s *SQLExamAttemptStore) reconnect(
 		RevokedSessionIDs:  revokedSessionIDs,
 		RevokedTokenHashes: revokedTokenHashes,
 	}
-	if err = completeExamAttemptConnectAudit(ctx, tx, outcome, false, "", input.AuditEventID, input.AuditAt); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptConnectAudit(outcome, false, "")); err != nil {
 		return zero, err
 	}
 
@@ -683,7 +683,7 @@ func (s *SQLExamAttemptStore) reconnect(
 
 // lockReconnectParticipation locks the attempt's active participation; for a
 // ready attempt, which must have none, it starts the next generation instead.
-func (s *SQLExamAttemptStore) lockReconnectParticipation(
+func (s *SQLExamAttemptParticipationStore) lockReconnectParticipation(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptConnect,
@@ -718,7 +718,7 @@ func (s *SQLExamAttemptStore) lockReconnectParticipation(
 
 // startNextAttemptParticipation prepares connect security for the next
 // participation generation of a ready attempt and inserts that generation.
-func (s *SQLExamAttemptStore) startNextAttemptParticipation(
+func (s *SQLExamAttemptParticipationStore) startNextAttemptParticipation(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamAttemptConnect,

@@ -258,12 +258,10 @@ func validateMailTestEnqueue(input *store.MailTestEnqueue) error {
 }
 
 func (s SQLMailStore) GetDelivery(ctx context.Context, id model.MailDeliveryID) (*model.MailDelivery, error) {
-	if !id.IsValid() {
-		return nil, store.NewErrInvalidInput("mail_delivery", "id", nil)
-	}
-	var row mailDeliveryRow
-	if err := s.GetMaster().Get(ctx, &row, `SELECT `+mailDeliveryColumns+` FROM mail_deliveries WHERE id = ?`, id.String()); err != nil {
-		return nil, translateError("mail_delivery", id.String(), err)
+	row, err := getOne[mailDeliveryRow](ctx, s.GetMaster(), "mail_delivery", id.String(),
+		`SELECT `+mailDeliveryColumns+` FROM mail_deliveries WHERE id = ?`, id.String())
+	if err != nil {
+		return nil, err
 	}
 	return row.model()
 }
@@ -286,12 +284,9 @@ func (s SQLMailStore) ListDeliveries(ctx context.Context, options store.MailDeli
 	if options.Order == store.MailDeliveryOrderUpdated {
 		key = "updated_at"
 	}
-	direction, keyset := "DESC", "<"
-	if options.Ascending {
-		direction, keyset = "ASC", ">"
-	}
+	order := keysetOrder{first: key, second: "id", descending: !options.Ascending}
 	if !options.BeforeAt.IsZero() {
-		conditions = append(conditions, "("+key+", id) "+keyset+" (?, ?)")
+		conditions = append(conditions, order.predicate())
 		arguments = append(arguments, model.TimeUTC(options.BeforeAt), options.BeforeID.String())
 	}
 
@@ -300,10 +295,9 @@ func (s SQLMailStore) ListDeliveries(ctx context.Context, options store.MailDeli
 		query += ` WHERE ` + strings.Join(conditions, ` AND `)
 	}
 
-	query += ` ORDER BY ` + key + ` ` + direction + `, id ` + direction + ` LIMIT ?`
-	arguments = append(arguments, options.Limit)
-	var rows []mailDeliveryRow
-	if err := s.GetMaster().Select(ctx, &rows, query, arguments...); err != nil {
+	query, arguments = order.appendPage(query, arguments, nil, options.Limit)
+	rows, err := list[mailDeliveryRow](ctx, s.GetMaster(), "mail_delivery", "", query, arguments...)
+	if err != nil {
 		return nil, fmt.Errorf("list mail deliveries: %w", err)
 	}
 
@@ -354,9 +348,6 @@ func mailDeliveryListConditions(options store.MailDeliveryListOptions) ([]string
 		placeholders := make([]string, 0, len(options.States))
 		seen := make(map[model.MailDeliveryState]struct{}, len(options.States))
 		for _, state := range options.States {
-			if !state.IsValid() {
-				return nil, nil, store.NewErrInvalidInput("mail_delivery", "state", nil)
-			}
 			if _, duplicate := seen[state]; duplicate {
 				continue
 			}
@@ -373,9 +364,6 @@ func mailDeliveryListConditions(options store.MailDeliveryListOptions) ([]string
 		placeholders := make([]string, 0, len(options.TemplateKeys))
 		seen := make(map[model.MailTemplateKey]struct{}, len(options.TemplateKeys))
 		for _, key := range options.TemplateKeys {
-			if !key.IsValid() {
-				return nil, nil, store.NewErrInvalidInput("mail_delivery", "template_key", nil)
-			}
 			if _, duplicate := seen[key]; duplicate {
 				continue
 			}

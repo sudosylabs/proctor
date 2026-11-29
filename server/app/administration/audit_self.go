@@ -114,21 +114,23 @@ func (s *Service) ListSelfAuditEvents(
 	}
 
 	counted := query.BeforeID.IsZero()
-	keys := model.AuditSelfEventKeys(query.Events, query.Status)
-	if len(keys) == 0 {
-		return SelfAuditPage{Page: paging.New[SelfAuditEvent](nil, query.Limit), Counted: counted}, nil
-	}
 
 	options := store.AuditSelfListOptions{
 		UserID:          principal.UserID,
 		Relation:        query.Relation,
-		Events:          keys,
+		Events:          model.AuditSelfEventKeys(query.Events, query.Status),
 		Since:           query.Since,
 		Until:           query.Until,
 		Ascending:       query.Ascending,
 		BeforeCreatedAt: query.BeforeCreatedAt,
 		BeforeID:        query.BeforeID,
 		Limit:           query.Limit + 1,
+	}
+	if err := options.Validate(); err != nil {
+		return SelfAuditPage{}, apperror.New("audit.query.invalid")
+	}
+	if len(options.Events) == 0 {
+		return SelfAuditPage{Page: paging.New[SelfAuditEvent](nil, query.Limit), Counted: counted}, nil
 	}
 	entries, err := s.audits.ListSelf(ctx, options)
 	if err != nil {
@@ -173,16 +175,8 @@ func validSelfAuditQuery(query ListSelfAuditEventsQuery) bool {
 	if query.Limit < 1 || query.Limit > 200 {
 		return false
 	}
-	if !query.Since.IsZero() && !query.Until.IsZero() && !query.Since.Before(query.Until) {
-		return false
-	}
 	switch query.Status {
 	case "", model.AuditStatusSuccess, model.AuditStatusFail:
-	default:
-		return false
-	}
-	switch query.Relation {
-	case "", store.AuditSelfRelationSubject, store.AuditSelfRelationActor:
 	default:
 		return false
 	}

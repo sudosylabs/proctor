@@ -44,7 +44,7 @@ func (s *Service) reportImport(
 		return err
 	}
 
-	current, err := s.imports.GetOnboardingImport(ctx, id)
+	current, err := s.getStoredOnboardingImport(ctx, id)
 	if err != nil {
 		return onboardingImportStoreErrors.Translate(err)
 	}

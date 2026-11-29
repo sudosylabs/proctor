@@ -54,12 +54,6 @@ func (s SQLExamAuthoringStore) CountExamActions(
 	reviews := newExamManagerVisibility("review", options.ReviewVisibility, "e")
 	submissions := newExamManagerVisibility("submission_view", options.SubmissionVisibility, "e")
 	canReview := `(` + reviews.predicate + ` AND ` + submissions.predicate + `)`
-	var rows []struct {
-		ExamID         string        `db:"id"`
-		SittingVisible bool          `db:"sitting_visible"`
-		ReviewVisible  bool          `db:"review_visible"`
-		PendingReview  sql.NullInt64 `db:"pending_review_count"`
-	}
 	args := append(append([]any{}, sittings.cteArgs...), reviews.cteArgs...)
 	args = append(args, submissions.cteArgs...)
 	args = append(args, sittings.predicateArgs...)
@@ -68,7 +62,12 @@ func (s SQLExamAuthoringStore) CountExamActions(
 		args = append(args, submissions.predicateArgs...)
 	}
 	args = append(args, options.ViewerUserID.String(), options.Maximum, pq.Array(ids))
-	if err := reader.Select(ctx, &rows, `WITH RECURSIVE `+sittings.ctes+`, `+reviews.ctes+`, `+submissions.ctes+`
+	rows, err := list[struct {
+		ExamID         string        `db:"id"`
+		SittingVisible bool          `db:"sitting_visible"`
+		ReviewVisible  bool          `db:"review_visible"`
+		PendingReview  sql.NullInt64 `db:"pending_review_count"`
+	}](ctx, reader, "exam", "", `WITH RECURSIVE `+sittings.ctes+`, `+reviews.ctes+`, `+submissions.ctes+`
 		SELECT e.id, `+sittings.predicate+` AS sitting_visible, `+canReview+` AS review_visible,
 			CASE WHEN `+canReview+` THEN (
 				SELECT COUNT(*)
@@ -91,7 +90,8 @@ func (s SQLExamAuthoringStore) CountExamActions(
 			) END AS pending_review_count
 		FROM exams e
 		WHERE e.id = ANY(?)
-			AND e.copying_until IS NULL`, args...); err != nil {
+			AND e.copying_until IS NULL`, args...)
+	if err != nil {
 		return nil, fmt.Errorf("count Exam review backlog: %w", err)
 	}
 
@@ -118,8 +118,8 @@ func (s SQLExamAuthoringStore) CountExamActions(
 		return counts, nil
 	}
 
-	var now []time.Time
-	if err := reader.Select(ctx, &now, `SELECT statement_timestamp()`); err != nil || len(now) != 1 {
+	now, err := list[time.Time](ctx, reader, "exam", "", `SELECT statement_timestamp()`)
+	if err != nil || len(now) != 1 {
 		return nil, fmt.Errorf("read Exam attention time: %w", errors.Join(err, errors.New("no time")))
 	}
 	serverTime := model.TimeUTC(now[0])
@@ -135,15 +135,15 @@ func (s SQLExamAuthoringStore) CountExamActions(
 			FROM exam_sittings s
 			WHERE s.exam_id = ANY(?)
 				AND s.state IN ('open', 'paused')`, pq.Array(visibleIDs))
-	var attention []struct {
+	attention, err := list[struct {
 		ExamID string `db:"exam_id"`
 		Count  int    `db:"needs_attention"`
-	}
-	if err := reader.Select(ctx, &attention, cte+`
+	}](ctx, reader, "exam", "", cte+`
 		SELECT sitting.exam_id, LEAST(COUNT(*) FILTER (WHERE `+candidateNeedsAttentionSQL+`), ?) AS needs_attention
 		FROM candidate_status status
 		JOIN exam_sittings sitting ON sitting.id = status.exam_sitting_id
-		GROUP BY sitting.exam_id`, append(cteArgs, options.Maximum)...); err != nil {
+		GROUP BY sitting.exam_id`, append(cteArgs, options.Maximum)...)
+	if err != nil {
 		return nil, fmt.Errorf("count Exam attention: %w", err)
 	}
 	for _, row := range attention {

@@ -70,26 +70,22 @@ func (s SQLSessionStore) PurgeRetired(ctx context.Context, input *store.SessionP
 			after = time.Unix(0, 0).UTC()
 		}
 
-		var examined []struct {
+		type retiredSessionRow struct {
 			ID        string    `db:"id"`
 			RetiredAt time.Time `db:"retired_at"`
 		}
-		if err := tx.Select(
-			ctx,
-			&examined,
-			`
-			SELECT sessions.id, `+sessionRetiredAt+` AS retired_at
-			  FROM sessions
-			 WHERE `+sessionRetiredAt+` < CURRENT_TIMESTAMP - (? * interval '1 millisecond')
-			   AND (`+sessionRetiredAt+`, sessions.id) > (?, ?)
-			 ORDER BY `+sessionRetiredAt+`, sessions.id
-			 LIMIT ?`,
-			input.Grace.Milliseconds(),
-			after,
-			input.After.SessionID.String(),
+		order := keysetOrder{first: sessionRetiredAt, second: "sessions.id"}
+		query, args := order.appendPage(
+			`SELECT sessions.id, `+sessionRetiredAt+` AS retired_at
+             FROM sessions
+             WHERE `+sessionRetiredAt+` < CURRENT_TIMESTAMP - (? * interval '1 millisecond')`,
+			[]any{input.Grace.Milliseconds()},
+			&keysetCursor{after, input.After.SessionID.String()},
 			input.Limit,
-		); err != nil {
-			return nil, fmt.Errorf("examine retired sessions: %w", translateError("session", "", err))
+		)
+		examined, err := list[retiredSessionRow](ctx, tx, "session", "", query, args...)
+		if err != nil {
+			return nil, fmt.Errorf("examine retired sessions: %w", err)
 		}
 
 		result := &store.SessionPurgeResult{Examined: len(examined)}

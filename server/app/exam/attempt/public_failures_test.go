@@ -14,25 +14,26 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
 func TestPublicFailuresConcealDenialAndAbsence(t *testing.T) {
 	t.Parallel()
 	want := apperror.Concealment{Unavailable: "exam.attempt.unavailable", Concealed: []apperror.Code{"exam.attempt.not_found", "exam.attempt.continuity_invalid"}}
-	require.Equal(t, want, publicFailures, "publicFailures")
+	require.Equal(t, want, attemptfault.PublicFailures, "publicFailures")
 	for _, code := range append([]apperror.Code{"authorization.denied"}, want.Concealed...) {
 		cause := apperror.New(code)
-		err := publicFailures.Conceal(cause)
+		err := attemptfault.PublicFailures.Conceal(cause)
 		require.True(t, apperror.Is(err, "resource.not_found"), "Conceal(%s)", code)
 		require.ErrorIs(t, err, cause, "Conceal(%s)", code)
 	}
 	safe := apperror.Invalid("request.invalid", "field")
-	err := publicFailures.Conceal(safe)
+	err := attemptfault.PublicFailures.Conceal(safe)
 	require.True(t, apperror.Is(err, "request.invalid"), "Conceal(request.invalid)")
 	require.ErrorIs(t, err, safe, "Conceal(request.invalid)")
 	dependency := errors.New("dependency failed")
-	err = publicFailures.Conceal(dependency)
+	err = attemptfault.PublicFailures.Conceal(dependency)
 	require.True(t, apperror.Is(err, want.Unavailable), "Conceal(dependency) = %v, want wrapped %s", err, want.Unavailable)
 	require.ErrorIs(t, err, dependency, "Conceal(dependency) = %v, want wrapped %s", err, want.Unavailable)
 }

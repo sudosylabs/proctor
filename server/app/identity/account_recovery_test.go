@@ -19,7 +19,6 @@ import (
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/mail"
-	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
@@ -236,7 +235,7 @@ type accountTokenTestDependencies struct {
 	// mailer is the mail Composer; nil means an enabled one whose renders
 	// the test does not read.
 	mailer  *mail.Composer
-	effects realtime.Publisher
+	effects testIdentityEffects
 	// hasher is the password hasher; nil means one that encodes every
 	// password as "encoded-password".
 	hasher       *PasswordHasher
@@ -275,7 +274,7 @@ func newAccountTokenTestApp(t *testing.T, deps accountTokenTestDependencies) *Se
 	}
 	service := &Service{users: deps.users, passwords: deps.passwords, userTokens: deps.tokens, accessPolicy: deps.accessPolicy,
 		institutions: &accountTokenInstitutionStoreFake{institution: deps.institution}, mail: deps.mailer, attempts: deps.attempts,
-		hasher: deps.hasher, nodeID: "node-1", publisher: deps.effects, recoveryDiagnostics: newDiscardLogger(t),
+		hasher: deps.hasher, nodeID: "node-1", security: deps.effects, publisher: deps.effects, recoveryDiagnostics: newDiscardLogger(t),
 		accountRecoveryPolicy: AccountRecoveryPolicy{
 			EmailVerificationTTL: 24 * time.Hour,
 			PasswordResetTTL:     45 * time.Minute,
@@ -415,7 +414,7 @@ type accountTokenConstructorArgs struct {
 	attempts     *AttemptAccounting
 	hasher       *PasswordHasher
 	nodeID       string
-	effects      realtime.Publisher
+	effects      testIdentityEffects
 	diagnostics  *logging.Logger
 	newToken     func() string
 }
@@ -447,7 +446,7 @@ func (a accountTokenConstructorArgs) build(t testing.TB) *Service {
 	// The publisher is an interface, so it is set only when present, as
 	// composition sets it; a nil one would otherwise read as configured.
 	if a.effects != nil {
-		service.publisher = a.effects
+		service.publisher, service.security = a.effects, a.effects
 	}
 	return service
 }

@@ -52,12 +52,12 @@ func (s SQLExamAuthoringStore) List(ctx context.Context, options store.ExamListO
 		return nil, err
 	}
 	query, args := examCatalogQuery(options, false)
-	var rows []examSummaryRow
 	reader := s.catalogReader
 	if reader == nil {
 		reader = s.GetMaster()
 	}
-	if err := reader.Select(ctx, &rows, query, args...); err != nil {
+	rows, err := list[examSummaryRow](ctx, reader, "exam", "", query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list Exam catalog: %w", err)
 	}
 	result := make([]store.ExamSummary, 0, len(rows))
@@ -201,11 +201,6 @@ func examCatalogQuery(options store.ExamListOptions, count bool) (string, []any)
 		args = append(args, directorySearchPattern(options.Query))
 	}
 
-	if !options.BeforeUpdatedAt.IsZero() {
-		query += ` AND (e.updated_at, e.id) < (?, ?)`
-		args = append(args, model.TimeUTC(options.BeforeUpdatedAt), options.BeforeExamID.String())
-	}
-
 	var visibilityPredicates []string
 	if options.Visibility.OverrideInstitutionWide {
 		visibilityPredicates = append(visibilityPredicates, `TRUE`)
@@ -251,9 +246,12 @@ func examCatalogQuery(options store.ExamListOptions, count bool) (string, []any)
 	if count {
 		return query, args
 	}
-	query += ` ORDER BY e.updated_at DESC, e.id DESC LIMIT ?`
-	args = append(args, options.Limit)
-	return query, args
+	var cursor *keysetCursor
+	if !options.BeforeUpdatedAt.IsZero() {
+		cursor = &keysetCursor{model.TimeUTC(options.BeforeUpdatedAt), options.BeforeExamID.String()}
+	}
+	order := keysetOrder{first: "e.updated_at", second: "e.id", descending: true}
+	return order.appendPage(query, args, cursor, options.Limit)
 }
 
 // Count counts the exams List would page through, with the same filters and
@@ -273,8 +271,8 @@ func (s SQLExamAuthoringStore) Count(ctx context.Context, options store.ExamList
 	if reader == nil {
 		reader = s.GetMaster()
 	}
-	var counts []int
-	if err := reader.Select(ctx, &counts, query, args...); err != nil {
+	counts, err := list[int](ctx, reader, "exam", "", query, args...)
+	if err != nil {
 		return 0, fmt.Errorf("count Exam catalog: %w", err)
 	}
 	if len(counts) != 1 {
@@ -346,33 +344,6 @@ func validateExamListOptions(options store.ExamListOptions) error {
 		!validVisibilityIDs(options.Visibility.OrdinaryAcademicUnitRootIDs) ||
 		!validVisibilityIDs(options.Visibility.OverrideAcademicUnitRootIDs) {
 		return store.NewErrInvalidInput("exam", "list_options", nil)
-	}
-
-	switch options.ArchiveFilter {
-	case store.ExamArchiveActive, store.ExamArchiveArchived, store.ExamArchiveAll:
-	default:
-		return store.NewErrInvalidInput("exam", "archive_filter", nil)
-	}
-
-	if !options.AcademicUnitID.IsZero() && !options.AcademicUnitID.IsValid() {
-		return store.NewErrInvalidInput("exam", "academic_unit_id", nil)
-	}
-
-	if options.EndsAfter.IsZero() != options.StartsBefore.IsZero() ||
-		(!options.EndsAfter.IsZero() && !options.EndsAfter.Before(options.StartsBefore)) {
-		return store.NewErrInvalidInput("exam", "sitting_interval", nil)
-	}
-
-	seenStates := make(map[model.ExamSittingState]struct{}, len(options.SittingStates))
-	for _, state := range options.SittingStates {
-		if !state.IsValid() {
-			return store.NewErrInvalidInput("exam", "sitting_state", nil)
-		}
-		if _, exists := seenStates[state]; exists {
-			return store.NewErrInvalidInput("exam", "sitting_state", nil)
-		}
-
-		seenStates[state] = struct{}{}
 	}
 
 	return nil

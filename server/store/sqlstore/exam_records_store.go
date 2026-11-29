@@ -34,15 +34,13 @@ func resolveExamRecordsScope(ctx context.Context, executor sqlxExecutor, scope m
 		return nil, store.NewErrInvalidInput("exam_records", "scope", nil)
 	}
 
-	var row struct {
+	row, err := getOne[struct {
 		InstitutionID  string         `db:"institution_id"`
 		AcademicUnitID string         `db:"academic_unit_id"`
 		CandidateID    sql.NullString `db:"candidate_id"`
 		AttemptID      sql.NullString `db:"attempt_id"`
-	}
-	err := executor.Get(
-		ctx,
-		&row,
+	}](
+		ctx, executor, "exam_records", scope.Resource().ID,
 		`SELECT u.institution_id, e.academic_unit_id, a.candidate_user_id AS candidate_id,
 			a.id AS attempt_id
 		FROM exams e
@@ -62,7 +60,7 @@ func resolveExamRecordsScope(ctx context.Context, executor sqlxExecutor, scope m
 		scope.SubmissionID.String(),
 	)
 	if err != nil {
-		return nil, translateError("exam_records", scope.Resource().ID, err)
+		return nil, err
 	}
 
 	result := &store.ExamRecordsScope{
@@ -171,19 +169,13 @@ func (s *SQLExamRecordsStore) GetCompletion(
 	examID model.ExamID,
 	sittingID model.ExamSittingID,
 ) (*store.ExamRecordsCompletionSnapshot, error) {
-	if !examID.IsValid() || !sittingID.IsValid() {
-		return nil, store.NewErrInvalidInput("exam_records", "identity", nil)
-	}
-
-	var row struct {
+	row, err := getOne[struct {
 		recordsCompletionRow
 		State           model.ExamSittingState `db:"state"`
 		SubmissionCount int64                  `db:"submission_count"`
 		PendingReviews  int64                  `db:"pending_reviews"`
-	}
-	err := s.GetMaster().Get(
-		ctx,
-		&row,
+	}](
+		ctx, s.GetMaster(), "exam_records", sittingID.String(),
 		`SELECT s.id AS exam_sitting_id, COALESCE(c.revision, 1) AS revision,
 			COALESCE(c.evidence_revision, 0) AS evidence_revision,
 			COALESCE(c.completed_evidence_revision, 0) AS completed_evidence_revision,
@@ -207,7 +199,7 @@ func (s *SQLExamRecordsStore) GetCompletion(
 		sittingID.String(),
 	)
 	if err != nil {
-		return nil, translateError("exam_records", sittingID.String(), err)
+		return nil, err
 	}
 
 	c, err := row.recordsCompletionRow.value()
@@ -535,7 +527,13 @@ func runExamRecordsMutation[T any](
 			if err != nil {
 				return zero, err
 			}
-			if err = completeExamRecordsAudit(ctx, tx, input, projection(value), ""); err != nil {
+			if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				examRecordsAudit(
+					input,
+					projection(value),
+					"",
+				),
+			); err != nil {
 				return zero, err
 			}
 
@@ -548,7 +546,13 @@ func runExamRecordsMutation[T any](
 			return v, err
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, v T, original string) error {
-			return completeExamRecordsAudit(ctx, tx, input, projection(v), original)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				examRecordsAudit(
+					input,
+					projection(v),
+					original,
+				),
+			)
 		},
 	})
 }
@@ -701,13 +705,11 @@ func decodeRetentionHoldOutcome(data []byte) (*model.RetentionHold, error) {
 	return value, value.Validate()
 }
 
-func completeExamRecordsAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
+func examRecordsAudit(
 	input store.ExamRecordsMutation,
 	data map[string]any,
 	original string,
-) error {
+) commandAudit {
 	data["exam_id"] = input.Scope.ExamID.String()
 	if input.Scope.SittingID.IsValid() {
 		data["exam_sitting_id"] = input.Scope.SittingID.String()
@@ -720,14 +722,7 @@ func completeExamRecordsAudit(
 		data["replayed"] = true
 		data["original_audit_event_id"] = original
 	}
-
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-
-	_, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", encoded, input.AuditAt)
-	return err
+	return commandAudit{result: data}
 }
 
 func saveRecordsCompletion(ctx context.Context, tx *sqlxTxWrapper, c *model.ExamSittingRecordsCompletion) error {
@@ -1146,14 +1141,12 @@ func (s *SQLExamRecordsStore) ListHolds(ctx context.Context, options store.ExamR
 		return nil, err
 	}
 
-	var rows []retentionHoldRow
-	err := s.GetMaster().Select(
-		ctx,
-		&rows,
+	rows, err := list[retentionHoldRow](
+		ctx, s.GetMaster(), "retention_hold", options.Scope.ExamID.String(),
 		`SELECT `+retentionHoldColumns+`
 		FROM retention_holds
 		WHERE exam_id = ?
-			AND id > ?
+			AND `+(keysetOrder{first: "id"}).predicate()+`
 			AND (? OR released_at IS NULL)
 			AND (? = '' OR exam_sitting_id IS NULL OR exam_sitting_id = ?)
 			AND (? = '' OR submission_id IS NULL OR submission_id = ?)
@@ -1166,16 +1159,14 @@ func (s *SQLExamRecordsStore) ListHolds(ctx context.Context, options store.ExamR
 		options.Scope.SittingID.String(),
 		options.Scope.SubmissionID.String(),
 		options.Scope.SubmissionID.String(),
-		options.Limit+1,
+		lookaheadLimit(options.Limit),
 	)
 	if err != nil {
 		return nil, err
 	}
 
-	page := &store.ExamRecordsHoldPage{Holds: make([]model.RetentionHold, 0, options.Limit), HasMore: len(rows) > options.Limit}
-	if page.HasMore {
-		rows = rows[:options.Limit]
-	}
+	rows, more := trimLookahead(rows, options.Limit)
+	page := &store.ExamRecordsHoldPage{Holds: make([]model.RetentionHold, 0, options.Limit), HasMore: more}
 
 	for _, row := range rows {
 		h, err := row.value()

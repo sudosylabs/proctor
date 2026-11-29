@@ -10,7 +10,6 @@ package onboarding
 import (
 	"context"
 
-	"github.com/sudosylabs/proctor/server/app/academic"
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/identity"
@@ -50,7 +49,7 @@ func (s *Service) acceptStudentClassByClaimHash(
 		return nil, apperror.New("invitation.invalid")
 	}
 
-	invitation, err := s.invitations.GetByClaimHash(ctx, claimHash)
+	invitation, err := s.getInvitationByClaimHash(ctx, claimHash)
 	if err != nil {
 		return nil, invalidInvitationError(err)
 	}
@@ -153,19 +152,10 @@ func (s *Service) acceptStudentClassByClaimHash(
 	}
 
 	if !result.Replayed {
-		s.publishInvitationChanged(ctx, result.Invitation, "invitation.changed")
+		s.invitationEffects().publishInvitationChanged(ctx, result.Invitation, "invitation.changed")
 	}
 	if !result.Replayed && result.ClassMember != nil {
-		if effectErr := academic.PublishClassMembershipChanged(
-			ctx,
-			s.publisher,
-			s.sittings,
-			s.classes,
-			result.ClassMember.UserID,
-			[]model.ClassID{result.ClassMember.ClassID},
-		); effectErr != nil {
-			s.publisher.Report(ctx, "invitation.student_class_membership_changed", effectErr)
-		}
+		s.authorization.InvalidateAuthorization(ctx, result.ClassMember.UserID)
 	}
 
 	return &InvitationAcceptanceView{
@@ -205,7 +195,7 @@ func (s *Service) acceptTeacherAcademicUnitByClaimHash(
 		return nil, apperror.New("invitation.invalid")
 	}
 
-	invitation, err := s.invitations.GetByClaimHash(ctx, claimHash)
+	invitation, err := s.getInvitationByClaimHash(ctx, claimHash)
 	if err != nil || invitation.Purpose != model.InvitationPurposeTeacherAcademicUnit {
 		return nil, invalidInvitationError(err)
 	}
@@ -320,11 +310,11 @@ func (s *Service) acceptTeacherAcademicUnitByClaimHash(
 		return nil, invalidInvitationError(err)
 	}
 	if !result.Replayed {
-		s.publishInvitationChanged(ctx, result.Invitation, "invitation.changed")
+		s.invitationEffects().publishInvitationChanged(ctx, result.Invitation, "invitation.changed")
 	}
 	if !result.Replayed && result.User != nil {
-		s.publisher.InvalidateAuthorization(ctx, result.User.ID)
-		s.publishAcceptedRelationships(ctx, result.User.ID, result.RoleBinding)
+		s.authorization.InvalidateAuthorization(ctx, result.User.ID)
+		s.invitationEffects().publishAcceptedRelationships(ctx, result.User.ID, result.RoleBinding)
 	}
 
 	return &InvitationAcceptanceView{
@@ -392,7 +382,7 @@ func (s *Service) acceptScopedRoleByClaimHash(
 		return nil, access.InvalidTokenAppError()
 	}
 
-	invitation, err := s.invitations.GetByClaimHash(ctx, claimHash)
+	invitation, err := s.getInvitationByClaimHash(ctx, claimHash)
 	if err != nil || invitation.Purpose != purpose {
 		return nil, invalidInvitationError(err)
 	}
@@ -444,11 +434,11 @@ func (s *Service) acceptScopedRoleByClaimHash(
 		return nil, err
 	}
 	if !result.Replayed {
-		s.publishInvitationChanged(ctx, result.Invitation, "invitation.changed")
+		s.invitationEffects().publishInvitationChanged(ctx, result.Invitation, "invitation.changed")
 	}
 	if !result.Replayed && result.User != nil {
-		s.publisher.InvalidateAuthorization(ctx, result.User.ID)
-		s.publishAcceptedRelationships(ctx, result.User.ID, result.RoleBinding)
+		s.authorization.InvalidateAuthorization(ctx, result.User.ID)
+		s.invitationEffects().publishAcceptedRelationships(ctx, result.User.ID, result.RoleBinding)
 	}
 
 	return &InvitationAcceptanceView{
@@ -457,4 +447,12 @@ func (s *Service) acceptScopedRoleByClaimHash(
 		RoleBinding: result.RoleBinding,
 		Replayed:    result.Replayed,
 	}, nil
+}
+
+func (s *Service) getInvitationByClaimHash(ctx context.Context, hash string) (*model.Invitation, error) {
+	query := store.InvitationClaimLookup{Hash: hash}
+	if err := query.Validate(); err != nil {
+		return nil, err
+	}
+	return s.invitations.GetByClaimHash(ctx, query.Hash)
 }

@@ -114,27 +114,20 @@ func (row examSittingRow) model() (*model.ExamSitting, error) {
 // Resolve returns the minimal sitting snapshot needed to map an authorization
 // resource to its exam, or a not-found error.
 func (s SQLExamSittingStore) Resolve(ctx context.Context, id model.ExamSittingID) (*store.ExamSittingSnapshot, error) {
-	if !id.IsValid() {
-		return nil, store.NewErrInvalidInput("exam_sitting", "id", nil)
-	}
-	var row examSittingRow
-	if err := s.GetMaster().Get(ctx, &row, examSittingSelect+`
-		WHERE id = ?`, id.String()); err != nil {
-		return nil, translateError("exam_sitting", id.String(), err)
+	row, err := getOne[examSittingRow](ctx, s.GetMaster(), "exam_sitting", id.String(), examSittingSelect+`
+		WHERE id = ?`, id.String())
+	if err != nil {
+		return nil, err
 	}
 	return examSittingSnapshot(row)
 }
 
 // Get returns the sitting of examID with id, or a not-found error.
 func (s SQLExamSittingStore) Get(ctx context.Context, examID model.ExamID, id model.ExamSittingID) (*store.ExamSittingSnapshot, error) {
-	if !examID.IsValid() || !id.IsValid() {
-		return nil, store.NewErrInvalidInput("exam_sitting", "identity", nil)
-	}
-	var row examSittingRow
-	if err := s.GetMaster().Get(ctx, &row, examSittingSelect+`
-		WHERE exam_id = ?
-			AND id = ?`, examID.String(), id.String()); err != nil {
-		return nil, translateError("exam_sitting", id.String(), err)
+	row, err := getOne[examSittingRow](ctx, s.GetMaster(), "exam_sitting", id.String(),
+		examSittingSelect+` WHERE exam_id = ? AND id = ?`, examID.String(), id.String())
+	if err != nil {
+		return nil, err
 	}
 	return examSittingSnapshot(row)
 }
@@ -181,15 +174,14 @@ func (s SQLExamSittingStore) List(ctx context.Context, options store.ExamSitting
 		args = append(args, model.TimeUTC(options.OverlapEndAt), model.TimeUTC(options.OverlapStartAt))
 	}
 
+	var cursor *keysetCursor
 	if !options.BeforeScheduledStartAt.IsZero() {
-		query += ` AND (scheduled_start_at, id) < (?, ?)`
-		args = append(args, model.TimeUTC(options.BeforeScheduledStartAt), options.BeforeSittingID.String())
+		cursor = &keysetCursor{model.TimeUTC(options.BeforeScheduledStartAt), options.BeforeSittingID.String()}
 	}
-
-	query += ` ORDER BY scheduled_start_at DESC, id DESC LIMIT ?`
-	args = append(args, options.Limit)
-	var rows []examSittingRow
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
+	order := keysetOrder{first: "scheduled_start_at", second: "id", descending: true}
+	query, args = order.appendPage(query, args, cursor, options.Limit)
+	rows, err := list[examSittingRow](ctx, s.GetMaster(), "exam_sitting", options.ExamID.String(), query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list Exam Sittings: %w", err)
 	}
 
@@ -206,154 +198,6 @@ func (s SQLExamSittingStore) List(ctx context.Context, options store.ExamSitting
 	return items, nil
 }
 
-// ListInvalidationTargetsByClass returns up to limit (1..201) exam and sitting
-// selectors of the class's sittings, ordered by sitting ID after the exclusive
-// afterSittingID cursor.
-func (s SQLExamSittingStore) ListInvalidationTargetsByClass(
-	ctx context.Context,
-	classID model.ClassID,
-	afterSittingID model.ExamSittingID,
-	limit int,
-) ([]store.ExamSittingInvalidationTarget, error) {
-	if !classID.IsValid() || limit < 1 || limit > 201 {
-		return nil, store.NewErrInvalidInput("exam_sitting", "class_invalidation_targets", nil)
-	}
-
-	query := `SELECT exam_id, id FROM exam_sittings WHERE class_id = ?`
-	args := []any{classID.String()}
-	if afterSittingID.IsValid() {
-		query += ` AND id > ?`
-		args = append(args, afterSittingID.String())
-	}
-
-	query += ` ORDER BY id LIMIT ?`
-	args = append(args, limit)
-	var rows []struct {
-		ExamID    string `db:"exam_id"`
-		SittingID string `db:"id"`
-	}
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
-		return nil, fmt.Errorf("list Class Exam Sitting invalidation targets: %w", err)
-	}
-
-	targets := make([]store.ExamSittingInvalidationTarget, 0, len(rows))
-	for _, row := range rows {
-		examID, err := model.ParseExamID(row.ExamID)
-		if err != nil {
-			return nil, invalidPersistedState("exam_sitting", "exam_id", err)
-		}
-
-		sittingID, err := model.ParseExamSittingID(row.SittingID)
-		if err != nil {
-			return nil, invalidPersistedState("exam_sitting", "id", err)
-		}
-
-		targets = append(targets, store.ExamSittingInvalidationTarget{ExamID: examID, SittingID: sittingID})
-	}
-
-	return targets, nil
-}
-
-// ListInvalidationTargetsByExam returns up to limit (1..201) sitting selectors
-// of the exam, ordered by sitting ID after the exclusive afterSittingID cursor.
-func (s SQLExamSittingStore) ListInvalidationTargetsByExam(
-	ctx context.Context,
-	examID model.ExamID,
-	afterSittingID model.ExamSittingID,
-	limit int,
-) ([]store.ExamSittingInvalidationTarget, error) {
-	if !examID.IsValid() || limit < 1 || limit > 201 {
-		return nil, store.NewErrInvalidInput("exam_sitting", "exam_invalidation_targets", nil)
-	}
-
-	query := `SELECT exam_id, id FROM exam_sittings WHERE exam_id = ?`
-	args := []any{examID.String()}
-	if afterSittingID.IsValid() {
-		query += ` AND id > ?`
-		args = append(args, afterSittingID.String())
-	}
-
-	query += ` ORDER BY id LIMIT ?`
-	args = append(args, limit)
-	var rows []struct {
-		ExamID    string `db:"exam_id"`
-		SittingID string `db:"id"`
-	}
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
-		return nil, fmt.Errorf("list Exam Sitting invalidation targets: %w", err)
-	}
-
-	targets := make([]store.ExamSittingInvalidationTarget, 0, len(rows))
-	for _, row := range rows {
-		rowExamID, err := model.ParseExamID(row.ExamID)
-		if err != nil || rowExamID != examID {
-			return nil, invalidPersistedState("exam_sitting", "exam_id", err)
-		}
-
-		sittingID, err := model.ParseExamSittingID(row.SittingID)
-		if err != nil {
-			return nil, invalidPersistedState("exam_sitting", "id", err)
-		}
-
-		targets = append(targets, store.ExamSittingInvalidationTarget{ExamID: rowExamID, SittingID: sittingID})
-	}
-
-	return targets, nil
-}
-
-// ListCandidateInvalidationTargetsBySitting returns up to limit (1..201)
-// distinct users whose candidate activity can include the sitting, meaning any
-// historical class member or candidate with an attempt, ordered by user ID
-// after afterUserID.
-func (s SQLExamSittingStore) ListCandidateInvalidationTargetsBySitting(
-	ctx context.Context,
-	sittingID model.ExamSittingID,
-	afterUserID model.UserID,
-	limit int,
-) ([]model.UserID, error) {
-	if !sittingID.IsValid() || limit < 1 || limit > 201 {
-		return nil, store.NewErrInvalidInput("exam_sitting", "candidate_invalidation_targets", nil)
-	}
-
-	query := `
-		WITH candidates AS (
-			SELECT member.user_id
-			FROM exam_sittings sitting
-			JOIN class_members member ON member.class_id = sitting.class_id
-			WHERE sitting.id = ?
-			UNION
-			SELECT attempt.candidate_user_id
-			FROM exam_attempts attempt
-			WHERE attempt.exam_sitting_id = ?
-		)
-		SELECT user_id
-		FROM candidates`
-	args := []any{sittingID.String(), sittingID.String()}
-	if afterUserID.IsValid() {
-		query += ` WHERE user_id > ?`
-		args = append(args, afterUserID.String())
-	}
-
-	query += ` ORDER BY user_id LIMIT ?`
-	args = append(args, limit)
-	var rows []string
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
-		return nil, fmt.Errorf("list candidate Exam activity invalidation targets: %w", err)
-	}
-
-	targets := make([]model.UserID, 0, len(rows))
-	for _, row := range rows {
-		userID, err := model.ParseUserID(row)
-		if err != nil {
-			return nil, invalidPersistedState("exam_sitting", "candidate_user_id", err)
-		}
-
-		targets = append(targets, userID)
-	}
-
-	return targets, nil
-}
-
 // ListLifecycleDue returns up to Limit (1..201) sittings whose next lifecycle
 // transition is due, with the instant it became due, after the optional keyset
 // cursor.
@@ -366,11 +210,11 @@ func (s SQLExamSittingStore) ListLifecycleDue(
 	}
 
 	query, args := examSittingLifecycleDueQuery(options)
-	var rows []struct {
+	rows, err := list[struct {
 		examSittingRow
 		DueAt time.Time `db:"due_at"`
-	}
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
+	}](ctx, s.GetMaster(), "exam_sitting", "", query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list lifecycle-due Exam Sittings: %w", err)
 	}
 
@@ -405,9 +249,9 @@ func examSittingLifecycleDueQuery(options store.ExamSittingLifecycleDueOptions) 
 			AND closing_at <= statement_timestamp()`
 	args := []any{}
 	if !options.AfterDueAt.IsZero() {
-		scheduled += ` AND (scheduled_start_at, id) > (?, ?)`
-		deadline += ` AND (scheduled_end_at, id) > (?, ?)`
-		closing += ` AND (closing_at, id) > (?, ?)`
+		scheduled += ` AND ` + (keysetOrder{first: "scheduled_start_at", second: "id"}).predicate()
+		deadline += ` AND ` + (keysetOrder{first: "scheduled_end_at", second: "id"}).predicate()
+		closing += ` AND ` + (keysetOrder{first: "closing_at", second: "id"}).predicate()
 		args = append(args, model.TimeUTC(options.AfterDueAt), options.AfterSittingID.String())
 	}
 
@@ -440,23 +284,6 @@ func validateExamSittingListOptions(options store.ExamSittingListOptions) error 
 		(options.BeforeScheduledStartAt.IsZero() != options.BeforeSittingID.IsZero()) {
 		return store.NewErrInvalidInput("exam_sitting", "list_options", nil)
 	}
-
-	if !options.OverlapStartAt.IsZero() && !options.OverlapStartAt.Before(options.OverlapEndAt) {
-		return store.NewErrInvalidInput("exam_sitting", "overlap", nil)
-	}
-
-	seen := make(map[model.ExamSittingState]struct{}, len(options.States))
-	for _, state := range options.States {
-		if !state.IsValid() {
-			return store.NewErrInvalidInput("exam_sitting", "state", state)
-		}
-		if _, duplicate := seen[state]; duplicate {
-			return store.NewErrInvalidInput("exam_sitting", "states", nil)
-		}
-
-		seen[state] = struct{}{}
-	}
-
 	return nil
 }
 
@@ -647,13 +474,7 @@ func (s SQLExamSittingStore) runExamSittingMutation(
 		encode:       encodeExamSittingOutcome,
 		decode:       decodeExamSittingOutcome,
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, sitting *model.ExamSitting, originalAuditID string) error {
-			encoded, err := encodeExamSittingAudit(sitting, true, originalAuditID)
-			if err != nil {
-				return err
-			}
-
-			_, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", encoded, auditAt)
-			return err
+			return completeCommandAudit(ctx, tx, auditID, auditAt, examSittingAudit(sitting, true, originalAuditID))
 		},
 	})
 	if err != nil {
@@ -724,7 +545,7 @@ func scheduleExamSitting(ctx context.Context, tx *sqlxTxWrapper, input *store.Ex
 	if err := insertExamSittingMailFanout(ctx, tx, input.Mail, &candidate, "", input.ActorUserID, disabledEligibilityRevision); err != nil {
 		return nil, err
 	}
-	if err := completeExamSittingAudit(ctx, tx, &candidate, input.AuditEventID, input.AuditAt); err != nil {
+	if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examSittingAudit(&candidate, false, "")); err != nil {
 		return nil, err
 	}
 
@@ -835,7 +656,7 @@ func updateExamSittingSchedule(ctx context.Context, tx *sqlxTxWrapper, input *st
 		}
 	}
 
-	if err := completeExamSittingAudit(ctx, tx, current, input.AuditEventID, input.AuditAt); err != nil {
+	if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examSittingAudit(current, false, "")); err != nil {
 		return nil, err
 	}
 
@@ -922,7 +743,7 @@ func cancelExamSitting(ctx context.Context, tx *sqlxTxWrapper, input *store.Exam
 		return nil, err
 	}
 
-	if err := completeExamSittingAudit(ctx, tx, current, input.AuditEventID, input.AuditAt); err != nil {
+	if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examSittingAudit(current, false, "")); err != nil {
 		return nil, err
 	}
 
@@ -1111,13 +932,12 @@ func (s SQLExamSittingStore) ListNoShows(
 		return nil, store.NewErrInvalidInput("exam_sitting", "no_show_list", nil)
 	}
 
-	var rows []struct {
+	rows, err := list[struct {
 		CandidateUserID string    `db:"user_id"`
 		Username        string    `db:"username"`
 		DisplayName     string    `db:"display_name"`
 		MemberSince     time.Time `db:"member_since"`
-	}
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT cm.user_id, candidate.username, candidate.display_name,
+	}](ctx, s.GetMaster(), "exam_sitting", "", `SELECT cm.user_id, candidate.username, candidate.display_name,
 			MIN(cm.start_at) AS member_since
 		FROM exam_sittings s
 		JOIN class_members cm ON cm.class_id = s.class_id
@@ -1128,7 +948,7 @@ func (s SQLExamSittingStore) ListNoShows(
 			AND cm.start_at <= s.opened_at
 			AND (cm.end_at IS NULL OR cm.end_at > s.opened_at)
 			AND (cm.archived_at IS NULL OR cm.archived_at > s.opened_at)
-			AND cm.user_id > ?
+			AND `+(keysetOrder{first: "cm.user_id"}).predicate()+`
 			AND NOT EXISTS (
 				SELECT 1
 				FROM exam_attempts a
@@ -1137,7 +957,8 @@ func (s SQLExamSittingStore) ListNoShows(
 			)
 		GROUP BY cm.user_id, candidate.username, candidate.display_name
 		ORDER BY cm.user_id
-		LIMIT ?`, options.SittingID.String(), options.AfterCandidateUserID.String(), options.Limit); err != nil {
+		LIMIT ?`, options.SittingID.String(), options.AfterCandidateUserID.String(), options.Limit)
+	if err != nil {
 		return nil, fmt.Errorf("list Exam Sitting no-shows: %w", err)
 	}
 
@@ -1179,11 +1000,11 @@ func (s SQLExamSittingStore) completeCommittedSnapshot(ctx context.Context, snap
 	if snapshot == nil || snapshot.Sitting == nil {
 		return invalidPersistedState("exam_sitting", "outcome", errors.New("missing committed Sitting"))
 	}
-	var raw string
-	if err := s.GetMaster().Get(ctx, &raw, `SELECT academic_unit_id
+	raw, err := getOne[string](ctx, s.GetMaster(), "exam", snapshot.Sitting.ExamID.String(), `SELECT academic_unit_id
 		FROM exams
-		WHERE id = ?`, snapshot.Sitting.ExamID.String()); err != nil {
-		return translateError("exam", snapshot.Sitting.ExamID.String(), err)
+		WHERE id = ?`, snapshot.Sitting.ExamID.String())
+	if err != nil {
+		return err
 	}
 	unitID, err := model.ParseAcademicUnitID(raw)
 	if err != nil {
@@ -1354,25 +1175,7 @@ func requireExamSittingAffected(result sql.Result) error {
 	return nil
 }
 
-func completeExamSittingAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	sitting *model.ExamSitting,
-	auditID model.AuditEventID,
-	auditAt time.Time,
-) error {
-	encoded, err := encodeExamSittingAudit(sitting, false, "")
-	if err != nil {
-		return err
-	}
-	if _, err := completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", encoded, auditAt); err != nil {
-		return fmt.Errorf("complete Exam Sitting audit: %w", err)
-	}
-
-	return nil
-}
-
-func encodeExamSittingAudit(sitting *model.ExamSitting, replayed bool, originalAuditID string) ([]byte, error) {
+func examSittingAudit(sitting *model.ExamSitting, replayed bool, originalAuditID string) commandAudit {
 	data := map[string]any{
 		"exam_id":            sitting.ExamID.String(),
 		"exam_sitting_id":    sitting.ID.String(),
@@ -1393,9 +1196,9 @@ func encodeExamSittingAudit(sitting *model.ExamSitting, replayed bool, originalA
 	if replayed {
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = originalAuditID
+		return commandAudit{result: data}
 	}
-
-	return model.EncodeAuditData(data)
+	return commandAudit{operation: "Exam Sitting", result: data}
 }
 
 // examSittingStatementTime is the authoritative time for manager schedule

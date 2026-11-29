@@ -191,18 +191,10 @@ func (v *ExamAttemptParticipationView) LifecycleInOrder() bool {
 // continuity credential never reaches the store, only its hash. Generation
 // and Sequence are client fences; PostgreSQL's clock decides.
 type ExamAttemptParticipationRenewal struct {
+	CandidateAttemptProof
 	Security                           model.SecurityControl
 	DesktopBuild                       model.DesktopBuildTuple
-	AttemptID                          model.ExamAttemptID
-	ParticipationID                    model.AttemptParticipationID
-	ConnectionID                       model.AttemptConnectionID
-	CandidateUserID                    model.UserID
-	SessionID                          model.SessionID
-	DesktopRegistrationID              model.DesktopRegistrationID
-	DPoPKeyThumbprint                  string
-	Generation                         int64
 	Sequence                           int64
-	ContinuityCredentialHash           string
 	DesktopCompatibilityPolicyRevision int64
 }
 
@@ -433,6 +425,14 @@ type ExamAttemptReallow struct {
 	AuditAt          time.Time
 }
 
+// Validate checks the private reason before acquiring the supervision fence.
+func (v ExamAttemptReallow) Validate() error {
+	if !model.IsValidAttemptSuspensionPrivateReason(v.PrivateReason) {
+		return NewErrInvalidInput("attempt_suspension", "private_reason", nil)
+	}
+	return nil
+}
+
 // ExamAttemptReallowResult is a committed re-allow. Re-allow keeps all
 // evidence and creates neither a participation nor a continuity credential.
 type ExamAttemptReallowResult struct {
@@ -612,22 +612,7 @@ func (r *ExamAttemptConnectionCloseResult) ConsistentWith(
 		r.Connection.Validate() != nil)
 }
 
-// CandidateAttemptAccess is the selector protected candidate reads share. The
-// application hashes the raw credential before calling the store. Reads
-// verify the attempt, active unexpired participation, open connection and
-// readable sitting state, but not class membership, which is checked only at
-// admission.
-type CandidateAttemptAccess struct {
-	AttemptID                model.ExamAttemptID
-	CandidateUserID          model.UserID
-	SessionID                model.SessionID
-	DesktopRegistrationID    model.DesktopRegistrationID
-	DPoPKeyThumbprint        string
-	ConnectionID             model.AttemptConnectionID
-	ContinuityCredentialHash string
-}
-
-// CandidateAttemptAccessTarget is what a verified CandidateAttemptAccess
+// CandidateAttemptAccessTarget is what a verified CandidateAttemptProof
 // resolves to: the candidate's active attempt, its sitting and class, and the
 // active participation generation the open connection belongs to.
 type CandidateAttemptAccessTarget struct {
@@ -642,7 +627,7 @@ type CandidateAttemptAccessTarget struct {
 
 // ConsistentWith reports whether the target is valid and names the attempt
 // and candidate of access.
-func (t *CandidateAttemptAccessTarget) ConsistentWith(access CandidateAttemptAccess) bool {
+func (t *CandidateAttemptAccessTarget) ConsistentWith(access CandidateAttemptProof) bool {
 	return t != nil &&
 		t.AttemptID == access.AttemptID &&
 		t.CandidateUserID == access.CandidateUserID &&
@@ -653,7 +638,7 @@ func (t *CandidateAttemptAccessTarget) ConsistentWith(access CandidateAttemptAcc
 }
 
 type ExamAttemptCorrectionAcknowledgement struct {
-	Access                    CandidateAttemptAccess
+	Access                    CandidateAttemptProof
 	ParticipationID           model.AttemptParticipationID
 	Generation                int64
 	CorrectionRevisionID      model.ExamRevisionID
@@ -1064,6 +1049,18 @@ type ExamAttemptManagerListOptions struct {
 	Limit                  int
 }
 
+// Validate accepts only states the manager board exposes.
+func (v ExamAttemptManagerListOptions) Validate() error {
+	for _, state := range v.States {
+		switch state {
+		case model.ExamAttemptReady, model.ExamAttemptActive, model.ExamAttemptSuspended, model.ExamAttemptSubmitted:
+		default:
+			return NewErrInvalidInput("exam_attempt", "states", nil)
+		}
+	}
+	return nil
+}
+
 type CandidateExamActivityState string
 
 const (
@@ -1298,18 +1295,10 @@ func (p *SittingCandidateStatusPage) ConsistentWith(examID model.ExamID, sitting
 		p.Items == nil)
 }
 
-// ExamAttemptInvalidationTarget names an attempt suspended by session
-// revocation, for post-commit invalidation.
-type ExamAttemptInvalidationTarget struct {
-	ExamID          model.ExamID
-	SittingID       model.ExamSittingID
-	CandidateUserID model.UserID
-}
-
 // ExamAttemptSecurityUpdate reports security coverage for the active
 // participation generation over the candidate's open connection.
 type ExamAttemptSecurityUpdate struct {
-	Access                             CandidateAttemptAccess
+	Access                             CandidateAttemptProof
 	ParticipationID                    model.AttemptParticipationID
 	Generation                         int64
 	DesktopBuild                       model.DesktopBuildTuple
@@ -1322,11 +1311,8 @@ type CandidateStarterWorkspaceFile struct {
 	ObjectID model.StarterWorkspaceObjectID
 }
 
-// ExamAttemptStore holds attempts and their participations, connections,
-// suspensions and screen clips. Each mutation commits its audit, and its
-// idempotent outcome where it takes a command, with the change.
-type ExamAttemptStore interface {
-	ListCandidateStarterWorkspace(context.Context, CandidateAttemptAccess, int) ([]CandidateStarterWorkspaceFile, error)
+// ExamAttemptParticipationStore owns admission, connections, participation leases and their control.
+type ExamAttemptParticipationStore interface {
 	// Connect admits the candidate to the sitting, creating the attempt and
 	// its workspace on first admission, and opens a connection under a new or
 	// continued participation. A replayed command returns the stored outcome.
@@ -1334,7 +1320,6 @@ type ExamAttemptStore interface {
 	// CloseConnection closes the candidate's open connection for the given
 	// reason. Closing a connection that is already closed reports Changed false.
 	CloseConnection(context.Context, *ExamAttemptConnectionClose) (*ExamAttemptConnectionCloseResult, error)
-
 	// RenewParticipation extends the lease of the active participation
 	// generation for the next renewal sequence. Repeating the current sequence
 	// returns the existing lease; an expired generation is a conflict.
@@ -1358,7 +1343,27 @@ type ExamAttemptStore interface {
 	// connection, records connection loss evidence and its flag, and suspends
 	// the attempt. A later call for the same generation returns that outcome.
 	ExpireParticipation(context.Context, *ExamAttemptParticipationExpiry) (*ExamAttemptParticipationExpiryResult, error)
+	// ResolveCorrectionAcknowledgementTarget validates an acknowledgement and
+	// returns the scope its audit is recorded under. It changes nothing.
+	ResolveCorrectionAcknowledgementTarget(
+		context.Context,
+		ExamAttemptCorrectionAcknowledgement,
+	) (*ExamAttemptCorrectionAcknowledgementTarget, error)
+	// AcknowledgeCorrection records that the candidate acknowledged a live
+	// correction revision of the exam.
+	AcknowledgeCorrection(
+		context.Context,
+		*ExamAttemptCorrectionAcknowledgement,
+		*CommandIdempotency,
+	) (*ExamAttemptCorrectionAcknowledgementResult, error)
+	// ResolveCandidateAccess verifies the candidate's live attempt access
+	// and returns the attempt, sitting, class and current participation it
+	// resolves to.
+	ResolveCandidateAccess(context.Context, CandidateAttemptProof) (*CandidateAttemptAccessTarget, error)
+}
 
+// ExamAttemptSupervisionStore commits manager suspensions and reallow decisions.
+type ExamAttemptSupervisionStore interface {
 	// SuspendAttempt applies a manager's kick: it ends the active
 	// participation, closes its connection, and opens a manual suspension on
 	// the attempt at the expected revision.
@@ -1367,7 +1372,10 @@ type ExamAttemptStore interface {
 	// attempt, at the expected revision, to a state the candidate can reconnect
 	// from. It keeps all evidence and creates no participation.
 	ReallowAttempt(context.Context, *ExamAttemptReallow, *CommandIdempotency) (*ExamAttemptReallowResult, error)
+}
 
+// ExamAttemptScreenClipStore persists screen clip requests, uploads and playback metadata.
+type ExamAttemptScreenClipStore interface {
 	// RequestScreenClip saves a manager's request for a range of the
 	// candidate's recorded screen. It refuses a request when the exam does not
 	// record the screen, when the attempt has ended, and beyond the per-attempt
@@ -1376,7 +1384,7 @@ type ExamAttemptStore interface {
 	RequestScreenClip(context.Context, *ExamAttemptScreenClipRequest, *CommandIdempotency) (*ExamAttemptScreenClipResult, error)
 	// ListPendingScreenClips returns, oldest first, the requests the Desktop of
 	// the live connection has not taken yet. Private reasons are cleared.
-	ListPendingScreenClips(context.Context, CandidateAttemptAccess) ([]ExamAttemptScreenClipView, error)
+	ListPendingScreenClips(context.Context, CandidateAttemptProof) ([]ExamAttemptScreenClipView, error)
 	// DeliverScreenClip records that the Desktop of the live connection took a
 	// request. Taking it again through the same participation returns it
 	// unchanged.
@@ -1386,7 +1394,7 @@ type ExamAttemptStore interface {
 	// again returns it unchanged.
 	BeginScreenClipUpload(context.Context, *ExamAttemptScreenClipUploadBegin) (*ExamAttemptScreenClipView, error)
 	// GetScreenClipUpload returns a clip and the chunks of it that arrived.
-	GetScreenClipUpload(context.Context, CandidateAttemptAccess, model.ScreenClipID) (*ExamAttemptScreenClipUploadStatus, error)
+	GetScreenClipUpload(context.Context, CandidateAttemptProof, model.ScreenClipID) (*ExamAttemptScreenClipUploadStatus, error)
 	// RecordScreenClipChunk records a stored chunk that matches its declared
 	// hash. Recording it again changes nothing.
 	RecordScreenClipChunk(context.Context, *ExamAttemptScreenClipChunk) error
@@ -1404,21 +1412,11 @@ type ExamAttemptStore interface {
 	// ResolveAttemptSitting returns the exam and sitting of an attempt, or
 	// ErrNotFound.
 	ResolveAttemptSitting(context.Context, model.ExamAttemptID) (*ExamAttemptSitting, error)
+}
 
-	// ResolveCorrectionAcknowledgementTarget validates an acknowledgement and
-	// returns the scope its audit is recorded under. It changes nothing.
-	ResolveCorrectionAcknowledgementTarget(
-		context.Context,
-		ExamAttemptCorrectionAcknowledgement,
-	) (*ExamAttemptCorrectionAcknowledgementTarget, error)
-	// AcknowledgeCorrection records that the candidate acknowledged a live
-	// correction revision of the exam.
-	AcknowledgeCorrection(
-		context.Context,
-		*ExamAttemptCorrectionAcknowledgement,
-		*CommandIdempotency,
-	) (*ExamAttemptCorrectionAcknowledgementResult, error)
-
+// ExamAttemptViewStore serves the attempt board and candidate presentation.
+type ExamAttemptViewStore interface {
+	ListCandidateStarterWorkspace(context.Context, CandidateAttemptProof, int) ([]CandidateStarterWorkspaceFile, error)
 	// Get returns a manager's snapshot of one attempt of the exam.
 	Get(context.Context, model.ExamID, model.ExamAttemptID) (*ExamAttemptManagerSnapshot, error)
 	// List returns one page of a sitting's attempts for a manager,
@@ -1433,22 +1431,13 @@ type ExamAttemptStore interface {
 	// ListManagerEnds returns, for the given attempts of one sitting, who
 	// ended each one a manager ended. Automatic ends are absent.
 	ListManagerEnds(context.Context, model.ExamSittingID, []model.ExamAttemptID) ([]ExamAttemptManagerEnd, error)
-	// ListSessionRevocationInvalidationTargets returns the exams and sittings
-	// of the candidate's attempts that were suspended through a participation
-	// bound to one of the given sessions.
-	ListSessionRevocationInvalidationTargets(context.Context, model.UserID, []model.SessionID) ([]ExamAttemptInvalidationTarget, error)
-
 	// ListCandidateActivity returns one page of the candidate's sittings with
 	// the state of their attempt in each and what they may do next.
 	ListCandidateActivity(context.Context, CandidateExamActivityListOptions) (*CandidateExamActivityPage, error)
 	// GetCandidatePresentation returns the exam content, capacity and runtime
 	// capabilities the candidate sees for their live attempt.
-	GetCandidatePresentation(context.Context, CandidateAttemptAccess) (*CandidateExamPresentation, error)
-	// ResolveCandidateAccess verifies the candidate's live attempt access
-	// and returns the attempt, sitting, class and current participation it
-	// resolves to.
-	ResolveCandidateAccess(context.Context, CandidateAttemptAccess) (*CandidateAttemptAccessTarget, error)
+	GetCandidatePresentation(context.Context, CandidateAttemptProof) (*CandidateExamPresentation, error)
 	// ResolveCandidateResource returns the stored file behind an exam resource
 	// the candidate's live attempt may read.
-	ResolveCandidateResource(context.Context, CandidateAttemptAccess, model.ExamResourceID) (*CandidateResourceContent, error)
+	ResolveCandidateResource(context.Context, CandidateAttemptProof, model.ExamResourceID) (*CandidateResourceContent, error)
 }

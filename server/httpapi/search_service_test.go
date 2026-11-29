@@ -50,7 +50,7 @@ func newSearchFixture(t *testing.T, grants ...accesstest.Grant) *searchFixture {
 	authoring, err := exam.NewAuthoring(exam.AuthoringDependencies{
 		Persistence: fixture.exams, Memberships: searchUnusedMemberships{}, Users: fixture.users,
 		Sittings: searchUnusedSittings{}, Mail: searchUnusedManagerMail{},
-		Authorizer: fixture.access.Authorizer, Auditor: fixture.access.Auditor, Publisher: publisher,
+		Authorizer: fixture.access.Authorizer, Auditor: fixture.access.Auditor, Authorization: publisher, Publisher: publisher,
 		Now: time.Now, NewID: model.NewExamID,
 	})
 	require.NoError(t, err)

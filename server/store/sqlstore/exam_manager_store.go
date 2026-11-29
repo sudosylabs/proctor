@@ -56,15 +56,14 @@ func (s SQLExamAuthoringStore) ListManagers(ctx context.Context, options store.E
 		JOIN exams e ON e.id = m.exam_id
 		WHERE m.exam_id = ? AND e.copying_until IS NULL`
 	args := []any{options.ExamID.String()}
+	var cursor *keysetCursor
 	if !options.BeforeGrantedAt.IsZero() {
-		query += ` AND (m.granted_at, m.user_id) < (?, ?)`
-		args = append(args, model.TimeUTC(options.BeforeGrantedAt), options.BeforeUserID.String())
+		cursor = &keysetCursor{model.TimeUTC(options.BeforeGrantedAt), options.BeforeUserID.String()}
 	}
-
-	query += ` ORDER BY m.granted_at DESC, m.user_id DESC LIMIT ?`
-	args = append(args, options.Limit)
-	var rows []examManagerRow
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
+	order := keysetOrder{first: "m.granted_at", second: "m.user_id", descending: true}
+	query, args = order.appendPage(query, args, cursor, options.Limit)
+	rows, err := list[examManagerRow](ctx, s.GetMaster(), "exam_manager", options.ExamID.String(), query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list Exam Managers: %w", err)
 	}
 

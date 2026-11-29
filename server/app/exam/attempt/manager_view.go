@@ -17,6 +17,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -38,7 +39,7 @@ func (s *Service) GetExamAttempt(
 	sittingID model.ExamSittingID,
 	attemptID model.ExamAttemptID,
 ) (_ ManagedAttempt, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	snapshot, err := s.getExamAttempt(ctx, inv, examID, sittingID, attemptID)
 	if err != nil {
 		return ManagedAttempt{}, err
@@ -196,7 +197,7 @@ func (s *Service) ListSittingCandidateStatuses(
 	inv invocation.Invocation,
 	query SittingCandidateStatusesQuery,
 ) (_ SittingCandidateStatusesPage, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	principal := inv.Principal()
 	if principal.Validate() != nil ||
 		!query.ExamID.IsValid() ||
@@ -284,7 +285,7 @@ func (s *Service) ListExamAttempts(
 	inv invocation.Invocation,
 	query ListManagedAttemptsQuery,
 ) (_ ManagedAttemptPage, resultErr error) {
-	defer func() { resultErr = publicFailures.Conceal(resultErr) }()
+	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	if !query.ExamID.IsValid() ||
 		!query.SittingID.IsValid() ||
 		query.Limit < 1 ||
@@ -301,7 +302,7 @@ func (s *Service) ListExamAttempts(
 		return ManagedAttemptPage{}, err
 	}
 
-	rows, err := s.attempts.List(ctx, store.ExamAttemptManagerListOptions{
+	options := store.ExamAttemptManagerListOptions{
 		ExamID:                 query.ExamID,
 		SittingID:              query.SittingID,
 		ExcludeCandidateUserID: inv.Principal().UserID,
@@ -309,7 +310,11 @@ func (s *Service) ListExamAttempts(
 		BeforeCreatedAt:        model.TimeUTC(query.BeforeCreatedAt),
 		BeforeAttemptID:        query.BeforeAttemptID,
 		Limit:                  query.Limit + 1,
-	})
+	}
+	if err = options.Validate(); err != nil {
+		return ManagedAttemptPage{}, storeError(storeErrors, err)
+	}
+	rows, err := s.attempts.List(ctx, options)
 	if err != nil {
 		return ManagedAttemptPage{}, storeError(storeErrors, err)
 	}

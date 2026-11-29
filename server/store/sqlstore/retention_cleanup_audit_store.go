@@ -142,22 +142,20 @@ func lockCleanupAuditPage(
 	policy *model.RetentionPolicy,
 	at time.Time,
 ) ([]string, *store.RetentionCleanupAuditResult, error) {
-	var ids []string
-	if err := tx.Select(
-		ctx,
-		&ids,
-		`SELECT a.id FROM audit_events a WHERE `+terminalCleanupAudit+` AND a.id > ? AND a.created_at <= ? ORDER BY a.id LIMIT ?`,
+	ids, err := list[string](
+		ctx, tx, "audit_event", "",
+		`SELECT a.id FROM audit_events a WHERE `+terminalCleanupAudit+
+			` AND `+(keysetOrder{first: "a.id"}).predicate()+` AND a.created_at <= ? ORDER BY a.id LIMIT ?`,
 		input.AfterID,
 		input.Before,
-		input.Limit+1,
-	); err != nil {
+		lookaheadLimit(input.Limit),
+	)
+	if err != nil {
 		return nil, nil, err
 	}
 
-	result := &store.RetentionCleanupAuditResult{Before: input.Before, AfterID: input.AfterID, HasMore: len(ids) > input.Limit}
-	if result.HasMore {
-		ids = ids[:input.Limit]
-	}
+	ids, more := trimLookahead(ids, input.Limit)
+	result := &store.RetentionCleanupAuditResult{Before: input.Before, AfterID: input.AfterID, HasMore: more}
 
 	// All targets share the policy/control fence. Resolve each examination
 	// owner before locking its audit so holds and late records cannot race a

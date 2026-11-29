@@ -62,7 +62,7 @@ func renderRetryLayer(interfaces []interfaceSpec, source, allowlistPath string) 
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", allowlistPath, err)
 	}
-	return renderEmbedded(interfaces, "retrylayer", "retry", retried)
+	return renderRetryForwarders(interfaces, retried)
 }
 
 // parseAllowlist reads lines of the form "Contract.Method mode". A # starts a

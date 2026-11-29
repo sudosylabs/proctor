@@ -192,11 +192,9 @@ func insertAuditEventBetween(
 
 // Get returns the audit event with id, or a not-found error.
 func (s SQLAuditStore) Get(ctx context.Context, id model.AuditEventID) (*model.AuditEvent, error) {
-	var row auditRow
-	if err := s.GetMaster().GetBuilder(
-		ctx, &row, s.auditsQuery.Where(sq.Eq{"audit_events.id": id}),
-	); err != nil {
-		return nil, translateError("audit_event", id.String(), err)
+	row, err := getOneBuilder[auditRow](ctx, s.GetMaster(), "audit_event", id.String(), s.auditsQuery.Where(sq.Eq{"audit_events.id": id}))
+	if err != nil {
+		return nil, err
 	}
 	return row.model()
 }
@@ -311,33 +309,20 @@ func (s SQLAuditStore) List(
 		return nil, err
 	}
 
-	direction := "DESC"
-	if options.Ascending {
-		direction = "ASC"
-	}
-	query = query.OrderBy("audit_events.created_at "+direction, "audit_events.id "+direction).Limit(uint64(options.Limit))
+	order := keysetOrder{first: "audit_events.created_at", second: "audit_events.id", descending: !options.Ascending}
+	query = query.OrderBy(order.orderColumns()...).Limit(uint64(options.Limit))
 	if !options.BeforeCreatedAt.IsZero() {
 		beforeTime := model.TimeUTC(options.BeforeCreatedAt)
-		switch {
-		case options.Ascending && options.BeforeID == "":
-			query = query.Where(sq.Gt{"audit_events.created_at": beforeTime})
-		case options.Ascending:
-			query = query.Where("(audit_events.created_at, audit_events.id) > (?, ?)", beforeTime, options.BeforeID)
-		case options.BeforeID == "":
-			query = query.Where(sq.Lt{"audit_events.created_at": beforeTime})
-		default:
-			query = query.Where(sq.Or{
-				sq.Lt{"audit_events.created_at": beforeTime},
-				sq.And{
-					sq.Eq{"audit_events.created_at": beforeTime},
-					sq.Lt{"audit_events.id": options.BeforeID},
-				},
-			})
+		if options.BeforeID.IsZero() {
+			order.second = ""
+			query = query.Where(order.predicate(), beforeTime)
+		} else {
+			query = query.Where(order.predicate(), beforeTime, options.BeforeID)
 		}
 	}
 
-	rows := []auditRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
+	rows, err := listBuilder[auditRow](ctx, s.GetMaster(), "audit", "", query)
+	if err != nil {
 		return nil, fmt.Errorf("list audit events: %w", err)
 	}
 
@@ -379,14 +364,6 @@ func filterAuditList(query sq.SelectBuilder, options store.AuditListOptions) (sq
 		(options.Visibility.InstitutionWide && options.Visibility.AcademicInstitutionWide) ||
 		(options.Visibility.AcademicInstitutionWide && len(options.Visibility.AcademicUnitRootIDs) > 0) {
 		return query, store.NewErrInvalidInput("audit_event", "visibility", nil)
-	}
-
-	if !options.Since.IsZero() && !options.Until.IsZero() && !options.Since.Before(options.Until) {
-		return query, store.NewErrInvalidInput("audit_event", "range", nil)
-	}
-
-	if err := validAuditListFilters(options); err != nil {
-		return query, err
 	}
 
 	for _, action := range options.Visibility.AllowedActions {
@@ -487,31 +464,6 @@ func filterAuditList(query sq.SelectBuilder, options store.AuditListOptions) (sq
 	return query, nil
 }
 
-// validAuditListFilters rejects a non-canonical subject, an unknown status
-// or kind, and more than MaximumAuditListActions or blank actions.
-func validAuditListFilters(options store.AuditListOptions) error {
-	if options.SubjectUserID != "" && !options.SubjectUserID.IsValid() {
-		return store.NewErrInvalidInput("audit_event", "subject_user_id", nil)
-	}
-	switch options.Status {
-	case "", model.AuditStatusAttempt, model.AuditStatusSuccess, model.AuditStatusFail:
-	default:
-		return store.NewErrInvalidInput("audit_event", "status", options.Status)
-	}
-	if options.Kind != "" && !options.Kind.IsValid() {
-		return store.NewErrInvalidInput("audit_event", "kind", options.Kind)
-	}
-	if len(options.Actions) > store.MaximumAuditListActions {
-		return store.NewErrInvalidInput("audit_event", "actions", len(options.Actions))
-	}
-	for _, action := range options.Actions {
-		if strings.TrimSpace(action) == "" || len(action) > 128 {
-			return store.NewErrInvalidInput("audit_event", "action", action)
-		}
-	}
-	return nil
-}
-
 // auditSelfRow is the bounded self-history projection of audit_events.
 type auditSelfRow struct {
 	ID              string             `db:"id"`
@@ -541,18 +493,14 @@ func (s SQLAuditStore) ListSelf(ctx context.Context, options store.AuditSelfList
 		return nil, err
 	}
 
-	direction, keyset := "DESC", "<"
-	if options.Ascending {
-		direction, keyset = "ASC", ">"
-	}
-
+	keyset := keysetOrder{first: "e.created_at", second: "e.id", descending: !options.Ascending}
 	filter, filterArgs := auditSelfFilter(options)
 	if !options.BeforeCreatedAt.IsZero() {
-		filter += ` AND (e.created_at, e.id) ` + keyset + ` (?, ?)`
+		filter += " AND " + keyset.predicate()
 		filterArgs = append(filterArgs, model.TimeUTC(options.BeforeCreatedAt), options.BeforeID.String())
 	}
 
-	order := `ORDER BY e.created_at ` + direction + `, e.id ` + direction
+	order := "ORDER BY " + strings.Join(keyset.orderColumns(), ", ")
 	branches, args := auditSelfBranches(options, filter, filterArgs, `e.id, e.created_at`, order+` LIMIT ?`, options.Limit)
 	userID := options.UserID.String()
 	args = append(args, string(model.ActionRoleBindingManage), userID, userID, userID, userID, userID, options.Limit)
@@ -600,8 +548,8 @@ func (s SQLAuditStore) ListSelf(ctx context.Context, options store.AuditSelfList
 		JOIN audit_events e ON e.id = c.id
 		` + order + `
 		LIMIT ?`
-	rows := []auditSelfRow{}
-	if err := s.GetMaster().Select(ctx, &rows, query, args...); err != nil {
+	rows, err := list[auditSelfRow](ctx, s.GetMaster(), "audit", "", query, args...)
+	if err != nil {
 		return nil, fmt.Errorf("list self audit events: %w", err)
 	}
 
@@ -630,12 +578,12 @@ func (s SQLAuditStore) CountSelf(ctx context.Context, options store.AuditSelfLis
 		return 0, err
 	}
 	filter, filterArgs := auditSelfFilter(options)
-	branches, args := auditSelfBranches(options, filter, filterArgs, `e.id`, `LIMIT ?`, store.MaximumAuditSelfCount+1)
+	branches, args := auditSelfBranches(options, filter, filterArgs, `e.id`, `LIMIT ?`, lookaheadLimit(store.MaximumAuditSelfCount))
 	query := auditSelfEventKeysCTE + `
 		SELECT LEAST(
 			count(*), ` + strconv.Itoa(store.MaximumAuditSelfCount) + `) FROM (` + strings.Join(branches, " UNION ALL ") + `) candidates`
-	var total int
-	if err := s.GetMaster().Get(ctx, &total, query, args...); err != nil {
+	total, err := getOne[int](ctx, s.GetMaster(), "audit_event", "", query, args...)
+	if err != nil {
 		return 0, fmt.Errorf("count self audit events: %w", err)
 	}
 	return total, nil
@@ -705,34 +653,12 @@ func auditSelfBranches(
 }
 
 func validateAuditSelfListOptions(options store.AuditSelfListOptions) error {
-	if !options.UserID.IsValid() {
-		return store.NewErrInvalidInput("audit_event", "user_id", nil)
-	}
 	if options.Limit < 1 || options.Limit > 201 {
 		return store.NewErrInvalidInput("audit_event", "limit", options.Limit)
 	}
 
-	switch options.Relation {
-	case "", store.AuditSelfRelationSubject, store.AuditSelfRelationActor:
-	default:
-		return store.NewErrInvalidInput("audit_event", "relation", options.Relation)
-	}
-
 	if len(options.Events) == 0 || len(options.Events) > store.MaximumAuditSelfEventKeys {
 		return store.NewErrInvalidInput("audit_event", "events", len(options.Events))
-	}
-
-	for _, key := range options.Events {
-		if strings.TrimSpace(key.Action) == "" ||
-			len(key.Action) > 128 ||
-			len(key.Operation) > 128 ||
-			(key.Status != model.AuditStatusSuccess && key.Status != model.AuditStatusFail) {
-			return store.NewErrInvalidInput("audit_event", "event_key", key.Action)
-		}
-	}
-
-	if !options.Since.IsZero() && !options.Until.IsZero() && !options.Since.Before(options.Until) {
-		return store.NewErrInvalidInput("audit_event", "range", nil)
 	}
 
 	if options.BeforeCreatedAt.IsZero() != options.BeforeID.IsZero() ||
@@ -984,19 +910,19 @@ func (s SQLAuditStore) CountRepeats(ctx context.Context, options store.AuditRepe
 		return nil, fmt.Errorf("build audit repeat count: %w", err)
 	}
 
-	rows := []struct {
+	args := append(innerArgs, pq.Array(idStrings(options.EventIDs)))
+	rows, err := list[struct {
 		EventID string `db:"event_id"`
 		Count   int    `db:"count"`
-	}{}
-	args := append(innerArgs, pq.Array(idStrings(options.EventIDs)))
-	if err := s.GetMaster().Select(ctx, &rows, `
+	}](ctx, s.GetMaster(), "audit", "", `
 		SELECT listed.id AS event_id, counted.count
 		FROM audit_events listed
 		CROSS JOIN LATERAL (
 			SELECT LEAST(count(*), `+strconv.Itoa(options.Maximum)+`) AS count FROM (`+inner+`) bounded
 		) counted
 		WHERE listed.id = ANY(?) AND listed.actor_id IS NOT NULL
-		ORDER BY listed.id`, args...); err != nil {
+		ORDER BY listed.id`, args...)
+	if err != nil {
 		return nil, fmt.Errorf("count audit repeats: %w", err)
 	}
 

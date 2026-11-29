@@ -36,8 +36,8 @@ func roleHolderService(
 		institutions: institutions,
 		authorizer:   fixture.Authorizer,
 		auditor:      fixture.Auditor.MutationAudit(),
-		publisher:    publisherIn(events),
-		now:          func() time.Time { return time.UnixMilli(5_000) },
+		security:     publisherIn(events), publisher: publisherIn(events),
+		now: func() time.Time { return time.UnixMilli(5_000) },
 	}
 }
 

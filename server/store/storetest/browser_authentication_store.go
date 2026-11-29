@@ -417,7 +417,7 @@ func TestBrowserAuthenticationStore(t *testing.T, ss store.Store, probe BrowserA
 			AuditEventID:             saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC(),
 		}
 		prepareExamAttemptConnect(t, ctx, ss, connect)
-		_, connectErr := ss.ExamAttempt().Connect(ctx, connect,
+		_, connectErr := ss.ExamAttemptParticipation().Connect(ctx, connect,
 			examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "desktop-lock", "desktop-lock"))
 		require.NoError(t, connectErr)
 

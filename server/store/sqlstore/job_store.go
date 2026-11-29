@@ -151,13 +151,16 @@ func (s SQLJobStore) Enqueue(ctx context.Context, input *store.JobEnqueue) (*mod
 		return &copy, true, nil
 	}
 
-	var row jobRow
 	query := `SELECT ` + jobColumns + ` FROM jobs WHERE type = ? AND dedupe_key = ? AND dedupe_policy = ?`
 	if input.Job.DedupePolicy == model.JobDedupeActive {
 		query += ` AND status IN ('queued', 'running', 'cancel_requested')`
 	}
-	if err = s.GetMaster().Get(ctx, &row, query, string(input.Job.Type), input.Job.DedupeKey, string(input.Job.DedupePolicy)); err != nil {
-		return nil, false, translateError("job", input.Job.DedupeKey, err)
+	row, readErr := getOne[jobRow](
+		ctx, s.GetMaster(), "job", input.Job.DedupeKey,
+		query, string(input.Job.Type), input.Job.DedupeKey, string(input.Job.DedupePolicy),
+	)
+	if readErr != nil {
+		return nil, false, readErr
 	}
 
 	job, err := row.model()
@@ -400,14 +403,14 @@ func (s SQLJobStore) NextDue(ctx context.Context, types []model.JobType) (map[mo
 	for index, jobType := range types {
 		names[index] = string(jobType)
 	}
-	var rows []jobNextDueRow
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT type, min(available_at) AS available_at
+	rows, readErr2 := list[jobNextDueRow](ctx, s.GetMaster(), "job", "", `SELECT type, min(available_at) AS available_at
 		FROM jobs
 		WHERE status = 'queued'
 			AND attempt_count < maximum_attempts
 			AND type = ANY(?)
-		GROUP BY type`, pq.Array(names)); err != nil {
-		return nil, fmt.Errorf("read next due jobs: %w", err)
+		GROUP BY type`, pq.Array(names))
+	if readErr2 != nil {
+		return nil, fmt.Errorf("read next due jobs: %w", readErr2)
 	}
 	due := make(map[model.JobType]time.Time, len(rows))
 	for _, row := range rows {
@@ -432,14 +435,14 @@ func (s SQLJobStore) QueueDepth(ctx context.Context, types []model.JobType) (map
 	for index, jobType := range types {
 		names[index] = string(jobType)
 	}
-	var rows []jobQueueDepthRow
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT type,
+	rows, readErr3 := list[jobQueueDepthRow](ctx, s.GetMaster(), "job", "", `SELECT type,
 			count(*) FILTER (WHERE available_at <= CURRENT_TIMESTAMP) AS due,
 			count(*) FILTER (WHERE available_at > CURRENT_TIMESTAMP) AS scheduled
 		FROM jobs
 		WHERE status = 'queued' AND type = ANY(?)
-		GROUP BY type`, pq.Array(names)); err != nil {
-		return nil, fmt.Errorf("count queued jobs: %w", err)
+		GROUP BY type`, pq.Array(names))
+	if readErr3 != nil {
+		return nil, fmt.Errorf("count queued jobs: %w", readErr3)
 	}
 	depth := make(map[model.JobType]store.JobQueueDepth, len(rows))
 	for _, row := range rows {
@@ -772,19 +775,15 @@ func (s SQLJobStore) List(ctx context.Context, options store.JobListOptions) ([]
 	}
 	filter, arguments := jobListFilter(options)
 	query := `SELECT ` + jobColumns + ` FROM jobs WHERE ` + filter
-	direction, keyset := "DESC", "<"
-	if options.Ascending {
-		direction, keyset = "ASC", ">"
-	}
+	order := keysetOrder{first: "created_at", second: "id", descending: !options.Ascending}
+	var cursor *keysetCursor
 	if !options.BeforeID.IsZero() {
-		query += ` AND (created_at, id) ` + keyset + ` (?, ?)`
-		arguments = append(arguments, options.BeforeCreatedAt, options.BeforeID.String())
+		cursor = &keysetCursor{options.BeforeCreatedAt, options.BeforeID.String()}
 	}
-	query += ` ORDER BY created_at ` + direction + `, id ` + direction + ` LIMIT ?`
-	arguments = append(arguments, options.Limit)
-	var rows []jobRow
-	if err := s.GetMaster().Select(ctx, &rows, query, arguments...); err != nil {
-		return nil, fmt.Errorf("list jobs: %w", err)
+	query, arguments = order.appendPage(query, arguments, cursor, options.Limit)
+	rows, readErr4 := list[jobRow](ctx, s.GetMaster(), "job", "", query, arguments...)
+	if readErr4 != nil {
+		return nil, fmt.Errorf("list jobs: %w", readErr4)
 	}
 	result := make([]*model.Job, 0, len(rows))
 	for _, row := range rows {
@@ -853,9 +852,9 @@ func (s SQLJobStore) ListAttemptsPage(ctx context.Context, options store.JobAtte
 	}
 	query += ` ORDER BY number DESC LIMIT ?`
 	arguments = append(arguments, options.Limit)
-	var rows []jobAttemptRow
-	if err := s.GetMaster().Select(ctx, &rows, query, arguments...); err != nil {
-		return nil, fmt.Errorf("list job attempts: %w", err)
+	rows, readErr5 := list[jobAttemptRow](ctx, s.GetMaster(), "job", "", query, arguments...)
+	if readErr5 != nil {
+		return nil, fmt.Errorf("list job attempts: %w", readErr5)
 	}
 	result := make([]model.JobAttempt, 0, len(rows))
 	for _, row := range rows {
@@ -983,7 +982,7 @@ func (s SQLJobStore) DeleteTerminalHistory(ctx context.Context, input *store.Job
 		conditions := make([]string, 0, len(input.Policies))
 		arguments := []any{input.ExcludeJobID.String()}
 		if !input.AfterCompletedAt.IsZero() {
-			arguments = append(arguments, model.TimeUTC(input.AfterCompletedAt), model.TimeUTC(input.AfterCompletedAt), input.AfterJobID.String())
+			arguments = append(arguments, model.TimeUTC(input.AfterCompletedAt), input.AfterJobID.String())
 		}
 
 		seenTypes := make(map[model.JobType]struct{}, len(input.Policies))
@@ -1012,11 +1011,13 @@ func (s SQLJobStore) DeleteTerminalHistory(ctx context.Context, input *store.Job
 		query := `SELECT id, completed_at FROM jobs WHERE id <> ? AND status IN ('succeeded', 'failed', 'canceled') AND completed_at IS NOT NULL
 			AND id <> COALESCE((SELECT active_rekey_job_id FROM mail_key_state WHERE singleton = TRUE), '')
 			AND id <> COALESCE((SELECT active_rekey_job_id FROM mfa_key_state WHERE singleton = TRUE), '')` + unreferencedJob
+		order := keysetOrder{first: "completed_at", second: "id"}
 		if !input.AfterCompletedAt.IsZero() {
-			query += ` AND (completed_at > ? OR (completed_at = ? AND id > ?))`
+			query += ` AND ` + order.predicate()
 		}
 
-		query += ` AND (` + strings.Join(conditions, ` OR `) + `) ORDER BY completed_at, id FOR UPDATE SKIP LOCKED LIMIT ?`
+		query += ` AND (` + strings.Join(conditions, ` OR `) + `) ORDER BY ` +
+			strings.Join(order.orderColumns(), ", ") + ` FOR UPDATE SKIP LOCKED LIMIT ?`
 		arguments = append(arguments, input.Limit)
 		var rows []struct {
 			ID          string    `db:"id"`
@@ -1118,9 +1119,9 @@ func getJob(ctx context.Context, executor sqlxExecutor, id model.JobID, lock boo
 	if lock {
 		query += ` FOR UPDATE`
 	}
-	var row jobRow
-	if err := executor.Get(ctx, &row, query, id.String()); err != nil {
-		return nil, translateError("job", id.String(), err)
+	row, err := getOne[jobRow](ctx, executor, "job", id.String(), query, id.String())
+	if err != nil {
+		return nil, err
 	}
 	return row.model()
 }

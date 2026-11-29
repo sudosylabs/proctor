@@ -71,12 +71,11 @@ func planUserDisabledStateChange(input *store.UserDisabledStateChange) (userDisa
 		return userDisabledStatePlan{}, store.NewErrInvalidInput("user", "disabled_state_change", nil)
 	}
 
-	plan := userDisabledStatePlan{
-		revocationReason: model.SessionRevocationReason(model.SanitizeUnicode(string(input.RevocationReason))),
+	reason, err := input.ValidatedRevocationReason()
+	if err != nil {
+		return userDisabledStatePlan{}, err
 	}
-	if input.Disabled && !plan.revocationReason.IsValid() {
-		return userDisabledStatePlan{}, store.NewErrInvalidInput("session", "revocation_reason", nil)
-	}
+	plan := userDisabledStatePlan{revocationReason: reason}
 
 	templateKey := model.MailTemplateIdentityAccountEnabled
 	if input.Disabled {
@@ -111,12 +110,14 @@ func (s SQLUserStore) setDisabledIdempotently(
 	input *store.UserDisabledStateChange,
 	execute func(context.Context, *sqlxTxWrapper) (*userDisabledMutationResult, error),
 ) (*store.UserDisabledStateResult, error) {
+	command := *input.Command
+	command.LockAdministratorAuthenticationPaths = true
 	result, err := runIdempotentMutation(
 		ctx,
 		s.SQLStore,
 		"idempotent user disabled state change",
 		idempotentMutation[*userDisabledMutationResult]{
-			command:      input.Command,
+			command:      &command,
 			auditEventID: input.AuditEventID,
 			execute:      execute,
 			encode:       encodeUserDisabledMutationOutcome,
@@ -134,15 +135,8 @@ func (s SQLUserStore) setDisabledIdempotently(
 				return value, nil
 			},
 			completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value *userDisabledMutationResult, original string) error {
-				return completeAdministrativeReplayAudit(
-					ctx,
-					tx,
-					input.AuditEventID,
-					input.AuditAt,
-					"user_id",
-					value.Value.User.ID.String(),
-					value.NoOp,
-					original,
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+					administrativeReplayAudit("user_id", value.Value.User.ID.String(), value.NoOp, original),
 				)
 			},
 		},
@@ -174,7 +168,9 @@ func changeUserDisabledState(
 		if input.Command == nil {
 			return nil, store.NewErrConflict("user", "disabled_state", nil)
 		}
-		if err = completeAdministrativeNoOpAudit(ctx, tx, input.AuditEventID, input.AuditAt, "user_id", currentUser.ID.String()); err != nil {
+		if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+			commandAudit{result: map[string]any{"user_id": currentUser.ID.String(), "no_op": true}, operation: "administrative no-op"},
+		); err != nil {
 			return nil, err
 		}
 
@@ -216,7 +212,9 @@ func changeUserDisabledState(
 	if err = insertSecurityNoticeMail(ctx, tx, input.Occurrence, input.Delivery, input.DeliveryJob, plan.payloadKeyID); err != nil {
 		return nil, err
 	}
-	if err = completeUserDisabledStateAudit(ctx, tx, input, result.User); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		commandAudit{result: result.User.Auditable(), operation: "user disabled state"},
+	); err != nil {
 		return nil, err
 	}
 
@@ -333,25 +331,6 @@ func revokeDisabledUserSessions(
 		return err
 	}
 	result.RevokedTokenHashes = hashes
-	return nil
-}
-
-func completeUserDisabledStateAudit(ctx context.Context, tx *sqlxTxWrapper, input *store.UserDisabledStateChange, user *model.User) error {
-	encoded, appErr := model.EncodeAuditData(user.Auditable())
-	if appErr != nil {
-		return appErr
-	}
-	if _, err := completeAuditEvent(
-		ctx,
-		tx,
-		input.AuditEventID,
-		model.AuditStatusSuccess,
-		"",
-		encoded,
-		input.AuditAt,
-	); err != nil {
-		return fmt.Errorf("complete user disabled state audit: %w", err)
-	}
 	return nil
 }
 

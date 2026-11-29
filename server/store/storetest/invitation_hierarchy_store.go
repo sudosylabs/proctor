@@ -44,7 +44,7 @@ func testInvitationIssueSerializesWithProgrammeScopeMove(
 	targetUnit := saveAcademicUnit(t, ctx, ss, fixture.institution.ID.String(), "", "invitation-programme-move-target")
 	issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
 	err := move(t, ctx, fixture.programme, targetUnit.ID, func() error {
-		_, issueErr := ss.Invitation().IssueStudentClass(ctx, issue)
+		_, issueErr := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 		return issueErr
 	})
 	require.True(t, store.IsConflict(err), "IssueStudentClass() concurrent Programme move error")
@@ -62,8 +62,9 @@ func testInvitationAcceptSerializesWithLevelScopeMove(
 	fixture, class, inviter, role, binding, issuedAt := invitationAcceptanceStoreFixture(t, ctx, ss, "level-move-race")
 	replaceInvitationClassAuthorityWithUnit(t, ctx, ss, inviter, role, binding, fixture.programme.AcademicUnitID, issuedAt)
 	issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
-	invitation, err := ss.Invitation().IssueStudentClass(ctx, issue)
+	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
+	invitation := invitationIssued.Invitation
 	targetUnit := saveAcademicUnit(t, ctx, ss, fixture.institution.ID.String(), "", "invitation-level-move-target")
 	targetProgramme := saveProgramme(t, ctx, ss, targetUnit.ID.String(), "invitation-level-move-programme")
 	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, model.NowUTC())

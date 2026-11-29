@@ -177,12 +177,16 @@ func testOnboardingImportListing(t *testing.T, ss store.Store) {
 			})
 		}
 	})
+	t.Run("RejectsUnknownState", func(t *testing.T) {
+		options := store.OnboardingImportListOptions{States: []model.OnboardingImportState{"unknown"}}
+		var invalid *store.ErrInvalidInput
+		require.ErrorAs(t, options.Validate(), &invalid)
+	})
 	t.Run("RejectsInvalidOptions", func(t *testing.T) {
 		for name, options := range map[string]store.OnboardingImportListOptions{
 			"empty visibility": {Limit: 1},
 			"zero limit":       {Visibility: store.OnboardingImportVisibilityScope{InstitutionWide: true}},
 			"large limit":      {Visibility: store.OnboardingImportVisibilityScope{InstitutionWide: true}, Limit: store.OnboardingImportListMaximum + 1},
-			"unknown state":    {Visibility: store.OnboardingImportVisibilityScope{InstitutionWide: true}, Limit: 1, States: []model.OnboardingImportState{"unknown"}},
 			"half keyset":      {Visibility: store.OnboardingImportVisibilityScope{InstitutionWide: true}, Limit: 1, BeforeID: unitImport},
 			"invalid root":     {Visibility: store.OnboardingImportVisibilityScope{AcademicUnitRootIDs: []model.AcademicUnitID{"bad"}}, Limit: 1},
 		} {

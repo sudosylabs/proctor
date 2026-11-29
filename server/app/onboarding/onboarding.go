@@ -28,6 +28,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/app/mail"
+	"github.com/sudosylabs/proctor/server/app/paging"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/user"
 	"github.com/sudosylabs/proctor/server/model"
@@ -43,6 +44,35 @@ type OnboardingImportFiles interface {
 	ListOnboardingImportFiles(context.Context, string, int, time.Time) ([]model.OnboardingImportID, string, error)
 }
 
+// AccountOperations revalidates saved import principals and applies account rows.
+type AccountOperations interface {
+	ValidatePrincipal(context.Context, model.Principal) error
+	SetUserEnabled(context.Context, invocation.Invocation, identity.SetUserEnabledCommand) (*model.User, error)
+	RevokeUserSessions(context.Context, invocation.Invocation, identity.RevokeUserSessionsCommand) error
+}
+
+// AcademicOperations applies membership and affiliation rows through the
+// academic area's audited commands.
+type AcademicOperations interface {
+	CreateAffiliation(context.Context, invocation.Invocation, academic.CreateAffiliationCommand) (*model.Affiliation, error)
+	EndAffiliation(context.Context, invocation.Invocation, academic.EndAffiliationCommand) (*model.Affiliation, error)
+	CreateAcademicUnitMember(context.Context, invocation.Invocation, academic.CreateAcademicUnitMemberCommand) (*model.AcademicUnitMember, error)
+	EndAcademicUnitMember(context.Context, invocation.Invocation, academic.EndAcademicUnitMemberCommand) (*model.AcademicUnitMember, error)
+	EnrollClassMember(context.Context, invocation.Invocation, academic.EnrollClassMemberCommand) (*model.ClassEnrollment, error)
+	EndClassMember(context.Context, invocation.Invocation, academic.EndClassMemberCommand) (*model.ClassMember, error)
+}
+
+// RoleBindingOperations applies role-binding rows through administration.
+type RoleBindingOperations interface {
+	CreateRoleBinding(context.Context, invocation.Invocation, administration.CreateRoleBindingCommand) (*model.RoleBinding, error)
+	EndRoleBinding(context.Context, invocation.Invocation, administration.EndRoleBindingCommand) (*model.RoleBinding, error)
+}
+
+// UserDirectory reads the authorized user pages used by filter previews.
+type UserDirectory interface {
+	SearchUserPage(context.Context, invocation.Invocation, user.SearchUsersQuery) (paging.Page[*model.User], error)
+}
+
 // Dependencies are the collaborators New wires into the Service. Hasher and
 // Attempts are shared with every other password flow.
 type Dependencies struct {
@@ -53,13 +83,14 @@ type Dependencies struct {
 	Mail           *mail.Composer
 	Hasher         *identity.PasswordHasher
 	Attempts       *identity.AttemptAccounting
-	Identity       *identity.Service
-	Academic       *academic.Service
-	Administration *administration.Service
+	Identity       AccountOperations
+	Academic       AcademicOperations
+	Administration RoleBindingOperations
 	// Users may be nil; filter previews are then unavailable.
-	Users     *user.Service
-	Publisher realtime.Publisher
-	Wake      func()
+	Users         UserDirectory
+	Publisher     realtime.Publisher
+	Authorization access.AuthorizationInvalidator
+	Wake          func()
 
 	NodeID                  string
 	PublicURL               string
@@ -86,7 +117,7 @@ type Service struct {
 	unitMembers           store.AcademicUnitMemberStore
 	classMembers          store.ClassMemberStore
 	roleBindings          store.RoleBindingStore
-	sittings              store.ExamSittingStore
+
 	// imports is nil when the catalog has no onboarding imports; every
 	// import use case then refuses (see requireImports).
 	imports store.OnboardingImportStore
@@ -103,11 +134,12 @@ type Service struct {
 	hashHook       func(context.Context, string) (string, error)
 	attempts       *identity.AttemptAccounting
 	publisher      realtime.Publisher
-	academic       *academic.Service
-	administration *administration.Service
-	identity       *identity.Service
+	authorization  access.AuthorizationInvalidator
+	academic       AcademicOperations
+	administration RoleBindingOperations
+	identity       AccountOperations
 	// directory may be nil; filter previews then refuse.
-	directory *user.Service
+	directory UserDirectory
 	wake      func()
 
 	nodeID    string
@@ -123,16 +155,6 @@ type Service struct {
 // Ports are trusted entry points for composition only. None authorizes a
 // transport caller, so none may be exposed on Service.
 type Ports struct {
-	// AcceptExternalIdentity must only be called after the provider's
-	// assertion has been verified.
-	AcceptExternalIdentity func(
-		context.Context,
-		*model.ExternalLoginState,
-		*model.ExternalAuthenticationAssertion,
-		store.AccessDeploymentCapabilities,
-		model.RequestMetadata,
-		string,
-	) (*store.ExternalIdentityInvitationAcceptanceResult, error)
 	// CountOpenImports and ImportJobs are nil when the Service has no
 	// onboarding imports.
 	CountPendingInvitations func(context.Context, invocation.Invocation, int) (int, error)
@@ -177,30 +199,31 @@ func New(deps Dependencies) (*Service, Ports, error) {
 	}
 
 	s := &Service{
-		invitations:             catalog.Invitation(),
-		browserAuthentication:   catalog.BrowserAuthentication(),
-		institutions:            catalog.Institution(),
-		academicUnits:           catalog.AcademicUnit(),
-		programmes:              catalog.Programme(),
-		levels:                  catalog.ProgrammeLevel(),
-		periods:                 catalog.AcademicPeriod(),
-		classes:                 catalog.Class(),
-		roles:                   catalog.Role(),
-		users:                   catalog.User(),
-		accessPolicies:          catalog.AccessPolicy(),
-		commandOutcomes:         catalog.CommandOutcome(),
-		tokens:                  catalog.PersonalAccessToken(),
-		affiliations:            catalog.Affiliation(),
-		unitMembers:             catalog.AcademicUnitMember(),
-		classMembers:            catalog.ClassMember(),
-		roleBindings:            catalog.RoleBinding(),
-		sittings:                catalog.ExamSitting(),
+		invitations:           catalog.Invitation(),
+		browserAuthentication: catalog.BrowserAuthentication(),
+		institutions:          catalog.Institution(),
+		academicUnits:         catalog.AcademicUnit(),
+		programmes:            catalog.Programme(),
+		levels:                catalog.ProgrammeLevel(),
+		periods:               catalog.AcademicPeriod(),
+		classes:               catalog.Class(),
+		roles:                 catalog.Role(),
+		users:                 catalog.User(),
+		accessPolicies:        catalog.AccessPolicy(),
+		commandOutcomes:       catalog.CommandOutcome(),
+		tokens:                catalog.PersonalAccessToken(),
+		affiliations:          catalog.Affiliation(),
+		unitMembers:           catalog.AcademicUnitMember(),
+		classMembers:          catalog.ClassMember(),
+		roleBindings:          catalog.RoleBinding(),
+
 		authorizer:              deps.Authorizer,
 		auditor:                 deps.Auditor.MutationAudit(),
 		mail:                    deps.Mail,
 		hasher:                  deps.Hasher,
 		attempts:                deps.Attempts,
 		publisher:               deps.Publisher,
+		authorization:           deps.Authorization,
 		academic:                deps.Academic,
 		administration:          deps.Administration,
 		identity:                deps.Identity,
@@ -218,7 +241,7 @@ func New(deps Dependencies) (*Service, Ports, error) {
 		return nil, Ports{}, err
 	}
 
-	ports := Ports{AcceptExternalIdentity: s.acceptExternalIdentity, CountPendingInvitations: s.countPendingInvitations}
+	ports := Ports{CountPendingInvitations: s.countPendingInvitations}
 	if enabled {
 		s.imports = announcingImports{OnboardingImportStore: catalog.OnboardingImport(), service: s}
 		s.content, s.wake = deps.Content, deps.Wake

@@ -281,7 +281,7 @@ func (s SQLBrowserAuthenticationStore) GetDesktopReauthenticationContextByID(
 func (s SQLBrowserAuthenticationStore) getDesktopReauthenticationContext(
 	ctx context.Context, selector, value string,
 ) (*store.DesktopReauthenticationContext, error) {
-	var row struct {
+	row, readErr := getOne[struct {
 		ID          model.BrowserAuthenticationTransactionID `db:"id"`
 		State       model.BrowserAuthenticationState         `db:"state"`
 		BindingHash string                                   `db:"browser_proof_hash"`
@@ -293,8 +293,7 @@ func (s SQLBrowserAuthenticationStore) getDesktopReauthenticationContext(
 		Identity    sql.NullString                           `db:"external_identity_id"`
 		CreatedAt   time.Time                                `db:"created_at"`
 		ExpiresAt   time.Time                                `db:"expires_at"`
-	}
-	if err := s.GetMaster().Get(ctx, &row, `
+	}](ctx, s.GetMaster(), "browser_authentication_transaction", "binding", `
         SELECT handoff.id, handoff.user_id, handoff.created_at, handoff.expires_at,
             handoff.browser_proof_hash, handoff.expected_authentication_method, handoff.expected_provider_id,
             sessions.authentication_strength, sessions.authentication_generation, sessions.external_identity_id,
@@ -308,8 +307,9 @@ func (s SQLBrowserAuthenticationStore) getDesktopReauthenticationContext(
         JOIN sessions ON sessions.id = handoff.session_id
         WHERE handoff.purpose = 'desktop_reauthentication'
             AND handoff.state IN ('bound', 'authenticated') AND `+selector+` = ?
-            AND handoff.created_at <= clock_timestamp() AND handoff.expires_at > clock_timestamp()`, value); err != nil {
-		return nil, translateError("browser_authentication_transaction", "binding", err)
+            AND handoff.created_at <= clock_timestamp() AND handoff.expires_at > clock_timestamp()`, value)
+	if readErr != nil {
+		return nil, readErr
 	}
 
 	return &store.DesktopReauthenticationContext{

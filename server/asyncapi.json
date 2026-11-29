@@ -50,6 +50,12 @@
         "exam_archived": {
           "$ref": "#/components/messages/exam_archived"
         },
+        "exam_attempt.browser_activity.append": {
+          "$ref": "#/components/messages/exam_attempt.browser_activity.append"
+        },
+        "exam_attempt.browser_activity.start": {
+          "$ref": "#/components/messages/exam_attempt.browser_activity.start"
+        },
         "exam_attempt.connect": {
           "$ref": "#/components/messages/exam_attempt.connect"
         },
@@ -97,6 +103,12 @@
         },
         "exam_attempt_assistant_unavailable": {
           "$ref": "#/components/messages/exam_attempt_assistant_unavailable"
+        },
+        "exam_attempt_browser_append_reply": {
+          "$ref": "#/components/messages/exam_attempt_browser_append_reply"
+        },
+        "exam_attempt_browser_start_reply": {
+          "$ref": "#/components/messages/exam_attempt_browser_start_reply"
         },
         "exam_attempt_connect_reply": {
           "$ref": "#/components/messages/exam_attempt_connect_reply"
@@ -729,7 +741,7 @@
         "title": "Class changed"
       },
       "command_error": {
-        "description": "The connection stays open. A rate-limited command carries retry_after_seconds; 64 consecutive refusals close the connection with code 4005.",
+        "description": "The error code determines the shape of details when present. retry_after_seconds advises when to retry. The transport closes the connection with code 4005 after 64 consecutive frame-budget refusals.",
         "examples": [
           {
             "name": "subscription denied",
@@ -751,6 +763,23 @@
                 "retry_after_seconds": 1
               },
               "sequence": 9,
+              "status": "error"
+            }
+          },
+          {
+            "name": "metadata capacity refused",
+            "payload": {
+              "error": {
+                "code": "exam.delivery.metadata_capacity",
+                "details": {
+                  "control_metadata_bytes": 2097120,
+                  "control_metadata_limit_bytes": 2097152,
+                  "remaining_reservable_bytes": 32,
+                  "required_reservation_bytes": 64
+                },
+                "message": "Exam Attempt connection failed."
+              },
+              "sequence": 4,
               "status": "error"
             }
           }
@@ -1069,6 +1098,115 @@
           }
         ],
         "title": "Exam archived"
+      },
+      "exam_attempt.browser_activity.append": {
+        "examples": [
+          {
+            "name": "append browser activity",
+            "payload": {
+              "action": "exam_attempt.browser_activity.append",
+              "data": {
+                "continuity_credential": "Y29udGludWl0eS1jcmVkZW50aWFsLWV4YW1wbGUtMzI",
+                "events": [
+                  {
+                    "client_occurred_at": "2026-08-17T10:00:00Z",
+                    "kind": "browser_opened",
+                    "policy_revision_id": "krc6o4sg86fsfp5ww9td55pgic",
+                    "sequence": 1
+                  }
+                ],
+                "generation": 1,
+                "participation_id": "h9nfemqtwz47ydgjcx1ia56br8",
+                "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "policy_revision_id": "krc6o4sg86fsfp5ww9td55pgic",
+                "source_session_id": "018f47a0-6e53-4cc4-9d0b-97c9b6d98011"
+              },
+              "sequence": 31
+            }
+          }
+        ],
+        "name": "exam_attempt.browser_activity.append",
+        "payload": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/command_request"
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "exam_attempt.browser_activity.append",
+                  "type": "string"
+                },
+                "data": {
+                  "$ref": "#/components/schemas/exam_attempt_browser_append"
+                }
+              },
+              "required": [
+                "data"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "summary": "Send an ordered batch from the bound source.",
+        "tags": [
+          {
+            "name": "command"
+          }
+        ],
+        "title": "Append browser activity"
+      },
+      "exam_attempt.browser_activity.start": {
+        "examples": [
+          {
+            "name": "start browser activity",
+            "payload": {
+              "action": "exam_attempt.browser_activity.start",
+              "data": {
+                "continuity_credential": "Y29udGludWl0eS1jcmVkZW50aWFsLWV4YW1wbGUtMzI",
+                "generation": 1,
+                "participation_id": "h9nfemqtwz47ydgjcx1ia56br8",
+                "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "policy_revision_id": "krc6o4sg86fsfp5ww9td55pgic",
+                "source_session_id": "018f47a0-6e53-4cc4-9d0b-97c9b6d98011",
+                "transition": {
+                  "kind": "initial"
+                }
+              },
+              "sequence": 30
+            }
+          }
+        ],
+        "name": "exam_attempt.browser_activity.start",
+        "payload": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/command_request"
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "exam_attempt.browser_activity.start",
+                  "type": "string"
+                },
+                "data": {
+                  "$ref": "#/components/schemas/exam_attempt_browser_start"
+                }
+              },
+              "required": [
+                "data"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "summary": "Start or transition the source for the bound Participation.",
+        "tags": [
+          {
+            "name": "command"
+          }
+        ],
+        "title": "Start a browser activity source"
       },
       "exam_attempt.connect": {
         "description": "Sent by the registered Desktop. First admission and Ready rejoin consume a reported preflight (kind preflight); a same-generation reconnect resumes the current Participation (kind resume). A connection holds at most one Attempt binding. The reply starts the lease; renew it with exam_attempt.renew.",
@@ -2058,6 +2196,128 @@
           }
         ],
         "title": "Assistant unavailable"
+      },
+      "exam_attempt_browser_append_reply": {
+        "examples": [
+          {
+            "name": "one acknowledged event",
+            "payload": {
+              "data": {
+                "allocated_through_sequence": 1,
+                "highest_contiguous_sequence": 1,
+                "highest_seen_sequence": 1,
+                "missing_ranges": [],
+                "missing_ranges_truncated": false,
+                "receipts": [
+                  {
+                    "event_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "received_at": "2026-08-17T10:00:00Z",
+                    "sequence": 1
+                  }
+                ],
+                "server_time": "2026-08-17T10:00:00Z",
+                "settled_through_sequence": 1,
+                "source_session_id": "018f47a0-6e53-4cc4-9d0b-97c9b6d98011",
+                "terminal_missing_through_sequence": 0
+              },
+              "sequence": 31,
+              "status": "ok"
+            }
+          }
+        ],
+        "name": "exam_attempt_browser_append_reply",
+        "payload": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/command_reply"
+            },
+            {
+              "properties": {
+                "data": {
+                  "$ref": "#/components/schemas/browser_activity_acknowledgement"
+                }
+              },
+              "required": [
+                "data"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "summary": "Receipts and current delivery progress for the submitted batch.",
+        "tags": [
+          {
+            "name": "reply"
+          }
+        ],
+        "title": "Browser activity acknowledgement"
+      },
+      "exam_attempt_browser_start_reply": {
+        "examples": [
+          {
+            "name": "active browser source",
+            "payload": {
+              "data": {
+                "allocated_through_sequence": 0,
+                "attempt_id": "yyyyyyyyyyyyyyyyyyyyyyyyyy",
+                "budget_scope": null,
+                "closure": {
+                  "unknown_tail": false
+                },
+                "declaration_revision": 0,
+                "detail_mode": "collecting",
+                "generation": 1,
+                "highest_contiguous_sequence": 0,
+                "highest_seen_sequence": 0,
+                "missing_ranges": [],
+                "missing_ranges_truncated": false,
+                "participation_id": "h9nfemqtwz47ydgjcx1ia56br8",
+                "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "policy_revision_id": "krc6o4sg86fsfp5ww9td55pgic",
+                "predecessor_source_session_id": null,
+                "remaining_correction_starts": 32,
+                "remaining_runtime_reset_starts": 16,
+                "runtime_reset_reason": null,
+                "server_time": "2026-08-17T10:00:00Z",
+                "settled_through_sequence": 0,
+                "source_session_id": "018f47a0-6e53-4cc4-9d0b-97c9b6d98011",
+                "start_transition": "initial",
+                "started_at": "2026-08-17T10:00:00Z",
+                "summary": null,
+                "summary_only_reason": null,
+                "terminal_missing_through_sequence": 0
+              },
+              "sequence": 30,
+              "status": "ok"
+            }
+          }
+        ],
+        "name": "exam_attempt_browser_start_reply",
+        "payload": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/command_reply"
+            },
+            {
+              "properties": {
+                "data": {
+                  "$ref": "#/components/schemas/browser_source_status"
+                }
+              },
+              "required": [
+                "data"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "summary": "The source and its current delivery progress.",
+        "tags": [
+          {
+            "name": "reply"
+          }
+        ],
+        "title": "Browser activity source status"
       },
       "exam_attempt_connect_reply": {
         "description": "security, candidate_runtime_capabilities, browser_policy and live_corrections have exactly the shapes of the OpenAPI components AdmittedSecurity, CandidateRuntimeCapabilities, CandidateBrowserPolicy and CandidateLiveCorrection.",
@@ -5408,6 +5668,847 @@
         "title": "Attempt evidence changed",
         "type": "object"
       },
+      "browser_activity_acknowledgement": {
+        "additionalProperties": false,
+        "description": "Receipts for the events just sent, with the source's current delivery progress.",
+        "properties": {
+          "allocated_through_sequence": {
+            "description": "Highest sequence number reserved for the source so far.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "highest_contiguous_sequence": {
+            "description": "Highest sequence number such that every event from 1 up to it has been received.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "highest_seen_sequence": {
+            "description": "Highest sequence number the server has received.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "missing_ranges": {
+            "description": "Up to the first 32 ranges of positions that are neither received nor declared missing, in ascending order.",
+            "items": {
+              "$ref": "#/components/schemas/sequence_range"
+            },
+            "maxItems": 32,
+            "type": "array"
+          },
+          "missing_ranges_truncated": {
+            "description": "True when there are more missing ranges than missing_ranges lists.",
+            "type": "boolean"
+          },
+          "receipts": {
+            "description": "One receipt for each event in the request.",
+            "items": {
+              "$ref": "#/components/schemas/browser_event_receipt"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "type": "array"
+          },
+          "server_time": {
+            "description": "Server time when the events were acknowledged.",
+            "format": "date-time",
+            "pattern": "Z$",
+            "type": "string"
+          },
+          "settled_through_sequence": {
+            "description": "Highest sequence number such that every position up to it has been received or declared missing.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "source_session_id": {
+            "description": "ID of the browser activity source.",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "type": "string"
+          },
+          "terminal_missing_through_sequence": {
+            "description": "Positions up to this one that were not received are permanently missing. Zero when there is no such cutoff.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "highest_contiguous_sequence",
+          "settled_through_sequence",
+          "highest_seen_sequence",
+          "allocated_through_sequence",
+          "terminal_missing_through_sequence",
+          "missing_ranges",
+          "missing_ranges_truncated",
+          "source_session_id",
+          "receipts",
+          "server_time"
+        ],
+        "type": "object"
+      },
+      "browser_delivery_record": {
+        "description": "One Browser Activity record sent by Proctor Desktop. `kind` decides which members it has: open and close records carry no location, and members a record does not use are left out, never null. A redirect names an earlier successful navigation of the same source and policy. The server checks every record against the browser policy and rejects URLs that are not already in minimal form, unsafe integers, and times that are not UTC with millisecond precision.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "client_occurred_at": {
+                "description": "When it happened by the Desktop's clock, in UTC with millisecond precision.",
+                "format": "date-time",
+                "pattern": "Z$",
+                "type": "string"
+              },
+              "kind": {
+                "const": "browser_opened",
+                "description": "The exam browser opened.",
+                "type": "string"
+              },
+              "policy_revision_id": {
+                "$ref": "#/components/schemas/id",
+                "description": "The Exam Revision whose browser policy was in force."
+              },
+              "sequence": {
+                "description": "Position of the record in this browser source. Each record's number is higher than the last.",
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "sequence",
+              "kind",
+              "policy_revision_id",
+              "client_occurred_at"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "client_occurred_at": {
+                "description": "When it happened by the Desktop's clock, in UTC with millisecond precision.",
+                "format": "date-time",
+                "pattern": "Z$",
+                "type": "string"
+              },
+              "kind": {
+                "const": "browser_closed",
+                "description": "The exam browser closed.",
+                "type": "string"
+              },
+              "policy_revision_id": {
+                "$ref": "#/components/schemas/id",
+                "description": "The Exam Revision whose browser policy was in force."
+              },
+              "sequence": {
+                "description": "Position of the record in this browser source. Each record's number is higher than the last.",
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "sequence",
+              "kind",
+              "policy_revision_id",
+              "client_occurred_at"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "client_occurred_at": {
+                "description": "When it happened by the Desktop's clock, in UTC with millisecond precision.",
+                "format": "date-time",
+                "pattern": "Z$",
+                "type": "string"
+              },
+              "kind": {
+                "const": "top_level_navigation",
+                "description": "The browser moved to a page the policy allows.",
+                "type": "string"
+              },
+              "location": {
+                "additionalProperties": false,
+                "description": "The page address with the query and fragment removed.",
+                "properties": {
+                  "host": {
+                    "description": "Host name in lowercase. Empty when the scheme has no host.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "path": {
+                    "description": "URL path.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "port": {
+                    "description": "Port number. Omitted when it is the scheme's default port.",
+                    "maxLength": 5,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "scheme": {
+                    "description": "URL scheme in lowercase, such as `https`.",
+                    "maxLength": 32,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scheme",
+                  "host",
+                  "path"
+                ],
+                "type": "object"
+              },
+              "matched_rule_id": {
+                "description": "The browser policy rule that allowed the page.",
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[a-z0-9_-]{1,64}$",
+                "type": "string"
+              },
+              "policy_revision_id": {
+                "$ref": "#/components/schemas/id",
+                "description": "The Exam Revision whose browser policy was in force."
+              },
+              "sequence": {
+                "description": "Position of the record in this browser source. Each record's number is higher than the last.",
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "sequence",
+              "kind",
+              "policy_revision_id",
+              "client_occurred_at",
+              "location",
+              "matched_rule_id"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "client_occurred_at": {
+                "description": "When it happened by the Desktop's clock, in UTC with millisecond precision.",
+                "format": "date-time",
+                "pattern": "Z$",
+                "type": "string"
+              },
+              "kind": {
+                "const": "top_level_redirect",
+                "description": "A page redirected to another page the policy allows.",
+                "type": "string"
+              },
+              "location": {
+                "additionalProperties": false,
+                "description": "The page address with the query and fragment removed.",
+                "properties": {
+                  "host": {
+                    "description": "Host name in lowercase. Empty when the scheme has no host.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "path": {
+                    "description": "URL path.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "port": {
+                    "description": "Port number. Omitted when it is the scheme's default port.",
+                    "maxLength": 5,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "scheme": {
+                    "description": "URL scheme in lowercase, such as `https`.",
+                    "maxLength": 32,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scheme",
+                  "host",
+                  "path"
+                ],
+                "type": "object"
+              },
+              "matched_rule_id": {
+                "description": "The browser policy rule that allowed the target page.",
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[a-z0-9_-]{1,64}$",
+                "type": "string"
+              },
+              "policy_revision_id": {
+                "$ref": "#/components/schemas/id",
+                "description": "The Exam Revision whose browser policy was in force."
+              },
+              "redirect_from_sequence": {
+                "description": "The `sequence` of the earlier navigation that redirected here.",
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "sequence": {
+                "description": "Position of the record in this browser source. Each record's number is higher than the last.",
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "sequence",
+              "kind",
+              "policy_revision_id",
+              "client_occurred_at",
+              "location",
+              "matched_rule_id",
+              "redirect_from_sequence"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "block_reason": {
+                "description": "Why the page was blocked.",
+                "enum": [
+                  "scheme_not_allowed",
+                  "origin_not_allowed",
+                  "path_not_allowed",
+                  "redirect_not_allowed",
+                  "invalid_url"
+                ],
+                "type": "string"
+              },
+              "client_occurred_at": {
+                "description": "When it happened by the Desktop's clock, in UTC with millisecond precision.",
+                "format": "date-time",
+                "pattern": "Z$",
+                "type": "string"
+              },
+              "kind": {
+                "const": "blocked_top_level_navigation",
+                "description": "The browser blocked a page the policy does not allow.",
+                "type": "string"
+              },
+              "location": {
+                "additionalProperties": false,
+                "description": "The page address with the query and fragment removed.",
+                "properties": {
+                  "host": {
+                    "description": "Host name in lowercase. Empty when the scheme has no host.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "path": {
+                    "description": "URL path.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "port": {
+                    "description": "Port number. Omitted when it is the scheme's default port.",
+                    "maxLength": 5,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "scheme": {
+                    "description": "URL scheme in lowercase, such as `https`.",
+                    "maxLength": 32,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "scheme",
+                  "host",
+                  "path"
+                ],
+                "type": "object"
+              },
+              "matched_rule_id": {
+                "description": "The browser policy rule that matched the page, when one did. Never sent for `scheme_not_allowed` or `invalid_url`.",
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[a-z0-9_-]{1,64}$",
+                "type": "string"
+              },
+              "policy_revision_id": {
+                "$ref": "#/components/schemas/id",
+                "description": "The Exam Revision whose browser policy was in force."
+              },
+              "redirect_from_sequence": {
+                "description": "The `sequence` of the earlier navigation that tried to redirect here. Required when `block_reason` is `redirect_not_allowed`.",
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "sequence": {
+                "description": "Position of the record in this browser source. Each record's number is higher than the last.",
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "sequence",
+              "kind",
+              "policy_revision_id",
+              "client_occurred_at",
+              "location",
+              "block_reason"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "browser_event_receipt": {
+        "additionalProperties": false,
+        "description": "Receipt for one stored browser activity event.",
+        "properties": {
+          "event_digest": {
+            "description": "SHA-256 digest of the event record, prefixed with sha256:. It does not depend on how events were batched or sent.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "received_at": {
+            "description": "When the server first stored the event.",
+            "format": "date-time",
+            "pattern": "Z$",
+            "type": "string"
+          },
+          "sequence": {
+            "description": "Sequence number of the event in its source.",
+            "maximum": 50000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sequence",
+          "event_digest",
+          "received_at"
+        ],
+        "type": "object"
+      },
+      "browser_source_capacity_details": {
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "control_metadata_bytes",
+              "control_metadata_limit_bytes",
+              "required_reservation_bytes",
+              "remaining_reservable_bytes"
+            ]
+          },
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "control_metadata_bytes"
+                  ]
+                },
+                {
+                  "required": [
+                    "control_metadata_limit_bytes"
+                  ]
+                },
+                {
+                  "required": [
+                    "required_reservation_bytes"
+                  ]
+                },
+                {
+                  "required": [
+                    "remaining_reservable_bytes"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "browser_source_status": {
+            "$ref": "#/components/schemas/browser_source_status"
+          },
+          "candidate_runtime_capabilities": {
+            "$ref": "#/components/schemas/candidate_runtime_capabilities"
+          },
+          "control_metadata_bytes": {
+            "maximum": 2097152,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "control_metadata_limit_bytes": {
+            "const": 2097152,
+            "type": "integer"
+          },
+          "remaining_reservable_bytes": {
+            "maximum": 2097152,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "required_reservation_bytes": {
+            "maximum": 2097152,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "browser_source_status",
+          "candidate_runtime_capabilities"
+        ],
+        "type": "object"
+      },
+      "browser_source_refusal_details": {
+        "additionalProperties": false,
+        "properties": {
+          "browser_source_status": {
+            "$ref": "#/components/schemas/browser_source_status"
+          },
+          "candidate_runtime_capabilities": {
+            "$ref": "#/components/schemas/candidate_runtime_capabilities"
+          }
+        },
+        "required": [
+          "browser_source_status",
+          "candidate_runtime_capabilities"
+        ],
+        "type": "object"
+      },
+      "browser_source_status": {
+        "additionalProperties": false,
+        "description": "Status of one browser activity source, at most 16 KiB. The policy and how the source started can't change. The server alone decides when it closes, and after that history can be uploaded only until a fixed deadline. The remaining-start counters cover the whole Participation, and neither retries nor retirement give starts back. The status grants no permission to navigate.",
+        "properties": {
+          "allocated_through_sequence": {
+            "description": "Highest sequence number reserved for the source so far.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "attempt_id": {
+            "$ref": "#/components/schemas/id",
+            "description": "ID of the Exam Attempt."
+          },
+          "budget_scope": {
+            "description": "Whether the Participation limit or the lifetime Attempt limit caused summary_only. Null while collecting.",
+            "enum": [
+              "participation",
+              "attempt",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "closure": {
+            "$ref": "#/components/schemas/delivery_closure",
+            "description": "Whether and how the server closed the source."
+          },
+          "declaration_revision": {
+            "description": "Number of gap and final declarations recorded for the source. Send it as expected_revision in the next declaration.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "detail_mode": {
+            "description": "collecting while individual events are kept. summary_only after a delivery limit was reached or detailed delivery was stopped, when only summary counts are kept.",
+            "enum": [
+              "collecting",
+              "summary_only"
+            ],
+            "type": "string"
+          },
+          "generation": {
+            "description": "Participation Generation that started the source.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "highest_contiguous_sequence": {
+            "description": "Highest sequence number such that every event from 1 up to it has been received.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "highest_seen_sequence": {
+            "description": "Highest sequence number the server has received.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "missing_ranges": {
+            "description": "Up to the first 32 ranges of positions that are neither received nor declared missing, in ascending order.",
+            "items": {
+              "$ref": "#/components/schemas/sequence_range"
+            },
+            "maxItems": 32,
+            "type": "array"
+          },
+          "missing_ranges_truncated": {
+            "description": "True when there are more missing ranges than missing_ranges lists.",
+            "type": "boolean"
+          },
+          "participation_id": {
+            "$ref": "#/components/schemas/id",
+            "description": "ID of the Attempt Participation that started the source."
+          },
+          "policy_digest": {
+            "description": "SHA-256 digest of that Browser Policy, prefixed with sha256:.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "policy_revision_id": {
+            "$ref": "#/components/schemas/id",
+            "description": "ID of the Exam Revision whose Browser Policy the source uses."
+          },
+          "predecessor_source_session_id": {
+            "description": "ID of the source this one replaced. Null when start_transition is initial.",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remaining_correction_starts": {
+            "description": "How many more sources this Participation may start after a policy correction. It starts at 32.",
+            "maximum": 32,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "remaining_runtime_reset_starts": {
+            "description": "How many more sources this Participation may start after a runtime reset. It starts at 16.",
+            "maximum": 16,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "runtime_reset_reason": {
+            "description": "Why the browser runtime was reset. Present only when start_transition is runtime_reset, otherwise null.",
+            "enum": [
+              "coordinator_restarted",
+              "spool_unavailable",
+              "source_corrupt",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "server_time": {
+            "description": "Server time when the status was read.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "settled_through_sequence": {
+            "description": "Highest sequence number such that every position up to it has been received or declared missing.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "source_session_id": {
+            "description": "ID of the browser activity source.",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "type": "string"
+          },
+          "start_transition": {
+            "description": "Why the source started. initial for the first source, policy_correction after a live correction to the Browser Policy, and runtime_reset after the browser runtime was reset.",
+            "enum": [
+              "initial",
+              "policy_correction",
+              "runtime_reset"
+            ],
+            "type": "string"
+          },
+          "started_at": {
+            "description": "When the source started.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "summary": {
+            "additionalProperties": false,
+            "description": "The latest summary of undelivered events. Null until the client sends one.",
+            "properties": {
+              "count_complete": {
+                "description": "Whether the count is exact.",
+                "type": "boolean"
+              },
+              "first_unretained_at": {
+                "description": "When the first undelivered event was produced, by the client clock. Omitted when unknown.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "last_unretained_at": {
+                "description": "When the most recent undelivered event was produced, by the client clock. Omitted when unknown.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "summary_sequence": {
+                "description": "Number of this summary. Each changed summary uses a higher number.",
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "unretained_record_count": {
+                "description": "Total number of events produced but not delivered so far.",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "summary_sequence",
+              "unretained_record_count",
+              "count_complete"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "summary_only_reason": {
+            "description": "Which limit was reached, or local_loss_inventory_exhausted when the client stopped detailed delivery. Null while collecting.",
+            "enum": [
+              "records",
+              "bytes",
+              "positions",
+              "metadata",
+              "local_loss_inventory_exhausted",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "terminal_missing_through_sequence": {
+            "description": "Positions up to this one that were not received are permanently missing, for example after the upload deadline passed. Zero when there is no such cutoff.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "missing_ranges_truncated",
+          "server_time",
+          "allocated_through_sequence",
+          "terminal_missing_through_sequence",
+          "closure",
+          "declaration_revision",
+          "detail_mode",
+          "budget_scope",
+          "summary_only_reason",
+          "summary",
+          "highest_contiguous_sequence",
+          "settled_through_sequence",
+          "highest_seen_sequence",
+          "missing_ranges",
+          "source_session_id",
+          "attempt_id",
+          "participation_id",
+          "generation",
+          "policy_revision_id",
+          "policy_digest",
+          "predecessor_source_session_id",
+          "start_transition",
+          "runtime_reset_reason",
+          "started_at",
+          "remaining_correction_starts",
+          "remaining_runtime_reset_starts"
+        ],
+        "type": "object"
+      },
+      "candidate_runtime_capabilities": {
+        "additionalProperties": false,
+        "description": "What the candidate may do in the Attempt at the moment the server answered.",
+        "properties": {
+          "attempt_configuration": {
+            "description": "Exactly the OpenAPI component CandidateAttemptConfiguration.",
+            "type": "object"
+          },
+          "browser": {
+            "description": "Exactly the OpenAPI component CandidateBrowserCapability.",
+            "type": "object"
+          },
+          "departure": {
+            "description": "Exactly the OpenAPI component CandidateDepartureCapability.",
+            "type": "object"
+          },
+          "exam_revision": {
+            "description": "Exactly the OpenAPI component CandidateExamRevisionCapability.",
+            "type": "object"
+          },
+          "focus_loss_collection_enabled": {
+            "description": "Whether the Exam collects Focus Loss observations from the client.",
+            "type": "boolean"
+          },
+          "interaction_state": {
+            "description": "interactive while the Sitting is Open. sitting_paused while it is Paused, when Workspace changes and submission are blocked.",
+            "enum": [
+              "interactive",
+              "sitting_paused"
+            ],
+            "type": "string"
+          },
+          "pending_correction_capabilities": {
+            "description": "Capabilities blocked by live corrections that still need acknowledgement, sorted and without duplicates. Empty when nothing is waiting.",
+            "items": {
+              "description": "Exactly the OpenAPI component CandidateCapability.",
+              "type": "object"
+            },
+            "maxItems": 3,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "schema_version": {
+            "description": "Version of this object's layout. Currently always 1.",
+            "enum": [
+              1
+            ],
+            "type": "integer"
+          },
+          "server_time": {
+            "description": "Server time when these capabilities were worked out.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "submission_allowed": {
+            "description": "Whether the candidate may submit now. False while the Sitting is paused or a correction that affects submission awaits acknowledgement.",
+            "type": "boolean"
+          },
+          "workspace_mutation_allowed": {
+            "description": "Whether the candidate may change the Workspace now. False while the Sitting is paused or a correction that affects the Workspace awaits acknowledgement.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "schema_version",
+          "server_time",
+          "interaction_state",
+          "attempt_configuration",
+          "focus_loss_collection_enabled",
+          "pending_correction_capabilities",
+          "workspace_mutation_allowed",
+          "submission_allowed",
+          "browser",
+          "exam_revision",
+          "departure"
+        ],
+        "type": "object"
+      },
       "class_changed": {
         "additionalProperties": false,
         "description": "Names the Class to refetch and the Academic Unit that owns it through its Programme.",
@@ -5575,6 +6676,307 @@
           }
         ],
         "title": "Connect security"
+      },
+      "delivery_budget_snapshot": {
+        "additionalProperties": false,
+        "description": "Delivery usage of one Participation and of its Attempt.",
+        "properties": {
+          "browser": {
+            "$ref": "#/components/schemas/delivery_family_budget"
+          },
+          "browser_evidence_bytes": {
+            "description": "Total size in bytes of the browser Integrity Evidence kept for the Attempt. At most 8 MiB.",
+            "maximum": 8388608,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "browser_evidence_records": {
+            "description": "Number of browser Integrity Evidence records kept for the Attempt. At most 10,000.",
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "browser_flag_groups": {
+            "description": "Number of browser Integrity Flag groups recorded for the Attempt. At most 256.",
+            "maximum": 256,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "control_metadata_bytes": {
+            "description": "Bytes of delivery control metadata recorded for the Attempt, such as declarations and receipts. At most 2 MiB.",
+            "maximum": 2097152,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "explicit_missing_intervals": {
+            "description": "Number of declared missing ranges recorded for the Attempt. At most 4,096.",
+            "maximum": 4096,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "generation": {
+            "description": "Participation Generation of that Participation.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "native": {
+            "$ref": "#/components/schemas/delivery_family_budget"
+          },
+          "participation_id": {
+            "$ref": "#/components/schemas/id"
+          },
+          "server_time": {
+            "description": "Server time when the snapshot was taken.",
+            "format": "date-time",
+            "pattern": "Z$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "participation_id",
+          "generation",
+          "native",
+          "browser",
+          "browser_flag_groups",
+          "browser_evidence_records",
+          "browser_evidence_bytes",
+          "explicit_missing_intervals",
+          "control_metadata_bytes",
+          "server_time"
+        ],
+        "type": "object"
+      },
+      "delivery_closure": {
+        "additionalProperties": false,
+        "description": "Delivery closure. An open delivery carries unknown_tail set to false. A closed delivery carries closed_at, close_reason, known_at_close and upload_expires_at, plus the final sequence, declaration and boundary origin when known. The server omits absent members.",
+        "properties": {
+          "close_reason": {
+            "enum": [
+              "submission",
+              "suspension",
+              "manager_end",
+              "sitting_closed",
+              "participation_ended",
+              "security_session_lost",
+              "policy_correction",
+              "runtime_reset",
+              "browser_disabled"
+            ],
+            "type": "string"
+          },
+          "closed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "final_boundary_origin": {
+            "enum": [
+              "client_declared",
+              "server_known"
+            ],
+            "type": "string"
+          },
+          "final_declaration_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "type": "string"
+          },
+          "final_sequence": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "known_at_close": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unknown_tail": {
+            "type": "boolean"
+          },
+          "upload_expires_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unknown_tail"
+        ],
+        "type": "object"
+      },
+      "delivery_family_budget": {
+        "additionalProperties": false,
+        "description": "Delivery usage for one family, native or browser.",
+        "properties": {
+          "attempt": {
+            "$ref": "#/components/schemas/delivery_quota_usage"
+          },
+          "participation": {
+            "$ref": "#/components/schemas/delivery_quota_usage"
+          },
+          "pending_byte_limit": {
+            "description": "Most bytes that may wait to be processed. Always 2 MiB.",
+            "enum": [
+              2097152
+            ],
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "pending_bytes": {
+            "description": "Bytes of records the server has received but not yet processed, for example because earlier positions are still missing.",
+            "maximum": 2097152,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "participation",
+          "attempt",
+          "pending_bytes",
+          "pending_byte_limit"
+        ],
+        "type": "object"
+      },
+      "delivery_quota_usage": {
+        "additionalProperties": false,
+        "description": "Usage and limits for one delivery family, for either the current Participation or the whole Attempt.",
+        "properties": {
+          "allocated_positions": {
+            "description": "Number of sequence positions reserved so far.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "byte_limit": {
+            "description": "Most bytes of records the server will keep.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "position_limit": {
+            "description": "Most sequence positions that can be reserved.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "record_limit": {
+            "description": "Most records the server will keep.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "retained_bytes": {
+            "description": "Total size in bytes of the records the server has kept so far.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "retained_records": {
+            "description": "Number of records the server has kept so far.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "stop_reason": {
+            "description": "Why detailed delivery stopped. records, bytes, positions and metadata name the limit that was reached. local_loss_inventory_exhausted means the client stopped it. Null while detailed delivery continues.",
+            "enum": [
+              "records",
+              "bytes",
+              "positions",
+              "metadata",
+              "local_loss_inventory_exhausted",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "summary_only": {
+            "description": "True once detailed delivery has stopped. After that the server keeps only summary counts, and the counters no longer change.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "retained_records",
+          "retained_bytes",
+          "allocated_positions",
+          "record_limit",
+          "byte_limit",
+          "position_limit",
+          "summary_only",
+          "stop_reason"
+        ],
+        "type": "object"
+      },
+      "delivery_recovery": {
+        "additionalProperties": false,
+        "description": "Current delivery progress and budget, sent with a refused delivery so the client can recover. It is at most 32 KiB. It does not mean the server accepted any of the refused data, and progress read at different moments may differ while other uploads run. Left out when the server can't confirm you still own the delivery, or the delivery has ended. Sent with `pending_capacity`, `replay_window_exceeded`, `detail_budget_exhausted`, `sequence_limit`, `declaration_conflict`, `upload_expired` and the delivery rate-limit errors.",
+        "oneOf": [
+          {
+            "not": {
+              "required": [
+                "browser_status"
+              ]
+            },
+            "properties": {
+              "family": {
+                "const": "native"
+              }
+            }
+          },
+          {
+            "not": {
+              "required": [
+                "native_status"
+              ]
+            },
+            "properties": {
+              "family": {
+                "const": "browser"
+              }
+            }
+          }
+        ],
+        "properties": {
+          "browser_status": {
+            "$ref": "#/components/schemas/browser_source_status"
+          },
+          "budget": {
+            "$ref": "#/components/schemas/delivery_budget_snapshot"
+          },
+          "family": {
+            "description": "Which delivery the data belongs to, `native` security data or `browser` activity.",
+            "enum": [
+              "native",
+              "browser"
+            ],
+            "type": "string"
+          },
+          "native_status": {
+            "description": "Exactly the OpenAPI component NativeSecurityStreamStatus.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "family",
+          "budget"
+        ],
+        "type": "object"
+      },
+      "delivery_recovery_details": {
+        "additionalProperties": false,
+        "properties": {
+          "delivery": {
+            "$ref": "#/components/schemas/delivery_recovery"
+          }
+        },
+        "required": [
+          "delivery"
+        ],
+        "type": "object"
       },
       "event_frame": {
         "additionalProperties": false,
@@ -6039,6 +7441,186 @@
           "changed_at"
         ],
         "title": "Assistant unavailable",
+        "type": "object"
+      },
+      "exam_attempt_browser_append": {
+        "additionalProperties": false,
+        "description": "Appends 1 to 64 events from a started source whose participation and policy match the connection. Events arrive in ascending sequence order. The data object is bounded to 256 KiB and the frame is subject to the WebSocket message limit.",
+        "properties": {
+          "continuity_credential": {
+            "description": "The Attempt Connection's continuity credential.",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "type": "string"
+          },
+          "events": {
+            "description": "The events, 1 to 64, in ascending sequence order.",
+            "items": {
+              "$ref": "#/components/schemas/browser_delivery_record"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "type": "array"
+          },
+          "generation": {
+            "description": "Participation Generation that started the source.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "participation_id": {
+            "$ref": "#/components/schemas/id",
+            "description": "ID of the Attempt Participation that started the source."
+          },
+          "policy_digest": {
+            "description": "SHA-256 digest of that Browser Policy, prefixed with sha256:.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "policy_revision_id": {
+            "$ref": "#/components/schemas/id",
+            "description": "ID of the Exam Revision whose Browser Policy the source uses."
+          },
+          "source_session_id": {
+            "description": "ID of the active browser activity source.",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_session_id",
+          "participation_id",
+          "generation",
+          "policy_revision_id",
+          "policy_digest",
+          "events",
+          "continuity_credential"
+        ],
+        "title": "Browser activity append",
+        "type": "object"
+      },
+      "exam_attempt_browser_start": {
+        "additionalProperties": false,
+        "description": "Starts or transitions a browser activity source under the current participation and frozen policy. The data object is at most 8 KiB.",
+        "properties": {
+          "continuity_credential": {
+            "description": "The Attempt Connection's continuity credential.",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "type": "string"
+          },
+          "generation": {
+            "description": "Participation Generation that started the source.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "participation_id": {
+            "$ref": "#/components/schemas/id",
+            "description": "ID of the Attempt Participation that started the source."
+          },
+          "policy_digest": {
+            "description": "SHA-256 digest of that Browser Policy, prefixed with sha256:.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "policy_revision_id": {
+            "$ref": "#/components/schemas/id",
+            "description": "ID of the Exam Revision whose Browser Policy the source uses."
+          },
+          "source_session_id": {
+            "description": "ID of the active browser activity source.",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "type": "string"
+          },
+          "transition": {
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "predecessor_source_session_id"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "reason"
+                      ]
+                    }
+                  ]
+                },
+                "properties": {
+                  "kind": {
+                    "const": "initial"
+                  }
+                }
+              },
+              {
+                "not": {
+                  "required": [
+                    "reason"
+                  ]
+                },
+                "properties": {
+                  "kind": {
+                    "const": "policy_correction"
+                  }
+                },
+                "required": [
+                  "predecessor_source_session_id"
+                ]
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "const": "runtime_reset"
+                  }
+                },
+                "required": [
+                  "predecessor_source_session_id",
+                  "reason"
+                ]
+              }
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "initial",
+                  "policy_correction",
+                  "runtime_reset"
+                ]
+              },
+              "predecessor_source_session_id": {
+                "format": "uuid",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "coordinator_restarted",
+                  "spool_unavailable",
+                  "source_corrupt"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "source_session_id",
+          "participation_id",
+          "generation",
+          "policy_revision_id",
+          "policy_digest",
+          "continuity_credential",
+          "transition"
+        ],
+        "title": "Browser activity source start",
         "type": "object"
       },
       "exam_attempt_connect": {
@@ -7415,6 +8997,37 @@
         "title": "Mail delivery changed",
         "type": "object"
       },
+      "metadata_capacity_details": {
+        "additionalProperties": false,
+        "properties": {
+          "control_metadata_bytes": {
+            "maximum": 2097152,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "control_metadata_limit_bytes": {
+            "const": 2097152,
+            "type": "integer"
+          },
+          "remaining_reservable_bytes": {
+            "maximum": 2097152,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "required_reservation_bytes": {
+            "maximum": 2097152,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "control_metadata_bytes",
+          "control_metadata_limit_bytes",
+          "required_reservation_bytes",
+          "remaining_reservable_bytes"
+        ],
+        "type": "object"
+      },
       "onboarding_import_changed": {
         "additionalProperties": false,
         "description": "Names an onboarding import that entered a new state. Rows, counts and the file name are never included.",
@@ -7484,11 +9097,82 @@
         "type": "object"
       },
       "protocol_error": {
-        "description": "A stable error code and a localized message. Exam Attempt commands may add recovery members; clients ignore members they do not know.",
+        "additionalProperties": false,
+        "description": "A stable error code and localized message. Some command failures include a details object defined by their error code.",
+        "oneOf": [
+          {
+            "not": {
+              "required": [
+                "details"
+              ]
+            }
+          },
+          {
+            "properties": {
+              "code": {
+                "enum": [
+                  "exam.delivery.pending_capacity",
+                  "exam.delivery.replay_window_exceeded",
+                  "exam.delivery.detail_budget_exhausted",
+                  "exam.delivery.sequence_limit",
+                  "exam.delivery.declaration_conflict",
+                  "exam.delivery.upload_expired",
+                  "exam.delivery.append_rate_limited",
+                  "exam.delivery.summary_rate_limited"
+                ]
+              },
+              "details": {
+                "$ref": "#/components/schemas/delivery_recovery_details"
+              }
+            },
+            "required": [
+              "details"
+            ]
+          },
+          {
+            "properties": {
+              "code": {
+                "const": "exam.delivery.metadata_capacity"
+              },
+              "details": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/metadata_capacity_details"
+                  },
+                  {
+                    "$ref": "#/components/schemas/browser_source_capacity_details"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "details"
+            ]
+          },
+          {
+            "properties": {
+              "code": {
+                "enum": [
+                  "exam.browser.source_budget_exhausted",
+                  "exam.attempt.unavailable"
+                ]
+              },
+              "details": {
+                "$ref": "#/components/schemas/browser_source_refusal_details"
+              }
+            },
+            "required": [
+              "details"
+            ]
+          }
+        ],
         "properties": {
           "code": {
             "minLength": 1,
             "type": "string"
+          },
+          "details": {
+            "type": "object"
           },
           "message": {
             "type": "string"
@@ -7786,6 +9470,26 @@
         "title": "Security control result",
         "type": "object"
       },
+      "sequence_range": {
+        "additionalProperties": false,
+        "properties": {
+          "first": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "last": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "first",
+          "last"
+        ],
+        "type": "object"
+      },
       "sha256": {
         "description": "A lowercase hexadecimal SHA-256 digest.",
         "pattern": "^[0-9a-f]{64}$",
@@ -7931,6 +9635,103 @@
     "version": "1.0.0"
   },
   "operations": {
+    "receiveExamAttemptBrowserActivityAppend": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/websocket"
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/websocket/messages/exam_attempt.browser_activity.append"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/websocket"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/websocket/messages/exam_attempt_browser_append_reply"
+          },
+          {
+            "$ref": "#/channels/websocket/messages/command_error"
+          }
+        ]
+      },
+      "summary": "Appends activity in a serial worker while the reader continues servicing renewal. One append can run and one can wait.",
+      "title": "Append browser activity",
+      "x-proctor-error-codes": [
+        "websocket.request.invalid",
+        "websocket.rate_limited",
+        "authentication.token_invalid",
+        "authorization.denied",
+        "audit.unavailable",
+        "resource.not_found",
+        "exam.attempt.connection_closed",
+        "exam.attempt.connection_lost",
+        "exam.attempt.invalid",
+        "exam.attempt.registered_desktop_required",
+        "exam.attempt.sitting_not_open",
+        "exam.attempt.state_conflict",
+        "exam.attempt.unavailable",
+        "exam.attempt.browser_activity_conflict",
+        "exam.delivery.metadata_capacity",
+        "exam.delivery.batch_conflict",
+        "exam.delivery.pending_capacity",
+        "exam.delivery.replay_window_exceeded",
+        "exam.delivery.sequence_limit",
+        "exam.delivery.detail_budget_exhausted",
+        "exam.delivery.declaration_conflict",
+        "exam.delivery.upload_expired",
+        "exam.delivery.append_rate_limited",
+        "exam.delivery.summary_rate_limited"
+      ]
+    },
+    "receiveExamAttemptBrowserActivityStart": {
+      "action": "receive",
+      "channel": {
+        "$ref": "#/channels/websocket"
+      },
+      "messages": [
+        {
+          "$ref": "#/channels/websocket/messages/exam_attempt.browser_activity.start"
+        }
+      ],
+      "reply": {
+        "channel": {
+          "$ref": "#/channels/websocket"
+        },
+        "messages": [
+          {
+            "$ref": "#/channels/websocket/messages/exam_attempt_browser_start_reply"
+          },
+          {
+            "$ref": "#/channels/websocket/messages/command_error"
+          }
+        ]
+      },
+      "summary": "Registers or transitions the active browser source.",
+      "title": "Start browser activity",
+      "x-proctor-error-codes": [
+        "websocket.request.invalid",
+        "websocket.rate_limited",
+        "authentication.token_invalid",
+        "authorization.denied",
+        "audit.unavailable",
+        "resource.not_found",
+        "exam.attempt.connection_closed",
+        "exam.attempt.connection_lost",
+        "exam.attempt.invalid",
+        "exam.attempt.registered_desktop_required",
+        "exam.attempt.sitting_not_open",
+        "exam.attempt.state_conflict",
+        "exam.attempt.unavailable",
+        "exam.attempt.browser_activity_conflict",
+        "exam.delivery.metadata_capacity",
+        "exam.delivery.control_rate_limited",
+        "exam.browser.source_budget_exhausted"
+      ]
+    },
     "receiveExamAttemptConnect": {
       "action": "receive",
       "channel": {

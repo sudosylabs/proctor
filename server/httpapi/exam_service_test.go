@@ -118,7 +118,7 @@ func newExamFixture(t *testing.T, caller model.Principal, actions ...model.Actio
 
 	f.authoring, err = exam.NewAuthoring(exam.AuthoringDependencies{
 		Persistence: f.exams, Memberships: f.members, Users: f.users, Sittings: f.sittings, Mail: f.mail,
-		Authorizer: f.access.Authorizer, Auditor: f.access.Auditor, Publisher: f.publisher,
+		Authorizer: f.access.Authorizer, Auditor: f.access.Auditor, Authorization: f.publisher, Publisher: f.publisher,
 		Now: time.Now, NewID: model.NewExamID, InstitutionOrigin: "https://institution.example",
 	})
 	require.NoError(t, err)
@@ -437,7 +437,7 @@ func (s *examSittingRecords) Resolve(_ context.Context, id model.ExamSittingID) 
 	return &store.ExamSittingSnapshot{Sitting: &model.ExamSitting{ID: id, ExamID: s.fixture.examID}}, nil
 }
 
-func (s *examSittingRecords) ListInvalidationTargetsByExam(context.Context, model.ExamID, model.ExamSittingID, int) ([]store.ExamSittingInvalidationTarget, error) {
+func (s *examSittingRecords) ListInvalidationTargets(context.Context, store.InvalidationScope) ([]store.ExamSittingInvalidationTarget, error) {
 	return nil, nil
 }
 

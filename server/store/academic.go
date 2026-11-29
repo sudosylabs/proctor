@@ -42,6 +42,42 @@ type InstitutionUpdate struct {
 	AuditAt      time.Time
 }
 
+// Validate checks the proposed value before its audited transaction begins.
+func (in *InstitutionUpdate) Validate() error {
+	if in == nil {
+		return NewErrInvalidInput("institution", "value", nil)
+	}
+	return in.Institution.Validate()
+}
+
+// AcademicUnitNameLookup identifies a unit by its exact institutional name.
+type AcademicUnitNameLookup struct {
+	InstitutionID model.InstitutionID
+	Name          string
+}
+
+// Validate checks the selector before attempting the lookup.
+func (q AcademicUnitNameLookup) Validate() error {
+	if !q.InstitutionID.IsValid() || q.Name == "" {
+		return NewErrInvalidInput("academic_unit", "name", nil)
+	}
+	return nil
+}
+
+// AcademicPeriodNameLookup identifies a period by name within one owner.
+type AcademicPeriodNameLookup struct {
+	Owner model.Resource
+	Name  string
+}
+
+// Validate requires an owner kind that can hold academic periods.
+func (q AcademicPeriodNameLookup) Validate() error {
+	if q.Owner.Validate() != nil || (q.Owner.Type != model.ResourceInstitution && q.Owner.Type != model.ResourceAcademicUnit) {
+		return NewErrInvalidInput("academic_period", "owner", q.Owner)
+	}
+	return nil
+}
+
 // AcademicUnitCreation creates a unit and completes its recorded audit attempt
 // in one transaction.
 type AcademicUnitCreation struct {
@@ -50,10 +86,26 @@ type AcademicUnitCreation struct {
 	AuditAt      time.Time
 }
 
+// Validate checks the proposed value before its audited transaction begins.
+func (in *AcademicUnitCreation) Validate() error {
+	if in == nil {
+		return NewErrInvalidInput("academic_unit", "value", nil)
+	}
+	return in.Unit.Validate()
+}
+
 type AcademicUnitUpdate struct {
 	Unit         *model.AcademicUnit
 	AuditEventID model.AuditEventID
 	AuditAt      time.Time
+}
+
+// Validate checks the proposed value before its audited transaction begins.
+func (in *AcademicUnitUpdate) Validate() error {
+	if in == nil {
+		return NewErrInvalidInput("academic_unit", "value", nil)
+	}
+	return in.Unit.Validate()
 }
 
 type AcademicUnitArchive struct {
@@ -112,8 +164,7 @@ const (
 
 // AcademicUnitStore persists nodes in the institution's academic-unit tree.
 type AcademicUnitStore interface {
-	Create(context.Context, *AcademicUnitCreation) (*model.AcademicUnit, error)
-	CreateIdempotently(context.Context, *AcademicUnitCreation, *CommandIdempotency) (*AcademicUnitCommandResult, error)
+	Create(context.Context, *AcademicUnitCreation, *CommandIdempotency) (*AcademicUnitCommandResult, error)
 	Update(context.Context, *AcademicUnitUpdate) (*model.AcademicUnit, error)
 	Archive(context.Context, *AcademicUnitArchive) (*model.AcademicUnit, error)
 	Get(context.Context, model.AcademicUnitID) (*model.AcademicUnit, error)
@@ -133,10 +184,26 @@ type ProgrammeCreation struct {
 	AuditAt      time.Time
 }
 
+// Validate checks the proposed value before its audited transaction begins.
+func (in *ProgrammeCreation) Validate() error {
+	if in == nil {
+		return NewErrInvalidInput("programme", "value", nil)
+	}
+	return in.Programme.Validate()
+}
+
 type ProgrammeUpdate struct {
 	Programme    *model.Programme
 	AuditEventID model.AuditEventID
 	AuditAt      time.Time
+}
+
+// Validate checks the proposed value before its audited transaction begins.
+func (in *ProgrammeUpdate) Validate() error {
+	if in == nil {
+		return NewErrInvalidInput("programme", "value", nil)
+	}
+	return in.Programme.Validate()
 }
 
 type ProgrammeArchive struct {
@@ -169,10 +236,26 @@ type ProgrammeLevelCreation struct {
 	AuditAt      time.Time
 }
 
+// Validate checks the proposed value before its audited transaction begins.
+func (in *ProgrammeLevelCreation) Validate() error {
+	if in == nil {
+		return NewErrInvalidInput("programme_level", "value", nil)
+	}
+	return in.Level.Validate()
+}
+
 type ProgrammeLevelUpdate struct {
 	Level        *model.ProgrammeLevel
 	AuditEventID model.AuditEventID
 	AuditAt      time.Time
+}
+
+// Validate checks the proposed value before its audited transaction begins.
+func (in *ProgrammeLevelUpdate) Validate() error {
+	if in == nil {
+		return NewErrInvalidInput("programme_level", "value", nil)
+	}
+	return in.Level.Validate()
 }
 
 type ProgrammeLevelArchive struct {
@@ -222,10 +305,26 @@ type AcademicPeriodCreation struct {
 	AuditAt      time.Time
 }
 
+// Validate checks the proposed value before its audited transaction begins.
+func (in *AcademicPeriodCreation) Validate() error {
+	if in == nil {
+		return NewErrInvalidInput("academic_period", "value", nil)
+	}
+	return in.Period.Validate()
+}
+
 type AcademicPeriodUpdate struct {
 	Period       *model.AcademicPeriod
 	AuditEventID model.AuditEventID
 	AuditAt      time.Time
+}
+
+// Validate checks the proposed value before its audited transaction begins.
+func (in *AcademicPeriodUpdate) Validate() error {
+	if in == nil {
+		return NewErrInvalidInput("academic_period", "value", nil)
+	}
+	return in.Period.Validate()
 }
 
 type AcademicPeriodArchive struct {
@@ -240,8 +339,7 @@ type AcademicPeriodArchive struct {
 // AcademicPeriodStore persists enrollment periods, owned by the institution or
 // by an academic unit.
 type AcademicPeriodStore interface {
-	Create(context.Context, *AcademicPeriodCreation) (*model.AcademicPeriod, error)
-	CreateIdempotently(context.Context, *AcademicPeriodCreation, *CommandIdempotency) (*AcademicPeriodCommandResult, error)
+	Create(context.Context, *AcademicPeriodCreation, *CommandIdempotency) (*AcademicPeriodCommandResult, error)
 	Update(context.Context, *AcademicPeriodUpdate) (*model.AcademicPeriod, error)
 	Archive(context.Context, *AcademicPeriodArchive) (*model.AcademicPeriod, error)
 	Get(context.Context, model.AcademicPeriodID) (*model.AcademicPeriod, error)
@@ -255,12 +353,28 @@ type ClassCreation struct {
 	AuditAt      time.Time
 }
 
+// Validate checks the proposed value before its audited transaction begins.
+func (in *ClassCreation) Validate() error {
+	if in == nil {
+		return NewErrInvalidInput("class", "value", nil)
+	}
+	return in.Class.Validate()
+}
+
 type ClassUpdate struct {
 	Class                  *model.Class
 	ExpectedAcademicUnitID model.AcademicUnitID
 	ExpectedRevision       int64
 	AuditEventID           model.AuditEventID
 	AuditAt                time.Time
+}
+
+// Validate checks the proposed value before its audited transaction begins.
+func (in *ClassUpdate) Validate() error {
+	if in == nil {
+		return NewErrInvalidInput("class", "value", nil)
+	}
+	return in.Class.Validate()
 }
 
 type ClassArchive struct {

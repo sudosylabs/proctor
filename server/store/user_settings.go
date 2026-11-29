@@ -31,6 +31,22 @@ type UserSettingsReplacement struct {
 	AuditEvent       *model.AuditEvent
 }
 
+// Validate checks the shape of the settings document the application will write.
+func (in *UserSettingsReplacement) Validate() error {
+	candidate := &model.UserSettingsDocument{
+		UserID:        in.UserID,
+		Source:        in.Source,
+		FormatVersion: in.FormatVersion,
+		Revision:      in.NextRevision,
+		CreatedAt:     in.UpdatedAt,
+		UpdatedAt:     in.UpdatedAt,
+	}
+	if err := candidate.Validate(); err != nil {
+		return NewErrInvalidInput("user_settings_document", "replacement", nil).Wrap(err)
+	}
+	return nil
+}
+
 type UserSettingsReplacementResult struct {
 	Revision      model.UserSettingsRevision
 	FormatVersion int

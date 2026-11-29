@@ -222,7 +222,9 @@ func (i *ownedInfrastructure) acquireConfigurationAndLogger(ctx context.Context,
 
 func (i *ownedInfrastructure) acquirePersistence(ctx context.Context, cfg config.Config, schema schemaPolicy) error {
 	if i.resources.Persistence == nil {
-		persistence, err := sqlstore.New(ctx, sqlstore.SettingsFromConfig(cfg.Database))
+		settings := sqlstore.SettingsFromConfig(cfg.Database)
+		settings.Diagnostics = i.resources.Logger
+		persistence, err := sqlstore.New(ctx, settings)
 		if err != nil {
 			return fmt.Errorf("open database: %w", err)
 		}
@@ -252,14 +254,19 @@ func (i *ownedInfrastructure) constructTelemetry(cfg config.Config) (*metrics.Mo
 		}
 	}
 
+	var assistantAttributionFailures func() uint64
+	if source, ok := i.resources.Persistence.(interface{ AssistantAttributionFailures() uint64 }); ok {
+		assistantAttributionFailures = source.AssistantAttributionFailures
+	}
 	currentBuild := app.CurrentBuildInfo()
 	metricsModule, err := metrics.New(cfg.Metrics, metrics.BuildInfo{
 		Version:   currentBuild.Version,
 		Commit:    currentBuild.Commit,
 		GoVersion: currentBuild.GoVersion,
 	}, metrics.Sources{
-		Database: databaseStats,
-		ErrorLog: i.resources.Logger.StdLogger(slog.LevelError),
+		Database:                     databaseStats,
+		AssistantAttributionFailures: assistantAttributionFailures,
+		ErrorLog:                     i.resources.Logger.StdLogger(slog.LevelError),
 		Logging: func() metrics.LogStats {
 			stats := i.resources.Logger.Stats()
 			return metrics.LogStats{Dropped: stats.Dropped, InternalErrors: stats.InternalErrors}

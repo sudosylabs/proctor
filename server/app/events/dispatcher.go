@@ -27,7 +27,8 @@ import (
 type Subscription struct {
 	// Key identifies the subscription across deliveries, so a retry can skip
 	// the subscriptions that already accepted an event.
-	Key   string
+	Key string
+	// Topic binds the subscription to its registered payload validator.
 	Topic model.DomainEventTopic
 	// Handle runs after the fact has committed, never inside its transaction.
 	Handle func(ctx context.Context, event model.DomainEvent) error
@@ -59,8 +60,8 @@ func NewDispatcher(subscriptions []Subscription) (*Dispatcher, error) {
 // does not stop the others. It returns delivered extended with the keys that
 // accepted, together with every failure.
 func (d *Dispatcher) Dispatch(ctx context.Context, event *model.DomainEvent, delivered []string) ([]string, error) {
-	if event == nil || !event.Topic.IsValid() {
-		return delivered, errors.New("domain event is invalid")
+	if err := event.Validate(); err != nil {
+		return delivered, err
 	}
 	accepted := slices.Clone(delivered)
 	var failures error

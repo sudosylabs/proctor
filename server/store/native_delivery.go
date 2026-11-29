@@ -19,7 +19,7 @@ import (
 // historical one needs the closed owner and a current session of its key.
 // The server, never the client, decides which applies.
 type NativeDeliveryAccess struct {
-	Access          CandidateAttemptAccess
+	Access          CandidateAttemptProof
 	StreamID        string
 	ParticipationID model.AttemptParticipationID
 	Generation      int64
@@ -31,12 +31,24 @@ type NativeDeliveryGapDeclaration struct {
 	AuditEventID model.AuditEventID
 	AuditAt      time.Time
 }
+
+// Validate checks the declaration before the delivery owner is written.
+func (v NativeDeliveryGapDeclaration) Validate() error {
+	return v.Declaration.Validate()
+}
+
 type NativeDeliveryFinalDeclaration struct {
 	Access       NativeDeliveryAccess
 	Declaration  model.FinalDeliveryDeclaration
 	AuditEventID model.AuditEventID
 	AuditAt      time.Time
 }
+
+// Validate checks the declaration before the delivery owner is written.
+func (v NativeDeliveryFinalDeclaration) Validate() error {
+	return v.Declaration.Validate()
+}
+
 type NativeDeliverySummaryUpdate struct {
 	Access       NativeDeliveryAccess
 	Summary      model.UnretainedDeliverySummary

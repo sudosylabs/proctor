@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { useHostedInstitution } from "../../auth/HostedInstitution";
 import { AccessPageShell, RailItem, TaskRail } from "../../components/AccessPageShell/AccessPageShell";
-import { SecurityCodeForm } from "../../components/AccountSecurity/SecurityCodeForm";
+import { SecurityCodeForm } from "../../components/SecurityCode/SecurityCodeForm";
 import { AccessTaskIntro } from "../../components/AccessTaskIntro/AccessTaskIntro";
 import { Button, ButtonLink } from "../../components/Button/Button";
 import { Fact, FactList } from "../../components/FactList/FactList";

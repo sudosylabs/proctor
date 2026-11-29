@@ -45,7 +45,8 @@ func (a *Authoring) ConfigureExamDraftBrowserPolicy(
 	if err != nil {
 		return View{}, apperror.Invalid("exam.invalid", "browser_policy").Wrap(err)
 	}
-	if err = policy.ValidateInstitutionOrigin(a.institutionOrigin); err != nil {
+	input := &store.ExamDraftBrowserPolicyUpdate{InstitutionOrigin: a.institutionOrigin, Policy: policy}
+	if err = input.Validate(); err != nil {
 		return View{}, apperror.Invalid("exam.invalid", "browser_policy").Wrap(err)
 	}
 
@@ -111,21 +112,14 @@ func (a *Authoring) ConfigureExamDraftBrowserPolicy(
 		return View{}, err
 	}
 
-	result, err := a.exams.UpdateDraftBrowserPolicy(
-		ctx,
-		&store.ExamDraftBrowserPolicyUpdate{
-			InstitutionOrigin: a.institutionOrigin,
-			ExamID:            command.ExamID,
-			ActorUserID:       principal.UserID,
-			ManagerOverride:   action == model.ActionExamManageOverride,
-			ExpectedRevision:  command.ExpectedDraftRevision,
-			Policy:            policy,
-			UpdatedAt:         candidate.UpdatedAt,
-			AuditEventID:      auditID,
-			AuditAt:           at,
-		},
-		commandIdempotency,
-	)
+	input.ExamID = command.ExamID
+	input.ActorUserID = principal.UserID
+	input.ManagerOverride = action == model.ActionExamManageOverride
+	input.ExpectedRevision = command.ExpectedDraftRevision
+	input.UpdatedAt = candidate.UpdatedAt
+	input.AuditEventID = auditID
+	input.AuditAt = at
+	result, err := a.exams.UpdateDraftBrowserPolicy(ctx, input, commandIdempotency)
 	if err != nil {
 		mapped := examStoreErrors.Translate(err)
 		if auditErr := a.auditor.Fail(ctx, auditID, apperror.CodeOf(mapped, "exam.unavailable")); auditErr != nil {

@@ -50,21 +50,21 @@ type AuthenticationCache interface {
 // required only when the store catalog has jobs.
 type Dependencies struct {
 	Store store.Catalog
-	// Sittings finds the boards a Desktop registration change shows on.
-	// Without it no board hears of one.
-	Sittings     store.ExamSittingStore
-	Cache        AuthenticationCache
-	Registry     ExternalProviderSource
-	Authorizer   *access.Authorizer
-	Auditor      *access.Auditor
-	Capabilities *DeploymentCapabilities
-	Publisher    realtime.Publisher
-	Mail         *mail.Composer
-	Hasher       *PasswordHasher
-	Attempts     *AttemptAccounting
-	Invalidator  *CacheInvalidator
-	Invitations  InvitationAcceptor
-	Operational  operational.Recorder
+	// DesktopSetupObserver receives optional post-commit view hints.
+	DesktopSetupObserver DesktopSetupObserver
+	Cache                AuthenticationCache
+	Registry             ExternalProviderSource
+	Authorizer           *access.Authorizer
+	Auditor              *access.Auditor
+	Capabilities         *DeploymentCapabilities
+	Publisher            realtime.Publisher
+	Security             access.SessionInvalidator
+	Mail                 *mail.Composer
+	Hasher               *PasswordHasher
+	Attempts             *AttemptAccounting
+	Invalidator          *CacheInvalidator
+	Invitations          InvitationAcceptor
+	Operational          operational.Recorder
 	// MFASecretSealer is nil until the MFA key ring is configured.
 	MFASecretSealer *secretseal.Sealer
 	MFARekeyWake    func()
@@ -91,13 +91,12 @@ type Dependencies struct {
 
 // Service holds every identity use case; build it with New.
 type Service struct {
-	users                store.UserStore
-	passwords            store.PasswordCredentialStore
-	sessions             store.SessionStore
-	sessionCredentials   store.SessionCredentialStore
-	desktopRegistrations store.DesktopRegistrationStore
-	// sittings finds the boards a Desktop registration change shows on.
-	sittings                     store.ExamSittingStore
+	users                        store.UserStore
+	passwords                    store.PasswordCredentialStore
+	sessions                     store.SessionStore
+	sessionCredentials           store.SessionCredentialStore
+	desktopRegistrations         store.DesktopRegistrationStore
+	desktopSetupObserver         DesktopSetupObserver
 	personalAccessTokens         store.PersonalAccessTokenStore
 	browserAuthentications       store.BrowserAuthenticationStore
 	institutions                 store.InstitutionStore
@@ -124,6 +123,7 @@ type Service struct {
 	securityAudit *access.Auditor
 	mail          *mail.Composer
 	publisher     realtime.Publisher
+	security      access.SessionInvalidator
 	invalidator   realtime.AuthenticationInvalidator
 	mfa           *mfaMechanics
 	operational   operational.Recorder
@@ -239,10 +239,11 @@ func (s *Service) constructSessionAuthentication(deps Dependencies, mfa *mfaMech
 	s.users, s.passwords = deps.Store.User(), deps.Store.PasswordCredential()
 	s.sessions, s.sessionCredentials = deps.Store.Session(), deps.Store.SessionCredential()
 	s.desktopRegistrations, s.personalAccessTokens = deps.Store.DesktopRegistration(), deps.Store.PersonalAccessToken()
-	s.sittings = deps.Sittings
+	s.desktopSetupObserver = deps.DesktopSetupObserver
 	s.mfaCredentials, s.mfa = deps.Store.MFA(), mfa
 	s.accessPolicy, s.dpop, s.cache, s.attempts = authenticationAccess, dpop, deps.Cache, deps.Attempts
 	s.hasher = deps.Hasher
+	s.security = deps.Security
 	s.mail, s.publisher, s.capabilities = deps.Mail, deps.Publisher, deps.Capabilities
 	s.securityAudit = deps.Auditor
 

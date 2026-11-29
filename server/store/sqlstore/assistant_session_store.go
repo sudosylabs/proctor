@@ -37,7 +37,7 @@ const assistantSessionColumns = `tag,call_id,conversation_id,reserved_millisecon
 
 func (s *SQLAssistantTranscriptStore) ReserveSession(ctx context.Context,
 	input *store.AssistantSessionReservation) (*store.AssistantSessionSlot, error) {
-	if input == nil || !input.CallID.IsValid() || input.TimeoutSeconds < 1 || input.TimeoutSeconds > 600 {
+	if input == nil || input.TimeoutSeconds < 1 {
 		return nil, store.NewErrInvalidInput("assistant_session", "reservation", nil)
 	}
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "reserve assistant session", func(ctx context.Context,
@@ -294,10 +294,9 @@ func (s *SQLAssistantTranscriptStore) ListSessions(ctx context.Context, query st
 		if err != nil {
 			return nil, err
 		}
-		var rows []assistantSessionRow
 		// A live turn may be between its reservation and the host start. Only
 		// reconcile a missing process once that turn can no longer start it.
-		if err = tx.Select(ctx, &rows, `SELECT `+assistantSessionColumns+`,
+		rows, err := list[assistantSessionRow](ctx, tx, "assistant_session", id.String(), `SELECT `+assistantSessionColumns+`,
 			(SELECT candidate_user_id FROM exam_attempts WHERE id=session.exam_attempt_id) AS candidate_user_id,
 			NOT EXISTS(SELECT 1 FROM exam_attempt_connections connection
 				JOIN exam_attempt_participations participation ON participation.id=connection.participation_id
@@ -311,7 +310,8 @@ func (s *SQLAssistantTranscriptStore) ListSessions(ctx context.Context, query st
 			FROM exam_attempt_assistant_sessions session WHERE exam_attempt_id=? AND (?='' OR tag=?)
 			AND (NOT ? OR state='running')
 			ORDER BY (state='running') DESC, CASE WHEN ? THEN ended_at ELSE started_at END DESC,tag DESC LIMIT 52`,
-			id.String(), query.Tag, query.Tag, query.EnvironmentOwner != nil, !query.ReviewSubmissionID.IsZero()); err != nil {
+			id.String(), query.Tag, query.Tag, query.EnvironmentOwner != nil, !query.ReviewSubmissionID.IsZero())
+		if err != nil {
 			return nil, fmt.Errorf("list assistant sessions: %w", err)
 		}
 		sessions := make([]model.AssistantSession, 0, len(rows))

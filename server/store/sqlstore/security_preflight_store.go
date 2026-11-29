@@ -140,7 +140,9 @@ func (s *SQLSecurityPreflightStore) PrepareSecurityPreflight(
 			}
 
 			value.ServerTime = row.DatabaseNow
-			return completeSecurityPreflightAudit(ctx, tx, input.AuditEventID, input.AuditAt, value.Challenge.PreflightID, true)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				securityPreflightAudit(value.Challenge.PreflightID, true),
+			)
 		},
 	})
 	if err != nil {
@@ -277,7 +279,9 @@ func (s *SQLSecurityPreflightStore) prepareSecurityPreflight(
 	if err != nil {
 		return nil, fmt.Errorf("persist security preflight: %w", err)
 	}
-	if err = completeSecurityPreflightAudit(ctx, tx, input.AuditEventID, input.AuditAt, input.PreflightID, false); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		securityPreflightAudit(input.PreflightID, false),
+	); err != nil {
 		return nil, err
 	}
 
@@ -649,7 +653,9 @@ func (s *SQLSecurityPreflightStore) ReportSecurityPreflight(
 				return nil, fmt.Errorf("persist security preflight report: %w", err)
 			}
 
-			if err := completeSecurityPreflightAudit(ctx, tx, input.AuditEventID, input.AuditAt, input.PreflightID, false); err != nil {
+			if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				securityPreflightAudit(input.PreflightID, false),
+			); err != nil {
 				return nil, err
 			}
 
@@ -683,7 +689,9 @@ func (s *SQLSecurityPreflightStore) ReportSecurityPreflight(
 				return preflightConflict("policy_changed")
 			}
 
-			return completeSecurityPreflightAudit(ctx, tx, input.AuditEventID, input.AuditAt, input.PreflightID, true)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				securityPreflightAudit(input.PreflightID, true),
+			)
 		},
 	})
 	if err != nil {
@@ -699,20 +707,8 @@ func canonicalPreflightValue(value any) ([]byte, error) {
 	}
 	return canonicaljson.Canonicalize(raw, 256*1024)
 }
-func completeSecurityPreflightAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	id model.AuditEventID,
-	at time.Time,
-	preflight string,
-	replayed bool,
-) error {
-	data, err := model.EncodeAuditData(map[string]any{"preflight_id": preflight, "idempotency_replayed": replayed})
-	if err != nil {
-		return err
-	}
-	_, err = completeAuditEvent(ctx, tx, id, model.AuditStatusSuccess, "", data, at)
-	return err
+func securityPreflightAudit(preflight string, replayed bool) commandAudit {
+	return commandAudit{result: map[string]any{"preflight_id": preflight, "idempotency_replayed": replayed}}
 }
 
 // ResolveSecurityPreflightSitting reveals only a stable resource selector owned
@@ -726,16 +722,12 @@ func (s *SQLSecurityPreflightStore) ResolveSecurityPreflightSitting(
 	if !model.IsValidAgreementID(id) || !userID.IsValid() || !sessionID.IsValid() {
 		return "", store.NewErrInvalidInput("security_preflight", "selector", nil)
 	}
-	var sitting string
-	if err := s.GetMaster().Get(
-		ctx,
-		&sitting,
+	sitting, readErr := getOne[string](
+		ctx, s.GetMaster(), "security_preflight", id,
 		`SELECT sitting_id FROM exam_security_preflights WHERE preflight_id = ? AND candidate_user_id = ? AND session_id = ?`,
-		id,
-		userID.String(),
-		sessionID.String(),
-	); err != nil {
-		return "", translateError("security_preflight", id, err)
+		id, userID.String(), sessionID.String())
+	if readErr != nil {
+		return "", readErr
 	}
 	return model.ParseExamSittingID(sitting)
 }

@@ -338,16 +338,13 @@ type InvitationReplay struct {
 // InvitationStore persists invitations from issue to acceptance. Only claim
 // hashes cross it, never raw claims.
 type InvitationStore interface {
-	IssueStudentClass(context.Context, *StudentClassInvitationIssue) (*model.Invitation, error)
-	IssueStudentClassIdempotently(context.Context, *StudentClassInvitationIssue, *CommandIdempotency) (*InvitationCommandResult, error)
-	IssueTeacherAcademicUnit(context.Context, *TeacherAcademicUnitInvitationIssue) (*model.Invitation, error)
-	IssueTeacherAcademicUnitIdempotently(
+	IssueStudentClass(context.Context, *StudentClassInvitationIssue, *CommandIdempotency) (*InvitationCommandResult, error)
+	IssueTeacherAcademicUnit(
 		context.Context,
 		*TeacherAcademicUnitInvitationIssue,
 		*CommandIdempotency,
 	) (*InvitationCommandResult, error)
-	IssueScopedRole(context.Context, *ScopedRoleInvitationIssue) (*model.Invitation, error)
-	IssueScopedRoleIdempotently(context.Context, *ScopedRoleInvitationIssue, *CommandIdempotency) (*InvitationCommandResult, error)
+	IssueScopedRole(context.Context, *ScopedRoleInvitationIssue, *CommandIdempotency) (*InvitationCommandResult, error)
 	ResolveOnboardingInvitationNoOp(context.Context, *model.Invitation) (*model.Invitation, bool, error)
 	FindCommandOutcome(context.Context, *CommandIdempotency) (*InvitationCommandResult, error)
 	ReplayIssue(context.Context, *InvitationReplay, *CommandIdempotency) (*InvitationCommandResult, error)
@@ -367,10 +364,74 @@ type InvitationStore interface {
 	// keyset and limit, capped at maximum (see MaximumListCount).
 	Count(context.Context, InvitationListOptions, int) (int, error)
 	GetForAdministration(context.Context, model.InvitationID, InvitationVisibilityScope) (*InvitationAdministrationRecord, error)
-	Resend(context.Context, *InvitationResend) (*InvitationAdministrationRecord, error)
-	ResendIdempotently(context.Context, *InvitationResend, *CommandIdempotency) (*InvitationAdministrationCommandResult, error)
-	Revoke(context.Context, *InvitationRevocation) (*InvitationAdministrationRecord, error)
-	RevokeIdempotently(context.Context, *InvitationRevocation, *CommandIdempotency) (*InvitationAdministrationCommandResult, error)
+	Resend(context.Context, *InvitationResend, *CommandIdempotency) (*InvitationAdministrationCommandResult, error)
+	Revoke(context.Context, *InvitationRevocation, *CommandIdempotency) (*InvitationAdministrationCommandResult, error)
 	Replace(context.Context, *InvitationReplacement) (*InvitationAdministrationRecord, error)
 	Maintain(context.Context, int) (*InvitationMaintenanceResult, error)
+}
+
+// InvitationLookup identifies an invitation by its canonical ID.
+type InvitationLookup struct{ ID model.InvitationID }
+
+// Validate checks the invitation selector before reading.
+func (q InvitationLookup) Validate() error {
+	if !q.ID.IsValid() {
+		return NewErrInvalidInput("invitation", "id", nil)
+	}
+	return nil
+}
+
+// InvitationClaimLookup identifies the current invitation claim.
+type InvitationClaimLookup struct{ Hash string }
+
+// Validate checks the digest without including it in an error.
+func (q InvitationClaimLookup) Validate() error {
+	if !model.IsValidTokenHash(q.Hash) {
+		return NewErrInvalidInput("invitation", "claim_hash", nil)
+	}
+	return nil
+}
+
+// OnboardingInvitationCandidate holds the new invitation used in a no-op probe.
+type OnboardingInvitationCandidate struct{ Invitation *model.Invitation }
+
+// Validate checks the proposed value without opening a transaction.
+func (q OnboardingInvitationCandidate) Validate() error {
+	if q.Invitation == nil || q.Invitation.Validate() != nil {
+		return NewErrInvalidInput("invitation", "onboarding_no_op", nil)
+	}
+	return nil
+}
+
+// Validate checks the invitation's shape before issuing it.
+func (i *StudentClassInvitationIssue) Validate() error {
+	if i == nil || i.Invitation == nil {
+		return NewErrInvalidInput("invitation", "issue", nil)
+	}
+	if err := i.Invitation.Validate(); err != nil {
+		return NewErrInvalidInput("invitation", "value", err)
+	}
+	return nil
+}
+
+// Validate checks the invitation's shape before issuing it.
+func (i *TeacherAcademicUnitInvitationIssue) Validate() error {
+	if i == nil || i.Invitation == nil {
+		return NewErrInvalidInput("invitation", "issue", nil)
+	}
+	if err := i.Invitation.Validate(); err != nil {
+		return NewErrInvalidInput("invitation", "value", err)
+	}
+	return nil
+}
+
+// Validate checks the invitation's shape before issuing it.
+func (i *ScopedRoleInvitationIssue) Validate() error {
+	if i == nil || i.Invitation == nil {
+		return NewErrInvalidInput("invitation", "issue", nil)
+	}
+	if err := i.Invitation.Validate(); err != nil {
+		return NewErrInvalidInput("invitation", "value", err)
+	}
+	return nil
 }

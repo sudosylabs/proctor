@@ -22,10 +22,18 @@ func TestExamSubmissionStoreOwnsAtomicCandidateSealAndExactReplaySelector(t *tes
 	t.Parallel()
 
 	access := ExamSubmissionSealAccess{
-		AttemptID: model.NewExamAttemptID(), ParticipationID: model.NewAttemptParticipationID(), Generation: 3,
-		ConnectionID: model.NewAttemptConnectionID(), CandidateUserID: model.NewUserID(), SessionID: model.NewSessionID(),
-		ContinuityCredentialHash: model.HashToken(model.NewCredentialToken()), ExpectedCurrentRevisionID: model.NewExamRevisionID(),
-		ExpectedWorkspaceCursor: 41, FinalFocusLossSequence: 9,
+		CandidateAttemptProof: CandidateAttemptProof{
+			AttemptID:                model.NewExamAttemptID(),
+			ParticipationID:          model.NewAttemptParticipationID(),
+			Generation:               3,
+			ConnectionID:             model.NewAttemptConnectionID(),
+			CandidateUserID:          model.NewUserID(),
+			SessionID:                model.NewSessionID(),
+			ContinuityCredentialHash: model.HashToken(model.NewCredentialToken()),
+		},
+		ExpectedCurrentRevisionID: model.NewExamRevisionID(),
+		ExpectedWorkspaceCursor:   41,
+		FinalFocusLossSequence:    9,
 	}
 	command := ExamSubmissionSeal{
 		SubmissionID: model.NewSubmissionID(), Access: access,

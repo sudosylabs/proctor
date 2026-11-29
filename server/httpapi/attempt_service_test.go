@@ -23,6 +23,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
+	"github.com/sudosylabs/proctor/server/app/invocation"
+	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/httpapi/route/routetest"
 	"github.com/sudosylabs/proctor/server/internal/nativetest"
@@ -30,8 +38,8 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// attemptFixture is the real Attempt service the Attempt, delivery and
-// preflight handlers call, over in-memory stores that hold one Attempt of
+// attemptFixture uses real services for the Attempt, delivery and preflight
+// handlers over in-memory stores that hold one Attempt of
 // the Sitting fixture's Sitting. The Sitting fixture's caller manages that
 // Sitting; candidate is the Desktop Session the Attempt belongs to. The
 // stores record every request and answer as a consistent database would, so
@@ -57,7 +65,12 @@ type attemptFixture struct {
 	environmentStore *attemptEnvironmentLedger
 	content          *attemptContent
 
-	service *attempt.Service
+	service              *attempt.Service
+	participationService *participation.Service
+	integrityService     *integrity.Service
+	deliveryService      *delivery.Service
+	submissionService    *submission.Service
+	workspaceService     *workspace.Service
 }
 
 // attemptFixtureTime is when the seeded Attempt started.
@@ -97,26 +110,72 @@ func newAttemptFixture(t *testing.T) *attemptFixture {
 	f.content = &attemptContent{chunks: map[int][]byte{}}
 	f.sittingStore.unitID = f.unitID
 
+	builds := attemptDesktopBuilds{f: f}
 	f.service, err = attempt.New(attempt.Dependencies{
-		Persistence: f.attemptStore, FocusLoss: unusedAttemptStores{}, SecurityPreflight: unusedAttemptStores{},
-		NativeDelivery: f.deliveryStore, BrowserDelivery: f.deliveryStore, DeliveryBudget: f.deliveryStore,
-		Workspace: f.workspaceStore, Submissions: f.submissionStore, Sittings: f.sittingStore,
-		Managers: attempt.SittingManagerAuthorizer{Sittings: f.sittingService, Submissions: f.submissionStore, Audit: f.access.Auditor},
-		Auditor:  f.access.Auditor, Publisher: f.publisher, Content: f.content,
-		Mail: attempt.SubmissionReceiptMail{Composer: administrationComposer(t, &identityMailSender{}), Users: f.users,
-			Sittings: f.sittingStore, Revisions: sittingMailRevisions{}},
-		DesktopBuilds: attemptDesktopBuilds{f: f}, Environments: f.environmentStore,
-		Now: time.Now, NewAttemptID: model.NewExamAttemptID, NewWorkspaceID: model.NewExamAttemptWorkspaceID,
+		Persistence: f.attemptStore, Sittings: f.sittingStore, Managers: f.sittingService,
+		Auditor: f.access.Auditor, Content: f.content, DesktopBuilds: builds, Now: time.Now,
+	})
+	require.NoError(t, err)
+
+	hints, err := realtime.NewThrottledPublisher(f.publisher, effects.EvidenceHintWindow, nil, nil)
+	require.NoError(t, err)
+	integrityEffects := effects.Integrity{Publisher: f.publisher, Bindings: f.publisher, Hints: hints}
+	f.participationService, err = participation.New(participation.Dependencies{
+		Attempts: f.attemptStore, Supervision: f.attemptStore, AttemptViews: f.attemptStore, Sittings: f.sittingStore, SittingAccess: f.sittingService,
+		Auditor: f.access.Auditor, Publisher: f.publisher, Security: f.publisher, Bindings: f.publisher,
+		DesktopBuilds: builds, EvidenceHints: hints, Environments: f.environmentStore, Now: time.Now,
+		EnterLiveControl: f.service.EnterLiveControl, CandidatePresentation: f.service.GetCandidateCorrectionPresentation,
+		NewAttempt: model.NewExamAttemptID, NewWorkspace: model.NewExamAttemptWorkspaceID,
 		NewParticipation: model.NewAttemptParticipationID, NewConnection: model.NewAttemptConnectionID,
 		NewEvidence: model.NewIntegrityEvidenceID, NewFlag: model.NewIntegrityFlagID, NewSuspension: model.NewAttemptSuspensionID,
+	})
+	require.NoError(t, err)
+	f.deliveryService = delivery.New(delivery.Dependencies{
+		Native: f.deliveryStore, Browser: f.deliveryStore, Budget: f.deliveryStore,
+		Auditor: f.access.Auditor, Publisher: f.publisher, Effects: integrityEffects, DesktopBuilds: builds,
+		Now: time.Now, EnterControl: f.service.EnterDeliveryControl,
+	})
+	f.integrityService = integrity.New(integrity.Dependencies{
+		Effects: integrityEffects, AttemptViews: f.attemptStore, Participation: f.attemptStore, ScreenClips: f.attemptStore, Sittings: f.sittingStore,
+		FocusLoss: unusedAttemptStores{}, SecurityPreflight: unusedAttemptStores{},
+		BrowserDelivery: f.deliveryStore, DeliveryBudget: f.deliveryStore,
+		Managers:     integrity.SittingManagerAuthorizer{Sittings: f.sittingService, Submissions: f.submissionStore},
+		ManagerAudit: f.access.Auditor, Auditor: f.access.Auditor.MutationAudit(),
+		Content: f.content, Publisher: f.publisher, Now: time.Now,
+		NewEvidence: model.NewIntegrityEvidenceID, NewFlag: model.NewIntegrityFlagID, NewSuspension: model.NewAttemptSuspensionID,
 		NewFocusLossSignal: model.NewFocusLossSignalID, NewDiscrepancy: model.NewIntegrityDiscrepancyID,
-		NewWorkspaceEntry: model.NewAttemptWorkspaceEntryID, NewWorkspaceObject: model.NewAttemptWorkspaceObjectID,
-		NewWorkspaceVersion: model.NewWorkspaceContentVersion, NewSubmission: model.NewSubmissionID,
+		EnterLiveControl: f.service.EnterLiveControl, EnterDeliveryControl: f.service.EnterDeliveryControl,
+		ResolveDesktopBuild: func(ctx context.Context, principal model.Principal) (model.DesktopBuildTuple, int64, error) {
+			resolved, resolveErr := builds.ResolveAttemptDesktopBuild(ctx, principal)
+			return resolved.Build, resolved.CompatibilityPolicyRevision, resolveErr
+		},
+		CandidateCapabilities: func(ctx context.Context, inv invocation.Invocation, proof participation.CandidateAccess) (store.CandidateRuntimeCapabilities, error) {
+			presentation, presentationErr := f.service.GetCandidateExamPresentation(ctx, inv, proof)
+			return presentation.RuntimeCapabilities, presentationErr
+		},
+		BrowserDeliveryFailure: f.deliveryService.BrowserDeliveryFailure,
+	})
+	f.submissionService, err = submission.New(submission.Dependencies{
+		Persistence: f.submissionStore, Attempts: f.attemptStore, Sittings: f.sittingStore,
+		Managers: f.sittingService, Auditor: f.access.Auditor, Publisher: f.publisher, Bindings: f.publisher, Content: f.content,
+		Mail: submission.ReceiptMail{Composer: administrationComposer(t, &identityMailSender{}), Users: f.users,
+			Sittings: f.sittingStore, Revisions: sittingMailRevisions{}},
+		NewSubmission:  model.NewSubmissionID,
 		NewReceiptCode: func() model.SubmissionReceiptCode { return attemptReceiptCode },
 		NewDomainEvent: model.NewDomainEventID, NewJob: model.NewJobID,
 	})
 	require.NoError(t, err)
+	f.workspaceService, err = workspace.New(workspace.Dependencies{
+		Persistence: f.workspaceStore, Starter: f.attemptStore, Auditor: f.access.Auditor,
+		Publisher: f.publisher, Content: f.content, Now: time.Now,
+		NewEntry: model.NewAttemptWorkspaceEntryID, NewObject: model.NewAttemptWorkspaceObjectID, NewVersion: model.NewWorkspaceContentVersion,
+	})
+	require.NoError(t, err)
 	return f
+}
+
+func (f *attemptFixture) resource() route.Resource {
+	return examAttemptResource(f.service, f.participationService, f.integrityService, f.submissionService, f.workspaceService, f.people)
 }
 
 // attemptCandidatePrincipal is a Desktop Session with a registered key: the
@@ -178,8 +237,8 @@ func (f *attemptFixture) managerRequest(t *testing.T, method, path string, body 
 // candidateAccess is the selector the candidate's requests prove at the
 // Store: their Session and Desktop key, the Connection, and only the hash of
 // the continuity credential.
-func (f *attemptFixture) candidateAccess() store.CandidateAttemptAccess {
-	return store.CandidateAttemptAccess{AttemptID: f.attempt.ID, CandidateUserID: f.candidate.UserID,
+func (f *attemptFixture) candidateAccess() store.CandidateAttemptProof {
+	return store.CandidateAttemptProof{AttemptID: f.attempt.ID, CandidateUserID: f.candidate.UserID,
 		SessionID: f.candidate.SessionID, DesktopRegistrationID: f.candidate.DesktopRegistrationID,
 		DPoPKeyThumbprint: f.candidate.DPoPKeyThumbprint, ConnectionID: f.connection.ID,
 		ContinuityCredentialHash: model.HashToken(f.credential)}
@@ -213,7 +272,7 @@ func (f *attemptFixture) candidatePath(suffix string) string {
 
 // admits reports whether access is the candidate's live Attempt access, as
 // the Store proves it.
-func (f *attemptFixture) admits(access store.CandidateAttemptAccess) error {
+func (f *attemptFixture) admits(access store.CandidateAttemptProof) error {
 	if access != f.candidateAccess() {
 		return store.NewErrNotFound("exam_attempt", access.AttemptID.String())
 	}
@@ -235,7 +294,10 @@ func (f *attemptFixture) managerSnapshot() store.ExamAttemptManagerSnapshot {
 
 // attemptLedger is the Exam Attempt Store of the one seeded Attempt.
 type attemptLedger struct {
-	store.ExamAttemptStore
+	store.ExamAttemptParticipationStore
+	store.ExamAttemptSupervisionStore
+	store.ExamAttemptScreenClipStore
+	store.ExamAttemptViewStore
 	f *attemptFixture
 
 	presentation     *store.CandidateExamPresentation
@@ -250,7 +312,7 @@ type attemptLedger struct {
 	activity      []store.CandidateExamActivityItem
 	activityLists []store.CandidateExamActivityListOptions
 
-	accesses         []store.CandidateAttemptAccess
+	accesses         []store.CandidateAttemptProof
 	gets             []attemptRead
 	lists            []store.ExamAttemptManagerListOptions
 	acknowledgements []*store.ExamAttemptCorrectionAcknowledgement
@@ -288,12 +350,12 @@ func (s *attemptLedger) lastCommand(t *testing.T) *store.CommandIdempotency {
 	return s.commands[len(s.commands)-1]
 }
 
-func (s *attemptLedger) prove(access store.CandidateAttemptAccess) error {
+func (s *attemptLedger) prove(access store.CandidateAttemptProof) error {
 	s.accesses = append(s.accesses, access)
 	return s.f.admits(access)
 }
 
-func (s *attemptLedger) GetCandidatePresentation(_ context.Context, access store.CandidateAttemptAccess) (*store.CandidateExamPresentation, error) {
+func (s *attemptLedger) GetCandidatePresentation(_ context.Context, access store.CandidateAttemptProof) (*store.CandidateExamPresentation, error) {
 	if err := s.prove(access); err != nil {
 		return nil, err
 	}
@@ -301,7 +363,7 @@ func (s *attemptLedger) GetCandidatePresentation(_ context.Context, access store
 	return &presentation, nil
 }
 
-func (s *attemptLedger) ResolveCandidateAccess(_ context.Context, access store.CandidateAttemptAccess) (*store.CandidateAttemptAccessTarget, error) {
+func (s *attemptLedger) ResolveCandidateAccess(_ context.Context, access store.CandidateAttemptProof) (*store.CandidateAttemptAccessTarget, error) {
 	if err := s.prove(access); err != nil {
 		return nil, err
 	}
@@ -309,7 +371,7 @@ func (s *attemptLedger) ResolveCandidateAccess(_ context.Context, access store.C
 		CandidateUserID: s.f.candidate.UserID, ParticipationID: s.f.participation.ID, Generation: s.f.participation.Generation}, nil
 }
 
-func (s *attemptLedger) ResolveCandidateResource(_ context.Context, access store.CandidateAttemptAccess, id model.ExamResourceID) (*store.CandidateResourceContent, error) {
+func (s *attemptLedger) ResolveCandidateResource(_ context.Context, access store.CandidateAttemptProof, id model.ExamResourceID) (*store.CandidateResourceContent, error) {
 	if err := s.prove(access); err != nil {
 		return nil, err
 	}
@@ -456,7 +518,7 @@ func (s *attemptLedger) deliverClip(state model.ScreenClipState, upload *model.S
 	return s.clip.ID
 }
 
-func (s *attemptLedger) candidateClip(access store.CandidateAttemptAccess, id model.ScreenClipID) (*store.ExamAttemptScreenClipView, error) {
+func (s *attemptLedger) candidateClip(access store.CandidateAttemptProof, id model.ScreenClipID) (*store.ExamAttemptScreenClipView, error) {
 	if err := s.prove(access); err != nil {
 		return nil, err
 	}
@@ -477,7 +539,7 @@ func (s *attemptLedger) BeginScreenClipUpload(_ context.Context, input *store.Ex
 	return &value, nil
 }
 
-func (s *attemptLedger) GetScreenClipUpload(_ context.Context, access store.CandidateAttemptAccess, id model.ScreenClipID) (*store.ExamAttemptScreenClipUploadStatus, error) {
+func (s *attemptLedger) GetScreenClipUpload(_ context.Context, access store.CandidateAttemptProof, id model.ScreenClipID) (*store.ExamAttemptScreenClipUploadStatus, error) {
 	clip, err := s.candidateClip(access, id)
 	if err != nil {
 		return nil, err
@@ -573,7 +635,7 @@ func (s *attemptWorkspaceLedger) lastBatch(t *testing.T) *store.ExamAttemptWorks
 }
 
 func (s *attemptWorkspaceLedger) readable(access store.ExamAttemptWorkspaceReadAccess) error {
-	candidate, ok := access.(store.CandidateAttemptAccess)
+	candidate, ok := access.(store.CandidateAttemptProof)
 	if !ok {
 		return errors.New("the Workspace was read without the candidate's access")
 	}
@@ -616,6 +678,20 @@ func (s *attemptWorkspaceLedger) ResolveFile(_ context.Context, access store.Exa
 		}
 	}
 	return nil, store.NewErrNotFound("attempt_workspace_entry", id.String())
+}
+
+func (s *attemptWorkspaceLedger) ResolveWorkspacePath(
+	_ context.Context, access store.ExamAttemptWorkspaceReadAccess, path string,
+) (*store.CandidateAttemptWorkspaceItem, bool, error) {
+	if err := s.readable(access); err != nil {
+		return nil, false, err
+	}
+	for _, item := range s.items {
+		if item.Path == path {
+			return &item, true, nil
+		}
+	}
+	return nil, false, nil
 }
 
 func (s *attemptWorkspaceLedger) ListJournal(_ context.Context, options store.CandidateWorkspaceJournalOptions) (*store.CandidateWorkspaceJournalPage, error) {
@@ -934,7 +1010,7 @@ func (s *attemptDeliveryLedger) requests() int {
 
 // sameCandidate reports whether access is the candidate's, with or without
 // the live Connection and credential a historical read leaves out.
-func (s *attemptDeliveryLedger) sameCandidate(access store.CandidateAttemptAccess) error {
+func (s *attemptDeliveryLedger) sameCandidate(access store.CandidateAttemptProof) error {
 	live := s.f.candidateAccess()
 	if access.ConnectionID == "" && access.ContinuityCredentialHash == "" {
 		live.ConnectionID, live.ContinuityCredentialHash = "", ""
@@ -1004,7 +1080,7 @@ func (s *attemptDeliveryLedger) DeliveryBudget(_ context.Context, access store.D
 	return testHTTPDeliveryBudget(access.ParticipationID), nil
 }
 
-func (s *attemptDeliveryLedger) ResolveLiveDeliveryTarget(_ context.Context, access store.CandidateAttemptAccess) (*store.DeliveryOwnerTarget, error) {
+func (s *attemptDeliveryLedger) ResolveLiveDeliveryTarget(_ context.Context, access store.CandidateAttemptProof) (*store.DeliveryOwnerTarget, error) {
 	if err := s.f.admits(access); err != nil {
 		return nil, err
 	}
@@ -1117,8 +1193,8 @@ func (c *attemptContent) OpenScreenClipChunk(_ context.Context, _ model.ScreenCl
 // fixture's build.
 type attemptDesktopBuilds struct{ f *attemptFixture }
 
-func (d attemptDesktopBuilds) ResolveAttemptDesktopBuild(context.Context, model.Principal) (attempt.DesktopBuildResolution, error) {
-	return attempt.DesktopBuildResolution{Build: d.f.build, CompatibilityPolicyRevision: 1}, nil
+func (d attemptDesktopBuilds) ResolveAttemptDesktopBuild(context.Context, model.Principal) (participation.DesktopBuildResolution, error) {
+	return participation.DesktopBuildResolution{Build: d.f.build, CompatibilityPolicyRevision: 1}, nil
 }
 
 // AssessDesktopBuilds admits the fixture's build and nothing else.
@@ -1130,7 +1206,7 @@ func (d attemptDesktopBuilds) AssessDesktopBuilds(_ context.Context, builds []mo
 	return admitted, nil
 }
 
-func (d attemptDesktopBuilds) ResolveNativeDeliveryBuild(context.Context, attempt.NativeDeliveryBuildIdentity) (model.DesktopBuildTuple, error) {
+func (d attemptDesktopBuilds) ResolveNativeDeliveryBuild(context.Context, delivery.NativeDeliveryBuildIdentity) (model.DesktopBuildTuple, error) {
 	return d.f.build, nil
 }
 
@@ -1156,6 +1232,6 @@ func candidateTestRuntimeCapabilities(t *testing.T, at time.Time, record *model.
 		Departure: store.CandidateDepartureCapability{Allowed: false, Reason: "attempt_in_progress"}}
 }
 
-func (s *attemptLedger) ListCandidateStarterWorkspace(_ context.Context, access store.CandidateAttemptAccess, _ int) ([]store.CandidateStarterWorkspaceFile, error) {
+func (s *attemptLedger) ListCandidateStarterWorkspace(_ context.Context, access store.CandidateAttemptProof, _ int) ([]store.CandidateStarterWorkspaceFile, error) {
 	return []store.CandidateStarterWorkspaceFile{}, s.prove(access)
 }

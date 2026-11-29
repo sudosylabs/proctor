@@ -142,20 +142,18 @@ func suspendForNativeRule(
 		ctx,
 		&row,
 		`SELECT `+focusLossAccessColumns+`
-		FROM exam_attempts a
-		JOIN exam_sittings s ON s.id = a.exam_sitting_id
-			AND s.exam_id = a.exam_id
+		`+attemptSittingFrom+`
 		JOIN exam_revisions r ON r.id = a.admission_revision_id
 			AND r.sealed = true
 		JOIN exam_attempt_participations p ON p.id = ?
 			AND p.exam_attempt_id = a.id
-		JOIN exam_attempt_connections co ON co.participation_id = p.id
-			AND co.exam_attempt_id = a.id
-			AND co.state = 'open'
-		JOIN sessions se ON se.id = co.session_id
+		JOIN exam_attempt_connections c ON c.participation_id = p.id
+			AND c.exam_attempt_id = a.id
+			AND c.state = 'open'
+		JOIN sessions se ON se.id = c.session_id
 		JOIN users u ON u.id = se.user_id
 		WHERE a.id = ?
-		FOR UPDATE OF a, p, co
+		FOR UPDATE OF a, p, c
 		FOR SHARE OF s, r, se, u`,
 		security.ParticipationID.String(),
 		security.Policy.Scope.AttemptID.String(),

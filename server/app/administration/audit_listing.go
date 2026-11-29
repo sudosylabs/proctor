@@ -238,11 +238,7 @@ func (s *Service) auditNames(
 // export freezes.
 func auditListFilters(query ListAuditEventsQuery) (store.AuditListOptions, error) {
 	if (query.ActorID != "" && !query.ActorID.IsValid()) ||
-		(query.SubjectUserID != "" && !query.SubjectUserID.IsValid()) ||
-		(query.Resource != nil && query.Resource.Validate() != nil) ||
-		(!query.Since.IsZero() && !query.Until.IsZero() && !query.Since.Before(query.Until)) ||
-		(query.Kind != "" && !query.Kind.IsValid()) ||
-		!validAuditListStatus(query.Status) {
+		(query.Resource != nil && query.Resource.Validate() != nil) {
 		return store.AuditListOptions{}, apperror.New("audit.query.invalid")
 	}
 	actions, err := auditListActions(query.Actions)
@@ -263,15 +259,10 @@ func auditListFilters(query ListAuditEventsQuery) (store.AuditListOptions, error
 		resource := *query.Resource
 		options.Resource = &resource
 	}
-	return options, nil
-}
-
-func validAuditListStatus(status model.AuditStatus) bool {
-	switch status {
-	case "", model.AuditStatusAttempt, model.AuditStatusSuccess, model.AuditStatusFail:
-		return true
+	if err := options.Validate(); err != nil {
+		return store.AuditListOptions{}, apperror.New("audit.query.invalid")
 	}
-	return false
+	return options, nil
 }
 
 // auditListActions refuses more than store.MaximumAuditListActions or an

@@ -72,15 +72,12 @@ func (s *Service) SaveExamIntegrityDecision(
 	}
 
 	decisionID := s.newDecisionID()
-	if _, decisionErr := model.NewIntegrityReviewDecision(
-		decisionID,
-		reviewID,
-		command.FlagID,
-		command.Outcome,
-		principal.UserID,
-		command.PrivateRationale,
-		s.now(),
-	); decisionErr != nil {
+	input := store.ExamIntegrityReviewDecisionMutation{
+		SubmissionID: command.SubmissionID, ReviewID: reviewID, DecisionID: decisionID, FlagID: command.FlagID,
+		ActorUserID: principal.UserID, Outcome: command.Outcome, PrivateRationale: command.PrivateRationale,
+		ExpectedRevision: command.ExpectedDecisionRevision, ExpectedReviewRevision: command.ExpectedReviewRevision, ChangedAt: model.TimeUTC(s.now()),
+	}
+	if decisionErr := input.Validate(); decisionErr != nil {
 		return Result{}, apperror.Invalid("exam.integrity_review.invalid", "decision").Wrap(decisionErr)
 	}
 
@@ -109,21 +106,9 @@ func (s *Service) SaveExamIntegrityDecision(
 		return Result{}, err
 	}
 
-	stored, err := s.reviews.SaveDecision(ctx, &store.ExamIntegrityReviewDecisionMutation{
-		SubmissionID:           command.SubmissionID,
-		ReviewID:               reviewID,
-		DecisionID:             decisionID,
-		FlagID:                 command.FlagID,
-		ActorUserID:            principal.UserID,
-		ManagerOverride:        override,
-		ExpectedReviewRevision: command.ExpectedReviewRevision,
-		ExpectedRevision:       command.ExpectedDecisionRevision,
-		Outcome:                command.Outcome,
-		PrivateRationale:       command.PrivateRationale,
-		ChangedAt:              at,
-		AuditEventID:           auditID,
-		AuditAt:                at,
-	}, commandIdempotency)
+	input.ManagerOverride, input.ChangedAt = override, at
+	input.AuditEventID, input.AuditAt = auditID, at
+	stored, err := s.reviews.SaveDecision(ctx, &input, commandIdempotency)
 	if err != nil {
 		return Result{}, s.failAudit(ctx, auditID, err)
 	}
@@ -170,11 +155,12 @@ func (s *Service) UpdateExamIntegrityReview(
 		reviewID = s.newReviewID()
 	}
 
-	probe, err := model.NewSubmissionReview(reviewID, command.SubmissionID, principal.UserID, s.now())
-	if err != nil {
-		return Result{}, apperror.Invalid("exam.integrity_review.invalid", "draft").Wrap(err)
+	input := store.ExamIntegrityReviewDraftMutation{
+		SubmissionID: command.SubmissionID, ReviewID: reviewID, ActorUserID: principal.UserID,
+		ExpectedRevision: command.ExpectedReviewRevision, ManagerNotes: command.ManagerNotes,
+		StudentRemarksMarkdown: command.StudentRemarksMarkdown, ChangedAt: model.TimeUTC(s.now()),
 	}
-	if err = probe.UpdateDraft(1, command.ManagerNotes, command.StudentRemarksMarkdown, s.now()); err != nil {
+	if err = input.Validate(); err != nil {
 		return Result{}, apperror.Invalid("exam.integrity_review.invalid", "draft").Wrap(err)
 	}
 
@@ -197,18 +183,9 @@ func (s *Service) UpdateExamIntegrityReview(
 		return Result{}, err
 	}
 
-	stored, err := s.reviews.UpdateDraft(ctx, &store.ExamIntegrityReviewDraftMutation{
-		SubmissionID:           command.SubmissionID,
-		ReviewID:               reviewID,
-		ActorUserID:            principal.UserID,
-		ManagerOverride:        override,
-		ExpectedRevision:       command.ExpectedReviewRevision,
-		ManagerNotes:           command.ManagerNotes,
-		StudentRemarksMarkdown: command.StudentRemarksMarkdown,
-		ChangedAt:              at,
-		AuditEventID:           auditID,
-		AuditAt:                at,
-	}, commandIdempotency)
+	input.ManagerOverride, input.ChangedAt = override, at
+	input.AuditEventID, input.AuditAt = auditID, at
+	stored, err := s.reviews.UpdateDraft(ctx, &input, commandIdempotency)
 	if err != nil {
 		return Result{}, s.failAudit(ctx, auditID, err)
 	}

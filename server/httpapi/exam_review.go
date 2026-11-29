@@ -8,15 +8,12 @@
 package httpapi
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"time"
-	"unicode/utf8"
 
 	"github.com/sudosylabs/proctor/server/app/exam/review"
 	"github.com/sudosylabs/proctor/server/app/people"
@@ -90,7 +87,7 @@ type terminalExamIntegrityReviewRequest struct {
 func (b *saveExamIntegrityDecisionRequest) UnmarshalJSON(encoded []byte) error {
 	type wire saveExamIntegrityDecisionRequest
 	var decoded wire
-	if err := decodeDuplicateFreeExamIntegrityReviewObject(encoded, &decoded); err != nil {
+	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
 		return err
 	}
 	*b = saveExamIntegrityDecisionRequest(decoded)
@@ -100,7 +97,7 @@ func (b *saveExamIntegrityDecisionRequest) UnmarshalJSON(encoded []byte) error {
 func (b *updateExamIntegrityReviewRequest) UnmarshalJSON(encoded []byte) error {
 	type wire updateExamIntegrityReviewRequest
 	var decoded wire
-	if err := decodeDuplicateFreeExamIntegrityReviewObject(encoded, &decoded); err != nil {
+	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
 		return err
 	}
 	*b = updateExamIntegrityReviewRequest(decoded)
@@ -110,56 +107,11 @@ func (b *updateExamIntegrityReviewRequest) UnmarshalJSON(encoded []byte) error {
 func (b *terminalExamIntegrityReviewRequest) UnmarshalJSON(encoded []byte) error {
 	type wire terminalExamIntegrityReviewRequest
 	var decoded wire
-	if err := decodeDuplicateFreeExamIntegrityReviewObject(encoded, &decoded); err != nil {
+	if err := decodeUTF8JSONObject(encoded, &decoded); err != nil {
 		return err
 	}
 	*b = terminalExamIntegrityReviewRequest(decoded)
 	return nil
-}
-
-func decodeDuplicateFreeExamIntegrityReviewObject(encoded []byte, target any) error {
-	if !utf8.Valid(encoded) {
-		return errors.New("Integrity Review request must be valid UTF-8")
-	}
-
-	decoder := json.NewDecoder(bytes.NewReader(encoded))
-	token, err := decoder.Token()
-	if err != nil || token != json.Delim('{') {
-		return errors.New("Integrity Review request must be a JSON object")
-	}
-
-	seen := make(map[string]struct{})
-	for decoder.More() {
-		keyToken, tokenErr := decoder.Token()
-		if tokenErr != nil {
-			return tokenErr
-		}
-
-		key, ok := keyToken.(string)
-		if !ok {
-			return errors.New("Integrity Review request member is invalid")
-		}
-		if _, duplicate := seen[key]; duplicate {
-			return errors.New("Integrity Review request contains a duplicate member")
-		}
-
-		seen[key] = struct{}{}
-		var value json.RawMessage
-		if tokenErr = decoder.Decode(&value); tokenErr != nil {
-			return tokenErr
-		}
-	}
-
-	if _, err = decoder.Token(); err != nil {
-		return err
-	}
-	if _, err = decoder.Token(); err != io.EOF {
-		return errors.New("Integrity Review request contains trailing JSON")
-	}
-
-	strict := json.NewDecoder(bytes.NewReader(encoded))
-	strict.DisallowUnknownFields()
-	return strict.Decode(target)
 }
 
 type examIntegrityReviewDecisionResponse struct {
@@ -356,12 +308,12 @@ func examIntegrityReviewResource(app *review.Service, resolver *people.Resolver)
 	release := "/submissions/{submission_id}/review/release"
 	reopen := "/submissions/{submission_id}/review/reopen"
 	candidateResult := "/exam-attempts/{exam_attempt_id}/result"
-	studentErrors := personalAccessTokenSessionCodes(
+	studentErrors := []string{
 		"request.invalid",
 		"resource.not_found",
 		"exam.integrity_review.invalid",
 		"exam.integrity_review.unavailable",
-	)
+	}
 	listErrors := []string{
 		"authorization.request.invalid",
 		"authorization.unavailable",
@@ -1307,7 +1259,7 @@ func (h examIntegrityReviewHandlers) listNativeConditions(request route.Request)
 		return route.Result{}, err
 	}
 
-	query := store.NativeConditionListOptions{SubmissionID: submissionID, Limit: 50}
+	query := review.ListNativeConditionsQuery{SubmissionID: submissionID, Limit: 50}
 	if err = applyReviewPageQuery(
 		request,
 		"native_condition",

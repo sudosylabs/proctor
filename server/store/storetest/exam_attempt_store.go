@@ -714,9 +714,23 @@ func TestBulkAccessPolicyAttemptFence(t *testing.T, ss store.Store) {
 		Capabilities: store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{"campus": {AutoProvision: true}}, DurableMail: true},
 	}}
 	prepareAccessPolicyAttempt(t, ctx, ss, bootstrap, input)
-	result, err := ss.AccessPolicy().Replace(ctx, input, examCommand(bootstrap.Administrator.ID,
-		"access_policy.replace", "bulk-session-fence", "bulk-session-fence"))
+	command := examCommand(bootstrap.Administrator.ID, "access_policy.replace", "bulk-session-fence", "bulk-session-fence")
+	result, err := ss.AccessPolicy().Replace(ctx, input, command)
 	require.NoError(t, err)
+	require.Equal(t, 2, result.SuspendedAttemptCount)
+	audit, err := ss.Audit().Get(ctx, input.AuditEventID)
+	require.NoError(t, err)
+	require.Contains(t, string(audit.Result), `"suspended_attempt_count": 2`)
+	require.NotContains(t, string(audit.Result), fixture.candidate.ID.String())
+	require.NotContains(t, string(audit.Result), secondFixture.candidate.ID.String())
+	replay := *input
+	prepareAccessPolicyAttempt(t, ctx, ss, bootstrap, &replay)
+	replayed, err := ss.AccessPolicy().Replace(ctx, &replay, command)
+	require.NoError(t, err)
+	require.True(t, replayed.Replayed)
+	require.Equal(t, 2, replayed.SuspendedAttemptCount)
+	require.Empty(t, replayed.SessionRevocations)
+
 	var attempts []model.ExamAttemptID
 	for _, revoked := range result.SessionRevocations {
 		for _, fenced := range revoked.FencedAttempts {

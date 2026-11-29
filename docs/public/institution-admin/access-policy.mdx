@@ -82,8 +82,10 @@ Turning off a sign-in method affects new sign-ins only. Existing Sessions keep
 working unless the same change sets `revoke_existing_sessions`.
 
 When it is set, Proctor replaces the policy and ends the Sessions that signed in
-through the newly disabled methods, all in one step. Sessions that used methods
-you kept are left alone. `revoke_existing_sessions` applies to that one change
+through the newly disabled methods, all in one step. If a candidate is taking
+an exam on a Session that ends, Proctor suspends their attempt. An exam manager
+must re-allow the attempt before the candidate can continue. Sessions that used
+methods you kept are left alone. `revoke_existing_sessions` applies to that one change
 only. It is not a setting that stays in the policy.
 
 ## Require two-step verification for Role holders
@@ -106,7 +108,9 @@ scope, and that includes system administrators.
   with `mfa.required_by_policy`.
 
 If you turn the rule on in the same change as `revoke_existing_sessions`, Proctor
-also ends Role holders' Sessions that haven't proved a second factor.
+also ends Role holders' Sessions that haven't proved a second factor. If it
+ends a Session a candidate is using to take an exam, Proctor suspends their
+attempt. An exam manager must re-allow it before the candidate can continue.
 
 Preflight refuses the rule, with the `mfa_unavailable` blocker, while the
 operator has MFA turned off in the deployment configuration. If the operator

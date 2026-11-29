@@ -87,6 +87,8 @@ type AccessPolicyReplacementResult struct {
 	// RevokedSessionCount is how many sessions the replacement ended. Unlike
 	// SessionRevocations it is retained, so a replay reports it too.
 	RevokedSessionCount int
+	// SuspendedAttemptCount counts Attempts suspended in the same replacement.
+	SuspendedAttemptCount int
 	// SessionDeadlineChanges name the live sessions a shorter session length
 	// pulled in, so cached authentication can be invalidated.
 	SessionDeadlineChanges []AccessPolicySessionDeadlineChange

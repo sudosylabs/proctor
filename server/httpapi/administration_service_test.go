@@ -410,7 +410,8 @@ type administrationAccessPolicyStore struct {
 	snapshot  *store.AccessPolicySnapshot
 	preflight store.AccessPolicyPreflightResult
 	// revoked is how many sessions each replacement reports it ended.
-	revoked int
+	revoked   int
+	suspended int
 
 	preflights   []*store.AccessPolicyPreflight
 	replacements []*store.AccessPolicyReplacement
@@ -454,7 +455,7 @@ func (s *administrationAccessPolicyStore) Replace(_ context.Context, input *stor
 		return &replayed, nil
 	}
 	s.replacements = append(s.replacements, input)
-	result := store.AccessPolicyReplacementResult{Snapshot: s.snapshot, RevokedSessionCount: s.revoked}
+	result := store.AccessPolicyReplacementResult{Snapshot: s.snapshot, RevokedSessionCount: s.revoked, SuspendedAttemptCount: s.suspended}
 	s.outcomes[command.KeyDigest] = administrationReplacementOutcome{fingerprint: command.Fingerprint, result: result}
 	return &result, nil
 }

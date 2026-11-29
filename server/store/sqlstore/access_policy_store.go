@@ -225,11 +225,12 @@ type accessPolicyReplacementOutcome struct {
 // policy replacement. Revocation identifiers and token hashes are post-commit
 // effects, not part of the retained response, so replays never emit them.
 type accessPolicyReplacementDocument struct {
-	Policy              accessPolicyDocument             `json:"policy"`
-	History             []accessPolicyTransitionDocument `json:"history"`
-	Changed             bool                             `json:"changed"`
-	ChangedFields       []string                         `json:"changed_fields"`
-	RevokedSessionCount int                              `json:"revoked_session_count"`
+	Policy                accessPolicyDocument             `json:"policy"`
+	History               []accessPolicyTransitionDocument `json:"history"`
+	Changed               bool                             `json:"changed"`
+	ChangedFields         []string                         `json:"changed_fields"`
+	RevokedSessionCount   int                              `json:"revoked_session_count"`
+	SuspendedAttemptCount int                              `json:"suspended_attempt_count"`
 }
 
 func (accessPolicyReplacementDocument) outcomeDocument() {}
@@ -271,10 +272,11 @@ func encodeAccessPolicyReplacementOutcome(outcome accessPolicyReplacementOutcome
 
 	snapshot := outcome.Result.Snapshot
 	document := accessPolicyReplacementDocument{
-		Policy:              accessPolicyDocument(*snapshot.Policy),
-		Changed:             outcome.Result.Changed,
-		ChangedFields:       outcome.ChangedFields,
-		RevokedSessionCount: outcome.Result.RevokedSessionCount,
+		Policy:                accessPolicyDocument(*snapshot.Policy),
+		Changed:               outcome.Result.Changed,
+		ChangedFields:         outcome.ChangedFields,
+		RevokedSessionCount:   outcome.Result.RevokedSessionCount,
+		SuspendedAttemptCount: outcome.Result.SuspendedAttemptCount,
 	}
 	if snapshot.History != nil {
 		document.History = make([]accessPolicyTransitionDocument, 0, len(snapshot.History))
@@ -391,12 +393,14 @@ func replaceAccessPolicy(
 		return accessPolicyReplacementOutcome{}, err
 	}
 
+	revokedCount, suspendedCount := accessPolicyRevocationCounts(revocations)
 	outcome := accessPolicyReplacementOutcome{Result: &store.AccessPolicyReplacementResult{
 		Snapshot:               &store.AccessPolicySnapshot{Policy: candidate, History: history},
 		Changed:                changed,
 		SessionRevocations:     revocations,
 		SessionDeadlineChanges: deadlineChanges,
-		RevokedSessionCount:    accessPolicyRevokedSessionCount(revocations),
+		RevokedSessionCount:    revokedCount,
+		SuspendedAttemptCount:  suspendedCount,
 	}, ChangedFields: changedFields}
 	if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
 		accessPolicyReplacementAudit(outcome, input, false, ""),
@@ -528,11 +532,12 @@ func decodeAccessPolicyReplacementOutcome(encoded []byte) (accessPolicyReplaceme
 			SessionRevocations:     []store.AccessPolicySessionRevocation{},
 			SessionDeadlineChanges: []store.AccessPolicySessionDeadlineChange{},
 			RevokedSessionCount:    document.RevokedSessionCount,
+			SuspendedAttemptCount:  document.SuspendedAttemptCount,
 		},
 		ChangedFields: document.ChangedFields,
 	}
 	if outcome.Result.Snapshot.Policy.Validate() != nil ||
-		outcome.Result.RevokedSessionCount < 0 ||
+		outcome.Result.RevokedSessionCount < 0 || outcome.Result.SuspendedAttemptCount < 0 ||
 		len(outcome.ChangedFields) > model.AccessPolicyTransitionFieldMaxCount {
 		return accessPolicyReplacementOutcome{}, invalidPersistedState("command_outcome", "outcome", errors.New("invalid access policy outcome"))
 	}
@@ -563,6 +568,7 @@ func accessPolicyReplacementAudit(
 		"changed_fields":           append([]string(nil), outcome.ChangedFields...),
 		"revoke_existing_sessions": input.Preflight.RevokeExistingSessions,
 		"revoked_session_count":    outcome.Result.RevokedSessionCount,
+		"suspended_attempt_count":  outcome.Result.SuspendedAttemptCount,
 	}
 	if replayed {
 		data["idempotency_replayed"] = true
@@ -976,12 +982,12 @@ func nullableMinutes(minutes int) sql.NullInt64 {
 	return sql.NullInt64{Int64: int64(minutes), Valid: minutes > 0}
 }
 
-func accessPolicyRevokedSessionCount(revocations []store.AccessPolicySessionRevocation) int {
-	total := 0
+func accessPolicyRevocationCounts(revocations []store.AccessPolicySessionRevocation) (sessions, attempts int) {
 	for _, revocation := range revocations {
-		total += len(revocation.SessionIDs)
+		sessions += len(revocation.SessionIDs)
+		attempts += len(revocation.FencedAttempts)
 	}
-	return total
+	return sessions, attempts
 }
 
 func getAccessPolicy(ctx context.Context, executor sqlxExecutor, lock string) (*model.AccessPolicy, error) {

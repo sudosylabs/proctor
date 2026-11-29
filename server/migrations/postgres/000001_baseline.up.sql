@@ -1543,30 +1543,6 @@ CREATE TABLE exam_sittings (
     )
 );
 
--- Pausing, resuming and entering Closing record their domain event in the
--- transaction that changes the state, whichever path changes it.
-CREATE FUNCTION record_exam_sitting_state_event() RETURNS trigger
-LANGUAGE plpgsql AS $$
-DECLARE
-    sitting_data jsonb := jsonb_build_object('sitting_id', NEW.id, 'exam_id', NEW.exam_id);
-BEGIN
-    IF NEW.state = OLD.state THEN
-        RETURN NEW;
-    END IF;
-    IF NEW.state = 'paused' THEN
-        PERFORM enqueue_domain_event('exam.sitting.paused', sitting_data, NEW.paused_at);
-    ELSIF OLD.state = 'paused' AND NEW.state = 'open' THEN
-        PERFORM enqueue_domain_event('exam.sitting.resumed', sitting_data, NEW.updated_at);
-    ELSIF NEW.state = 'closing' THEN
-        PERFORM enqueue_domain_event('exam.sitting.closing', sitting_data, NEW.closing_at);
-    END IF;
-    RETURN NEW;
-END;
-$$;
-CREATE TRIGGER exam_sittings_state_events
-    AFTER UPDATE OF state ON exam_sittings FOR EACH ROW
-    EXECUTE FUNCTION record_exam_sitting_state_event();
-
 CREATE INDEX exam_sittings_exam_schedule_idx
     ON exam_sittings (exam_id, scheduled_start_at DESC, id DESC);
 CREATE INDEX exam_sittings_exam_class_schedule_idx

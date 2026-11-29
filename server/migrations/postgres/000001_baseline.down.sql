@@ -190,7 +190,6 @@ DROP TABLE IF EXISTS roles;
 DROP TABLE IF EXISTS class_members;
 DROP TABLE IF EXISTS exam_correction_resource_stages;
 DROP TABLE IF EXISTS exam_sittings;
-DROP FUNCTION IF EXISTS record_exam_sitting_state_event();
 ALTER TABLE IF EXISTS exams DROP CONSTRAINT IF EXISTS exams_owner_manager_fkey;
 ALTER TABLE IF EXISTS exams DROP CONSTRAINT IF EXISTS exams_default_revision_fkey;
 ALTER TABLE IF EXISTS exam_drafts DROP CONSTRAINT IF EXISTS exam_drafts_base_revision_fkey;

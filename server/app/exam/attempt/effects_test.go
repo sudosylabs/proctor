@@ -9,7 +9,6 @@ package attempt
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -200,18 +199,6 @@ func sealedSubmission(stored store.ExamSubmissionSealResult, provenance model.Ex
 	}
 }
 
-// requireEventDataOmits fails when any published event's payload contains a
-// forbidden word.
-func requireEventDataOmits(t *testing.T, calls []realtimetest.Call, forbidden ...string) {
-	t.Helper()
-	for _, call := range calls {
-		encoded := strings.ToLower(string(call.Event.Data))
-		for _, word := range forbidden {
-			require.NotContains(t, encoded, word, "%s event contains %q: %s", call.Event.Name, word, call.Event.Data)
-		}
-	}
-}
-
 func TestConnectionOpenedEffectRevokesSupersededSessionsBeforeAnnouncingTheConnection(t *testing.T) {
 	t.Parallel()
 	publisher := &realtimetest.Publisher{}
@@ -262,7 +249,7 @@ func TestParticipationExpiryEffectPublishesCloseManagerSuspensionAndCandidateSus
 	require.Equal(t, "manager.sitting_board.changed", calls[4].Event.Name)
 	require.Equal(t, "current_user.context.changed", calls[5].Event.Name)
 	require.Equal(t, realtimetest.Unbind, calls[6].Method)
-	requireEventDataOmits(t, calls, "continuity_credential", "credential_hash", "private_reason")
+	realtimetest.RequireEventDataOmits(t, calls, "continuity_credential", "credential_hash", "private_reason")
 	require.Contains(t, string(calls[2].Event.Data), `"reason_code":"secure_connectivity_lost"`)
 }
 
@@ -320,7 +307,7 @@ func TestFocusLossWarningEffectPublishesBoundedManagerFlagAndNeutralCandidateWar
 	require.Equal(t, "exam_attempt_focus_warning", calls[1].Event.Name)
 	require.Equal(t, result.CandidateUserID, calls[1].Event.UserID)
 	require.Equal(t, "manager.sitting_board.changed", calls[2].Event.Name)
-	requireEventDataOmits(t, calls, "duration", "source", "sequence", "credential", "session", "threshold")
+	realtimetest.RequireEventDataOmits(t, calls, "duration", "source", "sequence", "credential", "session", "threshold")
 }
 
 func TestFocusLossSuspensionEffectPublishesCloseFlagAndSeparatedSuspensions(t *testing.T) {
@@ -367,7 +354,7 @@ func TestFocusLossSuspensionEffectPublishesCloseFlagAndSeparatedSuspensions(t *t
 	require.Equal(t, "manager.sitting_board.changed", calls[4].Event.Name)
 	require.Equal(t, "candidate.exam_activity.changed", calls[5].Event.Name)
 	require.Contains(t, string(calls[3].Event.Data), `"reason_code":"focus_policy_review_required"`)
-	requireEventDataOmits(t, calls, "duration", "source", "sequence", "credential", "session", "threshold", "private")
+	realtimetest.RequireEventDataOmits(t, calls, "duration", "source", "sequence", "credential", "session", "threshold", "private")
 }
 
 func TestParticipationExpiryEffectOmitsDuplicateCloseAfterTransportTeardown(t *testing.T) {

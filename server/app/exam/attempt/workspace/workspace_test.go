@@ -19,6 +19,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
+	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -133,7 +134,7 @@ func TestWorkspaceBatchRevalidatesMutationAccessAuditsAndPublishesSafeChange(t *
 	require.Len(t, result.Changes, 1)
 	require.Equal(t, int64(9), result.Changes[0].Cursor)
 	require.Equal(t, workspaceChangedCalls(t, result), f.publisher.Calls())
-	requireEventDataOmits(t, f.publisher.Calls(), "src", f.workspace.proposedEntryID.String())
+	realtimetest.RequireEventDataOmits(t, f.publisher.Calls(), "src", f.workspace.proposedEntryID.String())
 
 	require.Equal(t, store.ExamAttemptWorkspaceBatchOperation, f.audit().operation)
 	require.Equal(t, model.ActionExamSittingParticipate, f.audit().action)
@@ -405,7 +406,7 @@ func TestWorkspaceBatchStreamsEveryFileInOrderThroughOneReservation(t *testing.T
 	require.Len(t, calls, 1)
 	require.Contains(t, string(calls[0].Event.Data), `"first_workspace_cursor":21`)
 	require.Contains(t, string(calls[0].Event.Data), `"workspace_cursor":25`)
-	requireEventDataOmits(t, calls, "src", "notes", "docs", checksum)
+	realtimetest.RequireEventDataOmits(t, calls, "src", "notes", "docs", checksum)
 	require.EqualValues(t, 5, f.audit().values["mutation_count"])
 }
 

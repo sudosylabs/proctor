@@ -198,15 +198,3 @@ func workspaceChangedCalls(t *testing.T, result BatchResult) []realtimetest.Call
 			first.Cursor, last.Cursor, last.ChangedAt)),
 	}
 }
-
-// requireEventDataOmits fails when any published event's payload contains a
-// forbidden word.
-func requireEventDataOmits(t *testing.T, calls []realtimetest.Call, forbidden ...string) {
-	t.Helper()
-	for _, call := range calls {
-		encoded := strings.ToLower(string(call.Event.Data))
-		for _, word := range forbidden {
-			require.NotContains(t, encoded, word, "%s event contains %q: %s", call.Event.Name, word, call.Event.Data)
-		}
-	}
-}

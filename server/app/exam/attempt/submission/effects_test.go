@@ -22,18 +22,6 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// requireEventDataOmits fails when any published event's payload contains a
-// forbidden word.
-func requireEventDataOmits(t *testing.T, calls []realtimetest.Call, forbidden ...string) {
-	t.Helper()
-	for _, call := range calls {
-		encoded := strings.ToLower(string(call.Event.Data))
-		for _, word := range forbidden {
-			require.NotContains(t, encoded, word, "%s event contains %q: %s", call.Event.Name, word, call.Event.Data)
-		}
-	}
-}
-
 // submittedCalls are the calls of a sealed Submission: the manager fact, the
 // candidate fact, the sitting's submission list refresh, any connection the
 // automatic seal closed, the operational invalidations, and unbinding.
@@ -123,7 +111,7 @@ func TestSubmissionEffectPublishesSafeManagerAndCandidateFactsThenUnbindsExactCo
 	require.Equal(t, realtimetest.Call{
 		Method: realtimetest.Unbind, BindingKey: effects.ConnectionBindingKey, BindingID: result.ConnectionID.String(),
 	}, calls[6])
-	requireEventDataOmits(t, calls, "path", "content", "source", "evidence", "sequence", "credential", "session", "private")
+	realtimetest.RequireEventDataOmits(t, calls, "path", "content", "source", "evidence", "sequence", "credential", "session", "private")
 }
 
 func TestAutomaticSubmissionEffectPublishesSittingClosedFactsAndUnbindsExactConnection(t *testing.T) {
@@ -159,5 +147,5 @@ func TestAutomaticSubmissionEffectPublishesSittingClosedFactsAndUnbindsExactConn
 		Method: realtimetest.Unbind, BindingKey: effects.ConnectionBindingKey, BindingID: result.ConnectionID.String(),
 	}, calls[7])
 	require.Contains(t, string(calls[3].Event.Data), `"close_reason":"sitting_closed"`)
-	requireEventDataOmits(t, calls, "path", "content", "source", "evidence", "sequence", "credential", "session", "private")
+	realtimetest.RequireEventDataOmits(t, calls, "path", "content", "source", "evidence", "sequence", "credential", "session", "private")
 }

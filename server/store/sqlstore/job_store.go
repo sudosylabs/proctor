@@ -155,7 +155,10 @@ func (s SQLJobStore) Enqueue(ctx context.Context, input *store.JobEnqueue) (*mod
 	if input.Job.DedupePolicy == model.JobDedupeActive {
 		query += ` AND status IN ('queued', 'running', 'cancel_requested')`
 	}
-	row, readErr := getOne[jobRow](ctx, s.GetMaster(), "job", input.Job.DedupeKey, query, string(input.Job.Type), input.Job.DedupeKey, string(input.Job.DedupePolicy))
+	row, readErr := getOne[jobRow](
+		ctx, s.GetMaster(), "job", input.Job.DedupeKey,
+		query, string(input.Job.Type), input.Job.DedupeKey, string(input.Job.DedupePolicy),
+	)
 	if readErr != nil {
 		return nil, false, readErr
 	}

@@ -48,7 +48,10 @@ func (s *SQLDomainEventStore) Get(ctx context.Context, id model.DomainEventID) (
 	if !id.IsValid() {
 		return nil, store.NewErrInvalidInput("domain_event", "id", nil)
 	}
-	row, readErr := getOne[domainEventRow](ctx, s.GetMaster(), "domain_event", id.String(), `SELECT id,topic,data,occurred_at FROM domain_events WHERE id=?`, id.String())
+	row, readErr := getOne[domainEventRow](
+		ctx, s.GetMaster(), "domain_event", id.String(),
+		`SELECT id,topic,data,occurred_at FROM domain_events WHERE id=?`, id.String(),
+	)
 	if readErr != nil {
 		return nil, readErr
 	}

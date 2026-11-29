@@ -6559,13 +6559,18 @@ CREATE INDEX assistant_calls_turn_id_idx ON exam_attempt_assistant_calls(turn_id
 CREATE INDEX assistant_calls_tool_phase_idx ON exam_attempt_assistant_calls(exam_attempt_id,tool,phase,sequence);
 
 CREATE TABLE exam_attempt_assistant_proposals (
- exam_attempt_id varchar(26) NOT NULL,
- call_id varchar(26) NOT NULL CHECK (call_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+ exam_attempt_id varchar(26) NOT NULL REFERENCES exam_attempts(id)
+ CONSTRAINT exam_attempt_assistant_proposals_exam__7730b96a_canonical_check CHECK (exam_attempt_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+ call_id varchar(26) NOT NULL
+ CONSTRAINT exam_attempt_assistant_proposals_call_id_canonical_check CHECK (call_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
  sequence bigint NOT NULL,
- conversation_id varchar(26) NOT NULL CHECK (conversation_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+ conversation_id varchar(26) NOT NULL
+ CONSTRAINT exam_attempt_assistant_proposals_conve_c9909ee9_canonical_check CHECK (conversation_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
  duration_milliseconds bigint NOT NULL CHECK (duration_milliseconds BETWEEN 0 AND 86400000),
  path text NOT NULL CHECK (octet_length(path) BETWEEN 1 AND 1024),
- base_content_version varchar(26) NOT NULL CHECK (base_content_version = '' OR base_content_version ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+ base_content_version varchar(26) NOT NULL
+ CONSTRAINT exam_attempt_assistant_proposals_base__db24d87b_canonical_check
+ CHECK (base_content_version = '' OR base_content_version ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
  sha256 varchar(64) NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
  size_bytes bigint NOT NULL CHECK (size_bytes >= 0),
  PRIMARY KEY (exam_attempt_id,call_id),

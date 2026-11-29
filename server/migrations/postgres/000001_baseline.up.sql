@@ -218,24 +218,6 @@ CREATE UNIQUE INDEX jobs_permanent_type_dedupe_key_idx ON jobs (type, dedupe_key
 CREATE INDEX jobs_failed_updated_at_idx ON jobs (updated_at DESC) WHERE status = 'failed';
 CREATE INDEX jobs_created_at_id_idx ON jobs (created_at DESC, id DESC);
 
--- A Job that becomes claimable tells every node's dispatcher, by type, once
--- its transaction commits: an enqueue, a retry and a recovered attempt alike.
--- PostgreSQL delivers a transaction's identical notifications once, so a
--- batch of one type wakes each listener once.
-CREATE FUNCTION notify_job_queued() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    PERFORM pg_notify('proctor_jobs', NEW.type);
-    RETURN NULL;
-END;
-$$;
-
-CREATE TRIGGER jobs_notify_queued
-    AFTER INSERT OR UPDATE OF status, available_at ON jobs
-    FOR EACH ROW
-    WHEN (NEW.status = 'queued')
-    EXECUTE FUNCTION notify_job_queued();
-
 -- Permanent occurrence keys deliberately outlive retained Job history. The
 -- referenced Job ID is informational rather than a foreign key so cleanup can
 -- delete terminal execution detail without making an old date runnable again.
@@ -280,48 +262,6 @@ CREATE TABLE domain_events (
     CONSTRAINT domain_events_id_canonical_check CHECK (id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
     CONSTRAINT domain_events_data_check CHECK (jsonb_typeof(data) = 'object' AND octet_length(data::text) <= 4096)
 );
-
--- new_opaque_id mints an identifier in the form model.NewID does: a random
--- version 4 UUID in unpadded z-base-32, 26 characters.
-CREATE FUNCTION new_opaque_id() RETURNS varchar
-LANGUAGE plpgsql VOLATILE AS $$
-DECLARE
-    raw bytea := uuid_send(gen_random_uuid());
-    alphabet constant text := 'ybndrfg8ejkmcpqxot1uwisza345h769';
-    encoded text := '';
-    buffer integer := 0;
-    bits integer := 0;
-BEGIN
-    FOR i IN 0..15 LOOP
-        buffer := (buffer << 8) | get_byte(raw, i);
-        bits := bits + 8;
-        WHILE bits >= 5 LOOP
-            encoded := encoded || substr(alphabet, ((buffer >> (bits - 5)) & 31) + 1, 1);
-            bits := bits - 5;
-        END LOOP;
-        buffer := buffer & ((1 << bits) - 1);
-    END LOOP;
-    RETURN encoded || substr(alphabet, ((buffer << (5 - bits)) & 31) + 1, 1);
-END;
-$$;
-
--- enqueue_domain_event writes one outbox row and its queued dispatch Job,
--- deduplicated by the event ID, in the calling transaction. The schema
--- triggers that describe lifecycle changes call it; the Submission seals
--- write their row and Job from the application instead. The Job's type,
--- attempt budget and command document are model.NewDomainEventDispatchJob's.
-CREATE FUNCTION enqueue_domain_event(event_topic varchar, event_data jsonb, event_at timestamptz) RETURNS void
-LANGUAGE plpgsql AS $$
-DECLARE
-    event_id varchar(26) := new_opaque_id();
-BEGIN
-    INSERT INTO domain_events (id, topic, data, occurred_at) VALUES (event_id, event_topic, event_data, event_at);
-    INSERT INTO jobs (id, type, status, created_at, updated_at, available_at, command, dedupe_key, dedupe_policy,
-        maximum_attempts, revision)
-    VALUES (new_opaque_id(), 'domain_event.dispatch', 'queued', event_at, event_at, event_at,
-        jsonb_build_object('event_id', event_id), event_id, 'active', 8, 1);
-END;
-$$;
 
 -- ---------------------------------------------------------------------------
 -- Identity domain

@@ -85,24 +85,6 @@ func TestLifecycleTriggersWriteDomainEvents(t *testing.T) {
 	})
 }
 
-// TestNewOpaqueIDMatchesTheModel holds the schema's identifier minting to
-// model.NewID's form and randomness.
-func TestNewOpaqueIDMatchesTheModel(t *testing.T) {
-	t.Parallel()
-	persistence := openTestStore(t)
-	var ids []string
-	require.NoError(t, persistence.GetMaster().Select(context.Background(), &ids,
-		`SELECT new_opaque_id() FROM generate_series(1, 256)`))
-	seen := make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		require.True(t, model.IsValidOpaqueID(id), "minted %q", id)
-		_, err := model.ParseDomainEventID(id)
-		require.NoError(t, err)
-		seen[id] = struct{}{}
-	}
-	require.Len(t, seen, len(ids), "minted identifiers repeat")
-}
-
 func TestDomainEventSchemaRejectsInvalidRows(t *testing.T) {
 	t.Parallel()
 	persistence := openTestStore(t)

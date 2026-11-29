@@ -12,6 +12,7 @@ package sqlstore
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -68,6 +69,36 @@ func TestJobNotificationsWakeEveryListener(t *testing.T) {
 		t.Fatalf("a deduplicated enqueue woke %v", types)
 	case <-time.After(300 * time.Millisecond):
 	}
+
+	claimToken, err := model.NewJobClaimToken()
+	require.NoError(t, err)
+	claim, err := persistence.Job().ClaimNext(ctx, &store.JobClaimRequest{
+		Types: []model.JobType{job.Type}, NodeID: "notification-test", ClaimToken: claimToken, LeaseDuration: time.Minute,
+	})
+	require.NoError(t, err)
+	_, err = persistence.Job().Complete(ctx, &store.JobCompletion{
+		AttemptID: claim.Attempt.ID, ClaimToken: claimToken, Kind: store.JobCompletionRetryableFailure,
+		RetryDelay: time.Minute, PublicErrorCode: "dependency.unavailable",
+	})
+	require.NoError(t, err)
+	require.Equal(t, []model.JobType{job.Type}, nextWake("retry"))
+
+	duplicate.DedupeKey = "notify:rollback"
+	rolledBack := errors.New("roll back Job notification probe")
+	_, err = runSQLTransaction(ctx, persistence.GetMaster().Begin, "rolled-back Job wake", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
+		if _, insertErr := insertQueuedJob(ctx, tx, duplicate, true); insertErr != nil {
+			return struct{}{}, insertErr
+		}
+		return struct{}{}, rolledBack
+	})
+	require.ErrorIs(t, err, rolledBack)
+	// A different type committed after the rollback gives the listener a
+	// deterministic point to check that no prior wake escaped the transaction.
+	_, err = runSQLTransaction(ctx, persistence.GetMaster().Begin, "notification barrier", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
+		return struct{}{}, notifyJobsQueued(ctx, tx, model.JobTypeMailDeliver)
+	})
+	require.NoError(t, err)
+	require.Equal(t, []model.JobType{model.JobTypeMailDeliver}, nextWake("rollback barrier"))
 
 	_, err = persistence.GetMaster().Exec(ctx,
 		`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = ?`, PoolListener)

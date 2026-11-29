@@ -179,7 +179,12 @@ counts as a business replay.
   that recheck a fence. `UserSettingsChanged` is a refetch hint with approved
   identifiers and revision metadata. The Workspace service calls a typed
   observer after a new batch commits. The environment wakes for writes by
-  other authors and rechecks its owner fence.
+  other authors and rechecks its owner fence. If a hint fails, the failure is
+  diagnosed, but the committed outcome is neither rolled back nor repeated.
+
+Facts and hints are small and in the past tense. They carry approved IDs, the
+revision and the time. They never carry a mutable entity, a credential, an
+answer, an arbitrary map or JSON shaped for a transport.
 
 `app.New` assembles the feature contributions for the Job runtime as
 `job.Module` values. They declare jobs, recurring tasks, outbox subscriptions

@@ -9,6 +9,8 @@ package model
 
 import "time"
 
+const RetentionNoticeDeliveryPending = "pending"
+
 // RetentionNotice is what one recipient is told about a scheduled category.
 // Delivery status is separate from retention state and never means the notice
 // was read. Besides IDs it carries only the revision's title and the sitting's

@@ -7,6 +7,8 @@
 
 package model
 
+const BrowserSubmissionNotApplicable = "not_applicable"
+
 // BrowserSubmissionSettlement covers every source ever created for an attempt.
 // A pending source may also have final loss: the counts are independent facts,
 // and pending wins in the aggregate state.
@@ -32,7 +34,7 @@ func (v BrowserSubmissionSettlement) Validate() error {
 	expected := "settled"
 	switch {
 	case v.SourceCount == 0:
-		expected = "not_applicable"
+		expected = BrowserSubmissionNotApplicable
 	case v.PendingSourceCount > 0:
 		expected = "pending"
 	case v.IncompleteSourceCount > 0:

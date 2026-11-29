@@ -318,8 +318,8 @@ func TestMailMaintenanceRetentionAndSharedRateLimit(t *testing.T) {
 		payload_key_id='11111111111111111111111111111111',
 		encrypted_payload='{"version":1,"key_id":"11111111111111111111111111111111","ciphertext":"retained"}'::jsonb WHERE id=?`, failedID)
 	require.NoError(t, err)
-	_, err = persistence.GetMaster().Exec(ctx, `INSERT INTO mail_payload_keys(key_id,active_references)
-		VALUES('11111111111111111111111111111111',1)
+	_, err = persistence.GetMaster().Exec(ctx, `INSERT INTO mail_payload_keys(key_id,active_references,created_at)
+		VALUES('11111111111111111111111111111111',1,clock_timestamp())
 		ON CONFLICT(key_id) DO UPDATE SET active_references=mail_payload_keys.active_references+1`)
 	require.NoError(t, err)
 	var auditsBefore int64
@@ -1139,8 +1139,8 @@ func assertExamRevisionResourceOwnershipConstraint(t *testing.T, ctx context.Con
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
 	unsealedRevisionID := model.NewExamRevisionID()
-	_, err = tx.ExecContext(ctx, `INSERT INTO exam_revisions (id,exam_id,number,snapshot_schema_version,source_draft_revision,title,instructions_markdown,policy_schema_version,policy_document,policy_canonical,policy_digest,browser_policy_document,browser_policy_canonical,browser_policy_digest,starter_workspace_digest,content_digest,resource_count,starter_entry_count,starter_total_bytes,published_by_user_id,published_at,base_revision_id,publication_kind,sealed)
-		SELECT $1,exam_id,number+1000,snapshot_schema_version,source_draft_revision,title,instructions_markdown,policy_schema_version,policy_document,policy_canonical,policy_digest,browser_policy_document,browser_policy_canonical,browser_policy_digest,starter_workspace_digest,content_digest,resource_count,starter_entry_count,starter_total_bytes,published_by_user_id,published_at,NULL,publication_kind,FALSE FROM exam_revisions WHERE id=$2`, unsealedRevisionID.String(), fixture.RevisionID.String())
+	_, err = tx.ExecContext(ctx, `INSERT INTO exam_revisions (id,exam_id,number,snapshot_schema_version,source_draft_revision,title,instructions_markdown,policy_schema_version,policy_document,policy_canonical,policy_digest,browser_policy_document,browser_policy_canonical,browser_policy_digest,starter_workspace_digest,content_digest,resource_count,starter_entry_count,starter_total_bytes,published_by_user_id,published_at,base_revision_id,publication_kind,sealed,exam_resource_max_count,exam_resource_max_bytes,exam_workspace_max_entries,exam_workspace_max_file_bytes,exam_workspace_max_total_bytes)
+		SELECT $1,exam_id,number+1000,snapshot_schema_version,source_draft_revision,title,instructions_markdown,policy_schema_version,policy_document,policy_canonical,policy_digest,browser_policy_document,browser_policy_canonical,browser_policy_digest,starter_workspace_digest,content_digest,resource_count,starter_entry_count,starter_total_bytes,published_by_user_id,published_at,NULL,publication_kind,FALSE,exam_resource_max_count,exam_resource_max_bytes,exam_workspace_max_entries,exam_workspace_max_file_bytes,exam_workspace_max_total_bytes FROM exam_revisions WHERE id=$2`, unsealedRevisionID.String(), fixture.RevisionID.String())
 	require.NoError(t, err)
 	_, err = tx.ExecContext(ctx, `INSERT INTO exam_revision_resources (exam_revision_id,exam_id,resource_id,file_entry_id,file_revision_id,rendition_id,display_name,description_markdown,position,media_type,size_bytes,sha256) VALUES ($1,$2,$3,$4,$5,$6,'Mismatched','',0,'text/plain',1,$7)`,
 		unsealedRevisionID.String(), fixture.ExamID.String(), resourceID.String(), fixture.OldResourceEntryID.String(), fixture.OldResourceRevisionID.String(), fixture.OldResourceRenditionID.String(), strings.Repeat("a", 64))

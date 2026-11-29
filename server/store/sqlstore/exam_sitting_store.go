@@ -516,10 +516,10 @@ func scheduleExamSitting(ctx context.Context, tx *sqlxTxWrapper, input *store.Ex
 	_, err = tx.Exec(
 		ctx,
 		`INSERT INTO exam_sittings (
-			id, exam_id, exam_revision_id, class_id, scheduled_start_at, scheduled_end_at,
+			id, exam_id, exam_revision_id, exam_revision_sealed, class_id, scheduled_start_at, scheduled_end_at,
 			join_opens_at, join_closes_at, state, created_at, updated_at, revision
 		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		candidate.ID.String(),
 		candidate.ExamID.String(),
 		candidate.ExamRevisionID.String(),

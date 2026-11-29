@@ -1385,10 +1385,15 @@ func incrementMailPayloadKeyReference(ctx context.Context, tx *sqlxTxWrapper, ke
 	if keyID == "" {
 		return invalidPersistedState("mail_delivery", "payload_key_id", errors.New("active payload key id is missing"))
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO mail_payload_keys(key_id, active_references)
-		VALUES(?, 1)
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return err
+	}
+
+	if _, err := tx.Exec(ctx, `INSERT INTO mail_payload_keys(key_id, active_references, created_at)
+		VALUES(?, 1, ?)
 		ON CONFLICT(key_id) DO UPDATE
-		SET active_references = mail_payload_keys.active_references+1`, keyID); err != nil {
+		SET active_references = mail_payload_keys.active_references+1`, keyID, at); err != nil {
 		return fmt.Errorf("increment mail payload key reference: %w", err)
 	}
 	return nil

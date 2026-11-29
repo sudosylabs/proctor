@@ -24,6 +24,7 @@ const (
 	DeliveryRepairReservationBytes    int64 = 320 * 1024
 	DeliveryMetadataLimitBytes        int64 = 2 * 1024 * 1024
 	DeliveryMissingIntervalLimit      int64 = 4096
+	DeliveryRateBucketCapacity        int64 = 8000
 	BrowserFlagGroupLimit             int64 = 256
 	BrowserEvidenceRecordLimit        int64 = 10_000
 	BrowserEvidenceByteLimit          int64 = 8 * 1024 * 1024

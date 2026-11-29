@@ -27,11 +27,11 @@ CREATE TABLE institutions (
     name varchar(64) NOT NULL,
     display_name varchar(512) NOT NULL,
     description varchar(4096) NOT NULL DEFAULT '',
-    exam_resource_max_count integer NOT NULL DEFAULT 10 CHECK (exam_resource_max_count > 0),
-    exam_resource_max_bytes bigint NOT NULL DEFAULT 10485760 CHECK (exam_resource_max_bytes > 0),
-    exam_workspace_max_entries integer NOT NULL DEFAULT 500 CHECK (exam_workspace_max_entries > 0),
-    exam_workspace_max_file_bytes bigint NOT NULL DEFAULT 10485760 CHECK (exam_workspace_max_file_bytes > 0),
-    exam_workspace_max_total_bytes bigint NOT NULL DEFAULT 52428800 CHECK (
+    exam_resource_max_count integer NOT NULL CHECK (exam_resource_max_count > 0),
+    exam_resource_max_bytes bigint NOT NULL CHECK (exam_resource_max_bytes > 0),
+    exam_workspace_max_entries integer NOT NULL CHECK (exam_workspace_max_entries > 0),
+    exam_workspace_max_file_bytes bigint NOT NULL CHECK (exam_workspace_max_file_bytes > 0),
+    exam_workspace_max_total_bytes bigint NOT NULL CHECK (
         exam_workspace_max_total_bytes >= exam_workspace_max_file_bytes
     ),
     singleton boolean NOT NULL DEFAULT true CHECK (singleton),
@@ -50,7 +50,7 @@ CREATE TABLE academic_units (
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
     institution_id varchar(26) NOT NULL REFERENCES institutions(id),
     parent_id varchar(26) REFERENCES academic_units(id),
-    kind varchar(32) NOT NULL DEFAULT 'other'
+    kind varchar(32) NOT NULL
         CHECK (kind IN ('faculty', 'school', 'department', 'office', 'other')),
     name varchar(64) NOT NULL,
     display_name varchar(512) NOT NULL,
@@ -74,7 +74,7 @@ CREATE TABLE programmes (
     archived_at timestamptz,
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
     academic_unit_id varchar(26) NOT NULL REFERENCES academic_units(id),
-    kind varchar(32) NOT NULL DEFAULT 'other'
+    kind varchar(32) NOT NULL
         CHECK (kind IN ('undergraduate', 'postgraduate', 'other')),
     name varchar(64) NOT NULL,
     display_name varchar(512) NOT NULL,
@@ -184,7 +184,7 @@ CREATE TABLE jobs (
     result jsonb,
     public_error_code varchar(128) NOT NULL DEFAULT '',
     dedupe_key varchar(255) NOT NULL,
-    dedupe_policy varchar(16) NOT NULL DEFAULT 'active' CHECK (dedupe_policy IN ('active', 'permanent')),
+    dedupe_policy varchar(16) NOT NULL CHECK (dedupe_policy IN ('active', 'permanent')),
     attempt_count integer NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
     maximum_attempts integer NOT NULL CHECK (maximum_attempts > 0),
     work_reserved integer NOT NULL DEFAULT 0 CHECK (work_reserved >= 0),
@@ -810,7 +810,7 @@ CREATE TABLE mail_payload_keys (
     active_references bigint NOT NULL CHECK (active_references >= 0),
     -- When the key's current use began: its first reference since it last had
     -- none. A key with no references has no row.
-    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+    created_at timestamptz NOT NULL
 );
 
 -- Fan-out expansion is delivered in later mail slices, but its frozen bundle
@@ -1006,7 +1006,7 @@ CREATE TABLE exam_drafts (
     title text NOT NULL,
     instructions_markdown text NOT NULL DEFAULT '',
     policy jsonb NOT NULL,
-    browser_policy jsonb NOT NULL DEFAULT '{"enabled":false}'::jsonb,
+    browser_policy jsonb NOT NULL,
     base_revision_id varchar(26),
     updated_at timestamptz NOT NULL,
     updated_by_user_id varchar(26) NOT NULL REFERENCES users(id),
@@ -1212,11 +1212,11 @@ CREATE TABLE exam_revisions (
     candidate_correction_acknowledgement_required boolean,
     starter_workspace_digest char(64) NOT NULL CHECK (starter_workspace_digest ~ '^[0-9a-f]{64}$'),
     content_digest char(64) NOT NULL CHECK (content_digest ~ '^[0-9a-f]{64}$'),
-    exam_resource_max_count integer NOT NULL DEFAULT 10 CHECK (exam_resource_max_count > 0),
-    exam_resource_max_bytes bigint NOT NULL DEFAULT 10485760 CHECK (exam_resource_max_bytes > 0),
-    exam_workspace_max_entries integer NOT NULL DEFAULT 500 CHECK (exam_workspace_max_entries > 0),
-    exam_workspace_max_file_bytes bigint NOT NULL DEFAULT 10485760 CHECK (exam_workspace_max_file_bytes > 0),
-    exam_workspace_max_total_bytes bigint NOT NULL DEFAULT 52428800 CHECK (
+    exam_resource_max_count integer NOT NULL CHECK (exam_resource_max_count > 0),
+    exam_resource_max_bytes bigint NOT NULL CHECK (exam_resource_max_bytes > 0),
+    exam_workspace_max_entries integer NOT NULL CHECK (exam_workspace_max_entries > 0),
+    exam_workspace_max_file_bytes bigint NOT NULL CHECK (exam_workspace_max_file_bytes > 0),
+    exam_workspace_max_total_bytes bigint NOT NULL CHECK (
         exam_workspace_max_total_bytes >= exam_workspace_max_file_bytes
     ),
     resource_count smallint NOT NULL CHECK (resource_count >= 0),
@@ -1332,7 +1332,7 @@ CREATE TABLE exam_sittings (
     id varchar(26) PRIMARY KEY,
     exam_id varchar(26) NOT NULL REFERENCES exams(id),
     exam_revision_id varchar(26) NOT NULL,
-    exam_revision_sealed boolean NOT NULL DEFAULT true CHECK (exam_revision_sealed),
+    exam_revision_sealed boolean NOT NULL CHECK (exam_revision_sealed),
     class_id varchar(26) NOT NULL REFERENCES classes(id),
     scheduled_start_at timestamptz NOT NULL,
     scheduled_end_at timestamptz NOT NULL,
@@ -4710,7 +4710,7 @@ CREATE TABLE retention_notices (
     recipient_user_id varchar(26) NOT NULL REFERENCES users(id),
     created_at timestamptz NOT NULL,
     canceled_at timestamptz,
-    delivery_state varchar(16) NOT NULL DEFAULT 'pending' CHECK (delivery_state IN ('pending','queued','sending','accepted','suppressed','failed','canceled')),
+    delivery_state varchar(16) NOT NULL CHECK (delivery_state IN ('pending','queued','sending','accepted','suppressed','failed','canceled')),
     delivery_error_code varchar(128) NOT NULL DEFAULT '',
     mail_delivery_id varchar(26) REFERENCES mail_deliveries(id) ON DELETE SET NULL,
     PRIMARY KEY (retirement_id, recipient_user_id)
@@ -5055,13 +5055,13 @@ CREATE INDEX exam_security_preflights_expiry_idx ON exam_security_preflights(exp
 -- Reserved owner capacity is never refunded, including on detail retirement.
 CREATE TABLE exam_attempt_delivery_budgets (
  native_condition_records bigint NOT NULL DEFAULT 0 CHECK(native_condition_records >= 0),
- native_condition_digest varchar(71) NOT NULL DEFAULT 'sha256:b29f78624e0ba2ee6710a9b4e892d0ed2b66077bcc9ba397eb22d3302cfdcbb5' CHECK(native_condition_digest ~ '^sha256:[0-9a-f]{64}$'),
+ native_condition_digest varchar(71) NOT NULL CHECK(native_condition_digest ~ '^sha256:[0-9a-f]{64}$'),
  browser_flag_groups bigint NOT NULL DEFAULT 0 CHECK(browser_flag_groups >= 0),
  browser_evidence_records bigint NOT NULL DEFAULT 0 CHECK(browser_evidence_records >= 0),
  browser_evidence_bytes bigint NOT NULL DEFAULT 0 CHECK(browser_evidence_bytes >= 0),
  browser_retired_at timestamptz,
  security_retired_at timestamptz,
- browser_state varchar(16) NOT NULL DEFAULT 'not_applicable' CHECK(browser_state IN ('not_applicable','settled','pending','incomplete')),
+ browser_state varchar(16) NOT NULL CHECK(browser_state IN ('not_applicable','settled','pending','incomplete')),
  review_inventory_revision bigint NOT NULL DEFAULT 0 CHECK(review_inventory_revision>=0),
  browser_inventory_revision bigint NOT NULL DEFAULT 1 CHECK(browser_inventory_revision BETWEEN 1 AND 9007199254740991),
  browser_source_count bigint NOT NULL DEFAULT 0 CHECK(browser_source_count>=0),
@@ -5074,7 +5074,7 @@ CREATE TABLE exam_attempt_delivery_budgets (
  browser_retained_records bigint NOT NULL DEFAULT 0 CHECK(browser_retained_records >= 0),
  browser_retained_bytes bigint NOT NULL DEFAULT 0 CHECK(browser_retained_bytes >= 0),
  browser_pending_bytes bigint NOT NULL DEFAULT 0 CHECK(browser_pending_bytes >= 0),
- browser_rate_tokens integer NOT NULL DEFAULT 8000 CHECK(browser_rate_tokens >= 0),
+ browser_rate_tokens integer NOT NULL CHECK(browser_rate_tokens >= 0),
  browser_rate_at timestamptz,
  native_summary_only boolean NOT NULL DEFAULT false,
     explicit_missing_intervals bigint NOT NULL DEFAULT 0 CHECK (explicit_missing_intervals >= 0),
@@ -5083,7 +5083,7 @@ CREATE TABLE exam_attempt_delivery_budgets (
     browser_stop_reason varchar(40) CHECK (browser_stop_reason IN ('records','bytes','positions','metadata','local_loss_inventory_exhausted')),
  native_retained_records bigint NOT NULL DEFAULT 0 CHECK(native_retained_records >= 0),
  native_retained_bytes bigint NOT NULL DEFAULT 0 CHECK(native_retained_bytes >= 0),
- native_rate_tokens integer NOT NULL DEFAULT 8000 CHECK(native_rate_tokens >= 0),
+ native_rate_tokens integer NOT NULL CHECK(native_rate_tokens >= 0),
     native_rate_at timestamptz,
     native_pending_bytes bigint NOT NULL DEFAULT 0 CHECK(native_pending_bytes >= 0)
 );
@@ -5109,7 +5109,7 @@ CREATE TABLE exam_attempt_security_owners (
  browser_allocated_positions bigint NOT NULL DEFAULT 0 CHECK(browser_allocated_positions >= 0),
  browser_retained_records bigint NOT NULL DEFAULT 0 CHECK(browser_retained_records >= 0),
  browser_retained_bytes bigint NOT NULL DEFAULT 0 CHECK(browser_retained_bytes >= 0),
- security_interaction_allowed boolean NOT NULL DEFAULT true,
+ security_interaction_allowed boolean NOT NULL,
  allocated_through_sequence bigint NOT NULL DEFAULT 0 CHECK(allocated_through_sequence >= 0),
  acknowledged_through_sequence bigint NOT NULL DEFAULT 0 CHECK(acknowledged_through_sequence BETWEEN 0 AND allocated_through_sequence),
  summary_only boolean NOT NULL DEFAULT false,

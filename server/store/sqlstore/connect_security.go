@@ -264,11 +264,17 @@ func persistConnectSecurity(
 	// the same budget row before reserving; no reservation is ever refunded.
 	if _, err := tx.Exec(
 		ctx,
-		`INSERT INTO exam_attempt_delivery_budgets(exam_attempt_id, control_metadata_bytes)
-		VALUES(?, 0)
-		ON CONFLICT
-		DO NOTHING`,
+		`INSERT INTO exam_attempt_delivery_budgets(
+			exam_attempt_id, control_metadata_bytes, native_condition_digest, browser_state,
+			browser_rate_tokens, native_rate_tokens
+		)
+		VALUES(?, 0, ?, ?, ?, ?)
+		ON CONFLICT DO NOTHING`,
 		attemptID,
+		model.NewNativeConditionInventory().Digest,
+		model.BrowserSubmissionNotApplicable,
+		model.DeliveryRateBucketCapacity,
+		model.DeliveryRateBucketCapacity,
 	); err != nil {
 		return err
 	}
@@ -306,9 +312,9 @@ func persistConnectSecurity(
 		`INSERT INTO exam_attempt_security_owners(
 			participation_id, exam_attempt_id, delivery_stream_id, security_session_id, session_id,
 			registration_id, key_thumbprint, binding_canonical,
-			control_ledger_canonical, reserved_bytes, created_at
+			control_ledger_canonical, reserved_bytes, created_at, security_interaction_allowed
 		)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE)`,
 		security.ParticipationID.String(),
 		attemptID,
 		security.DeliveryStreamID,

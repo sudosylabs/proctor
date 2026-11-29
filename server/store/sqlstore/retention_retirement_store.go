@@ -408,8 +408,8 @@ func scheduleRetention(
 	// is a deliberate institution policy option, initially false.
 	_, err = tx.Exec(
 		ctx,
-		`INSERT INTO retention_notices(retirement_id, recipient_user_id, created_at)
-		SELECT ?, u.id, ?
+		`INSERT INTO retention_notices(retirement_id, recipient_user_id, created_at, delivery_state)
+		SELECT ?, u.id, ?, ?
 		FROM users u
 		WHERE u.archived_at IS NULL
 			AND u.disabled_at IS NULL
@@ -453,6 +453,7 @@ func scheduleRetention(
 			)`,
 		id.String(),
 		at,
+		model.RetentionNoticeDeliveryPending,
 		record.Scope.ExamID.String(),
 		at,
 		at,

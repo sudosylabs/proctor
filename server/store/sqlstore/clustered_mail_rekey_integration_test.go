@@ -48,7 +48,7 @@ func TestClusteredMailRekeyRecoversCheckpointAndRotatesFanoutBundle(t *testing.T
 	require.NoError(t, err)
 	if _, err = tx.ExecContext(ctx, nodeA.GetMaster().DB().Rebind(`INSERT INTO mail_fanout_bundles(id,payload_key_id,encrypted_payload,created_at,revision) VALUES(?,?,?,?,1)`),
 		bundleID, oldEnvelope.KeyID, oldDocument, at); err == nil {
-		_, err = tx.ExecContext(ctx, nodeA.GetMaster().DB().Rebind(`INSERT INTO mail_payload_keys(key_id,active_references) VALUES(?,1)`), oldEnvelope.KeyID)
+		_, err = tx.ExecContext(ctx, nodeA.GetMaster().DB().Rebind(`INSERT INTO mail_payload_keys(key_id,active_references,created_at) VALUES(?,1,clock_timestamp())`), oldEnvelope.KeyID)
 	}
 	if err != nil {
 		_ = tx.Rollback()

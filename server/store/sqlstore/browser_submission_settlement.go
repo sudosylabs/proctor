@@ -75,7 +75,7 @@ func updateBrowserSourceSettlement(ctx context.Context, tx *sqlxTxWrapper, statu
 	state := "settled"
 	switch {
 	case counts.Sources == 0:
-		state = "not_applicable"
+		state = model.BrowserSubmissionNotApplicable
 	case counts.Pending > 0:
 		state = "pending"
 	case counts.Incomplete > 0:

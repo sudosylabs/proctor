@@ -20,6 +20,7 @@ type EmailVerificationResult struct {
 }
 
 type PasswordResetResult struct {
+	FencedAttempts      []model.SessionFencedAttempt
 	Token               *model.UserToken
 	User                *model.User
 	PasswordCredential  *model.PasswordCredential
@@ -78,6 +79,7 @@ type EmailChangeUndo struct {
 }
 
 type EmailChangeUndoResult struct {
+	FencedAttempts      []model.SessionFencedAttempt
 	User                *model.User
 	RevokedSessions     []*model.Session
 	RevokedAccessHashes []string

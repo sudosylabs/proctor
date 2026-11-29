@@ -105,6 +105,7 @@ type AccessPolicySessionDeadlineChange struct {
 // for one user whose sessions were revoked. It carries token hashes, never
 // raw credentials.
 type AccessPolicySessionRevocation struct {
+	FencedAttempts    []model.SessionFencedAttempt
 	UserID            model.UserID
 	SessionIDs        []model.SessionID
 	AccessTokenHashes []string

@@ -15,7 +15,7 @@ import (
 
 // SessionInvalidator closes revoked sessions and clears committed credential changes.
 type SessionInvalidator interface {
-	SessionsRevoked(context.Context, model.UserID, []model.SessionID, []string)
+	SessionsRevoked(context.Context, model.UserID, []model.SessionID, []string, ...model.SessionFencedAttempt)
 	AuthenticationCacheInvalidated(context.Context, model.UserID, []string)
 }
 

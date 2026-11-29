@@ -1498,7 +1498,34 @@ func TestRetentionPolicyStore(t *testing.T) {
 
 func TestSessionRevocationAttemptFence(t *testing.T) {
 	t.Parallel()
-	StoreTestWithAuthenticationPolicy(t, nil, storetest.TestSessionRevocationAttemptFence)
+	persistence := openTestStore(t)
+	resetTestStore(t, persistence)
+	storetest.TestSessionRevocationAttemptFence(t, persistence, func(t *testing.T, ctx context.Context, admitted *store.ExamAttemptConnectResult, fenced model.SessionFencedAttempt) {
+		t.Helper()
+		var state struct {
+			Participation string `db:"participation_reason"`
+			Connection    string `db:"connection_reason"`
+			Delivery      string `db:"delivery_reason"`
+			Flags         int    `db:"flags"`
+			Evidence      int    `db:"evidence"`
+			Suspensions   int    `db:"suspensions"`
+		}
+		require.NoError(t, persistence.GetMaster().Get(ctx, &state, `SELECT p.end_reason AS participation_reason, c.close_reason AS connection_reason,
+			convert_from(o.closure_canonical, 'UTF8')::jsonb->>'close_reason' AS delivery_reason,
+			(SELECT count(*) FROM integrity_flags WHERE exam_attempt_id = p.exam_attempt_id) AS flags,
+			(SELECT count(*) FROM integrity_evidence WHERE exam_attempt_id = p.exam_attempt_id AND integrity_flag_id = ?) AS evidence,
+			(SELECT count(*) FROM exam_attempt_suspensions WHERE exam_attempt_id = p.exam_attempt_id AND id = ?) AS suspensions
+			FROM exam_attempt_participations p JOIN exam_attempt_connections c ON c.participation_id = p.id
+			JOIN exam_attempt_security_owners o ON o.participation_id = p.id
+			WHERE p.id = ? AND p.state = 'ended' AND c.id = ? AND c.state = 'closed'`,
+			fenced.FlagID.String(), fenced.SuspensionID.String(), admitted.Participation.ID.String(), admitted.Connection.ID.String()))
+		require.Equal(t, string(model.AttemptParticipationEndPolicySuspended), state.Participation)
+		require.Equal(t, string(model.AttemptConnectionClosePolicySuspended), state.Connection)
+		require.Equal(t, string(model.DeliveryClosedSuspension), state.Delivery)
+		require.Equal(t, 1, state.Flags)
+		require.Equal(t, 1, state.Evidence)
+		require.Equal(t, 1, state.Suspensions)
+	})
 }
 
 func TestSessionExpiryAttemptFence(t *testing.T) {

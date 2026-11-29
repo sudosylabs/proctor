@@ -31,6 +31,7 @@ func (s *Effects) SessionsRevoked(
 	userID model.UserID,
 	sessionIDs []model.SessionID,
 	accessTokenHashes []string,
+	_ ...model.SessionFencedAttempt,
 ) {
 	s.delivery.SessionsRevoked(ctx, userID, sessionIDs, accessTokenHashes)
 }

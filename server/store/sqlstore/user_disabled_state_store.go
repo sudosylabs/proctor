@@ -312,7 +312,7 @@ func revokeDisabledUserSessions(
 	revocationReason model.SessionRevocationReason,
 	result *store.UserDisabledStateResult,
 ) error {
-	sessionRows, hashes, err := revokeAllUserSessions(
+	sessionRows, hashes, fenced, err := revokeAllUserSessions(
 		ctx,
 		tx,
 		input.ID.String(),
@@ -331,6 +331,7 @@ func revokeDisabledUserSessions(
 		return err
 	}
 	result.RevokedTokenHashes = hashes
+	result.FencedAttempts = fenced
 	return nil
 }
 

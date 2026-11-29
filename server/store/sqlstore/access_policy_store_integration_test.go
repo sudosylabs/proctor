@@ -85,3 +85,8 @@ func leadSessionDatabaseClock(t *testing.T, ctx context.Context, persistence *SQ
 		updated_at=updated_at+INTERVAL '1 minute' WHERE session_id=?`, id.String())
 	require.NoError(t, err)
 }
+
+func TestBulkAccessPolicyAttemptFence(t *testing.T) {
+	t.Parallel()
+	PristineStoreTest(t, storetest.TestBulkAccessPolicyAttemptFence)
+}

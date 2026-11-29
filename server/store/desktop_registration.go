@@ -23,6 +23,7 @@ type DesktopRegistrationRevocation struct {
 }
 
 type DesktopRegistrationRevocationResult struct {
+	FencedAttempts []model.SessionFencedAttempt
 	Registration   *model.DesktopRegistration
 	Sessions       []*model.Session
 	TokenHashes    []string

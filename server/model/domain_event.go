@@ -118,19 +118,19 @@ func (d AttemptParticipationEventData) valid() bool {
 }
 
 type examAttemptParticipationEndedData struct {
-	AttemptID       ExamAttemptID                 `json:"attempt_id"`
-	ParticipationID AttemptParticipationID        `json:"participation_id"`
-	Generation      int64                         `json:"generation"`
-	SittingID       ExamSittingID                 `json:"sitting_id"`
-	ExamID          ExamID                        `json:"exam_id"`
-	ExamRevisionID  ExamRevisionID                `json:"exam_revision_id"`
-	Reason          AttemptParticipationEndReason `json:"reason"`
+	AttemptParticipationEventData
+	Reason AttemptParticipationEndReason `json:"reason"`
 }
 
 func (d examAttemptParticipationEndedData) valid() bool {
-	return AttemptParticipationEventData{AttemptID: d.AttemptID, ParticipationID: d.ParticipationID,
-		Generation: d.Generation, SittingID: d.SittingID, ExamID: d.ExamID, ExamRevisionID: d.ExamRevisionID}.valid() &&
-		d.Reason.IsValid()
+	return d.AttemptParticipationEventData.valid() && d.Reason.IsValid()
+}
+
+// NewAttemptParticipationEndedEvent records the end of one generation.
+func NewAttemptParticipationEndedEvent(id DomainEventID, at time.Time, data AttemptParticipationEventData,
+	reason AttemptParticipationEndReason,
+) (*DomainEvent, error) {
+	return newDomainEvent(id, DomainEventTopicExamAttemptParticipationEnded, at, examAttemptParticipationEndedData{data, reason})
 }
 
 type examSittingData struct {

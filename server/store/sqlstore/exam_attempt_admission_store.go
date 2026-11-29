@@ -925,20 +925,9 @@ func revokeOtherInteractiveSessionsForAttempt(
 		return nil, nil, fmt.Errorf("revoke other interactive Session credentials for Exam Attempt: %w", err)
 	}
 
-	if _, err := tx.Exec(
-		ctx,
-		`UPDATE sessions
-		SET updated_at = GREATEST(updated_at, ?), revoked_at = GREATEST(created_at, ?),
-			revocation_reason = ?
-		WHERE id = ANY(?)
-			AND archived_at IS NULL
-			AND revoked_at IS NULL`,
-		at,
-		at,
-		string(model.SessionRevocationAttemptSessionLock),
-		pq.Array(sessionIDs),
-	); err != nil {
-		return nil, nil, fmt.Errorf("revoke other interactive Sessions for Exam Attempt: %w", err)
+	if _, _, err := revokeSessionsFencingAttempts(ctx, tx, model.SessionRevocationAttemptSessionLock, at,
+		"id = ANY(?) AND archived_at IS NULL", pq.Array(sessionIDs)); err != nil {
+		return nil, nil, err
 	}
 
 	return sessionIDs, hashes, nil

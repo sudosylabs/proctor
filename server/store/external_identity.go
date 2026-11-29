@@ -52,6 +52,7 @@ type ExternalIdentityUnlink struct {
 }
 
 type AuthenticationMethodMutationResult struct {
+	FencedAttempts     []model.SessionFencedAttempt
 	Identity           *model.ExternalIdentity
 	PasswordCredential *model.PasswordCredential
 	RevokedSessions    []*model.Session

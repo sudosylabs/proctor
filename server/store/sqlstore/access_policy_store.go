@@ -666,28 +666,12 @@ func revokeSessionsForDisabledAccessMethods(
 		return nil, fmt.Errorf("revoke access-policy session credentials: %w", err)
 	}
 
-	if _, err := tx.Exec(
-		ctx,
-		`UPDATE sessions
-		SET updated_at = GREATEST(updated_at, ?), revoked_at = GREATEST(created_at, ?),
-			revocation_reason = ?
-		WHERE archived_at IS NULL
-			AND revoked_at IS NULL
-			AND expires_at > ?
-			AND idle_expires_at > ?
-			AND (
-				(? AND authentication_method = 'password' AND authentication_provider_id = '')
-				OR authentication_provider_id = ANY(?)
-			)`,
-		at,
-		at,
-		string(model.SessionRevocationAccessPolicyChanged),
-		at,
-		at,
-		localDisabled,
-		providerArray,
-	); err != nil {
-		return nil, fmt.Errorf("revoke access-policy sessions: %w", err)
+	_, fenced, err := revokeSessionsFencingAttempts(ctx, tx, model.SessionRevocationAccessPolicyChanged, at,
+		`archived_at IS NULL AND expires_at > ? AND idle_expires_at > ?
+		AND ((? AND authentication_method = 'password' AND authentication_provider_id = '') OR authentication_provider_id = ANY(?))`,
+		at, at, localDisabled, providerArray)
+	if err != nil {
+		return nil, err
 	}
 
 	byUser := make(map[string]*store.AccessPolicySessionRevocation)
@@ -710,6 +694,12 @@ func revokeSessionsForDisabledAccessMethods(
 		}
 
 		entry.SessionIDs = append(entry.SessionIDs, sessionID)
+	}
+
+	for _, attempt := range fenced {
+		if entry := byUser[attempt.CandidateUserID.String()]; entry != nil {
+			entry.FencedAttempts = append(entry.FencedAttempts, attempt)
+		}
 	}
 
 	for _, row := range credentialRows {
@@ -777,12 +767,10 @@ func revokeRoleHolderSingleFactorSessions(
 		return nil, fmt.Errorf("revoke role holder single-factor session credentials: %w", err)
 	}
 
-	if _, err := tx.Exec(ctx, `UPDATE sessions
-		SET updated_at = GREATEST(updated_at, ?), revoked_at = GREATEST(created_at, ?),
-			revocation_reason = ?
-		WHERE id = ANY(?)
-			AND revoked_at IS NULL`, at, at, string(model.SessionRevocationAccessPolicyChanged), pq.Array(sessionIDs)); err != nil {
-		return nil, fmt.Errorf("revoke role holder single-factor sessions: %w", err)
+	_, fenced, err := revokeSessionsFencingAttempts(ctx, tx, model.SessionRevocationAccessPolicyChanged, at,
+		"id = ANY(?)", pq.Array(sessionIDs))
+	if err != nil {
+		return nil, err
 	}
 
 	revocations := []store.AccessPolicySessionRevocation{}
@@ -812,6 +800,11 @@ func revokeRoleHolderSingleFactorSessions(
 		revocations[index].SessionIDs = append(revocations[index].SessionIDs, sessionID)
 	}
 
+	for _, attempt := range fenced {
+		if index, seen := byUser[attempt.CandidateUserID.String()]; seen {
+			revocations[index].FencedAttempts = append(revocations[index].FencedAttempts, attempt)
+		}
+	}
 	for _, row := range credentialRows {
 		if index, seen := byUser[row.UserID]; seen {
 			revocations[index].AccessTokenHashes = append(revocations[index].AccessTokenHashes, row.TokenHash)
@@ -841,6 +834,7 @@ func mergeAccessPolicySessionRevocations(first, second []store.AccessPolicySessi
 			}
 
 			merged[index].SessionIDs = append(merged[index].SessionIDs, revocation.SessionIDs...)
+			merged[index].FencedAttempts = append(merged[index].FencedAttempts, revocation.FencedAttempts...)
 			merged[index].AccessTokenHashes = append(merged[index].AccessTokenHashes, revocation.AccessTokenHashes...)
 		}
 	}

@@ -589,7 +589,21 @@ func endParticipation(
 	if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
 		return store.NewErrConflict("attempt_participation", "attempt_participation_expired", rowsErr)
 	}
-	return closeNativeDelivery(ctx, tx, participation.ID, deliveryReason, deliveryAt)
+	if closeErr := closeNativeDelivery(ctx, tx, participation.ID, deliveryReason, deliveryAt); closeErr != nil {
+		return closeErr
+	}
+	scope, err := readParticipationEventScope(ctx, tx, participation.AttemptID)
+	if err != nil {
+		return err
+	}
+	event, err := model.NewAttemptParticipationEndedEvent(model.NewDomainEventID(), participation.EndedAt.Time,
+		model.AttemptParticipationEventData{AttemptID: participation.AttemptID, ParticipationID: participation.ID,
+			Generation: participation.Generation, SittingID: scope.SittingID, ExamID: scope.ExamID, ExamRevisionID: scope.RevisionID},
+		participation.EndReason)
+	if err != nil {
+		return err
+	}
+	return insertDomainEvent(ctx, tx, event, model.NewJobID())
 }
 
 func persistParticipationExpiry(
@@ -600,24 +614,8 @@ func persistParticipationExpiry(
 	change participationExpiryChange,
 ) error {
 	attempt, participation, flag, evidence, suspension := change.attempt, change.participation, change.flag, change.evidence, change.suspension
-	result, err := tx.Exec(
-		ctx,
-		`UPDATE exam_attempts
-		SET state = ?, updated_at = GREATEST(updated_at, ?), revision = ?
-		WHERE id = ?
-			AND state = 'active'
-			AND revision = ?`,
-		attempt.State,
-		attempt.UpdatedAt,
-		attempt.Revision,
-		input.AttemptID.String(),
-		row.AttemptRevision,
-	)
-	if err != nil {
-		return fmt.Errorf("suspend Exam Attempt: %w", err)
-	}
-	if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
-		return store.NewErrConflict("exam_attempt", "exam_attempt_revision", rowsErr)
+	if err := persistPolicySuspendedAttempt(ctx, tx, attempt, row.AttemptRevision); err != nil {
+		return err
 	}
 
 	if err := endParticipation(ctx, tx, participation, model.DeliveryClosedParticipation, row.LeaseExpiresAt); err != nil {

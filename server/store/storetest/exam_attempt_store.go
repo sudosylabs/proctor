@@ -597,27 +597,37 @@ func TestExamAttemptConnectCandidateLockOrder(t *testing.T, ss store.Store, prob
 	require.Equal(t, input.AttemptID, connected.Attempt.ID)
 }
 
-// TestSessionRevocationAttemptFence verifies the database-owned security
-// boundary shared by every session revocation path.
-func TestSessionRevocationAttemptFence(t *testing.T, ss store.Store) {
+// TestSessionRevocationAttemptFence verifies the atomic security boundary
+// shared by Session revocation paths.
+func TestSessionRevocationAttemptFence(t *testing.T, ss store.Store,
+	probe func(*testing.T, context.Context, *store.ExamAttemptConnectResult, model.SessionFencedAttempt),
+) {
 	t.Helper()
-	ctx := context.Background()
-	fixture := newExamAttemptFixture(t, ctx, ss)
-	credentialHash := model.HashToken(model.NewCredentialToken())
-	input := &store.ExamAttemptConnect{
-		SittingID: fixture.sitting.ID, CandidateUserID: fixture.candidate.ID,
-		SessionID: fixture.session.ID, DesktopRegistrationID: fixture.session.DesktopRegistrationID,
-		DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, AttemptID: model.NewExamAttemptID(),
-		WorkspaceID: model.NewExamAttemptWorkspaceID(), ParticipationID: model.NewAttemptParticipationID(),
-		ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: credentialHash,
-		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC(),
-	}
-	prepareExamAttemptConnect(t, ctx, ss, input)
-	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input,
-		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "session-fence-connect", "session-fence-connect"))
+	ctx := t.Context()
+	fixture := newExamAttemptFixtureWithScreenRecording(t, ctx, ss)
+	connected := connectAttemptForSessionFence(t, ctx, ss, fixture)
+	audit := saveSessionAuditAttempt(t, ctx, ss, fixture.candidate.ID.String())
+	revoked, err := ss.Session().Revoke(ctx, &store.SessionRevocation{
+		SessionID: fixture.session.ID, UserID: fixture.candidate.ID, RevokedAt: model.NowUTC(),
+		Reason: model.SessionRevocationUserLogout, AuditEventID: audit.ID, AuditAt: audit.CreatedAt,
+	})
 	require.NoError(t, err)
-	_, err = ss.Session().Withdraw(ctx, &store.SessionWithdrawal{ID: fixture.session.ID, UserID: fixture.candidate.ID, RevokedAt: model.NowUTC(), Reason: model.SessionRevocationInactiveUser})
+	require.Len(t, revoked.FencedAttempts, 1)
+	fenced := revoked.FencedAttempts[0]
+	require.Equal(t, fixture.session.ID, fenced.SessionID)
+	require.Equal(t, connected.Attempt.ID, fenced.AttemptID)
+	require.Equal(t, connected.Connection.ID, fenced.ConnectionID)
+	require.NotEqual(t, fixture.session.ID.String(), fenced.FlagID.String())
+	require.NotEqual(t, connected.Participation.ID.String(), fenced.SuspensionID.String())
+	clips, err := ss.ExamAttemptScreenClip().ListAttemptScreenClips(ctx, store.ExamAttemptClips{
+		ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID,
+	})
 	require.NoError(t, err)
+	require.Len(t, clips, 1)
+	require.Equal(t, fenced.FlagID, clips[0].FlagID)
+	require.Equal(t, model.ScreenClipRequested, clips[0].State)
+	require.Equal(t, model.ScreenClipSourceIncident, clips[0].Source)
+	probe(t, ctx, connected, fenced)
 	statuses, err := ss.ExamAttemptView().ListSittingCandidateStatuses(ctx, store.SittingCandidateStatusListOptions{
 		ExamID: fixture.examID, SittingID: fixture.sitting.ID, ExcludeCandidateUserID: fixture.manager.ID,
 		ReallowAuthorized: true, Limit: 50,
@@ -647,6 +657,83 @@ func TestSessionRevocationAttemptFence(t *testing.T, ss store.Store) {
 	require.True(t, reallowed.Suspension.EndedAt.Valid, "re-allow time = suspension %#v attempt %#v", reallowed.Suspension, reallowed.Attempt)
 	require.False(t, reallowed.Suspension.EndedAt.Time.Before(reallowed.Suspension.StartedAt), "re-allow time = suspension %#v attempt %#v", reallowed.Suspension, reallowed.Attempt)
 	require.True(t, reallowed.Attempt.UpdatedAt.Equal(reallowed.Suspension.EndedAt.Time), "re-allow time = suspension %#v attempt %#v", reallowed.Suspension, reallowed.Attempt)
+}
+
+func connectAttemptForSessionFence(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture) *store.ExamAttemptConnectResult {
+	t.Helper()
+	credentialHash := model.HashToken(model.NewCredentialToken())
+	input := &store.ExamAttemptConnect{
+		SittingID: fixture.sitting.ID, CandidateUserID: fixture.candidate.ID,
+		SessionID: fixture.session.ID, DesktopRegistrationID: fixture.session.DesktopRegistrationID,
+		DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, AttemptID: model.NewExamAttemptID(),
+		WorkspaceID: model.NewExamAttemptWorkspaceID(), ParticipationID: model.NewAttemptParticipationID(),
+		ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: credentialHash,
+		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC(),
+	}
+	prepareExamAttemptConnect(t, ctx, ss, input)
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input,
+		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "session-fence-connect", "session-fence-connect"))
+	require.NoError(t, err)
+	return connected
+}
+
+// TestBulkAccessPolicyAttemptFence proves a single replacement fences both candidates.
+func TestBulkAccessPolicyAttemptFence(t *testing.T, ss store.Store) {
+	t.Helper()
+	ctx := t.Context()
+	bootstrap, err := ss.Installation().Bootstrap(ctx, testInstallationBootstrap(315))
+	require.NoError(t, err)
+	_, err = seeder(ss).SeedExternalIdentity(ctx, &model.ExternalIdentity{
+		UserID: bootstrap.Administrator.ID, Provider: "campus", Subject: "session-fence-admin",
+		LastSeenAt: model.OptionalTimeFrom(model.NowUTC()),
+	})
+	require.NoError(t, err)
+	fixture := newExamAttemptFixture(t, ctx, ss)
+	first := connectAttemptForSessionFence(t, ctx, ss, fixture)
+	secondFixture := fixture
+	secondFixture.candidate = saveUser(t, ctx, ss)
+	_, err = seeder(ss).SeedAffiliation(ctx, &model.Affiliation{
+		UserID: secondFixture.candidate.ID, Kind: model.AffiliationStudent, StartsAt: model.NowUTC().Add(-time.Hour),
+	})
+	require.NoError(t, err)
+	_, err = seeder(ss).SeedClassEnrollment(ctx, &model.ClassMember{
+		ClassID: fixture.class.ID, UserID: secondFixture.candidate.ID, StartsAt: model.NowUTC().Add(-time.Minute),
+	})
+	require.NoError(t, err)
+	secondFixture.session = saveRegisteredDesktopSession(t, ctx, ss, secondFixture.candidate.ID, fixture.institutionID)
+	second := connectAttemptForSessionFence(t, ctx, ss, secondFixture)
+
+	snapshot, err := ss.AccessPolicy().Get(ctx, model.AccessPolicyTransitionHistoryLimit)
+	require.NoError(t, err)
+	settings := snapshot.Policy.Settings()
+	settings.LocalLoginEnabled = false
+	settings.InvitationLocalCredentialEnabled = false
+	settings.ProviderAdmissions["campus"] = model.ProviderAdmissionLinkedOnly
+	input := &store.AccessPolicyReplacement{ActorID: bootstrap.Administrator.ID, Preflight: store.AccessPolicyPreflight{
+		ExpectedRevision: snapshot.Policy.Revision, Settings: settings, RevokeExistingSessions: true, CheckedAt: model.NowUTC(),
+		Capabilities: store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{"campus": {AutoProvision: true}}, DurableMail: true},
+	}}
+	prepareAccessPolicyAttempt(t, ctx, ss, bootstrap, input)
+	result, err := ss.AccessPolicy().Replace(ctx, input, examCommand(bootstrap.Administrator.ID,
+		"access_policy.replace", "bulk-session-fence", "bulk-session-fence"))
+	require.NoError(t, err)
+	var attempts []model.ExamAttemptID
+	for _, revoked := range result.SessionRevocations {
+		for _, fenced := range revoked.FencedAttempts {
+			require.Equal(t, revoked.UserID, fenced.CandidateUserID)
+			attempts = append(attempts, fenced.AttemptID)
+		}
+	}
+	require.ElementsMatch(t, []model.ExamAttemptID{first.Attempt.ID, second.Attempt.ID}, attempts)
+	statuses, err := ss.ExamAttemptView().ListSittingCandidateStatuses(ctx, store.SittingCandidateStatusListOptions{
+		ExamID: fixture.examID, SittingID: fixture.sitting.ID, ExcludeCandidateUserID: fixture.manager.ID, Limit: 50,
+	})
+	require.NoError(t, err)
+	require.Len(t, statuses.Items, 2)
+	for _, item := range statuses.Items {
+		require.Equal(t, model.ExamAttemptSuspended, item.Attempt.State)
+		require.Equal(t, model.AttemptSuspensionCandidateReasonSecureContinuityLost, item.Suspension.CandidateReason)
+	}
 }
 
 // TestSessionExpiryAttemptFence verifies that authoritative idle/absolute

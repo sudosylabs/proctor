@@ -129,7 +129,7 @@ func (s SQLUserTokenStore) ConsumeEmailChangeUndo(ctx context.Context, input *st
 			return nil, err
 		}
 
-		rows, hashes, err := revokeAllUserSessionsAt(ctx, tx, token.UserID, at, input.RevocationReason)
+		rows, hashes, fenced, err := revokeAllUserSessionsAt(ctx, tx, token.UserID, at, input.RevocationReason)
 		if err != nil {
 			return nil, err
 		}
@@ -152,6 +152,6 @@ func (s SQLUserTokenStore) ConsumeEmailChangeUndo(ctx context.Context, input *st
 			return nil, err
 		}
 
-		return &store.EmailChangeUndoResult{User: restored, RevokedSessions: sessions, RevokedAccessHashes: hashes}, nil
+		return &store.EmailChangeUndoResult{User: restored, RevokedSessions: sessions, RevokedAccessHashes: hashes, FencedAttempts: fenced}, nil
 	})
 }

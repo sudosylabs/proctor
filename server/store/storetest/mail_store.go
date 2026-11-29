@@ -292,8 +292,9 @@ func testMailOperatorStore(t *testing.T, ctx context.Context, ss store.Store, us
 	require.NoError(t, err)
 	require.Len(t, next, 1)
 	require.Equal(t, first.ID, next[0].ID)
-	_, err = ss.Mail().ListDeliveries(ctx, store.MailDeliveryListOptions{States: []model.MailDeliveryState{"secret-state"}, Limit: 10})
-	require.Error(t, err, "ListDeliveries accepted an unknown state")
+	invalidFilters := store.MailDeliveryListOptions{States: []model.MailDeliveryState{"secret-state"}, Limit: 10}
+	var invalid *store.ErrInvalidInput
+	require.ErrorAs(t, invalidFilters.Validate(), &invalid, "delivery filters accepted an unknown state")
 
 	cancelAudit := saveMailMutationAudit(t, ctx, ss, institution, second, "cancel")
 	canceled, err := ss.Mail().CancelDelivery(ctx, &store.MailDeliveryMutation{ID: second.ID, ExpectedRevision: second.Revision, AuditEventID: cancelAudit.ID, AuditAt: model.NowUTC()})

@@ -92,7 +92,7 @@ func (s *Service) ListStudentProgressions(
 		return paging.Counted[OnboardingImportView]{}, apperror.Invalid("request.invalid", "state")
 	}
 
-	if err := (store.StudentProgressionListOptions{States: query.States}).Validate(); err != nil {
+	if validationErr := (store.StudentProgressionListOptions{States: query.States}).Validate(); validationErr != nil {
 		return paging.Counted[OnboardingImportView]{}, apperror.Invalid("request.invalid", "state")
 	}
 	states := make([]model.OnboardingImportState, 0, len(query.States))

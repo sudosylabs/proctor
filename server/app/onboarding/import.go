@@ -314,7 +314,7 @@ func (s *Service) ListOnboardingImports(
 		return paging.Page[OnboardingImportView]{}, apperror.Invalid("request.invalid", "state")
 	}
 
-	if err := (store.OnboardingImportListOptions{States: query.States}).Validate(); err != nil {
+	if validationErr := (store.OnboardingImportListOptions{States: query.States}).Validate(); validationErr != nil {
 		return paging.Page[OnboardingImportView]{}, apperror.Invalid("request.invalid", "state")
 	}
 	states := make([]model.OnboardingImportState, 0, len(query.States))

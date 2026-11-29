@@ -33,8 +33,8 @@ func testMFARekeyStore(t *testing.T, ss store.Store) {
 	retiring := seedMFACredentialSealedWith(t, ctx, ss, saveUser(t, ctx, ss).ID, mfaRekeyFixtureRetiring)
 	seedMFACredentialSealedWith(t, ctx, ss, saveUser(t, ctx, ss).ID, mfaRekeyFixturePrimary)
 
-	rollback := newMFARekeyStartFixture(t, mfaRekeyFixturePrimary, mfaRekeyFixtureRetiring)
-	rollback.AuditEventID, rollback.AuditAt = model.NewAuditEventID(), model.NowUTC()
+	rollback := newMFARekeyStartFixture(t, mfaRekeyFixturePrimary, mfaRekeyFixtureRetiring, DatabaseNow(t, ss))
+	rollback.AuditEventID, rollback.AuditAt = model.NewAuditEventID(), DatabaseNow(t, ss)
 	_, err := ss.MFA().StartRekey(ctx, rollback)
 	require.Error(t, err, "an unknown audit attempt did not abort the start")
 	_, err = ss.Job().Get(ctx, rollback.Job.ID)
@@ -59,7 +59,7 @@ func testMFARekeyStore(t *testing.T, ss store.Store) {
 	require.True(t, store.IsConflict(err), "a second rekey while one is queued: error = %v", err)
 	assertRekeyAttemptPending(t, ctx, ss, concurrent.AuditEventID)
 
-	_, err = seeder(ss).SeedPendingMFA(ctx, mfaCredentialSealedWith(saveUser(t, ctx, ss).ID, mfaRekeyFixtureRetiring))
+	_, err = seeder(ss).SeedPendingMFA(ctx, mfaCredentialSealedWith(saveUser(t, ctx, ss).ID, mfaRekeyFixtureRetiring, DatabaseNow(t, ss)))
 	require.True(t, store.IsConflict(err), "a secret sealed with the old primary after the fence: error = %v", err)
 
 	page, err := ss.MFA().ListRekeyTargets(ctx, &store.MFARekeyTargetPageRequest{JobID: first.Job.ID, PrimaryKeyID: first.PrimaryKeyID, Limit: 500})
@@ -131,13 +131,12 @@ func testMFARekeyStore(t *testing.T, ss store.Store) {
 
 func seedMFACredentialSealedWith(t *testing.T, ctx context.Context, ss store.Store, userID model.UserID, keyID string) *model.MFACredential {
 	t.Helper()
-	credential, err := seeder(ss).SeedPendingMFA(ctx, mfaCredentialSealedWith(userID, keyID))
+	credential, err := seeder(ss).SeedPendingMFA(ctx, mfaCredentialSealedWith(userID, keyID, DatabaseNow(t, ss)))
 	require.NoError(t, err)
 	return credential
 }
 
-func mfaCredentialSealedWith(userID model.UserID, keyID string) *model.MFACredential {
-	now := model.NowUTC()
+func mfaCredentialSealedWith(userID model.UserID, keyID string, now time.Time) *model.MFACredential {
 	return &model.MFACredential{UserID: userID, State: model.MFAStatePending, EncryptedSecret: "sealed-with-" + keyID,
 		EncryptionKeyID: keyID, PendingExpiresAt: model.OptionalTimeFrom(now.Add(10 * time.Minute)), CreatedAt: now}
 }
@@ -177,19 +176,18 @@ func assertRekeyAttemptPending(t *testing.T, ctx context.Context, ss store.Store
 
 func mfaRekeyStartFixture(t *testing.T, ctx context.Context, ss store.Store, user *model.User, institution *model.Institution, primaryKeyID, retiringKeyID string) *store.MFARekeyStart {
 	t.Helper()
-	input := newMFARekeyStartFixture(t, primaryKeyID, retiringKeyID)
+	input := newMFARekeyStartFixture(t, primaryKeyID, retiringKeyID, DatabaseNow(t, ss))
 	attempt, err := ss.Audit().Save(ctx, &model.AuditEvent{ActorID: user.ID, Action: string(model.ActionMFARekey),
 		Resource:  model.Resource{Type: model.ResourceInstitution, ID: institution.ID.String()},
 		ScopeType: model.RoleScopeInstitution, ScopeID: institution.ID.String(), Status: model.AuditStatusAttempt,
 		NodeID: "store-test", ClientType: string(model.SessionClientWeb), AuthMethod: "password"})
 	require.NoError(t, err)
-	input.AuditEventID, input.AuditAt = attempt.ID, model.NowUTC()
+	input.AuditEventID, input.AuditAt = attempt.ID, DatabaseNow(t, ss)
 	return input
 }
 
-func newMFARekeyStartFixture(t *testing.T, primaryKeyID, retiringKeyID string) *store.MFARekeyStart {
+func newMFARekeyStartFixture(t *testing.T, primaryKeyID, retiringKeyID string, at time.Time) *store.MFARekeyStart {
 	t.Helper()
-	at := model.NowUTC()
 	command, err := json.Marshal(map[string]string{"primary_key_id": primaryKeyID, "retiring_key_id": retiringKeyID})
 	require.NoError(t, err)
 	job, err := model.NewJob(model.NewJobID(), model.JobTypeMFARekey, command, "mfa-rekey:"+primaryKeyID+":"+retiringKeyID, at, at, 10)

@@ -53,7 +53,7 @@ func TestAdministratorMFAResetStore(t *testing.T, ss store.Store, probes ...Admi
 	require.NoError(t, err)
 	policyBefore, err := ss.AccessPolicy().Get(ctx, 0)
 	require.NoError(t, err)
-	token, err := createPersonalAccessTokenWithNotice(t, ctx, ss, newPersonalAccessToken(userID.String(), model.NewCredentialToken()), 10)
+	token, err := createPersonalAccessTokenWithNotice(t, ctx, ss, newPersonalAccessToken(userID.String(), model.NewCredentialToken(), DatabaseNow(t, ss)), 10)
 	require.NoError(t, err)
 	assertUnchanged := func(t *testing.T) {
 		t.Helper()

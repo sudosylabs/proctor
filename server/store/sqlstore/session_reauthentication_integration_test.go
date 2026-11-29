@@ -31,7 +31,7 @@ func TestPasswordReauthenticationCommitsOnlyCurrentProofAndAudit(t *testing.T) {
 			s := f.persistence
 			session, err := s.Session().Get(ctx, f.principal.SessionID)
 			require.NoError(t, err)
-			audit, _ := mfaSQLSecurityNoticeFixture(t, ctx, s, f.actor, model.MailTemplateIdentityMFAEnabled, model.NowUTC())
+			audit, _ := mfaSQLSecurityNoticeFixture(t, ctx, s, f.actor, model.MailTemplateIdentityMFAEnabled, storetest.DatabaseNow(t, s))
 			input := &store.SessionPasswordReauthentication{SessionID: session.ID, CredentialID: model.SessionCredentialID(f.principal.CredentialID), UserID: f.actor.ID, PasswordProof: passwordProofForSQLTest(t, ctx, s, f.actor.ID), AuditEventID: audit.ID}
 			switch name {
 			case "missing audit":
@@ -44,7 +44,7 @@ func TestPasswordReauthenticationCommitsOnlyCurrentProofAndAudit(t *testing.T) {
 				_, err = s.GetMaster().Exec(ctx, `INSERT INTO user_mfa_recovery(user_id,generation,reset_at,reenrollment_required,updated_at) VALUES(?,1,clock_timestamp(),true,clock_timestamp())`, f.actor.ID.String())
 			}
 			require.NoError(t, err)
-			before := model.NowUTC()
+			before := storetest.DatabaseNow(t, s)
 			result, err := s.Session().ReauthenticatePassword(ctx, input)
 			current, getErr := s.Session().Get(ctx, session.ID)
 			require.NoError(t, getErr)
@@ -57,9 +57,8 @@ func TestPasswordReauthenticationCommitsOnlyCurrentProofAndAudit(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, session.ID, result.Session.ID)
 			require.True(t, current.ReauthenticatedAt.Valid)
-			// The proof is stamped with PostgreSQL time, which may trail or
-			// lead the host clock by a few milliseconds.
-			require.WithinRange(t, current.ReauthenticatedAt.Time, before.Add(-time.Second), model.NowUTC().Add(time.Second))
+			// Both bounds come from the clock that stamps the proof.
+			require.WithinRange(t, current.ReauthenticatedAt.Time, before, storetest.DatabaseNow(t, s))
 			require.True(t, current.AuthenticatedAt.Equal(session.AuthenticatedAt))
 			require.Equal(t, session.MFACompletedAt, current.MFACompletedAt)
 			require.Equal(t, session.ExpiresAt, current.ExpiresAt)
@@ -88,14 +87,14 @@ func TestExternalReauthenticationRechecksExactIdentityAndLiveBoundSession(t *tes
 			candidate, credentials := authenticationPolicyTestSession(user.ID, "oidc", "campus", identity.ID)
 			session, savedCredentials, err := storetest.SaveSession(ctx, s, sessionCreationForSQLTest(t, ctx, s, candidate, credentials, 10))
 			require.NoError(t, err)
-			audit, _ := mfaSQLSecurityNoticeFixture(t, ctx, s, user, model.MailTemplateIdentityMFAEnabled, model.NowUTC())
+			audit, _ := mfaSQLSecurityNoticeFixture(t, ctx, s, user, model.MailTemplateIdentityMFAEnabled, storetest.DatabaseNow(t, s))
 			auditID := audit.ID.String()
 			stateHash, bindingHash := model.HashToken(model.NewCredentialToken()), model.HashToken(model.NewCredentialToken())
 			_, err = s.ExternalLoginState().Save(ctx, &store.ExternalLoginStateCreation{State: &model.ExternalLoginState{Provider: "campus", Purpose: model.ExternalAuthenticationPurposeReauthenticate, TargetUserID: user.ID, SessionID: session.ID, SessionCredentialID: savedCredentials[0].ID, ExternalIdentityID: identity.ID, AuditEventID: auditID, StateHash: stateHash, BindingHash: bindingHash, ReturnTo: "/account/security", ClientType: model.SessionClientWeb}, Lifetime: time.Minute})
 			require.NoError(t, err)
 			state, err := s.ExternalLoginState().Consume(ctx, &store.ExternalLoginStateConsumption{Provider: "campus", StateHash: stateHash, BindingHash: bindingHash})
 			require.NoError(t, err)
-			input := &store.SessionExternalReauthentication{StateID: state.ID, ProviderID: "campus", Subject: identity.Subject, AuthenticatedAt: model.NowUTC()}
+			input := &store.SessionExternalReauthentication{StateID: state.ID, ProviderID: "campus", Subject: identity.Subject, AuthenticatedAt: storetest.DatabaseNow(t, s)}
 			switch name {
 			case "wrong subject":
 				input.Subject = "another-account"
@@ -107,13 +106,13 @@ func TestExternalReauthenticationRechecksExactIdentityAndLiveBoundSession(t *tes
 				input.AuthenticatedAt = state.CreatedAt.Add(-time.Minute)
 			case "leading proof":
 				// A provider clock a little ahead of PostgreSQL is tolerated.
-				input.AuthenticatedAt = model.NowUTC().Add(20 * time.Second)
+				input.AuthenticatedAt = storetest.DatabaseNow(t, s).Add(20 * time.Second)
 			case "future proof":
-				input.AuthenticatedAt = model.NowUTC().Add(2 * time.Minute)
+				input.AuthenticatedAt = storetest.DatabaseNow(t, s).Add(2 * time.Minute)
 			case "disabled provider":
 				_, err = s.GetMaster().Exec(ctx, `UPDATE access_policies SET provider_admissions='{}'::jsonb`)
 			case "terminal audit":
-				_, err = s.Audit().Complete(ctx, &store.AuditCompletion{ID: audit.ID, Status: model.AuditStatusFail, ErrorCode: "authentication.token_invalid", Result: nil, UpdateAt: model.NowUTC()})
+				_, err = s.Audit().Complete(ctx, &store.AuditCompletion{ID: audit.ID, Status: model.AuditStatusFail, ErrorCode: "authentication.token_invalid", Result: nil, UpdateAt: storetest.DatabaseNow(t, s)})
 			}
 			require.NoError(t, err)
 			result, err := s.Session().ReauthenticateExternal(ctx, input)
@@ -154,7 +153,7 @@ func TestPasswordReauthenticationRechecksCredentialAfterWaitingForFence(t *testi
 	defer cancel()
 	f := mfaRecoveryFixture(t, ctx)
 	s := f.persistence
-	audit, _ := mfaSQLSecurityNoticeFixture(t, ctx, s, f.target, model.MailTemplateIdentityMFAEnabled, model.NowUTC())
+	audit, _ := mfaSQLSecurityNoticeFixture(t, ctx, s, f.target, model.MailTemplateIdentityMFAEnabled, storetest.DatabaseNow(t, s))
 	input := &store.SessionPasswordReauthentication{SessionID: f.targetSession.ID, CredentialID: f.targetCredential.ID, UserID: f.target.ID, PasswordProof: passwordProofForSQLTest(t, ctx, s, f.target.ID), AuditEventID: audit.ID}
 	pid, release := holdSQLAdvisoryFence(t, ctx, s, advisoryLockKey("session-user", f.target.ID.String()))
 	defer release()

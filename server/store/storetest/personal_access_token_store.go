@@ -27,9 +27,6 @@ import (
 )
 
 func TestPersonalAccessTokenStore(t *testing.T, ss store.Store) {
-	t.Run("NativeExpiryAndUsagePrecision", func(t *testing.T) {
-		testPersonalAccessTokenNativeExpiry(t, ss)
-	})
 	t.Run("LifecycleAndResolution", func(t *testing.T) {
 		testPersonalAccessTokenLifecycle(t, ss)
 	})
@@ -54,13 +51,16 @@ func TestPersonalAccessTokenStore(t *testing.T, ss store.Store) {
 	t.Run("ConcurrentReplayEmitsOneAuditAndNotice", func(t *testing.T) {
 		testPersonalAccessTokenConcurrentReplay(t, ss)
 	})
+	t.Run("NativeExpiryAndUsagePrecision", func(t *testing.T) {
+		testPersonalAccessTokenNativeExpiry(t, ss)
+	})
 }
 
 func testPersonalAccessTokenConcurrentReplay(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	saveInstitution(t, ctx, ss)
 	user, _ := saveLocalUser(t, ctx, ss)
-	token, err := createPersonalAccessTokenWithNotice(t, ctx, ss, newPersonalAccessToken(user.ID.String(), model.NewCredentialToken()), 10)
+	token, err := createPersonalAccessTokenWithNotice(t, ctx, ss, newPersonalAccessToken(user.ID.String(), model.NewCredentialToken(), DatabaseNow(t, ss)), 10)
 	require.NoError(t, err)
 
 	type transitionResult struct {
@@ -124,54 +124,51 @@ func testPersonalAccessTokenConcurrentReplay(t *testing.T, ss store.Store) {
 func testPersonalAccessTokenDatabaseClock(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	saveInstitution(t, ctx, ss)
-	for _, skew := range []time.Duration{-2 * time.Hour, 2 * time.Hour} {
-		user, _ := saveLocalUser(t, ctx, ss)
-		wallBefore := model.NowUTC().Add(-time.Minute)
-		candidate := newPersonalAccessToken(user.ID.String(), model.NewCredentialToken())
-		candidate.ExpiresAt = model.NowUTC().Add(24 * time.Hour)
-		preparation := preparePersonalAccessTokenMutation(t, ctx, ss, user.ID, "", store.PersonalAccessTokenMutationCreate, nil)
-		preparedAt := preparation.ActionAt
-		notice := personalAccessTokenNoticeFixture(t, user.ID, model.MailTemplateIdentityPersonalAccessTokenCreated, preparedAt, candidate.ExpiresAt)
-		originalOccurrenceAt := notice.Occurrence.CreatedAt
-		createdResult, err := ss.PersonalAccessToken().Create(ctx, &store.PersonalAccessTokenCreationMutation{
-			Token: candidate, MaximumActive: 10, MinimumLifetime: time.Minute, MaximumLifetime: 48 * time.Hour,
-			PreparationID: preparation.ID, Notice: notice,
-		})
-		require.NoError(t, err)
-		created := createdResult.Token
-		wallAfter := model.NowUTC().Add(time.Minute)
-		require.False(t, created.CreatedAt.Before(wallBefore), "Create(skew=%v) created_at = %s, want PostgreSQL wall time", skew, created.CreatedAt)
-		require.False(t, created.CreatedAt.After(wallAfter), "Create(skew=%v) created_at = %s, want PostgreSQL wall time", skew, created.CreatedAt)
-		require.True(t, notice.Occurrence.CreatedAt.Equal(originalOccurrenceAt), "Create(skew=%v) mutated caller occurrence", skew)
-		completed := requirePersonalAccessTokenTerminalAudit(t, ctx, ss, user.ID, "personal_access_token.create")
-		require.False(t, completed.UpdatedAt.Before(wallBefore), "Create(skew=%v) audit=%s token", skew, completed.UpdatedAt)
-		require.False(t, completed.UpdatedAt.After(wallAfter), "Create(skew=%v) audit=%s token", skew, completed.UpdatedAt)
-		require.False(t, completed.UpdatedAt.Before(created.CreatedAt), "Create(skew=%v) audit=%s token", skew, completed.UpdatedAt)
-		deliveries, listErr := ss.Mail().ListDeliveries(ctx, store.MailDeliveryListOptions{TemplateKeys: []model.MailTemplateKey{model.MailTemplateIdentityPersonalAccessTokenCreated}, Limit: 20})
-		require.NoError(t, listErr)
-		var delivery *model.MailDelivery
-		for _, candidateDelivery := range deliveries {
-			if candidateDelivery.TargetUserID == user.ID {
-				delivery = candidateDelivery
-				break
-			}
+	user, _ := saveLocalUser(t, ctx, ss)
+	wallBefore := DatabaseNow(t, ss).Truncate(time.Millisecond)
+	candidate := newPersonalAccessToken(user.ID.String(), model.NewCredentialToken(), wallBefore)
+	preparation := preparePersonalAccessTokenMutation(t, ctx, ss, user.ID, "", store.PersonalAccessTokenMutationCreate, nil)
+	preparedAt := preparation.ActionAt
+	notice := personalAccessTokenNoticeFixture(t, user.ID, model.MailTemplateIdentityPersonalAccessTokenCreated, preparedAt, candidate.ExpiresAt)
+	originalOccurrenceAt := notice.Occurrence.CreatedAt
+	createdResult, err := ss.PersonalAccessToken().Create(ctx, &store.PersonalAccessTokenCreationMutation{
+		Token: candidate, MaximumActive: 10, MinimumLifetime: time.Minute, MaximumLifetime: 48 * time.Hour,
+		PreparationID: preparation.ID, Notice: notice,
+	})
+	require.NoError(t, err)
+	created := createdResult.Token
+	wallAfter := DatabaseNow(t, ss)
+	require.False(t, created.CreatedAt.Before(wallBefore), "Create() created_at = %s, want PostgreSQL wall time", created.CreatedAt)
+	require.False(t, created.CreatedAt.After(wallAfter), "Create() created_at = %s, want PostgreSQL wall time", created.CreatedAt)
+	require.True(t, notice.Occurrence.CreatedAt.Equal(originalOccurrenceAt), "Create() mutated caller occurrence")
+	completed := requirePersonalAccessTokenTerminalAudit(t, ctx, ss, user.ID, "personal_access_token.create")
+	require.False(t, completed.UpdatedAt.Before(wallBefore), "Create() audit=%s token", completed.UpdatedAt)
+	require.False(t, completed.UpdatedAt.After(wallAfter), "Create() audit=%s token", completed.UpdatedAt)
+	require.False(t, completed.UpdatedAt.Before(created.CreatedAt), "Create() audit=%s token", completed.UpdatedAt)
+	deliveries, listErr := ss.Mail().ListDeliveries(ctx, store.MailDeliveryListOptions{TemplateKeys: []model.MailTemplateKey{model.MailTemplateIdentityPersonalAccessTokenCreated}, Limit: 20})
+	require.NoError(t, listErr)
+	var delivery *model.MailDelivery
+	for _, candidateDelivery := range deliveries {
+		if candidateDelivery.TargetUserID == user.ID {
+			delivery = candidateDelivery
+			break
 		}
-		require.NotNil(t, delivery, "Create(skew=%v) delivery=%#v token_at", skew, delivery)
-		require.True(t, delivery.CreatedAt.Equal(created.CreatedAt), "Create(skew=%v) delivery=%#v token_at", skew, delivery)
-		require.Equal(t, 24*time.Hour, delivery.Deadline.Sub(delivery.CreatedAt), "Create(skew=%v) delivery=%#v token_at", skew, delivery)
-		job, getErr := ss.Job().Get(ctx, delivery.JobID)
-		require.NoError(t, getErr)
-		require.True(t, job.CreatedAt.Equal(created.CreatedAt), "Create(skew=%v) job=%#v token_at", skew, job)
-		require.True(t, job.AvailableAt.Equal(created.CreatedAt), "Create(skew=%v) job=%#v token_at", skew, job)
 	}
+	require.NotNil(t, delivery, "Create() delivery=%#v token_at", delivery)
+	require.True(t, delivery.CreatedAt.Equal(created.CreatedAt), "Create() delivery=%#v token_at", delivery)
+	require.Equal(t, 24*time.Hour, delivery.Deadline.Sub(delivery.CreatedAt), "Create() delivery=%#v token_at", delivery)
+	job, getErr := ss.Job().Get(ctx, delivery.JobID)
+	require.NoError(t, getErr)
+	require.True(t, job.CreatedAt.Equal(created.CreatedAt), "Create() job=%#v token_at", job)
+	require.True(t, job.AvailableAt.Equal(created.CreatedAt), "Create() job=%#v token_at", job)
 }
 
 func testPersonalAccessTokenAtomicSecurityNotices(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	saveInstitution(t, ctx, ss)
 	user, _ := saveLocalUser(t, ctx, ss)
-	at := model.NowUTC().Add(-time.Minute)
-	candidate := newPersonalAccessToken(user.ID.String(), model.NewCredentialToken())
+	at := DatabaseNow(t, ss).Add(-time.Minute)
+	candidate := newPersonalAccessToken(user.ID.String(), model.NewCredentialToken(), DatabaseNow(t, ss))
 	candidate.ExpiresAt = at.Add(time.Hour)
 	createPreparation := preparePersonalAccessTokenMutation(t, ctx, ss, user.ID, "", store.PersonalAccessTokenMutationCreate, nil)
 	createdNotice := personalAccessTokenNoticeFixture(t, user.ID, model.MailTemplateIdentityPersonalAccessTokenCreated, createPreparation.ActionAt, candidate.ExpiresAt)
@@ -360,7 +357,7 @@ func testPersonalAccessTokenRejectsDisabledAccount(t *testing.T, ss store.Store)
 	saveInstitution(t, ctx, ss)
 	user, _ := saveLocalUser(t, ctx, ss)
 	raw := model.NewCredentialToken()
-	token, err := createPersonalAccessTokenWithNotice(t, ctx, ss, newPersonalAccessToken(user.ID.String(), raw), 10)
+	token, err := createPersonalAccessTokenWithNotice(t, ctx, ss, newPersonalAccessToken(user.ID.String(), raw, DatabaseNow(t, ss)), 10)
 	require.NoError(t, err)
 	at := model.TimeUTC(token.CreatedAt).Add(10 * time.Millisecond)
 	audit := saveUserProfileAuditAttempt(t, ctx, ss, user.ID.String())
@@ -386,7 +383,7 @@ func testPersonalAccessTokenLifecycle(t *testing.T, ss store.Store) {
 	unit := saveAcademicUnit(t, ctx, ss, institution.ID.String(), "", "engineering")
 	user, _ := saveLocalUser(t, ctx, ss)
 	raw := model.NewCredentialToken()
-	token := newPersonalAccessToken(user.ID.String(), raw)
+	token := newPersonalAccessToken(user.ID.String(), raw, DatabaseNow(t, ss))
 	token.AcademicUnitID = unit.ID
 	token, err := createPersonalAccessTokenWithNotice(t, ctx, ss, token, 10)
 	require.NoError(t, err)
@@ -419,7 +416,7 @@ func testPersonalAccessTokenLifecycle(t *testing.T, ss store.Store) {
 	disabled, err := changePersonalAccessTokenStateWithNotice(t, ctx, ss, token, true, 10)
 	require.NoError(t, err)
 	require.True(t, disabled.DisabledAt.Valid)
-	require.False(t, disabled.IsActiveAt(model.NowUTC()))
+	require.False(t, disabled.IsActiveAt(DatabaseNow(t, ss)))
 	_, err = ss.PersonalAccessToken().Resolve(
 		ctx,
 		model.HashToken(raw),
@@ -430,7 +427,7 @@ func testPersonalAccessTokenLifecycle(t *testing.T, ss store.Store) {
 	enabled, err := changePersonalAccessTokenStateWithNotice(t, ctx, ss, disabled, false, 10)
 	require.NoError(t, err)
 	require.False(t, enabled.DisabledAt.Valid)
-	require.True(t, enabled.IsActiveAt(model.NowUTC()))
+	require.True(t, enabled.IsActiveAt(DatabaseNow(t, ss)))
 	other, _ := saveLocalUser(t, ctx, ss)
 	otherSession, _, _ := saveSession(t, ctx, ss, other.ID.String(), 10)
 	_, err = ss.PersonalAccessToken().PrepareMutation(ctx, &store.PersonalAccessTokenMutationPreparation{
@@ -454,7 +451,7 @@ func testPersonalAccessTokenLifecycle(t *testing.T, ss store.Store) {
 	require.True(t, list[0].RevokedAt.Valid)
 
 	unscopedRaw := model.NewCredentialToken()
-	unscoped, err := createPersonalAccessTokenWithNotice(t, ctx, ss, newPersonalAccessToken(user.ID.String(), unscopedRaw), 10)
+	unscoped, err := createPersonalAccessTokenWithNotice(t, ctx, ss, newPersonalAccessToken(user.ID.String(), unscopedRaw, DatabaseNow(t, ss)), 10)
 	require.NoError(t, err)
 	require.True(t, unscoped.AcademicUnitID.IsZero())
 	unscopedResolved, err := ss.PersonalAccessToken().Resolve(
@@ -471,11 +468,11 @@ func testPersonalAccessTokenReenableMaximum(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	saveInstitution(t, ctx, ss)
 	user, _ := saveLocalUser(t, ctx, ss)
-	first, err := createPersonalAccessTokenWithNotice(t, ctx, ss, newPersonalAccessToken(user.ID.String(), model.NewCredentialToken()), 1)
+	first, err := createPersonalAccessTokenWithNotice(t, ctx, ss, newPersonalAccessToken(user.ID.String(), model.NewCredentialToken(), DatabaseNow(t, ss)), 1)
 	require.NoError(t, err)
 	_, err = changePersonalAccessTokenStateWithNotice(t, ctx, ss, first, true, 1)
 	require.NoError(t, err)
-	second, err := createPersonalAccessTokenWithNotice(t, ctx, ss, newPersonalAccessToken(user.ID.String(), model.NewCredentialToken()), 1)
+	second, err := createPersonalAccessTokenWithNotice(t, ctx, ss, newPersonalAccessToken(user.ID.String(), model.NewCredentialToken(), DatabaseNow(t, ss)), 1)
 	require.NoError(t, err)
 	_, err = changePersonalAccessTokenStateWithNotice(t, ctx, ss, first, false, 1)
 	require.True(t, store.IsConflict(err), "reenable at active limit error")
@@ -493,7 +490,7 @@ func testPersonalAccessTokenMaximumActive(t *testing.T, ss store.Store) {
 	const contenders = 8
 	inputs := make([]*store.PersonalAccessTokenCreationMutation, 0, contenders)
 	for range contenders {
-		inputs = append(inputs, personalAccessTokenCreationInput(t, ctx, ss, newPersonalAccessToken(user.ID.String(), model.NewCredentialToken()), 1))
+		inputs = append(inputs, personalAccessTokenCreationInput(t, ctx, ss, newPersonalAccessToken(user.ID.String(), model.NewCredentialToken(), DatabaseNow(t, ss)), 1))
 	}
 	start := make(chan struct{})
 	results := make(chan error, contenders)
@@ -530,20 +527,17 @@ func testPersonalAccessTokenRejectsUnknownScope(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	saveInstitution(t, ctx, ss)
 	user, _ := saveLocalUser(t, ctx, ss)
-	token := newPersonalAccessToken(user.ID.String(), model.NewCredentialToken())
+	token := newPersonalAccessToken(user.ID.String(), model.NewCredentialToken(), DatabaseNow(t, ss))
 	token.Scopes = []string{"future.permission"}
 	_, err := createPersonalAccessTokenWithNotice(t, ctx, ss, token, 10)
 	require.Error(t, err, "Create() accepted an unknown action scope")
-	token = newPersonalAccessToken(user.ID.String(), model.NewCredentialToken())
+	token = newPersonalAccessToken(user.ID.String(), model.NewCredentialToken(), DatabaseNow(t, ss))
 	token.Scopes = []string{string(model.ActionRoleBindingManage)}
 	_, err = createPersonalAccessTokenWithNotice(t, ctx, ss, token, 10)
 	require.Error(t, err, "Create() accepted an interactive-only action scope")
 }
 
-func newPersonalAccessToken(
-	userID string,
-	raw string,
-) *model.PersonalAccessToken {
+func newPersonalAccessToken(userID, raw string, at time.Time) *model.PersonalAccessToken {
 	return &model.PersonalAccessToken{
 		UserID:      model.UserID(userID),
 		Description: "automation token",
@@ -552,6 +546,6 @@ func newPersonalAccessToken(
 			string(model.ActionAcademicUnitView),
 			string(model.ActionClassView),
 		},
-		ExpiresAt: model.NowUTC().Add(24 * time.Hour),
+		ExpiresAt: at.Add(24 * time.Hour),
 	}
 }

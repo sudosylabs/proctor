@@ -83,7 +83,7 @@ func testMFALifecycleAndSessionAssurance(t *testing.T, ss store.Store) {
 	activationAudit, activationNotice := mfaSecurityNoticeFixture(t, ctx, ss, user, model.MailTemplateIdentityMFAEnabled, now)
 	activated, err := ss.MFA().Activate(ctx, &store.MFAActivationMutation{
 		Principal: mfaPrincipal(t, ctx, ss, raw.access), RecentAuthenticationTTL: time.Hour,
-		CredentialID: pending.ID, UserID: user.ID, TimeStep: time.Now().Unix() / 30,
+		CredentialID: pending.ID, UserID: user.ID, TimeStep: DatabaseNow(t, ss).Unix() / 30,
 		RecoveryCodes: []*model.MFARecoveryCode{
 			{CodeHash: firstHash},
 			{CodeHash: secondHash},
@@ -96,7 +96,7 @@ func testMFALifecycleAndSessionAssurance(t *testing.T, ss store.Store) {
 	require.True(t, activated.Credential.IsActive())
 	require.Equal(t, model.AuthenticationMultiFactor, activated.Session.AuthenticationStrength)
 	require.False(t, activated.Session.MFACompletedAt.Time.Before(model.TimeUTC(now.Add(-1*time.Millisecond))))
-	require.False(t, activated.Session.MFACompletedAt.Time.After(model.NowUTC()))
+	require.False(t, activated.Session.MFACompletedAt.Time.After(DatabaseNow(t, ss)))
 	require.Len(t, activated.AccessTokenHashes, 1)
 	require.Equal(t, model.HashToken(raw.access), activated.AccessTokenHashes[0])
 	countSummary, err := ss.MFA().SummarizeRecoveryCodes(ctx, user.ID)
@@ -110,7 +110,7 @@ func testMFALifecycleAndSessionAssurance(t *testing.T, ss store.Store) {
 	require.False(t, summary.GeneratedAt.IsZero(), "SummarizeRecoveryCodes() generated_at")
 	// One time step for both calls: recomputing it could cross a 30-second
 	// boundary between them and turn the replay into a fresh step.
-	step := time.Now().Unix()/30 + 1
+	step := DatabaseNow(t, ss).Unix()/30 + 1
 	require.NoError(t, ss.MFA().ConsumeSecondFactor(
 		ctx, &store.MFASecondFactorConsumption{UserID: user.ID, TimeStep: step, RecoveryCodeHash: "", Now: now.Add(1 * time.Millisecond)},
 	))
@@ -233,7 +233,7 @@ func testMFARecoveryCodeConsumptionIsSerialized(t *testing.T, ss store.Store) {
 	audit, notice := mfaSecurityNoticeFixture(t, ctx, ss, user, model.MailTemplateIdentityMFAEnabled, base.Add(1*time.Millisecond))
 	_, err := ss.MFA().Activate(ctx, &store.MFAActivationMutation{
 		Principal: mfaPrincipal(t, ctx, ss, raw.access), RecentAuthenticationTTL: time.Hour,
-		CredentialID: pending.ID, UserID: user.ID, TimeStep: time.Now().Unix() / 30,
+		CredentialID: pending.ID, UserID: user.ID, TimeStep: DatabaseNow(t, ss).Unix() / 30,
 		RecoveryCodes: []*model.MFARecoveryCode{{CodeHash: codeHash}}, SessionID: session.ID, At: model.TimeUTC(base.Add(1 * time.Millisecond)),
 		AuditEventID: audit.ID, AuditAt: base.Add(1 * time.Millisecond), Notice: notice,
 	})
@@ -282,7 +282,7 @@ func testMFATransitionMailAndAuditRollbackTogether(t *testing.T, ss store.Store)
 	missingAuditID := model.NewAuditEventID()
 	_, err := ss.MFA().Activate(ctx, &store.MFAActivationMutation{
 		Principal: mfaPrincipal(t, ctx, ss, raw.access), RecentAuthenticationTTL: time.Hour,
-		CredentialID: pending.ID, UserID: user.ID, TimeStep: time.Now().Unix() / 30,
+		CredentialID: pending.ID, UserID: user.ID, TimeStep: DatabaseNow(t, ss).Unix() / 30,
 		RecoveryCodes: []*model.MFARecoveryCode{{CodeHash: model.HashToken(model.NewCredentialToken())}},
 		SessionID:     session.ID, At: model.TimeUTC(at), AuditEventID: missingAuditID, AuditAt: at, Notice: notice,
 	})
@@ -299,7 +299,7 @@ func testMFATransitionMailAndAuditRollbackTogether(t *testing.T, ss store.Store)
 	audit, replayNotice := mfaSecurityNoticeFixture(t, ctx, ss, user, model.MailTemplateIdentityMFAEnabled, at.Add(1*time.Millisecond))
 	_, err = ss.MFA().Activate(ctx, &store.MFAActivationMutation{
 		Principal: mfaPrincipal(t, ctx, ss, raw.access), RecentAuthenticationTTL: time.Hour,
-		CredentialID: pending.ID, UserID: user.ID, TimeStep: time.Now().Unix() / 30,
+		CredentialID: pending.ID, UserID: user.ID, TimeStep: DatabaseNow(t, ss).Unix() / 30,
 		RecoveryCodes: []*model.MFARecoveryCode{{CodeHash: model.HashToken(model.NewCredentialToken())}},
 		SessionID:     session.ID, At: model.TimeUTC(at.Add(1 * time.Millisecond)), AuditEventID: audit.ID, AuditAt: at.Add(1 * time.Millisecond), Notice: replayNotice,
 	})
@@ -307,7 +307,7 @@ func testMFATransitionMailAndAuditRollbackTogether(t *testing.T, ss store.Store)
 	replayAudit, secondNotice := mfaSecurityNoticeFixture(t, ctx, ss, user, model.MailTemplateIdentityMFAEnabled, at.Add(2*time.Millisecond))
 	_, err = ss.MFA().Activate(ctx, &store.MFAActivationMutation{
 		Principal: mfaPrincipal(t, ctx, ss, raw.access), RecentAuthenticationTTL: time.Hour,
-		CredentialID: pending.ID, UserID: user.ID, TimeStep: time.Now().Unix() / 30,
+		CredentialID: pending.ID, UserID: user.ID, TimeStep: DatabaseNow(t, ss).Unix() / 30,
 		RecoveryCodes: []*model.MFARecoveryCode{{CodeHash: model.HashToken(model.NewCredentialToken())}},
 		SessionID:     session.ID, At: model.TimeUTC(at.Add(2 * time.Millisecond)), AuditEventID: replayAudit.ID, AuditAt: at.Add(2 * time.Millisecond), Notice: secondNotice,
 	})
@@ -337,7 +337,7 @@ func savePendingMFA(
 	userID model.UserID,
 ) *model.MFACredential {
 	t.Helper()
-	now := model.NowUTC()
+	now := DatabaseNow(t, ss)
 	credential, err := seeder(ss).SeedPendingMFA(ctx, &model.MFACredential{
 		UserID:           userID,
 		State:            model.MFAStatePending,

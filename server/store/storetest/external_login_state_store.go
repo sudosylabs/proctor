@@ -18,11 +18,7 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-type ExternalLoginStateSQLProbe struct {
-	Backdate func(*testing.T, model.ExternalLoginStateID, time.Time, time.Time)
-}
-
-func TestExternalLoginStateStore(t *testing.T, ss store.Store, probe ExternalLoginStateSQLProbe) {
+func TestExternalLoginStateStore(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	stateToken := model.NewCredentialToken()
 	bindingToken := model.NewCredentialToken()
@@ -91,8 +87,7 @@ func TestExternalLoginStateStore(t *testing.T, ss store.Store, probe ExternalLog
 	}
 	expired, err = ss.ExternalLoginState().Save(ctx, &store.ExternalLoginStateCreation{State: expired, Lifetime: 2 * time.Minute})
 	require.NoError(t, err)
-	pastExpiry := model.NowUTC().Add(-time.Minute)
-	probe.Backdate(t, expired.ID, pastExpiry.Add(-2*time.Minute), pastExpiry)
+	AdvanceClock(t, ss, 3*time.Minute)
 	_, err = ss.ExternalLoginState().Consume(
 		ctx,
 		&store.ExternalLoginStateConsumption{Provider: expired.Provider, StateHash: expired.StateHash, BindingHash: expired.BindingHash},
@@ -111,8 +106,7 @@ func TestExternalLoginStateStore(t *testing.T, ss store.Store, probe ExternalLog
 		StateHash: model.HashToken(model.NewCredentialToken()), BindingHash: model.HashToken(model.NewCredentialToken()),
 		ReturnTo: "/account/security", ClientType: model.SessionClientWeb}, Lifetime: time.Minute})
 	require.NoError(t, err)
-	pastExpiry = model.NowUTC().Add(-time.Minute)
-	probe.Backdate(t, abandoned.ID, pastExpiry.Add(-time.Minute), pastExpiry)
+	AdvanceClock(t, ss, 2*time.Minute)
 	maintained, err := ss.ExternalLoginState().Maintain(ctx, 1)
 	require.NoError(t, err)
 	require.Equal(t, 1, maintained.Terminalized)
@@ -122,12 +116,15 @@ func TestExternalLoginStateStore(t *testing.T, ss store.Store, probe ExternalLog
 	require.NoError(t, err)
 	require.Equal(t, model.AuditStatusFail, terminalAudit.Status)
 	require.Equal(t, "authentication.external.expired", terminalAudit.ErrorCode)
-	retainedExpiry := model.NowUTC().Add(-25 * time.Hour)
-	probe.Backdate(t, abandoned.ID, retainedExpiry.Add(-time.Minute), retainedExpiry)
-	maintained, err = ss.ExternalLoginState().Maintain(ctx, 1)
-	require.NoError(t, err)
-	require.Equal(t, 0, maintained.Terminalized)
-	require.Equal(t, 1, maintained.Purged)
+	AdvanceClock(t, ss, 25*time.Hour)
+	for range 4 {
+		maintained, err = ss.ExternalLoginState().Maintain(ctx, 1)
+		require.NoError(t, err)
+		require.Equal(t, 0, maintained.Terminalized)
+		require.Equal(t, 1, maintained.Purged)
+	}
+	require.False(t, maintained.More)
+
 	_, err = ss.ExternalLoginState().GetByStateHash(ctx, abandoned.StateHash)
 	require.True(t, store.IsNotFound(err), "purged state error")
 	for _, invalidLimit := range []int{0, 1001} {

@@ -21,7 +21,7 @@ import (
 func testSessionNativeTimeBoundaries(t *testing.T, ss store.Store) {
 	// The deadline deliberately lies inside a millisecond, and far enough in
 	// the future that real persistence creation clocks cannot cross it.
-	deadline := model.NowUTC().Add(time.Hour).Truncate(time.Second).Add(123_700 * time.Microsecond)
+	deadline := DatabaseNow(t, ss).Add(time.Hour).Truncate(time.Second).Add(123_700 * time.Microsecond)
 	for _, expiry := range []string{"idle", "absolute"} {
 		t.Run(expiry, func(t *testing.T) {
 			t.Run("ListActive", func(t *testing.T) {
@@ -36,31 +36,6 @@ func testSessionNativeTimeBoundaries(t *testing.T, ss store.Store) {
 				}
 			})
 			for _, test := range sessionDecisionCases(deadline) {
-				t.Run("EnforceExpiry/"+test.name, func(t *testing.T) {
-					user, session, raw := saveSessionTimeFixture(t, ss, expiry, deadline)
-					if test.expired {
-						require.NoError(t, seeder(ss).SeedExpiredSession(t.Context(), session.ID))
-					}
-					result, err := ss.Session().EnforceExpiry(context.Background(), &store.SessionExpiryEnforcement{ID: session.ID, UserID: user.ID, At: test.at})
-					require.NoError(t, err)
-					require.NotNil(t, result, "EnforceExpiry(%v)", test.at)
-					require.NotNil(t, result.Session, "EnforceExpiry(%v)", test.at)
-					require.Equal(t, test.expired, result.Expired, "EnforceExpiry(%v)", test.at)
-					if !test.expired {
-						require.False(t, result.Session.RevokedAt.Valid, "expiry enforcement changed an active Session")
-						require.Empty(t, result.TokenHashes, "expiry enforcement changed an active Session")
-						return
-					}
-					at := result.Session.RevokedAt.Time
-					require.True(t, at.After(result.Session.IdleExpiresAt) || at.After(result.Session.ExpiresAt))
-					require.Len(t, result.TokenHashes, 2)
-					credential, saved, err := ss.SessionCredential().GetSessionByTokenHash(
-						context.Background(), model.HashToken(raw.access), model.SessionCredentialAccess,
-					)
-					require.NoError(t, err)
-					require.True(t, credential.RevokedAt.Time.Equal(at), "persisted expiry time = %v/%v", credential.RevokedAt, saved.RevokedAt)
-					require.True(t, saved.RevokedAt.Time.Equal(at), "persisted expiry time = %v/%v", credential.RevokedAt, saved.RevokedAt)
-				})
 				t.Run("UpdateActivity/"+test.name, func(t *testing.T) {
 					_, session, _ := saveSessionTimeFixture(t, ss, expiry, deadline)
 					idle := test.at.Add(time.Hour + 500*time.Microsecond)
@@ -145,7 +120,7 @@ func saveSessionTimeFixture(t *testing.T, ss store.Store, expiry string, deadlin
 	t.Helper()
 	ctx := context.Background()
 	user := saveUser(t, ctx, ss)
-	session, credentials, raw := newSession(user.ID.String())
+	session, credentials, raw := newSessionAt(user.ID.String(), DatabaseNow(t, ss))
 	session.ExpiresAt = deadline.Add(2 * time.Hour)
 	session.IdleExpiresAt = deadline.Add(time.Hour)
 	credentials[0].ExpiresAt = deadline

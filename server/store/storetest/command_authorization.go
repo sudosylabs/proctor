@@ -231,7 +231,7 @@ func commandAuthorityTokenPrincipal(
 	ceiling model.AcademicUnitID,
 ) model.Principal {
 	t.Helper()
-	token := newPersonalAccessToken(user.ID.String(), model.NewCredentialToken())
+	token := newPersonalAccessToken(user.ID.String(), model.NewCredentialToken(), DatabaseNow(t, ss))
 	token.Scopes = make([]string, 0, len(actions))
 	for _, action := range actions {
 		token.Scopes = append(token.Scopes, string(action))

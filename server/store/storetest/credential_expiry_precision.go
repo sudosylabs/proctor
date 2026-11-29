@@ -23,8 +23,8 @@ func testPersonalAccessTokenNativeExpiry(t *testing.T, ss store.Store) {
 	saveInstitution(t, ctx, ss)
 	user, _ := saveLocalUser(t, ctx, ss)
 	raw := model.NewCredentialToken()
-	candidate := newPersonalAccessToken(user.ID.String(), raw)
-	deadline := model.NowUTC().Truncate(time.Millisecond).Add(time.Hour + 700*time.Microsecond)
+	candidate := newPersonalAccessToken(user.ID.String(), raw, DatabaseNow(t, ss))
+	deadline := DatabaseNow(t, ss).Truncate(time.Millisecond).Add(2*time.Minute + 700*time.Microsecond)
 	candidate.ExpiresAt = deadline
 	saved, err := createPersonalAccessTokenWithNotice(t, ctx, ss, candidate, 10)
 	require.NoError(t, err)
@@ -41,7 +41,7 @@ func testPersonalAccessTokenNativeExpiry(t *testing.T, ss store.Store) {
 	again, err := ss.PersonalAccessToken().Resolve(ctx, model.HashToken(raw), deadline.Add(time.Hour), time.Hour)
 	require.NoError(t, err)
 	require.Equal(t, first, again.Token.LastUsedAt)
-	require.NoError(t, seeder(ss).SeedExpiredPersonalAccessToken(ctx, saved.ID))
+	AdvanceClock(t, ss, 3*time.Minute)
 	_, err = ss.PersonalAccessToken().Resolve(ctx, model.HashToken(raw), before.Add(-100*24*time.Hour), time.Hour)
 	require.True(t, store.IsNotFound(err))
 }
@@ -55,7 +55,7 @@ func testMFANativeExpiry(t *testing.T, ss store.Store) {
 				CredentialID: model.NewMFACredentialID(), UserID: userID,
 				SessionID: sessionID, At: at, TimeStep: 1,
 				RecoveryCodes: []*model.MFARecoveryCode{{CodeHash: model.HashToken(model.NewCredentialToken())}},
-				AuditEventID:  model.NewAuditEventID(), AuditAt: model.NowUTC(),
+				AuditEventID:  model.NewAuditEventID(), AuditAt: DatabaseNow(t, ss),
 			})
 			var invalid *store.ErrInvalidInput
 			require.ErrorAs(t, err, &invalid, "Activate(%s)", at)
@@ -78,21 +78,21 @@ func testMFANativeExpiry(t *testing.T, ss store.Store) {
 		t.Run("activation/"+point.name, func(t *testing.T) {
 			ctx := context.Background()
 			user := saveUser(t, ctx, ss)
-			deadline := model.NowUTC().Truncate(time.Millisecond).Add(time.Minute + 700*time.Microsecond)
-			candidate, credentials, _ := newSession(user.ID.String())
+			deadline := DatabaseNow(t, ss).Truncate(time.Millisecond).Add(time.Minute + 700*time.Microsecond)
+			candidate, credentials, _ := newSessionAt(user.ID.String(), DatabaseNow(t, ss))
 			session, savedCredentials, err := SaveSession(ctx, ss, testSessionCreation(t, ctx, ss, candidate, credentials, 10))
 			require.NoError(t, err)
 			at := deadline.Add(point.offset).In(time.FixedZone("test", 2*60*60))
 			pending, saveErr := seeder(ss).SeedPendingMFA(ctx, &model.MFACredential{
 				UserID: user.ID, State: model.MFAStatePending,
 				EncryptedSecret: "encrypted-secret", EncryptionKeyID: "0123456789abcdef0123456789abcdef",
-				CreatedAt: model.NowUTC(), PendingExpiresAt: model.OptionalTimeFrom(deadline),
+				CreatedAt: DatabaseNow(t, ss), PendingExpiresAt: model.OptionalTimeFrom(deadline),
 			})
 			require.NoError(t, saveErr)
 			audit, notice := mfaSecurityNoticeFixture(t, ctx, ss, user, model.MailTemplateIdentityMFAEnabled, at)
 			_, err = ss.MFA().Activate(ctx, &store.MFAActivationMutation{
 				Principal: mfaSessionPrincipal(session, savedCredentials[0]), RecentAuthenticationTTL: time.Hour,
-				CredentialID: pending.ID, UserID: user.ID, TimeStep: time.Now().Unix() / 30,
+				CredentialID: pending.ID, UserID: user.ID, TimeStep: DatabaseNow(t, ss).Unix() / 30,
 				RecoveryCodes: []*model.MFARecoveryCode{{CodeHash: model.HashToken(model.NewCredentialToken())}},
 				SessionID:     session.ID, At: at, AuditEventID: audit.ID, AuditAt: at, Notice: notice,
 			})
@@ -110,7 +110,7 @@ func testMFANativeExpiry(t *testing.T, ss store.Store) {
 			require.NoError(t, getErr)
 			if point.valid {
 				require.Equal(t, model.AuthenticationMultiFactor, current.AuthenticationStrength, "MFA upgrade lost its native decision instant")
-				require.False(t, current.MFACompletedAt.Time.Before(session.CreatedAt) || current.MFACompletedAt.Time.After(model.NowUTC()), "MFA upgrade lost its native decision instant")
+				require.False(t, current.MFACompletedAt.Time.Before(session.CreatedAt) || current.MFACompletedAt.Time.After(DatabaseNow(t, ss)), "MFA upgrade lost its native decision instant")
 			} else {
 				require.Equal(t, session.AuthenticationStrength, current.AuthenticationStrength, "expired MFA operation changed Session assurance")
 				require.False(t, current.MFACompletedAt.Valid, "expired MFA operation recorded MFA completion")

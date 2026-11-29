@@ -34,16 +34,15 @@ func TestBrowserAuthenticationMaintenanceIsBoundedAndMultiNodeSafe(t *testing.T)
 	institution, err := first.SeedInstitution(ctx, &model.Institution{Name: "desktop-maintenance", DisplayName: "Desktop Maintenance"})
 	require.NoError(t, err)
 	const total = 24
-	for index := 0; index < total; index++ {
-		createdAt := model.NowUTC().Add(-10 * time.Minute)
-		transaction, _, _, _, _ := desktopAuthorizationTransactionForSQLTest(createdAt, institution.ID)
+	for range total {
+		transaction, _, _, _, _ := desktopAuthorizationTransactionForSQLTest(institution.ID)
 		_, err = first.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
 		require.NoError(t, err)
-		_, err = first.GetMaster().Exec(ctx, `UPDATE browser_authentication_transactions
-			SET created_at=?,updated_at=?,expires_at=? WHERE id=?`, createdAt, createdAt,
-			createdAt.Add(transaction.Lifetime), transaction.ID.String())
-		require.NoError(t, err)
 	}
+	for _, node := range []*SQLStore{first, second} {
+		storetest.AdvanceClock(t, node, model.BrowserAuthenticationTransactionLifetime+time.Minute)
+	}
+
 	type outcome struct {
 		result *store.BrowserAuthenticationMaintenanceResult
 		err    error
@@ -140,8 +139,8 @@ func TestDesktopAuthorizationExchangeSerializesWithConcurrentUserDisable(t *test
 	disableResult := make(chan disableOutcome, 1)
 	// The fixture asserts, so it is built on the test goroutine.
 	disable := storetest.UserDisabledStateChangeWithNotice(t, &store.UserDisabledStateChange{
-		ID: user.ID, ExpectedRevision: user.Revision, Disabled: true, ChangedAt: model.NowUTC(),
-		RevocationReason: model.SessionRevocationAccountDisabled, AuditEventID: disableAudit.ID, AuditAt: model.NowUTC(),
+		ID: user.ID, ExpectedRevision: user.Revision, Disabled: true, ChangedAt: storetest.DatabaseNow(t, persistence),
+		RevocationReason: model.SessionRevocationAccountDisabled, AuditEventID: disableAudit.ID, AuditAt: storetest.DatabaseNow(t, persistence),
 		Capabilities: store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}},
 	})
 	go func() {
@@ -177,7 +176,7 @@ func TestDesktopAuthorizationIssueCodeSerializesWithConcurrentUserDisableAcrossN
 	institution, err := primary.SeedInstitution(ctx, &model.Institution{Name: "desktop-issue-disable-race", DisplayName: "Desktop Issue Disable Race"})
 	require.NoError(t, err)
 	user := saveIntegrationUser(t, ctx, primary, &model.User{Username: "desktop-issue-disable-race", Email: "desktop-issue-disable-race@example.edu"})
-	transaction, handle, proof, state, _ := desktopAuthorizationTransactionForSQLTest(model.NowUTC(), institution.ID)
+	transaction, handle, proof, state, _ := desktopAuthorizationTransactionForSQLTest(institution.ID)
 	_, err = primary.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
 	require.NoError(t, err)
 	binding := bindAndAuthenticateDesktopAuthorizationForSQLTest(t, ctx, primary, handle, proof, state, user.ID,
@@ -209,8 +208,8 @@ func TestDesktopAuthorizationIssueCodeSerializesWithConcurrentUserDisableAcrossN
 	disableResult := make(chan disableOutcome, 1)
 	// The fixture asserts, so it is built on the test goroutine.
 	disable := storetest.UserDisabledStateChangeWithNotice(t, &store.UserDisabledStateChange{
-		ID: user.ID, ExpectedRevision: user.Revision, Disabled: true, ChangedAt: model.NowUTC(),
-		RevocationReason: model.SessionRevocationAccountDisabled, AuditEventID: disableAudit.ID, AuditAt: model.NowUTC(),
+		ID: user.ID, ExpectedRevision: user.Revision, Disabled: true, ChangedAt: storetest.DatabaseNow(t, primary),
+		RevocationReason: model.SessionRevocationAccountDisabled, AuditEventID: disableAudit.ID, AuditAt: storetest.DatabaseNow(t, primary),
 		Capabilities: store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}},
 	})
 	go func() {
@@ -224,12 +223,13 @@ func TestDesktopAuthorizationIssueCodeSerializesWithConcurrentUserDisableAcrossN
 		err    error
 	}
 	issueResult := make(chan issueOutcome, 1)
+	issueAt := storetest.DatabaseNow(t, primary)
 	go func() {
 		result, issueErr := primary.BrowserAuthentication().IssueCode(ctx, &store.DesktopAuthorizationCodeIssue{
 			BindingHash: model.HashToken(binding), StateHash: model.HashToken(state), CodeHash: model.HashToken(model.NewCredentialToken()),
 			ExpectedUserID: user.ID, CodeLifetime: 45 * time.Second,
 			Capabilities: store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}},
-			AuditEventID: issueAudit.ID, AuditAt: model.NowUTC(),
+			AuditEventID: issueAudit.ID, AuditAt: issueAt,
 		})
 		issueResult <- issueOutcome{result: result, err: issueErr}
 	}()
@@ -258,7 +258,7 @@ func TestDesktopAuthorizationRejectsArchivedUsersWithoutConsumingProofsOrCodes(t
 	institution, err := persistence.SeedInstitution(ctx, &model.Institution{Name: "desktop-archived-user", DisplayName: "Desktop Archived User"})
 	require.NoError(t, err)
 	user := saveIntegrationUser(t, ctx, persistence, &model.User{Username: "desktop-archived-user", Email: "desktop-archived-user@example.edu"})
-	transaction, handle, proof, state, verifier := desktopAuthorizationTransactionForSQLTest(model.NowUTC(), institution.ID)
+	transaction, handle, proof, state, verifier := desktopAuthorizationTransactionForSQLTest(institution.ID)
 	_, err = persistence.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
 	require.NoError(t, err)
 	binding := bindAndAuthenticateDesktopAuthorizationForSQLTest(t, ctx, persistence, handle, proof, state, user.ID,
@@ -269,7 +269,7 @@ func TestDesktopAuthorizationRejectsArchivedUsersWithoutConsumingProofsOrCodes(t
 	issueAudit := saveDesktopAuthorizationAuditForSQLTest(t, ctx, persistence, institution.ID, user.ID, "archived-issue")
 	issue := &store.DesktopAuthorizationCodeIssue{BindingHash: model.HashToken(binding), StateHash: model.HashToken(state), CodeHash: model.HashToken(code),
 		ExpectedUserID: user.ID, CodeLifetime: 45 * time.Second, Capabilities: store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}},
-		AuditEventID: issueAudit.ID, AuditAt: model.NowUTC()}
+		AuditEventID: issueAudit.ID, AuditAt: storetest.DatabaseNow(t, persistence)}
 	result, issueErr := persistence.BrowserAuthentication().IssueCode(ctx, issue)
 	require.Nil(t, result, "IssueCode(archived User)")
 	require.True(t, store.IsNotFound(issueErr), "IssueCode(archived User)")
@@ -277,7 +277,7 @@ func TestDesktopAuthorizationRejectsArchivedUsersWithoutConsumingProofsOrCodes(t
 	_, err = persistence.GetMaster().Exec(ctx, `UPDATE users SET archived_at=NULL WHERE id=?`, user.ID.String())
 	require.NoError(t, err)
 	issueAudit = saveDesktopAuthorizationAuditForSQLTest(t, ctx, persistence, institution.ID, user.ID, "issue-after-unarchive")
-	issue.AuditEventID, issue.AuditAt = issueAudit.ID, model.NowUTC()
+	issue.AuditEventID, issue.AuditAt = issueAudit.ID, storetest.DatabaseNow(t, persistence)
 	_, err = persistence.BrowserAuthentication().IssueCode(ctx, issue)
 	require.NoError(t, err)
 
@@ -295,7 +295,7 @@ func TestDesktopAuthorizationRejectsArchivedUsersWithoutConsumingProofsOrCodes(t
 	_, err = persistence.GetMaster().Exec(ctx, `UPDATE users SET archived_at=NULL WHERE id=?`, user.ID.String())
 	require.NoError(t, err)
 	exchangeAudit = saveDesktopAuthorizationAuditForSQLTest(t, ctx, persistence, institution.ID, user.ID, "exchange-after-unarchive")
-	exchange.AuditEventID, exchange.AuditAt = exchangeAudit.ID, model.NowUTC()
+	exchange.AuditEventID, exchange.AuditAt = exchangeAudit.ID, storetest.DatabaseNow(t, persistence)
 	exchanged, exchangeErr = persistence.BrowserAuthentication().Exchange(ctx, exchange)
 	require.NoError(t, exchangeErr, "Exchange after unarchive did not retain code")
 	require.NotNil(t, exchanged, "Exchange after unarchive did not retain code")
@@ -313,12 +313,12 @@ func TestDesktopAuthorizationRejectsMismatchedOrArchivedExternalIdentity(t *test
 	user := saveIntegrationUser(t, ctx, persistence, &model.User{Username: "desktop-external-user", Email: "desktop-external-user@example.edu"})
 	other := saveIntegrationUser(t, ctx, persistence, &model.User{Username: "desktop-external-other", Email: "desktop-external-other@example.edu"})
 	identity, err := persistence.SeedExternalIdentity(ctx, &model.ExternalIdentity{UserID: user.ID, Provider: "campus-cas",
-		Subject: "desktop-external-user", LastSeenAt: model.OptionalTimeFrom(model.NowUTC())})
+		Subject: "desktop-external-user", LastSeenAt: model.OptionalTimeFrom(storetest.DatabaseNow(t, persistence))})
 	require.NoError(t, err)
 	otherIdentity, err := persistence.SeedExternalIdentity(ctx, &model.ExternalIdentity{UserID: other.ID, Provider: "campus-cas",
-		Subject: "desktop-external-other", LastSeenAt: model.OptionalTimeFrom(model.NowUTC())})
+		Subject: "desktop-external-other", LastSeenAt: model.OptionalTimeFrom(storetest.DatabaseNow(t, persistence))})
 	require.NoError(t, err)
-	transaction, handle, proof, state, verifier := desktopAuthorizationTransactionForSQLTest(model.NowUTC(), institution.ID)
+	transaction, handle, proof, state, verifier := desktopAuthorizationTransactionForSQLTest(institution.ID)
 	_, err = persistence.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
 	require.NoError(t, err)
 	binding, err := bindDesktopAuthorizationForSQLTest(ctx, persistence, handle, proof, state)
@@ -329,20 +329,20 @@ func TestDesktopAuthorizationRejectsMismatchedOrArchivedExternalIdentity(t *test
 	result, authenticationErr := persistence.BrowserAuthentication().AuthenticateDesktopAuthorization(ctx,
 		&store.DesktopAuthorizationAuthentication{BindingHash: model.HashToken(binding), UserID: user.ID,
 			AuthenticationMethod: "oidc", AuthenticationProviderID: "campus-cas", ExternalIdentityID: otherIdentity.ID,
-			AuthenticationStrength: model.AuthenticationSingleFactor, AuthenticatedAt: model.NowUTC(), Capabilities: capabilities})
+			AuthenticationStrength: model.AuthenticationSingleFactor, AuthenticatedAt: storetest.DatabaseNow(t, persistence), Capabilities: capabilities})
 	require.Nil(t, result, "AuthenticateDesktopAuthorization(mismatched identity)")
 	require.ErrorIs(t, authenticationErr, store.ErrAuthenticationMethodDisabled, "AuthenticateDesktopAuthorization(mismatched identity)")
 	result, authenticationErr = persistence.BrowserAuthentication().AuthenticateDesktopAuthorization(ctx,
 		&store.DesktopAuthorizationAuthentication{BindingHash: model.HashToken(binding), UserID: user.ID,
 			AuthenticationMethod: "oidc", AuthenticationProviderID: "campus-cas", ExternalIdentityID: identity.ID,
-			AuthenticationStrength: model.AuthenticationSingleFactor, AuthenticatedAt: model.NowUTC(), Capabilities: capabilities})
+			AuthenticationStrength: model.AuthenticationSingleFactor, AuthenticatedAt: storetest.DatabaseNow(t, persistence), Capabilities: capabilities})
 	require.NoError(t, authenticationErr, "AuthenticateDesktopAuthorization(matched identity)")
 	require.NotNil(t, result, "AuthenticateDesktopAuthorization(matched identity)")
 	require.False(t, result.Denied, "AuthenticateDesktopAuthorization(matched identity)")
 	issue := &store.DesktopAuthorizationCodeIssue{BindingHash: model.HashToken(binding), StateHash: model.HashToken(state),
 		CodeHash: model.HashToken(code), ExpectedUserID: user.ID, CodeLifetime: 45 * time.Second,
 		Capabilities: store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{"campus-cas": {}}},
-		AuditEventID: issueAudit.ID, AuditAt: model.NowUTC()}
+		AuditEventID: issueAudit.ID, AuditAt: storetest.DatabaseNow(t, persistence)}
 	_, err = persistence.BrowserAuthentication().IssueCode(ctx, issue)
 	require.NoError(t, err)
 	_, err = persistence.GetMaster().Exec(ctx, `UPDATE external_identities SET archived_at=clock_timestamp() WHERE id=?`, identity.ID.String())
@@ -357,7 +357,7 @@ func TestDesktopAuthorizationRejectsMismatchedOrArchivedExternalIdentity(t *test
 	_, err = persistence.GetMaster().Exec(ctx, `UPDATE external_identities SET archived_at=NULL WHERE id=?`, identity.ID.String())
 	require.NoError(t, err)
 	exchangeAudit = saveDesktopAuthorizationAuditForSQLTest(t, ctx, persistence, institution.ID, user.ID, "external-exchange-after-restore")
-	exchange.AuditEventID, exchange.AuditAt = exchangeAudit.ID, model.NowUTC()
+	exchange.AuditEventID, exchange.AuditAt = exchangeAudit.ID, storetest.DatabaseNow(t, persistence)
 	exchanged, exchangeErr = persistence.BrowserAuthentication().Exchange(ctx, exchange)
 	require.NoError(t, exchangeErr, "Exchange after identity restore did not retain code")
 	require.NotNil(t, exchanged, "Exchange after identity restore did not retain code")
@@ -373,7 +373,7 @@ func TestDesktopAuthorizationMaximumActiveSessionConflictDoesNotConsumeCode(t *t
 	require.NoError(t, err)
 	user := saveIntegrationUser(t, ctx, persistence, &model.User{Username: "desktop-session-limit", Email: "desktop-session-limit@example.edu"})
 	created, code, state, verifier := issueDesktopAuthorizationForSQLTest(t, ctx, persistence, institution.ID, user.ID)
-	now := model.NowUTC()
+	now := storetest.DatabaseNow(t, persistence)
 	existing, _, err := storetest.SaveSession(ctx, persistence, sessionCreationForSQLTest(t, ctx, persistence, &model.Session{UserID: user.ID, ClientType: model.SessionClientWeb,
 		AuthenticationMethod: "password", AuthenticationStrength: model.AuthenticationSingleFactor,
 		IdleExpiresAt: now.Add(time.Hour), ExpiresAt: now.Add(2 * time.Hour)}, []*model.SessionCredential{
@@ -395,7 +395,7 @@ func TestDesktopAuthorizationMaximumActiveSessionConflictDoesNotConsumeCode(t *t
 	_, err = persistence.GetMaster().Exec(ctx, `UPDATE sessions SET revoked_at=clock_timestamp(),revocation_reason='user_session' WHERE id=?`, existing.ID.String())
 	require.NoError(t, err)
 	exchangeAudit = saveDesktopAuthorizationAuditForSQLTest(t, ctx, persistence, institution.ID, user.ID, "exchange-after-session-slot")
-	exchange.AuditEventID, exchange.AuditAt = exchangeAudit.ID, model.NowUTC()
+	exchange.AuditEventID, exchange.AuditAt = exchangeAudit.ID, storetest.DatabaseNow(t, persistence)
 	result, err = persistence.BrowserAuthentication().Exchange(ctx, exchange)
 	require.NoError(t, err, "Exchange after freeing slot did not retain code %s", created.ID)
 	require.NotNil(t, result, "Exchange after freeing slot did not retain code %s", created.ID)
@@ -416,10 +416,28 @@ func TestDesktopAuthorizationRevalidatesSourceWebSessionProof(t *testing.T) {
 			})
 			session, credentials := authenticationPolicyTestSession(user.ID, "password", "", "")
 			session.AuthenticationStrength = model.AuthenticationMultiFactor
-			session.AuthenticatedAt = model.NowUTC().Add(-2 * time.Minute).Truncate(time.Millisecond).Add(321 * time.Microsecond)
+			// Session issuance stamps creation on the node. Keep the
+			// historical proof relative to that fixture instant.
+			session.AuthenticatedAt = session.AuthenticatedAt.Add(-2 * time.Minute).Truncate(time.Millisecond).Add(321 * time.Microsecond)
 			session.MFACompletedAt = model.OptionalTimeFrom(session.AuthenticatedAt.Add(time.Minute + 123*time.Microsecond))
 			if name == "future authentication" {
 				session.AuthenticationStrength, session.MFACompletedAt = model.AuthenticationSingleFactor, model.OptionalTime{}
+			}
+			deadline := storetest.DatabaseNow(t, persistence).Add(30 * time.Second)
+			switch name {
+			case "expired session":
+				session.ExpiresAt, session.IdleExpiresAt = deadline, deadline
+				for _, credential := range credentials {
+					credential.ExpiresAt = deadline
+				}
+			case "idle expired session":
+				session.IdleExpiresAt = deadline
+			case "expired credential":
+				for _, credential := range credentials {
+					if credential.Kind == model.SessionCredentialAccess {
+						credential.ExpiresAt = deadline
+					}
+				}
 			}
 			creation := sessionCreationForSQLTest(t, ctx, persistence, session, credentials, 10)
 			source, savedCredentials, err := storetest.SaveSession(ctx, persistence, creation)
@@ -434,14 +452,14 @@ func TestDesktopAuthorizationRevalidatesSourceWebSessionProof(t *testing.T) {
 			}
 			require.NotNil(t, access, "source Session fixture has no credential pair")
 			require.NotNil(t, refresh, "source Session fixture has no credential pair")
-			transaction, handle, proof, state, _ := desktopAuthorizationTransactionForSQLTest(model.NowUTC(), institution.ID)
+			transaction, handle, proof, state, _ := desktopAuthorizationTransactionForSQLTest(institution.ID)
 			_, err = persistence.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
 			require.NoError(t, err)
 			binding, err := bindDesktopAuthorizationForSQLTest(ctx, persistence, handle, proof, state)
 			require.NoError(t, err)
 			input := &store.DesktopAuthorizationAuthentication{
 				BindingHash: model.HashToken(binding), UserID: user.ID, AuthenticationMethod: "password",
-				AuthenticationStrength: model.AuthenticationSingleFactor, AuthenticatedAt: model.NowUTC(),
+				AuthenticationStrength: model.AuthenticationSingleFactor, AuthenticatedAt: storetest.DatabaseNow(t, persistence),
 				SourceSessionID: source.ID, SourceCredentialID: access.ID,
 				Capabilities: store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}},
 			}
@@ -453,17 +471,13 @@ func TestDesktopAuthorizationRevalidatesSourceWebSessionProof(t *testing.T) {
 					    idle_expires_at=idle_expires_at+interval '1 hour',expires_at=expires_at+interval '1 hour'
 					WHERE id=?`, source.ID.String())
 			case "revoked session":
-				_, err = persistence.Session().Withdraw(ctx, &store.SessionWithdrawal{ID: source.ID, UserID: user.ID, RevokedAt: model.NowUTC(), Reason: model.SessionRevocationInactiveUser})
-			case "expired session":
-				_, err = persistence.GetMaster().Exec(ctx, `UPDATE sessions SET expires_at=statement_timestamp(),idle_expires_at=statement_timestamp() WHERE id=?`, source.ID.String())
-			case "idle expired session":
-				_, err = persistence.GetMaster().Exec(ctx, `UPDATE sessions SET idle_expires_at=clock_timestamp() WHERE id=?`, source.ID.String())
+				_, err = persistence.Session().Withdraw(ctx, &store.SessionWithdrawal{ID: source.ID, UserID: user.ID, RevokedAt: storetest.DatabaseNow(t, persistence), Reason: model.SessionRevocationInactiveUser})
+			case "expired session", "idle expired session", "expired credential":
+				storetest.AdvanceClock(t, persistence, time.Minute)
 			case "revoked credential":
-				_, err = persistence.GetMaster().Exec(ctx, `UPDATE session_credentials SET revoked_at=clock_timestamp() WHERE id=?`, access.ID.String())
-			case "expired credential":
-				_, err = persistence.GetMaster().Exec(ctx, `UPDATE session_credentials SET expires_at=clock_timestamp() WHERE id=?`, access.ID.String())
+				_, err = persistence.GetMaster().Exec(ctx, `UPDATE session_credentials SET revoked_at=? WHERE id=?`, storetest.DatabaseNow(t, persistence), access.ID.String())
 			case "rotated credential":
-				now := model.TimeUTC(time.Now())
+				now := storetest.DatabaseNow(t, persistence)
 				_, err = persistence.SessionCredential().RotateRefresh(ctx, &store.SessionRefreshRotation{TokenHash: refresh.TokenHash, Access: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: now.Add(time.Minute)}, Refresh: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: source.ExpiresAt}, Now: now, IdleExpiresAt: now.Add(time.Hour)})
 			case "other Session credential":
 				otherSession, otherCredentials := authenticationPolicyTestSession(user.ID, "password", "", "")
@@ -552,12 +566,9 @@ func TestDesktopAuthorizationRetentionTerminalizesEveryLiveStateAndPurgesSafeMet
 	user := saveIntegrationUser(t, ctx, persistence, &model.User{Username: "desktop-retention", Email: "desktop-retention@example.edu"})
 
 	issued, code, state, verifier := issueDesktopAuthorizationForSQLTest(t, ctx, persistence, institution.ID, user.ID)
-	_, err = persistence.GetMaster().Exec(ctx, `UPDATE browser_authentication_transactions
-		SET created_at=aged.now-interval '3 minutes', updated_at=aged.now-interval '2 minutes',
-		    expires_at=aged.now+interval '2 minutes', authenticated_at=aged.now-interval '2 minutes',
-		    code_expires_at=aged.now-interval '1 minute'
-		FROM (SELECT clock_timestamp() AS now) AS aged WHERE id=?`, issued.ID.String())
-	require.NoError(t, err)
+	// The code lifetime is shorter than the browser transaction lifetime.
+	storetest.AdvanceClock(t, persistence, 2*time.Minute)
+
 	maintained, err := persistence.BrowserAuthentication().Maintain(ctx, 500)
 	require.NoError(t, err, "Maintain(expired code) = %#v", maintained)
 	require.Equal(t, 1, maintained.Expired, "Maintain(expired code) = %#v", maintained)
@@ -577,7 +588,7 @@ func TestDesktopAuthorizationRetentionTerminalizesEveryLiveStateAndPurgesSafeMet
 		saveDesktopAuthorizationAuditForSQLTest(t, ctx, persistence, institution.ID, user.ID, "expired-exchange")))
 	require.True(t, store.IsNotFound(err), "Exchange(expired) error")
 
-	canceled, handle, proof, cancelState, _ := desktopAuthorizationTransactionForSQLTest(model.NowUTC(), institution.ID)
+	canceled, handle, proof, cancelState, _ := desktopAuthorizationTransactionForSQLTest(institution.ID)
 	_, err = persistence.BrowserAuthentication().CreateDesktopAuthorization(ctx, canceled)
 	require.NoError(t, err)
 	cancelBinding, err := bindDesktopAuthorizationForSQLTest(ctx, persistence, handle, proof, cancelState)
@@ -586,7 +597,7 @@ func TestDesktopAuthorizationRetentionTerminalizesEveryLiveStateAndPurgesSafeMet
 		BindingHash: model.HashToken(cancelBinding), StateHash: model.HashToken(cancelState),
 	})
 	require.NoError(t, err)
-	exchanged, _, _, _, _ := desktopAuthorizationTransactionForSQLTest(model.NowUTC(), institution.ID)
+	exchanged, _, _, _, _ := desktopAuthorizationTransactionForSQLTest(institution.ID)
 	_, err = persistence.BrowserAuthentication().CreateDesktopAuthorization(ctx, exchanged)
 	require.NoError(t, err)
 	passwordProof := passwordProofForSQLTest(t, ctx, persistence, user.ID)
@@ -600,17 +611,7 @@ func TestDesktopAuthorizationRetentionTerminalizesEveryLiveStateAndPurgesSafeMet
 		user.ID.String(), passwordProof.ID.String(), passwordProof.Revision, exchanged.ID.String())
 	require.NoError(t, err)
 
-	for _, terminal := range []struct{ id string }{{issued.ID.String()}, {canceled.ID.String()}, {exchanged.ID.String()}} {
-		_, err = persistence.GetMaster().Exec(ctx, `UPDATE browser_authentication_transactions SET
-			created_at=aged.now-interval '24 hours 6 minutes', expires_at=aged.now-interval '24 hours 1 minute',
-			canceled_at=CASE WHEN state='canceled' THEN aged.now-interval '24 hours 2 minutes' ELSE NULL END,
-			exchanged_at=CASE WHEN state='exchanged' THEN aged.now-interval '24 hours 2 minutes' ELSE NULL END,
-			expired_at=CASE WHEN state='expired' THEN aged.now-interval '24 hours 1 minute' ELSE NULL END,
-			updated_at=CASE WHEN state='expired' THEN aged.now-interval '24 hours 1 minute' ELSE aged.now-interval '24 hours 2 minutes' END,
-			authenticated_at=CASE WHEN user_id IS NOT NULL THEN aged.now-interval '24 hours 5 minutes' ELSE NULL END
-			FROM (SELECT clock_timestamp() AS now) AS aged WHERE id=?`, terminal.id)
-		require.NoError(t, err)
-	}
+	storetest.AdvanceClock(t, persistence, model.BrowserAuthenticationRetention+time.Minute)
 	maintained, err = persistence.BrowserAuthentication().Maintain(ctx, 500)
 	require.NoError(t, err, "Maintain(terminal retention) = %#v", maintained)
 	require.Equal(t, 3, maintained.Purged, "Maintain(terminal retention) = %#v", maintained)
@@ -652,8 +653,8 @@ func TestDesktopAuthorizationCreatesAndRevokesBoundDesktopRegistration(t *testin
 
 	revokeAudit := saveDesktopAuthorizationAuditForSQLTest(t, ctx, persistence, institution.ID, user.ID, "registration-revoke")
 	revoked, err := persistence.DesktopRegistration().Revoke(ctx, &store.DesktopRegistrationRevocation{
-		RegistrationID: exchanged.Registration.ID, UserID: user.ID, RevokedAt: model.NowUTC(),
-		AuditEventID: revokeAudit.ID, AuditAt: model.NowUTC(),
+		RegistrationID: exchanged.Registration.ID, UserID: user.ID, RevokedAt: storetest.DatabaseNow(t, persistence),
+		AuditEventID: revokeAudit.ID, AuditAt: storetest.DatabaseNow(t, persistence),
 	})
 	require.NoError(t, err)
 	require.False(t, revoked.AlreadyRevoked)
@@ -680,7 +681,7 @@ func TestDesktopAuthorizationCreatesAndRevokesBoundDesktopRegistration(t *testin
 
 func issueDesktopAuthorizationForSQLTest(t *testing.T, ctx context.Context, persistence *SQLStore, institutionID model.InstitutionID, userID model.UserID) (*store.DesktopAuthorizationCreated, string, string, string) {
 	t.Helper()
-	transaction, handle, proof, state, verifier := desktopAuthorizationTransactionForSQLTest(model.NowUTC(), institutionID)
+	transaction, handle, proof, state, verifier := desktopAuthorizationTransactionForSQLTest(institutionID)
 	created, err := persistence.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
 	require.NoError(t, err)
 	code := model.NewCredentialToken()
@@ -690,7 +691,7 @@ func issueDesktopAuthorizationForSQLTest(t *testing.T, ctx context.Context, pers
 	_, err = persistence.BrowserAuthentication().IssueCode(ctx, &store.DesktopAuthorizationCodeIssue{
 		BindingHash: model.HashToken(binding), StateHash: model.HashToken(state), CodeHash: model.HashToken(code), ExpectedUserID: userID, CodeLifetime: 45 * time.Second,
 		Capabilities: store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}},
-		AuditEventID: audit.ID, AuditAt: model.NowUTC(),
+		AuditEventID: audit.ID, AuditAt: storetest.DatabaseNow(t, persistence),
 	})
 	require.NoError(t, err, "issue Desktop authorization code")
 	return created, code, state, verifier
@@ -720,14 +721,14 @@ func bindAndAuthenticateDesktopAuthorizationForSQLTest(t *testing.T, ctx context
 		&store.DesktopAuthorizationAuthentication{BindingHash: model.HashToken(binding), UserID: userID,
 			PasswordProof:        passwordProof,
 			AuthenticationMethod: method, AuthenticationProviderID: providerID, ExternalIdentityID: identityID,
-			AuthenticationStrength: model.AuthenticationSingleFactor, AuthenticatedAt: model.NowUTC(), Capabilities: capabilities})
+			AuthenticationStrength: model.AuthenticationSingleFactor, AuthenticatedAt: storetest.DatabaseNow(t, persistence), Capabilities: capabilities})
 	require.NoError(t, err, "AuthenticateDesktopAuthorization()")
 	require.NotNil(t, result, "AuthenticateDesktopAuthorization()")
 	require.False(t, result.Denied, "AuthenticateDesktopAuthorization()")
 	return binding
 }
 
-func desktopAuthorizationTransactionForSQLTest(_ time.Time, institutionID model.InstitutionID) (*store.DesktopAuthorizationCreation, string, string, string, string) {
+func desktopAuthorizationTransactionForSQLTest(institutionID model.InstitutionID) (*store.DesktopAuthorizationCreation, string, string, string, string) {
 	handle, proof, state := model.NewCredentialToken(), model.NewCredentialToken(), model.NewCredentialToken()
 	verifier := model.NewCredentialToken()
 	publicJWK, thumbprint := desktopAuthorizationKeyForSQLTest()

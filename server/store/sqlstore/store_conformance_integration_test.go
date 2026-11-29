@@ -158,12 +158,11 @@ func runLayerConformance(
 		{"DomainEvent", plain(storetest.TestDomainEventStore)},
 		{"Mail", plain(storetest.TestMailStore)},
 		{"ExternalIdentity", plain(storetest.TestExternalIdentityStore)},
-		{"ExternalLoginState", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestExternalLoginStateStore(t, decorated, externalLoginStateSQLProbe(sqlStore))
-		}},
-		{"DesktopAuthorization", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestBrowserAuthenticationStore(t, decorated, browserAuthenticationSQLProbe(sqlStore))
-		}},
+		{"ExternalLoginState", plain(storetest.TestExternalLoginStateStore)},
+		{"DesktopAuthorization", plain(func(t *testing.T, persistence store.Store) {
+			storetest.TestBrowserAuthenticationStore(t, persistence)
+		})},
+		{"BrowserAuthenticationMaintenance", plain(storetest.TestBrowserAuthenticationMaintenance)},
 		{"PasswordCredential", plain(storetest.TestPasswordCredentialStore)},
 		{"UserToken", plain(storetest.TestUserTokenStore)},
 		{"Invitation", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
@@ -234,16 +233,12 @@ func TestBrowserAuthenticationStore(t *testing.T) {
 	sqlStore := openTestStore(t)
 	resetTestStore(t, sqlStore)
 	peer := openTestStore(t)
-	storetest.TestBrowserAuthenticationStore(t, sqlStore, browserAuthenticationSQLProbe(sqlStore), peer.BrowserAuthentication())
+	storetest.TestBrowserAuthenticationStore(t, sqlStore, peer.BrowserAuthentication())
 }
 
-func browserAuthenticationSQLProbe(sqlStore *SQLStore) storetest.BrowserAuthenticationSQLProbe {
-	return storetest.BrowserAuthenticationSQLProbe{Backdate: func(t *testing.T, id model.BrowserAuthenticationTransactionID, createdAt, expiresAt time.Time) {
-		t.Helper()
-		_, err := sqlStore.GetMaster().Exec(context.Background(), `UPDATE browser_authentication_transactions
-			SET created_at=?,updated_at=?,expires_at=? WHERE id=?`, createdAt, createdAt, expiresAt, id.String())
-		require.NoError(t, err)
-	}}
+func TestBrowserAuthenticationMaintenance(t *testing.T) {
+	t.Parallel()
+	StoreTest(t, storetest.TestBrowserAuthenticationMaintenance)
 }
 
 func TestInstitutionStore(t *testing.T) {
@@ -1327,17 +1322,7 @@ func TestExternalIdentityAdmissionModes(t *testing.T) {
 
 func TestExternalLoginStateStore(t *testing.T) {
 	t.Parallel()
-	StoreTest(t, func(t *testing.T, persistence store.Store) {
-		storetest.TestExternalLoginStateStore(t, persistence, externalLoginStateSQLProbe(persistence.(*SQLStore)))
-	})
-}
-
-func externalLoginStateSQLProbe(sqlStore *SQLStore) storetest.ExternalLoginStateSQLProbe {
-	return storetest.ExternalLoginStateSQLProbe{Backdate: func(t *testing.T, id model.ExternalLoginStateID, createdAt, expiresAt time.Time) {
-		t.Helper()
-		_, err := sqlStore.GetMaster().Exec(context.Background(), `UPDATE external_login_states SET created_at=?, updated_at=?, expires_at=? WHERE id=?`, createdAt, createdAt, expiresAt, id.String())
-		require.NoError(t, err)
-	}}
+	StoreTest(t, storetest.TestExternalLoginStateStore)
 }
 
 func TestPasswordCredentialStore(t *testing.T) {

@@ -171,7 +171,7 @@ func TestPasswordProofResetFencesEachDesktopTransition(t *testing.T) {
 		t.Run(stage, func(t *testing.T) {
 			ctx := context.Background()
 			persistence, institution, user, password := passwordProofFixture(t, ctx)
-			transaction, handle, browserProof, state, verifier := desktopAuthorizationTransactionForSQLTest(model.NowUTC(), institution.ID)
+			transaction, handle, browserProof, state, verifier := desktopAuthorizationTransactionForSQLTest(institution.ID)
 			_, err := persistence.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
 			require.NoError(t, err)
 			binding, err := bindDesktopAuthorizationForSQLTest(ctx, persistence, handle, browserProof, state)
@@ -232,7 +232,7 @@ func TestPasswordProofDesktopRejectsRevokedSourceSession(t *testing.T) {
 			accessID = credential.ID
 		}
 	}
-	transaction, handle, proof, state, _ := desktopAuthorizationTransactionForSQLTest(model.NowUTC(), institution.ID)
+	transaction, handle, proof, state, _ := desktopAuthorizationTransactionForSQLTest(institution.ID)
 	_, err = persistence.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
 	require.NoError(t, err)
 	binding, err := bindDesktopAuthorizationForSQLTest(ctx, persistence, handle, proof, state)

@@ -22,7 +22,6 @@ type ExternalSecondFactorSQLProbe struct {
 	AddRecoveryCode      func(*testing.T, model.UserID, string)
 	SetGeneration        func(*testing.T, model.UserID)
 	Disable              func(*testing.T, model.UserID)
-	Backdate             func(*testing.T, model.ExternalSecondFactorStateID)
 	CheckWebSessionProof func(*testing.T, *model.ExternalSecondFactorState)
 }
 
@@ -36,6 +35,7 @@ func TestExternalSecondFactorStateStore(t *testing.T, ss store.Store, probe Exte
 		conflict bool
 		expired  bool
 	}{
+		{name: "expired", conflict: true, expired: true},
 		{name: "one use"},
 		{name: "inactive user", change: func(t *testing.T, state *model.ExternalSecondFactorState) {
 			probe.Disable(t, state.UserID)
@@ -43,9 +43,6 @@ func TestExternalSecondFactorStateStore(t *testing.T, ss store.Store, probe Exte
 		{name: "changed generation", change: func(t *testing.T, state *model.ExternalSecondFactorState) {
 			probe.SetGeneration(t, state.UserID)
 		}, conflict: true},
-		{name: "expired", change: func(t *testing.T, state *model.ExternalSecondFactorState) {
-			probe.Backdate(t, state.ID)
-		}, conflict: true, expired: true},
 	}
 	institution := saveInstitution(t, ctx, ss)
 	for _, tc := range cases {
@@ -53,10 +50,10 @@ func TestExternalSecondFactorStateStore(t *testing.T, ss store.Store, probe Exte
 			user := saveUser(t, ctx, ss)
 			state := createWebSecondFactor(t, ctx, ss, user, institution)
 			require.True(t, state.ExternalLoginStateID.IsValid())
-			got, err := ss.ExternalLoginState().GetExternalSecondFactorStateByBinding(ctx, state.BindingHash, time.Now())
+			got, err := ss.ExternalLoginState().GetExternalSecondFactorStateByBinding(ctx, state.BindingHash, DatabaseNow(t, ss))
 			require.NoError(t, err)
 			require.Equal(t, state, got)
-			_, err = ss.ExternalLoginState().GetExternalSecondFactorStateByBinding(ctx, model.HashToken(model.NewCredentialToken()), time.Now())
+			_, err = ss.ExternalLoginState().GetExternalSecondFactorStateByBinding(ctx, model.HashToken(model.NewCredentialToken()), DatabaseNow(t, ss))
 			require.True(t, store.IsNotFound(err))
 
 			credential := seedMFACredentialSealedWith(t, ctx, ss, user.ID, mfaRekeyFixturePrimary)
@@ -66,6 +63,9 @@ func TestExternalSecondFactorStateStore(t *testing.T, ss store.Store, probe Exte
 			wrong.BindingHash = model.HashToken(model.NewCredentialToken())
 			_, err = ss.ExternalLoginState().ConsumeExternalSecondFactorState(ctx, &wrong)
 			require.True(t, store.IsNotFound(err))
+			if tc.expired {
+				AdvanceClock(t, ss, 2*time.Minute)
+			}
 			if tc.change != nil {
 				tc.change(t, state)
 			}
@@ -76,7 +76,7 @@ func TestExternalSecondFactorStateStore(t *testing.T, ss store.Store, probe Exte
 				require.NoError(t, getErr)
 				require.EqualValues(t, 1, current.LastUsedTimeStep)
 				if tc.expired {
-					_, err = ss.ExternalLoginState().GetExternalSecondFactorStateByBinding(ctx, state.BindingHash, time.Now())
+					_, err = ss.ExternalLoginState().GetExternalSecondFactorStateByBinding(ctx, state.BindingHash, DatabaseNow(t, ss))
 					require.True(t, store.IsNotFound(err))
 					maintained, maintainErr := ss.ExternalLoginState().Maintain(ctx, 100)
 					require.NoError(t, maintainErr)
@@ -158,7 +158,7 @@ func createWebSecondFactor(
 			Purpose: model.ExternalAuthenticationPurposeLogin, UserID: user.ID,
 			ExternalIdentityID: identity.ID, Provider: provider, AuthenticationMethod: "cas",
 			AuthenticationGeneration: recovery.Generation,
-			BindingHash:              model.HashToken(model.NewCredentialToken()), PrimaryAuthenticatedAt: time.Now(),
+			BindingHash:              model.HashToken(model.NewCredentialToken()), PrimaryAuthenticatedAt: DatabaseNow(t, ss),
 			ReturnTo: "/", ClientType: model.SessionClientWeb, AuditEventID: audit.ID, ExternalLoginStateID: login.ID,
 		},
 		Lifetime: time.Minute,
@@ -172,7 +172,7 @@ func factorConsumption(t *testing.T, ctx context.Context, ss store.Store, instit
 ) *store.ExternalSecondFactorStateConsumption {
 	t.Helper()
 	audit := secondFactorTestAudit(t, ctx, ss, institution, state.UserID, model.ActionMFAChallenge)
-	now := model.NowUTC()
+	now := DatabaseNow(t, ss)
 	return &store.ExternalSecondFactorStateConsumption{ID: state.ID, Purpose: state.Purpose,
 		BindingHash: state.BindingHash, CredentialID: credential.ID, TimeStep: now.Unix() / 30, VerifiedAt: now, AuditEventID: audit.ID}
 }

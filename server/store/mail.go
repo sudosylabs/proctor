@@ -174,3 +174,29 @@ type MailOutstandingSuppression struct {
 	Code  string
 	Limit int
 }
+
+// MailDeliveryLookup identifies one delivery.
+type MailDeliveryLookup struct{ ID model.MailDeliveryID }
+
+// Validate checks the delivery ID before the app reads the delivery.
+func (q MailDeliveryLookup) Validate() error {
+	if !q.ID.IsValid() {
+		return NewErrInvalidInput("mail_delivery", "id", nil)
+	}
+	return nil
+}
+
+// Validate checks the filters supplied by the caller.
+func (q MailDeliveryListOptions) Validate() error {
+	for _, state := range q.States {
+		if !state.IsValid() {
+			return NewErrInvalidInput("mail_delivery", "state", nil)
+		}
+	}
+	for _, key := range q.TemplateKeys {
+		if !key.IsValid() {
+			return NewErrInvalidInput("mail_delivery", "template_key", nil)
+		}
+	}
+	return nil
+}

@@ -143,19 +143,17 @@ func (s SQLMailStore) suppressDeliveryPage(
 			return nil, err
 		}
 
-		rows := make([]mailDeliveryRow, 0, limit+1)
+		var rows []mailDeliveryRow
 		query := `SELECT ` + mailDeliveryColumns + ` FROM mail_deliveries
 			WHERE ` + predicate + ` ORDER BY deadline, id
 			LIMIT ?
 			FOR UPDATE SKIP LOCKED`
-		if err = tx.Select(ctx, &rows, query, limit+1); err != nil {
+		if err = tx.Select(ctx, &rows, query, lookaheadLimit(limit)); err != nil {
 			return nil, fmt.Errorf("select mail suppression page: %w", err)
 		}
 
-		result := &store.MailMaintenanceResult{More: len(rows) > limit}
-		if len(rows) > limit {
-			rows = rows[:limit]
-		}
+		rows, more := trimLookahead(rows, limit)
+		result := &store.MailMaintenanceResult{More: more}
 
 		for _, row := range rows {
 			current, modelErr := row.model()
@@ -238,14 +236,12 @@ func (s SQLMailStore) CleanupTerminal(ctx context.Context, limit int) (*store.Ma
 				OR (state = 'failed' AND updated_at <= statement_timestamp()-INTERVAL '180 days')
 			ORDER BY updated_at, id
 			LIMIT ?
-			FOR UPDATE SKIP LOCKED`, limit+1); err != nil {
+			FOR UPDATE SKIP LOCKED`, lookaheadLimit(limit)); err != nil {
 			return nil, fmt.Errorf("select terminal mail cleanup page: %w", err)
 		}
 
-		result := &store.MailMaintenanceResult{More: len(rows) > limit}
-		if len(rows) > limit {
-			rows = rows[:limit]
-		}
+		rows, more := trimLookahead(rows, limit)
+		result := &store.MailMaintenanceResult{More: more}
 
 		for _, row := range rows {
 			if row.PayloadKeyID.Valid {
@@ -316,14 +312,12 @@ func (s SQLMailStore) CleanupTerminal(ctx context.Context, limit int) (*store.Ma
 					)
 				ORDER BY f.completed_at, f.occurrence_id
 				LIMIT ?
-				FOR UPDATE OF f SKIP LOCKED`, remaining+1); err != nil {
+				FOR UPDATE OF f SKIP LOCKED`, lookaheadLimit(remaining)); err != nil {
 				return nil, fmt.Errorf("select empty retained Sitting mail fan-outs: %w", err)
 			}
 
-			if len(emptyFanouts) > remaining {
-				result.More = true
-				emptyFanouts = emptyFanouts[:remaining]
-			}
+			emptyFanouts, more := trimLookahead(emptyFanouts, remaining)
+			result.More = result.More || more
 
 			for _, fanout := range emptyFanouts {
 				if _, err := tx.Exec(ctx, `UPDATE exam_sitting_mail_recipients
@@ -353,13 +347,12 @@ func (s SQLMailStore) CleanupTerminal(ctx context.Context, limit int) (*store.Ma
 }
 
 func (s SQLMailStore) QueueSnapshot(ctx context.Context) (*store.MailQueueSnapshot, error) {
-	var rows []struct {
+	rows, readErr := list[struct {
 		TemplateKey       string    `db:"template_key"`
 		State             string    `db:"state"`
 		PublicFailureCode string    `db:"public_failure_code"`
 		EligibleAt        time.Time `db:"eligible_at"`
-	}
-	if err := s.GetMaster().Select(ctx, &rows, `
+	}](ctx, s.GetMaster(), "mail_maintenance", "", `
 		WITH eligible AS (
 			(
 				SELECT d.template_key, d.state, d.public_failure_code, j.available_at AS eligible_at
@@ -386,8 +379,9 @@ func (s SQLMailStore) QueueSnapshot(ctx context.Context) (*store.MailQueueSnapsh
 		SELECT template_key, state, public_failure_code, eligible_at
 		FROM eligible
 		ORDER BY eligible_at, template_key, state
-		LIMIT 501`); err != nil {
-		return nil, fmt.Errorf("read bounded eligible mail queue: %w", err)
+		LIMIT 501`)
+	if readErr != nil {
+		return nil, fmt.Errorf("read bounded eligible mail queue: %w", readErr)
 	}
 
 	result := &store.MailQueueSnapshot{More: len(rows) > mailMaintenanceMaximumBatch}

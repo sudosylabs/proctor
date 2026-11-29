@@ -312,7 +312,10 @@ func validStudentProgressionImport(value *store.OnboardingImport) bool {
 }
 
 func (s SQLInvitationStore) GetOnboardingImport(ctx context.Context, id model.OnboardingImportID) (*store.OnboardingImport, error) {
-	row, readErr := getOne[onboardingImportRow](ctx, s.GetMaster(), "onboarding_import", id.String(), `SELECT `+onboardingImportColumns+` FROM onboarding_imports WHERE id = ? AND expires_at > CURRENT_TIMESTAMP`, id.String())
+	row, readErr := getOne[onboardingImportRow](
+		ctx, s.GetMaster(), "onboarding_import", id.String(),
+		`SELECT `+onboardingImportColumns+` FROM onboarding_imports WHERE id = ? AND expires_at > CURRENT_TIMESTAMP`, id.String(),
+	)
 	if readErr != nil {
 		return nil, readErr
 	}

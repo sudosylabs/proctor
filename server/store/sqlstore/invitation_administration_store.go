@@ -32,7 +32,10 @@ func (s SQLInvitationStore) Get(ctx context.Context, id model.InvitationID) (*mo
 
 // GetByClaimHash returns the invitation whose current claim hash matches.
 func (s SQLInvitationStore) GetByClaimHash(ctx context.Context, claimHash string) (*model.Invitation, error) {
-	row, readErr2 := getOne[invitationRow](ctx, s.GetMaster(), "invitation", "claim", `SELECT `+invitationColumns+` FROM invitations WHERE claim_hash = ?`, claimHash)
+	row, readErr2 := getOne[invitationRow](
+		ctx, s.GetMaster(), "invitation", "claim",
+		`SELECT `+invitationColumns+` FROM invitations WHERE claim_hash = ?`, claimHash,
+	)
 	if readErr2 != nil {
 		return nil, readErr2
 	}

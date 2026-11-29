@@ -138,8 +138,7 @@ func (s *Service) RefreshSession(
 	account, err := s.users.Get(ctx, rotation.Session.UserID)
 	if err != nil || !account.IsActive() {
 		if err == nil {
-			var revokedAccessHashes []string
-			revokedAccessHashes, err = s.sessions.Withdraw(
+			withdrawn, withdrawErr := s.sessions.Withdraw(
 				ctx,
 				&store.SessionWithdrawal{
 					ID:        rotation.Session.ID,
@@ -148,12 +147,13 @@ func (s *Service) RefreshSession(
 					Reason:    model.SessionRevocationInactiveUser,
 				},
 			)
-			if err == nil {
+			if withdrawErr == nil {
 				s.sessionsRevoked(
 					ctx,
 					rotation.Session.UserID,
 					[]model.SessionID{rotation.Session.ID},
-					revokedAccessHashes,
+					withdrawn.TokenHashes,
+					withdrawn.FencedAttempts...,
 				)
 			}
 		}

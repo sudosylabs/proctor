@@ -603,20 +603,41 @@ func TestSessionRevocationAttemptFence(t *testing.T, ss store.Store,
 	probe func(*testing.T, context.Context, *store.ExamAttemptConnectResult, model.SessionFencedAttempt),
 ) {
 	t.Helper()
+	t.Run("revoke", func(t *testing.T) { testSessionRevocationAttemptFence(t, ss, probe, false) })
+	t.Run("withdraw", func(t *testing.T) { testSessionRevocationAttemptFence(t, ss, probe, true) })
+}
+
+func testSessionRevocationAttemptFence(t *testing.T, ss store.Store,
+	probe func(*testing.T, context.Context, *store.ExamAttemptConnectResult, model.SessionFencedAttempt), withdraw bool,
+) {
+	t.Helper()
 	ctx := t.Context()
 	fixture := newExamAttemptFixtureWithScreenRecording(t, ctx, ss)
 	connected := connectAttemptForSessionFence(t, ctx, ss, fixture)
-	audit := saveSessionAuditAttempt(t, ctx, ss, fixture.candidate.ID.String())
-	revoked, err := ss.Session().Revoke(ctx, &store.SessionRevocation{
-		SessionID: fixture.session.ID, UserID: fixture.candidate.ID, RevokedAt: model.NowUTC(),
-		Reason: model.SessionRevocationUserLogout, AuditEventID: audit.ID, AuditAt: audit.CreatedAt,
-	})
-	require.NoError(t, err)
-	require.Len(t, revoked.FencedAttempts, 1)
-	fenced := revoked.FencedAttempts[0]
+	var fencedAttempts []model.SessionFencedAttempt
+	if withdraw {
+		withdrawn, err := ss.Session().Withdraw(ctx, &store.SessionWithdrawal{
+			ID: fixture.session.ID, UserID: fixture.candidate.ID, RevokedAt: model.NowUTC(), Reason: model.SessionRevocationInactiveUser,
+		})
+		require.NoError(t, err)
+		fencedAttempts = withdrawn.FencedAttempts
+	} else {
+		audit := saveSessionAuditAttempt(t, ctx, ss, fixture.candidate.ID.String())
+		revoked, err := ss.Session().Revoke(ctx, &store.SessionRevocation{
+			SessionID: fixture.session.ID, UserID: fixture.candidate.ID, RevokedAt: model.NowUTC(),
+			Reason: model.SessionRevocationUserLogout, AuditEventID: audit.ID, AuditAt: audit.CreatedAt,
+		})
+		require.NoError(t, err)
+		fencedAttempts = revoked.FencedAttempts
+	}
+	require.Len(t, fencedAttempts, 1)
+	fenced := fencedAttempts[0]
 	require.Equal(t, fixture.session.ID, fenced.SessionID)
 	require.Equal(t, connected.Attempt.ID, fenced.AttemptID)
 	require.Equal(t, connected.Connection.ID, fenced.ConnectionID)
+	require.Equal(t, connected.Attempt.Revision+1, fenced.Revision)
+	require.True(t, fenced.FlagID.IsValid())
+	require.True(t, fenced.SuspensionID.IsValid())
 	require.NotEqual(t, fixture.session.ID.String(), fenced.FlagID.String())
 	require.NotEqual(t, connected.Participation.ID.String(), fenced.SuspensionID.String())
 	clips, err := ss.ExamAttemptScreenClip().ListAttemptScreenClips(ctx, store.ExamAttemptClips{
@@ -641,6 +662,7 @@ func TestSessionRevocationAttemptFence(t *testing.T, ss store.Store,
 	require.Equal(t, model.AttemptSuspensionCandidateReasonSecureContinuityLost, statuses.Items[0].Suspension.CandidateReason)
 	require.True(t, statuses.Items[0].Suspension.ReallowAvailable)
 	require.Equal(t, store.SittingCandidateSuspended, statuses.Items[0].Presence.State)
+	WaitUntilPassed(t, ctx, ss, fenced.At)
 	reallowAudit := saveExamAttemptReallowAudit(t, ctx, ss, fixture)
 	reallowed, err := ss.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{
 		ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID,

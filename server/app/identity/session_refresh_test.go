@@ -71,3 +71,33 @@ func TestAuthenticationRefreshUsesControlledRuntimeAndPreservesReplayEffects(t *
 		})
 	}
 }
+
+func TestRefreshWithdrawalPublishesFencedAttempts(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 8, 12, 11, 0, 0, 0, time.UTC)
+	user := &model.User{ID: model.NewUserID(), CreatedAt: at, UpdatedAt: at, Revision: 1}
+	session := &model.Session{ID: model.NewSessionID(), UserID: user.ID, ClientType: model.SessionClientWeb}
+	accessHash := model.HashToken("withdrawn-access")
+	fenced := model.SessionFencedAttempt{
+		SessionID: session.ID, CandidateUserID: user.ID, AttemptID: model.NewExamAttemptID(),
+		ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(), ConnectionID: model.NewAttemptConnectionID(),
+		FlagID: model.NewIntegrityFlagID(), SuspensionID: model.NewAttemptSuspensionID(), Revision: 2, At: at,
+	}
+	persistence := newAuthenticationStoreFake()
+	persistence.users[user.ID.String()] = user
+	persistence.sessions[session.ID.String()] = session
+	persistence.accessByHash[accessHash] = &model.SessionCredential{SessionID: session.ID}
+	persistence.rotation = &store.SessionRotation{Session: session}
+	persistence.afterRotation = func() { user.DisabledAt = model.OptionalTimeFrom(at) }
+	persistence.withdrawalFencedAttempts = []model.SessionFencedAttempt{fenced}
+	effects := &realtimetest.Publisher{}
+	service := newTestAuthenticationServiceWithEffects(t, persistence, newAuthenticationCacheFake(), effects,
+		&mfaApplicationStoreFake{}, discardPersonalAccessTokenStore{}, model.NewCredentialToken, func() time.Time { return at })
+
+	_, tokens, err := service.RefreshSession(t.Context(), invocation.Invocation{}, RefreshSessionCommand{RefreshToken: model.NewCredentialToken()})
+	require.True(t, apperror.Is(err, "authentication.token_invalid"), "%v", err)
+	require.Nil(t, tokens)
+	require.Equal(t, []realtimetest.Method{realtimetest.AuthenticationCacheInvalidated, realtimetest.SessionsRevoked}, publishedMethods(effects))
+	require.Equal(t, realtimetest.Call{Method: realtimetest.SessionsRevoked, UserID: user.ID,
+		SessionIDs: []model.SessionID{session.ID}, AccessTokenHashes: []string{accessHash}, FencedAttempts: []model.SessionFencedAttempt{fenced}}, effects.Calls()[1])
+}

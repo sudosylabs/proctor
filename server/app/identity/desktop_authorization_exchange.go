@@ -265,7 +265,7 @@ func (s *Service) withdrawUndisclosedDesktopSession(
 		institutionID,
 		result.Session.ID,
 	)
-	hashes, revokeErr := s.sessions.Withdraw(revokeCtx, &store.SessionWithdrawal{
+	withdrawn, revokeErr := s.sessions.Withdraw(revokeCtx, &store.SessionWithdrawal{
 		ID:        result.Session.ID,
 		UserID:    result.Session.UserID,
 		RevokedAt: s.now(),
@@ -290,7 +290,8 @@ func (s *Service) withdrawUndisclosedDesktopSession(
 		revokeCtx,
 		result.Session.UserID,
 		[]model.SessionID{result.Session.ID},
-		hashes,
+		withdrawn.TokenHashes,
+		withdrawn.FencedAttempts...,
 	)
 	if auditErr != nil {
 		return apperror.New("audit.unavailable").Wrap(errors.Join(nonceErr, auditErr))

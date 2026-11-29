@@ -433,9 +433,10 @@ func testSessionRevoke(t *testing.T, ss store.Store) {
 	unrevoked, err := ss.Session().Get(ctx, session.ID)
 	require.NoError(t, err)
 	require.False(t, unrevoked.RevokedAt.Valid)
-	hashes, err := ss.Session().Withdraw(ctx, &store.SessionWithdrawal{ID: session.ID, UserID: user.ID, RevokedAt: at, Reason: model.SessionRevocationInactiveUser})
+	withdrawn, err := ss.Session().Withdraw(ctx, &store.SessionWithdrawal{ID: session.ID, UserID: user.ID, RevokedAt: at, Reason: model.SessionRevocationInactiveUser})
 	require.NoError(t, err)
-	require.Len(t, hashes, 2)
+	require.Len(t, withdrawn.TokenHashes, 2)
+	require.Empty(t, withdrawn.FencedAttempts)
 	credential, got, err := ss.SessionCredential().GetSessionByTokenHash(
 		ctx,
 		model.HashToken(raw.access),

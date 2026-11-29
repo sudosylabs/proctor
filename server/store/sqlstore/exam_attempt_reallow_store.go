@@ -68,7 +68,7 @@ func (s *SQLExamAttemptStore) ReallowAttempt(
 			if err := guardExamAttemptReallowAuthority(ctx, tx, input, false); err != nil {
 				return err
 			}
-			return completeExamAttemptReallowAudit(ctx, tx, value, true, originalAuditID, input.AuditEventID, input.AuditAt)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptReallowAudit(value, true, originalAuditID))
 		},
 	})
 	if err != nil {
@@ -185,7 +185,7 @@ func reallowExamAttempt(ctx context.Context, tx *sqlxTxWrapper, input *store.Exa
 		SuspensionID:         input.SuspensionID.String(),
 		FocusLossWindowReset: focusLossWindowReset,
 	}
-	if err = completeExamAttemptReallowAudit(ctx, tx, value, false, "", input.AuditEventID, input.AuditAt); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptReallowAudit(value, false, "")); err != nil {
 		return zero, err
 	}
 
@@ -379,15 +379,7 @@ func applyExamAttemptReallow(
 	return focusLossWindowReset, nil
 }
 
-func completeExamAttemptReallowAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	value examAttemptReallowOutcome,
-	replayed bool,
-	originalAuditID string,
-	auditID model.AuditEventID,
-	auditAt time.Time,
-) error {
+func examAttemptReallowAudit(value examAttemptReallowOutcome, replayed bool, originalAuditID string) commandAudit {
 	data := map[string]any{
 		"exam_id":                 value.ExamID,
 		"exam_sitting_id":         value.SittingID,
@@ -399,16 +391,7 @@ func completeExamAttemptReallowAudit(
 	if replayed {
 		data["original_audit_event_id"] = originalAuditID
 	}
-
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-	if _, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", encoded, auditAt); err != nil {
-		return fmt.Errorf("complete Exam Attempt re-allow audit: %w", err)
-	}
-
-	return nil
+	return commandAudit{result: data, operation: "Exam Attempt re-allow"}
 }
 
 type examAttemptReallowResultRow struct {

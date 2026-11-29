@@ -394,7 +394,7 @@ func (s SQLInvitationStore) Resend(
 				if value.Duplicate {
 					return nil
 				}
-				return completeInvitationReplayAudit(ctx, tx, input.AuditEventID, input.AuditAt, value.Record.Invitation, originalAuditID)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationReplayAudit(value.Record.Invitation, originalAuditID))
 			},
 		},
 	)
@@ -448,7 +448,9 @@ func resendInvitation(
 	if err = insertInvitationMail(ctx, tx, occurrence, delivery, job, payloadKeyID); err != nil {
 		return nil, err
 	}
-	if err = completeInvitationLifecycleAudit(ctx, tx, input.AuditEventID, input.AuditAt, current.Auditable()); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		commandAudit{result: current.Auditable(), operation: "Invitation lifecycle"},
+	); err != nil {
 		return nil, err
 	}
 
@@ -497,7 +499,7 @@ func (s SQLInvitationStore) Revoke(
 				if value.Duplicate {
 					return nil
 				}
-				return completeInvitationReplayAudit(ctx, tx, input.AuditEventID, input.AuditAt, value.Record.Invitation, originalAuditID)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationReplayAudit(value.Record.Invitation, originalAuditID))
 			},
 		},
 	)
@@ -592,7 +594,9 @@ func revokeInvitation(
 		summary = invitationDeliverySummary(delivery)
 	}
 
-	if err = completeInvitationLifecycleAudit(ctx, tx, input.AuditEventID, input.AuditAt, current.Auditable()); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		commandAudit{result: current.Auditable(), operation: "Invitation lifecycle"},
+	); err != nil {
 		return nil, err
 	}
 
@@ -719,10 +723,14 @@ func (s SQLInvitationStore) Replace(
 		if err = insertInvitationMail(ctx, tx, occurrence, delivery, job, payloadKeyID); err != nil {
 			return nil, err
 		}
-		if err = completeInvitationLifecycleAudit(ctx, tx, input.CurrentAuditEventID, input.AuditAt, current.Auditable()); err != nil {
+		if err = completeCommandAudit(ctx, tx, input.CurrentAuditEventID, input.AuditAt,
+			commandAudit{result: current.Auditable(), operation: "Invitation lifecycle"},
+		); err != nil {
 			return nil, err
 		}
-		if err = completeInvitationLifecycleAudit(ctx, tx, input.ReplacementAuditEventID, input.AuditAt, candidate.Auditable()); err != nil {
+		if err = completeCommandAudit(ctx, tx, input.ReplacementAuditEventID, input.AuditAt,
+			commandAudit{result: candidate.Auditable(), operation: "Invitation lifecycle"},
+		); err != nil {
 			return nil, err
 		}
 
@@ -762,17 +770,6 @@ func updateInvitationLifecycle(ctx context.Context, tx *sqlxTxWrapper, invitatio
 	affected, err := result.RowsAffected()
 	if err != nil || affected != 1 {
 		return store.NewErrConflict("invitation", "invitation_revision", err)
-	}
-	return nil
-}
-
-func completeInvitationLifecycleAudit(ctx context.Context, tx *sqlxTxWrapper, id model.AuditEventID, at time.Time, value any) error {
-	encoded, err := model.EncodeAuditData(value)
-	if err != nil {
-		return err
-	}
-	if _, err = completeAuditEvent(ctx, tx, id, model.AuditStatusSuccess, "", encoded, at); err != nil {
-		return fmt.Errorf("complete Invitation lifecycle audit: %w", err)
 	}
 	return nil
 }

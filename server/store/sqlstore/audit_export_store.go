@@ -296,7 +296,7 @@ func (s *SQLAuditExportStore) Create(
 			return row.value(at)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, e *model.AuditExport, original string) error {
-			return completeAuditExportAudit(ctx, tx, input, e, original)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, auditExportAudit(input, e, original))
 		},
 	})
 	if err != nil {
@@ -355,24 +355,19 @@ func createAuditExport(ctx context.Context, tx *sqlxTxWrapper, input *store.Audi
 		return nil, err
 	}
 
-	if err = completeAuditExportAudit(ctx, tx, input, &e, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, auditExportAudit(input, &e, "")); err != nil {
 		return nil, err
 	}
 	return &e, nil
 }
 
-func completeAuditExportAudit(ctx context.Context, tx *sqlxTxWrapper, input *store.AuditExportCreation, e *model.AuditExport, original string) error {
+func auditExportAudit(input *store.AuditExportCreation, e *model.AuditExport, original string) commandAudit {
 	data := map[string]any{"audit_export_id": e.ID.String(), "format": string(input.Export.Format), "event_count": input.Export.EventCount}
 	if original != "" {
 		data["replayed"] = true
 		data["original_audit_event_id"] = original
 	}
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-	_, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", encoded, input.AuditAt)
-	return err
+	return commandAudit{result: data}
 }
 
 const auditExportBuildActive = `EXISTS (

@@ -128,7 +128,7 @@ func (s *SQLExamFocusLossStore) RecordEndedFocusLoss(ctx context.Context,
 				}
 
 				result := &store.ExamAttemptFocusLossDiscrepancyResult{Target: *target, Discrepancy: value, Duplicate: true}
-				if err = completeEndedFocusLossAudit(ctx, tx, result, input.AuditEventID, input.AuditAt); err != nil {
+				if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, endedFocusLossAudit(result)); err != nil {
 					return nil, err
 				}
 
@@ -218,7 +218,7 @@ func (s *SQLExamFocusLossStore) RecordEndedFocusLoss(ctx context.Context,
 			}
 
 			result := &store.ExamAttemptFocusLossDiscrepancyResult{Target: *target, Discrepancy: value}
-			if err = completeEndedFocusLossAudit(ctx, tx, result, input.AuditEventID, input.AuditAt); err != nil {
+			if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, endedFocusLossAudit(result)); err != nil {
 				return nil, err
 			}
 
@@ -289,13 +289,7 @@ func endedFocusLossTarget(row endedFocusLossAccessRow) (*store.ExamAttemptFocusL
 	return &store.ExamAttemptFocusLossDiscrepancyTarget{ExamAttemptFocusLossTarget: *base, SubmissionID: submissionID}, nil
 }
 
-func completeEndedFocusLossAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	result *store.ExamAttemptFocusLossDiscrepancyResult,
-	auditID model.AuditEventID,
-	auditAt time.Time,
-) error {
+func endedFocusLossAudit(result *store.ExamAttemptFocusLossDiscrepancyResult) commandAudit {
 	data := map[string]any{
 		"submission_id":            result.Target.SubmissionID.String(),
 		"exam_attempt_id":          result.Target.AttemptID.String(),
@@ -306,10 +300,5 @@ func completeEndedFocusLossAudit(
 	if result.Duplicate {
 		data["sequence_replayed"] = true
 	}
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-	_, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", encoded, auditAt)
-	return err
+	return commandAudit{result: data}
 }

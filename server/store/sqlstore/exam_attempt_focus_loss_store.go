@@ -244,7 +244,7 @@ func recordFocusLoss(
 		return nil, err
 	}
 	result.ScreenClipRequested = applied.clipRequested
-	if err = completeFocusLossAudit(ctx, tx, result, input.AuditEventID, input.AuditAt); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, focusLossAudit(result)); err != nil {
 		return nil, err
 	}
 
@@ -271,7 +271,7 @@ func replayFocusLoss(
 	if loadErr != nil {
 		return nil, loadErr
 	}
-	if auditErr := completeFocusLossAudit(ctx, tx, result, input.AuditEventID, input.AuditAt); auditErr != nil {
+	if auditErr := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, focusLossAudit(result)); auditErr != nil {
 		return nil, auditErr
 	}
 
@@ -1382,14 +1382,8 @@ func focusLossSuspensionView(
 	}, nil
 }
 
-func completeFocusLossAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	result *store.ExamAttemptFocusLossResult,
-	auditID model.AuditEventID,
-	auditAt time.Time,
-) error {
-	data, err := model.EncodeAuditData(map[string]any{
+func focusLossAudit(result *store.ExamAttemptFocusLossResult) commandAudit {
+	return commandAudit{result: map[string]any{
 		"exam_id":           result.ExamID.String(),
 		"exam_sitting_id":   result.SittingID.String(),
 		"exam_attempt_id":   result.AttemptID.String(),
@@ -1398,13 +1392,5 @@ func completeFocusLossAudit(
 		"signal_id":         result.Signal.ID.String(),
 		"accepted_sequence": result.AcceptedSequence,
 		"replayed":          result.Duplicate,
-	})
-	if err != nil {
-		return err
-	}
-	if _, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", data, auditAt); err != nil {
-		return fmt.Errorf("complete Focus Loss audit: %w", err)
-	}
-
-	return nil
+	}, operation: "Focus Loss"}
 }

@@ -508,7 +508,7 @@ func (s *SQLExamAttemptStore) firstAdmission(
 		RevokedSessionIDs:  revokedSessionIDs,
 		RevokedTokenHashes: revokedTokenHashes,
 	}
-	if err = completeExamAttemptConnectAudit(ctx, tx, outcome, false, "", input.AuditEventID, input.AuditAt); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptConnectAudit(outcome, false, "")); err != nil {
 		return zero, err
 	}
 
@@ -674,7 +674,7 @@ func (s *SQLExamAttemptStore) reconnect(
 		RevokedSessionIDs:  revokedSessionIDs,
 		RevokedTokenHashes: revokedTokenHashes,
 	}
-	if err = completeExamAttemptConnectAudit(ctx, tx, outcome, false, "", input.AuditEventID, input.AuditAt); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptConnectAudit(outcome, false, "")); err != nil {
 		return zero, err
 	}
 

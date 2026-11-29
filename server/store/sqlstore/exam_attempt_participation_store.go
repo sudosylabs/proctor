@@ -478,7 +478,7 @@ func finishParticipationExpiry(
 	if err != nil {
 		return nil, err
 	}
-	if err = completeParticipationExpiryAudit(ctx, tx, result, input.AuditEventID, input.AuditAt); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, participationExpiryAudit(result)); err != nil {
 		return nil, err
 	}
 
@@ -974,14 +974,8 @@ func loadExpiredAttemptConnection(
 		domainConnection.CloseReason == model.AttemptConnectionCloseLeaseExpired, nil
 }
 
-func completeParticipationExpiryAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	result *store.ExamAttemptParticipationExpiryResult,
-	auditID model.AuditEventID,
-	auditAt time.Time,
-) error {
-	data, err := model.EncodeAuditData(map[string]any{
+func participationExpiryAudit(result *store.ExamAttemptParticipationExpiryResult) commandAudit {
+	return commandAudit{result: map[string]any{
 		"exam_id":               result.ExamID.String(),
 		"exam_sitting_id":       result.SittingID.String(),
 		"exam_attempt_id":       result.Attempt.ID.String(),
@@ -991,13 +985,5 @@ func completeParticipationExpiryAudit(
 		"integrity_flag_id":     result.Flag.ID.String(),
 		"suspension_id":         result.Suspension.ID.String(),
 		"replayed":              result.Replayed,
-	})
-	if err != nil {
-		return err
-	}
-	if _, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", data, auditAt); err != nil {
-		return fmt.Errorf("complete Attempt Participation expiry audit: %w", err)
-	}
-
-	return nil
+	}, operation: "Attempt Participation expiry"}
 }

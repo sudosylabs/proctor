@@ -126,7 +126,7 @@ func (s SQLAssistantProfileStore) Create(
 				if _, err := requireSystemAdministrator(ctx, tx, "assistant_profile", input.Profile.CreatedByUserID); err != nil {
 					return err
 				}
-				return completeAssistantProfileAudit(ctx, tx, "create", outcome, input.AuditEventID, input.AuditAt, true, originalAuditID)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, assistantProfileAudit("create", outcome, true, originalAuditID))
 			},
 		})
 	if err != nil {
@@ -168,7 +168,7 @@ func createAssistantProfile(
 		return assistantProfileOutcome{}, fmt.Errorf("insert assistant profile: %w", translated)
 	}
 	outcome := assistantProfileOutcomeFrom(&profile, true)
-	if err = completeAssistantProfileAudit(ctx, tx, "create", outcome, input.AuditEventID, input.AuditAt, false, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, assistantProfileAudit("create", outcome, false, "")); err != nil {
 		return assistantProfileOutcome{}, err
 	}
 	return outcome, nil
@@ -198,7 +198,7 @@ func (s SQLAssistantProfileStore) Retire(
 				if _, err := requireSystemAdministrator(ctx, tx, "assistant_profile", input.ActorID); err != nil {
 					return err
 				}
-				return completeAssistantProfileAudit(ctx, tx, "retire", outcome, input.AuditEventID, input.AuditAt, true, originalAuditID)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, assistantProfileAudit("retire", outcome, true, originalAuditID))
 			},
 		})
 	if err != nil {
@@ -238,22 +238,13 @@ func retireAssistantProfile(
 		}
 	}
 	outcome := assistantProfileOutcomeFrom(profile, changed)
-	if err = completeAssistantProfileAudit(ctx, tx, "retire", outcome, input.AuditEventID, input.AuditAt, false, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, assistantProfileAudit("retire", outcome, false, "")); err != nil {
 		return assistantProfileOutcome{}, err
 	}
 	return outcome, nil
 }
 
-func completeAssistantProfileAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	operation string,
-	outcome assistantProfileOutcome,
-	auditEventID model.AuditEventID,
-	auditAt time.Time,
-	replayed bool,
-	originalAuditID string,
-) error {
+func assistantProfileAudit(operation string, outcome assistantProfileOutcome, replayed bool, originalAuditID string) commandAudit {
 	data := map[string]any{
 		"operation":            operation,
 		"assistant_profile_id": outcome.Profile.ID,
@@ -265,14 +256,7 @@ func completeAssistantProfileAudit(
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = originalAuditID
 	}
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return store.NewErrInvalidInput("assistant_profile", "audit", nil).Wrap(err)
-	}
-	if _, err = completeAuditEvent(ctx, tx, auditEventID, model.AuditStatusSuccess, "", encoded, auditAt); err != nil {
-		return fmt.Errorf("complete assistant profile audit: %w", err)
-	}
-	return nil
+	return commandAudit{result: data, operation: "assistant profile", encodingResource: "assistant_profile"}
 }
 
 // Get returns one profile, retired or not.

@@ -156,13 +156,8 @@ func (s SQLRoleBindingStore) Save(
 		}
 
 		if existing != nil && input.Command != nil {
-			if err = completeAdministrativeNoOpAudit(
-				ctx,
-				tx,
-				input.AuditEventID,
-				input.AuditAt,
-				"role_binding_id",
-				existing.ID.String(),
+			if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				commandAudit{result: map[string]any{"role_binding_id": existing.ID.String(), "no_op": true}, operation: "administrative no-op"},
 			); err != nil {
 				return nil, err
 			}
@@ -986,13 +981,8 @@ func (s SQLRoleBindingStore) End(
 				return nil, store.NewErrConflict("role_binding", "end_at", nil)
 			}
 
-			if err = completeAdministrativeNoOpAudit(
-				ctx,
-				tx,
-				input.AuditEventID,
-				input.AuditAt,
-				"role_binding_id",
-				current.ID.String(),
+			if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				commandAudit{result: map[string]any{"role_binding_id": current.ID.String(), "no_op": true}, operation: "administrative no-op"},
 			); err != nil {
 				return nil, err
 			}
@@ -1115,7 +1105,9 @@ func (s SQLRoleBindingStore) runRoleBindingMutation(
 			return value, nil
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value *roleBindingMutationResult, original string) error {
-			return completeAdministrativeReplayAudit(ctx, tx, auditID, auditAt, "role_binding_id", value.Value.ID.String(), value.NoOp, original)
+			return completeCommandAudit(ctx, tx, auditID, auditAt,
+				administrativeReplayAudit("role_binding_id", value.Value.ID.String(), value.NoOp, original),
+			)
 		},
 	})
 	if err != nil {

@@ -873,7 +873,9 @@ func (s *SQLExamIntegrityReviewStore) SaveDecision(
 			if err := guardExamSittingManagerExam(ctx, tx, value.Authorization.ExamID, input.ActorUserID, input.ManagerOverride, true); err != nil {
 				return err
 			}
-			return completeIntegrityReviewAudit(ctx, tx, value, input.AuditEventID, input.AuditAt, true, original)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				integrityReviewAudit(value, true, original),
+			)
 		},
 	)
 }
@@ -901,7 +903,9 @@ func (s *SQLExamIntegrityReviewStore) UpdateDraft(
 			if err := guardExamSittingManagerExam(ctx, tx, value.Authorization.ExamID, input.ActorUserID, input.ManagerOverride, true); err != nil {
 				return err
 			}
-			return completeIntegrityReviewAudit(ctx, tx, value, input.AuditEventID, input.AuditAt, true, original)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				integrityReviewAudit(value, true, original),
+			)
 		},
 	)
 }
@@ -929,7 +933,9 @@ func (s *SQLExamIntegrityReviewStore) Finalize(
 			if err := guardExamSittingManagerExam(ctx, tx, value.Authorization.ExamID, input.ActorUserID, input.ManagerOverride, true); err != nil {
 				return err
 			}
-			return completeIntegrityReviewAudit(ctx, tx, value, input.AuditEventID, input.AuditAt, true, original)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				integrityReviewAudit(value, true, original),
+			)
 		},
 	)
 }
@@ -972,7 +978,9 @@ func (s *SQLExamIntegrityReviewStore) Release(
 			if err := guardExamSittingManagerExam(ctx, tx, value.Authorization.ExamID, input.ActorUserID, input.ManagerOverride, true); err != nil {
 				return err
 			}
-			return completeIntegrityReviewAudit(ctx, tx, value, input.AuditEventID, input.AuditAt, true, original)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				integrityReviewAudit(value, true, original),
+			)
 		},
 	)
 }
@@ -1018,7 +1026,9 @@ func (s *SQLExamIntegrityReviewStore) Reopen(
 			if err := guardExamSittingManagerExam(ctx, tx, value.Authorization.ExamID, input.ActorUserID, input.ManagerOverride, true); err != nil {
 				return err
 			}
-			return completeIntegrityReviewAudit(ctx, tx, value, input.AuditEventID, input.AuditAt, true, original)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				integrityReviewAudit(value, true, original),
+			)
 		},
 	)
 }
@@ -1070,7 +1080,9 @@ func reopenReview(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamInteg
 	}
 
 	out := examIntegrityReviewOutcome{Authorization: *auth, Review: *review}
-	if err = completeIntegrityReviewAudit(ctx, tx, out, input.AuditEventID, input.AuditAt, false, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		integrityReviewAudit(out, false, ""),
+	); err != nil {
 		return examIntegrityReviewOutcome{}, err
 	}
 
@@ -1573,7 +1585,9 @@ func saveReviewDecision(
 	if err = invalidateWaivedReviewRecords(ctx, tx, auth, input.ChangedAt); err != nil {
 		return examIntegrityReviewOutcome{}, err
 	}
-	if err = completeIntegrityReviewAudit(ctx, tx, out, input.AuditEventID, input.AuditAt, false, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		integrityReviewAudit(out, false, ""),
+	); err != nil {
 		return examIntegrityReviewOutcome{}, err
 	}
 
@@ -1623,7 +1637,9 @@ func updateReviewDraft(
 	if err = invalidateWaivedReviewRecords(ctx, tx, auth, input.ChangedAt); err != nil {
 		return examIntegrityReviewOutcome{}, err
 	}
-	if err = completeIntegrityReviewAudit(ctx, tx, out, input.AuditEventID, input.AuditAt, false, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		integrityReviewAudit(out, false, ""),
+	); err != nil {
 		return examIntegrityReviewOutcome{}, err
 	}
 
@@ -1691,7 +1707,9 @@ func releaseReview(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamInte
 	}
 
 	out := examIntegrityReviewOutcome{Authorization: *auth, Review: *review}
-	if err = completeIntegrityReviewAudit(ctx, tx, out, input.AuditEventID, input.AuditAt, false, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		integrityReviewAudit(out, false, ""),
+	); err != nil {
 		return examIntegrityReviewOutcome{}, err
 	}
 	if err = insertResultReleaseMail(ctx, tx, input.Notice, payloadKeyID); err != nil {
@@ -1752,15 +1770,7 @@ func deleteResultReleasePreparation(
 	return nil
 }
 
-func completeIntegrityReviewAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	out examIntegrityReviewOutcome,
-	auditID model.AuditEventID,
-	auditAt time.Time,
-	replayed bool,
-	original string,
-) error {
+func integrityReviewAudit(out examIntegrityReviewOutcome, replayed bool, original string) commandAudit {
 	data := map[string]any{
 		"submission_id":        out.Authorization.SubmissionID.String(),
 		"submission_review_id": out.Review.ID.String(),
@@ -1778,14 +1788,7 @@ func completeIntegrityReviewAudit(
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = original
 	}
-
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-
-	_, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", encoded, auditAt)
-	return err
+	return commandAudit{result: data}
 }
 
 func validateReviewOutcome(out examIntegrityReviewOutcome) error {

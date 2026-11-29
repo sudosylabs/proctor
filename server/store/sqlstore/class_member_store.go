@@ -185,29 +185,15 @@ func (s SQLClassMemberStore) Enroll(
 			return administrativeOnboardingOutcome(value.Enrollment.Membership.ID.String(), value.NoOp)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value *classMemberMutationResult, original string) error {
-			if err := completeAdministrativeReplayAudit(
-				ctx,
-				tx,
-				input.AuditEventID,
-				input.AuditAt,
-				"class_member_id",
-				value.Enrollment.Membership.ID.String(),
-				value.NoOp,
-				original,
+			if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				administrativeReplayAudit("class_member_id", value.Enrollment.Membership.ID.String(), value.NoOp, original),
 			); err != nil {
 				return err
 			}
 
 			if input.PreviousAuditEventID != "" && value.Enrollment.Previous != nil {
-				if err := completeAdministrativeReplayAudit(
-					ctx,
-					tx,
-					input.PreviousAuditEventID,
-					input.AuditAt,
-					"class_member_id",
-					value.Enrollment.Previous.ID.String(),
-					value.NoOp,
-					value.PreviousAuditEventID,
+				if err := completeCommandAudit(ctx, tx, input.PreviousAuditEventID, input.AuditAt,
+					administrativeReplayAudit("class_member_id", value.Enrollment.Previous.ID.String(), value.NoOp, value.PreviousAuditEventID),
 				); err != nil {
 					return err
 				}
@@ -216,12 +202,12 @@ func (s SQLClassMemberStore) Enroll(
 			return completeClassProgressionAudits(ctx, tx, input, value, true, false)
 		},
 		completeDuplicate: func(ctx context.Context, tx *sqlxTxWrapper, value *classMemberMutationResult, original string) error {
-			if err := completeCommandBatchDuplicateAudit(ctx, tx, input.AuditEventID, original); err != nil {
+			if err := recordCommandBatchDuplicateAudit(ctx, tx, input.AuditEventID, original); err != nil {
 				return err
 			}
 
 			if input.PreviousAuditEventID != "" && value.Enrollment.Previous != nil {
-				if err := completeCommandBatchDuplicateAudit(ctx, tx, input.PreviousAuditEventID, value.PreviousAuditEventID); err != nil {
+				if err := recordCommandBatchDuplicateAudit(ctx, tx, input.PreviousAuditEventID, value.PreviousAuditEventID); err != nil {
 					return err
 				}
 			}
@@ -491,7 +477,7 @@ func (s SQLClassMemberStore) enrollInTransaction(
 
 	result := &store.ClassEnrollmentResult{Membership: candidate, Previous: previous}
 	if auditEventID != "" {
-		if err := completeClassEnrollmentAudit(ctx, tx, candidate, previous, auditEventID, previousAuditEventID, auditAt); err != nil {
+		if err := recordClassEnrollmentAudits(ctx, tx, candidate, previous, auditEventID, previousAuditEventID, auditAt); err != nil {
 			return nil, err
 		}
 	}
@@ -635,7 +621,9 @@ func completeClassEnrollmentNoOp(
 	auditAt time.Time,
 ) (*classMemberMutationResult, error) {
 	if auditEventID != "" {
-		if err := completeAdministrativeNoOpAudit(ctx, tx, auditEventID, auditAt, "class_member_id", membership.ID.String()); err != nil {
+		if err := completeCommandAudit(ctx, tx, auditEventID, auditAt,
+			commandAudit{result: map[string]any{"class_member_id": membership.ID.String(), "no_op": true}, operation: "administrative no-op"},
+		); err != nil {
 			return nil, err
 		}
 	}
@@ -811,31 +799,23 @@ func insertClassEnrollment(ctx context.Context, tx *sqlxTxWrapper, candidate *mo
 	return nil
 }
 
-func completeClassEnrollmentAudit(
+func recordClassEnrollmentAudits(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	candidate, previous *model.ClassMember,
 	auditEventID, previousAuditEventID model.AuditEventID,
 	auditAt time.Time,
 ) error {
-	encoded, appErr := model.EncodeAuditData(candidate.Auditable())
-	if appErr != nil {
-		return appErr
+	if err := completeCommandAudit(ctx, tx, auditEventID, auditAt,
+		commandAudit{operation: "class enrollment", result: candidate.Auditable()},
+	); err != nil {
+		return err
 	}
-	if _, err := completeAuditEvent(ctx, tx, auditEventID, model.AuditStatusSuccess, "", encoded, auditAt); err != nil {
-		return fmt.Errorf("complete class enrollment audit: %w", err)
-	}
-
 	if previous != nil {
-		previousEncoded, encodeErr := model.EncodeAuditData(previous.Auditable())
-		if encodeErr != nil {
-			return encodeErr
-		}
-		if _, err := completeAuditEvent(ctx, tx, previousAuditEventID, model.AuditStatusSuccess, "", previousEncoded, auditAt); err != nil {
-			return fmt.Errorf("complete previous class enrollment audit: %w", err)
-		}
+		return completeCommandAudit(ctx, tx, previousAuditEventID, auditAt,
+			commandAudit{operation: "previous class enrollment", result: previous.Auditable()},
+		)
 	}
-
 	return nil
 }
 
@@ -924,13 +904,8 @@ func (s SQLClassMemberStore) End(
 				return nil, store.NewErrConflict("class_member", "revision", nil)
 			}
 
-			if err := completeAdministrativeNoOpAudit(
-				ctx,
-				tx,
-				input.AuditEventID,
-				input.AuditAt,
-				"class_member_id",
-				current.ID.String(),
+			if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				commandAudit{result: map[string]any{"class_member_id": current.ID.String(), "no_op": true}, operation: "administrative no-op"},
 			); err != nil {
 				return nil, err
 			}
@@ -1011,15 +986,8 @@ func (s SQLClassMemberStore) End(
 			return administrativeOnboardingOutcome(value.Enrollment.Membership.ID.String(), value.NoOp)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value *classMemberMutationResult, original string) error {
-			return completeAdministrativeReplayAudit(
-				ctx,
-				tx,
-				input.AuditEventID,
-				input.AuditAt,
-				"class_member_id",
-				value.Enrollment.Membership.ID.String(),
-				value.NoOp,
-				original,
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				administrativeReplayAudit("class_member_id", value.Enrollment.Membership.ID.String(), value.NoOp, original),
 			)
 		},
 	})

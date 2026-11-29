@@ -58,7 +58,9 @@ func (s SQLInvitationStore) AcceptScopedRole(
 			if replayErr != nil {
 				return nil, replayErr
 			}
-			if replayErr = completeScopedRoleInvitationAcceptanceAudit(ctx, tx, input, invitation); replayErr != nil {
+			if replayErr = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				commandAudit{result: invitation.Auditable(), operation: "scoped Role Invitation acceptance"},
+			); replayErr != nil {
 				return nil, replayErr
 			}
 			if replayErr = completeBrowserInvitationTransaction(ctx, tx, input.BrowserTransaction, invitation, result.User.ID); replayErr != nil {
@@ -148,7 +150,9 @@ func (s SQLInvitationStore) AcceptScopedRole(
 		if err = suppressInvitationCredentialMail(ctx, tx, invitation.ID, model.MailDeliveryObsoleteCode, databaseNow); err != nil {
 			return nil, err
 		}
-		if err = completeScopedRoleInvitationAcceptanceAudit(ctx, tx, input, invitation); err != nil {
+		if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+			commandAudit{result: invitation.Auditable(), operation: "scoped Role Invitation acceptance"},
+		); err != nil {
 			return nil, err
 		}
 		if err = completeBrowserInvitationTransaction(ctx, tx, input.BrowserTransaction, invitation, user.ID); err != nil {
@@ -175,23 +179,6 @@ func validateScopedRoleInvitationAcceptance(input *store.ScopedRoleInvitationAcc
 		input.RoleBinding.OriginAcademicUnitMemberID.IsValid() ||
 		input.RoleBinding.Validate() != nil {
 		return store.NewErrInvalidInput("invitation", "acceptance_relationship", nil)
-	}
-
-	return nil
-}
-
-func completeScopedRoleInvitationAcceptanceAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	input *store.ScopedRoleInvitationAcceptance,
-	invitation *model.Invitation,
-) error {
-	encoded, err := model.EncodeAuditData(invitation.Auditable())
-	if err != nil {
-		return err
-	}
-	if _, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", encoded, input.AuditAt); err != nil {
-		return fmt.Errorf("complete scoped Role Invitation acceptance audit: %w", err)
 	}
 
 	return nil

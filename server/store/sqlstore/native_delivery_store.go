@@ -708,7 +708,9 @@ func (s *SQLNativeDeliveryStore) declareNativeDelivery(
 			return s.hydrateNativeDeclaration(ctx, tx, request, value)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value *nativeDeclarationOutcome, original string) error {
-			return completeNativeDeliveryAudit(ctx, tx, auditID, auditAt, access.StreamID, true)
+			return completeCommandAudit(ctx, tx, auditID, auditAt,
+				nativeDeliveryAudit(access.StreamID, true),
+			)
 		},
 	})
 	if err != nil {
@@ -803,7 +805,9 @@ func (s *SQLNativeDeliveryStore) executeNativeDeclaration(
 		if statusErr != nil {
 			return nil, statusErr
 		}
-		if err = completeNativeDeliveryAudit(ctx, tx, request.auditID, request.auditAt, access.StreamID, true); err != nil {
+		if err = completeCommandAudit(ctx, tx, request.auditID, request.auditAt,
+			nativeDeliveryAudit(access.StreamID, true),
+		); err != nil {
 			return nil, err
 		}
 		return &nativeDeclarationOutcome{Receipt: prior.Receipt, Status: status}, nil
@@ -838,7 +842,9 @@ func (s *SQLNativeDeliveryStore) executeNativeDeclaration(
 		return nil, err
 	}
 	if refusal != "" {
-		if err = completeNativeDeliveryAudit(ctx, tx, request.auditID, request.auditAt, access.StreamID, false); err != nil {
+		if err = completeCommandAudit(ctx, tx, request.auditID, request.auditAt,
+			nativeDeliveryAudit(access.StreamID, false),
+		); err != nil {
 			return nil, err
 		}
 		return &nativeDeclarationOutcome{Refusal: refusal}, nil
@@ -973,7 +979,9 @@ func storeNativeDeclaration(
 			if err = latchDeliveryMetadata(ctx, tx, access.Access.AttemptID); err != nil {
 				return nil, err
 			}
-			if err = completeNativeDeliveryAudit(ctx, tx, request.auditID, request.auditAt, access.StreamID, false); err != nil {
+			if err = completeCommandAudit(ctx, tx, request.auditID, request.auditAt,
+				nativeDeliveryAudit(access.StreamID, false),
+			); err != nil {
 				return nil, err
 			}
 			return &nativeDeclarationOutcome{Capacity: capacity}, nil
@@ -1025,7 +1033,9 @@ func storeNativeDeclaration(
 	); err != nil {
 		return nil, err
 	}
-	if err = completeNativeDeliveryAudit(ctx, tx, request.auditID, request.auditAt, access.StreamID, false); err != nil {
+	if err = completeCommandAudit(ctx, tx, request.auditID, request.auditAt,
+		nativeDeliveryAudit(access.StreamID, false),
+	); err != nil {
 		return nil, err
 	}
 	return &nativeDeclarationOutcome{Receipt: record.Receipt, Status: status}, nil
@@ -1055,20 +1065,8 @@ func latchDeliveryMetadata(ctx context.Context, tx *sqlxTxWrapper, attemptID mod
 	}
 	return settleExhaustedBrowserSources(ctx, tx, attemptID, "")
 }
-func completeNativeDeliveryAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	id model.AuditEventID,
-	at time.Time,
-	streamID string,
-	replayed bool,
-) error {
-	data, err := model.EncodeAuditData(map[string]any{"stream_id": streamID, "idempotency_replayed": replayed})
-	if err != nil {
-		return err
-	}
-	_, err = completeAuditEvent(ctx, tx, id, model.AuditStatusSuccess, "", data, at)
-	return err
+func nativeDeliveryAudit(streamID string, replayed bool) commandAudit {
+	return commandAudit{result: map[string]any{"stream_id": streamID, "idempotency_replayed": replayed}}
 }
 
 // UpdateNativeDeliverySummary records the stream's unretained-delivery summary
@@ -1158,7 +1156,9 @@ func (s *SQLNativeDeliveryStore) UpdateNativeDeliverySummary(
 				owner.SummaryRaw = raw
 			}
 
-			if err := completeNativeDeliveryAudit(ctx, tx, input.AuditEventID, input.AuditAt, input.Access.StreamID, replay); err != nil {
+			if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				nativeDeliveryAudit(input.Access.StreamID, replay),
+			); err != nil {
 				return nil, err
 			}
 
@@ -1177,7 +1177,9 @@ func (s *SQLNativeDeliveryStore) UpdateNativeDeliverySummary(
 		},
 		hydrateReplay: hydrate,
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, v *model.NativeSecurityStreamStatus, original string) error {
-			return completeNativeDeliveryAudit(ctx, tx, input.AuditEventID, input.AuditAt, input.Access.StreamID, true)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				nativeDeliveryAudit(input.Access.StreamID, true),
+			)
 		},
 	})
 	if err != nil {

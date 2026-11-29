@@ -535,7 +535,13 @@ func runExamRecordsMutation[T any](
 			if err != nil {
 				return zero, err
 			}
-			if err = completeExamRecordsAudit(ctx, tx, input, projection(value), ""); err != nil {
+			if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				examRecordsAudit(
+					input,
+					projection(value),
+					"",
+				),
+			); err != nil {
 				return zero, err
 			}
 
@@ -548,7 +554,13 @@ func runExamRecordsMutation[T any](
 			return v, err
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, v T, original string) error {
-			return completeExamRecordsAudit(ctx, tx, input, projection(v), original)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				examRecordsAudit(
+					input,
+					projection(v),
+					original,
+				),
+			)
 		},
 	})
 }
@@ -701,13 +713,11 @@ func decodeRetentionHoldOutcome(data []byte) (*model.RetentionHold, error) {
 	return value, value.Validate()
 }
 
-func completeExamRecordsAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
+func examRecordsAudit(
 	input store.ExamRecordsMutation,
 	data map[string]any,
 	original string,
-) error {
+) commandAudit {
 	data["exam_id"] = input.Scope.ExamID.String()
 	if input.Scope.SittingID.IsValid() {
 		data["exam_sitting_id"] = input.Scope.SittingID.String()
@@ -720,14 +730,7 @@ func completeExamRecordsAudit(
 		data["replayed"] = true
 		data["original_audit_event_id"] = original
 	}
-
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-
-	_, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", encoded, input.AuditAt)
-	return err
+	return commandAudit{result: data}
 }
 
 func saveRecordsCompletion(ctx context.Context, tx *sqlxTxWrapper, c *model.ExamSittingRecordsCompletion) error {

@@ -122,7 +122,7 @@ func (s *SQLExamAttemptStore) Connect(
 				return lockErr
 			}
 
-			return completeExamAttemptConnectAudit(ctx, tx, outcome, true, originalAuditID, input.AuditEventID, input.AuditAt)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptConnectAudit(outcome, true, originalAuditID))
 		},
 	})
 	if err != nil {
@@ -655,15 +655,7 @@ func candidateRuntimeCapabilities(
 	}, browserProjection, nil
 }
 
-func completeExamAttemptConnectAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	outcome examAttemptConnectOutcome,
-	replayed bool,
-	originalAuditID string,
-	auditID model.AuditEventID,
-	auditAt time.Time,
-) error {
+func examAttemptConnectAudit(outcome examAttemptConnectOutcome, replayed bool, originalAuditID string) commandAudit {
 	data := map[string]any{
 		"exam_id":               outcome.ExamID,
 		"exam_sitting_id":       outcome.SittingID,
@@ -680,16 +672,7 @@ func completeExamAttemptConnectAudit(
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = originalAuditID
 	}
-
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-	if _, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", encoded, auditAt); err != nil {
-		return fmt.Errorf("complete Exam Attempt connect audit: %w", err)
-	}
-
-	return nil
+	return commandAudit{result: data, operation: "Exam Attempt connect"}
 }
 
 // CloseConnection closes the candidate's open attempt connection with

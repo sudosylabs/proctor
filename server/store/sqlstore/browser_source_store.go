@@ -186,7 +186,7 @@ func (s *SQLBrowserDeliveryStore) startBrowserActivity(
 	if err != nil {
 		return browserSourceStartOutcome{}, err
 	}
-	if err := completeBrowserSourceAudit(ctx, tx, input, false, "started"); err != nil {
+	if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, browserSourceAudit(input, false, "started")); err != nil {
 		return browserSourceStartOutcome{}, err
 	}
 
@@ -313,7 +313,7 @@ func replayBrowserSourceStart(
 		if statusErr != nil {
 			return nil, statusErr
 		}
-		if err = completeBrowserSourceAudit(ctx, tx, input, true, "started"); err != nil {
+		if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, browserSourceAudit(input, true, "started")); err != nil {
 			return nil, err
 		}
 
@@ -369,7 +369,7 @@ func replayBrowserSourceStart(
 		if err != nil {
 			return nil, err
 		}
-		if err := completeBrowserSourceAudit(ctx, tx, input, true, refusal.Code); err != nil {
+		if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, browserSourceAudit(input, true, refusal.Code)); err != nil {
 			return nil, err
 		}
 
@@ -547,7 +547,7 @@ func refuseBrowserSourceStart(
 	if err != nil {
 		return browserSourceStartOutcome{}, err
 	}
-	if err := completeBrowserSourceAudit(ctx, tx, input, false, code); err != nil {
+	if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, browserSourceAudit(input, false, code)); err != nil {
 		return browserSourceStartOutcome{}, err
 	}
 
@@ -1196,23 +1196,15 @@ func closeSittingBrowserSources(ctx context.Context, tx *sqlxTxWrapper, sittingI
 	}
 }
 
-func completeBrowserSourceAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
+func browserSourceAudit(
 	input *store.BrowserActivitySourceStart,
 	replayed bool,
 	reason string,
-) error {
-	data, err := model.EncodeAuditData(map[string]any{
+) commandAudit {
+	return commandAudit{result: map[string]any{
 		"source_session_id": string(input.SourceSessionID),
 		"start_transition":  input.Transition.Kind,
 		"replayed":          replayed,
 		"result":            reason,
-	})
-	if err != nil {
-		return err
-	}
-
-	_, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", data, input.AuditAt)
-	return err
+	}}
 }

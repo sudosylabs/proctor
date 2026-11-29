@@ -265,22 +265,11 @@ func lockRetentionAuthority(
 	return policy, at, nil
 }
 
-func completeRetentionAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	input store.RetentionMutation,
-	data map[string]any,
-	original string,
-) error {
+func retentionAudit(data map[string]any, original string) commandAudit {
 	if original != "" {
 		data["idempotency_replayed"], data["original_audit_event_id"] = true, original
 	}
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-	_, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", encoded, input.AuditAt)
-	return err
+	return commandAudit{result: data}
 }
 
 func (s *SQLRetentionStore) CreatePreview(
@@ -362,12 +351,8 @@ func (s *SQLRetentionStore) CreatePreview(
 				return nil, err
 			}
 
-			if err = completeRetentionAudit(
-				ctx,
-				tx,
-				input.RetentionMutation,
-				map[string]any{"preview_id": p.ID.String(), "policy_revision": p.PolicyRevision, "proposed": p.Proposed},
-				"",
+			if err = completeCommandAudit(ctx, tx, input.RetentionMutation.AuditEventID, input.RetentionMutation.AuditAt,
+				retentionAudit(map[string]any{"preview_id": p.ID.String(), "policy_revision": p.PolicyRevision, "proposed": p.Proposed}, ""),
 			); err != nil {
 				return nil, err
 			}
@@ -388,12 +373,8 @@ func (s *SQLRetentionStore) CreatePreview(
 			return p, nil
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, p *model.RetentionPreview, original string) error {
-			return completeRetentionAudit(
-				ctx,
-				tx,
-				input.RetentionMutation,
-				map[string]any{"preview_id": p.ID.String(), "policy_revision": p.PolicyRevision, "proposed": p.Proposed},
-				original,
+			return completeCommandAudit(ctx, tx, input.RetentionMutation.AuditEventID, input.RetentionMutation.AuditAt,
+				retentionAudit(map[string]any{"preview_id": p.ID.String(), "policy_revision": p.PolicyRevision, "proposed": p.Proposed}, original),
 			)
 		},
 	})
@@ -500,7 +481,9 @@ func (s *SQLRetentionStore) ChangeControl(
 			if err = cancelInstitutionRetirements(ctx, tx, current.InstitutionID, at, "control_changed"); err != nil {
 				return nil, err
 			}
-			if err = completeRetentionAudit(ctx, tx, input.RetentionMutation, retentionControlAudit(current), ""); err != nil {
+			if err = completeCommandAudit(ctx, tx, input.RetentionMutation.AuditEventID, input.RetentionMutation.AuditAt,
+				retentionAudit(retentionControlAudit(current), ""),
+			); err != nil {
 				return nil, err
 			}
 
@@ -528,7 +511,9 @@ func (s *SQLRetentionStore) ChangeControl(
 			return c, nil
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, c *model.RetentionControl, original string) error {
-			return completeRetentionAudit(ctx, tx, input.RetentionMutation, retentionControlAudit(c), original)
+			return completeCommandAudit(ctx, tx, input.RetentionMutation.AuditEventID, input.RetentionMutation.AuditAt,
+				retentionAudit(retentionControlAudit(c), original),
+			)
 		},
 	})
 	if err != nil {

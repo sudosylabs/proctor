@@ -199,7 +199,9 @@ func (s *SQLExamSubmissionStore) EndByManager(
 				return store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
 			}
 
-			return completeExamSubmissionAudit(ctx, tx, outcome, prepared.AuditEventID, prepared.AuditAt, true, originalAuditID)
+			return completeCommandAudit(ctx, tx, prepared.AuditEventID, prepared.AuditAt,
+				examSubmissionAudit(outcome, true, originalAuditID),
+			)
 		},
 	})
 	if err != nil {
@@ -353,7 +355,9 @@ func endExamAttemptByManager(
 		return zero, err
 	}
 	outcome.ConnectionClosed = beforeConnection == model.AttemptConnectionOpen
-	if err = completeExamSubmissionAudit(ctx, tx, outcome, input.AuditEventID, input.AuditAt, false, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		examSubmissionAudit(outcome, false, ""),
+	); err != nil {
 		return zero, err
 	}
 	if err = insertExamSubmissionReceiptMail(ctx, tx, input.Notice, payloadKeyID); err != nil {

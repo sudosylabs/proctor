@@ -149,7 +149,7 @@ func (s SQLEnvironmentProfileStore) Create(
 			encode: func(outcome environmentProfileOutcome) ([]byte, error) { return encodeOutcome(outcome) },
 			decode: decodeEnvironmentProfileOutcome,
 			completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, outcome environmentProfileOutcome, originalAuditID string) error {
-				return completeEnvironmentProfileAudit(ctx, tx, "create", outcome, input.AuditEventID, input.AuditAt, true, originalAuditID)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, environmentProfileAudit("create", outcome, true, originalAuditID))
 			},
 		})
 	if err != nil {
@@ -189,7 +189,7 @@ func createEnvironmentProfile(
 		return environmentProfileOutcome{}, fmt.Errorf("insert environment profile: %w", translated)
 	}
 	outcome := environmentProfileOutcomeFrom(&profile, true)
-	if err = completeEnvironmentProfileAudit(ctx, tx, "create", outcome, input.AuditEventID, input.AuditAt, false, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, environmentProfileAudit("create", outcome, false, "")); err != nil {
 		return environmentProfileOutcome{}, err
 	}
 	return outcome, nil
@@ -216,7 +216,7 @@ func (s SQLEnvironmentProfileStore) Retire(
 			encode: func(outcome environmentProfileOutcome) ([]byte, error) { return encodeOutcome(outcome) },
 			decode: decodeEnvironmentProfileOutcome,
 			completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, outcome environmentProfileOutcome, originalAuditID string) error {
-				return completeEnvironmentProfileAudit(ctx, tx, "retire", outcome, input.AuditEventID, input.AuditAt, true, originalAuditID)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, environmentProfileAudit("retire", outcome, true, originalAuditID))
 			},
 		})
 	if err != nil {
@@ -255,22 +255,13 @@ func retireEnvironmentProfile(
 		}
 	}
 	outcome := environmentProfileOutcomeFrom(profile, changed)
-	if err = completeEnvironmentProfileAudit(ctx, tx, "retire", outcome, input.AuditEventID, input.AuditAt, false, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, environmentProfileAudit("retire", outcome, false, "")); err != nil {
 		return environmentProfileOutcome{}, err
 	}
 	return outcome, nil
 }
 
-func completeEnvironmentProfileAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	operation string,
-	outcome environmentProfileOutcome,
-	auditEventID model.AuditEventID,
-	auditAt time.Time,
-	replayed bool,
-	originalAuditID string,
-) error {
+func environmentProfileAudit(operation string, outcome environmentProfileOutcome, replayed bool, originalAuditID string) commandAudit {
 	data := map[string]any{
 		"operation":              operation,
 		"environment_profile_id": outcome.Profile.ID,
@@ -282,14 +273,7 @@ func completeEnvironmentProfileAudit(
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = originalAuditID
 	}
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return store.NewErrInvalidInput("environment_profile", "audit", nil).Wrap(err)
-	}
-	if _, err = completeAuditEvent(ctx, tx, auditEventID, model.AuditStatusSuccess, "", encoded, auditAt); err != nil {
-		return fmt.Errorf("complete environment profile audit: %w", err)
-	}
-	return nil
+	return commandAudit{result: data, operation: "environment profile", encodingResource: "environment_profile"}
 }
 
 // Get returns one profile, retired or not.

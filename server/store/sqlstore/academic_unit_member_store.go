@@ -121,13 +121,8 @@ func (s SQLAcademicUnitMemberStore) Create(
 		}
 
 		if existing != nil && input.Command != nil {
-			if err = completeAdministrativeNoOpAudit(
-				ctx,
-				tx,
-				input.AuditEventID,
-				input.AuditAt,
-				"academic_unit_member_id",
-				existing.ID.String(),
+			if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				commandAudit{result: map[string]any{"academic_unit_member_id": existing.ID.String(), "no_op": true}, operation: "administrative no-op"},
 			); err != nil {
 				return nil, err
 			}
@@ -345,13 +340,8 @@ func (s SQLAcademicUnitMemberStore) End(ctx context.Context, input *store.Academ
 				return nil, store.NewErrConflict("academic_unit_member", "revision", nil)
 			}
 
-			if err = completeAdministrativeNoOpAudit(
-				ctx,
-				tx,
-				input.AuditEventID,
-				input.AuditAt,
-				"academic_unit_member_id",
-				before.ID.String(),
+			if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				commandAudit{result: map[string]any{"academic_unit_member_id": before.ID.String(), "no_op": true}, operation: "administrative no-op"},
 			); err != nil {
 				return nil, err
 			}
@@ -452,15 +442,8 @@ func (s SQLAcademicUnitMemberStore) runAcademicUnitMemberMutation(
 			return administrativeOnboardingOutcome(value.Value.ID.String(), value.NoOp)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value *academicUnitMemberMutationResult, original string) error {
-			return completeAdministrativeReplayAudit(
-				ctx,
-				tx,
-				auditID,
-				auditAt,
-				"academic_unit_member_id",
-				value.Value.ID.String(),
-				value.NoOp,
-				original,
+			return completeCommandAudit(ctx, tx, auditID, auditAt,
+				administrativeReplayAudit("academic_unit_member_id", value.Value.ID.String(), value.NoOp, original),
 			)
 		},
 	})

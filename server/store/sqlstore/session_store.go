@@ -916,7 +916,9 @@ func (s SQLSessionStore) revokeAllForUserIdempotently(
 				return administrativeOnboardingOutcome(input.UserID.String(), value.NoOp)
 			},
 			completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value *userSessionsMutationResult, original string) error {
-				return completeAdministrativeReplayAudit(ctx, tx, input.AuditEventID, input.AuditAt, "user_id", value.UserID, value.NoOp, original)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+					administrativeReplayAudit("user_id", value.UserID, value.NoOp, original),
+				)
 			},
 		},
 	)

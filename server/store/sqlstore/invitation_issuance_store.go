@@ -1228,7 +1228,7 @@ func (s SQLInvitationStore) IssueStudentClass(
 					}
 
 					if noOp {
-						if noOpErr = completeInvitationNoOpAudit(ctx, tx, input.AuditEventID, input.AuditAt, existing); noOpErr != nil {
+						if noOpErr = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationNoOpAudit(existing, false, "")); noOpErr != nil {
 							return nil, noOpErr
 						}
 						return &store.InvitationCommandResult{Invitation: existing, NoOp: true}, nil
@@ -1251,10 +1251,10 @@ func (s SQLInvitationStore) IssueStudentClass(
 					return nil
 				}
 				if value.NoOp {
-					return completeInvitationNoOpReplayAudit(ctx, tx, input.AuditEventID, input.AuditAt, value.Invitation, originalAuditID)
+					return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationNoOpAudit(value.Invitation, true, originalAuditID))
 				}
 
-				return completeInvitationReplayAudit(ctx, tx, input.AuditEventID, input.AuditAt, value.Invitation, originalAuditID)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationReplayAudit(value.Invitation, originalAuditID))
 			},
 		},
 	)
@@ -1362,7 +1362,7 @@ func (s SQLInvitationStore) IssueTeacherAcademicUnit(
 					}
 
 					if noOp {
-						if noOpErr = completeInvitationNoOpAudit(ctx, tx, input.AuditEventID, input.AuditAt, existing); noOpErr != nil {
+						if noOpErr = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationNoOpAudit(existing, false, "")); noOpErr != nil {
 							return nil, noOpErr
 						}
 						return &store.InvitationCommandResult{Invitation: existing, NoOp: true}, nil
@@ -1385,10 +1385,10 @@ func (s SQLInvitationStore) IssueTeacherAcademicUnit(
 					return nil
 				}
 				if value.NoOp {
-					return completeInvitationNoOpReplayAudit(ctx, tx, input.AuditEventID, input.AuditAt, value.Invitation, originalAuditID)
+					return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationNoOpAudit(value.Invitation, true, originalAuditID))
 				}
 
-				return completeInvitationReplayAudit(ctx, tx, input.AuditEventID, input.AuditAt, value.Invitation, originalAuditID)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationReplayAudit(value.Invitation, originalAuditID))
 			},
 		},
 	)
@@ -1502,7 +1502,7 @@ func (s SQLInvitationStore) IssueScopedRole(
 					}
 
 					if noOp {
-						if noOpErr = completeInvitationNoOpAudit(ctx, tx, input.AuditEventID, input.AuditAt, existing); noOpErr != nil {
+						if noOpErr = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationNoOpAudit(existing, false, "")); noOpErr != nil {
 							return nil, noOpErr
 						}
 						return &store.InvitationCommandResult{Invitation: existing, NoOp: true}, nil
@@ -1525,10 +1525,10 @@ func (s SQLInvitationStore) IssueScopedRole(
 					return nil
 				}
 				if value.NoOp {
-					return completeInvitationNoOpReplayAudit(ctx, tx, input.AuditEventID, input.AuditAt, value.Invitation, originalAuditID)
+					return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationNoOpAudit(value.Invitation, true, originalAuditID))
 				}
 
-				return completeInvitationReplayAudit(ctx, tx, input.AuditEventID, input.AuditAt, value.Invitation, originalAuditID)
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, invitationReplayAudit(value.Invitation, originalAuditID))
 			},
 		},
 	)

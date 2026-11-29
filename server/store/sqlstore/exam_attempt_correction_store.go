@@ -434,33 +434,18 @@ func (s *SQLExamAttemptStore) acknowledgeCorrection(
 		AcknowledgedAt:       databaseNow,
 		MutationAuditEventID: auditEvent.ID,
 	}
-	if err = completeCorrectionAcknowledgementAudit(ctx, tx, result, auditEvent.ID, databaseNow); err != nil {
+	if err = completeCommandAudit(ctx, tx, auditEvent.ID, databaseNow,
+		commandAudit{result: map[string]any{
+			"exam_attempt_id":        result.AttemptID.String(),
+			"correction_revision_id": result.CorrectionRevisionID.String(),
+			"current_revision_id":    result.CurrentRevisionID.String(),
+			"acknowledged_at":        model.MillisFromTime(result.AcknowledgedAt),
+		}},
+	); err != nil {
 		return nil, err
 	}
 
 	return result, nil
-}
-
-func completeCorrectionAcknowledgementAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	result *store.ExamAttemptCorrectionAcknowledgementResult,
-	auditID model.AuditEventID,
-	at time.Time,
-) error {
-	data := map[string]any{
-		"exam_attempt_id":        result.AttemptID.String(),
-		"correction_revision_id": result.CorrectionRevisionID.String(),
-		"current_revision_id":    result.CurrentRevisionID.String(),
-		"acknowledged_at":        model.MillisFromTime(result.AcknowledgedAt),
-	}
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-
-	_, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", encoded, at)
-	return err
 }
 
 func validateCorrectionAcknowledgementResult(

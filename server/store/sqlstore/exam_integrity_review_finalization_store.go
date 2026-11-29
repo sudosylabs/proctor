@@ -98,7 +98,9 @@ func finalizeReview(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamInt
 	}
 
 	out := examIntegrityReviewOutcome{Authorization: *auth, Review: *review}
-	if err = completeIntegrityReviewAudit(ctx, tx, out, input.AuditEventID, input.AuditAt, false, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		integrityReviewAudit(out, false, ""),
+	); err != nil {
 		return examIntegrityReviewOutcome{}, err
 	}
 

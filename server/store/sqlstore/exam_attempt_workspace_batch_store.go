@@ -328,7 +328,9 @@ func (s *SQLExamAttemptWorkspaceStore) ApplyBatch(
 					return store.NewErrNotFound("attempt_workspace_access", prepared.Access.WorkspaceAttemptID().String())
 				}
 
-				return completeAttemptWorkspaceBatchAudit(ctx, tx, outcome, prepared, true, originalAuditID)
+				return completeCommandAudit(ctx, tx, prepared.AuditEventID, prepared.AuditAt,
+					attemptWorkspaceBatchAudit(outcome, prepared, true, originalAuditID),
+				)
 			},
 		},
 	)
@@ -573,24 +575,23 @@ func (s *SQLExamAttemptWorkspaceStore) applyAttemptWorkspaceBatch(
 	if err = ensureAttemptWorkspaceCapacity(ctx, tx, target.WorkspaceID); err != nil {
 		return zero, err
 	}
-	if err = completeAttemptWorkspaceBatchAudit(ctx, tx, outcome, input, false, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		attemptWorkspaceBatchAudit(outcome, input, false, ""),
+	); err != nil {
 		return zero, err
 	}
 
 	return outcome, nil
 }
 
-// completeAttemptWorkspaceBatchAudit records what the batch did in aggregate:
-// counts by operation, the cursor range and the writer's author, never paths
-// or content. An environment batch also names its binding.
-func completeAttemptWorkspaceBatchAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
+// attemptWorkspaceBatchAudit records operation counts, cursor range and writer identity. The result
+// excludes paths and content. Environment writers include the binding fence.
+func attemptWorkspaceBatchAudit(
 	outcome attemptWorkspaceBatchOutcome,
 	batch *store.ExamAttemptWorkspaceBatch,
 	replayed bool,
 	originalAuditID string,
-) error {
+) commandAudit {
 	counts := make(map[string]int, 5)
 	for _, mutation := range batch.Mutations {
 		counts[string(mutation.Operation)]++
@@ -614,16 +615,7 @@ func completeAttemptWorkspaceBatchAudit(
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = originalAuditID
 	}
-
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-	if _, err = completeAuditEvent(ctx, tx, batch.AuditEventID, model.AuditStatusSuccess, "", encoded, batch.AuditAt); err != nil {
-		return fmt.Errorf("complete Attempt Workspace batch audit: %w", err)
-	}
-
-	return nil
+	return commandAudit{result: data, operation: "Attempt Workspace batch"}
 }
 
 // attemptWorkspaceBatchResult rebuilds the journal changes of a batch from

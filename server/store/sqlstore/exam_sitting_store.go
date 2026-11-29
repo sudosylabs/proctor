@@ -645,13 +645,7 @@ func (s SQLExamSittingStore) runExamSittingMutation(
 		encode:       encodeExamSittingOutcome,
 		decode:       decodeExamSittingOutcome,
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, sitting *model.ExamSitting, originalAuditID string) error {
-			encoded, err := encodeExamSittingAudit(sitting, true, originalAuditID)
-			if err != nil {
-				return err
-			}
-
-			_, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", encoded, auditAt)
-			return err
+			return completeCommandAudit(ctx, tx, auditID, auditAt, examSittingAudit(sitting, true, originalAuditID))
 		},
 	})
 	if err != nil {
@@ -722,7 +716,7 @@ func scheduleExamSitting(ctx context.Context, tx *sqlxTxWrapper, input *store.Ex
 	if err := insertExamSittingMailFanout(ctx, tx, input.Mail, &candidate, "", input.ActorUserID, disabledEligibilityRevision); err != nil {
 		return nil, err
 	}
-	if err := completeExamSittingAudit(ctx, tx, &candidate, input.AuditEventID, input.AuditAt); err != nil {
+	if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examSittingAudit(&candidate, false, "")); err != nil {
 		return nil, err
 	}
 
@@ -833,7 +827,7 @@ func updateExamSittingSchedule(ctx context.Context, tx *sqlxTxWrapper, input *st
 		}
 	}
 
-	if err := completeExamSittingAudit(ctx, tx, current, input.AuditEventID, input.AuditAt); err != nil {
+	if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examSittingAudit(current, false, "")); err != nil {
 		return nil, err
 	}
 
@@ -920,7 +914,7 @@ func cancelExamSitting(ctx context.Context, tx *sqlxTxWrapper, input *store.Exam
 		return nil, err
 	}
 
-	if err := completeExamSittingAudit(ctx, tx, current, input.AuditEventID, input.AuditAt); err != nil {
+	if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examSittingAudit(current, false, "")); err != nil {
 		return nil, err
 	}
 
@@ -1352,25 +1346,7 @@ func requireExamSittingAffected(result sql.Result) error {
 	return nil
 }
 
-func completeExamSittingAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	sitting *model.ExamSitting,
-	auditID model.AuditEventID,
-	auditAt time.Time,
-) error {
-	encoded, err := encodeExamSittingAudit(sitting, false, "")
-	if err != nil {
-		return err
-	}
-	if _, err := completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", encoded, auditAt); err != nil {
-		return fmt.Errorf("complete Exam Sitting audit: %w", err)
-	}
-
-	return nil
-}
-
-func encodeExamSittingAudit(sitting *model.ExamSitting, replayed bool, originalAuditID string) ([]byte, error) {
+func examSittingAudit(sitting *model.ExamSitting, replayed bool, originalAuditID string) commandAudit {
 	data := map[string]any{
 		"exam_id":            sitting.ExamID.String(),
 		"exam_sitting_id":    sitting.ID.String(),
@@ -1391,9 +1367,9 @@ func encodeExamSittingAudit(sitting *model.ExamSitting, replayed bool, originalA
 	if replayed {
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = originalAuditID
+		return commandAudit{result: data}
 	}
-
-	return model.EncodeAuditData(data)
+	return commandAudit{operation: "Exam Sitting", result: data}
 }
 
 // examSittingStatementTime is the authoritative time for manager schedule

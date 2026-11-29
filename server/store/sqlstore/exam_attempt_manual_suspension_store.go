@@ -87,7 +87,7 @@ func (s *SQLExamAttemptStore) SuspendAttempt(
 			if err := guardExamAttemptReallowAuthority(ctx, tx, guard, false); err != nil {
 				return err
 			}
-			return completeExamAttemptManualSuspensionAudit(ctx, tx, value, true, originalAuditID, input.AuditEventID, input.AuditAt)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptManualSuspensionAudit(value, true, originalAuditID))
 		},
 	})
 	if err != nil {
@@ -383,7 +383,7 @@ func suspendExamAttemptByManager(
 		return zero, fmt.Errorf("create manual Attempt Suspension: %w", translateError("attempt_suspension", suspension.ID.String(), err))
 	}
 
-	if err = completeExamAttemptManualSuspensionAudit(ctx, tx, outcome, false, "", input.AuditEventID, input.AuditAt); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptManualSuspensionAudit(outcome, false, "")); err != nil {
 		return zero, err
 	}
 
@@ -439,15 +439,7 @@ func lockKickedParticipation(ctx context.Context, tx *sqlxTxWrapper, attemptID m
 	return participation, connection, nil
 }
 
-func completeExamAttemptManualSuspensionAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	value examAttemptManualSuspensionOutcome,
-	replayed bool,
-	originalAuditID string,
-	auditID model.AuditEventID,
-	auditAt time.Time,
-) error {
+func examAttemptManualSuspensionAudit(value examAttemptManualSuspensionOutcome, replayed bool, originalAuditID string) commandAudit {
 	data := map[string]any{
 		"exam_id":           value.ExamID,
 		"exam_sitting_id":   value.SittingID,
@@ -460,16 +452,7 @@ func completeExamAttemptManualSuspensionAudit(
 	if replayed {
 		data["original_audit_event_id"] = originalAuditID
 	}
-
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-	if _, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", encoded, auditAt); err != nil {
-		return fmt.Errorf("complete Exam Attempt manual suspension audit: %w", err)
-	}
-
-	return nil
+	return commandAudit{result: data, operation: "Exam Attempt manual suspension"}
 }
 
 // loadExamAttemptManualSuspensionResult rehydrates the committed kick from

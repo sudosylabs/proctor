@@ -16,7 +16,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -262,7 +261,7 @@ func replayRecordedOutcome[T any](
 		if mutation.completeDuplicate != nil {
 			err = mutation.completeDuplicate(ctx, tx, value, row.OriginalAuditID.String)
 		} else {
-			err = completeCommandBatchDuplicateAudit(ctx, tx, mutation.auditEventID, row.OriginalAuditID.String)
+			err = recordCommandBatchDuplicateAudit(ctx, tx, mutation.auditEventID, row.OriginalAuditID.String)
 		}
 
 		if err != nil {
@@ -334,7 +333,7 @@ func recordDuplicateBatchOutcome[T any](
 	if mutation.completeDuplicate != nil {
 		err = mutation.completeDuplicate(ctx, tx, value, "")
 	} else {
-		err = completeCommandBatchDuplicateAudit(ctx, tx, mutation.auditEventID, "")
+		err = recordCommandBatchDuplicateAudit(ctx, tx, mutation.auditEventID, "")
 	}
 
 	if err != nil {
@@ -502,7 +501,7 @@ func validCommandBatch(batch *store.CommandBatch, keyDigest [sha256.Size]byte) b
 	return true
 }
 
-func completeCommandBatchDuplicateAudit(ctx context.Context, tx *sqlxTxWrapper, auditID model.AuditEventID, originalAuditID string) error {
+func recordCommandBatchDuplicateAudit(ctx context.Context, tx *sqlxTxWrapper, auditID model.AuditEventID, originalAuditID string) error {
 	if !auditID.IsValid() {
 		return store.NewErrInvalidInput("command_outcome", "duplicate_audit_event_id", nil)
 	}
@@ -511,59 +510,22 @@ func completeCommandBatchDuplicateAudit(ctx context.Context, tx *sqlxTxWrapper, 
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = originalAuditID
 	}
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
 	at, err := jobDatabaseNow(ctx, tx)
 	if err != nil {
 		return err
 	}
-	if _, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusFail, "onboarding_batch.duplicate", encoded, at); err != nil {
-		return fmt.Errorf("complete batch duplicate audit: %w", err)
-	}
-	return nil
+	return completeCommandAudit(ctx, tx, auditID, at, commandAudit{
+		result:    data,
+		status:    model.AuditStatusFail,
+		errorCode: "onboarding_batch.duplicate",
+		operation: "batch duplicate",
+	})
 }
 
-func completeAdministrativeNoOpAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	auditID model.AuditEventID,
-	at time.Time,
-	idField, id string,
-) error {
-	data, err := model.EncodeAuditData(map[string]any{idField: id, "no_op": true})
-	if err != nil {
-		return err
-	}
-	if _, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", data, at); err != nil {
-		return fmt.Errorf("complete administrative no-op audit: %w", err)
-	}
-
-	return nil
-}
-
-func completeAdministrativeReplayAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	auditID model.AuditEventID,
-	at time.Time,
-	idField, id string,
-	noOp bool,
-	originalAuditID string,
-) error {
+func administrativeReplayAudit(idField, id string, noOp bool, originalAuditID string) commandAudit {
 	data := map[string]any{idField: id, "idempotency_replayed": true, "original_audit_event_id": originalAuditID}
 	if noOp {
 		data["no_op"] = true
 	}
-
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-	if _, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", encoded, at); err != nil {
-		return fmt.Errorf("complete administrative replay audit: %w", err)
-	}
-
-	return nil
+	return commandAudit{result: data, operation: "administrative replay"}
 }

@@ -322,7 +322,7 @@ func (s *SQLDeliveryBudgetStore) StopDeliveryDetails(
 			return s.projectDeliveryStop(ctx, tx, input, prior)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, _ *model.StopDeliveryDetailsResult, _ string) error {
-			return completeDeliveryStopAudit(ctx, tx, input, true)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, deliveryStopAudit(input, true))
 		},
 	})
 	if err != nil {
@@ -358,7 +358,7 @@ func (s *SQLDeliveryBudgetStore) executeDeliveryStop(
 	if err != nil {
 		return nil, err
 	}
-	if err = completeDeliveryStopAudit(ctx, tx, input, false); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, deliveryStopAudit(input, false)); err != nil {
 		return nil, err
 	}
 
@@ -457,17 +457,11 @@ func (s *SQLDeliveryBudgetStore) projectDeliveryStop(
 	return value, nil
 }
 
-func completeDeliveryStopAudit(ctx context.Context, tx *sqlxTxWrapper, input *store.DeliveryDetailsStop, replay bool) error {
-	raw, err := model.EncodeAuditData(map[string]any{
+func deliveryStopAudit(input *store.DeliveryDetailsStop, replay bool) commandAudit {
+	return commandAudit{result: map[string]any{
 		"exam_attempt_id":      input.Access.AttemptID.String(),
 		"family":               input.Request.Family,
 		"reason":               string(input.Request.Reason),
 		"idempotency_replayed": replay,
-	})
-	if err != nil {
-		return err
-	}
-
-	_, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", raw, input.AuditAt)
-	return err
+	}}
 }

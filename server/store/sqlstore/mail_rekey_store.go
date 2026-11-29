@@ -206,7 +206,14 @@ func (s SQLMailStore) StartRekey(ctx context.Context, input *store.MailRekeyStar
 				return nil, fmt.Errorf("fence mail primary key: %w", err)
 			}
 
-			if err := completeMailRekeyStartAudit(ctx, tx, input); err != nil {
+			if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				commandAudit{result: map[string]any{
+					"operation":       "start_rekey",
+					"job_id":          input.Job.ID.String(),
+					"primary_key_id":  input.PrimaryKeyID,
+					"retiring_key_id": input.RetiringKeyID,
+				}, operation: "mail rekey start", encodingResource: "mail_rekey"},
+			); err != nil {
 				return nil, err
 			}
 
@@ -218,22 +225,6 @@ func (s SQLMailStore) StartRekey(ctx context.Context, input *store.MailRekeyStar
 			}, nil
 		},
 	)
-}
-
-func completeMailRekeyStartAudit(ctx context.Context, tx *sqlxTxWrapper, input *store.MailRekeyStart) error {
-	data, err := model.EncodeAuditData(map[string]any{
-		"operation":       "start_rekey",
-		"job_id":          input.Job.ID.String(),
-		"primary_key_id":  input.PrimaryKeyID,
-		"retiring_key_id": input.RetiringKeyID,
-	})
-	if err != nil {
-		return store.NewErrInvalidInput("mail_rekey", "audit", nil).Wrap(err)
-	}
-	if _, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", data, input.AuditAt); err != nil {
-		return fmt.Errorf("complete mail rekey start audit: %w", err)
-	}
-	return nil
 }
 
 func completedMailRekeyAllowsPromotion(job mailRekeyCompletionRow, requiredPrimaryKeyID string) bool {

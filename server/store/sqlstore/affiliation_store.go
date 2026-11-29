@@ -103,13 +103,8 @@ func (s SQLAffiliationStore) Create(ctx context.Context, input *store.Affiliatio
 		}
 
 		if existing != nil && input.Command != nil {
-			if err = completeAdministrativeNoOpAudit(
-				ctx,
-				tx,
-				input.AuditEventID,
-				input.AuditAt,
-				"affiliation_id",
-				existing.ID.String(),
+			if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				commandAudit{result: map[string]any{"affiliation_id": existing.ID.String(), "no_op": true}, operation: "administrative no-op"},
 			); err != nil {
 				return nil, err
 			}
@@ -159,15 +154,8 @@ func (s SQLAffiliationStore) Create(ctx context.Context, input *store.Affiliatio
 			return administrativeOnboardingOutcome(value.Value.ID.String(), value.NoOp)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value *affiliationMutationResult, original string) error {
-			return completeAdministrativeReplayAudit(
-				ctx,
-				tx,
-				input.AuditEventID,
-				input.AuditAt,
-				"affiliation_id",
-				value.Value.ID.String(),
-				value.NoOp,
-				original,
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				administrativeReplayAudit("affiliation_id", value.Value.ID.String(), value.NoOp, original),
 			)
 		},
 	})
@@ -301,7 +289,9 @@ func (s SQLAffiliationStore) End(ctx context.Context, input *store.AffiliationEn
 			if input.Command == nil {
 				return nil, store.NewErrConflict("affiliation", "revision", nil)
 			}
-			if err = completeAdministrativeNoOpAudit(ctx, tx, input.AuditEventID, input.AuditAt, "affiliation_id", before.ID.String()); err != nil {
+			if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				commandAudit{result: map[string]any{"affiliation_id": before.ID.String(), "no_op": true}, operation: "administrative no-op"},
+			); err != nil {
 				return nil, err
 			}
 
@@ -344,15 +334,8 @@ func (s SQLAffiliationStore) End(ctx context.Context, input *store.AffiliationEn
 			return administrativeOnboardingOutcome(value.Value.ID.String(), value.NoOp)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value *affiliationMutationResult, original string) error {
-			return completeAdministrativeReplayAudit(
-				ctx,
-				tx,
-				input.AuditEventID,
-				input.AuditAt,
-				"affiliation_id",
-				value.Value.ID.String(),
-				value.NoOp,
-				original,
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				administrativeReplayAudit("affiliation_id", value.Value.ID.String(), value.NoOp, original),
 			)
 		},
 	})

@@ -458,7 +458,13 @@ func (s *SQLExamExportStore) Create(
 			return value.Export, nil
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, e *model.ExamExport, original string) error {
-			return completeExamRecordsAudit(ctx, tx, input.ExamRecordsMutation, map[string]any{"exam_export_id": e.ID.String()}, original)
+			return completeCommandAudit(ctx, tx, input.ExamRecordsMutation.AuditEventID, input.ExamRecordsMutation.AuditAt,
+				examRecordsAudit(
+					input.ExamRecordsMutation,
+					map[string]any{"exam_export_id": e.ID.String()},
+					original,
+				),
+			)
 		},
 	})
 	if err != nil {
@@ -605,12 +611,12 @@ func createExamExport(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamE
 		return nil, err
 	}
 
-	if err = completeExamRecordsAudit(
-		ctx,
-		tx,
-		input.ExamRecordsMutation,
-		map[string]any{"exam_export_id": e.ID.String(), "submission_count": e.SubmissionCount, "category_count": len(e.Categories)},
-		"",
+	if err = completeCommandAudit(ctx, tx, input.ExamRecordsMutation.AuditEventID, input.ExamRecordsMutation.AuditAt,
+		examRecordsAudit(
+			input.ExamRecordsMutation,
+			map[string]any{"exam_export_id": e.ID.String(), "submission_count": e.SubmissionCount, "category_count": len(e.Categories)},
+			"",
+		),
 	); err != nil {
 		return nil, err
 	}

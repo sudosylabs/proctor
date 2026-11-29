@@ -58,7 +58,7 @@ func TestExamSittingAuditExcludesPrivateContent(t *testing.T) {
 	sitting, err := model.NewExamSitting(model.NewExamSittingID(), model.NewExamID(), model.NewExamRevisionID(), model.NewClassID(),
 		model.NowUTC().Add(time.Hour), model.NowUTC().Add(2*time.Hour), model.ExamSittingJoinWindow{}, model.NowUTC())
 	require.NoError(t, err)
-	encoded, err := encodeExamSittingAudit(sitting, true, model.NewID())
+	encoded, err := model.EncodeAuditData(examSittingAudit(sitting, true, model.NewID()).result)
 	require.NoError(t, err)
 	require.False(t, bytes.Contains(encoded, []byte("private")), "audit unexpectedly contains private field: %s", encoded)
 }

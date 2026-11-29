@@ -168,13 +168,8 @@ func (s SQLRetentionPolicyStore) Replace(
 				outcome retentionPolicyReplacementOutcome,
 				originalAuditID string,
 			) error {
-				return completeRetentionPolicyAudit(
-					ctx,
-					tx,
-					input,
-					outcome,
-					true,
-					originalAuditID,
+				return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+					retentionPolicyAudit(input, outcome, true, originalAuditID),
 				)
 			},
 		},
@@ -236,13 +231,8 @@ func replaceRetentionPolicy(
 		Policy:  candidate,
 		Changed: changed,
 	}
-	if err = completeRetentionPolicyAudit(
-		ctx,
-		tx,
-		input,
-		outcome,
-		false,
-		"",
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		retentionPolicyAudit(input, outcome, false, ""),
 	); err != nil {
 		return retentionPolicyReplacementOutcome{}, err
 	}
@@ -419,14 +409,12 @@ func decodeRetentionPolicyReplacementOutcome(encoded []byte) (retentionPolicyRep
 	return outcome, nil
 }
 
-func completeRetentionPolicyAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
+func retentionPolicyAudit(
 	input *store.RetentionPolicyReplacement,
 	outcome retentionPolicyReplacementOutcome,
 	replayed bool,
 	originalAuditID string,
-) error {
+) commandAudit {
 	data := outcome.Policy.Auditable()
 	data["operation"] = "replace"
 	data["expected_revision"] = input.ExpectedRevision
@@ -436,22 +424,7 @@ func completeRetentionPolicyAudit(
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = originalAuditID
 	}
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return store.NewErrInvalidInput("retention_policy", "audit", nil).Wrap(err)
-	}
-	if _, err := completeAuditEvent(
-		ctx,
-		tx,
-		input.AuditEventID,
-		model.AuditStatusSuccess,
-		"",
-		encoded,
-		input.AuditAt,
-	); err != nil {
-		return fmt.Errorf("complete retention policy audit: %w", err)
-	}
-	return nil
+	return commandAudit{result: data, operation: "retention policy", encodingResource: "retention_policy"}
 }
 
 var _ store.RetentionPolicyStore = (*SQLRetentionPolicyStore)(nil)

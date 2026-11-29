@@ -504,7 +504,9 @@ func (s *SQLExamSubmissionStore) Seal(
 				return store.NewErrNotFound("exam_submission_access", prepared.Access.AttemptID.String())
 			}
 
-			return completeExamSubmissionAudit(ctx, tx, outcome, prepared.AuditEventID, prepared.AuditAt, true, originalAuditID)
+			return completeCommandAudit(ctx, tx, prepared.AuditEventID, prepared.AuditAt,
+				examSubmissionAudit(outcome, true, originalAuditID),
+			)
 		},
 	})
 	if err != nil {
@@ -671,7 +673,9 @@ func sealExamSubmission(ctx context.Context, tx *sqlxTxWrapper, input *store.Exa
 	if err = bindAssistantDigest(ctx, tx, &outcome); err != nil {
 		return zero, err
 	}
-	if err = completeExamSubmissionAudit(ctx, tx, outcome, input.AuditEventID, input.AuditAt, false, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		examSubmissionAudit(outcome, false, ""),
+	); err != nil {
 		return zero, err
 	}
 	if err = insertExamSubmissionReceiptMail(ctx, tx, input.Notice, payloadKeyID); err != nil {
@@ -1170,15 +1174,7 @@ func persistSubmittedExamAttempt(
 	return nil
 }
 
-func completeExamSubmissionAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	outcome examSubmissionSealOutcome,
-	auditID model.AuditEventID,
-	auditAt time.Time,
-	replayed bool,
-	originalAuditID string,
-) error {
+func examSubmissionAudit(outcome examSubmissionSealOutcome, replayed bool, originalAuditID string) commandAudit {
 	data := map[string]any{
 		"exam_submission_id": outcome.Receipt.SubmissionID.String(),
 		"exam_attempt_id":    outcome.Receipt.AttemptID.String(),
@@ -1198,16 +1194,7 @@ func completeExamSubmissionAudit(
 			data["original_audit_event_id"] = originalAuditID
 		}
 	}
-
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-	if _, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", encoded, auditAt); err != nil {
-		return fmt.Errorf("complete Exam Submission audit: %w", err)
-	}
-
-	return nil
+	return commandAudit{result: data, operation: "Exam Submission"}
 }
 
 func examSubmissionSealResult(outcome examSubmissionSealOutcome) (*store.ExamSubmissionSealResult, error) {

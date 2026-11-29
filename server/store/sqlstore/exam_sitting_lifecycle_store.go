@@ -288,16 +288,8 @@ func (s SQLExamSittingStore) runManagerLifecycleMutation(
 				return nil, err
 			}
 
-			if err = completeExamSittingLifecycleAudit(
-				ctx,
-				tx,
-				current,
-				transition,
-				true,
-				false,
-				"",
-				input.AuditEventID,
-				input.AuditAt,
+			if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				examSittingLifecycleAudit(current, transition, true, false, ""),
 			); err != nil {
 				return nil, err
 			}
@@ -307,7 +299,9 @@ func (s SQLExamSittingStore) runManagerLifecycleMutation(
 		encode: encodeExamSittingOutcome,
 		decode: decodeExamSittingOutcome,
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, sitting *model.ExamSitting, originalAuditID string) error {
-			return completeExamSittingLifecycleAudit(ctx, tx, sitting, transition, true, true, originalAuditID, input.AuditEventID, input.AuditAt)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				examSittingLifecycleAudit(sitting, transition, true, true, originalAuditID),
+			)
 		},
 	})
 	if err != nil {
@@ -437,16 +431,8 @@ func (s SQLExamSittingStore) Extend(
 				return nil, err
 			}
 
-			if err = completeExamSittingLifecycleAudit(
-				ctx,
-				tx,
-				current,
-				store.ExamSittingTransitionManagerExtended,
-				true,
-				false,
-				"",
-				input.AuditEventID,
-				input.AuditAt,
+			if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				examSittingLifecycleAudit(current, store.ExamSittingTransitionManagerExtended, true, false, ""),
 			); err != nil {
 				return nil, err
 			}
@@ -456,16 +442,8 @@ func (s SQLExamSittingStore) Extend(
 		encode: encodeExamSittingOutcome,
 		decode: decodeExamSittingOutcome,
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, sitting *model.ExamSitting, originalAuditID string) error {
-			return completeExamSittingLifecycleAudit(
-				ctx,
-				tx,
-				sitting,
-				store.ExamSittingTransitionManagerExtended,
-				true,
-				true,
-				originalAuditID,
-				input.AuditEventID,
-				input.AuditAt,
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				examSittingLifecycleAudit(sitting, store.ExamSittingTransitionManagerExtended, true, true, originalAuditID),
 			)
 		},
 	})
@@ -601,16 +579,8 @@ func advanceDueExamSitting(
 		}
 	}
 
-	if err = completeExamSittingLifecycleAudit(
-		ctx,
-		tx,
-		current,
-		transition,
-		changed,
-		false,
-		"",
-		input.AuditEventID,
-		input.AuditAt,
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		examSittingLifecycleAudit(current, transition, changed, false, ""),
 	); err != nil {
 		return nil, err
 	}
@@ -830,16 +800,8 @@ func (s SQLExamSittingStore) FinishSealing(
 			}
 		}
 
-		if err = completeExamSittingLifecycleAudit(
-			ctx,
-			tx,
-			current,
-			transition,
-			changed,
-			false,
-			"",
-			input.AuditEventID,
-			input.AuditAt,
+		if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+			examSittingLifecycleAudit(current, transition, changed, false, ""),
 		); err != nil {
 			return nil, err
 		}
@@ -871,16 +833,12 @@ func lockExamSittingSystemExam(ctx context.Context, tx *sqlxTxWrapper, examID mo
 	return archived.Valid, nil
 }
 
-func completeExamSittingLifecycleAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
+func examSittingLifecycleAudit(
 	sitting *model.ExamSitting,
 	transition store.ExamSittingLifecycleTransitionCode,
 	changed, replayed bool,
 	originalAuditID string,
-	auditID model.AuditEventID,
-	auditAt time.Time,
-) error {
+) commandAudit {
 	data := map[string]any{
 		"exam_id":          sitting.ExamID.String(),
 		"exam_sitting_id":  sitting.ID.String(),
@@ -898,14 +856,7 @@ func completeExamSittingLifecycleAudit(
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = originalAuditID
 	}
-
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return err
-	}
-
-	_, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", encoded, auditAt)
-	return err
+	return commandAudit{result: data}
 }
 
 func lockExamSittingLifecycle(ctx context.Context, tx sqlxExecutor) error {

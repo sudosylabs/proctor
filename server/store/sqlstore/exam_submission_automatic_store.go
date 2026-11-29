@@ -375,7 +375,9 @@ func sealAutomaticExamSubmission(
 	if err = bindAssistantDigest(ctx, tx, &outcome); err != nil {
 		return nil, err
 	}
-	if err = completeExamSubmissionAudit(ctx, tx, outcome, input.AuditEventID, input.AuditAt, false, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		examSubmissionAudit(outcome, false, ""),
+	); err != nil {
 		return nil, err
 	}
 	if err = insertExamSubmissionReceiptMail(ctx, tx, input.Notice, payloadKeyID); err != nil {
@@ -973,7 +975,9 @@ func replayAutomaticExamSubmission(
 	if err = bindAssistantDigest(ctx, tx, &outcome); err != nil {
 		return nil, err
 	}
-	if err = completeExamSubmissionAudit(ctx, tx, outcome, input.AuditEventID, input.AuditAt, true, ""); err != nil {
+	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		examSubmissionAudit(outcome, true, ""),
+	); err != nil {
 		return nil, err
 	}
 

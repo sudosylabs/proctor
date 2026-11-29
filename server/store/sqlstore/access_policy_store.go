@@ -312,7 +312,9 @@ func (s SQLAccessPolicyStore) Replace(
 		encode: encodeAccessPolicyReplacementOutcome,
 		decode: decodeAccessPolicyReplacementOutcome,
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, outcome accessPolicyReplacementOutcome, originalAuditID string) error {
-			return completeAccessPolicyReplacementAudit(ctx, tx, outcome, input, true, originalAuditID)
+			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+				accessPolicyReplacementAudit(outcome, input, true, originalAuditID),
+			)
 		},
 	})
 	if err != nil {
@@ -396,7 +398,9 @@ func replaceAccessPolicy(
 		SessionDeadlineChanges: deadlineChanges,
 		RevokedSessionCount:    accessPolicyRevokedSessionCount(revocations),
 	}, ChangedFields: changedFields}
-	if err := completeAccessPolicyReplacementAudit(ctx, tx, outcome, input, false, ""); err != nil {
+	if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
+		accessPolicyReplacementAudit(outcome, input, false, ""),
+	); err != nil {
 		return accessPolicyReplacementOutcome{}, err
 	}
 
@@ -546,14 +550,12 @@ func decodeAccessPolicyReplacementOutcome(encoded []byte) (accessPolicyReplaceme
 	return outcome, nil
 }
 
-func completeAccessPolicyReplacementAudit(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
+func accessPolicyReplacementAudit(
 	outcome accessPolicyReplacementOutcome,
 	input *store.AccessPolicyReplacement,
 	replayed bool,
 	originalAuditID string,
-) error {
+) commandAudit {
 	data := map[string]any{
 		"operation":                "replace",
 		"expected_revision":        input.Preflight.ExpectedRevision,
@@ -566,16 +568,7 @@ func completeAccessPolicyReplacementAudit(
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = originalAuditID
 	}
-
-	encoded, err := model.EncodeAuditData(data)
-	if err != nil {
-		return store.NewErrInvalidInput("access_policy", "audit", nil).Wrap(err)
-	}
-	if _, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", encoded, input.AuditAt); err != nil {
-		return fmt.Errorf("complete access policy replacement audit: %w", err)
-	}
-
-	return nil
+	return commandAudit{result: data, operation: "access policy replacement", encodingResource: "access_policy"}
 }
 
 func disabledAccessPolicyAuthenticationMethods(current, candidate *model.AccessPolicy) (bool, []string) {

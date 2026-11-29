@@ -879,7 +879,7 @@ func (s SQLInvitationStore) CommitOnboardingImport(
 					return nil, fmt.Errorf("complete onboarding import commit replay audit: %w", completeErr)
 				}
 
-				if completeErr := completeOnboardingImportSourceAudit(ctx, tx, committed, input.SourceAuditEventID, input.AuditAt); completeErr != nil {
+				if completeErr := recordOnboardingImportSourceAudit(ctx, tx, committed, input.SourceAuditEventID, input.AuditAt); completeErr != nil {
 					return nil, completeErr
 				}
 
@@ -986,7 +986,7 @@ func (s SQLInvitationStore) CommitOnboardingImport(
 				return nil, fmt.Errorf("complete academic administration preview batch audit: %w", err)
 			}
 		}
-		if err = completeOnboardingImportSourceAudit(ctx, tx, updated, input.SourceAuditEventID, input.AuditAt); err != nil {
+		if err = recordOnboardingImportSourceAudit(ctx, tx, updated, input.SourceAuditEventID, input.AuditAt); err != nil {
 			return nil, err
 		}
 
@@ -1900,7 +1900,7 @@ func (s SQLInvitationStore) CancelOnboardingImport(
 				return nil, fmt.Errorf("complete onboarding import cancel replay audit: %w", completeErr)
 			}
 
-			if completeErr := completeOnboardingImportSourceAudit(ctx, tx, current, input.SourceAuditEventID, input.AuditAt); completeErr != nil {
+			if completeErr := recordOnboardingImportSourceAudit(ctx, tx, current, input.SourceAuditEventID, input.AuditAt); completeErr != nil {
 				return nil, completeErr
 			}
 
@@ -1974,7 +1974,7 @@ func (s SQLInvitationStore) CancelOnboardingImport(
 		if _, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", auditData, input.AuditAt); err != nil {
 			return nil, fmt.Errorf("complete onboarding import cancel audit: %w", err)
 		}
-		if err = completeOnboardingImportSourceAudit(ctx, tx, updated, input.SourceAuditEventID, input.AuditAt); err != nil {
+		if err = recordOnboardingImportSourceAudit(ctx, tx, updated, input.SourceAuditEventID, input.AuditAt); err != nil {
 			return nil, err
 		}
 
@@ -2077,7 +2077,7 @@ func validOnboardingImportSourceAudit(mode model.OnboardingImportMode, destinati
 	return sourceID == ""
 }
 
-func completeOnboardingImportSourceAudit(
+func recordOnboardingImportSourceAudit(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	value onboardingImportRow,
@@ -2087,27 +2087,23 @@ func completeOnboardingImportSourceAudit(
 	if auditID == "" {
 		return nil
 	}
-	data, err := model.EncodeAuditData(map[string]any{
-		"onboarding_import_id": value.ID,
-		"mode":                 value.Mode,
-		"scope_type":           model.RoleScopeClass,
-		"scope_id":             value.SourceClassID,
-		"state":                value.State,
-		"total_rows":           value.TotalRows,
-		"valid_rows":           value.ValidRows,
-		"invalid_rows":         value.InvalidRows,
-		"succeeded_rows":       value.SucceededRows,
-		"no_op_rows":           value.NoOpRows,
-		"failed_rows":          value.FailedRows,
-		"skipped_rows":         value.SkippedRows,
+	return completeCommandAudit(ctx, tx, auditID, at, commandAudit{
+		operation: "source onboarding import",
+		result: map[string]any{
+			"onboarding_import_id": value.ID,
+			"mode":                 value.Mode,
+			"scope_type":           model.RoleScopeClass,
+			"scope_id":             value.SourceClassID,
+			"state":                value.State,
+			"total_rows":           value.TotalRows,
+			"valid_rows":           value.ValidRows,
+			"invalid_rows":         value.InvalidRows,
+			"succeeded_rows":       value.SucceededRows,
+			"no_op_rows":           value.NoOpRows,
+			"failed_rows":          value.FailedRows,
+			"skipped_rows":         value.SkippedRows,
+		},
 	})
-	if err != nil {
-		return err
-	}
-	if _, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", data, at); err != nil {
-		return fmt.Errorf("complete source onboarding import audit: %w", err)
-	}
-	return nil
 }
 
 // onboardingImportCommittedSnapshot is the import as its first commit

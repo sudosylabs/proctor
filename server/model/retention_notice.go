@@ -9,7 +9,22 @@ package model
 
 import "time"
 
-const RetentionNoticeDeliveryPending = "pending"
+const (
+	// RetentionNoticeDeliveryPending means the notice awaits mail preparation.
+	RetentionNoticeDeliveryPending = "pending"
+	// RetentionNoticeDeliveryQueued means mail is queued for delivery or retry.
+	RetentionNoticeDeliveryQueued = string(MailDeliveryQueued)
+	// RetentionNoticeDeliverySending means mail delivery is in progress.
+	RetentionNoticeDeliverySending = string(MailDeliverySending)
+	// RetentionNoticeDeliveryAccepted means the mail transport accepted the notice.
+	RetentionNoticeDeliveryAccepted = string(MailDeliveryAccepted)
+	// RetentionNoticeDeliveryFailed means preparation or delivery failed.
+	RetentionNoticeDeliveryFailed = string(MailDeliveryFailed)
+	// RetentionNoticeDeliverySuppressed means delivery was skipped.
+	RetentionNoticeDeliverySuppressed = string(MailDeliverySuppressed)
+	// RetentionNoticeDeliveryCanceled means the notice's mail delivery was canceled.
+	RetentionNoticeDeliveryCanceled = string(MailDeliveryCanceled)
+)
 
 // RetentionNotice is what one recipient is told about a scheduled category.
 // Delivery status is separate from retention state and never means the notice

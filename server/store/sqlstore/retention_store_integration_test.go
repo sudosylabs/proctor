@@ -37,7 +37,7 @@ func TestRetentionStore(t *testing.T) {
 		require.NoError(t, persistence.GetMaster().Get(ctx, &notice, `SELECT retirement_id, recipient_user_id,
 			mail_delivery_id, delivery_error_code FROM retention_notices
 			WHERE mail_delivery_id IS NOT NULL AND delivery_state = ?
-			ORDER BY retirement_id, recipient_user_id LIMIT 1`, model.MailDeliverySuppressed))
+			ORDER BY retirement_id, recipient_user_id LIMIT 1`, model.RetentionNoticeDeliverySuppressed))
 		_, err := persistence.GetMaster().Exec(ctx, `UPDATE mail_deliveries
 			SET created_at = statement_timestamp() - interval '101 days', message_date = statement_timestamp() - interval '101 days',
 				deadline = statement_timestamp() - interval '100 days', updated_at = statement_timestamp() - interval '100 days'
@@ -52,7 +52,7 @@ func TestRetentionStore(t *testing.T) {
 		require.NoError(t, persistence.GetMaster().Get(ctx, &detached, `SELECT mail_delivery_id IS NULL
 			AND delivery_state = ? AND delivery_error_code = ? FROM retention_notices
 			WHERE retirement_id = ? AND recipient_user_id = ?`,
-			model.MailDeliverySuppressed, notice.ErrorCode, notice.RetirementID, notice.UserID.String()))
+			model.RetentionNoticeDeliverySuppressed, notice.ErrorCode, notice.RetirementID, notice.UserID.String()))
 		require.True(t, detached, "notice lost terminal delivery state or retained the deleted delivery")
 	})
 }

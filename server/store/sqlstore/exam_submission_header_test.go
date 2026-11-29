@@ -22,7 +22,7 @@ func TestExamSubmissionHeaderRetirementNullability(t *testing.T) {
 	t.Parallel()
 	manifest, err := model.NewExamSubmissionManifest(5, nil)
 	require.NoError(t, err)
-	base := examSubmissionHeaderRow{BrowserState: "not_applicable", BrowserInventoryRevision: 1, ID: model.NewSubmissionID().String(), ReceiptCode: model.NewSubmissionReceiptCode().String(), AttemptID: model.NewExamAttemptID().String(),
+	base := examSubmissionHeaderRow{BrowserState: model.BrowserSubmissionNotApplicable, BrowserInventoryRevision: 1, ID: model.NewSubmissionID().String(), ReceiptCode: model.NewSubmissionReceiptCode().String(), AttemptID: model.NewExamAttemptID().String(),
 		ExamRevisionID: model.NewExamRevisionID().String(), WorkspaceID: model.NewExamAttemptWorkspaceID().String(),
 		ManifestSchemaVersion: model.ExamSubmissionManifestSchemaVersion,
 		WorkspaceCursor:       sql.NullInt64{Int64: 5, Valid: true}, ManifestDigest: sql.NullString{String: manifest.SHA256, Valid: true},

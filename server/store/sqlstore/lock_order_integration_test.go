@@ -12,6 +12,7 @@ package sqlstore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/store"
 	"github.com/sudosylabs/proctor/server/store/storetest"
 )
 
@@ -64,6 +66,67 @@ func TestLockOrderConnectAgainstBulkRevocation(t *testing.T) {
 	require.Equal(t, model.SessionRevocationAttemptSessionLock, revocationReason)
 	require.NoError(t, db.GetMaster().Get(ctx, &revocationReason, `SELECT revocation_reason FROM sessions WHERE id = ?`, input.SessionID.String()))
 	require.Equal(t, model.SessionRevocationAccessPolicyChanged, revocationReason)
+}
+
+func TestLockOrderRenewalAgainstSessionRevocation(t *testing.T) {
+	t.Parallel()
+	testLockOrderAgainstSessionRevocation(t, func(ctx context.Context, db *SQLStore, tx *sqlxTxWrapper,
+		connect *store.ExamAttemptConnect, proof store.CandidateAttemptProof,
+	) error {
+		_, err := (&SQLExamAttemptParticipationStore{db}).changeParticipationControlInTx(ctx, tx,
+			&store.ExamAttemptParticipationRenewal{CandidateAttemptProof: proof, Sequence: 1,
+				DesktopCompatibilityPolicyRevision: connect.DesktopCompatibilityPolicyRevision}, true)
+		var conflict *store.ErrConflict
+		if errors.As(err, &conflict) && conflict.Constraint == "attempt_participation_credential" {
+			return nil
+		}
+		return fmt.Errorf("expected renewal to reject the revoked Session: %w", err)
+	})
+}
+
+func TestLockOrderDeliveryOwnerAgainstSessionRevocation(t *testing.T) {
+	t.Parallel()
+	testLockOrderAgainstSessionRevocation(t, func(ctx context.Context, _ *SQLStore, tx *sqlxTxWrapper,
+		_ *store.ExamAttemptConnect, proof store.CandidateAttemptProof,
+	) error {
+		err := lockCandidateDeliveryOwner(ctx, tx, proof, "native_delivery", proof.AttemptID.String())
+		if store.IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("expected delivery ownership to reject the revoked Session: %w", err)
+	})
+}
+
+func testLockOrderAgainstSessionRevocation(t *testing.T, candidateAccess func(
+	context.Context, *SQLStore, *sqlxTxWrapper, *store.ExamAttemptConnect, store.CandidateAttemptProof,
+) error) {
+	t.Helper()
+	ctx, db := openLockOrderTest(t)
+	input, command := storetest.PrepareLockOrderConnect(t, ctx, db)
+	connected, err := db.ExamAttemptParticipation().Connect(ctx, input, command)
+	require.NoError(t, err)
+	proof := store.CandidateAttemptProof{
+		AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
+		Generation: connected.Participation.Generation, ConnectionID: connected.Connection.ID,
+		CandidateUserID: input.CandidateUserID, SessionID: input.SessionID,
+		DesktopRegistrationID: input.DesktopRegistrationID, DPoPKeyThumbprint: input.DPoPKeyThumbprint,
+		ContinuityCredentialHash: input.ContinuityCredentialHash,
+	}
+
+	revocation, revocationPID := beginLockOrderTx(t, ctx, db)
+	candidate, candidatePID := beginLockOrderTx(t, ctx, db)
+	_, err = revocation.Exec(ctx, `SELECT id FROM sessions WHERE id = ? FOR UPDATE`, input.SessionID.String())
+	require.NoError(t, err)
+	access := runLockOrderTx(candidate, func() error { return candidateAccess(ctx, db, candidate, input, proof) })
+	waitForLockOrderBlock(t, ctx, db, candidatePID, revocationPID, access)
+	revoked := runLockOrderTx(revocation, func() error {
+		_, fenced, revokeErr := revokeOneUserSessionAt(ctx, revocation, input.SessionID.String(), input.CandidateUserID.String(), model.NowUTC(), model.SessionRevocationUserSession)
+		if revokeErr == nil && (len(fenced) != 1 || fenced[0].AttemptID != connected.Attempt.ID) {
+			return fmt.Errorf("revocation fenced %v, want attempt %s", fenced, connected.Attempt.ID)
+		}
+		return revokeErr
+	})
+	requireLockOrderResults(t, ctx, revoked, access)
 }
 
 func openLockOrderTest(t *testing.T) (context.Context, *SQLStore) {

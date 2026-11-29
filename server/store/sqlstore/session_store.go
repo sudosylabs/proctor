@@ -456,36 +456,49 @@ func (s SQLSessionStore) UpdateActivity(ctx context.Context, input *store.Sessio
 	id := input.ID
 	activityAt := model.TimeUTC(input.LastActivityAt)
 	idleAt := model.TimeUTC(input.IdleExpiresAt)
-	var touched int
-	err := s.GetMaster().Get(
-		ctx,
-		&touched,
-		`
-		WITH touched AS (
-			UPDATE sessions
-			   SET updated_at = GREATEST(updated_at, ?),
-			       last_activity_at = ?,
-			       idle_expires_at = LEAST(?, expires_at)
-			 WHERE id = ?
-			   AND archived_at IS NULL
-			   AND revoked_at IS NULL
-			   AND idle_expires_at > GREATEST(clock_timestamp(), ?::timestamptz)
-			   AND expires_at > GREATEST(clock_timestamp(), ?::timestamptz)
-			RETURNING user_id
-		), advanced AS (
-			UPDATE users
-			   SET last_activity_at = GREATEST(last_activity_at, created_at, ?)
-			 WHERE id IN (SELECT user_id FROM touched) AND archived_at IS NULL
+	touched, err := runSQLTransaction(ctx, s.GetMaster().Begin, "update session activity", func(
+		ctx context.Context, tx *sqlxTxWrapper,
+	) (int, error) {
+		// Lock the User before the Session so a candidate proof can wait
+		// for activity without holding a lock activity still needs.
+		if _, err := tx.Exec(ctx, `SELECT u.id FROM users u
+			JOIN sessions se ON se.user_id = u.id
+			WHERE se.id = ?
+			FOR NO KEY UPDATE OF u`, id); err != nil {
+			return 0, fmt.Errorf("lock session activity User: %w", err)
+		}
+		var touched int
+		err := tx.Get(
+			ctx,
+			&touched,
+			`
+			WITH touched AS (
+				UPDATE sessions
+				   SET updated_at = GREATEST(updated_at, ?),
+				       last_activity_at = ?,
+				       idle_expires_at = LEAST(?, expires_at)
+				 WHERE id = ?
+				   AND archived_at IS NULL
+				   AND revoked_at IS NULL
+				   AND idle_expires_at > GREATEST(clock_timestamp(), ?::timestamptz)
+				   AND expires_at > GREATEST(clock_timestamp(), ?::timestamptz)
+				RETURNING user_id
+			), advanced AS (
+				UPDATE users
+				   SET last_activity_at = GREATEST(last_activity_at, created_at, ?)
+				 WHERE id IN (SELECT user_id FROM touched) AND archived_at IS NULL
+			)
+			SELECT count(*) FROM touched`,
+			activityAt,
+			activityAt,
+			idleAt,
+			id,
+			activityAt,
+			activityAt,
+			activityAt,
 		)
-		SELECT count(*) FROM touched`,
-		activityAt,
-		activityAt,
-		idleAt,
-		id,
-		activityAt,
-		activityAt,
-		activityAt,
-	)
+		return touched, err
+	})
 	if err != nil {
 		return fmt.Errorf("update session activity: %w", err)
 	}

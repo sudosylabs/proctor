@@ -130,6 +130,8 @@ func (r *nativeFlagRaiser) note(flagged store.NativeIntegrityFlagged) {
 // suspendForNativeRule suspends the attempt for a flag_and_suspend occurrence
 // the same way focus loss does. An attempt that is not active, or a
 // participation with no open connection, is left alone; its flag stands.
+// The caller has already checked ownership. Suspension uses the connection's
+// retained member IDs and lifecycle, with no decision on its Session or User.
 func suspendForNativeRule(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -154,7 +156,7 @@ func suspendForNativeRule(
 		JOIN users u ON u.id = se.user_id
 		WHERE a.id = ?
 		FOR UPDATE OF a, p, c
-		FOR SHARE OF s, r, se, u`,
+		FOR SHARE OF s, r`,
 		security.ParticipationID.String(),
 		security.Policy.Scope.AttemptID.String(),
 	)

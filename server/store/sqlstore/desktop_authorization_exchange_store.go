@@ -100,15 +100,28 @@ func exchangeDesktopAuthorizationCode(
 		return denyDesktopExchangeForActiveAttempt(ctx, tx, input, transaction)
 	}
 
-	var now time.Time
-	if err = tx.Get(ctx, &now, "SELECT clock_timestamp()"); err != nil {
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return nil, fmt.Errorf("read desktop exchange time: %w", err)
 	}
 
 	now = model.TimeUTC(now)
+	if !now.Before(transaction.ExpiresAt) || !now.Before(transaction.CodeExpiresAt.Time) {
+		return nil, store.NewErrNotFound("browser_authentication_transaction", "")
+	}
 	registration, err := getOrCreateDesktopRegistration(ctx, tx, transaction, now)
 	if err != nil {
 		return nil, err
+	}
+
+	// Registration access can also wait. The issued proof must still be live
+	// at the instant used to create the Session and consume the code.
+	now, err = databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if !now.Before(transaction.ExpiresAt) || !now.Before(transaction.CodeExpiresAt.Time) {
+		return nil, store.NewErrNotFound("browser_authentication_transaction", "")
 	}
 
 	candidate, credentials, err := prepareDesktopExchangeSession(input, transaction, registration, recovery.Generation, now)
@@ -151,9 +164,6 @@ func lockIssuedDesktopAuthorization(
 				AND code_challenge = ?
 				AND issuer = ?
 				AND state = 'code_issued'
-				AND created_at <= clock_timestamp()
-				AND expires_at > clock_timestamp()
-				AND code_expires_at > clock_timestamp()
 			FOR UPDATE`,
 		input.CodeHash,
 		input.StateHash,
@@ -163,6 +173,13 @@ func lockIssuedDesktopAuthorization(
 		return nil, translateError("browser_authentication_transaction", "", err)
 	}
 
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if now.Before(row.CreatedAt) || !now.Before(row.ExpiresAt) || !row.CodeExpiresAt.Valid || !now.Before(row.CodeExpiresAt.Time) {
+		return nil, store.NewErrNotFound("browser_authentication_transaction", "")
+	}
 	transaction, err := row.model()
 	if err != nil {
 		return nil, err
@@ -281,6 +298,10 @@ func denyDesktopExchangeForActiveAttempt(
 	input *store.DesktopAuthorizationExchange,
 	transaction *model.BrowserAuthenticationTransaction,
 ) (*store.DesktopAuthorizationExchangeResult, error) {
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
 	var denied browserAuthenticationRow
 	if err := tx.Get(ctx, &denied, `UPDATE browser_authentication_transactions
 		SET updated_at = terminal.at, state = 'denied', handle_hash = NULL,
@@ -294,10 +315,10 @@ func denyDesktopExchangeForActiveAttempt(
 			authenticated_at = NULL, mfa_completed_at = NULL, code_hash = NULL,
 			code_expires_at = NULL, denied_at = terminal.at,
 			denial_reason = 'active_attempt_session_lock'
-		FROM (SELECT clock_timestamp() AS at) AS terminal
+		FROM (SELECT ?::timestamptz AS at) AS terminal
 		WHERE id = ?
-			AND state = 'code_issued'
-		RETURNING `+browserAuthenticationColumns, transaction.ID.String()); err != nil {
+			AND state = 'code_issued' AND expires_at > terminal.at AND code_expires_at > terminal.at
+		RETURNING `+browserAuthenticationColumns, at, transaction.ID.String()); err != nil {
 		return nil, translateError("browser_authentication_transaction", transaction.ID.String(), err)
 	}
 
@@ -387,8 +408,8 @@ func insertDesktopExchangeSession(
 		WHERE user_id = ?
 			AND archived_at IS NULL
 			AND revoked_at IS NULL
-			AND idle_expires_at > clock_timestamp()
-			AND expires_at > clock_timestamp()`, candidate.UserID.String()); err != nil {
+			AND idle_expires_at > ?::timestamptz
+			AND expires_at > ?::timestamptz`, candidate.UserID.String(), now, now); err != nil {
 		return fmt.Errorf("count desktop sessions: %w", err)
 	}
 

@@ -467,8 +467,15 @@ func (s SQLSessionStore) UpdateActivity(ctx context.Context, input *store.Sessio
 			FOR NO KEY UPDATE OF u`, id); err != nil {
 			return 0, fmt.Errorf("lock session activity User: %w", err)
 		}
+		if _, err := tx.Exec(ctx, `SELECT id FROM sessions WHERE id = ? FOR NO KEY UPDATE`, id); err != nil {
+			return 0, fmt.Errorf("lock session activity Session: %w", err)
+		}
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return 0, err
+		}
 		var touched int
-		err := tx.Get(
+		err = tx.Get(
 			ctx,
 			&touched,
 			`
@@ -480,8 +487,8 @@ func (s SQLSessionStore) UpdateActivity(ctx context.Context, input *store.Sessio
 				 WHERE id = ?
 				   AND archived_at IS NULL
 				   AND revoked_at IS NULL
-				   AND idle_expires_at > GREATEST(clock_timestamp(), ?::timestamptz)
-				   AND expires_at > GREATEST(clock_timestamp(), ?::timestamptz)
+				   AND idle_expires_at > GREATEST(?::timestamptz, ?::timestamptz)
+				   AND expires_at > GREATEST(?::timestamptz, ?::timestamptz)
 				RETURNING user_id
 			), advanced AS (
 				UPDATE users
@@ -493,7 +500,9 @@ func (s SQLSessionStore) UpdateActivity(ctx context.Context, input *store.Sessio
 			activityAt,
 			idleAt,
 			id,
+			at,
 			activityAt,
+			at,
 			activityAt,
 			activityAt,
 		)

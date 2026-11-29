@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/lib/pq"
+
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -90,7 +92,7 @@ func (s SQLExternalLoginStateStore) CreateExternalSecondFactorState(
 		ctx context.Context, tx *sqlxTxWrapper,
 	) (*model.ExternalSecondFactorState, error) {
 		state := *input.State
-		at, err := jobDatabaseNow(ctx, tx)
+		at, err := databaseWallTime(ctx, tx)
 		if err != nil {
 			return nil, err
 		}
@@ -99,9 +101,15 @@ func (s SQLExternalLoginStateStore) CreateExternalSecondFactorState(
 		if err = state.Validate(); err != nil {
 			return nil, err
 		}
-		if err = requireSecondFactorPrimaryState(ctx, tx, &state); err != nil {
+		primaryExpiry, at, err := lockSecondFactorPrimaryState(ctx, tx, &state)
+		if err != nil {
 			return nil, err
 		}
+		state.ExpiresAt = at.Add(input.Lifetime)
+		if primaryExpiry.Valid && primaryExpiry.Time.Before(state.ExpiresAt) {
+			state.ExpiresAt = primaryExpiry.Time
+		}
+		state.PrepareCreate(state.ID, at)
 
 		_, err = tx.Exec(ctx, `INSERT INTO external_second_factor_states (`+secondFactorStateColumns+`)
             VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?,
@@ -119,7 +127,7 @@ func (s SQLExternalLoginStateStore) CreateExternalSecondFactorState(
 	})
 }
 
-func requireSecondFactorPrimaryState(ctx context.Context, tx *sqlxTxWrapper, state *model.ExternalSecondFactorState) error {
+func lockSecondFactorPrimaryState(ctx context.Context, tx *sqlxTxWrapper, state *model.ExternalSecondFactorState) (model.OptionalTime, time.Time, error) {
 	if state.Purpose == model.ExternalAuthenticationPurposeLogin {
 		var id string
 		err := tx.Get(ctx, &id, `SELECT id FROM external_login_states
@@ -127,21 +135,29 @@ func requireSecondFactorPrimaryState(ctx context.Context, tx *sqlxTxWrapper, sta
                 AND (purpose = 'login' OR (purpose = 'mfa_recovery' AND target_user_id = ?))
             FOR KEY SHARE`,
 			state.ExternalLoginStateID.String(), state.Provider, state.UserID.String())
-		return translateError("external_login_state", state.ExternalLoginStateID.String(), err)
+		if err != nil {
+			return model.OptionalTime{}, time.Time{}, translateError("external_login_state", state.ExternalLoginStateID.String(), err)
+		}
+		at, err := databaseWallTime(ctx, tx)
+		return model.OptionalTime{}, at, err
 	}
 
 	var expiry time.Time
 	err := tx.Get(ctx, &expiry, `SELECT expires_at FROM browser_authentication_transactions
-        WHERE id = ? AND purpose = ? AND state = 'bound' AND expires_at > clock_timestamp()
+        WHERE id = ? AND purpose = ? AND state = 'bound'
             AND (purpose <> 'desktop_reauthentication' OR (browser_proof_hash = ? AND user_id = ?))
         FOR SHARE`, state.BrowserAuthenticationTransactionID.String(), string(state.Purpose), state.BindingHash, state.UserID.String())
 	if err != nil {
-		return translateError("browser_authentication_transaction", state.BrowserAuthenticationTransactionID.String(), err)
+		return model.OptionalTime{}, time.Time{}, translateError("browser_authentication_transaction", state.BrowserAuthenticationTransactionID.String(), err)
 	}
-	if expiry.Before(state.ExpiresAt) {
-		state.ExpiresAt = model.TimeUTC(expiry)
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return model.OptionalTime{}, time.Time{}, err
 	}
-	return nil
+	if !expiry.After(at) {
+		return model.OptionalTime{}, time.Time{}, store.NewErrNotFound("browser_authentication_transaction", state.BrowserAuthenticationTransactionID.String())
+	}
+	return model.OptionalTimeFrom(expiry), at, nil
 }
 
 func (s SQLExternalLoginStateStore) GetExternalSecondFactorStateByBinding(
@@ -150,10 +166,14 @@ func (s SQLExternalLoginStateStore) GetExternalSecondFactorStateByBinding(
 	if !model.IsValidTokenHash(bindingHash) {
 		return nil, store.NewErrInvalidInput(secondFactorEntity, "binding", nil)
 	}
+	at, err := databaseWallTime(ctx, s.GetMaster())
+	if err != nil {
+		return nil, err
+	}
 	row, err := getOne[externalSecondFactorStateRow](ctx, s.GetMaster(), secondFactorEntity, "",
 		`SELECT `+secondFactorStateColumns+` FROM external_second_factor_states
-        WHERE binding_hash = ? AND consumed_at IS NULL AND expires_at > ? AND expires_at > clock_timestamp()`,
-		bindingHash, model.TimeUTC(now))
+        WHERE binding_hash = ? AND consumed_at IS NULL AND expires_at > ? AND expires_at > ?`,
+		bindingHash, model.TimeUTC(now), at)
 	if err != nil {
 		return nil, err
 	}
@@ -164,19 +184,40 @@ func (s SQLExternalLoginStateStore) GetExternalSecondFactorStateByBinding(
 // until maintenance, allowing a browser that still presents the binding to
 // receive the expiry outcome.
 func (s SQLExternalLoginStateStore) ExpireExternalSecondFactorState(ctx context.Context, bindingHash string) (bool, error) {
-	var expired bool
-	err := s.GetMaster().Get(ctx, &expired, `WITH expired AS (
-        SELECT audit_event_id FROM external_second_factor_states
-        WHERE binding_hash = ? AND consumed_at IS NULL AND expires_at <= clock_timestamp()
-        FOR UPDATE
-    ), audited AS (
-        UPDATE audit_events AS audit
-        SET updated_at = GREATEST(audit.updated_at, clock_timestamp()), status = 'fail',
-            error_code = 'authentication.external.second_factor_expired'
-        FROM expired WHERE audit.id = expired.audit_event_id AND audit.status = 'attempt'
-    )
-    SELECT EXISTS(SELECT 1 FROM expired)`, bindingHash)
-	return expired, err
+	return runSQLTransaction(ctx, s.GetMaster().Begin, "expire external second factor state", func(
+		ctx context.Context, tx *sqlxTxWrapper,
+	) (bool, error) {
+		var state struct {
+			AuditEventID sql.NullString `db:"audit_event_id"`
+			ExpiresAt    time.Time      `db:"expires_at"`
+		}
+		err := tx.Get(ctx, &state, `SELECT audit_event_id, expires_at FROM external_second_factor_states
+			WHERE binding_hash = ? AND consumed_at IS NULL FOR UPDATE`, bindingHash)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil || state.ExpiresAt.After(at) {
+			return false, err
+		}
+		if !state.AuditEventID.Valid {
+			return true, nil
+		}
+		if _, err = tx.Exec(ctx, `SELECT id FROM audit_events WHERE id = ? AND status = 'attempt' FOR UPDATE`, state.AuditEventID.String); err != nil {
+			return false, err
+		}
+		at, err = databaseWallTime(ctx, tx)
+		if err != nil || state.ExpiresAt.After(at) {
+			return false, err
+		}
+		_, err = tx.Exec(ctx, `UPDATE audit_events SET updated_at = GREATEST(updated_at, ?::timestamptz), status = 'fail',
+			error_code = 'authentication.external.second_factor_expired'
+			WHERE id = ? AND status = 'attempt'`, at, state.AuditEventID.String)
+		return err == nil, err
+	})
 }
 
 func (s SQLExternalLoginStateStore) ConsumeExternalSecondFactorState(
@@ -212,14 +253,15 @@ func (s SQLExternalLoginStateStore) ConsumeExternalSecondFactorState(
 		if err != nil {
 			return nil, err
 		}
-		at, err := jobDatabaseNow(ctx, tx)
+		at, err := databaseWallTime(ctx, tx)
 		if err != nil {
 			return nil, err
 		}
 		if !state.ExpiresAt.After(at) {
 			return nil, store.NewErrConflict(secondFactorEntity, "expired", nil)
 		}
-		if err := consumeExternalSecondFactorProof(ctx, tx, state, input, at); err != nil {
+		at, err = consumeExternalSecondFactorProof(ctx, tx, state, input)
+		if err != nil {
 			return nil, err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE external_second_factor_states SET consumed_at = ?, updated_at = GREATEST(updated_at, ?)
@@ -237,58 +279,87 @@ func (s SQLExternalLoginStateStore) ConsumeExternalSecondFactorState(
 
 func consumeExternalSecondFactorProof(
 	ctx context.Context, tx *sqlxTxWrapper, state *model.ExternalSecondFactorState,
-	input *store.ExternalSecondFactorStateConsumption, at time.Time,
-) error {
+	input *store.ExternalSecondFactorStateConsumption,
+) (time.Time, error) {
 	if err := requireActiveUser(ctx, tx, state.UserID.String(), false); err != nil {
-		return err
+		return time.Time{}, err
 	}
 	recovery, err := getMFARecoveryState(ctx, tx, state.UserID)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	if state.AuthenticationGeneration != recovery.Generation || recovery.ReenrollmentRequired {
-		return store.NewErrConflict(secondFactorEntity, "generation_changed", nil)
+		return time.Time{}, store.NewErrConflict(secondFactorEntity, "generation_changed", nil)
 	}
 	if state.Purpose != model.ExternalAuthenticationPurposeLogin {
-		if err := requireSecondFactorPrimaryState(ctx, tx, state); err != nil {
-			return err
+		if _, checkedAt, lockErr := lockSecondFactorPrimaryState(ctx, tx, state); lockErr != nil {
+			return time.Time{}, lockErr
+		} else if !state.ExpiresAt.After(checkedAt) {
+			return time.Time{}, store.NewErrConflict(secondFactorEntity, "expired", nil)
 		}
 	}
 
 	if state.AuthenticationMethod == "password" {
 		proof := store.PasswordCredentialProof{ID: state.PasswordCredentialID, Revision: state.PasswordCredentialRevision}
-		if err := requireCurrentPasswordProof(ctx, tx, state.UserID, proof); err != nil {
+		if err = requireCurrentPasswordProof(ctx, tx, state.UserID, proof); err != nil {
 			if errors.Is(err, store.ErrPasswordCredentialChanged) {
-				return store.NewErrConflict(secondFactorEntity, "password_changed", nil)
+				return time.Time{}, store.NewErrConflict(secondFactorEntity, "password_changed", nil)
 			}
-			return err
+			return time.Time{}, err
 		}
 	}
-	if input.VerifiedAt.After(at.Add(time.Minute)) || input.VerifiedAt.Before(at.Add(-time.Minute)) {
-		return store.NewErrConflict("mfa_credential", "verification_expired", nil)
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return time.Time{}, err
 	}
-	return consumeExactMFAFactor(ctx, tx, state.UserID, input.CredentialID, input.TimeStep, input.RecoveryCodeHash, at)
+	if !state.ExpiresAt.After(at) {
+		return time.Time{}, store.NewErrConflict(secondFactorEntity, "expired", nil)
+	}
+	if input.VerifiedAt.After(at.Add(time.Minute)) || input.VerifiedAt.Before(at.Add(-time.Minute)) {
+		return time.Time{}, store.NewErrConflict("mfa_credential", "verification_expired", nil)
+	}
+	return at, consumeExactMFAFactor(ctx, tx, state.UserID, input.CredentialID, input.TimeStep, input.RecoveryCodeHash, at)
 }
 
 func sweepExternalSecondFactorStates(ctx context.Context, tx *sqlxTxWrapper, limit int) (int, int, error) {
+	// The first read filters candidates. Recheck after locking the states
+	// and the audits that this pass will close.
+	const sweepable = `(expires_at <= ? OR consumed_at IS NOT NULL)`
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return 0, 0, err
+	}
+	var ids []string
+	if err = tx.Select(ctx, &ids, `SELECT id FROM external_second_factor_states WHERE `+sweepable+`
+		ORDER BY expires_at, id FOR UPDATE SKIP LOCKED LIMIT ?`, at, limit); err != nil {
+		return 0, 0, err
+	}
+	if len(ids) == 0 {
+		return 0, 0, nil
+	}
+	if _, err = tx.Exec(ctx, `SELECT audit.id FROM audit_events audit WHERE audit.status = 'attempt'
+		AND audit.id IN (SELECT audit_event_id FROM external_second_factor_states WHERE id = ANY(?) AND consumed_at IS NULL)
+		ORDER BY audit.id FOR UPDATE`, pq.Array(ids)); err != nil {
+		return 0, 0, err
+	}
+	at, err = databaseWallTime(ctx, tx)
+	if err != nil {
+		return 0, 0, err
+	}
 	var result struct {
 		Purged       int `db:"purged"`
 		Terminalized int `db:"terminalized"`
 	}
-	err := tx.Get(ctx, &result, `WITH candidates AS (
-        SELECT id FROM external_second_factor_states
-        WHERE expires_at <= clock_timestamp() OR consumed_at IS NOT NULL
-        ORDER BY expires_at, id FOR UPDATE SKIP LOCKED LIMIT ?
-    ), removed AS (
-        DELETE FROM external_second_factor_states AS state USING candidates
-        WHERE state.id = candidates.id RETURNING state.audit_event_id, state.consumed_at
-    ), audited AS (
-        UPDATE audit_events AS audit
-        SET updated_at = GREATEST(audit.updated_at, clock_timestamp()), status = 'fail',
-            error_code = 'authentication.external.second_factor_expired'
-        FROM removed WHERE audit.id = removed.audit_event_id AND removed.consumed_at IS NULL
-            AND audit.status = 'attempt' RETURNING audit.id
-    )
-    SELECT (SELECT count(*) FROM removed) AS purged, (SELECT count(*) FROM audited) AS terminalized`, limit)
+	err = tx.Get(ctx, &result, `WITH removed AS (
+		DELETE FROM external_second_factor_states WHERE id = ANY(?) AND `+sweepable+`
+		RETURNING audit_event_id, consumed_at
+	), audited AS (
+		UPDATE audit_events AS audit
+		SET updated_at = GREATEST(audit.updated_at, ?::timestamptz), status = 'fail',
+		    error_code = 'authentication.external.second_factor_expired'
+		FROM removed WHERE audit.id = removed.audit_event_id AND removed.consumed_at IS NULL
+		    AND audit.status = 'attempt' RETURNING audit.id
+	)
+	SELECT (SELECT count(*) FROM removed) AS purged, (SELECT count(*) FROM audited) AS terminalized`, pq.Array(ids), at, at)
 	return result.Purged, result.Terminalized, err
 }

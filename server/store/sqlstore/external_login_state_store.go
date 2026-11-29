@@ -14,6 +14,7 @@ import (
 	"time"
 
 	sq "github.com/Masterminds/squirrel"
+	"github.com/lib/pq"
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -119,27 +120,31 @@ func (s SQLExternalLoginStateStore) SaveInvitationAdmission(
 		state,
 		lifetime,
 		"external invitation admission state save",
-		func(ctx context.Context, tx *sqlxTxWrapper, candidate *model.ExternalLoginState, databaseNow time.Time) error {
-			var invitationID string
-			if err := tx.Get(ctx, &invitationID, `
-				SELECT id
-				FROM invitations
-				WHERE claim_hash = ?
-					AND state = 'pending'
-					AND created_at <= ?
-					AND expires_at > ?
-					AND (intended_end_at IS NULL OR intended_end_at > ?)
-				FOR SHARE`, claimHash, databaseNow, databaseNow, databaseNow); err != nil {
-				return translateError("invitation", "claim", err)
+		func(ctx context.Context, tx *sqlxTxWrapper, candidate *model.ExternalLoginState) (time.Time, error) {
+			var invitation struct {
+				ID            string       `db:"id"`
+				CreatedAt     time.Time    `db:"created_at"`
+				ExpiresAt     time.Time    `db:"expires_at"`
+				IntendedEndAt sql.NullTime `db:"intended_end_at"`
 			}
-
-			parsed, err := parsePersistedID("invitation", "id", invitationID, model.ParseInvitationID)
+			if err := tx.Get(ctx, &invitation, `SELECT id, created_at, expires_at, intended_end_at
+				FROM invitations WHERE claim_hash = ? AND state = 'pending' FOR SHARE`, claimHash); err != nil {
+				return time.Time{}, translateError("invitation", "claim", err)
+			}
+			at, err := databaseWallTime(ctx, tx)
 			if err != nil {
-				return err
+				return time.Time{}, err
 			}
-
+			if at.Before(invitation.CreatedAt) || !at.Before(invitation.ExpiresAt) ||
+				(invitation.IntendedEndAt.Valid && !at.Before(invitation.IntendedEndAt.Time)) {
+				return time.Time{}, store.NewErrNotFound("invitation", "claim")
+			}
+			parsed, err := parsePersistedID("invitation", "id", invitation.ID, model.ParseInvitationID)
+			if err != nil {
+				return time.Time{}, err
+			}
 			candidate.InvitationID = parsed
-			return nil
+			return at, nil
 		},
 	)
 }
@@ -149,7 +154,7 @@ func (s SQLExternalLoginStateStore) save(
 	state *model.ExternalLoginState,
 	lifetime time.Duration,
 	operation string,
-	prepare func(context.Context, *sqlxTxWrapper, *model.ExternalLoginState, time.Time) error,
+	prepare func(context.Context, *sqlxTxWrapper, *model.ExternalLoginState) (time.Time, error),
 ) (*model.ExternalLoginState, error) {
 	if state == nil ||
 		lifetime < externalLoginStateLifetimeMinimum ||
@@ -172,16 +177,16 @@ func (s SQLExternalLoginStateStore) save(
 		tx *sqlxTxWrapper,
 	) (*model.ExternalLoginState, error) {
 		var databaseNow time.Time
-		if err := tx.Get(ctx, &databaseNow, `SELECT clock_timestamp()`); err != nil {
-			return nil, fmt.Errorf("read external login state creation time: %w", err)
+		var err error
+		if prepare == nil {
+			databaseNow, err = databaseWallTime(ctx, tx)
+		} else {
+			databaseNow, err = prepare(ctx, tx, &candidate)
 		}
-
+		if err != nil {
+			return nil, fmt.Errorf("prepare external login state: %w", err)
+		}
 		databaseNow = model.TimeUTC(databaseNow)
-		if prepare != nil {
-			if err := prepare(ctx, tx, &candidate, databaseNow); err != nil {
-				return nil, err
-			}
-		}
 
 		candidate.ExpiresAt = databaseNow.Add(lifetime)
 		candidate.PrepareCreate(model.NewExternalLoginStateID(), databaseNow)
@@ -236,14 +241,27 @@ func (s SQLExternalLoginStateStore) Consume(
 	provider := input.Provider
 	stateHash := input.StateHash
 	bindingHash := input.BindingHash
-	var row externalLoginStateRow
-	err := s.GetMaster().Get(
-		ctx,
-		&row,
-		`
+	return runSQLTransaction(ctx, s.GetMaster().Begin, "consume external login state", func(
+		ctx context.Context, tx *sqlxTxWrapper,
+	) (*model.ExternalLoginState, error) {
+		var id string
+		if err := tx.Get(ctx, &id, `SELECT id FROM external_login_states
+			WHERE provider = ? AND state_hash = ? AND binding_hash = ? AND consumed_at IS NULL
+			FOR UPDATE`, provider, stateHash, bindingHash); err != nil {
+			return nil, translateError("external_login_state", "", err)
+		}
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		var row externalLoginStateRow
+		err = tx.Get(
+			ctx,
+			&row,
+			`
 		UPDATE external_login_states
 		SET updated_at = consumed.at, consumed_at = consumed.at
-		FROM (SELECT clock_timestamp() AS at) AS consumed
+		FROM (SELECT ?::timestamptz AS at) AS consumed
 		WHERE provider = ?
 			AND state_hash = ?
 			AND binding_hash = ?
@@ -254,15 +272,17 @@ func (s SQLExternalLoginStateStore) Consume(
 			session_credential_id, external_identity_id, invitation_id,
 			browser_authentication_transaction_id, audit_event_id, state_hash, binding_hash,
 			return_to, client_type, device_id, device_name, expires_at, consumed_at`,
-		provider,
-		stateHash,
-		bindingHash,
-	)
-	if err != nil {
-		return nil, translateError("external_login_state", "", err)
-	}
+			at,
+			provider,
+			stateHash,
+			bindingHash,
+		)
+		if err != nil {
+			return nil, translateError("external_login_state", "", err)
+		}
 
-	return row.model()
+		return row.model()
+	})
 }
 
 func (s SQLExternalLoginStateStore) Maintain(ctx context.Context, limit int) (*store.ExternalLoginStateMaintenanceResult, error) {
@@ -277,68 +297,72 @@ func (s SQLExternalLoginStateStore) Maintain(ctx context.Context, limit int) (*s
 		if err != nil {
 			return nil, fmt.Errorf("sweep external second factor states: %w", err)
 		}
+		// Choose a bounded set without waiting on another maintenance pass.
+		// The audit update and purge check their locked candidates again.
+		const auditable = `state.purpose IN ('connect', 'reauthenticate') AND audit.status = 'attempt'`
+		const unreferenced = `NOT EXISTS (SELECT 1 FROM external_second_factor_states pause WHERE pause.external_login_state_id = state.id)`
+		retentionMS := externalLoginStateRetention.Milliseconds()
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		var terminalizing []string
+		if err = tx.Select(ctx, &terminalizing, `SELECT state.id FROM external_login_states state
+			JOIN audit_events audit ON audit.id = state.audit_event_id
+			WHERE `+auditable+` AND state.expires_at <= ?
+			ORDER BY state.expires_at, state.id FOR UPDATE OF state SKIP LOCKED LIMIT ?`, at, limit); err != nil {
+			return nil, fmt.Errorf("lock abandoned external login states: %w", err)
+		}
+		var audits []string
+		if err = tx.Select(ctx, &audits, `SELECT audit.id FROM audit_events audit
+			WHERE audit.status = 'attempt' AND audit.id IN (
+				SELECT state.audit_event_id FROM external_login_states state WHERE state.id = ANY(?)
+			) ORDER BY audit.id FOR UPDATE SKIP LOCKED`, pq.Array(terminalizing)); err != nil {
+			return nil, fmt.Errorf("lock abandoned external login audits: %w", err)
+		}
+		at, err = databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
 		var terminalized int
-		if err := tx.Get(ctx, &terminalized, `WITH candidates AS (
-					SELECT state.id, state.audit_event_id
-					FROM external_login_states state
-					JOIN audit_events audit ON audit.id = state.audit_event_id
-						AND audit.status = 'attempt'
-					WHERE state.purpose IN ('connect', 'reauthenticate')
-						AND state.expires_at <= clock_timestamp()
-					ORDER BY state.expires_at, state.id
-					FOR UPDATE OF state, audit SKIP LOCKED
-					LIMIT ?
-				),
-			completed AS (
-				UPDATE audit_events audit
-				SET updated_at = GREATEST(audit.updated_at, clock_timestamp()), status = 'fail',
-					error_code = 'authentication.external.expired'
-				FROM candidates candidate
-				WHERE audit.id = candidate.audit_event_id
-					AND audit.status = 'attempt'
-				RETURNING audit.id
-			)
-			SELECT COUNT(*)
-			FROM completed`, limit); err != nil {
+		if err = tx.Get(ctx, &terminalized, `WITH completed AS (
+			UPDATE audit_events audit SET updated_at = GREATEST(audit.updated_at, ?::timestamptz), status = 'fail',
+				error_code = 'authentication.external.expired'
+			FROM external_login_states state
+			WHERE state.id = ANY(?) AND audit.id = ANY(?) AND audit.id = state.audit_event_id
+				AND `+auditable+` AND state.expires_at <= ?
+			RETURNING audit.id
+		) SELECT COUNT(*) FROM completed`, at, pq.Array(terminalizing), pq.Array(audits), at); err != nil {
 			return nil, fmt.Errorf("terminalize abandoned external provider connections: %w", err)
 		}
 
+		var purging []string
+		if err = tx.Select(ctx, &purging, `SELECT state.id FROM external_login_states state
+			WHERE `+unreferenced+` AND state.expires_at <= ?::timestamptz - (? * interval '1 millisecond')
+			ORDER BY state.expires_at, state.id FOR UPDATE SKIP LOCKED LIMIT ?`, at, retentionMS, limit); err != nil {
+			return nil, fmt.Errorf("lock retained external login states: %w", err)
+		}
+		at, err = databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
 		var purged int
-		if err := tx.Get(ctx, &purged, `WITH candidates AS (
-					SELECT id
-					FROM external_login_states AS login
-					WHERE NOT EXISTS (SELECT 1 FROM external_second_factor_states pause WHERE pause.external_login_state_id = login.id)
-						AND expires_at <= clock_timestamp()-(? * interval '1 millisecond')
-					ORDER BY expires_at, id
-					FOR UPDATE SKIP LOCKED
-					LIMIT ?
-				),
-			removed AS (
-				DELETE FROM external_login_states state
-				USING candidates candidate
-				WHERE state.id = candidate.id
-				RETURNING state.id
-			)
-			SELECT COUNT(*)
-			FROM removed`, externalLoginStateRetention.Milliseconds(), limit); err != nil {
+		if err = tx.Get(ctx, &purged, `WITH removed AS (
+			DELETE FROM external_login_states state
+			WHERE state.id = ANY(?) AND `+unreferenced+` AND state.expires_at <= ?::timestamptz - (? * interval '1 millisecond')
+			RETURNING state.id
+		) SELECT COUNT(*) FROM removed`, pq.Array(purging), at, retentionMS); err != nil {
 			return nil, fmt.Errorf("purge retained external login states: %w", err)
 		}
 
 		var more bool
-		if err := tx.Get(ctx, &more, `SELECT EXISTS (
-				SELECT 1
-				FROM external_login_states state
-				JOIN audit_events audit ON audit.id = state.audit_event_id
-				WHERE state.purpose IN ('connect', 'reauthenticate')
-					AND state.expires_at <= clock_timestamp()
-					AND audit.status = 'attempt'
-			)
-				OR EXISTS (
-					SELECT 1
-					FROM external_login_states AS login
-					WHERE NOT EXISTS (SELECT 1 FROM external_second_factor_states pause WHERE pause.external_login_state_id = login.id)
-						AND expires_at <= clock_timestamp()-(? * interval '1 millisecond')
-				)`, externalLoginStateRetention.Milliseconds()); err != nil {
+		if err = tx.Get(ctx, &more, `SELECT EXISTS (
+			SELECT 1 FROM external_login_states state JOIN audit_events audit ON audit.id = state.audit_event_id
+			WHERE `+auditable+` AND state.expires_at <= ?
+		) OR EXISTS (
+			SELECT 1 FROM external_login_states state
+			WHERE `+unreferenced+` AND state.expires_at <= ?::timestamptz - (? * interval '1 millisecond')
+		)`, at, at, retentionMS); err != nil {
 			return nil, fmt.Errorf("inspect external login state maintenance: %w", err)
 		}
 

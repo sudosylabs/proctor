@@ -62,6 +62,7 @@ type desktopReauthenticationRow struct {
 	ID                           string         `db:"id"`
 	CreatedAt                    time.Time      `db:"created_at"`
 	ExpiresAt                    time.Time      `db:"expires_at"`
+	CodeExpiresAt                sql.NullTime   `db:"code_expires_at"`
 	State                        string         `db:"state"`
 	UserID                       string         `db:"user_id"`
 	SessionID                    string         `db:"session_id"`
@@ -76,7 +77,7 @@ type desktopReauthenticationRow struct {
 	MFACompletedAt               sql.NullTime   `db:"mfa_completed_at"`
 }
 
-const desktopReauthenticationColumns = `id, created_at, expires_at, state, user_id, session_id,
+const desktopReauthenticationColumns = `id, created_at, expires_at, code_expires_at, state, user_id, session_id,
 		expected_authentication_method, expected_provider_id, authentication_method,
 		authentication_provider_id, external_identity_id, password_credential_id,
 		password_credential_revision, authenticated_at, mfa_completed_at`
@@ -116,8 +117,11 @@ func (s SQLBrowserAuthenticationStore) CreateDesktopReauthentication(
 			return nil, err
 		}
 
-		var at time.Time
-		if err := tx.Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {
+		if err := lockSessionRowForUpdate(ctx, tx, input.SessionID.String(), input.UserID.String()); err != nil {
+			return nil, err
+		}
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
 			return nil, fmt.Errorf("read desktop reauthentication creation time: %w", err)
 		}
 
@@ -237,27 +241,12 @@ func (s SQLBrowserAuthenticationStore) BindDesktopReauthentication(
 		return nil, store.NewErrInvalidInput("browser_authentication_transaction", "binding", nil)
 	}
 
-	var expiresAt time.Time
-	err := s.GetMaster().Get(ctx, &expiresAt, `UPDATE browser_authentication_transactions
-		SET updated_at = bound.at, state = 'bound', handle_hash = NULL, browser_proof_hash = ?
-		FROM (SELECT clock_timestamp() AS at) AS bound
-		WHERE purpose = 'desktop_reauthentication'
-			AND state = 'pending'
-			AND handle_hash = ?
-			AND browser_proof_hash = ?
-			AND state_hash = ?
-			AND created_at <= bound.at
-			AND expires_at > bound.at
-		RETURNING expires_at`, input.BindingHash, input.HandleHash, input.BrowserProofHash, input.StateHash)
-	if err != nil {
-		return nil, translateError("browser_authentication_transaction", "binding", err)
-	}
-
-	return &store.DesktopAuthorizationBound{ExpiresAt: expiresAt.UTC()}, nil
+	return s.bindBrowserAuthentication(ctx, "desktop_reauthentication", input)
 }
 
 // GetDesktopReauthenticationContext returns the safe state of the live
 // reauthentication selected by its browser binding.
+
 func (s SQLBrowserAuthenticationStore) GetDesktopReauthenticationContext(
 	ctx context.Context,
 	bindingHash string,
@@ -281,6 +270,10 @@ func (s SQLBrowserAuthenticationStore) GetDesktopReauthenticationContextByID(
 func (s SQLBrowserAuthenticationStore) getDesktopReauthenticationContext(
 	ctx context.Context, selector, value string,
 ) (*store.DesktopReauthenticationContext, error) {
+	at, clockErr := databaseWallTime(ctx, s.GetMaster())
+	if clockErr != nil {
+		return nil, clockErr
+	}
 	row, readErr := getOne[struct {
 		ID          model.BrowserAuthenticationTransactionID `db:"id"`
 		State       model.BrowserAuthenticationState         `db:"state"`
@@ -301,13 +294,13 @@ func (s SQLBrowserAuthenticationStore) getDesktopReauthenticationContext(
                 SELECT 1 FROM external_second_factor_states AS pause
                 WHERE pause.browser_authentication_transaction_id = handoff.id
                     AND pause.purpose = 'desktop_reauthentication' AND pause.consumed_at IS NULL
-                    AND pause.expires_at > clock_timestamp()
+                    AND pause.expires_at > ?::timestamptz
             ) THEN 'second_factor_required' ELSE handoff.state END AS state
         FROM browser_authentication_transactions AS handoff
         JOIN sessions ON sessions.id = handoff.session_id
         WHERE handoff.purpose = 'desktop_reauthentication'
             AND handoff.state IN ('bound', 'authenticated') AND `+selector+` = ?
-            AND handoff.created_at <= clock_timestamp() AND handoff.expires_at > clock_timestamp()`, value)
+            AND handoff.created_at <= ?::timestamptz AND handoff.expires_at > ?::timestamptz`, at, value, at, at)
 	if readErr != nil {
 		return nil, readErr
 	}
@@ -384,8 +377,12 @@ func (s SQLBrowserAuthenticationStore) AuthenticateDesktopReauthentication(
 			return nil, err
 		}
 
-		var at time.Time
-		if err = tx.Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {
+		var sessionID string
+		if err = tx.Get(ctx, &sessionID, `SELECT id FROM sessions WHERE id = ? AND user_id = ? FOR SHARE`, current.SessionID, current.UserID); err != nil {
+			return nil, translateError("session", current.SessionID, err)
+		}
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
 			return nil, fmt.Errorf("read desktop reauthentication time: %w", err)
 		}
 
@@ -406,7 +403,6 @@ func (s SQLBrowserAuthenticationStore) AuthenticateDesktopReauthentication(
 			return nil, translateError("session", current.SessionID, err)
 		}
 
-		authenticatedAt := at
 		if input.AuthenticationMethod == "password" {
 			if err = requireCurrentPasswordProof(ctx, tx, input.UserID, input.PasswordProof); err != nil {
 				return nil, err
@@ -421,6 +417,15 @@ func (s SQLBrowserAuthenticationStore) AuthenticateDesktopReauthentication(
 				return nil, err
 			}
 		}
+
+		at, err = databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		if !at.Before(session.ExpiresAt) || !at.Before(session.IdleExpiresAt) {
+			return nil, store.NewErrNotFound("session", current.SessionID)
+		}
+		authenticatedAt := at
 
 		if input.AuthenticationMethod != "password" || input.MFACompletedAt.Valid {
 			// Delayed password and provider proofs retain their original
@@ -487,25 +492,37 @@ func lockBoundDesktopReauthentication(
 		WHERE purpose = 'desktop_reauthentication'
 			AND state = 'bound'
 			AND `
-	const live = ` AND created_at <= clock_timestamp() AND expires_at > clock_timestamp()`
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	// This read only finds the user fence. Liveness is checked after the row lock.
+	const live = ` AND created_at <= ? AND expires_at > ?`
 	var userID string
-	if err := tx.Get(ctx, &userID, `SELECT user_id`+condition+selector+`= ?`+live, selectorValue); err != nil {
+	if err = tx.Get(ctx, &userID, `SELECT user_id`+condition+selector+`= ?`+live, selectorValue, at, at); err != nil {
 		return nil, translateError("browser_authentication_transaction", "binding", err)
 	}
-	if err := lockUserSessions(ctx, tx, userID); err != nil {
+	if err = lockUserSessions(ctx, tx, userID); err != nil {
 		return nil, err
 	}
 
 	var current desktopReauthenticationRow
-	if err := tx.Get(
+	if err = tx.Get(
 		ctx,
 		&current,
-		`SELECT `+desktopReauthenticationColumns+condition+selector+`= ?`+live+` FOR UPDATE`,
+		`SELECT `+desktopReauthenticationColumns+condition+selector+`= ?`+` FOR UPDATE`,
 		selectorValue,
 	); err != nil {
 		return nil, translateError("browser_authentication_transaction", "binding", err)
 	}
 
+	at, err = databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if at.Before(current.CreatedAt) || !at.Before(current.ExpiresAt) {
+		return nil, store.NewErrNotFound("browser_authentication_transaction", "binding")
+	}
 	return &current, nil
 }
 
@@ -538,15 +555,19 @@ func denyDesktopReauthentication(
 		return nil, invalidPersistedState("browser_authentication_transaction", "user_id", err)
 	}
 
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
 	result, err := tx.Exec(ctx, `UPDATE browser_authentication_transactions
 		SET updated_at = terminal.at, state = 'denied', handle_hash = NULL,
 			browser_proof_hash = NULL, state_hash = NULL, callback_url = NULL,
 			code_challenge = NULL, denied_at = terminal.at, denial_reason = 'account_mismatch'
-		FROM (SELECT clock_timestamp() AS at) AS terminal
+		FROM (SELECT ?::timestamptz AS at) AS terminal
 		WHERE id = ?
 			AND purpose = 'desktop_reauthentication'
 			AND state = 'bound'
-			AND expires_at > terminal.at`, id)
+			AND expires_at > terminal.at`, at, id)
 	if err != nil {
 		return nil, translateError("browser_authentication_transaction", id, err)
 	}
@@ -583,20 +604,29 @@ func (s SQLBrowserAuthenticationStore) IssueDesktopReauthenticationCode(
 		return nil, store.NewErrInvalidInput("browser_authentication_transaction", "code_issue", nil)
 	}
 
-	var row struct {
-		CallbackURL   string    `db:"callback_url"`
-		CodeExpiresAt time.Time `db:"code_expires_at"`
-	}
-	err := s.GetMaster().Get(
-		ctx,
-		&row,
-		`UPDATE browser_authentication_transactions AS transaction
+	return runSQLTransaction(ctx, s.GetMaster().Begin, "issue desktop reauthentication code", func(
+		ctx context.Context, tx *sqlxTxWrapper,
+	) (*store.DesktopAuthorizationCodeIssued, error) {
+		at, err := lockedBrowserAuthenticationTime(ctx, tx,
+			`purpose = 'desktop_reauthentication' AND state = 'authenticated' AND browser_proof_hash = ? AND state_hash = ?`,
+			input.BindingHash, input.StateHash)
+		if err != nil {
+			return nil, translateError("browser_authentication_transaction", "binding", err)
+		}
+		var row struct {
+			CallbackURL   string    `db:"callback_url"`
+			CodeExpiresAt time.Time `db:"code_expires_at"`
+		}
+		err = tx.Get(
+			ctx,
+			&row,
+			`UPDATE browser_authentication_transactions AS transaction
 		SET updated_at = terminal.at, state = 'code_issued', browser_proof_hash = NULL,
 			code_hash = ?,
 			code_expires_at = LEAST(
 				terminal.at + (? * interval '1 millisecond'), transaction.expires_at
 			)
-		FROM (SELECT clock_timestamp() AS at) AS terminal
+		FROM (SELECT ?::timestamptz AS at) AS terminal
 		WHERE transaction.purpose = 'desktop_reauthentication'
 			AND transaction.state = 'authenticated'
 			AND transaction.browser_proof_hash = ?
@@ -612,19 +642,21 @@ func (s SQLBrowserAuthenticationStore) IssueDesktopReauthenticationCode(
 					AND sessions.dpop_key_thumbprint = transaction.dpop_key_thumbprint
 					AND `+strings.ReplaceAll(liveDesktopSessionCondition, "?", "terminal.at")+`)
 			RETURNING transaction.callback_url, transaction.code_expires_at`,
-		input.CodeHash,
-		input.CodeLifetime.Milliseconds(),
-		input.BindingHash,
-		input.StateHash,
-	)
-	if err != nil {
-		return nil, translateError("browser_authentication_transaction", "binding", err)
-	}
-	if model.ValidateDesktopAuthorizationCallback(row.CallbackURL) != nil {
-		return nil, fmt.Errorf("project issued desktop reauthentication: invalid callback")
-	}
+			input.CodeHash,
+			input.CodeLifetime.Milliseconds(),
+			at,
+			input.BindingHash,
+			input.StateHash,
+		)
+		if err != nil {
+			return nil, translateError("browser_authentication_transaction", "binding", err)
+		}
+		if model.ValidateDesktopAuthorizationCallback(row.CallbackURL) != nil {
+			return nil, fmt.Errorf("project issued desktop reauthentication: invalid callback")
+		}
 
-	return &store.DesktopAuthorizationCodeIssued{CallbackURL: row.CallbackURL, CodeExpiresAt: row.CodeExpiresAt.UTC()}, nil
+		return &store.DesktopAuthorizationCodeIssued{CallbackURL: row.CallbackURL, CodeExpiresAt: row.CodeExpiresAt.UTC()}, nil
+	})
 }
 
 // CancelDesktopReauthentication ends a bound or authenticated
@@ -637,24 +669,35 @@ func (s SQLBrowserAuthenticationStore) CancelDesktopReauthentication(
 		return store.NewErrInvalidInput("browser_authentication_transaction", "cancellation", nil)
 	}
 
-	result, err := s.GetMaster().Exec(ctx, `UPDATE browser_authentication_transactions
+	_, err := runSQLTransaction(ctx, s.GetMaster().Begin, "cancel desktop reauthentication", func(
+		ctx context.Context, tx *sqlxTxWrapper,
+	) (struct{}, error) {
+		at, err := lockedBrowserAuthenticationTime(ctx, tx,
+			`purpose = 'desktop_reauthentication' AND state IN ('bound', 'authenticated') AND browser_proof_hash = ? AND state_hash = ?`,
+			input.BindingHash, input.StateHash)
+		if err != nil {
+			return struct{}{}, translateError("browser_authentication_transaction", "binding", err)
+		}
+		result, err := tx.Exec(ctx, `UPDATE browser_authentication_transactions
 		SET updated_at = terminal.at, state = 'canceled', handle_hash = NULL,
 			browser_proof_hash = NULL, state_hash = NULL, callback_url = NULL,
 			code_challenge = NULL, authentication_method = NULL, authentication_provider_id = NULL,
 			external_identity_id = NULL, password_credential_id = NULL,
 			password_credential_revision = NULL, authenticated_at = NULL, mfa_completed_at = NULL, canceled_at = terminal.at
-		FROM (SELECT clock_timestamp() AS at) AS terminal
+		FROM (SELECT ?::timestamptz AS at) AS terminal
 		WHERE purpose = 'desktop_reauthentication'
 			AND browser_proof_hash = ?
 			AND state_hash = ?
 			AND state IN ('bound', 'authenticated')
 			AND created_at <= terminal.at
-			AND expires_at > terminal.at`, input.BindingHash, input.StateHash)
-	if err != nil {
-		return translateError("browser_authentication_transaction", "binding", err)
-	}
+			AND expires_at > terminal.at`, at, input.BindingHash, input.StateHash)
+		if err != nil {
+			return struct{}{}, translateError("browser_authentication_transaction", "binding", err)
+		}
 
-	return requireOneDesktopReauthenticationRow(result, "cancel desktop reauthentication")
+		return struct{}{}, requireOneDesktopReauthenticationRow(result, "cancel desktop reauthentication")
+	})
+	return err
 }
 
 // CompleteDesktopReauthentication consumes one code for the exact desktop
@@ -685,12 +728,6 @@ func (s SQLBrowserAuthenticationStore) CompleteDesktopReauthentication(
 			return nil, err
 		}
 
-		var at time.Time
-		if err := tx.Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {
-			return nil, fmt.Errorf("read desktop reauthentication completion time: %w", err)
-		}
-
-		at = model.TimeUTC(at)
 		var current desktopReauthenticationRow
 		if err := tx.Get(
 			ctx,
@@ -705,9 +742,6 @@ func (s SQLBrowserAuthenticationStore) CompleteDesktopReauthentication(
 					AND session_id = ?
 					AND desktop_registration_id = ?
 					AND dpop_key_thumbprint = ?
-					AND created_at <= ?
-					AND expires_at > ?
-					AND code_expires_at > ?
 				FOR UPDATE`,
 			input.CodeHash,
 			input.StateHash,
@@ -716,18 +750,8 @@ func (s SQLBrowserAuthenticationStore) CompleteDesktopReauthentication(
 			input.SessionID.String(),
 			input.DesktopRegistrationID.String(),
 			input.KeyThumbprint,
-			at,
-			at,
-			at,
 		); err != nil {
 			return nil, translateError("browser_authentication_transaction", "desktop_reauthentication_code", err)
-		}
-
-		if _, err := tx.Exec(ctx, `UPDATE browser_authentication_transactions
-			SET updated_at = ?, state = 'exchanged', state_hash = NULL, callback_url = NULL,
-				code_challenge = NULL, code_hash = NULL, code_expires_at = NULL, exchanged_at = ?
-			WHERE id = ?`, at, at, current.ID); err != nil {
-			return nil, translateError("browser_authentication_transaction", current.ID, err)
 		}
 
 		if !current.AuthenticationMethod.Valid || !current.AuthenticatedAt.Valid {
@@ -756,6 +780,25 @@ func (s SQLBrowserAuthenticationStore) CompleteDesktopReauthentication(
 			model.ExternalIdentityID(current.ExternalIdentityID.String),
 		); err != nil {
 			return nil, err
+		}
+
+		if err := lockSessionRowForUpdate(ctx, tx, input.SessionID.String(), input.UserID.String()); err != nil {
+			return nil, err
+		}
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, fmt.Errorf("read desktop reauthentication completion time: %w", err)
+		}
+
+		at = model.TimeUTC(at)
+		if at.Before(current.CreatedAt) || !at.Before(current.ExpiresAt) || !current.CodeExpiresAt.Valid || !at.Before(current.CodeExpiresAt.Time) {
+			return nil, store.NewErrNotFound("browser_authentication_transaction", "desktop_reauthentication_code")
+		}
+		if _, err = tx.Exec(ctx, `UPDATE browser_authentication_transactions
+			SET updated_at = ?, state = 'exchanged', state_hash = NULL, callback_url = NULL,
+				code_challenge = NULL, code_hash = NULL, code_expires_at = NULL, exchanged_at = ?
+			WHERE id = ?`, at, at, current.ID); err != nil {
+			return nil, translateError("browser_authentication_transaction", current.ID, err)
 		}
 
 		session, err := getLiveDesktopReauthenticationSession(

@@ -40,8 +40,9 @@ func currentMFASession(
 		return nil, time.Time{}, store.ErrMFAReenrollmentRequired
 	}
 
-	var at time.Time
-	if err := tx.Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {
+	// This read filters candidates. Recheck liveness after the Session lock.
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return nil, at, err
 	}
 
@@ -78,7 +79,8 @@ func currentMFASession(
 	}
 	// Other operations can hold the session row without taking the MFA fence.
 	// Its lock may have waited past any of the deadlines used by the SELECT.
-	if err = tx.Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {
+	at, err = databaseWallTime(ctx, tx)
+	if err != nil {
 		return nil, at, err
 	}
 

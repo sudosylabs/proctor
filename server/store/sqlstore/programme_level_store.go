@@ -77,9 +77,6 @@ func (s SQLProgrammeLevelStore) Create(ctx context.Context, input *store.Program
 		return nil, store.NewErrInvalidInput("programme_level", "id", input.Level.ID.String())
 	}
 	candidate := *input.Level
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("programme_level", "value", nil).Wrap(err)
-	}
 	return s.createProgrammeLevel(ctx, &candidate, &academicMutationAudit{eventID: input.AuditEventID, at: input.AuditAt})
 }
 
@@ -274,9 +271,6 @@ func (s SQLProgrammeLevelStore) Update(ctx context.Context, input *store.Program
 		return nil, store.NewErrInvalidInput("programme_level", "update", nil)
 	}
 	candidate := *input.Level
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("programme_level", "value", nil).Wrap(err)
-	}
 	return s.updateProgrammeLevel(
 		ctx,
 		&candidate,

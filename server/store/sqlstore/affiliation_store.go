@@ -83,9 +83,6 @@ func (s SQLAffiliationStore) Create(ctx context.Context, input *store.Affiliatio
 	}
 
 	candidate := *input.Affiliation
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("affiliation", "value", nil).Wrap(err)
-	}
 
 	encoded, appErr := model.EncodeAuditData(candidate.Auditable())
 	if appErr != nil {

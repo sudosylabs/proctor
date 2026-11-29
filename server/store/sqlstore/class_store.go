@@ -17,6 +17,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -80,9 +81,6 @@ func (s SQLClassStore) Create(ctx context.Context, input *store.ClassCreation) (
 		return nil, store.NewErrInvalidInput("class", "id", input.Class.ID.String())
 	}
 	candidate := *input.Class
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("class", "value", nil).Wrap(err)
-	}
 	if err := s.validateInstitution(ctx, &candidate); err != nil {
 		return nil, err
 	}
@@ -316,7 +314,7 @@ func (s SQLClassStore) Update(ctx context.Context, input *store.ClassUpdate) (*m
 	if input == nil ||
 		input.Class == nil ||
 		!input.ExpectedAcademicUnitID.IsValid() ||
-		input.ExpectedRevision <= 0 ||
+		input.ExpectedRevision <= 0 || input.ExpectedRevision == math.MaxInt64 ||
 		!input.AuditEventID.IsValid() ||
 		input.AuditAt.IsZero() {
 		return nil, store.NewErrInvalidInput("class", "update", nil)
@@ -324,9 +322,6 @@ func (s SQLClassStore) Update(ctx context.Context, input *store.ClassUpdate) (*m
 
 	candidate := *input.Class
 	candidate.Revision = input.ExpectedRevision + 1
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("class", "value", nil).Wrap(err)
-	}
 	if err := s.validateInstitution(ctx, &candidate); err != nil {
 		return nil, err
 	}

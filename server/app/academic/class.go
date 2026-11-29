@@ -361,7 +361,8 @@ func (s *Service) CreateClass(ctx context.Context, inv invocation.Invocation, co
 		Description:      command.Description,
 	}
 	candidate.PrepareCreate(classID, s.now())
-	if err = candidate.Validate(); err != nil {
+	input := &store.ClassCreation{Class: candidate}
+	if err = input.Validate(); err != nil {
 		return nil, apperror.DomainInvalid("class.invalid", err)
 	}
 
@@ -379,11 +380,8 @@ func (s *Service) CreateClass(ctx context.Context, inv invocation.Invocation, co
 			At:         s.now(),
 		},
 		func(ctx context.Context, reference access.MutationReference) (*model.Class, error) {
-			return s.classes.Create(ctx, &store.ClassCreation{
-				Class:        candidate,
-				AuditEventID: reference.ID,
-				AuditAt:      reference.MutationAt,
-			})
+			input.AuditEventID, input.AuditAt = reference.ID, reference.MutationAt
+			return s.classes.Create(ctx, input)
 		},
 		classStoreErrors.Translate,
 	)
@@ -458,7 +456,12 @@ func (s *Service) UpdateClass(ctx context.Context, inv invocation.Invocation, co
 	}
 
 	candidate.PrepareUpdate(at)
-	if err = candidate.Validate(); err != nil {
+	input := &store.ClassUpdate{
+		Class:                  &candidate,
+		ExpectedAcademicUnitID: unitID,
+		ExpectedRevision:       current.Revision,
+	}
+	if err = input.Validate(); err != nil {
 		return nil, apperror.DomainInvalid("class.invalid", err)
 	}
 
@@ -475,13 +478,8 @@ func (s *Service) UpdateClass(ctx context.Context, inv invocation.Invocation, co
 			At:         s.now(),
 		},
 		func(ctx context.Context, reference access.MutationReference) (*model.Class, error) {
-			return s.classes.Update(ctx, &store.ClassUpdate{
-				Class:                  &candidate,
-				ExpectedAcademicUnitID: unitID,
-				ExpectedRevision:       current.Revision,
-				AuditEventID:           reference.ID,
-				AuditAt:                reference.MutationAt,
-			})
+			input.AuditEventID, input.AuditAt = reference.ID, reference.MutationAt
+			return s.classes.Update(ctx, input)
 		},
 		classStoreErrors.Translate,
 	)

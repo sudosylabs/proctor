@@ -105,7 +105,8 @@ func (s *Service) CreateAcademicUnit(
 		Description:   command.Description,
 	}
 	candidate.PrepareCreate(unitID, s.now())
-	if validateErr := candidate.Validate(); validateErr != nil {
+	input := &store.AcademicUnitCreation{Unit: candidate}
+	if validateErr := input.Validate(); validateErr != nil {
 		return nil, apperror.DomainInvalid("academic_unit.invalid", validateErr)
 	}
 
@@ -128,11 +129,7 @@ func (s *Service) CreateAcademicUnit(
 			At:         s.now(),
 		},
 		func(ctx context.Context, reference access.MutationReference) (*store.AcademicUnitCommandResult, error) {
-			input := &store.AcademicUnitCreation{
-				Unit:         candidate,
-				AuditEventID: reference.ID,
-				AuditAt:      reference.MutationAt,
-			}
+			input.AuditEventID, input.AuditAt = reference.ID, reference.MutationAt
 			return s.academicUnits.Create(ctx, input, idempotency)
 		},
 		academicUnitStoreErrors.Translate,
@@ -209,7 +206,8 @@ func (s *Service) UpdateAcademicUnit(
 	}
 
 	candidate.PrepareUpdate(s.now())
-	if validateErr := candidate.Validate(); validateErr != nil {
+	input := &store.AcademicUnitUpdate{Unit: &candidate}
+	if validateErr := input.Validate(); validateErr != nil {
 		return nil, apperror.DomainInvalid("academic_unit.invalid", validateErr)
 	}
 
@@ -242,11 +240,8 @@ func (s *Service) UpdateAcademicUnit(
 			At:         s.now(),
 		},
 		func(ctx context.Context, reference access.MutationReference) (*model.AcademicUnit, error) {
-			return s.academicUnits.Update(ctx, &store.AcademicUnitUpdate{
-				Unit:         &candidate,
-				AuditEventID: reference.ID,
-				AuditAt:      reference.MutationAt,
-			})
+			input.AuditEventID, input.AuditAt = reference.ID, reference.MutationAt
+			return s.academicUnits.Update(ctx, input)
 		},
 		func(err error) error { return academicUnitStoreErrors.Translate(err) },
 	)

@@ -179,7 +179,8 @@ func (s *Service) CreateAcademicPeriod(
 		EndsAt:      model.TimeFromMillis(command.EndAt),
 	}
 	candidate.PrepareCreate(periodID, s.now())
-	if validateErr := candidate.Validate(); validateErr != nil {
+	input := &store.AcademicPeriodCreation{Period: candidate}
+	if validateErr := input.Validate(); validateErr != nil {
 		return nil, apperror.DomainInvalid("academic_period.invalid", validateErr)
 	}
 	if err = s.authorizer.AuthorizeAcademicPeriodOwner(ctx, inv, model.ActionAcademicPeriodManage, candidate); err != nil {
@@ -217,11 +218,7 @@ func (s *Service) CreateAcademicPeriod(
 			At:         s.now(),
 		},
 		func(ctx context.Context, reference access.MutationReference) (*store.AcademicPeriodCommandResult, error) {
-			input := &store.AcademicPeriodCreation{
-				Period:       candidate,
-				AuditEventID: reference.ID,
-				AuditAt:      reference.MutationAt,
-			}
+			input.AuditEventID, input.AuditAt = reference.ID, reference.MutationAt
 			return s.academicPeriods.Create(ctx, input, commandIdempotency)
 		},
 		academicPeriodStoreErrors.Translate,
@@ -276,7 +273,8 @@ func (s *Service) UpdateAcademicPeriod(
 	}
 
 	candidate.PrepareUpdate(s.now())
-	if err = candidate.Validate(); err != nil {
+	input := &store.AcademicPeriodUpdate{Period: &candidate}
+	if err = input.Validate(); err != nil {
 		return nil, apperror.DomainInvalid("academic_period.invalid", err)
 	}
 
@@ -295,11 +293,8 @@ func (s *Service) UpdateAcademicPeriod(
 			At:         s.now(),
 		},
 		func(ctx context.Context, reference access.MutationReference) (*model.AcademicPeriod, error) {
-			return s.academicPeriods.Update(ctx, &store.AcademicPeriodUpdate{
-				Period:       &candidate,
-				AuditEventID: reference.ID,
-				AuditAt:      reference.MutationAt,
-			})
+			input.AuditEventID, input.AuditAt = reference.ID, reference.MutationAt
+			return s.academicPeriods.Update(ctx, input)
 		},
 		academicPeriodStoreErrors.Translate,
 	)

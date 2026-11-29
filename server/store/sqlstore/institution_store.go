@@ -178,9 +178,6 @@ func (s SQLInstitutionStore) Update(
 	}
 
 	candidate := *input.Institution
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("institution", "value", nil).Wrap(err)
-	}
 
 	return s.updateInstitution(ctx, &candidate, input.AuditEventID, input.AuditAt)
 }

@@ -86,9 +86,6 @@ func (s SQLAcademicUnitMemberStore) Create(
 	}
 
 	candidate := *input.Member
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("academic_unit_member", "value", nil).Wrap(err)
-	}
 
 	payloadKeyID := ""
 	if input.Notice != nil {

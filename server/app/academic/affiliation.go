@@ -89,7 +89,8 @@ func (s *Service) CreateAffiliation(
 	}
 	at := s.now()
 	candidate.PrepareCreate(affiliationID, at)
-	if validationErr := candidate.Validate(); validationErr != nil {
+	input := &store.AffiliationCreation{Affiliation: candidate}
+	if validationErr := input.Validate(); validationErr != nil {
 		return nil, apperror.DomainInvalid("affiliation.invalid", validationErr)
 	}
 
@@ -119,12 +120,7 @@ func (s *Service) CreateAffiliation(
 			At:         at,
 		},
 		func(ctx context.Context, reference access.MutationReference) (*model.Affiliation, error) {
-			input := &store.AffiliationCreation{
-				Affiliation:  candidate,
-				AuditEventID: reference.ID,
-				AuditAt:      reference.MutationAt,
-				Command:      commandIdempotency,
-			}
+			input.AuditEventID, input.AuditAt, input.Command = reference.ID, reference.MutationAt, commandIdempotency
 			value, storeErr := s.affiliations.Create(ctx, input)
 			if command.Batch.Fields().Replayed != nil {
 				*command.Batch.Fields().Replayed = input.Replayed || input.NoOp

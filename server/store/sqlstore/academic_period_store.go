@@ -151,9 +151,6 @@ func (s SQLAcademicPeriodStore) Create(
 	if !candidate.ID.IsValid() {
 		return nil, store.NewErrInvalidInput("academic_period", "id", candidate.ID.String())
 	}
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("academic_period", "value", nil).Wrap(err)
-	}
 
 	result, err := runCommandMutation(ctx, s.SQLStore, "academic period creation", idempotentMutation[*model.AcademicPeriod]{
 		command:      command,
@@ -390,17 +387,13 @@ func (s SQLAcademicPeriodStore) ListVisible(
 	return result, nil
 }
 
-// Update validates input.Period and writes it in one audited transaction,
-// fenced on the stored revision immediately preceding the candidate's Revision;
-// a concurrent change yields a conflict.
+// Update fences the audited write on the stored revision immediately
+// preceding the proposed revision.
 func (s SQLAcademicPeriodStore) Update(ctx context.Context, input *store.AcademicPeriodUpdate) (*model.AcademicPeriod, error) {
 	if input == nil || input.Period == nil || !input.AuditEventID.IsValid() || input.AuditAt.IsZero() {
 		return nil, store.NewErrInvalidInput("academic_period", "update", nil)
 	}
 	candidate := *input.Period
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("academic_period", "value", nil).Wrap(err)
-	}
 	return s.updateAcademicPeriod(ctx, &candidate, &academicMutationAudit{eventID: input.AuditEventID, at: input.AuditAt})
 }
 

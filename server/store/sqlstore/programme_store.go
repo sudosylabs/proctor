@@ -84,9 +84,6 @@ func (s SQLProgrammeStore) Create(
 		return nil, store.NewErrInvalidInput("programme", "id", input.Programme.ID.String())
 	}
 	candidate := *input.Programme
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("programme", "value", nil).Wrap(err)
-	}
 	return s.createProgramme(ctx, &candidate, &academicMutationAudit{eventID: input.AuditEventID, at: input.AuditAt})
 }
 
@@ -286,9 +283,6 @@ func (s SQLProgrammeStore) Update(
 		return nil, store.NewErrInvalidInput("programme", "update", nil)
 	}
 	candidate := *input.Programme
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("programme", "value", nil).Wrap(err)
-	}
 	return s.updateProgramme(
 		ctx,
 		&candidate,

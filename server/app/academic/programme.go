@@ -159,7 +159,8 @@ func (s *Service) CreateProgramme(
 		Description:    command.Description,
 	}
 	candidate.PrepareCreate(programmeID, s.now())
-	if err := candidate.Validate(); err != nil {
+	input := &store.ProgrammeCreation{Programme: candidate}
+	if err := input.Validate(); err != nil {
 		return nil, apperror.DomainInvalid("programme.invalid", err)
 	}
 
@@ -177,11 +178,8 @@ func (s *Service) CreateProgramme(
 			At:         s.now(),
 		},
 		func(ctx context.Context, reference access.MutationReference) (*model.Programme, error) {
-			return s.programmes.Create(ctx, &store.ProgrammeCreation{
-				Programme:    candidate,
-				AuditEventID: reference.ID,
-				AuditAt:      reference.MutationAt,
-			})
+			input.AuditEventID, input.AuditAt = reference.ID, reference.MutationAt
+			return s.programmes.Create(ctx, input)
 		},
 		programmeStoreErrors.Translate,
 	)
@@ -216,7 +214,8 @@ func (s *Service) UpdateProgramme(
 	}
 
 	candidate.PrepareUpdate(s.now())
-	if err := candidate.Validate(); err != nil {
+	input := &store.ProgrammeUpdate{Programme: &candidate}
+	if err := input.Validate(); err != nil {
 		return nil, apperror.DomainInvalid("programme.invalid", err)
 	}
 
@@ -236,11 +235,8 @@ func (s *Service) UpdateProgramme(
 			At:         s.now(),
 		},
 		func(ctx context.Context, reference access.MutationReference) (*model.Programme, error) {
-			return s.programmes.Update(ctx, &store.ProgrammeUpdate{
-				Programme:    &candidate,
-				AuditEventID: reference.ID,
-				AuditAt:      reference.MutationAt,
-			})
+			input.AuditEventID, input.AuditAt = reference.ID, reference.MutationAt
+			return s.programmes.Update(ctx, input)
 		},
 		programmeStoreErrors.Translate,
 	)

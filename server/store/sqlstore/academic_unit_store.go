@@ -136,9 +136,6 @@ func (s SQLAcademicUnitStore) Create(
 	if !candidate.ID.IsValid() {
 		return nil, store.NewErrInvalidInput("academic_unit", "id", candidate.ID.String())
 	}
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("academic_unit", "value", nil).Wrap(err)
-	}
 
 	result, err := runCommandMutation(ctx, s.SQLStore, "academic unit creation", idempotentMutation[*model.AcademicUnit]{
 		command:      command,
@@ -365,9 +362,8 @@ func (s SQLAcademicUnitStore) GetByName(ctx context.Context, institutionID model
 	return row.model()
 }
 
-// Update validates input.Unit, including its parent placement, and writes it in
-// one audited transaction fenced on the stored revision immediately preceding
-// the candidate's Revision.
+// Update checks parent placement and fences the audited write on the stored
+// revision immediately preceding the proposed revision.
 func (s SQLAcademicUnitStore) Update(
 	ctx context.Context,
 	input *store.AcademicUnitUpdate,
@@ -380,9 +376,6 @@ func (s SQLAcademicUnitStore) Update(
 	}
 
 	candidate := *input.Unit
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("academic_unit", "value", nil).Wrap(err)
-	}
 
 	return s.updateAcademicUnit(ctx, &candidate, &academicMutationAudit{
 		eventID: input.AuditEventID,

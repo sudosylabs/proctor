@@ -9,10 +9,14 @@ package httpapi
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/people"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
@@ -50,17 +54,27 @@ func candidateAttemptAccessHeaders(request *http.Request) (candidateAttemptHeade
 	return candidateAttemptHeaderAccess{ConnectionID: connectionID, ContinuityCredential: credentials[0]}, nil
 }
 
-// examAttemptHandlers also serves the security preflight, native delivery,
-// browser delivery and delivery budget resources, which live in their own
-// files.
 type examAttemptHandlers struct {
-	app        *attempt.Service
-	people     *people.Resolver
-	workspaces *workspace.Service
+	views          *attempt.Service
+	participations *participation.Service
+	integrity      *integrity.Service
+	submissions    *submission.Service
+	workspaces     *workspace.Service
+	people         *people.Resolver
 }
 
-func examAttemptResource(app *attempt.Service, workspaces *workspace.Service, resolver *people.Resolver) route.Resource {
-	h := examAttemptHandlers{app: app, workspaces: workspaces, people: resolver}
+func examAttemptResource(
+	views *attempt.Service,
+	participations *participation.Service,
+	integrity *integrity.Service,
+	submissions *submission.Service,
+	workspaces *workspace.Service,
+	resolver *people.Resolver,
+) route.Resource {
+	h := examAttemptHandlers{
+		views: views, participations: participations, integrity: integrity,
+		submissions: submissions, workspaces: workspaces, people: resolver,
+	}
 	managerCollection := "/exams/{exam_id}/sittings/{exam_sitting_id}/attempts"
 	managerMember := "/exams/{exam_id}/sittings/{exam_sitting_id}/attempts/{exam_attempt_id}"
 	managerBrowserActivity := "/exams/{exam_id}/sittings/{exam_sitting_id}/attempts/{exam_attempt_id}/browser-activity"
@@ -655,41 +669,43 @@ func examAttemptResource(app *attempt.Service, workspaces *workspace.Service, re
 
 func candidateAttemptContentResult(
 	request route.Request,
-	opened attempt.OpenedContent,
+	body io.ReadCloser,
+	sizeBytes int64,
+	mediaType string,
 	etag string,
 	untrusted func(http.Header),
 ) (route.ProtocolResult, error) {
-	if opened.Body == nil || opened.SizeBytes < 0 || strings.TrimSpace(opened.MediaType) == "" || etag == `""` {
+	if body == nil || sizeBytes < 0 || strings.TrimSpace(mediaType) == "" || etag == `""` {
 		return route.ProtocolResult{}, errors.New("Exam Attempt application returned incomplete content")
 	}
 
 	headers := privateNoStoreHeaders()
-	headers.Set("Content-Type", opened.MediaType)
+	headers.Set("Content-Type", mediaType)
 	if untrusted != nil {
 		untrusted(headers)
 	}
 
 	headers.Set("ETag", etag)
 	if etagMatches(request.HTTP.Header.Get("If-None-Match"), etag) {
-		_ = opened.Body.Close()
-		return route.NotModified(opened.SizeBytes).WithHeaders(headers), nil
+		_ = body.Close()
+		return route.NotModified(sizeBytes).WithHeaders(headers), nil
 	}
 
-	return route.BinaryDownload(opened.Body, opened.SizeBytes).WithHeaders(headers), nil
+	return route.BinaryDownload(body, sizeBytes).WithHeaders(headers), nil
 }
 
-func candidateAccess(request route.Request) (attempt.CandidateAccess, error) {
+func candidateAccess(request route.Request) (participation.CandidateAccess, error) {
 	attemptID, err := route.PathID[model.ExamAttemptID](request, "exam_attempt_id")
 	if err != nil {
-		return attempt.CandidateAccess{}, err
+		return participation.CandidateAccess{}, err
 	}
 
 	headers, err := candidateAttemptAccessHeaders(request.HTTP)
 	if err != nil {
-		return attempt.CandidateAccess{}, route.InvalidRequest(err)
+		return participation.CandidateAccess{}, route.InvalidRequest(err)
 	}
 
-	return attempt.CandidateAccess{
+	return participation.CandidateAccess{
 		AttemptID:            attemptID,
 		ConnectionID:         headers.ConnectionID,
 		ContinuityCredential: headers.ContinuityCredential,

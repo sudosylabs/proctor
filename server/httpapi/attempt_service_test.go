@@ -20,13 +20,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
-
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
+	"github.com/sudosylabs/proctor/server/app/invocation"
+	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/httpapi/route/routetest"
 	"github.com/sudosylabs/proctor/server/internal/nativetest"
@@ -34,8 +38,8 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// attemptFixture is the real Attempt service the Attempt, delivery and
-// preflight handlers call, over in-memory stores that hold one Attempt of
+// attemptFixture uses real services for the Attempt, delivery and preflight
+// handlers over in-memory stores that hold one Attempt of
 // the Sitting fixture's Sitting. The Sitting fixture's caller manages that
 // Sitting; candidate is the Desktop Session the Attempt belongs to. The
 // stores record every request and answer as a consistent database would, so
@@ -61,8 +65,12 @@ type attemptFixture struct {
 	environmentStore *attemptEnvironmentLedger
 	content          *attemptContent
 
-	workspaceService *workspace.Service
-	service          *attempt.Service
+	service              *attempt.Service
+	participationService *participation.Service
+	integrityService     *integrity.Service
+	deliveryService      *delivery.Service
+	submissionService    *submission.Service
+	workspaceService     *workspace.Service
 }
 
 // attemptFixtureTime is when the seeded Attempt started.
@@ -102,19 +110,56 @@ func newAttemptFixture(t *testing.T) *attemptFixture {
 	f.content = &attemptContent{chunks: map[int][]byte{}}
 	f.sittingStore.unitID = f.unitID
 
+	builds := attemptDesktopBuilds{f: f}
 	f.service, err = attempt.New(attempt.Dependencies{
-		Persistence: f.attemptStore, FocusLoss: unusedAttemptStores{}, SecurityPreflight: unusedAttemptStores{},
-		NativeDelivery: f.deliveryStore, BrowserDelivery: f.deliveryStore, DeliveryBudget: f.deliveryStore,
-		Submissions: f.submissionStore, Sittings: f.sittingStore,
-		Managers: attempt.SittingManagerAuthorizer{Sittings: f.sittingService, Submissions: f.submissionStore, Audit: f.access.Auditor},
-		Auditor:  f.access.Auditor, Security: f.publisher, Bindings: f.publisher, Publisher: f.publisher, Content: f.content,
-		Mail: submission.ReceiptMail{Composer: administrationComposer(t, &identityMailSender{}), Users: f.users,
-			Sittings: f.sittingStore, Revisions: sittingMailRevisions{}},
-		DesktopBuilds: attemptDesktopBuilds{f: f}, Environments: f.environmentStore,
-		Now: time.Now, NewAttemptID: model.NewExamAttemptID, NewWorkspaceID: model.NewExamAttemptWorkspaceID,
+		Persistence: f.attemptStore, Sittings: f.sittingStore, Managers: f.sittingService,
+		Auditor: f.access.Auditor, Content: f.content, DesktopBuilds: builds, Now: time.Now,
+	})
+	require.NoError(t, err)
+
+	hints, err := realtime.NewThrottledPublisher(f.publisher, effects.EvidenceHintWindow, nil, nil)
+	require.NoError(t, err)
+	integrityEffects := effects.Integrity{Publisher: f.publisher, Bindings: f.publisher, Hints: hints}
+	f.participationService, err = participation.New(participation.Dependencies{
+		Attempts: f.attemptStore, Sittings: f.sittingStore, SittingAccess: f.sittingService,
+		Auditor: f.access.Auditor, Publisher: f.publisher, Security: f.publisher, Bindings: f.publisher,
+		DesktopBuilds: builds, EvidenceHints: hints, Environments: f.environmentStore, Now: time.Now,
+		EnterLiveControl: f.service.EnterLiveControl, CandidatePresentation: f.service.GetCandidateCorrectionPresentation,
+		NewAttempt: model.NewExamAttemptID, NewWorkspace: model.NewExamAttemptWorkspaceID,
 		NewParticipation: model.NewAttemptParticipationID, NewConnection: model.NewAttemptConnectionID,
 		NewEvidence: model.NewIntegrityEvidenceID, NewFlag: model.NewIntegrityFlagID, NewSuspension: model.NewAttemptSuspensionID,
+	})
+	require.NoError(t, err)
+	f.deliveryService = delivery.New(delivery.Dependencies{
+		Native: f.deliveryStore, Browser: f.deliveryStore, Budget: f.deliveryStore,
+		Auditor: f.access.Auditor, Publisher: f.publisher, Effects: integrityEffects, DesktopBuilds: builds,
+		Now: time.Now, EnterControl: f.service.EnterDeliveryControl,
+	})
+	f.integrityService = integrity.New(integrity.Dependencies{
+		Effects: integrityEffects, Attempts: f.attemptStore, Sittings: f.sittingStore,
+		FocusLoss: unusedAttemptStores{}, SecurityPreflight: unusedAttemptStores{},
+		BrowserDelivery: f.deliveryStore, DeliveryBudget: f.deliveryStore,
+		Managers:     integrity.SittingManagerAuthorizer{Sittings: f.sittingService, Submissions: f.submissionStore},
+		ManagerAudit: f.access.Auditor, Auditor: f.access.Auditor.MutationAudit(),
+		Content: f.content, Publisher: f.publisher, Now: time.Now,
+		NewEvidence: model.NewIntegrityEvidenceID, NewFlag: model.NewIntegrityFlagID, NewSuspension: model.NewAttemptSuspensionID,
 		NewFocusLossSignal: model.NewFocusLossSignalID, NewDiscrepancy: model.NewIntegrityDiscrepancyID,
+		EnterLiveControl: f.service.EnterLiveControl, EnterDeliveryControl: f.service.EnterDeliveryControl,
+		ResolveDesktopBuild: func(ctx context.Context, principal model.Principal) (model.DesktopBuildTuple, int64, error) {
+			resolved, resolveErr := builds.ResolveAttemptDesktopBuild(ctx, principal)
+			return resolved.Build, resolved.CompatibilityPolicyRevision, resolveErr
+		},
+		CandidateCapabilities: func(ctx context.Context, inv invocation.Invocation, proof participation.CandidateAccess) (store.CandidateRuntimeCapabilities, error) {
+			presentation, presentationErr := f.service.GetCandidateExamPresentation(ctx, inv, proof)
+			return presentation.RuntimeCapabilities, presentationErr
+		},
+		BrowserDeliveryFailure: f.deliveryService.BrowserDeliveryFailure,
+	})
+	f.submissionService, err = submission.New(submission.Dependencies{
+		Persistence: f.submissionStore, Attempts: f.attemptStore, Sittings: f.sittingStore,
+		Managers: f.sittingService, Auditor: f.access.Auditor, Publisher: f.publisher, Bindings: f.publisher, Content: f.content,
+		Mail: submission.ReceiptMail{Composer: administrationComposer(t, &identityMailSender{}), Users: f.users,
+			Sittings: f.sittingStore, Revisions: sittingMailRevisions{}},
 		NewSubmission:  model.NewSubmissionID,
 		NewReceiptCode: func() model.SubmissionReceiptCode { return attemptReceiptCode },
 		NewDomainEvent: model.NewDomainEventID, NewJob: model.NewJobID,
@@ -127,6 +172,10 @@ func newAttemptFixture(t *testing.T) *attemptFixture {
 	})
 	require.NoError(t, err)
 	return f
+}
+
+func (f *attemptFixture) resource() route.Resource {
+	return examAttemptResource(f.service, f.participationService, f.integrityService, f.submissionService, f.workspaceService, f.people)
 }
 
 // attemptCandidatePrincipal is a Desktop Session with a registered key: the
@@ -1141,8 +1190,8 @@ func (c *attemptContent) OpenScreenClipChunk(_ context.Context, _ model.ScreenCl
 // fixture's build.
 type attemptDesktopBuilds struct{ f *attemptFixture }
 
-func (d attemptDesktopBuilds) ResolveAttemptDesktopBuild(context.Context, model.Principal) (attempt.DesktopBuildResolution, error) {
-	return attempt.DesktopBuildResolution{Build: d.f.build, CompatibilityPolicyRevision: 1}, nil
+func (d attemptDesktopBuilds) ResolveAttemptDesktopBuild(context.Context, model.Principal) (participation.DesktopBuildResolution, error) {
+	return participation.DesktopBuildResolution{Build: d.f.build, CompatibilityPolicyRevision: 1}, nil
 }
 
 // AssessDesktopBuilds admits the fixture's build and nothing else.

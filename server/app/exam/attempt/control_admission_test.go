@@ -16,6 +16,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -23,36 +26,36 @@ import (
 
 func TestControlAllowanceSeparatesRenewalAndRecoveryAndSharesSessions(t *testing.T) {
 	p := &recoveryStoreFake{}
-	f := newFixture(t, func(f *fixture, deps *Dependencies) {
+	f := newFixture(t, func(f *fixture, deps *delivery.Dependencies) {
 		p.BrowserDeliveryStore, p.DeliveryBudgetStore = f.persistence, f.persistence
-		deps.BrowserDelivery, deps.DeliveryBudget = p, p
+		deps.Browser, deps.Budget = p, p
 	})
 	ctx := context.Background()
 	for range 40 {
-		release, err := f.service.enterControl(ctx, f.inv, false)
+		release, err := f.service.EnterDeliveryControl(ctx, f.inv)
 		require.NoError(t, err)
 		release()
 	}
 	otherPrincipal := f.inv.Principal()
 	otherPrincipal.SessionID = model.NewSessionID()
 	other := invocation.New(otherPrincipal, f.inv.RequestMetadata())
-	_, err := f.service.enterControl(ctx, other, false)
+	_, err := f.service.EnterDeliveryControl(ctx, other)
 	require.Error(t, err, "Session replacement refilled control allowance")
-	release, err := f.service.enterControl(ctx, other, true)
+	release, err := f.service.EnterLiveControl(ctx, other)
 	require.NoError(t, err, "status load consumed renewal allowance")
 	release()
 	// A public status operation rejects before its Store can observe selectors.
-	_, err = f.service.BrowserDeliveryReceipts(ctx, other, BrowserSourceQuery{Access: CandidateAccess{AttemptID: f.attemptID}, ParticipationID: model.NewAttemptParticipationID(), SourceSessionID: "00000000-0000-4000-8000-000000000001"}, 1, 32)
+	_, err = f.delivery.BrowserDeliveryReceipts(ctx, other, delivery.BrowserSourceQuery{Access: participation.CandidateAccess{AttemptID: f.attemptID}, ParticipationID: model.NewAttemptParticipationID(), SourceSessionID: "00000000-0000-4000-8000-000000000001"}, 1, 32)
 	var fault *apperror.Error
 	require.ErrorAs(t, err, &fault, "control overload reached persistence or lost its code")
 	require.Equal(t, "exam.delivery.control_rate_limited", fault.Code(), "control overload reached persistence or lost its code")
 	require.Empty(t, p.selector.SourceSessionID, "control overload reached persistence or lost its code")
 	require.Equal(t, 0, p.reads, "control overload reached persistence or lost its code")
 	// Preflight work shares recovery capacity and cannot consume renewal capacity.
-	_, err = f.service.PrepareExamSecurityPreflight(ctx, other, PrepareSecurityPreflightCommand{})
+	_, err = f.integrity.PrepareExamSecurityPreflight(ctx, other, integrity.PrepareSecurityPreflightCommand{})
 	require.ErrorAs(t, err, &fault, "preflight preparation bypassed admission")
 	require.Equal(t, "exam.delivery.control_rate_limited", fault.Code(), "preflight preparation bypassed admission")
-	_, err = f.service.ReportExamSecurityPreflight(ctx, other, ReportSecurityPreflightCommand{})
+	_, err = f.integrity.ReportExamSecurityPreflight(ctx, other, integrity.ReportSecurityPreflightCommand{})
 	require.ErrorAs(t, err, &fault, "preflight report bypassed admission")
 	require.Equal(t, "exam.delivery.control_rate_limited", fault.Code(), "preflight report bypassed admission")
 }
@@ -251,15 +254,15 @@ func TestLiveControlRejectsInvalidRenewalsBeforeAdmission(t *testing.T) {
 	// More malformed requests than any burst: none may take a worker, a queue
 	// place, or the caller's allowance.
 	for range 2 * deliveryControlLane.burst {
-		_, err := f.service.RenewExamAttemptParticipation(context.Background(), f.inv, RenewParticipationCommand{
+		_, err := f.participation.RenewExamAttemptParticipation(context.Background(), f.inv, participation.RenewParticipationCommand{
 			AttemptID: f.attemptID, ParticipationID: participationID, ConnectionID: f.connectionID,
 			Generation: 0, Sequence: 1, ContinuityCredential: model.NewCredentialToken(),
 		})
 		var fault *apperror.Error
 		require.ErrorAs(t, err, &fault)
 		require.Equal(t, "exam.attempt.invalid", fault.Code())
-		_, err = f.service.UpdateExamSecurity(context.Background(), f.inv, UpdateExamSecurityCommand{
-			Access: CandidateAccess{AttemptID: f.attemptID}, ParticipationID: participationID, Generation: 0})
+		_, err = f.integrity.UpdateExamSecurity(context.Background(), f.inv, integrity.UpdateExamSecurityCommand{
+			Access: participation.CandidateAccess{AttemptID: f.attemptID}, ParticipationID: participationID, Generation: 0})
 		require.Error(t, err)
 		require.NotEqual(t, "exam.delivery.control_rate_limited", apperror.CodeOf(err, ""))
 	}
@@ -270,7 +273,7 @@ func TestLiveControlRejectsInvalidRenewalsBeforeAdmission(t *testing.T) {
 		CandidateUserID: f.inv.Principal().UserID, ParticipationID: participationID, Generation: 3, AcceptedSequence: 7,
 		DatabaseTime: f.at, LeaseExpiresAt: f.at.Add(model.AttemptParticipationInitialLease),
 	}
-	_, err := f.service.RenewExamAttemptParticipation(context.Background(), f.inv, RenewParticipationCommand{
+	_, err := f.participation.RenewExamAttemptParticipation(context.Background(), f.inv, participation.RenewParticipationCommand{
 		Security: securityControlFixture(), AttemptID: f.attemptID, ParticipationID: participationID,
 		ConnectionID: f.connectionID, Generation: 3, Sequence: 7, ContinuityCredential: model.NewCredentialToken(),
 	})

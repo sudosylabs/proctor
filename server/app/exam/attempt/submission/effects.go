@@ -11,7 +11,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attempteffects"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -24,12 +24,12 @@ func (s *Service) publishAttemptSubmitted(ctx context.Context, result Submission
 		return constructionErr
 	}
 
-	return errors.Join(publishErr, attempteffects.PublishOperationalInvalidations(
+	return errors.Join(publishErr, effects.PublishOperationalInvalidations(
 		ctx, s.publisher,
 		result.ExamID,
 		result.SittingID,
 		result.CandidateUserID,
-	), s.bindings.Unbind(ctx, attempteffects.ConnectionBindingKey, result.ConnectionID.String()))
+	), s.bindings.Unbind(ctx, effects.ConnectionBindingKey, result.ConnectionID.String()))
 }
 
 // publishSubmittedFacts publishes to managers first. constructionErr reports
@@ -103,10 +103,10 @@ func (s *Service) publishAttemptSealedForSittingClose(ctx context.Context, resul
 		publishErr = errors.Join(publishErr, s.publisher.Publish(ctx, connectionEvent))
 	}
 
-	return errors.Join(publishErr, attempteffects.PublishOperationalInvalidations(
+	return errors.Join(publishErr, effects.PublishOperationalInvalidations(
 		ctx, s.publisher,
 		result.ExamID,
 		result.SittingID,
 		result.CandidateUserID,
-	), s.bindings.Unbind(ctx, attempteffects.ConnectionBindingKey, result.ConnectionID.String()))
+	), s.bindings.Unbind(ctx, effects.ConnectionBindingKey, result.ConnectionID.String()))
 }

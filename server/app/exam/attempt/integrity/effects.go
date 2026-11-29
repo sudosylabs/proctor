@@ -11,7 +11,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attempteffects"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
 	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
@@ -37,7 +37,7 @@ func (s *Service) PublishFocusLossEvaluated(ctx context.Context, result FocusLos
 			examnotify.PublishSittingBoardChanged(ctx, s.publisher, result.ExamID, result.SittingID))
 	}
 
-	effects := attempteffects.Outcome{
+	outcome := effects.Outcome{
 		ExamID:          result.ExamID,
 		SittingID:       result.SittingID,
 		AttemptID:       result.AttemptID,
@@ -51,16 +51,16 @@ func (s *Service) PublishFocusLossEvaluated(ctx context.Context, result FocusLos
 				joined = examnotify.PublishSittingBoardChanged(ctx, s.publisher, result.ExamID, result.SittingID)
 			}
 			if result.SuspensionCreated {
-				joined = errors.Join(joined, attempteffects.PublishCandidateActivityChanged(ctx, s.publisher, result.CandidateUserID))
+				joined = errors.Join(joined, effects.PublishCandidateActivityChanged(ctx, s.publisher, result.CandidateUserID))
 			}
 			return joined
 		},
 	}
 	if result.ConnectionClosed {
-		effects.ClosedConnection = &result.Connection
+		outcome.ClosedConnection = &result.Connection
 	}
 	if result.ManagerNotificationRequired {
-		effects.Flagged = &attempteffects.FlagNotice{
+		outcome.Flagged = &effects.FlagNotice{
 			FlagID:           result.Flag.ID,
 			Kind:             model.IntegrityPolicyFocusLoss,
 			Outcome:          result.PolicyOutcome,
@@ -69,7 +69,7 @@ func (s *Service) PublishFocusLossEvaluated(ctx context.Context, result FocusLos
 		}
 	}
 	if result.SuspensionCreated {
-		effects.Suspension = &attempteffects.SuspensionNotice{
+		outcome.Suspension = &effects.SuspensionNotice{
 			ConnectionID:    result.Connection.ID,
 			FlagID:          result.Flag.ID,
 			Suspension:      result.Suspension,
@@ -77,5 +77,5 @@ func (s *Service) PublishFocusLossEvaluated(ctx context.Context, result FocusLos
 		}
 	}
 
-	return s.effects.Publish(ctx, effects)
+	return s.effects.Publish(ctx, outcome)
 }

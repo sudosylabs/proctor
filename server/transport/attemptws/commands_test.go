@@ -30,7 +30,7 @@ import (
 func TestConnectionRuntimeConnectsExamAttemptAndOwnsCandidateSubscription(t *testing.T) {
 	t.Parallel()
 	f := newAttemptFixture(t)
-	runtime := newTestClient(t, f.service)
+	runtime := newTestClient(t, f)
 	sittingID := f.sitting.ID
 	credential := model.NewCredentialToken()
 	connectRequest := validExamAttemptConnectRequest(t, sittingID, "admit-once", credential)
@@ -103,7 +103,7 @@ func TestConnectionRuntimeConnectsExamAttemptAndOwnsCandidateSubscription(t *tes
 func TestConnectionRuntimeRejectsNonStrictExamAttemptConnectPayload(t *testing.T) {
 	t.Parallel()
 	f := newAttemptFixture(t)
-	runtime := newTestClient(t, f.service)
+	runtime := newTestClient(t, f)
 	runtime.handleRequest(context.Background(), &websocket.Request{Sequence: 31, Action: "exam_attempt.connect",
 		Data: json.RawMessage(`{"exam_sitting_id":"bad","idempotency_key":"one","idempotency_key":"two","continuity_credential":"secret"}`)})
 	response := nextInboundResponse(t, runtime)
@@ -119,7 +119,7 @@ func TestConnectionRuntimeRenewsBoundParticipationWithoutTreatingPingAsRenewal(t
 	f.store.generation = 4
 	databaseNow := f.at.Add(5 * time.Second)
 	f.store.databaseTime = databaseNow
-	runtime := newTestClient(t, f.service)
+	runtime := newTestClient(t, f)
 	credential := model.NewCredentialToken()
 	runtime.handleRequest(context.Background(), requestWithData(t, 40, examAttemptConnectAction,
 		validExamAttemptConnectRequest(t, f.sitting.ID, "connect", credential)))
@@ -166,7 +166,7 @@ func TestConnectionRuntimeBrowserActivityUsesAttemptBindingAndClosedWireContract
 	f.store.browserSeen = 4
 	sourceID := model.BrowserSourceSessionID("018f47a0-6e53-4cc4-9d0b-97c9b6d98011")
 	credential := model.NewCredentialToken()
-	runtime := newTestClient(t, f.service)
+	runtime := newTestClient(t, f)
 	binding := f.admit(runtime, 2)
 
 	start := examAttemptBrowserStartRequest{Generation: 2, PolicyRevisionID: model.NewExamRevisionID().String(), PolicyDigest: "sha256:" + strings.Repeat("a", 64), Transition: model.BrowserStartTransition{Kind: "initial"},
@@ -326,7 +326,7 @@ func TestDecodeBrowserActivityAppendAcceptsSafeBlockedLocations(t *testing.T) {
 func TestConnectionRuntimeRenewalUsesStrictPayloadAndSafeConnectionLossMessage(t *testing.T) {
 	t.Parallel()
 	f := newAttemptFixture(t)
-	runtime := newTestClient(t, f.service)
+	runtime := newTestClient(t, f)
 	runtime.handleRequest(context.Background(), &websocket.Request{Sequence: 50, Action: examAttemptRenewAction,
 		Data: json.RawMessage(`{"generation":1,"sequence":1,"sequence":2,"continuity_credential":"bad"}`)})
 	response := nextInboundResponse(t, runtime)
@@ -359,7 +359,7 @@ func TestConnectionRuntimeSubmitsBoundFocusLossAndClearsPolicySuspendedBinding(t
 	f.store.generation = 4
 	receivedAt := f.at.Add(2 * time.Second)
 	f.store.databaseTime = receivedAt
-	runtime := newTestClient(t, f.service)
+	runtime := newTestClient(t, f)
 	credential := model.NewCredentialToken()
 	runtime.handleRequest(context.Background(), requestWithData(t, 60, examAttemptConnectAction,
 		validExamAttemptConnectRequest(t, f.sitting.ID, "connect", credential)))
@@ -449,7 +449,7 @@ func TestDeliveryErrorHasBoundedPrivateRecoveryAndRetryDelay(t *testing.T) {
 	for _, name := range []string{"valid", "invalid", "unrelated"} {
 		t.Run(name, func(t *testing.T) {
 			at := time.Date(2026, 9, 8, 0, 0, 0, 0, time.UTC)
-			runtime := newTestClient(t, newAttemptFixture(t).service)
+			runtime := newTestClient(t, newAttemptFixture(t))
 			state := &model.DeliveryRecovery{Family: "browser", Budget: model.DeliveryBudgetSnapshot{ParticipationID: model.NewAttemptParticipationID(), Generation: 1, ServerTime: at, Native: model.DeliveryFamilyBudget{Participation: model.NewDeliveryQuotaUsage(true, false), Attempt: model.NewDeliveryQuotaUsage(true, true), PendingByteLimit: model.DeliveryPendingByteLimit}, Browser: model.DeliveryFamilyBudget{Participation: model.NewDeliveryQuotaUsage(false, false), Attempt: model.NewDeliveryQuotaUsage(false, true), PendingByteLimit: model.DeliveryPendingByteLimit}}}
 			code := apperror.Code("exam.delivery.pending_capacity")
 			if name == "invalid" {
@@ -490,7 +490,7 @@ func TestConnectionRuntimeAppendBackpressurePreservesRenewalAndCancelsWorker(t *
 		f := newAttemptFixture(t)
 		gate := newAppendGate()
 		f.store.appendGate = gate
-		runtime := newTestClient(t, f.service)
+		runtime := newTestClient(t, f)
 		binding := f.admit(runtime, 1)
 		credential, revision := model.NewCredentialToken(), model.NewExamRevisionID().String()
 		event, err := json.Marshal(examAttemptBrowserEventRequest{Sequence: 1, Kind: string(model.BrowserActivityOpened), PolicyRevisionID: revision, ClientOccurredAt: f.at.Format(time.RFC3339Nano)})
@@ -535,7 +535,7 @@ func TestConnectionRuntimeAppendBackpressurePreservesRenewalAndCancelsWorker(t *
 
 func TestControlRateRefusalHasRetryAdviceWithoutClosingBinding(t *testing.T) {
 	f := newAttemptFixture(t)
-	runtime := newTestClient(t, f.service)
+	runtime := newTestClient(t, f)
 	binding := f.admit(runtime, 1)
 	reply := errorReply(runtime.conn, "exam.delivery.control_rate_limited", websocketErrorAttemptRenewalFailed)
 	require.Equal(t, 1, reply.Error.RetryAfterSeconds, "control refusal lost retry advice")

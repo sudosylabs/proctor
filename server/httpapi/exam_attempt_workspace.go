@@ -17,7 +17,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
@@ -314,15 +314,15 @@ func candidateWorkspaceJournalEntry(entry model.AttemptWorkspaceJournalEntry) ca
 	}
 }
 
-func candidateWorkspaceMutationAccess(access attempt.CandidateAccess,
+func candidateWorkspaceMutationAccess(access participation.CandidateAccess,
 	wire candidateWorkspaceMutationAccessRequest,
-) (attempt.WorkspaceMutationAccess, error) {
+) (workspace.MutationAccess, error) {
 	participationID, err := model.ParseAttemptParticipationID(wire.ParticipationID)
 	if err != nil || wire.Generation < 1 {
-		return attempt.WorkspaceMutationAccess{}, route.InvalidRequest(errors.New("valid participation_id and generation are required"))
+		return workspace.MutationAccess{}, route.InvalidRequest(errors.New("valid participation_id and generation are required"))
 	}
 
-	return attempt.WorkspaceMutationAccess{
+	return workspace.MutationAccess{
 		CandidateAccess: access,
 		ParticipationID: participationID,
 		Generation:      wire.Generation,
@@ -372,7 +372,8 @@ func (h examAttemptHandlers) openWorkspaceFile(request route.Request) (route.Pro
 		return route.ProtocolResult{}, err
 	}
 
-	return candidateAttemptContentResult(request, attempt.OpenedContent(opened), `"`+opened.ContentVersion.String()+`"`, untrustedWorkspaceContentHeaders)
+	return candidateAttemptContentResult(request, opened.Body, opened.SizeBytes, opened.MediaType,
+		`"`+opened.ContentVersion.String()+`"`, untrustedWorkspaceContentHeaders)
 }
 
 // untrustedWorkspaceContentHeaders keeps workspace bytes, whose media type an

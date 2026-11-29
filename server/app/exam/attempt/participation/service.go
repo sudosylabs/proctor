@@ -44,48 +44,52 @@ type DesktopBuildResolver interface {
 
 // Dependencies supplies participation stores, admission helpers and effects.
 type Dependencies struct {
-	Attempts         store.ExamAttemptStore
-	Sittings         store.ExamSittingStore
-	SittingAccess    *sitting.Service
-	Auditor          *access.Auditor
-	Publisher        examnotify.Publisher
-	Security         access.SessionInvalidator
-	Bindings         realtime.BindingInvalidator
-	DesktopBuilds    DesktopBuildResolver
-	EnvironmentWaker EnvironmentWaker
-	EvidenceHints    *realtime.ThrottledPublisher
-	Now              func() time.Time
-	Operational      operational.Recorder
-	EnterLiveControl func(context.Context, invocation.Invocation) (func(), error)
-	NewAttempt       func() model.ExamAttemptID
-	NewWorkspace     func() model.ExamAttemptWorkspaceID
-	NewParticipation func() model.AttemptParticipationID
-	NewConnection    func() model.AttemptConnectionID
-	NewEvidence      func() model.IntegrityEvidenceID
-	NewFlag          func() model.IntegrityFlagID
-	NewSuspension    func() model.AttemptSuspensionID
+	Attempts              store.ExamAttemptStore
+	Sittings              store.ExamSittingStore
+	SittingAccess         *sitting.Service
+	Auditor               *access.Auditor
+	Publisher             examnotify.Publisher
+	Security              access.SessionInvalidator
+	Bindings              realtime.BindingInvalidator
+	DesktopBuilds         DesktopBuildResolver
+	EnvironmentWaker      EnvironmentWaker
+	Environments          store.AttemptEnvironmentStore
+	CandidatePresentation func(context.Context, invocation.Invocation, CandidateAccess) (CorrectionPresentation, error)
+	EvidenceHints         *realtime.ThrottledPublisher
+	Now                   func() time.Time
+	Operational           operational.Recorder
+	EnterLiveControl      func(context.Context, invocation.Invocation) (func(), error)
+	NewAttempt            func() model.ExamAttemptID
+	NewWorkspace          func() model.ExamAttemptWorkspaceID
+	NewParticipation      func() model.AttemptParticipationID
+	NewConnection         func() model.AttemptConnectionID
+	NewEvidence           func() model.IntegrityEvidenceID
+	NewFlag               func() model.IntegrityFlagID
+	NewSuspension         func() model.AttemptSuspensionID
 }
 
 // Service owns admission, renewal, expiry and manager transitions.
 type Service struct {
-	attempts           store.ExamAttemptStore
-	sittings           store.ExamSittingStore
-	sittingAccess      *sitting.Service
-	auditor            access.MutationAuditAdapter
-	systemAuditor      access.SystemAuditAdapter
-	publisher          examnotify.Publisher
-	effects            Effects
-	desktopBuilds      DesktopBuildResolver
-	now                func() time.Time
-	operational        operational.Recorder
-	enterLiveControl   func(context.Context, invocation.Invocation) (func(), error)
-	newAttemptID       func() model.ExamAttemptID
-	newWorkspaceID     func() model.ExamAttemptWorkspaceID
-	newParticipationID func() model.AttemptParticipationID
-	newConnectionID    func() model.AttemptConnectionID
-	newEvidenceID      func() model.IntegrityEvidenceID
-	newFlagID          func() model.IntegrityFlagID
-	newSuspensionID    func() model.AttemptSuspensionID
+	attempts              store.ExamAttemptStore
+	sittings              store.ExamSittingStore
+	sittingAccess         *sitting.Service
+	auditor               access.MutationAuditAdapter
+	systemAuditor         access.SystemAuditAdapter
+	publisher             examnotify.Publisher
+	effects               Effects
+	environmentStore      store.AttemptEnvironmentStore
+	candidatePresentation func(context.Context, invocation.Invocation, CandidateAccess) (CorrectionPresentation, error)
+	desktopBuilds         DesktopBuildResolver
+	now                   func() time.Time
+	operational           operational.Recorder
+	enterLiveControl      func(context.Context, invocation.Invocation) (func(), error)
+	newAttemptID          func() model.ExamAttemptID
+	newWorkspaceID        func() model.ExamAttemptWorkspaceID
+	newParticipationID    func() model.AttemptParticipationID
+	newConnectionID       func() model.AttemptConnectionID
+	newEvidenceID         func() model.IntegrityEvidenceID
+	newFlagID             func() model.IntegrityFlagID
+	newSuspensionID       func() model.AttemptSuspensionID
 }
 
 // New checks the dependencies before the service receives commands.
@@ -100,6 +104,7 @@ func New(deps Dependencies) (*Service, error) {
 	return &Service{
 		attempts: deps.Attempts, sittings: deps.Sittings, sittingAccess: deps.SittingAccess,
 		auditor: deps.Auditor.MutationAudit(), systemAuditor: deps.Auditor.SystemAudit(), publisher: deps.Publisher,
+		environmentStore: deps.Environments, candidatePresentation: deps.CandidatePresentation,
 		effects:       NewEffects(deps.Publisher, deps.Security, deps.Bindings, deps.EnvironmentWaker, deps.EvidenceHints),
 		desktopBuilds: deps.DesktopBuilds, now: deps.Now, operational: deps.Operational, enterLiveControl: deps.EnterLiveControl,
 		newAttemptID: deps.NewAttempt, newWorkspaceID: deps.NewWorkspace, newParticipationID: deps.NewParticipation,

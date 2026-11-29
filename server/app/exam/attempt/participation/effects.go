@@ -12,7 +12,7 @@ import (
 	"errors"
 
 	"github.com/sudosylabs/proctor/server/app/access"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attempteffects"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
 	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
@@ -24,7 +24,7 @@ type Effects struct {
 	security     access.SessionInvalidator
 	bindings     realtime.BindingInvalidator
 	environments EnvironmentWaker
-	integrity    attempteffects.Integrity
+	integrity    effects.Integrity
 }
 
 // NewEffects supplies the same evidence throttle that integrity uses.
@@ -32,11 +32,11 @@ func NewEffects(publisher examnotify.Publisher, security access.SessionInvalidat
 	bindings realtime.BindingInvalidator, environments EnvironmentWaker, hints *realtime.ThrottledPublisher,
 ) Effects {
 	return Effects{publisher: publisher, security: security, bindings: bindings, environments: environments,
-		integrity: attempteffects.Integrity{Publisher: publisher, Bindings: bindings, Hints: hints}}
+		integrity: effects.Integrity{Publisher: publisher, Bindings: bindings, Hints: hints}}
 }
 
 func (s Effects) operationalInvalidations(ctx context.Context, examID model.ExamID, sittingID model.ExamSittingID, candidateID model.UserID) error {
-	return attempteffects.PublishOperationalInvalidations(ctx, s.publisher, examID, sittingID, candidateID)
+	return effects.PublishOperationalInvalidations(ctx, s.publisher, examID, sittingID, candidateID)
 }
 
 // ConnectionOpened closes the sessions and drops the cached access
@@ -94,14 +94,14 @@ func (s Effects) ConnectionClosed(ctx context.Context, result ConnectionClosedRe
 // client still receives its suspension. Nothing is published unless every
 // event can be built.
 func (s Effects) ParticipationExpired(ctx context.Context, result ParticipationExpiry) error {
-	effects := attempteffects.Outcome{
+	outcome := effects.Outcome{
 		ExamID:          result.ExamID,
 		SittingID:       result.SittingID,
 		AttemptID:       result.Attempt.ID,
 		CandidateUserID: result.CandidateUserID,
 		At:              result.DatabaseTime,
 		EvidenceChanged: true,
-		Suspension: &attempteffects.SuspensionNotice{
+		Suspension: &effects.SuspensionNotice{
 			ConnectionID:    result.Connection.ID,
 			FlagID:          result.Flag.ID,
 			Suspension:      result.Suspension,
@@ -112,10 +112,10 @@ func (s Effects) ParticipationExpired(ctx context.Context, result ParticipationE
 		},
 	}
 	if result.ConnectionClosed {
-		effects.ClosedConnection = &result.Connection
+		outcome.ClosedConnection = &result.Connection
 	}
 
-	return s.integrity.Publish(ctx, effects)
+	return s.integrity.Publish(ctx, outcome)
 }
 
 // AttemptReallowed notifies the manager and candidate before invalidating their views.

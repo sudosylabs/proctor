@@ -15,6 +15,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/realtime"
@@ -27,15 +28,16 @@ import (
 // when the installation runs no execution environments; the assistant then
 // offers no terminal or command tool.
 type Dependencies struct {
-	Cluster     cluster.Transport
-	Transcripts store.AssistantTranscriptStore
-	Attempts    *attempt.Service
-	Workspace   *workspace.Service
-	Terminals   *environment.Terminals
-	Gateway     ModelGateway
-	Auditor     *access.Auditor
-	Publisher   realtime.Publisher
-	Now         func() time.Time
+	Cluster       cluster.Transport
+	Transcripts   store.AssistantTranscriptStore
+	Attempts      *attempt.Service
+	Participation *participation.Service
+	Workspace     *workspace.Service
+	Terminals     *environment.Terminals
+	Gateway       ModelGateway
+	Auditor       *access.Auditor
+	Publisher     realtime.Publisher
+	Now           func() time.Time
 
 	NewConversationID func() model.AssistantConversationID
 	NewTurnID         func() model.AssistantTurnID
@@ -89,16 +91,17 @@ func (l Limits) withDefaults() Limits {
 // from any node or the end of the candidate's participation takes the fence
 // away, and the turn stops at its next renewal or store call.
 type Service struct {
-	cluster     cluster.Transport
-	transcripts store.AssistantTranscriptStore
-	attempts    *attempt.Service
-	workspaces  *workspace.Service
-	terminals   *environment.Terminals
-	gateway     ModelGateway
-	auditor     access.MutationAuditAdapter
-	publisher   realtime.Publisher
-	now         func() time.Time
-	limits      Limits
+	cluster       cluster.Transport
+	transcripts   store.AssistantTranscriptStore
+	attempts      *attempt.Service
+	participation *participation.Service
+	workspaces    *workspace.Service
+	terminals     *environment.Terminals
+	gateway       ModelGateway
+	auditor       access.MutationAuditAdapter
+	publisher     realtime.Publisher
+	now           func() time.Time
+	limits        Limits
 
 	newConversationID func() model.AssistantConversationID
 	newTurnID         func() model.AssistantTurnID
@@ -115,13 +118,15 @@ type Service struct {
 
 // New fails when a required collaborator is missing.
 func New(deps Dependencies) (*Service, error) {
-	if deps.Transcripts == nil || deps.Attempts == nil || deps.Workspace == nil || deps.Gateway == nil || deps.Auditor == nil || deps.Publisher == nil ||
+	if deps.Transcripts == nil || deps.Attempts == nil || deps.Participation == nil ||
+		deps.Workspace == nil || deps.Gateway == nil || deps.Auditor == nil || deps.Publisher == nil ||
 		deps.Now == nil || deps.NewConversationID == nil || deps.NewTurnID == nil || deps.NewCallID == nil || deps.NewOwnerToken == nil {
 		return nil, errors.New("assistant dependencies are required")
 	}
 	base, shutdown := context.WithCancel(context.Background())
 	service := &Service{
-		cluster: deps.Cluster, transcripts: deps.Transcripts, attempts: deps.Attempts, workspaces: deps.Workspace, terminals: deps.Terminals, gateway: deps.Gateway,
+		cluster: deps.Cluster, transcripts: deps.Transcripts, attempts: deps.Attempts, participation: deps.Participation,
+		workspaces: deps.Workspace, terminals: deps.Terminals, gateway: deps.Gateway,
 		auditor: deps.Auditor.MutationAudit(), publisher: deps.Publisher, now: deps.Now, limits: deps.Limits.withDefaults(),
 		newConversationID: deps.NewConversationID, newTurnID: deps.NewTurnID, newCallID: deps.NewCallID,
 		newOwnerToken: deps.NewOwnerToken, base: base, shutdown: shutdown, runs: map[model.ExamAttemptID]*turnRun{},

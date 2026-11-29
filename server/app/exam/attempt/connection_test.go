@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -27,7 +28,7 @@ func TestConnectDelegatesAtomicAdmissionAndPassesOnlyCredentialHash(t *testing.T
 	f := newFixture(t)
 	credential := model.NewCredentialToken()
 	command := validConnectCommand(f, credential, "test-key")
-	result, err := f.service.ConnectExamAttempt(context.Background(), f.inv, command)
+	result, err := f.participation.ConnectExamAttempt(context.Background(), f.inv, command)
 	require.NoError(t, err)
 	require.Equal(t, f.revision.ID, result.Attempt.AdmissionRevisionID)
 	require.Equal(t, f.sitting.ClassID, result.ClassID)
@@ -82,7 +83,7 @@ func TestConnectRejectsMalformedCredentialAndPATBeforeReads(t *testing.T) {
 	} {
 		f := newFixture(t)
 		mutate(f)
-		_, err := f.service.ConnectExamAttempt(context.Background(), f.inv, ConnectCommand{
+		_, err := f.participation.ConnectExamAttempt(context.Background(), f.inv, participation.ConnectCommand{
 			SittingID: f.sitting.ID, ContinuityCredential: "not-canonical", IdempotencyKey: "test-key",
 		})
 		require.Error(t, err)
@@ -97,7 +98,7 @@ func TestConnectReplayAfterCorrectionAndPauseSuppressesTransientOpenEvent(t *tes
 	f.persistence.connectionOpened = false
 	f.sitting.State = model.ExamSittingPaused
 	f.sitting.ExamRevisionID = model.NewExamRevisionID()
-	result, err := f.service.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, model.NewCredentialToken(), "test-key"))
+	result, err := f.participation.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, model.NewCredentialToken(), "test-key"))
 	require.NoError(t, err, "result=%#v error=%v effects=%#v", result, err, f.publisher.Calls())
 	require.True(t, result.Replayed, "result=%#v error=%v effects=%#v", result, err, f.publisher.Calls())
 	require.Empty(t, f.publisher.Calls(), "result=%#v error=%v effects=%#v", result, err, f.publisher.Calls())
@@ -109,7 +110,7 @@ func TestReconnectThatOpensANewConnectionPublishesOneOpenEffect(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.persistence.firstAdmission = false
-	result, err := f.service.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, model.NewCredentialToken(), "test-key"))
+	result, err := f.participation.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, model.NewCredentialToken(), "test-key"))
 	require.NoError(t, err, "result=%#v error=%v effects=%#v", result, err, f.publisher.Calls())
 	require.False(t, result.FirstAdmission, "result=%#v error=%v effects=%#v", result, err, f.publisher.Calls())
 	require.True(t, result.ConnectionOpened, "result=%#v error=%v effects=%#v", result, err, f.publisher.Calls())
@@ -122,7 +123,7 @@ func TestDifferentKeyConvergenceOnExistingOpenConnectionPublishesNoEffect(t *tes
 	f := newFixture(t)
 	f.persistence.firstAdmission = false
 	f.persistence.connectionOpened = false
-	result, err := f.service.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, model.NewCredentialToken(), "test-key"))
+	result, err := f.participation.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, model.NewCredentialToken(), "test-key"))
 	require.NoError(t, err, "result=%#v error=%v effects=%#v", result, err, f.publisher.Calls())
 	require.False(t, result.FirstAdmission, "result=%#v error=%v effects=%#v", result, err, f.publisher.Calls())
 	require.False(t, result.ConnectionOpened, "result=%#v error=%v effects=%#v", result, err, f.publisher.Calls())
@@ -135,7 +136,7 @@ func TestConnectReplayOfClosedConnectionRequiresNewKey(t *testing.T) {
 	f := newFixture(t)
 	f.persistence.replayed = true
 	f.persistence.connectClosed = true
-	_, err := f.service.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, model.NewCredentialToken(), "test-key"))
+	_, err := f.participation.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, model.NewCredentialToken(), "test-key"))
 	var fault *apperror.Error
 	require.ErrorAs(t, err, &fault, "error=%v effects=%#v", err, f.publisher.Calls())
 	require.Equal(t, "exam.attempt.connection_closed", fault.Code(), "error=%v effects=%#v", err, f.publisher.Calls())
@@ -147,7 +148,7 @@ func TestConnectReplayOfEndedParticipationRequiresNewKey(t *testing.T) {
 	f := newFixture(t)
 	f.persistence.replayed = true
 	f.persistence.participationEnded = true
-	_, err := f.service.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, model.NewCredentialToken(), "test-key"))
+	_, err := f.participation.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, model.NewCredentialToken(), "test-key"))
 	var fault *apperror.Error
 	require.ErrorAs(t, err, &fault, "error=%v effects=%#v", err, f.publisher.Calls())
 	require.Equal(t, "exam.attempt.connection_closed", fault.Code(), "error=%v effects=%#v", err, f.publisher.Calls())
@@ -165,7 +166,7 @@ func TestConnectRejectsAConnectionOutcomeBoundToAnotherSession(t *testing.T) {
 	f := newFixture(t)
 	foreign := model.NewSessionID()
 	f.persistence.connectionSession = foreign
-	result, err := f.service.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, model.NewCredentialToken(), "test-key"))
+	result, err := f.participation.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, model.NewCredentialToken(), "test-key"))
 	require.NoError(t, err)
 	require.Equal(t, foreign, result.Connection.SessionID)
 }
@@ -174,7 +175,7 @@ func TestConnectFailureCompletesAuditAndPublishesNoEffect(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.persistence.connectErr = store.NewErrConflict("exam_sitting", "exam_sitting_state", nil)
-	_, err := f.service.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, model.NewCredentialToken(), "test-key"))
+	_, err := f.participation.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, model.NewCredentialToken(), "test-key"))
 	var fault *apperror.Error
 	require.ErrorAs(t, err, &fault, "error=%v audit=%q effects=%#v order=%v", err, f.audit().failedCode, f.publisher.Calls(), f.order)
 	require.Equal(t, "exam.attempt.sitting_not_open", fault.Code(), "error=%v audit=%q effects=%#v order=%v", err, f.audit().failedCode, f.publisher.Calls(), f.order)
@@ -189,7 +190,7 @@ func TestExpiredReplayReturnsCandidateSafeConnectionLoss(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.persistence.connectErr = store.NewErrConflict("attempt_participation", "attempt_participation_expired", nil)
-	_, err := f.service.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, model.NewCredentialToken(), "test-key"))
+	_, err := f.participation.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, model.NewCredentialToken(), "test-key"))
 	var fault *apperror.Error
 	require.ErrorAs(t, err, &fault, "error=%v effects=%#v", err, f.publisher.Calls())
 	require.Equal(t, "exam.attempt.connection_lost", fault.Code(), "error=%v effects=%#v", err, f.publisher.Calls())
@@ -200,11 +201,11 @@ func TestTrustedCloseCommitsBeforeManagerEffectAndSuppressesNoop(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	credential := model.NewCredentialToken()
-	connected, err := f.service.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, credential, "test-key"))
+	connected, err := f.participation.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, credential, "test-key"))
 	require.NoError(t, err)
 	f.order = nil
 	f.persistence.closeChanged = true
-	closed, err := f.service.CloseExamAttemptConnection(context.Background(), f.inv, CloseConnectionCommand{
+	closed, err := f.participation.CloseExamAttemptConnection(context.Background(), f.inv, participation.CloseConnectionCommand{
 		AttemptID: connected.Attempt.ID, SittingID: f.sitting.ID, ClassID: f.sitting.ClassID,
 		ConnectionID: connected.Connection.ID, Reason: model.AttemptConnectionCloseTransport,
 	})
@@ -215,7 +216,7 @@ func TestTrustedCloseCommitsBeforeManagerEffectAndSuppressesNoop(t *testing.T) {
 	require.Equal(t, []string{"audit-begin:exam.sitting.participate", "close", "effects"}, f.order)
 	f.order = nil
 	f.persistence.closeChanged = false
-	_, err = f.service.CloseExamAttemptConnection(context.Background(), f.inv, CloseConnectionCommand{
+	_, err = f.participation.CloseExamAttemptConnection(context.Background(), f.inv, participation.CloseConnectionCommand{
 		AttemptID: connected.Attempt.ID, SittingID: f.sitting.ID, ClassID: f.sitting.ClassID,
 		ConnectionID: connected.Connection.ID, Reason: model.AttemptConnectionCloseTransport,
 	})
@@ -232,11 +233,11 @@ func TestTrustedCloseStillFencesCandidateAndSessionOwnership(t *testing.T) {
 		func(principal *model.Principal) { principal.SessionID = model.NewSessionID() },
 	} {
 		f := newFixture(t)
-		connected, err := f.service.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, model.NewCredentialToken(), "test-key"))
+		connected, err := f.participation.ConnectExamAttempt(context.Background(), f.inv, validConnectCommand(f, model.NewCredentialToken(), "test-key"))
 		require.NoError(t, err)
 		principal := f.inv.Principal()
 		mutate(&principal)
-		_, err = f.service.CloseExamAttemptConnection(context.Background(), invocation.New(principal, f.inv.RequestMetadata()), CloseConnectionCommand{
+		_, err = f.participation.CloseExamAttemptConnection(context.Background(), invocation.New(principal, f.inv.RequestMetadata()), participation.CloseConnectionCommand{
 			AttemptID: connected.Attempt.ID, SittingID: f.sitting.ID, ClassID: f.sitting.ClassID,
 			ConnectionID: connected.Connection.ID, Reason: model.AttemptConnectionCloseTransport,
 		})
@@ -250,7 +251,7 @@ func TestTrustedCloseStillFencesCandidateAndSessionOwnership(t *testing.T) {
 func TestTrustedCloseRejectsUnknownReasonBeforeAudit(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	_, err := f.service.CloseExamAttemptConnection(context.Background(), f.inv, CloseConnectionCommand{
+	_, err := f.participation.CloseExamAttemptConnection(context.Background(), f.inv, participation.CloseConnectionCommand{
 		AttemptID: model.NewExamAttemptID(), SittingID: f.sitting.ID, ClassID: f.sitting.ClassID,
 		ConnectionID: model.NewAttemptConnectionID(), Reason: "unknown",
 	})

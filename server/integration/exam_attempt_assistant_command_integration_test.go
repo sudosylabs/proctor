@@ -20,7 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -89,7 +89,7 @@ func (m *commandIntegrationModel) Stream(ctx context.Context, request assistant.
 	}}, nil
 }
 
-func checkAssistantCommandFlow(t *testing.T, service *assistant.Service, inv invocation.Invocation, access attempt.CandidateAccess,
+func checkAssistantCommandFlow(t *testing.T, service *assistant.Service, inv invocation.Invocation, access participation.CandidateAccess,
 	gateway *commandIntegrationModel, journal func() *workspace.JournalPage) {
 	t.Helper()
 	ctx := t.Context()
@@ -107,7 +107,7 @@ func checkAssistantCommandFlow(t *testing.T, service *assistant.Service, inv inv
 	}
 }
 
-func checkAssistantCommandDecision(t *testing.T, service *assistant.Service, inv invocation.Invocation, access attempt.CandidateAccess,
+func checkAssistantCommandDecision(t *testing.T, service *assistant.Service, inv invocation.Invocation, access participation.CandidateAccess,
 	gateway *commandIntegrationModel, transcript func() []model.AssistantRecord, journal func() *workspace.JournalPage, decision string) {
 	t.Helper()
 	ctx := t.Context()

@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sudosylabs/proctor/server/app/access/accesstest"
-
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/access/accesstest"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -53,9 +53,9 @@ func TestSuspendByManagerAuthorizesFirstAndKeepsPrivateReasonOutOfAuditAndEffect
 	f.persistence.attempt, _ = managerAttemptFixture(t, f, model.ExamAttemptActive, 3, "")
 	f.persistence.manualSuspensionResult = manualSuspensionResultFixture(t, f, managerID, 3, false)
 	reason := "candidate left the examination room"
-	command := ManualSuspensionCommand{ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID,
+	command := participation.ManualSuspensionCommand{ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID,
 		ExpectedAttemptRevision: 3, PrivateReason: reason, IdempotencyKey: "kick-key"}
-	result, err := f.service.SuspendExamAttempt(context.Background(), f.inv, command)
+	result, err := f.participation.SuspendExamAttempt(context.Background(), f.inv, command)
 	require.NoError(t, err)
 	input := f.persistence.manualSuspension
 	require.NotNil(t, input, "result=%#v input=%#v order=%v", result, input, f.order)
@@ -91,7 +91,7 @@ func TestSuspendByManagerReplaySuppressesEffectAndPropagatesOverride(t *testing.
 	useManagerOverride(f)
 	f.persistence.attempt, _ = managerAttemptFixture(t, f, model.ExamAttemptActive, 3, "")
 	f.persistence.manualSuspensionResult = manualSuspensionResultFixture(t, f, managerID, 3, true)
-	result, err := f.service.SuspendExamAttempt(context.Background(), f.inv, ManualSuspensionCommand{ExamID: f.sitting.ExamID,
+	result, err := f.participation.SuspendExamAttempt(context.Background(), f.inv, participation.ManualSuspensionCommand{ExamID: f.sitting.ExamID,
 		SittingID: f.sitting.ID, AttemptID: f.attemptID, ExpectedAttemptRevision: 3, PrivateReason: "override kick",
 		IdempotencyKey: "kick-key"})
 	require.NoError(t, err, "result=%#v err=%v effects=%d input=%#v", result, err, len(f.publisher.Calls()), f.persistence.manualSuspension)
@@ -107,7 +107,7 @@ func TestSuspendByManagerConcealsSelfAndValidatesBeforeAuthorization(t *testing.
 	// The Exam's Manager is also the Attempt's candidate.
 	f.userID = useManagerCall(f)
 	f.persistence.attempt, _ = managerAttemptFixture(t, f, model.ExamAttemptActive, 3, "")
-	_, err := f.service.SuspendExamAttempt(context.Background(), f.inv, ManualSuspensionCommand{ExamID: f.sitting.ExamID,
+	_, err := f.participation.SuspendExamAttempt(context.Background(), f.inv, participation.ManualSuspensionCommand{ExamID: f.sitting.ExamID,
 		SittingID: f.sitting.ID, AttemptID: f.attemptID, ExpectedAttemptRevision: 3, PrivateReason: "self", IdempotencyKey: "kick-key"})
 	require.True(t, apperror.Is(err, "resource.not_found"), "self kick error=%v audit=%#v", err, f.audit())
 	require.True(t, chainHasCode(err, "exam.attempt.not_found"), "self kick error=%v audit=%#v", err, f.audit())
@@ -117,7 +117,7 @@ func TestSuspendByManagerConcealsSelfAndValidatesBeforeAuthorization(t *testing.
 	for _, reason := range []string{"", " padded ", "\xff", strings.Repeat("é", model.AttemptSuspensionPrivateReasonMaximumRunes+1)} {
 		f := newFixture(t)
 		useManagerCall(f)
-		_, err := f.service.SuspendExamAttempt(context.Background(), f.inv, ManualSuspensionCommand{ExamID: f.sitting.ExamID,
+		_, err := f.participation.SuspendExamAttempt(context.Background(), f.inv, participation.ManualSuspensionCommand{ExamID: f.sitting.ExamID,
 			SittingID: f.sitting.ID, AttemptID: f.attemptID, ExpectedAttemptRevision: 3, PrivateReason: reason, IdempotencyKey: "kick-key"})
 		require.Error(t, err, "reason=%q error=%v order", reason, err)
 		require.Empty(t, f.order, "reason=%q error=%v order", reason, err)
@@ -135,7 +135,7 @@ func TestSuspendByManagerRejectsInconsistentStoreOutcome(t *testing.T) {
 	stored := manualSuspensionResultFixture(t, f, managerID, 3, false)
 	stored.Attempt.Revision = 3
 	f.persistence.manualSuspensionResult = stored
-	_, err := f.service.SuspendExamAttempt(context.Background(), f.inv, ManualSuspensionCommand{ExamID: f.sitting.ExamID,
+	_, err := f.participation.SuspendExamAttempt(context.Background(), f.inv, participation.ManualSuspensionCommand{ExamID: f.sitting.ExamID,
 		SittingID: f.sitting.ID, AttemptID: f.attemptID, ExpectedAttemptRevision: 3, PrivateReason: "kick", IdempotencyKey: "kick-key"})
 	var fault *apperror.Error
 	require.ErrorAs(t, err, &fault)
@@ -157,7 +157,7 @@ func TestReallowAcceptsClosedManualSuspension(t *testing.T) {
 	stored.Suspension.Source, stored.Suspension.FlagID = model.AttemptSuspensionSourceManual, ""
 	stored.Suspension.SuspendedByUserID = active.SuspendedByUserID
 	f.persistence.reallowResult = stored
-	result, err := f.service.ReallowExamAttempt(context.Background(), f.inv, ReallowCommand{ExamID: f.sitting.ExamID, SittingID: f.sitting.ID,
+	result, err := f.participation.ReallowExamAttempt(context.Background(), f.inv, participation.ReallowCommand{ExamID: f.sitting.ExamID, SittingID: f.sitting.ID,
 		AttemptID: f.attemptID, SuspensionID: suspensionID, ExpectedAttemptRevision: 2, PrivateReason: "candidate returned",
 		IdempotencyKey: "reallow-key"})
 	require.NoError(t, err, "Reallow(manual) = %#v", result)
@@ -178,7 +178,7 @@ func TestSuspendByManagerRecordsLapsedLeaseAsConnectionLossInsteadOfKick(t *test
 	f.persistence.manualSuspensionErr = store.NewErrConflict("attempt_participation", "attempt_participation_expired", nil)
 	f.persistence.resolvedExpiry = &due
 	f.persistence.expireResult = expiryResultFixture(t, f, due, false)
-	_, err := f.service.SuspendExamAttempt(context.Background(), f.inv, ManualSuspensionCommand{ExamID: f.sitting.ExamID,
+	_, err := f.participation.SuspendExamAttempt(context.Background(), f.inv, participation.ManualSuspensionCommand{ExamID: f.sitting.ExamID,
 		SittingID: f.sitting.ID, AttemptID: f.attemptID, ExpectedAttemptRevision: 3,
 		PrivateReason: "candidate left the examination room", IdempotencyKey: "kick-key"})
 	var fault *apperror.Error
@@ -208,7 +208,7 @@ func TestSuspendByManagerRefusesPastScheduledEnd(t *testing.T) {
 	useManagerCall(f)
 	f.persistence.attempt, _ = managerAttemptFixture(t, f, model.ExamAttemptActive, 3, "")
 	f.persistence.manualSuspensionErr = store.NewErrConflict("exam_sitting", "exam_sitting_deadline_reached", nil)
-	_, err := f.service.SuspendExamAttempt(context.Background(), f.inv, ManualSuspensionCommand{ExamID: f.sitting.ExamID,
+	_, err := f.participation.SuspendExamAttempt(context.Background(), f.inv, participation.ManualSuspensionCommand{ExamID: f.sitting.ExamID,
 		SittingID: f.sitting.ID, AttemptID: f.attemptID, ExpectedAttemptRevision: 3,
 		PrivateReason: "candidate left the examination room", IdempotencyKey: "kick-key"})
 	var fault *apperror.Error

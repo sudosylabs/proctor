@@ -14,15 +14,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
-
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/access/accesstest"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 	"github.com/sudosylabs/proctor/server/app/exam/sitting"
+	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/mail"
 	"github.com/sudosylabs/proctor/server/app/mailtest"
+	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -32,8 +35,8 @@ func TestExamAttemptExpiryPeriodicRunnerUsesBoundedBatchAndPreservesFailure(t *t
 	t.Parallel()
 	wantErr := errors.New("database unavailable")
 	stores := &jobAttemptStores{participationErr: wantErr}
-	attempts := newJobAttempts(t, stores, nil)
-	err := (ExamAttemptExpiryRunner{Participations: attempts.service.ParticipationService, Deliveries: attempts.service.DeliveryService}).Run(context.Background())
+	runner := newJobExpiryRunner(t, stores)
+	err := runner.Run(context.Background())
 	require.ErrorIs(t, err, wantErr, "Run() error")
 	require.Equal(t, []int{examAttemptExpiryBatchLimit}, stores.participationLimits, "Run() error")
 	// The service refuses an invalid system caller before it reads anything,
@@ -45,28 +48,42 @@ func TestExamAttemptExpiryPeriodicRunnerUsesBoundedBatchAndPreservesFailure(t *t
 
 func TestExpiryRunnerAlsoSettlesAbandonedDeliveries(t *testing.T) {
 	stores := &jobAttemptStores{}
-	attempts := newJobAttempts(t, stores, nil)
-	require.NoError(t, (ExamAttemptExpiryRunner{Participations: attempts.service.ParticipationService, Deliveries: attempts.service.DeliveryService}).Run(context.Background()), "delivery scan bound")
+	runner := newJobExpiryRunner(t, stores)
+	require.NoError(t, runner.Run(context.Background()), "delivery scan bound")
 	require.Equal(t, []int{200}, stores.deliveryLimits, "delivery scan bound")
 }
 
-// jobAttempts is a real Attempt service over the Store contracts the Attempt
-// Jobs reach, deciding and auditing with the real accesstest auditor.
-type jobAttempts struct {
-	service *attempt.Service
-	access  *accesstest.Fixture
+func newJobExpiryRunner(t *testing.T, stores *jobAttemptStores) ExamAttemptExpiryRunner {
+	t.Helper()
+	sittings, control := newLifecycleSittings(t, newSittingLifecycleStore())
+	publisher := &realtimetest.Publisher{}
+	hints, err := realtime.NewThrottledPublisher(publisher, effects.EvidenceHintWindow, nil, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, hints.Close(context.Background())) })
+	participations, err := participation.New(participation.Dependencies{
+		Attempts: stores, Sittings: sealingSittingStore{}, SittingAccess: sittings, Auditor: control.Auditor,
+		Publisher: publisher, DesktopBuilds: struct {
+			participation.DesktopBuildResolver
+		}{},
+		EvidenceHints: hints, Now: sealingTestNow,
+		EnterLiveControl: func(context.Context, invocation.Invocation) (func(), error) {
+			panic("expiry scans do not enter the live control lane")
+		},
+		NewAttempt: model.NewExamAttemptID, NewWorkspace: model.NewExamAttemptWorkspaceID,
+		NewParticipation: model.NewAttemptParticipationID, NewConnection: model.NewAttemptConnectionID,
+		NewEvidence: model.NewIntegrityEvidenceID, NewFlag: model.NewIntegrityFlagID, NewSuspension: model.NewAttemptSuspensionID,
+	})
+	require.NoError(t, err)
+	deliveries := delivery.New(delivery.Dependencies{
+		Budget: deliveryExpiryStore{stores: stores}, Auditor: control.Auditor, Now: sealingTestNow,
+	})
+	return ExamAttemptExpiryRunner{Participations: participations, Deliveries: deliveries}
 }
 
-// newJobAttempts builds the service. The Sitting service it authorizes
-// managers through is sittings, or one over an empty lifecycle store when
-// nil; Store contracts the Attempt Jobs never reach are nil embeds, so an
-// unexpected call panics.
-func newJobAttempts(t *testing.T, stores *jobAttemptStores, sittings *sitting.Service) jobAttempts {
+// newJobSubmission builds the seal service over the stores the job reaches.
+func newJobSubmission(t *testing.T, stores *jobAttemptStores, sittings *sitting.Service) (*submission.Service, *accesstest.Fixture) {
 	t.Helper()
 	control := accesstest.New(t, accesstest.Options{})
-	if sittings == nil {
-		sittings, _ = newLifecycleSittings(t, newSittingLifecycleStore())
-	}
 	composer, err := mail.NewComposer(mail.ComposerDependencies{
 		Renderer: mailtest.NewRenderer(t),
 		Sender:   &mailSenderFake{enabled: true, from: mail.Address{Name: "Proctor", Address: "no-reply@example.test"}},
@@ -74,39 +91,18 @@ func newJobAttempts(t *testing.T, stores *jobAttemptStores, sittings *sitting.Se
 	})
 	require.NoError(t, err)
 	sittingStore := sealingSittingStore{sitting: stores.sitting}
-	service, err := attempt.New(attempt.Dependencies{
-		Persistence:       stores,
-		FocusLoss:         struct{ store.ExamFocusLossStore }{},
-		SecurityPreflight: struct{ store.SecurityPreflightStore }{},
-		NativeDelivery:    struct{ store.NativeDeliveryStore }{},
-		BrowserDelivery:   struct{ store.BrowserDeliveryStore }{},
-		DeliveryBudget:    deliveryExpiryStore{stores: stores},
-		Submissions:       sealingSubmissionStore{stores: stores},
-		Sittings:          sittingStore,
-		Managers:          attempt.SittingManagerAuthorizer{Sittings: sittings, Submissions: sealingSubmissionStore{stores: stores}, Audit: control.Auditor},
-		Auditor:           control.Auditor,
-		Security:          &realtimetest.Publisher{}, Bindings: &realtimetest.Publisher{}, Publisher: &realtimetest.Publisher{},
-		Content: struct{ attempt.Content }{},
+	publisher := &realtimetest.Publisher{}
+	service, err := submission.New(submission.Dependencies{
+		Persistence: sealingSubmissionStore{stores: stores}, Attempts: stores, Sittings: sittingStore,
+		Managers: sittings, Auditor: control.Auditor, Bindings: publisher, Publisher: publisher,
+		Content: struct{ submission.Content }{},
 		Mail: submission.ReceiptMail{Composer: composer, Users: sealingCandidateStore{}, Sittings: sittingStore,
 			Revisions: sittingMailRevisionStoreFake{summary: &store.ExamRevisionSummary{Title: "Algorithms"}}},
-		DesktopBuilds:      struct{ attempt.DesktopBuildResolver }{},
-		Now:                sealingTestNow,
-		NewAttemptID:       model.NewExamAttemptID,
-		NewWorkspaceID:     model.NewExamAttemptWorkspaceID,
-		NewParticipation:   model.NewAttemptParticipationID,
-		NewConnection:      model.NewAttemptConnectionID,
-		NewEvidence:        model.NewIntegrityEvidenceID,
-		NewFlag:            model.NewIntegrityFlagID,
-		NewSuspension:      model.NewAttemptSuspensionID,
-		NewFocusLossSignal: model.NewFocusLossSignalID,
-		NewDiscrepancy:     model.NewIntegrityDiscrepancyID,
-		NewSubmission:      model.NewSubmissionID,
-		NewReceiptCode:     model.NewSubmissionReceiptCode,
-		NewDomainEvent:     model.NewDomainEventID,
-		NewJob:             model.NewJobID,
+		NewSubmission: model.NewSubmissionID, NewReceiptCode: model.NewSubmissionReceiptCode,
+		NewDomainEvent: model.NewDomainEventID, NewJob: model.NewJobID,
 	})
 	require.NoError(t, err)
-	return jobAttempts{service: service, access: control}
+	return service, control
 }
 
 // jobAttemptStores records what the Attempt Jobs ask of persistence: the

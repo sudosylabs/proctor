@@ -12,7 +12,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/people"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
@@ -104,7 +105,7 @@ func (h examAttemptHandlers) requestScreenClip(request route.Request) (route.Res
 		return route.Result{}, route.InvalidRequest(err)
 	}
 
-	result, err := h.app.RequestScreenClip(request.Context, request.Invocation(), attempt.RequestScreenClipCommand{
+	result, err := h.integrity.RequestScreenClip(request.Context, request.Invocation(), integrity.RequestScreenClipCommand{
 		ExamID: examID, SittingID: sittingID, AttemptID: attemptID,
 		Range: clipRange, PrivateReason: body.Reason, IdempotencyKey: request.IdempotencyKey,
 	})
@@ -142,7 +143,7 @@ func (h examAttemptHandlers) pendingScreenClips(request route.Request) (route.Re
 	if err != nil {
 		return route.Result{}, err
 	}
-	clips, err := h.app.PendingScreenClips(request.Context, request.Invocation(), access)
+	clips, err := h.integrity.PendingScreenClips(request.Context, request.Invocation(), access)
 	if err != nil {
 		return route.Result{}, err
 	}
@@ -168,7 +169,7 @@ func (h examAttemptHandlers) takeScreenClip(request route.Request) (route.Result
 	if err != nil {
 		return route.Result{}, err
 	}
-	clip, err := h.app.TakeScreenClip(request.Context, request.Invocation(), access, clipID)
+	clip, err := h.integrity.TakeScreenClip(request.Context, request.Invocation(), access, clipID)
 	if err != nil {
 		return route.Result{}, err
 	}
@@ -216,7 +217,7 @@ func (h examAttemptHandlers) beginScreenClipUpload(request route.Request) (route
 	if err = request.DecodeJSON(&body); err != nil {
 		return route.Result{}, err
 	}
-	clip, err := h.app.BeginScreenClipUpload(request.Context, request.Invocation(), attempt.BeginScreenClipUploadCommand{
+	clip, err := h.integrity.BeginScreenClipUpload(request.Context, request.Invocation(), integrity.BeginScreenClipUploadCommand{
 		Access: access, ClipID: clipID,
 		Upload: model.ScreenClipUpload{MediaType: body.MediaType, SizeBytes: body.SizeBytes, ChunkSHA256: body.ChunkSHA256},
 	})
@@ -237,7 +238,7 @@ func (h examAttemptHandlers) screenClipUploadStatus(request route.Request) (rout
 	if err != nil {
 		return route.Result{}, err
 	}
-	status, err := h.app.ScreenClipUploadStatus(request.Context, request.Invocation(), access, clipID)
+	status, err := h.integrity.ScreenClipUploadStatus(request.Context, request.Invocation(), access, clipID)
 	if err != nil {
 		return route.Result{}, err
 	}
@@ -258,7 +259,7 @@ func (h examAttemptHandlers) uploadScreenClipChunk(request route.Request) (route
 		request.HTTP.ContentLength < 1 || request.HTTP.ContentLength > model.ScreenClipChunkBytes {
 		return route.ProtocolResult{}, route.InvalidRequest(errors.New("a chunk number and its exact Content-Length are required"))
 	}
-	if err = h.app.UploadScreenClipChunk(request.Context, request.Invocation(), attempt.UploadScreenClipChunkCommand{
+	if err = h.integrity.UploadScreenClipChunk(request.Context, request.Invocation(), integrity.UploadScreenClipChunkCommand{
 		Access: access, ClipID: clipID, Index: number - 1, Body: request.HTTP.Body, Size: request.HTTP.ContentLength,
 	}); err != nil {
 		return route.ProtocolResult{}, err
@@ -279,7 +280,7 @@ func (h examAttemptHandlers) completeScreenClipUpload(request route.Request) (ro
 	if err = request.DecodeJSON(&body); err != nil {
 		return route.Result{}, err
 	}
-	clip, err := h.app.CompleteScreenClipUpload(request.Context, request.Invocation(), attempt.CompleteScreenClipUploadCommand{
+	clip, err := h.integrity.CompleteScreenClipUpload(request.Context, request.Invocation(), integrity.CompleteScreenClipUploadCommand{
 		Access: access, ClipID: clipID, ContentDigest: body.ContentDigest, Signature: body.Signature,
 	})
 	if err != nil {
@@ -306,7 +307,7 @@ func (h examAttemptHandlers) listScreenClips(request route.Request) (route.Resul
 	if err != nil {
 		return route.Result{}, err
 	}
-	clips, err := h.app.ListScreenClips(request.Context, request.Invocation(), examID, sittingID, attemptID)
+	clips, err := h.integrity.ListScreenClips(request.Context, request.Invocation(), examID, sittingID, attemptID)
 	if err != nil {
 		return route.Result{}, err
 	}
@@ -346,7 +347,7 @@ func (h examAttemptHandlers) playScreenClip(request route.Request) (route.Protoc
 	if err != nil {
 		return route.ProtocolResult{}, err
 	}
-	clip, err := h.app.PlayScreenClip(request.Context, request.Invocation(), attempt.ScreenClipQuery{
+	clip, err := h.integrity.PlayScreenClip(request.Context, request.Invocation(), integrity.ScreenClipQuery{
 		ExamID: examID, SittingID: sittingID, AttemptID: attemptID, ClipID: clipID,
 	})
 	if err != nil {
@@ -375,12 +376,12 @@ func (h examAttemptHandlers) playScreenClip(request route.Request) (route.Protoc
 // credential and connection headers come together while the participation
 // that took the clip is live; after it closes they are omitted, and the store
 // decides from the recorded closure whether the upload may continue.
-func screenClipUploadAccess(request route.Request) (attempt.CandidateAccess, error) {
+func screenClipUploadAccess(request route.Request) (participation.CandidateAccess, error) {
 	attemptID, err := route.PathID[model.ExamAttemptID](request, "exam_attempt_id")
 	if err != nil {
-		return attempt.CandidateAccess{}, err
+		return participation.CandidateAccess{}, err
 	}
-	access := attempt.CandidateAccess{AttemptID: attemptID}
+	access := participation.CandidateAccess{AttemptID: attemptID}
 	if len(request.HTTP.Header.Values(candidateAttemptCredentialHeader)) > 0 ||
 		len(request.HTTP.Header.Values(candidateAttemptConnectionHeader)) > 0 {
 		headers, headerErr := candidateAttemptAccessHeaders(request.HTTP)

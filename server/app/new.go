@@ -94,11 +94,11 @@ func New(deps Dependencies) (*App, error) {
 	}
 
 	acceptor.accept = onboardingPorts.AcceptExternalIdentity
-	terminals, previews, err := newEnvironmentServices(deps, exams.attempts.ParticipationService)
+	terminals, previews, err := newEnvironmentServices(deps, exams.attempts.participation)
 	if err != nil {
 		return nil, err
 	}
-	assistants, err := newAssistant(deps, shared, exams.attempts, exams.attemptWorkspace, terminals)
+	assistants, err := newAssistant(deps, shared, exams.attempts.views, exams.attempts.participation, exams.attemptWorkspace, terminals)
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +146,12 @@ func New(deps Dependencies) (*App, error) {
 		ExamCopies:           exams.copies,
 		ExamPublication:      exams.publication,
 		Sittings:             exams.sittings,
-		Attempts:             exams.attempts,
+		Attempts:             exams.attempts.views,
+		AttemptParticipation: exams.attempts.participation,
+		AttemptIntegrity:     exams.attempts.integrity,
+		AttemptDelivery:      exams.attempts.delivery,
+		AttemptSubmission:    exams.attempts.submission,
+		attemptEvidenceHints: exams.attempts.evidenceHints,
 		AttemptWorkspace:     exams.attemptWorkspace,
 		Reviews:              exams.reviews,
 		ExamRecords:          exams.records,

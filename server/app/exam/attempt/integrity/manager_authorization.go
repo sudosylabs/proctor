@@ -4,35 +4,22 @@
 // See LICENSE in the server module root for license information.
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
-package attempt
+package integrity
 
 import (
 	"context"
 
 	"github.com/sudosylabs/proctor/server/app/access"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
 	"github.com/sudosylabs/proctor/server/app/exam/sitting"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// SittingManagerAuthorizer answers the attempt use cases' manager questions.
-// A submission decision first resolves the canonical submission, because a
-// caller names a submission without the exam the sitting area decides against.
+// SittingManagerAuthorizer resolves manager and reviewer access to live evidence and clips.
 type SittingManagerAuthorizer struct {
 	Sittings    *sitting.Service
 	Submissions store.ExamSubmissionStore
-	Audit       *access.Auditor
-}
-
-// AuthorizeSittingView authorizes a manager's read of a sitting's attempts.
-func (a SittingManagerAuthorizer) AuthorizeSittingView(
-	ctx context.Context,
-	inv invocation.Invocation,
-	sittingID model.ExamSittingID,
-) error {
-	return a.Sittings.AuthorizeSittingView(ctx, inv, sittingID)
 }
 
 // AuthorizeSittingManage authorizes a manager intervention and reports
@@ -73,7 +60,7 @@ func (a SittingManagerAuthorizer) AuthorizeScreenClipView(
 	inv invocation.Invocation,
 	sittingID model.ExamSittingID,
 	attemptID model.ExamAttemptID,
-) (integrity.ScreenClipViewAuthorization, error) {
+) (ScreenClipViewAuthorization, error) {
 	management, err := a.Sittings.AuthorizeSittingManage(ctx, inv, sittingID)
 	if err == nil {
 		err = a.Sittings.AuthorizeSittingSubmissionView(ctx, inv, sittingID)
@@ -83,27 +70,27 @@ func (a SittingManagerAuthorizer) AuthorizeScreenClipView(
 		if management.Override {
 			action = model.ActionExamSittingManageOverride
 		}
-		return integrity.ScreenClipViewAuthorization{Action: action,
+		return ScreenClipViewAuthorization{Action: action,
 			Resource:  model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()},
 			ScopeType: model.RoleScopeClass}, nil
 	}
 	if a.Submissions == nil {
-		return integrity.ScreenClipViewAuthorization{}, err
+		return ScreenClipViewAuthorization{}, err
 	}
 	submission, resolveErr := a.Submissions.ResolveAttempt(ctx, attemptID)
 	if resolveErr != nil || submission.SittingID != sittingID ||
 		submission.CandidateUserID == inv.Principal().UserID {
-		return integrity.ScreenClipViewAuthorization{}, err
+		return ScreenClipViewAuthorization{}, err
 	}
 	review, reviewErr := a.Sittings.AuthorizeSubmissionReview(ctx, inv, submission.ExamID, submission.SubmissionID)
 	if reviewErr != nil {
-		return integrity.ScreenClipViewAuthorization{}, err
+		return ScreenClipViewAuthorization{}, err
 	}
 	action := model.ActionSubmissionReview
 	if review.Override {
 		action = model.ActionSubmissionReviewOverride
 	}
-	return integrity.ScreenClipViewAuthorization{Action: action,
+	return ScreenClipViewAuthorization{Action: action,
 		Resource:  model.Resource{Type: model.ResourceSubmission, ID: submission.SubmissionID.String()},
 		ScopeType: model.RoleScopeAcademicUnit, ScopeID: submission.AcademicUnitID.String()}, nil
 }

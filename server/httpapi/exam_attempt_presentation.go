@@ -11,6 +11,7 @@ import (
 	"net/http"
 
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -156,7 +157,7 @@ func (h examAttemptHandlers) acknowledgeCorrection(request route.Request) (route
 		return route.Result{}, route.InvalidRequest(err)
 	}
 
-	result, err := h.app.AcknowledgeExamAttemptCorrection(request.Context, request.Invocation(), attempt.AcknowledgeCorrectionCommand{
+	result, err := h.participations.AcknowledgeExamAttemptCorrection(request.Context, request.Invocation(), participation.AcknowledgeCorrectionCommand{
 		Access:                    mutationAccess,
 		CorrectionRevisionID:      correctionRevisionID,
 		ExpectedCurrentRevisionID: currentRevisionID,
@@ -184,7 +185,7 @@ func (h examAttemptHandlers) presentation(request route.Request) (route.Result, 
 		return route.Result{}, err
 	}
 
-	view, err := h.app.GetCandidateExamPresentation(request.Context, request.Invocation(), access)
+	view, err := h.views.GetCandidateExamPresentation(request.Context, request.Invocation(), access)
 	if err != nil {
 		return route.Result{}, err
 	}
@@ -312,7 +313,7 @@ func (h examAttemptHandlers) openResource(request route.Request) (route.Protocol
 		return route.ProtocolResult{}, err
 	}
 
-	opened, err := h.app.OpenCandidateExamResource(
+	opened, err := h.views.OpenCandidateExamResource(
 		request.Context,
 		request.Invocation(),
 		attempt.OpenResourceQuery{Access: access, ResourceID: resourceID},
@@ -321,5 +322,5 @@ func (h examAttemptHandlers) openResource(request route.Request) (route.Protocol
 		return route.ProtocolResult{}, err
 	}
 
-	return candidateAttemptContentResult(request, opened, `"`+opened.SHA256+`"`, nil)
+	return candidateAttemptContentResult(request, opened.Body, opened.SizeBytes, opened.MediaType, `"`+opened.SHA256+`"`, nil)
 }

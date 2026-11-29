@@ -15,7 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/model"
@@ -42,8 +42,8 @@ const liveDeltaBytes = 512
 type turnRun struct {
 	service      *Service
 	inv          invocation.Invocation
-	access       attempt.CandidateAccess
-	candidate    attempt.AssistantCandidate
+	access       participation.CandidateAccess
+	candidate    participation.AssistantCandidate
 	recipe       store.AssistantRecipe
 	conversation model.AssistantConversationID
 	key          store.AssistantRunAccess
@@ -62,7 +62,7 @@ type turnRun struct {
 	remainingOutput int64
 }
 
-func newTurnRun(s *Service, inv invocation.Invocation, access attempt.CandidateAccess, candidate attempt.AssistantCandidate,
+func newTurnRun(s *Service, inv invocation.Invocation, access participation.CandidateAccess, candidate participation.AssistantCandidate,
 	started *store.AssistantRunStart, token string) *turnRun {
 	ctx, cancel := context.WithCancelCause(s.base)
 	return &turnRun{service: s, inv: inv, access: access, candidate: candidate, recipe: started.Recipe,
@@ -72,7 +72,7 @@ func newTurnRun(s *Service, inv invocation.Invocation, access attempt.CandidateA
 		target: targetOf(candidate, started.TurnID), ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), decided: make(chan struct{}, 1)}
 }
 
-func targetOf(candidate attempt.AssistantCandidate, turn model.AssistantTurnID) realtime.AssistantTarget {
+func targetOf(candidate participation.AssistantCandidate, turn model.AssistantTurnID) realtime.AssistantTarget {
 	return realtime.AssistantTarget{ExamID: candidate.ExamID, SittingID: candidate.SittingID, AttemptID: candidate.Editor.AttemptID,
 		CandidateID: candidate.Editor.CandidateUserID, SessionID: candidate.Editor.SessionID, TurnID: turn}
 }

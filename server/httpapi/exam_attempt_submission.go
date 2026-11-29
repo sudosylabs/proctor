@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
@@ -146,7 +145,7 @@ func (h examAttemptHandlers) submit(request route.Request) (route.Result, error)
 		return route.Result{}, err
 	}
 
-	receipt, err := h.app.SubmissionService.SubmitExamAttempt(
+	receipt, err := h.submissions.SubmitExamAttempt(
 		request.Context,
 		request.Invocation(),
 		submission.SubmitCommand{
@@ -182,7 +181,7 @@ func (h examAttemptHandlers) getSubmission(request route.Request) (route.Result,
 		return route.Result{}, err
 	}
 
-	view, err := h.app.SubmissionService.GetExamSubmission(request.Context, request.Invocation(), query)
+	view, err := h.submissions.GetExamSubmission(request.Context, request.Invocation(), query)
 	if err != nil {
 		return route.Result{}, err
 	}
@@ -240,7 +239,7 @@ func (h examAttemptHandlers) listSubmissionManifest(request route.Request) (rout
 		query.AfterEntryID = cursor.EntryID
 	}
 
-	page, err := h.app.ListExamSubmissionManifest(request.Context, request.Invocation(), query)
+	page, err := h.submissions.ListExamSubmissionManifest(request.Context, request.Invocation(), query)
 	if err != nil {
 		return route.Result{}, err
 	}
@@ -294,7 +293,7 @@ func (h examAttemptHandlers) openSubmissionFile(request route.Request) (route.Pr
 		return route.ProtocolResult{}, err
 	}
 
-	opened, err := h.app.OpenExamSubmissionFile(
+	opened, err := h.submissions.OpenExamSubmissionFile(
 		request.Context,
 		request.Invocation(),
 		submission.OpenSubmissionFileQuery{GetSubmissionQuery: ownership, EntryID: entryID},
@@ -303,7 +302,8 @@ func (h examAttemptHandlers) openSubmissionFile(request route.Request) (route.Pr
 		return route.ProtocolResult{}, err
 	}
 
-	return candidateAttemptContentResult(request, attempt.OpenedContent(opened), `"`+opened.SHA256+`"`, untrustedWorkspaceContentHeaders)
+	return candidateAttemptContentResult(request, opened.Body, opened.SizeBytes, opened.MediaType,
+		`"`+opened.SHA256+`"`, untrustedWorkspaceContentHeaders)
 }
 
 func managedSubmissionQuery(request route.Request) (submission.GetSubmissionQuery, error) {

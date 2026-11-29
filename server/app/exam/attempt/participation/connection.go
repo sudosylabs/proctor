@@ -11,19 +11,18 @@ import (
 	"context"
 	"errors"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attempteffects"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
-
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
 // ConnectionBindingKey identifies the realtime binding owned by a live connection.
-const ConnectionBindingKey = attempteffects.ConnectionBindingKey
+const ConnectionBindingKey = effects.ConnectionBindingKey
 
 // ConnectCommand asks to admit the caller's registered desktop to a sitting.
 // It is idempotent by IdempotencyKey.

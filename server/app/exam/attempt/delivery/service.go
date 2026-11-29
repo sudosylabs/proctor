@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attempteffects"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
 	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/operational"
@@ -42,7 +42,7 @@ type Dependencies struct {
 	Budget        store.DeliveryBudgetStore
 	Auditor       *access.Auditor
 	Publisher     examnotify.Publisher
-	Effects       attempteffects.Integrity
+	Effects       effects.Integrity
 	DesktopBuilds DesktopBuildResolver
 	Operational   operational.Recorder
 	Now           func() time.Time
@@ -57,7 +57,7 @@ type Service struct {
 	auditor         access.MutationAuditAdapter
 	systemAuditor   access.SystemAuditAdapter
 	publisher       examnotify.Publisher
-	effects         attempteffects.Integrity
+	effects         effects.Integrity
 	desktopBuilds   DesktopBuildResolver
 	operational     operational.Recorder
 	now             func() time.Time

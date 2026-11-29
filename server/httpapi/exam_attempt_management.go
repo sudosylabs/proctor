@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 	"github.com/sudosylabs/proctor/server/app/people"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
@@ -467,7 +469,7 @@ func (h examAttemptHandlers) endByManager(request route.Request) (route.Result, 
 		return route.Result{}, route.InvalidRequest(errors.New("must be positive"))
 	}
 
-	receipt, err := h.app.SubmissionService.EndExamAttemptByManager(
+	receipt, err := h.submissions.EndExamAttemptByManager(
 		request.Context,
 		request.Invocation(),
 		submission.ManagerEndCommand{
@@ -544,7 +546,7 @@ func (h examAttemptHandlers) listCandidateStatuses(request route.Request) (route
 		query.AfterCandidateUserID = model.UserID(cursor.CandidateUserID)
 	}
 
-	page, err := h.app.ListSittingCandidateStatuses(request.Context, request.Invocation(), query)
+	page, err := h.views.ListSittingCandidateStatuses(request.Context, request.Invocation(), query)
 	if err != nil {
 		return route.Result{}, err
 	}
@@ -669,7 +671,7 @@ func (h examAttemptHandlers) reallow(request route.Request) (route.Result, error
 		return route.Result{}, route.InvalidRequest(err)
 	}
 
-	result, err := h.app.ReallowExamAttempt(request.Context, request.Invocation(), attempt.ReallowCommand{
+	result, err := h.participations.ReallowExamAttempt(request.Context, request.Invocation(), participation.ReallowCommand{
 		ExamID:                  examID,
 		SittingID:               sittingID,
 		AttemptID:               attemptID,
@@ -709,7 +711,7 @@ func (h examAttemptHandlers) suspend(request route.Request) (route.Result, error
 		return route.Result{}, route.InvalidRequest(errors.New("expected_revision must be positive"))
 	}
 
-	result, err := h.app.SuspendExamAttempt(request.Context, request.Invocation(), attempt.ManualSuspensionCommand{
+	result, err := h.participations.SuspendExamAttempt(request.Context, request.Invocation(), participation.ManualSuspensionCommand{
 		ExamID:                  examID,
 		SittingID:               sittingID,
 		AttemptID:               attemptID,
@@ -761,7 +763,7 @@ func (h examAttemptHandlers) replaceEnvironment(request route.Request) (route.Re
 	if body.ExpectedIncarnation < 0 {
 		return route.Result{}, route.InvalidRequest(errors.New("expected_incarnation must be zero or more"))
 	}
-	result, err := h.app.ReplaceExamAttemptEnvironment(request.Context, request.Invocation(), attempt.ReplaceEnvironmentCommand{
+	result, err := h.participations.ReplaceExamAttemptEnvironment(request.Context, request.Invocation(), participation.ReplaceEnvironmentCommand{
 		ExamID: examID, SittingID: sittingID, AttemptID: attemptID,
 		ExpectedIncarnation: body.ExpectedIncarnation, IdempotencyKey: request.IdempotencyKey,
 	})
@@ -781,7 +783,7 @@ func (h examAttemptHandlers) getManaged(request route.Request) (route.Result, er
 		return route.Result{}, err
 	}
 
-	view, err := h.app.GetExamAttempt(request.Context, request.Invocation(), examID, sittingID, attemptID)
+	view, err := h.views.GetExamAttempt(request.Context, request.Invocation(), examID, sittingID, attemptID)
 	if err != nil {
 		return route.Result{}, err
 	}
@@ -842,7 +844,7 @@ func (h examAttemptHandlers) listManaged(request route.Request) (route.Result, e
 		query.BeforeCreatedAt, query.BeforeAttemptID = cursor.CreatedAt, cursor.ID
 	}
 
-	page, err := h.app.ListExamAttempts(request.Context, request.Invocation(), query)
+	page, err := h.views.ListExamAttempts(request.Context, request.Invocation(), query)
 	if err != nil {
 		return route.Result{}, err
 	}
@@ -890,7 +892,7 @@ func (h examAttemptHandlers) listBrowserActivity(request route.Request) (route.R
 		return route.Result{}, err
 	}
 
-	query := attempt.BrowserActivityPageQuery{ExamID: examID, SittingID: sittingID, AttemptID: attemptID, Limit: 50}
+	query := integrity.BrowserActivityPageQuery{ExamID: examID, SittingID: sittingID, AttemptID: attemptID, Limit: 50}
 	values := request.HTTP.URL.Query()
 	if raw := values.Get("limit"); raw != "" {
 		query.Limit, err = strconv.Atoi(raw)
@@ -908,7 +910,7 @@ func (h examAttemptHandlers) listBrowserActivity(request route.Request) (route.R
 		query.AfterReceivedAt, query.AfterSourceID, query.AfterSequence = cursor.ReceivedAt, cursor.SourceSessionID, cursor.Sequence
 	}
 
-	page, err := h.app.ListExamAttemptBrowserActivity(request.Context, request.Invocation(), query)
+	page, err := h.integrity.ListExamAttemptBrowserActivity(request.Context, request.Invocation(), query)
 	if err != nil {
 		return route.Result{}, err
 	}

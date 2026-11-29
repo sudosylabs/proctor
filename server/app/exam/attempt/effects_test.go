@@ -13,11 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
-
 	"github.com/stretchr/testify/require"
+
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/model"
@@ -74,7 +75,7 @@ func operationalInvalidationCalls(
 
 // connectionOpenedCalls are the calls of an opened Attempt Connection that
 // revoked no Session: the opening, then the operational invalidations.
-func connectionOpenedCalls(t *testing.T, result ConnectionResult) []realtimetest.Call {
+func connectionOpenedCalls(t *testing.T, result participation.ConnectionResult) []realtimetest.Call {
 	t.Helper()
 	opened := published(t)(realtime.NewExamAttemptConnectionOpenedEvent(result.Attempt.ExamID, result.Attempt.SittingID, result.Attempt.ID,
 		result.Attempt.CandidateUserID, result.Connection.ID, result.Connection.OpenedAt))
@@ -85,7 +86,7 @@ func connectionOpenedCalls(t *testing.T, result ConnectionResult) []realtimetest
 // expiryCalls are the calls of an expired Participation. When the expiry
 // closed the Attempt Connection the close leads and the unbinding follows;
 // the managers' live evidence hint ends them.
-func expiryCalls(t *testing.T, result ParticipationExpiry, closedConnection bool) []realtimetest.Call {
+func expiryCalls(t *testing.T, result participation.ParticipationExpiry, closedConnection bool) []realtimetest.Call {
 	t.Helper()
 	pub := published(t)
 	var calls []realtimetest.Call
@@ -101,14 +102,14 @@ func expiryCalls(t *testing.T, result ParticipationExpiry, closedConnection bool
 	)
 	calls = append(calls, operationalInvalidationCalls(t, result.ExamID, result.SittingID, result.CandidateUserID)...)
 	if closedConnection {
-		calls = append(calls, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: ConnectionBindingKey, BindingID: result.Connection.ID.String()})
+		calls = append(calls, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: participation.ConnectionBindingKey, BindingID: result.Connection.ID.String()})
 	}
 	return append(calls, pub(realtime.NewAttemptEvidenceChangedEvent(result.ExamID, result.SittingID, result.Attempt.ID, result.DatabaseTime)))
 }
 
 // reallowedCalls are the calls of a re-allowed Attempt: managers, then the
 // candidate, then the operational invalidations.
-func reallowedCalls(t *testing.T, result ReallowResult) []realtimetest.Call {
+func reallowedCalls(t *testing.T, result participation.ReallowResult) []realtimetest.Call {
 	t.Helper()
 	pub := published(t)
 	return append([]realtimetest.Call{
@@ -121,7 +122,7 @@ func reallowedCalls(t *testing.T, result ReallowResult) []realtimetest.Call {
 // manualSuspensionCalls are the calls of a manager's kick. When the kick
 // closed a live Attempt Connection the close leads and the unbinding ends
 // them.
-func manualSuspensionCalls(t *testing.T, result ManualSuspensionResult, closedConnection bool) []realtimetest.Call {
+func manualSuspensionCalls(t *testing.T, result participation.ManualSuspensionResult, closedConnection bool) []realtimetest.Call {
 	t.Helper()
 	pub := published(t)
 	var connectionID model.AttemptConnectionID
@@ -141,7 +142,7 @@ func manualSuspensionCalls(t *testing.T, result ManualSuspensionResult, closedCo
 	)
 	calls = append(calls, operationalInvalidationCalls(t, result.ExamID, result.SittingID, result.CandidateUserID)...)
 	if closedConnection {
-		calls = append(calls, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: ConnectionBindingKey, BindingID: connectionID.String()})
+		calls = append(calls, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: participation.ConnectionBindingKey, BindingID: connectionID.String()})
 	}
 	return calls
 }
@@ -166,12 +167,12 @@ func submittedCalls(t *testing.T, result submission.SubmissionResult, sittingClo
 			result.ConnectionID, model.AttemptConnectionCloseSittingClosed, result.Receipt.SubmittedAt)))
 	}
 	calls = append(calls, operationalInvalidationCalls(t, result.ExamID, result.SittingID, result.CandidateUserID)...)
-	return append(calls, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: ConnectionBindingKey, BindingID: result.ConnectionID.String()})
+	return append(calls, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: participation.ConnectionBindingKey, BindingID: result.ConnectionID.String()})
 }
 
 // connectionClosedCalls are the calls of a closed Attempt Connection: the
 // close to managers, then the Sitting board invalidation.
-func connectionClosedCalls(t *testing.T, result ConnectionClosedResult) []realtimetest.Call {
+func connectionClosedCalls(t *testing.T, result participation.ConnectionClosedResult) []realtimetest.Call {
 	t.Helper()
 	return []realtimetest.Call{
 		published(t)(realtime.NewExamAttemptConnectionClosedEvent(result.ExamID, result.SittingID, result.AttemptID, result.CandidateUserID,
@@ -182,8 +183,8 @@ func connectionClosedCalls(t *testing.T, result ConnectionClosedResult) []realti
 
 // expiryOf is the Participation expiry a use case derives from the Store's
 // committed outcome.
-func expiryOf(stored *store.ExamAttemptParticipationExpiryResult) ParticipationExpiry {
-	return ParticipationExpiry{
+func expiryOf(stored *store.ExamAttemptParticipationExpiryResult) participation.ParticipationExpiry {
+	return participation.ParticipationExpiry{
 		ExamID: stored.ExamID, SittingID: stored.SittingID, CandidateUserID: stored.CandidateUserID,
 		Attempt: *stored.Attempt, Connection: *stored.Connection, ConnectionClosed: stored.ConnectionClosed,
 		Flag: *stored.Flag, Suspension: *stored.Suspension, DatabaseTime: stored.DatabaseTime,
@@ -215,7 +216,7 @@ func TestConnectionOpenedEffectRevokesSupersededSessionsBeforeAnnouncingTheConne
 	t.Parallel()
 	publisher := &realtimetest.Publisher{}
 	at := time.Date(2026, time.August, 18, 9, 0, 0, 0, time.UTC)
-	result := ConnectionResult{
+	result := participation.ConnectionResult{
 		Attempt: model.ExamAttempt{ID: model.NewExamAttemptID(), ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(),
 			CandidateUserID: model.NewUserID()},
 		Connection:                model.AttemptConnection{ID: model.NewAttemptConnectionID(), OpenedAt: at},
@@ -235,7 +236,7 @@ func TestParticipationExpiryEffectPublishesCloseManagerSuspensionAndCandidateSus
 	t.Parallel()
 	publisher := &realtimetest.Publisher{}
 	at := time.Date(2026, time.August, 18, 10, 0, 0, 0, time.UTC)
-	result := ParticipationExpiry{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(), CandidateUserID: model.NewUserID(), DatabaseTime: at,
+	result := participation.ParticipationExpiry{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(), CandidateUserID: model.NewUserID(), DatabaseTime: at,
 		Attempt: model.ExamAttempt{ID: model.NewExamAttemptID(), Revision: 2},
 		Connection: store.ExamAttemptManagerConnection{ID: model.NewAttemptConnectionID(), State: model.AttemptConnectionClosed,
 			OpenedAt: at.Add(-time.Minute), ClosedAt: model.OptionalTimeFrom(at), CloseReason: model.AttemptConnectionCloseLeaseExpired},
@@ -269,7 +270,7 @@ func TestManualSuspensionEffectPublishesKickedCloseAndSafeCandidateReason(t *tes
 	t.Parallel()
 	publisher := &realtimetest.Publisher{}
 	at := time.Date(2026, time.August, 18, 10, 0, 0, 0, time.UTC)
-	result := ManualSuspensionResult{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(),
+	result := participation.ManualSuspensionResult{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(),
 		CandidateUserID: model.NewUserID(), Attempt: model.ExamAttempt{ID: model.NewExamAttemptID(), Revision: 3},
 		Connection: &store.ExamAttemptManagerConnection{ID: model.NewAttemptConnectionID(), State: model.AttemptConnectionClosed,
 			OpenedAt: at.Add(-time.Minute), ClosedAt: model.OptionalTimeFrom(at), CloseReason: model.AttemptConnectionCloseKicked},
@@ -290,13 +291,13 @@ func TestManualSuspensionEffectPublishesKickedCloseAndSafeCandidateReason(t *tes
 	require.NotContains(t, string(calls[1].Event.Data), "integrity_flag_id")
 	require.Contains(t, string(calls[0].Event.Data), `"kicked"`)
 	require.Contains(t, string(calls[2].Event.Data), `"reason_code":"manager_suspended"`)
-	require.Equal(t, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: ConnectionBindingKey, BindingID: result.Connection.ID.String()}, calls[6])
+	require.Equal(t, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: participation.ConnectionBindingKey, BindingID: result.Connection.ID.String()}, calls[6])
 }
 
 func TestFocusLossWarningEffectPublishesBoundedManagerFlagAndNeutralCandidateWarning(t *testing.T) {
 	t.Parallel()
 	publisher := &realtimetest.Publisher{}
-	service := effectService(t, publisher)
+	service := newIntegrityEffectsService(t, publisher)
 	at := time.Date(2026, time.August, 20, 10, 0, 0, 0, time.UTC)
 	result := integrity.FocusLossEvaluation{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(), CandidateUserID: model.NewUserID(),
 		AttemptID: model.NewExamAttemptID(), ReceivedAt: at, PolicyOutcome: model.IntegrityOutcomeFlagAndWarn,
@@ -325,7 +326,7 @@ func TestFocusLossWarningEffectPublishesBoundedManagerFlagAndNeutralCandidateWar
 func TestFocusLossSuspensionEffectPublishesCloseFlagAndSeparatedSuspensions(t *testing.T) {
 	t.Parallel()
 	publisher := &realtimetest.Publisher{}
-	service := effectService(t, publisher)
+	service := newIntegrityEffectsService(t, publisher)
 	at := time.Date(2026, time.August, 20, 10, 5, 0, 0, time.UTC)
 	flagID := model.NewIntegrityFlagID()
 	result := integrity.FocusLossEvaluation{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(), CandidateUserID: model.NewUserID(),
@@ -355,7 +356,7 @@ func TestFocusLossSuspensionEffectPublishesCloseFlagAndSeparatedSuspensions(t *t
 			result.Suspension.Source, result.Suspension.CandidateReason, at)),
 		sittingBoardChangedCall(t, result.ExamID, result.SittingID),
 		pub(realtime.NewCandidateExamActivityChangedEvent(result.CandidateUserID)),
-		{Method: realtimetest.Unbind, BindingKey: ConnectionBindingKey, BindingID: result.Connection.ID.String()},
+		{Method: realtimetest.Unbind, BindingKey: participation.ConnectionBindingKey, BindingID: result.Connection.ID.String()},
 		pub(realtime.NewAttemptEvidenceChangedEvent(result.ExamID, result.SittingID, result.AttemptID, at)),
 	}, calls)
 	require.Equal(t, "exam_attempt_connection_closed", calls[0].Event.Name)
@@ -373,7 +374,7 @@ func TestParticipationExpiryEffectOmitsDuplicateCloseAfterTransportTeardown(t *t
 	t.Parallel()
 	publisher := &realtimetest.Publisher{}
 	at := time.Date(2026, time.August, 18, 10, 0, 0, 0, time.UTC)
-	result := ParticipationExpiry{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(), CandidateUserID: model.NewUserID(), DatabaseTime: at,
+	result := participation.ParticipationExpiry{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(), CandidateUserID: model.NewUserID(), DatabaseTime: at,
 		Attempt: model.ExamAttempt{ID: model.NewExamAttemptID(), Revision: 2},
 		Connection: store.ExamAttemptManagerConnection{ID: model.NewAttemptConnectionID(), State: model.AttemptConnectionClosed,
 			OpenedAt: at.Add(-time.Minute), ClosedAt: model.OptionalTimeFrom(at.Add(-time.Second)), CloseReason: model.AttemptConnectionCloseTransport},
@@ -394,21 +395,24 @@ func TestParticipationExpiryEffectOmitsDuplicateCloseAfterTransportTeardown(t *t
 	require.Equal(t, published(t)(realtime.NewCurrentUserContextChangedEvent(result.CandidateUserID)), calls[4])
 }
 
-// effectService publishes effects through publisher, with the live evidence
-// throttle a real Service has.
-func effectService(t *testing.T, publisher *realtimetest.Publisher) *Service {
+func newIntegrityEffectsService(t *testing.T, publisher *realtimetest.Publisher) *integrity.Service {
 	t.Helper()
-	hints, err := realtime.NewThrottledPublisher(publisher, evidenceHintWindow, nil, nil)
-	require.NoError(t, err)
-	service := &Service{bindings: publisher, publisher: publisher, evidenceHints: hints}
-	service.IntegrityService = integrity.New(integrity.Dependencies{Effects: service.integrityPublisher(), Publisher: publisher})
-	return service
+	return integrity.New(integrity.Dependencies{
+		Effects:   effects.Integrity{Publisher: publisher, Bindings: publisher, Hints: newEvidenceHints(t, publisher)},
+		Publisher: publisher,
+	})
 }
 
 // newParticipationEffects exercises the same effect publisher without a Store.
 func newParticipationEffects(t *testing.T, publisher *realtimetest.Publisher) participation.Effects {
 	t.Helper()
-	hints, err := realtime.NewThrottledPublisher(publisher, evidenceHintWindow, nil, nil)
+	return participation.NewEffects(publisher, publisher, publisher, nil, newEvidenceHints(t, publisher))
+}
+
+func newEvidenceHints(t *testing.T, publisher *realtimetest.Publisher) *realtime.ThrottledPublisher {
+	t.Helper()
+	hints, err := realtime.NewThrottledPublisher(publisher, effects.EvidenceHintWindow, nil, nil)
 	require.NoError(t, err)
-	return participation.NewEffects(publisher, publisher, publisher, nil, hints)
+	t.Cleanup(func() { require.NoError(t, hints.Close(context.Background())) })
+	return hints
 }

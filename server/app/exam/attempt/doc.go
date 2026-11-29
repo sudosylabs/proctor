@@ -5,11 +5,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-// Package attempt holds the candidate side of an exam, from joining a sitting
-// to sealing a submission, and lets managers inspect attempts and submissions.
-// Participation leases are renewed and expired against database time.
-//
-// Collected evidence is never rewritten: a focus-loss report that arrives
-// after the attempt ended becomes a discrepancy for review and leaves the
-// attempt unchanged.
+// Package attempt serves candidate presentation and manager reads. It owns
+// the per-candidate control lanes shared by the attempt services on a node.
 package attempt

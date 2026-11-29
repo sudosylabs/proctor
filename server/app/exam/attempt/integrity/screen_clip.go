@@ -13,8 +13,8 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attempteffects"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
@@ -119,7 +119,7 @@ func (s *Service) RequestScreenClip(
 		return RequestScreenClipResult{}, s.failAudit(ctx, auditID, attemptfault.Store(attemptfault.StoreErrors, err))
 	}
 	if !stored.Replayed {
-		attempteffects.PublishScreenClipsRequested(ctx, s.publisher, command.ExamID, stored.SittingID,
+		effects.PublishScreenClipsRequested(ctx, s.publisher, command.ExamID, stored.SittingID,
 			stored.Clip.AttemptID, stored.CandidateUserID, stored.Clip.RequestedAt)
 		s.publishScreenClipChanged(ctx, stored.ExamID, stored.SittingID, stored.Clip.AttemptID, stored.Clip.ID)
 	}

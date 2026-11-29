@@ -199,10 +199,12 @@ func (a *controlAdmission) refund(user model.UserID, lane controlLane) {
 	}
 }
 
-func (s *Service) enterControl(ctx context.Context, inv invocation.Invocation, live bool) (func(), error) {
-	budget := &s.deliveryControls
-	if live {
-		budget = &s.liveControls
-	}
-	return budget.enter(ctx, inv.Principal().UserID, s.now())
+// EnterLiveControl uses the shared queue for lease renewal and security updates.
+func (s *Service) EnterLiveControl(ctx context.Context, inv invocation.Invocation) (func(), error) {
+	return s.liveControls.enter(ctx, inv.Principal().UserID, s.now())
+}
+
+// EnterDeliveryControl uses the shared nonblocking lane for delivery requests.
+func (s *Service) EnterDeliveryControl(ctx context.Context, inv invocation.Invocation) (func(), error) {
+	return s.deliveryControls.enter(ctx, inv.Principal().UserID, s.now())
 }

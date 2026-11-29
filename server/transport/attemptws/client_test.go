@@ -20,7 +20,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/internal/realtimeadmissiontest"
 	"github.com/sudosylabs/proctor/server/localization"
@@ -55,17 +54,17 @@ type errorFrame struct {
 	Details           json.RawMessage `json:"details,omitempty"`
 }
 
-func newTestClient(t *testing.T, service *attempt.Service) *testClient {
+func newTestClient(t *testing.T, fixture *attemptFixture) *testClient {
 	t.Helper()
-	return newLocalizedTestClient(t, service, nil, "")
+	return newLocalizedTestClient(t, fixture, nil, "")
 }
 
-func newLocalizedTestClient(t *testing.T, service *attempt.Service, localizer *localization.Localizer, locale string) *testClient {
+func newLocalizedTestClient(t *testing.T, fixture *attemptFixture, localizer *localization.Localizer, locale string) *testClient {
 	t.Helper()
 	world := realtimeadmissiontest.New(t, realtimeadmissiontest.Options{})
 	logger, _ := realtimeadmissiontest.Logger(t)
 	captured := make(chan *websocket.Conn, 1)
-	commands := append(Commands(service.ParticipationService, service.IntegrityService), websocket.Command{
+	commands := append(Commands(fixture.participations, fixture.integrity), websocket.Command{
 		Name: "test.capture", MaxBytes: 2,
 		Handle: func(_ context.Context, c *websocket.Conn, _ websocket.Request) websocket.Reply {
 			captured <- c

@@ -17,33 +17,37 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
-
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/access/accesstest"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/exam/sitting"
+	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/mail"
+	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/internal/nativetest"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// attemptFixture is the real attempt.Service a connection runs candidate
-// commands on, over in-memory stores. The stores record what each command
+// attemptFixture provides the services a connection runs candidate commands
+// on, over in-memory stores. The stores record what each command
 // turned into and answer as a consistent database would, so a test asserts
 // what reached the Store rather than what a fake application received.
 type attemptFixture struct {
-	t       testing.TB
-	at      time.Time
-	sitting *model.ExamSitting
-	build   model.DesktopBuildTuple
-	control *accesstest.Fixture
-	store   *attemptStore
-	service *attempt.Service
+	t              testing.TB
+	at             time.Time
+	sitting        *model.ExamSitting
+	build          model.DesktopBuildTuple
+	control        *accesstest.Fixture
+	store          *attemptStore
+	participations *participation.Service
+	integrity      *integrity.Service
 }
 
 func newAttemptFixture(t testing.TB) *attemptFixture {
@@ -71,26 +75,51 @@ func newAttemptFixture(t testing.TB) *attemptFixture {
 		Now: func() time.Time { return f.at }, NewID: model.NewExamSittingID,
 	})
 	require.NoError(t, err)
-	service, err := attempt.New(attempt.Dependencies{
-		Persistence: f.store, FocusLoss: attemptFocusLoss{s: f.store}, SecurityPreflight: unusedSecurityPreflight{},
-		NativeDelivery: unusedNativeDelivery{}, BrowserDelivery: attemptBrowserDelivery{s: f.store},
-		DeliveryBudget: attemptDeliveryBudget{s: f.store}, Submissions: unusedSubmissions{},
-		Sittings: attemptSittings{f: f},
-		Managers: attempt.SittingManagerAuthorizer{Sittings: managers, Submissions: unusedSubmissions{}, Audit: f.control.Auditor},
-		Auditor:  f.control.Auditor, Security: publisher, Bindings: publisher, Publisher: publisher, Content: unusedContent{},
-		// No candidate command a connection runs seals a Submission, so the
-		// receipt mail is never composed.
-		Mail:          submission.ReceiptMail{Composer: &mail.Composer{}, Users: unusedUsers{}, Sittings: unusedSittings{}, Revisions: unusedRevisions{}},
-		DesktopBuilds: desktopBuilds{f: f},
-		Now:           func() time.Time { return f.at }, NewAttemptID: model.NewExamAttemptID, NewWorkspaceID: model.NewExamAttemptWorkspaceID,
-		NewParticipation: model.NewAttemptParticipationID, NewConnection: model.NewAttemptConnectionID,
-		NewEvidence: model.NewIntegrityEvidenceID, NewFlag: model.NewIntegrityFlagID, NewSuspension: model.NewAttemptSuspensionID,
-		NewFocusLossSignal: model.NewFocusLossSignalID, NewDiscrepancy: model.NewIntegrityDiscrepancyID,
-		NewSubmission:  model.NewSubmissionID,
-		NewReceiptCode: model.NewSubmissionReceiptCode, NewDomainEvent: model.NewDomainEventID, NewJob: model.NewJobID,
+	sittings := attemptSittings{f: f}
+	builds := desktopBuilds{f: f}
+	now := func() time.Time { return f.at }
+	views, err := attempt.New(attempt.Dependencies{
+		Persistence: f.store, Sittings: sittings, Managers: managers, Auditor: f.control.Auditor,
+		Content: struct{ attempt.ResourceContent }{}, DesktopBuilds: builds, Now: now,
 	})
 	require.NoError(t, err)
-	f.service = service
+	hints, err := realtime.NewThrottledPublisher(publisher, effects.EvidenceHintWindow, nil, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, hints.Close(context.Background())) })
+	integrityEffects := effects.Integrity{Publisher: publisher, Bindings: publisher, Hints: hints}
+	browser := attemptBrowserDelivery{s: f.store}
+	budget := attemptDeliveryBudget{s: f.store}
+	deliveries := delivery.New(delivery.Dependencies{
+		Browser: browser, Budget: budget, Auditor: f.control.Auditor,
+		Publisher: publisher, Effects: integrityEffects, DesktopBuilds: builds, Now: now,
+		EnterControl: views.EnterDeliveryControl,
+	})
+	f.participations, err = participation.New(participation.Dependencies{
+		Attempts: f.store, Sittings: sittings, SittingAccess: managers, Auditor: f.control.Auditor,
+		Publisher: publisher, Security: publisher, Bindings: publisher, DesktopBuilds: builds,
+		EvidenceHints: hints, Now: now, EnterLiveControl: views.EnterLiveControl,
+		NewAttempt: model.NewExamAttemptID, NewWorkspace: model.NewExamAttemptWorkspaceID,
+		NewParticipation: model.NewAttemptParticipationID, NewConnection: model.NewAttemptConnectionID,
+		NewEvidence: model.NewIntegrityEvidenceID, NewFlag: model.NewIntegrityFlagID, NewSuspension: model.NewAttemptSuspensionID,
+	})
+	require.NoError(t, err)
+	f.integrity = integrity.New(integrity.Dependencies{
+		Effects: integrityEffects, Attempts: f.store, Sittings: sittings, FocusLoss: attemptFocusLoss{s: f.store},
+		BrowserDelivery: browser, DeliveryBudget: budget,
+		Auditor: f.control.Auditor.MutationAudit(), Publisher: publisher, Now: now,
+		NewEvidence: model.NewIntegrityEvidenceID, NewFlag: model.NewIntegrityFlagID, NewSuspension: model.NewAttemptSuspensionID,
+		NewFocusLossSignal: model.NewFocusLossSignalID, NewDiscrepancy: model.NewIntegrityDiscrepancyID,
+		EnterLiveControl: views.EnterLiveControl, EnterDeliveryControl: views.EnterDeliveryControl,
+		ResolveDesktopBuild: func(ctx context.Context, principal model.Principal) (model.DesktopBuildTuple, int64, error) {
+			build, err := builds.ResolveAttemptDesktopBuild(ctx, principal)
+			return build.Build, build.CompatibilityPolicyRevision, err
+		},
+		CandidateCapabilities: func(ctx context.Context, inv invocation.Invocation, proof participation.CandidateAccess) (store.CandidateRuntimeCapabilities, error) {
+			presentation, err := views.GetCandidateExamPresentation(ctx, inv, proof)
+			return presentation.RuntimeCapabilities, err
+		},
+		BrowserDeliveryFailure: deliveries.BrowserDeliveryFailure,
+	})
 	return f
 }
 
@@ -104,7 +133,7 @@ func (f *attemptFixture) admit(runtime *testClient, generation int64) *examAttem
 	f.store.mu.Lock()
 	f.store.attempts[admitted.attemptID] = admitted
 	f.store.mu.Unlock()
-	binding := (commandSet{participations: f.service.ParticipationService}).newBinding(runtime.conn, examAttemptBindingData{attemptID: admitted.attemptID, sittingID: f.sitting.ID, classID: f.sitting.ClassID,
+	binding := (commandSet{participations: f.participations}).newBinding(runtime.conn, examAttemptBindingData{attemptID: admitted.attemptID, sittingID: f.sitting.ID, classID: f.sitting.ClassID,
 		connectionID: admitted.connectionID, participationID: admitted.participationID, generation: generation})
 	require.True(f.t, runtime.conn.Bind(binding.connectionID.String(), binding))
 	return binding
@@ -486,8 +515,8 @@ func (s attemptSittings) Resolve(_ context.Context, sittingID model.ExamSittingI
 // desktopBuilds resolves every Desktop to the fixture's released build.
 type desktopBuilds struct{ f *attemptFixture }
 
-func (d desktopBuilds) ResolveAttemptDesktopBuild(context.Context, model.Principal) (attempt.DesktopBuildResolution, error) {
-	return attempt.DesktopBuildResolution{Build: d.f.build, CompatibilityPolicyRevision: 1}, nil
+func (d desktopBuilds) ResolveAttemptDesktopBuild(context.Context, model.Principal) (participation.DesktopBuildResolution, error) {
+	return participation.DesktopBuildResolution{Build: d.f.build, CompatibilityPolicyRevision: 1}, nil
 }
 
 func (d desktopBuilds) AssessDesktopBuilds(_ context.Context, builds []model.DesktopBuildTuple) ([]bool, error) {
@@ -498,22 +527,14 @@ func (d desktopBuilds) ResolveNativeDeliveryBuild(context.Context, delivery.Nati
 	return d.f.build, nil
 }
 
-// The collaborators below are what a connection's candidate commands never
-// reach: preflight, native delivery, the Workspace, Submissions, resources,
-// manager decisions and mail.
+// A connection never reaches the Sitting service's manager operations or mail.
 type (
-	unusedSecurityPreflight struct{ store.SecurityPreflightStore }
-	unusedNativeDelivery    struct{ store.NativeDeliveryStore }
-
-	unusedSubmissions   struct{ store.ExamSubmissionStore }
 	unusedSittings      struct{ store.ExamSittingStore }
 	unusedExams         struct{ store.ExamAuthoringStore }
 	unusedMemberships   struct{ store.AcademicUnitMemberStore }
 	unusedRevisions     struct{ store.ExamRevisionStore }
 	unusedClasses       struct{ store.ClassStore }
-	unusedUsers         struct{ store.UserStore }
 	unusedLifecycleJobs struct{ sitting.LifecycleJobFactory }
-	unusedContent       struct{ attempt.Content }
 )
 
 // audited returns the one mutation attempt recorded for operation, with the

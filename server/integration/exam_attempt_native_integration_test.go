@@ -30,7 +30,10 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 	"github.com/sudosylabs/proctor/server/app/exam/sitting"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/invocation"
@@ -179,7 +182,7 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 
 	// Before Start the overview shows the compiled policy and the recorder
 	// notice, and checks the recorder.
-	overview, err := helper.App.Attempts.SecurityPolicyOverview(ctx, desktop.inv, sittingID)
+	overview, err := helper.App.AttemptIntegrity.SecurityPolicyOverview(ctx, desktop.inv, sittingID)
 	require.NoError(t, err)
 	require.True(t, overview.Resolved.Policy.ScreenRecording.Enabled)
 	require.NotNil(t, overview.ScreenRecordingDisclosure, "the candidate is told the screen is recorded")
@@ -188,7 +191,7 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 
 	// Start with too little disk is refused; a second Start with room passes.
 	prepare := func(key string) *storePrepared {
-		prepared, prepareErr := helper.App.Attempts.PrepareExamSecurityPreflight(ctx, desktop.inv, attempt.PrepareSecurityPreflightCommand{
+		prepared, prepareErr := helper.App.AttemptIntegrity.PrepareExamSecurityPreflight(ctx, desktop.inv, integrity.PrepareSecurityPreflightCommand{
 			SittingID: sittingID, NativeRegistryDigest: build.NativeAgreement.RegistryDigest(),
 			ConfigurationManifestFingerprint: build.ConfigurationManifest.Fingerprint(), IdempotencyKey: key,
 		})
@@ -203,7 +206,7 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 			activations: prepared.Resolved.Policy.Activations}
 	}
 	report := func(prepared *storePrepared, freeSpace int, key string) *model.SecurityPreflightResult {
-		result, reportErr := helper.App.Attempts.ReportExamSecurityPreflight(ctx, desktop.inv, attempt.ReportSecurityPreflightCommand{
+		result, reportErr := helper.App.AttemptIntegrity.ReportExamSecurityPreflight(ctx, desktop.inv, integrity.ReportSecurityPreflightCommand{
 			PreflightID: prepared.id, IdempotencyKey: key,
 			Report: model.SecurityPreflightReport{
 				Challenge: prepared.challenge, PolicyDigest: prepared.policyDigest, PolicyContentDigest: prepared.contentDigest,
@@ -231,25 +234,25 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 		Presentation: model.AttemptConfigurationPresentation{ColorTheme: "dark", ZoomPercent: 100, EditorFontSizePX: 14,
 			EditorLineHeightPX: 22, ScreenReaderMode: "auto", AnnouncementMode: "auto", CursorStyle: "line", CursorBlinking: "blink"},
 		ApprovedCommands: []string{}, ApprovedKeybindings: []string{}}
-	connected, err := helper.App.Attempts.ConnectExamAttempt(ctx, desktop.inv, attempt.ConnectCommand{
+	connected, err := helper.App.AttemptParticipation.ConnectExamAttempt(ctx, desktop.inv, participation.ConnectCommand{
 		Security:  model.ConnectSecurity{Kind: "preflight", PreflightID: admittedPreflight.id, ReportDigest: eligible.ReportDigest},
 		SittingID: sittingID, ContinuityCredential: credential, IdempotencyKey: "native-flow-connect",
 		ConfigurationManifestFingerprint: build.ConfigurationManifest.Fingerprint(), InitialConfiguration: &configuration,
 	})
 	require.NoError(t, err)
 	require.True(t, connected.FirstAdmission)
-	current, err := helper.App.Attempts.RecheckCandidateConnection(ctx, connected.Access)
+	current, err := helper.App.AttemptParticipation.RecheckCandidateConnection(ctx, connected.Access)
 	require.NoError(t, err)
 	require.Equal(t, connected.Participation.ID, current.ParticipationID)
-	access := attempt.CandidateAccess{AttemptID: connected.Attempt.ID, ConnectionID: connected.Connection.ID, ContinuityCredential: credential}
+	access := participation.CandidateAccess{AttemptID: connected.Attempt.ID, ConnectionID: connected.Connection.ID, ContinuityCredential: credential}
 	security := connected.Security
 
 	// The candidate window mounts and a second display appears: the
 	// baseline rule stops being met, which raises a Flag that asks for the
 	// minute around it.
 	at := time.Now().UTC().Truncate(time.Millisecond)
-	acknowledged, err := helper.App.Attempts.AppendNativeDelivery(ctx, desktop.inv, attempt.NativeDeliveryAppendCommand{
-		Query: attempt.NativeDeliveryQuery{Access: access, StreamID: security.DeliveryStreamID}, IdempotencyKey: "native-flow-batch-1",
+	acknowledged, err := helper.App.AttemptDelivery.AppendNativeDelivery(ctx, desktop.inv, delivery.NativeDeliveryAppendCommand{
+		Query: delivery.NativeDeliveryQuery{Access: access, StreamID: security.DeliveryStreamID}, IdempotencyKey: "native-flow-batch-1",
 		Batch: model.NativeSecurityBatch{StreamID: security.DeliveryStreamID, BatchSequence: 1, ParticipationID: security.ParticipationID,
 			Generation: security.Generation, SecuritySessionID: security.SecuritySessionID, PolicyDigest: security.Policy.Digest,
 			ApplicationReleaseID: security.Policy.ApplicationReleaseID, MatrixID: security.Policy.MatrixID,
@@ -267,7 +270,7 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(1), acknowledged.Receipt.BatchSequence)
 
-	renewed, err := helper.App.Attempts.RenewExamAttemptParticipation(ctx, desktop.inv, attempt.RenewParticipationCommand{
+	renewed, err := helper.App.AttemptParticipation.RenewExamAttemptParticipation(ctx, desktop.inv, participation.RenewParticipationCommand{
 		Security: model.SecurityControl{ControlSequence: 1, PolicyDigest: security.Policy.Digest,
 			SecuritySessionID: security.SecuritySessionID, StreamID: security.DeliveryStreamID,
 			DeliveryWatermarks: []model.DeliveryWatermark{{Family: "native", SourceID: security.DeliveryStreamID,
@@ -282,7 +285,7 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 
 	// A manager also asks for the session so far, with a private reason.
 	examID := created.Exam.ID
-	_, err = helper.App.Attempts.RequestScreenClip(ctx, managerInv, attempt.RequestScreenClipCommand{
+	_, err = helper.App.AttemptIntegrity.RequestScreenClip(ctx, managerInv, integrity.RequestScreenClipCommand{
 		ExamID: created.Exam.ID, SittingID: sittingID, AttemptID: access.AttemptID,
 		Range:         model.ScreenClipRange{FromSessionStart: true, End: time.Now().UTC().Truncate(time.Millisecond)},
 		PrivateReason: "The candidate looked away", IdempotencyKey: "native-flow-clip",
@@ -290,7 +293,7 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 	require.NoError(t, err)
 
 	// Desktop lists both requests, takes the Flag's, uploads it and signs it.
-	pending, err := helper.App.Attempts.PendingScreenClips(ctx, desktop.inv, access)
+	pending, err := helper.App.AttemptIntegrity.PendingScreenClips(ctx, desktop.inv, access)
 	require.NoError(t, err)
 	require.Len(t, pending, 4, "one clip for each rule's Flag, and the manager's: %#v", pending)
 	var incident model.ScreenClipID
@@ -304,28 +307,28 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 	}
 	require.Len(t, flags, 3, "the display rule and each process rule have their own Flag")
 	require.True(t, incident.IsValid(), "the second display raised a Flag that asked for a clip")
-	_, err = helper.App.Attempts.TakeScreenClip(ctx, desktop.inv, access, incident)
+	_, err = helper.App.AttemptIntegrity.TakeScreenClip(ctx, desktop.inv, access, incident)
 	require.NoError(t, err)
 	media := bytes.Repeat([]byte("fragmented mp4 "), 4096)
 	chunk := sha256.Sum256(media)
 	upload := model.ScreenClipUpload{MediaType: "video/mp4", SizeBytes: int64(len(media)), ChunkSHA256: []string{hex.EncodeToString(chunk[:])}}
-	_, err = helper.App.Attempts.BeginScreenClipUpload(ctx, desktop.inv, attempt.BeginScreenClipUploadCommand{
+	_, err = helper.App.AttemptIntegrity.BeginScreenClipUpload(ctx, desktop.inv, integrity.BeginScreenClipUploadCommand{
 		Access: access, ClipID: incident, Upload: upload,
 	})
 	require.NoError(t, err)
-	err = helper.App.Attempts.UploadScreenClipChunk(ctx, desktop.inv, attempt.UploadScreenClipChunkCommand{
+	err = helper.App.AttemptIntegrity.UploadScreenClipChunk(ctx, desktop.inv, integrity.UploadScreenClipChunkCommand{
 		Access: access, ClipID: incident, Index: 0, Body: bytes.NewReader(media), Size: int64(len(media)),
 	})
 	require.NoError(t, err)
 	digest := upload.Digest()
-	ready, err := helper.App.Attempts.CompleteScreenClipUpload(ctx, desktop.inv, attempt.CompleteScreenClipUploadCommand{
+	ready, err := helper.App.AttemptIntegrity.CompleteScreenClipUpload(ctx, desktop.inv, integrity.CompleteScreenClipUploadCommand{
 		Access: access, ClipID: incident, ContentDigest: digest, Signature: signDigest(t, desktop.key, digest),
 	})
 	require.NoError(t, err)
 	require.Equal(t, model.ScreenClipReady, ready.State)
 
 	// The manager plays it back, byte for byte.
-	played, err := helper.App.Attempts.PlayScreenClip(ctx, managerInv, attempt.ScreenClipQuery{ExamID: examID, SittingID: sittingID, AttemptID: access.AttemptID, ClipID: incident})
+	played, err := helper.App.AttemptIntegrity.PlayScreenClip(ctx, managerInv, integrity.ScreenClipQuery{ExamID: examID, SittingID: sittingID, AttemptID: access.AttemptID, ClipID: incident})
 	require.NoError(t, err)
 	require.Equal(t, "video/mp4", played.MediaType)
 	require.Equal(t, int64(len(media)), played.SizeBytes)
@@ -340,10 +343,10 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 	// reach the budget lock before either is allowed to reserve space.
 	var contenders []model.ScreenClipID
 	for _, key := range []string{"clip-budget-a", "clip-budget-b"} {
-		requested, requestErr := helper.App.Attempts.RequestScreenClip(ctx, managerInv, attempt.RequestScreenClipCommand{
+		requested, requestErr := helper.App.AttemptIntegrity.RequestScreenClip(ctx, managerInv, integrity.RequestScreenClipCommand{
 			ExamID: examID, SittingID: sittingID, AttemptID: access.AttemptID, Range: model.ScreenClipRange{FromSessionStart: true, End: model.NowUTC()}, PrivateReason: "Inspect the recording", IdempotencyKey: key})
 		require.NoError(t, requestErr)
-		_, takeErr := helper.App.Attempts.TakeScreenClip(ctx, desktop.inv, access, requested.Clip.ID)
+		_, takeErr := helper.App.AttemptIntegrity.TakeScreenClip(ctx, desktop.inv, access, requested.Clip.ID)
 		require.NoError(t, takeErr)
 		contenders = append(contenders, requested.Clip.ID)
 	}
@@ -354,7 +357,7 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 		large.ChunkSHA256 = append(large.ChunkSHA256, hex.EncodeToString(hash[:]))
 	}
 	begin := func(id model.ScreenClipID) error {
-		_, beginErr := helper.App.Attempts.BeginScreenClipUpload(ctx, desktop.inv, attempt.BeginScreenClipUploadCommand{Access: access, ClipID: id, Upload: large})
+		_, beginErr := helper.App.AttemptIntegrity.BeginScreenClipUpload(ctx, desktop.inv, integrity.BeginScreenClipUploadCommand{Access: access, ClipID: id, Upload: large})
 		return beginErr
 	}
 	gate, err := persistence.GetMaster().Begin(ctx)
@@ -384,7 +387,7 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 	}
 	require.NoError(t, first.err)
 	require.True(t, apperror.Is(second.err, "exam.attempt.screen_clip_too_large"), "%v", second.err)
-	require.NoError(t, helper.App.Attempts.UploadScreenClipChunk(ctx, desktop.inv, attempt.UploadScreenClipChunkCommand{
+	require.NoError(t, helper.App.AttemptIntegrity.UploadScreenClipChunk(ctx, desktop.inv, integrity.UploadScreenClipChunkCommand{
 		Access: access, ClipID: first.id, Index: 0, Body: bytes.NewReader(partial), Size: int64(len(partial)),
 	}))
 	_, err = persistence.GetMaster().Exec(ctx, `UPDATE exam_attempt_screen_clips SET state='failed',failure='rejected',revision=revision+1 WHERE id=?`, first.id.String())
@@ -392,16 +395,16 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 	require.True(t, apperror.Is(begin(second.id), "exam.attempt.screen_clip_too_large"), "failed upload still occupies storage until retirement")
 
 	// Submission ends the Attempt; the manager's clip, never taken, fails.
-	_, err = helper.App.Attempts.SubmitExamAttempt(ctx, desktop.inv, attempt.SubmitCommand{
-		Access: attempt.WorkspaceMutationAccess{CandidateAccess: access, ParticipationID: security.ParticipationID,
+	_, err = helper.App.AttemptSubmission.SubmitExamAttempt(ctx, desktop.inv, submission.SubmitCommand{
+		Access: participation.WorkspaceMutationAccess{CandidateAccess: access, ParticipationID: security.ParticipationID,
 			Generation: security.Generation},
 		ExpectedCurrentRevisionID: published.ID, ExpectedWorkspaceCursor: connected.Workspace.Cursor,
 		IdempotencyKey: "native-flow-submit",
 	})
 	require.NoError(t, err)
-	_, err = helper.App.Attempts.RecheckCandidateConnection(ctx, connected.Access)
+	_, err = helper.App.AttemptParticipation.RecheckCandidateConnection(ctx, connected.Access)
 	require.Error(t, err, "submission ends authority for the bound subscription")
-	clips, err := helper.App.Attempts.ListScreenClips(ctx, managerInv, examID, sittingID, access.AttemptID)
+	clips, err := helper.App.AttemptIntegrity.ListScreenClips(ctx, managerInv, examID, sittingID, access.AttemptID)
 	require.NoError(t, err)
 	require.Len(t, clips, 6)
 	for _, clip := range clips {

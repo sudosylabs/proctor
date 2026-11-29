@@ -15,6 +15,8 @@ import (
 	"github.com/sudosylabs/proctor/server/app/exam"
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 	attemptworkspace "github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/exam/correction"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
@@ -45,7 +47,9 @@ type FileContent interface {
 	exam.ExportContent
 	exam.CopyContent
 	administration.AuditExportContent
-	attempt.Content
+	attempt.ResourceContent
+	integrity.Content
+	submission.Content
 	attemptworkspace.Content
 	resource.FileContent
 	correction.Content

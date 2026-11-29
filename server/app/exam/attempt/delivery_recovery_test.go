@@ -15,6 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -51,9 +53,9 @@ func TestBrowserDeliveryRefusalRequiresFreshOwnedRecovery(t *testing.T) {
 	for _, name := range []string{"current", "revoked", "wrong source", "wrong participation", "invalid counters", "unrelated error", "admission full"} {
 		t.Run(name, func(t *testing.T) {
 			p := &recoveryStoreFake{}
-			f := newFixture(t, func(f *fixture, deps *Dependencies) {
+			f := newFixture(t, func(f *fixture, deps *delivery.Dependencies) {
 				p.BrowserDeliveryStore, p.DeliveryBudgetStore = f.persistence, f.persistence
-				deps.BrowserDelivery, deps.DeliveryBudget = p, p
+				deps.Browser, deps.Budget = p, p
 			})
 			part := model.NewAttemptParticipationID()
 			source := model.BrowserSourceSessionID("00000000-0000-4000-8000-000000000001")
@@ -74,7 +76,7 @@ func TestBrowserDeliveryRefusalRequiresFreshOwnedRecovery(t *testing.T) {
 			case "unrelated error":
 				p.refusal = store.NewErrNotFound("browser_delivery", string(source))
 			}
-			_, err := f.service.BrowserDeliveryReceipts(context.Background(), f.inv, BrowserSourceQuery{Access: CandidateAccess{AttemptID: f.attemptID}, SourceSessionID: source, ParticipationID: part}, 1, 32)
+			_, err := f.delivery.BrowserDeliveryReceipts(context.Background(), f.inv, delivery.BrowserSourceQuery{Access: participation.CandidateAccess{AttemptID: f.attemptID}, SourceSessionID: source, ParticipationID: part}, 1, 32)
 			var fault *apperror.Error
 			require.ErrorAs(t, err, &fault)
 			var carrier interface {

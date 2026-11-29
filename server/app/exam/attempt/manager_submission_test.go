@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -41,7 +42,7 @@ func TestManagerEndSealsWithPrivateReasonOutsideCandidateReceipt(t *testing.T) {
 		ClassID: target.ClassID, CandidateUserID: target.CandidateUserID, ParticipationID: target.ParticipationID,
 		Generation: target.Generation, ConnectionID: target.ConnectionID}, ConnectionClosed: true}
 	privateReason := "candidate requested an assisted early end"
-	result, err := f.service.EndExamAttemptByManager(context.Background(), f.inv, ManagerEndCommand{ExamID: target.ExamID,
+	result, err := f.submission.EndExamAttemptByManager(context.Background(), f.inv, submission.ManagerEndCommand{ExamID: target.ExamID,
 		SittingID: target.SittingID, AttemptID: target.AttemptID, ExpectedAttemptRevision: 4,
 		PrivateReason: privateReason, IdempotencyKey: "manager-end-once"})
 	require.NoError(t, err)
@@ -81,7 +82,7 @@ func TestManagerEndConcealsSelfAccessAndFailsClosedOnAuditFailure(t *testing.T) 
 				f.control.Audits.FailCompletions(test.auditErr)
 			}
 			privateReason := "manager must never end their own Attempt"
-			_, err := f.service.EndExamAttemptByManager(context.Background(), f.inv, ManagerEndCommand{
+			_, err := f.submission.EndExamAttemptByManager(context.Background(), f.inv, submission.ManagerEndCommand{
 				ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID,
 				ExpectedAttemptRevision: 4, PrivateReason: privateReason, IdempotencyKey: "self-manager-end",
 			})

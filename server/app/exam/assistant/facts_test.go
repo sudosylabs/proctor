@@ -16,7 +16,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/cluster"
 	"github.com/sudosylabs/proctor/server/model"
@@ -37,9 +37,9 @@ func TestLifecycleFactWakesLocalAndPeerTurnsByScope(t *testing.T) {
 	ctx := t.Context()
 	sitting, otherSitting := model.NewExamSittingID(), model.NewExamSittingID()
 	id, other := model.NewExamAttemptID(), model.NewExamAttemptID()
-	run := &turnRun{candidate: attempt.AssistantCandidate{SittingID: sitting}, wake: make(chan struct{}, 1)}
-	otherRun := &turnRun{candidate: attempt.AssistantCandidate{SittingID: otherSitting}, wake: make(chan struct{}, 1)}
-	peerRun := &turnRun{candidate: attempt.AssistantCandidate{SittingID: sitting}, wake: make(chan struct{}, 1)}
+	run := &turnRun{candidate: participation.AssistantCandidate{SittingID: sitting}, wake: make(chan struct{}, 1)}
+	otherRun := &turnRun{candidate: participation.AssistantCandidate{SittingID: otherSitting}, wake: make(chan struct{}, 1)}
+	peerRun := &turnRun{candidate: participation.AssistantCandidate{SittingID: sitting}, wake: make(chan struct{}, 1)}
 	transport := &recordingWakeCluster{}
 	service := &Service{cluster: transport, runs: map[model.ExamAttemptID]*turnRun{id: run, other: otherRun}}
 	facts := NewFacts(service, nil, nil, nil)

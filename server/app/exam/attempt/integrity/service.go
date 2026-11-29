@@ -14,8 +14,8 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attempteffects"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/invocation"
@@ -82,7 +82,7 @@ type ScreenClipViewAuthorization struct {
 
 // Dependencies contains the stores and capabilities integrity uses.
 type Dependencies struct {
-	Effects                attempteffects.Integrity
+	Effects                effects.Integrity
 	Attempts               AttemptStore
 	Sittings               SittingStore
 	FocusLoss              store.ExamFocusLossStore
@@ -110,7 +110,7 @@ type Dependencies struct {
 
 // Service owns focus loss, browser evidence, preflight and screen clips.
 type Service struct {
-	effects                attempteffects.Integrity
+	effects                effects.Integrity
 	attempts               AttemptStore
 	sittings               SittingStore
 	focusLoss              store.ExamFocusLossStore

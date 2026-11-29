@@ -8,19 +8,12 @@
 package attempt
 
 import (
-	"context"
-
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
-	"github.com/sudosylabs/proctor/server/model"
 )
 
 var storeErrors = attemptfault.StoreErrors
 
 func storeError(table apperror.StoreTable, err error) error {
 	return attemptfault.Store(table, err)
-}
-
-func (s *Service) failAudit(ctx context.Context, auditID model.AuditEventID, err error) error {
-	return attemptfault.FailAudit(ctx, s.auditor, auditID, err)
 }

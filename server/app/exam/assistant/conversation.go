@@ -16,6 +16,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -55,7 +56,7 @@ func unavailable() error { return apperror.New("exam.attempt.assistant_unavailab
 // SendMessageCommand is one candidate message. The same idempotency key and
 // text return the turn the first send started.
 type SendMessageCommand struct {
-	Access         attempt.CandidateAccess
+	Access         participation.CandidateAccess
 	Text           string
 	IdempotencyKey string
 }
@@ -81,7 +82,7 @@ func (s *Service) SendMessage(ctx context.Context, inv invocation.Invocation, co
 		model.ContainsControlCharacter(stripLayout(command.Text)) {
 		return SendMessageResult{}, apperror.Invalid("exam.attempt.invalid", "text")
 	}
-	candidate, err := s.attempts.VerifyAssistantCandidate(ctx, inv, command.Access)
+	candidate, err := s.participation.VerifyAssistantCandidate(ctx, inv, command.Access)
 	if err != nil {
 		return SendMessageResult{}, err
 	}
@@ -211,7 +212,7 @@ func (s *Service) ExportTranscript(ctx context.Context, inv invocation.Invocatio
 
 // CancelTurnCommand stops the candidate's running turn.
 type CancelTurnCommand struct {
-	Access attempt.CandidateAccess
+	Access participation.CandidateAccess
 	TurnID model.AssistantTurnID
 }
 
@@ -225,7 +226,7 @@ func (s *Service) CancelTurn(ctx context.Context, inv invocation.Invocation, com
 	if !command.TurnID.IsValid() {
 		return apperror.Invalid("exam.attempt.invalid", "turn_id")
 	}
-	candidate, err := s.attempts.VerifyAssistantCandidate(ctx, inv, command.Access)
+	candidate, err := s.participation.VerifyAssistantCandidate(ctx, inv, command.Access)
 	if err != nil {
 		return err
 	}
@@ -247,7 +248,7 @@ func (s *Service) CancelTurn(ctx context.Context, inv invocation.Invocation, com
 
 // DecideApprovalCommand answers an approval request for a command or an edit.
 type DecideApprovalCommand struct {
-	Access attempt.CandidateAccess
+	Access participation.CandidateAccess
 	CallID model.AssistantCallID
 	Accept bool
 }
@@ -262,7 +263,7 @@ func (s *Service) DecideApproval(ctx context.Context, inv invocation.Invocation,
 	if !command.CallID.IsValid() {
 		return apperror.Invalid("exam.attempt.invalid", "call_id")
 	}
-	candidate, err := s.attempts.VerifyAssistantCandidate(ctx, inv, command.Access)
+	candidate, err := s.participation.VerifyAssistantCandidate(ctx, inv, command.Access)
 	if err != nil {
 		return err
 	}
@@ -290,7 +291,7 @@ func stripLayout(text string) string {
 	return string(out)
 }
 
-func (s *Service) beginControlAudit(ctx context.Context, inv invocation.Invocation, candidate attempt.AssistantCandidate,
+func (s *Service) beginControlAudit(ctx context.Context, inv invocation.Invocation, candidate participation.AssistantCandidate,
 	operation string) (model.AuditEventID, error) {
 	return s.auditor.Begin(ctx, access.Mutation{Invocation: inv, Action: model.ActionExamSittingParticipate,
 		Resource: model.Resource{Type: model.ResourceExamSitting, ID: candidate.SittingID.String()}, ScopeType: model.RoleScopeClass,

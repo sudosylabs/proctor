@@ -51,7 +51,8 @@ func newJobRuntime(
 	if deps.Store.Job() == nil {
 		return jobRuntime{}, nil
 	}
-	if exams.sittings == nil || exams.attempts == nil {
+	if exams.sittings == nil || exams.attempts.participation == nil ||
+		exams.attempts.delivery == nil || exams.attempts.submission == nil {
 		return jobRuntime{}, errors.New("Examination lifecycle use cases are required when Jobs are enabled")
 	}
 
@@ -243,7 +244,7 @@ func buildApplicationJobDefinitions(
 		jobs.NewMFARekey(deps.Store.MFA(), deps.MFASecretSealer),
 		jobs.NewInvitationMaintenance(deps.Store.Invitation(), deps.Store.OnboardingImport(), deps.FileContent, jobStore, now),
 		jobs.NewExamSittingLifecycle(exams.sittings),
-		jobs.NewExamSittingSealing(exams.sittings, exams.attempts.SubmissionService, jobStore, now, model.NewJobID),
+		jobs.NewExamSittingSealing(exams.sittings, exams.attempts.submission, jobStore, now, model.NewJobID),
 		jobs.NewExamSittingLifecycleRecovery(exams.sittings, jobStore, now),
 		jobs.NewExamExportBuild(exams.exports),
 		jobs.NewExamExportCleanup(deps.Store.ExamExport(), deps.FileContent, jobStore, now),
@@ -273,7 +274,7 @@ func buildApplicationJobDefinitions(
 	recurrences = append(recurrences, *historyCleanup.Recurrence)
 
 	periodicTasks := []job.PeriodicTask{
-		jobs.NewExamAttemptExpiryTask(exams.attempts.ParticipationService, exams.attempts.DeliveryService),
+		jobs.NewExamAttemptExpiryTask(exams.attempts.participation, exams.attempts.delivery),
 		jobs.NewLostAttemptSweepTask(jobStore, deps.JobRecorder),
 	}
 	periodicTasks = append(periodicTasks, identity.MaintenanceTasks(deps.Store)...)

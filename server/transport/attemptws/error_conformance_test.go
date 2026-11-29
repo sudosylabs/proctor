@@ -23,7 +23,7 @@ func TestConnectMetadataCapacityDetailsMatchAsyncAPI(t *testing.T) {
 	f := newAttemptFixture(t)
 	capacity := metadataCapacityFixture(t)
 	f.store.connectErr = capacity
-	client := newTestClient(t, f.service)
+	client := newTestClient(t, f)
 	request := validExamAttemptConnectRequest(t, f.sitting.ID, "connect", model.NewCredentialToken())
 	client.handleRequest(t.Context(), requestWithData(t, 1, examAttemptConnectAction, request))
 	reply := nextInboundResponse(t, client)
@@ -56,7 +56,7 @@ func TestBrowserStartRefusalDetailsMatchAsyncAPI(t *testing.T) {
 				return &store.BrowserSourceRefusal{Code: code, Status: status, Capacity: capacity}
 			}
 
-			client := newTestClient(t, f.service)
+			client := newTestClient(t, f)
 			binding := f.admit(client, 1)
 			request := examAttemptBrowserStartRequest{
 				Generation: 1, ContinuityCredential: model.NewCredentialToken(), ParticipationID: binding.participationID.String(),

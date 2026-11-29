@@ -17,7 +17,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/realtime"
@@ -241,7 +241,7 @@ func testSessionTool(t *testing.T, started time.Time, now func() time.Time) (*tu
 	publisher := &realtimetest.Publisher{}
 	editor := store.ExamAttemptWorkspaceEditorAccess{AttemptID: id, CandidateUserID: model.NewUserID()}
 	run := &turnRun{service: &Service{terminals: terminals, transcripts: transcript, publisher: publisher, now: now},
-		ctx: t.Context(), access: attempt.CandidateAccess{AttemptID: id}, key: store.AssistantRunAccess{Editor: editor},
+		ctx: t.Context(), access: participation.CandidateAccess{AttemptID: id}, key: store.AssistantRunAccess{Editor: editor},
 		target: realtime.AssistantTarget{ExamID: model.NewExamID(), SittingID: model.NewExamSittingID()}}
 	return run, transcript, machine, publisher
 }

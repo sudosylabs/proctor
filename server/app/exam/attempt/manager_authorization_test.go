@@ -17,6 +17,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access/accesstest"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 	"github.com/sudosylabs/proctor/server/app/exam/sitting"
 	"github.com/sudosylabs/proctor/server/app/invocation"
@@ -301,7 +302,7 @@ func TestScreenClipsAreForTheSittingsManagersAndTheSubmissionsReviewers(t *testi
 	submission := &store.ExamSubmissionAuthorization{SubmissionID: model.NewSubmissionID(), ExamID: managers.exam.ID,
 		SittingID: sittingID, AttemptID: attemptID, CandidateUserID: model.NewUserID(), AcademicUnitID: unitID}
 	submissions.authorization = submission
-	adapter := SittingManagerAuthorizer{Sittings: managers.service, Submissions: submissions}
+	adapter := integrity.SittingManagerAuthorizer{Sittings: managers.service, Submissions: submissions}
 
 	viewer, err := adapter.AuthorizeScreenClipView(context.Background(), managers.call(managers.managerID, "clip-view"), sittingID, attemptID)
 	require.NoError(t, err)

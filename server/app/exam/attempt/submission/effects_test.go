@@ -15,7 +15,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attempteffects"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/model"
@@ -54,7 +54,7 @@ func submittedCalls(t *testing.T, result SubmissionResult, sittingClosedConnecti
 			result.ConnectionID, model.AttemptConnectionCloseSittingClosed, result.Receipt.SubmittedAt)))
 	}
 	calls = append(calls, operationalInvalidationCalls(t, result.ExamID, result.SittingID, result.CandidateUserID)...)
-	return append(calls, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: attempteffects.ConnectionBindingKey, BindingID: result.ConnectionID.String()})
+	return append(calls, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: effects.ConnectionBindingKey, BindingID: result.ConnectionID.String()})
 }
 
 // published returns a function that turns a constructed event into the call
@@ -121,7 +121,7 @@ func TestSubmissionEffectPublishesSafeManagerAndCandidateFactsThenUnbindsExactCo
 	require.Equal(t, "manager.sitting_board.changed", calls[4].Event.Name)
 	require.Equal(t, published(t)(realtime.NewCurrentUserContextChangedEvent(result.CandidateUserID)), calls[5])
 	require.Equal(t, realtimetest.Call{
-		Method: realtimetest.Unbind, BindingKey: attempteffects.ConnectionBindingKey, BindingID: result.ConnectionID.String(),
+		Method: realtimetest.Unbind, BindingKey: effects.ConnectionBindingKey, BindingID: result.ConnectionID.String(),
 	}, calls[6])
 	requireEventDataOmits(t, calls, "path", "content", "source", "evidence", "sequence", "credential", "session", "private")
 }
@@ -156,7 +156,7 @@ func TestAutomaticSubmissionEffectPublishesSittingClosedFactsAndUnbindsExactConn
 	require.Equal(t, "manager.sitting_board.changed", calls[5].Event.Name)
 	require.Equal(t, published(t)(realtime.NewCurrentUserContextChangedEvent(result.CandidateUserID)), calls[6])
 	require.Equal(t, realtimetest.Call{
-		Method: realtimetest.Unbind, BindingKey: attempteffects.ConnectionBindingKey, BindingID: result.ConnectionID.String(),
+		Method: realtimetest.Unbind, BindingKey: effects.ConnectionBindingKey, BindingID: result.ConnectionID.String(),
 	}, calls[7])
 	require.Contains(t, string(calls[3].Event.Data), `"close_reason":"sitting_closed"`)
 	requireEventDataOmits(t, calls, "path", "content", "source", "evidence", "sequence", "credential", "session", "private")

@@ -25,7 +25,7 @@ func TestAttemptCommandLocalizesErrorWithoutChangingCode(t *testing.T) {
 		"fr.json": {Data: []byte(`[{"id":"websocket.error.exam_attempt.focus_loss.signal_invalid","translation":"Signal de perte de focus invalide."}]`)},
 	}, localization.EnglishLocale)
 	require.NoError(t, err)
-	client := newLocalizedTestClient(t, newAttemptFixture(t).service, localizer, "fr")
+	client := newLocalizedTestClient(t, newAttemptFixture(t), localizer, "fr")
 	client.handleRequest(t.Context(), &websocket.Request{Action: examAttemptFocusLossAction, Sequence: 1, Data: json.RawMessage(`{}`)})
 	reply := nextInboundResponse(t, client)
 	require.Equal(t, int64(1), reply.Sequence)

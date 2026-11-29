@@ -89,7 +89,7 @@ func TestExamAttemptConnectAndFocusLossFramesMatchAsyncAPI(t *testing.T) {
 	f.store.focusOutcome = model.IntegrityOutcomeFlagAndWarn
 	f.store.databaseTime = f.at.Add(time.Minute)
 	sittingID := f.sitting.ID
-	runtime := newTestClient(t, f.service)
+	runtime := newTestClient(t, f)
 	credential := model.NewCredentialToken()
 
 	connect := requestWithData(t, 1, examAttemptConnectAction, validExamAttemptConnectRequest(t, sittingID, "connect", credential))

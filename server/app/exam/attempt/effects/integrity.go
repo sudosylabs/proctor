@@ -5,8 +5,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-// Package attempteffects shares post-commit publications across attempt owners.
-package attempteffects
+// Package effects shares post-commit publications across attempt owners.
+package effects
 
 import (
 	"context"

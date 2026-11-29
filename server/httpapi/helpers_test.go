@@ -20,6 +20,10 @@ import (
 	"github.com/sudosylabs/proctor/server/app/administration"
 	"github.com/sudosylabs/proctor/server/app/exam"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 	"github.com/sudosylabs/proctor/server/app/exam/correction"
 	"github.com/sudosylabs/proctor/server/app/exam/resource"
 	"github.com/sudosylabs/proctor/server/app/exam/review"
@@ -90,7 +94,9 @@ func completeHTTPApplication() *app.App {
 		ExamAuthoring: &exam.Authoring{}, ExamPublication: &exam.Publication{},
 		Sittings: &sitting.Service{}, Corrections: &correction.Service{},
 		Resources: &resource.Service{}, StarterWorkspaces: &workspace.Service{},
-		Attempts: &attempt.Service{}, Reviews: &review.Service{},
+		Attempts: &attempt.Service{}, AttemptParticipation: &participation.Service{},
+		AttemptIntegrity: &integrity.Service{}, AttemptDelivery: &delivery.Service{}, AttemptSubmission: &submission.Service{},
+		Reviews:     &review.Service{},
 		ExamRecords: &exam.Records{}, ExamExports: &exam.Exports{},
 	}
 }

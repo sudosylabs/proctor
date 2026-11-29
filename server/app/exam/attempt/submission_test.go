@@ -19,11 +19,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
-
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 	"github.com/sudosylabs/proctor/server/app/mail"
 	"github.com/sudosylabs/proctor/server/app/mailtest"
 	"github.com/sudosylabs/proctor/server/model"
@@ -51,8 +51,8 @@ func TestSubmitSealsExactAcknowledgedStateBeforePublishingEffects(t *testing.T) 
 		SittingID: f.sitting.ID, ClassID: f.sitting.ClassID, CandidateUserID: f.userID,
 		ParticipationID: participationID, Generation: 3, ConnectionID: f.connectionID}
 
-	result, err := f.service.SubmitExamAttempt(context.Background(), f.inv, SubmitCommand{
-		Access: WorkspaceMutationAccess{CandidateAccess: CandidateAccess{AttemptID: f.attemptID,
+	result, err := f.submission.SubmitExamAttempt(context.Background(), f.inv, submission.SubmitCommand{
+		Access: participation.WorkspaceMutationAccess{CandidateAccess: participation.CandidateAccess{AttemptID: f.attemptID,
 			ConnectionID: f.connectionID, ContinuityCredential: credential}, ParticipationID: participationID, Generation: 3},
 		ExpectedCurrentRevisionID: revisionID, ExpectedWorkspaceCursor: 11, FinalFocusLossSequence: 7,
 		IdempotencyKey: "test-key",
@@ -124,7 +124,7 @@ func TestSubmitReplayReturnsRetainedReceiptAndSuppressesEffects(t *testing.T) {
 		SittingID: f.sitting.ID, ClassID: f.sitting.ClassID, CandidateUserID: f.userID,
 		ParticipationID: mutationAccess.ParticipationID, Generation: mutationAccess.Generation, ConnectionID: mutationAccess.ConnectionID, Replayed: true}
 
-	result, err := f.service.SubmitExamAttempt(context.Background(), f.inv, SubmitCommand{Access: mutationAccess,
+	result, err := f.submission.SubmitExamAttempt(context.Background(), f.inv, submission.SubmitCommand{Access: mutationAccess,
 		ExpectedCurrentRevisionID: revisionID, ExpectedWorkspaceCursor: 0, FinalFocusLossSequence: 0,
 		IdempotencyKey: "test-key"})
 	require.NoError(t, err)
@@ -148,7 +148,7 @@ func TestManagedSubmissionNestedOwnershipMismatchIsConcealed(t *testing.T) {
 	submissionID := model.NewSubmissionID()
 	f.submissions.authorization = &store.ExamSubmissionAuthorization{SubmissionID: submissionID,
 		ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID, CandidateUserID: model.NewUserID(), AcademicUnitID: f.unitID}
-	_, err := f.service.GetExamSubmission(context.Background(), f.inv, GetSubmissionQuery{ExamID: model.NewExamID(),
+	_, err := f.submission.GetExamSubmission(context.Background(), f.inv, submission.GetSubmissionQuery{ExamID: model.NewExamID(),
 		SittingID: f.sitting.ID, AttemptID: f.attemptID, SubmissionID: submissionID})
 	require.True(t, apperror.Is(err, "resource.not_found"), "error=%v order=%v", err, f.order)
 	require.True(t, chainHasCode(err, "exam.attempt.not_found"), "error=%v order=%v", err, f.order)
@@ -162,18 +162,18 @@ func TestOpenSubmissionFileAuthorizesThenStreamsRetainedStarterBytes(t *testing.
 	f := newFixture(t)
 	// Submissions are read by the Exam's Manager.
 	useManagerCall(f)
-	submission := submissionFixture(t, f, 5)
+	retained := submissionFixture(t, f, 5)
 	entryID, version, starterID := model.NewAttemptWorkspaceEntryID(), model.NewWorkspaceContentVersion(), model.NewStarterWorkspaceObjectID()
-	f.submissions.authorization = &store.ExamSubmissionAuthorization{SubmissionID: submission.ID,
+	f.submissions.authorization = &store.ExamSubmissionAuthorization{SubmissionID: retained.ID,
 		ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID, CandidateUserID: model.NewUserID(), AcademicUnitID: f.unitID}
 	f.submissions.file = &store.ExamSubmissionFileSelector{Entry: store.ExamSubmissionManifestItem{EntryID: entryID,
 		Kind: model.StarterWorkspaceEntryFile, Path: "main.go", ContentVersion: version, MediaType: "text/x-go",
 		SizeBytes: 4, SHA256: strings.Repeat("a", 64)}, StorageOrigin: model.AttemptWorkspaceStorageStarter,
 		StarterObjectID: starterID, ContentVersion: version}
 
-	opened, err := f.service.OpenExamSubmissionFile(context.Background(), f.inv, OpenSubmissionFileQuery{
-		GetSubmissionQuery: GetSubmissionQuery{ExamID: f.sitting.ExamID, SittingID: f.sitting.ID,
-			AttemptID: f.attemptID, SubmissionID: submission.ID}, EntryID: entryID})
+	opened, err := f.submission.OpenExamSubmissionFile(context.Background(), f.inv, submission.OpenSubmissionFileQuery{
+		GetSubmissionQuery: submission.GetSubmissionQuery{ExamID: f.sitting.ExamID, SittingID: f.sitting.ID,
+			AttemptID: f.attemptID, SubmissionID: retained.ID}, EntryID: entryID})
 	require.NoError(t, err)
 	defer opened.Body.Close()
 	body, _ := io.ReadAll(opened.Body)
@@ -190,9 +190,9 @@ func TestOpenSubmissionFileStreamsRetainedAttemptOriginBytes(t *testing.T) {
 	f := newFixture(t)
 	// Submissions are read by the Exam's Manager.
 	useManagerCall(f)
-	submission := submissionFixture(t, f, 5)
+	retained := submissionFixture(t, f, 5)
 	entryID, version, objectID := model.NewAttemptWorkspaceEntryID(), model.NewWorkspaceContentVersion(), model.NewAttemptWorkspaceObjectID()
-	f.submissions.authorization = &store.ExamSubmissionAuthorization{SubmissionID: submission.ID,
+	f.submissions.authorization = &store.ExamSubmissionAuthorization{SubmissionID: retained.ID,
 		ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID, CandidateUserID: model.NewUserID(), AcademicUnitID: f.unitID}
 	f.submissions.file = &store.ExamSubmissionFileSelector{Entry: store.ExamSubmissionManifestItem{EntryID: entryID,
 		Kind: model.StarterWorkspaceEntryFile, Path: "answer.txt", ContentVersion: version, MediaType: "text/plain",
@@ -200,9 +200,9 @@ func TestOpenSubmissionFileStreamsRetainedAttemptOriginBytes(t *testing.T) {
 		AttemptObjectID: objectID, ContentVersion: version}
 	f.content.openAttemptBody = "work"
 
-	opened, err := f.service.OpenExamSubmissionFile(context.Background(), f.inv, OpenSubmissionFileQuery{
-		GetSubmissionQuery: GetSubmissionQuery{ExamID: f.sitting.ExamID, SittingID: f.sitting.ID,
-			AttemptID: f.attemptID, SubmissionID: submission.ID}, EntryID: entryID})
+	opened, err := f.submission.OpenExamSubmissionFile(context.Background(), f.inv, submission.OpenSubmissionFileQuery{
+		GetSubmissionQuery: submission.GetSubmissionQuery{ExamID: f.sitting.ExamID, SittingID: f.sitting.ID,
+			AttemptID: f.attemptID, SubmissionID: retained.ID}, EntryID: entryID})
 	require.NoError(t, err)
 	defer opened.Body.Close()
 	body, _ := io.ReadAll(opened.Body)
@@ -219,9 +219,9 @@ func TestOpenSubmissionFileFailsClosedOnRetainedSelectorMismatch(t *testing.T) {
 	f := newFixture(t)
 	// Submissions are read by the Exam's Manager.
 	useManagerCall(f)
-	submission := submissionFixture(t, f, 5)
+	retained := submissionFixture(t, f, 5)
 	entryID := model.NewAttemptWorkspaceEntryID()
-	f.submissions.authorization = &store.ExamSubmissionAuthorization{SubmissionID: submission.ID,
+	f.submissions.authorization = &store.ExamSubmissionAuthorization{SubmissionID: retained.ID,
 		ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID, CandidateUserID: model.NewUserID(), AcademicUnitID: f.unitID}
 	f.submissions.file = &store.ExamSubmissionFileSelector{Entry: store.ExamSubmissionManifestItem{
 		EntryID: model.NewAttemptWorkspaceEntryID(), Kind: model.StarterWorkspaceEntryFile, Path: "answer.txt",
@@ -229,9 +229,9 @@ func TestOpenSubmissionFileFailsClosedOnRetainedSelectorMismatch(t *testing.T) {
 		SHA256: strings.Repeat("b", 64)}, StorageOrigin: model.AttemptWorkspaceStorageAttempt,
 		AttemptObjectID: model.NewAttemptWorkspaceObjectID(), ContentVersion: model.NewWorkspaceContentVersion()}
 
-	_, err := f.service.OpenExamSubmissionFile(context.Background(), f.inv, OpenSubmissionFileQuery{
-		GetSubmissionQuery: GetSubmissionQuery{ExamID: f.sitting.ExamID, SittingID: f.sitting.ID,
-			AttemptID: f.attemptID, SubmissionID: submission.ID}, EntryID: entryID})
+	_, err := f.submission.OpenExamSubmissionFile(context.Background(), f.inv, submission.OpenSubmissionFileQuery{
+		GetSubmissionQuery: submission.GetSubmissionQuery{ExamID: f.sitting.ExamID, SittingID: f.sitting.ID,
+			AttemptID: f.attemptID, SubmissionID: retained.ID}, EntryID: entryID})
 	var fault *apperror.Error
 	require.ErrorAs(t, err, &fault, "error=%v starter=%s attempt=%s", err, f.content.starterID, f.content.openAttemptID)
 	require.Equal(t, "exam.attempt.unavailable", fault.Code(), "error=%v starter=%s attempt=%s", err, f.content.starterID, f.content.openAttemptID)
@@ -245,26 +245,26 @@ func TestListSubmissionManifestReturnsBoundedEntryIDKeysetAfterAuthorization(t *
 	f := newFixture(t)
 	// Submissions are read by the Exam's Manager.
 	useManagerCall(f)
-	submission := submissionFixture(t, f, 5)
-	f.submissions.authorization = &store.ExamSubmissionAuthorization{SubmissionID: submission.ID,
+	retained := submissionFixture(t, f, 5)
+	f.submissions.authorization = &store.ExamSubmissionAuthorization{SubmissionID: retained.ID,
 		ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID, CandidateUserID: model.NewUserID(), AcademicUnitID: f.unitID}
 	ids := []model.AttemptWorkspaceEntryID{model.NewAttemptWorkspaceEntryID(), model.NewAttemptWorkspaceEntryID(), model.NewAttemptWorkspaceEntryID()}
 	slices.SortFunc(ids, func(left, right model.AttemptWorkspaceEntryID) int {
 		return strings.Compare(left.String(), right.String())
 	})
-	f.submissions.manifest = &store.ExamSubmissionManifestPage{SubmissionID: submission.ID, WorkspaceCursor: 5,
-		ManifestDigest: submission.ManifestDigest, Items: []store.ExamSubmissionManifestItem{
+	f.submissions.manifest = &store.ExamSubmissionManifestPage{SubmissionID: retained.ID, WorkspaceCursor: 5,
+		ManifestDigest: retained.ManifestDigest, Items: []store.ExamSubmissionManifestItem{
 			{EntryID: ids[1], Kind: model.StarterWorkspaceEntryDirectory, Path: "src"},
 			{EntryID: ids[2], Kind: model.StarterWorkspaceEntryFile, Path: "src/main.go",
 				ContentVersion: model.NewWorkspaceContentVersion(), MediaType: "text/x-go", SizeBytes: 4, SHA256: strings.Repeat("a", 64)},
 		}}
 
-	page, err := f.service.ListExamSubmissionManifest(context.Background(), f.inv, ListSubmissionManifestQuery{
-		GetSubmissionQuery: GetSubmissionQuery{ExamID: f.sitting.ExamID, SittingID: f.sitting.ID,
-			AttemptID: f.attemptID, SubmissionID: submission.ID}, AfterEntryID: ids[0], Limit: 2,
+	page, err := f.submission.ListExamSubmissionManifest(context.Background(), f.inv, submission.ListSubmissionManifestQuery{
+		GetSubmissionQuery: submission.GetSubmissionQuery{ExamID: f.sitting.ExamID, SittingID: f.sitting.ID,
+			AttemptID: f.attemptID, SubmissionID: retained.ID}, AfterEntryID: ids[0], Limit: 2,
 	})
 	require.NoError(t, err)
-	require.Equal(t, submission.ID, page.SubmissionID, "page=%#v options=%#v", page, f.submissions.manifestOptions)
+	require.Equal(t, retained.ID, page.SubmissionID, "page=%#v options=%#v", page, f.submissions.manifestOptions)
 	require.Len(t, page.Items, 2, "page=%#v options=%#v", page, f.submissions.manifestOptions)
 	require.Equal(t, "src/main.go", page.Items[1].Path, "page=%#v options=%#v", page, f.submissions.manifestOptions)
 	require.Equal(t, ids[0], f.submissions.manifestOptions.AfterEntryID, "page=%#v options=%#v", page, f.submissions.manifestOptions)
@@ -277,18 +277,18 @@ func TestGetSubmissionAuthorizesCanonicalResourceBeforeProtectedRead(t *testing.
 	f := newFixture(t)
 	// Submissions are read by the Exam's Manager.
 	useManagerCall(f)
-	submission := submissionFixture(t, f, 5)
-	f.submissions.authorization = &store.ExamSubmissionAuthorization{SubmissionID: submission.ID,
+	retained := submissionFixture(t, f, 5)
+	f.submissions.authorization = &store.ExamSubmissionAuthorization{SubmissionID: retained.ID,
 		ExamID: f.sitting.ExamID, SittingID: f.sitting.ID, AttemptID: f.attemptID, CandidateUserID: model.NewUserID(), AcademicUnitID: f.unitID}
-	f.submissions.submission = submission
+	f.submissions.submission = retained
 
-	got, err := f.service.GetExamSubmission(context.Background(), f.inv, GetSubmissionQuery{ExamID: f.sitting.ExamID,
-		SittingID: f.sitting.ID, AttemptID: f.attemptID, SubmissionID: submission.ID})
+	got, err := f.submission.GetExamSubmission(context.Background(), f.inv, submission.GetSubmissionQuery{ExamID: f.sitting.ExamID,
+		SittingID: f.sitting.ID, AttemptID: f.attemptID, SubmissionID: retained.ID})
 	require.NoError(t, err)
 	require.Equal(t, *f.submissions.authorization, got.Authorization, "got=%#v authorized", got)
-	require.Equal(t, submission.ID, got.Submission.ID, "got=%#v authorized", got)
+	require.Equal(t, retained.ID, got.Submission.ID, "got=%#v authorized", got)
 	decisions := f.control.Audits.Decisions()
-	require.Equal(t, submission.ID.String(), decisions[len(decisions)-1].Resource.ID, "got=%#v authorized", got)
+	require.Equal(t, retained.ID.String(), decisions[len(decisions)-1].Resource.ID, "got=%#v authorized", got)
 	// Contract: authorization precedes reading the Submission.
 	require.Equal(t, []string{"submission.resolve_owner", "grants", "decision:" + string(model.ActionSubmissionView) + ":success", "submission.resolve_owner", "submission.get"}, f.order)
 }

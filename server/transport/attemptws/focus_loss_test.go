@@ -32,7 +32,7 @@ func TestConnectionRuntimeRejectsMissingOrUnknownFocusLossSchemaBeforeApplicatio
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			f := newAttemptFixture(t)
-			runtime := newTestClient(t, f.service)
+			runtime := newTestClient(t, f)
 			f.admit(runtime, 1)
 
 			runtime.handleRequest(context.Background(), &websocket.Request{Sequence: 1, Action: examAttemptFocusLossAction, Data: test.body})

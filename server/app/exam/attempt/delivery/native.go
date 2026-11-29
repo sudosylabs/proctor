@@ -14,8 +14,8 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attempteffects"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
@@ -446,13 +446,13 @@ func (s *Service) AppendNativeDelivery(
 	s.recordStatusDiscrepancies(value.StatusDiscrepancies)
 
 	for _, flagged := range value.Flagged {
-		effects := attempteffects.Outcome{
+		outcome := effects.Outcome{
 			ExamID:          target.ExamID,
 			SittingID:       target.SittingID,
 			AttemptID:       deliveryAccess.Access.AttemptID,
 			CandidateUserID: deliveryAccess.Access.CandidateUserID,
 			At:              value.Acknowledgement.Receipt.ReceivedAt,
-			Flagged: &attempteffects.FlagNotice{
+			Flagged: &effects.FlagNotice{
 				FlagID:           flagged.FlagID,
 				Kind:             flagged.Kind,
 				Outcome:          model.IntegrityOutcomeFlag,
@@ -463,22 +463,22 @@ func (s *Service) AppendNativeDelivery(
 			},
 		}
 		if suspended := flagged.Suspended; suspended != nil {
-			effects.Flagged.Outcome = model.IntegrityOutcomeFlagAndSuspend
-			effects.ClosedConnection = &suspended.ClosedConnection
-			effects.Suspension = &attempteffects.SuspensionNotice{
+			outcome.Flagged.Outcome = model.IntegrityOutcomeFlagAndSuspend
+			outcome.ClosedConnection = &suspended.ClosedConnection
+			outcome.Suspension = &effects.SuspensionNotice{
 				ConnectionID:    suspended.ClosedConnection.ID,
 				FlagID:          flagged.FlagID,
 				Suspension:      suspended.Suspension,
 				AttemptRevision: suspended.AttemptRevision,
 			}
-			effects.Invalidate = func() error {
+			outcome.Invalidate = func() error {
 				return errors.Join(
 					examnotify.PublishSittingBoardChanged(ctx, s.publisher, target.ExamID, target.SittingID),
-					attempteffects.PublishCandidateActivityChanged(ctx, s.publisher, deliveryAccess.Access.CandidateUserID),
+					effects.PublishCandidateActivityChanged(ctx, s.publisher, deliveryAccess.Access.CandidateUserID),
 				)
 			}
 		}
-		if effectErr := s.effects.Publish(ctx, effects); effectErr != nil {
+		if effectErr := s.effects.Publish(ctx, outcome); effectErr != nil {
 			s.publisher.Report(ctx, "exam_attempt_native_flagged", effectErr)
 		}
 	}
@@ -489,7 +489,7 @@ func (s *Service) AppendNativeDelivery(
 			value.Acknowledgement.Receipt.ReceivedAt)
 	}
 	if slices.ContainsFunc(value.Flagged, func(f store.NativeIntegrityFlagged) bool { return f.ScreenClipRequested }) {
-		attempteffects.PublishScreenClipsRequested(ctx, s.publisher, target.ExamID, target.SittingID, deliveryAccess.Access.AttemptID,
+		effects.PublishScreenClipsRequested(ctx, s.publisher, target.ExamID, target.SittingID, deliveryAccess.Access.AttemptID,
 			deliveryAccess.Access.CandidateUserID, value.Acknowledgement.Receipt.ReceivedAt)
 	}
 

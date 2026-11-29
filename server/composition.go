@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/identity"
@@ -35,6 +36,7 @@ import (
 	"github.com/sudosylabs/proctor/server/platform/executionhost"
 	"github.com/sudosylabs/proctor/server/plugin/zipexport"
 	"github.com/sudosylabs/proctor/server/pluginhost"
+	"github.com/sudosylabs/proctor/server/store"
 	"github.com/sudosylabs/proctor/server/tracing"
 	"github.com/sudosylabs/proctor/server/transport/attemptws"
 	"github.com/sudosylabs/proctor/server/websocket"
@@ -160,7 +162,13 @@ func composeConsumers(
 	// An absent runtime stays an untyped nil so the Server skips its stage.
 	var environmentRuntime runtimeComponent
 	if environments != nil {
-		if err = environments.Complete(application.AttemptWorkspace, application.Attempts.PublishAssistantSessionEnded); err != nil {
+		sittings := capabilities.persistence.ExamSitting()
+		publishEnd := func(ctx context.Context, sittingID model.ExamSittingID, attemptID model.ExamAttemptID,
+			candidate model.UserID, result *store.AssistantSessionEndResult,
+		) error {
+			return effects.PublishAssistantSessionEnded(ctx, sittings, application.ExamChanges, sittingID, attemptID, candidate, result)
+		}
+		if err = environments.Complete(application.AttemptWorkspace, publishEnd); err != nil {
 			return nil, err
 		}
 		environmentRuntime = environments
@@ -177,7 +185,7 @@ func composeConsumers(
 	buildInfo := resolveBuildInfo(input.overrides.BuildInfo)
 	webSocketHub, err := websocket.NewHub(
 		application.RealtimeAdmission,
-		attemptws.Commands(application.Attempts.ParticipationService, application.Attempts.IntegrityService),
+		attemptws.Commands(application.AttemptParticipation, application.AttemptIntegrity),
 		capabilities.logger,
 		snapshot.Server.PublicURL,
 		capabilities.nodeID,
@@ -248,7 +256,7 @@ func composeConsumers(
 		transport:             rootTransport,
 		websocket:             webSocketHub,
 		stopRealtimeHints: func(ctx context.Context) error {
-			return errors.Join(application.Attempts.CloseEvidenceHints(ctx), application.ExamChanges.Close(ctx))
+			return errors.Join(application.CloseAttemptEvidenceHints(ctx), application.ExamChanges.Close(ctx))
 		},
 		plugins:          capabilities.plugins,
 		pluginReconciler: reconciler,

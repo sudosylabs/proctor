@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package participation
 
 import (
 	"context"
@@ -37,6 +37,13 @@ type CorrectionAcknowledgementResult struct {
 	RuntimeCapabilities  store.CandidateRuntimeCapabilities
 }
 
+// CorrectionPresentation is the live scope and capabilities after acknowledgement.
+type CorrectionPresentation struct {
+	AttemptID           model.ExamAttemptID
+	SittingID           model.ExamSittingID
+	RuntimeCapabilities store.CandidateRuntimeCapabilities
+}
+
 // AcknowledgeExamAttemptCorrection idempotently records that the live
 // participation received a sitting correction, fenced by the participation
 // generation and by ExpectedCurrentRevisionID.
@@ -46,6 +53,9 @@ func (s *Service) AcknowledgeExamAttemptCorrection(
 	command AcknowledgeCorrectionCommand,
 ) (_ CorrectionAcknowledgementResult, resultErr error) {
 	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
+	if s.candidatePresentation == nil {
+		return CorrectionAcknowledgementResult{}, apperror.New("exam.attempt.unavailable")
+	}
 	selector, err := attemptaccess.Candidate(inv, command.Access.CandidateAccess)
 	if err != nil ||
 		!command.Access.ParticipationID.IsValid() ||
@@ -81,7 +91,7 @@ func (s *Service) AcknowledgeExamAttemptCorrection(
 	}
 	target, err := s.attempts.ResolveCorrectionAcknowledgementTarget(ctx, input)
 	if err != nil {
-		return CorrectionAcknowledgementResult{}, storeError(storeErrors, err)
+		return CorrectionAcknowledgementResult{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 
 	resource := model.Resource{Type: model.ResourceExamSitting, ID: target.SittingID.String()}
@@ -118,7 +128,7 @@ func (s *Service) AcknowledgeExamAttemptCorrection(
 	input.AuditEvent = auditEvent
 	stored, err := s.attempts.AcknowledgeCorrection(ctx, &input, commandIdempotency)
 	if err != nil {
-		return CorrectionAcknowledgementResult{}, storeError(storeErrors, err)
+		return CorrectionAcknowledgementResult{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 
 	// The board counts acknowledgements, so its managers refetch after a new
@@ -131,7 +141,7 @@ func (s *Service) AcknowledgeExamAttemptCorrection(
 
 	// The receipt is immutable; the gates are freshly resolved after commit,
 	// including an exact replay or another correction published in the meantime.
-	presentation, err := s.GetCandidateExamPresentation(ctx, inv, command.Access.CandidateAccess)
+	presentation, err := s.candidatePresentation(ctx, inv, command.Access.CandidateAccess)
 	if err != nil {
 		return CorrectionAcknowledgementResult{}, err
 	}

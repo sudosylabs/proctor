@@ -14,8 +14,8 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attempteffects"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -155,7 +155,7 @@ func (s *Service) EvaluateExamAttemptFocusLoss(
 	if !result.Duplicate && result.ScreenClipRequested {
 		// The flag asked for the minute either side of it; Desktop reads its clip
 		// requests only when told there are some.
-		attempteffects.PublishScreenClipsRequested(ctx, s.publisher, result.ExamID, result.SittingID, result.AttemptID, result.CandidateUserID, result.ReceivedAt)
+		effects.PublishScreenClipsRequested(ctx, s.publisher, result.ExamID, result.SittingID, result.AttemptID, result.CandidateUserID, result.ReceivedAt)
 	}
 
 	return result, nil

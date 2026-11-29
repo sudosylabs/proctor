@@ -23,7 +23,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/access/accesstest"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 	"github.com/sudosylabs/proctor/server/app/exam/sitting"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/mail"
@@ -284,10 +286,10 @@ func TestJobRecipeConnectsRuntimeOperationsAndProfileWake(t *testing.T) {
 		},
 		sharedMechanics{audit: control.Auditor},
 		control.Authorizer,
-		examServices{sittings: &sitting.Service{}, attempts: &attempt.Service{
-			ParticipationService: &attempt.ParticipationService{},
-			DeliveryService:      &attempt.DeliveryService{},
-			SubmissionService:    &attempt.SubmissionService{},
+		examServices{sittings: &sitting.Service{}, attempts: attemptServices{
+			participation: &participation.Service{},
+			delivery:      &delivery.Service{},
+			submission:    &submission.Service{},
 		}},
 		nil,
 		nil,
@@ -361,10 +363,10 @@ func TestApplicationJobDefinitionsIncludeSittingLifecycleAndDailyRecovery(t *tes
 			FileContent: constructionFileContentStub{},
 		},
 		sharedMechanics{},
-		examServices{sittings: &sitting.Service{}, attempts: &attempt.Service{
-			ParticipationService: &attempt.ParticipationService{},
-			DeliveryService:      &attempt.DeliveryService{},
-			SubmissionService:    &attempt.SubmissionService{},
+		examServices{sittings: &sitting.Service{}, attempts: attemptServices{
+			participation: &participation.Service{},
+			delivery:      &delivery.Service{},
+			submission:    &submission.Service{},
 		}},
 		nil,
 		nil,

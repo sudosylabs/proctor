@@ -14,6 +14,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptaccess"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/internal/attemptfault"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/exam/safemarkdown"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -59,7 +60,7 @@ type Resource struct {
 func (s *Service) GetCandidateExamPresentation(
 	ctx context.Context,
 	inv invocation.Invocation,
-	candidateAccess CandidateAccess,
+	candidateAccess participation.CandidateAccess,
 ) (_ Presentation, resultErr error) {
 	defer func() { resultErr = attemptfault.PublicFailures.Conceal(resultErr) }()
 	selector, err := attemptaccess.Candidate(inv, candidateAccess)
@@ -102,7 +103,7 @@ func (s *Service) GetCandidateExamPresentation(
 // OpenResourceQuery names one published resource through the candidate's
 // access.
 type OpenResourceQuery struct {
-	Access     CandidateAccess
+	Access     participation.CandidateAccess
 	ResourceID model.ExamResourceID
 }
 
@@ -138,4 +139,14 @@ func (s *Service) OpenCandidateExamResource(
 		SizeBytes: resolved.Resource.SizeBytes,
 		SHA256:    resolved.Resource.SHA256,
 	}, nil
+}
+
+// GetCandidateCorrectionPresentation resolves current capabilities after an acknowledgement commits.
+func (s *Service) GetCandidateCorrectionPresentation(
+	ctx context.Context, inv invocation.Invocation, access participation.CandidateAccess,
+) (participation.CorrectionPresentation, error) {
+	presentation, err := s.GetCandidateExamPresentation(ctx, inv, access)
+	return participation.CorrectionPresentation{
+		AttemptID: presentation.AttemptID, SittingID: presentation.SittingID, RuntimeCapabilities: presentation.RuntimeCapabilities,
+	}, err
 }

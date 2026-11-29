@@ -39,7 +39,9 @@ import (
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam"
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/integrity"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/submission"
 	attemptworkspace "github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/exam/sitting"
@@ -260,12 +262,12 @@ func runAttemptEnvironmentEndToEnd(t *testing.T, disconnect bool) {
 	// The running server delivers domain events and owns environments.
 	startIntegrationServer(t, helper)
 	desktop := signInDesktop(t, ctx, helper, origin, build, candidate.Username, password)
-	prepared, err := helper.App.Attempts.PrepareExamSecurityPreflight(ctx, desktop.inv, attempt.PrepareSecurityPreflightCommand{
+	prepared, err := helper.App.AttemptIntegrity.PrepareExamSecurityPreflight(ctx, desktop.inv, integrity.PrepareSecurityPreflightCommand{
 		SittingID: sittingID, NativeRegistryDigest: build.NativeAgreement.RegistryDigest(),
 		ConfigurationManifestFingerprint: build.ConfigurationManifest.Fingerprint(), IdempotencyKey: "execution-flow-prepare",
 	})
 	require.NoError(t, err)
-	eligible, err := helper.App.Attempts.ReportExamSecurityPreflight(ctx, desktop.inv, attempt.ReportSecurityPreflightCommand{
+	eligible, err := helper.App.AttemptIntegrity.ReportExamSecurityPreflight(ctx, desktop.inv, integrity.ReportSecurityPreflightCommand{
 		PreflightID: prepared.Challenge.PreflightID, IdempotencyKey: "execution-flow-report",
 		Report: model.SecurityPreflightReport{
 			Challenge: prepared.Challenge.Challenge, PolicyDigest: prepared.Resolved.Policy.Digest,
@@ -285,14 +287,14 @@ func runAttemptEnvironmentEndToEnd(t *testing.T, disconnect bool) {
 		Presentation: model.AttemptConfigurationPresentation{ColorTheme: "dark", ZoomPercent: 100, EditorFontSizePX: 14,
 			EditorLineHeightPX: 22, ScreenReaderMode: "auto", AnnouncementMode: "auto", CursorStyle: "line", CursorBlinking: "blink"},
 		ApprovedCommands: []string{}, ApprovedKeybindings: []string{}}
-	connected, err := helper.App.Attempts.ConnectExamAttempt(ctx, desktop.inv, attempt.ConnectCommand{
+	connected, err := helper.App.AttemptParticipation.ConnectExamAttempt(ctx, desktop.inv, participation.ConnectCommand{
 		Security:  model.ConnectSecurity{Kind: "preflight", PreflightID: prepared.Challenge.PreflightID, ReportDigest: eligible.ReportDigest},
 		SittingID: sittingID, ContinuityCredential: credential, IdempotencyKey: "execution-flow-connect",
 		ConfigurationManifestFingerprint: build.ConfigurationManifest.Fingerprint(), InitialConfiguration: &configuration,
 	})
 	require.NoError(t, err)
-	access := attempt.CandidateAccess{AttemptID: connected.Attempt.ID, ConnectionID: connected.Connection.ID, ContinuityCredential: credential}
-	stopRenewal := renewExecutionTestParticipation(t, helper.App.Attempts, desktop.inv, access, connected)
+	access := participation.CandidateAccess{AttemptID: connected.Attempt.ID, ConnectionID: connected.Connection.ID, ContinuityCredential: credential}
+	stopRenewal := renewExecutionTestParticipation(t, helper.App.AttemptParticipation, desktop.inv, access, connected)
 
 	t.Cleanup(func() {
 		if t.Failed() {
@@ -352,7 +354,7 @@ func runAttemptEnvironmentEndToEnd(t *testing.T, disconnect bool) {
 	require.Equal(t, model.AttemptWorkspaceAuthorEnvironment, entry.Author.Kind)
 
 	// The editor saves a file: it reaches the guest.
-	mutation := attempt.WorkspaceMutationAccess{CandidateAccess: access,
+	mutation := participation.WorkspaceMutationAccess{CandidateAccess: access,
 		ParticipationID: connected.Security.ParticipationID, Generation: connected.Security.Generation}
 	saved := []byte("print('editor')\n")
 	savedSum := sha256.Sum256(saved)
@@ -448,7 +450,7 @@ func runAttemptEnvironmentEndToEnd(t *testing.T, disconnect bool) {
 
 	if disconnect {
 		stopRenewal()
-		closed, closeErr := helper.App.Attempts.CloseExamAttemptConnection(ctx, desktop.inv, attempt.CloseConnectionCommand{
+		closed, closeErr := helper.App.AttemptParticipation.CloseExamAttemptConnection(ctx, desktop.inv, participation.CloseConnectionCommand{
 			AttemptID: access.AttemptID, SittingID: sittingID, ClassID: connected.ClassID,
 			ConnectionID: access.ConnectionID, Reason: model.AttemptConnectionCloseTransport,
 		})
@@ -480,7 +482,7 @@ func runAttemptEnvironmentEndToEnd(t *testing.T, disconnect bool) {
 	seen := journal().CurrentCursor
 	require.NoError(t, guests.WriteGuest(ctx, restarted, "last.py", []byte("print('last')\n")))
 	stopRenewal()
-	submitted, err := helper.App.Attempts.SubmitExamAttempt(ctx, desktop.inv, attempt.SubmitCommand{
+	submitted, err := helper.App.AttemptSubmission.SubmitExamAttempt(ctx, desktop.inv, submission.SubmitCommand{
 		Access: mutation, ExpectedCurrentRevisionID: published.ID, ExpectedWorkspaceCursor: seen,
 		IdempotencyKey: "execution-flow-submit",
 	})
@@ -595,8 +597,8 @@ func saveIntegrationEnvironmentProfile(t *testing.T, ctx context.Context, persis
 	return created.Profile.ID
 }
 
-func renewExecutionTestParticipation(t *testing.T, service *attempt.Service, inv invocation.Invocation,
-	access attempt.CandidateAccess, connected attempt.ConnectionResult) func() {
+func renewExecutionTestParticipation(t *testing.T, service *participation.Service, inv invocation.Invocation,
+	access participation.CandidateAccess, connected participation.ConnectionResult) func() {
 	t.Helper()
 	// The integration flow can outlast the initial lease on a busy runner.
 	ctx, cancel := context.WithCancel(t.Context())
@@ -613,7 +615,7 @@ func renewExecutionTestParticipation(t *testing.T, service *attempt.Service, inv
 				return
 			case <-tick.C:
 			}
-			_, err := service.RenewExamAttemptParticipation(ctx, inv, attempt.RenewParticipationCommand{
+			_, err := service.RenewExamAttemptParticipation(ctx, inv, participation.RenewParticipationCommand{
 				Security: model.SecurityControl{ControlSequence: seq, PolicyDigest: security.Policy.Digest,
 					SecuritySessionID: security.SecuritySessionID, StreamID: security.DeliveryStreamID, DeliveryWatermarks: []model.DeliveryWatermark{}},
 				AttemptID: access.AttemptID, ParticipationID: security.ParticipationID, ConnectionID: access.ConnectionID,

@@ -17,8 +17,8 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
-	"github.com/sudosylabs/proctor/server/app/exam/attempt"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/delivery"
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/realtime"
@@ -187,9 +187,9 @@ func (s *Service) evaluateDesktopBuild(
 func (s *Service) ResolveAttemptDesktopBuild(
 	ctx context.Context,
 	principal model.Principal,
-) (attempt.DesktopBuildResolution, error) {
+) (participation.DesktopBuildResolution, error) {
 	if principal.Validate() != nil || !principal.HasRegisteredDesktopKey() {
-		return attempt.DesktopBuildResolution{}, errors.New("Desktop principal is invalid")
+		return participation.DesktopBuildResolution{}, errors.New("Desktop principal is invalid")
 	}
 
 	query := DesktopCompatibilityQuery{
@@ -203,7 +203,7 @@ func (s *Service) ResolveAttemptDesktopBuild(
 	if err != nil ||
 		result.Availability != model.DesktopAvailabilityReady ||
 		result.Compatibility != DesktopCompatibilityCompatible {
-		return attempt.DesktopBuildResolution{}, errors.New("Desktop build is not compatible")
+		return participation.DesktopBuildResolution{}, errors.New("Desktop build is not compatible")
 	}
 
 	for _, entry := range s.desktopBuilds.entries {
@@ -212,11 +212,11 @@ func (s *Service) ResolveAttemptDesktopBuild(
 			entry.Platform == principal.DesktopPlatform &&
 			entry.Architecture == principal.DesktopArchitecture &&
 			entry.RealtimeProtocol == query.RealtimeProtocol {
-			return attempt.DesktopBuildResolution{Build: entry, CompatibilityPolicyRevision: result.PolicyRevision}, nil
+			return participation.DesktopBuildResolution{Build: entry, CompatibilityPolicyRevision: result.PolicyRevision}, nil
 		}
 	}
 
-	return attempt.DesktopBuildResolution{}, errors.New("Desktop build is missing from the verified catalog")
+	return participation.DesktopBuildResolution{}, errors.New("Desktop build is missing from the verified catalog")
 }
 
 // AssessDesktopBuilds reports, for each build, whether the verified catalog

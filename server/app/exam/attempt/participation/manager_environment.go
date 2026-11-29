@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package attempt
+package participation
 
 import (
 	"context"
@@ -69,13 +69,13 @@ func (s *Service) ReplaceExamAttemptEnvironment(
 		return ReplaceEnvironmentResult{}, err
 	}
 
-	management, err := s.managers.AuthorizeSittingManage(ctx, inv, command.SittingID)
+	management, err := s.sittingAccess.AuthorizeSittingManage(ctx, inv, command.SittingID)
 	if err != nil {
 		return ReplaceEnvironmentResult{}, err
 	}
 	sitting, err := s.sittings.Resolve(ctx, command.SittingID)
 	if err != nil {
-		return ReplaceEnvironmentResult{}, storeError(storeErrors, err)
+		return ReplaceEnvironmentResult{}, attemptfault.Store(attemptfault.StoreErrors, err)
 	}
 	action := model.ActionExamSittingManage
 	if management.Override {
@@ -99,7 +99,7 @@ func (s *Service) ReplaceExamAttemptEnvironment(
 		return ReplaceEnvironmentResult{}, err
 	}
 	if sitting.Sitting.ExamID != command.ExamID {
-		return ReplaceEnvironmentResult{}, s.failAudit(ctx, auditID, apperror.New("exam.attempt.not_found"))
+		return ReplaceEnvironmentResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, apperror.New("exam.attempt.not_found"))
 	}
 
 	stored, err := s.environmentStore.Replace(ctx, &store.AttemptEnvironmentReplacement{
@@ -108,14 +108,14 @@ func (s *Service) ReplaceExamAttemptEnvironment(
 		ExpectedIncarnation: command.ExpectedIncarnation, AuditEventID: auditID, AuditAt: s.now(),
 	}, commandIdempotency)
 	if err != nil {
-		return ReplaceEnvironmentResult{}, s.failAudit(ctx, auditID, storeError(storeErrors, err))
+		return ReplaceEnvironmentResult{}, attemptfault.FailAudit(ctx, s.auditor, auditID, attemptfault.Store(attemptfault.StoreErrors, err))
 	}
 	if stored == nil || stored.Environment == nil || stored.Environment.AttemptID != command.AttemptID ||
 		stored.ReplaceBefore != command.ExpectedIncarnation+1 {
 		return ReplaceEnvironmentResult{}, apperror.New("exam.attempt.unavailable").Wrap(errors.New("inconsistent environment replacement"))
 	}
-	if !stored.Replayed && s.environments != nil {
-		s.environments.Wake(command.AttemptID)
+	if !stored.Replayed && s.effects.environments != nil {
+		s.effects.environments.Wake(command.AttemptID)
 	}
 	return ReplaceEnvironmentResult{Environment: *stored.Environment, ReplaceBefore: stored.ReplaceBefore,
 		Replayed: stored.Replayed}, nil

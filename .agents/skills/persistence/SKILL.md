@@ -127,6 +127,12 @@ Other fences keep their established order.
 - **CHECK constraints** enforce types, enums, formats and relations between
   columns of the same row. A Go constant owns each product ceiling. Text and
   document length limits stay in SQL.
+- **Defaults** use neutral starting values only: empty strings, `false`,
+  `0`, empty objects or arrays, initial revision `1`, the `-infinity`
+  sentinel, and singleton `TRUE`. Go supplies every other value on insert.
+- **Foreign keys** use the implicit `NO ACTION` behavior. Go locks the
+  parent, then deletes or detaches its children before deleting the parent
+  in the same transaction.
 - **Enum value lists stay** even though Go validates the type. Store SQL
   writes state literals that never pass through `IsValid`, and partial
   indexes and lifecycle CHECKs already name the values, so the list costs

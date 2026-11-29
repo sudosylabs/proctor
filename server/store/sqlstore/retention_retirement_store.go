@@ -498,9 +498,9 @@ func commitRetention(ctx context.Context, tx *sqlxTxWrapper, retirement *model.R
 func retireSubmissionIntegrity(ctx context.Context, tx *sqlxTxWrapper, id model.SubmissionID, at time.Time) error {
 	// Private review text and derived inventories expire with their evidence.
 	// Delete children first after the receipt has moved to retired. An export
-	// keeps only its ID, so its archive and
-	// exact retry survive source retirement. Screen clip chunk keys are
-	// reserved for the file content purge before their rows go.
+	// keeps only its ID, so its archive and exact retry survive source
+	// retirement. Reserve screen clip chunk keys for the file content purge
+	// before deleting their rows.
 	if _, err := tx.Exec(ctx, `INSERT INTO retention_purge_screen_clips(retirement_id, screen_clip_id, chunk_count)
 		SELECT r.id, c.id, cardinality(c.chunk_sha256)
 		FROM exam_attempt_screen_clips c

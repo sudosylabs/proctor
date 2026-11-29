@@ -38,7 +38,9 @@ type Seeder interface {
 	SeedLastLogin(context.Context, *store.UserLastLoginUpdate) error
 	SeedExpiredSession(context.Context, model.SessionID) error
 	SeedExpiredPersonalAccessToken(context.Context, model.PersonalAccessTokenID) error
-	// DatabaseNow reads PostgreSQL's clock, which decides every deadline.
+	// AdvanceClock moves this Store's test clock forward.
+	AdvanceClock(time.Duration) error
+	// DatabaseNow reads PostgreSQL's clock plus any test offset.
 	DatabaseNow(context.Context) (time.Time, error)
 }
 
@@ -57,6 +59,20 @@ func seeder(ss store.Store) Seeder {
 		panic("the store under test can't seed fixtures: pass a storetest.Seeded")
 	}
 	return seeder
+}
+
+// AdvanceClock moves the Store's clock forward by d.
+func AdvanceClock(t testing.TB, ss store.Store, d time.Duration) {
+	t.Helper()
+	require.NoError(t, seeder(ss).AdvanceClock(d))
+}
+
+// DatabaseNow returns the Store's current instant for test fixtures.
+func DatabaseNow(t testing.TB, ss store.Store) time.Time {
+	t.Helper()
+	now, err := seeder(ss).DatabaseNow(t.Context())
+	require.NoError(t, err)
+	return now
 }
 
 // WaitUntilPassed returns once both this process's clock and PostgreSQL's

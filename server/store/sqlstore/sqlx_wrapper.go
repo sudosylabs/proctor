@@ -26,6 +26,7 @@ type builder interface {
 }
 
 type sqlxExecutor interface {
+	clock() storeClock
 	Get(context.Context, any, string, ...any) error
 	GetBuilder(context.Context, any, builder) error
 	Select(context.Context, any, string, ...any) error
@@ -36,13 +37,16 @@ type sqlxExecutor interface {
 }
 
 type sqlxDBWrapper struct {
+	wallClock    storeClock
 	db           *sqlx.DB
 	queryTimeout time.Duration
 }
 
-func newSqlxDBWrapper(db *sqlx.DB, queryTimeout time.Duration) *sqlxDBWrapper {
-	return &sqlxDBWrapper{db: db, queryTimeout: queryTimeout}
+func newSqlxDBWrapper(db *sqlx.DB, queryTimeout time.Duration, clock storeClock) *sqlxDBWrapper {
+	return &sqlxDBWrapper{db: db, queryTimeout: queryTimeout, wallClock: clock}
 }
+
+func (w *sqlxDBWrapper) clock() storeClock { return w.wallClock }
 
 func (w *sqlxDBWrapper) DB() *sqlx.DB {
 	return w.db
@@ -121,6 +125,7 @@ func (w *sqlxDBWrapper) Begin(ctx context.Context) (*sqlxTxWrapper, error) {
 		return nil, err
 	}
 	return &sqlxTxWrapper{
+		wallClock:    w.wallClock,
 		tx:           tx,
 		queryTimeout: w.queryTimeout,
 		rebind:       w.db.Rebind,
@@ -142,10 +147,13 @@ func boundedQueryContext(ctx context.Context, timeout time.Duration) (context.Co
 }
 
 type sqlxTxWrapper struct {
+	wallClock    storeClock
 	tx           *sqlx.Tx
 	queryTimeout time.Duration
 	rebind       func(string) string
 }
+
+func (w *sqlxTxWrapper) clock() storeClock { return w.wallClock }
 
 func (w *sqlxTxWrapper) Get(ctx context.Context, dest any, query string, args ...any) error {
 	queryCtx, cancel := w.queryContext(ctx)

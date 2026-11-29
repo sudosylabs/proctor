@@ -460,15 +460,13 @@ func (s *SQLRetentionStore) ListExpiryRecords(
 		SELECT f.*, s.scheduled_at, s.expires_after, s.policy_revision, s.control_revision
 		FROM facts f
 		LEFT JOIN retention_expiry_schedules s ON s.record_kind = ? AND s.record_id = f.id
-		WHERE f.id > ?
+		WHERE ` + (keysetOrder{first: "f.id"}).predicate() + `
 			AND f.scan_at <= ?
 			AND f.cleanup_audit = ?
 		ORDER BY f.id
 		LIMIT ?`
-	var rows []retentionExpiryFactsRow
-	if err = s.GetMaster().Select(
-		ctx,
-		&rows,
+	rows, err := list[retentionExpiryFactsRow](
+		ctx, s.GetMaster(), "retention_expiry", "",
 		query,
 		at,
 		expiryCutoff(policy, at),
@@ -476,19 +474,18 @@ func (s *SQLRetentionStore) ListExpiryRecords(
 		options.AfterID,
 		before,
 		options.CleanupAudit,
-		options.Limit+1,
-	); err != nil {
+		lookaheadLimit(options.Limit),
+	)
+	if err != nil {
 		return nil, err
 	}
 
+	rows, more := trimLookahead(rows, options.Limit)
 	page := &store.RetentionExpiryPage{
 		InstitutionID: policy.InstitutionID,
 		Before:        before,
-		Items:         make([]model.RetentionExpiryRecord, 0, min(len(rows), options.Limit)),
-		HasMore:       len(rows) > options.Limit,
-	}
-	if page.HasMore {
-		rows = rows[:options.Limit]
+		Items:         make([]model.RetentionExpiryRecord, 0, len(rows)),
+		HasMore:       more,
 	}
 
 	for _, row := range rows {

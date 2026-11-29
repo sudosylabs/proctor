@@ -46,8 +46,8 @@ const retentionNoticeSelect = `SELECT n.retirement_id, n.recipient_user_id, r.ex
 	JOIN exam_revisions v ON v.exam_id = s.exam_id AND v.id = s.exam_revision_id`
 
 func listRetentionNotices(ctx context.Context, executor sqlxExecutor, query string, args ...any) ([]model.RetentionNotice, error) {
-	var rows []retentionNoticeRow
-	if err := executor.Select(ctx, &rows, query, args...); err != nil {
+	rows, err := list[retentionNoticeRow](ctx, executor, "retention_notice", "", query, args...)
+	if err != nil {
 		return nil, err
 	}
 
@@ -99,7 +99,7 @@ func (s *SQLRetentionStore) ListNotices(
 	return listRetentionNotices(
 		ctx,
 		s.GetMaster(),
-		retentionNoticeSelect+` WHERE n.recipient_user_id = ? AND n.retirement_id > ? ORDER BY n.retirement_id LIMIT ?`,
+		retentionNoticeSelect+` WHERE n.recipient_user_id = ? AND `+(keysetOrder{first: "n.retirement_id"}).predicate()+` ORDER BY n.retirement_id LIMIT ?`,
 		userID.String(),
 		after.String(),
 		limit,

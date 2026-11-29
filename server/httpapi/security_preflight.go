@@ -27,15 +27,9 @@ type prepareSecurityPreflightRequest struct {
 }
 
 func (r *prepareSecurityPreflightRequest) UnmarshalJSON(data []byte) error {
-	if err := rejectDuplicateJSONObjectMembers(data, "security preflight"); err != nil {
-		return err
-	}
-
 	type wire prepareSecurityPreflightRequest
 	var decoded wire
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&decoded); err != nil {
+	if err := route.DecodeJSONObject(data, &decoded); err != nil {
 		return err
 	}
 

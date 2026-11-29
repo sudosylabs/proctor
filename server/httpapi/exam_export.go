@@ -122,7 +122,7 @@ type createExamExportRequest struct {
 func (b *createExamExportRequest) UnmarshalJSON(data []byte) error {
 	type wire createExamExportRequest
 	var value wire
-	if err := decodeDuplicateFreeExamIntegrityReviewObject(data, &value); err != nil {
+	if err := decodeUTF8JSONObject(data, &value); err != nil {
 		return err
 	}
 	*b = createExamExportRequest(value)

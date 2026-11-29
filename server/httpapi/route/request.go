@@ -14,6 +14,7 @@
 package route
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,9 +26,8 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 )
 
-// DecodeJSON strictly decodes a request body into target: one application/json
-// Content-Type, no unknown member, and exactly one JSON value. It returns the
-// raw cause; Request.DecodeJSON presents it as request.invalid.
+// DecodeJSON reads one application/json body and rejects unknown or duplicate
+// members. The kernel has already bounded the body for this endpoint.
 func DecodeJSON(request *http.Request, target any) error {
 	if err := RequireJSONMediaType(request); err != nil {
 		return err
@@ -35,18 +35,77 @@ func DecodeJSON(request *http.Request, target any) error {
 	if request.Body == nil {
 		return errors.New("request body is required")
 	}
-	decoder := json.NewDecoder(request.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
+	data, err := io.ReadAll(request.Body)
+	if err != nil {
 		return err
 	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+	return decodeJSONValue(data, target)
+}
+
+// DecodeJSONObject decodes an already bounded JSON object, such as a
+// multipart metadata or manifest field.
+func DecodeJSONObject(data []byte, target any) error {
+	if !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
+		return errors.New("expected a JSON object")
+	}
+	return decodeJSONValue(data, target)
+}
+
+func decodeJSONValue(data []byte, target any) error {
+	tokens := json.NewDecoder(bytes.NewReader(data))
+	tokens.UseNumber()
+	if err := checkJSONMembers(tokens, 0); err != nil {
+		return err
+	}
+	if _, err := tokens.Token(); !errors.Is(err, io.EOF) {
 		if err == nil {
 			return errors.New("request body must contain one JSON value")
 		}
 		return err
 	}
-	return nil
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(target)
+}
+
+func checkJSONMembers(decoder *json.Decoder, depth int) error {
+	token, err := decoder.Token()
+	if err != nil {
+		return err
+	}
+	if token != json.Delim('{') && token != json.Delim('[') {
+		return nil
+	}
+
+	// Match encoding/json's nesting limit before recursing on a container.
+	if depth == 10_000 {
+		return errors.New("JSON nesting limit exceeded")
+	}
+	var keys map[string]struct{}
+	if token == json.Delim('{') {
+		keys = make(map[string]struct{})
+	}
+	for decoder.More() {
+		if keys != nil {
+			member, memberErr := decoder.Token()
+			if memberErr != nil {
+				return memberErr
+			}
+			key, ok := member.(string)
+			if !ok {
+				return errors.New("JSON object member name is invalid")
+			}
+			if _, duplicate := keys[key]; duplicate {
+				return errors.New("JSON object contains a duplicate member")
+			}
+			keys[key] = struct{}{}
+		}
+		if err = checkJSONMembers(decoder, depth+1); err != nil {
+			return err
+		}
+	}
+	_, err = decoder.Token()
+	return err
 }
 
 // Request is what an operation receives, after every kernel check passed.

@@ -58,7 +58,7 @@ func sessionReauthenticationResource(app *identity.Service, cookies route.Cookie
 			Method: http.MethodPost,
 			Path:   "/auth/reauthenticate/password",
 			Auth:   route.AuthMFARecoverySessionRequired,
-			Errors: personalAccessTokenSessionMutationCodes(
+			Errors: []string{
 				"service.busy",
 				"request.invalid",
 				"authentication.credentials_invalid",
@@ -67,7 +67,7 @@ func sessionReauthenticationResource(app *identity.Service, cookies route.Cookie
 				"authentication.rate_limit_unavailable",
 				"authentication.internal",
 				"audit.unavailable",
-			),
+			},
 			Handle: h.password,
 		},
 	)

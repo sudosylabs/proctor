@@ -64,14 +64,9 @@ func (d *browserPolicyDocument) UnmarshalJSON(encoded []byte) error {
 	if len(encoded) > model.BrowserPolicyMaximumBytes {
 		return errors.New("browser policy exceeds its encoded limit")
 	}
-	if err := rejectDuplicateJSONObjectMembers(encoded, "browser policy"); err != nil {
-		return err
-	}
 	type wire browserPolicyDocument
 	var decoded wire
-	decoder := json.NewDecoder(bytes.NewReader(encoded))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&decoded); err != nil {
+	if err := route.DecodeJSONObject(encoded, &decoded); err != nil {
 		return err
 	}
 	var members map[string]json.RawMessage
@@ -94,15 +89,9 @@ func (d *browserPolicyDocument) UnmarshalJSON(encoded []byte) error {
 }
 
 func (d *browserPolicyRuleDocument) UnmarshalJSON(encoded []byte) error {
-	if err := rejectDuplicateJSONObjectMembers(encoded, "browser policy rule"); err != nil {
-		return err
-	}
-
 	type wire browserPolicyRuleDocument
 	var decoded wire
-	decoder := json.NewDecoder(bytes.NewReader(encoded))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&decoded); err != nil {
+	if err := route.DecodeJSONObject(encoded, &decoded); err != nil {
 		return err
 	}
 
@@ -187,14 +176,9 @@ func browserPolicyDocumentFromModel(policy model.BrowserPolicy) browserPolicyDoc
 }
 
 func (r *configureExamDraftFocusLossRequest) UnmarshalJSON(data []byte) error {
-	if err := rejectDuplicateExamPolicyRequestMembers(data); err != nil {
-		return err
-	}
 	type wire configureExamDraftFocusLossRequest
 	var decoded wire
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&decoded); err != nil {
+	if err := route.DecodeJSONObject(data, &decoded); err != nil {
 		return err
 	}
 	var members map[string]json.RawMessage
@@ -207,39 +191,6 @@ func (r *configureExamDraftFocusLossRequest) UnmarshalJSON(data []byte) error {
 	}
 	*r = configureExamDraftFocusLossRequest(decoded)
 	return nil
-}
-
-func rejectDuplicateExamPolicyRequestMembers(data []byte) error {
-	return rejectDuplicateJSONObjectMembers(data, "focus loss policy")
-}
-
-func rejectDuplicateJSONObjectMembers(data []byte, label string) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	token, err := decoder.Token()
-	if err != nil || token != json.Delim('{') {
-		return errors.New(label + " must be a JSON object")
-	}
-	seen := make(map[string]struct{})
-	for decoder.More() {
-		keyToken, tokenErr := decoder.Token()
-		if tokenErr != nil {
-			return tokenErr
-		}
-		key, ok := keyToken.(string)
-		if !ok {
-			return errors.New(label + " member is invalid")
-		}
-		if _, exists := seen[key]; exists {
-			return errors.New(label + " contains a duplicate member")
-		}
-		seen[key] = struct{}{}
-		var value json.RawMessage
-		if decodeErr := decoder.Decode(&value); decodeErr != nil {
-			return decodeErr
-		}
-	}
-	_, err = decoder.Token()
-	return err
 }
 
 // examExecutionPolicyDocument is the execution policy, as requested and as
@@ -393,9 +344,6 @@ func (h examHandlers) configureDraftNativePolicy(request route.Request) (route.R
 }
 
 func (r *configureExamDraftNativePolicyRequest) UnmarshalJSON(data []byte) error {
-	if err := rejectDuplicateJSONObjectMembers(data, "native policy request"); err != nil {
-		return err
-	}
 	var members map[string]json.RawMessage
 	if err := json.Unmarshal(data, &members); err != nil {
 		return err
@@ -411,9 +359,7 @@ func (r *configureExamDraftNativePolicyRequest) UnmarshalJSON(data []byte) error
 	}
 	type wire configureExamDraftNativePolicyRequest
 	var decoded wire
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&decoded); err != nil {
+	if err := route.DecodeJSONObject(data, &decoded); err != nil {
 		return err
 	}
 	*r = configureExamDraftNativePolicyRequest(decoded)

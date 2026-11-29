@@ -8,8 +8,6 @@
 package httpapi
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"io"
 	"mime"
@@ -337,17 +335,11 @@ func decodeCandidateWorkspaceJSON(request route.Request, target any) error {
 		return route.InvalidRequest(err)
 	}
 	raw, err := io.ReadAll(io.LimitReader(request.HTTP.Body, (64<<10)+1))
-	if err != nil || len(raw) > 64<<10 || rejectDuplicateTopLevelJSONMembers(raw) != nil {
+	if err != nil || len(raw) > 64<<10 {
 		return route.InvalidRequest(errors.New("invalid strict JSON body"))
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err = decoder.Decode(target); err != nil {
+	if err = route.DecodeJSONObject(raw, target); err != nil {
 		return route.InvalidRequest(err)
-	}
-	var trailing any
-	if err = decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return route.InvalidRequest(errors.New("request body must contain one JSON value"))
 	}
 	return nil
 }

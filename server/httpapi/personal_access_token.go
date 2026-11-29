@@ -228,14 +228,6 @@ func personalAccessTokenResource(app *identity.Service) route.Resource {
 	)
 }
 
-func personalAccessTokenSessionCodes(extra ...string) []string {
-	return append([]string(nil), extra...)
-}
-
-func personalAccessTokenSessionMutationCodes(extra ...string) []string {
-	return personalAccessTokenSessionCodes(extra...)
-}
-
 func (h personalAccessTokenHandlers) disable(request route.Request) (route.Result, error) {
 	return h.setDisabled(request, true)
 }

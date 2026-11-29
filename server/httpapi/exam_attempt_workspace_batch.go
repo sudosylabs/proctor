@@ -8,9 +8,7 @@
 package httpapi
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"mime/multipart"
@@ -110,18 +108,12 @@ func decodeWorkspaceBatchManifest(request *http.Request) (*multipart.Reader, can
 	}
 
 	raw, err := io.ReadAll(io.LimitReader(part, model.AttemptWorkspaceBatchManifestMaximumBytes+1))
-	if err != nil || len(raw) > model.AttemptWorkspaceBatchManifestMaximumBytes || rejectDuplicateTopLevelJSONMembers(raw) != nil {
+	if err != nil || len(raw) > model.AttemptWorkspaceBatchManifestMaximumBytes {
 		return nil, manifest, errors.New("manifest is invalid")
 	}
 
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err = decoder.Decode(&manifest); err != nil {
+	if err = route.DecodeJSONObject(raw, &manifest); err != nil {
 		return nil, manifest, errors.New("manifest is invalid")
-	}
-	var trailing any
-	if err = decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return nil, manifest, errors.New("manifest must contain one JSON value")
 	}
 
 	if len(manifest.Mutations) == 0 || len(manifest.Mutations) > model.AttemptWorkspaceBatchMaximumMutations {

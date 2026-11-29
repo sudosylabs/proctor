@@ -8,13 +8,12 @@
 package route
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"reflect"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -91,18 +90,8 @@ func DecodeCursor[T any](raw string, spec CursorSpec[T]) (T, error) {
 		return zero, invalidOpaqueCursorError(spec.Label, err)
 	}
 
-	decoder := json.NewDecoder(bytes.NewReader(decoded))
-	decoder.DisallowUnknownFields()
 	var value T
-	if err = decoder.Decode(&value); err != nil {
-		return zero, invalidOpaqueCursorError(spec.Label, err)
-	}
-
-	var trailing any
-	if err = decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		if err == nil {
-			err = errors.New("cursor contains trailing data")
-		}
+	if err = decodeJSONValue(decoded, &value); err != nil {
 		return zero, invalidOpaqueCursorError(spec.Label, err)
 	}
 
@@ -176,56 +165,17 @@ func invalidOpaqueCursorError(label string, err error) error {
 	return fmt.Errorf("invalid %s cursor: %w", label, err)
 }
 
-// scanOpaqueCursorJSONObject is separate from request-body duplicate-member
-// validation so cursor errors never carry body labels.
+// scanOpaqueCursorJSONObject enforces the cursor's exact member names,
+// including case, before encoding or decoding its typed keyset.
 func scanOpaqueCursorJSONObject(data []byte, members []string) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	token, err := decoder.Token()
-	if err != nil || token != json.Delim('{') {
-		return errors.New("cursor document must be a JSON object")
-	}
-
-	allowed := make(map[string]struct{}, len(members))
-	for _, member := range members {
-		allowed[member] = struct{}{}
-	}
-
-	seen := make(map[string]struct{}, len(members))
-	for decoder.More() {
-		keyToken, tokenErr := decoder.Token()
-		if tokenErr != nil {
-			return tokenErr
-		}
-
-		key, ok := keyToken.(string)
-		if !ok {
-			return errors.New("cursor member name is invalid")
-		}
-		if _, exists := allowed[key]; !exists {
-			return errors.New("cursor contains an unknown member")
-		}
-		if _, exists := seen[key]; exists {
-			return errors.New("cursor contains a duplicate member")
-		}
-
-		seen[key] = struct{}{}
-		var value json.RawMessage
-		if err = decoder.Decode(&value); err != nil {
-			return err
-		}
-	}
-
-	if token, err = decoder.Token(); err != nil || token != json.Delim('}') {
-		return errors.New("cursor document is incomplete")
-	}
-
-	var trailing any
-	if err = decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return errors.New("cursor contains trailing data")
-		}
+	var fields map[string]json.RawMessage
+	if err := DecodeJSONObject(data, &fields); err != nil {
 		return err
 	}
-
+	for member := range fields {
+		if !slices.Contains(members, member) {
+			return errors.New("cursor contains an unknown member")
+		}
+	}
 	return nil
 }

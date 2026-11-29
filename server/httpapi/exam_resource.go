@@ -8,8 +8,6 @@
 package httpapi
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -512,19 +510,7 @@ func decodeExamResourceMultipart[T any](request *http.Request, target *T) (io.Re
 	if err != nil || len(raw) > examResourceMetadataLimit {
 		return nil, errors.New("metadata is invalid")
 	}
-	if err = rejectDuplicateTopLevelJSONMembers(raw); err != nil {
-		return nil, errors.New("metadata is invalid")
-	}
-
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err = decoder.Decode(target); err != nil {
-		return nil, errors.New("metadata is invalid")
-	}
-
-	var trailing any
-	//nolint:errorlint // Decoder EOF is an exact sentinel for clean end of input; anything else is trailing data.
-	if err = decoder.Decode(&trailing); err != io.EOF {
+	if err = route.DecodeJSONObject(raw, target); err != nil {
 		return nil, errors.New("metadata is invalid")
 	}
 
@@ -539,47 +525,6 @@ func decodeExamResourceMultipart[T any](request *http.Request, target *T) (io.Re
 	}
 
 	return &exactMultipartContent{part: content, reader: reader}, nil
-}
-
-func rejectDuplicateTopLevelJSONMembers(raw []byte) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	token, err := decoder.Token()
-	if err != nil || token != json.Delim('{') {
-		return errors.New("metadata must be a JSON object")
-	}
-
-	seen := make(map[string]struct{})
-	for decoder.More() {
-		name, tokenErr := decoder.Token()
-		if tokenErr != nil {
-			return tokenErr
-		}
-
-		member, ok := name.(string)
-		if !ok {
-			return errors.New("metadata member name is invalid")
-		}
-		if _, exists := seen[member]; exists {
-			return errors.New("metadata contains a duplicate member")
-		}
-
-		seen[member] = struct{}{}
-		var value json.RawMessage
-		if tokenErr = decoder.Decode(&value); tokenErr != nil {
-			return tokenErr
-		}
-	}
-
-	if token, err = decoder.Token(); err != nil || token != json.Delim('}') {
-		return errors.New("metadata object is incomplete")
-	}
-
-	var trailing json.RawMessage
-	if err = decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return errors.New("metadata contains trailing data")
-	}
-
-	return nil
 }
 
 type exactMultipartContent struct {

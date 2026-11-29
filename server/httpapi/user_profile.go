@@ -277,7 +277,7 @@ func userProfileResource(users *user.Service, attempts *attempt.Service, emails 
 			Method: http.MethodGet,
 			Path:   "/users/me/context",
 			Auth:   route.AuthSessionRequired,
-			Errors: currentUserContextSessionCodes("administration.unavailable"),
+			Errors: []string{"administration.unavailable"},
 			Handle: h.context,
 		},
 		route.Endpoint{
@@ -491,10 +491,6 @@ func candidateExamActivityCursorSpec() route.CursorSpec[candidateExamActivityCur
 
 			return nil
 		}}
-}
-
-func currentUserContextSessionCodes(extra ...string) []string {
-	return append([]string(nil), extra...)
 }
 
 func (h userProfileHandlers) context(request route.Request) (route.Result, error) {

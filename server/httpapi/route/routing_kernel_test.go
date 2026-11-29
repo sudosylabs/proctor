@@ -626,3 +626,56 @@ func TestRoutingKernelPathVocabularyPreservesV1IdentifierPatterns(t *testing.T) 
 		assert.True(t, found, "route path %q is missing", path)
 	}
 }
+
+// Requests through an ordinary JSON endpoint share the body decoder.
+func TestRoutingKernelRejectsDuplicateJSONMembers(t *testing.T) {
+	t.Parallel()
+	logger, _ := routetest.NewLogger(t)
+	cookies, err := NewCookies("http://localhost:8065")
+	require.NoError(t, err)
+	api := &API{authenticator: routetest.Authenticator{}, logger: logger, localizer: routetest.NewLocalizer(t), cookies: cookies}
+	resource := NewResource("decoder-test", Endpoint{
+		Method: http.MethodPost,
+		Path:   "/json",
+		Auth:   AuthPublic,
+		Errors: []string{"request.invalid"},
+		Handle: func(request Request) (Result, error) {
+			var body struct {
+				Items []struct {
+					Name string `json:"name"`
+				} `json:"items"`
+			}
+			if decodeErr := request.DecodeJSON(&body); decodeErr != nil {
+				return Result{}, decodeErr
+			}
+			return NoContent(), nil
+		},
+	})
+	require.NoError(t, api.compileRoutes(model.APIURLSuffix, 1024, resource))
+
+	tests := []struct {
+		name   string
+		body   string
+		status int
+	}{
+		{"top-level object", `{"items":[],"items":[]}`, http.StatusBadRequest},
+		{"object in an array", `{"items":[{"name":"a","name":"b"}]}`, http.StatusBadRequest},
+		{"escaped member", `{"items":[{"name":"a","na\u006de":"b"}]}`, http.StatusBadRequest},
+		{"separate objects", `{"items":[{"name":"a"},{"name":"b"}]}`, http.StatusNoContent},
+		{"unknown member", `{"items":[{"unexpected":"a"}]}`, http.StatusBadRequest},
+		{"second value", `{"items":[]} {}`, http.StatusBadRequest},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/json", strings.NewReader(test.body))
+			request.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			api.ServeHTTP(response, request)
+			require.Equal(t, test.status, response.Code)
+			if test.status == http.StatusBadRequest {
+				require.Contains(t, response.Body.String(), `"code":"request.invalid"`)
+			}
+		})
+	}
+}

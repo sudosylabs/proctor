@@ -417,8 +417,9 @@ func PrepareExamSittingInvitationLockOrderFixture(t *testing.T, ss store.Store) 
 	require.NoError(t, err)
 	issue := studentClassInvitationIssueFixture(t, ss, fixture.actor, fixture.class, fixture.period, model.NowUTC())
 	issue.Invitation.TargetEmail = fixture.actor.Email
-	invitation, err := ss.Invitation().IssueStudentClass(ctx, issue)
+	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
+	invitation := invitationIssued.Invitation
 	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, model.NowUTC())
 
 	start := fixture.period.StartsAt.Add(20 * time.Hour)

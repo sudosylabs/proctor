@@ -1105,12 +1105,12 @@ func (s *institutionStore) GetSingleton(ctx context.Context) (*model.Institution
 	})
 }
 
-func (s *academicUnitStore) CreateIdempotently(ctx context.Context, arg1 *store.AcademicUnitCreation, command *store.CommandIdempotency) (*store.AcademicUnitCommandResult, error) {
+func (s *academicUnitStore) Create(ctx context.Context, arg1 *store.AcademicUnitCreation, command *store.CommandIdempotency) (*store.AcademicUnitCommandResult, error) {
 	if command == nil {
-		return s.AcademicUnitStore.CreateIdempotently(ctx, arg1, command)
+		return s.AcademicUnitStore.Create(ctx, arg1, command)
 	}
 	return retryCall1(ctx, s.layer, func() (*store.AcademicUnitCommandResult, error) {
-		return s.AcademicUnitStore.CreateIdempotently(ctx, arg1, command)
+		return s.AcademicUnitStore.Create(ctx, arg1, command)
 	})
 }
 
@@ -1186,12 +1186,12 @@ func (s *programmeLevelStore) SearchByProgramme(ctx context.Context, arg1 model.
 	})
 }
 
-func (s *academicPeriodStore) CreateIdempotently(ctx context.Context, arg1 *store.AcademicPeriodCreation, command *store.CommandIdempotency) (*store.AcademicPeriodCommandResult, error) {
+func (s *academicPeriodStore) Create(ctx context.Context, arg1 *store.AcademicPeriodCreation, command *store.CommandIdempotency) (*store.AcademicPeriodCommandResult, error) {
 	if command == nil {
-		return s.AcademicPeriodStore.CreateIdempotently(ctx, arg1, command)
+		return s.AcademicPeriodStore.Create(ctx, arg1, command)
 	}
 	return retryCall1(ctx, s.layer, func() (*store.AcademicPeriodCommandResult, error) {
-		return s.AcademicPeriodStore.CreateIdempotently(ctx, arg1, command)
+		return s.AcademicPeriodStore.Create(ctx, arg1, command)
 	})
 }
 
@@ -1921,30 +1921,30 @@ func (s *userTokenStore) GetByHash(ctx context.Context, arg1 string, arg2 model.
 	})
 }
 
-func (s *invitationStore) IssueStudentClassIdempotently(ctx context.Context, arg1 *store.StudentClassInvitationIssue, command *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
+func (s *invitationStore) IssueStudentClass(ctx context.Context, arg1 *store.StudentClassInvitationIssue, command *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
 	if command == nil {
-		return s.InvitationStore.IssueStudentClassIdempotently(ctx, arg1, command)
+		return s.InvitationStore.IssueStudentClass(ctx, arg1, command)
 	}
 	return retryCall1(ctx, s.layer, func() (*store.InvitationCommandResult, error) {
-		return s.InvitationStore.IssueStudentClassIdempotently(ctx, arg1, command)
+		return s.InvitationStore.IssueStudentClass(ctx, arg1, command)
 	})
 }
 
-func (s *invitationStore) IssueTeacherAcademicUnitIdempotently(ctx context.Context, arg1 *store.TeacherAcademicUnitInvitationIssue, command *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
+func (s *invitationStore) IssueTeacherAcademicUnit(ctx context.Context, arg1 *store.TeacherAcademicUnitInvitationIssue, command *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
 	if command == nil {
-		return s.InvitationStore.IssueTeacherAcademicUnitIdempotently(ctx, arg1, command)
+		return s.InvitationStore.IssueTeacherAcademicUnit(ctx, arg1, command)
 	}
 	return retryCall1(ctx, s.layer, func() (*store.InvitationCommandResult, error) {
-		return s.InvitationStore.IssueTeacherAcademicUnitIdempotently(ctx, arg1, command)
+		return s.InvitationStore.IssueTeacherAcademicUnit(ctx, arg1, command)
 	})
 }
 
-func (s *invitationStore) IssueScopedRoleIdempotently(ctx context.Context, arg1 *store.ScopedRoleInvitationIssue, command *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
+func (s *invitationStore) IssueScopedRole(ctx context.Context, arg1 *store.ScopedRoleInvitationIssue, command *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
 	if command == nil {
-		return s.InvitationStore.IssueScopedRoleIdempotently(ctx, arg1, command)
+		return s.InvitationStore.IssueScopedRole(ctx, arg1, command)
 	}
 	return retryCall1(ctx, s.layer, func() (*store.InvitationCommandResult, error) {
-		return s.InvitationStore.IssueScopedRoleIdempotently(ctx, arg1, command)
+		return s.InvitationStore.IssueScopedRole(ctx, arg1, command)
 	})
 }
 
@@ -1972,21 +1972,21 @@ func (s *invitationStore) RecordBatchDuplicate(ctx context.Context, arg1 *store.
 	})
 }
 
-func (s *invitationStore) ResendIdempotently(ctx context.Context, arg1 *store.InvitationResend, command *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {
+func (s *invitationStore) Resend(ctx context.Context, arg1 *store.InvitationResend, command *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {
 	if command == nil {
-		return s.InvitationStore.ResendIdempotently(ctx, arg1, command)
+		return s.InvitationStore.Resend(ctx, arg1, command)
 	}
 	return retryCall1(ctx, s.layer, func() (*store.InvitationAdministrationCommandResult, error) {
-		return s.InvitationStore.ResendIdempotently(ctx, arg1, command)
+		return s.InvitationStore.Resend(ctx, arg1, command)
 	})
 }
 
-func (s *invitationStore) RevokeIdempotently(ctx context.Context, arg1 *store.InvitationRevocation, command *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {
+func (s *invitationStore) Revoke(ctx context.Context, arg1 *store.InvitationRevocation, command *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {
 	if command == nil {
-		return s.InvitationStore.RevokeIdempotently(ctx, arg1, command)
+		return s.InvitationStore.Revoke(ctx, arg1, command)
 	}
 	return retryCall1(ctx, s.layer, func() (*store.InvitationAdministrationCommandResult, error) {
-		return s.InvitationStore.RevokeIdempotently(ctx, arg1, command)
+		return s.InvitationStore.Revoke(ctx, arg1, command)
 	})
 }
 

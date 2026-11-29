@@ -80,14 +80,12 @@ func (f *invitationStoreFake) FindCommandOutcome(ctx context.Context, command *s
 	return f.ReplayIssue(ctx, &store.InvitationReplay{}, command)
 }
 
-func (f *invitationStoreFake) IssueStudentClass(_ context.Context, input *store.StudentClassInvitationIssue) (*model.Invitation, error) {
+func (f *invitationStoreFake) IssueStudentClass(_ context.Context, input *store.StudentClassInvitationIssue, command *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
 	f.issued = input
-	f.invitation = input.Invitation
-	return input.Invitation, nil
-}
-
-func (f *invitationStoreFake) IssueStudentClassIdempotently(_ context.Context, input *store.StudentClassInvitationIssue, command *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
-	f.issued = input
+	if command == nil {
+		f.invitation = input.Invitation
+		return &store.InvitationCommandResult{Invitation: input.Invitation}, nil
+	}
 	if f.onboardingNoOp && input.Occurrence == nil && input.Delivery == nil && input.DeliveryJob == nil {
 		return &store.InvitationCommandResult{Invitation: input.Invitation, NoOp: true}, nil
 	}
@@ -125,15 +123,10 @@ func TestOnboardingInvitationNoOpDoesNotRequireMail(t *testing.T) {
 	require.Nil(t, persistence.issued.DeliveryJob, "mail-disabled no-op = %#v / %#v", view, persistence.issued)
 }
 
-func (f *invitationStoreFake) IssueTeacherAcademicUnit(_ context.Context, input *store.TeacherAcademicUnitInvitationIssue) (*model.Invitation, error) {
+func (f *invitationStoreFake) IssueTeacherAcademicUnit(_ context.Context, input *store.TeacherAcademicUnitInvitationIssue, _ *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
 	f.teacherIssued = input
 	f.invitation = input.Invitation
-	return input.Invitation, nil
-}
-
-func (f *invitationStoreFake) IssueTeacherAcademicUnitIdempotently(_ context.Context, input *store.TeacherAcademicUnitInvitationIssue, _ *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
-	value, err := f.IssueTeacherAcademicUnit(context.Background(), input)
-	return &store.InvitationCommandResult{Invitation: value}, err
+	return &store.InvitationCommandResult{Invitation: input.Invitation}, nil
 }
 
 func (f *invitationStoreFake) Get(context.Context, model.InvitationID) (*model.Invitation, error) {
@@ -165,15 +158,10 @@ func (f *invitationStoreFake) AcceptTeacherAcademicUnit(_ context.Context, input
 		Affiliation: input.Affiliation, AcademicUnitMember: input.AcademicUnitMember, RoleBinding: input.RoleBinding}, nil
 }
 
-func (f *invitationStoreFake) IssueScopedRole(_ context.Context, input *store.ScopedRoleInvitationIssue) (*model.Invitation, error) {
+func (f *invitationStoreFake) IssueScopedRole(_ context.Context, input *store.ScopedRoleInvitationIssue, _ *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
 	f.scopedIssued = input
 	f.invitation = input.Invitation
-	return input.Invitation, nil
-}
-
-func (f *invitationStoreFake) IssueScopedRoleIdempotently(_ context.Context, input *store.ScopedRoleInvitationIssue, _ *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
-	value, err := f.IssueScopedRole(context.Background(), input)
-	return &store.InvitationCommandResult{Invitation: value}, err
+	return &store.InvitationCommandResult{Invitation: input.Invitation}, nil
 }
 
 func (f *invitationStoreFake) AcceptScopedRole(_ context.Context, input *store.ScopedRoleInvitationAcceptance) (*store.ScopedRoleInvitationAcceptanceResult, error) {
@@ -207,28 +195,18 @@ func (f *invitationStoreFake) GetForAdministration(context.Context, model.Invita
 	return &store.InvitationAdministrationRecord{Invitation: f.invitation}, nil
 }
 
-func (f *invitationStoreFake) Resend(_ context.Context, input *store.InvitationResend) (*store.InvitationAdministrationRecord, error) {
+func (f *invitationStoreFake) Resend(_ context.Context, input *store.InvitationResend, _ *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {
 	f.resent = input
 	result := *f.invitation
 	_ = result.Resend(input.ClaimHash, model.TimeUTC(input.AuditAt))
-	return &store.InvitationAdministrationRecord{Invitation: &result, Delivery: &store.InvitationDeliverySummary{State: model.MailDeliveryQueued}}, nil
+	return &store.InvitationAdministrationCommandResult{Record: &store.InvitationAdministrationRecord{Invitation: &result, Delivery: &store.InvitationDeliverySummary{State: model.MailDeliveryQueued}}}, nil
 }
 
-func (f *invitationStoreFake) ResendIdempotently(ctx context.Context, input *store.InvitationResend, _ *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {
-	record, err := f.Resend(ctx, input)
-	return &store.InvitationAdministrationCommandResult{Record: record}, err
-}
-
-func (f *invitationStoreFake) Revoke(_ context.Context, input *store.InvitationRevocation) (*store.InvitationAdministrationRecord, error) {
+func (f *invitationStoreFake) Revoke(_ context.Context, input *store.InvitationRevocation, _ *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {
 	f.revoked = input
 	result := *f.invitation
 	_ = result.Revoke(model.TimeUTC(input.AuditAt))
-	return &store.InvitationAdministrationRecord{Invitation: &result}, nil
-}
-
-func (f *invitationStoreFake) RevokeIdempotently(ctx context.Context, input *store.InvitationRevocation, _ *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {
-	record, err := f.Revoke(ctx, input)
-	return &store.InvitationAdministrationCommandResult{Record: record}, err
+	return &store.InvitationAdministrationCommandResult{Record: &store.InvitationAdministrationRecord{Invitation: &result}}, nil
 }
 
 func (f *invitationStoreFake) Replace(_ context.Context, input *store.InvitationReplacement) (*store.InvitationAdministrationRecord, error) {

@@ -22,7 +22,7 @@ AcademicUnitStore.Get                                      always
 AcademicUnitStore.ListChildren                             always
 AcademicUnitStore.ListAncestors                            always
 AcademicUnitStore.Search                                   always
-AcademicUnitStore.CreateIdempotently                       command
+AcademicUnitStore.Create                                    command
 
 ProgrammeStore.Get                                         always
 ProgrammeStore.GetByName                                   always
@@ -37,13 +37,13 @@ ProgrammeLevelStore.SearchByProgramme                      always
 AcademicPeriodStore.Get                                    always
 AcademicPeriodStore.GetByOwnerName                         always
 AcademicPeriodStore.ListVisible                            always
-AcademicPeriodStore.CreateIdempotently                     command
+AcademicPeriodStore.Create                                  command
 
-InvitationStore.IssueStudentClassIdempotently              command
-InvitationStore.IssueTeacherAcademicUnitIdempotently       command
-InvitationStore.IssueScopedRoleIdempotently                command
-InvitationStore.ResendIdempotently                         command
-InvitationStore.RevokeIdempotently                         command
+InvitationStore.IssueStudentClass                           command
+InvitationStore.IssueTeacherAcademicUnit                    command
+InvitationStore.IssueScopedRole                             command
+InvitationStore.Resend                                      command
+InvitationStore.Revoke                                      command
 # Only reads the outcome recorded for the command.
 InvitationStore.FindCommandOutcome                         always
 # The two replays return a retained outcome and never run the mutation.

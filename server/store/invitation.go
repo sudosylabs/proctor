@@ -338,16 +338,13 @@ type InvitationReplay struct {
 // InvitationStore persists invitations from issue to acceptance. Only claim
 // hashes cross it, never raw claims.
 type InvitationStore interface {
-	IssueStudentClass(context.Context, *StudentClassInvitationIssue) (*model.Invitation, error)
-	IssueStudentClassIdempotently(context.Context, *StudentClassInvitationIssue, *CommandIdempotency) (*InvitationCommandResult, error)
-	IssueTeacherAcademicUnit(context.Context, *TeacherAcademicUnitInvitationIssue) (*model.Invitation, error)
-	IssueTeacherAcademicUnitIdempotently(
+	IssueStudentClass(context.Context, *StudentClassInvitationIssue, *CommandIdempotency) (*InvitationCommandResult, error)
+	IssueTeacherAcademicUnit(
 		context.Context,
 		*TeacherAcademicUnitInvitationIssue,
 		*CommandIdempotency,
 	) (*InvitationCommandResult, error)
-	IssueScopedRole(context.Context, *ScopedRoleInvitationIssue) (*model.Invitation, error)
-	IssueScopedRoleIdempotently(context.Context, *ScopedRoleInvitationIssue, *CommandIdempotency) (*InvitationCommandResult, error)
+	IssueScopedRole(context.Context, *ScopedRoleInvitationIssue, *CommandIdempotency) (*InvitationCommandResult, error)
 	ResolveOnboardingInvitationNoOp(context.Context, *model.Invitation) (*model.Invitation, bool, error)
 	FindCommandOutcome(context.Context, *CommandIdempotency) (*InvitationCommandResult, error)
 	ReplayIssue(context.Context, *InvitationReplay, *CommandIdempotency) (*InvitationCommandResult, error)
@@ -367,10 +364,8 @@ type InvitationStore interface {
 	// keyset and limit, capped at maximum (see MaximumListCount).
 	Count(context.Context, InvitationListOptions, int) (int, error)
 	GetForAdministration(context.Context, model.InvitationID, InvitationVisibilityScope) (*InvitationAdministrationRecord, error)
-	Resend(context.Context, *InvitationResend) (*InvitationAdministrationRecord, error)
-	ResendIdempotently(context.Context, *InvitationResend, *CommandIdempotency) (*InvitationAdministrationCommandResult, error)
-	Revoke(context.Context, *InvitationRevocation) (*InvitationAdministrationRecord, error)
-	RevokeIdempotently(context.Context, *InvitationRevocation, *CommandIdempotency) (*InvitationAdministrationCommandResult, error)
+	Resend(context.Context, *InvitationResend, *CommandIdempotency) (*InvitationAdministrationCommandResult, error)
+	Revoke(context.Context, *InvitationRevocation, *CommandIdempotency) (*InvitationAdministrationCommandResult, error)
 	Replace(context.Context, *InvitationReplacement) (*InvitationAdministrationRecord, error)
 	Maintain(context.Context, int) (*InvitationMaintenanceResult, error)
 }

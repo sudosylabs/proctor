@@ -127,7 +127,6 @@ const (
 	methodCreateExternalSecondFactorState           methodName = "create_external_second_factor_state"
 	methodCreateFile                                methodName = "create_file"
 	methodCreateHold                                methodName = "create_hold"
-	methodCreateIdempotently                        methodName = "create_idempotently"
 	methodCreateInvitation                          methodName = "create_invitation"
 	methodCreateOnboardingImport                    methodName = "create_onboarding_import"
 	methodCreatePreview                             methodName = "create_preview"
@@ -219,11 +218,8 @@ const (
 	methodIssueCode                                 methodName = "issue_code"
 	methodIssueDesktopReauthenticationCode          methodName = "issue_desktop_reauthentication_code"
 	methodIssueScopedRole                           methodName = "issue_scoped_role"
-	methodIssueScopedRoleIdempotently               methodName = "issue_scoped_role_idempotently"
 	methodIssueStudentClass                         methodName = "issue_student_class"
-	methodIssueStudentClassIdempotently             methodName = "issue_student_class_idempotently"
 	methodIssueTeacherAcademicUnit                  methodName = "issue_teacher_academic_unit"
-	methodIssueTeacherAcademicUnitIdempotently      methodName = "issue_teacher_academic_unit_idempotently"
 	methodLink                                      methodName = "link"
 	methodList                                      methodName = "list"
 	methodListAcademicAdministrationPreviewRows     methodName = "list_academic_administration_preview_rows"
@@ -385,7 +381,6 @@ const (
 	methodRequestScreenClip                         methodName = "request_screen_clip"
 	methodRequestSettle                             methodName = "request_settle"
 	methodResend                                    methodName = "resend"
-	methodResendIdempotently                        methodName = "resend_idempotently"
 	methodReserveCommand                            methodName = "reserve_command"
 	methodReserveCopy                               methodName = "reserve_copy"
 	methodReserveModel                              methodName = "reserve_model"
@@ -425,7 +420,6 @@ const (
 	methodRetryDelivery                             methodName = "retry_delivery"
 	methodRevoke                                    methodName = "revoke"
 	methodRevokeAllForUser                          methodName = "revoke_all_for_user"
-	methodRevokeIdempotently                        methodName = "revoke_idempotently"
 	methodRotateRefresh                             methodName = "rotate_refresh"
 	methodSave                                      methodName = "save"
 	methodSaveDecision                              methodName = "save_decision"
@@ -1590,15 +1584,9 @@ func (s *timedInstitutionStore) Archive(arg0 context.Context, arg1 *store.Instit
 	})
 }
 
-func (s *timedAcademicUnitStore) Create(arg0 context.Context, arg1 *store.AcademicUnitCreation) (*model.AcademicUnit, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateAcademicUnit, methodCreate), func(callCtx context.Context) (*model.AcademicUnit, error) {
-		return s.next.Create(callCtx, arg1)
-	})
-}
-
-func (s *timedAcademicUnitStore) CreateIdempotently(arg0 context.Context, arg1 *store.AcademicUnitCreation, arg2 *store.CommandIdempotency) (*store.AcademicUnitCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateAcademicUnit, methodCreateIdempotently), func(callCtx context.Context) (*store.AcademicUnitCommandResult, error) {
-		return s.next.CreateIdempotently(callCtx, arg1, arg2)
+func (s *timedAcademicUnitStore) Create(arg0 context.Context, arg1 *store.AcademicUnitCreation, arg2 *store.CommandIdempotency) (*store.AcademicUnitCommandResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateAcademicUnit, methodCreate), func(callCtx context.Context) (*store.AcademicUnitCommandResult, error) {
+		return s.next.Create(callCtx, arg1, arg2)
 	})
 }
 
@@ -1752,15 +1740,9 @@ func (s *timedProgrammeLevelStore) CountByProgrammes(ctx context.Context, progra
 	})
 }
 
-func (s *timedAcademicPeriodStore) Create(arg0 context.Context, arg1 *store.AcademicPeriodCreation) (*model.AcademicPeriod, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateAcademicPeriod, methodCreate), func(callCtx context.Context) (*model.AcademicPeriod, error) {
-		return s.next.Create(callCtx, arg1)
-	})
-}
-
-func (s *timedAcademicPeriodStore) CreateIdempotently(arg0 context.Context, arg1 *store.AcademicPeriodCreation, arg2 *store.CommandIdempotency) (*store.AcademicPeriodCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateAcademicPeriod, methodCreateIdempotently), func(callCtx context.Context) (*store.AcademicPeriodCommandResult, error) {
-		return s.next.CreateIdempotently(callCtx, arg1, arg2)
+func (s *timedAcademicPeriodStore) Create(arg0 context.Context, arg1 *store.AcademicPeriodCreation, arg2 *store.CommandIdempotency) (*store.AcademicPeriodCommandResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateAcademicPeriod, methodCreate), func(callCtx context.Context) (*store.AcademicPeriodCommandResult, error) {
+		return s.next.Create(callCtx, arg1, arg2)
 	})
 }
 
@@ -3870,39 +3852,21 @@ func (s *timedUserTokenStore) ConsumePasswordReset(arg0 context.Context, arg1 *s
 	})
 }
 
-func (s *timedInvitationStore) IssueStudentClass(arg0 context.Context, arg1 *store.StudentClassInvitationIssue) (*model.Invitation, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateInvitation, methodIssueStudentClass), func(callCtx context.Context) (*model.Invitation, error) {
-		return s.next.IssueStudentClass(callCtx, arg1)
+func (s *timedInvitationStore) IssueStudentClass(arg0 context.Context, arg1 *store.StudentClassInvitationIssue, arg2 *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateInvitation, methodIssueStudentClass), func(callCtx context.Context) (*store.InvitationCommandResult, error) {
+		return s.next.IssueStudentClass(callCtx, arg1, arg2)
 	})
 }
 
-func (s *timedInvitationStore) IssueStudentClassIdempotently(arg0 context.Context, arg1 *store.StudentClassInvitationIssue, arg2 *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateInvitation, methodIssueStudentClassIdempotently), func(callCtx context.Context) (*store.InvitationCommandResult, error) {
-		return s.next.IssueStudentClassIdempotently(callCtx, arg1, arg2)
+func (s *timedInvitationStore) IssueTeacherAcademicUnit(arg0 context.Context, arg1 *store.TeacherAcademicUnitInvitationIssue, arg2 *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateInvitation, methodIssueTeacherAcademicUnit), func(callCtx context.Context) (*store.InvitationCommandResult, error) {
+		return s.next.IssueTeacherAcademicUnit(callCtx, arg1, arg2)
 	})
 }
 
-func (s *timedInvitationStore) IssueTeacherAcademicUnit(arg0 context.Context, arg1 *store.TeacherAcademicUnitInvitationIssue) (*model.Invitation, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateInvitation, methodIssueTeacherAcademicUnit), func(callCtx context.Context) (*model.Invitation, error) {
-		return s.next.IssueTeacherAcademicUnit(callCtx, arg1)
-	})
-}
-
-func (s *timedInvitationStore) IssueTeacherAcademicUnitIdempotently(arg0 context.Context, arg1 *store.TeacherAcademicUnitInvitationIssue, arg2 *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateInvitation, methodIssueTeacherAcademicUnitIdempotently), func(callCtx context.Context) (*store.InvitationCommandResult, error) {
-		return s.next.IssueTeacherAcademicUnitIdempotently(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedInvitationStore) IssueScopedRole(arg0 context.Context, arg1 *store.ScopedRoleInvitationIssue) (*model.Invitation, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateInvitation, methodIssueScopedRole), func(callCtx context.Context) (*model.Invitation, error) {
-		return s.next.IssueScopedRole(callCtx, arg1)
-	})
-}
-
-func (s *timedInvitationStore) IssueScopedRoleIdempotently(arg0 context.Context, arg1 *store.ScopedRoleInvitationIssue, arg2 *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateInvitation, methodIssueScopedRoleIdempotently), func(callCtx context.Context) (*store.InvitationCommandResult, error) {
-		return s.next.IssueScopedRoleIdempotently(callCtx, arg1, arg2)
+func (s *timedInvitationStore) IssueScopedRole(arg0 context.Context, arg1 *store.ScopedRoleInvitationIssue, arg2 *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateInvitation, methodIssueScopedRole), func(callCtx context.Context) (*store.InvitationCommandResult, error) {
+		return s.next.IssueScopedRole(callCtx, arg1, arg2)
 	})
 }
 
@@ -3990,27 +3954,15 @@ func (s *timedInvitationStore) GetForAdministration(arg0 context.Context, arg1 m
 	})
 }
 
-func (s *timedInvitationStore) Resend(arg0 context.Context, arg1 *store.InvitationResend) (*store.InvitationAdministrationRecord, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateInvitation, methodResend), func(callCtx context.Context) (*store.InvitationAdministrationRecord, error) {
-		return s.next.Resend(callCtx, arg1)
+func (s *timedInvitationStore) Resend(arg0 context.Context, arg1 *store.InvitationResend, arg2 *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateInvitation, methodResend), func(callCtx context.Context) (*store.InvitationAdministrationCommandResult, error) {
+		return s.next.Resend(callCtx, arg1, arg2)
 	})
 }
 
-func (s *timedInvitationStore) ResendIdempotently(arg0 context.Context, arg1 *store.InvitationResend, arg2 *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateInvitation, methodResendIdempotently), func(callCtx context.Context) (*store.InvitationAdministrationCommandResult, error) {
-		return s.next.ResendIdempotently(callCtx, arg1, arg2)
-	})
-}
-
-func (s *timedInvitationStore) Revoke(arg0 context.Context, arg1 *store.InvitationRevocation) (*store.InvitationAdministrationRecord, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateInvitation, methodRevoke), func(callCtx context.Context) (*store.InvitationAdministrationRecord, error) {
-		return s.next.Revoke(callCtx, arg1)
-	})
-}
-
-func (s *timedInvitationStore) RevokeIdempotently(arg0 context.Context, arg1 *store.InvitationRevocation, arg2 *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateInvitation, methodRevokeIdempotently), func(callCtx context.Context) (*store.InvitationAdministrationCommandResult, error) {
-		return s.next.RevokeIdempotently(callCtx, arg1, arg2)
+func (s *timedInvitationStore) Revoke(arg0 context.Context, arg1 *store.InvitationRevocation, arg2 *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateInvitation, methodRevoke), func(callCtx context.Context) (*store.InvitationAdministrationCommandResult, error) {
+		return s.next.Revoke(callCtx, arg1, arg2)
 	})
 }
 

@@ -287,17 +287,11 @@ func (s *Service) ResendInvitation(
 				AuditEventID:     reference.ID,
 				AuditAt:          reference.MutationAt,
 			}
-			if commandIdempotency != nil {
-				value, storeErr := s.invitations.ResendIdempotently(ctx, input, commandIdempotency)
-				if storeErr == nil && value.Duplicate {
-					return nil, apperror.New("onboarding_batch.duplicate")
-				}
-
-				return value, storeErr
+			value, storeErr := s.invitations.Resend(ctx, input, commandIdempotency)
+			if storeErr == nil && value.Duplicate {
+				return nil, apperror.New("onboarding_batch.duplicate")
 			}
-
-			record, storeErr := s.invitations.Resend(ctx, input)
-			return &store.InvitationAdministrationCommandResult{Record: record}, storeErr
+			return value, storeErr
 		},
 		invitationStoreErrors.Translate,
 	)
@@ -425,17 +419,11 @@ func (s *Service) RevokeInvitation(
 				AuditEventID: reference.ID,
 				AuditAt:      reference.MutationAt,
 			}
-			if commandIdempotency != nil {
-				value, storeErr := s.invitations.RevokeIdempotently(ctx, input, commandIdempotency)
-				if storeErr == nil && value.Duplicate {
-					return nil, apperror.New("onboarding_batch.duplicate")
-				}
-
-				return value, storeErr
+			value, storeErr := s.invitations.Revoke(ctx, input, commandIdempotency)
+			if storeErr == nil && value.Duplicate {
+				return nil, apperror.New("onboarding_batch.duplicate")
 			}
-
-			record, storeErr := s.invitations.Revoke(ctx, input)
-			return &store.InvitationAdministrationCommandResult{Record: record}, storeErr
+			return value, storeErr
 		},
 		invitationStoreErrors.Translate,
 	)

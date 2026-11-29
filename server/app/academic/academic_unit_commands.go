@@ -133,12 +133,7 @@ func (s *Service) CreateAcademicUnit(
 				AuditEventID: reference.ID,
 				AuditAt:      reference.MutationAt,
 			}
-			if idempotency == nil {
-				unit, createErr := s.academicUnits.Create(ctx, input)
-				return &store.AcademicUnitCommandResult{Value: unit}, createErr
-			}
-
-			return s.academicUnits.CreateIdempotently(ctx, input, idempotency)
+			return s.academicUnits.Create(ctx, input, idempotency)
 		},
 		academicUnitStoreErrors.Translate,
 	)

@@ -64,8 +64,9 @@ func TestExternalLoginStateStore(t *testing.T, ss store.Store, probe ExternalLog
 
 	fixture, class, inviter, _, _, issuedAt := invitationAcceptanceStoreFixture(t, ctx, ss, "external-admission")
 	issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
-	invitation, err := ss.Invitation().IssueStudentClass(ctx, issue)
+	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
+	invitation := invitationIssued.Invitation
 	admissionInput := &model.ExternalLoginState{
 		Provider: "campus-cas", Purpose: model.ExternalAuthenticationPurposeInvitationAdmission,
 		StateHash: model.HashToken(model.NewCredentialToken()), BindingHash: model.HashToken(model.NewCredentialToken()),

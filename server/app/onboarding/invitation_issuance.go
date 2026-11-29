@@ -67,20 +67,20 @@ func (s *Service) completeOnboardingInvitationNoOp(
 		func(ctx context.Context, reference access.MutationReference) (*store.InvitationCommandResult, error) {
 			switch candidate.Purpose {
 			case model.InvitationPurposeStudentClass:
-				return s.invitations.IssueStudentClassIdempotently(ctx, &store.StudentClassInvitationIssue{
+				return s.invitations.IssueStudentClass(ctx, &store.StudentClassInvitationIssue{
 					Invitation:   candidate,
 					AuditEventID: reference.ID,
 					AuditAt:      reference.MutationAt,
 				}, commandIdempotency)
 			case model.InvitationPurposeTeacherAcademicUnit:
-				return s.invitations.IssueTeacherAcademicUnitIdempotently(ctx, &store.TeacherAcademicUnitInvitationIssue{
+				return s.invitations.IssueTeacherAcademicUnit(ctx, &store.TeacherAcademicUnitInvitationIssue{
 					Invitation:   candidate,
 					Lifetime:     model.InvitationLifetime,
 					AuditEventID: reference.ID,
 					AuditAt:      reference.MutationAt,
 				}, commandIdempotency)
 			case model.InvitationPurposeAcademicUnitRole, model.InvitationPurposeInstitutionRole:
-				return s.invitations.IssueScopedRoleIdempotently(ctx, &store.ScopedRoleInvitationIssue{
+				return s.invitations.IssueScopedRole(ctx, &store.ScopedRoleInvitationIssue{
 					Invitation:   candidate,
 					Lifetime:     model.InvitationLifetime,
 					AuditEventID: reference.ID,

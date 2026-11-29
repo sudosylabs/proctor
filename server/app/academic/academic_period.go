@@ -222,12 +222,7 @@ func (s *Service) CreateAcademicPeriod(
 				AuditEventID: reference.ID,
 				AuditAt:      reference.MutationAt,
 			}
-			if commandIdempotency == nil {
-				period, createErr := s.academicPeriods.Create(ctx, input)
-				return &store.AcademicPeriodCommandResult{Value: period}, createErr
-			}
-
-			return s.academicPeriods.CreateIdempotently(ctx, input, commandIdempotency)
+			return s.academicPeriods.Create(ctx, input, commandIdempotency)
 		},
 		academicPeriodStoreErrors.Translate,
 	)

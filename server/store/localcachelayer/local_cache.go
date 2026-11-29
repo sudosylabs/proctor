@@ -191,12 +191,16 @@ func (s *academicPeriodStore) Get(ctx context.Context, id model.AcademicPeriodID
 	return period, nil
 }
 
-func (s *academicPeriodStore) Create(ctx context.Context, command *store.AcademicPeriodCreation) (*model.AcademicPeriod, error) {
-	period, err := s.AcademicPeriodStore.Create(ctx, command)
-	if err == nil && period != nil {
-		s.invalidateAfterMutation(ctx, period.ID.String())
+func (s *academicPeriodStore) Create(
+	ctx context.Context,
+	input *store.AcademicPeriodCreation,
+	command *store.CommandIdempotency,
+) (*store.AcademicPeriodCommandResult, error) {
+	result, err := s.AcademicPeriodStore.Create(ctx, input, command)
+	if command == nil && err == nil && result != nil && result.Value != nil {
+		s.invalidateAfterMutation(ctx, result.Value.ID.String())
 	}
-	return period, err
+	return result, err
 }
 
 func (s *academicPeriodStore) Update(ctx context.Context, command *store.AcademicPeriodUpdate) (*model.AcademicPeriod, error) {

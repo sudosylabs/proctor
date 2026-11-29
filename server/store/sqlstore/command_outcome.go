@@ -116,6 +116,25 @@ type idempotentResult[T any] struct {
 	Replayed bool
 }
 
+// runCommandMutation keeps the same transaction body for commands that can run
+// without a durable outcome. Unkeyed writes never enter the replay path.
+func runCommandMutation[T any](
+	ctx context.Context,
+	sqlStore *SQLStore,
+	operation string,
+	mutation idempotentMutation[T],
+) (*idempotentResult[T], error) {
+	if mutation.command != nil {
+		return runIdempotentMutation(ctx, sqlStore, "idempotent "+operation, mutation)
+	}
+
+	value, err := runSQLTransaction(ctx, sqlStore.GetMaster().Begin, operation, mutation.execute)
+	if err != nil {
+		return nil, err
+	}
+	return &idempotentResult[T]{Value: value}, nil
+}
+
 func runIdempotentMutation[T any](
 	ctx context.Context,
 	sqlStore *SQLStore,

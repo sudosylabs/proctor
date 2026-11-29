@@ -401,9 +401,9 @@ func TestExternalIdentityAdmissionMode(t *testing.T, ss store.Store, mode model.
 	if mode == model.ProviderAdmissionInvitationRequired {
 		fixture, class, inviter, _, _, issuedAt := invitationAcceptanceStoreFixture(t, ctx, ss, "provider-admission")
 		issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
-		var err error
-		invitation, err = ss.Invitation().IssueStudentClass(ctx, issue)
+		invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 		require.NoError(t, err)
+		invitation = invitationIssued.Invitation
 		institution, err = ss.Institution().GetSingleton(ctx)
 		require.NoError(t, err)
 	} else {
@@ -557,8 +557,9 @@ func TestExternalIdentityAdmissionMode(t *testing.T, ss store.Store, mode model.
 		existingIssue := studentClassInvitationIssueFixture(t, ss, existingUser, class, period, model.NowUTC())
 		existingIssue.Invitation.TargetEmail = existingUser.Email
 		require.NoError(t, existingIssue.Invitation.Validate())
-		existingInvitation, issueErr := ss.Invitation().IssueStudentClass(ctx, existingIssue)
+		existingIssueResult, issueErr := ss.Invitation().IssueStudentClass(ctx, existingIssue, nil)
 		require.NoError(t, issueErr)
+		existingInvitation := existingIssueResult.Invitation
 		existingStateToken, existingBindingToken := model.NewCredentialToken(), model.NewCredentialToken()
 		existingState, stateErr := ss.ExternalLoginState().SaveInvitationAdmission(ctx, &store.ExternalLoginStateInvitationAdmission{State: &model.ExternalLoginState{
 			Provider: "campus-cas", Purpose: model.ExternalAuthenticationPurposeInvitationAdmission,

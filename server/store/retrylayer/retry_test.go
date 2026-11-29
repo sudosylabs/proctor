@@ -98,12 +98,12 @@ type invitationRetryStub struct {
 	err            error
 }
 
-func (s *invitationRetryStub) IssueStudentClassIdempotently(context.Context, *store.StudentClassInvitationIssue, *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
+func (s *invitationRetryStub) IssueStudentClass(context.Context, *store.StudentClassInvitationIssue, *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
 	s.issueAttempts++
 	return nil, s.err
 }
 
-func (s *invitationRetryStub) ResendIdempotently(context.Context, *store.InvitationResend, *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {
+func (s *invitationRetryStub) Resend(context.Context, *store.InvitationResend, *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {
 	s.resendAttempts++
 	return nil, s.err
 }
@@ -394,9 +394,9 @@ func TestRetryInvitationMutationsOnlyWithDurableCommandOutcomes(t *testing.T) {
 	}, nil)
 	require.NoError(t, err)
 	command := &store.CommandIdempotency{UserID: model.NewUserID()}
-	_, _ = layer.Invitation().IssueStudentClassIdempotently(context.Background(), &store.StudentClassInvitationIssue{}, command)
-	_, _ = layer.Invitation().ResendIdempotently(context.Background(), &store.InvitationResend{}, command)
-	_, _ = layer.Invitation().IssueStudentClassIdempotently(context.Background(), &store.StudentClassInvitationIssue{}, nil)
+	_, _ = layer.Invitation().IssueStudentClass(context.Background(), &store.StudentClassInvitationIssue{}, command)
+	_, _ = layer.Invitation().Resend(context.Background(), &store.InvitationResend{}, command)
+	_, _ = layer.Invitation().IssueStudentClass(context.Background(), &store.StudentClassInvitationIssue{}, nil)
 	require.Equal(t, 4, stub.issueAttempts, "Invitation attempts issue/resend")
 	require.Equal(t, 3, stub.resendAttempts, "Invitation attempts issue/resend")
 }

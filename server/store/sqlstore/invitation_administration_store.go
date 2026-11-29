@@ -354,30 +354,15 @@ func invitationDeliverySummary(delivery *model.MailDelivery) *store.InvitationDe
 
 // Resend rotates a pending invitation's claim and queues a fresh delivery,
 // suppressing the mail that carried the previous claim.
-func (s SQLInvitationStore) Resend(ctx context.Context, input *store.InvitationResend) (*store.InvitationAdministrationRecord, error) {
-	if err := validateInvitationResend(input); err != nil {
-		return nil, err
-	}
-	payloadKeyID, err := mailPayloadKeyID(input.Delivery.EncryptedPayload)
-	if err != nil {
-		return nil, store.NewErrInvalidInput("invitation", "delivery_payload", err)
-	}
-	return runSQLTransaction(ctx, s.GetMaster().Begin, "Invitation resend", func(
-		ctx context.Context,
-		tx *sqlxTxWrapper,
-	) (*store.InvitationAdministrationRecord, error) {
-		return resendInvitation(ctx, tx, input, payloadKeyID)
-	})
-}
-
-// ResendIdempotently performs Resend under command idempotency, replaying
-// the recorded outcome of an earlier identical command.
-func (s SQLInvitationStore) ResendIdempotently(
+func (s SQLInvitationStore) Resend(
 	ctx context.Context,
 	input *store.InvitationResend,
 	command *store.CommandIdempotency,
 ) (*store.InvitationAdministrationCommandResult, error) {
-	if err := validateInvitationResend(input); err != nil || command == nil {
+	if err := validateInvitationResend(input); err != nil {
+		if command == nil {
+			return nil, err
+		}
 		return nil, store.NewErrInvalidInput("invitation", "idempotent_resend", err)
 	}
 
@@ -386,10 +371,10 @@ func (s SQLInvitationStore) ResendIdempotently(
 		return nil, store.NewErrInvalidInput("invitation", "delivery_payload", err)
 	}
 
-	result, err := runIdempotentMutation(
+	result, err := runCommandMutation(
 		ctx,
 		s.SQLStore,
-		"idempotent Invitation resend",
+		"Invitation resend",
 		idempotentMutation[*store.InvitationAdministrationCommandResult]{
 			command:      command,
 			auditEventID: input.AuditEventID,
@@ -472,26 +457,7 @@ func resendInvitation(
 
 // Revoke ends a pending invitation and suppresses its outstanding
 // credential mail.
-func (s SQLInvitationStore) Revoke(ctx context.Context, input *store.InvitationRevocation) (*store.InvitationAdministrationRecord, error) {
-	if input == nil ||
-		!input.ID.IsValid() ||
-		input.ExpectedRevision < 1 ||
-		!input.ActorUserID.IsValid() ||
-		!input.AuditEventID.IsValid() ||
-		input.AuditAt.IsZero() {
-		return nil, store.NewErrInvalidInput("invitation", "revocation", nil)
-	}
-	return runSQLTransaction(ctx, s.GetMaster().Begin, "Invitation revocation", func(
-		ctx context.Context,
-		tx *sqlxTxWrapper,
-	) (*store.InvitationAdministrationRecord, error) {
-		return revokeInvitation(ctx, tx, input)
-	})
-}
-
-// RevokeIdempotently performs Revoke under command idempotency, replaying
-// the recorded outcome of an earlier identical command.
-func (s SQLInvitationStore) RevokeIdempotently(
+func (s SQLInvitationStore) Revoke(
 	ctx context.Context,
 	input *store.InvitationRevocation,
 	command *store.CommandIdempotency,
@@ -501,15 +467,17 @@ func (s SQLInvitationStore) RevokeIdempotently(
 		input.ExpectedRevision < 1 ||
 		!input.ActorUserID.IsValid() ||
 		!input.AuditEventID.IsValid() ||
-		input.AuditAt.IsZero() ||
-		command == nil {
+		input.AuditAt.IsZero() {
+		if command == nil {
+			return nil, store.NewErrInvalidInput("invitation", "revocation", nil)
+		}
 		return nil, store.NewErrInvalidInput("invitation", "idempotent_revocation", nil)
 	}
 
-	result, err := runIdempotentMutation(
+	result, err := runCommandMutation(
 		ctx,
 		s.SQLStore,
-		"idempotent Invitation revocation",
+		"Invitation revocation",
 		idempotentMutation[*store.InvitationAdministrationCommandResult]{
 			command:      command,
 			auditEventID: input.AuditEventID,

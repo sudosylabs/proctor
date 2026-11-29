@@ -306,10 +306,10 @@ func (s *academicUnitRecords) ListAncestors(_ context.Context, id model.Academic
 	return chain, nil
 }
 
-func (s *academicUnitRecords) Create(_ context.Context, input *store.AcademicUnitCreation) (*model.AcademicUnit, error) {
+func (s *academicUnitRecords) Create(_ context.Context, input *store.AcademicUnitCreation, _ *store.CommandIdempotency) (*store.AcademicUnitCommandResult, error) {
 	s.created = append(s.created, input)
 	copied := *input.Unit
-	return &copied, nil
+	return &store.AcademicUnitCommandResult{Value: &copied}, nil
 }
 
 func (s *academicUnitRecords) Update(_ context.Context, input *store.AcademicUnitUpdate) (*model.AcademicUnit, error) {
@@ -427,10 +427,10 @@ func (s *academicPeriodRecords) ListVisible(context.Context, store.AcademicPerio
 	return nil, nil
 }
 
-func (s *academicPeriodRecords) Create(_ context.Context, input *store.AcademicPeriodCreation) (*model.AcademicPeriod, error) {
+func (s *academicPeriodRecords) Create(_ context.Context, input *store.AcademicPeriodCreation, _ *store.CommandIdempotency) (*store.AcademicPeriodCommandResult, error) {
 	s.created = append(s.created, input)
 	copied := *input.Period
-	return &copied, nil
+	return &store.AcademicPeriodCommandResult{Value: &copied}, nil
 }
 
 func (s *academicPeriodRecords) Update(_ context.Context, input *store.AcademicPeriodUpdate) (*model.AcademicPeriod, error) {

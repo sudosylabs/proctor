@@ -307,17 +307,11 @@ func (s *Service) issueAuthorizedScopedRole(
 				AuditEventID: reference.ID,
 				AuditAt:      reference.MutationAt,
 			}
-			if issue.idempotency != nil {
-				value, storeErr := s.invitations.IssueScopedRoleIdempotently(ctx, input, issue.idempotency)
-				if storeErr == nil && value.Duplicate {
-					return nil, apperror.New("onboarding_batch.duplicate")
-				}
-
-				return value, storeErr
+			value, storeErr := s.invitations.IssueScopedRole(ctx, input, issue.idempotency)
+			if storeErr == nil && value.Duplicate {
+				return nil, apperror.New("onboarding_batch.duplicate")
 			}
-
-			value, storeErr := s.invitations.IssueScopedRole(ctx, input)
-			return &store.InvitationCommandResult{Invitation: value}, storeErr
+			return value, storeErr
 		},
 		invitationStoreErrors.Translate,
 	)

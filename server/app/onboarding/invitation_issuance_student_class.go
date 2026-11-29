@@ -241,15 +241,9 @@ func (s *Service) storeStudentClassInvitation(
 		AuditEventID: reference.ID,
 		AuditAt:      reference.MutationAt,
 	}
-	if commandIdempotency != nil {
-		value, storeErr := s.invitations.IssueStudentClassIdempotently(ctx, input, commandIdempotency)
-		if storeErr == nil && value.Duplicate {
-			return nil, apperror.New("onboarding_batch.duplicate")
-		}
-
-		return value, storeErr
+	value, storeErr := s.invitations.IssueStudentClass(ctx, input, commandIdempotency)
+	if storeErr == nil && value.Duplicate {
+		return nil, apperror.New("onboarding_batch.duplicate")
 	}
-
-	value, storeErr := s.invitations.IssueStudentClass(ctx, input)
-	return &store.InvitationCommandResult{Invitation: value}, storeErr
+	return value, storeErr
 }

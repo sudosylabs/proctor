@@ -135,34 +135,16 @@ func newSQLAcademicPeriodStore(sqlStore *SQLStore) store.AcademicPeriodStore {
 	return s
 }
 
-func (s SQLAcademicPeriodStore) Create(ctx context.Context, input *store.AcademicPeriodCreation) (*model.AcademicPeriod, error) {
-	if input == nil || input.Period == nil || !input.AuditEventID.IsValid() || input.AuditAt.IsZero() {
-		return nil, store.NewErrInvalidInput("academic_period", "creation", nil)
-	}
-	if !input.Period.ID.IsValid() {
-		return nil, store.NewErrInvalidInput("academic_period", "id", input.Period.ID.String())
-	}
-
-	candidate := *input.Period
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput("academic_period", "value", nil).Wrap(err)
-	}
-
-	return runSQLTransaction(ctx, s.GetMaster().Begin, "academic period creation", func(
-		ctx context.Context,
-		tx *sqlxTxWrapper,
-	) (*model.AcademicPeriod, error) {
-		return createAcademicPeriod(ctx, tx, &candidate, &academicMutationAudit{eventID: input.AuditEventID, at: input.AuditAt})
-	})
-}
-
-func (s SQLAcademicPeriodStore) CreateIdempotently(
+func (s SQLAcademicPeriodStore) Create(
 	ctx context.Context,
 	input *store.AcademicPeriodCreation,
 	command *store.CommandIdempotency,
 ) (*store.AcademicPeriodCommandResult, error) {
-	if input == nil || input.Period == nil || command == nil || !input.AuditEventID.IsValid() || input.AuditAt.IsZero() {
+	if command != nil && (input == nil || input.Period == nil || !input.AuditEventID.IsValid() || input.AuditAt.IsZero()) {
 		return nil, store.NewErrInvalidInput("academic_period", "idempotent_creation", nil)
+	}
+	if input == nil || input.Period == nil || !input.AuditEventID.IsValid() || input.AuditAt.IsZero() {
+		return nil, store.NewErrInvalidInput("academic_period", "creation", nil)
 	}
 
 	candidate := *input.Period
@@ -173,7 +155,7 @@ func (s SQLAcademicPeriodStore) CreateIdempotently(
 		return nil, store.NewErrInvalidInput("academic_period", "value", nil).Wrap(err)
 	}
 
-	result, err := runIdempotentMutation(ctx, s.SQLStore, "idempotent academic period creation", idempotentMutation[*model.AcademicPeriod]{
+	result, err := runCommandMutation(ctx, s.SQLStore, "academic period creation", idempotentMutation[*model.AcademicPeriod]{
 		command:      command,
 		auditEventID: input.AuditEventID,
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (*model.AcademicPeriod, error) {

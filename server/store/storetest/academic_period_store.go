@@ -53,7 +53,7 @@ func testAcademicPeriodStoreIdempotentCreate(t *testing.T, ss store.Store) {
 	candidate.PrepareCreate(model.NewAcademicPeriodID(), model.NowUTC())
 	command := &store.CommandIdempotency{UserID: user.ID, Operation: "academic_period.create", KeyDigest: sha256.Sum256([]byte("key")), Fingerprint: sha256.Sum256([]byte("command")), Retention: time.Hour, Wait: time.Second}
 	firstAudit := saveAcademicPeriodAuditAttempt(t, ctx, ss, institution.ID.String())
-	first, err := ss.AcademicPeriod().CreateIdempotently(ctx, &store.AcademicPeriodCreation{Period: candidate, AuditEventID: firstAudit.ID, AuditAt: model.NowUTC()}, command)
+	first, err := ss.AcademicPeriod().Create(ctx, &store.AcademicPeriodCreation{Period: candidate, AuditEventID: firstAudit.ID, AuditAt: model.NowUTC()}, command)
 	require.NoError(t, err)
 	require.False(t, first.Replayed)
 	require.Equal(t, candidate.ID, first.Value.ID)
@@ -61,7 +61,7 @@ func testAcademicPeriodStoreIdempotentCreate(t *testing.T, ss store.Store) {
 	retryCandidate := *candidate
 	retryCandidate.ID = model.NewAcademicPeriodID()
 	secondAudit := saveAcademicPeriodAuditAttempt(t, ctx, ss, institution.ID.String())
-	second, err := ss.AcademicPeriod().CreateIdempotently(ctx, &store.AcademicPeriodCreation{Period: &retryCandidate, AuditEventID: secondAudit.ID, AuditAt: model.NowUTC()}, command)
+	second, err := ss.AcademicPeriod().Create(ctx, &store.AcademicPeriodCreation{Period: &retryCandidate, AuditEventID: secondAudit.ID, AuditAt: model.NowUTC()}, command)
 	require.NoError(t, err)
 	require.True(t, second.Replayed, "replay result = %#v", second)
 	require.Equal(t, first.Value.ID, second.Value.ID, "replay result = %#v", second)
@@ -72,7 +72,7 @@ func testAcademicPeriodStoreIdempotentCreate(t *testing.T, ss store.Store) {
 	conflict := *command
 	conflict.Fingerprint = sha256.Sum256([]byte("different"))
 	conflictAudit := saveAcademicPeriodAuditAttempt(t, ctx, ss, institution.ID.String())
-	if _, err = ss.AcademicPeriod().CreateIdempotently(ctx, &store.AcademicPeriodCreation{Period: &retryCandidate, AuditEventID: conflictAudit.ID, AuditAt: model.NowUTC()}, &conflict); err == nil {
+	if _, err = ss.AcademicPeriod().Create(ctx, &store.AcademicPeriodCreation{Period: &retryCandidate, AuditEventID: conflictAudit.ID, AuditAt: model.NowUTC()}, &conflict); err == nil {
 		require.FailNow(t, "different command reused the key")
 	} else {
 		var target *store.ErrIdempotencyConflict
@@ -92,8 +92,9 @@ func testAcademicPeriodStoreMutationAuditAtomicity(t *testing.T, ss store.Store)
 		EndsAt:      model.TimeFromMillis(200),
 	}
 	candidate.PrepareCreate(model.AcademicPeriodID(model.NewID()), model.NowUTC())
-	created, err := ss.AcademicPeriod().Create(ctx, &store.AcademicPeriodCreation{Period: candidate, AuditEventID: createAttempt.ID, AuditAt: model.NowUTC()})
+	createdResult, err := ss.AcademicPeriod().Create(ctx, &store.AcademicPeriodCreation{Period: candidate, AuditEventID: createAttempt.ID, AuditAt: model.NowUTC()}, nil)
 	require.NoError(t, err)
+	created := createdResult.Value
 	completed, err := ss.Audit().Get(ctx, createAttempt.ID)
 	require.NoError(t, err)
 	require.Equal(t, model.AuditStatusSuccess, completed.Status)
@@ -106,7 +107,7 @@ func testAcademicPeriodStoreMutationAuditAtomicity(t *testing.T, ss store.Store)
 		EndsAt:      model.TimeFromMillis(400),
 	}
 	rolledBackCreate.PrepareCreate(model.AcademicPeriodID(model.NewID()), model.NowUTC())
-	_, err = ss.AcademicPeriod().Create(ctx, &store.AcademicPeriodCreation{Period: rolledBackCreate, AuditEventID: model.NewAuditEventID(), AuditAt: model.NowUTC()})
+	_, err = ss.AcademicPeriod().Create(ctx, &store.AcademicPeriodCreation{Period: rolledBackCreate, AuditEventID: model.NewAuditEventID(), AuditAt: model.NowUTC()}, nil)
 	require.Error(t, err, "Create() succeeded without its audit attempt")
 	_, err = ss.AcademicPeriod().Get(ctx, rolledBackCreate.ID)
 	require.True(t, store.IsNotFound(err), "create survived audit rollback")

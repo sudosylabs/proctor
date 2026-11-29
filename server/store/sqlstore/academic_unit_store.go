@@ -120,39 +120,16 @@ func newSQLAcademicUnitStore(sqlStore *SQLStore) store.AcademicUnitStore {
 func (s SQLAcademicUnitStore) Create(
 	ctx context.Context,
 	input *store.AcademicUnitCreation,
-) (*model.AcademicUnit, error) {
+	command *store.CommandIdempotency,
+) (*store.AcademicUnitCommandResult, error) {
+	if command != nil && (input == nil || input.Unit == nil || !input.AuditEventID.IsValid() || input.AuditAt.IsZero()) {
+		return nil, store.NewErrInvalidInput("academic_unit", "idempotent_creation", nil)
+	}
 	if input == nil || input.Unit == nil {
 		return nil, store.NewErrInvalidInput("academic_unit", "creation", nil)
 	}
 	if !input.AuditEventID.IsValid() || input.AuditAt.IsZero() {
 		return nil, store.NewErrInvalidInput("academic_unit", "audit", nil)
-	}
-	if !input.Unit.ID.IsValid() {
-		return nil, store.NewErrInvalidInput("academic_unit", "id", input.Unit.ID.String())
-	}
-
-	candidate := *input.Unit
-	if err := candidate.Validate(); err != nil {
-		return nil, store.NewErrInvalidInput(
-			"academic_unit", "value", nil,
-		).Wrap(err)
-	}
-
-	return runSQLTransaction(ctx, s.GetMaster().Begin, "academic unit creation", func(
-		ctx context.Context,
-		tx *sqlxTxWrapper,
-	) (*model.AcademicUnit, error) {
-		return createAcademicUnit(ctx, tx, &candidate, &academicMutationAudit{eventID: input.AuditEventID, at: input.AuditAt})
-	})
-}
-
-func (s SQLAcademicUnitStore) CreateIdempotently(
-	ctx context.Context,
-	input *store.AcademicUnitCreation,
-	command *store.CommandIdempotency,
-) (*store.AcademicUnitCommandResult, error) {
-	if input == nil || input.Unit == nil || command == nil || !input.AuditEventID.IsValid() || input.AuditAt.IsZero() {
-		return nil, store.NewErrInvalidInput("academic_unit", "idempotent_creation", nil)
 	}
 
 	candidate := *input.Unit
@@ -163,7 +140,7 @@ func (s SQLAcademicUnitStore) CreateIdempotently(
 		return nil, store.NewErrInvalidInput("academic_unit", "value", nil).Wrap(err)
 	}
 
-	result, err := runIdempotentMutation(ctx, s.SQLStore, "idempotent academic unit creation", idempotentMutation[*model.AcademicUnit]{
+	result, err := runCommandMutation(ctx, s.SQLStore, "academic unit creation", idempotentMutation[*model.AcademicUnit]{
 		command:      command,
 		auditEventID: input.AuditEventID,
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (*model.AcademicUnit, error) {

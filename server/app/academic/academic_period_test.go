@@ -36,11 +36,6 @@ type academicPeriodStoreFake struct {
 	listOptions  store.AcademicPeriodListOptions
 }
 
-func (s *academicPeriodStoreFake) CreateIdempotently(_ context.Context, input *store.AcademicPeriodCreation, command *store.CommandIdempotency) (*store.AcademicPeriodCommandResult, error) {
-	s.createInput, s.idempotency = input, command
-	return &store.AcademicPeriodCommandResult{Value: input.Period}, nil
-}
-
 func (s *academicPeriodStoreFake) Get(context.Context, model.AcademicPeriodID) (*model.AcademicPeriod, error) {
 	*s.events = append(*s.events, "get-period")
 	return s.current, nil
@@ -52,10 +47,18 @@ func (s *academicPeriodStoreFake) ListVisible(_ context.Context, _ store.Academi
 	}
 	return []*model.AcademicPeriod{s.current}, nil
 }
-func (s *academicPeriodStoreFake) Create(_ context.Context, input *store.AcademicPeriodCreation) (*model.AcademicPeriod, error) {
-	*s.events = append(*s.events, "store-create")
+func (s *academicPeriodStoreFake) Create(
+	_ context.Context,
+	input *store.AcademicPeriodCreation,
+	command *store.CommandIdempotency,
+) (*store.AcademicPeriodCommandResult, error) {
 	s.createInput = input
-	return s.created, s.createErr
+	if command != nil {
+		s.idempotency = command
+		return &store.AcademicPeriodCommandResult{Value: input.Period}, nil
+	}
+	*s.events = append(*s.events, "store-create")
+	return &store.AcademicPeriodCommandResult{Value: s.created}, s.createErr
 }
 func (s *academicPeriodStoreFake) Update(_ context.Context, input *store.AcademicPeriodUpdate) (*model.AcademicPeriod, error) {
 	*s.events = append(*s.events, "store-update")

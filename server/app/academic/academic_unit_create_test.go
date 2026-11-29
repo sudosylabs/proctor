@@ -30,23 +30,22 @@ type academicUnitCreateStore struct {
 	idempotentResult *store.AcademicUnitCommandResult
 }
 
-func (s *academicUnitCreateStore) CreateIdempotently(_ context.Context, input *store.AcademicUnitCreation, _ *store.CommandIdempotency) (*store.AcademicUnitCommandResult, error) {
-	if s.events != nil {
-		*s.events = append(*s.events, "store-idempotent")
-	}
-	s.input = input
-	return s.idempotentResult, s.err
-}
-
 func (s *academicUnitCreateStore) Create(
 	_ context.Context,
 	input *store.AcademicUnitCreation,
-) (*model.AcademicUnit, error) {
+	command *store.CommandIdempotency,
+) (*store.AcademicUnitCommandResult, error) {
+	s.input = input
+	if command != nil {
+		if s.events != nil {
+			*s.events = append(*s.events, "store-idempotent")
+		}
+		return s.idempotentResult, s.err
+	}
 	if s.events != nil {
 		*s.events = append(*s.events, "store")
 	}
-	s.input = input
-	return s.result, s.err
+	return &store.AcademicUnitCommandResult{Value: s.result}, s.err
 }
 
 func (s *academicUnitCreateStore) Update(

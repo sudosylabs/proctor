@@ -112,8 +112,7 @@ const (
 
 // AcademicUnitStore persists nodes in the institution's academic-unit tree.
 type AcademicUnitStore interface {
-	Create(context.Context, *AcademicUnitCreation) (*model.AcademicUnit, error)
-	CreateIdempotently(context.Context, *AcademicUnitCreation, *CommandIdempotency) (*AcademicUnitCommandResult, error)
+	Create(context.Context, *AcademicUnitCreation, *CommandIdempotency) (*AcademicUnitCommandResult, error)
 	Update(context.Context, *AcademicUnitUpdate) (*model.AcademicUnit, error)
 	Archive(context.Context, *AcademicUnitArchive) (*model.AcademicUnit, error)
 	Get(context.Context, model.AcademicUnitID) (*model.AcademicUnit, error)
@@ -240,8 +239,7 @@ type AcademicPeriodArchive struct {
 // AcademicPeriodStore persists enrollment periods, owned by the institution or
 // by an academic unit.
 type AcademicPeriodStore interface {
-	Create(context.Context, *AcademicPeriodCreation) (*model.AcademicPeriod, error)
-	CreateIdempotently(context.Context, *AcademicPeriodCreation, *CommandIdempotency) (*AcademicPeriodCommandResult, error)
+	Create(context.Context, *AcademicPeriodCreation, *CommandIdempotency) (*AcademicPeriodCommandResult, error)
 	Update(context.Context, *AcademicPeriodUpdate) (*model.AcademicPeriod, error)
 	Archive(context.Context, *AcademicPeriodArchive) (*model.AcademicPeriod, error)
 	Get(context.Context, model.AcademicPeriodID) (*model.AcademicPeriod, error)

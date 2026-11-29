@@ -41,8 +41,9 @@ func timeAuthorityStudentInvitation(t *testing.T, ctx context.Context, ss store.
 	issue.Invitation.TargetEmail = targetEmail
 	issue.Invitation.Suggestions.Username = "time-authority-" + model.NewID()
 	require.NoError(t, issue.Invitation.Validate())
-	invitation, err := ss.Invitation().IssueStudentClass(ctx, issue)
+	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
+	invitation := invitationIssued.Invitation
 	probe.LeadInvitation(t, ctx, invitation.ID)
 	invitation, err = ss.Invitation().Get(ctx, invitation.ID)
 	require.NoError(t, err)
@@ -108,19 +109,21 @@ func RunTimeAuthorityInvitationTransitions(t *testing.T, ss store.Store, probe T
 		occurrence, delivery, job := invitationLifecycleMailFixture(t, invitation.ID, inviter.ID,
 			model.MailTemplateAccessStudentClassInvitation, model.JobTypeMailDeliverCredential, model.NowUTC(), invitation.ExpiresAt)
 		audit := saveInvitationLifecycleAuditAttempt(t, ctx, ss, inviter.ID, class.ID.String(), "invitation.resend")
-		resent, err := ss.Invitation().Resend(ctx, &store.InvitationResend{ID: invitation.ID, ExpectedRevision: invitation.Revision,
+		resentResult, err := ss.Invitation().Resend(ctx, &store.InvitationResend{ID: invitation.ID, ExpectedRevision: invitation.Revision,
 			ClaimHash: model.HashInvitationClaim(model.NewCredentialToken()), Occurrence: occurrence, Delivery: delivery, DeliveryJob: job,
-			ActorUserID: inviter.ID, AuditEventID: audit.ID, AuditAt: model.NowUTC()})
+			ActorUserID: inviter.ID, AuditEventID: audit.ID, AuditAt: model.NowUTC()}, nil)
 		require.NoError(t, err)
+		resent := resentResult.Record
 		requireTimeAuthorityInvitationPersisted(t, ctx, ss, resent.Invitation, invitation, model.InvitationPending)
 	})
 	t.Run("Revoke", func(t *testing.T) {
 		ctx := context.Background()
 		invitation, class, inviter := timeAuthorityStudentInvitation(t, ctx, ss, probe, "revoke", "")
 		audit := saveInvitationLifecycleAuditAttempt(t, ctx, ss, inviter.ID, class.ID.String(), "invitation.revoke")
-		revoked, err := ss.Invitation().Revoke(ctx, &store.InvitationRevocation{ID: invitation.ID, ExpectedRevision: invitation.Revision,
-			ActorUserID: inviter.ID, AuditEventID: audit.ID, AuditAt: model.NowUTC()})
+		revokedResult, err := ss.Invitation().Revoke(ctx, &store.InvitationRevocation{ID: invitation.ID, ExpectedRevision: invitation.Revision,
+			ActorUserID: inviter.ID, AuditEventID: audit.ID, AuditAt: model.NowUTC()}, nil)
 		require.NoError(t, err)
+		revoked := revokedResult.Record
 		requireTimeAuthorityInvitationPersisted(t, ctx, ss, revoked.Invitation, invitation, model.InvitationRevoked)
 	})
 	t.Run("ReplaceSupersedes", func(t *testing.T) {
@@ -166,7 +169,7 @@ func RunTimeAuthorityOnboardingImportRowOutcome(t *testing.T, ss store.Store) {
 	require.NoError(t, issue.Invitation.Validate())
 	command := invitationTestCommand(actor.ID, "invitation.student_class.issue", "time-authority-"+importID.String(), "time-authority-"+importID.String())
 	command.OnboardingImportID, command.OnboardingImportRowNumber = importID, 1
-	_, err = ss.Invitation().IssueStudentClassIdempotently(ctx, issue, command)
+	_, err = ss.Invitation().IssueStudentClass(ctx, issue, command)
 	require.NoError(t, err)
 	completed, err := ss.OnboardingImport().GetOnboardingImport(ctx, importID)
 	require.NoError(t, err)

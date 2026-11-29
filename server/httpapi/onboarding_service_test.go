@@ -678,17 +678,13 @@ func (s *onboardingInvitations) FindCommandOutcome(context.Context, *store.Comma
 	return nil, store.NewErrNotFound("command_outcome", "")
 }
 
-func (s *onboardingInvitations) IssueStudentClass(_ context.Context, input *store.StudentClassInvitationIssue) (*model.Invitation, error) {
+func (s *onboardingInvitations) IssueStudentClass(_ context.Context, input *store.StudentClassInvitationIssue, command *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.studentIssues = append(s.studentIssues, input)
-	return input.Invitation, nil
-}
-
-func (s *onboardingInvitations) IssueStudentClassIdempotently(_ context.Context, input *store.StudentClassInvitationIssue, command *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.studentIssues = append(s.studentIssues, input)
+	if command == nil {
+		return &store.InvitationCommandResult{Invitation: input.Invitation}, nil
+	}
 	s.studentIssueCommands = append(s.studentIssueCommands, command)
 	switch {
 	case s.conflictEmails[input.Invitation.TargetEmail]:
@@ -700,34 +696,34 @@ func (s *onboardingInvitations) IssueStudentClassIdempotently(_ context.Context,
 	}
 }
 
-func (s *onboardingInvitations) IssueTeacherAcademicUnit(_ context.Context, input *store.TeacherAcademicUnitInvitationIssue) (*model.Invitation, error) {
+func (s *onboardingInvitations) IssueTeacherAcademicUnit(_ context.Context, input *store.TeacherAcademicUnitInvitationIssue, _ *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.teacherIssues = append(s.teacherIssues, input)
-	return input.Invitation, nil
+	return &store.InvitationCommandResult{Invitation: input.Invitation}, nil
 }
 
-func (s *onboardingInvitations) IssueScopedRole(_ context.Context, input *store.ScopedRoleInvitationIssue) (*model.Invitation, error) {
+func (s *onboardingInvitations) IssueScopedRole(_ context.Context, input *store.ScopedRoleInvitationIssue, _ *store.CommandIdempotency) (*store.InvitationCommandResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.scopedRoleIssues = append(s.scopedRoleIssues, input)
-	return input.Invitation, nil
+	return &store.InvitationCommandResult{Invitation: input.Invitation}, nil
 }
 
-func (s *onboardingInvitations) Resend(_ context.Context, input *store.InvitationResend) (*store.InvitationAdministrationRecord, error) {
+func (s *onboardingInvitations) Resend(_ context.Context, input *store.InvitationResend, _ *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.resends = append(s.resends, input)
-	return onboardingInvitationRecord(s.byID[input.ID]), nil
+	return &store.InvitationAdministrationCommandResult{Record: onboardingInvitationRecord(s.byID[input.ID])}, nil
 }
 
-func (s *onboardingInvitations) Revoke(_ context.Context, input *store.InvitationRevocation) (*store.InvitationAdministrationRecord, error) {
+func (s *onboardingInvitations) Revoke(_ context.Context, input *store.InvitationRevocation, _ *store.CommandIdempotency) (*store.InvitationAdministrationCommandResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.revocations = append(s.revocations, input)
 	revoked := *s.byID[input.ID]
 	revoked.State = model.InvitationRevoked
-	return onboardingInvitationRecord(&revoked), nil
+	return &store.InvitationAdministrationCommandResult{Record: onboardingInvitationRecord(&revoked)}, nil
 }
 
 func (s *onboardingInvitations) Replace(_ context.Context, input *store.InvitationReplacement) (*store.InvitationAdministrationRecord, error) {

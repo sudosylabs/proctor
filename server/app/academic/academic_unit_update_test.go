@@ -33,7 +33,7 @@ type academicUnitMutationStore struct {
 	archiveErr   error
 }
 
-func (*academicUnitMutationStore) Create(context.Context, *store.AcademicUnitCreation) (*model.AcademicUnit, error) {
+func (*academicUnitMutationStore) Create(context.Context, *store.AcademicUnitCreation, *store.CommandIdempotency) (*store.AcademicUnitCommandResult, error) {
 	panic("unexpected Create")
 }
 func (*academicUnitMutationStore) Save(context.Context, *model.AcademicUnit) (*model.AcademicUnit, error) {

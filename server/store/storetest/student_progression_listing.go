@@ -213,13 +213,17 @@ func testStudentProgressionListing(t *testing.T, ss store.Store) {
 		require.NoError(t, countErr)
 		require.Equal(t, 2, capped, "five progressions stop at the bound")
 	})
+	t.Run("RejectsUnknownState", func(t *testing.T) {
+		options := store.StudentProgressionListOptions{States: []model.OnboardingImportState{"unknown"}}
+		var invalid *store.ErrInvalidInput
+		require.ErrorAs(t, options.Validate(), &invalid)
+	})
 	t.Run("RejectsInvalidOptions", func(t *testing.T) {
 		institution := store.StudentProgressionVisibilityScope{InstitutionWide: true}
 		for name, options := range map[string]store.StudentProgressionListOptions{
 			"empty visibility": {Limit: 1},
 			"zero limit":       {Visibility: institution},
 			"large limit":      {Visibility: institution, Limit: store.OnboardingImportListMaximum + 1},
-			"unknown state":    {Visibility: institution, Limit: 1, States: []model.OnboardingImportState{"unknown"}},
 			"half keyset":      {Visibility: institution, Limit: 1, BeforeID: p1},
 			"invalid root":     {Visibility: store.StudentProgressionVisibilityScope{AcademicUnitRootIDs: []model.AcademicUnitID{"bad"}}, Limit: 1},
 			"invalid class":    {Visibility: institution, Limit: 1, SourceClassID: "bad"},

@@ -411,7 +411,7 @@ func (r *ExamRevision) Validate() error {
 		return invalidModelError("ExamRevision.Validate", "exam_revision", "", "invalid Exam Revision policy", "")
 	}
 	if err := r.Capacity.Validate(); err != nil {
-		return invalidModelError("ExamRevision.Validate", "exam_revision", "", "invalid Exam Revision capacity policy", "")
+		return invalidModelError("ExamRevision.Validate", "exam_revision", "capacity", "invalid Exam Revision capacity policy", "")
 	}
 
 	browserDigest, err := BrowserPolicyDigest(r.BrowserPolicy)
@@ -469,7 +469,7 @@ func sameExamRevisionResources(left, right []ExamRevisionResource) bool {
 
 func validateExamRevisionResources(resources []ExamRevisionResource, capacity ExamCapacityPolicy) error {
 	if len(resources) > capacity.ResourceMaximumCount {
-		return invalidModelError("validateExamRevisionResources", "exam_revision", "", "too many Exam Revision resources", "")
+		return invalidModelError("validateExamRevisionResources", "exam_revision", "resources", "too many Exam Revision resources", "")
 	}
 	resourceIDs, entryIDs := map[ExamResourceID]struct{}{}, map[FileEntryID]struct{}{}
 	for position, resource := range resources {

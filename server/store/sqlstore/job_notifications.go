@@ -19,8 +19,7 @@ import (
 )
 
 const (
-	// jobNotificationChannel is the channel the jobs_notify_queued trigger
-	// notifies, with the Job's type as the payload.
+	// jobNotificationChannel carries committed queued Job types.
 	jobNotificationChannel = "proctor_jobs"
 	// PoolListener names the listening connection in pg_stat_activity.
 	PoolListener = "proctor-listener"
@@ -28,6 +27,22 @@ const (
 	listenerMinimumReconnect = 500 * time.Millisecond
 	listenerMaximumReconnect = 30 * time.Second
 )
+
+// notifyJobsQueued sends one wake per type. The caller's transaction controls
+// when the notifications become visible to other nodes.
+func notifyJobsQueued(ctx context.Context, executor sqlxExecutor, types ...model.JobType) error {
+	seen := make(map[model.JobType]struct{}, len(types))
+	for _, kind := range types {
+		if _, ok := seen[kind]; ok {
+			continue
+		}
+		seen[kind] = struct{}{}
+		if _, err := executor.Exec(ctx, `SELECT pg_notify(?, ?)`, jobNotificationChannel, string(kind)); err != nil {
+			return fmt.Errorf("notify queued Job type %s: %w", kind, err)
+		}
+	}
+	return nil
+}
 
 // ListenJobs holds one dedicated connection that hears every Job of any node
 // becoming claimable, and calls wake with its type. It calls wake with no

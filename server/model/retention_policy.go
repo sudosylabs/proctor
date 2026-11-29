@@ -57,16 +57,19 @@ func NewInitialRetentionPolicy(institutionID InstitutionID, at time.Time) *Reten
 }
 
 func (s RetentionPolicySettings) Validate() error {
-	for _, days := range []int{
-		s.SubmissionRetentionDays,
-		s.IntegrityRetentionDays,
-		s.BrowserActivityRetentionDays,
-		s.SecurityOperationalRetentionDays,
-		s.AuditRetentionDays,
-		s.DeletionGraceDays,
+	for _, limit := range []struct {
+		field string
+		days  int
+	}{
+		{"submission_retention_days", s.SubmissionRetentionDays},
+		{"integrity_retention_days", s.IntegrityRetentionDays},
+		{"browser_activity_retention_days", s.BrowserActivityRetentionDays},
+		{"security_operational_retention_days", s.SecurityOperationalRetentionDays},
+		{"audit_retention_days", s.AuditRetentionDays},
+		{"deletion_grace_days", s.DeletionGraceDays},
 	} {
-		if days < 0 || days > RetentionPolicyMaxDays {
-			return errRetentionPolicyInvalid
+		if limit.days < 0 || limit.days > RetentionPolicyMaxDays {
+			return invalidModelError("RetentionPolicySettings.Validate", "retention_policy", limit.field, "is out of range", "").wrap(errRetentionPolicyInvalid)
 		}
 	}
 

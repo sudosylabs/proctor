@@ -348,8 +348,9 @@ func applyExamAttemptReallow(
 	if _, err := tx.Exec(
 		ctx,
 		`UPDATE exam_attempts
-		SET state = 'ready', updated_at = ?, revision = ?
+		SET state = 'ready', updated_at = GREATEST(updated_at, ?), revision = ?
 		WHERE id = ?
+			AND state = 'suspended'
 			AND revision = ?`,
 		attempt.UpdatedAt,
 		attempt.Revision,

@@ -65,7 +65,8 @@ type AccessPolicyView struct {
 // the replacement ended. They end in its transaction, so the count is final.
 type AccessPolicyReplacementView struct {
 	AccessPolicyView
-	RevokedSessionCount int
+	RevokedSessionCount   int
+	SuspendedAttemptCount int
 }
 
 type PreflightAccessPolicyCommand struct {
@@ -211,8 +212,9 @@ func (s *Service) ReplaceAccessPolicy(
 	}
 
 	return AccessPolicyReplacementView{
-		AccessPolicyView:    s.view(stored.Snapshot),
-		RevokedSessionCount: stored.RevokedSessionCount,
+		AccessPolicyView:      s.view(stored.Snapshot),
+		RevokedSessionCount:   stored.RevokedSessionCount,
+		SuspendedAttemptCount: stored.SuspendedAttemptCount,
 	}, nil
 }
 

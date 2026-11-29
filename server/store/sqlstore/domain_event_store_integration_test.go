@@ -45,8 +45,7 @@ func TestExamSubmissionSealWritesOneDomainEvent(t *testing.T) {
 	resetTestStore(t, persistence)
 	storetest.TestExamSubmissionDomainEvents(t, persistence, func(t *testing.T, ctx context.Context) (int, int) {
 		t.Helper()
-		// A seal also ends the Participation, whose event the schema writes;
-		// only the seal's own exam.attempt.submitted row is counted here.
+		// A seal also ends the Participation. Count only the submission fact.
 		var events, jobs int
 		require.NoError(t, persistence.GetMaster().Get(ctx, &events, `SELECT count(*) FROM domain_events WHERE topic=?`,
 			string(model.DomainEventTopicExamAttemptSubmitted)))
@@ -58,7 +57,7 @@ func TestExamSubmissionSealWritesOneDomainEvent(t *testing.T) {
 	})
 }
 
-func TestLifecycleTriggersWriteDomainEvents(t *testing.T) {
+func TestLifecycleWritesDomainEvents(t *testing.T) {
 	t.Parallel()
 	persistence := openTestStore(t)
 	resetTestStore(t, persistence)
@@ -86,29 +85,19 @@ func TestLifecycleTriggersWriteDomainEvents(t *testing.T) {
 	})
 }
 
-// TestNewOpaqueIDMatchesTheModel holds the schema's identifier minting to
-// model.NewID's form and randomness.
-func TestNewOpaqueIDMatchesTheModel(t *testing.T) {
-	t.Parallel()
-	persistence := openTestStore(t)
-	var ids []string
-	require.NoError(t, persistence.GetMaster().Select(context.Background(), &ids,
-		`SELECT new_opaque_id() FROM generate_series(1, 256)`))
-	seen := make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		require.True(t, model.IsValidOpaqueID(id), "minted %q", id)
-		_, err := model.ParseDomainEventID(id)
-		require.NoError(t, err)
-		seen[id] = struct{}{}
-	}
-	require.Len(t, seen, len(ids), "minted identifiers repeat")
-}
-
 func TestDomainEventSchemaRejectsInvalidRows(t *testing.T) {
 	t.Parallel()
 	persistence := openTestStore(t)
 	resetTestStore(t, persistence)
 	ctx := context.Background()
+	_, err := runSQLTransaction(ctx, persistence.GetMaster().Begin, "unknown outbox topic", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
+		event := &model.DomainEvent{ID: model.NewDomainEventID(), Topic: "exam.attempt.started", OccurredAt: model.NowUTC(), Data: []byte(`{}`)}
+		return struct{}{}, insertDomainEvent(ctx, tx, event, model.NewJobID())
+	})
+	var fieldErr *model.ValidationError
+	require.ErrorAs(t, err, &fieldErr)
+	require.Equal(t, "topic", fieldErr.Field)
+
 	data := `{"submission_id":"` + model.NewSubmissionID().String() + `"}`
 	tests := []struct {
 		name       string
@@ -118,7 +107,6 @@ func TestDomainEventSchemaRejectsInvalidRows(t *testing.T) {
 		constraint string
 	}{
 		{name: "noncanonical id", id: "bad", topic: "exam.attempt.submitted", data: data, constraint: "domain_events_id_canonical_check"},
-		{name: "unknown topic", id: model.NewDomainEventID().String(), topic: "exam.attempt.started", data: data, constraint: "domain_events_topic_check"},
 		{name: "non-object data", id: model.NewDomainEventID().String(), topic: "exam.attempt.submitted", data: `[]`, constraint: "domain_events_data_check"},
 		{name: "oversized data", id: model.NewDomainEventID().String(), topic: "exam.attempt.submitted",
 			data: `{"padding":"` + strings.Repeat("a", 4096) + `"}`, constraint: "domain_events_data_check"},

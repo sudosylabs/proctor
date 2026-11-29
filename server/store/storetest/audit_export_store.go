@@ -25,7 +25,6 @@ type AuditExportSQLProbe struct {
 	SetPolicy     func(t *testing.T, ctx context.Context, days int)
 	Expire        func(t *testing.T, ctx context.Context, id model.AuditExportID)
 	ArtifactCount func(t *testing.T, ctx context.Context, id model.AuditExportID) int
-	MoveUnit      func(t *testing.T, ctx context.Context, unitID, parentID model.AcademicUnitID)
 }
 
 func TestAuditExportStore(t *testing.T, ss store.Store, probe AuditExportSQLProbe) {
@@ -35,7 +34,7 @@ func TestAuditExportStore(t *testing.T, ss store.Store, probe AuditExportSQLProb
 	exports := ss.AuditExport()
 	root := saveAcademicUnit(t, ctx, ss, institution.ID.String(), "", "audit-root").ID
 	otherRoot := saveAcademicUnit(t, ctx, ss, institution.ID.String(), "", "audit-other").ID
-	child := saveAcademicUnit(t, ctx, ss, institution.ID.String(), root.String(), "audit-child").ID
+	child := saveAcademicUnit(t, ctx, ss, institution.ID.String(), root.String(), "audit-child")
 	until := model.TimeUTC(time.Now().Add(-time.Minute))
 	query := store.AuditListOptions{
 		Actions: []string{string(model.ActionRoleManage)}, Status: model.AuditStatusSuccess, Ascending: true,
@@ -137,14 +136,17 @@ func TestAuditExportStore(t *testing.T, ss store.Store, probe AuditExportSQLProb
 
 	beforeMove, err := exports.TopologyRevision(ctx)
 	require.NoError(t, err)
-	probe.MoveUnit(t, ctx, child, root)
+	child, err = UpdateAcademicUnit(ctx, ss, child)
+	require.NoError(t, err)
 	unchanged, err := exports.TopologyRevision(ctx)
 	require.NoError(t, err)
 	require.Equal(t, beforeMove, unchanged, "a no-op ownership update must preserve the audit export")
-	probe.MoveUnit(t, ctx, child, otherRoot)
+	child.ParentID = otherRoot
+	child, err = UpdateAcademicUnit(ctx, ss, child)
+	require.NoError(t, err)
 	changed, err := exports.TopologyRevision(ctx)
 	require.NoError(t, err)
-	require.Greater(t, changed, beforeMove)
+	require.Equal(t, beforeMove+1, changed)
 	read, err = exports.Get(ctx, created.ID)
 	require.NoError(t, err)
 	require.True(t, read.TopologyChanged)
@@ -203,7 +205,9 @@ func TestAuditExportStore(t *testing.T, ss store.Store, probe AuditExportSQLProb
 	_, err = exports.BeginBuild(ctx, &scopedBuild)
 	require.NoError(t, err)
 	staleCreation := newCreation(t, model.AuditExportCSV)
-	probe.MoveUnit(t, ctx, child, root)
+	child.ParentID = root
+	_, err = UpdateAcademicUnit(ctx, ss, child)
+	require.NoError(t, err)
 	_, err = exports.Create(ctx, staleCreation,
 		examCommand(requester.ID, store.AuditExportCreateOperation, "audit-move-create", "audit-move-create"))
 	var topologyConflict *store.ErrConflict

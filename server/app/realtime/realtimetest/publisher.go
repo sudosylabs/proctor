@@ -103,6 +103,7 @@ func (p *Publisher) SessionsRevoked(
 	userID model.UserID,
 	sessionIDs []model.SessionID,
 	accessTokenHashes []string,
+	_ ...model.SessionFencedAttempt,
 ) {
 	_ = p.record(Call{Method: SessionsRevoked, UserID: userID, SessionIDs: sessionIDs, AccessTokenHashes: accessTokenHashes})
 }

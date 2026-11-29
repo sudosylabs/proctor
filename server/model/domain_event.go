@@ -58,7 +58,7 @@ const (
 // validate against the same declaration.
 var domainEventTopics = map[DomainEventTopic]func(json.RawMessage) bool{
 	DomainEventTopicExamAttemptSubmitted:            validateEventData[examAttemptSubmittedData],
-	DomainEventTopicExamAttemptParticipationStarted: validateEventData[examAttemptParticipationData],
+	DomainEventTopicExamAttemptParticipationStarted: validateEventData[AttemptParticipationEventData],
 	DomainEventTopicExamAttemptParticipationEnded:   validateEventData[examAttemptParticipationEndedData],
 	DomainEventTopicExamSittingPaused:               validateEventData[examSittingData],
 	DomainEventTopicExamSittingResumed:              validateEventData[examSittingData],
@@ -96,9 +96,9 @@ func (d examAttemptSubmittedData) valid() bool {
 	return d.SubmissionID.IsValid() && d.AttemptID.IsValid() && d.SittingID.IsValid() && d.ExamID.IsValid()
 }
 
-// ExamRevisionID is the revision the attempt was admitted to, whose frozen
-// plugin sections apply.
-type examAttemptParticipationData struct {
+// AttemptParticipationEventData identifies a generation and its admission
+// revision, whose frozen plugin sections apply.
+type AttemptParticipationEventData struct {
 	AttemptID       ExamAttemptID          `json:"attempt_id"`
 	ParticipationID AttemptParticipationID `json:"participation_id"`
 	Generation      int64                  `json:"generation"`
@@ -107,25 +107,30 @@ type examAttemptParticipationData struct {
 	ExamRevisionID  ExamRevisionID         `json:"exam_revision_id"`
 }
 
-func (d examAttemptParticipationData) valid() bool {
+// NewAttemptParticipationStartedEvent identifies a newly active generation.
+func NewAttemptParticipationStartedEvent(id DomainEventID, at time.Time, data AttemptParticipationEventData) (*DomainEvent, error) {
+	return newDomainEvent(id, DomainEventTopicExamAttemptParticipationStarted, at, data)
+}
+
+func (d AttemptParticipationEventData) valid() bool {
 	return d.AttemptID.IsValid() && d.ParticipationID.IsValid() && d.Generation > 0 && securitySafeInt(d.Generation) &&
 		d.SittingID.IsValid() && d.ExamID.IsValid() && d.ExamRevisionID.IsValid()
 }
 
 type examAttemptParticipationEndedData struct {
-	AttemptID       ExamAttemptID                 `json:"attempt_id"`
-	ParticipationID AttemptParticipationID        `json:"participation_id"`
-	Generation      int64                         `json:"generation"`
-	SittingID       ExamSittingID                 `json:"sitting_id"`
-	ExamID          ExamID                        `json:"exam_id"`
-	ExamRevisionID  ExamRevisionID                `json:"exam_revision_id"`
-	Reason          AttemptParticipationEndReason `json:"reason"`
+	AttemptParticipationEventData
+	Reason AttemptParticipationEndReason `json:"reason"`
 }
 
 func (d examAttemptParticipationEndedData) valid() bool {
-	return examAttemptParticipationData{AttemptID: d.AttemptID, ParticipationID: d.ParticipationID,
-		Generation: d.Generation, SittingID: d.SittingID, ExamID: d.ExamID, ExamRevisionID: d.ExamRevisionID}.valid() &&
-		d.Reason.IsValid()
+	return d.AttemptParticipationEventData.valid() && d.Reason.IsValid()
+}
+
+// NewAttemptParticipationEndedEvent records the end of one generation.
+func NewAttemptParticipationEndedEvent(id DomainEventID, at time.Time, data AttemptParticipationEventData,
+	reason AttemptParticipationEndReason,
+) (*DomainEvent, error) {
+	return newDomainEvent(id, DomainEventTopicExamAttemptParticipationEnded, at, examAttemptParticipationEndedData{data, reason})
 }
 
 type examSittingData struct {
@@ -151,11 +156,20 @@ type ExamAttemptSubmittedEvent struct {
 func NewExamAttemptSubmittedEvent(spec ExamAttemptSubmittedEvent) (*DomainEvent, error) {
 	data := examAttemptSubmittedData{SubmissionID: spec.SubmissionID, AttemptID: spec.AttemptID,
 		SittingID: spec.SittingID, ExamID: spec.ExamID}
+	return newDomainEvent(spec.ID, DomainEventTopicExamAttemptSubmitted, spec.OccurredAt, data)
+}
+
+// NewExamSittingEvent builds a sitting lifecycle or content-correction fact.
+func NewExamSittingEvent(id DomainEventID, topic DomainEventTopic, at time.Time, sittingID ExamSittingID, examID ExamID) (*DomainEvent, error) {
+	return newDomainEvent(id, topic, at, examSittingData{SittingID: sittingID, ExamID: examID})
+}
+
+func newDomainEvent(id DomainEventID, topic DomainEventTopic, at time.Time, data any) (*DomainEvent, error) {
 	encoded, err := json.Marshal(data)
 	if err != nil {
-		return nil, invalidModelError("NewExamAttemptSubmittedEvent", "domain_event", "data", "encode exam.attempt.submitted data", "")
+		return nil, invalidModelError("newDomainEvent", "domain_event", "data", "cannot encode event data", "")
 	}
-	event := &DomainEvent{ID: spec.ID, Topic: DomainEventTopicExamAttemptSubmitted, OccurredAt: TimeUTC(spec.OccurredAt), Data: encoded}
+	event := &DomainEvent{ID: id, Topic: topic, OccurredAt: TimeUTC(at), Data: encoded}
 	if err = event.Validate(); err != nil {
 		return nil, err
 	}
@@ -165,8 +179,11 @@ func NewExamAttemptSubmittedEvent(spec ExamAttemptSubmittedEvent) (*DomainEvent,
 // Validate checks the event and its topic's Data, decoded strictly so an
 // unknown or missing member fails.
 func (e *DomainEvent) Validate() error {
-	if e == nil || !e.ID.IsValid() || !e.Topic.IsValid() || e.OccurredAt.IsZero() {
+	if e == nil || !e.ID.IsValid() || e.OccurredAt.IsZero() {
 		return invalidModelError("DomainEvent.Validate", "domain_event", "", "invalid domain event", "")
+	}
+	if !e.Topic.IsValid() {
+		return invalidModelError("DomainEvent.Validate", "domain_event", "topic", "is unknown", "")
 	}
 	if len(e.Data) == 0 || len(e.Data) > DomainEventMaximumDataBytes {
 		return invalidModelError("DomainEvent.Validate", "domain_event", "data", "invalid domain event data size", "")

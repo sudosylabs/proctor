@@ -305,7 +305,7 @@ func (s *Service) publishAuthenticationMethodRevocations(
 		return
 	}
 
-	s.security.SessionsRevoked(ctx, userID, sessionIDs(result.RevokedSessions), result.RevokedTokenHashes)
+	s.security.SessionsRevoked(ctx, userID, sessionIDs(result.RevokedSessions), result.RevokedTokenHashes, result.FencedAttempts...)
 }
 
 var authenticationMethodStoreErrors = apperror.StoreTable{

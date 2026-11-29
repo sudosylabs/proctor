@@ -281,6 +281,7 @@ func (in *UserDisabledStateChange) ValidatedRevocationReason() (model.SessionRev
 // UserDisabledStateResult is the committed user and what post-commit cache
 // and realtime invalidation need.
 type UserDisabledStateResult struct {
+	FencedAttempts     []model.SessionFencedAttempt
 	User               *model.User
 	RevokedSessions    []*model.Session
 	RevokedTokenHashes []string

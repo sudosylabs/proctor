@@ -89,7 +89,15 @@ func insertExamAttemptSubmittedEvent(ctx context.Context, tx *sqlxTxWrapper, ids
 	if err != nil {
 		return store.NewErrInvalidInput("domain_event", "value", nil).Wrap(err)
 	}
-	job, err := model.NewDomainEventDispatchJob(ids.JobID, event)
+	return insertDomainEvent(ctx, tx, event, ids.JobID)
+}
+
+// insertDomainEvent records the fact and its dispatch job in the mutation's transaction.
+func insertDomainEvent(ctx context.Context, tx *sqlxTxWrapper, event *model.DomainEvent, jobID model.JobID) error {
+	if err := event.Validate(); err != nil {
+		return store.NewErrInvalidInput("domain_event", "value", nil).Wrap(err)
+	}
+	job, err := model.NewDomainEventDispatchJob(jobID, event)
 	if err != nil {
 		return store.NewErrInvalidInput("job", "domain_event_dispatch", nil).Wrap(err)
 	}
@@ -101,4 +109,31 @@ func insertExamAttemptSubmittedEvent(ctx context.Context, tx *sqlxTxWrapper, ids
 		return fmt.Errorf("insert domain event dispatch Job: %w", err)
 	}
 	return nil
+}
+
+type participationEventScope struct {
+	SittingID  model.ExamSittingID  `db:"exam_sitting_id"`
+	ExamID     model.ExamID         `db:"exam_id"`
+	RevisionID model.ExamRevisionID `db:"admission_revision_id"`
+}
+
+func recordParticipationStarted(ctx context.Context, tx *sqlxTxWrapper, attemptID model.ExamAttemptID,
+	participationID model.AttemptParticipationID, generation int64, at time.Time,
+) error {
+	scope, err := readParticipationEventScope(ctx, tx, attemptID)
+	if err != nil {
+		return err
+	}
+	event, err := model.NewAttemptParticipationStartedEvent(model.NewDomainEventID(), at,
+		model.AttemptParticipationEventData{AttemptID: attemptID, ParticipationID: participationID, Generation: generation,
+			SittingID: scope.SittingID, ExamID: scope.ExamID, ExamRevisionID: scope.RevisionID})
+	if err != nil {
+		return fmt.Errorf("build Attempt Participation started fact: %w", err)
+	}
+	return insertDomainEvent(ctx, tx, event, model.NewJobID())
+}
+
+func readParticipationEventScope(ctx context.Context, tx *sqlxTxWrapper, attemptID model.ExamAttemptID) (participationEventScope, error) {
+	return getOne[participationEventScope](ctx, tx, "exam_attempt", attemptID.String(),
+		`SELECT exam_sitting_id, exam_id, admission_revision_id FROM exam_attempts WHERE id = ?`, attemptID.String())
 }

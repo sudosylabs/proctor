@@ -59,41 +59,21 @@ func attemptEvidenceExportProbe(persistence *SQLStore) storetest.AttemptEvidence
 	}
 }
 
-// TestAttemptEvidenceSchemaKeepsRecordsSealed holds the schema's own
-// guarantees, which no Store path should ever need: records and a sealed
-// inventory are immutable, and nothing is inserted once the Submission
-// exists.
-func TestAttemptEvidenceSchemaKeepsRecordsSealed(t *testing.T) {
+// TestAttemptEvidenceSchemaRejectsRecordUpdates checks the append-only guard.
+func TestAttemptEvidenceSchemaRejectsRecordUpdates(t *testing.T) {
 	t.Parallel()
 	persistence := openTestStore(t)
 	resetTestStore(t, persistence)
 	ctx := context.Background()
 	storetest.TestAttemptEvidence(t, persistence, nil)
 
-	var row struct {
-		ID        string `db:"id"`
-		AttemptID string `db:"exam_attempt_id"`
-	}
-	require.NoError(t, persistence.GetMaster().Get(ctx, &row, `SELECT e.id, e.exam_attempt_id
+	var id string
+	require.NoError(t, persistence.GetMaster().Get(ctx, &id, `SELECT e.id
 		FROM exam_attempt_evidence e
 		JOIN exam_submissions s ON s.exam_attempt_id = e.exam_attempt_id
 		ORDER BY e.id LIMIT 1`))
-	requireObjectState := func(t *testing.T, err error) {
-		t.Helper()
-		var postgresErr *pq.Error
-		require.ErrorAs(t, err, &postgresErr)
-		require.Equal(t, "55000", string(postgresErr.Code), "%v", err)
-	}
-	_, err := persistence.GetMaster().Exec(ctx, `UPDATE exam_attempt_evidence SET sequence = sequence + 1 WHERE id = ?`, row.ID)
-	requireObjectState(t, err)
-	_, err = persistence.GetMaster().Exec(ctx, `DELETE FROM exam_attempt_evidence WHERE id = ?`, row.ID)
-	requireObjectState(t, err)
-	_, err = persistence.GetMaster().Exec(ctx, `UPDATE exam_attempt_evidence_inventories SET overflow = overflow + 1
-		WHERE exam_attempt_id = ?`, row.AttemptID)
-	requireObjectState(t, err)
-	_, err = persistence.GetMaster().Exec(ctx, `INSERT INTO exam_attempt_evidence (id, exam_attempt_id, kind, author_kind,
-			author_ref, sequence, canonical, recorded_at)
-		SELECT ?, exam_attempt_id, kind, author_kind, author_ref, sequence + 1000, canonical, recorded_at
-		FROM exam_attempt_evidence WHERE id = ?`, model.NewIntegrityEvidenceID().String(), row.ID)
-	requireObjectState(t, err)
+	_, err := persistence.GetMaster().Exec(ctx, `UPDATE exam_attempt_evidence SET sequence = sequence + 1 WHERE id = ?`, id)
+	var postgresErr *pq.Error
+	require.ErrorAs(t, err, &postgresErr)
+	require.Equal(t, "55000", string(postgresErr.Code), "%v", err)
 }

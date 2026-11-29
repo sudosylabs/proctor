@@ -225,11 +225,12 @@ type accessPolicyReplacementOutcome struct {
 // policy replacement. Revocation identifiers and token hashes are post-commit
 // effects, not part of the retained response, so replays never emit them.
 type accessPolicyReplacementDocument struct {
-	Policy              accessPolicyDocument             `json:"policy"`
-	History             []accessPolicyTransitionDocument `json:"history"`
-	Changed             bool                             `json:"changed"`
-	ChangedFields       []string                         `json:"changed_fields"`
-	RevokedSessionCount int                              `json:"revoked_session_count"`
+	Policy                accessPolicyDocument             `json:"policy"`
+	History               []accessPolicyTransitionDocument `json:"history"`
+	Changed               bool                             `json:"changed"`
+	ChangedFields         []string                         `json:"changed_fields"`
+	RevokedSessionCount   int                              `json:"revoked_session_count"`
+	SuspendedAttemptCount int                              `json:"suspended_attempt_count"`
 }
 
 func (accessPolicyReplacementDocument) outcomeDocument() {}
@@ -271,10 +272,11 @@ func encodeAccessPolicyReplacementOutcome(outcome accessPolicyReplacementOutcome
 
 	snapshot := outcome.Result.Snapshot
 	document := accessPolicyReplacementDocument{
-		Policy:              accessPolicyDocument(*snapshot.Policy),
-		Changed:             outcome.Result.Changed,
-		ChangedFields:       outcome.ChangedFields,
-		RevokedSessionCount: outcome.Result.RevokedSessionCount,
+		Policy:                accessPolicyDocument(*snapshot.Policy),
+		Changed:               outcome.Result.Changed,
+		ChangedFields:         outcome.ChangedFields,
+		RevokedSessionCount:   outcome.Result.RevokedSessionCount,
+		SuspendedAttemptCount: outcome.Result.SuspendedAttemptCount,
 	}
 	if snapshot.History != nil {
 		document.History = make([]accessPolicyTransitionDocument, 0, len(snapshot.History))
@@ -391,12 +393,14 @@ func replaceAccessPolicy(
 		return accessPolicyReplacementOutcome{}, err
 	}
 
+	revokedCount, suspendedCount := accessPolicyRevocationCounts(revocations)
 	outcome := accessPolicyReplacementOutcome{Result: &store.AccessPolicyReplacementResult{
 		Snapshot:               &store.AccessPolicySnapshot{Policy: candidate, History: history},
 		Changed:                changed,
 		SessionRevocations:     revocations,
 		SessionDeadlineChanges: deadlineChanges,
-		RevokedSessionCount:    accessPolicyRevokedSessionCount(revocations),
+		RevokedSessionCount:    revokedCount,
+		SuspendedAttemptCount:  suspendedCount,
 	}, ChangedFields: changedFields}
 	if err := completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
 		accessPolicyReplacementAudit(outcome, input, false, ""),
@@ -528,11 +532,12 @@ func decodeAccessPolicyReplacementOutcome(encoded []byte) (accessPolicyReplaceme
 			SessionRevocations:     []store.AccessPolicySessionRevocation{},
 			SessionDeadlineChanges: []store.AccessPolicySessionDeadlineChange{},
 			RevokedSessionCount:    document.RevokedSessionCount,
+			SuspendedAttemptCount:  document.SuspendedAttemptCount,
 		},
 		ChangedFields: document.ChangedFields,
 	}
 	if outcome.Result.Snapshot.Policy.Validate() != nil ||
-		outcome.Result.RevokedSessionCount < 0 ||
+		outcome.Result.RevokedSessionCount < 0 || outcome.Result.SuspendedAttemptCount < 0 ||
 		len(outcome.ChangedFields) > model.AccessPolicyTransitionFieldMaxCount {
 		return accessPolicyReplacementOutcome{}, invalidPersistedState("command_outcome", "outcome", errors.New("invalid access policy outcome"))
 	}
@@ -563,6 +568,7 @@ func accessPolicyReplacementAudit(
 		"changed_fields":           append([]string(nil), outcome.ChangedFields...),
 		"revoke_existing_sessions": input.Preflight.RevokeExistingSessions,
 		"revoked_session_count":    outcome.Result.RevokedSessionCount,
+		"suspended_attempt_count":  outcome.Result.SuspendedAttemptCount,
 	}
 	if replayed {
 		data["idempotency_replayed"] = true
@@ -666,28 +672,12 @@ func revokeSessionsForDisabledAccessMethods(
 		return nil, fmt.Errorf("revoke access-policy session credentials: %w", err)
 	}
 
-	if _, err := tx.Exec(
-		ctx,
-		`UPDATE sessions
-		SET updated_at = GREATEST(updated_at, ?), revoked_at = GREATEST(created_at, ?),
-			revocation_reason = ?
-		WHERE archived_at IS NULL
-			AND revoked_at IS NULL
-			AND expires_at > ?
-			AND idle_expires_at > ?
-			AND (
-				(? AND authentication_method = 'password' AND authentication_provider_id = '')
-				OR authentication_provider_id = ANY(?)
-			)`,
-		at,
-		at,
-		string(model.SessionRevocationAccessPolicyChanged),
-		at,
-		at,
-		localDisabled,
-		providerArray,
-	); err != nil {
-		return nil, fmt.Errorf("revoke access-policy sessions: %w", err)
+	_, fenced, err := revokeSessionsFencingAttempts(ctx, tx, model.SessionRevocationAccessPolicyChanged, at,
+		`archived_at IS NULL AND expires_at > ? AND idle_expires_at > ?
+		AND ((? AND authentication_method = 'password' AND authentication_provider_id = '') OR authentication_provider_id = ANY(?))`,
+		at, at, localDisabled, providerArray)
+	if err != nil {
+		return nil, err
 	}
 
 	byUser := make(map[string]*store.AccessPolicySessionRevocation)
@@ -710,6 +700,12 @@ func revokeSessionsForDisabledAccessMethods(
 		}
 
 		entry.SessionIDs = append(entry.SessionIDs, sessionID)
+	}
+
+	for _, attempt := range fenced {
+		if entry := byUser[attempt.CandidateUserID.String()]; entry != nil {
+			entry.FencedAttempts = append(entry.FencedAttempts, attempt)
+		}
 	}
 
 	for _, row := range credentialRows {
@@ -777,12 +773,10 @@ func revokeRoleHolderSingleFactorSessions(
 		return nil, fmt.Errorf("revoke role holder single-factor session credentials: %w", err)
 	}
 
-	if _, err := tx.Exec(ctx, `UPDATE sessions
-		SET updated_at = GREATEST(updated_at, ?), revoked_at = GREATEST(created_at, ?),
-			revocation_reason = ?
-		WHERE id = ANY(?)
-			AND revoked_at IS NULL`, at, at, string(model.SessionRevocationAccessPolicyChanged), pq.Array(sessionIDs)); err != nil {
-		return nil, fmt.Errorf("revoke role holder single-factor sessions: %w", err)
+	_, fenced, err := revokeSessionsFencingAttempts(ctx, tx, model.SessionRevocationAccessPolicyChanged, at,
+		"id = ANY(?)", pq.Array(sessionIDs))
+	if err != nil {
+		return nil, err
 	}
 
 	revocations := []store.AccessPolicySessionRevocation{}
@@ -812,6 +806,11 @@ func revokeRoleHolderSingleFactorSessions(
 		revocations[index].SessionIDs = append(revocations[index].SessionIDs, sessionID)
 	}
 
+	for _, attempt := range fenced {
+		if index, seen := byUser[attempt.CandidateUserID.String()]; seen {
+			revocations[index].FencedAttempts = append(revocations[index].FencedAttempts, attempt)
+		}
+	}
 	for _, row := range credentialRows {
 		if index, seen := byUser[row.UserID]; seen {
 			revocations[index].AccessTokenHashes = append(revocations[index].AccessTokenHashes, row.TokenHash)
@@ -841,6 +840,7 @@ func mergeAccessPolicySessionRevocations(first, second []store.AccessPolicySessi
 			}
 
 			merged[index].SessionIDs = append(merged[index].SessionIDs, revocation.SessionIDs...)
+			merged[index].FencedAttempts = append(merged[index].FencedAttempts, revocation.FencedAttempts...)
 			merged[index].AccessTokenHashes = append(merged[index].AccessTokenHashes, revocation.AccessTokenHashes...)
 		}
 	}
@@ -982,12 +982,12 @@ func nullableMinutes(minutes int) sql.NullInt64 {
 	return sql.NullInt64{Int64: int64(minutes), Valid: minutes > 0}
 }
 
-func accessPolicyRevokedSessionCount(revocations []store.AccessPolicySessionRevocation) int {
-	total := 0
+func accessPolicyRevocationCounts(revocations []store.AccessPolicySessionRevocation) (sessions, attempts int) {
 	for _, revocation := range revocations {
-		total += len(revocation.SessionIDs)
+		sessions += len(revocation.SessionIDs)
+		attempts += len(revocation.FencedAttempts)
 	}
-	return total
+	return sessions, attempts
 }
 
 func getAccessPolicy(ctx context.Context, executor sqlxExecutor, lock string) (*model.AccessPolicy, error) {

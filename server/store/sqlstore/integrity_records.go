@@ -15,11 +15,6 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 )
 
-// Every integrity policy writes flags, evidence and policy suspensions through
-// these three functions, inside the deciding transaction, so they share one
-// shape. The session-revocation fence in the baseline schema writes connection
-// loss records itself in SQL; keep it in the same shape.
-
 // insertIntegrityFlag writes a new open flag, and asks for an incident screen
 // clip around it when the attempt records its screen. It reports whether it
 // asked, so the caller can tell the candidate's Desktop.

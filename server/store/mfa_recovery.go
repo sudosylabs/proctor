@@ -64,6 +64,7 @@ type MFAAssistedReset struct {
 }
 
 type MFAResetResult struct {
+	FencedAttempts    []model.SessionFencedAttempt
 	Recovery          *model.UserMFARecovery
 	Sessions          []*model.Session
 	AccessTokenHashes []string

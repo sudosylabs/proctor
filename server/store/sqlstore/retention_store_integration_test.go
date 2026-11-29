@@ -12,10 +12,12 @@ package sqlstore
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/store"
 	"github.com/sudosylabs/proctor/server/store/storetest"
 )
 
@@ -39,12 +41,39 @@ func retentionSQLProbe(s *SQLStore) storetest.RetentionSQLProbe {
 			_, err := s.GetMaster().Exec(ctx, `UPDATE retention_retirements SET scheduled_at=clock_timestamp()-interval '2 days',retire_after=clock_timestamp()-interval '1 day' WHERE submission_id=? AND state='grace'`, id.String())
 			require.NoError(t, err)
 		},
-		AssertSealedGuards: func(t *testing.T, ctx context.Context, id model.SubmissionID) {
+		AssertStaleReceiptConflict: func(t *testing.T, ctx context.Context, id model.SubmissionID) {
 			t.Helper()
-			_, err := s.GetMaster().Exec(ctx, `DELETE FROM exam_submission_manifest_entries WHERE submission_id=?`, id.String())
-			require.Error(t, err, "ordinary sealed-manifest deletion succeeded")
-			_, err = s.GetMaster().Exec(ctx, `UPDATE exam_submissions SET work_retired_at=clock_timestamp() WHERE id=?`, id.String())
-			require.Error(t, err, "unapproved retirement marker succeeded")
+			var count int
+			const countManifest = `SELECT count(*) FROM exam_submission_manifest_entries WHERE submission_id = ?`
+			require.NoError(t, s.GetMaster().Get(ctx, &count, countManifest, id.String()))
+			require.Positive(t, count)
+			for _, change := range []string{
+				`state = 'canceled', canceled_at = retire_after, cancellation_reason = 'test_canceled'`,
+				`state = 'retired', retired_at = retire_after`,
+			} {
+				_, err := runSQLTransaction(ctx, s.GetMaster().Begin, "stale retirement test", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
+					var receipt struct {
+						ID          string    `db:"id"`
+						RetireAfter time.Time `db:"retire_after"`
+					}
+					require.NoError(t, tx.Get(ctx, &receipt, `UPDATE retention_retirements SET `+change+
+						` WHERE submission_id = ? AND category = 'work' AND state = 'grace' RETURNING id, retire_after`, id.String()))
+					stale := &model.RetentionRetirement{
+						ID: model.RetentionRetirementID(receipt.ID), Category: model.RetentionCategoryWork,
+						Scope: model.RetentionHoldScope{SubmissionID: id},
+					}
+					err := commitRetention(ctx, tx, stale, receipt.RetireAfter)
+					require.True(t, store.IsConflict(err), "%v", err)
+					var remaining int
+					require.NoError(t, tx.Get(ctx, &remaining, countManifest, id.String()))
+					require.Equal(t, count, remaining)
+					var untouched bool
+					require.NoError(t, tx.Get(ctx, &untouched, `SELECT work_retired_at IS NULL FROM exam_submissions WHERE id = ?`, id.String()))
+					require.True(t, untouched)
+					return struct{}{}, err
+				})
+				require.True(t, store.IsConflict(err), "%v", err)
+			}
 		},
 		AssertPrivateContentRemoved: func(t *testing.T, ctx context.Context, id model.SubmissionID) {
 			t.Helper()

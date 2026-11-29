@@ -1096,7 +1096,7 @@ func (s SQLUserTokenStore) ConsumePasswordReset(
 			return nil, fmt.Errorf("update reset password: %w", execErr)
 		}
 
-		sessionRows, hashes, err := revokeAllUserSessionsAt(
+		sessionRows, hashes, fenced, err := revokeAllUserSessionsAt(
 			ctx, tx, token.UserID, at, input.RevocationReason,
 		)
 		if err != nil {
@@ -1150,7 +1150,7 @@ func (s SQLUserTokenStore) ConsumePasswordReset(
 			User:                rehydratedUser,
 			PasswordCredential:  rehydratedCredential,
 			RevokedSessions:     revokedSessions,
-			RevokedAccessHashes: hashes,
+			RevokedAccessHashes: hashes, FencedAttempts: fenced,
 		}, nil
 	})
 }

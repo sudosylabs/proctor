@@ -575,7 +575,7 @@ func sealExamSubmission(ctx context.Context, tx *sqlxTxWrapper, input *store.Exa
 	}
 
 	unresolved += browserUnresolved
-	rows, entries, err := loadAuthoritativeExamSubmissionManifest(ctx, tx, row.WorkspaceID)
+	entries, err := loadAuthoritativeExamSubmissionManifest(ctx, tx, row.WorkspaceID)
 	if err != nil {
 		return zero, err
 	}
@@ -629,19 +629,16 @@ func sealExamSubmission(ctx context.Context, tx *sqlxTxWrapper, input *store.Exa
 		return zero, err
 	}
 
-	if err = insertVoluntaryExamSubmissionManifest(ctx, tx, submission, manifest.Entries, rows); err != nil {
+	if err = writeAndSealExamSubmissionManifest(ctx, tx, submission); err != nil {
 		return zero, err
-	}
-	if _, err = tx.Exec(ctx, `UPDATE exam_submissions
-		SET sealed = true
-		WHERE id = ?
-			AND sealed = false`, submission.ID.String()); err != nil {
-		return zero, fmt.Errorf("seal Exam Submission header: %w", err)
 	}
 	if err = settleVoluntaryExamSubmissionFocusLoss(ctx, tx, input.Access, integrityTail, tail); err != nil {
 		return zero, err
 	}
 	if err = persistSubmittedExamAttempt(ctx, tx, attempt, participation, connection); err != nil {
+		return zero, err
+	}
+	if err = failRequestedScreenClipsForSubmission(ctx, tx, submission.AttemptID, databaseNow); err != nil {
 		return zero, err
 	}
 
@@ -774,58 +771,76 @@ func insertVoluntaryExamSubmissionHeader(
 		return fmt.Errorf("insert Exam Submission: %w", translateError("exam_submission", submission.ID.String(), err))
 	}
 
+	return bindExamSubmissionInventories(ctx, tx, submission)
+}
+
+func bindExamSubmissionInventories(ctx context.Context, tx *sqlxTxWrapper, submission *model.ExamSubmission) error {
+	result, err := tx.Exec(ctx, `INSERT INTO exam_attempt_evidence_inventories (
+		exam_attempt_id, records, bytes, gaps, overflow, digest, submission_id
+	) VALUES (?, 0, 0, 0, 0, ?, ?)
+	ON CONFLICT (exam_attempt_id) DO UPDATE SET submission_id = EXCLUDED.submission_id
+	WHERE exam_attempt_evidence_inventories.submission_id IS NULL`,
+		submission.AttemptID.String(), model.NewAttemptEvidenceInventory().Digest, submission.ID.String())
+	if err != nil {
+		return fmt.Errorf("bind Attempt evidence inventory to Submission: %w", err)
+	}
+	if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
+		return store.NewErrConflict("attempt_evidence_inventory", "submission_sealed", rowsErr)
+	}
+	result, err = tx.Exec(ctx, `INSERT INTO exam_attempt_assistant_inventories (id, digest, submission_id) VALUES (?, ?, ?)
+	ON CONFLICT (id) DO UPDATE SET submission_id = EXCLUDED.submission_id
+	WHERE exam_attempt_assistant_inventories.submission_id IS NULL`,
+		submission.AttemptID.String(), model.NewAssistantInventory().Digest, submission.ID.String())
+	if err != nil {
+		return fmt.Errorf("bind Assistant inventory to Submission: %w", err)
+	}
+	if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
+		return store.NewErrConflict("assistant_inventory", "submission_sealed", rowsErr)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE exam_attempt_preview_usage SET submission_id = ?
+		WHERE exam_attempt_id = ? AND submission_id IS NULL`,
+		submission.ID.String(), submission.AttemptID.String()); err != nil {
+		return fmt.Errorf("bind preview usage to Submission: %w", err)
+	}
 	return nil
 }
 
-// insertVoluntaryExamSubmissionManifest inserts each canonical manifest Entry
-// in order, requiring it to match the authoritative workspace row.
-func insertVoluntaryExamSubmissionManifest(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	submission *model.ExamSubmission,
-	entries []model.ExamSubmissionManifestEntry,
-	rows []examSubmissionManifestPersistenceRow,
-) error {
-	for index, entry := range entries {
-		persisted := rows[index]
-		if persisted.EntryID != entry.EntryID.String() {
-			return invalidPersistedState("exam_submission_manifest", "order", errors.New("canonical Entry order changed"))
-		}
-
-		if _, err := tx.Exec(
-			ctx,
-			`INSERT INTO exam_submission_manifest_entries (
-				submission_id, workspace_id, entry_id, kind, path, content_version, media_type,
-				size_bytes, sha256, storage_origin, starter_object_id, attempt_object_id,
-				workspace_object_id, author_kind, author_ref
-			)
-			VALUES (
-				?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''),
-				NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, '')
-			)`,
-			submission.ID.String(),
-			submission.WorkspaceID.String(),
-			entry.EntryID.String(),
-			string(entry.Kind),
-			entry.Path,
-			entry.ContentVersion.String(),
-			entry.MediaType,
-			nullableSubmissionSize(entry),
-			entry.SHA256,
-			string(entry.StorageOrigin),
-			entry.StarterObjectID.String(),
-			entry.AttemptObjectID.String(),
-			persisted.WorkspaceObjectID,
-			string(entry.Author.Kind),
-			entry.Author.Ref,
-		); err != nil {
-			return fmt.Errorf(
-				"insert Exam Submission manifest Entry: %w",
-				translateError("exam_submission_manifest_entry", entry.EntryID.String(), err),
-			)
-		}
+// writeAndSealExamSubmissionManifest copies from the same locked Workspace
+// that supplied the manifest digest. The returned totals fence the header.
+func writeAndSealExamSubmissionManifest(ctx context.Context, tx *sqlxTxWrapper, submission *model.ExamSubmission) error {
+	var copied struct {
+		Entries int64 `db:"entries"`
+		Bytes   int64 `db:"bytes"`
 	}
-
+	if err := tx.Get(ctx, &copied, `WITH copied AS (
+		INSERT INTO exam_submission_manifest_entries (
+			submission_id, workspace_id, entry_id, kind, path, content_version, media_type,
+			size_bytes, sha256, storage_origin, starter_object_id, attempt_object_id,
+			workspace_object_id, author_kind, author_ref
+		)
+		SELECT sub.id, e.workspace_id, e.id, e.kind, e.path, o.content_version, o.media_type,
+			o.size_bytes, o.sha256, o.storage_origin, o.starter_object_id,
+			CASE WHEN o.storage_origin = 'attempt' THEN o.id END, e.current_object_id,
+			e.last_author_kind, e.last_author_ref
+		FROM exam_submissions sub
+		JOIN exam_attempt_workspace_entries e ON e.workspace_id = sub.workspace_id
+		LEFT JOIN exam_attempt_workspace_objects o ON o.workspace_id = e.workspace_id AND o.id = e.current_object_id
+		WHERE sub.id = ? AND NOT sub.sealed
+		RETURNING size_bytes
+	)
+	SELECT count(*) AS entries, COALESCE(sum(size_bytes), 0)::bigint AS bytes FROM copied`, submission.ID.String()); err != nil {
+		return fmt.Errorf("copy Exam Submission manifest: %w", err)
+	}
+	if copied.Entries != int64(submission.ManifestEntryCount) || copied.Bytes != submission.ManifestTotalFileBytes {
+		return store.NewErrConflict("exam_submission", "exam_submission_manifest", nil)
+	}
+	sealed, err := tx.Exec(ctx, `UPDATE exam_submissions SET sealed = true WHERE id = ? AND NOT sealed`, submission.ID.String())
+	if err != nil {
+		return fmt.Errorf("seal Exam Submission header: %w", err)
+	}
+	if affected, rowsErr := sealed.RowsAffected(); rowsErr != nil || affected != 1 {
+		return store.NewErrConflict("exam_submission", "exam_submission_manifest", rowsErr)
+	}
 	return nil
 }
 
@@ -867,13 +882,6 @@ func settleVoluntaryExamSubmissionFocusLoss(
 	}
 
 	return nil
-}
-
-func nullableSubmissionSize(entry model.ExamSubmissionManifestEntry) any {
-	if entry.Kind == model.StarterWorkspaceEntryDirectory {
-		return nil
-	}
-	return entry.SizeBytes
 }
 
 func nullableInt64Pointer(value *int64) any {
@@ -947,7 +955,7 @@ func loadAuthoritativeExamSubmissionManifest(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	workspaceID string,
-) ([]examSubmissionManifestPersistenceRow, []model.ExamSubmissionManifestEntry, error) {
+) ([]model.ExamSubmissionManifestEntry, error) {
 	var rows []examSubmissionManifestPersistenceRow
 	if err := tx.Select(ctx, &rows, `SELECT e.id AS entry_id, e.kind, e.path,
 			e.current_object_id AS workspace_object_id, o.content_version, o.media_type,
@@ -960,20 +968,20 @@ func loadAuthoritativeExamSubmissionManifest(
 		WHERE e.workspace_id = ?
 		ORDER BY e.id
 		FOR SHARE OF e`, workspaceID); err != nil {
-		return nil, nil, fmt.Errorf("load authoritative Exam Submission manifest: %w", err)
+		return nil, fmt.Errorf("load authoritative Exam Submission manifest: %w", err)
 	}
 
 	entries := make([]model.ExamSubmissionManifestEntry, 0, len(rows))
 	for _, row := range rows {
 		entry, err := row.model()
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 
 		entries = append(entries, entry)
 	}
 
-	return rows, entries, nil
+	return entries, nil
 }
 
 func (row examSubmissionManifestPersistenceRow) model() (model.ExamSubmissionManifestEntry, error) {
@@ -1105,7 +1113,7 @@ func persistSubmittedExamAttempt(
 	result, err := tx.Exec(
 		ctx,
 		`UPDATE exam_attempts
-		SET state = ?, updated_at = ?, submitted_at = ?, revision = ?
+		SET state = ?, updated_at = GREATEST(updated_at, ?), submitted_at = ?, revision = ?
 		WHERE id = ?
 			AND state = 'active'
 			AND revision = ?`,
@@ -1123,30 +1131,8 @@ func persistSubmittedExamAttempt(
 		return store.NewErrConflict("exam_attempt", "exam_attempt_state", rowsErr)
 	}
 
-	result, err = tx.Exec(
-		ctx,
-		`UPDATE exam_attempt_participations
-		SET state = ?, updated_at = ?, ended_at = ?, end_reason = ?
-		WHERE id = ?
-			AND exam_attempt_id = ?
-			AND generation = ?
-			AND state = 'active'`,
-		string(participation.State),
-		participation.UpdatedAt,
-		participation.EndedAt.Time,
-		string(participation.EndReason),
-		participation.ID.String(),
-		participation.AttemptID.String(),
-		participation.Generation,
-	)
-	if err != nil {
-		return fmt.Errorf("end submitted Attempt Participation: %w", err)
-	}
-	if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
-		return store.NewErrConflict("attempt_participation", "attempt_participation_expired", rowsErr)
-	}
-	if closeErr := closeNativeDelivery(ctx, tx, participation.ID, model.DeliveryClosedSubmission, participation.EndedAt.Time); closeErr != nil {
-		return closeErr
+	if err = endParticipation(ctx, tx, participation, model.DeliveryClosedSubmission, participation.EndedAt.Time); err != nil {
+		return err
 	}
 
 	result, err = tx.Exec(

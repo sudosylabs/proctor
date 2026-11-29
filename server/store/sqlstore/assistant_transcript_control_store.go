@@ -99,7 +99,7 @@ func (s *SQLAssistantTranscriptStore) ReserveCommand(ctx context.Context,
 		timeout := min(input.TimeoutSeconds, budgets.CommandTimeoutSeconds, (budgets.CommandSeconds*1000-inventory.CommandMilliseconds)/1000)
 		next := run.CommandSequence + 1
 		if _, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_inventories SET commands=commands+1,
-		command_milliseconds=command_milliseconds+? WHERE id=?`, timeout*1000,
+		command_milliseconds=command_milliseconds+? WHERE id=? AND submission_id IS NULL`, timeout*1000,
 			input.Access.Editor.AttemptID.String()); err != nil {
 			return nil, err
 		}

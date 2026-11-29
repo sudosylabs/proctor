@@ -339,6 +339,7 @@ func (s SQLDesktopRegistrationStore) Revoke(
 		alreadyRevoked := registration.RevokedAt.Valid
 		sessionRows := []sessionRow{}
 		hashes := []string{}
+		var fenced []model.SessionFencedAttempt
 		if !alreadyRevoked {
 			if err = tx.Select(ctx, &sessionRows, `SELECT `+strings.Join(sessionSliceColumns(), ",")+`
 			  FROM sessions WHERE desktop_registration_id = ? AND user_id = ? AND archived_at IS NULL
@@ -370,17 +371,10 @@ func (s SQLDesktopRegistrationStore) Revoke(
 				return nil, fmt.Errorf("revoke Desktop Registration credentials: %w", err)
 			}
 
-			if _, err = tx.Exec(
-				ctx,
-				`UPDATE sessions SET updated_at = GREATEST(updated_at, ?), revoked_at = GREATEST(created_at, ?),
-				revocation_reason = ? WHERE desktop_registration_id = ? AND user_id = ? AND archived_at IS NULL AND revoked_at IS NULL`,
-				at,
-				at,
-				model.SessionRevocationDesktopRegistration,
-				input.RegistrationID.String(),
-				input.UserID.String(),
-			); err != nil {
-				return nil, fmt.Errorf("revoke Desktop Registration Sessions: %w", err)
+			_, fenced, err = revokeSessionsFencingAttempts(ctx, tx, model.SessionRevocationDesktopRegistration, at,
+				"desktop_registration_id = ? AND user_id = ? AND archived_at IS NULL", input.RegistrationID.String(), input.UserID.String())
+			if err != nil {
+				return nil, err
 			}
 
 			if _, err = tx.Exec(
@@ -418,6 +412,7 @@ func (s SQLDesktopRegistrationStore) Revoke(
 			Registration:   registration,
 			Sessions:       sessions,
 			TokenHashes:    hashes,
+			FencedAttempts: fenced,
 			AlreadyRevoked: alreadyRevoked,
 		}, nil
 	})

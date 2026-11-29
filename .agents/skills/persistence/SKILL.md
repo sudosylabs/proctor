@@ -73,6 +73,16 @@ The known deadlock cycles, which you must not create:
   foreign key probe.
 - Mail reconciliation locks User, then the eligibility singleton, then Class.
 - Password reset takes the per-User Session lock first.
+- Session revocation keeps each caller's existing Session and credential locks
+  before it fences Attempts, then locks Participations and Connections.
+  Admission shares its own Session before locking its Attempt.
+- Existing cycles PostgreSQL detects with `40P01`:
+  - Bulk revocation can hold one Session while admission shares another and
+    later tries to lock that first Session.
+  - Participation renewal and delayed delivery can hold an Attempt before
+    sharing or locking a Session that a revoker already holds.
+  - Refresh locks the credential before its Session, while bulk revocation
+    can lock the Session before updating the credential.
 
 ## Layers and the cache
 

@@ -263,10 +263,11 @@ func (s SQLExamSittingStore) runManagerLifecycleMutation(
 			if !decisionAt.Before(current.ScheduledEndAt) {
 				return nil, store.NewErrConflict("exam_sitting", "exam_sitting_deadline_reached", nil)
 			}
+			previousState := current.State
 			if err = apply(current, decisionAt); err != nil {
 				return nil, store.NewErrConflict("exam_sitting", "exam_sitting_state", nil)
 			}
-			if err = persistExamSittingLifecycle(ctx, tx, current, input.ExpectedRevision); err != nil {
+			if err = persistExamSittingLifecycle(ctx, tx, current, previousState, input.ExpectedRevision); err != nil {
 				return nil, err
 			}
 
@@ -409,10 +410,11 @@ func (s SQLExamSittingStore) Extend(
 				return nil, err
 			}
 
+			previousState := current.State
 			if err = current.ExtendEnd(input.ScheduledEndAt, decisionAt); err != nil {
 				return nil, store.NewErrConflict("exam_sitting", "exam_sitting_extension_not_later", nil)
 			}
-			if err = persistExamSittingLifecycle(ctx, tx, current, input.ExpectedRevision); err != nil {
+			if err = persistExamSittingLifecycle(ctx, tx, current, previousState, input.ExpectedRevision); err != nil {
 				return nil, err
 			}
 			if err = insertExamSittingLifecycleJob(ctx, tx, input.DeadlineJob); err != nil {
@@ -464,7 +466,13 @@ func (s SQLExamSittingStore) Extend(
 	}, nil
 }
 
-func persistExamSittingLifecycle(ctx context.Context, tx *sqlxTxWrapper, sitting *model.ExamSitting, expectedRevision int64) error {
+func persistExamSittingLifecycle(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	sitting *model.ExamSitting,
+	previousState model.ExamSittingState,
+	expectedRevision int64,
+) error {
 	reason := sql.NullString{}
 	if sitting.ReasonCode != "" {
 		reason = sql.NullString{String: string(sitting.ReasonCode), Valid: true}
@@ -494,7 +502,30 @@ func persistExamSittingLifecycle(ctx context.Context, tx *sqlxTxWrapper, sitting
 		return fmt.Errorf("persist Exam Sitting lifecycle: %w", err)
 	}
 
-	return requireExamSittingAffected(result)
+	if err = requireExamSittingAffected(result); err != nil {
+		return err
+	}
+	if sitting.State == previousState {
+		return nil
+	}
+
+	var topic model.DomainEventTopic
+	var at time.Time
+	switch {
+	case sitting.State == model.ExamSittingPaused:
+		topic, at = model.DomainEventTopicExamSittingPaused, sitting.PausedAt.Time
+	case previousState == model.ExamSittingPaused && sitting.State == model.ExamSittingOpen:
+		topic, at = model.DomainEventTopicExamSittingResumed, sitting.UpdatedAt
+	case sitting.State == model.ExamSittingClosing:
+		topic, at = model.DomainEventTopicExamSittingClosing, sitting.ClosingAt.Time
+	default:
+		return nil
+	}
+	event, err := model.NewExamSittingEvent(model.NewDomainEventID(), topic, at, sitting.ID, sitting.ExamID)
+	if err != nil {
+		return fmt.Errorf("build Exam Sitting lifecycle event: %w", err)
+	}
+	return insertDomainEvent(ctx, tx, event, model.NewJobID())
 }
 
 // AdvanceDue applies whichever system lifecycle transition is due for the
@@ -555,6 +586,7 @@ func advanceDueExamSitting(
 	}
 
 	now = model.TimeUTC(now)
+	previousState := current.State
 	expectedRevision := current.Revision
 	transition, changed, err := applyDueExamSittingTransition(ctx, tx, input, current, archived, now)
 	if err != nil {
@@ -562,7 +594,7 @@ func advanceDueExamSitting(
 	}
 
 	if changed {
-		if err = persistExamSittingLifecycle(ctx, tx, current, expectedRevision); err != nil {
+		if err = persistExamSittingLifecycle(ctx, tx, current, previousState, expectedRevision); err != nil {
 			return nil, err
 		}
 
@@ -782,6 +814,7 @@ func (s SQLExamSittingStore) FinishSealing(
 
 		transition := store.ExamSittingLifecycleTransitionCode("")
 		if changed {
+			previousState := current.State
 			expected := current.Revision
 			var now time.Time
 			if err = tx.Get(ctx, &now, `SELECT statement_timestamp()`); err != nil {
@@ -790,7 +823,7 @@ func (s SQLExamSittingStore) FinishSealing(
 			if err = current.Close(model.TimeUTC(now)); err != nil {
 				return nil, invalidPersistedState("exam_sitting", "finish_sealing", err)
 			}
-			if err = persistExamSittingLifecycle(ctx, tx, current, expected); err != nil {
+			if err = persistExamSittingLifecycle(ctx, tx, current, previousState, expected); err != nil {
 				return nil, err
 			}
 

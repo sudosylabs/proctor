@@ -53,8 +53,9 @@ func validateSessionRevocationReason(reason model.SessionRevocationReason) (mode
 // SessionRevocationResult is what post-commit cache and realtime invalidation
 // need. Session is nil for a UserLogout no-op, which needs none.
 type SessionRevocationResult struct {
-	Session     *model.Session
-	TokenHashes []string
+	FencedAttempts []model.SessionFencedAttempt
+	Session        *model.Session
+	TokenHashes    []string
 }
 
 // SessionRename renames a user's browser or CLI session. DeviceName must
@@ -89,9 +90,10 @@ func (in SessionRename) ValidateCanonical() error {
 // SessionExpiryEnforcementResult is a session checked against both its
 // deadlines. Expired is true only when this call committed the revocation.
 type SessionExpiryEnforcementResult struct {
-	Session     *model.Session
-	TokenHashes []string
-	Expired     bool
+	FencedAttempts []model.SessionFencedAttempt
+	Session        *model.Session
+	TokenHashes    []string
+	Expired        bool
 }
 
 // UserSessionsRevocation revokes every active session of one user. The
@@ -129,8 +131,9 @@ func (in *UserSessionsRevocation) ValidatedReason() (model.SessionRevocationReas
 // UserSessionsRevocationResult is what post-commit cache and realtime
 // invalidation need.
 type UserSessionsRevocationResult struct {
-	Sessions    []*model.Session
-	TokenHashes []string
+	FencedAttempts []model.SessionFencedAttempt
+	Sessions       []*model.Session
+	TokenHashes    []string
 }
 
 // SessionStore persists sessions. Active reads, activity updates and expiry
@@ -230,6 +233,7 @@ type SessionCreation struct {
 }
 
 type SessionRotation struct {
+	FencedAttempts      []model.SessionFencedAttempt
 	Session             *model.Session
 	AccessCredential    *model.SessionCredential
 	RefreshCredential   *model.SessionCredential

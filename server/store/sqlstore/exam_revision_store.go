@@ -779,7 +779,8 @@ func insertExamRevision(ctx context.Context, tx *sqlxTxWrapper, revision *model.
 				rendition_id, display_name, description_markdown, position, media_type, size_bytes,
 				sha256
 			)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+			FROM exam_revisions WHERE id = ? AND NOT sealed`,
 			revision.ID.String(),
 			revision.ExamID.String(),
 			resource.ResourceID.String(),
@@ -792,6 +793,7 @@ func insertExamRevision(ctx context.Context, tx *sqlxTxWrapper, revision *model.
 			string(resource.MediaType),
 			resource.SizeBytes,
 			resource.SHA256,
+			revision.ID.String(),
 		); execErr != nil {
 			return fmt.Errorf("insert Exam Revision resource: %w", translateError("exam_revision_resource", resource.ResourceID.String(), execErr))
 		}
@@ -804,7 +806,8 @@ func insertExamRevision(ctx context.Context, tx *sqlxTxWrapper, revision *model.
 				exam_revision_id, exam_id, entry_id, kind, path, object_id, content_version,
 				media_type, size_bytes, sha256
 			)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+			FROM exam_revisions WHERE id = ? AND NOT sealed`,
 			revision.ID.String(),
 			revision.ExamID.String(),
 			entry.EntryID.String(),
@@ -815,12 +818,30 @@ func insertExamRevision(ctx context.Context, tx *sqlxTxWrapper, revision *model.
 			nullableString(entry.MediaType),
 			nullableInt64(entry.Kind == model.StarterWorkspaceEntryFile, entry.SizeBytes),
 			nullableString(entry.SHA256),
+			revision.ID.String(),
 		); execErr != nil {
 			return fmt.Errorf(
 				"insert Exam Revision Starter Workspace entry: %w",
 				translateError("exam_revision_workspace", entry.EntryID.String(), execErr),
 			)
 		}
+	}
+
+	var copied struct {
+		Resources      int   `db:"resources"`
+		StarterEntries int   `db:"starter_entries"`
+		StarterBytes   int64 `db:"starter_bytes"`
+	}
+	if readErr := tx.Get(ctx, &copied, `SELECT
+		(SELECT count(*) FROM exam_revision_resources WHERE exam_revision_id = ?) AS resources,
+		count(*) AS starter_entries, COALESCE(sum(size_bytes), 0)::bigint AS starter_bytes
+		FROM exam_revision_starter_workspace_entries WHERE exam_revision_id = ?`,
+		revision.ID.String(), revision.ID.String()); readErr != nil {
+		return fmt.Errorf("read Exam Revision snapshot counts: %w", readErr)
+	}
+	if copied.Resources != len(revision.Resources) || copied.StarterEntries != len(revision.StarterWorkspace) ||
+		copied.StarterBytes != starterBytes {
+		return store.NewErrConflict("exam_revision", "exam_revision_seal", nil)
 	}
 
 	sealed, err := tx.Exec(ctx, `UPDATE exam_revisions

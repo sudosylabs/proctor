@@ -14,9 +14,8 @@ import (
 )
 
 // DomainEventStore reads and retires domain-event outbox rows. It has no
-// insert: rows are written in the transaction that commits their fact, by the
-// submission seals and by schema triggers on participation and sitting state,
-// so SQL-only paths such as the session revocation fence emit events too.
+// insert. The Go operation that causes a fact writes its outbox row and
+// dispatch Job together with the domain mutation.
 //
 // Get returns ErrNotFound for an absent row, including one already delivered.
 // Deleting an absent row succeeds, so a repeated or concurrent delivery cannot

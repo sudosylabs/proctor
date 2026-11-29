@@ -768,15 +768,19 @@ func (s *AttemptSuspension) Validate() error {
 
 	switch s.Source {
 	case AttemptSuspensionSourcePolicy:
+		if !s.CandidateReason.IsPolicy() {
+			return invalidModelError("AttemptSuspension.Validate", "attempt_suspension", "candidate_reason", "does not match the source", "")
+		}
 		if !s.FlagID.IsValid() ||
-			!s.CandidateReason.IsPolicy() ||
 			!s.SuspendedByUserID.IsZero() ||
 			s.SuspensionPrivateReason != "" {
 			return invalidModelError("AttemptSuspension.Validate", "attempt_suspension", "", "invalid policy Attempt Suspension", "")
 		}
 	case AttemptSuspensionSourceManual:
+		if s.CandidateReason != AttemptSuspensionCandidateReasonManagerSuspended {
+			return invalidModelError("AttemptSuspension.Validate", "attempt_suspension", "candidate_reason", "does not match the source", "")
+		}
 		if !s.FlagID.IsZero() ||
-			s.CandidateReason != AttemptSuspensionCandidateReasonManagerSuspended ||
 			!s.SuspendedByUserID.IsValid() ||
 			!validAttemptSuspensionPrivateReason(s.SuspensionPrivateReason) {
 			return invalidModelError("AttemptSuspension.Validate", "attempt_suspension", "", "invalid manual Attempt Suspension", "")

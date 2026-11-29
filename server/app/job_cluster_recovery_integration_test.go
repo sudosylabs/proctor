@@ -116,11 +116,26 @@ func TestJobRunnerRecoversNodeLossAroundADurableDomainCommit(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, model.JobStatusRunning, afterShutdown.Status)
 
-			time.Sleep(3 * descriptor.LeaseDuration)
-			// Recovering node A's lost attempt is the sweep's work, so node B
-			// runs it, on a short interval to keep the test quick.
+			// Expire the stopped worker's lease without waiting on the clock.
+			// Keep the lease duration intact for the recovery backoff.
+			expired, err := persistence.GetMaster().Exec(t.Context(), `UPDATE job_attempts
+				SET started_at = started_at - interval '1 minute',
+					heartbeat_at = heartbeat_at - interval '1 minute',
+					lease_expires_at = lease_expires_at - interval '1 minute'
+				WHERE job_id = ? AND status = 'running'`, record.ID.String())
+			require.NoError(t, err)
+			affected, err := expired.RowsAffected()
+			require.NoError(t, err)
+			require.Equal(t, int64(1), affected)
+
+			// The recovering worker needs a normal lease so host load can't
+			// cause a second simulated crash.
+			recovery := descriptor
+			recovery.LeaseDuration = 5 * time.Second
+			recovery.HeartbeatInterval = 500 * time.Millisecond
+			recovery.Timeout = 5 * time.Second
 			nodeB, err := job.New(job.Dependencies{
-				Store: persistence.Job(), Descriptors: []job.Descriptor{descriptor}, NodeID: "node-b",
+				Store: persistence.Job(), Descriptors: []job.Descriptor{recovery}, NodeID: "node-b",
 				Diagnostics: newDiscardLogger(t), Policy: job.Policy{BackstopInterval: 5 * time.Millisecond},
 				PeriodicTasks: []job.PeriodicTask{{
 					Name: jobs.LostAttemptSweepTaskName, Interval: 20 * time.Millisecond,
@@ -130,7 +145,7 @@ func TestJobRunnerRecoversNodeLossAroundADurableDomainCommit(t *testing.T) {
 			require.NoError(t, err)
 			err = nodeB.Start(context.Background())
 			require.NoError(t, err)
-			deadline := time.Now().Add(2 * time.Second)
+			deadline := time.Now().Add(8 * time.Second)
 			for {
 				current, getErr := persistence.Job().Get(context.Background(), record.ID)
 				require.NoError(t, getErr)

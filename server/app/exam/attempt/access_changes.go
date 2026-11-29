@@ -34,6 +34,21 @@ func NewAccessChangeObserver(sittings store.ExamSittingStore, publisher examnoti
 // so there may be no fresh participation-ended fact for this change.
 func (s *AccessChangeObserver) ObserveRevokedSessions(ctx context.Context, change model.SessionsRevoked) {
 	const operation = "session_revocation.attempt_invalidations"
+	for _, fenced := range change.FencedAttempts {
+		// A disconnected Participation still suspends, but the manager
+		// event requires the Connection this operation closed.
+		if fenced.ConnectionID.IsZero() {
+			continue
+		}
+		event, err := realtime.NewExamAttemptPolicySuspendedEvent(fenced.ExamID, fenced.SittingID, fenced.AttemptID,
+			fenced.CandidateUserID, fenced.ConnectionID, fenced.FlagID, fenced.SuspensionID, fenced.Revision, fenced.At)
+		if err == nil {
+			err = s.publisher.Publish(ctx, event)
+		}
+		if err != nil {
+			s.publisher.Report(ctx, operation, err)
+		}
+	}
 	targets, err := s.sittings.ListInvalidationTargets(ctx, store.SessionRevocationInvalidationScope{
 		UserID: change.UserID, SessionIDs: change.SessionIDs,
 	})

@@ -405,6 +405,14 @@ func (s SQLAcademicUnitStore) updateAcademicUnit(
 		}
 
 		row := newAcademicUnitRow(candidate)
+		var moved bool
+		if err := tx.Get(ctx, &moved,
+			`SELECT (SELECT parent_id FROM academic_units WHERE id = ? FOR UPDATE) IS DISTINCT FROM ?`,
+			candidate.ID.String(), row.ParentID,
+		); err != nil {
+			return nil, fmt.Errorf("read previous academic placement: %w", err)
+		}
+
 		result, err := tx.NamedExec(ctx, `
 			UPDATE academic_units
 			SET updated_at = :updated_at, revision = :revision, parent_id = :parent_id,
@@ -444,6 +452,11 @@ func (s SQLAcademicUnitStore) updateAcademicUnit(
 			return nil, err
 		}
 
+		if moved {
+			if err := bumpAcademicTopologyRevision(ctx, tx); err != nil {
+				return nil, err
+			}
+		}
 		if err := audit.complete(ctx, tx, candidate.Auditable()); err != nil {
 			return nil, err
 		}

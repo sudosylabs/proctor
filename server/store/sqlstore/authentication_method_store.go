@@ -204,7 +204,7 @@ func (s SQLExternalIdentityStore) Unlink(
 		}
 
 		identity.UpdatedAt, identity.ArchivedAt = latestTime(identity.UpdatedAt, at), model.OptionalTimeFrom(latestTime(identity.CreatedAt, at))
-		rows, hashes, err := revokeUserSessionsForAuthenticationMethod(
+		rows, hashes, fenced, err := revokeUserSessionsForAuthenticationMethod(
 			ctx,
 			tx,
 			input.UserID.String(),
@@ -225,7 +225,7 @@ func (s SQLExternalIdentityStore) Unlink(
 			return nil, err
 		}
 
-		return &store.AuthenticationMethodMutationResult{Identity: identity, RevokedSessions: sessions, RevokedTokenHashes: hashes}, nil
+		return &store.AuthenticationMethodMutationResult{Identity: identity, RevokedSessions: sessions, RevokedTokenHashes: hashes, FencedAttempts: fenced}, nil
 	})
 }
 
@@ -378,7 +378,7 @@ func (s SQLPasswordCredentialStore) Remove(
 			return nil, fmt.Errorf("invalidate password recovery state: %w", err)
 		}
 
-		rows, hashes, err := revokeUserSessionsForAuthenticationMethod(ctx, tx, input.UserID.String(), "password", "", at, input.RevocationReason)
+		rows, hashes, fenced, err := revokeUserSessionsForAuthenticationMethod(ctx, tx, input.UserID.String(), "password", "", at, input.RevocationReason)
 		if err != nil {
 			return nil, err
 		}
@@ -394,7 +394,7 @@ func (s SQLPasswordCredentialStore) Remove(
 		return &store.AuthenticationMethodMutationResult{
 			PasswordCredential: credential,
 			RevokedSessions:    sessions,
-			RevokedTokenHashes: hashes,
+			RevokedTokenHashes: hashes, FencedAttempts: fenced,
 		}, nil
 	})
 }
@@ -513,7 +513,7 @@ func (s SQLPasswordCredentialStore) Change(
 			return nil, fmt.Errorf("invalidate password recovery state: %w", err)
 		}
 
-		rows, hashes, err := revokeUserSessionsExceptAt(ctx, tx, input.UserID.String(), input.KeepSessionID, at, input.RevocationReason)
+		rows, hashes, fenced, err := revokeUserSessionsExceptAt(ctx, tx, input.UserID.String(), input.KeepSessionID, at, input.RevocationReason)
 		if err != nil {
 			return nil, err
 		}
@@ -532,7 +532,7 @@ func (s SQLPasswordCredentialStore) Change(
 		return &store.AuthenticationMethodMutationResult{
 			PasswordCredential: credential,
 			RevokedSessions:    sessions,
-			RevokedTokenHashes: hashes,
+			RevokedTokenHashes: hashes, FencedAttempts: fenced,
 		}, nil
 	})
 }
@@ -652,12 +652,12 @@ func getPasswordCredentialForUpdate(ctx context.Context, tx *sqlxTxWrapper, user
 
 func revokeUserSessionsForAuthenticationMethod(
 	ctx context.Context,
-	executor sqlxExecutor,
+	executor *sqlxTxWrapper,
 	userID, method string,
 	identityID model.ExternalIdentityID,
 	at time.Time,
 	reason model.SessionRevocationReason,
-) ([]sessionRow, []string, error) {
+) ([]sessionRow, []string, []model.SessionFencedAttempt, error) {
 	rows := []sessionRow{}
 	if err := executor.Select(
 		ctx,
@@ -684,11 +684,11 @@ func revokeUserSessionsForAuthenticationMethod(
 		identityID.String(),
 		method,
 	); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	if len(rows) == 0 {
-		return rows, []string{}, nil
+		return rows, []string{}, nil, nil
 	}
 
 	ids := make([]string, 0, len(rows))
@@ -708,7 +708,7 @@ func revokeUserSessionsForAuthenticationMethod(
 		FOR UPDATE`,
 		pq.Array(ids),
 	); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	if _, err := executor.Exec(
@@ -722,26 +722,14 @@ func revokeUserSessionsForAuthenticationMethod(
 		at,
 		pq.Array(ids),
 	); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
-	if _, err := executor.Exec(
-		ctx,
-		`UPDATE sessions
-		SET updated_at = GREATEST(updated_at, ?), revoked_at = GREATEST(created_at, ?),
-			revocation_reason = ?
-		WHERE id = ANY(?)
-			AND archived_at IS NULL
-			AND revoked_at IS NULL`,
-		at,
-		at,
-		string(reason),
-		pq.Array(ids),
-	); err != nil {
-		return nil, nil, err
+	_, fenced, err := revokeSessionsFencingAttempts(ctx, executor, reason, at, "id = ANY(?) AND archived_at IS NULL", pq.Array(ids))
+	if err != nil {
+		return nil, nil, nil, err
 	}
-
-	return rows, hashes, nil
+	return rows, hashes, fenced, nil
 }
 
 func normalizeProviderID(value string) string { return strings.ToLower(strings.TrimSpace(value)) }

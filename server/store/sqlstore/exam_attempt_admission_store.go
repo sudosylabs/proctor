@@ -458,6 +458,10 @@ func (s *SQLExamAttemptParticipationStore) firstAdmission(
 		return zero, fmt.Errorf("insert Attempt Participation: %w", translateError("attempt_participation", input.ParticipationID.String(), err))
 	}
 
+	if err = recordParticipationStarted(ctx, tx, input.AttemptID, input.ParticipationID, 1, guard.DatabaseNow); err != nil {
+		return zero, err
+	}
+
 	if err = persistConnectSecurity(ctx, tx, input, security); err != nil {
 		return zero, err
 	}
@@ -569,24 +573,39 @@ func insertAttemptWorkspaceFromStarter(
 			}
 		}
 
-		if _, err := tx.Exec(
+		currentObject := nullableAttemptWorkspaceObjectID(objectID)
+		inserted, err := tx.Exec(
 			ctx,
 			`INSERT INTO exam_attempt_workspace_entries (
 				id, workspace_id, admission_revision_id, source_starter_entry_id, kind, path,
 					current_object_id, created_at, updated_at
 			)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+			WHERE ?::varchar IS NULL OR EXISTS (
+				SELECT 1 FROM exam_attempt_workspace_objects
+				WHERE workspace_id = ? AND id = ? AND storage_origin = 'starter'
+					AND admission_revision_id = ? AND source_starter_entry_id = ?
+			)`,
 			entryID.String(),
 			input.WorkspaceID.String(),
 			guard.RevisionID,
 			source.EntryID,
 			source.Kind,
 			source.Path,
-			nullableAttemptWorkspaceObjectID(objectID),
+			currentObject,
 			guard.DatabaseNow,
 			guard.DatabaseNow,
-		); err != nil {
+			currentObject,
+			input.WorkspaceID.String(),
+			currentObject,
+			guard.RevisionID,
+			source.EntryID,
+		)
+		if err != nil {
 			return fmt.Errorf("insert Exam Attempt Workspace entry: %w", err)
+		}
+		if affected, rowsErr := inserted.RowsAffected(); rowsErr != nil || affected != 1 {
+			return store.NewErrConflict("attempt_workspace_entry", "attempt_workspace_entry_provenance", rowsErr)
 		}
 	}
 
@@ -765,6 +784,10 @@ func (s *SQLExamAttemptParticipationStore) startNextAttemptParticipation(
 		return participation, fmt.Errorf("insert next Attempt Participation: %w", translateError("attempt_participation", participation.ID, err))
 	}
 
+	if err := recordParticipationStarted(ctx, tx, parsedAttemptID, input.ParticipationID, participation.Generation, guard.DatabaseNow); err != nil {
+		return participation, err
+	}
+
 	if err := persistConnectSecurity(ctx, tx, input, security); err != nil {
 		return participation, err
 	}
@@ -902,20 +925,9 @@ func revokeOtherInteractiveSessionsForAttempt(
 		return nil, nil, fmt.Errorf("revoke other interactive Session credentials for Exam Attempt: %w", err)
 	}
 
-	if _, err := tx.Exec(
-		ctx,
-		`UPDATE sessions
-		SET updated_at = GREATEST(updated_at, ?), revoked_at = GREATEST(created_at, ?),
-			revocation_reason = ?
-		WHERE id = ANY(?)
-			AND archived_at IS NULL
-			AND revoked_at IS NULL`,
-		at,
-		at,
-		string(model.SessionRevocationAttemptSessionLock),
-		pq.Array(sessionIDs),
-	); err != nil {
-		return nil, nil, fmt.Errorf("revoke other interactive Sessions for Exam Attempt: %w", err)
+	if _, _, err := revokeSessionsFencingAttempts(ctx, tx, model.SessionRevocationAttemptSessionLock, at,
+		"id = ANY(?) AND archived_at IS NULL", pq.Array(sessionIDs)); err != nil {
+		return nil, nil, err
 	}
 
 	return sessionIDs, hashes, nil

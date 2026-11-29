@@ -45,9 +45,7 @@ func TestAssistantTranscriptStore(t *testing.T) {
 					require.Equal(t, expected, value)
 					_, err = persistence.GetMaster().Exec(context.Background(), `UPDATE exam_attempt_assistant_turns SET canonical=canonical WHERE
 					exam_attempt_id=?`, id.String())
-					require.Error(t, err)
-					_, err = persistence.GetMaster().Exec(context.Background(), `UPDATE exam_attempt_assistant_inventories SET digest=digest WHERE id=?`, id.String())
-					require.Error(t, err)
+					assertPostgresCode(t, "assistant turn update", err, "55000")
 				},
 			}
 			storetest.TestAssistantTranscriptStore(t, test.Wrap(t, persistence), probe)

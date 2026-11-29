@@ -91,8 +91,9 @@ func (s *Service) sessionsRevoked(
 	userID model.UserID,
 	sessionIDs []model.SessionID,
 	hashes []string,
+	fenced ...model.SessionFencedAttempt,
 ) {
-	s.security.SessionsRevoked(ctx, userID, sessionIDs, hashes)
+	s.security.SessionsRevoked(ctx, userID, sessionIDs, hashes, fenced...)
 }
 
 // DesktopSetupObserver receives a post-commit view hint.

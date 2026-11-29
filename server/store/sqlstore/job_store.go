@@ -247,7 +247,7 @@ func insertQueuedJob(ctx context.Context, executor sqlxExecutor, job *model.Job,
 			conflict = " ON CONFLICT (type, dedupe_key) WHERE dedupe_policy = 'permanent' DO NOTHING"
 		}
 	}
-	return executor.Exec(
+	result, err := executor.Exec(
 		ctx,
 		`INSERT INTO jobs (`+jobColumns+`)
 		VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, '', ?, ?, 0, ?, 0, NULL, NULL, NULL, ?,
@@ -265,6 +265,19 @@ func insertQueuedJob(ctx context.Context, executor sqlxExecutor, job *model.Job,
 		job.Revision,
 		jobInitiator(job),
 	)
+	if err != nil || job.Status != model.JobStatusQueued {
+		return result, err
+	}
+	created, err := result.RowsAffected()
+	if err != nil {
+		return nil, fmt.Errorf("read inserted Job count: %w", err)
+	}
+	if created > 0 {
+		if err := notifyJobsQueued(ctx, executor, job.Type); err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
 }
 
 // jobInitiator is the persisted spelling of a job's optional initiator.
@@ -523,8 +536,13 @@ func (s SQLJobStore) RecoverLostAttempts(ctx context.Context, limit int) (int, e
 			return 0, nil
 		}
 
-		if _, err = tx.Exec(
+		var recovered []struct {
+			Type   model.JobType   `db:"type"`
+			Status model.JobStatus `db:"status"`
+		}
+		if err = tx.Select(
 			ctx,
+			&recovered,
 			`UPDATE jobs
 			SET status = CASE
 					WHEN status = 'cancel_requested' THEN 'canceled'
@@ -544,7 +562,8 @@ func (s SQLJobStore) RecoverLostAttempts(ctx context.Context, limit int) (int, e
 				updated_at = GREATEST(updated_at, ?),
 				revision = revision + 1
 			WHERE id = ANY(?)
-				AND status IN ('running', 'cancel_requested')`,
+				AND status IN ('running', 'cancel_requested')
+			RETURNING type, status`,
 			databaseNow,
 			databaseNow,
 			databaseNow,
@@ -552,6 +571,16 @@ func (s SQLJobStore) RecoverLostAttempts(ctx context.Context, limit int) (int, e
 		); err != nil {
 			return 0, fmt.Errorf("recover expired jobs: %w", err)
 		}
+		types := make([]model.JobType, 0, len(recovered))
+		for _, job := range recovered {
+			if job.Status == model.JobStatusQueued {
+				types = append(types, job.Type)
+			}
+		}
+		if err = notifyJobsQueued(ctx, tx, types...); err != nil {
+			return 0, err
+		}
+
 		return len(expiredJobIDs), nil
 	})
 }
@@ -1181,6 +1210,9 @@ func updateJob(ctx context.Context, tx *sqlxTxWrapper, job *model.Job) error {
 		return store.NewErrConflict("job", "job_changed", nil)
 	}
 
+	if job.Status == model.JobStatusQueued {
+		return notifyJobsQueued(ctx, tx, job.Type)
+	}
 	return nil
 }
 

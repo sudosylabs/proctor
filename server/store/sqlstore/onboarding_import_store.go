@@ -128,7 +128,6 @@ func (s SQLInvitationStore) CreateOnboardingImport(
 	if input == nil ||
 		input.Import == nil ||
 		input.ParseJob == nil ||
-		!validOnboardingImport(input.Import) ||
 		input.Import.State != model.OnboardingImportParsing ||
 		input.Import.ParseJobID != input.ParseJob.ID ||
 		input.ParseJob.Type != onboardingImportPreviewJobType(input.Import.Mode) ||
@@ -136,6 +135,10 @@ func (s SQLInvitationStore) CreateOnboardingImport(
 		!validOnboardingImportSourceAudit(input.Import.Mode, input.AuditEventID, input.SourceAuditEventID) ||
 		input.AuditAt.IsZero() {
 		return nil, store.NewErrInvalidInput("onboarding_import", "creation", nil)
+	}
+
+	if err := validateOnboardingImport(input.Import); err != nil {
+		return nil, err
 	}
 
 	principal, err := json.Marshal(input.Import.Principal)
@@ -237,24 +240,31 @@ func (s SQLInvitationStore) CreateOnboardingImport(
 	})
 }
 
-func validOnboardingImport(value *store.OnboardingImport) bool {
-	return value != nil &&
-		value.ID.IsValid() &&
-		value.ActorUserID.IsValid() &&
-		value.Principal.Validate() == nil &&
-		model.ValidateOnboardingImportScope(value.Mode, value.ScopeType, value.ScopeID) == nil &&
-		value.ParseJobID.IsValid() &&
-		!value.CreatedAt.IsZero() &&
-		value.UpdatedAt.Equal(value.CreatedAt) &&
-		value.ExpiresAt.Equal(value.CreatedAt.Add(onboardingImportRetention)) &&
-		value.Revision == 1 &&
-		((value.Mode == model.OnboardingImportTeacherAcademicUnit && value.RoleID.IsValid()) ||
-			(value.Mode != model.OnboardingImportTeacherAcademicUnit && value.RoleID.IsZero())) &&
-		validOnboardingImportProgressionPackage(value) &&
-		((value.Mode == model.OnboardingImportStudentProgression && value.FileName == "") ||
-			(value.Mode != model.OnboardingImportStudentProgression &&
-				(value.FileName == "" || model.ValidOnboardingImportFileName(value.FileName)))) &&
-		validOnboardingImportFilterPackage(value)
+func validateOnboardingImport(value *store.OnboardingImport) error {
+	if !value.ID.IsValid() || !value.ActorUserID.IsValid() || value.Principal.Validate() != nil ||
+		!value.ParseJobID.IsValid() || value.CreatedAt.IsZero() || !value.UpdatedAt.Equal(value.CreatedAt) || value.Revision != 1 {
+		return store.NewErrInvalidInput("onboarding_import", "creation", nil)
+	}
+	if err := model.ValidateOnboardingImportScope(value.Mode, value.ScopeType, value.ScopeID); err != nil {
+		return store.NewErrInvalidInput("onboarding_import", "scope", nil).Wrap(err)
+	}
+	if !value.ExpiresAt.Equal(value.CreatedAt.Add(onboardingImportRetention)) {
+		return store.NewErrInvalidInput("onboarding_import", "expires_at", nil)
+	}
+	if value.Mode == model.OnboardingImportTeacherAcademicUnit && !value.RoleID.IsValid() ||
+		value.Mode != model.OnboardingImportTeacherAcademicUnit && !value.RoleID.IsZero() {
+		return store.NewErrInvalidInput("onboarding_import", "role_id", nil)
+	}
+	if !validOnboardingImportProgressionPackage(value) {
+		return store.NewErrInvalidInput("onboarding_import", "progression", nil)
+	}
+	if value.FileName != "" && (value.Mode == model.OnboardingImportStudentProgression || !model.ValidOnboardingImportFileName(value.FileName)) {
+		return store.NewErrInvalidInput("onboarding_import", "file_name", nil)
+	}
+	if !validOnboardingImportFilterPackage(value) {
+		return store.NewErrInvalidInput("onboarding_import", "filter", nil)
+	}
+	return nil
 }
 
 // onboardingImportPreviewJobType is the job type that turns an import of the
@@ -615,9 +625,12 @@ func (s SQLInvitationStore) CompleteOnboardingImportPreview(
 		!input.ID.IsValid() ||
 		input.ExpectedRevision < 1 ||
 		len(input.Digest) != sha256.Size*2 ||
-		len(input.Rows) > store.OnboardingImportMaximumRows ||
 		input.At.IsZero() {
 		return nil, store.NewErrInvalidInput("onboarding_import", "preview", nil)
+	}
+
+	if len(input.Rows) > store.OnboardingImportMaximumRows {
+		return nil, store.NewErrInvalidInput("onboarding_import", "rows", nil)
 	}
 
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "complete onboarding import preview", func(

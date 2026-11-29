@@ -49,6 +49,7 @@ func (s *Delivery) SessionsRevoked(
 	userID model.UserID,
 	sessionIDs []model.SessionID,
 	accessTokenHashes []string,
+	_ ...model.SessionFencedAttempt,
 ) {
 	message := sessionRevocationMessage{
 		UserID:            userID.String(),

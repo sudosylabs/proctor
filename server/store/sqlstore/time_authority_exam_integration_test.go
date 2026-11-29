@@ -206,24 +206,13 @@ func (s *timeAuthorityReviewStore) PrepareRelease(ctx context.Context, input *st
 	return s.ExamIntegrityReviewStore.PrepareRelease(ctx, &store.ExamIntegrityReviewReleasePrepare{SubmissionID: submissionID, ReviewID: reviewID, ExpectedRevision: expectedRevision})
 }
 
-// leadFinalizedReview moves a finalized Review's immutable lifecycle ahead of
-// the database clock. The Review guard trigger forbids that rewrite, so the
-// probe suspends it inside its own transaction only.
+// leadFinalizedReview places the fixture's finalization ahead of the database clock.
 func (s *timeAuthorityReviewStore) leadFinalizedReview(ctx context.Context, reviewID model.SubmissionReviewID) {
 	t := s.lead.t
 	t.Helper()
-	tx, err := s.lead.persistence.GetMaster().DB().BeginTxx(ctx, nil)
-	require.NoError(t, err)
-	defer func() { _ = tx.Rollback() }()
-	_, err = tx.ExecContext(ctx, `ALTER TABLE submission_reviews DISABLE TRIGGER submission_reviews_guard`)
-	require.NoError(t, err)
-	result, err := tx.ExecContext(ctx, `UPDATE submission_reviews SET created_at=created_at+INTERVAL '1 minute',
+	result, err := s.lead.persistence.GetMaster().Exec(ctx, `UPDATE submission_reviews SET created_at=created_at+INTERVAL '1 minute',
 		updated_at=updated_at+INTERVAL '1 minute',finalized_at=finalized_at+INTERVAL '1 minute'
-		WHERE id=$1 AND state='finalized' AND release_state='withheld'`, reviewID.String())
-	require.NoError(t, err)
-	_, err = tx.ExecContext(ctx, `ALTER TABLE submission_reviews ENABLE TRIGGER submission_reviews_guard`)
-	require.NoError(t, err)
-	err = tx.Commit()
+		WHERE id=? AND state='finalized' AND release_state='withheld'`, reviewID.String())
 	require.NoError(t, err)
 	affected, err := result.RowsAffected()
 	require.NoError(t, err)

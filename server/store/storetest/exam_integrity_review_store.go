@@ -251,6 +251,13 @@ func TestExamIntegrityReviewStore(t *testing.T, ss store.Store, reviews store.Ex
 	require.Equal(t, 1, finalized.Review.EvidenceCount)
 	require.Equal(t, 1, finalized.Review.DiscrepancyCount)
 	require.True(t, validStoretestDigest(finalized.Review.EvidenceInventoryDigest))
+	secondFinalize := *finalizeInput
+	secondFinalize.ExpectedRevision = finalized.Review.Revision
+	secondFinalize.AuditEventID = saveIntegrityReviewAudit(t, ctx, ss, fixture,
+		sealed.Receipt.SubmissionID, model.ActionSubmissionReview).ID
+	_, err = reviews.Finalize(ctx, &secondFinalize, examCommand(fixture.manager.ID,
+		store.ExamIntegrityReviewFinalizeOperation, "review-finalize-again", "review-finalize-again"))
+	require.True(t, store.IsConflict(err), "Finalize on an already finalized Review returned %v", err)
 
 	batchStart := &store.ExamResultReleaseBatchStart{
 		ExamID: fixture.examID, SittingID: fixture.sitting.ID, AllFinalized: true,

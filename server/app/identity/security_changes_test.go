@@ -53,8 +53,15 @@ func TestSessionRevocationPublishesAttemptProjectionInvalidations(t *testing.T) 
 	attempts := &sessionAttemptTargetsFake{targets: []store.ExamSittingInvalidationTarget{target}}
 	service, publisher := newTestSecurityChanges(t, attempts)
 
+	fenced := model.SessionFencedAttempt{SessionID: sessionID, ExamID: target.ExamID, SittingID: target.SittingID,
+		AttemptID: model.NewExamAttemptID(), CandidateUserID: candidateID, ConnectionID: model.NewAttemptConnectionID(),
+		FlagID: model.NewIntegrityFlagID(), SuspensionID: model.NewAttemptSuspensionID(), Revision: 2, At: model.NowUTC()}
+	suspended, err := realtime.NewExamAttemptPolicySuspendedEvent(fenced.ExamID, fenced.SittingID, fenced.AttemptID,
+		fenced.CandidateUserID, fenced.ConnectionID, fenced.FlagID, fenced.SuspensionID, fenced.Revision, fenced.At)
+	require.NoError(t, err)
+
 	service.SessionsRevoked(
-		context.Background(), candidateID, []model.SessionID{sessionID}, nil,
+		context.Background(), candidateID, []model.SessionID{sessionID}, nil, fenced,
 	)
 	require.Equal(t, candidateID, attempts.candidateID, "attempt invalidation query = candidate")
 	require.Len(t, attempts.sessionIDs, 1, "attempt invalidation query = candidate")
@@ -62,17 +69,18 @@ func TestSessionRevocationPublishesAttemptProjectionInvalidations(t *testing.T) 
 	require.Equal(t, realtimetest.SessionsRevoked, publisher.Calls()[0].Method)
 	events := publishedEvents(publisher)
 	// The board change is followed by its exam's counts event.
-	require.Len(t, events, 5)
+	require.Len(t, events, 6)
 	require.Equal(t, "current_user.sessions.changed", events[0].Name)
 	require.Equal(t, candidateID, events[0].UserID)
-	require.Equal(t, "candidate.exam_activity.changed", events[1].Name)
-	require.Equal(t, candidateID, events[1].UserID)
-	require.Equal(t, "manager.sitting_board.changed", events[2].Name)
-	require.Equal(t, target.SittingID.String(), events[2].Resource.ID)
-	require.Equal(t, "exam.counts.changed", events[3].Name)
-	require.Equal(t, target.ExamID.String(), events[3].Resource.ID)
-	require.Equal(t, "current_user.context.changed", events[4].Name)
-	require.Equal(t, candidateID, events[4].UserID)
+	require.Equal(t, suspended, events[1])
+	require.Equal(t, "candidate.exam_activity.changed", events[2].Name)
+	require.Equal(t, candidateID, events[2].UserID)
+	require.Equal(t, "manager.sitting_board.changed", events[3].Name)
+	require.Equal(t, target.SittingID.String(), events[3].Resource.ID)
+	require.Equal(t, "exam.counts.changed", events[4].Name)
+	require.Equal(t, target.ExamID.String(), events[4].Resource.ID)
+	require.Equal(t, "current_user.context.changed", events[5].Name)
+	require.Equal(t, candidateID, events[5].UserID)
 }
 
 func TestSessionRevocationTellsOnlyTheUserTheirSessionsChanged(t *testing.T) {

@@ -178,7 +178,7 @@ func rotateRefreshCredential(
 	}
 
 	if current.UsedAt.Valid || !current.ReplacedByID.IsZero() {
-		hashes, revokeErr := revokeReplayedSession(ctx, tx, session, now)
+		hashes, fenced, revokeErr := revokeReplayedSession(ctx, tx, session, now)
 		if revokeErr != nil {
 			return nil, revokeErr
 		}
@@ -186,6 +186,7 @@ func rotateRefreshCredential(
 		return &store.SessionRotation{
 			Session:             session,
 			RevokedAccessHashes: hashes,
+			FencedAttempts:      fenced,
 			ReplayDetected:      true,
 		}, nil
 	}
@@ -302,7 +303,7 @@ func lockRefreshCredentialSession(
 }
 
 func expireRotatingSession(ctx context.Context, tx *sqlxTxWrapper, session *model.Session, now time.Time) (*store.SessionRotation, error) {
-	hashes, revokeErr := revokeOneUserSessionAt(
+	hashes, fenced, revokeErr := revokeOneUserSessionAt(
 		ctx,
 		tx,
 		session.ID.String(),
@@ -321,6 +322,7 @@ func expireRotatingSession(ctx context.Context, tx *sqlxTxWrapper, session *mode
 	return &store.SessionRotation{
 		Session:             session,
 		RevokedAccessHashes: hashes,
+		FencedAttempts:      fenced,
 		Expired:             true,
 	}, nil
 }
@@ -469,13 +471,13 @@ func advanceUserActivity(ctx context.Context, executor sqlxExecutor, userID mode
 
 func revokeReplayedSession(
 	ctx context.Context,
-	executor sqlxExecutor,
+	executor *sqlxTxWrapper,
 	session *model.Session,
 	now time.Time,
-) ([]string, error) {
+) ([]string, []model.SessionFencedAttempt, error) {
 	hashes, err := selectActiveAccessHashes(ctx, executor, session.ID.String())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	if _, err := executor.Exec(
@@ -488,23 +490,13 @@ func revokeReplayedSession(
 		now,
 		session.ID.String(),
 	); err != nil {
-		return nil, fmt.Errorf("revoke replayed credential family: %w", err)
+		return nil, nil, fmt.Errorf("revoke replayed credential family: %w", err)
 	}
 
-	if _, err := executor.Exec(
-		ctx,
-		`
-		UPDATE sessions
-		   SET updated_at = GREATEST(updated_at, ?),
-		       revoked_at = GREATEST(created_at, ?),
-		       revocation_reason = ?
-		 WHERE id = ? AND archived_at IS NULL AND revoked_at IS NULL`,
-		now,
-		now,
-		string(model.SessionRevocationRefreshReplay),
-		session.ID.String(),
-	); err != nil {
-		return nil, fmt.Errorf("revoke replayed session: %w", err)
+	_, fenced, err := revokeSessionsFencingAttempts(ctx, executor, model.SessionRevocationRefreshReplay, now,
+		"id = ? AND archived_at IS NULL", session.ID.String())
+	if err != nil {
+		return nil, nil, err
 	}
 
 	if session.UpdatedAt.Before(now) {
@@ -513,7 +505,7 @@ func revokeReplayedSession(
 
 	session.RevokedAt = model.OptionalTimeFrom(latestTime(session.CreatedAt, now))
 	session.RevocationReason = model.SessionRevocationRefreshReplay
-	return hashes, nil
+	return hashes, fenced, nil
 }
 
 func selectActiveAccessHashes(

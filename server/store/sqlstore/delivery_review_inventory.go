@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/store"
 )
 
 // Accepted delivery mutations hold sitting then attempt. A late inventory
@@ -37,24 +38,37 @@ func invalidateDeliveryReviewInventory(ctx context.Context, tx *sqlxTxWrapper, a
 		return err
 	}
 
-	if _, err := tx.Exec(ctx, `UPDATE exam_attempt_delivery_budgets
+	var inventoryRevision int64
+	if err := tx.Get(ctx, &inventoryRevision, `UPDATE exam_attempt_delivery_budgets
 		SET review_inventory_revision = review_inventory_revision+1
-		WHERE exam_attempt_id = ?`, attempt.String()); err != nil {
+		WHERE exam_attempt_id = ?
+		RETURNING review_inventory_revision`, attempt.String()); err != nil {
 		return err
 	}
 
-	if _, err := tx.Exec(ctx, `UPDATE submission_reviews
-		SET state = 'draft', release_state = 'withheld', revision = revision+1,
-			delivery_inventory_revision = (
-				SELECT review_inventory_revision
-				FROM exam_attempt_delivery_budgets
-				WHERE exam_attempt_id = ?
-			),
-			updated_at = GREATEST(updated_at, ?), flag_count = 0, evidence_count = 0,
-			discrepancy_count = 0, evidence_inventory_digest = NULL, finalized_at = NULL,
-			finalized_by_user_id = NULL, released_at = NULL, released_by_user_id = NULL
-		WHERE submission_id = ?`, attempt.String(), sub.Now, sub.ID); err != nil {
+	var reviewID string
+	if err := tx.Get(ctx, &reviewID, `SELECT id FROM submission_reviews
+		WHERE submission_id = ? FOR UPDATE`, sub.ID); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
+	}
+	if reviewID != "" {
+		result, err := tx.Exec(ctx, `UPDATE submission_reviews r
+			SET state = 'draft', release_state = 'withheld', revision = revision+1,
+				delivery_inventory_revision = ?,
+				updated_at = GREATEST(updated_at, ?), flag_count = 0, evidence_count = 0,
+				discrepancy_count = 0, evidence_inventory_digest = NULL, finalized_at = NULL,
+				finalized_by_user_id = NULL, released_at = NULL, released_by_user_id = NULL
+			WHERE r.id = ? AND r.delivery_inventory_revision < ?
+				AND (r.state = 'draft' OR EXISTS (
+					SELECT 1 FROM submission_review_finalizations f
+					WHERE f.submission_review_id = r.id AND f.finalization_revision <= r.revision
+				))`, inventoryRevision, sub.Now, reviewID, inventoryRevision)
+		if err != nil {
+			return err
+		}
+		if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
+			return store.NewErrConflict("submission_review", "integrity_review_revision", rowsErr)
+		}
 	}
 
 	if _, err := tx.Exec(ctx, `DELETE FROM submission_review_release_preparations
@@ -78,9 +92,12 @@ func staleBrowserGroupDecision(ctx context.Context, tx *sqlxTxWrapper, attempt m
 		return err
 	}
 
-	_, err := tx.Exec(ctx, `UPDATE integrity_review_decisions
+	_, err := tx.Exec(ctx, `UPDATE integrity_review_decisions d
 		SET inventory_stale = true
 		WHERE integrity_flag_id = ?
-			AND NOT inventory_stale`, flag)
+			AND NOT inventory_stale
+			AND EXISTS (
+				SELECT 1 FROM submission_reviews r WHERE r.id = d.submission_review_id AND r.state = 'draft'
+			)`, flag)
 	return err
 }

@@ -826,7 +826,7 @@ func suspendForIntegrityPolicy(
 	result, err := tx.Exec(
 		ctx,
 		`UPDATE exam_attempts
-		SET state = ?, updated_at = ?, revision = ?
+		SET state = ?, updated_at = GREATEST(updated_at, ?), revision = ?
 		WHERE id = ?
 			AND revision = ?
 			AND state = ?`,
@@ -848,36 +848,8 @@ func suspendForIntegrityPolicy(
 		return false, store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
 	}
 
-	result, err = tx.Exec(
-		ctx,
-		`UPDATE exam_attempt_participations
-		SET state = ?, updated_at = ?, ended_at = ?, end_reason = ?
-		WHERE id = ?
-			AND exam_attempt_id = ?
-			AND generation = ?
-			AND state = ?`,
-		participation.State,
-		participation.UpdatedAt,
-		participation.EndedAt.Time,
-		participation.EndReason,
-		participation.ID.String(),
-		attempt.ID.String(),
-		participation.Generation,
-		model.AttemptParticipationActive,
-	)
-	if err != nil {
-		return false, fmt.Errorf("end Attempt Participation for Focus Loss: %w", err)
-	}
-
-	if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
-		if rowsErr != nil {
-			return false, fmt.Errorf("inspect Focus Loss Participation end: %w", rowsErr)
-		}
-		return false, store.NewErrConflict("attempt_participation", "attempt_participation_expired", nil)
-	}
-
-	if closeErr := closeNativeDelivery(ctx, tx, participation.ID, model.DeliveryClosedSuspension, participation.EndedAt.Time); closeErr != nil {
-		return false, closeErr
+	if err = endParticipation(ctx, tx, participation, model.DeliveryClosedSuspension, participation.EndedAt.Time); err != nil {
+		return false, err
 	}
 
 	result, err = tx.Exec(

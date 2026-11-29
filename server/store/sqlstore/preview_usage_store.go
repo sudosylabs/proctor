@@ -38,7 +38,7 @@ func (s SQLAttemptEnvironmentStore) AddPreviewUsage(ctx context.Context, attempt
 		if sealed {
 			return false, store.NewErrConflict("preview_usage", "submission_sealed", nil)
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO exam_attempt_preview_usage
+		result, err := tx.Exec(ctx, `INSERT INTO exam_attempt_preview_usage
 			(exam_attempt_id, port, connections, bytes_in, bytes_out, first_used_at, last_used_at)
 			VALUES (?, ?, 1, ?, ?, ?, ?)
 			ON CONFLICT (exam_attempt_id, port) DO UPDATE SET
@@ -46,9 +46,16 @@ func (s SQLAttemptEnvironmentStore) AddPreviewUsage(ctx context.Context, attempt
 				bytes_in = exam_attempt_preview_usage.bytes_in + EXCLUDED.bytes_in,
 				bytes_out = exam_attempt_preview_usage.bytes_out + EXCLUDED.bytes_out,
 				first_used_at = LEAST(exam_attempt_preview_usage.first_used_at, EXCLUDED.first_used_at),
-				last_used_at = GREATEST(exam_attempt_preview_usage.last_used_at, EXCLUDED.last_used_at)`,
+				last_used_at = GREATEST(exam_attempt_preview_usage.last_used_at, EXCLUDED.last_used_at)
+			WHERE exam_attempt_preview_usage.submission_id IS NULL`,
 			id, port, bytesIn, bytesOut, at, at)
-		return err == nil, err
+		if err != nil {
+			return false, err
+		}
+		if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
+			return false, store.NewErrConflict("preview_usage", "submission_sealed", rowsErr)
+		}
+		return true, nil
 	})
 	return err
 }

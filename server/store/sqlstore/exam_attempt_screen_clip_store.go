@@ -543,6 +543,17 @@ func lockClosedScreenClip(
 	return clip, participationID, nil
 }
 
+// failRequestedScreenClipsForSubmission closes untaken requests when the attempt seals.
+func failRequestedScreenClipsForSubmission(ctx context.Context, tx *sqlxTxWrapper, attemptID model.ExamAttemptID, at time.Time) error {
+	if _, err := tx.Exec(ctx, `UPDATE exam_attempt_screen_clips
+		SET state = 'failed', failure = 'attempt_ended',
+			updated_at = GREATEST(updated_at, requested_at, ?), revision = revision + 1
+		WHERE exam_attempt_id = ? AND state = 'requested'`, at, attemptID.String()); err != nil {
+		return fmt.Errorf("fail requested screen clips after Submission: %w", err)
+	}
+	return nil
+}
+
 // failExpiredScreenClipUploads fails the clips a participation took and did
 // not finish uploading before its upload deadline. The delivery expiry pass
 // calls it when that deadline passes.

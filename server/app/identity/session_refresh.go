@@ -121,6 +121,7 @@ func (s *Service) RefreshSession(
 			rotation.Session.UserID,
 			[]model.SessionID{rotation.Session.ID},
 			rotation.RevokedAccessHashes,
+			rotation.FencedAttempts...,
 		)
 	} else {
 		s.authenticationCacheInvalidated(

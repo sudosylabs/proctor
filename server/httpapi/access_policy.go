@@ -60,7 +60,8 @@ type accessPolicyResponse struct {
 	DurableMail                   bool                                     `json:"durable_mail"`
 	// RevokedSessionCount is set only in the response to a replacement, so a
 	// replacement that ended no Session still says 0.
-	RevokedSessionCount *int `json:"revoked_session_count,omitempty"`
+	RevokedSessionCount   *int `json:"revoked_session_count,omitempty"`
+	SuspendedAttemptCount *int `json:"suspended_attempt_count,omitempty"`
 }
 
 type accessPolicyTransitionResponse struct {
@@ -264,6 +265,7 @@ func (h accessPolicyHandlers) replace(request route.Request) (route.Result, erro
 	}
 	response := accessPolicyResponseFromView(request.HTTP, view.AccessPolicyView, actors)
 	response.RevokedSessionCount = &view.RevokedSessionCount
+	response.SuspendedAttemptCount = &view.SuspendedAttemptCount
 	return route.JSON(http.StatusOK, response), nil
 }
 

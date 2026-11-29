@@ -71,19 +71,23 @@ func (e *ExamExport) Validate() error {
 		!e.RequesterUserID.IsValid() ||
 		!ValidExamExportCategories(e.Categories) ||
 		e.PolicyRevision < 1 ||
-		e.CreatedAt.IsZero() ||
-		!e.ExpiresAt.After(e.CreatedAt) ||
-		e.ExpiresAt.After(e.CreatedAt.Add(ExamExportMaximumDays*24*time.Hour)) ||
-		!e.SourceExpiresAt.After(e.CreatedAt) ||
-		e.SourceExpiresAt.After(e.CreatedAt.Add(ExamExportSourceLifetime)) ||
-		e.SourceExpiresAt.After(e.ExpiresAt) ||
-		e.SubmissionCount < 1 ||
-		e.SubmissionCount > ExamExportMaximumSubmissions ||
-		e.FileCount < 0 ||
-		e.FileCount > ExamExportMaximumEntries ||
-		e.SourceBytes < 0 ||
-		e.SourceBytes > ExamExportMaximumSourceBytes {
-		return invalidModelError("ExamExport.Validate", "exam_export", "", "invalid Exam export", "")
+		e.CreatedAt.IsZero() {
+		return invalidModelError("ExamExport.Validate", "exam_export", "", "invalid exam export", "")
+	}
+	if !e.ExpiresAt.After(e.CreatedAt) || e.ExpiresAt.After(e.CreatedAt.Add(ExamExportMaximumDays*24*time.Hour)) {
+		return invalidModelError("ExamExport.Validate", "exam_export", "expires_at", "is out of bounds", "")
+	}
+	if !e.SourceExpiresAt.After(e.CreatedAt) || e.SourceExpiresAt.After(e.CreatedAt.Add(ExamExportSourceLifetime)) || e.SourceExpiresAt.After(e.ExpiresAt) {
+		return invalidModelError("ExamExport.Validate", "exam_export", "source_expires_at", "is out of bounds", "")
+	}
+	if e.SubmissionCount < 1 || e.SubmissionCount > ExamExportMaximumSubmissions {
+		return invalidModelError("ExamExport.Validate", "exam_export", "submission_count", "is out of bounds", "")
+	}
+	if e.FileCount < 0 || e.FileCount > ExamExportMaximumEntries {
+		return invalidModelError("ExamExport.Validate", "exam_export", "file_count", "is out of bounds", "")
+	}
+	if e.SourceBytes < 0 || e.SourceBytes > ExamExportMaximumSourceBytes {
+		return invalidModelError("ExamExport.Validate", "exam_export", "source_bytes", "is out of bounds", "")
 	}
 
 	switch e.State {

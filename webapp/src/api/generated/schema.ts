@@ -440,7 +440,7 @@ export interface paths {
         get: operations["getAccessPolicy"];
         /**
          * Revision-fenced replacement of the installation Access Policy
-         * @description Replaces the whole Access Policy. Send the `revision` you read as `expected_revision`. If the policy has changed since, the request fails and nothing changes. Proctor checks again, as it saves the change, that the deployment supports the new settings and that a system administrator can still sign in. When you ask it to, Proctor signs out Sessions that used a sign-in method you are turning off. If the change starts requiring two-step verification for role holders, it also signs out their Sessions that have not proved a second factor. When a Session length gets shorter, running Sessions get the earlier deadline. The response says how many Sessions were signed out, in `revoked_session_count`. The request needs a recent, strongly authenticated interactive Session and an Idempotency-Key.
+         * @description Replaces the whole Access Policy. Send the `revision` you read as `expected_revision`. If the policy has changed since, the request fails and nothing changes. Proctor checks again, as it saves the change, that the deployment supports the new settings and that a system administrator can still sign in. When you ask it to, Proctor signs out Sessions that used a sign-in method you are turning off. If the change starts requiring two-step verification for role holders, it also signs out their Sessions that have not proved a second factor. When a Session length gets shorter, running Sessions get the earlier deadline. The response says how many Sessions were signed out, in `revoked_session_count`, and how many live Attempts that suspended, in `suspended_attempt_count`. The request needs a recent, strongly authenticated interactive Session and an Idempotency-Key.
          */
         put: operations["replaceAccessPolicy"];
         post?: never;
@@ -7917,6 +7917,8 @@ export interface components {
             session_idle_minutes_default: number;
             /** @description The longest idle Session length the policy may set, in minutes. The deployment configuration sets this limit. */
             session_idle_minutes_maximum: number;
+            /** @description How many live Attempts the replacement suspended when ending their Sessions. Present only in the response to a replacement, and the same when the request is retried with its Idempotency-Key. */
+            suspended_attempt_count?: number;
             /**
              * Format: date-time
              * @description When the Access Policy last changed.

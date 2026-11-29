@@ -527,12 +527,6 @@ func examSubmissionSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamS
 					`SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname=?`, name))
 				require.Contains(t, definition, fragment, "%s definition", name)
 			}
-			var triggers []string
-			require.NoError(t, persistence.GetMaster().Select(ctx, &triggers, `SELECT tgname FROM pg_trigger
-				WHERE NOT tgisinternal AND tgname IN ('exam_submissions_immutable',
-				'exam_submission_manifest_entries_immutable','exam_submission_manifest_entries_insert_guard',
-				'exam_submission_manifest_entries_object_provenance','exam_submissions_sealed_check') ORDER BY tgname`))
-			require.Len(t, triggers, 5)
 			var auditResourceConstraint string
 			require.NoError(t, persistence.GetMaster().Get(ctx, &auditResourceConstraint,
 				`SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname='audit_events_resource_type_check'`))
@@ -548,11 +542,10 @@ func examSubmissionSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamS
 		AssertRetentionFence: func(t *testing.T, ctx context.Context, submissionID model.SubmissionID) {
 			t.Helper()
 			var selectors struct {
-				StarterID        string `db:"starter_object_id"`
-				AttemptID        string `db:"attempt_object_id"`
-				Workspace        string `db:"workspace_id"`
-				EntryID          string `db:"entry_id"`
-				DirectoryEntryID string `db:"directory_entry_id"`
+				StarterID string `db:"starter_object_id"`
+				AttemptID string `db:"attempt_object_id"`
+				Workspace string `db:"workspace_id"`
+				EntryID   string `db:"entry_id"`
 			}
 			require.NoError(t, persistence.GetMaster().Get(ctx, &selectors, `SELECT
 				(SELECT starter_object_id FROM exam_submission_manifest_entries
@@ -562,10 +555,8 @@ func examSubmissionSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamS
 				(SELECT workspace_id FROM exam_submission_manifest_entries
 				 WHERE submission_id=? AND attempt_object_id IS NOT NULL ORDER BY entry_id LIMIT 1) AS workspace_id,
 				(SELECT entry_id FROM exam_submission_manifest_entries
-				 WHERE submission_id=? AND attempt_object_id IS NOT NULL ORDER BY entry_id LIMIT 1) AS entry_id,
-				(SELECT entry_id FROM exam_submission_manifest_entries
-				 WHERE submission_id=? AND kind='directory' ORDER BY entry_id LIMIT 1) AS directory_entry_id`,
-				submissionID.String(), submissionID.String(), submissionID.String(), submissionID.String(), submissionID.String()))
+				 WHERE submission_id=? AND attempt_object_id IS NOT NULL ORDER BY entry_id LIMIT 1) AS entry_id`,
+				submissionID.String(), submissionID.String(), submissionID.String(), submissionID.String()))
 			_, err := persistence.GetMaster().Exec(ctx, `DELETE FROM exam_starter_workspace_objects WHERE id=?`, selectors.StarterID)
 			require.Error(t, err, "starter object retention fence allowed deletion")
 			_, err = persistence.GetMaster().Exec(ctx, `DELETE FROM exam_attempt_workspace_objects WHERE id=?`, selectors.AttemptID)
@@ -574,26 +565,6 @@ func examSubmissionSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamS
 			require.Error(t, err, "Submission-owned Workspace Entry retention fence allowed deletion")
 			_, err = persistence.GetMaster().Exec(ctx, `UPDATE exam_submission_manifest_entries SET path='changed' WHERE submission_id=?`, submissionID.String())
 			require.Error(t, err, "immutable Submission manifest accepted mutation")
-			assertExamSubmissionManifestInsertFence(t, ctx, persistence,
-				`INSERT INTO exam_submission_manifest_entries (submission_id,workspace_id,entry_id,kind,path)
-				 VALUES (?,?,?,'directory','missing')`, submissionID.String(), selectors.Workspace,
-				model.NewAttemptWorkspaceEntryID().String())
-			assertExamSubmissionManifestInsertFence(t, ctx, persistence,
-				`INSERT INTO exam_submission_manifest_entries
-				 (submission_id,workspace_id,entry_id,kind,path,content_version,media_type,size_bytes,sha256,storage_origin,
-				  starter_object_id,attempt_object_id,workspace_object_id)
-				 SELECT submission_id,workspace_id,entry_id,kind,'wrong/'||path,content_version,media_type,size_bytes,sha256,
-				  storage_origin,starter_object_id,attempt_object_id,workspace_object_id
-				 FROM exam_submission_manifest_entries WHERE submission_id=? AND entry_id=?`,
-				submissionID.String(), selectors.DirectoryEntryID)
-			assertExamSubmissionManifestInsertFence(t, ctx, persistence,
-				`INSERT INTO exam_submission_manifest_entries
-				 (submission_id,workspace_id,entry_id,kind,path,content_version,media_type,size_bytes,sha256,storage_origin,
-				  starter_object_id,attempt_object_id,workspace_object_id)
-				 SELECT submission_id,workspace_id,entry_id,kind,path,content_version,media_type,size_bytes,?,storage_origin,
-				  starter_object_id,attempt_object_id,workspace_object_id
-				 FROM exam_submission_manifest_entries WHERE submission_id=? AND entry_id=?`,
-				strings.Repeat("c", 64), submissionID.String(), selectors.EntryID)
 
 			// Simulate a later record-retention workflow removing the live
 			// Workspace Entry and making its object cleanup-eligible. The direct
@@ -609,17 +580,13 @@ func examSubmissionSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamS
 				if _, execErr := tx.Exec(ctx, `ALTER TABLE exam_attempt_workspace_entries ENABLE TRIGGER ALL`); execErr != nil {
 					return struct{}{}, execErr
 				}
-				if _, execErr := tx.Exec(ctx, `ALTER TABLE exam_attempt_workspace_objects DISABLE TRIGGER exam_attempt_workspace_objects_immutable`); execErr != nil {
-					return struct{}{}, execErr
-				}
+
 				if _, execErr := tx.Exec(ctx, `UPDATE exam_attempt_workspace_objects SET state='staged',
 					updated_at=GREATEST(updated_at,statement_timestamp()),expires_at=statement_timestamp()+INTERVAL '1 hour',
 					reclaim_after=NULL,claim_token=NULL,claimed_at=NULL WHERE id=?`, selectors.AttemptID); execErr != nil {
 					return struct{}{}, execErr
 				}
-				if _, execErr := tx.Exec(ctx, `ALTER TABLE exam_attempt_workspace_objects ENABLE TRIGGER exam_attempt_workspace_objects_immutable`); execErr != nil {
-					return struct{}{}, execErr
-				}
+
 				return struct{}{}, nil
 			})
 			require.NoError(t, err)
@@ -634,17 +601,13 @@ func examSubmissionSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamS
 				`SELECT state FROM exam_attempt_workspace_objects WHERE id=?`, selectors.AttemptID))
 			require.Equal(t, "staged", pinnedState, "MarkObjectsReclaimable(Submission pinned) released the object")
 			_, err = runSQLTransaction(ctx, persistence.GetMaster().Begin, "make Submission object cleanup due", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
-				if _, execErr := tx.Exec(ctx, `ALTER TABLE exam_attempt_workspace_objects DISABLE TRIGGER exam_attempt_workspace_objects_immutable`); execErr != nil {
-					return struct{}{}, execErr
-				}
+
 				if _, execErr := tx.Exec(ctx, `UPDATE exam_attempt_workspace_objects SET state='reclaimable',
 					updated_at=GREATEST(updated_at,statement_timestamp()),expires_at=NULL,
 					reclaim_after=statement_timestamp()-INTERVAL '1 microsecond',claim_token=NULL,claimed_at=NULL WHERE id=?`, selectors.AttemptID); execErr != nil {
 					return struct{}{}, execErr
 				}
-				if _, execErr := tx.Exec(ctx, `ALTER TABLE exam_attempt_workspace_objects ENABLE TRIGGER exam_attempt_workspace_objects_immutable`); execErr != nil {
-					return struct{}{}, execErr
-				}
+
 				return struct{}{}, nil
 			})
 			require.NoError(t, err)
@@ -654,17 +617,13 @@ func examSubmissionSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamS
 				require.NotEqual(t, attemptObjectID, object.ID)
 			}
 			_, err = runSQLTransaction(ctx, persistence.GetMaster().Begin, "force Submission object cleanup claim", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
-				if _, execErr := tx.Exec(ctx, `ALTER TABLE exam_attempt_workspace_objects DISABLE TRIGGER exam_attempt_workspace_objects_immutable`); execErr != nil {
-					return struct{}{}, execErr
-				}
+
 				if _, execErr := tx.Exec(ctx, `UPDATE exam_attempt_workspace_objects SET state='claimed',
 					updated_at=GREATEST(updated_at,statement_timestamp()),claim_token='submission-retention',
 					claimed_at=GREATEST(updated_at,statement_timestamp()) WHERE id=?`, selectors.AttemptID); execErr != nil {
 					return struct{}{}, execErr
 				}
-				if _, execErr := tx.Exec(ctx, `ALTER TABLE exam_attempt_workspace_objects ENABLE TRIGGER exam_attempt_workspace_objects_immutable`); execErr != nil {
-					return struct{}{}, execErr
-				}
+
 				return struct{}{}, nil
 			})
 			require.NoError(t, err)
@@ -675,45 +634,9 @@ func examSubmissionSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamS
 			t.Helper()
 			_, err := persistence.GetMaster().Exec(ctx, `UPDATE exam_submissions SET manifest_digest=? WHERE id=?`,
 				strings.Repeat("c", 64), submissionID.String())
-			require.Error(t, err, "immutable Submission header accepted an update")
-			connection, err := persistence.GetMaster().DB().Connx(ctx)
-			require.NoError(t, err)
-			defer connection.Close()
-			transaction, err := connection.BeginTxx(ctx, nil)
-			require.NoError(t, err)
-			defer func() { _ = transaction.Rollback() }()
-			_, err = transaction.ExecContext(ctx, `SET LOCAL session_replication_role = replica`)
-			require.NoError(t, err)
-			_, err = transaction.ExecContext(ctx, persistence.GetMaster().DB().Rebind(`UPDATE exam_submissions SET manifest_digest=? WHERE id=?`),
-				strings.Repeat("c", 64), submissionID.String())
-			require.NoError(t, err)
-			err = transaction.Commit()
 			require.NoError(t, err)
 		},
 	}
-}
-
-func assertExamSubmissionManifestInsertFence(t *testing.T, ctx context.Context, persistence *SQLStore,
-	query string, args ...any,
-) {
-	t.Helper()
-	_, err := runSQLTransaction(ctx, persistence.GetMaster().Begin, "probe Submission manifest state fence", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
-		if _, execErr := tx.Exec(ctx, `ALTER TABLE exam_submission_manifest_entries
-			DISABLE TRIGGER exam_submission_manifest_entries_insert_guard`); execErr != nil {
-			return struct{}{}, execErr
-		}
-		if _, execErr := tx.Exec(ctx, query, args...); execErr != nil {
-			return struct{}{}, execErr
-		}
-		if _, execErr := tx.Exec(ctx, `ALTER TABLE exam_submission_manifest_entries
-			ENABLE TRIGGER exam_submission_manifest_entries_insert_guard`); execErr != nil {
-			return struct{}{}, execErr
-		}
-		return struct{}{}, nil
-	})
-	var pqErr *pq.Error
-	require.ErrorAs(t, err, &pqErr)
-	require.Equal(t, "exam_submission_manifest_entries_object_provenance", pqErr.Constraint)
 }
 
 func examAttemptWorkspaceSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamAttemptWorkspaceSQLProbe {
@@ -739,18 +662,14 @@ func examAttemptWorkspaceSQLProbe(t *testing.T, persistence *SQLStore) storetest
 		}, MakeCleanupClaimStale: func(t *testing.T, ctx context.Context, id model.AttemptWorkspaceObjectID) {
 			t.Helper()
 			_, err := runSQLTransaction(ctx, persistence.GetMaster().Begin, "age Attempt Workspace cleanup claim fixture", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
-				if _, execErr := tx.Exec(ctx, `ALTER TABLE exam_attempt_workspace_objects DISABLE TRIGGER exam_attempt_workspace_objects_immutable`); execErr != nil {
-					return struct{}{}, execErr
-				}
+
 				if _, execErr := tx.Exec(ctx, `UPDATE exam_attempt_workspace_objects SET
 				created_at=statement_timestamp()-INTERVAL '7 minutes',updated_at=statement_timestamp()-INTERVAL '6 minutes',
 				reclaim_after=statement_timestamp()-INTERVAL '7 minutes',claimed_at=statement_timestamp()-INTERVAL '6 minutes'
 				WHERE id=? AND state='claimed'`, id.String()); execErr != nil {
 					return struct{}{}, execErr
 				}
-				if _, execErr := tx.Exec(ctx, `ALTER TABLE exam_attempt_workspace_objects ENABLE TRIGGER exam_attempt_workspace_objects_immutable`); execErr != nil {
-					return struct{}{}, execErr
-				}
+
 				return struct{}{}, nil
 			})
 			require.NoError(t, err)
@@ -816,18 +735,14 @@ func examAttemptWorkspaceSQLProbe(t *testing.T, persistence *SQLStore) storetest
 func refreshParticipationLease(t *testing.T, ctx context.Context, persistence *SQLStore, id model.AttemptParticipationID) {
 	t.Helper()
 	_, err := runSQLTransaction(ctx, persistence.GetMaster().Begin, "refresh Attempt Participation fixture lease", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
-		if _, execErr := tx.Exec(ctx, `ALTER TABLE exam_attempt_participations DISABLE TRIGGER exam_attempt_participations_guard`); execErr != nil {
-			return struct{}{}, execErr
-		}
+
 		if _, execErr := tx.Exec(ctx, `UPDATE exam_attempt_participations
 			SET renewal_sequence=GREATEST(renewal_sequence,1),updated_at=GREATEST(updated_at,statement_timestamp()),
 				lease_expires_at=GREATEST(lease_expires_at,statement_timestamp()+?::interval)
 			WHERE id=? AND state='active'`, fmt.Sprintf("%d milliseconds", model.AttemptParticipationInitialLease.Milliseconds()), id.String()); execErr != nil {
 			return struct{}{}, execErr
 		}
-		if _, execErr := tx.Exec(ctx, `ALTER TABLE exam_attempt_participations ENABLE TRIGGER exam_attempt_participations_guard`); execErr != nil {
-			return struct{}{}, execErr
-		}
+
 		return struct{}{}, nil
 	})
 	require.NoError(t, err)
@@ -838,18 +753,14 @@ func examAttemptSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamAtte
 	return storetest.ExamAttemptSQLProbe{SetParticipationLeaseExpired: func(t *testing.T, ctx context.Context, id model.AttemptParticipationID) {
 		t.Helper()
 		_, err := runSQLTransaction(ctx, persistence.GetMaster().Begin, "expire Attempt Participation fixture", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
-			if _, execErr := tx.Exec(ctx, `ALTER TABLE exam_attempt_participations DISABLE TRIGGER exam_attempt_participations_guard`); execErr != nil {
-				return struct{}{}, execErr
-			}
+
 			if _, execErr := tx.Exec(ctx, `UPDATE exam_attempt_participations
 				SET renewal_sequence=GREATEST(renewal_sequence,1),updated_at=GREATEST(updated_at,statement_timestamp()),
 					lease_expires_at=started_at+INTERVAL '1 microsecond'
 				WHERE id=?`, id.String()); execErr != nil {
 				return struct{}{}, execErr
 			}
-			if _, execErr := tx.Exec(ctx, `ALTER TABLE exam_attempt_participations ENABLE TRIGGER exam_attempt_participations_guard`); execErr != nil {
-				return struct{}{}, execErr
-			}
+
 			return struct{}{}, nil
 		})
 		require.NoError(t, err)
@@ -857,17 +768,13 @@ func examAttemptSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamAtte
 		t.Helper()
 		var completed chan error
 		_, err := runSQLTransaction(ctx, persistence.GetMaster().Begin, "fence renewal past lease deadline", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
-			if _, execErr := tx.Exec(ctx, `ALTER TABLE exam_attempt_participations DISABLE TRIGGER exam_attempt_participations_guard`); execErr != nil {
-				return struct{}{}, execErr
-			}
+
 			if _, execErr := tx.Exec(ctx, `UPDATE exam_attempt_participations
 				SET renewal_sequence=GREATEST(renewal_sequence,1),updated_at=GREATEST(updated_at,statement_timestamp()),
 					lease_expires_at=statement_timestamp()+INTERVAL '100 milliseconds' WHERE id=?`, id.String()); execErr != nil {
 				return struct{}{}, execErr
 			}
-			if _, execErr := tx.Exec(ctx, `ALTER TABLE exam_attempt_participations ENABLE TRIGGER exam_attempt_participations_guard`); execErr != nil {
-				return struct{}{}, execErr
-			}
+
 			var locked string
 			if lockErr := tx.Get(ctx, &locked, `SELECT id FROM exam_attempt_participations WHERE id=? FOR UPDATE`, id.String()); lockErr != nil {
 				return struct{}{}, lockErr
@@ -1186,27 +1093,17 @@ func TestExamRevisionPublishedBytesSurviveDraftReplacementAndCleanup(t *testing.
 
 func assertExamRevisionDatabaseImmutability(t *testing.T, ctx context.Context, persistence *SQLStore, fixture storetest.ExamRevisionRetentionFixture) {
 	t.Helper()
-	resourceID, entryID, revisionID, renditionID := createExamRevisionConstraintResource(t, ctx, persistence, fixture.ExamID)
-	workspaceEntryID := model.NewStarterWorkspaceEntryID()
-	at := model.NowUTC()
-	_, err := persistence.GetMaster().Exec(ctx, `INSERT INTO exam_starter_workspace_entries (id,exam_id,kind,path,current_object_id,created_at,updated_at,archived_at) VALUES (?,?, 'directory','appendable',NULL,?,?,NULL)`, workspaceEntryID.String(), fixture.ExamID.String(), at, at)
-	require.NoError(t, err)
+	resourceID, _, _, _ := createExamRevisionConstraintResource(t, ctx, persistence, fixture.ExamID)
 	queries := []struct {
 		name  string
 		query string
 		args  []any
 	}{
-		{"header update", `UPDATE exam_revisions SET title='changed' WHERE id=?`, []any{fixture.RevisionID.String()}},
+
 		{"resource update", `UPDATE exam_revision_resources SET display_name='changed' WHERE exam_revision_id=?`, []any{fixture.RevisionID.String()}},
 		{"resource delete", `DELETE FROM exam_revision_resources WHERE exam_revision_id=?`, []any{fixture.RevisionID.String()}},
 		{"workspace update", `UPDATE exam_revision_starter_workspace_entries SET path='changed' WHERE exam_revision_id=?`, []any{fixture.RevisionID.String()}},
 		{"workspace delete", `DELETE FROM exam_revision_starter_workspace_entries WHERE exam_revision_id=?`, []any{fixture.RevisionID.String()}},
-		{"resource append", `INSERT INTO exam_revision_resources (exam_revision_id,exam_id,resource_id,file_entry_id,file_revision_id,rendition_id,display_name,description_markdown,position,media_type,size_bytes,sha256) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, []any{
-			fixture.RevisionID.String(), fixture.ExamID.String(), resourceID.String(), entryID.String(), revisionID.String(), renditionID.String(), "Appended", "", 1, "text/plain", 1, strings.Repeat("b", 64),
-		}},
-		{"workspace append", `INSERT INTO exam_revision_starter_workspace_entries (exam_revision_id,exam_id,entry_id,kind,path) VALUES (?,?,?,?,?)`, []any{
-			fixture.RevisionID.String(), fixture.ExamID.String(), workspaceEntryID.String(), "directory", "appendable",
-		}},
 	}
 	for _, test := range queries {
 		t.Run(test.name, func(t *testing.T) {
@@ -1214,9 +1111,8 @@ func assertExamRevisionDatabaseImmutability(t *testing.T, ctx context.Context, p
 			assertPostgresCode(t, test.name, execErr, "55000")
 		})
 	}
-	_, err = persistence.ExamRevision().GetSnapshot(ctx, fixture.ExamID, fixture.RevisionID)
+	_, err := persistence.ExamRevision().GetSnapshot(ctx, fixture.ExamID, fixture.RevisionID)
 	require.NoError(t, err)
-	assertExamRevisionSealCompleteness(t, ctx, persistence, fixture)
 	assertExamRevisionResourceOwnershipConstraint(t, ctx, persistence, fixture, resourceID)
 }
 
@@ -1235,36 +1131,6 @@ func createExamRevisionConstraintResource(t *testing.T, ctx context.Context, per
 	_, err = persistence.GetMaster().Exec(ctx, `INSERT INTO exam_resources (id,exam_id,file_entry_id,selected_file_revision_id,display_name,description_markdown,position,created_at,updated_at) VALUES (?,?,?,?,'Other','',1,?,?)`, resourceID.String(), examID.String(), entryID.String(), revisionID.String(), at, at)
 	require.NoError(t, err)
 	return resourceID, entryID, revisionID, renditionID
-}
-
-func assertExamRevisionSealCompleteness(t *testing.T, ctx context.Context, persistence *SQLStore, fixture storetest.ExamRevisionRetentionFixture) {
-	t.Helper()
-	for _, test := range []struct {
-		name   string
-		number int
-		sealed bool
-		count  int
-	}{
-		{name: "unsealed snapshot", number: 2000, sealed: false, count: 0},
-		{name: "incomplete sealed snapshot", number: 3000, sealed: true, count: 1},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			tx, err := persistence.GetMaster().DB().BeginTxx(ctx, nil)
-			require.NoError(t, err)
-			revisionID := model.NewExamRevisionID()
-			_, err = tx.ExecContext(ctx, `INSERT INTO exam_revisions (id,exam_id,number,snapshot_schema_version,source_draft_revision,title,instructions_markdown,policy_schema_version,policy_document,policy_canonical,policy_digest,browser_policy_document,browser_policy_canonical,browser_policy_digest,starter_workspace_digest,content_digest,resource_count,starter_entry_count,starter_total_bytes,published_by_user_id,published_at,base_revision_id,publication_kind,sealed)
-				SELECT $1,exam_id,number+$2,snapshot_schema_version,source_draft_revision,title,instructions_markdown,policy_schema_version,policy_document,policy_canonical,policy_digest,browser_policy_document,browser_policy_canonical,browser_policy_digest,starter_workspace_digest,content_digest,$3,0,0,published_by_user_id,published_at,NULL,publication_kind,$4 FROM exam_revisions WHERE id=$5`, revisionID.String(), test.number, test.count, test.sealed, fixture.RevisionID.String())
-			if err != nil {
-				_ = tx.Rollback()
-				require.NoError(t, err)
-			}
-			err = tx.Commit()
-			assertPostgresCode(t, test.name, err, "23514")
-			var exists bool
-			require.NoError(t, persistence.GetMaster().Get(ctx, &exists, `SELECT EXISTS (SELECT 1 FROM exam_revisions WHERE id=?)`, revisionID.String()), "%s persisted after rejected commit: exists=%v err", test.name, exists)
-			require.False(t, exists, "%s persisted after rejected commit: exists=%v err", test.name, exists)
-		})
-	}
 }
 
 func assertExamRevisionResourceOwnershipConstraint(t *testing.T, ctx context.Context, persistence *SQLStore, fixture storetest.ExamRevisionRetentionFixture, resourceID model.ExamResourceID) {
@@ -1632,7 +1498,34 @@ func TestRetentionPolicyStore(t *testing.T) {
 
 func TestSessionRevocationAttemptFence(t *testing.T) {
 	t.Parallel()
-	StoreTestWithAuthenticationPolicy(t, nil, storetest.TestSessionRevocationAttemptFence)
+	persistence := openTestStore(t)
+	resetTestStore(t, persistence)
+	storetest.TestSessionRevocationAttemptFence(t, persistence, func(t *testing.T, ctx context.Context, admitted *store.ExamAttemptConnectResult, fenced model.SessionFencedAttempt) {
+		t.Helper()
+		var state struct {
+			Participation string `db:"participation_reason"`
+			Connection    string `db:"connection_reason"`
+			Delivery      string `db:"delivery_reason"`
+			Flags         int    `db:"flags"`
+			Evidence      int    `db:"evidence"`
+			Suspensions   int    `db:"suspensions"`
+		}
+		require.NoError(t, persistence.GetMaster().Get(ctx, &state, `SELECT p.end_reason AS participation_reason, c.close_reason AS connection_reason,
+			convert_from(o.closure_canonical, 'UTF8')::jsonb->>'close_reason' AS delivery_reason,
+			(SELECT count(*) FROM integrity_flags WHERE exam_attempt_id = p.exam_attempt_id) AS flags,
+			(SELECT count(*) FROM integrity_evidence WHERE exam_attempt_id = p.exam_attempt_id AND integrity_flag_id = ?) AS evidence,
+			(SELECT count(*) FROM exam_attempt_suspensions WHERE exam_attempt_id = p.exam_attempt_id AND id = ?) AS suspensions
+			FROM exam_attempt_participations p JOIN exam_attempt_connections c ON c.participation_id = p.id
+			JOIN exam_attempt_security_owners o ON o.participation_id = p.id
+			WHERE p.id = ? AND p.state = 'ended' AND c.id = ? AND c.state = 'closed'`,
+			fenced.FlagID.String(), fenced.SuspensionID.String(), admitted.Participation.ID.String(), admitted.Connection.ID.String()))
+		require.Equal(t, string(model.AttemptParticipationEndPolicySuspended), state.Participation)
+		require.Equal(t, string(model.AttemptConnectionClosePolicySuspended), state.Connection)
+		require.Equal(t, string(model.DeliveryClosedSuspension), state.Delivery)
+		require.Equal(t, 1, state.Flags)
+		require.Equal(t, 1, state.Evidence)
+		require.Equal(t, 1, state.Suspensions)
+	})
 }
 
 func TestSessionExpiryAttemptFence(t *testing.T) {

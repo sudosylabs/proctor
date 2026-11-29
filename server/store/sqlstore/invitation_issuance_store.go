@@ -97,10 +97,12 @@ func validateTeacherAcademicUnitInvitationIssue(input *store.TeacherAcademicUnit
 		input.Occurrence == nil ||
 		input.Delivery == nil ||
 		input.DeliveryJob == nil ||
-		!model.IsValidInvitationLifetime(input.Lifetime) ||
 		!input.AuditEventID.IsValid() ||
 		input.AuditAt.IsZero() {
 		return store.NewErrInvalidInput("invitation", "issue", nil)
+	}
+	if !model.IsValidInvitationLifetime(input.Lifetime) {
+		return store.NewErrInvalidInput("invitation", "lifetime", nil)
 	}
 
 	if input.Invitation.Purpose != model.InvitationPurposeTeacherAcademicUnit ||
@@ -173,10 +175,12 @@ func validateScopedRoleInvitationIssue(input *store.ScopedRoleInvitationIssue) e
 		input.Occurrence == nil ||
 		input.Delivery == nil ||
 		input.DeliveryJob == nil ||
-		!model.IsValidInvitationLifetime(input.Lifetime) ||
 		!input.AuditEventID.IsValid() ||
 		input.AuditAt.IsZero() {
 		return store.NewErrInvalidInput("invitation", "issue", nil)
+	}
+	if !model.IsValidInvitationLifetime(input.Lifetime) {
+		return store.NewErrInvalidInput("invitation", "lifetime", nil)
 	}
 
 	expectedKey := model.MailTemplateAccessAcademicUnitRoleInvitation

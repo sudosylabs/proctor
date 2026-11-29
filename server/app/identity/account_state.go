@@ -220,7 +220,7 @@ func (s *Service) setUserEnabledFromCurrent(
 		return nil, stale, err
 	}
 	if disabled && result != nil && len(result.RevokedSessions) > 0 {
-		s.security.SessionsRevoked(ctx, userID, sessionIDs(result.RevokedSessions), result.RevokedTokenHashes)
+		s.security.SessionsRevoked(ctx, userID, sessionIDs(result.RevokedSessions), result.RevokedTokenHashes, result.FencedAttempts...)
 	}
 	s.publishUserChanged(ctx, userID)
 

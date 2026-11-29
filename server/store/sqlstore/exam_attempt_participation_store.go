@@ -221,13 +221,17 @@ func applyParticipationRenewal(
 		WHERE id = ?
 			AND exam_attempt_id = ?
 			AND state = 'active'
-			AND renewal_sequence = ?`,
+			AND renewal_sequence = ?
+			AND updated_at <= ?
+			AND lease_expires_at <= ?`,
 		participation.RenewalSequence,
 		participation.UpdatedAt,
 		participation.LeaseExpiresAt,
 		input.ParticipationID.String(),
 		input.AttemptID.String(),
 		row.RenewalSequence,
+		participation.UpdatedAt,
+		participation.LeaseExpiresAt,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("renew Attempt Participation: %w", err)
@@ -564,6 +568,44 @@ func prepareParticipationExpiry(
 	return change, nil
 }
 
+// endParticipation persists a validated end transition and closes its native
+// delivery in the caller's transaction. Lease expiry closes delivery at the
+// lease boundary even when the worker records the end later.
+func endParticipation(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	participation *model.AttemptParticipation,
+	deliveryReason model.DeliveryCloseReason,
+	deliveryAt time.Time,
+) error {
+	result, err := tx.Exec(ctx, `UPDATE exam_attempt_participations
+		SET state = 'ended', updated_at = GREATEST(updated_at, ?), ended_at = ?, end_reason = ?
+		WHERE id = ? AND exam_attempt_id = ? AND generation = ? AND state = 'active'`,
+		participation.UpdatedAt, participation.EndedAt.Time, participation.EndReason,
+		participation.ID.String(), participation.AttemptID.String(), participation.Generation)
+	if err != nil {
+		return fmt.Errorf("end Attempt Participation: %w", err)
+	}
+	if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
+		return store.NewErrConflict("attempt_participation", "attempt_participation_expired", rowsErr)
+	}
+	if closeErr := closeNativeDelivery(ctx, tx, participation.ID, deliveryReason, deliveryAt); closeErr != nil {
+		return closeErr
+	}
+	scope, err := readParticipationEventScope(ctx, tx, participation.AttemptID)
+	if err != nil {
+		return err
+	}
+	event, err := model.NewAttemptParticipationEndedEvent(model.NewDomainEventID(), participation.EndedAt.Time,
+		model.AttemptParticipationEventData{AttemptID: participation.AttemptID, ParticipationID: participation.ID,
+			Generation: participation.Generation, SittingID: scope.SittingID, ExamID: scope.ExamID, ExamRevisionID: scope.RevisionID},
+		participation.EndReason)
+	if err != nil {
+		return err
+	}
+	return insertDomainEvent(ctx, tx, event, model.NewJobID())
+}
+
 func persistParticipationExpiry(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -572,36 +614,11 @@ func persistParticipationExpiry(
 	change participationExpiryChange,
 ) error {
 	attempt, participation, flag, evidence, suspension := change.attempt, change.participation, change.flag, change.evidence, change.suspension
-	if _, err := tx.Exec(
-		ctx,
-		`UPDATE exam_attempts
-		SET state = ?, updated_at = ?, revision = ?
-		WHERE id = ?
-			AND revision = ?`,
-		attempt.State,
-		attempt.UpdatedAt,
-		attempt.Revision,
-		input.AttemptID.String(),
-		row.AttemptRevision,
-	); err != nil {
-		return fmt.Errorf("suspend Exam Attempt: %w", err)
+	if err := persistPolicySuspendedAttempt(ctx, tx, attempt, row.AttemptRevision); err != nil {
+		return err
 	}
 
-	if _, err := tx.Exec(
-		ctx,
-		`UPDATE exam_attempt_participations
-		SET state = ?, updated_at = ?, ended_at = ?, end_reason = ?
-		WHERE id = ?`,
-		participation.State,
-		participation.UpdatedAt,
-		participation.EndedAt.Time,
-		participation.EndReason,
-		input.ParticipationID.String(),
-	); err != nil {
-		return fmt.Errorf("end Attempt Participation: %w", err)
-	}
-
-	if err := closeNativeDelivery(ctx, tx, input.ParticipationID, model.DeliveryClosedParticipation, row.LeaseExpiresAt); err != nil {
+	if err := endParticipation(ctx, tx, participation, model.DeliveryClosedParticipation, row.LeaseExpiresAt); err != nil {
 		return err
 	}
 

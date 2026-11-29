@@ -7,11 +7,18 @@
 
 package model
 
+import "time"
+
 // ClassMembershipChanged carries one user's affected classes. A transfer
 // records the destination and source in one fact.
 type ClassMembershipChanged struct {
 	UserID   UserID    `json:"user_id"`
 	ClassIDs []ClassID `json:"class_ids"`
+}
+
+// NewClassMembershipChangedEvent builds a fact for a committed enrollment change.
+func NewClassMembershipChangedEvent(id DomainEventID, at time.Time, change ClassMembershipChanged) (*DomainEvent, error) {
+	return newDomainEvent(id, DomainEventTopicClassMembershipChanged, at, change)
 }
 
 func (c ClassMembershipChanged) valid() bool {

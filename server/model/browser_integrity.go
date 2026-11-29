@@ -18,6 +18,7 @@ const BrowserIntegrityEvidenceMaxBytes = BrowserActivityAppendMaximumBytes + 512
 // BrowserFlagEvidenceLimit bounds the details kept for one browser flag.
 const BrowserFlagEvidenceLimit = 100
 
+// ValidBrowserFlagEvidenceCount reports whether a flag may keep count details.
 func ValidBrowserFlagEvidenceCount(count int64) bool {
 	return count >= 0 && count <= BrowserFlagEvidenceLimit
 }

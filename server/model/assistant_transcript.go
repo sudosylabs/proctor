@@ -78,11 +78,11 @@ func (t AssistantTurn) Valid() bool {
 	}
 }
 
-// AssistantCall records each phase independently; a decision or completion
-// appends another record rather than rewriting the requested arguments.
 // AssistantCallMaximumDurationMilliseconds bounds the duration kept in the transcript.
 const AssistantCallMaximumDurationMilliseconds = int64(24 * time.Hour / time.Millisecond)
 
+// AssistantCall records each phase independently; a decision or completion
+// appends another record rather than rewriting the requested arguments.
 type AssistantCall struct {
 	ConversationID       AssistantConversationID `json:"conversation_id"`
 	TurnID               AssistantTurnID         `json:"turn_id"`

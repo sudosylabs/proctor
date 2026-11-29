@@ -20,6 +20,8 @@ const NativeConditionEvidenceMaxBytes = 256*1024 + 2048
 // NativeConditionMaximumTransitions bounds the transitions retained for one record.
 const NativeConditionMaximumTransitions = 128
 
+// ValidateNativeConditionTransitionCount rejects a record with more transitions
+// than evidence can index.
 func ValidateNativeConditionTransitionCount(count int) error {
 	if count < 0 || count > NativeConditionMaximumTransitions {
 		return ErrNativeDeliveryInvalid

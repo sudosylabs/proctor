@@ -821,13 +821,13 @@ func (s *SQLRetentionStore) ListRecords(ctx context.Context, options store.Reten
 				placeholders[i], args[i] = "?", row.SubmissionID
 			}
 
-			values, err := list[retentionRetirementRow](
+			values, readErr := list[retentionRetirementRow](
 				ctx, tx, "retention_retirement", "",
 				retentionRetirementQuery+` WHERE r.state <> 'canceled' AND r.submission_id IN (`+strings.Join(placeholders, ",")+`)`,
 				args...,
 			)
-			if err != nil {
-				return nil, err
+			if readErr != nil {
+				return nil, readErr
 			}
 
 			for _, row := range values {

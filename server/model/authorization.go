@@ -161,7 +161,11 @@ type Resource struct {
 // permission stored on a role may survive a downgrade, but it authorizes
 // nothing until the registry knows it.
 type ActionDefinition struct {
-	Action                    Action
+	Action    Action
+	Area      ActionArea
+	AuditKind AuditKind
+	// EventOnly records outcomes that cannot be authorized or granted.
+	EventOnly                 bool
 	ResourceType              ResourceType
 	CompatibleResourceTypes   []ResourceType
 	InheritInstitutionScope   bool
@@ -205,23 +209,31 @@ func (d ActionDefinition) SupportsRoleScope(scopeType RoleScopeType) bool {
 
 var actionDefinitions = map[Action]ActionDefinition{
 	ActionInstitutionManage: {
+		AuditKind:               AuditKindChange,
+		Area:                    ActionAreaStructure,
 		Action:                  ActionInstitutionManage,
 		ResourceType:            ResourceInstitution,
 		InheritInstitutionScope: true,
 	},
 	ActionRoleManage: {
+		AuditKind:                    AuditKindChange,
+		Area:                         ActionAreaAccess,
 		Action:                       ActionRoleManage,
 		ResourceType:                 ResourceInstitution,
 		InheritInstitutionScope:      true,
 		PersonalAccessTokenForbidden: true,
 	},
 	ActionRoleView: {
+		AuditKind:                    AuditKindRead,
+		Area:                         ActionAreaAccess,
 		Action:                       ActionRoleView,
 		ResourceType:                 ResourceInstitution,
 		InheritInstitutionScope:      true,
 		PersonalAccessTokenForbidden: true,
 	},
 	ActionRoleBindingView: {
+		AuditKind:                    AuditKindRead,
+		Area:                         ActionAreaAccess,
 		Action:                       ActionRoleBindingView,
 		ResourceType:                 ResourceInstitution,
 		CompatibleResourceTypes:      []ResourceType{ResourceAcademicUnit, ResourceClass},
@@ -231,6 +243,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:                true,
 	},
 	ActionRoleBindingManage: {
+		AuditKind:                    AuditKindChange,
+		Area:                         ActionAreaAccess,
 		Action:                       ActionRoleBindingManage,
 		ResourceType:                 ResourceInstitution,
 		CompatibleResourceTypes:      []ResourceType{ResourceAcademicUnit, ResourceClass},
@@ -240,11 +254,15 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:                true,
 	},
 	ActionAuditView: {
+		AuditKind:               AuditKindRead,
+		Area:                    ActionAreaRecords,
 		Action:                  ActionAuditView,
 		ResourceType:            ResourceInstitution,
 		InheritInstitutionScope: true,
 	},
 	ActionAcademicAuditView: {
+		AuditKind:                 AuditKindRead,
+		Area:                      ActionAreaRecords,
 		Action:                    ActionAcademicAuditView,
 		ResourceType:              ResourceAcademicUnit,
 		InheritInstitutionScope:   true,
@@ -252,6 +270,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionUserView: {
+		AuditKind:                 AuditKindRead,
+		Area:                      ActionAreaPeople,
 		Action:                    ActionUserView,
 		ResourceType:              ResourceUser,
 		InheritInstitutionScope:   true,
@@ -259,153 +279,198 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionUserManage: {
+		AuditKind:               AuditKindChange,
+		Area:                    ActionAreaPeople,
 		Action:                  ActionUserManage,
 		ResourceType:            ResourceUser,
 		InheritInstitutionScope: true,
 	},
 	ActionUserProfilePictureManage: {
+		AuditKind:               AuditKindChange,
+		Area:                    ActionAreaPeople,
 		Action:                  ActionUserProfilePictureManage,
 		ResourceType:            ResourceUser,
 		InheritInstitutionScope: true,
 	},
 	ActionSessionView: {
+		AuditKind:               AuditKindRead,
+		Area:                    ActionAreaPeople,
 		Action:                  ActionSessionView,
 		ResourceType:            ResourceUser,
 		InheritInstitutionScope: true,
 	},
 	ActionSessionManage: {
+		AuditKind:               AuditKindChange,
+		Area:                    ActionAreaPeople,
 		Action:                  ActionSessionManage,
 		ResourceType:            ResourceUser,
 		InheritInstitutionScope: true,
 	},
 	ActionDesktopRegistrationRevoke: {
+		AuditKind:                    AuditKindChange,
 		Action:                       ActionDesktopRegistrationRevoke,
 		ResourceType:                 ResourceUser,
 		RelationshipOnly:             true,
 		PersonalAccessTokenForbidden: true,
 	},
 	ActionJobView: {
+		AuditKind:               AuditKindRead,
+		Area:                    ActionAreaOperations,
 		Action:                  ActionJobView,
 		ResourceType:            ResourceInstitution,
 		InheritInstitutionScope: true,
 	},
 	ActionJobManage: {
+		AuditKind:               AuditKindChange,
+		Area:                    ActionAreaOperations,
 		Action:                  ActionJobManage,
 		ResourceType:            ResourceInstitution,
 		InheritInstitutionScope: true,
 	},
 	ActionMailView: {
+		AuditKind:               AuditKindRead,
+		Area:                    ActionAreaOperations,
 		Action:                  ActionMailView,
 		ResourceType:            ResourceInstitution,
 		InheritInstitutionScope: true,
 	},
 	ActionMailManage: {
+		AuditKind:               AuditKindChange,
+		Area:                    ActionAreaOperations,
 		Action:                  ActionMailManage,
 		ResourceType:            ResourceInstitution,
 		InheritInstitutionScope: true,
 	},
 	ActionMailRekey: {
+		AuditKind:                    AuditKindChange,
+		Area:                         ActionAreaOperations,
 		Action:                       ActionMailRekey,
 		ResourceType:                 ResourceInstitution,
 		InheritInstitutionScope:      true,
 		PersonalAccessTokenForbidden: true,
 	},
 	ActionMFARekey: {
+		AuditKind:                    AuditKindChange,
+		Area:                         ActionAreaOperations,
 		Action:                       ActionMFARekey,
 		ResourceType:                 ResourceInstitution,
 		InheritInstitutionScope:      true,
 		PersonalAccessTokenForbidden: true,
 	},
 	ActionExamCreate: {
+		AuditKind:                 AuditKindChange,
+		Area:                      ActionAreaExams,
 		Action:                    ActionExamCreate,
 		ResourceType:              ResourceAcademicUnit,
 		InheritInstitutionScope:   true,
 		InheritAcademicUnitScopes: true,
 	},
 	ActionExamCreateOverride: {
+		AuditKind:                 AuditKindChange,
 		Action:                    ActionExamCreateOverride,
 		ResourceType:              ResourceAcademicUnit,
 		InheritInstitutionScope:   true,
 		InheritAcademicUnitScopes: true,
 	},
 	ActionExamView: {
+		AuditKind:                 AuditKindRead,
+		Area:                      ActionAreaExams,
 		Action:                    ActionExamView,
 		ResourceType:              ResourceExam,
 		InheritInstitutionScope:   true,
 		InheritAcademicUnitScopes: true,
 	},
 	ActionExamViewOverride: {
+		AuditKind:                 AuditKindRead,
 		Action:                    ActionExamViewOverride,
 		ResourceType:              ResourceExam,
 		InheritInstitutionScope:   true,
 		InheritAcademicUnitScopes: true,
 	},
 	ActionExamManage: {
+		AuditKind:                 AuditKindChange,
+		Area:                      ActionAreaExams,
 		Action:                    ActionExamManage,
 		ResourceType:              ResourceExam,
 		InheritInstitutionScope:   true,
 		InheritAcademicUnitScopes: true,
 	},
 	ActionExamManageOverride: {
+		AuditKind:                 AuditKindChange,
 		Action:                    ActionExamManageOverride,
 		ResourceType:              ResourceExam,
 		InheritInstitutionScope:   true,
 		InheritAcademicUnitScopes: true,
 	},
 	ActionExamPublish: {
+		AuditKind:                 AuditKindChange,
+		Area:                      ActionAreaExams,
 		Action:                    ActionExamPublish,
 		ResourceType:              ResourceExam,
 		InheritInstitutionScope:   true,
 		InheritAcademicUnitScopes: true,
 	},
 	ActionExamPublishOverride: {
+		AuditKind:                 AuditKindChange,
 		Action:                    ActionExamPublishOverride,
 		ResourceType:              ResourceExam,
 		InheritInstitutionScope:   true,
 		InheritAcademicUnitScopes: true,
 	},
 	ActionExamSittingCreate: {
+		AuditKind:                 AuditKindChange,
+		Area:                      ActionAreaSittings,
 		Action:                    ActionExamSittingCreate,
 		ResourceType:              ResourceExam,
 		InheritInstitutionScope:   true,
 		InheritAcademicUnitScopes: true,
 	},
 	ActionExamSittingCreateOverride: {
+		AuditKind:                 AuditKindChange,
 		Action:                    ActionExamSittingCreateOverride,
 		ResourceType:              ResourceExam,
 		InheritInstitutionScope:   true,
 		InheritAcademicUnitScopes: true,
 	},
 	ActionExamSittingView: {
+		AuditKind:                 AuditKindRead,
+		Area:                      ActionAreaSittings,
 		Action:                    ActionExamSittingView,
 		ResourceType:              ResourceExamSitting,
 		InheritInstitutionScope:   true,
 		InheritAcademicUnitScopes: true,
 	},
 	ActionExamSittingViewOverride: {
+		AuditKind:                 AuditKindRead,
 		Action:                    ActionExamSittingViewOverride,
 		ResourceType:              ResourceExamSitting,
 		InheritInstitutionScope:   true,
 		InheritAcademicUnitScopes: true,
 	},
 	ActionExamSittingManage: {
+		AuditKind:                 AuditKindChange,
+		Area:                      ActionAreaSittings,
 		Action:                    ActionExamSittingManage,
 		ResourceType:              ResourceExamSitting,
 		InheritInstitutionScope:   true,
 		InheritAcademicUnitScopes: true,
 	},
 	ActionExamSittingManageOverride: {
+		AuditKind:                 AuditKindChange,
 		Action:                    ActionExamSittingManageOverride,
 		ResourceType:              ResourceExamSitting,
 		InheritInstitutionScope:   true,
 		InheritAcademicUnitScopes: true,
 	},
 	ActionExamSittingParticipate: {
+		AuditKind:        AuditKindChange,
 		Action:           ActionExamSittingParticipate,
 		ResourceType:     ResourceExamSitting,
 		RelationshipOnly: true,
 	},
 	ActionExamAttemptBrowserActivityView: {
+		AuditKind:                 AuditKindRead,
+		Area:                      ActionAreaSittings,
 		Action:                    ActionExamAttemptBrowserActivityView,
 		ResourceType:              ResourceExamSitting,
 		InheritInstitutionScope:   true,
@@ -413,6 +478,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 	},
 
 	ActionSubmissionView: {
+		AuditKind:                 AuditKindRead,
+		Area:                      ActionAreaSubmissions,
 		Action:                    ActionSubmissionView,
 		ResourceType:              ResourceSubmission,
 		CompatibleResourceTypes:   []ResourceType{ResourceExamSitting},
@@ -420,6 +487,7 @@ var actionDefinitions = map[Action]ActionDefinition{
 		InheritAcademicUnitScopes: true,
 	},
 	ActionSubmissionViewOverride: {
+		AuditKind:                 AuditKindRead,
 		Action:                    ActionSubmissionViewOverride,
 		ResourceType:              ResourceSubmission,
 		CompatibleResourceTypes:   []ResourceType{ResourceExamSitting},
@@ -427,6 +495,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		InheritAcademicUnitScopes: true,
 	},
 	ActionSubmissionReview: {
+		AuditKind:                 AuditKindChange,
+		Area:                      ActionAreaSubmissions,
 		Action:                    ActionSubmissionReview,
 		ResourceType:              ResourceSubmission,
 		CompatibleResourceTypes:   []ResourceType{ResourceExamSitting},
@@ -434,6 +504,7 @@ var actionDefinitions = map[Action]ActionDefinition{
 		InheritAcademicUnitScopes: true,
 	},
 	ActionSubmissionReviewOverride: {
+		AuditKind:                 AuditKindChange,
 		Action:                    ActionSubmissionReviewOverride,
 		ResourceType:              ResourceSubmission,
 		CompatibleResourceTypes:   []ResourceType{ResourceExamSitting},
@@ -441,6 +512,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		InheritAcademicUnitScopes: true,
 	},
 	ActionSubmissionRelease: {
+		AuditKind:                 AuditKindChange,
+		Area:                      ActionAreaSubmissions,
 		Action:                    ActionSubmissionRelease,
 		ResourceType:              ResourceSubmission,
 		CompatibleResourceTypes:   []ResourceType{ResourceExamSitting},
@@ -448,6 +521,7 @@ var actionDefinitions = map[Action]ActionDefinition{
 		InheritAcademicUnitScopes: true,
 	},
 	ActionSubmissionReleaseOverride: {
+		AuditKind:                 AuditKindChange,
 		Action:                    ActionSubmissionReleaseOverride,
 		ResourceType:              ResourceSubmission,
 		CompatibleResourceTypes:   []ResourceType{ResourceExamSitting},
@@ -455,6 +529,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		InheritAcademicUnitScopes: true,
 	},
 	ActionExamRecordsComplete: {
+		AuditKind:                    AuditKindChange,
+		Area:                         ActionAreaRecords,
 		Action:                       ActionExamRecordsComplete,
 		ResourceType:                 ResourceExam,
 		CompatibleResourceTypes:      []ResourceType{ResourceExamSitting, ResourceSubmission},
@@ -463,6 +539,7 @@ var actionDefinitions = map[Action]ActionDefinition{
 		PersonalAccessTokenForbidden: true,
 	},
 	ActionExamRecordsCompleteOverride: {
+		AuditKind:                    AuditKindChange,
 		Action:                       ActionExamRecordsCompleteOverride,
 		ResourceType:                 ResourceExam,
 		CompatibleResourceTypes:      []ResourceType{ResourceExamSitting, ResourceSubmission},
@@ -471,6 +548,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		PersonalAccessTokenForbidden: true,
 	},
 	ActionExamRecordsExport: {
+		AuditKind:                    AuditKindRead,
+		Area:                         ActionAreaRecords,
 		Action:                       ActionExamRecordsExport,
 		ResourceType:                 ResourceExam,
 		CompatibleResourceTypes:      []ResourceType{ResourceExamSitting, ResourceSubmission},
@@ -479,6 +558,7 @@ var actionDefinitions = map[Action]ActionDefinition{
 		PersonalAccessTokenForbidden: true,
 	},
 	ActionExamRecordsExportOverride: {
+		AuditKind:                    AuditKindRead,
 		Action:                       ActionExamRecordsExportOverride,
 		ResourceType:                 ResourceExam,
 		CompatibleResourceTypes:      []ResourceType{ResourceExamSitting, ResourceSubmission},
@@ -487,6 +567,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		PersonalAccessTokenForbidden: true,
 	},
 	ActionExamRecordsHold: {
+		AuditKind:                    AuditKindChange,
+		Area:                         ActionAreaRecords,
 		Action:                       ActionExamRecordsHold,
 		ResourceType:                 ResourceExam,
 		CompatibleResourceTypes:      []ResourceType{ResourceExamSitting, ResourceSubmission},
@@ -495,6 +577,7 @@ var actionDefinitions = map[Action]ActionDefinition{
 		PersonalAccessTokenForbidden: true,
 	},
 	ActionExamRecordsHoldOverride: {
+		AuditKind:                    AuditKindChange,
 		Action:                       ActionExamRecordsHoldOverride,
 		ResourceType:                 ResourceExam,
 		CompatibleResourceTypes:      []ResourceType{ResourceExamSitting, ResourceSubmission},
@@ -503,6 +586,7 @@ var actionDefinitions = map[Action]ActionDefinition{
 		PersonalAccessTokenForbidden: true,
 	},
 	ActionRetentionHoldRelease: {
+		AuditKind:                    AuditKindChange,
 		Action:                       ActionRetentionHoldRelease,
 		ResourceType:                 ResourceExam,
 		CompatibleResourceTypes:      []ResourceType{ResourceExamSitting, ResourceSubmission},
@@ -512,6 +596,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		SystemAdministratorOnly:      true,
 	},
 	ActionAcademicUnitView: {
+		AuditKind:                 AuditKindRead,
+		Area:                      ActionAreaStructure,
 		Action:                    ActionAcademicUnitView,
 		ResourceType:              ResourceAcademicUnit,
 		CompatibleResourceTypes:   []ResourceType{ResourceInstitution},
@@ -520,6 +606,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionAcademicUnitManage: {
+		AuditKind:                 AuditKindChange,
+		Area:                      ActionAreaStructure,
 		Action:                    ActionAcademicUnitManage,
 		ResourceType:              ResourceAcademicUnit,
 		CompatibleResourceTypes:   []ResourceType{ResourceInstitution},
@@ -528,6 +616,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionAcademicUnitMembersView: {
+		AuditKind:                 AuditKindRead,
+		Area:                      ActionAreaStructure,
 		Action:                    ActionAcademicUnitMembersView,
 		ResourceType:              ResourceAcademicUnit,
 		InheritInstitutionScope:   true,
@@ -535,6 +625,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionAcademicUnitMembersManage: {
+		AuditKind:                 AuditKindChange,
+		Area:                      ActionAreaStructure,
 		Action:                    ActionAcademicUnitMembersManage,
 		ResourceType:              ResourceAcademicUnit,
 		InheritInstitutionScope:   true,
@@ -542,6 +634,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionAcademicPeriodView: {
+		AuditKind:                 AuditKindRead,
+		Area:                      ActionAreaStructure,
 		Action:                    ActionAcademicPeriodView,
 		ResourceType:              ResourceAcademicPeriod,
 		InheritInstitutionScope:   true,
@@ -549,6 +643,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionAcademicPeriodManage: {
+		AuditKind:                 AuditKindChange,
+		Area:                      ActionAreaStructure,
 		Action:                    ActionAcademicPeriodManage,
 		ResourceType:              ResourceAcademicPeriod,
 		InheritInstitutionScope:   true,
@@ -556,6 +652,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionProgrammeView: {
+		AuditKind:                 AuditKindRead,
+		Area:                      ActionAreaStructure,
 		Action:                    ActionProgrammeView,
 		ResourceType:              ResourceProgramme,
 		CompatibleResourceTypes:   []ResourceType{ResourceAcademicUnit},
@@ -564,6 +662,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionProgrammeManage: {
+		AuditKind:                 AuditKindChange,
+		Area:                      ActionAreaStructure,
 		Action:                    ActionProgrammeManage,
 		ResourceType:              ResourceProgramme,
 		CompatibleResourceTypes:   []ResourceType{ResourceAcademicUnit},
@@ -572,6 +672,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionProgrammeLevelView: {
+		AuditKind:                 AuditKindRead,
+		Area:                      ActionAreaStructure,
 		Action:                    ActionProgrammeLevelView,
 		ResourceType:              ResourceProgrammeLevel,
 		CompatibleResourceTypes:   []ResourceType{ResourceProgramme},
@@ -580,6 +682,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionProgrammeLevelManage: {
+		AuditKind:                 AuditKindChange,
+		Area:                      ActionAreaStructure,
 		Action:                    ActionProgrammeLevelManage,
 		ResourceType:              ResourceProgrammeLevel,
 		CompatibleResourceTypes:   []ResourceType{ResourceProgramme},
@@ -588,6 +692,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionClassView: {
+		AuditKind:                 AuditKindRead,
+		Area:                      ActionAreaStructure,
 		Action:                    ActionClassView,
 		ResourceType:              ResourceClass,
 		CompatibleResourceTypes:   []ResourceType{ResourceProgrammeLevel, ResourceAcademicUnit},
@@ -596,6 +702,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionClassManage: {
+		AuditKind:                 AuditKindChange,
+		Area:                      ActionAreaStructure,
 		Action:                    ActionClassManage,
 		ResourceType:              ResourceClass,
 		CompatibleResourceTypes:   []ResourceType{ResourceProgrammeLevel},
@@ -604,6 +712,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionClassMembersView: {
+		AuditKind:                 AuditKindRead,
+		Area:                      ActionAreaStructure,
 		Action:                    ActionClassMembersView,
 		ResourceType:              ResourceClass,
 		InheritInstitutionScope:   true,
@@ -611,6 +721,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionClassMembersManage: {
+		AuditKind:                 AuditKindChange,
+		Area:                      ActionAreaStructure,
 		Action:                    ActionClassMembersManage,
 		ResourceType:              ResourceClass,
 		InheritInstitutionScope:   true,
@@ -618,6 +730,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionAcademicProgressionManage: {
+		AuditKind:                 AuditKindChange,
+		Area:                      ActionAreaStructure,
 		Action:                    ActionAcademicProgressionManage,
 		ResourceType:              ResourceClass,
 		InheritInstitutionScope:   true,
@@ -625,24 +739,31 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionAccessPolicyView: {
+		AuditKind:                    AuditKindRead,
+		Area:                         ActionAreaAccess,
 		Action:                       ActionAccessPolicyView,
 		ResourceType:                 ResourceInstitution,
 		InheritInstitutionScope:      true,
 		PersonalAccessTokenForbidden: true,
 	},
 	ActionAccessPolicyManage: {
+		AuditKind:                    AuditKindChange,
+		Area:                         ActionAreaAccess,
 		Action:                       ActionAccessPolicyManage,
 		ResourceType:                 ResourceInstitution,
 		InheritInstitutionScope:      true,
 		PersonalAccessTokenForbidden: true,
 	},
 	ActionRetentionPolicyView: {
+		AuditKind:                    AuditKindRead,
+		Area:                         ActionAreaRecords,
 		Action:                       ActionRetentionPolicyView,
 		ResourceType:                 ResourceInstitution,
 		InheritInstitutionScope:      true,
 		PersonalAccessTokenForbidden: true,
 	},
 	ActionRetentionPolicyManage: {
+		AuditKind:                    AuditKindChange,
 		Action:                       ActionRetentionPolicyManage,
 		ResourceType:                 ResourceInstitution,
 		InheritInstitutionScope:      true,
@@ -650,6 +771,7 @@ var actionDefinitions = map[Action]ActionDefinition{
 		SystemAdministratorOnly:      true,
 	},
 	ActionRetentionCleanupManage: {
+		AuditKind:                    AuditKindChange,
 		Action:                       ActionRetentionCleanupManage,
 		ResourceType:                 ResourceInstitution,
 		InheritInstitutionScope:      true,
@@ -657,6 +779,7 @@ var actionDefinitions = map[Action]ActionDefinition{
 		SystemAdministratorOnly:      true,
 	},
 	ActionUserMFAReset: {
+		AuditKind:                    AuditKindChange,
 		Action:                       ActionUserMFAReset,
 		ResourceType:                 ResourceUser,
 		InheritInstitutionScope:      true,
@@ -664,6 +787,7 @@ var actionDefinitions = map[Action]ActionDefinition{
 		SystemAdministratorOnly:      true,
 	},
 	ActionDesktopCompatibilityPolicyManage: {
+		AuditKind:                    AuditKindChange,
 		Action:                       ActionDesktopCompatibilityPolicyManage,
 		ResourceType:                 ResourceInstitution,
 		InheritInstitutionScope:      true,
@@ -671,6 +795,7 @@ var actionDefinitions = map[Action]ActionDefinition{
 		SystemAdministratorOnly:      true,
 	},
 	ActionPluginManage: {
+		AuditKind:                    AuditKindChange,
 		Action:                       ActionPluginManage,
 		ResourceType:                 ResourceInstitution,
 		InheritInstitutionScope:      true,
@@ -678,6 +803,7 @@ var actionDefinitions = map[Action]ActionDefinition{
 		SystemAdministratorOnly:      true,
 	},
 	ActionEnvironmentProfileManage: {
+		AuditKind:                    AuditKindChange,
 		Action:                       ActionEnvironmentProfileManage,
 		ResourceType:                 ResourceInstitution,
 		InheritInstitutionScope:      true,
@@ -685,6 +811,7 @@ var actionDefinitions = map[Action]ActionDefinition{
 		SystemAdministratorOnly:      true,
 	},
 	ActionAssistantProfileManage: {
+		AuditKind:                    AuditKindChange,
 		Action:                       ActionAssistantProfileManage,
 		ResourceType:                 ResourceInstitution,
 		InheritInstitutionScope:      true,
@@ -692,6 +819,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		SystemAdministratorOnly:      true,
 	},
 	ActionInvitationView: {
+		AuditKind:                 AuditKindRead,
+		Area:                      ActionAreaPeople,
 		Action:                    ActionInvitationView,
 		ResourceType:              ResourceInstitution,
 		CompatibleResourceTypes:   []ResourceType{ResourceAcademicUnit, ResourceClass},
@@ -700,6 +829,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionInvitationCreate: {
+		AuditKind:                 AuditKindChange,
+		Area:                      ActionAreaPeople,
 		Action:                    ActionInvitationCreate,
 		ResourceType:              ResourceInstitution,
 		CompatibleResourceTypes:   []ResourceType{ResourceAcademicUnit, ResourceClass},
@@ -708,6 +839,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionInvitationManage: {
+		AuditKind:                 AuditKindChange,
+		Area:                      ActionAreaPeople,
 		Action:                    ActionInvitationManage,
 		ResourceType:              ResourceInstitution,
 		CompatibleResourceTypes:   []ResourceType{ResourceAcademicUnit, ResourceClass},
@@ -716,6 +849,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionOnboardingBatchView: {
+		AuditKind:                 AuditKindRead,
+		Area:                      ActionAreaPeople,
 		Action:                    ActionOnboardingBatchView,
 		ResourceType:              ResourceInstitution,
 		CompatibleResourceTypes:   []ResourceType{ResourceAcademicUnit, ResourceClass},
@@ -724,6 +859,8 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionOnboardingBatchManage: {
+		AuditKind:                 AuditKindChange,
+		Area:                      ActionAreaPeople,
 		Action:                    ActionOnboardingBatchManage,
 		ResourceType:              ResourceInstitution,
 		CompatibleResourceTypes:   []ResourceType{ResourceAcademicUnit, ResourceClass},
@@ -732,15 +869,49 @@ var actionDefinitions = map[Action]ActionDefinition{
 		AcademicAudit:             true,
 	},
 	ActionExternalIdentityManage: {
+		AuditKind:                    AuditKindChange,
+		Area:                         ActionAreaPeople,
 		Action:                       ActionExternalIdentityManage,
 		ResourceType:                 ResourceUser,
 		InheritInstitutionScope:      true,
 		PersonalAccessTokenForbidden: true,
 	},
+	ActionAuthenticationLogin:                     {Action: ActionAuthenticationLogin, AuditKind: AuditKindChange, EventOnly: true},
+	ActionAuthenticationExternalLogin:             {Action: ActionAuthenticationExternalLogin, AuditKind: AuditKindChange, EventOnly: true},
+	ActionAuthenticationExternalProvision:         {Action: ActionAuthenticationExternalProvision, AuditKind: AuditKindChange, EventOnly: true},
+	ActionAuthenticationPublicRegistration:        {Action: ActionAuthenticationPublicRegistration, AuditKind: AuditKindChange, EventOnly: true},
+	ActionAuthenticationReauthenticate:            {Action: ActionAuthenticationReauthenticate, AuditKind: AuditKindChange, EventOnly: true},
+	ActionAuthenticationDesktopAuthorization:      {Action: ActionAuthenticationDesktopAuthorization, AuditKind: AuditKindChange, EventOnly: true},
+	ActionAuthenticationDesktopSessionIssue:       {Action: ActionAuthenticationDesktopSessionIssue, AuditKind: AuditKindChange, EventOnly: true},
+	ActionAuthenticationEmailVerificationRequest:  {Action: ActionAuthenticationEmailVerificationRequest, AuditKind: AuditKindChange, EventOnly: true},
+	ActionAuthenticationEmailVerificationComplete: {Action: ActionAuthenticationEmailVerificationComplete, AuditKind: AuditKindChange, EventOnly: true},
+	ActionAuthenticationPasswordResetRequest:      {Action: ActionAuthenticationPasswordResetRequest, AuditKind: AuditKindChange, EventOnly: true},
+	ActionAuthenticationPasswordResetComplete:     {Action: ActionAuthenticationPasswordResetComplete, AuditKind: AuditKindChange, EventOnly: true},
+	ActionAuthenticationEmailChangeUndo:           {Action: ActionAuthenticationEmailChangeUndo, AuditKind: AuditKindChange, EventOnly: true},
+	ActionAuthenticationAdministratorRecovery:     {Action: ActionAuthenticationAdministratorRecovery, AuditKind: AuditKindChange, EventOnly: true},
+	ActionAuthenticationAdministratorMFAReset:     {Action: ActionAuthenticationAdministratorMFAReset, AuditKind: AuditKindChange, EventOnly: true},
+	ActionInstallationBootstrap:                   {Action: ActionInstallationBootstrap, AuditKind: AuditKindChange, EventOnly: true},
+	ActionRoleSystemAdminReconcile:                {Action: ActionRoleSystemAdminReconcile, AuditKind: AuditKindChange, EventOnly: true},
+	ActionInvitationAccept:                        {Action: ActionInvitationAccept, AuditKind: AuditKindChange, EventOnly: true},
+	ActionUserSearch:                              {Action: ActionUserSearch, AuditKind: AuditKindRead, EventOnly: true, AcademicAudit: true},
+	ActionUserSettingsReplace:                     {Action: ActionUserSettingsReplace, AuditKind: AuditKindChange, EventOnly: true},
+	ActionDesktopRegistrationRename:               {Action: ActionDesktopRegistrationRename, AuditKind: AuditKindChange, EventOnly: true},
+	ActionPersonalAccessTokenCreate:               {Action: ActionPersonalAccessTokenCreate, AuditKind: AuditKindChange, EventOnly: true},
+	ActionPersonalAccessTokenEnable:               {Action: ActionPersonalAccessTokenEnable, AuditKind: AuditKindChange, EventOnly: true},
+	ActionPersonalAccessTokenDisable:              {Action: ActionPersonalAccessTokenDisable, AuditKind: AuditKindChange, EventOnly: true},
+	ActionPersonalAccessTokenRevoke:               {Action: ActionPersonalAccessTokenRevoke, AuditKind: AuditKindChange, EventOnly: true},
+	ActionMFASetup:                                {Action: ActionMFASetup, AuditKind: AuditKindChange, EventOnly: true},
+	ActionMFAActivate:                             {Action: ActionMFAActivate, AuditKind: AuditKindChange, EventOnly: true},
+	ActionMFAChallenge:                            {Action: ActionMFAChallenge, AuditKind: AuditKindChange, EventOnly: true},
+	ActionMFARecoveryCodesRegenerate:              {Action: ActionMFARecoveryCodesRegenerate, AuditKind: AuditKindChange, EventOnly: true},
+	ActionMFADisable:                              {Action: ActionMFADisable, AuditKind: AuditKindChange, EventOnly: true},
 }
 
 func DefinitionForAction(action Action) (ActionDefinition, bool) {
 	definition, ok := actionDefinitions[action]
+	if definition.EventOnly {
+		return ActionDefinition{}, false
+	}
 	return definition, ok
 }
 
@@ -750,7 +921,7 @@ func DefinitionForAction(action Action) (ActionDefinition, bool) {
 func AllActions() []string {
 	actions := make([]string, 0, len(actionDefinitions))
 	for action, definition := range actionDefinitions {
-		if definition.RelationshipOnly {
+		if definition.RelationshipOnly || definition.EventOnly {
 			continue
 		}
 		actions = append(actions, string(action))
@@ -762,26 +933,26 @@ func AllActions() []string {
 // IsSystemAdministratorAction reports whether action belongs to the protected
 // built-in role, which excludes relationship-only capabilities.
 func IsSystemAdministratorAction(action string) bool {
-	definition, ok := actionDefinitions[Action(action)]
+	definition, ok := DefinitionForAction(Action(action))
 	return ok && !definition.RelationshipOnly
 }
 
 func IsKnownAction(action string) bool {
-	_, ok := actionDefinitions[Action(action)]
+	_, ok := DefinitionForAction(Action(action))
 	return ok
 }
 
 // IsGrantableAction reports whether action may appear in a role or token
 // scope. Relationship-only capabilities are known but never transferable.
 func IsGrantableAction(action string) bool {
-	definition, ok := actionDefinitions[Action(action)]
+	definition, ok := DefinitionForAction(Action(action))
 	return ok && !definition.RelationshipOnly && !definition.SystemAdministratorOnly
 }
 
 // IsPersonalAccessTokenAction reports whether a role-grantable action may also
 // appear in a personal access token's ceiling.
 func IsPersonalAccessTokenAction(action string) bool {
-	definition, ok := actionDefinitions[Action(action)]
+	definition, ok := DefinitionForAction(Action(action))
 	return ok &&
 		!definition.RelationshipOnly &&
 		!definition.SystemAdministratorOnly &&

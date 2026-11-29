@@ -44,51 +44,10 @@ const (
 	ActionMFADisable                              Action = "mfa.disable"
 )
 
-// eventAuditActionDefinition holds the audit-listing traits of one event-only
-// action; AcademicAudit means the same as on ActionDefinition.
-type eventAuditActionDefinition struct {
-	AcademicAudit bool
-}
-
-var eventAuditActions = map[Action]eventAuditActionDefinition{
-	ActionAuthenticationLogin:                     {},
-	ActionAuthenticationExternalLogin:             {},
-	ActionAuthenticationExternalProvision:         {},
-	ActionAuthenticationPublicRegistration:        {},
-	ActionAuthenticationReauthenticate:            {},
-	ActionAuthenticationDesktopAuthorization:      {},
-	ActionAuthenticationDesktopSessionIssue:       {},
-	ActionAuthenticationEmailVerificationRequest:  {},
-	ActionAuthenticationEmailVerificationComplete: {},
-	ActionAuthenticationPasswordResetRequest:      {},
-	ActionAuthenticationPasswordResetComplete:     {},
-	ActionAuthenticationEmailChangeUndo:           {},
-	ActionAuthenticationAdministratorRecovery:     {},
-	ActionAuthenticationAdministratorMFAReset:     {},
-	ActionInstallationBootstrap:                   {},
-	ActionRoleSystemAdminReconcile:                {},
-	ActionInvitationAccept:                        {},
-	ActionUserSearch:                              {AcademicAudit: true},
-	ActionUserSettingsReplace:                     {},
-	ActionDesktopRegistrationRename:               {},
-	ActionPersonalAccessTokenCreate:               {},
-	ActionPersonalAccessTokenEnable:               {},
-	ActionPersonalAccessTokenDisable:              {},
-	ActionPersonalAccessTokenRevoke:               {},
-	ActionMFASetup:                                {},
-	ActionMFAActivate:                             {},
-	ActionMFAChallenge:                            {},
-	ActionMFARecoveryCodesRegenerate:              {},
-	ActionMFADisable:                              {},
-}
-
 // AuditActions returns every declared audit action in stable order.
 func AuditActions() []string {
-	actions := make([]string, 0, len(actionDefinitions)+len(eventAuditActions))
+	actions := make([]string, 0, len(actionDefinitions))
 	for action := range actionDefinitions {
-		actions = append(actions, string(action))
-	}
-	for action := range eventAuditActions {
 		actions = append(actions, string(action))
 	}
 	sort.Strings(actions)
@@ -100,11 +59,6 @@ func AuditActions() []string {
 func AcademicAuditActions() []string {
 	actions := make([]string, 0, 32)
 	for action, definition := range actionDefinitions {
-		if definition.AcademicAudit {
-			actions = append(actions, string(action))
-		}
-	}
-	for action, definition := range eventAuditActions {
 		if definition.AcademicAudit {
 			actions = append(actions, string(action))
 		}

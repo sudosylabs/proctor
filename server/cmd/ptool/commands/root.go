@@ -35,6 +35,7 @@ func NewRootCommand() *cobra.Command {
 		SilenceErrors: true,
 	}
 	root.AddCommand(newErrorsCommand())
+	root.AddCommand(newActionsCommand())
 	root.AddCommand(newI18nCommand())
 	root.AddCommand(newOpenAPICommand())
 	root.AddCommand(newAsyncAPICommand())

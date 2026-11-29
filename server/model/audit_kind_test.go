@@ -20,14 +20,6 @@ import (
 func TestEveryAuditActionHasOneKind(t *testing.T) {
 	t.Parallel()
 
-	classified := make([]string, 0, len(auditActionKinds))
-	for action, kind := range auditActionKinds {
-		require.True(t, kind.IsValid(), action)
-		classified = append(classified, string(action))
-	}
-	sort.Strings(classified)
-	require.Equal(t, AuditActions(), classified)
-
 	for _, action := range AuditActions() {
 		kind, known := AuditActionKind(action)
 		require.True(t, known, action)

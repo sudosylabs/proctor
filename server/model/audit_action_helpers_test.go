@@ -10,9 +10,6 @@ package model
 // IsAuditAction reports whether action is a declared audit action: a
 // permission Action or an event-only audit action.
 func IsAuditAction(action string) bool {
-	if _, ok := actionDefinitions[Action(action)]; ok {
-		return true
-	}
-	_, ok := eventAuditActions[Action(action)]
+	_, ok := actionDefinitions[Action(action)]
 	return ok
 }

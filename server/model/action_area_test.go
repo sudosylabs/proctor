@@ -25,7 +25,9 @@ func TestEveryGrantableActionHasAnArea(t *testing.T) {
 			require.True(t, IsGrantableAction(string(base)), "%s overrides %s, which is not grantable", action, base)
 		}
 	}
-	for action := range actionAreas {
-		require.True(t, IsGrantableAction(string(action)), "%s has an area but cannot be granted", action)
+	for action, definition := range actionDefinitions {
+		if definition.Area != "" {
+			require.True(t, IsGrantableAction(string(action)), "%s has an area but cannot be granted", action)
+		}
 	}
 }

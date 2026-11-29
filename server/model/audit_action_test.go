@@ -64,7 +64,10 @@ func TestEveryDeclaredActionIsCatalogued(t *testing.T) {
 }
 
 func TestEventOnlyAuditActionsAreNeverPermissions(t *testing.T) {
-	for action := range eventAuditActions {
+	for action, definition := range actionDefinitions {
+		if !definition.EventOnly {
+			continue
+		}
 		assert.False(t, IsKnownAction(string(action)), "event-only audit action %q is also a known action", action)
 		assert.False(t, IsGrantableAction(string(action)), "event-only audit action %q is also grantable", action)
 	}

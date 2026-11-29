@@ -528,6 +528,16 @@ func (s SQLMFAStore) Disable(
 			return nil, err
 		}
 
+		// Disable downgrades every live Session. Lock the whole set in ID
+		// order before currentMFASession singles out the caller's Session.
+		if input.Principal.UserID == input.UserID {
+			if _, err := tx.Exec(ctx, `SELECT id FROM sessions
+				WHERE user_id = ? AND archived_at IS NULL AND revoked_at IS NULL
+				ORDER BY id FOR UPDATE`, input.UserID.String()); err != nil {
+				return nil, fmt.Errorf("lock Sessions for MFA disable: %w", err)
+			}
+		}
+
 		current, databaseNow, err := currentMFASession(ctx, tx, input.Principal, false, input.RecentAuthenticationTTL, true)
 		if err != nil {
 			return nil, err

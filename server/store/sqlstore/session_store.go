@@ -976,7 +976,8 @@ func revokeOneUserSessionAt(
 		`
 		SELECT id
 		  FROM sessions
-		 WHERE id = ? AND user_id = ? AND archived_at IS NULL AND revoked_at IS NULL`,
+		 WHERE id = ? AND user_id = ? AND archived_at IS NULL AND revoked_at IS NULL
+		 FOR UPDATE`,
 		id,
 		userID,
 	); err != nil {
@@ -1044,6 +1045,31 @@ func revokeUserSessionsExceptAt(
 ) ([]sessionRow, []string, []model.SessionFencedAttempt, error) {
 	at = model.TimeUTC(at)
 	kept := keep.String()
+	rows := []sessionRow{}
+	if err := executor.Select(
+		ctx,
+		&rows,
+		`
+		SELECT id, created_at, updated_at, archived_at, user_id, authentication_generation,
+			mfa_recovery_required, mfa_enrollment_required, client_type, desktop_registration_id,
+			dpop_key_thumbprint, desktop_release, desktop_build_id, desktop_platform, desktop_architecture,
+			desktop_realtime_protocol, device_id, device_name, authentication_method,
+			authentication_provider_id, external_identity_id, authentication_strength, authenticated_at,
+			reauthenticated_at, mfa_completed_at, last_activity_at, idle_expires_at, expires_at, revoked_at,
+			revocation_reason
+		FROM sessions
+		WHERE user_id = ?
+			AND archived_at IS NULL
+			AND revoked_at IS NULL
+			AND (? = '' OR id <> ?)
+		ORDER BY id FOR UPDATE`,
+		userID,
+		kept,
+		kept,
+	); err != nil {
+		return nil, nil, nil, fmt.Errorf("select user sessions: %w", err)
+	}
+
 	hashes := []string{}
 	if err := executor.Select(
 		ctx,
@@ -1064,31 +1090,6 @@ func revokeUserSessionsExceptAt(
 		kept,
 	); err != nil {
 		return nil, nil, nil, fmt.Errorf("select user session credentials: %w", err)
-	}
-
-	rows := []sessionRow{}
-	if err := executor.Select(
-		ctx,
-		&rows,
-		`
-		SELECT id, created_at, updated_at, archived_at, user_id, authentication_generation,
-			mfa_recovery_required, mfa_enrollment_required, client_type, desktop_registration_id,
-			dpop_key_thumbprint, desktop_release, desktop_build_id, desktop_platform, desktop_architecture,
-			desktop_realtime_protocol, device_id, device_name, authentication_method,
-			authentication_provider_id, external_identity_id, authentication_strength, authenticated_at,
-			reauthenticated_at, mfa_completed_at, last_activity_at, idle_expires_at, expires_at, revoked_at,
-			revocation_reason
-		FROM sessions
-		WHERE user_id = ?
-			AND archived_at IS NULL
-			AND revoked_at IS NULL
-			AND (? = '' OR id <> ?)
-		FOR UPDATE`,
-		userID,
-		kept,
-		kept,
-	); err != nil {
-		return nil, nil, nil, fmt.Errorf("select user sessions: %w", err)
 	}
 
 	if _, err := executor.Exec(

@@ -227,7 +227,8 @@ func rotateRefreshCredential(
 	}, nil
 }
 
-// lockRefreshCredentialSession locks the owner's sessions, then the refresh credential and its session.
+// lockRefreshCredentialSession takes the per-user fence, then locks the User,
+// Session and refresh credential in revocation order.
 func lockRefreshCredentialSession(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -254,29 +255,24 @@ func lockRefreshCredentialSession(
 		return nil, nil, err
 	}
 
-	var currentRow sessionCredentialRow
+	var sessionID string
 	if err := tx.Get(
 		ctx,
-		&currentRow,
-		`
-		SELECT id, created_at, updated_at, archived_at, session_id, kind,
-		       token_hash, family_id, parent_id, replaced_by_id, expires_at,
-		       used_at, revoked_at
-		  FROM session_credentials
-		 WHERE token_hash = ? AND kind = ? AND archived_at IS NULL
-		 FOR UPDATE`,
+		&sessionID,
+		`SELECT session_id FROM session_credentials
+		WHERE token_hash = ? AND kind = ? AND archived_at IS NULL`,
 		tokenHash,
 		string(model.SessionCredentialRefresh),
 	); err != nil {
 		return nil, nil, translateError("session_credential", tokenHash, err)
 	}
-	current, err := currentRow.model()
-	if err != nil {
-		return nil, nil, err
+	// Successful rotation updates User activity after updating the Session.
+	if _, err := tx.Exec(ctx, `SELECT id FROM users WHERE id = ? FOR NO KEY UPDATE`, userID); err != nil {
+		return nil, nil, fmt.Errorf("lock refresh User: %w", err)
 	}
 
 	var lockedSessionRow sessionRow
-	if err = tx.Get(
+	if err := tx.Get(
 		ctx,
 		&lockedSessionRow,
 		`
@@ -289,11 +285,26 @@ func lockRefreshCredentialSession(
 			revocation_reason
 		FROM sessions
 		WHERE id = ?
+			AND user_id = ?
 			AND archived_at IS NULL
 		FOR UPDATE`,
-		current.SessionID.String(),
+		sessionID,
+		userID,
 	); err != nil {
-		return nil, nil, translateError("session", current.SessionID.String(), err)
+		return nil, nil, translateError("session", sessionID, err)
+	}
+
+	var currentRow sessionCredentialRow
+	if err := tx.Get(ctx, &currentRow, `SELECT id, created_at, updated_at, archived_at, session_id, kind,
+			token_hash, family_id, parent_id, replaced_by_id, expires_at, used_at, revoked_at
+		FROM session_credentials
+		WHERE token_hash = ? AND kind = ? AND session_id = ? AND archived_at IS NULL
+		FOR UPDATE`, tokenHash, string(model.SessionCredentialRefresh), sessionID); err != nil {
+		return nil, nil, translateError("session_credential", tokenHash, err)
+	}
+	current, err := currentRow.model()
+	if err != nil {
+		return nil, nil, err
 	}
 	session, err := lockedSessionRow.model()
 	if err != nil {

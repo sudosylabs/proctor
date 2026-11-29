@@ -677,7 +677,7 @@ func revokeUserSessionsForAuthenticationMethod(
 				(? <> '' AND external_identity_id = ?)
 				OR (? = '' AND authentication_method = ? AND authentication_provider_id = '')
 			)
-		FOR UPDATE`,
+		ORDER BY id FOR UPDATE`,
 		userID,
 		identityID.String(),
 		identityID.String(),

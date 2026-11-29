@@ -129,6 +129,36 @@ func testLockOrderAgainstSessionRevocation(t *testing.T, candidateAccess func(
 	requireLockOrderResults(t, ctx, revoked, access)
 }
 
+func TestLockOrderRefreshAgainstBulkRevocation(t *testing.T) {
+	t.Parallel()
+	ctx, db := openLockOrderTest(t)
+	input, _ := storetest.PrepareLockOrderConnect(t, ctx, db)
+	var refreshHash string
+	require.NoError(t, db.GetMaster().Get(ctx, &refreshHash, `SELECT token_hash FROM session_credentials
+		WHERE session_id = ? AND kind = 'refresh'`, input.SessionID.String()))
+
+	revocation, revocationPID := beginLockOrderTx(t, ctx, db)
+	refresh, refreshPID := beginLockOrderTx(t, ctx, db)
+	_, err := revocation.Exec(ctx, `SELECT id FROM sessions WHERE id = ? FOR UPDATE`, input.SessionID.String())
+	require.NoError(t, err)
+	rotated := runLockOrderTx(refresh, func() error {
+		now := model.NowUTC()
+		access := &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: now.Add(time.Minute)}
+		replacement := &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: now.Add(time.Hour)}
+		_, rotateErr := rotateRefreshCredential(ctx, refresh, refreshHash, access, replacement, now, now.Add(time.Hour), false)
+		var conflict *store.ErrConflict
+		if errors.As(rotateErr, &conflict) && conflict.Constraint == "session_credentials_inactive" {
+			return nil
+		}
+		return fmt.Errorf("expected refresh to reject the revoked Session: %w", rotateErr)
+	})
+	waitForLockOrderBlock(t, ctx, db, refreshPID, revocationPID, rotated)
+	revoked := runLockOrderTx(revocation, func() error {
+		return revokeLocalPolicySessions(ctx, revocation)
+	})
+	requireLockOrderResults(t, ctx, revoked, rotated)
+}
+
 func openLockOrderTest(t *testing.T) (context.Context, *SQLStore) {
 	t.Helper()
 	db := openTestStore(t)

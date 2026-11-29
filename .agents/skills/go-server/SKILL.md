@@ -31,6 +31,8 @@ code that runs, at every hop. Hold concrete types: handlers hold
 - or two or more production types implement it;
 - or it is a port to infrastructure the package must not import (file
   content, mail transport, cluster);
+- or a cross-feature workflow needs a narrow port to an owning use case,
+  as onboarding does;
 - or it is an optional capability checked with a type assertion.
 
 Declare each interface once, in one obvious place. A test fake alone is never
@@ -54,8 +56,8 @@ can be long. A file doing three jobs should be three files.
 
 **One owner per rule.**
 - The handler parses syntax: types, cursors, query parameters.
-- The service enforces meaning: authorization, limits, invariants.
-- The store trusts typed input.
+- The service authorizes the operation and validates typed inputs.
+- The Store protects its SQL, persisted state, locks and transaction fences.
 
 Don't validate the same rule in three layers.
 
@@ -83,6 +85,30 @@ The ctx carries cancellation, never security state.
 concrete infrastructure. `platform.Service` owns infrastructure lifecycle and
 is never a service locator. Services never receive `config.Config`; give them
 small immutable policies.
+
+## Feature extension
+
+- **N+1 test.** Add a feature declaration and one visible registration in
+  composition. Core switches, parallel maps and constructor signatures should
+  stay stable. Keep changes to published contracts and named Store operations explicit.
+- **Command registration.** `attemptws.Commands` declares
+  `exam_attempt.browser_activity.append` with its frame limit, serial
+  execution and handler. `server/composition.go` passes the commands to
+  `websocket.NewHub`. The handler calls `integrity.Service`, and the
+  command's wire contract lives in AsyncAPI.
+- **Observer registration.** `server/composition.go` supplies
+  `environment.WorkspaceObserver` to the Workspace service at construction.
+  After a new batch commits, the service gives it a typed `workspace.Changed`
+  hint. The observer wakes the environment for other authors' writes, and
+  the environment rechecks its owner fence.
+- **Cross-feature reactions.** Use a direct call within the transaction for a
+  commit invariant, such as the shared per-User Session lock. Use a committed
+  outbox fact and an idempotent subscriber for restart-safe work, such as
+  sealed assistant session cleanup. Use a best-effort post-commit hint for
+  refetchable views and runtime wakes, as with the Workspace observer.
+- **Readability test.** Trace each changed feature from entry through its
+  authorization and commit to the effects that follow. Name the test that
+  proves the path.
 
 ## Security rules that must hold
 

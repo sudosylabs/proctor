@@ -65,6 +65,22 @@ and prefer the solution that fits what's here over the most general one.
 - **Report honestly:** what you verified, what you didn't, and what you
   decided.
 
+## Feature extension guidance
+
+- **N+1 test.** Adding another feature should add one visible registration
+  in composition without editing a core switch, parallel map or constructor
+  signature. Keep routes, Store contracts, migrations and API schemas explicit.
+- **Cross-feature reactions.** Keep invariants that must hold at commit in
+  the transaction. Use an outbox fact for a reaction that must survive a
+  restart. Use a post-commit hint when a view can refetch or a runtime
+  rechecks authority.
+- **Registration.** Pass feature commands and typed observers at construction.
+  The [Go server skill](.agents/skills/go-server/SKILL.md#feature-extension)
+  shows the Attempt WebSocket command and Workspace observer examples.
+- **Readability test.** For each changed feature, say where it enters, who
+  authorizes it, where state commits, what happens afterwards and which test
+  proves it.
+
 ## Skills
 
 The skills in `.agents/skills/` are general guidance for when the task gives

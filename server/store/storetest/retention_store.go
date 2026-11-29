@@ -24,7 +24,7 @@ import (
 type RetentionSQLProbe struct {
 	AgeCompletion               func(*testing.T, context.Context, model.ExamSittingID)
 	ExpireGrace                 func(*testing.T, context.Context, model.SubmissionID)
-	AssertSealedGuards          func(*testing.T, context.Context, model.SubmissionID)
+	AssertStaleReceiptConflict  func(*testing.T, context.Context, model.SubmissionID)
 	AssertPrivateContentRemoved func(*testing.T, context.Context, model.SubmissionID)
 	ConcurrentPeer              store.RetentionStore
 }
@@ -152,7 +152,7 @@ func TestRetentionStore(t *testing.T, ss store.Store, probe RetentionSQLProbe) {
 	}
 	reconcile(store.RetentionReconciliationResult{Scheduled: 2})
 	reconcile(store.RetentionReconciliationResult{})
-	probe.AssertSealedGuards(t, ctx, subID)
+	probe.AssertStaleReceiptConflict(t, ctx, subID)
 
 	notices, err := ss.Retention().ListNotices(ctx, principal.UserID, "", 100)
 	require.NoError(t, err)

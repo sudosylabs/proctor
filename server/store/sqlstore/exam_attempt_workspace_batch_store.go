@@ -228,7 +228,7 @@ func markAttemptWorkspaceObjectReady(
 	if _, err = tx.Exec(
 		ctx,
 		`UPDATE exam_attempt_workspace_objects
-		SET content_version = ?, media_type = ?, size_bytes = ?, sha256 = ?, updated_at = ?
+		SET content_version = ?, media_type = ?, size_bytes = ?, sha256 = ?, updated_at = GREATEST(updated_at, ?)
 		WHERE id = ?
 			AND state = 'staged'
 			AND content_version IS NULL`,

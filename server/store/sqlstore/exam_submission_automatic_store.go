@@ -786,7 +786,7 @@ func persistAutomaticSubmittedExamAttempt(
 	result, err := tx.Exec(
 		ctx,
 		`UPDATE exam_attempts
-		SET state = ?, updated_at = ?, submitted_at = ?, revision = ?
+		SET state = ?, updated_at = GREATEST(updated_at, ?), submitted_at = ?, revision = ?
 		WHERE id = ?
 			AND state IN ('active', 'ready', 'suspended')
 			AND revision = ?`,

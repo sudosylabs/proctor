@@ -888,7 +888,7 @@ func deleteAttemptWorkspaceSubtree(
 	if _, err := tx.Exec(
 		ctx,
 		`UPDATE exam_attempt_workspace_objects objects
-		SET state = 'reclaimable', updated_at = ?, reclaim_after = ?, retired_by_audit_event_id = ?
+		SET state = 'reclaimable', updated_at = GREATEST(updated_at, ?), reclaim_after = ?, retired_by_audit_event_id = ?
 		WHERE objects.workspace_id = ?
 			AND objects.storage_origin = 'attempt'
 			AND objects.state = 'current'
@@ -1049,7 +1049,7 @@ func consumeAttemptWorkspaceObject(
 	}
 
 	if _, err = tx.Exec(ctx, `UPDATE exam_attempt_workspace_objects
-		SET state = 'current', updated_at = ?, expires_at = NULL
+		SET state = 'current', updated_at = GREATEST(updated_at, ?), expires_at = NULL
 		WHERE id = ?
 			AND state = 'staged'`, object.UpdatedAt, object.ID.String()); err != nil {
 		return nil, fmt.Errorf("consume Attempt Workspace object: %w", err)
@@ -1063,7 +1063,7 @@ func retireAttemptWorkspaceObject(ctx context.Context, tx *sqlxTxWrapper, object
 	result, err := tx.Exec(
 		ctx,
 		`UPDATE exam_attempt_workspace_objects
-		SET state = 'reclaimable', updated_at = ?, reclaim_after = ?
+		SET state = 'reclaimable', updated_at = GREATEST(updated_at, ?), reclaim_after = ?
 		WHERE id = ?
 			AND storage_origin = 'attempt'
 			AND state = 'current'`,
@@ -1193,7 +1193,7 @@ func appendAttemptWorkspaceJournal(
 		ctx,
 		&cursor,
 		`UPDATE exam_attempt_workspaces
-		SET cursor = cursor+1, updated_at = ?
+		SET cursor = cursor+1, updated_at = GREATEST(updated_at, ?)
 		WHERE id = ?
 		RETURNING cursor`,
 		databaseNow,

@@ -124,7 +124,8 @@ func startAssistantTurn(ctx context.Context, tx *sqlxTxWrapper, input *store.Ass
 	if _, err = appendAssistantRecord(ctx, tx, input.Access.AttemptID, model.AssistantRecord{Turn: &turn}, false); err != nil {
 		return zero, err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_inventories SET turns=turns+1 WHERE id=?`, input.Access.AttemptID.String()); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_inventories SET turns=turns+1
+		WHERE id=? AND submission_id IS NULL`, input.Access.AttemptID.String()); err != nil {
 		return zero, err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_runs SET

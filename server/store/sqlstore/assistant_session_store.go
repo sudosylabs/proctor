@@ -79,7 +79,7 @@ func (s *SQLAssistantTranscriptStore) ReserveSession(ctx context.Context,
 		sequence := run.CommandSequence + 1
 		tag := "assistant:" + strconv.FormatInt(sequence, 10)
 		if _, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_inventories SET commands=commands+1,sessions=sessions+1,
-			command_milliseconds=command_milliseconds+? WHERE id=?`, timeout*1000, id.String()); err != nil {
+			command_milliseconds=command_milliseconds+? WHERE id=? AND submission_id IS NULL`, timeout*1000, id.String()); err != nil {
 			return nil, err
 		}
 		if _, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_runs SET command_sequence=? WHERE id=?`, sequence, id.String()); err != nil {
@@ -138,7 +138,7 @@ func (s *SQLAssistantTranscriptStore) AdvanceSessionRead(ctx context.Context, ac
 			}
 		}
 		if wrote {
-			_, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_inventories SET session_inputs=session_inputs+1 WHERE id=?`, id.String())
+			_, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_inventories SET session_inputs=session_inputs+1 WHERE id=? AND submission_id IS NULL`, id.String())
 		}
 		return err == nil, err
 	})
@@ -243,7 +243,7 @@ func endAssistantSession(ctx context.Context, tx *sqlxTxWrapper, id model.ExamAt
 	}
 	// A late host exit can extend the recorded duration, while the budget
 	// settlement only releases the unused part of the original reservation.
-	if _, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_inventories SET command_milliseconds=command_milliseconds-? WHERE id=?`,
+	if _, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_inventories SET command_milliseconds=command_milliseconds-? WHERE id=? AND submission_id IS NULL`,
 		max(0, row.ReservedMilliseconds-duration), id.String()); err != nil {
 		return nil, err
 	}

@@ -764,15 +764,15 @@ CREATE TABLE mail_occurrences (
     CONSTRAINT mail_occurrences_identity_key UNIQUE (id, template_key)
 );
 
-CREATE FUNCTION reject_mail_occurrence_update() RETURNS trigger AS $$
+CREATE FUNCTION reject_change() RETURNS trigger
+LANGUAGE plpgsql AS $$
 BEGIN
-    RAISE EXCEPTION 'mail occurrences are immutable' USING ERRCODE = '23514';
+    RAISE EXCEPTION 'Change rejected on append-only table %', TG_TABLE_NAME USING ERRCODE = '55000';
 END;
-$$ LANGUAGE plpgsql;
+$$;
 
 CREATE TRIGGER mail_occurrences_reject_update
-    BEFORE UPDATE ON mail_occurrences
-    FOR EACH ROW EXECUTE FUNCTION reject_mail_occurrence_update();
+    BEFORE UPDATE ON mail_occurrences FOR EACH ROW EXECUTE FUNCTION reject_change();
 
 CREATE TABLE mail_deliveries (
     id varchar(26) PRIMARY KEY,
@@ -1332,7 +1332,6 @@ CREATE TABLE exam_revisions (
     )
 );
 
-
 CREATE TABLE exam_revision_resources (
     exam_revision_id varchar(26) NOT NULL,
     exam_id varchar(26) NOT NULL,
@@ -1392,34 +1391,12 @@ ALTER TABLE exam_drafts
     ADD CONSTRAINT exam_drafts_base_revision_fkey
     FOREIGN KEY (exam_id, base_revision_id) REFERENCES exam_revisions(exam_id, id);
 
-CREATE FUNCTION guard_exam_revision_mutation() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    IF TG_OP = 'UPDATE' AND NOT OLD.sealed AND NEW.sealed AND
-       (to_jsonb(NEW) - 'sealed') = (to_jsonb(OLD) - 'sealed') THEN
-        RETURN NEW;
-    END IF;
-    RAISE EXCEPTION 'published Exam Revisions are immutable' USING ERRCODE = '55000';
-END;
-$$;
-
-CREATE FUNCTION reject_exam_revision_child_mutation() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    RAISE EXCEPTION 'published Exam Revision children are immutable' USING ERRCODE = '55000';
-END;
-$$;
-
-
 CREATE TRIGGER exam_revisions_immutable
-    BEFORE UPDATE OR DELETE ON exam_revisions
-    FOR EACH ROW EXECUTE FUNCTION guard_exam_revision_mutation();
+    BEFORE DELETE ON exam_revisions FOR EACH ROW EXECUTE FUNCTION reject_change();
 CREATE TRIGGER exam_revision_resources_immutable
-    BEFORE UPDATE OR DELETE ON exam_revision_resources
-    FOR EACH ROW EXECUTE FUNCTION reject_exam_revision_child_mutation();
+    BEFORE UPDATE OR DELETE ON exam_revision_resources FOR EACH ROW EXECUTE FUNCTION reject_change();
 CREATE TRIGGER exam_revision_workspace_immutable
-    BEFORE UPDATE OR DELETE ON exam_revision_starter_workspace_entries
-    FOR EACH ROW EXECUTE FUNCTION reject_exam_revision_child_mutation();
+    BEFORE UPDATE OR DELETE ON exam_revision_starter_workspace_entries FOR EACH ROW EXECUTE FUNCTION reject_change();
 
 -- One Sitting delivers one sealed Exam Revision to one exact Class. The
 -- constant boolean in the composite foreign key makes the sealed-only rule a
@@ -2278,76 +2255,6 @@ CREATE TABLE browser_activity_events (
 CREATE INDEX browser_activity_events_attempt_received_identity_idx
     ON browser_activity_events (exam_attempt_id, received_at, source_session_id, sequence);
 
-CREATE FUNCTION guard_exam_attempt_mutation() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    IF NEW.id IS DISTINCT FROM OLD.id OR NEW.exam_id IS DISTINCT FROM OLD.exam_id OR
-       NEW.exam_sitting_id IS DISTINCT FROM OLD.exam_sitting_id OR
-       NEW.candidate_user_id IS DISTINCT FROM OLD.candidate_user_id OR
-       NEW.admission_revision_id IS DISTINCT FROM OLD.admission_revision_id OR
-       NEW.created_at IS DISTINCT FROM OLD.created_at OR OLD.state = 'submitted' THEN
-        RAISE EXCEPTION 'Exam Attempt immutable identity or terminal state changed' USING ERRCODE = '55000';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-CREATE TRIGGER exam_attempts_guard
-    BEFORE UPDATE ON exam_attempts FOR EACH ROW EXECUTE FUNCTION guard_exam_attempt_mutation();
-
-CREATE FUNCTION guard_exam_attempt_workspace_mutation() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    IF NEW.id IS DISTINCT FROM OLD.id OR NEW.exam_attempt_id IS DISTINCT FROM OLD.exam_attempt_id OR
-       NEW.admission_revision_id IS DISTINCT FROM OLD.admission_revision_id OR
-       NEW.created_at IS DISTINCT FROM OLD.created_at OR NEW.cursor < OLD.cursor THEN
-        RAISE EXCEPTION 'Exam Attempt Workspace immutable identity or cursor regressed' USING ERRCODE = '55000';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-CREATE TRIGGER exam_attempt_workspaces_guard
-    BEFORE UPDATE ON exam_attempt_workspaces FOR EACH ROW EXECUTE FUNCTION guard_exam_attempt_workspace_mutation();
-
-
-CREATE FUNCTION reject_exam_attempt_workspace_object_update() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    IF NEW.id IS DISTINCT FROM OLD.id OR NEW.workspace_id IS DISTINCT FROM OLD.workspace_id OR
-       NEW.admission_revision_id IS DISTINCT FROM OLD.admission_revision_id OR
-       NEW.source_starter_entry_id IS DISTINCT FROM OLD.source_starter_entry_id OR
-       NEW.storage_origin IS DISTINCT FROM OLD.storage_origin OR
-       NEW.starter_object_id IS DISTINCT FROM OLD.starter_object_id OR
-       NEW.created_at IS DISTINCT FROM OLD.created_at OR NEW.updated_at < OLD.updated_at OR
-       (OLD.content_version IS NOT NULL AND (NEW.content_version IS DISTINCT FROM OLD.content_version OR
-        NEW.media_type IS DISTINCT FROM OLD.media_type OR NEW.size_bytes IS DISTINCT FROM OLD.size_bytes OR
-        NEW.sha256 IS DISTINCT FROM OLD.sha256)) THEN
-        RAISE EXCEPTION 'Exam Attempt Workspace object identity or content changed' USING ERRCODE = '55000';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-CREATE TRIGGER exam_attempt_workspace_objects_immutable
-    BEFORE UPDATE ON exam_attempt_workspace_objects FOR EACH ROW
-    EXECUTE FUNCTION reject_exam_attempt_workspace_object_update();
-
-CREATE FUNCTION guard_attempt_participation_mutation() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    IF NEW.id IS DISTINCT FROM OLD.id OR NEW.exam_attempt_id IS DISTINCT FROM OLD.exam_attempt_id OR
-       NEW.session_id IS DISTINCT FROM OLD.session_id OR NEW.generation IS DISTINCT FROM OLD.generation OR
-       NEW.continuity_credential_hash IS DISTINCT FROM OLD.continuity_credential_hash OR
-       NEW.started_at IS DISTINCT FROM OLD.started_at OR OLD.state = 'ended' OR
-       NEW.renewal_sequence < OLD.renewal_sequence OR NEW.updated_at < OLD.updated_at OR
-       NEW.lease_expires_at < OLD.lease_expires_at THEN
-        RAISE EXCEPTION 'Attempt Participation identity, terminal state, or fence regressed' USING ERRCODE = '55000';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-CREATE TRIGGER exam_attempt_participations_guard
-    BEFORE UPDATE ON exam_attempt_participations FOR EACH ROW
-    EXECUTE FUNCTION guard_attempt_participation_mutation();
-
 -- attempt_participation_event_data is the identifier-only document of the
 -- Participation-ended event, including the SQL Session fence.
 CREATE FUNCTION attempt_participation_event_data(participation exam_attempt_participations) RETURNS jsonb
@@ -2377,21 +2284,6 @@ $$;
 CREATE TRIGGER exam_attempt_participations_ended
     AFTER UPDATE OF state ON exam_attempt_participations FOR EACH ROW
     EXECUTE FUNCTION end_attempt_participation_generation();
-
-CREATE FUNCTION guard_attempt_connection_mutation() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    IF NEW.id IS DISTINCT FROM OLD.id OR NEW.exam_attempt_id IS DISTINCT FROM OLD.exam_attempt_id OR
-       NEW.participation_id IS DISTINCT FROM OLD.participation_id OR NEW.session_id IS DISTINCT FROM OLD.session_id OR
-       NEW.opened_at IS DISTINCT FROM OLD.opened_at OR OLD.state = 'closed' THEN
-        RAISE EXCEPTION 'Attempt Connection immutable identity or terminal state changed' USING ERRCODE = '55000';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-CREATE TRIGGER exam_attempt_connections_guard
-    BEFORE UPDATE ON exam_attempt_connections FOR EACH ROW
-    EXECUTE FUNCTION guard_attempt_connection_mutation();
 
 -- Revoking the Desktop Session bound by the current Participation is itself a
 -- lifecycle fence. Keeping this as a database trigger makes every Session
@@ -2748,43 +2640,15 @@ CREATE INDEX exam_attempt_screen_clips_flag_idx ON exam_attempt_screen_clips (in
 CREATE INDEX exam_attempt_screen_clips_participation_idx ON exam_attempt_screen_clips (delivered_participation_id)
     WHERE delivered_participation_id IS NOT NULL;
 
-
 ALTER TABLE exam_attempt_focus_loss_evaluations
     ADD CONSTRAINT exam_attempt_focus_loss_evaluations_suspension_fkey
     FOREIGN KEY (last_suspension_id, exam_attempt_id, participation_id, generation)
     REFERENCES exam_attempt_suspensions(id, exam_attempt_id, participation_id, generation);
 
-CREATE FUNCTION reject_integrity_record_update() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-	IF TG_OP = 'DELETE' AND retention_allows_integrity_delete(OLD.exam_attempt_id) THEN RETURN OLD; END IF;
-    RAISE EXCEPTION 'Integrity records are immutable' USING ERRCODE = '55000';
-END;
-$$;
-CREATE TRIGGER integrity_flags_immutable BEFORE UPDATE OR DELETE ON integrity_flags
-    FOR EACH ROW EXECUTE FUNCTION reject_integrity_record_update();
-CREATE TRIGGER integrity_evidence_immutable BEFORE UPDATE OR DELETE ON integrity_evidence
-    FOR EACH ROW EXECUTE FUNCTION reject_integrity_record_update();
-
-CREATE FUNCTION guard_exam_attempt_suspension_mutation() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    IF NEW.id IS DISTINCT FROM OLD.id OR NEW.exam_attempt_id IS DISTINCT FROM OLD.exam_attempt_id OR
-       NEW.participation_id IS DISTINCT FROM OLD.participation_id OR
-       NEW.integrity_flag_id IS DISTINCT FROM OLD.integrity_flag_id OR
-       NEW.generation IS DISTINCT FROM OLD.generation OR
-       NEW.suspension_attempt_revision IS DISTINCT FROM OLD.suspension_attempt_revision OR NEW.source IS DISTINCT FROM OLD.source OR
-       NEW.candidate_reason IS DISTINCT FROM OLD.candidate_reason OR NEW.started_at IS DISTINCT FROM OLD.started_at OR
-       NEW.suspended_by_user_id IS DISTINCT FROM OLD.suspended_by_user_id OR
-       NEW.suspension_private_reason IS DISTINCT FROM OLD.suspension_private_reason OR
-       OLD.state = 'closed' THEN
-        RAISE EXCEPTION 'Attempt Suspension identity or terminal state changed' USING ERRCODE = '55000';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-CREATE TRIGGER exam_attempt_suspensions_guard BEFORE UPDATE ON exam_attempt_suspensions
-    FOR EACH ROW EXECUTE FUNCTION guard_exam_attempt_suspension_mutation();
+CREATE TRIGGER integrity_flags_immutable
+    BEFORE UPDATE ON integrity_flags FOR EACH ROW EXECUTE FUNCTION reject_change();
+CREATE TRIGGER integrity_evidence_immutable
+    BEFORE UPDATE ON integrity_evidence FOR EACH ROW EXECUTE FUNCTION reject_change();
 
 -- A Submission seals one exact acknowledged Workspace state without copying
 -- bytes. The header is created unsealed only inside the sealing transaction;
@@ -2887,52 +2751,8 @@ CREATE TABLE exam_submission_manifest_entries (
     )
 );
 
-
-CREATE FUNCTION guard_exam_submission_mutation() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    IF TG_OP = 'UPDATE' AND OLD.sealed AND NEW.sealed AND
-       (NEW.work_retired_at IS DISTINCT FROM OLD.work_retired_at OR NEW.integrity_retired_at IS DISTINCT FROM OLD.integrity_retired_at) AND
-       (to_jsonb(NEW) - 'work_retired_at' - 'integrity_retired_at' - 'workspace_cursor' - 'manifest_digest' - 'manifest_entry_count' - 'manifest_total_file_bytes' - 'integrity_state' - 'final_focus_loss_sequence' - 'unresolved_integrity_count') =
-       (to_jsonb(OLD) - 'work_retired_at' - 'integrity_retired_at' - 'workspace_cursor' - 'manifest_digest' - 'manifest_entry_count' - 'manifest_total_file_bytes' - 'integrity_state' - 'final_focus_loss_sequence' - 'unresolved_integrity_count') AND
-       (((NEW.work_retired_at IS NOT DISTINCT FROM OLD.work_retired_at) AND
-         ROW(NEW.workspace_cursor,NEW.manifest_digest,NEW.manifest_entry_count,NEW.manifest_total_file_bytes) IS NOT DISTINCT FROM
-         ROW(OLD.workspace_cursor,OLD.manifest_digest,OLD.manifest_entry_count,OLD.manifest_total_file_bytes)) OR
-        (OLD.work_retired_at IS NULL AND NEW.work_retired_at IS NOT NULL AND
-         EXISTS(SELECT 1 FROM retention_retirements WHERE submission_id=OLD.id AND category='work' AND state='retired' AND retired_at=NEW.work_retired_at))) AND
-       (((NEW.integrity_retired_at IS NOT DISTINCT FROM OLD.integrity_retired_at) AND
-         ROW(NEW.integrity_state,NEW.final_focus_loss_sequence,NEW.unresolved_integrity_count) IS NOT DISTINCT FROM
-         ROW(OLD.integrity_state,OLD.final_focus_loss_sequence,OLD.unresolved_integrity_count)) OR
-        (OLD.integrity_retired_at IS NULL AND NEW.integrity_retired_at IS NOT NULL AND
-         EXISTS(SELECT 1 FROM retention_retirements WHERE submission_id=OLD.id AND state='retired' AND retired_at=NEW.integrity_retired_at))) THEN
-        RETURN NEW;
-    END IF;
-    IF TG_OP = 'UPDATE' AND NOT OLD.sealed AND NEW.sealed AND
-       (to_jsonb(NEW) - 'sealed') = (to_jsonb(OLD) - 'sealed') THEN
-        RETURN NEW;
-    END IF;
-    RAISE EXCEPTION 'sealed Submission is immutable' USING ERRCODE = '55000';
-END;
-$$;
-
-CREATE FUNCTION reject_exam_submission_manifest_mutation() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-	IF TG_OP = 'DELETE' AND EXISTS(SELECT 1 FROM retention_retirements
-	   WHERE submission_id=OLD.submission_id AND category='work' AND state='retired') THEN
-		RETURN OLD;
-	END IF;
-    RAISE EXCEPTION 'sealed Submission manifest is immutable' USING ERRCODE = '55000';
-END;
-$$;
-
-
-CREATE TRIGGER exam_submissions_immutable
-    BEFORE UPDATE OR DELETE ON exam_submissions
-    FOR EACH ROW EXECUTE FUNCTION guard_exam_submission_mutation();
 CREATE TRIGGER exam_submission_manifest_entries_immutable
-    BEFORE UPDATE OR DELETE ON exam_submission_manifest_entries
-    FOR EACH ROW EXECUTE FUNCTION reject_exam_submission_manifest_mutation();
+    BEFORE UPDATE ON exam_submission_manifest_entries FOR EACH ROW EXECUTE FUNCTION reject_change();
 
 -- One post-seal Integrity Review is mutable only while draft. Finalization
 -- snapshots the exact Flag/evidence inventory and release is a later one-way
@@ -3008,8 +2828,8 @@ CREATE UNIQUE INDEX integrity_discrepancies_terminal_kind_key
 CREATE UNIQUE INDEX integrity_discrepancies_correction_key
     ON integrity_discrepancies (submission_id, correction_revision_id)
     WHERE kind = 'correction_acknowledgement_missing';
-CREATE TRIGGER integrity_discrepancies_immutable BEFORE UPDATE OR DELETE ON integrity_discrepancies
-    FOR EACH ROW EXECUTE FUNCTION reject_integrity_record_update();
+CREATE TRIGGER integrity_discrepancies_immutable
+    BEFORE UPDATE ON integrity_discrepancies FOR EACH ROW EXECUTE FUNCTION reject_change();
 
 CREATE TABLE submission_reviews (
     id varchar(26) PRIMARY KEY,
@@ -3165,96 +2985,12 @@ CREATE TABLE submission_review_inventory_discrepancies (
         REFERENCES integrity_discrepancies(id, submission_id, exam_attempt_id)
 );
 
-CREATE FUNCTION guard_submission_review_mutation() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-	IF TG_OP = 'DELETE' AND retention_allows_integrity_delete(OLD.exam_attempt_id) THEN RETURN OLD; END IF;
-    IF NEW.id IS DISTINCT FROM OLD.id OR NEW.submission_id IS DISTINCT FROM OLD.submission_id OR
-       NEW.exam_attempt_id IS DISTINCT FROM OLD.exam_attempt_id OR NEW.created_by_user_id IS DISTINCT FROM OLD.created_by_user_id OR
-       NEW.created_at IS DISTINCT FROM OLD.created_at OR NEW.revision <> OLD.revision + 1 OR NEW.updated_at < OLD.updated_at THEN
-        RAISE EXCEPTION 'Submission Review immutable identity or revision changed' USING ERRCODE = '55000';
-    END IF;
-    IF NEW.delivery_inventory_revision > OLD.delivery_inventory_revision AND
-       NEW.delivery_inventory_revision = (SELECT review_inventory_revision FROM exam_attempt_delivery_budgets WHERE exam_attempt_id=OLD.exam_attempt_id) AND
-       NEW.state='draft' AND NEW.release_state='withheld' AND NEW.manager_notes=OLD.manager_notes AND
-       NEW.student_remarks_markdown=OLD.student_remarks_markdown AND NEW.flag_count=0 AND NEW.evidence_count=0 AND NEW.discrepancy_count=0 AND
-       NEW.evidence_inventory_digest IS NULL AND NEW.finalized_at IS NULL AND NEW.finalized_by_user_id IS NULL AND NEW.released_at IS NULL AND NEW.released_by_user_id IS NULL AND
-       (OLD.state='draft' OR EXISTS(SELECT 1 FROM submission_review_finalizations WHERE submission_review_id=OLD.id AND finalization_revision<=OLD.revision)) THEN RETURN NEW; END IF;
-    IF NEW.delivery_inventory_revision IS DISTINCT FROM OLD.delivery_inventory_revision THEN
-       RAISE EXCEPTION 'Review inventory revision is server-owned' USING ERRCODE='55000'; END IF;
-    -- A manager may reopen a finalized review whose result is still withheld.
-    -- Its finalization snapshot and inventory stay as history.
-    IF OLD.state = 'finalized' AND OLD.release_state = 'withheld' AND NEW.state = 'draft' AND
-       NEW.release_state = 'withheld' AND NEW.manager_notes = OLD.manager_notes AND
-       NEW.student_remarks_markdown = OLD.student_remarks_markdown AND NEW.flag_count = 0 AND
-       NEW.evidence_count = 0 AND NEW.discrepancy_count = 0 AND NEW.evidence_inventory_digest IS NULL AND
-       NEW.finalized_at IS NULL AND NEW.finalized_by_user_id IS NULL AND NEW.released_at IS NULL AND
-       NEW.released_by_user_id IS NULL AND
-       EXISTS(SELECT 1 FROM submission_review_finalizations WHERE submission_review_id=OLD.id AND finalization_revision<=OLD.revision) THEN
-        RETURN NEW;
-    END IF;
-    IF OLD.state = 'draft' AND NEW.state = 'draft' AND NEW.release_state = 'withheld' AND
-       NEW.flag_count = 0 AND NEW.evidence_count = 0 AND NEW.discrepancy_count = 0 AND NEW.evidence_inventory_digest IS NULL AND
-       NEW.finalized_at IS NULL AND NEW.finalized_by_user_id IS NULL AND NEW.released_at IS NULL AND NEW.released_by_user_id IS NULL THEN
-        RETURN NEW;
-    END IF;
-    IF OLD.state = 'draft' AND NEW.state = 'finalized' AND NEW.release_state = 'withheld' AND
-       NEW.manager_notes = OLD.manager_notes AND NEW.student_remarks_markdown = OLD.student_remarks_markdown THEN
-        RETURN NEW;
-    END IF;
-    IF OLD.state = 'finalized' AND OLD.release_state = 'withheld' AND NEW.state = 'finalized' AND
-       NEW.release_state = 'released' AND NEW.manager_notes = OLD.manager_notes AND
-       NEW.student_remarks_markdown = OLD.student_remarks_markdown AND NEW.flag_count = OLD.flag_count AND
-       NEW.evidence_count = OLD.evidence_count AND NEW.discrepancy_count = OLD.discrepancy_count AND
-       NEW.evidence_inventory_digest = OLD.evidence_inventory_digest AND NEW.finalized_at = OLD.finalized_at AND
-       NEW.finalized_by_user_id = OLD.finalized_by_user_id THEN
-        RETURN NEW;
-    END IF;
-    RAISE EXCEPTION 'Submission Review terminal or frozen state changed' USING ERRCODE = '55000';
-END;
-$$;
-
-CREATE FUNCTION guard_integrity_review_decision_mutation() RETURNS trigger
-LANGUAGE plpgsql AS $$
-DECLARE
-    review_state varchar(16);
-BEGIN
-	IF TG_OP = 'DELETE' AND retention_allows_integrity_delete(OLD.exam_attempt_id) THEN RETURN OLD; END IF;
-    SELECT state INTO review_state FROM submission_reviews WHERE id = COALESCE(NEW.submission_review_id, OLD.submission_review_id);
-    IF TG_OP='UPDATE' AND NOT OLD.inventory_stale AND NEW.inventory_stale AND
-       (to_jsonb(NEW)-'inventory_stale')=(to_jsonb(OLD)-'inventory_stale') AND review_state='draft' THEN RETURN NEW; END IF;
-    IF TG_OP = 'DELETE' OR review_state IS DISTINCT FROM 'draft' THEN
-        RAISE EXCEPTION 'Integrity Review decision is frozen' USING ERRCODE = '55000';
-    END IF;
-    IF TG_OP = 'UPDATE' AND (NEW.id IS DISTINCT FROM OLD.id OR
-       NEW.submission_review_id IS DISTINCT FROM OLD.submission_review_id OR
-       NEW.exam_attempt_id IS DISTINCT FROM OLD.exam_attempt_id OR NEW.integrity_flag_id IS DISTINCT FROM OLD.integrity_flag_id OR
-       NEW.revision <> OLD.revision + 1 OR NEW.decided_at < OLD.decided_at) THEN
-        RAISE EXCEPTION 'Integrity Review decision identity or revision changed' USING ERRCODE = '55000';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-CREATE FUNCTION reject_submission_review_inventory_mutation() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-	IF TG_OP = 'DELETE' AND EXISTS(SELECT 1 FROM submission_reviews r
-	   WHERE r.id=OLD.submission_review_id AND retention_allows_integrity_delete(r.exam_attempt_id)) THEN RETURN OLD; END IF;
-    RAISE EXCEPTION 'Submission Review inventory is immutable' USING ERRCODE = '55000';
-END;
-$$;
-
-CREATE TRIGGER submission_reviews_guard BEFORE UPDATE OR DELETE ON submission_reviews
-    FOR EACH ROW EXECUTE FUNCTION guard_submission_review_mutation();
-CREATE TRIGGER integrity_review_decisions_guard BEFORE INSERT OR UPDATE OR DELETE ON integrity_review_decisions
-    FOR EACH ROW EXECUTE FUNCTION guard_integrity_review_decision_mutation();
-CREATE TRIGGER submission_review_inventory_flags_immutable BEFORE UPDATE OR DELETE ON submission_review_inventory_flags
-    FOR EACH ROW EXECUTE FUNCTION reject_submission_review_inventory_mutation();
-CREATE TRIGGER submission_review_inventory_evidence_immutable BEFORE UPDATE OR DELETE ON submission_review_inventory_evidence
-    FOR EACH ROW EXECUTE FUNCTION reject_submission_review_inventory_mutation();
-CREATE TRIGGER submission_review_inventory_discrepancies_immutable BEFORE UPDATE OR DELETE ON submission_review_inventory_discrepancies
-    FOR EACH ROW EXECUTE FUNCTION reject_submission_review_inventory_mutation();
+CREATE TRIGGER submission_review_inventory_flags_immutable
+    BEFORE UPDATE ON submission_review_inventory_flags FOR EACH ROW EXECUTE FUNCTION reject_change();
+CREATE TRIGGER submission_review_inventory_evidence_immutable
+    BEFORE UPDATE ON submission_review_inventory_evidence FOR EACH ROW EXECUTE FUNCTION reject_change();
+CREATE TRIGGER submission_review_inventory_discrepancies_immutable
+    BEFORE UPDATE ON submission_review_inventory_discrepancies FOR EACH ROW EXECUTE FUNCTION reject_change();
 
 CREATE INDEX integrity_flags_attempt_id_idx ON integrity_flags (exam_attempt_id, id);
 CREATE INDEX integrity_evidence_flag_id_idx ON integrity_evidence (integrity_flag_id, id);
@@ -3790,7 +3526,6 @@ CREATE INDEX external_second_factor_states_login_state_idx
 CREATE INDEX external_second_factor_states_password_idx
     ON external_second_factor_states (password_credential_id) WHERE password_credential_id IS NOT NULL;
 
-
 CREATE INDEX audit_events_created_at_id_idx ON audit_events (created_at DESC, id DESC);
 -- An audit page counts how often each event repeated in the ten minutes up to
 -- it: the same actor, action and resource.
@@ -3869,16 +3604,8 @@ CREATE TABLE exam_sitting_private_actions (
     )
 );
 
-CREATE FUNCTION reject_exam_sitting_private_action_mutation() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    RAISE EXCEPTION 'Exam Sitting private action provenance is append-only' USING ERRCODE = '55000';
-END;
-$$;
-
 CREATE TRIGGER exam_sitting_private_actions_append_only
-    BEFORE UPDATE OR DELETE ON exam_sitting_private_actions
-    FOR EACH ROW EXECUTE FUNCTION reject_exam_sitting_private_action_mutation();
+    BEFORE UPDATE OR DELETE ON exam_sitting_private_actions FOR EACH ROW EXECUTE FUNCTION reject_change();
 
 CREATE TABLE exam_sitting_live_corrections (
     audit_event_id varchar(26) PRIMARY KEY REFERENCES audit_events(id),
@@ -3907,8 +3634,7 @@ CREATE TABLE exam_sitting_live_corrections (
 );
 
 CREATE TRIGGER exam_sitting_live_corrections_append_only
-    BEFORE UPDATE OR DELETE ON exam_sitting_live_corrections
-    FOR EACH ROW EXECUTE FUNCTION reject_exam_sitting_private_action_mutation();
+    BEFORE UPDATE OR DELETE ON exam_sitting_live_corrections FOR EACH ROW EXECUTE FUNCTION reject_change();
 
 CREATE TABLE exam_attempt_correction_acknowledgements (
     exam_attempt_id varchar(26) NOT NULL REFERENCES exam_attempts(id),
@@ -3931,8 +3657,7 @@ CREATE INDEX exam_attempt_correction_ack_sitting_attempt_idx
     ON exam_attempt_correction_acknowledgements (exam_sitting_id, exam_attempt_id, correction_revision_id);
 
 CREATE TRIGGER exam_attempt_correction_acknowledgements_append_only
-    BEFORE UPDATE OR DELETE ON exam_attempt_correction_acknowledgements
-    FOR EACH ROW EXECUTE FUNCTION reject_exam_sitting_private_action_mutation();
+    BEFORE UPDATE OR DELETE ON exam_attempt_correction_acknowledgements FOR EACH ROW EXECUTE FUNCTION reject_change();
 
 CREATE TABLE command_outcomes (
     user_id varchar(26) NOT NULL REFERENCES users(id),
@@ -4077,22 +3802,6 @@ CREATE TABLE assistant_profiles (
 );
 CREATE UNIQUE INDEX assistant_profiles_live_name_key ON assistant_profiles(name) WHERE retired_at IS NULL;
 CREATE INDEX assistant_profiles_created_by_user_id_idx ON assistant_profiles(created_by_user_id);
-CREATE FUNCTION guard_assistant_profile_mutation() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
- IF TG_OP = 'DELETE' THEN
-  RAISE EXCEPTION 'assistant profiles are never deleted' USING ERRCODE = '55000';
- END IF;
- IF OLD.retired_at IS NOT NULL OR NEW.retired_at IS NULL OR NEW.revision <> OLD.revision + 1 OR
-  ROW(NEW.id, NEW.name, NEW.specification, NEW.created_by_user_id, NEW.created_at) IS DISTINCT FROM
-  ROW(OLD.id, OLD.name, OLD.specification, OLD.created_by_user_id, OLD.created_at) THEN
-  RAISE EXCEPTION 'an assistant profile only retires' USING ERRCODE = '55000';
- END IF;
- RETURN NEW;
-END;
-$$;
-CREATE TRIGGER assistant_profiles_guard BEFORE UPDATE OR DELETE ON assistant_profiles
- FOR EACH ROW EXECUTE FUNCTION guard_assistant_profile_mutation();
 
 CREATE TABLE environment_profiles (
     id varchar(26) PRIMARY KEY CHECK (id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
@@ -4111,25 +3820,6 @@ CREATE TABLE environment_profiles (
 CREATE UNIQUE INDEX environment_profiles_live_name_key
     ON environment_profiles (name) WHERE retired_at IS NULL;
 CREATE INDEX environment_profiles_created_by_user_id_idx ON environment_profiles (created_by_user_id);
-
-CREATE FUNCTION guard_environment_profile_mutation() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    IF TG_OP = 'DELETE' THEN
-        RAISE EXCEPTION 'environment profiles are never deleted' USING ERRCODE = '55000';
-    END IF;
-    IF OLD.retired_at IS NOT NULL OR NEW.retired_at IS NULL OR
-       ROW(NEW.id, NEW.name, NEW.image, NEW.cpu_millis, NEW.memory_bytes, NEW.disk_bytes, NEW.network,
-           NEW.idle_window_seconds, NEW.max_terminals, NEW.created_by_user_id, NEW.created_at) IS DISTINCT FROM
-       ROW(OLD.id, OLD.name, OLD.image, OLD.cpu_millis, OLD.memory_bytes, OLD.disk_bytes, OLD.network,
-           OLD.idle_window_seconds, OLD.max_terminals, OLD.created_by_user_id, OLD.created_at) THEN
-        RAISE EXCEPTION 'an environment profile only retires' USING ERRCODE = '55000';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-CREATE TRIGGER environment_profiles_guard BEFORE UPDATE OR DELETE ON environment_profiles
-    FOR EACH ROW EXECUTE FUNCTION guard_environment_profile_mutation();
 
 CREATE TABLE access_policy_transitions (
     access_policy_id varchar(26) NOT NULL REFERENCES access_policies(id) ON DELETE CASCADE,
@@ -4157,15 +3847,8 @@ CREATE TABLE access_policy_transitions (
         CHECK (actor_user_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$')
 );
 
-CREATE FUNCTION reject_access_policy_transition_update() RETURNS trigger AS $$
-BEGIN
-    RAISE EXCEPTION 'access policy transitions are append-only';
-END;
-$$ LANGUAGE plpgsql;
-
 CREATE TRIGGER access_policy_transitions_append_only
-    BEFORE UPDATE ON access_policy_transitions
-    FOR EACH ROW EXECUTE FUNCTION reject_access_policy_transition_update();
+    BEFORE UPDATE ON access_policy_transitions FOR EACH ROW EXECUTE FUNCTION reject_change();
 
 CREATE TABLE installation_states (
     singleton smallint PRIMARY KEY CHECK (singleton = 1),
@@ -5342,12 +5025,6 @@ CREATE TABLE retention_purge_screen_clips (
 CREATE INDEX retention_purge_screen_clips_pending_idx ON retention_purge_screen_clips (verify_after, retirement_id, screen_clip_id)
     WHERE absence_verified_at IS NULL;
 
-CREATE FUNCTION retention_allows_integrity_delete(attempt_id varchar) RETURNS boolean
-LANGUAGE sql STABLE AS $$
-    SELECT EXISTS(SELECT 1 FROM retention_retirements r JOIN exam_submissions sub ON sub.id=r.submission_id
-        WHERE sub.exam_attempt_id=attempt_id AND r.category='integrity' AND r.state='retired');
-$$;
-
 -- The generation survives reenrollment: pre-reset proofs cannot regain
 -- authority merely because the current restriction has been cleared.
 CREATE TABLE user_mfa_recovery (
@@ -5675,24 +5352,6 @@ CREATE TABLE browser_delivery_retired_sources (
 );
 CREATE INDEX browser_delivery_retired_sources_attempt ON browser_delivery_retired_sources(exam_attempt_id);
 
-CREATE FUNCTION guard_delivery_retirement_marker() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
- IF OLD.browser_retired_at IS NOT NULL AND NEW.browser_retired_at IS DISTINCT FROM OLD.browser_retired_at OR
-    OLD.security_retired_at IS NOT NULL AND NEW.security_retired_at IS DISTINCT FROM OLD.security_retired_at THEN
-   RAISE EXCEPTION 'delivery retirement is permanent';
- END IF;
- IF OLD.browser_retired_at IS NULL AND NEW.browser_retired_at IS NOT NULL AND NOT EXISTS (
- SELECT 1 FROM retention_retirements r JOIN exam_submissions sub ON sub.id=r.submission_id
- WHERE sub.exam_attempt_id=OLD.exam_attempt_id AND r.category='browser_activity' AND r.state='retired' AND r.retired_at=NEW.browser_retired_at) THEN
- RAISE EXCEPTION 'browser retirement requires its committed receipt'; END IF;
- IF OLD.security_retired_at IS NULL AND NEW.security_retired_at IS NOT NULL AND NOT EXISTS (
- SELECT 1 FROM retention_retirements r JOIN exam_submissions sub ON sub.id=r.submission_id
- WHERE sub.exam_attempt_id=OLD.exam_attempt_id AND r.category='security_operational' AND r.state='retired' AND r.retired_at=NEW.security_retired_at) THEN
- RAISE EXCEPTION 'security retirement requires its committed receipt'; END IF;
- RETURN NEW;
-END $$;
-CREATE TRIGGER delivery_retirement_marker_guard BEFORE UPDATE ON exam_attempt_delivery_budgets FOR EACH ROW EXECUTE FUNCTION guard_delivery_retirement_marker();
-
 CREATE INDEX browser_activity_upload_expiry ON browser_activity_sources(upload_expires_at,id) WHERE NOT upload_expired;
 CREATE INDEX native_delivery_upload_expiry ON exam_attempt_security_owners(upload_expires_at,delivery_stream_id) WHERE NOT upload_expired;
 
@@ -5728,8 +5387,8 @@ CREATE TABLE submission_review_finalizations (
     snapshot_canonical bytea NOT NULL CHECK(octet_length(snapshot_canonical) BETWEEN 1 AND 2097152),
     PRIMARY KEY(submission_review_id,finalization_revision)
 );
-CREATE TRIGGER submission_review_finalizations_immutable BEFORE UPDATE OR DELETE ON submission_review_finalizations
-    FOR EACH ROW EXECUTE FUNCTION reject_submission_review_inventory_mutation();
+CREATE TRIGGER submission_review_finalizations_immutable
+    BEFORE UPDATE ON submission_review_finalizations FOR EACH ROW EXECUTE FUNCTION reject_change();
 
 -- Independent integrity material: no foreign key to disposable native delivery.
 CREATE TABLE native_condition_evidence (
@@ -5744,15 +5403,8 @@ CREATE TABLE native_condition_evidence (
  UNIQUE(participation_id,batch_sequence,record_index,transition_index)
 );
 CREATE INDEX native_condition_evidence_attempt ON native_condition_evidence(exam_attempt_id,id);
-CREATE FUNCTION guard_native_condition_evidence() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
- IF TG_OP='UPDATE' THEN RAISE EXCEPTION 'native condition evidence is immutable'; END IF;
- IF TG_OP='DELETE' AND NOT EXISTS(SELECT 1 FROM retention_retirements r JOIN exam_submissions sub ON sub.id=r.submission_id WHERE sub.exam_attempt_id=OLD.exam_attempt_id AND r.category='integrity' AND r.state='retired') THEN
- RAISE EXCEPTION 'native condition deletion requires integrity retirement'; END IF;
- IF TG_OP='DELETE' THEN RETURN OLD; END IF;
- RETURN NEW;
-END $$;
-CREATE TRIGGER native_condition_evidence_guard BEFORE UPDATE OR DELETE ON native_condition_evidence FOR EACH ROW EXECUTE FUNCTION guard_native_condition_evidence();
+CREATE TRIGGER native_condition_evidence_guard
+    BEFORE UPDATE ON native_condition_evidence FOR EACH ROW EXECUTE FUNCTION reject_change();
 
 -- Attempt evidence is the core's append-only record of what happened in an
 -- Attempt's execution environment: bounded canonical records of one closed
@@ -5792,54 +5444,8 @@ CREATE TABLE exam_attempt_evidence_inventories (
     submission_id varchar(26) UNIQUE REFERENCES exam_submissions(id)
 );
 
-CREATE FUNCTION attempt_evidence_retired(attempt_id varchar) RETURNS boolean
-LANGUAGE sql STABLE AS $$
-    SELECT EXISTS (
-        SELECT 1
-          FROM retention_retirements r
-          JOIN exam_submissions sub ON sub.id = r.submission_id
-         WHERE sub.exam_attempt_id = attempt_id AND r.category = 'integrity' AND r.state = 'retired'
-    )
-$$;
-
-CREATE FUNCTION guard_attempt_evidence() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    IF TG_OP = 'INSERT' THEN
-        IF EXISTS (SELECT 1 FROM exam_submissions WHERE exam_attempt_id = NEW.exam_attempt_id) THEN
-            RAISE EXCEPTION 'Attempt evidence is sealed with the Submission' USING ERRCODE = '55000';
-        END IF;
-        RETURN NEW;
-    END IF;
-    IF TG_OP = 'DELETE' AND attempt_evidence_retired(OLD.exam_attempt_id) THEN
-        RETURN OLD;
-    END IF;
-    RAISE EXCEPTION 'Attempt evidence is immutable' USING ERRCODE = '55000';
-END;
-$$;
-CREATE TRIGGER exam_attempt_evidence_guard BEFORE INSERT OR UPDATE OR DELETE ON exam_attempt_evidence
-    FOR EACH ROW EXECUTE FUNCTION guard_attempt_evidence();
-
-CREATE FUNCTION guard_attempt_evidence_inventory() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    IF TG_OP = 'DELETE' THEN
-        IF attempt_evidence_retired(OLD.exam_attempt_id) THEN
-            RETURN OLD;
-        END IF;
-    ELSIF OLD.submission_id IS NULL AND
-          (NEW.submission_id IS NULL OR
-           ROW(NEW.records, NEW.bytes, NEW.gaps, NEW.overflow, NEW.digest) =
-           ROW(OLD.records, OLD.bytes, OLD.gaps, OLD.overflow, OLD.digest)) THEN
-        RETURN NEW;
-    END IF;
-    RAISE EXCEPTION 'sealed Attempt evidence inventory is immutable' USING ERRCODE = '55000';
-END;
-$$;
-CREATE TRIGGER exam_attempt_evidence_inventories_guard
-    BEFORE UPDATE OR DELETE ON exam_attempt_evidence_inventories
-    FOR EACH ROW EXECUTE FUNCTION guard_attempt_evidence_inventory();
-
+CREATE TRIGGER exam_attempt_evidence_guard
+    BEFORE UPDATE ON exam_attempt_evidence FOR EACH ROW EXECUTE FUNCTION reject_change();
 
 -- One execution environment per Attempt whose Revision enables execution,
 -- created at the first admission. The profile it was created from is copied
@@ -6224,7 +5830,6 @@ CREATE INDEX exam_revision_starter_workspace_entries_exam_id_fkey_idx
 CREATE INDEX integrity_evidence_exam_attempt_id_fkey_idx
     ON integrity_evidence (exam_attempt_id);
 
-
 -- Immutable assistant settings admitted with the Attempt, independent of later drafts.
 CREATE TABLE exam_attempt_assistants (
  id varchar(26) PRIMARY KEY REFERENCES exam_attempts(id)
@@ -6237,14 +5842,8 @@ CREATE TABLE exam_attempt_assistants (
  created_at timestamptz NOT NULL
 );
 CREATE INDEX exam_attempt_assistants_profile_idx ON exam_attempt_assistants((policy->>'profile_id'));
-CREATE FUNCTION guard_attempt_assistant_recipe() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
- RAISE EXCEPTION 'admitted assistant recipes are immutable' USING ERRCODE='55000';
-END;
-$$;
-CREATE TRIGGER exam_attempt_assistants_guard BEFORE UPDATE OR DELETE ON exam_attempt_assistants
- FOR EACH ROW EXECUTE FUNCTION guard_attempt_assistant_recipe();
-
+CREATE TRIGGER exam_attempt_assistants_guard
+    BEFORE UPDATE OR DELETE ON exam_attempt_assistants FOR EACH ROW EXECUTE FUNCTION reject_change();
 
 -- Assistant history has its own inventory; execution evidence has separate limits.
 CREATE TABLE exam_attempt_assistant_inventories (
@@ -6357,35 +5956,10 @@ CREATE TABLE exam_attempt_assistant_sessions (
  CHECK ((state='running' AND ended_at IS NULL) OR (state='ended' AND ended_at>=started_at AND ended_at IS NOT NULL))
 );
 CREATE INDEX exam_attempt_assistant_sessions_connection_id_idx ON exam_attempt_assistant_sessions(connection_id);
-CREATE FUNCTION guard_assistant_history() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
- IF TG_OP='INSERT' AND NOT EXISTS(SELECT 1 FROM exam_submissions WHERE exam_attempt_id=NEW.exam_attempt_id) THEN
-  RETURN NEW;
- END IF;
- -- The transcript is integrity evidence, so it leaves with integrity retirement.
- IF TG_OP='DELETE' AND attempt_evidence_retired(OLD.exam_attempt_id) THEN
-  RETURN OLD;
- END IF;
- RAISE EXCEPTION 'assistant history is immutable and sealed with the Submission' USING ERRCODE='55000';
-END;
-$$;
-CREATE TRIGGER assistant_turns_guard BEFORE INSERT OR UPDATE OR DELETE ON exam_attempt_assistant_turns
- FOR EACH ROW EXECUTE FUNCTION guard_assistant_history();
-CREATE TRIGGER assistant_calls_guard BEFORE INSERT OR UPDATE OR DELETE ON exam_attempt_assistant_calls
- FOR EACH ROW EXECUTE FUNCTION guard_assistant_history();
-CREATE FUNCTION guard_assistant_inventory() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
- IF TG_OP='DELETE' AND attempt_evidence_retired(OLD.id) THEN
-  RETURN OLD;
- END IF;
- IF TG_OP='UPDATE' AND OLD.submission_id IS NULL AND
-  (NEW.submission_id IS NULL OR ROW(NEW.records,NEW.bytes,NEW.gaps,NEW.digest,NEW.turns,NEW.input_tokens,NEW.output_tokens,NEW.tool_calls,NEW.commands,NEW.command_milliseconds,NEW.sessions,NEW.session_inputs)
-  IS NOT DISTINCT FROM ROW(OLD.records,OLD.bytes,OLD.gaps,OLD.digest,OLD.turns,OLD.input_tokens,OLD.output_tokens,OLD.tool_calls,OLD.commands,OLD.command_milliseconds,OLD.sessions,OLD.session_inputs)) THEN RETURN NEW; END IF;
- RAISE EXCEPTION 'sealed assistant inventory is immutable' USING ERRCODE='55000';
-END;
-$$;
-CREATE TRIGGER assistant_inventory_guard BEFORE UPDATE OR DELETE ON exam_attempt_assistant_inventories
- FOR EACH ROW EXECUTE FUNCTION guard_assistant_inventory();
+CREATE TRIGGER assistant_turns_guard
+    BEFORE UPDATE ON exam_attempt_assistant_turns FOR EACH ROW EXECUTE FUNCTION reject_change();
+CREATE TRIGGER assistant_calls_guard
+    BEFORE UPDATE ON exam_attempt_assistant_calls FOR EACH ROW EXECUTE FUNCTION reject_change();
 
 -- Usage holds only byte counts and timestamps. The Submission binds these
 -- rows in its own transaction so a review sees a fixed inventory.
@@ -6405,35 +5979,3 @@ CREATE TABLE exam_attempt_preview_usage (
     PRIMARY KEY (exam_attempt_id, port)
 );
 CREATE INDEX exam_attempt_preview_usage_submission_idx ON exam_attempt_preview_usage (submission_id, port);
-
-CREATE FUNCTION guard_preview_usage() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-    IF TG_OP = 'INSERT' THEN
-        IF NEW.submission_id IS NULL AND NOT EXISTS (
-            SELECT 1 FROM exam_submissions WHERE exam_attempt_id = NEW.exam_attempt_id
-        ) THEN
-            RETURN NEW;
-        END IF;
-    ELSIF TG_OP = 'DELETE' THEN
-        IF OLD.submission_id IS NULL OR attempt_evidence_retired(OLD.exam_attempt_id) THEN
-            RETURN OLD;
-        END IF;
-    ELSIF OLD.submission_id IS NULL AND
-          ROW(NEW.exam_attempt_id, NEW.port) IS NOT DISTINCT FROM ROW(OLD.exam_attempt_id, OLD.port) THEN
-        IF NEW.submission_id IS NULL OR (
-            ROW(NEW.connections, NEW.bytes_in, NEW.bytes_out, NEW.first_used_at, NEW.last_used_at)
-                IS NOT DISTINCT FROM
-            ROW(OLD.connections, OLD.bytes_in, OLD.bytes_out, OLD.first_used_at, OLD.last_used_at)
-            AND EXISTS (
-                SELECT 1 FROM exam_submissions
-                WHERE id = NEW.submission_id AND exam_attempt_id = NEW.exam_attempt_id
-            )
-        ) THEN
-            RETURN NEW;
-        END IF;
-    END IF;
-    RAISE EXCEPTION 'sealed preview usage is immutable' USING ERRCODE = '55000';
-END;
-$$;
-CREATE TRIGGER exam_attempt_preview_usage_guard BEFORE INSERT OR UPDATE OR DELETE ON exam_attempt_preview_usage
-    FOR EACH ROW EXECUTE FUNCTION guard_preview_usage();

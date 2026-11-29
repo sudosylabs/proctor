@@ -1289,7 +1289,8 @@ func persistReview(ctx context.Context, tx *sqlxTxWrapper, review *model.Submiss
 			evidence_inventory_digest = ?, updated_at = ?, finalized_at = ?,
 			finalized_by_user_id = ?, released_at = ?, released_by_user_id = ?
 		WHERE id = ?
-			AND revision = ?`,
+			AND revision = ?
+			AND updated_at <= ?`,
 		string(review.State),
 		string(review.ReleaseState),
 		review.Revision,
@@ -1306,6 +1307,7 @@ func persistReview(ctx context.Context, tx *sqlxTxWrapper, review *model.Submiss
 		releasedBy,
 		review.ID.String(),
 		expected,
+		review.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("persist Submission Review: %w", err)
@@ -1351,6 +1353,10 @@ func saveReviewDecision(
 
 	if err != nil {
 		return examIntegrityReviewOutcome{}, err
+	}
+
+	if review.State != model.SubmissionReviewDraft {
+		return examIntegrityReviewOutcome{}, store.NewErrConflict("submission_review", "integrity_review_revision", nil)
 	}
 
 	var flagExists bool
@@ -1431,7 +1437,8 @@ func saveReviewDecision(
 				SET inventory_stale = false, outcome = ?, revision = ?, actor_user_id = ?,
 					private_rationale = ?, decided_at = ?
 				WHERE id = ?
-					AND revision = ?`,
+					AND revision = ?
+					AND decided_at <= ?`,
 				string(decision.Outcome),
 				decision.Revision,
 				decision.ActorUserID.String(),
@@ -1439,6 +1446,7 @@ func saveReviewDecision(
 				decision.DecidedAt,
 				decision.ID.String(),
 				input.ExpectedRevision,
+				decision.DecidedAt,
 			)
 			if err == nil {
 				affected, e := result.RowsAffected()

@@ -826,7 +826,7 @@ func suspendForIntegrityPolicy(
 	result, err := tx.Exec(
 		ctx,
 		`UPDATE exam_attempts
-		SET state = ?, updated_at = ?, revision = ?
+		SET state = ?, updated_at = GREATEST(updated_at, ?), revision = ?
 		WHERE id = ?
 			AND revision = ?
 			AND state = ?`,

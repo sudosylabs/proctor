@@ -221,13 +221,17 @@ func applyParticipationRenewal(
 		WHERE id = ?
 			AND exam_attempt_id = ?
 			AND state = 'active'
-			AND renewal_sequence = ?`,
+			AND renewal_sequence = ?
+			AND updated_at <= ?
+			AND lease_expires_at <= ?`,
 		participation.RenewalSequence,
 		participation.UpdatedAt,
 		participation.LeaseExpiresAt,
 		input.ParticipationID.String(),
 		input.AttemptID.String(),
 		row.RenewalSequence,
+		participation.UpdatedAt,
+		participation.LeaseExpiresAt,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("renew Attempt Participation: %w", err)
@@ -575,7 +579,7 @@ func endParticipation(
 	deliveryAt time.Time,
 ) error {
 	result, err := tx.Exec(ctx, `UPDATE exam_attempt_participations
-		SET state = 'ended', updated_at = ?, ended_at = ?, end_reason = ?
+		SET state = 'ended', updated_at = GREATEST(updated_at, ?), ended_at = ?, end_reason = ?
 		WHERE id = ? AND exam_attempt_id = ? AND generation = ? AND state = 'active'`,
 		participation.UpdatedAt, participation.EndedAt.Time, participation.EndReason,
 		participation.ID.String(), participation.AttemptID.String(), participation.Generation)
@@ -596,19 +600,24 @@ func persistParticipationExpiry(
 	change participationExpiryChange,
 ) error {
 	attempt, participation, flag, evidence, suspension := change.attempt, change.participation, change.flag, change.evidence, change.suspension
-	if _, err := tx.Exec(
+	result, err := tx.Exec(
 		ctx,
 		`UPDATE exam_attempts
-		SET state = ?, updated_at = ?, revision = ?
+		SET state = ?, updated_at = GREATEST(updated_at, ?), revision = ?
 		WHERE id = ?
+			AND state = 'active'
 			AND revision = ?`,
 		attempt.State,
 		attempt.UpdatedAt,
 		attempt.Revision,
 		input.AttemptID.String(),
 		row.AttemptRevision,
-	); err != nil {
+	)
+	if err != nil {
 		return fmt.Errorf("suspend Exam Attempt: %w", err)
+	}
+	if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
+		return store.NewErrConflict("exam_attempt", "exam_attempt_revision", rowsErr)
 	}
 
 	if err := endParticipation(ctx, tx, participation, model.DeliveryClosedParticipation, row.LeaseExpiresAt); err != nil {

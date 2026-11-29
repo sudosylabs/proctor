@@ -467,9 +467,9 @@ func scheduleRetention(
 }
 
 func commitRetention(ctx context.Context, tx *sqlxTxWrapper, retirement *model.RetentionRetirement, at time.Time) error {
-	// This named transition is the only ordinary SQL path authorizing the
-	// immutability guards' deletion exception. The receipt commits with removal.
-	_, err := tx.Exec(
+	// Only the transaction that moves the receipt out of grace may remove
+	// the protected rows. The receipt and the removal commit together.
+	result, err := tx.Exec(
 		ctx,
 		`UPDATE retention_retirements SET state = 'retired', retired_at = ? WHERE id = ? AND state = 'grace'`,
 		at,
@@ -477,6 +477,9 @@ func commitRetention(ctx context.Context, tx *sqlxTxWrapper, retirement *model.R
 	)
 	if err != nil {
 		return err
+	}
+	if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
+		return store.NewErrConflict("retention_retirement", "retention_retirement_state", rowsErr)
 	}
 	switch retirement.Category {
 	case model.RetentionCategoryIntegrity:
@@ -494,8 +497,8 @@ func commitRetention(ctx context.Context, tx *sqlxTxWrapper, retirement *model.R
 
 func retireSubmissionIntegrity(ctx context.Context, tx *sqlxTxWrapper, id model.SubmissionID, at time.Time) error {
 	// Private review text and derived inventories expire with their evidence.
-	// Delete children first, while the retirement receipt is visible to the
-	// immutable-record guards. An export keeps only its ID, so its archive and
+	// Delete children first after the receipt has moved to retired. An export
+	// keeps only its ID, so its archive and
 	// exact retry survive source retirement. Screen clip chunk keys are
 	// reserved for the file content purge before their rows go.
 	if _, err := tx.Exec(ctx, `INSERT INTO retention_purge_screen_clips(retirement_id, screen_clip_id, chunk_count)

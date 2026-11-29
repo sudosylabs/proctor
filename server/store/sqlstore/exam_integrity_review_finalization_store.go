@@ -43,7 +43,7 @@ func finalizeReview(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamInt
 	if err != nil {
 		return examIntegrityReviewOutcome{}, err
 	}
-	if review.ID != input.ReviewID || review.Revision != input.ExpectedRevision {
+	if review.ID != input.ReviewID || review.Revision != input.ExpectedRevision || review.State != model.SubmissionReviewDraft {
 		return examIntegrityReviewOutcome{}, store.NewErrConflict("submission_review", "integrity_review_revision", nil)
 	}
 

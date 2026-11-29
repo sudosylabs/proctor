@@ -131,7 +131,7 @@ func appendAttemptEvidence(
 	if !inventory.Admits(len(canonical)) {
 		if _, err = tx.Exec(ctx, `UPDATE exam_attempt_evidence_inventories
 			SET overflow = overflow + 1
-			WHERE exam_attempt_id = ?`, attemptID.String()); err != nil {
+			WHERE exam_attempt_id = ? AND submission_id IS NULL`, attemptID.String()); err != nil {
 			return nil, fmt.Errorf("count refused Attempt evidence: %w", err)
 		}
 		return &store.ExamAttemptEvidenceAppendResult{Refused: true}, nil
@@ -151,7 +151,7 @@ func appendAttemptEvidence(
 	}
 	if _, err = tx.Exec(ctx, `UPDATE exam_attempt_evidence_inventories
 		SET records = ?, bytes = ?, gaps = ?, digest = ?
-		WHERE exam_attempt_id = ?`,
+		WHERE exam_attempt_id = ? AND submission_id IS NULL`,
 		inventory.Records, inventory.Bytes, inventory.Gaps, inventory.Digest, attemptID.String()); err != nil {
 		return nil, fmt.Errorf("extend Attempt evidence inventory: %w", err)
 	}
@@ -168,8 +168,9 @@ func lockAttemptEvidenceInventory(
 	if _, err := tx.Exec(ctx, `INSERT INTO exam_attempt_evidence_inventories (
 			exam_attempt_id, records, bytes, gaps, overflow, digest, submission_id
 		)
-		VALUES (?, 0, 0, 0, 0, ?, NULL)
-		ON CONFLICT (exam_attempt_id) DO NOTHING`, attemptID.String(), emptyAttemptEvidenceDigest); err != nil {
+		SELECT ?, 0, 0, 0, 0, ?, NULL
+		WHERE NOT EXISTS (SELECT 1 FROM exam_submissions WHERE exam_attempt_id = ?)
+		ON CONFLICT (exam_attempt_id) DO NOTHING`, attemptID.String(), emptyAttemptEvidenceDigest, attemptID.String()); err != nil {
 		return model.AttemptEvidenceInventory{}, fmt.Errorf("create Attempt evidence inventory: %w", err)
 	}
 	var row attemptEvidenceInventoryRow
@@ -177,6 +178,9 @@ func lockAttemptEvidenceInventory(
 		FROM exam_attempt_evidence_inventories
 		WHERE exam_attempt_id = ?
 		FOR UPDATE`, attemptID.String()); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return model.AttemptEvidenceInventory{}, store.NewErrNotFound("exam_attempt_access", attemptID.String())
+		}
 		return model.AttemptEvidenceInventory{}, fmt.Errorf("lock Attempt evidence inventory: %w", err)
 	}
 	if row.SubmissionID.Valid {

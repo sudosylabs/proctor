@@ -775,17 +775,27 @@ func insertVoluntaryExamSubmissionHeader(
 }
 
 func bindExamSubmissionInventories(ctx context.Context, tx *sqlxTxWrapper, submission *model.ExamSubmission) error {
-	if _, err := tx.Exec(ctx, `INSERT INTO exam_attempt_evidence_inventories (
+	result, err := tx.Exec(ctx, `INSERT INTO exam_attempt_evidence_inventories (
 		exam_attempt_id, records, bytes, gaps, overflow, digest, submission_id
 	) VALUES (?, 0, 0, 0, 0, ?, ?)
-	ON CONFLICT (exam_attempt_id) DO UPDATE SET submission_id = EXCLUDED.submission_id`,
-		submission.AttemptID.String(), model.NewAttemptEvidenceInventory().Digest, submission.ID.String()); err != nil {
+	ON CONFLICT (exam_attempt_id) DO UPDATE SET submission_id = EXCLUDED.submission_id
+	WHERE exam_attempt_evidence_inventories.submission_id IS NULL`,
+		submission.AttemptID.String(), model.NewAttemptEvidenceInventory().Digest, submission.ID.String())
+	if err != nil {
 		return fmt.Errorf("bind Attempt evidence inventory to Submission: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO exam_attempt_assistant_inventories (id, digest, submission_id) VALUES (?, ?, ?)
-	ON CONFLICT (id) DO UPDATE SET submission_id = EXCLUDED.submission_id`,
-		submission.AttemptID.String(), model.NewAssistantInventory().Digest, submission.ID.String()); err != nil {
+	if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
+		return store.NewErrConflict("attempt_evidence_inventory", "submission_sealed", rowsErr)
+	}
+	result, err = tx.Exec(ctx, `INSERT INTO exam_attempt_assistant_inventories (id, digest, submission_id) VALUES (?, ?, ?)
+	ON CONFLICT (id) DO UPDATE SET submission_id = EXCLUDED.submission_id
+	WHERE exam_attempt_assistant_inventories.submission_id IS NULL`,
+		submission.AttemptID.String(), model.NewAssistantInventory().Digest, submission.ID.String())
+	if err != nil {
 		return fmt.Errorf("bind Assistant inventory to Submission: %w", err)
+	}
+	if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
+		return store.NewErrConflict("assistant_inventory", "submission_sealed", rowsErr)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE exam_attempt_preview_usage SET submission_id = ?
 		WHERE exam_attempt_id = ? AND submission_id IS NULL`,
@@ -1103,7 +1113,7 @@ func persistSubmittedExamAttempt(
 	result, err := tx.Exec(
 		ctx,
 		`UPDATE exam_attempts
-		SET state = ?, updated_at = ?, submitted_at = ?, revision = ?
+		SET state = ?, updated_at = GREATEST(updated_at, ?), submitted_at = ?, revision = ?
 		WHERE id = ?
 			AND state = 'active'
 			AND revision = ?`,

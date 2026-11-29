@@ -44,12 +44,16 @@ const assistantInventoryColumns = `records,bytes,gaps,digest,submission_id,turns
 
 func lockAssistantInventory(ctx context.Context, tx *sqlxTxWrapper, id model.ExamAttemptID) (assistantInventoryRow, error) {
 	var row assistantInventoryRow
-	if _, err := tx.Exec(ctx, `INSERT INTO exam_attempt_assistant_inventories(id,digest) VALUES(?,?) ON CONFLICT(id) DO NOTHING`,
-		id.String(), model.NewAssistantInventory().Digest); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO exam_attempt_assistant_inventories(id,digest)
+		SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM exam_submissions WHERE exam_attempt_id = ?)
+		ON CONFLICT(id) DO NOTHING`, id.String(), model.NewAssistantInventory().Digest, id.String()); err != nil {
 		return row, err
 	}
 	err := tx.Get(ctx, &row, `SELECT `+assistantInventoryColumns+` FROM exam_attempt_assistant_inventories WHERE id=? FOR UPDATE`, id.String())
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return row, store.NewErrNotFound("exam_attempt_access", id.String())
+		}
 		return row, fmt.Errorf("lock assistant inventory: %w", err)
 	}
 	if row.SubmissionID.Valid {
@@ -210,7 +214,7 @@ func appendAssistantRecord(ctx context.Context, tx *sqlxTxWrapper, id model.Exam
 	if err != nil {
 		return nil, fmt.Errorf("append assistant record: %w", err)
 	}
-	_, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_inventories SET records=?,bytes=?,gaps=?,digest=? WHERE id=?`, next.Records,
+	_, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_inventories SET records=?,bytes=?,gaps=?,digest=? WHERE id=? AND submission_id IS NULL`, next.Records,
 		next.Bytes, next.Gaps, next.Digest, id.String())
 	if err != nil {
 		return nil, fmt.Errorf("extend assistant inventory: %w", err)
@@ -284,7 +288,7 @@ func (s *SQLAssistantTranscriptStore) ReserveModel(ctx context.Context, input *s
 			return false, store.NewErrConflict("assistant_model", "assistant_budget_exhausted", nil)
 		}
 		if _, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_inventories SET input_tokens=input_tokens+?,output_tokens=output_tokens+?
-		WHERE id=?`, input.InputTokens, input.OutputTokens, input.Access.Editor.AttemptID.String()); err != nil {
+		WHERE id=? AND submission_id IS NULL`, input.InputTokens, input.OutputTokens, input.Access.Editor.AttemptID.String()); err != nil {
 			return false, err
 		}
 		_, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_runs SET reserved_input=?,reserved_output=? WHERE id=?`, input.InputTokens,
@@ -311,7 +315,7 @@ func (s *SQLAssistantTranscriptStore) CompleteModel(ctx context.Context, input *
 			return model.AssistantUsage{}, err
 		}
 		if _, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_inventories SET input_tokens=input_tokens-?,output_tokens=output_tokens-?
-		WHERE id=?`, run.ReservedInput-usage.InputTotal(), run.ReservedOutput-usage.Output, input.Access.Editor.AttemptID.String()); err != nil {
+		WHERE id=? AND submission_id IS NULL`, run.ReservedInput-usage.InputTotal(), run.ReservedOutput-usage.Output, input.Access.Editor.AttemptID.String()); err != nil {
 			return model.AssistantUsage{}, err
 		}
 		_, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_runs SET
@@ -398,7 +402,7 @@ func (s *SQLAssistantTranscriptStore) appendCall(ctx context.Context, input *sto
 			if inventory.ToolCalls >= int64(recipe.Policy.Budgets.ToolCalls) {
 				return nil, store.NewErrConflict("assistant_call", "assistant_budget_exhausted", nil)
 			}
-			if _, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_inventories SET tool_calls=tool_calls+1 WHERE id=?`,
+			if _, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_inventories SET tool_calls=tool_calls+1 WHERE id=? AND submission_id IS NULL`,
 				input.Access.Editor.AttemptID.String()); err != nil {
 				return nil, err
 			}
@@ -414,7 +418,7 @@ func (s *SQLAssistantTranscriptStore) appendCall(ctx context.Context, input *sto
 			if _, err = lockAssistantInventory(ctx, tx, input.Access.Editor.AttemptID); err != nil {
 				return nil, err
 			}
-			if _, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_inventories SET command_milliseconds=command_milliseconds-? WHERE id=?`,
+			if _, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_inventories SET command_milliseconds=command_milliseconds-? WHERE id=? AND submission_id IS NULL`,
 				run.ReservedCommandMilliseconds-used, input.Access.Editor.AttemptID.String()); err != nil {
 				return nil, err
 			}

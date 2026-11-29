@@ -21,6 +21,7 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -337,6 +338,8 @@ func renderTimer(interfaces []interfaceSpec, _ map[string]struct{}) ([]byte, err
 		return nil, fmt.Errorf("root Store interface not found")
 	}
 
+	writeTimerMethodNames(&output, interfaces)
+
 	output.WriteString("type timedStores struct {\n")
 	for _, spec := range modelStores {
 		field := lowerFirst(strings.TrimSuffix(spec.name, "Store"))
@@ -379,6 +382,32 @@ func renderTimer(interfaces []interfaceSpec, _ map[string]struct{}) ([]byte, err
 	}
 	output.WriteString(")\n")
 	return output.Bytes(), nil
+}
+
+func writeTimerMethodNames(output *bytes.Buffer, interfaces []interfaceSpec) {
+	names := make(map[string]struct{})
+	for _, spec := range interfaces {
+		for _, method := range spec.methods {
+			if _, accessor := accessorResult(method); spec.name == "Store" && accessor {
+				continue
+			}
+			names[methodIdentifier(method.name)] = struct{}{}
+		}
+	}
+	output.WriteString("const (\n")
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		fmt.Fprintf(output, "\tmethod%s methodName = %q\n", name, timerMethodLabel(name))
+	}
+	output.WriteString(")\n\n")
+}
+
+func timerMethodLabel(name string) string {
+	if name == "AppendAttemptEvidence" {
+		// Keep the published label for attempts' environment evidence.
+		return "append_environment_evidence"
+	}
+	// Treat the plural of ID as a single word.
+	return camelToSnake(strings.ReplaceAll(name, "IDs", "Ids"))
 }
 
 func renderEmbedded(interfaces []interfaceSpec, packageName, storesPrefix string, retried *retryMethods) ([]byte, error) {

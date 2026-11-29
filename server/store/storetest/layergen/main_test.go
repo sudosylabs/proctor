@@ -32,6 +32,14 @@ func TestMethodIdentifierPreservesIDInitialism(t *testing.T) {
 	require.Equal(t, "GetByIDs", methodIdentifier("GetByIDs"))
 }
 
+func TestTimerMethodLabelPreservesExistingMetrics(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, "append_environment_evidence", timerMethodLabel("AppendAttemptEvidence"))
+	require.Equal(t, "get_by_ids", timerMethodLabel("GetByIDs"))
+	require.Equal(t, "get_academic_unit_id", timerMethodLabel("GetAcademicUnitID"))
+}
+
 func TestParseInterfacesExpandsCatalogAndOrdersByAccessor(t *testing.T) {
 	t.Parallel()
 

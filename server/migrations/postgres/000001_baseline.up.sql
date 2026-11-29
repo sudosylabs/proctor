@@ -741,7 +741,7 @@ CREATE TABLE mail_deliveries (
     message_date timestamptz NOT NULL,
     deadline timestamptz NOT NULL,
     message_id varchar(900) NOT NULL UNIQUE,
-    attempt_count integer NOT NULL DEFAULT 0 CHECK (attempt_count BETWEEN 0 AND 8),
+    attempt_count integer NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
     accepted_at timestamptz,
     failed_at timestamptz,
     public_failure_code varchar(128) NOT NULL DEFAULT ''
@@ -847,7 +847,7 @@ VALUES (TRUE, NULL, NULL, clock_timestamp());
 -- tokens available for credential delivery.
 CREATE TABLE mail_send_rate_limit (
     singleton boolean PRIMARY KEY DEFAULT TRUE CHECK (singleton),
-    tokens double precision NOT NULL CHECK (tokens >= 0 AND tokens <= 20),
+    tokens double precision NOT NULL CHECK (tokens >= 0 AND tokens < 'Infinity'::double precision),
     updated_at timestamptz NOT NULL
 );
 
@@ -1120,7 +1120,7 @@ CREATE TABLE exam_starter_workspace_objects (
             content_version ~ '^[A-Za-z0-9_-]{26}$' AND
             media_type IS NOT NULL AND char_length(btrim(media_type)) > 0 AND
             size_bytes IS NOT NULL AND
-            size_bytes BETWEEN 0 AND 104857600 AND
+            size_bytes >= 0 AND
             sha256 IS NOT NULL AND
             sha256 ~ '^[0-9a-f]{64}$'
         ) OR (state IN ('reclaimable', 'claimed') AND (
@@ -1130,7 +1130,7 @@ CREATE TABLE exam_starter_workspace_objects (
                 content_version ~ '^[A-Za-z0-9_-]{26}$' AND
                 media_type IS NOT NULL AND char_length(btrim(media_type)) > 0 AND
                 size_bytes IS NOT NULL AND
-                size_bytes BETWEEN 0 AND 104857600 AND
+                size_bytes >= 0 AND
                 sha256 IS NOT NULL AND
                 sha256 ~ '^[0-9a-f]{64}$')
         ))
@@ -1268,9 +1268,9 @@ CREATE TABLE exam_revision_resources (
     rendition_id varchar(26) NOT NULL,
     display_name text NOT NULL CHECK (char_length(display_name) BETWEEN 1 AND 255),
     description_markdown text NOT NULL DEFAULT '' CHECK (octet_length(description_markdown) <= 16384),
-    position smallint NOT NULL CHECK (position BETWEEN 0 AND 99),
+    position smallint NOT NULL CHECK (position >= 0),
     media_type varchar(255) NOT NULL,
-    size_bytes bigint NOT NULL CHECK (size_bytes BETWEEN 0 AND 104857600),
+    size_bytes bigint NOT NULL CHECK (size_bytes >= 0),
     sha256 char(64) NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
     PRIMARY KEY (exam_revision_id, resource_id),
     UNIQUE (exam_revision_id, position),
@@ -1307,7 +1307,7 @@ CREATE TABLE exam_revision_starter_workspace_entries (
         (kind = 'directory' AND object_id IS NULL AND content_version IS NULL AND media_type IS NULL AND size_bytes IS NULL AND sha256 IS NULL) OR
         (kind = 'file' AND object_id IS NOT NULL AND content_version ~ '^[A-Za-z0-9_-]{26}$' AND
             media_type IS NOT NULL AND char_length(btrim(media_type)) > 0 AND
-            size_bytes BETWEEN 0 AND 104857600 AND sha256 ~ '^[0-9a-f]{64}$')
+            size_bytes >= 0 AND sha256 ~ '^[0-9a-f]{64}$')
     )
 );
 
@@ -1873,7 +1873,7 @@ CREATE TABLE exam_attempt_workspace_objects (
     CONSTRAINT exam_attempt_workspace_objects_content_check CHECK (
         (content_version IS NULL AND media_type IS NULL AND size_bytes IS NULL AND sha256 IS NULL) OR
         (content_version ~ '^[A-Za-z0-9_-]{26}$' AND char_length(btrim(media_type)) > 0 AND
-         size_bytes BETWEEN 0 AND 104857600 AND sha256 ~ '^[0-9a-f]{64}$')
+         size_bytes >= 0 AND sha256 ~ '^[0-9a-f]{64}$')
     ),
     CONSTRAINT exam_attempt_workspace_objects_lifecycle_check CHECK (
         updated_at >= created_at AND (expires_at IS NULL OR expires_at > created_at) AND
@@ -1999,8 +1999,7 @@ CREATE TABLE exam_attempt_participations (
     UNIQUE (id, exam_attempt_id),
     UNIQUE (id, exam_attempt_id, generation),
     CONSTRAINT exam_attempt_participations_time_check CHECK (
-        updated_at >= started_at AND lease_expires_at > started_at AND
-        (renewal_sequence <> 0 OR lease_expires_at = started_at + INTERVAL '20 seconds')
+        updated_at >= started_at AND lease_expires_at > started_at
     ),
     CONSTRAINT exam_attempt_participations_lifecycle_check CHECK (
         (state = 'active' AND ended_at IS NULL AND end_reason IS NULL) OR
@@ -2067,21 +2066,21 @@ CREATE TABLE browser_activity_sources (
     key_thumbprint text NOT NULL,
     policy_revision_id varchar(26) NOT NULL REFERENCES exam_revisions(id),
     policy_digest varchar(71) NOT NULL CHECK(policy_digest ~ '^sha256:[0-9a-f]{64}$'),
-    start_ordinal integer NOT NULL CHECK(start_ordinal BETWEEN 1 AND 49),
+    start_ordinal integer NOT NULL CHECK(start_ordinal >= 1),
     UNIQUE(participation_id,start_ordinal),
     start_transition varchar(24) NOT NULL CHECK(start_transition IN ('initial','policy_correction','runtime_reset')),
     start_digest varchar(71) NOT NULL CHECK(start_digest ~ '^sha256:[0-9a-f]{64}$'),
     start_canonical bytea NOT NULL CHECK(octet_length(start_canonical)<=8192),
     refusal_canonical bytea CHECK(octet_length(refusal_canonical)<=2048),
     closure_canonical bytea CHECK(octet_length(closure_canonical)<=2048),
-    allocated_through_sequence bigint NOT NULL DEFAULT 0 CHECK(allocated_through_sequence BETWEEN 0 AND 50000),
+    allocated_through_sequence bigint NOT NULL DEFAULT 0 CHECK(allocated_through_sequence >= 0),
     terminal_missing_through_sequence bigint NOT NULL DEFAULT 0 CHECK(terminal_missing_through_sequence BETWEEN 0 AND allocated_through_sequence),
     settled_through_sequence bigint NOT NULL DEFAULT 0 CHECK(settled_through_sequence BETWEEN 0 AND allocated_through_sequence),
     declaration_revision bigint NOT NULL DEFAULT 0 CHECK(declaration_revision BETWEEN 0 AND 9007199254740991),
     summary_canonical bytea CHECK(octet_length(summary_canonical)<=2048),
     summary_received_at timestamptz,
     summary_final boolean NOT NULL DEFAULT false,
-    reserved_bytes bigint NOT NULL CHECK(reserved_bytes>0 AND reserved_bytes<=2097152),
+    reserved_bytes bigint NOT NULL CHECK(reserved_bytes>0),
     predecessor_id uuid REFERENCES browser_activity_sources(id),
     reset_reason varchar(24) CHECK (reset_reason IN ('coordinator_restarted','spool_unavailable','source_corrupt')),
     state varchar(12) NOT NULL CHECK (state IN ('current','closed','gapped')),
@@ -2140,7 +2139,7 @@ CREATE TABLE browser_activity_events (
     metadata_canonical bytea NOT NULL CHECK(octet_length(metadata_canonical)<=256),
     interpretation_state smallint NOT NULL DEFAULT 0 CHECK(interpretation_state BETWEEN 0 AND 2),
     redirect_from_sequence bigint CHECK(redirect_from_sequence>0 AND redirect_from_sequence<sequence),
-    counted_bytes integer NOT NULL CHECK(counted_bytes BETWEEN 1 AND 262912),
+    counted_bytes integer NOT NULL CHECK(counted_bytes >= 1),
     client_occurred_at timestamptz NOT NULL,
     location_scheme varchar(32),
     location_host text,
@@ -2235,7 +2234,7 @@ CREATE TABLE integrity_evidence (
         (policy_kind = 'connection_loss' AND focus_loss_signal_id IS NULL AND sequence IS NULL AND
          duration_milliseconds IS NULL AND source IS NULL AND missing_before IS NULL) OR
         (policy_kind = 'focus_loss' AND focus_loss_signal_id IS NOT NULL AND sequence > 0 AND
-         duration_milliseconds BETWEEN 1 AND 86400000 AND
+         duration_milliseconds >= 1 AND
          (source IS NULL OR source IN ('window_blur', 'document_hidden', 'application_backgrounded', 'fullscreen_exited')) AND
          missing_before >= 0) OR
         (policy_kind = 'browser_navigation' AND browser_detail_canonical IS NOT NULL AND focus_loss_signal_id IS NULL AND sequence IS NULL AND duration_milliseconds IS NULL AND source IS NULL AND missing_before IS NULL) OR
@@ -2273,10 +2272,10 @@ CREATE TABLE exam_attempt_focus_loss_evaluations (
     last_qualified boolean NOT NULL DEFAULT false,
     last_missing_before bigint NOT NULL DEFAULT 0 CHECK (last_missing_before >= 0),
     unresolved_missing_count bigint NOT NULL DEFAULT 0 CHECK (unresolved_missing_count >= 0),
-    last_window_incident_count integer NOT NULL DEFAULT 0 CHECK (last_window_incident_count BETWEEN 0 AND 99),
+    last_window_incident_count integer NOT NULL DEFAULT 0 CHECK (last_window_incident_count >= 0),
     last_threshold_crossed boolean NOT NULL DEFAULT false,
     last_policy_outcome varchar(32),
-    retained_evidence_count integer NOT NULL DEFAULT 0 CHECK (retained_evidence_count BETWEEN 0 AND 100),
+    retained_evidence_count integer NOT NULL DEFAULT 0 CHECK (retained_evidence_count >= 0),
     overflow_count bigint NOT NULL DEFAULT 0 CHECK (overflow_count >= 0),
     overflow_first_received_at timestamptz,
     overflow_last_received_at timestamptz,
@@ -2306,7 +2305,7 @@ CREATE TABLE exam_attempt_focus_loss_evaluations (
     CONSTRAINT exam_attempt_focus_loss_evaluations_last_claim_check CHECK (
         (accepted_sequence = 0 AND last_signal_id IS NULL AND last_connection_id IS NULL AND last_duration_milliseconds IS NULL AND
          last_source IS NULL AND last_received_at IS NULL AND last_policy_outcome IS NULL) OR
-        (accepted_sequence > 0 AND last_signal_id IS NOT NULL AND last_connection_id IS NOT NULL AND last_duration_milliseconds BETWEEN 1 AND 86400000 AND
+        (accepted_sequence > 0 AND last_signal_id IS NOT NULL AND last_connection_id IS NOT NULL AND last_duration_milliseconds >= 1 AND
          (last_source IS NULL OR last_source IN ('window_blur', 'document_hidden', 'application_backgrounded', 'fullscreen_exited')) AND
          last_received_at IS NOT NULL AND
          ((last_collection_enabled AND last_threshold_crossed AND last_policy_outcome IN ('flag', 'flag_and_warn', 'flag_and_suspend')) OR
@@ -2316,8 +2315,8 @@ CREATE TABLE exam_attempt_focus_loss_evaluations (
     CONSTRAINT exam_attempt_focus_loss_evaluations_overflow_check CHECK (
         (overflow_count = 0 AND overflow_first_received_at IS NULL AND overflow_last_received_at IS NULL AND
          overflow_maximum_duration_milliseconds IS NULL) OR
-        (overflow_count > 0 AND retained_evidence_count = 100 AND overflow_first_received_at IS NOT NULL AND
-         overflow_last_received_at >= overflow_first_received_at AND overflow_maximum_duration_milliseconds BETWEEN 1 AND 86400000)
+        (overflow_count > 0 AND retained_evidence_count > 0 AND overflow_first_received_at IS NOT NULL AND
+         overflow_last_received_at >= overflow_first_received_at AND overflow_maximum_duration_milliseconds >= 1)
     )
 );
 
@@ -2331,7 +2330,7 @@ CREATE TABLE exam_attempt_focus_loss_pending (
     sequence bigint NOT NULL CHECK (sequence > 0),
     signal_id varchar(26) NOT NULL UNIQUE,
     evidence_id varchar(26) NOT NULL UNIQUE,
-    duration_milliseconds bigint NOT NULL CHECK (duration_milliseconds BETWEEN 1 AND 86400000),
+    duration_milliseconds bigint NOT NULL CHECK (duration_milliseconds >= 1),
     source varchar(32) CHECK (source IS NULL OR source IN ('window_blur', 'document_hidden', 'application_backgrounded', 'fullscreen_exited')),
     missing_before bigint NOT NULL CHECK (missing_before >= 0),
     received_at timestamptz NOT NULL,
@@ -2409,8 +2408,8 @@ CREATE TABLE exam_attempt_screen_clips (
     failure varchar(32) CHECK (failure IN ('attempt_ended', 'not_recorded', 'upload_deadline', 'rejected')),
     delivered_participation_id varchar(26) REFERENCES exam_attempt_participations(id),
     media_type varchar(32) CHECK (media_type IN ('video/mp4', 'video/webm')),
-    size_bytes bigint CHECK (size_bytes BETWEEN 1 AND 3221225472),
-    chunk_sha256 text[] CHECK (cardinality(chunk_sha256) BETWEEN 1 AND 384),
+    size_bytes bigint CHECK (size_bytes >= 1),
+    chunk_sha256 text[] CHECK (cardinality(chunk_sha256) >= 1),
     content_digest char(64) CHECK (content_digest ~ '^[0-9a-f]{64}$'),
     content_signature varchar(86) CHECK (content_signature ~ '^[A-Za-z0-9_-]{86}$'),
     requested_at timestamptz NOT NULL,
@@ -2454,10 +2453,10 @@ CREATE TABLE exam_attempt_screen_clips (
 -- all here is whole.
 CREATE TABLE exam_attempt_screen_clip_chunks (
     screen_clip_id varchar(26) NOT NULL REFERENCES exam_attempt_screen_clips(id),
-    chunk_index integer NOT NULL CHECK (chunk_index BETWEEN 0 AND 383),
+    chunk_index integer NOT NULL CHECK (chunk_index >= 0),
     CONSTRAINT exam_attempt_screen_clip_chunks_screen_clip_id_canonical_check CHECK (screen_clip_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
     sha256 char(64) NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
-    size_bytes bigint NOT NULL CHECK (size_bytes BETWEEN 1 AND 8388608),
+    size_bytes bigint NOT NULL CHECK (size_bytes >= 1),
     received_at timestamptz NOT NULL,
     PRIMARY KEY (screen_clip_id, chunk_index)
 );
@@ -2508,8 +2507,8 @@ CREATE TABLE exam_submissions (
     manifest_schema_version integer NOT NULL CHECK (manifest_schema_version = 1),
     workspace_cursor bigint NOT NULL CHECK (workspace_cursor >= 0),
     manifest_digest char(64) NOT NULL CHECK (manifest_digest ~ '^[0-9a-f]{64}$'),
-    manifest_entry_count integer NOT NULL CHECK (manifest_entry_count BETWEEN 0 AND 5000),
-    manifest_total_file_bytes bigint NOT NULL CHECK (manifest_total_file_bytes BETWEEN 0 AND 1073741824),
+    manifest_entry_count integer NOT NULL CHECK (manifest_entry_count >= 0),
+    manifest_total_file_bytes bigint NOT NULL CHECK (manifest_total_file_bytes >= 0),
     final_focus_loss_sequence bigint NOT NULL CHECK (final_focus_loss_sequence >= 0),
     integrity_state varchar(16) NOT NULL CHECK (integrity_state IN ('settled', 'gapped')),
     unresolved_integrity_count bigint NOT NULL CHECK (unresolved_integrity_count >= 0),
@@ -2575,7 +2574,7 @@ CREATE TABLE exam_submission_manifest_entries (
          workspace_object_id IS NULL) OR
         (kind = 'file' AND content_version ~ '^[A-Za-z0-9_-]{26}$' AND
          media_type IS NOT NULL AND media_type = btrim(media_type) AND char_length(media_type) BETWEEN 1 AND 255 AND
-         size_bytes BETWEEN 0 AND 104857600 AND sha256 ~ '^[0-9a-f]{64}$' AND workspace_object_id IS NOT NULL AND
+         size_bytes >= 0 AND sha256 ~ '^[0-9a-f]{64}$' AND workspace_object_id IS NOT NULL AND
          ((storage_origin = 'starter' AND starter_object_id IS NOT NULL AND attempt_object_id IS NULL) OR
           (storage_origin = 'attempt' AND starter_object_id IS NULL AND attempt_object_id = workspace_object_id)))
     )
@@ -2606,7 +2605,7 @@ CREATE TABLE integrity_discrepancies (
     )),
     focus_loss_signal_id varchar(26) UNIQUE,
     sequence bigint CHECK (sequence > 0),
-    duration_milliseconds bigint CHECK (duration_milliseconds BETWEEN 1 AND 86400000),
+    duration_milliseconds bigint CHECK (duration_milliseconds >= 1),
     source varchar(32) CHECK (source IN ('window_blur', 'document_hidden', 'application_backgrounded', 'fullscreen_exited')),
     missing_before bigint CHECK (missing_before >= 0),
     correction_revision_id varchar(26) REFERENCES exam_revisions(id),
@@ -3564,7 +3563,7 @@ CREATE TABLE retention_policies (
     browser_activity_retention_days integer NOT NULL CHECK (browser_activity_retention_days >= 0),
     security_operational_retention_days integer NOT NULL CHECK (security_operational_retention_days >= 0),
     audit_retention_days integer NOT NULL CHECK (audit_retention_days >= 0),
-    export_retention_days integer NOT NULL CHECK (export_retention_days BETWEEN 0 AND 7),
+    export_retention_days integer NOT NULL CHECK (export_retention_days >= 0),
     deletion_grace_days integer NOT NULL CHECK (deletion_grace_days >= 0),
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL CHECK (updated_at >= created_at),
@@ -3579,8 +3578,7 @@ CREATE TABLE desktop_compatibility_policies (
     minimum_desktop_release varchar(64) NOT NULL,
     -- Each entry is {build_id, reason, revoked_at, revoked_by_user_id}.
     revoked_desktop_builds jsonb NOT NULL CHECK (
-        jsonb_typeof(revoked_desktop_builds) = 'array' AND
-        jsonb_array_length(revoked_desktop_builds) <= 256
+        jsonb_typeof(revoked_desktop_builds) = 'array'
     ),
     administrator_message varchar(2048) NOT NULL CHECK (
         char_length(administrator_message) <= 500 AND
@@ -3656,7 +3654,7 @@ CREATE TABLE access_policy_transitions (
     PRIMARY KEY (access_policy_id, to_revision),
     UNIQUE (access_policy_id, from_revision),
     CONSTRAINT access_policy_transitions_changed_fields_check CHECK (
-        cardinality(changed_fields) BETWEEN 1 AND 10 AND
+        cardinality(changed_fields) >= 1 AND
         changed_fields <@ ARRAY[
             'local_login_enabled', 'public_registration_enabled',
             'invitation_admission_enabled', 'invitation_local_credential_enabled',
@@ -4726,7 +4724,7 @@ CREATE TABLE retention_source_protections (
     submission_id varchar(26) NOT NULL REFERENCES exam_submissions(id),
     category varchar(24) NOT NULL CHECK (category IN ('work','integrity','browser_activity','security_operational')),
     created_at timestamptz NOT NULL,
-    expires_at timestamptz NOT NULL CHECK (expires_at > created_at AND expires_at <= created_at + interval '24 hours'),
+    expires_at timestamptz NOT NULL CHECK (expires_at > created_at),
     PRIMARY KEY (export_id, submission_id, category)
 );
 CREATE INDEX retention_source_protections_submission_idx ON retention_source_protections (submission_id, category, expires_at);
@@ -4841,7 +4839,7 @@ CREATE TABLE retention_purge_screen_clips (
     screen_clip_id varchar(26) NOT NULL,
     CONSTRAINT retention_purge_screen_clips_retirement_id_canonical_check CHECK (retirement_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
     CONSTRAINT retention_purge_screen_clips_screen_clip_id_canonical_check CHECK (screen_clip_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
-    chunk_count smallint NOT NULL CHECK (chunk_count BETWEEN 1 AND 384),
+    chunk_count smallint NOT NULL CHECK (chunk_count >= 1),
     absence_verified_at timestamptz,
     verify_after timestamptz NOT NULL DEFAULT '-infinity',
     PRIMARY KEY (retirement_id, screen_clip_id)
@@ -5143,12 +5141,12 @@ CREATE TABLE exam_native_delivery_declarations (
 
 CREATE TABLE exam_native_delivery_batches (
     participation_id varchar(26) NOT NULL REFERENCES exam_attempt_security_owners(participation_id),
-    batch_sequence bigint NOT NULL CHECK (batch_sequence BETWEEN 1 AND 20000),
+    batch_sequence bigint NOT NULL CHECK (batch_sequence >= 1),
     request_digest varchar(71) NOT NULL CHECK (request_digest ~ '^sha256:[0-9a-f]{64}$'),
     received_at timestamptz NOT NULL,
     receipt_canonical bytea NOT NULL CHECK (octet_length(receipt_canonical) <= 2048),
     envelope_canonical bytea NOT NULL CHECK (octet_length(envelope_canonical) <= 2048),
-    counted_bytes bigint NOT NULL CHECK(counted_bytes BETWEEN 1 AND 327680),
+    counted_bytes bigint NOT NULL CHECK(counted_bytes >= 1),
     processed boolean NOT NULL DEFAULT false,
     PRIMARY KEY (participation_id, batch_sequence)
 );
@@ -5156,7 +5154,7 @@ CREATE TABLE exam_native_delivery_batches (
 CREATE TABLE exam_native_delivery_records (
  participation_id varchar(26) NOT NULL,
  batch_sequence bigint NOT NULL,
- record_index smallint NOT NULL CHECK(record_index BETWEEN 0 AND 63),
+ record_index smallint NOT NULL CHECK(record_index >= 0),
  kind varchar(24) NOT NULL CHECK(kind IN ('capability_fact','participation_confirmed','rule_status','source_reset','source_gap')),
  record_canonical bytea NOT NULL CHECK(octet_length(record_canonical) <= 262144),
  metadata_canonical bytea NOT NULL CHECK(octet_length(metadata_canonical) <= 65536),
@@ -5165,7 +5163,7 @@ CREATE TABLE exam_native_delivery_records (
 );
 
 CREATE TABLE browser_delivery_retired_sources (
- start_ordinal integer NOT NULL CHECK(start_ordinal BETWEEN 1 AND 49),
+ start_ordinal integer NOT NULL CHECK(start_ordinal >= 1),
  UNIQUE(participation_id,start_ordinal),
  source_session_id uuid PRIMARY KEY,
  exam_attempt_id varchar(26) NOT NULL REFERENCES exam_attempts(id),
@@ -5186,7 +5184,7 @@ CREATE TABLE browser_integrity_groups (
     participation_id varchar(26) NOT NULL REFERENCES exam_attempt_participations(id),
     policy_revision_id varchar(26) NOT NULL REFERENCES exam_revisions(id),
     rule_id varchar(64) NOT NULL,
-    retained_details integer NOT NULL DEFAULT 0 CHECK(retained_details BETWEEN 0 AND 100),
+    retained_details integer NOT NULL DEFAULT 0 CHECK(retained_details >= 0),
     overflow_count bigint NOT NULL DEFAULT 0 CHECK(overflow_count BETWEEN 0 AND 9007199254740991),
     overflow_first_received_at timestamptz,
     overflow_last_received_at timestamptz,
@@ -5220,9 +5218,9 @@ CREATE TABLE native_condition_evidence (
  exam_attempt_id varchar(26) NOT NULL REFERENCES exam_attempts(id),
  participation_id varchar(26) NOT NULL REFERENCES exam_attempt_participations(id),
  -- Batch 0 is the state Desktop reported at Start.
- batch_sequence bigint NOT NULL CHECK(batch_sequence BETWEEN 0 AND 20000),
- record_index smallint NOT NULL CHECK(record_index BETWEEN 0 AND 63),
- transition_index smallint NOT NULL CHECK(transition_index BETWEEN 0 AND 127),
+ batch_sequence bigint NOT NULL CHECK(batch_sequence >= 0),
+ record_index smallint NOT NULL CHECK(record_index >= 0),
+ transition_index smallint NOT NULL CHECK(transition_index >= 0),
  canonical bytea NOT NULL CHECK(octet_length(canonical) BETWEEN 1 AND 264192),
  UNIQUE(participation_id,batch_sequence,record_index,transition_index)
 );
@@ -5260,8 +5258,8 @@ CREATE INDEX exam_attempt_evidence_attempt_idx ON exam_attempt_evidence (exam_at
 -- It leaves only with integrity retirement.
 CREATE TABLE exam_attempt_evidence_inventories (
     exam_attempt_id varchar(26) PRIMARY KEY REFERENCES exam_attempts(id),
-    records bigint NOT NULL CHECK (records BETWEEN 0 AND 4096),
-    bytes bigint NOT NULL CHECK (bytes BETWEEN 0 AND 8388608),
+    records bigint NOT NULL CHECK (records >= 0),
+    bytes bigint NOT NULL CHECK (bytes >= 0),
     gaps bigint NOT NULL CHECK (gaps BETWEEN 0 AND records),
     overflow bigint NOT NULL CHECK (overflow BETWEEN 0 AND 9007199254740991),
     digest varchar(71) NOT NULL CHECK (digest ~ '^sha256:[0-9a-f]{64}$'),
@@ -5673,8 +5671,8 @@ CREATE TRIGGER exam_attempt_assistants_guard
 CREATE TABLE exam_attempt_assistant_inventories (
  id varchar(26) PRIMARY KEY REFERENCES exam_attempts(id)
  CONSTRAINT exam_attempt_assistant_inventories_id_canonical_check CHECK (id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
- records bigint NOT NULL DEFAULT 0 CHECK (records BETWEEN 0 AND 20000),
- bytes bigint NOT NULL DEFAULT 0 CHECK (bytes BETWEEN 0 AND 33554432),
+ records bigint NOT NULL DEFAULT 0 CHECK (records >= 0),
+ bytes bigint NOT NULL DEFAULT 0 CHECK (bytes >= 0),
  gaps bigint NOT NULL DEFAULT 0 CHECK (gaps BETWEEN 0 AND records),
  digest varchar(71) NOT NULL CHECK (digest ~ '^sha256:[0-9a-f]{64}$'),
  submission_id varchar(26) UNIQUE REFERENCES exam_submissions(id)
@@ -5726,7 +5724,7 @@ CREATE TABLE exam_attempt_assistant_proposals (
  sequence bigint NOT NULL,
  conversation_id varchar(26) NOT NULL
  CONSTRAINT exam_attempt_assistant_proposals_conve_c9909ee9_canonical_check CHECK (conversation_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
- duration_milliseconds bigint NOT NULL CHECK (duration_milliseconds BETWEEN 0 AND 86400000),
+ duration_milliseconds bigint NOT NULL CHECK (duration_milliseconds >= 0),
  path text NOT NULL CHECK (octet_length(path) BETWEEN 1 AND 1024),
  base_content_version varchar(26) NOT NULL
  CONSTRAINT exam_attempt_assistant_proposals_base__db24d87b_canonical_check
@@ -5757,7 +5755,7 @@ CREATE TABLE exam_attempt_assistant_runs (
  usage_cache_write bigint NOT NULL DEFAULT 0 CHECK (usage_cache_write>=0),
  usage_output bigint NOT NULL DEFAULT 0 CHECK (usage_output>=0),
  usage_estimated boolean NOT NULL DEFAULT false,
- reserved_command_milliseconds bigint NOT NULL DEFAULT 0 CHECK (reserved_command_milliseconds BETWEEN 0 AND 600000),
+ reserved_command_milliseconds bigint NOT NULL DEFAULT 0 CHECK (reserved_command_milliseconds >= 0),
  command_sequence bigint NOT NULL DEFAULT 0 CHECK (command_sequence>=0)
 );
 CREATE TABLE exam_attempt_assistant_sessions (

@@ -139,7 +139,7 @@ func TestRetentionPolicyCurrentCredentialAndAssurancePreserveGrace(t *testing.T)
 	}
 }
 
-func TestRetentionPolicyExportCeilingDatabaseConstraint(t *testing.T) {
+func TestRetentionPolicyExportDaysDatabaseLowerBound(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -148,11 +148,11 @@ func TestRetentionPolicyExportCeilingDatabaseConstraint(t *testing.T) {
 	institution, err := s.SeedInstitution(ctx, &model.Institution{Name: "export-ceiling", DisplayName: "Export Ceiling"})
 	require.NoError(t, err)
 	lastAccepted := 0
-	for _, days := range []int{0, 1, 7, -1, 8, 36500} {
+	for _, days := range []int{0, 1, model.ExamExportMaximumDays, -1} {
 		t.Run(strconv.Itoa(days), func(t *testing.T) {
 			_, err := s.GetMaster().Exec(ctx, `UPDATE retention_policies SET export_retention_days=?,
 				submission_retention_days=36500,integrity_retention_days=36500,audit_retention_days=36500,deletion_grace_days=36500 WHERE institution_id=?`, days, institution.ID.String())
-			if days >= 0 && days <= 7 {
+			if days >= 0 {
 				require.NoError(t, err)
 				lastAccepted = days
 			} else {

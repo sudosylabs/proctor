@@ -150,16 +150,16 @@ func (s SQLClassStore) GetByName(
 	academicPeriodID model.AcademicPeriodID,
 	name string,
 ) (*model.Class, error) {
-	var row classRow
 	query := s.classesQuery.Where(sq.Eq{
 		"classes.programme_level_id": programmeLevelID,
 		"classes.academic_period_id": academicPeriodID,
 		"classes.name":               name,
 		"classes.archived_at":        nil,
 	})
-	if err := s.GetMaster().GetBuilder(ctx, &row, query); err != nil {
-		key := programmeLevelID.String() + "/" + academicPeriodID.String() + "/" + name
-		return nil, translateError("class", key, err)
+	key := programmeLevelID.String() + "/" + academicPeriodID.String() + "/" + name
+	row, err := getOneBuilder[classRow](ctx, s.GetMaster(), "class", key, query)
+	if err != nil {
+		return nil, err
 	}
 
 	return row.model()
@@ -293,8 +293,8 @@ func (s SQLClassStore) selectClasses(
 	query sq.SelectBuilder,
 	operation string,
 ) ([]*model.Class, error) {
-	rows := []classRow{}
-	if err := s.GetMaster().SelectBuilder(ctx, &rows, query); err != nil {
+	rows, err := listBuilder[classRow](ctx, s.GetMaster(), "class", "", query)
+	if err != nil {
 		return nil, fmt.Errorf("%s: %w", operation, err)
 	}
 	classes := make([]*model.Class, 0, len(rows))

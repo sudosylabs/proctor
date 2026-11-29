@@ -172,7 +172,10 @@ func (s SQLRoleBindingStore) ListAcademicUnitAdministrators(
 			count(*) AS total
 		FROM administrators
 		GROUP BY academic_unit_id
-		ORDER BY academic_unit_id`, string(model.RoleScopeAcademicUnit), pq.Array(idStrings(options.AcademicUnitIDs)), model.TimeUTC(options.ActiveAt), string(model.ActionAcademicUnitManage), options.Limit)
+		ORDER BY academic_unit_id`,
+		string(model.RoleScopeAcademicUnit), pq.Array(idStrings(options.AcademicUnitIDs)),
+		model.TimeUTC(options.ActiveAt), string(model.ActionAcademicUnitManage), options.Limit,
+	)
 	if readErr3 != nil {
 		return nil, fmt.Errorf("list academic unit administrators: %w", readErr3)
 	}

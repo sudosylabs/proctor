@@ -1294,7 +1294,8 @@ func (s SQLClassMemberStore) ListPageByClass(ctx context.Context, options store.
 	}
 
 	query := orderMembershipPage(filterClassMemberPage(s.query, options), "class_members", options.MembershipPageKeyset, options.AfterID.String())
-	members, err := s.selectMembers(ctx, query.Limit(uint64(lookaheadLimit(options.Limit)))) //nolint:gosec // G115: validClassMemberPageOptions bounds Limit to 1..200.
+	probe := uint64(lookaheadLimit(options.Limit)) //nolint:gosec // G115: validClassMemberPageOptions bounds Limit to 1..200.
+	members, err := s.selectMembers(ctx, query.Limit(probe))
 	if err != nil {
 		return nil, err
 	}

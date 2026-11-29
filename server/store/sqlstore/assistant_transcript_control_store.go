@@ -61,9 +61,6 @@ func (s *SQLAssistantTranscriptStore) ReserveCommand(ctx context.Context,
 	if input == nil {
 		return nil, store.NewErrInvalidInput("assistant_command", "reservation", nil)
 	}
-	if input.TimeoutSeconds < 1 {
-		return nil, store.NewErrInvalidInput("assistant_command", "request", nil)
-	}
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "reserve assistant command", func(ctx context.Context,
 		tx *sqlxTxWrapper) (*store.AssistantCommandSlot, error) {
 		run, _, err := lockAssistantRun(ctx, tx, input.Access, true)
@@ -76,6 +73,9 @@ func (s *SQLAssistantTranscriptStore) ReserveCommand(ctx context.Context,
 		}
 		if !recipe.Execution {
 			return nil, store.NewErrConflict("assistant_command", "assistant_tool_unavailable", nil)
+		}
+		if input.TimeoutSeconds < 1 {
+			return nil, store.NewErrInvalidInput("assistant_command", "request", nil)
 		}
 		if recipe.Policy.Level != model.AssistantLevelPair && recipe.Policy.Level != model.AssistantLevelAgent {
 			return nil, store.NewErrConflict("assistant_command", "assistant_tool_unavailable", nil)

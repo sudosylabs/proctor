@@ -1,12 +1,12 @@
 ---
-title: Build Plugins
+title: Build plugins
 description: How Proctor's first-party plugins add edge adapters, such as sign-in protocols and export formats, which seams they use, and which guarantees the core keeps.
 audience: developer
 maturity: preview
 slug: /developers/server/plugins/
 ---
 
-# Build Plugins
+# Build plugins
 
 A plugin is an edge adapter: a sign-in protocol, an export encoding, or later
 a sync with a learning management system. It connects Proctor to something
@@ -22,12 +22,15 @@ describes it.
 
 ## Where a plugin lives
 
-Each plugin has one folder, `server/plugin/<name>/`. The contracts it
-implements are in `server/plugin`. A plugin may import the contracts,
-`model`, `config`, its own dependencies, and the support packages named for
-it, such as `platform/externalauth` for sign-in protocols. Only the
-module-root `server` package imports a plugin, and `builtinPlugins()` lists
-them all. The architecture gate enforces both rules.
+Put the implementation in `server/plugin/<name>/` and use the contracts in
+`server/plugin` and the support packages the seam needs. The CAS and OpenID
+Connect plugins use `platform/externalauth`. Add the constructor to
+`builtinPlugins()` in `server/pluginhost/builtin.go`, which also sets
+activation order. The module root selects the required ZIP export through
+the host using `zipexport.MediaType`.
+
+Review plugin-specific imports against the capabilities the host supplies.
+The architecture gate checks general application and Store layering.
 
 A sign-in protocol owns everything about its providers except their identity.
 Proctor keeps each configured provider's ID, type, name, whether it is on and
@@ -46,8 +49,10 @@ documents only its plugin decodes and validates, handed over in
 | Installation settings | Have settings an administrator changes at runtime, applied on every node |
 
 A plugin registers what it offers on the `plugin.Host` it is given during
-`Activate`. The Host grows one typed method per capability, added only when
-a plugin needs it. There is no broad API, store contract or database access.
+`Activate`. The Host exposes one typed method per capability, added when a
+plugin needs it. Core features declare their own capabilities for composition
+to wire at construction. For example, composition passes the Attempt
+adapter's WebSocket commands to the hub.
 
 ## Guarantees the core keeps
 

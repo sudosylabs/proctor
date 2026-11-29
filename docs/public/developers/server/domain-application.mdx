@@ -74,13 +74,13 @@ concurrency. When callers need to fence a write, use an explicit revision.
 ## Shape one application use case
 
 Public application methods take typed commands or queries and return typed
-results:
+results. The User Settings handler calls its `*user.Service` directly:
 
 ```go
-result, err := application.ReplaceOwnUserSettings(
+result, err := h.users.ReplaceOwnUserSettings(
 	ctx,
-	invocation,
-	app.ReplaceOwnUserSettingsCommand{
+	inv,
+	user.ReplaceOwnUserSettingsCommand{
 		Source: source,
 		FormatVersion: 1,
 		ExpectedRevision: revision,
@@ -98,10 +98,17 @@ Each argument has one job:
   metadata that authorization and audit need.
 - The command carries the input to the use case.
 
-The service behind a use case usually stays unexported, behind methods on
-`app.App`. Its constructor receives narrow ports that the consumer defines.
-Keep the facade easy for transports to call, without letting it become a
-general way to look up services or Stores.
+`app.New` assembles the owning services into `app.App`. During HTTP assembly,
+`productionResources` passes `application.Users` to `userSettingsResource`.
+The request handler holds that service. Follow the service's named methods to
+its Store contracts and use narrow, consumer-owned ports where a workflow
+needs another owner's use case. For example, onboarding calls the roles and
+directory operations it needs through ports to administration and user.
+
+Attempt services are wired in the same way. `transport/attemptws.Commands`
+receives the participation and integrity services. Workspace, delivery and
+submission have their own services. `attempt.Service` owns presentation,
+manager reads and the shared control lanes.
 
 ## Authorize against current state
 
@@ -126,6 +133,11 @@ it still respects the credential's ceiling. User Settings, for example, need
 the principal of the current interactive Session, and accept no User ID from
 the caller.
 
+For grantable actions, `model.ActionDefinition` carries allowed resources,
+role scopes and audit traits together. `ptool actions check` checks the audit
+action enum and the action localization keys. The resolver table in
+`app/access` selects the Store-backed scope resolution for each resource.
+
 ## Prepare durable intent before calling the Store
 
 The application decides what the transaction means:
@@ -141,26 +153,38 @@ The application decides what the transaction means:
 It then calls a named Store operation. The application never coordinates this
 with a generic SQL transaction callback.
 
+Validate request shape on typed inputs in the application. Keep guards for
+persisted values, coupled records, locks and fences in the Store. For example,
+the Workspace Store uses `lockCandidateAttempt` to recheck the shared candidate
+proof, then checks its own write fences before `ApplyBatch` commits. Use the
+`sqlstore` query helpers for ordinary row and page reads. Keep specialized
+cursor ordering and locked reads with their operations.
+
 Idempotency is about meaning. The owner of the command defines a stable
 operation name and normalizes the bounded inputs that make two requests "the
 same". Don't hash an HTTP body blindly, and don't let the transport decide what
 counts as a business replay.
 
-## Publish only after commit
+## Place cross-feature reactions at the right boundary
 
-An application event is a small fact in the past tense, such as
-`UserSettingsChanged`. It carries approved IDs, the revision and the time. It
-never carries a mutable entity, a credential, an answer, an arbitrary map or
-JSON shaped for a transport.
+- **Transaction invariant.** Use a direct call inside the named mutation.
+  The Session and Attempt admission paths share a per-User lock. A candidate
+  Workspace save also matches indexed assistant proposals in its transaction,
+  so a subsequent seal can include the attribution.
+- **Restart-safe reaction.** Commit a small typed fact in the outbox with the
+  write. The dispatcher retries subscribers, so their work must be idempotent.
+  The submitted fact drives sealed assistant session cleanup. Assistant run
+  renewal still rechecks its authority even when a wake is delayed.
+- **Best-effort hint.** Publish after commit for views that refetch or runtimes
+  that recheck a fence. `UserSettingsChanged` is a refetch hint with approved
+  identifiers and revision metadata. The Workspace service calls a typed
+  observer after a new batch commits. The environment wakes for writes by
+  other authors and rechecks its owner fence.
 
-After the Store returns success, the use case may ask for cache invalidation,
-local realtime publication, fan-out to peers, or another effect that can be
-rebuilt. If one of those effects fails, the failure is diagnosed, but the
-durable outcome is neither rolled back nor repeated.
-
-Use a durable Job or a mail occurrence when the follow-up or the delivery
-itself must survive the process dying. Ordinary realtime fan-out does not
-become an outbox by default.
+`app.New` assembles the feature contributions for the Job runtime as
+`job.Module` values. They declare jobs, recurring tasks, outbox subscriptions
+and post-commit job observers. Workspace observers are passed separately to
+the owning service at construction.
 
 ## Add application child packages only for a reason
 

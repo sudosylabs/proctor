@@ -296,7 +296,7 @@ func sealAutomaticExamSubmission(
 	}
 
 	unresolved += browserUnresolved
-	manifestRows, entries, err := loadAuthoritativeExamSubmissionManifest(ctx, tx, target.WorkspaceID.String())
+	entries, err := loadAuthoritativeExamSubmissionManifest(ctx, tx, target.WorkspaceID.String())
 	if err != nil {
 		return nil, err
 	}
@@ -336,7 +336,7 @@ func sealAutomaticExamSubmission(
 	if err != nil {
 		return nil, store.NewErrInvalidInput("exam_submission", "value", nil).Wrap(err)
 	}
-	if err = insertAutomaticExamSubmission(ctx, tx, submission, target, manifestRows, entries); err != nil {
+	if err = insertAutomaticExamSubmission(ctx, tx, submission, target); err != nil {
 		return nil, err
 	}
 
@@ -369,6 +369,10 @@ func sealAutomaticExamSubmission(
 		beforeParticipation,
 		beforeConnection,
 	); err != nil {
+		return nil, err
+	}
+
+	if err = failRequestedScreenClipsForSubmission(ctx, tx, submission.AttemptID, databaseNow); err != nil {
 		return nil, err
 	}
 
@@ -728,8 +732,6 @@ func insertAutomaticExamSubmission(
 	tx *sqlxTxWrapper,
 	submission *model.ExamSubmission,
 	target store.ExamSubmissionAutomaticSealTarget,
-	rows []examSubmissionManifestPersistenceRow,
-	entries []model.ExamSubmissionManifestEntry,
 ) error {
 	if err := sealAssistantTranscript(ctx, tx, submission.AttemptID); err != nil {
 		return err
@@ -766,50 +768,10 @@ func insertAutomaticExamSubmission(
 		return fmt.Errorf("insert automatic Exam Submission: %w", translateError("exam_submission", submission.ID.String(), err))
 	}
 
-	for index, entry := range entries {
-		persisted := rows[index]
-		if _, err := tx.Exec(
-			ctx,
-			`INSERT INTO exam_submission_manifest_entries (
-				submission_id, workspace_id, entry_id, kind, path, content_version, media_type,
-				size_bytes, sha256, storage_origin, starter_object_id, attempt_object_id,
-				workspace_object_id, author_kind, author_ref
-			)
-			VALUES (
-				?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''),
-				NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, '')
-			)`,
-			submission.ID.String(),
-			submission.WorkspaceID.String(),
-			entry.EntryID.String(),
-			string(entry.Kind),
-			entry.Path,
-			entry.ContentVersion.String(),
-			entry.MediaType,
-			nullableSubmissionSize(entry),
-			entry.SHA256,
-			string(entry.StorageOrigin),
-			entry.StarterObjectID.String(),
-			entry.AttemptObjectID.String(),
-			persisted.WorkspaceObjectID,
-			string(entry.Author.Kind),
-			entry.Author.Ref,
-		); err != nil {
-			return fmt.Errorf(
-				"insert automatic Exam Submission manifest Entry: %w",
-				translateError("exam_submission_manifest_entry", entry.EntryID.String(), err),
-			)
-		}
+	if err := bindExamSubmissionInventories(ctx, tx, submission); err != nil {
+		return err
 	}
-
-	if _, err := tx.Exec(ctx, `UPDATE exam_submissions
-		SET sealed = true
-		WHERE id = ?
-			AND sealed = false`, submission.ID.String()); err != nil {
-		return fmt.Errorf("seal automatic Exam Submission header: %w", err)
-	}
-
-	return nil
+	return writeAndSealExamSubmissionManifest(ctx, tx, submission)
 }
 
 func persistAutomaticSubmittedExamAttempt(

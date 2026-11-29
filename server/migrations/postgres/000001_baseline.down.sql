@@ -8,12 +8,8 @@
 -- Rolls back the pre-release schema baseline. Development databases should
 -- normally be dropped and recreated rather than rolled back.
 
-DROP TRIGGER IF EXISTS exam_submissions_seal_preview_usage ON exam_submissions;
-DROP FUNCTION IF EXISTS seal_preview_usage();
 DROP TABLE IF EXISTS exam_attempt_preview_usage;
 DROP FUNCTION IF EXISTS guard_preview_usage();
-DROP TRIGGER IF EXISTS exam_submissions_seal_assistant ON exam_submissions;
-DROP FUNCTION IF EXISTS seal_assistant_inventory();
 DROP TABLE IF EXISTS exam_attempt_assistant_sessions;
 DROP TABLE IF EXISTS exam_attempt_assistant_runs;
 DROP TABLE IF EXISTS exam_attempt_assistant_proposals;
@@ -27,8 +23,6 @@ DROP FUNCTION IF EXISTS guard_attempt_assistant_recipe();
 DROP TABLE IF EXISTS attempt_runtime_leases;
 DROP SEQUENCE IF EXISTS attempt_runtime_fences;
 DROP TABLE IF EXISTS exam_attempt_environments;
-DROP TRIGGER IF EXISTS exam_submissions_seal_attempt_evidence ON exam_submissions;
-DROP FUNCTION IF EXISTS seal_attempt_evidence_inventory();
 DROP TABLE IF EXISTS exam_attempt_evidence_inventories;
 DROP TABLE IF EXISTS exam_attempt_evidence;
 DROP FUNCTION IF EXISTS guard_attempt_evidence_inventory();
@@ -139,16 +133,12 @@ DROP FUNCTION IF EXISTS guard_submission_review_mutation();
 DROP TABLE IF EXISTS integrity_discrepancies;
 DROP TABLE IF EXISTS exam_submission_manifest_entries;
 DROP TABLE IF EXISTS exam_submissions;
-DROP FUNCTION IF EXISTS enforce_exam_submission_sealed();
-DROP FUNCTION IF EXISTS guard_exam_submission_manifest_insert();
 DROP FUNCTION IF EXISTS reject_exam_submission_manifest_mutation();
 DROP FUNCTION IF EXISTS guard_exam_submission_mutation();
-DROP FUNCTION IF EXISTS guard_exam_submission_manifest_object();
 DROP TABLE IF EXISTS exam_attempt_focus_loss_pending;
 DROP TABLE IF EXISTS exam_attempt_focus_loss_evaluations;
 DROP TABLE IF EXISTS exam_attempt_screen_clip_chunks;
 DROP TABLE IF EXISTS exam_attempt_screen_clips;
-DROP FUNCTION IF EXISTS fail_untaken_screen_clips() CASCADE;
 DROP TABLE IF EXISTS exam_attempt_suspensions;
 DROP FUNCTION IF EXISTS guard_exam_attempt_suspension_mutation();
 DROP TABLE IF EXISTS integrity_evidence;
@@ -167,7 +157,6 @@ DROP TABLE IF EXISTS exam_attempt_participations;
 DROP FUNCTION IF EXISTS guard_attempt_participation_mutation();
 DROP TABLE IF EXISTS exam_attempt_workspace_journal;
 DROP TABLE IF EXISTS exam_attempt_workspace_entries;
-DROP FUNCTION IF EXISTS guard_exam_attempt_workspace_entry_object();
 DROP TABLE IF EXISTS exam_attempt_workspace_objects;
 ALTER TABLE IF EXISTS exam_revision_starter_workspace_entries
     DROP CONSTRAINT IF EXISTS exam_revision_workspace_entry_object_key;
@@ -189,8 +178,6 @@ ALTER TABLE IF EXISTS exam_drafts DROP CONSTRAINT IF EXISTS exam_drafts_base_rev
 DROP TABLE IF EXISTS exam_revision_starter_workspace_entries;
 DROP TABLE IF EXISTS exam_revision_resources;
 DROP TABLE IF EXISTS exam_revisions;
-DROP FUNCTION IF EXISTS enforce_exam_revision_sealed();
-DROP FUNCTION IF EXISTS reject_sealed_exam_revision_child_insert();
 DROP FUNCTION IF EXISTS reject_exam_revision_child_mutation();
 DROP FUNCTION IF EXISTS guard_exam_revision_mutation();
 DROP TABLE IF EXISTS exam_starter_workspace_entries;

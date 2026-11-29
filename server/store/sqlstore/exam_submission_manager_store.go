@@ -284,7 +284,7 @@ func endExamAttemptByManager(
 	}
 
 	unresolved += browserUnresolved
-	manifestRows, entries, err := loadAuthoritativeExamSubmissionManifest(ctx, tx, target.WorkspaceID.String())
+	entries, err := loadAuthoritativeExamSubmissionManifest(ctx, tx, target.WorkspaceID.String())
 	if err != nil {
 		return zero, err
 	}
@@ -320,7 +320,7 @@ func endExamAttemptByManager(
 	if err != nil {
 		return zero, store.NewErrInvalidInput("exam_submission", "value", nil).Wrap(err)
 	}
-	if err = insertAutomaticExamSubmission(ctx, tx, submission, target, manifestRows, entries); err != nil {
+	if err = insertAutomaticExamSubmission(ctx, tx, submission, target); err != nil {
 		return zero, err
 	}
 
@@ -344,6 +344,9 @@ func endExamAttemptByManager(
 		return zero, fmt.Errorf("clear manager-ended Exam Submission pending Focus Loss: %w", err)
 	}
 	if err = persistManagerEndedExamAttempt(ctx, tx, attempt, participation, connection, beforeParticipation, beforeConnection); err != nil {
+		return zero, err
+	}
+	if err = failRequestedScreenClipsForSubmission(ctx, tx, submission.AttemptID, databaseNow); err != nil {
 		return zero, err
 	}
 	if err = recordManagerEndAction(ctx, tx, submission, input); err != nil {

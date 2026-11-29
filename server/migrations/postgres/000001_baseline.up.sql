@@ -1410,46 +1410,6 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION reject_sealed_exam_revision_child_insert() RETURNS trigger
-LANGUAGE plpgsql AS $$
-DECLARE
-    revision_sealed boolean;
-BEGIN
-    -- Publication already owns this Exam row. A concurrent insertion waits
-    -- until that transaction seals the Revision before it can inspect it.
-    PERFORM 1 FROM exams WHERE id = NEW.exam_id FOR KEY SHARE;
-    SELECT sealed INTO revision_sealed FROM exam_revisions
-        WHERE exam_id = NEW.exam_id AND id = NEW.exam_revision_id;
-    IF revision_sealed THEN
-        RAISE EXCEPTION 'published Exam Revision children are immutable' USING ERRCODE = '55000';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-CREATE FUNCTION enforce_exam_revision_sealed() RETURNS trigger
-LANGUAGE plpgsql AS $$
-DECLARE
-    current_revision exam_revisions%ROWTYPE;
-    actual_resources integer;
-    actual_starter_entries integer;
-    actual_starter_bytes bigint;
-BEGIN
-    SELECT * INTO current_revision FROM exam_revisions WHERE id = NEW.id;
-    SELECT count(*) INTO actual_resources FROM exam_revision_resources
-        WHERE exam_revision_id = NEW.id;
-    SELECT count(*), COALESCE(sum(size_bytes), 0)
-        INTO actual_starter_entries, actual_starter_bytes
-        FROM exam_revision_starter_workspace_entries
-        WHERE exam_revision_id = NEW.id;
-    IF NOT current_revision.sealed OR current_revision.resource_count <> actual_resources OR
-       current_revision.starter_entry_count <> actual_starter_entries OR
-       current_revision.starter_total_bytes <> actual_starter_bytes THEN
-        RAISE EXCEPTION 'Exam Revision snapshot was not sealed completely' USING ERRCODE = '23514';
-    END IF;
-    RETURN NULL;
-END;
-$$;
 
 CREATE TRIGGER exam_revisions_immutable
     BEFORE UPDATE OR DELETE ON exam_revisions
@@ -1460,16 +1420,6 @@ CREATE TRIGGER exam_revision_resources_immutable
 CREATE TRIGGER exam_revision_workspace_immutable
     BEFORE UPDATE OR DELETE ON exam_revision_starter_workspace_entries
     FOR EACH ROW EXECUTE FUNCTION reject_exam_revision_child_mutation();
-CREATE TRIGGER exam_revision_resources_insert_guard
-    BEFORE INSERT ON exam_revision_resources
-    FOR EACH ROW EXECUTE FUNCTION reject_sealed_exam_revision_child_insert();
-CREATE TRIGGER exam_revision_workspace_insert_guard
-    BEFORE INSERT ON exam_revision_starter_workspace_entries
-    FOR EACH ROW EXECUTE FUNCTION reject_sealed_exam_revision_child_insert();
-CREATE CONSTRAINT TRIGGER exam_revision_sealed_check
-    AFTER INSERT OR UPDATE ON exam_revisions
-    DEFERRABLE INITIALLY DEFERRED
-    FOR EACH ROW EXECUTE FUNCTION enforce_exam_revision_sealed();
 
 -- One Sitting delivers one sealed Exam Revision to one exact Class. The
 -- constant boolean in the composite foreign key makes the sealed-only rule a
@@ -2358,33 +2308,6 @@ $$;
 CREATE TRIGGER exam_attempt_workspaces_guard
     BEFORE UPDATE ON exam_attempt_workspaces FOR EACH ROW EXECUTE FUNCTION guard_exam_attempt_workspace_mutation();
 
-CREATE FUNCTION guard_exam_attempt_workspace_entry_object() RETURNS trigger
-LANGUAGE plpgsql AS $$
-DECLARE
-    object_origin varchar(16);
-    object_revision_id varchar(26);
-    object_source_entry_id varchar(26);
-BEGIN
-    IF NEW.current_object_id IS NULL THEN
-        RETURN NEW;
-    END IF;
-    SELECT storage_origin, admission_revision_id, source_starter_entry_id
-      INTO object_origin, object_revision_id, object_source_entry_id
-      FROM exam_attempt_workspace_objects
-     WHERE workspace_id = NEW.workspace_id AND id = NEW.current_object_id;
-    IF object_origin IS NULL OR
-       (object_origin = 'starter' AND (object_revision_id IS DISTINCT FROM NEW.admission_revision_id OR
-        object_source_entry_id IS DISTINCT FROM NEW.source_starter_entry_id)) THEN
-        RAISE EXCEPTION 'Exam Attempt Workspace object provenance does not match Entry'
-            USING ERRCODE = '23503', CONSTRAINT = 'exam_attempt_workspace_entries_object_provenance';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-CREATE TRIGGER exam_attempt_workspace_entries_object_provenance
-    BEFORE INSERT OR UPDATE OF current_object_id, admission_revision_id, source_starter_entry_id
-    ON exam_attempt_workspace_entries FOR EACH ROW
-    EXECUTE FUNCTION guard_exam_attempt_workspace_entry_object();
 
 CREATE FUNCTION reject_exam_attempt_workspace_object_update() RETURNS trigger
 LANGUAGE plpgsql AS $$
@@ -2825,21 +2748,6 @@ CREATE INDEX exam_attempt_screen_clips_flag_idx ON exam_attempt_screen_clips (in
 CREATE INDEX exam_attempt_screen_clips_participation_idx ON exam_attempt_screen_clips (delivered_participation_id)
     WHERE delivered_participation_id IS NOT NULL;
 
--- A request Desktop never took can no longer be recorded once the Attempt is
--- submitted, whichever path submitted it. Requests already taken may finish
--- uploading until their Participation's upload deadline.
-CREATE FUNCTION fail_untaken_screen_clips() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-    UPDATE exam_attempt_screen_clips
-    SET state = 'failed', failure = 'attempt_ended',
-        updated_at = GREATEST(statement_timestamp(), requested_at), revision = revision + 1
-    WHERE exam_attempt_id = NEW.id AND state = 'requested';
-    RETURN NEW;
-END $$;
-CREATE TRIGGER exam_attempts_fail_untaken_screen_clips
-    AFTER UPDATE OF state ON exam_attempts
-    FOR EACH ROW WHEN (NEW.state = 'submitted' AND OLD.state IS DISTINCT FROM 'submitted')
-    EXECUTE FUNCTION fail_untaken_screen_clips();
 
 ALTER TABLE exam_attempt_focus_loss_evaluations
     ADD CONSTRAINT exam_attempt_focus_loss_evaluations_suspension_fkey
@@ -2979,47 +2887,6 @@ CREATE TABLE exam_submission_manifest_entries (
     )
 );
 
-CREATE FUNCTION guard_exam_submission_manifest_object() RETURNS trigger
-LANGUAGE plpgsql AS $$
-DECLARE
-    current_kind varchar(16);
-    current_path text;
-    current_object_id varchar(26);
-    current_content_version varchar(26);
-    current_media_type varchar(255);
-    current_size_bytes bigint;
-    current_sha256 char(64);
-    current_origin varchar(16);
-    current_starter_id varchar(26);
-    current_attempt_id varchar(26);
-BEGIN
-    SELECT e.kind, e.path, e.current_object_id, o.content_version, o.media_type,
-           o.size_bytes, o.sha256, o.storage_origin, o.starter_object_id,
-           CASE WHEN o.storage_origin = 'attempt' THEN o.id END
-      INTO current_kind, current_path, current_object_id, current_content_version,
-           current_media_type, current_size_bytes, current_sha256, current_origin,
-           current_starter_id, current_attempt_id
-      FROM exam_attempt_workspace_entries e
-      LEFT JOIN exam_attempt_workspace_objects o
-        ON o.workspace_id = e.workspace_id AND o.id = e.current_object_id
-     WHERE e.workspace_id = NEW.workspace_id AND e.id = NEW.entry_id;
-    IF NOT FOUND OR
-       current_kind IS DISTINCT FROM NEW.kind OR
-       current_path IS DISTINCT FROM NEW.path OR
-       current_object_id IS DISTINCT FROM NEW.workspace_object_id OR
-       current_content_version IS DISTINCT FROM NEW.content_version OR
-       current_media_type IS DISTINCT FROM NEW.media_type OR
-       current_size_bytes IS DISTINCT FROM NEW.size_bytes OR
-       current_sha256 IS DISTINCT FROM NEW.sha256 OR
-       current_origin IS DISTINCT FROM NEW.storage_origin OR
-       current_starter_id IS DISTINCT FROM NEW.starter_object_id OR
-       current_attempt_id IS DISTINCT FROM NEW.attempt_object_id THEN
-        RAISE EXCEPTION 'Submission manifest row does not match authoritative Workspace state'
-            USING ERRCODE = '23503', CONSTRAINT = 'exam_submission_manifest_entries_object_provenance';
-    END IF;
-    RETURN NEW;
-END;
-$$;
 
 CREATE FUNCTION guard_exam_submission_mutation() RETURNS trigger
 LANGUAGE plpgsql AS $$
@@ -3059,42 +2926,6 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION guard_exam_submission_manifest_insert() RETURNS trigger
-LANGUAGE plpgsql AS $$
-DECLARE
-    submission_sealed boolean;
-BEGIN
-    SELECT sealed INTO submission_sealed FROM exam_submissions WHERE id = NEW.submission_id FOR KEY SHARE;
-    IF submission_sealed THEN
-        RAISE EXCEPTION 'sealed Submission manifest is immutable' USING ERRCODE = '55000';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-CREATE FUNCTION enforce_exam_submission_sealed() RETURNS trigger
-LANGUAGE plpgsql AS $$
-DECLARE
-    current_submission exam_submissions%ROWTYPE;
-    actual_entries integer;
-    actual_bytes bigint;
-BEGIN
-    IF TG_OP = 'INSERT' AND (NEW.work_retired_at IS NOT NULL OR NEW.integrity_retired_at IS NOT NULL) THEN
-        RAISE EXCEPTION 'Submission cannot be created retired' USING ERRCODE = '23514';
-    END IF;
-    SELECT * INTO current_submission FROM exam_submissions WHERE id = NEW.id;
-	IF current_submission.work_retired_at IS NOT NULL AND current_submission.sealed THEN
-		RETURN NULL;
-	END IF;
-    SELECT count(*), COALESCE(sum(size_bytes), 0) INTO actual_entries, actual_bytes
-      FROM exam_submission_manifest_entries WHERE submission_id = NEW.id;
-    IF NOT current_submission.sealed OR current_submission.manifest_entry_count <> actual_entries OR
-       current_submission.manifest_total_file_bytes <> actual_bytes THEN
-        RAISE EXCEPTION 'Submission manifest was not sealed completely' USING ERRCODE = '23514';
-    END IF;
-    RETURN NULL;
-END;
-$$;
 
 CREATE TRIGGER exam_submissions_immutable
     BEFORE UPDATE OR DELETE ON exam_submissions
@@ -3102,16 +2933,6 @@ CREATE TRIGGER exam_submissions_immutable
 CREATE TRIGGER exam_submission_manifest_entries_immutable
     BEFORE UPDATE OR DELETE ON exam_submission_manifest_entries
     FOR EACH ROW EXECUTE FUNCTION reject_exam_submission_manifest_mutation();
-CREATE TRIGGER exam_submission_manifest_entries_insert_guard
-    BEFORE INSERT ON exam_submission_manifest_entries
-    FOR EACH ROW EXECUTE FUNCTION guard_exam_submission_manifest_insert();
-CREATE TRIGGER exam_submission_manifest_entries_object_provenance
-    BEFORE INSERT ON exam_submission_manifest_entries
-    FOR EACH ROW EXECUTE FUNCTION guard_exam_submission_manifest_object();
-CREATE CONSTRAINT TRIGGER exam_submissions_sealed_check
-    AFTER INSERT OR UPDATE ON exam_submissions
-    DEFERRABLE INITIALLY DEFERRED
-    FOR EACH ROW EXECUTE FUNCTION enforce_exam_submission_sealed();
 
 -- One post-seal Integrity Review is mutable only while draft. Finalization
 -- snapshots the exact Flag/evidence inventory and release is a later one-way
@@ -6019,25 +5840,6 @@ CREATE TRIGGER exam_attempt_evidence_inventories_guard
     BEFORE UPDATE OR DELETE ON exam_attempt_evidence_inventories
     FOR EACH ROW EXECUTE FUNCTION guard_attempt_evidence_inventory();
 
--- Every seal path (voluntary, manager end, automatic) inserts the Submission;
--- this binds the Attempt's evidence inventory to it in the same transaction.
--- The empty digest is model.NewAttemptEvidenceInventory's.
-CREATE FUNCTION seal_attempt_evidence_inventory() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    INSERT INTO exam_attempt_evidence_inventories (
-        exam_attempt_id, records, bytes, gaps, overflow, digest, submission_id
-    ) VALUES (
-        NEW.exam_attempt_id, 0, 0, 0, 0,
-        'sha256:' || encode(sha256(convert_to('proctor.attempt_evidence', 'UTF8')), 'hex'), NEW.id
-    )
-    ON CONFLICT (exam_attempt_id) DO UPDATE SET submission_id = EXCLUDED.submission_id;
-    RETURN NEW;
-END;
-$$;
-CREATE TRIGGER exam_submissions_seal_attempt_evidence
-    AFTER INSERT ON exam_submissions
-    FOR EACH ROW EXECUTE FUNCTION seal_attempt_evidence_inventory();
 
 -- One execution environment per Attempt whose Revision enables execution,
 -- created at the first admission. The profile it was created from is copied
@@ -6584,16 +6386,6 @@ END;
 $$;
 CREATE TRIGGER assistant_inventory_guard BEFORE UPDATE OR DELETE ON exam_attempt_assistant_inventories
  FOR EACH ROW EXECUTE FUNCTION guard_assistant_inventory();
-CREATE FUNCTION seal_assistant_inventory() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
- INSERT INTO exam_attempt_assistant_inventories(id,digest,submission_id)
- VALUES(NEW.exam_attempt_id,'sha256:'||encode(sha256(convert_to('proctor.assistant_transcript','UTF8')),'hex'),NEW.id)
- ON CONFLICT(id) DO UPDATE SET submission_id=EXCLUDED.submission_id;
- RETURN NEW;
-END;
-$$;
-CREATE TRIGGER exam_submissions_seal_assistant AFTER INSERT ON exam_submissions
- FOR EACH ROW EXECUTE FUNCTION seal_assistant_inventory();
 
 -- Usage holds only byte counts and timestamps. The Submission binds these
 -- rows in its own transaction so a review sees a fixed inventory.
@@ -6645,14 +6437,3 @@ END;
 $$;
 CREATE TRIGGER exam_attempt_preview_usage_guard BEFORE INSERT OR UPDATE OR DELETE ON exam_attempt_preview_usage
     FOR EACH ROW EXECUTE FUNCTION guard_preview_usage();
-
-CREATE FUNCTION seal_preview_usage() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-    UPDATE exam_attempt_preview_usage
-    SET submission_id = NEW.id
-    WHERE exam_attempt_id = NEW.exam_attempt_id;
-    RETURN NEW;
-END;
-$$;
-CREATE TRIGGER exam_submissions_seal_preview_usage AFTER INSERT ON exam_submissions
-    FOR EACH ROW EXECUTE FUNCTION seal_preview_usage();

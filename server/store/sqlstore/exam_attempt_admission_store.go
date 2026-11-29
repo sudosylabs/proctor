@@ -487,7 +487,7 @@ func (s *SQLExamAttemptParticipationStore) firstAdmission(
 		return zero, fmt.Errorf("insert Attempt Connection: %w", translateError("attempt_connection", input.ConnectionID.String(), err))
 	}
 
-	revokedSessionIDs, revokedTokenHashes, err := revokeOtherInteractiveSessionsForAttempt(
+	revokedSessionIDs, revokedTokenHashes, fenced, err := revokeOtherInteractiveSessionsForAttempt(
 		ctx,
 		tx,
 		input.CandidateUserID.String(),
@@ -517,6 +517,8 @@ func (s *SQLExamAttemptParticipationStore) firstAdmission(
 		ConnectionOpened:   true,
 		RevokedSessionIDs:  revokedSessionIDs,
 		RevokedTokenHashes: revokedTokenHashes,
+
+		RevokedFencedAttempts: fenced,
 	}
 	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptConnectAudit(outcome, false, "")); err != nil {
 		return zero, err
@@ -672,8 +674,9 @@ func (s *SQLExamAttemptParticipationStore) reconnect(
 	}
 
 	var revokedSessionIDs, revokedTokenHashes []string
+	var fenced []model.SessionFencedAttempt
 	if reactivating {
-		revokedSessionIDs, revokedTokenHashes, err = activateReadyExamAttempt(ctx, tx, input, guard, attemptID)
+		revokedSessionIDs, revokedTokenHashes, fenced, err = activateReadyExamAttempt(ctx, tx, input, guard, attemptID)
 		if err != nil {
 			return zero, err
 		}
@@ -698,6 +701,8 @@ func (s *SQLExamAttemptParticipationStore) reconnect(
 		ConnectionOpened:   connectionOpened,
 		RevokedSessionIDs:  revokedSessionIDs,
 		RevokedTokenHashes: revokedTokenHashes,
+
+		RevokedFencedAttempts: fenced,
 	}
 	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptConnectAudit(outcome, false, "")); err != nil {
 		return zero, err
@@ -857,7 +862,7 @@ func activateReadyExamAttempt(
 	input *store.ExamAttemptConnect,
 	guard examAttemptAdmissionGuard,
 	attemptID string,
-) ([]string, []string, error) {
+) ([]string, []string, []model.SessionFencedAttempt, error) {
 	// guard.DatabaseNow is read before this attempt is locked, so a re-allow
 	// committed while Connect waited may already carry a later instant.
 	result, updateErr := tx.Exec(ctx, `UPDATE exam_attempts
@@ -865,14 +870,14 @@ func activateReadyExamAttempt(
 		WHERE id = ?
 			AND state = 'ready'`, guard.DatabaseNow, attemptID)
 	if updateErr != nil {
-		return nil, nil, fmt.Errorf("activate ready Exam Attempt: %w", updateErr)
+		return nil, nil, nil, fmt.Errorf("activate ready Exam Attempt: %w", updateErr)
 	}
 
 	if affected, affectedErr := result.RowsAffected(); affectedErr != nil || affected != 1 {
 		if affectedErr != nil {
-			return nil, nil, fmt.Errorf("inspect ready Exam Attempt activation: %w", affectedErr)
+			return nil, nil, nil, fmt.Errorf("inspect ready Exam Attempt activation: %w", affectedErr)
 		}
-		return nil, nil, store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
+		return nil, nil, nil, store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
 	}
 
 	return revokeOtherInteractiveSessionsForAttempt(
@@ -889,7 +894,7 @@ func revokeOtherInteractiveSessionsForAttempt(
 	tx *sqlxTxWrapper,
 	userID, keepSessionID string,
 	at time.Time,
-) ([]string, []string, error) {
+) ([]string, []string, []model.SessionFencedAttempt, error) {
 	at = model.TimeUTC(at)
 	sessionIDs := []string{}
 	if err := tx.Select(ctx, &sessionIDs, `SELECT id
@@ -903,11 +908,11 @@ func revokeOtherInteractiveSessionsForAttempt(
 			AND expires_at > ?
 		ORDER BY id
 		FOR UPDATE`, userID, keepSessionID, at, at); err != nil {
-		return nil, nil, fmt.Errorf("lock other interactive Sessions for Exam Attempt: %w", err)
+		return nil, nil, nil, fmt.Errorf("lock other interactive Sessions for Exam Attempt: %w", err)
 	}
 
 	if len(sessionIDs) == 0 {
-		return []string{}, []string{}, nil
+		return []string{}, []string{}, nil, nil
 	}
 
 	hashes := []string{}
@@ -918,7 +923,7 @@ func revokeOtherInteractiveSessionsForAttempt(
 			AND revoked_at IS NULL
 		ORDER BY id
 		FOR UPDATE`, pq.Array(sessionIDs)); err != nil {
-		return nil, nil, fmt.Errorf("lock other interactive Session credentials for Exam Attempt: %w", err)
+		return nil, nil, nil, fmt.Errorf("lock other interactive Session credentials for Exam Attempt: %w", err)
 	}
 
 	// at is PostgreSQL time while sessions carry the creating node's clock; a
@@ -928,15 +933,16 @@ func revokeOtherInteractiveSessionsForAttempt(
 		WHERE session_id = ANY(?)
 			AND archived_at IS NULL
 			AND revoked_at IS NULL`, at, at, pq.Array(sessionIDs)); err != nil {
-		return nil, nil, fmt.Errorf("revoke other interactive Session credentials for Exam Attempt: %w", err)
+		return nil, nil, nil, fmt.Errorf("revoke other interactive Session credentials for Exam Attempt: %w", err)
 	}
 
-	if _, _, err := revokeSessionsFencingAttempts(ctx, tx, model.SessionRevocationAttemptSessionLock, at,
-		"id = ANY(?) AND archived_at IS NULL", pq.Array(sessionIDs)); err != nil {
-		return nil, nil, err
+	_, fenced, err := revokeSessionsFencingAttempts(ctx, tx, model.SessionRevocationAttemptSessionLock, at,
+		"id = ANY(?) AND archived_at IS NULL", pq.Array(sessionIDs))
+	if err != nil {
+		return nil, nil, nil, err
 	}
 
-	return sessionIDs, hashes, nil
+	return sessionIDs, hashes, fenced, nil
 }
 
 func nullableAttemptWorkspaceObjectID(id model.AttemptWorkspaceObjectID) any {

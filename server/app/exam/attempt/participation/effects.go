@@ -43,7 +43,8 @@ func (s Effects) operationalInvalidations(ctx context.Context, examID model.Exam
 // tokens that admission revoked before it announces the opened connection.
 func (s Effects) ConnectionOpened(ctx context.Context, result ConnectionResult) error {
 	if len(result.RevokedSessionIDs) > 0 || len(result.RevokedAccessTokenDigests) > 0 {
-		s.security.SessionsRevoked(ctx, result.Attempt.CandidateUserID, result.RevokedSessionIDs, result.RevokedAccessTokenDigests)
+		s.security.SessionsRevoked(ctx, result.Attempt.CandidateUserID,
+			result.RevokedSessionIDs, result.RevokedAccessTokenDigests, result.RevokedFencedAttempts...)
 	}
 
 	event, err := realtime.NewExamAttemptConnectionOpenedEvent(

@@ -13,6 +13,7 @@ import {
   renderHostedPage,
   type HostedPageBootstrap,
 } from "./HostedRoutes";
+import { fragmentToken, hostedRoute } from "./hostedRoute";
 import { hostedRoutes } from "./routes";
 
 function bootstrap(path: string, hash = "") {
@@ -66,9 +67,7 @@ describe("hosted route descriptors", () => {
   });
 
   it("renders every route and no unknown fallback", () => {
-    const bootstraps: HostedPageBootstrap[] = hostedRoutes.map(
-      (route) => ({ route }) as HostedPageBootstrap,
-    );
+    const bootstraps: HostedPageBootstrap[] = hostedRoutes.map((route) => bootstrap(route).value!);
     for (const value of bootstraps) {
       expect(isValidElement(renderHostedPage(value))).toBe(true);
     }
@@ -80,12 +79,12 @@ describe("hosted route bootstrap", () => {
   it("limits reauthentication to exact tasks and removes arbitrary return targets", () => {
     expect(bootstrap("/account/reauthenticate?task=connect-provider&return_to=https://elsewhere.example", "#external_login=failed")).toEqual({
       replacements: ["https://proctor.example/account/reauthenticate?task=connect-provider"],
-      value: { route: "/account/reauthenticate", task: "connect-provider", notice: "external_login_failed" },
+      value: { route: "/account/reauthenticate", data: { task: "connect-provider", notice: "external_login_failed" } },
     });
     for (const query of ["", "?task=unknown", "?task=security&task=connect-provider", "?return_to=//elsewhere.example"]) {
       expect(bootstrap(`/account/reauthenticate${query}`, "#token=secret")).toEqual({
         replacements: ["https://proctor.example/account/reauthenticate?task=security"],
-        value: { route: "/account/reauthenticate", task: "security" },
+        value: { route: "/account/reauthenticate", data: { task: "security" } },
       });
     }
   });
@@ -103,18 +102,18 @@ describe("hosted route bootstrap", () => {
       expect(result.replacements).toEqual([
         `https://proctor.example${route}`,
       ]);
-      expect(result.value).toEqual({ route });
+      expect(result.value).toEqual({ route, data: {} });
     }
   });
 
   it("captures only the exact login notice and sanitizes everything else", () => {
     expect(bootstrap("/login", "#external_login=failed")).toEqual({
       replacements: ["https://proctor.example/login"],
-      value: { route: "/login", notice: "external_login_failed" },
+      value: { route: "/login", data: { notice: "external_login_failed" } },
     });
     expect(bootstrap("/login", "#token=secret")).toEqual({
       replacements: ["https://proctor.example/login"],
-      value: { route: "/login" },
+      value: { route: "/login", data: {} },
     });
   });
 
@@ -128,7 +127,7 @@ describe("hosted route bootstrap", () => {
     expect(result.replacements).toEqual([`https://proctor.example${route}`]);
     expect(result.value).toEqual({
       route,
-      credential: { kind, value: "secret" },
+      data: { credential: { kind, value: "secret" } },
     });
   });
 
@@ -140,7 +139,7 @@ describe("hosted route bootstrap", () => {
   ] as const)("rejects and removes a wrong credential on %s", (route) => {
     const result = bootstrap(route, "#proof=secret");
     expect(result.replacements).toEqual([`https://proctor.example${route}`]);
-    expect(result.value).toEqual({ route });
+    expect(result.value).toEqual({ route, data: {} });
   });
 
   it("captures the Desktop proof and bounds its query evidence", () => {
@@ -155,11 +154,13 @@ describe("hosted route bootstrap", () => {
       ],
       value: {
         route: "/authorize/desktop",
-        state: "state",
-        credential: {
-          kind: "desktop_browser_proof",
-          handle: "handle",
-          value: "secret",
+        data: {
+          state: "state",
+          credential: {
+            kind: "desktop_browser_proof",
+            handle: "handle",
+            value: "secret",
+          },
         },
       },
     });
@@ -172,16 +173,17 @@ describe("hosted route bootstrap", () => {
       ).value,
     ).toEqual({
       route: "/authorize/desktop",
+      data: {},
     });
 
     expect(bootstrap("/authorize/desktop?state=state")).toEqual({
       replacements: [],
-      value: { route: "/authorize/desktop", state: "state" },
+      value: { route: "/authorize/desktop", data: { state: "state" } },
     });
 
     expect(bootstrap("/authorize/desktop", "#token=secret")).toEqual({
       replacements: ["https://proctor.example/authorize/desktop"],
-      value: { route: "/authorize/desktop" },
+      value: { route: "/authorize/desktop", data: {} },
     });
   });
 
@@ -190,9 +192,9 @@ describe("hosted route bootstrap", () => {
     // handle or proof here is never a credential and leaves history at once.
     expect(bootstrap("/authorize/desktop/verify?state=state&request=handle", "#proof=secret")).toEqual({
       replacements: ["https://proctor.example/authorize/desktop/verify?state=state"],
-      value: { route: "/authorize/desktop/verify", state: "state" },
+      value: { route: "/authorize/desktop/verify", data: { state: "state" } },
     });
-    expect(bootstrap("/authorize/desktop/verify", "").value).toEqual({ route: "/authorize/desktop/verify" });
+    expect(bootstrap("/authorize/desktop/verify", "").value).toEqual({ route: "/authorize/desktop/verify", data: {} });
   });
 
   it("captures the Desktop reauthentication proof and the provider failure notice", () => {
@@ -202,16 +204,18 @@ describe("hosted route bootstrap", () => {
       replacements: ["https://proctor.example/reauthenticate/desktop?state=state"],
       value: {
         route: "/reauthenticate/desktop",
-        state: "state",
-        credential: { kind: "desktop_reauthentication_proof", handle: "handle", value: "secret" },
+        data: {
+          state: "state",
+          credential: { kind: "desktop_reauthentication_proof", handle: "handle", value: "secret" },
+        },
       },
     });
     expect(bootstrap("/reauthenticate/desktop?state=state", "#external_login=failed")).toEqual({
       replacements: ["https://proctor.example/reauthenticate/desktop?state=state"],
-      value: { route: "/reauthenticate/desktop", state: "state", notice: "external_login_failed" },
+      value: { route: "/reauthenticate/desktop", data: { state: "state", notice: "external_login_failed" } },
     });
     expect(bootstrap("/reauthenticate/desktop?state=state", "#proof=secret").value).toEqual({
-      route: "/reauthenticate/desktop", state: "state",
+      route: "/reauthenticate/desktop", data: { state: "state" },
     });
   });
 });
@@ -220,42 +224,66 @@ describe("purpose-specific page projection", () => {
   it("passes each one-time credential only to its owning page", () => {
     const join = renderHostedPage({
       route: "/join",
-      credential: { kind: "invitation_claim", value: "claim" },
+      data: { credential: { kind: "invitation_claim", value: "claim" } },
     }) as ReactElement<{ claim?: string }>;
     expect(join.type).toBe(JoinPage);
     expect(join.props.claim).toBe("claim");
 
     const reset = renderHostedPage({
       route: "/account/reset-password",
-      credential: { kind: "password_reset_token", value: "reset" },
+      data: { credential: { kind: "password_reset_token", value: "reset" } },
     }) as ReactElement<{ token?: string }>;
     expect(reset.type).toBe(ResetPasswordPage);
     expect(reset.props.token).toBe("reset");
 
     const verify = renderHostedPage({
       route: "/account/verify-email",
-      credential: { kind: "email_verification_token", value: "verify" },
+      data: { credential: { kind: "email_verification_token", value: "verify" } },
     }) as ReactElement<{ token?: string }>;
     expect(verify.type).toBe(VerifyEmailPage);
     expect(verify.props.token).toBe("verify");
 
     const undo = renderHostedPage({
       route: "/account/undo-email-change",
-      credential: { kind: "email_change_undo_token", value: "undo" },
+      data: { credential: { kind: "email_change_undo_token", value: "undo" } },
     }) as ReactElement<{ token?: string }>;
     expect(undo.type).toBe(UndoEmailChangePage);
     expect(undo.props.token).toBe("undo");
 
     const desktop = renderHostedPage({
       route: "/authorize/desktop",
-      credential: {
-        kind: "desktop_browser_proof",
-        handle: "handle",
-        value: "proof",
+      data: {
+        credential: {
+          kind: "desktop_browser_proof",
+          handle: "handle",
+          value: "proof",
+        },
+        state: "state",
       },
-      state: "state",
     }) as ReactElement<{ proof?: { browserProof: string } }>;
     expect(desktop.type).toBe(DesktopAuthorizationPage);
     expect(desktop.props.proof?.browserProof).toBe("proof");
+  });
+});
+
+describe("adding a hosted page", () => {
+  it("needs only a descriptor for another one-time credential page", () => {
+    // A new page reuses the shared capture; its data type and the credential
+    // kind its renderer may read come from that descriptor alone.
+    const descriptor = hostedRoute({
+      documentTitle: "webapp.undo_email_change.document_title",
+      capture: fragmentToken("example_confirmation_token", "token"),
+      render: ({ credential }) => <UndoEmailChangePage token={credential?.value} />,
+    });
+    const replacements: string[] = [];
+    const data = descriptor.capture(
+      { href: "https://proctor.example/account/example#token=secret", hash: "#token=secret", pathname: "/account/example" },
+      { state: null, replaceState: (_state, _unused, url) => replacements.push(String(url)) },
+    );
+
+    expect(replacements).toEqual(["https://proctor.example/account/example"]);
+    expect(data).toEqual({ credential: { kind: "example_confirmation_token", value: "secret" } });
+    const page = descriptor.render(data) as ReactElement<{ token?: string }>;
+    expect(page.props.token).toBe("secret");
   });
 });

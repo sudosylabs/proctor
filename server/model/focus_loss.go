@@ -16,7 +16,7 @@ const (
 	FocusLossSignalSchemaVersion         = 1
 	FocusLossMaximumDurationMilliseconds = int64((24 * time.Hour) / time.Millisecond)
 	FocusLossMaximumEvidenceEpisodes     = 100
-	focusLossMaximumIncidentCount        = 100
+	FocusLossMaximumIncidentCount        = 100
 )
 
 // FocusLossSource is an optional closed classification from a trusted client

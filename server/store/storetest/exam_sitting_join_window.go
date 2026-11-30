@@ -248,8 +248,8 @@ func TestSittingScheduleRechecksTimeAfterClassLock(t *testing.T, ss store.Store,
 		Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)}
 	command := examCommand(fixture.actor.ID, "exam.sitting.schedule", "future-after-lock", "future-after-lock")
 	err = run(sitting, func() error {
-		_, err := ss.ExamSitting().Schedule(ctx, input, command)
-		return err
+		_, scheduleErr := ss.ExamSitting().Schedule(ctx, input, command)
+		return scheduleErr
 	})
 	requireConflictConstraint(t, err, "exam_sitting_not_future")
 }

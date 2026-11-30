@@ -78,14 +78,14 @@ func TestPasswordProofRehashSerializesWithReset(t *testing.T) {
 		_, err := persistence.UserToken().ConsumePasswordReset(ctx, completion)
 		resetResult <- err
 	}()
-	resetPID := waitForBlockedMailQuery(t, ctx, persistence, controllerPID, "UPDATE password_credentials")
+	resetPID := waitForBlockedQuery(t, ctx, persistence, controllerPID, "UPDATE password_credentials")
 	go func() {
 		rehashResult <- persistence.PasswordCredential().Rehash(ctx, &store.PasswordCredentialRehash{
 			ID: password.ID, UserID: user.ID, ExpectedRevision: password.Revision,
 			ExpectedHash: password.PasswordHash, PasswordHash: "upgraded-old-password",
 		})
 	}()
-	waitForBlockedMailQuery(t, ctx, persistence, resetPID, "FROM password_credentials")
+	waitForBlockedQuery(t, ctx, persistence, resetPID, "FROM password_credentials")
 	release()
 	require.NoError(t, (<-resetResult))
 	require.ErrorIs(t, (<-rehashResult), store.ErrPasswordCredentialChanged)
@@ -150,9 +150,9 @@ func TestPasswordProofResetSerializesWithSessionCreation(t *testing.T) {
 				}
 				firstResult, secondResult := make(chan outcome, 1), make(chan outcome, 1)
 				go func() { s, err := first(); firstResult <- outcome{s, err} }()
-				firstPID := waitForBlockedMailQuery(t, ctx, persistence, controllerPID, query)
+				firstPID := waitForBlockedQuery(t, ctx, persistence, controllerPID, query)
 				go func() { s, err := second(); secondResult <- outcome{s, err} }()
-				waitForBlockedMailQuery(t, ctx, persistence, firstPID, "pg_advisory_xact_lock")
+				waitForBlockedQuery(t, ctx, persistence, firstPID, "pg_advisory_xact_lock")
 				release()
 				one, two := <-firstResult, <-secondResult
 				require.NoError(t, one.err)

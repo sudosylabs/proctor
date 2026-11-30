@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/lib/pq"
 
@@ -171,17 +170,18 @@ func commitExamCopy(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamCop
 		return nil, store.NewErrConflict("exam", "exam_copy_source_changed", nil)
 	}
 
-	var reservation struct {
-		CopyingUntil sql.NullTime `db:"copying_until"`
-		Now          time.Time    `db:"now"`
-	}
-	if err := tx.Get(ctx, &reservation, `SELECT copying_until, `+sqlStatementNow+` AS now
+	var copyingUntil sql.NullTime
+	if err := tx.Get(ctx, &copyingUntil, `SELECT copying_until
 		FROM exams
 		WHERE id = ?
-		FOR UPDATE`, tx.clock().offsetMicroseconds(), input.ExamID.String()); err != nil {
+		FOR UPDATE`, input.ExamID.String()); err != nil {
 		return nil, translateError("exam", input.ExamID.String(), err)
 	}
-	if !reservation.CopyingUntil.Valid || !reservation.Now.Before(reservation.CopyingUntil.Time) {
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if !copyingUntil.Valid || !at.Before(copyingUntil.Time) {
 		return nil, store.NewErrConflict("exam", "exam_copy_lapsed", nil)
 	}
 
@@ -198,10 +198,11 @@ func commitExamCopy(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamCop
 			ExamID: input.ExamID, ActorUserID: input.ActorUserID, Resource: copied.Resource,
 			LeaseID: copied.LeaseID, Rendition: copied.Rendition, ChangedAt: input.ChangedAt,
 		}
-		if err = lockExamResourceUploadLease(ctx, tx, finalization); err != nil {
-			return nil, err
+		expiresAt, lockErr := lockExamResourceUploadLease(ctx, tx, finalization)
+		if lockErr != nil {
+			return nil, lockErr
 		}
-		if err = makeExamResourceUploadCurrent(ctx, tx, finalization); err != nil {
+		if err = makeExamResourceUploadCurrent(ctx, tx, finalization, expiresAt); err != nil {
 			return nil, err
 		}
 		resource := copied.Resource
@@ -306,16 +307,20 @@ func (s SQLExamStarterWorkspaceStore) DeleteLapsedExamCopies(ctx context.Context
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (int, error) {
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return 0, err
+		}
 		var ids []string
 		if err := tx.Select(ctx, &ids, `SELECT e.id FROM exams e
 			WHERE e.copying_until IS NOT NULL
-				AND e.copying_until <= `+sqlTransactionNow+`
+				AND e.copying_until <= ?
 				AND NOT EXISTS (
 					SELECT 1 FROM exam_starter_workspace_objects o WHERE o.exam_id = e.id
 				)
 			ORDER BY e.copying_until, e.id
 			LIMIT ?
-			FOR UPDATE SKIP LOCKED`, tx.clock().offsetMicroseconds(), limit); err != nil {
+			FOR UPDATE SKIP LOCKED`, at, limit); err != nil {
 			return 0, fmt.Errorf("lock lapsed exam copies: %w", err)
 		}
 		if len(ids) == 0 {

@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/lib/pq"
+
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -44,21 +46,36 @@ func (row attemptRuntimeLeaseRow) model() (store.AttemptRuntimeLease, error) {
 	return lease, nil
 }
 
-// claimAttemptRuntimeLeasesQuery takes the wanted Attempts that have no live
-// lease. The NOT EXISTS filter skips Attempts held in the statement's
-// snapshot; the conflict clause rechecks expiry on the newest row version, so
-// a claim that committed meanwhile is never replaced.
-const claimAttemptRuntimeLeasesQuery = `
-	INSERT INTO attempt_runtime_leases AS lease (exam_attempt_id, node_id, fence, acquired_at, renewed_at, expires_at)
-	SELECT wanted.exam_attempt_id, ?, nextval('attempt_runtime_fences'), now.at, now.at,
-		now.at + ?::double precision * interval '1 millisecond'
-	FROM wanted, now
-	ORDER BY wanted.exam_attempt_id
-	ON CONFLICT (exam_attempt_id) DO UPDATE
-	SET node_id = EXCLUDED.node_id, fence = EXCLUDED.fence, acquired_at = EXCLUDED.acquired_at,
-		renewed_at = EXCLUDED.renewed_at, expires_at = EXCLUDED.expires_at
-	WHERE lease.expires_at <= EXCLUDED.acquired_at
-	RETURNING lease.exam_attempt_id, lease.node_id, lease.fence, lease.expires_at`
+// claimLockedAttemptRuntimeLeases is called with the parent Attempts locked.
+// This serializes inserts as well as claims on existing lease rows.
+func claimLockedAttemptRuntimeLeases(
+	ctx context.Context, tx *sqlxTxWrapper, ids []string, nodeID string, lifetime time.Duration,
+) ([]attemptRuntimeLeaseRow, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if _, err := tx.Exec(ctx, `SELECT exam_attempt_id FROM attempt_runtime_leases
+		WHERE exam_attempt_id = ANY(?) ORDER BY exam_attempt_id FOR UPDATE`, pq.Array(ids)); err != nil {
+		return nil, err
+	}
+
+	// The Attempt and any existing lease are locked before this upsert.
+	return list[attemptRuntimeLeaseRow](ctx, tx, "attempt_runtime_lease", "", `
+		WITH decision AS MATERIALIZED (SELECT `+sqlClockNow+` AS at)
+		INSERT INTO attempt_runtime_leases AS lease (exam_attempt_id, node_id, fence, acquired_at, renewed_at, expires_at)
+		SELECT wanted.exam_attempt_id, ?, nextval('attempt_runtime_fences'), decision.at, decision.at,
+			decision.at + ?::double precision * interval '1 millisecond'
+		FROM unnest(?::varchar[]) AS wanted(exam_attempt_id) CROSS JOIN decision
+		WHERE NOT EXISTS (SELECT 1 FROM attempt_runtime_leases held
+			WHERE held.exam_attempt_id = wanted.exam_attempt_id AND held.expires_at > decision.at)
+		ORDER BY wanted.exam_attempt_id
+		ON CONFLICT (exam_attempt_id) DO UPDATE
+		SET node_id = EXCLUDED.node_id, fence = EXCLUDED.fence, acquired_at = EXCLUDED.acquired_at,
+			renewed_at = EXCLUDED.renewed_at, expires_at = EXCLUDED.expires_at
+		WHERE lease.expires_at <= EXCLUDED.acquired_at
+		RETURNING lease.exam_attempt_id, lease.node_id, lease.fence, lease.expires_at`,
+		tx.clock().offsetMicroseconds(), nodeID, lifetime.Milliseconds(), pq.Array(ids))
+}
 
 func validLeaseClaim(nodeID string, lifetime time.Duration) bool {
 	return nodeID != "" && len(nodeID) <= 128 && lifetime >= time.Second && lifetime <= 10*time.Minute
@@ -72,19 +89,17 @@ func (s SQLAttemptRuntimeLeaseStore) Claim(
 	if claim == nil || !claim.AttemptID.IsValid() || !validLeaseClaim(claim.NodeID, claim.Lifetime) {
 		return nil, store.NewErrInvalidInput("attempt_runtime_lease", "claim", nil)
 	}
-	var rows []attemptRuntimeLeaseRow
-	if err := s.GetMaster().Select(ctx, &rows, `
-		WITH now AS (SELECT `+sqlClockNow+` AS at),
-		wanted AS (
-			SELECT ?::varchar AS exam_attempt_id FROM now
-			WHERE NOT EXISTS (
-				SELECT 1 FROM attempt_runtime_leases held
-				WHERE held.exam_attempt_id = ? AND held.expires_at > now.at
-			)
-		)`+claimAttemptRuntimeLeasesQuery,
-		s.GetMaster().clock().offsetMicroseconds(), claim.AttemptID.String(), claim.AttemptID.String(), claim.NodeID, claim.Lifetime.Milliseconds()); err != nil {
-		return nil, fmt.Errorf("claim attempt runtime lease: %w",
-			translateError("attempt_runtime_lease", claim.AttemptID.String(), err))
+	rows, err := runSQLTransaction(ctx, s.GetMaster().Begin, "claim attempt runtime lease", func(
+		ctx context.Context, tx *sqlxTxWrapper,
+	) ([]attemptRuntimeLeaseRow, error) {
+		var id string
+		if err := tx.Get(ctx, &id, `SELECT id FROM exam_attempts WHERE id = ? FOR NO KEY UPDATE`, claim.AttemptID.String()); err != nil {
+			return nil, err
+		}
+		return claimLockedAttemptRuntimeLeases(ctx, tx, []string{id}, claim.NodeID, claim.Lifetime)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("claim attempt runtime lease: %w", translateError("attempt_runtime_lease", claim.AttemptID.String(), err))
 	}
 	if len(rows) == 0 {
 		return nil, nil
@@ -105,18 +120,24 @@ func (s SQLAttemptRuntimeLeaseStore) ClaimAvailable(
 	if claim == nil || !validLeaseClaim(claim.NodeID, claim.Lifetime) || claim.Limit < 1 || claim.Limit > 1000 {
 		return nil, store.NewErrInvalidInput("attempt_runtime_lease", "claim", nil)
 	}
-	rows, readErr := list[attemptRuntimeLeaseRow](ctx, s.GetMaster(), "attempt_runtime_lease", "", `
-		WITH now AS (SELECT `+sqlClockNow+` AS at),
-		wanted AS (
-			SELECT environment.exam_attempt_id FROM exam_attempt_environments environment, now
+	rows, readErr := runSQLTransaction(ctx, s.GetMaster().Begin, "claim available attempt runtime leases", func(
+		ctx context.Context, tx *sqlxTxWrapper,
+	) ([]attemptRuntimeLeaseRow, error) {
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		var ids []string
+		if err := tx.Select(ctx, &ids, `SELECT a.id FROM exam_attempt_environments environment
+			JOIN exam_attempts a ON a.id = environment.exam_attempt_id
 			WHERE NOT (environment.desired = 'ended' AND environment.state = 'ended')
-				AND NOT EXISTS (
-					SELECT 1 FROM attempt_runtime_leases held
-					WHERE held.exam_attempt_id = environment.exam_attempt_id AND held.expires_at > now.at
-				)
-			ORDER BY environment.created_at, environment.exam_attempt_id
-			LIMIT ?
-		)`+claimAttemptRuntimeLeasesQuery, s.GetMaster().clock().offsetMicroseconds(), claim.Limit, claim.NodeID, claim.Lifetime.Milliseconds())
+				AND NOT EXISTS (SELECT 1 FROM attempt_runtime_leases held
+					WHERE held.exam_attempt_id = a.id AND held.expires_at > ?)
+			ORDER BY environment.created_at, a.id LIMIT ? FOR NO KEY UPDATE OF a SKIP LOCKED`, at, claim.Limit); err != nil {
+			return nil, err
+		}
+		return claimLockedAttemptRuntimeLeases(ctx, tx, ids, claim.NodeID, claim.Lifetime)
+	})
 	if readErr != nil {
 		return nil, fmt.Errorf("claim available attempt runtime leases: %w", readErr)
 	}
@@ -143,16 +164,28 @@ func (s SQLAttemptRuntimeLeaseStore) Renew(
 	if !lease.AttemptID.IsValid() || lease.Fence < 1 || !validLeaseClaim(lease.NodeID, lifetime) {
 		return nil, store.NewErrInvalidInput("attempt_runtime_lease", "renew", nil)
 	}
-	var row attemptRuntimeLeaseRow
-	err := s.GetMaster().Get(ctx, &row, `
-		WITH now AS (SELECT `+sqlClockNow+` AS at)
-		UPDATE attempt_runtime_leases AS lease
-		SET renewed_at = GREATEST(lease.renewed_at, now.at),
-			expires_at = GREATEST(lease.renewed_at, now.at) + ?::double precision * interval '1 millisecond'
-		FROM now
-		WHERE lease.exam_attempt_id = ? AND lease.node_id = ? AND lease.fence = ? AND lease.expires_at > now.at
-		RETURNING lease.exam_attempt_id, lease.node_id, lease.fence, lease.expires_at`,
-		s.GetMaster().clock().offsetMicroseconds(), lifetime.Milliseconds(), lease.AttemptID.String(), lease.NodeID, lease.Fence)
+	row, err := runSQLTransaction(ctx, s.GetMaster().Begin, "renew attempt runtime lease", func(
+		ctx context.Context, tx *sqlxTxWrapper,
+	) (attemptRuntimeLeaseRow, error) {
+		var row attemptRuntimeLeaseRow
+		var id string
+		if err := tx.Get(ctx, &id, `SELECT exam_attempt_id FROM attempt_runtime_leases
+			WHERE exam_attempt_id = ? AND node_id = ? AND fence = ? FOR UPDATE`, lease.AttemptID.String(), lease.NodeID, lease.Fence); err != nil {
+			return row, err
+		}
+
+		// The lease is locked before checking expiry and recording the renewal.
+		err := tx.Get(ctx, &row, `
+			WITH decision AS MATERIALIZED (SELECT `+sqlClockNow+` AS at)
+			UPDATE attempt_runtime_leases AS lease
+			SET renewed_at = GREATEST(lease.renewed_at, decision.at),
+				expires_at = GREATEST(lease.renewed_at, decision.at) + ?::double precision * interval '1 millisecond'
+			FROM decision
+			WHERE lease.exam_attempt_id = ? AND lease.expires_at > decision.at
+			RETURNING lease.exam_attempt_id, lease.node_id, lease.fence, lease.expires_at`,
+			tx.clock().offsetMicroseconds(), lifetime.Milliseconds(), id)
+		return row, err
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, store.ErrAttemptRuntimeLeaseLost
 	}

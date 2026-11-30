@@ -27,11 +27,8 @@ func (ss *SQLStore) DatabaseNow(ctx context.Context) (time.Time, error) {
 	return databaseWallTime(ctx, ss.GetMaster())
 }
 
-const (
-	sqlClockNow       = "(clock_timestamp() + ? * interval '1 microsecond')"
-	sqlStatementNow   = "(statement_timestamp() + ? * interval '1 microsecond')"
-	sqlTransactionNow = "(CURRENT_TIMESTAMP + ? * interval '1 microsecond')"
-)
+// sqlClockNow records timestamps and can time decisions once their locks are held.
+const sqlClockNow = "(clock_timestamp() + ? * interval '1 microsecond')"
 
 // TestClockOffset advances a test's Stores relative to PostgreSQL's clock.
 type TestClockOffset struct {

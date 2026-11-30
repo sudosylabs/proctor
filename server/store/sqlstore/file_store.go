@@ -44,7 +44,6 @@ type uploadLeaseRow struct {
 	ConsumedAt      sql.NullTime `db:"consumed_at"`
 	Revision        int64        `db:"revision"`
 	BytesReceived   int64        `db:"bytes_received"`
-	DatabaseNow     time.Time    `db:"database_now"`
 }
 
 type fileRenditionRow struct {
@@ -358,15 +357,13 @@ func (s SQLFileStore) RenewUploadLease(ctx context.Context, input *store.UploadL
 			ctx,
 			&row,
 			`SELECT l.id, l.file_revision_id, l.created_by_user_id, l.created_at, l.updated_at,
-				l.expires_at, l.consumed_at, l.revision, l.bytes_received,
-				`+sqlTransactionNow+` AS database_now
+				l.expires_at, l.consumed_at, l.revision, l.bytes_received
 			FROM upload_leases l
 			JOIN file_revisions v ON v.id = l.file_revision_id AND v.purge_claim_id IS NULL
 			WHERE l.id = ?
 				AND l.created_by_user_id = ?
 			FOR UPDATE OF l, v`,
-			tx.clock().offsetMicroseconds(), id.String(),
-			actorID.String(),
+			id.String(), actorID.String(),
 		); err != nil {
 			return nil, translateError("upload_lease", id.String(), err)
 		}
@@ -378,7 +375,11 @@ func (s SQLFileStore) RenewUploadLease(ctx context.Context, input *store.UploadL
 		if lease.Revision != expectedRevision {
 			return nil, store.NewErrConflict("upload_lease", "changed", nil)
 		}
-		if expiresAt.After(row.DatabaseNow.Add(model.UploadLeaseMaximumLifetime)) {
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		if expiresAt.After(at.Add(model.UploadLeaseMaximumLifetime)) {
 			return nil, store.NewErrInvalidInput("upload_lease", "expires_at", nil)
 		}
 
@@ -386,7 +387,7 @@ func (s SQLFileStore) RenewUploadLease(ctx context.Context, input *store.UploadL
 		// database clock. Clamp the persisted lifecycle timestamp to its prior value
 		// so modest forward skew on the application node that created the lease
 		// cannot make UpdatedAt move backwards during an otherwise valid renewal.
-		renewalAt := row.DatabaseNow
+		renewalAt := at
 		if renewalAt.Before(lease.UpdatedAt) {
 			renewalAt = lease.UpdatedAt
 		}
@@ -532,7 +533,10 @@ func (s SQLFileStore) ListPurgeCandidates(
 		return nil, store.NewErrInvalidInput("file", "purge_candidates", nil)
 	}
 
-	clockOffset := s.GetMaster().clock().offsetMicroseconds()
+	at, err := databaseWallTime(ctx, s.GetMaster())
+	if err != nil {
+		return nil, err
+	}
 	order := keysetOrder{first: "cursor"}
 	query, args := order.appendPage(`
 		SELECT cursor, kind, lease_id, entry_id, revision_id, rendition_ids
@@ -548,7 +552,7 @@ func (s SQLFileStore) ListPurgeCandidates(
 				v.purge_claim_id IS NOT NULL
 				OR (
 					l.consumed_at IS NULL
-					AND l.expires_at <= `+sqlTransactionNow+` - INTERVAL '24 hours'
+					AND l.expires_at <= ?
 				)
 			)
 				AND NOT EXISTS (
@@ -561,7 +565,7 @@ func (s SQLFileStore) ListPurgeCandidates(
 					SELECT 1
 					FROM exam_correction_resource_stages s
 					WHERE s.file_revision_id = v.id
-						AND s.cleanup_protected_until > `+sqlTransactionNow+`
+						AND s.cleanup_protected_until > ?
 				)
 			GROUP BY l.id, e.id, v.id
 			UNION ALL
@@ -575,7 +579,7 @@ func (s SQLFileStore) ListPurgeCandidates(
 				AND (
 					v.purge_claim_id IS NOT NULL
 					OR (
-						e.archived_at <= `+sqlTransactionNow+` - INTERVAL '30 days'
+						e.archived_at <= ?
 						AND NOT EXISTS (
 							SELECT 1
 							FROM users u
@@ -588,7 +592,7 @@ func (s SQLFileStore) ListPurgeCandidates(
 			GROUP BY e.id, v.id
 		) candidates
 		WHERE `+order.predicate(),
-		[]any{clockOffset, store.ExamCorrectionResourceStageOperation, clockOffset, clockOffset, input.After}, nil, input.Limit)
+		[]any{at.Add(-24 * time.Hour), store.ExamCorrectionResourceStageOperation, at, at.Add(-30 * 24 * time.Hour), input.After}, nil, input.Limit)
 	rows, err := list[filePurgeCandidateRow](ctx, s.GetMaster(), "file", "", query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list file purge candidates: %w", err)
@@ -620,9 +624,27 @@ func (s SQLFileStore) ClaimPurgeCandidate(ctx context.Context, candidate *store.
 			Eligible     bool           `db:"eligible"`
 			RenditionIDs pq.StringArray `db:"rendition_ids"`
 		}
+		var lockedID string
 		var err error
 		if candidate.Kind == store.FilePurgeCandidateExpiredLease {
-			clockOffset := tx.clock().offsetMicroseconds()
+			err = tx.Get(ctx, &lockedID, `SELECT v.id FROM file_revisions v
+				JOIN file_entries e ON e.id = v.file_entry_id
+				JOIN upload_leases l ON l.file_revision_id = v.id
+				WHERE v.id = ? AND v.file_entry_id = ? AND l.id = ? AND v.availability = 'pending'
+				FOR UPDATE OF v, e, l`, candidate.RevisionID.String(), candidate.EntryID.String(), candidate.LeaseID.String())
+		} else {
+			err = tx.Get(ctx, &lockedID, `SELECT v.id FROM file_revisions v
+				JOIN file_entries e ON e.id = v.file_entry_id
+				WHERE v.id = ? AND v.file_entry_id = ? FOR UPDATE OF v, e`, candidate.RevisionID.String(), candidate.EntryID.String())
+		}
+		if err != nil {
+			return nil, translateError("file_revision", candidate.RevisionID.String(), err)
+		}
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		if candidate.Kind == store.FilePurgeCandidateExpiredLease {
 			err = tx.Get(
 				ctx,
 				&row,
@@ -632,7 +654,7 @@ func (s SQLFileStore) ClaimPurgeCandidate(ctx context.Context, candidate *store.
 							v.purge_claim_id IS NOT NULL
 							OR (
 								l.consumed_at IS NULL
-								AND l.expires_at <= `+sqlTransactionNow+` - INTERVAL '24 hours'
+								AND l.expires_at <= ?
 							)
 						)
 						AND NOT EXISTS (
@@ -646,7 +668,7 @@ func (s SQLFileStore) ClaimPurgeCandidate(ctx context.Context, candidate *store.
 							SELECT 1
 							FROM exam_correction_resource_stages s
 							WHERE s.file_revision_id = v.id
-								AND s.cleanup_protected_until > `+sqlTransactionNow+`
+								AND s.cleanup_protected_until > ?
 						)
 					) AS eligible,
 					ARRAY(
@@ -661,10 +683,9 @@ func (s SQLFileStore) ClaimPurgeCandidate(ctx context.Context, candidate *store.
 				WHERE v.id = ?
 					AND v.file_entry_id = ?
 					AND l.id = ?
-					AND v.availability = 'pending'
-				FOR UPDATE OF v, e, l`,
-				clockOffset, store.ExamCorrectionResourceStageOperation,
-				clockOffset, candidate.RevisionID.String(),
+					AND v.availability = 'pending'`,
+				at.Add(-24*time.Hour), store.ExamCorrectionResourceStageOperation,
+				at, candidate.RevisionID.String(),
 				candidate.EntryID.String(),
 				candidate.LeaseID.String(),
 			)
@@ -674,7 +695,7 @@ func (s SQLFileStore) ClaimPurgeCandidate(ctx context.Context, candidate *store.
 						v.purge_claim_id IS NOT NULL
 						OR (
 							e.purpose = 'profile_picture_custom'
-							AND e.archived_at <= `+sqlTransactionNow+` - INTERVAL '30 days'
+							AND e.archived_at <= ?
 							AND NOT EXISTS (
 								SELECT 1
 								FROM users u
@@ -697,8 +718,7 @@ func (s SQLFileStore) ClaimPurgeCandidate(ctx context.Context, candidate *store.
 				FROM file_revisions v
 				JOIN file_entries e ON e.id = v.file_entry_id
 				WHERE v.id = ?
-					AND v.file_entry_id = ?
-				FOR UPDATE OF v, e`, tx.clock().offsetMicroseconds(), candidate.RevisionID.String(), candidate.EntryID.String())
+					AND v.file_entry_id = ?`, at.Add(-30*24*time.Hour), candidate.RevisionID.String(), candidate.EntryID.String())
 		}
 
 		if err != nil {
@@ -728,11 +748,11 @@ func (s SQLFileStore) ClaimPurgeCandidate(ctx context.Context, candidate *store.
 			result, execErr := tx.Exec(
 				ctx,
 				`UPDATE file_revisions
-				SET purge_claim_id = ?, purge_claimed_at = `+sqlTransactionNow+`
+				SET purge_claim_id = ?, purge_claimed_at = ?
 				WHERE id = ?
 					AND purge_claim_id IS NULL`,
 				claimID,
-				tx.clock().offsetMicroseconds(), candidate.RevisionID.String(),
+				at, candidate.RevisionID.String(),
 			)
 			if execErr != nil {
 				return nil, fmt.Errorf("claim file purge: %w", execErr)
@@ -791,25 +811,29 @@ func (s SQLFileStore) CompletePurge(ctx context.Context, claim *store.FilePurgeC
 		// already required outcome cleanup to finish; repeat that fence before
 		// deleting only the abandoned stage metadata.
 		var correctionStage struct {
-			ID        string `db:"id"`
-			Protected bool   `db:"protected"`
+			ID             string    `db:"id"`
+			ProtectedUntil time.Time `db:"cleanup_protected_until"`
 		}
 		stageErr := tx.Get(
 			ctx,
 			&correctionStage,
-			`SELECT id, cleanup_protected_until > `+sqlTransactionNow+` AS protected
+			`SELECT id, cleanup_protected_until
 			FROM exam_correction_resource_stages
 			WHERE file_revision_id = ?
 				AND state IN ('pending', 'ready')
 			FOR UPDATE`,
-			tx.clock().offsetMicroseconds(), candidate.RevisionID.String(),
+			candidate.RevisionID.String(),
 		)
 		if stageErr != nil && !errors.Is(stageErr, sql.ErrNoRows) {
 			return struct{}{}, fmt.Errorf("lock abandoned correction resource stage: %w", stageErr)
 		}
 
 		if correctionStage.ID != "" {
-			if correctionStage.Protected {
+			at, err := databaseWallTime(ctx, tx)
+			if err != nil {
+				return struct{}{}, err
+			}
+			if at.Before(correctionStage.ProtectedUntil) {
 				return struct{}{}, store.NewErrConflict("exam_correction_resource_stage", "cleanup_protected", nil)
 			}
 
@@ -999,7 +1023,6 @@ func (s SQLFileStore) PublishProfilePicture(
 			input.RevisionID,
 			input.LeaseID,
 			input.Renditions,
-			input.ChangedAt,
 		)
 		if err != nil {
 			return nil, err
@@ -1077,7 +1100,6 @@ func (s SQLFileStore) PublishDefaultProfilePicture(
 			input.RevisionID,
 			input.LeaseID,
 			input.Renditions,
-			input.AttachedAt,
 		)
 		if err != nil {
 			return nil, err
@@ -1121,13 +1143,12 @@ func publishProfilePictureRevision(
 	revisionID model.FileRevisionID,
 	leaseID model.UploadLeaseID,
 	renditions []model.FileRendition,
-	at time.Time,
 ) (*model.FileRevision, error) {
-	var leaseActive bool
+	var expiresAt time.Time
 	if err := tx.Get(
 		ctx,
-		&leaseActive,
-		`SELECT l.expires_at > `+sqlTransactionNow+`
+		&expiresAt,
+		`SELECT l.expires_at
 		FROM upload_leases l
 		JOIN file_revisions v ON v.id = l.file_revision_id AND v.purge_claim_id IS NULL
 		WHERE l.id = ?
@@ -1135,14 +1156,22 @@ func publishProfilePictureRevision(
 			AND l.created_by_user_id = ?
 			AND l.consumed_at IS NULL
 		FOR UPDATE OF l, v`,
-		tx.clock().offsetMicroseconds(), leaseID.String(),
+		leaseID.String(),
 		revisionID.String(),
 		actorID.String(),
 	); err != nil {
 		return nil, translateError("upload_lease", leaseID.String(), err)
 	}
 
-	if !leaseActive {
+	var lockedEntry string
+	if err := tx.Get(ctx, &lockedEntry, `SELECT id FROM file_entries WHERE id = ? FOR UPDATE`, entryID.String()); err != nil {
+		return nil, translateError("file_entry", entryID.String(), err)
+	}
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if !at.Before(expiresAt) {
 		return nil, store.NewErrConflict("upload_lease", "expired", nil)
 	}
 

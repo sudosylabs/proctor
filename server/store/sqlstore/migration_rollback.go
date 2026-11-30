@@ -72,12 +72,16 @@ func (m *Migrator) Down(ctx context.Context, steps int) (_ int, resultErr error)
 		if err := lockServingNodeLeaseFence(ctx, tx); err != nil {
 			return 0, err
 		}
+		at, err := databaseWallTime(ctx, fence.GetMaster())
+		if err != nil {
+			return 0, err
+		}
 		var live bool
-		err := fence.GetMaster().Get(ctx, &live, `SELECT EXISTS(
+		err = fence.GetMaster().Get(ctx, &live, `SELECT EXISTS(
 				SELECT 1
 				FROM serving_node_leases
-				WHERE expires_at > `+sqlClockNow+`
-			)`, fence.GetMaster().clock().offsetMicroseconds())
+				WHERE expires_at > ?
+			)`, at)
 		var pqErr *pq.Error
 		if errors.As(err, &pqErr) && string(pqErr.Code) == postgresUndefinedTable {
 			live, err = false, nil

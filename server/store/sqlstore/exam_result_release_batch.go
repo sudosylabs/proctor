@@ -63,24 +63,31 @@ func (s *SQLExamIntegrityReviewStore) ClaimResultReleaseBatch(
 			return &store.ExamResultReleaseBatchClaim{Items: items}, nil
 		}
 
-		at, err := jobDatabaseNow(ctx, tx)
-		if err != nil {
-			return nil, err
-		}
-		if found && document.ClaimUntil.After(at) {
-			return nil, &store.ErrIdempotencyInProgress{}
-		}
 		if !found {
 			document.SubmissionIDs, err = releaseBatchSelection(ctx, tx, start, command.UserID)
 			if err != nil {
 				return nil, err
 			}
 		}
-
-		auditID, err := retainReleaseBatchAudit(ctx, tx, row.OriginalAuditID, start.Audit, at)
+		auditID, err := lockReleaseBatchAudit(ctx, tx, row.OriginalAuditID)
 		if err != nil {
 			return nil, err
 		}
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		if found && document.ClaimUntil.After(at) {
+			return nil, &store.ErrIdempotencyInProgress{}
+		}
+		if auditID.IsZero() {
+			audit, insertErr := insertAuditEventAt(ctx, tx, start.Audit, at)
+			if insertErr != nil {
+				return nil, fmt.Errorf("begin result release batch audit: %w", insertErr)
+			}
+			auditID = audit.ID
+		}
+
 		document.ClaimToken = model.NewID()
 		document.ClaimUntil = new(at.Add(store.ExamResultReleaseBatchLease))
 		encoded, err := encodeOutcome(document)
@@ -128,8 +135,8 @@ func releaseBatchSelection(
 
 // A recovered batch keeps its audit attempt if the abandonment sweep has not
 // terminalized it. The row lock orders a new claim against that sweep.
-func retainReleaseBatchAudit(
-	ctx context.Context, tx *sqlxTxWrapper, prior sql.NullString, prepared *model.AuditEvent, at time.Time,
+func lockReleaseBatchAudit(
+	ctx context.Context, tx *sqlxTxWrapper, prior sql.NullString,
 ) (model.AuditEventID, error) {
 	if prior.Valid {
 		var status model.AuditStatus
@@ -140,11 +147,7 @@ func retainReleaseBatchAudit(
 			return model.AuditEventID(prior.String), nil
 		}
 	}
-	audit, err := insertAuditEventAt(ctx, tx, prepared, at)
-	if err != nil {
-		return "", fmt.Errorf("begin result release batch audit: %w", err)
-	}
-	return audit.ID, nil
+	return "", nil
 }
 
 func (s *SQLExamIntegrityReviewStore) CompleteResultReleaseBatch(
@@ -167,7 +170,11 @@ func completeResultReleaseBatch(
 	if err != nil {
 		return err
 	}
-	at, err := jobDatabaseNow(ctx, tx)
+	auditID, err := lockReleaseBatchAudit(ctx, tx, row.OriginalAuditID)
+	if err != nil {
+		return err
+	}
+	at, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return err
 	}
@@ -194,7 +201,9 @@ func completeResultReleaseBatch(
 	if err != nil {
 		return err
 	}
-	auditID := model.AuditEventID(row.OriginalAuditID.String)
+	if auditID.IsZero() {
+		auditID = model.AuditEventID(row.OriginalAuditID.String)
+	}
 	if _, err = completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", result, at); err != nil {
 		return fmt.Errorf("complete result release batch audit: %w", err)
 	}

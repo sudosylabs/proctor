@@ -500,22 +500,28 @@ func recoverNativeControl(
 // lockSecurityInteraction is called only by mutation owners, after
 // their attempt lock. Recovery, monitoring, and renewal never use this gate.
 func lockSecurityInteraction(ctx context.Context, tx *sqlxTxWrapper, attemptID model.ExamAttemptID) error {
-	var allowed bool
+	var row struct {
+		Allowed bool      `db:"security_interaction_allowed"`
+		Expiry  time.Time `db:"lease_expires_at"`
+	}
 	err := tx.Get(
 		ctx,
-		&allowed,
-		`SELECT o.security_interaction_allowed AND p.lease_expires_at > `+sqlClockNow+` AS allowed
+		&row,
+		`SELECT o.security_interaction_allowed, p.lease_expires_at
 		FROM exam_attempt_security_owners o
 		JOIN exam_attempt_participations p ON p.id = o.participation_id
 		WHERE o.exam_attempt_id = ?
 			AND p.state = 'active'
-		FOR SHARE OF o, p`,
-		tx.clock().offsetMicroseconds(), attemptID.String(),
+		FOR SHARE OF o, p`, attemptID.String(),
 	)
 	if err != nil {
 		return translateError("security_owner", attemptID.String(), err)
 	}
-	if !allowed {
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if !row.Allowed || !now.Before(row.Expiry) {
 		return preflightConflict("interaction_blocked")
 	}
 	return nil

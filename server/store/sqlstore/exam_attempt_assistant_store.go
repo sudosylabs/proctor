@@ -10,13 +10,14 @@ package sqlstore
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
 )
 
 // Admission freezes the published recipe even if its profile was retired later.
 // The profile's specification is immutable; retirement affects publication only.
-func freezeAttemptAssistant(ctx context.Context, tx *sqlxTxWrapper, attemptID model.ExamAttemptID, revisionID string) error {
+func freezeAttemptAssistant(ctx context.Context, tx *sqlxTxWrapper, attemptID model.ExamAttemptID, revisionID string, at time.Time) error {
 	var canonical []byte
 	if err := tx.Get(ctx, &canonical, `SELECT policy_canonical FROM exam_revisions WHERE id=?`, revisionID); err != nil {
 		return fmt.Errorf("read admitted assistant policy: %w", err)
@@ -42,7 +43,7 @@ func freezeAttemptAssistant(ctx context.Context, tx *sqlxTxWrapper, attemptID mo
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO exam_attempt_assistants
  (id,policy,provider,model,display_name,pseudonymize,created_at)
- VALUES (?,?::jsonb,?,?,?,?,`+sqlStatementNow+`)`, attemptID.String(), string(document), profile.Provider, profile.Model, profile.DisplayName, profile.Pseudonymize, tx.clock().offsetMicroseconds())
+ VALUES (?,?::jsonb,?,?,?,?,?)`, attemptID.String(), string(document), profile.Provider, profile.Model, profile.DisplayName, profile.Pseudonymize, at)
 	if err != nil {
 		return fmt.Errorf("freeze attempt assistant: %w", err)
 	}

@@ -9,6 +9,7 @@ package sqlstore
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 
@@ -80,19 +81,46 @@ func grantScopesOf(action model.Action) actionGrantScopes {
 	}
 }
 
-// Placeholders: user, instant, instant.
-const effectiveRoleBindingSQL = `SELECT true
+// The cutoff excludes windows that have already ended. Starts and remaining
+// ends are checked once all matching roles and bindings are locked.
+const effectiveRoleBindingSQL = `SELECT rb.start_at, rb.end_at
 	FROM role_bindings rb
 	JOIN roles r ON r.id = rb.role_id
 		AND r.archived_at IS NULL
 	WHERE rb.user_id = ?
 		AND rb.archived_at IS NULL
-		AND rb.start_at <= ?
 		AND (rb.end_at IS NULL OR rb.end_at > ?)`
 
 const shareRoleBindingSQL = `
-	LIMIT 1
+	ORDER BY rb.id, r.id
 	FOR SHARE OF rb, r`
+
+type effectiveWindow struct {
+	StartsAt time.Time    `db:"start_at"`
+	EndsAt   sql.NullTime `db:"end_at"`
+}
+
+type effectiveWindows []effectiveWindow
+
+func (ws effectiveWindows) currentAt(at time.Time) bool {
+	for _, window := range ws {
+		if !at.Before(window.StartsAt) && (!window.EndsAt.Valid || at.Before(window.EndsAt.Time)) {
+			return true
+		}
+	}
+	return false
+}
+
+func lockRoleGrantWindows(ctx context.Context, tx *sqlxTxWrapper, query string, args ...any) (effectiveWindows, error) {
+	var windows effectiveWindows
+	if err := tx.Select(ctx, &windows, query, args...); err != nil {
+		return nil, err
+	}
+	if len(windows) == 0 {
+		return nil, sql.ErrNoRows
+	}
+	return windows, nil
+}
 
 // academicUnitAncestorsCTE names "ancestors(id, parent_id, depth)": the bound
 // unit at depth 0 when unarchived, and each unarchived unit above it.
@@ -157,7 +185,7 @@ const grantingAncestorsSQL = `SELECT a.id
 					AND (c.unbounded OR c.depth >= CASE WHEN ? THEN a.depth ELSE 0 END)`
 
 // lockActionGrantAtInstitution returns sql.ErrNoRows when no institution
-// binding grants the action at the instant. Under a ceiling nothing grants.
+// candidate binding can grant the action. Under a ceiling nothing grants.
 func lockActionGrantAtInstitution(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -166,11 +194,9 @@ func lockActionGrantAtInstitution(
 	institutionID string,
 	at time.Time,
 	rule grantRule,
-) error {
-	var granted bool
-	return tx.Get(
-		ctx,
-		&granted,
+) (effectiveWindows, error) {
+	return lockRoleGrantWindows(
+		ctx, tx,
 		effectiveRoleBindingSQL+`
 			AND rb.scope_type = 'institution'
 			AND rb.scope_id = ?
@@ -178,7 +204,6 @@ func lockActionGrantAtInstitution(
 			AND ?
 			AND ?`+shareRoleBindingSQL,
 		userID.String(),
-		at,
 		at,
 		institutionID,
 		string(action),
@@ -189,7 +214,7 @@ func lockActionGrantAtInstitution(
 
 // lockActionGrantAtAcademicUnit returns sql.ErrNoRows when no institution or
 // unit binding at or above the unit (strictly above with rule.strictParent)
-// grants the action at the instant.
+// can grant the action.
 func lockActionGrantAtAcademicUnit(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -198,7 +223,7 @@ func lockActionGrantAtAcademicUnit(
 	academicUnitID string,
 	at time.Time,
 	rule grantRule,
-) error {
+) (effectiveWindows, error) {
 	scopes := grantScopesOf(action)
 	institutionDepth := 0
 	if rule.strictParent {
@@ -207,10 +232,8 @@ func lockActionGrantAtAcademicUnit(
 		institutionDepth = 1
 	}
 
-	var granted bool
-	return tx.Get(
-		ctx,
-		&granted,
+	return lockRoleGrantWindows(
+		ctx, tx,
 		academicUnitAncestorsCTE+tokenCeilingCTE+effectiveRoleBindingSQL+`
 			AND ? = ANY(r.permissions)
 			AND (
@@ -229,7 +252,6 @@ func lockActionGrantAtAcademicUnit(
 		nullableID(rule.ceiling.String()),
 		userID.String(),
 		at,
-		at,
 		string(action),
 		scopes.institution,
 		institutionDepth,
@@ -240,7 +262,7 @@ func lockActionGrantAtAcademicUnit(
 }
 
 // lockActionGrantAtClass returns sql.ErrNoRows when no institution, class or
-// owning-unit binding grants the action at the instant. strictParent refuses
+// owning-unit binding can grant the action. strictParent refuses
 // only the class binding itself.
 func lockActionGrantAtClass(
 	ctx context.Context,
@@ -250,13 +272,11 @@ func lockActionGrantAtClass(
 	classID string,
 	at time.Time,
 	rule grantRule,
-) error {
+) (effectiveWindows, error) {
 	scopes := grantScopesOf(action)
 
-	var granted bool
-	return tx.Get(
-		ctx,
-		&granted,
+	return lockRoleGrantWindows(
+		ctx, tx,
 		classAncestorsCTE+tokenCeilingCTE+effectiveRoleBindingSQL+`
 			AND ? = ANY(r.permissions)
 			AND (
@@ -282,7 +302,6 @@ func lockActionGrantAtClass(
 		nullableID(rule.ceiling.String()),
 		userID.String(),
 		at,
-		at,
 		string(action),
 		scopes.institution,
 		0,
@@ -297,18 +316,10 @@ func lockActionGrantAtClass(
 	)
 }
 
-// Inviter authority for invitation issuance. Issuance checks several actions
-// in a row, so these statements pick the granting binding deterministically
-// (ORDER BY r.id, rb.id) and lock the role before the binding (FOR SHARE OF
-// r, rb), the reverse of the statements above. Keep each family's lock order:
-// the invitation fences were tested against it. Arguments are reused
-// positionally ($N).
-
-// shareOrderedRoleBindingSQL holds the first granting role, then its binding,
-// shared until the transaction ends.
+// Inviter queries take the role before the binding, preserving the lock order
+// used by the invitation fences. Arguments are reused positionally ($N).
 const shareOrderedRoleBindingSQL = `
 	ORDER BY r.id, rb.id
-	LIMIT 1
 	FOR SHARE OF r, rb`
 
 // lockInviterActionGrantAtInstitution returns sql.ErrNoRows when nothing
@@ -320,18 +331,15 @@ func lockInviterActionGrantAtInstitution(
 	action model.Action,
 	institutionID string,
 	at time.Time,
-) error {
-	var granted bool
-	return tx.Get(
-		ctx,
-		&granted,
-		`SELECT true
+) (effectiveWindows, error) {
+	return lockRoleGrantWindows(
+		ctx, tx,
+		`SELECT rb.start_at, rb.end_at
 		FROM role_bindings rb
 		JOIN roles r ON r.id = rb.role_id
 			AND r.archived_at IS NULL
 		WHERE rb.user_id = $1
 			AND rb.archived_at IS NULL
-			AND rb.start_at <= $2
 			AND (rb.end_at IS NULL OR rb.end_at > $2)
 			AND rb.scope_type = 'institution'
 			AND rb.scope_id = $3
@@ -356,11 +364,9 @@ func lockInviterActionGrantAtAcademicUnit(
 	academicUnitID model.AcademicUnitID,
 	at time.Time,
 	inheritInstitution, inheritAcademicUnits, strictParent bool,
-) error {
-	var granted bool
-	return tx.Get(
-		ctx,
-		&granted,
+) (effectiveWindows, error) {
+	return lockRoleGrantWindows(
+		ctx, tx,
 		`WITH RECURSIVE ancestors AS (
 			SELECT id, parent_id, 0 depth
 			FROM academic_units
@@ -372,13 +378,12 @@ func lockInviterActionGrantAtAcademicUnit(
 			JOIN ancestors a ON au.id = a.parent_id
 			WHERE au.archived_at IS NULL
 		)
-		SELECT true
+		SELECT rb.start_at, rb.end_at
 		FROM role_bindings rb
 		JOIN roles r ON r.id = rb.role_id
 			AND r.archived_at IS NULL
 		WHERE rb.user_id = $2
 			AND rb.archived_at IS NULL
-			AND rb.start_at <= $3
 			AND (rb.end_at IS NULL OR rb.end_at > $3)
 			AND $4 = ANY(r.permissions)
 			AND (
@@ -409,15 +414,10 @@ func lockInviterActionGrantAtClass(
 	action model.Action,
 	classID model.ClassID,
 	at time.Time,
-) error {
+) (effectiveWindows, error) {
 	scopes := grantScopesOf(action)
-	var granted struct {
-		RoleID        string `db:"role_id"`
-		RoleBindingID string `db:"role_binding_id"`
-	}
-	return tx.Get(
-		ctx,
-		&granted,
+	return lockRoleGrantWindows(
+		ctx, tx,
 		`WITH RECURSIVE class_unit AS (
 			SELECT p.academic_unit_id
 			FROM classes c
@@ -438,13 +438,12 @@ func lockInviterActionGrantAtClass(
 			WHERE au.parent_id IS NOT NULL
 				AND au.archived_at IS NULL
 		)
-		SELECT r.id role_id, rb.id role_binding_id
+		SELECT rb.start_at, rb.end_at
 		FROM role_bindings rb
 		JOIN roles r ON r.id = rb.role_id
 			AND r.archived_at IS NULL
 		WHERE rb.user_id = $2
 			AND rb.archived_at IS NULL
-			AND rb.start_at <= $3
 			AND (rb.end_at IS NULL OR rb.end_at > $3)
 			AND $4 = ANY(r.permissions)
 			AND (
@@ -614,8 +613,11 @@ func roleBindingGrantsExamManagementOverUnresolvedAttempt(
 	candidate *model.RoleBinding,
 ) (bool, error) {
 	var grants bool
-	clockOffset := tx.clock().offsetMicroseconds()
-	err := tx.Get(
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	err = tx.Get(
 		ctx,
 		&grants,
 		`WITH RECURSIVE input AS (
@@ -644,7 +646,7 @@ func roleBindingGrantsExamManagementOverUnresolvedAttempt(
 			CROSS JOIN input binding
 			WHERE role.id = ?
 				AND role.archived_at IS NULL
-				AND (binding.end_at IS NULL OR binding.end_at > `+sqlStatementNow+`)
+				AND (binding.end_at IS NULL OR binding.end_at > ?)
 				AND (
 					(
 						role.name = ?
@@ -663,8 +665,8 @@ func roleBindingGrantsExamManagementOverUnresolvedAttempt(
 							JOIN academic_unit_members member ON member.academic_unit_id = attempt.academic_unit_id
 								AND member.user_id = ?
 							WHERE member.archived_at IS NULL
-								AND member.start_at <= `+sqlStatementNow+`
-								AND (member.end_at IS NULL OR member.end_at > `+sqlStatementNow+`)
+								AND member.start_at <= ?
+								AND (member.end_at IS NULL OR member.end_at > ?)
 						)
 					)
 				)
@@ -672,7 +674,7 @@ func roleBindingGrantsExamManagementOverUnresolvedAttempt(
 		NullTimeFromOptional(candidate.EndsAt),
 		candidate.UserID.String(),
 		candidate.RoleID.String(),
-		clockOffset, model.SystemAdministratorRoleName,
+		at, model.SystemAdministratorRoleName,
 		string(model.ActionExamManageOverride),
 		candidate.ScopeType,
 		string(model.ActionExamManage),
@@ -680,7 +682,7 @@ func roleBindingGrantsExamManagementOverUnresolvedAttempt(
 		candidate.ScopeType,
 		candidate.ScopeID,
 		candidate.UserID.String(),
-		candidate.UserID.String(), clockOffset, clockOffset,
+		candidate.UserID.String(), at, at,
 	)
 
 	return grants, err

@@ -233,6 +233,7 @@ func lockRetentionNoticeMail(ctx context.Context, tx *sqlxTxWrapper, id model.Ma
 	if err := tx.Get(ctx, &idValue, `SELECT id FROM retention_retirements WHERE id = ? FOR SHARE`, retirementID); err != nil {
 		return false, err
 	}
+	// The retirement fence is held and the relevance read takes no row locks.
 	var relevant bool
 	err := tx.Get(ctx, &relevant, `SELECT EXISTS(SELECT 1 FROM retention_notices n JOIN retention_retirements r ON r.id = n.retirement_id
 		WHERE n.mail_delivery_id = ?

@@ -29,7 +29,6 @@ type examAttemptAdmissionGuard struct {
 	State          string       `db:"state"`
 	ScheduledStart time.Time    `db:"scheduled_start_at"`
 	ScheduledEnd   time.Time    `db:"scheduled_end_at"`
-	SittingReadAt  time.Time    `db:"sitting_read_at"`
 	JoinOpensAt    sql.NullTime `db:"join_opens_at"`
 	JoinClosesAt   sql.NullTime `db:"join_closes_at"`
 	DatabaseNow    time.Time    `db:"database_now"`
@@ -102,15 +101,20 @@ func lockExamAttemptEligibilityAfterFences(
 	var guard examAttemptAdmissionGuard
 	err := tx.Get(ctx, &guard, `SELECT s.exam_id, e.academic_unit_id, s.exam_revision_id,
 			s.class_id, c.academic_period_id, s.state, s.scheduled_start_at, s.scheduled_end_at,
-			`+sqlStatementNow+` AS sitting_read_at, s.join_opens_at, s.join_closes_at
+			s.join_opens_at, s.join_closes_at
 		FROM exam_sittings s
 		JOIN exams e ON e.id = s.exam_id
 		JOIN classes c ON c.id = s.class_id
 		WHERE s.id = ?
 			AND s.exam_id = ?
-		FOR SHARE OF s, c`, tx.clock().offsetMicroseconds(), input.SittingID.String(), initial.ExamID)
+		FOR SHARE OF s, c`, input.SittingID.String(), initial.ExamID)
 	if err != nil {
 		return zero, translateError("exam_sitting", input.SittingID.String(), err)
+	}
+
+	sittingReadAt, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return zero, fmt.Errorf("read Sitting admission time: %w", err)
 	}
 
 	// These rules need only the sitting and its class. A refusal skips the
@@ -120,7 +124,7 @@ func lockExamAttemptEligibilityAfterFences(
 		State:         model.ExamSittingState(guard.State),
 		AllowPaused:   mode == admitReplay,
 		AllowWaiting:  mode == admitPreparation,
-		Waiting:       guard.joinWindow().Waiting(model.ExamSittingState(guard.State), guard.ScheduledStart, guard.SittingReadAt),
+		Waiting:       guard.joinWindow().Waiting(model.ExamSittingState(guard.State), guard.ScheduledStart, sittingReadAt),
 	}); err != nil {
 		return zero, examAttemptAdmissionConflict(err)
 	}
@@ -439,7 +443,7 @@ func (s *SQLExamAttemptParticipationStore) firstAdmission(
 	); err != nil {
 		return zero, fmt.Errorf("insert Exam Attempt: %w", translateError("exam_attempt", input.AttemptID.String(), err))
 	}
-	if err = freezeAttemptAssistant(ctx, tx, input.AttemptID, guard.RevisionID); err != nil {
+	if err = freezeAttemptAssistant(ctx, tx, input.AttemptID, guard.RevisionID, guard.DatabaseNow); err != nil {
 		return zero, err
 	}
 

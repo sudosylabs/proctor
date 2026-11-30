@@ -141,41 +141,28 @@ func (s *SQLBrowserDeliveryStore) debitBrowserAppend(ctx context.Context, access
 			return false, err
 		}
 
-		var rate struct {
-			Tokens int64        `db:"browser_rate_tokens"`
-			At     sql.NullTime `db:"browser_rate_at"`
-			Now    time.Time    `db:"server_time"`
-		}
-		if err := tx.Get(
-			ctx,
-			&rate,
-			`SELECT browser_rate_tokens, browser_rate_at, `+sqlClockNow+` AS server_time
-			FROM exam_attempt_delivery_budgets
-			WHERE exam_attempt_id = ?
-			FOR UPDATE`,
-			tx.clock().offsetMicroseconds(), access.Access.AttemptID.String(),
-		); err != nil {
+		id := access.Access.AttemptID.String()
+		var locked string
+		if err := tx.Get(ctx, &locked, `SELECT exam_attempt_id FROM exam_attempt_delivery_budgets
+			WHERE exam_attempt_id = ? FOR UPDATE`, id); err != nil {
 			return false, err
 		}
 
-		if rate.At.Valid {
-			rate.Tokens = min(model.DeliveryRateBucketCapacity, rate.Tokens+min(int64(4000), max(int64(0), rate.Now.Sub(rate.At.Time).Milliseconds()))*2)
-		}
-
-		allowed := rate.Tokens >= 1000
-		if allowed {
-			rate.Tokens -= 1000
-		}
-
-		_, err := tx.Exec(
-			ctx,
-			`UPDATE exam_attempt_delivery_budgets
-			SET browser_rate_tokens = ?, browser_rate_at = ?
-			WHERE exam_attempt_id = ?`,
-			rate.Tokens,
-			rate.Now,
-			access.Access.AttemptID.String(),
-		)
+		// The budget row is already locked. Reuse one instant for refill and debit.
+		var allowed bool
+		err := tx.Get(ctx, &allowed, `WITH decision AS MATERIALIZED (SELECT `+sqlClockNow+` AS at),
+			refill AS (
+				SELECT decision.at, CASE WHEN b.browser_rate_at IS NULL THEN b.browser_rate_tokens
+					ELSE LEAST(?::bigint, b.browser_rate_tokens + 2 * LEAST(4000,
+						GREATEST(0, trunc(EXTRACT(EPOCH FROM (decision.at - b.browser_rate_at)) * 1000)))::bigint)
+					END AS tokens
+				FROM exam_attempt_delivery_budgets b CROSS JOIN decision WHERE b.exam_attempt_id = ?
+			)
+			UPDATE exam_attempt_delivery_budgets b
+			SET browser_rate_tokens = refill.tokens - CASE WHEN refill.tokens >= 1000 THEN 1000 ELSE 0 END,
+				browser_rate_at = refill.at
+			FROM refill WHERE b.exam_attempt_id = ? RETURNING refill.tokens >= 1000`,
+			tx.clock().offsetMicroseconds(), model.DeliveryRateBucketCapacity, id, id)
 		return allowed, err
 	})
 	if err != nil {

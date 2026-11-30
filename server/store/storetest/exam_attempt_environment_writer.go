@@ -27,6 +27,18 @@ func newExecutionAttemptFixture(t *testing.T, ctx context.Context, ss store.Stor
 	return newExamAttemptFixtureWithExecution(t, ctx, ss, model.ExecutionPolicy{Enabled: true, Terminals: 1})
 }
 
+// NewAttemptEnvironmentOwnerFixture admits a candidate to an execution-enabled
+// Attempt, starts its environment, and claims the runtime lease.
+func NewAttemptEnvironmentOwnerFixture(
+	t *testing.T, ctx context.Context, ss store.Store,
+) (store.AttemptRuntimeLease, store.ExamAttemptWorkspaceEnvironmentAccess) {
+	t.Helper()
+	fixture := newExecutionAttemptFixture(t, ctx, ss)
+	connected, _ := connectEnvironmentFixture(t, ctx, ss, fixture, "environment-owner-connect")
+	owner, _ := ownTestEnvironment(t, ctx, ss, connected.Attempt.ID, fixture.sitting.ID, connected.Participation.Generation)
+	return owner.lease, owner.incarnate(t, ctx, 1)
+}
+
 // testEnvironmentOwner owns one attempt's environment in a test: it holds
 // the runtime lease and sets the incarnation, as the runtime's owner does.
 type testEnvironmentOwner struct {

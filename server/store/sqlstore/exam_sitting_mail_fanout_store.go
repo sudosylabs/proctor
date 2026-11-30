@@ -36,11 +36,8 @@ func insertExamSittingMailFanout(
 		return err
 	}
 
-	databaseNow, err := jobDatabaseNow(ctx, tx)
+	databaseNow, err := supersedeActiveSittingMailFanouts(ctx, tx, sitting.ID)
 	if err != nil {
-		return err
-	}
-	if err = supersedeActiveSittingMailFanouts(ctx, tx, sitting.ID, databaseNow); err != nil {
 		return err
 	}
 
@@ -326,7 +323,7 @@ func lockSittingMailBundleKey(ctx context.Context, tx *sqlxTxWrapper, bundleID s
 	return keyID, nil
 }
 
-func supersedeActiveSittingMailFanouts(ctx context.Context, tx *sqlxTxWrapper, sittingID model.ExamSittingID, at time.Time) error {
+func supersedeActiveSittingMailFanouts(ctx context.Context, tx *sqlxTxWrapper, sittingID model.ExamSittingID) (time.Time, error) {
 	var rows []struct {
 		OccurrenceID string         `db:"occurrence_id"`
 		BundleID     sql.NullString `db:"bundle_id"`
@@ -340,14 +337,19 @@ func supersedeActiveSittingMailFanouts(ctx context.Context, tx *sqlxTxWrapper, s
 			AND f.completed_at IS NULL
 		ORDER BY f.occurrence_id
 		FOR UPDATE OF f, j`, sittingID.String()); err != nil {
-		return fmt.Errorf("lock superseded Sitting mail fan-outs: %w", err)
+		return time.Time{}, fmt.Errorf("lock superseded Sitting mail fan-outs: %w", err)
+	}
+
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return time.Time{}, err
 	}
 
 	for _, row := range rows {
 		jobID := model.JobID(row.JobID)
 		job, err := getJob(ctx, tx, jobID, true)
 		if err != nil {
-			return err
+			return time.Time{}, err
 		}
 
 		if job.Status == model.JobStatusQueued || job.Status == model.JobStatusRunning {
@@ -358,10 +360,10 @@ func supersedeActiveSittingMailFanouts(ctx context.Context, tx *sqlxTxWrapper, s
 
 			updated, cancelErr := job.RequestCancellation(transitionAt)
 			if cancelErr != nil {
-				return invalidPersistedState("job", "sitting_mail_supersession", cancelErr)
+				return time.Time{}, invalidPersistedState("job", "sitting_mail_supersession", cancelErr)
 			}
 			if err = updateJob(ctx, tx, updated); err != nil {
-				return err
+				return time.Time{}, err
 			}
 		}
 
@@ -369,7 +371,7 @@ func supersedeActiveSittingMailFanouts(ctx context.Context, tx *sqlxTxWrapper, s
 		if row.BundleID.Valid {
 			keyID, err = lockSittingMailBundleKey(ctx, tx, row.BundleID.String)
 			if err != nil {
-				return err
+				return time.Time{}, err
 			}
 		}
 
@@ -383,19 +385,19 @@ func supersedeActiveSittingMailFanouts(ctx context.Context, tx *sqlxTxWrapper, s
 			model.TimeUTC(at),
 			row.OccurrenceID,
 		); err != nil {
-			return fmt.Errorf("complete superseded Sitting mail fan-out: %w", err)
+			return time.Time{}, fmt.Errorf("complete superseded Sitting mail fan-out: %w", err)
 		}
 
 		if row.BundleID.Valid {
 			if _, err = tx.Exec(ctx, `DELETE FROM mail_fanout_bundles
 				WHERE id = ?`, row.BundleID.String); err != nil {
-				return fmt.Errorf("destroy superseded Sitting mail bundle: %w", err)
+				return time.Time{}, fmt.Errorf("destroy superseded Sitting mail bundle: %w", err)
 			}
 			if err = decrementMailPayloadKeyReference(ctx, tx, keyID); err != nil {
-				return err
+				return time.Time{}, err
 			}
 		}
 	}
 
-	return nil
+	return at, nil
 }

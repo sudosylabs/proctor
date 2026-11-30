@@ -281,8 +281,12 @@ func (s *SQLExamAttemptParticipationStore) ResolveParticipationExpiry(
 		return nil, store.NewErrInvalidInput("attempt_participation", "expiry_identity", nil)
 	}
 
+	now, err := databaseWallTime(ctx, s.GetMaster())
+	if err != nil {
+		return nil, err
+	}
 	var row participationExpiryDueRow
-	err := s.GetMaster().Get(
+	err = s.GetMaster().Get(
 		ctx,
 		&row,
 		participationExpiryDueSelect+`
@@ -290,10 +294,10 @@ func (s *SQLExamAttemptParticipationStore) ResolveParticipationExpiry(
 				AND p.id = ?
 				AND p.generation = ?
 				AND p.state = 'active'
-				AND p.lease_expires_at <= `+sqlStatementNow,
+				AND p.lease_expires_at <= ?`,
 		attemptID.String(),
 		participationID.String(),
-		generation, s.GetMaster().clock().offsetMicroseconds(),
+		generation, now,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, store.NewErrConflict("attempt_participation", "attempt_participation_expired", nil)
@@ -314,11 +318,15 @@ func (s *SQLExamAttemptParticipationStore) ListExpiredParticipations(ctx context
 		return nil, store.NewErrInvalidInput("attempt_participation", "expiry_limit", limit)
 	}
 
+	now, err := databaseWallTime(ctx, s.GetMaster())
+	if err != nil {
+		return nil, err
+	}
 	rows, readErr := list[participationExpiryDueRow](ctx, s.GetMaster(), "exam_attempt_participation", "", participationExpiryDueSelect+`
 		WHERE p.state = 'active'
-			AND p.lease_expires_at <= `+sqlStatementNow+`
+			AND p.lease_expires_at <= ?
 		ORDER BY p.lease_expires_at, p.id
-		LIMIT ?`, s.GetMaster().clock().offsetMicroseconds(), limit)
+		LIMIT ?`, now, limit)
 	if readErr != nil {
 		return nil, fmt.Errorf("list expired Attempt Participations: %w", readErr)
 	}

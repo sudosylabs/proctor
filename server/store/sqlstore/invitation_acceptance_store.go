@@ -70,7 +70,7 @@ func (s SQLInvitationStore) AcceptScopedRole(
 			return result, nil
 		}
 
-		databaseNow, err := jobDatabaseNow(ctx, tx)
+		databaseNow, err := databaseWallTime(ctx, tx)
 		if err != nil {
 			return nil, err
 		}
@@ -112,6 +112,14 @@ func (s SQLInvitationStore) AcceptScopedRole(
 			return nil, err
 		}
 		if err = requireScopedRoleInvitationAuthority(ctx, tx, invitation, databaseNow); err != nil {
+			return nil, err
+		}
+
+		databaseNow, err = databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		if err = requirePendingInvitation(invitation, databaseNow); err != nil {
 			return nil, err
 		}
 
@@ -1132,6 +1140,14 @@ func acceptStudentClassInvitation(
 		return nil, err
 	}
 
+	databaseNow, err = databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if err = requirePendingInvitation(invitation, databaseNow); err != nil {
+		return nil, err
+	}
+
 	effectiveStart := invitation.EffectiveStartsAt(databaseNow)
 	affiliation, err := ensureInvitationStudentAffiliation(ctx, tx, input.Affiliation, user.ID, effectiveStart)
 	if err != nil {
@@ -1360,7 +1376,7 @@ func acceptTeacherAcademicUnitInvitation(
 		return replayTeacherAcademicUnitInvitationAcceptance(ctx, tx, input, invitation)
 	}
 
-	databaseNow, err := jobDatabaseNow(ctx, tx)
+	databaseNow, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
@@ -1387,6 +1403,14 @@ func acceptTeacherAcademicUnitInvitation(
 		return nil, err
 	}
 	if err = requireTeacherAcademicUnitInvitationAuthority(ctx, tx, invitation, databaseNow); err != nil {
+		return nil, err
+	}
+
+	databaseNow, err = databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if err = requirePendingInvitation(invitation, databaseNow); err != nil {
 		return nil, err
 	}
 

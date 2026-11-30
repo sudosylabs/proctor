@@ -36,36 +36,31 @@ func (s SQLMailStore) AcquireSendPermit(ctx context.Context, class store.MailSen
 	) error {
 		return fmt.Errorf("commit mail send permit: %w", err)
 	}), func(ctx context.Context, tx *sqlxTxWrapper) (*store.MailSendPermit, error) {
-		now, err := jobDatabaseNow(ctx, tx)
-		if err != nil {
-			return nil, err
-		}
-
-		if _, err = tx.Exec(
-			ctx,
-			`INSERT INTO mail_send_rate_limit (singleton, tokens, updated_at)
-			VALUES (TRUE, ?, ?)
-			ON CONFLICT (singleton) DO NOTHING`,
-			mailSendBurstTokens,
-			now,
-		); err != nil {
+		// A newly inserted bucket starts full and has no elapsed time to account for.
+		if _, err := tx.Exec(ctx, `INSERT INTO mail_send_rate_limit (singleton, tokens, updated_at)
+			VALUES (TRUE, ?, '-infinity') ON CONFLICT (singleton) DO NOTHING`, mailSendBurstTokens); err != nil {
 			return nil, fmt.Errorf("initialize mail send limiter: %w", err)
 		}
 
 		var row struct {
-			Tokens    float64   `db:"tokens"`
-			UpdatedAt time.Time `db:"updated_at"`
+			Tokens    float64    `db:"tokens"`
+			UpdatedAt *time.Time `db:"updated_at"`
 		}
-		if err = tx.Get(ctx, &row, `SELECT tokens, updated_at
+		if err := tx.Get(ctx, &row, `SELECT tokens, NULLIF(updated_at, '-infinity') AS updated_at
 			FROM mail_send_rate_limit
 			WHERE singleton = TRUE
 			FOR UPDATE`); err != nil {
 			return nil, fmt.Errorf("lock mail send limiter: %w", err)
 		}
 
-		elapsed := now.Sub(row.UpdatedAt).Seconds()
-		if elapsed < 0 {
-			elapsed = 0
+		now, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+
+		var elapsed float64
+		if row.UpdatedAt != nil {
+			elapsed = max(0, now.Sub(*row.UpdatedAt).Seconds())
 		}
 
 		tokens := math.Min(mailSendBurstTokens, row.Tokens+elapsed*mailSendTokensPerSecond)
@@ -136,7 +131,7 @@ func (s SQLMailStore) suppressDeliveryPage(
 	) error {
 		return fmt.Errorf("commit %s: %w", operation, err)
 	}), func(ctx context.Context, tx *sqlxTxWrapper) (*store.MailMaintenanceResult, error) {
-		now, err := jobDatabaseNow(ctx, tx)
+		now, err := databaseWallTime(ctx, tx)
 		if err != nil {
 			return nil, err
 		}
@@ -144,8 +139,8 @@ func (s SQLMailStore) suppressDeliveryPage(
 		predicate := `state IN ('queued', 'sending', 'failed')`
 		var args []any
 		if code == model.MailDeliveryExpiredCode {
-			predicate += ` AND deadline <= ` + sqlStatementNow
-			args = append(args, tx.clock().offsetMicroseconds())
+			predicate += ` AND deadline <= ?`
+			args = append(args, now)
 		}
 		args = append(args, lookaheadLimit(limit))
 		var rows []mailDeliveryRow
@@ -174,7 +169,11 @@ func (s SQLMailStore) suppressDeliveryPage(
 				return nil, invalidPersistedState("mail_delivery", "job", fmt.Errorf("mail delivery job relationship is invalid"))
 			}
 
-			transitionAt := model.TimeUTC(now)
+			transitionAt, err := databaseWallTime(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
+			transitionAt = model.TimeUTC(transitionAt)
 			if transitionAt.Before(current.UpdatedAt) {
 				transitionAt = current.UpdatedAt
 			}
@@ -232,17 +231,20 @@ func (s SQLMailStore) CleanupTerminal(ctx context.Context, limit int) (*store.Ma
 			OccurrenceID string         `db:"occurrence_id"`
 			PayloadKeyID sql.NullString `db:"payload_key_id"`
 		}
-		clockOffset := tx.clock().offsetMicroseconds()
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
 		if err := tx.Select(ctx, &rows, `SELECT id, occurrence_id, payload_key_id
 			FROM mail_deliveries
 			WHERE (
 				state IN ('accepted', 'suppressed', 'canceled')
-				AND updated_at <= `+sqlStatementNow+`-INTERVAL '90 days'
+				AND updated_at <= ?
 			)
-				OR (state = 'failed' AND updated_at <= `+sqlStatementNow+`-INTERVAL '180 days')
+				OR (state = 'failed' AND updated_at <= ?)
 			ORDER BY updated_at, id
 			LIMIT ?
-			FOR UPDATE SKIP LOCKED`, clockOffset, clockOffset, lookaheadLimit(limit)); err != nil {
+			FOR UPDATE SKIP LOCKED`, at.Add(-90*24*time.Hour), at.Add(-180*24*time.Hour), lookaheadLimit(limit)); err != nil {
 			return nil, fmt.Errorf("select terminal mail cleanup page: %w", err)
 		}
 
@@ -302,7 +304,10 @@ func (s SQLMailStore) CleanupTerminal(ctx context.Context, limit int) (*store.Ma
 			var emptyFanouts []struct {
 				OccurrenceID string `db:"occurrence_id"`
 			}
-			clockOffset := tx.clock().offsetMicroseconds()
+			at, err := databaseWallTime(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
 			if err := tx.Select(ctx, &emptyFanouts, `SELECT f.occurrence_id
 				FROM exam_sitting_mail_fanouts f
 				WHERE f.completed_at IS NOT NULL
@@ -314,16 +319,16 @@ func (s SQLMailStore) CleanupTerminal(ctx context.Context, limit int) (*store.Ma
 					AND (
 						(
 							f.terminal_reason IN ('failed', 'orphaned')
-							AND f.completed_at <= `+sqlStatementNow+`-INTERVAL '180 days'
+							AND f.completed_at <= ?
 						)
 						OR (
 							f.terminal_reason NOT IN ('failed', 'orphaned')
-							AND f.completed_at <= `+sqlStatementNow+`-INTERVAL '90 days'
+							AND f.completed_at <= ?
 						)
 					)
 				ORDER BY f.completed_at, f.occurrence_id
 				LIMIT ?
-				FOR UPDATE OF f SKIP LOCKED`, clockOffset, clockOffset, lookaheadLimit(remaining)); err != nil {
+				FOR UPDATE OF f SKIP LOCKED`, at.Add(-180*24*time.Hour), at.Add(-90*24*time.Hour), lookaheadLimit(remaining)); err != nil {
 				return nil, fmt.Errorf("select empty retained Sitting mail fan-outs: %w", err)
 			}
 
@@ -358,6 +363,10 @@ func (s SQLMailStore) CleanupTerminal(ctx context.Context, limit int) (*store.Ma
 }
 
 func (s SQLMailStore) QueueSnapshot(ctx context.Context) (*store.MailQueueSnapshot, error) {
+	at, err := databaseWallTime(ctx, s.GetMaster())
+	if err != nil {
+		return nil, err
+	}
 	rows, readErr := list[struct {
 		TemplateKey       string    `db:"template_key"`
 		State             string    `db:"state"`
@@ -372,7 +381,7 @@ func (s SQLMailStore) QueueSnapshot(ctx context.Context) (*store.MailQueueSnapsh
 				WHERE j.type IN ('mail.deliver', 'mail.deliver_credential')
 					AND j.status = 'queued'
 					AND d.state = 'queued'
-					AND j.available_at <= `+sqlStatementNow+`
+					AND j.available_at <= ?
 				ORDER BY j.available_at, j.id
 				LIMIT 501
 			)
@@ -390,7 +399,7 @@ func (s SQLMailStore) QueueSnapshot(ctx context.Context) (*store.MailQueueSnapsh
 		SELECT template_key, state, public_failure_code, eligible_at
 		FROM eligible
 		ORDER BY eligible_at, template_key, state
-		LIMIT 501`, s.GetMaster().clock().offsetMicroseconds())
+		LIMIT 501`, at)
 	if readErr != nil {
 		return nil, fmt.Errorf("read bounded eligible mail queue: %w", readErr)
 	}

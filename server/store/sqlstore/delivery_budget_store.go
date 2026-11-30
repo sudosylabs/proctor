@@ -83,6 +83,7 @@ func deliveryBudgetSnapshot(
 			PendingByteLimit: model.DeliveryPendingByteLimit,
 		},
 	}
+	// Usage and server time are projected from a query that takes no locks.
 	var counts struct {
 		Generation     int64     `db:"generation"`
 		NativePending  int64     `db:"native_pending_bytes"`

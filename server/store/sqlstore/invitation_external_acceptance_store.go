@@ -84,12 +84,12 @@ func acceptExternalIdentityInvitation(
 		return nil, err
 	}
 
-	state, databaseNow, err := lockExternalInvitationLoginState(ctx, tx, input, provider)
+	state, err := lockExternalInvitationLoginState(ctx, tx, input, provider)
 	if err != nil {
 		return nil, err
 	}
 
-	invitation, err := lockExternalInvitation(ctx, tx, input, state.InvitationID, provider, databaseNow)
+	invitation, err := lockExternalInvitation(ctx, tx, input, state.InvitationID, provider)
 	if err != nil {
 		return nil, err
 	}
@@ -97,6 +97,17 @@ func acceptExternalIdentityInvitation(
 		return nil, err
 	}
 	if err = lockExternalInvitationParticipants(ctx, tx, input, invitation, provider); err != nil {
+		return nil, err
+	}
+
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if !databaseNow.Before(state.ExpiresAt) {
+		return nil, store.NewErrConflict("invitation", "invitation_external_state", nil)
+	}
+	if err = requirePendingInvitation(invitation, databaseNow); err != nil {
 		return nil, err
 	}
 
@@ -110,6 +121,20 @@ func acceptExternalIdentityInvitation(
 
 	identity, err := linkExternalInvitationIdentity(ctx, tx, input.Identity, user.ID, provider, databaseNow)
 	if err != nil {
+		return nil, err
+	}
+
+	if err = lockExternalInvitationPurposeAuthority(ctx, tx, invitation, databaseNow); err != nil {
+		return nil, err
+	}
+	databaseNow, err = databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if !databaseNow.Before(state.ExpiresAt) {
+		return nil, store.NewErrConflict("invitation", "invitation_external_state", nil)
+	}
+	if err = requirePendingInvitation(invitation, databaseNow); err != nil {
 		return nil, err
 	}
 
@@ -145,7 +170,7 @@ func lockExternalInvitationLoginState(
 	tx *sqlxTxWrapper,
 	input *store.ExternalIdentityInvitationAcceptance,
 	provider string,
-) (externalInvitationLoginState, time.Time, error) {
+) (externalInvitationLoginState, error) {
 	var state externalInvitationLoginState
 	if err := tx.Get(
 		ctx,
@@ -156,29 +181,23 @@ func lockExternalInvitationLoginState(
 		FOR UPDATE`,
 		input.ExternalStateID.String(),
 	); err != nil {
-		return state, time.Time{}, translateError("external_login_state", input.ExternalStateID.String(), err)
-	}
-	databaseNow, err := jobDatabaseNow(ctx, tx)
-	if err != nil {
-		return state, time.Time{}, err
+		return state, translateError("external_login_state", input.ExternalStateID.String(), err)
 	}
 	if state.Provider != provider ||
 		state.Purpose != string(model.ExternalAuthenticationPurposeInvitationAdmission) ||
 		state.InvitationID == "" ||
-		!state.ConsumedAt.Valid ||
-		!databaseNow.Before(state.ExpiresAt) {
-		return state, time.Time{}, store.NewErrConflict("invitation", "invitation_external_state", nil)
+		!state.ConsumedAt.Valid {
+		return state, store.NewErrConflict("invitation", "invitation_external_state", nil)
 	}
-	return state, databaseNow, nil
+	return state, nil
 }
 
-// lockExternalInvitation locks the admitted invitation and checks the prepared audit event and its pending window.
+// lockExternalInvitation locks the admitted invitation and checks the prepared audit event.
 func lockExternalInvitation(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExternalIdentityInvitationAcceptance,
 	invitationID, provider string,
-	databaseNow time.Time,
 ) (*model.Invitation, error) {
 	var row invitationRow
 	if err := tx.Get(ctx, &row, `SELECT `+invitationColumns+` FROM invitations WHERE id = ? FOR UPDATE`, invitationID); err != nil {
@@ -189,9 +208,6 @@ func lockExternalInvitation(
 		return nil, err
 	}
 	if err = validateExternalInvitationAudit(input.AuditEvent, invitation, provider); err != nil {
-		return nil, err
-	}
-	if err = requirePendingInvitation(invitation, databaseNow); err != nil {
 		return nil, err
 	}
 	return invitation, nil
@@ -261,6 +277,28 @@ func requireExternalInvitationAuthenticationGeneration(
 	return nil
 }
 
+func lockExternalInvitationPurposeAuthority(ctx context.Context, tx *sqlxTxWrapper, invitation *model.Invitation, at time.Time) error {
+	switch invitation.Purpose {
+	case model.InvitationPurposeStudentClass:
+		if err := validateStudentClassInvitationPackage(ctx, tx, invitation, at); err != nil {
+			return err
+		}
+		return requireStudentClassInvitationAuthority(ctx, tx, invitation.InviterUserID, invitation.ClassID, at)
+	case model.InvitationPurposeTeacherAcademicUnit:
+		if err := validateTeacherAcademicUnitInvitationPackage(ctx, tx, invitation, at); err != nil {
+			return err
+		}
+		return requireTeacherAcademicUnitInvitationAuthority(ctx, tx, invitation, at)
+	case model.InvitationPurposeAcademicUnitRole, model.InvitationPurposeInstitutionRole:
+		if err := validateScopedRoleInvitationPackage(ctx, tx, invitation, at); err != nil {
+			return err
+		}
+		return requireScopedRoleInvitationAuthority(ctx, tx, invitation, at)
+	default:
+		return store.NewErrConflict("invitation", "invitation_purpose", nil)
+	}
+}
+
 func acceptExternalInvitationPurpose(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -299,12 +337,6 @@ func acceptExternalStudentClassInvitation(
 		(created && input.Notice == nil) {
 		return store.NewErrInvalidInput("invitation", "external_student_package", nil)
 	}
-	if err := validateStudentClassInvitationPackage(ctx, tx, invitation, databaseNow); err != nil {
-		return err
-	}
-	if err := requireStudentClassInvitationAuthority(ctx, tx, invitation.InviterUserID, invitation.ClassID, databaseNow); err != nil {
-		return err
-	}
 	effectiveStart := invitation.EffectiveStartsAt(databaseNow)
 	var err error
 	result.Affiliation, err = ensureInvitationStudentAffiliation(ctx, tx, input.Affiliation, userID, effectiveStart)
@@ -336,13 +368,8 @@ func acceptExternalTeacherAcademicUnitInvitation(
 	}
 
 	effectiveStart := invitation.EffectiveStartsAt(databaseNow)
-	err := validateTeacherAcademicUnitInvitationPackage(ctx, tx, invitation, databaseNow)
-	if err == nil {
-		err = requireTeacherAcademicUnitInvitationAuthority(ctx, tx, invitation, databaseNow)
-	}
-	if err == nil {
-		result.Affiliation, err = ensureInvitationTeacherAffiliation(ctx, tx, input.Affiliation, userID, effectiveStart)
-	}
+	var err error
+	result.Affiliation, err = ensureInvitationTeacherAffiliation(ctx, tx, input.Affiliation, userID, effectiveStart)
 	if err == nil {
 		result.AcademicUnitMember, err = ensureInvitationAcademicUnitMember(ctx, tx, invitation, input.AcademicUnitMember, userID, effectiveStart)
 	}
@@ -389,17 +416,12 @@ func acceptExternalScopedRoleInvitation(
 		return store.NewErrConflict("invitation", "invitation_existing_user_required", nil)
 	}
 	effectiveStart := invitation.EffectiveStartsAt(databaseNow)
-	err := validateScopedRoleInvitationPackage(ctx, tx, invitation, databaseNow)
-	if err == nil {
-		err = requireScopedRoleInvitationAuthority(ctx, tx, invitation, databaseNow)
+	binding, err := ensureScopedRoleInvitationBinding(ctx, tx, invitation, input.RoleBinding, userID, effectiveStart, databaseNow)
+	if err != nil {
+		return err
 	}
-	if err == nil {
-		result.RoleBinding, err = ensureScopedRoleInvitationBinding(ctx, tx, invitation, input.RoleBinding, userID, effectiveStart, databaseNow)
-	}
-	if err == nil {
-		err = invitation.AcceptScopedRole(userID, result.RoleBinding.ID, invitationTransitionAt(databaseNow, invitation))
-	}
-	return err
+	result.RoleBinding = binding
+	return invitation.AcceptScopedRole(userID, binding.ID, invitationTransitionAt(databaseNow, invitation))
 }
 
 func insertExternalInvitationAcceptanceNotice(

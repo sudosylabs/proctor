@@ -87,7 +87,7 @@ func TestDesktopAuthorizationRejectsSourceCredentialExpiringDuringUserLockWait(t
 			})
 		completed <- authenticationOutcome{result: result, err: authenticationErr}
 	}()
-	waitForBlockedMailQuery(t, ctx, persistence, controllerPID, "FROM users WHERE id")
+	waitForBlockedQuery(t, ctx, persistence, controllerPID, "FROM users WHERE id")
 
 	// The source proof was live when authentication read it. Advance only
 	// after PostgreSQL confirms that the User row is blocking the transition.

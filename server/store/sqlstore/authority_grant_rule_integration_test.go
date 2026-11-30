@@ -118,18 +118,31 @@ func TestActionGrantRuleUnderTokenCeiling(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := runSQLTransaction(ctx, persistence.GetMaster().Begin, "grant rule probe", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
-				at, nowErr := jobDatabaseNow(ctx, tx)
+				at, nowErr := databaseWallTime(ctx, tx)
 				if nowErr != nil {
 					return struct{}{}, nowErr
 				}
+				var windows effectiveWindows
+				var lockErr error
 				switch test.scopeType {
 				case model.RoleScopeInstitution:
-					return struct{}{}, lockActionGrantAtInstitution(ctx, tx, test.user, test.action, test.scopeID, at, test.rule)
+					windows, lockErr = lockActionGrantAtInstitution(ctx, tx, test.user, test.action, test.scopeID, at, test.rule)
 				case model.RoleScopeAcademicUnit:
-					return struct{}{}, lockActionGrantAtAcademicUnit(ctx, tx, test.user, test.action, test.scopeID, at, test.rule)
+					windows, lockErr = lockActionGrantAtAcademicUnit(ctx, tx, test.user, test.action, test.scopeID, at, test.rule)
 				default:
-					return struct{}{}, lockActionGrantAtClass(ctx, tx, test.user, test.action, test.scopeID, at, test.rule)
+					windows, lockErr = lockActionGrantAtClass(ctx, tx, test.user, test.action, test.scopeID, at, test.rule)
 				}
+				if lockErr != nil {
+					return struct{}{}, lockErr
+				}
+				now, clockErr := databaseWallTime(ctx, tx)
+				if clockErr != nil {
+					return struct{}{}, clockErr
+				}
+				if !windows.currentAt(now) {
+					return struct{}{}, sql.ErrNoRows
+				}
+				return struct{}{}, nil
 			})
 			if test.granted {
 				require.NoError(t, err)

@@ -211,7 +211,7 @@ func TestPasswordResetSerializesWithPasswordRemoval(t *testing.T) {
 		result, resetErr := persistence.UserToken().ConsumePasswordReset(ctx, completion)
 		resetDone <- resetOutcome{result: result, err: resetErr}
 	}()
-	resetPID := waitForBlockedMailQuery(t, ctx, persistence, controllerPID, "UPDATE password_credentials")
+	resetPID := waitForBlockedQuery(t, ctx, persistence, controllerPID, "UPDATE password_credentials")
 	removal := &store.PasswordCredentialRemoval{
 		UserID: user.ID, ChangedAt: model.NowUTC(), RevocationReason: model.SessionRevocationPasswordRemoved,
 		AuditEventID: audit.ID, AuditAt: model.NowUTC(),
@@ -228,7 +228,7 @@ func TestPasswordResetSerializesWithPasswordRemoval(t *testing.T) {
 	}()
 	// The old reset order held the User row before acquiring this Session
 	// fence: removal would own the fence and block on the User instead.
-	waitForBlockedMailQuery(t, ctx, persistence, resetPID, "pg_advisory_xact_lock")
+	waitForBlockedQuery(t, ctx, persistence, resetPID, "pg_advisory_xact_lock")
 	release()
 	reset, remove := <-resetDone, <-removed
 	require.NoError(t, reset.err, "reset before removal")
@@ -272,7 +272,7 @@ func TestPasswordResetSerializesWithResetTokenReissue(t *testing.T) {
 		result, err := persistence.UserToken().ConsumePasswordReset(ctx, completion)
 		resetDone <- resetOutcome{result: result, err: err}
 	}()
-	resetPID := waitForBlockedMailQuery(t, ctx, persistence, controllerPID, "UPDATE password_credentials")
+	resetPID := waitForBlockedQuery(t, ctx, persistence, controllerPID, "UPDATE password_credentials")
 	type issueOutcome struct {
 		token *model.UserToken
 		err   error
@@ -284,7 +284,7 @@ func TestPasswordResetSerializesWithResetTokenReissue(t *testing.T) {
 	}()
 	// Reissue must wait on the token-purpose fence already held by reset,
 	// before taking the User or credential rows.
-	waitForBlockedMailQuery(t, ctx, persistence, resetPID, "pg_advisory_xact_lock")
+	waitForBlockedQuery(t, ctx, persistence, resetPID, "pg_advisory_xact_lock")
 	release()
 	reset, reissued := <-resetDone, <-issued
 	require.NoError(t, reset.err, "reset before token reissue")
@@ -558,13 +558,13 @@ func TestUserTokenReissueFencesConcurrentDeliveryStart(t *testing.T) {
 		token, issueErr := persistence.UserToken().Issue(ctx, issue)
 		issued <- issueResult{token: token, err: issueErr}
 	}()
-	reissuePID := waitForBlockedMailQuery(t, ctx, persistence, controllerPID, "INSERT INTO user_tokens")
+	reissuePID := waitForBlockedQuery(t, ctx, persistence, controllerPID, "INSERT INTO user_tokens")
 	started := make(chan error, 1)
 	go func() {
 		_, startErr := persistence.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: oldDelivery.ID, ExpectedRevision: oldDelivery.Revision, At: model.NowUTC()})
 		started <- startErr
 	}()
-	_ = waitForBlockedMailQuery(t, ctx, persistence, reissuePID, "pg_advisory_xact_lock")
+	_ = waitForBlockedQuery(t, ctx, persistence, reissuePID, "pg_advisory_xact_lock")
 
 	_, err = controller.ExecContext(ctx, `SELECT pg_advisory_unlock($1)`, advisoryKey)
 	require.NoError(t, err)
@@ -638,7 +638,7 @@ func TestUserTokenConsumptionFencesConcurrentDeliveryStart(t *testing.T) {
 		_, consumeErr := persistence.UserToken().ConsumeEmailVerification(ctx, &store.EmailVerificationConsumption{TokenHash: token.TokenHash, Now: consumeAt, AuditEvent: authenticationPolicyTestAudit("authentication.email_verification.complete", "", institution.ID.String())})
 		consumed <- consumeErr
 	}()
-	consumePID := waitForBlockedMailQuery(t, ctx, persistence, controllerPID, "UPDATE user_tokens")
+	consumePID := waitForBlockedQuery(t, ctx, persistence, controllerPID, "UPDATE user_tokens")
 	started := make(chan struct {
 		delivery *model.MailDelivery
 		err      error
@@ -650,7 +650,7 @@ func TestUserTokenConsumptionFencesConcurrentDeliveryStart(t *testing.T) {
 			err      error
 		}{result, startErr}
 	}()
-	_ = waitForBlockedMailQuery(t, ctx, persistence, consumePID, "pg_advisory_xact_lock")
+	_ = waitForBlockedQuery(t, ctx, persistence, consumePID, "pg_advisory_xact_lock")
 	_, err = controller.ExecContext(ctx, `SELECT pg_advisory_unlock($1)`, advisoryKey)
 	require.NoError(t, err)
 	locked = false
@@ -759,7 +759,7 @@ func TestUserTokenIssueSerializesWithTargetChange(t *testing.T) {
 		_, updateErr := persistence.UserToken().ChangeEmail(ctx, change)
 		updated <- updateErr
 	}()
-	updatePID := waitForBlockedMailQuery(t, ctx, persistence, controllerPID, "UPDATE users")
+	updatePID := waitForBlockedQuery(t, ctx, persistence, controllerPID, "UPDATE users")
 	token := &model.UserToken{UserID: user.ID, Purpose: model.UserTokenEmailVerification,
 		TokenHash: model.HashToken(model.NewCredentialToken()), Target: staleEmail, ExpiresAt: storetest.DatabaseNow(t, persistence).Add(time.Hour)}
 	token.PrepareCreate(model.NewUserTokenID(), model.NowUTC())
@@ -773,7 +773,7 @@ func TestUserTokenIssueSerializesWithTargetChange(t *testing.T) {
 		_, issueErr := persistence.UserToken().Issue(ctx, input)
 		issued <- issueErr
 	}()
-	_ = waitForBlockedMailQuery(t, ctx, persistence, updatePID, "pg_advisory_xact_lock")
+	_ = waitForBlockedQuery(t, ctx, persistence, updatePID, "pg_advisory_xact_lock")
 	_, err = controller.ExecContext(ctx, `SELECT pg_advisory_unlock($1)`, advisoryKey)
 	require.NoError(t, err)
 	locked = false
@@ -850,13 +850,13 @@ func TestUserDisableAndEmailChangeShareUserEligibilityLockOrder(t *testing.T) {
 		_, changeErr := persistence.UserToken().ChangeEmail(ctx, change)
 		changeResult <- changeErr
 	}()
-	changePID := waitForBlockedMailQuery(t, ctx, persistence, controllerBackendPID, "FROM users WHERE id")
+	changePID := waitForBlockedQuery(t, ctx, persistence, controllerBackendPID, "FROM users WHERE id")
 	disableResult := make(chan error, 1)
 	go func() {
 		_, disableErr := persistence.User().SetDisabled(ctx, disable)
 		disableResult <- disableErr
 	}()
-	_ = waitForBlockedMailQuery(t, ctx, persistence, changePID, "SELECT id FROM users")
+	_ = waitForBlockedQuery(t, ctx, persistence, changePID, "SELECT id FROM users")
 	_, err = controller.ExecContext(ctx, `ROLLBACK`)
 	require.NoError(t, err)
 	locked = false

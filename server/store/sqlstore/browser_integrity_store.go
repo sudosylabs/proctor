@@ -8,8 +8,6 @@ package sqlstore
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
@@ -68,43 +66,45 @@ func retainBrowserIntegrity(
 	}
 
 	var budget struct {
-		Groups  int64     `db:"browser_flag_groups"`
-		Records int64     `db:"browser_evidence_records"`
-		Bytes   int64     `db:"browser_evidence_bytes"`
-		Now     time.Time `db:"now"`
+		Groups  int64 `db:"browser_flag_groups"`
+		Records int64 `db:"browser_evidence_records"`
+		Bytes   int64 `db:"browser_evidence_bytes"`
 	}
 	if err := tx.Get(
 		ctx,
 		&budget,
-		`SELECT browser_flag_groups, browser_evidence_records, browser_evidence_bytes,
-			`+sqlClockNow+` AS now
+		`SELECT browser_flag_groups, browser_evidence_records, browser_evidence_bytes
 		FROM exam_attempt_delivery_budgets
 		WHERE exam_attempt_id = ?
 		FOR UPDATE`,
-		tx.clock().offsetMicroseconds(), attempt.String(),
+		attempt.String(),
 	); err != nil {
 		return err
 	}
 
+	// The budget is locked and the group snapshot acquires no new locks.
 	var group struct {
-		Flag    string `db:"integrity_flag_id"`
-		Details int64  `db:"retained_details"`
+		Flag    string    `db:"integrity_flag_id"`
+		Details int64     `db:"retained_details"`
+		Now     time.Time `db:"now"`
 	}
 	err := tx.Get(
 		ctx,
 		&group,
-		`SELECT integrity_flag_id, retained_details
-		FROM browser_integrity_groups
-		WHERE exam_attempt_id = ?
-			AND participation_id = ?
-			AND policy_revision_id = ?
-			AND rule_id = ?`,
-		attempt.String(),
+		`SELECT COALESCE(g.integrity_flag_id, '') AS integrity_flag_id,
+			COALESCE(g.retained_details, 0) AS retained_details, `+sqlClockNow+` AS now
+		FROM (VALUES (1)) AS anchor(dummy)
+		LEFT JOIN browser_integrity_groups g ON g.exam_attempt_id = ?
+			AND g.participation_id = ? AND g.policy_revision_id = ? AND g.rule_id = ?`,
+		tx.clock().offsetMicroseconds(), attempt.String(),
 		owner.Part,
 		event.PolicyRevisionID.String(),
 		rule.RuleID,
 	)
-	if errors.Is(err, sql.ErrNoRows) {
+	if err != nil {
+		return err
+	}
+	if group.Flag == "" {
 		if budget.Groups >= model.BrowserFlagGroupLimit {
 			_, err = tx.Exec(
 				ctx,
@@ -137,7 +137,7 @@ func retainBrowserIntegrity(
 			attempt,
 			owner.Generation,
 			model.IntegrityPolicyBrowserNavigation,
-			budget.Now,
+			group.Now,
 		)
 		if flagErr != nil {
 			return flagErr
@@ -171,8 +171,6 @@ func retainBrowserIntegrity(
 		); err != nil {
 			return err
 		}
-	} else if err != nil {
-		return err
 	}
 
 	digest, err := model.BrowserPolicyDigest(policy)
@@ -195,7 +193,7 @@ func retainBrowserIntegrity(
 	if model.ValidBrowserFlagEvidenceCount(group.Details+1) &&
 		budget.Records < model.BrowserEvidenceRecordLimit &&
 		budget.Bytes+int64(len(raw)) <= model.BrowserEvidenceByteLimit {
-		evidence, evidenceErr := browserIntegrityEvidence(attempt, owner.Part, group.Flag, owner.Generation, detail, receivedAt, budget.Now)
+		evidence, evidenceErr := browserIntegrityEvidence(attempt, owner.Part, group.Flag, owner.Generation, detail, receivedAt, group.Now)
 		if evidenceErr != nil {
 			return evidenceErr
 		}

@@ -11,8 +11,6 @@ package sqlstore
 
 import (
 	"context"
-	"database/sql"
-	"fmt"
 	"testing"
 	"time"
 
@@ -73,7 +71,7 @@ func TestMailPrimaryKeyFenceSerializesEnqueueBeforeRekey(t *testing.T) {
 		_, enqueueErr := persistence.Mail().EnqueueTest(ctx, enqueueInput)
 		enqueueResult <- enqueueErr
 	}()
-	enqueuePID := waitForBlockedMailQuery(t, ctx, persistence, controllerPID, "INSERT INTO mail_occurrences")
+	enqueuePID := waitForBlockedQuery(t, ctx, persistence, controllerPID, "INSERT INTO mail_occurrences")
 
 	rekeyInput := clusteredMailRekeyStart(t, ctx, persistence, user, institution,
 		"22222222222222222222222222222222", "11111111111111111111111111111111", model.NowUTC())
@@ -82,7 +80,7 @@ func TestMailPrimaryKeyFenceSerializesEnqueueBeforeRekey(t *testing.T) {
 		_, rekeyErr := persistence.Mail().StartRekey(ctx, rekeyInput)
 		rekeyResult <- rekeyErr
 	}()
-	_ = waitForBlockedMailQuery(t, ctx, persistence, enqueuePID, "mail_key_state")
+	_ = waitForBlockedQuery(t, ctx, persistence, enqueuePID, "mail_key_state")
 
 	_, err = controller.ExecContext(ctx, `SELECT pg_advisory_unlock($1)`, advisoryKey)
 	require.NoError(t, err)
@@ -97,29 +95,4 @@ func TestMailPrimaryKeyFenceSerializesEnqueueBeforeRekey(t *testing.T) {
 	require.Equal(t, int64(1), proof.NonPrimaryReferences)
 	require.Equal(t, int64(1), proof.RetiringReferences)
 	require.False(t, proof.RetirementSafe)
-}
-
-func waitForBlockedMailQuery(t *testing.T, ctx context.Context, persistence *SQLStore, blockerPID int, queryFragment string) int {
-	t.Helper()
-	// The fragment names a statement, not its layout, so the statement's
-	// line breaks and indentation are read as single spaces.
-	query := `SELECT pid FROM pg_stat_activity
-		WHERE pid <> pg_backend_pid() AND $1 = ANY(pg_blocking_pids(pid))
-			AND regexp_replace(query, '\s+', ' ', 'g') LIKE '%' || $2 || '%'
-		ORDER BY pid LIMIT 1`
-	ticker := time.NewTicker(5 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		var pid int
-		err := persistence.GetMaster().DB().QueryRowContext(ctx, query, blockerPID, queryFragment).Scan(&pid)
-		if err == nil {
-			return pid
-		}
-		require.ErrorIs(t, err, sql.ErrNoRows)
-		select {
-		case <-ctx.Done():
-			require.FailNow(t, fmt.Sprint(fmt.Errorf("wait for %q blocked by pid %d: %w", queryFragment, blockerPID, ctx.Err())))
-		case <-ticker.C:
-		}
-	}
 }

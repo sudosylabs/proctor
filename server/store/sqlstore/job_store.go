@@ -317,7 +317,7 @@ func (s SQLJobStore) ClaimNext(ctx context.Context, request *store.JobClaimReque
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*jobClaimTransactionOutcome, error) {
-		databaseNow, err := jobDatabaseNow(ctx, tx)
+		databaseNow, err := databaseWallTime(ctx, tx)
 		if err != nil {
 			return nil, err
 		}
@@ -354,7 +354,7 @@ func (s SQLJobStore) ClaimNext(ctx context.Context, request *store.JobClaimReque
 			return nil, err
 		}
 
-		// Transaction time decides claimability; the recorded transition never
+		// The scan cutoff decides claimability. The recorded transition never
 		// precedes the enqueueing node's clock or a later committed transition.
 		running, err := job.Start(latestTime(job.UpdatedAt, databaseNow))
 		if err != nil {
@@ -448,13 +448,16 @@ func (s SQLJobStore) QueueDepth(ctx context.Context, types []model.JobType) (map
 	for index, jobType := range types {
 		names[index] = string(jobType)
 	}
-	clockOffset := s.GetMaster().clock().offsetMicroseconds()
+	at, err := databaseWallTime(ctx, s.GetMaster())
+	if err != nil {
+		return nil, err
+	}
 	rows, readErr3 := list[jobQueueDepthRow](ctx, s.GetMaster(), "job", "", `SELECT type,
-			count(*) FILTER (WHERE available_at <= `+sqlTransactionNow+`) AS due,
-			count(*) FILTER (WHERE available_at > `+sqlTransactionNow+`) AS scheduled
+			count(*) FILTER (WHERE available_at <= ?) AS due,
+			count(*) FILTER (WHERE available_at > ?) AS scheduled
 		FROM jobs
 		WHERE status = 'queued' AND type = ANY(?)
-		GROUP BY type`, clockOffset, clockOffset, pq.Array(names))
+		GROUP BY type`, at, at, pq.Array(names))
 	if readErr3 != nil {
 		return nil, fmt.Errorf("count queued jobs: %w", readErr3)
 	}
@@ -508,7 +511,7 @@ func (s SQLJobStore) RecoverLostAttempts(ctx context.Context, limit int) (int, e
 		if !sweeping {
 			return 0, nil
 		}
-		databaseNow, err := jobDatabaseNow(ctx, tx)
+		databaseNow, err := databaseWallTime(ctx, tx)
 		if err != nil {
 			return 0, err
 		}
@@ -803,7 +806,10 @@ func (s SQLJobStore) List(ctx context.Context, options store.JobListOptions) ([]
 	if !validJobListOptions(options) {
 		return nil, store.NewErrInvalidInput("job", "list", nil)
 	}
-	filter, arguments := jobListFilter(options, s.GetMaster().clock().offsetMicroseconds())
+	filter, arguments, err := jobListFilter(ctx, s.GetMaster(), options)
+	if err != nil {
+		return nil, err
+	}
 	query := `SELECT ` + jobColumns + ` FROM jobs WHERE ` + filter
 	order := keysetOrder{first: "created_at", second: "id", descending: !options.Ascending}
 	var cursor *keysetCursor
@@ -833,7 +839,10 @@ func (s SQLJobStore) Count(ctx context.Context, options store.JobListOptions, ma
 	if !validJobListOptions(options) || !store.ValidCountMaximum(maximum) {
 		return 0, store.NewErrInvalidInput("job", "count", nil)
 	}
-	filter, arguments := jobListFilter(options, s.GetMaster().clock().offsetMicroseconds())
+	filter, arguments, err := jobListFilter(ctx, s.GetMaster(), options)
+	if err != nil {
+		return 0, err
+	}
 	return countBoundedSQL(ctx, s.GetMaster(), `SELECT 1 FROM jobs WHERE `+filter, arguments, maximum, "jobs")
 }
 
@@ -848,7 +857,7 @@ func validJobListOptions(options store.JobListOptions) bool {
 // jobListFilter is every List filter but the keyset: the allowed types, the
 // statuses, and the recent-update window. List and Count share it so a total
 // always counts the listed rows.
-func jobListFilter(options store.JobListOptions, clockOffset int64) (string, []any) {
+func jobListFilter(ctx context.Context, db sqlxExecutor, options store.JobListOptions) (string, []any, error) {
 	types := make([]string, len(options.Types))
 	for index, jobType := range options.Types {
 		types[index] = string(jobType)
@@ -864,10 +873,14 @@ func jobListFilter(options store.JobListOptions, clockOffset int64) (string, []a
 		arguments = append(arguments, pq.Array(statuses))
 	}
 	if options.UpdatedWithin > 0 {
-		filter += ` AND updated_at > ` + sqlStatementNow + ` - make_interval(secs => ?::double precision)`
-		arguments = append(arguments, clockOffset, options.UpdatedWithin.Seconds())
+		at, err := databaseWallTime(ctx, db)
+		if err != nil {
+			return "", nil, err
+		}
+		filter += ` AND updated_at > ?`
+		arguments = append(arguments, at.Add(-options.UpdatedWithin))
 	}
-	return filter, arguments
+	return filter, arguments, nil
 }
 
 func (s SQLJobStore) ListAttemptsPage(ctx context.Context, options store.JobAttemptListOptions) ([]model.JobAttempt, error) {
@@ -947,17 +960,17 @@ func (s SQLJobStore) mutateOperatorJob(
 	) error {
 		return err
 	}), func(ctx context.Context, tx *sqlxTxWrapper) (*model.Job, error) {
-		databaseNow, err := jobDatabaseNow(ctx, tx)
-		if err != nil {
-			return nil, err
-		}
-
 		job, err := getJob(ctx, tx, input.ID, true)
 		if err != nil {
 			return nil, err
 		}
 		if job.Revision != input.ExpectedRevision {
 			return nil, store.NewErrConflict("job", "job_changed", nil)
+		}
+
+		databaseNow, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
 		}
 
 		updated, err := mutate(job, latestTime(job.UpdatedAt, databaseNow))
@@ -1004,7 +1017,7 @@ func (s SQLJobStore) DeleteTerminalHistory(ctx context.Context, input *store.Job
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*jobHistoryCleanupOutcome, error) {
-		databaseNow, err := jobDatabaseNow(ctx, tx)
+		databaseNow, err := databaseWallTime(ctx, tx)
 		if err != nil {
 			return nil, err
 		}
@@ -1131,14 +1144,6 @@ func getFencedAttempt(
 		return nil, nil, time.Time{}, store.NewErrConflict("job_attempt", "claim_lost", nil)
 	}
 	return attempt, job, at, nil
-}
-
-func jobDatabaseNow(ctx context.Context, tx *sqlxTxWrapper) (time.Time, error) {
-	var databaseNow time.Time
-	if err := tx.Get(ctx, &databaseNow, `SELECT `+sqlTransactionNow, tx.clock().offsetMicroseconds()); err != nil {
-		return time.Time{}, fmt.Errorf("read job database time: %w", err)
-	}
-	return databaseNow.UTC(), nil
 }
 
 func getJob(ctx context.Context, executor sqlxExecutor, id model.JobID, lock bool) (*model.Job, error) {

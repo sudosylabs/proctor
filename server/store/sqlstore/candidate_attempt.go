@@ -240,9 +240,12 @@ func readCandidateGuard(ctx context.Context, db sqlxExecutor, proof store.Candid
 	if !proof.ValidConnection() {
 		return candidateAttemptGuard{}, store.NewErrInvalidInput("exam_attempt", "candidate_access", nil)
 	}
-	clockOffset := db.clock().offsetMicroseconds()
+	now, err := databaseWallTime(ctx, db)
+	if err != nil {
+		return candidateAttemptGuard{}, err
+	}
 	row, err := selectCandidateAttempt(ctx, db, proof, candidateAttemptSnapshotSelect, "exam_attempt_access",
-		&candidateAttemptRow{}, true, proof.ContinuityCredentialHash, clockOffset, clockOffset)
+		&candidateAttemptRow{}, true, proof.ContinuityCredentialHash, now, now)
 	return row.candidateAttemptGuard, err
 }
 
@@ -309,9 +312,9 @@ const candidateAttemptSnapshotSelect = candidateAttemptReadBase + `
 			AND se.revoked_at IS NULL
 			AND se.archived_at IS NULL
 			AND p.continuity_credential_hash = ?
-			AND p.lease_expires_at > ` + sqlStatementNow + `
+			AND p.lease_expires_at > ?
 			AND s.state IN ('open', 'paused')
-			AND s.scheduled_end_at > ` + sqlStatementNow
+			AND s.scheduled_end_at > ?`
 
 // lockCandidateAttemptEnrollmentFence resolves the attempt's academic period
 // and locks the candidate and their class enrollment in that period.
@@ -453,6 +456,7 @@ func lockCandidateDeliveryOwner(
 		return err
 	}
 
+	// lockCandidateIdentity already holds the User, registration and Session.
 	clockOffset := tx.clock().offsetMicroseconds()
 	_, readErr = getOne[string](ctx, tx, resource, resourceID, `SELECT se.id
 		FROM sessions se
@@ -461,11 +465,12 @@ func lockCandidateDeliveryOwner(
 			AND se.user_id = ?
 			AND se.archived_at IS NULL
 			AND se.revoked_at IS NULL
-			AND se.expires_at > `+sqlClockNow+`
-			AND se.idle_expires_at > `+sqlClockNow+`
+			AND LEAST(se.expires_at, se.idle_expires_at) > `+sqlClockNow+`
 			AND u.archived_at IS NULL
 			AND u.disabled_at IS NULL
-		FOR SHARE OF se, u, dr`, a.DesktopRegistrationID.String(), a.DPoPKeyThumbprint, a.DPoPKeyThumbprint, a.SessionID.String(), a.CandidateUserID.String(), clockOffset, clockOffset)
+		FOR SHARE OF se, u, dr`,
+		a.DesktopRegistrationID.String(), a.DPoPKeyThumbprint, a.DPoPKeyThumbprint,
+		a.SessionID.String(), a.CandidateUserID.String(), clockOffset)
 	if readErr != nil {
 		return readErr
 	}

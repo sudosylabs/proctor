@@ -63,15 +63,19 @@ func (s SQLExamSittingStore) CountCandidates(
 		ids[index] = id.String()
 	}
 
+	at, err := databaseWallTime(ctx, s.GetMaster())
+	if err != nil {
+		return nil, err
+	}
 	rows, err := list[struct {
 		SittingID string `db:"exam_sitting_id"`
 		Count     int    `db:"candidate_count"`
 	}](ctx, s.GetMaster(), "exam_sitting_board", "", `SELECT s.id AS exam_sitting_id, (
 			SELECT COUNT(*)
-			FROM (`+sittingCandidatePopulationSQL(sqlStatementNow)+` LIMIT ?) population
+			FROM (`+sittingCandidatePopulationSQL("?::timestamptz")+` LIMIT ?) population
 		) AS candidate_count
 		FROM exam_sittings s
-		WHERE s.id = ANY(?)`, s.GetMaster().clock().offsetMicroseconds(), viewerUserID.String(), store.MaximumListCount, pq.Array(ids))
+		WHERE s.id = ANY(?)`, at, viewerUserID.String(), store.MaximumListCount, pq.Array(ids))
 	if err != nil {
 		return nil, fmt.Errorf("count Exam Sitting candidates: %w", err)
 	}
@@ -97,7 +101,10 @@ func (s SQLExamSittingStore) ListCandidateBoardTargets(
 		return nil, store.NewErrInvalidInput("exam_sitting", "candidate_board_targets", nil)
 	}
 
-	clockOffset := s.GetMaster().clock().offsetMicroseconds()
+	at, err := databaseWallTime(ctx, s.GetMaster())
+	if err != nil {
+		return nil, err
+	}
 	rows, err := list[struct {
 		ExamID    string `db:"exam_id"`
 		SittingID string `db:"id"`
@@ -117,13 +124,13 @@ func (s SQLExamSittingStore) ListCandidateBoardTargets(
 					FROM class_members member
 					WHERE member.class_id = s.class_id
 						AND member.user_id = ?
-						AND member.start_at <= `+sqlStatementNow+`
-						AND (member.end_at IS NULL OR member.end_at > `+sqlStatementNow+`)
+						AND member.start_at <= ?
+						AND (member.end_at IS NULL OR member.end_at > ?)
 						AND member.archived_at IS NULL
 				)
 			)
 		ORDER BY s.id
-		LIMIT ?`, afterSittingID.String(), userID.String(), userID.String(), clockOffset, clockOffset, limit)
+		LIMIT ?`, afterSittingID.String(), userID.String(), userID.String(), at, at, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list candidate Exam Sitting board targets: %w", err)
 	}

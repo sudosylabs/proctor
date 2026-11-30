@@ -655,12 +655,14 @@ func (s *SQLExamAttemptWorkspaceStore) MarkObjectsReclaimable(ctx context.Contex
 		ids[index] = id.String()
 	}
 
-	clockOffset := s.GetMaster().clock().offsetMicroseconds()
-	if _, err := s.GetMaster().Exec(
+	// The clock records the transition and its reclaim deadline.
+	_, err := s.GetMaster().Exec(
 		ctx,
-		`UPDATE exam_attempt_workspace_objects objects
-		SET state = 'reclaimable', updated_at = GREATEST(objects.updated_at, `+sqlStatementNow+`),
-			reclaim_after = `+sqlStatementNow+`+(? * INTERVAL '1 millisecond')
+		`WITH decision AS MATERIALIZED (SELECT `+sqlClockNow+` AS at)
+		UPDATE exam_attempt_workspace_objects objects
+		SET state = 'reclaimable', updated_at = GREATEST(objects.updated_at, decision.at),
+			reclaim_after = decision.at+(? * INTERVAL '1 millisecond')
+		FROM decision
 		WHERE objects.id = ANY(?)
 			AND objects.storage_origin = 'attempt'
 			AND objects.state = 'staged'
@@ -680,9 +682,10 @@ func (s *SQLExamAttemptWorkspaceStore) MarkObjectsReclaimable(ctx context.Contex
 				FROM command_outcomes outcomes
 				WHERE outcomes.original_audit_event_id = objects.retired_by_audit_event_id
 			)`,
-		clockOffset, clockOffset, model.AttemptWorkspaceReclaimSafetyWindow.Milliseconds(),
+		s.GetMaster().clock().offsetMicroseconds(), model.AttemptWorkspaceReclaimSafetyWindow.Milliseconds(),
 		pq.Array(ids),
-	); err != nil {
+	)
+	if err != nil {
 		return fmt.Errorf("mark Attempt Workspace objects reclaimable: %w", err)
 	}
 

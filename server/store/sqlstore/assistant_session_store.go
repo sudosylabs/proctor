@@ -296,6 +296,10 @@ func (s *SQLAssistantTranscriptStore) ListSessions(ctx context.Context, query st
 		}
 		// A live turn may be between its reservation and the host start. Only
 		// reconcile a missing process once that turn can no longer start it.
+		now, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
 		rows, err := list[assistantSessionRow](ctx, tx, "assistant_session", id.String(), `SELECT `+assistantSessionColumns+`,
 			(SELECT candidate_user_id FROM exam_attempts WHERE id=session.exam_attempt_id) AS candidate_user_id,
 			NOT EXISTS(SELECT 1 FROM exam_attempt_connections connection
@@ -303,14 +307,14 @@ func (s *SQLAssistantTranscriptStore) ListSessions(ctx context.Context, query st
 				WHERE connection.id=session.connection_id AND connection.state='open' AND participation.state='active') AS access_ended,
 			EXISTS(SELECT 1 FROM exam_attempt_assistant_runs run
 				JOIN exam_attempt_assistant_calls request ON request.exam_attempt_id=run.id AND request.turn_id=run.turn_id
-				WHERE run.id=session.exam_attempt_id AND run.active AND run.lease_expires_at>`+sqlStatementNow+`
+				WHERE run.id=session.exam_attempt_id AND run.active AND run.lease_expires_at>?
 				AND request.call_id=session.call_id AND request.phase='requested' AND NOT EXISTS(
 					SELECT 1 FROM exam_attempt_assistant_calls completed WHERE completed.exam_attempt_id=session.exam_attempt_id
 					AND completed.call_id=session.call_id AND completed.phase='completed')) AS starting
 			FROM exam_attempt_assistant_sessions session WHERE exam_attempt_id=? AND (?='' OR tag=?)
 			AND (NOT ? OR state='running')
 			ORDER BY (state='running') DESC, CASE WHEN ? THEN ended_at ELSE started_at END DESC,tag DESC LIMIT 52`,
-			tx.clock().offsetMicroseconds(), id.String(), query.Tag, query.Tag, query.EnvironmentOwner != nil, !query.ReviewSubmissionID.IsZero())
+			now, id.String(), query.Tag, query.Tag, query.EnvironmentOwner != nil, !query.ReviewSubmissionID.IsZero())
 		if err != nil {
 			return nil, fmt.Errorf("list assistant sessions: %w", err)
 		}

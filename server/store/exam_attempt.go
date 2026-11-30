@@ -72,9 +72,12 @@ type ExamAttemptConnectResult struct {
 	ConnectionOpened bool
 	// RevokedSessionIDs and RevokedAccessTokenDigests select the other
 	// interactive sessions fenced when this attempt became active, for
-	// post-commit invalidation. Personal access tokens are never included.
+	// post-commit invalidation. RevokedFencedAttempts identifies attempts
+	// suspended because their Session was revoked. Personal access tokens
+	// are never included.
 	RevokedSessionIDs         []model.SessionID
 	RevokedAccessTokenDigests []string
+	RevokedFencedAttempts     []model.SessionFencedAttempt
 	Replayed                  bool
 }
 

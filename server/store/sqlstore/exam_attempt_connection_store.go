@@ -41,6 +41,9 @@ type examAttemptConnectOutcome struct {
 	ConnectionOpened   bool      `json:"o"`
 	RevokedSessionIDs  []string  `json:"i,omitempty"`
 	RevokedTokenHashes []string  `json:"h,omitempty"`
+
+	// Suspension facts describe this commit and have no effect on replay.
+	RevokedFencedAttempts []model.SessionFencedAttempt `json:"-"`
 }
 
 func (examAttemptConnectOutcome) outcomeDocument() {}
@@ -136,8 +139,11 @@ func (s *SQLExamAttemptParticipationStore) Connect(
 
 	aggregate.Replayed = result.Replayed
 	aggregate.ConnectionOpened = result.Value.ConnectionOpened && !result.Replayed
-	aggregate.RevokedSessionIDs = typedIDs[model.SessionID](result.Value.RevokedSessionIDs)
-	aggregate.RevokedAccessTokenDigests = append([]string(nil), result.Value.RevokedTokenHashes...)
+	if !result.Replayed {
+		aggregate.RevokedSessionIDs = typedIDs[model.SessionID](result.Value.RevokedSessionIDs)
+		aggregate.RevokedAccessTokenDigests = append([]string(nil), result.Value.RevokedTokenHashes...)
+		aggregate.RevokedFencedAttempts = result.Value.RevokedFencedAttempts
+	}
 	return aggregate, nil
 }
 

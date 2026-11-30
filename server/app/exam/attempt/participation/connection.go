@@ -53,6 +53,7 @@ type ConnectionResult struct {
 	ConnectionOpened          bool
 	RevokedSessionIDs         []model.SessionID
 	RevokedAccessTokenDigests []string
+	RevokedFencedAttempts     []model.SessionFencedAttempt `json:"-"`
 	Replayed                  bool
 }
 
@@ -311,6 +312,7 @@ func projectConnection(stored *store.ExamAttemptConnectResult, classID model.Cla
 		ConnectionOpened:          stored.ConnectionOpened,
 		RevokedSessionIDs:         revokedSessionIDs,
 		RevokedAccessTokenDigests: append([]string(nil), stored.RevokedAccessTokenDigests...),
+		RevokedFencedAttempts:     append([]model.SessionFencedAttempt(nil), stored.RevokedFencedAttempts...),
 		Replayed:                  stored.Replayed,
 	}, nil
 }

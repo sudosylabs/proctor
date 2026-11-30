@@ -187,7 +187,7 @@ func (p ExamPolicySet) Validate() error {
 	if p.FocusLoss.MinimumDuration < 500*time.Millisecond || p.FocusLoss.MinimumDuration > 5*time.Minute {
 		return invalidModelError("ExamPolicySet.Validate", "exam_policy_set", "", "focus loss minimum duration is out of bounds", "")
 	}
-	if p.FocusLoss.IncidentCount < 1 || p.FocusLoss.IncidentCount > focusLossMaximumIncidentCount {
+	if p.FocusLoss.IncidentCount < 1 || p.FocusLoss.IncidentCount > FocusLossMaximumIncidentCount {
 		return invalidModelError("ExamPolicySet.Validate", "exam_policy_set", "", "focus loss incident count is out of bounds", "")
 	}
 	if p.FocusLoss.Window < 10*time.Second || p.FocusLoss.Window > 4*time.Hour || p.FocusLoss.Window < p.FocusLoss.MinimumDuration {

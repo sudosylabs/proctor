@@ -155,7 +155,7 @@ type SessionStore interface {
 	// user became inactive at refresh. It is a compensation with no actor and
 	// no audit; the revocation reason is the record, and any other reason is
 	// rejected.
-	Withdraw(context.Context, *SessionWithdrawal) ([]string, error)
+	Withdraw(context.Context, *SessionWithdrawal) (*SessionWithdrawalResult, error)
 	Revoke(context.Context, *SessionRevocation) (*SessionRevocationResult, error)
 	RevokeAllForUser(context.Context, *UserSessionsRevocation) (*UserSessionsRevocationResult, error)
 	// Rename completes the audit in the same transaction. A missing, another
@@ -289,4 +289,10 @@ type SessionWithdrawal struct {
 	UserID    model.UserID
 	RevokedAt time.Time
 	Reason    model.SessionRevocationReason
+}
+
+// SessionWithdrawalResult carries the post-commit cache and realtime invalidations.
+type SessionWithdrawalResult struct {
+	FencedAttempts []model.SessionFencedAttempt
+	TokenHashes    []string
 }

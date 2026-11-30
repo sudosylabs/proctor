@@ -510,8 +510,8 @@ func (s SQLSessionStore) UpdateActivity(ctx context.Context, input *store.Sessio
 }
 
 // Withdraw revokes one session of the user for a system withdrawal reason and
-// returns the hashes of its revoked credentials.
-func (s SQLSessionStore) Withdraw(ctx context.Context, input *store.SessionWithdrawal) ([]string, error) {
+// returns the revoked credential hashes and suspended attempts for notification.
+func (s SQLSessionStore) Withdraw(ctx context.Context, input *store.SessionWithdrawal) (*store.SessionWithdrawalResult, error) {
 	id := input.ID
 	userID := input.UserID
 	revokedAt := input.RevokedAt
@@ -519,12 +519,17 @@ func (s SQLSessionStore) Withdraw(ctx context.Context, input *store.SessionWithd
 	if !reason.IsSystemWithdrawal() {
 		return nil, store.NewErrInvalidInput("session", "revocation_reason", nil)
 	}
-	return runSQLTransaction(ctx, s.GetMaster().Begin, "session revocation", func(ctx context.Context, tx *sqlxTxWrapper) ([]string, error) {
+	return runSQLTransaction(ctx, s.GetMaster().Begin, "session revocation", func(
+		ctx context.Context, tx *sqlxTxWrapper,
+	) (*store.SessionWithdrawalResult, error) {
 		if err := lockUserSessions(ctx, tx, userID.String()); err != nil {
 			return nil, err
 		}
-		hashes, _, err := revokeOneUserSessionAt(ctx, tx, id.String(), userID.String(), model.TimeUTC(revokedAt), reason)
-		return hashes, err
+		hashes, fenced, err := revokeOneUserSessionAt(ctx, tx, id.String(), userID.String(), model.TimeUTC(revokedAt), reason)
+		if err != nil {
+			return nil, err
+		}
+		return &store.SessionWithdrawalResult{TokenHashes: hashes, FencedAttempts: fenced}, nil
 	})
 }
 

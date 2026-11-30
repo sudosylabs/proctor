@@ -1533,6 +1533,26 @@ func TestSessionExpiryAttemptFence(t *testing.T) {
 	StoreTestWithAuthenticationPolicy(t, nil, storetest.TestSessionExpiryAttemptFence)
 }
 
+func TestParticipationLeasesCutShortBySitting(t *testing.T) {
+	t.Parallel()
+	persistence := openTestStore(t)
+	resetTestStore(t, persistence)
+	storetest.TestParticipationLeasesCutShortBySitting(t, persistence, func(t *testing.T, ctx context.Context, sitting *model.ExamSitting) (time.Time, func()) {
+		t.Helper()
+		var end time.Time
+		shortLease := model.AttemptParticipationInitialLease - time.Millisecond
+		require.NoError(t, persistence.GetMaster().Get(ctx, &end, `UPDATE exam_sittings
+			SET scheduled_end_at = clock_timestamp() + (? * interval '1 millisecond')
+			WHERE id = ? RETURNING scheduled_end_at`, shortLease.Milliseconds(), sitting.ID.String()))
+		return end, func() {
+			t.Helper()
+			_, err := persistence.GetMaster().Exec(ctx, `UPDATE exam_sittings SET scheduled_end_at = ? WHERE id = ?`,
+				sitting.ScheduledEndAt, sitting.ID.String())
+			require.NoError(t, err)
+		}
+	})
+}
+
 func TestExamAttemptManualSuspensionStore(t *testing.T) {
 	t.Parallel()
 	StoreTestWithAuthenticationPolicy(t, nil, storetest.TestExamAttemptManualSuspensionStore)

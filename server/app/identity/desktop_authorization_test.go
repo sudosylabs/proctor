@@ -520,12 +520,12 @@ type desktopAuthorizationSessionStoreStub struct {
 	reason        model.SessionRevocationReason
 }
 
-func (s *desktopAuthorizationSessionStoreStub) Withdraw(_ context.Context, input *store.SessionWithdrawal) ([]string, error) {
+func (s *desktopAuthorizationSessionStoreStub) Withdraw(_ context.Context, input *store.SessionWithdrawal) (*store.SessionWithdrawalResult, error) {
 	sessionID := input.ID
 	userID := input.UserID
 	reason := input.Reason
 	s.revokedID, s.revokedUserID, s.reason = sessionID.String(), userID.String(), reason
-	return []string{model.HashToken("revoked-access")}, nil
+	return &store.SessionWithdrawalResult{TokenHashes: []string{model.HashToken("revoked-access")}}, nil
 }
 
 // newTestDesktopAuthorizationService is a Service with only the Desktop

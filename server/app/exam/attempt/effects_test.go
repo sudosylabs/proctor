@@ -210,12 +210,18 @@ func TestConnectionOpenedEffectRevokesSupersededSessionsBeforeAnnouncingTheConne
 		RevokedSessionIDs:         []model.SessionID{model.NewSessionID()},
 		RevokedAccessTokenDigests: []string{"digest"},
 	}
+	result.RevokedFencedAttempts = []model.SessionFencedAttempt{{
+		SessionID: result.RevokedSessionIDs[0], CandidateUserID: result.Attempt.CandidateUserID,
+		AttemptID: model.NewExamAttemptID(), ConnectionID: model.NewAttemptConnectionID(),
+		FlagID: model.NewIntegrityFlagID(), SuspensionID: model.NewAttemptSuspensionID(), Revision: 2, At: at,
+	}}
 	require.NoError(t, newParticipationEffects(t, publisher).ConnectionOpened(context.Background(), result))
 	// Contract: the Sessions admission revoked are closed before anything
 	// announces the new Connection.
 	require.Equal(t, append([]realtimetest.Call{{
 		Method: realtimetest.SessionsRevoked, UserID: result.Attempt.CandidateUserID,
 		SessionIDs: result.RevokedSessionIDs, AccessTokenHashes: result.RevokedAccessTokenDigests,
+		FencedAttempts: result.RevokedFencedAttempts,
 	}}, connectionOpenedCalls(t, result)...), publisher.Calls())
 }
 

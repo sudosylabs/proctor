@@ -126,7 +126,7 @@ Other fences keep their established order.
   as the audit-expiry exception (D8).
 - **CHECK constraints** enforce types, enums, formats and relations between
   columns of the same row. A Go constant owns each product ceiling. Text and
-  document length limits are an open question.
+  document length limits stay in SQL.
 - **Enum value lists stay** even though Go validates the type. Store SQL
   writes state literals that never pass through `IsValid`, and partial
   indexes and lifecycle CHECKs already name the values, so the list costs

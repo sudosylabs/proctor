@@ -147,6 +147,9 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	require.True(t, connected.RuntimeCapabilities.ConsistentWithBrowserPolicy(connected.BrowserPolicy), "Connect returned a result inconsistent with its request")
 	require.True(t, connected.RuntimeCapabilities.ConsistentWithLiveCorrections(connected.LiveCorrections), "Connect returned a result inconsistent with its request")
 	require.False(t, connected.Replayed)
+	require.Contains(t, connected.RevokedSessionIDs, alternateSession.ID)
+	require.NotEmpty(t, connected.RevokedAccessTokenDigests)
+	require.Empty(t, connected.RevokedFencedAttempts)
 	require.True(t, connected.FirstAdmission)
 	require.True(t, connected.ConnectionOpened)
 	require.Equal(t, input.AttemptID, connected.Attempt.ID)
@@ -184,6 +187,9 @@ func TestExamAttemptStore(t *testing.T, ss store.Store, probes ...ExamAttemptSQL
 	require.True(t, replayed.ConsistentWith(fixture.class.ID, fixture.candidate.ID, fixture.session.ID, fixture.sitting.ID), "Connect replay returned a result inconsistent with its request")
 	require.True(t, replayed.Replayed)
 	require.False(t, replayed.ConnectionOpened)
+	require.Empty(t, replayed.RevokedSessionIDs)
+	require.Empty(t, replayed.RevokedAccessTokenDigests)
+	require.Empty(t, replayed.RevokedFencedAttempts)
 	require.Equal(t, connected.Attempt.ID, replayed.Attempt.ID)
 	require.Equal(t, connected.Connection.ID, replayed.Connection.ID)
 	replayDocument, err := replayed.Configuration.CanonicalAdmission()
@@ -603,20 +609,41 @@ func TestSessionRevocationAttemptFence(t *testing.T, ss store.Store,
 	probe func(*testing.T, context.Context, *store.ExamAttemptConnectResult, model.SessionFencedAttempt),
 ) {
 	t.Helper()
+	t.Run("revoke", func(t *testing.T) { testSessionRevocationAttemptFence(t, ss, probe, false) })
+	t.Run("withdraw", func(t *testing.T) { testSessionRevocationAttemptFence(t, ss, probe, true) })
+}
+
+func testSessionRevocationAttemptFence(t *testing.T, ss store.Store,
+	probe func(*testing.T, context.Context, *store.ExamAttemptConnectResult, model.SessionFencedAttempt), withdraw bool,
+) {
+	t.Helper()
 	ctx := t.Context()
 	fixture := newExamAttemptFixtureWithScreenRecording(t, ctx, ss)
 	connected := connectAttemptForSessionFence(t, ctx, ss, fixture)
-	audit := saveSessionAuditAttempt(t, ctx, ss, fixture.candidate.ID.String())
-	revoked, err := ss.Session().Revoke(ctx, &store.SessionRevocation{
-		SessionID: fixture.session.ID, UserID: fixture.candidate.ID, RevokedAt: model.NowUTC(),
-		Reason: model.SessionRevocationUserLogout, AuditEventID: audit.ID, AuditAt: audit.CreatedAt,
-	})
-	require.NoError(t, err)
-	require.Len(t, revoked.FencedAttempts, 1)
-	fenced := revoked.FencedAttempts[0]
+	var fencedAttempts []model.SessionFencedAttempt
+	if withdraw {
+		withdrawn, err := ss.Session().Withdraw(ctx, &store.SessionWithdrawal{
+			ID: fixture.session.ID, UserID: fixture.candidate.ID, RevokedAt: model.NowUTC(), Reason: model.SessionRevocationInactiveUser,
+		})
+		require.NoError(t, err)
+		fencedAttempts = withdrawn.FencedAttempts
+	} else {
+		audit := saveSessionAuditAttempt(t, ctx, ss, fixture.candidate.ID.String())
+		revoked, err := ss.Session().Revoke(ctx, &store.SessionRevocation{
+			SessionID: fixture.session.ID, UserID: fixture.candidate.ID, RevokedAt: model.NowUTC(),
+			Reason: model.SessionRevocationUserLogout, AuditEventID: audit.ID, AuditAt: audit.CreatedAt,
+		})
+		require.NoError(t, err)
+		fencedAttempts = revoked.FencedAttempts
+	}
+	require.Len(t, fencedAttempts, 1)
+	fenced := fencedAttempts[0]
 	require.Equal(t, fixture.session.ID, fenced.SessionID)
 	require.Equal(t, connected.Attempt.ID, fenced.AttemptID)
 	require.Equal(t, connected.Connection.ID, fenced.ConnectionID)
+	require.Equal(t, connected.Attempt.Revision+1, fenced.Revision)
+	require.True(t, fenced.FlagID.IsValid())
+	require.True(t, fenced.SuspensionID.IsValid())
 	require.NotEqual(t, fixture.session.ID.String(), fenced.FlagID.String())
 	require.NotEqual(t, connected.Participation.ID.String(), fenced.SuspensionID.String())
 	clips, err := ss.ExamAttemptScreenClip().ListAttemptScreenClips(ctx, store.ExamAttemptClips{
@@ -641,6 +668,7 @@ func TestSessionRevocationAttemptFence(t *testing.T, ss store.Store,
 	require.Equal(t, model.AttemptSuspensionCandidateReasonSecureContinuityLost, statuses.Items[0].Suspension.CandidateReason)
 	require.True(t, statuses.Items[0].Suspension.ReallowAvailable)
 	require.Equal(t, store.SittingCandidateSuspended, statuses.Items[0].Presence.State)
+	WaitUntilPassed(t, ctx, ss, fenced.At)
 	reallowAudit := saveExamAttemptReallowAudit(t, ctx, ss, fixture)
 	reallowed, err := ss.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{
 		ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID,
@@ -661,6 +689,15 @@ func TestSessionRevocationAttemptFence(t *testing.T, ss store.Store,
 
 func connectAttemptForSessionFence(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture) *store.ExamAttemptConnectResult {
 	t.Helper()
+	input := prepareAttemptConnection(t, ctx, ss, fixture)
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input,
+		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "session-fence-connect", "session-fence-connect"))
+	require.NoError(t, err)
+	return connected
+}
+
+func prepareAttemptConnection(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture) *store.ExamAttemptConnect {
+	t.Helper()
 	credentialHash := model.HashToken(model.NewCredentialToken())
 	input := &store.ExamAttemptConnect{
 		SittingID: fixture.sitting.ID, CandidateUserID: fixture.candidate.ID,
@@ -671,10 +708,67 @@ func connectAttemptForSessionFence(t *testing.T, ctx context.Context, ss store.S
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC(),
 	}
 	prepareExamAttemptConnect(t, ctx, ss, input)
-	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input,
-		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "session-fence-connect", "session-fence-connect"))
+	return input
+}
+
+// TestParticipationLeasesCutShortBySitting exercises both initial lease inserts
+// including a ready Attempt rejoining from a new Session.
+// The Sitting end is set right before each Connect so the window covers one call.
+func TestParticipationLeasesCutShortBySitting(t *testing.T, ss store.Store,
+	shortenSitting func(*testing.T, context.Context, *model.ExamSitting) (time.Time, func()),
+) {
+	t.Helper()
+	ctx := t.Context()
+	fixture := newExamAttemptFixture(t, ctx, ss)
+	first := prepareAttemptConnection(t, ctx, ss, fixture)
+	firstEnd, restoreSitting := shortenSitting(t, ctx, fixture.sitting)
+	connected, err := ss.ExamAttemptParticipation().Connect(ctx, first,
+		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "short-lease-connect", "short-lease-connect"))
 	require.NoError(t, err)
-	return connected
+	restoreSitting()
+	require.True(t, connected.FirstAdmission)
+	require.Equal(t, int64(1), connected.Participation.Generation)
+	requireShortParticipationLease(t, connected.Participation, firstEnd)
+
+	audit := saveExamAttemptReallowAudit(t, ctx, ss, fixture)
+	suspended, err := ss.ExamAttemptSupervision().SuspendAttempt(ctx, &store.ExamAttemptManualSuspension{
+		ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID,
+		SuspensionID: model.NewAttemptSuspensionID(), ActorUserID: fixture.manager.ID,
+		ExpectedRevision: connected.Attempt.Revision, PrivateReason: "check candidate setup",
+		AuditEventID: audit.ID, AuditAt: audit.CreatedAt,
+	}, examCommand(fixture.manager.ID, store.ExamAttemptSuspendOperation, "short-lease-suspend", "short-lease-suspend"))
+	require.NoError(t, err)
+	audit = saveExamAttemptReallowAudit(t, ctx, ss, fixture)
+	_, err = ss.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{
+		ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID,
+		SuspensionID: suspended.Suspension.ID, ActorUserID: fixture.manager.ID,
+		ExpectedRevision: suspended.Attempt.Revision, PrivateReason: "candidate setup checked",
+		AuditEventID: audit.ID, AuditAt: audit.CreatedAt,
+	}, examCommand(fixture.manager.ID, store.ExamAttemptReallowOperation, "short-lease-reallow", "short-lease-reallow"))
+	require.NoError(t, err)
+
+	firstSessionID := fixture.session.ID
+	fixture.session = saveRegisteredDesktopSession(t, ctx, ss, fixture.candidate.ID, fixture.institutionID)
+	require.NotEqual(t, firstSessionID, fixture.session.ID)
+	second := prepareAttemptConnection(t, ctx, ss, fixture)
+	secondEnd, restoreSitting := shortenSitting(t, ctx, fixture.sitting)
+	reconnected, err := ss.ExamAttemptParticipation().Connect(ctx, second,
+		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "short-lease-reconnect", "short-lease-reconnect"))
+	require.NoError(t, err)
+	restoreSitting()
+	require.False(t, reconnected.FirstAdmission)
+	require.Equal(t, connected.Attempt.ID, reconnected.Attempt.ID)
+	require.Equal(t, fixture.session.ID, reconnected.Connection.SessionID)
+	require.Equal(t, int64(2), reconnected.Participation.Generation)
+	requireShortParticipationLease(t, reconnected.Participation, secondEnd)
+}
+
+func requireShortParticipationLease(t *testing.T, participation *store.ExamAttemptParticipationView, end time.Time) {
+	t.Helper()
+	require.Zero(t, participation.RenewalSequence)
+	require.WithinDuration(t, end, participation.LeaseExpiresAt, 0)
+	require.Positive(t, participation.LeaseExpiresAt.Sub(participation.StartedAt))
+	require.Less(t, participation.LeaseExpiresAt.Sub(participation.StartedAt), model.AttemptParticipationInitialLease)
 }
 
 // TestBulkAccessPolicyAttemptFence proves a single replacement fences both candidates.

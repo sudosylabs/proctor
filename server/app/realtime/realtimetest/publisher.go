@@ -41,6 +41,7 @@ type Call struct {
 	UserID            model.UserID
 	SessionIDs        []model.SessionID
 	AccessTokenHashes []string
+	FencedAttempts    []model.SessionFencedAttempt
 	Operation         string
 	Err               error
 }
@@ -97,15 +98,15 @@ func (p *Publisher) Unbind(_ context.Context, key, id string) error {
 	return p.record(Call{Method: Unbind, BindingKey: key, BindingID: id})
 }
 
-// SessionsRevoked records the user, sessions and access token hashes.
+// SessionsRevoked records the user, sessions, token hashes and fenced attempts.
 func (p *Publisher) SessionsRevoked(
 	_ context.Context,
 	userID model.UserID,
 	sessionIDs []model.SessionID,
 	accessTokenHashes []string,
-	_ ...model.SessionFencedAttempt,
+	fenced ...model.SessionFencedAttempt,
 ) {
-	_ = p.record(Call{Method: SessionsRevoked, UserID: userID, SessionIDs: sessionIDs, AccessTokenHashes: accessTokenHashes})
+	_ = p.record(Call{Method: SessionsRevoked, UserID: userID, SessionIDs: sessionIDs, AccessTokenHashes: accessTokenHashes, FencedAttempts: fenced})
 }
 
 // AuthenticationCacheInvalidated records the user and access token hashes.

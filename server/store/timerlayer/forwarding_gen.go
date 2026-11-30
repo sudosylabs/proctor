@@ -4467,8 +4467,8 @@ func (s *timedSessionStore) EnforceExpiry(arg0 context.Context, arg1 *store.Sess
 	})
 }
 
-func (s *timedSessionStore) Withdraw(arg0 context.Context, arg1 *store.SessionWithdrawal) ([]string, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSession, methodWithdraw), func(callCtx context.Context) ([]string, error) {
+func (s *timedSessionStore) Withdraw(arg0 context.Context, arg1 *store.SessionWithdrawal) (*store.SessionWithdrawalResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSession, methodWithdraw), func(callCtx context.Context) (*store.SessionWithdrawalResult, error) {
 		return s.next.Withdraw(callCtx, arg1)
 	})
 }

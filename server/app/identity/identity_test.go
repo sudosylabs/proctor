@@ -95,18 +95,20 @@ type authenticationStoreFake struct {
 	saveErr             error
 	// completedAudits records the login attempts Session creation completed
 	// atomically; auditCompleteErr makes that completion, and so creation, fail.
-	completedAudits   map[string]map[string]any
-	auditCompleteErr  error
-	maximumPerUser    int
-	createdJob        *model.Job
-	createdSettings   *model.UserSettingsDocument
-	rotation          *store.SessionRotation
-	userGetErr        error
-	rotatedAccess     *model.SessionCredential
-	rotatedRefresh    *model.SessionCredential
-	rotatedAt         time.Time
-	rotatedIdleExpiry time.Time
-	rotationInput     *store.SessionRefreshRotation
+	completedAudits          map[string]map[string]any
+	auditCompleteErr         error
+	maximumPerUser           int
+	createdJob               *model.Job
+	createdSettings          *model.UserSettingsDocument
+	rotation                 *store.SessionRotation
+	afterRotation            func()
+	withdrawalFencedAttempts []model.SessionFencedAttempt
+	userGetErr               error
+	rotatedAccess            *model.SessionCredential
+	rotatedRefresh           *model.SessionCredential
+	rotatedAt                time.Time
+	rotatedIdleExpiry        time.Time
+	rotationInput            *store.SessionRefreshRotation
 }
 
 func (authenticationDesktopRegistrationLookupFake) Get(context.Context, model.DesktopRegistrationID) (*model.DesktopRegistration, error) {
@@ -429,11 +431,12 @@ func (s authenticationSessionStore) UpdateActivity(_ context.Context, input *sto
 	return nil
 }
 
-func (s authenticationSessionStore) Withdraw(_ context.Context, input *store.SessionWithdrawal) ([]string, error) {
-	sessionID := input.ID
-	revokedAt := input.RevokedAt
-	reason := input.Reason
-	return s.revoke(sessionID.String(), model.TimeUTC(revokedAt), reason)
+func (s authenticationSessionStore) Withdraw(_ context.Context, input *store.SessionWithdrawal) (*store.SessionWithdrawalResult, error) {
+	hashes, err := s.revoke(input.ID.String(), model.TimeUTC(input.RevokedAt), input.Reason)
+	if err != nil {
+		return nil, err
+	}
+	return &store.SessionWithdrawalResult{TokenHashes: hashes, FencedAttempts: s.root.withdrawalFencedAttempts}, nil
 }
 
 func (s authenticationSessionStore) revoke(sessionID string, at time.Time, reason model.SessionRevocationReason) ([]string, error) {
@@ -573,6 +576,9 @@ func (s authenticationSessionCredentialStore) RotateRefresh(_ context.Context, i
 	if !result.ReplayDetected {
 		result.AccessCredential = access
 		result.RefreshCredential = refresh
+	}
+	if s.root.afterRotation != nil {
+		s.root.afterRotation()
 	}
 	return &result, nil
 }

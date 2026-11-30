@@ -15,6 +15,7 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -135,29 +136,38 @@ func (s SQLPasswordCredentialStore) Rehash(
 		return store.NewErrInvalidInput("password_credential", "rehash", nil)
 	}
 
-	result, err := s.GetMaster().Exec(
-		ctx,
-		`
-		UPDATE password_credentials
-		   SET updated_at = GREATEST(updated_at, statement_timestamp()), password_hash = ?
-		 WHERE id = ? AND user_id = ? AND password_hash = ? AND revision = ? AND archived_at IS NULL`,
-		input.PasswordHash,
-		input.ID.String(),
-		input.UserID.String(),
-		input.ExpectedHash,
-		input.ExpectedRevision,
-	)
-	if err != nil {
-		return fmt.Errorf("rehash password credential: %w", err)
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("read password rehash outcome: %w", err)
-	}
-	if affected != 1 {
-		return store.ErrPasswordCredentialChanged
-	}
-	return nil
+	_, err := runSQLTransaction(ctx, s.GetMaster().Begin, "rehash password credential", func(
+		ctx context.Context,
+		tx *sqlxTxWrapper,
+	) (struct{}, error) {
+		const proof = `id = ? AND user_id = ? AND password_hash = ? AND revision = ? AND archived_at IS NULL`
+		args := []any{input.ID.String(), input.UserID.String(), input.ExpectedHash, input.ExpectedRevision}
+		var id string
+		if err := tx.Get(ctx, &id, `SELECT id FROM password_credentials WHERE `+proof+` FOR NO KEY UPDATE`, args...); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return struct{}{}, store.ErrPasswordCredentialChanged
+			}
+			return struct{}{}, fmt.Errorf("lock password credential for rehash: %w", err)
+		}
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return struct{}{}, err
+		}
+		result, err := tx.Exec(ctx, `UPDATE password_credentials SET updated_at = GREATEST(updated_at, ?), password_hash = ?
+			WHERE `+proof, append([]any{at, input.PasswordHash}, args...)...)
+		if err != nil {
+			return struct{}{}, fmt.Errorf("rehash password credential: %w", err)
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return struct{}{}, fmt.Errorf("read password rehash outcome: %w", err)
+		}
+		if affected != 1 {
+			return struct{}{}, store.ErrPasswordCredentialChanged
+		}
+		return struct{}{}, nil
+	})
+	return err
 }
 
 func newPasswordCredentialRow(credential *model.PasswordCredential) passwordCredentialRow {

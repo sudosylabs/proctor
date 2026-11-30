@@ -194,22 +194,25 @@ labels it, and the daily `Flake report` workflow lists what flaked.
 - **Wait on a signal.** A test waits for something the code emits, such as a
   channel, a notification, a hook, or PostgreSQL reporting a session blocked
   in `pg_blocking_pids`.
-- **Move time yourself.** Use `testing/synctest` for in-process timers. For
-  database time, use a SQL probe that backdates or refills the row, like
-  `storetest.DeliveryRateRefill`. A sleep, or a poll with a guessed deadline,
-  fails on the first slow runner.
-- **One clock.** A value the database will compare comes from the database
-  (`clock_timestamp()`), or is backdated by far more than any clock skew.
+- **Move time yourself.** Use `testing/synctest` for in-process timers.
+  Store tests advance database time with `storetest.AdvanceClock`. Use a
+  signal for lock ordering and asynchronous work.
+- **One clock.** Take every fixture instant PostgreSQL will compare from
+  `storetest.DatabaseNow`.
 - **Plans on real volume.** A plan assertion seeds thousands of rows and runs
   `ANALYZE` first, or drops the competing indexes inside a rolled-back
   transaction. On a toy table, the planner's choice is arbitrary.
 - **Own your fixtures.** A fixture copies what it is given; parallel tests
   share their inputs. A package that starts goroutines checks for leaks with
   `goleak.VerifyTestMain`.
-- **Assert the contract.** Check the ordering the use case promises, such as
-  "authorization before the read", rather than every internal call. For a
-  write, `accesstest.RequireContract` keeps the decisions, audit steps,
-  writes and effects exact, and lets the named lookups vary.
+- **A test earns its place by failing for a bug a user would see.** Show a
+  regression test failing on the old code once and say how in the PR.
+- **One decision, one owner, one test.** Test validation in the model,
+  persistence and locking in `storetest`, and the order the application
+  promises, such as authorization before a read, with
+  `accesstest.RequireContract` while leaving incidental calls flexible.
+- **Keep conventions in lint.** A mechanical rule belongs in lint. A
+  regression test exercises the behavior it protects.
 - **Stress new tests.** CI runs each test a change adds or edits 20 times
   under `-race`, and each database test 5 times. A changed `storetest`
   entry point stresses the store tests that call it. Run the same before

@@ -24,17 +24,13 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-type BrowserAuthenticationSQLProbe struct {
-	Backdate func(t *testing.T, id model.BrowserAuthenticationTransactionID, createdAt, expiresAt time.Time)
-}
-
-func TestBrowserAuthenticationStore(t *testing.T, ss store.Store, probe BrowserAuthenticationSQLProbe, concurrentPeers ...store.BrowserAuthenticationStore) {
+func TestBrowserAuthenticationStore(t *testing.T, ss store.Store, concurrentPeers ...store.BrowserAuthenticationStore) {
 	ctx := context.Background()
 	institution := saveInstitution(t, ctx, ss)
 	user := saveUser(t, ctx, ss)
-	now := model.NowUTC()
+	now := DatabaseNow(t, ss)
 	t.Run("RejectsInvalidDesktopCreations", func(t *testing.T) {
-		valid, _, _, _, _ := newDesktopAuthorizationTransaction(now, institution.ID)
+		valid, _, _, _, _ := newDesktopAuthorizationTransaction(institution.ID)
 		tests := []struct {
 			name   string
 			input  *store.DesktopAuthorizationCreation
@@ -90,14 +86,14 @@ func TestBrowserAuthenticationStore(t *testing.T, ss store.Store, probe BrowserA
 		} {
 			t.Run(test.name, func(t *testing.T) {
 				fixtureUser := saveUser(t, ctx, ss)
-				transaction, handle, proof, state, verifier := newDesktopAuthorizationTransaction(model.NowUTC(), institution.ID)
+				transaction, handle, proof, state, verifier := newDesktopAuthorizationTransaction(institution.ID)
 				created, err := ss.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
 				require.NoError(t, err)
 				binding := bindDesktopAuthorization(t, ctx, ss.BrowserAuthentication(), handle, proof, state)
 				input := &store.DesktopAuthorizationAuthentication{
 					BindingHash: model.HashToken(binding), UserID: fixtureUser.ID, AuthenticationMethod: "password",
 					PasswordProof: testPasswordProof(t, ctx, ss, fixtureUser.ID), AuthenticationStrength: test.strength,
-					AuthenticatedAt: model.NowUTC().Add(test.skew),
+					AuthenticatedAt: DatabaseNow(t, ss).Add(test.skew),
 					Capabilities:    store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}},
 				}
 				if test.strength == model.AuthenticationMultiFactor {
@@ -112,12 +108,12 @@ func TestBrowserAuthenticationStore(t *testing.T, ss store.Store, probe BrowserA
 				issued, err := ss.BrowserAuthentication().IssueCode(ctx, &store.DesktopAuthorizationCodeIssue{
 					BindingHash: model.HashToken(binding), StateHash: model.HashToken(state), CodeHash: model.HashToken(code),
 					ExpectedUserID: fixtureUser.ID, CodeLifetime: 45 * time.Second, Capabilities: input.Capabilities,
-					AuditEventID: issueAudit.ID, AuditAt: model.NowUTC(),
+					AuditEventID: issueAudit.ID, AuditAt: DatabaseNow(t, ss),
 				})
 				require.NoError(t, err)
 				require.False(t, issued.CodeExpiresAt.After(created.ExpiresAt), "code outlives its browser transaction")
 				exchangeAudit := saveDesktopAuthorizationAudit(t, ctx, ss, institution.ID, fixtureUser.ID, "clock-exchange")
-				result, err := ss.BrowserAuthentication().Exchange(ctx, desktopAuthorizationExchange(model.NowUTC(), code, state, verifier, exchangeAudit))
+				result, err := ss.BrowserAuthentication().Exchange(ctx, desktopAuthorizationExchange(DatabaseNow(t, ss), code, state, verifier, exchangeAudit))
 				require.NoError(t, err)
 				require.NotNil(t, result, "Desktop Session did not retain fresh Store-clock authentication")
 				require.NotNil(t, result.Session, "Desktop Session did not retain fresh Store-clock authentication")
@@ -132,83 +128,27 @@ func TestBrowserAuthenticationStore(t *testing.T, ss store.Store, probe BrowserA
 		}
 	})
 	shortLifetime := 90 * time.Second
-	short, _, _, _, _ := newDesktopAuthorizationTransaction(model.NowUTC(), institution.ID)
+	short, _, _, _, _ := newDesktopAuthorizationTransaction(institution.ID)
 	short.Lifetime = shortLifetime
-	shortBefore := model.NowUTC()
+	shortBefore := DatabaseNow(t, ss)
 	shortSaved, shortErr := ss.BrowserAuthentication().CreateDesktopAuthorization(ctx, short)
-	shortAfter := model.NowUTC()
+	shortAfter := DatabaseNow(t, ss)
 	require.NoError(t, shortErr)
-	require.False(t, shortSaved.ExpiresAt.Before(shortBefore.Add(shortLifetime-time.Second)), "Create(short lifetime) expiry = %s, call window = %s..%s", shortSaved.ExpiresAt, shortBefore, shortAfter)
-	require.False(t, shortSaved.ExpiresAt.After(shortAfter.Add(shortLifetime+time.Second)), "Create(short lifetime) expiry = %s, call window = %s..%s", shortSaved.ExpiresAt, shortBefore, shortAfter)
-	for _, skew := range []time.Duration{-2 * time.Hour, 2 * time.Hour} {
-		nodeNow := model.NowUTC().Add(skew)
-		skewed, _, _, _, _ := newDesktopAuthorizationTransaction(nodeNow, institution.ID)
-		before := model.NowUTC()
-		rebased, createErr := ss.BrowserAuthentication().CreateDesktopAuthorization(ctx, skewed)
-		after := model.NowUTC()
-		require.NoError(t, createErr)
-		require.False(t, rebased.ExpiresAt.Before(before.Add(model.BrowserAuthenticationTransactionLifetime-time.Second)), "Create(node skew %s) expiry = %s, call window = %s..%s", skew, rebased.ExpiresAt, before, after)
-		require.False(t, rebased.ExpiresAt.After(after.Add(model.BrowserAuthenticationTransactionLifetime+time.Second)), "Create(node skew %s) expiry = %s, call window = %s..%s", skew, rebased.ExpiresAt, before, after)
-	}
-	transaction, handle, proof, state, verifier := newDesktopAuthorizationTransaction(now, institution.ID)
+	require.False(t, shortSaved.ExpiresAt.Before(shortBefore.Add(shortLifetime)), "Create(short lifetime) expiry = %s, call window = %s..%s", shortSaved.ExpiresAt, shortBefore, shortAfter)
+	require.False(t, shortSaved.ExpiresAt.After(shortAfter.Add(shortLifetime)), "Create(short lifetime) expiry = %s, call window = %s..%s", shortSaved.ExpiresAt, shortBefore, shortAfter)
+	transaction, handle, proof, state, verifier := newDesktopAuthorizationTransaction(institution.ID)
 	saved, err := ss.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
 	require.NoError(t, err)
 	require.Equal(t, transaction.ID, saved.ID)
 	require.False(t, saved.ExpiresAt.IsZero())
 	binding := bindAndAuthenticateDesktopAuthorization(t, ctx, ss, handle, proof, state, user.ID)
 
-	expiredCreatedAt := now.Add(-10 * time.Minute)
-	expiredPending, expiredHandle, expiredProof, expiredState, _ := newDesktopAuthorizationTransaction(expiredCreatedAt, institution.ID)
-	expired, err := ss.BrowserAuthentication().CreateDesktopAuthorization(ctx, expiredPending)
-	require.NoError(t, err)
-	probe.Backdate(t, expired.ID, expiredCreatedAt, expiredCreatedAt.Add(expiredPending.Lifetime))
-	secondCreatedAt := now.Add(-9 * time.Minute)
-	secondExpired, _, _, _, _ := newDesktopAuthorizationTransaction(secondCreatedAt, institution.ID)
-	_, err = ss.BrowserAuthentication().CreateDesktopAuthorization(ctx, secondExpired)
-	require.NoError(t, err)
-	probe.Backdate(t, secondExpired.ID, secondCreatedAt, secondCreatedAt.Add(secondExpired.Lifetime))
-	maintained, err := ss.BrowserAuthentication().Maintain(ctx, 1)
-	require.NoError(t, err)
-	require.Equal(t, 1, maintained.Expired)
-	require.Equal(t, 0, maintained.Purged)
-	require.True(t, maintained.More)
-	maintained, err = ss.BrowserAuthentication().Maintain(ctx, 1)
-	require.NoError(t, err)
-	require.Equal(t, 1, maintained.Expired)
-	require.Equal(t, 0, maintained.Purged)
-	require.False(t, maintained.More)
-	reusedProofs, _, _, _, _ := newDesktopAuthorizationTransaction(model.NowUTC(), institution.ID)
-	reusedProofs.HandleHash = model.HashToken(expiredHandle)
-	reusedProofs.BrowserProofHash = model.HashToken(expiredProof)
-	reusedProofs.StateHash = model.HashToken(expiredState)
-	_, err = ss.BrowserAuthentication().CreateDesktopAuthorization(ctx, reusedProofs)
-	require.NoError(t, err)
-
-	purgeCreatedAt := now.Add(-25 * time.Hour)
-	purgeCandidate, _, _, _, _ := newDesktopAuthorizationTransaction(purgeCreatedAt, institution.ID)
-	purgedID := purgeCandidate.ID
-	_, err = ss.BrowserAuthentication().CreateDesktopAuthorization(ctx, purgeCandidate)
-	require.NoError(t, err)
-	probe.Backdate(t, purgeCandidate.ID, purgeCreatedAt, purgeCreatedAt.Add(purgeCandidate.Lifetime))
-	maintained, err = ss.BrowserAuthentication().Maintain(ctx, 1)
-	require.NoError(t, err)
-	require.Equal(t, 1, maintained.Expired)
-	require.Equal(t, 1, maintained.Purged)
-	reusedID, _, _, _, _ := newDesktopAuthorizationTransaction(model.NowUTC(), institution.ID)
-	reusedID.ID = purgedID
-	_, err = ss.BrowserAuthentication().CreateDesktopAuthorization(ctx, reusedID)
-	require.NoError(t, err)
-	for _, invalidLimit := range []int{0, 1001} {
-		_, err = ss.BrowserAuthentication().Maintain(ctx, invalidLimit)
-		require.Error(t, err, "Maintain(%d) accepted invalid limit", invalidLimit)
-	}
-
 	code := model.NewCredentialToken()
 	issueInput := &store.DesktopAuthorizationCodeIssue{
 		BindingHash: model.HashToken(binding), StateHash: model.HashToken(state),
 		CodeHash: model.HashToken(code), ExpectedUserID: user.ID, CodeLifetime: 45 * time.Second,
 		Capabilities: store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}},
-		AuditEventID: model.NewAuditEventID(), AuditAt: model.NowUTC(),
+		AuditEventID: model.NewAuditEventID(), AuditAt: DatabaseNow(t, ss),
 	}
 	_, rollbackErr := ss.BrowserAuthentication().IssueCode(ctx, issueInput)
 	require.Error(t, rollbackErr, "IssueCode() succeeded without its durable audit attempt")
@@ -220,18 +160,18 @@ func TestBrowserAuthenticationStore(t *testing.T, ss store.Store, probe BrowserA
 	_, switchErr := ss.BrowserAuthentication().IssueCode(ctx, &switchInput)
 	require.True(t, store.IsNotFound(switchErr), "IssueCode(account switch) error")
 	issueAudit := saveDesktopAuthorizationAudit(t, ctx, ss, institution.ID, user.ID, "issue")
-	issueInput.AuditEventID, issueInput.AuditAt = issueAudit.ID, model.NowUTC()
-	issueBefore := model.NowUTC()
+	issueInput.AuditEventID, issueInput.AuditAt = issueAudit.ID, DatabaseNow(t, ss)
+	issueBefore := DatabaseNow(t, ss)
 	issued, err := ss.BrowserAuthentication().IssueCode(ctx, issueInput)
-	issueAfter := model.NowUTC()
+	issueAfter := DatabaseNow(t, ss)
 	require.NoError(t, err)
 	require.NoError(t, model.ValidateDesktopAuthorizationCallback(issued.CallbackURL))
-	require.False(t, issued.CodeExpiresAt.Before(issueBefore.Add(45*time.Second-time.Second)))
-	require.False(t, issued.CodeExpiresAt.After(issueAfter.Add(45*time.Second+time.Second)))
+	require.False(t, issued.CodeExpiresAt.Before(issueBefore.Add(45*time.Second)))
+	require.False(t, issued.CodeExpiresAt.After(issueAfter.Add(45*time.Second)))
 	_, err = ss.BrowserAuthentication().IssueCode(ctx, &store.DesktopAuthorizationCodeIssue{
 		BindingHash: model.HashToken(binding), StateHash: model.HashToken(state),
 		CodeHash: model.HashToken(model.NewCredentialToken()), ExpectedUserID: user.ID, CodeLifetime: 30 * time.Second,
-		Capabilities: store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}}, AuditEventID: issueAudit.ID, AuditAt: model.NowUTC(),
+		Capabilities: store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}}, AuditEventID: issueAudit.ID, AuditAt: DatabaseNow(t, ss),
 	})
 	require.True(t, store.IsNotFound(err), "IssueCode(replay) error")
 
@@ -287,7 +227,7 @@ func TestBrowserAuthenticationStore(t *testing.T, ss store.Store, probe BrowserA
 	results := make(chan *store.DesktopAuthorizationExchangeResult, 2)
 	errs := make(chan error, 2)
 	var wait sync.WaitGroup
-	exchangeBefore := model.NowUTC()
+	exchangeBefore := DatabaseNow(t, ss)
 	for _, peer := range peers {
 		wait.Add(1)
 		go func(candidate store.BrowserAuthenticationStore) {
@@ -298,7 +238,7 @@ func TestBrowserAuthenticationStore(t *testing.T, ss store.Store, probe BrowserA
 		}(peer)
 	}
 	wait.Wait()
-	exchangeAfter := model.NowUTC()
+	exchangeAfter := DatabaseNow(t, ss)
 	close(results)
 	close(errs)
 	successes, rejected := 0, 0
@@ -331,7 +271,7 @@ func TestBrowserAuthenticationStore(t *testing.T, ss store.Store, probe BrowserA
 	require.Len(t, sessions, 1, "sessions after exchange")
 
 	disabledUser := saveUser(t, ctx, ss)
-	disabledTransaction, disabledHandle, disabledProof, disabledState, disabledVerifier := newDesktopAuthorizationTransaction(model.NowUTC(), institution.ID)
+	disabledTransaction, disabledHandle, disabledProof, disabledState, disabledVerifier := newDesktopAuthorizationTransaction(institution.ID)
 	_, err = ss.BrowserAuthentication().CreateDesktopAuthorization(ctx, disabledTransaction)
 	require.NoError(t, err)
 	disabledBinding := bindAndAuthenticateDesktopAuthorization(t, ctx, ss, disabledHandle, disabledProof, disabledState, disabledUser.ID)
@@ -341,20 +281,20 @@ func TestBrowserAuthenticationStore(t *testing.T, ss store.Store, probe BrowserA
 		BindingHash: model.HashToken(disabledBinding), StateHash: model.HashToken(disabledState),
 		CodeHash: model.HashToken(disabledCode), ExpectedUserID: disabledUser.ID, CodeLifetime: 45 * time.Second,
 		Capabilities: store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}},
-		AuditEventID: disabledIssueAudit.ID, AuditAt: model.NowUTC(),
+		AuditEventID: disabledIssueAudit.ID, AuditAt: DatabaseNow(t, ss),
 	})
 	require.NoError(t, err)
 	disableAudit := saveUserProfileAuditAttempt(t, ctx, ss, disabledUser.ID.String())
 	disabled, err := ss.User().SetDisabled(ctx, userDisabledStateChangeWithNotice(t, &store.UserDisabledStateChange{
 		ID: disabledUser.ID, ExpectedRevision: disabledUser.Revision, Disabled: true,
-		ChangedAt: model.NowUTC(), RevocationReason: model.SessionRevocationAccountDisabled, AuditEventID: disableAudit.ID,
-		AuditAt: model.NowUTC(), Capabilities: store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}},
+		ChangedAt: DatabaseNow(t, ss), RevocationReason: model.SessionRevocationAccountDisabled, AuditEventID: disableAudit.ID,
+		AuditAt: DatabaseNow(t, ss), Capabilities: store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}},
 	}))
 	require.NoError(t, err)
 	require.NotNil(t, disabled)
 	require.NotNil(t, disabled.User)
 	require.True(t, disabled.User.DisabledAt.Valid)
-	rejectedIssue, rejectedHandle, rejectedProof, rejectedState, _ := newDesktopAuthorizationTransaction(model.NowUTC(), institution.ID)
+	rejectedIssue, rejectedHandle, rejectedProof, rejectedState, _ := newDesktopAuthorizationTransaction(institution.ID)
 	_, err = ss.BrowserAuthentication().CreateDesktopAuthorization(ctx, rejectedIssue)
 	require.NoError(t, err)
 	rejectedBinding := bindDesktopAuthorization(t, ctx, ss.BrowserAuthentication(), rejectedHandle, rejectedProof, rejectedState)
@@ -362,12 +302,12 @@ func TestBrowserAuthenticationStore(t *testing.T, ss store.Store, probe BrowserA
 		BindingHash: model.HashToken(rejectedBinding), UserID: disabledUser.ID,
 		PasswordProof:        testPasswordProof(t, ctx, ss, disabledUser.ID),
 		AuthenticationMethod: "password", AuthenticationStrength: model.AuthenticationSingleFactor,
-		AuthenticatedAt: model.NowUTC(),
+		AuthenticatedAt: DatabaseNow(t, ss),
 		Capabilities:    store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}},
 	})
 	require.True(t, store.IsNotFound(err), "AuthenticateDesktopAuthorization(disabled user) error")
 	disabledExchangeAudit := saveDesktopAuthorizationAudit(t, ctx, ss, institution.ID, disabledUser.ID, "exchange-disabled-user")
-	_, err = ss.BrowserAuthentication().Exchange(ctx, desktopAuthorizationExchange(model.NowUTC(), disabledCode, disabledState, disabledVerifier, disabledExchangeAudit))
+	_, err = ss.BrowserAuthentication().Exchange(ctx, desktopAuthorizationExchange(DatabaseNow(t, ss), disabledCode, disabledState, disabledVerifier, disabledExchangeAudit))
 	require.True(t, store.IsNotFound(err), "Exchange(disabled user) error")
 	disabledSessions, listErr := ss.Session().ListByUser(ctx, everySession(disabledUser.ID))
 	require.NoError(t, listErr)
@@ -376,7 +316,7 @@ func TestBrowserAuthenticationStore(t *testing.T, ss store.Store, probe BrowserA
 	require.NoError(t, getErr)
 	require.Equal(t, model.AuditStatusAttempt, disabledExchangeAuditAfter.Status)
 
-	canceled, cancelHandle, cancelProof, cancelState, _ := newDesktopAuthorizationTransaction(model.NowUTC(), institution.ID)
+	canceled, cancelHandle, cancelProof, cancelState, _ := newDesktopAuthorizationTransaction(institution.ID)
 	_, err = ss.BrowserAuthentication().CreateDesktopAuthorization(ctx, canceled)
 	require.NoError(t, err)
 	cancelBinding := bindDesktopAuthorization(t, ctx, ss.BrowserAuthentication(), cancelHandle, cancelProof, cancelState)
@@ -387,7 +327,7 @@ func TestBrowserAuthenticationStore(t *testing.T, ss store.Store, probe BrowserA
 
 	t.Run("ActiveAttemptFencesAuthenticationAndExchange", func(t *testing.T) {
 		fixture := newExamAttemptFixture(t, ctx, ss)
-		issuedTransaction, issuedHandle, issuedProof, issuedState, issuedVerifier := newDesktopAuthorizationTransaction(model.NowUTC(), institution.ID)
+		issuedTransaction, issuedHandle, issuedProof, issuedState, issuedVerifier := newDesktopAuthorizationTransaction(institution.ID)
 		_, createErr := ss.BrowserAuthentication().CreateDesktopAuthorization(ctx, issuedTransaction)
 		require.NoError(t, createErr)
 		issuedBinding := bindAndAuthenticateDesktopAuthorization(t, ctx, ss,
@@ -398,11 +338,11 @@ func TestBrowserAuthenticationStore(t *testing.T, ss store.Store, probe BrowserA
 			BindingHash: model.HashToken(issuedBinding), StateHash: model.HashToken(issuedState),
 			CodeHash: model.HashToken(issuedCode), ExpectedUserID: fixture.candidate.ID, CodeLifetime: 45 * time.Second,
 			Capabilities: store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}},
-			AuditEventID: issueAudit.ID, AuditAt: model.NowUTC(),
+			AuditEventID: issueAudit.ID, AuditAt: DatabaseNow(t, ss),
 		})
 		require.NoError(t, issueErr)
 
-		pending, pendingHandle, pendingProof, pendingState, _ := newDesktopAuthorizationTransaction(model.NowUTC(), institution.ID)
+		pending, pendingHandle, pendingProof, pendingState, _ := newDesktopAuthorizationTransaction(institution.ID)
 		_, createErr = ss.BrowserAuthentication().CreateDesktopAuthorization(ctx, pending)
 		require.NoError(t, createErr)
 		pendingBinding := bindDesktopAuthorization(t, ctx, ss.BrowserAuthentication(), pendingHandle, pendingProof, pendingState)
@@ -414,7 +354,7 @@ func TestBrowserAuthenticationStore(t *testing.T, ss store.Store, probe BrowserA
 			AttemptID: model.NewExamAttemptID(), WorkspaceID: model.NewExamAttemptWorkspaceID(),
 			ParticipationID: model.NewAttemptParticipationID(), ConnectionID: model.NewAttemptConnectionID(),
 			ContinuityCredentialHash: continuity,
-			AuditEventID:             saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC(),
+			AuditEventID:             saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss),
 		}
 		prepareExamAttemptConnect(t, ctx, ss, connect)
 		_, connectErr := ss.ExamAttemptParticipation().Connect(ctx, connect,
@@ -426,7 +366,7 @@ func TestBrowserAuthenticationStore(t *testing.T, ss store.Store, probe BrowserA
 				BindingHash: model.HashToken(pendingBinding), UserID: fixture.candidate.ID,
 				PasswordProof:        testPasswordProof(t, ctx, ss, fixture.candidate.ID),
 				AuthenticationMethod: "password", AuthenticationStrength: model.AuthenticationSingleFactor,
-				AuthenticatedAt: model.NowUTC(),
+				AuthenticatedAt: DatabaseNow(t, ss),
 				Capabilities:    store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}},
 			})
 		require.NoError(t, authenticationErr)
@@ -437,7 +377,7 @@ func TestBrowserAuthenticationStore(t *testing.T, ss store.Store, probe BrowserA
 
 		exchangeAudit := saveDesktopAuthorizationAudit(t, ctx, ss, institution.ID, fixture.candidate.ID, "exchange-during-attempt")
 		denied, exchangeErr := ss.BrowserAuthentication().Exchange(ctx,
-			desktopAuthorizationExchange(model.NowUTC(), issuedCode, issuedState, issuedVerifier, exchangeAudit))
+			desktopAuthorizationExchange(DatabaseNow(t, ss), issuedCode, issuedState, issuedVerifier, exchangeAudit))
 		require.NoError(t, exchangeErr)
 		require.NotNil(t, denied)
 		require.True(t, denied.Denied)
@@ -447,6 +387,53 @@ func TestBrowserAuthenticationStore(t *testing.T, ss store.Store, probe BrowserA
 		require.Equal(t, model.AuditStatusFail, completedAudit.Status)
 		require.Equal(t, "authentication.desktop_authorization.account_session_locked", completedAudit.ErrorCode)
 	})
+}
+
+// TestBrowserAuthenticationMaintenance checks expiry and retention in an
+// isolated fixture so moving the clock does not affect the exchange tests.
+func TestBrowserAuthenticationMaintenance(t *testing.T, ss store.Store) {
+	ctx := t.Context()
+	institution := saveInstitution(t, ctx, ss)
+	browser := ss.BrowserAuthentication()
+	first, handle, proof, state, _ := newDesktopAuthorizationTransaction(institution.ID)
+	first.Lifetime = time.Minute
+	_, err := browser.CreateDesktopAuthorization(ctx, first)
+	require.NoError(t, err)
+	second, _, _, _, _ := newDesktopAuthorizationTransaction(institution.ID)
+	second.Lifetime = time.Minute
+	_, err = browser.CreateDesktopAuthorization(ctx, second)
+	require.NoError(t, err)
+
+	AdvanceClock(t, ss, 2*time.Minute)
+	for _, more := range []bool{true, false} {
+		pass, maintainErr := browser.Maintain(ctx, 1)
+		require.NoError(t, maintainErr)
+		require.Equal(t, 1, pass.Expired)
+		require.Equal(t, 0, pass.Purged)
+		require.Equal(t, more, pass.More)
+	}
+
+	reused, _, _, _, _ := newDesktopAuthorizationTransaction(institution.ID)
+	reused.HandleHash = model.HashToken(handle)
+	reused.BrowserProofHash = model.HashToken(proof)
+	reused.StateHash = model.HashToken(state)
+	_, err = browser.CreateDesktopAuthorization(ctx, reused)
+	require.NoError(t, err)
+	AdvanceClock(t, ss, 25*time.Hour)
+	pass, err := browser.Maintain(ctx, 10)
+	require.NoError(t, err)
+	require.Equal(t, 1, pass.Expired)
+	require.Equal(t, 3, pass.Purged)
+	require.False(t, pass.More)
+
+	reusedID, _, _, _, _ := newDesktopAuthorizationTransaction(institution.ID)
+	reusedID.ID = reused.ID
+	_, err = browser.CreateDesktopAuthorization(ctx, reusedID)
+	require.NoError(t, err)
+	for _, limit := range []int{0, 1001} {
+		_, err := browser.Maintain(ctx, limit)
+		require.Error(t, err, "Maintain(%d) accepted invalid limit", limit)
+	}
 }
 
 func isInvalidInput(err error) bool {
@@ -476,7 +463,7 @@ func bindAndAuthenticateDesktopAuthorization(t *testing.T, ctx context.Context, 
 	result, err := persistence.AuthenticateDesktopAuthorization(ctx, &store.DesktopAuthorizationAuthentication{
 		BindingHash: model.HashToken(binding), UserID: userID, AuthenticationMethod: "password",
 		PasswordProof:          testPasswordProof(t, ctx, ss, userID),
-		AuthenticationStrength: model.AuthenticationSingleFactor, AuthenticatedAt: model.NowUTC(),
+		AuthenticationStrength: model.AuthenticationSingleFactor, AuthenticatedAt: DatabaseNow(t, ss),
 		Capabilities: store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}},
 	})
 	require.NoError(t, err)
@@ -485,7 +472,7 @@ func bindAndAuthenticateDesktopAuthorization(t *testing.T, ctx context.Context, 
 	return binding
 }
 
-func newDesktopAuthorizationTransaction(_ time.Time, institutionID model.InstitutionID) (*store.DesktopAuthorizationCreation, string, string, string, string) {
+func newDesktopAuthorizationTransaction(institutionID model.InstitutionID) (*store.DesktopAuthorizationCreation, string, string, string, string) {
 	handle, proof, state := model.NewCredentialToken(), model.NewCredentialToken(), model.NewCredentialToken()
 	verifier := "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
 	publicJWK, thumbprint := storetestDesktopAuthorizationKey()
@@ -510,7 +497,7 @@ func desktopAuthorizationExchange(at time.Time, code, state, verifier string, au
 		AccessTokenHash:                    model.HashToken(model.NewCredentialToken()), RefreshTokenHash: model.HashToken(model.NewCredentialToken()),
 		AccessLifetime: 5 * time.Minute, RefreshLifetime: time.Hour, IdleLifetime: 30 * time.Minute, AbsoluteLifetime: time.Hour,
 		MaximumActive: 10,
-		Capabilities:  store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}}, AuditEventID: audit.ID, AuditAt: model.NowUTC()}
+		Capabilities:  store.AccessDeploymentCapabilities{Providers: map[string]store.AccessProviderCapability{}}, AuditEventID: audit.ID, AuditAt: at}
 }
 
 func storetestDesktopAuthorizationKey() (model.DesktopPublicJWK, string) {

@@ -15,15 +15,15 @@ import (
 
 func TestBrowserSubmissionSettlementStatePrecedenceAndCounts(t *testing.T) {
 	cases := []BrowserSubmissionSettlement{
-		{State: "not_applicable", InventoryRevision: 1},
-		{State: "settled", InventoryRevision: 2, SourceCount: 2},
-		{State: "pending", InventoryRevision: 3, SourceCount: 2, PendingSourceCount: 1},
-		{State: "pending", InventoryRevision: 4, SourceCount: 2, PendingSourceCount: 1, IncompleteSourceCount: 2},
-		{State: "incomplete", InventoryRevision: 5, SourceCount: 2, IncompleteSourceCount: 1},
+		{State: BrowserSubmissionNotApplicable, InventoryRevision: 1},
+		{State: BrowserSubmissionSettled, InventoryRevision: 2, SourceCount: 2},
+		{State: BrowserSubmissionPending, InventoryRevision: 3, SourceCount: 2, PendingSourceCount: 1},
+		{State: BrowserSubmissionPending, InventoryRevision: 4, SourceCount: 2, PendingSourceCount: 1, IncompleteSourceCount: 2},
+		{State: BrowserSubmissionIncomplete, InventoryRevision: 5, SourceCount: 2, IncompleteSourceCount: 1},
 	}
 	for _, v := range cases {
 		require.NoError(t, v.Validate(), "valid settlement %#v", v)
-		for _, state := range []string{"not_applicable", "settled", "pending", "incomplete", "complete", "gapped"} {
+		for _, state := range []string{BrowserSubmissionNotApplicable, BrowserSubmissionSettled, BrowserSubmissionPending, BrowserSubmissionIncomplete, "complete", "gapped"} {
 			if state == v.State {
 				continue
 			}
@@ -32,7 +32,13 @@ func TestBrowserSubmissionSettlementStatePrecedenceAndCounts(t *testing.T) {
 			require.Error(t, bad.Validate())
 		}
 	}
-	for _, v := range []BrowserSubmissionSettlement{{State: "not_applicable"}, {State: "not_applicable", InventoryRevision: 1, SourceCount: -1}, {State: "pending", InventoryRevision: 1, PendingSourceCount: 1}, {State: "incomplete", InventoryRevision: 1, SourceCount: 1, IncompleteSourceCount: 2}, {State: "settled", InventoryRevision: 9007199254740992, SourceCount: 1}} {
+	for _, v := range []BrowserSubmissionSettlement{
+		{State: BrowserSubmissionNotApplicable},
+		{State: BrowserSubmissionNotApplicable, InventoryRevision: 1, SourceCount: -1},
+		{State: BrowserSubmissionPending, InventoryRevision: 1, PendingSourceCount: 1},
+		{State: BrowserSubmissionIncomplete, InventoryRevision: 1, IncompleteSourceCount: 2},
+		{State: BrowserSubmissionSettled, InventoryRevision: 9007199254740992, SourceCount: 1},
+	} {
 		require.Error(t, v.Validate())
 	}
 }

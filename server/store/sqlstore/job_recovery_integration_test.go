@@ -150,10 +150,10 @@ func TestJobClaimReadsOnlyItsOwnType(t *testing.T) {
 	for _, jobType := range model.JobTypes() {
 		types = append(types, string(jobType))
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO jobs (id, type, status, created_at, updated_at, available_at, command, dedupe_key, maximum_attempts)
+	_, err = tx.Exec(ctx, `INSERT INTO jobs (id, type, status, created_at, updated_at, available_at, command, dedupe_key, maximum_attempts, dedupe_policy)
 		SELECT translate(lpad(n::text, 26, '0'), '0123456789', 'ybndrfg8ej'), (?::text[])[1 + n % cardinality(?::text[])], 'queued',
-			now() - interval '1 hour', now() - interval '1 hour', now() - interval '1 hour', '{}', 'plan-' || n, 3
-		FROM generate_series(1, 20000) AS n`, pq.Array(types), pq.Array(types))
+			now() - interval '1 hour', now() - interval '1 hour', now() - interval '1 hour', '{}', 'plan-' || n, 3, ?
+		FROM generate_series(1, 20000) AS n`, pq.Array(types), pq.Array(types), model.JobDedupeActive)
 	require.NoError(t, err)
 	_, err = tx.Exec(ctx, `ANALYZE jobs`)
 	require.NoError(t, err)

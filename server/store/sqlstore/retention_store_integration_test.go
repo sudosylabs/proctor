@@ -26,6 +26,35 @@ func TestRetentionStore(t *testing.T) {
 	persistence := openTestStore(t)
 	resetTestStore(t, persistence)
 	storetest.TestRetentionStore(t, persistence, retentionSQLProbe(persistence))
+	t.Run("TerminalMailLeavesNotice", func(t *testing.T) {
+		ctx := t.Context()
+		var notice struct {
+			RetirementID string               `db:"retirement_id"`
+			UserID       model.UserID         `db:"recipient_user_id"`
+			DeliveryID   model.MailDeliveryID `db:"mail_delivery_id"`
+			ErrorCode    string               `db:"delivery_error_code"`
+		}
+		require.NoError(t, persistence.GetMaster().Get(ctx, &notice, `SELECT retirement_id, recipient_user_id,
+			mail_delivery_id, delivery_error_code FROM retention_notices
+			WHERE mail_delivery_id IS NOT NULL AND delivery_state = ?
+			ORDER BY retirement_id, recipient_user_id LIMIT 1`, model.RetentionNoticeDeliverySuppressed))
+		_, err := persistence.GetMaster().Exec(ctx, `UPDATE mail_deliveries
+			SET created_at = statement_timestamp() - interval '101 days', message_date = statement_timestamp() - interval '101 days',
+				deadline = statement_timestamp() - interval '100 days', updated_at = statement_timestamp() - interval '100 days'
+			WHERE id = ?`, notice.DeliveryID.String())
+		require.NoError(t, err)
+		cleaned, err := persistence.Mail().CleanupTerminal(ctx, 1)
+		require.NoError(t, err)
+		require.Equal(t, 1, cleaned.Affected)
+		_, err = persistence.Mail().GetDelivery(ctx, notice.DeliveryID)
+		require.True(t, store.IsNotFound(err), "terminal mail is still present")
+		var detached bool
+		require.NoError(t, persistence.GetMaster().Get(ctx, &detached, `SELECT mail_delivery_id IS NULL
+			AND delivery_state = ? AND delivery_error_code = ? FROM retention_notices
+			WHERE retirement_id = ? AND recipient_user_id = ?`,
+			model.RetentionNoticeDeliverySuppressed, notice.ErrorCode, notice.RetirementID, notice.UserID.String()))
+		require.True(t, detached, "notice lost terminal delivery state or retained the deleted delivery")
+	})
 }
 
 func retentionSQLProbe(s *SQLStore) storetest.RetentionSQLProbe {

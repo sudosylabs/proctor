@@ -18,6 +18,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/storetest"
 )
 
 // desktopReauthenticationFixture is one live Desktop Session and its exact
@@ -76,7 +77,7 @@ func issueDesktopReauthenticationForSQLTest(t *testing.T, ctx context.Context, p
 	binding, state, verifier := startDesktopReauthenticationForSQLTest(t, ctx, persistence, fixture)
 	result, err := persistence.BrowserAuthentication().AuthenticateDesktopReauthentication(ctx, &store.DesktopReauthenticationAuthentication{
 		BindingHash: model.HashToken(binding), UserID: fixture.user.ID, AuthenticationMethod: "password",
-		PasswordProof: passwordProofForSQLTest(t, ctx, persistence, fixture.user.ID), AuthenticatedAt: model.NowUTC(),
+		PasswordProof: passwordProofForSQLTest(t, ctx, persistence, fixture.user.ID), AuthenticatedAt: storetest.DatabaseNow(t, persistence),
 	})
 	require.NoError(t, err, "AuthenticateDesktopReauthentication()")
 	require.False(t, result.Denied, "AuthenticateDesktopReauthentication()")
@@ -173,7 +174,7 @@ func TestDesktopReauthenticationIsRefusedAfterTheSessionIsRevoked(t *testing.T) 
 	fixture := newDesktopReauthenticationFixture(t, ctx, persistence, "desktop-reauth-revoked")
 	code, state, verifier := issueDesktopReauthenticationForSQLTest(t, ctx, persistence, fixture)
 	_, err := persistence.Session().Withdraw(ctx, &store.SessionWithdrawal{ID: fixture.session.ID, UserID: fixture.user.ID,
-		RevokedAt: model.NowUTC(), Reason: model.SessionRevocationDesktopAuthorizationFailed})
+		RevokedAt: storetest.DatabaseNow(t, persistence), Reason: model.SessionRevocationDesktopAuthorizationFailed})
 	require.NoError(t, err)
 	_, err = persistence.BrowserAuthentication().CompleteDesktopReauthentication(ctx,
 		desktopReauthenticationCompletionForSQLTest(t, ctx, persistence, fixture, code, state, verifier))
@@ -182,6 +183,17 @@ func TestDesktopReauthenticationIsRefusedAfterTheSessionIsRevoked(t *testing.T) 
 	require.NoError(t, persistence.GetMaster().Get(ctx, &reauthenticated,
 		`SELECT reauthenticated_at IS NOT NULL FROM sessions WHERE id=?`, fixture.session.ID.String()))
 	require.False(t, reauthenticated, "a revoked Session recorded fresh proof")
+
+	var transactions int
+	const countTransactions = `SELECT count(*) FROM browser_authentication_transactions WHERE session_id = ?`
+	require.NoError(t, persistence.GetMaster().Get(ctx, &transactions, countTransactions, fixture.session.ID.String()))
+	require.Equal(t, 1, transactions, "purge fixture must have a bound transaction")
+	storetest.AdvanceClock(t, persistence, 2*time.Hour)
+	purged, err := persistence.Session().PurgeRetired(ctx, &store.SessionPurge{Grace: time.Hour, Limit: 10})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, purged.Sessions)
+	require.NoError(t, persistence.GetMaster().Get(ctx, &transactions, countTransactions, fixture.session.ID.String()))
+	require.Zero(t, transactions, "retired Session kept its browser reauthentication transaction")
 }
 
 func TestDesktopReauthenticationDeniesProofOfAnotherAccount(t *testing.T) {
@@ -194,7 +206,7 @@ func TestDesktopReauthenticationDeniesProofOfAnotherAccount(t *testing.T) {
 	binding, state, _ := startDesktopReauthenticationForSQLTest(t, ctx, persistence, fixture)
 	result, err := persistence.BrowserAuthentication().AuthenticateDesktopReauthentication(ctx, &store.DesktopReauthenticationAuthentication{
 		BindingHash: model.HashToken(binding), UserID: other.ID, AuthenticationMethod: "password",
-		PasswordProof: passwordProofForSQLTest(t, ctx, persistence, other.ID), AuthenticatedAt: model.NowUTC(),
+		PasswordProof: passwordProofForSQLTest(t, ctx, persistence, other.ID), AuthenticatedAt: storetest.DatabaseNow(t, persistence),
 	})
 	require.NoError(t, err, "AuthenticateDesktopReauthentication(other account)")
 	require.True(t, result.Denied, "proof of another account was accepted")
@@ -208,11 +220,7 @@ func TestDesktopReauthenticationDeniesProofOfAnotherAccount(t *testing.T) {
 
 func TestDesktopReauthenticationSecondFactorStore(t *testing.T) {
 	t.Parallel()
-	for _, changed := range []bool{false, true} {
-		name := "complete"
-		if changed {
-			name = "password changed"
-		}
+	for _, name := range []string{"complete", "password changed", "expired"} {
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()
 			persistence := openTestStore(t)
@@ -228,7 +236,7 @@ func TestDesktopReauthenticationSecondFactorStore(t *testing.T) {
 				State: &model.ExternalSecondFactorState{
 					Purpose: model.ExternalAuthenticationPurposeDesktopReauthentication, UserID: fixture.user.ID,
 					AuthenticationMethod: "password", BrowserAuthenticationTransactionID: current.ID,
-					BindingHash: bindingHash, PrimaryAuthenticatedAt: model.NowUTC(),
+					BindingHash: bindingHash, PrimaryAuthenticatedAt: storetest.DatabaseNow(t, persistence),
 					ReturnTo: "/reauthenticate/desktop", ClientType: model.SessionClientDesktop,
 					PasswordCredentialID: password.ID, PasswordCredentialRevision: password.Revision,
 				},
@@ -238,6 +246,17 @@ func TestDesktopReauthenticationSecondFactorStore(t *testing.T) {
 			paused, err := persistence.BrowserAuthentication().GetDesktopReauthenticationContext(ctx, bindingHash)
 			require.NoError(t, err)
 			require.Equal(t, model.BrowserAuthenticationStateSecondFactorRequired, paused.State)
+			if name == "expired" {
+				require.True(t, pause.AuditEventID.IsZero())
+				storetest.AdvanceClock(t, persistence, 2*time.Minute)
+				expired, expireErr := persistence.ExternalLoginState().ExpireExternalSecondFactorState(ctx, bindingHash)
+				require.NoError(t, expireErr)
+				require.True(t, expired, "expiry is observable without a primary audit")
+				resumed, contextErr := persistence.BrowserAuthentication().GetDesktopReauthenticationContext(ctx, bindingHash)
+				require.NoError(t, contextErr)
+				require.Equal(t, model.BrowserAuthenticationStateBound, resumed.State)
+				return
+			}
 
 			credentialID := model.NewMFACredentialID()
 			_, err = persistence.GetMaster().Exec(ctx, `INSERT INTO mfa_credentials
@@ -252,16 +271,16 @@ func TestDesktopReauthenticationSecondFactorStore(t *testing.T) {
 				Status: model.AuditStatusAttempt, NodeID: "desktop-second-factor",
 			})
 			require.NoError(t, err)
-			if changed {
+			if name == "password changed" {
 				_, err = persistence.GetMaster().Exec(ctx, `UPDATE password_credentials SET revision = revision + 1 WHERE id = ?`, password.ID.String())
 				require.NoError(t, err)
 			}
-			now := model.NowUTC()
+			now := storetest.DatabaseNow(t, persistence)
 			consumed, err := persistence.ExternalLoginState().ConsumeExternalSecondFactorState(ctx, &store.ExternalSecondFactorStateConsumption{
 				ID: pause.ID, Purpose: pause.Purpose, BindingHash: pause.BindingHash,
 				CredentialID: credentialID, TimeStep: now.Unix() / 30, VerifiedAt: now, AuditEventID: audit.ID,
 			})
-			if changed {
+			if name == "password changed" {
 				var conflict *store.ErrConflict
 				require.ErrorAs(t, err, &conflict)
 				require.Equal(t, "password_changed", conflict.Constraint)

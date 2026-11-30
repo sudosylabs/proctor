@@ -3,17 +3,19 @@ version: "2"
 run:
   timeout: 10m
   modules-download-mode: readonly
-  relative-path-mode: gomod
+  relative-path-mode: gitroot
 
 linters:
   default: none
   enable:
     - bodyclose
+    - depguard
     - errcheck
     - errorlint
     - fatcontext
     - funlen
     - gocheckcompilerdirectives
+    - goheader
     - gosec
     - govet
     - importas
@@ -29,6 +31,236 @@ linters:
     - unconvert
     - unused
   settings:
+    goheader:
+      values:
+        regexp:
+          copyright: 'Copyright \(c\) [0-9]{4}(?:-[0-9]{4}|-present)? [^\n]+\. All rights reserved\.'
+          agpl-attribution: '^(?:Copyright \(c\) 2015-present Mattermost, Inc\. All Rights Reserved\.\nModifications )?{{ copyright }}'
+          header-end: '^---------------------------------------------------------------------------------------------(?:\n\n[\s\S]*)?$'
+      template: |-
+        ---------------------------------------------------------------------------------------------
+        {{ agpl-attribution }}
+        Licensed under the GNU Affero General Public License, version 3 only.
+        See LICENSE in the server module root for license information.
+        SPDX-License-Identifier: AGPL-3.0-only
+        {{ header-end }}
+    depguard:
+      rules:
+        model-leaf:
+          list-mode: lax
+          files:
+            - "**/server/model/**"
+            - "!$test"
+          allow:
+            - "github.com/sudosylabs/proctor/server/model$"
+            - "github.com/sudosylabs/proctor/server/model/"
+            - "github.com/sudosylabs/proctor/server/internal/canonicaljson$"
+          deny:
+            - pkg: "github.com/sudosylabs/proctor/server$"
+              desc: The domain model is a leaf.
+            - pkg: "github.com/sudosylabs/proctor/server/"
+              desc: The domain model is a leaf.
+        application:
+          list-mode: lax
+          files:
+            - "**/server/app/**"
+            - "!$test"
+          deny:
+            - pkg: "github.com/sudosylabs/proctor/server$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/cmd$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/cmd/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/operator$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/operator/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/platform$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/platform/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/cluster/local$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/cluster/local/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/cluster/memberlist$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/cluster/memberlist/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/metrics$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/metrics/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/tracing$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/tracing/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/httpapi$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/httpapi/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/websocket$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/websocket/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/webui$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/webui/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/store/sqlstore$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/store/sqlstore/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/store/localcachelayer$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/store/localcachelayer/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/store/retrylayer$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/store/retrylayer/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/store/timerlayer$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/sudosylabs/proctor/server/store/timerlayer/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "database/sql$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "database/sql/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/lib/pq$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/lib/pq/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/jackc/pgx$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/jackc/pgx/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/go-sql-driver/mysql$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/go-sql-driver/mysql/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "modernc.org/sqlite$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "modernc.org/sqlite/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "net/http$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "net/http/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/gorilla/mux$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/gorilla/mux/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/gorilla/websocket$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/gorilla/websocket/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/redis$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/redis/"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/hashicorp/memberlist$"
+              desc: The application uses ports instead of transports and infrastructure.
+            - pkg: "github.com/hashicorp/memberlist/"
+              desc: The application uses ports instead of transports and infrastructure.
+        gossip:
+          list-mode: lax
+          files:
+            - "**/server/cluster/memberlist/**"
+            - "!$test"
+          deny:
+            - pkg: "database/sql$"
+              desc: Gossip reaches discovery through its Store port.
+            - pkg: "database/sql/"
+              desc: Gossip reaches discovery through its Store port.
+            - pkg: "github.com/lib/pq$"
+              desc: Gossip reaches discovery through its Store port.
+            - pkg: "github.com/lib/pq/"
+              desc: Gossip reaches discovery through its Store port.
+            - pkg: "github.com/jackc/pgx$"
+              desc: Gossip reaches discovery through its Store port.
+            - pkg: "github.com/jackc/pgx/"
+              desc: Gossip reaches discovery through its Store port.
+            - pkg: "github.com/go-sql-driver/mysql$"
+              desc: Gossip reaches discovery through its Store port.
+            - pkg: "github.com/go-sql-driver/mysql/"
+              desc: Gossip reaches discovery through its Store port.
+            - pkg: "modernc.org/sqlite$"
+              desc: Gossip reaches discovery through its Store port.
+            - pkg: "modernc.org/sqlite/"
+              desc: Gossip reaches discovery through its Store port.
+            - pkg: "github.com/jmoiron/sqlx$"
+              desc: Gossip reaches discovery through its Store port.
+            - pkg: "github.com/jmoiron/sqlx/"
+              desc: Gossip reaches discovery through its Store port.
+        store-contract:
+          list-mode: lax
+          files:
+            - "**/server/store/*.go"
+            - "!$test"
+          deny:
+            - pkg: "github.com/sudosylabs/proctor/server/store/"
+              desc: Store contracts are independent of implementations and application code.
+            - pkg: "github.com/sudosylabs/proctor/server/app$"
+              desc: Store contracts are independent of implementations and application code.
+            - pkg: "github.com/sudosylabs/proctor/server/app/"
+              desc: Store contracts are independent of implementations and application code.
+        transports:
+          list-mode: lax
+          files:
+            - "**/server/httpapi/**"
+            - "**/server/websocket/**"
+            - "!$test"
+          deny:
+            - pkg: "github.com/sudosylabs/proctor/server/store/sqlstore$"
+              desc: Transports call the application and use Store contracts.
+            - pkg: "github.com/sudosylabs/proctor/server/store/sqlstore/"
+              desc: Transports call the application and use Store contracts.
+            - pkg: "github.com/sudosylabs/proctor/server/store/localcachelayer$"
+              desc: Transports call the application and use Store contracts.
+            - pkg: "github.com/sudosylabs/proctor/server/store/localcachelayer/"
+              desc: Transports call the application and use Store contracts.
+            - pkg: "github.com/sudosylabs/proctor/server/store/retrylayer$"
+              desc: Transports call the application and use Store contracts.
+            - pkg: "github.com/sudosylabs/proctor/server/store/retrylayer/"
+              desc: Transports call the application and use Store contracts.
+            - pkg: "github.com/sudosylabs/proctor/server/store/timerlayer$"
+              desc: Transports call the application and use Store contracts.
+            - pkg: "github.com/sudosylabs/proctor/server/store/timerlayer/"
+              desc: Transports call the application and use Store contracts.
+        composition:
+          list-mode: lax
+          files:
+            - "**/server/**"
+            - "!**/server/cmd/**"
+            - "!**/server/testlib/**"
+            - "!$test"
+          deny:
+            - pkg: "github.com/sudosylabs/proctor/server$"
+              desc: Only commands and the test harness compose the server.
+        operator:
+          list-mode: lax
+          files:
+            - "**/server/operator/**"
+            - "!$test"
+          deny:
+            - pkg: "github.com/sudosylabs/proctor/server/app$"
+              desc: Operator commands work directly with the Store.
+            - pkg: "github.com/sudosylabs/proctor/server/app/"
+              desc: Operator commands work directly with the Store.
+            - pkg: "github.com/sudosylabs/proctor/server/httpapi$"
+              desc: Operator commands work directly with the Store.
+            - pkg: "github.com/sudosylabs/proctor/server/httpapi/"
+              desc: Operator commands work directly with the Store.
+            - pkg: "github.com/sudosylabs/proctor/server/websocket$"
+              desc: Operator commands work directly with the Store.
+            - pkg: "github.com/sudosylabs/proctor/server/websocket/"
+              desc: Operator commands work directly with the Store.
+            - pkg: "github.com/sudosylabs/proctor/server/webui$"
+              desc: Operator commands work directly with the Store.
+            - pkg: "github.com/sudosylabs/proctor/server/webui/"
+              desc: Operator commands work directly with the Store.
     # A function is bounded by how much it does, not by how many lines it
     # takes: a line limit rewards packing several fields onto one line.
     funlen:
@@ -121,16 +353,23 @@ linters:
       - legacy
       - std-error-handling
     rules:
+      # Variant and build-constrained headers are covered by server/architecture.
+      - linters: [goheader]
+        path-except: '^server/'
+      - linters: [goheader]
+        path: '^server/(internal/autocert/(autocert(_test)?|cache|renewal)|model/(academic_unit_member|audit_event|authorization|class_member|client|mfa|personal_access_token|role|session|user|user_token|utils)|service_environment(_dev_default|_production_default)?)\.go$'
+      - linters: [goheader]
+        source: '^//go:build '
       # The staticcheck half of the comments preset: documentation style is
       # enforced by revive's exported rule where it applies.
       - linters:
           - staticcheck
         text: "(ST1000|ST1020|ST1021|ST1022)"
-      # Paths are relative to each module's go.mod. The naming rules of
+      # Paths are relative to the repository root. The naming rules of
       # revive apply everywhere; only its exported rule is scoped.
       - linters:
           - revive
-        path-except: "^(app|httpapi|store/sqlstore)/"
+        path-except: "^server/(app|httpapi|store/sqlstore)/"
         text: "^exported: "
       # A doc comment is not required where it could only restate a name
       # documented elsewhere: a SQL Store method implements a method the
@@ -138,7 +377,7 @@ linters:
       # of the use case it is named for.
       - linters:
           - revive
-        path: "^store/sqlstore/"
+        path: "^server/store/sqlstore/"
         text: "exported method .* should have comment"
       - linters:
           - revive
@@ -156,11 +395,11 @@ linters:
         source: '^\s*//|"[^"]{100,}"|`[^`]{100,}'
       - linters:
           - lll
-        path: "(_test\\.go$|_gen\\.go$|^store/storetest/|^testlib/|^cmd/ptool/devseed/|^model/attempt_configuration_manifest\\.go$)"
+        path: "(_test\\.go$|_gen\\.go$|^server/store/storetest/|^server/testlib/|^server/cmd/ptool/devseed/|^server/model/attempt_configuration_manifest\\.go$)"
       # Tests, conformance suites and developer commands may run long.
       - linters:
           - funlen
-        path: "(_test\\.go$|^store/storetest/|^testlib/|^cmd/ptool/devseed/|^cmd/mailpreview/)"
+        path: "(_test\\.go$|^server/store/storetest/|^server/testlib/|^server/cmd/ptool/devseed/|^server/cmd/mailpreview/)"
 
 formatters:
   enable:

@@ -32,7 +32,24 @@ func TestRetentionReceiptExpiryStore(t *testing.T) {
 	t.Parallel()
 	s := openTestStore(t)
 	resetTestStore(t, s)
-	storetest.TestRetentionReceiptExpiryStore(t, s, retentionSQLProbe(s), retentionExpirySQLProbe(s))
+	probe := retentionExpirySQLProbe(s)
+	ageReceipt := probe.AgeReceipt
+	var expiredReceipts []model.RetentionRetirementID
+	probe.AgeReceipt = func(t *testing.T, ctx context.Context, id model.RetentionRetirementID) {
+		t.Helper()
+		var notices int
+		require.NoError(t, s.GetMaster().Get(ctx, &notices, `SELECT count(*) FROM retention_notices WHERE retirement_id = ?`, id.String()))
+		require.Positive(t, notices, "receipt expiry fixture must have notices")
+		expiredReceipts = append(expiredReceipts, id)
+		ageReceipt(t, ctx, id)
+	}
+	storetest.TestRetentionReceiptExpiryStore(t, s, retentionSQLProbe(s), probe)
+	require.Len(t, expiredReceipts, 2, "missing receipt expiry coverage")
+	for _, id := range expiredReceipts {
+		var notices int
+		require.NoError(t, s.GetMaster().Get(t.Context(), &notices, `SELECT count(*) FROM retention_notices WHERE retirement_id = ?`, id.String()))
+		require.Zero(t, notices, "expired receipt retained notices")
+	}
 }
 
 func retentionExpirySQLProbe(s *SQLStore) storetest.RetentionExpirySQLProbe {

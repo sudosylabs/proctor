@@ -97,7 +97,7 @@ func (s SQLPersonalAccessTokenStore) Create(
 			return nil, preparationErr
 		}
 
-		if requireErr := requireMFARecoveryPATSource(ctx, tx, preparation.UserID, preparation.SessionID.String, databaseAt); requireErr != nil {
+		if requireErr := requireMFARecoveryPATSource(ctx, tx, preparation.UserID, preparation.SessionID.String); requireErr != nil {
 			return nil, requireErr
 		}
 
@@ -225,7 +225,7 @@ func (s SQLPersonalAccessTokenStore) Resolve(
 		   AND pat.archived_at IS NULL
 		   AND pat.revoked_at IS NULL
 		   AND pat.disabled_at IS NULL
-		   AND pat.expires_at > clock_timestamp()
+
 		   AND u.archived_at IS NULL
 		   AND u.disabled_at IS NULL
 		   AND NOT EXISTS(SELECT 1 FROM user_mfa_recovery r WHERE r.user_id = pat.user_id AND r.reenrollment_required)
@@ -341,7 +341,7 @@ func (s SQLPersonalAccessTokenStore) ChangeState(
 		if err = requirePersonalAccessTokenPreparation(preparation, kind, input.UserID.String(), input.ID.String(), databaseAt); err != nil {
 			return nil, err
 		}
-		if requireErr := requireMFARecoveryPATSource(ctx, tx, preparation.UserID, preparation.SessionID.String, databaseAt); requireErr != nil {
+		if requireErr := requireMFARecoveryPATSource(ctx, tx, preparation.UserID, preparation.SessionID.String); requireErr != nil {
 			return nil, requireErr
 		}
 
@@ -462,7 +462,7 @@ func (s SQLPersonalAccessTokenStore) Revoke(
 			return nil, err
 		}
 
-		if requireErr := requireMFARecoveryPATSource(ctx, tx, preparation.UserID, preparation.SessionID.String, databaseAt); requireErr != nil {
+		if requireErr := requireMFARecoveryPATSource(ctx, tx, preparation.UserID, preparation.SessionID.String); requireErr != nil {
 			return nil, requireErr
 		}
 
@@ -568,8 +568,8 @@ func lockPersonalAccessTokensForUser(ctx context.Context, tx *sqlxTxWrapper, use
 }
 
 func personalAccessTokenDatabaseNow(ctx context.Context, tx *sqlxTxWrapper) (time.Time, error) {
-	var at time.Time
-	if err := tx.Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return time.Time{}, fmt.Errorf("read personal access token database time: %w", err)
 	}
 	return model.TimeFromMillis(at.UnixMilli()), nil

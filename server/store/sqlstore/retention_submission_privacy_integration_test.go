@@ -25,6 +25,7 @@ func TestRetentionSubmissionPrivacy(t *testing.T) {
 	resetTestStore(t, s)
 	base := retentionSQLProbe(s)
 	var retainedRecords, retainedBytes, positions, metadata int64
+	var reviewID string
 	storetest.TestRetentionSubmissionPrivacy(t, s, storetest.RetentionSubmissionPrivacyProbe{
 		AgeCompletion: base.AgeCompletion, ExpireGrace: base.ExpireGrace,
 
@@ -110,6 +111,10 @@ func TestRetentionSubmissionPrivacy(t *testing.T) {
 			require.Equal(t, expectedInventories, assistantSessions, "assistant session retirement")
 
 			if !retired {
+				require.NoError(t, s.GetMaster().Get(ctx, &reviewID, `SELECT id FROM submission_reviews WHERE submission_id = ?`, id.String()))
+			}
+			assertIntegrityRetirementChildren(t, ctx, s, id, reviewID, retired)
+			if !retired {
 				require.Equal(t, 2, sources, "fixture lacks source chain or replay copies")
 				require.GreaterOrEqual(t, privateOutcomes, 1, "fixture lacks source chain or replay copies")
 				return
@@ -124,6 +129,58 @@ func TestRetentionSubmissionPrivacy(t *testing.T) {
 			require.True(t, redacted, "physical integrity-header redaction failed")
 		},
 	})
+}
+
+func assertIntegrityRetirementChildren(t *testing.T, ctx context.Context, s *SQLStore, id model.SubmissionID, reviewID string, retired bool) {
+	t.Helper()
+	const attemptID = `(SELECT exam_attempt_id FROM exam_submissions WHERE id = ?)`
+	expected := 0
+	if !retired {
+		expected = 1
+		// Use the existing submitted Attempt and finalized Review. These
+		// physical fixtures exercise dependents that need not affect the
+		// sealed evidence inventory used by the rest of this test.
+		for _, fixture := range []struct {
+			query string
+			args  []any
+		}{
+			{`INSERT INTO exam_attempt_focus_loss_evaluations (exam_attempt_id, participation_id, generation, updated_at)
+				SELECT exam_attempt_id, id, generation, clock_timestamp() FROM exam_attempt_participations WHERE exam_attempt_id = ` + attemptID + `
+				ORDER BY generation DESC LIMIT 1 ON CONFLICT DO NOTHING`, []any{id.String()}},
+			{`INSERT INTO exam_attempt_focus_loss_pending
+				(exam_attempt_id, participation_id, generation, sequence, signal_id, evidence_id, duration_milliseconds, missing_before, received_at)
+				SELECT exam_attempt_id, participation_id, generation, 1, ?, ?, 1, 0, clock_timestamp()
+				FROM exam_attempt_focus_loss_evaluations WHERE exam_attempt_id = ` + attemptID + `
+				ORDER BY generation DESC LIMIT 1`, []any{model.NewID(), model.NewID(), id.String()}},
+			{`INSERT INTO exam_attempt_assistant_calls (exam_attempt_id, sequence, turn_id, call_id, tool, phase, canonical, created_at)
+				VALUES (` + attemptID + `, 1, ?, ?, 'write', 'completed', convert_to('{}', 'UTF8'), clock_timestamp())`,
+				[]any{id.String(), model.NewID(), model.NewAssistantCallID().String()}},
+			{`INSERT INTO exam_attempt_assistant_proposals
+				(exam_attempt_id, call_id, sequence, conversation_id, duration_milliseconds, path, base_content_version, sha256, size_bytes)
+				SELECT exam_attempt_id, call_id, sequence, ?, 0, 'answer.txt', '', repeat('a', 64), 1
+				FROM exam_attempt_assistant_calls WHERE sequence = 1 AND exam_attempt_id = ` + attemptID,
+				[]any{model.NewAssistantConversationID().String(), id.String()}},
+			{`INSERT INTO submission_review_release_preparations (submission_review_id, submission_id, expected_review_revision, release_at)
+				SELECT id, submission_id, revision, clock_timestamp() FROM submission_reviews WHERE submission_id = ?`, []any{id.String()}},
+			{`INSERT INTO submission_review_reopenings (submission_review_id, review_revision, actor_user_id, reason, reopened_at)
+				SELECT id, revision, finalized_by_user_id, 'Earlier review reopened', finalized_at FROM submission_reviews WHERE submission_id = ?`, []any{id.String()}},
+		} {
+			_, err := s.GetMaster().Exec(ctx, fixture.query, fixture.args...)
+			require.NoError(t, err)
+		}
+	}
+	for _, query := range []string{
+		`SELECT count(*) FROM exam_attempt_focus_loss_pending WHERE exam_attempt_id = ` + attemptID,
+		`SELECT count(*) FROM exam_attempt_assistant_proposals WHERE exam_attempt_id = ` + attemptID,
+		`SELECT count(*) FROM submission_review_release_preparations WHERE submission_id = ?`,
+	} {
+		var count int
+		require.NoError(t, s.GetMaster().Get(ctx, &count, query, id.String()))
+		require.Equal(t, expected, count, "%s", query)
+	}
+	var reopenings int
+	require.NoError(t, s.GetMaster().Get(ctx, &reopenings, `SELECT count(*) FROM submission_review_reopenings WHERE submission_review_id = ?`, reviewID))
+	require.Equal(t, expected, reopenings, "review reopenings")
 }
 
 func TestRetentionNativeOperationalIndependence(t *testing.T) {

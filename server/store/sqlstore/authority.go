@@ -711,11 +711,11 @@ func isActiveSystemAdministrator(ctx context.Context, executor sqlxExecutor, use
 }
 
 // The current user's product areas only steer navigation, so they are read
-// outside a transaction at statement_timestamp(); every use case behind an
+// outside a transaction at the observed Store instant. Every use case behind an
 // area authorizes again.
 
 // activeRoleBindingsCTE names "active_bindings": the bound user's bindings
-// effective at statement_timestamp(). Placeholder: user.
+// effective at the observed Store instant. Placeholder: user.
 const activeRoleBindingsCTE = `active_bindings AS (
 		SELECT binding.scope_type, binding.scope_id, role.name, role.permissions
 		FROM role_bindings binding
@@ -723,8 +723,8 @@ const activeRoleBindingsCTE = `active_bindings AS (
 		WHERE binding.user_id = ?
 			AND binding.archived_at IS NULL
 			AND role.archived_at IS NULL
-			AND binding.start_at <= statement_timestamp()
-			AND (binding.end_at IS NULL OR binding.end_at > statement_timestamp())
+			AND binding.start_at <= (SELECT at FROM observed)
+			AND (binding.end_at IS NULL OR binding.end_at > (SELECT at FROM observed))
 	)`
 
 // managedExamsCTE names "managed_exams": exams the bound user manages while a
@@ -738,8 +738,8 @@ const managedExamsCTE = `managed_exams AS (
 			AND member.user_id = ?
 		WHERE exam.copying_until IS NULL
 			AND member.archived_at IS NULL
-			AND member.start_at <= statement_timestamp()
-			AND (member.end_at IS NULL OR member.end_at > statement_timestamp())
+			AND member.start_at <= (SELECT at FROM observed)
+			AND (member.end_at IS NULL OR member.end_at > (SELECT at FROM observed))
 	)`
 
 // examManagementBindingSQL is examManagementAuthoritySQL for navigation,

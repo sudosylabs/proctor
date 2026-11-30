@@ -2027,14 +2027,31 @@ func (s SQLInvitationStore) PurgeOnboardingImport(ctx context.Context, input *st
 	if !id.IsValid() || at.IsZero() {
 		return false, store.NewErrInvalidInput("onboarding_import", "retention", nil)
 	}
-	result, err := s.GetMaster().Exec(ctx, `DELETE FROM onboarding_imports
-		WHERE id = ?
-			AND expires_at <= ?`, id.String(), at)
-	if err != nil {
-		return false, fmt.Errorf("purge expired onboarding import: %w", err)
-	}
-	count, err := result.RowsAffected()
-	return count == 1, err
+	return runSQLTransaction(ctx, s.GetMaster().Begin, "onboarding import purge", func(
+		ctx context.Context,
+		tx *sqlxTxWrapper,
+	) (bool, error) {
+		var lockedID string
+		err := tx.Get(ctx, &lockedID, `SELECT id FROM onboarding_imports
+			WHERE id = ? AND expires_at <= ?
+			FOR UPDATE`, id.String(), at)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("lock expired onboarding import: %w", err)
+		}
+
+		if _, err = tx.Exec(ctx, `DELETE FROM onboarding_import_rows WHERE import_id = ?`, lockedID); err != nil {
+			return false, fmt.Errorf("purge expired onboarding import rows: %w", err)
+		}
+		result, err := tx.Exec(ctx, `DELETE FROM onboarding_imports WHERE id = ?`, lockedID)
+		if err != nil {
+			return false, fmt.Errorf("purge expired onboarding import: %w", err)
+		}
+		count, err := result.RowsAffected()
+		return count == 1, err
+	})
 }
 
 func onboardingImportAuditData(value onboardingImportRow) ([]byte, error) {

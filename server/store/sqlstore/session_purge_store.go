@@ -29,7 +29,8 @@ const sessionCredentialRetiredAt = `LEAST(
 	)`
 
 // sessionUnreferenced holds while no durable record outside the session's own
-// credentials names the session or one of its credentials. Audit, examination
+// credentials and browser reauthentication transactions names the session or
+// one of its credentials. Audit, examination
 // and authentication records keep their session until their own retention
 // removes them.
 const sessionUnreferenced = `
@@ -50,7 +51,8 @@ const sessionUnreferenced = `
 			AND other.session_id <> sessions.id)`
 
 // PurgeRetired deletes sessions retired longer than Grace ago, with their
-// credentials, examining at most Limit retired sessions after the cursor.
+// credentials and browser reauthentication transactions. It examines at most
+// Limit retired sessions after the cursor.
 func (s SQLSessionStore) PurgeRetired(ctx context.Context, input *store.SessionPurge) (*store.SessionPurgeResult, error) {
 	if input == nil ||
 		input.Grace <= 0 ||
@@ -74,12 +76,17 @@ func (s SQLSessionStore) PurgeRetired(ctx context.Context, input *store.SessionP
 			ID        string    `db:"id"`
 			RetiredAt time.Time `db:"retired_at"`
 		}
+		// The early read bounds the page. The locked rows are checked again.
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
 		order := keysetOrder{first: sessionRetiredAt, second: "sessions.id"}
 		query, args := order.appendPage(
 			`SELECT sessions.id, `+sessionRetiredAt+` AS retired_at
              FROM sessions
-             WHERE `+sessionRetiredAt+` < CURRENT_TIMESTAMP - (? * interval '1 millisecond')`,
-			[]any{input.Grace.Milliseconds()},
+             WHERE `+sessionRetiredAt+` < ?::timestamptz - (? * interval '1 millisecond')`,
+			[]any{at, input.Grace.Milliseconds()},
 			&keysetCursor{after, input.After.SessionID.String()},
 			input.Limit,
 		)
@@ -101,7 +108,7 @@ func (s SQLSessionStore) PurgeRetired(ctx context.Context, input *store.SessionP
 		}
 
 		var purgeable []string
-		if err := tx.Select(ctx, &purgeable, `
+		if err = tx.Select(ctx, &purgeable, `
 			SELECT sessions.id FROM sessions
 			 WHERE sessions.id = ANY(?) AND `+sessionUnreferenced+`
 			 ORDER BY sessions.id
@@ -113,12 +120,27 @@ func (s SQLSessionStore) PurgeRetired(ctx context.Context, input *store.SessionP
 			return result, nil
 		}
 
+		at, err = databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		if err = tx.Select(ctx, &purgeable, `SELECT id FROM sessions
+			WHERE id = ANY(?) AND `+sessionRetiredAt+` < ?::timestamptz - (? * interval '1 millisecond')`,
+			pq.Array(purgeable), at, input.Grace.Milliseconds()); err != nil {
+			return nil, fmt.Errorf("recheck retired sessions: %w", err)
+		}
+
 		credentials, err := tx.Exec(ctx, `DELETE FROM session_credentials WHERE session_id = ANY(?)`, pq.Array(purgeable))
 		if err != nil {
 			return nil, fmt.Errorf("delete retired session credentials: %w", translateError("session_credential", "", err))
 		}
 		if result.Credentials, err = credentials.RowsAffected(); err != nil {
 			return nil, fmt.Errorf("count retired session credentials: %w", err)
+		}
+
+		if _, deleteErr := tx.Exec(ctx, `DELETE FROM browser_authentication_transactions WHERE session_id = ANY(?)`, pq.Array(purgeable)); deleteErr != nil {
+			return nil, fmt.Errorf("delete retired session browser reauthentication transactions: %w",
+				translateError("browser_authentication_transaction", "", deleteErr))
 		}
 
 		sessions, err := tx.Exec(ctx, `DELETE FROM sessions WHERE id = ANY(?)`, pq.Array(purgeable))
@@ -144,13 +166,18 @@ func (s SQLSessionCredentialStore) PurgeRetired(ctx context.Context, input *stor
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (int64, error) {
+		// The early read narrows the rows considered for SKIP LOCKED.
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return 0, err
+		}
 		var ids []string
-		if err := tx.Select(ctx, &ids, `
+		if err = tx.Select(ctx, &ids, `
 			SELECT session_credentials.id FROM session_credentials
-			 WHERE `+sessionCredentialRetiredAt+` < CURRENT_TIMESTAMP - (? * interval '1 millisecond')
+			 WHERE `+sessionCredentialRetiredAt+` < ?::timestamptz - (? * interval '1 millisecond')
 			   AND NOT EXISTS (SELECT 1 FROM external_login_states r WHERE r.session_credential_id = session_credentials.id)
 			 ORDER BY `+sessionCredentialRetiredAt+`, session_credentials.id
-			 LIMIT ? FOR UPDATE SKIP LOCKED`, input.Grace.Milliseconds(), input.Limit); err != nil {
+			 LIMIT ? FOR UPDATE SKIP LOCKED`, at, input.Grace.Milliseconds(), input.Limit); err != nil {
 			return 0, fmt.Errorf("select retired session credentials: %w", translateError("session_credential", "", err))
 		}
 
@@ -158,17 +185,27 @@ func (s SQLSessionCredentialStore) PurgeRetired(ctx context.Context, input *stor
 			return 0, nil
 		}
 
+		at, err = databaseWallTime(ctx, tx)
+		if err != nil {
+			return 0, err
+		}
+		if err = tx.Select(ctx, &ids, `SELECT id FROM session_credentials
+			WHERE id = ANY(?) AND `+sessionCredentialRetiredAt+` < ?::timestamptz - (? * interval '1 millisecond')`,
+			pq.Array(ids), at, input.Grace.Milliseconds()); err != nil {
+			return 0, fmt.Errorf("recheck retired session credentials: %w", err)
+		}
 		array := pq.Array(ids)
-		if _, err := tx.Exec(
+		if _, err = tx.Exec(
 			ctx,
 			`
 			UPDATE session_credentials
 			   SET parent_id = CASE WHEN parent_id = ANY(?) THEN NULL ELSE parent_id END,
 			       replaced_by_id = CASE WHEN replaced_by_id = ANY(?) THEN NULL ELSE replaced_by_id END,
-			       updated_at = GREATEST(updated_at, CURRENT_TIMESTAMP)
+			       updated_at = GREATEST(updated_at, ?::timestamptz)
 			 WHERE (parent_id = ANY(?) OR replaced_by_id = ANY(?)) AND NOT (id = ANY(?))`,
 			array,
 			array,
+			at,
 			array,
 			array,
 			array,

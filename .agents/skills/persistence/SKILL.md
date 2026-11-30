@@ -59,8 +59,22 @@ something an installation will live with for years.
   precision, stored as `timestamptz`. Normalize with `model.TimeUTC`.
   Truncation never extends a deadline. Optional instants are nullable, never
   zero sentinels.
-- **PostgreSQL time decides** validity, expiry, deadlines and leases. Node
-  clocks drift.
+- **PostgreSQL time decides** validity, expiry, deadlines and leases. Take
+  the Store clock through `databaseWallTime(ctx, tx)` after acquiring the locks
+  that protect the decision. Bind that instant in SQL and reuse it for the
+  transition. A read before locking may narrow candidates. Recheck those rows
+  under lock before changing them.
+- **Move Store time in tests** with `storetest.AdvanceClock`. Take fixtures
+  and comparison instants from `storetest.DatabaseNow`. Each node in a
+  multi-node test has its own Store clock.
+- **Advance time only on converted paths.** An inline `clock_timestamp()`
+  reads real PostgreSQL time, so mixing it with the Store's offset can make
+  a test pass or fail for the wrong reason.
+- **Inline SQL clocks** remain in the areas awaiting conversion: general
+  authorization, academic administration and invitations, Exam and Sitting
+  operations, Attempt runtime and Workspace, browser and native exam
+  delivery, exports and files, Jobs and mail, audit and retention, platform
+  settings and cluster discovery, and migration support.
 - **Never move backwards:** a recorded instant never precedes the one it
   supersedes (`updated_at = GREATEST(updated_at, ?)`).
 
@@ -127,6 +141,12 @@ Other fences keep their established order.
 - **CHECK constraints** enforce types, enums, formats and relations between
   columns of the same row. A Go constant owns each product ceiling. Text and
   document length limits stay in SQL.
+- **Defaults** use neutral starting values only: empty strings, `false`,
+  `0`, empty objects or arrays, initial revision `1`, the `-infinity`
+  sentinel, and singleton `TRUE`. Go supplies every other value on insert.
+- **Foreign keys** use the implicit `NO ACTION` behavior. Go locks the
+  parent, then deletes or detaches its children before deleting the parent
+  in the same transaction.
 - **Enum value lists stay** even though Go validates the type. Store SQL
   writes state literals that never pass through `IsValid`, and partial
   indexes and lifecycle CHECKs already name the values, so the list costs

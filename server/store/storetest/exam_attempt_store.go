@@ -1526,7 +1526,7 @@ func newExamAttemptFixtureWithAssistantOptions(t *testing.T, ctx context.Context
 func saveRegisteredDesktopSession(t *testing.T, ctx context.Context, ss store.Store, userID model.UserID, institutionID model.InstitutionID) *model.Session {
 	t.Helper()
 	now := model.NowUTC()
-	transaction, handle, proof, state, verifier := newDesktopAuthorizationTransaction(now, institutionID)
+	transaction, handle, proof, state, verifier := newDesktopAuthorizationTransaction(institutionID)
 	_, err := ss.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
 	require.NoError(t, err)
 	binding := bindAndAuthenticateDesktopAuthorization(t, ctx, ss, handle, proof, state, userID)

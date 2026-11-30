@@ -232,8 +232,13 @@ func (s SQLUserStore) RegisterLocal(
 		if !policy.PublicRegistrationEnabled || !policy.LocalLoginEnabled {
 			return nil, store.ErrAuthenticationMethodDisabled
 		}
-		var databaseNow time.Time
-		if err = tx.Get(ctx, &databaseNow, `SELECT clock_timestamp()`); err != nil {
+		if payloadKeyID != "" {
+			if err = requireMailPayloadPrimary(ctx, tx, payloadKeyID); err != nil {
+				return nil, err
+			}
+		}
+		databaseNow, err := databaseWallTime(ctx, tx)
+		if err != nil {
 			return nil, fmt.Errorf("read public registration database time: %w", err)
 		}
 		at := model.TimeUTC(databaseNow)
@@ -253,11 +258,7 @@ func (s SQLUserStore) RegisterLocal(
 			token.Validate() != nil {
 			return nil, store.NewErrInvalidInput("user", "public_registration_lifecycle", rebaseErr)
 		}
-		if payloadKeyID != "" {
-			if err = requireMailPayloadPrimary(ctx, tx, payloadKeyID); err != nil {
-				return nil, err
-			}
-		}
+
 		if err = insertUser(ctx, tx, &user); err != nil {
 			return nil, err
 		}
@@ -799,11 +800,15 @@ func (s SQLUserStore) GetCurrentContext(ctx context.Context, userID model.UserID
 		string(model.ActionClassMembersManage),
 		string(model.ActionAcademicProgressionManage),
 	})
-	result, err := s.currentUserProductAreas(ctx, userID, examManagementActions, administrationActions)
+	at, err := databaseWallTime(ctx, s.GetMaster())
 	if err != nil {
 		return nil, err
 	}
-	if err = s.loadCurrentUserManagementScopes(ctx, result, userID, scopeLimit, examManagementActions, administrationActions); err != nil {
+	result, err := s.currentUserProductAreas(ctx, userID, at, examManagementActions, administrationActions)
+	if err != nil {
+		return nil, err
+	}
+	if err = s.loadCurrentUserManagementScopes(ctx, result, userID, scopeLimit, at, examManagementActions, administrationActions); err != nil {
 		return nil, err
 	}
 	if err = s.loadCurrentUserUnresolvedAttempt(ctx, result, userID); err != nil {
@@ -816,6 +821,7 @@ func (s SQLUserStore) GetCurrentContext(ctx context.Context, userID model.UserID
 func (s SQLUserStore) currentUserProductAreas(
 	ctx context.Context,
 	userID model.UserID,
+	at time.Time,
 	examManagementActions, administrationActions any,
 ) (*store.CurrentUserContext, error) {
 	row, err := getOne[struct {
@@ -829,7 +835,7 @@ func (s SQLUserStore) currentUserProductAreas(
 		HasExamManagement  bool   `db:"has_exam_management"`
 		HasAdministration  bool   `db:"has_administration"`
 	}](ctx, s.GetMaster(), "user", userID.String(),
-		`WITH RECURSIVE `+activeRoleBindingsCTE+`,
+		`WITH RECURSIVE observed AS (SELECT ?::timestamptz AS at), `+activeRoleBindingsCTE+`,
 		`+unitAncestorsByRootCTE+`,
 		`+managedExamsCTE+`
 		SELECT u.id AS user_id, u.username, u.display_name,
@@ -839,8 +845,8 @@ func (s SQLUserStore) currentUserProductAreas(
 				FROM affiliations affiliation
 				WHERE affiliation.user_id = u.id
 					AND affiliation.archived_at IS NULL
-					AND affiliation.start_at <= statement_timestamp()
-					AND (affiliation.end_at IS NULL OR affiliation.end_at > statement_timestamp())
+					AND affiliation.start_at <= (SELECT at FROM observed)
+					AND (affiliation.end_at IS NULL OR affiliation.end_at > (SELECT at FROM observed))
 			) AS has_affiliation,
 			EXISTS(SELECT 1 FROM active_bindings) AS has_assigned_access,
 			(
@@ -849,8 +855,8 @@ func (s SQLUserStore) currentUserProductAreas(
 					FROM class_members member
 					WHERE member.user_id = u.id
 						AND member.archived_at IS NULL
-						AND member.start_at <= statement_timestamp()
-						AND (member.end_at IS NULL OR member.end_at > statement_timestamp())
+						AND member.start_at <= (SELECT at FROM observed)
+						AND (member.end_at IS NULL OR member.end_at > (SELECT at FROM observed))
 				)
 				OR EXISTS(
 					SELECT 1
@@ -873,6 +879,7 @@ func (s SQLUserStore) currentUserProductAreas(
 		WHERE u.id = ?
 			AND u.archived_at IS NULL
 			AND u.disabled_at IS NULL`,
+		at,
 		userID.String(),
 		userID.String(),
 		userID.String(),
@@ -924,6 +931,7 @@ func (s SQLUserStore) loadCurrentUserManagementScopes(
 	result *store.CurrentUserContext,
 	userID model.UserID,
 	scopeLimit int,
+	at time.Time,
 	examManagementActions, administrationActions any,
 ) error {
 	type scopeRow struct {
@@ -931,7 +939,7 @@ func (s SQLUserStore) loadCurrentUserManagementScopes(
 		ScopeID     string `db:"scope_id"`
 		DisplayName string `db:"display_name"`
 	}
-	rows, readErr := list[scopeRow](ctx, s.GetMaster(), "user", "", `WITH RECURSIVE `+activeRoleBindingsCTE+`,
+	rows, readErr := list[scopeRow](ctx, s.GetMaster(), "user", "", `WITH RECURSIVE observed AS (SELECT ?::timestamptz AS at), `+activeRoleBindingsCTE+`,
 	`+unitAncestorsByRootCTE+`,
 	`+managedExamsCTE+`,
 	navigable_bindings AS (
@@ -948,7 +956,7 @@ func (s SQLUserStore) loadCurrentUserManagementScopes(
 		JOIN academic_units unit ON binding.scope_type = 'academic_unit' AND unit.id = binding.scope_id WHERE unit.archived_at IS NULL
 	)
 	SELECT scope_type, scope_id, display_name FROM scopes ORDER BY scope_type, display_name, scope_id LIMIT ?`,
-		userID.String(), userID.String(), userID.String(), administrationActions,
+		at, userID.String(), userID.String(), userID.String(), administrationActions,
 		model.SystemAdministratorRoleName, string(model.ActionExamManageOverride), examManagementActions, scopeLimit)
 	if readErr != nil {
 		return fmt.Errorf("list current User management scopes: %w", readErr)

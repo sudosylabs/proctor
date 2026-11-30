@@ -57,7 +57,7 @@ var (
 	}
 )
 
-func TestServerCodeFilesHaveCanonicalLicenseHeaders(t *testing.T) {
+func TestServerLicenseHeadersOutsideGoLint(t *testing.T) {
 	moduleRoot := serverModuleRoot(t)
 	candidates := serverModuleCandidates(t, moduleRoot)
 	seenExceptions := make(map[string]struct{})
@@ -90,6 +90,13 @@ func TestServerCodeFilesHaveCanonicalLicenseHeaders(t *testing.T) {
 			seenExceptions[name] = struct{}{}
 		}
 
+		if filepath.Ext(name) == ".go" && licenseID == "AGPL-3.0-only" && !mattermost {
+			outsideLint, checkErr := outsideGoLint(filepath.Join(moduleRoot, filepath.FromSlash(name)), contents)
+			require.NoError(t, checkErr)
+			if !outsideLint {
+				continue
+			}
+		}
 		expected := canonicalServerLicenseHeader(style, licenseID, mattermost)
 		contents = trimGoBuildConstraint(contents, name)
 		if !bytes.HasPrefix(contents, []byte(expected)) &&
@@ -117,63 +124,6 @@ func TestServerCodeFilesHaveCanonicalLicenseHeaders(t *testing.T) {
 	for _, issue := range issues {
 		assert.Fail(t, issue)
 	}
-}
-
-func TestContributorCopyrightLicenseHeadersRemainCanonical(t *testing.T) {
-	tests := []struct {
-		name       string
-		licenseID  string
-		mattermost bool
-		holderLine int
-		holder     string
-	}{
-		{
-			name:       "original AGPL source",
-			licenseID:  "AGPL-3.0-only",
-			holderLine: 1,
-			holder:     "Copyright (c) 2026 Example Contributor. All rights reserved.",
-		},
-		{
-			name:       "Mattermost-derived AGPL source",
-			licenseID:  "AGPL-3.0-only",
-			mattermost: true,
-			holderLine: 2,
-			holder:     "Modifications Copyright (c) 2026 Example Contributor. All rights reserved.",
-		},
-		{
-			name:       "Mattermost-derived Apache source",
-			licenseID:  "Apache-2.0",
-			mattermost: true,
-			holderLine: 2,
-			holder:     "Modifications Copyright (c) 2026 Example Contributor. All rights reserved.",
-		},
-		{
-			name:       "Go-derived BSD source",
-			licenseID:  "BSD-3-Clause",
-			holderLine: 2,
-			holder:     "Modifications Copyright (c) 2026 Example Contributor. All rights reserved.",
-		},
-	}
-
-	styles := []string{"slash", "hash", "sql", "html", "go-template"}
-	for _, test := range tests {
-		for _, style := range styles {
-			t.Run(test.name+"/"+style, func(t *testing.T) {
-				lines := canonicalServerLicenseHeaderLines(test.licenseID, test.mattermost)
-				lines[test.holderLine] = test.holder
-				header := formatServerLicenseHeader(style, lines)
-				require.True(t, hasCanonicalContributorLicenseHeader(
-					[]byte(header), style, test.licenseID, test.mattermost,
-				), "contributor-owned header was rejected")
-			})
-		}
-	}
-
-	lines := canonicalServerLicenseHeaderLines("AGPL-3.0-only", false)
-	lines[1] = "Copyright Example Contributor"
-	require.False(t, hasCanonicalContributorLicenseHeader(
-		[]byte(formatServerLicenseHeader("slash", lines)), "slash", "AGPL-3.0-only", false,
-	), "malformed contributor copyright was accepted")
 }
 
 func TestServerUsesCanonicalCopyrightHolderName(t *testing.T) {

@@ -113,8 +113,9 @@ func (s *SQLRetentionStore) ListPendingNotices(ctx context.Context, limit int) (
 	return listRetentionNotices(
 		ctx,
 		s.GetMaster(),
-		retentionNoticeSelect+` WHERE n.delivery_state = 'pending' AND n.canceled_at IS NULL AND r.state = 'grace'
+		retentionNoticeSelect+` WHERE n.delivery_state = ? AND n.canceled_at IS NULL AND r.state = 'grace'
 		ORDER BY n.retirement_id, n.recipient_user_id LIMIT ?`,
+		model.RetentionNoticeDeliveryPending,
 		limit,
 	)
 }
@@ -162,7 +163,7 @@ func (s *SQLRetentionStore) CompleteNotice(ctx context.Context, input *store.Ret
 			return false, translateError("retention_notice", input.RetirementID.String(), err)
 		}
 
-		if current.State != "pending" {
+		if current.State != model.RetentionNoticeDeliveryPending {
 			return false, nil
 		}
 
@@ -171,9 +172,9 @@ func (s *SQLRetentionStore) CompleteNotice(ctx context.Context, input *store.Ret
 			return false, err
 		}
 
-		state, code, deliveryID := "failed", input.FailureCode, ""
+		state, code, deliveryID := model.RetentionNoticeDeliveryFailed, input.FailureCode, ""
 		if current.CanceledAt.Valid || current.RetirementState != "grace" || !retireAfter.After(at) {
-			state, code = "suppressed", model.MailDeliveryObsoleteCode
+			state, code = model.RetentionNoticeDeliverySuppressed, model.MailDeliveryObsoleteCode
 		} else if input.Mail != nil {
 			p := input.Mail
 			if p.Delivery == nil ||

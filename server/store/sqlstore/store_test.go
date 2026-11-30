@@ -125,7 +125,9 @@ func openTestStore(t *testing.T) *SQLStore {
 // openStore opens a store on dataSource, closed when t ends.
 func openStore(t *testing.T, dataSource string) *SQLStore {
 	t.Helper()
-	sqlStore, err := New(context.Background(), databaseSettings(dataSource))
+	settings := databaseSettings(dataSource)
+	settings.ClockOffset = &TestClockOffset{}
+	sqlStore, err := New(context.Background(), settings)
 	require.NoError(t, err)
 	if _, err := sqlStore.ApplyPendingMigrations(context.Background()); err != nil {
 		_ = sqlStore.Close()

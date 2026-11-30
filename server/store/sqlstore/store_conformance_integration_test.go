@@ -158,12 +158,11 @@ func runLayerConformance(
 		{"DomainEvent", plain(storetest.TestDomainEventStore)},
 		{"Mail", plain(storetest.TestMailStore)},
 		{"ExternalIdentity", plain(storetest.TestExternalIdentityStore)},
-		{"ExternalLoginState", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestExternalLoginStateStore(t, decorated, externalLoginStateSQLProbe(sqlStore))
-		}},
-		{"DesktopAuthorization", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
-			storetest.TestBrowserAuthenticationStore(t, decorated, browserAuthenticationSQLProbe(sqlStore))
-		}},
+		{"ExternalLoginState", plain(storetest.TestExternalLoginStateStore)},
+		{"DesktopAuthorization", plain(func(t *testing.T, persistence store.Store) {
+			storetest.TestBrowserAuthenticationStore(t, persistence)
+		})},
+		{"BrowserAuthenticationMaintenance", plain(storetest.TestBrowserAuthenticationMaintenance)},
 		{"PasswordCredential", plain(storetest.TestPasswordCredentialStore)},
 		{"UserToken", plain(storetest.TestUserTokenStore)},
 		{"Invitation", func(t *testing.T, decorated store.Store, sqlStore *SQLStore) {
@@ -234,16 +233,12 @@ func TestBrowserAuthenticationStore(t *testing.T) {
 	sqlStore := openTestStore(t)
 	resetTestStore(t, sqlStore)
 	peer := openTestStore(t)
-	storetest.TestBrowserAuthenticationStore(t, sqlStore, browserAuthenticationSQLProbe(sqlStore), peer.BrowserAuthentication())
+	storetest.TestBrowserAuthenticationStore(t, sqlStore, peer.BrowserAuthentication())
 }
 
-func browserAuthenticationSQLProbe(sqlStore *SQLStore) storetest.BrowserAuthenticationSQLProbe {
-	return storetest.BrowserAuthenticationSQLProbe{Backdate: func(t *testing.T, id model.BrowserAuthenticationTransactionID, createdAt, expiresAt time.Time) {
-		t.Helper()
-		_, err := sqlStore.GetMaster().Exec(context.Background(), `UPDATE browser_authentication_transactions
-			SET created_at=?,updated_at=?,expires_at=? WHERE id=?`, createdAt, createdAt, expiresAt, id.String())
-		require.NoError(t, err)
-	}}
+func TestBrowserAuthenticationMaintenance(t *testing.T) {
+	t.Parallel()
+	StoreTest(t, storetest.TestBrowserAuthenticationMaintenance)
 }
 
 func TestInstitutionStore(t *testing.T) {
@@ -318,8 +313,8 @@ func TestMailMaintenanceRetentionAndSharedRateLimit(t *testing.T) {
 		payload_key_id='11111111111111111111111111111111',
 		encrypted_payload='{"version":1,"key_id":"11111111111111111111111111111111","ciphertext":"retained"}'::jsonb WHERE id=?`, failedID)
 	require.NoError(t, err)
-	_, err = persistence.GetMaster().Exec(ctx, `INSERT INTO mail_payload_keys(key_id,active_references)
-		VALUES('11111111111111111111111111111111',1)
+	_, err = persistence.GetMaster().Exec(ctx, `INSERT INTO mail_payload_keys(key_id,active_references,created_at)
+		VALUES('11111111111111111111111111111111',1,clock_timestamp())
 		ON CONFLICT(key_id) DO UPDATE SET active_references=mail_payload_keys.active_references+1`)
 	require.NoError(t, err)
 	var auditsBefore int64
@@ -431,9 +426,18 @@ func TestExamCopyStore(t *testing.T) {
 	t.Parallel()
 	persistence := openTestStore(t)
 	resetTestStore(t, persistence)
-	storetest.TestExamCopyStore(t, persistence, func(t *testing.T, ctx context.Context, examID model.ExamID) {
+	storetest.TestExamCopyStore(t, persistence, func(t *testing.T, ctx context.Context, examID model.ExamID) func() {
 		t.Helper()
-		_, err := persistence.GetMaster().Exec(ctx, `UPDATE exams
+		// Normal copy commit attaches resources and entries and publishes the
+		// Exam atomically. Seed attachments on the reservation to exercise
+		// every dependent row the lapsed-copy delete can encounter.
+		createExamRevisionConstraintResource(t, ctx, persistence, examID)
+		_, err := persistence.GetMaster().Exec(ctx, `INSERT INTO exam_starter_workspace_entries
+			(id, exam_id, kind, path, created_at, updated_at)
+			VALUES (?, ?, 'directory', 'copy-directory', statement_timestamp(), statement_timestamp())`,
+			model.NewStarterWorkspaceEntryID().String(), examID.String())
+		require.NoError(t, err)
+		_, err = persistence.GetMaster().Exec(ctx, `UPDATE exams
 			SET created_at = statement_timestamp() - interval '2 days', updated_at = statement_timestamp() - interval '2 days',
 				copying_until = statement_timestamp() - interval '1 day'
 			WHERE id = ?`, examID.String())
@@ -443,6 +447,19 @@ func TestExamCopyStore(t *testing.T) {
 				expires_at = statement_timestamp() - interval '1 day'
 			WHERE exam_id = ?`, examID.String())
 		require.NoError(t, err)
+
+		assertChildCounts := func(expected int) {
+			for _, table := range []string{
+				"exam_drafts", "exam_managers", "exam_resource_identities", "exam_resources",
+				"exam_starter_workspace_objects", "exam_starter_workspace_entries",
+			} {
+				var count int
+				require.NoError(t, persistence.GetMaster().Get(ctx, &count, `SELECT count(*) FROM `+table+` WHERE exam_id = ?`, examID.String()))
+				require.Equal(t, expected, count, "%s rows for lapsed copy", table)
+			}
+		}
+		assertChildCounts(1)
+		return func() { assertChildCounts(0) }
 	})
 }
 
@@ -1139,8 +1156,8 @@ func assertExamRevisionResourceOwnershipConstraint(t *testing.T, ctx context.Con
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
 	unsealedRevisionID := model.NewExamRevisionID()
-	_, err = tx.ExecContext(ctx, `INSERT INTO exam_revisions (id,exam_id,number,snapshot_schema_version,source_draft_revision,title,instructions_markdown,policy_schema_version,policy_document,policy_canonical,policy_digest,browser_policy_document,browser_policy_canonical,browser_policy_digest,starter_workspace_digest,content_digest,resource_count,starter_entry_count,starter_total_bytes,published_by_user_id,published_at,base_revision_id,publication_kind,sealed)
-		SELECT $1,exam_id,number+1000,snapshot_schema_version,source_draft_revision,title,instructions_markdown,policy_schema_version,policy_document,policy_canonical,policy_digest,browser_policy_document,browser_policy_canonical,browser_policy_digest,starter_workspace_digest,content_digest,resource_count,starter_entry_count,starter_total_bytes,published_by_user_id,published_at,NULL,publication_kind,FALSE FROM exam_revisions WHERE id=$2`, unsealedRevisionID.String(), fixture.RevisionID.String())
+	_, err = tx.ExecContext(ctx, `INSERT INTO exam_revisions (id,exam_id,number,snapshot_schema_version,source_draft_revision,title,instructions_markdown,policy_schema_version,policy_document,policy_canonical,policy_digest,browser_policy_document,browser_policy_canonical,browser_policy_digest,starter_workspace_digest,content_digest,resource_count,starter_entry_count,starter_total_bytes,published_by_user_id,published_at,base_revision_id,publication_kind,sealed,exam_resource_max_count,exam_resource_max_bytes,exam_workspace_max_entries,exam_workspace_max_file_bytes,exam_workspace_max_total_bytes)
+		SELECT $1,exam_id,number+1000,snapshot_schema_version,source_draft_revision,title,instructions_markdown,policy_schema_version,policy_document,policy_canonical,policy_digest,browser_policy_document,browser_policy_canonical,browser_policy_digest,starter_workspace_digest,content_digest,resource_count,starter_entry_count,starter_total_bytes,published_by_user_id,published_at,NULL,publication_kind,FALSE,exam_resource_max_count,exam_resource_max_bytes,exam_workspace_max_entries,exam_workspace_max_file_bytes,exam_workspace_max_total_bytes FROM exam_revisions WHERE id=$2`, unsealedRevisionID.String(), fixture.RevisionID.String())
 	require.NoError(t, err)
 	_, err = tx.ExecContext(ctx, `INSERT INTO exam_revision_resources (exam_revision_id,exam_id,resource_id,file_entry_id,file_revision_id,rendition_id,display_name,description_markdown,position,media_type,size_bytes,sha256) VALUES ($1,$2,$3,$4,$5,$6,'Mismatched','',0,'text/plain',1,$7)`,
 		unsealedRevisionID.String(), fixture.ExamID.String(), resourceID.String(), fixture.OldResourceEntryID.String(), fixture.OldResourceRevisionID.String(), fixture.OldResourceRenditionID.String(), strings.Repeat("a", 64))
@@ -1228,7 +1245,7 @@ func TestUserSettingsStore(t *testing.T) {
 	StoreTest(t, storetest.TestUserSettingsStore)
 }
 
-func TestUserSettingsRequiredRowAndCascade(t *testing.T) {
+func TestUserSettingsRequiredRowAndUserDeleteRestriction(t *testing.T) {
 	t.Parallel()
 	persistence := openTestStore(t)
 	resetTestStore(t, persistence)
@@ -1249,20 +1266,17 @@ func TestUserSettingsRequiredRowAndCascade(t *testing.T) {
 	require.False(t, store.IsNotFound(err))
 	require.NotContains(t, err.Error(), missing.ID.String())
 
-	cascaded := saveIntegrationUser(t, ctx, persistence, &model.User{
-		Username: "settings-cascade",
-		Email:    "settings-cascade@example.test",
+	referenced := saveIntegrationUser(t, ctx, persistence, &model.User{
+		Username: "settings-user-delete",
+		Email:    "settings-user-delete@example.test",
 	})
-	_, err = persistence.GetMaster().Exec(ctx, "DELETE FROM users WHERE id = $1", cascaded.ID.String())
-	require.NoError(t, err)
-	var count int
-	require.NoError(t, persistence.GetMaster().Get(
-		ctx,
-		&count,
-		"SELECT count(*) FROM user_settings_documents WHERE user_id = $1",
-		cascaded.ID.String(),
-	))
-	require.Equal(t, 0, count, "hard-deleted User retained")
+	_, err = persistence.GetMaster().Exec(ctx, "DELETE FROM users WHERE id = $1", referenced.ID.String())
+	var foreignKey *pq.Error
+	require.ErrorAs(t, err, &foreignKey)
+	require.Equal(t, "23503", string(foreignKey.Code))
+	require.Equal(t, "user_settings_documents_user_id_fkey", foreignKey.Constraint)
+	_, err = persistence.UserSettings().Get(ctx, referenced.ID)
+	require.NoError(t, err, "rejected User delete must keep settings")
 }
 
 func TestFileStore(t *testing.T) {
@@ -1308,17 +1322,7 @@ func TestExternalIdentityAdmissionModes(t *testing.T) {
 
 func TestExternalLoginStateStore(t *testing.T) {
 	t.Parallel()
-	StoreTest(t, func(t *testing.T, persistence store.Store) {
-		storetest.TestExternalLoginStateStore(t, persistence, externalLoginStateSQLProbe(persistence.(*SQLStore)))
-	})
-}
-
-func externalLoginStateSQLProbe(sqlStore *SQLStore) storetest.ExternalLoginStateSQLProbe {
-	return storetest.ExternalLoginStateSQLProbe{Backdate: func(t *testing.T, id model.ExternalLoginStateID, createdAt, expiresAt time.Time) {
-		t.Helper()
-		_, err := sqlStore.GetMaster().Exec(context.Background(), `UPDATE external_login_states SET created_at=?, updated_at=?, expires_at=? WHERE id=?`, createdAt, createdAt, expiresAt, id.String())
-		require.NoError(t, err)
-	}}
+	StoreTest(t, storetest.TestExternalLoginStateStore)
 }
 
 func TestPasswordCredentialStore(t *testing.T) {

@@ -36,7 +36,14 @@ func TestDesktopAuthorizationRejectsSourceCredentialExpiringDuringUserLockWait(t
 		Username: "desktop-expiry-lock", Email: "desktop-expiry-lock@example.edu",
 	})
 	session, credentials := authenticationPolicyTestSession(user.ID, "password", "", "")
-	session.AuthenticatedAt = model.NowUTC().Add(-time.Minute)
+	session.AuthenticatedAt = storetest.DatabaseNow(t, persistence).Add(-time.Minute)
+	credentialDeadline := storetest.DatabaseNow(t, persistence).Add(time.Minute)
+	for _, credential := range credentials {
+		if credential.Kind == model.SessionCredentialAccess {
+			credential.ExpiresAt = credentialDeadline
+		}
+	}
+
 	source, savedCredentials, err := storetest.SaveSession(ctx, persistence, sessionCreationForSQLTest(t, ctx, persistence, session, credentials, 10))
 	require.NoError(t, err)
 	var access *model.SessionCredential
@@ -46,7 +53,7 @@ func TestDesktopAuthorizationRejectsSourceCredentialExpiringDuringUserLockWait(t
 		}
 	}
 	require.NotNil(t, access, "source Web Session has no access credential")
-	transaction, handle, proof, state, _ := desktopAuthorizationTransactionForSQLTest(model.NowUTC(), institution.ID)
+	transaction, handle, proof, state, _ := desktopAuthorizationTransactionForSQLTest(institution.ID)
 	created, err := persistence.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
 	require.NoError(t, err)
 	binding, err := bindDesktopAuthorizationForSQLTest(ctx, persistence, handle, proof, state)
@@ -62,10 +69,6 @@ func TestDesktopAuthorizationRejectsSourceCredentialExpiringDuringUserLockWait(t
 	err = controller.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&controllerPID)
 	require.NoError(t, err)
 	_, err = controller.ExecContext(ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, user.ID.String())
-	require.NoError(t, err)
-	var expiresAt time.Time
-	err = persistence.GetMaster().Get(ctx, &expiresAt, `UPDATE session_credentials
-		SET expires_at=clock_timestamp()+interval '2 seconds' WHERE id=? RETURNING expires_at`, access.ID.String())
 	require.NoError(t, err)
 
 	type authenticationOutcome struct {
@@ -86,23 +89,10 @@ func TestDesktopAuthorizationRejectsSourceCredentialExpiringDuringUserLockWait(t
 	}()
 	waitForBlockedMailQuery(t, ctx, persistence, controllerPID, "FROM users WHERE id")
 
-	// Observe PostgreSQL time instead of assuming a fixed sleep crossed expiry.
-	// No credential mutation occurs after authentication reads its source proof.
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		var expired bool
-		err = persistence.GetMaster().Get(ctx, &expired, `SELECT clock_timestamp()>=?`, expiresAt)
-		require.NoError(t, err)
-		if expired {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			require.FailNow(t, fmt.Sprintf("source credential did not reach its database deadline: %v", ctx.Err()))
-		case <-ticker.C:
-		}
-	}
+	// The source proof was live when authentication read it. Advance only
+	// after PostgreSQL confirms that the User row is blocking the transition.
+	storetest.AdvanceClock(t, persistence, 2*time.Minute)
+
 	err = controller.Commit()
 	require.NoError(t, err)
 	select {

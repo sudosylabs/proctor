@@ -48,7 +48,7 @@ func (s *SQLNativeDeliveryStore) debitNativeAppend(ctx context.Context, access s
 		}
 
 		if rate.At.Valid {
-			rate.Tokens = min(int64(8000), rate.Tokens+min(int64(4000), max(int64(0), owner.Now.Sub(rate.At.Time).Milliseconds()))*2)
+			rate.Tokens = min(model.DeliveryRateBucketCapacity, rate.Tokens+min(int64(4000), max(int64(0), owner.Now.Sub(rate.At.Time).Milliseconds()))*2)
 		}
 
 		allowed := rate.Tokens >= 1000

@@ -149,9 +149,20 @@ func TestJobHistoryCleanupSkipsReferencedJobs(t *testing.T) {
 		updated_at=clock_timestamp()-interval '31 days', available_at=clock_timestamp()-interval '32 days', completed_at=clock_timestamp()-interval '31 days' WHERE id=?`, delivery.JobID.String())
 	require.NoError(t, err)
 	expired := insertTerminalJobHistoryFixture(t, ss, model.JobTypeMailDeliver, model.JobStatusSucceeded, 40*24*time.Hour, true)
+	mailRekey := insertTerminalJobHistoryFixture(t, ss, model.JobTypeMailRekey, model.JobStatusSucceeded, 40*24*time.Hour, true)
+	mfaRekey := insertTerminalJobHistoryFixture(t, ss, model.JobTypeMFARekey, model.JobStatusSucceeded, 40*24*time.Hour, true)
+	const keyID = "11111111111111111111111111111111"
+	_, err = ss.GetMaster().Exec(ctx, `UPDATE mail_key_state SET active_rekey_job_id = ?, required_primary_key_id = ? WHERE singleton`, mailRekey.String(), keyID)
+	require.NoError(t, err)
+	_, err = ss.GetMaster().Exec(ctx, `UPDATE mfa_key_state SET active_rekey_job_id = ?, required_primary_key_id = ? WHERE singleton`, mfaRekey.String(), keyID)
+	require.NoError(t, err)
 	self := insertTerminalJobHistoryFixture(t, ss, model.JobTypeCleanup, model.JobStatusSucceeded, time.Hour, false)
 	result, err := ss.Job().DeleteTerminalHistory(ctx, &store.JobHistoryCleanup{ExcludeJobID: self, Limit: 10,
-		Policies: []store.JobRetentionPolicy{{Type: model.JobTypeMailDeliver, SucceededCanceledAge: 30 * 24 * time.Hour, FailedAge: 90 * 24 * time.Hour}}})
+		Policies: []store.JobRetentionPolicy{
+			{Type: model.JobTypeMailDeliver, SucceededCanceledAge: 30 * 24 * time.Hour, FailedAge: 90 * 24 * time.Hour},
+			{Type: model.JobTypeMailRekey, SucceededCanceledAge: 30 * 24 * time.Hour, FailedAge: 90 * 24 * time.Hour},
+			{Type: model.JobTypeMFARekey, SucceededCanceledAge: 30 * 24 * time.Hour, FailedAge: 90 * 24 * time.Hour},
+		}})
 	require.NoError(t, err, "cleanup reached a referenced Job")
 	require.Equal(t, int64(1), result.Deleted)
 	require.True(t, result.Done)
@@ -159,6 +170,11 @@ func TestJobHistoryCleanupSkipsReferencedJobs(t *testing.T) {
 	require.True(t, store.IsNotFound(err), "unreferenced expired Job remains")
 	_, err = ss.Job().Get(ctx, delivery.JobID)
 	require.NoError(t, err, "referenced Job was removed")
+	var active string
+	require.NoError(t, ss.GetMaster().Get(ctx, &active, `SELECT active_rekey_job_id FROM mail_key_state WHERE singleton`))
+	require.Equal(t, mailRekey.String(), active)
+	require.NoError(t, ss.GetMaster().Get(ctx, &active, `SELECT active_rekey_job_id FROM mfa_key_state WHERE singleton`))
+	require.Equal(t, mfaRekey.String(), active)
 }
 
 func insertTerminalJobHistoryFixture(t *testing.T, ss *SQLStore, jobType model.JobType, status model.JobStatus, age time.Duration, withAttempt bool) model.JobID {
@@ -166,7 +182,7 @@ func insertTerminalJobHistoryFixture(t *testing.T, ss *SQLStore, jobType model.J
 	id := model.NewJobID()
 	completedAt := model.NowUTC().Add(-age)
 	createdAt := completedAt.Add(-time.Minute)
-	_, err := ss.GetMaster().Exec(context.Background(), `INSERT INTO jobs (id, type, status, created_at, updated_at, available_at, started_at, completed_at, command, dedupe_key, attempt_count, maximum_attempts, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '{}'::jsonb, ?, ?, 3, 1)`, id.String(), string(jobType), string(status), createdAt, completedAt, createdAt, createdAt, completedAt, id.String(), boolInt(withAttempt))
+	_, err := ss.GetMaster().Exec(context.Background(), `INSERT INTO jobs (id, type, status, created_at, updated_at, available_at, started_at, completed_at, command, dedupe_key, dedupe_policy, attempt_count, maximum_attempts, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '{}'::jsonb, ?, ?, ?, 3, 1)`, id.String(), string(jobType), string(status), createdAt, completedAt, createdAt, createdAt, completedAt, id.String(), model.JobDedupeActive, boolInt(withAttempt))
 	require.NoError(t, err)
 	if withAttempt {
 		attemptStatus := model.JobAttemptStatusFailed
@@ -183,7 +199,7 @@ func insertQueuedJobHistoryFixture(t *testing.T, ss *SQLStore, age time.Duration
 	t.Helper()
 	id := model.NewJobID()
 	at := model.NowUTC().Add(-age)
-	_, err := ss.GetMaster().Exec(context.Background(), `INSERT INTO jobs (id, type, status, created_at, updated_at, available_at, command, dedupe_key, maximum_attempts, revision) VALUES (?, ?, 'queued', ?, ?, ?, '{}'::jsonb, ?, 3, 1)`, id.String(), string(model.JobTypeProfilePictureGenerateDefault), at, at, at, id.String())
+	_, err := ss.GetMaster().Exec(context.Background(), `INSERT INTO jobs (id, type, status, created_at, updated_at, available_at, command, dedupe_key, dedupe_policy, maximum_attempts, revision) VALUES (?, ?, 'queued', ?, ?, ?, '{}'::jsonb, ?, ?, 3, 1)`, id.String(), string(model.JobTypeProfilePictureGenerateDefault), at, at, at, id.String(), model.JobDedupeActive)
 	require.NoError(t, err)
 	return id
 }

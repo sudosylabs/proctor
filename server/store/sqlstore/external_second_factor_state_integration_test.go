@@ -42,11 +42,6 @@ func TestExternalSecondFactorStateStore(t *testing.T) {
 			_, err := persistence.GetMaster().Exec(t.Context(), `UPDATE users SET disabled_at = now() WHERE id = ?`, userID.String())
 			require.NoError(t, err)
 		},
-		Backdate: func(t *testing.T, id model.ExternalSecondFactorStateID) {
-			_, err := persistence.GetMaster().Exec(t.Context(), `UPDATE external_second_factor_states SET
-               created_at = now() - interval '2 minutes', expires_at = now() - interval '1 minute' WHERE id = ?`, id.String())
-			require.NoError(t, err)
-		},
 		CheckWebSessionProof: func(t *testing.T, pause *model.ExternalSecondFactorState) {
 			session := &model.Session{UserID: pause.UserID, ClientType: model.SessionClientWeb,
 				AuthenticationGeneration: pause.AuthenticationGeneration, AuthenticationMethod: pause.AuthenticationMethod,

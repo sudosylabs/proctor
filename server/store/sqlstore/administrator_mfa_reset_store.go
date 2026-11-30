@@ -12,7 +12,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -26,12 +25,12 @@ func lockOfflineAdministratorRecovery(
 	tx *sqlxTxWrapper,
 	institutionID model.InstitutionID,
 	userID model.UserID,
-) (time.Time, error) {
+) error {
 	if err := lockServingNodeLeaseFence(ctx, tx); err != nil {
-		return time.Time{}, err
+		return err
 	}
 	if err := lockSystemAdministratorAuthenticationPaths(ctx, tx); err != nil {
-		return time.Time{}, err
+		return err
 	}
 
 	var installation installationStateRow
@@ -43,43 +42,43 @@ func lockOfflineAdministratorRecovery(
 		WHERE singleton = 1
 		FOR UPDATE`,
 	); err != nil {
-		return time.Time{}, translateError("installation", "singleton", err)
+		return translateError("installation", "singleton", err)
 	}
 
 	if installation.InstitutionID != institutionID.String() {
-		return time.Time{}, store.NewErrConflict("administrator_recovery", "installation_mismatch", nil)
+		return store.NewErrConflict("administrator_recovery", "installation_mismatch", nil)
 	}
 
-	var at time.Time
-	if err := tx.Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {
-		return time.Time{}, fmt.Errorf("read administrator recovery time: %w", err)
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return fmt.Errorf("read administrator recovery time: %w", err)
 	}
 
 	var serving bool
 	if err := tx.Get(ctx, &serving, `SELECT EXISTS(
 			SELECT 1 FROM serving_node_leases WHERE expires_at > ?
 		)`, at); err != nil {
-		return time.Time{}, fmt.Errorf("check live serving nodes: %w", err)
+		return fmt.Errorf("check live serving nodes: %w", err)
 	}
 	if serving {
-		return time.Time{}, store.NewErrConflict("administrator_recovery", "serving_node_active", nil)
+		return store.NewErrConflict("administrator_recovery", "serving_node_active", nil)
 	}
 
 	if _, err := getPendingAdministratorRecovery(ctx, tx); err == nil {
-		return time.Time{}, store.NewErrConflict("administrator_recovery", "pending", nil)
+		return store.NewErrConflict("administrator_recovery", "pending", nil)
 	} else if !errors.Is(err, sql.ErrNoRows) {
-		return time.Time{}, fmt.Errorf("read pending administrator recovery: %w", err)
+		return fmt.Errorf("read pending administrator recovery: %w", err)
 	}
 
 	active, err := isActiveSystemAdministrator(ctx, tx, userID.String(), at)
 	if err != nil {
-		return time.Time{}, err
+		return err
 	}
 	if !active {
-		return time.Time{}, store.NewErrConflict("administrator_recovery", "target_not_active_system_administrator", nil)
+		return store.NewErrConflict("administrator_recovery", "target_not_active_system_administrator", nil)
 	}
 
-	return model.TimeUTC(at), nil
+	return nil
 }
 
 func (s SQLInstallationStore) ResetAdministratorMFA(
@@ -98,7 +97,7 @@ func (s SQLInstallationStore) ResetAdministratorMFA(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*store.AdministratorMFAResetResult, error) {
-		if _, err := lockOfflineAdministratorRecovery(ctx, tx, input.InstitutionID, input.UserID); err != nil {
+		if err := lockOfflineAdministratorRecovery(ctx, tx, input.InstitutionID, input.UserID); err != nil {
 			return nil, err
 		}
 		if err := lockUserSessions(ctx, tx, input.UserID.String()); err != nil {
@@ -127,8 +126,8 @@ func (s SQLInstallationStore) ResetAdministratorMFA(
 			return nil, store.NewErrConflict("administrator_recovery", "primary_authentication_unavailable", nil)
 		}
 
-		var at time.Time
-		if err = tx.Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
 			return nil, err
 		}
 

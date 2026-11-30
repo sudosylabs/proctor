@@ -67,11 +67,14 @@ func (s SQLExternalIdentityStore) Link(
 		}
 
 		if !input.ExternalLoginStateID.IsZero() || recovery.ResetAt.Valid {
-			var startedAt time.Time
+			var proof struct {
+				CreatedAt time.Time `db:"created_at"`
+				ExpiresAt time.Time `db:"expires_at"`
+			}
 			if err := tx.Get(
 				ctx,
-				&startedAt,
-				`SELECT created_at
+				&proof,
+				`SELECT created_at, expires_at
 				FROM external_login_states
 				WHERE id = ?
 					AND purpose = 'connect'
@@ -79,7 +82,6 @@ func (s SQLExternalIdentityStore) Link(
 					AND provider = ?
 					AND audit_event_id = ?
 					AND consumed_at IS NOT NULL
-					AND expires_at > clock_timestamp()
 				FOR UPDATE`,
 				input.ExternalLoginStateID.String(),
 				identity.UserID.String(),
@@ -89,7 +91,15 @@ func (s SQLExternalIdentityStore) Link(
 				return nil, translateError("external_login_state", "", err)
 			}
 
-			if recovery.ResetAt.Valid && startedAt.Before(recovery.ResetAt.Time) {
+			at, err := databaseWallTime(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
+			if !at.Before(proof.ExpiresAt) {
+				return nil, store.NewErrNotFound("external_login_state", "")
+			}
+
+			if recovery.ResetAt.Valid && proof.CreatedAt.Before(recovery.ResetAt.Time) {
 				return nil, store.ErrAuthenticationGenerationChanged
 			}
 		}
@@ -182,8 +192,8 @@ func (s SQLExternalIdentityStore) Unlink(
 			return nil, store.ErrLastUsableAuthenticationMethod
 		}
 
-		var at time.Time
-		if getErr := tx.Get(ctx, &at, `SELECT clock_timestamp()`); getErr != nil {
+		at, getErr := databaseWallTime(ctx, tx)
+		if getErr != nil {
 			return nil, fmt.Errorf("read external identity unlink time: %w", getErr)
 		}
 
@@ -454,7 +464,7 @@ func (s SQLPasswordCredentialStore) Change(
 			return nil, err
 		}
 
-		databaseNow, err := jobDatabaseNow(ctx, tx)
+		databaseNow, err := databaseWallTime(ctx, tx)
 		if err != nil {
 			return nil, err
 		}

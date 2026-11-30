@@ -72,14 +72,14 @@ func updateBrowserSourceSettlement(ctx context.Context, tx *sqlxTxWrapper, statu
 		return invalidPersistedState("browser_submission", "value", model.ErrDeliveryInvalid)
 	}
 
-	state := "settled"
+	state := model.BrowserSubmissionSettled
 	switch {
 	case counts.Sources == 0:
-		state = "not_applicable"
+		state = model.BrowserSubmissionNotApplicable
 	case counts.Pending > 0:
-		state = "pending"
+		state = model.BrowserSubmissionPending
 	case counts.Incomplete > 0:
-		state = "incomplete"
+		state = model.BrowserSubmissionIncomplete
 	}
 
 	_, err = tx.Exec(

@@ -120,11 +120,3 @@ func (ss *SQLStore) SeedExpiredSession(ctx context.Context, id model.SessionID) 
 		idle_expires_at=idle_expires_at-interval '90 days',expires_at=expires_at-interval '90 days' WHERE id=?`, id.String())
 	return err
 }
-
-// SeedExpiredPersonalAccessToken ages a fixture without consulting the node clock.
-func (ss *SQLStore) SeedExpiredPersonalAccessToken(ctx context.Context, id model.PersonalAccessTokenID) error {
-	_, err := ss.GetMaster().Exec(ctx, `UPDATE personal_access_tokens SET created_at=created_at-interval '90 days',
-		updated_at=updated_at-interval '90 days',last_used_at=last_used_at-interval '90 days',
-		expires_at=expires_at-interval '90 days' WHERE id=?`, id.String())
-	return err
-}

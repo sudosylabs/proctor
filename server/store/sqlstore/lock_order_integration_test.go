@@ -159,6 +159,62 @@ func TestLockOrderRefreshAgainstBulkRevocation(t *testing.T) {
 	requireLockOrderResults(t, ctx, revoked, rotated)
 }
 
+func TestLockOrderSittingMailTerminalizationAgainstBundleRekey(t *testing.T) {
+	t.Parallel()
+	ctx, db := openLockOrderTest(t)
+	fixture := storetest.PrepareExamSittingMailRecoveryFixture(t, db)
+	occurrenceID := fixture.ExpiredOccurrence
+
+	var oldKey string
+	require.NoError(t, db.GetMaster().Get(ctx, &oldKey, `SELECT payload_key_id FROM mail_fanout_bundles WHERE id = ?`, occurrenceID.String()))
+	const newKey = "22222222222222222222222222222222"
+	var oldReferences int64
+	require.NoError(t, db.GetMaster().Get(ctx, &oldReferences, `SELECT active_references FROM mail_payload_keys WHERE key_id = ?`, oldKey))
+	require.GreaterOrEqual(t, oldReferences, int64(2), "another bundle must keep the retiring key in use")
+
+	rekey, rekeyPID := beginLockOrderTx(t, ctx, db)
+	_, err := rekey.Exec(ctx, `SELECT id FROM mail_fanout_bundles WHERE id = ? FOR UPDATE`, occurrenceID.String())
+	require.NoError(t, err)
+
+	maintenance, maintenancePID := beginLockOrderTx(t, ctx, db)
+	// MaintainMailExpansions owns the fan-out row before terminalizing it.
+	_, err = maintenance.Exec(ctx, `SELECT occurrence_id FROM exam_sitting_mail_fanouts WHERE occurrence_id = ? FOR UPDATE`, occurrenceID.String())
+	require.NoError(t, err)
+	at, err := databaseWallTime(ctx, maintenance)
+	require.NoError(t, err)
+	terminalized := runLockOrderTx(maintenance, func() error {
+		_, terminalErr := terminalizeSittingMailExpansion(ctx, maintenance, occurrenceID, at.Add(-time.Minute), at)
+		return terminalErr
+	})
+	waitForLockOrderBlock(t, ctx, db, maintenancePID, rekeyPID, terminalized)
+
+	// Apply the same bundle and reference changes as ReplaceRekeyTarget in
+	// the transaction whose bundle lock blocked maintenance.
+	rekeyed := runLockOrderTx(rekey, func() error {
+		if _, execErr := rekey.Exec(ctx, `UPDATE mail_fanout_bundles
+			SET payload_key_id = ?, encrypted_payload = jsonb_set(encrypted_payload, '{key_id}', to_jsonb(?::text))
+			WHERE id = ?`, newKey, newKey, occurrenceID.String()); execErr != nil {
+			return execErr
+		}
+		if dropErr := decrementMailPayloadKeyReference(ctx, rekey, oldKey); dropErr != nil {
+			return dropErr
+		}
+		return incrementMailPayloadKeyReference(ctx, rekey, newKey)
+	})
+	requireLockOrderResults(t, ctx, rekeyed, terminalized)
+
+	var after struct {
+		Old int64 `db:"old_references"`
+		New int64 `db:"new_references"`
+	}
+	require.NoError(t, db.GetMaster().Get(ctx, &after, `SELECT
+		COALESCE(SUM(active_references) FILTER (WHERE key_id = ?), 0) AS old_references,
+		COALESCE(SUM(active_references) FILTER (WHERE key_id = ?), 0) AS new_references
+		FROM mail_payload_keys`, oldKey, newKey))
+	require.Equal(t, oldReferences-1, after.Old, "terminalization changed the retiring key after rekey")
+	require.Zero(t, after.New, "terminalization kept a reference to the rotated bundle")
+}
+
 func openLockOrderTest(t *testing.T) (context.Context, *SQLStore) {
 	t.Helper()
 	db := openTestStore(t)

@@ -18,6 +18,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/storetest"
 )
 
 func TestDesktopAuthorizationAuthenticationClock(t *testing.T) {
@@ -53,14 +54,12 @@ func TestDesktopAuthorizationAuthenticationClock(t *testing.T) {
 		{name: "old external authentication with future MFA", external: true, authOffset: -time.Hour, mfaOffset: time.Minute, mfa: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			transaction, handle, proof, state, _ := desktopAuthorizationTransactionForSQLTest(model.NowUTC(), institution.ID)
+			transaction, handle, proof, state, _ := desktopAuthorizationTransactionForSQLTest(institution.ID)
 			created, err := persistence.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
 			require.NoError(t, err)
 			binding, err := bindDesktopAuthorizationForSQLTest(ctx, persistence, handle, proof, state)
 			require.NoError(t, err)
-			var before time.Time
-			err = persistence.GetMaster().Get(ctx, &before, `SELECT clock_timestamp()`)
-			require.NoError(t, err)
+			before := storetest.DatabaseNow(t, persistence)
 			input := &store.DesktopAuthorizationAuthentication{
 				BindingHash: model.HashToken(binding), UserID: user.ID, AuthenticationMethod: "password",
 				PasswordProof: password, AuthenticationStrength: model.AuthenticationSingleFactor,
@@ -78,9 +77,7 @@ func TestDesktopAuthorizationAuthenticationClock(t *testing.T) {
 			require.NoError(t, err, "AuthenticateDesktopAuthorization()")
 			require.NotNil(t, result, "AuthenticateDesktopAuthorization()")
 			require.False(t, result.Denied, "AuthenticateDesktopAuthorization()")
-			var after time.Time
-			err = persistence.GetMaster().Get(ctx, &after, `SELECT clock_timestamp()`)
-			require.NoError(t, err)
+			after := storetest.DatabaseNow(t, persistence)
 			var row browserAuthenticationRow
 			err = persistence.GetMaster().Get(ctx, &row, `SELECT `+browserAuthenticationColumns+` FROM browser_authentication_transactions WHERE id=?`, created.ID.String())
 			require.NoError(t, err)
@@ -130,7 +127,7 @@ func TestDesktopAuthorizationContextReportsAuthoritativeRequestTime(t *testing.T
 	resetPristineTestStore(t, persistence)
 	institution, err := persistence.SeedInstitution(ctx, &model.Institution{Name: "desktop-requested", DisplayName: "Desktop Requested"})
 	require.NoError(t, err)
-	transaction, handle, proof, state, _ := desktopAuthorizationTransactionForSQLTest(model.NowUTC(), institution.ID)
+	transaction, handle, proof, state, _ := desktopAuthorizationTransactionForSQLTest(institution.ID)
 	created, err := persistence.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
 	require.NoError(t, err)
 	binding, err := bindDesktopAuthorizationForSQLTest(ctx, persistence, handle, proof, state)

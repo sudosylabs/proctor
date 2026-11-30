@@ -36,6 +36,7 @@ func srv(path string) string {
 	return serverModule + "/" + path
 }
 
+// These rules mirror depguard for the files outside its build context.
 var importRules = []importRule{
 	{
 		reason: "the domain model is a leaf; it uses only its own helpers and canonical JSON",

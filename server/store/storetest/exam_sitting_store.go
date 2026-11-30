@@ -133,6 +133,9 @@ func TestExamSittingStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.True(t, completedFanout.CompletedAt.Valid)
 	require.Nil(t, completedFanout.Bundle)
+	persistedFanout, err := ss.ExamSitting().GetMailFanout(ctx, fanout.Occurrence.ID)
+	require.NoError(t, err)
+	require.Nil(t, persistedFanout.Bundle, "completion left the fan-out attached to its bundle")
 	lateInput := newUser()
 	lateInput.EmailVerified = true
 	lateCandidate, err := createUser(t, ctx, ss, lateInput)
@@ -220,11 +223,12 @@ func TestExamSittingStore(t *testing.T, ss store.Store) {
 	newStart, newEnd := start.Add(time.Hour), end.Add(time.Hour)
 	updatedOpen, updatedDeadline := newExamSittingLifecycleJobs(t, sitting.ID, 2, newStart, newEnd)
 	updateAudit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
+	rescheduledMail := newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailRescheduled, model.MailTemplateExamSittingRescheduled)
 	updated, err := ss.ExamSitting().UpdateSchedule(ctx, &store.ExamSittingScheduleUpdate{ExamID: fixture.examID, SittingID: sitting.ID,
 		ActorUserID: fixture.actor.ID, ExpectedRevision: 1, ExamRevisionID: fixture.revisionID, ClassID: fixture.class.ID,
 		ScheduledStartAt: newStart, ScheduledEndAt: newEnd, OpenJob: updatedOpen, DeadlineJob: updatedDeadline,
 		AuditEventID: updateAudit.ID, AuditAt: model.NowUTC(),
-		Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailRescheduled, model.MailTemplateExamSittingRescheduled)},
+		Mail: rescheduledMail},
 		examCommand(fixture.actor.ID, "exam.sitting.schedule.update", "sitting-update", "sitting-update-command"))
 	require.NoError(t, err)
 	require.True(t, updated.Value.ConsistentAndValid(), "UpdateSchedule returned a result inconsistent with its request")
@@ -245,6 +249,10 @@ func TestExamSittingStore(t *testing.T, ss store.Store) {
 	require.Equal(t, model.ExamSittingCanceled, canceled.Value.Sitting.State)
 	require.Equal(t, model.ExamSittingReasonManagerCanceled, canceled.Value.Sitting.ReasonCode)
 	require.Equal(t, int64(3), canceled.Value.Sitting.Revision)
+	supersededFanout, err := ss.ExamSitting().GetMailFanout(ctx, rescheduledMail.Occurrence.ID)
+	require.NoError(t, err)
+	require.True(t, supersededFanout.CompletedAt.Valid)
+	require.Nil(t, supersededFanout.Bundle, "supersession left the fan-out attached to its bundle")
 	audit, err := ss.Audit().Get(ctx, cancelAudit.ID)
 	require.NoError(t, err)
 	require.False(t, bytes.Contains(audit.Result, []byte("Room unavailable")))

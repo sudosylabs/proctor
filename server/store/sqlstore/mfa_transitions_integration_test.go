@@ -19,6 +19,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/storetest"
 )
 
 func TestMFAEnrollmentRechecksDeadlinesAfterSessionRowLock(t *testing.T) {
@@ -29,11 +30,23 @@ func TestMFAEnrollmentRechecksDeadlinesAfterSessionRowLock(t *testing.T) {
 			defer cancel()
 			f := mfaRecoveryFixture(t, ctx)
 			s := f.persistence
-			audit, _ := mfaSQLSecurityNoticeFixture(t, ctx, s, f.target, model.MailTemplateIdentityMFAEnabled, model.NowUTC())
+			audit, _ := mfaSQLSecurityNoticeFixture(t, ctx, s, f.target, model.MailTemplateIdentityMFAEnabled, storetest.DatabaseNow(t, s))
 			input := &store.MFAPendingEnrollment{Principal: mfaSQLPrincipal(f.targetSession, f.targetCredential),
 				Credential: &model.MFACredential{UserID: f.target.ID, State: model.MFAStatePending,
 					EncryptedSecret: "pending-secret", EncryptionKeyID: "0123456789abcdef0123456789abcdef"},
 				Lifetime: time.Minute, RecentAuthenticationTTL: time.Hour, AuditEventID: audit.ID}
+			deadline := storetest.DatabaseNow(t, s).Add(time.Minute)
+			var err error
+			switch name {
+			case "primary proof":
+				_, err = s.GetMaster().Exec(ctx, `UPDATE sessions SET authenticated_at=? WHERE id=?`, deadline.Add(-time.Hour), f.targetSession.ID.String())
+			case "Session":
+				_, err = s.GetMaster().Exec(ctx, `UPDATE sessions SET idle_expires_at=? WHERE id=?`, deadline, f.targetSession.ID.String())
+			case "access credential":
+				_, err = s.GetMaster().Exec(ctx, `UPDATE session_credentials SET expires_at=? WHERE id=?`, deadline, f.targetCredential.ID.String())
+			}
+			require.NoError(t, err)
+
 			controller, err := s.GetMaster().Begin(ctx)
 			require.NoError(t, err)
 			defer func() { _ = controller.Rollback() }()
@@ -48,21 +61,9 @@ func TestMFAEnrollmentRechecksDeadlinesAfterSessionRowLock(t *testing.T) {
 				_, callErr := s.MFA().SavePending(ctx, input)
 				finished <- callErr
 			}()
-			pid := waitForBlockedMailQuery(t, ctx, s, blockerPID, "FROM sessions")
-			// The query began after the helper's initial clock read. Place each
-			// deadline at that instant, now known to have passed, without sleeps.
-			var deadline time.Time
-			err = controller.Get(ctx, &deadline, `SELECT query_start FROM pg_stat_activity WHERE pid=?`, pid)
-			require.NoError(t, err)
-			switch name {
-			case "primary proof":
-				_, err = controller.Exec(ctx, `UPDATE sessions SET authenticated_at=? WHERE id=?`, deadline.Add(-time.Hour), id)
-			case "Session":
-				_, err = controller.Exec(ctx, `UPDATE sessions SET idle_expires_at=? WHERE id=?`, deadline, id)
-			case "access credential":
-				_, err = controller.Exec(ctx, `UPDATE session_credentials SET expires_at=? WHERE id=?`, deadline, f.targetCredential.ID.String())
-			}
-			require.NoError(t, err)
+			waitForBlockedMailQuery(t, ctx, s, blockerPID, "FROM sessions")
+			storetest.AdvanceClock(t, s, 2*time.Minute)
+
 			err = controller.Commit()
 			require.NoError(t, err)
 			select {

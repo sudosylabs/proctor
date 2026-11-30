@@ -22,7 +22,10 @@ func testSessionRename(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	user := saveUser(t, ctx, ss)
 	session, _, _ := saveSession(t, ctx, ss, user.ID.String(), 10)
-	at := model.NowUTC().Add(100 * time.Millisecond)
+	at := DatabaseNow(t, ss)
+	if at.Before(session.UpdatedAt) {
+		at = session.UpdatedAt
+	}
 	rename := func(userID model.UserID, id model.SessionID, auditID model.AuditEventID, name string) (*model.Session, error) {
 		return ss.Session().Rename(ctx, &store.SessionRename{
 			SessionID: id, UserID: userID, DeviceName: name, AuditEventID: auditID, AuditAt: at,
@@ -100,5 +103,23 @@ func testSessionRename(t *testing.T, ss store.Store) {
 		_, err = rename(user.ID, session.ID, attempt.ID, "Revoked browser")
 		require.True(t, store.IsNotFound(err), "renaming a revoked Session: error = %v", err)
 		requireDeviceName(t, "Office browser")
+	})
+
+	t.Run("ConcealsAnIdleExpiredSession", func(t *testing.T) {
+		owner, short, _ := saveSessionTimeFixture(t, ss, "idle", DatabaseNow(t, ss).Add(time.Minute))
+		attempt := saveSessionAuditAttempt(t, ctx, ss, owner.ID.String())
+		storeAt := DatabaseNow(t, ss)
+		AdvanceClock(t, ss, short.IdleExpiresAt.Sub(storeAt)+time.Second)
+		_, err := ss.Session().Rename(ctx, &store.SessionRename{
+			SessionID: short.ID, UserID: owner.ID, DeviceName: "Expired browser",
+			AuditEventID: attempt.ID, AuditAt: storeAt,
+		})
+		require.True(t, store.IsNotFound(err), "renaming an expired Session: %v", err)
+		stored, err := ss.Session().Get(ctx, short.ID)
+		require.NoError(t, err)
+		require.Equal(t, short.DeviceName, stored.DeviceName)
+		audit, err := ss.Audit().Get(ctx, attempt.ID)
+		require.NoError(t, err)
+		require.Equal(t, model.AuditStatusAttempt, audit.Status)
 	})
 }

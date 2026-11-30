@@ -41,13 +41,7 @@ func TestUserEmailChangePreservesLifecycleAcrossClockSkew(t *testing.T) {
 			resetTestStore(t, persistence)
 			institution, err := persistence.SeedInstitution(ctx, &model.Institution{Name: "email-clock", DisplayName: "Email Clock"})
 			require.NoError(t, err)
-			databaseNow := func() time.Time {
-				t.Helper()
-				var at time.Time
-				require.NoError(t, persistence.GetMaster().Get(ctx, &at, `SELECT clock_timestamp()`))
-				return model.TimeUTC(at)
-			}
-			now := databaseNow()
+			now := storetest.DatabaseNow(t, persistence)
 			future := now.Add(time.Hour)
 			createdAt := now.Add(-time.Hour)
 			if test.futureCreated {
@@ -102,7 +96,7 @@ func TestUserEmailChangePreservesLifecycleAcrossClockSkew(t *testing.T) {
 			audit.Status = model.AuditStatusAttempt
 			audit, err = persistence.Audit().Save(ctx, audit)
 			require.NoError(t, err)
-			before := databaseNow()
+			before := storetest.DatabaseNow(t, persistence)
 			changed, err := persistence.UserToken().ChangeEmail(ctx, &store.UserEmailChange{
 				UserID: user.ID, ExpectedRevision: user.Revision, NewEmail: token.Target, Token: token,
 				TokenLifetime: tokenLifetime, WarningLifetime: warningLifetime,
@@ -111,7 +105,7 @@ func TestUserEmailChangePreservesLifecycleAcrossClockSkew(t *testing.T) {
 				AuditEventID: audit.ID, AuditAt: before,
 			})
 			require.NoError(t, err)
-			after := databaseNow()
+			after := storetest.DatabaseNow(t, persistence)
 			persistedUser, err := persistence.User().Get(ctx, user.ID)
 			require.NoError(t, err)
 			err = persistedUser.Validate()
@@ -261,7 +255,7 @@ func TestPasswordResetSerializesWithResetTokenReissue(t *testing.T) {
 	persistence, institution, user, password := passwordProofFixture(t, ctx)
 	completion := passwordProofReset(t, ctx, persistence, institution, user)
 	next := &model.UserToken{UserID: user.ID, Purpose: model.UserTokenPasswordReset,
-		TokenHash: model.HashToken(model.NewCredentialToken()), Target: user.Email, ExpiresAt: model.NowUTC().Add(time.Hour)}
+		TokenHash: model.HashToken(model.NewCredentialToken()), Target: user.Email, ExpiresAt: storetest.DatabaseNow(t, persistence).Add(time.Hour)}
 	next.PrepareCreate(model.NewUserTokenID(), model.NowUTC())
 	occurrence, delivery, job := authenticationPolicyTestMail(t, next.UserID, model.MailOccurrenceID(next.ID.String()),
 		model.MailOccurrenceAccountToken, model.MailTemplateIdentityPasswordReset, model.JobTypeMailDeliverCredential,
@@ -322,11 +316,11 @@ func TestEmailVerificationConsumptionUsesPostgreSQLTime(t *testing.T) {
 	require.NoError(t, err)
 	user := saveIntegrationUser(t, ctx, persistence, &model.User{Username: "verification-consume-time", Email: "verification-consume-time@example.edu"})
 	token := &model.UserToken{UserID: user.ID, Purpose: model.UserTokenEmailVerification,
-		TokenHash: model.HashToken(model.NewCredentialToken()), Target: user.Email, ExpiresAt: model.NowUTC().Add(time.Hour)}
+		TokenHash: model.HashToken(model.NewCredentialToken()), Target: user.Email, ExpiresAt: storetest.DatabaseNow(t, persistence).Add(time.Hour)}
 	token, err = authenticationPolicyTestIssue(t, ctx, persistence, token,
 		authenticationPolicyTestAudit("authentication.email_verification.request", user.ID.String(), institution.ID.String()))
 	require.NoError(t, err)
-	behindNodeAt := expireTokenAfterObservedNodeTime(t, ctx, persistence, token.ID)
+	behindNodeAt := advancePastTokenExpiry(t, persistence, token)
 	_, err = persistence.UserToken().ConsumeEmailVerification(ctx, &store.EmailVerificationConsumption{TokenHash: token.TokenHash, Now: behindNodeAt, AuditEvent: authenticationPolicyTestAudit("authentication.email_verification.complete", "", institution.ID.String())})
 	require.True(t, store.IsNotFound(err), "expired verification with behind-node time error")
 	current, err := persistence.User().Get(ctx, user.ID)
@@ -353,11 +347,11 @@ func TestPasswordResetConsumptionUsesPostgreSQLTime(t *testing.T) {
 	session, _, err = storetest.SaveSession(ctx, persistence, sessionCreationForSQLTest(t, ctx, persistence, session, sessionCredentials, 10))
 	require.NoError(t, err)
 	token := &model.UserToken{UserID: user.ID, Purpose: model.UserTokenPasswordReset,
-		TokenHash: model.HashToken(model.NewCredentialToken()), Target: user.Email, ExpiresAt: model.NowUTC().Add(time.Hour)}
+		TokenHash: model.HashToken(model.NewCredentialToken()), Target: user.Email, ExpiresAt: storetest.DatabaseNow(t, persistence).Add(time.Hour)}
 	token, err = authenticationPolicyTestIssue(t, ctx, persistence, token,
 		authenticationPolicyTestAudit("authentication.password_reset.request", user.ID.String(), institution.ID.String()))
 	require.NoError(t, err)
-	behindNodeAt := expireTokenAfterObservedNodeTime(t, ctx, persistence, token.ID)
+	behindNodeAt := advancePastTokenExpiry(t, persistence, token)
 	completion := authenticationPolicyTestResetCompletion(t, user, token.TokenHash, "encoded-must-not-commit",
 		behindNodeAt, authenticationPolicyTestCompletionAudit(institution.ID.String()))
 	_, err = persistence.UserToken().ConsumePasswordReset(ctx, completion)
@@ -404,7 +398,7 @@ func TestUserTokenConsumptionPreservesLifecycleWhenNodeClockLeads(t *testing.T) 
 				updated_at=updated_at+INTERVAL '1 minute', password_changed_at=password_changed_at+INTERVAL '1 minute' WHERE id=?`, credential.ID.String())
 		}
 		token := &model.UserToken{UserID: user.ID, Purpose: purpose,
-			TokenHash: model.HashToken(model.NewCredentialToken()), Target: user.Email, ExpiresAt: model.NowUTC().Add(time.Hour)}
+			TokenHash: model.HashToken(model.NewCredentialToken()), Target: user.Email, ExpiresAt: storetest.DatabaseNow(t, persistence).Add(time.Hour)}
 		action := "authentication.email_verification.request"
 		if purpose == model.UserTokenPasswordReset {
 			action = "authentication.password_reset.request"
@@ -489,21 +483,12 @@ func assertExpiredConsumptionAuditAbsent(t *testing.T, ctx context.Context, pers
 	require.Empty(t, audits, "expired consumption audits")
 }
 
-func expireTokenAfterObservedNodeTime(t *testing.T, ctx context.Context, persistence *SQLStore, tokenID model.UserTokenID) time.Time {
+func advancePastTokenExpiry(t *testing.T, persistence *SQLStore, token *model.UserToken) time.Time {
 	t.Helper()
-	var behindNodeAt time.Time
-	require.NoError(t, persistence.GetMaster().Get(ctx, &behindNodeAt, `SELECT GREATEST(clock_timestamp(), created_at + interval '10 milliseconds') FROM user_tokens WHERE id=?`, tokenID.String()))
-	expiresAt := model.TimeUTC(behindNodeAt).Add(time.Millisecond)
-	_, err := persistence.GetMaster().Exec(ctx, `UPDATE user_tokens SET expires_at=? WHERE id=?`, expiresAt, tokenID.String())
-	require.NoError(t, err)
-	for {
-		var expired bool
-		require.NoError(t, persistence.GetMaster().Get(ctx, &expired, `SELECT clock_timestamp()>=?`, expiresAt))
-		if expired {
-			return model.TimeUTC(behindNodeAt)
-		}
-		require.NoError(t, ctx.Err())
-	}
+	now := storetest.DatabaseNow(t, persistence)
+	require.True(t, now.Before(token.ExpiresAt), "fixture token must start live")
+	storetest.AdvanceClock(t, persistence, token.ExpiresAt.Sub(now)+time.Second)
+	return now
 }
 
 // TestUserTokenReissueFencesConcurrentDeliveryStart proves the purpose lock
@@ -520,7 +505,7 @@ func TestUserTokenReissueFencesConcurrentDeliveryStart(t *testing.T) {
 	require.NoError(t, err)
 	user := saveIntegrationUser(t, ctx, persistence, &model.User{Username: "token-mail-fence", Email: "token-mail-fence@example.edu"})
 	first := &model.UserToken{UserID: user.ID, Purpose: model.UserTokenEmailVerification,
-		TokenHash: model.HashToken(model.NewCredentialToken()), Target: user.Email, ExpiresAt: model.NowUTC().Add(time.Hour)}
+		TokenHash: model.HashToken(model.NewCredentialToken()), Target: user.Email, ExpiresAt: storetest.DatabaseNow(t, persistence).Add(time.Hour)}
 	_, err = authenticationPolicyTestIssue(t, ctx, persistence, first,
 		authenticationPolicyTestAudit("authentication.email_verification.request", user.ID.String(), institution.ID.String()))
 	require.NoError(t, err)
@@ -563,7 +548,7 @@ func TestUserTokenReissueFencesConcurrentDeliveryStart(t *testing.T) {
 	}
 	issued := make(chan issueResult, 1)
 	second := &model.UserToken{UserID: user.ID, Purpose: model.UserTokenEmailVerification,
-		TokenHash: model.HashToken(model.NewCredentialToken()), Target: user.Email, ExpiresAt: model.NowUTC().Add(time.Hour)}
+		TokenHash: model.HashToken(model.NewCredentialToken()), Target: user.Email, ExpiresAt: storetest.DatabaseNow(t, persistence).Add(time.Hour)}
 	second.PrepareCreate(model.NewUserTokenID(), model.NowUTC())
 	occurrence, delivery, job := authenticationPolicyTestMail(t, second.UserID, model.MailOccurrenceID(second.ID.String()), model.MailOccurrenceAccountToken,
 		model.MailTemplateIdentityVerifyEmail, model.JobTypeMailDeliverCredential, second.CreatedAt, second.ExpiresAt)
@@ -609,7 +594,7 @@ func TestUserTokenConsumptionFencesConcurrentDeliveryStart(t *testing.T) {
 	require.NoError(t, err)
 	user := saveIntegrationUser(t, ctx, persistence, &model.User{Username: "token-consume-fence", Email: "token-consume-fence@example.edu"})
 	token := &model.UserToken{UserID: user.ID, Purpose: model.UserTokenEmailVerification,
-		TokenHash: model.HashToken(model.NewCredentialToken()), Target: user.Email, ExpiresAt: model.NowUTC().Add(time.Hour)}
+		TokenHash: model.HashToken(model.NewCredentialToken()), Target: user.Email, ExpiresAt: storetest.DatabaseNow(t, persistence).Add(time.Hour)}
 	token, err = authenticationPolicyTestIssue(t, ctx, persistence, token,
 		authenticationPolicyTestAudit("authentication.email_verification.request", user.ID.String(), institution.ID.String()))
 	require.NoError(t, err)
@@ -688,26 +673,17 @@ func TestRecoveryDeliveryRelevanceUsesPostgreSQLTime(t *testing.T) {
 	require.NoError(t, err)
 	user := saveIntegrationUser(t, ctx, persistence, &model.User{Username: "token-database-time", Email: "token-database-time@example.edu"})
 	token := &model.UserToken{UserID: user.ID, Purpose: model.UserTokenEmailVerification,
-		TokenHash: model.HashToken(model.NewCredentialToken()), Target: user.Email, ExpiresAt: model.NowUTC().Add(time.Hour)}
+		TokenHash: model.HashToken(model.NewCredentialToken()), Target: user.Email, ExpiresAt: storetest.DatabaseNow(t, persistence).Add(time.Hour)}
 	token, err = authenticationPolicyTestIssue(t, ctx, persistence, token,
 		authenticationPolicyTestAudit("authentication.email_verification.request", user.ID.String(), institution.ID.String()))
 	require.NoError(t, err)
-	_, err = persistence.GetMaster().Exec(ctx, `UPDATE user_tokens SET
-		created_at=clock_timestamp()-interval '2 seconds',
-		updated_at=clock_timestamp()-interval '2 seconds',
-		expires_at=clock_timestamp()-interval '1 second'
-		WHERE id=?`, token.ID.String())
-	require.NoError(t, err)
-	var expiredAtDatabase bool
-	err = persistence.GetMaster().Get(ctx, &expiredAtDatabase, `SELECT expires_at < clock_timestamp() FROM user_tokens WHERE id=?`, token.ID.String())
-	require.NoError(t, err, "database expiry observation")
-	require.True(t, expiredAtDatabase, "database expiry observation")
+	behindNodeAt := advancePastTokenExpiry(t, persistence, token)
 	deliveries, err := persistence.Mail().ListDeliveries(ctx, store.MailDeliveryListOptions{TemplateKeys: []model.MailTemplateKey{model.MailTemplateIdentityVerifyEmail}, Limit: 10})
 	require.NoError(t, err, "delivery")
 	require.Len(t, deliveries, 1, "delivery")
 	// The supplied node time deliberately predates expiry. PostgreSQL time is
 	// authoritative and must still suppress the expired token.
-	result, err := persistence.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: deliveries[0].ID, ExpectedRevision: deliveries[0].Revision, At: token.CreatedAt})
+	result, err := persistence.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: deliveries[0].ID, ExpectedRevision: deliveries[0].Revision, At: behindNodeAt})
 	require.NoError(t, err, "StartDelivery with stale node clock = %#v", result)
 	require.Equal(t, model.MailDeliverySuppressed, result.State, "StartDelivery with stale node clock = %#v", result)
 	require.Equal(t, model.MailDeliveryObsoleteCode, result.PublicFailureCode, "StartDelivery with stale node clock = %#v", result)
@@ -785,7 +761,7 @@ func TestUserTokenIssueSerializesWithTargetChange(t *testing.T) {
 	}()
 	updatePID := waitForBlockedMailQuery(t, ctx, persistence, controllerPID, "UPDATE users")
 	token := &model.UserToken{UserID: user.ID, Purpose: model.UserTokenEmailVerification,
-		TokenHash: model.HashToken(model.NewCredentialToken()), Target: staleEmail, ExpiresAt: model.NowUTC().Add(time.Hour)}
+		TokenHash: model.HashToken(model.NewCredentialToken()), Target: staleEmail, ExpiresAt: storetest.DatabaseNow(t, persistence).Add(time.Hour)}
 	token.PrepareCreate(model.NewUserTokenID(), model.NowUTC())
 	occurrence, delivery, job := authenticationPolicyTestMail(t, token.UserID, model.MailOccurrenceID(token.ID.String()),
 		model.MailOccurrenceAccountToken, model.MailTemplateIdentityVerifyEmail, model.JobTypeMailDeliverCredential,

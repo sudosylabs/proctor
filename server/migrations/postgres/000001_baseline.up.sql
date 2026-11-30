@@ -27,11 +27,11 @@ CREATE TABLE institutions (
     name varchar(64) NOT NULL,
     display_name varchar(512) NOT NULL,
     description varchar(4096) NOT NULL DEFAULT '',
-    exam_resource_max_count integer NOT NULL DEFAULT 10 CHECK (exam_resource_max_count > 0),
-    exam_resource_max_bytes bigint NOT NULL DEFAULT 10485760 CHECK (exam_resource_max_bytes > 0),
-    exam_workspace_max_entries integer NOT NULL DEFAULT 500 CHECK (exam_workspace_max_entries > 0),
-    exam_workspace_max_file_bytes bigint NOT NULL DEFAULT 10485760 CHECK (exam_workspace_max_file_bytes > 0),
-    exam_workspace_max_total_bytes bigint NOT NULL DEFAULT 52428800 CHECK (
+    exam_resource_max_count integer NOT NULL CHECK (exam_resource_max_count > 0),
+    exam_resource_max_bytes bigint NOT NULL CHECK (exam_resource_max_bytes > 0),
+    exam_workspace_max_entries integer NOT NULL CHECK (exam_workspace_max_entries > 0),
+    exam_workspace_max_file_bytes bigint NOT NULL CHECK (exam_workspace_max_file_bytes > 0),
+    exam_workspace_max_total_bytes bigint NOT NULL CHECK (
         exam_workspace_max_total_bytes >= exam_workspace_max_file_bytes
     ),
     singleton boolean NOT NULL DEFAULT true CHECK (singleton),
@@ -50,7 +50,7 @@ CREATE TABLE academic_units (
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
     institution_id varchar(26) NOT NULL REFERENCES institutions(id),
     parent_id varchar(26) REFERENCES academic_units(id),
-    kind varchar(32) NOT NULL DEFAULT 'other'
+    kind varchar(32) NOT NULL
         CHECK (kind IN ('faculty', 'school', 'department', 'office', 'other')),
     name varchar(64) NOT NULL,
     display_name varchar(512) NOT NULL,
@@ -74,7 +74,7 @@ CREATE TABLE programmes (
     archived_at timestamptz,
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
     academic_unit_id varchar(26) NOT NULL REFERENCES academic_units(id),
-    kind varchar(32) NOT NULL DEFAULT 'other'
+    kind varchar(32) NOT NULL
         CHECK (kind IN ('undergraduate', 'postgraduate', 'other')),
     name varchar(64) NOT NULL,
     display_name varchar(512) NOT NULL,
@@ -184,7 +184,7 @@ CREATE TABLE jobs (
     result jsonb,
     public_error_code varchar(128) NOT NULL DEFAULT '',
     dedupe_key varchar(255) NOT NULL,
-    dedupe_policy varchar(16) NOT NULL DEFAULT 'active' CHECK (dedupe_policy IN ('active', 'permanent')),
+    dedupe_policy varchar(16) NOT NULL CHECK (dedupe_policy IN ('active', 'permanent')),
     attempt_count integer NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
     maximum_attempts integer NOT NULL CHECK (maximum_attempts > 0),
     work_reserved integer NOT NULL DEFAULT 0 CHECK (work_reserved >= 0),
@@ -394,9 +394,8 @@ CREATE INDEX users_sort_name_idx ON users (sort_name, id) WHERE archived_at IS N
 CREATE INDEX users_created_at_id_idx ON users (created_at, id) WHERE archived_at IS NULL;
 CREATE INDEX users_last_activity_at_idx
     ON users ((COALESCE(last_activity_at, '-infinity'::timestamptz)), id) WHERE archived_at IS NULL;
--- A Job keeps its history when the User who started it is deleted.
 ALTER TABLE jobs ADD CONSTRAINT jobs_created_by_user_id_fkey
-    FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL;
+    FOREIGN KEY (created_by_user_id) REFERENCES users(id);
 CREATE INDEX jobs_created_by_user_id_idx
     ON jobs (created_by_user_id) WHERE created_by_user_id IS NOT NULL;
 CREATE INDEX users_directory_search_idx
@@ -409,7 +408,7 @@ CREATE INDEX users_directory_search_idx
     ) WHERE archived_at IS NULL;
 
 CREATE TABLE user_settings_documents (
-    user_id varchar(26) PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    user_id varchar(26) PRIMARY KEY REFERENCES users(id),
     source text NOT NULL,
     format_version integer NOT NULL CHECK (format_version > 0),
     revision varchar(26) NOT NULL,
@@ -612,7 +611,7 @@ CREATE INDEX onboarding_imports_progression_source_idx
     WHERE mode = 'student_progression';
 
 CREATE TABLE onboarding_import_rows (
-    import_id varchar(26) NOT NULL REFERENCES onboarding_imports(id) ON DELETE CASCADE,
+    import_id varchar(26) NOT NULL REFERENCES onboarding_imports(id),
     row_number integer NOT NULL CHECK (row_number > 0),
     reference varchar(128) NOT NULL,
     operation varchar(64) NOT NULL,
@@ -810,7 +809,7 @@ CREATE TABLE mail_payload_keys (
     active_references bigint NOT NULL CHECK (active_references >= 0),
     -- When the key's current use began: its first reference since it last had
     -- none. A key with no references has no row.
-    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+    created_at timestamptz NOT NULL
 );
 
 -- Fan-out expansion is delivered in later mail slices, but its frozen bundle
@@ -832,7 +831,7 @@ CREATE TABLE mail_key_state (
     singleton boolean PRIMARY KEY DEFAULT TRUE CHECK (singleton),
     required_primary_key_id char(32)
         CHECK (required_primary_key_id ~ '^[0-9a-f]{32}$'),
-    active_rekey_job_id varchar(26) REFERENCES jobs(id) ON DELETE SET NULL,
+    active_rekey_job_id varchar(26) REFERENCES jobs(id),
     updated_at timestamptz NOT NULL,
     CONSTRAINT mail_key_state_operation_check CHECK (
         active_rekey_job_id IS NULL OR required_primary_key_id IS NOT NULL
@@ -908,7 +907,7 @@ CREATE UNIQUE INDEX password_credentials_user_id_key
 CREATE TABLE password_history_entries (
     id varchar(26) PRIMARY KEY,
     created_at timestamptz NOT NULL,
-    user_id varchar(26) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id varchar(26) NOT NULL REFERENCES users(id),
     password_hash varchar(1024) NOT NULL,
     password_changed_at timestamptz NOT NULL,
     CONSTRAINT password_history_entries_lifecycle_check CHECK (created_at >= password_changed_at)
@@ -1002,11 +1001,11 @@ CREATE INDEX exams_archived_updated_at_id_idx
     ON exams (updated_at DESC, id DESC) WHERE archived_at IS NOT NULL;
 
 CREATE TABLE exam_drafts (
-    exam_id varchar(26) PRIMARY KEY REFERENCES exams(id) ON DELETE CASCADE,
+    exam_id varchar(26) PRIMARY KEY REFERENCES exams(id),
     title text NOT NULL,
     instructions_markdown text NOT NULL DEFAULT '',
     policy jsonb NOT NULL,
-    browser_policy jsonb NOT NULL DEFAULT '{"enabled":false}'::jsonb,
+    browser_policy jsonb NOT NULL,
     base_revision_id varchar(26),
     updated_at timestamptz NOT NULL,
     updated_by_user_id varchar(26) NOT NULL REFERENCES users(id),
@@ -1024,7 +1023,7 @@ CREATE INDEX exam_drafts_title_search_idx
 CREATE INDEX exam_drafts_updated_by_user_id_idx ON exam_drafts (updated_by_user_id);
 
 CREATE TABLE exam_managers (
-    exam_id varchar(26) NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+    exam_id varchar(26) NOT NULL REFERENCES exams(id),
     user_id varchar(26) NOT NULL REFERENCES users(id),
     granted_by_user_id varchar(26) NOT NULL REFERENCES users(id),
     granted_at timestamptz NOT NULL,
@@ -1047,14 +1046,14 @@ ALTER TABLE exams
 -- removal.
 CREATE TABLE exam_resource_identities (
     id varchar(26) PRIMARY KEY,
-    exam_id varchar(26) NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+    exam_id varchar(26) NOT NULL REFERENCES exams(id),
     file_entry_id varchar(26) NOT NULL UNIQUE REFERENCES file_entries(id),
     UNIQUE (exam_id, id, file_entry_id)
 );
 
 CREATE TABLE exam_resources (
     id varchar(26) PRIMARY KEY,
-    exam_id varchar(26) NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+    exam_id varchar(26) NOT NULL REFERENCES exams(id),
     file_entry_id varchar(26) NOT NULL REFERENCES file_entries(id),
     selected_file_revision_id varchar(26) NOT NULL,
     display_name text NOT NULL,
@@ -1085,7 +1084,7 @@ CREATE UNIQUE INDEX exam_resources_active_position_key
 
 CREATE TABLE exam_starter_workspace_objects (
     id varchar(26) PRIMARY KEY,
-    exam_id varchar(26) NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+    exam_id varchar(26) NOT NULL REFERENCES exams(id),
     created_by_user_id varchar(26) NOT NULL REFERENCES users(id),
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL,
@@ -1153,7 +1152,7 @@ CREATE INDEX exam_starter_workspace_objects_expiry_idx
 
 CREATE TABLE exam_starter_workspace_entries (
     id varchar(26) PRIMARY KEY,
-    exam_id varchar(26) NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+    exam_id varchar(26) NOT NULL REFERENCES exams(id),
     kind varchar(16) NOT NULL CHECK (kind IN ('file', 'directory')),
     path text NOT NULL,
     current_object_id varchar(26),
@@ -1212,11 +1211,11 @@ CREATE TABLE exam_revisions (
     candidate_correction_acknowledgement_required boolean,
     starter_workspace_digest char(64) NOT NULL CHECK (starter_workspace_digest ~ '^[0-9a-f]{64}$'),
     content_digest char(64) NOT NULL CHECK (content_digest ~ '^[0-9a-f]{64}$'),
-    exam_resource_max_count integer NOT NULL DEFAULT 10 CHECK (exam_resource_max_count > 0),
-    exam_resource_max_bytes bigint NOT NULL DEFAULT 10485760 CHECK (exam_resource_max_bytes > 0),
-    exam_workspace_max_entries integer NOT NULL DEFAULT 500 CHECK (exam_workspace_max_entries > 0),
-    exam_workspace_max_file_bytes bigint NOT NULL DEFAULT 10485760 CHECK (exam_workspace_max_file_bytes > 0),
-    exam_workspace_max_total_bytes bigint NOT NULL DEFAULT 52428800 CHECK (
+    exam_resource_max_count integer NOT NULL CHECK (exam_resource_max_count > 0),
+    exam_resource_max_bytes bigint NOT NULL CHECK (exam_resource_max_bytes > 0),
+    exam_workspace_max_entries integer NOT NULL CHECK (exam_workspace_max_entries > 0),
+    exam_workspace_max_file_bytes bigint NOT NULL CHECK (exam_workspace_max_file_bytes > 0),
+    exam_workspace_max_total_bytes bigint NOT NULL CHECK (
         exam_workspace_max_total_bytes >= exam_workspace_max_file_bytes
     ),
     resource_count smallint NOT NULL CHECK (resource_count >= 0),
@@ -1332,7 +1331,7 @@ CREATE TABLE exam_sittings (
     id varchar(26) PRIMARY KEY,
     exam_id varchar(26) NOT NULL REFERENCES exams(id),
     exam_revision_id varchar(26) NOT NULL,
-    exam_revision_sealed boolean NOT NULL DEFAULT true CHECK (exam_revision_sealed),
+    exam_revision_sealed boolean NOT NULL CHECK (exam_revision_sealed),
     class_id varchar(26) NOT NULL REFERENCES classes(id),
     scheduled_start_at timestamptz NOT NULL,
     scheduled_end_at timestamptz NOT NULL,
@@ -1493,7 +1492,7 @@ CREATE INDEX class_members_class_user_history_idx
 -- destroys the shared recoverable payload without deleting mail history.
 CREATE TABLE exam_sitting_mail_fanouts (
     occurrence_id varchar(26) PRIMARY KEY REFERENCES mail_occurrences(id),
-    bundle_id varchar(26) UNIQUE REFERENCES mail_fanout_bundles(id) ON DELETE SET NULL,
+    bundle_id varchar(26) UNIQUE REFERENCES mail_fanout_bundles(id),
     exam_sitting_id varchar(26) NOT NULL REFERENCES exam_sittings(id),
     sitting_revision bigint NOT NULL CHECK (sitting_revision > 0),
     prior_class_id varchar(26) REFERENCES classes(id),
@@ -2337,7 +2336,7 @@ CREATE TABLE exam_attempt_focus_loss_pending (
     PRIMARY KEY (exam_attempt_id, generation, sequence),
     CONSTRAINT exam_attempt_focus_loss_pending_evaluation_fkey
         FOREIGN KEY (exam_attempt_id, generation)
-        REFERENCES exam_attempt_focus_loss_evaluations(exam_attempt_id, generation) ON DELETE CASCADE,
+        REFERENCES exam_attempt_focus_loss_evaluations(exam_attempt_id, generation),
     CONSTRAINT exam_attempt_focus_loss_pending_participation_fkey
         FOREIGN KEY (participation_id, exam_attempt_id, generation)
         REFERENCES exam_attempt_participations(id, exam_attempt_id, generation)
@@ -2707,8 +2706,8 @@ CREATE TABLE submission_reviews (
 -- its candidate notice. The terminal aggregate consumes this bounded row so
 -- callers cannot substitute a node-supplied release time.
 CREATE TABLE submission_review_release_preparations (
-    submission_review_id varchar(26) PRIMARY KEY REFERENCES submission_reviews(id) ON DELETE CASCADE,
-    submission_id varchar(26) NOT NULL REFERENCES exam_submissions(id) ON DELETE CASCADE,
+    submission_review_id varchar(26) PRIMARY KEY REFERENCES submission_reviews(id),
+    submission_id varchar(26) NOT NULL REFERENCES exam_submissions(id),
     expected_review_revision bigint NOT NULL CHECK (expected_review_revision > 0),
     release_at timestamptz NOT NULL,
     CONSTRAINT submission_review_release_preparations_review_submission_fkey
@@ -2723,7 +2722,7 @@ CREATE TABLE submission_review_release_preparations (
 -- Each manager reopening of a finalized review, with the manager's private
 -- reason. Append-only: it is the record of why a decision was revisited.
 CREATE TABLE submission_review_reopenings (
-    submission_review_id varchar(26) NOT NULL REFERENCES submission_reviews(id) ON DELETE CASCADE,
+    submission_review_id varchar(26) NOT NULL REFERENCES submission_reviews(id),
     review_revision bigint NOT NULL CHECK (review_revision > 1),
     actor_user_id varchar(26) NOT NULL REFERENCES users(id),
     reason text NOT NULL,
@@ -2976,7 +2975,7 @@ CREATE TABLE mfa_key_state (
     singleton boolean PRIMARY KEY DEFAULT TRUE CHECK (singleton),
     required_primary_key_id char(32)
         CHECK (required_primary_key_id ~ '^[0-9a-f]{32}$'),
-    active_rekey_job_id varchar(26) REFERENCES jobs(id) ON DELETE SET NULL,
+    active_rekey_job_id varchar(26) REFERENCES jobs(id),
     updated_at timestamptz NOT NULL,
     CONSTRAINT mfa_key_state_operation_check CHECK (
         active_rekey_job_id IS NULL OR required_primary_key_id IS NOT NULL
@@ -3078,7 +3077,7 @@ CREATE TABLE browser_authentication_transactions (
     expired_at timestamptz,
     -- Desktop reauthentication refreshes primary proof on this exact live
     -- Desktop Session; only that Session's registered key may complete it.
-    session_id varchar(26) REFERENCES sessions(id) ON DELETE CASCADE,
+    session_id varchar(26) REFERENCES sessions(id),
     desktop_registration_id varchar(26) REFERENCES desktop_registrations(id),
     dpop_key_thumbprint varchar(43),
     CONSTRAINT browser_authentication_transactions_desktop_session_check CHECK (
@@ -3644,7 +3643,7 @@ CREATE UNIQUE INDEX environment_profiles_live_name_key
 CREATE INDEX environment_profiles_created_by_user_id_idx ON environment_profiles (created_by_user_id);
 
 CREATE TABLE access_policy_transitions (
-    access_policy_id varchar(26) NOT NULL REFERENCES access_policies(id) ON DELETE CASCADE,
+    access_policy_id varchar(26) NOT NULL REFERENCES access_policies(id),
     from_revision bigint NOT NULL CHECK (from_revision > 0),
     to_revision bigint NOT NULL CHECK (to_revision = from_revision + 1),
     actor_user_id varchar(26) NOT NULL REFERENCES users(id),
@@ -4706,13 +4705,13 @@ CREATE TABLE retention_expiry_schedules (
 CREATE INDEX retention_expiry_schedules_deadline_idx ON retention_expiry_schedules (expires_after,record_kind,record_id);
 
 CREATE TABLE retention_notices (
-    retirement_id varchar(26) NOT NULL REFERENCES retention_retirements(id) ON DELETE CASCADE,
+    retirement_id varchar(26) NOT NULL REFERENCES retention_retirements(id),
     recipient_user_id varchar(26) NOT NULL REFERENCES users(id),
     created_at timestamptz NOT NULL,
     canceled_at timestamptz,
-    delivery_state varchar(16) NOT NULL DEFAULT 'pending' CHECK (delivery_state IN ('pending','queued','sending','accepted','suppressed','failed','canceled')),
+    delivery_state varchar(16) NOT NULL CHECK (delivery_state IN ('pending','queued','sending','accepted','suppressed','failed','canceled')),
     delivery_error_code varchar(128) NOT NULL DEFAULT '',
-    mail_delivery_id varchar(26) REFERENCES mail_deliveries(id) ON DELETE SET NULL,
+    mail_delivery_id varchar(26) REFERENCES mail_deliveries(id),
     PRIMARY KEY (retirement_id, recipient_user_id)
 );
 CREATE INDEX retention_notices_recipient_idx ON retention_notices (recipient_user_id, retirement_id);
@@ -4759,7 +4758,7 @@ CREATE TABLE exam_exports (
 );
 CREATE INDEX exam_exports_cleanup_idx ON exam_exports (expires_at, id);
 CREATE TABLE exam_export_submissions (
-    export_id varchar(26) NOT NULL REFERENCES exam_exports(id) ON DELETE CASCADE,
+    export_id varchar(26) NOT NULL REFERENCES exam_exports(id),
     submission_id varchar(26) NOT NULL REFERENCES exam_submissions(id),
     PRIMARY KEY (export_id, submission_id)
 );
@@ -5055,13 +5054,13 @@ CREATE INDEX exam_security_preflights_expiry_idx ON exam_security_preflights(exp
 -- Reserved owner capacity is never refunded, including on detail retirement.
 CREATE TABLE exam_attempt_delivery_budgets (
  native_condition_records bigint NOT NULL DEFAULT 0 CHECK(native_condition_records >= 0),
- native_condition_digest varchar(71) NOT NULL DEFAULT 'sha256:b29f78624e0ba2ee6710a9b4e892d0ed2b66077bcc9ba397eb22d3302cfdcbb5' CHECK(native_condition_digest ~ '^sha256:[0-9a-f]{64}$'),
+ native_condition_digest varchar(71) NOT NULL CHECK(native_condition_digest ~ '^sha256:[0-9a-f]{64}$'),
  browser_flag_groups bigint NOT NULL DEFAULT 0 CHECK(browser_flag_groups >= 0),
  browser_evidence_records bigint NOT NULL DEFAULT 0 CHECK(browser_evidence_records >= 0),
  browser_evidence_bytes bigint NOT NULL DEFAULT 0 CHECK(browser_evidence_bytes >= 0),
  browser_retired_at timestamptz,
  security_retired_at timestamptz,
- browser_state varchar(16) NOT NULL DEFAULT 'not_applicable' CHECK(browser_state IN ('not_applicable','settled','pending','incomplete')),
+ browser_state varchar(16) NOT NULL CHECK(browser_state IN ('not_applicable','settled','pending','incomplete')),
  review_inventory_revision bigint NOT NULL DEFAULT 0 CHECK(review_inventory_revision>=0),
  browser_inventory_revision bigint NOT NULL DEFAULT 1 CHECK(browser_inventory_revision BETWEEN 1 AND 9007199254740991),
  browser_source_count bigint NOT NULL DEFAULT 0 CHECK(browser_source_count>=0),
@@ -5074,7 +5073,7 @@ CREATE TABLE exam_attempt_delivery_budgets (
  browser_retained_records bigint NOT NULL DEFAULT 0 CHECK(browser_retained_records >= 0),
  browser_retained_bytes bigint NOT NULL DEFAULT 0 CHECK(browser_retained_bytes >= 0),
  browser_pending_bytes bigint NOT NULL DEFAULT 0 CHECK(browser_pending_bytes >= 0),
- browser_rate_tokens integer NOT NULL DEFAULT 8000 CHECK(browser_rate_tokens >= 0),
+ browser_rate_tokens integer NOT NULL CHECK(browser_rate_tokens >= 0),
  browser_rate_at timestamptz,
  native_summary_only boolean NOT NULL DEFAULT false,
     explicit_missing_intervals bigint NOT NULL DEFAULT 0 CHECK (explicit_missing_intervals >= 0),
@@ -5083,7 +5082,7 @@ CREATE TABLE exam_attempt_delivery_budgets (
     browser_stop_reason varchar(40) CHECK (browser_stop_reason IN ('records','bytes','positions','metadata','local_loss_inventory_exhausted')),
  native_retained_records bigint NOT NULL DEFAULT 0 CHECK(native_retained_records >= 0),
  native_retained_bytes bigint NOT NULL DEFAULT 0 CHECK(native_retained_bytes >= 0),
- native_rate_tokens integer NOT NULL DEFAULT 8000 CHECK(native_rate_tokens >= 0),
+ native_rate_tokens integer NOT NULL CHECK(native_rate_tokens >= 0),
     native_rate_at timestamptz,
     native_pending_bytes bigint NOT NULL DEFAULT 0 CHECK(native_pending_bytes >= 0)
 );
@@ -5109,7 +5108,7 @@ CREATE TABLE exam_attempt_security_owners (
  browser_allocated_positions bigint NOT NULL DEFAULT 0 CHECK(browser_allocated_positions >= 0),
  browser_retained_records bigint NOT NULL DEFAULT 0 CHECK(browser_retained_records >= 0),
  browser_retained_bytes bigint NOT NULL DEFAULT 0 CHECK(browser_retained_bytes >= 0),
- security_interaction_allowed boolean NOT NULL DEFAULT true,
+ security_interaction_allowed boolean NOT NULL,
  allocated_through_sequence bigint NOT NULL DEFAULT 0 CHECK(allocated_through_sequence >= 0),
  acknowledged_through_sequence bigint NOT NULL DEFAULT 0 CHECK(acknowledged_through_sequence BETWEEN 0 AND allocated_through_sequence),
  summary_only boolean NOT NULL DEFAULT false,
@@ -5733,7 +5732,7 @@ CREATE TABLE exam_attempt_assistant_proposals (
  size_bytes bigint NOT NULL CHECK (size_bytes >= 0),
  PRIMARY KEY (exam_attempt_id,call_id),
  UNIQUE (exam_attempt_id,sequence),
- FOREIGN KEY (exam_attempt_id,sequence) REFERENCES exam_attempt_assistant_calls(exam_attempt_id,sequence) ON DELETE CASCADE
+ FOREIGN KEY (exam_attempt_id,sequence) REFERENCES exam_attempt_assistant_calls(exam_attempt_id,sequence)
 );
 CREATE INDEX assistant_proposals_match_idx ON exam_attempt_assistant_proposals
  (exam_attempt_id,path,base_content_version,sha256,size_bytes,sequence DESC);

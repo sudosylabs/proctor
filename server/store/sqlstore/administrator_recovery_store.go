@@ -45,8 +45,7 @@ func (s SQLInstallationStore) RecoverAdministratorAccess(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*store.AdministratorRecoveryResult, error) {
-		databaseNow, err := lockOfflineAdministratorRecovery(ctx, tx, input.InstitutionID, input.UserID)
-		if err != nil {
+		if err := lockOfflineAdministratorRecovery(ctx, tx, input.InstitutionID, input.UserID); err != nil {
 			return nil, err
 		}
 
@@ -80,6 +79,18 @@ func (s SQLInstallationStore) RecoverAdministratorAccess(
 		localLoginChanged := input.EnableLocalLogin && !policy.LocalLoginEnabled
 		if !localLoginChanged && input.RotatePasswordHash == "" {
 			return nil, store.NewErrConflict("administrator_recovery", "no_effect", nil)
+		}
+
+		databaseNow, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		active, err := isActiveSystemAdministrator(ctx, tx, input.UserID.String(), databaseNow)
+		if err != nil {
+			return nil, err
+		}
+		if !active {
+			return nil, store.NewErrConflict("administrator_recovery", "target_not_active_system_administrator", nil)
 		}
 
 		if input.RotatePasswordHash != "" {
@@ -166,8 +177,8 @@ func (s SQLInstallationStore) ReconcileAdministratorRecovery(
 			return nil, fmt.Errorf("read pending administrator recovery: %w", err)
 		}
 
-		var databaseNow time.Time
-		if getErr := tx.Get(ctx, &databaseNow, `SELECT clock_timestamp()`); getErr != nil {
+		databaseNow, getErr := databaseWallTime(ctx, tx)
+		if getErr != nil {
 			return nil, fmt.Errorf("read administrator recovery reconciliation time: %w", getErr)
 		}
 

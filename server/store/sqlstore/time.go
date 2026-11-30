@@ -10,7 +10,10 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"math"
+	"sync/atomic"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
@@ -24,13 +27,49 @@ func (ss *SQLStore) DatabaseNow(ctx context.Context) (time.Time, error) {
 	return databaseWallTime(ctx, ss.GetMaster())
 }
 
-// databaseWallTime samples the clock at execution, including time spent waiting for locks.
-func databaseWallTime(ctx context.Context, executor sqlxExecutor) (time.Time, error) {
+// TestClockOffset advances one test Store relative to PostgreSQL's clock.
+type TestClockOffset struct {
+	nanoseconds atomic.Int64
+}
+
+// AdvanceClock moves the configured test clock forward. Production Stores have no offset.
+func (ss *SQLStore) AdvanceClock(d time.Duration) error {
+	offset := ss.settings.ClockOffset
+	if offset == nil {
+		return errors.New("store has no test clock offset")
+	}
+	if d <= 0 {
+		return errors.New("clock advance must be positive")
+	}
+	for {
+		current := offset.nanoseconds.Load()
+		if int64(d) > math.MaxInt64-current {
+			return errors.New("clock offset would overflow")
+		}
+		if offset.nanoseconds.CompareAndSwap(current, current+int64(d)) {
+			return nil
+		}
+	}
+}
+
+type storeClock struct {
+	offset *TestClockOffset
+}
+
+func (c storeClock) read(ctx context.Context, executor sqlxExecutor) (time.Time, error) {
 	var now time.Time
 	if err := executor.Get(ctx, &now, `SELECT clock_timestamp()`); err != nil {
 		return time.Time{}, fmt.Errorf("read database wall time: %w", err)
 	}
+	if c.offset != nil {
+		now = now.Add(time.Duration(c.offset.nanoseconds.Load()))
+	}
 	return now.UTC(), nil
+}
+
+// databaseWallTime reads through the executor that owns the operation's locks.
+func databaseWallTime(ctx context.Context, executor sqlxExecutor) (time.Time, error) {
+	return executor.clock().read(ctx, executor)
 }
 
 // NullTimeFromOptional maps OptionalTime onto database/sql.NullTime.

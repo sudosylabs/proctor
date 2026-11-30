@@ -55,6 +55,8 @@ type Settings struct {
 	ReadOnly bool
 	// Diagnostics receives store failures that do not abort the parent write.
 	Diagnostics *logging.Logger
+	// ClockOffset lets tests advance PostgreSQL time independently for each Store.
+	ClockOffset *TestClockOffset
 }
 
 // SettingsFromConfig copies the database configuration into Settings. ReadOnly
@@ -233,7 +235,7 @@ func New(ctx context.Context, settings Settings) (*SQLStore, error) {
 	db, mainConnector := main.db, main.connector
 
 	sqlStore := &SQLStore{
-		masterX:  newSqlxDBWrapper(db, settings.QueryTimeout),
+		masterX:  newSqlxDBWrapper(db, settings.QueryTimeout, storeClock{offset: settings.ClockOffset}),
 		opened:   map[string]*countingConnector{PoolMain: mainConnector},
 		settings: settings,
 		// A host-effect lease retains one connection while its owner performs
@@ -613,7 +615,7 @@ func (ss *SQLStore) attachControlPool() error {
 	if err != nil {
 		return err
 	}
-	ss.controlX = newSqlxDBWrapper(control.db, min(ss.settings.QueryTimeout, controlStatementTimeout))
+	ss.controlX = newSqlxDBWrapper(control.db, min(ss.settings.QueryTimeout, controlStatementTimeout), ss.masterX.clock())
 	ss.opened[PoolControl] = control.connector
 	return nil
 }

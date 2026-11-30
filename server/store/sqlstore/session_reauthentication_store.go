@@ -49,8 +49,11 @@ func (s SQLSessionStore) ReauthenticatePassword(
 			return nil, err
 		}
 
-		var at time.Time
-		if err := tx.Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {
+		if err := lockSessionRowForUpdate(ctx, tx, input.SessionID.String(), input.UserID.String()); err != nil {
+			return nil, err
+		}
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
 			return nil, fmt.Errorf("read password reauthentication time: %w", err)
 		}
 
@@ -205,30 +208,12 @@ func (s SQLSessionStore) ReauthenticateExternal(
 			return nil, store.NewErrConflict("external_login_state", "not_consumed", nil)
 		}
 
-		var at time.Time
-		if getErr := tx.Get(ctx, &at, `SELECT clock_timestamp()`); getErr != nil {
-			return nil, getErr
-		}
-
 		recovery, err := getMFARecoveryState(ctx, tx, state.TargetUserID)
 		if err != nil {
 			return nil, err
 		}
 		if recovery.ResetAt.Valid && state.CreatedAt.Before(recovery.ResetAt.Time) {
 			return nil, store.ErrAuthenticationGenerationChanged
-		}
-
-		proofAt := model.TimeUTC(input.AuthenticatedAt)
-		if !at.Before(state.ExpiresAt) ||
-			proofAt.Before(state.CreatedAt.Truncate(time.Second)) ||
-			proofAt.After(at.Add(externalReauthenticationClockSkew)) {
-			return nil, store.NewErrConflict("session", "reauthentication_time", nil)
-		}
-
-		// A provider or node clock slightly ahead of PostgreSQL is tolerated,
-		// but the proof is never recorded later than database time.
-		if proofAt.After(at) {
-			proofAt = at
 		}
 
 		var exact bool
@@ -242,6 +227,27 @@ func (s SQLSessionStore) ReauthenticateExternal(
 			input.Subject,
 		); getErr != nil {
 			return nil, translateError("external_identity", "", getErr)
+		}
+
+		if err = lockSessionRowForUpdate(ctx, tx, state.SessionID.String(), state.TargetUserID.String()); err != nil {
+			return nil, err
+		}
+		at, getErr := databaseWallTime(ctx, tx)
+		if getErr != nil {
+			return nil, getErr
+		}
+
+		proofAt := model.TimeUTC(input.AuthenticatedAt)
+		if !at.Before(state.ExpiresAt) ||
+			proofAt.Before(state.CreatedAt.Truncate(time.Second)) ||
+			proofAt.After(at.Add(externalReauthenticationClockSkew)) {
+			return nil, store.NewErrConflict("session", "reauthentication_time", nil)
+		}
+
+		// A provider or node clock slightly ahead of PostgreSQL is tolerated,
+		// but the proof is never recorded later than database time.
+		if proofAt.After(at) {
+			proofAt = at
 		}
 
 		var row sessionRow
@@ -280,4 +286,10 @@ func (s SQLSessionStore) ReauthenticateExternal(
 
 		return commitSessionReauthentication(ctx, tx, session, proofAt, model.AuditEventID(state.AuditEventID))
 	})
+}
+
+func lockSessionRowForUpdate(ctx context.Context, tx *sqlxTxWrapper, id, userID string) error {
+	var lockedID string
+	err := tx.Get(ctx, &lockedID, `SELECT id FROM sessions WHERE id = ? AND user_id = ? FOR UPDATE`, id, userID)
+	return translateError("session", id, err)
 }

@@ -414,6 +414,7 @@ func (s SQLMailStore) StartDelivery(ctx context.Context, input *store.MailDelive
 type mailDeliveryRouteFences struct {
 	purpose              model.UserTokenPurpose
 	credential           bool
+	tokenExpiresAt       time.Time
 	invitationCredential bool
 	sittingFence         *sittingMailDeliveryFence
 	retentionMail        bool
@@ -429,14 +430,9 @@ func startMailDelivery(ctx context.Context, tx *sqlxTxWrapper, input *store.Mail
 		return nil, err
 	}
 
-	databaseNow, err := jobDatabaseNow(ctx, tx)
-	if err != nil {
-		return nil, err
-	}
-
 	var row mailDeliveryRow
-	if err = tx.Get(ctx, &row, `SELECT `+mailDeliveryColumns+` FROM mail_deliveries WHERE id = ? FOR UPDATE`, id.String()); err != nil {
-		return nil, translateError("mail_delivery", id.String(), err)
+	if getErr := tx.Get(ctx, &row, `SELECT `+mailDeliveryColumns+` FROM mail_deliveries WHERE id = ? FOR UPDATE`, id.String()); getErr != nil {
+		return nil, translateError("mail_delivery", id.String(), getErr)
 	}
 
 	current, err := row.model()
@@ -445,6 +441,18 @@ func startMailDelivery(ctx context.Context, tx *sqlxTxWrapper, input *store.Mail
 	}
 	if current.Revision != input.ExpectedRevision {
 		return nil, store.NewErrConflict("mail_delivery", "stale_revision", nil)
+	}
+
+	if route.credential {
+		route.tokenExpiresAt, err = lockRecoveryTokenMail(ctx, tx, current, route.purpose)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
 	}
 
 	if suppressed, done, suppressErr := suppressIrrelevantMailDeliveryStart(ctx, tx, current, route, databaseNow); suppressErr != nil {
@@ -578,16 +586,9 @@ func suppressIrrelevantMailDeliveryStart(
 		return updated, true, nil
 	}
 
-	if route.credential {
-		relevant, relevanceErr := activeRecoveryTokenMail(ctx, tx, current, route.purpose, databaseNow)
-		if relevanceErr != nil {
-			return nil, false, relevanceErr
-		}
-
-		if !relevant {
-			updated, err := suppressObsoleteMailDelivery(ctx, tx, current, databaseNow)
-			return updated, true, err
-		}
+	if route.credential && !databaseNow.Before(route.tokenExpiresAt) {
+		updated, err := suppressObsoleteMailDelivery(ctx, tx, current, databaseNow)
+		return updated, true, err
 	}
 
 	if route.invitationCredential {
@@ -747,19 +748,18 @@ func suppressInvitationCredentialMail(
 	return nil
 }
 
-func activeRecoveryTokenMail(
+func lockRecoveryTokenMail(
 	ctx context.Context,
 	executor sqlxExecutor,
 	delivery *model.MailDelivery,
 	purpose model.UserTokenPurpose,
-	at time.Time,
-) (bool, error) {
-	var tokenID string
+) (time.Time, error) {
+	var expiresAt time.Time
 	if err := executor.Get(
 		ctx,
-		&tokenID,
+		&expiresAt,
 		`
-		SELECT t.id
+		SELECT t.expires_at
 		FROM user_tokens t
 		JOIN users u ON u.id = t.user_id
 		WHERE t.id = ?
@@ -767,7 +767,6 @@ func activeRecoveryTokenMail(
 			AND t.purpose = ?
 			AND t.archived_at IS NULL
 			AND t.consumed_at IS NULL
-			AND t.expires_at > ?
 			AND u.archived_at IS NULL
 			AND u.disabled_at IS NULL
 			AND ((t.purpose <> ? AND u.email = t.target) OR (t.purpose = ? AND u.email <> t.target))
@@ -775,17 +774,16 @@ func activeRecoveryTokenMail(
 		delivery.OccurrenceID.String(),
 		delivery.TargetUserID.String(),
 		purpose,
-		model.TimeUTC(at),
 		model.UserTokenEmailChangeUndo,
 		model.UserTokenEmailChangeUndo,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
+			return time.Time{}, nil
 		}
-		return false, fmt.Errorf("check recovery mail relevance: %w", err)
+		return time.Time{}, fmt.Errorf("check recovery mail relevance: %w", err)
 	}
 
-	return tokenID != "", nil
+	return expiresAt, nil
 }
 
 func lockActiveInvitationMail(ctx context.Context, executor sqlxExecutor, invitationID string) (bool, error) {
@@ -1055,14 +1053,9 @@ func applyOperatorMailDeliveryTransition(
 		return nil, err
 	}
 
-	databaseNow, err := jobDatabaseNow(ctx, tx)
-	if err != nil {
-		return nil, err
-	}
-
 	var row mailDeliveryRow
-	if err = tx.Get(ctx, &row, `SELECT `+mailDeliveryColumns+` FROM mail_deliveries WHERE id = ? FOR UPDATE`, input.ID.String()); err != nil {
-		return nil, translateError("mail_delivery", input.ID.String(), err)
+	if getErr := tx.Get(ctx, &row, `SELECT `+mailDeliveryColumns+` FROM mail_deliveries WHERE id = ? FOR UPDATE`, input.ID.String()); getErr != nil {
+		return nil, translateError("mail_delivery", input.ID.String(), getErr)
 	}
 
 	current, err := row.model()
@@ -1072,6 +1065,18 @@ func applyOperatorMailDeliveryTransition(
 	if current.Revision != input.ExpectedRevision {
 		return nil, store.NewErrConflict("mail_delivery", "stale_revision", nil)
 	}
+	if operation == "retry" && route.credential {
+		route.tokenExpiresAt, err = lockRecoveryTokenMail(ctx, tx, current, route.purpose)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+
 	if err = requireRelevantOperatorMailDelivery(ctx, tx, current, route, operation, databaseNow); err != nil {
 		return nil, err
 	}
@@ -1186,14 +1191,8 @@ func requireRelevantOperatorMailDelivery(
 	operation string,
 	databaseNow time.Time,
 ) error {
-	if operation == "retry" && route.credential {
-		relevant, relevanceErr := activeRecoveryTokenMail(ctx, tx, current, route.purpose, databaseNow)
-		if relevanceErr != nil {
-			return relevanceErr
-		}
-		if !relevant {
-			return store.NewErrConflict("mail_delivery", "obsolete", nil)
-		}
+	if operation == "retry" && route.credential && !databaseNow.Before(route.tokenExpiresAt) {
+		return store.NewErrConflict("mail_delivery", "obsolete", nil)
 	}
 	if operation == "retry" && route.invitationCredential {
 		relevant, relevanceErr := activeInvitationMail(ctx, tx, current, databaseNow)
@@ -1385,10 +1384,15 @@ func incrementMailPayloadKeyReference(ctx context.Context, tx *sqlxTxWrapper, ke
 	if keyID == "" {
 		return invalidPersistedState("mail_delivery", "payload_key_id", errors.New("active payload key id is missing"))
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO mail_payload_keys(key_id, active_references)
-		VALUES(?, 1)
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return err
+	}
+
+	if _, err := tx.Exec(ctx, `INSERT INTO mail_payload_keys(key_id, active_references, created_at)
+		VALUES(?, 1, ?)
 		ON CONFLICT(key_id) DO UPDATE
-		SET active_references = mail_payload_keys.active_references+1`, keyID); err != nil {
+		SET active_references = mail_payload_keys.active_references+1`, keyID, at); err != nil {
 		return fmt.Errorf("increment mail payload key reference: %w", err)
 	}
 	return nil

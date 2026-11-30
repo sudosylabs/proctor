@@ -51,11 +51,18 @@ func TestPasswordProofRehashPreservesOutstandingProof(t *testing.T) {
 	persistence, _, user, password := passwordProofFixture(t, ctx)
 	session, credentials := authenticationPolicyTestSession(user.ID, "password", "", "")
 	creation := sessionCreationForSQLTest(t, ctx, persistence, session, credentials, 10)
+	storetest.AdvanceClock(t, persistence, time.Minute)
+	before := storetest.DatabaseNow(t, persistence)
 	require.NoError(t, persistence.PasswordCredential().Rehash(ctx, &store.PasswordCredentialRehash{
 		ID: password.ID, UserID: user.ID, ExpectedHash: password.PasswordHash,
 		ExpectedRevision: password.Revision, PasswordHash: "upgraded-same-password",
 	}))
-	_, _, err := storetest.SaveSession(ctx, persistence, creation)
+	current, err := persistence.PasswordCredential().GetByUser(ctx, user.ID)
+	require.NoError(t, err)
+	require.WithinRange(t, current.UpdatedAt, before, storetest.DatabaseNow(t, persistence))
+	require.Equal(t, password.Revision, current.Revision)
+	require.Equal(t, password.PasswordChangedAt, current.PasswordChangedAt)
+	_, _, err = storetest.SaveSession(ctx, persistence, creation)
 	require.NoError(t, err)
 }
 
@@ -78,7 +85,7 @@ func TestPasswordProofRehashSerializesWithReset(t *testing.T) {
 			ExpectedHash: password.PasswordHash, PasswordHash: "upgraded-old-password",
 		})
 	}()
-	waitForBlockedMailQuery(t, ctx, persistence, resetPID, "UPDATE password_credentials")
+	waitForBlockedMailQuery(t, ctx, persistence, resetPID, "FROM password_credentials")
 	release()
 	require.NoError(t, (<-resetResult))
 	require.ErrorIs(t, (<-rehashResult), store.ErrPasswordCredentialChanged)
@@ -171,7 +178,7 @@ func TestPasswordProofResetFencesEachDesktopTransition(t *testing.T) {
 		t.Run(stage, func(t *testing.T) {
 			ctx := context.Background()
 			persistence, institution, user, password := passwordProofFixture(t, ctx)
-			transaction, handle, browserProof, state, verifier := desktopAuthorizationTransactionForSQLTest(model.NowUTC(), institution.ID)
+			transaction, handle, browserProof, state, verifier := desktopAuthorizationTransactionForSQLTest(institution.ID)
 			_, err := persistence.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
 			require.NoError(t, err)
 			binding, err := bindDesktopAuthorizationForSQLTest(ctx, persistence, handle, browserProof, state)
@@ -232,7 +239,7 @@ func TestPasswordProofDesktopRejectsRevokedSourceSession(t *testing.T) {
 			accessID = credential.ID
 		}
 	}
-	transaction, handle, proof, state, _ := desktopAuthorizationTransactionForSQLTest(model.NowUTC(), institution.ID)
+	transaction, handle, proof, state, _ := desktopAuthorizationTransactionForSQLTest(institution.ID)
 	_, err = persistence.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
 	require.NoError(t, err)
 	binding, err := bindDesktopAuthorizationForSQLTest(ctx, persistence, handle, proof, state)

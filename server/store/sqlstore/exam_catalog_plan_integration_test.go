@@ -53,6 +53,10 @@ func testExamCatalogBoundedPlan(t *testing.T, persistence *SQLStore) {
 	})
 	require.NoError(t, err)
 
+	browserPolicy, err := model.EncodeBrowserPolicy(model.DisabledBrowserPolicy())
+	require.NoError(t, err)
+	disabledBrowserPolicy := string(browserPolicy)
+
 	const examCount = 5000
 	at := time.Date(2026, 8, 14, 8, 0, 0, 0, time.UTC)
 	ids := make([]model.ExamID, examCount)
@@ -89,7 +93,9 @@ func testExamCatalogBoundedPlan(t *testing.T, persistence *SQLStore) {
 		_ = tx.Rollback()
 		require.NoError(t, err)
 	}
-	drafts, err := tx.PrepareContext(ctx, `COPY exam_drafts (exam_id, title, instructions_markdown, policy, updated_at, updated_by_user_id, revision) FROM STDIN`)
+	drafts, err := tx.PrepareContext(ctx, `COPY exam_drafts (
+		exam_id, title, instructions_markdown, policy, browser_policy, updated_at, updated_by_user_id, revision
+	) FROM STDIN`)
 	if err != nil {
 		_ = tx.Rollback()
 		require.NoError(t, err)
@@ -100,7 +106,7 @@ func testExamCatalogBoundedPlan(t *testing.T, persistence *SQLStore) {
 		if index%100 == 0 {
 			title = fmt.Sprintf("Needle catalog %04d", index)
 		}
-		if _, err = drafts.ExecContext(ctx, id.String(), title, "", `{}`, updatedAt, actor.ID.String(), 1); err != nil {
+		if _, err = drafts.ExecContext(ctx, id.String(), title, "", `{}`, disabledBrowserPolicy, updatedAt, actor.ID.String(), 1); err != nil {
 			_ = drafts.Close()
 			_ = tx.Rollback()
 			require.NoError(t, err)

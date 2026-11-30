@@ -27,9 +27,14 @@ func TestInstitutionAcademicUnitCanonicalIDConstraints(t *testing.T) {
 
 	assertCanonicalCheckViolation(t, "institutions_id_canonical_check", func() error {
 		at := model.NowUTC()
+		capacity := model.DefaultExamCapacityPolicy()
 		_, err := persistence.GetMaster().Exec(ctx, `
-			INSERT INTO institutions (id, created_at, updated_at, name, display_name)
-			VALUES ('bad', ?, ?, 'invalid-id', 'Invalid ID')`, at, at)
+			INSERT INTO institutions (id, created_at, updated_at, name, display_name,
+				exam_resource_max_count, exam_resource_max_bytes, exam_workspace_max_entries,
+				exam_workspace_max_file_bytes, exam_workspace_max_total_bytes)
+			VALUES ('bad', ?, ?, 'invalid-id', 'Invalid ID', ?, ?, ?, ?, ?)`, at, at,
+			capacity.ResourceMaximumCount, capacity.ResourceMaximumBytes, capacity.WorkspaceMaximumEntries,
+			capacity.WorkspaceMaximumFileBytes, capacity.WorkspaceMaximumTotalBytes)
 		return err
 	})
 
@@ -70,9 +75,9 @@ func TestInstitutionAcademicUnitCanonicalIDConstraints(t *testing.T) {
 			assertCanonicalCheckViolation(t, test.constraint, func() error {
 				_, err := persistence.GetMaster().Exec(ctx, `
 					INSERT INTO academic_units (
-						id, created_at, updated_at, institution_id, parent_id, name, display_name
-					) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-					test.id, at, at, test.ownerID, test.parentID, test.name, test.name,
+						id, created_at, updated_at, institution_id, parent_id, name, display_name, kind
+					) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+					test.id, at, at, test.ownerID, test.parentID, test.name, test.name, model.AcademicUnitKindOther,
 				)
 				return err
 			})

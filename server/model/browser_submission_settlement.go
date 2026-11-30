@@ -7,6 +7,17 @@
 
 package model
 
+const (
+	// BrowserSubmissionNotApplicable means the attempt has no browser sources.
+	BrowserSubmissionNotApplicable = "not_applicable"
+	// BrowserSubmissionSettled means every browser source has settled without loss.
+	BrowserSubmissionSettled = "settled"
+	// BrowserSubmissionPending means at least one source can still settle.
+	BrowserSubmissionPending = "pending"
+	// BrowserSubmissionIncomplete means at least one source has loss and none are pending.
+	BrowserSubmissionIncomplete = "incomplete"
+)
+
 // BrowserSubmissionSettlement covers every source ever created for an attempt.
 // A pending source may also have final loss: the counts are independent facts,
 // and pending wins in the aggregate state.
@@ -29,14 +40,14 @@ func (v BrowserSubmissionSettlement) Validate() error {
 		return ErrDeliveryInvalid
 	}
 
-	expected := "settled"
+	expected := BrowserSubmissionSettled
 	switch {
 	case v.SourceCount == 0:
-		expected = "not_applicable"
+		expected = BrowserSubmissionNotApplicable
 	case v.PendingSourceCount > 0:
-		expected = "pending"
+		expected = BrowserSubmissionPending
 	case v.IncompleteSourceCount > 0:
-		expected = "incomplete"
+		expected = BrowserSubmissionIncomplete
 	}
 
 	if v.State != expected {

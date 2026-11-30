@@ -32,15 +32,14 @@ func TestPersonalAccessTokenPreparationMaintenanceIsBoundedAndAppendOnly(t *test
 	session := savePersonalAccessTokenMutationSession(t, ctx, persistence, user.ID)
 
 	for range 2 {
-		prepared, prepareErr := persistence.PersonalAccessToken().PrepareMutation(ctx, &store.PersonalAccessTokenMutationPreparation{
+		_, prepareErr := persistence.PersonalAccessToken().PrepareMutation(ctx, &store.PersonalAccessTokenMutationPreparation{
 			UserID: user.ID, Kind: store.PersonalAccessTokenMutationCreate, Lifetime: 30 * time.Second,
 			AuditEvent: personalAccessTokenPreparationAudit(user.ID, session.ID, institution.ID),
 		})
 		require.NoError(t, prepareErr)
-		_, updateErr := persistence.GetMaster().Exec(ctx, `UPDATE personal_access_token_mutation_preparations SET created_at=clock_timestamp()-interval '31 seconds', expires_at=clock_timestamp()-interval '1 second' WHERE id=?`, prepared.ID)
-		require.NoError(t, updateErr)
 	}
 
+	storetest.AdvanceClock(t, persistence, time.Minute)
 	first, err := persistence.PersonalAccessToken().MaintainMutationPreparations(ctx, 1)
 	require.NoError(t, err, "first maintenance=%#v err", first)
 	require.Equal(t, 1, first.Failed, "first maintenance=%#v err", first)
@@ -76,9 +75,9 @@ func TestPersonalAccessTokenPreparationExpiryIsCheckedAfterUserFence(t *testing.
 	session := savePersonalAccessTokenMutationSession(t, ctx, persistence, user.ID)
 	token := &model.PersonalAccessToken{
 		UserID: user.ID, Description: "fenced expiry", TokenHash: model.HashToken(model.NewCredentialToken()),
-		Scopes: []string{string(model.ActionClassView)}, ExpiresAt: model.NowUTC().Add(time.Hour),
+		Scopes: []string{string(model.ActionClassView)}, ExpiresAt: storetest.DatabaseNow(t, persistence).Add(time.Hour),
 	}
-	token.PrepareCreate(model.NewPersonalAccessTokenID(), model.NowUTC())
+	token.PrepareCreate(model.NewPersonalAccessTokenID(), storetest.DatabaseNow(t, persistence))
 	require.NoError(t, insertPersonalAccessToken(ctx, persistence.GetMaster(), token))
 	preparation, err := persistence.PersonalAccessToken().PrepareMutation(ctx, &store.PersonalAccessTokenMutationPreparation{
 		UserID: user.ID, TokenID: token.ID, Kind: store.PersonalAccessTokenMutationDisable, Lifetime: 30 * time.Second,
@@ -86,8 +85,6 @@ func TestPersonalAccessTokenPreparationExpiryIsCheckedAfterUserFence(t *testing.
 			Resource: model.Resource{Type: model.ResourceInstitution, ID: institution.ID.String()}, ScopeType: model.RoleScopeInstitution,
 			ScopeID: institution.ID.String(), Status: model.AuditStatusAttempt, NodeID: "pat-preparation-fence"},
 	})
-	require.NoError(t, err)
-	_, err = persistence.GetMaster().Exec(ctx, `UPDATE personal_access_token_mutation_preparations SET expires_at=clock_timestamp()+interval '150 milliseconds' WHERE id=?`, preparation.ID)
 	require.NoError(t, err)
 
 	controller, err := persistence.GetMaster().DB().Conn(ctx)
@@ -114,7 +111,7 @@ func TestPersonalAccessTokenPreparationExpiryIsCheckedAfterUserFence(t *testing.
 		result <- changeErr
 	}()
 	_ = waitForBlockedMailQuery(t, ctx, persistence, controllerPID, "pg_advisory_xact_lock")
-	time.Sleep(200 * time.Millisecond)
+	storetest.AdvanceClock(t, persistence, time.Minute)
 	_, err = controller.ExecContext(ctx, `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, fenceKey)
 	require.NoError(t, err)
 	locked = false
@@ -133,7 +130,7 @@ func personalAccessTokenPreparationAudit(userID model.UserID, sessionID model.Se
 
 func savePersonalAccessTokenMutationSession(t *testing.T, ctx context.Context, persistence *SQLStore, userID model.UserID) *model.Session {
 	t.Helper()
-	now := model.NowUTC()
+	now := storetest.DatabaseNow(t, persistence)
 	session, _, err := storetest.SaveSession(ctx, persistence, sessionCreationForSQLTest(t, ctx, persistence, &model.Session{
 		UserID: userID, ClientType: model.SessionClientWeb,
 		AuthenticationMethod: "password", AuthenticationStrength: model.AuthenticationSingleFactor,

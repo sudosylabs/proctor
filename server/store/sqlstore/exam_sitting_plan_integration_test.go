@@ -25,17 +25,19 @@ func testExamSittingLifecycleDueBoundedPlan(t *testing.T, persistence *SQLStore)
 	t.Helper()
 	ctx := context.Background()
 	var lineage struct {
-		ExamID         string `db:"exam_id"`
-		ExamRevisionID string `db:"exam_revision_id"`
-		ClassID        string `db:"class_id"`
+		ExamID             string `db:"exam_id"`
+		ExamRevisionID     string `db:"exam_revision_id"`
+		ExamRevisionSealed bool   `db:"exam_revision_sealed"`
+		ClassID            string `db:"class_id"`
 	}
-	require.NoError(t, persistence.GetMaster().Get(ctx, &lineage, `SELECT exam_id,exam_revision_id,class_id FROM exam_sittings LIMIT 1`))
+	require.NoError(t, persistence.GetMaster().Get(ctx, &lineage,
+		`SELECT exam_id, exam_revision_id, exam_revision_sealed, class_id FROM exam_sittings LIMIT 1`))
 
 	const rowsPerBranch = 1500
 	base := model.NowUTC().Add(-2 * time.Hour)
 	tx, err := persistence.GetMaster().DB().BeginTxx(ctx, nil)
 	require.NoError(t, err)
-	copyRows, err := tx.PrepareContext(ctx, `COPY exam_sittings (id, exam_id, exam_revision_id, class_id,
+	copyRows, err := tx.PrepareContext(ctx, `COPY exam_sittings (id, exam_id, exam_revision_id, exam_revision_sealed, class_id,
 		scheduled_start_at, scheduled_end_at, state, created_at, updated_at, opened_at, paused_at, closing_at, closed_at, canceled_at, reason_code, revision) FROM STDIN`)
 	if err != nil {
 		_ = tx.Rollback()
@@ -56,7 +58,8 @@ func testExamSittingLifecycleDueBoundedPlan(t *testing.T, persistence *SQLStore)
 		case model.ExamSittingClosing:
 			openedAt, closingAt, reason = startAt, dueAt, model.ExamSittingReasonScheduledEndReached
 		}
-		if _, copyErr := copyRows.ExecContext(ctx, model.NewExamSittingID().String(), lineage.ExamID, lineage.ExamRevisionID, lineage.ClassID,
+		if _, copyErr := copyRows.ExecContext(ctx, model.NewExamSittingID().String(),
+			lineage.ExamID, lineage.ExamRevisionID, lineage.ExamRevisionSealed, lineage.ClassID,
 			startAt, endAt, state, createdAt, dueAt, openedAt, pausedAt, closingAt, nil, nil, reason, 1); copyErr != nil {
 			_ = copyRows.Close()
 			_ = tx.Rollback()

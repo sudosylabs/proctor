@@ -62,7 +62,7 @@ func testSessionListByUserPages(t *testing.T, ss store.Store) {
 		session, _, _ := saveSession(t, ctx, ss, user.ID.String(), 10)
 		saved = append(saved, session)
 	}
-	_, err := ss.Session().Withdraw(ctx, &store.SessionWithdrawal{ID: saved[1].ID, UserID: user.ID, RevokedAt: model.NowUTC().Add(1 * time.Millisecond), Reason: model.SessionRevocationInactiveUser})
+	_, err := ss.Session().Withdraw(ctx, &store.SessionWithdrawal{ID: saved[1].ID, UserID: user.ID, RevokedAt: DatabaseNow(t, ss).Add(1 * time.Millisecond), Reason: model.SessionRevocationInactiveUser})
 	require.NoError(t, err)
 
 	var paged []model.SessionID
@@ -82,7 +82,7 @@ func testSessionListByUserPages(t *testing.T, ss store.Store) {
 	require.ElementsMatch(t, []model.SessionID{saved[0].ID, saved[1].ID, saved[2].ID}, paged, "pages cover every Session once")
 	require.Len(t, paged, 3)
 
-	active, err := ss.Session().ListByUser(ctx, &store.SessionPageQuery{UserID: user.ID, Limit: 10, ActiveAt: model.NowUTC().Add(time.Second)})
+	active, err := ss.Session().ListByUser(ctx, &store.SessionPageQuery{UserID: user.ID, Limit: 10, ActiveAt: DatabaseNow(t, ss).Add(time.Second)})
 	require.NoError(t, err)
 	require.Len(t, active, 2, "the active page omits the revoked Session")
 	for _, session := range active {
@@ -131,7 +131,7 @@ func testSessionPurgeRetired(t *testing.T, ss store.Store) {
 	user := saveUser(t, ctx, ss)
 	retired, _, retiredRaw := saveSession(t, ctx, ss, user.ID.String(), 10)
 	live, _, liveRaw := saveSession(t, ctx, ss, user.ID.String(), 10)
-	_, err = ss.Session().Withdraw(ctx, &store.SessionWithdrawal{ID: retired.ID, UserID: user.ID, RevokedAt: model.NowUTC(), Reason: model.SessionRevocationInactiveUser})
+	_, err = ss.Session().Withdraw(ctx, &store.SessionWithdrawal{ID: retired.ID, UserID: user.ID, RevokedAt: DatabaseNow(t, ss), Reason: model.SessionRevocationInactiveUser})
 	require.NoError(t, err)
 
 	// Within the grace nothing is deleted.
@@ -144,11 +144,11 @@ func testSessionPurgeRetired(t *testing.T, ss store.Store) {
 
 	// A rotation revokes the live session's first access credential and
 	// marks its refresh credential used.
-	now := live.CreatedAt.Add(time.Millisecond)
+	now := DatabaseNow(t, ss).Add(time.Millisecond)
 	_, err = ss.SessionCredential().RotateRefresh(ctx, &store.SessionRefreshRotation{TokenHash: model.HashToken(liveRaw.refresh), Access: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: now.Add(15 * time.Minute)}, Refresh: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: live.ExpiresAt}, Now: now, IdleExpiresAt: now.Add(time.Hour)})
 	require.NoError(t, err)
 
-	time.Sleep(20 * time.Millisecond)
+	AdvanceClock(t, ss, time.Second)
 	purgeRetiredUntil(t, ctx, ss, func() bool {
 		_, getErr := ss.Session().Get(ctx, retired.ID)
 		return store.IsNotFound(getErr)
@@ -170,17 +170,17 @@ func testSessionPurgeRetired(t *testing.T, ss store.Store) {
 func testSessionPurgeRetiredCredentialLineage(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	user := saveUser(t, ctx, ss)
-	session, credentials, raw := newSession(user.ID.String())
-	credentials[1].ExpiresAt = model.NowUTC().Add(300 * time.Millisecond)
+	session, credentials, raw := newSessionAt(user.ID.String(), DatabaseNow(t, ss))
+	credentials[1].ExpiresAt = DatabaseNow(t, ss).Add(time.Minute)
 	saved, _, err := SaveSession(ctx, ss, testSessionCreation(t, ctx, ss, session, credentials, 10))
 	require.NoError(t, err)
-	now := saved.CreatedAt.Add(time.Millisecond)
+	now := DatabaseNow(t, ss).Add(time.Millisecond)
 	nextRefresh := model.NewCredentialToken()
 	rotation, err := ss.SessionCredential().RotateRefresh(ctx, &store.SessionRefreshRotation{TokenHash: model.HashToken(raw.refresh), Access: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: now.Add(15 * time.Minute)}, Refresh: &model.SessionCredential{TokenHash: model.HashToken(nextRefresh), ExpiresAt: saved.ExpiresAt}, Now: now, IdleExpiresAt: now.Add(time.Hour)})
 	require.NoError(t, err)
 	require.False(t, rotation.RefreshCredential.ParentID.IsZero())
 
-	time.Sleep(350 * time.Millisecond)
+	AdvanceClock(t, ss, 2*time.Minute)
 	purgeRetiredUntil(t, ctx, ss, func() bool {
 		_, _, getErr := ss.SessionCredential().GetSessionByTokenHash(ctx, model.HashToken(raw.refresh), model.SessionCredentialRefresh)
 		return store.IsNotFound(getErr)
@@ -198,7 +198,7 @@ func testSelfSessionRevocationsWithAudit(t *testing.T, ss store.Store) {
 		t.Run(string(reason), func(t *testing.T) {
 			user := saveUser(t, ctx, ss)
 			session, _, raw := saveSession(t, ctx, ss, user.ID.String(), 10)
-			at := model.NowUTC().Add(100 * time.Millisecond)
+			at := DatabaseNow(t, ss).Add(100 * time.Millisecond)
 			revoke := func(auditID model.AuditEventID) (*store.SessionRevocationResult, bool, error) {
 				if reason == model.SessionRevocationUserAllSessions {
 					input := &store.UserSessionsRevocation{UserID: user.ID, RevokedAt: at, Reason: reason, AuditEventID: auditID, AuditAt: at}
@@ -274,7 +274,7 @@ func testSessionPasswordProof(t *testing.T, ss store.Store) {
 		{name: "revision", proof: store.PasswordCredentialProof{ID: proof.ID, Revision: proof.Revision + 1}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			session, credentials, _ := newSession(user.ID.String())
+			session, credentials, _ := newSessionAt(user.ID.String(), DatabaseNow(t, ss))
 			_, _, err := SaveSession(ctx, ss, &store.SessionCreation{
 				Session: session, Credentials: credentials, MaximumActive: 10, PasswordProof: test.proof,
 			})
@@ -291,7 +291,7 @@ func testSessionPasswordProof(t *testing.T, ss store.Store) {
 		ExpectedHash: credential.PasswordHash, PasswordHash: "encoded-rehashed-session-password",
 	}))
 
-	session, credentials, _ := newSession(user.ID.String())
+	session, credentials, _ := newSessionAt(user.ID.String(), DatabaseNow(t, ss))
 	_, _, err = SaveSession(ctx, ss, &store.SessionCreation{
 		Session: session, Credentials: credentials, MaximumActive: 10, PasswordProof: proof,
 	})
@@ -318,33 +318,40 @@ func testSessionEnforceExpiry(t *testing.T, ss store.Store) {
 	require.False(t, beforeExpiry.Session.RevokedAt.Valid)
 	require.Empty(t, beforeExpiry.TokenHashes)
 
-	expired, _, raw := saveSession(t, ctx, ss, user.ID.String(), 10)
-	require.NoError(t, seeder(ss).SeedExpiredSession(ctx, expired.ID))
-	at := expired.CreatedAt.AddDate(-1, 0, 0)
-	result, err := ss.Session().EnforceExpiry(
-		ctx,
-		&store.SessionExpiryEnforcement{ID: expired.ID, UserID: user.ID, At: at},
-	)
-	require.NoError(t, err)
-	require.True(t, result.Expired)
-	require.NotNil(t, result.Session)
-	require.True(t, result.Session.RevokedAt.Time.After(result.Session.IdleExpiresAt))
-	at = result.Session.RevokedAt.Time
-	require.Equal(t, model.SessionRevocationExpired, result.Session.RevocationReason)
-	require.Len(t, result.TokenHashes, 2)
-	for _, token := range []struct {
-		raw  string
-		kind model.SessionCredentialKind
-	}{{raw.access, model.SessionCredentialAccess}, {raw.refresh, model.SessionCredentialRefresh}} {
-		credential, resolved, resolveErr := ss.SessionCredential().GetSessionByTokenHash(
-			ctx, model.HashToken(token.raw), token.kind,
-		)
-		require.NoError(t, resolveErr)
-		require.True(t, credential.RevokedAt.Time.Equal(at), "expired credential/session = %#v / %#v", credential, resolved)
-		require.True(t, resolved.RevokedAt.Time.Equal(at), "expired credential/session = %#v / %#v", credential, resolved)
+	for _, expiry := range []string{"idle", "absolute"} {
+		t.Run(expiry, func(t *testing.T) {
+			_, expired, raw := saveSessionTimeFixture(t, ss, expiry, DatabaseNow(t, ss).Add(time.Minute))
+			AdvanceClock(t, ss, 2*time.Minute)
+			at := expired.CreatedAt.AddDate(-1, 0, 0)
+			result, err := ss.Session().EnforceExpiry(
+				ctx,
+				&store.SessionExpiryEnforcement{ID: expired.ID, UserID: expired.UserID, At: at},
+			)
+			require.NoError(t, err)
+			require.True(t, result.Expired)
+			require.NotNil(t, result.Session)
+			require.True(t, result.Session.RevokedAt.Time.After(result.Session.IdleExpiresAt))
+			if expiry == "absolute" {
+				require.True(t, result.Session.RevokedAt.Time.After(result.Session.ExpiresAt))
+			}
+			at = result.Session.RevokedAt.Time
+			require.Equal(t, model.SessionRevocationExpired, result.Session.RevocationReason)
+			require.Len(t, result.TokenHashes, 2)
+			for _, token := range []struct {
+				raw  string
+				kind model.SessionCredentialKind
+			}{{raw.access, model.SessionCredentialAccess}, {raw.refresh, model.SessionCredentialRefresh}} {
+				credential, resolved, resolveErr := ss.SessionCredential().GetSessionByTokenHash(
+					ctx, model.HashToken(token.raw), token.kind,
+				)
+				require.NoError(t, resolveErr)
+				require.True(t, credential.RevokedAt.Time.Equal(at), "expired credential/session = %#v / %#v", credential, resolved)
+				require.True(t, resolved.RevokedAt.Time.Equal(at), "expired credential/session = %#v / %#v", credential, resolved)
+			}
+			_, err = ss.Session().EnforceExpiry(ctx, &store.SessionExpiryEnforcement{ID: expired.ID, UserID: expired.UserID, At: at.Add(time.Microsecond)})
+			require.True(t, store.IsNotFound(err), "repeated EnforceExpiry() error")
+		})
 	}
-	_, err = ss.Session().EnforceExpiry(ctx, &store.SessionExpiryEnforcement{ID: expired.ID, UserID: user.ID, At: at.Add(time.Microsecond)})
-	require.True(t, store.IsNotFound(err), "repeated EnforceExpiry() error")
 }
 
 func testSessionSaveResolveAndList(t *testing.T, ss store.Store) {
@@ -378,7 +385,7 @@ func testSessionMaximumActive(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	user := saveUser(t, ctx, ss)
 	saveSession(t, ctx, ss, user.ID.String(), 1)
-	session, credentials, _ := newSession(user.ID.String())
+	session, credentials, _ := newSessionAt(user.ID.String(), DatabaseNow(t, ss))
 	_, _, err := SaveSession(ctx, ss, testSessionCreation(t, ctx, ss, session, credentials, 1))
 	var conflict *store.ErrConflict
 	require.ErrorAs(t, err, &conflict)
@@ -416,6 +423,20 @@ func testSessionUpdateActivity(t *testing.T, ss store.Store) {
 
 	err = ss.Session().UpdateActivity(ctx, &store.SessionActivityUpdate{ID: model.SessionID(model.NewID()), LastActivityAt: at, IdleExpiresAt: idle})
 	require.True(t, store.IsNotFound(err), "UpdateActivity(missing) error = %v", err)
+	t.Run("CannotReviveIdleSession", func(t *testing.T) {
+		_, short, _ := saveSessionTimeFixture(t, ss, "idle", DatabaseNow(t, ss).Add(time.Minute))
+		activity := DatabaseNow(t, ss)
+		AdvanceClock(t, ss, 2*time.Minute)
+		err := ss.Session().UpdateActivity(ctx, &store.SessionActivityUpdate{
+			ID: short.ID, LastActivityAt: activity, IdleExpiresAt: activity.Add(time.Hour),
+		})
+		require.True(t, store.IsNotFound(err), "idle-expired Session accepted activity: %v", err)
+		saved, err := ss.Session().Get(ctx, short.ID)
+		require.NoError(t, err)
+		require.Equal(t, short.LastActivityAt, saved.LastActivityAt)
+		require.Equal(t, short.IdleExpiresAt, saved.IdleExpiresAt)
+	})
+
 }
 
 func testSessionRevoke(t *testing.T, ss store.Store) {
@@ -424,7 +445,7 @@ func testSessionRevoke(t *testing.T, ss store.Store) {
 	before, err := ss.Mail().ListDeliveries(ctx, store.MailDeliveryListOptions{Limit: 200})
 	require.NoError(t, err)
 	session, _, raw := saveSession(t, ctx, ss, user.ID.String(), 10)
-	at := model.NowUTC().Add(100 * time.Millisecond)
+	at := DatabaseNow(t, ss).Add(100 * time.Millisecond)
 	other := saveUser(t, ctx, ss)
 	_, err = ss.Session().Withdraw(ctx, &store.SessionWithdrawal{ID: session.ID, UserID: user.ID, RevokedAt: at, Reason: model.SessionRevocationUserLogout})
 	require.ErrorAs(t, err, new(*store.ErrInvalidInput))
@@ -458,7 +479,7 @@ func testSessionRevokeWithAudit(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	user := saveUser(t, ctx, ss)
 	session, _, raw := saveSession(t, ctx, ss, user.ID.String(), 10)
-	at := model.NowUTC().Add(100 * time.Millisecond)
+	at := DatabaseNow(t, ss).Add(100 * time.Millisecond)
 
 	missingAuditCommand := sessionRevocationWithNotice(t, &store.SessionRevocation{
 		SessionID: session.ID, UserID: user.ID, RevokedAt: at,
@@ -507,7 +528,7 @@ func testSessionRevokeAllForUser(t *testing.T, ss store.Store) {
 	second, _, _ := saveSession(t, ctx, ss, user.ID.String(), 10)
 	other := saveUser(t, ctx, ss)
 	otherSession, _, _ := saveSession(t, ctx, ss, other.ID.String(), 10)
-	at := model.NowUTC().Add(100 * time.Millisecond)
+	at := DatabaseNow(t, ss).Add(100 * time.Millisecond)
 	revocation, err := RevokeAllUserSessions(ctx, ss, user.ID, at)
 	require.NoError(t, err)
 	require.Len(t, revocation.TokenHashes, 4)
@@ -527,7 +548,7 @@ func testSessionRevokeAllForUserWithAudit(t *testing.T, ss store.Store) {
 	user := saveUser(t, ctx, ss)
 	first, _, firstRaw := saveSession(t, ctx, ss, user.ID.String(), 10)
 	second, _, _ := saveSession(t, ctx, ss, user.ID.String(), 10)
-	at := model.NowUTC().Add(100 * time.Millisecond)
+	at := DatabaseNow(t, ss).Add(100 * time.Millisecond)
 
 	_, err := ss.Session().RevokeAllForUser(ctx, userSessionsRevocationWithNotice(t, &store.UserSessionsRevocation{
 		UserID: user.ID, RevokedAt: at, Reason: model.SessionRevocationAdministratorAllSessions,
@@ -579,7 +600,7 @@ func testSessionRevokeOtherSessionsKeepsCurrent(t *testing.T, ss store.Store) {
 	other, _, otherRaw := saveSession(t, ctx, ss, user.ID.String(), 10)
 	stranger := saveUser(t, ctx, ss)
 	strangerSession, _, _ := saveSession(t, ctx, ss, stranger.ID.String(), 10)
-	at := model.NowUTC().Add(100 * time.Millisecond)
+	at := DatabaseNow(t, ss).Add(100 * time.Millisecond)
 	revokeOthers := func(keep model.SessionID, reason model.SessionRevocationReason, auditID model.AuditEventID) (*store.UserSessionsRevocation, *store.UserSessionsRevocationResult, error) {
 		input := &store.UserSessionsRevocation{
 			UserID: user.ID, KeepSessionID: keep, RevokedAt: at, Reason: reason,
@@ -643,7 +664,7 @@ func testSessionDisabledMailRecordsTerminalAdministrativeNotice(t *testing.T, ss
 	ctx := context.Background()
 	user := saveUser(t, ctx, ss)
 	session, _, _ := saveSession(t, ctx, ss, user.ID.String(), 10)
-	at := model.NowUTC().Add(100 * time.Millisecond)
+	at := DatabaseNow(t, ss).Add(100 * time.Millisecond)
 	attempt := saveSessionAuditAttempt(t, ctx, ss, user.ID.String())
 	command := sessionRevocationWithNotice(t, &store.SessionRevocation{
 		SessionID: session.ID, UserID: user.ID, RevokedAt: at,
@@ -869,6 +890,12 @@ type rawSessionCredentials struct {
 
 func newSession(userID string) (*model.Session, []*model.SessionCredential, rawSessionCredentials) {
 	now := model.NowUTC()
+	session, credentials, raw := newSessionAt(userID, now)
+	session.AuthenticatedAt, session.LastActivityAt = now, now
+	return session, credentials, raw
+}
+
+func newSessionAt(userID string, now time.Time) (*model.Session, []*model.SessionCredential, rawSessionCredentials) {
 	absolute := now.Add(30 * 24 * time.Hour)
 	session := &model.Session{
 		UserID:                 model.UserID(userID),
@@ -877,8 +904,6 @@ func newSession(userID string) (*model.Session, []*model.SessionCredential, rawS
 		DeviceName:             "Test Device",
 		AuthenticationMethod:   "password",
 		AuthenticationStrength: model.AuthenticationSingleFactor,
-		AuthenticatedAt:        now,
-		LastActivityAt:         now,
 		IdleExpiresAt:          now.Add(7 * 24 * time.Hour),
 		ExpiresAt:              absolute,
 	}
@@ -909,7 +934,13 @@ func saveSession(
 	maximum int,
 ) (*model.Session, []*model.SessionCredential, rawSessionCredentials) {
 	t.Helper()
-	session, credentials, raw := newSession(userID)
+	// Save stamps creation on the node. Keep the proof visible to both clocks.
+	at := DatabaseNow(t, ss)
+	session, credentials, raw := newSessionAt(userID, at)
+	session.AuthenticatedAt = model.NowUTC()
+	if at.Before(session.AuthenticatedAt) {
+		session.AuthenticatedAt = at
+	}
 	savedSession, savedCredentials, err := SaveSession(ctx, ss, testSessionCreation(t, ctx, ss, session, credentials, maximum))
 	require.NoError(t, err)
 	return savedSession, savedCredentials, raw

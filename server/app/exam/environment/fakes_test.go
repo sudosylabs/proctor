@@ -72,8 +72,9 @@ func (f *transportFake) sent(event cluster.Event) []string {
 // revision and moved on by facts.
 type environmentsFake struct {
 	store.AttemptEnvironmentStore
-	mu  sync.Mutex
-	row model.AttemptEnvironment
+	mu    sync.Mutex
+	row   model.AttemptEnvironment
+	saved chan<- struct{}
 }
 
 func (f *environmentsFake) Get(_ context.Context, attemptID model.ExamAttemptID) (*model.AttemptEnvironment, error) {
@@ -108,6 +109,10 @@ func (f *environmentsFake) SaveOwner(_ context.Context, input *store.AttemptEnvi
 		return nil, store.NewErrInvalidInput("attempt_environment", "owner_save", nil).Wrap(err)
 	}
 	f.row = saved
+	select {
+	case f.saved <- struct{}{}:
+	default:
+	}
 	result := saved
 	result.ProjectedVersions = maps.Clone(saved.ProjectedVersions)
 	return &result, nil

@@ -78,7 +78,7 @@ func TestNewExamSubmissionSealsCanonicalManifestAndIntegrity(t *testing.T) {
 		ExamRevisionID: NewExamRevisionID(),
 		WorkspaceID:    ExamAttemptWorkspaceID(strings.Repeat("m", IDLength)), Manifest: manifest,
 		FinalFocusLossSequence: 9, UnresolvedIntegrityCount: 2, Provenance: ExamSubmissionCandidateSubmitted, SubmittedAt: at,
-		BrowserActivity: BrowserSubmissionSettlement{State: "not_applicable", InventoryRevision: 1},
+		BrowserActivity: BrowserSubmissionSettlement{State: BrowserSubmissionNotApplicable, InventoryRevision: 1},
 	})
 	require.NoError(t, err)
 	require.Equal(t, SubmissionIntegrityGapped, submission.IntegrityState)
@@ -101,7 +101,7 @@ func TestExamSubmissionSettledIntegrityRequiresNoUnresolvedGaps(t *testing.T) {
 	submission, err := NewExamSubmission(ExamSubmissionSpecification{
 		ID: NewSubmissionID(), ReceiptCode: NewSubmissionReceiptCode(), AttemptID: NewExamAttemptID(), ExamRevisionID: NewExamRevisionID(),
 		WorkspaceID: NewExamAttemptWorkspaceID(), Manifest: manifest,
-		BrowserActivity: BrowserSubmissionSettlement{State: "not_applicable", InventoryRevision: 1},
+		BrowserActivity: BrowserSubmissionSettlement{State: BrowserSubmissionNotApplicable, InventoryRevision: 1},
 		Provenance:      ExamSubmissionCandidateSubmitted, SubmittedAt: time.Unix(100, 0),
 	})
 	require.NoError(t, err)
@@ -119,7 +119,7 @@ func TestExamSubmissionIntegrityRetirementRequiresRedactedState(t *testing.T) {
 	submission, err := NewExamSubmission(ExamSubmissionSpecification{
 		ID: NewSubmissionID(), ReceiptCode: NewSubmissionReceiptCode(), AttemptID: NewExamAttemptID(), ExamRevisionID: NewExamRevisionID(),
 		WorkspaceID: NewExamAttemptWorkspaceID(), Manifest: manifest,
-		BrowserActivity: BrowserSubmissionSettlement{State: "not_applicable", InventoryRevision: 1},
+		BrowserActivity: BrowserSubmissionSettlement{State: BrowserSubmissionNotApplicable, InventoryRevision: 1},
 		Provenance:      ExamSubmissionCandidateSubmitted, SubmittedAt: time.Unix(100, 0),
 	})
 	require.NoError(t, err)

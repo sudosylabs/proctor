@@ -10,11 +10,12 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/lib/pq"
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -295,14 +296,18 @@ func exceedsCopyCapacity(capacity model.ExamCapacityPolicy, input *store.ExamCop
 
 // DeleteLapsedExamCopies removes copies whose reservation lapsed. It waits for
 // the purge job to remove their staged objects first, so no bytes lose their
-// record; deleting the exam takes its draft and manager with it.
+// record.
 func (s SQLExamStarterWorkspaceStore) DeleteLapsedExamCopies(ctx context.Context, limit int) (int, error) {
 	if limit < 1 || limit > 100 {
 		return 0, store.NewErrInvalidInput("exam", "lapsed_copies", nil)
 	}
-	result, err := s.GetMaster().Exec(ctx, `WITH lapsed AS (
-			SELECT e.id
-			FROM exams e
+
+	return runSQLTransaction(ctx, s.GetMaster().Begin, "delete lapsed exam copies", func(
+		ctx context.Context,
+		tx *sqlxTxWrapper,
+	) (int, error) {
+		var ids []string
+		if err := tx.Select(ctx, &ids, `SELECT e.id FROM exams e
 			WHERE e.copying_until IS NOT NULL
 				AND e.copying_until <= CURRENT_TIMESTAMP
 				AND NOT EXISTS (
@@ -310,15 +315,34 @@ func (s SQLExamStarterWorkspaceStore) DeleteLapsedExamCopies(ctx context.Context
 				)
 			ORDER BY e.copying_until, e.id
 			LIMIT ?
-			FOR UPDATE SKIP LOCKED
-		)
-		DELETE FROM exams WHERE id IN (SELECT id FROM lapsed)`, limit)
-	if err != nil {
-		return 0, fmt.Errorf("delete lapsed exam copies: %w", err)
-	}
-	deleted, err := result.RowsAffected()
-	if err != nil {
-		return 0, errors.Join(errors.New("inspect lapsed exam copies"), err)
-	}
-	return int(deleted), nil
+			FOR UPDATE SKIP LOCKED`, limit); err != nil {
+			return 0, fmt.Errorf("lock lapsed exam copies: %w", err)
+		}
+		if len(ids) == 0 {
+			return 0, nil
+		}
+
+		// The owner-manager reference from exams is deferred until commit.
+		for _, query := range []string{
+			`DELETE FROM exam_starter_workspace_entries WHERE exam_id = ANY(?)`,
+			`DELETE FROM exam_resources WHERE exam_id = ANY(?)`,
+			`DELETE FROM exam_resource_identities WHERE exam_id = ANY(?)`,
+			`DELETE FROM exam_drafts WHERE exam_id = ANY(?)`,
+			`DELETE FROM exam_managers WHERE exam_id = ANY(?)`,
+		} {
+			if _, err := tx.Exec(ctx, query, pq.Array(ids)); err != nil {
+				return 0, fmt.Errorf("delete lapsed exam copy children: %w", err)
+			}
+		}
+
+		result, err := tx.Exec(ctx, `DELETE FROM exams WHERE id = ANY(?)`, pq.Array(ids))
+		if err != nil {
+			return 0, fmt.Errorf("delete lapsed exam copies: %w", err)
+		}
+		deleted, err := result.RowsAffected()
+		if err != nil {
+			return 0, fmt.Errorf("count deleted lapsed exam copies: %w", err)
+		}
+		return int(deleted), nil
+	})
 }

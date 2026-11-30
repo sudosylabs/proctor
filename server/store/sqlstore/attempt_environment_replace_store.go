@@ -116,8 +116,8 @@ func replaceAttemptEnvironment(
 		return outcome, nil
 	}
 	if _, err = tx.Exec(ctx, `UPDATE exam_attempt_environments
-		SET replace_before = ?, revision = revision + 1, updated_at = GREATEST(updated_at, clock_timestamp())
-		WHERE exam_attempt_id = ?`, outcome.ReplaceBefore, input.AttemptID.String()); err != nil {
+		SET replace_before = ?, revision = revision + 1, updated_at = GREATEST(updated_at, `+sqlClockNow+`)
+		WHERE exam_attempt_id = ?`, outcome.ReplaceBefore, tx.clock().offsetMicroseconds(), input.AttemptID.String()); err != nil {
 		return attemptEnvironmentReplaceOutcome{}, fmt.Errorf("replace attempt environment: %w", err)
 	}
 	return outcome, nil

@@ -185,7 +185,8 @@ func lockAttemptWorkspaceMutationTarget(
 		if err = checkAttemptEnvironmentOwner(ctx, tx, access, row.AttemptState); err != nil {
 			return nil, time.Time{}, err
 		}
-		if err = tx.Get(ctx, &databaseNow, `SELECT statement_timestamp()`); err != nil {
+		databaseNow, err = databaseWallTime(ctx, tx)
+		if err != nil {
 			return nil, time.Time{}, fmt.Errorf("read Attempt Workspace decision time: %w", err)
 		}
 		databaseNow = model.TimeUTC(databaseNow)

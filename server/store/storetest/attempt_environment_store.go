@@ -32,7 +32,7 @@ func saveFixtureEnvironmentProfile(t *testing.T, ctx context.Context, ss store.S
 	}
 	require.NoError(t, err)
 	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: actorID, RoleID: role.ID, ScopeType: model.RoleScopeInstitution,
-		ScopeID: institutionID.String(), StartsAt: model.NowUTC().Add(-time.Hour)})
+		ScopeID: institutionID.String(), StartsAt: DatabaseNow(t, ss).Add(-time.Hour)})
 	require.NoError(t, err)
 	return createFixtureEnvironmentProfile(t, ctx, ss, institutionID, actorID)
 }
@@ -45,7 +45,7 @@ func createFixtureEnvironmentProfile(t *testing.T, ctx context.Context, ss store
 		Name: "fixture-" + strings.ToLower(model.NewID()[:10]), Image: "python-3.12",
 		Resources: model.EnvironmentResources{CPUMillis: 1000, MemoryBytes: 1 << 30, DiskBytes: 2 << 30},
 		Network:   model.EnvironmentNetworkNone, IdleWindow: 10 * time.Minute, MaxTerminals: 4,
-	}, administratorID, model.NowUTC())
+	}, administratorID, DatabaseNow(t, ss))
 	require.NoError(t, err)
 	input := &store.EnvironmentProfileCreation{Profile: profile}
 	input.AuditEventID, input.AuditAt = saveEnvironmentProfileAudit(t, ctx, ss, institutionID, administratorID)
@@ -70,7 +70,7 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	attemptID, sittingID := connected.Attempt.ID, fixture.sitting.ID
 	fact := func(kind model.AttemptEnvironmentFactKind, generation int64, reason model.AttemptParticipationEndReason) model.AttemptEnvironmentFact {
 		return model.AttemptEnvironmentFact{Kind: kind, AttemptID: attemptID, SittingID: sittingID, Generation: generation,
-			Reason: reason, OccurredAt: model.NowUTC()}
+			Reason: reason, OccurredAt: DatabaseNow(t, ss)}
 	}
 
 	// Only a start creates the environment, and a repeated start changes
@@ -117,7 +117,7 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 		t.Helper()
 		return environments.Replace(ctx, &store.AttemptEnvironmentReplacement{ExamID: fixture.examID, SittingID: sittingID,
 			AttemptID: attemptID, ActorUserID: fixture.manager.ID, ExpectedIncarnation: expected,
-			AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()},
+			AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)},
 			examCommand(fixture.manager.ID, store.AttemptEnvironmentReplaceOperation, key, key))
 	}
 	replaced, err := replace(t, 0, "replace-first")
@@ -134,17 +134,17 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	requireConflictConstraint(t, err, "attempt_environment_incarnation")
 	_, err = environments.Replace(ctx, &store.AttemptEnvironmentReplacement{ExamID: fixture.examID, SittingID: sittingID,
 		AttemptID: attemptID, ActorUserID: fixture.candidate.ID, ExpectedIncarnation: 0,
-		AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()},
+		AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(fixture.candidate.ID, store.AttemptEnvironmentReplaceOperation, "replace-self", "replace-self"))
 	require.True(t, store.IsNotFound(err), "the candidate is no manager: %v", err)
 
 	// A sitting fact reaches every environment in the sitting.
 	paused, err := environments.ApplyFact(ctx, model.AttemptEnvironmentFact{Kind: model.AttemptEnvironmentFactSittingPaused,
-		SittingID: sittingID, OccurredAt: model.NowUTC()})
+		SittingID: sittingID, OccurredAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.Equal(t, []model.ExamAttemptID{attemptID}, paused.Changed)
 	resumed, err := environments.ApplyFact(ctx, model.AttemptEnvironmentFact{Kind: model.AttemptEnvironmentFactSittingResumed,
-		SittingID: sittingID, OccurredAt: model.NowUTC()})
+		SittingID: sittingID, OccurredAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.Equal(t, []model.ExamAttemptID{attemptID}, resumed.Changed, "the Participation is active, so it thaws")
 	environment, err = environments.Get(ctx, attemptID)
@@ -152,6 +152,7 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	require.Equal(t, model.AttemptEnvironmentDesiredRunning, environment.Desired)
 
 	// One node holds the lease at a time, and each claim takes a new fence.
+	AdvanceClock(t, ss, time.Millisecond)
 	lease, err := leases.Claim(ctx, &store.AttemptRuntimeLeaseClaim{AttemptID: attemptID, NodeID: "node-a", Lifetime: time.Minute})
 	require.NoError(t, err)
 	require.NotNil(t, lease)
@@ -233,18 +234,18 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.False(t, completed.SettlePending())
 	closing, err := environments.ApplyFact(ctx, model.AttemptEnvironmentFact{Kind: model.AttemptEnvironmentFactSittingClosing,
-		SittingID: sittingID, OccurredAt: model.NowUTC()})
+		SittingID: sittingID, OccurredAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.Equal(t, []model.ExamAttemptID{attemptID}, closing.Changed, "a closing Sitting asks for a settle")
 	gap := &store.AttemptEnvironmentSettleGap{AttemptID: attemptID, Settle: 2, EvidenceID: model.NewIntegrityEvidenceID(),
-		ObservedAt: model.NowUTC()}
+		ObservedAt: DatabaseNow(t, ss)}
 	require.NoError(t, environments.RecordSettleIncomplete(ctx, gap))
 	require.NoError(t, environments.RecordSettleIncomplete(ctx, gap), "a recorded settle gap repeats as nothing")
 	given, err := environments.Get(ctx, attemptID)
 	require.NoError(t, err)
 	require.Equal(t, int64(2), given.SettleCompleted)
 	err = environments.RecordSettleIncomplete(ctx, &store.AttemptEnvironmentSettleGap{AttemptID: attemptID, Settle: 3,
-		EvidenceID: model.NewIntegrityEvidenceID(), ObservedAt: model.NowUTC()})
+		EvidenceID: model.NewIntegrityEvidenceID(), ObservedAt: DatabaseNow(t, ss)})
 	requireInvalidInput(t, err, "RecordSettleIncomplete(a settle nobody asked)")
 
 	// An older generation's end changes nothing; the submission ends it, and
@@ -263,6 +264,22 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	require.Equal(t, model.AttemptEnvironmentDesiredEnded, environment.Desired)
 	require.False(t, environment.Done(), "it is done once its owner ends it")
 
+	// An attempt whose revision does not enable execution has none.
+	plain := newExamAttemptFixture(t, ctx, ss)
+	plainConnected, _ := connectEnvironmentFixture(t, ctx, ss, plain, "attempt-environment-plain")
+	none, err := environments.ApplyFact(ctx, model.AttemptEnvironmentFact{Kind: model.AttemptEnvironmentFactParticipationStarted,
+		AttemptID: plainConnected.Attempt.ID, SittingID: plain.sitting.ID, Generation: 1, OccurredAt: DatabaseNow(t, ss)})
+	require.NoError(t, err)
+	require.Empty(t, none.Changed)
+
+	AdvanceClock(t, ss, max(time.Microsecond, next.ExpiresAt.Sub(DatabaseNow(t, ss))+time.Microsecond))
+	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *next,
+		ExpectedRevision: environment.Revision, Environment: *environment})
+	require.ErrorIs(t, err, store.ErrAttemptRuntimeLeaseLost, "an expired lease still writes")
+	next, err = leases.Claim(ctx, &store.AttemptRuntimeLeaseClaim{AttemptID: attemptID, NodeID: "node-b", Lifetime: time.Minute})
+	require.NoError(t, err)
+	require.NotNil(t, next)
+
 	finished := *environment
 	finished.State = model.AttemptEnvironmentEnded
 	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *next,
@@ -275,12 +292,4 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 		require.NotEqual(t, attemptID, claimed.AttemptID, "a done environment is never claimed again")
 		require.NoError(t, leases.Release(ctx, &store.AttemptRuntimeLeaseRelease{Lease: claimed}))
 	}
-
-	// An attempt whose revision does not enable execution has none.
-	plain := newExamAttemptFixture(t, ctx, ss)
-	plainConnected, _ := connectEnvironmentFixture(t, ctx, ss, plain, "attempt-environment-plain")
-	none, err := environments.ApplyFact(ctx, model.AttemptEnvironmentFact{Kind: model.AttemptEnvironmentFactParticipationStarted,
-		AttemptID: plainConnected.Attempt.ID, SittingID: plain.sitting.ID, Generation: 1, OccurredAt: model.NowUTC()})
-	require.NoError(t, err)
-	require.Empty(t, none.Changed)
 }

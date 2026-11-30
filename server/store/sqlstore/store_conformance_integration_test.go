@@ -672,18 +672,21 @@ func examAttemptWorkspaceSQLProbe(t *testing.T, persistence *SQLStore) storetest
 		},
 		MakeObjectCleanupDue: func(t *testing.T, ctx context.Context, id model.AttemptWorkspaceObjectID) {
 			t.Helper()
+			now := storetest.DatabaseNow(t, persistence)
 			_, err := persistence.GetMaster().Exec(ctx, `UPDATE exam_attempt_workspace_objects
-			SET updated_at=GREATEST(updated_at,statement_timestamp()),reclaim_after=statement_timestamp()-INTERVAL '1 microsecond'
-			WHERE id=? AND state='reclaimable'`, id.String())
+			SET updated_at=GREATEST(updated_at,?),reclaim_after=?
+			WHERE id=? AND state='reclaimable'`, now, now.Add(-time.Microsecond), id.String())
 			require.NoError(t, err)
 		}, MakeCleanupClaimStale: func(t *testing.T, ctx context.Context, id model.AttemptWorkspaceObjectID) {
 			t.Helper()
+			now := storetest.DatabaseNow(t, persistence)
 			_, err := runSQLTransaction(ctx, persistence.GetMaster().Begin, "age Attempt Workspace cleanup claim fixture", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
 
 				if _, execErr := tx.Exec(ctx, `UPDATE exam_attempt_workspace_objects SET
 				created_at=statement_timestamp()-INTERVAL '7 minutes',updated_at=statement_timestamp()-INTERVAL '6 minutes',
 				reclaim_after=statement_timestamp()-INTERVAL '7 minutes',claimed_at=statement_timestamp()-INTERVAL '6 minutes'
-				WHERE id=? AND state='claimed'`, id.String()); execErr != nil {
+				WHERE id=? AND state='claimed'`, now.Add(-7*time.Minute), now.Add(-6*time.Minute),
+					now.Add(-7*time.Minute), now.Add(-6*time.Minute), id.String()); execErr != nil {
 					return struct{}{}, execErr
 				}
 

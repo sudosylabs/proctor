@@ -42,7 +42,7 @@ func ownTestEnvironment(t *testing.T, ctx context.Context, ss store.Store, attem
 ) (*testEnvironmentOwner, store.ExamAttemptWorkspaceEnvironmentAccess) {
 	t.Helper()
 	_, err := ss.AttemptEnvironment().ApplyFact(ctx, model.AttemptEnvironmentFact{Kind: model.AttemptEnvironmentFactParticipationStarted,
-		AttemptID: attemptID, SittingID: sittingID, Generation: generation, OccurredAt: model.NowUTC()})
+		AttemptID: attemptID, SittingID: sittingID, Generation: generation, OccurredAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	_, err = ss.AttemptEnvironment().Get(ctx, attemptID)
 	require.NoError(t, err, "the Revision enables execution")
@@ -119,7 +119,7 @@ func connectEnvironmentFixture(t *testing.T, ctx context.Context, ss store.Store
 		DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, AttemptID: model.NewExamAttemptID(),
 		WorkspaceID: model.NewExamAttemptWorkspaceID(), ParticipationID: model.NewAttemptParticipationID(),
 		ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: credentialHash,
-		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	prepareExamAttemptConnect(t, ctx, ss, input)
 	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, key, key))
@@ -296,12 +296,12 @@ func testAttemptEnvironmentWriterLifecycle(t *testing.T, ctx context.Context, ss
 	kick := &store.ExamAttemptManualSuspension{ExamID: fixture.examID, SittingID: fixture.sitting.ID,
 		AttemptID: attemptID, SuspensionID: model.NewAttemptSuspensionID(), ActorUserID: fixture.manager.ID,
 		ExpectedRevision: connected.Attempt.Revision, PrivateReason: "candidate left the examination room",
-		AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+		AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	_, err = ss.ExamAttemptSupervision().SuspendAttempt(ctx, kick,
 		examCommand(fixture.manager.ID, store.ExamAttemptSuspendOperation, "environment-kick", "environment-kick"))
 	require.NoError(t, err)
 	requireEnvironmentWrites(t, ctx, ss, fixture, reclaimed, "after-kick", "a Kick")
-	_, err = RevokeAllUserSessions(ctx, ss, fixture.candidate.ID, model.NowUTC())
+	_, err = RevokeAllUserSessions(ctx, ss, fixture.candidate.ID, DatabaseNow(t, ss))
 	require.NoError(t, err)
 	requireEnvironmentWrites(t, ctx, ss, fixture, reclaimed, "after-revocation", "a revoked Session")
 }
@@ -384,7 +384,7 @@ func testAttemptWorkspaceJournalRetention(t *testing.T, ctx context.Context, ss 
 	// Once the environment has ended, the next batch keeps only the fixed
 	// window, and the old projection must refresh.
 	_, err = ss.AttemptEnvironment().ApplyFact(ctx, model.AttemptEnvironmentFact{Kind: model.AttemptEnvironmentFactSubmitted,
-		AttemptID: attemptID, SittingID: fixture.sitting.ID, OccurredAt: model.NowUTC()})
+		AttemptID: attemptID, SittingID: fixture.sitting.ID, OccurredAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	current, err = ss.AttemptEnvironment().Get(ctx, attemptID)
 	require.NoError(t, err)

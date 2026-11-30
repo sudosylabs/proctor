@@ -47,6 +47,7 @@ func (s *SQLExamAttemptWorkspaceStore) ClaimObjectsForCleanup(
 	// The lifecycle CHECK requires claimed_at = updated_at. A release committed
 	// after this statement began can already carry a later updated_at, so the
 	// claim instant follows the same GREATEST as the modification time.
+	clockOffset := s.GetMaster().clock().offsetMicroseconds()
 	err := s.GetMaster().Select(
 		ctx,
 		&rows,
@@ -59,17 +60,17 @@ func (s *SQLExamAttemptWorkspaceStore) ClaimObjectsForCleanup(
 						objects.state = 'staged'
 						AND objects.expires_at+(
 							? * INTERVAL '1 millisecond'
-						) <= statement_timestamp()
+						) <= `+sqlStatementNow+`
 					)
 					OR (
 						objects.state = 'reclaimable'
-						AND objects.reclaim_after <= statement_timestamp()
+						AND objects.reclaim_after <= `+sqlStatementNow+`
 					)
 					OR (
 						objects.state = 'claimed'
 						AND objects.claimed_at+(
 							? * INTERVAL '1 millisecond'
-						) <= statement_timestamp()
+						) <= `+sqlStatementNow+`
 					)
 				)
 				AND NOT EXISTS (
@@ -94,9 +95,9 @@ func (s *SQLExamAttemptWorkspaceStore) ClaimObjectsForCleanup(
 			LIMIT ?
 		)
 		UPDATE exam_attempt_workspace_objects objects
-		SET state = 'claimed', updated_at = GREATEST(objects.updated_at, statement_timestamp()),
-			reclaim_after = COALESCE(objects.reclaim_after, statement_timestamp()), claim_token = ?,
-			claimed_at = GREATEST(objects.updated_at, statement_timestamp())
+		SET state = 'claimed', updated_at = GREATEST(objects.updated_at, `+sqlStatementNow+`),
+			reclaim_after = COALESCE(objects.reclaim_after, `+sqlStatementNow+`), claim_token = ?,
+			claimed_at = GREATEST(objects.updated_at, `+sqlStatementNow+`)
 		FROM candidates
 		WHERE objects.id = candidates.id
 		RETURNING objects.id, objects.workspace_id, objects.storage_origin,
@@ -104,9 +105,9 @@ func (s *SQLExamAttemptWorkspaceStore) ClaimObjectsForCleanup(
 			objects.size_bytes, objects.sha256, objects.created_at, objects.updated_at,
 			objects.expires_at, objects.reclaim_after, objects.claim_token, objects.claimed_at`,
 		model.AttemptWorkspaceReclaimSafetyWindow.Milliseconds(),
-		model.AttemptWorkspaceCleanupClaimLease.Milliseconds(),
-		limit,
-		claimToken,
+		clockOffset, clockOffset, model.AttemptWorkspaceCleanupClaimLease.Milliseconds(),
+		clockOffset, limit,
+		clockOffset, clockOffset, claimToken, clockOffset,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("claim Attempt Workspace objects for cleanup: %w", err)
@@ -196,12 +197,12 @@ func (s *SQLExamAttemptWorkspaceStore) ReleaseObjectCleanup(ctx context.Context,
 	}
 
 	result, err := s.GetMaster().Exec(ctx, `UPDATE exam_attempt_workspace_objects
-		SET state = 'reclaimable', updated_at = GREATEST(updated_at, statement_timestamp()),
+		SET state = 'reclaimable', updated_at = GREATEST(updated_at, `+sqlStatementNow+`),
 			claim_token = NULL, claimed_at = NULL
 		WHERE id = ?
 			AND storage_origin = 'attempt'
 			AND state = 'claimed'
-			AND claim_token = ?`, objectID.String(), claimToken)
+			AND claim_token = ?`, s.GetMaster().clock().offsetMicroseconds(), objectID.String(), claimToken)
 	if err != nil {
 		return fmt.Errorf("release Attempt Workspace object cleanup: %w", err)
 	}

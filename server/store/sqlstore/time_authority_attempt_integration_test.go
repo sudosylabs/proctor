@@ -12,8 +12,10 @@ package sqlstore
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/storetest"
 
 	"github.com/stretchr/testify/require"
 
@@ -31,6 +33,8 @@ func TestTimeAuthorityAttemptWorkspaceCleanupClaimFollowsLaterModification(t *te
 	resetTestStore(t, persistence)
 	ctx := context.Background()
 	objectID := model.NewAttemptWorkspaceObjectID()
+	storetest.AdvanceClock(t, persistence, time.Second)
+	now := storetest.DatabaseNow(t, persistence)
 	// The object is the only row under test; replica role skips the
 	// Workspace and Starter foreign keys while every CHECK still applies.
 	_, err := runSQLTransaction(ctx, persistence.GetMaster().Begin, "insert leading Attempt Workspace object fixture",
@@ -40,9 +44,9 @@ func TestTimeAuthorityAttemptWorkspaceCleanupClaimFollowsLaterModification(t *te
 			}
 			_, err := tx.Exec(ctx, `INSERT INTO exam_attempt_workspace_objects
 				(id,workspace_id,admission_revision_id,storage_origin,state,created_at,updated_at,reclaim_after)
-				VALUES (?,?,?,'attempt','reclaimable',statement_timestamp()+INTERVAL '1 minute',
-					statement_timestamp()+INTERVAL '1 minute',statement_timestamp()-INTERVAL '1 second')`,
-				objectID.String(), model.NewExamAttemptWorkspaceID().String(), model.NewExamRevisionID().String())
+				VALUES (?,?,?,'attempt','reclaimable',?,?,?)`,
+				objectID.String(), model.NewExamAttemptWorkspaceID().String(), model.NewExamRevisionID().String(),
+				now.Add(time.Minute), now.Add(time.Minute), now.Add(-time.Second))
 			return struct{}{}, err
 		})
 	require.NoError(t, err)

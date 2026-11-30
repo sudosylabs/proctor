@@ -84,8 +84,8 @@ func appendAttemptEvidence(
 	detail json.RawMessage,
 	observedAtInput time.Time,
 ) (*store.ExamAttemptEvidenceAppendResult, error) {
-	var databaseNow time.Time
-	if err := tx.Get(ctx, &databaseNow, `SELECT statement_timestamp()`); err != nil {
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return nil, fmt.Errorf("read Attempt evidence time: %w", err)
 	}
 	recordedAt := databaseNow.UTC().Truncate(time.Millisecond)

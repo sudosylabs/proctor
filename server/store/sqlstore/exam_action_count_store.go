@@ -12,7 +12,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/lib/pq"
 	"github.com/sudosylabs/proctor/server/model"
@@ -45,10 +44,7 @@ func (s SQLExamAuthoringStore) CountExamActions(
 		}
 		ids[index] = id.String()
 	}
-	reader := s.catalogReader
-	if reader == nil {
-		reader = s.GetMaster()
-	}
+	reader := s.GetMaster()
 
 	sittings := newExamManagerVisibility("sitting_view", options.SittingVisibility, "e")
 	reviews := newExamManagerVisibility("review", options.ReviewVisibility, "e")
@@ -118,11 +114,11 @@ func (s SQLExamAuthoringStore) CountExamActions(
 		return counts, nil
 	}
 
-	now, err := list[time.Time](ctx, reader, "exam", "", `SELECT statement_timestamp()`)
-	if err != nil || len(now) != 1 {
-		return nil, fmt.Errorf("read Exam attention time: %w", errors.Join(err, errors.New("no time")))
+	now, err := databaseWallTime(ctx, reader)
+	if err != nil {
+		return nil, fmt.Errorf("read Exam attention time: %w", err)
 	}
-	serverTime := model.TimeUTC(now[0])
+	serverTime := model.TimeUTC(now)
 
 	visibleIDs := make([]string, 0, len(visibleSittings))
 	for id := range visibleSittings {

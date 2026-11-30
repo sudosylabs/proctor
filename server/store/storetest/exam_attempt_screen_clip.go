@@ -56,7 +56,7 @@ func TestExamAttemptScreenClipStore(t *testing.T, ss store.Store) {
 	require.True(t, store.IsNotFound(err), "a candidate cannot request clips of their own Attempt")
 
 	future := screenClipRequest(t, ctx, ss, fixture, connected.Attempt.ID)
-	future.Clip.Range = model.ScreenClipRange{Start: model.NowUTC(), End: model.NowUTC().Add(time.Hour)}
+	future.Clip.Range = model.ScreenClipRange{Start: DatabaseNow(t, ss), End: DatabaseNow(t, ss).Add(time.Hour)}
 	_, err = ss.ExamAttemptScreenClip().RequestScreenClip(ctx, future,
 		examCommand(fixture.manager.ID, store.ExamAttemptScreenClipRequestOperation, "clip-future", "clip-future"))
 	var invalid *store.ErrInvalidInput
@@ -145,7 +145,7 @@ func connectScreenClipAttempt(
 		DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, AttemptID: model.NewExamAttemptID(),
 		WorkspaceID: model.NewExamAttemptWorkspaceID(), ParticipationID: model.NewAttemptParticipationID(),
 		ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: credential,
-		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC(),
+		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss),
 	}
 	prepareExamAttemptConnect(t, ctx, ss, input)
 	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input,
@@ -167,11 +167,11 @@ func screenClipRequest(
 ) *store.ExamAttemptScreenClipRequest {
 	t.Helper()
 	clip, err := model.NewManagerScreenClip(model.NewScreenClipID(), attemptID, fixture.manager.ID,
-		"candidate appeared to read from a second screen", model.ScreenClipRange{FromSessionStart: true, End: model.NowUTC()}, model.NowUTC())
+		"candidate appeared to read from a second screen", model.ScreenClipRange{FromSessionStart: true, End: DatabaseNow(t, ss)}, DatabaseNow(t, ss))
 	require.NoError(t, err)
 	return &store.ExamAttemptScreenClipRequest{
 		ExamID: fixture.examID, SittingID: fixture.sitting.ID, Clip: clip,
-		AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC(),
+		AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss),
 	}
 }
 
@@ -270,7 +270,7 @@ func testIncidentScreenClip(t *testing.T, ctx context.Context, ss store.Store) {
 		DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, AttemptID: model.NewExamAttemptID(),
 		WorkspaceID: model.NewExamAttemptWorkspaceID(), ParticipationID: model.NewAttemptParticipationID(),
 		ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: credential,
-		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC(),
+		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss),
 	}
 	prepareExamAttemptConnect(t, ctx, ss, input)
 	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input,
@@ -283,7 +283,7 @@ func testIncidentScreenClip(t *testing.T, ctx context.Context, ss store.Store) {
 	}
 	delivery := store.NativeDeliveryAccess{Access: access, StreamID: connected.Security.DeliveryStreamID,
 		ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation}
-	at := model.NowUTC().Truncate(time.Millisecond)
+	at := DatabaseNow(t, ss).Truncate(time.Millisecond)
 	appendRecords := func(sequence int64, records ...model.NativeRecord) *store.NativeDeliveryAppended {
 		batch := model.NativeSecurityBatch{StreamID: delivery.StreamID, BatchSequence: sequence, ParticipationID: delivery.ParticipationID,
 			Generation: delivery.Generation, SecuritySessionID: connected.Security.SecuritySessionID, PolicyDigest: connected.Security.Policy.Digest,
@@ -292,7 +292,7 @@ func testIncidentScreenClip(t *testing.T, ctx context.Context, ss store.Store) {
 		require.NoError(t, canonicalErr)
 		key := fmt.Sprintf("incident-%d", sequence)
 		appended, appendErr := ss.NativeDelivery().AppendNativeDelivery(ctx, &store.NativeDeliveryAppend{Access: delivery, Batch: batch,
-			DesktopBuild: input.DesktopBuild, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()},
+			DesktopBuild: input.DesktopBuild, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)},
 			examCommand(fixture.candidate.ID, store.NativeDeliveryAppendOperation, key, model.SHA256Fingerprint(raw)))
 		require.NoError(t, appendErr)
 		return appended
@@ -308,7 +308,7 @@ func testIncidentScreenClip(t *testing.T, ctx context.Context, ss store.Store) {
 	require.Equal(t, flagged[0].FlagID, pending[0].FlagID)
 	require.Equal(t, 2*model.ScreenClipIncidentMargin, pending[0].Range.End.Sub(pending[0].Range.Start))
 
-	time.Sleep(time.Second) // Allow the real shared append allowance to refill.
+	AdvanceClock(t, ss, time.Second) // Refill the shared append allowance.
 	later := at.Add(5 * time.Second)
 	again := appendRecords(2, singleDisplay(3, later), secondDisplay(4, later.Add(2*time.Second)))
 	require.Len(t, again.Flagged, 1, "a new occurrence adds evidence to the same Flag")
@@ -350,7 +350,7 @@ func testIncidentScreenClip(t *testing.T, ctx context.Context, ss store.Store) {
 		},
 		ExpectedCurrentRevisionID: fixture.revisionID,
 		ExpectedWorkspaceCursor:   connected.Workspace.Cursor,
-	}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+	}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	attachSubmissionReceipt(t, ctx, ss, fixture.candidate, seal)
 	_, err = ss.ExamSubmission().Seal(ctx, seal, examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "incident-submit", "incident-submit"))
 	require.NoError(t, err)

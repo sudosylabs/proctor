@@ -99,12 +99,12 @@ func deliveryBudgetSnapshot(
 		&counts,
 		`SELECT p.generation, b.native_pending_bytes, b.browser_pending_bytes,
 			b.browser_flag_groups, b.browser_evidence_records, b.browser_evidence_bytes,
-			b.explicit_missing_intervals, b.control_metadata_bytes, clock_timestamp() AS server_time
+			b.explicit_missing_intervals, b.control_metadata_bytes, `+sqlClockNow+` AS server_time
 		FROM exam_attempt_participations p
 		JOIN exam_attempt_delivery_budgets b ON b.exam_attempt_id = p.exam_attempt_id
 		WHERE p.id = ?
 			AND p.exam_attempt_id = ?`,
-		access.ParticipationID.String(),
+		tx.clock().offsetMicroseconds(), access.ParticipationID.String(),
 		access.Access.AttemptID.String(),
 	); err != nil {
 		return nil, err

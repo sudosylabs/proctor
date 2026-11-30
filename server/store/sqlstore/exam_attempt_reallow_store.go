@@ -318,8 +318,8 @@ func applyExamAttemptReallow(
 	// Database time decides the transition, matching the system expiry and
 	// suspension paths, so a skewed application clock cannot reject a valid
 	// decision or stamp it before the episode began.
-	var changedAt time.Time
-	if err := tx.Get(ctx, &changedAt, `SELECT statement_timestamp()`); err != nil {
+	changedAt, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return false, fmt.Errorf("read Exam Attempt re-allow time: %w", err)
 	}
 

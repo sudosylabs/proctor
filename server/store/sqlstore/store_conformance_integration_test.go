@@ -786,30 +786,17 @@ func examAttemptSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamAtte
 		var completed chan error
 		_, err := runSQLTransaction(ctx, persistence.GetMaster().Begin, "fence renewal past lease deadline", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
 
-			if _, execErr := tx.Exec(ctx, `UPDATE exam_attempt_participations
-				SET renewal_sequence=GREATEST(renewal_sequence,1),updated_at=GREATEST(updated_at,statement_timestamp()),
-					lease_expires_at=statement_timestamp()+INTERVAL '100 milliseconds' WHERE id=?`, id.String()); execErr != nil {
-				return struct{}{}, execErr
-			}
-
-			var locked string
-			if lockErr := tx.Get(ctx, &locked, `SELECT id FROM exam_attempt_participations WHERE id=? FOR UPDATE`, id.String()); lockErr != nil {
-				return struct{}{}, lockErr
-			}
-			// The new lease is uncommitted, so read it here: the polling
-			// connection below can't see it.
 			var holder struct {
 				PID          int       `db:"pid"`
 				LeaseExpires time.Time `db:"lease_expires_at"`
 			}
-			if pidErr := tx.Get(ctx, &holder, `SELECT pg_backend_pid() AS pid, lease_expires_at FROM exam_attempt_participations WHERE id=?`, id.String()); pidErr != nil {
-				return struct{}{}, pidErr
+			if err := tx.Get(ctx, &holder, `SELECT pg_backend_pid() AS pid, lease_expires_at
+				FROM exam_attempt_participations WHERE id=? FOR UPDATE`, id.String()); err != nil {
+				return struct{}{}, err
 			}
 			completed = make(chan error, 1)
 			go func() { completed <- contender() }()
-			// Hold the row until the contender queues behind it and the lease
-			// has passed on PostgreSQL's clock; both are what the probe is for,
-			// and neither is guaranteed by a fixed sleep.
+			// Advance past the lease only after the contender queues behind the lock.
 			for ready := false; !ready; {
 				select {
 				case finished := <-completed:
@@ -820,12 +807,12 @@ func examAttemptSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamAtte
 				case <-time.After(5 * time.Millisecond):
 				}
 				if waitErr := persistence.GetMaster().DB().QueryRowContext(ctx, `SELECT
-					EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND $1 = ANY(pg_blocking_pids(pid)))
-					AND clock_timestamp() > $2`,
-					holder.PID, holder.LeaseExpires).Scan(&ready); waitErr != nil {
+					EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND $1 = ANY(pg_blocking_pids(pid)))`,
+					holder.PID).Scan(&ready); waitErr != nil {
 					return struct{}{}, waitErr
 				}
 			}
+			storetest.AdvanceClock(t, persistence, max(time.Microsecond, holder.LeaseExpires.Sub(storetest.DatabaseNow(t, persistence))+time.Microsecond))
 			return struct{}{}, nil
 		})
 		require.NoError(t, err)

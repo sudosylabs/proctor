@@ -141,7 +141,8 @@ func lockAssistantRun(ctx context.Context, tx *sqlxTxWrapper, a store.AssistantR
 		if err != nil {
 			return row, now, translateError("assistant_run", a.Editor.AttemptID.String(), err)
 		}
-		if err = tx.Get(ctx, &now, `SELECT statement_timestamp()`); err != nil {
+		now, err = databaseWallTime(ctx, tx)
+		if err != nil {
 			return row, now, err
 		}
 	}
@@ -157,8 +158,11 @@ func lockAssistantRun(ctx context.Context, tx *sqlxTxWrapper, a store.AssistantR
 			return row, now, checkErr
 		}
 		now = at
-	} else if err = tx.Get(ctx, &now, `SELECT statement_timestamp()`); err != nil {
-		return row, now, err
+	} else {
+		now, err = databaseWallTime(ctx, tx)
+		if err != nil {
+			return row, now, err
+		}
 	}
 
 	hash := model.HashToken(a.OwnerToken)
@@ -176,10 +180,11 @@ func appendAssistantRecord(ctx context.Context, tx *sqlxTxWrapper, id model.Exam
 		return nil, err
 	}
 	record.Sequence = inventory.Records + 1
-	if err = tx.Get(ctx, &record.CreatedAt, `SELECT statement_timestamp()`); err != nil {
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return nil, err
 	}
-	record.CreatedAt = model.TimeUTC(record.CreatedAt)
+	record.CreatedAt = model.TimeUTC(databaseNow)
 	maximumBytes := min(int64(model.AssistantRecordMaximumBytes), model.AssistantTranscriptMaximumBytes-inventory.Bytes)
 	if !terminal {
 		maximumBytes = min(maximumBytes, model.AssistantTranscriptMaximumBytes-inventory.Bytes-(64<<10))

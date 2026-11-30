@@ -260,8 +260,8 @@ func suspendExamAttemptByManager(
 		return zero, err
 	}
 
-	var at time.Time
-	if err = tx.Get(ctx, &at, `SELECT statement_timestamp()`); err != nil {
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return zero, fmt.Errorf("read Exam Attempt manual suspension time: %w", err)
 	}
 	// PostgreSQL time decides both bounds, as it does for renewal and focus

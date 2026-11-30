@@ -171,10 +171,11 @@ func suspendForNativeRule(
 		row.Generation != security.Generation {
 		return nil, nil
 	}
-	if err = tx.Get(ctx, &row.DatabaseNow, `SELECT statement_timestamp()`); err != nil {
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return nil, err
 	}
-	row.DatabaseNow = model.TimeUTC(row.DatabaseNow)
+	row.DatabaseNow = model.TimeUTC(databaseNow)
 
 	suspensionID := model.NewAttemptSuspensionID()
 	if _, err = suspendForIntegrityPolicy(ctx, tx, row, flagID.String(), suspensionID, kind); err != nil {

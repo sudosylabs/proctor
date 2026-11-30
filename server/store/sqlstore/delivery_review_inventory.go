@@ -25,12 +25,12 @@ func invalidateDeliveryReviewInventory(ctx context.Context, tx *sqlxTxWrapper, a
 		Sitting string    `db:"exam_sitting_id"`
 		Now     time.Time `db:"now"`
 	}
-	err := tx.Get(ctx, &sub, `SELECT sub.id, a.exam_sitting_id, clock_timestamp() AS now
+	err := tx.Get(ctx, &sub, `SELECT sub.id, a.exam_sitting_id, `+sqlClockNow+` AS now
 		FROM exam_submissions sub
 		JOIN exam_attempts a ON a.id = sub.exam_attempt_id
 		WHERE a.id = ?
 			AND sub.sealed = true
-			AND sub.integrity_retired_at IS NULL`, attempt.String())
+			AND sub.integrity_retired_at IS NULL`, tx.clock().offsetMicroseconds(), attempt.String())
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

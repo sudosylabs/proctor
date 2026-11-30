@@ -398,8 +398,8 @@ func (s *SQLExamAttemptParticipationStore) acknowledgeCorrection(
 		return nil, store.NewErrConflict("exam_attempt_correction_acknowledgement", "exam_correction_acknowledgement_order", nil)
 	}
 
-	var databaseNow time.Time
-	if err = tx.Get(ctx, &databaseNow, `SELECT statement_timestamp()`); err != nil {
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return nil, err
 	}
 

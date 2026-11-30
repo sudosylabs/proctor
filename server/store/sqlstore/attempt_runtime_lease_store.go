@@ -74,7 +74,7 @@ func (s SQLAttemptRuntimeLeaseStore) Claim(
 	}
 	var rows []attemptRuntimeLeaseRow
 	if err := s.GetMaster().Select(ctx, &rows, `
-		WITH now AS (SELECT clock_timestamp() AS at),
+		WITH now AS (SELECT `+sqlClockNow+` AS at),
 		wanted AS (
 			SELECT ?::varchar AS exam_attempt_id FROM now
 			WHERE NOT EXISTS (
@@ -82,7 +82,7 @@ func (s SQLAttemptRuntimeLeaseStore) Claim(
 				WHERE held.exam_attempt_id = ? AND held.expires_at > now.at
 			)
 		)`+claimAttemptRuntimeLeasesQuery,
-		claim.AttemptID.String(), claim.AttemptID.String(), claim.NodeID, claim.Lifetime.Milliseconds()); err != nil {
+		s.GetMaster().clock().offsetMicroseconds(), claim.AttemptID.String(), claim.AttemptID.String(), claim.NodeID, claim.Lifetime.Milliseconds()); err != nil {
 		return nil, fmt.Errorf("claim attempt runtime lease: %w",
 			translateError("attempt_runtime_lease", claim.AttemptID.String(), err))
 	}
@@ -106,7 +106,7 @@ func (s SQLAttemptRuntimeLeaseStore) ClaimAvailable(
 		return nil, store.NewErrInvalidInput("attempt_runtime_lease", "claim", nil)
 	}
 	rows, readErr := list[attemptRuntimeLeaseRow](ctx, s.GetMaster(), "attempt_runtime_lease", "", `
-		WITH now AS (SELECT clock_timestamp() AS at),
+		WITH now AS (SELECT `+sqlClockNow+` AS at),
 		wanted AS (
 			SELECT environment.exam_attempt_id FROM exam_attempt_environments environment, now
 			WHERE NOT (environment.desired = 'ended' AND environment.state = 'ended')
@@ -116,7 +116,7 @@ func (s SQLAttemptRuntimeLeaseStore) ClaimAvailable(
 				)
 			ORDER BY environment.created_at, environment.exam_attempt_id
 			LIMIT ?
-		)`+claimAttemptRuntimeLeasesQuery, claim.Limit, claim.NodeID, claim.Lifetime.Milliseconds())
+		)`+claimAttemptRuntimeLeasesQuery, s.GetMaster().clock().offsetMicroseconds(), claim.Limit, claim.NodeID, claim.Lifetime.Milliseconds())
 	if readErr != nil {
 		return nil, fmt.Errorf("claim available attempt runtime leases: %w", readErr)
 	}
@@ -145,14 +145,14 @@ func (s SQLAttemptRuntimeLeaseStore) Renew(
 	}
 	var row attemptRuntimeLeaseRow
 	err := s.GetMaster().Get(ctx, &row, `
-		WITH now AS (SELECT clock_timestamp() AS at)
+		WITH now AS (SELECT `+sqlClockNow+` AS at)
 		UPDATE attempt_runtime_leases AS lease
 		SET renewed_at = GREATEST(lease.renewed_at, now.at),
 			expires_at = GREATEST(lease.renewed_at, now.at) + ?::double precision * interval '1 millisecond'
 		FROM now
 		WHERE lease.exam_attempt_id = ? AND lease.node_id = ? AND lease.fence = ? AND lease.expires_at > now.at
 		RETURNING lease.exam_attempt_id, lease.node_id, lease.fence, lease.expires_at`,
-		lifetime.Milliseconds(), lease.AttemptID.String(), lease.NodeID, lease.Fence)
+		s.GetMaster().clock().offsetMicroseconds(), lifetime.Milliseconds(), lease.AttemptID.String(), lease.NodeID, lease.Fence)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, store.ErrAttemptRuntimeLeaseLost
 	}

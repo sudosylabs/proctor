@@ -146,8 +146,8 @@ func (s *SQLBrowserDeliveryStore) startBrowserActivity(
 		return browserSourceStartOutcome{}, err
 	}
 
-	var now time.Time
-	if err = tx.Get(ctx, &now, `SELECT clock_timestamp()`); err != nil {
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return browserSourceStartOutcome{}, err
 	}
 
@@ -741,12 +741,12 @@ func browserSourceState(
 			s.summary_canonical, o.browser_summary_only AS part_summary,
 			o.browser_stop_reason AS part_reason, b.browser_summary_only AS attempt_summary,
 			b.browser_stop_reason AS attempt_reason, o.browser_correction_starts,
-			o.browser_runtime_reset_starts, clock_timestamp() AS server_time
+			o.browser_runtime_reset_starts, `+sqlClockNow+` AS server_time
 		FROM browser_activity_sources s
 		JOIN exam_attempt_security_owners o ON o.participation_id = s.participation_id
 		JOIN exam_attempt_delivery_budgets b ON b.exam_attempt_id = s.exam_attempt_id
 		WHERE s.id = ?::uuid`,
-		string(id),
+		tx.clock().offsetMicroseconds(), string(id),
 	); err != nil {
 		return nil, err
 	}
@@ -1100,12 +1100,12 @@ func (s *SQLBrowserDeliveryStore) lockBrowserDelivery(ctx context.Context, tx *s
 		ctx,
 		&row,
 		`SELECT s.participation_id, s.closure_canonical, s.state, s.ended_at, p.lease_expires_at,
-			p.ended_at AS participation_ended_at, p.end_reason, clock_timestamp() AS server_time
+			p.ended_at AS participation_ended_at, p.end_reason, `+sqlClockNow+` AS server_time
 		FROM browser_activity_sources s
 		JOIN exam_attempt_participations p ON p.id = s.participation_id
 		WHERE s.id = ?::uuid
 		FOR UPDATE OF s, p`,
-		string(access.SourceSessionID),
+		tx.clock().offsetMicroseconds(), string(access.SourceSessionID),
 	); err != nil {
 		return err
 	}

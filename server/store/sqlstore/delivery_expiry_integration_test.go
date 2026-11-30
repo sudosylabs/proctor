@@ -24,31 +24,23 @@ func TestDeliveryExpiryStore(t *testing.T) {
 	t.Parallel()
 	s := openTestStore(t)
 	resetTestStore(t, s)
-	storetest.TestDeliveryExpiryStore(t, s, func(t *testing.T, ctx context.Context, attempt model.ExamAttemptID) {
-		for _, table := range []string{"exam_attempt_security_owners", "browser_activity_sources"} {
-			var rows []struct {
-				Part string `db:"part"`
-				Raw  []byte `db:"closure_canonical"`
+	storetest.TestDeliveryExpiryStore(t, s, func(t *testing.T, ctx context.Context, attemptID model.ExamAttemptID, deadline time.Time) {
+		for _, target := range []struct{ table, key string }{
+			{"exam_attempt_security_owners", "participation_id"},
+			{"browser_activity_sources", "id"},
+		} {
+			var row struct {
+				ID      string
+				Closure []byte
 			}
-			selector := "participation_id"
-			if table == "browser_activity_sources" {
-				selector = "id::text"
-			}
-			require.NoError(t, s.GetMaster().Select(ctx, &rows, `SELECT `+selector+` AS part,closure_canonical FROM `+table+` WHERE exam_attempt_id=?`, attempt.String()))
-			for _, row := range rows {
-				var closure model.DeliveryClosure
-				require.NoError(t, json.Unmarshal(row.Raw, &closure))
-				*closure.ClosedAt = closure.ClosedAt.Add(-25 * time.Hour)
-				*closure.UploadExpiresAt = closure.UploadExpiresAt.Add(-25 * time.Hour)
-				raw, err := canonicalPreflightValue(closure)
-				require.NoError(t, err)
-				query := `UPDATE exam_attempt_security_owners SET closure_canonical=?,upload_expires_at=? WHERE participation_id=?`
-				if table == "browser_activity_sources" {
-					query = `UPDATE browser_activity_sources SET closure_canonical=?,upload_expires_at=?,started_at=started_at-interval '25 hours',ended_at=ended_at-interval '25 hours' WHERE id=?::uuid`
-				}
-				_, err = s.GetMaster().Exec(ctx, query, raw, closure.UploadExpiresAt, row.Part)
-				require.NoError(t, err)
-			}
+			require.NoError(t, s.GetMaster().Get(ctx, &row, `SELECT `+target.key+` AS id, closure_canonical AS closure FROM `+target.table+` WHERE exam_attempt_id=?`, attemptID.String()))
+			var closure model.DeliveryClosure
+			require.NoError(t, json.Unmarshal(row.Closure, &closure))
+			closure.UploadExpiresAt = &deadline
+			raw, err := canonicalPreflightValue(closure)
+			require.NoError(t, err)
+			_, err = s.GetMaster().Exec(ctx, `UPDATE `+target.table+` SET closure_canonical=?, upload_expires_at=? WHERE `+target.key+`=?`, raw, deadline, row.ID)
+			require.NoError(t, err)
 		}
 	}, func(source, raw string) func() {
 		ctx := context.Background()

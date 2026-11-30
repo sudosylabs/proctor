@@ -48,9 +48,9 @@ func (s *SQLExamIntegrityReviewStore) ResolveLiveEvidence(
 			EXISTS (SELECT 1 FROM exam_submissions sub WHERE sub.exam_attempt_id = a.id AND sub.sealed) AS submitted,
 			EXISTS (SELECT 1 FROM exam_submissions sub WHERE sub.exam_attempt_id = a.id
 				AND sub.integrity_retired_at IS NOT NULL) AS retired,
-			statement_timestamp() AS as_of
+			`+sqlStatementNow+` AS as_of
 		FROM exam_attempts a
-		WHERE a.id = ?`, attemptID.String())
+		WHERE a.id = ?`, s.GetMaster().clock().offsetMicroseconds(), attemptID.String())
 	if readErr != nil {
 		return nil, readErr
 	}

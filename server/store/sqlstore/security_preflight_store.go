@@ -557,11 +557,11 @@ func lockCurrentSecurityPreflight(
 		return row, preflightConflict("session_changed")
 	}
 
-	if err := tx.Get(ctx, &row.DatabaseNow, `SELECT statement_timestamp()`); err != nil {
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return row, err
 	}
-
-	row.DatabaseNow = row.DatabaseNow.UTC().Truncate(time.Millisecond)
+	row.DatabaseNow = databaseNow.UTC().Truncate(time.Millisecond)
 	if !row.DatabaseNow.Before(row.ExpiresAt) {
 		return row, preflightConflict("preflight_expired")
 	}

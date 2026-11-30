@@ -587,8 +587,8 @@ const screenRecordingEnabledSQL = `COALESCE((r.policy_document #>> '{native,scre
 // screenClipStatementTime reads the database's time for the current
 // statement, the instant a clip transition is decided and stamped at.
 func screenClipStatementTime(ctx context.Context, tx *sqlxTxWrapper) (time.Time, error) {
-	var now time.Time
-	if err := tx.Get(ctx, &now, `SELECT statement_timestamp()`); err != nil {
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return time.Time{}, fmt.Errorf("read database time: %w", err)
 	}
 	return model.TimeUTC(now), nil

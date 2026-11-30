@@ -179,7 +179,7 @@ func TestHubRetainsOnlyTheRuntimeFinalSnapshot(t *testing.T) {
 	runtime.history[0].Data[0] = '['
 	delete(runtime.subscriptions, subscription.Key())
 	shard.mu.RLock()
-	retained := shard.replay[connectionID]
+	retained := shard.replay.get(principal.UserID.String(), connectionID)
 	shard.mu.RUnlock()
 	require.NotNil(t, retained, "Hub did not retain the stopped runtime snapshot")
 	require.Equal(t, int64(7), retained.nextSequence)
@@ -187,6 +187,38 @@ func TestHubRetainsOnlyTheRuntimeFinalSnapshot(t *testing.T) {
 	_, exists := retained.subscriptions[subscription.Key()]
 	require.True(t, exists, "snapshot mutation changed retained subscriptions")
 	require.False(t, retained.expiresAt.Before(time.Now()))
+}
+
+func TestHubBoundsRetainedReconnectsPerUser(t *testing.T) {
+	t.Parallel()
+	hub := newInternalTestHub(t)
+	require.NoError(t, hub.Start(t.Context()))
+	t.Cleanup(func() { _ = hub.Close(context.Background()) })
+	principal := model.Principal{UserID: model.NewUserID(), SessionID: model.NewSessionID()}
+	shard := hub.shardForUser(principal.UserID.String())
+	var oldest, newest string
+	for index := range maximumPerUser + 1 {
+		runtime := &Conn{principal: principal, id: model.NewID(), replayable: true}
+		shard.mu.Lock()
+		shard.conns[runtime.id] = runtime
+		shard.mu.Unlock()
+		hub.unregister(runtime)
+		if index == 0 {
+			oldest = runtime.id
+		}
+		newest = runtime.id
+	}
+
+	oldSocket, _ := newSocketPair(t)
+	oldConn, oldResumed := hub.register(t.Context(), oldSocket, principal, model.RequestMetadata{}, oldest, 0, "")
+	require.NotNil(t, oldConn)
+	defer hub.unregister(oldConn)
+	require.False(t, oldResumed)
+	newSocket, _ := newSocketPair(t)
+	newConn, newResumed := hub.register(t.Context(), newSocket, principal, model.RequestMetadata{}, newest, 0, "")
+	require.NotNil(t, newConn)
+	defer hub.unregister(newConn)
+	require.True(t, newResumed)
 }
 
 func newInternalTestHub(t *testing.T) *Hub {
@@ -224,7 +256,8 @@ func TestResumeRequiresCurrentResourceAuthority(t *testing.T) {
 			id := model.NewID()
 			shard := hub.shardForUser(world.Principal.UserID.String())
 			state := &replayState{
-				userID: world.Principal.UserID.String(), sessionID: world.Principal.SessionID.String(),
+				connectionID: id,
+				userID:       world.Principal.UserID.String(), sessionID: world.Principal.SessionID.String(),
 				expiresAt: time.Now().Add(time.Minute), nextSequence: 1,
 				history: []*Event{{Action: sub.Action, Resource: sub.Resource, Sequence: 1}},
 			}
@@ -232,7 +265,7 @@ func TestResumeRequiresCurrentResourceAuthority(t *testing.T) {
 				state.subscriptions = map[string]Subscription{sub.Key(): sub}
 			}
 			shard.mu.Lock()
-			shard.replay[id] = state
+			shard.replay.park(state)
 			shard.mu.Unlock()
 			if tc.invalidate {
 				hub.CloseSession(state.sessionID, realtime.ConnectionCloseSessionRevoked)

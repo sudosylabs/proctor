@@ -73,10 +73,14 @@ Depending on the policy and the package, the person may:
 - prove who they are with an enabled sign-in provider;
 - accept, using their current Session, a package meant for an existing User.
 
-An email address from a provider can prove that the person controls that
-mailbox. Proctor never picks or merges an account because two email addresses
-match. A provider mailbox that differs from the invited address is accepted
-only if it is verified and doesn't belong to another User.
+Student and teacher Invitations can add the package to an existing account
+whose invited address is already verified. The account keeps its sign-in
+methods. If the invited address belongs to an unverified account, Proctor
+archives that account, records the archival in the audit history, and creates
+a fresh account for the person accepting.
+
+A provider mailbox that differs from the invited address is accepted only if
+it is verified and doesn't belong to another User.
 
 Role packages for existing Users still need the claim. They create no
 password, Session, membership or welcome message.

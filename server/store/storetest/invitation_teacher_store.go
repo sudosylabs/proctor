@@ -306,6 +306,10 @@ func testTeacherAcademicUnitInvitationAcceptance(t *testing.T, ss store.Store) {
 		ScopeType: model.RoleScopeInstitution, ScopeID: unit.InstitutionID.String(), StartsAt: issuedAt.Add(-time.Second)})
 	require.NoError(t, err)
 	issue := teacherAcademicUnitInvitationIssueFixture(t, ss, inviter, unit, packageRole, issuedAt)
+	oldInput := newUser()
+	oldInput.Email = issue.Invitation.TargetEmail
+	old, err := ss.User().Create(ctx, testUserCreation(oldInput, &model.PasswordCredential{PasswordHash: "$argon2id$prior-invitation-account"})) //nolint:gosec // Test hash.
+	require.NoError(t, err)
 	invitationIssued, err := ss.Invitation().IssueTeacherAcademicUnit(ctx, issue, nil)
 	require.NoError(t, err)
 	invitation := invitationIssued.Invitation
@@ -316,6 +320,13 @@ func testTeacherAcademicUnitInvitationAcceptance(t *testing.T, ss store.Store) {
 	accepted, err := ss.Invitation().AcceptTeacherAcademicUnit(ctx, input)
 	require.NoError(t, err)
 	require.Equal(t, model.InvitationAccepted, accepted.Invitation.State)
+	require.Equal(t, input.User.ID, accepted.User.ID)
+	require.Equal(t, accepted.User.ID, accepted.RoleBinding.UserID)
+	_, err = ss.User().Get(ctx, old.User.ID)
+	require.True(t, store.IsNotFound(err))
+	notice, err := ss.Mail().GetDelivery(ctx, input.Delivery.ID)
+	require.NoError(t, err)
+	require.Equal(t, accepted.User.ID, notice.TargetUserID)
 	require.Equal(t, model.AffiliationTeacher, accepted.Affiliation.Kind)
 	require.Equal(t, unit.ID, accepted.AcademicUnitMember.AcademicUnitID)
 	require.Equal(t, packageRole.ID, accepted.RoleBinding.RoleID)

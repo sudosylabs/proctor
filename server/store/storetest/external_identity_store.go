@@ -409,7 +409,10 @@ func TestExternalIdentityAdmissionMode(t *testing.T, ss store.Store, mode model.
 	} else {
 		institution = saveInstitution(t, ctx, ss)
 	}
-	existingUser := saveUser(t, ctx, ss)
+	existingInputUser := newUser()
+	existingInputUser.EmailVerified = true
+	existingUser, err := createUser(t, ctx, ss, existingInputUser)
+	require.NoError(t, err)
 	existingIdentity, err := seeder(ss).SeedExternalIdentity(ctx, &model.ExternalIdentity{
 		UserID: existingUser.ID, Provider: "campus-cas", Subject: "existing-" + model.NewID(),
 		LastSeenAt: model.OptionalTimeFromMillis(model.GetMillis()),
@@ -439,6 +442,10 @@ func TestExternalIdentityAdmissionMode(t *testing.T, ss store.Store, mode model.
 		ScopeID: institution.ID.String(), Status: model.AuditStatusSuccess, NodeID: "admission-mode-test", AuthMethod: "cas",
 	}, DefaultProfilePictureJob: creation.DefaultProfilePictureJob}
 	if invitation != nil {
+		oldInput := newUser()
+		oldInput.Email = invitation.TargetEmail
+		old, createErr := createUser(t, ctx, ss, oldInput)
+		require.NoError(t, createErr)
 		establishExternalAdmissionPolicyAdministrator(t, ctx, ss, existingUser.ID, institution.ID)
 		admitted, admissionErr := ss.ExternalIdentity().ResolveOrProvision(ctx, request)
 		require.Nil(t, admitted, "ordinary resolution admitted an Invitation candidate")
@@ -536,6 +543,8 @@ func TestExternalIdentityAdmissionMode(t *testing.T, ss store.Store, mode model.
 		require.Equal(t, 1, conflicts, "concurrent external acceptance results=%#v errors=%v", results, errorsByIndex)
 		require.Equal(t, model.InvitationAccepted, accepted.Invitation.State)
 		require.Equal(t, external.User.ID, accepted.User.ID)
+		_, archivedErr := ss.User().Get(ctx, old.ID)
+		require.True(t, store.IsNotFound(archivedErr))
 		require.Equal(t, accepted.User.ID, accepted.Identity.UserID)
 		require.Equal(t, external.Identity.Subject, accepted.Identity.Subject)
 		require.NotNil(t, accepted.Affiliation)

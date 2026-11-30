@@ -468,108 +468,114 @@ func resolveInvitationUser(
 	tx *sqlxTxWrapper,
 	invitation *model.Invitation,
 	input *store.StudentClassInvitationAcceptance,
-	at time.Time,
-) (*model.User, error) {
+	payloadKeyID string,
+) (*model.User, bool, error) {
 	if err := lockInvitationMailbox(ctx, tx, invitation.TargetEmail); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	var row userRow
-	err := tx.Get(
-		ctx,
-		&row,
-		`SELECT `+strings.Join(userSliceColumns(), ",")+`
+	err := tx.Get(ctx, &row, `SELECT `+strings.Join(userSliceColumns(), ",")+`
 		FROM users
-		WHERE email = ?
-			AND archived_at IS NULL
-		FOR UPDATE`,
-		invitation.TargetEmail,
-	)
+		WHERE email = ? AND archived_at IS NULL
+		FOR UPDATE`, invitation.TargetEmail)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, false, fmt.Errorf("resolve invited user: %w", err)
+	}
+
+	var unverified *model.User
 	if err == nil {
 		user, modelErr := row.model()
 		if modelErr != nil {
-			return nil, modelErr
+			return nil, false, modelErr
 		}
-		if user.DisabledAt.Valid {
-			return nil, store.NewErrConflict("invitation", "invitation_user_disabled", nil)
-		}
-
-		if !user.EmailVerified {
-			mailEligibilityRevision, revisionErr := advanceUserMailEligibilityRevision(ctx, tx)
-			if revisionErr != nil {
-				return nil, revisionErr
+		if user.EmailVerified {
+			if user.DisabledAt.Valid {
+				return nil, false, store.NewErrConflict("invitation", "invitation_user_disabled", nil)
 			}
-
-			// at is PostgreSQL time while the user may carry a leading node clock.
-			if _, updateErr := tx.Exec(
-				ctx,
-				`UPDATE users
-				SET email_verified = TRUE, mail_eligibility_revision = ?,
-					updated_at = GREATEST(updated_at, ?), revision = revision+1
-				WHERE id = ?`,
-				mailEligibilityRevision,
-				at,
-				user.ID.String(),
-			); updateErr != nil {
-				return nil, fmt.Errorf("verify invited user email: %w", updateErr)
-			}
-
-			user.EmailVerified = true
-			user.UpdatedAt = latestTime(user.UpdatedAt, at)
-			user.Revision++
+			return user, false, nil
 		}
-
-		var hasPassword bool
-		if err = tx.Get(
-			ctx,
-			&hasPassword,
-			`SELECT EXISTS(
-				SELECT 1
-				FROM password_credentials
-				WHERE user_id = ?
-					AND archived_at IS NULL
-			)`,
-			user.ID.String(),
-		); err != nil {
-			return nil, fmt.Errorf("find invited user password: %w", err)
-		}
-
-		if !hasPassword {
-			credential := *input.PasswordCredential
-			credential.UserID = user.ID
-			if err = credential.Validate(); err != nil {
-				return nil, store.NewErrInvalidInput("invitation", "password_credential", err)
-			}
-			if err = insertPasswordCredential(ctx, tx, &credential); err != nil {
-				return nil, err
-			}
-		}
-
-		return user, nil
-	}
-
-	if !errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("resolve invited user: %w", err)
+		unverified = user
 	}
 
 	user := *input.User
 	if user.Email != invitation.TargetEmail || !user.EmailVerified {
-		return nil, store.NewErrConflict("invitation", "invitation_mailbox_mismatch", nil)
+		return nil, false, store.NewErrConflict("invitation", "invitation_mailbox_mismatch", nil)
 	}
-	if err := insertUser(ctx, tx, &user); err != nil {
-		return nil, err
+	if payloadKeyID != "" {
+		if err = requireMailPayloadPrimary(ctx, tx, payloadKeyID); err != nil {
+			return nil, false, err
+		}
 	}
-	if err := insertUserSettingsDocument(ctx, tx, input.Settings); err != nil {
-		return nil, err
+	if unverified != nil {
+		if err = archiveUnverifiedInvitationUser(ctx, tx, unverified, invitation, input.AuditEvent); err != nil {
+			return nil, false, err
+		}
 	}
-	if err := insertPasswordCredential(ctx, tx, input.PasswordCredential); err != nil {
-		return nil, err
+	if err = insertUser(ctx, tx, &user); err != nil {
+		return nil, false, err
 	}
-	if _, err := insertQueuedJob(ctx, tx, input.DefaultProfilePictureJob, false); err != nil {
-		return nil, fmt.Errorf("enqueue invited user default picture: %w", err)
+	if err = insertUserSettingsDocument(ctx, tx, input.Settings); err != nil {
+		return nil, false, err
+	}
+	if err = insertPasswordCredential(ctx, tx, input.PasswordCredential); err != nil {
+		return nil, false, err
+	}
+	if _, err = insertQueuedJob(ctx, tx, input.DefaultProfilePictureJob, false); err != nil {
+		return nil, false, fmt.Errorf("enqueue invited user default picture: %w", err)
 	}
 
-	return &user, nil
+	return &user, true, nil
+}
+
+func archiveUnverifiedInvitationUser(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	user *model.User,
+	invitation *model.Invitation,
+	audit *model.AuditEvent,
+) error {
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return fmt.Errorf("read unverified invitation account archival time: %w", err)
+	}
+	at := transitionInstant(now, user.UpdatedAt)
+	eligibilityRevision, err := advanceUserMailEligibilityRevision(ctx, tx)
+	if err != nil {
+		return err
+	}
+	result, err := tx.Exec(ctx, `UPDATE users
+		SET archived_at = ?, updated_at = ?, revision = revision + 1, mail_eligibility_revision = ?
+		WHERE id = ? AND NOT email_verified AND archived_at IS NULL`,
+		at, at, eligibilityRevision, user.ID.String())
+	if err != nil {
+		return fmt.Errorf("archive unverified invitation account: %w", err)
+	}
+	if affected, affectedErr := result.RowsAffected(); affectedErr != nil || affected != 1 {
+		return store.NewErrConflict("invitation", "invitation_user_unavailable", affectedErr)
+	}
+
+	parameters, err := model.EncodeAuditData(map[string]any{
+		"operation": "archive unverified invitation account",
+		"value":     map[string]string{"invitation_id": invitation.ID.String()},
+	})
+	if err != nil {
+		return err
+	}
+	if _, err = insertAuditEventAt(ctx, tx, &model.AuditEvent{
+		SubjectUserID: user.ID,
+		Action:        string(model.ActionInvitationAccept),
+		Resource:      model.Resource{Type: model.ResourceUser, ID: user.ID.String()},
+		ScopeType:     invitation.ScopeType,
+		ScopeID:       invitation.ScopeID,
+		Status:        model.AuditStatusSuccess,
+		RequestID:     audit.RequestID,
+		NodeID:        audit.NodeID,
+		Parameters:    parameters,
+	}, at); err != nil {
+		return fmt.Errorf("audit unverified invitation account archival: %w", err)
+	}
+	return nil
 }
 
 func lockInvitationMailbox(ctx context.Context, tx sqlxExecutor, email string) error {
@@ -1125,11 +1131,11 @@ func acceptStudentClassInvitation(
 	if err = requirePendingInvitation(invitation, databaseNow); err != nil {
 		return nil, err
 	}
-	if err = lockStudentClassInvitationAcceptancePaths(ctx, tx, invitation, payloadKeyID); err != nil {
+	if err = lockInvitationAcceptancePaths(ctx, tx, invitation, payloadKeyID); err != nil {
 		return nil, err
 	}
 
-	user, err := resolveInvitationUser(ctx, tx, invitation, input, databaseNow)
+	user, _, err := resolveInvitationUser(ctx, tx, invitation, input, "")
 	if err != nil {
 		return nil, err
 	}
@@ -1223,8 +1229,8 @@ func replayStudentClassInvitationAcceptance(
 	}, nil
 }
 
-// lockStudentClassInvitationAcceptancePaths takes the authentication, policy, inviter and mail key locks a student acceptance needs.
-func lockStudentClassInvitationAcceptancePaths(
+// lockInvitationAcceptancePaths takes the authentication, policy and inviter locks and the mail key lock when needed.
+func lockInvitationAcceptancePaths(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	invitation *model.Invitation,
@@ -1384,8 +1390,7 @@ func acceptTeacherAcademicUnitInvitation(
 		return nil, err
 	}
 
-	existingUser, err := lockTeacherAcademicUnitInvitationAcceptancePaths(ctx, tx, invitation, payloadKeyID)
-	if err != nil {
+	if err = lockInvitationAcceptancePaths(ctx, tx, invitation, ""); err != nil {
 		return nil, err
 	}
 
@@ -1394,8 +1399,9 @@ func acceptTeacherAcademicUnitInvitation(
 		Settings:                 input.Settings,
 		PasswordCredential:       input.PasswordCredential,
 		DefaultProfilePictureJob: input.DefaultProfilePictureJob,
+		AuditEvent:               input.AuditEvent,
 	}
-	user, err := resolveInvitationUser(ctx, tx, invitation, studentArtifacts, databaseNow)
+	user, createdUser, err := resolveInvitationUser(ctx, tx, invitation, studentArtifacts, payloadKeyID)
 	if err != nil {
 		return nil, err
 	}
@@ -1443,7 +1449,7 @@ func acceptTeacherAcademicUnitInvitation(
 		return nil, err
 	}
 
-	if err = recordTeacherAcademicUnitInvitationAcceptance(ctx, tx, input, invitation, user.ID, existingUser, payloadKeyID); err != nil {
+	if err = recordTeacherAcademicUnitInvitationAcceptance(ctx, tx, input, invitation, user.ID, createdUser, payloadKeyID); err != nil {
 		return nil, err
 	}
 
@@ -1471,45 +1477,6 @@ func replayTeacherAcademicUnitInvitationAcceptance(
 	}
 
 	return result, nil
-}
-
-// lockTeacherAcademicUnitInvitationAcceptancePaths takes the locks a teacher acceptance needs and reports whether the invited user already exists.
-func lockTeacherAcademicUnitInvitationAcceptancePaths(
-	ctx context.Context,
-	tx *sqlxTxWrapper,
-	invitation *model.Invitation,
-	payloadKeyID string,
-) (bool, error) {
-	if err := lockSystemAdministratorAuthenticationPaths(ctx, tx); err != nil {
-		return false, err
-	}
-	if err := requireInvitationPolicy(ctx, tx); err != nil {
-		return false, err
-	}
-	if err := lockInvitationInviterBeforeHierarchy(ctx, tx, invitation.InviterUserID); err != nil {
-		return false, err
-	}
-	if err := lockInvitationMailbox(ctx, tx, invitation.TargetEmail); err != nil {
-		return false, err
-	}
-
-	var existingUser bool
-	if err := tx.Get(
-		ctx,
-		&existingUser,
-		`SELECT EXISTS(SELECT 1 FROM users WHERE email = ? AND archived_at IS NULL)`,
-		invitation.TargetEmail,
-	); err != nil {
-		return false, fmt.Errorf("inspect invited teacher user: %w", err)
-	}
-
-	if !existingUser && payloadKeyID != "" {
-		if err := requireMailPayloadPrimary(ctx, tx, payloadKeyID); err != nil {
-			return false, err
-		}
-	}
-
-	return existingUser, nil
 }
 
 // consumeTeacherAcademicUnitInvitation marks a pending teacher invitation accepted under its revision fence.
@@ -1569,10 +1536,10 @@ func recordTeacherAcademicUnitInvitationAcceptance(
 	input *store.TeacherAcademicUnitInvitationAcceptance,
 	invitation *model.Invitation,
 	userID model.UserID,
-	existingUser bool,
+	createdUser bool,
 	payloadKeyID string,
 ) error {
-	if !existingUser {
+	if createdUser {
 		occurrence := *input.Occurrence
 		occurrence.ActorUserID = invitation.InviterUserID
 		delivery := *input.Delivery

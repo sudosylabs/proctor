@@ -111,7 +111,7 @@ func acceptExternalIdentityInvitation(
 		return nil, err
 	}
 
-	user, created, err := resolveExternalInvitationUser(ctx, tx, invitation, input, databaseNow)
+	user, created, err := resolveExternalInvitationUser(ctx, tx, invitation, input)
 	if err != nil {
 		return nil, err
 	}
@@ -458,7 +458,6 @@ func resolveExternalInvitationUser(
 	tx *sqlxTxWrapper,
 	invitation *model.Invitation,
 	input *store.ExternalIdentityInvitationAcceptance,
-	at time.Time,
 ) (*model.User, bool, error) {
 	var targetRow userRow
 	err := tx.Get(
@@ -477,7 +476,7 @@ func resolveExternalInvitationUser(
 		if err != nil {
 			return nil, false, err
 		}
-		if !target.IsActive() {
+		if target.EmailVerified && !target.IsActive() {
 			return nil, false, store.NewErrConflict("invitation", "invitation_user_disabled", nil)
 		}
 	}
@@ -497,35 +496,17 @@ func resolveExternalInvitationUser(
 		}
 	}
 
-	if target != nil {
-		if !target.EmailVerified {
-			revision, revisionErr := advanceUserMailEligibilityRevision(ctx, tx)
-			if revisionErr != nil {
-				return nil, false, revisionErr
-			}
-
-			// at is PostgreSQL time while the user may carry a leading node clock.
-			if _, updateErr := tx.Exec(
-				ctx,
-				`UPDATE users
-				SET email_verified = TRUE, mail_eligibility_revision = ?,
-					updated_at = GREATEST(updated_at, ?), revision = revision+1
-				WHERE id = ?`,
-				revision,
-				at,
-				target.ID.String(),
-			); updateErr != nil {
-				return nil, false, updateErr
-			}
-
-			target.EmailVerified, target.UpdatedAt, target.Revision = true, latestTime(target.UpdatedAt, at), target.Revision+1
-		}
-
+	if target != nil && target.EmailVerified {
 		return target, false, nil
 	}
 
 	if invitation.Purpose == model.InvitationPurposeAcademicUnitRole || invitation.Purpose == model.InvitationPurposeInstitutionRole {
 		return nil, false, store.NewErrConflict("invitation", "invitation_existing_user_required", nil)
+	}
+	if target != nil {
+		if err = archiveUnverifiedInvitationUser(ctx, tx, target, invitation, input.AuditEvent); err != nil {
+			return nil, false, err
+		}
 	}
 
 	user := *input.User

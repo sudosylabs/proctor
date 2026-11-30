@@ -117,9 +117,9 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 		ExpectedWorkspaceCursor:   connected.Workspace.Cursor,
 		FinalFocusLossSequence:    2,
 	},
-		AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: model.NowUTC()}
+		AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: DatabaseNow(t, ss)}
 	usageStore := ss.AttemptEnvironment()
-	firstUse := model.NowUTC().Add(-2 * time.Second)
+	firstUse := DatabaseNow(t, ss).Add(-2 * time.Second)
 	lastUse := firstUse.Add(time.Second)
 	require.NoError(t, usageStore.AddPreviewUsage(ctx, connected.Attempt.ID, 5173, 8, 20, lastUse))
 	require.NoError(t, usageStore.AddPreviewUsage(ctx, connected.Attempt.ID, 5173, 1, 3, firstUse))
@@ -136,9 +136,9 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 		{Port: 3000, Connections: 1, FirstUsedAt: lastUse, LastUsedAt: lastUse},
 		{Port: 5173, Connections: 2, BytesIn: 9, BytesOut: 23, FirstUsedAt: firstUse, LastUsedAt: lastUse},
 	}, usage)
-	err = usageStore.AddPreviewUsage(ctx, connected.Attempt.ID, 5173, 1, 1, model.NowUTC())
+	err = usageStore.AddPreviewUsage(ctx, connected.Attempt.ID, 5173, 1, 1, DatabaseNow(t, ss))
 	require.True(t, store.IsConflict(err), "usage on an existing port is frozen: %v", err)
-	err = usageStore.AddPreviewUsage(ctx, connected.Attempt.ID, 8080, 1, 1, model.NowUTC())
+	err = usageStore.AddPreviewUsage(ctx, connected.Attempt.ID, 8080, 1, 1, DatabaseNow(t, ss))
 	require.True(t, store.IsConflict(err), "a new port cannot appear after seal: %v", err)
 	before, err := ss.ExamSubmission().Get(ctx, subID)
 	require.NoError(t, err)
@@ -152,17 +152,17 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 		owner := store.BrowserDeliveryAccess{Access: historical, ParticipationID: connected.Participation.ID, SourceSessionID: source}
 		revision := int64(0)
 		if source == first {
-			_, err = ss.BrowserDelivery().DeclareBrowserDeliveryGaps(ctx, &store.BrowserDeliveryGapDeclaration{Access: owner, Declaration: model.DeclareDeliveryGaps{DeclarationID: "privacy-loss", AllocatedThroughSequence: 2, Ranges: []model.SequenceRange{{First: 1, Last: 1}}, Reason: "spool_lost"}, AuditEventID: browserDeliveryAuditFixture(t, ctx, ss, owner), AuditAt: model.NowUTC()}, examCommand(f.candidate.ID, store.BrowserDeliveryGapsOperation, "privacy-loss", "privacy-loss"))
+			_, err = ss.BrowserDelivery().DeclareBrowserDeliveryGaps(ctx, &store.BrowserDeliveryGapDeclaration{Access: owner, Declaration: model.DeclareDeliveryGaps{DeclarationID: "privacy-loss", AllocatedThroughSequence: 2, Ranges: []model.SequenceRange{{First: 1, Last: 1}}, Reason: "spool_lost"}, AuditEventID: browserDeliveryAuditFixture(t, ctx, ss, owner), AuditAt: DatabaseNow(t, ss)}, examCommand(f.candidate.ID, store.BrowserDeliveryGapsOperation, "privacy-loss", "privacy-loss"))
 			require.NoError(t, err)
 			revision = 1
 		}
 		key := "privacy-final-" + string(source)
-		_, err = ss.BrowserDelivery().SealBrowserDelivery(ctx, &store.BrowserDeliveryFinalDeclaration{Access: owner, Declaration: model.FinalDeliveryDeclaration{DeclarationID: key, ExpectedDeclarationRevision: revision, FinalSequence: 2}, AuditEventID: browserDeliveryAuditFixture(t, ctx, ss, owner), AuditAt: model.NowUTC()}, examCommand(f.candidate.ID, store.BrowserDeliveryFinalOperation, key, key))
+		_, err = ss.BrowserDelivery().SealBrowserDelivery(ctx, &store.BrowserDeliveryFinalDeclaration{Access: owner, Declaration: model.FinalDeliveryDeclaration{DeclarationID: key, ExpectedDeclarationRevision: revision, FinalSequence: 2}, AuditEventID: browserDeliveryAuditFixture(t, ctx, ss, owner), AuditAt: DatabaseNow(t, ss)}, examCommand(f.candidate.ID, store.BrowserDeliveryFinalOperation, key, key))
 		require.NoError(t, err)
 	}
 	draft := &store.ExamIntegrityReviewDraftMutation{SubmissionID: subID, ReviewID: model.NewSubmissionReviewID(),
-		ActorUserID: f.manager.ID, ManagerNotes: "private-retirement-review-note", ChangedAt: model.NowUTC(),
-		AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, subID, model.ActionSubmissionReview).ID, AuditAt: model.NowUTC()}
+		ActorUserID: f.manager.ID, ManagerNotes: "private-retirement-review-note", ChangedAt: DatabaseNow(t, ss),
+		AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, subID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}
 	draftKey := examCommand(f.manager.ID, store.ExamIntegrityReviewDraftOperation, "privacy-draft", "privacy-draft")
 	drafted, err := ss.ExamIntegrityReview().UpdateDraft(ctx, draft, draftKey)
 	require.NoError(t, err)
@@ -182,22 +182,22 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 		evidenceRaw, examErr := json.Marshal(initialEvidence.Items[0].Browser)
 		require.NoError(t, examErr)
 		require.Greater(t, len(evidenceRaw), model.BrowserActivityAppendMaximumBytes, "maximum evidence fixture did not exceed request bound")
-		decided, examErr := ss.ExamIntegrityReview().SaveDecision(ctx, &store.ExamIntegrityReviewDecisionMutation{SubmissionID: subID, ReviewID: drafted.Review.ID, DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: browserFlag, ActorUserID: f.manager.ID, ExpectedReviewRevision: drafted.Review.Revision, Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "Retain the minimized Review copy independently", ChangedAt: model.NowUTC(), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, subID, model.ActionSubmissionReview).ID, AuditAt: model.NowUTC()}, examCommand(f.manager.ID, store.ExamIntegrityReviewDecisionOperation, "retirement-browser-decision", "retirement-browser-decision"))
+		decided, examErr := ss.ExamIntegrityReview().SaveDecision(ctx, &store.ExamIntegrityReviewDecisionMutation{SubmissionID: subID, ReviewID: drafted.Review.ID, DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: browserFlag, ActorUserID: f.manager.ID, ExpectedReviewRevision: drafted.Review.Revision, Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "Retain the minimized Review copy independently", ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, subID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, store.ExamIntegrityReviewDecisionOperation, "retirement-browser-decision", "retirement-browser-decision"))
 		require.NoError(t, examErr)
 		drafted.Review = decided.Review
 	}
 	_, err = ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{SubmissionID: subID,
 		ReviewID: drafted.Review.ID, ActorUserID: f.manager.ID, ExpectedRevision: drafted.Review.Revision,
-		ChangedAt: model.NowUTC(), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, subID, model.ActionSubmissionReview).ID, AuditAt: model.NowUTC()},
+		ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, subID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(f.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "privacy-finalize", "privacy-finalize"))
 	require.NoError(t, err)
 	probe.Inspect(t, ctx, subID, false)
 	closeRecordsSitting(t, ctx, ss, &f)
 	role, err := SaveRole(ctx, ss, &model.Role{Name: model.SystemAdministratorRoleName, DisplayName: "System Administrator", Permissions: model.AllActions(), BuiltIn: true})
 	require.NoError(t, err)
-	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: f.manager.ID, RoleID: role.ID, ScopeType: model.RoleScopeInstitution, ScopeID: f.institutionID.String(), StartsAt: model.NowUTC().Add(-time.Hour)})
+	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: f.manager.ID, RoleID: role.ID, ScopeType: model.RoleScopeInstitution, ScopeID: f.institutionID.String(), StartsAt: DatabaseNow(t, ss).Add(-time.Hour)})
 	require.NoError(t, err)
-	_, err = seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{UserID: f.manager.ID, AcademicUnitID: f.unitID, StartsAt: model.NowUTC().Add(-time.Hour)})
+	_, err = seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{UserID: f.manager.ID, AcademicUnitID: f.unitID, StartsAt: DatabaseNow(t, ss).Add(-time.Hour)})
 	require.NoError(t, err)
 	principal := saveRecordsPrincipal(t, ctx, ss, f.manager.ID, true)
 	scope := model.RetentionHoldScope{ExamID: f.examID, SittingID: f.sitting.ID}
@@ -228,7 +228,7 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 			Resource: model.Resource{Type: model.ResourceInstitution, ID: f.institutionID.String()}, ScopeType: model.RoleScopeInstitution,
 			ScopeID: f.institutionID.String(), Status: model.AuditStatusAttempt, NodeID: "retirement-privacy"})
 		require.NoError(t, auditErr)
-		return store.RetentionMutation{Principal: principal, AuditEventID: audit.ID, AuditAt: model.NowUTC(), RecentAuthenticationTTL: 10 * time.Minute}
+		return store.RetentionMutation{Principal: principal, AuditEventID: audit.ID, AuditAt: DatabaseNow(t, ss), RecentAuthenticationTTL: 10 * time.Minute}
 	}
 	preview, err := ss.Retention().CreatePreview(ctx, &store.RetentionPreviewCreation{RetentionMutation: mutation(model.ActionRetentionPolicyView),
 		PreviewID: model.NewRetentionPreviewID(), ExpectedPolicyRevision: changed.Policy.Revision},
@@ -256,7 +256,7 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 			Resource: model.Resource{Type: model.ResourceSubmission, ID: subID.String()}, ScopeType: model.RoleScopeInstitution,
 			ScopeID: f.institutionID.String(), Status: model.AuditStatusAttempt, NodeID: "retirement-privacy"})
 		require.NoError(t, auditErr)
-		got, auditErr := ss.Retention().ReconcileSubmission(ctx, &store.RetentionReconciliation{SubmissionID: subID, AuditEventID: audit.ID, AuditAt: model.NowUTC()})
+		got, auditErr := ss.Retention().ReconcileSubmission(ctx, &store.RetentionReconciliation{SubmissionID: subID, AuditEventID: audit.ID, AuditAt: DatabaseNow(t, ss)})
 		require.NoError(t, auditErr)
 		require.NotNil(t, got, "retirement result")
 		require.Equal(t, want, *got, "retirement result")
@@ -301,7 +301,7 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 	later.ObservedAt = later.ObservedAt.Add(time.Second)
 	nativeInput.Batch.Records = []model.NativeRecord{{RuleStatus: &later}}
 	nativeInput.AuditEventID = saveExamAttemptAudit(t, ctx, ss, f).ID
-	nativeInput.AuditAt = model.NowUTC()
+	nativeInput.AuditAt = DatabaseNow(t, ss)
 	_, err = ss.NativeDelivery().AppendNativeDelivery(ctx, nativeInput, examCommand(f.candidate.ID, store.NativeDeliveryAppendOperation, "retired-native-new", "retired-native-new"))
 	require.ErrorIs(t, err, model.ErrDeliveryExpired)
 
@@ -326,7 +326,7 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 		replay := *draft
 		if freshAudit {
 			replay.AuditEventID = saveIntegrityReviewAudit(t, ctx, ss, f, subID, model.ActionSubmissionReview).ID
-			replay.AuditAt = model.NowUTC()
+			replay.AuditAt = DatabaseNow(t, ss)
 		}
 		result, replayErr := ss.ExamIntegrityReview().UpdateDraft(ctx, &replay, draftKey)
 		require.Error(t, replayErr, "retired private Review replayed")
@@ -403,12 +403,12 @@ func appendRetirementNativeCondition(t *testing.T, ctx context.Context, ss store
 		DesktopCompatibilityPolicyRevision: 1,
 	}
 	prepareParticipationSecurityControl(t, ctx, ss, renewal)
-	at := model.NowUTC().Truncate(time.Millisecond)
+	at := DatabaseNow(t, ss).Truncate(time.Millisecond)
 	// Desktop agrees the window rule is met: no rule changes, so the attempt's
 	// native evidence is the two readiness rule statuses kept at Start.
 	status := model.NativeRuleStatusReport{Kind: "rule_status", RuleID: "baseline.window", Status: model.NativeRuleMet, ObservedAt: at}
 	b := model.NativeSecurityBatch{StreamID: connected.Security.DeliveryStreamID, BatchSequence: 1, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, SecuritySessionID: connected.Security.SecuritySessionID, PolicyDigest: connected.Security.Policy.Digest, ApplicationReleaseID: connected.Security.Policy.ApplicationReleaseID, MatrixID: connected.Security.Policy.MatrixID, Records: []model.NativeRecord{{RuleStatus: &status}}}
-	input := &store.NativeDeliveryAppend{Access: store.NativeDeliveryAccess{Access: access, StreamID: b.StreamID, ParticipationID: b.ParticipationID, Generation: b.Generation}, Batch: b, DesktopBuild: renewal.DesktopBuild, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: model.NowUTC()}
+	input := &store.NativeDeliveryAppend{Access: store.NativeDeliveryAccess{Access: access, StreamID: b.StreamID, ParticipationID: b.ParticipationID, Generation: b.Generation}, Batch: b, DesktopBuild: renewal.DesktopBuild, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: DatabaseNow(t, ss)}
 	_, err := ss.NativeDelivery().AppendNativeDelivery(ctx, input, examCommand(f.candidate.ID, store.NativeDeliveryAppendOperation, "retirement-native", "retirement-native"))
 	require.NoError(t, err)
 	return input

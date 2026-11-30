@@ -442,8 +442,8 @@ func (s *SQLRetentionStore) ListExpiryRecords(
 		return nil, err
 	}
 
-	var at time.Time
-	if err = s.GetMaster().Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {
+	at, err := databaseWallTime(ctx, s.GetMaster())
+	if err != nil {
 		return nil, err
 	}
 
@@ -608,8 +608,8 @@ func (s *SQLRetentionStore) ReconcileExpiry(
 			return &previous.RetentionExpiryResult, nil
 		}
 
-		var at time.Time
-		if err = tx.Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
 			return nil, err
 		}
 
@@ -636,7 +636,8 @@ func (s *SQLRetentionStore) ReconcileExpiry(
 			if err = tx.Get(ctx, &id, target, input.RecordID); err != nil {
 				return nil, err
 			}
-			if err = tx.Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {
+			at, err = databaseWallTime(ctx, tx)
+			if err != nil {
 				return nil, err
 			}
 

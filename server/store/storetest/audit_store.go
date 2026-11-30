@@ -429,7 +429,7 @@ func testAuditSelfHistory(t *testing.T, ctx context.Context, ss store.Store, ins
 	me, administrator, other := saveUser(t, ctx, ss), saveUser(t, ctx, ss), saveUser(t, ctx, ss)
 	memberUnit := saveAcademicUnit(t, ctx, ss, institutionID, "", "self-history-member-unit")
 	foreignUnit := saveAcademicUnit(t, ctx, ss, institutionID, "", "self-history-foreign-unit")
-	_, err := seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{AcademicUnitID: memberUnit.ID, UserID: me.ID, StartsAt: model.NowUTC()})
+	_, err := seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{AcademicUnitID: memberUnit.ID, UserID: me.ID, StartsAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	institution := model.Resource{Type: model.ResourceInstitution, ID: institutionID}
 	userResource := func(user *model.User) model.Resource {
@@ -574,7 +574,7 @@ func testAuditSelfHistory(t *testing.T, ctx context.Context, ss store.Store, ins
 	for name, bad := range map[string]store.AuditSelfListOptions{
 		"no events": {UserID: me.ID, Limit: 10},
 		"limit":     {UserID: me.ID, Limit: 202, Events: all},
-		"cursor":    {UserID: me.ID, Limit: 10, Events: all, BeforeCreatedAt: model.NowUTC()},
+		"cursor":    {UserID: me.ID, Limit: 10, Events: all, BeforeCreatedAt: DatabaseNow(t, ss)},
 	} {
 		_, err = ss.Audit().ListSelf(ctx, bad)
 		require.ErrorAs(t, err, &invalid, name)
@@ -601,7 +601,7 @@ func testAuditNames(t *testing.T, ctx context.Context, ss store.Store, instituti
 	child := saveAcademicUnit(t, ctx, ss, institutionID, root.ID.String(), "audit-names-child")
 	sibling := saveAcademicUnit(t, ctx, ss, institutionID, "", "audit-names-sibling")
 	archived := saveAcademicUnit(t, ctx, ss, institutionID, "", "audit-names-archived")
-	_, err := ArchiveAcademicUnit(ctx, ss, archived.ID, model.NowUTC())
+	_, err := ArchiveAcademicUnit(ctx, ss, archived.ID, DatabaseNow(t, ss))
 	require.NoError(t, err)
 
 	named := func(name string, disabled bool) *model.User {
@@ -609,8 +609,8 @@ func testAuditNames(t *testing.T, ctx context.Context, ss store.Store, instituti
 		user := newUser()
 		user.DisplayName = name
 		if disabled {
-			user.PrepareCreate(model.NewUserID(), model.NowUTC().Add(-time.Hour))
-			user.DisabledAt = model.OptionalTimeFrom(model.NowUTC().Add(-time.Minute))
+			user.PrepareCreate(model.NewUserID(), DatabaseNow(t, ss).Add(-time.Hour))
+			user.DisabledAt = model.OptionalTimeFrom(DatabaseNow(t, ss).Add(-time.Minute))
 		}
 		saved, createErr := createUser(t, ctx, ss, user)
 		require.NoError(t, createErr)
@@ -619,7 +619,7 @@ func testAuditNames(t *testing.T, ctx context.Context, ss store.Store, instituti
 	member, outsider, disabledMember := named("Unit Member", false), named("Outsider", false), named("Disabled Member", true)
 	for _, user := range []*model.User{member, disabledMember} {
 		_, err = seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{
-			AcademicUnitID: child.ID, UserID: user.ID, StartsAt: model.NowUTC().Add(-time.Minute),
+			AcademicUnitID: child.ID, UserID: user.ID, StartsAt: DatabaseNow(t, ss).Add(-time.Minute),
 		})
 		require.NoError(t, err)
 	}
@@ -634,7 +634,7 @@ func testAuditNames(t *testing.T, ctx context.Context, ss store.Store, instituti
 	archivedRole, err := SaveRole(ctx, ss, &model.Role{Name: "audit-names-archived-" + model.NewID(), DisplayName: "Gone",
 		Permissions: []string{string(model.ActionClassView)}})
 	require.NoError(t, err)
-	_, err = ArchiveRole(ctx, ss, archivedRole.ID, model.NowUTC())
+	_, err = ArchiveRole(ctx, ss, archivedRole.ID, DatabaseNow(t, ss))
 	require.NoError(t, err)
 
 	all := store.AuditNameOptions{
@@ -672,7 +672,7 @@ func testAuditNames(t *testing.T, ctx context.Context, ss store.Store, instituti
 	require.Equal(t, map[model.ClassID]string{visibleClass.ID: "audit-names-visible", otherClass.ID: "audit-names-other"}, names.Classes)
 
 	scoped := all
-	scoped.UserVisibility = store.UserVisibilityScope{AcademicUnitRootIDs: []model.AcademicUnitID{root.ID}, ActiveAt: model.NowUTC()}
+	scoped.UserVisibility = store.UserVisibilityScope{AcademicUnitRootIDs: []model.AcademicUnitID{root.ID}, ActiveAt: DatabaseNow(t, ss)}
 	scoped.AcademicUnitRootIDs = []model.AcademicUnitID{root.ID}
 	scoped.ClassVisibility = store.ClassVisibilityScope{ClassIDs: []model.ClassID{visibleClass.ID}}
 	names, err = ss.Audit().ListNames(ctx, scoped)
@@ -716,7 +716,7 @@ func testAuditAbandonedAttempts(t *testing.T, ctx context.Context, ss store.Stor
 	require.NoError(t, err)
 	require.Equal(t, model.AuditStatusAttempt, fresh.Status, "an attempt younger than the bound stays open")
 
-	time.Sleep(5 * time.Millisecond)
+	AdvanceClock(t, ss, 5*time.Millisecond)
 	for {
 		changed, sweepErr := ss.Audit().FailAbandonedAttempts(ctx, &store.AuditAttemptAbandonment{Age: time.Millisecond, Limit: 1000})
 		require.NoError(t, sweepErr)

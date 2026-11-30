@@ -36,9 +36,9 @@ func TestRetentionStore(t *testing.T, ss store.Store, probe RetentionSQLProbe) {
 	f, subID, objectID, sealInput, sealKey := newRetentionFixture(t, ctx, ss)
 	role, err := SaveRole(ctx, ss, &model.Role{Name: model.SystemAdministratorRoleName, DisplayName: "System Administrator", Permissions: model.AllActions(), BuiltIn: true})
 	require.NoError(t, err)
-	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: f.manager.ID, RoleID: role.ID, ScopeType: model.RoleScopeInstitution, ScopeID: f.institutionID.String(), StartsAt: model.NowUTC().Add(-time.Hour)})
+	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: f.manager.ID, RoleID: role.ID, ScopeType: model.RoleScopeInstitution, ScopeID: f.institutionID.String(), StartsAt: DatabaseNow(t, ss).Add(-time.Hour)})
 	require.NoError(t, err)
-	_, err = seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{UserID: f.manager.ID, AcademicUnitID: f.unitID, StartsAt: model.NowUTC().Add(-time.Hour)})
+	_, err = seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{UserID: f.manager.ID, AcademicUnitID: f.unitID, StartsAt: DatabaseNow(t, ss).Add(-time.Hour)})
 	require.NoError(t, err)
 	principal := saveRecordsPrincipal(t, ctx, ss, f.manager.ID, true)
 	scope := model.RetentionHoldScope{ExamID: f.examID, SittingID: f.sitting.ID, SubmissionID: subID}
@@ -67,7 +67,7 @@ func TestRetentionStore(t *testing.T, ss store.Store, probe RetentionSQLProbe) {
 	mutation := func(action model.Action) store.RetentionMutation {
 		a, auditErr := ss.Audit().Save(ctx, &model.AuditEvent{ActorID: principal.UserID, SessionID: principal.SessionID, Action: string(action), Resource: model.Resource{Type: model.ResourceInstitution, ID: f.institutionID.String()}, ScopeType: model.RoleScopeInstitution, ScopeID: f.institutionID.String(), Status: model.AuditStatusAttempt, NodeID: "retention-test"})
 		require.NoError(t, auditErr)
-		return store.RetentionMutation{Principal: principal, AuditEventID: a.ID, AuditAt: model.NowUTC(), RecentAuthenticationTTL: 10 * time.Minute}
+		return store.RetentionMutation{Principal: principal, AuditEventID: a.ID, AuditAt: DatabaseNow(t, ss), RecentAuthenticationTTL: 10 * time.Minute}
 	}
 	preview := func(key string) *model.RetentionPreview {
 		p, retentionErr := ss.Retention().CreatePreview(ctx, &store.RetentionPreviewCreation{RetentionMutation: mutation(model.ActionRetentionPolicyView), PreviewID: model.NewRetentionPreviewID(), ExpectedPolicyRevision: policy.Revision}, examCommand(f.manager.ID, store.RetentionPreviewOperation, key, key))
@@ -145,7 +145,7 @@ func TestRetentionStore(t *testing.T, ss store.Store, probe RetentionSQLProbe) {
 	reconcile := func(expected store.RetentionReconciliationResult) {
 		a, auditErr := ss.Audit().Save(ctx, &model.AuditEvent{Action: string(model.ActionRetentionCleanupManage), Resource: model.Resource{Type: model.ResourceSubmission, ID: subID.String()}, ScopeType: model.RoleScopeInstitution, ScopeID: f.institutionID.String(), Status: model.AuditStatusAttempt, NodeID: "retention-job"})
 		require.NoError(t, auditErr)
-		result, auditErr := ss.Retention().ReconcileSubmission(ctx, &store.RetentionReconciliation{SubmissionID: subID, AuditEventID: a.ID, AuditAt: model.NowUTC()})
+		result, auditErr := ss.Retention().ReconcileSubmission(ctx, &store.RetentionReconciliation{SubmissionID: subID, AuditEventID: a.ID, AuditAt: DatabaseNow(t, ss)})
 		require.NoError(t, auditErr)
 		require.NotNil(t, result, "reconcile")
 		require.Equal(t, expected, *result, "reconcile")
@@ -176,14 +176,14 @@ func TestRetentionStore(t *testing.T, ss store.Store, probe RetentionSQLProbe) {
 			require.NoError(t, ss.Retention().CompleteNotice(ctx, &store.RetentionNoticeMail{RetirementID: n.RetirementID, RecipientUserID: principal.UserID, FailureCode: "mail.preparation_unavailable"}))
 		}
 	}
-	occurrence, delivery, mailJob := userTokenMailFixture(t, principal.UserID, model.NewMailOccurrenceID(), model.MailOccurrenceExamManagement, model.MailTemplateExamRetentionScheduled, model.JobTypeMailDeliver, model.NowUTC(), queuedNotice.RetireAfter)
+	occurrence, delivery, mailJob := userTokenMailFixture(t, principal.UserID, model.NewMailOccurrenceID(), model.MailOccurrenceExamManagement, model.MailTemplateExamRetentionScheduled, model.JobTypeMailDeliver, DatabaseNow(t, ss), queuedNotice.RetireAfter)
 	prepareNotice := &store.RetentionNoticeMail{RetirementID: queuedNotice.RetirementID, RecipientUserID: principal.UserID, Mail: &store.PreparedMail{Occurrence: occurrence, Delivery: delivery, Job: mailJob}}
 	wrong := *prepareNotice
 	wrong.RecipientUserID = f.candidate.ID
 	require.True(t, store.IsNotFound(ss.Retention().CompleteNotice(ctx, &wrong)), "unselected recipient accepted")
 	require.NoError(t, ss.Retention().CompleteNotice(ctx, prepareNotice))
 	// A retry with a freshly prepared delivery still keeps the first delivery.
-	otherOccurrence, otherDelivery, otherJob := userTokenMailFixture(t, principal.UserID, model.NewMailOccurrenceID(), model.MailOccurrenceExamManagement, model.MailTemplateExamRetentionScheduled, model.JobTypeMailDeliver, model.NowUTC(), queuedNotice.RetireAfter)
+	otherOccurrence, otherDelivery, otherJob := userTokenMailFixture(t, principal.UserID, model.NewMailOccurrenceID(), model.MailOccurrenceExamManagement, model.MailTemplateExamRetentionScheduled, model.JobTypeMailDeliver, DatabaseNow(t, ss), queuedNotice.RetireAfter)
 	retryNotice := *prepareNotice
 	retryNotice.Mail = &store.PreparedMail{Occurrence: otherOccurrence, Delivery: otherDelivery, Job: otherJob}
 	require.NoError(t, ss.Retention().CompleteNotice(ctx, &retryNotice))
@@ -206,7 +206,7 @@ func TestRetentionStore(t *testing.T, ss store.Store, probe RetentionSQLProbe) {
 	hold, err := ss.ExamRecords().CreateHold(ctx, &store.ExamRecordsHoldCreation{ExamRecordsMutation: recordsMutation(t, ctx, ss, f.unitID, scope, principal, model.ActionExamRecordsHold), HoldID: model.NewRetentionHoldID(), ReasonCode: "records_review", PrivateReason: "Preserve while checking."}, examCommand(f.manager.ID, store.ExamRecordsCreateHoldOperation, "hold-during-grace", "hold-during-grace"))
 	require.NoError(t, err)
 
-	staleDelivery, err := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: delivery.Revision, At: model.NowUTC()})
+	staleDelivery, err := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: delivery.Revision, At: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.Equal(t, model.MailDeliverySuppressed, staleDelivery.State, "held retirement sent a stale notice")
 	require.Equal(t, model.MailDeliveryObsoleteCode, staleDelivery.PublicFailureCode, "held retirement sent a stale notice")
@@ -241,7 +241,7 @@ func TestRetentionStore(t *testing.T, ss store.Store, probe RetentionSQLProbe) {
 		}
 	}
 	require.NotNil(t, pendingNotice, "rescheduled grace has no pending notice")
-	bulkOccurrence, bulkDelivery, bulkJob := userTokenMailFixture(t, principal.UserID, model.NewMailOccurrenceID(), model.MailOccurrenceExamManagement, model.MailTemplateExamRetentionScheduled, model.JobTypeMailDeliver, model.NowUTC(), pendingNotice.RetireAfter)
+	bulkOccurrence, bulkDelivery, bulkJob := userTokenMailFixture(t, principal.UserID, model.NewMailOccurrenceID(), model.MailOccurrenceExamManagement, model.MailTemplateExamRetentionScheduled, model.JobTypeMailDeliver, DatabaseNow(t, ss), pendingNotice.RetireAfter)
 	require.NoError(t, ss.Retention().CompleteNotice(ctx, &store.RetentionNoticeMail{RetirementID: pendingNotice.RetirementID, RecipientUserID: principal.UserID,
 		Mail: &store.PreparedMail{Occurrence: bulkOccurrence, Delivery: bulkDelivery, Job: bulkJob}}))
 	_, err = ss.Mail().SuppressOutstanding(ctx, &store.MailOutstandingSuppression{Code: model.MailDeliveryDisabledCode, Limit: 500})
@@ -295,7 +295,7 @@ func TestRetentionStore(t *testing.T, ss store.Store, probe RetentionSQLProbe) {
 	}
 	go func() {
 		<-startRace
-		r, e := peer.ReconcileSubmission(ctx, &store.RetentionReconciliation{SubmissionID: subID, AuditEventID: raceAudit.ID, AuditAt: model.NowUTC()})
+		r, e := peer.ReconcileSubmission(ctx, &store.RetentionReconciliation{SubmissionID: subID, AuditEventID: raceAudit.ID, AuditAt: DatabaseNow(t, ss)})
 		retireResult <- r
 		retireError <- e
 	}()
@@ -334,7 +334,7 @@ func TestRetentionStore(t *testing.T, ss store.Store, probe RetentionSQLProbe) {
 		require.True(t, store.IsConflict(err), "retired integrity remained readable")
 	}
 	sealInput.AuditEventID = saveExamAttemptAudit(t, ctx, ss, f).ID
-	sealInput.AuditAt = model.NowUTC()
+	sealInput.AuditAt = DatabaseNow(t, ss)
 	result, err := ss.ExamSubmission().Seal(ctx, sealInput, sealKey)
 	if err == nil {
 		require.Nil(t, result, "seal retry exposed a retired receipt")

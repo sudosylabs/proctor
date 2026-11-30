@@ -23,6 +23,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/storetest"
 )
 
 func enqueueRecoveryJob(t *testing.T, ctx context.Context, persistence *SQLStore, jobType model.JobType, at time.Time) *model.Job {
@@ -51,11 +52,11 @@ func TestJobClaimWithNothingDueWritesNothing(t *testing.T) {
 	persistence := openTestStore(t)
 	resetPristineTestStore(t, persistence)
 
-	lost := enqueueRecoveryJob(t, ctx, persistence, model.JobTypeProfilePictureGenerateDefault, model.NowUTC().Add(-time.Minute))
+	lost := enqueueRecoveryJob(t, ctx, persistence, model.JobTypeProfilePictureGenerateDefault, storetest.DatabaseNow(t, persistence).Add(-time.Minute))
 	_, err := persistence.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{lost.Type}, NodeID: "dead-node",
 		ClaimToken: newRecoveryClaimToken(t), LeaseDuration: 20 * time.Millisecond})
 	require.NoError(t, err)
-	time.Sleep(40 * time.Millisecond)
+	storetest.AdvanceClock(t, persistence, 20*time.Millisecond)
 
 	_, err = persistence.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{lost.Type}, NodeID: "live-node",
 		ClaimToken: newRecoveryClaimToken(t), LeaseDuration: time.Minute})
@@ -78,12 +79,12 @@ func TestJobLostAttemptsAreRecoveredOnceAcrossSweepers(t *testing.T) {
 
 	const lostJobs = 30
 	for range lostJobs {
-		job := enqueueRecoveryJob(t, ctx, persistence, model.JobTypeProfilePictureGenerateDefault, model.NowUTC().Add(-time.Minute))
+		job := enqueueRecoveryJob(t, ctx, persistence, model.JobTypeProfilePictureGenerateDefault, storetest.DatabaseNow(t, persistence).Add(-time.Minute))
 		_, err := persistence.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{job.Type}, NodeID: "dead-node",
 			ClaimToken: newRecoveryClaimToken(t), LeaseDuration: 20 * time.Millisecond})
 		require.NoError(t, err)
 	}
-	time.Sleep(40 * time.Millisecond)
+	storetest.AdvanceClock(t, persistence, 20*time.Millisecond)
 
 	var (
 		wait      sync.WaitGroup
@@ -178,7 +179,7 @@ func TestJobQueueDepthSplitsDueFromScheduled(t *testing.T) {
 	persistence := openTestStore(t)
 	resetPristineTestStore(t, persistence)
 
-	now := model.NowUTC()
+	now := storetest.DatabaseNow(t, persistence)
 	enqueueRecoveryJob(t, ctx, persistence, model.JobTypeProfilePictureGenerateDefault, now.Add(-time.Minute))
 	enqueueRecoveryJob(t, ctx, persistence, model.JobTypeProfilePictureGenerateDefault, now.Add(-time.Second))
 	enqueueRecoveryJob(t, ctx, persistence, model.JobTypeProfilePictureGenerateDefault, now.Add(time.Hour))
@@ -188,11 +189,17 @@ func TestJobQueueDepthSplitsDueFromScheduled(t *testing.T) {
 		ClaimToken: newRecoveryClaimToken(t), LeaseDuration: time.Minute})
 	require.NoError(t, err)
 
+	storetest.AdvanceClock(t, persistence, time.Second)
 	depth, err := persistence.Job().QueueDepth(ctx, []model.JobType{model.JobTypeProfilePictureGenerateDefault, model.JobTypeCleanup})
 	require.NoError(t, err)
 	require.Equal(t, map[model.JobType]store.JobQueueDepth{
 		model.JobTypeProfilePictureGenerateDefault: {Due: 2, Scheduled: 1},
 	}, depth, "a running Job and an unlisted type do not count")
+
+	storetest.AdvanceClock(t, persistence, time.Hour)
+	depth, err = persistence.Job().QueueDepth(ctx, []model.JobType{model.JobTypeProfilePictureGenerateDefault})
+	require.NoError(t, err)
+	require.Equal(t, store.JobQueueDepth{Due: 3}, depth[model.JobTypeProfilePictureGenerateDefault], "advancing the Store clock makes the scheduled job due")
 }
 
 func TestHeartbeatRejectsLeaseThatExpiredWhileWaitingForLock(t *testing.T) {
@@ -200,7 +207,7 @@ func TestHeartbeatRejectsLeaseThatExpiredWhileWaitingForLock(t *testing.T) {
 	defer cancel()
 	s := openTestStore(t)
 	resetPristineTestStore(t, s)
-	job := enqueueRecoveryJob(t, ctx, s, model.JobTypeProfilePictureGenerateDefault, model.NowUTC().Add(-time.Minute))
+	job := enqueueRecoveryJob(t, ctx, s, model.JobTypeProfilePictureGenerateDefault, storetest.DatabaseNow(t, s).Add(-time.Minute))
 	token := newRecoveryClaimToken(t)
 	claim, err := s.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{job.Type}, NodeID: "lease-test", ClaimToken: token, LeaseDuration: time.Hour})
 	require.NoError(t, err)
@@ -215,9 +222,8 @@ func TestHeartbeatRejectsLeaseThatExpiredWhileWaitingForLock(t *testing.T) {
 		done <- heartbeatErr
 	}()
 	waitForBlockedMailQuery(t, ctx, s, pid, "FROM job_attempts")
-	var deadline time.Time
-	err = tx.Get(ctx, &deadline, `UPDATE job_attempts SET lease_expires_at=clock_timestamp() WHERE id=? RETURNING lease_expires_at`, claim.Attempt.ID.String())
-	require.NoError(t, err)
+	deadline := claim.Attempt.LeaseExpiresAt
+	storetest.AdvanceClock(t, s, max(time.Microsecond, deadline.Sub(storetest.DatabaseNow(t, s))+time.Microsecond))
 	require.NoError(t, tx.Commit())
 	var conflict *store.ErrConflict
 	require.ErrorAs(t, <-done, &conflict)

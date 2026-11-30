@@ -1492,7 +1492,8 @@ func newExamAttemptFixtureWithAssistantOptions(t *testing.T, ctx context.Context
 	var start time.Time
 	for scheduleAttempt := 1; ; scheduleAttempt++ {
 		var end time.Time
-		start, end = DatabaseNow(t, ss).Add(time.Second), DatabaseNow(t, ss).Add(time.Hour)
+		scheduleAt := DatabaseNow(t, ss)
+		start, end = scheduleAt.Add(time.Second), scheduleAt.Add(time.Hour)
 		sitting, err = model.NewExamSitting(model.NewExamSittingID(), created.Value.Exam.ID, published.Revision.ID, class.ID, start, end, model.ExamSittingJoinWindow{}, now)
 		require.NoError(t, err)
 		openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, start, end)
@@ -1508,7 +1509,9 @@ func newExamAttemptFixtureWithAssistantOptions(t *testing.T, ctx context.Context
 		require.NoError(t, err)
 		break
 	}
-	WaitUntilPassed(t, ctx, ss, start)
+	if remaining := start.Sub(DatabaseNow(t, ss)); remaining > 0 {
+		AdvanceClock(t, ss, remaining+time.Microsecond)
+	}
 	opened, err := ss.ExamSitting().AdvanceDue(ctx, &store.ExamSittingDueAdvance{SittingID: sitting.ID, AuditEventID: saveExamSittingSystemAudit(t, ctx, ss, sitting.ID, programme.AcademicUnitID).ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.Equal(t, model.ExamSittingOpen, opened.Value.Sitting.State)

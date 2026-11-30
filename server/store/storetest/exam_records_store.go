@@ -37,9 +37,9 @@ func TestExamRecordsStore(t *testing.T, ss store.Store, probes ...ExamRecordsSQL
 	role, err := SaveRole(ctx, ss, &model.Role{Name: "records-manager-" + model.NewID(), DisplayName: "Records manager", Permissions: []string{
 		string(model.ActionExamRecordsComplete), string(model.ActionExamRecordsCompleteOverride), string(model.ActionExamRecordsHold), string(model.ActionExamRecordsHoldOverride), string(model.ActionRetentionHoldRelease)}})
 	require.NoError(t, err)
-	binding, err := SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: f.manager.ID, RoleID: role.ID, ScopeType: model.RoleScopeAcademicUnit, ScopeID: f.unitID.String(), StartsAt: model.NowUTC().Add(-time.Minute)})
+	binding, err := SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: f.manager.ID, RoleID: role.ID, ScopeType: model.RoleScopeAcademicUnit, ScopeID: f.unitID.String(), StartsAt: DatabaseNow(t, ss).Add(-time.Minute)})
 	require.NoError(t, err)
-	membership, err := seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{UserID: f.manager.ID, AcademicUnitID: f.unitID, StartsAt: model.NowUTC().Add(-time.Minute)})
+	membership, err := seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{UserID: f.manager.ID, AcademicUnitID: f.unitID, StartsAt: DatabaseNow(t, ss).Add(-time.Minute)})
 	require.NoError(t, err)
 	principal := saveRecordsPrincipal(t, ctx, ss, f.manager.ID, false)
 	mutation := func(scope model.RetentionHoldScope, principal model.Principal, action model.Action) store.ExamRecordsMutation {
@@ -63,14 +63,14 @@ func TestExamRecordsStore(t *testing.T, ss store.Store, probes ...ExamRecordsSQL
 	waiver := &store.ExamRecordsReviewWaiver{ExamRecordsMutation: mutation(submissionScope, principal, model.ActionExamRecordsComplete), ReasonCode: "review_not_required", PrivateReason: "Private record review rationale."}
 	_, err = records.WaiveReview(ctx, waiver, examCommand(f.manager.ID, store.ExamRecordsWaiveReviewOperation, "records-undecided", "records-undecided"))
 	require.True(t, store.IsConflict(err), "undecided Flag waived")
-	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: f.candidate.ID, RoleID: role.ID, ScopeType: model.RoleScopeAcademicUnit, ScopeID: f.unitID.String(), StartsAt: model.NowUTC().Add(-time.Minute)})
+	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: f.candidate.ID, RoleID: role.ID, ScopeType: model.RoleScopeAcademicUnit, ScopeID: f.unitID.String(), StartsAt: DatabaseNow(t, ss).Add(-time.Minute)})
 	require.NoError(t, err)
 	self := *waiver
 	self.ExamRecordsMutation = mutation(submissionScope, saveRecordsPrincipal(t, ctx, ss, f.candidate.ID, false), model.ActionExamRecordsCompleteOverride)
 	_, err = records.WaiveReview(ctx, &self, examCommand(f.candidate.ID, store.ExamRecordsWaiveReviewOperation, "records-self", "records-self"))
 	require.True(t, store.IsConflict(err), "self waiver accepted")
 	decision := &store.ExamIntegrityReviewDecisionMutation{SubmissionID: submissionScope.SubmissionID, ReviewID: model.NewSubmissionReviewID(), DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flagged.Flag.ID,
-		ActorUserID: f.manager.ID, Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "Evidence reviewed; no final disposition is needed.", ChangedAt: model.NowUTC(), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, submissionScope.SubmissionID, model.ActionSubmissionReview).ID, AuditAt: model.NowUTC()}
+		ActorUserID: f.manager.ID, Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "Evidence reviewed; no final disposition is needed.", ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, submissionScope.SubmissionID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}
 	decided, err := ss.ExamIntegrityReview().SaveDecision(ctx, decision, examCommand(f.manager.ID, store.ExamIntegrityReviewDecisionOperation, "records-decision", "records-decision"))
 	require.NoError(t, err)
 	waiver.ExpectedReviewRevision = decided.Review.Revision
@@ -111,7 +111,7 @@ func TestExamRecordsStore(t *testing.T, ss store.Store, probes ...ExamRecordsSQL
 	require.NoError(t, err)
 	require.Equal(t, first, *unchanged.Completion, "current completion restarted clock")
 	draft := &store.ExamIntegrityReviewDraftMutation{SubmissionID: submissionScope.SubmissionID, ReviewID: decided.Review.ID, ActorUserID: f.manager.ID, ExpectedRevision: decided.Review.Revision,
-		ManagerNotes: "New private draft material.", ChangedAt: model.NowUTC(), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, submissionScope.SubmissionID, model.ActionSubmissionReview).ID, AuditAt: model.NowUTC()}
+		ManagerNotes: "New private draft material.", ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, submissionScope.SubmissionID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}
 	draftResult, err := ss.ExamIntegrityReview().UpdateDraft(ctx, draft, examCommand(f.manager.ID, store.ExamIntegrityReviewDraftOperation, "records-draft", "records-draft"))
 	require.NoError(t, err)
 	stale, err := records.GetCompletion(ctx, f.examID, f.sitting.ID)
@@ -136,7 +136,7 @@ func TestExamRecordsStore(t *testing.T, ss store.Store, probes ...ExamRecordsSQL
 	require.NoError(t, err)
 	require.True(t, renewed.Completion.IsCurrent())
 	require.True(t, renewed.Completion.CompletedAt.Time.After(first.CompletedAt.Time))
-	late := &store.ExamAttemptFocusLossDiscrepancy{Access: focusAccess, DiscrepancyID: model.NewIntegrityDiscrepancyID(), SignalID: model.NewFocusLossSignalID(), Sequence: 2, DurationMilliseconds: 900, Source: model.FocusLossSourceFullscreenExited, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: model.NowUTC()}
+	late := &store.ExamAttemptFocusLossDiscrepancy{Access: focusAccess, DiscrepancyID: model.NewIntegrityDiscrepancyID(), SignalID: model.NewFocusLossSignalID(), Sequence: 2, DurationMilliseconds: 900, Source: model.FocusLossSourceFullscreenExited, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: DatabaseNow(t, ss)}
 	accepted, err := ss.ExamFocusLoss().RecordEndedFocusLoss(ctx, late)
 	require.NoError(t, err)
 	require.False(t, accepted.Duplicate, "fresh late data treated as duplicate")
@@ -179,7 +179,7 @@ func TestExamRecordsStore(t *testing.T, ss store.Store, probes ...ExamRecordsSQL
 	testRecordsHolds(t, ctx, ss, f, principal, scope, submissionScope, probes)
 	// PostgreSQL time can trail the host clock, and authority is judged at
 	// PostgreSQL time, so end authority safely in the past.
-	_, err = EndAcademicUnitMember(ctx, ss, membership.ID, membership.Revision, model.NowUTC().Add(-1000*time.Millisecond))
+	_, err = EndAcademicUnitMember(ctx, ss, membership.ID, membership.Revision, DatabaseNow(t, ss).Add(-1000*time.Millisecond))
 	require.NoError(t, err)
 	hold := &store.ExamRecordsHoldCreation{ExamRecordsMutation: mutation(scope, principal, model.ActionExamRecordsHold), HoldID: model.NewRetentionHoldID(), ReasonCode: "other", PrivateReason: "Preserve."}
 	_, err = records.CreateHold(ctx, hold, examCommand(f.manager.ID, store.ExamRecordsCreateHoldOperation, "records-member-ended", "records-member-ended"))
@@ -188,7 +188,7 @@ func TestExamRecordsStore(t *testing.T, ss store.Store, probes ...ExamRecordsSQL
 	overrideKey := examCommand(f.manager.ID, store.ExamRecordsCreateHoldOperation, "records-scoped-override", "records-scoped-override")
 	_, err = records.CreateHold(ctx, hold, overrideKey)
 	require.NoError(t, err)
-	_, err = EndRoleBinding(ctx, ss, binding.ID, model.NowUTC().Add(-1000*time.Millisecond))
+	_, err = EndRoleBinding(ctx, ss, binding.ID, DatabaseNow(t, ss).Add(-1000*time.Millisecond))
 	require.NoError(t, err)
 	_, err = records.CreateHold(ctx, hold, overrideKey)
 	require.True(t, store.IsConflict(err), "same-audit replay ignored revoked role")
@@ -198,7 +198,7 @@ func recordsMutation(t *testing.T, ctx context.Context, ss store.Store, unitID m
 	t.Helper()
 	audit, err := ss.Audit().Save(ctx, &model.AuditEvent{ActorID: principal.UserID, Action: string(action), Resource: scope.Resource(), ScopeType: model.RoleScopeAcademicUnit, ScopeID: unitID.String(), Status: model.AuditStatusAttempt, NodeID: "records-test"})
 	require.NoError(t, err)
-	return store.ExamRecordsMutation{Scope: scope, Principal: principal, Action: action, AuditEventID: audit.ID, AuditAt: model.NowUTC()}
+	return store.ExamRecordsMutation{Scope: scope, Principal: principal, Action: action, AuditEventID: audit.ID, AuditAt: DatabaseNow(t, ss)}
 }
 func saveRecordsPrincipal(t *testing.T, ctx context.Context, ss store.Store, userID model.UserID, strong bool) model.Principal {
 	t.Helper()
@@ -213,11 +213,11 @@ func saveRecordsPrincipal(t *testing.T, ctx context.Context, ss store.Store, use
 }
 func closeRecordsSitting(t *testing.T, ctx context.Context, ss store.Store, f *examAttemptFixture) {
 	t.Helper()
-	at := model.NowUTC()
+	at := DatabaseNow(t, ss)
 	_, err := ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{ExamID: f.examID, SittingID: f.sitting.ID, ActorUserID: f.manager.ID, ExpectedRevision: f.sitting.Revision,
-		FinalizeJob: newExamSittingFinalizeJob(t, f.sitting.ID, f.sitting.Revision+1, at), PrivateReason: "Delivery is finished.", ChangedAt: at, AuditEventID: saveExamSittingAudit(t, ctx, ss, f.manager.ID, f.examID, f.unitID).ID, AuditAt: model.NowUTC()}, examCommand(f.manager.ID, "exam.sitting.close", "records-close", "records-close"))
+		FinalizeJob: newExamSittingFinalizeJob(t, f.sitting.ID, f.sitting.Revision+1, at), PrivateReason: "Delivery is finished.", ChangedAt: at, AuditEventID: saveExamSittingAudit(t, ctx, ss, f.manager.ID, f.examID, f.unitID).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, "exam.sitting.close", "records-close", "records-close"))
 	require.NoError(t, err)
-	closed, err := ss.ExamSitting().FinishSealing(ctx, &store.ExamSittingFinishSealing{SittingID: f.sitting.ID, AuditEventID: saveExamSittingSystemAudit(t, ctx, ss, f.sitting.ID, f.unitID).ID, AuditAt: model.NowUTC()})
+	closed, err := ss.ExamSitting().FinishSealing(ctx, &store.ExamSittingFinishSealing{SittingID: f.sitting.ID, AuditEventID: saveExamSittingSystemAudit(t, ctx, ss, f.sitting.ID, f.unitID).ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	f.sitting = closed.Value.Sitting
 }
@@ -264,7 +264,7 @@ func testRecordsHolds(t *testing.T, ctx context.Context, ss store.Store, f examA
 	admin := saveUser(t, ctx, ss)
 	adminRole, err := SaveRole(ctx, ss, &model.Role{Name: model.SystemAdministratorRoleName, DisplayName: "System administrator", BuiltIn: true, Permissions: []string{string(model.ActionRetentionHoldRelease)}})
 	require.NoError(t, err)
-	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: admin.ID, RoleID: adminRole.ID, ScopeType: model.RoleScopeInstitution, ScopeID: f.institutionID.String(), StartsAt: model.NowUTC().Add(-time.Minute)})
+	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: admin.ID, RoleID: adminRole.ID, ScopeType: model.RoleScopeInstitution, ScopeID: f.institutionID.String(), StartsAt: DatabaseNow(t, ss).Add(-time.Minute)})
 	require.NoError(t, err)
 	weakAdmin := saveRecordsPrincipal(t, ctx, ss, admin.ID, false)
 	strongAdmin := saveRecordsPrincipal(t, ctx, ss, admin.ID, true)
@@ -308,16 +308,16 @@ func testRecordsHolds(t *testing.T, ctx context.Context, ss store.Store, f examA
 	require.Len(t, all.Holds, 3)
 	// A hold may carry a review date; it must follow creation and never
 	// releases the hold.
-	until := model.NowUTC().Add(24 * time.Hour)
+	until := DatabaseNow(t, ss).Add(24 * time.Hour)
 	dated := &store.ExamRecordsHoldCreation{ExamRecordsMutation: recordsMutation(t, ctx, ss, f.unitID, examScope, principal, model.ActionExamRecordsHold),
 		HoldID: model.NewRetentionHoldID(), ReasonCode: "records_review", PrivateReason: "Review next year.", Until: model.OptionalTimeFrom(until)}
 	datedResult, err := records.CreateHold(ctx, dated, examCommand(f.manager.ID, store.ExamRecordsCreateHoldOperation, "hold-dated", "hold-dated"))
 	require.NoError(t, err)
 	require.True(t, datedResult.Hold.Until.Valid)
-	require.False(t, datedResult.Hold.DueForReview(model.NowUTC()))
+	require.False(t, datedResult.Hold.DueForReview(DatabaseNow(t, ss)))
 	require.True(t, datedResult.Hold.DueForReview(until), "the hold is due at its date")
 	past := &store.ExamRecordsHoldCreation{ExamRecordsMutation: recordsMutation(t, ctx, ss, f.unitID, examScope, principal, model.ActionExamRecordsHold),
-		HoldID: model.NewRetentionHoldID(), ReasonCode: "records_review", PrivateReason: "Too late.", Until: model.OptionalTimeFrom(model.NowUTC().Add(-time.Hour))}
+		HoldID: model.NewRetentionHoldID(), ReasonCode: "records_review", PrivateReason: "Too late.", Until: model.OptionalTimeFrom(DatabaseNow(t, ss).Add(-time.Hour))}
 	_, err = records.CreateHold(ctx, past, examCommand(f.manager.ID, store.ExamRecordsCreateHoldOperation, "hold-past", "hold-past"))
 	require.Error(t, err, "a review date before creation was accepted")
 
@@ -344,7 +344,7 @@ func testRecordsHolds(t *testing.T, ctx context.Context, ss store.Store, f examA
 		page, pageErr := ss.Retention().ListHolds(ctx, store.RetentionHoldListOptions{ExamID: examScope.ExamID, ReasonCode: "records_review", Limit: 200})
 		require.NoError(t, pageErr)
 		require.Len(t, page.Holds, 1)
-		require.True(t, page.Holds[0].DueForReview(model.NowUTC()), "notifying does not release a hold")
+		require.True(t, page.Holds[0].DueForReview(DatabaseNow(t, ss)), "notifying does not release a hold")
 	}
 	withReleased, err := ss.Retention().ListHolds(ctx, store.RetentionHoldListOptions{ExamID: examScope.ExamID, IncludeReleased: true, Limit: 200})
 	require.NoError(t, err)

@@ -432,6 +432,7 @@ func guardExamManagerMutation(
 		}
 
 		var eligible int
+		clockOffset := tx.clock().offsetMicroseconds()
 		if err := tx.Get(ctx, &eligible, `SELECT 1
 			FROM users u
 			JOIN academic_unit_members m ON m.user_id = u.id
@@ -440,10 +441,10 @@ func guardExamManagerMutation(
 				AND u.disabled_at IS NULL
 				AND m.academic_unit_id = ?
 				AND m.archived_at IS NULL
-				AND m.start_at <= statement_timestamp()
-				AND (m.end_at IS NULL OR m.end_at > statement_timestamp())
+				AND m.start_at <= `+sqlStatementNow+`
+				AND (m.end_at IS NULL OR m.end_at > `+sqlStatementNow+`)
 			LIMIT 1
-			FOR SHARE OF u, m`, input.TargetUserID.String(), exam.AcademicUnitID.String()); err != nil {
+			FOR SHARE OF u, m`, input.TargetUserID.String(), exam.AcademicUnitID.String(), clockOffset, clockOffset); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return store.NewErrConflict("exam_manager", "exam_manager_ineligible", nil)
 			}

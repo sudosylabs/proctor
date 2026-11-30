@@ -95,7 +95,7 @@ func testExamSittingLifecycleDueBoundedPlan(t *testing.T, persistence *SQLStore)
 		AfterSittingID: model.NewExamSittingID(),
 		Limit:          20,
 	}
-	query, args := examSittingLifecycleDueQuery(options)
+	query, args := examSittingLifecycleDueQuery(options, persistence.GetMaster().clock().offsetMicroseconds())
 	var encoded []byte
 	err = persistence.GetMaster().Get(ctx, &encoded, `EXPLAIN (ANALYZE, FORMAT JSON) `+query, args...)
 	require.NoError(t, err)

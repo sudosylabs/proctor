@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/sudosylabs/proctor/server/model"
@@ -62,8 +61,8 @@ func (s *SQLExamSubmissionStore) PrepareManagerEnd(ctx context.Context,
 			return nil, store.NewErrNotFound("exam_attempt", request.AttemptID.String())
 		}
 
-		var decisionAt time.Time
-		if err = tx.Get(ctx, &decisionAt, `SELECT statement_timestamp()`); err != nil {
+		decisionAt, err := databaseWallTime(ctx, tx)
+		if err != nil {
 			return nil, fmt.Errorf("read manager-ended Exam Submission time: %w", err)
 		}
 
@@ -235,8 +234,8 @@ func endExamAttemptByManager(
 	}
 
 	sealAt := model.TimeUTC(input.AuditAt)
-	var databaseNow time.Time
-	if err = tx.Get(ctx, &databaseNow, `SELECT statement_timestamp()`); err != nil {
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return zero, fmt.Errorf("read manager-ended Exam Submission decision time: %w", err)
 	}
 

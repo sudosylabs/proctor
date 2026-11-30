@@ -948,8 +948,8 @@ func reopenReview(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamInteg
 		return examIntegrityReviewOutcome{}, store.NewErrConflict("submission_review", "integrity_review_released", nil)
 	}
 
-	var databaseNow time.Time
-	if err = tx.Get(ctx, &databaseNow, `SELECT statement_timestamp()`); err != nil {
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return examIntegrityReviewOutcome{}, fmt.Errorf("read Integrity Review reopen time: %w", err)
 	}
 	at := transitionInstant(databaseNow, review.CreatedAt, review.UpdatedAt)
@@ -1021,8 +1021,8 @@ func (s *SQLExamIntegrityReviewStore) PrepareRelease(
 			return nil, store.NewErrConflict("submission_review", "integrity_review_state", nil)
 		}
 
-		var databaseNow time.Time
-		if err = tx.Get(ctx, &databaseNow, `SELECT statement_timestamp()`); err != nil {
+		databaseNow, err := databaseWallTime(ctx, tx)
+		if err != nil {
 			return nil, fmt.Errorf("read Student Result release time: %w", err)
 		}
 
@@ -1559,8 +1559,8 @@ func releaseReview(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamInte
 		return examIntegrityReviewOutcome{}, err
 	}
 
-	var databaseNow time.Time
-	if err = tx.Get(ctx, &databaseNow, `SELECT statement_timestamp()`); err != nil {
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return examIntegrityReviewOutcome{}, fmt.Errorf("read terminal Student Result release time: %w", err)
 	}
 

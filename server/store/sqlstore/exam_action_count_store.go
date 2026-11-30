@@ -126,7 +126,7 @@ func (s SQLExamAuthoringStore) CountExamActions(
 	}
 	// The board counts candidates of open and paused sittings only; the
 	// viewer is never their own candidate.
-	cte, cteArgs := candidateStatusCTE(serverTime, options.ViewerUserID,
+	cte, cteArgs := candidateStatusCTE(reader.clock().offsetMicroseconds(), serverTime, options.ViewerUserID,
 		`SELECT s.id, s.class_id, s.state, s.scheduled_start_at, s.opened_at
 			FROM exam_sittings s
 			WHERE s.exam_id = ANY(?)

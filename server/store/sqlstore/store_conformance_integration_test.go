@@ -663,8 +663,8 @@ func examAttemptWorkspaceSQLProbe(t *testing.T, persistence *SQLStore) storetest
 		PassSittingScheduledEnd: func(t *testing.T, ctx context.Context, id model.ExamSittingID) {
 			t.Helper()
 			result, err := persistence.GetMaster().Exec(ctx, `UPDATE exam_sittings
-				SET scheduled_end_at=GREATEST(scheduled_start_at+INTERVAL '1 microsecond',statement_timestamp()-INTERVAL '1 second')
-				WHERE id=?`, id.String())
+				SET scheduled_end_at=GREATEST(scheduled_start_at+INTERVAL '1 microsecond',?)
+				WHERE id=?`, storetest.DatabaseNow(t, persistence).Add(-time.Second), id.String())
 			require.NoError(t, err)
 			affected, err := result.RowsAffected()
 			require.NoError(t, err)

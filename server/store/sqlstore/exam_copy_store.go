@@ -175,10 +175,10 @@ func commitExamCopy(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamCop
 		CopyingUntil sql.NullTime `db:"copying_until"`
 		Now          time.Time    `db:"now"`
 	}
-	if err := tx.Get(ctx, &reservation, `SELECT copying_until, statement_timestamp() AS now
+	if err := tx.Get(ctx, &reservation, `SELECT copying_until, `+sqlStatementNow+` AS now
 		FROM exams
 		WHERE id = ?
-		FOR UPDATE`, input.ExamID.String()); err != nil {
+		FOR UPDATE`, tx.clock().offsetMicroseconds(), input.ExamID.String()); err != nil {
 		return nil, translateError("exam", input.ExamID.String(), err)
 	}
 	if !reservation.CopyingUntil.Valid || !reservation.Now.Before(reservation.CopyingUntil.Time) {
@@ -309,13 +309,13 @@ func (s SQLExamStarterWorkspaceStore) DeleteLapsedExamCopies(ctx context.Context
 		var ids []string
 		if err := tx.Select(ctx, &ids, `SELECT e.id FROM exams e
 			WHERE e.copying_until IS NOT NULL
-				AND e.copying_until <= CURRENT_TIMESTAMP
+				AND e.copying_until <= `+sqlTransactionNow+`
 				AND NOT EXISTS (
 					SELECT 1 FROM exam_starter_workspace_objects o WHERE o.exam_id = e.id
 				)
 			ORDER BY e.copying_until, e.id
 			LIMIT ?
-			FOR UPDATE SKIP LOCKED`, limit); err != nil {
+			FOR UPDATE SKIP LOCKED`, tx.clock().offsetMicroseconds(), limit); err != nil {
 			return 0, fmt.Errorf("lock lapsed exam copies: %w", err)
 		}
 		if len(ids) == 0 {

@@ -51,9 +51,23 @@ func lockCommandAuthorization(ctx context.Context, tx *sqlxTxWrapper, authority 
 		return nil
 	}
 
-	at, err := requireCurrentPrincipalCredential(ctx, tx, authority.Principal)
+	expiresAt, err := lockPrincipalCredential(ctx, tx, authority.Principal)
 	if err != nil {
 		return err
+	}
+
+	at, err := checkLockedPrincipalCredential(ctx, tx, expiresAt)
+	if err != nil {
+		return err
+	}
+	var grants []effectiveWindows
+	lockGrant := func(action model.Action, scopeType model.RoleScopeType, scopeID string, delegate bool) error {
+		windows, lockErr := lockPrincipalActionAtScope(ctx, tx, authority.Principal, action, scopeType, scopeID, at, delegate)
+		if lockErr != nil {
+			return lockErr
+		}
+		grants = append(grants, windows)
+		return nil
 	}
 
 	recipientUserID := authority.RecipientUserID
@@ -118,54 +132,37 @@ func lockCommandAuthorization(ctx context.Context, tx *sqlxTxWrapper, authority 
 			return store.NewErrConflict("class_member", "user", nil)
 		}
 
-		if err = requirePrincipalActionAtScope(
-			ctx,
-			tx,
-			authority.Principal,
-			model.ActionClassMembersManage,
-			model.RoleScopeClass,
-			relationship.ClassID,
-			at,
-			false,
-		); err != nil {
+		if err = lockGrant(model.ActionClassMembersManage, model.RoleScopeClass, relationship.ClassID, false); err != nil {
 			return err
 		}
 	}
 
 	for _, action := range authority.Actions {
-		if err = requirePrincipalActionAtScope(
-			ctx,
-			tx,
-			authority.Principal,
-			action,
-			authority.ScopeType,
-			authority.ScopeID,
-			at,
-			false,
-		); err != nil {
+		if err = lockGrant(action, authority.ScopeType, authority.ScopeID, false); err != nil {
 			return err
 		}
 	}
 
 	for _, action := range authority.DelegatedActions {
-		if err = requirePrincipalActionAtScope(
-			ctx,
-			tx,
-			authority.Principal,
-			action,
-			authority.ScopeType,
-			authority.ScopeID,
-			at,
-			true,
-		); err != nil {
+		if err = lockGrant(action, authority.ScopeType, authority.ScopeID, true); err != nil {
 			return err
+		}
+	}
+
+	at, err = checkLockedPrincipalCredential(ctx, tx, expiresAt)
+	if err != nil {
+		return err
+	}
+	for _, windows := range grants {
+		if !windows.currentAt(at) {
+			return store.NewErrConflict("authorization", "authority", nil)
 		}
 	}
 
 	return nil
 }
 
-func requireCurrentPrincipalCredential(ctx context.Context, tx *sqlxTxWrapper, principal model.Principal) (time.Time, error) {
+func lockPrincipalCredential(ctx context.Context, tx *sqlxTxWrapper, principal model.Principal) (time.Time, error) {
 	if principal.Validate() != nil {
 		return time.Time{}, store.NewErrInvalidInput("authorization", "principal", nil)
 	}
@@ -254,6 +251,18 @@ func requireCurrentPrincipalCredential(ctx context.Context, tx *sqlxTxWrapper, p
 		return time.Time{}, err
 	}
 
+	return expiresAt, nil
+}
+
+func requireCurrentPrincipalCredential(ctx context.Context, tx *sqlxTxWrapper, principal model.Principal) (time.Time, error) {
+	expiresAt, err := lockPrincipalCredential(ctx, tx, principal)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return checkLockedPrincipalCredential(ctx, tx, expiresAt)
+}
+
+func checkLockedPrincipalCredential(ctx context.Context, tx *sqlxTxWrapper, expiresAt time.Time) (time.Time, error) {
 	at, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return time.Time{}, err
@@ -264,8 +273,8 @@ func requireCurrentPrincipalCredential(ctx context.Context, tx *sqlxTxWrapper, p
 	return at, nil
 }
 
-// requirePrincipalActionAtScope rechecks, under the transaction's locks at the
-// instant at, that a token lists the action and a current binding grants it.
+// requirePrincipalActionAtScope rechecks, under the transaction's locks,
+// that a token lists the action and a current binding grants it.
 // With delegate a protected action below the institution needs a grant from
 // above the scope.
 func requirePrincipalActionAtScope(
@@ -278,6 +287,30 @@ func requirePrincipalActionAtScope(
 	at time.Time,
 	delegate bool,
 ) error {
+	windows, err := lockPrincipalActionAtScope(ctx, tx, principal, action, scopeType, scopeID, at, delegate)
+	if err != nil {
+		return err
+	}
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if !windows.currentAt(latestTime(now, at)) {
+		return store.NewErrConflict("authorization", "authority", nil)
+	}
+	return nil
+}
+
+func lockPrincipalActionAtScope(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	principal model.Principal,
+	action model.Action,
+	scopeType model.RoleScopeType,
+	scopeID string,
+	at time.Time,
+	delegate bool,
+) (effectiveWindows, error) {
 	if principal.CredentialType == model.CredentialPersonalAccessToken {
 		allowed := false
 		for _, scope := range principal.CredentialScopes {
@@ -288,7 +321,7 @@ func requirePrincipalActionAtScope(
 		}
 
 		if !allowed {
-			return store.NewErrConflict("authorization", "credential_scope", nil)
+			return nil, store.NewErrConflict("authorization", "credential_scope", nil)
 		}
 	}
 
@@ -298,10 +331,10 @@ func requirePrincipalActionAtScope(
 		strictParent: delegate && teacherInvitationProtectedDelegationAction(action) && scopeType != model.RoleScopeInstitution,
 	}
 
-	return requireUserActionAtScopeWithDelegation(ctx, tx, principal.UserID, action, scopeType, scopeID, at, rule)
+	return lockUserActionAtScope(ctx, tx, principal.UserID, action, scopeType, scopeID, at, rule)
 }
 
-func requireUserActionAtScopeWithDelegation(
+func lockUserActionAtScope(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	userID model.UserID,
@@ -310,26 +343,27 @@ func requireUserActionAtScopeWithDelegation(
 	scopeID string,
 	at time.Time,
 	rule grantRule,
-) error {
+) (effectiveWindows, error) {
 	if !userID.IsValid() || !scopeType.IsValid() || !model.IsValidOpaqueID(scopeID) || at.IsZero() {
-		return store.NewErrInvalidInput("authorization", "scope", nil)
+		return nil, store.NewErrInvalidInput("authorization", "scope", nil)
 	}
 
 	var err error
+	var windows effectiveWindows
 	switch scopeType {
 	case model.RoleScopeInstitution:
-		err = lockActionGrantAtInstitution(ctx, tx, userID, action, scopeID, at, rule)
+		windows, err = lockActionGrantAtInstitution(ctx, tx, userID, action, scopeID, at, rule)
 	case model.RoleScopeAcademicUnit:
-		err = lockActionGrantAtAcademicUnit(ctx, tx, userID, action, scopeID, at, rule)
+		windows, err = lockActionGrantAtAcademicUnit(ctx, tx, userID, action, scopeID, at, rule)
 	case model.RoleScopeClass:
-		err = lockActionGrantAtClass(ctx, tx, userID, action, scopeID, at, rule)
+		windows, err = lockActionGrantAtClass(ctx, tx, userID, action, scopeID, at, rule)
 	default:
-		return store.NewErrInvalidInput("authorization", "scope_type", nil)
+		return nil, store.NewErrInvalidInput("authorization", "scope_type", nil)
 	}
 
 	if errors.Is(err, sql.ErrNoRows) {
-		return store.NewErrConflict("authorization", "authority", nil)
+		return nil, store.NewErrConflict("authorization", "authority", nil)
 	}
 
-	return err
+	return windows, err
 }

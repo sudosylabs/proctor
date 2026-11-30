@@ -122,14 +122,27 @@ func TestActionGrantRuleUnderTokenCeiling(t *testing.T) {
 				if nowErr != nil {
 					return struct{}{}, nowErr
 				}
+				var windows effectiveWindows
+				var lockErr error
 				switch test.scopeType {
 				case model.RoleScopeInstitution:
-					return struct{}{}, lockActionGrantAtInstitution(ctx, tx, test.user, test.action, test.scopeID, at, test.rule)
+					windows, lockErr = lockActionGrantAtInstitution(ctx, tx, test.user, test.action, test.scopeID, at, test.rule)
 				case model.RoleScopeAcademicUnit:
-					return struct{}{}, lockActionGrantAtAcademicUnit(ctx, tx, test.user, test.action, test.scopeID, at, test.rule)
+					windows, lockErr = lockActionGrantAtAcademicUnit(ctx, tx, test.user, test.action, test.scopeID, at, test.rule)
 				default:
-					return struct{}{}, lockActionGrantAtClass(ctx, tx, test.user, test.action, test.scopeID, at, test.rule)
+					windows, lockErr = lockActionGrantAtClass(ctx, tx, test.user, test.action, test.scopeID, at, test.rule)
 				}
+				if lockErr != nil {
+					return struct{}{}, lockErr
+				}
+				now, clockErr := databaseWallTime(ctx, tx)
+				if clockErr != nil {
+					return struct{}{}, clockErr
+				}
+				if !windows.currentAt(now) {
+					return struct{}{}, sql.ErrNoRows
+				}
+				return struct{}{}, nil
 			})
 			if test.granted {
 				require.NoError(t, err)

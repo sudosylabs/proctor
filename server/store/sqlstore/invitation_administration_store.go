@@ -121,7 +121,10 @@ func (s SQLInvitationStore) Count(ctx context.Context, options store.InvitationL
 	if !store.ValidCountMaximum(maximum) {
 		return 0, store.NewErrInvalidInput("invitation", "count_maximum", nil)
 	}
-	conditions, args := invitationListConditions(options, "", s.GetMaster().clock().offsetMicroseconds())
+	conditions, args, err := invitationListConditions(ctx, s.GetMaster(), options, "")
+	if err != nil {
+		return 0, err
+	}
 	return countBoundedSQL(ctx, s.GetMaster(), `SELECT 1
 		FROM invitations
 		WHERE `+conditions, args, maximum, "Invitations")
@@ -132,7 +135,10 @@ func (s SQLInvitationStore) listAdministrationRows(
 	options store.InvitationListOptions,
 	exactID model.InvitationID,
 ) ([]invitationRow, error) {
-	conditions, args := invitationListConditions(options, exactID, s.GetMaster().clock().offsetMicroseconds())
+	conditions, args, err := invitationListConditions(ctx, s.GetMaster(), options, exactID)
+	if err != nil {
+		return nil, err
+	}
 	order := keysetOrder{first: "created_at", second: "id", descending: options.Descending}
 	if options.Order == store.InvitationOrderExpires {
 		order.first = "expires_at"
@@ -153,7 +159,7 @@ func (s SQLInvitationStore) listAdministrationRows(
 // the exact ID, purpose, state, target, search prefix, delivery state,
 // creation and expiry ranges, and expiry. List and
 // Count share it so a total always counts the listed rows.
-func invitationListConditions(options store.InvitationListOptions, exactID model.InvitationID, clockOffset int64) (string, []any) {
+func invitationListConditions(ctx context.Context, db sqlxExecutor, options store.InvitationListOptions, exactID model.InvitationID) (string, []any, error) {
 	args := []any{}
 	conditions := []string{}
 	visibility := options.Visibility
@@ -275,14 +281,18 @@ func invitationListConditions(options store.InvitationListOptions, exactID model
 	}
 
 	if options.Unexpired {
-		conditions = append(conditions, "expires_at > "+sqlStatementNow)
-		args = append(args, clockOffset)
+		at, err := databaseWallTime(ctx, db)
+		if err != nil {
+			return "", nil, err
+		}
+		conditions = append(conditions, "expires_at > ?")
+		args = append(args, at)
 	}
 	if len(conditions) == 0 {
 		conditions = append(conditions, "TRUE")
 	}
 
-	return strings.Join(conditions, " AND "), args
+	return strings.Join(conditions, " AND "), args, nil
 }
 
 // invitationPrefixPattern is a lowercase LIKE prefix pattern of term, with
@@ -944,6 +954,7 @@ func requireInvitationManagementAuthority(
 	}
 
 	var err error
+	var windows effectiveWindows
 	if invitation.ScopeType == model.RoleScopeAcademicUnit || invitation.ScopeType == model.RoleScopeClass {
 		if err = lockAcademicUnitHierarchy(ctx, tx); err != nil {
 			return err
@@ -954,11 +965,11 @@ func requireInvitationManagementAuthority(
 	// applies here.
 	switch invitation.ScopeType {
 	case model.RoleScopeInstitution:
-		err = lockActionGrantAtInstitution(ctx, tx, actor, model.ActionInvitationManage, invitation.ScopeID, at, grantRule{})
+		windows, err = lockActionGrantAtInstitution(ctx, tx, actor, model.ActionInvitationManage, invitation.ScopeID, at, grantRule{})
 	case model.RoleScopeAcademicUnit:
-		err = lockActionGrantAtAcademicUnit(ctx, tx, actor, model.ActionInvitationManage, invitation.ScopeID, at, grantRule{})
+		windows, err = lockActionGrantAtAcademicUnit(ctx, tx, actor, model.ActionInvitationManage, invitation.ScopeID, at, grantRule{})
 	case model.RoleScopeClass:
-		err = lockActionGrantAtClass(ctx, tx, actor, model.ActionInvitationManage, invitation.ScopeID, at, grantRule{})
+		windows, err = lockActionGrantAtClass(ctx, tx, actor, model.ActionInvitationManage, invitation.ScopeID, at, grantRule{})
 	default:
 		return store.NewErrInvalidInput("invitation", "scope", nil)
 	}
@@ -970,7 +981,7 @@ func requireInvitationManagementAuthority(
 		return fmt.Errorf("lock Invitation management authority: %w", err)
 	}
 
-	return nil
+	return requireInvitationGrants(ctx, tx, at, []effectiveWindows{windows})
 }
 
 // Maintain expires up to limit elapsed pending invitations and purges up to

@@ -124,6 +124,20 @@ func acceptExternalIdentityInvitation(
 		return nil, err
 	}
 
+	if err = lockExternalInvitationPurposeAuthority(ctx, tx, invitation, databaseNow); err != nil {
+		return nil, err
+	}
+	databaseNow, err = databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if !databaseNow.Before(state.ExpiresAt) {
+		return nil, store.NewErrConflict("invitation", "invitation_external_state", nil)
+	}
+	if err = requirePendingInvitation(invitation, databaseNow); err != nil {
+		return nil, err
+	}
+
 	result := &store.ExternalIdentityInvitationAcceptanceResult{Invitation: invitation, Identity: identity, User: user}
 	if err = acceptExternalInvitationPurpose(ctx, tx, input, invitation, result, user.ID, created, databaseNow); err != nil {
 		return nil, err
@@ -263,6 +277,28 @@ func requireExternalInvitationAuthenticationGeneration(
 	return nil
 }
 
+func lockExternalInvitationPurposeAuthority(ctx context.Context, tx *sqlxTxWrapper, invitation *model.Invitation, at time.Time) error {
+	switch invitation.Purpose {
+	case model.InvitationPurposeStudentClass:
+		if err := validateStudentClassInvitationPackage(ctx, tx, invitation, at); err != nil {
+			return err
+		}
+		return requireStudentClassInvitationAuthority(ctx, tx, invitation.InviterUserID, invitation.ClassID, at)
+	case model.InvitationPurposeTeacherAcademicUnit:
+		if err := validateTeacherAcademicUnitInvitationPackage(ctx, tx, invitation, at); err != nil {
+			return err
+		}
+		return requireTeacherAcademicUnitInvitationAuthority(ctx, tx, invitation, at)
+	case model.InvitationPurposeAcademicUnitRole, model.InvitationPurposeInstitutionRole:
+		if err := validateScopedRoleInvitationPackage(ctx, tx, invitation, at); err != nil {
+			return err
+		}
+		return requireScopedRoleInvitationAuthority(ctx, tx, invitation, at)
+	default:
+		return store.NewErrConflict("invitation", "invitation_purpose", nil)
+	}
+}
+
 func acceptExternalInvitationPurpose(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -301,12 +337,6 @@ func acceptExternalStudentClassInvitation(
 		(created && input.Notice == nil) {
 		return store.NewErrInvalidInput("invitation", "external_student_package", nil)
 	}
-	if err := validateStudentClassInvitationPackage(ctx, tx, invitation, databaseNow); err != nil {
-		return err
-	}
-	if err := requireStudentClassInvitationAuthority(ctx, tx, invitation.InviterUserID, invitation.ClassID, databaseNow); err != nil {
-		return err
-	}
 	effectiveStart := invitation.EffectiveStartsAt(databaseNow)
 	var err error
 	result.Affiliation, err = ensureInvitationStudentAffiliation(ctx, tx, input.Affiliation, userID, effectiveStart)
@@ -338,13 +368,8 @@ func acceptExternalTeacherAcademicUnitInvitation(
 	}
 
 	effectiveStart := invitation.EffectiveStartsAt(databaseNow)
-	err := validateTeacherAcademicUnitInvitationPackage(ctx, tx, invitation, databaseNow)
-	if err == nil {
-		err = requireTeacherAcademicUnitInvitationAuthority(ctx, tx, invitation, databaseNow)
-	}
-	if err == nil {
-		result.Affiliation, err = ensureInvitationTeacherAffiliation(ctx, tx, input.Affiliation, userID, effectiveStart)
-	}
+	var err error
+	result.Affiliation, err = ensureInvitationTeacherAffiliation(ctx, tx, input.Affiliation, userID, effectiveStart)
 	if err == nil {
 		result.AcademicUnitMember, err = ensureInvitationAcademicUnitMember(ctx, tx, invitation, input.AcademicUnitMember, userID, effectiveStart)
 	}
@@ -391,17 +416,12 @@ func acceptExternalScopedRoleInvitation(
 		return store.NewErrConflict("invitation", "invitation_existing_user_required", nil)
 	}
 	effectiveStart := invitation.EffectiveStartsAt(databaseNow)
-	err := validateScopedRoleInvitationPackage(ctx, tx, invitation, databaseNow)
-	if err == nil {
-		err = requireScopedRoleInvitationAuthority(ctx, tx, invitation, databaseNow)
+	binding, err := ensureScopedRoleInvitationBinding(ctx, tx, invitation, input.RoleBinding, userID, effectiveStart, databaseNow)
+	if err != nil {
+		return err
 	}
-	if err == nil {
-		result.RoleBinding, err = ensureScopedRoleInvitationBinding(ctx, tx, invitation, input.RoleBinding, userID, effectiveStart, databaseNow)
-	}
-	if err == nil {
-		err = invitation.AcceptScopedRole(userID, result.RoleBinding.ID, invitationTransitionAt(databaseNow, invitation))
-	}
-	return err
+	result.RoleBinding = binding
+	return invitation.AcceptScopedRole(userID, binding.ID, invitationTransitionAt(databaseNow, invitation))
 }
 
 func insertExternalInvitationAcceptanceNotice(

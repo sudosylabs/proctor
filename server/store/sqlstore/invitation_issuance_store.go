@@ -461,6 +461,7 @@ func requireScopedRoleInvitationAuthority(ctx context.Context, tx *sqlxTxWrapper
 		scopeType = model.RoleScopeInstitution
 	}
 
+	var grants []effectiveWindows
 	for index, action := range actions {
 		definition, ok := model.DefinitionForAction(model.Action(action))
 		if !ok || definition.RelationshipOnly || !definition.SupportsRoleScope(scopeType) {
@@ -469,10 +470,11 @@ func requireScopedRoleInvitationAuthority(ctx context.Context, tx *sqlxTxWrapper
 
 		strictParent := index >= 2 && teacherInvitationProtectedDelegationAction(model.Action(action))
 		var err error
+		var windows effectiveWindows
 		if invitation.Purpose == model.InvitationPurposeInstitutionRole {
-			err = lockInviterActionGrantAtInstitution(ctx, tx, invitation.InviterUserID, model.Action(action), invitation.ScopeID, at)
+			windows, err = lockInviterActionGrantAtInstitution(ctx, tx, invitation.InviterUserID, model.Action(action), invitation.ScopeID, at)
 		} else {
-			err = lockInviterActionGrantAtAcademicUnit(
+			windows, err = lockInviterActionGrantAtAcademicUnit(
 				ctx,
 				tx,
 				invitation.InviterUserID,
@@ -491,9 +493,9 @@ func requireScopedRoleInvitationAuthority(ctx context.Context, tx *sqlxTxWrapper
 		if err != nil {
 			return fmt.Errorf("lock scoped Role Invitation authority for %s: %w", action, err)
 		}
+		grants = append(grants, windows)
 	}
-
-	return nil
+	return requireInvitationGrants(ctx, tx, at, grants)
 }
 
 func requireTeacherAcademicUnitInvitationAuthority(
@@ -521,13 +523,14 @@ func requireTeacherAcademicUnitInvitationAuthority(
 	}
 
 	actions := append([]string{string(model.ActionInvitationCreate), string(model.ActionAcademicUnitMembersManage)}, invitation.RoleActions...)
+	var grants []effectiveWindows
 	for _, action := range actions {
 		requirement, err := teacherInvitationDelegationRequirement(model.Action(action))
 		if err != nil {
 			return err
 		}
 
-		err = lockInviterActionGrantAtAcademicUnit(
+		windows, err := lockInviterActionGrantAtAcademicUnit(
 			ctx,
 			tx,
 			invitation.InviterUserID,
@@ -544,9 +547,9 @@ func requireTeacherAcademicUnitInvitationAuthority(
 		if err != nil {
 			return fmt.Errorf("lock teacher Invitation authority for %s: %w", action, err)
 		}
+		grants = append(grants, windows)
 	}
-
-	return nil
+	return requireInvitationGrants(ctx, tx, at, grants)
 }
 
 // lockInvitationInviterBeforeHierarchy follows the global administrator-
@@ -662,11 +665,15 @@ func validateStudentClassInvitationPackage(ctx context.Context, tx *sqlxTxWrappe
 		return translateError("class", invitation.ClassID.String(), err)
 	}
 
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return err
+	}
 	if row.AcademicPeriodID != invitation.AcademicPeriodID.String() ||
 		invitation.IntendedStartsAt.Before(row.PeriodStartsAt) ||
 		!invitation.IntendedStartsAt.Before(row.PeriodEndsAt) ||
 		(invitation.IntendedEndsAt.Valid && invitation.IntendedEndsAt.Time.After(row.PeriodEndsAt)) ||
-		!model.TimeUTC(at).Before(row.PeriodEndsAt) {
+		!latestTime(now, at).Before(row.PeriodEndsAt) {
 		return store.NewErrConflict("invitation", "invitation_class_period", nil)
 	}
 
@@ -709,16 +716,31 @@ func requireStudentClassInvitationAuthority(
 		return fmt.Errorf("lock Invitation inviter: %w", err)
 	}
 
+	var grants []effectiveWindows
 	for _, action := range []model.Action{model.ActionInvitationCreate, model.ActionClassMembersManage} {
-		err := lockInviterActionGrantAtClass(ctx, tx, inviterID, action, classID, at)
+		windows, err := lockInviterActionGrantAtClass(ctx, tx, inviterID, action, classID, at)
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.NewErrConflict("invitation", "invitation_authority", nil)
 		}
 		if err != nil {
 			return fmt.Errorf("lock Invitation authority for %s: %w", action, err)
 		}
+		grants = append(grants, windows)
 	}
+	return requireInvitationGrants(ctx, tx, at, grants)
+}
 
+func requireInvitationGrants(ctx context.Context, tx *sqlxTxWrapper, earliest time.Time, grants []effectiveWindows) error {
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return err
+	}
+	at = latestTime(at, earliest)
+	for _, windows := range grants {
+		if !windows.currentAt(at) {
+			return store.NewErrConflict("invitation", "invitation_authority", nil)
+		}
+	}
 	return nil
 }
 
@@ -906,14 +928,13 @@ func resolveOnboardingInvitationNoOp(ctx context.Context, tx *sqlxTxWrapper, can
 		}
 	}
 
-	effectiveAt := candidate.EffectiveStartsAt(databaseNow)
-	var satisfied bool
+	var windows effectiveWindows
 	switch candidate.Purpose {
 	case model.InvitationPurposeStudentClass:
-		err = tx.Get(
+		err = tx.Select(
 			ctx,
-			&satisfied,
-			`SELECT true
+			&windows,
+			`SELECT cm.start_at, cm.end_at
 			FROM users u
 			JOIN class_members cm ON cm.user_id = u.id
 			WHERE u.email = ?
@@ -922,21 +943,17 @@ func resolveOnboardingInvitationNoOp(ctx context.Context, tx *sqlxTxWrapper, can
 				AND cm.archived_at IS NULL
 				AND cm.class_id = ?
 				AND cm.academic_period_id = ?
-				AND cm.start_at <= ?
-				AND (cm.end_at IS NULL OR cm.end_at > ?)
-			LIMIT 1
 			FOR SHARE OF u, cm`,
 			candidate.TargetEmail,
 			candidate.ClassID.String(),
 			candidate.AcademicPeriodID.String(),
-			effectiveAt,
-			effectiveAt,
 		)
 	case model.InvitationPurposeTeacherAcademicUnit:
-		err = tx.Get(
+		err = tx.Select(
 			ctx,
-			&satisfied,
-			`SELECT true
+			&windows,
+			`SELECT GREATEST(a.start_at, m.start_at, rb.start_at) AS start_at,
+				LEAST(a.end_at, m.end_at, rb.end_at) AS end_at
 			FROM users u
 			JOIN affiliations a ON a.user_id = u.id
 				AND a.kind = 'teacher'
@@ -950,32 +967,19 @@ func resolveOnboardingInvitationNoOp(ctx context.Context, tx *sqlxTxWrapper, can
 				AND u.archived_at IS NULL
 				AND u.disabled_at IS NULL
 				AND a.archived_at IS NULL
-				AND a.start_at <= ?
-				AND (a.end_at IS NULL OR a.end_at > ?)
 				AND m.archived_at IS NULL
-				AND m.start_at <= ?
-				AND (m.end_at IS NULL OR m.end_at > ?)
 				AND rb.archived_at IS NULL
-				AND rb.start_at <= ?
-				AND (rb.end_at IS NULL OR rb.end_at > ?)
-			LIMIT 1
 			FOR SHARE OF u, a, m, rb`,
 			candidate.AcademicUnitID.String(),
 			candidate.RoleID.String(),
 			candidate.AcademicUnitID.String(),
 			candidate.TargetEmail,
-			effectiveAt,
-			effectiveAt,
-			effectiveAt,
-			effectiveAt,
-			effectiveAt,
-			effectiveAt,
 		)
 	case model.InvitationPurposeAcademicUnitRole, model.InvitationPurposeInstitutionRole:
-		err = tx.Get(
+		err = tx.Select(
 			ctx,
-			&satisfied,
-			`SELECT true
+			&windows,
+			`SELECT rb.start_at, rb.end_at
 			FROM users u
 			JOIN role_bindings rb ON rb.user_id = u.id
 			WHERE u.email = ?
@@ -985,27 +989,26 @@ func resolveOnboardingInvitationNoOp(ctx context.Context, tx *sqlxTxWrapper, can
 				AND rb.scope_type = ?
 				AND rb.scope_id = ?
 				AND rb.archived_at IS NULL
-				AND rb.start_at <= ?
-				AND (rb.end_at IS NULL OR rb.end_at > ?)
-			LIMIT 1
 			FOR SHARE OF u, rb`,
 			candidate.TargetEmail,
 			candidate.RoleID.String(),
 			candidate.ScopeType,
 			candidate.ScopeID,
-			effectiveAt,
-			effectiveAt,
 		)
 	}
 
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, false, nil
-	}
 	if err != nil {
 		return nil, false, err
 	}
 
-	return nil, satisfied, nil
+	if len(windows) == 0 {
+		return nil, false, nil
+	}
+	databaseNow, err = databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, false, err
+	}
+	return nil, windows.currentAt(candidate.EffectiveStartsAt(databaseNow)), nil
 }
 
 func terminalizeElapsedScopedRoleInvitationConflict(

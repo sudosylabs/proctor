@@ -9,6 +9,8 @@ package sqlstore
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
@@ -39,16 +41,16 @@ func (k exportArtifactKind) purgePredicate() string {
 	return `(
 		e.state <> 'ready'
 		OR e.archive_attempt_id <> a.attempt_id
-		OR e.expires_at <= ` + sqlClockNow + `
+		OR e.expires_at <= ?
 	)
 	AND NOT (
 		e.state = 'queued'
-		AND e.` + k.buildDeadline + ` > ` + sqlClockNow + `
+		AND e.` + k.buildDeadline + ` > ?
 		AND EXISTS(
 			SELECT 1 FROM job_attempts ja
 			WHERE ja.id = a.attempt_id
 				AND ja.status = 'running'
-				AND ja.lease_expires_at > ` + sqlClockNow + `
+				AND ja.lease_expires_at > ?
 		)
 	)`
 }
@@ -166,10 +168,23 @@ func markExportWriterPublished(ctx context.Context, tx *sqlxTxWrapper, kind expo
 // returned; it never publishes. It is independent of the attempt's possibly
 // expired claim.
 func finishExportWriter(ctx context.Context, s *SQLStore, kind exportArtifactKind, ref exportArtifactRef) error {
-	_, err := s.GetMaster().Exec(ctx, `UPDATE `+kind.artifactsTable+`
-		SET writer_finished = true, reconcile_after = LEAST(reconcile_after, `+sqlClockNow+`)
-		WHERE export_id = ?
-			AND attempt_id = ?`, s.GetMaster().clock().offsetMicroseconds(), ref.ExportID, ref.AttemptID)
+	_, err := runSQLTransaction(ctx, s.GetMaster().Begin, "finish "+kind.entity+" writer", func(
+		ctx context.Context, tx *sqlxTxWrapper,
+	) (struct{}, error) {
+		var locked bool
+		if err := tx.Get(ctx, &locked, `SELECT true FROM `+kind.artifactsTable+`
+			WHERE export_id = ? AND attempt_id = ? FOR UPDATE`, ref.ExportID, ref.AttemptID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return struct{}{}, nil
+			}
+			return struct{}{}, err
+		}
+		// The exact artifact is locked before its reconciliation time is recorded.
+		_, err := tx.Exec(ctx, `UPDATE `+kind.artifactsTable+`
+			SET writer_finished = true, reconcile_after = LEAST(reconcile_after, `+sqlClockNow+`)
+			WHERE export_id = ? AND attempt_id = ?`, tx.clock().offsetMicroseconds(), ref.ExportID, ref.AttemptID)
+		return struct{}{}, err
+	})
 	return err
 }
 
@@ -187,20 +202,23 @@ func beginExportPurgeBatch(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) ([]exportArtifactRef, error) {
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
 		var rows []exportArtifactRef
-		clockOffset := tx.clock().offsetMicroseconds()
 		if err := tx.Select(ctx, &rows, `WITH candidates AS MATERIALIZED (
 				SELECT a.export_id, a.attempt_id, a.reconcile_after
 				FROM `+kind.artifactsTable+` a
 				JOIN `+kind.exportsTable+` e ON e.id = a.export_id
-				WHERE a.reconcile_after <= `+sqlClockNow+`
+				WHERE a.reconcile_after <= ?
 					AND `+kind.purgePredicate()+`
 			ORDER BY a.reconcile_after, a.export_id, a.attempt_id
 			LIMIT ?
 			FOR UPDATE OF a SKIP LOCKED),
 				deferred AS (
 					UPDATE `+kind.artifactsTable+` a
-					SET reconcile_after = `+sqlClockNow+`+interval '1 hour'
+					SET reconcile_after = ?
 					FROM candidates c
 					WHERE a.export_id = c.export_id
 						AND a.attempt_id = c.attempt_id
@@ -210,7 +228,7 @@ func beginExportPurgeBatch(
 			FROM deferred d
 			JOIN candidates c USING(export_id, attempt_id)
 			ORDER BY c.reconcile_after, d.export_id, d.attempt_id`,
-			clockOffset, clockOffset, clockOffset, clockOffset, limit, clockOffset); err != nil {
+			at, at, at, at, limit, at.Add(time.Hour)); err != nil {
 			return nil, err
 		}
 		for _, row := range rows {
@@ -230,27 +248,37 @@ func completeExportPurge(ctx context.Context, s *SQLStore, kind exportArtifactKi
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (bool, error) {
-		clockOffset := tx.clock().offsetMicroseconds()
+		var locked bool
+		if err := tx.Get(ctx, &locked, `SELECT true FROM `+kind.artifactsTable+`
+			WHERE export_id = ? AND attempt_id = ? FOR UPDATE`, ref.ExportID, ref.AttemptID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return false, nil
+			}
+			return false, err
+		}
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return false, err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM `+kind.artifactsTable+` a USING `+kind.exportsTable+` e
 			WHERE e.id = a.export_id
 				AND a.export_id = ?
 				AND a.attempt_id = ?
 				AND a.writer_finished
-				AND `+kind.purgePredicate(), ref.ExportID, ref.AttemptID, clockOffset, clockOffset, clockOffset); err != nil {
+				AND `+kind.purgePredicate(), ref.ExportID, ref.AttemptID, at, at, at); err != nil {
 			return false, err
 		}
 
-		clockOffset = tx.clock().offsetMicroseconds()
-		_, err := tx.Exec(ctx, `UPDATE `+kind.artifactsTable+` a
-			SET observed_absent_at = `+sqlClockNow+`,
-				reconcile_after = `+sqlClockNow+`+interval '1 hour'
+		_, err = tx.Exec(ctx, `UPDATE `+kind.artifactsTable+` a
+			SET observed_absent_at = ?,
+				reconcile_after = ?
 			FROM `+kind.exportsTable+` e
 			WHERE e.id = a.export_id
 				AND a.export_id = ?
 				AND a.attempt_id = ?
 				AND NOT a.writer_finished
 				AND `+kind.purgePredicate(),
-			clockOffset, clockOffset, ref.ExportID, ref.AttemptID, clockOffset, clockOffset, clockOffset)
+			at, at.Add(time.Hour), ref.ExportID, ref.AttemptID, at, at, at)
 		return true, err
 	})
 	return err

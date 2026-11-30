@@ -535,27 +535,31 @@ func (s *SQLAuditExportStore) Reconcile(ctx context.Context, limit int) (int, er
 		return 0, store.NewErrInvalidInput("audit_export", "limit", nil)
 	}
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "expire audit exports", func(ctx context.Context, tx *sqlxTxWrapper) (int, error) {
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return 0, err
+		}
 		var ids []string
 		if err := tx.Select(ctx, &ids, `SELECT e.id FROM audit_exports e
-			WHERE (e.state IN ('queued', 'ready', 'failed') AND e.expires_at <= `+sqlClockNow+`)
+			WHERE (e.state IN ('queued', 'ready', 'failed') AND e.expires_at <= ?)
 				OR (
 					e.state = 'queued'
 					AND NOT `+auditExportBuildActive+`
 				)
 			ORDER BY e.expires_at, e.id
 			LIMIT ?
-			FOR UPDATE OF e SKIP LOCKED`, tx.clock().offsetMicroseconds(), limit); err != nil {
+			FOR UPDATE OF e SKIP LOCKED`, at, limit); err != nil {
 			return 0, err
 		}
 		for _, id := range ids {
 			if _, err := tx.Exec(ctx, `UPDATE audit_exports
 				SET state = CASE
-					WHEN expires_at <= `+sqlClockNow+` THEN 'expired'
+					WHEN expires_at <= ? THEN 'expired'
 					ELSE 'failed'
 				END,
 					query = NULL, archive_attempt_id = NULL, archive_size_bytes = NULL,
 					archive_sha256 = NULL, ready_at = NULL
-				WHERE id = ?`, tx.clock().offsetMicroseconds(), id); err != nil {
+				WHERE id = ?`, at, id); err != nil {
 				return 0, err
 			}
 		}

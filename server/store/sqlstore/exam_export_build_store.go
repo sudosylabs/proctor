@@ -229,14 +229,17 @@ func (s *SQLExamExportStore) Reconcile(ctx context.Context, limit int) (int, err
 		return 0, store.NewErrInvalidInput("exam_export", "limit", nil)
 	}
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "expire Exam exports", func(ctx context.Context, tx *sqlxTxWrapper) (int, error) {
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return 0, err
+		}
 		var rows []examExportRow
-		clockOffset := tx.clock().offsetMicroseconds()
 		if err := tx.Select(ctx, &rows, `SELECT `+examExportColumns+` FROM exam_exports e
-			WHERE (e.state IN ('queued', 'ready', 'failed') AND e.expires_at <= `+sqlClockNow+`)
+			WHERE (e.state IN ('queued', 'ready', 'failed') AND e.expires_at <= ?)
 				OR (
 					e.state = 'queued'
 					AND (
-						e.source_expires_at <= `+sqlClockNow+`
+						e.source_expires_at <= ?
 						OR NOT EXISTS(
 							SELECT 1
 							FROM jobs j
@@ -247,19 +250,19 @@ func (s *SQLExamExportStore) Reconcile(ctx context.Context, limit int) (int, err
 				)
 			ORDER BY LEAST(expires_at, source_expires_at), id
 			LIMIT ?
-			FOR UPDATE OF e SKIP LOCKED`, clockOffset, clockOffset, limit); err != nil {
+			FOR UPDATE OF e SKIP LOCKED`, at, at, limit); err != nil {
 			return 0, err
 		}
 
 		for _, r := range rows {
 			if _, err := tx.Exec(ctx, `UPDATE exam_exports
 				SET state = CASE
-					WHEN expires_at <= `+sqlClockNow+` THEN 'expired'
+					WHEN expires_at <= ? THEN 'expired'
 					ELSE 'failed'
 				END,
 					snapshot = NULL, archive_attempt_id = NULL, archive_size_bytes = NULL,
 					archive_sha256 = NULL, ready_at = NULL
-				WHERE id = ?`, tx.clock().offsetMicroseconds(), r.ID); err != nil {
+				WHERE id = ?`, at, r.ID); err != nil {
 				return 0, err
 			}
 

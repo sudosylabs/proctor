@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/exam/sitting"
@@ -38,6 +39,7 @@ type ExamSittingLifecycleRecoveryCheckpoint struct {
 	AfterSittingID model.ExamSittingID `json:"after_sitting_id,omitempty"`
 	Processed      int64               `json:"processed"`
 	Changed        int64               `json:"changed"`
+	Failed         int64               `json:"failed,omitempty"`
 }
 
 // ExamSittingLifecycleRecoveryResult is the result of the lifecycle recovery
@@ -93,7 +95,9 @@ func validateExamSittingLifecycleRecoveryCheckpoint(value ExamSittingLifecycleRe
 		(hasTime && (value.AfterDueAt.Location() != time.UTC || !value.AfterSittingID.IsValid())) ||
 		value.Processed < 0 ||
 		value.Changed < 0 ||
-		value.Changed > value.Processed {
+		value.Failed < 0 ||
+		value.Failed > value.Processed ||
+		value.Changed > value.Processed-value.Failed {
 		return errors.New("Exam Sitting lifecycle recovery checkpoint is invalid")
 	}
 
@@ -162,7 +166,7 @@ func (h examSittingLifecycleRecoveryHandler) Run(ctx context.Context, execution 
 				return job.RetryableFailure("dependency.unavailable", reserveErr)
 			}
 			if !reserved {
-				return examSittingLifecycleRecoverySucceeded(checkpoint)
+				return examSittingLifecycleRecoveryOutcome(checkpoint)
 			}
 
 			advanced, reconcileErr := h.sittings.AdvanceDue(
@@ -170,19 +174,21 @@ func (h examSittingLifecycleRecoveryHandler) Run(ctx context.Context, execution 
 				invocation.Job(execution.Job.ID, execution.Attempt.ID),
 				due.Value.Sitting.ID,
 			)
-			if reconcileErr != nil {
-				return examSittingLifecycleFailure(reconcileErr)
-			}
-
-			result := &advanced
-			if err = validateExamSittingLifecycleJobResult(due.Value.Sitting.ID, result); err != nil {
-				return job.PermanentFailure("job.invariant_failed", err)
+			if err = ctx.Err(); err != nil {
+				return job.RetryableFailure("dependency.unavailable", err)
 			}
 
 			checkpoint.AfterDueAt, checkpoint.AfterSittingID = due.DueAt, due.Value.Sitting.ID
 			checkpoint.Processed++
-			if result.Changed {
-				checkpoint.Changed++
+			if reconcileErr != nil {
+				checkpoint.Failed++
+			} else {
+				if err = validateExamSittingLifecycleJobResult(due.Value.Sitting.ID, &advanced); err != nil {
+					return job.PermanentFailure("job.invariant_failed", err)
+				}
+				if advanced.Changed {
+					checkpoint.Changed++
+				}
 			}
 
 			document, encodeErr := EncodeExamSittingLifecycleRecoveryCheckpoint(checkpoint)
@@ -208,7 +214,7 @@ func (h examSittingLifecycleRecoveryHandler) Run(ctx context.Context, execution 
 		}
 	}
 
-	return examSittingLifecycleRecoverySucceeded(checkpoint)
+	return examSittingLifecycleRecoveryOutcome(checkpoint)
 }
 
 func validateExamSittingLifecycleDue(after ExamSittingLifecycleRecoveryCheckpoint, due store.ExamSittingLifecycleDue) error {
@@ -229,7 +235,13 @@ func validateExamSittingLifecycleDue(after ExamSittingLifecycleRecoveryCheckpoin
 	return nil
 }
 
-func examSittingLifecycleRecoverySucceeded(checkpoint ExamSittingLifecycleRecoveryCheckpoint) job.Outcome {
+func examSittingLifecycleRecoveryOutcome(checkpoint ExamSittingLifecycleRecoveryCheckpoint) job.Outcome {
+	if checkpoint.Failed > 0 {
+		// The next scheduled sweep starts over. Retrying this occurrence
+		// would reuse the cursor after the failed Sittings.
+		return job.PermanentFailure("dependency.unavailable",
+			fmt.Errorf("could not reconcile %d Exam Sittings", checkpoint.Failed))
+	}
 	document, err := json.Marshal(ExamSittingLifecycleRecoveryResult{Processed: checkpoint.Processed, Changed: checkpoint.Changed})
 	return job.Outcome{Kind: job.OutcomeSucceeded, Result: document, Err: err}
 }

@@ -18,6 +18,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/storetest"
 )
 
 func TestFilePurgeCandidatesRespectPurposeReferencesAndLegalHolds(t *testing.T) {
@@ -25,7 +26,7 @@ func TestFilePurgeCandidatesRespectPurposeReferencesAndLegalHolds(t *testing.T) 
 	ss := openTestStore(t)
 	resetTestStore(t, ss)
 	ctx := context.Background()
-	now := model.NowUTC()
+	now := storetest.DatabaseNow(t, ss)
 	old := now.Add(-60 * 24 * time.Hour)
 
 	eligible := insertArchivedPurgeFixture(t, ss, model.FilePurposeProfilePictureCustom, old)
@@ -53,7 +54,7 @@ func TestFilePurgeCandidatesRespectPurposeReferencesAndLegalHolds(t *testing.T) 
 	require.NoError(t, err)
 	require.True(t, model.IsValidOpaqueID(claim.ID))
 	require.Equal(t, candidate.RevisionID, claim.Candidate.RevisionID)
-	_, holdErr := ss.GetMaster().Exec(ctx, `INSERT INTO file_legal_holds (file_entry_id, created_at, reason_code) VALUES (?, CURRENT_TIMESTAMP, 'too_late')`, eligible.entryID.String())
+	_, holdErr := ss.GetMaster().Exec(ctx, `INSERT INTO file_legal_holds (file_entry_id, created_at, reason_code) VALUES (?, ?, 'too_late')`, eligible.entryID.String(), storetest.DatabaseNow(t, ss))
 	require.Error(t, holdErr, "legal hold was added after the durable purge tombstone")
 	relisted, err := ss.File().ListPurgeCandidates(ctx, &store.FilePurgeCandidateRequest{Limit: 100})
 	require.NoError(t, err)
@@ -75,7 +76,7 @@ func TestFilePurgeClaimRevalidatesLegalHoldBeforeBytesCanBeRemoved(t *testing.T)
 	ss := openTestStore(t)
 	resetTestStore(t, ss)
 	ctx := context.Background()
-	old := model.NowUTC().Add(-60 * 24 * time.Hour)
+	old := storetest.DatabaseNow(t, ss).Add(-60 * 24 * time.Hour)
 	fixture := insertArchivedPurgeFixture(t, ss, model.FilePurposeProfilePictureCustom, old)
 	page, err := ss.File().ListPurgeCandidates(ctx, &store.FilePurgeCandidateRequest{Limit: 100})
 	require.NoError(t, err)
@@ -86,7 +87,7 @@ func TestFilePurgeClaimRevalidatesLegalHoldBeforeBytesCanBeRemoved(t *testing.T)
 		}
 	}
 	require.NotNil(t, candidate, "eligible fixture was not listed")
-	_, err = ss.GetMaster().Exec(ctx, `INSERT INTO file_legal_holds (file_entry_id, created_at, reason_code) VALUES (?, CURRENT_TIMESTAMP, 'review')`, fixture.entryID.String())
+	_, err = ss.GetMaster().Exec(ctx, `INSERT INTO file_legal_holds (file_entry_id, created_at, reason_code) VALUES (?, ?, 'review')`, fixture.entryID.String(), storetest.DatabaseNow(t, ss))
 	require.NoError(t, err)
 	_, err = ss.File().ClaimPurgeCandidate(ctx, candidate)
 	require.True(t, store.IsConflict(err), "ClaimPurgeCandidate(held after listing) error")

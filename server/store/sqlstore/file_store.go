@@ -359,13 +359,13 @@ func (s SQLFileStore) RenewUploadLease(ctx context.Context, input *store.UploadL
 			&row,
 			`SELECT l.id, l.file_revision_id, l.created_by_user_id, l.created_at, l.updated_at,
 				l.expires_at, l.consumed_at, l.revision, l.bytes_received,
-				CURRENT_TIMESTAMP AS database_now
+				`+sqlTransactionNow+` AS database_now
 			FROM upload_leases l
 			JOIN file_revisions v ON v.id = l.file_revision_id AND v.purge_claim_id IS NULL
 			WHERE l.id = ?
 				AND l.created_by_user_id = ?
 			FOR UPDATE OF l, v`,
-			id.String(),
+			tx.clock().offsetMicroseconds(), id.String(),
 			actorID.String(),
 		); err != nil {
 			return nil, translateError("upload_lease", id.String(), err)
@@ -532,6 +532,7 @@ func (s SQLFileStore) ListPurgeCandidates(
 		return nil, store.NewErrInvalidInput("file", "purge_candidates", nil)
 	}
 
+	clockOffset := s.GetMaster().clock().offsetMicroseconds()
 	order := keysetOrder{first: "cursor"}
 	query, args := order.appendPage(`
 		SELECT cursor, kind, lease_id, entry_id, revision_id, rendition_ids
@@ -547,7 +548,7 @@ func (s SQLFileStore) ListPurgeCandidates(
 				v.purge_claim_id IS NOT NULL
 				OR (
 					l.consumed_at IS NULL
-					AND l.expires_at <= CURRENT_TIMESTAMP - INTERVAL '24 hours'
+					AND l.expires_at <= `+sqlTransactionNow+` - INTERVAL '24 hours'
 				)
 			)
 				AND NOT EXISTS (
@@ -560,7 +561,7 @@ func (s SQLFileStore) ListPurgeCandidates(
 					SELECT 1
 					FROM exam_correction_resource_stages s
 					WHERE s.file_revision_id = v.id
-						AND s.cleanup_protected_until > CURRENT_TIMESTAMP
+						AND s.cleanup_protected_until > `+sqlTransactionNow+`
 				)
 			GROUP BY l.id, e.id, v.id
 			UNION ALL
@@ -574,7 +575,7 @@ func (s SQLFileStore) ListPurgeCandidates(
 				AND (
 					v.purge_claim_id IS NOT NULL
 					OR (
-						e.archived_at <= CURRENT_TIMESTAMP - INTERVAL '30 days'
+						e.archived_at <= `+sqlTransactionNow+` - INTERVAL '30 days'
 						AND NOT EXISTS (
 							SELECT 1
 							FROM users u
@@ -587,7 +588,7 @@ func (s SQLFileStore) ListPurgeCandidates(
 			GROUP BY e.id, v.id
 		) candidates
 		WHERE `+order.predicate(),
-		[]any{store.ExamCorrectionResourceStageOperation, input.After}, nil, input.Limit)
+		[]any{clockOffset, store.ExamCorrectionResourceStageOperation, clockOffset, clockOffset, input.After}, nil, input.Limit)
 	rows, err := list[filePurgeCandidateRow](ctx, s.GetMaster(), "file", "", query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list file purge candidates: %w", err)
@@ -621,6 +622,7 @@ func (s SQLFileStore) ClaimPurgeCandidate(ctx context.Context, candidate *store.
 		}
 		var err error
 		if candidate.Kind == store.FilePurgeCandidateExpiredLease {
+			clockOffset := tx.clock().offsetMicroseconds()
 			err = tx.Get(
 				ctx,
 				&row,
@@ -630,7 +632,7 @@ func (s SQLFileStore) ClaimPurgeCandidate(ctx context.Context, candidate *store.
 							v.purge_claim_id IS NOT NULL
 							OR (
 								l.consumed_at IS NULL
-								AND l.expires_at <= CURRENT_TIMESTAMP - INTERVAL '24 hours'
+								AND l.expires_at <= `+sqlTransactionNow+` - INTERVAL '24 hours'
 							)
 						)
 						AND NOT EXISTS (
@@ -644,7 +646,7 @@ func (s SQLFileStore) ClaimPurgeCandidate(ctx context.Context, candidate *store.
 							SELECT 1
 							FROM exam_correction_resource_stages s
 							WHERE s.file_revision_id = v.id
-								AND s.cleanup_protected_until > CURRENT_TIMESTAMP
+								AND s.cleanup_protected_until > `+sqlTransactionNow+`
 						)
 					) AS eligible,
 					ARRAY(
@@ -661,8 +663,8 @@ func (s SQLFileStore) ClaimPurgeCandidate(ctx context.Context, candidate *store.
 					AND l.id = ?
 					AND v.availability = 'pending'
 				FOR UPDATE OF v, e, l`,
-				store.ExamCorrectionResourceStageOperation,
-				candidate.RevisionID.String(),
+				clockOffset, store.ExamCorrectionResourceStageOperation,
+				clockOffset, candidate.RevisionID.String(),
 				candidate.EntryID.String(),
 				candidate.LeaseID.String(),
 			)
@@ -672,7 +674,7 @@ func (s SQLFileStore) ClaimPurgeCandidate(ctx context.Context, candidate *store.
 						v.purge_claim_id IS NOT NULL
 						OR (
 							e.purpose = 'profile_picture_custom'
-							AND e.archived_at <= CURRENT_TIMESTAMP - INTERVAL '30 days'
+							AND e.archived_at <= `+sqlTransactionNow+` - INTERVAL '30 days'
 							AND NOT EXISTS (
 								SELECT 1
 								FROM users u
@@ -696,7 +698,7 @@ func (s SQLFileStore) ClaimPurgeCandidate(ctx context.Context, candidate *store.
 				JOIN file_entries e ON e.id = v.file_entry_id
 				WHERE v.id = ?
 					AND v.file_entry_id = ?
-				FOR UPDATE OF v, e`, candidate.RevisionID.String(), candidate.EntryID.String())
+				FOR UPDATE OF v, e`, tx.clock().offsetMicroseconds(), candidate.RevisionID.String(), candidate.EntryID.String())
 		}
 
 		if err != nil {
@@ -726,11 +728,11 @@ func (s SQLFileStore) ClaimPurgeCandidate(ctx context.Context, candidate *store.
 			result, execErr := tx.Exec(
 				ctx,
 				`UPDATE file_revisions
-				SET purge_claim_id = ?, purge_claimed_at = CURRENT_TIMESTAMP
+				SET purge_claim_id = ?, purge_claimed_at = `+sqlTransactionNow+`
 				WHERE id = ?
 					AND purge_claim_id IS NULL`,
 				claimID,
-				candidate.RevisionID.String(),
+				tx.clock().offsetMicroseconds(), candidate.RevisionID.String(),
 			)
 			if execErr != nil {
 				return nil, fmt.Errorf("claim file purge: %w", execErr)
@@ -795,12 +797,12 @@ func (s SQLFileStore) CompletePurge(ctx context.Context, claim *store.FilePurgeC
 		stageErr := tx.Get(
 			ctx,
 			&correctionStage,
-			`SELECT id, cleanup_protected_until > CURRENT_TIMESTAMP AS protected
+			`SELECT id, cleanup_protected_until > `+sqlTransactionNow+` AS protected
 			FROM exam_correction_resource_stages
 			WHERE file_revision_id = ?
 				AND state IN ('pending', 'ready')
 			FOR UPDATE`,
-			candidate.RevisionID.String(),
+			tx.clock().offsetMicroseconds(), candidate.RevisionID.String(),
 		)
 		if stageErr != nil && !errors.Is(stageErr, sql.ErrNoRows) {
 			return struct{}{}, fmt.Errorf("lock abandoned correction resource stage: %w", stageErr)
@@ -1125,7 +1127,7 @@ func publishProfilePictureRevision(
 	if err := tx.Get(
 		ctx,
 		&leaseActive,
-		`SELECT l.expires_at > CURRENT_TIMESTAMP
+		`SELECT l.expires_at > `+sqlTransactionNow+`
 		FROM upload_leases l
 		JOIN file_revisions v ON v.id = l.file_revision_id AND v.purge_claim_id IS NULL
 		WHERE l.id = ?
@@ -1133,7 +1135,7 @@ func publishProfilePictureRevision(
 			AND l.created_by_user_id = ?
 			AND l.consumed_at IS NULL
 		FOR UPDATE OF l, v`,
-		leaseID.String(),
+		tx.clock().offsetMicroseconds(), leaseID.String(),
 		revisionID.String(),
 		actorID.String(),
 	); err != nil {

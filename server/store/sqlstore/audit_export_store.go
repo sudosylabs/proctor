@@ -29,27 +29,8 @@ var auditExportKind = exportArtifactKind{
 	exportsTable:   "audit_exports",
 	artifactsTable: "audit_export_artifacts",
 	buildJobType:   model.JobTypeAuditExportBuild,
-	purgePredicate: auditExportPurgePredicate,
+	buildDeadline:  "expires_at",
 }
-
-// An audit export's artifact may go once it is not the published file or the
-// export has expired, unless it is the writer of a build still running.
-const auditExportPurgePredicate = `(
-		e.state <> 'ready'
-		OR e.archive_attempt_id <> a.attempt_id
-		OR e.expires_at <= clock_timestamp()
-	)
-	AND NOT (
-		e.state = 'queued'
-		AND e.expires_at > clock_timestamp()
-		AND EXISTS(
-			SELECT 1
-			FROM job_attempts ja
-			WHERE ja.id = a.attempt_id
-				AND ja.status = 'running'
-				AND ja.lease_expires_at > clock_timestamp()
-		)
-	)`
 
 const auditExportColumns = `id, requester_user_id, format, redacted, state, created_at, expires_at,
 		event_count, job_id, archive_attempt_id, archive_size_bytes, archive_sha256, ready_at, topology_revision`
@@ -305,8 +286,8 @@ func (s *SQLAuditExportStore) Create(
 			if row.RequesterID != input.Export.RequesterUserID.String() {
 				return nil, store.NewErrNotFound("audit_export", e.ID.String())
 			}
-			var at time.Time
-			if loadErr = tx.Get(ctx, &at, `SELECT clock_timestamp()`); loadErr != nil {
+			at, loadErr := databaseWallTime(ctx, tx)
+			if loadErr != nil {
 				return nil, loadErr
 			}
 			return row.value(at)
@@ -335,8 +316,8 @@ func createAuditExport(ctx context.Context, tx *sqlxTxWrapper, input *store.Audi
 		return nil, err
 	}
 
-	var at time.Time
-	if err = tx.Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return nil, err
 	}
 	at = model.TimeUTC(at)
@@ -407,8 +388,8 @@ func (s *SQLAuditExportStore) Get(ctx context.Context, id model.AuditExportID) (
 		if err != nil {
 			return nil, err
 		}
-		var at time.Time
-		if err := tx.Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
 			return nil, err
 		}
 		e, err := row.value(at)
@@ -556,25 +537,25 @@ func (s *SQLAuditExportStore) Reconcile(ctx context.Context, limit int) (int, er
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "expire audit exports", func(ctx context.Context, tx *sqlxTxWrapper) (int, error) {
 		var ids []string
 		if err := tx.Select(ctx, &ids, `SELECT e.id FROM audit_exports e
-			WHERE (e.state IN ('queued', 'ready', 'failed') AND e.expires_at <= clock_timestamp())
+			WHERE (e.state IN ('queued', 'ready', 'failed') AND e.expires_at <= `+sqlClockNow+`)
 				OR (
 					e.state = 'queued'
 					AND NOT `+auditExportBuildActive+`
 				)
 			ORDER BY e.expires_at, e.id
 			LIMIT ?
-			FOR UPDATE OF e SKIP LOCKED`, limit); err != nil {
+			FOR UPDATE OF e SKIP LOCKED`, tx.clock().offsetMicroseconds(), limit); err != nil {
 			return 0, err
 		}
 		for _, id := range ids {
 			if _, err := tx.Exec(ctx, `UPDATE audit_exports
 				SET state = CASE
-					WHEN expires_at <= clock_timestamp() THEN 'expired'
+					WHEN expires_at <= `+sqlClockNow+` THEN 'expired'
 					ELSE 'failed'
 				END,
 					query = NULL, archive_attempt_id = NULL, archive_size_bytes = NULL,
 					archive_sha256 = NULL, ready_at = NULL
-				WHERE id = ?`, id); err != nil {
+				WHERE id = ?`, tx.clock().offsetMicroseconds(), id); err != nil {
 				return 0, err
 			}
 		}

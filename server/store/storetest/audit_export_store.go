@@ -58,7 +58,7 @@ func TestAuditExportStore(t *testing.T, ss store.Store, probe AuditExportSQLProb
 				ID: model.NewAuditExportID(), RequesterUserID: requester.ID, Format: format, Redacted: true,
 				JobID: model.NewJobID(), EventCount: 3,
 			},
-			Query: query, AuditEventID: audit.ID, AuditAt: model.NowUTC(), TopologyRevision: topologyRevision,
+			Query: query, AuditEventID: audit.ID, AuditAt: DatabaseNow(t, ss), TopologyRevision: topologyRevision,
 		}
 	}
 	claim := func(t *testing.T, export *model.AuditExport) store.AuditExportBuild {

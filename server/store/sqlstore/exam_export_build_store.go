@@ -26,7 +26,7 @@ var examExportKind = exportArtifactKind{
 	exportsTable:   "exam_exports",
 	artifactsTable: "exam_export_artifacts",
 	buildJobType:   model.JobTypeExamExportBuild,
-	purgePredicate: examExportPurgePredicate,
+	buildDeadline:  "source_expires_at",
 }
 
 func lockExamExportBuild(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamExportBuild) (examExportRow, time.Time, error) {
@@ -230,12 +230,13 @@ func (s *SQLExamExportStore) Reconcile(ctx context.Context, limit int) (int, err
 	}
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "expire Exam exports", func(ctx context.Context, tx *sqlxTxWrapper) (int, error) {
 		var rows []examExportRow
+		clockOffset := tx.clock().offsetMicroseconds()
 		if err := tx.Select(ctx, &rows, `SELECT `+examExportColumns+` FROM exam_exports e
-			WHERE (e.state IN ('queued', 'ready', 'failed') AND e.expires_at <= clock_timestamp())
+			WHERE (e.state IN ('queued', 'ready', 'failed') AND e.expires_at <= `+sqlClockNow+`)
 				OR (
 					e.state = 'queued'
 					AND (
-						e.source_expires_at <= clock_timestamp()
+						e.source_expires_at <= `+sqlClockNow+`
 						OR NOT EXISTS(
 							SELECT 1
 							FROM jobs j
@@ -246,19 +247,19 @@ func (s *SQLExamExportStore) Reconcile(ctx context.Context, limit int) (int, err
 				)
 			ORDER BY LEAST(expires_at, source_expires_at), id
 			LIMIT ?
-			FOR UPDATE OF e SKIP LOCKED`, limit); err != nil {
+			FOR UPDATE OF e SKIP LOCKED`, clockOffset, clockOffset, limit); err != nil {
 			return 0, err
 		}
 
 		for _, r := range rows {
 			if _, err := tx.Exec(ctx, `UPDATE exam_exports
 				SET state = CASE
-					WHEN expires_at <= clock_timestamp() THEN 'expired'
+					WHEN expires_at <= `+sqlClockNow+` THEN 'expired'
 					ELSE 'failed'
 				END,
 					snapshot = NULL, archive_attempt_id = NULL, archive_size_bytes = NULL,
 					archive_sha256 = NULL, ready_at = NULL
-				WHERE id = ?`, r.ID); err != nil {
+				WHERE id = ?`, tx.clock().offsetMicroseconds(), r.ID); err != nil {
 				return 0, err
 			}
 
@@ -271,23 +272,6 @@ func (s *SQLExamExportStore) Reconcile(ctx context.Context, limit int) (int, err
 		return len(rows), nil
 	})
 }
-
-const examExportPurgePredicate = `(
-		e.state <> 'ready'
-		OR e.archive_attempt_id <> a.attempt_id
-		OR e.expires_at <= clock_timestamp()
-	)
-	AND NOT (
-		e.state = 'queued'
-		AND e.source_expires_at > clock_timestamp()
-		AND EXISTS(
-			SELECT 1
-			FROM job_attempts ja
-			WHERE ja.id = a.attempt_id
-				AND ja.status = 'running'
-				AND ja.lease_expires_at > clock_timestamp()
-		)
-	)`
 
 func (s *SQLExamExportStore) BeginPurgeBatch(ctx context.Context, limit int) ([]store.ExamExportArtifact, error) {
 	if limit < 1 || limit > 100 {

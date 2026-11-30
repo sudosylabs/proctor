@@ -295,7 +295,7 @@ func requirePrincipalActionAtScope(
 	if err != nil {
 		return err
 	}
-	if !windows.currentAt(latestTime(now, at)) {
+	if !windows.currentAt(now) {
 		return store.NewErrConflict("authorization", "authority", nil)
 	}
 	return nil

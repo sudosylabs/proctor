@@ -1053,7 +1053,7 @@ func consumeStarterWorkspaceObject(
 		ExpiresAt:       model.TimeUTC(row.ExpiresAt),
 		State:           model.StarterWorkspaceObjectStaged,
 	}
-	if err := object.MarkCurrent(input.ContentVersion, input.MediaType, input.SizeBytes, input.SHA256, transitionInstant(now, row.UpdatedAt)); err != nil {
+	if err = object.MarkCurrent(input.ContentVersion, input.MediaType, input.SizeBytes, input.SHA256, transitionInstant(now, row.UpdatedAt)); err != nil {
 		return nil, store.NewErrInvalidInput("exam_starter_workspace_object", "content", nil).Wrap(err)
 	}
 

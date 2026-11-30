@@ -468,7 +468,9 @@ func lockCandidateDeliveryOwner(
 			AND LEAST(se.expires_at, se.idle_expires_at) > `+sqlClockNow+`
 			AND u.archived_at IS NULL
 			AND u.disabled_at IS NULL
-		FOR SHARE OF se, u, dr`, a.DesktopRegistrationID.String(), a.DPoPKeyThumbprint, a.DPoPKeyThumbprint, a.SessionID.String(), a.CandidateUserID.String(), clockOffset)
+		FOR SHARE OF se, u, dr`,
+		a.DesktopRegistrationID.String(), a.DPoPKeyThumbprint, a.DPoPKeyThumbprint,
+		a.SessionID.String(), a.CandidateUserID.String(), clockOffset)
 	if readErr != nil {
 		return readErr
 	}

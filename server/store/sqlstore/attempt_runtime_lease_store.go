@@ -48,7 +48,9 @@ func (row attemptRuntimeLeaseRow) model() (store.AttemptRuntimeLease, error) {
 
 // claimLockedAttemptRuntimeLeases is called with the parent Attempts locked.
 // This serializes inserts as well as claims on existing lease rows.
-func claimLockedAttemptRuntimeLeases(ctx context.Context, tx *sqlxTxWrapper, ids []string, nodeID string, lifetime time.Duration) ([]attemptRuntimeLeaseRow, error) {
+func claimLockedAttemptRuntimeLeases(
+	ctx context.Context, tx *sqlxTxWrapper, ids []string, nodeID string, lifetime time.Duration,
+) ([]attemptRuntimeLeaseRow, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}

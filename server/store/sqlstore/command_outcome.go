@@ -546,6 +546,10 @@ func recordCommandBatchDuplicateAudit(ctx context.Context, tx *sqlxTxWrapper, au
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = originalAuditID
 	}
+	var locked bool
+	if err := tx.Get(ctx, &locked, `SELECT true FROM audit_events WHERE id = ? FOR UPDATE`, auditID.String()); err != nil {
+		return translateError("audit_event", auditID.String(), err)
+	}
 	at, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return err

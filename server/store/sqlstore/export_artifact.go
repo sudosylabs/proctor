@@ -36,7 +36,7 @@ type exportArtifactKind struct {
 }
 
 // purgePredicate allows deletion of an unpublished or expired artifact
-// while protecting the writer of a live build. It binds three clock offsets.
+// while protecting the writer of a live build. Bind the same instant three times.
 func (k exportArtifactKind) purgePredicate() string {
 	return `(
 		e.state <> 'ready'

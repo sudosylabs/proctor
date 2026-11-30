@@ -102,8 +102,8 @@ type effectiveWindow struct {
 
 type effectiveWindows []effectiveWindow
 
-func (windows effectiveWindows) currentAt(at time.Time) bool {
-	for _, window := range windows {
+func (ws effectiveWindows) currentAt(at time.Time) bool {
+	for _, window := range ws {
 		if !at.Before(window.StartsAt) && (!window.EndsAt.Valid || at.Before(window.EndsAt.Time)) {
 			return true
 		}

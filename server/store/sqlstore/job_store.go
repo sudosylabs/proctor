@@ -354,7 +354,7 @@ func (s SQLJobStore) ClaimNext(ctx context.Context, request *store.JobClaimReque
 			return nil, err
 		}
 
-		// Transaction time decides claimability; the recorded transition never
+		// The scan cutoff decides claimability. The recorded transition never
 		// precedes the enqueueing node's clock or a later committed transition.
 		running, err := job.Start(latestTime(job.UpdatedAt, databaseNow))
 		if err != nil {

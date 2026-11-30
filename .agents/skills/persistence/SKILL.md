@@ -59,17 +59,20 @@ something an installation will live with for years.
   precision, stored as `timestamptz`. Normalize with `model.TimeUTC`.
   Truncation never extends a deadline. Optional instants are nullable, never
   zero sentinels.
-- **PostgreSQL time decides** validity, expiry, deadlines and leases. Take
-  the Store clock through `databaseWallTime(ctx, tx)` after acquiring the locks
-  that protect the decision. Bind that instant in SQL and reuse it for the
-  transition. A read before locking may narrow candidates. Recheck those rows
-  under lock before changing them.
+- **Decide after locking.** Use PostgreSQL time for validity, expiry,
+  deadlines and leases. Read it with `databaseWallTime(ctx, tx)` after the
+  locks the decision depends on. Use `sqlClockNow` only in a statement that
+  cannot wait on another lock. Bind the executor's offset in microseconds
+  and comment why the statement cannot wait.
+- **Bind scan cutoffs.** Read an instant just before a scan that filters on
+  time. A `SKIP LOCKED` scan can use that cutoff. Recheck a candidate under
+  its locks before changing it.
+- **Record the decision's instant.** Reuse that instant for timestamps the
+  decision writes. Transaction-start and statement-start time never decide
+  validity.
 - **Move Store time in tests** with `storetest.AdvanceClock`. Take fixtures
   and comparison instants from `storetest.DatabaseNow`. Share one clock among
   all Stores in the test.
-- **Inline SQL clocks** use the matching fragment in `store/sqlstore/time.go`
-  and bind the executor's offset in microseconds. Keep the clock function's
-  evaluation point.
 - **Never move backwards:** a recorded instant never precedes the one it
   supersedes (`updated_at = GREATEST(updated_at, ?)`).
 

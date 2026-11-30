@@ -810,10 +810,10 @@ func (s *SQLRetentionStore) CompletePurge(ctx context.Context, input *store.Rete
 			_, err = tx.Exec(
 				ctx,
 				`WITH decision AS MATERIALIZED (SELECT `+sqlClockNow+` AS at)
-			UPDATE retention_purge_objects
+				UPDATE retention_purge_objects
 				SET last_absence_observed_at = decision.at, verify_after = decision.at + interval '1 hour'
 				FROM decision
-			WHERE retirement_id = ?
+				WHERE retirement_id = ?
 					AND object_id = ?`,
 				tx.clock().offsetMicroseconds(), input.RetirementID.String(),
 				id,

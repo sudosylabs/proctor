@@ -407,7 +407,7 @@ func executeAndRecordOutcome[T any](ctx context.Context, tx *sqlxTxWrapper, muta
 		batchGroup = command.Batch.GroupDigest[:]
 	}
 
-	clockOffset2 := tx.clock().offsetMicroseconds()
+	clockOffset := tx.clock().offsetMicroseconds()
 	if _, err = tx.Exec(
 		ctx,
 		`INSERT INTO command_outcomes (
@@ -425,7 +425,7 @@ func executeAndRecordOutcome[T any](ctx context.Context, tx *sqlxTxWrapper, muta
 		encoded,
 		batchGroup,
 		persistedAuditID,
-		clockOffset2, clockOffset2, command.Retention.Milliseconds(),
+		clockOffset, clockOffset, command.Retention.Milliseconds(),
 	); err != nil {
 		return nil, fmt.Errorf("persist idempotent command outcome: %w", err)
 	}

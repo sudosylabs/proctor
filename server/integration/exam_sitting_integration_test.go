@@ -68,7 +68,7 @@ func TestExamSittingIntegration(t *testing.T) {
 		ProgrammeID: programme.ID, Name: "sitting-year-one", DisplayName: "Sitting Year One",
 	})
 	require.NoError(t, err)
-	now := time.Now().UTC()
+	now := storetest.DatabaseNow(t, persistence)
 	period, err := storetest.SaveAcademicPeriod(ctx, persistence, &model.AcademicPeriod{
 		Owner: model.NewInstitutionAcademicPeriodOwner(institution.ID), Name: "sitting-period", DisplayName: "Sitting Period",
 		StartsAt: now.Add(time.Hour), EndsAt: now.Add(24 * time.Hour),
@@ -217,7 +217,7 @@ func TestExamSittingIntegration(t *testing.T) {
 	})
 	require.NoError(t, appErr, "live schedule = %#v", live)
 	require.NotNil(t, live.Sitting, "live schedule = %#v", live)
-	openedAt := time.Now().UTC().Truncate(time.Millisecond)
+	openedAt := storetest.DatabaseNow(t, persistence).Truncate(time.Millisecond)
 	result, err := persistence.GetMaster().Exec(ctx, `UPDATE exam_sittings SET state='open',opened_at=?,updated_at=?,revision=2 WHERE id=? AND state='scheduled' AND revision=1`,
 		openedAt, openedAt, live.Sitting.ID.String())
 	require.NoError(t, err)

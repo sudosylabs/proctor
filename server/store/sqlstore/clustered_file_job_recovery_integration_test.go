@@ -207,7 +207,7 @@ func TestClusteredJobLeaseRecoveryFencesTheDeadNodeAndPreservesAttempts(t *testi
 	require.NoError(t, err)
 	dead, err := nodeA.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{job.Type}, NodeID: "dead-node", ClaimToken: deadToken, LeaseDuration: 20 * time.Millisecond})
 	require.NoError(t, err)
-	time.Sleep(40 * time.Millisecond)
+	storetest.AdvanceClock(t, nodeA, 20*time.Millisecond)
 	skipLeaseExpiryBackoff(t, ctx, nodeB, job.ID)
 	liveToken, err := model.NewJobClaimToken()
 	require.NoError(t, err)
@@ -279,6 +279,8 @@ func skipLeaseExpiryBackoff(t *testing.T, ctx context.Context, persistence *SQLS
 	t.Helper()
 	_, err := persistence.Job().RecoverLostAttempts(ctx, 100)
 	require.NoError(t, err, "recover expired leases")
-	_, err = persistence.GetMaster().Exec(ctx, `UPDATE jobs SET available_at=CURRENT_TIMESTAMP WHERE id=? AND status='queued'`, jobID.String())
+	queued, err := persistence.Job().Get(ctx, jobID)
 	require.NoError(t, err)
+	require.Equal(t, model.JobStatusQueued, queued.Status)
+	storetest.AdvanceClock(t, persistence, max(time.Microsecond, queued.AvailableAt.Sub(storetest.DatabaseNow(t, persistence))+time.Microsecond))
 }

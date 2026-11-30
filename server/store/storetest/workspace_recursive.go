@@ -80,7 +80,7 @@ func testStarterWorkspaceRecursiveRemoval(t *testing.T, ss store.Store, probes .
 	require.Error(t, err, "recursive file removal succeeded")
 	// Remove earlier creation outcomes before testing the subtree's own outcome
 	// protection. Expired-but-retained records must still protect bytes.
-	time.Sleep(2 * time.Millisecond)
+	AdvanceClock(t, ss, 2*time.Millisecond)
 	_, err = ss.CommandOutcome().DeleteExpired(ctx, 500)
 	require.NoError(t, err)
 	input := mutate(root, "")
@@ -114,7 +114,7 @@ func testStarterWorkspaceRecursiveRemoval(t *testing.T, ss store.Store, probes .
 	claimed, err := workspace.ClaimObjectsForCleanup(ctx, &store.StarterWorkspaceCleanupClaim{Limit: 100, ClaimToken: "recursive-starter-retained"})
 	require.NoError(t, err)
 	require.Empty(t, claimed)
-	time.Sleep(2 * time.Millisecond)
+	AdvanceClock(t, ss, 2*time.Millisecond)
 	_, err = ss.CommandOutcome().DeleteExpired(ctx, 500)
 	require.NoError(t, err)
 	claimed, err = workspace.ClaimObjectsForCleanup(ctx, &store.StarterWorkspaceCleanupClaim{Limit: 100, ClaimToken: "recursive-starter-reclaim"})
@@ -197,7 +197,7 @@ func testAttemptWorkspaceRecursiveDeletion(t *testing.T, ss store.Store, workspa
 	require.Len(t, manifest().Items, 5, "stale subtree deletion changed hierarchy")
 	// Expire the creation outcome so cleanup must rely on the recursive
 	// deletion's bounded retirement group, rather than a file-ID list.
-	time.Sleep(2 * time.Millisecond)
+	AdvanceClock(t, ss, 2*time.Millisecond)
 	_, err = ss.CommandOutcome().DeleteExpired(ctx, 500)
 	require.NoError(t, err)
 	cursor := manifest().Cursor
@@ -239,7 +239,7 @@ func testAttemptWorkspaceRecursiveDeletion(t *testing.T, ss store.Store, workspa
 		// refused it as a whole batch.
 		requireAttemptWorkspaceBatchCapacity(t, second.err, "attempt_workspace_cursor")
 		object = replacementObject
-		time.Sleep(2 * time.Millisecond)
+		AdvanceClock(t, ss, 2*time.Millisecond)
 		_, err = ss.CommandOutcome().DeleteExpired(ctx, 500)
 		require.NoError(t, err)
 		cursor = manifest().Cursor
@@ -275,7 +275,7 @@ func testAttemptWorkspaceRecursiveDeletion(t *testing.T, ss store.Store, workspa
 	claimed, err := workspace.ClaimObjectsForCleanup(ctx, &store.AttemptWorkspaceCleanupClaim{Limit: 200, ClaimToken: "recursive-attempt-retained"}) //nolint:gosec // a cleanup claim token, not a credential
 	require.NoError(t, err)
 	require.Empty(t, claimed)
-	time.Sleep(2 * time.Millisecond)
+	AdvanceClock(t, ss, 2*time.Millisecond)
 	_, err = ss.CommandOutcome().DeleteExpired(ctx, 500)
 	require.NoError(t, err)
 	claimed, err = workspace.ClaimObjectsForCleanup(ctx, &store.AttemptWorkspaceCleanupClaim{Limit: 200, ClaimToken: "recursive-attempt-reclaim"}) //nolint:gosec // a cleanup claim token, not a credential

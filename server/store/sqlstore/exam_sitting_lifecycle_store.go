@@ -816,9 +816,9 @@ func (s SQLExamSittingStore) FinishSealing(
 		if changed {
 			previousState := current.State
 			expected := current.Revision
-			now, err := databaseWallTime(ctx, tx)
-			if err != nil {
-				return nil, fmt.Errorf("read Exam Sitting sealing completion time: %w", err)
+			now, readErr := databaseWallTime(ctx, tx)
+			if readErr != nil {
+				return nil, fmt.Errorf("read Exam Sitting sealing completion time: %w", readErr)
 			}
 			if err = current.Close(model.TimeUTC(now)); err != nil {
 				return nil, invalidPersistedState("exam_sitting", "finish_sealing", err)

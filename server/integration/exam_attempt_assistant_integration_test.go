@@ -134,7 +134,7 @@ func TestAssistantTutorEndToEnd(t *testing.T) {
 		ProgrammeID: programme.ID, Name: "assistant-flow-year-one", DisplayName: "Assistant Flow Year One",
 	})
 	require.NoError(t, err)
-	now := time.Now().UTC()
+	now := storetest.DatabaseNow(t, persistence)
 	period, err := storetest.SaveAcademicPeriod(ctx, persistence, &model.AcademicPeriod{
 		Owner: model.NewInstitutionAcademicPeriodOwner(bootstrap.Institution.ID), Name: "assistant-flow-period",
 		DisplayName: "Assistant Flow Period", StartsAt: now.Add(-time.Hour), EndsAt: now.Add(24 * time.Hour),
@@ -224,7 +224,7 @@ func TestAssistantTutorEndToEnd(t *testing.T) {
 			Challenge: prepared.Challenge.Challenge, PolicyDigest: prepared.Resolved.Policy.Digest,
 			PolicyContentDigest: prepared.Resolved.PolicyContentDigest, SecuritySessionID: "assistant-flow-security",
 			Capabilities: startFacts(t, prepared.Resolved.Policy.Activations, 8192),
-			Rules:        []model.NativeRuleReport{}, ReportedAt: time.Now().UTC().Truncate(time.Millisecond),
+			Rules:        []model.NativeRuleReport{}, ReportedAt: storetest.DatabaseNow(t, persistence).Truncate(time.Millisecond),
 		},
 	})
 	require.NoError(t, err)

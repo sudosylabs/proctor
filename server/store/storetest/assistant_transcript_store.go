@@ -20,8 +20,9 @@ import (
 
 // AssistantTranscriptProbe controls database-clock expiry without sleeping.
 type AssistantTranscriptProbe struct {
-	ExpireOwner func(*testing.T, model.ExamAttemptID)
-	VerifyBound func(*testing.T, model.ExamAttemptID, model.AssistantInventory)
+	ExpireOwner  func(*testing.T, model.ExamAttemptID)
+	VerifyBound  func(*testing.T, model.ExamAttemptID, model.AssistantInventory)
+	RefreshLease func(*testing.T, context.Context, model.AttemptParticipationID)
 }
 
 // TestAssistantTranscriptStore exercises the durable fence, accounting and sealed stream.
@@ -31,7 +32,15 @@ func TestAssistantTranscriptStore(t *testing.T, ss store.Store, probe AssistantT
 		input *store.AssistantMessageStart, seal func()) {
 		ctx := context.Background()
 		transcript := ss.AssistantTranscript()
+		refreshLease := func() {
+			t.Helper()
+			if probe.RefreshLease != nil {
+				probe.RefreshLease(t, ctx, input.Access.ParticipationID)
+			}
+		}
 		newAudit := func() {
+			t.Helper()
+			refreshLease()
 			original, err := ss.Audit().Get(ctx, input.AuditEventID)
 			require.NoError(t, err)
 			saved, err := ss.Audit().Save(ctx, &model.AuditEvent{ActorID: original.ActorID, Action: original.Action,
@@ -40,6 +49,7 @@ func TestAssistantTranscriptStore(t *testing.T, ss store.Store, probe AssistantT
 			input.AuditEventID = saved.ID
 			input.AuditAt = saved.CreatedAt
 		}
+		refreshLease()
 		command := examCommand(input.Access.CandidateUserID, "exam.attempt.assistant.message", "first-assistant-turn", "question")
 		started, err := transcript.Start(ctx, input, command)
 		require.NoError(t, err)
@@ -58,6 +68,7 @@ func TestAssistantTranscriptStore(t *testing.T, ss store.Store, probe AssistantT
 		_, err = transcript.Start(ctx, input, examCommand(input.Access.CandidateUserID, "exam.attempt.assistant.message",
 			"concurrent-assistant-turn", "other-question"))
 		requireConflictConstraint(t, err, "assistant_busy")
+		refreshLease()
 		require.NoError(t, transcript.Renew(ctx, access))
 		_, err = transcript.AppendTurn(ctx, &store.AssistantTurnAppend{Access: access,
 			Turn: model.AssistantTurn{ConversationID: started.ConversationID, TurnID: started.TurnID, Role: "assistant",
@@ -70,6 +81,7 @@ func TestAssistantTranscriptStore(t *testing.T, ss store.Store, probe AssistantT
 			CacheRead: 5, Output: 10}})
 		require.NoError(t, err)
 		require.Equal(t, int64(25), usage.InputTotal())
+		refreshLease()
 		_, err = transcript.AppendTurn(ctx, &store.AssistantTurnAppend{Access: access,
 			Turn: model.AssistantTurn{ConversationID: started.ConversationID, TurnID: started.TurnID, Role: "assistant",
 				Model: started.Recipe.Model, Final: true, StopReason: "end_turn"}})
@@ -172,6 +184,7 @@ func TestAssistantTranscriptStore(t *testing.T, ss store.Store, probe AssistantT
 		require.NoError(t, err)
 		require.Equal(t, "accept", decision)
 		require.NoError(t, transcript.ReserveModel(ctx, &store.AssistantModelReservation{Access: thirdAccess, InputTokens: 100, OutputTokens: 200}))
+		refreshLease()
 		seal()
 		require.Error(t, transcript.Renew(ctx, thirdAccess))
 		_, err = transcript.AppendTurn(ctx, &store.AssistantTurnAppend{Access: thirdAccess,

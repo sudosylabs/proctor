@@ -126,8 +126,8 @@ func TestExamSittingJoinWindow(t *testing.T, ss store.Store) {
 	require.Equal(t, model.ExamSittingScheduled, stillScheduled.Sitting.State, "the sitting does not open early")
 
 	listedAsDue := func() bool {
-		due, err := ss.ExamSitting().ListLifecycleDue(ctx, store.ExamSittingLifecycleDueOptions{Limit: 201})
-		require.NoError(t, err)
+		due, listErr := ss.ExamSitting().ListLifecycleDue(ctx, store.ExamSittingLifecycleDueOptions{Limit: 201})
+		require.NoError(t, listErr)
 		return slices.ContainsFunc(due, func(row store.ExamSittingLifecycleDue) bool {
 			return row.Value.Sitting.ID == sitting.ID
 		})

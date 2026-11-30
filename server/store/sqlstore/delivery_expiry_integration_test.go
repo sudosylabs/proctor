@@ -87,7 +87,9 @@ func TestBrowserIntegrityGroupCapacity(t *testing.T) {
 	t.Parallel()
 	s := openTestStore(t)
 	resetTestStore(t, s)
-	storetest.TestBrowserIntegrityGroupCapacity(t, s)
+	storetest.TestBrowserIntegrityGroupCapacity(t, s, func(t *testing.T, ctx context.Context, id model.AttemptParticipationID) {
+		refreshParticipationLease(t, ctx, s, id)
+	})
 }
 
 func TestBrowserIntegrityCopyBoundaries(t *testing.T) {

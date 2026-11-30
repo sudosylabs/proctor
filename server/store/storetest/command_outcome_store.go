@@ -37,7 +37,7 @@ func TestCommandOutcomeStore(t *testing.T, ss store.Store) {
 	AdvanceClock(t, ss, command.Retention)
 	deleted, err := ss.CommandOutcome().DeleteExpired(ctx, 500)
 	require.NoError(t, err)
-	require.Equal(t, 1, deleted, "expired command outcome was not deleted")
+	require.Equal(t, int64(1), deleted, "expired command outcome was not deleted")
 	found, err = ss.CommandOutcome().Has(ctx, command)
 	require.NoError(t, err, "Has(expired)")
 	require.False(t, found, "Has(expired)")

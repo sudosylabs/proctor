@@ -227,7 +227,11 @@ func testExamAttemptFocusLossPolicies(t *testing.T, ctx context.Context, ss stor
 		fixture := newExamAttemptFixtureWithFocusLoss(t, ctx, ss, &policy)
 		connected, access := connectFocusLossFixture(t, ctx, ss, fixture, "focus-overflow")
 		var firstFlag model.IntegrityFlagID
+		const reportsPerLeaseRefresh = 16
 		for sequence := int64(1); sequence <= model.FocusLossMaximumEvidenceEpisodes+1; sequence++ {
+			if probe.RefreshParticipationLease != nil && (sequence-1)%reportsPerLeaseRefresh == 0 {
+				probe.RefreshParticipationLease(t, ctx, connected.Participation.ID)
+			}
 			result := recordFocusLoss(t, ctx, ss, fixture, access, sequence, 500+sequence, "")
 			require.True(t, result.ThresholdCrossed, "Focus Loss crossing %d = %#v", sequence, result)
 			require.Equal(t, 0, result.WindowIncidentCount, "Focus Loss crossing %d = %#v", sequence, result)

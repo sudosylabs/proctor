@@ -32,6 +32,9 @@ func TestAssistantTranscriptStore(t *testing.T) {
 		t.Run(test.Name, func(t *testing.T) {
 			resetPristineTestStore(t, persistence)
 			probe := storetest.AssistantTranscriptProbe{
+				RefreshLease: func(t *testing.T, ctx context.Context, id model.AttemptParticipationID) {
+					refreshParticipationLease(t, ctx, persistence, id)
+				},
 				ExpireOwner: func(t *testing.T, id model.ExamAttemptID) {
 					_, err := persistence.GetMaster().Exec(context.Background(), `UPDATE exam_attempt_assistant_runs SET
 					lease_expires_at=? WHERE id=?`, storetest.DatabaseNow(t, persistence).Add(-time.Second), id.String())

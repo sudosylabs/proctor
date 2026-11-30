@@ -156,7 +156,7 @@ func runAttemptEnvironmentEndToEnd(t *testing.T, disconnect bool) {
 		ProgrammeID: programme.ID, Name: "execution-flow-year-one", DisplayName: "Execution Flow Year One",
 	})
 	require.NoError(t, err)
-	now := time.Now().UTC()
+	now := storetest.DatabaseNow(t, persistence)
 	period, err := storetest.SaveAcademicPeriod(ctx, persistence, &model.AcademicPeriod{
 		Owner: model.NewInstitutionAcademicPeriodOwner(bootstrap.Institution.ID), Name: "execution-flow-period",
 		DisplayName: "Execution Flow Period", StartsAt: now.Add(-time.Hour), EndsAt: now.Add(24 * time.Hour),
@@ -273,7 +273,7 @@ func runAttemptEnvironmentEndToEnd(t *testing.T, disconnect bool) {
 			Challenge: prepared.Challenge.Challenge, PolicyDigest: prepared.Resolved.Policy.Digest,
 			PolicyContentDigest: prepared.Resolved.PolicyContentDigest, SecuritySessionID: "execution-flow-security",
 			Capabilities: startFacts(t, prepared.Resolved.Policy.Activations, 8192),
-			Rules:        []model.NativeRuleReport{}, ReportedAt: time.Now().UTC().Truncate(time.Millisecond),
+			Rules:        []model.NativeRuleReport{}, ReportedAt: storetest.DatabaseNow(t, persistence).Truncate(time.Millisecond),
 		},
 	})
 	require.NoError(t, err)

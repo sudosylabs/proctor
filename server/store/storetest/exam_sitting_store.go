@@ -1700,6 +1700,7 @@ func TestExamSittingStoreSQLGuards(t *testing.T, ss store.Store, probe ExamSitti
 		fixture.period.StartsAt.Add(15*time.Hour), fixture.period.StartsAt.Add(16*time.Hour))
 	rescheduledMail := newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailRescheduled, model.MailTemplateExamSittingRescheduled)
 	canceledMail := newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailCanceled, model.MailTemplateExamSittingCanceled)
+	auditAt := DatabaseNow(t, ss)
 	var updateErr, cancelErr error
 	var wait sync.WaitGroup
 	wait.Add(2)
@@ -1709,7 +1710,7 @@ func TestExamSittingStoreSQLGuards(t *testing.T, ss store.Store, probe ExamSitti
 			SittingID: race.Value.Sitting.ID, ActorUserID: fixture.actor.ID, ExpectedRevision: 1,
 			ExamRevisionID: fixture.revisionID, ClassID: fixture.class.ID, ScheduledStartAt: fixture.period.StartsAt.Add(15 * time.Hour),
 			ScheduledEndAt: fixture.period.StartsAt.Add(16 * time.Hour), OpenJob: raceOpenJob, DeadlineJob: raceDeadlineJob,
-			AuditEventID: updateAudit.ID, AuditAt: DatabaseNow(t, ss),
+			AuditEventID: updateAudit.ID, AuditAt: auditAt,
 			Mail: rescheduledMail},
 			examCommand(fixture.actor.ID, "exam.sitting.schedule.update", "sitting-race-update", "sitting-race-update-command"))
 	}()
@@ -1717,7 +1718,7 @@ func TestExamSittingStoreSQLGuards(t *testing.T, ss store.Store, probe ExamSitti
 		defer wait.Done()
 		_, cancelErr = ss.ExamSitting().Cancel(ctx, &store.ExamSittingCancellation{ExamID: fixture.examID,
 			SittingID: race.Value.Sitting.ID, ActorUserID: fixture.actor.ID, ExpectedRevision: 1,
-			PrivateReason: "race", AuditEventID: cancelAudit.ID, AuditAt: DatabaseNow(t, ss),
+			PrivateReason: "race", AuditEventID: cancelAudit.ID, AuditAt: auditAt,
 			Mail: canceledMail},
 			examCommand(fixture.actor.ID, "exam.sitting.cancel", "sitting-race-cancel", "sitting-race-cancel-command"))
 	}()

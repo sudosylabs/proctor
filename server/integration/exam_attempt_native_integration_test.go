@@ -91,7 +91,7 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 		ProgrammeID: programme.ID, Name: "native-flow-year-one", DisplayName: "Native Flow Year One",
 	})
 	require.NoError(t, err)
-	now := time.Now().UTC()
+	now := storetest.DatabaseNow(t, persistence)
 	period, err := storetest.SaveAcademicPeriod(ctx, persistence, &model.AcademicPeriod{
 		Owner: model.NewInstitutionAcademicPeriodOwner(bootstrap.Institution.ID), Name: "native-flow-period",
 		DisplayName: "Native Flow Period", StartsAt: now.Add(-time.Hour), EndsAt: now.Add(24 * time.Hour),
@@ -211,7 +211,7 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 			Report: model.SecurityPreflightReport{
 				Challenge: prepared.challenge, PolicyDigest: prepared.policyDigest, PolicyContentDigest: prepared.contentDigest,
 				SecuritySessionID: "native-flow-security", Capabilities: startFacts(t, prepared.activations, freeSpace),
-				Rules: []model.NativeRuleReport{}, ReportedAt: time.Now().UTC().Truncate(time.Millisecond),
+				Rules: []model.NativeRuleReport{}, ReportedAt: storetest.DatabaseNow(t, persistence).Truncate(time.Millisecond),
 			},
 		})
 		require.NoError(t, reportErr)
@@ -250,7 +250,7 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 	// The candidate window mounts and a second display appears: the
 	// baseline rule stops being met, which raises a Flag that asks for the
 	// minute around it.
-	at := time.Now().UTC().Truncate(time.Millisecond)
+	at := storetest.DatabaseNow(t, persistence).Truncate(time.Millisecond)
 	acknowledged, err := helper.App.AttemptDelivery.AppendNativeDelivery(ctx, desktop.inv, delivery.NativeDeliveryAppendCommand{
 		Query: delivery.NativeDeliveryQuery{Access: access, StreamID: security.DeliveryStreamID}, IdempotencyKey: "native-flow-batch-1",
 		Batch: model.NativeSecurityBatch{StreamID: security.DeliveryStreamID, BatchSequence: 1, ParticipationID: security.ParticipationID,
@@ -287,7 +287,7 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 	examID := created.Exam.ID
 	_, err = helper.App.AttemptIntegrity.RequestScreenClip(ctx, managerInv, integrity.RequestScreenClipCommand{
 		ExamID: created.Exam.ID, SittingID: sittingID, AttemptID: access.AttemptID,
-		Range:         model.ScreenClipRange{FromSessionStart: true, End: time.Now().UTC().Truncate(time.Millisecond)},
+		Range:         model.ScreenClipRange{FromSessionStart: true, End: storetest.DatabaseNow(t, persistence).Truncate(time.Millisecond)},
 		PrivateReason: "The candidate looked away", IdempotencyKey: "native-flow-clip",
 	})
 	require.NoError(t, err)
@@ -344,7 +344,7 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 	var contenders []model.ScreenClipID
 	for _, key := range []string{"clip-budget-a", "clip-budget-b"} {
 		requested, requestErr := helper.App.AttemptIntegrity.RequestScreenClip(ctx, managerInv, integrity.RequestScreenClipCommand{
-			ExamID: examID, SittingID: sittingID, AttemptID: access.AttemptID, Range: model.ScreenClipRange{FromSessionStart: true, End: model.NowUTC()}, PrivateReason: "Inspect the recording", IdempotencyKey: key})
+			ExamID: examID, SittingID: sittingID, AttemptID: access.AttemptID, Range: model.ScreenClipRange{FromSessionStart: true, End: storetest.DatabaseNow(t, persistence)}, PrivateReason: "Inspect the recording", IdempotencyKey: key})
 		require.NoError(t, requestErr)
 		_, takeErr := helper.App.AttemptIntegrity.TakeScreenClip(ctx, desktop.inv, access, requested.Clip.ID)
 		require.NoError(t, takeErr)

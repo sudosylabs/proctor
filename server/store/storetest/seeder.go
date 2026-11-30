@@ -73,20 +73,3 @@ func DatabaseNow(t testing.TB, ss store.Store) time.Time {
 	require.NoError(t, err)
 	return now
 }
-
-// WaitUntilPassed returns once both this process's clock and PostgreSQL's
-// have passed at. A test that sleeps on its own clock and then lets the
-// database decide whether at has passed fails whenever the database's clock
-// lags, as Docker's often does.
-func WaitUntilPassed(t *testing.T, ctx context.Context, ss store.Store, at time.Time) {
-	t.Helper()
-	time.Sleep(time.Until(at) + time.Millisecond)
-	for {
-		now, err := seeder(ss).DatabaseNow(ctx)
-		require.NoError(t, err)
-		if now.After(at) {
-			return
-		}
-		time.Sleep(at.Sub(now) + time.Millisecond)
-	}
-}

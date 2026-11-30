@@ -35,7 +35,7 @@ type exportArtifactKind struct {
 
 // purgePredicate allows deletion of an unpublished or expired artifact
 // while protecting the writer of a live build. It binds three clock offsets.
-func (kind exportArtifactKind) purgePredicate() string {
+func (k exportArtifactKind) purgePredicate() string {
 	return `(
 		e.state <> 'ready'
 		OR e.archive_attempt_id <> a.attempt_id
@@ -43,7 +43,7 @@ func (kind exportArtifactKind) purgePredicate() string {
 	)
 	AND NOT (
 		e.state = 'queued'
-		AND e.` + kind.buildDeadline + ` > ` + sqlClockNow + `
+		AND e.` + k.buildDeadline + ` > ` + sqlClockNow + `
 		AND EXISTS(
 			SELECT 1 FROM job_attempts ja
 			WHERE ja.id = a.attempt_id

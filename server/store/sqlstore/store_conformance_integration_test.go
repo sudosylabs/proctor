@@ -659,6 +659,9 @@ func examSubmissionSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamS
 func examAttemptWorkspaceSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamAttemptWorkspaceSQLProbe {
 	t.Helper()
 	return storetest.ExamAttemptWorkspaceSQLProbe{
+		RefreshParticipationLease: func(t *testing.T, ctx context.Context, id model.AttemptParticipationID) {
+			refreshParticipationLease(t, ctx, persistence, id)
+		},
 		SetParticipationLeaseExpired: examAttemptSQLProbe(t, persistence).SetParticipationLeaseExpired,
 		PassSittingScheduledEnd: func(t *testing.T, ctx context.Context, id model.ExamSittingID) {
 			t.Helper()
@@ -683,8 +686,7 @@ func examAttemptWorkspaceSQLProbe(t *testing.T, persistence *SQLStore) storetest
 			_, err := runSQLTransaction(ctx, persistence.GetMaster().Begin, "age Attempt Workspace cleanup claim fixture", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
 
 				if _, execErr := tx.Exec(ctx, `UPDATE exam_attempt_workspace_objects SET
-				created_at=statement_timestamp()-INTERVAL '7 minutes',updated_at=statement_timestamp()-INTERVAL '6 minutes',
-				reclaim_after=statement_timestamp()-INTERVAL '7 minutes',claimed_at=statement_timestamp()-INTERVAL '6 minutes'
+				created_at=?,updated_at=?,reclaim_after=?,claimed_at=?
 				WHERE id=? AND state='claimed'`, now.Add(-7*time.Minute), now.Add(-6*time.Minute),
 					now.Add(-7*time.Minute), now.Add(-6*time.Minute), id.String()); execErr != nil {
 					return struct{}{}, execErr
@@ -754,12 +756,13 @@ func examAttemptWorkspaceSQLProbe(t *testing.T, persistence *SQLStore) storetest
 // scenario on a loaded database is not decided by fixture duration.
 func refreshParticipationLease(t *testing.T, ctx context.Context, persistence *SQLStore, id model.AttemptParticipationID) {
 	t.Helper()
+	now := storetest.DatabaseNow(t, persistence)
 	_, err := runSQLTransaction(ctx, persistence.GetMaster().Begin, "refresh Attempt Participation fixture lease", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
 
 		if _, execErr := tx.Exec(ctx, `UPDATE exam_attempt_participations
-			SET renewal_sequence=GREATEST(renewal_sequence,1),updated_at=GREATEST(updated_at,statement_timestamp()),
-				lease_expires_at=GREATEST(lease_expires_at,statement_timestamp()+?::interval)
-			WHERE id=? AND state='active'`, fmt.Sprintf("%d milliseconds", model.AttemptParticipationInitialLease.Milliseconds()), id.String()); execErr != nil {
+			SET renewal_sequence=GREATEST(renewal_sequence,1),updated_at=GREATEST(updated_at,?),
+				lease_expires_at=GREATEST(lease_expires_at,?)
+			WHERE id=? AND state='active'`, now, now.Add(model.AttemptParticipationInitialLease), id.String()); execErr != nil {
 			return struct{}{}, execErr
 		}
 
@@ -775,15 +778,17 @@ func examAttemptSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamAtte
 		_, err := runSQLTransaction(ctx, persistence.GetMaster().Begin, "expire Attempt Participation fixture", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
 
 			if _, execErr := tx.Exec(ctx, `UPDATE exam_attempt_participations
-				SET renewal_sequence=GREATEST(renewal_sequence,1),updated_at=GREATEST(updated_at,statement_timestamp()),
+				SET renewal_sequence=GREATEST(renewal_sequence,1),updated_at=GREATEST(updated_at,?),
 					lease_expires_at=started_at+INTERVAL '1 microsecond'
-				WHERE id=?`, id.String()); execErr != nil {
+				WHERE id=?`, storetest.DatabaseNow(t, persistence), id.String()); execErr != nil {
 				return struct{}{}, execErr
 			}
 
 			return struct{}{}, nil
 		})
 		require.NoError(t, err)
+	}, RefreshParticipationLease: func(t *testing.T, ctx context.Context, id model.AttemptParticipationID) {
+		refreshParticipationLease(t, ctx, persistence, id)
 	}, FenceRenewalPastDeadline: func(t *testing.T, ctx context.Context, id model.AttemptParticipationID, contender func() error) error {
 		t.Helper()
 		var completed chan error
@@ -829,8 +834,8 @@ func examAttemptSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamAtte
 	}, AgeFocusLossPending: func(t *testing.T, ctx context.Context, attemptID model.ExamAttemptID, generation, sequence int64, age time.Duration) {
 		t.Helper()
 		result, err := persistence.GetMaster().Exec(ctx, `UPDATE exam_attempt_focus_loss_pending
-			SET received_at=statement_timestamp()-(? * INTERVAL '1 microsecond')
-			WHERE exam_attempt_id=? AND generation=? AND sequence=?`, age.Microseconds(), attemptID.String(), generation, sequence)
+			SET received_at=?
+			WHERE exam_attempt_id=? AND generation=? AND sequence=?`, storetest.DatabaseNow(t, persistence).Add(-age), attemptID.String(), generation, sequence)
 		require.NoError(t, err)
 		affected, _ := result.RowsAffected()
 		require.Equal(t, int64(1), affected, "age Focus Loss pending affected")

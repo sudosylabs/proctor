@@ -293,9 +293,10 @@ func TestRetentionStore(t *testing.T, ss store.Store, probe RetentionSQLProbe) {
 	if peer == nil {
 		peer = ss.Retention()
 	}
+	raceAt := DatabaseNow(t, ss)
 	go func() {
 		<-startRace
-		r, e := peer.ReconcileSubmission(ctx, &store.RetentionReconciliation{SubmissionID: subID, AuditEventID: raceAudit.ID, AuditAt: DatabaseNow(t, ss)})
+		r, e := peer.ReconcileSubmission(ctx, &store.RetentionReconciliation{SubmissionID: subID, AuditEventID: raceAudit.ID, AuditAt: raceAt})
 		retireResult <- r
 		retireError <- e
 	}()

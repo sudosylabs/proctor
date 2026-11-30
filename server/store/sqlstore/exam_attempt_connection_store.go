@@ -730,9 +730,9 @@ func (s *SQLExamAttemptParticipationStore) CloseConnection(
 
 		changed := row.State == string(model.AttemptConnectionOpen)
 		if changed {
-			now, err := databaseWallTime(ctx, tx)
-			if err != nil {
-				return nil, err
+			now, readErr := databaseWallTime(ctx, tx)
+			if readErr != nil {
+				return nil, readErr
 			}
 
 			if _, err = tx.Exec(ctx, `UPDATE exam_attempt_connections

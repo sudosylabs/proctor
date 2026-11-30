@@ -30,6 +30,7 @@ type ExamAttemptWorkspaceSQLProbe struct {
 	FillWorkspaceEntryQuota      func(*testing.T, context.Context, model.ExamAttemptWorkspaceID)
 	MakeJournalGap               func(*testing.T, context.Context, model.ExamAttemptWorkspaceID)
 	SetParticipationLeaseExpired func(*testing.T, context.Context, model.AttemptParticipationID)
+	RefreshParticipationLease    func(*testing.T, context.Context, model.AttemptParticipationID)
 	PassSittingScheduledEnd      func(*testing.T, context.Context, model.ExamSittingID)
 	ConcurrentPeer               store.ExamAttemptWorkspaceStore
 }
@@ -382,6 +383,7 @@ writesComplete:
 	_, err = ss.ExamAttemptView().ListCandidateStarterWorkspace(ctx, outsider, 128)
 	require.True(t, store.IsNotFound(err), "another candidate cannot read original starter context")
 
+	renew()
 	childObject := stage(textContent("child"))[0]
 	childID := model.NewAttemptWorkspaceEntryID()
 	child, err := apply("create-child", store.ExamAttemptWorkspaceMutation{Operation: model.AttemptWorkspaceMutationCreateFile,
@@ -484,6 +486,7 @@ writesComplete:
 	requireAttemptWorkspaceBatchCapacity(t, err, "attempt_workspace_size_limit")
 	requireAttemptWorkspaceStateUnchanged(t, ctx, workspace, journalAccess(access), beforeOverflow)
 
+	renew()
 	// Releasing objects is bulk and leaves anything still referenced alone:
 	// the superseded object is protected by its retained outcome, the
 	// replacement is current, and only the unused reservations are released.
@@ -591,7 +594,7 @@ writesComplete:
 	}
 	testAssistantWorkspaceProof(t, ctx, ss, workspace)
 	testAttemptEnvironmentWriter(t, ss, workspace, probes...)
-	testAttemptWorkspaceBatches(t, ss, workspace)
+	testAttemptWorkspaceBatches(t, ss, workspace, probes...)
 	testAttemptWorkspaceRecursiveDeletion(t, ss, workspace, probes...)
 }
 
@@ -696,7 +699,7 @@ func journalAccess(access store.ExamAttemptWorkspaceEditorAccess) store.Candidat
 
 // testAttemptWorkspaceBatches covers what only a batch of several mutations
 // can show: order, atomicity, aggregate audit, replay and bounds.
-func testAttemptWorkspaceBatches(t *testing.T, ss store.Store, workspace store.ExamAttemptWorkspaceStore) {
+func testAttemptWorkspaceBatches(t *testing.T, ss store.Store, workspace store.ExamAttemptWorkspaceStore, probes ...ExamAttemptWorkspaceSQLProbe) {
 	t.Helper()
 	ctx := context.Background()
 	fixture := newExamAttemptFixture(t, ctx, ss)
@@ -711,6 +714,12 @@ func testAttemptWorkspaceBatches(t *testing.T, ss store.Store, workspace store.E
 	connected, err := ss.ExamAttemptParticipation().Connect(ctx, connect,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "batch-connect", "batch-connect"))
 	require.NoError(t, err)
+	refreshLease := func() {
+		t.Helper()
+		if len(probes) > 0 && probes[0].RefreshParticipationLease != nil {
+			probes[0].RefreshParticipationLease(t, ctx, connected.Participation.ID)
+		}
+	}
 	access := store.ExamAttemptWorkspaceEditorAccess{AttemptID: connected.Attempt.ID,
 		ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation,
 		CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
@@ -723,6 +732,7 @@ func testAttemptWorkspaceBatches(t *testing.T, ss store.Store, workspace store.E
 	}
 	state := func() attemptWorkspaceState {
 		t.Helper()
+		refreshLease()
 		return readAttemptWorkspaceState(t, ctx, workspace, journalAccess(access))
 	}
 	initial := state()
@@ -950,16 +960,19 @@ func testAttemptWorkspaceBatches(t *testing.T, ss store.Store, workspace store.E
 	requireInvalidInput(t, workspace.MarkObjectsReady(ctx, &store.ExamAttemptWorkspaceObjectsReady{Access: access,
 		Objects: make([]store.ExamAttemptWorkspaceReadyObject, model.AttemptWorkspaceBatchMaximumMutations+1)}),
 		"MarkObjectsReady(more objects than a batch)")
+	refreshLease()
 	bulkObjects := stageAttemptWorkspaceObjects(t, ctx, workspace, access, bulkContents...)
 	creates := make([]store.ExamAttemptWorkspaceMutation, len(bulkObjects))
 	for index, object := range bulkObjects {
 		creates[index] = store.ExamAttemptWorkspaceMutation{Operation: model.AttemptWorkspaceMutationCreateFile,
 			EntryID: model.NewAttemptWorkspaceEntryID(), DestinationPath: fmt.Sprintf("bulk-%03d.txt", index), ObjectID: object.ObjectID}
 	}
+	refreshLease()
 	bulkCreated, err := workspace.ApplyBatch(ctx, newAttemptWorkspaceBatch(t, ctx, ss, fixture, access, creates...),
 		attemptWorkspaceBatchCommand(fixture.candidate.ID, "batch-bulk-create"))
 	require.NoError(t, err, "ApplyBatch(full batch of creates)")
 	requireWorkspaceBatchEcho(t, bulkCreated, target, creates)
+	refreshLease()
 	bulkReplacements := stageAttemptWorkspaceObjects(t, ctx, workspace, access, bulkContents...)
 	replaces := make([]store.ExamAttemptWorkspaceMutation, len(bulkReplacements))
 	for index, object := range bulkReplacements {
@@ -969,11 +982,13 @@ func testAttemptWorkspaceBatches(t *testing.T, ss store.Store, workspace store.E
 	}
 	replaceBatch := newAttemptWorkspaceBatch(t, ctx, ss, fixture, access, replaces...)
 	replaceCommand := attemptWorkspaceBatchCommand(fixture.candidate.ID, "batch-bulk-replace")
+	refreshLease()
 	bulkReplaced, err := workspace.ApplyBatch(ctx, replaceBatch, replaceCommand)
 	require.NoError(t, err, "ApplyBatch(full batch of replacements)")
 	requireWorkspaceBatchEcho(t, bulkReplaced, target, replaces)
 	replayReplace := *replaceBatch
 	replayReplace.AuditEventID = saveExamAttemptAudit(t, ctx, ss, fixture).ID
+	refreshLease()
 	bulkReplayed, err := workspace.ApplyBatch(ctx, &replayReplace, replaceCommand)
 	require.NoError(t, err, "ApplyBatch(replay of a full batch)")
 	require.True(t, bulkReplayed.Replayed)

@@ -55,7 +55,7 @@ type Settings struct {
 	ReadOnly bool
 	// Diagnostics receives store failures that do not abort the parent write.
 	Diagnostics *logging.Logger
-	// ClockOffset lets tests advance PostgreSQL time independently for each Store.
+	// ClockOffset lets a test advance PostgreSQL time for all its Stores.
 	ClockOffset *TestClockOffset
 }
 
@@ -183,8 +183,8 @@ type SQLStore struct {
 
 // sessionConnector connects with the session TimeZone fixed to UTC, replacing
 // any the data source or server default names. Interval arithmetic on
-// timestamptz (created_at + interval '7 days', CURRENT_TIMESTAMP - INTERVAL
-// '30 days') follows the session zone, so a server running in a
+// timestamptz (for example, a retention cutoff of 30 days) follows the
+// session zone, so a server running in a
 // daylight-saving zone would otherwise shift lifetimes by an hour across a
 // transition. A read-only connector likewise replaces any
 // default_transaction_read_only the data source names.

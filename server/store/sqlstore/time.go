@@ -22,7 +22,7 @@ import (
 // Time SQL adapters map domain time.Time / OptionalTime onto PostgreSQL
 // timestamptz columns (nullable via sql.NullTime).
 
-// DatabaseNow reads the installation's authoritative clock for credential and Session decisions.
+// DatabaseNow reads the Store's PostgreSQL clock.
 func (ss *SQLStore) DatabaseNow(ctx context.Context) (time.Time, error) {
 	return databaseWallTime(ctx, ss.GetMaster())
 }

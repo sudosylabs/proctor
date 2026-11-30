@@ -1494,7 +1494,8 @@ func (s SQLExamSittingStore) ListMailReconciliationDue(ctx context.Context,
 	rows, err := list[struct {
 		examSittingRow
 		ActorUserID string `db:"actor_user_id"`
-	}](ctx, s.GetMaster(), "exam_sitting_mail", "", query, s.GetMaster().clock().offsetMicroseconds(), cursor, cursor, nullableID(options.AfterSittingID.String()), options.Limit)
+	}](ctx, s.GetMaster(), "exam_sitting_mail", "", query,
+		s.GetMaster().clock().offsetMicroseconds(), cursor, cursor, nullableID(options.AfterSittingID.String()), options.Limit)
 	if err != nil {
 		return nil, fmt.Errorf("list Sitting mail reconciliation: %w", err)
 	}

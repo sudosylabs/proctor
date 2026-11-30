@@ -209,8 +209,7 @@ type SecureConnectProbe struct {
 	FillMetadata    func(model.ExamAttemptID)
 	Totals          func(model.ExamAttemptID) (int64, int64)
 	Consumed        func(string) bool
-	// RefreshLease renews one participation in database time between phases
-	// that together can outlast an initial lease on a loaded database.
+	// RefreshLease keeps a participation live during checks unrelated to lease expiry.
 	RefreshLease func(model.AttemptParticipationID)
 }
 
@@ -323,7 +322,7 @@ func TestSecureConnectStore(t *testing.T, ss store.Store, probes ...SecureConnec
 		if probe.RefreshLease != nil {
 			probe.RefreshLease(connected.Participation.ID)
 		}
-		testProcessedSecurityControl(t, ctx, ss, input, resumed, report.Report)
+		testProcessedSecurityControl(t, ctx, ss, input, resumed, probe.RefreshLease)
 		if probe.RefreshLease != nil {
 			probe.RefreshLease(connected.Participation.ID)
 		}
@@ -443,7 +442,11 @@ func prepareParticipationSecurityControl(t *testing.T, ctx context.Context, ss s
 	input.Security = model.SecurityControl{ControlSequence: 1, PolicyDigest: recovery.Security.Policy.Digest, SecuritySessionID: recovery.Security.SecuritySessionID, StreamID: recovery.Security.DeliveryStreamID, DeliveryWatermarks: []model.DeliveryWatermark{}}
 }
 
-func testProcessedSecurityControl(t *testing.T, ctx context.Context, ss store.Store, connect *store.ExamAttemptConnect, connected *store.ExamAttemptConnectResult, _ model.SecurityPreflightReport) {
+func testProcessedSecurityControl(
+	t *testing.T, ctx context.Context, ss store.Store,
+	connect *store.ExamAttemptConnect, connected *store.ExamAttemptConnectResult,
+	refreshLease func(model.AttemptParticipationID),
+) {
 	t.Helper()
 	access := store.CandidateAttemptProof{AttemptID: connected.Attempt.ID, ConnectionID: connected.Connection.ID, CandidateUserID: connect.CandidateUserID, SessionID: connect.SessionID, DesktopRegistrationID: connect.DesktopRegistrationID, DPoPKeyThumbprint: connect.DPoPKeyThumbprint, ContinuityCredentialHash: connect.ContinuityCredentialHash}
 	control := model.SecurityControl{ControlSequence: 9, PolicyDigest: connected.Security.Policy.Digest, SecuritySessionID: connected.Security.SecuritySessionID, StreamID: connected.Security.DeliveryStreamID, DeliveryWatermarks: []model.DeliveryWatermark{}}
@@ -501,8 +504,13 @@ func testProcessedSecurityControl(t *testing.T, ctx context.Context, ss store.St
 	require.True(t, renewed.Security.SecurityInteractionAllowed)
 
 	// Eviction forgets a receipt, never the processed high-water boundary.
-	last := int64(12 + model.SecurityControlReceiptLimit)
-	for seq := int64(12); seq <= last; seq++ {
+	const firstEvictionControl = 12
+	const controlsPerLeaseRefresh = 16
+	last := int64(firstEvictionControl + model.SecurityControlReceiptLimit)
+	for seq := int64(firstEvictionControl); seq <= last; seq++ {
+		if refreshLease != nil && (seq-firstEvictionControl)%controlsPerLeaseRefresh == 0 {
+			refreshLease(connected.Participation.ID)
+		}
 		control.ControlSequence = seq
 		require.Equal(t, seq, update(control).ProcessedControlSequence, "bounded control cache lost the processed boundary")
 	}

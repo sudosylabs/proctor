@@ -24,6 +24,7 @@ import (
 
 type ExamAttemptSQLProbe struct {
 	SetParticipationLeaseExpired func(*testing.T, context.Context, model.AttemptParticipationID)
+	RefreshParticipationLease    func(*testing.T, context.Context, model.AttemptParticipationID)
 	FenceRenewalPastDeadline     func(*testing.T, context.Context, model.AttemptParticipationID, func() error) error
 	UnresolvedFocusLossMissing   func(*testing.T, context.Context, model.ExamAttemptID, int64) int64
 	AgeFocusLossPending          func(*testing.T, context.Context, model.ExamAttemptID, int64, int64, time.Duration)

@@ -1039,7 +1039,9 @@ func (s *SQLExamIntegrityReviewStore) PrepareRelease(
 				submission_review_id, submission_id, expected_review_revision, release_at
 			)
 			VALUES (?, ?, ?, ?)
-			ON CONFLICT (submission_review_id) DO NOTHING`,
+			ON CONFLICT (submission_review_id) DO UPDATE SET release_at = EXCLUDED.release_at
+			WHERE submission_review_release_preparations.submission_id = EXCLUDED.submission_id
+				AND submission_review_release_preparations.expected_review_revision = EXCLUDED.expected_review_revision`,
 			reviewID.String(),
 			submissionID.String(),
 			expectedRevision,

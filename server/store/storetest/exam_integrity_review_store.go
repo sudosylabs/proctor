@@ -294,11 +294,13 @@ func TestExamIntegrityReviewStore(t *testing.T, ss store.Store, reviews store.Ex
 	require.NotNil(t, releasePreparation)
 	require.False(t, releasePreparation.Replayed)
 	require.False(t, releasePreparation.ReleaseAt.IsZero())
+	AdvanceClockPast(t, ss, releasePreparation.ReleaseAt.Add(time.Millisecond))
 	retriedReleasePreparation, err := reviews.PrepareRelease(ctx, &store.ExamIntegrityReviewReleasePrepare{SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID, ExpectedRevision: finalized.Review.Revision})
 	require.NoError(t, err)
 	require.NotNil(t, retriedReleasePreparation, "PrepareRelease(fresh retry)")
 	require.False(t, retriedReleasePreparation.Replayed, "PrepareRelease(fresh retry)")
-	require.True(t, retriedReleasePreparation.ReleaseAt.Equal(releasePreparation.ReleaseAt), "PrepareRelease(fresh retry)")
+	require.True(t, retriedReleasePreparation.ReleaseAt.After(releasePreparation.ReleaseAt), "PrepareRelease(fresh retry)")
+	releasePreparation = retriedReleasePreparation
 	releaseInput := &store.ExamIntegrityReviewRelease{
 		SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID, ActorUserID: fixture.manager.ID,
 		ExpectedRevision: finalized.Review.Revision, ChangedAt: releasePreparation.ReleaseAt,

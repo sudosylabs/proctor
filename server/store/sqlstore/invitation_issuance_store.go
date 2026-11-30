@@ -814,7 +814,7 @@ func resolveOnboardingInvitationNoOp(ctx context.Context, tx *sqlxTxWrapper, can
 		return nil, false, store.NewErrInvalidInput("invitation", "onboarding_no_op", nil)
 	}
 
-	databaseNow, err := jobDatabaseNow(ctx, tx)
+	databaseNow, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return nil, false, err
 	}
@@ -888,7 +888,15 @@ func resolveOnboardingInvitationNoOp(ctx context.Context, tx *sqlxTxWrapper, can
 		return nil, false, store.NewErrInvalidInput("invitation", "purpose", candidate.Purpose)
 	}
 
-	if err == nil {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, false, err
+	}
+	found := err == nil
+	databaseNow, err = databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, false, err
+	}
+	if found {
 		existing, modelErr := pending.model()
 		if modelErr != nil {
 			return nil, false, modelErr
@@ -896,8 +904,6 @@ func resolveOnboardingInvitationNoOp(ctx context.Context, tx *sqlxTxWrapper, can
 		if existing.IsPendingAt(databaseNow) && existing.HasSamePackage(candidate) {
 			return existing, true, nil
 		}
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return nil, false, err
 	}
 
 	effectiveAt := candidate.EffectiveStartsAt(databaseNow)
@@ -1006,7 +1012,6 @@ func terminalizeElapsedScopedRoleInvitationConflict(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	candidate *model.Invitation,
-	at time.Time,
 ) error {
 	var row invitationRow
 	err := tx.Get(ctx, &row, `SELECT `+invitationColumns+` FROM invitations
@@ -1029,6 +1034,10 @@ func terminalizeElapsedScopedRoleInvitationConflict(
 		return err
 	}
 
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return err
+	}
 	if model.TimeUTC(at).Before(invitation.ExpiresAt) &&
 		(!invitation.IntendedEndsAt.Valid || model.TimeUTC(at).Before(invitation.IntendedEndsAt.Time)) {
 		return nil
@@ -1050,7 +1059,6 @@ func terminalizeElapsedTeacherAcademicUnitInvitationConflict(
 	targetEmail string,
 	unitID model.AcademicUnitID,
 	roleID model.RoleID,
-	at time.Time,
 ) error {
 	var row invitationRow
 	err := tx.Get(ctx, &row, `SELECT `+invitationColumns+` FROM invitations
@@ -1067,6 +1075,10 @@ func terminalizeElapsedTeacherAcademicUnitInvitationConflict(
 		return fmt.Errorf("lock conflicting teacher Invitation: %w", err)
 	}
 	invitation, err := row.model()
+	if err != nil {
+		return err
+	}
+	at, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return err
 	}
@@ -1088,7 +1100,6 @@ func terminalizeElapsedStudentClassInvitationConflict(
 	tx *sqlxTxWrapper,
 	targetEmail string,
 	periodID model.AcademicPeriodID,
-	at time.Time,
 ) error {
 	var row invitationRow
 	err := tx.Get(ctx, &row, `SELECT `+invitationColumns+` FROM invitations
@@ -1104,6 +1115,10 @@ func terminalizeElapsedStudentClassInvitationConflict(
 		return fmt.Errorf("lock conflicting Invitation: %w", err)
 	}
 	invitation, err := row.model()
+	if err != nil {
+		return err
+	}
+	at, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return err
 	}
@@ -1269,7 +1284,7 @@ func issueStudentClassInvitation(
 		return nil, err
 	}
 
-	databaseNow, err := jobDatabaseNow(ctx, tx)
+	databaseNow, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
@@ -1282,7 +1297,6 @@ func issueStudentClassInvitation(
 		tx,
 		invitation.TargetEmail,
 		invitation.AcademicPeriodID,
-		databaseNow,
 	); err != nil {
 		return nil, err
 	}
@@ -1293,6 +1307,14 @@ func issueStudentClassInvitation(
 	if err = requireStudentClassInvitationAuthority(ctx, tx, invitation.InviterUserID, invitation.ClassID, databaseNow); err != nil {
 		return nil, err
 	}
+	databaseNow, err = databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if !databaseNow.Before(invitation.ExpiresAt) || (invitation.IntendedEndsAt.Valid && !databaseNow.Before(invitation.IntendedEndsAt.Time)) {
+		return nil, store.NewErrConflict("invitation", "invitation_expired", nil)
+	}
+
 	if err := insertInvitation(ctx, tx, invitation); err != nil {
 		return nil, err
 	}
@@ -1403,15 +1425,11 @@ func issueTeacherAcademicUnitInvitation(
 		return nil, err
 	}
 
-	databaseNow, err := jobDatabaseNow(ctx, tx)
+	databaseNow, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
 
-	occurrence, delivery, deliveryJob, err := teacherInvitationIssueAt(input, invitation, databaseNow)
-	if err != nil {
-		return nil, err
-	}
 	if invitation.IntendedEndsAt.Valid && !databaseNow.Before(invitation.IntendedEndsAt.Time) {
 		return nil, store.NewErrConflict("invitation", "invitation_expired", nil)
 	}
@@ -1422,7 +1440,6 @@ func issueTeacherAcademicUnitInvitation(
 		invitation.TargetEmail,
 		invitation.AcademicUnitID,
 		invitation.RoleID,
-		databaseNow,
 	); err != nil {
 		return nil, err
 	}
@@ -1431,6 +1448,18 @@ func issueTeacherAcademicUnitInvitation(
 		return nil, err
 	}
 	if err = requireTeacherAcademicUnitInvitationAuthority(ctx, tx, invitation, databaseNow); err != nil {
+		return nil, err
+	}
+	databaseNow, err = databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if invitation.IntendedEndsAt.Valid && !databaseNow.Before(invitation.IntendedEndsAt.Time) {
+		return nil, store.NewErrConflict("invitation", "invitation_expired", nil)
+	}
+
+	occurrence, delivery, deliveryJob, err := teacherInvitationIssueAt(input, invitation, databaseNow)
+	if err != nil {
 		return nil, err
 	}
 	if err = insertInvitation(ctx, tx, invitation); err != nil {
@@ -1543,25 +1572,33 @@ func issueScopedRoleInvitation(
 		return nil, err
 	}
 
-	databaseNow, err := jobDatabaseNow(ctx, tx)
+	databaseNow, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
 
-	occurrence, delivery, deliveryJob, err := scopedRoleInvitationIssueAt(input, invitation, databaseNow)
-	if err != nil {
-		return nil, err
-	}
 	if invitation.IntendedEndsAt.Valid && !databaseNow.Before(invitation.IntendedEndsAt.Time) {
 		return nil, store.NewErrConflict("invitation", "invitation_expired", nil)
 	}
-	if err = terminalizeElapsedScopedRoleInvitationConflict(ctx, tx, invitation, databaseNow); err != nil {
+	if err = terminalizeElapsedScopedRoleInvitationConflict(ctx, tx, invitation); err != nil {
 		return nil, err
 	}
 	if err = validateScopedRoleInvitationPackage(ctx, tx, invitation, databaseNow); err != nil {
 		return nil, err
 	}
 	if err = requireScopedRoleInvitationAuthority(ctx, tx, invitation, databaseNow); err != nil {
+		return nil, err
+	}
+	databaseNow, err = databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if invitation.IntendedEndsAt.Valid && !databaseNow.Before(invitation.IntendedEndsAt.Time) {
+		return nil, store.NewErrConflict("invitation", "invitation_expired", nil)
+	}
+
+	occurrence, delivery, deliveryJob, err := scopedRoleInvitationIssueAt(input, invitation, databaseNow)
+	if err != nil {
 		return nil, err
 	}
 	if err = insertInvitation(ctx, tx, invitation); err != nil {

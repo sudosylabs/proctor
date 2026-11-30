@@ -385,7 +385,7 @@ func validateInvitationBatchDuplicateAuthority(
 	input *store.InvitationBatchDuplicate,
 	command *store.CommandIdempotency,
 ) error {
-	at, err := jobDatabaseNow(ctx, tx)
+	at, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return err
 	}

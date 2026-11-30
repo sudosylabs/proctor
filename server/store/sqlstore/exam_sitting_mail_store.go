@@ -616,7 +616,7 @@ func lockSittingMailFanout(
 		return nil, nil, time.Time{}, invalidPersistedState("exam_sitting_mail_fanout", "occurrence", errors.New("invalid occurrence"))
 	}
 
-	now, err := jobDatabaseNow(ctx, tx)
+	now, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return nil, nil, time.Time{}, err
 	}
@@ -774,7 +774,7 @@ func lockSittingMailDeliveryFence(
 		return nil, err
 	}
 
-	now, err := jobDatabaseNow(ctx, tx)
+	now, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
@@ -1165,7 +1165,7 @@ func (s SQLExamSittingStore) MaintainMailExpansions(ctx context.Context, limit i
 				return fmt.Errorf("maintain Sitting mail expansions: %w", err)
 			}),
 		func(ctx context.Context, tx *sqlxTxWrapper) (*store.ExamSittingMailMaintenanceResult, error) {
-			now, err := jobDatabaseNow(ctx, tx)
+			now, err := databaseWallTime(ctx, tx)
 			if err != nil {
 				return nil, err
 			}
@@ -1199,7 +1199,6 @@ func (s SQLExamSittingStore) MaintainMailExpansions(ctx context.Context, limit i
 					tx,
 					model.MailOccurrenceID(candidate.OccurrenceID),
 					model.TimeUTC(candidate.Deadline),
-					now,
 				)
 				if terminalErr != nil {
 					return nil, terminalErr
@@ -1257,7 +1256,7 @@ func terminalizeSittingMailExpansion(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	occurrenceID model.MailOccurrenceID,
-	deadline, now time.Time,
+	deadline time.Time,
 ) (bool, error) {
 	var bundleID sql.NullString
 	if err := tx.Get(ctx, &bundleID, `SELECT bundle_id FROM exam_sitting_mail_fanouts
@@ -1283,6 +1282,11 @@ func terminalizeSittingMailExpansion(
 		}
 	} else if !errors.Is(jobErr, sql.ErrNoRows) {
 		return false, fmt.Errorf("lock Sitting mail expansion Job: %w", jobErr)
+	}
+
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return false, err
 	}
 
 	reason := ""
@@ -1665,7 +1669,7 @@ func (s SQLExamSittingStore) ReconcileMail(ctx context.Context,
 				return nil, err
 			}
 
-			now, err := jobDatabaseNow(ctx, tx)
+			now, err := databaseWallTime(ctx, tx)
 			if err != nil {
 				return nil, err
 			}

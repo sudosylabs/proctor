@@ -170,13 +170,8 @@ func requireCurrentPrincipalCredential(ctx context.Context, tx *sqlxTxWrapper, p
 		return time.Time{}, store.NewErrInvalidInput("authorization", "principal", nil)
 	}
 
-	at, err := jobDatabaseNow(ctx, tx)
-	if err != nil {
-		return time.Time{}, err
-	}
-
 	var active bool
-	if err = tx.Get(
+	if err := tx.Get(
 		ctx,
 		&active,
 		`SELECT true FROM users WHERE id = ? AND archived_at IS NULL AND disabled_at IS NULL FOR SHARE`,
@@ -198,6 +193,8 @@ func requireCurrentPrincipalCredential(ctx context.Context, tx *sqlxTxWrapper, p
 		return time.Time{}, store.NewErrConflict("authorization", "credential", nil)
 	}
 
+	var expiresAt time.Time
+	var err error
 	switch principal.CredentialType {
 	case model.CredentialSessionAccess:
 		if _, err = tx.Exec(ctx, `SELECT id FROM sessions WHERE id = ? AND user_id = ? FOR SHARE`,
@@ -206,16 +203,14 @@ func requireCurrentPrincipalCredential(ctx context.Context, tx *sqlxTxWrapper, p
 		}
 		err = tx.Get(
 			ctx,
-			&active,
-			`SELECT true
+			&expiresAt,
+			`SELECT LEAST(s.expires_at, s.idle_expires_at, c.expires_at)
 			FROM sessions s
 			JOIN session_credentials c ON c.session_id = s.id
 			WHERE s.id = ?
 				AND s.user_id = ?
 				AND s.archived_at IS NULL
 				AND s.revoked_at IS NULL
-				AND s.expires_at > ?
-				AND s.idle_expires_at > ?
 				AND s.authentication_generation = ?
 				AND NOT s.mfa_recovery_required
 				AND NOT s.mfa_enrollment_required
@@ -223,34 +218,28 @@ func requireCurrentPrincipalCredential(ctx context.Context, tx *sqlxTxWrapper, p
 				AND c.kind = 'access'
 				AND c.archived_at IS NULL
 				AND c.revoked_at IS NULL
-				AND c.expires_at > ?
 			FOR SHARE OF c`,
 			principal.SessionID.String(),
 			principal.UserID.String(),
-			at,
-			at,
 			state.Generation,
 			principal.CredentialID.String(),
-			at,
 		)
 	case model.CredentialPersonalAccessToken:
 		err = tx.Get(
 			ctx,
-			&active,
-			`SELECT true
+			&expiresAt,
+			`SELECT expires_at
 			FROM personal_access_tokens
 			WHERE id = ?
 				AND user_id = ?
 				AND archived_at IS NULL
 				AND disabled_at IS NULL
 				AND revoked_at IS NULL
-				AND expires_at > ?
 				AND scopes = ?
 				AND academic_unit_id IS NOT DISTINCT FROM ?
 			FOR SHARE`,
 			principal.CredentialID.String(),
 			principal.UserID.String(),
-			at,
 			pq.Array(principal.CredentialScopes),
 			nullableID(principal.AcademicUnitID.String()),
 		)
@@ -265,6 +254,13 @@ func requireCurrentPrincipalCredential(ctx context.Context, tx *sqlxTxWrapper, p
 		return time.Time{}, err
 	}
 
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if !at.Before(expiresAt) {
+		return time.Time{}, store.NewErrConflict("authorization", "credential", nil)
+	}
 	return at, nil
 }
 

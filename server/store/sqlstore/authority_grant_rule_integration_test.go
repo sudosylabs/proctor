@@ -118,7 +118,7 @@ func TestActionGrantRuleUnderTokenCeiling(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := runSQLTransaction(ctx, persistence.GetMaster().Begin, "grant rule probe", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
-				at, nowErr := jobDatabaseNow(ctx, tx)
+				at, nowErr := databaseWallTime(ctx, tx)
 				if nowErr != nil {
 					return struct{}{}, nowErr
 				}

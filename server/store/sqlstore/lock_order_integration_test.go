@@ -183,7 +183,7 @@ func TestLockOrderSittingMailTerminalizationAgainstBundleRekey(t *testing.T) {
 	at, err := databaseWallTime(ctx, maintenance)
 	require.NoError(t, err)
 	terminalized := runLockOrderTx(maintenance, func() error {
-		_, terminalErr := terminalizeSittingMailExpansion(ctx, maintenance, occurrenceID, at.Add(-time.Minute), at)
+		_, terminalErr := terminalizeSittingMailExpansion(ctx, maintenance, occurrenceID, at.Add(-time.Minute))
 		return terminalErr
 	})
 	waitForLockOrderBlock(t, ctx, db, maintenancePID, rekeyPID, terminalized)

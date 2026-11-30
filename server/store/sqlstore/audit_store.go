@@ -264,26 +264,29 @@ func (s SQLAuditStore) FailAbandonedAttempts(ctx context.Context, input *store.A
 		return 0, store.NewErrInvalidInput("audit_event", "abandonment", nil)
 	}
 
-	clockOffset := s.GetMaster().clock().offsetMicroseconds()
+	at, err := databaseWallTime(ctx, s.GetMaster())
+	if err != nil {
+		return 0, err
+	}
 	result, err := s.GetMaster().Exec(
 		ctx,
 		`WITH abandoned AS (
 			SELECT id
 			FROM audit_events
 			WHERE status = 'attempt'
-				AND created_at < `+sqlTransactionNow+` - (? * interval '1 millisecond')
+				AND created_at < ?
 			ORDER BY created_at, id
 			LIMIT ?
 			FOR UPDATE SKIP LOCKED
 		)
 		UPDATE audit_events AS events
 		SET status = 'fail', error_code = ?,
-			updated_at = GREATEST(events.updated_at, `+sqlTransactionNow+`)
+			updated_at = GREATEST(events.updated_at, ?)
 		FROM abandoned
 		WHERE events.id = abandoned.id`,
-		clockOffset, input.Age.Milliseconds(),
+		at.Add(-input.Age),
 		input.Limit,
-		model.AuditErrorAttemptAbandoned, clockOffset,
+		model.AuditErrorAttemptAbandoned, at,
 	)
 	if err != nil {
 		return 0, fmt.Errorf("fail abandoned audit attempts: %w", translateError("audit_event", "", err))

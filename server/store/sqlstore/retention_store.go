@@ -1113,22 +1113,25 @@ func (s *SQLRetentionStore) ClaimDueHoldNotifications(ctx context.Context) ([]st
 		ID     model.RetentionHoldID `db:"id"`
 		ExamID model.ExamID          `db:"exam_id"`
 	}
-	clockOffset := s.GetMaster().clock().offsetMicroseconds()
+	at, err := databaseWallTime(ctx, s.GetMaster())
+	if err != nil {
+		return nil, err
+	}
 	if err := s.GetMaster().Select(ctx, &rows, `
 		WITH due AS (
 			SELECT id
 			FROM retention_holds
-			WHERE until <= `+sqlStatementNow+`
+			WHERE until <= ?
 				AND released_at IS NULL AND due_notified_at IS NULL
 			ORDER BY until, id
 			LIMIT 100
 			FOR UPDATE SKIP LOCKED
 		)
 		UPDATE retention_holds h
-		SET due_notified_at = `+sqlStatementNow+`
+		SET due_notified_at = ?
 		FROM due
 		WHERE h.id = due.id
-		RETURNING h.id, h.exam_id`, clockOffset, clockOffset); err != nil {
+		RETURNING h.id, h.exam_id`, at, at); err != nil {
 		return nil, fmt.Errorf("claim due retention hold notifications: %w", err)
 	}
 	holds := make([]store.RetentionHoldDue, len(rows))

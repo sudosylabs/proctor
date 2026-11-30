@@ -17,7 +17,7 @@ import (
 // recordClassMembershipChanged enqueues a single fact in the mutation's
 // transaction, including both classes for a transfer.
 func recordClassMembershipChanged(ctx context.Context, tx *sqlxTxWrapper, userID model.UserID, classIDs ...model.ClassID) error {
-	at, err := jobDatabaseNow(ctx, tx)
+	at, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return fmt.Errorf("read class membership event time: %w", err)
 	}

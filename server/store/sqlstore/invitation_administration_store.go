@@ -411,11 +411,15 @@ func resendInvitation(
 		return nil, store.NewErrConflict("invitation", "invitation_revision", nil)
 	}
 
-	at, err := jobDatabaseNow(ctx, tx)
+	at, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
 	if err = requireInvitationManagementAuthority(ctx, tx, input.ActorUserID, current, at); err != nil {
+		return nil, err
+	}
+	at, err = databaseWallTime(ctx, tx)
+	if err != nil {
 		return nil, err
 	}
 	if err = current.Resend(input.ClaimHash, invitationTransitionAt(at, current)); err != nil {
@@ -511,11 +515,15 @@ func revokeInvitation(
 		return nil, store.NewErrConflict("invitation", "invitation_revision", nil)
 	}
 
-	at, err := jobDatabaseNow(ctx, tx)
+	at, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
 	if err = requireInvitationManagementAuthority(ctx, tx, input.ActorUserID, current, at); err != nil {
+		return nil, err
+	}
+	at, err = databaseWallTime(ctx, tx)
+	if err != nil {
 		return nil, err
 	}
 
@@ -666,7 +674,7 @@ func (s SQLInvitationStore) Replace(
 			return nil, store.NewErrConflict("invitation", "invitation_revision", nil)
 		}
 
-		at, err := jobDatabaseNow(ctx, tx)
+		at, err := databaseWallTime(ctx, tx)
 		if err != nil {
 			return nil, err
 		}
@@ -690,6 +698,14 @@ func (s SQLInvitationStore) Replace(
 		if err = requireReplacementAuthority(ctx, tx, &candidate, at); err != nil {
 			return nil, err
 		}
+		at, err = databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		if candidate.IntendedEndsAt.Valid && !at.Before(candidate.IntendedEndsAt.Time) {
+			return nil, store.NewErrConflict("invitation", "invitation_expired", nil)
+		}
+		candidate.CreatedAt, candidate.UpdatedAt, candidate.ExpiresAt = at, at, at.Add(input.Lifetime)
 		if err = current.Supersede(invitationTransitionAt(at, current)); err != nil {
 			return nil, store.NewErrConflict("invitation", "invitation_lifecycle", err)
 		}
@@ -967,7 +983,7 @@ func (s SQLInvitationStore) Maintain(ctx context.Context, limit int) (*store.Inv
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*store.InvitationMaintenanceResult, error) {
-		now, err := jobDatabaseNow(ctx, tx)
+		now, err := databaseWallTime(ctx, tx)
 		if err != nil {
 			return nil, err
 		}

@@ -54,9 +54,20 @@ func (s SQLCommandOutcomeStore) Has(ctx context.Context, command *store.CommandI
 		}
 
 		var found bool
-		err := tx.Get(ctx, &found, `UPDATE command_outcomes
+		err := tx.Get(ctx, &found, `SELECT true FROM command_outcomes
+			WHERE user_id = ? AND operation = ? AND key_digest = ? FOR UPDATE`,
+			command.UserID.String(), command.Operation, command.KeyDigest[:])
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("lock command outcome: %w", err)
+		}
+
+		// The exact outcome row is already locked.
+		err = tx.Get(ctx, &found, `UPDATE command_outcomes
 			SET expires_at = GREATEST(
-				expires_at, `+sqlTransactionNow+` + (? * interval '1 millisecond')
+				expires_at, `+sqlClockNow+` + (? * interval '1 millisecond')
 			)
 			WHERE user_id = ?
 				AND operation = ?
@@ -77,16 +88,20 @@ func (s SQLCommandOutcomeStore) DeleteExpired(ctx context.Context, limit int) (i
 	if limit < 1 || limit > 500 {
 		return 0, store.NewErrInvalidInput("command_outcome", "limit", limit)
 	}
+	at, err := databaseWallTime(ctx, s.GetMaster())
+	if err != nil {
+		return 0, err
+	}
 	result, err := s.GetMaster().Exec(ctx, `WITH expired AS (
 			SELECT ctid
 			FROM command_outcomes
-			WHERE expires_at <= `+sqlTransactionNow+`
+			WHERE expires_at <= ?
 			ORDER BY expires_at, user_id, operation
 			FOR UPDATE SKIP LOCKED
 			LIMIT ?
 		)
 		DELETE FROM command_outcomes AS outcomes USING expired
-		WHERE outcomes.ctid = expired.ctid`, s.GetMaster().clock().offsetMicroseconds(), limit)
+		WHERE outcomes.ctid = expired.ctid`, at, limit)
 	if err != nil {
 		return 0, fmt.Errorf("delete expired command outcomes: %w", err)
 	}
@@ -340,17 +355,20 @@ func recordDuplicateBatchOutcome[T any](
 		return nil, err
 	}
 
-	clockOffset := tx.clock().offsetMicroseconds()
+	if err = lockCommandOutcomeReferences(ctx, tx, command.UserID, mutation.auditEventID); err != nil {
+		return nil, err
+	}
+	// The outcome key and its foreign-key references are already protected.
 	if _, err = tx.Exec(
 		ctx,
-		`INSERT INTO command_outcomes (
+		`WITH decision AS MATERIALIZED (SELECT `+sqlClockNow+` AS at)
+		INSERT INTO command_outcomes (
 			user_id, operation, key_digest, fingerprint, outcome, batch_group_digest,
 			duplicate_of_key_digest, original_audit_event_id, created_at, expires_at
 		)
-		VALUES (
-			?, ?, ?, ?, ?::jsonb, ?, ?, ?, `+sqlTransactionNow+`,
-			`+sqlTransactionNow+` + (? * interval '1 millisecond')
-		)`,
+		SELECT ?, ?, ?, ?, ?::jsonb, ?, ?, ?, decision.at, decision.at + (? * interval '1 millisecond')
+		FROM decision`,
+		tx.clock().offsetMicroseconds(),
 		command.UserID.String(),
 		command.Operation,
 		command.KeyDigest[:],
@@ -359,13 +377,26 @@ func recordDuplicateBatchOutcome[T any](
 		command.Batch.GroupDigest[:],
 		command.Batch.DuplicateOfKeyDigest[:],
 		mutation.auditEventID,
-		clockOffset, clockOffset, command.Retention.Milliseconds(),
+		command.Retention.Milliseconds(),
 	); err != nil {
 		return nil, fmt.Errorf("persist duplicate batch outcome: %w", err)
 	}
 
 	command.Batch.Duplicate = true
 	return &idempotentResult[T]{Value: value}, nil
+}
+
+func lockCommandOutcomeReferences(ctx context.Context, tx *sqlxTxWrapper, userID model.UserID, auditID model.AuditEventID) error {
+	var locked bool
+	if err := tx.Get(ctx, &locked, `SELECT true FROM users WHERE id = ? FOR KEY SHARE`, userID.String()); err != nil {
+		return translateError("user", userID.String(), err)
+	}
+	if auditID.IsValid() {
+		if err := tx.Get(ctx, &locked, `SELECT true FROM audit_events WHERE id = ? FOR KEY SHARE`, auditID.String()); err != nil {
+			return translateError("audit_event", auditID.String(), err)
+		}
+	}
+	return nil
 }
 
 // executeAndRecordOutcome executes the mutation and records its bounded
@@ -407,17 +438,20 @@ func executeAndRecordOutcome[T any](ctx context.Context, tx *sqlxTxWrapper, muta
 		batchGroup = command.Batch.GroupDigest[:]
 	}
 
-	clockOffset := tx.clock().offsetMicroseconds()
+	if err = lockCommandOutcomeReferences(ctx, tx, command.UserID, originalAuditID); err != nil {
+		return nil, err
+	}
+	// The outcome key and its foreign-key references are already protected.
 	if _, err = tx.Exec(
 		ctx,
-		`INSERT INTO command_outcomes (
+		`WITH decision AS MATERIALIZED (SELECT `+sqlClockNow+` AS at)
+		INSERT INTO command_outcomes (
 			user_id, operation, key_digest, fingerprint, outcome, batch_group_digest,
 			original_audit_event_id, created_at, expires_at
 		)
-		VALUES (
-			?, ?, ?, ?, ?::jsonb, ?, ?, `+sqlTransactionNow+`,
-			`+sqlTransactionNow+` + (? * interval '1 millisecond')
-		)`,
+		SELECT ?, ?, ?, ?, ?::jsonb, ?, ?, decision.at, decision.at + (? * interval '1 millisecond')
+		FROM decision`,
+		tx.clock().offsetMicroseconds(),
 		command.UserID.String(),
 		command.Operation,
 		command.KeyDigest[:],
@@ -425,7 +459,7 @@ func executeAndRecordOutcome[T any](ctx context.Context, tx *sqlxTxWrapper, muta
 		encoded,
 		batchGroup,
 		persistedAuditID,
-		clockOffset, clockOffset, command.Retention.Milliseconds(),
+		command.Retention.Milliseconds(),
 	); err != nil {
 		return nil, fmt.Errorf("persist idempotent command outcome: %w", err)
 	}
@@ -512,7 +546,7 @@ func recordCommandBatchDuplicateAudit(ctx context.Context, tx *sqlxTxWrapper, au
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = originalAuditID
 	}
-	at, err := jobDatabaseNow(ctx, tx)
+	at, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return err
 	}

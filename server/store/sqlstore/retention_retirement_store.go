@@ -670,14 +670,17 @@ func (s *SQLRetentionStore) BeginPurgeBatch(ctx context.Context, limit int) ([]s
 			RetirementID string `db:"retirement_id"`
 			ObjectID     string `db:"object_id"`
 		}
-		clockOffset := tx.clock().offsetMicroseconds()
-		err := tx.Select(ctx, &rows, `WITH candidates AS MATERIALIZED (
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		err = tx.Select(ctx, &rows, `WITH candidates AS MATERIALIZED (
 				SELECT p.retirement_id, p.object_id, p.verify_after
 				FROM retention_purge_objects p
 				JOIN retention_retirements r ON r.id = p.retirement_id
 				JOIN exam_submissions sub ON sub.id = r.submission_id
 				WHERE p.absence_verified_at IS NULL
-					AND p.verify_after <= `+sqlClockNow+`
+					AND p.verify_after <= ?
 					AND r.state = 'retired'
 					AND sub.work_retired_at IS NOT NULL
 					AND NOT EXISTS(SELECT 1 FROM exam_attempt_workspace_entries WHERE current_object_id = p.object_id)
@@ -687,7 +690,7 @@ func (s *SQLRetentionStore) BeginPurgeBatch(ctx context.Context, limit int) ([]s
 				FOR UPDATE OF p SKIP LOCKED
 			), deferred AS (
 				UPDATE retention_purge_objects p
-				SET verify_after = `+sqlClockNow+`+interval '1 hour'
+				SET verify_after = ?
 				FROM candidates c
 				WHERE p.retirement_id = c.retirement_id
 					AND p.object_id = c.object_id
@@ -696,7 +699,7 @@ func (s *SQLRetentionStore) BeginPurgeBatch(ctx context.Context, limit int) ([]s
 			SELECT d.retirement_id, d.object_id
 			FROM deferred d
 			JOIN candidates c USING(retirement_id, object_id)
-			ORDER BY c.verify_after, d.retirement_id, d.object_id`, clockOffset, limit, clockOffset)
+			ORDER BY c.verify_after, d.retirement_id, d.object_id`, at, limit, at.Add(time.Hour))
 		if err != nil {
 			return nil, err
 		}
@@ -721,20 +724,23 @@ func (s *SQLRetentionStore) BeginPurgeBatch(ctx context.Context, limit int) ([]s
 			ClipID       string `db:"screen_clip_id"`
 			Chunks       int    `db:"chunk_count"`
 		}
-		clockOffset = tx.clock().offsetMicroseconds()
+		at, err = databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
 		if err = tx.Select(ctx, &clips, `WITH candidates AS MATERIALIZED (
 				SELECT p.retirement_id, p.screen_clip_id, p.chunk_count, p.verify_after
 				FROM retention_purge_screen_clips p
 				JOIN retention_retirements r ON r.id = p.retirement_id
 				WHERE p.absence_verified_at IS NULL
-					AND p.verify_after <= `+sqlClockNow+`
+					AND p.verify_after <= ?
 					AND r.state = 'retired'
 				ORDER BY p.verify_after, p.retirement_id, p.screen_clip_id
 				LIMIT ?
 				FOR UPDATE OF p SKIP LOCKED
 			), deferred AS (
 				UPDATE retention_purge_screen_clips p
-				SET verify_after = `+sqlClockNow+`+interval '1 hour'
+				SET verify_after = ?
 				FROM candidates c
 				WHERE p.retirement_id = c.retirement_id
 					AND p.screen_clip_id = c.screen_clip_id
@@ -743,7 +749,7 @@ func (s *SQLRetentionStore) BeginPurgeBatch(ctx context.Context, limit int) ([]s
 			SELECT d.retirement_id, d.screen_clip_id, c.chunk_count
 			FROM deferred d
 			JOIN candidates c USING(retirement_id, screen_clip_id)
-			ORDER BY c.verify_after, d.retirement_id, d.screen_clip_id`, clockOffset, limit-len(result), clockOffset); err != nil {
+			ORDER BY c.verify_after, d.retirement_id, d.screen_clip_id`, at, limit-len(result), at.Add(time.Hour)); err != nil {
 			return nil, err
 		}
 		for _, clip := range clips {
@@ -800,14 +806,16 @@ func (s *SQLRetentionStore) CompletePurge(ctx context.Context, input *store.Rete
 			// An expired upload reservation does not prove an outstanding
 			// remote write cannot finish late. Keep its exact-key reference
 			// and repeat observations; never claim final purge for uncertainty.
-			clockOffset := tx.clock().offsetMicroseconds()
+			// The purge object is already locked.
 			_, err = tx.Exec(
 				ctx,
-				`UPDATE retention_purge_objects
-				SET last_absence_observed_at = `+sqlClockNow+`, verify_after = `+sqlClockNow+`+interval '1 hour'
-				WHERE retirement_id = ?
+				`WITH decision AS MATERIALIZED (SELECT `+sqlClockNow+` AS at)
+			UPDATE retention_purge_objects
+				SET last_absence_observed_at = decision.at, verify_after = decision.at + interval '1 hour'
+				FROM decision
+			WHERE retirement_id = ?
 					AND object_id = ?`,
-				clockOffset, clockOffset, input.RetirementID.String(),
+				tx.clock().offsetMicroseconds(), input.RetirementID.String(),
 				id,
 			)
 			return true, err
@@ -831,15 +839,17 @@ func (s *SQLRetentionStore) CompletePurge(ctx context.Context, input *store.Rete
 			return false, err
 		}
 
-		clockOffset := tx.clock().offsetMicroseconds()
+		// The purge object is already locked and the workspace object is removed.
 		_, err = tx.Exec(
 			ctx,
-			`UPDATE retention_purge_objects
-			SET absence_verified_at = COALESCE(absence_verified_at, `+sqlClockNow+`),
-				last_absence_observed_at = `+sqlClockNow+`, verify_after = `+sqlClockNow+`
+			`WITH decision AS MATERIALIZED (SELECT `+sqlClockNow+` AS at)
+			UPDATE retention_purge_objects
+			SET absence_verified_at = COALESCE(absence_verified_at, decision.at),
+				last_absence_observed_at = decision.at, verify_after = decision.at
+			FROM decision
 			WHERE retirement_id = ?
 				AND object_id = ?`,
-			clockOffset, clockOffset, clockOffset, input.RetirementID.String(),
+			tx.clock().offsetMicroseconds(), input.RetirementID.String(),
 			id,
 		)
 		return true, err
@@ -853,21 +863,26 @@ func (s *SQLRetentionStore) completeScreenClipPurge(ctx context.Context, input *
 	if !input.RetirementID.IsValid() || !input.ScreenClipID.IsValid() || input.ObjectID != "" {
 		return store.NewErrInvalidInput("retention_purge", "completion", nil)
 	}
-	clockOffset := s.GetMaster().clock().offsetMicroseconds()
-	result, err := s.GetMaster().Exec(ctx, `UPDATE retention_purge_screen_clips p
-		SET absence_verified_at = COALESCE(p.absence_verified_at, `+sqlClockNow+`), verify_after = `+sqlClockNow+`
-		FROM retention_retirements r
-		WHERE r.id = p.retirement_id
-			AND r.state = 'retired'
-			AND p.retirement_id = ?
-			AND p.screen_clip_id = ?`, clockOffset, clockOffset, input.RetirementID.String(), input.ScreenClipID.String())
-	if err != nil {
-		return err
-	}
-	if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
-		return store.NewErrNotFound("retention_purge", input.ScreenClipID.String())
-	}
-	return nil
+	_, err := runSQLTransaction(ctx, s.GetMaster().Begin, "screen clip purge completion", func(
+		ctx context.Context, tx *sqlxTxWrapper,
+	) (struct{}, error) {
+		var id string
+		err := tx.Get(ctx, &id, `SELECT p.screen_clip_id FROM retention_purge_screen_clips p
+			JOIN retention_retirements r ON r.id = p.retirement_id
+			WHERE r.state = 'retired' AND p.retirement_id = ? AND p.screen_clip_id = ?
+			FOR UPDATE OF p`, input.RetirementID.String(), input.ScreenClipID.String())
+		if err != nil {
+			return struct{}{}, translateError("retention_purge", input.ScreenClipID.String(), err)
+		}
+		// The purge row is already locked.
+		_, err = tx.Exec(ctx, `WITH decision AS MATERIALIZED (SELECT `+sqlClockNow+` AS at)
+			UPDATE retention_purge_screen_clips p
+			SET absence_verified_at = COALESCE(p.absence_verified_at, decision.at), verify_after = decision.at
+			FROM decision WHERE p.retirement_id = ? AND p.screen_clip_id = ?`,
+			tx.clock().offsetMicroseconds(), input.RetirementID.String(), id)
+		return struct{}{}, err
+	})
+	return err
 }
 
 var _ store.RetentionStore = (*SQLRetentionStore)(nil)

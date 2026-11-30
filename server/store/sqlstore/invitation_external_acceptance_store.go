@@ -84,12 +84,12 @@ func acceptExternalIdentityInvitation(
 		return nil, err
 	}
 
-	state, databaseNow, err := lockExternalInvitationLoginState(ctx, tx, input, provider)
+	state, err := lockExternalInvitationLoginState(ctx, tx, input, provider)
 	if err != nil {
 		return nil, err
 	}
 
-	invitation, err := lockExternalInvitation(ctx, tx, input, state.InvitationID, provider, databaseNow)
+	invitation, err := lockExternalInvitation(ctx, tx, input, state.InvitationID, provider)
 	if err != nil {
 		return nil, err
 	}
@@ -97,6 +97,17 @@ func acceptExternalIdentityInvitation(
 		return nil, err
 	}
 	if err = lockExternalInvitationParticipants(ctx, tx, input, invitation, provider); err != nil {
+		return nil, err
+	}
+
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if !databaseNow.Before(state.ExpiresAt) {
+		return nil, store.NewErrConflict("invitation", "invitation_external_state", nil)
+	}
+	if err = requirePendingInvitation(invitation, databaseNow); err != nil {
 		return nil, err
 	}
 
@@ -145,7 +156,7 @@ func lockExternalInvitationLoginState(
 	tx *sqlxTxWrapper,
 	input *store.ExternalIdentityInvitationAcceptance,
 	provider string,
-) (externalInvitationLoginState, time.Time, error) {
+) (externalInvitationLoginState, error) {
 	var state externalInvitationLoginState
 	if err := tx.Get(
 		ctx,
@@ -156,29 +167,23 @@ func lockExternalInvitationLoginState(
 		FOR UPDATE`,
 		input.ExternalStateID.String(),
 	); err != nil {
-		return state, time.Time{}, translateError("external_login_state", input.ExternalStateID.String(), err)
-	}
-	databaseNow, err := jobDatabaseNow(ctx, tx)
-	if err != nil {
-		return state, time.Time{}, err
+		return state, translateError("external_login_state", input.ExternalStateID.String(), err)
 	}
 	if state.Provider != provider ||
 		state.Purpose != string(model.ExternalAuthenticationPurposeInvitationAdmission) ||
 		state.InvitationID == "" ||
-		!state.ConsumedAt.Valid ||
-		!databaseNow.Before(state.ExpiresAt) {
-		return state, time.Time{}, store.NewErrConflict("invitation", "invitation_external_state", nil)
+		!state.ConsumedAt.Valid {
+		return state, store.NewErrConflict("invitation", "invitation_external_state", nil)
 	}
-	return state, databaseNow, nil
+	return state, nil
 }
 
-// lockExternalInvitation locks the admitted invitation and checks the prepared audit event and its pending window.
+// lockExternalInvitation locks the admitted invitation and checks the prepared audit event.
 func lockExternalInvitation(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExternalIdentityInvitationAcceptance,
 	invitationID, provider string,
-	databaseNow time.Time,
 ) (*model.Invitation, error) {
 	var row invitationRow
 	if err := tx.Get(ctx, &row, `SELECT `+invitationColumns+` FROM invitations WHERE id = ? FOR UPDATE`, invitationID); err != nil {
@@ -189,9 +194,6 @@ func lockExternalInvitation(
 		return nil, err
 	}
 	if err = validateExternalInvitationAudit(input.AuditEvent, invitation, provider); err != nil {
-		return nil, err
-	}
-	if err = requirePendingInvitation(invitation, databaseNow); err != nil {
 		return nil, err
 	}
 	return invitation, nil

@@ -1594,7 +1594,7 @@ func requireAcademicAdministrationImportRowAuthority(
 		return nil
 	}
 
-	at, err := jobDatabaseNow(ctx, tx)
+	at, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return err
 	}
@@ -1793,7 +1793,7 @@ func completeOnboardingImportCommand[T any](
 		return store.NewErrConflict("onboarding_import_row", "row_changed", nil)
 	}
 
-	at, err := jobDatabaseNow(ctx, tx)
+	at, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return err
 	}

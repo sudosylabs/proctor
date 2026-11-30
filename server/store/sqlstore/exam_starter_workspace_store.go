@@ -327,8 +327,11 @@ func (s SQLExamStarterWorkspaceStore) ClaimObjectsForCleanup(
 	}
 
 	var rows []starterWorkspaceObjectRow
-	clockOffset := s.GetMaster().clock().offsetMicroseconds()
-	err := s.GetMaster().Select(
+	at, err := databaseWallTime(ctx, s.GetMaster())
+	if err != nil {
+		return nil, err
+	}
+	err = s.GetMaster().Select(
 		ctx,
 		&rows,
 		`WITH candidates AS (
@@ -337,12 +340,12 @@ func (s SQLExamStarterWorkspaceStore) ClaimObjectsForCleanup(
 			WHERE (
 				(
 					state = 'staged'
-					AND expires_at + (? * interval '1 millisecond') <= `+sqlTransactionNow+`
+					AND expires_at <= ?
 				)
-				OR (state = 'reclaimable' AND reclaim_after <= `+sqlTransactionNow+`)
+				OR (state = 'reclaimable' AND reclaim_after <= ?)
 				OR (
 					state = 'claimed'
-					AND claimed_at + (? * interval '1 millisecond') <= `+sqlTransactionNow+`
+					AND claimed_at <= ?
 				)
 			)
 				AND NOT EXISTS (
@@ -365,19 +368,17 @@ func (s SQLExamStarterWorkspaceStore) ClaimObjectsForCleanup(
 			LIMIT ?
 		)
 		UPDATE exam_starter_workspace_objects AS objects
-		SET state = 'claimed', updated_at = GREATEST(objects.updated_at, `+sqlTransactionNow+`),
-			reclaim_after = COALESCE(objects.reclaim_after, `+sqlTransactionNow+`), claim_token = ?,
-			claimed_at = `+sqlTransactionNow+`
+		SET state = 'claimed', updated_at = GREATEST(objects.updated_at, ?),
+			reclaim_after = COALESCE(objects.reclaim_after, ?), claim_token = ?,
+			claimed_at = ?
 		FROM candidates
 		WHERE objects.id = candidates.id
 		RETURNING objects.id, objects.exam_id, objects.created_by_user_id, objects.created_at,
 			objects.updated_at, objects.expires_at, objects.state, objects.content_version,
 			objects.media_type, objects.size_bytes, objects.sha256, objects.reclaim_after,
 			objects.claim_token, objects.claimed_at`,
-		model.StarterWorkspaceReclaimSafetyWindow.Milliseconds(),
-		clockOffset, clockOffset, model.StarterWorkspaceCleanupClaimLease.Milliseconds(),
-		clockOffset, limit,
-		clockOffset, clockOffset, claimToken, clockOffset,
+		at.Add(-model.StarterWorkspaceReclaimSafetyWindow), at, at.Add(-model.StarterWorkspaceCleanupClaimLease), limit,
+		at, at, claimToken, at,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("claim Starter Workspace objects for cleanup: %w", err)
@@ -474,12 +475,27 @@ func (s SQLExamStarterWorkspaceStore) ReleaseObjectCleanup(ctx context.Context, 
 	if !objectID.IsValid() || strings.TrimSpace(claimToken) == "" || len(claimToken) > 128 {
 		return store.NewErrInvalidInput("exam_starter_workspace_object", "cleanup_release", nil)
 	}
-	result, err := s.GetMaster().Exec(ctx, `UPDATE exam_starter_workspace_objects
-		SET state = 'reclaimable', updated_at = GREATEST(updated_at, `+sqlTransactionNow+`),
-			claim_token = NULL, claimed_at = NULL
-		WHERE id = ?
+	result, err := runSQLTransaction(ctx, s.GetMaster().Begin, "release Starter Workspace object cleanup", func(
+		ctx context.Context, tx *sqlxTxWrapper,
+	) (sql.Result, error) {
+		var lockedID string
+		if err := tx.Get(ctx, &lockedID, `SELECT id FROM exam_starter_workspace_objects
+			WHERE id = ?
 			AND state = 'claimed'
-			AND claim_token = ?`, s.GetMaster().clock().offsetMicroseconds(), objectID.String(), claimToken)
+			AND claim_token = ? FOR UPDATE`, objectID.String(), claimToken); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, store.NewErrConflict("exam_starter_workspace_object", "workspace_cleanup_claim", nil)
+			}
+			return nil, err
+		}
+		// The claim row is locked and the update uses the same key and token.
+		return tx.Exec(ctx, `UPDATE exam_starter_workspace_objects
+			SET state = 'reclaimable', updated_at = GREATEST(updated_at, `+sqlClockNow+`),
+				claim_token = NULL, claimed_at = NULL
+			WHERE id = ?
+				AND state = 'claimed'
+				AND claim_token = ?`, tx.clock().offsetMicroseconds(), objectID.String(), claimToken)
+	})
 	if err != nil {
 		return fmt.Errorf("release Starter Workspace object cleanup: %w", err)
 	}
@@ -1020,11 +1036,11 @@ func consumeStarterWorkspaceObject(
 		return nil, store.NewErrConflict("exam_starter_workspace_object", "workspace_object_state", nil)
 	}
 
-	var expired bool
-	if err := tx.Get(ctx, &expired, `SELECT ? <= `+sqlTransactionNow, row.ExpiresAt, tx.clock().offsetMicroseconds()); err != nil {
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return nil, fmt.Errorf("check Starter Workspace object expiry: %w", err)
 	}
-	if expired {
+	if !now.Before(row.ExpiresAt) {
 		return nil, store.NewErrConflict("exam_starter_workspace_object", "workspace_object_expired", nil)
 	}
 
@@ -1037,7 +1053,7 @@ func consumeStarterWorkspaceObject(
 		ExpiresAt:       model.TimeUTC(row.ExpiresAt),
 		State:           model.StarterWorkspaceObjectStaged,
 	}
-	if err := object.MarkCurrent(input.ContentVersion, input.MediaType, input.SizeBytes, input.SHA256, input.ChangedAt); err != nil {
+	if err := object.MarkCurrent(input.ContentVersion, input.MediaType, input.SizeBytes, input.SHA256, transitionInstant(now, row.UpdatedAt)); err != nil {
 		return nil, store.NewErrInvalidInput("exam_starter_workspace_object", "content", nil).Wrap(err)
 	}
 

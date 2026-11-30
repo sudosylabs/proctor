@@ -12,6 +12,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -38,7 +39,8 @@ func lockAttemptEnvironmentReadGuard(
 		}
 		return fmt.Errorf("lock execution environment Attempt: %w", err)
 	}
-	return checkAttemptEnvironmentOwner(ctx, tx, access, state)
+	_, err := checkAttemptEnvironmentOwner(ctx, tx, access, state)
+	return err
 }
 
 // checkAttemptEnvironmentOwner requires the access's lease and incarnation to
@@ -49,24 +51,30 @@ func checkAttemptEnvironmentOwner(
 	tx *sqlxTxWrapper,
 	access store.ExamAttemptWorkspaceEnvironmentAccess,
 	attemptState string,
-) error {
+) (time.Time, error) {
 	if attemptState == string(model.ExamAttemptSubmitted) {
-		return store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
+		return time.Time{}, store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
 	}
-	var current []int64
-	if err := tx.Select(ctx, &current, `SELECT lease.fence
+	var expiresAt time.Time
+	if err := tx.Get(ctx, &expiresAt, `SELECT lease.expires_at
 		FROM attempt_runtime_leases lease
 		JOIN exam_attempt_environments environment ON environment.exam_attempt_id = lease.exam_attempt_id
 		WHERE lease.exam_attempt_id = ?
 			AND lease.fence = ?
-			AND lease.expires_at > `+sqlStatementNow+`
 			AND environment.incarnation = ?
 			AND environment.state <> 'ended'
-		FOR SHARE OF lease, environment`, access.AttemptID.String(), access.Fence, tx.clock().offsetMicroseconds(), access.Incarnation); err != nil {
-		return fmt.Errorf("check execution environment owner: %w", err)
+		FOR SHARE OF lease, environment`, access.AttemptID.String(), access.Fence, access.Incarnation); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return time.Time{}, store.NewErrConflict("attempt_environment", "attempt_environment_owner", nil)
+		}
+		return time.Time{}, fmt.Errorf("lock execution environment owner: %w", err)
 	}
-	if len(current) != 1 {
-		return store.NewErrConflict("attempt_environment", "attempt_environment_owner", nil)
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("read execution environment owner time: %w", err)
 	}
-	return nil
+	if !now.Before(expiresAt) {
+		return time.Time{}, store.NewErrConflict("attempt_environment", "attempt_environment_owner", nil)
+	}
+	return now, nil
 }

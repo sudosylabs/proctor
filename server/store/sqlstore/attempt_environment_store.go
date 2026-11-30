@@ -311,16 +311,14 @@ func (s SQLAttemptEnvironmentStore) SaveOwner(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*model.AttemptEnvironment, error) {
-		var held bool
-		if err := tx.Get(ctx, &held, `SELECT EXISTS (
-				SELECT 1 FROM attempt_runtime_leases
-				WHERE exam_attempt_id = ? AND node_id = ? AND fence = ? AND expires_at > `+sqlClockNow+`
-				FOR SHARE
-			)`, input.Lease.AttemptID.String(), input.Lease.NodeID, input.Lease.Fence, tx.clock().offsetMicroseconds()); err != nil {
-			return nil, fmt.Errorf("check attempt runtime lease: %w", err)
-		}
-		if !held {
-			return nil, store.ErrAttemptRuntimeLeaseLost
+		var expiresAt time.Time
+		if err := tx.Get(ctx, &expiresAt, `SELECT expires_at FROM attempt_runtime_leases
+			WHERE exam_attempt_id = ? AND node_id = ? AND fence = ? FOR SHARE`,
+			input.Lease.AttemptID.String(), input.Lease.NodeID, input.Lease.Fence); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, store.ErrAttemptRuntimeLeaseLost
+			}
+			return nil, fmt.Errorf("lock attempt runtime lease: %w", err)
 		}
 		var row attemptEnvironmentRow
 		if err := tx.Get(ctx, &row, `SELECT `+attemptEnvironmentColumns+`
@@ -334,12 +332,15 @@ func (s SQLAttemptEnvironmentStore) SaveOwner(
 		if err != nil {
 			return nil, err
 		}
-		if current.Revision != input.ExpectedRevision {
-			return nil, store.NewErrConflict("attempt_environment", "attempt_environment_revision", nil)
-		}
 		now, err := databaseWallTime(ctx, tx)
 		if err != nil {
 			return nil, fmt.Errorf("read attempt environment save time: %w", err)
+		}
+		if !now.Before(expiresAt) {
+			return nil, store.ErrAttemptRuntimeLeaseLost
+		}
+		if current.Revision != input.ExpectedRevision {
+			return nil, store.NewErrConflict("attempt_environment", "attempt_environment_revision", nil)
 		}
 		saved := *current
 		owner := input.Environment
@@ -520,6 +521,7 @@ func (s SQLAttemptEnvironmentStore) RecordSettleIncomplete(ctx context.Context, 
 			input.Settle, detail, input.ObservedAt); err != nil {
 			return struct{}{}, err
 		}
+		// The environment row is already locked for settle completion.
 		if _, err = tx.Exec(ctx, `UPDATE exam_attempt_environments
 			SET settle_completed = ?, revision = revision + 1, updated_at = GREATEST(updated_at, `+sqlClockNow+`)
 			WHERE exam_attempt_id = ?`, input.Settle, tx.clock().offsetMicroseconds(), input.AttemptID.String()); err != nil {

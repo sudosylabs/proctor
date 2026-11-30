@@ -161,13 +161,13 @@ func testStudentProgressionCrossPeriod(t *testing.T, ss store.Store) {
 		Permissions: []string{string(model.ActionAcademicProgressionManage), string(model.ActionClassMembersManage)}})
 	require.NoError(t, err)
 	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: actor.ID, RoleID: authorityRole.ID, ScopeType: model.RoleScopeInstitution,
-		ScopeID: fixture.institution.ID.String(), StartsAt: model.NowUTC().Add(-time.Minute)})
+		ScopeID: fixture.institution.ID.String(), StartsAt: DatabaseNow(t, ss).Add(-time.Minute)})
 	require.NoError(t, err)
 	session, credentials, _ := saveSession(t, ctx, ss, actor.ID.String(), 10)
 	principal := model.Principal{UserID: actor.ID, SessionID: session.ID, CredentialID: model.PrincipalCredentialID(credentials[0].ID),
 		CredentialType: model.CredentialSessionAccess, AuthenticationMethod: "password", AuthenticationStrength: model.AuthenticationSingleFactor,
 		ClientType: session.ClientType, AuthenticatedAt: session.AuthenticatedAt}
-	at := model.NowUTC()
+	at := DatabaseNow(t, ss)
 	importID := model.NewOnboardingImportID()
 	previewJob, err := model.NewJob(model.NewJobID(), model.JobTypeStudentProgressionPreview, json.RawMessage(`{"import_id":"`+importID.String()+`"}`), "progression-preview:"+importID.String(), at, at, 3)
 	require.NoError(t, err)
@@ -257,7 +257,7 @@ func testOnboardingImportAcademicAdministration(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	institution := saveInstitution(t, ctx, ss)
 	actor, target := saveUser(t, ctx, ss), saveUser(t, ctx, ss)
-	at := model.NowUTC().Add(-time.Minute)
+	at := DatabaseNow(t, ss).Add(-time.Minute)
 	authorityRole, err := SaveRole(ctx, ss, &model.Role{Name: "administration-import-authority-" + model.NewID(), DisplayName: "Administration Import Authority",
 		Permissions: []string{string(model.ActionOnboardingBatchManage), string(model.ActionUserManage)}})
 	require.NoError(t, err)
@@ -361,7 +361,7 @@ func testOnboardingImportTeacherAndRoleNoOps(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	unit, _ := saveProgrammeParents(t, ctx, ss, "onboarding-cross-kind-"+model.NewID())
 	actor := saveUser(t, ctx, ss)
-	at := model.NowUTC().Add(-time.Minute)
+	at := DatabaseNow(t, ss).Add(-time.Minute)
 	targetRole, err := SaveRole(ctx, ss, &model.Role{Name: "onboarding-target-" + model.NewID(), DisplayName: "Onboarding Target",
 		Permissions: []string{string(model.ActionAcademicUnitView)}})
 	require.NoError(t, err)
@@ -764,11 +764,11 @@ func testInvitationBatchCommandIdempotency(t *testing.T, ss store.Store) {
 
 	newHash := model.HashInvitationClaim(model.NewCredentialToken())
 	occurrence, delivery, job := invitationLifecycleMailFixture(t, created.Invitation.ID, inviter.ID,
-		model.MailTemplateAccessStudentClassInvitation, model.JobTypeMailDeliverCredential, model.NowUTC(), created.Invitation.ExpiresAt)
+		model.MailTemplateAccessStudentClassInvitation, model.JobTypeMailDeliverCredential, DatabaseNow(t, ss), created.Invitation.ExpiresAt)
 	resendAudit := saveInvitationLifecycleAuditAttempt(t, ctx, ss, inviter.ID, class.ID.String(), "invitation.resend")
 	resend := &store.InvitationResend{ID: created.Invitation.ID, ExpectedRevision: created.Invitation.Revision,
 		ClaimHash: newHash, Occurrence: occurrence, Delivery: delivery, DeliveryJob: job, ActorUserID: inviter.ID,
-		AuditEventID: resendAudit.ID, AuditAt: model.NowUTC()}
+		AuditEventID: resendAudit.ID, AuditAt: DatabaseNow(t, ss)}
 	resendCommand := invitationTestCommand(inviter.ID, "invitation.resend", "batch-row-1", "same-resend")
 	resent, err := ss.Invitation().Resend(ctx, resend, resendCommand)
 	require.NoError(t, err)
@@ -776,11 +776,11 @@ func testInvitationBatchCommandIdempotency(t *testing.T, ss store.Store) {
 	require.Equal(t, created.Invitation.Revision+1, resent.Record.Invitation.Revision)
 
 	replayOccurrence, replayDelivery, replayJob := invitationLifecycleMailFixture(t, created.Invitation.ID, inviter.ID,
-		model.MailTemplateAccessStudentClassInvitation, model.JobTypeMailDeliverCredential, model.NowUTC(), created.Invitation.ExpiresAt)
+		model.MailTemplateAccessStudentClassInvitation, model.JobTypeMailDeliverCredential, DatabaseNow(t, ss), created.Invitation.ExpiresAt)
 	replayResendAudit := saveInvitationLifecycleAuditAttempt(t, ctx, ss, inviter.ID, class.ID.String(), "invitation.resend")
 	replayResend := &store.InvitationResend{ID: created.Invitation.ID, ExpectedRevision: created.Invitation.Revision,
 		ClaimHash: model.HashInvitationClaim(model.NewCredentialToken()), Occurrence: replayOccurrence, Delivery: replayDelivery,
-		DeliveryJob: replayJob, ActorUserID: inviter.ID, AuditEventID: replayResendAudit.ID, AuditAt: model.NowUTC()}
+		DeliveryJob: replayJob, ActorUserID: inviter.ID, AuditEventID: replayResendAudit.ID, AuditAt: DatabaseNow(t, ss)}
 	replayedResend, err := ss.Invitation().Resend(ctx, replayResend, resendCommand)
 	require.NoError(t, err)
 	require.True(t, replayedResend.Replayed)
@@ -793,7 +793,7 @@ func testInvitationBatchCommandIdempotency(t *testing.T, ss store.Store) {
 	duplicate, err := ss.Invitation().RecordBatchDuplicate(ctx, &store.InvitationBatchDuplicate{
 		LifecycleID: created.Invitation.ID, ExpectedRevision: created.Invitation.Revision, ActorUserID: inviter.ID,
 		CanonicalOperation: resendCommand.Operation, CanonicalKeyDigest: resendCommand.KeyDigest, CanonicalFingerprint: resendCommand.Fingerprint,
-		AuditEventID: duplicateAudit.ID, AuditAt: model.NowUTC(),
+		AuditEventID: duplicateAudit.ID, AuditAt: DatabaseNow(t, ss),
 	}, duplicateCommand)
 	require.NoError(t, err)
 	require.True(t, duplicate.Duplicate)
@@ -805,7 +805,7 @@ func testInvitationBatchCommandIdempotency(t *testing.T, ss store.Store) {
 		LifecycleID: created.Invitation.ID, ExpectedRevision: created.Invitation.Revision, ActorUserID: inviter.ID,
 		CanonicalOperation: resendCommand.Operation, CanonicalKeyDigest: resendCommand.KeyDigest,
 		CanonicalFingerprint: sha256.Sum256([]byte("missing-canonical-fingerprint")),
-		AuditEventID:         staleAudit.ID, AuditAt: model.NowUTC(),
+		AuditEventID:         staleAudit.ID, AuditAt: DatabaseNow(t, ss),
 	}, staleCommand)
 	require.True(t, store.IsConflict(err), "stale lifecycle duplicate without canonical outcome error")
 }
@@ -816,7 +816,7 @@ func testInvitationBatchDuplicateRechecksCurrentInviterAuthority(t *testing.T, s
 	candidate := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt).Invitation
 	candidate.TargetEmail = "duplicate-authority-" + model.NewID() + "@example.edu"
 	require.NoError(t, candidate.Validate())
-	endedAt := model.NowUTC().Add(-1_000 * time.Millisecond)
+	endedAt := DatabaseNow(t, ss).Add(-1_000 * time.Millisecond)
 	_, err := EndRoleBinding(ctx, ss, binding.ID, endedAt)
 	require.NoError(t, err)
 	attempt := saveInvitationLifecycleAuditAttempt(t, ctx, ss, inviter.ID, class.ID.String(), "onboarding_batch.duplicate")
@@ -934,24 +934,24 @@ func testInvitationAdministrationRevokeAndReplaceAreRevisionFenced(t *testing.T,
 		AcademicPeriodID: fixture.period.ID, IntendedStartsAt: fixture.period.StartsAt,
 		IntendedEndsAt: model.OptionalTimeFrom(fixture.period.EndsAt), InviterUserID: inviter.ID,
 		ScopeType: model.RoleScopeClass, ScopeID: class.ID.String(),
-		ClaimHash: model.HashInvitationClaim(model.NewCredentialToken()), IssuedAt: model.NowUTC()})
+		ClaimHash: model.HashInvitationClaim(model.NewCredentialToken()), IssuedAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	replacementOccurrence, replacementDelivery, replacementJob := invitationLifecycleMailFixture(t, changed.ID, inviter.ID,
-		model.MailTemplateAccessStudentClassInvitation, model.JobTypeMailDeliverCredential, model.NowUTC(), changed.ExpiresAt)
+		model.MailTemplateAccessStudentClassInvitation, model.JobTypeMailDeliverCredential, DatabaseNow(t, ss), changed.ExpiresAt)
 	supersedeAudit := saveInvitationLifecycleAuditAttempt(t, ctx, ss, inviter.ID, class.ID.String(), "invitation.supersede")
 	replacementAudit := saveInvitationLifecycleAuditAttempt(t, ctx, ss, inviter.ID, class.ID.String(), "invitation.replacement_issue")
 	replacement := &store.InvitationReplacement{CurrentID: current.ID, ExpectedRevision: current.Revision,
 		Replacement: changed, Lifetime: model.InvitationLifetime, Occurrence: replacementOccurrence,
 		Delivery: replacementDelivery, DeliveryJob: replacementJob, ActorUserID: inviter.ID,
 		CurrentAuditEventID: supersedeAudit.ID, ReplacementAuditEventID: replacementAudit.ID,
-		AuditAt: model.NowUTC()}
+		AuditAt: DatabaseNow(t, ss)}
 
 	revocationOccurrence, revocationDelivery, revocationJob := invitationLifecycleMailFixture(t, current.ID, inviter.ID,
-		model.MailTemplateAccessInvitationRevoked, model.JobTypeMailDeliver, model.NowUTC(), model.NowUTC().Add(24*time.Hour))
+		model.MailTemplateAccessInvitationRevoked, model.JobTypeMailDeliver, DatabaseNow(t, ss), DatabaseNow(t, ss).Add(24*time.Hour))
 	revocationAudit := saveInvitationLifecycleAuditAttempt(t, ctx, ss, inviter.ID, class.ID.String(), "invitation.revoke")
 	revocation := &store.InvitationRevocation{ID: current.ID, ExpectedRevision: current.Revision, ActorUserID: inviter.ID,
 		RevocationNotice: &store.PreparedMail{Occurrence: revocationOccurrence, Delivery: revocationDelivery, Job: revocationJob},
-		AuditEventID:     revocationAudit.ID, AuditAt: model.NowUTC()}
+		AuditEventID:     revocationAudit.ID, AuditAt: DatabaseNow(t, ss)}
 
 	var revoked *store.InvitationAdministrationCommandResult
 	var replaced *store.InvitationAdministrationRecord
@@ -1011,11 +1011,11 @@ func testInvitationAdministrationResendIsRevisionFenced(t *testing.T, ss store.S
 	inputs := make([]*store.InvitationResend, 2)
 	for index := range inputs {
 		occurrence, delivery, job := invitationLifecycleMailFixture(t, invitation.ID, inviter.ID,
-			model.MailTemplateAccessStudentClassInvitation, model.JobTypeMailDeliverCredential, model.NowUTC(), invitation.ExpiresAt)
+			model.MailTemplateAccessStudentClassInvitation, model.JobTypeMailDeliverCredential, DatabaseNow(t, ss), invitation.ExpiresAt)
 		audit := saveInvitationLifecycleAuditAttempt(t, ctx, ss, inviter.ID, class.ID.String(), "invitation.resend")
 		inputs[index] = &store.InvitationResend{ID: invitation.ID, ExpectedRevision: invitation.Revision,
 			ClaimHash: model.HashInvitationClaim(model.NewCredentialToken()), Occurrence: occurrence, Delivery: delivery,
-			DeliveryJob: job, ActorUserID: inviter.ID, AuditEventID: audit.ID, AuditAt: model.NowUTC()}
+			DeliveryJob: job, ActorUserID: inviter.ID, AuditEventID: audit.ID, AuditAt: DatabaseNow(t, ss)}
 	}
 	results := make([]*store.InvitationAdministrationCommandResult, 2)
 	errors := make([]error, 2)
@@ -1083,11 +1083,11 @@ func testInvitationAdministrationLifecycle(t *testing.T, ss store.Store) {
 	oldHash := invitation.ClaimHash
 	newHash := model.HashInvitationClaim(model.NewCredentialToken())
 	occurrence, delivery, job := invitationLifecycleMailFixture(t, invitation.ID, inviter.ID,
-		model.MailTemplateAccessStudentClassInvitation, model.JobTypeMailDeliverCredential, model.NowUTC(), invitation.ExpiresAt)
+		model.MailTemplateAccessStudentClassInvitation, model.JobTypeMailDeliverCredential, DatabaseNow(t, ss), invitation.ExpiresAt)
 	audit := saveInvitationLifecycleAuditAttempt(t, ctx, ss, inviter.ID, class.ID.String(), "invitation.resend")
 	resentResult, err := ss.Invitation().Resend(ctx, &store.InvitationResend{ID: invitation.ID, ExpectedRevision: invitation.Revision,
 		ClaimHash: newHash, Occurrence: occurrence, Delivery: delivery, DeliveryJob: job, ActorUserID: inviter.ID,
-		AuditEventID: audit.ID, AuditAt: model.NowUTC()}, nil)
+		AuditEventID: audit.ID, AuditAt: DatabaseNow(t, ss)}, nil)
 	require.NoError(t, err)
 	resent := resentResult.Record
 	require.Equal(t, newHash, resent.Invitation.ClaimHash)
@@ -1103,20 +1103,20 @@ func testInvitationAdministrationLifecycle(t *testing.T, ss store.Store) {
 	require.Empty(t, obsolete.EncryptedPayload)
 	require.Equal(t, model.MailDeliveryObsoleteCode, obsolete.PublicFailureCode)
 
-	sending, err := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: 1, At: model.NowUTC()})
+	sending, err := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: 1, At: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	accepted, err := ss.Mail().CompleteDelivery(ctx, &store.MailDeliveryCompletion{DeliveryID: sending.ID,
-		ExpectedRevision: sending.Revision, Kind: store.MailDeliveryCompletionAccepted, At: model.NowUTC()})
+		ExpectedRevision: sending.Revision, Kind: store.MailDeliveryCompletionAccepted, At: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.Equal(t, model.MailDeliveryAccepted, accepted.State)
 	require.Empty(t, accepted.EncryptedPayload)
 	revocationOccurrence, revocationDelivery, revocationJob := invitationLifecycleMailFixture(t, invitation.ID, inviter.ID,
-		model.MailTemplateAccessInvitationRevoked, model.JobTypeMailDeliver, model.NowUTC(), model.NowUTC().Add(24*time.Hour))
+		model.MailTemplateAccessInvitationRevoked, model.JobTypeMailDeliver, DatabaseNow(t, ss), DatabaseNow(t, ss).Add(24*time.Hour))
 	revocationAudit := saveInvitationLifecycleAuditAttempt(t, ctx, ss, inviter.ID, class.ID.String(), "invitation.revoke")
 	revokedResult, err := ss.Invitation().Revoke(ctx, &store.InvitationRevocation{ID: invitation.ID,
 		ExpectedRevision: resent.Invitation.Revision, ActorUserID: inviter.ID,
 		RevocationNotice: &store.PreparedMail{Occurrence: revocationOccurrence, Delivery: revocationDelivery, Job: revocationJob},
-		AuditEventID:     revocationAudit.ID, AuditAt: model.NowUTC()}, nil)
+		AuditEventID:     revocationAudit.ID, AuditAt: DatabaseNow(t, ss)}, nil)
 	require.NoError(t, err)
 	revoked := revokedResult.Record
 	require.Equal(t, model.InvitationRevoked, revoked.Invitation.State)
@@ -1134,12 +1134,12 @@ func testInvitationAdministrationLifecycle(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	unsent := unsentIssued.Invitation
 	unusedOccurrence, unusedDelivery, unusedJob := invitationLifecycleMailFixture(t, unsent.ID, unsentInviter.ID,
-		model.MailTemplateAccessInvitationRevoked, model.JobTypeMailDeliver, model.NowUTC(), model.NowUTC().Add(24*time.Hour))
+		model.MailTemplateAccessInvitationRevoked, model.JobTypeMailDeliver, DatabaseNow(t, ss), DatabaseNow(t, ss).Add(24*time.Hour))
 	unsentAudit := saveInvitationLifecycleAuditAttempt(t, ctx, ss, unsentInviter.ID, unsentClass.ID.String(), "invitation.revoke")
 	unsentRevokedResult, err := ss.Invitation().Revoke(ctx, &store.InvitationRevocation{ID: unsent.ID,
 		ExpectedRevision: unsent.Revision, ActorUserID: unsentInviter.ID,
 		RevocationNotice: &store.PreparedMail{Occurrence: unusedOccurrence, Delivery: unusedDelivery, Job: unusedJob},
-		AuditEventID:     unsentAudit.ID, AuditAt: model.NowUTC()}, nil)
+		AuditEventID:     unsentAudit.ID, AuditAt: DatabaseNow(t, ss)}, nil)
 	require.NoError(t, err)
 	unsentRevoked := unsentRevokedResult.Record
 	require.Equal(t, model.InvitationRevoked, unsentRevoked.Invitation.State)
@@ -1160,18 +1160,18 @@ func testInvitationAdministrationLifecycle(t *testing.T, ss store.Store) {
 	current := currentIssued.Invitation
 	samePackage := *current
 	samePackage.ID, samePackage.ClaimHash = model.NewInvitationID(), model.HashInvitationClaim(model.NewCredentialToken())
-	samePackage.CreatedAt, samePackage.UpdatedAt = model.NowUTC(), model.NowUTC()
+	samePackage.CreatedAt, samePackage.UpdatedAt = DatabaseNow(t, ss), DatabaseNow(t, ss)
 	samePackage.ExpiresAt, samePackage.Revision = samePackage.CreatedAt.Add(model.InvitationLifetime), 1
 	require.NoError(t, samePackage.Validate())
 	sameOccurrence, sameDelivery, sameJob := invitationLifecycleMailFixture(t, samePackage.ID, replacementInviter.ID,
-		model.MailTemplateAccessStudentClassInvitation, model.JobTypeMailDeliverCredential, model.NowUTC(), samePackage.ExpiresAt)
+		model.MailTemplateAccessStudentClassInvitation, model.JobTypeMailDeliverCredential, DatabaseNow(t, ss), samePackage.ExpiresAt)
 	sameCurrentAudit := saveInvitationLifecycleAuditAttempt(t, ctx, ss, replacementInviter.ID, replacementClass.ID.String(), "invitation.supersede")
 	sameReplacementAudit := saveInvitationLifecycleAuditAttempt(t, ctx, ss, replacementInviter.ID, replacementClass.ID.String(), "invitation.replacement_issue")
 	_, err = ss.Invitation().Replace(ctx, &store.InvitationReplacement{CurrentID: current.ID,
 		ExpectedRevision: current.Revision, Replacement: &samePackage, Lifetime: model.InvitationLifetime,
 		Occurrence: sameOccurrence, Delivery: sameDelivery, DeliveryJob: sameJob, ActorUserID: replacementInviter.ID,
 		CurrentAuditEventID: sameCurrentAudit.ID, ReplacementAuditEventID: sameReplacementAudit.ID,
-		AuditAt: model.NowUTC()})
+		AuditAt: DatabaseNow(t, ss)})
 	require.True(t, store.IsConflict(err), "unchanged Replace() error")
 	_, err = ss.Mail().GetDelivery(ctx, sameDelivery.ID)
 	require.True(t, store.IsNotFound(err), "unchanged replacement delivery")
@@ -1187,17 +1187,17 @@ func testInvitationAdministrationLifecycle(t *testing.T, ss store.Store) {
 		AcademicPeriodID: replacementFixture.period.ID, IntendedStartsAt: replacementFixture.period.StartsAt,
 		IntendedEndsAt: model.OptionalTimeFrom(replacementFixture.period.EndsAt), InviterUserID: replacementInviter.ID,
 		ScopeType: model.RoleScopeClass, ScopeID: replacementTargetClass.ID.String(),
-		ClaimHash: model.HashInvitationClaim(model.NewCredentialToken()), IssuedAt: model.NowUTC()})
+		ClaimHash: model.HashInvitationClaim(model.NewCredentialToken()), IssuedAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	replacementOccurrence, replacementDelivery, replacementJob := invitationLifecycleMailFixture(t, candidate.ID, replacementInviter.ID,
-		model.MailTemplateAccessStudentClassInvitation, model.JobTypeMailDeliverCredential, model.NowUTC(), candidate.ExpiresAt)
+		model.MailTemplateAccessStudentClassInvitation, model.JobTypeMailDeliverCredential, DatabaseNow(t, ss), candidate.ExpiresAt)
 	supersedeAudit := saveInvitationLifecycleAuditAttempt(t, ctx, ss, replacementInviter.ID, replacementClass.ID.String(), "invitation.supersede")
 	replacementAudit := saveInvitationLifecycleAuditAttempt(t, ctx, ss, replacementInviter.ID, replacementTargetClass.ID.String(), "invitation.replacement_issue")
 	replaced, err := ss.Invitation().Replace(ctx, &store.InvitationReplacement{CurrentID: current.ID,
 		ExpectedRevision: current.Revision, Replacement: candidate, Lifetime: model.InvitationLifetime,
 		Occurrence: replacementOccurrence, Delivery: replacementDelivery, DeliveryJob: replacementJob, ActorUserID: replacementInviter.ID,
 		CurrentAuditEventID: supersedeAudit.ID, ReplacementAuditEventID: replacementAudit.ID,
-		AuditAt: model.NowUTC()})
+		AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.Equal(t, candidate.ID, replaced.Invitation.ID)
 	require.Equal(t, model.InvitationPending, replaced.Invitation.State)
@@ -1228,7 +1228,7 @@ func invitationAdministrationFixture(t *testing.T, ctx context.Context, ss store
 	role, err := SaveRole(ctx, ss, &model.Role{Name: "invitation-admin-" + suffix + "-" + model.NewID(), DisplayName: "Invitation administrator",
 		Permissions: []string{string(model.ActionInvitationCreate), string(model.ActionInvitationManage), string(model.ActionClassMembersManage), string(model.ActionOnboardingBatchManage)}})
 	require.NoError(t, err)
-	at := model.NowUTC().Add(-time.Minute)
+	at := DatabaseNow(t, ss).Add(-time.Minute)
 	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: inviter.ID, RoleID: role.ID,
 		ScopeType: model.RoleScopeClass, ScopeID: class.ID.String(), StartsAt: at.Add(-time.Second)})
 	require.NoError(t, err)
@@ -1298,7 +1298,7 @@ func scopedRoleInvitationRaceFixture(t *testing.T, ctx context.Context, ss store
 	t.Helper()
 	unit, _ := saveProgrammeParents(t, ctx, ss, "scoped-role-race-"+suffix+model.NewID())
 	inviter, existing := saveUser(t, ctx, ss), saveUser(t, ctx, ss)
-	at := model.NowUTC().Add(-time.Minute)
+	at := DatabaseNow(t, ss).Add(-time.Minute)
 	issuerRole, err := SaveRole(ctx, ss, &model.Role{Name: "scoped-role-race-issuer-" + model.NewID(), DisplayName: "Scoped Role Race Issuer",
 		Permissions: []string{string(model.ActionInvitationCreate), string(model.ActionRoleBindingManage), string(model.ActionAcademicAuditView)}})
 	require.NoError(t, err)
@@ -1321,7 +1321,7 @@ func scopedRoleInvitationRaceFixture(t *testing.T, ctx context.Context, ss store
 	require.NoError(t, err)
 	invitation := invitationIssued.Invitation
 	session, _, _ := saveSession(t, ctx, ss, existing.ID.String(), 10)
-	acceptance := scopedRoleInvitationAcceptanceFixture(t, ctx, ss, invitation, existing.ID, session.ID, model.NowUTC())
+	acceptance := scopedRoleInvitationAcceptanceFixture(t, ctx, ss, invitation, existing.ID, session.ID, DatabaseNow(t, ss))
 	return invitation, issuerBinding, targetRole, acceptance
 }
 
@@ -1329,7 +1329,7 @@ func testInstitutionRoleInvitationExistingUserAtomicAndReplaySafe(t *testing.T, 
 	ctx := context.Background()
 	unit, _ := saveProgrammeParents(t, ctx, ss, "institution-role-"+model.NewID())
 	inviter, existing := saveUser(t, ctx, ss), saveUser(t, ctx, ss)
-	issuedAt := model.NowUTC().Add(-time.Minute)
+	issuedAt := DatabaseNow(t, ss).Add(-time.Minute)
 	issuerRole, err := SaveRole(ctx, ss, &model.Role{Name: "institution-role-issuer-" + model.NewID(), DisplayName: "Institution Role Issuer",
 		Permissions: []string{string(model.ActionInvitationCreate), string(model.ActionRoleBindingManage), string(model.ActionAuditView)}})
 	require.NoError(t, err)
@@ -1351,8 +1351,8 @@ func testInstitutionRoleInvitationExistingUserAtomicAndReplaySafe(t *testing.T, 
 	created := creationResult.Invitation
 	session, _, _ := saveSession(t, ctx, ss, existing.ID.String(), 10)
 	acceptances := []*store.ScopedRoleInvitationAcceptance{
-		scopedRoleInvitationAcceptanceFixture(t, ctx, ss, created, existing.ID, session.ID, model.NowUTC()),
-		scopedRoleInvitationAcceptanceFixture(t, ctx, ss, created, existing.ID, session.ID, model.NowUTC()),
+		scopedRoleInvitationAcceptanceFixture(t, ctx, ss, created, existing.ID, session.ID, DatabaseNow(t, ss)),
+		scopedRoleInvitationAcceptanceFixture(t, ctx, ss, created, existing.ID, session.ID, DatabaseNow(t, ss)),
 	}
 	results := make([]*store.ScopedRoleInvitationAcceptanceResult, 2)
 	errors := make([]error, 2)
@@ -1384,7 +1384,7 @@ func testInstitutionRoleInvitationExistingUserAtomicAndReplaySafe(t *testing.T, 
 	require.Equal(t, targetRole.ID, accepted.RoleBinding.RoleID)
 	require.Equal(t, model.RoleScopeInstitution, accepted.RoleBinding.ScopeType)
 	require.Equal(t, unit.InstitutionID.String(), accepted.RoleBinding.ScopeID)
-	replayAcceptance := scopedRoleInvitationAcceptanceFixture(t, ctx, ss, created, existing.ID, session.ID, model.NowUTC())
+	replayAcceptance := scopedRoleInvitationAcceptanceFixture(t, ctx, ss, created, existing.ID, session.ID, DatabaseNow(t, ss))
 	replayed, err := ss.Invitation().AcceptScopedRole(ctx, replayAcceptance)
 	require.NoError(t, err)
 	requireScopedRoleAcceptanceAuditSuccess(t, ctx, ss, replayAcceptance)
@@ -1396,7 +1396,7 @@ func testScopedRoleInvitationExistingUserAtomicAndReplaySafe(t *testing.T, ss st
 	ctx := context.Background()
 	unit, _ := saveProgrammeParents(t, ctx, ss, "scoped-role-"+model.NewID())
 	inviter, existing, other := saveUser(t, ctx, ss), saveUser(t, ctx, ss), saveUser(t, ctx, ss)
-	issuedAt := model.NowUTC().Add(-time.Minute)
+	issuedAt := DatabaseNow(t, ss).Add(-time.Minute)
 	issuerRole, err := SaveRole(ctx, ss, &model.Role{Name: "scoped-role-issuer-" + model.NewID(), DisplayName: "Scoped Role Issuer",
 		Permissions: []string{string(model.ActionInvitationCreate), string(model.ActionRoleBindingManage), string(model.ActionAcademicAuditView)}})
 	require.NoError(t, err)
@@ -1422,7 +1422,7 @@ func testScopedRoleInvitationExistingUserAtomicAndReplaySafe(t *testing.T, ss st
 		ScopeType: model.RoleScopeAcademicUnit, ScopeID: unit.ID.String(), StartsAt: issuedAt.Add(-time.Second)})
 	require.NoError(t, err)
 	session, _, _ := saveSession(t, ctx, ss, existing.ID.String(), 10)
-	acceptance := scopedRoleInvitationAcceptanceFixture(t, ctx, ss, created, existing.ID, session.ID, model.NowUTC())
+	acceptance := scopedRoleInvitationAcceptanceFixture(t, ctx, ss, created, existing.ID, session.ID, DatabaseNow(t, ss))
 	missingAttempt := *acceptance
 	missingAttempt.AuditEventID = model.NewAuditEventID()
 	_, err = ss.Invitation().AcceptScopedRole(ctx, &missingAttempt)
@@ -1448,7 +1448,7 @@ func testScopedRoleInvitationExistingUserAtomicAndReplaySafe(t *testing.T, ss st
 	require.Equal(t, model.MailDeliverySuppressed, obsolete.State)
 	require.Equal(t, model.MailDeliveryObsoleteCode, obsolete.PublicFailureCode)
 	require.Empty(t, obsolete.EncryptedPayload)
-	replayAcceptance := scopedRoleInvitationAcceptanceFixture(t, ctx, ss, created, existing.ID, session.ID, model.NowUTC())
+	replayAcceptance := scopedRoleInvitationAcceptanceFixture(t, ctx, ss, created, existing.ID, session.ID, DatabaseNow(t, ss))
 	replayed, err := ss.Invitation().AcceptScopedRole(ctx, replayAcceptance)
 	require.NoError(t, err)
 	requireScopedRoleAcceptanceAuditSuccess(t, ctx, ss, replayAcceptance)
@@ -1456,7 +1456,7 @@ func testScopedRoleInvitationExistingUserAtomicAndReplaySafe(t *testing.T, ss st
 	require.Equal(t, existing.ID, replayed.User.ID)
 	require.Equal(t, accepted.RoleBinding.ID, replayed.RoleBinding.ID)
 	otherSession, _, _ := saveSession(t, ctx, ss, other.ID.String(), 10)
-	differentUser := scopedRoleInvitationAcceptanceFixture(t, ctx, ss, created, other.ID, otherSession.ID, model.NowUTC())
+	differentUser := scopedRoleInvitationAcceptanceFixture(t, ctx, ss, created, other.ID, otherSession.ID, DatabaseNow(t, ss))
 	_, err = ss.Invitation().AcceptScopedRole(ctx, differentUser)
 	require.True(t, store.IsConflict(err), "different User replay error")
 }
@@ -1550,7 +1550,7 @@ func testInvitationAcceptSerializesWithBindingEnd(
 	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
 	invitation := invitationIssued.Invitation
-	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, model.NowUTC())
+	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, DatabaseNow(t, ss))
 	err = end(t, ctx, binding, func() error {
 		_, acceptErr := ss.Invitation().AcceptStudentClass(ctx, acceptance)
 		return acceptErr
@@ -1572,7 +1572,7 @@ func testInvitationAcceptSerializesWithRoleArchive(
 	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
 	invitation := invitationIssued.Invitation
-	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, model.NowUTC())
+	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, DatabaseNow(t, ss))
 	err = archive(t, ctx, role, func() error {
 		_, acceptErr := ss.Invitation().AcceptStudentClass(ctx, acceptance)
 		return acceptErr
@@ -1590,7 +1590,7 @@ func testInvitationAcceptStudentClassCommitsSuppressedNoticeWhenMailDisabled(t *
 	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
 	invitation := invitationIssued.Invitation
-	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, model.NowUTC())
+	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, DatabaseNow(t, ss))
 	acceptance.Delivery.State = model.MailDeliverySuppressed
 	acceptance.Delivery.PublicFailureCode = model.MailDeliveryDisabledCode
 	acceptance.Delivery.EncryptedPayload = nil
@@ -1629,7 +1629,7 @@ func testInvitationIssueStudentClassTerminalizesElapsedPendingInvitation(
 	role, err := SaveRole(ctx, ss, &model.Role{Name: "elapsed-inviter-" + model.NewID(), DisplayName: "Elapsed Inviter",
 		Permissions: []string{string(model.ActionInvitationCreate), string(model.ActionClassMembersManage)}})
 	require.NoError(t, err)
-	issuedAt := model.NowUTC()
+	issuedAt := DatabaseNow(t, ss)
 	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: inviter.ID, RoleID: role.ID,
 		ScopeType: model.RoleScopeClass, ScopeID: class.ID.String(), StartsAt: issuedAt.Add(-time.Second)})
 	require.NoError(t, err)
@@ -1637,7 +1637,7 @@ func testInvitationIssueStudentClassTerminalizesElapsedPendingInvitation(
 	first.Invitation.TargetEmail = "elapsed-" + model.NewID() + "@example.edu"
 	first.Invitation.IntendedStartsAt = issuedAt
 	// The window must outlast claiming and starting the delivery on a loaded host.
-	first.Invitation.IntendedEndsAt = model.OptionalTimeFrom(model.NowUTC().Add(6 * time.Second))
+	first.Invitation.IntendedEndsAt = model.OptionalTimeFrom(DatabaseNow(t, ss).Add(30 * time.Second))
 	creationResult, err := ss.Invitation().IssueStudentClass(ctx, first, nil)
 	require.NoError(t, err)
 	created := creationResult.Invitation
@@ -1651,11 +1651,11 @@ func testInvitationIssueStudentClassTerminalizesElapsedPendingInvitation(
 		claimed = claim.Job.ID == first.DeliveryJob.ID
 	}
 	require.True(t, claimed, "failed to claim elapsed Invitation delivery Job")
-	_, err = ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: first.Delivery.ID, ExpectedRevision: first.Delivery.Revision, At: model.NowUTC()})
+	_, err = ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: first.Delivery.ID, ExpectedRevision: first.Delivery.Revision, At: DatabaseNow(t, ss)})
 	require.NoError(t, err)
-	WaitUntilPassed(t, ctx, ss, first.Invitation.IntendedEndsAt.Time)
-	second := studentClassInvitationIssueFixture(t, ss, inviter, class, period, model.NowUTC())
-	second.Invitation.IntendedStartsAt = model.NowUTC()
+	AdvanceClock(t, ss, max(time.Microsecond, first.Invitation.IntendedEndsAt.Time.Sub(DatabaseNow(t, ss))+time.Microsecond))
+	second := studentClassInvitationIssueFixture(t, ss, inviter, class, period, DatabaseNow(t, ss))
+	second.Invitation.IntendedStartsAt = DatabaseNow(t, ss)
 	second.Invitation.TargetEmail = first.Invitation.TargetEmail
 	replacementResult, err := ss.Invitation().IssueStudentClass(ctx, second, nil)
 	require.NoError(t, err)
@@ -1693,7 +1693,7 @@ func testInvitationAcceptStudentClassResolvesExistingUser(t *testing.T, ss store
 	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
 	invitation := invitationIssued.Invitation
-	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, model.NowUTC())
+	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, DatabaseNow(t, ss))
 	handle, proof := model.NewCredentialToken(), model.NewCredentialToken()
 	transaction, err := ss.BrowserAuthentication().CreateInvitation(ctx, &store.BrowserInvitationTransactionCreation{
 		ID: model.NewBrowserAuthenticationTransactionID(), InstitutionID: fixture.institution.ID,
@@ -1707,13 +1707,13 @@ func testInvitationAcceptStudentClassResolvesExistingUser(t *testing.T, ss store
 	acceptance.BrowserTransaction = &store.BrowserInvitationTransactionProof{
 		ID: transaction.ID, HandleHash: model.HashToken(handle), BrowserProofHash: model.HashToken(proof),
 	}
-	otherIssue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, model.NowUTC())
+	otherIssue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, DatabaseNow(t, ss))
 	otherIssue.Invitation.TargetEmail = "cross-proof-" + model.NewID() + "@example.edu"
 	otherIssue.Invitation.Suggestions.Username = "cross-proof-" + model.NewID()
 	otherInvitationIssued, err := ss.Invitation().IssueStudentClass(ctx, otherIssue, nil)
 	require.NoError(t, err)
 	otherInvitation := otherInvitationIssued.Invitation
-	otherAcceptance := studentClassInvitationAcceptanceFixture(t, otherInvitation, model.NowUTC())
+	otherAcceptance := studentClassInvitationAcceptanceFixture(t, otherInvitation, DatabaseNow(t, ss))
 	otherHandle, otherProof := model.NewCredentialToken(), model.NewCredentialToken()
 	otherTransaction, err := ss.BrowserAuthentication().CreateInvitation(ctx, &store.BrowserInvitationTransactionCreation{
 		ID: model.NewBrowserAuthenticationTransactionID(), InstitutionID: fixture.institution.ID,
@@ -1853,16 +1853,16 @@ func testBrowserInvitationTransactionCreation(t *testing.T, ss store.Store, prob
 	t.Run("FiveMinuteLifetime", func(t *testing.T) {
 		invitation := issueInvitation(t, class, fixture.period, issuedAt, model.OptionalTimeFrom(fixture.period.EndsAt))
 		input, _, _ := newCreation(invitation)
-		before := model.NowUTC()
+		before := DatabaseNow(t, ss)
 		transaction, err := ss.BrowserAuthentication().CreateInvitation(ctx, input)
-		after := model.NowUTC()
+		after := DatabaseNow(t, ss)
 		require.NoError(t, err)
 		require.False(t, transaction.ExpiresAt.Before(before.Add(model.BrowserAuthenticationTransactionLifetime-time.Second)), "browser Invitation transaction expiry = %s, call window = %s..%s", transaction.ExpiresAt, before, after)
 		require.False(t, transaction.ExpiresAt.After(after.Add(model.BrowserAuthenticationTransactionLifetime+time.Second)), "browser Invitation transaction expiry = %s, call window = %s..%s", transaction.ExpiresAt, before, after)
 	})
 
 	t.Run("InvitationExpiryBoundsLifetime", func(t *testing.T) {
-		expiresAt := model.NowUTC().Add(2 * time.Minute)
+		expiresAt := DatabaseNow(t, ss).Add(2 * time.Minute)
 		invitation := issueInvitation(t, class, fixture.period, expiresAt.Add(-model.InvitationLifetime), model.OptionalTimeFrom(fixture.period.EndsAt))
 		input, _, _ := newCreation(invitation)
 		transaction, err := ss.BrowserAuthentication().CreateInvitation(ctx, input)
@@ -1870,7 +1870,7 @@ func testBrowserInvitationTransactionCreation(t *testing.T, ss store.Store, prob
 		require.True(t, transaction.ExpiresAt.Equal(invitation.ExpiresAt), "browser Invitation deadline = %s, want Invitation expiry", transaction.ExpiresAt)
 	})
 
-	activePeriod := saveAcademicPeriod(t, ctx, ss, fixture.institution.ID.String(), "browser-handoff-"+model.NewID(), model.MillisFromTime(model.NowUTC().Add(-time.Hour)))
+	activePeriod := saveAcademicPeriod(t, ctx, ss, fixture.institution.ID.String(), "browser-handoff-"+model.NewID(), model.MillisFromTime(DatabaseNow(t, ss).Add(-time.Hour)))
 	activeClass := saveClass(t, ctx, ss, fixture.level.ID.String(), activePeriod.ID.String(), "browser-handoff-"+model.NewID())
 	_, err := SaveRoleBinding(ctx, ss, &model.RoleBinding{
 		UserID: inviter.ID, RoleID: role.ID, ScopeType: model.RoleScopeClass, ScopeID: activeClass.ID.String(),
@@ -1879,8 +1879,8 @@ func testBrowserInvitationTransactionCreation(t *testing.T, ss store.Store, prob
 	require.NoError(t, err)
 
 	t.Run("IntendedEndBoundsLifetime", func(t *testing.T) {
-		intendedEnd := model.NowUTC().Add(2 * time.Minute)
-		invitation := issueInvitation(t, activeClass, activePeriod, model.NowUTC().Add(-time.Minute), model.OptionalTimeFrom(intendedEnd))
+		intendedEnd := DatabaseNow(t, ss).Add(2 * time.Minute)
+		invitation := issueInvitation(t, activeClass, activePeriod, DatabaseNow(t, ss).Add(-time.Minute), model.OptionalTimeFrom(intendedEnd))
 		input, _, _ := newCreation(invitation)
 		transaction, err := ss.BrowserAuthentication().CreateInvitation(ctx, input)
 		require.NoError(t, err)
@@ -1909,9 +1909,9 @@ func testBrowserInvitationTransactionCreation(t *testing.T, ss store.Store, prob
 		if probe.SetInvitationExpiresAt == nil {
 			t.Skip("requires an authoritative SQL clock probe")
 		}
-		expiresAt := model.NowUTC().Add(2 * time.Minute)
+		expiresAt := DatabaseNow(t, ss).Add(2 * time.Minute)
 		invitation := issueInvitation(t, class, fixture.period, expiresAt.Add(-model.InvitationLifetime), model.OptionalTimeFrom(fixture.period.EndsAt))
-		probe.SetInvitationExpiresAt(t, ctx, invitation.ID, model.NowUTC().Add(-time.Minute))
+		probe.SetInvitationExpiresAt(t, ctx, invitation.ID, DatabaseNow(t, ss).Add(-time.Minute))
 		defer probe.SetInvitationExpiresAt(t, ctx, invitation.ID, invitation.ExpiresAt)
 		input, handleHash, proofHash := newCreation(invitation)
 		_, err := ss.BrowserAuthentication().CreateInvitation(ctx, input)
@@ -1923,8 +1923,8 @@ func testBrowserInvitationTransactionCreation(t *testing.T, ss store.Store, prob
 		if probe.SetInvitationIntendedEndsAt == nil {
 			t.Skip("requires an authoritative SQL clock probe")
 		}
-		invitation := issueInvitation(t, activeClass, activePeriod, model.NowUTC().Add(-time.Minute), model.OptionalTimeFrom(model.NowUTC().Add(2*time.Minute)))
-		probe.SetInvitationIntendedEndsAt(t, ctx, invitation.ID, model.NowUTC().Add(-time.Minute))
+		invitation := issueInvitation(t, activeClass, activePeriod, DatabaseNow(t, ss).Add(-time.Minute), model.OptionalTimeFrom(DatabaseNow(t, ss).Add(2*time.Minute)))
+		probe.SetInvitationIntendedEndsAt(t, ctx, invitation.ID, DatabaseNow(t, ss).Add(-time.Minute))
 		defer probe.SetInvitationIntendedEndsAt(t, ctx, invitation.ID, invitation.IntendedEndsAt.Time)
 		input, handleHash, proofHash := newCreation(invitation)
 		_, err := ss.BrowserAuthentication().CreateInvitation(ctx, input)
@@ -1947,7 +1947,7 @@ func testInvitationAcceptStudentClassRejectsConflictingMembershipAtomically(t *t
 	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
 	invitation := invitationIssued.Invitation
-	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, model.NowUTC())
+	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, DatabaseNow(t, ss))
 	_, err = ss.Invitation().AcceptStudentClass(ctx, acceptance)
 	require.Error(t, err, "AcceptStudentClass() accepted a conflicting active Class membership")
 	current, getErr := ss.Invitation().Get(ctx, invitation.ID)
@@ -1967,7 +1967,7 @@ func invitationAcceptanceStoreFixture(t *testing.T, ctx context.Context, ss stor
 	role, err := SaveRole(ctx, ss, &model.Role{Name: "invite-" + suffix + "-" + model.NewID(), DisplayName: "Student Inviter",
 		Permissions: []string{string(model.ActionInvitationCreate), string(model.ActionClassMembersManage)}})
 	require.NoError(t, err)
-	issuedAt := model.NowUTC().Add(-time.Minute)
+	issuedAt := DatabaseNow(t, ss).Add(-time.Minute)
 	binding, err := SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: inviter.ID, RoleID: role.ID,
 		ScopeType: model.RoleScopeClass, ScopeID: class.ID.String(), StartsAt: issuedAt.Add(-time.Second)})
 	require.NoError(t, err)
@@ -1984,7 +1984,7 @@ func testInvitationIssueStudentClassAtomic(t *testing.T, ss store.Store) {
 		Permissions: []string{string(model.ActionInvitationCreate), string(model.ActionClassMembersManage)},
 	})
 	require.NoError(t, err)
-	issuedAt := model.NowUTC().Add(-time.Minute)
+	issuedAt := DatabaseNow(t, ss).Add(-time.Minute)
 	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{
 		UserID: inviter.ID, RoleID: role.ID, ScopeType: model.RoleScopeClass,
 		ScopeID: class.ID.String(), StartsAt: issuedAt.Add(-time.Second),
@@ -2079,7 +2079,7 @@ func testInvitationAcceptStudentClassAtomicAndReplaySafe(t *testing.T, ss store.
 		Permissions: []string{string(model.ActionInvitationCreate), string(model.ActionClassMembersManage)},
 	})
 	require.NoError(t, err)
-	issuedAt := model.NowUTC().Add(-time.Minute)
+	issuedAt := DatabaseNow(t, ss).Add(-time.Minute)
 	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{
 		UserID: inviter.ID, RoleID: role.ID, ScopeType: model.RoleScopeClass,
 		ScopeID: class.ID.String(), StartsAt: issuedAt.Add(-time.Second),
@@ -2090,7 +2090,7 @@ func testInvitationAcceptStudentClassAtomicAndReplaySafe(t *testing.T, ss store.
 	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
 	invitation := invitationIssued.Invitation
-	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, model.NowUTC())
+	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, DatabaseNow(t, ss))
 	accepted, err := ss.Invitation().AcceptStudentClass(ctx, acceptance)
 	require.NoError(t, err)
 	require.False(t, accepted.Replayed)

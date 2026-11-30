@@ -248,14 +248,14 @@ func runAttemptEnvironmentEndToEnd(t *testing.T, disconnect bool) {
 		ExamID: created.Exam.ID, ExpectedDraftRevision: configuredAssistant.Draft.Revision, IdempotencyKey: "execution-flow-publish",
 	})
 	require.NoError(t, err)
-	startAt := time.Now().UTC().Add(2 * time.Second).Truncate(time.Millisecond)
+	startAt := storetest.DatabaseNow(t, persistence).Add(2 * time.Second).Truncate(time.Millisecond)
 	scheduled, err := helper.App.Sittings.ScheduleExamSitting(ctx, managerInv, sitting.ScheduleCommand{
 		ExamID: created.Exam.ID, ExamRevisionID: published.ID, ClassID: class.ID,
 		ScheduledStartAt: startAt, ScheduledEndAt: startAt.Add(time.Hour), IdempotencyKey: "execution-flow-schedule",
 	})
 	require.NoError(t, err)
 	sittingID := scheduled.Sitting.ID
-	storetest.WaitUntilPassed(t, ctx, persistence, startAt)
+	storetest.AdvanceClock(t, persistence, max(time.Microsecond, startAt.Sub(storetest.DatabaseNow(t, persistence))+time.Microsecond))
 	_, err = helper.App.Sittings.AdvanceDue(ctx, invocation.System{JobID: model.NewJobID(), AttemptID: model.NewJobAttemptID()}, sittingID)
 	require.NoError(t, err, "open the Sitting at its start")
 

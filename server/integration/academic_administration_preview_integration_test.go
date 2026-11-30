@@ -349,7 +349,7 @@ func TestAcademicAdministrationPreviewIntegration(t *testing.T) {
 		})
 		expiring = waitForAcademicAdministrationPreview(t, handler, owner, expiring.ID, "preview_ready")
 		_, execErr := persistence.GetMaster().Exec(ctx,
-			`UPDATE onboarding_imports SET preview_expires_at = statement_timestamp() - interval '1 second' WHERE id = $1`, expiring.ID)
+			`UPDATE onboarding_imports SET preview_expires_at = $1 WHERE id = $2`, storetest.DatabaseNow(t, persistence).Add(-time.Second), expiring.ID)
 		require.NoError(t, execErr)
 		response := performIdempotentJSONRequest(t, handler, "/api/v1/academic-administration-previews/"+expiring.ID+"/commit", map[string]any{
 			"expected_revision": expiring.Revision, "preview_digest": expiring.PreviewDigest,

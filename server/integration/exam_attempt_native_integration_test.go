@@ -164,14 +164,14 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 		ExamID: created.Exam.ID, ExpectedDraftRevision: configured.Draft.Revision, IdempotencyKey: "native-flow-publish",
 	})
 	require.NoError(t, err)
-	startAt := time.Now().UTC().Add(2 * time.Second).Truncate(time.Millisecond)
+	startAt := storetest.DatabaseNow(t, persistence).Add(2 * time.Second).Truncate(time.Millisecond)
 	scheduled, err := helper.App.Sittings.ScheduleExamSitting(ctx, managerInv, sitting.ScheduleCommand{
 		ExamID: created.Exam.ID, ExamRevisionID: published.ID, ClassID: class.ID,
 		ScheduledStartAt: startAt, ScheduledEndAt: startAt.Add(time.Hour), IdempotencyKey: "native-flow-schedule",
 	})
 	require.NoError(t, err)
 	sittingID := scheduled.Sitting.ID
-	storetest.WaitUntilPassed(t, ctx, persistence, startAt)
+	storetest.AdvanceClock(t, persistence, max(time.Microsecond, startAt.Sub(storetest.DatabaseNow(t, persistence))+time.Microsecond))
 	opened, err := helper.App.Sittings.AdvanceDue(ctx, invocation.System{JobID: model.NewJobID(), AttemptID: model.NewJobAttemptID()}, sittingID)
 	require.NoError(t, err, "open the Sitting at its start")
 	require.NotNil(t, opened.Value)
@@ -220,7 +220,7 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 	blocked := report(prepare("native-flow-prepare-1"), 1024, "native-flow-report-1")
 	require.Equal(t, "blocked", blocked.Admission)
 	require.Contains(t, blocked.ReasonCodes, model.SecurityReasonNativeRuleUnmet)
-	time.Sleep(time.Second) // A Session may prepare one preflight per second.
+	storetest.AdvanceClock(t, persistence, time.Second) // A Session may prepare one preflight per second.
 	admittedPreflight := prepare("native-flow-prepare-2")
 	eligible := report(admittedPreflight, 8192, "native-flow-report-2")
 	require.Equal(t, "eligible", eligible.Admission, "reasons %v", eligible.ReasonCodes)

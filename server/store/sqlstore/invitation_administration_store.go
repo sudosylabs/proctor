@@ -121,7 +121,7 @@ func (s SQLInvitationStore) Count(ctx context.Context, options store.InvitationL
 	if !store.ValidCountMaximum(maximum) {
 		return 0, store.NewErrInvalidInput("invitation", "count_maximum", nil)
 	}
-	conditions, args := invitationListConditions(options, "")
+	conditions, args := invitationListConditions(options, "", s.GetMaster().clock().offsetMicroseconds())
 	return countBoundedSQL(ctx, s.GetMaster(), `SELECT 1
 		FROM invitations
 		WHERE `+conditions, args, maximum, "Invitations")
@@ -132,7 +132,7 @@ func (s SQLInvitationStore) listAdministrationRows(
 	options store.InvitationListOptions,
 	exactID model.InvitationID,
 ) ([]invitationRow, error) {
-	conditions, args := invitationListConditions(options, exactID)
+	conditions, args := invitationListConditions(options, exactID, s.GetMaster().clock().offsetMicroseconds())
 	order := keysetOrder{first: "created_at", second: "id", descending: options.Descending}
 	if options.Order == store.InvitationOrderExpires {
 		order.first = "expires_at"
@@ -153,7 +153,7 @@ func (s SQLInvitationStore) listAdministrationRows(
 // the exact ID, purpose, state, target, search prefix, delivery state,
 // creation and expiry ranges, and expiry. List and
 // Count share it so a total always counts the listed rows.
-func invitationListConditions(options store.InvitationListOptions, exactID model.InvitationID) (string, []any) {
+func invitationListConditions(options store.InvitationListOptions, exactID model.InvitationID, clockOffset int64) (string, []any) {
 	args := []any{}
 	conditions := []string{}
 	visibility := options.Visibility
@@ -275,7 +275,8 @@ func invitationListConditions(options store.InvitationListOptions, exactID model
 	}
 
 	if options.Unexpired {
-		conditions = append(conditions, "expires_at>statement_timestamp()")
+		conditions = append(conditions, "expires_at > "+sqlStatementNow)
+		args = append(args, clockOffset)
 	}
 	if len(conditions) == 0 {
 		conditions = append(conditions, "TRUE")

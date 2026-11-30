@@ -281,7 +281,7 @@ func TestExamSittingIntegration(t *testing.T) {
 		AcademicUnitID: unit.ID, UserID: manager.ID, StartsAt: databaseNow.Add(-30 * time.Second),
 	})
 	require.NoError(t, err)
-	_, err = storetest.EndRoleBinding(ctx, persistence, managerBinding.ID, model.NowUTC().Add(-25*time.Millisecond))
+	_, err = storetest.EndRoleBinding(ctx, persistence, managerBinding.ID, storetest.DatabaseNow(t, persistence).Add(-time.Second))
 	require.NoError(t, err)
 	_, appErr = helper.App.Sittings.GetExamSitting(ctx, managerInvocation, created.Exam.ID, scheduled.Sitting.ID)
 	require.True(t, apperror.Is(appErr, "resource.not_found"), "get after permission revocation error = %v", appErr)

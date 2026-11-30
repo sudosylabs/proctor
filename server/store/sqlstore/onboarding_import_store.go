@@ -324,7 +324,7 @@ func validStudentProgressionImport(value *store.OnboardingImport) bool {
 func (s SQLInvitationStore) GetOnboardingImport(ctx context.Context, id model.OnboardingImportID) (*store.OnboardingImport, error) {
 	row, readErr := getOne[onboardingImportRow](
 		ctx, s.GetMaster(), "onboarding_import", id.String(),
-		`SELECT `+onboardingImportColumns+` FROM onboarding_imports WHERE id = ? AND expires_at > CURRENT_TIMESTAMP`, id.String(),
+		`SELECT `+onboardingImportColumns+` FROM onboarding_imports WHERE id = ? AND expires_at > `+sqlTransactionNow, id.String(), s.GetMaster().clock().offsetMicroseconds(),
 	)
 	if readErr != nil {
 		return nil, readErr
@@ -358,8 +358,8 @@ func (s SQLInvitationStore) ListOnboardingImports(
 		return nil, store.NewErrInvalidInput("onboarding_import", "list_options", nil)
 	}
 
-	conditions := []string{"oi.mode NOT IN ('student_progression', 'academic_administration_filter')", "oi.expires_at>CURRENT_TIMESTAMP"}
-	args := []any{}
+	conditions := []string{"oi.mode NOT IN ('student_progression', 'academic_administration_filter')", "oi.expires_at > " + sqlTransactionNow}
+	args := []any{s.GetMaster().clock().offsetMicroseconds()}
 	if !visibility.InstitutionWide {
 		parts := []string{}
 		if len(visibility.AcademicUnitRootIDs) > 0 {
@@ -450,9 +450,9 @@ func (s SQLInvitationStore) CountOpenOnboardingImports(
 	conditions := []string{
 		`mode NOT IN ('student_progression', 'academic_administration_filter')`,
 		`state IN ('uploading', 'parsing', 'preview_ready', 'executing')`,
-		`expires_at>CURRENT_TIMESTAMP`,
+		`expires_at > ` + sqlTransactionNow,
 	}
-	args := []any{}
+	args := []any{s.GetMaster().clock().offsetMicroseconds()}
 	if !visibility.InstitutionWide {
 		parts := []string{"FALSE"}
 		if len(visibility.AcademicUnitRootIDs) > 0 {
@@ -753,7 +753,7 @@ func (s SQLInvitationStore) CompleteOnboardingImportPreview(
 			SET state = 'preview_ready', preview_digest = ?, ignored_headers = ?, total_rows = ?,
 				valid_rows = ?, invalid_rows = ?, updated_at = ?, revision = revision+1,
 				preview_expires_at = CASE WHEN mode = 'academic_administration_filter'
-					THEN statement_timestamp() + make_interval(secs => ?) END
+					THEN `+sqlStatementNow+` + make_interval(secs => ?) END
 			WHERE id = ?
 				AND revision = ?
 			RETURNING `+onboardingImportColumns,
@@ -763,7 +763,7 @@ func (s SQLInvitationStore) CompleteOnboardingImportPreview(
 			valid,
 			invalid,
 			input.At,
-			store.AcademicAdministrationPreviewLifetime.Seconds(),
+			tx.clock().offsetMicroseconds(), store.AcademicAdministrationPreviewLifetime.Seconds(),
 			input.ID.String(),
 			input.ExpectedRevision,
 		); err != nil {
@@ -908,8 +908,8 @@ func (s SQLInvitationStore) CommitOnboardingImport(
 			if getErr := tx.Get(
 				ctx,
 				&admitted,
-				`SELECT preview_expires_at > statement_timestamp() FROM onboarding_imports WHERE id = ?`,
-				input.ID.String(),
+				`SELECT preview_expires_at > `+sqlStatementNow+` FROM onboarding_imports WHERE id = ?`,
+				tx.clock().offsetMicroseconds(), input.ID.String(),
 			); getErr != nil {
 				return nil, translateError("onboarding_import", input.ID.String(), getErr)
 			}

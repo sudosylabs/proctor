@@ -1108,8 +1108,8 @@ func acceptStudentClassInvitation(
 		return replayStudentClassInvitationAcceptance(ctx, tx, input, invitation)
 	}
 
-	var databaseNow time.Time
-	if err = tx.Get(ctx, &databaseNow, `SELECT clock_timestamp()`); err != nil {
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return nil, fmt.Errorf("read invitation database time: %w", err)
 	}
 

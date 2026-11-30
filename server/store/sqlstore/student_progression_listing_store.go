@@ -51,7 +51,7 @@ func (s SQLInvitationStore) ListStudentProgressions(
 		return nil, store.NewErrInvalidInput("student_progression", "list_options", nil)
 	}
 
-	conditions, args, err := studentProgressionListConditions(options)
+	conditions, args, err := studentProgressionListConditions(options, s.GetMaster().clock().offsetMicroseconds())
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +97,7 @@ func (s SQLInvitationStore) CountStudentProgressions(
 	if !store.ValidCountMaximum(maximum) {
 		return 0, store.NewErrInvalidInput("student_progression", "count_maximum", nil)
 	}
-	conditions, args, err := studentProgressionListConditions(options)
+	conditions, args, err := studentProgressionListConditions(options, s.GetMaster().clock().offsetMicroseconds())
 	if err != nil {
 		return 0, err
 	}
@@ -116,7 +116,7 @@ func (s SQLInvitationStore) CountStudentProgressions(
 // exact period and class filters. List and Count share it so a total always
 // counts the listed rows. The expiry test matches GetOnboardingImport, so a
 // listed progression can be read.
-func studentProgressionListConditions(options store.StudentProgressionListOptions) (string, []any, error) {
+func studentProgressionListConditions(options store.StudentProgressionListOptions, clockOffset int64) (string, []any, error) {
 	visibility := options.Visibility
 	states := make([]string, 0, len(options.States))
 	for _, state := range options.States {
@@ -136,8 +136,8 @@ func studentProgressionListConditions(options store.StudentProgressionListOption
 		return "", nil, store.NewErrInvalidInput("student_progression", "list_options", nil)
 	}
 
-	conditions := []string{"oi.mode='student_progression'", "oi.expires_at>CURRENT_TIMESTAMP"}
-	args := []any{}
+	conditions := []string{"oi.mode='student_progression'", "oi.expires_at > " + sqlTransactionNow}
+	args := []any{clockOffset}
 	if !visibility.InstitutionWide {
 		for _, class := range []string{"sc", "dc"} {
 			parts := []string{}

@@ -76,8 +76,8 @@ func (m *Migrator) Down(ctx context.Context, steps int) (_ int, resultErr error)
 		err := fence.GetMaster().Get(ctx, &live, `SELECT EXISTS(
 				SELECT 1
 				FROM serving_node_leases
-				WHERE expires_at > clock_timestamp()
-			)`)
+				WHERE expires_at > `+sqlClockNow+`
+			)`, fence.GetMaster().clock().offsetMicroseconds())
 		var pqErr *pq.Error
 		if errors.As(err, &pqErr) && string(pqErr.Code) == postgresUndefinedTable {
 			live, err = false, nil

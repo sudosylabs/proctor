@@ -128,7 +128,7 @@ func TestDesktopAuthorizationExchangeSerializesWithConcurrentUserDisable(t *test
 			desktopAuthorizationExchangeForSQLTest(code, state, verifier, exchangeAudit))
 		exchangeResult <- exchangeOutcome{result: result, err: exchangeErr}
 	}()
-	exchangePID := waitForBlockedMailQuery(t, ctx, persistence, controllerPID, "INSERT INTO sessions")
+	exchangePID := waitForBlockedQuery(t, ctx, persistence, controllerPID, "INSERT INTO sessions")
 
 	type disableOutcome struct {
 		result *store.UserDisabledStateResult
@@ -145,7 +145,7 @@ func TestDesktopAuthorizationExchangeSerializesWithConcurrentUserDisable(t *test
 		result, disableErr := persistence.User().SetDisabled(ctx, disable)
 		disableResult <- disableOutcome{result: result, err: disableErr}
 	}()
-	_ = waitForBlockedMailQuery(t, ctx, persistence, exchangePID, "pg_advisory_xact_lock")
+	_ = waitForBlockedQuery(t, ctx, persistence, exchangePID, "pg_advisory_xact_lock")
 	_, err = controller.ExecContext(ctx, `SELECT pg_advisory_unlock($1)`, pauseKey)
 	require.NoError(t, err)
 	locked = false
@@ -214,7 +214,7 @@ func TestDesktopAuthorizationIssueCodeSerializesWithConcurrentUserDisableAcrossN
 		result, disableErr := secondary.User().SetDisabled(ctx, disable)
 		disableResult <- disableOutcome{result: result, err: disableErr}
 	}()
-	disablePID := waitForBlockedMailQuery(t, ctx, primary, controllerPID, "FROM users WHERE id")
+	disablePID := waitForBlockedQuery(t, ctx, primary, controllerPID, "FROM users WHERE id")
 
 	type issueOutcome struct {
 		result *store.DesktopAuthorizationCodeIssued

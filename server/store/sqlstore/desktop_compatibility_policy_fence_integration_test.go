@@ -133,14 +133,14 @@ func serializeCompatibilityPolicyReplacement(
 
 	operationResult := make(chan error, 1)
 	go func() { operationResult <- operation() }()
-	operationPID := waitForBlockedMailQuery(t, ctx, persistence, controllerPID, blockedQuery)
+	operationPID := waitForBlockedQuery(t, ctx, persistence, controllerPID, blockedQuery)
 	policyResult := make(chan error, 1)
 	go func() {
 		_, updateErr := persistence.GetMaster().Exec(ctx, `UPDATE desktop_compatibility_policies
 			SET revision=revision+1, updated_at=statement_timestamp() WHERE singleton=1`)
 		policyResult <- updateErr
 	}()
-	_ = waitForBlockedMailQuery(t, ctx, persistence, operationPID, "UPDATE desktop_compatibility_policies")
+	_ = waitForBlockedQuery(t, ctx, persistence, operationPID, "UPDATE desktop_compatibility_policies")
 	if _, err = controller.ExecContext(ctx, `SELECT pg_advisory_unlock($1)`, pauseKey); err != nil {
 		return err
 	}

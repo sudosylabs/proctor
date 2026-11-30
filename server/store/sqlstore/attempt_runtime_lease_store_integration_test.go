@@ -16,7 +16,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 	"github.com/sudosylabs/proctor/server/store/storetest"
 )
@@ -24,19 +23,10 @@ import (
 func TestRuntimeRenewalRechecksTimeAfterLeaseLock(t *testing.T) {
 	t.Parallel()
 	persistence := openTestStore(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	resetTestStore(t, persistence)
+	lease, _ := storetest.NewAttemptEnvironmentOwnerFixture(t, t.Context(), persistence)
+	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 	defer cancel()
-	now := storetest.DatabaseNow(t, persistence)
-	lease := store.AttemptRuntimeLease{AttemptID: model.NewExamAttemptID(), NodeID: "runtime-owner", Fence: 1, ExpiresAt: now.Add(time.Minute)}
-	_, err := runSQLTransaction(ctx, persistence.GetMaster().Begin, "seed runtime lease", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
-		if _, err := tx.Exec(ctx, `SET LOCAL session_replication_role = replica`); err != nil {
-			return struct{}{}, err
-		}
-		_, err := tx.Exec(ctx, `INSERT INTO attempt_runtime_leases (exam_attempt_id,node_id,fence,acquired_at,renewed_at,expires_at)
-            VALUES (?,?,?,?,?,?)`, lease.AttemptID.String(), lease.NodeID, lease.Fence, now, now, lease.ExpiresAt)
-		return struct{}{}, err
-	})
-	require.NoError(t, err)
 
 	blocker, err := persistence.GetMaster().Begin(ctx)
 	require.NoError(t, err)
@@ -49,7 +39,7 @@ func TestRuntimeRenewalRechecksTimeAfterLeaseLock(t *testing.T) {
 		result <- err
 	}()
 
-	waitForBlockedMailQuery(t, ctx, persistence, pid, "attempt_runtime_leases")
+	waitForBlockedQuery(t, ctx, persistence, pid, "attempt_runtime_leases")
 	storetest.AdvanceClockPast(t, persistence, lease.ExpiresAt)
 	require.NoError(t, blocker.Commit())
 	require.ErrorIs(t, <-result, store.ErrAttemptRuntimeLeaseLost)

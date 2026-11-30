@@ -130,14 +130,14 @@ func TestExamSittingDisabledMailEligibilityChronologySerializesBothCommitOrders(
 			}
 			if test.markerFirst {
 				startSchedule()
-				markerPID := waitForBlockedMailQuery(t, ctx, persistence, controllerPID(t, ctx, controller), blockedQuery)
+				markerPID := waitForBlockedQuery(t, ctx, persistence, controllerPID(t, ctx, controller), blockedQuery)
 				startVerification()
-				_ = waitForBlockedMailQuery(t, ctx, persistence, markerPID, "UPDATE mail_audience_states")
+				_ = waitForBlockedQuery(t, ctx, persistence, markerPID, "UPDATE mail_audience_states")
 			} else {
 				startVerification()
-				eligibilityPID := waitForBlockedMailQuery(t, ctx, persistence, controllerPID(t, ctx, controller), blockedQuery)
+				eligibilityPID := waitForBlockedQuery(t, ctx, persistence, controllerPID(t, ctx, controller), blockedQuery)
 				startSchedule()
-				_ = waitForBlockedMailQuery(t, ctx, persistence, eligibilityPID, "mail_audience_states")
+				_ = waitForBlockedQuery(t, ctx, persistence, eligibilityPID, "mail_audience_states")
 			}
 			_, err = controller.ExecContext(ctx, `SELECT pg_advisory_unlock($1)`, pauseKey)
 			require.NoError(t, err)
@@ -182,13 +182,13 @@ func TestExamSittingReconciliationAndInvitationAcceptanceShareUserClassLockOrder
 		_, reconcileErr := persistence.ExamSitting().ReconcileMail(ctx, fixture.Reconciliation)
 		reconcileResult <- reconcileErr
 	}()
-	reconcilePID := waitForBlockedMailQuery(t, ctx, persistence, controllerBackendPID, "pg_advisory_xact_lock")
+	reconcilePID := waitForBlockedQuery(t, ctx, persistence, controllerBackendPID, "pg_advisory_xact_lock")
 	acceptResult := make(chan error, 1)
 	go func() {
 		_, acceptErr := persistence.Invitation().AcceptStudentClass(ctx, fixture.Acceptance)
 		acceptResult <- acceptErr
 	}()
-	_ = waitForBlockedMailQuery(t, ctx, persistence, reconcilePID, "FROM users WHERE email")
+	_ = waitForBlockedQuery(t, ctx, persistence, reconcilePID, "FROM users WHERE email")
 	_, err = controller.ExecContext(ctx, `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, classLifecycleLock)
 	require.NoError(t, err)
 	locked = false
@@ -236,7 +236,7 @@ func TestDisabledSittingReconciliationAndInvitationAcceptanceUseUserSingletonCla
 		_, reconcileErr := persistence.ExamSitting().ReconcileMail(ctx, fixture.Reconciliation)
 		reconcileResult <- reconcileErr
 	}()
-	reconcilePID := waitForBlockedMailQuery(t, ctx, persistence, controllerBackendPID, "mail_audience_states")
+	reconcilePID := waitForBlockedQuery(t, ctx, persistence, controllerBackendPID, "mail_audience_states")
 
 	probe, err := persistence.GetMaster().DB().Conn(ctx)
 	require.NoError(t, err)
@@ -255,7 +255,7 @@ func TestDisabledSittingReconciliationAndInvitationAcceptanceUseUserSingletonCla
 		_, acceptErr := persistence.Invitation().AcceptStudentClass(ctx, fixture.Acceptance)
 		acceptResult <- acceptErr
 	}()
-	_ = waitForBlockedMailQuery(t, ctx, persistence, reconcilePID, "FROM users")
+	_ = waitForBlockedQuery(t, ctx, persistence, reconcilePID, "FROM users")
 	_, err = controller.ExecContext(ctx, `ROLLBACK`)
 	require.NoError(t, err)
 	locked = false
@@ -306,7 +306,7 @@ func TestInvitationAcceptanceAndAuthenticationMethodMutationUseGlobalUserOrder(t
 		result, acceptErr := primary.Invitation().AcceptStudentClass(ctx, fixture.Acceptance)
 		acceptResult <- acceptanceOutcome{result: result, err: acceptErr}
 	}()
-	acceptPID := waitForBlockedMailQuery(t, ctx, primary, controllerBackendPID, "FROM users")
+	acceptPID := waitForBlockedQuery(t, ctx, primary, controllerBackendPID, "FROM users")
 
 	type enrollmentOutcome struct {
 		result *store.AuthenticationMethodMutationResult
@@ -533,4 +533,25 @@ func TestExamSittingLifecycleStore(t *testing.T) {
 		},
 	})
 	testExamSittingLifecycleDueBoundedPlan(t, persistence)
+}
+
+func TestSittingScheduleRechecksTimeAfterClassLock(t *testing.T) {
+	t.Parallel()
+	persistence := openTestStore(t)
+	resetTestStore(t, persistence)
+	storetest.TestSittingScheduleRechecksTimeAfterClassLock(t, persistence, func(sitting *model.ExamSitting, schedule func() error) error {
+		ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+		defer cancel()
+		blocker, err := persistence.GetMaster().Begin(ctx)
+		require.NoError(t, err)
+		defer func() { _ = blocker.Rollback() }()
+		var pid int
+		require.NoError(t, blocker.Get(ctx, &pid, `SELECT pg_backend_pid() FROM classes WHERE id=? FOR UPDATE`, sitting.ClassID.String()))
+		result := make(chan error, 1)
+		go func() { result <- schedule() }()
+		waitForBlockedQuery(t, ctx, persistence, pid, "FROM classes c")
+		storetest.AdvanceClockPast(t, persistence, sitting.ScheduledStartAt)
+		require.NoError(t, blocker.Commit())
+		return <-result
+	})
 }

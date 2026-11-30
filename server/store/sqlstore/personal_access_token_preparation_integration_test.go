@@ -110,7 +110,7 @@ func TestPersonalAccessTokenPreparationExpiryIsCheckedAfterUserFence(t *testing.
 		})
 		result <- changeErr
 	}()
-	_ = waitForBlockedMailQuery(t, ctx, persistence, controllerPID, "pg_advisory_xact_lock")
+	_ = waitForBlockedQuery(t, ctx, persistence, controllerPID, "pg_advisory_xact_lock")
 	storetest.AdvanceClock(t, persistence, time.Minute)
 	_, err = controller.ExecContext(ctx, `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, fenceKey)
 	require.NoError(t, err)

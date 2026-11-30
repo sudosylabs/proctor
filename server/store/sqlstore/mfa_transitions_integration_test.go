@@ -61,7 +61,7 @@ func TestMFAEnrollmentRechecksDeadlinesAfterSessionRowLock(t *testing.T) {
 				_, callErr := s.MFA().SavePending(ctx, input)
 				finished <- callErr
 			}()
-			waitForBlockedMailQuery(t, ctx, s, blockerPID, "FROM sessions")
+			waitForBlockedQuery(t, ctx, s, blockerPID, "FROM sessions")
 			storetest.AdvanceClock(t, s, 2*time.Minute)
 
 			err = controller.Commit()

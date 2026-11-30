@@ -221,7 +221,7 @@ func TestHeartbeatRejectsLeaseThatExpiredWhileWaitingForLock(t *testing.T) {
 		_, heartbeatErr := s.Job().Heartbeat(ctx, &store.JobHeartbeat{AttemptID: claim.Attempt.ID, ClaimToken: token, LeaseDuration: time.Hour})
 		done <- heartbeatErr
 	}()
-	waitForBlockedMailQuery(t, ctx, s, pid, "FROM job_attempts")
+	waitForBlockedQuery(t, ctx, s, pid, "FROM job_attempts")
 	deadline := claim.Attempt.LeaseExpiresAt
 	storetest.AdvanceClockPast(t, s, deadline)
 	require.NoError(t, tx.Commit())

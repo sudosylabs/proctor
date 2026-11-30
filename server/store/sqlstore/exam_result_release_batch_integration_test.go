@@ -60,7 +60,7 @@ func TestResultReleaseBatchCompletionRechecksTimeAfterOutcomeLock(t *testing.T) 
 	go func() {
 		result <- persistence.ExamIntegrityReview().CompleteResultReleaseBatch(ctx, &store.ExamResultReleaseBatchCompletion{Token: claim.Token}, command)
 	}()
-	waitForBlockedMailQuery(t, ctx, persistence, locked.PID, "FROM command_outcomes")
+	waitForBlockedQuery(t, ctx, persistence, locked.PID, "FROM command_outcomes")
 	storetest.AdvanceClockPast(t, persistence, locked.End)
 	require.NoError(t, blocker.Commit())
 	var expired *store.ErrIdempotencyInProgress

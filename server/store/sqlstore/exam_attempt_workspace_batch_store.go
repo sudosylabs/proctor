@@ -655,46 +655,36 @@ func (s *SQLExamAttemptWorkspaceStore) MarkObjectsReclaimable(ctx context.Contex
 		ids[index] = id.String()
 	}
 
-	_, err := runSQLTransaction(ctx, s.GetMaster().Begin, "mark Attempt Workspace objects reclaimable", func(
-		ctx context.Context, tx *sqlxTxWrapper,
-	) (struct{}, error) {
-		var lockedIDs []string
-		if err := tx.Select(ctx, &lockedIDs, `SELECT id FROM exam_attempt_workspace_objects
-			WHERE id = ANY(?) AND state = 'staged' ORDER BY id FOR UPDATE`, pq.Array(ids)); err != nil {
-			return struct{}{}, err
-		}
-		// The staged objects are locked before computing their reclaim deadlines.
-		_, err := tx.Exec(
-			ctx,
-			`WITH decision AS MATERIALIZED (SELECT `+sqlClockNow+` AS at)
-			UPDATE exam_attempt_workspace_objects objects
-			SET state = 'reclaimable', updated_at = GREATEST(objects.updated_at, decision.at),
-				reclaim_after = decision.at+(? * INTERVAL '1 millisecond')
-			FROM decision
-			WHERE objects.id = ANY(?)
-				AND objects.storage_origin = 'attempt'
-				AND objects.state = 'staged'
-				AND NOT EXISTS (
-					SELECT 1
-					FROM exam_attempt_workspace_entries entries
-					WHERE entries.current_object_id = objects.id
-				)
-				AND NOT EXISTS (
-					SELECT 1
-					FROM exam_submission_manifest_entries submitted
-					WHERE submitted.attempt_object_id = objects.id
-				)
-				AND NOT `+attemptWorkspaceOutcomeProtects+`
-				AND NOT EXISTS (
-					SELECT 1
-					FROM command_outcomes outcomes
-					WHERE outcomes.original_audit_event_id = objects.retired_by_audit_event_id
-				)`,
-			tx.clock().offsetMicroseconds(), model.AttemptWorkspaceReclaimSafetyWindow.Milliseconds(),
-			pq.Array(lockedIDs),
-		)
-		return struct{}{}, err
-	})
+	// The clock records the transition and its reclaim deadline.
+	_, err := s.GetMaster().Exec(
+		ctx,
+		`WITH decision AS MATERIALIZED (SELECT `+sqlClockNow+` AS at)
+		UPDATE exam_attempt_workspace_objects objects
+		SET state = 'reclaimable', updated_at = GREATEST(objects.updated_at, decision.at),
+			reclaim_after = decision.at+(? * INTERVAL '1 millisecond')
+		FROM decision
+		WHERE objects.id = ANY(?)
+			AND objects.storage_origin = 'attempt'
+			AND objects.state = 'staged'
+			AND NOT EXISTS (
+				SELECT 1
+				FROM exam_attempt_workspace_entries entries
+				WHERE entries.current_object_id = objects.id
+			)
+			AND NOT EXISTS (
+				SELECT 1
+				FROM exam_submission_manifest_entries submitted
+				WHERE submitted.attempt_object_id = objects.id
+			)
+			AND NOT `+attemptWorkspaceOutcomeProtects+`
+			AND NOT EXISTS (
+				SELECT 1
+				FROM command_outcomes outcomes
+				WHERE outcomes.original_audit_event_id = objects.retired_by_audit_event_id
+			)`,
+		s.GetMaster().clock().offsetMicroseconds(), model.AttemptWorkspaceReclaimSafetyWindow.Milliseconds(),
+		pq.Array(ids),
+	)
 	if err != nil {
 		return fmt.Errorf("mark Attempt Workspace objects reclaimable: %w", err)
 	}

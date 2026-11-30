@@ -54,18 +54,8 @@ func (s SQLCommandOutcomeStore) Has(ctx context.Context, command *store.CommandI
 		}
 
 		var found bool
-		err := tx.Get(ctx, &found, `SELECT true FROM command_outcomes
-			WHERE user_id = ? AND operation = ? AND key_digest = ? FOR UPDATE`,
-			command.UserID.String(), command.Operation, command.KeyDigest[:])
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
-		}
-		if err != nil {
-			return false, fmt.Errorf("lock command outcome: %w", err)
-		}
-
-		// The exact outcome row is already locked.
-		err = tx.Get(ctx, &found, `UPDATE command_outcomes
+		// The clock records a retention extension.
+		err := tx.Get(ctx, &found, `UPDATE command_outcomes
 			SET expires_at = GREATEST(
 				expires_at, `+sqlClockNow+` + (? * interval '1 millisecond')
 			)
@@ -355,10 +345,7 @@ func recordDuplicateBatchOutcome[T any](
 		return nil, err
 	}
 
-	if err = lockCommandOutcomeReferences(ctx, tx, command.UserID, mutation.auditEventID); err != nil {
-		return nil, err
-	}
-	// The outcome key and its foreign-key references are already protected.
+	// The clock records the outcome lifetime after the command has run.
 	if _, err = tx.Exec(
 		ctx,
 		`WITH decision AS MATERIALIZED (SELECT `+sqlClockNow+` AS at)
@@ -384,19 +371,6 @@ func recordDuplicateBatchOutcome[T any](
 
 	command.Batch.Duplicate = true
 	return &idempotentResult[T]{Value: value}, nil
-}
-
-func lockCommandOutcomeReferences(ctx context.Context, tx *sqlxTxWrapper, userID model.UserID, auditID model.AuditEventID) error {
-	var locked bool
-	if err := tx.Get(ctx, &locked, `SELECT true FROM users WHERE id = ? FOR KEY SHARE`, userID.String()); err != nil {
-		return translateError("user", userID.String(), err)
-	}
-	if auditID.IsValid() {
-		if err := tx.Get(ctx, &locked, `SELECT true FROM audit_events WHERE id = ? FOR KEY SHARE`, auditID.String()); err != nil {
-			return translateError("audit_event", auditID.String(), err)
-		}
-	}
-	return nil
 }
 
 // executeAndRecordOutcome executes the mutation and records its bounded
@@ -438,10 +412,7 @@ func executeAndRecordOutcome[T any](ctx context.Context, tx *sqlxTxWrapper, muta
 		batchGroup = command.Batch.GroupDigest[:]
 	}
 
-	if err = lockCommandOutcomeReferences(ctx, tx, command.UserID, originalAuditID); err != nil {
-		return nil, err
-	}
-	// The outcome key and its foreign-key references are already protected.
+	// The clock records the outcome lifetime after the command has run.
 	if _, err = tx.Exec(
 		ctx,
 		`WITH decision AS MATERIALIZED (SELECT `+sqlClockNow+` AS at)
@@ -545,10 +516,6 @@ func recordCommandBatchDuplicateAudit(ctx context.Context, tx *sqlxTxWrapper, au
 	if model.AuditEventID(originalAuditID).IsValid() {
 		data["idempotency_replayed"] = true
 		data["original_audit_event_id"] = originalAuditID
-	}
-	var locked bool
-	if err := tx.Get(ctx, &locked, `SELECT true FROM audit_events WHERE id = ? FOR UPDATE`, auditID.String()); err != nil {
-		return translateError("audit_event", auditID.String(), err)
 	}
 	at, err := databaseWallTime(ctx, tx)
 	if err != nil {

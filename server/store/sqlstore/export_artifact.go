@@ -168,23 +168,10 @@ func markExportWriterPublished(ctx context.Context, tx *sqlxTxWrapper, kind expo
 // returned; it never publishes. It is independent of the attempt's possibly
 // expired claim.
 func finishExportWriter(ctx context.Context, s *SQLStore, kind exportArtifactKind, ref exportArtifactRef) error {
-	_, err := runSQLTransaction(ctx, s.GetMaster().Begin, "finish "+kind.entity+" writer", func(
-		ctx context.Context, tx *sqlxTxWrapper,
-	) (struct{}, error) {
-		var locked bool
-		if err := tx.Get(ctx, &locked, `SELECT true FROM `+kind.artifactsTable+`
-			WHERE export_id = ? AND attempt_id = ? FOR UPDATE`, ref.ExportID, ref.AttemptID); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return struct{}{}, nil
-			}
-			return struct{}{}, err
-		}
-		// The exact artifact is locked before its reconciliation time is recorded.
-		_, err := tx.Exec(ctx, `UPDATE `+kind.artifactsTable+`
-			SET writer_finished = true, reconcile_after = LEAST(reconcile_after, `+sqlClockNow+`)
-			WHERE export_id = ? AND attempt_id = ?`, tx.clock().offsetMicroseconds(), ref.ExportID, ref.AttemptID)
-		return struct{}{}, err
-	})
+	// The clock records when this writer update can be reconciled.
+	_, err := s.GetMaster().Exec(ctx, `UPDATE `+kind.artifactsTable+`
+		SET writer_finished = true, reconcile_after = LEAST(reconcile_after, `+sqlClockNow+`)
+		WHERE export_id = ? AND attempt_id = ?`, s.GetMaster().clock().offsetMicroseconds(), ref.ExportID, ref.AttemptID)
 	return err
 }
 

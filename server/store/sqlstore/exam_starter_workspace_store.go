@@ -475,27 +475,13 @@ func (s SQLExamStarterWorkspaceStore) ReleaseObjectCleanup(ctx context.Context, 
 	if !objectID.IsValid() || strings.TrimSpace(claimToken) == "" || len(claimToken) > 128 {
 		return store.NewErrInvalidInput("exam_starter_workspace_object", "cleanup_release", nil)
 	}
-	result, err := runSQLTransaction(ctx, s.GetMaster().Begin, "release Starter Workspace object cleanup", func(
-		ctx context.Context, tx *sqlxTxWrapper,
-	) (sql.Result, error) {
-		var lockedID string
-		if err := tx.Get(ctx, &lockedID, `SELECT id FROM exam_starter_workspace_objects
-			WHERE id = ?
+	// The claim token fences the release. The clock records its modification.
+	result, err := s.GetMaster().Exec(ctx, `UPDATE exam_starter_workspace_objects
+		SET state = 'reclaimable', updated_at = GREATEST(updated_at, `+sqlClockNow+`),
+			claim_token = NULL, claimed_at = NULL
+		WHERE id = ?
 			AND state = 'claimed'
-			AND claim_token = ? FOR UPDATE`, objectID.String(), claimToken); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil, store.NewErrConflict("exam_starter_workspace_object", "workspace_cleanup_claim", nil)
-			}
-			return nil, err
-		}
-		// The claim row is locked and the update uses the same key and token.
-		return tx.Exec(ctx, `UPDATE exam_starter_workspace_objects
-			SET state = 'reclaimable', updated_at = GREATEST(updated_at, `+sqlClockNow+`),
-				claim_token = NULL, claimed_at = NULL
-			WHERE id = ?
-				AND state = 'claimed'
-				AND claim_token = ?`, tx.clock().offsetMicroseconds(), objectID.String(), claimToken)
-	})
+			AND claim_token = ?`, s.GetMaster().clock().offsetMicroseconds(), objectID.String(), claimToken)
 	if err != nil {
 		return fmt.Errorf("release Starter Workspace object cleanup: %w", err)
 	}

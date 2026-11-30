@@ -109,20 +109,13 @@ func (s SQLExamCorrectionStore) ReserveResourceStage(
 				return value, nil
 			},
 			completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value examCorrectionStageOutcome, originalAuditID string) error {
-				var id string
-				if err := tx.Get(ctx, &id, `SELECT id FROM exam_correction_resource_stages WHERE id = ? FOR UPDATE`, value.StageID); err != nil {
-					if errors.Is(err, sql.ErrNoRows) {
-						return store.NewErrConflict("exam_resource", "exam_correction_resource_stage", nil)
-					}
-					return err
-				}
-				// The replay already holds the stage row whose deadline it extends.
+				// The clock records a protection extension for the replayed stage.
 				result, err := tx.Exec(ctx, `UPDATE exam_correction_resource_stages
 					SET cleanup_protected_until = GREATEST(
 						cleanup_protected_until,
 							`+sqlClockNow+`+(? * interval '1 millisecond')
 					)
-					WHERE id = ?`, tx.clock().offsetMicroseconds(), model.UploadLeaseMaximumLifetime.Milliseconds(), id)
+					WHERE id = ?`, tx.clock().offsetMicroseconds(), model.UploadLeaseMaximumLifetime.Milliseconds(), value.StageID)
 				if err != nil {
 					return err
 				}

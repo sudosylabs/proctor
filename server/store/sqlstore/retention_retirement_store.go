@@ -863,26 +863,22 @@ func (s *SQLRetentionStore) completeScreenClipPurge(ctx context.Context, input *
 	if !input.RetirementID.IsValid() || !input.ScreenClipID.IsValid() || input.ObjectID != "" {
 		return store.NewErrInvalidInput("retention_purge", "completion", nil)
 	}
-	_, err := runSQLTransaction(ctx, s.GetMaster().Begin, "screen clip purge completion", func(
-		ctx context.Context, tx *sqlxTxWrapper,
-	) (struct{}, error) {
-		var id string
-		err := tx.Get(ctx, &id, `SELECT p.screen_clip_id FROM retention_purge_screen_clips p
-			JOIN retention_retirements r ON r.id = p.retirement_id
-			WHERE r.state = 'retired' AND p.retirement_id = ? AND p.screen_clip_id = ?
-			FOR UPDATE OF p`, input.RetirementID.String(), input.ScreenClipID.String())
-		if err != nil {
-			return struct{}{}, translateError("retention_purge", input.ScreenClipID.String(), err)
-		}
-		// The purge row is already locked.
-		_, err = tx.Exec(ctx, `WITH decision AS MATERIALIZED (SELECT `+sqlClockNow+` AS at)
-			UPDATE retention_purge_screen_clips p
-			SET absence_verified_at = COALESCE(p.absence_verified_at, decision.at), verify_after = decision.at
-			FROM decision WHERE p.retirement_id = ? AND p.screen_clip_id = ?`,
-			tx.clock().offsetMicroseconds(), input.RetirementID.String(), id)
-		return struct{}{}, err
-	})
-	return err
+	// One sample records the observation and its verification time.
+	result, err := s.GetMaster().Exec(ctx, `WITH observation AS MATERIALIZED (SELECT `+sqlClockNow+` AS at)
+		UPDATE retention_purge_screen_clips p
+		SET absence_verified_at = COALESCE(p.absence_verified_at, observation.at), verify_after = observation.at
+		FROM retention_retirements r CROSS JOIN observation
+		WHERE r.id = p.retirement_id
+			AND r.state = 'retired'
+			AND p.retirement_id = ?
+			AND p.screen_clip_id = ?`, s.GetMaster().clock().offsetMicroseconds(), input.RetirementID.String(), input.ScreenClipID.String())
+	if err != nil {
+		return err
+	}
+	if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
+		return store.NewErrNotFound("retention_purge", input.ScreenClipID.String())
+	}
+	return nil
 }
 
 var _ store.RetentionStore = (*SQLRetentionStore)(nil)

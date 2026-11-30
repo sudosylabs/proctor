@@ -50,7 +50,7 @@ func TestInvitationTerminalizationSuppressesCredentialDelivery(t *testing.T, ss 
 		invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 		require.NoError(t, err)
 		invitation := invitationIssued.Invitation
-		AdvanceClock(t, ss, max(time.Microsecond, issue.Invitation.IntendedEndsAt.Time.Sub(DatabaseNow(t, ss))+time.Microsecond))
+		AdvanceClockPast(t, ss, issue.Invitation.IntendedEndsAt.Time)
 		result, err := ss.Invitation().Maintain(ctx, 500)
 		require.NoError(t, err)
 		require.Positive(t, result.Expired)

@@ -77,7 +77,7 @@ func TestMailRekeyOldPrimaryRelinquishesOnceAndNewPrimaryCompletes(t *testing.T)
 	// The old node stays fenced even after the persisted retry delay.
 	queued, err := persistence.Job().Get(ctx, rekeyJob.ID)
 	require.NoError(t, err)
-	storetest.AdvanceClock(t, persistence, max(time.Microsecond, queued.AvailableAt.Sub(storetest.DatabaseNow(t, persistence))+time.Microsecond))
+	storetest.AdvanceClockPast(t, persistence, queued.AvailableAt)
 	claimToken, err := model.NewJobClaimToken()
 	require.NoError(t, err)
 	_, err = persistence.Job().ClaimNext(ctx, &store.JobClaimRequest{

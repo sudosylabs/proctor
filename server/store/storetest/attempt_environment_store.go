@@ -272,7 +272,7 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.Empty(t, none.Changed)
 
-	AdvanceClock(t, ss, max(time.Microsecond, next.ExpiresAt.Sub(DatabaseNow(t, ss))+time.Microsecond))
+	AdvanceClockPast(t, ss, next.ExpiresAt)
 	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *next,
 		ExpectedRevision: environment.Revision, Environment: *environment})
 	require.ErrorIs(t, err, store.ErrAttemptRuntimeLeaseLost, "an expired lease still writes")

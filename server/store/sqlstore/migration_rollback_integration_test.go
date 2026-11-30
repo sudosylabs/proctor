@@ -49,7 +49,7 @@ func TestMigrationRollbackRequiresServingNodeLeaseExpiry(t *testing.T) {
 	_, err = migrator.Down(ctx, 0)
 	require.EqualError(t, err, "migration rollback steps must be greater than zero")
 
-	storetest.AdvanceClock(t, migrator.store, max(time.Microsecond, lease.ExpiresAt.Sub(storetest.DatabaseNow(t, migrator.store))+time.Microsecond))
+	storetest.AdvanceClockPast(t, migrator.store, lease.ExpiresAt)
 	reverted, err = migrator.Down(ctx, 1)
 	require.NoError(t, err, "an expired serving lease still blocks rollback")
 	require.Equal(t, 1, reverted)

@@ -171,7 +171,7 @@ func TestDesktopExamAttemptNativeFlow(t *testing.T) {
 	})
 	require.NoError(t, err)
 	sittingID := scheduled.Sitting.ID
-	storetest.AdvanceClock(t, persistence, max(time.Microsecond, startAt.Sub(storetest.DatabaseNow(t, persistence))+time.Microsecond))
+	storetest.AdvanceClockPast(t, persistence, startAt)
 	opened, err := helper.App.Sittings.AdvanceDue(ctx, invocation.System{JobID: model.NewJobID(), AttemptID: model.NewJobAttemptID()}, sittingID)
 	require.NoError(t, err, "open the Sitting at its start")
 	require.NotNil(t, opened.Value)

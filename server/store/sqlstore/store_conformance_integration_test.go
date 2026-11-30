@@ -820,7 +820,7 @@ func examAttemptSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamAtte
 					return struct{}{}, waitErr
 				}
 			}
-			storetest.AdvanceClock(t, persistence, max(time.Microsecond, holder.LeaseExpires.Sub(storetest.DatabaseNow(t, persistence))+time.Microsecond))
+			storetest.AdvanceClockPast(t, persistence, holder.LeaseExpires)
 			return struct{}{}, nil
 		})
 		require.NoError(t, err)

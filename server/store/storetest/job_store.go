@@ -144,7 +144,7 @@ func TestJobStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.Equal(t, model.JobStatusQueued, backedOff.Status)
 	require.False(t, backedOff.AvailableAt.Before(backedOff.UpdatedAt.Add(time.Minute)), "lease-expiry backoff = %s", backedOff.AvailableAt.Sub(backedOff.UpdatedAt))
-	AdvanceClock(t, ss, max(time.Microsecond, backedOff.AvailableAt.Sub(DatabaseNow(t, ss))+time.Microsecond))
+	AdvanceClockPast(t, ss, backedOff.AvailableAt)
 	recoveredToken := mustClaimToken(t)
 	recovered, err := ss.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{crashed.Type}, NodeID: "live-node", ClaimToken: recoveredToken, LeaseDuration: time.Minute})
 	require.NoError(t, err)

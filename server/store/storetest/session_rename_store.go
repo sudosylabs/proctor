@@ -109,7 +109,7 @@ func testSessionRename(t *testing.T, ss store.Store) {
 		owner, short, _ := saveSessionTimeFixture(t, ss, "idle", DatabaseNow(t, ss).Add(time.Minute))
 		attempt := saveSessionAuditAttempt(t, ctx, ss, owner.ID.String())
 		storeAt := DatabaseNow(t, ss)
-		AdvanceClock(t, ss, short.IdleExpiresAt.Sub(storeAt)+time.Second)
+		AdvanceClockPast(t, ss, short.IdleExpiresAt)
 		_, err := ss.Session().Rename(ctx, &store.SessionRename{
 			SessionID: short.ID, UserID: owner.ID, DeviceName: "Expired browser",
 			AuditEventID: attempt.ID, AuditAt: storeAt,

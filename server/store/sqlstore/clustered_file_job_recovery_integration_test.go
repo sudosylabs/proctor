@@ -282,5 +282,5 @@ func skipLeaseExpiryBackoff(t *testing.T, ctx context.Context, persistence *SQLS
 	queued, err := persistence.Job().Get(ctx, jobID)
 	require.NoError(t, err)
 	require.Equal(t, model.JobStatusQueued, queued.Status)
-	storetest.AdvanceClock(t, persistence, max(time.Microsecond, queued.AvailableAt.Sub(storetest.DatabaseNow(t, persistence))+time.Microsecond))
+	storetest.AdvanceClockPast(t, persistence, queued.AvailableAt)
 }

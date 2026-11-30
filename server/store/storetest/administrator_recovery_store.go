@@ -70,7 +70,7 @@ func TestAdministratorRecoveryStore(t *testing.T, ss store.Store, probes ...Admi
 		NodeID: "stale-serving-node", LeaseID: staleLeaseID, Lifetime: store.ServingNodeLeaseMinimumLifetime,
 	})
 	require.NoError(t, err)
-	AdvanceClock(t, ss, staleLease.ExpiresAt.Sub(DatabaseNow(t, ss))+time.Second)
+	AdvanceClockPast(t, ss, staleLease.ExpiresAt)
 	_, err = ss.ServingNodeLease().Upsert(ctx, &store.ServingNodeLeaseClaim{
 		NodeID: "stale-serving-node", LeaseID: staleLeaseID, Lifetime: 30 * time.Second,
 	})

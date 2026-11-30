@@ -1653,7 +1653,7 @@ func testInvitationIssueStudentClassTerminalizesElapsedPendingInvitation(
 	require.True(t, claimed, "failed to claim elapsed Invitation delivery Job")
 	_, err = ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: first.Delivery.ID, ExpectedRevision: first.Delivery.Revision, At: DatabaseNow(t, ss)})
 	require.NoError(t, err)
-	AdvanceClock(t, ss, max(time.Microsecond, first.Invitation.IntendedEndsAt.Time.Sub(DatabaseNow(t, ss))+time.Microsecond))
+	AdvanceClockPast(t, ss, first.Invitation.IntendedEndsAt.Time)
 	second := studentClassInvitationIssueFixture(t, ss, inviter, class, period, DatabaseNow(t, ss))
 	second.Invitation.IntendedStartsAt = DatabaseNow(t, ss)
 	second.Invitation.TargetEmail = first.Invitation.TargetEmail

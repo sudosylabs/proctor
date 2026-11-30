@@ -112,7 +112,7 @@ func TestExamSittingJoinWindow(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	lateSession := saveRegisteredDesktopSession(t, ctx, ss, late.ID, fixture.institutionID)
 
-	AdvanceClock(t, ss, max(time.Microsecond, sitting.JoinWindow.OpensAt.Time.Sub(DatabaseNow(t, ss))+time.Microsecond))
+	AdvanceClockPast(t, ss, sitting.JoinWindow.OpensAt.Time)
 	require.NoError(t, overview(), "a candidate who joined early can run the readiness checks")
 	waiting := activityItem(fixture.candidate, fixture.session)
 	require.Equal(t, store.CandidateExamAccessWaiting, waiting.AccessState, "the candidate is told they are waiting for the start")
@@ -133,7 +133,7 @@ func TestExamSittingJoinWindow(t *testing.T, ss store.Store) {
 		})
 	}
 	require.False(t, listedAsDue(), "the start is not due during the early join window")
-	AdvanceClock(t, ss, max(time.Microsecond, sitting.ScheduledStartAt.Sub(DatabaseNow(t, ss))+time.Microsecond))
+	AdvanceClockPast(t, ss, sitting.ScheduledStartAt)
 	require.True(t, listedAsDue(), "the start is due after advancing the Store clock")
 	opened, err := ss.ExamSitting().AdvanceDue(ctx, &store.ExamSittingDueAdvance{SittingID: sitting.ID,
 		AuditEventID: saveExamSittingSystemAudit(t, ctx, ss, sitting.ID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)})
@@ -147,7 +147,7 @@ func TestExamSittingJoinWindow(t *testing.T, ss store.Store) {
 	require.True(t, first.FirstAdmission)
 	require.False(t, first.Attempt.CreatedAt.Before(sitting.ScheduledStartAt), "the Attempt starts no earlier than the scheduled start")
 
-	AdvanceClock(t, ss, max(time.Microsecond, sitting.JoinWindow.ClosesAt.Time.Sub(DatabaseNow(t, ss))+time.Microsecond))
+	AdvanceClockPast(t, ss, sitting.JoinWindow.ClosesAt.Time)
 	lateFixture := joined
 	lateFixture.candidate, lateFixture.session = late, lateSession
 	lateInput, _, err := connect(lateFixture, "join-window-late")

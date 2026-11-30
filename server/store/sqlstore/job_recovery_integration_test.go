@@ -223,7 +223,7 @@ func TestHeartbeatRejectsLeaseThatExpiredWhileWaitingForLock(t *testing.T) {
 	}()
 	waitForBlockedMailQuery(t, ctx, s, pid, "FROM job_attempts")
 	deadline := claim.Attempt.LeaseExpiresAt
-	storetest.AdvanceClock(t, s, max(time.Microsecond, deadline.Sub(storetest.DatabaseNow(t, s))+time.Microsecond))
+	storetest.AdvanceClockPast(t, s, deadline)
 	require.NoError(t, tx.Commit())
 	var conflict *store.ErrConflict
 	require.ErrorAs(t, <-done, &conflict)

@@ -46,7 +46,7 @@ func TestServingNodeLeaseUpsertDecidesOnTheDatabaseClock(t *testing.T) {
 	_, err = leases.Upsert(ctx, &store.ServingNodeLeaseClaim{NodeID: "node-a", LeaseID: model.NewID(), Lifetime: 30 * time.Second})
 	require.True(t, store.IsConflict(err), "another live lease for the node is never replaced: %v", err)
 
-	storetest.AdvanceClock(t, sqlStore, renewed.ExpiresAt.Sub(storetest.DatabaseNow(t, sqlStore))+time.Second)
+	storetest.AdvanceClockPast(t, sqlStore, renewed.ExpiresAt)
 	_, err = leases.Upsert(ctx, &store.ServingNodeLeaseClaim{NodeID: "node-a", LeaseID: first, Lifetime: 30 * time.Second})
 	require.True(t, store.IsConflict(err), "a lease that expired under its own ID is never revived: %v", err)
 

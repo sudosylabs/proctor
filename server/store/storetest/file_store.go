@@ -195,7 +195,7 @@ func TestFileStore(t *testing.T, ss store.Store) {
 		require.NoError(t, renditionErr)
 		expiredRenditions = append(expiredRenditions, *rendition)
 	}
-	AdvanceClock(t, ss, max(time.Microsecond, expiredAt.Sub(DatabaseNow(t, ss))+time.Microsecond))
+	AdvanceClockPast(t, ss, expiredAt)
 	expiredAudit := saveUserProfileAuditAttempt(t, ctx, ss, user.ID.String())
 	_, err = ss.File().PublishProfilePicture(ctx, &store.ProfilePicturePublication{ActorID: user.ID, UserID: user.ID, ExpectedUserRevision: withDefault.User.Revision, EntryID: expiredEntry.ID, RevisionID: expiredRevision.ID, LeaseID: expiredLease.ID, Renditions: expiredRenditions, ChangedAt: DatabaseNow(t, ss), AuditEventID: expiredAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	requireConflictConstraint(t, err, "expired")

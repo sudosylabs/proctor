@@ -669,7 +669,7 @@ func testSessionRevocationAttemptFence(t *testing.T, ss store.Store,
 	require.Equal(t, model.AttemptSuspensionCandidateReasonSecureContinuityLost, statuses.Items[0].Suspension.CandidateReason)
 	require.True(t, statuses.Items[0].Suspension.ReallowAvailable)
 	require.Equal(t, store.SittingCandidateSuspended, statuses.Items[0].Presence.State)
-	AdvanceClock(t, ss, max(time.Microsecond, fenced.At.Sub(DatabaseNow(t, ss))+time.Microsecond))
+	AdvanceClockPast(t, ss, fenced.At)
 	reallowAudit := saveExamAttemptReallowAudit(t, ctx, ss, fixture)
 	reallowed, err := ss.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{
 		ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID,
@@ -1510,9 +1510,7 @@ func newExamAttemptFixtureWithAssistantOptions(t *testing.T, ctx context.Context
 		require.NoError(t, err)
 		break
 	}
-	if remaining := start.Sub(DatabaseNow(t, ss)); remaining > 0 {
-		AdvanceClock(t, ss, remaining+time.Microsecond)
-	}
+	AdvanceClockPast(t, ss, start)
 	opened, err := ss.ExamSitting().AdvanceDue(ctx, &store.ExamSittingDueAdvance{SittingID: sitting.ID, AuditEventID: saveExamSittingSystemAudit(t, ctx, ss, sitting.ID, programme.AcademicUnitID).ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.Equal(t, model.ExamSittingOpen, opened.Value.Sitting.State)

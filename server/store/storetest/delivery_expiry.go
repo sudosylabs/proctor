@@ -58,7 +58,7 @@ func TestDeliveryExpiryStore(t *testing.T, ss store.Store, setDeadline func(*tes
 	// A short upload window isolates expiry from the Session's own deadline.
 	deadline := DatabaseNow(t, ss).Add(time.Minute).Truncate(time.Millisecond)
 	setDeadline(t, ctx, connected.Attempt.ID, deadline)
-	AdvanceClock(t, ss, max(time.Microsecond, deadline.Sub(DatabaseNow(t, ss))+time.Microsecond))
+	AdvanceClockPast(t, ss, deadline)
 	readAccess := access
 	readAccess.ConnectionID = ""
 	readAccess.ContinuityCredentialHash = ""

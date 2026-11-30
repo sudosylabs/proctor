@@ -47,6 +47,9 @@ func (ss *SQLStore) AdvanceClock(d time.Duration) error {
 	if d <= 0 {
 		return errors.New("clock advance must be positive")
 	}
+	if d%time.Microsecond != 0 {
+		return errors.New("clock advance must be a whole number of microseconds")
+	}
 	for {
 		current := offset.nanoseconds.Load()
 		if int64(d) > math.MaxInt64-current {
@@ -74,10 +77,7 @@ func (c storeClock) read(ctx context.Context, executor sqlxExecutor) (time.Time,
 	if err := executor.Get(ctx, &now, `SELECT clock_timestamp()`); err != nil {
 		return time.Time{}, fmt.Errorf("read database wall time: %w", err)
 	}
-	if c.offset != nil {
-		now = now.Add(time.Duration(c.offset.nanoseconds.Load()))
-	}
-	return now.UTC(), nil
+	return now.Add(time.Duration(c.offsetMicroseconds()) * time.Microsecond).UTC(), nil
 }
 
 // databaseWallTime reads through the executor that owns the operation's locks.

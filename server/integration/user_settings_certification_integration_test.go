@@ -73,9 +73,10 @@ func (c *userSettingsRecordingCluster) settingsEvents() []*cluster.Message {
 func TestUserSettingsTwoNodePostgreSQLConvergencePublishesOnePrivateRefetchHint(t *testing.T) {
 	dataSource := os.Getenv("PROCTOR_TEST_DATABASE_URL")
 	require.NotEmpty(t, dataSource, "PROCTOR_TEST_DATABASE_URL is not set")
-	primaryStore := openAuthenticationStore(t, dataSource)
+	offset := &sqlstore.TestClockOffset{}
+	primaryStore := openAuthenticationStoreWithClock(t, dataSource, offset)
 	seedInitialAuthenticationAccessPolicy(t, primaryStore)
-	secondaryStore := openAdditionalUserSettingsStore(t, dataSource)
+	secondaryStore := openAuthenticationPeerStore(t, dataSource, offset)
 	primaryCluster := &userSettingsRecordingCluster{nodeID: "settings-node-a"}
 	secondaryCluster := &userSettingsRecordingCluster{nodeID: "settings-node-b"}
 	primary := testlib.Setup(t, testlib.WithStore(primaryStore), testlib.WithCluster(primaryCluster))
@@ -252,11 +253,13 @@ func TestUserSettingsUnknownOutcomeReconcilesByReadWithoutContentLeak(t *testing
 	}
 }
 
-func openAdditionalUserSettingsStore(t *testing.T, dataSource string) *sqlstore.SQLStore {
+func openAuthenticationPeerStore(t *testing.T, dataSource string, offset *sqlstore.TestClockOffset) *sqlstore.SQLStore {
 	t.Helper()
 	database := config.Default().Database
 	database.DataSource = dataSource
-	persistence, err := sqlstore.New(context.Background(), sqlstore.SettingsFromConfig(database))
+	settings := sqlstore.SettingsFromConfig(database)
+	settings.ClockOffset = offset
+	persistence, err := sqlstore.New(context.Background(), settings)
 	require.NoError(t, err)
 	return persistence
 }

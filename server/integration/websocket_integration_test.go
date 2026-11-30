@@ -240,13 +240,13 @@ func TestWebSocketTwoNodeConformance(t *testing.T) {
 	require.NotEmpty(t, dataSource, "PROCTOR_TEST_DATABASE_URL is required")
 	redisAddress := os.Getenv("PROCTOR_TEST_REDIS_ADDRESS")
 	require.NotEmpty(t, redisAddress, "PROCTOR_TEST_REDIS_ADDRESS is required for clustered cache coherence")
-	persistenceA := openAuthenticationStore(t, dataSource)
+	offset := &sqlstore.TestClockOffset{}
+	persistenceA := openAuthenticationStoreWithClock(t, dataSource, offset)
 	database := config.Default().Database
 	database.DataSource = dataSource
-	persistenceB, err := sqlstore.New(
-		context.Background(),
-		sqlstore.SettingsFromConfig(database),
-	)
+	settings := sqlstore.SettingsFromConfig(database)
+	settings.ClockOffset = offset
+	persistenceB, err := sqlstore.New(context.Background(), settings)
 	require.NoError(t, err)
 	clusterKeyMaterial := make([]byte, 32)
 	clusterKeyMaterial[0] = 1

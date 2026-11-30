@@ -201,7 +201,7 @@ func runLayerConformance(
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			sqlStore := openStore(t, testdb.Isolated(t, migrateTemplate))
+			sqlStore := openStore(t, testdb.Isolated(t, migrateTemplate), &TestClockOffset{})
 			switch test.name {
 			case "AssistantProfile", "Installation", "AdministratorMFAReset", "AdministratorMFAResetExternal", "AccessPolicy", "AccessPolicyRoleHolderMFA", "AccessPolicySessionLength", "DesktopCompatibilityPolicy", "PluginSettings", "EnvironmentProfile", "RetentionPolicy", "RetentionExpiry", "RetentionCleanupAuditExpiry":
 				resetPristineTestStore(t, sqlStore)

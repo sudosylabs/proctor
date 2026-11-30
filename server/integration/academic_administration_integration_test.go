@@ -28,6 +28,7 @@ import (
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/sqlstore"
 	"github.com/sudosylabs/proctor/server/store/storetest"
 	"github.com/sudosylabs/proctor/server/testlib"
 )
@@ -73,7 +74,8 @@ func requireRequestAudit(
 func TestAcademicMembershipAndUserAdministrationIntegration(t *testing.T) {
 	dataSource := os.Getenv("PROCTOR_TEST_DATABASE_URL")
 	require.NotEmpty(t, dataSource, "PROCTOR_TEST_DATABASE_URL is not set")
-	persistence := openAuthenticationStore(t, dataSource)
+	offset := &sqlstore.TestClockOffset{}
+	persistence := openAuthenticationStoreWithClock(t, dataSource, offset)
 	helper := testlib.Setup(t, testlib.WithStore(persistence), testlib.WithConfig(func(cfg *config.Config) {
 		cfg.Server.ListenAddress = "127.0.0.1:0"
 	}))
@@ -282,7 +284,7 @@ func TestAcademicMembershipAndUserAdministrationIntegration(t *testing.T) {
 	var cancelImport onboardingImportIntegrationResponse
 	decodeIntegrationResponse(t, cancelUpload, &cancelImport)
 	cancelImport = waitForOnboardingImportState(t, handler, adminToken, onboardingImportsCollection, cancelImport.ID, "preview_ready")
-	secondaryStore := openAdditionalUserSettingsStore(t, dataSource)
+	secondaryStore := openAuthenticationPeerStore(t, dataSource, offset)
 	secondary := testlib.Setup(t, testlib.WithStore(secondaryStore), testlib.WithConfig(func(cfg *config.Config) {
 		cfg.Cluster.NodeID = "academic-administration-cancel-secondary"
 		cfg.Server.ListenAddress = "127.0.0.1:0"

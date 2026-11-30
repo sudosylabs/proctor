@@ -26,6 +26,7 @@ import (
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/sqlstore"
 	"github.com/sudosylabs/proctor/server/store/storetest"
 	"github.com/sudosylabs/proctor/server/testlib"
 )
@@ -33,8 +34,9 @@ import (
 func TestExamSittingIntegration(t *testing.T) {
 	dataSource := os.Getenv("PROCTOR_TEST_DATABASE_URL")
 	require.NotEmpty(t, dataSource, "PROCTOR_TEST_DATABASE_URL is not set")
-	persistence := openAuthenticationStore(t, dataSource)
-	secondaryPersistence := openAdditionalUserSettingsStore(t, dataSource)
+	offset := &sqlstore.TestClockOffset{}
+	persistence := openAuthenticationStoreWithClock(t, dataSource, offset)
+	secondaryPersistence := openAuthenticationPeerStore(t, dataSource, offset)
 	configure := func(nodeID string) func(*config.Config) {
 		return func(cfg *config.Config) {
 			cfg.Cluster.NodeID = nodeID

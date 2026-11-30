@@ -32,6 +32,7 @@ import (
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/sqlstore"
 	"github.com/sudosylabs/proctor/server/testlib"
 )
 
@@ -47,9 +48,10 @@ func testDesktopAuthorizationRotatingSession(t *testing.T, development bool) {
 	t.Helper()
 	dataSource := os.Getenv("PROCTOR_TEST_DATABASE_URL")
 	require.NotEmpty(t, dataSource, "PROCTOR_TEST_DATABASE_URL is not set")
-	primaryStore := openAuthenticationStore(t, dataSource)
+	offset := &sqlstore.TestClockOffset{}
+	primaryStore := openAuthenticationStoreWithClock(t, dataSource, offset)
 	seedInitialAuthenticationAccessPolicy(t, primaryStore)
-	secondaryStore := openAdditionalUserSettingsStore(t, dataSource)
+	secondaryStore := openAuthenticationPeerStore(t, dataSource, offset)
 	origin := "https://proctor.example.edu"
 	if development {
 		origin = "http://localhost:8065"
@@ -88,7 +90,7 @@ func testDesktopAuthorizationRotatingSession(t *testing.T, development bool) {
 	if development {
 		// The test graph must ignore the host environment and default to strict
 		// compatibility even when the test binary itself was built without production.
-		strict := testlib.Setup(t, testlib.WithConfig(publicOrigin), testlib.WithStore(openAdditionalUserSettingsStore(t, dataSource)))
+		strict := testlib.Setup(t, testlib.WithConfig(publicOrigin), testlib.WithStore(openAuthenticationPeerStore(t, dataSource, offset)))
 		result, strictErr := strict.App.Identity.EvaluateDesktopCompatibility(t.Context(), invocation.Invocation{}, identity.DesktopCompatibilityQuery{
 			DesktopRelease: build.DesktopRelease, DesktopBuildID: build.DesktopBuildID, Platform: string(build.Platform), Architecture: string(build.Architecture), RealtimeProtocol: build.RealtimeProtocol,
 		})

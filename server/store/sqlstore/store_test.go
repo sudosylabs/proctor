@@ -119,14 +119,14 @@ func seedTestAuthenticationPolicy(t *testing.T, sqlStore *SQLStore, providerAdmi
 func openTestStore(t *testing.T) *SQLStore {
 	t.Helper()
 	require.NotEmpty(t, os.Getenv(testdb.Variable), "%s is not set", testdb.Variable)
-	return openStore(t, testDataSource(t))
+	return openStore(t, testDataSource(t), &TestClockOffset{})
 }
 
 // openStore opens a store on dataSource, closed when t ends.
-func openStore(t *testing.T, dataSource string) *SQLStore {
+func openStore(t *testing.T, dataSource string, offset *TestClockOffset) *SQLStore {
 	t.Helper()
 	settings := databaseSettings(dataSource)
-	settings.ClockOffset = &TestClockOffset{}
+	settings.ClockOffset = offset
 	sqlStore, err := New(context.Background(), settings)
 	require.NoError(t, err)
 	if _, err := sqlStore.ApplyPendingMigrations(context.Background()); err != nil {

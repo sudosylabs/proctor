@@ -65,8 +65,8 @@ something an installation will live with for years.
   transition. A read before locking may narrow candidates. Recheck those rows
   under lock before changing them.
 - **Move Store time in tests** with `storetest.AdvanceClock`. Take fixtures
-  and comparison instants from `storetest.DatabaseNow`. Each node in a
-  multi-node test has its own Store clock.
+  and comparison instants from `storetest.DatabaseNow`. Share one clock among
+  all Stores in the test.
 - **Advance time only on converted paths.** An inline `clock_timestamp()`
   reads real PostgreSQL time, so mixing it with the Store's offset can make
   a test pass or fail for the wrong reason.

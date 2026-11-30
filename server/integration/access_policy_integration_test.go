@@ -31,6 +31,7 @@ import (
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/sqlstore"
 	"github.com/sudosylabs/proctor/server/store/storetest"
 	"github.com/sudosylabs/proctor/server/testlib"
 )
@@ -38,8 +39,9 @@ import (
 func TestAccessPolicyTwoNodePostgreSQLFenceAndSafeRevisionFanout(t *testing.T) {
 	dataSource := os.Getenv("PROCTOR_TEST_DATABASE_URL")
 	require.NotEmpty(t, dataSource, "PROCTOR_TEST_DATABASE_URL is not set")
-	primaryStore := openAuthenticationStore(t, dataSource)
-	secondaryStore := openAdditionalUserSettingsStore(t, dataSource)
+	offset := &sqlstore.TestClockOffset{}
+	primaryStore := openAuthenticationStoreWithClock(t, dataSource, offset)
+	secondaryStore := openAuthenticationPeerStore(t, dataSource, offset)
 	primaryCluster := &userSettingsRecordingCluster{nodeID: "access-policy-node-a"}
 	secondaryCluster := &userSettingsRecordingCluster{nodeID: "access-policy-node-b"}
 	baseConfig := func(cfg *config.Config) {
@@ -248,7 +250,7 @@ func TestAccessPolicyTwoNodePostgreSQLFenceAndSafeRevisionFanout(t *testing.T) {
 		IdempotencyKey: "access-policy-application-lockout",
 	})
 	require.NoError(t, err)
-	removedProviderStore := openAdditionalUserSettingsStore(t, dataSource)
+	removedProviderStore := openAuthenticationPeerStore(t, dataSource, offset)
 	removedProviderNode := testlib.Setup(t, testlib.WithConfig(baseConfig), testlib.WithStore(removedProviderStore))
 	_, err = removedProviderNode.App.Administration.EndRoleBinding(context.Background(), inv, administration.EndRoleBindingCommand{
 		ID: removedProviderBinding.ID,

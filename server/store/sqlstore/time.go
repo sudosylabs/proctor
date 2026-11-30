@@ -27,7 +27,13 @@ func (ss *SQLStore) DatabaseNow(ctx context.Context) (time.Time, error) {
 	return databaseWallTime(ctx, ss.GetMaster())
 }
 
-// TestClockOffset advances one test Store relative to PostgreSQL's clock.
+const (
+	sqlClockNow       = "(clock_timestamp() + ? * interval '1 microsecond')"
+	sqlStatementNow   = "(statement_timestamp() + ? * interval '1 microsecond')"
+	sqlTransactionNow = "(CURRENT_TIMESTAMP + ? * interval '1 microsecond')"
+)
+
+// TestClockOffset advances a test's Stores relative to PostgreSQL's clock.
 type TestClockOffset struct {
 	nanoseconds atomic.Int64
 }
@@ -54,6 +60,13 @@ func (ss *SQLStore) AdvanceClock(d time.Duration) error {
 
 type storeClock struct {
 	offset *TestClockOffset
+}
+
+func (c storeClock) offsetMicroseconds() int64 {
+	if c.offset == nil {
+		return 0
+	}
+	return time.Duration(c.offset.nanoseconds.Load()).Microseconds()
 }
 
 func (c storeClock) read(ctx context.Context, executor sqlxExecutor) (time.Time, error) {

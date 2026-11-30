@@ -207,6 +207,7 @@ func openFilePurgeStorageIntegrationStore(t *testing.T) *sqlstore.SQLStore {
 	database := config.Default().Database
 	database.DataSource = dataSource
 	settings := sqlstore.SettingsFromConfig(database)
+	settings.ClockOffset = &sqlstore.TestClockOffset{}
 	migrator, err := sqlstore.NewMigrator(context.Background(), settings)
 	require.NoError(t, err)
 	if err = migrator.Up(); err != nil {

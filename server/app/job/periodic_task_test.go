@@ -168,6 +168,9 @@ func waitPeriodicWithin(t *testing.T, seen <-chan time.Time, start time.Time, ea
 	defer timer.Stop()
 	select {
 	case at := <-seen:
+		// The run is still in progress when it signals; let it finish, and
+		// log any error, before the caller looks.
+		synctest.Wait()
 		require.GreaterOrEqual(t, at.Sub(start), earliest, "periodic task ran too early")
 		require.LessOrEqual(t, at.Sub(start), latest, "periodic task ran too late")
 		return at

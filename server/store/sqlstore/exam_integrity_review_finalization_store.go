@@ -78,6 +78,10 @@ func finalizeReview(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamInt
 		return examIntegrityReviewOutcome{}, err
 	}
 
+	at, err := reviewTransitionTime(ctx, tx, review.UpdatedAt)
+	if err != nil {
+		return examIntegrityReviewOutcome{}, err
+	}
 	if err = review.Finalize(
 		input.ExpectedRevision,
 		input.ActorUserID,
@@ -85,7 +89,7 @@ func finalizeReview(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamInt
 		len(inventory.evidence),
 		len(inventory.discrepancies),
 		digest,
-		input.ChangedAt,
+		at,
 	); err != nil {
 		return examIntegrityReviewOutcome{}, err
 	}

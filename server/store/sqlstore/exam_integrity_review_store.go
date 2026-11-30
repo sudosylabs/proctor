@@ -1330,6 +1330,14 @@ func nullString(value string) any {
 	return value
 }
 
+func reviewTransitionTime(ctx context.Context, tx *sqlxTxWrapper, floors ...time.Time) (time.Time, error) {
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("read Submission Review mutation time: %w", err)
+	}
+	return transitionInstant(now, floors...), nil
+}
+
 func saveReviewDecision(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -1341,8 +1349,13 @@ func saveReviewDecision(
 	}
 
 	var review *model.SubmissionReview
+	var at time.Time
 	if input.ExpectedReviewRevision == 0 {
-		review, err = model.NewSubmissionReview(input.ReviewID, input.SubmissionID, input.ActorUserID, input.ChangedAt)
+		at, err = reviewTransitionTime(ctx, tx)
+		if err != nil {
+			return examIntegrityReviewOutcome{}, err
+		}
+		review, err = model.NewSubmissionReview(input.ReviewID, input.SubmissionID, input.ActorUserID, at)
 		if err == nil {
 			err = insertReview(ctx, tx, review, auth.AttemptID)
 		}
@@ -1391,6 +1404,13 @@ func saveReviewDecision(
 			return examIntegrityReviewOutcome{}, store.NewErrConflict("integrity_review_decision", "integrity_decision_revision", nil)
 		}
 
+		if at.IsZero() {
+			at, err = reviewTransitionTime(ctx, tx, review.UpdatedAt)
+			if err != nil {
+				return examIntegrityReviewOutcome{}, err
+			}
+		}
+
 		decision, err = model.NewIntegrityReviewDecision(
 			input.DecisionID,
 			review.ID,
@@ -1398,7 +1418,7 @@ func saveReviewDecision(
 			input.Outcome,
 			input.ActorUserID,
 			input.PrivateRationale,
-			input.ChangedAt,
+			at,
 		)
 		if err == nil {
 			_, err = tx.Exec(
@@ -1428,7 +1448,10 @@ func saveReviewDecision(
 			decision, err = row.value()
 		}
 		if err == nil {
-			err = decision.Revise(input.ExpectedRevision, input.Outcome, input.ActorUserID, input.PrivateRationale, input.ChangedAt)
+			at, err = reviewTransitionTime(ctx, tx, review.UpdatedAt, decision.DecidedAt)
+		}
+		if err == nil {
+			err = decision.Revise(input.ExpectedRevision, input.Outcome, input.ActorUserID, input.PrivateRationale, at)
 		}
 
 		if err == nil {
@@ -1464,7 +1487,7 @@ func saveReviewDecision(
 	}
 
 	if input.ExpectedReviewRevision > 0 {
-		if err = review.TouchDraft(input.ExpectedReviewRevision, input.ChangedAt); err != nil {
+		if err = review.TouchDraft(input.ExpectedReviewRevision, at); err != nil {
 			return examIntegrityReviewOutcome{}, store.NewErrConflict("submission_review", "integrity_review_revision", err)
 		}
 		if err = persistReview(ctx, tx, review, input.ExpectedReviewRevision); err != nil {
@@ -1473,7 +1496,7 @@ func saveReviewDecision(
 	}
 
 	out := examIntegrityReviewOutcome{Authorization: *auth, Review: *review, Decision: decision}
-	if err = invalidateWaivedReviewRecords(ctx, tx, auth, input.ChangedAt); err != nil {
+	if err = invalidateWaivedReviewRecords(ctx, tx, auth, at); err != nil {
 		return examIntegrityReviewOutcome{}, err
 	}
 	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,
@@ -1496,36 +1519,45 @@ func updateReviewDraft(
 	}
 
 	var review *model.SubmissionReview
-	if input.ExpectedRevision == 0 {
-		review, err = model.NewSubmissionReview(input.ReviewID, input.SubmissionID, input.ActorUserID, input.ChangedAt)
-		if err == nil {
-			review.ManagerNotes = input.ManagerNotes
-			review.StudentRemarksMarkdown = input.StudentRemarksMarkdown
-			err = review.Validate()
-		}
-
-		if err == nil {
-			err = insertReview(ctx, tx, review, auth.AttemptID)
-		}
-	} else {
+	var floor time.Time
+	if input.ExpectedRevision > 0 {
 		review, err = loadReviewForMutation(ctx, tx, input.SubmissionID)
-		if err == nil && (review.ID != input.ReviewID || review.Revision != input.ExpectedRevision) {
-			err = store.NewErrConflict("submission_review", "integrity_review_revision", nil)
+		if err != nil {
+			return examIntegrityReviewOutcome{}, err
 		}
-		if err == nil {
-			err = review.UpdateDraft(input.ExpectedRevision, input.ManagerNotes, input.StudentRemarksMarkdown, input.ChangedAt)
+		if review.ID != input.ReviewID || review.Revision != input.ExpectedRevision {
+			return examIntegrityReviewOutcome{}, store.NewErrConflict("submission_review", "integrity_review_revision", nil)
 		}
-		if err == nil {
-			err = persistReview(ctx, tx, review, input.ExpectedRevision)
-		}
+		floor = review.UpdatedAt
 	}
 
+	at, err := reviewTransitionTime(ctx, tx, floor)
+	if err != nil {
+		return examIntegrityReviewOutcome{}, err
+	}
+	if review == nil {
+		review, err = model.NewSubmissionReview(input.ReviewID, input.SubmissionID, input.ActorUserID, at)
+		if err != nil {
+			return examIntegrityReviewOutcome{}, err
+		}
+		review.ManagerNotes = input.ManagerNotes
+		review.StudentRemarksMarkdown = input.StudentRemarksMarkdown
+		if err = review.Validate(); err != nil {
+			return examIntegrityReviewOutcome{}, err
+		}
+		err = insertReview(ctx, tx, review, auth.AttemptID)
+	} else {
+		if err = review.UpdateDraft(input.ExpectedRevision, input.ManagerNotes, input.StudentRemarksMarkdown, at); err != nil {
+			return examIntegrityReviewOutcome{}, err
+		}
+		err = persistReview(ctx, tx, review, input.ExpectedRevision)
+	}
 	if err != nil {
 		return examIntegrityReviewOutcome{}, err
 	}
 
 	out := examIntegrityReviewOutcome{Authorization: *auth, Review: *review}
-	if err = invalidateWaivedReviewRecords(ctx, tx, auth, input.ChangedAt); err != nil {
+	if err = invalidateWaivedReviewRecords(ctx, tx, auth, at); err != nil {
 		return examIntegrityReviewOutcome{}, err
 	}
 	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,

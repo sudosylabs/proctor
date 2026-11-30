@@ -201,7 +201,7 @@ func TestExamIntegrityReviewStore(t *testing.T, ss store.Store, reviews store.Ex
 		SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID, ActorUserID: fixture.manager.ID,
 		ExpectedRevision: decided.Review.Revision, ManagerNotes: "private operational context",
 		StudentRemarksMarkdown: "Your submission was reviewed. **No action is required.**",
-		ChangedAt:              DatabaseNow(t, ss).Add(time.Millisecond), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, fixture,
+		ChangedAt:              decided.Review.UpdatedAt.Add(-time.Hour), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, fixture,
 			sealed.Receipt.SubmissionID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss),
 	}
 	drafted, err := reviews.UpdateDraft(ctx, draftInput, examCommand(fixture.manager.ID,
@@ -211,6 +211,7 @@ func TestExamIntegrityReviewStore(t *testing.T, ss store.Store, reviews store.Ex
 	require.NotNil(t, drafted)
 	require.NotNil(t, drafted.Review)
 	require.Equal(t, int64(2), drafted.Review.Revision)
+	require.False(t, drafted.Review.UpdatedAt.Before(decided.Review.UpdatedAt))
 	require.Equal(t, draftInput.ManagerNotes, drafted.Review.ManagerNotes)
 	require.Equal(t, draftInput.StudentRemarksMarkdown, drafted.Review.StudentRemarksMarkdown)
 	assertReviewAuditPrivate(t, ctx, ss, draftInput.AuditEventID, draftInput.ManagerNotes, draftInput.StudentRemarksMarkdown)

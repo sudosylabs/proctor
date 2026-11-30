@@ -10,7 +10,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -21,16 +20,15 @@ import (
 // current aggregate becomes a new draft revision; exact retries do not enter.
 func invalidateDeliveryReviewInventory(ctx context.Context, tx *sqlxTxWrapper, attempt model.ExamAttemptID) error {
 	var sub struct {
-		ID      string    `db:"id"`
-		Sitting string    `db:"exam_sitting_id"`
-		Now     time.Time `db:"now"`
+		ID      string `db:"id"`
+		Sitting string `db:"exam_sitting_id"`
 	}
-	err := tx.Get(ctx, &sub, `SELECT sub.id, a.exam_sitting_id, `+sqlClockNow+` AS now
+	err := tx.Get(ctx, &sub, `SELECT sub.id, a.exam_sitting_id
 		FROM exam_submissions sub
 		JOIN exam_attempts a ON a.id = sub.exam_attempt_id
 		WHERE a.id = ?
 			AND sub.sealed = true
-			AND sub.integrity_retired_at IS NULL`, tx.clock().offsetMicroseconds(), attempt.String())
+			AND sub.integrity_retired_at IS NULL`, attempt.String())
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -51,6 +49,10 @@ func invalidateDeliveryReviewInventory(ctx context.Context, tx *sqlxTxWrapper, a
 		WHERE submission_id = ? FOR UPDATE`, sub.ID); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return err
+	}
 	if reviewID != "" {
 		result, err := tx.Exec(ctx, `UPDATE submission_reviews r
 			SET state = 'draft', release_state = 'withheld', revision = revision+1,
@@ -62,7 +64,7 @@ func invalidateDeliveryReviewInventory(ctx context.Context, tx *sqlxTxWrapper, a
 				AND (r.state = 'draft' OR EXISTS (
 					SELECT 1 FROM submission_review_finalizations f
 					WHERE f.submission_review_id = r.id AND f.finalization_revision <= r.revision
-				))`, inventoryRevision, sub.Now, reviewID, inventoryRevision)
+				))`, inventoryRevision, now, reviewID, inventoryRevision)
 		if err != nil {
 			return err
 		}
@@ -82,7 +84,7 @@ func invalidateDeliveryReviewInventory(ctx context.Context, tx *sqlxTxWrapper, a
 		return err
 	}
 
-	return invalidateSittingRecordsForIntegrity(ctx, tx, model.ExamSittingID(sub.Sitting), sub.Now)
+	return invalidateSittingRecordsForIntegrity(ctx, tx, model.ExamSittingID(sub.Sitting), now)
 }
 
 func staleBrowserGroupDecision(ctx context.Context, tx *sqlxTxWrapper, attempt model.ExamAttemptID, flag string) error {

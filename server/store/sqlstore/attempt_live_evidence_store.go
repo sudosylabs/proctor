@@ -37,6 +37,7 @@ func (s *SQLExamIntegrityReviewStore) ResolveLiveEvidence(
 	if !attemptID.IsValid() {
 		return nil, store.NewErrInvalidInput("exam_attempt", "id", nil)
 	}
+	// This projection is a plain SELECT and acquires no row locks.
 	row, readErr := getOne[struct {
 		ExamID    string    `db:"exam_id"`
 		SittingID string    `db:"exam_sitting_id"`
@@ -48,7 +49,7 @@ func (s *SQLExamIntegrityReviewStore) ResolveLiveEvidence(
 			EXISTS (SELECT 1 FROM exam_submissions sub WHERE sub.exam_attempt_id = a.id AND sub.sealed) AS submitted,
 			EXISTS (SELECT 1 FROM exam_submissions sub WHERE sub.exam_attempt_id = a.id
 				AND sub.integrity_retired_at IS NOT NULL) AS retired,
-			`+sqlStatementNow+` AS as_of
+			`+sqlClockNow+` AS as_of
 		FROM exam_attempts a
 		WHERE a.id = ?`, s.GetMaster().clock().offsetMicroseconds(), attemptID.String())
 	if readErr != nil {

@@ -729,6 +729,7 @@ func browserSourceState(
 	id model.BrowserSourceSessionID,
 	persist bool,
 ) (*model.BrowserSourceStatus, error) {
+	// This snapshot takes no locks. Mutation callers already hold the source.
 	var row browserSourceRow
 	if err := tx.Get(
 		ctx,
@@ -1058,7 +1059,6 @@ func (s *SQLBrowserDeliveryStore) lockBrowserDelivery(ctx context.Context, tx *s
 		Lease     time.Time      `db:"lease_expires_at"`
 		PartEnded sql.NullTime   `db:"participation_ended_at"`
 		Reason    sql.NullString `db:"end_reason"`
-		Now       time.Time      `db:"server_time"`
 	}
 	if err := tx.Get(
 		ctx,
@@ -1100,12 +1100,12 @@ func (s *SQLBrowserDeliveryStore) lockBrowserDelivery(ctx context.Context, tx *s
 		ctx,
 		&row,
 		`SELECT s.participation_id, s.closure_canonical, s.state, s.ended_at, p.lease_expires_at,
-			p.ended_at AS participation_ended_at, p.end_reason, `+sqlClockNow+` AS server_time
+			p.ended_at AS participation_ended_at, p.end_reason
 		FROM browser_activity_sources s
 		JOIN exam_attempt_participations p ON p.id = s.participation_id
 		WHERE s.id = ?::uuid
 		FOR UPDATE OF s, p`,
-		tx.clock().offsetMicroseconds(), string(access.SourceSessionID),
+		string(access.SourceSessionID),
 	); err != nil {
 		return err
 	}
@@ -1115,7 +1115,14 @@ func (s *SQLBrowserDeliveryStore) lockBrowserDelivery(ctx context.Context, tx *s
 		return invalidPersistedState("browser_source", "closure", model.ErrDeliveryInvalid)
 	}
 
-	if closure.ClosedAt == nil && (row.Ended.Valid || row.PartEnded.Valid || !row.Now.Before(row.Lease)) {
+	if closure.ClosedAt != nil {
+		return nil
+	}
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if row.Ended.Valid || row.PartEnded.Valid || !now.Before(row.Lease) {
 		at := row.Lease
 		reason := model.DeliveryClosedParticipation
 		if row.PartEnded.Valid && row.PartEnded.Time.Before(at) {
@@ -1129,7 +1136,7 @@ func (s *SQLBrowserDeliveryStore) lockBrowserDelivery(ctx context.Context, tx *s
 		if err := closeBrowserSource(ctx, tx, access.SourceSessionID, reason, at); err != nil {
 			return err
 		}
-	} else if closure.ClosedAt == nil {
+	} else {
 		if _, err := lockCandidateGuard(ctx, tx, access.Access); err != nil {
 			return err
 		}

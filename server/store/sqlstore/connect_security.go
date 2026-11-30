@@ -231,10 +231,11 @@ func persistConnectSecurity(
 		SessionIdle time.Time `db:"idle_expires_at"`
 		SessionEnd  time.Time `db:"session_expires_at"`
 	}
+	// Admission already holds the rows and this snapshot acquires no new lock.
 	if err := tx.Get(
 		ctx,
 		&timing,
-		`SELECT `+sqlStatementNow+` AS now, f.expires_at, f.reported_at, p.lease_expires_at,
+		`SELECT `+sqlClockNow+` AS now, f.expires_at, f.reported_at, p.lease_expires_at,
 			s.scheduled_end_at, se.idle_expires_at, se.expires_at AS session_expires_at
 		FROM exam_security_preflights f
 		JOIN exam_sittings s ON s.id = f.sitting_id

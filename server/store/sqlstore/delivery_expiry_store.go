@@ -33,7 +33,10 @@ func (s *SQLDeliveryBudgetStore) ListExpiredDeliveries(ctx context.Context, limi
 		Sitting string `db:"sitting"`
 		Class   string `db:"class"`
 	}
-	clockOffset := s.GetMaster().clock().offsetMicroseconds()
+	now, err := databaseWallTime(ctx, s.GetMaster())
+	if err != nil {
+		return nil, err
+	}
 	rows, err := list[expiryRow](
 		ctx,
 		s.GetMaster(), "delivery_expiry", "",
@@ -44,7 +47,7 @@ func (s *SQLDeliveryBudgetStore) ListExpiredDeliveries(ctx context.Context, limi
 				SELECT 'native' AS family, delivery_stream_id AS source, exam_attempt_id AS attempt,
 					participation_id AS part, upload_expires_at
 				FROM exam_attempt_security_owners
-				WHERE upload_expires_at <= `+sqlClockNow+`
+				WHERE upload_expires_at <= ?
 					AND NOT upload_expired
 				ORDER BY upload_expires_at, delivery_stream_id
 				LIMIT ?
@@ -52,7 +55,7 @@ func (s *SQLDeliveryBudgetStore) ListExpiredDeliveries(ctx context.Context, limi
 				SELECT 'browser' AS family, id::text AS source, exam_attempt_id AS attempt,
 					participation_id AS part, upload_expires_at
 				FROM browser_activity_sources
-				WHERE upload_expires_at <= `+sqlClockNow+`
+				WHERE upload_expires_at <= ?
 					AND NOT upload_expired
 				ORDER BY upload_expires_at, id
 				LIMIT ?
@@ -62,8 +65,8 @@ func (s *SQLDeliveryBudgetStore) ListExpiredDeliveries(ctx context.Context, limi
 		JOIN exam_sittings sit ON sit.id = a.exam_sitting_id
 		ORDER BY d.upload_expires_at, d.family, d.source
 		LIMIT ?`,
-		clockOffset, limit,
-		clockOffset, limit,
+		now, limit,
+		now, limit,
 		limit,
 	)
 	if err != nil {

@@ -373,6 +373,7 @@ func (s *SQLExamAttemptParticipationStore) examAttemptConnectResult(
 		return nil, err
 	}
 
+	// The participation snapshot acquires no row locks.
 	attempt, workspace := current.Attempt, current.Workspace
 	participationRow, readErr := getOne[struct {
 		State           string         `db:"state"`
@@ -386,7 +387,7 @@ func (s *SQLExamAttemptParticipationStore) examAttemptConnectResult(
 		LeaseCurrent    bool           `db:"lease_current"`
 	}](ctx, s.GetMaster(), "attempt_participation", participationID.String(), `SELECT state, generation, renewal_sequence,
 			started_at, updated_at, lease_expires_at, ended_at, end_reason,
-			lease_expires_at > `+sqlStatementNow+` AS lease_current
+			lease_expires_at > `+sqlClockNow+` AS lease_current
 		FROM exam_attempt_participations
 		WHERE id = ?
 			AND exam_attempt_id = ?`, s.GetMaster().clock().offsetMicroseconds(), participationID.String(), attemptID.String())
@@ -459,6 +460,7 @@ func (s *SQLExamAttemptParticipationStore) loadConnectRuntimeCapabilities(
 	ctx context.Context,
 	outcome examAttemptConnectOutcome,
 ) (model.AttemptConfiguration, store.CandidateRuntimeCapabilities, *store.CandidateBrowserPolicy, []model.CandidateLiveCorrection, error) {
+	// Runtime capability projection reads a snapshot without acquiring row locks.
 	row, err := getOne[struct {
 		Configuration        []byte    `db:"attempt_configuration_canonical"`
 		ConfigurationDigest  string    `db:"attempt_configuration_digest"`
@@ -474,7 +476,7 @@ func (s *SQLExamAttemptParticipationStore) loadConnectRuntimeCapabilities(
 		RuntimeAvailable     bool      `db:"runtime_available"`
 	}](ctx, s.GetMaster(), "exam_attempt", outcome.AttemptID, `SELECT a.attempt_configuration_canonical, a.attempt_configuration_digest,
 			a.admission_revision_id, s.exam_revision_id AS current_revision_id,
-			s.state AS sitting_state, `+sqlStatementNow+` AS database_now, r.policy_canonical,
+			s.state AS sitting_state, `+sqlClockNow+` AS database_now, r.policy_canonical,
 			r.browser_policy_canonical, r.browser_policy_digest, r.number AS policy_revision_number,
 			EXISTS(
 				SELECT 1

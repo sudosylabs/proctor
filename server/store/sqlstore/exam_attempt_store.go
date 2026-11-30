@@ -352,17 +352,16 @@ func (s *SQLExamAttemptViewStore) GetCandidatePresentation(
 
 		type presentationHeader struct {
 			examCapacityPolicyRow
-			Title                string    `db:"title"`
-			Instructions         string    `db:"instructions_markdown"`
-			Policy               []byte    `db:"policy_canonical"`
-			BrowserPolicy        []byte    `db:"browser_policy_canonical"`
-			BrowserPolicyDigest  string    `db:"browser_policy_digest"`
-			PolicyRevisionNumber int64     `db:"policy_revision_number"`
-			BrowserUnavailable   bool      `db:"browser_unavailable"`
-			Configuration        []byte    `db:"attempt_configuration_canonical"`
-			ConfigurationDigest  string    `db:"attempt_configuration_digest"`
-			SittingState         string    `db:"sitting_state"`
-			DatabaseNow          time.Time `db:"database_now"`
+			Title                string `db:"title"`
+			Instructions         string `db:"instructions_markdown"`
+			Policy               []byte `db:"policy_canonical"`
+			BrowserPolicy        []byte `db:"browser_policy_canonical"`
+			BrowserPolicyDigest  string `db:"browser_policy_digest"`
+			PolicyRevisionNumber int64  `db:"policy_revision_number"`
+			BrowserUnavailable   bool   `db:"browser_unavailable"`
+			Configuration        []byte `db:"attempt_configuration_canonical"`
+			ConfigurationDigest  string `db:"attempt_configuration_digest"`
+			SittingState         string `db:"sitting_state"`
 		}
 		header, err := getOne[presentationHeader](ctx, tx, "exam_revision", guard.RevisionID,
 			`SELECT r.title, r.instructions_markdown, r.policy_canonical,
@@ -379,7 +378,7 @@ func (s *SQLExamAttemptViewStore) GetCandidatePresentation(
 						AND bo.browser_source_unavailable
 				) AS browser_unavailable,
 				a.attempt_configuration_canonical, a.attempt_configuration_digest,
-				s.state AS sitting_state, `+sqlStatementNow+` AS database_now
+				s.state AS sitting_state
 			`+attemptSittingFrom+`
 			JOIN exam_revisions r ON r.id = s.exam_revision_id
 			JOIN exam_revisions admitted ON admitted.id = a.admission_revision_id
@@ -387,11 +386,15 @@ func (s *SQLExamAttemptViewStore) GetCandidatePresentation(
 			WHERE a.id = ?
 				AND r.id = ?
 				AND r.sealed = true
-			FOR SHARE OF r, s, a`, tx.clock().offsetMicroseconds(), guard.AttemptID, guard.RevisionID)
+			FOR SHARE OF r, s, a`, guard.AttemptID, guard.RevisionID)
 		if err != nil {
 			return nil, err
 		}
 
+		databaseNow, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
 		capacity, err := header.examCapacityPolicyRow.policy()
 		if err != nil {
 			return nil, err
@@ -427,7 +430,7 @@ func (s *SQLExamAttemptViewStore) GetCandidatePresentation(
 			guard.AdmissionRevisionID,
 			guard.RevisionID,
 			header.SittingState,
-			header.DatabaseNow,
+			databaseNow,
 			header.Policy,
 			header.BrowserPolicy,
 			header.BrowserPolicyDigest,

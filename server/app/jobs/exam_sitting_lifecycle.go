@@ -140,6 +140,11 @@ func (f ExamSittingLifecycleJobFactory) WithSettleBudget(budget time.Duration) E
 	return f
 }
 
+// SettleBudget is the delay applied to sealing jobs.
+func (f ExamSittingLifecycleJobFactory) SettleBudget() time.Duration {
+	return f.settle
+}
+
 // BoundaryJobs returns the sitting's open job, available at startAt, and its
 // deadline job, available at endAt, deduplicated by sitting, phase and
 // resultingRevision.

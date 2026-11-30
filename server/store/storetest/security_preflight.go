@@ -402,16 +402,13 @@ func prepareConnectSecurityFixture(t *testing.T, ctx context.Context, ss store.S
 		require.NoError(t, auditErr)
 		return event.ID
 	}
+	// Give any previous preflight for this Session and Sitting a full allowance window.
+	AdvanceClock(t, ss, time.Second)
 	prepare := &store.SecurityPreflightPrepare{Access: access, AttemptID: attemptID, PreflightID: model.NewID(), Challenge: model.NewCredentialToken(), NativeRegistryDigest: access.DesktopBuild.NativeAgreement.RegistryDigest(), ConfigurationManifestFingerprint: input.ConfigurationManifestFingerprint, AuditEventID: audit(), AuditAt: DatabaseNow(t, ss)}
 	key := fmt.Sprintf("fixture-preflight-%s-%s-%d", input.SessionID, input.SittingID, generation)
 	command := examCommand(input.CandidateUserID, store.SecurityPreflightPrepareOperation, key, key)
 	prepared, err := ss.SecurityPreflight().PrepareSecurityPreflight(ctx, prepare, command)
 	var conflict *store.ErrConflict
-	if errors.As(err, &conflict) && conflict.Constraint == "preflight_rate_limited" {
-		AdvanceClock(t, ss, time.Second)
-		prepare.AuditEventID = audit()
-		prepared, err = ss.SecurityPreflight().PrepareSecurityPreflight(ctx, prepare, command)
-	}
 	if err != nil {
 		if store.IsNotFound(err) || errors.As(err, &conflict) {
 			return

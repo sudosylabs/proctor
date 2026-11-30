@@ -9,7 +9,6 @@ package storetest
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -30,35 +29,25 @@ func TestExamSittingJoinWindow(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	fixture := newExamAttemptFixture(t, ctx, ss)
 
-	var sitting *model.ExamSitting
-	for scheduleAttempt := 1; ; scheduleAttempt++ {
-		opensAt := DatabaseNow(t, ss).Add(time.Minute)
-		start, end := opensAt.Add(10*time.Second), opensAt.Add(time.Hour)
-		window := model.ExamSittingJoinWindow{OpensAt: model.OptionalTimeFrom(opensAt), ClosesAt: model.OptionalTimeFrom(start.Add(5 * time.Second))}
-		candidate, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID, fixture.class.ID, start, end, window, DatabaseNow(t, ss))
-		require.NoError(t, err)
+	now := DatabaseNow(t, ss)
+	opensAt := now.Add(time.Minute)
+	start, end := opensAt.Add(10*time.Second), opensAt.Add(time.Hour)
+	window := model.ExamSittingJoinWindow{OpensAt: model.OptionalTimeFrom(opensAt), ClosesAt: model.OptionalTimeFrom(start.Add(5 * time.Second))}
+	sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID, fixture.class.ID, start, end, window, now)
+	require.NoError(t, err)
 
-		schedule := func(openAt time.Time, key string) error {
-			openJob, deadlineJob := newExamSittingLifecycleJobs(t, candidate.ID, 1, openAt, end)
-			_, scheduleErr := ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: candidate, OpenJob: openJob, DeadlineJob: deadlineJob,
-				ActorUserID:  fixture.manager.ID,
-				AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
-				Mail: newExamSittingMailFanout(t, fixture.manager.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)},
-				examCommand(fixture.manager.ID, "exam.sitting.schedule", key, key))
-			return scheduleErr
-		}
-		var invalid *store.ErrInvalidInput
-		require.ErrorAs(t, schedule(opensAt, "join-window-early-job"), &invalid, "the sitting still opens at its scheduled start")
-
-		err = schedule(start, "join-window-"+string(rune('0'+scheduleAttempt)))
-		var conflict *store.ErrConflict
-		if scheduleAttempt < 5 && errors.As(err, &conflict) && conflict.Constraint == "exam_sitting_not_future" {
-			continue
-		}
-		require.NoError(t, err)
-		sitting = candidate
-		break
+	schedule := func(openAt time.Time, key string) error {
+		openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, openAt, end)
+		_, scheduleErr := ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting, OpenJob: openJob, DeadlineJob: deadlineJob,
+			ActorUserID:  fixture.manager.ID,
+			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
+			Mail: newExamSittingMailFanout(t, fixture.manager.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)},
+			examCommand(fixture.manager.ID, "exam.sitting.schedule", key, key))
+		return scheduleErr
 	}
+	var invalid *store.ErrInvalidInput
+	require.ErrorAs(t, schedule(opensAt, "join-window-early-job"), &invalid, "the sitting still opens at its scheduled start")
+	require.NoError(t, schedule(start, "join-window"))
 
 	stored, err := ss.ExamSitting().Get(ctx, fixture.examID, sitting.ID)
 	require.NoError(t, err)

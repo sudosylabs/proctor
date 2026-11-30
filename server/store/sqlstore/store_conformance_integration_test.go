@@ -723,6 +723,7 @@ func examAttemptWorkspaceSQLProbe(t *testing.T, persistence *SQLStore) storetest
 			require.NoError(t, err)
 		}, MakeJournalGap: func(t *testing.T, ctx context.Context, workspaceID model.ExamAttemptWorkspaceID) {
 			t.Helper()
+			now := storetest.DatabaseNow(t, persistence)
 			_, err := runSQLTransaction(ctx, persistence.GetMaster().Begin, "create Attempt Workspace journal gap fixture", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
 				var entry struct {
 					ID   string `db:"id"`
@@ -735,14 +736,14 @@ func examAttemptWorkspaceSQLProbe(t *testing.T, persistence *SQLStore) storetest
 					return struct{}{}, execErr
 				}
 				var cursor int64
-				if getErr := tx.Get(ctx, &cursor, `UPDATE exam_attempt_workspaces SET cursor=cursor+?,updated_at=statement_timestamp()
-				WHERE id=? RETURNING cursor`, model.AttemptWorkspaceJournalRetention+1, workspaceID.String()); getErr != nil {
+				if getErr := tx.Get(ctx, &cursor, `UPDATE exam_attempt_workspaces SET cursor=cursor+?,updated_at=?
+				WHERE id=? RETURNING cursor`, model.AttemptWorkspaceJournalRetention+1, now, workspaceID.String()); getErr != nil {
 					return struct{}{}, getErr
 				}
 				if _, execErr := tx.Exec(ctx, `INSERT INTO exam_attempt_workspace_journal
 				(workspace_id,cursor,entry_id,entry_kind,operation,old_path,new_path,mutation_key_digest,changed_at,author_kind,author_ref)
-				VALUES (?,?,?,?,'move_entry','gap-old','gap-new',?,statement_timestamp(),'candidate',?)`, workspaceID.String(), cursor,
-					entry.ID, entry.Kind, bytes.Repeat([]byte{1}, 32), model.NewAttemptConnectionID().String()); execErr != nil {
+				VALUES (?,?,?,?,'move_entry','gap-old','gap-new',?,?,'candidate',?)`, workspaceID.String(), cursor,
+					entry.ID, entry.Kind, bytes.Repeat([]byte{1}, 32), now, model.NewAttemptConnectionID().String()); execErr != nil {
 					return struct{}{}, execErr
 				}
 				return struct{}{}, nil
@@ -1541,8 +1542,8 @@ func TestParticipationLeasesCutShortBySitting(t *testing.T) {
 		var end time.Time
 		shortLease := model.AttemptParticipationInitialLease - time.Millisecond
 		require.NoError(t, persistence.GetMaster().Get(ctx, &end, `UPDATE exam_sittings
-			SET scheduled_end_at = clock_timestamp() + (? * interval '1 millisecond')
-			WHERE id = ? RETURNING scheduled_end_at`, shortLease.Milliseconds(), sitting.ID.String()))
+			SET scheduled_end_at = ?
+			WHERE id = ? RETURNING scheduled_end_at`, storetest.DatabaseNow(t, persistence).Add(shortLease), sitting.ID.String()))
 		return end, func() {
 			t.Helper()
 			_, err := persistence.GetMaster().Exec(ctx, `UPDATE exam_sittings SET scheduled_end_at = ? WHERE id = ?`,

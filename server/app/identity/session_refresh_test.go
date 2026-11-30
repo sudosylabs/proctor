@@ -10,6 +10,7 @@ package identity
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"testing"
 	"time"
 
@@ -72,6 +73,28 @@ func TestAuthenticationRefreshUsesControlledRuntimeAndPreservesReplayEffects(t *
 	}
 }
 
+func TestRefreshReturnsCommittedTokensWithoutAnotherUserRead(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 8, 12, 11, 0, 0, 0, time.UTC)
+	user := &model.User{ID: model.NewUserID(), CreatedAt: at, UpdatedAt: at, Revision: 1}
+	session := &model.Session{ID: model.NewSessionID(), UserID: user.ID, ClientType: model.SessionClientWeb}
+	persistence := newAuthenticationStoreFake()
+	persistence.users[user.ID.String()] = user
+	persistence.rotation = &store.SessionRotation{Session: session}
+	persistence.afterRotation = func() { persistence.userGetErr = errors.New("transient user read failure") }
+	effects := &realtimetest.Publisher{}
+	service := newTestAuthenticationServiceWithEffects(t, persistence, newAuthenticationCacheFake(), effects,
+		&mfaApplicationStoreFake{}, discardPersonalAccessTokenStore{}, model.NewCredentialToken, func() time.Time { return at })
+
+	refreshed, tokens, err := service.RefreshSession(t.Context(), invocation.Invocation{}, RefreshSessionCommand{RefreshToken: model.NewCredentialToken()})
+
+	require.NoError(t, err)
+	require.Equal(t, session.ID, refreshed.ID)
+	require.NotEmpty(t, tokens.AccessToken)
+	require.NotEmpty(t, tokens.RefreshToken)
+	require.Equal(t, []realtimetest.Method{realtimetest.AuthenticationCacheInvalidated}, publishedMethods(effects))
+}
+
 func TestRefreshWithdrawalPublishesFencedAttempts(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 8, 12, 11, 0, 0, 0, time.UTC)
@@ -87,9 +110,10 @@ func TestRefreshWithdrawalPublishesFencedAttempts(t *testing.T) {
 	persistence.users[user.ID.String()] = user
 	persistence.sessions[session.ID.String()] = session
 	persistence.accessByHash[accessHash] = &model.SessionCredential{SessionID: session.ID}
-	persistence.rotation = &store.SessionRotation{Session: session}
-	persistence.afterRotation = func() { user.DisabledAt = model.OptionalTimeFrom(at) }
-	persistence.withdrawalFencedAttempts = []model.SessionFencedAttempt{fenced}
+	persistence.rotation = &store.SessionRotation{
+		Session: session, InactiveUser: true, RevokedAccessHashes: []string{accessHash},
+		FencedAttempts: []model.SessionFencedAttempt{fenced},
+	}
 	effects := &realtimetest.Publisher{}
 	service := newTestAuthenticationServiceWithEffects(t, persistence, newAuthenticationCacheFake(), effects,
 		&mfaApplicationStoreFake{}, discardPersonalAccessTokenStore{}, model.NewCredentialToken, func() time.Time { return at })
@@ -97,7 +121,7 @@ func TestRefreshWithdrawalPublishesFencedAttempts(t *testing.T) {
 	_, tokens, err := service.RefreshSession(t.Context(), invocation.Invocation{}, RefreshSessionCommand{RefreshToken: model.NewCredentialToken()})
 	require.True(t, apperror.Is(err, "authentication.token_invalid"), "%v", err)
 	require.Nil(t, tokens)
-	require.Equal(t, []realtimetest.Method{realtimetest.AuthenticationCacheInvalidated, realtimetest.SessionsRevoked}, publishedMethods(effects))
+	require.Equal(t, []realtimetest.Method{realtimetest.SessionsRevoked}, publishedMethods(effects))
 	require.Equal(t, realtimetest.Call{Method: realtimetest.SessionsRevoked, UserID: user.ID,
-		SessionIDs: []model.SessionID{session.ID}, AccessTokenHashes: []string{accessHash}, FencedAttempts: []model.SessionFencedAttempt{fenced}}, effects.Calls()[1])
+		SessionIDs: []model.SessionID{session.ID}, AccessTokenHashes: []string{accessHash}, FencedAttempts: []model.SessionFencedAttempt{fenced}}, effects.Calls()[0])
 }

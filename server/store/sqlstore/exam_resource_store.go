@@ -471,7 +471,8 @@ func finalizeExamResourceUpload(
 	if input.Rendition.Size > capacity.ResourceMaximumBytes {
 		return nil, store.NewErrConflict("exam_resource", "exam_resource_limit", nil)
 	}
-	if err = lockExamResourceUploadLease(ctx, tx, input); err != nil {
+	expiresAt, err := lockExamResourceUploadLease(ctx, tx, input)
+	if err != nil {
 		return nil, err
 	}
 
@@ -516,7 +517,7 @@ func finalizeExamResourceUpload(
 	}
 
 	r := input.Rendition
-	if err = makeExamResourceUploadCurrent(ctx, tx, input); err != nil {
+	if err = makeExamResourceUploadCurrent(ctx, tx, input, expiresAt); err != nil {
 		return nil, err
 	}
 
@@ -607,7 +608,7 @@ func finalizeExamResourceUpload(
 
 // lockExamResourceUploadLease locks the unconsumed, unexpired upload lease
 // and its pending exam resource file revision created by the actor.
-func lockExamResourceUploadLease(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamResourceUploadFinalization) error {
+func lockExamResourceUploadLease(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamResourceUploadFinalization) (time.Time, error) {
 	var lease struct {
 		EntryID      string       `db:"file_entry_id"`
 		Purpose      string       `db:"purpose"`
@@ -615,13 +616,12 @@ func lockExamResourceUploadLease(ctx context.Context, tx *sqlxTxWrapper, input *
 		CreatedBy    string       `db:"created_by_user_id"`
 		ExpiresAt    time.Time    `db:"expires_at"`
 		ConsumedAt   sql.NullTime `db:"consumed_at"`
-		DatabaseNow  time.Time    `db:"database_now"`
 	}
 	if err := tx.Get(
 		ctx,
 		&lease,
 		`SELECT v.file_entry_id, e.purpose, v.availability, l.created_by_user_id, l.expires_at,
-			l.consumed_at, `+sqlTransactionNow+` AS database_now
+			l.consumed_at
 		FROM upload_leases l
 		JOIN file_revisions v ON v.id = l.file_revision_id
 		JOIN file_entries e ON e.id = v.file_entry_id
@@ -630,27 +630,33 @@ func lockExamResourceUploadLease(ctx context.Context, tx *sqlxTxWrapper, input *
 			AND e.archived_at IS NULL
 			AND v.purge_claim_id IS NULL
 		FOR UPDATE OF l, v, e`,
-		tx.clock().offsetMicroseconds(), input.LeaseID.String(),
+		input.LeaseID.String(),
 		input.Rendition.RevisionID.String(),
 	); err != nil {
-		return translateError("upload_lease", input.LeaseID.String(), err)
+		return time.Time{}, translateError("upload_lease", input.LeaseID.String(), err)
 	}
 
 	if lease.EntryID != input.Resource.FileEntryID.String() ||
 		lease.Purpose != string(model.FilePurposeExamResource) ||
 		lease.Availability != string(model.FileAvailabilityPending) ||
 		lease.CreatedBy != input.ActorUserID.String() ||
-		lease.ConsumedAt.Valid ||
-		!lease.DatabaseNow.Before(lease.ExpiresAt) {
-		return store.NewErrConflict("exam_resource", "exam_resource_upload", nil)
+		lease.ConsumedAt.Valid {
+		return time.Time{}, store.NewErrConflict("exam_resource", "exam_resource_upload", nil)
 	}
 
-	return nil
+	return lease.ExpiresAt, nil
 }
 
 // makeExamResourceUploadCurrent records the rendition, makes the uploaded
 // revision available and current, and consumes its upload lease.
-func makeExamResourceUploadCurrent(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamResourceUploadFinalization) error {
+func makeExamResourceUploadCurrent(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamResourceUploadFinalization, expiresAt time.Time) error {
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if !at.Before(expiresAt) {
+		return store.NewErrConflict("exam_resource", "exam_resource_upload", nil)
+	}
 	r := input.Rendition
 	if _, err := tx.Exec(
 		ctx,
@@ -693,8 +699,8 @@ func makeExamResourceUploadCurrent(ctx context.Context, tx *sqlxTxWrapper, input
 			revision = revision+1, bytes_received = ?
 		WHERE id = ?
 			AND consumed_at IS NULL`,
-		input.ChangedAt,
-		input.ChangedAt,
+		at,
+		at,
 		r.Size,
 		input.LeaseID.String(),
 	)
@@ -711,7 +717,7 @@ func makeExamResourceUploadCurrent(ctx context.Context, tx *sqlxTxWrapper, input
 		SET current_revision_id = ?, updated_at = GREATEST(updated_at, ?), revision = revision+1
 		WHERE id = ?`,
 		r.RevisionID.String(),
-		input.ChangedAt,
+		at,
 		input.Resource.FileEntryID.String(),
 	)
 	if err != nil {

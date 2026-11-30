@@ -109,12 +109,20 @@ func (s SQLExamCorrectionStore) ReserveResourceStage(
 				return value, nil
 			},
 			completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value examCorrectionStageOutcome, originalAuditID string) error {
+				var id string
+				if err := tx.Get(ctx, &id, `SELECT id FROM exam_correction_resource_stages WHERE id = ? FOR UPDATE`, value.StageID); err != nil {
+					if errors.Is(err, sql.ErrNoRows) {
+						return store.NewErrConflict("exam_resource", "exam_correction_resource_stage", nil)
+					}
+					return err
+				}
+				// The replay already holds the stage row whose deadline it extends.
 				result, err := tx.Exec(ctx, `UPDATE exam_correction_resource_stages
 					SET cleanup_protected_until = GREATEST(
 						cleanup_protected_until,
-							`+sqlStatementNow+`+(? * interval '1 millisecond')
+							`+sqlClockNow+`+(? * interval '1 millisecond')
 					)
-					WHERE id = ?`, tx.clock().offsetMicroseconds(), model.UploadLeaseMaximumLifetime.Milliseconds(), value.StageID)
+					WHERE id = ?`, tx.clock().offsetMicroseconds(), model.UploadLeaseMaximumLifetime.Milliseconds(), id)
 				if err != nil {
 					return err
 				}
@@ -225,22 +233,6 @@ func reserveExamCorrectionResourceStage(ctx context.Context, tx *sqlxTxWrapper, 
 		return store.NewErrConflict("exam_sitting", "exam_sitting_revision_selection", nil)
 	}
 
-	var beforeDeadline bool
-	if err = tx.Get(ctx, &beforeDeadline, `SELECT `+sqlStatementNow+` < ?`, tx.clock().offsetMicroseconds(), sitting.ScheduledEndAt); err != nil {
-		return err
-	}
-	if !beforeDeadline {
-		return store.NewErrConflict("exam_sitting", "exam_sitting_deadline_reached", nil)
-	}
-
-	var leaseIsCurrent bool
-	if err = tx.Get(ctx, &leaseIsCurrent, `SELECT `+sqlStatementNow+` < ?`, tx.clock().offsetMicroseconds(), input.Lease.ExpiresAt); err != nil {
-		return err
-	}
-	if !leaseIsCurrent {
-		return store.NewErrConflict("exam_correction", "exam_correction_resource_stage", nil)
-	}
-
 	var lockedBaseID string
 	if err = tx.Get(ctx, &lockedBaseID, `SELECT id
 		FROM exam_revisions
@@ -251,6 +243,17 @@ func reserveExamCorrectionResourceStage(ctx context.Context, tx *sqlxTxWrapper, 
 		return store.NewErrConflict("exam_correction", "exam_correction_base_revision", nil)
 	} else if err != nil {
 		return err
+	}
+
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if !at.Before(sitting.ScheduledEndAt) {
+		return store.NewErrConflict("exam_sitting", "exam_sitting_deadline_reached", nil)
+	}
+	if !at.Before(input.Lease.ExpiresAt) {
+		return store.NewErrConflict("exam_correction", "exam_correction_resource_stage", nil)
 	}
 
 	if input.Target == store.ExamCorrectionResourceReplacement {
@@ -344,7 +347,7 @@ func reserveExamCorrectionResourceStage(ctx context.Context, tx *sqlxTxWrapper, 
 		)
 		VALUES (
 			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?,
-				GREATEST(?, `+sqlStatementNow+`)+(? * interval '1 millisecond')
+				?
 		)`,
 		input.StageID.String(),
 		input.ExamID.String(),
@@ -358,8 +361,7 @@ func reserveExamCorrectionResourceStage(ctx context.Context, tx *sqlxTxWrapper, 
 		input.RenditionID.String(),
 		input.ActorUserID.String(),
 		input.CreatedAt,
-		input.Lease.ExpiresAt,
-		tx.clock().offsetMicroseconds(), model.UploadLeaseMaximumLifetime.Milliseconds(),
+		transitionInstant(at, input.Lease.ExpiresAt).Add(model.UploadLeaseMaximumLifetime),
 	); err != nil {
 		return fmt.Errorf("create correction resource stage: %w", translateError("exam_correction_resource_stage", input.StageID.String(), err))
 	}
@@ -415,6 +417,10 @@ func (s SQLExamCorrectionStore) MarkResourceStageReady(
 			return stage, nil
 		}
 
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
 		var eligible bool
 		if err = tx.Get(ctx, &eligible, `SELECT EXISTS (
 				SELECT 1
@@ -423,10 +429,10 @@ func (s SQLExamCorrectionStore) MarkResourceStageReady(
 				WHERE l.id = ?
 					AND l.file_revision_id = ?
 					AND l.consumed_at IS NULL
-					AND `+sqlStatementNow+` < l.expires_at
+					AND ? < l.expires_at
 					AND v.availability = 'pending'
 					AND v.purge_claim_id IS NULL
-			)`, stage.UploadLeaseID.String(), stage.FileRevisionID.String(), tx.clock().offsetMicroseconds()); err != nil {
+			)`, stage.UploadLeaseID.String(), stage.FileRevisionID.String(), at); err != nil {
 			return nil, err
 		}
 
@@ -456,17 +462,17 @@ func (s SQLExamCorrectionStore) MarkResourceStageReady(
 		}
 
 		if _, err = tx.Exec(ctx, `UPDATE upload_leases
-			SET updated_at = GREATEST(updated_at, `+sqlStatementNow+`), bytes_received = ?,
+			SET updated_at = GREATEST(updated_at, ?), bytes_received = ?,
 				revision = revision+1
 			WHERE id = ?
-				AND consumed_at IS NULL`, tx.clock().offsetMicroseconds(), r.Size, stage.UploadLeaseID.String()); err != nil {
+				AND consumed_at IS NULL`, at, r.Size, stage.UploadLeaseID.String()); err != nil {
 			return nil, err
 		}
 
 		result, err := tx.Exec(ctx, `UPDATE exam_correction_resource_stages
-			SET state = 'ready', ready_at = GREATEST(created_at, `+sqlStatementNow+`)
+			SET state = 'ready', ready_at = GREATEST(created_at, ?)
 			WHERE id = ?
-				AND state = 'pending'`, tx.clock().offsetMicroseconds(), input.StageID.String())
+				AND state = 'pending'`, at, input.StageID.String())
 		if err != nil {
 			return nil, err
 		}

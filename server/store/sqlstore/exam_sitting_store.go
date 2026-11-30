@@ -209,7 +209,11 @@ func (s SQLExamSittingStore) ListLifecycleDue(
 		return nil, store.NewErrInvalidInput("exam_sitting", "lifecycle_due_options", nil)
 	}
 
-	query, args := examSittingLifecycleDueQuery(options, s.GetMaster().clock().offsetMicroseconds())
+	at, err := databaseWallTime(ctx, s.GetMaster())
+	if err != nil {
+		return nil, err
+	}
+	query, args := examSittingLifecycleDueQuery(options, at)
 	rows, err := list[struct {
 		examSittingRow
 		DueAt time.Time `db:"due_at"`
@@ -231,23 +235,23 @@ func (s SQLExamSittingStore) ListLifecycleDue(
 	return result, nil
 }
 
-func examSittingLifecycleDueQuery(options store.ExamSittingLifecycleDueOptions, clockOffset int64) (string, []any) {
+func examSittingLifecycleDueQuery(options store.ExamSittingLifecycleDueOptions, at time.Time) (string, []any) {
 	scheduled := `(
 		SELECT ` + examSittingColumns + `, scheduled_start_at AS due_at
 		FROM exam_sittings
 		WHERE state = 'scheduled'
-			AND scheduled_start_at <= ` + sqlStatementNow
+			AND scheduled_start_at <= ?`
 	deadline := `(
 		SELECT ` + examSittingColumns + `, scheduled_end_at AS due_at
 		FROM exam_sittings
 		WHERE state IN ('open', 'paused')
-			AND scheduled_end_at <= ` + sqlStatementNow
+			AND scheduled_end_at <= ?`
 	closing := `(
 		SELECT ` + examSittingColumns + `, closing_at AS due_at
 		FROM exam_sittings
 		WHERE state = 'closing'
-			AND closing_at <= ` + sqlStatementNow
-	args := []any{clockOffset}
+			AND closing_at <= ?`
+	args := []any{at}
 	if !options.AfterDueAt.IsZero() {
 		scheduled += ` AND ` + (keysetOrder{first: "scheduled_start_at", second: "id"}).predicate()
 		deadline += ` AND ` + (keysetOrder{first: "scheduled_end_at", second: "id"}).predicate()
@@ -256,13 +260,13 @@ func examSittingLifecycleDueQuery(options store.ExamSittingLifecycleDueOptions, 
 	}
 
 	scheduled += ` ORDER BY scheduled_start_at, id LIMIT ?)`
-	args = append(args, options.Limit, clockOffset)
+	args = append(args, options.Limit, at)
 	if !options.AfterDueAt.IsZero() {
 		args = append(args, model.TimeUTC(options.AfterDueAt), options.AfterSittingID.String())
 	}
 
 	deadline += ` ORDER BY scheduled_end_at, id LIMIT ?)`
-	args = append(args, options.Limit, clockOffset)
+	args = append(args, options.Limit, at)
 	if !options.AfterDueAt.IsZero() {
 		args = append(args, model.TimeUTC(options.AfterDueAt), options.AfterSittingID.String())
 	}
@@ -877,14 +881,12 @@ func examSittingStructureStatus(
 	var status struct {
 		SameUnit  bool `db:"same_unit"`
 		Contained bool `db:"contained"`
-		Future    bool `db:"future"`
 	}
 	err := tx.Get(
 		ctx,
 		&status,
 		`SELECT p.academic_unit_id = e.academic_unit_id AS same_unit,
-			(? >= ap.start_at AND ? <= ap.end_at) AS contained,
-			(? > `+sqlStatementNow+`) AS future
+			(? >= ap.start_at AND ? <= ap.end_at) AS contained
 		FROM classes c
 		JOIN programme_levels pl ON pl.id = c.programme_level_id
 		JOIN programmes p ON p.id = pl.programme_id
@@ -903,8 +905,7 @@ func examSittingStructureStatus(
 		FOR UPDATE OF c, pl, p, au, ap`,
 		sitting.ScheduledStartAt,
 		model.TimeUTC(proposedEnd),
-		model.TimeUTC(proposedEnd),
-		tx.clock().offsetMicroseconds(), sitting.ExamID.String(),
+		sitting.ExamID.String(),
 		sitting.ExamRevisionID.String(),
 		sitting.ClassID.String(),
 	)
@@ -915,7 +916,8 @@ func examSittingStructureStatus(
 		return false, false, false, fmt.Errorf("validate current Exam Sitting structure: %w", err)
 	}
 
-	return status.SameUnit, status.Contained, status.Future, nil
+	at, err := databaseWallTime(ctx, tx)
+	return status.SameUnit, status.Contained, at.Before(proposedEnd), err
 }
 
 // ListNoShows returns up to Limit (1..201) class members of a Closing or Closed
@@ -1122,15 +1124,13 @@ func guardExamSittingLineage(
 	}
 
 	var lineage struct {
-		Exists      bool `db:"exists"`
-		SameUnit    bool `db:"same_unit"`
-		Contained   bool `db:"contained"`
-		FutureStart bool `db:"future_start"`
+		Exists    bool `db:"exists"`
+		SameUnit  bool `db:"same_unit"`
+		Contained bool `db:"contained"`
 	}
 	err := tx.Get(ctx, &lineage, `SELECT true AS exists,
 			p.academic_unit_id = e.academic_unit_id AS same_unit,
-			(? >= ap.start_at AND ? <= ap.end_at) AS contained,
-			(? > `+sqlStatementNow+`) AS future_start
+			(? >= ap.start_at AND ? <= ap.end_at) AS contained
 		FROM classes c
 		JOIN programme_levels pl ON pl.id = c.programme_level_id
 		JOIN programmes p ON p.id = pl.programme_id
@@ -1144,7 +1144,7 @@ func guardExamSittingLineage(
 			AND au.archived_at IS NULL
 			AND ap.archived_at IS NULL
 			AND ap.institution_id = au.institution_id
-		FOR UPDATE OF c, pl, p, au, ap`, model.TimeUTC(startAt), model.TimeUTC(endAt), model.TimeUTC(startAt), tx.clock().offsetMicroseconds(), examID.String(), classID.String())
+		FOR UPDATE OF c, pl, p, au, ap`, model.TimeUTC(startAt), model.TimeUTC(endAt), examID.String(), classID.String())
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.NewErrConflict("exam_sitting", "exam_sitting_class_lineage", nil)
 	}
@@ -1157,7 +1157,11 @@ func guardExamSittingLineage(
 	if !lineage.Contained {
 		return store.NewErrConflict("exam_sitting", "exam_sitting_period_containment", nil)
 	}
-	if !lineage.FutureStart {
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if !at.Before(startAt) {
 		return store.NewErrConflict("exam_sitting", "exam_sitting_not_future", nil)
 	}
 

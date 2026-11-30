@@ -609,8 +609,9 @@ func listSittingCandidateStatuses(
 	tx *sqlxTxWrapper,
 	options store.SittingCandidateStatusListOptions,
 ) (*store.SittingCandidateStatusPage, error) {
+	// The header is a plain snapshot and takes no row locks.
 	header, err := getOne[sittingCandidateStatusHeaderRow](ctx, tx, "exam_sitting", options.SittingID.String(),
-		`SELECT `+sqlStatementNow+` AS server_time, s.exam_id, s.id AS sitting_id, s.class_id,
+		`SELECT `+sqlClockNow+` AS server_time, s.exam_id, s.id AS sitting_id, s.class_id,
 			s.state, s.revision, s.scheduled_start_at, s.scheduled_end_at, s.opened_at,
 			e.archived_at AS exam_archived_at
 		FROM exam_sittings s
@@ -622,7 +623,7 @@ func listSittingCandidateStatuses(
 	}
 
 	serverTime := model.TimeUTC(header.ServerTime)
-	query, args := sittingCandidateStatusQuery(options, tx.clock().offsetMicroseconds(), serverTime)
+	query, args := sittingCandidateStatusQuery(options, serverTime)
 	rows, err := list[sittingCandidateStatusRow](ctx, tx, "exam_sitting", "", query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list Sitting candidate statuses: %w", err)
@@ -674,11 +675,9 @@ func listSittingCandidateStatuses(
 
 func sittingCandidateStatusQuery(
 	options store.SittingCandidateStatusListOptions,
-	clockOffset int64,
 	serverTime time.Time,
 ) (string, []any) {
 	cte, args := candidateStatusCTE(
-		clockOffset,
 		serverTime,
 		options.ExcludeCandidateUserID,
 		`SELECT id, class_id, state, scheduled_start_at, opened_at FROM exam_sittings WHERE id = ?`,

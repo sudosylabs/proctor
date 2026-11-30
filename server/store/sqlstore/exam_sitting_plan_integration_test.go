@@ -19,6 +19,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/storetest"
 )
 
 func testExamSittingLifecycleDueBoundedPlan(t *testing.T, persistence *SQLStore) {
@@ -95,7 +96,7 @@ func testExamSittingLifecycleDueBoundedPlan(t *testing.T, persistence *SQLStore)
 		AfterSittingID: model.NewExamSittingID(),
 		Limit:          20,
 	}
-	query, args := examSittingLifecycleDueQuery(options, persistence.GetMaster().clock().offsetMicroseconds())
+	query, args := examSittingLifecycleDueQuery(options, storetest.DatabaseNow(t, persistence))
 	var encoded []byte
 	err = persistence.GetMaster().Get(ctx, &encoded, `EXPLAIN (ANALYZE, FORMAT JSON) `+query, args...)
 	require.NoError(t, err)

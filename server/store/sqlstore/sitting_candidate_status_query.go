@@ -54,7 +54,6 @@ const candidateNeedsAttentionSQL = `(status.suspension_id IS NOT NULL
 // excludeUserID, read at serverTime. statusSittings must select id, class_id,
 // state, scheduled_start_at and opened_at from exam_sittings.
 func candidateStatusCTE(
-	clockOffset int64,
 	serverTime time.Time,
 	excludeUserID model.UserID,
 	statusSittings string,
@@ -177,12 +176,12 @@ func candidateStatusCTE(
 				ELSE 0
 			END AS native_condition_records,
 			COALESCE(participation.state = 'active'
-				AND participation.lease_expires_at > ` + sqlStatementNow + `
+				AND participation.lease_expires_at > ?
 				AND delivery_budget.security_retired_at IS NULL
 				AND native_owner.participation_id IS NOT NULL, false) AS native_live,
 			CASE
 				WHEN participation.state = 'active'
-					AND participation.lease_expires_at > ` + sqlStatementNow + `
+					AND participation.lease_expires_at > ?
 					AND delivery_budget.security_retired_at IS NULL
 					THEN native_owner.native_interpretation_canonical
 				ELSE NULL
@@ -232,7 +231,7 @@ func candidateStatusCTE(
 			FROM candidate_status_presence status
 		)`
 	args := append([]any{}, statusSittingArgs...)
-	args = append(args, serverTime, excludeUserID.String(), serverTime, serverTime, serverTime, serverTime, clockOffset, clockOffset)
+	args = append(args, serverTime, excludeUserID.String(), serverTime, serverTime, serverTime, serverTime, serverTime, serverTime)
 	return query, args
 }
 
@@ -286,7 +285,7 @@ func countCandidateStatuses(
 	statusSittings string,
 	statusSittingArgs ...any,
 ) (map[model.ExamSittingID]*store.SittingCandidateStatusCounts, error) {
-	cte, args := candidateStatusCTE(reader.clock().offsetMicroseconds(), serverTime, excludeUserID, statusSittings, statusSittingArgs...)
+	cte, args := candidateStatusCTE(serverTime, excludeUserID, statusSittings, statusSittingArgs...)
 	var rows []candidateStatusCountRow
 	if err := reader.Select(ctx, &rows, cte+`
 		SELECT status.exam_sitting_id, status.presence_state, COUNT(*) AS candidates,

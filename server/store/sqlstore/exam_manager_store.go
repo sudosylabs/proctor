@@ -431,9 +431,11 @@ func guardExamManagerMutation(
 			return store.NewErrConflict("exam_manager", "exam_manager_candidate_conflict", nil)
 		}
 
-		var eligible int
-		clockOffset := tx.clock().offsetMicroseconds()
-		if err := tx.Get(ctx, &eligible, `SELECT 1
+		var memberships []struct {
+			Start time.Time    `db:"start_at"`
+			End   sql.NullTime `db:"end_at"`
+		}
+		if err := tx.Select(ctx, &memberships, `SELECT m.start_at, m.end_at
 			FROM users u
 			JOIN academic_unit_members m ON m.user_id = u.id
 			WHERE u.id = ?
@@ -441,15 +443,19 @@ func guardExamManagerMutation(
 				AND u.disabled_at IS NULL
 				AND m.academic_unit_id = ?
 				AND m.archived_at IS NULL
-				AND m.start_at <= `+sqlStatementNow+`
-				AND (m.end_at IS NULL OR m.end_at > `+sqlStatementNow+`)
-			LIMIT 1
-			FOR SHARE OF u, m`, input.TargetUserID.String(), exam.AcademicUnitID.String(), clockOffset, clockOffset); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return store.NewErrConflict("exam_manager", "exam_manager_ineligible", nil)
-			}
-			return fmt.Errorf("recheck Exam Manager eligibility: %w", err)
+			ORDER BY m.id FOR SHARE OF u, m`, input.TargetUserID.String(), exam.AcademicUnitID.String()); err != nil {
+			return fmt.Errorf("lock Exam Manager eligibility: %w", err)
 		}
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, membership := range memberships {
+			if !at.Before(membership.Start) && (!membership.End.Valid || at.Before(membership.End.Time)) {
+				return nil
+			}
+		}
+		return store.NewErrConflict("exam_manager", "exam_manager_ineligible", nil)
 	}
 
 	return nil

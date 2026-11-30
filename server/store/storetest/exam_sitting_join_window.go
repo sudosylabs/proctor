@@ -225,3 +225,31 @@ func TestExamSittingJoinWindowUpdate(t *testing.T, ss store.Store) {
 	require.Equal(t, model.ExamSittingJoinWindow{}, reloaded.Sitting.JoinWindow, "the cleared window was not stored")
 	require.Equal(t, cleared.Value.Sitting.Revision, reloaded.Sitting.Revision)
 }
+
+// TestSittingScheduleRechecksTimeAfterClassLock sets up an otherwise valid schedule
+// for the SQL test to hold at the Class fence until its start has passed.
+func TestSittingScheduleRechecksTimeAfterClassLock(t *testing.T, ss store.Store, run func(*model.ExamSitting, func() error) error) {
+	t.Helper()
+	ctx := t.Context()
+	fixture := newExamSittingFixture(t, ctx, ss)
+	at := DatabaseNow(t, ss)
+	start := fixture.period.StartsAt.Add(time.Minute)
+	if next := at.Add(time.Minute); next.After(start) {
+		start = next
+	}
+	end := start.Add(time.Hour)
+	sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID,
+		fixture.class.ID, start, end, model.ExamSittingJoinWindow{}, at)
+	require.NoError(t, err)
+	openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, start, end)
+	audit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
+	input := &store.ExamSittingSchedule{Sitting: sitting, OpenJob: openJob, DeadlineJob: deadlineJob,
+		ActorUserID: fixture.actor.ID, AuditEventID: audit.ID, AuditAt: at,
+		Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)}
+	command := examCommand(fixture.actor.ID, "exam.sitting.schedule", "future-after-lock", "future-after-lock")
+	err = run(sitting, func() error {
+		_, err := ss.ExamSitting().Schedule(ctx, input, command)
+		return err
+	})
+	requireConflictConstraint(t, err, "exam_sitting_not_future")
+}

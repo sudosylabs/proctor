@@ -135,6 +135,10 @@ func (s SQLExamSittingStore) ListMailRecipients(
 		return page, nil
 	}
 
+	at, err := databaseWallTime(ctx, s.GetMaster())
+	if err != nil {
+		return nil, err
+	}
 	columns := userSliceColumns()
 	for index := range columns {
 		columns[index] = "u." + columns[index][len("users."):]
@@ -144,7 +148,7 @@ func (s SQLExamSittingStore) ListMailRecipients(
 				SELECT s.id, s.class_id, s.scheduled_start_at, s.state, s.mail_schedule_revision,
 					s.mail_disabled_suppressed_revision,
 					s.mail_disabled_suppressed_audience_revision,
-					s.mail_disabled_suppressed_eligibility_revision, ` + sqlStatementNow + ` now
+					s.mail_disabled_suppressed_eligibility_revision, ?::timestamptz AS now
 				FROM exam_sittings s
 				WHERE s.id = ?
 			),
@@ -199,7 +203,7 @@ func (s SQLExamSittingStore) ListMailRecipients(
 		ScheduledStartAt            time.Time      `db:"scheduled_start_at"`
 		Now                         time.Time      `db:"now"`
 	}](ctx, s.GetMaster(), "exam_sitting_mail", "", query,
-		s.GetMaster().clock().offsetMicroseconds(), fanout.SittingID.String(), fanout.SittingID.String(), request.AfterUserID.String(), lookaheadLimit(request.Limit),
+		at, fanout.SittingID.String(), fanout.SittingID.String(), request.AfterUserID.String(), lookaheadLimit(request.Limit),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list Sitting mail recipients: %w", err)
@@ -1455,6 +1459,10 @@ func (s SQLExamSittingStore) ListMailReconciliationDue(ctx context.Context,
 		return nil, store.NewErrInvalidInput("exam_sitting_mail_reconciliation", "list", nil)
 	}
 
+	at, err := databaseWallTime(ctx, s.GetMaster())
+	if err != nil {
+		return nil, err
+	}
 	query := `SELECT s.id, s.exam_id, s.exam_revision_id, s.class_id, s.scheduled_start_at,
 			s.scheduled_end_at, s.join_opens_at, s.join_closes_at, s.state, s.created_at, s.updated_at, s.opened_at, s.paused_at,
 			s.closing_at, s.closed_at, s.canceled_at, s.reason_code, s.revision, e.academic_unit_id,
@@ -1476,7 +1484,7 @@ func (s SQLExamSittingStore) ListMailReconciliationDue(ctx context.Context,
 			LIMIT 1
 		) current_actor ON TRUE
 		WHERE s.state = 'scheduled'
-			AND s.scheduled_start_at > ` + sqlStatementNow + `
+			AND s.scheduled_start_at > ?
 			AND NOT EXISTS (
 				SELECT 1
 				FROM exam_sitting_mail_fanouts active
@@ -1495,7 +1503,7 @@ func (s SQLExamSittingStore) ListMailReconciliationDue(ctx context.Context,
 		examSittingRow
 		ActorUserID string `db:"actor_user_id"`
 	}](ctx, s.GetMaster(), "exam_sitting_mail", "", query,
-		s.GetMaster().clock().offsetMicroseconds(), cursor, cursor, nullableID(options.AfterSittingID.String()), options.Limit)
+		at, cursor, cursor, nullableID(options.AfterSittingID.String()), options.Limit)
 	if err != nil {
 		return nil, fmt.Errorf("list Sitting mail reconciliation: %w", err)
 	}

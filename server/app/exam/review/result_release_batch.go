@@ -49,6 +49,7 @@ type ResultReleaseBatchCommand struct {
 	SittingID      model.ExamSittingID
 	SubmissionIDs  []model.SubmissionID
 	AllFinalized   bool
+	After          *store.SubmissionListCursor
 	IdempotencyKey string
 }
 
@@ -59,6 +60,7 @@ type ResultReleaseBatchItem = store.ExamResultReleaseBatchItem
 // were named, or by submission time for AllFinalized.
 type ResultReleaseBatchResult struct {
 	Items []ResultReleaseBatchItem
+	Next  *store.SubmissionListCursor
 }
 
 // ReleaseSittingResults releases many results of one sitting. The sitting is
@@ -77,11 +79,12 @@ func (s *Service) ReleaseSittingResults(
 		return ResultReleaseBatchResult{}, apperror.Invalid("exam.integrity_review.invalid", "result_release_batch")
 	}
 	prepared, err := idempotency.Require(inv, ResultReleaseBatchOperation, command.IdempotencyKey, struct {
-		ExamID        model.ExamID         `json:"exam_id"`
-		SittingID     model.ExamSittingID  `json:"exam_sitting_id"`
-		SubmissionIDs []model.SubmissionID `json:"submission_ids,omitempty"`
-		AllFinalized  bool                 `json:"all_finalized"`
-	}{command.ExamID, command.SittingID, command.SubmissionIDs, command.AllFinalized})
+		ExamID        model.ExamID                `json:"exam_id"`
+		SittingID     model.ExamSittingID         `json:"exam_sitting_id"`
+		SubmissionIDs []model.SubmissionID        `json:"submission_ids,omitempty"`
+		AllFinalized  bool                        `json:"all_finalized"`
+		After         *store.SubmissionListCursor `json:"after,omitempty"`
+	}{command.ExamID, command.SittingID, command.SubmissionIDs, command.AllFinalized, command.After})
 	if err != nil {
 		return ResultReleaseBatchResult{}, err
 	}
@@ -114,7 +117,7 @@ func (s *Service) ReleaseSittingResults(
 	defer cancel()
 	claim, err := s.reviews.ClaimResultReleaseBatch(workCtx, &store.ExamResultReleaseBatchStart{
 		ExamID: command.ExamID, SittingID: command.SittingID, SubmissionIDs: command.SubmissionIDs,
-		AllFinalized: command.AllFinalized, Audit: audit,
+		AllFinalized: command.AllFinalized, After: command.After, Audit: audit,
 	}, prepared)
 	if err != nil {
 		return ResultReleaseBatchResult{}, storeErrors.Translate(err)
@@ -123,7 +126,7 @@ func (s *Service) ReleaseSittingResults(
 		return ResultReleaseBatchResult{}, storeErrors.Translate(nil)
 	}
 	if claim.Token == "" {
-		return ResultReleaseBatchResult{Items: claim.Items}, nil
+		return ResultReleaseBatchResult{Items: claim.Items, Next: claim.Next}, nil
 	}
 
 	released := false
@@ -150,7 +153,7 @@ func (s *Service) ReleaseSittingResults(
 	if err != nil {
 		return ResultReleaseBatchResult{}, err
 	}
-	result := ResultReleaseBatchResult{Items: make([]ResultReleaseBatchItem, 0, len(claim.SubmissionIDs))}
+	result := ResultReleaseBatchResult{Items: make([]ResultReleaseBatchItem, 0, len(claim.SubmissionIDs)), Next: claim.Next}
 	for _, id := range claim.SubmissionIDs {
 		if err = workCtx.Err(); err != nil {
 			return ResultReleaseBatchResult{}, storeErrors.Translate(err)
@@ -307,9 +310,10 @@ func concealedDenial(err error) bool {
 
 func validReleaseBatchSelection(command ResultReleaseBatchCommand) bool {
 	if command.AllFinalized {
-		return len(command.SubmissionIDs) == 0
+		return len(command.SubmissionIDs) == 0 &&
+			(command.After == nil || (command.After.SubmissionID.IsValid() && !command.After.SubmittedAt.IsZero()))
 	}
-	if len(command.SubmissionIDs) < 1 || len(command.SubmissionIDs) > store.SubmissionListMaximum {
+	if command.After != nil || len(command.SubmissionIDs) < 1 || len(command.SubmissionIDs) > store.SubmissionListMaximum {
 		return false
 	}
 	for i, id := range command.SubmissionIDs {

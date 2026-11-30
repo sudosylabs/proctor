@@ -4565,7 +4565,7 @@ export interface paths {
         put?: never;
         /**
          * Release many results of one Sitting
-         * @description Releases the results of the named Submissions, or of every finalized, withheld Submission of the Sitting with all_finalized (at most 200 at a time). Needs submission.release on the Sitting; then each Submission goes through the same checks, audit, notice and events as a single release and commits on its own, and one more audit entry records the batch. Each item reports released, already_released, not_finalized, denied, or failed with an error code. Replaying the same Idempotency-Key returns the original selection and outcomes. Reusing it with a different request conflicts. A request still being processed returns an in-progress conflict.
+         * @description Releases the results of the named Submissions, or of every finalized, withheld Submission of the Sitting with all_finalized (at most 200 at a time). When next_cursor is present, send it as cursor with all_finalized and a new Idempotency-Key to continue. Needs submission.release on the Sitting; then each Submission goes through the same checks, audit, notice and events as a single release and commits on its own, and one more audit entry records the batch. Each item reports released, already_released, not_finalized, denied, or failed with an error code. Replaying the same Idempotency-Key returns the original selection and outcomes. Reusing it with a different request conflicts. A request still being processed returns an in-progress conflict.
          */
         post: operations["releaseExamSittingResults"];
         delete?: never;
@@ -15738,8 +15738,10 @@ export interface components {
         };
         /** @description Give submission_ids or all_finalized, not both. */
         ReleaseSittingResultsRequest: {
-            /** @description true releases every finalized, withheld Submission of the Sitting, at most 200. */
+            /** @description true releases up to 200 finalized, withheld Submissions of the Sitting. */
             all_finalized?: boolean;
+            /** @description The previous batch's next_cursor. Requires all_finalized. */
+            cursor?: string;
             submission_ids?: components["schemas"]["ID"][];
         };
         RemoveExamManagerRequest: {
@@ -15896,6 +15898,8 @@ export interface components {
         ResourceType: "academic_period" | "academic_unit" | "class" | "exam" | "exam_attempt" | "exam_sitting" | "institution" | "mail_delivery" | "programme" | "programme_level" | "submission" | "user";
         ResultReleaseBatchResponse: {
             items: components["schemas"]["ResultReleaseItemResponse"][];
+            /** @description Present when more finalized, withheld Submissions followed this batch. */
+            next_cursor?: string;
         };
         ResultReleaseItemResponse: {
             /** @description Why a failed item could not be released now; it may be retried. */

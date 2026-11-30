@@ -27,6 +27,7 @@ type ExamResultReleaseBatchStart struct {
 	SittingID     model.ExamSittingID
 	SubmissionIDs []model.SubmissionID
 	AllFinalized  bool
+	After         *SubmissionListCursor
 	Audit         *model.AuditEvent
 }
 
@@ -36,6 +37,7 @@ type ExamResultReleaseBatchClaim struct {
 	Token         string
 	SubmissionIDs []model.SubmissionID
 	Items         []ExamResultReleaseBatchItem
+	Next          *SubmissionListCursor
 }
 
 type ExamResultReleaseOutcome string

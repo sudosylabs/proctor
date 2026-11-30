@@ -25,6 +25,7 @@ type resultReleaseBatchDocument struct {
 	ClaimUntil    *time.Time                  `json:"claim_until,omitempty"`
 	SubmissionIDs []model.SubmissionID        `json:"submission_ids"`
 	Items         []resultReleaseBatchOutcome `json:"items"`
+	Next          *store.SubmissionListCursor `json:"next,omitempty"`
 }
 
 func (resultReleaseBatchDocument) outcomeDocument() {}
@@ -43,6 +44,7 @@ func (s *SQLExamIntegrityReviewStore) ClaimResultReleaseBatch(
 	if !validReleaseBatchCommand(command) || start == nil || !start.ExamID.IsValid() || !start.SittingID.IsValid() ||
 		start.Audit == nil || start.Audit.ActorID != command.UserID || start.Audit.Status != model.AuditStatusAttempt ||
 		(start.AllFinalized && len(start.SubmissionIDs) != 0) ||
+		(start.After != nil && (!start.AllFinalized || !start.After.SubmissionID.IsValid() || start.After.SubmittedAt.IsZero())) ||
 		(!start.AllFinalized && (len(start.SubmissionIDs) == 0 || len(start.SubmissionIDs) > store.SubmissionListMaximum)) {
 		return nil, store.NewErrInvalidInput("result_release_batch", "start", nil)
 	}
@@ -60,11 +62,14 @@ func (s *SQLExamIntegrityReviewStore) ClaimResultReleaseBatch(
 			for _, item := range document.Items {
 				items = append(items, store.ExamResultReleaseBatchItem(item))
 			}
-			return &store.ExamResultReleaseBatchClaim{Items: items}, nil
+			return &store.ExamResultReleaseBatchClaim{Items: items, Next: document.Next}, nil
 		}
 
 		if !found {
-			document.SubmissionIDs, err = releaseBatchSelection(ctx, tx, start, command.UserID)
+			document.SubmissionIDs, document.Next, err = releaseBatchSelection(ctx, start, command.UserID,
+				func(ctx context.Context, options store.SubmissionListOptions) (*store.SubmissionListPage, error) {
+					return listSubmissions(ctx, tx, options)
+				})
 			if err != nil {
 				return nil, err
 			}
@@ -105,32 +110,40 @@ func (s *SQLExamIntegrityReviewStore) ClaimResultReleaseBatch(
 		if err != nil {
 			return nil, fmt.Errorf("retain result release batch claim: %w", err)
 		}
-		return &store.ExamResultReleaseBatchClaim{Token: document.ClaimToken, SubmissionIDs: document.SubmissionIDs}, nil
+		return &store.ExamResultReleaseBatchClaim{Token: document.ClaimToken, SubmissionIDs: document.SubmissionIDs, Next: document.Next}, nil
 	})
 }
 
 func releaseBatchSelection(
-	ctx context.Context, tx *sqlxTxWrapper, start *store.ExamResultReleaseBatchStart, viewer model.UserID,
-) ([]model.SubmissionID, error) {
+	ctx context.Context, start *store.ExamResultReleaseBatchStart, viewer model.UserID,
+	list func(context.Context, store.SubmissionListOptions) (*store.SubmissionListPage, error),
+) ([]model.SubmissionID, *store.SubmissionListCursor, error) {
 	if !start.AllFinalized {
-		return slices.Clone(start.SubmissionIDs), nil
+		return slices.Clone(start.SubmissionIDs), nil, nil
 	}
-	page, err := listSubmissions(ctx, tx, store.SubmissionListOptions{
+	page, err := list(ctx, store.SubmissionListOptions{
 		ExamID: start.ExamID, SittingID: start.SittingID, ReviewVisible: true, ExcludeCandidateUserID: viewer,
-		Sort: store.SubmissionListBySubmitted, Limit: store.SubmissionListMaximum,
+		Sort: store.SubmissionListBySubmitted, After: start.After, Limit: store.SubmissionListMaximum + 1,
 		Filter: store.SubmissionListFilter{
 			ReviewStates:  []store.SubmissionListReviewState{store.SubmissionListReviewFinalized},
 			ReleaseStates: []model.SubmissionReviewReleaseState{model.SubmissionReviewWithheld},
 		},
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	ids := make([]model.SubmissionID, 0, len(page.Items))
-	for _, item := range page.Items {
+	items := page.Items
+	var next *store.SubmissionListCursor
+	if len(items) > store.SubmissionListMaximum {
+		items = items[:store.SubmissionListMaximum]
+		last := items[len(items)-1]
+		next = &store.SubmissionListCursor{SubmissionID: last.SubmissionID, SubmittedAt: last.SubmittedAt}
+	}
+	ids := make([]model.SubmissionID, 0, len(items))
+	for _, item := range items {
 		ids = append(ids, item.SubmissionID)
 	}
-	return ids, nil
+	return ids, next, nil
 }
 
 // A recovered batch keeps its audit attempt if the abandonment sweep has not

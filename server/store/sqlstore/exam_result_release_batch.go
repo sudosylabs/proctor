@@ -154,7 +154,7 @@ func (s *SQLExamIntegrityReviewStore) CompleteResultReleaseBatch(
 	ctx context.Context, completion *store.ExamResultReleaseBatchCompletion, command *store.CommandIdempotency,
 ) error {
 	if !validReleaseBatchCommand(command) || completion == nil || !model.IsValidOpaqueID(completion.Token) ||
-		len(completion.Items) > store.SubmissionListMaximum {
+		len(completion.Items) > store.SubmissionListMaximum || (completion.Failed && len(completion.Items) != 0) {
 		return store.NewErrInvalidInput("result_release_batch", "completion", nil)
 	}
 	_, err := runSQLTransaction(ctx, s.GetMaster().Begin, "complete result release batch", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
@@ -178,8 +178,12 @@ func completeResultReleaseBatch(
 	if err != nil {
 		return err
 	}
-	if document.ClaimToken != completion.Token || document.ClaimUntil == nil || !document.ClaimUntil.After(at) {
+	if document.ClaimToken != completion.Token || document.ClaimUntil == nil ||
+		(!completion.Failed && !document.ClaimUntil.After(at)) {
 		return &store.ErrIdempotencyInProgress{}
+	}
+	if completion.Failed {
+		return failResultReleaseBatch(ctx, tx, row, document, auditID, at, command)
 	}
 	if len(completion.Items) != len(document.SubmissionIDs) {
 		return store.NewErrInvalidInput("result_release_batch", "items", nil)
@@ -214,6 +218,28 @@ func completeResultReleaseBatch(
 		return err
 	}
 	return updateResultReleaseBatch(ctx, tx, command, encoded, auditID, at)
+}
+
+func failResultReleaseBatch(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	row commandOutcomeRow,
+	document resultReleaseBatchDocument,
+	auditID model.AuditEventID,
+	at time.Time,
+	command *store.CommandIdempotency,
+) error {
+	if auditID.IsValid() {
+		if _, err := completeAuditEvent(ctx, tx, auditID, model.AuditStatusFail, "exam.integrity_review.unavailable", nil, at); err != nil {
+			return fmt.Errorf("fail result release batch audit: %w", err)
+		}
+	}
+	document.ClaimUntil = new(at)
+	encoded, err := encodeOutcome(document)
+	if err != nil {
+		return err
+	}
+	return updateResultReleaseBatch(ctx, tx, command, encoded, model.AuditEventID(row.OriginalAuditID.String), at)
 }
 
 func validReleaseBatchCommand(command *store.CommandIdempotency) bool {

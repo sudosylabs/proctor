@@ -278,6 +278,27 @@ func TestExamIntegrityReviewStore(t *testing.T, ss store.Store, reviews store.Ex
 	_, err = reviews.ClaimResultReleaseBatch(ctx, batchStart, conflictingBatchKey)
 	require.ErrorAs(t, err, new(*store.ErrIdempotencyConflict))
 
+	failedToken := batch.Token
+	require.NoError(t, reviews.CompleteResultReleaseBatch(ctx, &store.ExamResultReleaseBatchCompletion{
+		Token: failedToken, Failed: true,
+	}, batchKey))
+	failedAudits, err := ss.Audit().List(ctx, store.AuditListOptions{
+		Resource: &model.Resource{Type: model.ResourceExamSitting, ID: fixture.sitting.ID.String()},
+		Actions:  []string{string(model.ActionSubmissionRelease)}, Status: model.AuditStatusFail, Limit: 10,
+		Visibility: store.AuditVisibilityScope{InstitutionWide: true},
+	})
+	require.NoError(t, err)
+	require.Len(t, failedAudits, 1)
+	require.Equal(t, "exam.integrity_review.unavailable", failedAudits[0].ErrorCode)
+	batch, err = reviews.ClaimResultReleaseBatch(ctx, batchStart, batchKey)
+	require.NoError(t, err)
+	require.NotEqual(t, failedToken, batch.Token)
+	require.Equal(t, []model.SubmissionID{sealed.Receipt.SubmissionID}, batch.SubmissionIDs)
+	err = reviews.CompleteResultReleaseBatch(ctx, &store.ExamResultReleaseBatchCompletion{
+		Token: failedToken, Failed: true,
+	}, batchKey)
+	require.ErrorAs(t, err, new(*store.ErrIdempotencyInProgress))
+
 	lateDecision := *decisionInput
 	lateDecision.ExpectedReviewRevision = finalized.Review.Revision
 	lateDecision.ExpectedRevision = decided.Decision.Revision

@@ -114,6 +114,39 @@ func TestBulkReleaseGivesEachSubmissionItsOutcome(t *testing.T) {
 	require.Equal(t, 1, board, "the batch refreshes the sitting board once")
 }
 
+func TestBulkReleaseRefreshesViewsAndFailsAuditWhenCompletionFails(t *testing.T) {
+	t.Parallel()
+	f := newReviewFixture(t)
+	f.persistence.listed = []store.SubmissionListItem{{
+		SubmissionID: f.submissionID, ExamID: f.examID, SittingID: f.sittingID, AttemptID: f.attemptID,
+		ReviewVisible: true, Review: &store.SubmissionListReview{ID: f.reviewID, State: model.SubmissionReviewFinalized,
+			ReleaseState: model.SubmissionReviewWithheld, Revision: 2, FinalizedByUserID: f.userID},
+	}}
+	f.persistence.completeBatchErr = errors.New("batch completion unavailable")
+
+	_, err := f.service.ReleaseSittingResults(t.Context(), f.inv, ResultReleaseBatchCommand{
+		ExamID: f.examID, SittingID: f.sittingID, SubmissionIDs: []model.SubmissionID{f.submissionID},
+		IdempotencyKey: "release-with-failed-completion",
+	})
+
+	require.Error(t, err)
+	require.Len(t, f.persistence.releases, 1)
+	var names []string
+	for _, call := range f.publisher.Calls() {
+		names = append(names, string(call.Event.Name))
+	}
+	require.Contains(t, names, "exam_sitting.submissions.changed")
+	require.Contains(t, names, "manager.sitting_board.changed")
+	require.Len(t, f.persistence.batchCompletions, 2)
+	for _, audit := range f.control.Audits.Events() {
+		if audit.ID == f.persistence.batchAuditID {
+			require.Equal(t, model.AuditStatusFail, audit.Status)
+			return
+		}
+	}
+	t.Fatal("batch audit missing")
+}
+
 func TestBulkReleaseReplayKeepsTheOriginalFinalizedSelection(t *testing.T) {
 	t.Parallel()
 	f := newReviewFixture(t)

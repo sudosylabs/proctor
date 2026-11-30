@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
@@ -125,12 +126,31 @@ func (s *Service) ReleaseSittingResults(
 		return ResultReleaseBatchResult{Items: claim.Items}, nil
 	}
 
+	released := false
+	defer func() {
+		if resultErr == nil && !released {
+			return
+		}
+		finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer finishCancel()
+		if released {
+			s.publishResultReleaseBatch(finishCtx, command)
+		}
+		if resultErr != nil {
+			err := s.reviews.CompleteResultReleaseBatch(finishCtx, &store.ExamResultReleaseBatchCompletion{
+				Token: claim.Token, Failed: true,
+			}, prepared)
+			if err != nil {
+				s.publisher.Report(finishCtx, "submission.result_release_batch", err)
+			}
+		}
+	}()
+
 	rows, err := s.releaseBatchRows(workCtx, inv, command, claim.SubmissionIDs)
 	if err != nil {
 		return ResultReleaseBatchResult{}, err
 	}
 	result := ResultReleaseBatchResult{Items: make([]ResultReleaseBatchItem, 0, len(claim.SubmissionIDs))}
-	released := false
 	for _, id := range claim.SubmissionIDs {
 		if err = workCtx.Err(); err != nil {
 			return ResultReleaseBatchResult{}, storeErrors.Translate(err)
@@ -146,15 +166,16 @@ func (s *Service) ReleaseSittingResults(
 	}, prepared); err != nil {
 		return ResultReleaseBatchResult{}, storeErrors.Translate(err)
 	}
-	if released {
-		if err = errors.Join(
-			examnotify.PublishSittingBoardChanged(ctx, s.publisher, command.ExamID, command.SittingID),
-			s.publishSittingSubmissionsChanged(ctx, command.ExamID, command.SittingID),
-		); err != nil {
-			s.publisher.Report(ctx, "submission.result_release_batch", err)
-		}
-	}
 	return result, nil
+}
+
+func (s *Service) publishResultReleaseBatch(ctx context.Context, command ResultReleaseBatchCommand) {
+	if err := errors.Join(
+		examnotify.PublishSittingBoardChanged(ctx, s.publisher, command.ExamID, command.SittingID),
+		s.publishSittingSubmissionsChanged(ctx, command.ExamID, command.SittingID),
+	); err != nil {
+		s.publisher.Report(ctx, "submission.result_release_batch", err)
+	}
 }
 
 // releaseBatchRows reads the sitting's rows the batch names, keyed by

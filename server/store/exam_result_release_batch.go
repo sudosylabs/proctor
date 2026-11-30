@@ -54,7 +54,10 @@ type ExamResultReleaseBatchItem struct {
 	ErrorCode    string
 }
 
+// ExamResultReleaseBatchCompletion ends one claim. A failed claim keeps its
+// original selection available for another execution of the same command.
 type ExamResultReleaseBatchCompletion struct {
-	Token string
-	Items []ExamResultReleaseBatchItem
+	Token  string
+	Items  []ExamResultReleaseBatchItem
+	Failed bool
 }

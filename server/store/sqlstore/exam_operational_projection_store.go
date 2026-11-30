@@ -83,8 +83,8 @@ func listCandidateActivity(
 	tx *sqlxTxWrapper,
 	options store.CandidateExamActivityListOptions,
 ) (*store.CandidateExamActivityPage, error) {
-	var serverTime time.Time
-	if err := tx.Get(ctx, &serverTime, `SELECT statement_timestamp()`); err != nil {
+	serverTime, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return nil, fmt.Errorf("read candidate Exam activity time: %w", err)
 	}
 
@@ -610,19 +610,19 @@ func listSittingCandidateStatuses(
 	options store.SittingCandidateStatusListOptions,
 ) (*store.SittingCandidateStatusPage, error) {
 	header, err := getOne[sittingCandidateStatusHeaderRow](ctx, tx, "exam_sitting", options.SittingID.String(),
-		`SELECT statement_timestamp() AS server_time, s.exam_id, s.id AS sitting_id, s.class_id,
+		`SELECT `+sqlStatementNow+` AS server_time, s.exam_id, s.id AS sitting_id, s.class_id,
 			s.state, s.revision, s.scheduled_start_at, s.scheduled_end_at, s.opened_at,
 			e.archived_at AS exam_archived_at
 		FROM exam_sittings s
 		JOIN exams e ON e.id = s.exam_id
 		WHERE s.id = ?
-			AND s.exam_id = ?`, options.SittingID.String(), options.ExamID.String())
+			AND s.exam_id = ?`, tx.clock().offsetMicroseconds(), options.SittingID.String(), options.ExamID.String())
 	if err != nil {
 		return nil, err
 	}
 
 	serverTime := model.TimeUTC(header.ServerTime)
-	query, args := sittingCandidateStatusQuery(options, serverTime)
+	query, args := sittingCandidateStatusQuery(options, tx.clock().offsetMicroseconds(), serverTime)
 	rows, err := list[sittingCandidateStatusRow](ctx, tx, "exam_sitting", "", query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list Sitting candidate statuses: %w", err)
@@ -674,9 +674,11 @@ func listSittingCandidateStatuses(
 
 func sittingCandidateStatusQuery(
 	options store.SittingCandidateStatusListOptions,
+	clockOffset int64,
 	serverTime time.Time,
 ) (string, []any) {
 	cte, args := candidateStatusCTE(
+		clockOffset,
 		serverTime,
 		options.ExcludeCandidateUserID,
 		`SELECT id, class_id, state, scheduled_start_at, opened_at FROM exam_sittings WHERE id = ?`,

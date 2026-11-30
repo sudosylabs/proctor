@@ -45,10 +45,11 @@ func (ss *SQLStore) InspectCluster(ctx context.Context) (*ClusterInspection, err
 			return nil, fmt.Errorf("begin cluster inspection snapshot: %w", err)
 		}
 		inspection := &ClusterInspection{}
-		if err := tx.Get(ctx, &inspection.DatabaseTime, `SELECT clock_timestamp()`); err != nil {
+		databaseNow, err := databaseWallTime(ctx, tx)
+		if err != nil {
 			return nil, fmt.Errorf("read cluster inspection time: %w", err)
 		}
-		inspection.DatabaseTime = model.TimeUTC(inspection.DatabaseTime)
+		inspection.DatabaseTime = model.TimeUTC(databaseNow)
 
 		var leases []servingNodeLeaseRow
 		if err := tx.Select(ctx, &leases, `

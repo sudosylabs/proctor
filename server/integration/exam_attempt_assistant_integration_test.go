@@ -134,7 +134,7 @@ func TestAssistantTutorEndToEnd(t *testing.T) {
 		ProgrammeID: programme.ID, Name: "assistant-flow-year-one", DisplayName: "Assistant Flow Year One",
 	})
 	require.NoError(t, err)
-	now := time.Now().UTC()
+	now := storetest.DatabaseNow(t, persistence)
 	period, err := storetest.SaveAcademicPeriod(ctx, persistence, &model.AcademicPeriod{
 		Owner: model.NewInstitutionAcademicPeriodOwner(bootstrap.Institution.ID), Name: "assistant-flow-period",
 		DisplayName: "Assistant Flow Period", StartsAt: now.Add(-time.Hour), EndsAt: now.Add(24 * time.Hour),
@@ -200,14 +200,14 @@ func TestAssistantTutorEndToEnd(t *testing.T) {
 		ExamID: created.Exam.ID, ExpectedDraftRevision: configured.Draft.Revision, IdempotencyKey: "assistant-flow-publish",
 	})
 	require.NoError(t, err)
-	startAt := time.Now().UTC().Add(2 * time.Second).Truncate(time.Millisecond)
+	startAt := storetest.DatabaseNow(t, persistence).Add(2 * time.Second).Truncate(time.Millisecond)
 	scheduled, err := helper.App.Sittings.ScheduleExamSitting(ctx, managerInv, sitting.ScheduleCommand{
 		ExamID: created.Exam.ID, ExamRevisionID: published.ID, ClassID: class.ID,
 		ScheduledStartAt: startAt, ScheduledEndAt: startAt.Add(time.Hour), IdempotencyKey: "assistant-flow-schedule",
 	})
 	require.NoError(t, err)
 	sittingID := scheduled.Sitting.ID
-	storetest.WaitUntilPassed(t, ctx, persistence, startAt)
+	storetest.AdvanceClockPast(t, persistence, startAt)
 	_, err = helper.App.Sittings.AdvanceDue(ctx, invocation.System{JobID: model.NewJobID(), AttemptID: model.NewJobAttemptID()}, sittingID)
 	require.NoError(t, err, "open the Sitting at its start")
 
@@ -224,7 +224,7 @@ func TestAssistantTutorEndToEnd(t *testing.T) {
 			Challenge: prepared.Challenge.Challenge, PolicyDigest: prepared.Resolved.Policy.Digest,
 			PolicyContentDigest: prepared.Resolved.PolicyContentDigest, SecuritySessionID: "assistant-flow-security",
 			Capabilities: startFacts(t, prepared.Resolved.Policy.Activations, 8192),
-			Rules:        []model.NativeRuleReport{}, ReportedAt: time.Now().UTC().Truncate(time.Millisecond),
+			Rules:        []model.NativeRuleReport{}, ReportedAt: storetest.DatabaseNow(t, persistence).Truncate(time.Millisecond),
 		},
 	})
 	require.NoError(t, err)

@@ -601,7 +601,7 @@ func candidateActivityManagementAuthoritySQL() string {
 // granting the binding would give its user management authority over an exam
 // where they have a ready, active or suspended attempt. The binding does not
 // exist yet, so its role, scope and end are bound as values; "now" is
-// statement_timestamp(). It locks nothing: the caller holds the candidate's
+// the statement clock. It locks nothing: the caller holds the candidate's
 // admission advisory lock, which admission takes before evaluating the same
 // authority.
 //
@@ -614,6 +614,7 @@ func roleBindingGrantsExamManagementOverUnresolvedAttempt(
 	candidate *model.RoleBinding,
 ) (bool, error) {
 	var grants bool
+	clockOffset := tx.clock().offsetMicroseconds()
 	err := tx.Get(
 		ctx,
 		&grants,
@@ -643,7 +644,7 @@ func roleBindingGrantsExamManagementOverUnresolvedAttempt(
 			CROSS JOIN input binding
 			WHERE role.id = ?
 				AND role.archived_at IS NULL
-				AND (binding.end_at IS NULL OR binding.end_at > statement_timestamp())
+				AND (binding.end_at IS NULL OR binding.end_at > `+sqlStatementNow+`)
 				AND (
 					(
 						role.name = ?
@@ -662,8 +663,8 @@ func roleBindingGrantsExamManagementOverUnresolvedAttempt(
 							JOIN academic_unit_members member ON member.academic_unit_id = attempt.academic_unit_id
 								AND member.user_id = ?
 							WHERE member.archived_at IS NULL
-								AND member.start_at <= statement_timestamp()
-								AND (member.end_at IS NULL OR member.end_at > statement_timestamp())
+								AND member.start_at <= `+sqlStatementNow+`
+								AND (member.end_at IS NULL OR member.end_at > `+sqlStatementNow+`)
 						)
 					)
 				)
@@ -671,7 +672,7 @@ func roleBindingGrantsExamManagementOverUnresolvedAttempt(
 		NullTimeFromOptional(candidate.EndsAt),
 		candidate.UserID.String(),
 		candidate.RoleID.String(),
-		model.SystemAdministratorRoleName,
+		clockOffset, model.SystemAdministratorRoleName,
 		string(model.ActionExamManageOverride),
 		candidate.ScopeType,
 		string(model.ActionExamManage),
@@ -679,7 +680,7 @@ func roleBindingGrantsExamManagementOverUnresolvedAttempt(
 		candidate.ScopeType,
 		candidate.ScopeID,
 		candidate.UserID.String(),
-		candidate.UserID.String(),
+		candidate.UserID.String(), clockOffset, clockOffset,
 	)
 
 	return grants, err
@@ -853,8 +854,8 @@ func requireSystemAdministrator(ctx context.Context, tx *sqlxTxWrapper, resource
 	if err := lockSystemAdministratorAuthenticationPaths(ctx, tx); err != nil {
 		return time.Time{}, err
 	}
-	var databaseNow time.Time
-	if err := tx.Get(ctx, &databaseNow, `SELECT clock_timestamp()`); err != nil {
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return time.Time{}, fmt.Errorf("read %s mutation time: %w", resource, err)
 	}
 	databaseNow = databaseNow.UTC().Truncate(time.Microsecond)

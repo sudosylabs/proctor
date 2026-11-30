@@ -33,10 +33,10 @@ func TestExamCopyStore(t *testing.T, ss store.Store, lapse ExamCopyLapse) {
 	unit := saveAcademicUnit(t, ctx, ss, institution.ID.String(), "", "exam-copy-unit")
 	manager := saveUser(t, ctx, ss)
 	_, err := seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{
-		AcademicUnitID: unit.ID, UserID: manager.ID, StartsAt: model.NowUTC().Add(-time.Hour),
+		AcademicUnitID: unit.ID, UserID: manager.ID, StartsAt: DatabaseNow(t, ss).Add(-time.Hour),
 	})
 	require.NoError(t, err)
-	at := model.NowUTC()
+	at := DatabaseNow(t, ss)
 	source := createCatalogExam(t, ctx, ss, unit.ID, manager.ID, at.Add(-time.Minute), "copy-source")
 	archive := newExamArchive(t, ctx, ss, source.Value.Exam.ID, manager.ID, source.Value.Exam.Revision, at.Add(-30*time.Second))
 	_, err = ss.ExamAuthoring().Archive(ctx, archive, examCommand(manager.ID, "exam.archive", "copy-archive", "copy-archive"))
@@ -52,7 +52,7 @@ func TestExamCopyStore(t *testing.T, ss store.Store, lapse ExamCopyLapse) {
 	require.True(t, store.IsNotFound(err), "Access sees a reserved copy: %v", err)
 	_, err = ss.ExamAuthoring().Resolve(ctx, copyID)
 	require.True(t, store.IsNotFound(err), "Resolve, which authorization uses, sees a reserved copy: %v", err)
-	visibility := store.ExamListVisibility{ActorUserID: manager.ID, OrdinaryMembershipAt: model.NowUTC(), OrdinaryInstitutionWide: true}
+	visibility := store.ExamListVisibility{ActorUserID: manager.ID, OrdinaryMembershipAt: DatabaseNow(t, ss), OrdinaryInstitutionWide: true}
 	listed, err := ss.ExamAuthoring().List(ctx, store.ExamListOptions{ArchiveFilter: store.ExamArchiveAll, Limit: 50, Visibility: visibility})
 	require.NoError(t, err)
 	for _, item := range listed {
@@ -74,8 +74,8 @@ func TestExamCopyStore(t *testing.T, ss store.Store, lapse ExamCopyLapse) {
 	sourceAudit := saveExamCopyAudit(t, ctx, ss, manager.ID, model.ResourceExam, source.Value.Exam.ID.String(), unit.ID)
 	commit := &store.ExamCopyCommit{SourceExamID: source.Value.Exam.ID, ExamID: copyID, ActorUserID: manager.ID,
 		ExpectedSourceDraftRevision: source.Value.Draft.Revision,
-		Resources:                   copyPlan.resources, StarterEntries: copyPlan.entries, ChangedAt: model.NowUTC(),
-		CreateAuditEventID: createAudit, SourceAuditEventID: sourceAudit, AuditAt: model.NowUTC()}
+		Resources:                   copyPlan.resources, StarterEntries: copyPlan.entries, ChangedAt: DatabaseNow(t, ss),
+		CreateAuditEventID: createAudit, SourceAuditEventID: sourceAudit, AuditAt: DatabaseNow(t, ss)}
 	command := examCommand(manager.ID, "exam.copy", "copy-once", "copy-once")
 	stale := *commit
 	stale.ExpectedSourceDraftRevision++
@@ -108,7 +108,7 @@ func TestExamCopyStore(t *testing.T, ss store.Store, lapse ExamCopyLapse) {
 	require.Len(t, files, 2, "the directory and the file are copied")
 
 	replay := *commit
-	replay.ExamID = reserveExamCopy(t, ctx, ss, unit.ID, manager.ID, model.NowUTC()).exam.ID
+	replay.ExamID = reserveExamCopy(t, ctx, ss, unit.ID, manager.ID, DatabaseNow(t, ss)).exam.ID
 	replay.Resources, replay.StarterEntries = nil, nil
 	replay.CreateAuditEventID = saveExamCopyAudit(t, ctx, ss, manager.ID, model.ResourceAcademicUnit, unit.ID.String(), unit.ID)
 	replay.SourceAuditEventID = saveExamCopyAudit(t, ctx, ss, manager.ID, model.ResourceExam, source.Value.Exam.ID.String(), unit.ID)

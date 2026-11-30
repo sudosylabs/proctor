@@ -175,9 +175,11 @@ func (s *SQLNativeDeliveryStore) nativeDeliveryOwner(
 
 	access.ParticipationID = binding.Security.ParticipationID
 	access.Generation = binding.Security.Generation
-	if err = tx.Get(ctx, &owner.Now, `SELECT clock_timestamp()`); err != nil {
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return owner, err
 	}
+	owner.Now = databaseNow
 
 	owner.Now = owner.Now.UTC().Truncate(time.Millisecond)
 	if len(owner.ClosureRaw) > 0 {

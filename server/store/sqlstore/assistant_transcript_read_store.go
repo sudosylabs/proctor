@@ -25,12 +25,13 @@ func assistantReadAttempt(ctx context.Context, tx *sqlxTxWrapper, query store.As
 			!owner.CandidateUserID.IsValid() || !owner.SessionID.IsValid() {
 			return "", store.NewErrInvalidInput("assistant_transcript", "owner", nil)
 		}
+		clockOffset := tx.clock().offsetMicroseconds()
 		err := tx.Get(ctx, &id, `SELECT a.id FROM exam_attempts a JOIN sessions s ON s.id=? AND s.user_id=a.candidate_user_id JOIN users u ON u.id=s.user_id
  WHERE a.id=? AND a.candidate_user_id=? AND NOT EXISTS(SELECT 1 FROM exam_submissions retired WHERE retired.exam_attempt_id=a.id AND
  (retired.work_retired_at IS NOT NULL OR retired.integrity_retired_at IS NOT NULL)) AND s.archived_at IS NULL AND s.revoked_at IS NULL
- AND s.expires_at>statement_timestamp() AND s.idle_expires_at>statement_timestamp() AND u.archived_at IS NULL AND u.disabled_at IS NULL
+ AND s.expires_at>`+sqlStatementNow+` AND s.idle_expires_at>`+sqlStatementNow+` AND u.archived_at IS NULL AND u.disabled_at IS NULL
  AND (NOT ? OR EXISTS(SELECT 1 FROM exam_submissions sealed WHERE sealed.exam_attempt_id=a.id AND sealed.sealed=true))
- FOR SHARE OF a`, owner.SessionID.String(), owner.AttemptID.String(), owner.CandidateUserID.String(), owner.SealedOnly)
+ FOR SHARE OF a`, owner.SessionID.String(), owner.AttemptID.String(), owner.CandidateUserID.String(), clockOffset, clockOffset, owner.SealedOnly)
 		if err != nil {
 			return "", translateError("assistant_transcript", owner.AttemptID.String(), err)
 		}

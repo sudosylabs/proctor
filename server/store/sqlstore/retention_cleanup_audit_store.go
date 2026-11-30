@@ -75,8 +75,8 @@ func reconcileCleanupAuditExpiry(
 		return nil, store.NewErrInvalidInput("retention_expiry", "institution", nil)
 	}
 
-	var at time.Time
-	if err = tx.Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return nil, err
 	}
 
@@ -89,7 +89,8 @@ func reconcileCleanupAuditExpiry(
 	if err != nil {
 		return nil, err
 	}
-	if err = tx.Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {
+	at, err = databaseWallTime(ctx, tx)
+	if err != nil {
 		return nil, err
 	}
 

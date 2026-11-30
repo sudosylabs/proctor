@@ -32,7 +32,7 @@ func TestClusteredProfilePicturePublicationHasOneVisibleWinner(t *testing.T) {
 	ctx := context.Background()
 	nodeA := openTestStore(t)
 	resetTestStore(t, nodeA)
-	nodeB := openPeerTestStore(t)
+	nodeB := openPeerTestStore(t, nodeA.settings.ClockOffset)
 	user := saveIntegrationUser(t, ctx, nodeA, &model.User{Username: "picture-race", Email: "picture-race@example.edu"})
 
 	first := prepareConcurrentProfilePicturePublication(t, ctx, nodeA, user, "a", "node-a")
@@ -83,7 +83,7 @@ func TestClusteredJobsDeduplicateOccurrencesAndClaimDistinctWork(t *testing.T) {
 	ctx := context.Background()
 	nodeA := openTestStore(t)
 	resetTestStore(t, nodeA)
-	nodeB := openPeerTestStore(t)
+	nodeB := openPeerTestStore(t, nodeA.settings.ClockOffset)
 	at := model.NowUTC().Add(-time.Second)
 
 	var inserted atomic.Int64
@@ -196,7 +196,7 @@ func TestClusteredJobLeaseRecoveryFencesTheDeadNodeAndPreservesAttempts(t *testi
 	ctx := context.Background()
 	nodeA := openTestStore(t)
 	resetTestStore(t, nodeA)
-	nodeB := openPeerTestStore(t)
+	nodeB := openPeerTestStore(t, nodeA.settings.ClockOffset)
 	at := model.NowUTC().Add(-time.Second)
 	job, err := model.NewJob(model.NewJobID(), model.JobTypeFilePurgeExpiredContent, json.RawMessage(`{"batch_size":1}`), "recover-across-nodes", at, at, 3)
 	require.NoError(t, err)
@@ -207,7 +207,7 @@ func TestClusteredJobLeaseRecoveryFencesTheDeadNodeAndPreservesAttempts(t *testi
 	require.NoError(t, err)
 	dead, err := nodeA.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{job.Type}, NodeID: "dead-node", ClaimToken: deadToken, LeaseDuration: 20 * time.Millisecond})
 	require.NoError(t, err)
-	time.Sleep(40 * time.Millisecond)
+	storetest.AdvanceClock(t, nodeA, 20*time.Millisecond)
 	skipLeaseExpiryBackoff(t, ctx, nodeB, job.ID)
 	liveToken, err := model.NewJobClaimToken()
 	require.NoError(t, err)
@@ -231,9 +231,11 @@ type profilePictureRaceResult struct {
 	err    error
 }
 
-func openPeerTestStore(t *testing.T) *SQLStore {
+func openPeerTestStore(t *testing.T, offset *TestClockOffset) *SQLStore {
 	t.Helper()
-	peer, err := New(context.Background(), testSettings(t))
+	settings := testSettings(t)
+	settings.ClockOffset = offset
+	peer, err := New(context.Background(), settings)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		assert.NoError(t, peer.Close())
@@ -277,6 +279,8 @@ func skipLeaseExpiryBackoff(t *testing.T, ctx context.Context, persistence *SQLS
 	t.Helper()
 	_, err := persistence.Job().RecoverLostAttempts(ctx, 100)
 	require.NoError(t, err, "recover expired leases")
-	_, err = persistence.GetMaster().Exec(ctx, `UPDATE jobs SET available_at=CURRENT_TIMESTAMP WHERE id=? AND status='queued'`, jobID.String())
+	queued, err := persistence.Job().Get(ctx, jobID)
 	require.NoError(t, err)
+	require.Equal(t, model.JobStatusQueued, queued.Status)
+	storetest.AdvanceClockPast(t, persistence, queued.AvailableAt)
 }

@@ -31,9 +31,10 @@ func (s SQLRoleBindingStore) ListExpiries(ctx context.Context, cursor store.Role
 		ID        sql.NullString `db:"id"`
 		UserID    sql.NullString `db:"user_id"`
 	}
+	clockOffset := s.GetMaster().clock().offsetMicroseconds()
 	rows, err := list[expiryRow](ctx, s.GetMaster(), "role_binding", "", `WITH boundary AS (
-		SELECT GREATEST(statement_timestamp(), ?::timestamptz) AS checked_at,
-			COALESCE(?::timestamptz, statement_timestamp() - interval '1 minute') AS after_at
+		SELECT GREATEST(`+sqlStatementNow+`, ?::timestamptz) AS checked_at,
+			COALESCE(?::timestamptz, `+sqlStatementNow+` - interval '1 minute') AS after_at
 	)
 	SELECT boundary.checked_at, expired.end_at, expired.id, expired.user_id
 	FROM boundary LEFT JOIN LATERAL (
@@ -45,7 +46,7 @@ func (s SQLRoleBindingStore) ListExpiries(ctx context.Context, cursor store.Role
 			AND (?::boolean OR end_at > boundary.after_at)
 		ORDER BY end_at, id
 		LIMIT ?
-	) expired ON TRUE ORDER BY expired.end_at, expired.id`, after, after, cursor.ID.String(), !cursor.ID.IsZero(), limit)
+	) expired ON TRUE ORDER BY expired.end_at, expired.id`, clockOffset, after, after, clockOffset, cursor.ID.String(), !cursor.ID.IsZero(), limit)
 	if err != nil {
 		return store.RoleBindingExpiryPage{}, fmt.Errorf("list role binding expiries: %w", err)
 	}

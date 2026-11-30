@@ -74,9 +74,17 @@ func TestMailRekeyOldPrimaryRelinquishesOnceAndNewPrimaryCompletes(t *testing.T)
 			len(attempts) == 1 && attempts[0].Status == model.JobAttemptStatusIncompatible
 	})
 
-	// Wait beyond the persisted retry delay: the same stable incompatible node
-	// must not reclaim and hot-loop when no capable peer is present.
-	time.Sleep(40 * time.Millisecond)
+	// The old node stays fenced even after the persisted retry delay.
+	queued, err := persistence.Job().Get(ctx, rekeyJob.ID)
+	require.NoError(t, err)
+	storetest.AdvanceClockPast(t, persistence, queued.AvailableAt)
+	claimToken, err := model.NewJobClaimToken()
+	require.NoError(t, err)
+	_, err = persistence.Job().ClaimNext(ctx, &store.JobClaimRequest{
+		Types: []model.JobType{model.JobTypeMailRekey}, NodeID: "old-primary-node",
+		ClaimToken: claimToken, LeaseDuration: time.Minute,
+	})
+	require.True(t, store.IsNotFound(err), "the old node reclaimed its relinquished job: %v", err)
 	attempts, err := storetest.JobAttempts(t, ctx, persistence.Job(), rekeyJob.ID)
 	require.NoError(t, err, "no-compatible-node attempts")
 	require.Len(t, attempts, 1, "no-compatible-node attempts")

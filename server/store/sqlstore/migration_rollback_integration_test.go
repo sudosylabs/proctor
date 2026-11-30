@@ -19,9 +19,10 @@ import (
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/storetest"
 )
 
-func TestMigrationRollbackRefusesWhileAServingNodeLeaseIsLive(t *testing.T) {
+func TestMigrationRollbackRequiresServingNodeLeaseExpiry(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -35,11 +36,8 @@ func TestMigrationRollbackRefusesWhileAServingNodeLeaseIsLive(t *testing.T) {
 	require.Equal(t, []AppliedMigration{{Version: 1, Name: "baseline"}}, applied)
 
 	nodeID := "rollback-" + model.NewID()[:10]
-	_, err = migrator.store.ServingNodeLease().Upsert(ctx, &store.ServingNodeLeaseClaim{NodeID: nodeID, LeaseID: model.NewID(), Lifetime: time.Minute})
+	lease, err := migrator.store.ServingNodeLease().Upsert(ctx, &store.ServingNodeLeaseClaim{NodeID: nodeID, LeaseID: model.NewID(), Lifetime: time.Minute})
 	require.NoError(t, err)
-	t.Cleanup(func() {
-		_, _ = migrator.store.GetMaster().Exec(context.Background(), `DELETE FROM serving_node_leases WHERE node_id = ?`, nodeID)
-	})
 
 	reverted, err := migrator.Down(ctx, 1)
 	require.ErrorIs(t, err, ErrServingNodeLive)
@@ -50,4 +48,9 @@ func TestMigrationRollbackRefusesWhileAServingNodeLeaseIsLive(t *testing.T) {
 
 	_, err = migrator.Down(ctx, 0)
 	require.EqualError(t, err, "migration rollback steps must be greater than zero")
+
+	storetest.AdvanceClockPast(t, migrator.store, lease.ExpiresAt)
+	reverted, err = migrator.Down(ctx, 1)
+	require.NoError(t, err, "an expired serving lease still blocks rollback")
+	require.Equal(t, 1, reverted)
 }

@@ -149,11 +149,11 @@ func (s *SQLBrowserDeliveryStore) debitBrowserAppend(ctx context.Context, access
 		if err := tx.Get(
 			ctx,
 			&rate,
-			`SELECT browser_rate_tokens, browser_rate_at, clock_timestamp() AS server_time
+			`SELECT browser_rate_tokens, browser_rate_at, `+sqlClockNow+` AS server_time
 			FROM exam_attempt_delivery_budgets
 			WHERE exam_attempt_id = ?
 			FOR UPDATE`,
-			access.Access.AttemptID.String(),
+			tx.clock().offsetMicroseconds(), access.Access.AttemptID.String(),
 		); err != nil {
 			return false, err
 		}

@@ -165,9 +165,11 @@ func checkParticipationRenewalTime(
 	scheduledEndAt time.Time,
 	renew bool,
 ) error {
-	if err := tx.Get(ctx, &row.DatabaseNow, `SELECT statement_timestamp()`); err != nil {
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return fmt.Errorf("read Attempt Participation renewal decision time: %w", err)
 	}
+	row.DatabaseNow = databaseNow
 	if !row.DatabaseNow.Before(row.SessionIdleExpiresAt) || !row.DatabaseNow.Before(row.SessionExpiresAt) {
 		return store.NewErrConflict("attempt_participation", "attempt_participation_credential", nil)
 	}
@@ -288,10 +290,10 @@ func (s *SQLExamAttemptParticipationStore) ResolveParticipationExpiry(
 				AND p.id = ?
 				AND p.generation = ?
 				AND p.state = 'active'
-				AND p.lease_expires_at <= statement_timestamp()`,
+				AND p.lease_expires_at <= `+sqlStatementNow,
 		attemptID.String(),
 		participationID.String(),
-		generation,
+		generation, s.GetMaster().clock().offsetMicroseconds(),
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, store.NewErrConflict("attempt_participation", "attempt_participation_expired", nil)
@@ -314,9 +316,9 @@ func (s *SQLExamAttemptParticipationStore) ListExpiredParticipations(ctx context
 
 	rows, readErr := list[participationExpiryDueRow](ctx, s.GetMaster(), "exam_attempt_participation", "", participationExpiryDueSelect+`
 		WHERE p.state = 'active'
-			AND p.lease_expires_at <= statement_timestamp()
+			AND p.lease_expires_at <= `+sqlStatementNow+`
 		ORDER BY p.lease_expires_at, p.id
-		LIMIT ?`, limit)
+		LIMIT ?`, s.GetMaster().clock().offsetMicroseconds(), limit)
 	if readErr != nil {
 		return nil, fmt.Errorf("list expired Attempt Participations: %w", readErr)
 	}
@@ -509,9 +511,11 @@ func prepareParticipationExpiry(
 		return change, fmt.Errorf("lock expired Attempt Connection: %w", err)
 	}
 
-	if err := tx.Get(ctx, &row.DatabaseNow, `SELECT statement_timestamp()`); err != nil {
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return change, fmt.Errorf("read Attempt Participation expiry decision time: %w", err)
 	}
+	row.DatabaseNow = databaseNow
 	if row.ParticipationState != string(model.AttemptParticipationActive) || row.DatabaseNow.Before(row.LeaseExpiresAt) {
 		return change, store.NewErrConflict("attempt_participation", "attempt_participation_not_expired", nil)
 	}

@@ -38,13 +38,13 @@ func testOnboardingImportListing(t *testing.T, ss store.Store) {
 		Permissions: []string{string(model.ActionOnboardingBatchManage), string(model.ActionOnboardingBatchView)}})
 	require.NoError(t, err)
 	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: actor.ID, RoleID: role.ID, ScopeType: model.RoleScopeInstitution,
-		ScopeID: fixture.institution.ID.String(), StartsAt: model.NowUTC().Add(-time.Minute)})
+		ScopeID: fixture.institution.ID.String(), StartsAt: DatabaseNow(t, ss).Add(-time.Minute)})
 	require.NoError(t, err)
 	session, credentials, _ := saveSession(t, ctx, ss, actor.ID.String(), 10)
 	principal := model.Principal{UserID: actor.ID, SessionID: session.ID, CredentialID: model.PrincipalCredentialID(credentials[0].ID),
 		CredentialType: model.CredentialSessionAccess, AuthenticationMethod: "password", AuthenticationStrength: model.AuthenticationSingleFactor,
 		ClientType: session.ClientType, AuthenticatedAt: session.AuthenticatedAt}
-	base := model.NowUTC().Add(-time.Hour)
+	base := DatabaseNow(t, ss).Add(-time.Hour)
 	create := func(mode model.OnboardingImportMode, scopeType model.RoleScopeType, scopeID string, at time.Time) model.OnboardingImportID {
 		t.Helper()
 		id := model.NewOnboardingImportID()
@@ -54,7 +54,7 @@ func testOnboardingImportListing(t *testing.T, ss store.Store) {
 		_, createErr := ss.OnboardingImport().CreateOnboardingImport(ctx, &store.OnboardingImportCreation{Import: &store.OnboardingImport{ID: id,
 			Mode: mode, State: model.OnboardingImportParsing, ScopeType: scopeType, ScopeID: scopeID, ActorUserID: actor.ID, Principal: principal,
 			ParseJobID: job.ID, CreatedAt: at, UpdatedAt: at, ExpiresAt: at.Add(7 * 24 * time.Hour), Revision: 1}, ParseJob: job,
-			AuditEventID: audit.ID, AuditAt: model.NowUTC()})
+			AuditEventID: audit.ID, AuditAt: DatabaseNow(t, ss)})
 		require.NoError(t, createErr)
 		return id
 	}
@@ -64,10 +64,10 @@ func testOnboardingImportListing(t *testing.T, ss store.Store) {
 	classImport := create(model.OnboardingImportStudentClass, model.RoleScopeClass, class.ID.String(), base.Add(-time.Minute))
 	otherFirst := create(model.OnboardingImportAcademicAdministration, model.RoleScopeAcademicUnit, other.ID.String(), base)
 	otherSecond := create(model.OnboardingImportAcademicAdministration, model.RoleScopeAcademicUnit, other.ID.String(), base)
-	expiredImport := create(model.OnboardingImportStudentClass, model.RoleScopeClass, class.ID.String(), model.NowUTC().Add(-8*24*time.Hour))
+	expiredImport := create(model.OnboardingImportStudentClass, model.RoleScopeClass, class.ID.String(), DatabaseNow(t, ss).Add(-8*24*time.Hour))
 	cancelAudit := saveOnboardingImportAuditAttempt(t, ctx, ss, actor.ID, model.RoleScopeAcademicUnit, child.ID.String(), "onboarding_import.cancel")
 	_, err = ss.OnboardingImport().CancelOnboardingImport(ctx, &store.OnboardingImportCancellation{ID: childImport, ActorUserID: actor.ID, Principal: principal,
-		At: model.NowUTC(), AuditEventID: cancelAudit.ID, AuditAt: model.NowUTC()})
+		At: DatabaseNow(t, ss), AuditEventID: cancelAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	tied := []model.OnboardingImportID{otherFirst, otherSecond}
 	slices.SortFunc(tied, func(a, b model.OnboardingImportID) int { return strings.Compare(b.String(), a.String()) })
@@ -143,7 +143,7 @@ func testOnboardingImportListing(t *testing.T, ss store.Store) {
 			"a Class grant covers only its Class imports, and expired imports are never listed")
 	})
 	t.Run("RemembersTheUploadedFileName", func(t *testing.T) {
-		at := model.NowUTC().Add(-time.Minute)
+		at := DatabaseNow(t, ss).Add(-time.Minute)
 		creation := func(fileName string) *store.OnboardingImportCreation {
 			id := model.NewOnboardingImportID()
 			job, jobErr := model.NewJob(model.NewJobID(), model.JobTypeOnboardingImportParse, json.RawMessage(`{"import_id":"`+id.String()+`"}`), "parse:"+id.String(), at, at, 3)
@@ -152,7 +152,7 @@ func testOnboardingImportListing(t *testing.T, ss store.Store) {
 			return &store.OnboardingImportCreation{Import: &store.OnboardingImport{ID: id, Mode: model.OnboardingImportStudentClass,
 				State: model.OnboardingImportParsing, ScopeType: model.RoleScopeClass, ScopeID: class.ID.String(), ActorUserID: actor.ID, Principal: principal,
 				ParseJobID: job.ID, CreatedAt: at, UpdatedAt: at, ExpiresAt: at.Add(7 * 24 * time.Hour), Revision: 1, FileName: fileName}, ParseJob: job,
-				AuditEventID: audit.ID, AuditAt: model.NowUTC()}
+				AuditEventID: audit.ID, AuditAt: DatabaseNow(t, ss)}
 		}
 		named := creation("Year 1 roster.csv")
 		created, createErr := ss.OnboardingImport().CreateOnboardingImport(ctx, named)

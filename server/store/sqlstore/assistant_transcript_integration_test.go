@@ -12,6 +12,7 @@ package sqlstore
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/sudosylabs/proctor/server/model"
@@ -31,9 +32,12 @@ func TestAssistantTranscriptStore(t *testing.T) {
 		t.Run(test.Name, func(t *testing.T) {
 			resetPristineTestStore(t, persistence)
 			probe := storetest.AssistantTranscriptProbe{
+				RefreshLease: func(t *testing.T, ctx context.Context, id model.AttemptParticipationID) {
+					refreshParticipationLease(t, ctx, persistence, id)
+				},
 				ExpireOwner: func(t *testing.T, id model.ExamAttemptID) {
 					_, err := persistence.GetMaster().Exec(context.Background(), `UPDATE exam_attempt_assistant_runs SET
-					lease_expires_at=statement_timestamp()-interval '1 second' WHERE id=?`, id.String())
+					lease_expires_at=? WHERE id=?`, storetest.DatabaseNow(t, persistence).Add(-time.Second), id.String())
 					require.NoError(t, err)
 				},
 				VerifyBound: func(t *testing.T, id model.ExamAttemptID, expected model.AssistantInventory) {

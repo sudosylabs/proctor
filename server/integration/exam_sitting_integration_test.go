@@ -26,6 +26,7 @@ import (
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/sqlstore"
 	"github.com/sudosylabs/proctor/server/store/storetest"
 	"github.com/sudosylabs/proctor/server/testlib"
 )
@@ -33,8 +34,9 @@ import (
 func TestExamSittingIntegration(t *testing.T) {
 	dataSource := os.Getenv("PROCTOR_TEST_DATABASE_URL")
 	require.NotEmpty(t, dataSource, "PROCTOR_TEST_DATABASE_URL is not set")
-	persistence := openAuthenticationStore(t, dataSource)
-	secondaryPersistence := openAdditionalUserSettingsStore(t, dataSource)
+	offset := &sqlstore.TestClockOffset{}
+	persistence := openAuthenticationStoreWithClock(t, dataSource, offset)
+	secondaryPersistence := openAuthenticationPeerStore(t, dataSource, offset)
 	configure := func(nodeID string) func(*config.Config) {
 		return func(cfg *config.Config) {
 			cfg.Cluster.NodeID = nodeID
@@ -66,7 +68,7 @@ func TestExamSittingIntegration(t *testing.T) {
 		ProgrammeID: programme.ID, Name: "sitting-year-one", DisplayName: "Sitting Year One",
 	})
 	require.NoError(t, err)
-	now := time.Now().UTC()
+	now := storetest.DatabaseNow(t, persistence)
 	period, err := storetest.SaveAcademicPeriod(ctx, persistence, &model.AcademicPeriod{
 		Owner: model.NewInstitutionAcademicPeriodOwner(institution.ID), Name: "sitting-period", DisplayName: "Sitting Period",
 		StartsAt: now.Add(time.Hour), EndsAt: now.Add(24 * time.Hour),
@@ -215,7 +217,7 @@ func TestExamSittingIntegration(t *testing.T) {
 	})
 	require.NoError(t, appErr, "live schedule = %#v", live)
 	require.NotNil(t, live.Sitting, "live schedule = %#v", live)
-	openedAt := time.Now().UTC().Truncate(time.Millisecond)
+	openedAt := storetest.DatabaseNow(t, persistence).Truncate(time.Millisecond)
 	result, err := persistence.GetMaster().Exec(ctx, `UPDATE exam_sittings SET state='open',opened_at=?,updated_at=?,revision=2 WHERE id=? AND state='scheduled' AND revision=1`,
 		openedAt, openedAt, live.Sitting.ID.String())
 	require.NoError(t, err)
@@ -279,7 +281,7 @@ func TestExamSittingIntegration(t *testing.T) {
 		AcademicUnitID: unit.ID, UserID: manager.ID, StartsAt: databaseNow.Add(-30 * time.Second),
 	})
 	require.NoError(t, err)
-	_, err = storetest.EndRoleBinding(ctx, persistence, managerBinding.ID, model.NowUTC().Add(-25*time.Millisecond))
+	_, err = storetest.EndRoleBinding(ctx, persistence, managerBinding.ID, storetest.DatabaseNow(t, persistence).Add(-time.Second))
 	require.NoError(t, err)
 	_, appErr = helper.App.Sittings.GetExamSitting(ctx, managerInvocation, created.Exam.ID, scheduled.Sitting.ID)
 	require.True(t, apperror.Is(appErr, "resource.not_found"), "get after permission revocation error = %v", appErr)

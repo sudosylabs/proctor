@@ -19,7 +19,7 @@ import (
 
 // TestDeliveryExpiryStore verifies abandoned delivery converges without a client
 // status request, a fabricated receipt, quota refund or sealed-content mutation.
-func TestDeliveryExpiryStore(t *testing.T, ss store.Store, age func(*testing.T, context.Context, model.ExamAttemptID), corrupt ...func(string, string) func()) {
+func TestDeliveryExpiryStore(t *testing.T, ss store.Store, setDeadline func(*testing.T, context.Context, model.ExamAttemptID, time.Time), corrupt ...func(string, string) func()) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	f, connected, access := newBrowserActivityFixture(t, ctx, ss, "delivery-expiry")
@@ -29,7 +29,7 @@ func TestDeliveryExpiryStore(t *testing.T, ss store.Store, age func(*testing.T, 
 	_, err = appendBrowserActivityFixture(t, ctx, ss, &store.BrowserActivityAppend{Access: access, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, SourceSessionID: source, Events: []model.BrowserActivityEvent{browserActivityEvent(2, model.BrowserActivityOpened, f.revisionID)}})
 	require.NoError(t, err)
 	native := store.NativeDeliveryAccess{Access: access, StreamID: connected.Security.DeliveryStreamID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation}
-	_, err = ss.NativeDelivery().DeclareNativeDeliveryGaps(ctx, &store.NativeDeliveryGapDeclaration{Access: native, Declaration: model.DeclareDeliveryGaps{DeclarationID: model.NewID(), AllocatedThroughSequence: 4, Ranges: []model.SequenceRange{{First: 1, Last: 1}}, Reason: "spool_lost"}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: model.NowUTC()}, examCommand(f.candidate.ID, store.NativeDeliveryGapsOperation, "expiry-gap", "expiry-gap"))
+	_, err = ss.NativeDelivery().DeclareNativeDeliveryGaps(ctx, &store.NativeDeliveryGapDeclaration{Access: native, Declaration: model.DeclareDeliveryGaps{DeclarationID: model.NewID(), AllocatedThroughSequence: 4, Ranges: []model.SequenceRange{{First: 1, Last: 1}}, Reason: "spool_lost"}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.candidate.ID, store.NativeDeliveryGapsOperation, "expiry-gap", "expiry-gap"))
 	require.NoError(t, err)
 	seal := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: store.ExamSubmissionSealAccess{
 		CandidateAttemptProof: store.CandidateAttemptProof{
@@ -43,7 +43,7 @@ func TestDeliveryExpiryStore(t *testing.T, ss store.Store, age func(*testing.T, 
 		},
 		ExpectedCurrentRevisionID: f.revisionID,
 		ExpectedWorkspaceCursor:   connected.Workspace.Cursor,
-	}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: model.NowUTC()}
+	}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: DatabaseNow(t, ss)}
 	attachSubmissionReceipt(t, ctx, ss, f.candidate, seal)
 	sealed, err := ss.ExamSubmission().Seal(ctx, seal, examCommand(f.candidate.ID, store.ExamSubmissionSealOperation, "expiry-seal", "expiry-seal"))
 	require.NoError(t, err)
@@ -51,11 +51,14 @@ func TestDeliveryExpiryStore(t *testing.T, ss store.Store, age func(*testing.T, 
 	require.NoError(t, err)
 	require.Empty(t, due, "unexpired upload selected")
 	subID := sealed.Receipt.SubmissionID
-	draft, err := ss.ExamIntegrityReview().UpdateDraft(ctx, &store.ExamIntegrityReviewDraftMutation{SubmissionID: subID, ReviewID: model.NewSubmissionReviewID(), ActorUserID: f.manager.ID, ChangedAt: model.NowUTC(), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, subID, model.ActionSubmissionReview).ID, AuditAt: model.NowUTC()}, examCommand(f.manager.ID, store.ExamIntegrityReviewDraftOperation, "expiry-review", "expiry-review"))
+	draft, err := ss.ExamIntegrityReview().UpdateDraft(ctx, &store.ExamIntegrityReviewDraftMutation{SubmissionID: subID, ReviewID: model.NewSubmissionReviewID(), ActorUserID: f.manager.ID, ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, subID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, store.ExamIntegrityReviewDraftOperation, "expiry-review", "expiry-review"))
 	require.NoError(t, err)
-	finalized, err := ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{SubmissionID: subID, ReviewID: draft.Review.ID, ExpectedRevision: draft.Review.Revision, ActorUserID: f.manager.ID, ChangedAt: model.NowUTC(), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, subID, model.ActionSubmissionReview).ID, AuditAt: model.NowUTC()}, examCommand(f.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "expiry-review-final", "expiry-review-final"))
+	finalized, err := ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{SubmissionID: subID, ReviewID: draft.Review.ID, ExpectedRevision: draft.Review.Revision, ActorUserID: f.manager.ID, ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, subID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "expiry-review-final", "expiry-review-final"))
 	require.NoError(t, err)
-	age(t, ctx, connected.Attempt.ID)
+	// A short upload window isolates expiry from the Session's own deadline.
+	deadline := DatabaseNow(t, ss).Add(time.Minute).Truncate(time.Millisecond)
+	setDeadline(t, ctx, connected.Attempt.ID, deadline)
+	AdvanceClockPast(t, ss, deadline)
 	readAccess := access
 	readAccess.ConnectionID = ""
 	readAccess.ContinuityCredentialHash = ""
@@ -79,7 +82,7 @@ func TestDeliveryExpiryStore(t *testing.T, ss store.Store, age func(*testing.T, 
 	require.NoError(t, err)
 	require.Len(t, due, 2)
 	for _, d := range due {
-		input := &store.DeliveryExpiry{Due: d, AuditEventID: model.NewAuditEventID(), AuditAt: model.NowUTC()}
+		input := &store.DeliveryExpiry{Due: d, AuditEventID: model.NewAuditEventID(), AuditAt: DatabaseNow(t, ss)}
 		_, err = ss.DeliveryBudget().ExpireDelivery(ctx, input)
 		require.Error(t, err, "expiry committed without audit")
 		input.AuditEventID = saveExamAttemptAudit(t, ctx, ss, f).ID

@@ -24,7 +24,7 @@ func TestMailStore(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	user := saveUser(t, ctx, ss)
 	institution := saveInstitution(t, ctx, ss)
-	at := model.NowUTC().Add(-time.Minute)
+	at := DatabaseNow(t, ss).Add(-time.Minute)
 
 	input := mailTestEnqueueFixture(t, user, institution, at)
 	created, err := ss.Mail().EnqueueTest(ctx, input)
@@ -122,7 +122,7 @@ func TestMailStore(t *testing.T, ss store.Store) {
 	require.True(t, ordinaryPermit.Allowed)
 	require.Equal(t, int64(0), int64(ordinaryPermit.RetryAfter))
 
-	outstandingInput := mailTestEnqueueFixture(t, user, institution, model.NowUTC().Add(-time.Minute))
+	outstandingInput := mailTestEnqueueFixture(t, user, institution, DatabaseNow(t, ss).Add(-time.Minute))
 	outstanding, err := ss.Mail().EnqueueTest(ctx, outstandingInput)
 	require.NoError(t, err)
 	maintenance, err := ss.Mail().SuppressOutstanding(ctx, &store.MailOutstandingSuppression{Code: model.MailDeliveryDisabledCode, Limit: 1})
@@ -140,7 +140,7 @@ func TestMailStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.Equal(t, model.JobStatusCanceled, outstandingJob.Status)
 
-	failedInput := mailTestEnqueueFixture(t, user, institution, model.NowUTC().Add(-30*time.Second))
+	failedInput := mailTestEnqueueFixture(t, user, institution, DatabaseNow(t, ss).Add(-30*time.Second))
 	failed, err := ss.Mail().EnqueueTest(ctx, failedInput)
 	require.NoError(t, err)
 	failed, err = ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: failed.ID, ExpectedRevision: failed.Revision, At: failed.CreatedAt.Add(time.Second)})
@@ -158,7 +158,7 @@ func TestMailStore(t *testing.T, ss store.Store) {
 	require.Empty(t, failed.EncryptedPayload)
 	require.Equal(t, model.MailDeliveryDisabledCode, failed.PublicFailureCode)
 
-	expiredInput := mailTestEnqueueFixture(t, user, institution, model.NowUTC().Add(-25*time.Hour))
+	expiredInput := mailTestEnqueueFixture(t, user, institution, DatabaseNow(t, ss).Add(-25*time.Hour))
 	expiredByMaintenance, err := ss.Mail().EnqueueTest(ctx, expiredInput)
 	require.NoError(t, err)
 	maintenance, err = ss.Mail().SuppressExpired(ctx, 10)
@@ -175,16 +175,16 @@ func TestMailStore(t *testing.T, ss store.Store) {
 	require.Equal(t, model.MailDeliverySuppressed, expiredByMaintenance.State)
 	require.Equal(t, model.MailDeliveryExpiredCode, expiredByMaintenance.PublicFailureCode)
 	require.Empty(t, expiredByMaintenance.EncryptedPayload)
-	sendingInput := mailTestEnqueueFixture(t, user, institution, model.NowUTC().Add(-2*time.Second))
+	sendingInput := mailTestEnqueueFixture(t, user, institution, DatabaseNow(t, ss).Add(-2*time.Second))
 	sendingFixture, err := ss.Mail().EnqueueTest(ctx, sendingInput)
 	require.NoError(t, err)
 	sendingToken := mustClaimToken(t)
 	sendingClaim, err := ss.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{model.JobTypeMailDeliver}, NodeID: "mail-snapshot-test", ClaimToken: sendingToken, LeaseDuration: time.Minute})
 	require.NoError(t, err)
 	require.Equal(t, sendingFixture.JobID, sendingClaim.Job.ID, "claimed Job")
-	_, err = ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: sendingFixture.ID, ExpectedRevision: sendingFixture.Revision, At: model.NowUTC()})
+	_, err = ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: sendingFixture.ID, ExpectedRevision: sendingFixture.Revision, At: DatabaseNow(t, ss)})
 	require.NoError(t, err)
-	queueInput := mailTestEnqueueFixture(t, user, institution, model.NowUTC().Add(-time.Second))
+	queueInput := mailTestEnqueueFixture(t, user, institution, DatabaseNow(t, ss).Add(-time.Second))
 	_, err = ss.Mail().EnqueueTest(ctx, queueInput)
 	require.NoError(t, err)
 
@@ -200,16 +200,16 @@ func TestMailStore(t *testing.T, ss store.Store) {
 	require.False(t, states[model.MailDeliverySending].IsZero())
 	_, err = ss.Mail().SuppressOutstanding(ctx, &store.MailOutstandingSuppression{Code: model.MailDeliveryDisabledCode, Limit: 500})
 	require.NoError(t, err)
-	backoffInput := mailTestEnqueueFixture(t, user, institution, model.NowUTC().Add(-time.Minute))
+	backoffInput := mailTestEnqueueFixture(t, user, institution, DatabaseNow(t, ss).Add(-time.Minute))
 	backoff, err := ss.Mail().EnqueueTest(ctx, backoffInput)
 	require.NoError(t, err)
 	backoffToken := mustClaimToken(t)
 	backoffClaim, err := ss.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{model.JobTypeMailDeliver}, NodeID: "mail-backoff-test", ClaimToken: backoffToken, LeaseDuration: time.Minute})
 	require.NoError(t, err)
 	require.Equal(t, backoff.JobID, backoffClaim.Job.ID, "claimed Job")
-	backoff, err = ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: backoff.ID, ExpectedRevision: backoff.Revision, At: model.NowUTC()})
+	backoff, err = ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: backoff.ID, ExpectedRevision: backoff.Revision, At: DatabaseNow(t, ss)})
 	require.NoError(t, err)
-	_, err = ss.Mail().CompleteDelivery(ctx, &store.MailDeliveryCompletion{DeliveryID: backoff.ID, ExpectedRevision: backoff.Revision, Kind: store.MailDeliveryCompletionRetry, PublicFailureCode: "mail.transport.temporary", At: model.NowUTC()})
+	_, err = ss.Mail().CompleteDelivery(ctx, &store.MailDeliveryCompletion{DeliveryID: backoff.ID, ExpectedRevision: backoff.Revision, Kind: store.MailDeliveryCompletionRetry, PublicFailureCode: "mail.transport.temporary", At: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	_, err = ss.Job().Complete(ctx, &store.JobCompletion{AttemptID: backoffClaim.Attempt.ID, ClaimToken: backoffToken, Kind: store.JobCompletionRetryableFailure, RetryDelay: 30 * time.Minute, PublicErrorCode: "mail.transport.temporary"})
 	require.NoError(t, err)
@@ -267,7 +267,7 @@ func testMailDeliveryCount(t *testing.T, ctx context.Context, ss store.Store, at
 }
 
 func testMailOperatorStore(t *testing.T, ctx context.Context, ss store.Store, user *model.User, institution *model.Institution) {
-	at := model.NowUTC().Add(-5 * time.Second)
+	at := DatabaseNow(t, ss).Add(-5 * time.Second)
 	firstInput := mailTestEnqueueFixture(t, user, institution, at)
 	first, err := ss.Mail().EnqueueTest(ctx, firstInput)
 	require.NoError(t, err)
@@ -295,7 +295,7 @@ func testMailOperatorStore(t *testing.T, ctx context.Context, ss store.Store, us
 	require.ErrorAs(t, (store.MailDeliveryListOptions{TemplateKeys: []model.MailTemplateKey{"unknown-template"}}).Validate(), &invalid)
 
 	cancelAudit := saveMailMutationAudit(t, ctx, ss, institution, second, "cancel")
-	canceled, err := ss.Mail().CancelDelivery(ctx, &store.MailDeliveryMutation{ID: second.ID, ExpectedRevision: second.Revision, AuditEventID: cancelAudit.ID, AuditAt: model.NowUTC()})
+	canceled, err := ss.Mail().CancelDelivery(ctx, &store.MailDeliveryMutation{ID: second.ID, ExpectedRevision: second.Revision, AuditEventID: cancelAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.Equal(t, model.MailDeliveryCanceled, canceled.State)
 	require.Empty(t, canceled.EncryptedPayload)
@@ -335,13 +335,13 @@ func testMailOperatorStore(t *testing.T, ctx context.Context, ss store.Store, us
 	}
 	_, err = ss.Mail().ListDeliveries(ctx, store.MailDeliveryListOptions{Order: "recipient", Limit: 10})
 	require.Error(t, err, "ListDeliveries accepted an unknown order")
-	_, err = ss.Mail().CancelDelivery(ctx, &store.MailDeliveryMutation{ID: second.ID, ExpectedRevision: second.Revision, AuditEventID: cancelAudit.ID, AuditAt: model.NowUTC()})
+	_, err = ss.Mail().CancelDelivery(ctx, &store.MailDeliveryMutation{ID: second.ID, ExpectedRevision: second.Revision, AuditEventID: cancelAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	require.True(t, store.IsConflict(err), "CancelDelivery(stale) error")
 	mismatchInput := mailTestEnqueueFixture(t, user, institution, at.Add(1500*time.Millisecond))
 	mismatch, err := ss.Mail().EnqueueTest(ctx, mismatchInput)
 	require.NoError(t, err)
 	mismatchAudit := saveMailMutationAudit(t, ctx, ss, institution, second, "cancel")
-	_, err = ss.Mail().CancelDelivery(ctx, &store.MailDeliveryMutation{ID: mismatch.ID, ExpectedRevision: mismatch.Revision, AuditEventID: mismatchAudit.ID, AuditAt: model.NowUTC()})
+	_, err = ss.Mail().CancelDelivery(ctx, &store.MailDeliveryMutation{ID: mismatch.ID, ExpectedRevision: mismatch.Revision, AuditEventID: mismatchAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	require.True(t, store.IsConflict(err), "CancelDelivery(mismatched audit) error")
 	unchanged, err := ss.Mail().GetDelivery(ctx, mismatch.ID)
 	require.NoError(t, err)
@@ -362,11 +362,11 @@ func testMailOperatorStore(t *testing.T, ctx context.Context, ss store.Store, us
 			require.NoError(t, claimErr)
 			continue
 		}
-		failed, err = ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: retryTarget.ID, ExpectedRevision: retryTarget.Revision, At: model.NowUTC()})
+		failed, err = ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: retryTarget.ID, ExpectedRevision: retryTarget.Revision, At: DatabaseNow(t, ss)})
 		require.NoError(t, err)
 		// The reporting node's clock leads the database; the later operator
 		// retry at PostgreSQL time must not move the delivery backwards.
-		failed, err = ss.Mail().CompleteDelivery(ctx, &store.MailDeliveryCompletion{DeliveryID: failed.ID, ExpectedRevision: failed.Revision, Kind: store.MailDeliveryCompletionFailed, PublicFailureCode: "mail.transport.permanent", At: model.NowUTC().Add(time.Minute)})
+		failed, err = ss.Mail().CompleteDelivery(ctx, &store.MailDeliveryCompletion{DeliveryID: failed.ID, ExpectedRevision: failed.Revision, Kind: store.MailDeliveryCompletionFailed, PublicFailureCode: "mail.transport.permanent", At: DatabaseNow(t, ss).Add(time.Minute)})
 		require.NoError(t, err)
 		_, err = ss.Job().Complete(ctx, &store.JobCompletion{AttemptID: claim.Attempt.ID, ClaimToken: token, Kind: store.JobCompletionPermanentFailure, PublicErrorCode: "mail.transport.permanent"})
 		require.NoError(t, err)
@@ -375,7 +375,7 @@ func testMailOperatorStore(t *testing.T, ctx context.Context, ss store.Store, us
 	require.NotNil(t, failed, "did not claim retry delivery Job")
 	testMailDeliveryCount(t, ctx, ss, at, failed.ID)
 	retryAudit := saveMailMutationAudit(t, ctx, ss, institution, failed, "retry")
-	retried, err := ss.Mail().RetryDelivery(ctx, &store.MailDeliveryMutation{ID: failed.ID, ExpectedRevision: failed.Revision, AuditEventID: retryAudit.ID, AuditAt: model.NowUTC()})
+	retried, err := ss.Mail().RetryDelivery(ctx, &store.MailDeliveryMutation{ID: failed.ID, ExpectedRevision: failed.Revision, AuditEventID: retryAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.Equal(t, model.MailDeliveryQueued, retried.State)
 	require.Equal(t, failed.ID, retried.ID)
@@ -399,7 +399,7 @@ func testMailOperatorStore(t *testing.T, ctx context.Context, ss store.Store, us
 			require.NoError(t, claimErr)
 			continue
 		}
-		orphan, err = ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: orphanTarget.ID, ExpectedRevision: orphanTarget.Revision, At: model.NowUTC()})
+		orphan, err = ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: orphanTarget.ID, ExpectedRevision: orphanTarget.Revision, At: DatabaseNow(t, ss)})
 		require.NoError(t, err)
 		_, err = ss.Job().Complete(ctx, &store.JobCompletion{AttemptID: claim.Attempt.ID, ClaimToken: token, Kind: store.JobCompletionPermanentFailure, PublicErrorCode: "job.lease_expired"})
 		require.NoError(t, err)
@@ -408,7 +408,7 @@ func testMailOperatorStore(t *testing.T, ctx context.Context, ss store.Store, us
 	require.NotNil(t, orphan, "did not claim orphaned delivery Job")
 	require.Equal(t, model.MailDeliverySending, orphan.State)
 	orphanAudit := saveMailMutationAudit(t, ctx, ss, institution, orphan, "retry")
-	recovered, err := ss.Mail().RetryDelivery(ctx, &store.MailDeliveryMutation{ID: orphan.ID, ExpectedRevision: orphan.Revision, AuditEventID: orphanAudit.ID, AuditAt: model.NowUTC()})
+	recovered, err := ss.Mail().RetryDelivery(ctx, &store.MailDeliveryMutation{ID: orphan.ID, ExpectedRevision: orphan.Revision, AuditEventID: orphanAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err, "operator retry of a Sending delivery whose Job failed")
 	require.Equal(t, model.MailDeliveryQueued, recovered.State)
 	recoveredJob, err := ss.Job().Get(ctx, recovered.JobID)
@@ -422,7 +422,7 @@ func testMailOperatorStore(t *testing.T, ctx context.Context, ss store.Store, us
 // canceled afterwards so no later queue scan meets them.
 func testMailDeliveryRecipientFilter(t *testing.T, ctx context.Context, ss store.Store, user *model.User, institution *model.Institution) {
 	other := saveUser(t, ctx, ss)
-	at := model.NowUTC().Add(-time.Hour)
+	at := DatabaseNow(t, ss).Add(-time.Hour)
 	enqueue := func(recipient *model.User, offset time.Duration) *model.MailDelivery {
 		t.Helper()
 		delivery, err := ss.Mail().EnqueueTest(ctx, mailTestEnqueueFixture(t, recipient, institution, at.Add(offset)))
@@ -464,7 +464,7 @@ func testMailDeliveryRecipientFilter(t *testing.T, ctx context.Context, ss store
 
 	for _, delivery := range []*model.MailDelivery{mine, theirs} {
 		audit := saveMailMutationAudit(t, ctx, ss, institution, delivery, "cancel")
-		_, err = ss.Mail().CancelDelivery(ctx, &store.MailDeliveryMutation{ID: delivery.ID, ExpectedRevision: delivery.Revision, AuditEventID: audit.ID, AuditAt: model.NowUTC()})
+		_, err = ss.Mail().CancelDelivery(ctx, &store.MailDeliveryMutation{ID: delivery.ID, ExpectedRevision: delivery.Revision, AuditEventID: audit.ID, AuditAt: DatabaseNow(t, ss)})
 		require.NoError(t, err)
 	}
 }

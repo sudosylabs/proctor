@@ -28,7 +28,7 @@ func TestClusteredMailRekeyRecoversCheckpointAndRotatesFanoutBundle(t *testing.T
 	ctx := context.Background()
 	nodeA := openTestStore(t)
 	resetTestStore(t, nodeA)
-	nodeB := openPeerTestStore(t)
+	nodeB := openPeerTestStore(t, nodeA.settings.ClockOffset)
 	at := model.NowUTC().Add(-time.Second)
 	institution, err := nodeA.SeedInstitution(ctx, &model.Institution{Name: "mail-rekey", DisplayName: "Mail Rekey"})
 	require.NoError(t, err)

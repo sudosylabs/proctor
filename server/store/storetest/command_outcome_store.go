@@ -26,24 +26,18 @@ func TestCommandOutcomeStore(t *testing.T, ss store.Store) {
 	institution := saveInstitution(t, ctx, ss)
 	user := saveUser(t, ctx, ss)
 	period := &model.AcademicPeriod{Owner: model.NewInstitutionAcademicPeriodOwner(institution.ID), Name: "expiring-outcome", DisplayName: "Expiring Outcome", StartsAt: model.TimeFromMillis(10), EndsAt: model.TimeFromMillis(20)}
-	period.PrepareCreate(model.NewAcademicPeriodID(), model.NowUTC())
+	period.PrepareCreate(model.NewAcademicPeriodID(), DatabaseNow(t, ss))
 	audit := saveAcademicPeriodAuditAttempt(t, ctx, ss, institution.ID.String())
-	command := &store.CommandIdempotency{UserID: user.ID, Operation: "academic_period.create", KeyDigest: sha256.Sum256([]byte("expiring")), Fingerprint: sha256.Sum256([]byte("command")), Retention: 100 * time.Millisecond, Wait: time.Second}
-	_, err := ss.AcademicPeriod().Create(ctx, &store.AcademicPeriodCreation{Period: period, AuditEventID: audit.ID, AuditAt: model.NowUTC()}, command)
+	command := &store.CommandIdempotency{UserID: user.ID, Operation: "academic_period.create", KeyDigest: sha256.Sum256([]byte("expiring")), Fingerprint: sha256.Sum256([]byte("command")), Retention: time.Minute, Wait: time.Second}
+	_, err := ss.AcademicPeriod().Create(ctx, &store.AcademicPeriodCreation{Period: period, AuditEventID: audit.ID, AuditAt: DatabaseNow(t, ss)}, command)
 	require.NoError(t, err)
 	found, err := ss.CommandOutcome().Has(ctx, command)
 	require.NoError(t, err, "Has(committed)")
 	require.True(t, found, "Has(committed)")
-	deadline := time.Now().Add(time.Second)
-	for {
-		deleted, commandErr := ss.CommandOutcome().DeleteExpired(ctx, 500)
-		require.NoError(t, commandErr)
-		if deleted == 1 {
-			break
-		}
-		require.False(t, time.Now().After(deadline), "expired command outcome was not deleted")
-		time.Sleep(time.Millisecond)
-	}
+	AdvanceClock(t, ss, command.Retention)
+	deleted, err := ss.CommandOutcome().DeleteExpired(ctx, 500)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), deleted, "expired command outcome was not deleted")
 	found, err = ss.CommandOutcome().Has(ctx, command)
 	require.NoError(t, err, "Has(expired)")
 	require.False(t, found, "Has(expired)")

@@ -108,7 +108,6 @@ func (s SQLMailStore) SuppressOutstanding(
 		ctx,
 		code,
 		limit,
-		`state IN ('queued', 'sending', 'failed')`,
 		"suppress outstanding mail",
 	)
 }
@@ -121,7 +120,6 @@ func (s SQLMailStore) SuppressExpired(ctx context.Context, limit int) (*store.Ma
 		ctx,
 		model.MailDeliveryExpiredCode,
 		limit,
-		`state IN ('queued', 'sending', 'failed') AND deadline <= statement_timestamp()`,
 		"suppress expired mail",
 	)
 }
@@ -130,7 +128,7 @@ func (s SQLMailStore) suppressDeliveryPage(
 	ctx context.Context,
 	code string,
 	limit int,
-	predicate, operation string,
+	operation string,
 ) (*store.MailMaintenanceResult, error) {
 	return executeSQLTransaction(ctx, s.GetMaster().Begin, rawSQLTransactionPolicy[*store.MailMaintenanceResult](true, func(
 		_ *store.MailMaintenanceResult,
@@ -143,12 +141,19 @@ func (s SQLMailStore) suppressDeliveryPage(
 			return nil, err
 		}
 
+		predicate := `state IN ('queued', 'sending', 'failed')`
+		var args []any
+		if code == model.MailDeliveryExpiredCode {
+			predicate += ` AND deadline <= ` + sqlStatementNow
+			args = append(args, tx.clock().offsetMicroseconds())
+		}
+		args = append(args, lookaheadLimit(limit))
 		var rows []mailDeliveryRow
 		query := `SELECT ` + mailDeliveryColumns + ` FROM mail_deliveries
 			WHERE ` + predicate + ` ORDER BY deadline, id
 			LIMIT ?
 			FOR UPDATE SKIP LOCKED`
-		if err = tx.Select(ctx, &rows, query, lookaheadLimit(limit)); err != nil {
+		if err = tx.Select(ctx, &rows, query, args...); err != nil {
 			return nil, fmt.Errorf("select mail suppression page: %w", err)
 		}
 
@@ -227,16 +232,17 @@ func (s SQLMailStore) CleanupTerminal(ctx context.Context, limit int) (*store.Ma
 			OccurrenceID string         `db:"occurrence_id"`
 			PayloadKeyID sql.NullString `db:"payload_key_id"`
 		}
+		clockOffset := tx.clock().offsetMicroseconds()
 		if err := tx.Select(ctx, &rows, `SELECT id, occurrence_id, payload_key_id
 			FROM mail_deliveries
 			WHERE (
 				state IN ('accepted', 'suppressed', 'canceled')
-				AND updated_at <= statement_timestamp()-INTERVAL '90 days'
+				AND updated_at <= `+sqlStatementNow+`-INTERVAL '90 days'
 			)
-				OR (state = 'failed' AND updated_at <= statement_timestamp()-INTERVAL '180 days')
+				OR (state = 'failed' AND updated_at <= `+sqlStatementNow+`-INTERVAL '180 days')
 			ORDER BY updated_at, id
 			LIMIT ?
-			FOR UPDATE SKIP LOCKED`, lookaheadLimit(limit)); err != nil {
+			FOR UPDATE SKIP LOCKED`, clockOffset, clockOffset, lookaheadLimit(limit)); err != nil {
 			return nil, fmt.Errorf("select terminal mail cleanup page: %w", err)
 		}
 
@@ -296,6 +302,7 @@ func (s SQLMailStore) CleanupTerminal(ctx context.Context, limit int) (*store.Ma
 			var emptyFanouts []struct {
 				OccurrenceID string `db:"occurrence_id"`
 			}
+			clockOffset := tx.clock().offsetMicroseconds()
 			if err := tx.Select(ctx, &emptyFanouts, `SELECT f.occurrence_id
 				FROM exam_sitting_mail_fanouts f
 				WHERE f.completed_at IS NOT NULL
@@ -307,16 +314,16 @@ func (s SQLMailStore) CleanupTerminal(ctx context.Context, limit int) (*store.Ma
 					AND (
 						(
 							f.terminal_reason IN ('failed', 'orphaned')
-							AND f.completed_at <= statement_timestamp()-INTERVAL '180 days'
+							AND f.completed_at <= `+sqlStatementNow+`-INTERVAL '180 days'
 						)
 						OR (
 							f.terminal_reason NOT IN ('failed', 'orphaned')
-							AND f.completed_at <= statement_timestamp()-INTERVAL '90 days'
+							AND f.completed_at <= `+sqlStatementNow+`-INTERVAL '90 days'
 						)
 					)
 				ORDER BY f.completed_at, f.occurrence_id
 				LIMIT ?
-				FOR UPDATE OF f SKIP LOCKED`, lookaheadLimit(remaining)); err != nil {
+				FOR UPDATE OF f SKIP LOCKED`, clockOffset, clockOffset, lookaheadLimit(remaining)); err != nil {
 				return nil, fmt.Errorf("select empty retained Sitting mail fan-outs: %w", err)
 			}
 
@@ -365,7 +372,7 @@ func (s SQLMailStore) QueueSnapshot(ctx context.Context) (*store.MailQueueSnapsh
 				WHERE j.type IN ('mail.deliver', 'mail.deliver_credential')
 					AND j.status = 'queued'
 					AND d.state = 'queued'
-					AND j.available_at <= statement_timestamp()
+					AND j.available_at <= `+sqlStatementNow+`
 				ORDER BY j.available_at, j.id
 				LIMIT 501
 			)
@@ -383,7 +390,7 @@ func (s SQLMailStore) QueueSnapshot(ctx context.Context) (*store.MailQueueSnapsh
 		SELECT template_key, state, public_failure_code, eligible_at
 		FROM eligible
 		ORDER BY eligible_at, template_key, state
-		LIMIT 501`)
+		LIMIT 501`, s.GetMaster().clock().offsetMicroseconds())
 	if readErr != nil {
 		return nil, fmt.Errorf("read bounded eligible mail queue: %w", readErr)
 	}

@@ -39,9 +39,7 @@ func TestBrowserAuthenticationMaintenanceIsBoundedAndMultiNodeSafe(t *testing.T)
 		_, err = first.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
 		require.NoError(t, err)
 	}
-	for _, node := range []*SQLStore{first, second} {
-		storetest.AdvanceClock(t, node, model.BrowserAuthenticationTransactionLifetime+time.Minute)
-	}
+	storetest.AdvanceClock(t, first, model.BrowserAuthenticationTransactionLifetime+time.Minute)
 
 	type outcome struct {
 		result *store.BrowserAuthenticationMaintenanceResult

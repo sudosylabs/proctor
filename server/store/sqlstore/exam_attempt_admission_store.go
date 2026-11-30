@@ -102,13 +102,13 @@ func lockExamAttemptEligibilityAfterFences(
 	var guard examAttemptAdmissionGuard
 	err := tx.Get(ctx, &guard, `SELECT s.exam_id, e.academic_unit_id, s.exam_revision_id,
 			s.class_id, c.academic_period_id, s.state, s.scheduled_start_at, s.scheduled_end_at,
-			statement_timestamp() AS sitting_read_at, s.join_opens_at, s.join_closes_at
+			`+sqlStatementNow+` AS sitting_read_at, s.join_opens_at, s.join_closes_at
 		FROM exam_sittings s
 		JOIN exams e ON e.id = s.exam_id
 		JOIN classes c ON c.id = s.class_id
 		WHERE s.id = ?
 			AND s.exam_id = ?
-		FOR SHARE OF s, c`, input.SittingID.String(), initial.ExamID)
+		FOR SHARE OF s, c`, tx.clock().offsetMicroseconds(), input.SittingID.String(), initial.ExamID)
 	if err != nil {
 		return zero, translateError("exam_sitting", input.SittingID.String(), err)
 	}
@@ -128,9 +128,11 @@ func lockExamAttemptEligibilityAfterFences(
 	if err = lockExamAttemptSessionEligibility(ctx, tx, input, guard.ClassID); err != nil {
 		return zero, err
 	}
-	if err = tx.Get(ctx, &guard.DatabaseNow, `SELECT statement_timestamp()`); err != nil {
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return zero, fmt.Errorf("read Exam Attempt admission decision time: %w", err)
 	}
+	guard.DatabaseNow = databaseNow
 
 	hasManagementAuthority, err := hasEffectiveExamManagementAuthority(
 		ctx,

@@ -504,13 +504,13 @@ func lockSecurityInteraction(ctx context.Context, tx *sqlxTxWrapper, attemptID m
 	err := tx.Get(
 		ctx,
 		&allowed,
-		`SELECT o.security_interaction_allowed AND p.lease_expires_at > clock_timestamp() AS allowed
+		`SELECT o.security_interaction_allowed AND p.lease_expires_at > `+sqlClockNow+` AS allowed
 		FROM exam_attempt_security_owners o
 		JOIN exam_attempt_participations p ON p.id = o.participation_id
 		WHERE o.exam_attempt_id = ?
 			AND p.state = 'active'
 		FOR SHARE OF o, p`,
-		attemptID.String(),
+		tx.clock().offsetMicroseconds(), attemptID.String(),
 	)
 	if err != nil {
 		return translateError("security_owner", attemptID.String(), err)

@@ -141,8 +141,8 @@ func (s SQLAttemptEnvironmentStore) ApplyFact(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*store.AttemptEnvironmentFactResult, error) {
-		var now time.Time
-		if err := tx.Get(ctx, &now, `SELECT clock_timestamp()`); err != nil {
+		now, err := databaseWallTime(ctx, tx)
+		if err != nil {
 			return nil, fmt.Errorf("read attempt environment fact time: %w", err)
 		}
 		now = now.UTC().Truncate(time.Microsecond)
@@ -183,7 +183,7 @@ func (s SQLAttemptEnvironmentStore) ApplyFact(
 		}
 
 		var row attemptEnvironmentRow
-		err := tx.Get(ctx, &row, `SELECT `+attemptEnvironmentColumns+`
+		err = tx.Get(ctx, &row, `SELECT `+attemptEnvironmentColumns+`
 			FROM exam_attempt_environments WHERE exam_attempt_id = ? FOR UPDATE`, fact.AttemptID.String())
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
@@ -314,9 +314,9 @@ func (s SQLAttemptEnvironmentStore) SaveOwner(
 		var held bool
 		if err := tx.Get(ctx, &held, `SELECT EXISTS (
 				SELECT 1 FROM attempt_runtime_leases
-				WHERE exam_attempt_id = ? AND node_id = ? AND fence = ? AND expires_at > clock_timestamp()
+				WHERE exam_attempt_id = ? AND node_id = ? AND fence = ? AND expires_at > `+sqlClockNow+`
 				FOR SHARE
-			)`, input.Lease.AttemptID.String(), input.Lease.NodeID, input.Lease.Fence); err != nil {
+			)`, input.Lease.AttemptID.String(), input.Lease.NodeID, input.Lease.Fence, tx.clock().offsetMicroseconds()); err != nil {
 			return nil, fmt.Errorf("check attempt runtime lease: %w", err)
 		}
 		if !held {
@@ -337,8 +337,8 @@ func (s SQLAttemptEnvironmentStore) SaveOwner(
 		if current.Revision != input.ExpectedRevision {
 			return nil, store.NewErrConflict("attempt_environment", "attempt_environment_revision", nil)
 		}
-		var now time.Time
-		if err = tx.Get(ctx, &now, `SELECT clock_timestamp()`); err != nil {
+		now, err := databaseWallTime(ctx, tx)
+		if err != nil {
 			return nil, fmt.Errorf("read attempt environment save time: %w", err)
 		}
 		saved := *current
@@ -464,8 +464,8 @@ func (s SQLAttemptEnvironmentStore) RequestSettle(ctx context.Context, attemptID
 		if err != nil {
 			return 0, err
 		}
-		var now time.Time
-		if err = tx.Get(ctx, &now, `SELECT clock_timestamp()`); err != nil {
+		now, err := databaseWallTime(ctx, tx)
+		if err != nil {
 			return 0, fmt.Errorf("read attempt environment settle time: %w", err)
 		}
 		settle := environment.RequestSettle(now.UTC().Truncate(time.Microsecond))
@@ -521,8 +521,8 @@ func (s SQLAttemptEnvironmentStore) RecordSettleIncomplete(ctx context.Context, 
 			return struct{}{}, err
 		}
 		if _, err = tx.Exec(ctx, `UPDATE exam_attempt_environments
-			SET settle_completed = ?, revision = revision + 1, updated_at = GREATEST(updated_at, clock_timestamp())
-			WHERE exam_attempt_id = ?`, input.Settle, input.AttemptID.String()); err != nil {
+			SET settle_completed = ?, revision = revision + 1, updated_at = GREATEST(updated_at, `+sqlClockNow+`)
+			WHERE exam_attempt_id = ?`, input.Settle, tx.clock().offsetMicroseconds(), input.AttemptID.String()); err != nil {
 			return struct{}{}, fmt.Errorf("complete attempt environment settle: %w", err)
 		}
 		return struct{}{}, nil

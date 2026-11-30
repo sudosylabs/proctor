@@ -50,8 +50,8 @@ func (s *SQLExamSittingStore) ListAcrossExams(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*store.ExamSittingAcrossPage, error) {
-		var serverTime time.Time
-		if err := tx.Get(ctx, &serverTime, `SELECT statement_timestamp()`); err != nil {
+		serverTime, err := databaseWallTime(ctx, tx)
+		if err != nil {
 			return nil, fmt.Errorf("read database time: %w", err)
 		}
 		serverTime = model.TimeUTC(serverTime)

@@ -42,7 +42,7 @@ func freezeAttemptAssistant(ctx context.Context, tx *sqlxTxWrapper, attemptID mo
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO exam_attempt_assistants
  (id,policy,provider,model,display_name,pseudonymize,created_at)
- VALUES (?,?::jsonb,?,?,?,?,statement_timestamp())`, attemptID.String(), string(document), profile.Provider, profile.Model, profile.DisplayName, profile.Pseudonymize)
+ VALUES (?,?::jsonb,?,?,?,?,`+sqlStatementNow+`)`, attemptID.String(), string(document), profile.Provider, profile.Model, profile.DisplayName, profile.Pseudonymize, tx.clock().offsetMicroseconds())
 	if err != nil {
 		return fmt.Errorf("freeze attempt assistant: %w", err)
 	}

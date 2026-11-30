@@ -261,8 +261,8 @@ func sealAssistantSessions(ctx context.Context, tx *sqlxTxWrapper, id model.Exam
 	if len(rows) == 0 {
 		return nil
 	}
-	var now time.Time
-	if err := tx.Get(ctx, &now, `SELECT statement_timestamp()`); err != nil {
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return err
 	}
 	for _, row := range rows {
@@ -303,14 +303,14 @@ func (s *SQLAssistantTranscriptStore) ListSessions(ctx context.Context, query st
 				WHERE connection.id=session.connection_id AND connection.state='open' AND participation.state='active') AS access_ended,
 			EXISTS(SELECT 1 FROM exam_attempt_assistant_runs run
 				JOIN exam_attempt_assistant_calls request ON request.exam_attempt_id=run.id AND request.turn_id=run.turn_id
-				WHERE run.id=session.exam_attempt_id AND run.active AND run.lease_expires_at>statement_timestamp()
+				WHERE run.id=session.exam_attempt_id AND run.active AND run.lease_expires_at>`+sqlStatementNow+`
 				AND request.call_id=session.call_id AND request.phase='requested' AND NOT EXISTS(
 					SELECT 1 FROM exam_attempt_assistant_calls completed WHERE completed.exam_attempt_id=session.exam_attempt_id
 					AND completed.call_id=session.call_id AND completed.phase='completed')) AS starting
 			FROM exam_attempt_assistant_sessions session WHERE exam_attempt_id=? AND (?='' OR tag=?)
 			AND (NOT ? OR state='running')
 			ORDER BY (state='running') DESC, CASE WHEN ? THEN ended_at ELSE started_at END DESC,tag DESC LIMIT 52`,
-			id.String(), query.Tag, query.Tag, query.EnvironmentOwner != nil, !query.ReviewSubmissionID.IsZero())
+			tx.clock().offsetMicroseconds(), id.String(), query.Tag, query.Tag, query.EnvironmentOwner != nil, !query.ReviewSubmissionID.IsZero())
 		if err != nil {
 			return nil, fmt.Errorf("list assistant sessions: %w", err)
 		}

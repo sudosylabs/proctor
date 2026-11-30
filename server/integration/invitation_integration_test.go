@@ -26,6 +26,7 @@ import (
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/sqlstore"
 	"github.com/sudosylabs/proctor/server/testlib"
 )
 
@@ -133,8 +134,9 @@ func performIdempotentJSONRequest(t testing.TB, handler http.Handler, path strin
 func TestStudentClassInvitationIssuesMailAndAcceptsAcrossNodes(t *testing.T) {
 	dataSource := os.Getenv("PROCTOR_TEST_DATABASE_URL")
 	require.NotEmpty(t, dataSource, "PROCTOR_TEST_DATABASE_URL is not set")
-	primaryStore := openAuthenticationStore(t, dataSource)
-	secondaryStore := openAdditionalUserSettingsStore(t, dataSource)
+	offset := &sqlstore.TestClockOffset{}
+	primaryStore := openAuthenticationStoreWithClock(t, dataSource, offset)
+	secondaryStore := openAuthenticationPeerStore(t, dataSource, offset)
 	configure := func(nodeID string) func(*config.Config) {
 		return func(cfg *config.Config) {
 			cfg.Cluster.NodeID = nodeID
@@ -218,8 +220,9 @@ func TestStudentClassInvitationIssuesMailAndAcceptsAcrossNodes(t *testing.T) {
 func TestTeacherAcademicUnitInvitationIssuesMailAndAcceptsAcrossNodes(t *testing.T) {
 	dataSource := os.Getenv("PROCTOR_TEST_DATABASE_URL")
 	require.NotEmpty(t, dataSource, "PROCTOR_TEST_DATABASE_URL is not set")
-	primaryStore := openAuthenticationStore(t, dataSource)
-	secondaryStore := openAdditionalUserSettingsStore(t, dataSource)
+	offset := &sqlstore.TestClockOffset{}
+	primaryStore := openAuthenticationStoreWithClock(t, dataSource, offset)
+	secondaryStore := openAuthenticationPeerStore(t, dataSource, offset)
 	configure := func(nodeID string) func(*config.Config) {
 		return func(cfg *config.Config) {
 			cfg.Cluster.NodeID = nodeID
@@ -291,8 +294,9 @@ func TestTeacherAcademicUnitInvitationIssuesMailAndAcceptsAcrossNodes(t *testing
 func TestScopedRoleInvitationAcceptsAsExistingUserAcrossNodesWithoutProfileOrWelcomeMutation(t *testing.T) {
 	dataSource := os.Getenv("PROCTOR_TEST_DATABASE_URL")
 	require.NotEmpty(t, dataSource, "PROCTOR_TEST_DATABASE_URL is not set")
-	primaryStore := openAuthenticationStore(t, dataSource)
-	secondaryStore := openAdditionalUserSettingsStore(t, dataSource)
+	offset := &sqlstore.TestClockOffset{}
+	primaryStore := openAuthenticationStoreWithClock(t, dataSource, offset)
+	secondaryStore := openAuthenticationPeerStore(t, dataSource, offset)
 	configure := func(nodeID string) func(*config.Config) {
 		return func(cfg *config.Config) {
 			cfg.Cluster.NodeID = nodeID

@@ -621,7 +621,7 @@ func lockExamResourceUploadLease(ctx context.Context, tx *sqlxTxWrapper, input *
 		ctx,
 		&lease,
 		`SELECT v.file_entry_id, e.purpose, v.availability, l.created_by_user_id, l.expires_at,
-			l.consumed_at, CURRENT_TIMESTAMP AS database_now
+			l.consumed_at, `+sqlTransactionNow+` AS database_now
 		FROM upload_leases l
 		JOIN file_revisions v ON v.id = l.file_revision_id
 		JOIN file_entries e ON e.id = v.file_entry_id
@@ -630,7 +630,7 @@ func lockExamResourceUploadLease(ctx context.Context, tx *sqlxTxWrapper, input *
 			AND e.archived_at IS NULL
 			AND v.purge_claim_id IS NULL
 		FOR UPDATE OF l, v, e`,
-		input.LeaseID.String(),
+		tx.clock().offsetMicroseconds(), input.LeaseID.String(),
 		input.Rendition.RevisionID.String(),
 	); err != nil {
 		return translateError("upload_lease", input.LeaseID.String(), err)

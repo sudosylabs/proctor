@@ -160,8 +160,8 @@ func replacePluginSettings(
 		return pluginSettingsReplacementOutcome{}, err
 	}
 
-	var databaseNow time.Time
-	if err = tx.Get(ctx, &databaseNow, `SELECT clock_timestamp()`); err != nil {
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return pluginSettingsReplacementOutcome{}, fmt.Errorf("read plugin settings mutation time: %w", err)
 	}
 

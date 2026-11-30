@@ -234,7 +234,7 @@ func persistConnectSecurity(
 	if err := tx.Get(
 		ctx,
 		&timing,
-		`SELECT statement_timestamp() AS now, f.expires_at, f.reported_at, p.lease_expires_at,
+		`SELECT `+sqlStatementNow+` AS now, f.expires_at, f.reported_at, p.lease_expires_at,
 			s.scheduled_end_at, se.idle_expires_at, se.expires_at AS session_expires_at
 		FROM exam_security_preflights f
 		JOIN exam_sittings s ON s.id = f.sitting_id
@@ -242,7 +242,7 @@ func persistConnectSecurity(
 		JOIN exam_attempt_participations p ON p.id = ?
 		WHERE f.preflight_id = ?
 			AND f.session_id = ?`,
-		security.ParticipationID.String(),
+		tx.clock().offsetMicroseconds(), security.ParticipationID.String(),
 		input.Security.PreflightID,
 		input.SessionID.String(),
 	); err != nil {

@@ -27,7 +27,7 @@ func TestExamStarterWorkspaceStore(t *testing.T, ss store.Store, probes ...Start
 	institution := saveInstitution(t, ctx, ss)
 	unit := saveAcademicUnit(t, ctx, ss, institution.ID.String(), "", "starter-workspace-unit")
 	creator := saveUser(t, ctx, ss)
-	at := model.NowUTC().Truncate(time.Millisecond).Add(123 * time.Microsecond)
+	at := DatabaseNow(t, ss).Truncate(time.Millisecond).Add(123 * time.Microsecond)
 	created := createCatalogExam(t, ctx, ss, unit.ID, creator.ID, at, "starter-workspace-exam")
 	examID := created.Value.Exam.ID
 
@@ -195,7 +195,7 @@ func TestExamStarterWorkspaceStore(t *testing.T, ss store.Store, probes ...Start
 
 	// An upload that never finalized remains invisible, becomes cleanup-eligible
 	// only after its lease plus safety window, and is recoverably claim-fenced.
-	oldAt := model.NowUTC().Add(-26 * time.Hour)
+	oldAt := DatabaseNow(t, ss).Add(-26 * time.Hour)
 	abandoned, err := model.NewStagedStarterWorkspaceObject(model.NewStarterWorkspaceObjectID(), examID, creator.ID, oldAt, oldAt.Add(time.Hour))
 	require.NoError(t, err)
 	_, err = ss.ExamStarterWorkspace().ReserveObject(ctx, &store.ExamStarterWorkspaceReservation{Object: abandoned})

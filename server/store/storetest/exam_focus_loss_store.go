@@ -75,7 +75,7 @@ func testExamAttemptFocusLoss(t *testing.T, ctx context.Context, ss store.Store,
 
 	replay := *crossingInput
 	replay.SignalID, replay.EvidenceID, replay.FlagID, replay.SuspensionID = model.NewFocusLossSignalID(), model.NewIntegrityEvidenceID(), model.NewIntegrityFlagID(), model.NewAttemptSuspensionID()
-	replay.AuditEventID, replay.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
+	replay.AuditEventID, replay.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, DatabaseNow(t, ss)
 	replayed, err := ss.ExamFocusLoss().RecordFocusLoss(ctx, &replay)
 	require.NoError(t, err)
 	require.True(t, replayed.ConsistentWith(target, access, replay.Sequence, replay.DurationMilliseconds, replay.Source), "RecordFocusLoss replay returned a result inconsistent with its request")
@@ -227,7 +227,11 @@ func testExamAttemptFocusLossPolicies(t *testing.T, ctx context.Context, ss stor
 		fixture := newExamAttemptFixtureWithFocusLoss(t, ctx, ss, &policy)
 		connected, access := connectFocusLossFixture(t, ctx, ss, fixture, "focus-overflow")
 		var firstFlag model.IntegrityFlagID
+		const reportsPerLeaseRefresh = 16
 		for sequence := int64(1); sequence <= model.FocusLossMaximumEvidenceEpisodes+1; sequence++ {
+			if probe.RefreshParticipationLease != nil && (sequence-1)%reportsPerLeaseRefresh == 0 {
+				probe.RefreshParticipationLease(t, ctx, connected.Participation.ID)
+			}
 			result := recordFocusLoss(t, ctx, ss, fixture, access, sequence, 500+sequence, "")
 			require.True(t, result.ThresholdCrossed, "Focus Loss crossing %d = %#v", sequence, result)
 			require.Equal(t, 0, result.WindowIncidentCount, "Focus Loss crossing %d = %#v", sequence, result)
@@ -296,7 +300,7 @@ func testExamAttemptFocusLossPolicies(t *testing.T, ctx context.Context, ss stor
 		require.Equal(t, connected.Participation.Generation, resolved.Generation)
 		replay := *crossingInput
 		replay.SignalID, replay.EvidenceID, replay.FlagID, replay.SuspensionID = model.NewFocusLossSignalID(), model.NewIntegrityEvidenceID(), model.NewIntegrityFlagID(), model.NewAttemptSuspensionID()
-		replay.AuditEventID, replay.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
+		replay.AuditEventID, replay.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, DatabaseNow(t, ss)
 		replayed, err := ss.ExamFocusLoss().RecordFocusLoss(ctx, &replay)
 		require.NoError(t, err)
 		require.True(t, replayed.ConsistentWith(resolved, access, replay.Sequence, replay.DurationMilliseconds, replay.Source), "RecordFocusLoss replay returned a result inconsistent with its request")
@@ -322,7 +326,7 @@ func testExamAttemptFocusLossPolicies(t *testing.T, ctx context.Context, ss stor
 		reallow := &store.ExamAttemptReallow{ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID,
 			SuspensionID: crossed.Suspension.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: crossed.Attempt.Revision,
 			PrivateReason: "reviewed the focus policy episode",
-			AuditEventID:  saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+			AuditEventID:  saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 		reallowed, err := ss.ExamAttemptSupervision().ReallowAttempt(ctx, reallow,
 			examCommand(fixture.manager.ID, store.ExamAttemptReallowOperation, "focus-reallow", "focus-reallow"))
 		require.NoError(t, err)
@@ -356,28 +360,28 @@ func testExamAttemptFocusLossPolicies(t *testing.T, ctx context.Context, ss stor
 		_, err = ss.ExamFocusLoss().RecordFocusLoss(ctx, wrongSession)
 		require.True(t, store.IsNotFound(err), "RecordFocusLoss(foreign Session) error")
 
-		endedAt := model.NowUTC()
+		endedAt := DatabaseNow(t, ss)
 		_, err = seeder(ss).SeedClassEnrollmentEnd(ctx, &store.ClassMemberSeedEnd{ID: fixture.membership.ID, ExpectedRevision: fixture.membership.Revision, EndAt: endedAt})
 		require.NoError(t, err)
-		time.Sleep(100 * time.Millisecond)
+		AdvanceClock(t, ss, time.Millisecond)
 		accepted := recordFocusLoss(t, ctx, ss, fixture, access, 1, 500, "")
 		require.True(t, accepted.Qualified)
 		require.Equal(t, 1, accepted.WindowIncidentCount)
 		closed, err := ss.ExamAttemptParticipation().CloseConnection(ctx, &store.ExamAttemptConnectionClose{ConnectionID: connected.Connection.ID,
 			CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID, Reason: model.AttemptConnectionCloseTransport,
-			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()})
+			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)})
 		require.NoError(t, err)
 		require.True(t, closed.Changed)
 		closedInput := newFocusLossInput(t, ctx, ss, fixture, access, 2, 500, "")
 		_, err = ss.ExamFocusLoss().RecordFocusLoss(ctx, closedInput)
 		requireConflictConstraint(t, err, "attempt_connection_closed")
 
-		closeAt := model.NowUTC()
+		closeAt := DatabaseNow(t, ss)
 		_, err = ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
 			SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: fixture.sitting.Revision,
 			FinalizeJob:   newExamSittingFinalizeJob(t, fixture.sitting.ID, fixture.sitting.Revision+1, closeAt),
 			PrivateReason: "verify terminal Focus Loss fence", ChangedAt: closeAt,
-			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC()},
+			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
 			examCommand(fixture.manager.ID, "exam.sitting.close", "focus-close", "focus-close"))
 		require.NoError(t, err)
 		terminalInput := newFocusLossInput(t, ctx, ss, fixture, access, 2, 500, "")
@@ -409,12 +413,12 @@ func testExamAttemptFocusLossPolicies(t *testing.T, ctx context.Context, ss stor
 		expired, err := ss.ExamAttemptParticipation().ExpireParticipation(ctx, &store.ExamAttemptParticipationExpiry{AttemptID: connected.Attempt.ID,
 			ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation,
 			EvidenceID: model.NewIntegrityEvidenceID(), FlagID: model.NewIntegrityFlagID(), SuspensionID: model.NewAttemptSuspensionID(),
-			AuditEventID: saveExamAttemptSystemAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()})
+			AuditEventID: saveExamAttemptSystemAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)})
 		require.NoError(t, err)
 		reallow := &store.ExamAttemptReallow{ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID,
 			SuspensionID: expired.Suspension.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: expired.Attempt.Revision,
 			PrivateReason: "connectivity was restored",
-			AuditEventID:  saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+			AuditEventID:  saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 		reallowed, err := ss.ExamAttemptSupervision().ReallowAttempt(ctx, reallow,
 			examCommand(fixture.manager.ID, store.ExamAttemptReallowOperation, "connection-loss-reallow-focus", "connection-loss-reallow-focus"))
 		require.NoError(t, err)
@@ -432,7 +436,7 @@ func testExamAttemptFocusLossPolicies(t *testing.T, ctx context.Context, ss stor
 		_, err := ss.ExamFocusLoss().RecordFocusLoss(ctx, input)
 		require.Error(t, err, "RecordFocusLoss with missing audit unexpectedly succeeded")
 		require.Equal(t, FocusLossPersistenceProbe{}, probe.FocusLossPersistence(t, ctx, connected.Attempt.ID, connected.Participation.Generation))
-		input.AuditEventID, input.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
+		input.AuditEventID, input.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, DatabaseNow(t, ss)
 		accepted, err := ss.ExamFocusLoss().RecordFocusLoss(ctx, input)
 		require.NoError(t, err)
 		require.False(t, accepted.Duplicate)
@@ -500,7 +504,7 @@ func connectFocusLossFixture(t *testing.T, ctx context.Context, ss store.Store, 
 		DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint,
 		AttemptID: model.NewExamAttemptID(), WorkspaceID: model.NewExamAttemptWorkspaceID(), ParticipationID: model.NewAttemptParticipationID(),
 		ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: credentialHash,
-		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	prepareExamAttemptConnect(t, ctx, ss, input)
 	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input, examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, key, key))
 	require.NoError(t, err)
@@ -582,5 +586,5 @@ func newFocusLossInput(t *testing.T, ctx context.Context, ss store.Store, fixtur
 	t.Helper()
 	return &store.ExamAttemptFocusLossSignal{Access: access, SignalID: model.NewFocusLossSignalID(), EvidenceID: model.NewIntegrityEvidenceID(), FlagID: model.NewIntegrityFlagID(),
 		SuspensionID: model.NewAttemptSuspensionID(), Sequence: sequence, DurationMilliseconds: duration, Source: source,
-		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 }

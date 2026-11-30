@@ -38,10 +38,11 @@ func TestRetentionStore(t *testing.T) {
 			mail_delivery_id, delivery_error_code FROM retention_notices
 			WHERE mail_delivery_id IS NOT NULL AND delivery_state = ?
 			ORDER BY retirement_id, recipient_user_id LIMIT 1`, model.RetentionNoticeDeliverySuppressed))
+		terminalAt := storetest.DatabaseNow(t, persistence).Add(-100 * 24 * time.Hour)
+		createdAt := terminalAt.Add(-24 * time.Hour)
 		_, err := persistence.GetMaster().Exec(ctx, `UPDATE mail_deliveries
-			SET created_at = statement_timestamp() - interval '101 days', message_date = statement_timestamp() - interval '101 days',
-				deadline = statement_timestamp() - interval '100 days', updated_at = statement_timestamp() - interval '100 days'
-			WHERE id = ?`, notice.DeliveryID.String())
+			SET created_at = ?, message_date = ?, deadline = ?, updated_at = ?
+			WHERE id = ?`, createdAt, createdAt, terminalAt, terminalAt, notice.DeliveryID.String())
 		require.NoError(t, err)
 		cleaned, err := persistence.Mail().CleanupTerminal(ctx, 1)
 		require.NoError(t, err)
@@ -62,12 +63,13 @@ func retentionSQLProbe(s *SQLStore) storetest.RetentionSQLProbe {
 		ConcurrentPeer: newSQLRetentionStore(s),
 		AgeCompletion: func(t *testing.T, ctx context.Context, id model.ExamSittingID) {
 			t.Helper()
-			_, err := s.GetMaster().Exec(ctx, `UPDATE exam_sitting_records_completions SET completed_at=clock_timestamp()-interval '100 days' WHERE exam_sitting_id=? AND stale_at IS NULL`, id.String())
+			_, err := s.GetMaster().Exec(ctx, `UPDATE exam_sitting_records_completions SET completed_at=? WHERE exam_sitting_id=? AND stale_at IS NULL`, storetest.DatabaseNow(t, s).Add(-100*24*time.Hour), id.String())
 			require.NoError(t, err)
 		},
 		ExpireGrace: func(t *testing.T, ctx context.Context, id model.SubmissionID) {
 			t.Helper()
-			_, err := s.GetMaster().Exec(ctx, `UPDATE retention_retirements SET scheduled_at=clock_timestamp()-interval '2 days',retire_after=clock_timestamp()-interval '1 day' WHERE submission_id=? AND state='grace'`, id.String())
+			now := storetest.DatabaseNow(t, s)
+			_, err := s.GetMaster().Exec(ctx, `UPDATE retention_retirements SET scheduled_at=?,retire_after=? WHERE submission_id=? AND state='grace'`, now.Add(-48*time.Hour), now.Add(-24*time.Hour), id.String())
 			require.NoError(t, err)
 		},
 		AssertStaleReceiptConflict: func(t *testing.T, ctx context.Context, id model.SubmissionID) {

@@ -29,7 +29,8 @@ import (
 
 func TestOfflineAdministratorRecoveryRejectsAnotherServingNode(t *testing.T) {
 	dataSource := requireAuthenticationDatabase(t)
-	primaryStore := openAuthenticationStore(t, dataSource)
+	offset := &sqlstore.TestClockOffset{}
+	primaryStore := openAuthenticationStoreWithClock(t, dataSource, offset)
 	configureNode := func(nodeID string) func(*config.Config) {
 		return func(cfg *config.Config) {
 			cfg.Server.ListenAddress = "127.0.0.1:0"
@@ -71,7 +72,9 @@ func TestOfflineAdministratorRecoveryRejectsAnotherServingNode(t *testing.T) {
 
 	database := config.Default().Database
 	database.DataSource = dataSource
-	secondaryStore, err := sqlstore.New(context.Background(), sqlstore.SettingsFromConfig(database))
+	settings := sqlstore.SettingsFromConfig(database)
+	settings.ClockOffset = offset
+	secondaryStore, err := sqlstore.New(context.Background(), settings)
 	if err != nil {
 		cancelServing()
 		require.NoError(t, err)

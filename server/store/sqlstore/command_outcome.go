@@ -56,12 +56,12 @@ func (s SQLCommandOutcomeStore) Has(ctx context.Context, command *store.CommandI
 		var found bool
 		err := tx.Get(ctx, &found, `UPDATE command_outcomes
 			SET expires_at = GREATEST(
-				expires_at, CURRENT_TIMESTAMP + (? * interval '1 millisecond')
+				expires_at, `+sqlTransactionNow+` + (? * interval '1 millisecond')
 			)
 			WHERE user_id = ?
 				AND operation = ?
 				AND key_digest = ?
-			RETURNING true`, command.Retention.Milliseconds(), command.UserID.String(), command.Operation, command.KeyDigest[:])
+			RETURNING true`, tx.clock().offsetMicroseconds(), command.Retention.Milliseconds(), command.UserID.String(), command.Operation, command.KeyDigest[:])
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
 		}
@@ -80,13 +80,13 @@ func (s SQLCommandOutcomeStore) DeleteExpired(ctx context.Context, limit int) (i
 	result, err := s.GetMaster().Exec(ctx, `WITH expired AS (
 			SELECT ctid
 			FROM command_outcomes
-			WHERE expires_at <= CURRENT_TIMESTAMP
+			WHERE expires_at <= `+sqlTransactionNow+`
 			ORDER BY expires_at, user_id, operation
 			FOR UPDATE SKIP LOCKED
 			LIMIT ?
 		)
 		DELETE FROM command_outcomes AS outcomes USING expired
-		WHERE outcomes.ctid = expired.ctid`, limit)
+		WHERE outcomes.ctid = expired.ctid`, s.GetMaster().clock().offsetMicroseconds(), limit)
 	if err != nil {
 		return 0, fmt.Errorf("delete expired command outcomes: %w", err)
 	}
@@ -340,6 +340,7 @@ func recordDuplicateBatchOutcome[T any](
 		return nil, err
 	}
 
+	clockOffset := tx.clock().offsetMicroseconds()
 	if _, err = tx.Exec(
 		ctx,
 		`INSERT INTO command_outcomes (
@@ -347,8 +348,8 @@ func recordDuplicateBatchOutcome[T any](
 			duplicate_of_key_digest, original_audit_event_id, created_at, expires_at
 		)
 		VALUES (
-			?, ?, ?, ?, ?::jsonb, ?, ?, ?, CURRENT_TIMESTAMP,
-			CURRENT_TIMESTAMP + (? * interval '1 millisecond')
+			?, ?, ?, ?, ?::jsonb, ?, ?, ?, `+sqlTransactionNow+`,
+			`+sqlTransactionNow+` + (? * interval '1 millisecond')
 		)`,
 		command.UserID.String(),
 		command.Operation,
@@ -358,7 +359,7 @@ func recordDuplicateBatchOutcome[T any](
 		command.Batch.GroupDigest[:],
 		command.Batch.DuplicateOfKeyDigest[:],
 		mutation.auditEventID,
-		command.Retention.Milliseconds(),
+		clockOffset, clockOffset, command.Retention.Milliseconds(),
 	); err != nil {
 		return nil, fmt.Errorf("persist duplicate batch outcome: %w", err)
 	}
@@ -406,6 +407,7 @@ func executeAndRecordOutcome[T any](ctx context.Context, tx *sqlxTxWrapper, muta
 		batchGroup = command.Batch.GroupDigest[:]
 	}
 
+	clockOffset := tx.clock().offsetMicroseconds()
 	if _, err = tx.Exec(
 		ctx,
 		`INSERT INTO command_outcomes (
@@ -413,8 +415,8 @@ func executeAndRecordOutcome[T any](ctx context.Context, tx *sqlxTxWrapper, muta
 			original_audit_event_id, created_at, expires_at
 		)
 		VALUES (
-			?, ?, ?, ?, ?::jsonb, ?, ?, CURRENT_TIMESTAMP,
-			CURRENT_TIMESTAMP + (? * interval '1 millisecond')
+			?, ?, ?, ?, ?::jsonb, ?, ?, `+sqlTransactionNow+`,
+			`+sqlTransactionNow+` + (? * interval '1 millisecond')
 		)`,
 		command.UserID.String(),
 		command.Operation,
@@ -423,7 +425,7 @@ func executeAndRecordOutcome[T any](ctx context.Context, tx *sqlxTxWrapper, muta
 		encoded,
 		batchGroup,
 		persistedAuditID,
-		command.Retention.Milliseconds(),
+		clockOffset, clockOffset, command.Retention.Milliseconds(),
 	); err != nil {
 		return nil, fmt.Errorf("persist idempotent command outcome: %w", err)
 	}

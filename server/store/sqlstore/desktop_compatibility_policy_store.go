@@ -211,8 +211,8 @@ func replaceDesktopCompatibilityPolicy(
 
 	// Read wall time after serialization; transaction-start time can
 	// precede a binding revocation committed while this edit waited.
-	var databaseNow time.Time
-	if err = tx.Get(ctx, &databaseNow, `SELECT clock_timestamp()`); err != nil {
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return desktopCompatibilityPolicyReplacementOutcome{}, fmt.Errorf(
 			"read desktop compatibility policy mutation time: %w",
 			err,

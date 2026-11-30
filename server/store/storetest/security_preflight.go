@@ -72,7 +72,7 @@ func TestSecurityPreflightStore(t *testing.T, ss store.Store, probes ...Security
 	_, err = ss.SecurityPreflight().ReadSecurityPolicyOverview(ctx, rebound)
 	require.Error(t, err, "the overview is only for the candidate's own eligible Session")
 
-	input := &store.SecurityPreflightPrepare{Access: access, PreflightID: model.NewID(), Challenge: model.NewCredentialToken(), NativeRegistryDigest: build.NativeAgreement.RegistryDigest(), ConfigurationManifestFingerprint: build.ConfigurationManifest.Fingerprint(), AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+	input := &store.SecurityPreflightPrepare{Access: access, PreflightID: model.NewID(), Challenge: model.NewCredentialToken(), NativeRegistryDigest: build.NativeAgreement.RegistryDigest(), ConfigurationManifestFingerprint: build.ConfigurationManifest.Fingerprint(), AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	command := examCommand(fixture.candidate.ID, store.SecurityPreflightPrepareOperation, "preflight-prepare", "preflight-prepare")
 	prepared, err := ss.SecurityPreflight().PrepareSecurityPreflight(ctx, input, command)
 	require.NoError(t, err)
@@ -95,7 +95,7 @@ func TestSecurityPreflightStore(t *testing.T, ss store.Store, probes ...Security
 	require.True(t, repeated.ConsistentWith(fixture.sitting.ID), "PrepareSecurityPreflight replay returned a result inconsistent with its request")
 	require.True(t, repeated.Replayed, "replay replaced or extended the challenge")
 	require.Equal(t, prepared.Challenge, repeated.Challenge, "replay replaced or extended the challenge")
-	report := &store.SecurityPreflightReport{Access: access, PreflightID: input.PreflightID, Report: syntheticPreflightReport(prepared, build.NativeAgreement), AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+	report := &store.SecurityPreflightReport{Access: access, PreflightID: input.PreflightID, Report: syntheticPreflightReport(prepared, build.NativeAgreement), AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	// Authenticated selectors cannot be rebound even with a valid report body.
 	for name, mutate := range map[string]func(*store.SecurityPreflightAccess){
 		"user":         func(a *store.SecurityPreflightAccess) { a.CandidateUserID = model.NewUserID() },
@@ -172,7 +172,7 @@ func TestSecurityPreflightStore(t *testing.T, ss store.Store, probes ...Security
 		require.True(t, outcome.result.ServerTime.Equal(concurrentReceipt.ServerTime), "concurrent replay replaced the original receipt")
 	}
 	// Supersession invalidates the earlier prepared command and its report.
-	time.Sleep(1100 * time.Millisecond)
+	AdvanceClock(t, ss, time.Second)
 	replay.AuditEventID = saveExamAttemptAudit(t, ctx, ss, fixture).ID
 	_, err = ss.SecurityPreflight().PrepareSecurityPreflight(ctx, &replay, examCommand(fixture.candidate.ID, store.SecurityPreflightPrepareOperation, "successor", "successor"))
 	require.NoError(t, err)
@@ -209,8 +209,7 @@ type SecureConnectProbe struct {
 	FillMetadata    func(model.ExamAttemptID)
 	Totals          func(model.ExamAttemptID) (int64, int64)
 	Consumed        func(string) bool
-	// RefreshLease renews one participation in database time between phases
-	// that together can outlast an initial lease on a loaded database.
+	// RefreshLease keeps a participation live during checks unrelated to lease expiry.
 	RefreshLease func(model.AttemptParticipationID)
 }
 
@@ -219,18 +218,18 @@ type SecureConnectProbe struct {
 func TestSecureConnectStore(t *testing.T, ss store.Store, probes ...SecureConnectProbe) {
 	ctx := context.Background()
 	fixture := newExamAttemptFixture(t, ctx, ss)
-	input := &store.ExamAttemptConnect{SittingID: fixture.sitting.ID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID, DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, AttemptID: model.NewExamAttemptID(), WorkspaceID: model.NewExamAttemptWorkspaceID(), ParticipationID: model.NewAttemptParticipationID(), ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: model.HashToken(model.NewCredentialToken()), AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+	input := &store.ExamAttemptConnect{SittingID: fixture.sitting.ID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID, DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, AttemptID: model.NewExamAttemptID(), WorkspaceID: model.NewExamAttemptWorkspaceID(), ParticipationID: model.NewAttemptParticipationID(), ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: model.HashToken(model.NewCredentialToken()), AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	testSittingID := input.SittingID
 	input.SittingID = ""
 	prepareExamAttemptConnect(t, ctx, ss, input)
 	input.SittingID = testSittingID
 	input.DesktopBuild.NativeAgreement = syntheticNativeAgreement(t, input.DesktopBuild)
 	access := store.SecurityPreflightAccess{SittingID: input.SittingID, CandidateUserID: input.CandidateUserID, SessionID: input.SessionID, DesktopRegistrationID: input.DesktopRegistrationID, DPoPKeyThumbprint: input.DPoPKeyThumbprint, DesktopBuild: input.DesktopBuild, DesktopCompatibilityPolicyRevision: input.DesktopCompatibilityPolicyRevision}
-	prepare := &store.SecurityPreflightPrepare{Access: access, PreflightID: model.NewID(), Challenge: model.NewCredentialToken(), NativeRegistryDigest: access.DesktopBuild.NativeAgreement.RegistryDigest(), ConfigurationManifestFingerprint: input.ConfigurationManifestFingerprint, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+	prepare := &store.SecurityPreflightPrepare{Access: access, PreflightID: model.NewID(), Challenge: model.NewCredentialToken(), NativeRegistryDigest: access.DesktopBuild.NativeAgreement.RegistryDigest(), ConfigurationManifestFingerprint: input.ConfigurationManifestFingerprint, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	prepared, err := ss.SecurityPreflight().PrepareSecurityPreflight(ctx, prepare, examCommand(input.CandidateUserID, store.SecurityPreflightPrepareOperation, "secure-prepare", "secure-prepare"))
 	require.NoError(t, err)
 	require.True(t, prepared.ConsistentWith(input.SittingID), "PrepareSecurityPreflight returned a result inconsistent with its request")
-	report := &store.SecurityPreflightReport{Access: access, PreflightID: prepare.PreflightID, Report: syntheticPreflightReport(prepared, access.DesktopBuild.NativeAgreement), AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+	report := &store.SecurityPreflightReport{Access: access, PreflightID: prepare.PreflightID, Report: syntheticPreflightReport(prepared, access.DesktopBuild.NativeAgreement), AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	if len(probes) > 0 && probes[0].CorruptPrepared != nil {
 		for _, field := range []string{"challenge", "policy_content_digest", "capability_matrix_digest", "catalog_bindings"} {
 			restore := probes[0].CorruptPrepared(prepare.PreflightID, field)
@@ -323,16 +322,16 @@ func TestSecureConnectStore(t *testing.T, ss store.Store, probes ...SecureConnec
 		if probe.RefreshLease != nil {
 			probe.RefreshLease(connected.Participation.ID)
 		}
-		testProcessedSecurityControl(t, ctx, ss, input, resumed, report.Report)
+		testProcessedSecurityControl(t, ctx, ss, input, resumed, probe.RefreshLease)
 		if probe.RefreshLease != nil {
 			probe.RefreshLease(connected.Participation.ID)
 		}
 		deliveryAccess := testNativeDeliveryGaps(t, ctx, ss, input, resumed, fixture)
 		probe.ExpireLease(connected.Participation.ID)
-		expired, err := ss.ExamAttemptParticipation().ExpireParticipation(ctx, &store.ExamAttemptParticipationExpiry{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, EvidenceID: model.NewIntegrityEvidenceID(), FlagID: model.NewIntegrityFlagID(), SuspensionID: model.NewAttemptSuspensionID(), AuditEventID: saveExamAttemptSystemAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()})
+		expired, err := ss.ExamAttemptParticipation().ExpireParticipation(ctx, &store.ExamAttemptParticipationExpiry{AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, EvidenceID: model.NewIntegrityEvidenceID(), FlagID: model.NewIntegrityFlagID(), SuspensionID: model.NewAttemptSuspensionID(), AuditEventID: saveExamAttemptSystemAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)})
 		require.NoError(t, err)
 		testClosedNativeDelivery(t, ctx, ss, deliveryAccess, fixture)
-		_, err = ss.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID, SuspensionID: expired.Suspension.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: expired.Attempt.Revision, PrivateReason: "secure rejoin capacity test", AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}, examCommand(fixture.manager.ID, store.ExamAttemptReallowOperation, "secure-reallow", "secure-reallow"))
+		_, err = ss.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID, SuspensionID: expired.Suspension.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: expired.Attempt.Revision, PrivateReason: "secure rejoin capacity test", AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(fixture.manager.ID, store.ExamAttemptReallowOperation, "secure-reallow", "secure-reallow"))
 		require.NoError(t, err)
 		_, err = ss.SecurityPreflight().RecoverSecurityPolicy(ctx, access, connected.Attempt.ID)
 		require.True(t, store.IsNotFound(err), "Ready recovered obsolete active receipt")
@@ -403,16 +402,13 @@ func prepareConnectSecurityFixture(t *testing.T, ctx context.Context, ss store.S
 		require.NoError(t, auditErr)
 		return event.ID
 	}
-	prepare := &store.SecurityPreflightPrepare{Access: access, AttemptID: attemptID, PreflightID: model.NewID(), Challenge: model.NewCredentialToken(), NativeRegistryDigest: access.DesktopBuild.NativeAgreement.RegistryDigest(), ConfigurationManifestFingerprint: input.ConfigurationManifestFingerprint, AuditEventID: audit(), AuditAt: model.NowUTC()}
+	// Give any previous preflight for this Session and Sitting a full allowance window.
+	AdvanceClock(t, ss, time.Second)
+	prepare := &store.SecurityPreflightPrepare{Access: access, AttemptID: attemptID, PreflightID: model.NewID(), Challenge: model.NewCredentialToken(), NativeRegistryDigest: access.DesktopBuild.NativeAgreement.RegistryDigest(), ConfigurationManifestFingerprint: input.ConfigurationManifestFingerprint, AuditEventID: audit(), AuditAt: DatabaseNow(t, ss)}
 	key := fmt.Sprintf("fixture-preflight-%s-%s-%d", input.SessionID, input.SittingID, generation)
 	command := examCommand(input.CandidateUserID, store.SecurityPreflightPrepareOperation, key, key)
 	prepared, err := ss.SecurityPreflight().PrepareSecurityPreflight(ctx, prepare, command)
 	var conflict *store.ErrConflict
-	if errors.As(err, &conflict) && conflict.Constraint == "preflight_rate_limited" {
-		time.Sleep(time.Second)
-		prepare.AuditEventID = audit()
-		prepared, err = ss.SecurityPreflight().PrepareSecurityPreflight(ctx, prepare, command)
-	}
 	if err != nil {
 		if store.IsNotFound(err) || errors.As(err, &conflict) {
 			return
@@ -426,7 +422,7 @@ func prepareConnectSecurityFixture(t *testing.T, ctx context.Context, ss store.S
 	canonical, err := report.Canonical()
 	require.NoError(t, err)
 	reportKey := "fixture-report-" + prepared.Challenge.PreflightID
-	result, err := ss.SecurityPreflight().ReportSecurityPreflight(ctx, &store.SecurityPreflightReport{Access: access, PreflightID: prepared.Challenge.PreflightID, Report: report, AuditEventID: audit(), AuditAt: model.NowUTC()}, examCommand(input.CandidateUserID, store.SecurityPreflightReportOperation, reportKey, model.SHA256Fingerprint(canonical)))
+	result, err := ss.SecurityPreflight().ReportSecurityPreflight(ctx, &store.SecurityPreflightReport{Access: access, PreflightID: prepared.Challenge.PreflightID, Report: report, AuditEventID: audit(), AuditAt: DatabaseNow(t, ss)}, examCommand(input.CandidateUserID, store.SecurityPreflightReportOperation, reportKey, model.SHA256Fingerprint(canonical)))
 	require.NoError(t, err)
 	require.Equal(t, "eligible", result.Admission)
 	input.Security = model.ConnectSecurity{Kind: "preflight", PreflightID: prepared.Challenge.PreflightID, ReportDigest: result.ReportDigest}
@@ -443,7 +439,11 @@ func prepareParticipationSecurityControl(t *testing.T, ctx context.Context, ss s
 	input.Security = model.SecurityControl{ControlSequence: 1, PolicyDigest: recovery.Security.Policy.Digest, SecuritySessionID: recovery.Security.SecuritySessionID, StreamID: recovery.Security.DeliveryStreamID, DeliveryWatermarks: []model.DeliveryWatermark{}}
 }
 
-func testProcessedSecurityControl(t *testing.T, ctx context.Context, ss store.Store, connect *store.ExamAttemptConnect, connected *store.ExamAttemptConnectResult, _ model.SecurityPreflightReport) {
+func testProcessedSecurityControl(
+	t *testing.T, ctx context.Context, ss store.Store,
+	connect *store.ExamAttemptConnect, connected *store.ExamAttemptConnectResult,
+	refreshLease func(model.AttemptParticipationID),
+) {
 	t.Helper()
 	access := store.CandidateAttemptProof{AttemptID: connected.Attempt.ID, ConnectionID: connected.Connection.ID, CandidateUserID: connect.CandidateUserID, SessionID: connect.SessionID, DesktopRegistrationID: connect.DesktopRegistrationID, DPoPKeyThumbprint: connect.DPoPKeyThumbprint, ContinuityCredentialHash: connect.ContinuityCredentialHash}
 	control := model.SecurityControl{ControlSequence: 9, PolicyDigest: connected.Security.Policy.Digest, SecuritySessionID: connected.Security.SecuritySessionID, StreamID: connected.Security.DeliveryStreamID, DeliveryWatermarks: []model.DeliveryWatermark{}}
@@ -501,8 +501,13 @@ func testProcessedSecurityControl(t *testing.T, ctx context.Context, ss store.St
 	require.True(t, renewed.Security.SecurityInteractionAllowed)
 
 	// Eviction forgets a receipt, never the processed high-water boundary.
-	last := int64(12 + model.SecurityControlReceiptLimit)
-	for seq := int64(12); seq <= last; seq++ {
+	const firstEvictionControl = 12
+	const controlsPerLeaseRefresh = 16
+	last := int64(firstEvictionControl + model.SecurityControlReceiptLimit)
+	for seq := int64(firstEvictionControl); seq <= last; seq++ {
+		if refreshLease != nil && (seq-firstEvictionControl)%controlsPerLeaseRefresh == 0 {
+			refreshLease(connected.Participation.ID)
+		}
 		control.ControlSequence = seq
 		require.Equal(t, seq, update(control).ProcessedControlSequence, "bounded control cache lost the processed boundary")
 	}
@@ -525,7 +530,7 @@ func testNativeDeliveryGaps(t *testing.T, ctx context.Context, ss store.Store, c
 	require.Equal(t, int64(0), status.AllocatedThroughSequence)
 	var first *store.NativeDeliveryGapDeclaration
 	for i := int64(0); i < 2; i++ {
-		input := &store.NativeDeliveryGapDeclaration{Access: access, Declaration: model.DeclareDeliveryGaps{DeclarationID: model.NewID(), ExpectedDeclarationRevision: i, AllocatedThroughSequence: (i + 1) * 1024, Ranges: []model.SequenceRange{{First: i*1024 + 1, Last: (i + 1) * 1024}}, Reason: "spool_lost"}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+		input := &store.NativeDeliveryGapDeclaration{Access: access, Declaration: model.DeclareDeliveryGaps{DeclarationID: model.NewID(), ExpectedDeclarationRevision: i, AllocatedThroughSequence: (i + 1) * 1024, Ranges: []model.SequenceRange{{First: i*1024 + 1, Last: (i + 1) * 1024}}, Reason: "spool_lost"}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 		key := fmt.Sprintf("native-gap-%d", i)
 		receipt, gapErr := ss.NativeDelivery().DeclareNativeDeliveryGaps(ctx, input, examCommand(fixture.candidate.ID, store.NativeDeliveryGapsOperation, key, key))
 		require.NoError(t, gapErr)
@@ -561,7 +566,7 @@ func testClosedNativeDelivery(t *testing.T, ctx context.Context, ss store.Store,
 	require.Equal(t, int64(2048), *closed.Closure.KnownAtClose)
 	require.True(t, closed.Closure.UnknownTail)
 	require.Equal(t, 24*time.Hour, closed.Closure.UploadExpiresAt.Sub(*closed.Closure.ClosedAt))
-	input := &store.NativeDeliveryFinalDeclaration{Access: access, Declaration: model.FinalDeliveryDeclaration{DeclarationID: model.NewID(), ExpectedDeclarationRevision: 2, FinalSequence: 2058}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+	input := &store.NativeDeliveryFinalDeclaration{Access: access, Declaration: model.FinalDeliveryDeclaration{DeclarationID: model.NewID(), ExpectedDeclarationRevision: 2, FinalSequence: 2058}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	final, err := ss.NativeDelivery().SealNativeDelivery(ctx, input, examCommand(fixture.candidate.ID, store.NativeDeliveryFinalOperation, "native-final", "native-final"))
 	require.NoError(t, err)
 	require.NotNil(t, final.Closure.FinalSequence)
@@ -570,7 +575,7 @@ func testClosedNativeDelivery(t *testing.T, ctx context.Context, ss store.Store,
 	require.Equal(t, int64(3), final.DeclarationRevision)
 	require.True(t, final.Closure.UploadExpiresAt.Equal(*closed.Closure.UploadExpiresAt))
 	summary := model.UnretainedDeliverySummary{SummarySequence: 1, UnretainedRecordCount: 4, CountComplete: false}
-	status, err := ss.NativeDelivery().UpdateNativeDeliverySummary(ctx, &store.NativeDeliverySummaryUpdate{Access: access, Summary: summary, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}, examCommand(fixture.candidate.ID, store.NativeDeliverySummaryOperation, "native-summary", "native-summary"))
+	status, err := ss.NativeDelivery().UpdateNativeDeliverySummary(ctx, &store.NativeDeliverySummaryUpdate{Access: access, Summary: summary, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(fixture.candidate.ID, store.NativeDeliverySummaryOperation, "native-summary", "native-summary"))
 	require.NoError(t, err)
 	require.NotNil(t, status.Summary, "summary lost uncertainty")
 	require.False(t, status.Summary.CountComplete, "summary lost uncertainty")
@@ -632,7 +637,7 @@ func testScreenRecordingDisclosure(t *testing.T, ctx context.Context, ss store.S
 	require.True(t, overview.Resolved.Policy.ScreenRecording.Enabled)
 	require.Equal(t, want, overview.ScreenRecordingDisclosure, "the overview tells the candidate the Exam records the screen")
 
-	input := &store.SecurityPreflightPrepare{Access: access, PreflightID: model.NewID(), Challenge: model.NewCredentialToken(), NativeRegistryDigest: build.NativeAgreement.RegistryDigest(), ConfigurationManifestFingerprint: build.ConfigurationManifest.Fingerprint(), AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+	input := &store.SecurityPreflightPrepare{Access: access, PreflightID: model.NewID(), Challenge: model.NewCredentialToken(), NativeRegistryDigest: build.NativeAgreement.RegistryDigest(), ConfigurationManifestFingerprint: build.ConfigurationManifest.Fingerprint(), AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	command := examCommand(fixture.candidate.ID, store.SecurityPreflightPrepareOperation, "recording-prepare", "recording-prepare")
 	prepared, err := ss.SecurityPreflight().PrepareSecurityPreflight(ctx, input, command)
 	require.NoError(t, err)

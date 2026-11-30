@@ -27,14 +27,14 @@ func TestExamSittingStore(t *testing.T, ss store.Store) {
 	fixture := newExamSittingFixture(t, ctx, ss)
 	start := fixture.period.StartsAt.Add(time.Hour)
 	end := start.Add(2 * time.Hour)
-	sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID, fixture.class.ID, start, end, model.ExamSittingJoinWindow{}, model.NowUTC())
+	sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID, fixture.class.ID, start, end, model.ExamSittingJoinWindow{}, DatabaseNow(t, ss))
 	require.NoError(t, err)
 	openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, start, end)
 	scheduleMail := newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)
 	scheduleAudit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
 	command := examCommand(fixture.actor.ID, "exam.sitting.schedule", "sitting-schedule", "sitting-schedule-command")
 	created, err := ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting, OpenJob: openJob, DeadlineJob: deadlineJob, ActorUserID: fixture.actor.ID,
-		AuditEventID: scheduleAudit.ID, AuditAt: model.NowUTC(), Mail: scheduleMail}, command)
+		AuditEventID: scheduleAudit.ID, AuditAt: DatabaseNow(t, ss), Mail: scheduleMail}, command)
 	require.NoError(t, err)
 	require.True(t, created.Value.ConsistentAndValid(), "Schedule returned a result inconsistent with its request")
 	requireSittingCommandFor(t, created, fixture.examID, sitting.ID)
@@ -64,12 +64,12 @@ func TestExamSittingStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	membership := &model.ClassMember{ClassID: fixture.class.ID, UserID: candidate.ID,
 		AcademicPeriodID: fixture.class.AcademicPeriodID, StartsAt: fixture.period.StartsAt}
-	membership.PrepareCreate(model.NewClassMemberID(), model.NowUTC())
+	membership.PrepareCreate(model.NewClassMemberID(), DatabaseNow(t, ss))
 	membershipAudit := saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String())
 	_, err = ss.ClassMember().Enroll(ctx, &store.ClassMemberEnrollment{Member: membership,
 		Recipient:    new(*candidate),
 		Notice:       classMemberPreparedMail(t, membership, model.MailTemplateAcademicClassEnrolled, membership.CreatedAt),
-		AuditEventID: membershipAudit.ID, AuditAt: model.NowUTC()})
+		AuditEventID: membershipAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	candidateInvalidations, err := ss.ExamSitting().ListInvalidationTargets(ctx, store.SittingCandidateInvalidationScope{
 		SittingID: sitting.ID, Limit: 200,
@@ -106,7 +106,7 @@ func TestExamSittingStore(t *testing.T, ss store.Store) {
 	firstName := "Renamed"
 	renamed, err := ss.User().UpdateProfile(ctx, &store.UserProfileUpdate{
 		UserID: candidate.ID, Changes: model.UserProfileChanges{FirstName: &firstName}, ExpectedRevision: candidate.Revision,
-		AuditEventID: saveUserProfileAuditAttempt(t, ctx, ss, candidate.ID.String()).ID, AuditAt: model.NowUTC(),
+		AuditEventID: saveUserProfileAuditAttempt(t, ctx, ss, candidate.ID.String()).ID, AuditAt: DatabaseNow(t, ss),
 	})
 	require.NoError(t, err)
 	require.Greater(t, renamed.Revision, candidate.Revision)
@@ -117,10 +117,10 @@ func TestExamSittingStore(t *testing.T, ss store.Store) {
 	require.True(t, committed.Inserted)
 	require.NotNil(t, committed.Delivery)
 	require.Equal(t, delivery.ID, committed.Delivery.ID)
-	sending, err := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: delivery.Revision, At: model.NowUTC()})
+	sending, err := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: delivery.Revision, At: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	accepted, err := ss.Mail().CompleteDelivery(ctx, &store.MailDeliveryCompletion{DeliveryID: delivery.ID,
-		ExpectedRevision: sending.Revision, Kind: store.MailDeliveryCompletionAccepted, At: model.NowUTC()})
+		ExpectedRevision: sending.Revision, Kind: store.MailDeliveryCompletionAccepted, At: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.Equal(t, model.MailDeliveryAccepted, accepted.State)
 	mailPage, err = ss.ExamSitting().ListMailRecipients(ctx, store.ExamSittingMailRecipientPageRequest{
@@ -145,12 +145,12 @@ func TestExamSittingStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	lateMembership := &model.ClassMember{ClassID: fixture.class.ID, UserID: lateCandidate.ID,
 		AcademicPeriodID: fixture.class.AcademicPeriodID, StartsAt: fixture.period.StartsAt}
-	lateMembership.PrepareCreate(model.NewClassMemberID(), model.NowUTC())
+	lateMembership.PrepareCreate(model.NewClassMemberID(), DatabaseNow(t, ss))
 	lateAudit := saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String())
 	_, err = ss.ClassMember().Enroll(ctx, &store.ClassMemberEnrollment{Member: lateMembership,
 		Recipient:    new(*lateCandidate),
 		Notice:       classMemberPreparedMail(t, lateMembership, model.MailTemplateAcademicClassEnrolled, lateMembership.CreatedAt),
-		AuditEventID: lateAudit.ID, AuditAt: model.NowUTC()})
+		AuditEventID: lateAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	due, err := ss.ExamSitting().ListMailReconciliationDue(ctx,
 		store.ExamSittingMailReconciliationOptions{Limit: model.SittingMailExpansionPageSize})
@@ -205,17 +205,17 @@ func TestExamSittingStore(t *testing.T, ss store.Store) {
 	// A sealed revision is not transferable between exams, even when both
 	// exams belong to the same academic unit. The store returns one stable
 	// lineage conflict without disclosing the foreign snapshot.
-	foreignExam := createCatalogExam(t, ctx, ss, fixture.unitID, fixture.actor.ID, model.NowUTC(), "sitting-foreign-exam")
-	foreignPublication := examRevisionPublication(t, ctx, ss, foreignExam.Value.Exam.ID, fixture.actor.ID, fixture.unitID, 1, model.NowUTC())
+	foreignExam := createCatalogExam(t, ctx, ss, fixture.unitID, fixture.actor.ID, DatabaseNow(t, ss), "sitting-foreign-exam")
+	foreignPublication := examRevisionPublication(t, ctx, ss, foreignExam.Value.Exam.ID, fixture.actor.ID, fixture.unitID, 1, DatabaseNow(t, ss))
 	foreignRevision, err := ss.ExamRevision().Publish(ctx, foreignPublication,
 		examCommand(fixture.actor.ID, "exam.revision.publish", "sitting-foreign-revision", "sitting-foreign-revision-command"))
 	require.NoError(t, err)
 	foreignSelection, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, foreignRevision.Revision.ID,
-		fixture.class.ID, start, end, model.ExamSittingJoinWindow{}, model.NowUTC())
+		fixture.class.ID, start, end, model.ExamSittingJoinWindow{}, DatabaseNow(t, ss))
 	require.NoError(t, err)
 	foreignOpen, foreignDeadline := newExamSittingLifecycleJobs(t, foreignSelection.ID, 1, start, end)
 	_, err = ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: foreignSelection, OpenJob: foreignOpen, DeadlineJob: foreignDeadline, ActorUserID: fixture.actor.ID,
-		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC(),
+		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
 		Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)},
 		examCommand(fixture.actor.ID, "exam.sitting.schedule", "sitting-foreign-selection", "sitting-foreign-selection-command"))
 	requireConflictConstraint(t, err, "exam_sitting_revision_lineage")
@@ -227,7 +227,7 @@ func TestExamSittingStore(t *testing.T, ss store.Store) {
 	updated, err := ss.ExamSitting().UpdateSchedule(ctx, &store.ExamSittingScheduleUpdate{ExamID: fixture.examID, SittingID: sitting.ID,
 		ActorUserID: fixture.actor.ID, ExpectedRevision: 1, ExamRevisionID: fixture.revisionID, ClassID: fixture.class.ID,
 		ScheduledStartAt: newStart, ScheduledEndAt: newEnd, OpenJob: updatedOpen, DeadlineJob: updatedDeadline,
-		AuditEventID: updateAudit.ID, AuditAt: model.NowUTC(),
+		AuditEventID: updateAudit.ID, AuditAt: DatabaseNow(t, ss),
 		Mail: rescheduledMail},
 		examCommand(fixture.actor.ID, "exam.sitting.schedule.update", "sitting-update", "sitting-update-command"))
 	require.NoError(t, err)
@@ -241,7 +241,7 @@ func TestExamSittingStore(t *testing.T, ss store.Store) {
 	cancelCommand := examCommand(fixture.actor.ID, "exam.sitting.cancel", "sitting-cancel", "sitting-cancel-command")
 	canceled, err := ss.ExamSitting().Cancel(ctx, &store.ExamSittingCancellation{ExamID: fixture.examID, SittingID: sitting.ID,
 		ActorUserID: fixture.actor.ID, ExpectedRevision: 2, PrivateReason: "Room unavailable",
-		AuditEventID: cancelAudit.ID, AuditAt: model.NowUTC(),
+		AuditEventID: cancelAudit.ID, AuditAt: DatabaseNow(t, ss),
 		Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailCanceled, model.MailTemplateExamSittingCanceled)}, cancelCommand)
 	require.NoError(t, err)
 	require.True(t, canceled.Value.ConsistentAndValid(), "Cancel returned a result inconsistent with its request")
@@ -279,7 +279,7 @@ func TestExamSittingStore(t *testing.T, ss store.Store) {
 	// The committed schedule result wins before the now-canceled state and
 	// stale relationship/revision fences.
 	retry, err := ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting, OpenJob: openJob, DeadlineJob: deadlineJob, ActorUserID: fixture.actor.ID,
-		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC(), Mail: scheduleMail}, command)
+		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss), Mail: scheduleMail}, command)
 	require.NoError(t, err)
 	require.True(t, retry.Value.ConsistentAndValid(), "Schedule replay returned a result inconsistent with its request")
 	requireSittingCommandFor(t, retry, fixture.examID, sitting.ID)
@@ -289,18 +289,18 @@ func TestExamSittingStore(t *testing.T, ss store.Store) {
 
 	staleAudit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
 	_, err = ss.ExamSitting().Cancel(ctx, &store.ExamSittingCancellation{ExamID: fixture.examID, SittingID: sitting.ID, ActorUserID: fixture.actor.ID,
-		ExpectedRevision: 2, PrivateReason: "stale", AuditEventID: staleAudit.ID, AuditAt: model.NowUTC(),
+		ExpectedRevision: 2, PrivateReason: "stale", AuditEventID: staleAudit.ID, AuditAt: DatabaseNow(t, ss),
 		Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailCanceled, model.MailTemplateExamSittingCanceled)},
 		examCommand(fixture.actor.ID, "exam.sitting.cancel", "sitting-cancel-stale", "sitting-cancel-stale-command"))
 	requireConflictConstraint(t, err, "exam_sitting_revision")
 
 	// A second sitting makes list filtering and tuple pagination observable.
 	secondStart := newStart.Add(24 * time.Hour)
-	second, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID, fixture.class.ID, secondStart, secondStart.Add(time.Hour), model.ExamSittingJoinWindow{}, model.NowUTC())
+	second, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID, fixture.class.ID, secondStart, secondStart.Add(time.Hour), model.ExamSittingJoinWindow{}, DatabaseNow(t, ss))
 	require.NoError(t, err)
 	secondOpen, secondDeadline := newExamSittingLifecycleJobs(t, second.ID, 1, second.ScheduledStartAt, second.ScheduledEndAt)
 	secondResult, err := ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: second, OpenJob: secondOpen, DeadlineJob: secondDeadline, ActorUserID: fixture.actor.ID,
-		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC(),
+		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
 		Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)},
 		examCommand(fixture.actor.ID, "exam.sitting.schedule", "sitting-second", "sitting-second-command"))
 	require.NoError(t, err)
@@ -326,7 +326,7 @@ func TestExamSittingMailReconciliationAfterObsoleteSuppression(t *testing.T, ss 
 	start := fixture.period.StartsAt.Add(4 * time.Hour)
 	end := start.Add(2 * time.Hour)
 	sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID,
-		fixture.class.ID, start, end, model.ExamSittingJoinWindow{}, model.NowUTC())
+		fixture.class.ID, start, end, model.ExamSittingJoinWindow{}, DatabaseNow(t, ss))
 	require.NoError(t, err)
 	openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, start, end)
 	prepared := newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled,
@@ -334,7 +334,7 @@ func TestExamSittingMailReconciliationAfterObsoleteSuppression(t *testing.T, ss 
 	created, err := ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting,
 		OpenJob: openJob, DeadlineJob: deadlineJob, ActorUserID: fixture.actor.ID,
 		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID,
-		AuditAt:      model.NowUTC(), Mail: prepared},
+		AuditAt:      DatabaseNow(t, ss), Mail: prepared},
 		examCommand(fixture.actor.ID, "exam.sitting.schedule", "sitting-membership-reconcile", "sitting-membership-reconcile-command"))
 	require.NoError(t, err)
 
@@ -347,11 +347,11 @@ func TestExamSittingMailReconciliationAfterObsoleteSuppression(t *testing.T, ss 
 	require.NoError(t, err)
 	membership := &model.ClassMember{ClassID: fixture.class.ID, UserID: candidate.ID,
 		AcademicPeriodID: fixture.class.AcademicPeriodID, StartsAt: fixture.period.StartsAt}
-	membership.PrepareCreate(model.NewClassMemberID(), model.NowUTC())
+	membership.PrepareCreate(model.NewClassMemberID(), DatabaseNow(t, ss))
 	enrolled, err := ss.ClassMember().Enroll(ctx, &store.ClassMemberEnrollment{Member: membership,
 		Recipient:    new(*candidate),
 		Notice:       classMemberPreparedMail(t, membership, model.MailTemplateAcademicClassEnrolled, membership.CreatedAt),
-		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: model.NowUTC()})
+		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 
 	fanout, err := ss.ExamSitting().GetMailFanout(ctx, prepared.Occurrence.ID)
@@ -375,20 +375,20 @@ func TestExamSittingMailReconciliationAfterObsoleteSuppression(t *testing.T, ss 
 		ExpectedRevision: enrolled.Membership.Revision, Recipient: new(*candidate),
 		EndAt:        changeAt,
 		Notice:       classMemberPreparedMail(t, enrolled.Membership, model.MailTemplateAcademicClassEnrollmentEnded, changeAt),
-		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: model.NowUTC()})
+		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
-	suppressed, err := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: delivery.Revision, At: model.NowUTC()})
+	suppressed, err := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: delivery.Revision, At: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.Equal(t, model.MailDeliverySuppressed, suppressed.State)
 	require.Equal(t, model.MailDeliveryObsoleteCode, suppressed.PublicFailureCode)
 
 	restored := &model.ClassMember{ClassID: fixture.class.ID, UserID: candidate.ID,
 		AcademicPeriodID: fixture.class.AcademicPeriodID, StartsAt: changeAt}
-	restored.PrepareCreate(model.NewClassMemberID(), model.NowUTC())
+	restored.PrepareCreate(model.NewClassMemberID(), DatabaseNow(t, ss))
 	_, err = ss.ClassMember().Enroll(ctx, &store.ClassMemberEnrollment{Member: restored,
 		Recipient:    new(*candidate),
 		Notice:       classMemberPreparedMail(t, restored, model.MailTemplateAcademicClassEnrolled, restored.CreatedAt),
-		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: model.NowUTC()})
+		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	due, err := ss.ExamSitting().ListMailReconciliationDue(ctx,
 		store.ExamSittingMailReconciliationOptions{Limit: model.SittingMailExpansionPageSize})
@@ -429,18 +429,18 @@ func PrepareExamSittingInvitationLockOrderFixture(t *testing.T, ss store.Store) 
 		Permissions: []string{string(model.ActionInvitationCreate), string(model.ActionClassMembersManage)}})
 	require.NoError(t, err)
 	_, err = SaveRoleBinding(ctx, ss, &model.RoleBinding{UserID: fixture.actor.ID, RoleID: role.ID,
-		ScopeType: model.RoleScopeClass, ScopeID: fixture.class.ID.String(), StartsAt: model.NowUTC().Add(-time.Hour)})
+		ScopeType: model.RoleScopeClass, ScopeID: fixture.class.ID.String(), StartsAt: DatabaseNow(t, ss).Add(-time.Hour)})
 	require.NoError(t, err)
-	issue := studentClassInvitationIssueFixture(t, ss, fixture.actor, fixture.class, fixture.period, model.NowUTC())
+	issue := studentClassInvitationIssueFixture(t, ss, fixture.actor, fixture.class, fixture.period, DatabaseNow(t, ss))
 	issue.Invitation.TargetEmail = fixture.actor.Email
 	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
 	invitation := invitationIssued.Invitation
-	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, model.NowUTC())
+	acceptance := studentClassInvitationAcceptanceFixture(t, invitation, DatabaseNow(t, ss))
 
 	start := fixture.period.StartsAt.Add(20 * time.Hour)
 	sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID,
-		fixture.class.ID, start, start.Add(2*time.Hour), model.ExamSittingJoinWindow{}, model.NowUTC())
+		fixture.class.ID, start, start.Add(2*time.Hour), model.ExamSittingJoinWindow{}, DatabaseNow(t, ss))
 	require.NoError(t, err)
 	openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, sitting.ScheduledStartAt, sitting.ScheduledEndAt)
 	initialMail := newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled,
@@ -448,7 +448,7 @@ func PrepareExamSittingInvitationLockOrderFixture(t *testing.T, ss store.Store) 
 	_, err = ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting, OpenJob: openJob,
 		DeadlineJob: deadlineJob, ActorUserID: fixture.actor.ID,
 		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID,
-		AuditAt:      model.NowUTC(), Mail: initialMail},
+		AuditAt:      DatabaseNow(t, ss), Mail: initialMail},
 		examCommand(fixture.actor.ID, "exam.sitting.schedule", "sitting-invitation-lock-order", "sitting-invitation-lock-order-command"))
 	require.NoError(t, err)
 	_, err = ss.ExamSitting().CompleteMailExpansion(ctx,
@@ -463,11 +463,11 @@ func PrepareExamSittingInvitationLockOrderFixture(t *testing.T, ss store.Store) 
 	require.NoError(t, err)
 	membership := &model.ClassMember{ClassID: fixture.class.ID, UserID: late.ID,
 		AcademicPeriodID: fixture.class.AcademicPeriodID, StartsAt: fixture.period.StartsAt}
-	membership.PrepareCreate(model.NewClassMemberID(), model.NowUTC())
+	membership.PrepareCreate(model.NewClassMemberID(), DatabaseNow(t, ss))
 	_, err = ss.ClassMember().Enroll(ctx, &store.ClassMemberEnrollment{Member: membership,
 		Recipient:    new(*late),
 		Notice:       classMemberPreparedMail(t, membership, model.MailTemplateAcademicClassEnrolled, membership.CreatedAt),
-		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: model.NowUTC()})
+		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	return ExamSittingInvitationLockOrderFixture{
 		Acceptance: acceptance,
@@ -490,20 +490,20 @@ func PrepareExamSittingDisabledEligibilityRaceFixture(t *testing.T, ss store.Sto
 	require.NoError(t, err)
 	membership := &model.ClassMember{ClassID: fixture.class.ID, UserID: candidate.ID,
 		AcademicPeriodID: fixture.class.AcademicPeriodID, StartsAt: fixture.period.StartsAt}
-	membership.PrepareCreate(model.NewClassMemberID(), model.NowUTC())
+	membership.PrepareCreate(model.NewClassMemberID(), DatabaseNow(t, ss))
 	_, err = ss.ClassMember().Enroll(ctx, &store.ClassMemberEnrollment{Member: membership,
 		Recipient:    new(*candidate),
 		Notice:       classMemberPreparedMail(t, membership, model.MailTemplateAcademicClassEnrolled, membership.CreatedAt),
-		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: model.NowUTC()})
+		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	start := fixture.period.StartsAt.Add(18 * time.Hour)
 	sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID,
-		fixture.class.ID, start, start.Add(2*time.Hour), model.ExamSittingJoinWindow{}, model.NowUTC())
+		fixture.class.ID, start, start.Add(2*time.Hour), model.ExamSittingJoinWindow{}, DatabaseNow(t, ss))
 	require.NoError(t, err)
 	openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, sitting.ScheduledStartAt, sitting.ScheduledEndAt)
 	mail := newDisabledExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled,
 		model.MailTemplateExamSittingScheduled)
-	verificationAt := model.NowUTC()
+	verificationAt := DatabaseNow(t, ss)
 	occurrence, delivery, job := userTokenMailFixture(t, candidate.ID, model.NewMailOccurrenceID(),
 		model.MailOccurrenceSecurityNotice, model.MailTemplateIdentityEmailVerifiedByAdmin, model.JobTypeMailDeliver,
 		verificationAt, verificationAt.Add(24*time.Hour))
@@ -512,7 +512,7 @@ func PrepareExamSittingDisabledEligibilityRaceFixture(t *testing.T, ss store.Sto
 		Schedule: &store.ExamSittingSchedule{Sitting: sitting, OpenJob: openJob, DeadlineJob: deadlineJob,
 			ActorUserID:  fixture.actor.ID,
 			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID,
-			AuditAt:      model.NowUTC(), Mail: mail},
+			AuditAt:      DatabaseNow(t, ss), Mail: mail},
 		Command: examCommand(fixture.actor.ID, "exam.sitting.schedule", key, key+"-command"),
 		Verification: &store.PrivilegedEmailVerification{UserID: candidate.ID, ExpectedRevision: candidate.Revision,
 			Occurrence: occurrence, Delivery: delivery, Job: job,
@@ -538,11 +538,11 @@ func TestExamSittingDisabledMailReconciliationConverges(t *testing.T, ss store.S
 	require.NoError(t, err)
 	membership := &model.ClassMember{ClassID: fixture.class.ID, UserID: candidate.ID,
 		AcademicPeriodID: fixture.class.AcademicPeriodID, StartsAt: fixture.period.StartsAt}
-	membership.PrepareCreate(model.NewClassMemberID(), model.NowUTC())
+	membership.PrepareCreate(model.NewClassMemberID(), DatabaseNow(t, ss))
 	_, err = ss.ClassMember().Enroll(ctx, &store.ClassMemberEnrollment{Member: membership,
 		Recipient:    new(*candidate),
 		Notice:       classMemberPreparedMail(t, membership, model.MailTemplateAcademicClassEnrolled, membership.CreatedAt),
-		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: model.NowUTC()})
+		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	prepareCandidate := func(emailVerified bool) (*model.User, *model.ClassMember) {
 		input := newUser()
@@ -554,17 +554,17 @@ func TestExamSittingDisabledMailReconciliationConverges(t *testing.T, ss store.S
 		require.NoError(t, createErr)
 		member := &model.ClassMember{ClassID: fixture.class.ID, UserID: user.ID,
 			AcademicPeriodID: fixture.class.AcademicPeriodID, StartsAt: fixture.period.StartsAt}
-		member.PrepareCreate(model.NewClassMemberID(), model.NowUTC())
+		member.PrepareCreate(model.NewClassMemberID(), DatabaseNow(t, ss))
 		enrolled, createErr := ss.ClassMember().Enroll(ctx, &store.ClassMemberEnrollment{Member: member,
 			Recipient:    new(*user),
 			Notice:       classMemberPreparedMail(t, member, model.MailTemplateAcademicClassEnrolled, member.CreatedAt),
-			AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: model.NowUTC()})
+			AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: DatabaseNow(t, ss)})
 		require.NoError(t, createErr)
 		return user, enrolled.Membership
 	}
 	unverifiedCandidate, _ := prepareCandidate(false)
 	disabledCandidate, _ := prepareCandidate(true)
-	disableAt := model.NowUTC().Add(1 * time.Millisecond)
+	disableAt := DatabaseNow(t, ss).Add(1 * time.Millisecond)
 	disabledResult, err := ss.User().SetDisabled(ctx, userDisabledStateChangeWithNotice(t, &store.UserDisabledStateChange{
 		ID: disabledCandidate.ID, ExpectedRevision: disabledCandidate.Revision, Disabled: true,
 		ChangedAt: disableAt, RevocationReason: model.SessionRevocationAccountDisabled, AuditEventID: saveUserProfileAuditAttempt(t, ctx, ss, disabledCandidate.ID.String()).ID, AuditAt: disableAt,
@@ -573,7 +573,7 @@ func TestExamSittingDisabledMailReconciliationConverges(t *testing.T, ss store.S
 
 	start := fixture.period.StartsAt.Add(5 * time.Hour)
 	sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID,
-		fixture.class.ID, start, start.Add(2*time.Hour), model.ExamSittingJoinWindow{}, model.NowUTC())
+		fixture.class.ID, start, start.Add(2*time.Hour), model.ExamSittingJoinWindow{}, DatabaseNow(t, ss))
 	require.NoError(t, err)
 	openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, sitting.ScheduledStartAt, sitting.ScheduledEndAt)
 	disabledMail := newDisabledExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled,
@@ -581,7 +581,7 @@ func TestExamSittingDisabledMailReconciliationConverges(t *testing.T, ss store.S
 	created, err := ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting,
 		OpenJob: openJob, DeadlineJob: deadlineJob, ActorUserID: fixture.actor.ID,
 		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID,
-		AuditAt:      model.NowUTC(), Mail: disabledMail},
+		AuditAt:      DatabaseNow(t, ss), Mail: disabledMail},
 		examCommand(fixture.actor.ID, "exam.sitting.schedule", "sitting-disabled-mail", "sitting-disabled-mail-command"))
 	require.NoError(t, err)
 	terminal, err := ss.ExamSitting().GetMailFanout(ctx, disabledMail.Occurrence.ID)
@@ -629,7 +629,7 @@ func TestExamSittingDisabledMailReconciliationConverges(t *testing.T, ss store.S
 	// verification or account-enable transition after the disabled watermark is
 	// a new audience fact at the same sitting revision, while the unchanged
 	// candidate covered by the watermark remains converged.
-	verificationAt := model.NowUTC()
+	verificationAt := DatabaseNow(t, ss)
 	verificationOccurrence, verificationDelivery, verificationJob := userTokenMailFixture(t, unverifiedCandidate.ID,
 		model.NewMailOccurrenceID(), model.MailOccurrenceSecurityNotice, model.MailTemplateIdentityEmailVerifiedByAdmin,
 		model.JobTypeMailDeliver, verificationAt, verificationAt.Add(24*time.Hour))
@@ -689,10 +689,10 @@ func TestExamSittingDisabledMailReconciliationConverges(t *testing.T, ss store.S
 			OccurrenceID: eligibilityFanout.Occurrence.ID, SittingRevision: eligibilityFanout.SittingRevision,
 			Recipient: recipient.User, Delivery: delivery, DeliveryJob: job})
 		require.NoError(t, err)
-		sending, startErr := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: delivery.Revision, At: model.NowUTC()})
+		sending, startErr := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: delivery.Revision, At: DatabaseNow(t, ss)})
 		require.NoError(t, startErr)
 		_, err = ss.Mail().CompleteDelivery(ctx, &store.MailDeliveryCompletion{DeliveryID: delivery.ID,
-			ExpectedRevision: sending.Revision, Kind: store.MailDeliveryCompletionAccepted, At: model.NowUTC()})
+			ExpectedRevision: sending.Revision, Kind: store.MailDeliveryCompletionAccepted, At: DatabaseNow(t, ss)})
 		require.NoError(t, err)
 	}
 	_, err = ss.ExamSitting().CompleteMailExpansion(ctx,
@@ -734,11 +734,11 @@ func TestExamSittingDisabledMailReconciliationConverges(t *testing.T, ss store.S
 	require.NoError(t, err)
 	newMembership := &model.ClassMember{ClassID: fixture.class.ID, UserID: newCandidate.ID,
 		AcademicPeriodID: fixture.class.AcademicPeriodID, StartsAt: fixture.period.StartsAt}
-	newMembership.PrepareCreate(model.NewClassMemberID(), model.NowUTC())
+	newMembership.PrepareCreate(model.NewClassMemberID(), DatabaseNow(t, ss))
 	enrolled, err := ss.ClassMember().Enroll(ctx, &store.ClassMemberEnrollment{Member: newMembership,
 		Recipient:    new(*newCandidate),
 		Notice:       classMemberPreparedMail(t, newMembership, model.MailTemplateAcademicClassEnrolled, newMembership.CreatedAt),
-		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: model.NowUTC()})
+		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	due, err = ss.ExamSitting().ListMailReconciliationDue(ctx,
 		store.ExamSittingMailReconciliationOptions{Limit: model.SittingMailExpansionPageSize})
@@ -771,10 +771,10 @@ func TestExamSittingDisabledMailReconciliationConverges(t *testing.T, ss store.S
 		OccurrenceID: enrollmentFanout.Occurrence.ID, SittingRevision: enrollmentFanout.SittingRevision,
 		Recipient: newRecipient.User, Delivery: delivery, DeliveryJob: deliveryJob})
 	require.NoError(t, err)
-	sending, err := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: delivery.Revision, At: model.NowUTC()})
+	sending, err := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: delivery.Revision, At: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	_, err = ss.Mail().CompleteDelivery(ctx, &store.MailDeliveryCompletion{DeliveryID: sending.ID,
-		ExpectedRevision: sending.Revision, Kind: store.MailDeliveryCompletionAccepted, At: model.NowUTC()})
+		ExpectedRevision: sending.Revision, Kind: store.MailDeliveryCompletionAccepted, At: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	_, err = ss.ExamSitting().CompleteMailExpansion(ctx,
 		&store.ExamSittingMailExpansionCompletion{OccurrenceID: enrollmentFanout.Occurrence.ID})
@@ -786,7 +786,7 @@ func TestExamSittingDisabledMailReconciliationConverges(t *testing.T, ss store.S
 		ExpectedRevision: enrolled.Membership.Revision, Recipient: new(*newCandidate),
 		EndAt:        start.Add(-time.Hour),
 		Notice:       classMemberPreparedMail(t, enrolled.Membership, model.MailTemplateAcademicClassEnrollmentEnded, start.Add(-time.Hour)),
-		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: model.NowUTC()})
+		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	due, err = ss.ExamSitting().ListMailReconciliationDue(ctx,
 		store.ExamSittingMailReconciliationOptions{Limit: model.SittingMailExpansionPageSize})
@@ -820,7 +820,7 @@ func TestExamSittingDisabledMailReconciliationConverges(t *testing.T, ss store.S
 		OccurrenceID: removalFanout.Occurrence.ID, SittingRevision: removalFanout.SittingRevision,
 		Recipient: removedRecipient.User, Delivery: removedDelivery, DeliveryJob: removedJob})
 	require.NoError(t, err)
-	startedRemoval, err := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: removedDelivery.ID, ExpectedRevision: removedDelivery.Revision, At: model.NowUTC()})
+	startedRemoval, err := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: removedDelivery.ID, ExpectedRevision: removedDelivery.Revision, At: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.Equal(t, model.MailDeliverySending, startedRemoval.State)
 }
@@ -845,25 +845,25 @@ func TestExamSittingClassTransferMailReconciliation(t *testing.T, ss store.Store
 	require.NoError(t, err)
 	sourceMember := &model.ClassMember{ClassID: fixture.class.ID, UserID: candidate.ID,
 		AcademicPeriodID: fixture.period.ID, StartsAt: fixture.period.StartsAt}
-	sourceMember.PrepareCreate(model.NewClassMemberID(), model.NowUTC())
+	sourceMember.PrepareCreate(model.NewClassMemberID(), DatabaseNow(t, ss))
 	sourceEnrollment, err := ss.ClassMember().Enroll(ctx, &store.ClassMemberEnrollment{
 		Member: sourceMember, Recipient: new(*candidate),
 		Notice:       classMemberPreparedMail(t, sourceMember, model.MailTemplateAcademicClassEnrolled, sourceMember.CreatedAt),
-		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: model.NowUTC(),
+		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: DatabaseNow(t, ss),
 	})
 	require.NoError(t, err)
 
 	schedule := func(class *model.Class, suffix string) (*model.ExamSitting, *store.ExamSittingMailFanoutSnapshot) {
 		t.Helper()
 		sitting, sittingErr := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID, class.ID,
-			start, end, model.ExamSittingJoinWindow{}, model.NowUTC())
+			start, end, model.ExamSittingJoinWindow{}, DatabaseNow(t, ss))
 		require.NoError(t, sittingErr)
 		openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, start, end)
 		fanout := newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)
 		created, scheduleErr := ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting,
 			OpenJob: openJob, DeadlineJob: deadlineJob, ActorUserID: fixture.actor.ID,
 			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID,
-			AuditAt:      model.NowUTC(), Mail: fanout},
+			AuditAt:      DatabaseNow(t, ss), Mail: fanout},
 			examCommand(fixture.actor.ID, "exam.sitting.schedule", "sitting-transfer-"+suffix, "sitting-transfer-command-"+suffix))
 		require.NoError(t, scheduleErr)
 		snapshot, getErr := ss.ExamSitting().GetMailFanout(ctx, fanout.Occurrence.ID)
@@ -884,10 +884,10 @@ func TestExamSittingClassTransferMailReconciliation(t *testing.T, ss store.Store
 		OccurrenceID: sourceFanout.Occurrence.ID, SittingRevision: 1, Recipient: candidate,
 		Delivery: delivery, DeliveryJob: deliveryJob})
 	require.NoError(t, err)
-	sending, err := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: delivery.Revision, At: model.NowUTC()})
+	sending, err := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: delivery.Revision, At: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	_, err = ss.Mail().CompleteDelivery(ctx, &store.MailDeliveryCompletion{DeliveryID: delivery.ID,
-		ExpectedRevision: sending.Revision, Kind: store.MailDeliveryCompletionAccepted, At: model.NowUTC()})
+		ExpectedRevision: sending.Revision, Kind: store.MailDeliveryCompletionAccepted, At: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	for _, occurrenceID := range []model.MailOccurrenceID{sourceFanout.Occurrence.ID, destinationFanout.Occurrence.ID} {
 		_, err = ss.ExamSitting().CompleteMailExpansion(ctx, &store.ExamSittingMailExpansionCompletion{OccurrenceID: occurrenceID})
@@ -897,14 +897,14 @@ func TestExamSittingClassTransferMailReconciliation(t *testing.T, ss store.Store
 	transferAt := start.Add(-time.Hour)
 	destinationMember := &model.ClassMember{ClassID: destinationClass.ID, UserID: candidate.ID,
 		AcademicPeriodID: fixture.period.ID, StartsAt: transferAt}
-	destinationMember.PrepareCreate(model.NewClassMemberID(), model.NowUTC())
+	destinationMember.PrepareCreate(model.NewClassMemberID(), DatabaseNow(t, ss))
 	destinationAudit := saveClassMemberAuditAttempt(t, ctx, ss, destinationClass.ID.String())
 	sourceAudit := saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String())
 	transferNotice := classMemberPreparedMail(t, destinationMember, model.MailTemplateAcademicClassTransferred, destinationMember.CreatedAt)
 	transferred, err := ss.ClassMember().Enroll(ctx, &store.ClassMemberEnrollment{
 		Member: destinationMember, ExpectedPreviousID: sourceEnrollment.Membership.ID,
 		Recipient: new(*candidate), Notice: transferNotice,
-		AuditEventID: destinationAudit.ID, PreviousAuditEventID: sourceAudit.ID, AuditAt: model.NowUTC(),
+		AuditEventID: destinationAudit.ID, PreviousAuditEventID: sourceAudit.ID, AuditAt: DatabaseNow(t, ss),
 	})
 	require.NoError(t, err)
 	require.NotNil(t, transferred.Previous)
@@ -935,10 +935,10 @@ func TestExamSittingClassTransferMailReconciliation(t *testing.T, ss store.Store
 			OccurrenceID: fanout.Occurrence.ID, SittingRevision: fanout.SittingRevision,
 			Recipient: page.Recipients[0].User, Delivery: delivery, DeliveryJob: deliveryJob})
 		require.NoError(t, commitErr)
-		sending, startErr := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: delivery.Revision, At: model.NowUTC()})
+		sending, startErr := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: delivery.Revision, At: DatabaseNow(t, ss)})
 		require.NoError(t, startErr)
 		_, acceptErr := ss.Mail().CompleteDelivery(ctx, &store.MailDeliveryCompletion{DeliveryID: delivery.ID,
-			ExpectedRevision: sending.Revision, Kind: store.MailDeliveryCompletionAccepted, At: model.NowUTC()})
+			ExpectedRevision: sending.Revision, Kind: store.MailDeliveryCompletionAccepted, At: DatabaseNow(t, ss)})
 		require.NoError(t, acceptErr)
 		_, completeErr := ss.ExamSitting().CompleteMailExpansion(ctx,
 			&store.ExamSittingMailExpansionCompletion{OccurrenceID: fanout.Occurrence.ID})
@@ -977,7 +977,7 @@ func TestExamSittingMailExpansionMaintenance(t *testing.T, ss store.Store) {
 	start := fixture.period.StartsAt.Add(6 * time.Hour)
 	end := start.Add(2 * time.Hour)
 	sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID,
-		fixture.class.ID, start, end, model.ExamSittingJoinWindow{}, model.NowUTC())
+		fixture.class.ID, start, end, model.ExamSittingJoinWindow{}, DatabaseNow(t, ss))
 	require.NoError(t, err)
 	openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, start, end)
 	prepared := newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled,
@@ -985,7 +985,7 @@ func TestExamSittingMailExpansionMaintenance(t *testing.T, ss store.Store) {
 	created, err := ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting,
 		OpenJob: openJob, DeadlineJob: deadlineJob, ActorUserID: fixture.actor.ID,
 		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID,
-		AuditAt:      model.NowUTC(), Mail: prepared},
+		AuditAt:      DatabaseNow(t, ss), Mail: prepared},
 		examCommand(fixture.actor.ID, "exam.sitting.schedule", "sitting-mail-maintenance", "sitting-mail-maintenance-command"))
 	require.NoError(t, err)
 
@@ -998,11 +998,11 @@ func TestExamSittingMailExpansionMaintenance(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	membership := &model.ClassMember{ClassID: fixture.class.ID, UserID: candidate.ID,
 		AcademicPeriodID: fixture.class.AcademicPeriodID, StartsAt: fixture.period.StartsAt}
-	membership.PrepareCreate(model.NewClassMemberID(), model.NowUTC())
+	membership.PrepareCreate(model.NewClassMemberID(), DatabaseNow(t, ss))
 	_, err = ss.ClassMember().Enroll(ctx, &store.ClassMemberEnrollment{Member: membership,
 		Recipient:    new(*candidate),
 		Notice:       classMemberPreparedMail(t, membership, model.MailTemplateAcademicClassEnrolled, membership.CreatedAt),
-		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: model.NowUTC()})
+		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 
 	fanout, err := ss.ExamSitting().GetMailFanout(ctx, prepared.Occurrence.ID)
@@ -1082,7 +1082,7 @@ func PrepareExamSittingMailRecoveryFixture(t *testing.T, ss store.Store) ExamSit
 	create := func(key string, offset time.Duration) (*store.ExamSittingMailFanout, *store.ExamSittingCommandResult) {
 		start := fixture.period.StartsAt.Add(offset)
 		sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID,
-			fixture.class.ID, start, start.Add(time.Hour), model.ExamSittingJoinWindow{}, model.NowUTC())
+			fixture.class.ID, start, start.Add(time.Hour), model.ExamSittingJoinWindow{}, DatabaseNow(t, ss))
 		require.NoError(t, err)
 		openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, sitting.ScheduledStartAt, sitting.ScheduledEndAt)
 		mail := newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled,
@@ -1090,7 +1090,7 @@ func PrepareExamSittingMailRecoveryFixture(t *testing.T, ss store.Store) ExamSit
 		result, err := ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting,
 			OpenJob: openJob, DeadlineJob: deadlineJob, ActorUserID: fixture.actor.ID,
 			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID,
-			AuditAt:      model.NowUTC(), Mail: mail},
+			AuditAt:      DatabaseNow(t, ss), Mail: mail},
 			examCommand(fixture.actor.ID, "exam.sitting.schedule", key, key+"-command"))
 		require.NoError(t, err)
 		return mail, result
@@ -1112,7 +1112,7 @@ func TestExamSittingMailRetentionCleanup(t *testing.T, ss store.Store, probe Exa
 	start := fixture.period.StartsAt.Add(8 * time.Hour)
 	end := start.Add(2 * time.Hour)
 	sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID,
-		fixture.class.ID, start, end, model.ExamSittingJoinWindow{}, model.NowUTC())
+		fixture.class.ID, start, end, model.ExamSittingJoinWindow{}, DatabaseNow(t, ss))
 	require.NoError(t, err)
 	openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, start, end)
 	prepared := newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled,
@@ -1120,7 +1120,7 @@ func TestExamSittingMailRetentionCleanup(t *testing.T, ss store.Store, probe Exa
 	_, err = ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting,
 		OpenJob: openJob, DeadlineJob: deadlineJob, ActorUserID: fixture.actor.ID,
 		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID,
-		AuditAt:      model.NowUTC(), Mail: prepared},
+		AuditAt:      DatabaseNow(t, ss), Mail: prepared},
 		examCommand(fixture.actor.ID, "exam.sitting.schedule", "sitting-mail-retention", "sitting-mail-retention-command"))
 	require.NoError(t, err)
 
@@ -1135,11 +1135,11 @@ func TestExamSittingMailRetentionCleanup(t *testing.T, ss store.Store, probe Exa
 		require.NoError(t, err)
 		membership := &model.ClassMember{ClassID: fixture.class.ID, UserID: users[index].ID,
 			AcademicPeriodID: fixture.class.AcademicPeriodID, StartsAt: fixture.period.StartsAt}
-		membership.PrepareCreate(model.NewClassMemberID(), model.NowUTC())
+		membership.PrepareCreate(model.NewClassMemberID(), DatabaseNow(t, ss))
 		_, err = ss.ClassMember().Enroll(ctx, &store.ClassMemberEnrollment{Member: membership,
 			Recipient:    new(*users[index]),
 			Notice:       classMemberPreparedMail(t, membership, model.MailTemplateAcademicClassEnrolled, membership.CreatedAt),
-			AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: model.NowUTC()})
+			AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: DatabaseNow(t, ss)})
 		require.NoError(t, err)
 	}
 	fanout, err := ss.ExamSitting().GetMailFanout(ctx, prepared.Occurrence.ID)
@@ -1155,20 +1155,20 @@ func TestExamSittingMailRetentionCleanup(t *testing.T, ss store.Store, probe Exa
 			OccurrenceID: fanout.Occurrence.ID, SittingRevision: fanout.SittingRevision, Recipient: recipient.User,
 			Delivery: delivery, DeliveryJob: job})
 		require.NoError(t, err)
-		sending, startErr := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: delivery.Revision, At: model.NowUTC()})
+		sending, startErr := ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: delivery.Revision, At: DatabaseNow(t, ss)})
 		require.NoError(t, startErr)
 		deliveries[recipient.User.ID] = sending
 	}
 	accepted, err := ss.Mail().CompleteDelivery(ctx, &store.MailDeliveryCompletion{DeliveryID: deliveries[users[0].ID].ID,
-		ExpectedRevision: deliveries[users[0].ID].Revision, Kind: store.MailDeliveryCompletionAccepted, At: model.NowUTC()})
+		ExpectedRevision: deliveries[users[0].ID].Revision, Kind: store.MailDeliveryCompletionAccepted, At: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	suppressed, err := ss.Mail().CompleteDelivery(ctx, &store.MailDeliveryCompletion{DeliveryID: deliveries[users[1].ID].ID,
 		ExpectedRevision: deliveries[users[1].ID].Revision, Kind: store.MailDeliveryCompletionSuppress,
-		PublicFailureCode: model.MailDeliveryObsoleteCode, At: model.NowUTC()})
+		PublicFailureCode: model.MailDeliveryObsoleteCode, At: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	failed, err := ss.Mail().CompleteDelivery(ctx, &store.MailDeliveryCompletion{DeliveryID: deliveries[users[2].ID].ID,
 		ExpectedRevision: deliveries[users[2].ID].Revision, Kind: store.MailDeliveryCompletionFailed,
-		PublicFailureCode: "mail.transport.permanent", At: model.NowUTC()})
+		PublicFailureCode: "mail.transport.permanent", At: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	_, err = ss.ExamSitting().CompleteMailExpansion(ctx,
 		&store.ExamSittingMailExpansionCompletion{OccurrenceID: fanout.Occurrence.ID})
@@ -1215,12 +1215,12 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 
 	schedule := func(key string, classID model.ClassID, startAt, endAt time.Time) *store.ExamSittingCommandResult {
 		t.Helper()
-		sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID, classID, startAt, endAt, model.ExamSittingJoinWindow{}, model.NowUTC())
+		sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID, classID, startAt, endAt, model.ExamSittingJoinWindow{}, DatabaseNow(t, ss))
 		require.NoError(t, err)
 		openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, startAt, endAt)
 		result, err := ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting, OpenJob: openJob, DeadlineJob: deadlineJob,
 			ActorUserID: fixture.actor.ID, AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID,
-			AuditAt: model.NowUTC(), Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled,
+			AuditAt: DatabaseNow(t, ss), Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled,
 				model.MailTemplateExamSittingScheduled)}, examCommand(fixture.actor.ID, "exam.sitting.schedule", key, key+"-command"))
 		require.NoError(t, err)
 		return result
@@ -1230,7 +1230,7 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 	rollbackStart := fixture.period.StartsAt.Add(time.Hour)
 	rollbackEnd := rollbackStart.Add(time.Hour)
 	rollbackSitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID, fixture.class.ID,
-		rollbackStart, rollbackEnd, model.ExamSittingJoinWindow{}, model.NowUTC())
+		rollbackStart, rollbackEnd, model.ExamSittingJoinWindow{}, DatabaseNow(t, ss))
 	require.NoError(t, err)
 	reservedOpen, _ := newExamSittingLifecycleJobs(t, rollbackSitting.ID, 1, rollbackStart, rollbackEnd)
 	_, inserted, err := ss.Job().Enqueue(ctx, &store.JobEnqueue{Job: reservedOpen})
@@ -1239,7 +1239,7 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 	conflictOpen, conflictDeadline := newExamSittingLifecycleJobs(t, rollbackSitting.ID, 1, rollbackStart, rollbackEnd)
 	_, err = ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: rollbackSitting, OpenJob: conflictOpen, DeadlineJob: conflictDeadline,
 		ActorUserID: fixture.actor.ID, AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID,
-		AuditAt: model.NowUTC(), Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled,
+		AuditAt: DatabaseNow(t, ss), Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled,
 			model.MailTemplateExamSittingScheduled)}, examCommand(fixture.actor.ID, "exam.sitting.schedule", "sitting-job-rollback", "sitting-job-rollback-command"))
 	requireConflictConstraint(t, err, "exam_sitting_job_mismatch")
 	_, err = ss.ExamSitting().Get(ctx, fixture.examID, rollbackSitting.ID)
@@ -1250,14 +1250,14 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 	active := schedule("sitting-lifecycle", fixture.class.ID, startAt, endAt)
 	beforeAudit := saveExamSittingSystemAudit(t, ctx, ss, active.Value.Sitting.ID, fixture.unitID)
 	before, err := ss.ExamSitting().AdvanceDue(ctx, &store.ExamSittingDueAdvance{SittingID: active.Value.Sitting.ID,
-		AuditEventID: beforeAudit.ID, AuditAt: model.NowUTC()})
+		AuditEventID: beforeAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.True(t, before.Value.ConsistentAndValid(), "AdvanceDue returned a result inconsistent with its request")
 	requireSittingLifecycleFor(t, before, fixture.examID, active.Value.Sitting.ID)
 	require.False(t, before.Changed)
 	require.Equal(t, model.ExamSittingScheduled, before.Value.Sitting.State)
 
-	dueStart, dueEnd := model.NowUTC().Add(-time.Minute), model.NowUTC().Add(time.Hour)
+	dueStart, dueEnd := DatabaseNow(t, ss).Add(-time.Minute), DatabaseNow(t, ss).Add(time.Hour)
 	probe.SetSchedule(t, ctx, active.Value.Sitting.ID, dueStart, dueEnd)
 	due, err := ss.ExamSitting().ListLifecycleDue(ctx, store.ExamSittingLifecycleDueOptions{Limit: 201})
 	require.NoError(t, err)
@@ -1270,7 +1270,7 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 	require.True(t, found, "ListLifecycleDue()=%#v", due)
 	openAudit := saveExamSittingSystemAudit(t, ctx, ss, active.Value.Sitting.ID, fixture.unitID)
 	opened, err := ss.ExamSitting().AdvanceDue(ctx, &store.ExamSittingDueAdvance{SittingID: active.Value.Sitting.ID,
-		AuditEventID: openAudit.ID, AuditAt: model.NowUTC()})
+		AuditEventID: openAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.True(t, opened.Value.ConsistentAndValid(), "AdvanceDue returned a result inconsistent with its request")
 	requireSittingLifecycleFor(t, opened, fixture.examID, active.Value.Sitting.ID)
@@ -1285,7 +1285,7 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 		replayScheduled.ScheduledStartAt, replayScheduled.ScheduledEndAt)
 	scheduleReplay, err := ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: &replayScheduled,
 		OpenJob: replayOpenJob, DeadlineJob: replayDeadlineJob, ActorUserID: fixture.actor.ID,
-		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC(),
+		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
 		Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)},
 		examCommand(fixture.actor.ID, "exam.sitting.schedule", "sitting-lifecycle", "sitting-lifecycle-command"))
 	require.NoError(t, err)
@@ -1295,11 +1295,11 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 	require.Equal(t, model.ExamSittingScheduled, scheduleReplay.Value.Sitting.State)
 	require.Equal(t, int64(1), scheduleReplay.Value.Sitting.Revision)
 
-	pauseAt := model.NowUTC()
+	pauseAt := DatabaseNow(t, ss)
 	pauseAudit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
 	pauseInput := &store.ExamSittingManagerTransition{ExamID: fixture.examID, SittingID: active.Value.Sitting.ID,
 		ActorUserID: fixture.actor.ID, ExpectedRevision: 2, PrivateReason: "investigate candidate report", ChangedAt: pauseAt,
-		AuditEventID: pauseAudit.ID, AuditAt: model.NowUTC()}
+		AuditEventID: pauseAudit.ID, AuditAt: DatabaseNow(t, ss)}
 	pauseCommand := examCommand(fixture.actor.ID, "exam.sitting.pause", "sitting-pause", "sitting-pause-command")
 	paused, err := ss.ExamSitting().Pause(ctx, pauseInput, pauseCommand)
 	require.NoError(t, err)
@@ -1319,8 +1319,8 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 
 	resumeAudit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
 	resumed, err := ss.ExamSitting().Resume(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID, SittingID: active.Value.Sitting.ID,
-		ActorUserID: fixture.actor.ID, ExpectedRevision: 3, PrivateReason: "candidate may continue", ChangedAt: model.NowUTC(),
-		AuditEventID: resumeAudit.ID, AuditAt: model.NowUTC()},
+		ActorUserID: fixture.actor.ID, ExpectedRevision: 3, PrivateReason: "candidate may continue", ChangedAt: DatabaseNow(t, ss),
+		AuditEventID: resumeAudit.ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(fixture.actor.ID, "exam.sitting.resume", "sitting-resume", "sitting-resume-command"))
 	require.NoError(t, err)
 	require.True(t, resumed.Value.ConsistentAndValid(), "Resume returned a result inconsistent with its request")
@@ -1333,7 +1333,7 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 	extendAudit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
 	extended, err := ss.ExamSitting().Extend(ctx, &store.ExamSittingExtension{ExamID: fixture.examID, SittingID: active.Value.Sitting.ID,
 		ActorUserID: fixture.actor.ID, ExpectedRevision: 4, ScheduledEndAt: extendedEnd, DeadlineJob: extendedDeadline,
-		PrivateReason: "grant additional coding time", ChangedAt: model.NowUTC(), AuditEventID: extendAudit.ID, AuditAt: model.NowUTC()},
+		PrivateReason: "grant additional coding time", ChangedAt: DatabaseNow(t, ss), AuditEventID: extendAudit.ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(fixture.actor.ID, "exam.sitting.extend", "sitting-extend", "sitting-extend-command"))
 	require.NoError(t, err)
 	require.True(t, extended.Value.ConsistentAndValid(), "Extend returned a result inconsistent with its request")
@@ -1343,16 +1343,16 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 	_, equalDeadline := newExamSittingLifecycleJobs(t, active.Value.Sitting.ID, 6, dueStart, extendedEnd)
 	_, err = ss.ExamSitting().Extend(ctx, &store.ExamSittingExtension{ExamID: fixture.examID, SittingID: active.Value.Sitting.ID,
 		ActorUserID: fixture.actor.ID, ExpectedRevision: 5, ScheduledEndAt: extendedEnd, DeadlineJob: equalDeadline,
-		PrivateReason: "no actual extension", ChangedAt: model.NowUTC(),
-		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC()},
+		PrivateReason: "no actual extension", ChangedAt: DatabaseNow(t, ss),
+		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(fixture.actor.ID, "exam.sitting.extend", "sitting-extend-equal", "sitting-extend-equal-command"))
 	requireConflictConstraint(t, err, "exam_sitting_extension_not_later")
 	beyondPeriod := fixture.period.EndsAt.Add(time.Second)
 	_, beyondDeadline := newExamSittingLifecycleJobs(t, active.Value.Sitting.ID, 6, dueStart, beyondPeriod)
 	_, err = ss.ExamSitting().Extend(ctx, &store.ExamSittingExtension{ExamID: fixture.examID, SittingID: active.Value.Sitting.ID,
 		ActorUserID: fixture.actor.ID, ExpectedRevision: 5, ScheduledEndAt: beyondPeriod, DeadlineJob: beyondDeadline,
-		PrivateReason: "invalid extension", ChangedAt: model.NowUTC(),
-		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC()},
+		PrivateReason: "invalid extension", ChangedAt: DatabaseNow(t, ss),
+		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(fixture.actor.ID, "exam.sitting.extend", "sitting-extend-period", "sitting-extend-period-command"))
 	requireConflictConstraint(t, err, "exam_sitting_schedule_outside_period")
 	laterReplayInput := *pauseInput
@@ -1370,12 +1370,12 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 	require.Equal(t, model.ExamSittingOpen, currentAfterReplay.Sitting.State)
 	require.Equal(t, int64(5), currentAfterReplay.Sitting.Revision)
 
-	closeAt := model.NowUTC()
+	closeAt := DatabaseNow(t, ss)
 	closeAudit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
 	closing, err := ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
 		SittingID: active.Value.Sitting.ID, ActorUserID: fixture.actor.ID, ExpectedRevision: 5,
 		FinalizeJob: newExamSittingFinalizeJob(t, active.Value.Sitting.ID, 6, closeAt), PrivateReason: "end session early",
-		ChangedAt: closeAt, AuditEventID: closeAudit.ID, AuditAt: model.NowUTC()},
+		ChangedAt: closeAt, AuditEventID: closeAudit.ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(fixture.actor.ID, "exam.sitting.close", "sitting-early-close", "sitting-early-close-command"))
 	require.NoError(t, err)
 	require.True(t, closing.Value.ConsistentAndValid(), "EarlyClose returned a result inconsistent with its request")
@@ -1394,7 +1394,7 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 	require.True(t, foundClosing, "ListLifecycleDue() omitted Closing recovery row: %#v", closingDue)
 	closedAudit := saveExamSittingSystemAudit(t, ctx, ss, active.Value.Sitting.ID, fixture.unitID)
 	closed, err := ss.ExamSitting().FinishSealing(ctx, &store.ExamSittingFinishSealing{SittingID: active.Value.Sitting.ID,
-		AuditEventID: closedAudit.ID, AuditAt: model.NowUTC()})
+		AuditEventID: closedAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.True(t, closed.Value.ConsistentAndValid(), "FinishSealing returned a result inconsistent with its request")
 	requireSittingLifecycleFor(t, closed, fixture.examID, active.Value.Sitting.ID)
@@ -1417,10 +1417,10 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 
 	// Entirely elapsed schedules cancel without opening.
 	elapsed := schedule("sitting-elapsed", fixture.class.ID, fixture.period.StartsAt.Add(8*time.Hour), fixture.period.StartsAt.Add(9*time.Hour))
-	probe.SetSchedule(t, ctx, elapsed.Value.Sitting.ID, model.NowUTC().Add(-2*time.Hour), model.NowUTC().Add(-time.Hour))
+	probe.SetSchedule(t, ctx, elapsed.Value.Sitting.ID, DatabaseNow(t, ss).Add(-2*time.Hour), DatabaseNow(t, ss).Add(-time.Hour))
 	elapsedAudit := saveExamSittingSystemAudit(t, ctx, ss, elapsed.Value.Sitting.ID, fixture.unitID)
 	elapsedResult, err := ss.ExamSitting().AdvanceDue(ctx, &store.ExamSittingDueAdvance{SittingID: elapsed.Value.Sitting.ID,
-		AuditEventID: elapsedAudit.ID, AuditAt: model.NowUTC()})
+		AuditEventID: elapsedAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.Equal(t, store.ExamSittingTransitionScheduleElapsed, elapsedResult.Transition)
 	require.Equal(t, model.ExamSittingCanceled, elapsedResult.Value.Sitting.State)
@@ -1428,12 +1428,12 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 	// A lineage archived after scheduling cancels at opening revalidation.
 	invalidClass := saveClass(t, ctx, ss, fixture.levelID.String(), fixture.period.ID.String(), "sitting-lifecycle-invalid-class")
 	invalid := schedule("sitting-invalid-structure", invalidClass.ID, fixture.period.StartsAt.Add(10*time.Hour), fixture.period.StartsAt.Add(11*time.Hour))
-	_, err = ArchiveClass(ctx, ss, invalidClass.ID, model.NowUTC())
+	_, err = ArchiveClass(ctx, ss, invalidClass.ID, DatabaseNow(t, ss))
 	require.NoError(t, err)
-	probe.SetSchedule(t, ctx, invalid.Value.Sitting.ID, model.NowUTC().Add(-time.Minute), model.NowUTC().Add(time.Hour))
+	probe.SetSchedule(t, ctx, invalid.Value.Sitting.ID, DatabaseNow(t, ss).Add(-time.Minute), DatabaseNow(t, ss).Add(time.Hour))
 	invalidAudit := saveExamSittingSystemAudit(t, ctx, ss, invalid.Value.Sitting.ID, fixture.unitID)
 	invalidResult, err := ss.ExamSitting().AdvanceDue(ctx, &store.ExamSittingDueAdvance{SittingID: invalid.Value.Sitting.ID,
-		AuditEventID: invalidAudit.ID, AuditAt: model.NowUTC()})
+		AuditEventID: invalidAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.Equal(t, store.ExamSittingTransitionAcademicStructureInvalid, invalidResult.Transition)
 	require.Equal(t, model.ExamSittingCanceled, invalidResult.Value.Sitting.State)
@@ -1441,36 +1441,36 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 	// Deadline processing treats Paused exactly like Open and enqueues the
 	// revision-keyed finalize occurrence in the same transaction.
 	deadline := schedule("sitting-paused-deadline", fixture.class.ID, fixture.period.StartsAt.Add(12*time.Hour), fixture.period.StartsAt.Add(13*time.Hour))
-	deadlineStart, deadlineEnd := model.NowUTC().Add(-time.Minute), model.NowUTC().Add(time.Hour)
+	deadlineStart, deadlineEnd := DatabaseNow(t, ss).Add(-time.Minute), DatabaseNow(t, ss).Add(time.Hour)
 	probe.SetSchedule(t, ctx, deadline.Value.Sitting.ID, deadlineStart, deadlineEnd)
 	deadlineOpenAudit := saveExamSittingSystemAudit(t, ctx, ss, deadline.Value.Sitting.ID, fixture.unitID)
 	deadlineOpen, err := ss.ExamSitting().AdvanceDue(ctx, &store.ExamSittingDueAdvance{SittingID: deadline.Value.Sitting.ID,
-		AuditEventID: deadlineOpenAudit.ID, AuditAt: model.NowUTC()})
+		AuditEventID: deadlineOpenAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	deadlinePauseAudit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
 	deadlinePaused, err := ss.ExamSitting().Pause(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
 		SittingID: deadline.Value.Sitting.ID, ActorUserID: fixture.actor.ID, ExpectedRevision: deadlineOpen.Value.Sitting.Revision,
-		PrivateReason: "pause through deadline", ChangedAt: model.NowUTC(), AuditEventID: deadlinePauseAudit.ID, AuditAt: model.NowUTC()},
+		PrivateReason: "pause through deadline", ChangedAt: DatabaseNow(t, ss), AuditEventID: deadlinePauseAudit.ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(fixture.actor.ID, "exam.sitting.pause", "sitting-deadline-pause", "sitting-deadline-pause-command"))
 	require.NoError(t, err)
-	pastDeadline := model.NowUTC().Add(-time.Second)
+	pastDeadline := DatabaseNow(t, ss).Add(-time.Second)
 	probe.SetSchedule(t, ctx, deadline.Value.Sitting.ID, deadlineStart, pastDeadline)
 	_, err = ss.ExamSitting().Resume(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
 		SittingID: deadline.Value.Sitting.ID, ActorUserID: fixture.actor.ID, ExpectedRevision: deadlinePaused.Value.Sitting.Revision,
-		PrivateReason: "too late", ChangedAt: model.NowUTC(),
-		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC()},
+		PrivateReason: "too late", ChangedAt: DatabaseNow(t, ss),
+		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(fixture.actor.ID, "exam.sitting.resume", "sitting-resume-after-deadline", "sitting-resume-after-deadline-command"))
 	requireConflictConstraint(t, err, "exam_sitting_deadline_reached")
 	_, err = ss.ExamSitting().Pause(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
 		SittingID: deadline.Value.Sitting.ID, ActorUserID: fixture.actor.ID, ExpectedRevision: deadlinePaused.Value.Sitting.Revision,
-		PrivateReason: "wrong state", ChangedAt: model.NowUTC(),
-		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC()},
+		PrivateReason: "wrong state", ChangedAt: DatabaseNow(t, ss),
+		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(fixture.actor.ID, "exam.sitting.pause", "sitting-pause-after-deadline", "sitting-pause-after-deadline-command"))
 	requireConflictConstraint(t, err, "exam_sitting_state")
 	staleFinalizeAudit := saveExamSittingSystemAudit(t, ctx, ss, deadline.Value.Sitting.ID, fixture.unitID)
 	_, err = ss.ExamSitting().AdvanceDue(ctx, &store.ExamSittingDueAdvance{SittingID: deadline.Value.Sitting.ID,
 		FinalizeJob:  newExamSittingFinalizeJob(t, deadline.Value.Sitting.ID, deadlineOpen.Value.Sitting.Revision+1, pastDeadline),
-		AuditEventID: staleFinalizeAudit.ID, AuditAt: model.NowUTC()})
+		AuditEventID: staleFinalizeAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	requireConflictConstraint(t, err, "exam_sitting_revision")
 	afterStaleFinalize, err := ss.ExamSitting().Get(ctx, fixture.examID, deadline.Value.Sitting.ID)
 	require.NoError(t, err)
@@ -1479,7 +1479,7 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 	deadlineAudit := saveExamSittingSystemAudit(t, ctx, ss, deadline.Value.Sitting.ID, fixture.unitID)
 	deadlineClosing, err := ss.ExamSitting().AdvanceDue(ctx, &store.ExamSittingDueAdvance{SittingID: deadline.Value.Sitting.ID,
 		FinalizeJob:  newExamSittingFinalizeJob(t, deadline.Value.Sitting.ID, deadlinePaused.Value.Sitting.Revision+1, pastDeadline),
-		AuditEventID: deadlineAudit.ID, AuditAt: model.NowUTC()})
+		AuditEventID: deadlineAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.Equal(t, store.ExamSittingTransitionScheduledEndReached, deadlineClosing.Transition)
 	require.Equal(t, model.ExamSittingClosing, deadlineClosing.Value.Sitting.State)
@@ -1489,21 +1489,21 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 	// one commits, and the winner's returned value remains coherent with its own
 	// transition even while the loser observes the later row.
 	managerRace := schedule("sitting-manager-race", fixture.class.ID, fixture.period.StartsAt.Add(16*time.Hour), fixture.period.StartsAt.Add(17*time.Hour))
-	managerRaceStart, managerRaceEnd := model.NowUTC().Add(-time.Minute), model.NowUTC().Add(time.Hour)
+	managerRaceStart, managerRaceEnd := DatabaseNow(t, ss).Add(-time.Minute), DatabaseNow(t, ss).Add(time.Hour)
 	probe.SetSchedule(t, ctx, managerRace.Value.Sitting.ID, managerRaceStart, managerRaceEnd)
 	managerRaceOpen, err := ss.ExamSitting().AdvanceDue(ctx, &store.ExamSittingDueAdvance{SittingID: managerRace.Value.Sitting.ID,
-		AuditEventID: saveExamSittingSystemAudit(t, ctx, ss, managerRace.Value.Sitting.ID, fixture.unitID).ID, AuditAt: model.NowUTC()})
+		AuditEventID: saveExamSittingSystemAudit(t, ctx, ss, managerRace.Value.Sitting.ID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	raceRevision := managerRaceOpen.Value.Sitting.Revision
-	raceCloseAt := model.NowUTC()
+	raceCloseAt := DatabaseNow(t, ss)
 	pauseRaceInput := &store.ExamSittingManagerTransition{ExamID: fixture.examID, SittingID: managerRace.Value.Sitting.ID,
-		ActorUserID: fixture.actor.ID, ExpectedRevision: raceRevision, PrivateReason: "concurrent pause", ChangedAt: model.NowUTC(),
-		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC()}
+		ActorUserID: fixture.actor.ID, ExpectedRevision: raceRevision, PrivateReason: "concurrent pause", ChangedAt: DatabaseNow(t, ss),
+		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)}
 	closeRaceInput := &store.ExamSittingManagerTransition{ExamID: fixture.examID, SittingID: managerRace.Value.Sitting.ID,
 		ActorUserID: fixture.actor.ID, ExpectedRevision: raceRevision,
 		FinalizeJob:   newExamSittingFinalizeJob(t, managerRace.Value.Sitting.ID, raceRevision+1, raceCloseAt),
 		PrivateReason: "concurrent close", ChangedAt: raceCloseAt,
-		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC()}
+		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)}
 	type lifecycleRaceResult struct {
 		value *store.ExamSittingLifecycleResult
 		err   error
@@ -1535,36 +1535,36 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 	// An archived exam may still be paused or closed when already live, but it
 	// cannot be resumed or extended into further participation.
 	archivedLive := schedule("sitting-archived-live", fixture.class.ID, fixture.period.StartsAt.Add(14*time.Hour), fixture.period.StartsAt.Add(15*time.Hour))
-	archivedStart, archivedEnd := model.NowUTC().Add(-time.Minute), model.NowUTC().Add(time.Hour)
+	archivedStart, archivedEnd := DatabaseNow(t, ss).Add(-time.Minute), DatabaseNow(t, ss).Add(time.Hour)
 	probe.SetSchedule(t, ctx, archivedLive.Value.Sitting.ID, archivedStart, archivedEnd)
 	archivedOpen, err := ss.ExamSitting().AdvanceDue(ctx, &store.ExamSittingDueAdvance{SittingID: archivedLive.Value.Sitting.ID,
-		AuditEventID: saveExamSittingSystemAudit(t, ctx, ss, archivedLive.Value.Sitting.ID, fixture.unitID).ID, AuditAt: model.NowUTC()})
+		AuditEventID: saveExamSittingSystemAudit(t, ctx, ss, archivedLive.Value.Sitting.ID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	examBeforeArchive, err := ss.ExamAuthoring().Resolve(ctx, fixture.examID)
 	require.NoError(t, err)
-	archiveAt := model.NowUTC()
+	archiveAt := DatabaseNow(t, ss)
 	_, err = ss.ExamAuthoring().Archive(ctx,
 		newExamArchive(t, ctx, ss, fixture.examID, fixture.actor.ID, examBeforeArchive.Revision, archiveAt),
 		examCommand(fixture.actor.ID, "exam.archive", "sitting-live-archive", "sitting-live-archive-command"))
 	require.NoError(t, err)
 	archivedPaused, err := ss.ExamSitting().Pause(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
 		SittingID: archivedLive.Value.Sitting.ID, ActorUserID: fixture.actor.ID, ExpectedRevision: archivedOpen.Value.Sitting.Revision,
-		PrivateReason: "pause archived live Sitting", ChangedAt: model.NowUTC(),
-		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC()},
+		PrivateReason: "pause archived live Sitting", ChangedAt: DatabaseNow(t, ss),
+		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(fixture.actor.ID, "exam.sitting.pause", "sitting-archived-pause", "sitting-archived-pause-command"))
 	require.NoError(t, err)
 	_, err = ss.ExamSitting().Resume(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
 		SittingID: archivedLive.Value.Sitting.ID, ActorUserID: fixture.actor.ID, ExpectedRevision: archivedPaused.Value.Sitting.Revision,
-		PrivateReason: "resume archived Sitting", ChangedAt: model.NowUTC(),
-		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC()},
+		PrivateReason: "resume archived Sitting", ChangedAt: DatabaseNow(t, ss),
+		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(fixture.actor.ID, "exam.sitting.resume", "sitting-archived-resume", "sitting-archived-resume-command"))
 	requireConflictConstraint(t, err, "exam_archived")
-	archivedCloseAt := model.NowUTC()
+	archivedCloseAt := DatabaseNow(t, ss)
 	archivedClosing, err := ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
 		SittingID: archivedLive.Value.Sitting.ID, ActorUserID: fixture.actor.ID, ExpectedRevision: archivedPaused.Value.Sitting.Revision,
 		FinalizeJob:   newExamSittingFinalizeJob(t, archivedLive.Value.Sitting.ID, archivedPaused.Value.Sitting.Revision+1, archivedCloseAt),
 		PrivateReason: "close archived live Sitting", ChangedAt: archivedCloseAt,
-		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC()},
+		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(fixture.actor.ID, "exam.sitting.close", "sitting-archived-close", "sitting-archived-close-command"))
 	require.NoError(t, err)
 	require.Equal(t, model.ExamSittingClosing, archivedClosing.Value.Sitting.State)
@@ -1578,11 +1578,11 @@ func TestExamSittingStoreSQLGuards(t *testing.T, ss store.Store, probe ExamSitti
 	fixture := newExamSittingFixture(t, ctx, ss)
 
 	schedule := func(key string, actor model.UserID, revisionID model.ExamRevisionID, classID model.ClassID, start, end time.Time) (*store.ExamSittingCommandResult, error) {
-		sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, revisionID, classID, start, end, model.ExamSittingJoinWindow{}, model.NowUTC())
+		sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, revisionID, classID, start, end, model.ExamSittingJoinWindow{}, DatabaseNow(t, ss))
 		require.NoError(t, err)
 		openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, start, end)
 		return ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting, OpenJob: openJob, DeadlineJob: deadlineJob, ActorUserID: actor,
-			AuditEventID: saveExamSittingAudit(t, ctx, ss, actor, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC(),
+			AuditEventID: saveExamSittingAudit(t, ctx, ss, actor, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
 			Mail: newExamSittingMailFanout(t, actor, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)},
 			examCommand(actor, "exam.sitting.schedule", key, key+"-command"))
 	}
@@ -1602,7 +1602,7 @@ func TestExamSittingStoreSQLGuards(t *testing.T, ss store.Store, probe ExamSitti
 		fixture.period.StartsAt.Add(time.Hour), fixture.period.StartsAt.Add(2*time.Hour))
 
 	archivedClass := saveClass(t, ctx, ss, fixture.levelID.String(), fixture.period.ID.String(), "sitting-archived-class")
-	_, err := ArchiveClass(ctx, ss, archivedClass.ID, model.NowUTC())
+	_, err := ArchiveClass(ctx, ss, archivedClass.ID, DatabaseNow(t, ss))
 	require.NoError(t, err)
 	requireScheduleConflict("sitting-archived-class", "exam_sitting_class_lineage", fixture.revisionID, archivedClass.ID,
 		fixture.period.StartsAt.Add(3*time.Hour), fixture.period.StartsAt.Add(4*time.Hour))
@@ -1630,30 +1630,30 @@ func TestExamSittingStoreSQLGuards(t *testing.T, ss store.Store, probe ExamSitti
 	// Use a currently active period to isolate the database-clock fence from
 	// containment. A client-side "now" is necessarily equal to or behind the
 	// statement timestamp by the time the locked SQL guard executes.
-	now := model.NowUTC()
+	now := DatabaseNow(t, ss)
 	currentPeriod := saveAcademicPeriod(t, ctx, ss, fixture.institutionID.String(), "sitting-current-period",
 		model.MillisFromTime(now.Add(-24*time.Hour)))
 	currentClass := saveClass(t, ctx, ss, fixture.levelID.String(), currentPeriod.ID.String(), "sitting-current-class")
 	requireScheduleConflict("sitting-past-start", "exam_sitting_not_future", fixture.revisionID, currentClass.ID,
 		now.Add(-time.Minute), now.Add(time.Hour))
-	equalNow := model.NowUTC()
+	equalNow := DatabaseNow(t, ss)
 	requireScheduleConflict("sitting-equal-now-start", "exam_sitting_not_future", fixture.revisionID, currentClass.ID,
 		equalNow, equalNow.Add(time.Hour))
 
 	// Manager eligibility is rechecked inside the scheduling transaction.
 	removedManager := saveUser(t, ctx, ss)
 	_, err = seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{AcademicUnitID: fixture.unitID,
-		UserID: removedManager.ID, StartsAt: model.NowUTC().Add(-time.Hour)})
+		UserID: removedManager.ID, StartsAt: DatabaseNow(t, ss).Add(-time.Hour)})
 	require.NoError(t, err)
 	exam, err := ss.ExamAuthoring().Resolve(ctx, fixture.examID)
 	require.NoError(t, err)
-	addManager := newExamManagerMutation(t, ctx, ss, fixture.examID, fixture.actor.ID, removedManager.ID, exam.Revision, model.NowUTC(), false)
+	addManager := newExamManagerMutation(t, ctx, ss, fixture.examID, fixture.actor.ID, removedManager.ID, exam.Revision, DatabaseNow(t, ss), false)
 	addManager.Notices = examManagerMailNotices(t, addManager.ChangedAt,
 		examManagerMailRecipient{userID: removedManager.ID, key: model.MailTemplateExamManagerAdded})
 	added, err := ss.ExamAuthoring().AddManager(ctx, addManager,
 		examCommand(fixture.actor.ID, "exam.manager.add", "sitting-manager-add", "sitting-manager-add-command"))
 	require.NoError(t, err)
-	removeManager := newExamManagerMutation(t, ctx, ss, fixture.examID, fixture.actor.ID, removedManager.ID, added.Exam.Revision, model.NowUTC(), false)
+	removeManager := newExamManagerMutation(t, ctx, ss, fixture.examID, fixture.actor.ID, removedManager.ID, added.Exam.Revision, DatabaseNow(t, ss), false)
 	removeManager.Notices = examManagerMailNotices(t, removeManager.ChangedAt,
 		examManagerMailRecipient{userID: removedManager.ID, key: model.MailTemplateExamManagerRemoved})
 	_, err = ss.ExamAuthoring().RemoveManager(ctx, removeManager,
@@ -1670,7 +1670,7 @@ func TestExamSittingStoreSQLGuards(t *testing.T, ss store.Store, probe ExamSitti
 	require.NoError(t, err)
 	_, err = ss.ExamSitting().Cancel(ctx, &store.ExamSittingCancellation{ExamID: fixture.examID, SittingID: precedence.Value.Sitting.ID,
 		ActorUserID: fixture.actor.ID, ExpectedRevision: 1, PrivateReason: "precedence",
-		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC(),
+		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
 		Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailCanceled, model.MailTemplateExamSittingCanceled)},
 		examCommand(fixture.actor.ID, "exam.sitting.cancel", "sitting-precedence-cancel", "sitting-precedence-cancel-command"))
 	require.NoError(t, err)
@@ -1681,7 +1681,7 @@ func TestExamSittingStoreSQLGuards(t *testing.T, ss store.Store, probe ExamSitti
 			SittingID: precedence.Value.Sitting.ID, ActorUserID: fixture.actor.ID, ExpectedRevision: expected,
 			ExamRevisionID: fixture.revisionID, ClassID: foreignClass.ID, ScheduledStartAt: fixture.period.StartsAt.Add(11 * time.Hour),
 			ScheduledEndAt: fixture.period.StartsAt.Add(12 * time.Hour), OpenJob: openJob, DeadlineJob: deadlineJob,
-			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC(),
+			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
 			Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailRescheduled, model.MailTemplateExamSittingRescheduled)},
 			examCommand(fixture.actor.ID, "exam.sitting.schedule.update", key, key+"-command"))
 		return updateErr
@@ -1700,6 +1700,7 @@ func TestExamSittingStoreSQLGuards(t *testing.T, ss store.Store, probe ExamSitti
 		fixture.period.StartsAt.Add(15*time.Hour), fixture.period.StartsAt.Add(16*time.Hour))
 	rescheduledMail := newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailRescheduled, model.MailTemplateExamSittingRescheduled)
 	canceledMail := newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailCanceled, model.MailTemplateExamSittingCanceled)
+	auditAt := DatabaseNow(t, ss)
 	var updateErr, cancelErr error
 	var wait sync.WaitGroup
 	wait.Add(2)
@@ -1709,7 +1710,7 @@ func TestExamSittingStoreSQLGuards(t *testing.T, ss store.Store, probe ExamSitti
 			SittingID: race.Value.Sitting.ID, ActorUserID: fixture.actor.ID, ExpectedRevision: 1,
 			ExamRevisionID: fixture.revisionID, ClassID: fixture.class.ID, ScheduledStartAt: fixture.period.StartsAt.Add(15 * time.Hour),
 			ScheduledEndAt: fixture.period.StartsAt.Add(16 * time.Hour), OpenJob: raceOpenJob, DeadlineJob: raceDeadlineJob,
-			AuditEventID: updateAudit.ID, AuditAt: model.NowUTC(),
+			AuditEventID: updateAudit.ID, AuditAt: auditAt,
 			Mail: rescheduledMail},
 			examCommand(fixture.actor.ID, "exam.sitting.schedule.update", "sitting-race-update", "sitting-race-update-command"))
 	}()
@@ -1717,7 +1718,7 @@ func TestExamSittingStoreSQLGuards(t *testing.T, ss store.Store, probe ExamSitti
 		defer wait.Done()
 		_, cancelErr = ss.ExamSitting().Cancel(ctx, &store.ExamSittingCancellation{ExamID: fixture.examID,
 			SittingID: race.Value.Sitting.ID, ActorUserID: fixture.actor.ID, ExpectedRevision: 1,
-			PrivateReason: "race", AuditEventID: cancelAudit.ID, AuditAt: model.NowUTC(),
+			PrivateReason: "race", AuditEventID: cancelAudit.ID, AuditAt: auditAt,
 			Mail: canceledMail},
 			examCommand(fixture.actor.ID, "exam.sitting.cancel", "sitting-race-cancel", "sitting-race-cancel-command"))
 	}()
@@ -1759,8 +1760,8 @@ func newExamSittingFixtureWithCapacity(t *testing.T, ctx context.Context, ss sto
 	}
 	class := saveClass(t, ctx, ss, savedClass.level.ID.String(), savedClass.period.ID.String(), "sitting-class")
 	actor := saveUser(t, ctx, ss)
-	created := createCatalogExam(t, ctx, ss, savedClass.programme.AcademicUnitID, actor.ID, model.NowUTC(), "sitting-exam")
-	publication := examRevisionPublication(t, ctx, ss, created.Value.Exam.ID, actor.ID, savedClass.programme.AcademicUnitID, 1, model.NowUTC())
+	created := createCatalogExam(t, ctx, ss, savedClass.programme.AcademicUnitID, actor.ID, DatabaseNow(t, ss), "sitting-exam")
+	publication := examRevisionPublication(t, ctx, ss, created.Value.Exam.ID, actor.ID, savedClass.programme.AcademicUnitID, 1, DatabaseNow(t, ss))
 	published, err := ss.ExamRevision().Publish(ctx, publication, examCommand(actor.ID, "exam.revision.publish", "sitting-revision", "sitting-revision-command"))
 	require.NoError(t, err)
 	return examSittingFixture{actor: actor, institutionID: savedClass.institution.ID, unitID: savedClass.programme.AcademicUnitID,

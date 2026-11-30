@@ -487,7 +487,7 @@ func advancePastTokenExpiry(t *testing.T, persistence *SQLStore, token *model.Us
 	t.Helper()
 	now := storetest.DatabaseNow(t, persistence)
 	require.True(t, now.Before(token.ExpiresAt), "fixture token must start live")
-	storetest.AdvanceClock(t, persistence, token.ExpiresAt.Sub(now)+time.Second)
+	storetest.AdvanceClockPast(t, persistence, token.ExpiresAt)
 	return now
 }
 

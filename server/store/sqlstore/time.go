@@ -22,12 +22,18 @@ import (
 // Time SQL adapters map domain time.Time / OptionalTime onto PostgreSQL
 // timestamptz columns (nullable via sql.NullTime).
 
-// DatabaseNow reads the installation's authoritative clock for credential and Session decisions.
+// DatabaseNow reads the Store's PostgreSQL clock.
 func (ss *SQLStore) DatabaseNow(ctx context.Context) (time.Time, error) {
 	return databaseWallTime(ctx, ss.GetMaster())
 }
 
-// TestClockOffset advances one test Store relative to PostgreSQL's clock.
+const (
+	sqlClockNow       = "(clock_timestamp() + ? * interval '1 microsecond')"
+	sqlStatementNow   = "(statement_timestamp() + ? * interval '1 microsecond')"
+	sqlTransactionNow = "(CURRENT_TIMESTAMP + ? * interval '1 microsecond')"
+)
+
+// TestClockOffset advances a test's Stores relative to PostgreSQL's clock.
 type TestClockOffset struct {
 	nanoseconds atomic.Int64
 }
@@ -40,6 +46,9 @@ func (ss *SQLStore) AdvanceClock(d time.Duration) error {
 	}
 	if d <= 0 {
 		return errors.New("clock advance must be positive")
+	}
+	if d%time.Microsecond != 0 {
+		return errors.New("clock advance must be a whole number of microseconds")
 	}
 	for {
 		current := offset.nanoseconds.Load()
@@ -56,15 +65,19 @@ type storeClock struct {
 	offset *TestClockOffset
 }
 
+func (c storeClock) offsetMicroseconds() int64 {
+	if c.offset == nil {
+		return 0
+	}
+	return time.Duration(c.offset.nanoseconds.Load()).Microseconds()
+}
+
 func (c storeClock) read(ctx context.Context, executor sqlxExecutor) (time.Time, error) {
 	var now time.Time
 	if err := executor.Get(ctx, &now, `SELECT clock_timestamp()`); err != nil {
 		return time.Time{}, fmt.Errorf("read database wall time: %w", err)
 	}
-	if c.offset != nil {
-		now = now.Add(time.Duration(c.offset.nanoseconds.Load()))
-	}
-	return now.UTC(), nil
+	return now.Add(time.Duration(c.offsetMicroseconds()) * time.Microsecond).UTC(), nil
 }
 
 // databaseWallTime reads through the executor that owns the operation's locks.

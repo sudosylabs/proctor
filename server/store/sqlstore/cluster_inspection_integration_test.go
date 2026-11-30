@@ -20,6 +20,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/storetest"
 )
 
 func TestInspectClusterListsLiveAndExpiredRowsWithoutWriting(t *testing.T) {
@@ -32,10 +33,11 @@ func TestInspectClusterListsLiveAndExpiredRowsWithoutWriting(t *testing.T) {
 		liveNode, expiredNode := "inspect-live-"+suffix, "inspect-expired-"+suffix
 		liveLease, err := sqlStore.ServingNodeLease().Upsert(ctx, &store.ServingNodeLeaseClaim{NodeID: liveNode, LeaseID: model.NewID(), Lifetime: time.Minute})
 		require.NoError(t, err)
+		storetest.AdvanceClock(t, persistence, time.Second)
+		now := storetest.DatabaseNow(t, persistence)
 		_, err = sqlStore.GetMaster().Exec(ctx, `INSERT INTO serving_node_leases (node_id, lease_id, updated_at, expires_at)
-			VALUES (?, ?, clock_timestamp() - interval '2 minutes', clock_timestamp() - interval '1 minute')`, expiredNode, model.NewID())
+			VALUES (?, ?, ?, ?)`, expiredNode, model.NewID(), now.Add(-2*time.Minute), now.Add(-time.Minute))
 		require.NoError(t, err)
-		now := model.NowUTC()
 		require.NoError(t, sqlStore.ClusterDiscovery().Upsert(ctx, &store.ClusterDiscoveryNode{
 			NodeID: liveNode, AdvertiseAddress: "10.0.0.1:7946", ServerVersion: "test", ProtocolMin: 1, ProtocolMax: 1,
 			UpdatedAt: now, ExpiresAt: now.Add(time.Minute),

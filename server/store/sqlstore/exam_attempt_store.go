@@ -379,7 +379,7 @@ func (s *SQLExamAttemptViewStore) GetCandidatePresentation(
 						AND bo.browser_source_unavailable
 				) AS browser_unavailable,
 				a.attempt_configuration_canonical, a.attempt_configuration_digest,
-				s.state AS sitting_state, statement_timestamp() AS database_now
+				s.state AS sitting_state, `+sqlStatementNow+` AS database_now
 			`+attemptSittingFrom+`
 			JOIN exam_revisions r ON r.id = s.exam_revision_id
 			JOIN exam_revisions admitted ON admitted.id = a.admission_revision_id
@@ -387,7 +387,7 @@ func (s *SQLExamAttemptViewStore) GetCandidatePresentation(
 			WHERE a.id = ?
 				AND r.id = ?
 				AND r.sealed = true
-			FOR SHARE OF r, s, a`, guard.AttemptID, guard.RevisionID)
+			FOR SHARE OF r, s, a`, tx.clock().offsetMicroseconds(), guard.AttemptID, guard.RevisionID)
 		if err != nil {
 			return nil, err
 		}

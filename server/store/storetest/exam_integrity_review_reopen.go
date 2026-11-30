@@ -34,14 +34,14 @@ func TestExamIntegrityReviewReopen(t *testing.T, ss store.Store) {
 	decided, err := reviews.SaveDecision(ctx, &store.ExamIntegrityReviewDecisionMutation{
 		SubmissionID: submissionID, ReviewID: reviewID, DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flagged.Flag.ID,
 		ActorUserID: fixture.manager.ID, Outcome: model.IntegrityReviewConfirmed, PrivateRationale: "the evidence agrees",
-		ChangedAt: model.NowUTC(), AuditEventID: audit(model.ActionSubmissionReview), AuditAt: model.NowUTC(),
+		ChangedAt: DatabaseNow(t, ss), AuditEventID: audit(model.ActionSubmissionReview), AuditAt: DatabaseNow(t, ss),
 	}, examCommand(fixture.manager.ID, store.ExamIntegrityReviewDecisionOperation, "reopen-decision", "reopen-decision"))
 	require.NoError(t, err)
 	finalize := func(revision int64, key string) *store.ExamIntegrityReviewMutationResult {
 		t.Helper()
 		finalized, finalizeErr := reviews.Finalize(ctx, &store.ExamIntegrityReviewFinalize{
 			SubmissionID: submissionID, ReviewID: reviewID, ActorUserID: fixture.manager.ID, ExpectedRevision: revision,
-			ChangedAt: model.NowUTC(), AuditEventID: audit(model.ActionSubmissionReview), AuditAt: model.NowUTC(),
+			ChangedAt: DatabaseNow(t, ss), AuditEventID: audit(model.ActionSubmissionReview), AuditAt: DatabaseNow(t, ss),
 		}, examCommand(fixture.manager.ID, store.ExamIntegrityReviewFinalizeOperation, key, key))
 		require.NoError(t, finalizeErr)
 		return finalized
@@ -51,8 +51,8 @@ func TestExamIntegrityReviewReopen(t *testing.T, ss store.Store) {
 		lastReopenAudit = audit(model.ActionSubmissionReview)
 		return reviews.Reopen(ctx, &store.ExamIntegrityReviewReopen{
 			SubmissionID: submissionID, ReviewID: reviewID, ActorUserID: fixture.manager.ID, ExpectedRevision: revision,
-			Reason: reason, ChangedAt: model.NowUTC(),
-			AuditEventID: lastReopenAudit, AuditAt: model.NowUTC(),
+			Reason: reason, ChangedAt: DatabaseNow(t, ss),
+			AuditEventID: lastReopenAudit, AuditAt: DatabaseNow(t, ss),
 		}, examCommand(fixture.manager.ID, store.ExamIntegrityReviewReopenOperation, key, key))
 	}
 

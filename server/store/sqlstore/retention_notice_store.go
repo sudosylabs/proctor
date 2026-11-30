@@ -167,8 +167,8 @@ func (s *SQLRetentionStore) CompleteNotice(ctx context.Context, input *store.Ret
 			return false, nil
 		}
 
-		var at time.Time
-		if err := tx.Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
 			return false, err
 		}
 
@@ -202,7 +202,7 @@ func (s *SQLRetentionStore) CompleteNotice(ctx context.Context, input *store.Ret
 			state, code, deliveryID = string(p.Delivery.State), p.Delivery.PublicFailureCode, p.Delivery.ID.String()
 		}
 
-		_, err := tx.Exec(
+		_, err = tx.Exec(
 			ctx,
 			`UPDATE retention_notices
 			SET delivery_state = ?, delivery_error_code = ?, mail_delivery_id = ?
@@ -238,6 +238,6 @@ func lockRetentionNoticeMail(ctx context.Context, tx *sqlxTxWrapper, id model.Ma
 		WHERE n.mail_delivery_id = ?
 			AND n.canceled_at IS NULL
 			AND r.state = 'grace'
-			AND r.retire_after > clock_timestamp())`, id.String())
+			AND r.retire_after > `+sqlClockNow+`)`, id.String(), tx.clock().offsetMicroseconds())
 	return relevant, err
 }

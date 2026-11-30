@@ -29,10 +29,28 @@ type exportArtifactKind struct {
 	exportsTable   string
 	artifactsTable string
 	buildJobType   model.JobType
-	// purgePredicate is true when an artifact (alias a) of an export (alias e)
-	// may be removed: not the published archive, or past the export's expiry,
-	// and not the writer of a live build.
-	purgePredicate string
+	// buildDeadline names the export column that bounds a live build.
+	buildDeadline string
+}
+
+// purgePredicate allows deletion of an unpublished or expired artifact
+// while protecting the writer of a live build. It binds three clock offsets.
+func (k exportArtifactKind) purgePredicate() string {
+	return `(
+		e.state <> 'ready'
+		OR e.archive_attempt_id <> a.attempt_id
+		OR e.expires_at <= ` + sqlClockNow + `
+	)
+	AND NOT (
+		e.state = 'queued'
+		AND e.` + k.buildDeadline + ` > ` + sqlClockNow + `
+		AND EXISTS(
+			SELECT 1 FROM job_attempts ja
+			WHERE ja.id = a.attempt_id
+				AND ja.status = 'running'
+				AND ja.lease_expires_at > ` + sqlClockNow + `
+		)
+	)`
 }
 
 // exportArtifactRef is one artifact: an export and the attempt that wrote it.
@@ -74,7 +92,8 @@ func lockExportBuild(
 	if err != nil {
 		return at, err
 	}
-	if err = tx.Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {
+	at, err = databaseWallTime(ctx, tx)
+	if err != nil {
 		return at, err
 	}
 
@@ -148,9 +167,9 @@ func markExportWriterPublished(ctx context.Context, tx *sqlxTxWrapper, kind expo
 // expired claim.
 func finishExportWriter(ctx context.Context, s *SQLStore, kind exportArtifactKind, ref exportArtifactRef) error {
 	_, err := s.GetMaster().Exec(ctx, `UPDATE `+kind.artifactsTable+`
-		SET writer_finished = true, reconcile_after = LEAST(reconcile_after, clock_timestamp())
+		SET writer_finished = true, reconcile_after = LEAST(reconcile_after, `+sqlClockNow+`)
 		WHERE export_id = ?
-			AND attempt_id = ?`, ref.ExportID, ref.AttemptID)
+			AND attempt_id = ?`, s.GetMaster().clock().offsetMicroseconds(), ref.ExportID, ref.AttemptID)
 	return err
 }
 
@@ -169,18 +188,19 @@ func beginExportPurgeBatch(
 		tx *sqlxTxWrapper,
 	) ([]exportArtifactRef, error) {
 		var rows []exportArtifactRef
+		clockOffset := tx.clock().offsetMicroseconds()
 		if err := tx.Select(ctx, &rows, `WITH candidates AS MATERIALIZED (
 				SELECT a.export_id, a.attempt_id, a.reconcile_after
 				FROM `+kind.artifactsTable+` a
 				JOIN `+kind.exportsTable+` e ON e.id = a.export_id
-				WHERE a.reconcile_after <= clock_timestamp()
-					AND `+kind.purgePredicate+`
+				WHERE a.reconcile_after <= `+sqlClockNow+`
+					AND `+kind.purgePredicate()+`
 			ORDER BY a.reconcile_after, a.export_id, a.attempt_id
 			LIMIT ?
 			FOR UPDATE OF a SKIP LOCKED),
 				deferred AS (
 					UPDATE `+kind.artifactsTable+` a
-					SET reconcile_after = clock_timestamp()+interval '1 hour'
+					SET reconcile_after = `+sqlClockNow+`+interval '1 hour'
 					FROM candidates c
 					WHERE a.export_id = c.export_id
 						AND a.attempt_id = c.attempt_id
@@ -189,7 +209,8 @@ func beginExportPurgeBatch(
 			SELECT d.export_id, d.attempt_id
 			FROM deferred d
 			JOIN candidates c USING(export_id, attempt_id)
-			ORDER BY c.reconcile_after, d.export_id, d.attempt_id`, limit); err != nil {
+			ORDER BY c.reconcile_after, d.export_id, d.attempt_id`,
+			clockOffset, clockOffset, clockOffset, clockOffset, limit, clockOffset); err != nil {
 			return nil, err
 		}
 		for _, row := range rows {
@@ -209,24 +230,27 @@ func completeExportPurge(ctx context.Context, s *SQLStore, kind exportArtifactKi
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (bool, error) {
+		clockOffset := tx.clock().offsetMicroseconds()
 		if _, err := tx.Exec(ctx, `DELETE FROM `+kind.artifactsTable+` a USING `+kind.exportsTable+` e
 			WHERE e.id = a.export_id
 				AND a.export_id = ?
 				AND a.attempt_id = ?
 				AND a.writer_finished
-				AND `+kind.purgePredicate, ref.ExportID, ref.AttemptID); err != nil {
+				AND `+kind.purgePredicate(), ref.ExportID, ref.AttemptID, clockOffset, clockOffset, clockOffset); err != nil {
 			return false, err
 		}
 
+		clockOffset = tx.clock().offsetMicroseconds()
 		_, err := tx.Exec(ctx, `UPDATE `+kind.artifactsTable+` a
-			SET observed_absent_at = clock_timestamp(),
-				reconcile_after = clock_timestamp()+interval '1 hour'
+			SET observed_absent_at = `+sqlClockNow+`,
+				reconcile_after = `+sqlClockNow+`+interval '1 hour'
 			FROM `+kind.exportsTable+` e
 			WHERE e.id = a.export_id
 				AND a.export_id = ?
 				AND a.attempt_id = ?
 				AND NOT a.writer_finished
-				AND `+kind.purgePredicate, ref.ExportID, ref.AttemptID)
+				AND `+kind.purgePredicate(),
+			clockOffset, clockOffset, ref.ExportID, ref.AttemptID, clockOffset, clockOffset, clockOffset)
 		return true, err
 	})
 	return err

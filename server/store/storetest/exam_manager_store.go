@@ -26,7 +26,7 @@ func testExamManagersAndOwnership(t *testing.T, ss store.Store) {
 	institution := saveInstitution(t, ctx, ss)
 	unit := saveAcademicUnit(t, ctx, ss, institution.ID.String(), "", "exam-manager-unit")
 	creator, target, later := saveUser(t, ctx, ss), saveUser(t, ctx, ss), saveUser(t, ctx, ss)
-	at := model.NowUTC()
+	at := DatabaseNow(t, ss)
 	for _, user := range []*model.User{creator, target, later} {
 		_, err := seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{AcademicUnitID: unit.ID, UserID: user.ID, StartsAt: at.Add(-time.Hour)})
 		require.NoError(t, err)
@@ -136,7 +136,7 @@ func testConcurrentExamManagerAdditions(t *testing.T, ctx context.Context, ss st
 	t.Helper()
 	firstTarget, secondTarget := saveUser(t, ctx, ss), saveUser(t, ctx, ss)
 	for _, target := range []*model.User{firstTarget, secondTarget} {
-		_, err := seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{AcademicUnitID: unitID, UserID: target.ID, StartsAt: model.NowUTC().Add(-time.Hour)})
+		_, err := seeder(ss).SeedAcademicUnitMember(ctx, &model.AcademicUnitMember{AcademicUnitID: unitID, UserID: target.ID, StartsAt: DatabaseNow(t, ss).Add(-time.Hour)})
 		require.NoError(t, err)
 	}
 	created := createCatalogExam(t, ctx, ss, unitID, creatorID, at, "manager-race-create")

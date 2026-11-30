@@ -79,14 +79,14 @@ func TestBrowserIntegrityStore(t *testing.T, ss store.Store) {
 			},
 			ExpectedCurrentRevisionID: f.revisionID,
 			ExpectedWorkspaceCursor:   connected.Workspace.Cursor,
-		}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: model.NowUTC()}
+		}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: DatabaseNow(t, ss)}
 	attachSubmissionReceipt(t, ctx, ss, f.candidate, seal)
 	sealed, err := ss.ExamSubmission().Seal(ctx, seal, examCommand(f.candidate.ID, store.ExamSubmissionSealOperation, "browser-evidence-submit", "browser-evidence-submit"))
 	require.NoError(t, err)
 	access.ConnectionID = ""
 	access.ContinuityCredentialHash = ""
 	historical := store.BrowserDeliveryAccess{Access: access, ParticipationID: connected.Participation.ID, SourceSessionID: source}
-	_, err = ss.BrowserDelivery().SealBrowserDelivery(ctx, &store.BrowserDeliveryFinalDeclaration{Access: historical, Declaration: model.FinalDeliveryDeclaration{DeclarationID: "browser-evidence-final", FinalSequence: 103}, AuditEventID: browserDeliveryAuditFixture(t, ctx, ss, historical), AuditAt: model.NowUTC()}, examCommand(f.candidate.ID, store.BrowserDeliveryFinalOperation, "browser-evidence-final", "browser-evidence-final"))
+	_, err = ss.BrowserDelivery().SealBrowserDelivery(ctx, &store.BrowserDeliveryFinalDeclaration{Access: historical, Declaration: model.FinalDeliveryDeclaration{DeclarationID: "browser-evidence-final", FinalSequence: 103}, AuditEventID: browserDeliveryAuditFixture(t, ctx, ss, historical), AuditAt: DatabaseNow(t, ss)}, examCommand(f.candidate.ID, store.BrowserDeliveryFinalOperation, "browser-evidence-final", "browser-evidence-final"))
 	require.NoError(t, err)
 	reviews := ss.ExamIntegrityReview()
 	sub := sealed.Receipt.SubmissionID
@@ -114,10 +114,10 @@ func TestBrowserIntegrityStore(t *testing.T, ss store.Store) {
 	audit := func() model.AuditEventID {
 		return saveIntegrityReviewAudit(t, ctx, ss, f, sub, model.ActionSubmissionReview).ID
 	}
-	decision := &store.ExamIntegrityReviewDecisionMutation{SubmissionID: sub, ReviewID: reviewID, DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flags.Items[0].Flag.ID, ActorUserID: f.manager.ID, Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "Review the verified browser event inventory.", ChangedAt: model.NowUTC(), AuditEventID: audit(), AuditAt: model.NowUTC()}
+	decision := &store.ExamIntegrityReviewDecisionMutation{SubmissionID: sub, ReviewID: reviewID, DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flags.Items[0].Flag.ID, ActorUserID: f.manager.ID, Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "Review the verified browser event inventory.", ChangedAt: DatabaseNow(t, ss), AuditEventID: audit(), AuditAt: DatabaseNow(t, ss)}
 	decided, err := reviews.SaveDecision(ctx, decision, examCommand(f.manager.ID, store.ExamIntegrityReviewDecisionOperation, "browser-decision", "browser-decision"))
 	require.NoError(t, err)
-	finalize := &store.ExamIntegrityReviewFinalize{SubmissionID: sub, ReviewID: reviewID, ActorUserID: f.manager.ID, ExpectedRevision: decided.Review.Revision, ChangedAt: model.NowUTC(), AuditEventID: audit(), AuditAt: model.NowUTC()}
+	finalize := &store.ExamIntegrityReviewFinalize{SubmissionID: sub, ReviewID: reviewID, ActorUserID: f.manager.ID, ExpectedRevision: decided.Review.Revision, ChangedAt: DatabaseNow(t, ss), AuditEventID: audit(), AuditAt: DatabaseNow(t, ss)}
 	finalized, err := reviews.Finalize(ctx, finalize, examCommand(f.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "browser-finalize", "browser-finalize"))
 	require.NoError(t, err)
 	release := func(revision int64, key string) {
@@ -129,7 +129,7 @@ func TestBrowserIntegrityStore(t *testing.T, ss store.Store) {
 		require.NoError(t, err)
 	}
 	release(finalized.Review.Revision, "browser-first-release")
-	batch := &store.BrowserActivityAppend{Access: access, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, SourceSessionID: source, PolicyRevisionID: status.PolicyRevisionID, PolicyDigest: status.PolicyDigest, Events: []model.BrowserActivityEvent{blocked(103)}, AuditEventID: browserDeliveryAuditFixture(t, ctx, ss, historical), AuditAt: model.NowUTC()}
+	batch := &store.BrowserActivityAppend{Access: access, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, SourceSessionID: source, PolicyRevisionID: status.PolicyRevisionID, PolicyDigest: status.PolicyDigest, Events: []model.BrowserActivityEvent{blocked(103)}, AuditEventID: browserDeliveryAuditFixture(t, ctx, ss, historical), AuditAt: DatabaseNow(t, ss)}
 	command := examCommand(f.candidate.ID, store.BrowserDeliveryAppendOperation, "browser-evidence-late", "browser-evidence-late")
 	// Two independently idempotent requests racing on one event sequence must
 	// produce one copy/overflow increment and one review invalidation.
@@ -168,18 +168,18 @@ func TestBrowserIntegrityStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.Equal(t, revision, current.Review.Revision, "exact receipt replay invalidated review again")
 	finalize.ExpectedRevision = revision
-	finalize.ChangedAt = model.NowUTC()
+	finalize.ChangedAt = DatabaseNow(t, ss)
 	finalize.AuditEventID = audit()
 	_, err = reviews.Finalize(ctx, finalize, examCommand(f.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "browser-stale-finalize", "browser-stale-finalize"))
 	require.Error(t, err, "stale evidence decision finalized")
 	decision.ExpectedReviewRevision = revision
 	decision.ExpectedRevision = 1
-	decision.ChangedAt = model.NowUTC()
+	decision.ChangedAt = DatabaseNow(t, ss)
 	decision.AuditEventID = audit()
 	decided, err = reviews.SaveDecision(ctx, decision, examCommand(f.manager.ID, store.ExamIntegrityReviewDecisionOperation, "browser-redecision", "browser-redecision"))
 	require.NoError(t, err)
 	finalize.ExpectedRevision = decided.Review.Revision
-	finalize.ChangedAt = model.NowUTC()
+	finalize.ChangedAt = DatabaseNow(t, ss)
 	finalize.AuditEventID = audit()
 	refinalized, err := reviews.Finalize(ctx, finalize, examCommand(f.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "browser-refinalize", "browser-refinalize"))
 	require.NoError(t, err)
@@ -196,9 +196,10 @@ func TestBrowserIntegrityStore(t *testing.T, ss store.Store) {
 // TestBrowserIntegrityGroupCapacity fills all 256 real groups across frozen
 // policy revisions rather than fabricating a full counter. The next
 // qualifying event stays count-only.
-func TestBrowserIntegrityGroupCapacity(t *testing.T, ss store.Store) {
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	defer cancel()
+func TestBrowserIntegrityGroupCapacity(
+	t *testing.T, ss store.Store, refreshLease func(*testing.T, context.Context, model.AttemptParticipationID),
+) {
+	ctx := t.Context()
 	policyFor := func(round int) model.BrowserPolicy {
 		rules := make([]model.BrowserPolicyRule, 128)
 		for i := range rules {
@@ -228,6 +229,10 @@ func TestBrowserIntegrityGroupCapacity(t *testing.T, ss store.Store) {
 	}
 	prepareParticipationSecurityControl(t, ctx, ss, renewal)
 	renew := func() {
+		t.Helper()
+		if refreshLease != nil && renewal.Sequence > 0 {
+			refreshLease(t, ctx, connected.Participation.ID)
+		}
 		renewal.Sequence++
 		_, err := ss.ExamAttemptParticipation().RenewParticipation(ctx, renewal)
 		require.NoError(t, err)
@@ -238,7 +243,7 @@ func TestBrowserIntegrityGroupCapacity(t *testing.T, ss store.Store) {
 		if round > 0 {
 			policy = policyFor(round)
 			key := fmt.Sprintf("group-correction-%d", round)
-			corrected, err := ss.ExamCorrection().Apply(ctx, &store.ExamCorrectionApplication{RevisionID: model.NewExamRevisionID(), ExamID: f.examID, SittingID: f.sitting.ID, CurrentRevisionID: f.revisionID, ExpectedSittingRevision: f.sitting.Revision, ActorUserID: f.manager.ID, Resources: []store.ExamCorrectionResourceManifestItem{}, BrowserPolicy: &policy, CandidateSummary: "Updated browser references", AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser}, PrivateReason: "Verify bounded Browser groups across revisions", AppliedAt: model.NowUTC(), AuditEventID: saveExamSittingAudit(t, ctx, ss, f.manager.ID, f.examID, f.unitID).ID, AuditAt: model.NowUTC()}, examCommand(f.manager.ID, "exam.sitting.correction.apply", key, key))
+			corrected, err := ss.ExamCorrection().Apply(ctx, &store.ExamCorrectionApplication{RevisionID: model.NewExamRevisionID(), ExamID: f.examID, SittingID: f.sitting.ID, CurrentRevisionID: f.revisionID, ExpectedSittingRevision: f.sitting.Revision, ActorUserID: f.manager.ID, Resources: []store.ExamCorrectionResourceManifestItem{}, BrowserPolicy: &policy, CandidateSummary: "Updated browser references", AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser}, PrivateReason: "Verify bounded Browser groups across revisions", AppliedAt: DatabaseNow(t, ss), AuditEventID: saveExamSittingAudit(t, ctx, ss, f.manager.ID, f.examID, f.unitID).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, "exam.sitting.correction.apply", key, key))
 			require.NoError(t, err)
 			f.revisionID = corrected.Revision.ID
 			f.sitting = corrected.Sitting.Sitting
@@ -275,13 +280,9 @@ func TestBrowserIntegrityGroupCapacity(t *testing.T, ss store.Store) {
 			require.NoError(t, err)
 		}
 		predecessor = source
-		// Allow the real shared two-per-second bucket to replenish between rounds.
+		// Replenish the shared two-per-second bucket between rounds.
 		if round < 2 {
-			select {
-			case <-time.After(time.Second):
-			case <-ctx.Done():
-				require.FailNow(t, fmt.Sprint(ctx.Err()))
-			}
+			AdvanceClock(t, ss, time.Second)
 		}
 	}
 	budget, err := ss.DeliveryBudget().DeliveryBudget(ctx, store.DeliveryBudgetAccess{Access: access, ParticipationID: connected.Participation.ID})
@@ -302,7 +303,7 @@ func TestBrowserIntegrityGroupCapacity(t *testing.T, ss store.Store) {
 			},
 			ExpectedCurrentRevisionID: f.revisionID,
 			ExpectedWorkspaceCursor:   connected.Workspace.Cursor,
-		}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: model.NowUTC()}
+		}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: DatabaseNow(t, ss)}
 	attachSubmissionReceipt(t, ctx, ss, f.candidate, seal)
 	sealed, err := ss.ExamSubmission().Seal(ctx, seal, examCommand(f.candidate.ID, store.ExamSubmissionSealOperation, "group-seal", "group-seal"))
 	require.NoError(t, err)
@@ -381,7 +382,7 @@ func TestBrowserIntegrityCopyBoundaries(t *testing.T, ss store.Store, seed func(
 					},
 					ExpectedCurrentRevisionID: f.revisionID,
 					ExpectedWorkspaceCursor:   connected.Workspace.Cursor,
-				}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: model.NowUTC()}
+				}, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: DatabaseNow(t, ss)}
 			attachSubmissionReceipt(t, ctx, ss, f.candidate, seal)
 			sealed, err := ss.ExamSubmission().Seal(ctx, seal, examCommand(f.candidate.ID, store.ExamSubmissionSealOperation, "copy-seal", "copy-seal"))
 			require.NoError(t, err)
@@ -391,9 +392,9 @@ func TestBrowserIntegrityCopyBoundaries(t *testing.T, ss store.Store, seed func(
 			require.Len(t, flags.Items, 1)
 			require.Equal(t, copies, int64(flags.Items[0].EvidenceCount))
 			require.Equal(t, 2-copies, flags.Items[0].OverflowCount)
-			decision, err := ss.ExamIntegrityReview().SaveDecision(ctx, &store.ExamIntegrityReviewDecisionMutation{SubmissionID: sub, ReviewID: model.NewSubmissionReviewID(), DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flags.Items[0].Flag.ID, ActorUserID: f.manager.ID, Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "Explicitly acknowledge bounded count-only evidence", ChangedAt: model.NowUTC(), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, sub, model.ActionSubmissionReview).ID, AuditAt: model.NowUTC()}, examCommand(f.manager.ID, store.ExamIntegrityReviewDecisionOperation, "copy-decision", "copy-decision"))
+			decision, err := ss.ExamIntegrityReview().SaveDecision(ctx, &store.ExamIntegrityReviewDecisionMutation{SubmissionID: sub, ReviewID: model.NewSubmissionReviewID(), DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flags.Items[0].Flag.ID, ActorUserID: f.manager.ID, Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "Explicitly acknowledge bounded count-only evidence", ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, sub, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, store.ExamIntegrityReviewDecisionOperation, "copy-decision", "copy-decision"))
 			require.NoError(t, err)
-			_, err = ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{SubmissionID: sub, ReviewID: decision.Review.ID, ActorUserID: f.manager.ID, ExpectedRevision: decision.Review.Revision, ChangedAt: model.NowUTC(), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, sub, model.ActionSubmissionReview).ID, AuditAt: model.NowUTC()}, examCommand(f.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "copy-finalize", "copy-finalize"))
+			_, err = ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{SubmissionID: sub, ReviewID: decision.Review.ID, ActorUserID: f.manager.ID, ExpectedRevision: decision.Review.Revision, ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, sub, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "copy-finalize", "copy-finalize"))
 			require.NoError(t, err)
 		})
 	}

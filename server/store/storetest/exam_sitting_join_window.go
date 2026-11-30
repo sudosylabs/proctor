@@ -9,7 +9,7 @@ package storetest
 
 import (
 	"context"
-	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -29,35 +29,25 @@ func TestExamSittingJoinWindow(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	fixture := newExamAttemptFixture(t, ctx, ss)
 
-	var sitting *model.ExamSitting
-	for scheduleAttempt := 1; ; scheduleAttempt++ {
-		opensAt := model.NowUTC().Add(2 * time.Second)
-		start, end := opensAt.Add(3*time.Second), opensAt.Add(time.Hour)
-		window := model.ExamSittingJoinWindow{OpensAt: model.OptionalTimeFrom(opensAt), ClosesAt: model.OptionalTimeFrom(start.Add(2 * time.Second))}
-		candidate, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID, fixture.class.ID, start, end, window, model.NowUTC())
-		require.NoError(t, err)
+	now := DatabaseNow(t, ss)
+	opensAt := now.Add(time.Minute)
+	start, end := opensAt.Add(10*time.Second), opensAt.Add(time.Hour)
+	window := model.ExamSittingJoinWindow{OpensAt: model.OptionalTimeFrom(opensAt), ClosesAt: model.OptionalTimeFrom(start.Add(5 * time.Second))}
+	sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID, fixture.class.ID, start, end, window, now)
+	require.NoError(t, err)
 
-		schedule := func(openAt time.Time, key string) error {
-			openJob, deadlineJob := newExamSittingLifecycleJobs(t, candidate.ID, 1, openAt, end)
-			_, scheduleErr := ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: candidate, OpenJob: openJob, DeadlineJob: deadlineJob,
-				ActorUserID:  fixture.manager.ID,
-				AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC(),
-				Mail: newExamSittingMailFanout(t, fixture.manager.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)},
-				examCommand(fixture.manager.ID, "exam.sitting.schedule", key, key))
-			return scheduleErr
-		}
-		var invalid *store.ErrInvalidInput
-		require.ErrorAs(t, schedule(opensAt, "join-window-early-job"), &invalid, "the sitting still opens at its scheduled start")
-
-		err = schedule(start, "join-window-"+string(rune('0'+scheduleAttempt)))
-		var conflict *store.ErrConflict
-		if scheduleAttempt < 5 && errors.As(err, &conflict) && conflict.Constraint == "exam_sitting_not_future" {
-			continue
-		}
-		require.NoError(t, err)
-		sitting = candidate
-		break
+	schedule := func(openAt time.Time, key string) error {
+		openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, openAt, end)
+		_, scheduleErr := ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting, OpenJob: openJob, DeadlineJob: deadlineJob,
+			ActorUserID:  fixture.manager.ID,
+			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
+			Mail: newExamSittingMailFanout(t, fixture.manager.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)},
+			examCommand(fixture.manager.ID, "exam.sitting.schedule", key, key))
+		return scheduleErr
 	}
+	var invalid *store.ErrInvalidInput
+	require.ErrorAs(t, schedule(opensAt, "join-window-early-job"), &invalid, "the sitting still opens at its scheduled start")
+	require.NoError(t, schedule(start, "join-window"))
 
 	stored, err := ss.ExamSitting().Get(ctx, fixture.examID, sitting.ID)
 	require.NoError(t, err)
@@ -81,7 +71,7 @@ func TestExamSittingJoinWindow(t *testing.T, ss store.Store) {
 			DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, AttemptID: model.NewExamAttemptID(), WorkspaceID: model.NewExamAttemptWorkspaceID(),
 			ParticipationID: model.NewAttemptParticipationID(), ConnectionID: model.NewAttemptConnectionID(),
 			ContinuityCredentialHash: model.HashToken(model.NewCredentialToken())}
-		input.AuditEventID, input.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, model.NowUTC()
+		input.AuditEventID, input.AuditAt = saveExamAttemptAudit(t, ctx, ss, fixture).ID, DatabaseNow(t, ss)
 		prepareExamAttemptConnect(t, ctx, ss, input)
 		result, connectErr := ss.ExamAttemptParticipation().Connect(ctx, input, examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, key, key))
 		return input, result, connectErr
@@ -105,13 +95,13 @@ func TestExamSittingJoinWindow(t *testing.T, ss store.Store) {
 	require.Equal(t, store.CandidateExamAccessNotOpen, activityItem(fixture.candidate, fixture.session).AccessState, "before the window the sitting is not open")
 
 	late := saveUser(t, ctx, ss)
-	_, err = seeder(ss).SeedAffiliation(ctx, &model.Affiliation{UserID: late.ID, Kind: model.AffiliationStudent, StartsAt: model.NowUTC().Add(-time.Hour)})
+	_, err = seeder(ss).SeedAffiliation(ctx, &model.Affiliation{UserID: late.ID, Kind: model.AffiliationStudent, StartsAt: DatabaseNow(t, ss).Add(-time.Hour)})
 	require.NoError(t, err)
-	_, err = seeder(ss).SeedClassEnrollment(ctx, &model.ClassMember{ClassID: fixture.class.ID, UserID: late.ID, StartsAt: model.NowUTC().Add(-time.Minute)})
+	_, err = seeder(ss).SeedClassEnrollment(ctx, &model.ClassMember{ClassID: fixture.class.ID, UserID: late.ID, StartsAt: DatabaseNow(t, ss).Add(-time.Minute)})
 	require.NoError(t, err)
 	lateSession := saveRegisteredDesktopSession(t, ctx, ss, late.ID, fixture.institutionID)
 
-	WaitUntilPassed(t, ctx, ss, sitting.JoinWindow.OpensAt.Time)
+	AdvanceClockPast(t, ss, sitting.JoinWindow.OpensAt.Time)
 	require.NoError(t, overview(), "a candidate who joined early can run the readiness checks")
 	waiting := activityItem(fixture.candidate, fixture.session)
 	require.Equal(t, store.CandidateExamAccessWaiting, waiting.AccessState, "the candidate is told they are waiting for the start")
@@ -124,9 +114,18 @@ func TestExamSittingJoinWindow(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.Equal(t, model.ExamSittingScheduled, stillScheduled.Sitting.State, "the sitting does not open early")
 
-	WaitUntilPassed(t, ctx, ss, sitting.ScheduledStartAt)
+	listedAsDue := func() bool {
+		due, listErr := ss.ExamSitting().ListLifecycleDue(ctx, store.ExamSittingLifecycleDueOptions{Limit: 201})
+		require.NoError(t, listErr)
+		return slices.ContainsFunc(due, func(row store.ExamSittingLifecycleDue) bool {
+			return row.Value.Sitting.ID == sitting.ID
+		})
+	}
+	require.False(t, listedAsDue(), "the start is not due during the early join window")
+	AdvanceClockPast(t, ss, sitting.ScheduledStartAt)
+	require.True(t, listedAsDue(), "the start is due after advancing the Store clock")
 	opened, err := ss.ExamSitting().AdvanceDue(ctx, &store.ExamSittingDueAdvance{SittingID: sitting.ID,
-		AuditEventID: saveExamSittingSystemAudit(t, ctx, ss, sitting.ID, fixture.unitID).ID, AuditAt: model.NowUTC()})
+		AuditEventID: saveExamSittingSystemAudit(t, ctx, ss, sitting.ID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.Equal(t, model.ExamSittingOpen, opened.Value.Sitting.State, "the sitting opens at its scheduled start")
 	require.False(t, opened.Value.Sitting.OpenedAt.Time.Before(sitting.ScheduledStartAt), "the sitting opened before its scheduled start")
@@ -137,7 +136,7 @@ func TestExamSittingJoinWindow(t *testing.T, ss store.Store) {
 	require.True(t, first.FirstAdmission)
 	require.False(t, first.Attempt.CreatedAt.Before(sitting.ScheduledStartAt), "the Attempt starts no earlier than the scheduled start")
 
-	WaitUntilPassed(t, ctx, ss, sitting.JoinWindow.ClosesAt.Time)
+	AdvanceClockPast(t, ss, sitting.JoinWindow.ClosesAt.Time)
 	lateFixture := joined
 	lateFixture.candidate, lateFixture.session = late, lateSession
 	lateInput, _, err := connect(lateFixture, "join-window-late")
@@ -149,7 +148,7 @@ func TestExamSittingJoinWindow(t *testing.T, ss store.Store) {
 	resume.Security = model.ConnectSecurity{Kind: "resume", ParticipationID: first.Participation.ID, Generation: first.Participation.Generation, PolicyDigest: first.Security.Policy.Digest}
 	resume.AttemptID, resume.WorkspaceID = model.NewExamAttemptID(), model.NewExamAttemptWorkspaceID()
 	resume.ParticipationID, resume.ConnectionID = model.NewAttemptParticipationID(), model.NewAttemptConnectionID()
-	resume.AuditEventID, resume.AuditAt = saveExamAttemptAudit(t, ctx, ss, joined).ID, model.NowUTC()
+	resume.AuditEventID, resume.AuditAt = saveExamAttemptAudit(t, ctx, ss, joined).ID, DatabaseNow(t, ss)
 	resumed, err := ss.ExamAttemptParticipation().Connect(ctx, &resume,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "join-window-resume", "join-window-resume"))
 	require.NoError(t, err, "a started candidate reconnects after the window closes")
@@ -168,7 +167,7 @@ func TestExamSittingJoinWindowUpdate(t *testing.T, ss store.Store) {
 	fixture := newExamSittingFixture(t, ctx, ss)
 	start := fixture.period.StartsAt.Add(2 * time.Hour)
 	end := start.Add(2 * time.Hour)
-	sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID, fixture.class.ID, start, end, model.ExamSittingJoinWindow{}, model.NowUTC())
+	sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID, fixture.class.ID, start, end, model.ExamSittingJoinWindow{}, DatabaseNow(t, ss))
 	require.NoError(t, err)
 	candidateInput := newUser()
 	candidateInput.EmailVerified = true
@@ -177,16 +176,16 @@ func TestExamSittingJoinWindowUpdate(t *testing.T, ss store.Store) {
 	_, err = seeder(ss).SeedAffiliation(ctx, &model.Affiliation{UserID: candidate.ID, Kind: model.AffiliationStudent, StartsAt: fixture.period.StartsAt})
 	require.NoError(t, err)
 	member := &model.ClassMember{ClassID: fixture.class.ID, UserID: candidate.ID, AcademicPeriodID: fixture.period.ID, StartsAt: fixture.period.StartsAt}
-	member.PrepareCreate(model.NewClassMemberID(), model.NowUTC())
+	member.PrepareCreate(model.NewClassMemberID(), DatabaseNow(t, ss))
 	_, err = ss.ClassMember().Enroll(ctx, &store.ClassMemberEnrollment{Member: member, Recipient: candidate,
 		Notice:       classMemberPreparedMail(t, member, model.MailTemplateAcademicClassEnrolled, member.CreatedAt),
-		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: model.NowUTC()})
+		AuditEventID: saveClassMemberAuditAttempt(t, ctx, ss, fixture.class.ID.String()).ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	scheduleMail := newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)
 
 	openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, start, end)
 	_, err = ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting, OpenJob: openJob, DeadlineJob: deadlineJob, ActorUserID: fixture.actor.ID,
-		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC(),
+		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
 		Mail: scheduleMail},
 		examCommand(fixture.actor.ID, "exam.sitting.schedule", "join-update-schedule", "join-update-schedule"))
 	require.NoError(t, err)
@@ -197,7 +196,7 @@ func TestExamSittingJoinWindowUpdate(t *testing.T, ss store.Store) {
 			ExamID: fixture.examID, SittingID: sitting.ID, ActorUserID: fixture.actor.ID, ExpectedRevision: revision,
 			ExamRevisionID: fixture.revisionID, ClassID: fixture.class.ID, ScheduledStartAt: start, ScheduledEndAt: end,
 			JoinWindow: window, OpenJob: openJob, DeadlineJob: deadlineJob,
-			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC(),
+			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
 		}, examCommand(fixture.actor.ID, "exam.sitting.schedule.update", key, key))
 	}
 

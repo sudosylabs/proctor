@@ -59,10 +59,10 @@ func checkAttemptEnvironmentOwner(
 		JOIN exam_attempt_environments environment ON environment.exam_attempt_id = lease.exam_attempt_id
 		WHERE lease.exam_attempt_id = ?
 			AND lease.fence = ?
-			AND lease.expires_at > statement_timestamp()
+			AND lease.expires_at > `+sqlStatementNow+`
 			AND environment.incarnation = ?
 			AND environment.state <> 'ended'
-		FOR SHARE OF lease, environment`, access.AttemptID.String(), access.Fence, access.Incarnation); err != nil {
+		FOR SHARE OF lease, environment`, access.AttemptID.String(), access.Fence, tx.clock().offsetMicroseconds(), access.Incarnation); err != nil {
 		return fmt.Errorf("check execution environment owner: %w", err)
 	}
 	if len(current) != 1 {

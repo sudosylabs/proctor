@@ -219,8 +219,8 @@ func (s *SQLExamSubmissionStore) PrepareAutomaticSeal(ctx context.Context,
 		if current != target {
 			return nil, store.NewErrNotFound("exam_submission_automatic_target", target.AttemptID.String())
 		}
-		var databaseNow time.Time
-		if err = tx.Get(ctx, &databaseNow, `SELECT statement_timestamp()`); err != nil {
+		databaseNow, err := databaseWallTime(ctx, tx)
+		if err != nil {
 			return nil, fmt.Errorf("read automatic Exam Submission preparation time: %w", err)
 		}
 		return &store.ExamSubmissionAutomaticSealPreparation{Replayed: row.AttemptState == string(model.ExamAttemptSubmitted),
@@ -281,8 +281,8 @@ func sealAutomaticExamSubmission(
 	}
 
 	unresolved := accounting.Unresolved
-	var databaseNow time.Time
-	if err = tx.Get(ctx, &databaseNow, `SELECT statement_timestamp()`); err != nil {
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return nil, fmt.Errorf("read automatic Exam Submission time: %w", err)
 	}
 

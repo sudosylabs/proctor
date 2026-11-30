@@ -213,7 +213,7 @@ func TestMFAAssistedResetAtomicRetirementAndRestrictedReenrollment(t *testing.T)
 			Status: model.AuditStatusAttempt, NodeID: "recovery-fence",
 		})
 		require.NoError(t, auditErr)
-		storetest.AdvanceClock(t, s, activated.Session.IdleExpiresAt.Sub(storetest.DatabaseNow(t, s))+time.Second)
+		storetest.AdvanceClockPast(t, s, activated.Session.IdleExpiresAt)
 		sourceErr := requireMFARecoveryAuthenticationMethodSource(ctx, s.GetMaster(), f.target.ID, audit.ID)
 		require.True(t, store.IsNotFound(sourceErr), "expired source retained credential change authority: %v", sourceErr)
 	})

@@ -386,10 +386,10 @@ func (s *SQLExamAttemptParticipationStore) examAttemptConnectResult(
 		LeaseCurrent    bool           `db:"lease_current"`
 	}](ctx, s.GetMaster(), "attempt_participation", participationID.String(), `SELECT state, generation, renewal_sequence,
 			started_at, updated_at, lease_expires_at, ended_at, end_reason,
-			lease_expires_at > statement_timestamp() AS lease_current
+			lease_expires_at > `+sqlStatementNow+` AS lease_current
 		FROM exam_attempt_participations
 		WHERE id = ?
-			AND exam_attempt_id = ?`, participationID.String(), attemptID.String())
+			AND exam_attempt_id = ?`, s.GetMaster().clock().offsetMicroseconds(), participationID.String(), attemptID.String())
 	if readErr != nil {
 		return nil, readErr
 	}
@@ -474,7 +474,7 @@ func (s *SQLExamAttemptParticipationStore) loadConnectRuntimeCapabilities(
 		RuntimeAvailable     bool      `db:"runtime_available"`
 	}](ctx, s.GetMaster(), "exam_attempt", outcome.AttemptID, `SELECT a.attempt_configuration_canonical, a.attempt_configuration_digest,
 			a.admission_revision_id, s.exam_revision_id AS current_revision_id,
-			s.state AS sitting_state, statement_timestamp() AS database_now, r.policy_canonical,
+			s.state AS sitting_state, `+sqlStatementNow+` AS database_now, r.policy_canonical,
 			r.browser_policy_canonical, r.browser_policy_digest, r.number AS policy_revision_number,
 			EXISTS(
 				SELECT 1
@@ -502,7 +502,7 @@ func (s *SQLExamAttemptParticipationStore) loadConnectRuntimeCapabilities(
 			AND r.exam_id = s.exam_id
 			AND r.sealed = true
 		WHERE a.id = ?
-			AND a.candidate_user_id = ?`, outcome.ParticipationID, outcome.ConnectionID, outcome.SessionID, outcome.SessionID, outcome.AttemptID, outcome.CandidateID)
+			AND a.candidate_user_id = ?`, s.GetMaster().clock().offsetMicroseconds(), outcome.ParticipationID, outcome.ConnectionID, outcome.SessionID, outcome.SessionID, outcome.AttemptID, outcome.CandidateID)
 	if err != nil {
 		return model.AttemptConfiguration{}, store.CandidateRuntimeCapabilities{}, nil, nil, err
 	}
@@ -730,9 +730,9 @@ func (s *SQLExamAttemptParticipationStore) CloseConnection(
 
 		changed := row.State == string(model.AttemptConnectionOpen)
 		if changed {
-			var now time.Time
-			if err = tx.Get(ctx, &now, `SELECT statement_timestamp()`); err != nil {
-				return nil, err
+			now, readErr := databaseWallTime(ctx, tx)
+			if readErr != nil {
+				return nil, readErr
 			}
 
 			if _, err = tx.Exec(ctx, `UPDATE exam_attempt_connections

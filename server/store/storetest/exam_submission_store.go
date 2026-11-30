@@ -108,7 +108,7 @@ func TestExamSubmissionStore(t *testing.T, ss store.Store, submissions store.Exa
 		AttemptID: model.NewExamAttemptID(), WorkspaceID: model.NewExamAttemptWorkspaceID(),
 		ParticipationID: model.NewAttemptParticipationID(), ConnectionID: model.NewAttemptConnectionID(),
 		ContinuityCredentialHash: credentialHash,
-		AuditEventID:             saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC(),
+		AuditEventID:             saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss),
 	}
 	prepareExamAttemptConnect(t, ctx, ss, connect)
 	connected, err := ss.ExamAttemptParticipation().Connect(ctx, connect,
@@ -382,8 +382,8 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 			CurrentRevisionID: fixture.revisionID, ExpectedSittingRevision: fixture.sitting.Revision,
 			ActorUserID: fixture.manager.ID, InstructionsMarkdown: &firstInstructions,
 			AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser, model.CandidateCapabilitySubmission, model.CandidateCapabilityWorkspace}, CandidateSummary: "The first correction changes the instructions.", AcknowledgementRequired: true,
-			PrivateReason: "exercise ordered acknowledgement", AppliedAt: model.NowUTC(),
-			AuditEventID: firstAudit.ID, AuditAt: model.NowUTC(),
+			PrivateReason: "exercise ordered acknowledgement", AppliedAt: DatabaseNow(t, ss),
+			AuditEventID: firstAudit.ID, AuditAt: DatabaseNow(t, ss),
 		}, examCommand(fixture.manager.ID, "exam.correction.apply", "correction-acknowledgement-first", "correction-acknowledgement-first"))
 		require.NoError(t, err)
 		require.True(t, first.ConsistentWith(fixture.examID, fixture.sitting.ID, fixture.revisionID, fixture.sitting.Revision), "Apply returned a result inconsistent with its request")
@@ -394,8 +394,8 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 			CurrentRevisionID: first.Revision.ID, ExpectedSittingRevision: first.Sitting.Sitting.Revision,
 			ActorUserID: fixture.manager.ID, InstructionsMarkdown: &secondInstructions,
 			AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser, model.CandidateCapabilitySubmission, model.CandidateCapabilityWorkspace}, CandidateSummary: "The second correction changes the instructions again.", AcknowledgementRequired: true,
-			PrivateReason: "exercise ordered acknowledgement", AppliedAt: model.NowUTC(),
-			AuditEventID: secondAudit.ID, AuditAt: model.NowUTC(),
+			PrivateReason: "exercise ordered acknowledgement", AppliedAt: DatabaseNow(t, ss),
+			AuditEventID: secondAudit.ID, AuditAt: DatabaseNow(t, ss),
 		}, examCommand(fixture.manager.ID, "exam.correction.apply", "correction-acknowledgement-second", "correction-acknowledgement-second"))
 		require.NoError(t, err)
 		require.True(t, second.ConsistentWith(fixture.examID, fixture.sitting.ID, first.Revision.ID, first.Sitting.Sitting.Revision), "Apply returned a result inconsistent with its request")
@@ -432,7 +432,7 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 
 		blockedAccess := submissionAccess(focusAccess, second.Revision.ID, connected.Workspace.Cursor, 0)
 		blockedSubmission := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: blockedAccess,
-			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 		attachSubmissionReceipt(t, ctx, ss, fixture.candidate, blockedSubmission)
 		_, err = submissions.Seal(ctx, blockedSubmission,
 			examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation,
@@ -441,8 +441,8 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 
 		paused, err := ss.ExamSitting().Pause(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
 			SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: second.Sitting.Sitting.Revision,
-			PrivateReason: "prove acknowledgement remains allowed while paused", ChangedAt: model.NowUTC(),
-			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC()},
+			PrivateReason: "prove acknowledgement remains allowed while paused", ChangedAt: DatabaseNow(t, ss),
+			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
 			examCommand(fixture.manager.ID, "exam.sitting.pause", "correction-acknowledgement-pause", "correction-acknowledgement-pause"))
 		require.NoError(t, err)
 		firstInputs := [2]*store.ExamAttemptCorrectionAcknowledgement{
@@ -553,7 +553,7 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 		require.Equal(t, model.CorrectionAcknowledgementAcknowledged, presentation.LiveCorrections[1].AcknowledgementState)
 
 		pausedSubmission := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: blockedAccess,
-			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 		attachSubmissionReceipt(t, ctx, ss, fixture.candidate, pausedSubmission)
 		_, err = submissions.Seal(ctx, pausedSubmission,
 			examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation,
@@ -561,8 +561,8 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 		requireConflictConstraint(t, err, "exam_sitting_state")
 		resumed, err := ss.ExamSitting().Resume(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
 			SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: paused.Value.Sitting.Revision,
-			PrivateReason: "finish correction acknowledgement conformance", ChangedAt: model.NowUTC(),
-			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC()},
+			PrivateReason: "finish correction acknowledgement conformance", ChangedAt: DatabaseNow(t, ss),
+			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
 			examCommand(fixture.manager.ID, "exam.sitting.resume", "correction-acknowledgement-resume", "correction-acknowledgement-resume"))
 		require.NoError(t, err)
 		require.Equal(t, model.ExamSittingOpen, resumed.Value.Sitting.State)
@@ -572,9 +572,9 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 			CurrentRevisionID: second.Revision.ID, ExpectedSittingRevision: resumed.Value.Sitting.Revision,
 			ActorUserID: fixture.manager.ID, InstructionsMarkdown: &thirdInstructions,
 			AffectedCapabilities: []model.CandidateCapability{model.CandidateCapabilityBrowser, model.CandidateCapabilitySubmission, model.CandidateCapabilityWorkspace}, CandidateSummary: "A later correction changes the instructions without requiring acknowledgement.",
-			PrivateReason: "prove retained acknowledgement replay after a later correction", AppliedAt: model.NowUTC(),
+			PrivateReason: "prove retained acknowledgement replay after a later correction", AppliedAt: DatabaseNow(t, ss),
 			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID,
-			AuditAt:      model.NowUTC(),
+			AuditAt:      DatabaseNow(t, ss),
 		}, examCommand(fixture.manager.ID, "exam.correction.apply",
 			"correction-acknowledgement-third", "correction-acknowledgement-third"))
 		require.NoError(t, err)
@@ -601,7 +601,7 @@ func testExamCorrectionAcknowledgement(t *testing.T, ctx context.Context, ss sto
 		require.Equal(t, acknowledged.AcknowledgedAt, duplicate.AcknowledgedAt)
 		blockedAccess.ExpectedCurrentRevisionID = third.Revision.ID
 		terminalInput := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: blockedAccess,
-			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 		attachSubmissionReceipt(t, ctx, ss, fixture.candidate, terminalInput)
 		sealed, err := submissions.Seal(ctx, terminalInput,
 			examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation,
@@ -740,7 +740,7 @@ func testAutomaticExamSubmissionSealing(t *testing.T, ctx context.Context, ss st
 		submitted, submittedAccess := connectFocusLossFixture(t, ctx, ss, submittedFixture, "automatic-submitted-connect")
 		submittedSealAccess := submissionAccess(submittedAccess, submittedFixture.sitting.ExamRevisionID, submitted.Workspace.Cursor, 0)
 		submittedInput := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: submittedSealAccess,
-			AuditEventID: saveExamAttemptAudit(t, ctx, ss, submittedFixture).ID, AuditAt: model.NowUTC()}
+			AuditEventID: saveExamAttemptAudit(t, ctx, ss, submittedFixture).ID, AuditAt: DatabaseNow(t, ss)}
 		attachSubmissionReceipt(t, ctx, ss, submittedFixture.candidate, submittedInput)
 		alreadySubmitted, err := submissions.Seal(ctx, submittedInput,
 			examCommand(submittedFixture.candidate.ID, store.ExamSubmissionSealOperation,
@@ -765,13 +765,13 @@ func testAutomaticExamSubmissionSealing(t *testing.T, ctx context.Context, ss st
 			Sequence:                           1,
 		}
 		prepareParticipationSecurityControl(t, ctx, ss, renewal)
-		closeAt := model.NowUTC()
+		closeAt := DatabaseNow(t, ss)
 		closing, err := ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
 			SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: fixture.sitting.Revision,
 			FinalizeJob:   newExamSittingFinalizeJob(t, fixture.sitting.ID, fixture.sitting.Revision+1, closeAt),
 			PrivateReason: "finish every acknowledged Attempt", ChangedAt: closeAt,
 			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID,
-			AuditAt:      model.NowUTC()},
+			AuditAt:      DatabaseNow(t, ss)},
 			examCommand(fixture.manager.ID, "exam.sitting.close", "automatic-close", "automatic-close"))
 		require.NoError(t, err)
 		require.True(t, closing.Changed)
@@ -781,7 +781,7 @@ func testAutomaticExamSubmissionSealing(t *testing.T, ctx context.Context, ss st
 
 		unfinished, err := ss.ExamSitting().FinishSealing(ctx, &store.ExamSittingFinishSealing{SittingID: fixture.sitting.ID,
 			AuditEventID: saveExamSittingSystemAudit(t, ctx, ss, fixture.sitting.ID, fixture.unitID).ID,
-			AuditAt:      model.NowUTC()})
+			AuditAt:      DatabaseNow(t, ss)})
 		require.NoError(t, err)
 		require.False(t, unfinished.Changed)
 		require.Equal(t, model.ExamSittingClosing, unfinished.Value.Sitting.State)
@@ -891,7 +891,7 @@ func testAutomaticExamSubmissionSealing(t *testing.T, ctx context.Context, ss st
 		require.Empty(t, remaining)
 		closed, err := ss.ExamSitting().FinishSealing(ctx, &store.ExamSittingFinishSealing{SittingID: fixture.sitting.ID,
 			AuditEventID: saveExamSittingSystemAudit(t, ctx, ss, fixture.sitting.ID, fixture.unitID).ID,
-			AuditAt:      model.NowUTC()})
+			AuditAt:      DatabaseNow(t, ss)})
 		require.NoError(t, err)
 		require.True(t, closed.Changed)
 		require.Equal(t, store.ExamSittingTransitionSealingCompleted, closed.Transition)
@@ -1071,7 +1071,7 @@ func testExamSubmissionRollback(t *testing.T, ctx context.Context, ss store.Stor
 	connected, focusAccess := connectFocusLossFixture(t, ctx, ss, fixture, "submission-rollback-connect")
 	access := submissionAccess(focusAccess, fixture.sitting.ExamRevisionID, connected.Workspace.Cursor, 0)
 	input := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: access,
-		AuditEventID: model.NewAuditEventID(), AuditAt: model.NowUTC()}
+		AuditEventID: model.NewAuditEventID(), AuditAt: DatabaseNow(t, ss)}
 	attachSubmissionReceipt(t, ctx, ss, fixture.candidate, input)
 	command := examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "submission-rollback", "submission-rollback")
 	_, err := submissions.Seal(ctx, input, command)
@@ -1113,7 +1113,7 @@ func testExamSubmissionIntegrityGap(t *testing.T, ctx context.Context, ss store.
 	require.False(t, gap.ThresholdCrossed)
 	stale := submissionAccess(focusAccess, fixture.sitting.ExamRevisionID, connected.Workspace.Cursor, 1)
 	staleInput := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: stale,
-		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	if _, err := submissions.Seal(ctx, staleInput,
 		examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "submission-stale-focus", "submission-stale-focus")); err == nil {
 		require.FailNow(t, "Seal(with final Focus Loss sequence behind accepted high-water) succeeded")
@@ -1122,7 +1122,7 @@ func testExamSubmissionIntegrityGap(t *testing.T, ctx context.Context, ss store.
 	}
 	access := submissionAccess(focusAccess, fixture.sitting.ExamRevisionID, connected.Workspace.Cursor, 5)
 	input := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: access,
-		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	attachSubmissionReceipt(t, ctx, ss, fixture.candidate, input)
 	sealed, err := submissions.Seal(ctx, input,
 		examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "submission-gapped", "submission-gapped"))
@@ -1160,7 +1160,7 @@ func testExamSubmissionHistoricalIntegrityGap(t *testing.T, ctx context.Context,
 		SittingID: fixture.sitting.ID, AttemptID: connected.Attempt.ID, SuspensionID: crossed.Suspension.ID,
 		ActorUserID: fixture.manager.ID, ExpectedRevision: crossed.Attempt.Revision,
 		PrivateReason: "verify Submission retains uncertainty across Participation generations",
-		AuditEventID:  saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()},
+		AuditEventID:  saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(fixture.manager.ID, store.ExamAttemptReallowOperation, "submission-history-reallow", "submission-history-reallow"))
 	require.NoError(t, err)
 	require.Equal(t, model.ExamAttemptReady, reallowed.Attempt.State)
@@ -1172,7 +1172,7 @@ func testExamSubmissionHistoricalIntegrityGap(t *testing.T, ctx context.Context,
 		AttemptID:   model.NewExamAttemptID(),
 		WorkspaceID: model.NewExamAttemptWorkspaceID(), ParticipationID: model.NewAttemptParticipationID(),
 		ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: secondCredentialHash,
-		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	prepareExamAttemptConnect(t, ctx, ss, reconnect)
 	reconnected, err := ss.ExamAttemptParticipation().Connect(ctx, reconnect,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "submission-history-reconnect", "submission-history-reconnect"))
@@ -1194,7 +1194,7 @@ func testExamSubmissionHistoricalIntegrityGap(t *testing.T, ctx context.Context,
 		FinalFocusLossSequence:    2,
 	}
 	input := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: access,
-		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	attachSubmissionReceipt(t, ctx, ss, fixture.candidate, input)
 	sealed, err := submissions.Seal(ctx, input,
 		examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "submission-history-seal", "submission-history-seal"))
@@ -1214,7 +1214,7 @@ func testExamSubmissionAccessFences(t *testing.T, ctx context.Context, ss store.
 		connected, focusAccess := connectFocusLossFixture(t, ctx, ss, fixture, "submission-stale-cursor-connect")
 		access := submissionAccess(focusAccess, fixture.sitting.ExamRevisionID, connected.Workspace.Cursor+1, 0)
 		input := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: access,
-			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 		_, err := submissions.Seal(ctx, input,
 			examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "submission-stale-cursor", "submission-stale-cursor"))
 		requireConflictConstraint(t, err, "attempt_workspace_cursor")
@@ -1226,12 +1226,12 @@ func testExamSubmissionAccessFences(t *testing.T, ctx context.Context, ss store.
 		_, err := ss.ExamAttemptParticipation().CloseConnection(ctx, &store.ExamAttemptConnectionClose{
 			ConnectionID: connected.Connection.ID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
 			Reason:       model.AttemptConnectionCloseTransport,
-			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC(),
+			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss),
 		})
 		require.NoError(t, err)
 		access := submissionAccess(focusAccess, fixture.sitting.ExamRevisionID, connected.Workspace.Cursor, 0)
 		input := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: access,
-			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 		_, err = submissions.Seal(ctx, input,
 			examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "submission-closed", "submission-closed"))
 		requireConflictConstraint(t, err, "attempt_connection_closed")
@@ -1242,13 +1242,13 @@ func testExamSubmissionAccessFences(t *testing.T, ctx context.Context, ss store.
 		connected, focusAccess := connectFocusLossFixture(t, ctx, ss, fixture, "submission-paused-connect")
 		_, err := ss.ExamSitting().Pause(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
 			SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: fixture.sitting.Revision,
-			PrivateReason: "verify voluntary Submission rejects Paused Sitting", ChangedAt: model.NowUTC(),
-			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC()},
+			PrivateReason: "verify voluntary Submission rejects Paused Sitting", ChangedAt: DatabaseNow(t, ss),
+			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
 			examCommand(fixture.manager.ID, "exam.sitting.pause", "submission-pause", "submission-pause"))
 		require.NoError(t, err)
 		access := submissionAccess(focusAccess, fixture.sitting.ExamRevisionID, connected.Workspace.Cursor, 0)
 		input := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: access,
-			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 		_, err = submissions.Seal(ctx, input,
 			examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "submission-paused", "submission-paused"))
 		requireConflictConstraint(t, err, "exam_sitting_state")
@@ -1257,17 +1257,17 @@ func testExamSubmissionAccessFences(t *testing.T, ctx context.Context, ss store.
 	t.Run("Closing Sitting", func(t *testing.T) {
 		fixture := newExamAttemptFixture(t, ctx, ss)
 		connected, focusAccess := connectFocusLossFixture(t, ctx, ss, fixture, "submission-closing-connect")
-		closeAt := model.NowUTC()
+		closeAt := DatabaseNow(t, ss)
 		_, err := ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
 			SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID, ExpectedRevision: fixture.sitting.Revision,
 			FinalizeJob:   newExamSittingFinalizeJob(t, fixture.sitting.ID, fixture.sitting.Revision+1, closeAt),
 			PrivateReason: "verify voluntary Submission rejects Closing Sitting", ChangedAt: closeAt,
-			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: model.NowUTC()},
+			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)},
 			examCommand(fixture.manager.ID, "exam.sitting.close", "submission-close", "submission-close"))
 		require.NoError(t, err)
 		access := submissionAccess(focusAccess, fixture.sitting.ExamRevisionID, connected.Workspace.Cursor, 0)
 		input := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: access,
-			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 		_, err = submissions.Seal(ctx, input,
 			examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "submission-closing", "submission-closing"))
 		requireConflictConstraint(t, err, "exam_sitting_state")
@@ -1286,7 +1286,7 @@ func testExamSubmissionAccessFences(t *testing.T, ctx context.Context, ss store.
 		require.Equal(t, model.ExamAttemptSuspended, crossed.Attempt.State)
 		access := submissionAccess(focusAccess, fixture.sitting.ExamRevisionID, connected.Workspace.Cursor, 1)
 		input := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: access,
-			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 		_, err := submissions.Seal(ctx, input,
 			examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "submission-suspended", "submission-suspended"))
 		require.Error(t, err, "Seal(Suspended Attempt) succeeded")
@@ -1301,12 +1301,12 @@ func testExamSubmissionAccessFences(t *testing.T, ctx context.Context, ss store.
 	t.Run("lost exact Class membership", func(t *testing.T) {
 		fixture := newExamAttemptFixture(t, ctx, ss)
 		connected, focusAccess := connectFocusLossFixture(t, ctx, ss, fixture, "submission-membership-connect")
-		_, err := seeder(ss).SeedClassEnrollmentEnd(ctx, &store.ClassMemberSeedEnd{ID: fixture.membership.ID, ExpectedRevision: fixture.membership.Revision, EndAt: model.NowUTC()})
+		_, err := seeder(ss).SeedClassEnrollmentEnd(ctx, &store.ClassMemberSeedEnd{ID: fixture.membership.ID, ExpectedRevision: fixture.membership.Revision, EndAt: DatabaseNow(t, ss)})
 		require.NoError(t, err)
-		time.Sleep(100 * time.Millisecond)
+		AdvanceClock(t, ss, time.Millisecond)
 		access := submissionAccess(focusAccess, fixture.sitting.ExamRevisionID, connected.Workspace.Cursor, 0)
 		input := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: access,
-			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 		_, err = submissions.Seal(ctx, input,
 			examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "submission-membership", "submission-membership"))
 		require.True(t, store.IsNotFound(err), "Seal(after membership loss) error")
@@ -1325,7 +1325,7 @@ func testExamSubmissionAccessFences(t *testing.T, ctx context.Context, ss store.
 		attachSubmissionReceipt(t, ctx, ss, fixture.candidate, input)
 		changed, err := ss.User().UpdateProfile(ctx, &store.UserProfileUpdate{
 			UserID: fixture.candidate.ID, Changes: changes, ExpectedRevision: fixture.candidate.Revision,
-			AuditEventID: saveUserProfileAuditAttempt(t, ctx, ss, fixture.candidate.ID.String()).ID, AuditAt: model.NowUTC(),
+			AuditEventID: saveUserProfileAuditAttempt(t, ctx, ss, fixture.candidate.ID.String()).ID, AuditAt: DatabaseNow(t, ss),
 		})
 		require.NoError(t, err)
 		require.Greater(t, changed.Revision, input.Recipient.Revision, "the change moved the candidate's revision")
@@ -1353,7 +1353,7 @@ func testIndependentExamSubmissionReplay(t *testing.T, ctx context.Context, ss s
 	connected, focusAccess := connectFocusLossFixture(t, ctx, ss, fixture, "submission-peer-replay-connect")
 	access := submissionAccess(focusAccess, fixture.sitting.ExamRevisionID, connected.Workspace.Cursor, 0)
 	input := &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: access,
-		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	attachSubmissionReceipt(t, ctx, ss, fixture.candidate, input)
 	command := examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation,
 		"submission-peer-replay", "submission-peer-replay")
@@ -1391,7 +1391,7 @@ func testConcurrentExamSubmission(t *testing.T, ctx context.Context, ss store.St
 	commands := [2]*store.CommandIdempotency{}
 	for index := range inputs {
 		inputs[index] = &store.ExamSubmissionSeal{SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(), Access: access,
-			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+			AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 		attachSubmissionReceipt(t, ctx, ss, fixture.candidate, inputs[index])
 		commands[index] = examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation,
 			"submission-concurrent-"+string(rune('a'+index)), "submission-concurrent-"+string(rune('a'+index)))

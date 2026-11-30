@@ -24,7 +24,7 @@ func TestExamResourceStore(t *testing.T, ss store.Store) {
 	institution := saveInstitution(t, ctx, ss)
 	unit := saveAcademicUnit(t, ctx, ss, institution.ID.String(), "", "resource-unit")
 	creator := saveUser(t, ctx, ss)
-	at := model.NowUTC()
+	at := DatabaseNow(t, ss)
 	created := createCatalogExam(t, ctx, ss, unit.ID, creator.ID, at, "resource-exam")
 	examID := created.Value.Exam.ID
 	first := reserveExamResource(t, ctx, ss, examID, creator.ID, model.NewExamResourceID(), "Reference", 0, 1, at.Add(time.Second), model.ExamResourceMediaPDF, nil)
@@ -37,7 +37,7 @@ func TestExamResourceStore(t *testing.T, ss store.Store) {
 	require.Equal(t, "original", finalized.Value.Rendition.Name)
 	replay := *first.finalization
 	replay.AuditEventID = saveExamResourceAudit(t, ctx, ss, examID, creator.ID, unit.ID).ID
-	replay.AuditAt = model.NowUTC()
+	replay.AuditAt = DatabaseNow(t, ss)
 	replayed, err := ss.ExamResource().FinalizeUpload(ctx, &replay, command)
 	require.NoError(t, err)
 	require.True(t, replayed.Replayed)
@@ -141,7 +141,7 @@ func TestExamResourceStore(t *testing.T, ss store.Store) {
 	// durable reservation deliberately leaves a pending revision. It must stay
 	// invisible during the safety window and then enter the shared claimed
 	// revision-prefix cleanup flow without an exam resource-specific object key.
-	abandonedAt := model.NowUTC().Add(-27 * time.Hour)
+	abandonedAt := DatabaseNow(t, ss).Add(-27 * time.Hour)
 	abandoned := reserveExamResource(t, ctx, ss, examID, creator.ID, model.NewExamResourceID(), "Abandoned", 1, 7, abandonedAt, model.ExamResourceMediaText, nil)
 	visible, err := ss.ExamResource().List(ctx, examID)
 	require.NoError(t, err)

@@ -209,7 +209,7 @@ func (s SQLExamSittingStore) ListLifecycleDue(
 		return nil, store.NewErrInvalidInput("exam_sitting", "lifecycle_due_options", nil)
 	}
 
-	query, args := examSittingLifecycleDueQuery(options)
+	query, args := examSittingLifecycleDueQuery(options, s.GetMaster().clock().offsetMicroseconds())
 	rows, err := list[struct {
 		examSittingRow
 		DueAt time.Time `db:"due_at"`
@@ -231,23 +231,23 @@ func (s SQLExamSittingStore) ListLifecycleDue(
 	return result, nil
 }
 
-func examSittingLifecycleDueQuery(options store.ExamSittingLifecycleDueOptions) (string, []any) {
+func examSittingLifecycleDueQuery(options store.ExamSittingLifecycleDueOptions, clockOffset int64) (string, []any) {
 	scheduled := `(
 		SELECT ` + examSittingColumns + `, scheduled_start_at AS due_at
 		FROM exam_sittings
 		WHERE state = 'scheduled'
-			AND scheduled_start_at <= statement_timestamp()`
+			AND scheduled_start_at <= ` + sqlStatementNow
 	deadline := `(
 		SELECT ` + examSittingColumns + `, scheduled_end_at AS due_at
 		FROM exam_sittings
 		WHERE state IN ('open', 'paused')
-			AND scheduled_end_at <= statement_timestamp()`
+			AND scheduled_end_at <= ` + sqlStatementNow
 	closing := `(
 		SELECT ` + examSittingColumns + `, closing_at AS due_at
 		FROM exam_sittings
 		WHERE state = 'closing'
-			AND closing_at <= statement_timestamp()`
-	args := []any{}
+			AND closing_at <= ` + sqlStatementNow
+	args := []any{clockOffset}
 	if !options.AfterDueAt.IsZero() {
 		scheduled += ` AND ` + (keysetOrder{first: "scheduled_start_at", second: "id"}).predicate()
 		deadline += ` AND ` + (keysetOrder{first: "scheduled_end_at", second: "id"}).predicate()
@@ -256,13 +256,13 @@ func examSittingLifecycleDueQuery(options store.ExamSittingLifecycleDueOptions) 
 	}
 
 	scheduled += ` ORDER BY scheduled_start_at, id LIMIT ?)`
-	args = append(args, options.Limit)
+	args = append(args, options.Limit, clockOffset)
 	if !options.AfterDueAt.IsZero() {
 		args = append(args, model.TimeUTC(options.AfterDueAt), options.AfterSittingID.String())
 	}
 
 	deadline += ` ORDER BY scheduled_end_at, id LIMIT ?)`
-	args = append(args, options.Limit)
+	args = append(args, options.Limit, clockOffset)
 	if !options.AfterDueAt.IsZero() {
 		args = append(args, model.TimeUTC(options.AfterDueAt), options.AfterSittingID.String())
 	}
@@ -884,7 +884,7 @@ func examSittingStructureStatus(
 		&status,
 		`SELECT p.academic_unit_id = e.academic_unit_id AS same_unit,
 			(? >= ap.start_at AND ? <= ap.end_at) AS contained,
-			(? > statement_timestamp()) AS future
+			(? > `+sqlStatementNow+`) AS future
 		FROM classes c
 		JOIN programme_levels pl ON pl.id = c.programme_level_id
 		JOIN programmes p ON p.id = pl.programme_id
@@ -904,7 +904,7 @@ func examSittingStructureStatus(
 		sitting.ScheduledStartAt,
 		model.TimeUTC(proposedEnd),
 		model.TimeUTC(proposedEnd),
-		sitting.ExamID.String(),
+		tx.clock().offsetMicroseconds(), sitting.ExamID.String(),
 		sitting.ExamRevisionID.String(),
 		sitting.ClassID.String(),
 	)
@@ -1130,7 +1130,7 @@ func guardExamSittingLineage(
 	err := tx.Get(ctx, &lineage, `SELECT true AS exists,
 			p.academic_unit_id = e.academic_unit_id AS same_unit,
 			(? >= ap.start_at AND ? <= ap.end_at) AS contained,
-			(? > statement_timestamp()) AS future_start
+			(? > `+sqlStatementNow+`) AS future_start
 		FROM classes c
 		JOIN programme_levels pl ON pl.id = c.programme_level_id
 		JOIN programmes p ON p.id = pl.programme_id
@@ -1144,7 +1144,7 @@ func guardExamSittingLineage(
 			AND au.archived_at IS NULL
 			AND ap.archived_at IS NULL
 			AND ap.institution_id = au.institution_id
-		FOR UPDATE OF c, pl, p, au, ap`, model.TimeUTC(startAt), model.TimeUTC(endAt), model.TimeUTC(startAt), examID.String(), classID.String())
+		FOR UPDATE OF c, pl, p, au, ap`, model.TimeUTC(startAt), model.TimeUTC(endAt), model.TimeUTC(startAt), tx.clock().offsetMicroseconds(), examID.String(), classID.String())
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.NewErrConflict("exam_sitting", "exam_sitting_class_lineage", nil)
 	}
@@ -1205,8 +1205,8 @@ func examSittingAudit(sitting *model.ExamSitting, replayed bool, originalAuditID
 // and cancellation decisions, matching the system lifecycle transitions so
 // an application node's clock never stamps durable sitting state.
 func examSittingStatementTime(ctx context.Context, tx *sqlxTxWrapper) (time.Time, error) {
-	var now time.Time
-	if err := tx.Get(ctx, &now, `SELECT statement_timestamp()`); err != nil {
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return time.Time{}, fmt.Errorf("read Exam Sitting decision time: %w", err)
 	}
 	return model.TimeUTC(now), nil

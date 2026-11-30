@@ -144,7 +144,7 @@ func (s SQLExamSittingStore) ListMailRecipients(
 				SELECT s.id, s.class_id, s.scheduled_start_at, s.state, s.mail_schedule_revision,
 					s.mail_disabled_suppressed_revision,
 					s.mail_disabled_suppressed_audience_revision,
-					s.mail_disabled_suppressed_eligibility_revision, statement_timestamp() now
+					s.mail_disabled_suppressed_eligibility_revision, ` + sqlStatementNow + ` now
 				FROM exam_sittings s
 				WHERE s.id = ?
 			),
@@ -199,7 +199,7 @@ func (s SQLExamSittingStore) ListMailRecipients(
 		ScheduledStartAt            time.Time      `db:"scheduled_start_at"`
 		Now                         time.Time      `db:"now"`
 	}](ctx, s.GetMaster(), "exam_sitting_mail", "", query,
-		fanout.SittingID.String(), fanout.SittingID.String(), request.AfterUserID.String(), lookaheadLimit(request.Limit),
+		s.GetMaster().clock().offsetMicroseconds(), fanout.SittingID.String(), fanout.SittingID.String(), request.AfterUserID.String(), lookaheadLimit(request.Limit),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list Sitting mail recipients: %w", err)
@@ -1476,7 +1476,7 @@ func (s SQLExamSittingStore) ListMailReconciliationDue(ctx context.Context,
 			LIMIT 1
 		) current_actor ON TRUE
 		WHERE s.state = 'scheduled'
-			AND s.scheduled_start_at > statement_timestamp()
+			AND s.scheduled_start_at > ` + sqlStatementNow + `
 			AND NOT EXISTS (
 				SELECT 1
 				FROM exam_sitting_mail_fanouts active
@@ -1494,7 +1494,8 @@ func (s SQLExamSittingStore) ListMailReconciliationDue(ctx context.Context,
 	rows, err := list[struct {
 		examSittingRow
 		ActorUserID string `db:"actor_user_id"`
-	}](ctx, s.GetMaster(), "exam_sitting_mail", "", query, cursor, cursor, nullableID(options.AfterSittingID.String()), options.Limit)
+	}](ctx, s.GetMaster(), "exam_sitting_mail", "", query,
+		s.GetMaster().clock().offsetMicroseconds(), cursor, cursor, nullableID(options.AfterSittingID.String()), options.Limit)
 	if err != nil {
 		return nil, fmt.Errorf("list Sitting mail reconciliation: %w", err)
 	}

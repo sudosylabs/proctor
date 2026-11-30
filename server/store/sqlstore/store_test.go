@@ -119,14 +119,15 @@ func seedTestAuthenticationPolicy(t *testing.T, sqlStore *SQLStore, providerAdmi
 func openTestStore(t *testing.T) *SQLStore {
 	t.Helper()
 	require.NotEmpty(t, os.Getenv(testdb.Variable), "%s is not set", testdb.Variable)
-	return openStore(t, testDataSource(t))
+	database := testDatabaseFor(t)
+	return openStore(t, database.dataSource, database.offset)
 }
 
 // openStore opens a store on dataSource, closed when t ends.
-func openStore(t *testing.T, dataSource string) *SQLStore {
+func openStore(t *testing.T, dataSource string, offset *TestClockOffset) *SQLStore {
 	t.Helper()
 	settings := databaseSettings(dataSource)
-	settings.ClockOffset = &TestClockOffset{}
+	settings.ClockOffset = offset
 	sqlStore, err := New(context.Background(), settings)
 	require.NoError(t, err)
 	if _, err := sqlStore.ApplyPendingMigrations(context.Background()); err != nil {
@@ -168,7 +169,10 @@ func resetPristineTestStore(t *testing.T, sqlStore *SQLStore) {
 func testSettings(t *testing.T) Settings {
 	t.Helper()
 	require.NotEmpty(t, os.Getenv(testdb.Variable), "%s is not set", testdb.Variable)
-	return databaseSettings(testDataSource(t))
+	database := testDatabaseFor(t)
+	settings := databaseSettings(database.dataSource)
+	settings.ClockOffset = database.offset
+	return settings
 }
 
 func databaseSettings(dataSource string) Settings {
@@ -184,31 +188,34 @@ func databaseSettings(dataSource string) Settings {
 	}
 }
 
-// databases maps each running top-level test to its own database, so its
-// subtests and the peer stores it opens share one, as two nodes would.
+type testDatabase struct {
+	dataSource string
+	offset     *TestClockOffset
+}
+
+// Subtests and peers on the same test database share its clock.
 var databases = struct {
 	sync.Mutex
-	byTest map[string]string
-}{byTest: map[string]string{}}
+	byTest map[string]testDatabase
+}{byTest: map[string]testDatabase{}}
 
-// testDataSource returns the database of t's top-level test, copying a
-// fresh one from the migrated template on first use.
-func testDataSource(t *testing.T) string {
+// testDatabaseFor copies the migrated template on the first open in a test.
+func testDatabaseFor(t *testing.T) testDatabase {
 	t.Helper()
 	root, _, _ := strings.Cut(t.Name(), "/")
 	databases.Lock()
 	defer databases.Unlock()
-	if dataSource, ok := databases.byTest[root]; ok {
-		return dataSource
+	if database, ok := databases.byTest[root]; ok {
+		return database
 	}
-	dataSource := testdb.Isolated(t, migrateTemplate)
-	databases.byTest[root] = dataSource
+	database := testDatabase{dataSource: testdb.Isolated(t, migrateTemplate), offset: &TestClockOffset{}}
+	databases.byTest[root] = database
 	t.Cleanup(func() {
 		databases.Lock()
 		defer databases.Unlock()
 		delete(databases.byTest, root)
 	})
-	return dataSource
+	return database
 }
 
 func migrateTemplate(dataSource string) error {

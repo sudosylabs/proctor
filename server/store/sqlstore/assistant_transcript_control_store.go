@@ -188,8 +188,8 @@ func (s *SQLAssistantTranscriptStore) Decide(ctx context.Context, input store.As
 		if err != nil || requested.Call == nil {
 			return nil, invalidPersistedState("assistant_call", "canonical", err)
 		}
-		var now time.Time
-		if err = tx.Get(ctx, &now, `SELECT statement_timestamp()`); err != nil {
+		now, err := databaseWallTime(ctx, tx)
+		if err != nil {
 			return nil, err
 		}
 		if !now.Before(requested.CreatedAt.Add(5 * time.Minute)) {

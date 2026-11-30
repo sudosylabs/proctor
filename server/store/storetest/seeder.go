@@ -66,27 +66,18 @@ func AdvanceClock(t testing.TB, ss store.Store, d time.Duration) {
 	require.NoError(t, seeder(ss).AdvanceClock(d))
 }
 
+// AdvanceClockPast moves the Store's clock only if it has yet to pass at.
+func AdvanceClockPast(t testing.TB, ss store.Store, at time.Time) {
+	t.Helper()
+	for now := DatabaseNow(t, ss); !now.After(at); now = DatabaseNow(t, ss) {
+		AdvanceClock(t, ss, at.Sub(now).Truncate(time.Microsecond)+time.Microsecond)
+	}
+}
+
 // DatabaseNow returns the Store's current instant for test fixtures.
 func DatabaseNow(t testing.TB, ss store.Store) time.Time {
 	t.Helper()
 	now, err := seeder(ss).DatabaseNow(t.Context())
 	require.NoError(t, err)
 	return now
-}
-
-// WaitUntilPassed returns once both this process's clock and PostgreSQL's
-// have passed at. A test that sleeps on its own clock and then lets the
-// database decide whether at has passed fails whenever the database's clock
-// lags, as Docker's often does.
-func WaitUntilPassed(t *testing.T, ctx context.Context, ss store.Store, at time.Time) {
-	t.Helper()
-	time.Sleep(time.Until(at) + time.Millisecond)
-	for {
-		now, err := seeder(ss).DatabaseNow(ctx)
-		require.NoError(t, err)
-		if now.After(at) {
-			return
-		}
-		time.Sleep(at.Sub(now) + time.Millisecond)
-	}
 }

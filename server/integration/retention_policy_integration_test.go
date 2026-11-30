@@ -27,14 +27,16 @@ import (
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/sqlstore"
 	"github.com/sudosylabs/proctor/server/testlib"
 )
 
 func TestRetentionPolicyHTTPAcrossNodesPreservesAuthorizationAndRetry(t *testing.T) {
 	dataSource := os.Getenv("PROCTOR_TEST_DATABASE_URL")
 	require.NotEmpty(t, dataSource, "PROCTOR_TEST_DATABASE_URL is not set")
-	primaryStore := openAuthenticationStore(t, dataSource)
-	secondaryStore := openAdditionalUserSettingsStore(t, dataSource)
+	offset := &sqlstore.TestClockOffset{}
+	primaryStore := openAuthenticationStoreWithClock(t, dataSource, offset)
+	secondaryStore := openAuthenticationPeerStore(t, dataSource, offset)
 	mfaConfig := func(cfg *config.Config) {
 		cfg.Authentication.MFA.Enabled = true
 		cfg.Authentication.MFA.EncryptionKey = base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{19}, 32))

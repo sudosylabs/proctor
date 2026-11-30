@@ -346,7 +346,8 @@ func lockExamExportAuthority(
 		}
 	}
 
-	if err = tx.Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {
+	at, err = databaseWallTime(ctx, tx)
+	if err != nil {
 		return time.Time{}, err
 	}
 
@@ -668,7 +669,8 @@ func getAuthorizedExamExport(ctx context.Context, tx *sqlxTxWrapper, a store.Exa
 	if err != nil {
 		return nil, err
 	}
-	if err = tx.Get(ctx, &at, `SELECT clock_timestamp()`); err != nil {
+	at, err = databaseWallTime(ctx, tx)
+	if err != nil {
 		return nil, err
 	}
 

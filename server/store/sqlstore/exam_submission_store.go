@@ -140,8 +140,8 @@ func lockExamSubmissionSealAccess(
 		return zero, examSubmissionIntegrityTail{}, time.Time{}, err
 	}
 
-	var databaseNow time.Time
-	if err = tx.Get(ctx, &databaseNow, `SELECT statement_timestamp()`); err != nil {
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return zero, examSubmissionIntegrityTail{}, time.Time{}, fmt.Errorf("read Exam Submission decision time: %w", err)
 	}
 

@@ -77,11 +77,11 @@ func retainBrowserIntegrity(
 		ctx,
 		&budget,
 		`SELECT browser_flag_groups, browser_evidence_records, browser_evidence_bytes,
-			clock_timestamp() AS now
+			`+sqlClockNow+` AS now
 		FROM exam_attempt_delivery_budgets
 		WHERE exam_attempt_id = ?
 		FOR UPDATE`,
-		attempt.String(),
+		tx.clock().offsetMicroseconds(), attempt.String(),
 	); err != nil {
 		return err
 	}

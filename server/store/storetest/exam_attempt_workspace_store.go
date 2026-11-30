@@ -30,6 +30,7 @@ type ExamAttemptWorkspaceSQLProbe struct {
 	FillWorkspaceEntryQuota      func(*testing.T, context.Context, model.ExamAttemptWorkspaceID)
 	MakeJournalGap               func(*testing.T, context.Context, model.ExamAttemptWorkspaceID)
 	SetParticipationLeaseExpired func(*testing.T, context.Context, model.AttemptParticipationID)
+	RefreshParticipationLease    func(*testing.T, context.Context, model.AttemptParticipationID)
 	PassSittingScheduledEnd      func(*testing.T, context.Context, model.ExamSittingID)
 	ConcurrentPeer               store.ExamAttemptWorkspaceStore
 }
@@ -61,7 +62,7 @@ func TestExamAttemptWorkspaceStore(t *testing.T, ss store.Store, workspace store
 		DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, AttemptID: model.NewExamAttemptID(), WorkspaceID: model.NewExamAttemptWorkspaceID(),
 		ParticipationID: model.NewAttemptParticipationID(), ConnectionID: model.NewAttemptConnectionID(),
 		ContinuityCredentialHash: credentialHash,
-		AuditEventID:             saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+		AuditEventID:             saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	prepareExamAttemptConnect(t, ctx, ss, connect)
 	connected, err := ss.ExamAttemptParticipation().Connect(ctx, connect,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "workspace-connect", "workspace-connect"))
@@ -191,7 +192,7 @@ func TestExamAttemptWorkspaceStore(t *testing.T, ss store.Store, workspace store
 	requireSuccessfulAudit(t, ctx, ss, replayBatch.AuditEventID)
 	closed, err := ss.ExamAttemptParticipation().CloseConnection(ctx, &store.ExamAttemptConnectionClose{
 		ConnectionID: access.ConnectionID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
-		Reason: model.AttemptConnectionCloseTransport, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC(),
+		Reason: model.AttemptConnectionCloseTransport, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss),
 	})
 	require.NoError(t, err)
 	require.True(t, closed.ConsistentWith(access.AttemptID, fixture.sitting.ID, access.ConnectionID), "CloseConnection returned a result inconsistent with its request")
@@ -207,7 +208,7 @@ func TestExamAttemptWorkspaceStore(t *testing.T, ss store.Store, workspace store
 		SessionID: fixture.session.ID, DesktopRegistrationID: fixture.session.DesktopRegistrationID,
 		DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, AttemptID: model.NewExamAttemptID(), WorkspaceID: model.NewExamAttemptWorkspaceID(),
 		ParticipationID: model.NewAttemptParticipationID(), ConnectionID: model.NewAttemptConnectionID(),
-		ContinuityCredentialHash: credentialHash, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+		ContinuityCredentialHash: credentialHash, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	prepareExamAttemptConnect(t, ctx, ss, reconnect)
 	reconnected, err := ss.ExamAttemptParticipation().Connect(ctx, reconnect,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "workspace-reconnect", "workspace-reconnect"))
@@ -382,6 +383,7 @@ writesComplete:
 	_, err = ss.ExamAttemptView().ListCandidateStarterWorkspace(ctx, outsider, 128)
 	require.True(t, store.IsNotFound(err), "another candidate cannot read original starter context")
 
+	renew()
 	childObject := stage(textContent("child"))[0]
 	childID := model.NewAttemptWorkspaceEntryID()
 	child, err := apply("create-child", store.ExamAttemptWorkspaceMutation{Operation: model.AttemptWorkspaceMutationCreateFile,
@@ -484,6 +486,7 @@ writesComplete:
 	requireAttemptWorkspaceBatchCapacity(t, err, "attempt_workspace_size_limit")
 	requireAttemptWorkspaceStateUnchanged(t, ctx, workspace, journalAccess(access), beforeOverflow)
 
+	renew()
 	// Releasing objects is bulk and leaves anything still referenced alone:
 	// the superseded object is protected by its retained outcome, the
 	// replacement is current, and only the unused reservations are released.
@@ -565,13 +568,13 @@ writesComplete:
 		require.Empty(t, journal.Entries)
 	}
 
-	endedAt := model.NowUTC()
+	endedAt := DatabaseNow(t, ss)
 	ended, err := seeder(ss).SeedClassEnrollmentEnd(ctx, &store.ClassMemberSeedEnd{ID: fixture.membership.ID, ExpectedRevision: fixture.membership.Revision, EndAt: endedAt})
 	require.NoError(t, err)
 	// Membership timestamps have millisecond precision while PostgreSQL decides
 	// current eligibility with a higher-precision clock. Cross the millisecond
 	// boundary before asserting that the just-ended relationship is inactive.
-	time.Sleep(100 * time.Millisecond)
+	AdvanceClock(t, ss, time.Millisecond)
 	_, err = workspace.ReserveObjects(ctx, &store.ExamAttemptWorkspaceObjectReservation{Access: access})
 	require.True(t, store.IsNotFound(err), "ReserveObjects(after membership revoke) error")
 	_, err = apply("after-membership-revoke", store.ExamAttemptWorkspaceMutation{Operation: model.AttemptWorkspaceMutationCreateDirectory,
@@ -591,7 +594,7 @@ writesComplete:
 	}
 	testAssistantWorkspaceProof(t, ctx, ss, workspace)
 	testAttemptEnvironmentWriter(t, ss, workspace, probes...)
-	testAttemptWorkspaceBatches(t, ss, workspace)
+	testAttemptWorkspaceBatches(t, ss, workspace, probes...)
 	testAttemptWorkspaceRecursiveDeletion(t, ss, workspace, probes...)
 }
 
@@ -606,7 +609,7 @@ func testExamAttemptWorkspaceSuspensionAndMultiNodeReplay(t *testing.T, ctx cont
 		DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, AttemptID: model.NewExamAttemptID(), WorkspaceID: model.NewExamAttemptWorkspaceID(),
 		ParticipationID: model.NewAttemptParticipationID(), ConnectionID: model.NewAttemptConnectionID(),
 		ContinuityCredentialHash: credentialHash,
-		AuditEventID:             saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+		AuditEventID:             saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	prepareExamAttemptConnect(t, ctx, ss, connect)
 	connected, err := ss.ExamAttemptParticipation().Connect(ctx, connect,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "workspace-fence-connect", "workspace-fence-connect"))
@@ -669,7 +672,7 @@ func testExamAttemptWorkspaceSuspensionAndMultiNodeReplay(t *testing.T, ctx cont
 		AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID,
 		Generation: connected.Participation.Generation, EvidenceID: model.NewIntegrityEvidenceID(),
 		FlagID: model.NewIntegrityFlagID(), SuspensionID: model.NewAttemptSuspensionID(),
-		AuditEventID: audit.ID, AuditAt: model.NowUTC(),
+		AuditEventID: audit.ID, AuditAt: DatabaseNow(t, ss),
 	})
 	require.NoError(t, err)
 	require.NotNil(t, expired)
@@ -696,7 +699,7 @@ func journalAccess(access store.ExamAttemptWorkspaceEditorAccess) store.Candidat
 
 // testAttemptWorkspaceBatches covers what only a batch of several mutations
 // can show: order, atomicity, aggregate audit, replay and bounds.
-func testAttemptWorkspaceBatches(t *testing.T, ss store.Store, workspace store.ExamAttemptWorkspaceStore) {
+func testAttemptWorkspaceBatches(t *testing.T, ss store.Store, workspace store.ExamAttemptWorkspaceStore, probes ...ExamAttemptWorkspaceSQLProbe) {
 	t.Helper()
 	ctx := context.Background()
 	fixture := newExamAttemptFixture(t, ctx, ss)
@@ -706,11 +709,17 @@ func testAttemptWorkspaceBatches(t *testing.T, ss store.Store, workspace store.E
 		DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, AttemptID: model.NewExamAttemptID(),
 		WorkspaceID: model.NewExamAttemptWorkspaceID(), ParticipationID: model.NewAttemptParticipationID(),
 		ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: credential,
-		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 	prepareExamAttemptConnect(t, ctx, ss, connect)
 	connected, err := ss.ExamAttemptParticipation().Connect(ctx, connect,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "batch-connect", "batch-connect"))
 	require.NoError(t, err)
+	refreshLease := func() {
+		t.Helper()
+		if len(probes) > 0 && probes[0].RefreshParticipationLease != nil {
+			probes[0].RefreshParticipationLease(t, ctx, connected.Participation.ID)
+		}
+	}
 	access := store.ExamAttemptWorkspaceEditorAccess{AttemptID: connected.Attempt.ID,
 		ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation,
 		CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
@@ -723,6 +732,7 @@ func testAttemptWorkspaceBatches(t *testing.T, ss store.Store, workspace store.E
 	}
 	state := func() attemptWorkspaceState {
 		t.Helper()
+		refreshLease()
 		return readAttemptWorkspaceState(t, ctx, workspace, journalAccess(access))
 	}
 	initial := state()
@@ -950,16 +960,19 @@ func testAttemptWorkspaceBatches(t *testing.T, ss store.Store, workspace store.E
 	requireInvalidInput(t, workspace.MarkObjectsReady(ctx, &store.ExamAttemptWorkspaceObjectsReady{Access: access,
 		Objects: make([]store.ExamAttemptWorkspaceReadyObject, model.AttemptWorkspaceBatchMaximumMutations+1)}),
 		"MarkObjectsReady(more objects than a batch)")
+	refreshLease()
 	bulkObjects := stageAttemptWorkspaceObjects(t, ctx, workspace, access, bulkContents...)
 	creates := make([]store.ExamAttemptWorkspaceMutation, len(bulkObjects))
 	for index, object := range bulkObjects {
 		creates[index] = store.ExamAttemptWorkspaceMutation{Operation: model.AttemptWorkspaceMutationCreateFile,
 			EntryID: model.NewAttemptWorkspaceEntryID(), DestinationPath: fmt.Sprintf("bulk-%03d.txt", index), ObjectID: object.ObjectID}
 	}
+	refreshLease()
 	bulkCreated, err := workspace.ApplyBatch(ctx, newAttemptWorkspaceBatch(t, ctx, ss, fixture, access, creates...),
 		attemptWorkspaceBatchCommand(fixture.candidate.ID, "batch-bulk-create"))
 	require.NoError(t, err, "ApplyBatch(full batch of creates)")
 	requireWorkspaceBatchEcho(t, bulkCreated, target, creates)
+	refreshLease()
 	bulkReplacements := stageAttemptWorkspaceObjects(t, ctx, workspace, access, bulkContents...)
 	replaces := make([]store.ExamAttemptWorkspaceMutation, len(bulkReplacements))
 	for index, object := range bulkReplacements {
@@ -969,11 +982,13 @@ func testAttemptWorkspaceBatches(t *testing.T, ss store.Store, workspace store.E
 	}
 	replaceBatch := newAttemptWorkspaceBatch(t, ctx, ss, fixture, access, replaces...)
 	replaceCommand := attemptWorkspaceBatchCommand(fixture.candidate.ID, "batch-bulk-replace")
+	refreshLease()
 	bulkReplaced, err := workspace.ApplyBatch(ctx, replaceBatch, replaceCommand)
 	require.NoError(t, err, "ApplyBatch(full batch of replacements)")
 	requireWorkspaceBatchEcho(t, bulkReplaced, target, replaces)
 	replayReplace := *replaceBatch
 	replayReplace.AuditEventID = saveExamAttemptAudit(t, ctx, ss, fixture).ID
+	refreshLease()
 	bulkReplayed, err := workspace.ApplyBatch(ctx, &replayReplace, replaceCommand)
 	require.NoError(t, err, "ApplyBatch(replay of a full batch)")
 	require.True(t, bulkReplayed.Replayed)
@@ -1225,7 +1240,7 @@ func newAttemptWorkspaceBatch(t *testing.T, ctx context.Context, ss store.Store,
 ) *store.ExamAttemptWorkspaceBatch {
 	t.Helper()
 	return &store.ExamAttemptWorkspaceBatch{Access: access, Mutations: mutations,
-		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: model.NowUTC()}
+		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
 }
 
 func attemptWorkspaceBatchCommand(userID model.UserID, label string) *store.CommandIdempotency {
@@ -1276,9 +1291,9 @@ func testAssistantWorkspaceProof(t *testing.T, ctx context.Context, ss store.Sto
 	objects := stageAttemptWorkspaceObjects(t, ctx, workspace, assistant,
 		model.AttemptWorkspaceContent{MediaType: "text/plain", SizeBytes: 4, SHA256: strings.Repeat("b", 64)})
 	_, err = seeder(ss).SeedClassEnrollmentEnd(ctx, &store.ClassMemberSeedEnd{ID: fixture.membership.ID,
-		ExpectedRevision: fixture.membership.Revision, EndAt: model.NowUTC()})
+		ExpectedRevision: fixture.membership.Revision, EndAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
-	time.Sleep(100 * time.Millisecond)
+	AdvanceClock(t, ss, time.Millisecond)
 	_, err = workspace.ApplyBatch(ctx, newAttemptWorkspaceBatch(t, ctx, ss, fixture, assistant,
 		store.ExamAttemptWorkspaceMutation{Operation: model.AttemptWorkspaceMutationCreateFile,
 			EntryID: model.NewAttemptWorkspaceEntryID(), DestinationPath: "refused.txt", ObjectID: objects[0].ObjectID}),

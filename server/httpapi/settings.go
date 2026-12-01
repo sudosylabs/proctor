@@ -55,7 +55,10 @@ type Settings struct {
 	// X-Request-ID headers are accepted. Empty trusts no peer.
 	TrustedProxies          []netip.Prefix
 	RecentAuthenticationTTL time.Duration
-	NodeID                  string
+	// Now is the clock that decides whether an authentication is recent; nil
+	// means time.Now.
+	Now    func() time.Time
+	NodeID string
 	// WebSocket serves the realtime upgrade; HTTP only mounts it and runs the
 	// session middleware around Accept.
 	WebSocket WebSocketTransport

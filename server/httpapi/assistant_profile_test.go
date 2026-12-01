@@ -40,7 +40,7 @@ func TestAssistantProfileHTTPDefaultsPseudonymizationAndUsesAuditedCommand(t *te
 	principal := administrationStrongPrincipal()
 	fixture := newAdministrationFixture(t, institutionWide(principal.UserID, model.ActionAssistantProfileManage))
 	logger, _ := routetest.NewLogger(t)
-	api := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, assistantProfileResource(fixture.service))
+	api := newFocusedResourceAPIAt(t, principal.AuthenticatedAt, logger, routetest.Authenticator{Principal: principal}, assistantProfileResource(fixture.service))
 	body := []byte(`{"name":"campus-tutor","display_name":"Campus tutor","provider":"campus","model":"teaching-model","max_level":"tutor",
 "budgets":{"turns":100,"input_tokens":100000,"output_tokens":10000,"tool_calls":0,"commands":0,"command_seconds":0,"command_timeout_seconds":60},
 "data_handling":"self_hosted"}`)

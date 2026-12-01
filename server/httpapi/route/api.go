@@ -40,6 +40,7 @@ type API struct {
 	cookies                 Cookies
 	browserRequests         browserRequestPolicy
 	recentAuthenticationTTL time.Duration
+	now                     func() time.Time
 	apiPrefix               string
 	routes                  []Entry
 	routeMatchers           []routeMatcher
@@ -76,6 +77,9 @@ type Settings struct {
 	// RecentAuthenticationTTL is how long ago a principal may have
 	// authenticated and still satisfy a "recent" requirement.
 	RecentAuthenticationTTL time.Duration
+	// Now is the clock that decides whether an authentication is recent; nil
+	// means time.Now.
+	Now func() time.Time
 }
 
 // New compiles the resources into the sealed catalog. It fails on an invalid
@@ -109,6 +113,10 @@ func New(settings Settings, authenticator Authenticator, resources ...Resource) 
 	if err != nil {
 		return nil, fmt.Errorf("configure browser request policy: %w", err)
 	}
+	now := settings.Now
+	if now == nil {
+		now = time.Now
+	}
 
 	api := &API{
 		authenticator:           authenticator,
@@ -118,6 +126,7 @@ func New(settings Settings, authenticator Authenticator, resources ...Resource) 
 		cookies:                 cookies,
 		browserRequests:         browserRequests,
 		recentAuthenticationTTL: settings.RecentAuthenticationTTL,
+		now:                     now,
 		maxBodyBytes:            settings.MaxBodyBytes,
 		problemDocumentation:    problemDocumentation,
 		transferDeadlines:       newTransferDeadlines(settings.ReadTimeout, settings.WriteTimeout),

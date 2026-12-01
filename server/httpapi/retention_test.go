@@ -66,7 +66,7 @@ func TestRetentionHTTPControlRequiresInteractiveRecentProofAndIdempotency(t *tes
 			p := principal
 			test.alter(&p)
 			fixture := newAdministrationFixture(t, institutionWide(p.UserID, model.ActionRetentionCleanupManage))
-			api := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: p}, retentionResource(fixture.service, nil))
+			api := newFocusedResourceAPIAt(t, principal.AuthenticatedAt, logger, routetest.Authenticator{Principal: p}, retentionResource(fixture.service, nil))
 			r := serveRetentionHTTP(t, api, "PUT", "/api/v1/retention/control", body, test.key)
 			require.Equal(t, test.want, r.Code, "status=%d body=%s", r.Code, r.Body.String())
 			if test.want != 200 {

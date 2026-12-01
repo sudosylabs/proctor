@@ -44,7 +44,7 @@ func newAccountMFAKeyAPI(t *testing.T, mfa *accountMFA, retiringKeys ...string) 
 		MFA:    true, MFARetiringKeys: retiringKeys,
 	})
 	mfa.audits = fixture.access.Audits
-	return newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, mfaKeyResource(fixture.service)), fixture
+	return newFocusedResourceAPIAt(t, now, logger, routetest.Authenticator{Principal: principal}, mfaKeyResource(fixture.service)), fixture
 }
 
 // The ring still opens an older key, which a rekey retires; a body carrying

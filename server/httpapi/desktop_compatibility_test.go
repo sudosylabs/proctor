@@ -268,6 +268,7 @@ func TestSystemPingFailsClosedInsideSuccessfulResponseWhenUnavailable(t *testing
 func TestDesktopCompatibilityPolicyHTTPUsesCompleteReplacementAndNoStore(t *testing.T) {
 	t.Parallel()
 	logger, _ := routetest.NewLogger(t)
+	now := time.Now()
 	principal := model.Principal{
 		UserID:                 model.NewUserID(),
 		SessionID:              model.NewSessionID(),
@@ -275,8 +276,8 @@ func TestDesktopCompatibilityPolicyHTTPUsesCompleteReplacementAndNoStore(t *test
 		CredentialType:         model.CredentialSessionAccess,
 		AuthenticationMethod:   "password",
 		AuthenticationStrength: model.AuthenticationMultiFactor,
-		AuthenticatedAt:        time.Now(),
-		MFACompletedAt:         model.OptionalTimeFrom(time.Now()),
+		AuthenticatedAt:        now,
+		MFACompletedAt:         model.OptionalTimeFrom(now),
 		ClientType:             model.SessionClientWeb,
 	}
 	policies := desktopCompatibilityPolicy(t, nil)
@@ -284,8 +285,9 @@ func TestDesktopCompatibilityPolicyHTTPUsesCompleteReplacementAndNoStore(t *test
 		Stores: identityStores{DesktopCompatibilityPolicies: policies},
 		Grants: []accesstest.Grant{{UserID: principal.UserID, Actions: []model.Action{model.ActionDesktopCompatibilityPolicyManage}}},
 	})
-	httpAPI := newFocusedResourceAPI(
+	httpAPI := newFocusedResourceAPIAt(
 		t,
+		now,
 		logger,
 		routetest.Authenticator{Principal: principal},
 		desktopCompatibilityPolicyResource(fixture.service, testPeople(&directoryUserStore{byID: map[model.UserID]*model.User{}}, fixture.access.Authorizer)),

@@ -37,6 +37,8 @@ func newFocusedResourceAPI(
 		cookies:                 cookies,
 		browserRequests:         browserRequestPolicy{origin: "http://localhost:8065"},
 		recentAuthenticationTTL: time.Minute,
+		// Stopped at the zero time: no sign-in counts as recent.
+		now: func() time.Time { return time.Time{} },
 	}
 	require.NoError(t, httpAPI.compileRoutes(model.APIURLSuffix, 1<<20, resources...))
 	return httpAPI

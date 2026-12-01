@@ -30,7 +30,7 @@ import (
 func invitationAPI(t *testing.T, fixture *onboardingFixture, principal model.Principal) http.Handler {
 	t.Helper()
 	logger, _ := routetest.NewLogger(t)
-	return newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, invitationResource(fixture.service, fixture.people))
+	return newFocusedResourceAPIAt(t, principal.LastAuthenticationAt(), logger, routetest.Authenticator{Principal: principal}, invitationResource(fixture.service, fixture.people))
 }
 
 func TestInvitationAdministrationRejectsNoProgressPage(t *testing.T) {
@@ -189,7 +189,7 @@ func TestInvitationAdministrationHTTPRejectsMalformedCursor(t *testing.T) {
 	principal := fixture.principal(model.AuthenticationSingleFactor)
 	principal.ClientType = model.SessionClientCLI
 	logger, logs := routetest.NewLogger(t)
-	httpAPI := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, invitationResource(fixture.service, fixture.people))
+	httpAPI := newFocusedResourceAPIAt(t, principal.AuthenticatedAt, logger, routetest.Authenticator{Principal: principal}, invitationResource(fixture.service, fixture.people))
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/invitations?cursor=not-a-cursor", nil)
 	request.Header.Set("Authorization", "Bearer pat")
 	response := httptest.NewRecorder()

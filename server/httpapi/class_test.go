@@ -147,8 +147,25 @@ func TestClassResourceFailsClosedForUndeclaredAuthenticationError(t *testing.T) 
 	require.Empty(t, fixture.access.Audits.Decisions(), "an unauthenticated request reached the service")
 }
 
+// newFocusedResourceAPI serves resources over the route kernel with its clock
+// stopped at the zero time, so no sign-in counts as recent. A test of a route
+// that requires a recent sign-in uses newFocusedResourceAPIAt.
 func newFocusedResourceAPI(
 	t *testing.T,
+	logger *logging.Logger,
+	authenticator route.Authenticator,
+	resources ...route.Resource,
+) *route.API {
+	t.Helper()
+	return newFocusedResourceAPIAt(t, time.Time{}, logger, authenticator, resources...)
+}
+
+// newFocusedResourceAPIAt serves resources over the route kernel with its
+// clock stopped at now, so a sign-in's age doesn't depend on how long a loaded
+// runner takes to send the requests.
+func newFocusedResourceAPIAt(
+	t *testing.T,
+	now time.Time,
 	logger *logging.Logger,
 	authenticator route.Authenticator,
 	resources ...route.Resource,
@@ -160,6 +177,7 @@ func newFocusedResourceAPI(
 		PublicURL:               "http://localhost:8065",
 		MaxBodyBytes:            1 << 20,
 		RecentAuthenticationTTL: time.Minute,
+		Now:                     func() time.Time { return now },
 	}, authenticator, resources...)
 	require.NoError(t, err)
 	return httpAPI

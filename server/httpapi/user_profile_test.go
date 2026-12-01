@@ -225,7 +225,7 @@ func TestEmailMutationResponsesUseNarrowAccountStateProjection(t *testing.T) {
 		Stores: identityStores{Users: users, UserTokens: tokens},
 		Grants: []accesstest.Grant{institutionWide(principal.UserID, model.ActionUserManage)},
 	})
-	httpAPI := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal},
+	httpAPI := newFocusedResourceAPIAt(t, now, logger, routetest.Authenticator{Principal: principal},
 		userProfileResource(newUserFixture(t).service, nil, identityFixture.service, nil))
 
 	for _, test := range []struct {

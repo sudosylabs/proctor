@@ -119,7 +119,12 @@ func newAPI(settings Settings, authenticator route.Authenticator, resources ...r
 // same constructor New uses, authenticating every request as principal.
 func newResourceAPI(t *testing.T, principal model.Principal, resources ...route.Resource) *route.API {
 	t.Helper()
-	api, err := newAPI(validHTTPSettings(t), &testHTTPApplication{principal: &principal}, resources...)
+	settings := validHTTPSettings(t)
+	// The requests arrive the instant the principal signed in, however long
+	// a loaded runner takes to send them.
+	signedIn := principal.LastAuthenticationAt()
+	settings.Now = func() time.Time { return signedIn }
+	api, err := newAPI(settings, &testHTTPApplication{principal: &principal}, resources...)
 	require.NoError(t, err)
 	return api
 }

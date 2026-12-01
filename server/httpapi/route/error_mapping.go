@@ -228,6 +228,7 @@ var applicationErrorMappings = map[string]applicationErrorMapping{
 	"exam.integrity_review.state_conflict":                        {status: http.StatusConflict},
 	"exam.integrity_review.too_large":                             {status: http.StatusConflict},
 	"exam.integrity_review.unavailable":                           {status: http.StatusServiceUnavailable},
+	"exam.integrity_review.upload_window_conflict":                {status: http.StatusConflict},
 	"exam.invalid":                                                {status: http.StatusBadRequest},
 	"exam.manager.candidate_conflict":                             {status: http.StatusConflict},
 	"exam.manager.exists":                                         {status: http.StatusConflict},

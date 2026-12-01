@@ -1020,6 +1020,11 @@ func (s *SQLExamIntegrityReviewStore) PrepareRelease(
 		if !fresh && !replayed {
 			return nil, store.NewErrConflict("submission_review", "integrity_review_state", nil)
 		}
+		if fresh {
+			if err = requireSettledReviewDelivery(ctx, tx, submissionID); err != nil {
+				return nil, err
+			}
+		}
 
 		databaseNow, err := databaseWallTime(ctx, tx)
 		if err != nil {
@@ -1586,6 +1591,10 @@ func releaseReview(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamInte
 	}
 	if review.ID != input.ReviewID || review.Revision != input.ExpectedRevision {
 		return examIntegrityReviewOutcome{}, store.NewErrConflict("submission_review", "integrity_review_revision", nil)
+	}
+
+	if err = requireSettledReviewDelivery(ctx, tx, input.SubmissionID); err != nil {
+		return examIntegrityReviewOutcome{}, err
 	}
 
 	preparation, err := lockResultReleasePreparation(ctx, tx, input.ReviewID)

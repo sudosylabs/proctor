@@ -24,7 +24,8 @@ func TestExamIntegrityReviewReopen(t *testing.T, ss store.Store) {
 	t.Helper()
 	ctx := context.Background()
 	reviews := ss.ExamIntegrityReview()
-	fixture, _, flagged, sealed, _ := newIntegrityReviewFixture(t, ctx, ss, "review-reopen")
+	fixture, connected, flagged, sealed, _ := newIntegrityReviewFixture(t, ctx, ss, "review-reopen")
+	settleReviewUploads(t, ctx, ss, fixture, connected.Attempt.ID)
 	submissionID := sealed.Receipt.SubmissionID
 	reviewID := model.NewSubmissionReviewID()
 	audit := func(action model.Action) model.AuditEventID {

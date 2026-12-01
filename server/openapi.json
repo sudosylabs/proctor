@@ -23253,6 +23253,7 @@
           "exam.integrity_review.state_conflict",
           "exam.integrity_review.too_large",
           "exam.integrity_review.unavailable",
+          "exam.integrity_review.upload_window_conflict",
           "exam.invalid",
           "exam.manager.candidate_conflict",
           "exam.manager.exists",
@@ -67972,7 +67973,7 @@
         }
       ],
       "post": {
-        "description": "Finalizes a Review at its current revision. Every required decision must be made and the integrity data must be complete first. Finalizing freezes the Review's private content and records a digest of the evidence it covered. Records that arrive later become Discrepancies and can't change what was finalized.",
+        "description": "Finalizes a Review at its current revision. Every required decision must be made and the integrity data must be complete first. All evidence upload windows must be closed and browser settlement complete. Finalizing freezes the Review's private content and records a digest of the evidence it covered. Records that arrive later become Discrepancies and can't change what was finalized.",
         "operationId": "finalizeExamIntegrityReview",
         "parameters": [
           {
@@ -68035,6 +68036,7 @@
           "exam.integrity_review.revision_conflict",
           "exam.integrity_review.state_conflict",
           "exam.integrity_review.incomplete",
+          "exam.integrity_review.upload_window_conflict",
           "exam.integrity_review.too_large",
           "exam.integrity_review.unavailable",
           "idempotency.key_required",
@@ -68062,7 +68064,7 @@
         }
       ],
       "post": {
-        "description": "Releases the result of a finalized Review to the candidate. The candidate sees only the remarks you approved. Manager notes, rationales, Flags, evidence, Discrepancies and other private review data stay hidden.",
+        "description": "Releases the result of a finalized Review to the candidate. The candidate sees only the remarks you approved. Evidence upload windows and browser settlement must be complete. Manager notes, rationales, Flags, evidence, Discrepancies and other private review data stay hidden.",
         "operationId": "releaseStudentExamResult",
         "parameters": [
           {
@@ -68125,6 +68127,7 @@
           "exam.integrity_review.revision_conflict",
           "exam.integrity_review.state_conflict",
           "exam.integrity_review.incomplete",
+          "exam.integrity_review.upload_window_conflict",
           "exam.integrity_review.too_large",
           "exam.integrity_review.unavailable",
           "idempotency.key_required",

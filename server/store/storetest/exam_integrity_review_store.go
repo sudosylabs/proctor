@@ -154,6 +154,7 @@ func TestExamIntegrityReviewStore(t *testing.T, ss store.Store, reviews store.Ex
 	require.Len(t, discrepancies.Items, 1)
 	require.Equal(t, late.Discrepancy.ID, discrepancies.Items[0].ID)
 
+	settleReviewUploads(t, ctx, ss, fixture, connected.Attempt.ID)
 	reviewID := model.NewSubmissionReviewID()
 	decisionInput := &store.ExamIntegrityReviewDecisionMutation{
 		SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID,
@@ -673,7 +674,8 @@ func testIntegrityReviewGappedFinalization(t *testing.T, ctx context.Context, ss
 	reviews store.ExamIntegrityReviewStore,
 ) {
 	t.Helper()
-	fixture, _, flagged, sealed, _ := newIntegrityReviewFixtureWithFinalSequence(t, ctx, ss, "review-gapped", 2)
+	fixture, connected, flagged, sealed, _ := newIntegrityReviewFixtureWithFinalSequence(t, ctx, ss, "review-gapped", 2)
+	settleReviewUploads(t, ctx, ss, fixture, connected.Attempt.ID)
 	snapshot, err := reviews.Get(ctx, sealed.Receipt.SubmissionID)
 	require.NoError(t, err)
 	require.True(t, snapshot.Authorization.ConsistentWith(sealed.Receipt.SubmissionID), "Get returned a result inconsistent with its request")
@@ -706,7 +708,8 @@ func testIntegrityReviewGappedFinalization(t *testing.T, ctx context.Context, ss
 
 func testIntegrityReviewIncomplete(t *testing.T, ctx context.Context, ss store.Store, reviews store.ExamIntegrityReviewStore) {
 	t.Helper()
-	fixture, _, _, sealed, _ := newIntegrityReviewFixture(t, ctx, ss, "review-incomplete")
+	fixture, connected, _, sealed, _ := newIntegrityReviewFixture(t, ctx, ss, "review-incomplete")
+	settleReviewUploads(t, ctx, ss, fixture, connected.Attempt.ID)
 	reviewID := model.NewSubmissionReviewID()
 	draft := &store.ExamIntegrityReviewDraftMutation{SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID,
 		ActorUserID: fixture.manager.ID, ExpectedRevision: 0, ManagerNotes: "awaiting evidence decision",

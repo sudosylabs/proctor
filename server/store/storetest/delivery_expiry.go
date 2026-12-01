@@ -17,9 +17,30 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
+// settleReviewUploads advances beyond the delivery window and runs the same
+// audited expiry transitions that make a sealed attempt ready for review.
+func settleReviewUploads(t *testing.T, ctx context.Context, ss store.Store, f examAttemptFixture, attemptID model.ExamAttemptID) {
+	t.Helper()
+	deadline := DatabaseNow(t, ss).Add(time.Second).Truncate(time.Millisecond)
+	require.NoError(t, seeder(ss).SeedDeliveryUploadDeadline(ctx, attemptID, deadline))
+	AdvanceClockPast(t, ss, deadline)
+	due, err := ss.DeliveryBudget().ListExpiredDeliveries(ctx, 200)
+	require.NoError(t, err)
+	for _, delivery := range due {
+		if delivery.AttemptID != attemptID {
+			continue
+		}
+		changed, expireErr := ss.DeliveryBudget().ExpireDelivery(ctx, &store.DeliveryExpiry{
+			Due: delivery, AuditEventID: saveExamAttemptAudit(t, ctx, ss, f).ID, AuditAt: DatabaseNow(t, ss),
+		})
+		require.NoError(t, expireErr)
+		require.True(t, changed)
+	}
+}
+
 // TestDeliveryExpiryStore verifies abandoned delivery converges without a client
 // status request, a fabricated receipt, quota refund or sealed-content mutation.
-func TestDeliveryExpiryStore(t *testing.T, ss store.Store, setDeadline func(*testing.T, context.Context, model.ExamAttemptID, time.Time), corrupt ...func(string, string) func()) {
+func TestDeliveryExpiryStore(t *testing.T, ss store.Store, corrupt ...func(string, string) func()) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	f, connected, access := newBrowserActivityFixture(t, ctx, ss, "delivery-expiry")
@@ -53,12 +74,21 @@ func TestDeliveryExpiryStore(t *testing.T, ss store.Store, setDeadline func(*tes
 	subID := sealed.Receipt.SubmissionID
 	draft, err := ss.ExamIntegrityReview().UpdateDraft(ctx, &store.ExamIntegrityReviewDraftMutation{SubmissionID: subID, ReviewID: model.NewSubmissionReviewID(), ActorUserID: f.manager.ID, ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, subID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, store.ExamIntegrityReviewDraftOperation, "expiry-review", "expiry-review"))
 	require.NoError(t, err)
-	finalized, err := ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{SubmissionID: subID, ReviewID: draft.Review.ID, ExpectedRevision: draft.Review.Revision, ActorUserID: f.manager.ID, ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, subID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "expiry-review-final", "expiry-review-final"))
-	require.NoError(t, err)
+	finalize := func(revision int64, key string) (*store.ExamIntegrityReviewMutationResult, error) {
+		return ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{
+			SubmissionID: subID, ReviewID: draft.Review.ID, ExpectedRevision: revision, ActorUserID: f.manager.ID,
+			ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, subID, model.ActionSubmissionReview).ID,
+			AuditAt: DatabaseNow(t, ss),
+		}, examCommand(f.manager.ID, store.ExamIntegrityReviewFinalizeOperation, key, key))
+	}
+	_, err = finalize(draft.Review.Revision, "expiry-review-open")
+	requireConflictConstraint(t, err, "integrity_review_uploads_open")
 	// A short upload window isolates expiry from the Session's own deadline.
 	deadline := DatabaseNow(t, ss).Add(time.Minute).Truncate(time.Millisecond)
-	setDeadline(t, ctx, connected.Attempt.ID, deadline)
+	require.NoError(t, seeder(ss).SeedDeliveryUploadDeadline(ctx, connected.Attempt.ID, deadline))
 	AdvanceClockPast(t, ss, deadline)
+	_, err = finalize(draft.Review.Revision, "expiry-review-before-sweep")
+	requireConflictConstraint(t, err, "integrity_review_uploads_open")
 	readAccess := access
 	readAccess.ConnectionID = ""
 	readAccess.ContinuityCredentialHash = ""
@@ -75,8 +105,8 @@ func TestDeliveryExpiryStore(t *testing.T, ss store.Store, setDeadline func(*tes
 	require.NoError(t, err)
 	untouched, err := ss.ExamIntegrityReview().Get(ctx, subID)
 	require.NoError(t, err)
-	require.Equal(t, model.SubmissionReviewFinalized, untouched.Review.State, "read-only status changed an approved Review")
-	require.Equal(t, finalized.Review.Revision, untouched.Review.Revision, "read-only status changed an approved Review")
+	require.Equal(t, model.SubmissionReviewDraft, untouched.Review.State)
+	require.Equal(t, draft.Review.Revision, untouched.Review.Revision, "read-only status changed the Review")
 
 	due, err = ss.DeliveryBudget().ListExpiredDeliveries(ctx, 200)
 	require.NoError(t, err)
@@ -121,14 +151,41 @@ func TestDeliveryExpiryStore(t *testing.T, ss store.Store, setDeadline func(*tes
 	require.Equal(t, int64(0), nativeStatus.HighestContiguousBatchSequence)
 	require.Equal(t, int64(4), nativeStatus.SettledThroughBatchSequence)
 	require.Equal(t, int64(4), nativeStatus.TerminalMissingThroughSequence)
-	reopened, err := ss.ExamIntegrityReview().Get(ctx, subID)
+	settled, err := ss.ExamIntegrityReview().Get(ctx, subID)
 	require.NoError(t, err)
-	require.Equal(t, model.SubmissionReviewDraft, reopened.Review.State, "audited expiry failed to invalidate changed settlement")
-	require.Greater(t, reopened.Review.Revision, finalized.Review.Revision, "audited expiry failed to invalidate changed settlement")
+	require.Equal(t, model.SubmissionReviewDraft, settled.Review.State)
+	require.Greater(t, settled.Review.Revision, draft.Review.Revision, "audited expiry failed to invalidate changed settlement")
 	submission, err := ss.ExamSubmission().Get(ctx, sealed.Receipt.SubmissionID)
 	require.NoError(t, err)
 	require.Equal(t, sealed.Receipt.ManifestDigest, submission.ManifestDigest)
 	require.Equal(t, "incomplete", submission.BrowserActivity.State)
 	require.Equal(t, int64(0), submission.BrowserActivity.PendingSourceCount)
 	require.Equal(t, int64(1), submission.BrowserActivity.SourceCount)
+
+	finalized, err := finalize(settled.Review.Revision, "expiry-review-final")
+	require.NoError(t, err)
+	prepared, err := ss.ExamIntegrityReview().PrepareRelease(ctx, &store.ExamIntegrityReviewReleasePrepare{
+		SubmissionID: subID, ReviewID: finalized.Review.ID, ExpectedRevision: finalized.Review.Revision,
+	})
+	require.NoError(t, err)
+	release := &store.ExamIntegrityReviewRelease{
+		SubmissionID: subID, ReviewID: finalized.Review.ID, ExpectedRevision: finalized.Review.Revision,
+		ActorUserID: f.manager.ID, ChangedAt: prepared.ReleaseAt, AuditAt: prepared.ReleaseAt,
+		AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, subID, model.ActionSubmissionRelease).ID,
+	}
+	attachResultReleaseMail(t, f.candidate, release)
+	released, err := ss.ExamIntegrityReview().Release(ctx, release,
+		examCommand(f.manager.ID, store.ExamIntegrityReviewReleaseOperation, "expiry-review-release", "expiry-review-release"))
+	require.NoError(t, err)
+
+	nextSweep, err := ss.DeliveryBudget().ListExpiredDeliveries(ctx, 200)
+	require.NoError(t, err)
+	require.Empty(t, nextSweep)
+	result, err := ss.ExamIntegrityReview().GetReleasedStudentResult(ctx, connected.Attempt.ID, f.candidate.ID)
+	require.NoError(t, err)
+	require.Equal(t, subID, result.SubmissionID)
+	unchanged, err := ss.ExamIntegrityReview().Get(ctx, subID)
+	require.NoError(t, err)
+	require.Equal(t, model.SubmissionReviewReleased, unchanged.Review.ReleaseState)
+	require.Equal(t, released.Review.Revision, unchanged.Review.Revision)
 }

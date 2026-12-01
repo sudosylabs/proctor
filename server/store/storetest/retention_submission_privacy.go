@@ -164,6 +164,7 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 		ActorUserID: f.manager.ID, ManagerNotes: "private-retirement-review-note", ChangedAt: DatabaseNow(t, ss),
 		AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, subID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}
 	draftKey := examCommand(f.manager.ID, store.ExamIntegrityReviewDraftOperation, "privacy-draft", "privacy-draft")
+	settleReviewUploads(t, ctx, ss, f, connected.Attempt.ID)
 	drafted, err := ss.ExamIntegrityReview().UpdateDraft(ctx, draft, draftKey)
 	require.NoError(t, err)
 	var browserFlag model.IntegrityFlagID

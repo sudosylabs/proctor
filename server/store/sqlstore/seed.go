@@ -9,6 +9,9 @@ package sqlstore
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -118,5 +121,52 @@ func (ss *SQLStore) SeedExpiredSession(ctx context.Context, id model.SessionID) 
 		created_at=created_at-interval '90 days', updated_at=updated_at-interval '90 days',
 		authenticated_at=authenticated_at-interval '90 days', last_activity_at=last_activity_at-interval '90 days',
 		idle_expires_at=idle_expires_at-interval '90 days',expires_at=expires_at-interval '90 days' WHERE id=?`, id.String())
+	return err
+}
+
+// SeedDeliveryUploadDeadline shortens one test attempt's closed upload
+// windows. Expiry itself still runs through the normal audited Store.
+func (ss *SQLStore) SeedDeliveryUploadDeadline(ctx context.Context, attemptID model.ExamAttemptID, deadline time.Time) error {
+	if ss.settings.ClockOffset == nil {
+		return errors.New("delivery fixture requires a test clock")
+	}
+	targets := []struct{ read, write string }{
+		{
+			`SELECT participation_id AS id, closure_canonical AS closure FROM exam_attempt_security_owners
+				WHERE exam_attempt_id = ? AND NOT upload_expired AND closure_canonical IS NOT NULL`,
+			`UPDATE exam_attempt_security_owners SET closure_canonical = ?, upload_expires_at = ? WHERE participation_id = ?`,
+		},
+		{
+			`SELECT id, closure_canonical AS closure FROM browser_activity_sources
+				WHERE exam_attempt_id = ? AND NOT upload_expired AND closure_canonical IS NOT NULL`,
+			`UPDATE browser_activity_sources SET closure_canonical = ?, upload_expires_at = ? WHERE id = ?`,
+		},
+	}
+	_, err := runSQLTransaction(ctx, ss.GetMaster().Begin, "seed delivery upload deadline", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
+		for _, target := range targets {
+			var rows []struct {
+				ID      string
+				Closure []byte
+			}
+			if err := tx.Select(ctx, &rows, target.read, attemptID.String()); err != nil {
+				return struct{}{}, err
+			}
+			for _, row := range rows {
+				var closure model.DeliveryClosure
+				if err := json.Unmarshal(row.Closure, &closure); err != nil {
+					return struct{}{}, err
+				}
+				closure.UploadExpiresAt = &deadline
+				raw, err := canonicalPreflightValue(closure)
+				if err != nil {
+					return struct{}{}, err
+				}
+				if _, err = tx.Exec(ctx, target.write, raw, deadline, row.ID); err != nil {
+					return struct{}{}, err
+				}
+			}
+		}
+		return struct{}{}, nil
+	})
 	return err
 }

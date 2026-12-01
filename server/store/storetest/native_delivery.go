@@ -190,12 +190,10 @@ func TestNativeDeliveryAppendStore(t *testing.T, ss store.Store, refill Delivery
 	}
 	decided, err := ss.ExamIntegrityReview().SaveDecision(ctx, &store.ExamIntegrityReviewDecisionMutation{SubmissionID: sub, ReviewID: model.NewSubmissionReviewID(), DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flags.Items[0].Flag.ID, ActorUserID: fixture.manager.ID, Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "The second display was reported once.", ChangedAt: model.NowUTC(), AuditEventID: audit(), AuditAt: model.NowUTC()}, examCommand(fixture.manager.ID, store.ExamIntegrityReviewDecisionOperation, "native-review-decision", "native-review-decision"))
 	require.NoError(t, err)
-	final, err := ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{SubmissionID: sub, ReviewID: decided.Review.ID, ExpectedRevision: decided.Review.Revision, ActorUserID: fixture.manager.ID, ChangedAt: model.NowUTC(), AuditEventID: audit(), AuditAt: model.NowUTC()}, examCommand(fixture.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "native-review-finalize", "native-review-finalize"))
-	require.NoError(t, err)
 	before, err := ss.ExamIntegrityReview().Get(ctx, sub)
 	require.NoError(t, err)
-	require.Equal(t, int64(7), before.NativeConditions.Records, "native finalization inventory is absent")
-	require.NoError(t, before.NativeConditions.Validate(), "native finalization inventory is absent")
+	require.Equal(t, int64(7), before.NativeConditions.Records, "live native inventory is absent")
+	require.NoError(t, before.NativeConditions.Validate(), "live native inventory is absent")
 	refill(t, connected.Attempt.ID)
 	// A fresh display state ends the gap: the rule is not met again, inside
 	// the occurrence already open, so no further flag evidence.
@@ -204,16 +202,21 @@ func TestNativeDeliveryAppendStore(t *testing.T, ss store.Store, refill Delivery
 	require.Empty(t, late.Flagged, "an occurrence still open raises no new evidence")
 	after, err := ss.ExamIntegrityReview().Get(ctx, sub)
 	require.NoError(t, err)
-	require.Equal(t, model.SubmissionReviewDraft, after.Review.State, "late native evidence inherited finalized review")
-	require.Greater(t, after.Review.Revision, final.Review.Revision, "late native evidence inherited finalized review")
-	require.Equal(t, int64(8), after.NativeConditions.Records, "late native evidence inherited finalized review")
-	require.NotEqual(t, before.NativeConditions.Digest, after.NativeConditions.Digest, "late native evidence inherited finalized review")
+	require.Equal(t, model.SubmissionReviewDraft, after.Review.State, "late native evidence did not revise the draft review")
+	require.Greater(t, after.Review.Revision, decided.Review.Revision, "late native evidence did not revise the draft review")
+	require.Equal(t, int64(8), after.NativeConditions.Records, "late native evidence did not revise the draft review")
+	require.NotEqual(t, before.NativeConditions.Digest, after.NativeConditions.Digest, "late native evidence did not revise the draft review")
 	_, err = appendBatch(batch(6, secondDisplay(4, at.Add(5*time.Second))), "native-review-late-replay")
 	require.NoError(t, err)
 	replayedReview, err := ss.ExamIntegrityReview().Get(ctx, sub)
 	require.NoError(t, err)
 	require.Equal(t, after.Review.Revision, replayedReview.Review.Revision, "native replay duplicated review evidence")
 	require.Equal(t, after.NativeConditions, replayedReview.NativeConditions, "native replay duplicated review evidence")
+	settleReviewUploads(t, ctx, ss, fixture, connected.Attempt.ID)
+	settledReview, err := ss.ExamIntegrityReview().Get(ctx, sub)
+	require.NoError(t, err)
+	_, err = ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{SubmissionID: sub, ReviewID: decided.Review.ID, ExpectedRevision: settledReview.Review.Revision, ActorUserID: fixture.manager.ID, ChangedAt: model.NowUTC(), AuditEventID: audit(), AuditAt: model.NowUTC()}, examCommand(fixture.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "native-review-finalize", "native-review-finalize"))
+	require.NoError(t, err)
 
 }
 

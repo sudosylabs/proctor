@@ -15,9 +15,32 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// Accepted delivery mutations hold sitting then attempt. A late inventory
-// change never edits a historical finalization or inherits its release. The
-// current aggregate becomes a new draft revision; exact retries do not enter.
+// requireSettledReviewDelivery checks the durable window state. Passing the
+// upload deadline alone leaves expiry and browser settlement work pending.
+// Terminal review mutations hold the same Sitting and Attempt locks as delivery.
+func requireSettledReviewDelivery(ctx context.Context, tx *sqlxTxWrapper, submissionID model.SubmissionID) error {
+	var unsettled bool
+	err := tx.Get(ctx, &unsettled, `SELECT EXISTS (
+		SELECT 1 FROM exam_submissions sub
+		WHERE sub.id = ? AND (
+			EXISTS (SELECT 1 FROM exam_attempt_security_owners n
+				WHERE n.exam_attempt_id = sub.exam_attempt_id AND NOT n.upload_expired)
+			OR EXISTS (SELECT 1 FROM browser_activity_sources b
+				WHERE b.exam_attempt_id = sub.exam_attempt_id AND (NOT b.upload_expired OR b.settlement_pending))
+		)
+	)`, submissionID.String())
+	if err != nil {
+		return err
+	}
+	if unsettled {
+		return store.NewErrConflict("submission_review", "integrity_review_uploads_open", nil)
+	}
+	return nil
+}
+
+// Accepted delivery mutations hold sitting then attempt. A change reopens a
+// withheld review while preserving the historical finalization. A released
+// review is immutable; its appearance here is a failed invariant.
 func invalidateDeliveryReviewInventory(ctx context.Context, tx *sqlxTxWrapper, attempt model.ExamAttemptID) error {
 	var sub struct {
 		ID      string `db:"id"`
@@ -44,27 +67,35 @@ func invalidateDeliveryReviewInventory(ctx context.Context, tx *sqlxTxWrapper, a
 		return err
 	}
 
-	var reviewID string
-	if err := tx.Get(ctx, &reviewID, `SELECT id FROM submission_reviews
-		WHERE submission_id = ? FOR UPDATE`, sub.ID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	var review struct {
+		ID           string                             `db:"id"`
+		ReleaseState model.SubmissionReviewReleaseState `db:"release_state"`
+	}
+	err = tx.Get(ctx, &review, `SELECT id, release_state FROM submission_reviews
+		WHERE submission_id = ? FOR UPDATE`, sub.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
+	}
+	if review.ReleaseState == model.SubmissionReviewReleased {
+		return invalidPersistedState("submission_review", "delivery_inventory",
+			errors.New("delivery changed after the review was released"))
 	}
 	now, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return err
 	}
-	if reviewID != "" {
+	if review.ID != "" {
 		result, err := tx.Exec(ctx, `UPDATE submission_reviews r
 			SET state = 'draft', release_state = 'withheld', revision = revision+1,
 				delivery_inventory_revision = ?,
 				updated_at = GREATEST(updated_at, ?), flag_count = 0, evidence_count = 0,
 				discrepancy_count = 0, evidence_inventory_digest = NULL, finalized_at = NULL,
 				finalized_by_user_id = NULL, released_at = NULL, released_by_user_id = NULL
-			WHERE r.id = ? AND r.delivery_inventory_revision < ?
+			WHERE r.id = ? AND r.release_state = 'withheld' AND r.delivery_inventory_revision < ?
 				AND (r.state = 'draft' OR EXISTS (
 					SELECT 1 FROM submission_review_finalizations f
 					WHERE f.submission_review_id = r.id AND f.finalization_revision <= r.revision
-				))`, inventoryRevision, now, reviewID, inventoryRevision)
+				))`, inventoryRevision, now, review.ID, inventoryRevision)
 		if err != nil {
 			return err
 		}

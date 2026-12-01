@@ -33,7 +33,7 @@ func TestExamExportStore(t *testing.T, ss store.Store, probe ExamExportSQLProbe)
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	f, _, flagged, sealed, _ := newIntegrityReviewFixture(t, ctx, ss, "export")
+	f, connected, flagged, sealed, _ := newIntegrityReviewFixture(t, ctx, ss, "export")
 	scope := model.RetentionHoldScope{ExamID: f.examID, SittingID: f.sitting.ID, SubmissionID: sealed.Receipt.SubmissionID}
 	principal := saveRecordsPrincipal(t, ctx, ss, f.manager.ID, false)
 	permissions := []string{string(model.ActionExamRecordsExport), string(model.ActionExamRecordsExportOverride), string(model.ActionSubmissionView), string(model.ActionSubmissionViewOverride), string(model.ActionExamSittingView), string(model.ActionExamSittingViewOverride), string(model.ActionExamAttemptBrowserActivityView)}
@@ -226,6 +226,7 @@ func TestExamExportStore(t *testing.T, ss store.Store, probe ExamExportSQLProbe)
 	require.Equal(t, build.ExamExportArtifact, purge[0])
 	require.NoError(t, exports.CompletePurge(ctx, purge[0]))
 	require.Equal(t, 0, probe.ArtifactCount(t, ctx, created.ID), "finished verified artifact retained")
+	settleReviewUploads(t, ctx, ss, f, connected.Attempt.ID)
 	// The other category freezes its own structured records without work.
 	decision, err := ss.ExamIntegrityReview().SaveDecision(ctx, &store.ExamIntegrityReviewDecisionMutation{SubmissionID: scope.SubmissionID, ReviewID: model.NewSubmissionReviewID(), DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flagged.Flag.ID,
 		ActorUserID: f.manager.ID, Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "Retained review rationale.", ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, scope.SubmissionID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, store.ExamIntegrityReviewDecisionOperation, "export-decision", "export-decision"))

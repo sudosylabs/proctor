@@ -47,6 +47,10 @@ func finalizeReview(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamInt
 		return examIntegrityReviewOutcome{}, store.NewErrConflict("submission_review", "integrity_review_revision", nil)
 	}
 
+	if err = requireSettledReviewDelivery(ctx, tx, input.SubmissionID); err != nil {
+		return examIntegrityReviewOutcome{}, err
+	}
+
 	var submissionState string
 	if err = tx.Get(ctx, &submissionState, `SELECT integrity_state
 		FROM exam_submissions

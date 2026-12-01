@@ -75,7 +75,7 @@ func TestMigrateStatusIsReadOnlyIntegration(t *testing.T) {
 
 	code, stdout, stderr := executeForTest(ctx, []string{"--config", configPath, "migrate", "status"}, nil, productionExecutors())
 	require.Equal(t, 0, code, "migrate status code=%d stderr=%q", code, stderr)
-	require.Contains(t, stdout, "pending migrations 2")
+	require.Contains(t, stdout, "pending migrations 1")
 
 	freshDB, err := sql.Open("postgres", fresh.String())
 	require.NoError(t, err)

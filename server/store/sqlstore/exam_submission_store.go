@@ -112,17 +112,20 @@ func (s *SQLExamSubmissionStore) ResolveSealTarget(
 		}
 
 		target.Replayed = row.AttemptState == string(model.ExamAttemptSubmitted)
-		target.SealAt = databaseNow
+		target.SealAt = actionMillis(databaseNow)
 		if target.Replayed {
 			return target, nil
 		}
-		if admission := row.currentSubmitAdmission(); !admission.IsZero() {
-			target.SealAt = admission
-		} else if !row.SubmitAdmittedAt.Valid {
-			if _, err = tx.Exec(ctx, `UPDATE exam_attempts SET submit_admitted_at = ? WHERE id = ?`,
-				databaseNow, access.AttemptID.String()); err != nil {
-				return nil, fmt.Errorf("record Exam Submission admission: %w", err)
-			}
+		// Past the cutoff only the admission earned before it can seal.
+		if !row.openBeforeEnd(databaseNow) {
+			target.SealAt = row.currentSubmitAdmission()
+			return target, nil
+		}
+		// A resolve that never sealed must not lend its instant to a later
+		// submit, so every submit before the cutoff refreshes the admission.
+		if _, err = tx.Exec(ctx, `UPDATE exam_attempts SET submit_admitted_at = ? WHERE id = ?`,
+			target.SealAt, access.AttemptID.String()); err != nil {
+			return nil, fmt.Errorf("record Exam Submission admission: %w", err)
 		}
 		return target, nil
 	})
@@ -279,15 +282,24 @@ func verifyCommittedExamSubmissionCausal(
 	return nil
 }
 
-// currentSubmitAdmission keeps the first admission local to the episode that
-// earned it. A later participation or connection cannot inherit its deadline.
+// actionMillis is the millisecond action time every seal path records.
+func actionMillis(at time.Time) time.Time {
+	return model.TimeFromMillis(model.MillisFromTime(at))
+}
+
+func (row examSubmissionSealAccessRow) openBeforeEnd(databaseNow time.Time) bool {
+	return row.SittingState == string(model.ExamSittingOpen) && databaseNow.Before(row.SittingEndAt)
+}
+
+// currentSubmitAdmission keeps the last admission local to the episode that
+// earned it. A later participation or connection cannot inherit its cutoff.
 func (row examSubmissionSealAccessRow) currentSubmitAdmission() time.Time {
-	at := row.SubmitAdmittedAt.Time
-	if !row.SubmitAdmittedAt.Valid || at.Before(row.ParticipationStartedAt) || at.Before(row.ConnectionOpenedAt) ||
-		!at.Before(row.SittingEndAt) {
+	at := model.TimeUTC(row.SubmitAdmittedAt.Time)
+	if !row.SubmitAdmittedAt.Valid || at.Before(actionMillis(row.ParticipationStartedAt)) ||
+		at.Before(actionMillis(row.ConnectionOpenedAt)) || !at.Before(row.SittingEndAt) {
 		return time.Time{}
 	}
-	return model.TimeUTC(at)
+	return at
 }
 
 // verifyActiveExamSubmissionSealAccess checks the open connection, live
@@ -303,14 +315,13 @@ func verifyActiveExamSubmissionSealAccess(
 	if row.ConnectionState != string(model.AttemptConnectionOpen) {
 		return store.NewErrConflict("attempt_connection", "attempt_connection_closed", nil)
 	}
-	admission := row.currentSubmitAdmission()
-	openBeforeEnd := row.SittingState == string(model.ExamSittingOpen) && databaseNow.Before(row.SittingEndAt)
-	acceptsAdmittedSubmit := !admission.IsZero() && (row.SittingState == string(model.ExamSittingOpen) || row.SittingState == string(model.ExamSittingClosing))
-	if !openBeforeEnd && !acceptsAdmittedSubmit {
-		return store.NewErrConflict("exam_sitting", "exam_sitting_state", nil)
-	}
+	// Past the cutoff, an admitted submit is judged at its admission instant.
 	leaseAt := databaseNow
-	if acceptsAdmittedSubmit {
+	if !row.openBeforeEnd(databaseNow) {
+		admission := row.currentSubmitAdmission()
+		if admission.IsZero() || (row.SittingState != string(model.ExamSittingOpen) && row.SittingState != string(model.ExamSittingClosing)) {
+			return store.NewErrConflict("exam_sitting", "exam_sitting_state", nil)
+		}
 		leaseAt = admission
 	}
 	if row.ParticipationState != string(model.AttemptParticipationActive) || !leaseAt.Before(row.LeaseExpiresAt) {
@@ -598,7 +609,13 @@ func sealExamSubmission(ctx context.Context, tx *sqlxTxWrapper, input *store.Exa
 		return zero, err
 	}
 
-	sealAt, payloadKeyID, err := checkExamSubmissionSealPreconditions(ctx, tx, input, recipient, row.currentSubmitAdmission(), databaseNow)
+	// Before the cutoff a concurrent submit may refresh the admission, so
+	// only a seal past the cutoff must carry the admission it was earned at.
+	var admittedAt time.Time
+	if !row.openBeforeEnd(databaseNow) {
+		admittedAt = row.currentSubmitAdmission()
+	}
+	sealAt, payloadKeyID, err := checkExamSubmissionSealPreconditions(ctx, tx, input, recipient, admittedAt, databaseNow)
 	if err != nil {
 		return zero, err
 	}

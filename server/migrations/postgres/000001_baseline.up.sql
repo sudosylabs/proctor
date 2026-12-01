@@ -1779,6 +1779,7 @@ CREATE TABLE exam_attempts (
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL,
     submitted_at timestamptz,
+    submit_admitted_at timestamptz,
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
     UNIQUE (exam_sitting_id, candidate_user_id),
     UNIQUE (exam_sitting_id, id),

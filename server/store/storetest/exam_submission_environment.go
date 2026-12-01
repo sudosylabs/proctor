@@ -225,14 +225,7 @@ func testVoluntarySealAtSittingEnd(t *testing.T, ctx context.Context, ss store.S
 				attemptWorkspaceBatchCommand(fixture.candidate.ID, "late-edit"))
 			require.Error(t, err, "an admitted submit must not allow later edits")
 
-			input := &store.ExamSubmissionSeal{
-				SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(),
-				Access: access, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: target.SealAt,
-				DomainEventID: model.NewDomainEventID(), DomainEventJobID: model.NewJobID(),
-			}
-			input.Notice = submissionReceiptNotice(t, fixture.candidate, input.SubmissionID, target.SealAt,
-				model.MailTemplateExamSubmissionReceived)
-			input.Recipient = new(*fixture.candidate)
+			input := voluntarySealInput(t, ctx, ss, fixture, access, target.SealAt)
 			command := examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "deadline-settle", "deadline-settle")
 			var automatic *store.ExamSubmissionAutomaticSeal
 			if closing != nil {
@@ -273,6 +266,62 @@ func testVoluntarySealAtSittingEnd(t *testing.T, ctx context.Context, ss store.S
 			require.True(t, retained.SubmittedAt.Equal(target.SealAt))
 		})
 	}
+
+	// A resolve that never sealed must not date a later submit.
+	t.Run("a later submit refreshes an admission that never sealed", func(t *testing.T) {
+		fixture := newExecutionAttemptFixture(t, ctx, ss)
+		connected, editor := connectEnvironmentFixture(t, ctx, ss, fixture, "refresh-connect")
+		access := editorSealAccess(editor, fixture.sitting.ExamRevisionID, connected.Workspace.Cursor)
+		abandoned, err := submissions.ResolveSealTarget(ctx, access)
+		require.NoError(t, err)
+		require.Equal(t, abandoned.SealAt, abandoned.SealAt.Truncate(time.Millisecond), "seal time is a millisecond action time")
+
+		AdvanceClock(t, ss, 2*time.Second)
+		retried, err := submissions.ResolveSealTarget(ctx, access)
+		require.NoError(t, err)
+		require.True(t, retried.SealAt.After(abandoned.SealAt), "a submit before the cutoff refreshes the admission")
+
+		deadline := DatabaseNow(t, ss).Add(time.Second)
+		require.NoError(t, probe.SetSittingDeadline(ctx, fixture.sitting.ID, deadline))
+		AdvanceClockPast(t, ss, deadline)
+		late, err := submissions.ResolveSealTarget(ctx, access)
+		require.NoError(t, err)
+		require.True(t, late.SealAt.Equal(retried.SealAt), "past the cutoff the latest admission seals")
+
+		sealed, err := submissions.Seal(ctx, voluntarySealInput(t, ctx, ss, fixture, access, late.SealAt),
+			examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "refresh-seal", "refresh-seal"))
+		require.NoError(t, err)
+		require.True(t, sealed.Receipt.SubmittedAt.Equal(retried.SealAt))
+	})
+
+	t.Run("an admission before the cutoff does not extend the lease", func(t *testing.T) {
+		fixture := newExecutionAttemptFixture(t, ctx, ss)
+		connected, editor := connectEnvironmentFixture(t, ctx, ss, fixture, "lease-connect")
+		require.True(t, connected.Participation.LeaseExpiresAt.Before(fixture.sitting.ScheduledEndAt))
+		access := editorSealAccess(editor, fixture.sitting.ExamRevisionID, connected.Workspace.Cursor)
+		target, err := submissions.ResolveSealTarget(ctx, access)
+		require.NoError(t, err)
+
+		AdvanceClockPast(t, ss, connected.Participation.LeaseExpiresAt)
+		_, err = submissions.Seal(ctx, voluntarySealInput(t, ctx, ss, fixture, access, target.SealAt),
+			examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "lease-seal", "lease-seal"))
+		requireConflictConstraint(t, err, "attempt_participation_expired")
+	})
+}
+
+func voluntarySealInput(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture,
+	access store.ExamSubmissionSealAccess, sealAt time.Time,
+) *store.ExamSubmissionSeal {
+	t.Helper()
+	input := &store.ExamSubmissionSeal{
+		SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(),
+		Access: access, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: sealAt,
+		DomainEventID: model.NewDomainEventID(), DomainEventJobID: model.NewJobID(),
+	}
+	input.Notice = submissionReceiptNotice(t, fixture.candidate, input.SubmissionID, sealAt,
+		model.MailTemplateExamSubmissionReceived)
+	input.Recipient = new(*fixture.candidate)
+	return input
 }
 
 func requireDeadlineLeaseLeftForSeal(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture,

@@ -138,6 +138,8 @@ func (unusedLifecycleJobs) DeadlineJob(model.ExamSittingID, int64, time.Time) (*
 	return nil, errors.New("lifecycle Jobs are not part of a manager decision")
 }
 
+func (unusedLifecycleJobs) SettleBudget() time.Duration { return 0 }
+
 func (unusedLifecycleJobs) FinalizeJob(model.ExamSittingID, int64, time.Time) (*model.Job, error) {
 	return nil, errors.New("lifecycle Jobs are not part of a manager decision")
 }

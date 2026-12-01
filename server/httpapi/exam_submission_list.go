@@ -262,6 +262,7 @@ func submissionListQuery(values url.Values) (review.SubmissionListQuery, error) 
 type releaseSittingResultsRequest struct {
 	SubmissionIDs []string `json:"submission_ids,omitempty"`
 	AllFinalized  bool     `json:"all_finalized,omitempty"`
+	Cursor        string   `json:"cursor,omitempty"`
 }
 
 type resultReleaseItemResponse struct {
@@ -271,7 +272,29 @@ type resultReleaseItemResponse struct {
 }
 
 type resultReleaseBatchResponse struct {
-	Items []resultReleaseItemResponse `json:"items"`
+	Items      []resultReleaseItemResponse `json:"items"`
+	NextCursor string                      `json:"next_cursor,omitempty"`
+}
+
+type resultReleaseBatchCursor struct {
+	ExamID       model.ExamID        `json:"exam_id"`
+	SittingID    model.ExamSittingID `json:"exam_sitting_id"`
+	SubmittedAt  string              `json:"submitted_at"`
+	SubmissionID model.SubmissionID  `json:"submission_id"`
+}
+
+func resultReleaseBatchCursorSpec(examID model.ExamID, sittingID model.ExamSittingID) route.CursorSpec[resultReleaseBatchCursor] {
+	return route.CursorSpec[resultReleaseBatchCursor]{
+		Label: "Result release batch", MaximumEncodedLength: route.DefaultMaximumCursorLength,
+		Members: []string{"exam_id", "exam_sitting_id", "submitted_at", "submission_id"},
+		Validate: func(cursor resultReleaseBatchCursor) error {
+			if cursor.ExamID != examID || cursor.SittingID != sittingID || !cursor.SubmissionID.IsValid() {
+				return errors.New("invalid result release batch cursor")
+			}
+			_, err := model.ParseRFC3339(cursor.SubmittedAt)
+			return err
+		},
+	}
 }
 
 func (h examIntegrityReviewHandlers) releaseSittingResults(request route.Request) (route.Result, error) {
@@ -298,14 +321,36 @@ func (h examIntegrityReviewHandlers) releaseSittingResults(request route.Request
 		}
 		ids = append(ids, id)
 	}
+	spec := resultReleaseBatchCursorSpec(examID, sittingID)
+	var after *store.SubmissionListCursor
+	if body.Cursor != "" {
+		if !body.AllFinalized {
+			return route.Result{}, route.InvalidRequest(errors.New("cursor requires all_finalized"))
+		}
+		cursor, decodeErr := route.DecodeCursor(body.Cursor, spec)
+		if decodeErr != nil {
+			return route.Result{}, route.InvalidRequest(decodeErr)
+		}
+		submittedAt, _ := model.ParseRFC3339(cursor.SubmittedAt)
+		after = &store.SubmissionListCursor{SubmissionID: cursor.SubmissionID, SubmittedAt: submittedAt}
+	}
 	result, err := h.app.ReleaseSittingResults(request.Context, request.Invocation(), review.ResultReleaseBatchCommand{
-		ExamID: examID, SittingID: sittingID, SubmissionIDs: ids, AllFinalized: body.AllFinalized,
+		ExamID: examID, SittingID: sittingID, SubmissionIDs: ids, AllFinalized: body.AllFinalized, After: after,
 		IdempotencyKey: request.IdempotencyKey,
 	})
 	if err != nil {
 		return route.Result{}, err
 	}
 	response := resultReleaseBatchResponse{Items: make([]resultReleaseItemResponse, 0, len(result.Items))}
+	if result.Next != nil {
+		response.NextCursor, err = route.EncodeCursor(resultReleaseBatchCursor{
+			ExamID: examID, SittingID: sittingID, SubmissionID: result.Next.SubmissionID,
+			SubmittedAt: model.FormatRFC3339(result.Next.SubmittedAt),
+		}, spec)
+		if err != nil {
+			return route.Result{}, route.ErrUnpresentable
+		}
+	}
 	for _, item := range result.Items {
 		response.Items = append(response.Items, resultReleaseItemResponse{
 			SubmissionID: item.SubmissionID.String(), Outcome: string(item.Outcome), ErrorCode: item.ErrorCode,

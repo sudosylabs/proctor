@@ -424,7 +424,7 @@ func (h userProfileHandlers) examActivity(request route.Request) (route.Result, 
 			SittingState:     item.SittingState,
 			ActivityState:    item.ActivityState,
 			AccessState:      item.AccessState,
-			AllowedActions:   append([]store.CandidateExamAllowedAction(nil), item.AllowedActions...),
+			AllowedActions:   model.CloneNonNilSlice(item.AllowedActions),
 		}
 		if item.SittingReasonCode != "" {
 			value := item.SittingReasonCode

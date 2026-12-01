@@ -32,6 +32,9 @@ func NewSQLExamSubmissionStore(sqlStore *SQLStore) store.ExamSubmissionStore {
 type examSubmissionSealAccessRow struct {
 	candidateAttemptRow
 	RetainedRevisionID     sql.NullString `db:"retained_revision_id"`
+	RetainedProvenance     sql.NullString `db:"retained_provenance"`
+	SittingEndAt           time.Time      `db:"sitting_end_at"`
+	SubmitAdmittedAt       sql.NullTime   `db:"submit_admitted_at"`
 	AttemptCreatedAt       time.Time      `db:"attempt_created_at"`
 	AttemptUpdatedAt       time.Time      `db:"attempt_updated_at"`
 	AttemptSubmittedAt     sql.NullTime   `db:"attempt_submitted_at"`
@@ -49,7 +52,9 @@ type examSubmissionSealAccessRow struct {
 }
 
 const candidateAttemptSubmissionSelect = `SELECT ` + candidateAttemptColumns + candidateAttemptAcademicColumns + `,
-			retained.exam_revision_id AS retained_revision_id, retained.work_retired_at,
+			retained.exam_revision_id AS retained_revision_id, retained.provenance AS retained_provenance,
+			retained.work_retired_at, ` + effectiveSittingEnd + ` AS sitting_end_at,
+			a.submit_admitted_at,
 			a.created_at AS attempt_created_at, a.updated_at AS attempt_updated_at,
 			a.submitted_at AS attempt_submitted_at, a.revision AS attempt_revision,
 			w.id AS workspace_id, w.cursor AS workspace_cursor, p.renewal_sequence,
@@ -107,7 +112,21 @@ func (s *SQLExamSubmissionStore) ResolveSealTarget(
 		}
 
 		target.Replayed = row.AttemptState == string(model.ExamAttemptSubmitted)
-		target.SealAt = model.TimeFromMillis(model.MillisFromTime(databaseNow))
+		target.SealAt = actionMillis(databaseNow)
+		if target.Replayed {
+			return target, nil
+		}
+		// Past the cutoff only the admission earned before it can seal.
+		if !row.openBeforeEnd(databaseNow) {
+			target.SealAt = row.currentSubmitAdmission()
+			return target, nil
+		}
+		// A resolve that never sealed must not lend its instant to a later
+		// submit, so every submit before the cutoff refreshes the admission.
+		if _, err = tx.Exec(ctx, `UPDATE exam_attempts SET submit_admitted_at = ? WHERE id = ?`,
+			target.SealAt, access.AttemptID.String()); err != nil {
+			return nil, fmt.Errorf("record Exam Submission admission: %w", err)
+		}
 		return target, nil
 	})
 }
@@ -139,6 +158,13 @@ func lockExamSubmissionSealAccess(
 	if err != nil {
 		return zero, examSubmissionIntegrityTail{}, time.Time{}, err
 	}
+	var interaction securityInteractionState
+	if row.AttemptState == string(model.ExamAttemptActive) && row.ParticipationState == string(model.AttemptParticipationActive) &&
+		row.ConnectionState == string(model.AttemptConnectionOpen) {
+		if interaction, err = lockSecurityInteractionState(ctx, tx, access.AttemptID); err != nil {
+			return zero, examSubmissionIntegrityTail{}, time.Time{}, err
+		}
+	}
 
 	databaseNow, err := databaseWallTime(ctx, tx)
 	if err != nil {
@@ -150,15 +176,22 @@ func lockExamSubmissionSealAccess(
 		return zero, examSubmissionIntegrityTail{}, time.Time{}, err
 	}
 
-	if allowCommittedCausal && row.AttemptState == string(model.ExamAttemptSubmitted) {
+	if row.AttemptState == string(model.ExamAttemptSubmitted) {
+		if !allowCommittedCausal || row.RetainedProvenance.String == string(model.ExamSubmissionSittingClosed) {
+			return zero, examSubmissionIntegrityTail{}, time.Time{}, store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
+		}
 		if err = verifyCommittedExamSubmissionCausal(ctx, tx, row, access); err != nil {
 			return zero, examSubmissionIntegrityTail{}, time.Time{}, err
 		}
 		return row, integrityTail, databaseNow, nil
 	}
 
-	if err = verifyActiveExamSubmissionSealAccess(ctx, tx, row, access, databaseNow); err != nil {
+	if err = verifyActiveExamSubmissionSealAccess(ctx, tx, row, access, interaction, databaseNow); err != nil {
 		return zero, examSubmissionIntegrityTail{}, time.Time{}, err
+	}
+	if access.FinalFocusLossSequence < integrityTail.AcceptedSequence ||
+		access.FinalFocusLossSequence-integrityTail.AcceptedSequence > math.MaxInt64-integrityTail.TotalUnresolved {
+		return zero, examSubmissionIntegrityTail{}, time.Time{}, store.NewErrConflict("focus_loss_signal", "focus_loss_sequence", nil)
 	}
 
 	return row, integrityTail, databaseNow, nil
@@ -249,29 +282,55 @@ func verifyCommittedExamSubmissionCausal(
 	return nil
 }
 
-// verifyActiveExamSubmissionSealAccess requires an open connection, active
-// participation, open sitting and active attempt, takes the security interaction
-// lock, and checks the revision selection, pending acknowledgements and cursor.
+// actionMillis is the millisecond action time every seal path records.
+func actionMillis(at time.Time) time.Time {
+	return model.TimeFromMillis(model.MillisFromTime(at))
+}
+
+func (row examSubmissionSealAccessRow) openBeforeEnd(databaseNow time.Time) bool {
+	return row.SittingState == string(model.ExamSittingOpen) && databaseNow.Before(row.SittingEndAt)
+}
+
+// currentSubmitAdmission keeps the last admission local to the episode that
+// earned it. A later participation or connection cannot inherit its cutoff.
+func (row examSubmissionSealAccessRow) currentSubmitAdmission() time.Time {
+	at := model.TimeUTC(row.SubmitAdmittedAt.Time)
+	if !row.SubmitAdmittedAt.Valid || at.Before(actionMillis(row.ParticipationStartedAt)) ||
+		at.Before(actionMillis(row.ConnectionOpenedAt)) || !at.Before(row.SittingEndAt) {
+		return time.Time{}
+	}
+	return at
+}
+
+// verifyActiveExamSubmissionSealAccess checks the open connection, live
+// participation, sitting cutoff, revision and acknowledged workspace.
 func verifyActiveExamSubmissionSealAccess(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	row examSubmissionSealAccessRow,
 	access store.ExamSubmissionSealAccess,
+	interaction securityInteractionState,
 	databaseNow time.Time,
 ) error {
 	if row.ConnectionState != string(model.AttemptConnectionOpen) {
 		return store.NewErrConflict("attempt_connection", "attempt_connection_closed", nil)
 	}
-	if row.ParticipationState != string(model.AttemptParticipationActive) || !databaseNow.Before(row.LeaseExpiresAt) {
-		return store.NewErrConflict("attempt_participation", "attempt_participation_expired", nil)
+	// Past the cutoff, an admitted submit is judged at its admission instant.
+	leaseAt := databaseNow
+	if !row.openBeforeEnd(databaseNow) {
+		admission := row.currentSubmitAdmission()
+		if admission.IsZero() || (row.SittingState != string(model.ExamSittingOpen) && row.SittingState != string(model.ExamSittingClosing)) {
+			return store.NewErrConflict("exam_sitting", "exam_sitting_state", nil)
+		}
+		leaseAt = admission
 	}
-	if row.SittingState != string(model.ExamSittingOpen) || !databaseNow.Before(row.ScheduledEndAt) {
-		return store.NewErrConflict("exam_sitting", "exam_sitting_state", nil)
+	if row.ParticipationState != string(model.AttemptParticipationActive) || !leaseAt.Before(row.LeaseExpiresAt) {
+		return store.NewErrConflict("attempt_participation", "attempt_participation_expired", nil)
 	}
 	if row.AttemptState != string(model.ExamAttemptActive) {
 		return store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
 	}
-	if err := lockSecurityInteraction(ctx, tx, access.AttemptID); err != nil {
+	if err := interaction.verify(leaseAt); err != nil {
 		return err
 	}
 	if row.currentRevisionID() != access.ExpectedCurrentRevisionID.String() {
@@ -550,7 +609,13 @@ func sealExamSubmission(ctx context.Context, tx *sqlxTxWrapper, input *store.Exa
 		return zero, err
 	}
 
-	sealAt, payloadKeyID, err := checkExamSubmissionSealPreconditions(ctx, tx, input, recipient, integrityTail, databaseNow)
+	// Before the cutoff a concurrent submit may refresh the admission, so
+	// only a seal past the cutoff must carry the admission it was earned at.
+	var admittedAt time.Time
+	if !row.openBeforeEnd(databaseNow) {
+		admittedAt = row.currentSubmitAdmission()
+	}
+	sealAt, payloadKeyID, err := checkExamSubmissionSealPreconditions(ctx, tx, input, recipient, admittedAt, databaseNow)
 	if err != nil {
 		return zero, err
 	}
@@ -560,10 +625,6 @@ func sealExamSubmission(ctx context.Context, tx *sqlxTxWrapper, input *store.Exa
 	}
 
 	tail := input.Access.FinalFocusLossSequence - integrityTail.AcceptedSequence
-	if tail > math.MaxInt64-integrityTail.TotalUnresolved {
-		return zero, store.NewErrConflict("focus_loss_signal", "focus_loss_sequence", nil)
-	}
-
 	unresolved := integrityTail.TotalUnresolved + tail
 	focusUnresolved := unresolved
 	browserUnresolved, browserActivity, err := settleVoluntaryBrowserActivity(ctx, tx, input.Access, databaseNow)
@@ -685,23 +746,19 @@ func sealExamSubmission(ctx context.Context, tx *sqlxTxWrapper, input *store.Exa
 	return outcome, nil
 }
 
-// checkExamSubmissionSealPreconditions checks the final focus loss sequence,
-// seal time and receipt recipient, validates the receipt mail, and
+// checkExamSubmissionSealPreconditions checks the seal time and receipt
+// recipient, validates the receipt mail, and
 // requires its payload key to be primary, returning the seal time and key.
 func checkExamSubmissionSealPreconditions(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	input *store.ExamSubmissionSeal,
 	recipient *model.User,
-	integrityTail examSubmissionIntegrityTail,
+	admittedAt time.Time,
 	databaseNow time.Time,
 ) (time.Time, string, error) {
-	if input.Access.FinalFocusLossSequence < integrityTail.AcceptedSequence {
-		return time.Time{}, "", store.NewErrConflict("focus_loss_signal", "focus_loss_sequence", nil)
-	}
-
 	sealAt := model.TimeUTC(input.AuditAt)
-	if sealAt.After(databaseNow) {
+	if sealAt.After(databaseNow) || (!admittedAt.IsZero() && !sealAt.Equal(admittedAt)) {
 		return time.Time{}, "", store.NewErrConflict("exam_submission", "seal_time", nil)
 	}
 	if !sameMailRecipient(recipient, input.Recipient) {

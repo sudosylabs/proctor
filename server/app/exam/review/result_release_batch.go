@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/examnotify"
@@ -48,6 +49,7 @@ type ResultReleaseBatchCommand struct {
 	SittingID      model.ExamSittingID
 	SubmissionIDs  []model.SubmissionID
 	AllFinalized   bool
+	After          *store.SubmissionListCursor
 	IdempotencyKey string
 }
 
@@ -58,6 +60,7 @@ type ResultReleaseBatchItem = store.ExamResultReleaseBatchItem
 // were named, or by submission time for AllFinalized.
 type ResultReleaseBatchResult struct {
 	Items []ResultReleaseBatchItem
+	Next  *store.SubmissionListCursor
 }
 
 // ReleaseSittingResults releases many results of one sitting. The sitting is
@@ -76,11 +79,12 @@ func (s *Service) ReleaseSittingResults(
 		return ResultReleaseBatchResult{}, apperror.Invalid("exam.integrity_review.invalid", "result_release_batch")
 	}
 	prepared, err := idempotency.Require(inv, ResultReleaseBatchOperation, command.IdempotencyKey, struct {
-		ExamID        model.ExamID         `json:"exam_id"`
-		SittingID     model.ExamSittingID  `json:"exam_sitting_id"`
-		SubmissionIDs []model.SubmissionID `json:"submission_ids,omitempty"`
-		AllFinalized  bool                 `json:"all_finalized"`
-	}{command.ExamID, command.SittingID, command.SubmissionIDs, command.AllFinalized})
+		ExamID        model.ExamID                `json:"exam_id"`
+		SittingID     model.ExamSittingID         `json:"exam_sitting_id"`
+		SubmissionIDs []model.SubmissionID        `json:"submission_ids,omitempty"`
+		AllFinalized  bool                        `json:"all_finalized"`
+		After         *store.SubmissionListCursor `json:"after,omitempty"`
+	}{command.ExamID, command.SittingID, command.SubmissionIDs, command.AllFinalized, command.After})
 	if err != nil {
 		return ResultReleaseBatchResult{}, err
 	}
@@ -113,7 +117,7 @@ func (s *Service) ReleaseSittingResults(
 	defer cancel()
 	claim, err := s.reviews.ClaimResultReleaseBatch(workCtx, &store.ExamResultReleaseBatchStart{
 		ExamID: command.ExamID, SittingID: command.SittingID, SubmissionIDs: command.SubmissionIDs,
-		AllFinalized: command.AllFinalized, Audit: audit,
+		AllFinalized: command.AllFinalized, After: command.After, Audit: audit,
 	}, prepared)
 	if err != nil {
 		return ResultReleaseBatchResult{}, storeErrors.Translate(err)
@@ -122,15 +126,33 @@ func (s *Service) ReleaseSittingResults(
 		return ResultReleaseBatchResult{}, storeErrors.Translate(nil)
 	}
 	if claim.Token == "" {
-		return ResultReleaseBatchResult{Items: claim.Items}, nil
+		return ResultReleaseBatchResult{Items: claim.Items, Next: claim.Next}, nil
 	}
+
+	released := false
+	defer func() {
+		if resultErr != nil {
+			finishCtx, cancelFinish := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancelFinish()
+			finishErr := s.reviews.CompleteResultReleaseBatch(finishCtx, &store.ExamResultReleaseBatchCompletion{
+				Token: claim.Token, Failed: true,
+			}, prepared)
+			if finishErr != nil {
+				s.publisher.Report(finishCtx, "submission.result_release_batch", finishErr)
+			}
+		}
+		if released {
+			notifyCtx, cancelNotify := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancelNotify()
+			s.publishResultReleaseBatch(notifyCtx, command)
+		}
+	}()
 
 	rows, err := s.releaseBatchRows(workCtx, inv, command, claim.SubmissionIDs)
 	if err != nil {
 		return ResultReleaseBatchResult{}, err
 	}
-	result := ResultReleaseBatchResult{Items: make([]ResultReleaseBatchItem, 0, len(claim.SubmissionIDs))}
-	released := false
+	result := ResultReleaseBatchResult{Items: make([]ResultReleaseBatchItem, 0, len(claim.SubmissionIDs)), Next: claim.Next}
 	for _, id := range claim.SubmissionIDs {
 		if err = workCtx.Err(); err != nil {
 			return ResultReleaseBatchResult{}, storeErrors.Translate(err)
@@ -146,15 +168,16 @@ func (s *Service) ReleaseSittingResults(
 	}, prepared); err != nil {
 		return ResultReleaseBatchResult{}, storeErrors.Translate(err)
 	}
-	if released {
-		if err = errors.Join(
-			examnotify.PublishSittingBoardChanged(ctx, s.publisher, command.ExamID, command.SittingID),
-			s.publishSittingSubmissionsChanged(ctx, command.ExamID, command.SittingID),
-		); err != nil {
-			s.publisher.Report(ctx, "submission.result_release_batch", err)
-		}
-	}
 	return result, nil
+}
+
+func (s *Service) publishResultReleaseBatch(ctx context.Context, command ResultReleaseBatchCommand) {
+	if err := errors.Join(
+		examnotify.PublishSittingBoardChanged(ctx, s.publisher, command.ExamID, command.SittingID),
+		s.publishSittingSubmissionsChanged(ctx, command.ExamID, command.SittingID),
+	); err != nil {
+		s.publisher.Report(ctx, "submission.result_release_batch", err)
+	}
 }
 
 // releaseBatchRows reads the sitting's rows the batch names, keyed by
@@ -286,9 +309,10 @@ func concealedDenial(err error) bool {
 
 func validReleaseBatchSelection(command ResultReleaseBatchCommand) bool {
 	if command.AllFinalized {
-		return len(command.SubmissionIDs) == 0
+		return len(command.SubmissionIDs) == 0 &&
+			(command.After == nil || (command.After.SubmissionID.IsValid() && !command.After.SubmittedAt.IsZero()))
 	}
-	if len(command.SubmissionIDs) < 1 || len(command.SubmissionIDs) > store.SubmissionListMaximum {
+	if command.After != nil || len(command.SubmissionIDs) < 1 || len(command.SubmissionIDs) > store.SubmissionListMaximum {
 		return false
 	}
 	for i, id := range command.SubmissionIDs {

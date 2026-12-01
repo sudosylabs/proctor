@@ -248,6 +248,9 @@ func (s *Service) UpdateAcademicUnit(
 	if err != nil {
 		return nil, err
 	}
+	if updated.ParentID != current.ParentID {
+		s.invalidateAuthorization(ctx, "")
+	}
 	if err := s.publishAcademicUnitUpdated(ctx, updated); err != nil {
 		s.publisher.Report(ctx, "academic_unit_updated", err)
 	}

@@ -251,3 +251,60 @@ func TestEngineEnforcesTypedCheckpointContract(t *testing.T) {
 	defer persistence.mu.Unlock()
 	require.Equal(t, 1, persistence.checkpoints, "undeclared checkpoint reached store: count")
 }
+
+func TestEngineDoesNotSpendAnAttemptOnShutdown(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name    string
+		outcome Outcome
+		kind    store.JobCompletionKind
+	}{
+		{"interrupted", RetryableFailure("dependency.unavailable", context.Canceled), store.JobCompletionReleased},
+		{"finished success", succeededOutcome(), store.JobCompletionSucceeded},
+		{"finished failure", PermanentFailure("dependency.unavailable", errors.New("handler refused the job")), store.JobCompletionPermanentFailure},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			claim := jobRunnerClaim(t)
+			descriptor := testDescriptor(handlerFunc(func(context.Context, Execution) Outcome {
+				cancel()
+				return tt.outcome
+			}))
+			registry, err := NewRegistry([]Descriptor{descriptor})
+			require.NoError(t, err)
+			persistence := &jobRunnerStoreFake{}
+			runner, err := newTestEngine(persistence, registry, "node-a", newDiscardLogger(t), time.Second)
+			require.NoError(t, err)
+
+			runner.executeClaim(ctx, descriptor, claim)
+
+			require.NotNil(t, persistence.completion)
+			require.Equal(t, tt.kind, persistence.completion.Kind)
+			require.Equal(t, claim.Attempt.ClaimToken, persistence.completion.ClaimToken)
+		})
+	}
+}
+
+func TestEngineRetriesCompletionWithoutRerunningTheHandler(t *testing.T) {
+	t.Parallel()
+	claim := jobRunnerClaim(t)
+	executions := 0
+	descriptor := testDescriptor(handlerFunc(func(context.Context, Execution) Outcome {
+		executions++
+		return succeededOutcome()
+	}))
+	registry, err := NewRegistry([]Descriptor{descriptor})
+	require.NoError(t, err)
+	persistence := &jobRunnerStoreFake{completionErrors: []error{errors.New("temporary completion failure")}}
+	runner, err := newTestEngine(persistence, registry, "node-a", newDiscardLogger(t), time.Second)
+	require.NoError(t, err)
+
+	runner.executeClaim(t.Context(), descriptor, claim)
+
+	require.Equal(t, 1, executions)
+	require.Equal(t, 2, persistence.completionCalls)
+	require.NotNil(t, persistence.completion)
+	require.Equal(t, store.JobCompletionSucceeded, persistence.completion.Kind)
+	require.Equal(t, claim.Attempt.ClaimToken, persistence.completion.ClaimToken)
+}

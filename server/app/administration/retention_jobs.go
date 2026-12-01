@@ -63,7 +63,10 @@ func (d retentionNoticeDispatcher) DispatchRetentionNotice(ctx context.Context, 
 		return d.records.CompleteNotice(ctx, input)
 	}
 	user, err := d.users.Get(ctx, notice.RecipientUserID)
-	if err != nil || user == nil {
+	if err != nil && !store.IsNotFound(err) {
+		return err
+	}
+	if user == nil || store.IsNotFound(err) {
 		input.FailureCode = "mail.recipient_unavailable"
 		return d.records.CompleteNotice(ctx, input)
 	}

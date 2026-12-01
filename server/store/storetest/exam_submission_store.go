@@ -24,6 +24,7 @@ import (
 // ExamSubmissionSQLProbe exposes only PostgreSQL-only fault, retention, and
 // concurrency fixtures which the public submission contract cannot create.
 type ExamSubmissionSQLProbe struct {
+	SetSittingDeadline   func(context.Context, model.ExamSittingID, time.Time) error
 	ConcurrentPeer       store.ExamSubmissionStore
 	AssertSchema         func(*testing.T, context.Context)
 	AssertRetentionFence func(*testing.T, context.Context, model.SubmissionID)
@@ -345,7 +346,7 @@ func TestExamSubmissionStore(t *testing.T, ss store.Store, submissions store.Exa
 	testExamSubmissionAccessFences(t, ctx, ss, submissions)
 	testExamCorrectionAcknowledgement(t, ctx, ss, submissions)
 	testManagerEndedExamSubmission(t, ctx, ss, submissions)
-	testEnvironmentChangesBeforeTheSeal(t, ctx, ss, submissions)
+	testEnvironmentChangesBeforeTheSeal(t, ctx, ss, submissions, probes...)
 	testAutomaticExamSubmissionSealing(t, ctx, ss, submissions, probes...)
 
 	if len(probes) != 0 {
@@ -846,10 +847,14 @@ func testAutomaticExamSubmissionSealing(t *testing.T, ctx context.Context, ss st
 			SubmissionID: suspendedResult.Receipt.SubmissionID, AttemptID: suspendedTarget.AttemptID, SittingID: suspendedTarget.SittingID,
 			ExamID: suspendedTarget.ExamID, SubmittedAt: suspendedResult.Receipt.SubmittedAt,
 		})
-		automaticReceipts, listErr := ss.Mail().ListDeliveries(ctx, store.MailDeliveryListOptions{
-			TemplateKeys: []model.MailTemplateKey{model.MailTemplateExamSubmissionAutomaticallySealed}, Limit: 200})
-		require.NoError(t, listErr)
-		require.Len(t, automaticReceipts, 2)
+		for _, candidate := range []model.UserID{fixture.candidate.ID, suspendedFixture.candidate.ID} {
+			automaticReceipts, listErr := ss.Mail().ListDeliveries(ctx, store.MailDeliveryListOptions{
+				TemplateKeys:    []model.MailTemplateKey{model.MailTemplateExamSubmissionAutomaticallySealed},
+				RecipientUserID: candidate, Limit: 2,
+			})
+			require.NoError(t, listErr)
+			require.Len(t, automaticReceipts, 1)
+		}
 		requireSuccessfulAudit(t, ctx, ss, suspendedAudit.ID)
 
 		for _, result := range []*store.ExamSubmissionAutomaticSealResult{activeResult, suspendedResult} {

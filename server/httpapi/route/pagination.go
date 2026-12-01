@@ -220,7 +220,7 @@ func BoundedList[I, T any](
 		return List[T]{}, err
 	}
 
-	spec := boundedPageCursorSpec(label)
+	spec := BindCursor(boundedPageCursorSpec(label), request.HTTP)
 	cursor, continued, err := DecodePageCursor(page, spec)
 	if err != nil {
 		return List[T]{}, err

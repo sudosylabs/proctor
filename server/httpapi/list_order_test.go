@@ -182,7 +182,9 @@ func TestRoleBindingListCountsItsFirstPage(t *testing.T) {
 	principal := operatorTestPrincipal()
 	unitID := model.NewAcademicUnitID()
 	scopeID := unitID.String()
-	fixture := newAdministrationFixture(t, inAcademicUnit(principal.UserID, unitID, model.ActionRoleBindingView))
+	anotherUnit := model.NewAcademicUnitID()
+	fixture := newAdministrationFixture(t, inAcademicUnit(principal.UserID, unitID, model.ActionRoleBindingView),
+		inAcademicUnit(principal.UserID, anotherUnit, model.ActionRoleBindingView))
 	for index := range 3 {
 		fixture.bindings.bindings = append(fixture.bindings.bindings, &model.RoleBinding{ID: model.NewRoleBindingID(), UserID: model.NewUserID(),
 			RoleID: model.NewRoleID(), ScopeType: model.RoleScopeAcademicUnit, ScopeID: scopeID,
@@ -209,6 +211,10 @@ func TestRoleBindingListCountsItsFirstPage(t *testing.T) {
 	require.Nil(t, later.Total, "a later page carries no total")
 	require.Equal(t, []string{"academic_unit:" + scopeID, "academic_unit:" + scopeID}, fixture.bindings.scopeLists,
 		"each page read the scope's bindings whole")
+
+	response = serveOperatorRequest(t, httpAPI, http.MethodGet,
+		"/api/v1/role-bindings?scope_type=academic_unit&scope_id="+anotherUnit.String()+"&cursor="+url.QueryEscape(page.NextCursor), "", true)
+	require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
 }
 
 // TestClassListDirectionCountsAndStudentCounts pins the Class listings: dir

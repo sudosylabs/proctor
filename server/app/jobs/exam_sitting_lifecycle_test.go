@@ -140,14 +140,15 @@ func TestExamSittingLifecycleDescriptorIsBoundedAndNonCancelable(t *testing.T) {
 // that result, or with err, and keeps what it was asked.
 type sittingLifecycleStore struct {
 	store.ExamSittingStore
-	mu          sync.Mutex
-	unitID      model.AcademicUnitID
-	results     map[model.ExamSittingID]*store.ExamSittingLifecycleResult
-	pages       [][]store.ExamSittingLifecycleDue
-	listOptions []store.ExamSittingLifecycleDueOptions
-	advanced    []*store.ExamSittingDueAdvance
-	finished    []*store.ExamSittingFinishSealing
-	err         error
+	mu            sync.Mutex
+	unitID        model.AcademicUnitID
+	results       map[model.ExamSittingID]*store.ExamSittingLifecycleResult
+	pages         [][]store.ExamSittingLifecycleDue
+	listOptions   []store.ExamSittingLifecycleDueOptions
+	advanced      []*store.ExamSittingDueAdvance
+	advanceErrors map[model.ExamSittingID]error
+	finished      []*store.ExamSittingFinishSealing
+	err           error
 }
 
 func newSittingLifecycleStore(results ...*store.ExamSittingLifecycleResult) *sittingLifecycleStore {
@@ -172,6 +173,9 @@ func (f *sittingLifecycleStore) AdvanceDue(_ context.Context, input *store.ExamS
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.advanced = append(f.advanced, input)
+	if err := f.advanceErrors[input.SittingID]; err != nil {
+		return nil, err
+	}
 	return f.answer(input.SittingID)
 }
 

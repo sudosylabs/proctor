@@ -487,7 +487,10 @@ func (s *Service) UpdateClass(ctx context.Context, inv invocation.Invocation, co
 		return nil, err
 	}
 
-	// A move to another Programme Level can change the owning unit.
+	// A move to another Programme Level can change inherited authority.
+	if updated.ProgrammeLevelID != current.ProgrammeLevelID {
+		s.invalidateAuthorization(ctx, "")
+	}
 	s.publishClassesChanged(ctx, updated.ID)
 	return updated, nil
 }

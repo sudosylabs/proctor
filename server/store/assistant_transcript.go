@@ -179,13 +179,16 @@ type AssistantCallDecision struct {
 
 type AssistantTurnAppend struct {
 	Access AssistantRunAccess
-	Turn   model.AssistantTurn
-	Gap    bool
+	// PendingModelUsage retries settlement with the final record if the earlier write failed.
+	PendingModelUsage *model.AssistantUsage
+	Turn              model.AssistantTurn
+	Gap               bool
 }
 
 // Validate checks the proposed assistant record.
 func (v AssistantTurnAppend) Validate() error {
-	if v.Turn.Role != "assistant" || !v.Turn.Valid() {
+	if v.Turn.Role != "assistant" || !v.Turn.Valid() ||
+		(v.PendingModelUsage != nil && (!v.Turn.Final || !v.PendingModelUsage.Valid())) {
 		return NewErrInvalidInput("assistant_turn", "append", nil)
 	}
 	return nil

@@ -1930,9 +1930,9 @@ func (s *jobStore) RecoverLostAttempts(ctx context.Context, limit int) (int, err
 	})
 }
 
-func (s *jobStore) NextDue(ctx context.Context, types []model.JobType) (map[model.JobType]time.Time, error) {
+func (s *jobStore) NextDue(ctx context.Context, types []model.JobType, nodeID string) (map[model.JobType]time.Time, error) {
 	return retryCall1(ctx, s.layer, func() (map[model.JobType]time.Time, error) {
-		return s.JobStore.NextDue(ctx, types)
+		return s.JobStore.NextDue(ctx, types, nodeID)
 	})
 }
 

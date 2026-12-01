@@ -85,10 +85,10 @@ matching account exists. If an email arrives, open the newest
 `/account/reset-password` link and choose a new password before the link
 expires.
 
-Resetting your password changes only your password. It doesn't quietly turn
-off MFA or give you any academic permissions. If local login is switched off,
-the sign-in page hides the reset option, although the API still answers in a
-way that doesn't reveal whether an account exists.
+Resetting your password signs out every Session and revokes all of your
+personal access tokens. If local login is switched off, the sign-in page
+hides the reset option. The API gives the same response for any account
+identifier.
 
 ## What sign-in error messages mean
 

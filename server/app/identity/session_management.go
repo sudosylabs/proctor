@@ -46,8 +46,8 @@ func (s *Service) ListSessions(
 	inv invocation.Invocation,
 ) (*ListSessionsResult, error) {
 	principal := inv.Principal()
-	if principal.Validate() != nil {
-		return nil, access.InvalidTokenAppError()
+	if err := requireInteractiveSession(principal); err != nil {
+		return nil, err
 	}
 	sessions, err := s.sessions.ListActiveByUser(
 		ctx,
@@ -91,7 +91,7 @@ func (s *Service) RenameSession(
 ) (*model.Session, error) {
 	principal := inv.Principal()
 	at := model.TimeUTC(s.now())
-	if err := requireInteractiveSession(principal, false, at, s.recentAuthenticationTTL); err != nil {
+	if err := requireInteractiveSessionAssurance(principal, false, at, s.recentAuthenticationTTL); err != nil {
 		return nil, err
 	}
 

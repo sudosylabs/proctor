@@ -40,6 +40,7 @@ type FilePurgeExpiredContentCheckpoint struct {
 	Cursor          string `json:"cursor,omitempty"`
 	Examined        int64  `json:"examined"`
 	Purged          int64  `json:"purged"`
+	Failed          int    `json:"failed,omitempty"`
 	StarterExamined int64  `json:"starter_examined,omitempty"`
 	AttemptExamined int64  `json:"attempt_examined,omitempty"`
 }
@@ -89,6 +90,8 @@ func EncodeFilePurgeExpiredContentCheckpoint(value FilePurgeExpiredContentCheckp
 		value.Examined < 0 ||
 		value.Purged < 0 ||
 		value.Purged > value.Examined ||
+		value.Failed < 0 ||
+		int64(value.Failed) > value.Examined-value.Purged ||
 		value.StarterExamined < 0 ||
 		value.AttemptExamined < 0 ||
 		value.StarterExamined+value.AttemptExamined > value.Examined {
@@ -318,16 +321,22 @@ func (h filePurgeExpiredContentHandler) purgeFileRevisions(
 			return fail(job.PermanentFailure("job.command.invalid", errors.New("unknown file purge candidate kind")))
 		}
 
-		if err != nil {
+		switch {
+		case errors.Is(err, model.ErrFileRevisionPurgeLimit):
+			if err = recordBatchItemFailure(ctx, &checkpoint.Failed); err != nil {
+				return fail(job.RetryableFailure("file.backend_unavailable", err))
+			}
+		case err != nil:
 			return fail(job.RetryableFailure("file.backend_unavailable", err))
-		}
-		if err = h.files.CompletePurge(ctx, claim); err != nil {
-			return fail(job.RetryableFailure("database.unavailable", err))
+		default:
+			if err = h.files.CompletePurge(ctx, claim); err != nil {
+				return fail(job.RetryableFailure("database.unavailable", err))
+			}
+			checkpoint.Purged++
 		}
 
 		checkpoint.Cursor = candidate.Cursor
 		checkpoint.Examined++
-		checkpoint.Purged++
 		if err = checkpointFilePurge(ctx, execution, *checkpoint, progressTotal); err != nil {
 			return fail(job.RetryableFailure("database.unavailable", err))
 		}
@@ -375,6 +384,9 @@ func (h filePurgeExpiredContentHandler) finish(
 		}
 	}
 
+	if checkpoint.Failed > 0 {
+		return job.PermanentFailure("file.backend_unavailable", fmt.Errorf("%d file revisions exceeded the purge limit", checkpoint.Failed))
+	}
 	result, err := json.Marshal(FilePurgeExpiredContentResult{Examined: checkpoint.Examined, Purged: checkpoint.Purged})
 	return job.Outcome{Kind: job.OutcomeSucceeded, Result: result, Err: err}
 }

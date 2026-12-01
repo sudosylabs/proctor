@@ -144,6 +144,9 @@ type MailStore interface {
 	AcquireSendPermit(context.Context, MailSendClass) (*MailSendPermit, error)
 	SuppressOutstanding(context.Context, *MailOutstandingSuppression) (*MailMaintenanceResult, error)
 	SuppressExpired(context.Context, int) (*MailMaintenanceResult, error)
+	// ReconcileFailedDeliveries closes unfinished deliveries whose durable
+	// Jobs already ended, such as a worker that lost access to PostgreSQL.
+	ReconcileFailedDeliveries(context.Context, int) (*MailMaintenanceResult, error)
 	CleanupTerminal(context.Context, int) (*MailMaintenanceResult, error)
 	QueueSnapshot(context.Context) (*MailQueueSnapshot, error)
 	InspectKeyState(context.Context) (*MailKeyState, error)

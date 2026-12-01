@@ -43,9 +43,8 @@ type EndClassMemberCommand struct {
 	Batch          batchitem.Item
 }
 
-// invalidateMembership closes stale authorization immediately after commit.
-// View refreshes follow the durable class membership fact.
-func (s *Service) invalidateMembership(ctx context.Context, userID model.UserID) {
+// invalidateAuthorization closes stale subscriptions after an authority change commits.
+func (s *Service) invalidateAuthorization(ctx context.Context, userID model.UserID) {
 	if s.authorization != nil {
 		s.authorization.InvalidateAuthorization(ctx, userID)
 	}
@@ -620,7 +619,7 @@ func (s *Service) EndClassMember(
 		return nil, mutationErr
 	}
 	if freshMutation {
-		s.invalidateMembership(ctx, ended.UserID)
+		s.invalidateAuthorization(ctx, ended.UserID)
 	}
 
 	return ended, nil
@@ -697,7 +696,7 @@ func (s *Service) endRetainedClassMember(
 		return nil, mutationErr
 	}
 	if freshMutation {
-		s.invalidateMembership(ctx, ended.UserID)
+		s.invalidateAuthorization(ctx, ended.UserID)
 	}
 
 	return ended, nil
@@ -705,7 +704,7 @@ func (s *Service) endRetainedClassMember(
 
 func (s *Service) invalidateEnrollment(ctx context.Context, result *store.ClassEnrollmentResult) {
 	if result != nil && result.Membership != nil {
-		s.invalidateMembership(ctx, result.Membership.UserID)
+		s.invalidateAuthorization(ctx, result.Membership.UserID)
 	}
 }
 

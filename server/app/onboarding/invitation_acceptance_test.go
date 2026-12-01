@@ -91,12 +91,12 @@ func TestInvitationExternalIdentityAcceptancePreparesTheExactTerminalPackage(t *
 	require.Equal(t, accepted.User.ID, accepted.ClassMember.UserID)
 }
 
-func TestInvitationServiceAcceptsAcademicUnitRoleForAuthenticatedExistingUserWithoutMail(t *testing.T) {
+func TestInvitationServiceAcceptsVerifiedAcademicUnitRoleInviteeWithoutMail(t *testing.T) {
 	now := model.TimeFromMillis(1_800_000_000_000)
 	unitID, roleID, inviterID, userID := model.NewAcademicUnitID(), model.NewRoleID(), model.NewUserID(), model.NewUserID()
 	raw := model.NewCredentialToken()
 	invitation, err := model.NewScopedRoleInvitation(model.ScopedRoleInvitationInput{
-		ID: model.NewInvitationID(), Purpose: model.InvitationPurposeAcademicUnitRole, TargetEmail: "other-mailbox@example.edu",
+		ID: model.NewInvitationID(), Purpose: model.InvitationPurposeAcademicUnitRole, TargetEmail: "invited-user@example.edu",
 		AcademicUnitID: unitID, RoleID: roleID, RoleActions: []string{string(model.ActionAcademicUnitView)},
 		IntendedStartsAt: now, InviterUserID: inviterID, ScopeType: model.RoleScopeAcademicUnit, ScopeID: unitID.String(),
 		ClaimHash: model.HashInvitationClaim(raw), IssuedAt: now,
@@ -156,7 +156,7 @@ func TestInvitationServiceTerminalizesScopedRoleAcceptanceConflict(t *testing.T)
 	require.NoError(t, err)
 	events := []string{}
 	persistence := &invitationStoreFake{invitation: invitation, events: &events,
-		scopedAcceptErr: store.NewErrConflict("invitation", "invitation_role_binding_conflict", nil)}
+		scopedAcceptErr: store.NewErrConflict("invitation", "invitation_address_mismatch", nil)}
 	authorization := accesstest.New(t, accesstest.Options{Observe: func(event string) { events = append(events, event) }})
 	composer, _ := newTestMail(t, true)
 	service := newInvitationServiceForTest(t, persistence, invitationAcademicUnitStoreFake{}, invitationRoleStoreFake{},
@@ -167,10 +167,10 @@ func TestInvitationServiceTerminalizesScopedRoleAcceptanceConflict(t *testing.T)
 	_, appErr := service.AcceptAcademicUnitRoleInvitation(context.Background(), invocation.New(principal, model.RequestMetadata{}),
 		AcceptAcademicUnitRoleInvitationCommand{Claim: raw, Source: "127.0.0.1"})
 	attempts := authorization.Audits.Attempts()
-	require.True(t, apperror.Is(appErr, "invitation.invalid"), "scoped Role conflict error/audit/events = %v / %#v / %v", appErr, attempts, events)
+	require.True(t, apperror.Is(appErr, "invitation.address_mismatch"), "scoped Role conflict error/audit/events = %v / %#v / %v", appErr, attempts, events)
 	require.Len(t, attempts, 1, "scoped Role conflict error/audit/events = %v / %#v / %v", appErr, attempts, events)
 	require.Equal(t, model.AuditStatusFail, attempts[0].Status, "scoped Role conflict error/audit/events = %v / %#v / %v", appErr, attempts, events)
-	require.Equal(t, "invitation.invalid", attempts[0].ErrorCode, "scoped Role conflict error/audit/events = %v / %#v / %v", appErr, attempts, events)
+	require.Equal(t, "invitation.address_mismatch", attempts[0].ErrorCode, "scoped Role conflict error/audit/events = %v / %#v / %v", appErr, attempts, events)
 	require.True(t, slices.Equal(events, []string{"resolve", "audit-begin:invitation.accept", "accept", "audit-fail"}), "scoped Role conflict error/audit/events = %v / %#v / %v", appErr, attempts, events)
 }
 

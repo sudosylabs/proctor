@@ -87,3 +87,29 @@ func TestHostReportOffersOnlyWhatFits(t *testing.T) {
 	report.GrantMax, report.Usable = model.EnvironmentResources{}, false
 	require.False(t, report.Offers("python", model.EnvironmentNetworkNone, want))
 }
+
+func TestHarvestDoesNotReplaceNewerWorkspaceEditWithoutAGuestBase(t *testing.T) {
+	t.Parallel()
+	current := entry{ID: model.NewAttemptWorkspaceEntryID(), Path: "src/main.py", Kind: kindFile,
+		Version: model.NewWorkspaceContentVersion(), SHA256: strings.Repeat("a", 64)}
+	workspace := newTree(2)
+	workspace.add(current)
+	h := &harvester{owner: &owner{row: &model.AttemptEnvironment{}}, sim: workspace, dropped: map[uint64]bool{}}
+	observation := Observation{HostSequence: 4, Operation: ObserveWriteFile, NodeIdentity: "unprojected-file",
+		Path: current.Path, Kind: kindFile, Content: &ContentRef{Size: 10, SHA256: strings.Repeat("b", 64)}}
+
+	_, skipped, _ := h.plan(observation)
+	require.True(t, skipped, "a write to an unconfirmed guest file cannot use the editor's version as its base")
+	require.Equal(t, 1, h.notes.overwritten)
+
+	h.owner.echoes = map[int64]echo{1: {nodeIdentity: observation.NodeIdentity,
+		mutation: ProjectionMutation{EntryID: current.ID, ResultingVersion: string(model.NewWorkspaceContentVersion())}}}
+	_, skipped, _ = h.plan(observation)
+	require.True(t, skipped, "a prior guest version cannot replace newer workspace content")
+
+	h.owner.echoes[2] = echo{nodeIdentity: observation.NodeIdentity,
+		mutation: ProjectionMutation{EntryID: current.ID, ResultingVersion: string(current.Version)}}
+	planned, skipped, _ := h.plan(observation)
+	require.False(t, skipped, "a later write can build on the same guest node's current content")
+	require.Equal(t, current.Version, planned.mutation.ExpectedContentVersion)
+}

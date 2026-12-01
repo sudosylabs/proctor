@@ -23,6 +23,9 @@ import (
 type TimeAuthorityIdentitySQLProbe struct {
 	LeadInvitation func(*testing.T, context.Context, model.InvitationID)
 	LeadUser       func(*testing.T, context.Context, model.UserID)
+	// UserArchive reads an archived User's archive and update instants,
+	// which the public store no longer serves.
+	UserArchive func(*testing.T, context.Context, model.UserID) (archivedAt, updatedAt time.Time)
 }
 
 // timeAuthorityNodeLead is how far a creating node's clock leads PostgreSQL
@@ -93,14 +96,13 @@ func RunTimeAuthorityInvitationTransitions(t *testing.T, ss store.Store, probe T
 		invitation, _, _ := timeAuthorityStudentInvitation(t, ctx, ss, probe, "existing", existing.Email)
 		accepted, err := ss.Invitation().AcceptStudentClass(ctx, studentClassInvitationAcceptanceFixture(t, invitation, model.NowUTC()))
 		require.NoError(t, err)
-		require.Equal(t, existing.ID, accepted.User.ID, "accepted existing User = %#v; led %#v", accepted.User, led)
-		require.True(t, accepted.User.EmailVerified, "accepted existing User = %#v; led %#v", accepted.User, led)
-		require.False(t, accepted.User.UpdatedAt.Before(led.UpdatedAt), "accepted existing User = %#v; led %#v", accepted.User, led)
-		persisted, err := ss.User().Get(ctx, existing.ID)
-		require.NoError(t, err)
-		require.True(t, persisted.EmailVerified, "persisted existing User = %#v; returned %#v", persisted, accepted.User)
-		require.True(t, persisted.UpdatedAt.Equal(accepted.User.UpdatedAt), "persisted existing User = %#v; returned %#v", persisted, accepted.User)
-		require.Equal(t, accepted.User.Revision, persisted.Revision, "persisted existing User = %#v; returned %#v", persisted, accepted.User)
+		// The unverified account is archived, never adopted; its archive
+		// never predates its leading last change.
+		require.NotEqual(t, existing.ID, accepted.User.ID, "accepted User = %#v; led %#v", accepted.User, led)
+		require.True(t, accepted.User.EmailVerified, "accepted User = %#v; led %#v", accepted.User, led)
+		archivedAt, updatedAt := probe.UserArchive(t, ctx, existing.ID)
+		require.False(t, archivedAt.Before(led.UpdatedAt), "archived at %s; led %#v", archivedAt, led)
+		require.False(t, updatedAt.Before(led.UpdatedAt), "updated at %s; led %#v", updatedAt, led)
 		requireTimeAuthorityInvitationPersisted(t, ctx, ss, accepted.Invitation, invitation, model.InvitationAccepted)
 	})
 	t.Run("Resend", func(t *testing.T) {

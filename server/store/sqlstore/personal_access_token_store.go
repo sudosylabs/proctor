@@ -97,7 +97,7 @@ func (s SQLPersonalAccessTokenStore) Create(
 			return nil, preparationErr
 		}
 
-		if requireErr := requireMFARecoveryPATSource(ctx, tx, preparation.UserID, preparation.SessionID.String); requireErr != nil {
+		if requireErr := requireLiveCredentialMutationSession(ctx, tx, preparation.UserID, preparation.SessionID.String); requireErr != nil {
 			return nil, requireErr
 		}
 
@@ -194,6 +194,18 @@ func (s SQLPersonalAccessTokenStore) ListByUser(ctx context.Context, userID mode
 		result = append(result, token)
 	}
 	return result, nil
+}
+
+// revokeUserPersonalAccessTokens runs under the same per-user session fence
+// used by PAT mutations and account recovery.
+func revokeUserPersonalAccessTokens(ctx context.Context, tx *sqlxTxWrapper, userID string, at time.Time) (int64, error) {
+	result, err := tx.Exec(ctx, `UPDATE personal_access_tokens
+		SET updated_at = GREATEST(updated_at, ?), revoked_at = GREATEST(created_at, ?)
+		WHERE user_id = ? AND revoked_at IS NULL`, at, at, userID)
+	if err != nil {
+		return 0, fmt.Errorf("revoke User personal access tokens: %w", err)
+	}
+	return result.RowsAffected()
 }
 
 func (s SQLPersonalAccessTokenStore) Resolve(
@@ -341,7 +353,7 @@ func (s SQLPersonalAccessTokenStore) ChangeState(
 		if err = requirePersonalAccessTokenPreparation(preparation, kind, input.UserID.String(), input.ID.String(), databaseAt); err != nil {
 			return nil, err
 		}
-		if requireErr := requireMFARecoveryPATSource(ctx, tx, preparation.UserID, preparation.SessionID.String); requireErr != nil {
+		if requireErr := requireLiveCredentialMutationSession(ctx, tx, preparation.UserID, preparation.SessionID.String); requireErr != nil {
 			return nil, requireErr
 		}
 
@@ -462,7 +474,7 @@ func (s SQLPersonalAccessTokenStore) Revoke(
 			return nil, err
 		}
 
-		if requireErr := requireMFARecoveryPATSource(ctx, tx, preparation.UserID, preparation.SessionID.String); requireErr != nil {
+		if requireErr := requireLiveCredentialMutationSession(ctx, tx, preparation.UserID, preparation.SessionID.String); requireErr != nil {
 			return nil, requireErr
 		}
 

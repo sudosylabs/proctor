@@ -100,6 +100,7 @@ func TestCandidateExamActivityLeavesOutTimesThatNeverHappened(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &page))
 	require.Len(t, page.Items, 1)
+	require.JSONEq(t, `[]`, string(page.Items[0]["allowed_actions"]))
 	for _, absent := range []string{"join_window", "join_opens_at", "join_closes_at"} {
 		_, present := page.Items[0][absent]
 		assert.False(t, present, "an unset %s is omitted, never null", absent)

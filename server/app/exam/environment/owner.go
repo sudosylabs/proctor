@@ -147,7 +147,10 @@ func NewOwners(dependencies OwnerDependencies) (OwnerFactory, error) {
 
 // restartError asks the owner to replace the machine with a new
 // incarnation.
-type restartError struct{ reason string }
+type restartError struct {
+	reason string
+	grant  GrantRef
+}
 
 func (e restartError) Error() string { return "the execution machine must be replaced: " + e.reason }
 
@@ -206,6 +209,7 @@ type owner struct {
 	applies       int
 
 	pending      []Observation
+	harvestNotes *harvestNotes
 	observed     uint64
 	harvested    uint64
 	firstPending time.Time
@@ -218,9 +222,10 @@ type owner struct {
 // echo is a harvested change the owner confirmed to the machine, kept until
 // the journal projection passes it.
 type echo struct {
-	mutation    ProjectionMutation
-	observation uint64
-	content     *ContentRef
+	mutation     ProjectionMutation
+	observation  uint64
+	nodeIdentity string
+	content      *ContentRef
 }
 
 // Run owns the environment until it is ended or ctx, the lease's context,
@@ -258,7 +263,7 @@ func (o *owner) Run(ctx context.Context, lease store.AttemptRuntimeLease, wake <
 		case errors.Is(err, errLeaseLost) || ctx.Err() != nil:
 			return nil
 		case errors.As(err, &restart):
-			if restartErr := o.restart(ctx, restart.reason); restartErr != nil {
+			if restartErr := o.restart(ctx, restart); restartErr != nil {
 				if errors.Is(restartErr, errLeaseLost) || ctx.Err() != nil {
 					return nil
 				}
@@ -311,8 +316,15 @@ func (o *owner) wait(ctx context.Context, wake <-chan struct{}, delay time.Durat
 
 // step does one round of work and says how long to wait before the next.
 func (o *owner) step(ctx context.Context) (time.Duration, error) {
+	if err := o.recordHarvest(ctx); err != nil {
+		return 0, err
+	}
 	if o.row.Desired == model.AttemptEnvironmentDesiredEnded {
 		return 0, o.teardown(ctx)
+	}
+	if o.row.SettlePending() && o.row.GrantID == "" {
+		// A machine cannot have run before its grant was recorded.
+		return 0, o.completeSettle(ctx)
 	}
 	if o.row.ReplacePending() {
 		// A manager asked for a new machine built from the workspace.
@@ -438,8 +450,10 @@ func (o *owner) completeSettle(ctx context.Context) error {
 			return err
 		}
 	}
+	completed := o.row.SettleCompleted
 	o.row.SettleCompleted = o.row.SettleRequested
 	if err := o.save(ctx); err != nil {
+		o.row.SettleCompleted = completed
 		return err
 	}
 	if o.deps.Settled != nil {
@@ -468,7 +482,6 @@ func (o *owner) establish(ctx context.Context) error {
 	machine, err := o.deps.Hosts.Ensure(ctx, grantOf(o.row), machineSpec(o.row))
 	switch {
 	case errors.Is(err, ErrMachineLost):
-		_ = o.deps.Hosts.Revoke(ctx, grantOf(o.row))
 		return restartError{reason: "lost"}
 	case errors.Is(err, ErrHostUnavailable):
 		return o.unreachable(err)
@@ -481,7 +494,6 @@ func (o *owner) establish(ctx context.Context) error {
 	}
 	o.unreachableSince = time.Time{}
 	if machine.Epoch() != o.row.Epoch {
-		_ = machine.Revoke(ctx)
 		return restartError{reason: "replaced"}
 	}
 	o.useMachine(ctx, machine)
@@ -565,8 +577,7 @@ func (o *owner) place(ctx context.Context) error {
 		grant := GrantRef{Host: candidate.Name, GrantID: grantID}
 		machine, err := o.deps.Hosts.Ensure(ctx, grant, spec)
 		if errors.Is(err, ErrMachineLost) {
-			_ = o.deps.Hosts.Revoke(ctx, grant)
-			machine, err = o.deps.Hosts.Ensure(ctx, grant, spec)
+			return restartError{reason: "lost", grant: grant}
 		}
 		if err != nil {
 			// Capacity, a draining host or one that stopped answering:
@@ -576,7 +587,6 @@ func (o *owner) place(ctx context.Context) error {
 		if !o.row.WaitingSince.IsZero() {
 			waited := o.deps.Now().Sub(o.row.WaitingSince)
 			if err := o.gap(ctx, gapWaitingCapacity, o.row.WaitingSince, map[string]any{"waited_ms": waited.Milliseconds()}); err != nil {
-				_ = machine.Revoke(ctx)
 				return err
 			}
 		}
@@ -585,7 +595,8 @@ func (o *owner) place(ctx context.Context) error {
 		o.row.ControlFence, o.row.ProjectionCursor, o.row.ObservationCursor, o.row.ProcessCursor = 0, 0, 0, 0
 		o.row.ProjectedVersions, o.row.SyncPaths = nil, nil
 		if err := o.save(ctx); err != nil {
-			_ = machine.Revoke(ctx)
+			// A successor can adopt this deterministic grant if the lease
+			// has moved. Only a fenced replacement may retire it.
 			return err
 		}
 		o.useMachine(ctx, machine)
@@ -668,15 +679,14 @@ func (o *owner) machineError(err error) error {
 
 // restart replaces the machine with a new incarnation, built from the
 // workspace, and records the gap.
-func (o *owner) restart(ctx context.Context, reason string) error {
-	if o.machine != nil {
-		_ = o.machine.Revoke(ctx)
-	} else if o.row.GrantID != "" {
-		_ = o.deps.Hosts.Revoke(ctx, grantOf(o.row))
+func (o *owner) restart(ctx context.Context, restart restartError) error {
+	previous := o.row
+	grant := restart.grant
+	if grant.GrantID == "" {
+		grant = grantOf(previous)
 	}
-	o.dropMachine()
-	o.resetSync()
-	hadMachine := o.row.GrantID != ""
+
+	o.row = new(*previous)
 	o.row.Incarnation++
 	o.row.Host, o.row.GrantID, o.row.Epoch = "", "", ""
 	o.row.State, o.row.ControlFence, o.row.EvidenceSequence = model.AttemptEnvironmentLost, 0, 0
@@ -684,34 +694,38 @@ func (o *owner) restart(ctx context.Context, reason string) error {
 	// A new machine holds only the workspace.
 	o.row.SyncPaths = nil
 	if err := o.save(ctx); err != nil {
+		o.row = previous
 		return err
 	}
-	if !hadMachine {
+
+	o.dropMachine()
+	o.resetSync()
+	if grant.GrantID == "" {
 		return nil
 	}
-	return o.gap(ctx, gapRestarted, o.deps.Now(), map[string]any{"reason": reason})
+	// The committed incarnation names a different grant. No successor can
+	// adopt this one after the fenced replacement.
+	if err := o.deps.Hosts.Revoke(ctx, grant); err != nil {
+		o.report(err)
+	}
+	return o.gap(ctx, gapRestarted, o.deps.Now(), map[string]any{"reason": restart.reason})
 }
 
 // teardown revokes the machine of an ended environment and ends it.
 func (o *owner) teardown(ctx context.Context) error {
 	if o.row.GrantID != "" {
-		var err error
-		if o.machine != nil {
-			err = o.machine.Revoke(ctx)
-		} else {
-			err = o.deps.Hosts.Revoke(ctx, grantOf(o.row))
-		}
-		if err != nil && !errors.Is(err, ErrMachineRevoked) && !errors.Is(err, ErrMachineLost) {
-			// A host gone too long leaves nothing to revoke from here.
-			if waited := o.unreachable(err); !errors.As(waited, new(restartError)) {
-				return waited
-			}
-			o.report(fmt.Errorf("the ended environment's machine could not be revoked: %w", err))
+		// Revoking by grant also retires a host-side replacement of the
+		// original epoch. Keep the durable reference until the host confirms.
+		if err := o.deps.Hosts.Revoke(ctx, grantOf(o.row)); err != nil {
+			return fmt.Errorf("revoke the ended environment: %w", err)
 		}
 	}
 	o.dropMachine()
+	previous := o.row
+	o.row = new(*previous)
 	o.row.State, o.row.Host, o.row.GrantID, o.row.Epoch = model.AttemptEnvironmentEnded, "", "", ""
 	if err := o.save(ctx); err != nil {
+		o.row = previous
 		return err
 	}
 	return errDone

@@ -789,7 +789,9 @@ components:
         end_at:
           type: string
           format: date-time
-          description: Time the grant stops. Omitted for a grant with no end.
+          description: >-
+            Exclusive end of the grant. It equals `start_at` when the grant was canceled before it started.
+            Omitted for a grant with no end.
         role:
           $ref: '#/components/schemas/RoleRef'
           description: The Role granted, with its display name.
@@ -1475,6 +1477,7 @@ components:
         - exam.integrity_review.state_conflict
         - exam.integrity_review.too_large
         - exam.integrity_review.unavailable
+        - exam.integrity_review.upload_window_conflict
         - exam.invalid
         - exam.manager.candidate_conflict
         - exam.manager.exists
@@ -1561,6 +1564,7 @@ components:
         - installation.unavailable
         - institution.conflict
         - institution.invalid
+        - invitation.address_mismatch
         - invitation.class_period_conflict
         - invitation.conflict
         - invitation.invalid

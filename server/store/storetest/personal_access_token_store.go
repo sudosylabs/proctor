@@ -70,7 +70,7 @@ func testPersonalAccessTokenConcurrentReplay(t *testing.T, ss store.Store) {
 	results := make(chan transitionResult, 2)
 	for range 2 {
 		preparation := preparePersonalAccessTokenMutation(t, ctx, ss, user.ID, token.ID.String(), store.PersonalAccessTokenMutationDisable, token.Auditable())
-		notice := personalAccessTokenNoticeFixture(t, user.ID, model.MailTemplateIdentityPersonalAccessTokenDisabled, preparation.ActionAt, token.ExpiresAt)
+		notice := PersonalAccessTokenNoticeFixture(t, user.ID, model.MailTemplateIdentityPersonalAccessTokenDisabled, preparation.ActionAt, token.ExpiresAt)
 		go func() {
 			result, transitionErr := ss.PersonalAccessToken().ChangeState(ctx, &store.PersonalAccessTokenStateMutation{
 				ID: token.ID, UserID: user.ID, Disabled: true, MaximumActive: 10,
@@ -97,7 +97,7 @@ func testPersonalAccessTokenConcurrentReplay(t *testing.T, ss store.Store) {
 	revokeResults := make(chan transitionResult, 2)
 	for range 2 {
 		preparation := preparePersonalAccessTokenMutation(t, ctx, ss, user.ID, token.ID.String(), store.PersonalAccessTokenMutationRevoke, token.Auditable())
-		notice := personalAccessTokenNoticeFixture(t, user.ID, model.MailTemplateIdentityPersonalAccessTokenRevoked, preparation.ActionAt, token.ExpiresAt)
+		notice := PersonalAccessTokenNoticeFixture(t, user.ID, model.MailTemplateIdentityPersonalAccessTokenRevoked, preparation.ActionAt, token.ExpiresAt)
 		go func() {
 			result, transitionErr := ss.PersonalAccessToken().Revoke(ctx, &store.PersonalAccessTokenRevocation{
 				ID: token.ID, UserID: user.ID, PreparationID: preparation.ID, Notice: notice,
@@ -129,7 +129,7 @@ func testPersonalAccessTokenDatabaseClock(t *testing.T, ss store.Store) {
 	candidate := newPersonalAccessToken(user.ID.String(), model.NewCredentialToken(), wallBefore)
 	preparation := preparePersonalAccessTokenMutation(t, ctx, ss, user.ID, "", store.PersonalAccessTokenMutationCreate, nil)
 	preparedAt := preparation.ActionAt
-	notice := personalAccessTokenNoticeFixture(t, user.ID, model.MailTemplateIdentityPersonalAccessTokenCreated, preparedAt, candidate.ExpiresAt)
+	notice := PersonalAccessTokenNoticeFixture(t, user.ID, model.MailTemplateIdentityPersonalAccessTokenCreated, preparedAt, candidate.ExpiresAt)
 	originalOccurrenceAt := notice.Occurrence.CreatedAt
 	createdResult, err := ss.PersonalAccessToken().Create(ctx, &store.PersonalAccessTokenCreationMutation{
 		Token: candidate, MaximumActive: 10, MinimumLifetime: time.Minute, MaximumLifetime: 48 * time.Hour,
@@ -171,7 +171,7 @@ func testPersonalAccessTokenAtomicSecurityNotices(t *testing.T, ss store.Store) 
 	candidate := newPersonalAccessToken(user.ID.String(), model.NewCredentialToken(), DatabaseNow(t, ss))
 	candidate.ExpiresAt = at.Add(time.Hour)
 	createPreparation := preparePersonalAccessTokenMutation(t, ctx, ss, user.ID, "", store.PersonalAccessTokenMutationCreate, nil)
-	createdNotice := personalAccessTokenNoticeFixture(t, user.ID, model.MailTemplateIdentityPersonalAccessTokenCreated, createPreparation.ActionAt, candidate.ExpiresAt)
+	createdNotice := PersonalAccessTokenNoticeFixture(t, user.ID, model.MailTemplateIdentityPersonalAccessTokenCreated, createPreparation.ActionAt, candidate.ExpiresAt)
 	createdResult, err := ss.PersonalAccessToken().Create(ctx, &store.PersonalAccessTokenCreationMutation{
 		Token: candidate, MaximumActive: 10, MinimumLifetime: time.Minute, MaximumLifetime: 24 * time.Hour,
 		PreparationID: createPreparation.ID, Notice: createdNotice,
@@ -185,7 +185,7 @@ func testPersonalAccessTokenAtomicSecurityNotices(t *testing.T, ss store.Store) 
 
 	disableAt := at.Add(time.Second)
 	disablePreparation := preparePersonalAccessTokenMutation(t, ctx, ss, user.ID, created.ID.String(), store.PersonalAccessTokenMutationDisable, created.Auditable())
-	disableNotice := personalAccessTokenNoticeFixture(t, user.ID, model.MailTemplateIdentityPersonalAccessTokenDisabled, disablePreparation.ActionAt, created.ExpiresAt)
+	disableNotice := PersonalAccessTokenNoticeFixture(t, user.ID, model.MailTemplateIdentityPersonalAccessTokenDisabled, disablePreparation.ActionAt, created.ExpiresAt)
 	disableNotice.Delivery, disableNotice.Job = suppressSecurityNoticeForDisabledMail(t, disableNotice.Delivery, disableNotice.Job)
 	disabledResult, err := ss.PersonalAccessToken().ChangeState(ctx, &store.PersonalAccessTokenStateMutation{
 		ID: created.ID, UserID: user.ID, Disabled: true, MaximumActive: 10,
@@ -198,7 +198,7 @@ func testPersonalAccessTokenAtomicSecurityNotices(t *testing.T, ss store.Store) 
 	requirePersonalAccessTokenDelivery(t, ctx, ss, user.ID, model.MailTemplateIdentityPersonalAccessTokenDisabled, model.MailDeliverySuppressed)
 
 	failedAt := disableAt.Add(time.Second)
-	failedNotice := personalAccessTokenNoticeFixture(t, user.ID, model.MailTemplateIdentityPersonalAccessTokenEnabled, failedAt, created.ExpiresAt)
+	failedNotice := PersonalAccessTokenNoticeFixture(t, user.ID, model.MailTemplateIdentityPersonalAccessTokenEnabled, failedAt, created.ExpiresAt)
 	_, err = ss.PersonalAccessToken().ChangeState(ctx, &store.PersonalAccessTokenStateMutation{
 		ID: created.ID, UserID: user.ID, Disabled: false, MaximumActive: 10,
 		PreparationID: model.NewPersonalAccessTokenPreparationID(), Notice: failedNotice,
@@ -211,7 +211,7 @@ func testPersonalAccessTokenAtomicSecurityNotices(t *testing.T, ss store.Store) 
 	enabledResult, err := ss.PersonalAccessToken().ChangeState(ctx, &store.PersonalAccessTokenStateMutation{
 		ID: created.ID, UserID: user.ID, Disabled: false, MaximumActive: 10,
 		PreparationID: enablePreparation.ID,
-		Notice:        personalAccessTokenNoticeFixture(t, user.ID, model.MailTemplateIdentityPersonalAccessTokenEnabled, enablePreparation.ActionAt, created.ExpiresAt),
+		Notice:        PersonalAccessTokenNoticeFixture(t, user.ID, model.MailTemplateIdentityPersonalAccessTokenEnabled, enablePreparation.ActionAt, created.ExpiresAt),
 	})
 	require.NoError(t, err)
 	enabled := enabledResult.Token
@@ -220,14 +220,15 @@ func testPersonalAccessTokenAtomicSecurityNotices(t *testing.T, ss store.Store) 
 	revokePreparation := preparePersonalAccessTokenMutation(t, ctx, ss, user.ID, created.ID.String(), store.PersonalAccessTokenMutationRevoke, enabled.Auditable())
 	revokedResult, err := ss.PersonalAccessToken().Revoke(ctx, &store.PersonalAccessTokenRevocation{
 		ID: created.ID, UserID: user.ID, PreparationID: revokePreparation.ID,
-		Notice: personalAccessTokenNoticeFixture(t, user.ID, model.MailTemplateIdentityPersonalAccessTokenRevoked, revokePreparation.ActionAt, created.ExpiresAt),
+		Notice: PersonalAccessTokenNoticeFixture(t, user.ID, model.MailTemplateIdentityPersonalAccessTokenRevoked, revokePreparation.ActionAt, created.ExpiresAt),
 	})
 	require.NoError(t, err)
 	revoked := revokedResult.Token
 	require.True(t, revoked.RevokedAt.Valid)
 }
 
-func personalAccessTokenNoticeFixture(t *testing.T, userID model.UserID, key model.MailTemplateKey, at, expiresAt time.Time) store.PersonalAccessTokenSecurityNotice {
+// PersonalAccessTokenNoticeFixture prepares a security notice for a PAT mutation.
+func PersonalAccessTokenNoticeFixture(t *testing.T, userID model.UserID, key model.MailTemplateKey, at, expiresAt time.Time) store.PersonalAccessTokenSecurityNotice {
 	t.Helper()
 	occurrence, delivery, job := securityNoticeMailFixture(t, userID, key, at)
 	return store.PersonalAccessTokenSecurityNotice{Occurrence: occurrence, Delivery: delivery, Job: job, ExpiresAt: expiresAt}
@@ -262,7 +263,7 @@ func personalAccessTokenCreationInput(t *testing.T, ctx context.Context, ss stor
 	return &store.PersonalAccessTokenCreationMutation{
 		Token: token, MaximumActive: maximum, MinimumLifetime: time.Millisecond,
 		MaximumLifetime: 48 * time.Hour, PreparationID: preparation.ID,
-		Notice: personalAccessTokenNoticeFixture(t, token.UserID, model.MailTemplateIdentityPersonalAccessTokenCreated, preparation.ActionAt, token.ExpiresAt),
+		Notice: PersonalAccessTokenNoticeFixture(t, token.UserID, model.MailTemplateIdentityPersonalAccessTokenCreated, preparation.ActionAt, token.ExpiresAt),
 	}
 }
 
@@ -278,7 +279,7 @@ func changePersonalAccessTokenStateWithNotice(t *testing.T, ctx context.Context,
 	result, err := ss.PersonalAccessToken().ChangeState(ctx, &store.PersonalAccessTokenStateMutation{
 		ID: token.ID, UserID: token.UserID, Disabled: disabled, MaximumActive: maximum,
 		PreparationID: preparation.ID,
-		Notice:        personalAccessTokenNoticeFixture(t, token.UserID, key, preparation.ActionAt, token.ExpiresAt),
+		Notice:        PersonalAccessTokenNoticeFixture(t, token.UserID, key, preparation.ActionAt, token.ExpiresAt),
 	})
 	if err != nil {
 		return nil, err
@@ -291,7 +292,7 @@ func revokePersonalAccessTokenWithNotice(t *testing.T, ctx context.Context, ss s
 	preparation := preparePersonalAccessTokenMutation(t, ctx, ss, userID, token.ID.String(), store.PersonalAccessTokenMutationRevoke, token.Auditable())
 	result, err := ss.PersonalAccessToken().Revoke(ctx, &store.PersonalAccessTokenRevocation{
 		ID: token.ID, UserID: userID, PreparationID: preparation.ID,
-		Notice: personalAccessTokenNoticeFixture(t, userID, model.MailTemplateIdentityPersonalAccessTokenRevoked, preparation.ActionAt, token.ExpiresAt),
+		Notice: PersonalAccessTokenNoticeFixture(t, userID, model.MailTemplateIdentityPersonalAccessTokenRevoked, preparation.ActionAt, token.ExpiresAt),
 	})
 	if err != nil {
 		return nil, err

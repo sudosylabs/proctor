@@ -500,10 +500,24 @@ func recoverNativeControl(
 // lockSecurityInteraction is called only by mutation owners, after
 // their attempt lock. Recovery, monitoring, and renewal never use this gate.
 func lockSecurityInteraction(ctx context.Context, tx *sqlxTxWrapper, attemptID model.ExamAttemptID) error {
-	var row struct {
-		Allowed bool      `db:"security_interaction_allowed"`
-		Expiry  time.Time `db:"lease_expires_at"`
+	state, err := lockSecurityInteractionState(ctx, tx, attemptID)
+	if err != nil {
+		return err
 	}
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return err
+	}
+	return state.verify(now)
+}
+
+type securityInteractionState struct {
+	Allowed bool      `db:"security_interaction_allowed"`
+	Expiry  time.Time `db:"lease_expires_at"`
+}
+
+func lockSecurityInteractionState(ctx context.Context, tx *sqlxTxWrapper, attemptID model.ExamAttemptID) (securityInteractionState, error) {
+	var row securityInteractionState
 	err := tx.Get(
 		ctx,
 		&row,
@@ -515,13 +529,13 @@ func lockSecurityInteraction(ctx context.Context, tx *sqlxTxWrapper, attemptID m
 		FOR SHARE OF o, p`, attemptID.String(),
 	)
 	if err != nil {
-		return translateError("security_owner", attemptID.String(), err)
+		return row, translateError("security_owner", attemptID.String(), err)
 	}
-	now, err := databaseWallTime(ctx, tx)
-	if err != nil {
-		return err
-	}
-	if !row.Allowed || !now.Before(row.Expiry) {
+	return row, nil
+}
+
+func (s securityInteractionState) verify(leaseAt time.Time) error {
+	if !s.Allowed || !leaseAt.Before(s.Expiry) {
 		return preflightConflict("interaction_blocked")
 	}
 	return nil

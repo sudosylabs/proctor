@@ -13,6 +13,7 @@ package websocket
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app"
@@ -20,13 +21,107 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 )
 
+// A User can hold just as many parked snapshots as live connections. Store
+// snapshots in parking order so rapid reconnects evict the oldest first.
+type replayCatalog map[string][]*replayState
+
+func (r replayCatalog) get(userID, connectionID string) *replayState {
+	for _, state := range r[userID] {
+		if state.connectionID == connectionID {
+			return state
+		}
+	}
+	return nil
+}
+
+func (r replayCatalog) park(state *replayState) {
+	states := r[state.userID]
+	if len(states) >= maximumPerUser {
+		states = slices.Delete(states, 0, 1)
+	}
+	r[state.userID] = append(states, state)
+}
+
+func (r replayCatalog) remove(userID, connectionID string) {
+	r.removeUserMatching(userID, func(state *replayState) bool { return state.connectionID == connectionID })
+}
+
+func (r replayCatalog) removeMatching(matches func(*replayState) bool) {
+	for userID := range r {
+		r.removeUserMatching(userID, matches)
+	}
+}
+
+func (r replayCatalog) removeUserMatching(userID string, matches func(*replayState) bool) {
+	remaining := slices.DeleteFunc(r[userID], matches)
+	if len(remaining) == 0 {
+		delete(r, userID)
+		return
+	}
+	r[userID] = remaining
+}
+
+// retain keeps an event published while the connection is parked, so a
+// resume replays it. A state is never changed once parked: register checks
+// its authority without the shard lock, so retain replaces the state.
+func (r replayCatalog) retain(event *Event) {
+	for userID, states := range r {
+		if event.UserID != "" && event.UserID != userID {
+			continue
+		}
+		var replaced []*replayState
+		for index, state := range states {
+			next := state.withEvent(event)
+			if next == state {
+				continue
+			}
+			if replaced == nil {
+				replaced = slices.Clone(states)
+			}
+			replaced[index] = next
+		}
+		if replaced != nil {
+			r[userID] = replaced
+		}
+	}
+}
+
 type replayState struct {
+	connectionID  string
 	userID        string
 	sessionID     string
 	nextSequence  int64
 	history       []*Event
 	subscriptions map[string]Subscription
 	expiresAt     time.Time
+}
+
+// withEvent returns the state with event appended as the live connection
+// would have sent it, or the same state when the connection would not have
+// received it. A parked connection holds no binding: closing finalized it and
+// removed its pinned subscriptions.
+func (s *replayState) withEvent(event *Event) *replayState {
+	if event.SessionID != "" && event.SessionID != s.sessionID {
+		return s
+	}
+	if event.Action != "" {
+		if _, subscribed := s.subscriptions[(Subscription{Action: event.Action, Resource: event.Resource}).Key()]; !subscribed {
+			return s
+		}
+	}
+	for _, sent := range s.history {
+		if sent.ID == event.ID {
+			return s
+		}
+	}
+	next := *s
+	next.nextSequence++
+	retained := event.Clone()
+	retained.Sequence = next.nextSequence
+	retained.binding = nil
+	start := max(0, len(s.history)+1-replayQueueSize)
+	next.history = append(slices.Clip(s.history[start:]), retained)
+	return &next
 }
 
 // A retained event can outlive the subscription that originally admitted it.

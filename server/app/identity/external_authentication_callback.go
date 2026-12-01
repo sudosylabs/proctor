@@ -320,6 +320,9 @@ func (s *Service) completeInvitationAdmission(
 	}
 
 	if !state.InvitationID.IsValid() || s.invitations == nil {
+		if auditErr := s.recordExternalCompletionFailure(ctx, attempt, "authentication.external.invalid"); auditErr != nil {
+			return nil, auditErr
+		}
 		return nil, invalidExternalAuthenticationError()
 	}
 
@@ -349,9 +352,15 @@ func (s *Service) completeInvitationAdmission(
 
 		var conflict *store.ErrConflict
 		if errors.As(acceptErr, &conflict) {
+			if auditErr := s.recordExternalCompletionFailure(ctx, attempt, "authentication.external.account_conflict"); auditErr != nil {
+				return nil, auditErr
+			}
 			return nil, apperror.New("authentication.external.account_conflict").Wrap(acceptErr)
 		}
 		if store.IsNotFound(acceptErr) {
+			if auditErr := s.recordExternalCompletionFailure(ctx, attempt, "authentication.external.account_not_linked"); auditErr != nil {
+				return nil, auditErr
+			}
 			return nil, apperror.New("authentication.external.account_not_linked")
 		}
 

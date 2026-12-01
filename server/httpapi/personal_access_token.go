@@ -62,7 +62,7 @@ func personalAccessTokenResponseFromModel(token *model.PersonalAccessToken) pers
 		ArchivedAt:     token.ArchivedAt.FormatRFC3339(),
 		UserID:         token.UserID.String(),
 		Description:    token.Description,
-		Scopes:         append([]string(nil), scopes...),
+		Scopes:         model.CloneNonNilSlice(scopes),
 		AcademicUnitID: token.AcademicUnitID.String(),
 		ExpiresAt:      model.FormatRFC3339(token.ExpiresAt),
 		LastUsedAt:     token.LastUsedAt.FormatRFC3339(),

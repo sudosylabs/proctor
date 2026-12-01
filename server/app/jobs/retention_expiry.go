@@ -43,6 +43,7 @@ type RetentionExpiryCheckpoint struct {
 	Before   time.Time `json:"before,omitempty"`
 	Examined int       `json:"examined"`
 	Changed  int       `json:"changed"`
+	Failed   int       `json:"failed,omitempty"`
 	Done     bool      `json:"done"`
 }
 
@@ -77,6 +78,8 @@ func (h retentionExpiryHandler) Run(ctx context.Context, e job.Execution) job.Ou
 	if cp.Examined < 0 ||
 		cp.Changed < 0 ||
 		cp.Changed > cp.Examined ||
+		cp.Failed < 0 ||
+		cp.Failed > cp.Examined-cp.Changed ||
 		cp.Examined > command.BatchSize ||
 		e.Job.WorkReserved < cp.Examined ||
 		e.Job.WorkReserved > command.BatchSize ||
@@ -175,24 +178,12 @@ func (h retentionExpiryHandler) expiryRecordBatch(
 		needsChange := !record.ScheduledAt.Valid && record.Blocker == model.RetentionExpiryEligible ||
 			record.ScheduledAt.Valid && (record.Blocker != model.RetentionExpiryEligible || !record.ExpiresAfter.Time.After(model.TimeUTC(h.now())))
 		if needsChange {
-			auditID, beginErr := h.audit.BeginRetentionExpiry(ctx, institution, record.Kind, record.ID)
-			if beginErr != nil {
-				return job.RetryableFailure("retention.unavailable", beginErr)
-			}
-
-			result, reconcileErr := h.records.ReconcileExpiry(ctx, &store.RetentionExpiryReconciliation{
-				Kind:         record.Kind,
-				RecordID:     record.ID,
-				AuditEventID: auditID,
-				AuditAt:      h.now(),
-			})
+			changed, reconcileErr := h.reconcileExpiry(ctx, institution, record)
 			if reconcileErr != nil {
-				return job.RetryableFailure("retention.unavailable", errors.Join(reconcileErr, h.audit.FailRetention(ctx, auditID)))
-			}
-			if result == nil || result.Scheduled && result.Expired {
-				return job.PermanentFailure("job.invariant_failed", errors.New("invalid retention expiry outcome"))
-			}
-			if result.Scheduled || result.Canceled || result.Expired {
+				if err = recordBatchItemFailure(ctx, &cp.Failed); err != nil {
+					return job.RetryableFailure("retention.unavailable", err)
+				}
+			} else if changed {
 				cp.Changed++
 			}
 		}
@@ -210,6 +201,22 @@ func (h retentionExpiryHandler) expiryRecordBatch(
 
 	cp.Done = !page.HasMore
 	return h.finish(ctx, e.Job, command, cp)
+}
+
+func (h retentionExpiryHandler) reconcileExpiry(ctx context.Context, institution model.InstitutionID, record model.RetentionExpiryRecord) (bool, error) {
+	auditID, err := h.audit.BeginRetentionExpiry(ctx, institution, record.Kind, record.ID)
+	if err != nil {
+		return false, err
+	}
+	result, err := h.records.ReconcileExpiry(ctx, &store.RetentionExpiryReconciliation{Kind: record.Kind,
+		RecordID: record.ID, AuditEventID: auditID, AuditAt: h.now()})
+	if err != nil {
+		return false, errors.Join(err, h.audit.FailRetention(ctx, auditID))
+	}
+	if result == nil || (result.Scheduled && result.Expired) {
+		return false, errors.New("invalid retention expiry outcome")
+	}
+	return result.Scheduled || result.Canceled || result.Expired, nil
 }
 
 func (h retentionExpiryHandler) finish(
@@ -245,6 +252,9 @@ func (h retentionExpiryHandler) finish(
 		}
 	}
 
+	if cp.Failed > 0 {
+		return job.PermanentFailure("retention.unavailable", errors.New("some retention expiry records could not be reconciled"))
+	}
 	document, err := json.Marshal(cp)
 	return job.Outcome{Kind: job.OutcomeSucceeded, Result: document, Err: err}
 }

@@ -424,7 +424,11 @@ type ExamSittingInvitationLockOrderFixture struct {
 func PrepareExamSittingInvitationLockOrderFixture(t *testing.T, ss store.Store) ExamSittingInvitationLockOrderFixture {
 	t.Helper()
 	ctx := context.Background()
-	fixture := newExamSittingFixture(t, ctx, ss)
+	verifiedInviter := newUser()
+	verifiedInviter.EmailVerified = true
+	creation, err := ss.User().Create(ctx, testUserCreation(verifiedInviter, &model.PasswordCredential{PasswordHash: "$argon2id$existing-test-method"}))
+	require.NoError(t, err)
+	fixture := newExamSittingFixtureWithActor(t, ctx, ss, model.ExamCapacityPolicy{}, creation.User)
 	role, err := SaveRole(ctx, ss, &model.Role{Name: "sitting-inviter-" + model.NewID(), DisplayName: "Sitting inviter",
 		Permissions: []string{string(model.ActionInvitationCreate), string(model.ActionClassMembersManage)}})
 	require.NoError(t, err)
@@ -1201,29 +1205,72 @@ type ExamSittingPrivateActionProbe struct {
 }
 
 type ExamSittingLifecycleSQLProbe struct {
+	FinalizeDelay    time.Duration
+	FinalizeJob      func(model.ExamSittingID, int64, time.Time) (*model.Job, error)
 	SetSchedule      func(*testing.T, context.Context, model.ExamSittingID, time.Time, time.Time)
 	PrivateActions   func(*testing.T, context.Context, model.ExamSittingID) []ExamSittingPrivateActionProbe
 	AssertAppendOnly func(*testing.T, context.Context, model.ExamSittingID)
 }
 
+func scheduleLifecycleTestSitting(
+	t *testing.T, ctx context.Context, ss store.Store, fixture examSittingFixture, key string,
+	classID model.ClassID, startAt, endAt time.Time,
+) *store.ExamSittingCommandResult {
+	t.Helper()
+	sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID, classID, startAt, endAt, model.ExamSittingJoinWindow{}, DatabaseNow(t, ss))
+	require.NoError(t, err)
+	openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, startAt, endAt)
+	result, err := ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting, OpenJob: openJob, DeadlineJob: deadlineJob,
+		ActorUserID: fixture.actor.ID, AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID,
+		AuditAt: DatabaseNow(t, ss), Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled,
+			model.MailTemplateExamSittingScheduled)}, examCommand(fixture.actor.ID, "exam.sitting.schedule", key, key+"-command"))
+	require.NoError(t, err)
+	return result
+}
+
+// TestExamSittingScheduledSealing exercises a caller's lifecycle factory
+// against the real Store using PostgreSQL time for both lifecycle transitions.
+func TestExamSittingScheduledSealing(t *testing.T, ss store.Store,
+	finalize func(model.ExamSittingID, int64, time.Time) (*model.Job, error), delay time.Duration,
+) {
+	t.Helper()
+	ctx := t.Context()
+	fixture := newExamSittingFixture(t, ctx, ss)
+	start := fixture.period.StartsAt.Add(time.Hour)
+	end := start.Add(time.Hour)
+	scheduled := scheduleLifecycleTestSitting(t, ctx, ss, fixture, "sitting-scheduled-sealing", fixture.class.ID, start, end)
+	id := scheduled.Value.Sitting.ID
+
+	AdvanceClockPast(t, ss, start)
+	open, err := ss.ExamSitting().AdvanceDue(ctx, &store.ExamSittingDueAdvance{SittingID: id,
+		AuditEventID: saveExamSittingSystemAudit(t, ctx, ss, id, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)})
+	require.NoError(t, err)
+	require.Equal(t, model.ExamSittingOpen, open.Value.Sitting.State)
+
+	AdvanceClockPast(t, ss, end)
+	sealing, err := finalize(id, open.Value.Sitting.Revision+1, end)
+	require.NoError(t, err)
+	closing, err := ss.ExamSitting().AdvanceDue(ctx, &store.ExamSittingDueAdvance{SittingID: id,
+		FinalizeJob: sealing, FinalizeDelay: delay,
+		AuditEventID: saveExamSittingSystemAudit(t, ctx, ss, id, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss)})
+	require.NoError(t, err)
+	require.Equal(t, model.ExamSittingClosing, closing.Value.Sitting.State)
+	queued, err := ss.Job().Get(ctx, sealing.ID)
+	require.NoError(t, err)
+	require.Equal(t, end.Add(delay), queued.AvailableAt)
+}
+
 func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSittingLifecycleSQLProbe) {
 	ctx := context.Background()
 	fixture := newExamSittingFixture(t, ctx, ss)
+	require.NotNil(t, probe.FinalizeJob, "Exam Sitting sealing Job factory is required")
 	require.NotNil(t, probe.SetSchedule, "complete Exam Sitting lifecycle SQL probe is required")
 	require.NotNil(t, probe.PrivateActions, "complete Exam Sitting lifecycle SQL probe is required")
 	require.NotNil(t, probe.AssertAppendOnly, "complete Exam Sitting lifecycle SQL probe is required")
 
 	schedule := func(key string, classID model.ClassID, startAt, endAt time.Time) *store.ExamSittingCommandResult {
 		t.Helper()
-		sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID, classID, startAt, endAt, model.ExamSittingJoinWindow{}, DatabaseNow(t, ss))
-		require.NoError(t, err)
-		openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, startAt, endAt)
-		result, err := ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting, OpenJob: openJob, DeadlineJob: deadlineJob,
-			ActorUserID: fixture.actor.ID, AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID).ID,
-			AuditAt: DatabaseNow(t, ss), Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled,
-				model.MailTemplateExamSittingScheduled)}, examCommand(fixture.actor.ID, "exam.sitting.schedule", key, key+"-command"))
-		require.NoError(t, err)
-		return result
+		return scheduleLifecycleTestSitting(t, ctx, ss, fixture, key, classID, startAt, endAt)
 	}
 
 	// A prepared-job collision rolls back the sitting and its second job.
@@ -1372,9 +1419,11 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 
 	closeAt := DatabaseNow(t, ss)
 	closeAudit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
+	earlyFinalize, err := probe.FinalizeJob(active.Value.Sitting.ID, 6, closeAt)
+	require.NoError(t, err)
 	closing, err := ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{ExamID: fixture.examID,
 		SittingID: active.Value.Sitting.ID, ActorUserID: fixture.actor.ID, ExpectedRevision: 5,
-		FinalizeJob: newExamSittingFinalizeJob(t, active.Value.Sitting.ID, 6, closeAt), PrivateReason: "end session early",
+		FinalizeJob: earlyFinalize, FinalizeDelay: probe.FinalizeDelay, PrivateReason: "end session early",
 		ChangedAt: closeAt, AuditEventID: closeAudit.ID, AuditAt: DatabaseNow(t, ss)},
 		examCommand(fixture.actor.ID, "exam.sitting.close", "sitting-early-close", "sitting-early-close-command"))
 	require.NoError(t, err)
@@ -1382,6 +1431,9 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 	requireSittingLifecycleFor(t, closing, fixture.examID, active.Value.Sitting.ID)
 	require.Equal(t, model.ExamSittingClosing, closing.Value.Sitting.State)
 	require.Equal(t, model.ExamSittingReasonManagerClosed, closing.Value.Sitting.ReasonCode)
+	queuedEarlyFinalize, err := ss.Job().Get(ctx, earlyFinalize.ID)
+	require.NoError(t, err)
+	require.Equal(t, closing.Value.Sitting.ClosingAt.Time.Add(probe.FinalizeDelay), queuedEarlyFinalize.AvailableAt)
 	closingDue, err := ss.ExamSitting().ListLifecycleDue(ctx, store.ExamSittingLifecycleDueOptions{Limit: 201})
 	require.NoError(t, err)
 	foundClosing := false
@@ -1392,6 +1444,22 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 		}
 	}
 	require.True(t, foundClosing, "ListLifecycleDue() omitted Closing recovery row: %#v", closingDue)
+
+	recoveryFinalize, err := probe.FinalizeJob(closing.Value.Sitting.ID, closing.Value.Sitting.Revision, closing.Value.Sitting.ClosingAt.Time)
+	require.NoError(t, err)
+	recoveryAudit := saveExamSittingSystemAudit(t, ctx, ss, closing.Value.Sitting.ID, fixture.unitID)
+	recovered, err := ss.ExamSitting().AdvanceDue(ctx, &store.ExamSittingDueAdvance{SittingID: closing.Value.Sitting.ID,
+		FinalizeJob: recoveryFinalize, FinalizeDelay: probe.FinalizeDelay,
+		AuditEventID: recoveryAudit.ID, AuditAt: DatabaseNow(t, ss)})
+	require.NoError(t, err)
+	require.False(t, recovered.Changed)
+	require.Equal(t, closing.Value.Sitting.Revision, recovered.Value.Sitting.Revision)
+	stillQueued, err := ss.Job().Get(ctx, earlyFinalize.ID)
+	require.NoError(t, err)
+	require.Equal(t, model.JobStatusQueued, stillQueued.Status)
+	require.Equal(t, queuedEarlyFinalize.AvailableAt, stillQueued.AvailableAt)
+	_, err = ss.Job().Get(ctx, recoveryFinalize.ID)
+	require.True(t, store.IsNotFound(err))
 	closedAudit := saveExamSittingSystemAudit(t, ctx, ss, active.Value.Sitting.ID, fixture.unitID)
 	closed, err := ss.ExamSitting().FinishSealing(ctx, &store.ExamSittingFinishSealing{SittingID: active.Value.Sitting.ID,
 		AuditEventID: closedAudit.ID, AuditAt: DatabaseNow(t, ss)})
@@ -1468,8 +1536,10 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 		examCommand(fixture.actor.ID, "exam.sitting.pause", "sitting-pause-after-deadline", "sitting-pause-after-deadline-command"))
 	requireConflictConstraint(t, err, "exam_sitting_state")
 	staleFinalizeAudit := saveExamSittingSystemAudit(t, ctx, ss, deadline.Value.Sitting.ID, fixture.unitID)
+	staleFinalize, err := probe.FinalizeJob(deadline.Value.Sitting.ID, deadlineOpen.Value.Sitting.Revision+1, pastDeadline)
+	require.NoError(t, err)
 	_, err = ss.ExamSitting().AdvanceDue(ctx, &store.ExamSittingDueAdvance{SittingID: deadline.Value.Sitting.ID,
-		FinalizeJob:  newExamSittingFinalizeJob(t, deadline.Value.Sitting.ID, deadlineOpen.Value.Sitting.Revision+1, pastDeadline),
+		FinalizeJob: staleFinalize, FinalizeDelay: probe.FinalizeDelay,
 		AuditEventID: staleFinalizeAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	requireConflictConstraint(t, err, "exam_sitting_revision")
 	afterStaleFinalize, err := ss.ExamSitting().Get(ctx, fixture.examID, deadline.Value.Sitting.ID)
@@ -1477,13 +1547,18 @@ func TestExamSittingLifecycleStore(t *testing.T, ss store.Store, probe ExamSitti
 	require.Equal(t, model.ExamSittingPaused, afterStaleFinalize.Sitting.State)
 	require.Equal(t, deadlinePaused.Value.Sitting.Revision, afterStaleFinalize.Sitting.Revision)
 	deadlineAudit := saveExamSittingSystemAudit(t, ctx, ss, deadline.Value.Sitting.ID, fixture.unitID)
+	deadlineFinalize, err := probe.FinalizeJob(deadline.Value.Sitting.ID, deadlinePaused.Value.Sitting.Revision+1, pastDeadline)
+	require.NoError(t, err)
 	deadlineClosing, err := ss.ExamSitting().AdvanceDue(ctx, &store.ExamSittingDueAdvance{SittingID: deadline.Value.Sitting.ID,
-		FinalizeJob:  newExamSittingFinalizeJob(t, deadline.Value.Sitting.ID, deadlinePaused.Value.Sitting.Revision+1, pastDeadline),
+		FinalizeJob: deadlineFinalize, FinalizeDelay: probe.FinalizeDelay,
 		AuditEventID: deadlineAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.Equal(t, store.ExamSittingTransitionScheduledEndReached, deadlineClosing.Transition)
 	require.Equal(t, model.ExamSittingClosing, deadlineClosing.Value.Sitting.State)
 	require.Equal(t, model.ExamSittingReasonScheduledEndReached, deadlineClosing.Value.Sitting.ReasonCode)
+	queuedDeadlineFinalize, err := ss.Job().Get(ctx, deadlineFinalize.ID)
+	require.NoError(t, err)
+	require.Equal(t, pastDeadline.Add(probe.FinalizeDelay), queuedDeadlineFinalize.AvailableAt)
 
 	// Competing manager transitions share the sitting revision fence. Exactly
 	// one commits, and the winner's returned value remains coherent with its own
@@ -1750,6 +1825,11 @@ func newExamSittingFixture(t *testing.T, ctx context.Context, ss store.Store) ex
 
 func newExamSittingFixtureWithCapacity(t *testing.T, ctx context.Context, ss store.Store, capacity model.ExamCapacityPolicy) examSittingFixture {
 	t.Helper()
+	return newExamSittingFixtureWithActor(t, ctx, ss, capacity, nil)
+}
+
+func newExamSittingFixtureWithActor(t *testing.T, ctx context.Context, ss store.Store, capacity model.ExamCapacityPolicy, actor *model.User) examSittingFixture {
+	t.Helper()
 	savedClass := saveClassFixture(t, ctx, ss)
 	if !capacity.IsZero() {
 		institution, err := ss.Institution().GetSingleton(ctx)
@@ -1759,7 +1839,9 @@ func newExamSittingFixtureWithCapacity(t *testing.T, ctx context.Context, ss sto
 		require.NoError(t, err)
 	}
 	class := saveClass(t, ctx, ss, savedClass.level.ID.String(), savedClass.period.ID.String(), "sitting-class")
-	actor := saveUser(t, ctx, ss)
+	if actor == nil {
+		actor = saveUser(t, ctx, ss)
+	}
 	created := createCatalogExam(t, ctx, ss, savedClass.programme.AcademicUnitID, actor.ID, DatabaseNow(t, ss), "sitting-exam")
 	publication := examRevisionPublication(t, ctx, ss, created.Value.Exam.ID, actor.ID, savedClass.programme.AcademicUnitID, 1, DatabaseNow(t, ss))
 	published, err := ss.ExamRevision().Publish(ctx, publication, examCommand(actor.ID, "exam.revision.publish", "sitting-revision", "sitting-revision-command"))

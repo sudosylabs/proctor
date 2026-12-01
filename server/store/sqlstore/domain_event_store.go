@@ -9,6 +9,7 @@ package sqlstore
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 
@@ -67,6 +68,90 @@ func (s *SQLDomainEventStore) Delete(ctx context.Context, id model.DomainEventID
 		return fmt.Errorf("delete domain event: %w", err)
 	}
 	return nil
+}
+
+// RecoverDispatches brings stranded facts back into the queue. An existing
+// job keeps its subscriber checkpoint and gets one new attempt per recovery.
+func (s *SQLDomainEventStore) RecoverDispatches(ctx context.Context, limit int) (int, error) {
+	if limit < 1 || limit > 100 {
+		return 0, store.NewErrInvalidInput("domain_event", "recovery_limit", nil)
+	}
+	return runSQLTransaction(ctx, s.GetMaster().Begin, "recover domain event dispatches", func(
+		ctx context.Context, tx *sqlxTxWrapper,
+	) (int, error) {
+		now, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return 0, err
+		}
+		var rows []struct {
+			EventID string         `db:"event_id"`
+			JobID   sql.NullString `db:"job_id"`
+		}
+		err = tx.Select(ctx, &rows, `SELECT e.id AS event_id, latest.id AS job_id FROM domain_events e
+			LEFT JOIN LATERAL (
+				SELECT j.id, j.status, j.completed_at FROM jobs j
+				WHERE j.type = 'domain_event.dispatch' AND j.dedupe_key = e.id
+				ORDER BY j.created_at DESC, j.id DESC LIMIT 1
+			) latest ON TRUE
+			WHERE latest.id IS NULL OR (
+				latest.status IN ('failed', 'canceled') AND latest.completed_at <= ?
+			)
+			ORDER BY COALESCE(latest.completed_at, e.occurred_at), e.id LIMIT ?
+			FOR UPDATE OF e SKIP LOCKED`, now.Add(-time.Hour), limit)
+		if err != nil {
+			return 0, err
+		}
+		queued := 0
+		for _, row := range rows {
+			changed, recoverErr := recoverDomainEventDispatch(ctx, tx, row.EventID, row.JobID, now)
+			if recoverErr != nil {
+				return 0, recoverErr
+			}
+			if changed {
+				queued++
+			}
+		}
+		return queued, nil
+	})
+}
+
+func recoverDomainEventDispatch(ctx context.Context, tx *sqlxTxWrapper, eventID string, jobID sql.NullString, now time.Time) (bool, error) {
+	if jobID.Valid {
+		current, err := getJob(ctx, tx, model.JobID(jobID.String), true)
+		if err == nil {
+			if (current.Status != model.JobStatusFailed && current.Status != model.JobStatusCanceled) ||
+				current.CompletedAt.Time.After(now.Add(-time.Hour)) {
+				return false, nil
+			}
+			queued, retryErr := current.ExplicitRetry(latestTime(current.UpdatedAt, now))
+			if retryErr != nil {
+				return false, retryErr
+			}
+			return true, updateJob(ctx, tx, queued)
+		}
+		if !store.IsNotFound(err) {
+			return false, err
+		}
+	}
+
+	row, err := getOne[domainEventRow](ctx, tx, "domain_event", eventID, `SELECT id,topic,data,occurred_at FROM domain_events WHERE id=?`, eventID)
+	if err != nil {
+		return false, err
+	}
+	event, err := row.model()
+	if err != nil {
+		return false, err
+	}
+	proposed, err := model.NewDomainEventDispatchJob(model.NewJobID(), event)
+	if err != nil {
+		return false, err
+	}
+	result, err := insertQueuedJob(ctx, tx, proposed, true)
+	if err != nil {
+		return false, err
+	}
+	inserted, err := result.RowsAffected()
+	return inserted == 1, err
 }
 
 // domainEventIdentities is the application-proposed identity of one outbox

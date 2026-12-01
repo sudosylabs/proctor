@@ -22,17 +22,19 @@ import (
 )
 
 type jobRunnerStoreFake struct {
-	mu              sync.Mutex
-	heartbeats      int
-	heartbeatErrors []error
-	checkpoints     int
-	checkpoint      *store.JobCheckpoint
-	completion      *store.JobCompletion
-	cancelRequested bool
-	reservation     *store.JobWorkReservation
-	claim           *store.JobClaim
-	claimed         bool
-	claimRequests   chan struct{}
+	mu               sync.Mutex
+	heartbeats       int
+	heartbeatErrors  []error
+	checkpoints      int
+	checkpoint       *store.JobCheckpoint
+	completion       *store.JobCompletion
+	completionErrors []error
+	completionCalls  int
+	cancelRequested  bool
+	reservation      *store.JobWorkReservation
+	claim            *store.JobClaim
+	claimed          bool
+	claimRequests    chan struct{}
 	// heartbeated, when set, receives a signal after each recorded heartbeat.
 	heartbeated chan struct{}
 }
@@ -55,7 +57,7 @@ func (*jobRunnerStoreFake) RecoverLostAttempts(context.Context, int) (int, error
 
 // NextDue reports every type as due now, so the dispatcher signals its
 // workers at every backstop, as the polling engine once claimed.
-func (*jobRunnerStoreFake) NextDue(_ context.Context, types []model.JobType) (map[model.JobType]time.Time, error) {
+func (*jobRunnerStoreFake) NextDue(_ context.Context, types []model.JobType, _ string) (map[model.JobType]time.Time, error) {
 	due := make(map[model.JobType]time.Time, len(types))
 	for _, jobType := range types {
 		due[jobType] = time.Now()
@@ -112,9 +114,20 @@ func (s *jobRunnerStoreFake) Checkpoint(_ context.Context, checkpoint *store.Job
 	return &model.Job{}, nil
 }
 
-func (s *jobRunnerStoreFake) Complete(_ context.Context, completion *store.JobCompletion) (*model.Job, error) {
+func (s *jobRunnerStoreFake) Complete(ctx context.Context, completion *store.JobCompletion) (*model.Job, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.completionCalls++
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if len(s.completionErrors) > 0 {
+		var err error
+		err, s.completionErrors = s.completionErrors[0], s.completionErrors[1:]
+		if err != nil {
+			return nil, err
+		}
+	}
 	copy := *completion
 	s.completion = &copy
 	return &model.Job{}, nil

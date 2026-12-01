@@ -112,6 +112,23 @@ func TestAffiliationStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	_, err = EndAffiliation(ctx, ss, student.ID, student.Revision, start.Add(1*time.Millisecond))
 	require.True(t, store.IsConflict(err), "End() with active enrollment error")
+
+	scheduledUser := saveUser(t, ctx, ss)
+	scheduledStudent, err := seeder(ss).SeedAffiliation(ctx, &model.Affiliation{
+		UserID: scheduledUser.ID, Kind: model.AffiliationStudent, StartsAt: model.TimeFromMillis(1),
+	})
+	require.NoError(t, err)
+	enrollmentEnd := start.Add(5 * time.Second)
+	_, err = seeder(ss).SeedClassEnrollment(ctx, &model.ClassMember{
+		ClassID: class.ID, UserID: scheduledUser.ID, StartsAt: model.TimeUTC(start),
+		EndsAt: model.OptionalTimeFrom(enrollmentEnd),
+	})
+	require.NoError(t, err)
+	_, err = EndAffiliation(ctx, ss, scheduledStudent.ID, scheduledStudent.Revision, start.Add(time.Millisecond))
+	require.ErrorAs(t, err, &conflict)
+	require.Equal(t, "affiliation_student_has_active_enrollment", conflict.Constraint)
+	_, err = EndAffiliation(ctx, ss, scheduledStudent.ID, scheduledStudent.Revision, enrollmentEnd)
+	require.NoError(t, err)
 }
 
 // testAffiliationEndBeforeModification ends a backdated affiliation at an

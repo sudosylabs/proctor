@@ -142,3 +142,29 @@ func TestInputRecorderFlushesAfterItsWindow(t *testing.T) {
 	require.Equal(t, "ls\n", data)
 	require.EqualValues(t, 100, events[0].Cols, "the window change is kept with the input after it")
 }
+
+func TestInputRecorderKeepsTheLastResizeBeforeInput(t *testing.T) {
+	t.Parallel()
+	evidence := &inputStore{}
+	terminals := &Terminals{deps: TerminalsDependencies{Evidence: evidence, Now: time.Now, InputFlush: time.Hour,
+		InputChunkBytes: DefaultInputChunkBytes}}
+	recorder := newInputRecorder(terminals, model.NewExamAttemptID(), 0, "terminal:1", 0)
+	recorder.input(0, []byte("a"))
+	for range 10_000 {
+		recorder.resize(Window{Cols: 80, Rows: 24})
+	}
+	recorder.resize(Window{Cols: 120, Rows: 40})
+	recorder.input(1, []byte("b"))
+	recorder.resize(Window{Cols: 90, Rows: 30})
+	recorder.close(t.Context())
+
+	records := evidence.all()
+	require.Len(t, records, 1)
+	_, data, events := recordedInput(t, records[0])
+	require.Equal(t, "ab", data)
+	require.Len(t, events, 3)
+	require.Equal(t, []byte("a"), events[0].Input)
+	require.EqualValues(t, 120, events[1].Cols)
+	require.EqualValues(t, 40, events[1].Rows)
+	require.Equal(t, []byte("b"), events[2].Input)
+}

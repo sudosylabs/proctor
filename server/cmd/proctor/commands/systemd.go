@@ -25,7 +25,7 @@ const (
 	systemdStoppingMessage     = "STOPPING=1"
 	systemdWatchdogMessage     = "WATCHDOG=1"
 	systemdNotificationTimeout = 5 * time.Second
-	// systemdWatchdogSampleLimit is the longest gap between readiness samples
+	// systemdWatchdogSampleLimit is the longest gap between liveness samples
 	// inside one watchdog interval.
 	systemdWatchdogSampleLimit = time.Second
 )
@@ -44,6 +44,7 @@ type systemdSupervisor struct {
 	watchdogInterval time.Duration
 	monotonicNow     func() (time.Duration, error)
 	stopping         atomic.Bool
+	readySent        atomic.Bool
 }
 
 // newSystemdSupervisor returns nil when NOTIFY_SOCKET is absent. As
@@ -68,7 +69,11 @@ func newSystemdSupervisor(lookup func(string) string, pid int) *systemdSuperviso
 }
 
 func (s *systemdSupervisor) ready(ctx context.Context) error {
-	return s.notify(ctx, systemdReadyMessage)
+	if err := s.notify(ctx, systemdReadyMessage); err != nil {
+		return err
+	}
+	s.readySent.Store(true)
+	return nil
 }
 
 // beginStopping keeps the watchdog fed through the drain, so systemd's stop
@@ -78,12 +83,10 @@ func (s *systemdSupervisor) beginStopping(ctx context.Context) error {
 	return s.notify(ctx, systemdStoppingMessage)
 }
 
-// reload brackets the reload with RELOADING=1 and READY=1, as
-// Type=notify-reload requires. READY=1 follows even a failed reload, since the
-// running configuration stays in force. Notification failures never block the
-// reload.
+// reload brackets a running node's reload with RELOADING=1 and READY=1.
+// During startup, only the server's own readiness notification can mark it ready.
 func (s *systemdSupervisor) reload(ctx context.Context, reload func(context.Context) error) error {
-	if s == nil {
+	if s == nil || !s.readySent.Load() {
 		return reload(ctx)
 	}
 	if message, err := s.reloadingMessage(); err == nil {
@@ -102,12 +105,9 @@ func (s *systemdSupervisor) reloadingMessage() (string, error) {
 	return fmt.Sprintf("RELOADING=1\nMONOTONIC_USEC=%d", now.Microseconds()), nil
 }
 
-// keepAlive sends WATCHDOG=1 every half interval, but only if the node was
-// ready at some sample since the previous keep-alive, or is stopping. Sampling
-// several times per interval rides out a short dependency blip; a node that
-// stays unready, or whose readiness check wedges, goes quiet and systemd
-// restarts it.
-func (s *systemdSupervisor) keepAlive(done <-chan struct{}, ready func() bool) {
+// keepAlive sends WATCHDOG=1 every half interval when the node has been live
+// during that interval or is stopping. Dependency readiness is independent.
+func (s *systemdSupervisor) keepAlive(done <-chan struct{}, live func() bool) {
 	if s == nil || s.watchdogInterval <= 0 {
 		return
 	}
@@ -121,13 +121,13 @@ func (s *systemdSupervisor) keepAlive(done <-chan struct{}, ready func() bool) {
 	samples := time.NewTicker(sampleEvery)
 	defer samples.Stop()
 	gate := watchdogGate{}
-	gate.sample(ready)
+	gate.sample(live)
 	for {
 		select {
 		case <-done:
 			return
 		case <-samples.C:
-			gate.sample(ready)
+			gate.sample(live)
 		case <-pets.C:
 			if !gate.due(s.stopping.Load()) {
 				continue
@@ -140,19 +140,19 @@ func (s *systemdSupervisor) keepAlive(done <-chan struct{}, ready func() bool) {
 }
 
 type watchdogGate struct {
-	observedReady bool
+	observedLive bool
 }
 
-func (g *watchdogGate) sample(ready func() bool) {
-	if !g.observedReady && ready() {
-		g.observedReady = true
+func (g *watchdogGate) sample(live func() bool) {
+	if !g.observedLive && live() {
+		g.observedLive = true
 	}
 }
 
 // due also resets the gate for the next interval.
 func (g *watchdogGate) due(stopping bool) bool {
-	due := g.observedReady || stopping
-	g.observedReady = false
+	due := g.observedLive || stopping
+	g.observedLive = false
 	return due
 }
 

@@ -169,7 +169,7 @@ func rotateRefreshCredential(
 	now, idleExpiresAt time.Time,
 	mfaRequiredByPolicy bool,
 ) (*store.SessionRotation, error) {
-	current, session, err := lockRefreshCredentialSession(ctx, tx, tokenHash)
+	current, session, userActive, err := lockRefreshCredentialSession(ctx, tx, tokenHash)
 	if err != nil {
 		return nil, err
 	}
@@ -194,8 +194,15 @@ func rotateRefreshCredential(
 	if session.RevokedAt.Valid {
 		return nil, store.NewErrConflict("session_credential", "session_credentials_inactive", nil)
 	}
+	if !userActive {
+		at, clockErr := databaseWallTime(ctx, tx)
+		if clockErr != nil {
+			return nil, clockErr
+		}
+		return revokeRotatingSession(ctx, tx, session, at, model.SessionRevocationInactiveUser)
+	}
 	if !now.Before(session.IdleExpiresAt) || !now.Before(session.ExpiresAt) {
-		return expireRotatingSession(ctx, tx, session, now)
+		return revokeRotatingSession(ctx, tx, session, now, model.SessionRevocationExpired)
 	}
 	if current.IsExpiredAt(now) {
 		return nil, store.NewErrConflict("session_credential", "session_credentials_inactive", nil)
@@ -233,7 +240,7 @@ func lockRefreshCredentialSession(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	tokenHash string,
-) (*model.SessionCredential, *model.Session, error) {
+) (*model.SessionCredential, *model.Session, bool, error) {
 	var userID string
 	if err := tx.Get(
 		ctx,
@@ -249,10 +256,10 @@ func lockRefreshCredentialSession(
 		tokenHash,
 		string(model.SessionCredentialRefresh),
 	); err != nil {
-		return nil, nil, translateError("session_credential", tokenHash, err)
+		return nil, nil, false, translateError("session_credential", tokenHash, err)
 	}
 	if err := lockUserSessions(ctx, tx, userID); err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 
 	var sessionID string
@@ -264,11 +271,13 @@ func lockRefreshCredentialSession(
 		tokenHash,
 		string(model.SessionCredentialRefresh),
 	); err != nil {
-		return nil, nil, translateError("session_credential", tokenHash, err)
+		return nil, nil, false, translateError("session_credential", tokenHash, err)
 	}
 	// Successful rotation updates User activity after updating the Session.
-	if _, err := tx.Exec(ctx, `SELECT id FROM users WHERE id = ? FOR NO KEY UPDATE`, userID); err != nil {
-		return nil, nil, fmt.Errorf("lock refresh User: %w", err)
+	var userActive bool
+	if err := tx.Get(ctx, &userActive, `SELECT archived_at IS NULL AND disabled_at IS NULL FROM users
+		WHERE id = ? FOR NO KEY UPDATE`, userID); err != nil {
+		return nil, nil, false, fmt.Errorf("lock refresh User: %w", err)
 	}
 
 	var lockedSessionRow sessionRow
@@ -291,7 +300,7 @@ func lockRefreshCredentialSession(
 		sessionID,
 		userID,
 	); err != nil {
-		return nil, nil, translateError("session", sessionID, err)
+		return nil, nil, false, translateError("session", sessionID, err)
 	}
 
 	var currentRow sessionCredentialRow
@@ -300,27 +309,33 @@ func lockRefreshCredentialSession(
 		FROM session_credentials
 		WHERE token_hash = ? AND kind = ? AND session_id = ? AND archived_at IS NULL
 		FOR UPDATE`, tokenHash, string(model.SessionCredentialRefresh), sessionID); err != nil {
-		return nil, nil, translateError("session_credential", tokenHash, err)
+		return nil, nil, false, translateError("session_credential", tokenHash, err)
 	}
 	current, err := currentRow.model()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	session, err := lockedSessionRow.model()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
-	return current, session, nil
+	return current, session, userActive, nil
 }
 
-func expireRotatingSession(ctx context.Context, tx *sqlxTxWrapper, session *model.Session, now time.Time) (*store.SessionRotation, error) {
+func revokeRotatingSession(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	session *model.Session,
+	now time.Time,
+	reason model.SessionRevocationReason,
+) (*store.SessionRotation, error) {
 	hashes, fenced, revokeErr := revokeOneUserSessionAt(
 		ctx,
 		tx,
 		session.ID.String(),
 		session.UserID.String(),
 		now,
-		model.SessionRevocationExpired,
+		reason,
 	)
 	if revokeErr != nil {
 		return nil, revokeErr
@@ -329,12 +344,13 @@ func expireRotatingSession(ctx context.Context, tx *sqlxTxWrapper, session *mode
 		session.UpdatedAt = now
 	}
 	session.RevokedAt = model.OptionalTimeFrom(latestTime(session.CreatedAt, now))
-	session.RevocationReason = model.SessionRevocationExpired
+	session.RevocationReason = reason
 	return &store.SessionRotation{
 		Session:             session,
 		RevokedAccessHashes: hashes,
 		FencedAttempts:      fenced,
-		Expired:             true,
+		Expired:             reason == model.SessionRevocationExpired,
+		InactiveUser:        reason == model.SessionRevocationInactiveUser,
 	}, nil
 }
 

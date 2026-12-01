@@ -63,6 +63,7 @@ const (
 	JobCompletionRetryableFailure JobCompletionKind = "retryable_failure"
 	JobCompletionRelinquished     JobCompletionKind = "relinquished"
 	JobCompletionPermanentFailure JobCompletionKind = "permanent_failure"
+	JobCompletionReleased         JobCompletionKind = "released"
 	JobCompletionCanceled         JobCompletionKind = "canceled"
 )
 
@@ -109,6 +110,9 @@ type JobRetentionPolicy struct {
 }
 
 type JobHistoryCleanup struct {
+	// A fenced cleanup stores its work and checkpoint in the deletion transaction.
+	AttemptID        model.JobAttemptID
+	ClaimToken       model.JobClaimToken
 	ExcludeJobID     model.JobID
 	Policies         []JobRetentionPolicy
 	AfterCompletedAt time.Time
@@ -147,9 +151,9 @@ type JobStore interface {
 	// are exhausted. One node sweeps at a time; the others recover nothing.
 	RecoverLostAttempts(ctx context.Context, limit int) (int, error)
 	// NextDue reports, for each listed type with a claimable queued Job, the
-	// earliest instant one becomes available. A type with nothing queued is
-	// absent.
-	NextDue(ctx context.Context, types []model.JobType) (map[model.JobType]time.Time, error)
+	// earliest instant one becomes available for nodeID. A type with no
+	// eligible Job is absent.
+	NextDue(ctx context.Context, types []model.JobType, nodeID string) (map[model.JobType]time.Time, error)
 	// QueueDepth counts each listed type's queued Jobs, split into those due
 	// now and those scheduled later. A type with nothing queued is absent.
 	QueueDepth(ctx context.Context, types []model.JobType) (map[model.JobType]JobQueueDepth, error)

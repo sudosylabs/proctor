@@ -399,18 +399,26 @@ func (s *terminalSession) Screen(ctx context.Context) (Screen, error) {
 // Write writes input at offset and returns the terminal's input offset
 // after it. Bytes the terminal already took are dropped, so a resend after
 // a lost connection types nothing twice; an offset past its input is an
-// InputAheadError. When the policy records input, what the terminal took
-// is recorded.
+// InputAheadError. When the policy records input, exactly the bytes the
+// terminal took from this write are recorded, even when the write then
+// failed: bytes another session typed first are that session's record.
 func (s *terminalSession) Write(ctx context.Context, offset uint64, data []byte) (uint64, error) {
 	if !s.author {
 		return 0, ErrTerminalNotAuthor
 	}
-	var next uint64
-	err := s.terminals.deps.Access.fenced(ctx, &s.at, func(fence Fence) error {
+	var written InputWrite
+	at := s.at
+	err := s.terminals.deps.Access.fenced(ctx, &at, func(fence Fence) error {
 		var writeErr error
-		next, writeErr = s.at.machine.WriteInput(ctx, fence, s.tag, offset, data)
+		written, writeErr = at.machine.WriteInput(ctx, fence, s.tag, offset, data)
 		return writeErr
 	})
+	if accepted, ok := written.Accepted(offset, data); !ok {
+		return 0, fmt.Errorf("the execution host reported input [%d, %d) outside a write of %d bytes at %d",
+			written.From, written.To, len(data), offset)
+	} else if len(accepted) > 0 && s.recorder != nil {
+		s.recorder.input(written.From, accepted)
+	}
 	if errors.Is(err, ErrMachineConflict) {
 		// The fence is the row's, so the offset is past the input.
 		input, inputErr := s.input(ctx)
@@ -423,12 +431,9 @@ func (s *terminalSession) Write(ctx context.Context, offset uint64, data []byte)
 		return input, ErrEnvironmentNotRunning
 	}
 	if err != nil {
-		return next, terminalError(err)
+		return written.To, terminalError(err)
 	}
-	if s.recorder != nil && next == offset+uint64(len(data)) {
-		s.recorder.input(offset, data)
-	}
-	return next, nil
+	return written.To, nil
 }
 
 func (s *terminalSession) input(ctx context.Context) (uint64, error) {
@@ -452,8 +457,9 @@ func (s *terminalSession) Resize(ctx context.Context, window Window) error {
 	if !window.Valid() {
 		return errors.New("the terminal window is out of bounds")
 	}
-	err := s.terminals.deps.Access.fenced(ctx, &s.at, func(fence Fence) error {
-		return s.at.machine.Resize(ctx, fence, s.tag, window)
+	at := s.at
+	err := s.terminals.deps.Access.fenced(ctx, &at, func(fence Fence) error {
+		return at.machine.Resize(ctx, fence, s.tag, window)
 	})
 	if err != nil {
 		return terminalError(err)

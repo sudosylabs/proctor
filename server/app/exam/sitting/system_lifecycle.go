@@ -34,10 +34,11 @@ func (s *Service) AdvanceDue(
 		true,
 		func(ctx context.Context, input systemLifecycleInput) (*store.ExamSittingLifecycleResult, error) {
 			return s.sittings.AdvanceDue(ctx, &store.ExamSittingDueAdvance{
-				SittingID:    input.sittingID,
-				AuditEventID: input.auditID,
-				AuditAt:      input.auditAt,
-				FinalizeJob:  input.finalizeJob,
+				SittingID:     input.sittingID,
+				AuditEventID:  input.auditID,
+				AuditAt:       input.auditAt,
+				FinalizeJob:   input.finalizeJob,
+				FinalizeDelay: input.finalizeDelay,
 			})
 		},
 	)
@@ -108,10 +109,11 @@ func (s *Service) ListLifecycleDue(
 }
 
 type systemLifecycleInput struct {
-	sittingID   model.ExamSittingID
-	auditID     model.AuditEventID
-	auditAt     time.Time
-	finalizeJob *model.Job
+	sittingID     model.ExamSittingID
+	auditID       model.AuditEventID
+	auditAt       time.Time
+	finalizeJob   *model.Job
+	finalizeDelay time.Duration
 }
 
 type systemLifecycleStoreCall func(context.Context, systemLifecycleInput) (*store.ExamSittingLifecycleResult, error)
@@ -141,7 +143,9 @@ func (s *Service) runSystemLifecycle(
 	}
 
 	var finalizeJob *model.Job
+	var finalizeDelay time.Duration
 	if prepareFinalize {
+		finalizeDelay = s.jobs.SettleBudget()
 		resultingRevision, availableAt := snapshot.Sitting.Revision+1, snapshot.Sitting.ScheduledEndAt
 		if snapshot.Sitting.State == model.ExamSittingClosing && snapshot.Sitting.ClosingAt.Valid {
 			resultingRevision, availableAt = snapshot.Sitting.Revision, snapshot.Sitting.ClosingAt.Time
@@ -176,7 +180,7 @@ func (s *Service) runSystemLifecycle(
 	}
 
 	at := model.TimeUTC(s.now())
-	result, err := run(ctx, systemLifecycleInput{sittingID: sittingID, auditID: auditID, auditAt: at, finalizeJob: finalizeJob})
+	result, err := run(ctx, systemLifecycleInput{sittingID: sittingID, auditID: auditID, auditAt: at, finalizeJob: finalizeJob, finalizeDelay: finalizeDelay})
 	if err != nil {
 		return store.ExamSittingLifecycleResult{}, s.failSystemAudit(ctx, auditID, err)
 	}

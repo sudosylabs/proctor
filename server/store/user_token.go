@@ -127,6 +127,9 @@ type UserTokenStore interface {
 		string,
 		model.UserTokenPurpose,
 	) (*model.UserToken, error)
+	// GetActiveByHash returns an unconsumed token whose deadline is still
+	// ahead of the Store clock.
+	GetActiveByHash(context.Context, string, model.UserTokenPurpose) (*model.UserToken, error)
 	ConsumeEmailVerification(context.Context, *EmailVerificationConsumption) (*EmailVerificationResult, error)
 	ConsumeEmailChangeUndo(context.Context, *EmailChangeUndo) (*EmailChangeUndoResult, error)
 	ConsumePasswordReset(

@@ -37,6 +37,7 @@ type Seeder interface {
 	SeedExternalIdentity(context.Context, *model.ExternalIdentity) (*model.ExternalIdentity, error)
 	SeedLastLogin(context.Context, *store.UserLastLoginUpdate) error
 	SeedExpiredSession(context.Context, model.SessionID) error
+	SeedDeliveryUploadDeadline(context.Context, model.ExamAttemptID, time.Time) error
 	// AdvanceClock moves this Store's test clock forward.
 	AdvanceClock(time.Duration) error
 	// DatabaseNow reads PostgreSQL's clock plus any test offset.

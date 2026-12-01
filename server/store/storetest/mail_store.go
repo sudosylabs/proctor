@@ -501,3 +501,42 @@ func MailTestEnqueueFixtureForSQLTest(t *testing.T, user *model.User, institutio
 	t.Helper()
 	return mailTestEnqueueFixture(t, user, institution, at)
 }
+
+func TestMailDeliveryRecovery(t *testing.T, ss store.Store) {
+	ctx := t.Context()
+	user := saveUser(t, ctx, ss)
+	institution := saveInstitution(t, ctx, ss)
+	for _, sending := range []bool{false, true} {
+		at := DatabaseNow(t, ss)
+		input := mailTestEnqueueFixture(t, user, institution, at)
+		delivery, err := ss.Mail().EnqueueTest(ctx, input)
+		require.NoError(t, err)
+		token := mustClaimToken(t)
+		claim, err := ss.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{input.Job.Type},
+			NodeID: "mail-worker", ClaimToken: token, LeaseDuration: time.Minute})
+		require.NoError(t, err)
+		require.Equal(t, delivery.JobID, claim.Job.ID)
+		code := "mail.delivery.unavailable"
+		if sending {
+			delivery, err = ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: delivery.Revision, At: at})
+			require.NoError(t, err)
+			code = model.MailTransportAcceptanceUncertainCode
+		}
+		_, err = ss.Job().Complete(ctx, &store.JobCompletion{AttemptID: claim.Attempt.ID, ClaimToken: token,
+			Kind: store.JobCompletionPermanentFailure, PublicErrorCode: "mail.delivery.unavailable"})
+		require.NoError(t, err)
+
+		result, err := ss.Mail().ReconcileFailedDeliveries(ctx, 1)
+		require.NoError(t, err)
+		require.Equal(t, 1, result.Affected)
+		loaded, err := ss.Mail().GetDelivery(ctx, delivery.ID)
+		require.NoError(t, err)
+		require.Equal(t, model.MailDeliveryFailed, loaded.State)
+		require.Equal(t, code, loaded.PublicFailureCode)
+		require.Equal(t, delivery.AttemptCount, loaded.AttemptCount, "reconciliation did not send mail")
+		require.NotEmpty(t, loaded.EncryptedPayload)
+	}
+	result, err := ss.Mail().ReconcileFailedDeliveries(ctx, 1)
+	require.NoError(t, err)
+	require.Zero(t, result.Affected)
+}

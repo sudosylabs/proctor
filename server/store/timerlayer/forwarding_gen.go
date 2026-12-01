@@ -45,6 +45,7 @@ const (
 	methodAuthenticateDesktopAuthorization         methodName = "authenticate_desktop_authorization"
 	methodAuthenticateDesktopReauthentication      methodName = "authenticate_desktop_reauthentication"
 	methodBeginBuild                               methodName = "begin_build"
+	methodBeginJobPurgeBatch                       methodName = "begin_job_purge_batch"
 	methodBeginPurgeBatch                          methodName = "begin_purge_batch"
 	methodBeginScreenClipUpload                    methodName = "begin_screen_clip_upload"
 	methodBindDesktopAuthorization                 methodName = "bind_desktop_authorization"
@@ -172,6 +173,7 @@ const (
 	methodFinishWriter                             methodName = "finish_writer"
 	methodGet                                      methodName = "get"
 	methodGetAcademicUnitID                        methodName = "get_academic_unit_id"
+	methodGetActiveByHash                          methodName = "get_active_by_hash"
 	methodGetAttemptScreenClip                     methodName = "get_attempt_screen_clip"
 	methodGetByClaimHash                           methodName = "get_by_claim_hash"
 	methodGetByEmail                               methodName = "get_by_email"
@@ -339,6 +341,7 @@ const (
 	methodReconcileAdministratorRecovery           methodName = "reconcile_administrator_recovery"
 	methodReconcileCleanupAuditExpiry              methodName = "reconcile_cleanup_audit_expiry"
 	methodReconcileExpiry                          methodName = "reconcile_expiry"
+	methodReconcileFailedDeliveries                methodName = "reconcile_failed_deliveries"
 	methodReconcileMail                            methodName = "reconcile_mail"
 	methodReconcileSubmission                      methodName = "reconcile_submission"
 	methodReconcileSystemAdministratorRole         methodName = "reconcile_system_administrator_role"
@@ -348,6 +351,7 @@ const (
 	methodRecordScreenClipChunk                    methodName = "record_screen_clip_chunk"
 	methodRecordSettleIncomplete                   methodName = "record_settle_incomplete"
 	methodRecoverAdministratorAccess               methodName = "recover_administrator_access"
+	methodRecoverDispatches                        methodName = "recover_dispatches"
 	methodRecoverLostAttempts                      methodName = "recover_lost_attempts"
 	methodRecoverSecurityPolicy                    methodName = "recover_security_policy"
 	methodRegisterLocal                            methodName = "register_local"
@@ -3375,9 +3379,9 @@ func (s *timedJobStore) RecoverLostAttempts(ctx context.Context, limit int) (int
 	})
 }
 
-func (s *timedJobStore) NextDue(ctx context.Context, types []model.JobType) (map[model.JobType]time.Time, error) {
+func (s *timedJobStore) NextDue(ctx context.Context, types []model.JobType, nodeID string) (map[model.JobType]time.Time, error) {
 	return timeStoreCall1(ctx, s.layer, storeOperation(aggregateJob, methodNextDue), func(callCtx context.Context) (map[model.JobType]time.Time, error) {
-		return s.next.NextDue(callCtx, types)
+		return s.next.NextDue(callCtx, types, nodeID)
 	})
 }
 
@@ -3459,6 +3463,12 @@ func (s *timedJobStore) DeleteTerminalHistory(arg0 context.Context, arg1 *store.
 	})
 }
 
+func (s *timedDomainEventStore) RecoverDispatches(arg0 context.Context, arg1 int) (int, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateDomainEvent, methodRecoverDispatches), func(callCtx context.Context) (int, error) {
+		return s.next.RecoverDispatches(callCtx, arg1)
+	})
+}
+
 func (s *timedDomainEventStore) Get(arg0 context.Context, arg1 model.DomainEventID) (*model.DomainEvent, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateDomainEvent, methodGet), func(callCtx context.Context) (*model.DomainEvent, error) {
 		return s.next.Get(callCtx, arg1)
@@ -3534,6 +3544,12 @@ func (s *timedMailStore) SuppressOutstanding(arg0 context.Context, arg1 *store.M
 func (s *timedMailStore) SuppressExpired(arg0 context.Context, arg1 int) (*store.MailMaintenanceResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateMail, methodSuppressExpired), func(callCtx context.Context) (*store.MailMaintenanceResult, error) {
 		return s.next.SuppressExpired(callCtx, arg1)
+	})
+}
+
+func (s *timedMailStore) ReconcileFailedDeliveries(arg0 context.Context, arg1 int) (*store.MailMaintenanceResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateMail, methodReconcileFailedDeliveries), func(callCtx context.Context) (*store.MailMaintenanceResult, error) {
+		return s.next.ReconcileFailedDeliveries(callCtx, arg1)
 	})
 }
 
@@ -3840,6 +3856,12 @@ func (s *timedUserTokenStore) Get(arg0 context.Context, arg1 model.UserTokenID) 
 func (s *timedUserTokenStore) GetByHash(arg0 context.Context, arg1 string, arg2 model.UserTokenPurpose) (*model.UserToken, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateUserToken, methodGetByHash), func(callCtx context.Context) (*model.UserToken, error) {
 		return s.next.GetByHash(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedUserTokenStore) GetActiveByHash(arg0 context.Context, arg1 string, arg2 model.UserTokenPurpose) (*model.UserToken, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateUserToken, methodGetActiveByHash), func(callCtx context.Context) (*model.UserToken, error) {
+		return s.next.GetActiveByHash(callCtx, arg1, arg2)
 	})
 }
 
@@ -5100,6 +5122,12 @@ func (s *timedRetentionStore) ReconcileSubmission(arg0 context.Context, arg1 *st
 func (s *timedRetentionStore) BeginPurgeBatch(arg0 context.Context, arg1 int) ([]store.RetentionPurgeObject, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateRetention, methodBeginPurgeBatch), func(callCtx context.Context) ([]store.RetentionPurgeObject, error) {
 		return s.next.BeginPurgeBatch(callCtx, arg1)
+	})
+}
+
+func (s *timedRetentionStore) BeginJobPurgeBatch(arg0 context.Context, arg1 *store.RetentionPurgeJobBatch) (store.RetentionPurgeCheckpoint, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateRetention, methodBeginJobPurgeBatch), func(callCtx context.Context) (store.RetentionPurgeCheckpoint, error) {
+		return s.next.BeginJobPurgeBatch(callCtx, arg1)
 	})
 }
 

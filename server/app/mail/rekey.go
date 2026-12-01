@@ -118,7 +118,7 @@ func (s *Operations) StartMailRekey(ctx context.Context, inv invocation.Invocati
 		"mail-rekey:"+primaryKeyID+":"+retiringKeyID,
 		now,
 		now,
-		10,
+		model.MailRekeyMaximumAttempts,
 	)
 	if err != nil {
 		return RekeyView{}, apperror.New("mail.unavailable").Wrap(err)

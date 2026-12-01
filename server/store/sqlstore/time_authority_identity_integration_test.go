@@ -11,7 +11,9 @@ package sqlstore
 
 import (
 	"context"
+	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -41,6 +43,16 @@ func timeAuthorityIdentityProbe(persistence *SQLStore) storetest.TimeAuthorityId
 			t.Helper()
 			lead(t, ctx, `UPDATE users SET created_at=created_at+INTERVAL '5 minutes',
 				updated_at=updated_at+INTERVAL '5 minutes' WHERE id=?`, id.String())
+		},
+		UserArchive: func(t *testing.T, ctx context.Context, id model.UserID) (time.Time, time.Time) {
+			t.Helper()
+			var row struct {
+				ArchivedAt sql.NullTime `db:"archived_at"`
+				UpdatedAt  time.Time    `db:"updated_at"`
+			}
+			require.NoError(t, persistence.GetMaster().Get(ctx, &row, `SELECT archived_at, updated_at FROM users WHERE id=?`, id.String()))
+			require.True(t, row.ArchivedAt.Valid, "user %s is not archived", id)
+			return row.ArchivedAt.Time, row.UpdatedAt
 		},
 	}
 }

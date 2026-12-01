@@ -235,7 +235,7 @@ func TestAdminSessionListPagesWithAnOpaqueCursor(t *testing.T) {
 	require.Equal(t, older.ID.String(), next.Items[0]["id"], "the cursor continues after the last Session")
 	require.Empty(t, next.NextCursor, "the second page is the final page")
 
-	for _, query := range []string{"limit=0", "limit=201", "cursor=not-a-cursor"} {
+	for _, query := range []string{"limit=0", "limit=201", "cursor=not-a-cursor", "include_revoked=false&cursor=" + body.NextCursor} {
 		response = serve("/api/v1/users/" + subject.ID.String() + "/sessions?" + query)
 		require.Equal(t, http.StatusBadRequest, response.Code, "%s: %s", query, response.Body.String())
 	}

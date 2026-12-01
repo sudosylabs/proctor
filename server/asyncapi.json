@@ -285,7 +285,7 @@
         },
         {
           "code": 4002,
-          "description": "The client read events too slowly and the outbound queue filled. Reconnect and resume.",
+          "description": "The outbound queue filled. The server may disconnect without a close frame when event delivery backs up. Reconnect and refetch authoritative state.",
           "name": "backpressure"
         },
         {
@@ -4964,7 +4964,7 @@
         "title": "Pong"
       },
       "resync_required": {
-        "description": "Follows hello when a reconnecting client asked to resume but the node no longer holds the missed events. Refetch authoritative state over HTTP before applying further events.",
+        "description": "Follows hello when a reconnecting client requested resume and the node cannot establish complete replay coverage. Refetch authoritative state over HTTP before applying further events.",
         "examples": [
           {
             "name": "replay unavailable",

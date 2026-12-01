@@ -103,6 +103,12 @@ func TestJobStore(t *testing.T, ss store.Store) {
 	require.Equal(t, 1, relinquished.AttemptCount)
 	require.Equal(t, relinquishable.MaximumAttempts+1, relinquished.MaximumAttempts)
 	require.Equal(t, relinquishable.MaximumAttempts, relinquished.MaximumAttempts-relinquished.AttemptCount)
+	excludedDue, err := ss.Job().NextDue(ctx, []model.JobType{relinquishable.Type}, "old-primary-node")
+	require.NoError(t, err)
+	require.Empty(t, excludedDue, "the node that relinquished the job cannot claim it")
+	eligibleDue, err := ss.Job().NextDue(ctx, []model.JobType{relinquishable.Type}, "new-primary-node")
+	require.NoError(t, err)
+	require.WithinDuration(t, relinquished.AvailableAt, eligibleDue[relinquishable.Type], time.Microsecond)
 	AdvanceClock(t, ss, time.Millisecond)
 	_, err = ss.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{relinquishable.Type}, NodeID: "old-primary-node", ClaimToken: mustClaimToken(t), LeaseDuration: time.Minute})
 	require.True(t, store.IsNotFound(err), "incompatible node reclaimed relinquished Job")
@@ -118,6 +124,28 @@ func TestJobStore(t *testing.T, ss store.Store) {
 	require.Len(t, incompatibleAttempts, 2)
 	require.Equal(t, model.JobAttemptStatusIncompatible, incompatibleAttempts[0].Status)
 	require.Equal(t, model.JobAttemptStatusSucceeded, incompatibleAttempts[1].Status)
+
+	releasable := mustJob(t, "worker:shutdown", DatabaseNow(t, ss).Add(-time.Minute))
+	_, _, err = ss.Job().Enqueue(ctx, &store.JobEnqueue{Job: releasable})
+	require.NoError(t, err)
+	releaseToken := mustClaimToken(t)
+	releaseClaim, err := ss.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{releasable.Type},
+		NodeID: "restarted-node", ClaimToken: releaseToken, LeaseDuration: time.Minute})
+	require.NoError(t, err)
+	released, err := ss.Job().Complete(ctx, &store.JobCompletion{AttemptID: releaseClaim.Attempt.ID, ClaimToken: releaseToken,
+		Kind: store.JobCompletionReleased})
+	require.NoError(t, err)
+	require.Equal(t, model.JobStatusQueued, released.Status)
+	require.Equal(t, releasable.MaximumAttempts, released.MaximumAttempts-released.AttemptCount)
+	restartedToken := mustClaimToken(t)
+	restarted, err := ss.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{releasable.Type},
+		NodeID: "restarted-node", ClaimToken: restartedToken, LeaseDuration: time.Minute})
+	require.NoError(t, err)
+	require.Equal(t, released.ID, restarted.Job.ID)
+	require.Equal(t, 2, restarted.Attempt.Number)
+	_, err = ss.Job().Complete(ctx, &store.JobCompletion{AttemptID: restarted.Attempt.ID, ClaimToken: restartedToken,
+		Kind: store.JobCompletionSucceeded, Result: json.RawMessage(`{}`)})
+	require.NoError(t, err)
 
 	crashed := mustJob(t, "user:crashed", DatabaseNow(t, ss).Add(-time.Minute))
 	_, _, err = ss.Job().Enqueue(ctx, &store.JobEnqueue{Job: crashed})
@@ -232,7 +260,10 @@ func TestJobStore(t *testing.T, ss store.Store) {
 	observed, err := ss.Job().CancellationRequested(ctx, controlClaim.Attempt.ID, controlToken)
 	require.NoError(t, err)
 	require.True(t, observed, "fenced worker did not observe cancellation")
-	_, err = ss.Job().Complete(ctx, &store.JobCompletion{AttemptID: controlClaim.Attempt.ID, ClaimToken: controlToken, Kind: store.JobCompletionCanceled, PublicErrorCode: "job.canceled"})
+	final, err := ss.Job().Complete(ctx, &store.JobCompletion{AttemptID: controlClaim.Attempt.ID, ClaimToken: controlToken,
+		Kind: store.JobCompletionPermanentFailure, PublicErrorCode: "dependency.unavailable"})
+	require.NoError(t, err)
+	require.Equal(t, model.JobStatusCanceled, final.Status)
 	require.NoError(t, err)
 
 	// A handler that fails retryably after cancellation was requested cannot

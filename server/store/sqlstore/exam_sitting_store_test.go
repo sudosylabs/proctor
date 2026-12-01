@@ -136,7 +136,7 @@ func TestStaleExamSittingFinalizeJobIsRevisionConflictCandidate(t *testing.T) {
 	stale, err := model.NewJobWithDedupePolicy(model.NewJobID(), model.JobTypeExamSittingSealing, command, staleKey,
 		model.JobDedupeActive, now, sitting.ScheduledEndAt, 8)
 	require.NoError(t, err)
-	require.True(t, isStaleExamSittingFinalizeJob(stale, sitting), "well-formed finalizer prepared for the prior Sitting revision was not recognized as stale")
+	require.True(t, isStaleExamSittingFinalizeJob(stale, sitting, 0), "well-formed finalizer prepared for the prior Sitting revision was not recognized as stale")
 	stale.AvailableAt = stale.AvailableAt.Add(time.Second)
-	require.False(t, isStaleExamSittingFinalizeJob(stale, sitting), "malformed finalizer was classified as a retryable stale revision")
+	require.False(t, isStaleExamSittingFinalizeJob(stale, sitting, 0), "malformed finalizer was classified as a retryable stale revision")
 }

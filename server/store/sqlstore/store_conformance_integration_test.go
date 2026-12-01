@@ -286,6 +286,11 @@ func TestAcademicPeriodStore(t *testing.T) {
 	StoreTest(t, storetest.TestAcademicPeriodStore)
 }
 
+func TestMailDeliveryRecovery(t *testing.T) {
+	t.Parallel()
+	StoreTest(t, storetest.TestMailDeliveryRecovery)
+}
+
 func TestMailStore(t *testing.T) {
 	t.Parallel()
 	StoreTest(t, storetest.TestMailStore)
@@ -496,6 +501,10 @@ func TestExamRecordsStore(t *testing.T) {
 func examSubmissionSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamSubmissionSQLProbe {
 	t.Helper()
 	return storetest.ExamSubmissionSQLProbe{
+		SetSittingDeadline: func(ctx context.Context, id model.ExamSittingID, at time.Time) error {
+			_, err := persistence.GetMaster().Exec(ctx, `UPDATE exam_sittings SET scheduled_end_at=? WHERE id=?`, at, id.String())
+			return err
+		},
 		IntegrityPersistence: func(t *testing.T, ctx context.Context, attemptID model.ExamAttemptID, generation int64) storetest.SubmissionIntegrityPersistence {
 			t.Helper()
 			var row struct {

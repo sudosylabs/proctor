@@ -9,6 +9,7 @@ package onboarding
 
 import (
 	"context"
+	"errors"
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
@@ -345,9 +346,9 @@ func (s *Service) AcceptInstitutionRoleInvitation(
 	return s.acceptScopedRole(ctx, inv, command.Claim, command.Source, model.InvitationPurposeInstitutionRole)
 }
 
-// acceptScopedRole binds the role to the session's own user. The claim
-// proves mailbox control only: a matching account email must never select or
-// change a user, and acceptance touches no profile, email or credential.
+// acceptScopedRole binds the role to the session's own user if their
+// verified address matches the invitation. Acceptance writes the grant without
+// changing the account's profile, email or credentials.
 func (s *Service) acceptScopedRole(
 	ctx context.Context,
 	inv invocation.Invocation,
@@ -429,7 +430,7 @@ func (s *Service) acceptScopedRoleByClaimHash(
 			RequiredActions:    []model.Action{model.ActionInvitationCreate, model.ActionRoleBindingManage},
 			BrowserTransaction: browserTransaction,
 		})
-	}, invalidInvitationError)
+	}, scopedRoleInvitationError)
 	if err != nil {
 		return nil, err
 	}
@@ -447,6 +448,14 @@ func (s *Service) acceptScopedRoleByClaimHash(
 		RoleBinding: result.RoleBinding,
 		Replayed:    result.Replayed,
 	}, nil
+}
+
+func scopedRoleInvitationError(err error) error {
+	var conflict *store.ErrConflict
+	if errors.As(err, &conflict) && conflict.Constraint == "invitation_address_mismatch" {
+		return apperror.New("invitation.address_mismatch").Wrap(err)
+	}
+	return invalidInvitationError(err)
 }
 
 func (s *Service) getInvitationByClaimHash(ctx context.Context, hash string) (*model.Invitation, error) {

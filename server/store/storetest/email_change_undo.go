@@ -58,6 +58,7 @@ func testEmailChangeUndoRestoresPreviousAddress(t *testing.T, ss store.Store) {
 	session, credentials, _ := newSession(user.ID.String())
 	session, _, err := SaveSession(ctx, ss, testSessionCreation(t, ctx, ss, session, credentials, 10))
 	require.NoError(t, err)
+	pat := saveRecoveryTestPAT(t, ctx, ss, user.ID, session.ID)
 	changed, rawUndo := changeEmailWithUndo(t, ctx, ss, user, model.NewID()+"@attacker.example.edu")
 	require.Equal(t, previous, changed.UndoToken.Target)
 	require.Equal(t, model.HashToken(rawUndo), changed.UndoToken.TokenHash)
@@ -73,6 +74,8 @@ func testEmailChangeUndoRestoresPreviousAddress(t *testing.T, ss store.Store) {
 	revoked, err := ss.Session().Get(ctx, session.ID)
 	require.NoError(t, err)
 	require.Equal(t, model.SessionRevocationEmailChangeUndone, revoked.RevocationReason)
+	_, err = ss.PersonalAccessToken().Resolve(ctx, pat.TokenHash, DatabaseNow(t, ss), time.Minute)
+	require.True(t, store.IsNotFound(err), "undo left personal access token active: %v", err)
 	verification, err := ss.UserToken().Get(ctx, changed.Token.ID)
 	require.NoError(t, err)
 	require.True(t, verification.ArchivedAt.Valid, "the replaced address can still verify")
@@ -80,7 +83,10 @@ func testEmailChangeUndoRestoresPreviousAddress(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	found := false
 	for _, event := range audits {
-		found = found || event.Resource.ID == user.ID.String()
+		if event.Resource.ID == user.ID.String() {
+			found = true
+			require.JSONEq(t, `{"revoked_personal_access_token_count":1}`, string(event.Result))
+		}
 	}
 	require.True(t, found, "the undo was not audited")
 

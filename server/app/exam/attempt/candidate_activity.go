@@ -84,7 +84,7 @@ func (s *Service) ListCandidateExamActivity(
 			break
 		}
 
-		item.AllowedActions = append([]store.CandidateExamAllowedAction(nil), item.AllowedActions...)
+		item.AllowedActions = model.CloneNonNilSlice(item.AllowedActions)
 		page.Items = append(page.Items, item)
 	}
 

@@ -108,11 +108,12 @@ func TestAcademicUnitUpdateReparentAuthorizesBothScopesBeforeCommit(t *testing.T
 	assertAcademicUnitCreateEvents(
 		t, events,
 		"grants", "decision:academic_unit.manage:success", "get", "grants", "decision:academic_unit.manage:success",
-		"audit-begin:academic_unit.manage", "store-update", "effect-update",
+		"audit-begin:academic_unit.manage", "store-update", "effect", "effect-update",
 	)
-	// Contract: the update publishes one event naming the unit and reports no
-	// failure.
-	require.Equal(t, []realtimetest.Call{academicUnitEventCall("academic_unit_updated", &updated)}, publisher.Calls())
+	require.Equal(t, []realtimetest.Call{
+		{Method: realtimetest.InvalidateAuthorization},
+		academicUnitEventCall("academic_unit_updated", &updated),
+	}, publisher.Calls())
 }
 
 func TestAcademicUnitUpdateReparentToRootRequiresInstitutionAuthority(t *testing.T) {

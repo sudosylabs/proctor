@@ -99,11 +99,15 @@ type purgeContentFake struct {
 	abandoned []model.FileRevisionID
 	manifests []model.FileRevisionID
 	failAt    int
+	failure   error
 }
 
 func (f *purgeContentFake) remove(revisionID model.FileRevisionID) error {
 	f.removed = append(f.removed, revisionID)
 	if f.failAt > 0 && len(f.removed) == f.failAt {
+		if f.failure != nil {
+			return f.failure
+		}
 		return errors.New("backend unavailable")
 	}
 	return nil
@@ -666,4 +670,35 @@ func filePurgeCandidates(count int) []store.FilePurgeCandidate {
 	}
 	slices.SortFunc(candidates, func(a, b store.FilePurgeCandidate) int { return strings.Compare(a.Cursor, b.Cursor) })
 	return candidates
+}
+
+func TestFilePurgeSkipsAnOverLimitRevisionAndCompletesTheRest(t *testing.T) {
+	t.Parallel()
+	now := model.NowUTC()
+	ids := []string{model.NewID(), model.NewID()}
+	slices.Sort(ids)
+	first := store.FilePurgeCandidate{Cursor: "lease:" + ids[0], Kind: store.FilePurgeCandidateExpiredLease,
+		LeaseID: model.NewUploadLeaseID(), RevisionID: model.NewFileRevisionID()}
+	second := store.FilePurgeCandidate{Cursor: "lease:" + ids[1], Kind: store.FilePurgeCandidateExpiredLease,
+		LeaseID: model.NewUploadLeaseID(), RevisionID: model.NewFileRevisionID()}
+	persistence := &purgeStoreFake{candidates: []store.FilePurgeCandidate{first, second}}
+	content := &purgeContentFake{failAt: 1, failure: model.ErrFileRevisionPurgeLimit}
+	handler := testFilePurgeHandler(persistence, content, nil, nil, nil, nil)
+	record, err := model.NewJob(model.NewJobID(), model.JobTypeFilePurgeExpiredContent, mustPurgeCommand(t, 3), "daily", now, now, 5)
+	require.NoError(t, err)
+	var latest job.CheckpointValue
+	outcome := handler.Run(t.Context(), testJobExecution(record, allowJobWorkReservation(), func(_ context.Context, value job.CheckpointValue) error {
+		latest = value
+		return nil
+	}))
+
+	require.Len(t, persistence.completed, 1)
+	require.Equal(t, second.RevisionID, persistence.completed[0].Candidate.RevisionID)
+	require.Equal(t, job.OutcomePermanentFailure, outcome.Kind)
+	require.Equal(t, "file.backend_unavailable", outcome.PublicErrorCode)
+	got, err := DecodeFilePurgeExpiredContentCheckpoint(latest.Document)
+	require.NoError(t, err)
+	require.Equal(t, second.Cursor, got.Cursor)
+	require.EqualValues(t, 2, got.Examined)
+	require.EqualValues(t, 1, got.Purged)
 }

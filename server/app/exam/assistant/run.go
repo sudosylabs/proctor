@@ -54,12 +54,13 @@ type turnRun struct {
 	decided chan struct{}
 	wake    chan struct{}
 
-	deltas          int64
-	calls           int
-	readBytes       int
-	publicationErr  error
-	remainingInput  int64
-	remainingOutput int64
+	deltas            int64
+	calls             int
+	readBytes         int
+	publicationErr    error
+	remainingInput    int64
+	remainingOutput   int64
+	pendingModelUsage *model.AssistantUsage
 }
 
 func newTurnRun(s *Service, inv invocation.Invocation, access participation.CandidateAccess, candidate participation.AssistantCandidate,
@@ -247,6 +248,9 @@ func (r *turnRun) call(system string, messages []ModelMessage, tools []ModelTool
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	_, err := s.transcripts.CompleteModel(ctx, &store.AssistantModelCompletion{Access: r.key, Usage: settled})
 	cancel()
+	if err != nil {
+		r.pendingModelUsage = &settled
+	}
 	if r.publicationErr != nil {
 		end := r.stopped(r.publicationErr)
 		return modelResponse{}, &end
@@ -279,7 +283,7 @@ func (r *turnRun) stream(request ModelRequest) (modelResponse, *ModelUsage, *Mod
 	var response modelResponse
 	stream, err := r.service.gateway.Stream(r.ctx, request)
 	if err != nil {
-		return response, nil, modelFailure(err)
+		return response, &ModelUsage{}, modelFailure(err)
 	}
 	defer func() { _ = stream.Close() }()
 	var usage *ModelUsage
@@ -441,9 +445,9 @@ func (r *turnRun) finish(end turnEnd) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	record, err := s.appendTurn(ctx, &store.AssistantTurnAppend{Access: r.key, Gap: end.failure != nil ||
-		end.reason == "access_lost", Turn: model.AssistantTurn{ConversationID: r.conversation, TurnID: r.key.TurnID,
-		Role: "assistant", Model: r.recipe.Model, Final: true, StopReason: end.reason}})
+	record, err := s.appendTurn(ctx, &store.AssistantTurnAppend{Access: r.key, PendingModelUsage: r.pendingModelUsage,
+		Gap: end.failure != nil || end.reason == "access_lost", Turn: model.AssistantTurn{ConversationID: r.conversation, TurnID: r.key.TurnID,
+			Role: "assistant", Model: r.recipe.Model, Final: true, StopReason: end.reason}})
 	if err != nil {
 		// A seal or a cancel recorded the end first.
 		return

@@ -13,6 +13,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -135,14 +136,19 @@ func (f *environmentsFake) desire(desired model.AttemptEnvironmentDesired) {
 // evidenceFake keeps every appended record.
 type evidenceFake struct {
 	store.ExamAttemptWorkspaceStore
-	mu      sync.Mutex
-	records []store.ExamAttemptEvidenceAppend
-	inputs  []store.ExamAttemptTerminalInputAppend
+	mu       sync.Mutex
+	records  []store.ExamAttemptEvidenceAppend
+	inputs   []store.ExamAttemptTerminalInputAppend
+	failOnce model.AttemptEvidenceKind
 }
 
 func (f *evidenceFake) AppendAttemptEvidence(_ context.Context, input *store.ExamAttemptEvidenceAppend) (*store.ExamAttemptEvidenceAppendResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if input.Kind == f.failOnce {
+		f.failOnce = ""
+		return nil, errors.New("temporary evidence write failure")
+	}
 	author := input.Access.WorkspaceAuthor()
 	if !model.ValidAttemptEvidenceClaim(input.Kind, author, input.Sequence, input.Detail) {
 		return nil, store.NewErrInvalidInput("attempt_evidence", "claim", nil)

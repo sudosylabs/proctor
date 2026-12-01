@@ -79,6 +79,11 @@ func (s SQLMFAStore) Reset(ctx context.Context, input *store.MFAAssistedReset) (
 		if err := lockPersonalAccessTokensForUser(ctx, tx, input.UserID.String()); err != nil {
 			return nil, err
 		}
+		// Verification locks its token before the User row. Fence it before
+		// the reset takes a User reference and retires the token.
+		if err := lockUserTokenPurpose(ctx, tx, input.UserID.String(), model.UserTokenEmailVerification); err != nil {
+			return nil, err
+		}
 
 		_, at, err := currentMFASession(ctx, tx, input.Principal, false, input.RecentAuthenticationTTL, true)
 		if err != nil {
@@ -199,17 +204,8 @@ func resetMFAUserAccess(ctx context.Context, tx *sqlxTxWrapper, userID model.Use
 		sessions = append(sessions, session)
 	}
 
-	if _, execErr := tx.Exec(
-		ctx,
-		`UPDATE personal_access_tokens
-		SET updated_at = GREATEST(updated_at, ?), revoked_at = ?
-		WHERE user_id = ?
-			AND revoked_at IS NULL`,
-		at,
-		at,
-		userID.String(),
-	); execErr != nil {
-		return nil, execErr
+	if _, revokeErr := revokeUserPersonalAccessTokens(ctx, tx, userID.String(), at); revokeErr != nil {
+		return nil, revokeErr
 	}
 
 	preparations := []personalAccessTokenPreparationRow{}

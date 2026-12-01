@@ -270,6 +270,7 @@ func assertBaselineSchema(t *testing.T, ctx context.Context, migrator *Migrator)
 		{table: "mfa_recovery_codes", name: "consumed_at"},
 		{table: "external_login_states", name: "consumed_at"},
 		{table: "exams", name: "archived_at"},
+		{table: "exam_attempts", name: "submit_admitted_at"},
 		{table: "file_entries", name: "archived_at"},
 		{table: "users", name: "profile_picture_changed_at"},
 		{table: "upload_leases", name: "consumed_at"},

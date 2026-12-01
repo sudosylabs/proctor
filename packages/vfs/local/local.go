@@ -32,7 +32,7 @@ const (
 type FS struct {
 	root    string
 	mu      sync.RWMutex
-	staging map[string]fs.FileInfo
+	staging map[string]stagedFile
 	// syncDirectory makes a directory's entries durable; tests observe it.
 	syncDirectory func(string) error
 }
@@ -60,6 +60,7 @@ func New(root string) (*FS, error) {
 	if !info.IsDir() {
 		return nil, vfs.Error("new", root, fmt.Errorf("%w: root is not a directory", vfs.ErrInvalidPath))
 	}
+	reapStaging(canonical)
 	return &FS{root: canonical, syncDirectory: syncDirectory}, nil
 }
 
@@ -319,7 +320,7 @@ func (w *listWalk) directory(fullPath, name string, listRoot bool) (bool, error)
 		if err := w.ctx.Err(); err != nil {
 			return false, err
 		}
-		if child.Type()&os.ModeSymlink != 0 {
+		if child.Type()&os.ModeSymlink != 0 || stagingName(child.Name()) {
 			continue
 		}
 		childPath := filepath.Join(fullPath, child.Name())
@@ -384,7 +385,7 @@ func (w *listWalk) containsVisibleFile(fullPath, name string) (bool, error) {
 		if err := w.ctx.Err(); err != nil {
 			return false, err
 		}
-		if child.Type()&os.ModeSymlink != 0 {
+		if child.Type()&os.ModeSymlink != 0 || stagingName(child.Name()) {
 			continue
 		}
 		childPath := filepath.Join(fullPath, child.Name())
@@ -593,24 +594,32 @@ func (f *FS) prepareCopy(ctx context.Context, source, destination string, option
 	return sourceFile, temporary, sourceInfo, nil
 }
 
-// newTemporary and publishTemporary run with the publication lock held. Exact
-// temporary paths are hidden, without reserving any otherwise valid VFS name.
+// newTemporary and publishTemporary run with the publication lock held.
 func (f *FS) newTemporary(destination string) (*os.File, error) {
-	if err := f.makeDirectories(filepath.Dir(destination)); err != nil {
+	parent := filepath.Dir(destination)
+	if err := f.makeDirectories(parent); err != nil {
 		return nil, err
 	}
-	temporary, err := os.CreateTemp(filepath.Dir(destination), ".vfs-*")
+	dir, err := os.MkdirTemp(parent, stagingPrefix)
 	if err != nil {
 		return nil, err
+	}
+	owner, err := beginStaging(dir)
+	if err != nil {
+		return nil, errors.Join(err, os.RemoveAll(dir))
+	}
+	temporary, err := os.OpenFile(filepath.Join(dir, "object"), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, errors.Join(err, owner.Close(), os.RemoveAll(dir))
 	}
 	info, err := temporary.Stat()
 	if err != nil {
-		return nil, errors.Join(err, temporary.Close(), os.Remove(temporary.Name()))
+		return nil, errors.Join(err, temporary.Close(), owner.Close(), os.RemoveAll(dir))
 	}
 	if f.staging == nil {
-		f.staging = make(map[string]fs.FileInfo)
+		f.staging = make(map[string]stagedFile)
 	}
-	f.staging[temporary.Name()] = info
+	f.staging[temporary.Name()] = stagedFile{info: info, owner: owner}
 	return temporary, nil
 }
 
@@ -618,7 +627,7 @@ func (f *FS) newTemporary(destination string) (*os.File, error) {
 // an in-progress object whose registered path uses a different spelling.
 func (f *FS) isStaged(info fs.FileInfo) bool {
 	for _, staged := range f.staging {
-		if os.SameFile(staged, info) {
+		if os.SameFile(staged.info, info) {
 			return true
 		}
 	}
@@ -639,7 +648,9 @@ func (f *FS) publishTemporary(name, destination, temporary string, noOverwrite b
 	} else if err := os.Rename(temporary, destination); err != nil {
 		return vfs.Info{}, err
 	}
-	delete(f.staging, temporary)
+	if err := f.removeStage(temporary); err != nil {
+		return vfs.Info{}, err
+	}
 	// The temporary file is synced before publication; syncing the directory
 	// makes the new name, and the removal of the temporary one, survive a
 	// crash.
@@ -692,19 +703,20 @@ func syncDirectory(path string) error {
 	return errors.Join(directory.Sync(), directory.Close())
 }
 
-// Cleanup does not inherit cancellation from the interrupted write. If removal
-// itself fails, retain the registration so the unfinished bytes stay invisible.
+// Cleanup does not inherit cancellation from the interrupted write.
 func (f *FS) discardTemporary(name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if _, staged := f.staging[name]; !staged {
+	return f.removeStage(name)
+}
+
+func (f *FS) removeStage(name string) error {
+	staged, known := f.staging[name]
+	if !known {
 		return nil
 	}
-	if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
 	delete(f.staging, name)
-	return nil
+	return errors.Join(staged.owner.Close(), os.RemoveAll(filepath.Dir(name)))
 }
 
 // Start inside the fully specified directory portion of the lexical prefix.
@@ -716,6 +728,9 @@ func (f *FS) listRoot(ctx context.Context, prefix string) (string, bool, error) 
 	}
 	current := f.root
 	for _, part := range strings.Split(prefix[:lastSlash], "/") {
+		if stagingName(part) {
+			return "", false, nil
+		}
 		if err := ctx.Err(); err != nil {
 			return "", false, err
 		}
@@ -783,6 +798,11 @@ func (f *FS) resolve(name string) (string, error) {
 
 	current := f.root
 	parts := strings.Split(filepath.Clean(relative), string(filepath.Separator))
+	for _, part := range parts {
+		if stagingName(part) {
+			return "", vfs.ErrNotFound
+		}
+	}
 	for index, part := range parts {
 		current = filepath.Join(current, part)
 		if _, staged := f.staging[current]; staged {

@@ -119,8 +119,10 @@ func TestClassUpdateMoveAuthorizesCurrentAndDestinationOwners(t *testing.T) {
 		"get-unit", "get-class", "grants", "decision:class.manage:success",
 		"audit-begin:class.manage", "store-update", "get-unit",
 	}, events)
-	require.Equal(t, []realtimetest.Call{classChangedCall(t, current.ID, world.unitID)}, publisher.Calls(),
-		"the Class's viewers are told to refetch it, once")
+	require.Equal(t, []realtimetest.Call{
+		{Method: realtimetest.InvalidateAuthorization},
+		classChangedCall(t, current.ID, world.unitID),
+	}, publisher.Calls())
 }
 
 func TestClassMutationMissingClassUsesClassResource(t *testing.T) {

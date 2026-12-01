@@ -65,8 +65,11 @@ func TestInvitationStore(t *testing.T, ss store.Store, probes ...InvitationSQLPr
 	t.Run("AcceptStudentClassAtomicAndReplaySafe", func(t *testing.T) {
 		testInvitationAcceptStudentClassAtomicAndReplaySafe(t, ss)
 	})
-	t.Run("AcceptStudentClassResolvesExistingUser", func(t *testing.T) {
-		testInvitationAcceptStudentClassResolvesExistingUser(t, ss)
+	t.Run("AcceptStudentClassReplacesUnverifiedUser", func(t *testing.T) {
+		testInvitationAcceptStudentClassReplacesUnverifiedUser(t, ss)
+	})
+	t.Run("AcceptStudentClassPreservesVerifiedPasswordlessUser", func(t *testing.T) {
+		testInvitationAcceptStudentClassPreservesVerifiedPasswordlessUser(t, ss)
 	})
 	t.Run("BrowserHandoffCreationUsesAuthoritativeBounds", func(t *testing.T) {
 		testBrowserInvitationTransactionCreation(t, ss, probe)
@@ -1297,7 +1300,7 @@ func testScopedRoleAcceptSerializesWithInviterBindingEnd(t *testing.T, ss store.
 func scopedRoleInvitationRaceFixture(t *testing.T, ctx context.Context, ss store.Store, suffix string) (*model.Invitation, *model.RoleBinding, *model.Role, *store.ScopedRoleInvitationAcceptance) {
 	t.Helper()
 	unit, _ := saveProgrammeParents(t, ctx, ss, "scoped-role-race-"+suffix+model.NewID())
-	inviter, existing := saveUser(t, ctx, ss), saveUser(t, ctx, ss)
+	inviter, existing := saveUser(t, ctx, ss), saveVerifiedScopedRoleInvitee(t, ctx, ss)
 	at := DatabaseNow(t, ss).Add(-time.Minute)
 	issuerRole, err := SaveRole(ctx, ss, &model.Role{Name: "scoped-role-race-issuer-" + model.NewID(), DisplayName: "Scoped Role Race Issuer",
 		Permissions: []string{string(model.ActionInvitationCreate), string(model.ActionRoleBindingManage), string(model.ActionAcademicAuditView)}})
@@ -1312,7 +1315,7 @@ func scopedRoleInvitationRaceFixture(t *testing.T, ctx context.Context, ss store
 		ScopeType: model.RoleScopeInstitution, ScopeID: unit.InstitutionID.String(), StartsAt: at.Add(-time.Second)})
 	require.NoError(t, err)
 	candidate, err := model.NewScopedRoleInvitation(model.ScopedRoleInvitationInput{ID: model.NewInvitationID(),
-		Purpose: model.InvitationPurposeAcademicUnitRole, TargetEmail: "scoped-role-race-" + model.NewID() + "@example.edu",
+		Purpose: model.InvitationPurposeAcademicUnitRole, TargetEmail: existing.Email,
 		AcademicUnitID: unit.ID, RoleID: targetRole.ID, RoleActions: targetRole.Permissions, IntendedStartsAt: at,
 		InviterUserID: inviter.ID, ScopeType: model.RoleScopeAcademicUnit, ScopeID: unit.ID.String(),
 		ClaimHash: model.HashInvitationClaim(model.NewCredentialToken()), IssuedAt: at})
@@ -1328,7 +1331,7 @@ func scopedRoleInvitationRaceFixture(t *testing.T, ctx context.Context, ss store
 func testInstitutionRoleInvitationExistingUserAtomicAndReplaySafe(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	unit, _ := saveProgrammeParents(t, ctx, ss, "institution-role-"+model.NewID())
-	inviter, existing := saveUser(t, ctx, ss), saveUser(t, ctx, ss)
+	inviter, existing := saveUser(t, ctx, ss), saveVerifiedScopedRoleInvitee(t, ctx, ss)
 	issuedAt := DatabaseNow(t, ss).Add(-time.Minute)
 	issuerRole, err := SaveRole(ctx, ss, &model.Role{Name: "institution-role-issuer-" + model.NewID(), DisplayName: "Institution Role Issuer",
 		Permissions: []string{string(model.ActionInvitationCreate), string(model.ActionRoleBindingManage), string(model.ActionAuditView)}})
@@ -1340,7 +1343,7 @@ func testInstitutionRoleInvitationExistingUserAtomicAndReplaySafe(t *testing.T, 
 		Permissions: []string{string(model.ActionAuditView)}})
 	require.NoError(t, err)
 	invitation, err := model.NewScopedRoleInvitation(model.ScopedRoleInvitationInput{ID: model.NewInvitationID(),
-		Purpose: model.InvitationPurposeInstitutionRole, TargetEmail: "institution-invited-" + model.NewID() + "@example.edu",
+		Purpose: model.InvitationPurposeInstitutionRole, TargetEmail: existing.Email,
 		RoleID: targetRole.ID, RoleActions: targetRole.Permissions, IntendedStartsAt: issuedAt,
 		InviterUserID: inviter.ID, ScopeType: model.RoleScopeInstitution, ScopeID: unit.InstitutionID.String(),
 		ClaimHash: model.HashInvitationClaim(model.NewCredentialToken()), IssuedAt: issuedAt})
@@ -1349,6 +1352,15 @@ func testInstitutionRoleInvitationExistingUserAtomicAndReplaySafe(t *testing.T, 
 	creationResult, err := ss.Invitation().IssueScopedRole(ctx, issue, nil)
 	require.NoError(t, err)
 	created := creationResult.Invitation
+	other := saveVerifiedScopedRoleInvitee(t, ctx, ss)
+	otherSession, _, _ := saveSession(t, ctx, ss, other.ID.String(), 10)
+	wrongAddress := scopedRoleInvitationAcceptanceFixture(t, ctx, ss, created, other.ID, otherSession.ID, DatabaseNow(t, ss))
+	_, err = ss.Invitation().AcceptScopedRole(ctx, wrongAddress)
+	requireConflictConstraint(t, err, "invitation_address_mismatch")
+	pending, err := ss.Invitation().Get(ctx, created.ID)
+	require.NoError(t, err)
+	require.Equal(t, model.InvitationPending, pending.State)
+
 	session, _, _ := saveSession(t, ctx, ss, existing.ID.String(), 10)
 	acceptances := []*store.ScopedRoleInvitationAcceptance{
 		scopedRoleInvitationAcceptanceFixture(t, ctx, ss, created, existing.ID, session.ID, DatabaseNow(t, ss)),
@@ -1395,7 +1407,7 @@ func testInstitutionRoleInvitationExistingUserAtomicAndReplaySafe(t *testing.T, 
 func testScopedRoleInvitationExistingUserAtomicAndReplaySafe(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	unit, _ := saveProgrammeParents(t, ctx, ss, "scoped-role-"+model.NewID())
-	inviter, existing, other := saveUser(t, ctx, ss), saveUser(t, ctx, ss), saveUser(t, ctx, ss)
+	inviter, existing, other := saveUser(t, ctx, ss), saveVerifiedScopedRoleInvitee(t, ctx, ss), saveUser(t, ctx, ss)
 	issuedAt := DatabaseNow(t, ss).Add(-time.Minute)
 	issuerRole, err := SaveRole(ctx, ss, &model.Role{Name: "scoped-role-issuer-" + model.NewID(), DisplayName: "Scoped Role Issuer",
 		Permissions: []string{string(model.ActionInvitationCreate), string(model.ActionRoleBindingManage), string(model.ActionAcademicAuditView)}})
@@ -1407,7 +1419,7 @@ func testScopedRoleInvitationExistingUserAtomicAndReplaySafe(t *testing.T, ss st
 		Permissions: []string{string(model.ActionAcademicAuditView)}})
 	require.NoError(t, err)
 	invitation, err := model.NewScopedRoleInvitation(model.ScopedRoleInvitationInput{ID: model.NewInvitationID(),
-		Purpose: model.InvitationPurposeAcademicUnitRole, TargetEmail: "invited-" + model.NewID() + "@example.edu",
+		Purpose: model.InvitationPurposeAcademicUnitRole, TargetEmail: existing.Email,
 		AcademicUnitID: unit.ID, RoleID: targetRole.ID, RoleActions: targetRole.Permissions, IntendedStartsAt: issuedAt,
 		InviterUserID: inviter.ID, ScopeType: model.RoleScopeAcademicUnit, ScopeID: unit.ID.String(),
 		ClaimHash: model.HashInvitationClaim(model.NewCredentialToken()), IssuedAt: issuedAt})
@@ -1459,6 +1471,15 @@ func testScopedRoleInvitationExistingUserAtomicAndReplaySafe(t *testing.T, ss st
 	differentUser := scopedRoleInvitationAcceptanceFixture(t, ctx, ss, created, other.ID, otherSession.ID, DatabaseNow(t, ss))
 	_, err = ss.Invitation().AcceptScopedRole(ctx, differentUser)
 	require.True(t, store.IsConflict(err), "different User replay error")
+}
+
+func saveVerifiedScopedRoleInvitee(t *testing.T, ctx context.Context, ss store.Store) *model.User {
+	t.Helper()
+	user := newUser()
+	user.EmailVerified = true
+	created, err := createUser(t, ctx, ss, user)
+	require.NoError(t, err)
+	return created
 }
 
 func scopedRoleInvitationIssueFixture(t *testing.T, ss store.Store, invitation *model.Invitation) *store.ScopedRoleInvitationIssue {
@@ -1680,7 +1701,7 @@ func testInvitationIssueStudentClassTerminalizesElapsedPendingInvitation(
 	}
 }
 
-func testInvitationAcceptStudentClassResolvesExistingUser(t *testing.T, ss store.Store) {
+func testInvitationAcceptStudentClassReplacesUnverifiedUser(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	fixture, class, inviter, _, _, issuedAt := invitationAcceptanceStoreFixture(t, ctx, ss, "existing-user")
 	existing := newUser()
@@ -1690,6 +1711,7 @@ func testInvitationAcceptStudentClassResolvesExistingUser(t *testing.T, ss store
 	require.NoError(t, err)
 	issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
 	issue.Invitation.TargetEmail = existing.Email
+	issue.Invitation.Suggestions.Username = existing.Username
 	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
 	invitation := invitationIssued.Invitation
@@ -1750,14 +1772,17 @@ func testInvitationAcceptStudentClassResolvesExistingUser(t *testing.T, ss store
 	stillPending, err := ss.Invitation().Get(ctx, invitation.ID)
 	require.NoError(t, err)
 	require.Equal(t, model.InvitationPending, stillPending.State)
+	preserved, err := ss.User().Get(ctx, existing.ID)
+	require.NoError(t, err)
+	require.False(t, preserved.EmailVerified)
 	_, err = ss.BrowserAuthentication().ResolveInvitation(ctx, model.HashToken(handle), model.HashToken(proof))
 	require.NoError(t, err)
 	accepted, err := ss.Invitation().AcceptStudentClass(ctx, acceptance)
 	require.NoError(t, err)
-	require.Equal(t, existing.ID, accepted.User.ID)
+	require.Equal(t, acceptance.User.ID, accepted.User.ID)
 	require.True(t, accepted.User.EmailVerified)
-	require.Equal(t, existing.ID, accepted.ClassMember.UserID)
-	require.Equal(t, existing.ID, accepted.Affiliation.UserID)
+	require.Equal(t, accepted.User.ID, accepted.ClassMember.UserID)
+	require.Equal(t, accepted.User.ID, accepted.Affiliation.UserID)
 	_, err = ss.BrowserAuthentication().ResolveInvitation(ctx, model.HashToken(handle), model.HashToken(proof))
 	require.True(t, store.IsNotFound(err), "resolved consumed browser Invitation transaction")
 	otherAccepted, err := ss.Invitation().AcceptStudentClass(ctx, otherAcceptance)
@@ -1774,11 +1799,48 @@ func testInvitationAcceptStudentClassResolvesExistingUser(t *testing.T, ss store
 	replayed, err := ss.Invitation().AcceptStudentClass(ctx, acceptance)
 	require.NoError(t, err)
 	require.True(t, replayed.Replayed)
-	require.Equal(t, existing.ID, replayed.User.ID)
-	_, err = ss.PasswordCredential().GetByUser(ctx, existing.ID)
+	require.Equal(t, accepted.User.ID, replayed.User.ID)
+	_, err = ss.User().Get(ctx, existing.ID)
+	require.True(t, store.IsNotFound(err), "unverified account remained active")
+	events, err := ss.Audit().List(ctx, store.AuditListOptions{
+		Resource: &model.Resource{Type: model.ResourceUser, ID: existing.ID.String()},
+		Actions:  []string{string(model.ActionInvitationAccept)},
+		Status:   model.AuditStatusSuccess, Limit: 10,
+		Visibility: store.AuditVisibilityScope{InstitutionWide: true},
+	})
 	require.NoError(t, err)
+	require.Len(t, events, 1)
+	require.Equal(t, existing.ID, events[0].SubjectUserID)
+	require.Contains(t, string(events[0].Parameters), "archive unverified invitation account")
+	credential, err := ss.PasswordCredential().GetByUser(ctx, accepted.User.ID)
+	require.NoError(t, err)
+	require.Equal(t, acceptance.PasswordCredential.ID, credential.ID)
 	_, err = ss.Job().Get(ctx, acceptance.DefaultProfilePictureJob.ID)
-	require.True(t, store.IsNotFound(err), "existing User unexpectedly enqueued a second default-picture Job")
+	require.NoError(t, err)
+}
+
+func testInvitationAcceptStudentClassPreservesVerifiedPasswordlessUser(t *testing.T, ss store.Store) {
+	t.Helper()
+	ctx := t.Context()
+	fixture, class, inviter, _, _, issuedAt := invitationAcceptanceStoreFixture(t, ctx, ss, "verified-passwordless")
+	existing := newUser()
+	existing.EmailVerified = true
+	existing, err := createUser(t, ctx, ss, existing)
+	require.NoError(t, err)
+	issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
+	issue.Invitation.TargetEmail = existing.Email
+	issued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
+	require.NoError(t, err)
+
+	acceptance := studentClassInvitationAcceptanceFixture(t, issued.Invitation, DatabaseNow(t, ss))
+	accepted, err := ss.Invitation().AcceptStudentClass(ctx, acceptance)
+
+	require.NoError(t, err)
+	require.Equal(t, existing.ID, accepted.User.ID)
+	_, err = ss.PasswordCredential().GetByUser(ctx, existing.ID)
+	require.True(t, store.IsNotFound(err), "acceptance created a password for an existing account")
+	_, err = ss.Job().Get(ctx, acceptance.DefaultProfilePictureJob.ID)
+	require.True(t, store.IsNotFound(err))
 }
 
 func testBrowserInvitationTransactionCreation(t *testing.T, ss store.Store, probe InvitationSQLProbe) {
@@ -1937,8 +1999,11 @@ func testInvitationAcceptStudentClassRejectsConflictingMembershipAtomically(t *t
 	ctx := context.Background()
 	fixture, class, inviter, _, _, issuedAt := invitationAcceptanceStoreFixture(t, ctx, ss, "conflict-target")
 	otherClass := saveClass(t, ctx, ss, fixture.level.ID.String(), fixture.period.ID.String(), "conflict-existing")
-	existing := saveUser(t, ctx, ss)
-	_, err := seeder(ss).SeedAffiliation(ctx, &model.Affiliation{UserID: existing.ID, Kind: model.AffiliationStudent, StartsAt: issuedAt})
+	existingInput := newUser()
+	existingInput.EmailVerified = true
+	existing, err := createUser(t, ctx, ss, existingInput)
+	require.NoError(t, err)
+	_, err = seeder(ss).SeedAffiliation(ctx, &model.Affiliation{UserID: existing.ID, Kind: model.AffiliationStudent, StartsAt: issuedAt})
 	require.NoError(t, err)
 	_, err = seeder(ss).SeedClassEnrollment(ctx, &model.ClassMember{ClassID: otherClass.ID, UserID: existing.ID, StartsAt: fixture.period.StartsAt})
 	require.NoError(t, err)

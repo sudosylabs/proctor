@@ -31,10 +31,13 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-func TestSubmitSealsExactAcknowledgedStateBeforePublishingEffects(t *testing.T) {
+func TestSubmitSealsExactAcknowledgedStateAcrossDeadlineBeforePublishingEffects(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t)
+	admittedAt := f.at
+	f.sitting.ScheduledEndAt = admittedAt.Add(3 * time.Second)
+	f.settler.onSettle = func() { f.at = f.at.Add(5 * time.Second) }
 	credential := model.NewCredentialToken()
 	participationID := model.NewAttemptParticipationID()
 	workspaceID := model.NewExamAttemptWorkspaceID()
@@ -44,10 +47,10 @@ func TestSubmitSealsExactAcknowledgedStateBeforePublishingEffects(t *testing.T) 
 	digest := strings.Repeat("d", 64)
 	f.submissions.target = &store.ExamSubmissionSealTarget{ExamID: f.sitting.ExamID, SittingID: f.sitting.ID,
 		ClassID: f.sitting.ClassID, CandidateUserID: f.userID, WorkspaceID: workspaceID, CurrentRevisionID: revisionID}
-	f.submissions.target.SealAt = f.at
+	f.submissions.target.SealAt = admittedAt
 	f.submissions.sealResult = &store.ExamSubmissionSealResult{Receipt: store.ExamSubmissionReceipt{AssistantTranscriptDigest: model.NewAssistantInventory().Digest, BrowserActivity: model.BrowserSubmissionSettlement{State: "not_applicable", InventoryRevision: 1},
 		SubmissionID: submissionID, ReceiptCode: receiptCode, AttemptID: f.attemptID, ExamRevisionID: revisionID, State: model.ExamAttemptSubmitted,
-		WorkspaceCursor: 11, ManifestDigest: digest, SubmittedAt: f.at}, ExamID: f.sitting.ExamID,
+		WorkspaceCursor: 11, ManifestDigest: digest, SubmittedAt: admittedAt}, ExamID: f.sitting.ExamID,
 		SittingID: f.sitting.ID, ClassID: f.sitting.ClassID, CandidateUserID: f.userID,
 		ParticipationID: participationID, Generation: 3, ConnectionID: f.connectionID}
 
@@ -58,6 +61,8 @@ func TestSubmitSealsExactAcknowledgedStateBeforePublishingEffects(t *testing.T) 
 		IdempotencyKey: "test-key",
 	})
 	require.NoError(t, err)
+	require.True(t, f.at.After(f.sitting.ScheduledEndAt))
+	require.True(t, result.SubmittedAt.Equal(admittedAt))
 	require.Equal(t, []model.ExamAttemptID{f.attemptID}, f.settler.settled, "the environment settles before the seal")
 	principal := f.inv.Principal()
 	sealAccess := f.submissions.resolvedAccess
@@ -94,13 +99,13 @@ func TestSubmitSealsExactAcknowledgedStateBeforePublishingEffects(t *testing.T) 
 	require.Equal(t, f.sitting.ExamID, f.mail.receipt().ExamID, "mail request=%#v seal=%#v", f.mail.receipt(), f.submissions.seal)
 	require.Equal(t, f.sitting.ID, f.mail.receipt().SittingID, "mail request=%#v seal=%#v", f.mail.receipt(), f.submissions.seal)
 	require.Equal(t, submissionID, f.mail.receipt().SubmissionID, "mail request=%#v seal=%#v", f.mail.receipt(), f.submissions.seal)
-	require.True(t, f.mail.receipt().SealedAt.Equal(f.at), "mail request=%#v seal=%#v", f.mail.receipt(), f.submissions.seal)
+	require.True(t, f.mail.receipt().SealedAt.Equal(admittedAt), "mail request=%#v seal=%#v", f.mail.receipt(), f.submissions.seal)
 	require.Equal(t, model.ExamSubmissionCandidateSubmitted, f.mail.receipt().Provenance, "mail request=%#v seal=%#v", f.mail.receipt(), f.submissions.seal)
 	require.NotNil(t, f.submissions.seal.Notice, "mail request=%#v seal=%#v", f.mail.receipt(), f.submissions.seal)
 	require.NotNil(t, f.submissions.seal.Recipient, "the seal is fenced on the User the receipt was written for")
 	require.Equal(t, f.userID, f.submissions.seal.Recipient.ID, "mail request=%#v seal=%#v", f.mail.receipt(), f.submissions.seal)
 	require.Equal(t, int64(2), f.submissions.seal.Recipient.Revision, "mail request=%#v seal=%#v", f.mail.receipt(), f.submissions.seal)
-	require.True(t, model.TimeUTC(f.at).Equal(f.submissions.seal.AuditAt), "mail request=%#v seal=%#v", f.mail.receipt(), f.submissions.seal)
+	require.True(t, model.TimeUTC(admittedAt).Equal(f.submissions.seal.AuditAt), "mail request=%#v seal=%#v", f.mail.receipt(), f.submissions.seal)
 	// Contract (guardrails 8 and 14): the audit begins before the durable write,
 	// and the write commits before its effect.
 	require.Equal(t, []string{"submission.resolve", "audit-begin:exam.sitting.participate", "submission.mail", "submission.seal", "effects"}, f.order)

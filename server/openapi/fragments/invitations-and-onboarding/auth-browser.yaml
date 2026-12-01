@@ -80,14 +80,16 @@ paths:
       operationId: acceptBrowserInvitationWithSession
       summary: Accept a scoped-role Invitation with the current browser Session
       description: >-
-        Applies a Role Invitation to the signed-in User the browser handle is tied to. It never moves the Invitation
-        to another User, and the handle is used up in the same step.
+        Applies a Role Invitation when the current Session's User has a verified email address matching the
+        address on the Invitation. Otherwise acceptance returns `invitation.address_mismatch`. The browser handle
+        is used up when acceptance succeeds.
       tags:
         - Invitations and onboarding
       x-proctor-auth: session_required
       x-proctor-error-codes:
         - authentication.rate_limited
         - authentication.rate_limit_unavailable
+        - invitation.address_mismatch
         - invitation.invalid
         - invitation.unavailable
         - audit.unavailable

@@ -163,3 +163,16 @@ func TestOpaqueCursorDocumentIsJSON(t *testing.T) {
 	require.NoError(t, err, "document")
 	require.True(t, json.Valid(document), "document")
 }
+
+func TestOpaqueCursorRoundTripsAnHTMLHeavyPathWithinItsBound(t *testing.T) {
+	t.Parallel()
+	spec := opaqueCursorFixtureSpec()
+	spec.MaximumEncodedLength = 2048
+	want := opaqueCursorFixture{Key: strings.Repeat("&<>", 340)}
+
+	raw, err := EncodeCursor(want, spec)
+	require.NoError(t, err)
+	got, err := DecodeCursor(raw, spec)
+	require.NoError(t, err)
+	require.Equal(t, want, got)
+}

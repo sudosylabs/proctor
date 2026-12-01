@@ -358,9 +358,9 @@ paths:
       operationId: acceptAcademicUnitRoleInvitation
       summary: Accept an Academic Unit Role Invitation as the authenticated User
       description: >-
-        Applies the Academic Unit Role the Invitation records to you, the signed-in User it was sent to, after
-        checking the scope and the Access Policy again. Acceptance cannot change what the Invitation grants or pass it
-        to another account.
+        Applies the Academic Unit Role after checking the scope and the Access Policy. The signed-in User must
+        have a verified email address matching the address on the Invitation. Otherwise acceptance returns
+        `invitation.address_mismatch`.
       tags:
         - Invitations and onboarding
       x-proctor-auth: session_required
@@ -368,6 +368,7 @@ paths:
       x-proctor-error-codes:
         - authentication.rate_limited
         - authentication.rate_limit_unavailable
+        - invitation.address_mismatch
         - invitation.invalid
         - audit.unavailable
         - request.invalid
@@ -420,9 +421,9 @@ paths:
       operationId: acceptInstitutionRoleInvitation
       summary: Accept an Institution Role Invitation as the authenticated User
       description: >-
-        Applies the Institution Role the Invitation records to you, the signed-in User it was sent to, after the
-        strict authorization checks for Institution Roles are run again. The Invitation cannot be used for another
-        Role or User.
+        Applies the Institution Role after checking authorization again. The signed-in User must have a verified
+        email address matching the address on the Invitation. Otherwise acceptance returns
+        `invitation.address_mismatch`.
       tags:
         - Invitations and onboarding
       x-proctor-auth: session_required
@@ -430,6 +431,7 @@ paths:
       x-proctor-error-codes:
         - authentication.rate_limited
         - authentication.rate_limit_unavailable
+        - invitation.address_mismatch
         - invitation.invalid
         - audit.unavailable
         - request.invalid

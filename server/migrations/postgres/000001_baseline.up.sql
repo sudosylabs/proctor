@@ -215,6 +215,8 @@ CREATE UNIQUE INDEX jobs_active_type_dedupe_key_idx ON jobs (type, dedupe_key)
 CREATE UNIQUE INDEX jobs_permanent_type_dedupe_key_idx ON jobs (type, dedupe_key)
     WHERE dedupe_policy = 'permanent';
 -- The administration summary counts recent failures without scanning history.
+CREATE INDEX jobs_domain_event_dispatch_history_idx ON jobs (dedupe_key, created_at DESC, id DESC)
+    WHERE type = 'domain_event.dispatch';
 CREATE INDEX jobs_failed_updated_at_idx ON jobs (updated_at DESC) WHERE status = 'failed';
 CREATE INDEX jobs_created_at_id_idx ON jobs (created_at DESC, id DESC);
 
@@ -763,7 +765,7 @@ CREATE TABLE mail_deliveries (
         (state <> 'queued' OR ((attempt_count = 0) = (public_failure_code = ''))) AND
         (state <> 'sending' OR (attempt_count > 0 AND public_failure_code = '')) AND
         (state <> 'accepted' OR (attempt_count > 0 AND public_failure_code = '' AND accepted_at = updated_at)) AND
-        (state <> 'failed' OR (attempt_count > 0 AND public_failure_code <> '' AND failed_at = updated_at)) AND
+        (state <> 'failed' OR ((attempt_count > 0 OR public_failure_code = 'mail.delivery.unavailable') AND public_failure_code <> '' AND failed_at = updated_at)) AND
         (encrypted_payload IS NULL OR octet_length(encrypted_payload::text) <= 2097152)
     )
 );
@@ -1610,7 +1612,7 @@ CREATE TABLE role_bindings (
     granted_by_user_id varchar(26) REFERENCES users(id),
     granted_via varchar(16) NOT NULL CHECK (granted_via IN ('manual', 'invitation', 'import', 'bootstrap')),
     CONSTRAINT role_bindings_granted_by_check CHECK ((granted_via = 'bootstrap') = (granted_by_user_id IS NULL)),
-    CONSTRAINT role_bindings_start_at_end_at_check CHECK (end_at IS NULL OR end_at > start_at),
+    CONSTRAINT role_bindings_start_at_end_at_check CHECK (end_at IS NULL OR end_at >= start_at),
     CONSTRAINT role_bindings_lifecycle_check CHECK (updated_at >= created_at)
 );
 
@@ -1777,6 +1779,7 @@ CREATE TABLE exam_attempts (
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL,
     submitted_at timestamptz,
+    submit_admitted_at timestamptz,
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
     UNIQUE (exam_sitting_id, candidate_user_id),
     UNIQUE (exam_sitting_id, id),

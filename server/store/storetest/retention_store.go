@@ -9,6 +9,7 @@ package storetest
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -341,9 +342,31 @@ func TestRetentionStore(t *testing.T, ss store.Store, probe RetentionSQLProbe) {
 		require.Nil(t, result, "seal retry exposed a retired receipt")
 	}
 	probe.AssertPrivateContentRemoved(t, ctx, subID)
-	objects, err := ss.Retention().BeginPurgeBatch(ctx, 100)
+	at := DatabaseNow(t, ss)
+	purgeJob, err := model.NewJob(model.NewJobID(), model.JobTypeRetentionPurge, json.RawMessage(`{"batch_size":100}`), "purge:atomic-selection", at, at, 3)
 	require.NoError(t, err)
+	_, _, err = ss.Job().Enqueue(ctx, &store.JobEnqueue{Job: purgeJob})
+	require.NoError(t, err)
+	token := mustClaimToken(t)
+	claim, err := ss.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{purgeJob.Type}, NodeID: "purge-node", ClaimToken: token, LeaseDuration: time.Minute})
+	require.NoError(t, err)
+	request := &store.RetentionPurgeJobBatch{JobID: purgeJob.ID, AttemptID: claim.Attempt.ID, ClaimToken: mustClaimToken(t), Limit: 100}
+	_, err = ss.Retention().BeginJobPurgeBatch(ctx, request)
+	require.True(t, store.IsConflict(err), "the wrong claim token selected keys")
+	request.ClaimToken = token
+	selected, err := ss.Retention().BeginJobPurgeBatch(ctx, request)
+	require.NoError(t, err)
+	objects := selected.Pending
 	require.Len(t, objects, 2)
+	held, err := ss.Job().Get(ctx, purgeJob.ID)
+	require.NoError(t, err)
+	require.Equal(t, 100, held.WorkReserved)
+	var checkpoint store.RetentionPurgeCheckpoint
+	require.NoError(t, json.Unmarshal(held.Checkpoint, &checkpoint))
+	require.Equal(t, selected, checkpoint)
+	repeated, err := ss.Retention().BeginJobPurgeBatch(ctx, request)
+	require.NoError(t, err)
+	require.Equal(t, selected, repeated, "a retry selects exactly the committed keys")
 	require.False(t, objects[0].ObjectID != objectID && objects[1].ObjectID != objectID)
 	require.True(t, store.IsNotFound(ss.Retention().CompletePurge(ctx, &store.RetentionPurgeCompletion{RetirementID: model.NewRetentionRetirementID(), ObjectID: objectID})), "unrelated purge completion was accepted")
 	for range 2 {

@@ -160,7 +160,15 @@ func (rb *RoleBinding) Validate() error {
 		return invalidModelError(where, "role_binding", "scope_id", "must be a valid identifier", details)
 	}
 
+	if rb.CanceledBeforeStart() {
+		return nil
+	}
 	return validateEffectiveInterval(where, "role_binding", details, rb.StartsAt, rb.EndsAt)
+}
+
+// CanceledBeforeStart reports whether the binding has an empty effective interval.
+func (rb *RoleBinding) CanceledBeforeStart() bool {
+	return !rb.StartsAt.IsZero() && rb.EndsAt.Valid && rb.EndsAt.Time.Equal(rb.StartsAt)
 }
 
 // IsValid reports whether the scope type is one this model knows.

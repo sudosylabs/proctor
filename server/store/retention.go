@@ -157,6 +157,42 @@ func (o RetentionPurgeObject) Valid() bool {
 	return o.ObjectID == "" && o.ScreenClipID.IsValid() && o.ChunkCount > 0 && o.ChunkCount <= model.ScreenClipMaxChunks
 }
 
+// RetentionPurgeJobBatch selects one exact set of keys for a live purge Job.
+type RetentionPurgeJobBatch struct {
+	JobID      model.JobID
+	AttemptID  model.JobAttemptID
+	ClaimToken model.JobClaimToken
+	Limit      int
+}
+
+// RetentionPurgeCheckpoint keeps the originally selected keys pending until
+// their absence is independently observed and persisted.
+type RetentionPurgeCheckpoint struct {
+	Pending  []RetentionPurgeObject `json:"pending"`
+	Examined int                    `json:"examined"`
+	Changed  int                    `json:"changed"`
+	Done     bool                   `json:"done"`
+}
+
+// Valid checks the budget, identities and accounting of the original batch.
+func (c RetentionPurgeCheckpoint) Valid(limit int) bool {
+	if c.Pending == nil || c.Examined < 0 || c.Examined > limit || c.Changed < 0 ||
+		c.Changed > c.Examined || len(c.Pending) != c.Examined-c.Changed || c.Done != (c.Examined < limit) {
+		return false
+	}
+	seen := make(map[RetentionPurgeObject]struct{}, len(c.Pending))
+	for _, object := range c.Pending {
+		if !object.Valid() {
+			return false
+		}
+		if _, exists := seen[object]; exists {
+			return false
+		}
+		seen[object] = struct{}{}
+	}
+	return true
+}
+
 type RetentionPurgeCompletion struct {
 	RetirementID model.RetentionRetirementID
 	ObjectID     model.AttemptWorkspaceObjectID
@@ -200,6 +236,9 @@ type RetentionStore interface {
 	// result may defer keys unattempted but never records absence or releases
 	// references. Callers reserve their work budget first.
 	BeginPurgeBatch(context.Context, int) ([]RetentionPurgeObject, error)
+	// BeginJobPurgeBatch commits the selected keys and work reservation with
+	// the Job's checkpoint. A repeat returns the same committed selection.
+	BeginJobPurgeBatch(context.Context, *RetentionPurgeJobBatch) (RetentionPurgeCheckpoint, error)
 	CompletePurge(context.Context, *RetentionPurgeCompletion) error
 	ListNotices(context.Context, model.UserID, model.RetentionRetirementID, int) ([]model.RetentionNotice, error)
 	ListPendingNotices(context.Context, int) ([]model.RetentionNotice, error)

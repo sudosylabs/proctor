@@ -225,11 +225,6 @@ func (h roleBindingHandlers) listByRoles(request route.Request, values url.Value
 	if err != nil {
 		return route.Result{}, err
 	}
-	cursor, continued, err := route.DecodePageCursor(page, roleHolderCursorSpec())
-	if err != nil {
-		return route.Result{}, err
-	}
-
 	query := administration.ListRoleBindingsQuery{
 		UserID:    model.UserID(values.Get("user_id")),
 		ScopeType: model.RoleScopeType(values.Get("scope_type")),
@@ -244,6 +239,13 @@ func (h roleBindingHandlers) listByRoles(request route.Request, values url.Value
 		query.RoleIDs = append(query.RoleIDs, id)
 	}
 	roles := roleSetDigest(query.RoleIDs)
+	spec := route.BindCursorFilters(roleHolderCursorSpec(), request.HTTP.URL.Path, url.Values{
+		"role_id": {roles}, "user_id": {query.UserID.String()}, "scope_type": {string(query.ScopeType)}, "scope_id": {query.ScopeID},
+	})
+	cursor, continued, err := route.DecodePageCursor(page, spec)
+	if err != nil {
+		return route.Result{}, err
+	}
 	if continued {
 		if cursor.Roles != roles {
 			return route.Result{}, route.InvalidRequest(errors.New("cursor belongs to another Role set"))
@@ -270,7 +272,7 @@ func (h roleBindingHandlers) listByRoles(request route.Request, values url.Value
 				Roles:     roles,
 				CreatedAt: model.FormatRFC3339(last.CreatedAt),
 				ID:        last.ID.String(),
-			}, roleHolderCursorSpec())
+			}, spec)
 		},
 	)
 	if err != nil {

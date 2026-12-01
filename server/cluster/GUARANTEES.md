@@ -15,14 +15,13 @@ authority; cluster delivery only makes other nodes notice sooner.
    than size-dependent. A larger envelope, up to the wire-envelope bound (1 MiB
    plus 4 KiB, which covers every realtime event up to its 256 KiB limit), uses Memberlist's
    reliable TCP stream to that peer. The caller only enqueues it: each peer has
-   one delivery goroutine and a bounded queue (64 envelopes and 8 wire-envelope
-   bounds), so a slow, down, or partitioned peer delays its own queue, never
-   the publishing request or another peer. A nil error from `Broadcast` or
-   `SendToNode` for a large envelope means it was queued, not that the peer
-   accepted it or its handler ran. When a peer's queue is full the oldest
-   waiting envelope is dropped; drops, send failures, and envelopes abandoned
-   at Stop are counted by the `proctor_cluster_messages_total` outcome label
-   (`dropped` or `error`).
+   one delivery goroutine and separate lanes for normal traffic and session
+   revocations. Each lane holds up to 64 envelopes and eight wire-envelope
+   bounds in bytes. The worker takes waiting revocations first after the
+   current send. A full lane drops its oldest envelope. A nil error from
+   `Broadcast` or `SendToNode` for a large envelope means it was queued.
+   Drops, send failures, and envelopes abandoned at Stop are counted by the
+   `proctor_cluster_messages_total` outcome label (`dropped` or `error`).
 2. **Peer-only broadcast.** `Broadcast` must not invoke the sender’s local
    handlers, preventing rebroadcast loops.
 3. **Self-targeted delivery.** `SendToNode` to the current node may invoke local

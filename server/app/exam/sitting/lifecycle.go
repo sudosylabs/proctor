@@ -378,7 +378,9 @@ func (s *Service) runManagerTransition(
 	}
 
 	var finalizeJob *model.Job
+	var finalizeDelay time.Duration
 	if finalize {
+		finalizeDelay = s.jobs.SettleBudget()
 		finalizeJob, err = s.jobs.FinalizeJob(command.SittingID, command.ExpectedRevision+1, at)
 		if err != nil || finalizeJob == nil {
 			return store.ExamSittingSnapshot{}, jobFactoryUnavailable("construct Exam Sitting finalize Job", err)
@@ -410,6 +412,7 @@ func (s *Service) runManagerTransition(
 		AuditEventID:     auditID,
 		AuditAt:          at,
 		FinalizeJob:      finalizeJob,
+		FinalizeDelay:    finalizeDelay,
 	}
 	result, err := run(ctx, input, commandIdempotency)
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -39,7 +40,7 @@ func editorSealAccess(editor store.ExamAttemptWorkspaceEditorAccess, revisionID 
 // expected cursor fences the candidate's and assistant's changes: the environment's
 // later changes are sealed, a later editor change still conflicts, and every
 // seal stops the environment.
-func testEnvironmentChangesBeforeTheSeal(t *testing.T, ctx context.Context, ss store.Store, submissions store.ExamSubmissionStore) {
+func testEnvironmentChangesBeforeTheSeal(t *testing.T, ctx context.Context, ss store.Store, submissions store.ExamSubmissionStore, probes ...ExamSubmissionSQLProbe) {
 	t.Helper()
 	directory := func(path string) store.ExamAttemptWorkspaceMutation {
 		return store.ExamAttemptWorkspaceMutation{Operation: model.AttemptWorkspaceMutationCreateDirectory,
@@ -81,6 +82,10 @@ func testEnvironmentChangesBeforeTheSeal(t *testing.T, ctx context.Context, ss s
 		require.True(t, replayed.Replayed, "the same seal replays")
 		requireEnvironmentRefused(t, ctx, ss, environment, "exam_attempt_state", "after the seal")
 	})
+
+	if len(probes) != 0 && probes[0].SetSittingDeadline != nil {
+		testVoluntarySealAtSittingEnd(t, ctx, ss, submissions, probes[0])
+	}
 
 	t.Run("voluntary seal still fences the candidate's later change", func(t *testing.T) {
 		fixture := newExecutionAttemptFixture(t, ctx, ss)
@@ -153,4 +158,238 @@ func testEnvironmentChangesBeforeTheSeal(t *testing.T, ctx context.Context, ss s
 		require.NoError(t, err)
 		requireEnvironmentRefused(t, ctx, ss, environment, "exam_attempt_state", "after the manager end")
 	})
+}
+
+func testVoluntarySealAtSittingEnd(t *testing.T, ctx context.Context, ss store.Store,
+	submissions store.ExamSubmissionStore, probe ExamSubmissionSQLProbe,
+) {
+	t.Helper()
+	for _, test := range []struct {
+		name           string
+		close          string
+		late           bool
+		automaticFirst bool
+	}{
+		{name: "settle crosses the deadline after a voluntary submit was admitted"},
+		{name: "admitted submit survives scheduled Closing", close: "scheduled"},
+		{name: "first resolve after the deadline fails", late: true},
+		{name: "admission before early close is retained", close: "early"},
+		{name: "first resolve after early close fails", close: "early", late: true},
+		{name: "automatic seal commits before the voluntary seal", close: "scheduled", automaticFirst: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newExecutionAttemptFixture(t, ctx, ss)
+			deadline := fixture.sitting.ScheduledEndAt
+			if test.close != "early" {
+				deadline = DatabaseNow(t, ss).Add(3 * time.Second)
+				require.NoError(t, probe.SetSittingDeadline(ctx, fixture.sitting.ID, deadline))
+			}
+			connected, editor := connectEnvironmentFixture(t, ctx, ss, fixture, "deadline-settle-connect")
+			access := editorSealAccess(editor, fixture.sitting.ExamRevisionID, connected.Workspace.Cursor)
+			var target *store.ExamSubmissionSealTarget
+			if !test.late {
+				var resolveErr error
+				target, resolveErr = submissions.ResolveSealTarget(ctx, access)
+				require.NoError(t, resolveErr)
+				require.True(t, target.SealAt.Before(deadline))
+			}
+
+			var closing *model.ExamSitting
+			if test.close == "early" {
+				closing = earlyCloseForVoluntarySeal(t, ctx, ss, fixture)
+				require.True(t, closing.ClosingAt.Time.Before(deadline))
+			}
+			AdvanceClock(t, ss, 5*time.Second)
+			if test.close != "early" {
+				require.True(t, connected.Participation.LeaseExpiresAt.Equal(deadline))
+				requireDeadlineLeaseLeftForSeal(t, ctx, ss, fixture, connected)
+			}
+			if test.close == "scheduled" {
+				closing = advanceDeadlineForVoluntarySeal(t, ctx, ss, fixture, deadline)
+			}
+			if test.late {
+				_, err := submissions.ResolveSealTarget(ctx, access)
+				requireConflictConstraint(t, err, "exam_sitting_state")
+				return
+			}
+			if closing != nil {
+				require.True(t, target.SealAt.Before(closing.ClosingAt.Time))
+			}
+			repeated, err := submissions.ResolveSealTarget(ctx, access)
+			require.NoError(t, err)
+			require.True(t, target.SealAt.Equal(repeated.SealAt), "a retry keeps the first admission")
+
+			_, err = ss.ExamAttemptWorkspace().ApplyBatch(ctx, newAttemptWorkspaceBatch(t, ctx, ss, fixture, editor,
+				store.ExamAttemptWorkspaceMutation{Operation: model.AttemptWorkspaceMutationCreateDirectory,
+					EntryID: model.NewAttemptWorkspaceEntryID(), DestinationPath: "late-edit"}),
+				attemptWorkspaceBatchCommand(fixture.candidate.ID, "late-edit"))
+			require.Error(t, err, "an admitted submit must not allow later edits")
+
+			input := voluntarySealInput(t, ctx, ss, fixture, access, target.SealAt)
+			command := examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "deadline-settle", "deadline-settle")
+			var automatic *store.ExamSubmissionAutomaticSeal
+			if closing != nil {
+				automatic = automaticSealForVoluntaryRace(t, ctx, ss, submissions, fixture)
+			}
+			if test.automaticFirst {
+				winner, sealErr := submissions.SealForSittingClose(ctx, automatic)
+				require.NoError(t, sealErr)
+				_, err = submissions.Seal(ctx, input, command)
+				requireConflictConstraint(t, err, "exam_attempt_state")
+				_, err = submissions.ResolveSealTarget(ctx, access)
+				requireConflictConstraint(t, err, "exam_attempt_state")
+				retained, getErr := submissions.Get(ctx, winner.Receipt.SubmissionID)
+				require.NoError(t, getErr)
+				require.Equal(t, model.ExamSubmissionSittingClosed, retained.Provenance)
+				return
+			}
+
+			sealed, err := submissions.Seal(ctx, input, command)
+			require.NoError(t, err)
+			require.True(t, sealed.Receipt.SubmittedAt.Equal(target.SealAt))
+			if automatic != nil {
+				skipped, automaticErr := submissions.SealForSittingClose(ctx, automatic)
+				require.NoError(t, automaticErr)
+				require.True(t, skipped.Replayed)
+				require.Equal(t, sealed.Receipt, skipped.Receipt)
+				_, deliveryErr := ss.Mail().GetDelivery(ctx, automatic.Notice.Delivery.ID)
+				require.True(t, store.IsNotFound(deliveryErr), "automatic replay must not queue a receipt")
+				candidates, listErr := submissions.ListAutomaticSealTargets(ctx, store.ExamSubmissionAutomaticSealListOptions{
+					SittingID: fixture.sitting.ID, Limit: 10,
+				})
+				require.NoError(t, listErr)
+				require.Empty(t, candidates)
+			}
+			retained, err := submissions.Get(ctx, sealed.Receipt.SubmissionID)
+			require.NoError(t, err)
+			require.Equal(t, model.ExamSubmissionCandidateSubmitted, retained.Provenance)
+			require.True(t, retained.SubmittedAt.Equal(target.SealAt))
+		})
+	}
+
+	// A resolve that never sealed must not date a later submit.
+	t.Run("a later submit refreshes an admission that never sealed", func(t *testing.T) {
+		fixture := newExecutionAttemptFixture(t, ctx, ss)
+		connected, editor := connectEnvironmentFixture(t, ctx, ss, fixture, "refresh-connect")
+		access := editorSealAccess(editor, fixture.sitting.ExamRevisionID, connected.Workspace.Cursor)
+		abandoned, err := submissions.ResolveSealTarget(ctx, access)
+		require.NoError(t, err)
+		require.Equal(t, abandoned.SealAt, abandoned.SealAt.Truncate(time.Millisecond), "seal time is a millisecond action time")
+
+		AdvanceClock(t, ss, 2*time.Second)
+		retried, err := submissions.ResolveSealTarget(ctx, access)
+		require.NoError(t, err)
+		require.True(t, retried.SealAt.After(abandoned.SealAt), "a submit before the cutoff refreshes the admission")
+
+		deadline := DatabaseNow(t, ss).Add(time.Second)
+		require.NoError(t, probe.SetSittingDeadline(ctx, fixture.sitting.ID, deadline))
+		AdvanceClockPast(t, ss, deadline)
+		late, err := submissions.ResolveSealTarget(ctx, access)
+		require.NoError(t, err)
+		require.True(t, late.SealAt.Equal(retried.SealAt), "past the cutoff the latest admission seals")
+
+		sealed, err := submissions.Seal(ctx, voluntarySealInput(t, ctx, ss, fixture, access, late.SealAt),
+			examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "refresh-seal", "refresh-seal"))
+		require.NoError(t, err)
+		require.True(t, sealed.Receipt.SubmittedAt.Equal(retried.SealAt))
+	})
+
+	t.Run("an admission before the cutoff does not extend the lease", func(t *testing.T) {
+		fixture := newExecutionAttemptFixture(t, ctx, ss)
+		connected, editor := connectEnvironmentFixture(t, ctx, ss, fixture, "lease-connect")
+		require.True(t, connected.Participation.LeaseExpiresAt.Before(fixture.sitting.ScheduledEndAt))
+		access := editorSealAccess(editor, fixture.sitting.ExamRevisionID, connected.Workspace.Cursor)
+		target, err := submissions.ResolveSealTarget(ctx, access)
+		require.NoError(t, err)
+
+		AdvanceClockPast(t, ss, connected.Participation.LeaseExpiresAt)
+		_, err = submissions.Seal(ctx, voluntarySealInput(t, ctx, ss, fixture, access, target.SealAt),
+			examCommand(fixture.candidate.ID, store.ExamSubmissionSealOperation, "lease-seal", "lease-seal"))
+		requireConflictConstraint(t, err, "attempt_participation_expired")
+	})
+}
+
+func voluntarySealInput(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture,
+	access store.ExamSubmissionSealAccess, sealAt time.Time,
+) *store.ExamSubmissionSeal {
+	t.Helper()
+	input := &store.ExamSubmissionSeal{
+		SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(),
+		Access: access, AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: sealAt,
+		DomainEventID: model.NewDomainEventID(), DomainEventJobID: model.NewJobID(),
+	}
+	input.Notice = submissionReceiptNotice(t, fixture.candidate, input.SubmissionID, sealAt,
+		model.MailTemplateExamSubmissionReceived)
+	input.Recipient = new(*fixture.candidate)
+	return input
+}
+
+func requireDeadlineLeaseLeftForSeal(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture,
+	connected *store.ExamAttemptConnectResult,
+) {
+	t.Helper()
+	participations := ss.ExamAttemptParticipation()
+	due, err := participations.ListExpiredParticipations(ctx, 200)
+	require.NoError(t, err)
+	for _, item := range due {
+		require.NotEqual(t, connected.Participation.ID, item.ParticipationID)
+	}
+	_, err = participations.ResolveParticipationExpiry(ctx, connected.Attempt.ID, connected.Participation.ID, connected.Participation.Generation)
+	requireConflictConstraint(t, err, "attempt_participation_expired")
+	expiry := &store.ExamAttemptParticipationExpiry{
+		AttemptID: connected.Attempt.ID, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation,
+		EvidenceID: model.NewIntegrityEvidenceID(), FlagID: model.NewIntegrityFlagID(), SuspensionID: model.NewAttemptSuspensionID(),
+		AuditEventID: saveExamAttemptSystemAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss),
+	}
+	_, err = participations.ExpireParticipation(ctx, expiry)
+	requireConflictConstraint(t, err, "attempt_participation_not_expired")
+}
+
+func earlyCloseForVoluntarySeal(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture) *model.ExamSitting {
+	t.Helper()
+	now := DatabaseNow(t, ss)
+	delay := 5 * time.Second
+	closing, err := ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{
+		ExamID: fixture.examID, SittingID: fixture.sitting.ID, ActorUserID: fixture.manager.ID,
+		ExpectedRevision: fixture.sitting.Revision, PrivateReason: "finish the sitting early", ChangedAt: now,
+		FinalizeJob: newExamSittingFinalizeJob(t, fixture.sitting.ID, fixture.sitting.Revision+1, now.Add(delay)), FinalizeDelay: delay,
+		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: now,
+	}, examCommand(fixture.manager.ID, "exam.sitting.close", "early-close-voluntary", "early-close-voluntary"))
+	require.NoError(t, err)
+	require.Equal(t, model.ExamSittingClosing, closing.Value.Sitting.State)
+	return closing.Value.Sitting
+}
+
+func advanceDeadlineForVoluntarySeal(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture,
+	deadline time.Time,
+) *model.ExamSitting {
+	t.Helper()
+	delay := 5 * time.Second
+	closing, err := ss.ExamSitting().AdvanceDue(ctx, &store.ExamSittingDueAdvance{
+		SittingID: fixture.sitting.ID, FinalizeDelay: delay,
+		FinalizeJob:  newExamSittingFinalizeJob(t, fixture.sitting.ID, fixture.sitting.Revision+1, deadline.Add(delay)),
+		AuditEventID: saveExamSittingSystemAudit(t, ctx, ss, fixture.sitting.ID, fixture.unitID).ID, AuditAt: DatabaseNow(t, ss),
+	})
+	require.NoError(t, err)
+	require.Equal(t, model.ExamSittingClosing, closing.Value.Sitting.State)
+	return closing.Value.Sitting
+}
+
+func automaticSealForVoluntaryRace(t *testing.T, ctx context.Context, ss store.Store,
+	submissions store.ExamSubmissionStore, fixture examAttemptFixture,
+) *store.ExamSubmissionAutomaticSeal {
+	t.Helper()
+	candidates, err := submissions.ListAutomaticSealTargets(ctx, store.ExamSubmissionAutomaticSealListOptions{
+		SittingID: fixture.sitting.ID, Limit: 10,
+	})
+	require.NoError(t, err)
+	require.Len(t, candidates, 1)
+	preparation, err := submissions.PrepareAutomaticSeal(ctx, candidates[0])
+	require.NoError(t, err)
+	input := &store.ExamSubmissionAutomaticSeal{
+		Target: candidates[0], SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(),
+		AuditEventID: saveExamSittingSystemAudit(t, ctx, ss, fixture.sitting.ID, fixture.unitID).ID, AuditAt: preparation.SealAt,
+	}
+	attachAutomaticSubmissionReceipt(t, fixture.candidate, input)
+	return input
 }

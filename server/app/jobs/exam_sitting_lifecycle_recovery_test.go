@@ -91,6 +91,39 @@ func TestExamSittingLifecycleRecoveryResumesCheckpointAndHonorsWorkLimit(t *test
 	require.Equal(t, int64(1), last.Changed, "last checkpoint = %#v", last)
 }
 
+func TestExamSittingLifecycleRecoveryContinuesAfterASittingFails(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, time.August, 16, 8, 0, 0, 0, time.UTC)
+	firstID, secondID := model.NewExamSittingID(), model.NewExamSittingID()
+	first, second := lifecycleJobResult(t, firstID, false), lifecycleJobResult(t, secondID, true)
+	persistence := newSittingLifecycleStore(first, second)
+	persistence.advanceErrors = map[model.ExamSittingID]error{firstID: errors.New("Sitting update unavailable")}
+	persistence.pages = [][]store.ExamSittingLifecycleDue{{
+		{Value: first.Value, DueAt: at},
+		{Value: second.Value, DueAt: at.Add(time.Second)},
+	}}
+	service, _ := newLifecycleSittings(t, persistence)
+	var saved []job.CheckpointValue
+	execution := job.NewExecution(mustRecoveryJob(t, at, 2), &model.JobAttempt{ID: model.NewJobAttemptID()},
+		func(_ context.Context, value job.CheckpointValue) error {
+			saved = append(saved, value)
+			return nil
+		}, allowJobWorkReservation())
+
+	outcome := (examSittingLifecycleRecoveryHandler{sittings: service}).Run(context.Background(), execution)
+
+	require.Equal(t, []model.ExamSittingID{firstID, secondID}, persistence.advancedIDs())
+	require.Len(t, saved, 2)
+	last, err := DecodeExamSittingLifecycleRecoveryCheckpoint(saved[1].Document)
+	require.NoError(t, err)
+	require.Equal(t, secondID, last.AfterSittingID)
+	require.Equal(t, int64(2), last.Processed)
+	require.Equal(t, int64(1), last.Changed)
+	require.Equal(t, int64(1), last.Failed)
+	require.Equal(t, job.OutcomePermanentFailure, outcome.Kind)
+	require.Equal(t, "dependency.unavailable", outcome.PublicErrorCode)
+}
+
 func TestExamSittingLifecycleRecoveryClassifiesListAndCheckpointFailures(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, time.August, 16, 8, 0, 0, 0, time.UTC)

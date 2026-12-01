@@ -114,49 +114,15 @@ func TestJobRunnerRecoversNodeLossAroundADurableDomainCommit(t *testing.T) {
 			require.NoError(t, err)
 			afterShutdown, err := persistence.Job().Get(context.Background(), record.ID)
 			require.NoError(t, err)
-			require.Equal(t, model.JobStatusRunning, afterShutdown.Status)
-
-			// Expire the stopped worker's lease without waiting on the clock.
-			// Keep the lease duration intact for the recovery backoff.
-			expired, err := persistence.GetMaster().Exec(t.Context(), `UPDATE job_attempts
-				SET started_at = started_at - interval '1 minute',
-					heartbeat_at = heartbeat_at - interval '1 minute',
-					lease_expires_at = lease_expires_at - interval '1 minute'
-				WHERE job_id = ? AND status = 'running'`, record.ID.String())
-			require.NoError(t, err)
-			affected, err := expired.RowsAffected()
-			require.NoError(t, err)
-			require.Equal(t, int64(1), affected)
-
-			// The recovering worker needs a normal lease so host load can't
-			// cause a second simulated crash.
-			recovery := descriptor
-			recovery.LeaseDuration = 5 * time.Second
-			recovery.HeartbeatInterval = 500 * time.Millisecond
-			recovery.Timeout = 5 * time.Second
-			nodeB, err := job.New(job.Dependencies{
-				Store: persistence.Job(), Descriptors: []job.Descriptor{recovery}, NodeID: "node-b",
-				Diagnostics: newDiscardLogger(t), Policy: job.Policy{BackstopInterval: 5 * time.Millisecond},
-				PeriodicTasks: []job.PeriodicTask{{
-					Name: jobs.LostAttemptSweepTaskName, Interval: 20 * time.Millisecond,
-					Runner: jobs.LostAttemptSweep{Jobs: persistence.Job()},
-				}},
-			})
-			require.NoError(t, err)
-			err = nodeB.Start(context.Background())
-			require.NoError(t, err)
-			deadline := time.Now().Add(8 * time.Second)
-			for {
-				current, getErr := persistence.Job().Get(context.Background(), record.ID)
-				require.NoError(t, getErr)
-				if current.Status == model.JobStatusSucceeded {
-					break
-				}
-				require.False(t, time.Now().After(deadline), "recovered job did not succeed: %#v", current)
-				time.Sleep(5 * time.Millisecond)
+			// A worker stopped before its domain commit releases the claim
+			// without spending an attempt, and another node takes it at once.
+			// One whose commit already landed records the outcome it earned.
+			if phase != "before_commit" {
+				require.Equal(t, model.JobStatusSucceeded, afterShutdown.Status)
+			} else {
+				require.Equal(t, model.JobStatusQueued, afterShutdown.Status)
+				recoverOnAnotherNode(t, persistence, descriptor, record.ID)
 			}
-			err = nodeB.Close(context.Background())
-			require.NoError(t, err)
 			persistedUser, err := persistence.User().Get(context.Background(), account.ID)
 			require.NoError(t, err)
 			require.False(t, persistedUser.DefaultProfilePictureFileID.IsZero(), "recovered handler did not durably attach the default picture")
@@ -171,12 +137,18 @@ func TestJobRunnerRecoversNodeLossAroundADurableDomainCommit(t *testing.T) {
 			`, persistedUser.DefaultProfilePictureFileID.String())
 			require.NoError(t, err)
 			require.Equal(t, 1, availableDefaults, "available default publications")
-			require.Equal(t, int64(2), handler.calls.Load(), "handler calls")
 			attempts, err := storetest.JobAttempts(t, context.Background(), persistence.Job(), record.ID)
 			require.NoError(t, err)
-			require.Len(t, attempts, 2)
-			require.Equal(t, model.JobAttemptStatusLeaseExpired, attempts[0].Status)
-			require.Equal(t, model.JobAttemptStatusSucceeded, attempts[1].Status)
+			if phase != "before_commit" {
+				require.Equal(t, int64(1), handler.calls.Load(), "handler calls")
+				require.Len(t, attempts, 1)
+				require.Equal(t, model.JobAttemptStatusSucceeded, attempts[0].Status)
+			} else {
+				require.Equal(t, int64(2), handler.calls.Load(), "handler calls")
+				require.Len(t, attempts, 2)
+				require.Equal(t, model.JobAttemptStatusCanceled, attempts[0].Status)
+				require.Equal(t, model.JobAttemptStatusSucceeded, attempts[1].Status)
+			}
 			_, err = persistence.Job().Complete(context.Background(), &store.JobCompletion{
 				AttemptID: attempts[0].ID, ClaimToken: attempts[0].ClaimToken,
 				Kind: store.JobCompletionSucceeded, Result: json.RawMessage(`{}`),
@@ -184,6 +156,34 @@ func TestJobRunnerRecoversNodeLossAroundADurableDomainCommit(t *testing.T) {
 			require.True(t, store.IsConflict(err), "stale worker completion error")
 		})
 	}
+}
+
+// recoverOnAnotherNode runs the released Job to success on a second node.
+// The recovering worker has a normal lease so host load can't cause a second
+// simulated crash.
+func recoverOnAnotherNode(t *testing.T, persistence store.Store, descriptor job.Descriptor, jobID model.JobID) {
+	t.Helper()
+	recovery := descriptor
+	recovery.LeaseDuration = 5 * time.Second
+	recovery.HeartbeatInterval = 500 * time.Millisecond
+	recovery.Timeout = 5 * time.Second
+	nodeB, err := job.New(job.Dependencies{
+		Store: persistence.Job(), Descriptors: []job.Descriptor{recovery}, NodeID: "node-b",
+		Diagnostics: newDiscardLogger(t), Policy: job.Policy{BackstopInterval: 5 * time.Millisecond},
+	})
+	require.NoError(t, err)
+	require.NoError(t, nodeB.Start(context.Background()))
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		current, err := persistence.Job().Get(context.Background(), jobID)
+		require.NoError(t, err)
+		if current.Status == model.JobStatusSucceeded {
+			break
+		}
+		require.False(t, time.Now().After(deadline), "recovered job did not succeed: %#v", current)
+		time.Sleep(5 * time.Millisecond)
+	}
+	require.NoError(t, nodeB.Close(context.Background()))
 }
 
 // recoveryCatalog serves the recovery file store in place of the real one.

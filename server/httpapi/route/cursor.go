@@ -8,10 +8,15 @@
 package route
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"net/http"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -34,6 +39,28 @@ type CursorSpec[T any] struct {
 	MaximumEncodedLength int
 	Members              []string
 	Validate             func(T) error
+	scope                string
+}
+
+type cursorEnvelope struct {
+	Scope    string          `json:"scope"`
+	Position json.RawMessage `json:"position"`
+}
+
+// BindCursor binds a list cursor to the resource and the original filters.
+// The page size may change. The filter values retain their request ordering.
+func BindCursor[T any](spec CursorSpec[T], request *http.Request) CursorSpec[T] {
+	return BindCursorFilters(spec, request.URL.Path, request.URL.Query())
+}
+
+// BindCursorFilters supports lists that normalize filters before querying.
+func BindCursorFilters[T any](spec CursorSpec[T], resource string, filters url.Values) CursorSpec[T] {
+	query := maps.Clone(filters)
+	query.Del("cursor")
+	query.Del("limit")
+	sum := sha256.Sum256([]byte(spec.Label + "\n" + resource + "\n" + query.Encode()))
+	spec.scope = base64.RawURLEncoding.EncodeToString(sum[:])
+	return spec
 }
 
 // EncodeCursor validates value with spec and returns it as canonical unpadded
@@ -46,21 +73,37 @@ func EncodeCursor[T any](value T, spec CursorSpec[T]) (string, error) {
 	if err := spec.Validate(value); err != nil {
 		return "", invalidOpaqueCursorError(spec.Label, err)
 	}
-	encoded, err := json.Marshal(value)
+	encoded, err := marshalCursor(value)
 	if err != nil {
 		return "", invalidOpaqueCursorError(spec.Label, err)
 	}
 	if !utf8.Valid(encoded) || len(encoded) == 0 || len(encoded) > base64.RawURLEncoding.DecodedLen(spec.MaximumEncodedLength) {
 		return "", invalidOpaqueCursorError(spec.Label, errors.New("encoded document exceeds the safety bound"))
 	}
-	if err = scanOpaqueCursorJSONObject(encoded, spec.Members); err != nil {
-		return "", invalidOpaqueCursorError(spec.Label, err)
+	if scanErr := scanOpaqueCursorJSONObject(encoded, spec.Members); scanErr != nil {
+		return "", invalidOpaqueCursorError(spec.Label, scanErr)
+	}
+	if spec.scope != "" {
+		encoded, err = marshalCursor(cursorEnvelope{Scope: spec.scope, Position: encoded})
+		if err != nil {
+			return "", invalidOpaqueCursorError(spec.Label, err)
+		}
 	}
 	raw := base64.RawURLEncoding.EncodeToString(encoded)
 	if len(raw) > spec.MaximumEncodedLength {
 		return "", invalidOpaqueCursorError(spec.Label, errors.New("encoded cursor exceeds the safety bound"))
 	}
 	return raw, nil
+}
+
+func marshalCursor(value any) ([]byte, error) {
+	var document bytes.Buffer
+	encoder := json.NewEncoder(&document)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(document.Bytes(), []byte{'\n'}), nil
 }
 
 // DecodeCursor strictly decodes a cursor a client sent: canonical encoding
@@ -85,6 +128,19 @@ func DecodeCursor[T any](raw string, spec CursorSpec[T]) (T, error) {
 	}
 	if len(decoded) == 0 || len(decoded) > base64.RawURLEncoding.DecodedLen(spec.MaximumEncodedLength) || !utf8.Valid(decoded) {
 		return zero, invalidOpaqueCursorError(spec.Label, errors.New("decoded cursor is invalid"))
+	}
+	if spec.scope != "" {
+		if err = scanOpaqueCursorJSONObject(decoded, []string{"scope", "position"}); err != nil {
+			return zero, invalidOpaqueCursorError(spec.Label, err)
+		}
+		var enclosing cursorEnvelope
+		if err = decodeJSONValue(decoded, &enclosing); err != nil {
+			return zero, invalidOpaqueCursorError(spec.Label, err)
+		}
+		if enclosing.Scope != spec.scope {
+			return zero, invalidOpaqueCursorError(spec.Label, errors.New("cursor belongs to another resource or filter selection"))
+		}
+		decoded = enclosing.Position
 	}
 	if err = scanOpaqueCursorJSONObject(decoded, spec.Members); err != nil {
 		return zero, invalidOpaqueCursorError(spec.Label, err)

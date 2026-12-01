@@ -26,15 +26,6 @@ type JobHistoryCleanupCommand struct {
 	BatchSize int `json:"batch_size"`
 }
 
-// JobHistoryCleanupCheckpoint records one bounded pass and whether it
-// exhausted the eligible history.
-type JobHistoryCleanupCheckpoint struct {
-	AfterCompletedAt time.Time   `json:"after_completed_at,omitempty"`
-	AfterJobID       model.JobID `json:"after_job_id,omitempty"`
-	Deleted          int64       `json:"deleted"`
-	Done             bool        `json:"done"`
-}
-
 // JobHistoryCleanupResult is the result of the history cleanup job.
 type JobHistoryCleanupResult struct {
 	Deleted int64 `json:"deleted"`
@@ -60,22 +51,15 @@ func DecodeJobHistoryCleanupCommand(document json.RawMessage) (JobHistoryCleanup
 	return value, nil
 }
 
-func decodeJobHistoryCleanupCheckpoint(document json.RawMessage) (JobHistoryCleanupCheckpoint, error) {
-	var value JobHistoryCleanupCheckpoint
+func decodeJobHistoryCleanupCheckpoint(document json.RawMessage) (model.JobHistoryCleanupCheckpoint, error) {
+	var value model.JobHistoryCleanupCheckpoint
 	if err := decodeStrictJobDocument(document, &value); err != nil {
 		return value, err
 	}
-	return value, validateJobHistoryCleanupCheckpoint(value)
-}
-
-func validateJobHistoryCleanupCheckpoint(value JobHistoryCleanupCheckpoint) error {
-	if value.Deleted < 0 ||
-		value.AfterCompletedAt.IsZero() != value.AfterJobID.IsZero() ||
-		(!value.AfterJobID.IsZero() && !value.AfterJobID.IsValid()) {
-		return errors.New("job history cleanup checkpoint is invalid")
+	if !value.Valid() {
+		return value, errors.New("job history cleanup checkpoint is invalid")
 	}
-
-	return nil
+	return value, nil
 }
 
 type jobHistoryCleanupHandler struct {
@@ -98,67 +82,38 @@ func (h jobHistoryCleanupHandler) Run(ctx context.Context, execution job.Executi
 		return job.PermanentFailure("job.invariant_failed", errors.New("job history cleanup reservation exceeds its work bound"))
 	}
 
-	checkpoint := JobHistoryCleanupCheckpoint{}
 	if len(execution.Job.Checkpoint) != 0 {
-		checkpoint, err = decodeJobHistoryCleanupCheckpoint(execution.Job.Checkpoint)
-		if err != nil {
-			return job.PermanentFailure("job.checkpoint.invalid", err)
+		checkpoint, decodeErr := decodeJobHistoryCleanupCheckpoint(execution.Job.Checkpoint)
+		if decodeErr != nil {
+			return job.PermanentFailure("job.checkpoint.invalid", decodeErr)
 		}
 
 		return h.finish(ctx, execution.Job, command, checkpoint)
 	}
 
-	remaining := command.BatchSize - execution.Job.WorkReserved
-	if remaining <= 0 {
-		// A reservation survives a crash or failure before deletion or
-		// checkpoint. Never reuse it, and never answer it with an immediate
-		// successor: a deletion that keeps failing would otherwise spawn an
-		// unbounded chain of jobs with fresh budgets. The next daily
-		// occurrence starts from the oldest remaining history.
+	if execution.Job.WorkReserved != 0 {
+		// An older attempt could have committed a deletion without its
+		// checkpoint. That unknown batch still counts toward its limit.
 		return job.PermanentFailure("dependency.unavailable", errors.New("job history cleanup batch did not complete"))
 	}
-
-	reserved, reserveErr := execution.ReserveWork(ctx, remaining, command.BatchSize)
-	if reserveErr != nil {
-		return job.RetryableFailure("dependency.unavailable", reserveErr)
+	if execution.Attempt == nil || !execution.Attempt.ID.IsValid() || !execution.Attempt.ClaimToken.IsValid() {
+		return job.PermanentFailure("job.command.invalid", errors.New("job history cleanup requires a claim"))
 	}
-	if !reserved {
-		return job.PermanentFailure("dependency.unavailable", errors.New("job history cleanup batch did not complete"))
-	}
-
-	page, deleteErr := h.jobs.DeleteTerminalHistory(ctx, &store.JobHistoryCleanup{
-		ExcludeJobID: execution.Job.ID,
-		Policies:     h.policies,
-		Limit:        remaining,
+	page, err := h.jobs.DeleteTerminalHistory(ctx, &store.JobHistoryCleanup{
+		AttemptID: execution.Attempt.ID, ClaimToken: execution.Attempt.ClaimToken,
+		ExcludeJobID: execution.Job.ID, Policies: h.policies, Limit: command.BatchSize,
 	})
-	if deleteErr != nil {
-		return job.RetryableFailure("dependency.unavailable", deleteErr)
+	if err != nil {
+		return job.RetryableFailure("dependency.unavailable", err)
 	}
-	if page == nil || page.Deleted < 0 || page.Deleted > int64(remaining) {
+	if page == nil || page.Deleted > int64(command.BatchSize) {
 		return job.PermanentFailure("job.invariant_failed", errors.New("job history cleanup returned an invalid page"))
 	}
-
-	checkpoint.Deleted = page.Deleted
-	checkpoint.AfterCompletedAt = page.LastCompletedAt
-	checkpoint.AfterJobID = page.LastJobID
-	checkpoint.Done = page.Done
-	if err := validateJobHistoryCleanupCheckpoint(checkpoint); err != nil {
-		return job.PermanentFailure("job.invariant_failed", err)
+	checkpoint := model.JobHistoryCleanupCheckpoint{Deleted: page.Deleted, AfterCompletedAt: page.LastCompletedAt,
+		AfterJobID: page.LastJobID, Done: page.Done}
+	if !checkpoint.Valid() {
+		return job.PermanentFailure("job.invariant_failed", errors.New("job history cleanup returned an invalid page"))
 	}
-
-	document, encodeErr := json.Marshal(checkpoint)
-	if encodeErr != nil {
-		return job.PermanentFailure("job.invariant_failed", encodeErr)
-	}
-
-	var progress *model.JobProgress
-	if checkpoint.Deleted > 0 {
-		progress = &model.JobProgress{Current: checkpoint.Deleted, Total: checkpoint.Deleted, Stage: "completed"}
-	}
-	if checkpointErr := execution.Checkpoint(ctx, job.CheckpointValue{Progress: progress, Document: document}); checkpointErr != nil {
-		return job.RetryableFailure("dependency.unavailable", checkpointErr)
-	}
-
 	return h.finish(ctx, execution.Job, command, checkpoint)
 }
 
@@ -166,7 +121,7 @@ func (h jobHistoryCleanupHandler) finish(
 	ctx context.Context,
 	parent *model.Job,
 	command JobHistoryCleanupCommand,
-	checkpoint JobHistoryCleanupCheckpoint,
+	checkpoint model.JobHistoryCleanupCheckpoint,
 ) job.Outcome {
 	// Only a completed, nonempty batch creates an immediate successor.
 	if !checkpoint.Done && checkpoint.Deleted > 0 {

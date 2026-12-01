@@ -448,6 +448,8 @@ function SessionInvitation({
     const result = await acceptSession(handle);
     if (result.kind === "accepted") {
       onAccepted();
+    } else if (result.kind === "address_mismatch") {
+      setFormError(message("webapp.join.session.error.address_mismatch"));
     } else if (result.kind === "session_required") {
       setNeedsSession(true);
       setFormError(message("webapp.join.session.error.sign_in"));

@@ -190,7 +190,9 @@ metadata is only a safe view used for routing.
 
 A stable Message-ID survives both automatic and operator retries. SMTP
 acceptance means the remote SMTP server accepted DATA. It does not mean the
-message reached an inbox.
+message reached an inbox. A worker retries recording an accepted message
+without sending it again. A later worker that finds an unfinished send
+records acceptance as uncertain and leaves any resend to an operator.
 
 Before each attempt, run the relevance check for that template family. An
 expired recovery credential, or a Sitting fact that has since been replaced,

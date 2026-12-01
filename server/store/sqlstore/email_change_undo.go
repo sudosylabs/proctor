@@ -141,6 +141,9 @@ func (s SQLUserTokenStore) ConsumeEmailChangeUndo(ctx context.Context, input *st
 		if err != nil {
 			return nil, err
 		}
+		if err = revokeRecoveryPersonalAccessTokens(ctx, tx, token.UserID, event, at); err != nil {
+			return nil, err
+		}
 		if _, err = insertAuditEventAt(ctx, tx, event, at); err != nil {
 			return nil, fmt.Errorf("audit email change undo: %w", err)
 		}

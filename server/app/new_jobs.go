@@ -177,7 +177,9 @@ func buildApplicationJobDefinitions(catalog store.Catalog, now func() time.Time,
 	if err != nil {
 		return applicationJobDefinitions{}, err
 	}
-	registrations = append(registrations, jobs.NewDomainEventDispatch(catalog.DomainEvent(), dispatcher))
+	outbox := catalog.DomainEvent()
+	registrations = append(registrations, jobs.NewDomainEventDispatch(outbox, dispatcher))
+	definitions.periodicTasks = append(definitions.periodicTasks, jobs.NewDomainEventRecoveryTask(outbox))
 	definitions.descriptors, definitions.recurrences = job.SplitRegistrations(registrations)
 
 	// History cleanup must see retention policies from all registered jobs.

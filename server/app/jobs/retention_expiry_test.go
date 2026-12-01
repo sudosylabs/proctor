@@ -31,6 +31,7 @@ type expiryWorkerFake struct {
 	options         []store.RetentionExpiryListOptions
 	reconciliations []store.RetentionExpiryReconciliation
 	fail            bool
+	failID          string
 	failedAudits    int
 }
 
@@ -43,7 +44,7 @@ func (f *expiryWorkerFake) ListExpiryRecords(_ context.Context, o store.Retentio
 }
 func (f *expiryWorkerFake) ReconcileExpiry(_ context.Context, i *store.RetentionExpiryReconciliation) (*store.RetentionExpiryResult, error) {
 	f.reconciliations = append(f.reconciliations, *i)
-	if f.fail {
+	if f.fail || i.RecordID == f.failID {
 		return nil, errors.New("store unavailable")
 	}
 	return &store.RetentionExpiryResult{Scheduled: true}, nil
@@ -133,9 +134,10 @@ func TestRetentionExpiryWorkerPausedAndFailure(t *testing.T) {
 	require.Empty(t, queue.enqueued, "paused workflow did work")
 	f.control.State = model.RetentionControlEnabled
 	f.fail = true
+	f.page.HasMore = false
 	o = h.Run(context.Background(), testJobExecution(record, allowJobWorkReservation(), func(context.Context, job.CheckpointValue) error { return nil }))
-	require.Equal(t, job.OutcomeRetryableFailure, o.Kind, "failed mutation lost audit or continued")
-	require.Equal(t, 1, f.failedAudits, "failed mutation lost audit or continued")
+	require.Equal(t, job.OutcomePermanentFailure, o.Kind, "failed mutations lost audit")
+	require.Equal(t, len(f.page.Items), f.failedAudits, "failed mutations lost audit")
 	require.Empty(t, queue.enqueued, "failed mutation lost audit or continued")
 }
 
@@ -209,4 +211,20 @@ func TestRetentionExpiryFutureGraceDoesNotCreateAnAudit(t *testing.T) {
 	require.Equal(t, job.OutcomeSucceeded, o.Kind, "future grace created repeated no-op audit")
 	require.Empty(t, f.reconciliations, "future grace created repeated no-op audit")
 	require.Empty(t, queue.enqueued, "future grace created repeated no-op audit")
+}
+
+func TestRetentionExpiryContinuesPastAFailedRecord(t *testing.T) {
+	t.Parallel()
+	h, records, _, record := expiryWorkerFixture(t)
+	records.failID = records.page.Items[0].ID
+
+	outcome := h.Run(t.Context(), testJobExecution(record, reserveRetentionWork(record), keepRetentionCheckpoint(record)))
+
+	require.Len(t, records.reconciliations, 2)
+	require.Equal(t, 1, records.failedAudits)
+	require.Equal(t, job.OutcomePermanentFailure, outcome.Kind)
+	var cp RetentionExpiryCheckpoint
+	require.NoError(t, json.Unmarshal(record.Checkpoint, &cp))
+	require.Equal(t, records.page.Items[1].ID, cp.AfterID)
+	require.Equal(t, 1, cp.Changed)
 }

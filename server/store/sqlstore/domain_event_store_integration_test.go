@@ -13,6 +13,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
@@ -121,4 +122,62 @@ func TestDomainEventSchemaRejectsInvalidRows(t *testing.T) {
 			require.Equal(t, test.constraint, postgresErr.Constraint, "constraint error")
 		})
 	}
+}
+
+func TestDomainEventRecoveryRequeuesFailedAndMissingDispatches(t *testing.T) {
+	t.Parallel()
+	persistence := openTestStore(t)
+	resetPristineTestStore(t, persistence)
+	ctx := t.Context()
+	now := storetest.DatabaseNow(t, persistence)
+	create := func(occurred time.Time) (model.DomainEventID, model.JobID) {
+		t.Helper()
+		event, err := model.NewExamAttemptSubmittedEvent(model.ExamAttemptSubmittedEvent{
+			ID: model.NewDomainEventID(), OccurredAt: occurred, ExamID: model.NewExamID(), SittingID: model.NewExamSittingID(),
+			AttemptID: model.NewExamAttemptID(), SubmissionID: model.NewSubmissionID(),
+		})
+		require.NoError(t, err)
+		id := model.NewJobID()
+		_, err = runSQLTransaction(ctx, persistence.GetMaster().Begin, "seed dispatch", func(ctx context.Context, tx *sqlxTxWrapper) (bool, error) {
+			return true, insertDomainEvent(ctx, tx, event, id)
+		})
+		require.NoError(t, err)
+		return event.ID, id
+	}
+	failedEvent, failedJob := create(now.Add(-3 * time.Hour))
+	missingEvent, missingJob := create(now.Add(-2 * time.Hour))
+	_, recentJob := create(now.Add(-2 * time.Hour))
+	_, activeJob := create(now.Add(-2 * time.Hour))
+	checkpoint := `{"delivered":["plugin:exam.attempt.submitted"]}`
+	_, err := persistence.GetMaster().Exec(ctx, `UPDATE jobs SET status='failed', completed_at=?, public_error_code='dependency.unavailable',
+		attempt_count=maximum_attempts, checkpoint=CAST(? AS jsonb) WHERE id=?`, now.Add(-2*time.Hour), checkpoint, failedJob.String())
+	require.NoError(t, err)
+	_, err = persistence.GetMaster().Exec(ctx, `UPDATE jobs SET status='canceled', completed_at=?, public_error_code='job.canceled' WHERE id=?`,
+		now.Add(-time.Minute), recentJob.String())
+	require.NoError(t, err)
+	_, err = persistence.GetMaster().Exec(ctx, `DELETE FROM jobs WHERE id=?`, missingJob.String())
+	require.NoError(t, err)
+
+	for _, expected := range []int{1, 1, 0} {
+		got, recoverErr := persistence.DomainEvent().RecoverDispatches(ctx, 1)
+		require.NoError(t, recoverErr)
+		require.Equal(t, expected, got)
+	}
+	job, err := persistence.Job().Get(ctx, failedJob)
+	require.NoError(t, err)
+	require.Equal(t, model.JobStatusQueued, job.Status)
+	require.Equal(t, 1, job.MaximumAttempts-job.AttemptCount)
+	require.JSONEq(t, checkpoint, string(job.Checkpoint))
+	_, err = persistence.DomainEvent().Get(ctx, failedEvent)
+	require.NoError(t, err)
+	var queued int
+	require.NoError(t, persistence.GetMaster().Get(ctx, &queued, `SELECT COUNT(*) FROM jobs WHERE type=? AND dedupe_key=? AND status='queued'`,
+		string(model.JobTypeDomainEventDispatch), missingEvent.String()))
+	require.Equal(t, 1, queued)
+	job, err = persistence.Job().Get(ctx, recentJob)
+	require.NoError(t, err)
+	require.Equal(t, model.JobStatusCanceled, job.Status)
+	job, err = persistence.Job().Get(ctx, activeJob)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, job.Revision)
 }

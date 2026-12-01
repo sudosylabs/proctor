@@ -111,6 +111,20 @@ type Job struct {
 	CreatedByUserID UserID
 }
 
+// JobHistoryCleanupCheckpoint records the result of one bounded deletion.
+type JobHistoryCleanupCheckpoint struct {
+	AfterCompletedAt time.Time `json:"after_completed_at,omitempty"`
+	AfterJobID       JobID     `json:"after_job_id,omitempty"`
+	Deleted          int64     `json:"deleted"`
+	Done             bool      `json:"done"`
+}
+
+// Valid checks the deletion count and cursor.
+func (c JobHistoryCleanupCheckpoint) Valid() bool {
+	return c.Deleted >= 0 && c.AfterCompletedAt.IsZero() == c.AfterJobID.IsZero() &&
+		(c.AfterJobID.IsZero() || c.AfterJobID.IsValid())
+}
+
 type JobAttempt struct {
 	ID              JobAttemptID
 	JobID           JobID

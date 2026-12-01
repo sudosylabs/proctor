@@ -11,6 +11,7 @@ package sqlstore
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -216,4 +217,60 @@ func boolInt(value bool) int {
 		return 1
 	}
 	return 0
+}
+
+func TestJobHistoryCleanupRollsBackReservationAndReplaysCommit(t *testing.T) {
+	t.Parallel()
+	ss := openTestStore(t)
+	resetTestStore(t, ss)
+	ctx := t.Context()
+	old := insertTerminalJobHistoryFixture(t, ss, model.JobTypeProfilePictureGenerateDefault, model.JobStatusSucceeded, 31*24*time.Hour, true)
+	other := insertTerminalJobHistoryFixture(t, ss, model.JobTypeProfilePictureGenerateDefault, model.JobStatusSucceeded, 30*24*time.Hour, true)
+	at := storetest.DatabaseNow(t, ss)
+	parent, err := model.NewJob(model.NewJobID(), model.JobTypeCleanup, json.RawMessage(`{"batch_size":1}`), "test:atomic-cleanup", at, at, 3)
+	require.NoError(t, err)
+	_, _, err = ss.Job().Enqueue(ctx, &store.JobEnqueue{Job: parent})
+	require.NoError(t, err)
+	token := mustClaimTokenForHistory(t)
+	claim, err := ss.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{parent.Type}, NodeID: "cleanup-node",
+		ClaimToken: token, LeaseDuration: time.Minute})
+	require.NoError(t, err)
+	request := &store.JobHistoryCleanup{AttemptID: claim.Attempt.ID, ClaimToken: token, ExcludeJobID: parent.ID, Limit: 1,
+		Policies: []store.JobRetentionPolicy{{Type: model.JobTypeProfilePictureGenerateDefault, SucceededCanceledAge: 24 * time.Hour, FailedAge: 48 * time.Hour}}}
+	_, err = ss.GetMaster().Exec(ctx, `CREATE FUNCTION refuse_cleanup_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION 'fixture rollback'; END;
+		$$`)
+	require.NoError(t, err)
+	_, err = ss.GetMaster().Exec(ctx, `CREATE TRIGGER refuse_cleanup_delete BEFORE DELETE ON jobs
+		FOR EACH STATEMENT EXECUTE FUNCTION refuse_cleanup_delete()`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, dropErr := ss.GetMaster().Exec(context.Background(), `DROP FUNCTION IF EXISTS refuse_cleanup_delete() CASCADE`)
+		require.NoError(t, dropErr)
+	})
+	_, err = ss.Job().DeleteTerminalHistory(ctx, request)
+	require.ErrorContains(t, err, "fixture rollback")
+	current, err := ss.Job().Get(ctx, parent.ID)
+	require.NoError(t, err)
+	require.Zero(t, current.WorkReserved)
+	require.Empty(t, current.Checkpoint)
+	_, err = ss.GetMaster().Exec(ctx, `DROP TRIGGER refuse_cleanup_delete ON jobs`)
+	require.NoError(t, err)
+
+	result, err := ss.Job().DeleteTerminalHistory(ctx, request)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, result.Deleted)
+	require.Equal(t, old, result.LastJobID)
+	current, err = ss.Job().Get(ctx, parent.ID)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, current.WorkReserved)
+	var checkpoint model.JobHistoryCleanupCheckpoint
+	require.NoError(t, json.Unmarshal(current.Checkpoint, &checkpoint))
+	require.Equal(t, old, checkpoint.AfterJobID)
+	require.EqualValues(t, 1, current.Progress.Current)
+	replayed, err := ss.Job().DeleteTerminalHistory(ctx, request)
+	require.NoError(t, err)
+	require.Equal(t, result, replayed)
+	_, err = ss.Job().Get(ctx, other)
+	require.NoError(t, err, "replaying a committed page must never delete the next page")
 }

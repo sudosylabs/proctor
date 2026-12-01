@@ -25,6 +25,7 @@ type jobHistoryCleanerFake struct {
 	store.JobStore
 	requests   []*store.JobHistoryCleanup
 	results    []*store.JobHistoryCleanupResult
+	deleteErr  error
 	enqueued   []*model.Job
 	winners    map[string]*model.Job
 	enqueueErr error
@@ -51,9 +52,19 @@ func (f *jobHistoryCleanerFake) DeleteTerminalHistory(_ context.Context, request
 	copy := *request
 	copy.Policies = append([]store.JobRetentionPolicy(nil), request.Policies...)
 	f.requests = append(f.requests, &copy)
+	if f.deleteErr != nil {
+		return nil, f.deleteErr
+	}
 	result := f.results[0]
 	f.results = f.results[1:]
 	return result, nil
+}
+
+func historyCleanupExecution(t *testing.T, record *model.Job) job.Execution {
+	t.Helper()
+	token, err := model.NewJobClaimToken()
+	require.NoError(t, err)
+	return job.NewExecution(record, &model.JobAttempt{ID: model.NewJobAttemptID(), ClaimToken: token}, nil, nil)
 }
 
 func TestJobHistoryCleanupDeletesBoundedPagesAndCheckpointsSafely(t *testing.T) {
@@ -69,27 +80,15 @@ func TestJobHistoryCleanupDeletesBoundedPagesAndCheckpointsSafely(t *testing.T) 
 	}}
 	policies := []store.JobRetentionPolicy{{Type: model.JobTypeProfilePictureGenerateDefault, SucceededCanceledAge: 30 * 24 * time.Hour, FailedAge: 90 * 24 * time.Hour}}
 	handler := historyCleanupHandlerForTest(cleaner, policies, at)
-	var checkpoints []job.CheckpointValue
-	execution := testJobExecution(record, allowJobWorkReservation(), func(_ context.Context, value job.CheckpointValue) error {
-		checkpoints = append(checkpoints, value)
-		return nil
-	})
-
-	outcome := handler.Run(context.Background(), execution)
-	require.Equal(t, job.OutcomeSucceeded, outcome.Kind, "outcome=%#v requests=%#v checkpoints", outcome, cleaner.requests)
-	require.NoError(t, outcome.Err, "outcome=%#v requests=%#v checkpoints", outcome, cleaner.requests)
-	require.Len(t, cleaner.requests, 1, "outcome=%#v requests=%#v checkpoints", outcome, cleaner.requests)
-	require.Len(t, checkpoints, 1, "outcome=%#v requests=%#v checkpoints", outcome, cleaner.requests)
+	execution := historyCleanupExecution(t, record)
+	outcome := handler.Run(t.Context(), execution)
+	require.Equal(t, job.OutcomeSucceeded, outcome.Kind)
+	require.NoError(t, outcome.Err)
+	require.Len(t, cleaner.requests, 1)
 	require.Equal(t, record.ID, cleaner.requests[0].ExcludeJobID)
 	require.Equal(t, 2, cleaner.requests[0].Limit)
-	var final JobHistoryCleanupCheckpoint
-	err = json.Unmarshal(checkpoints[0].Document, &final)
-	require.NoError(t, err)
-	require.Equal(t, int64(2), final.Deleted, "final")
-	require.Equal(t, firstCursorID, final.AfterJobID, "final")
-	require.Equal(t, int64(2), checkpoints[0].Progress.Current, "final")
-	require.Equal(t, int64(2), checkpoints[0].Progress.Total, "final")
-	require.Equal(t, "completed", checkpoints[0].Progress.Stage, "final")
+	require.Equal(t, execution.Attempt.ID, cleaner.requests[0].AttemptID)
+	require.Equal(t, execution.Attempt.ClaimToken, cleaner.requests[0].ClaimToken)
 }
 
 func TestJobHistoryCleanupDoesNotDeleteAnotherBatchAfterCommittedCheckpoint(t *testing.T) {
@@ -102,12 +101,12 @@ func TestJobHistoryCleanupDoesNotDeleteAnotherBatchAfterCommittedCheckpoint(t *t
 	require.NoError(t, err)
 	cursorTime := at.Add(-100 * 24 * time.Hour)
 	cursorID := model.NewJobID()
-	checkpoint, err := json.Marshal(JobHistoryCleanupCheckpoint{AfterCompletedAt: cursorTime, AfterJobID: cursorID, Deleted: 20})
+	checkpoint, err := json.Marshal(model.JobHistoryCleanupCheckpoint{AfterCompletedAt: cursorTime, AfterJobID: cursorID, Deleted: 20})
 	require.NoError(t, err)
 	record.Checkpoint = checkpoint
 	cleaner := &jobHistoryCleanerFake{results: []*store.JobHistoryCleanupResult{{Done: true}}}
 	handler := historyCleanupHandlerForTest(cleaner, []store.JobRetentionPolicy{{Type: model.JobTypeCleanup, SucceededCanceledAge: 30 * 24 * time.Hour, FailedAge: 90 * 24 * time.Hour}}, at)
-	outcome := handler.Run(context.Background(), testJobExecution(record, allowJobWorkReservation(), func(context.Context, job.CheckpointValue) error { return nil }))
+	outcome := handler.Run(context.Background(), historyCleanupExecution(t, record))
 	require.Equal(t, job.OutcomeSucceeded, outcome.Kind, "outcome=%#v requests", outcome)
 	require.Empty(t, cleaner.requests, "outcome=%#v requests", outcome)
 }
@@ -119,7 +118,7 @@ func TestJobHistoryCleanupDoesNotRepeatReservedDeletionAfterCrash(t *testing.T) 
 	require.NoError(t, err)
 	record.WorkReserved = 2
 	cleaner := &jobHistoryCleanerFake{}
-	outcome := historyCleanupHandlerForTest(cleaner, nil, at).Run(context.Background(), testJobExecution(record, allowJobWorkReservation(), nil))
+	outcome := historyCleanupHandlerForTest(cleaner, nil, at).Run(context.Background(), historyCleanupExecution(t, record))
 	require.Equal(t, job.OutcomePermanentFailure, outcome.Kind, "outcome=%#v requests", outcome)
 	require.Empty(t, cleaner.requests, "outcome=%#v requests", outcome)
 	// An immediate successor would let a deletion that keeps failing spawn an
@@ -133,7 +132,7 @@ func TestJobHistoryCleanupEmptyIncompleteBatchDoesNotEnqueueContinuation(t *test
 	current, err := model.NewJob(model.NewJobID(), model.JobTypeCleanup, json.RawMessage(`{"batch_size":2}`), "daily", at, at, 5)
 	require.NoError(t, err)
 	cleaner := &jobHistoryCleanerFake{results: []*store.JobHistoryCleanupResult{{Deleted: 0, LastCompletedAt: at.Add(-100 * 24 * time.Hour), LastJobID: model.NewJobID()}}}
-	outcome := historyCleanupHandlerForTest(cleaner, nil, at).Run(context.Background(), testJobExecution(current, allowJobWorkReservation(), func(context.Context, job.CheckpointValue) error { return nil }))
+	outcome := historyCleanupHandlerForTest(cleaner, nil, at).Run(context.Background(), historyCleanupExecution(t, current))
 	require.Equal(t, job.OutcomeSucceeded, outcome.Kind, "outcome=%#v", outcome)
 	require.Empty(t, cleaner.enqueued, "empty batch created an immediate successor")
 }
@@ -153,10 +152,7 @@ func TestJobHistoryCleanupContinuesBeyondDailyBatchUntilExhausted(t *testing.T) 
 	for index := 0; index < len(cleaner.enqueued); index++ {
 		require.Less(t, index, 3, "exhausted history continued creating work")
 		current := cleaner.enqueued[index]
-		outcome := handler.Run(context.Background(), testJobExecution(current, allowJobWorkReservation(), func(_ context.Context, value job.CheckpointValue) error {
-			current.Checkpoint = value.Document
-			return nil
-		}))
+		outcome := handler.Run(context.Background(), historyCleanupExecution(t, current))
 		require.Equal(t, job.OutcomeSucceeded, outcome.Kind, "pass %d outcome = %#v", index, outcome)
 		require.NoError(t, outcome.Err, "pass %d outcome = %#v", index, outcome)
 		var result JobHistoryCleanupResult
@@ -179,11 +175,12 @@ func TestJobHistoryCleanupRetriesUnknownContinuationOutcomeWithoutRepeatingDelet
 	require.NoError(t, err)
 	cleaner := &jobHistoryCleanerFake{results: []*store.JobHistoryCleanupResult{{Deleted: 2, LastCompletedAt: at.Add(-100 * 24 * time.Hour), LastJobID: model.NewJobID()}}, enqueueErr: errors.New("unknown commit outcome")}
 	handler := historyCleanupHandlerForTest(cleaner, nil, at)
-	execution := testJobExecution(current, allowJobWorkReservation(), func(_ context.Context, value job.CheckpointValue) error {
-		current.Checkpoint = value.Document
-		return nil
-	})
+	execution := historyCleanupExecution(t, current)
 	require.Equal(t, job.OutcomeRetryableFailure, handler.Run(context.Background(), execution).Kind)
+	// The Store committed deletion and its checkpoint before the enqueue failed.
+	current.Checkpoint, err = json.Marshal(model.JobHistoryCleanupCheckpoint{Deleted: 2,
+		AfterCompletedAt: at.Add(-100 * 24 * time.Hour), AfterJobID: model.NewJobID()})
+	require.NoError(t, err)
 	cleaner.enqueueErr = nil
 	require.Equal(t, job.OutcomeSucceeded, handler.Run(context.Background(), execution).Kind)
 	require.Len(t, cleaner.requests, 1, "retry repeated work: deletions")
@@ -197,7 +194,7 @@ func TestJobHistoryCleanupExhaustedCheckpointDoesNotEnqueueContinuation(t *testi
 	require.NoError(t, err)
 	current.Checkpoint = json.RawMessage(`{"deleted":0,"done":true}`)
 	cleaner := &jobHistoryCleanerFake{}
-	outcome := historyCleanupHandlerForTest(cleaner, nil, at).Run(context.Background(), testJobExecution(current, allowJobWorkReservation(), nil))
+	outcome := historyCleanupHandlerForTest(cleaner, nil, at).Run(context.Background(), historyCleanupExecution(t, current))
 	require.Equal(t, job.OutcomeSucceeded, outcome.Kind, "exhausted retry outcome=%#v requests=%d continuations", outcome, len(cleaner.requests))
 	require.Empty(t, cleaner.requests, "exhausted retry outcome=%#v requests=%d continuations", outcome, len(cleaner.requests))
 	require.Empty(t, cleaner.enqueued, "exhausted retry outcome=%#v requests=%d continuations", outcome, len(cleaner.requests))
@@ -210,6 +207,25 @@ func TestJobHistoryCleanupContractsRejectUnboundedOrUnsafeValues(t *testing.T) {
 	require.Error(t, err, "accepted zero batch")
 	_, err = DecodeJobHistoryCleanupCommand(json.RawMessage(`{"batch_size":1,"payload":"unsafe"}`))
 	require.Error(t, err, "accepted unknown command field")
-	err = validateJobHistoryCleanupCheckpoint(JobHistoryCleanupCheckpoint{AfterJobID: model.NewJobID()})
-	require.Error(t, err, "accepted incomplete cursor")
+	require.False(t, (model.JobHistoryCleanupCheckpoint{AfterJobID: model.NewJobID()}).Valid(), "accepted incomplete cursor")
+}
+
+func TestJobHistoryCleanupRetriesAFailedDeleteWithTheSameBudget(t *testing.T) {
+	t.Parallel()
+	at := model.NowUTC()
+	record, err := model.NewJob(model.NewJobID(), model.JobTypeCleanup, json.RawMessage(`{"batch_size":2}`), "daily", at, at, 5)
+	require.NoError(t, err)
+	cleaner := &jobHistoryCleanerFake{deleteErr: errors.New("delete rolled back"),
+		results: []*store.JobHistoryCleanupResult{{Done: true}}}
+	handler := historyCleanupHandlerForTest(cleaner, []store.JobRetentionPolicy{
+		{Type: model.JobTypeProfilePictureGenerateDefault, SucceededCanceledAge: 24 * time.Hour, FailedAge: 72 * time.Hour},
+	}, at)
+	execution := historyCleanupExecution(t, record)
+
+	require.Equal(t, job.OutcomeRetryableFailure, handler.Run(t.Context(), execution).Kind)
+	cleaner.deleteErr = nil
+	execution = historyCleanupExecution(t, record)
+	require.Equal(t, job.OutcomeSucceeded, handler.Run(t.Context(), execution).Kind)
+	require.Len(t, cleaner.requests, 2)
+	require.Equal(t, cleaner.requests[0].Limit, cleaner.requests[1].Limit)
 }

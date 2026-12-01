@@ -81,7 +81,7 @@ func TestContentLeavesAnOversizedAbandonedRevisionUntouched(t *testing.T) {
 			}
 
 			err = content.purgeAbandonedRevision(context.Background(), revisionID)
-			require.ErrorIs(t, err, ErrPurgeLimit, "purge error")
+			require.ErrorIs(t, err, model.ErrFileRevisionPurgeLimit, "purge error")
 			retained, err := content.OpenProfilePictureRendition(context.Background(), revisionID, firstID)
 			require.NoError(t, err)
 			_ = retained.Close()

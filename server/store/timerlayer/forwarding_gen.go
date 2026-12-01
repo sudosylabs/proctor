@@ -45,6 +45,7 @@ const (
 	methodAuthenticateDesktopAuthorization         methodName = "authenticate_desktop_authorization"
 	methodAuthenticateDesktopReauthentication      methodName = "authenticate_desktop_reauthentication"
 	methodBeginBuild                               methodName = "begin_build"
+	methodBeginJobPurgeBatch                       methodName = "begin_job_purge_batch"
 	methodBeginPurgeBatch                          methodName = "begin_purge_batch"
 	methodBeginScreenClipUpload                    methodName = "begin_screen_clip_upload"
 	methodBindDesktopAuthorization                 methodName = "bind_desktop_authorization"
@@ -348,6 +349,7 @@ const (
 	methodRecordScreenClipChunk                    methodName = "record_screen_clip_chunk"
 	methodRecordSettleIncomplete                   methodName = "record_settle_incomplete"
 	methodRecoverAdministratorAccess               methodName = "recover_administrator_access"
+	methodRecoverDispatches                        methodName = "recover_dispatches"
 	methodRecoverLostAttempts                      methodName = "recover_lost_attempts"
 	methodRecoverSecurityPolicy                    methodName = "recover_security_policy"
 	methodRegisterLocal                            methodName = "register_local"
@@ -3459,6 +3461,12 @@ func (s *timedJobStore) DeleteTerminalHistory(arg0 context.Context, arg1 *store.
 	})
 }
 
+func (s *timedDomainEventStore) RecoverDispatches(arg0 context.Context, arg1 int) (int, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateDomainEvent, methodRecoverDispatches), func(callCtx context.Context) (int, error) {
+		return s.next.RecoverDispatches(callCtx, arg1)
+	})
+}
+
 func (s *timedDomainEventStore) Get(arg0 context.Context, arg1 model.DomainEventID) (*model.DomainEvent, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateDomainEvent, methodGet), func(callCtx context.Context) (*model.DomainEvent, error) {
 		return s.next.Get(callCtx, arg1)
@@ -5100,6 +5108,12 @@ func (s *timedRetentionStore) ReconcileSubmission(arg0 context.Context, arg1 *st
 func (s *timedRetentionStore) BeginPurgeBatch(arg0 context.Context, arg1 int) ([]store.RetentionPurgeObject, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateRetention, methodBeginPurgeBatch), func(callCtx context.Context) ([]store.RetentionPurgeObject, error) {
 		return s.next.BeginPurgeBatch(callCtx, arg1)
+	})
+}
+
+func (s *timedRetentionStore) BeginJobPurgeBatch(arg0 context.Context, arg1 *store.RetentionPurgeJobBatch) (store.RetentionPurgeCheckpoint, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateRetention, methodBeginJobPurgeBatch), func(callCtx context.Context) (store.RetentionPurgeCheckpoint, error) {
+		return s.next.BeginJobPurgeBatch(callCtx, arg1)
 	})
 }
 

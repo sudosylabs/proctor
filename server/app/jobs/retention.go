@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/job"
@@ -46,6 +47,7 @@ type RetentionCheckpoint struct {
 	AfterSubmissionID model.SubmissionID `json:"after_submission_id,omitempty"`
 	Examined          int                `json:"examined"`
 	Changed           int                `json:"changed"`
+	Failed            int                `json:"failed,omitempty"`
 	Done              bool               `json:"done"`
 }
 
@@ -72,6 +74,10 @@ func (h retentionHandler) Run(ctx context.Context, e job.Execution) job.Outcome 
 		return job.PermanentFailure("job.command.invalid", errors.New("invalid retention command"))
 	}
 
+	if h.purge {
+		return h.runPurge(ctx, e, command)
+	}
+
 	cp := RetentionCheckpoint{AfterSubmissionID: command.AfterSubmissionID}
 	if len(e.Job.Checkpoint) > 0 && (decodeStrictJobDocument(e.Job.Checkpoint, &cp) != nil) {
 		return job.PermanentFailure("job.checkpoint.invalid", errors.New("invalid retention checkpoint"))
@@ -81,11 +87,12 @@ func (h retentionHandler) Run(ctx context.Context, e job.Execution) job.Outcome 
 		cp.Examined > command.BatchSize ||
 		cp.Changed < 0 ||
 		cp.Changed > cp.Examined ||
+		cp.Failed < 0 ||
+		cp.Failed > cp.Examined-cp.Changed ||
 		(!cp.AfterSubmissionID.IsZero() && !cp.AfterSubmissionID.IsValid()) ||
 		cp.AfterSubmissionID < command.AfterSubmissionID ||
 		e.Job.WorkReserved < cp.Examined ||
-		e.Job.WorkReserved > command.BatchSize ||
-		(h.purge && !cp.AfterSubmissionID.IsZero()) {
+		e.Job.WorkReserved > command.BatchSize {
 		return job.PermanentFailure("job.checkpoint.invalid", errors.New("retention work or cursor is invalid"))
 	}
 
@@ -94,14 +101,7 @@ func (h retentionHandler) Run(ctx context.Context, e job.Execution) job.Outcome 
 		return h.finish(ctx, e.Job, command, cp)
 	}
 
-	var err error
-	if h.purge {
-		err = h.purgePage(ctx, e, command, &cp, remaining)
-	} else {
-		err = h.reconcilePage(ctx, e, command, &cp, remaining)
-	}
-
-	if err != nil {
+	if err := h.reconcilePage(ctx, e, command, &cp, remaining); err != nil {
 		return job.RetryableFailure("retention.unavailable", errors.New("retention maintenance did not complete"))
 	}
 
@@ -175,31 +175,12 @@ func (h retentionHandler) reconcilePage(
 		}
 
 		if needed {
-			auditID, auditErr := h.audit.BeginRetention(ctx, control.InstitutionID, id)
-			if auditErr != nil {
-				return auditErr
-			}
-
-			result, reconcileErr := h.records.ReconcileSubmission(ctx, &store.RetentionReconciliation{
-				SubmissionID: id,
-				AuditEventID: auditID,
-				AuditAt:      h.now(),
-			})
+			changed, reconcileErr := h.reconcileSubmission(ctx, control.InstitutionID, id)
 			if reconcileErr != nil {
-				return errors.Join(reconcileErr, h.audit.FailRetention(ctx, auditID))
-			}
-
-			if result == nil ||
-				result.Scheduled < 0 ||
-				result.Canceled < 0 ||
-				result.Retired < 0 ||
-				result.Scheduled > 4 ||
-				result.Canceled > 4 ||
-				result.Retired > 4 {
-				return errors.New("invalid retention result")
-			}
-
-			if result.Scheduled+result.Canceled+result.Retired > 0 {
+				if err = recordBatchItemFailure(ctx, &cp.Failed); err != nil {
+					return err
+				}
+			} else if changed {
 				cp.Changed++
 			}
 		}
@@ -215,80 +196,88 @@ func (h retentionHandler) reconcilePage(
 	return saveRetentionCheckpoint(ctx, e, *cp)
 }
 
-func (h retentionHandler) purgePage(
-	ctx context.Context,
-	e job.Execution,
-	command RetentionCommand,
-	cp *RetentionCheckpoint,
-	limit int,
-) error {
-	// Beginning a batch is itself a durable mutation, so reserve its whole
-	// bounded cost first; an unknown result cannot reset this job's budget.
-	reserved, err := e.ReserveWork(ctx, limit, command.BatchSize)
+func (h retentionHandler) reconcileSubmission(ctx context.Context, institution model.InstitutionID, id model.SubmissionID) (bool, error) {
+	auditID, err := h.audit.BeginRetention(ctx, institution, id)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if !reserved {
-		return nil
-	}
-
-	objects, err := h.records.BeginPurgeBatch(ctx, limit)
+	result, err := h.records.ReconcileSubmission(ctx, &store.RetentionReconciliation{SubmissionID: id,
+		AuditEventID: auditID, AuditAt: h.now()})
 	if err != nil {
-		return err
+		return false, errors.Join(err, h.audit.FailRetention(ctx, auditID))
 	}
-	if len(objects) > limit {
-		return errors.New("invalid retention purge page")
+	if result == nil || result.Scheduled < 0 || result.Canceled < 0 || result.Retired < 0 ||
+		result.Scheduled > 4 || result.Canceled > 4 || result.Retired > 4 {
+		return false, errors.New("invalid retention result")
 	}
+	return result.Scheduled+result.Canceled+result.Retired > 0, nil
+}
 
-	seen := make(map[store.RetentionPurgeObject]struct{}, len(objects))
-	for _, object := range objects {
-		if !object.Valid() {
-			return errors.New("invalid retention purge identity")
-		}
-		if _, duplicate := seen[object]; duplicate {
-			return errors.New("duplicate retention purge identity")
-		}
-
-		seen[object] = struct{}{}
+func (h retentionHandler) runPurge(ctx context.Context, e job.Execution, command RetentionCommand) job.Outcome {
+	unavailable := func() job.Outcome {
+		return job.RetryableFailure("retention.unavailable", errors.New("retention purge did not complete"))
 	}
-
-	failed := false
-	for _, object := range objects {
-		if err = ctx.Err(); err != nil {
-			return err
+	if e.Job.WorkReserved < 0 || e.Job.WorkReserved > command.BatchSize {
+		return job.PermanentFailure("job.checkpoint.invalid", errors.New("invalid retention purge reservation"))
+	}
+	var cp store.RetentionPurgeCheckpoint
+	if len(e.Job.Checkpoint) != 0 && decodeStrictJobDocument(e.Job.Checkpoint, &cp) != nil {
+		return job.PermanentFailure("job.checkpoint.invalid", errors.New("invalid retention purge checkpoint"))
+	}
+	if cp.Pending == nil {
+		if e.Job.WorkReserved != 0 {
+			// A previous version did not keep the selected identities.
+			return h.finish(ctx, e.Job, command, RetentionCheckpoint{Examined: cp.Examined, Changed: cp.Changed, Done: cp.Done})
 		}
-
-		cp.Examined++
-		if object.ScreenClipID != "" {
-			err = h.content.PurgeRetiredScreenClip(ctx, object.ScreenClipID, object.ChunkCount)
-		} else {
-			err = h.content.PurgeRetiredAttemptWorkspaceObject(ctx, object.ObjectID)
+		if e.Attempt == nil || !e.Attempt.ID.IsValid() || !e.Attempt.ClaimToken.IsValid() {
+			return job.PermanentFailure("job.command.invalid", errors.New("retention purge requires a claim"))
 		}
+		var err error
+		cp, err = h.records.BeginJobPurgeBatch(ctx, &store.RetentionPurgeJobBatch{JobID: e.Job.ID,
+			AttemptID: e.Attempt.ID, ClaimToken: e.Attempt.ClaimToken, Limit: command.BatchSize})
 		if err != nil {
-			failed = true
-		} else if err = h.records.CompletePurge(
-			ctx,
-			&store.RetentionPurgeCompletion{RetirementID: object.RetirementID, ObjectID: object.ObjectID, ScreenClipID: object.ScreenClipID},
-		); err != nil {
-			failed = true
-		} else {
-			cp.Changed++
-		}
-
-		if err = saveRetentionCheckpoint(ctx, e, *cp); err != nil {
-			return err
+			return unavailable()
 		}
 	}
+	if !cp.Valid(command.BatchSize) {
+		return unavailable()
+	}
+	for i := 0; i < len(cp.Pending); {
+		if ctx.Err() != nil {
+			return unavailable()
+		}
+		if err := h.purgeObject(ctx, cp.Pending[i]); err != nil {
+			i++
+			continue
+		}
+		cp.Pending = slices.Delete(cp.Pending, i, i+1)
+		cp.Changed++
+		document, err := json.Marshal(cp)
+		if err != nil {
+			return job.PermanentFailure("job.invariant_failed", err)
+		}
+		if err = e.Checkpoint(ctx, job.CheckpointValue{Document: document}); err != nil {
+			return unavailable()
+		}
+	}
+	if len(cp.Pending) != 0 {
+		return unavailable()
+	}
+	return h.finish(ctx, e.Job, command, RetentionCheckpoint{Examined: cp.Examined, Changed: cp.Changed, Done: cp.Done})
+}
 
-	cp.Done = len(objects) < limit
-	if err = saveRetentionCheckpoint(ctx, e, *cp); err != nil {
+func (h retentionHandler) purgeObject(ctx context.Context, object store.RetentionPurgeObject) error {
+	var err error
+	if object.ScreenClipID != "" {
+		err = h.content.PurgeRetiredScreenClip(ctx, object.ScreenClipID, object.ChunkCount)
+	} else {
+		err = h.content.PurgeRetiredAttemptWorkspaceObject(ctx, object.ObjectID)
+	}
+	if err != nil {
 		return err
 	}
-	if failed {
-		return errors.New("retention purge attempts remain incomplete")
-	}
-
-	return nil
+	return h.records.CompletePurge(ctx, &store.RetentionPurgeCompletion{RetirementID: object.RetirementID,
+		ObjectID: object.ObjectID, ScreenClipID: object.ScreenClipID})
 }
 
 func saveRetentionCheckpoint(ctx context.Context, e job.Execution, cp RetentionCheckpoint) error {
@@ -337,6 +326,9 @@ func (h retentionHandler) finish(ctx context.Context, parent *model.Job, command
 		}
 	}
 
+	if cp.Failed > 0 {
+		return job.PermanentFailure("retention.unavailable", errors.New("some retention items could not be processed"))
+	}
 	document, err := json.Marshal(cp)
 	return job.Outcome{Kind: job.OutcomeSucceeded, Result: document, Err: err}
 }

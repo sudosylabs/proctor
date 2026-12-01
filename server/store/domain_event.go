@@ -21,6 +21,9 @@ import (
 // Deleting an absent row succeeds, so a repeated or concurrent delivery cannot
 // fail on it.
 type DomainEventStore interface {
+	// RecoverDispatches queues up to limit undelivered facts with an old
+	// failed or canceled dispatch, or a dispatch no longer in Job history.
+	RecoverDispatches(context.Context, int) (int, error)
 	Get(context.Context, model.DomainEventID) (*model.DomainEvent, error)
 	Delete(context.Context, model.DomainEventID) error
 }

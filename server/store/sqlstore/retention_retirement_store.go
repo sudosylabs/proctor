@@ -10,6 +10,7 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -666,106 +667,158 @@ func (s *SQLRetentionStore) BeginPurgeBatch(ctx context.Context, limit int) ([]s
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) ([]store.RetentionPurgeObject, error) {
-		var rows []struct {
-			RetirementID string `db:"retirement_id"`
-			ObjectID     string `db:"object_id"`
-		}
-		at, err := databaseWallTime(ctx, tx)
-		if err != nil {
-			return nil, err
-		}
-		err = tx.Select(ctx, &rows, `WITH candidates AS MATERIALIZED (
-				SELECT p.retirement_id, p.object_id, p.verify_after
-				FROM retention_purge_objects p
-				JOIN retention_retirements r ON r.id = p.retirement_id
-				JOIN exam_submissions sub ON sub.id = r.submission_id
-				WHERE p.absence_verified_at IS NULL
-					AND p.verify_after <= ?
-					AND r.state = 'retired'
-					AND sub.work_retired_at IS NOT NULL
-					AND NOT EXISTS(SELECT 1 FROM exam_attempt_workspace_entries WHERE current_object_id = p.object_id)
-					AND NOT EXISTS(SELECT 1 FROM exam_submission_manifest_entries WHERE workspace_object_id = p.object_id)
-				ORDER BY p.verify_after, p.retirement_id, p.object_id
-				LIMIT ?
-				FOR UPDATE OF p SKIP LOCKED
-			), deferred AS (
-				UPDATE retention_purge_objects p
-				SET verify_after = ?
-				FROM candidates c
-				WHERE p.retirement_id = c.retirement_id
-					AND p.object_id = c.object_id
-				RETURNING p.retirement_id, p.object_id
-			)
-			SELECT d.retirement_id, d.object_id
-			FROM deferred d
-			JOIN candidates c USING(retirement_id, object_id)
-			ORDER BY c.verify_after, d.retirement_id, d.object_id`, at, limit, at.Add(time.Hour))
-		if err != nil {
-			return nil, err
-		}
-
-		result := make([]store.RetentionPurgeObject, len(rows))
-		for i, row := range rows {
-			result[i] = store.RetentionPurgeObject{
-				RetirementID: model.RetentionRetirementID(row.RetirementID),
-				ObjectID:     model.AttemptWorkspaceObjectID(row.ObjectID),
-			}
-			if !result[i].Valid() {
-				return nil, invalidPersistedState("retention_purge", "identity", errors.New("invalid identity"))
-			}
-		}
-		if len(result) == limit {
-			return result, nil
-		}
-
-		// The rest of the batch goes to retired screen clips.
-		var clips []struct {
-			RetirementID string `db:"retirement_id"`
-			ClipID       string `db:"screen_clip_id"`
-			Chunks       int    `db:"chunk_count"`
-		}
-		at, err = databaseWallTime(ctx, tx)
-		if err != nil {
-			return nil, err
-		}
-		if err = tx.Select(ctx, &clips, `WITH candidates AS MATERIALIZED (
-				SELECT p.retirement_id, p.screen_clip_id, p.chunk_count, p.verify_after
-				FROM retention_purge_screen_clips p
-				JOIN retention_retirements r ON r.id = p.retirement_id
-				WHERE p.absence_verified_at IS NULL
-					AND p.verify_after <= ?
-					AND r.state = 'retired'
-				ORDER BY p.verify_after, p.retirement_id, p.screen_clip_id
-				LIMIT ?
-				FOR UPDATE OF p SKIP LOCKED
-			), deferred AS (
-				UPDATE retention_purge_screen_clips p
-				SET verify_after = ?
-				FROM candidates c
-				WHERE p.retirement_id = c.retirement_id
-					AND p.screen_clip_id = c.screen_clip_id
-				RETURNING p.retirement_id, p.screen_clip_id
-			)
-			SELECT d.retirement_id, d.screen_clip_id, c.chunk_count
-			FROM deferred d
-			JOIN candidates c USING(retirement_id, screen_clip_id)
-			ORDER BY c.verify_after, d.retirement_id, d.screen_clip_id`, at, limit-len(result), at.Add(time.Hour)); err != nil {
-			return nil, err
-		}
-		for _, clip := range clips {
-			object := store.RetentionPurgeObject{
-				RetirementID: model.RetentionRetirementID(clip.RetirementID),
-				ScreenClipID: model.ScreenClipID(clip.ClipID),
-				ChunkCount:   clip.Chunks,
-			}
-			if !object.Valid() {
-				return nil, invalidPersistedState("retention_purge", "identity", errors.New("invalid identity"))
-			}
-			result = append(result, object)
-		}
-
-		return result, nil
+		return selectRetentionPurgeBatch(ctx, tx, limit)
 	})
+}
+
+func (s *SQLRetentionStore) BeginJobPurgeBatch(ctx context.Context, input *store.RetentionPurgeJobBatch) (store.RetentionPurgeCheckpoint, error) {
+	var cp store.RetentionPurgeCheckpoint
+	if input == nil || !input.JobID.IsValid() || !input.AttemptID.IsValid() || !input.ClaimToken.IsValid() ||
+		input.Limit < 1 || input.Limit > model.RetentionMaximumPageSize {
+		return cp, store.NewErrInvalidInput("retention_purge", "job_batch", nil)
+	}
+	return runSQLTransaction(ctx, s.GetMaster().Begin, "begin retention job purge", func(
+		ctx context.Context, tx *sqlxTxWrapper,
+	) (store.RetentionPurgeCheckpoint, error) {
+		var cp store.RetentionPurgeCheckpoint
+		_, parent, now, err := getFencedAttempt(ctx, tx, input.AttemptID, input.ClaimToken)
+		if err != nil {
+			return cp, err
+		}
+		if parent.ID != input.JobID || parent.Type != model.JobTypeRetentionPurge || parent.Status != model.JobStatusRunning {
+			return cp, store.NewErrConflict("retention_purge", "job_batch", nil)
+		}
+		if len(parent.Checkpoint) != 0 {
+			if err = model.DecodeStrictJobDocument(parent.Checkpoint, &cp); err != nil || !cp.Valid(input.Limit) {
+				return cp, invalidPersistedState("retention_purge", "checkpoint", err)
+			}
+			return cp, nil
+		}
+		if parent.WorkReserved != 0 {
+			return cp, store.NewErrConflict("retention_purge", "job_batch", nil)
+		}
+
+		objects, err := selectRetentionPurgeBatch(ctx, tx, input.Limit)
+		if err != nil {
+			return cp, err
+		}
+		cp = store.RetentionPurgeCheckpoint{Pending: objects, Examined: len(objects), Done: len(objects) < input.Limit}
+		if !cp.Valid(input.Limit) {
+			return cp, errors.New("retention purge selection is invalid")
+		}
+		document, err := json.Marshal(cp)
+		if err != nil {
+			return cp, err
+		}
+		updated, err := parent.UpdateProgress(nil, document, latestTime(parent.UpdatedAt, now))
+		if err != nil {
+			return cp, err
+		}
+		updated.WorkReserved += input.Limit
+		return cp, updateJob(ctx, tx, updated)
+	})
+}
+
+func selectRetentionPurgeBatch(ctx context.Context, tx *sqlxTxWrapper, limit int) ([]store.RetentionPurgeObject, error) {
+	var rows []struct {
+		RetirementID string `db:"retirement_id"`
+		ObjectID     string `db:"object_id"`
+	}
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	err = tx.Select(ctx, &rows, `WITH candidates AS MATERIALIZED (
+			SELECT p.retirement_id, p.object_id, p.verify_after
+			FROM retention_purge_objects p
+			JOIN retention_retirements r ON r.id = p.retirement_id
+			JOIN exam_submissions sub ON sub.id = r.submission_id
+			WHERE p.absence_verified_at IS NULL
+				AND p.verify_after <= ?
+				AND r.state = 'retired'
+				AND sub.work_retired_at IS NOT NULL
+				AND NOT EXISTS(SELECT 1 FROM exam_attempt_workspace_entries WHERE current_object_id = p.object_id)
+				AND NOT EXISTS(SELECT 1 FROM exam_submission_manifest_entries WHERE workspace_object_id = p.object_id)
+			ORDER BY p.verify_after, p.retirement_id, p.object_id
+			LIMIT ?
+			FOR UPDATE OF p SKIP LOCKED
+		), deferred AS (
+			UPDATE retention_purge_objects p
+			SET verify_after = ?
+			FROM candidates c
+			WHERE p.retirement_id = c.retirement_id
+				AND p.object_id = c.object_id
+			RETURNING p.retirement_id, p.object_id
+		)
+		SELECT d.retirement_id, d.object_id
+		FROM deferred d
+		JOIN candidates c USING(retirement_id, object_id)
+		ORDER BY c.verify_after, d.retirement_id, d.object_id`, at, limit, at.Add(time.Hour))
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]store.RetentionPurgeObject, len(rows))
+	for i, row := range rows {
+		result[i] = store.RetentionPurgeObject{
+			RetirementID: model.RetentionRetirementID(row.RetirementID),
+			ObjectID:     model.AttemptWorkspaceObjectID(row.ObjectID),
+		}
+		if !result[i].Valid() {
+			return nil, invalidPersistedState("retention_purge", "identity", errors.New("invalid identity"))
+		}
+	}
+	if len(result) == limit {
+		return result, nil
+	}
+
+	// The rest of the batch goes to retired screen clips.
+	var clips []struct {
+		RetirementID string `db:"retirement_id"`
+		ClipID       string `db:"screen_clip_id"`
+		Chunks       int    `db:"chunk_count"`
+	}
+	at, err = databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if err = tx.Select(ctx, &clips, `WITH candidates AS MATERIALIZED (
+			SELECT p.retirement_id, p.screen_clip_id, p.chunk_count, p.verify_after
+			FROM retention_purge_screen_clips p
+			JOIN retention_retirements r ON r.id = p.retirement_id
+			WHERE p.absence_verified_at IS NULL
+				AND p.verify_after <= ?
+				AND r.state = 'retired'
+			ORDER BY p.verify_after, p.retirement_id, p.screen_clip_id
+			LIMIT ?
+			FOR UPDATE OF p SKIP LOCKED
+		), deferred AS (
+			UPDATE retention_purge_screen_clips p
+			SET verify_after = ?
+			FROM candidates c
+			WHERE p.retirement_id = c.retirement_id
+				AND p.screen_clip_id = c.screen_clip_id
+			RETURNING p.retirement_id, p.screen_clip_id
+		)
+		SELECT d.retirement_id, d.screen_clip_id, c.chunk_count
+		FROM deferred d
+		JOIN candidates c USING(retirement_id, screen_clip_id)
+		ORDER BY c.verify_after, d.retirement_id, d.screen_clip_id`, at, limit-len(result), at.Add(time.Hour)); err != nil {
+		return nil, err
+	}
+	for _, clip := range clips {
+		object := store.RetentionPurgeObject{
+			RetirementID: model.RetentionRetirementID(clip.RetirementID),
+			ScreenClipID: model.ScreenClipID(clip.ClipID),
+			ChunkCount:   clip.Chunks,
+		}
+		if !object.Valid() {
+			return nil, invalidPersistedState("retention_purge", "identity", errors.New("invalid identity"))
+		}
+		result = append(result, object)
+	}
+
+	return result, nil
 }
 
 func (s *SQLRetentionStore) CompletePurge(ctx context.Context, input *store.RetentionPurgeCompletion) error {

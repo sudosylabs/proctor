@@ -9,10 +9,14 @@ package model
 
 import (
 	"encoding/hex"
+	"errors"
 	"regexp"
 	"strings"
 	"time"
 )
+
+// ErrFileRevisionPurgeLimit means a revision must be left intact for inspection.
+var ErrFileRevisionPurgeLimit = errors.New("file content: abandoned revision exceeds purge limit")
 
 const UploadLeaseMaximumLifetime = time.Hour
 

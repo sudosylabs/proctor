@@ -22,10 +22,6 @@ import (
 
 const maximumRevisionObjects = 100
 
-// ErrPurgeLimit means an abandoned revision holds more objects than one purge
-// removes; it is left untouched for an operator to investigate.
-var ErrPurgeLimit = errors.New("file content: abandoned revision exceeds purge limit")
-
 // Content stores and opens immutable file content in VFS.
 type Content struct {
 	filesystem       vfs.FileSystem
@@ -136,7 +132,7 @@ func (c *Content) RemoveFileRevisionRenditions(
 }
 
 // PurgeAbandonedFileRevision deletes everything under one revision whose
-// expired upload lease the caller has durably claimed, or returns ErrPurgeLimit.
+// expired upload lease the caller has durably claimed, or returns model.ErrFileRevisionPurgeLimit.
 func (c *Content) PurgeAbandonedFileRevision(ctx context.Context, revisionID model.FileRevisionID) error {
 	return c.purgeAbandonedRevision(ctx, revisionID)
 }
@@ -151,7 +147,7 @@ func (c *Content) purgeAbandonedRevision(ctx context.Context, revisionID model.F
 		return sanitize("list abandoned revision", err)
 	}
 	if page.NextCursor != "" {
-		return ErrPurgeLimit
+		return model.ErrFileRevisionPurgeLimit
 	}
 	for _, entry := range page.Entries {
 		if entry.IsDir {

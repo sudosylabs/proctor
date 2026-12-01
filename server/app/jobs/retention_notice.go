@@ -50,7 +50,9 @@ func (h retentionNoticeHandler) Run(ctx context.Context, e job.Execution) job.Ou
 		cp.Examined > e.Job.WorkReserved ||
 		e.Job.WorkReserved > command.BatchSize ||
 		!cp.AfterSubmissionID.IsZero() ||
-		cp.Changed != cp.Examined {
+		cp.Changed < 0 ||
+		cp.Changed > cp.Examined ||
+		cp.Failed != cp.Examined-cp.Changed {
 		return job.PermanentFailure("job.checkpoint.invalid", errors.New("invalid retention notice work"))
 	}
 
@@ -76,18 +78,22 @@ func (h retentionNoticeHandler) Run(ctx context.Context, e job.Execution) job.Ou
 		if !reserved {
 			return finish.finish(ctx, e.Job, command, cp)
 		}
-		if err = h.dispatcher.DispatchRetentionNotice(ctx, item); err != nil {
-			return job.RetryableFailure("retention.unavailable", errors.New("retention maintenance did not complete"))
+		if dispatchErr := h.dispatcher.DispatchRetentionNotice(ctx, item); dispatchErr != nil {
+			if err = recordBatchItemFailure(ctx, &cp.Failed); err != nil {
+				return job.RetryableFailure("retention.unavailable", err)
+			}
+		} else {
+			cp.Changed++
 		}
-
 		cp.Examined++
-		cp.Changed++
 		if err = saveRetentionCheckpoint(ctx, e, cp); err != nil {
 			return job.RetryableFailure("retention.unavailable", errors.New("retention maintenance did not complete"))
 		}
 	}
 
-	cp.Done = len(items) < remaining
+	// A continuation could select failed notices again. Leave them to the
+	// next scheduled pass when this page made no progress.
+	cp.Done = len(items) < remaining || (cp.Failed > 0 && cp.Changed == 0)
 	if err = saveRetentionCheckpoint(ctx, e, cp); err != nil {
 		return job.RetryableFailure("retention.unavailable", errors.New("retention maintenance did not complete"))
 	}

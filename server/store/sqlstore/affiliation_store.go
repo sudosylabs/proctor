@@ -457,9 +457,10 @@ func (s SQLAffiliationStore) endAffiliation(
 				FROM class_members
 				WHERE user_id = ?
 					AND archived_at IS NULL
-					AND end_at IS NULL
-			)`,
+					AND (end_at IS NULL OR end_at > ?)
+            )`,
 			current.UserID.String(),
+			endAt,
 		); getErr != nil {
 			return nil, fmt.Errorf("check affiliation enrollment dependencies: %w", getErr)
 		}

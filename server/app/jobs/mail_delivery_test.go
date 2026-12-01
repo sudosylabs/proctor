@@ -431,7 +431,7 @@ func TestMailDeliveryDoesNotResendAfterAcceptedWriteFailure(t *testing.T) {
 	persistence.completeErr = nil
 	second := runMailDeliveryJob(persistence, sender, sealer, func() time.Time { return at.Add(2 * time.Second) }, record)
 
-	require.Equal(t, 1, len(sender.messages), "the transport must only receive one message")
+	require.Len(t, sender.messages, 1, "the transport must only receive one message")
 	require.Equal(t, job.OutcomePermanentFailure, second.Kind)
 	require.Equal(t, model.MailDeliveryFailed, persistence.delivery.State)
 	require.Equal(t, model.MailTransportAcceptanceUncertainCode, persistence.delivery.PublicFailureCode)

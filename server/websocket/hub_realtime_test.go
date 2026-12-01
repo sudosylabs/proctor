@@ -103,7 +103,7 @@ func TestHubMetricsObserveBroadcastFanoutAndResumeOutcome(t *testing.T) {
 	require.NotContains(t, observed, `proctor_websocket_replays_total{outcome="resumed"}`, "one replay outcome")
 }
 
-func TestHubResynchronizesWhenEventsWerePublishedWhileDisconnected(t *testing.T) {
+func TestHubReplaysEventsPublishedWhileDisconnected(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		hub := newInternalTestHub(t)
@@ -119,10 +119,55 @@ func TestHubResynchronizesWhenEventsWerePublishedWhileDisconnected(t *testing.T)
 		require.Equal(t, first.ID, received.ID)
 		hub.unregister(connection)
 
-		hub.PublishLocal(t.Context(), realtime.Event{ID: model.NewID(), Name: "exam.updated", UserID: principal.UserID})
+		missed := realtime.Event{ID: model.NewID(), Name: "exam.updated", UserID: principal.UserID}
+		hub.PublishLocal(t.Context(), missed)
+		hub.PublishLocal(t.Context(), missed) // a peer's redelivery
+		// Neither another User's event nor another Session's event is retained.
+		hub.PublishLocal(t.Context(), realtime.Event{ID: model.NewID(), Name: "exam.updated", UserID: model.NewUserID()})
+		hub.PublishLocal(t.Context(), realtime.Event{ID: model.NewID(), Name: "exam.updated", UserID: principal.UserID,
+			SessionID: model.NewSessionID()})
+		// Nor a resource event the parked connection had not subscribed to.
+		hub.PublishLocal(t.Context(), realtime.Event{ID: model.NewID(), Name: "exam.updated",
+			Action: model.ActionUserView, Resource: model.Resource{Type: model.ResourceUser, ID: model.NewUserID().String()}})
+		later := realtime.Event{ID: model.NewID(), Name: "exam.updated", UserID: principal.UserID,
+			SessionID: principal.SessionID}
+		hub.PublishLocal(t.Context(), later)
 
 		resumeSocket, _ := newSocketPair(t)
 		reconnected, resumed := hub.register(t.Context(), resumeSocket, principal, model.RequestMetadata{}, connection.id, received.Sequence, "")
+		require.NotNil(t, reconnected)
+		defer hub.unregister(reconnected)
+		require.True(t, resumed)
+		replayed := []*Event{(<-reconnected.send).event, (<-reconnected.send).event}
+		require.Equal(t, missed.ID, replayed[0].ID)
+		require.Equal(t, received.Sequence+1, replayed[0].Sequence)
+		require.Equal(t, later.ID, replayed[1].ID)
+		require.Equal(t, received.Sequence+2, replayed[1].Sequence)
+		require.Empty(t, reconnected.send)
+
+		hub.PublishLocal(t.Context(), realtime.Event{ID: model.NewID(), Name: "exam.updated", UserID: principal.UserID})
+		require.Equal(t, received.Sequence+3, (<-reconnected.send).event.Sequence)
+	})
+}
+
+func TestHubResynchronizesWhenMissedEventsOverflowTheReplayQueue(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		hub := newInternalTestHub(t)
+		require.NoError(t, hub.Start(t.Context()))
+		defer func() { _ = hub.Close(context.Background()) }()
+		principal := model.Principal{UserID: model.NewUserID(), SessionID: model.NewSessionID()}
+		socket, _ := newSocketPair(t)
+		connection, _ := hub.register(t.Context(), socket, principal, model.RequestMetadata{}, "", 0, "")
+		require.NotNil(t, connection)
+		hub.unregister(connection)
+
+		for range replayQueueSize + 1 {
+			hub.PublishLocal(t.Context(), realtime.Event{ID: model.NewID(), Name: "exam.updated", UserID: principal.UserID})
+		}
+
+		resumeSocket, _ := newSocketPair(t)
+		reconnected, resumed := hub.register(t.Context(), resumeSocket, principal, model.RequestMetadata{}, connection.id, 0, "")
 		require.NotNil(t, reconnected)
 		defer hub.unregister(reconnected)
 		reconnected.enqueueHello(resumed, !resumed)

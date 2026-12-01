@@ -21,7 +21,6 @@ import (
 	"net/http"
 	"runtime"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -109,10 +108,9 @@ func (h *Hub) AttachRecorder(recorder *metrics.Module) error {
 }
 
 type shard struct {
-	mu        sync.RWMutex
-	conns     map[string]*Conn
-	replay    replayCatalog
-	published atomic.Uint64
+	mu     sync.RWMutex
+	conns  map[string]*Conn
+	replay replayCatalog
 	// budgets outlive their last connection briefly, so reconnecting does not
 	// reset a spent budget.
 	budgets map[string]*sharedFrameBudget
@@ -327,9 +325,8 @@ func (h *Hub) register(
 	if requestedID != "" {
 		shard.mu.RLock()
 		state := shard.replay.get(userID, requestedID)
-		published := shard.published.Load()
 		shard.mu.RUnlock()
-		if state != nil && state.published == published && state.sessionID == principal.SessionID.String() &&
+		if state != nil && state.sessionID == principal.SessionID.String() &&
 			time.Now().Before(state.expiresAt) && requestedSequence <= state.nextSequence &&
 			state.authorized(ctx, h.admission, invocation.New(principal, metadata)) {
 			approved = state
@@ -421,7 +418,6 @@ func takeReplayResumeLocked(
 	}
 	userID := principal.UserID.String()
 	if state := shard.replay.get(userID, requestedID); state != nil &&
-		state.published == shard.published.Load() &&
 		state.sessionID == principal.SessionID.String() &&
 		requestedSequence <= state.nextSequence {
 		oldest := state.nextSequence
@@ -485,7 +481,6 @@ func (h *Hub) unregister(connection *Conn) {
 	if snapshot.replayable && started {
 		shard.replay.park(&replayState{
 			connectionID:  snapshot.id,
-			published:     shard.published.Load(),
 			userID:        snapshot.principal.UserID.String(),
 			sessionID:     snapshot.principal.SessionID.String(),
 			nextSequence:  snapshot.nextSequence,
@@ -522,6 +517,40 @@ func (h *Hub) Unbind(key, id string) {
 	}
 }
 
+// collect appends the live connections that receive event and retains it for
+// parked ones. A connection that unregisters after collect has the event in
+// its final snapshot, because the snapshot waits for the enqueue; one that
+// unregistered before is parked and retains it here. Event IDs deduplicate
+// the overlap.
+func (s *shard) collect(event *Event, connections []*Conn) []*Conn {
+	s.mu.RLock()
+	parked := len(s.replay) != 0
+	if parked {
+		s.mu.RUnlock()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.replay.retain(event)
+	} else {
+		defer s.mu.RUnlock()
+	}
+	for _, connection := range s.conns {
+		if event.UserID != "" && !connection.belongsToUser(event.UserID) {
+			continue
+		}
+		if event.SessionID != "" && !connection.belongsToSession(event.SessionID) {
+			continue
+		}
+		if event.Action != "" &&
+			!connection.hasSubscription(Subscription{Action: event.Action, Resource: event.Resource}) {
+			continue
+		}
+		if connection.acquire() {
+			connections = append(connections, connection)
+		}
+	}
+	return connections
+}
+
 func (h *Hub) publishWire(event *Event) {
 	if event == nil || event.ValidateForPublish() != nil {
 		if h.recorder != nil {
@@ -539,32 +568,7 @@ func (h *Hub) publishWire(event *Event) {
 
 	var connections []*Conn
 	for _, shard := range shards {
-		shard.mu.RLock()
-		// Publishers do not retain events for parked connections. Invalidate
-		// replay for the shard if coverage could have a gap.
-		shard.published.Add(1)
-		for _, connection := range shard.conns {
-			if event.UserID != "" && !connection.belongsToUser(event.UserID) {
-				continue
-			}
-
-			if event.SessionID != "" && !connection.belongsToSession(event.SessionID) {
-				continue
-			}
-
-			if event.Action != "" &&
-				!connection.hasSubscription(
-					Subscription{Action: event.Action, Resource: event.Resource},
-				) {
-				continue
-			}
-
-			if connection.acquire() {
-				connections = append(connections, connection)
-			}
-		}
-
-		shard.mu.RUnlock()
+		connections = shard.collect(event, connections)
 	}
 
 	for _, connection := range connections {

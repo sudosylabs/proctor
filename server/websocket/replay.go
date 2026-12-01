@@ -61,15 +61,67 @@ func (r replayCatalog) removeUserMatching(userID string, matches func(*replaySta
 	r[userID] = remaining
 }
 
+// retain keeps an event published while the connection is parked, so a
+// resume replays it. A state is never changed once parked: register checks
+// its authority without the shard lock, so retain replaces the state.
+func (r replayCatalog) retain(event *Event) {
+	for userID, states := range r {
+		if event.UserID != "" && event.UserID != userID {
+			continue
+		}
+		var replaced []*replayState
+		for index, state := range states {
+			next := state.withEvent(event)
+			if next == state {
+				continue
+			}
+			if replaced == nil {
+				replaced = slices.Clone(states)
+			}
+			replaced[index] = next
+		}
+		if replaced != nil {
+			r[userID] = replaced
+		}
+	}
+}
+
 type replayState struct {
 	connectionID  string
-	published     uint64
 	userID        string
 	sessionID     string
 	nextSequence  int64
 	history       []*Event
 	subscriptions map[string]Subscription
 	expiresAt     time.Time
+}
+
+// withEvent returns the state with event appended as the live connection
+// would have sent it, or the same state when the connection would not have
+// received it. A parked connection holds no binding: closing finalized it and
+// removed its pinned subscriptions.
+func (s *replayState) withEvent(event *Event) *replayState {
+	if event.SessionID != "" && event.SessionID != s.sessionID {
+		return s
+	}
+	if event.Action != "" {
+		if _, subscribed := s.subscriptions[(Subscription{Action: event.Action, Resource: event.Resource}).Key()]; !subscribed {
+			return s
+		}
+	}
+	for _, sent := range s.history {
+		if sent.ID == event.ID {
+			return s
+		}
+	}
+	next := *s
+	next.nextSequence++
+	retained := event.Clone()
+	retained.Sequence = next.nextSequence
+	retained.binding = nil
+	start := max(0, len(s.history)+1-replayQueueSize)
+	next.history = append(slices.Clip(s.history[start:]), retained)
+	return &next
 }
 
 // A retained event can outlive the subscription that originally admitted it.

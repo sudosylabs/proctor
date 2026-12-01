@@ -6235,7 +6235,7 @@ export interface paths {
         };
         /**
          * Read sealed preview usage
-         * @description Requires the same Submission view authorization as Attempt evidence. Reports one row per guest port used before the seal, including completed connections, byte counts and times. Preview content is never recorded. The summary raises no Integrity Flags.
+         * @description Requires the same Submission view authorization as Attempt evidence. Reports one row per guest port used before the seal, including connections opened and byte counts and times up to the seal. Preview content is never recorded. The summary raises no Integrity Flags.
          */
         get: operations["getSubmissionPreviewUsage"];
         put?: never;

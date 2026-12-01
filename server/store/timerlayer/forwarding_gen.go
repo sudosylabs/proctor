@@ -4981,9 +4981,9 @@ func (s *timedAssistantTranscriptStore) Inventory(arg0 context.Context, arg1 sto
 	})
 }
 
-func (s *timedAttemptEnvironmentStore) AddPreviewUsage(ctx context.Context, attemptID model.ExamAttemptID, port int, bytesIn int64, bytesOut int64, at time.Time) error {
+func (s *timedAttemptEnvironmentStore) AddPreviewUsage(ctx context.Context, usage *store.PreviewUsage) error {
 	return timeStoreCall0(ctx, s.layer, storeOperation(aggregateAttemptEnvironment, methodAddPreviewUsage), func(callCtx context.Context) error {
-		return s.next.AddPreviewUsage(callCtx, attemptID, port, bytesIn, bytesOut, at)
+		return s.next.AddPreviewUsage(callCtx, usage)
 	})
 }
 

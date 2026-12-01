@@ -30,6 +30,7 @@ type attemptEvidenceInventoryRow struct {
 	Overflow     int64          `db:"overflow"`
 	Digest       string         `db:"digest"`
 	SubmissionID sql.NullString `db:"submission_id"`
+	LateUntil    sql.NullTime   `db:"late_until"`
 }
 
 func (row attemptEvidenceInventoryRow) value() (model.AttemptEvidenceInventory, error) {
@@ -42,8 +43,7 @@ func (row attemptEvidenceInventoryRow) value() (model.AttemptEvidenceInventory, 
 // environment owner's current lease and incarnation, by that incarnation's
 // author. Concurrent appends for one attempt serialize on
 // its inventory row; the seal takes the attempt row for update, so no append
-// interleaves with it, and the schema refuses any record once the submission
-// exists.
+// interleaves with it, and the sealed inventory refuses it afterwards.
 func (s *SQLExamAttemptWorkspaceStore) AppendAttemptEvidence(
 	ctx context.Context,
 	input *store.ExamAttemptEvidenceAppend,
@@ -65,14 +65,16 @@ func (s *SQLExamAttemptWorkspaceStore) AppendAttemptEvidence(
 		}
 
 		return appendAttemptEvidence(ctx, tx, input.Access.AttemptID, input.EvidenceID, input.Kind,
-			input.Access.WorkspaceAuthor(), input.Sequence, input.Detail, input.ObservedAt)
+			input.Access.WorkspaceAuthor(), input.Sequence, input.Detail, input.ObservedAt, false)
 	})
 }
 
 // appendAttemptEvidence stores one record by author in the caller's
 // transaction, after the caller checked who may append: it repeats the same
 // claim, refuses a different one for the same stream sequence, counts an
-// append over the bounds and extends the inventory.
+// append over the bounds and extends the inventory. Only a late append may
+// extend a sealed inventory, and only with a record observed at or before
+// the seal, before the inventory's late_until.
 func appendAttemptEvidence(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -83,19 +85,20 @@ func appendAttemptEvidence(
 	sequence int64,
 	detail json.RawMessage,
 	observedAtInput time.Time,
+	late bool,
 ) (*store.ExamAttemptEvidenceAppendResult, error) {
 	databaseNow, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return nil, fmt.Errorf("read Attempt evidence time: %w", err)
 	}
 	recordedAt := databaseNow.UTC().Truncate(time.Millisecond)
+	observedAt := observedAtInput.UTC().Truncate(time.Millisecond)
 
-	inventory, err := lockAttemptEvidenceInventory(ctx, tx, attemptID)
+	inventory, err := lockAttemptEvidenceInventory(ctx, tx, attemptID, late, observedAt, databaseNow)
 	if err != nil {
 		return nil, err
 	}
 
-	observedAt := observedAtInput.UTC().Truncate(time.Millisecond)
 	var stored []byte
 	err = tx.Get(ctx, &stored, `SELECT canonical
 		FROM exam_attempt_evidence
@@ -131,7 +134,7 @@ func appendAttemptEvidence(
 	if !inventory.Admits(len(canonical)) {
 		if _, err = tx.Exec(ctx, `UPDATE exam_attempt_evidence_inventories
 			SET overflow = overflow + 1
-			WHERE exam_attempt_id = ? AND submission_id IS NULL`, attemptID.String()); err != nil {
+			WHERE exam_attempt_id = ?`, attemptID.String()); err != nil {
 			return nil, fmt.Errorf("count refused Attempt evidence: %w", err)
 		}
 		return &store.ExamAttemptEvidenceAppendResult{Refused: true}, nil
@@ -151,7 +154,7 @@ func appendAttemptEvidence(
 	}
 	if _, err = tx.Exec(ctx, `UPDATE exam_attempt_evidence_inventories
 		SET records = ?, bytes = ?, gaps = ?, digest = ?
-		WHERE exam_attempt_id = ? AND submission_id IS NULL`,
+		WHERE exam_attempt_id = ?`,
 		inventory.Records, inventory.Bytes, inventory.Gaps, inventory.Digest, attemptID.String()); err != nil {
 		return nil, fmt.Errorf("extend Attempt evidence inventory: %w", err)
 	}
@@ -159,11 +162,17 @@ func appendAttemptEvidence(
 }
 
 // lockAttemptEvidenceInventory creates the attempt's empty inventory on
-// its first record and locks it. A sealed inventory accepts nothing.
+// its first record and locks it. A sealed inventory accepts only a late
+// record observed at or before the seal, until its late_until; anything else
+// conflicts on exam_attempt_state for a late append and is not found
+// otherwise. The caller read databaseNow after its attempt lock, which the
+// seal and review finalization take for update.
 func lockAttemptEvidenceInventory(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	attemptID model.ExamAttemptID,
+	late bool,
+	observedAt, databaseNow time.Time,
 ) (model.AttemptEvidenceInventory, error) {
 	if _, err := tx.Exec(ctx, `INSERT INTO exam_attempt_evidence_inventories (
 			exam_attempt_id, records, bytes, gaps, overflow, digest, submission_id
@@ -174,7 +183,7 @@ func lockAttemptEvidenceInventory(
 		return model.AttemptEvidenceInventory{}, fmt.Errorf("create Attempt evidence inventory: %w", err)
 	}
 	var row attemptEvidenceInventoryRow
-	if err := tx.Get(ctx, &row, `SELECT records, bytes, gaps, overflow, digest, submission_id
+	if err := tx.Get(ctx, &row, `SELECT records, bytes, gaps, overflow, digest, submission_id, late_until
 		FROM exam_attempt_evidence_inventories
 		WHERE exam_attempt_id = ?
 		FOR UPDATE`, attemptID.String()); err != nil {
@@ -184,13 +193,23 @@ func lockAttemptEvidenceInventory(
 		return model.AttemptEvidenceInventory{}, fmt.Errorf("lock Attempt evidence inventory: %w", err)
 	}
 	if row.SubmissionID.Valid {
-		return model.AttemptEvidenceInventory{}, store.NewErrNotFound("exam_attempt_access", attemptID.String())
+		if !late {
+			return model.AttemptEvidenceInventory{}, store.NewErrNotFound("exam_attempt_access", attemptID.String())
+		}
+		var submittedAt time.Time
+		if err := tx.Get(ctx, &submittedAt, `SELECT submitted_at FROM exam_submissions WHERE id = ?`,
+			row.SubmissionID.String); err != nil {
+			return model.AttemptEvidenceInventory{}, fmt.Errorf("read sealed Attempt evidence time: %w", err)
+		}
+		if !row.LateUntil.Valid || !databaseNow.Before(row.LateUntil.Time) || observedAt.After(submittedAt) {
+			return model.AttemptEvidenceInventory{}, store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
+		}
 	}
 	return row.value()
 }
 
 // sealedAttemptEvidenceInventory returns the inventory the attempt's
-// submission seal fixed.
+// submission seal bound, with any late terminal input since.
 func sealedAttemptEvidenceInventory(
 	ctx context.Context,
 	tx *sqlxTxWrapper,

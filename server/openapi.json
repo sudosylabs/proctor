@@ -67636,7 +67636,7 @@
     },
     "/api/v1/submissions/{submission_id}/preview-usage": {
       "get": {
-        "description": "Requires the same Submission view authorization as Attempt evidence. Reports one row per guest port used before the seal, including completed connections, byte counts and times. Preview content is never recorded. The summary raises no Integrity Flags.",
+        "description": "Requires the same Submission view authorization as Attempt evidence. Reports one row per guest port used before the seal, including connections opened and byte counts and times up to the seal. Preview content is never recorded. The summary raises no Integrity Flags.",
         "operationId": "getSubmissionPreviewUsage",
         "responses": {
           "200": {

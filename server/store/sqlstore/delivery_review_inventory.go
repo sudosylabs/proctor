@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -17,18 +18,26 @@ import (
 
 // requireSettledReviewDelivery checks the durable window state. Passing the
 // upload deadline alone leaves expiry and browser settlement work pending.
-// Terminal review mutations hold the same Sitting and Attempt locks as delivery.
+// Late terminal input and preview usage may arrive until the evidence
+// inventory's late_until. Terminal review mutations hold the same Sitting and
+// Attempt locks as delivery and the late writes, and read the time after them.
 func requireSettledReviewDelivery(ctx context.Context, tx *sqlxTxWrapper, submissionID model.SubmissionID) error {
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return fmt.Errorf("read review delivery time: %w", err)
+	}
 	var unsettled bool
-	err := tx.Get(ctx, &unsettled, `SELECT EXISTS (
+	err = tx.Get(ctx, &unsettled, `SELECT EXISTS (
 		SELECT 1 FROM exam_submissions sub
 		WHERE sub.id = ? AND (
 			EXISTS (SELECT 1 FROM exam_attempt_security_owners n
 				WHERE n.exam_attempt_id = sub.exam_attempt_id AND NOT n.upload_expired)
 			OR EXISTS (SELECT 1 FROM browser_activity_sources b
 				WHERE b.exam_attempt_id = sub.exam_attempt_id AND (NOT b.upload_expired OR b.settlement_pending))
+			OR EXISTS (SELECT 1 FROM exam_attempt_evidence_inventories i
+				WHERE i.submission_id = sub.id AND i.late_until > ?)
 		)
-	)`, submissionID.String())
+	)`, submissionID.String(), model.TimeUTC(databaseNow))
 	if err != nil {
 		return err
 	}

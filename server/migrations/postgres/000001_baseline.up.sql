@@ -5255,9 +5255,12 @@ CREATE INDEX exam_attempt_evidence_attempt_idx ON exam_attempt_evidence (exam_at
 
 -- The running inventory of an Attempt's evidence: counts, bytes, gaps,
 -- refused appends and a digest chained over the kept records. The Submission
--- seal fixes it: inserting the Submission binds the inventory to it, creating
--- an empty one when the Attempt has none, and from then on it never changes.
--- It leaves only with integrity retirement.
+-- seal binds it: inserting the Submission binds the inventory to it, creating
+-- an empty one when the Attempt has none. When the Attempt has an execution
+-- environment, terminal input observed at or before the seal can still arrive
+-- from the node that served it until late_until; review finalization waits
+-- for late_until, and from then on the inventory never changes. It leaves
+-- only with integrity retirement.
 CREATE TABLE exam_attempt_evidence_inventories (
     exam_attempt_id varchar(26) PRIMARY KEY REFERENCES exam_attempts(id),
     records bigint NOT NULL CHECK (records >= 0),
@@ -5265,7 +5268,8 @@ CREATE TABLE exam_attempt_evidence_inventories (
     gaps bigint NOT NULL CHECK (gaps BETWEEN 0 AND records),
     overflow bigint NOT NULL CHECK (overflow BETWEEN 0 AND 9007199254740991),
     digest varchar(71) NOT NULL CHECK (digest ~ '^sha256:[0-9a-f]{64}$'),
-    submission_id varchar(26) UNIQUE REFERENCES exam_submissions(id)
+    submission_id varchar(26) UNIQUE REFERENCES exam_submissions(id),
+    late_until timestamptz CHECK (late_until IS NULL OR submission_id IS NOT NULL)
 );
 
 CREATE TRIGGER exam_attempt_evidence_guard
@@ -5786,7 +5790,9 @@ CREATE TRIGGER assistant_calls_guard
     BEFORE UPDATE ON exam_attempt_assistant_calls FOR EACH ROW EXECUTE FUNCTION reject_change();
 
 -- Usage holds only byte counts and timestamps. The Submission binds these
--- rows in its own transaction so a review sees a fixed inventory.
+-- rows in its own transaction. Usage that began at or before the seal can
+-- still arrive until the evidence inventory's late_until, which review
+-- finalization waits for, so a review sees a fixed inventory.
 CREATE TABLE exam_attempt_preview_usage (
     exam_attempt_id varchar(26) NOT NULL REFERENCES exam_attempts(id)
         CONSTRAINT exam_attempt_preview_usage_exam_attempt_id_canonical_check

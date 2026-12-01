@@ -517,7 +517,8 @@ func runAttemptEnvironmentEndToEnd(t *testing.T, disconnect bool) {
 	require.EqualValues(t, 1, usage[0].Connections)
 	require.EqualValues(t, len(previewRequest), usage[0].BytesIn)
 	require.Greater(t, usage[0].BytesOut, int64(len("execution preview")))
-	require.Equal(t, usage[0].FirstUsedAt, usage[0].LastUsedAt)
+	require.False(t, usage[0].LastUsedAt.Before(usage[0].FirstUsedAt),
+		"the use runs from when the connection opened to when it last recorded")
 
 	evidence, err := persistence.ExamIntegrityReview().ListAttemptEvidence(ctx, store.AttemptEvidenceListOptions{
 		SubmissionID: submitted.SubmissionID, Limit: 100,

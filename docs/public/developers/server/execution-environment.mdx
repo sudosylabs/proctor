@@ -393,9 +393,9 @@ ended.
 | `execution.refused` | A guest change the Workspace refused, with the reason |
 
 - **Storage.** Bounded records in PostgreSQL, with an inventory that carries a
-  digest chain and refuses updates once sealed. Each Attempt keeps at most
-  4,096 records and 8 MiB; an append past them is counted, not stored. Appends
-  after the Submission are refused, except the settle's.
+  digest chain. Each Attempt keeps at most 4,096 records and 8 MiB; an append
+  past them is counted, not stored. Appends after the Submission are refused,
+  except the settle's and late terminal input.
 - **The command log** comes from execenv's guest agent, which runs outside the
   candidate's workload. The workload cannot read or change it, and a gap in its
   sequence is itself recorded. Candidates are told that commands are logged.
@@ -406,9 +406,17 @@ ended.
   within about a second, up to 16 KiB, is one record by the incarnation and
   the terminal's tag, numbered by its first byte's input offset, so a resend
   repeats a record rather than adding one. The serving node holds no lease,
-  so its append is checked against the environment's current incarnation and
-  the Attempt's lack of a Submission instead. A window change is kept with the
-  input after it.
+  so its append is checked against the environment's current incarnation
+  instead. A window change is kept with the input after it.
+- **Late input and preview usage.** The node serving a terminal or a preview
+  is often not the node that seals, and may still be writing what it took
+  before the seal. For 30 seconds after the seal of an Attempt with an
+  environment commits, a terminal input record whose first byte was observed
+  at or before the Submission time is kept, and so is a preview usage span
+  that began by then. Anything observed later, or arriving later, is refused.
+  Review finalization and release wait for those 30 seconds, so a finalized
+  review never changes. An open preview connection records its byte counts
+  every 5 seconds, so a node that stops loses at most that much.
 - **Review.** A command line can hold an answer, so the streams are sealed with
   the Submission and only reviewers see them. Gaps and overwritten changes are
   review context, never Flags.

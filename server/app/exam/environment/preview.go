@@ -24,6 +24,13 @@ import (
 // The execution host also enforces a per-grant limit across nodes.
 const MaxPreviewConnections = 32
 
+// DefaultPreviewUsageFlush is how often an open connection records what it
+// moved when PreviewsDependencies.UsageFlush is zero.
+const DefaultPreviewUsageFlush = 5 * time.Second
+
+// previewUsageTimeout bounds recording one span of usage.
+const previewUsageTimeout = 2 * time.Second
+
 var (
 	// ErrPreviewNotAllowed means the frozen policy does not include the port.
 	ErrPreviewNotAllowed = errors.New("the Exam does not allow that preview port")
@@ -37,6 +44,10 @@ type PreviewsDependencies struct {
 	Usage  store.AttemptEnvironmentStore
 	// Now defaults to time.Now.
 	Now func() time.Time
+	// UsageFlush is how often an open connection records what it moved, so a
+	// node that stops loses at most that much. Zero means
+	// DefaultPreviewUsageFlush.
+	UsageFlush time.Duration
 	// Report receives metering errors. Nil drops them.
 	Report func(model.ExamAttemptID, error)
 }
@@ -56,6 +67,9 @@ func NewPreviews(deps PreviewsDependencies) (*Previews, error) {
 	}
 	if deps.Now == nil {
 		deps.Now = time.Now
+	}
+	if deps.UsageFlush <= 0 {
+		deps.UsageFlush = DefaultPreviewUsageFlush
 	}
 	return &Previews{deps: deps, open: make(map[model.ExamAttemptID]int)}, nil
 }
@@ -123,7 +137,10 @@ func (p *Previews) OpenPreview(ctx context.Context, inv invocation.Invocation, a
 		p.release(attemptID)
 		return nil, previewFailure(err)
 	}
-	return &PreviewConn{conn: conn, previews: p, at: at, inv: inv, access: access, port: port}, nil
+	c := &PreviewConn{conn: conn, previews: p, at: at, inv: inv, access: access, port: port,
+		since: p.deps.Now(), stop: make(chan struct{}), metered: make(chan struct{})}
+	go c.meter()
+	return c, nil
 }
 
 func (p *Previews) verify(ctx context.Context, inv invocation.Invocation, access CandidateAccess) (CandidateAttempt, error) {
@@ -167,6 +184,16 @@ type PreviewConn struct {
 	ioMu     sync.RWMutex
 	bytesIn  atomic.Int64
 	bytesOut atomic.Int64
+
+	// Usage is recorded in spans: what moved since the last recorded one.
+	usageMu     sync.Mutex
+	since       time.Time
+	counted     bool // the connection itself is recorded
+	recordedIn  int64
+	recordedOut int64
+	sealed      bool // the store refuses further usage
+	stop        chan struct{}
+	metered     chan struct{}
 }
 
 // Read transfers bytes out of the guest to the candidate.
@@ -190,24 +217,64 @@ func (c *PreviewConn) Write(p []byte) (int, error) {
 // CloseWrite forwards EOF to the guest while leaving its response readable.
 func (c *PreviewConn) CloseWrite() error { return c.conn.CloseWrite() }
 
-// Close interrupts both directions and returns the node's connection slot.
+// Close interrupts both directions, returns the node's connection slot and
+// records what the connection moved since its last recorded span.
 func (c *PreviewConn) Close() error {
 	c.once.Do(func() {
 		c.closeErr = c.conn.Close()
-		attemptID := c.at.row.AttemptID
-		c.previews.release(attemptID)
+		c.previews.release(c.at.row.AttemptID)
+		// In-flight reads and writes count their bytes before metering stops.
 		c.ioMu.Lock()
-		bytesIn, bytesOut := c.bytesIn.Load(), c.bytesOut.Load()
+		close(c.stop)
 		c.ioMu.Unlock()
-		deps := c.previews.deps
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		err := deps.Usage.AddPreviewUsage(ctx, attemptID, c.port, bytesIn, bytesOut, deps.Now())
-		if err != nil && !store.IsConflict(err) && deps.Report != nil {
-			deps.Report(attemptID, err)
-		}
+		<-c.metered
+		c.recordUsage()
 	})
 	return c.closeErr
+}
+
+// meter records the connection's usage every UsageFlush until Close.
+func (c *PreviewConn) meter() {
+	defer close(c.metered)
+	ticker := time.NewTicker(c.previews.deps.UsageFlush)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-c.stop:
+			return
+		case <-ticker.C:
+			c.recordUsage()
+		}
+	}
+}
+
+// recordUsage records what moved since the last recorded span, and the
+// connection itself the first time. A span the store refuses for the seal
+// ends recording; any other failure keeps the span for the next attempt.
+func (c *PreviewConn) recordUsage() {
+	c.usageMu.Lock()
+	defer c.usageMu.Unlock()
+	bytesIn, bytesOut := c.bytesIn.Load(), c.bytesOut.Load()
+	if c.sealed || (c.counted && bytesIn == c.recordedIn && bytesOut == c.recordedOut) {
+		return
+	}
+	deps := c.previews.deps
+	now := deps.Now()
+	attemptID := c.at.row.AttemptID
+	ctx, cancel := context.WithTimeout(context.Background(), previewUsageTimeout)
+	defer cancel()
+	err := deps.Usage.AddPreviewUsage(ctx, &store.PreviewUsage{AttemptID: attemptID, Port: c.port,
+		Opened: !c.counted, BytesIn: bytesIn - c.recordedIn, BytesOut: bytesOut - c.recordedOut, From: c.since, To: now})
+	switch {
+	case err == nil:
+		c.counted, c.recordedIn, c.recordedOut, c.since = true, bytesIn, bytesOut, now
+	case store.IsConflict(err):
+		c.sealed = true
+	default:
+		if deps.Report != nil {
+			deps.Report(attemptID, err)
+		}
+	}
 }
 
 // Check ends the stream if live access or the original running grant is gone.

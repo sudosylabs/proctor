@@ -121,9 +121,13 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 	usageStore := ss.AttemptEnvironment()
 	firstUse := DatabaseNow(t, ss).Add(-2 * time.Second)
 	lastUse := firstUse.Add(time.Second)
-	require.NoError(t, usageStore.AddPreviewUsage(ctx, connected.Attempt.ID, 5173, 8, 20, lastUse))
-	require.NoError(t, usageStore.AddPreviewUsage(ctx, connected.Attempt.ID, 5173, 1, 3, firstUse))
-	require.NoError(t, usageStore.AddPreviewUsage(ctx, connected.Attempt.ID, 3000, 0, 0, lastUse))
+	previewUse := func(port int, bytesIn, bytesOut int64, at time.Time) *store.PreviewUsage {
+		return &store.PreviewUsage{AttemptID: connected.Attempt.ID, Port: port, Opened: true,
+			BytesIn: bytesIn, BytesOut: bytesOut, From: at, To: at}
+	}
+	require.NoError(t, usageStore.AddPreviewUsage(ctx, previewUse(5173, 8, 20, lastUse)))
+	require.NoError(t, usageStore.AddPreviewUsage(ctx, previewUse(5173, 1, 3, firstUse)))
+	require.NoError(t, usageStore.AddPreviewUsage(ctx, previewUse(3000, 0, 0, lastUse)))
 	_, err = usageStore.ListPreviewUsage(ctx, seal.SubmissionID)
 	require.True(t, store.IsNotFound(err), "usage is unavailable before the seal: %v", err)
 	attachSubmissionReceipt(t, ctx, ss, f.candidate, seal)
@@ -136,10 +140,11 @@ func testRetentionSubmissionPrivacy(t *testing.T, ss store.Store, probe Retentio
 		{Port: 3000, Connections: 1, FirstUsedAt: lastUse, LastUsedAt: lastUse},
 		{Port: 5173, Connections: 2, BytesIn: 9, BytesOut: 23, FirstUsedAt: firstUse, LastUsedAt: lastUse},
 	}, usage)
-	err = usageStore.AddPreviewUsage(ctx, connected.Attempt.ID, 5173, 1, 1, DatabaseNow(t, ss))
-	require.True(t, store.IsConflict(err), "usage on an existing port is frozen: %v", err)
-	err = usageStore.AddPreviewUsage(ctx, connected.Attempt.ID, 8080, 1, 1, DatabaseNow(t, ss))
-	require.True(t, store.IsConflict(err), "a new port cannot appear after seal: %v", err)
+	afterSeal := sealed.Receipt.SubmittedAt.Add(time.Millisecond)
+	err = usageStore.AddPreviewUsage(ctx, previewUse(5173, 1, 1, afterSeal))
+	require.True(t, store.IsConflict(err), "usage that began after the seal is refused: %v", err)
+	err = usageStore.AddPreviewUsage(ctx, previewUse(8080, 1, 1, afterSeal))
+	require.True(t, store.IsConflict(err), "a new port cannot appear after the seal: %v", err)
 	before, err := ss.ExamSubmission().Get(ctx, subID)
 	require.NoError(t, err)
 	require.Equal(t, model.SubmissionIntegrityGapped, before.IntegrityState)

@@ -518,7 +518,7 @@ func (s SQLAttemptEnvironmentStore) RecordSettleIncomplete(ctx context.Context, 
 		}
 		author := model.NewEnvironmentWorkspaceAuthor(environment.Incarnation, "settle")
 		if _, err = appendAttemptEvidence(ctx, tx, input.AttemptID, input.EvidenceID, model.AttemptEvidenceGap, author,
-			input.Settle, detail, input.ObservedAt); err != nil {
+			input.Settle, detail, input.ObservedAt, false); err != nil {
 			return struct{}{}, err
 		}
 		// The environment row is already locked for settle completion.

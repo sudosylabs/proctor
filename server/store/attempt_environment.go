@@ -93,6 +93,23 @@ type AttemptEnvironmentOwnerSave struct {
 	Environment      model.AttemptEnvironment
 }
 
+// PreviewUsage is what one preview connection moved between From and To.
+// Opened counts the connection itself, once, on its first span.
+type PreviewUsage struct {
+	AttemptID model.ExamAttemptID
+	Port      int
+	Opened    bool
+	BytesIn   int64
+	BytesOut  int64
+	From, To  time.Time
+}
+
+// Valid reports whether u names a preview port and a forward span.
+func (u *PreviewUsage) Valid() bool {
+	return u != nil && u.AttemptID.IsValid() && u.Port >= 1024 && u.Port <= 65535 && u.BytesIn >= 0 &&
+		u.BytesOut >= 0 && !u.From.IsZero() && !u.To.Before(u.From)
+}
+
 // AttemptEnvironmentStore holds attempt environments.
 //
 // ApplyFact applies one committed attempt or sitting fact, idempotently and
@@ -129,8 +146,10 @@ type AttemptEnvironmentOwnerSave struct {
 // the settle complete, so the seal goes ahead. It changes nothing when that
 // settle is already complete or the attempt has its submission.
 type AttemptEnvironmentStore interface {
-	// AddPreviewUsage accumulates one closed connection, or conflicts if sealed.
-	AddPreviewUsage(ctx context.Context, attemptID model.ExamAttemptID, port int, bytesIn, bytesOut int64, at time.Time) error
+	// AddPreviewUsage adds what one connection moved over a span. After the
+	// seal it adds only a span that began at or before it, until the late
+	// window closes, and conflicts on submission_sealed otherwise.
+	AddPreviewUsage(ctx context.Context, usage *PreviewUsage) error
 	ListPreviewUsage(ctx context.Context, submissionID model.SubmissionID) ([]model.PreviewUsage, error)
 	ApplyFact(context.Context, model.AttemptEnvironmentFact) (*AttemptEnvironmentFactResult, error)
 	Get(context.Context, model.ExamAttemptID) (*model.AttemptEnvironment, error)

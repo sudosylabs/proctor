@@ -141,10 +141,19 @@ func (e AttemptEvidence) SameClaim(other AttemptEvidence) bool {
 	return leftErr == nil && rightErr == nil && bytes.Equal(left, right)
 }
 
+// LateExecutionEvidence is how long after the seal of an Attempt with an
+// execution environment terminal input and preview usage observed at or
+// before it can still arrive. The nodes that serve
+// terminals and previews hold up to a second of input and a few seconds of
+// byte counts before writing them, and that work is the candidate's even when
+// the write lands after the seal. Review finalization waits for it.
+const LateExecutionEvidence = 30 * time.Second
+
 // AttemptEvidenceInventory is the running count of an attempt's kept records,
 // bytes, gaps and refused appends, with a digest chained over every kept
-// record in order. The submission seal fixes it, review finalization binds the
-// digest, and the examination export carries it.
+// record in order. The submission seal binds it, late terminal input may
+// extend it for LateExecutionEvidence, review finalization binds the digest,
+// and the examination export carries it.
 type AttemptEvidenceInventory struct {
 	Records  int64  `json:"records"`
 	Bytes    int64  `json:"bytes"`

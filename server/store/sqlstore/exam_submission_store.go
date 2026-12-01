@@ -832,12 +832,25 @@ func insertVoluntaryExamSubmissionHeader(
 }
 
 func bindExamSubmissionInventories(ctx context.Context, tx *sqlxTxWrapper, submission *model.ExamSubmission) error {
+	// Only an Attempt with an execution environment can have terminal input
+	// or preview usage still on its way. Its late window runs from the seal's
+	// commit, not from submitted_at, which a voluntary submit admitted before
+	// the cutoff may predate.
+	databaseNow, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return fmt.Errorf("read late execution evidence time: %w", err)
+	}
+	lateUntil := model.TimeUTC(databaseNow).Add(model.LateExecutionEvidence)
 	result, err := tx.Exec(ctx, `INSERT INTO exam_attempt_evidence_inventories (
-		exam_attempt_id, records, bytes, gaps, overflow, digest, submission_id
-	) VALUES (?, 0, 0, 0, 0, ?, ?)
-	ON CONFLICT (exam_attempt_id) DO UPDATE SET submission_id = EXCLUDED.submission_id
+		exam_attempt_id, records, bytes, gaps, overflow, digest, submission_id, late_until
+	) VALUES (?, 0, 0, 0, 0, ?, ?, CASE WHEN EXISTS (
+		SELECT 1 FROM exam_attempt_environments WHERE exam_attempt_id = ?
+	) THEN ?::timestamptz END)
+	ON CONFLICT (exam_attempt_id) DO UPDATE SET submission_id = EXCLUDED.submission_id,
+		late_until = EXCLUDED.late_until
 	WHERE exam_attempt_evidence_inventories.submission_id IS NULL`,
-		submission.AttemptID.String(), model.NewAttemptEvidenceInventory().Digest, submission.ID.String())
+		submission.AttemptID.String(), model.NewAttemptEvidenceInventory().Digest, submission.ID.String(),
+		submission.AttemptID.String(), lateUntil)
 	if err != nil {
 		return fmt.Errorf("bind Attempt evidence inventory to Submission: %w", err)
 	}

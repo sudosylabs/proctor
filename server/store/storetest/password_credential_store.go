@@ -155,6 +155,18 @@ func TestPasswordCredentialStore(t *testing.T, ss store.Store) {
 		require.NoError(t, err)
 		require.True(t, reset.ArchivedAt.Valid, "an outstanding password-reset token survived the change")
 		terminal, err := ss.Audit().Get(ctx, attempt.ID)
+
+		staleAttempt := saveAuthenticationMethodAuditAttempt(t, ctx, ss, user.ID.String(), "change_password")
+		staleAt := DatabaseNow(t, ss)
+		staleOccurrence, staleDelivery, staleJob := userTokenMailFixture(t, user.ID, model.NewMailOccurrenceID(),
+			model.MailOccurrenceSecurityNotice, model.MailTemplateIdentityPasswordChanged, model.JobTypeMailDeliver, staleAt, staleAt.Add(24*time.Hour))
+		// #nosec G101 -- Nonfunctional password hash for the rejected Store command.
+		_, err = ss.PasswordCredential().Change(ctx, &store.PasswordCredentialChange{
+			UserID: user.ID, KeepSessionID: revoked.ID, PasswordHash: "$argon2id$stale-session-change",
+			RevocationReason: model.SessionRevocationPasswordChanged, Occurrence: staleOccurrence, Delivery: staleDelivery,
+			Job: staleJob, AuditEventID: staleAttempt.ID, AuditAt: staleAt,
+		})
+		require.True(t, store.IsNotFound(err), "revoked caller changed the password: %v", err)
 		require.NoError(t, err)
 		require.Equal(t, model.AuditStatusSuccess, terminal.Status)
 		notices, err := ss.Mail().ListDeliveries(ctx, store.MailDeliveryListOptions{TemplateKeys: []model.MailTemplateKey{model.MailTemplateIdentityPasswordChanged}, Limit: 200})
@@ -173,12 +185,12 @@ func TestPasswordCredentialStore(t *testing.T, ss store.Store) {
 		// #nosec G101 -- Nonfunctional password hash used only to exercise password history.
 		_, err := seeder(ss).SeedPasswordCredential(ctx, &model.PasswordCredential{UserID: user.ID, PasswordHash: "$argon2id$history-0"})
 		require.NoError(t, err)
-		kept := model.NewSessionID()
+		kept, _, _ := saveSession(t, ctx, ss, user.ID.String(), 10)
 		change := func(hash string, limit int) error {
 			attempt := saveAuthenticationMethodAuditAttempt(t, ctx, ss, user.ID.String(), "change_password")
 			at := model.NowUTC()
 			occurrence, delivery, job := userTokenMailFixture(t, user.ID, model.NewMailOccurrenceID(), model.MailOccurrenceSecurityNotice, model.MailTemplateIdentityPasswordChanged, model.JobTypeMailDeliver, at, at.Add(24*time.Hour))
-			_, changeErr := ss.PasswordCredential().Change(ctx, &store.PasswordCredentialChange{UserID: user.ID, KeepSessionID: kept,
+			_, changeErr := ss.PasswordCredential().Change(ctx, &store.PasswordCredentialChange{UserID: user.ID, KeepSessionID: kept.ID,
 				PasswordHash: hash, Reuse: exactPasswordReuse(hash, limit), RevocationReason: model.SessionRevocationPasswordChanged,
 				Occurrence: occurrence, Delivery: delivery, Job: job, AuditEventID: attempt.ID, AuditAt: at})
 			return changeErr
@@ -233,7 +245,15 @@ func TestPasswordCredentialStore(t *testing.T, ss store.Store) {
 		at := model.NowUTC()
 		occurrence, delivery, job := userTokenMailFixture(t, user.ID, model.NewMailOccurrenceID(), model.MailOccurrenceSecurityNotice, model.MailTemplateIdentityPasswordChanged, model.JobTypeMailDeliver, at, at.Add(24*time.Hour))
 		// #nosec G101 -- Nonfunctional password hash used only to exercise the refused Store change.
-		_, err := ss.PasswordCredential().Change(ctx, &store.PasswordCredentialChange{UserID: user.ID, KeepSessionID: model.NewSessionID(),
+		identity, err := seeder(ss).SeedExternalIdentity(ctx, &model.ExternalIdentity{
+			UserID: user.ID, Provider: "campus-cas", Subject: "passwordless-" + model.NewID(),
+		})
+		require.NoError(t, err)
+		kept, credentials, _ := newSession(user.ID.String())
+		kept.AuthenticationMethod, kept.AuthenticationProviderID, kept.ExternalIdentityID = "cas", identity.Provider, identity.ID
+		kept, _, err = SaveSession(ctx, ss, &store.SessionCreation{Session: kept, Credentials: credentials, MaximumActive: 10})
+		require.NoError(t, err)
+		_, err = ss.PasswordCredential().Change(ctx, &store.PasswordCredentialChange{UserID: user.ID, KeepSessionID: kept.ID,
 			PasswordHash: "$argon2id$after-change", RevocationReason: model.SessionRevocationPasswordChanged,
 			Occurrence: occurrence, Delivery: delivery, Job: job, AuditEventID: attempt.ID, AuditAt: at})
 		require.True(t, store.IsNotFound(err), "Change() without a credential = %v", err)

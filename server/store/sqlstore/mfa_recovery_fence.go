@@ -156,11 +156,9 @@ const currentSessionRecoveryPredicate = `sessions.authentication_generation = CO
 		WHERE user_id = sessions.user_id
 	), false)`
 
-// Legacy PAT audit preparations carry their source session rather than a raw
-// access credential. Once recovery exists, that session must still belong to
-// the current generation; an old request cannot create new PAT authority after
-// reenrollment clears the restriction.
-func requireMFARecoveryPATSource(ctx context.Context, executor sqlxExecutor, userID, sessionID string) error {
+// requireLiveCredentialMutationSession rechecks source authority while the
+// caller holds the per-user session fence through the credential mutation.
+func requireLiveCredentialMutationSession(ctx context.Context, executor sqlxExecutor, userID, sessionID string) error {
 	state, err := getMFARecoveryState(ctx, executor, model.UserID(userID))
 	if err != nil {
 		return err
@@ -168,10 +166,6 @@ func requireMFARecoveryPATSource(ctx context.Context, executor sqlxExecutor, use
 	if state.ReenrollmentRequired {
 		return store.ErrMFAReenrollmentRequired
 	}
-	if state.Generation == 0 {
-		return nil
-	}
-
 	var expiry struct {
 		Idle     time.Time `db:"idle_expires_at"`
 		Absolute time.Time `db:"expires_at"`
@@ -183,7 +177,7 @@ func requireMFARecoveryPATSource(ctx context.Context, executor sqlxExecutor, use
 		FROM sessions
 		WHERE id = ?
 			AND user_id = ?
-			AND authentication_generation = ?
+			AND (? = 0 OR authentication_generation = ?)
 			AND NOT mfa_recovery_required
 			AND NOT mfa_enrollment_required
 			AND archived_at IS NULL
@@ -192,8 +186,9 @@ func requireMFARecoveryPATSource(ctx context.Context, executor sqlxExecutor, use
 		sessionID,
 		userID,
 		state.Generation,
+		state.Generation,
 	); err != nil {
-		return translateError("session", "pat_preparation", err)
+		return translateError("session", "credential_mutation_source", err)
 	}
 
 	at, err := databaseWallTime(ctx, executor)
@@ -201,7 +196,7 @@ func requireMFARecoveryPATSource(ctx context.Context, executor sqlxExecutor, use
 		return err
 	}
 	if !at.Before(expiry.Idle) || !at.Before(expiry.Absolute) {
-		return store.NewErrNotFound("session", "pat_preparation")
+		return store.NewErrNotFound("session", "credential_mutation_source")
 	}
 	return nil
 }
@@ -241,5 +236,5 @@ func requireMFARecoveryAuthenticationMethodSource(
 	); err != nil {
 		return translateError("audit_event", auditID.String(), err)
 	}
-	return requireMFARecoveryPATSource(ctx, executor, userID.String(), sessionID.String)
+	return requireLiveCredentialMutationSession(ctx, executor, userID.String(), sessionID.String)
 }

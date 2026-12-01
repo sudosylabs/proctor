@@ -19,7 +19,7 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 )
 
-func TestMigrateDownRevertsTheBaselineOnlyWhenConfirmedAndNoNodeServesIntegration(t *testing.T) {
+func TestMigrateDownRevertsTheSchemaOnlyWhenConfirmedAndNoNodeServesIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	configPath, database := freshInspectionDatabase(t, ctx)
@@ -33,29 +33,30 @@ func TestMigrateDownRevertsTheBaselineOnlyWhenConfirmedAndNoNodeServesIntegratio
 	code, _, stderr := executeForTest(ctx, []string{"--config", configPath, "migrate", "up"}, nil, productionExecutors())
 	require.Equal(t, 0, code, "migrate up: stderr=%q", stderr)
 
-	code, stdout, stderr := executeForTest(ctx, []string{"--config", configPath, "migrate", "down", "--steps", "2"}, nil, productionExecutors())
+	code, stdout, stderr := executeForTest(ctx, []string{"--config", configPath, "migrate", "down", "--steps", "3"}, nil, productionExecutors())
 	require.Equal(t, 1, code)
 	require.Empty(t, stdout)
-	require.Contains(t, stderr, "cannot revert 2 migrations: only 1 are applied")
+	require.Contains(t, stderr, "cannot revert 3 migrations: only 2 are applied")
 
-	code, stdout, stderr = executeForTest(ctx, []string{"--config", configPath, "migrate", "down", "--steps", "1"}, nil, productionExecutors())
+	code, stdout, stderr = executeForTest(ctx, []string{"--config", configPath, "migrate", "down", "--steps", "2"}, nil, productionExecutors())
 	require.Equal(t, 1, code)
 	require.Contains(t, stdout, "000001 baseline")
+	require.Contains(t, stdout, "000002 exam_attempt_submit_admission")
 	require.Contains(t, stdout, "leaves an empty schema")
 	require.Contains(t, stderr, "re-run with --confirm")
-	require.Equal(t, 1, schemaVersion(), "an unconfirmed rollback changed the schema")
+	require.Equal(t, 2, schemaVersion(), "an unconfirmed rollback changed the schema")
 
 	_, err := database.ExecContext(ctx, `INSERT INTO serving_node_leases (node_id, lease_id, updated_at, expires_at)
 		VALUES ('node-a', $1, clock_timestamp(), clock_timestamp() + interval '1 minute')`, model.NewID())
 	require.NoError(t, err)
-	code, _, stderr = executeForTest(ctx, []string{"--config", configPath, "migrate", "down", "--steps", "1", "--confirm"}, nil, productionExecutors())
+	code, _, stderr = executeForTest(ctx, []string{"--config", configPath, "migrate", "down", "--steps", "2", "--confirm"}, nil, productionExecutors())
 	require.Equal(t, 1, code)
 	require.Contains(t, stderr, "serving nodes node-a hold a live lease")
-	require.Equal(t, 1, schemaVersion(), "a rollback beside a live node changed the schema")
+	require.Equal(t, 2, schemaVersion(), "a rollback beside a live node changed the schema")
 
 	_, err = database.ExecContext(ctx, `UPDATE serving_node_leases SET expires_at = clock_timestamp() - interval '1 second', updated_at = clock_timestamp() - interval '1 minute'`)
 	require.NoError(t, err)
-	code, stdout, stderr = executeForTest(ctx, []string{"--config", configPath, "migrate", "down", "--steps", "1", "--confirm"}, nil, productionExecutors())
+	code, stdout, stderr = executeForTest(ctx, []string{"--config", configPath, "migrate", "down", "--steps", "2", "--confirm"}, nil, productionExecutors())
 	require.Equal(t, 0, code, "migrate down: stderr=%q", stderr)
 	require.Contains(t, stdout, "database schema reverted to version 0")
 	require.Equal(t, 0, schemaVersion())

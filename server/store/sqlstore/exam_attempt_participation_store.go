@@ -294,7 +294,8 @@ func (s *SQLExamAttemptParticipationStore) ResolveParticipationExpiry(
 				AND p.id = ?
 				AND p.generation = ?
 				AND p.state = 'active'
-				AND p.lease_expires_at <= ?`,
+				AND p.lease_expires_at <= ?
+				AND p.lease_expires_at < `+effectiveSittingEnd,
 		attemptID.String(),
 		participationID.String(),
 		generation, now,
@@ -310,9 +311,7 @@ func (s *SQLExamAttemptParticipationStore) ResolveParticipationExpiry(
 }
 
 // ListExpiredParticipations returns up to limit (1..200) active participation
-// generations whose lease has expired by the database clock, oldest expiry
-// first: expiry at or before PostgreSQL's current time, ordered by
-// (LeaseExpiresAt, ParticipationID).
+// generations whose leases expired before their sitting ended, oldest first.
 func (s *SQLExamAttemptParticipationStore) ListExpiredParticipations(ctx context.Context, limit int) ([]store.ExamAttemptParticipationExpiryDue, error) {
 	if limit < 1 || limit > 200 {
 		return nil, store.NewErrInvalidInput("attempt_participation", "expiry_limit", limit)
@@ -325,6 +324,7 @@ func (s *SQLExamAttemptParticipationStore) ListExpiredParticipations(ctx context
 	rows, readErr := list[participationExpiryDueRow](ctx, s.GetMaster(), "exam_attempt_participation", "", participationExpiryDueSelect+`
 		WHERE p.state = 'active'
 			AND p.lease_expires_at <= ?
+			AND p.lease_expires_at < `+effectiveSittingEnd+`
 		ORDER BY p.lease_expires_at, p.id
 		LIMIT ?`, now, limit)
 	if readErr != nil {
@@ -404,6 +404,7 @@ type participationExpiryLockRow struct {
 	RenewalSequence        int64          `db:"renewal_sequence"`
 	EndReason              sql.NullString `db:"end_reason"`
 	DatabaseNow            time.Time      `db:"database_now"`
+	SittingEndAt           time.Time      `db:"sitting_end_at"`
 }
 
 // ExpireParticipation ends an expired generation as lease_expired, closes its
@@ -524,7 +525,9 @@ func prepareParticipationExpiry(
 		return change, fmt.Errorf("read Attempt Participation expiry decision time: %w", err)
 	}
 	row.DatabaseNow = databaseNow
-	if row.ParticipationState != string(model.AttemptParticipationActive) || row.DatabaseNow.Before(row.LeaseExpiresAt) {
+	// The seal ends participation when the sitting itself cuts the lease short.
+	if row.ParticipationState != string(model.AttemptParticipationActive) || row.DatabaseNow.Before(row.LeaseExpiresAt) ||
+		!row.LeaseExpiresAt.Before(row.SittingEndAt) {
 		return change, store.NewErrConflict("attempt_participation", "attempt_participation_not_expired", nil)
 	}
 	if row.AttemptState != string(model.ExamAttemptActive) {
@@ -661,13 +664,16 @@ func lockParticipationExpiry(
 	participationID model.AttemptParticipationID,
 ) (participationExpiryLockRow, error) {
 	var row participationExpiryLockRow
+	if _, err := tx.Exec(ctx, `SELECT s.id `+attemptSittingFrom+` WHERE a.id = ? FOR SHARE OF s`, attemptID.String()); err != nil {
+		return row, fmt.Errorf("lock Exam Sitting for Attempt Participation expiry: %w", err)
+	}
 	err := tx.Get(ctx, &row, `SELECT `+attemptSittingIdentityColumns+`,
 			a.id AS attempt_id, p.id AS participation_id, p.generation, p.lease_expires_at,
 			a.state AS attempt_state, a.admission_revision_id, a.created_at AS attempt_created_at,
 			a.updated_at AS attempt_updated_at, a.submitted_at, a.revision AS attempt_revision,
 			p.state AS participation_state, p.session_id, p.renewal_sequence,
 			p.continuity_credential_hash, p.started_at, p.updated_at AS participation_updated_at,
-			p.ended_at, p.end_reason
+			p.ended_at, p.end_reason, `+effectiveSittingEnd+` AS sitting_end_at
 		`+attemptSittingFrom+`
 		JOIN exam_attempt_participations p ON p.exam_attempt_id = a.id
 		WHERE a.id = ?

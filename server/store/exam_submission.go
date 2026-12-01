@@ -388,9 +388,8 @@ type ExamSubmissionFileSelector struct {
 
 // ExamSubmissionStore seals attempts and lets managers inspect the result.
 //
-// ResolveSealTarget changes nothing and reserves a millisecond PostgreSQL
-// action time. Besides a live selector it resolves the retained selector of
-// a committed submission, only so a replay can be audited.
+// ResolveSealTarget records the first valid voluntary submit at PostgreSQL
+// time. A submitted attempt's retained selector is resolved for audit replays.
 //
 // Seal locks the receipt user first (checking the expected recipient revision
 // and the lifecycle the prepared notice assumed), then class, attempt and

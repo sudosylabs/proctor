@@ -33,7 +33,7 @@ func TestMigrationRollbackRequiresServingNodeLeaseExpiry(t *testing.T) {
 
 	applied, err := migrator.store.AppliedMigrations(ctx)
 	require.NoError(t, err)
-	require.Equal(t, []AppliedMigration{{Version: 1, Name: "baseline"}}, applied)
+	require.Equal(t, []AppliedMigration{{Version: 2, Name: "exam_attempt_submit_admission"}, {Version: 1, Name: "baseline"}}, applied)
 
 	nodeID := "rollback-" + model.NewID()[:10]
 	lease, err := migrator.store.ServingNodeLease().Upsert(ctx, &store.ServingNodeLeaseClaim{NodeID: nodeID, LeaseID: model.NewID(), Lifetime: time.Minute})
@@ -44,7 +44,7 @@ func TestMigrationRollbackRequiresServingNodeLeaseExpiry(t *testing.T) {
 	require.Zero(t, reverted)
 	version, err := migrator.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 1, version, "a refused rollback changed the schema")
+	require.Equal(t, 2, version, "a refused rollback changed the schema")
 
 	_, err = migrator.Down(ctx, 0)
 	require.EqualError(t, err, "migration rollback steps must be greater than zero")

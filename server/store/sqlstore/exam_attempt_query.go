@@ -20,6 +20,7 @@ const (
 
 	attemptIdentityColumns        = `a.exam_id, a.exam_sitting_id, a.candidate_user_id`
 	attemptSittingIdentityColumns = attemptIdentityColumns + `, s.class_id`
+	effectiveSittingEnd           = `LEAST(s.scheduled_end_at, s.closing_at)`
 
 	attemptCandidateWhere = `
 		WHERE a.id = ?

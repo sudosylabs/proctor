@@ -527,12 +527,16 @@ func chainHasCode(err error, code string) bool {
 // settlerFake records the Attempts it was asked to settle, and those whose
 // pending settle it was asked to wait for.
 type settlerFake struct {
-	settled []model.ExamAttemptID
-	awaited []model.ExamAttemptID
+	settled  []model.ExamAttemptID
+	awaited  []model.ExamAttemptID
+	onSettle func()
 }
 
 func (s *settlerFake) Settle(_ context.Context, attemptID model.ExamAttemptID) {
 	s.settled = append(s.settled, attemptID)
+	if s.onSettle != nil {
+		s.onSettle()
+	}
 }
 
 func (s *settlerFake) AwaitPendingSettle(_ context.Context, attemptID model.ExamAttemptID) {

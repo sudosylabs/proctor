@@ -177,37 +177,46 @@ func TestMigrationsRoundTrip(t *testing.T) {
 		assert.NoError(t, migrator.Close())
 	})
 
-	// Other integration tests share this disposable database and may have
-	// already installed the baseline. Roll it back first so this test always
-	// proves that version zero can be built solely from the squashed baseline.
+	// Start from version zero even if the disposable database has migrations.
 	version, err := migrator.SchemaVersion(ctx)
 	require.NoError(t, err)
-	switch version {
-	case 0:
-	case 1:
+	if version != 0 {
+		require.LessOrEqual(t, version, 2)
 		truncateBaselineTables(t, ctx, migrator)
-		rolledBack, downErr := migrator.Down(ctx, 1)
-		require.NoError(t, downErr, "prepare version-zero database: Down(1)")
-		require.Equal(t, 1, rolledBack, "prepare version-zero database: Down(1)")
-	default:
-		require.FailNow(t, fmt.Sprintf("database schema version = %d; recreate this pre-release development database before testing baseline version 1", version))
+		rolledBack, downErr := migrator.Down(ctx, version)
+		require.NoError(t, downErr, "prepare version-zero database")
+		require.Equal(t, version, rolledBack)
 	}
 	assertBaselineAbsent(t, ctx, migrator)
 
 	require.NoError(t, migrator.Up())
-	assertBaselineSchema(t, ctx, migrator)
+	assertMigratedSchema(t, ctx, migrator)
+
+	rolledBack, err := migrator.Down(ctx, 1)
+	require.NoError(t, err)
+	require.Equal(t, 1, rolledBack)
+	version, err = migrator.SchemaVersion(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, version)
+	var columnCount int
+	require.NoError(t, migrator.store.GetMaster().Get(ctx, &columnCount, `SELECT count(*)
+		FROM information_schema.columns WHERE table_schema = 'public'
+		AND table_name = 'exam_attempts' AND column_name = 'submit_admitted_at'`))
+	require.Zero(t, columnCount)
+	require.NoError(t, migrator.Up())
+	assertMigratedSchema(t, ctx, migrator)
 
 	truncateBaselineTables(t, ctx, migrator)
-	rolledBack, err := migrator.Down(ctx, 1)
-	require.NoError(t, err, "Down(1)")
-	require.Equal(t, 1, rolledBack, "Down(1)")
+	rolledBack, err = migrator.Down(ctx, 2)
+	require.NoError(t, err, "Down(2)")
+	require.Equal(t, 2, rolledBack, "Down(2)")
 	assertBaselineAbsent(t, ctx, migrator)
 
 	require.NoError(t, migrator.Up())
-	assertBaselineSchema(t, ctx, migrator)
+	assertMigratedSchema(t, ctx, migrator)
 }
 
-func assertBaselineSchema(t *testing.T, ctx context.Context, migrator *Migrator) {
+func assertMigratedSchema(t *testing.T, ctx context.Context, migrator *Migrator) {
 	t.Helper()
 
 	pending, err := migrator.Pending()
@@ -215,7 +224,7 @@ func assertBaselineSchema(t *testing.T, ctx context.Context, migrator *Migrator)
 	require.Empty(t, pending, "Pending()")
 	version, err := migrator.SchemaVersion(ctx)
 	require.NoError(t, err, "SchemaVersion()")
-	require.Equal(t, 1, version, "SchemaVersion()")
+	require.Equal(t, 2, version, "SchemaVersion()")
 
 	var tables []string
 	require.NoError(t, migrator.store.GetMaster().Select(ctx, &tables, `
@@ -270,6 +279,7 @@ func assertBaselineSchema(t *testing.T, ctx context.Context, migrator *Migrator)
 		{table: "mfa_recovery_codes", name: "consumed_at"},
 		{table: "external_login_states", name: "consumed_at"},
 		{table: "exams", name: "archived_at"},
+		{table: "exam_attempts", name: "submit_admitted_at"},
 		{table: "file_entries", name: "archived_at"},
 		{table: "users", name: "profile_picture_changed_at"},
 		{table: "upload_leases", name: "consumed_at"},

@@ -4620,11 +4620,11 @@ export const searchEntries = [
     "kind": "endpoint",
     "group": "Roles and access",
     "title": "End a Role Binding",
-    "description": "Ends a Role Binding now by setting its `end_at`. The Binding and its audit history are kept. The server refuses to end the last System Administrator's Binding. The User, Role, memberships and Affiliations are not changed.",
+    "description": "Ends a Role Binding and keeps its audit history. If the Binding has yet to start, `end_at` is set to `start_at` so the grant never takes effect. The server refuses to end the last System Administrator's Binding.",
     "href": "/api/reference/end-role-binding",
     "method": "DELETE",
     "path": "/api/v1/role-bindings/{role_binding_id}",
-    "searchText": "endrolebinding end a role binding ends a role binding now by setting its `end_at`. the binding and its audit history are kept. the server refuses to end the last system administrator's binding. the user, role, memberships and affiliations are not changed. roles and access delete /api/v1/role-bindings/{role_binding_id} strong_recent_session_required none authorization.denied authorization.request.invalid authorization.unavailable audit.unavailable request.invalid resource.not_found role_binding.conflict role_binding.last_system_admin administration.unavailable mail.unavailable authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid authentication.strong_required authentication.reauthentication_required"
+    "searchText": "endrolebinding end a role binding ends a role binding and keeps its audit history. if the binding has yet to start, `end_at` is set to `start_at` so the grant never takes effect. the server refuses to end the last system administrator's binding. roles and access delete /api/v1/role-bindings/{role_binding_id} strong_recent_session_required none authorization.denied authorization.request.invalid authorization.unavailable audit.unavailable request.invalid resource.not_found role_binding.conflict role_binding.last_system_admin administration.unavailable mail.unavailable authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid authentication.strong_required authentication.reauthentication_required"
   },
   {
     "id": "operation:listRoles",

@@ -67,7 +67,7 @@ func sessionResource(app *identity.Service, cookies route.Cookies) route.Resourc
 			Method: http.MethodGet,
 			Path:   base,
 			Auth:   route.AuthSessionRequired,
-			Errors: []string{"authentication.internal", "request.invalid"},
+			Errors: []string{"authentication.internal", "authentication.session_required", "request.invalid"},
 			Handle: h.list,
 		},
 		route.Endpoint{

@@ -18,6 +18,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
@@ -46,8 +47,8 @@ func (s *Service) ListSessions(
 	inv invocation.Invocation,
 ) (*ListSessionsResult, error) {
 	principal := inv.Principal()
-	if principal.Validate() != nil {
-		return nil, access.InvalidTokenAppError()
+	if err := requireInteractiveSession(principal, false, time.Time{}, 0); err != nil {
+		return nil, err
 	}
 	sessions, err := s.sessions.ListActiveByUser(
 		ctx,

@@ -39,6 +39,7 @@ type dispatcher struct {
 	*Waker
 	store       store.JobStore
 	types       []model.JobType
+	nodeID      string
 	ready       map[model.JobType]chan struct{}
 	backstop    time.Duration
 	diagnostics *logging.Logger
@@ -46,12 +47,13 @@ type dispatcher struct {
 	now         func() time.Time
 }
 
-func newDispatcher(persistence store.JobStore, registry *Registry, backstop time.Duration,
+func newDispatcher(persistence store.JobStore, registry *Registry, nodeID string, backstop time.Duration,
 	diagnostics *logging.Logger, recorder Recorder, now func() time.Time, waker *Waker) *dispatcher {
 	d := &dispatcher{
 		Waker:       waker,
 		store:       persistence,
 		types:       registry.Types(),
+		nodeID:      nodeID,
 		ready:       map[model.JobType]chan struct{}{},
 		backstop:    backstop,
 		diagnostics: diagnostics,
@@ -136,7 +138,7 @@ func (d *dispatcher) run(ctx context.Context) {
 		}
 
 		if stale && d.now().Sub(lastRefresh) >= dispatchRefreshInterval {
-			due, err := d.store.NextDue(ctx, d.types)
+			due, err := d.store.NextDue(ctx, d.types, d.nodeID)
 			lastRefresh = d.now()
 			if err != nil {
 				failures++

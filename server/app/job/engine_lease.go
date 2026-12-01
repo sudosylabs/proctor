@@ -16,13 +16,11 @@ import (
 )
 
 type claimHeartbeat struct {
-	parent        context.Context
-	handlerCtx    context.Context
+	ctx           context.Context
 	cancelHandler context.CancelFunc
 	descriptor    Descriptor
 	claim         *store.JobClaim
 	startedAt     time.Time
-	done          <-chan struct{}
 	claimLost     chan<- struct{}
 }
 
@@ -36,19 +34,24 @@ func (r *Engine) heartbeatClaim(h claimHeartbeat) {
 	// heartbeat abandons the attempt only when the store reports the claim
 	// lost or when the next heartbeat could no longer land inside the lease.
 	renewedAt := h.startedAt
+	cancellationRequested := false
 	for {
 		select {
-		case <-h.done:
-			return
-		case <-h.handlerCtx.Done():
+		case <-h.ctx.Done():
 			return
 		case <-ticker.C:
 			heartbeatStarted := time.Now()
-			if _, err := r.deps.Store.Heartbeat(h.handlerCtx, &store.JobHeartbeat{
+			renewCtx, cancelRenew := context.WithTimeout(h.ctx, descriptor.HeartbeatInterval)
+			_, err := r.deps.Store.Heartbeat(renewCtx, &store.JobHeartbeat{
 				AttemptID:     claim.Attempt.ID,
 				ClaimToken:    claim.Attempt.ClaimToken,
 				LeaseDuration: descriptor.LeaseDuration,
-			}); err != nil {
+			})
+			cancelRenew()
+			if h.ctx.Err() != nil {
+				return
+			}
+			if err != nil {
 				r.record(Activity{
 					Kind:      "job",
 					Name:      string(descriptor.Type),
@@ -56,7 +59,7 @@ func (r *Engine) heartbeatClaim(h claimHeartbeat) {
 					Outcome:   "error",
 					Duration:  time.Since(heartbeatStarted),
 				})
-				r.deps.Diagnostics.ErrorContext(h.parent, "heartbeat durable job", logging.Err(err))
+				r.deps.Diagnostics.ErrorContext(h.ctx, "heartbeat durable job", logging.Err(err))
 				if !heartbeatClaimLost(err) && time.Since(renewedAt)+descriptor.HeartbeatInterval < descriptor.LeaseDuration {
 					continue
 				}
@@ -78,9 +81,14 @@ func (r *Engine) heartbeatClaim(h claimHeartbeat) {
 				Outcome:   "success",
 				Duration:  time.Since(heartbeatStarted),
 			})
-			if descriptor.Cancelable {
+			if descriptor.Cancelable && !cancellationRequested {
 				cancellationStarted := time.Now()
-				requested, err := r.deps.Store.CancellationRequested(h.handlerCtx, claim.Attempt.ID, claim.Attempt.ClaimToken)
+				checkCtx, cancelCheck := context.WithTimeout(h.ctx, descriptor.HeartbeatInterval)
+				requested, err := r.deps.Store.CancellationRequested(checkCtx, claim.Attempt.ID, claim.Attempt.ClaimToken)
+				cancelCheck()
+				if h.ctx.Err() != nil {
+					return
+				}
 				if err != nil {
 					r.record(Activity{
 						Kind:      "job",
@@ -89,7 +97,7 @@ func (r *Engine) heartbeatClaim(h claimHeartbeat) {
 						Outcome:   "error",
 						Duration:  time.Since(cancellationStarted),
 					})
-					r.deps.Diagnostics.ErrorContext(h.parent, "observe durable job cancellation", logging.Err(err))
+					r.deps.Diagnostics.ErrorContext(h.ctx, "observe durable job cancellation", logging.Err(err))
 					if !heartbeatClaimLost(err) && time.Since(renewedAt)+descriptor.HeartbeatInterval < descriptor.LeaseDuration {
 						continue
 					}
@@ -111,8 +119,9 @@ func (r *Engine) heartbeatClaim(h claimHeartbeat) {
 						Outcome:   "requested",
 						Duration:  time.Since(cancellationStarted),
 					})
+					cancellationRequested = true
 					h.cancelHandler()
-					return
+					continue
 				}
 
 				r.record(Activity{

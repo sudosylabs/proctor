@@ -122,7 +122,7 @@ func New(deps Dependencies) (*Engine, error) {
 	return &Engine{
 		deps:     deps,
 		registry: registry,
-		dispatch: newDispatcher(deps.Store, registry, deps.Policy.BackstopInterval, deps.Diagnostics, deps.Recorder, deps.Now, deps.Waker),
+		dispatch: newDispatcher(deps.Store, registry, deps.NodeID, deps.Policy.BackstopInterval, deps.Diagnostics, deps.Recorder, deps.Now, deps.Waker),
 		claims:   make(chan struct{}, deps.Policy.MaximumConcurrentClaims),
 		progress: newProgressCoalescer(progressWindow, deps.Now),
 	}, nil

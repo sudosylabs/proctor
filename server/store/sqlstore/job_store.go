@@ -136,35 +136,36 @@ func (s SQLJobStore) Enqueue(ctx context.Context, input *store.JobEnqueue) (*mod
 		return s.enqueuePermanent(ctx, input.Job)
 	}
 
-	result, err := insertQueuedJob(ctx, s.GetMaster(), input.Job, true)
-	if err != nil {
-		return nil, false, fmt.Errorf("enqueue job: %w", translateError("job", input.Job.ID.String(), err))
-	}
+	// A conflicting active Job can finish between insertion and lookup.
+	// Try the insert again if there is no longer an active owner of the key.
+	master := s.GetMaster()
+	for range 8 {
+		result, err := insertQueuedJob(ctx, master, input.Job, true)
+		if err != nil {
+			return nil, false, fmt.Errorf("enqueue job: %w", translateError("job", input.Job.ID.String(), err))
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return nil, false, fmt.Errorf("read enqueued job rows: %w", err)
+		}
+		if affected == 1 {
+			copy := *input.Job
+			return &copy, true, nil
+		}
 
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return nil, false, fmt.Errorf("read enqueued job rows: %w", err)
+		row, err := getOne[jobRow](ctx, master, "job", input.Job.DedupeKey, `SELECT `+jobColumns+`
+			FROM jobs WHERE type = ? AND dedupe_key = ? AND dedupe_policy = 'active'
+				AND status IN ('queued', 'running', 'cancel_requested')`, string(input.Job.Type), input.Job.DedupeKey)
+		if store.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		job, err := row.model()
+		return job, false, err
 	}
-
-	if affected == 1 {
-		copy := *input.Job
-		return &copy, true, nil
-	}
-
-	query := `SELECT ` + jobColumns + ` FROM jobs WHERE type = ? AND dedupe_key = ? AND dedupe_policy = ?`
-	if input.Job.DedupePolicy == model.JobDedupeActive {
-		query += ` AND status IN ('queued', 'running', 'cancel_requested')`
-	}
-	row, readErr := getOne[jobRow](
-		ctx, s.GetMaster(), "job", input.Job.DedupeKey,
-		query, string(input.Job.Type), input.Job.DedupeKey, string(input.Job.DedupePolicy),
-	)
-	if readErr != nil {
-		return nil, false, readErr
-	}
-
-	job, err := row.model()
-	return job, false, err
+	return nil, false, errors.New("active Job changed repeatedly during enqueue")
 }
 
 func (s SQLJobStore) enqueuePermanent(ctx context.Context, proposed *model.Job) (*model.Job, bool, error) {
@@ -332,13 +333,7 @@ func (s SQLJobStore) ClaimNext(ctx context.Context, request *store.JobClaimReque
 				AND available_at <= ?
 				AND attempt_count < maximum_attempts
 				AND `+claimTypeCondition(types)+`
-				AND NOT EXISTS (
-					SELECT 1
-					FROM job_attempts
-					WHERE job_attempts.job_id = jobs.id
-						AND job_attempts.node_id = ?
-						AND job_attempts.status = 'incompatible'
-				)
+				AND `+jobCompatibleNode+`
 			ORDER BY available_at, created_at, id
 			FOR UPDATE SKIP LOCKED
 			LIMIT 1`,
@@ -401,6 +396,11 @@ func (s SQLJobStore) ClaimNext(ctx context.Context, request *store.JobClaimReque
 	return outcome.claim, nil
 }
 
+const jobCompatibleNode = `NOT EXISTS (
+	SELECT 1 FROM job_attempts
+	WHERE job_attempts.job_id = jobs.id AND job_attempts.node_id = ? AND job_attempts.status = 'incompatible'
+)`
+
 type jobNextDueRow struct {
 	Type        string    `db:"type"`
 	AvailableAt time.Time `db:"available_at"`
@@ -408,7 +408,11 @@ type jobNextDueRow struct {
 
 // NextDue reads each type's earliest claimable Job in one statement over the
 // type-first claim index, so a dispatcher can sleep until work is due.
-func (s SQLJobStore) NextDue(ctx context.Context, types []model.JobType) (map[model.JobType]time.Time, error) {
+func (s SQLJobStore) NextDue(ctx context.Context, types []model.JobType, nodeID string) (map[model.JobType]time.Time, error) {
+	nodeID = strings.TrimSpace(nodeID)
+	if nodeID == "" {
+		return nil, store.NewErrInvalidInput("job", "node_id", nil)
+	}
 	if len(types) == 0 {
 		return map[model.JobType]time.Time{}, nil
 	}
@@ -421,7 +425,8 @@ func (s SQLJobStore) NextDue(ctx context.Context, types []model.JobType) (map[mo
 		WHERE status = 'queued'
 			AND attempt_count < maximum_attempts
 			AND type = ANY(?)
-		GROUP BY type`, pq.Array(names))
+			AND `+jobCompatibleNode+`
+		GROUP BY type`, pq.Array(names), nodeID)
 	if readErr2 != nil {
 		return nil, fmt.Errorf("read next due jobs: %w", readErr2)
 	}
@@ -733,12 +738,12 @@ func (s SQLJobStore) Complete(ctx context.Context, input *store.JobCompletion) (
 		var attemptStatus model.JobAttemptStatus
 		var updated *model.Job
 		kind, code := input.Kind, input.PublicErrorCode
-		if job.Status == model.JobStatusCancelRequested &&
-			(kind == store.JobCompletionRetryableFailure || kind == store.JobCompletionRelinquished) {
-			// Cancellation was requested while the handler ran. A requeue cannot
-			// leave cancel_requested, so the attempt honors the cancellation as
-			// lease expiry does instead of failing to complete.
-			kind, code = store.JobCompletionCanceled, "job.canceled"
+		if job.Status == model.JobStatusCancelRequested {
+			switch kind {
+			case store.JobCompletionRetryableFailure, store.JobCompletionRelinquished, store.JobCompletionReleased,
+				store.JobCompletionPermanentFailure:
+				kind, code = store.JobCompletionCanceled, "job.canceled"
+			}
 		}
 
 		switch kind {
@@ -755,6 +760,9 @@ func (s SQLJobStore) Complete(ctx context.Context, input *store.JobCompletion) (
 		case store.JobCompletionRelinquished:
 			attemptStatus = model.JobAttemptStatusIncompatible
 			updated, err = job.Relinquish(code, jobAt.Add(input.RetryDelay), jobAt)
+		case store.JobCompletionReleased:
+			attemptStatus = model.JobAttemptStatusCanceled
+			updated, err = job.Release(jobAt)
 		case store.JobCompletionPermanentFailure:
 			attemptStatus = model.JobAttemptStatusFailed
 			updated, err = job.Fail(code, jobAt)
@@ -793,7 +801,6 @@ func (s SQLJobStore) Complete(ctx context.Context, input *store.JobCompletion) (
 		if err = updateJob(ctx, tx, updated); err != nil {
 			return nil, err
 		}
-
 		return updated, nil
 	})
 }

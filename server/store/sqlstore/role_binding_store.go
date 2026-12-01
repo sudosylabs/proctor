@@ -1225,15 +1225,15 @@ func endRoleBinding(
 		return nil, translateError("role_binding", id, err)
 	}
 	effectiveEnd := at
-	if !time.Time(current.StartAt).Before(at) {
+	if !current.StartAt.Before(at) {
 		databaseNow, err := databaseWallTime(ctx, tx)
 		if err != nil {
 			return nil, err
 		}
-		if databaseNow.After(time.Time(current.StartAt)) {
+		if databaseNow.After(current.StartAt) {
 			return nil, store.NewErrConflict("role_binding", "end_at", nil)
 		}
-		effectiveEnd = time.Time(current.StartAt)
+		effectiveEnd = current.StartAt
 	}
 	if current.RoleName == model.SystemAdministratorRoleName {
 		policy, err := getAccessPolicy(ctx, tx, "FOR SHARE")

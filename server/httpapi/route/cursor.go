@@ -80,8 +80,8 @@ func EncodeCursor[T any](value T, spec CursorSpec[T]) (string, error) {
 	if !utf8.Valid(encoded) || len(encoded) == 0 || len(encoded) > base64.RawURLEncoding.DecodedLen(spec.MaximumEncodedLength) {
 		return "", invalidOpaqueCursorError(spec.Label, errors.New("encoded document exceeds the safety bound"))
 	}
-	if err := scanOpaqueCursorJSONObject(encoded, spec.Members); err != nil {
-		return "", invalidOpaqueCursorError(spec.Label, err)
+	if scanErr := scanOpaqueCursorJSONObject(encoded, spec.Members); scanErr != nil {
+		return "", invalidOpaqueCursorError(spec.Label, scanErr)
 	}
 	if spec.scope != "" {
 		encoded, err = marshalCursor(cursorEnvelope{Scope: spec.scope, Position: encoded})

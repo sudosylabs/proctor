@@ -124,11 +124,11 @@ func (d *reliableDelivery) enqueue(node *hashimemberlist.Node, payload []byte, p
 	}
 }
 
-func (lane *reliableQueue) pop() reliableEnvelope {
-	envelope := lane.envelopes[0]
-	lane.envelopes[0] = reliableEnvelope{}
-	lane.envelopes = lane.envelopes[1:]
-	lane.bytes -= len(envelope.payload)
+func (q *reliableQueue) pop() reliableEnvelope {
+	envelope := q.envelopes[0]
+	q.envelopes[0] = reliableEnvelope{}
+	q.envelopes = q.envelopes[1:]
+	q.bytes -= len(envelope.payload)
 	return envelope
 }
 

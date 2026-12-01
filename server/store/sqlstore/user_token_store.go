@@ -824,10 +824,16 @@ func (s SQLUserTokenStore) Get(ctx context.Context, id model.UserTokenID) (*mode
 	return row.model()
 }
 
-func (s SQLUserTokenStore) GetByHash(
-	ctx context.Context,
-	tokenHash string,
-	purpose model.UserTokenPurpose,
+func (s SQLUserTokenStore) GetByHash(ctx context.Context, tokenHash string, purpose model.UserTokenPurpose) (*model.UserToken, error) {
+	return s.getByHash(ctx, tokenHash, purpose, false)
+}
+
+func (s SQLUserTokenStore) GetActiveByHash(ctx context.Context, tokenHash string, purpose model.UserTokenPurpose) (*model.UserToken, error) {
+	return s.getByHash(ctx, tokenHash, purpose, true)
+}
+
+func (s SQLUserTokenStore) getByHash(
+	ctx context.Context, tokenHash string, purpose model.UserTokenPurpose, active bool,
 ) (*model.UserToken, error) {
 	if !model.IsValidTokenHash(tokenHash) || !purpose.IsValid() {
 		return nil, store.NewErrInvalidInput("user_token", "lookup", nil)
@@ -837,7 +843,12 @@ func (s SQLUserTokenStore) GetByHash(
 		"user_tokens.token_hash": tokenHash,
 		"user_tokens.purpose":    purpose,
 	})
-	row, readErr := getOneBuilder[userTokenRow](ctx, s.GetMaster(), "user_token", "", query)
+	executor := s.GetMaster()
+	if active {
+		query = query.Where("user_tokens.archived_at IS NULL AND user_tokens.consumed_at IS NULL").
+			Where("user_tokens.expires_at > "+sqlClockNow, executor.clock().offsetMicroseconds())
+	}
+	row, readErr := getOneBuilder[userTokenRow](ctx, executor, "user_token", "", query)
 	if readErr != nil {
 		return nil, readErr
 	}

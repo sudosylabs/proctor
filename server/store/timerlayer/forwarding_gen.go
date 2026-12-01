@@ -172,6 +172,7 @@ const (
 	methodFinishWriter                             methodName = "finish_writer"
 	methodGet                                      methodName = "get"
 	methodGetAcademicUnitID                        methodName = "get_academic_unit_id"
+	methodGetActiveByHash                          methodName = "get_active_by_hash"
 	methodGetAttemptScreenClip                     methodName = "get_attempt_screen_clip"
 	methodGetByClaimHash                           methodName = "get_by_claim_hash"
 	methodGetByEmail                               methodName = "get_by_email"
@@ -3840,6 +3841,12 @@ func (s *timedUserTokenStore) Get(arg0 context.Context, arg1 model.UserTokenID) 
 func (s *timedUserTokenStore) GetByHash(arg0 context.Context, arg1 string, arg2 model.UserTokenPurpose) (*model.UserToken, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateUserToken, methodGetByHash), func(callCtx context.Context) (*model.UserToken, error) {
 		return s.next.GetByHash(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedUserTokenStore) GetActiveByHash(arg0 context.Context, arg1 string, arg2 model.UserTokenPurpose) (*model.UserToken, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateUserToken, methodGetActiveByHash), func(callCtx context.Context) (*model.UserToken, error) {
+		return s.next.GetActiveByHash(callCtx, arg1, arg2)
 	})
 }
 

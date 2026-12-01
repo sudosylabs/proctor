@@ -291,3 +291,24 @@ func TestCompletePasswordResetUnknownTokenDoesNotSpendPasswordWork(t *testing.T)
 	require.True(t, apperror.Is(err, "authentication.account_token.invalid"), "result=%#v err=%v", result, err)
 	require.Empty(t, hashed, "unknown reset token spent")
 }
+
+func TestCompletePasswordResetHistoricalTokenDoesNotSpendPasswordWork(t *testing.T) {
+	t.Parallel()
+	user := accountTokenTestUser("eligible@example.edu")
+	var hashed []string
+	app := newAccountTokenTestApp(t, accountTokenTestDependencies{
+		users: &accountTokenUserStoreFake{byID: user}, passwords: &accountTokenPasswordStoreFake{},
+		tokens: &accountTokenStoreFake{
+			byHash:          &model.UserToken{UserID: user.ID, Purpose: model.UserTokenPasswordReset},
+			activeByHashErr: store.NewErrNotFound("user_token", ""),
+		},
+		institution: &model.Institution{ID: model.NewInstitutionID()},
+		hasher:      accountTokenTestHasher(t, "encoded-password", &hashed),
+	})
+	result, err := app.CompletePasswordReset(t.Context(), invocation.Invocation{}, CompletePasswordResetCommand{
+		Token: model.NewCredentialToken(), Password: "NewCorrectHorseBatteryStaple1!", Source: "192.0.2.9",
+	})
+	require.Nil(t, result)
+	require.True(t, apperror.Is(err, "authentication.account_token.invalid"))
+	require.Empty(t, hashed, "historical reset token consumed hashing work")
+}

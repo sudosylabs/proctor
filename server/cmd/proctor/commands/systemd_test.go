@@ -164,13 +164,14 @@ func TestSystemdSupervisorBracketsReloadAndReportsReadyAfterAFailure(t *testing.
 		notify:       recorder.notify,
 		monotonicNow: func() (time.Duration, error) { return 1500 * time.Millisecond, nil },
 	}
+	require.NoError(t, supervisor.ready(t.Context()))
 	reloadErr := errors.New("invalid configuration")
 	err := supervisor.reload(context.Background(), func(ctx context.Context) error {
 		_ = recorder.notify(ctx, "reload")
 		return reloadErr
 	})
 	require.ErrorIs(t, err, reloadErr)
-	require.Equal(t, []string{"RELOADING=1\nMONOTONIC_USEC=1500000", "reload", systemdReadyMessage}, recorder.snapshot())
+	require.Equal(t, []string{systemdReadyMessage, "RELOADING=1\nMONOTONIC_USEC=1500000", "reload", systemdReadyMessage}, recorder.snapshot())
 }
 
 func TestSystemdSupervisorReportsShutdownStart(t *testing.T) {
@@ -321,4 +322,18 @@ func TestSendSystemdNotificationRejectsShortWrite(t *testing.T) {
 	connection := &systemdNotificationConnectionFake{shortWrite: true}
 	err := sendSystemdNotification(context.Background(), connection, time.Second, systemdStoppingMessage)
 	require.ErrorIs(t, err, io.ErrShortWrite, "short notification write")
+}
+
+func TestSystemdReloadBeforeReadinessDoesNotAnnounceReady(t *testing.T) {
+	t.Parallel()
+	recorder := &notificationRecorder{}
+	supervisor := &systemdSupervisor{notify: recorder.notify, monotonicNow: func() (time.Duration, error) { return time.Second, nil }}
+	var called bool
+
+	require.NoError(t, supervisor.reload(t.Context(), func(context.Context) error {
+		called = true
+		return nil
+	}))
+	require.True(t, called)
+	require.Empty(t, recorder.snapshot())
 }

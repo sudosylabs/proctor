@@ -528,7 +528,7 @@ func TestMailDeliveryRecovery(t *testing.T, ss store.Store) {
 
 		result, err := ss.Mail().ReconcileFailedDeliveries(ctx, 1)
 		require.NoError(t, err)
-		require.EqualValues(t, 1, result.Affected)
+		require.Equal(t, 1, result.Affected)
 		loaded, err := ss.Mail().GetDelivery(ctx, delivery.ID)
 		require.NoError(t, err)
 		require.Equal(t, model.MailDeliveryFailed, loaded.State)

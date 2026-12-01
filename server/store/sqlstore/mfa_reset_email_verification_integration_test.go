@@ -42,10 +42,10 @@ func TestMFAResetWaitsForEmailVerification(t *testing.T) {
 
 	require.Eventually(t, func() bool {
 		var blocked bool
-		err := persistence.GetMaster().Get(ctx, &blocked, `SELECT EXISTS (
+		queryErr := persistence.GetMaster().Get(ctx, &blocked, `SELECT EXISTS (
             SELECT 1 FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))
         )`, verifierPID)
-		return err == nil && blocked
+		return queryErr == nil && blocked
 	}, time.Second, 5*time.Millisecond, "reset overtook the unfinished email verification")
 	// The verifier can still take the user row needed to mark the address
 	// verified while the reset is waiting to retire the token.

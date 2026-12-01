@@ -80,7 +80,7 @@ func (s SQLPersonalAccessTokenStore) PrepareMutation(
 		if err := validatePersonalAccessTokenPreparationAudit(input, candidate); err != nil {
 			return nil, err
 		}
-		if err := requireMFARecoveryPATSource(ctx, tx, input.UserID.String(), candidate.SessionID.String()); err != nil {
+		if err := requireLiveCredentialMutationSession(ctx, tx, input.UserID.String(), candidate.SessionID.String()); err != nil {
 			return nil, err
 		}
 

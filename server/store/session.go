@@ -240,6 +240,7 @@ type SessionRotation struct {
 	RevokedAccessHashes []string
 	ReplayDetected      bool
 	Expired             bool
+	InactiveUser        bool
 }
 
 // SessionCredentialStore resolves bearer credentials and rotates refresh

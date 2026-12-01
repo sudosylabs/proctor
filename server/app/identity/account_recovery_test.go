@@ -319,6 +319,7 @@ type accountTokenStoreFake struct {
 	issueErr               error
 	byHash                 *model.UserToken
 	byHashErr              error
+	activeByHashErr        error
 	consumeVerificationErr error
 	consumeReset           func(string, string, time.Time, *model.AuditEvent) (*store.PasswordResetResult, error)
 	consumeResetInput      func(*store.PasswordResetCompletion)
@@ -355,6 +356,13 @@ func (s *accountTokenStoreFake) GetByHash(context.Context, string, model.UserTok
 		return nil, store.NewErrNotFound("user_token", "")
 	}
 	return s.byHash, nil
+}
+
+func (s *accountTokenStoreFake) GetActiveByHash(ctx context.Context, hash string, purpose model.UserTokenPurpose) (*model.UserToken, error) {
+	if s.activeByHashErr != nil {
+		return nil, s.activeByHashErr
+	}
+	return s.GetByHash(ctx, hash, purpose)
 }
 
 func (s *accountTokenStoreFake) ConsumeEmailVerification(ctx context.Context, input *store.EmailVerificationConsumption) (*store.EmailVerificationResult, error) {

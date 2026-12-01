@@ -204,17 +204,8 @@ func resetMFAUserAccess(ctx context.Context, tx *sqlxTxWrapper, userID model.Use
 		sessions = append(sessions, session)
 	}
 
-	if _, execErr := tx.Exec(
-		ctx,
-		`UPDATE personal_access_tokens
-		SET updated_at = GREATEST(updated_at, ?), revoked_at = ?
-		WHERE user_id = ?
-			AND revoked_at IS NULL`,
-		at,
-		at,
-		userID.String(),
-	); execErr != nil {
-		return nil, execErr
+	if _, revokeErr := revokeUserPersonalAccessTokens(ctx, tx, userID.String(), at); revokeErr != nil {
+		return nil, revokeErr
 	}
 
 	preparations := []personalAccessTokenPreparationRow{}

@@ -115,7 +115,7 @@ func (s *Service) RefreshSession(
 		return nil, nil, authenticationUnavailable(err)
 	}
 
-	if rotation.ReplayDetected || rotation.Expired {
+	if rotation.ReplayDetected || rotation.Expired || rotation.InactiveUser {
 		s.sessionsRevoked(
 			ctx,
 			rotation.Session.UserID,
@@ -123,43 +123,9 @@ func (s *Service) RefreshSession(
 			rotation.RevokedAccessHashes,
 			rotation.FencedAttempts...,
 		)
-	} else {
-		s.authenticationCacheInvalidated(
-			ctx,
-			rotation.Session.UserID.String(),
-			rotation.RevokedAccessHashes,
-		)
-	}
-
-	if rotation.ReplayDetected || rotation.Expired {
 		return nil, nil, access.InvalidTokenAppError()
 	}
-
-	account, err := s.users.Get(ctx, rotation.Session.UserID)
-	if err != nil || !account.IsActive() {
-		if err == nil {
-			withdrawn, withdrawErr := s.sessions.Withdraw(
-				ctx,
-				&store.SessionWithdrawal{
-					ID:        rotation.Session.ID,
-					UserID:    rotation.Session.UserID,
-					RevokedAt: now,
-					Reason:    model.SessionRevocationInactiveUser,
-				},
-			)
-			if withdrawErr == nil {
-				s.sessionsRevoked(
-					ctx,
-					rotation.Session.UserID,
-					[]model.SessionID{rotation.Session.ID},
-					withdrawn.TokenHashes,
-					withdrawn.FencedAttempts...,
-				)
-			}
-		}
-
-		return nil, nil, access.InvalidTokenAppError()
-	}
+	s.authenticationCacheInvalidated(ctx, rotation.Session.UserID.String(), rotation.RevokedAccessHashes)
 
 	return rotation.Session, &model.AuthenticationTokens{
 		TokenType:        tokenTypeForSession(rotation.Session),

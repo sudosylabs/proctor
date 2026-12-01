@@ -364,6 +364,22 @@ func TestRenameDesktopRegistrationRefusals(t *testing.T) {
 	}
 }
 
+func TestListSessionsRequiresAnInteractiveCredential(t *testing.T) {
+	t.Parallel()
+	f := newDeviceRenameFixture(t)
+	f.principal = model.Principal{
+		UserID: f.principal.UserID, CredentialID: f.principal.CredentialID,
+		CredentialType: model.CredentialPersonalAccessToken, AuthenticationMethod: "personal_access_token",
+		ClientType: model.SessionClientCLI, CredentialScopes: []string{string(model.ActionClassView)},
+	}
+	require.NoError(t, f.principal.Validate())
+
+	_, err := f.service.ListSessions(t.Context(), f.inv())
+
+	require.True(t, apperror.Is(err, "authentication.session_required"), "ListSessions error = %v", err)
+	require.Empty(t, f.events)
+}
+
 func TestListSessionsNamesDesktopSessionsByTheirRegistration(t *testing.T) {
 	t.Parallel()
 	t.Run("a Desktop Session reads the caller's registrations once", func(t *testing.T) {

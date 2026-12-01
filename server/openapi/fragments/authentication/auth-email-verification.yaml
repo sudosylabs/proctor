@@ -114,7 +114,7 @@ paths:
       operationId: undoEmailChange
       summary: Undo an email change from the previous address
       description: >-
-        Uses up the one-time undo token that Proctor emails to an account's previous address when its email changes. Within the configured undo window, it restores that address as the account's verified email, cancels pending verification and password-reset links, signs out every Session of the account and records an audit event. An invalid, expired or already used token reveals no account details. If another account now uses the previous address, the undo is refused.
+        Uses up the one-time undo token that Proctor emails to an account's previous address when its email changes. Within the configured undo window, it restores that address as the account's verified email, cancels pending verification and password-reset links, signs out every Session of the account, revokes all its personal access tokens and records an audit event. An invalid, expired or already used token reveals no account details. If another account now uses the previous address, the undo is refused.
       tags:
         - Authentication
       x-proctor-auth: public

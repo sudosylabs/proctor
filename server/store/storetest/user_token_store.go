@@ -572,11 +572,33 @@ func findUserTokenDelivery(t *testing.T, ctx context.Context, ss store.Store, to
 	return nil
 }
 
+func saveRecoveryTestPAT(t *testing.T, ctx context.Context, ss store.Store, user model.UserID, session model.SessionID) *model.PersonalAccessToken {
+	t.Helper()
+	institution, err := ss.Institution().GetSingleton(ctx)
+	require.NoError(t, err)
+	prepared, err := ss.PersonalAccessToken().PrepareMutation(ctx, &store.PersonalAccessTokenMutationPreparation{
+		UserID: user, Kind: store.PersonalAccessTokenMutationCreate, Lifetime: time.Minute,
+		AuditEvent: personalAccessTokenAuditDraft(user, session, institution.ID, store.PersonalAccessTokenMutationCreate, nil),
+	})
+	require.NoError(t, err)
+	token := newPersonalAccessToken(user.String(), model.NewCredentialToken(), prepared.ActionAt)
+	result, err := ss.PersonalAccessToken().Create(ctx, &store.PersonalAccessTokenCreationMutation{
+		Token: token, MaximumActive: 10, MinimumLifetime: time.Second, MaximumLifetime: 48 * time.Hour, PreparationID: prepared.ID,
+		Notice: PersonalAccessTokenNoticeFixture(t, user, model.MailTemplateIdentityPersonalAccessTokenCreated, prepared.ActionAt, token.ExpiresAt),
+	})
+	require.NoError(t, err)
+	return result.Token
+}
+
 func testPasswordResetRevokesSessionsAndAudits(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	institution := saveInstitution(t, ctx, ss)
 	user, credential := saveLocalUser(t, ctx, ss)
 	session, _, raw := saveSession(t, ctx, ss, user.ID.String(), 10)
+	pat := saveRecoveryTestPAT(t, ctx, ss, user.ID, session.ID)
+	other := saveUser(t, ctx, ss)
+	otherSession, _, _ := saveSession(t, ctx, ss, other.ID.String(), 10)
+	otherPAT := saveRecoveryTestPAT(t, ctx, ss, other.ID, otherSession.ID)
 	token := newUserToken(user, model.UserTokenPasswordReset)
 	token, err := issueUserToken(t, ss,
 		ctx,
@@ -620,6 +642,10 @@ func testPasswordResetRevokesSessionsAndAudits(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.True(t, resolved.RevokedAt.Time.Equal(transitionAt), "reset session remained active: %#v %#v", resolved, resolvedSession)
 	require.True(t, resolvedSession.RevokedAt.Time.Equal(transitionAt), "reset session remained active: %#v %#v", resolved, resolvedSession)
+	_, err = ss.PersonalAccessToken().Resolve(ctx, pat.TokenHash, transitionAt, time.Minute)
+	require.True(t, store.IsNotFound(err), "reset left personal access token active: %v", err)
+	_, err = ss.PersonalAccessToken().Resolve(ctx, otherPAT.TokenHash, transitionAt, time.Minute)
+	require.NoError(t, err, "reset revoked a different user's token")
 	audits, err := ss.Audit().List(ctx, store.AuditListOptions{
 		Actions:    []string{"authentication.password_reset.complete"},
 		Limit:      10,
@@ -630,6 +656,7 @@ func testPasswordResetRevokesSessionsAndAudits(t *testing.T, ss store.Store) {
 	require.Equal(t, user.ID.String(), audits[0].Resource.ID)
 	require.Equal(t, model.AuditStatusSuccess, audits[0].Status)
 	require.True(t, audits[0].CreatedAt.Equal(transitionAt))
+	require.JSONEq(t, `{"revoked_personal_access_token_count":1}`, string(audits[0].Result))
 }
 
 func testPasswordResetMailFailureRollsBackMutation(t *testing.T, ss store.Store) {
@@ -637,6 +664,7 @@ func testPasswordResetMailFailureRollsBackMutation(t *testing.T, ss store.Store)
 	institution := saveInstitution(t, ctx, ss)
 	user, credential := saveLocalUser(t, ctx, ss)
 	session, _, _ := saveSession(t, ctx, ss, user.ID.String(), 10)
+	pat := saveRecoveryTestPAT(t, ctx, ss, user.ID, session.ID)
 	token := newUserToken(user, model.UserTokenPasswordReset)
 	token, err := issueUserToken(t, ss, ctx, token,
 		userTokenAudit("authentication.password_reset.request", user.ID.String(), institution.ID.String()))
@@ -658,6 +686,8 @@ func testPasswordResetMailFailureRollsBackMutation(t *testing.T, ss store.Store)
 	retainedSession, err := ss.Session().Get(ctx, session.ID)
 	require.NoError(t, err)
 	require.False(t, retainedSession.RevokedAt.Valid)
+	_, err = ss.PersonalAccessToken().Resolve(ctx, pat.TokenHash, now, time.Minute)
+	require.NoError(t, err, "failed reset consumed personal access token")
 	retainedToken, err := ss.UserToken().GetByHash(ctx, token.TokenHash, token.Purpose)
 	require.NoError(t, err)
 	require.False(t, retainedToken.ConsumedAt.Valid)

@@ -446,7 +446,7 @@ func (s SQLPasswordCredentialStore) Change(
 		if err := lockUserSessions(ctx, tx, input.UserID.String()); err != nil {
 			return nil, err
 		}
-		if err := requireMFARecoveryAuthenticationMethodSource(ctx, tx, input.UserID, input.AuditEventID); err != nil {
+		if err := requireLiveCredentialMutationSession(ctx, tx, input.UserID.String(), input.KeepSessionID.String()); err != nil {
 			return nil, err
 		}
 		if err := requireActiveUser(ctx, tx, input.UserID.String(), false); err != nil {

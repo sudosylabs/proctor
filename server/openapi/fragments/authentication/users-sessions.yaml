@@ -203,6 +203,7 @@ paths:
       x-proctor-auth: session_required
       x-proctor-error-codes:
         - authentication.internal
+        - authentication.session_required
         - request.invalid
         - authentication.required
         - authentication.token_invalid

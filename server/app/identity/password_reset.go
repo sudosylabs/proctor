@@ -193,7 +193,7 @@ func (s *Service) CompletePasswordReset(
 		"password_reset_token",
 	)
 	now := model.TimeUTC(s.now())
-	token, err := s.userTokens.GetByHash(ctx, model.HashToken(command.Token), model.UserTokenPasswordReset)
+	token, err := s.userTokens.GetActiveByHash(ctx, model.HashToken(command.Token), model.UserTokenPasswordReset)
 	if err != nil {
 		if store.IsNotFound(err) {
 			return nil, invalidAccountCredential()
@@ -207,6 +207,10 @@ func (s *Service) CompletePasswordReset(
 			return nil, invalidAccountCredential()
 		}
 		return nil, accountRecoveryStoreFailure(err)
+	}
+
+	if !user.IsActive() {
+		return nil, invalidAccountCredential()
 	}
 
 	// Hash only for a live token's account: the hashing permit is shared with

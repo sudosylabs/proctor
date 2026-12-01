@@ -118,6 +118,44 @@ func TestPersonalAccessTokenPreparationExpiryIsCheckedAfterUserFence(t *testing.
 	require.True(t, store.IsConflict((<-result)), "ChangeState() after blocked expiry error")
 }
 
+func TestPersonalAccessTokenMutationRequiresLiveSourceSession(t *testing.T) {
+	t.Parallel()
+	persistence := openTestStore(t)
+	resetTestStore(t, persistence)
+	ctx := t.Context()
+	institution, err := persistence.SeedInstitution(ctx, &model.Institution{Name: "pat-source", DisplayName: "PAT Source"})
+	require.NoError(t, err)
+	user := saveIntegrationUser(t, ctx, persistence, &model.User{Username: "pat-source", Email: "pat-source@example.edu"})
+	session := savePersonalAccessTokenMutationSession(t, ctx, persistence, user.ID)
+	token := &model.PersonalAccessToken{
+		UserID: user.ID, Description: "source fence", TokenHash: model.HashToken(model.NewCredentialToken()),
+		Scopes: []string{string(model.ActionClassView)}, ExpiresAt: storetest.DatabaseNow(t, persistence).Add(time.Hour),
+	}
+	token.PrepareCreate(model.NewPersonalAccessTokenID(), storetest.DatabaseNow(t, persistence))
+	require.NoError(t, insertPersonalAccessToken(ctx, persistence.GetMaster(), token))
+	audit := personalAccessTokenPreparationAudit(user.ID, session.ID, institution.ID)
+	audit.Action = "personal_access_token.disable"
+	input := &store.PersonalAccessTokenMutationPreparation{
+		UserID: user.ID, TokenID: token.ID, Kind: store.PersonalAccessTokenMutationDisable,
+		Lifetime: 30 * time.Second, AuditEvent: audit,
+	}
+	preparation, err := persistence.PersonalAccessToken().PrepareMutation(ctx, input)
+	require.NoError(t, err)
+	_, err = persistence.Session().Withdraw(ctx, &store.SessionWithdrawal{
+		ID: session.ID, UserID: user.ID, Reason: model.SessionRevocationInactiveUser,
+		RevokedAt: storetest.DatabaseNow(t, persistence),
+	})
+	require.NoError(t, err)
+
+	_, err = persistence.PersonalAccessToken().ChangeState(ctx, &store.PersonalAccessTokenStateMutation{
+		ID: token.ID, UserID: user.ID, Disabled: true, MaximumActive: 10, PreparationID: preparation.ID,
+		Notice: storetest.PersonalAccessTokenNoticeFixture(t, user.ID, model.MailTemplateIdentityPersonalAccessTokenDisabled, preparation.ActionAt, token.ExpiresAt),
+	})
+	require.True(t, store.IsNotFound(err), "revoked caller finished token mutation: %v", err)
+	_, err = persistence.PersonalAccessToken().PrepareMutation(ctx, input)
+	require.True(t, store.IsNotFound(err), "revoked caller prepared token mutation: %v", err)
+}
+
 func personalAccessTokenPreparationAudit(userID model.UserID, sessionID model.SessionID, institutionID model.InstitutionID) *model.AuditEvent {
 	return &model.AuditEvent{
 		ActorID: userID, SessionID: sessionID, Action: "personal_access_token.create",

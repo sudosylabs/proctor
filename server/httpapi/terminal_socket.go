@@ -94,6 +94,9 @@ func serveTerminal(
 	if err != nil {
 		return websocket.BinarySocketDone
 	}
+	if err := session.Check(ctx); err != nil {
+		return terminalCheckFailure(ctx, err)
+	}
 	var from uint64
 	switch {
 	case len(first) == 9 && first[0] == terminalFrameAttach:
@@ -128,8 +131,8 @@ func serveTerminal(
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if errors.Is(session.Check(ctx), environment.ErrTerminalAccessEnded) {
-					ended <- websocket.BinarySocketAccessEnded
+				if err := session.Check(ctx); err != nil {
+					ended <- terminalCheckFailure(ctx, err)
 					return
 				}
 			}
@@ -140,6 +143,17 @@ func serveTerminal(
 	_ = attachment.Close()
 	group.Wait()
 	return outcome
+}
+
+func terminalCheckFailure(ctx context.Context, err error) websocket.BinarySocketOutcome {
+	switch {
+	case ctx.Err() != nil:
+		return websocket.BinarySocketDone
+	case errors.Is(err, environment.ErrTerminalAccessEnded):
+		return websocket.BinarySocketAccessEnded
+	default:
+		return websocket.BinarySocketFailed
+	}
 }
 
 // pumpTerminalOutput sends the terminal's output until it exits or ends.

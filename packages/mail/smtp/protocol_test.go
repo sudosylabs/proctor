@@ -180,6 +180,21 @@ func serveSMTP(connection net.Conn, response func(command string) string) error 
 				if _, err := writer.WriteString("250 2.0.0 ok\r\n"); err != nil {
 					return err
 				}
+			case command == "DATA":
+				if _, err := writer.WriteString("354 send message\r\n"); err != nil {
+					return err
+				}
+				if err := writer.Flush(); err != nil {
+					return err
+				}
+				for scanner.Scan() && scanner.Text() != "." {
+				}
+				if scanner.Text() != "." {
+					return errors.New("incomplete SMTP test message")
+				}
+				if _, err := writer.WriteString("250 2.0.0 accepted\r\n"); err != nil {
+					return err
+				}
 			case command == "QUIT":
 				if _, err := writer.WriteString("221 2.0.0 bye\r\n"); err != nil {
 					return err
@@ -274,4 +289,25 @@ func testMessage() mail.Message {
 		Subject: "Test",
 		Text:    "body",
 	}
+}
+
+func TestSMTPRenewsTheDeadlineForEachCommand(t *testing.T) {
+	t.Parallel()
+	address, wait := startSMTPServer(t, func(connection net.Conn) error {
+		return serveSMTP(connection, func(command string) string {
+			if strings.HasPrefix(command, "MAIL FROM:") || strings.HasPrefix(command, "RCPT TO:") {
+				time.Sleep(320 * time.Millisecond)
+			}
+			return ""
+		})
+	})
+	sender, err := mailsmtp.New(mailsmtp.Config{Address: address, ServerName: "localhost",
+		Security: mailsmtp.SecurityNone, Timeout: 500 * time.Millisecond, MessageIDDomain: "example.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sender.Send(t.Context(), testMessage()); err != nil {
+		t.Fatalf("Send() failed even though each SMTP command finished within its timeout: %v", err)
+	}
+	wait()
 }

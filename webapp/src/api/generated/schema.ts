@@ -14434,7 +14434,7 @@ export interface components {
          * @description Public reason a mail delivery failed, was suppressed or canceled, or was retried by an operator. The server only uses the values listed here, but later releases may add more. Clients choose their own labels and should show an unknown value in a generic way.
          * @enum {string}
          */
-        MailFailureCode: "mail.delivery.canceled" | "mail.delivery.expired" | "mail.delivery.obsolete" | "mail.delivery.recipient_ineligible" | "mail.delivery.suppressed_disabled" | "mail.message.invalid" | "mail.operator.retry" | "mail.payload.unavailable" | "mail.transport.acceptance_uncertain" | "mail.transport.permanent" | "mail.transport.temporary" | "mail.transport.unknown";
+        MailFailureCode: "mail.delivery.canceled" | "mail.delivery.expired" | "mail.delivery.obsolete" | "mail.delivery.recipient_ineligible" | "mail.delivery.suppressed_disabled" | "mail.delivery.unavailable" | "mail.message.invalid" | "mail.operator.retry" | "mail.payload.unavailable" | "mail.transport.acceptance_uncertain" | "mail.transport.permanent" | "mail.transport.temporary" | "mail.transport.unknown";
         /** @description Which keys encrypt mail payloads, and how many payloads each key still covers. */
         MailKeyStateResponse: {
             /** @description Keys that still encrypt at least one stored payload, at most nine. */

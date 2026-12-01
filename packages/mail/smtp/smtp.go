@@ -187,28 +187,35 @@ func (s *Sender) Send(ctx context.Context, message mail.Message) (mail.Receipt, 
 	}
 	defer cleanup()
 
-	if mailErr := client.Mail(delivery.EnvelopeFrom); mailErr != nil {
+	if mailErr := client.run(func() error { return client.Mail(delivery.EnvelopeFrom) }); mailErr != nil {
 		return mail.Receipt{}, s.smtpError(ctx, "mail-from", mailErr, false)
 	}
 	for _, recipient := range delivery.Recipients {
-		if rcptErr := client.Rcpt(recipient); rcptErr != nil {
+		if rcptErr := client.run(func() error { return client.Rcpt(recipient) }); rcptErr != nil {
 			return mail.Receipt{}, s.smtpError(ctx, "recipient", rcptErr, false)
 		}
 	}
-	data, err := client.Data()
+	var data io.WriteCloser
+	err = client.run(func() error {
+		var dataErr error
+		data, dataErr = client.Data()
+		return dataErr
+	})
 	if err != nil {
 		return mail.Receipt{}, s.smtpError(ctx, "data", err, false)
 	}
-	if _, err := data.Write(delivery.Data); err != nil {
-		_ = data.Close()
-		return mail.Receipt{}, s.smtpError(ctx, "write", err, true)
+	if writeErr := client.run(func() error {
+		_, err := data.Write(delivery.Data)
+		return err
+	}); writeErr != nil {
+		return mail.Receipt{}, s.smtpError(ctx, "write", writeErr, true)
 	}
-	if err := data.Close(); err != nil {
-		return mail.Receipt{}, s.smtpError(ctx, "commit", err, true)
+	if commitErr := client.run(data.Close); commitErr != nil {
+		return mail.Receipt{}, s.smtpError(ctx, "commit", commitErr, true)
 	}
 	// A successful DATA close is the SMTP acceptance boundary. A later QUIT
 	// failure must not invite callers to retry a message the server accepted.
-	_ = client.Quit()
+	_ = client.run(client.Quit)
 	return mail.Receipt{
 		MessageID:  delivery.MessageID,
 		Recipients: append([]string(nil), delivery.Recipients...),
@@ -226,13 +233,38 @@ func (s *Sender) Test(ctx context.Context) error {
 		return err
 	}
 	defer cleanup()
-	if err := client.Quit(); err != nil {
+	if err := client.run(client.Quit); err != nil {
 		return s.smtpError(ctx, "quit", err, false)
 	}
 	return nil
 }
 
-func (s *Sender) connect(ctx context.Context) (*smtp.Client, func(), error) {
+type session struct {
+	*smtp.Client
+	ctx        context.Context
+	connection net.Conn
+	timeout    time.Duration
+}
+
+func (s *session) resetDeadline() error {
+	if err := s.ctx.Err(); err != nil {
+		return err
+	}
+	deadline := time.Now().Add(s.timeout)
+	if contextDeadline, ok := s.ctx.Deadline(); ok && contextDeadline.Before(deadline) {
+		deadline = contextDeadline
+	}
+	return s.connection.SetDeadline(deadline)
+}
+
+func (s *session) run(operation func() error) error {
+	if err := s.resetDeadline(); err != nil {
+		return err
+	}
+	return operation()
+}
+
+func (s *Sender) connect(ctx context.Context) (*session, func(), error) {
 	dialer := &net.Dialer{Timeout: s.timeout}
 	var (
 		connection net.Conn
@@ -251,11 +283,8 @@ func (s *Sender) connect(ctx context.Context) (*smtp.Client, func(), error) {
 		}
 	}
 
-	deadline := time.Now().Add(s.timeout)
-	if contextDeadline, ok := ctx.Deadline(); ok && contextDeadline.Before(deadline) {
-		deadline = contextDeadline
-	}
-	if setDeadlineErr := connection.SetDeadline(deadline); setDeadlineErr != nil {
+	relay := &session{ctx: ctx, connection: connection, timeout: s.timeout}
+	if setDeadlineErr := relay.resetDeadline(); setDeadlineErr != nil {
 		_ = connection.Close()
 		return nil, nil, mail.Error("connect", classify(ctx, mail.ErrConnection, setDeadlineErr, false))
 	}
@@ -286,11 +315,14 @@ func (s *Sender) connect(ctx context.Context) (*smtp.Client, func(), error) {
 		_ = client.Close()
 	}
 
-	if s.localName != "" {
-		if err := client.Hello(s.localName); err != nil {
-			cleanup()
-			return nil, nil, mail.Error("hello", classify(ctx, mail.ErrConnection, err, false))
-		}
+	relay.Client = client
+	localName := s.localName
+	if localName == "" {
+		localName = "localhost"
+	}
+	if helloErr := relay.run(func() error { return client.Hello(localName) }); helloErr != nil {
+		cleanup()
+		return nil, nil, mail.Error("hello", classify(ctx, mail.ErrConnection, helloErr, false))
 	}
 	if s.security == SecuritySTARTTLS {
 		if supported, _ := client.Extension("STARTTLS"); !supported {
@@ -298,7 +330,7 @@ func (s *Sender) connect(ctx context.Context) (*smtp.Client, func(), error) {
 			return nil, nil, mail.Error("starttls", mail.WithOutcome(mail.OutcomeTemporary,
 				fmt.Errorf("%w: server does not advertise STARTTLS", mail.ErrTLS)))
 		}
-		if err := client.StartTLS(s.tlsConfig.Clone()); err != nil {
+		if err := relay.run(func() error { return client.StartTLS(s.tlsConfig.Clone()) }); err != nil {
 			cleanup()
 			return nil, nil, mail.Error("starttls", sessionError(ctx, mail.ErrTLS, err))
 		}
@@ -309,12 +341,12 @@ func (s *Sender) connect(ctx context.Context) (*smtp.Client, func(), error) {
 			cleanup()
 			return nil, nil, mail.Error("authenticate", mail.WithOutcome(mail.OutcomeTemporary, err))
 		}
-		if err := client.Auth(auth); err != nil {
+		if err := relay.run(func() error { return client.Auth(auth) }); err != nil {
 			cleanup()
 			return nil, nil, mail.Error("authenticate", sessionError(ctx, mail.ErrAuthentication, err))
 		}
 	}
-	return client, cleanup, nil
+	return relay, cleanup, nil
 }
 
 func (s *Sender) auth(client *smtp.Client) (smtp.Auth, error) {

@@ -48,6 +48,11 @@ func (f *mailMaintenanceFake) SuppressExpired(context.Context, int) (*store.Mail
 	return value, nil
 }
 
+func (f *mailMaintenanceFake) ReconcileFailedDeliveries(context.Context, int) (*store.MailMaintenanceResult, error) {
+	f.calls = append(f.calls, "reconcile_failed")
+	return &store.MailMaintenanceResult{Affected: 1}, nil
+}
+
 func (f *mailMaintenanceFake) CleanupTerminal(context.Context, int) (*store.MailMaintenanceResult, error) {
 	f.calls = append(f.calls, "cleanup_terminal")
 	value := f.cleaned[0]
@@ -82,9 +87,9 @@ func TestMailCleanupJobBoundsPagesAndReportsSafeCounts(t *testing.T) {
 	descriptor := NewMailCleanup(deliveries, sittings, metrics, nil, nil).Descriptor
 	outcome := descriptor.Handler.Run(context.Background(), job.NewExecution(record, nil, nil, nil))
 	require.Equal(t, job.OutcomeSucceeded, outcome.Kind)
-	require.Equal(t, `{"fanouts_terminalized":5,"fanout_deliveries_suppressed":3,"expired":3,"deleted":3}`, string(outcome.Result))
+	require.Equal(t, `{"fanouts_terminalized":5,"fanout_deliveries_suppressed":3,"expired":3,"stranded_failed":1,"deleted":3}`, string(outcome.Result))
 	require.Equal(t, 2, sittings.calls, "Sitting fan-out maintenance calls")
-	require.Equal(t, []string{"cleanup_terminal", "suppress_expired", "suppress_expired"}, deliveries.calls, "one terminal cleanup and two bounded expiry pages")
+	require.Equal(t, []string{"cleanup_terminal", "suppress_expired", "suppress_expired", "reconcile_failed"}, deliveries.calls, "one terminal cleanup and two bounded expiry pages")
 	require.Len(t, metrics.deliveries, 1)
 	require.Equal(t, model.MailDeliveryExpiredCode, metrics.deliveries[0].OutcomeCode)
 }

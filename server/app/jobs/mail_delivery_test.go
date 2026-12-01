@@ -417,3 +417,44 @@ func (s *mailInvalidMessageMetadataStoreFake) StartDelivery(ctx context.Context,
 	delivery.MessageID += "\r\nBcc: hidden@example.test"
 	return delivery, nil
 }
+
+func TestMailDeliveryDoesNotResendAfterAcceptedWriteFailure(t *testing.T) {
+	t.Parallel()
+	at := model.NowUTC()
+	sealer, record, delivery := mailDeliveryHandlerFixture(t, at, time.Hour)
+	persistence := &mailStoreFake{delivery: delivery, completeErr: errors.New("acceptance write unavailable")}
+	sender := &mailSenderFake{enabled: true}
+
+	first := runMailDeliveryJob(persistence, sender, sealer, func() time.Time { return at.Add(time.Second) }, record)
+	require.Equal(t, job.OutcomeRetryableFailure, first.Kind)
+	require.Equal(t, model.MailDeliverySending, persistence.delivery.State)
+	persistence.completeErr = nil
+	second := runMailDeliveryJob(persistence, sender, sealer, func() time.Time { return at.Add(2 * time.Second) }, record)
+
+	require.Len(t, sender.messages, 1, "the transport must only receive one message")
+	require.Equal(t, job.OutcomePermanentFailure, second.Kind)
+	require.Equal(t, model.MailDeliveryFailed, persistence.delivery.State)
+	require.Equal(t, model.MailTransportAcceptanceUncertainCode, persistence.delivery.PublicFailureCode)
+}
+
+func TestMailDeliveryFailsLastJobAttemptBeforeSending(t *testing.T) {
+	t.Parallel()
+	at := model.NowUTC()
+	sealer, record, delivery := mailDeliveryHandlerFixture(t, at, time.Hour)
+	record.AttemptCount = record.MaximumAttempts
+	persistence := &mailStoreFake{delivery: delivery}
+	sender := &mailSenderFake{enabled: true}
+	handler := mailDeliveryHandler{deliveries: persistence, sender: sender, sealer: sealer,
+		relevance: func(context.Context, *model.MailDelivery) (bool, error) {
+			return false, errors.New("relevance lookup unavailable")
+		},
+		now: func() time.Time { return at.Add(time.Second) }}
+
+	outcome := handler.Run(t.Context(), job.NewExecution(record, nil, nil, nil))
+
+	require.Equal(t, job.OutcomePermanentFailure, outcome.Kind)
+	require.Equal(t, model.MailDeliveryFailed, persistence.delivery.State)
+	require.Equal(t, "mail.delivery.unavailable", persistence.delivery.PublicFailureCode)
+	require.Zero(t, persistence.delivery.AttemptCount)
+	require.Empty(t, sender.messages)
+}

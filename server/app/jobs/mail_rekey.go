@@ -50,7 +50,11 @@ func (h mailRekeyHandler) Run(ctx context.Context, execution job.Execution) job.
 	}
 
 	if command.PrimaryKeyID != h.sealer.PrimaryKeyID() {
-		return job.Relinquished("mail.rekey.primary_mismatch", errors.New("mail rekey command requires a different configured primary key"))
+		mismatch := errors.New("mail rekey command requires a different configured primary key")
+		if execution.Attempt.Number >= model.MailRekeyMaximumAttempts {
+			return job.PermanentFailure("mail.rekey.primary_mismatch", mismatch)
+		}
+		return job.Relinquished("mail.rekey.primary_mismatch", mismatch)
 	}
 
 	checkpoint, err := mail.DecodeRekeyCheckpoint(execution.Job.Checkpoint)

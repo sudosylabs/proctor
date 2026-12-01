@@ -17,6 +17,7 @@ components:
         - mail.delivery.obsolete
         - mail.delivery.recipient_ineligible
         - mail.delivery.suppressed_disabled
+        - mail.delivery.unavailable
         - mail.message.invalid
         - mail.operator.retry
         - mail.payload.unavailable

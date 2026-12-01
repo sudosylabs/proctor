@@ -37,7 +37,7 @@ type TerminalAttachment interface {
 	Resize(ctx context.Context, window Window) error
 	// Check reruns the candidate's access check and the environment's,
 	// and reports ErrTerminalAccessEnded once either no longer holds, so a
-	// socket kept open ends. Any other error is transient.
+	// socket kept open ends. Other errors mean access could not be verified.
 	Check(ctx context.Context) error
 	// Close stores the input the session recorded and not yet stored.
 	Close(ctx context.Context)
@@ -154,8 +154,8 @@ func (t *Terminals) ViewTerminal(
 	return screen, terminalFailure(err)
 }
 
-// Check reports ErrTerminalAccessEnded once the session must end. Any other
-// error is transient and the session goes on.
+// Check reports ErrTerminalAccessEnded for revoked access and returns other
+// errors when the session's access cannot be verified.
 func (s *terminalSession) Check(ctx context.Context) error {
 	if err := s.ended(ctx); errors.Is(err, ErrTerminalEnded) {
 		return ErrTerminalAccessEnded

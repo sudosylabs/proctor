@@ -83,9 +83,8 @@ func (r reached) fence() Fence {
 }
 
 // reach reads the environment row and reaches the running machine it
-// names, ensuring exactly the spec the owner ensures. A machine under
-// another epoch is not the row's: the one the row names is gone, and the
-// one Ensure just placed belongs to nobody, so it is given back.
+// names, ensuring exactly the spec the owner ensures. The lease owner
+// retires a grant when the epoch no longer matches the row.
 func (a *Access) reach(ctx context.Context, attemptID model.ExamAttemptID) (reached, error) {
 	row, err := a.environment(ctx, attemptID)
 	if store.IsNotFound(err) {
@@ -106,7 +105,6 @@ func (a *Access) reach(ctx context.Context, attemptID model.ExamAttemptID) (reac
 		return reached{}, fmt.Errorf("%w: %w", ErrEnvironmentNotRunning, err)
 	}
 	if machine.Epoch() != row.Epoch {
-		_ = machine.Revoke(ctx)
 		return reached{}, ErrEnvironmentNotRunning
 	}
 	return reached{row: row, machine: machine}, nil

@@ -18,6 +18,7 @@ import (
 	"mime"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -119,6 +120,8 @@ func writerTag(observation Observation) model.AttemptEnvironmentProcessTag {
 
 // harvestNotes is what one harvest could not store.
 type harvestNotes struct {
+	through     uint64
+	observedAt  time.Time
 	overwritten int
 	lost        []map[string]any
 	refused     int
@@ -193,9 +196,11 @@ func (o *owner) harvest(ctx context.Context) error {
 		case batchDropped:
 		}
 	}
-	o.harvested = o.pending[len(o.pending)-1].HostSequence
+	h.notes.through = o.pending[len(o.pending)-1].HostSequence
+	h.notes.observedAt = o.deps.Now()
+	o.harvestNotes = &h.notes
 	o.pending = nil
-	return h.record(ctx)
+	return o.recordHarvest(ctx)
 }
 
 // planBatch plans the next batch from observations and says how many it
@@ -300,9 +305,14 @@ func (h *harvester) plan(observation Observation) (plannedChange, bool, bool) {
 		if observation.Content == nil || item.SHA256 == observation.Content.SHA256 {
 			return plannedChange{}, true, false
 		}
+		version := h.writeBaseVersion(observation, item)
+		if !version.IsValid() {
+			h.lose(observation, "exam.attempt.workspace.content_conflict")
+			return plannedChange{}, true, false
+		}
 		return link(WorkspaceMutation{
 			Operation: model.AttemptWorkspaceMutationReplaceFile, EntryID: item.ID, ExpectedPath: item.Path,
-			ExpectedContentVersion: baseVersion(observation, item), MediaType: mediaType(observation.Path),
+			ExpectedContentVersion: version, MediaType: mediaType(observation.Path),
 			SHA256: observation.Content.SHA256, Size: observation.Content.Size,
 		}), false, false
 	case ObserveMove:
@@ -349,6 +359,22 @@ func createFile(observation Observation) WorkspaceMutation {
 		mutation.SHA256, mutation.Size = observation.Content.SHA256, observation.Content.Size
 	}
 	return mutation
+}
+
+// writeBaseVersion uses the host's projected version. Before projection, a
+// change from the same unconfirmed guest node can use its own last stored
+// content as long as it is still the current workspace version.
+func (h *harvester) writeBaseVersion(observation Observation, item *entry) model.WorkspaceContentVersion {
+	if observation.ExpectedVersion != "" {
+		return model.WorkspaceContentVersion(observation.ExpectedVersion)
+	}
+	for _, pending := range h.owner.echoes {
+		if pending.nodeIdentity == observation.NodeIdentity && pending.mutation.EntryID == item.ID &&
+			pending.mutation.ResultingVersion == string(item.Version) {
+			return item.Version
+		}
+	}
+	return ""
 }
 
 // baseVersion is the content version a guest change was made against: the
@@ -491,7 +517,8 @@ func (h *harvester) commit(ctx context.Context, batch []plannedChange) (batchOut
 		if err != nil {
 			return 0, o.machineError(err)
 		}
-		o.echoes[change.Cursor] = echo{mutation: mutation, observation: planned.source.HostSequence, content: planned.content}
+		o.echoes[change.Cursor] = echo{mutation: mutation, observation: planned.source.HostSequence,
+			nodeIdentity: planned.source.NodeIdentity, content: planned.content}
 	}
 	return batchCommitted, o.refreshAhead(ctx)
 }
@@ -569,22 +596,28 @@ func (h *harvester) status(name string, status model.AttemptEnvironmentSyncStatu
 	h.owner.row.NoteSyncPath(model.AttemptEnvironmentSyncPath{Path: name, Status: status, Reason: reason})
 }
 
-// record stores what the harvest could not keep, one record per kind.
-func (h *harvester) record(ctx context.Context) error {
-	o := h.owner
-	now := o.deps.Now()
-	if h.notes.overwritten > 0 {
-		if err := o.evidence(ctx, model.AttemptEvidenceOverwritten, 0, now,
-			map[string]any{"overwritten": h.notes.overwritten, "changes": h.notes.lost}); err != nil {
+// recordHarvest retries outstanding evidence before the observation cursor
+// can advance. The workspace writes already committed and must not be replanned.
+func (o *owner) recordHarvest(ctx context.Context) error {
+	notes := o.harvestNotes
+	if notes == nil {
+		return nil
+	}
+	if notes.overwritten > 0 {
+		if err := o.evidence(ctx, model.AttemptEvidenceOverwritten, 0, notes.observedAt,
+			map[string]any{"overwritten": notes.overwritten, "changes": notes.lost}); err != nil {
+			return err
+		}
+		notes.overwritten = 0
+	}
+	if notes.refused > 0 {
+		if err := o.evidence(ctx, model.AttemptEvidenceRefused, 0, notes.observedAt,
+			map[string]any{"refused": notes.refused, "codes": notes.codes, "paths": notes.paths}); err != nil {
 			return err
 		}
 	}
-	if h.notes.refused > 0 {
-		if err := o.evidence(ctx, model.AttemptEvidenceRefused, 0, now,
-			map[string]any{"refused": h.notes.refused, "codes": h.notes.codes, "paths": h.notes.paths}); err != nil {
-			return err
-		}
-	}
+	o.harvested = notes.through
+	o.harvestNotes = nil
 	return nil
 }
 

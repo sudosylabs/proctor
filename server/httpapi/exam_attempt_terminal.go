@@ -314,16 +314,21 @@ func (h examAttemptTerminalHandlers) socket(writer http.ResponseWriter, request 
 	if h.sockets == nil {
 		return apperror.New("websocket.unavailable")
 	}
+	allowMissingOrigin := route.CredentialSourceOf(request.Context) == route.CredentialBearer
+	if !h.sockets.OriginAllowed(request.HTTP.Header.Get("Origin"), allowMissingOrigin) {
+		return apperror.New("websocket.origin.invalid")
+	}
 	session, err := h.app.AttachTerminal(request.Context, request.Invocation(), access, tag)
 	if err != nil {
 		return err
 	}
-	allowMissingOrigin := route.CredentialSourceOf(request.Context) == route.CredentialBearer
+	started := false
 	err = h.sockets.ServeBinary(writer, request.HTTP, allowMissingOrigin, maxTerminalClientMessage,
 		func(ctx context.Context, socket *websocket.BinarySocket) websocket.BinarySocketOutcome {
+			started = true
 			return serveTerminal(ctx, socket, session, h.logger, terminalRecheck)
 		})
-	if err != nil {
+	if !started {
 		session.Close(context.WithoutCancel(request.Context))
 	}
 	return err

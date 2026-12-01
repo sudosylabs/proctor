@@ -44,10 +44,12 @@ type inputRecorder struct {
 	incarnation int64
 	tag         model.AttemptEnvironmentProcessTag
 
-	mu      sync.Mutex
-	through uint64
-	pending *inputChunk
-	timer   *time.Timer
+	mu        sync.Mutex
+	through   uint64
+	window    Window
+	resizedAt time.Time
+	pending   *inputChunk
+	timer     *time.Timer
 }
 
 // inputChunk is one record being gathered.
@@ -105,11 +107,20 @@ func (r *inputRecorder) input(offset uint64, data []byte) {
 		full = append(full, r.takeLocked())
 	}
 	limit := r.terminals.deps.InputChunkBytes
+	if !r.resizedAt.IsZero() && r.pending != nil && r.pending.size > maxInputDetailBytes-2*inputEventOverhead-4 {
+		full = append(full, r.takeLocked())
+	}
 	for len(data) > 0 {
 		chunk := r.chunkLocked()
 		if chunk.bytes == 0 {
 			chunk.offset = offset
 			r.armLocked()
+		}
+		if !r.resizedAt.IsZero() {
+			elapsed := max(0, r.resizedAt.Sub(chunk.started).Milliseconds())
+			chunk.events = append(chunk.events, inputEvent{T: elapsed, Cols: r.window.Cols, Rows: r.window.Rows})
+			chunk.size += inputEventOverhead
+			r.resizedAt = time.Time{}
 		}
 		room := min(limit-chunk.bytes, (maxInputDetailBytes-chunk.size-inputEventOverhead)*3/4)
 		take := min(max(room, 1), len(data))
@@ -130,10 +141,8 @@ func (r *inputRecorder) input(offset uint64, data []byte) {
 func (r *inputRecorder) resize(window Window) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	chunk := r.chunkLocked()
-	elapsed := r.now().Sub(chunk.started).Milliseconds()
-	chunk.events = append(chunk.events, inputEvent{T: elapsed, Cols: window.Cols, Rows: window.Rows})
-	chunk.size += inputEventOverhead
+	r.window = window
+	r.resizedAt = r.now()
 }
 
 func (r *inputRecorder) now() time.Time { return r.terminals.deps.Now() }
@@ -190,6 +199,7 @@ func (c *inputChunk) add(at time.Time, data []byte) {
 // close stores what is left.
 func (r *inputRecorder) close(ctx context.Context) {
 	r.mu.Lock()
+	r.resizedAt = time.Time{}
 	var chunk *inputChunk
 	if r.pending != nil {
 		chunk = r.takeLocked()

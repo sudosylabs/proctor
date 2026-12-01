@@ -10,16 +10,23 @@ package httpapi
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app"
+	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
+	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/httpapi/route/routetest"
 	"github.com/sudosylabs/proctor/server/logging"
+	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/websocket"
 )
 
@@ -251,4 +258,54 @@ func TestTerminalSocketRefusesAnUnknownFirstFrame(t *testing.T) {
 	refused := socket.next(t)
 	require.Equal(t, terminalFrameError, refused[0])
 	require.Equal(t, "request.invalid", string(refused[1:]))
+}
+
+func TestTerminalSocketRejectsOriginBeforeAttaching(t *testing.T) {
+	t.Parallel()
+	hub, err := websocket.NewHub(&app.RealtimeAdmission{}, nil, testLogger(t), "https://proctor.example.test", "test", nil)
+	require.NoError(t, err)
+	handler := examAttemptTerminalHandlers{sockets: hub}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+	req.Header.Set("Origin", "https://foreign.example.test")
+	req.Header.Set(candidateAttemptCredentialHeader, model.NewCredentialToken())
+	req.Header.Set(candidateAttemptConnectionHeader, model.NewAttemptConnectionID().String())
+
+	err = handler.socket(httptest.NewRecorder(), route.Request{Context: t.Context(), HTTP: req,
+		Params: route.Params{"exam_attempt_id": model.NewExamAttemptID().String(), "terminal": "1"}})
+	require.True(t, apperror.Is(err, "websocket.origin.invalid"), "unexpected error: %v", err)
+}
+
+func TestTerminalSocketEndsWhenAccessCannotBeRechecked(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	socket := newPipeSocket()
+	output := &fakeAttachment{events: make(chan environment.ProcessOutput, 1)}
+	output.events <- environment.ProcessOutput{Kind: environment.OutputData, Data: []byte("ready")}
+	session := &fakeTerminalSession{output: output}
+	done := make(chan websocket.BinarySocketOutcome, 1)
+	go func() { done <- serveTerminal(ctx, socket, session, testLogger(t), 5*time.Millisecond) }()
+
+	socket.in <- attachFrame(0)
+	require.Equal(t, terminalFrameOutput, socket.next(t)[0])
+	session.mu.Lock()
+	session.checkErr = errors.New("access lookup unavailable")
+	session.mu.Unlock()
+	select {
+	case outcome := <-done:
+		require.Equal(t, websocket.BinarySocketFailed, outcome)
+	case <-time.After(time.Second):
+		t.Fatal("the socket outlived verifiable access")
+	}
+}
+
+func TestTerminalSocketRechecksAccessBeforeSendingTheFirstScreen(t *testing.T) {
+	t.Parallel()
+	socket := newPipeSocket()
+	session := &fakeTerminalSession{checkErr: errors.New("access lookup unavailable")}
+	socket.in <- []byte{terminalFrameScreen}
+
+	require.Equal(t, websocket.BinarySocketFailed, serveTerminal(t.Context(), socket, session, testLogger(t), time.Hour))
+	require.Empty(t, socket.out)
+	require.True(t, session.closed)
 }

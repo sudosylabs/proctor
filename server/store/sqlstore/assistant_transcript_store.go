@@ -312,38 +312,48 @@ func (s *SQLAssistantTranscriptStore) CompleteModel(ctx context.Context, input *
 		if err != nil {
 			return model.AssistantUsage{}, err
 		}
-		usage := input.Usage
-		if run.ReservedInput < 1 || run.ReservedOutput < 1 || usage.InputTotal() > run.ReservedInput || usage.Output > run.ReservedOutput {
-			return model.AssistantUsage{}, store.NewErrInvalidInput("assistant_model", "usage_reservation", nil)
-		}
-		if _, err = lockAssistantInventory(ctx, tx, input.Access.Editor.AttemptID); err != nil {
+		if err = settleAssistantModel(ctx, tx, input.Access.Editor.AttemptID, &run, input.Usage); err != nil {
 			return model.AssistantUsage{}, err
 		}
-		if _, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_inventories SET input_tokens=input_tokens-?,output_tokens=output_tokens-?
-		WHERE id=? AND submission_id IS NULL`, run.ReservedInput-usage.InputTotal(), run.ReservedOutput-usage.Output, input.Access.Editor.AttemptID.String()); err != nil {
-			return model.AssistantUsage{}, err
-		}
-		_, err = tx.Exec(ctx, `UPDATE exam_attempt_assistant_runs SET
-		reserved_input=0,reserved_output=0,usage_input=usage_input+?,usage_cache_read=usage_cache_read+?,
-		usage_cache_write=usage_cache_write+?,usage_output=usage_output+?,usage_estimated=usage_estimated OR ? WHERE id=?`, usage.Input,
-			usage.CacheRead, usage.CacheWrite, usage.Output, usage.Estimated, input.Access.Editor.AttemptID.String())
-		if err != nil {
-			return model.AssistantUsage{}, err
-		}
-		run.UsageInput += usage.Input
-		run.UsageCacheRead += usage.CacheRead
-		run.UsageCacheWrite += usage.CacheWrite
-		run.UsageOutput += usage.Output
-		run.UsageEstimated = run.UsageEstimated || usage.Estimated
-		run.ReservedInput = 0
-		run.ReservedOutput = 0
 		return run.usage(), nil
 	})
 }
 
+func settleAssistantModel(ctx context.Context, tx *sqlxTxWrapper, id model.ExamAttemptID, run *assistantRunRow,
+	usage model.AssistantUsage) error {
+	if run.ReservedInput < 1 || run.ReservedOutput < 1 || usage.InputTotal() > run.ReservedInput || usage.Output > run.ReservedOutput {
+		return store.NewErrInvalidInput("assistant_model", "usage_reservation", nil)
+	}
+	if _, err := lockAssistantInventory(ctx, tx, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE exam_attempt_assistant_inventories SET input_tokens=input_tokens-?,output_tokens=output_tokens-?
+	WHERE id=? AND submission_id IS NULL`, run.ReservedInput-usage.InputTotal(), run.ReservedOutput-usage.Output, id.String()); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE exam_attempt_assistant_runs SET
+	reserved_input=0,reserved_output=0,usage_input=usage_input+?,usage_cache_read=usage_cache_read+?,
+	usage_cache_write=usage_cache_write+?,usage_output=usage_output+?,usage_estimated=usage_estimated OR ? WHERE id=?`, usage.Input,
+		usage.CacheRead, usage.CacheWrite, usage.Output, usage.Estimated, id.String())
+	if err != nil {
+		return err
+	}
+	run.UsageInput += usage.Input
+	run.UsageCacheRead += usage.CacheRead
+	run.UsageCacheWrite += usage.CacheWrite
+	run.UsageOutput += usage.Output
+	run.UsageEstimated = run.UsageEstimated || usage.Estimated
+	run.ReservedInput = 0
+	run.ReservedOutput = 0
+	return nil
+}
+
 func (s *SQLAssistantTranscriptStore) AppendTurn(ctx context.Context, input *store.AssistantTurnAppend) (*model.AssistantRecord, error) {
-	if input == nil || input.Turn.Role != "assistant" {
+	if input == nil {
 		return nil, store.NewErrInvalidInput("assistant_turn", "append", nil)
+	}
+	if err := input.Validate(); err != nil {
+		return nil, err
 	}
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "append assistant turn", func(ctx context.Context, tx *sqlxTxWrapper) (*model.AssistantRecord, error) {
 		run, _, err := lockAssistantRun(ctx, tx, input.Access, !input.Turn.Final)
@@ -355,6 +365,12 @@ func (s *SQLAssistantTranscriptStore) AppendTurn(ctx context.Context, input *sto
 		}
 		turn := input.Turn
 		if turn.Final {
+			// A lost completion response may already have settled the reservation.
+			if input.PendingModelUsage != nil && (run.ReservedInput != 0 || run.ReservedOutput != 0) {
+				if err = settleAssistantModel(ctx, tx, input.Access.Editor.AttemptID, &run, *input.PendingModelUsage); err != nil {
+					return nil, err
+				}
+			}
 			turn.Usage = run.usage()
 		}
 		record, err := appendAssistantRecord(ctx, tx, input.Access.Editor.AttemptID, model.AssistantRecord{Turn: &turn, Gap: input.Gap}, turn.Final)

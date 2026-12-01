@@ -8,6 +8,8 @@
 package assistant
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -17,6 +19,62 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
+
+type rejectingModelGateway struct{}
+
+func (rejectingModelGateway) Stream(context.Context, ModelRequest) (ModelStream, error) {
+	return nil, &ModelError{Class: ModelRateLimited}
+}
+
+type modelSettlementProbe struct {
+	store.AssistantTranscriptStore
+	usage model.AssistantUsage
+	final *store.AssistantTurnAppend
+	err   error
+}
+
+func (*modelSettlementProbe) ReserveModel(context.Context, *store.AssistantModelReservation) error {
+	return nil
+}
+
+func (p *modelSettlementProbe) CompleteModel(_ context.Context, in *store.AssistantModelCompletion) (model.AssistantUsage, error) {
+	p.usage = in.Usage
+	return in.Usage, p.err
+}
+
+func (p *modelSettlementProbe) AppendTurn(_ context.Context, in *store.AssistantTurnAppend) (*model.AssistantRecord, error) {
+	p.final = in
+	return nil, errors.New("stop before publishing the test record")
+}
+
+func TestRejectedModelStartupRefundsReservation(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	probe := &modelSettlementProbe{}
+	run := &turnRun{ctx: ctx, cancel: cancel, remainingInput: 10_000, remainingOutput: 500, service: &Service{
+		gateway: rejectingModelGateway{}, transcripts: probe, limits: Limits{MaxOutputTokens: 250},
+	}}
+	_, end := run.call("prompt", nil, nil)
+	require.Equal(t, "rate_limited", end.reason)
+	require.Equal(t, model.AssistantUsage{}, probe.usage)
+	require.Equal(t, int64(10_000), run.remainingInput)
+	require.Equal(t, int64(500), run.remainingOutput)
+}
+
+func TestFailedModelSettlementIsRetriedWithTheFinalTurn(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	probe := &modelSettlementProbe{err: errors.New("temporary settlement failure")}
+	run := &turnRun{ctx: ctx, cancel: cancel, remainingInput: 10_000, remainingOutput: 500, service: &Service{
+		gateway: rejectingModelGateway{}, transcripts: probe, limits: Limits{MaxOutputTokens: 250},
+	}, key: store.AssistantRunAccess{TurnID: model.NewAssistantTurnID()}, conversation: model.NewAssistantConversationID(),
+		recipe: store.AssistantRecipe{Model: "provider-model"}}
+	_, end := run.call("prompt", nil, nil)
+	require.NotNil(t, end)
+	run.finish(*end)
+	require.NotNil(t, probe.final)
+	require.Equal(t, &probe.usage, probe.final.PendingModelUsage)
+}
 
 func TestSettlementStaysInsideItsReservation(t *testing.T) {
 	require.Equal(t, model.AssistantUsage{Input: 30, CacheRead: 10, Output: 5},

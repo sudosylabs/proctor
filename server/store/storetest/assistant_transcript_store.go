@@ -82,7 +82,12 @@ func TestAssistantTranscriptStore(t *testing.T, ss store.Store, probe AssistantT
 		require.NoError(t, err)
 		require.Equal(t, int64(25), usage.InputTotal())
 		refreshLease()
-		_, err = transcript.AppendTurn(ctx, &store.AssistantTurnAppend{Access: access,
+		require.NoError(t, transcript.ReserveModel(ctx, &store.AssistantModelReservation{Access: access, InputTokens: 100, OutputTokens: 100}))
+		pendingUsage := model.AssistantUsage{Input: 7, CacheWrite: 3, Output: 4}
+		usage.Input += pendingUsage.Input
+		usage.CacheWrite += pendingUsage.CacheWrite
+		usage.Output += pendingUsage.Output
+		_, err = transcript.AppendTurn(ctx, &store.AssistantTurnAppend{Access: access, PendingModelUsage: &pendingUsage,
 			Turn: model.AssistantTurn{ConversationID: started.ConversationID, TurnID: started.TurnID, Role: "assistant",
 				Model: started.Recipe.Model, Final: true, StopReason: "end_turn"}})
 		require.NoError(t, err)

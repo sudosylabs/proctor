@@ -286,6 +286,11 @@ func TestAcademicPeriodStore(t *testing.T) {
 	StoreTest(t, storetest.TestAcademicPeriodStore)
 }
 
+func TestMailDeliveryRecovery(t *testing.T) {
+	t.Parallel()
+	StoreTest(t, storetest.TestMailDeliveryRecovery)
+}
+
 func TestMailStore(t *testing.T) {
 	t.Parallel()
 	StoreTest(t, storetest.TestMailStore)

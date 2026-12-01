@@ -166,8 +166,13 @@ const (
 	MailDeliveryDisabledCode            = "mail.delivery.suppressed_disabled"
 	MailDeliveryRecipientIneligibleCode = "mail.delivery.recipient_ineligible"
 	MailDeliveryObsoleteCode            = "mail.delivery.obsolete"
-	MailDeliveryCanceledCode            = "mail.delivery.canceled"
-	MailDeliveryOperatorRetryCode       = "mail.operator.retry"
+	// MailRekeyMaximumAttempts is the initial budget and the limit on
+	// claims a mismatched worker can return during one rekey operation.
+	MailRekeyMaximumAttempts = 10
+
+	MailDeliveryUnavailableCode   = "mail.delivery.unavailable"
+	MailDeliveryCanceledCode      = "mail.delivery.canceled"
+	MailDeliveryOperatorRetryCode = "mail.operator.retry"
 
 	MailTransportPermanentCode           = "mail.transport.permanent"
 	MailTransportAcceptanceUncertainCode = "mail.transport.acceptance_uncertain"
@@ -186,6 +191,7 @@ func MailPublicFailureCodes() []string {
 		MailDeliveryObsoleteCode,
 		MailDeliveryRecipientIneligibleCode,
 		MailDeliveryDisabledCode,
+		MailDeliveryUnavailableCode,
 		MailMessageInvalidCode,
 		MailDeliveryOperatorRetryCode,
 		MailPayloadUnavailableCode,
@@ -398,7 +404,7 @@ func (d *MailDelivery) Validate() error {
 			return invalidModelError("MailDelivery.Validate", "mail_delivery", "", "invalid accepted mail delivery", "")
 		}
 	case MailDeliveryFailed:
-		if d.AttemptCount == 0 || d.PublicFailureCode == "" || !d.FailedAt.Time.Equal(d.UpdatedAt) {
+		if (d.AttemptCount == 0 && d.PublicFailureCode != MailDeliveryUnavailableCode) || d.PublicFailureCode == "" || !d.FailedAt.Time.Equal(d.UpdatedAt) {
 			return invalidModelError("MailDelivery.Validate", "mail_delivery", "", "invalid failed mail delivery", "")
 		}
 	}
@@ -408,7 +414,7 @@ func (d *MailDelivery) Validate() error {
 
 func (d *MailDelivery) Start(at time.Time) (*MailDelivery, error) {
 	if d == nil ||
-		(d.State != MailDeliveryQueued && d.State != MailDeliverySending) ||
+		d.State != MailDeliveryQueued ||
 		d.AttemptCount >= MailMaximumAttempts ||
 		TimeUTC(at).Before(d.UpdatedAt) ||
 		!TimeUTC(at).Before(d.Deadline) {
@@ -442,7 +448,8 @@ func (d *MailDelivery) Retry(publicCode string, at time.Time) (*MailDelivery, er
 }
 
 func (d *MailDelivery) Fail(publicCode string, at time.Time) (*MailDelivery, error) {
-	if d == nil || d.State != MailDeliverySending || !validRequiredMailPublicCode(publicCode) || TimeUTC(at).Before(d.UpdatedAt) {
+	if d == nil || (d.State != MailDeliveryQueued && d.State != MailDeliverySending) ||
+		!validRequiredMailPublicCode(publicCode) || TimeUTC(at).Before(d.UpdatedAt) {
 		return nil, invalidModelError("MailDelivery.Fail", "mail_delivery", "", "mail delivery cannot fail", "")
 	}
 	result := d.Clone()

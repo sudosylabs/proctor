@@ -180,6 +180,11 @@ func TestMailRekeyHandlerRelinquishesToANodeWithTheFencedPrimary(t *testing.T) {
 	require.Equal(t, "mail.rekey.primary_mismatch", outcome.PublicErrorCode, "Run() outcome = %#v, pages", outcome)
 	require.Empty(t, persistence.pages, "Run() outcome = %#v, pages", outcome)
 	require.Empty(t, persistence.replacements, "Run() outcome = %#v, pages", outcome)
+
+	execution.Attempt.Number = 10
+	outcome = (mailRekeyHandler{mail: persistence, sealer: oldNodeSealer}).Run(t.Context(), execution)
+	require.Equal(t, job.OutcomePermanentFailure, outcome.Kind, "rekey kept returning an incompatible claim indefinitely")
+	require.Equal(t, "mail.rekey.primary_mismatch", outcome.PublicErrorCode)
 }
 
 func oldSealerKeyID(t *testing.T, key string) string {

@@ -339,6 +339,7 @@ const (
 	methodReconcileAdministratorRecovery           methodName = "reconcile_administrator_recovery"
 	methodReconcileCleanupAuditExpiry              methodName = "reconcile_cleanup_audit_expiry"
 	methodReconcileExpiry                          methodName = "reconcile_expiry"
+	methodReconcileFailedDeliveries                methodName = "reconcile_failed_deliveries"
 	methodReconcileMail                            methodName = "reconcile_mail"
 	methodReconcileSubmission                      methodName = "reconcile_submission"
 	methodReconcileSystemAdministratorRole         methodName = "reconcile_system_administrator_role"
@@ -3534,6 +3535,12 @@ func (s *timedMailStore) SuppressOutstanding(arg0 context.Context, arg1 *store.M
 func (s *timedMailStore) SuppressExpired(arg0 context.Context, arg1 int) (*store.MailMaintenanceResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateMail, methodSuppressExpired), func(callCtx context.Context) (*store.MailMaintenanceResult, error) {
 		return s.next.SuppressExpired(callCtx, arg1)
+	})
+}
+
+func (s *timedMailStore) ReconcileFailedDeliveries(arg0 context.Context, arg1 int) (*store.MailMaintenanceResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateMail, methodReconcileFailedDeliveries), func(callCtx context.Context) (*store.MailMaintenanceResult, error) {
+		return s.next.ReconcileFailedDeliveries(callCtx, arg1)
 	})
 }
 

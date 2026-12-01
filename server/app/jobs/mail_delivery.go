@@ -51,7 +51,30 @@ func (h mailDeliveryHandler) Run(ctx context.Context, execution job.Execution) j
 		return job.RetryableFailure("mail.delivery.unavailable", errors.New("mail delivery dependencies are unavailable"))
 	}
 
+	outcome := h.deliver(ctx, execution, command.DeliveryID)
+	if outcome.Kind != job.OutcomeRetryableFailure || ctx.Err() != nil ||
+		execution.Job.AttemptCount < execution.Job.MaximumAttempts {
+		return outcome
+	}
+	// A dependency may fail before SMTP starts. On the final Job attempt,
+	// settle the current delivery if it is still reachable and unfinished.
 	delivery, err := h.deliveries.GetDelivery(ctx, command.DeliveryID)
+	if err != nil {
+		return outcome
+	}
+	switch delivery.State {
+	case model.MailDeliveryQueued:
+		return h.fail(ctx, delivery, model.MailDeliveryUnavailableCode, outcome.Err)
+	case model.MailDeliverySending:
+		return h.fail(ctx, delivery, model.MailTransportAcceptanceUncertainCode, outcome.Err)
+	case model.MailDeliveryAccepted, model.MailDeliverySuppressed, model.MailDeliveryCanceled:
+		return mailDeliverySucceeded(delivery)
+	}
+	return outcome
+}
+
+func (h mailDeliveryHandler) deliver(ctx context.Context, execution job.Execution, deliveryID model.MailDeliveryID) job.Outcome {
+	delivery, err := h.deliveries.GetDelivery(ctx, deliveryID)
 	if err != nil {
 		return mailDeliveryDependencyOutcome(err)
 	}
@@ -78,7 +101,7 @@ func (h mailDeliveryHandler) Run(ctx context.Context, execution job.Execution) j
 	// Rate waiting may span a concurrent operator or maintenance transition,
 	// so re-read and repeat the deadline and relevance checks right before
 	// Start.
-	delivery, err = h.deliveries.GetDelivery(ctx, command.DeliveryID)
+	delivery, err = h.deliveries.GetDelivery(ctx, deliveryID)
 	if err != nil {
 		return mailDeliveryDependencyOutcome(err)
 	}
@@ -98,11 +121,10 @@ func (h mailDeliveryHandler) Run(ctx context.Context, execution job.Execution) j
 		return outcome
 	}
 
-	if delivery.State == model.MailDeliverySending && delivery.AttemptCount >= model.MailMaximumAttempts {
-		// The last send attempt lost its worker mid-send. Its outcome is
-		// unknown and no attempt remains, so fail visibly for an operator
-		// instead of waiting in Sending until the deadline.
-		return h.failAt(ctx, delivery, model.MailTransportAcceptanceUncertainCode, errors.New("mail delivery attempts are exhausted"), now)
+	if delivery.State == model.MailDeliverySending {
+		// The earlier worker may have submitted the message and lost the
+		// acceptance write. Only an explicit operator retry may resend it.
+		return h.failAt(ctx, delivery, model.MailTransportAcceptanceUncertainCode, errors.New("earlier SMTP result is unknown"), now)
 	}
 
 	sending, err := h.deliveries.StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: delivery.Revision, At: now})
@@ -158,12 +180,7 @@ func (h mailDeliveryHandler) send(ctx context.Context, execution job.Execution, 
 		return h.transportFailed(ctx, execution, sending, classification, err)
 	}
 
-	accepted, err := h.deliveries.CompleteDelivery(ctx, &store.MailDeliveryCompletion{
-		DeliveryID:       sending.ID,
-		ExpectedRevision: sending.Revision,
-		Kind:             store.MailDeliveryCompletionAccepted,
-		At:               model.TimeUTC(h.now()),
-	})
+	accepted, err := h.recordAcceptance(ctx, sending)
 	if err != nil {
 		return mailDeliveryDependencyOutcome(err)
 	}
@@ -173,6 +190,32 @@ func (h mailDeliveryHandler) send(ctx context.Context, execution job.Execution, 
 
 	h.record(ctx, accepted, accepted.State, "mail.accepted", accepted.UpdatedAt)
 	return mailDeliverySucceeded(accepted)
+}
+
+func (h mailDeliveryHandler) recordAcceptance(ctx context.Context, sending *model.MailDelivery) (*model.MailDelivery, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	completion := &store.MailDeliveryCompletion{DeliveryID: sending.ID, ExpectedRevision: sending.Revision,
+		Kind: store.MailDeliveryCompletionAccepted, At: model.TimeUTC(h.now())}
+	var lastErr error
+	for range 3 {
+		accepted, err := h.deliveries.CompleteDelivery(ctx, completion)
+		if err == nil {
+			return accepted, nil
+		}
+		lastErr = err
+		if store.IsConflict(err) {
+			current, readErr := h.deliveries.GetDelivery(ctx, sending.ID)
+			if readErr == nil && current.State == model.MailDeliveryAccepted {
+				return current, nil
+			}
+			break
+		}
+		if ctx.Err() != nil || store.IsNotFound(err) {
+			break
+		}
+	}
+	return nil, lastErr
 }
 
 func (h mailDeliveryHandler) transportFailed(

@@ -43,6 +43,7 @@ type MailCleanupResult struct {
 	FanoutsTerminalized        int `json:"fanouts_terminalized"`
 	FanoutDeliveriesSuppressed int `json:"fanout_deliveries_suppressed"`
 	Expired                    int `json:"expired"`
+	StrandedFailed             int `json:"stranded_failed,omitempty"`
 	Deleted                    int `json:"deleted"`
 }
 
@@ -99,6 +100,18 @@ func (h mailCleanupHandler) Run(ctx context.Context, execution job.Execution) jo
 		result.Expired += expired.Affected
 		mail.RecordMaintenanceDeliveries(ctx, h.recorder, expired)
 		if !expired.More {
+			break
+		}
+	}
+
+	for page := 0; page < command.MaxPages; page++ {
+		reconciled, err := h.deliveries.ReconcileFailedDeliveries(ctx, command.PageSize)
+		if err != nil {
+			return job.RetryableFailure("dependency.unavailable", err)
+		}
+		result.StrandedFailed += reconciled.Affected
+		mail.RecordMaintenanceDeliveries(ctx, h.recorder, reconciled)
+		if !reconciled.More {
 			break
 		}
 	}

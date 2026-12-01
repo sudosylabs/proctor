@@ -10,6 +10,7 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -212,6 +213,68 @@ func (s SQLMailStore) suppressDeliveryPage(
 			})
 		}
 
+		return result, nil
+	})
+}
+
+func (s SQLMailStore) ReconcileFailedDeliveries(ctx context.Context, limit int) (*store.MailMaintenanceResult, error) {
+	if !validMailMaintenanceLimit(limit) {
+		return nil, store.NewErrInvalidInput("mail_delivery", "reconcile_failed", nil)
+	}
+	return runSQLTransaction(ctx, s.GetMaster().Begin, "reconcile failed mail deliveries", func(
+		ctx context.Context, tx *sqlxTxWrapper,
+	) (*store.MailMaintenanceResult, error) {
+		now, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		var rows []mailDeliveryRow
+		query := `SELECT ` + mailDeliveryColumns + ` FROM mail_deliveries
+			WHERE state IN ('queued', 'sending') AND deadline > ?
+			  AND EXISTS (SELECT 1 FROM jobs WHERE jobs.id = mail_deliveries.job_id AND jobs.status IN ('failed', 'canceled'))
+			ORDER BY deadline, id LIMIT ? FOR UPDATE SKIP LOCKED`
+		if err = tx.Select(ctx, &rows, query, now, lookaheadLimit(limit)); err != nil {
+			return nil, fmt.Errorf("select unfinished mail deliveries: %w", err)
+		}
+		rows, more := trimLookahead(rows, limit)
+		result := &store.MailMaintenanceResult{More: more}
+		for _, row := range rows {
+			current, rowErr := row.model()
+			if rowErr != nil {
+				return nil, rowErr
+			}
+			linked, jobErr := getJob(ctx, tx, current.JobID, true)
+			if jobErr != nil {
+				return nil, jobErr
+			}
+			if !isMailDeliveryJobType(linked.Type) || linked.DedupeKey != current.ID.String() {
+				return nil, invalidPersistedState("mail_delivery", "job", errors.New("mail delivery job relationship is invalid"))
+			}
+			if linked.Status != model.JobStatusFailed && linked.Status != model.JobStatusCanceled {
+				continue
+			}
+			at, clockErr := databaseWallTime(ctx, tx)
+			if clockErr != nil {
+				return nil, clockErr
+			}
+			code := model.MailDeliveryUnavailableCode
+			if current.State == model.MailDeliverySending {
+				code = model.MailTransportAcceptanceUncertainCode
+			}
+			at = latestTime(latestTime(current.UpdatedAt, linked.UpdatedAt), at)
+			updated, failErr := current.Fail(code, at)
+			if failErr != nil {
+				return nil, failErr
+			}
+			if err = updateMailDelivery(ctx, tx, current, updated); err != nil {
+				return nil, err
+			}
+			result.Affected++
+			result.Deliveries = append(result.Deliveries, store.MailMaintenanceDelivery{
+				TemplateKey: updated.TemplateKey, State: updated.State, PublicFailureCode: updated.PublicFailureCode,
+				AttemptCount: updated.AttemptCount, ProcessingLatency: updated.UpdatedAt.Sub(updated.CreatedAt),
+			})
+		}
 		return result, nil
 	})
 }

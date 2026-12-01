@@ -763,7 +763,7 @@ CREATE TABLE mail_deliveries (
         (state <> 'queued' OR ((attempt_count = 0) = (public_failure_code = ''))) AND
         (state <> 'sending' OR (attempt_count > 0 AND public_failure_code = '')) AND
         (state <> 'accepted' OR (attempt_count > 0 AND public_failure_code = '' AND accepted_at = updated_at)) AND
-        (state <> 'failed' OR (attempt_count > 0 AND public_failure_code <> '' AND failed_at = updated_at)) AND
+        (state <> 'failed' OR ((attempt_count > 0 OR public_failure_code = 'mail.delivery.unavailable') AND public_failure_code <> '' AND failed_at = updated_at)) AND
         (encrypted_payload IS NULL OR octet_length(encrypted_payload::text) <= 2097152)
     )
 );

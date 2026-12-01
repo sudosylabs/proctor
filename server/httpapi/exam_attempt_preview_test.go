@@ -54,12 +54,14 @@ func (s *previewEnvironmentStore) Get(context.Context, model.ExamAttemptID) (*mo
 type previewUsageCall struct {
 	attemptID model.ExamAttemptID
 	port      int
+	opened    bool
 	bytesIn   int64
 	bytesOut  int64
 }
 
-func (s *previewEnvironmentStore) AddPreviewUsage(_ context.Context, id model.ExamAttemptID, port int, bytesIn, bytesOut int64, _ time.Time) error {
-	s.usage <- previewUsageCall{attemptID: id, port: port, bytesIn: bytesIn, bytesOut: bytesOut}
+func (s *previewEnvironmentStore) AddPreviewUsage(_ context.Context, usage *store.PreviewUsage) error {
+	s.usage <- previewUsageCall{attemptID: usage.AttemptID, port: usage.Port, opened: usage.Opened,
+		bytesIn: usage.BytesIn, bytesOut: usage.BytesOut}
 	return nil
 }
 
@@ -117,6 +119,13 @@ func newPreviewFixture(t *testing.T, halfClose bool) previewFixture {
 
 func newPreviewFixtureWithListener(t *testing.T, listener *net.TCPListener, configure ...func(*examAttemptPreviewHandlers)) previewFixture {
 	t.Helper()
+	return newMeteredPreviewFixture(t, listener, 0, configure...)
+}
+
+func newMeteredPreviewFixture(t *testing.T, listener *net.TCPListener, usageFlush time.Duration,
+	configure ...func(*examAttemptPreviewHandlers),
+) previewFixture {
+	t.Helper()
 	addr, ok := listener.Addr().(*net.TCPAddr)
 	require.True(t, ok)
 	port := addr.Port
@@ -146,7 +155,8 @@ func newPreviewFixtureWithListener(t *testing.T, listener *net.TCPListener, conf
 	}}
 	access, err := environment.NewAccess(environments, hosts, candidate)
 	require.NoError(t, err)
-	previews, err := environment.NewPreviews(environment.PreviewsDependencies{Access: access, Usage: environments})
+	previews, err := environment.NewPreviews(environment.PreviewsDependencies{Access: access, Usage: environments,
+		UsageFlush: usageFlush})
 	require.NoError(t, err)
 	hub, err := websocket.NewHub(&app.RealtimeAdmission{}, nil, testLogger(t), previewTestOrigin, "test", nil)
 	require.NoError(t, err)
@@ -261,11 +271,60 @@ func TestCandidatePreviewPropagatesHalfClose(t *testing.T) {
 	select {
 	case usage := <-fixture.usage:
 		require.Equal(t, previewUsageCall{attemptID: fixture.candidate.access.AttemptID,
-			port: fixture.port, bytesIn: 4, bytesOut: 4}, usage)
+			port: fixture.port, opened: true, bytesIn: 4, bytesOut: 4}, usage)
 	case <-time.After(time.Second):
 		t.Fatal("closed preview did not store its usage")
 	}
 	require.Empty(t, fixture.usage)
+}
+
+// An open connection records what it moved while it is still open, so a seal
+// or a stopped node never loses more than one flush interval of it.
+func TestCandidatePreviewRecordsUsageWhileOpen(t *testing.T) {
+	t.Parallel()
+	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	require.NoError(t, listener.SetDeadline(time.Now().Add(5*time.Second)))
+	fixture := newMeteredPreviewFixture(t, listener, 20*time.Millisecond)
+
+	conn := fixture.dial(t)
+	guest, err := listener.AcceptTCP()
+	require.NoError(t, err)
+	defer func() { _ = guest.Close() }()
+	require.NoError(t, conn.WriteMessage(gorilla.BinaryMessage, append([]byte{previewClientData}, "ping"...)))
+	request := make([]byte, 4)
+	_, err = io.ReadFull(guest, request)
+	require.NoError(t, err)
+	_, err = io.WriteString(guest, "pong")
+	require.NoError(t, err)
+	_, frame, err := conn.ReadMessage()
+	require.NoError(t, err)
+	require.Equal(t, append([]byte{previewServerData}, "pong"...), frame)
+
+	open := previewUsageCall{attemptID: fixture.candidate.access.AttemptID, port: fixture.port}
+	var recorded previewUsageCall
+	for recorded.bytesIn < 4 || recorded.bytesOut < 4 {
+		select {
+		case usage := <-fixture.usage:
+			require.Equal(t, recorded.attemptID.IsValid(), !usage.opened, "the connection counts once, on its first span")
+			recorded = previewUsageCall{attemptID: usage.attemptID, port: usage.port,
+				bytesIn: recorded.bytesIn + usage.bytesIn, bytesOut: recorded.bytesOut + usage.bytesOut}
+		case <-time.After(time.Second):
+			t.Fatal("an open preview did not record its usage")
+		}
+	}
+	open.bytesIn, open.bytesOut = 4, 4
+	require.Equal(t, open, recorded, "the guest is still connected")
+
+	require.NoError(t, conn.Close())
+	_, err = guest.Read(request)
+	require.ErrorIs(t, err, io.EOF, "the connection closed")
+	select {
+	case usage := <-fixture.usage:
+		t.Fatalf("a closed connection with nothing new recorded again: %+v", usage)
+	case <-time.After(100 * time.Millisecond):
+	}
 }
 
 func TestCandidatePreviewGuestResetOnlyEndsThatConnection(t *testing.T) {

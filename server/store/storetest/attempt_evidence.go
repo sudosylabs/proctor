@@ -217,11 +217,62 @@ func TestAttemptEvidence(t *testing.T, ss store.Store, export AttemptEvidenceExp
 			Access: sealAccess, AuditEventID: saveExamAttemptAudit(t, ctx, ss, terminal).ID, AuditAt: model.NowUTC(),
 			DomainEventID: model.NewDomainEventID(), DomainEventJobID: model.NewJobID()}
 		attachSubmissionReceipt(t, ctx, ss, terminal.candidate, seal)
-		_, err = ss.ExamSubmission().Seal(ctx, seal, examCommand(terminal.candidate.ID, store.ExamSubmissionSealOperation,
+		sealed, err := ss.ExamSubmission().Seal(ctx, seal, examCommand(terminal.candidate.ID, store.ExamSubmissionSealOperation,
 			"attempt-evidence-terminal-seal", "attempt-evidence-terminal-seal"))
 		require.NoError(t, err)
-		_, err = workspaces.AppendTerminalInput(ctx, inputAt(1, 2, "terminal:1", `{}`))
+
+		// The serving node may still be writing input it took before the
+		// seal: that is kept, though the seal ended the environment.
+		late, err := workspaces.AppendTerminalInput(ctx, inputAt(1, 2, "terminal:1", `{}`))
+		require.NoError(t, err)
+		require.False(t, late.Repeated)
+		afterSeal := inputAt(1, 3, "terminal:1", `{}`)
+		afterSeal.ObservedAt = sealed.Receipt.SubmittedAt.Add(time.Millisecond)
+		_, err = workspaces.AppendTerminalInput(ctx, afterSeal)
 		requireConflictConstraint(t, err, "exam_attempt_state")
+
+		// So may a preview still open at the seal: its span from before the
+		// seal is kept, on a port that had usage or a new one.
+		previews := ss.AttemptEnvironment()
+		submittedAt := sealed.Receipt.SubmittedAt
+		span := func(port int, from time.Time) *store.PreviewUsage {
+			return &store.PreviewUsage{AttemptID: terminalConnected.Attempt.ID, Port: port, Opened: true,
+				BytesIn: 3, BytesOut: 7, From: from, To: DatabaseNow(t, ss)}
+		}
+		require.NoError(t, previews.AddPreviewUsage(ctx, span(5173, submittedAt.Add(-time.Second))))
+		err = previews.AddPreviewUsage(ctx, span(5174, submittedAt.Add(time.Millisecond)))
+		requireConflictConstraint(t, err, "submission_sealed")
+		usage, err := previews.ListPreviewUsage(ctx, sealed.Receipt.SubmissionID)
+		require.NoError(t, err)
+		require.Len(t, usage, 1)
+		require.Equal(t, int64(3), usage[0].BytesIn)
+
+		// Review finalization waits for the late window, so a finalized
+		// review never misses what arrived in it.
+		submissionID := sealed.Receipt.SubmissionID
+		settleReviewUploads(t, ctx, ss, terminal, terminalConnected.Attempt.ID)
+		drafted, err := ss.ExamIntegrityReview().UpdateDraft(ctx, &store.ExamIntegrityReviewDraftMutation{
+			SubmissionID: submissionID, ReviewID: model.NewSubmissionReviewID(), ActorUserID: terminal.manager.ID,
+			ChangedAt: DatabaseNow(t, ss), AuditAt: DatabaseNow(t, ss),
+			AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, terminal, submissionID, model.ActionSubmissionReview).ID,
+		}, examCommand(terminal.manager.ID, store.ExamIntegrityReviewDraftOperation, "late-draft", "late-draft"))
+		require.NoError(t, err)
+		finalize := func(key string) error {
+			_, finalizeErr := ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{
+				SubmissionID: submissionID, ReviewID: drafted.Review.ID, ActorUserID: terminal.manager.ID,
+				ExpectedRevision: drafted.Review.Revision, ChangedAt: DatabaseNow(t, ss), AuditAt: DatabaseNow(t, ss),
+				AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, terminal, submissionID, model.ActionSubmissionReview).ID,
+			}, examCommand(terminal.manager.ID, store.ExamIntegrityReviewFinalizeOperation, key, key))
+			return finalizeErr
+		}
+		requireConflictConstraint(t, finalize("late-finalize-open"), "integrity_review_uploads_open")
+
+		AdvanceClock(t, ss, model.LateExecutionEvidence)
+		_, err = workspaces.AppendTerminalInput(ctx, inputAt(1, 4, "terminal:1", `{}`))
+		requireConflictConstraint(t, err, "exam_attempt_state")
+		err = previews.AddPreviewUsage(ctx, span(5173, submittedAt))
+		requireConflictConstraint(t, err, "submission_sealed")
+		require.NoError(t, finalize("late-finalize-closed"))
 	})
 
 	t.Run("Bounds", func(t *testing.T) {

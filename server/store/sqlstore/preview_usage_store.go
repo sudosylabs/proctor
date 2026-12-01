@@ -9,6 +9,8 @@ package sqlstore
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -16,41 +18,62 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// AddPreviewUsage accumulates one connection under the same lock as the seal.
-func (s SQLAttemptEnvironmentStore) AddPreviewUsage(ctx context.Context, attemptID model.ExamAttemptID,
-	port int, bytesIn, bytesOut int64, at time.Time,
-) error {
-	if !attemptID.IsValid() || port < 1024 || port > 65535 || bytesIn < 0 || bytesOut < 0 || at.IsZero() {
+// AddPreviewUsage adds one connection's span under the same lock as the seal
+// and review finalization, reading the time after it. After the seal the
+// node may still be writing what moved before it, so a span that began at or
+// before the seal is kept until the late window closes.
+func (s SQLAttemptEnvironmentStore) AddPreviewUsage(ctx context.Context, usage *store.PreviewUsage) error {
+	if !usage.Valid() {
 		return store.NewErrInvalidInput("preview_usage", "connection", nil)
 	}
-	at = model.TimeUTC(at)
+	from, to := model.TimeUTC(usage.From), model.TimeUTC(usage.To)
+	connections := 0
+	if usage.Opened {
+		connections = 1
+	}
 	_, err := runSQLTransaction(ctx, s.GetMaster().Begin, "record preview usage", func(ctx context.Context, tx *sqlxTxWrapper) (bool, error) {
 		var id string
-		// Lock against the seal. Keep-alive limits this to a few closes per page load.
-		// Read the Submission separately to see a seal that committed while we waited.
-		if err := tx.Get(ctx, &id, `SELECT id FROM exam_attempts WHERE id = ? FOR UPDATE`, attemptID.String()); err != nil {
-			return false, translateError("exam_attempt", attemptID.String(), err)
+		// Lock against the seal. Read the Submission separately to see a seal
+		// that committed while we waited.
+		if err := tx.Get(ctx, &id, `SELECT id FROM exam_attempts WHERE id = ? FOR UPDATE`, usage.AttemptID.String()); err != nil {
+			return false, translateError("exam_attempt", usage.AttemptID.String(), err)
 		}
-		var sealed bool
-		if err := tx.Get(ctx, &sealed, `SELECT EXISTS (SELECT 1 FROM exam_submissions WHERE exam_attempt_id = ?)`, id); err != nil {
+		var sealed struct {
+			ID          string       `db:"id"`
+			SubmittedAt time.Time    `db:"submitted_at"`
+			LateUntil   sql.NullTime `db:"late_until"`
+		}
+		var submissionID sql.NullString
+		err := tx.Get(ctx, &sealed, `SELECT sub.id, sub.submitted_at, inventory.late_until
+			FROM exam_submissions sub
+			JOIN exam_attempt_evidence_inventories inventory ON inventory.submission_id = sub.id
+			WHERE sub.exam_attempt_id = ?`, id)
+		switch {
+		case err == nil:
+			databaseNow, timeErr := databaseWallTime(ctx, tx)
+			if timeErr != nil {
+				return false, fmt.Errorf("read preview usage time: %w", timeErr)
+			}
+			if !sealed.LateUntil.Valid || !databaseNow.Before(sealed.LateUntil.Time) || from.After(sealed.SubmittedAt) {
+				return false, store.NewErrConflict("preview_usage", "submission_sealed", nil)
+			}
+			submissionID = sql.NullString{String: sealed.ID, Valid: true}
+		case !errors.Is(err, sql.ErrNoRows):
 			return false, fmt.Errorf("check preview usage seal: %w", err)
 		}
-		if sealed {
-			return false, store.NewErrConflict("preview_usage", "submission_sealed", nil)
-		}
 		result, err := tx.Exec(ctx, `INSERT INTO exam_attempt_preview_usage
-			(exam_attempt_id, port, connections, bytes_in, bytes_out, first_used_at, last_used_at)
-			VALUES (?, ?, 1, ?, ?, ?, ?)
+			(exam_attempt_id, port, connections, bytes_in, bytes_out, first_used_at, last_used_at, submission_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (exam_attempt_id, port) DO UPDATE SET
-				connections = exam_attempt_preview_usage.connections + 1,
+				connections = exam_attempt_preview_usage.connections + EXCLUDED.connections,
 				bytes_in = exam_attempt_preview_usage.bytes_in + EXCLUDED.bytes_in,
 				bytes_out = exam_attempt_preview_usage.bytes_out + EXCLUDED.bytes_out,
 				first_used_at = LEAST(exam_attempt_preview_usage.first_used_at, EXCLUDED.first_used_at),
 				last_used_at = GREATEST(exam_attempt_preview_usage.last_used_at, EXCLUDED.last_used_at)
-			WHERE exam_attempt_preview_usage.submission_id IS NULL`,
-			id, port, bytesIn, bytesOut, at, at)
+			WHERE exam_attempt_preview_usage.submission_id IS NOT DISTINCT FROM EXCLUDED.submission_id`,
+			id, usage.Port, connections, usage.BytesIn, usage.BytesOut, from, to, submissionID)
 		if err != nil {
-			return false, err
+			return false, translateError("preview_usage", id, err)
 		}
 		if affected, rowsErr := result.RowsAffected(); rowsErr != nil || affected != 1 {
 			return false, store.NewErrConflict("preview_usage", "submission_sealed", rowsErr)

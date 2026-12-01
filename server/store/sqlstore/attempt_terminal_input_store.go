@@ -21,7 +21,10 @@ import (
 // serves the terminal. That node holds no lease, so the record is checked
 // against the environment's current incarnation instead: the attempt and the
 // environment are share-locked, so a seal or a new incarnation waits for the
-// append or is seen by it.
+// append or is seen by it. After the seal, the node may still be writing
+// input it took before it, so a record whose first byte was observed at or
+// before the seal is kept until the inventory's late window closes, even
+// though the environment has since ended.
 func (s *SQLExamAttemptWorkspaceStore) AppendTerminalInput(
 	ctx context.Context,
 	input *store.ExamAttemptTerminalInputAppend,
@@ -42,9 +45,7 @@ func (s *SQLExamAttemptWorkspaceStore) AppendTerminalInput(
 			}
 			return nil, fmt.Errorf("lock terminal input Attempt: %w", err)
 		}
-		if attemptState == string(model.ExamAttemptSubmitted) {
-			return nil, store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
-		}
+		late := attemptState == string(model.ExamAttemptSubmitted)
 		var environment struct {
 			Incarnation int64  `db:"incarnation"`
 			State       string `db:"state"`
@@ -58,11 +59,11 @@ func (s *SQLExamAttemptWorkspaceStore) AppendTerminalInput(
 			}
 			return nil, fmt.Errorf("lock terminal input environment: %w", err)
 		}
-		if environment.Incarnation != input.Incarnation || environment.State == string(model.AttemptEnvironmentEnded) {
+		if environment.Incarnation != input.Incarnation || (!late && environment.State == string(model.AttemptEnvironmentEnded)) {
 			return nil, store.NewErrConflict("attempt_environment", "attempt_environment_incarnation", nil)
 		}
 
 		return appendAttemptEvidence(ctx, tx, input.AttemptID, input.EvidenceID, model.AttemptEvidenceInput,
-			input.Author(), input.Sequence, input.Detail, input.ObservedAt)
+			input.Author(), input.Sequence, input.Detail, input.ObservedAt, late)
 	})
 }

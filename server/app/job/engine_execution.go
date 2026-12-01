@@ -37,25 +37,24 @@ func (r *Engine) executeClaim(parent context.Context, descriptor Descriptor, cla
 
 	handlerCtx, cancelHandler := context.WithTimeout(parent, descriptor.Timeout)
 	defer cancelHandler()
-	heartbeatDone := make(chan struct{})
+	heartbeatCtx, cancelHeartbeat := context.WithCancel(parent)
+	defer cancelHeartbeat()
 	heartbeatStopped := make(chan struct{})
 	claimLost := make(chan struct{}, 1)
 	go func() {
 		defer close(heartbeatStopped)
 		r.heartbeatClaim(claimHeartbeat{
-			parent:        parent,
-			handlerCtx:    handlerCtx,
+			ctx:           heartbeatCtx,
 			cancelHandler: cancelHandler,
 			descriptor:    descriptor,
 			claim:         claim,
 			startedAt:     startedAt,
-			done:          heartbeatDone,
 			claimLost:     claimLost,
 		})
 	}()
 	execution := r.newClaimExecution(descriptor, claim)
 	outcome := runHandler(handlerCtx, descriptor.Handler, execution)
-	close(heartbeatDone)
+	cancelHeartbeat()
 	<-heartbeatStopped
 	select {
 	case <-claimLost:
@@ -65,8 +64,11 @@ func (r *Engine) executeClaim(parent context.Context, descriptor Descriptor, cla
 	default:
 	}
 
-	if errors.Is(parent.Err(), context.Canceled) {
+	if parent.Err() != nil && (outcome.Kind == OutcomeCanceled || outcome.Kind == OutcomeRetryableFailure ||
+		errors.Is(outcome.Err, parent.Err())) {
 		metricOutcome = ExecutionShutdown
+		r.persistCompletion(parent, descriptor, &store.JobCompletion{AttemptID: claim.Attempt.ID,
+			ClaimToken: claim.Attempt.ClaimToken, Kind: store.JobCompletionReleased})
 		return
 	}
 
@@ -215,22 +217,38 @@ func (r *Engine) completeAttempt(ctx context.Context, descriptor Descriptor, cla
 		completion.PublicErrorCode = "job.outcome.invalid"
 	}
 
-	started := time.Now()
-	record, err := r.deps.Store.Complete(ctx, completion)
-	r.record(Activity{
-		Kind:      "job",
-		Name:      string(descriptor.Type),
-		Operation: "complete",
-		Outcome:   simpleJobOutcome(err),
-		Duration:  time.Since(started),
-	})
-	if err != nil {
-		if !errors.Is(err, context.Canceled) {
-			r.deps.Diagnostics.ErrorContext(ctx, "complete durable job", logging.Err(err))
+	r.persistCompletion(ctx, descriptor, completion)
+}
+
+// persistCompletion owns the outcome once the handler returns. Keep the claim
+// token and retry uncertain writes without running the handler again.
+func (r *Engine) persistCompletion(ctx context.Context, descriptor Descriptor, completion *store.JobCompletion) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), min(10*time.Second, descriptor.LeaseDuration))
+	defer cancel()
+	retry := min(100*time.Millisecond, descriptor.HeartbeatInterval)
+	for {
+		started := time.Now()
+		record, err := r.deps.Store.Complete(ctx, completion)
+		r.record(Activity{Kind: "job", Name: string(descriptor.Type), Operation: "complete",
+			Outcome: simpleJobOutcome(err), Duration: time.Since(started)})
+		if err == nil {
+			r.announceStatus(ctx, record)
+			return
 		}
-		return
+		var invalid *store.ErrInvalidInput
+		if heartbeatClaimLost(err) || errors.As(err, &invalid) {
+			r.deps.Diagnostics.ErrorContext(ctx, "complete durable job", logging.Err(err))
+			return
+		}
+		timer := time.NewTimer(retry)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			r.deps.Diagnostics.ErrorContext(ctx, "complete durable job", logging.Err(err))
+			return
+		case <-timer.C:
+		}
 	}
-	r.announceStatus(ctx, record)
 }
 
 func retryDelay(descriptor Descriptor, jobID model.JobID, attempt int) time.Duration {

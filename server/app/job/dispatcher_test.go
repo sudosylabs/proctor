@@ -31,7 +31,7 @@ type dispatchStoreFake struct {
 	claims      map[model.JobType]int
 }
 
-func (f *dispatchStoreFake) NextDue(_ context.Context, types []model.JobType) (map[model.JobType]time.Time, error) {
+func (f *dispatchStoreFake) NextDue(_ context.Context, types []model.JobType, _ string) (map[model.JobType]time.Time, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.nextDues++

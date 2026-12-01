@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -107,4 +108,34 @@ func TestEngineObservesDurableCancellationCooperatively(t *testing.T) {
 	defer persistence.mu.Unlock()
 	require.NotNil(t, persistence.completion)
 	require.Equal(t, store.JobCompletionCanceled, persistence.completion.Kind)
+}
+
+func TestEngineKeepsTheLeaseUntilATimedOutHandlerReturns(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		claim := jobRunnerClaim(t)
+		persistence := &jobRunnerStoreFake{heartbeated: make(chan struct{}, 1)}
+		renewedAfterTimeout := false
+		descriptor := testDescriptor(handlerFunc(func(ctx context.Context, _ Execution) Outcome {
+			<-ctx.Done()
+			select {
+			case <-persistence.heartbeated:
+				renewedAfterTimeout = true
+			case <-time.After(time.Second):
+			}
+			return RetryableFailure("job.timeout", ctx.Err())
+		}))
+		descriptor.Timeout = 10 * time.Millisecond
+		descriptor.HeartbeatInterval = 20 * time.Millisecond
+		registry, err := NewRegistry([]Descriptor{descriptor})
+		require.NoError(t, err)
+		runner, err := newTestEngine(persistence, registry, "node-a", newDiscardLogger(t), time.Second)
+		require.NoError(t, err)
+
+		runner.executeClaim(t.Context(), descriptor, claim)
+
+		require.True(t, renewedAfterTimeout)
+		require.NotNil(t, persistence.completion)
+		require.Equal(t, "job.timeout", persistence.completion.PublicErrorCode)
+	})
 }

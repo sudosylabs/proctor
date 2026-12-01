@@ -288,15 +288,26 @@ func (j *Job) Retry(publicErrorCode string, availableAt, at time.Time) (*Job, er
 // budget stays available to capable workers.
 func (j *Job) Relinquish(publicErrorCode string, availableAt, at time.Time) (*Job, error) {
 	if j == nil ||
-		j.Status != JobStatusRunning ||
-		j.MaximumAttempts == int(^uint(0)>>1) ||
 		!validPublicJobCode(publicErrorCode) ||
 		publicErrorCode == "" ||
-		!TimeUTC(availableAt).After(TimeUTC(at)) ||
-		TimeUTC(at).Before(j.UpdatedAt) {
+		!TimeUTC(availableAt).After(TimeUTC(at)) {
 		return nil, invalidModelError("Job.Relinquish", "job", "", "job cannot be relinquished", "")
 	}
+	return j.requeueWithoutSpendingAttempt(strings.TrimSpace(publicErrorCode), availableAt, at)
+}
 
+// Release returns an attempt interrupted by worker shutdown to the queue.
+func (j *Job) Release(at time.Time) (*Job, error) {
+	if j == nil {
+		return nil, invalidModelError("Job.Release", "job", "", "job cannot be released", "")
+	}
+	return j.requeueWithoutSpendingAttempt(j.PublicErrorCode, at, at)
+}
+
+func (j *Job) requeueWithoutSpendingAttempt(publicErrorCode string, availableAt, at time.Time) (*Job, error) {
+	if j.Status != JobStatusRunning || j.MaximumAttempts == int(^uint(0)>>1) || TimeUTC(at).Before(j.UpdatedAt) {
+		return nil, invalidModelError("Job.Release", "job", "", "job cannot be requeued without spending an attempt", "")
+	}
 	result := *j
 	result.Status = JobStatusQueued
 	result.AvailableAt = TimeUTC(availableAt)

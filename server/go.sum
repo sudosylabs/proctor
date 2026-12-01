@@ -315,6 +315,10 @@ github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261122151211-cf3b54d7e16b h1
 github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261122151211-cf3b54d7e16b/go.mod h1:S+T4PAlidWbA/1NyoNNTFleG0jjr9ugf1DrYMlRYom0=
 github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261126172405-cff1efa436d6 h1:KEHvd525rDrHFbCQWX+fumslj1a5VOTpRdkp3aXorys=
 github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261126172405-cff1efa436d6/go.mod h1:S+T4PAlidWbA/1NyoNNTFleG0jjr9ugf1DrYMlRYom0=
+github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261201010706-f57fcc9e3f0c h1:AfzI8u2MRQjvrctFeXlZBaqgPWANGH+M7wgzPyONjCE=
+github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261201010706-f57fcc9e3f0c/go.mod h1:CWfosDbAMjrJibjqW/eCuIAc9aT1fqvkDwb6RpV07uc=
+github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261201010931-5a7323ab86e1 h1:sVkgSqBSTAd5kzg3xdPmBUVCZyYIJM3NlXapg0P+6TE=
+github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261201010931-5a7323ab86e1/go.mod h1:CWfosDbAMjrJibjqW/eCuIAc9aT1fqvkDwb6RpV07uc=
 github.com/tarm/serial v0.0.0-20180830185346-98f6abe2eb07/go.mod h1:kDXzergiv9cbyO7IOYJZWg1U88JhDg3PB6klq9Hg2pA=
 github.com/tinylib/msgp v1.6.4 h1:mOwYbyYDLPj35mkA2BjjYejgJk9BuHxDdvRnb6v2ZcQ=
 github.com/tinylib/msgp v1.6.4/go.mod h1:RSp0LW9oSxFut3KzESt5Voq4GVWyS+PSulT77roAqEA=

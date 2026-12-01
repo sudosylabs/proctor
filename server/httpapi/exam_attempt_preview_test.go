@@ -243,6 +243,9 @@ func TestCandidatePreviewLimitsConnectionsAndEndsOnRevokedAccess(t *testing.T) {
 	}
 	fixture.refuse(t, fixture.port, http.StatusTooManyRequests, "exam.attempt.preview_limit_reached")
 	fixture.candidate.revoked.Store(true)
+	// The deadline set at dial has been spent on the dials above; bound only
+	// the wait for the close.
+	require.NoError(t, first.SetReadDeadline(time.Now().Add(5*time.Second)))
 	_, _, err := first.ReadMessage()
 	var closed *gorilla.CloseError
 	require.ErrorAs(t, err, &closed)

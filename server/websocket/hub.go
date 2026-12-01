@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -108,9 +109,10 @@ func (h *Hub) AttachRecorder(recorder *metrics.Module) error {
 }
 
 type shard struct {
-	mu     sync.RWMutex
-	conns  map[string]*Conn
-	replay map[string]*replayState
+	mu        sync.RWMutex
+	conns     map[string]*Conn
+	replay    replayCatalog
+	published atomic.Uint64
 	// budgets outlive their last connection briefly, so reconnecting does not
 	// reset a spent budget.
 	budgets map[string]*sharedFrameBudget
@@ -157,7 +159,7 @@ func NewHub(
 	for index := range hub.shards {
 		hub.shards[index] = &shard{
 			conns:   make(map[string]*Conn),
-			replay:  make(map[string]*replayState),
+			replay:  make(replayCatalog),
 			budgets: make(map[string]*sharedFrameBudget),
 		}
 	}
@@ -321,11 +323,13 @@ func (h *Hub) register(
 	// Replay states are immutable. Recheck their authority outside the lock,
 	// then consume only the exact state that passed that check.
 	var approved *replayState
+	userID := principal.UserID.String()
 	if requestedID != "" {
 		shard.mu.RLock()
-		state := shard.replay[requestedID]
+		state := shard.replay.get(userID, requestedID)
+		published := shard.published.Load()
 		shard.mu.RUnlock()
-		if state != nil && state.userID == principal.UserID.String() && state.sessionID == principal.SessionID.String() &&
+		if state != nil && state.published == published && state.sessionID == principal.SessionID.String() &&
 			time.Now().Before(state.expiresAt) && requestedSequence <= state.nextSequence &&
 			state.authorized(ctx, h.admission, invocation.New(principal, metadata)) {
 			approved = state
@@ -344,7 +348,7 @@ func (h *Hub) register(
 		return nil, false
 	}
 	resumeID := ""
-	if approved != nil && shard.replay[requestedID] == approved {
+	if approved != nil && shard.replay.get(userID, requestedID) == approved {
 		resumeID = requestedID
 	}
 	resume := takeReplayResumeLocked(shard, principal, resumeID, requestedSequence)
@@ -415,8 +419,9 @@ func takeReplayResumeLocked(
 		connectionID:  model.NewID(),
 		subscriptions: make(map[string]Subscription),
 	}
-	if state := shard.replay[requestedID]; state != nil &&
-		state.userID == principal.UserID.String() &&
+	userID := principal.UserID.String()
+	if state := shard.replay.get(userID, requestedID); state != nil &&
+		state.published == shard.published.Load() &&
 		state.sessionID == principal.SessionID.String() &&
 		requestedSequence <= state.nextSequence {
 		oldest := state.nextSequence
@@ -434,7 +439,7 @@ func takeReplayResumeLocked(
 				}
 			}
 			resume.resumed = true
-			delete(shard.replay, requestedID)
+			shard.replay.remove(userID, requestedID)
 		}
 	}
 	return resume
@@ -478,14 +483,16 @@ func (h *Hub) unregister(connection *Conn) {
 	started := h.state == hubStarted
 	h.mu.RUnlock()
 	if snapshot.replayable && started {
-		shard.replay[snapshot.id] = &replayState{
+		shard.replay.park(&replayState{
+			connectionID:  snapshot.id,
+			published:     shard.published.Load(),
 			userID:        snapshot.principal.UserID.String(),
 			sessionID:     snapshot.principal.SessionID.String(),
 			nextSequence:  snapshot.nextSequence,
 			history:       cloneEvents(snapshot.history),
 			subscriptions: cloneSubscriptions(snapshot.subscriptions),
 			expiresAt:     time.Now().Add(replayRetention),
-		}
+		})
 	}
 }
 
@@ -533,6 +540,9 @@ func (h *Hub) publishWire(event *Event) {
 	var connections []*Conn
 	for _, shard := range shards {
 		shard.mu.RLock()
+		// Publishers do not retain events for parked connections. Invalidate
+		// replay for the shard if coverage could have a gap.
+		shard.published.Add(1)
 		for _, connection := range shard.conns {
 			if event.UserID != "" && !connection.belongsToUser(event.UserID) {
 				continue
@@ -558,7 +568,9 @@ func (h *Hub) publishWire(event *Event) {
 	}
 
 	for _, connection := range connections {
-		connection.enqueue(event, true)
+		if !connection.enqueue(event, true) {
+			connection.closeForBackpressure(false)
+		}
 		connection.release()
 	}
 
@@ -634,11 +646,7 @@ func (h *Hub) closeMatching(
 	var connections []*Conn
 	for _, shard := range h.shards {
 		shard.mu.Lock()
-		for id, state := range shard.replay {
-			if matchesReplay(state) {
-				delete(shard.replay, id)
-			}
-		}
+		shard.replay.removeMatching(matchesReplay)
 		for _, connection := range shard.conns {
 			if matches(connection) && connection.acquire() {
 				connections = append(connections, connection)
@@ -702,7 +710,7 @@ func (h *Hub) shutdown(ctx context.Context) error {
 				}
 			}
 
-			shard.replay = make(map[string]*replayState)
+			clear(shard.replay)
 			shard.mu.Unlock()
 		}
 
@@ -796,11 +804,7 @@ func (h *Hub) pruneReplayLocked(
 	shard *shard,
 	now time.Time,
 ) {
-	for id, state := range shard.replay {
-		if !state.expiresAt.After(now) {
-			delete(shard.replay, id)
-		}
-	}
+	shard.replay.removeMatching(func(state *replayState) bool { return !state.expiresAt.After(now) })
 	for key, budget := range shard.budgets {
 		if budget.holders == 0 && now.Sub(budget.releasedAt) >= frameBudgetIdleRetention {
 			delete(shard.budgets, key)

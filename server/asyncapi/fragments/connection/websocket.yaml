@@ -199,7 +199,7 @@ channels:
         description: The Session is no longer valid. Authenticate again before reconnecting.
       - code: 4002
         name: backpressure
-        description: The client read events too slowly and the outbound queue filled. Reconnect and resume.
+        description: The outbound queue filled. The server may disconnect without a close frame when event delivery backs up. Reconnect and refetch authoritative state.
       - code: 4003
         name: authorization_changed
         description: A Role, binding, assurance or account change may have removed a subscription's authority. Reconnect and subscribe again.

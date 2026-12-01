@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -100,6 +101,66 @@ func TestHubMetricsObserveBroadcastFanoutAndResumeOutcome(t *testing.T) {
 	require.Contains(t, observed, "proctor_websocket_broadcast_recipients_count 1\n", "broadcast metrics")
 	require.Contains(t, observed, `proctor_websocket_replays_total{outcome="resync_required"} 1`)
 	require.NotContains(t, observed, `proctor_websocket_replays_total{outcome="resumed"}`, "one replay outcome")
+}
+
+func TestHubResynchronizesWhenEventsWerePublishedWhileDisconnected(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		hub := newInternalTestHub(t)
+		require.NoError(t, hub.Start(t.Context()))
+		defer func() { _ = hub.Close(context.Background()) }()
+		principal := model.Principal{UserID: model.NewUserID(), SessionID: model.NewSessionID()}
+		socket, _ := newSocketPair(t)
+		connection, _ := hub.register(t.Context(), socket, principal, model.RequestMetadata{}, "", 0, "")
+		require.NotNil(t, connection)
+		first := realtime.Event{ID: model.NewID(), Name: "exam.updated", UserID: principal.UserID}
+		hub.PublishLocal(t.Context(), first)
+		received := (<-connection.send).event
+		require.Equal(t, first.ID, received.ID)
+		hub.unregister(connection)
+
+		hub.PublishLocal(t.Context(), realtime.Event{ID: model.NewID(), Name: "exam.updated", UserID: principal.UserID})
+
+		resumeSocket, _ := newSocketPair(t)
+		reconnected, resumed := hub.register(t.Context(), resumeSocket, principal, model.RequestMetadata{}, connection.id, received.Sequence, "")
+		require.NotNil(t, reconnected)
+		defer hub.unregister(reconnected)
+		reconnected.enqueueHello(resumed, !resumed)
+		require.False(t, resumed)
+		require.Equal(t, string(EventHello), (<-reconnected.send).event.Event)
+		require.Equal(t, string(EventResync), (<-reconnected.send).event.Event)
+	})
+}
+
+func TestHubPublishReturnsPromptlyWhenSocketWriterIsBlocked(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		hub := newInternalTestHub(t)
+		require.NoError(t, hub.Start(t.Context()))
+		defer func() { _ = hub.Close(context.Background()) }()
+		principal := model.Principal{UserID: model.NewUserID(), SessionID: model.NewSessionID()}
+		socket, peer := newSocketPair(t)
+		connection, _ := hub.register(t.Context(), socket, principal, model.RequestMetadata{}, "", 0, "")
+		require.NotNil(t, connection)
+		defer hub.unregister(connection)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go connection.writePump(ctx)
+		hub.PublishLocal(ctx, realtime.Event{ID: model.NewID(), Name: "exam.updated", UserID: principal.UserID})
+		synctest.Wait() // The peer is idle, so the pump holds the Gorilla write lock.
+		for range cap(connection.send) {
+			connection.send <- outboundMessage{response: &Response{Status: "ok"}}
+		}
+
+		at := time.Now()
+		hub.PublishLocal(ctx, realtime.Event{ID: model.NewID(), Name: "exam.updated", UserID: principal.UserID})
+
+		require.LessOrEqual(t, time.Since(at), 100*time.Millisecond)
+		peer.listen()
+		synctest.Wait()
+		require.True(t, peer.ended())
+		require.False(t, connection.finalSnapshot().replayable)
+	})
 }
 
 func TestHubUnbindClearsOnlyExactBindingAndKeepsSocketOpen(t *testing.T) {

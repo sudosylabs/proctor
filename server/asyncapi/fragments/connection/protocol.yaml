@@ -50,7 +50,7 @@ components:
       name: resync_required
       title: Resynchronization required
       summary: Missed events could not be replayed.
-      description: Follows hello when a reconnecting client asked to resume but the node no longer holds the missed events. Refetch authoritative state over HTTP before applying further events.
+      description: Follows hello when a reconnecting client requested resume and the node cannot establish complete replay coverage. Refetch authoritative state over HTTP before applying further events.
       tags:
         - name: protocol
       payload:

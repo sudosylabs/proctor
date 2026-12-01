@@ -98,17 +98,20 @@ func (c *Conn) enqueueHello(resumed, resyncRequired bool) {
 }
 
 func (c *Conn) enqueueEvent(event *Event) {
-	c.enqueue(event, false)
+	if !c.enqueue(event, false) {
+		c.closeForBackpressure(true)
+	}
 }
 
-func (c *Conn) enqueue(event *Event, requireSubscription bool) {
+// enqueue returns false only when an event could not enter a full queue.
+func (c *Conn) enqueue(event *Event, requireSubscription bool) bool {
 	c.mu.Lock()
 	var binding *bindingSlot
 	if event.Action != "" {
 		key := (Subscription{Action: event.Action, Resource: event.Resource}).Key()
 		if _, subscribed := c.subscriptions[key]; requireSubscription && !subscribed {
 			c.mu.Unlock()
-			return
+			return true
 		}
 		if c.pinnedLocked(key) {
 			binding = c.binding
@@ -117,7 +120,7 @@ func (c *Conn) enqueue(event *Event, requireSubscription bool) {
 	for _, sent := range c.history {
 		if sent.ID == event.ID {
 			c.mu.Unlock()
-			return
+			return true
 		}
 	}
 	c.nextSequence++
@@ -130,9 +133,7 @@ func (c *Conn) enqueue(event *Event, requireSubscription bool) {
 	}
 	queued := c.tryEnqueueOutbound(outboundMessage{event: candidate})
 	c.mu.Unlock()
-	if !queued {
-		c.closeForBackpressure()
-	}
+	return queued
 }
 
 func (c *Conn) enqueueResponse(sequence int64, data json.RawMessage) {
@@ -197,15 +198,23 @@ func (c *Conn) closeTransport() {
 
 func (c *Conn) enqueueOutbound(message outboundMessage) {
 	if !c.tryEnqueueOutbound(message) {
-		c.closeForBackpressure()
+		c.closeForBackpressure(true)
 	}
 }
 
-func (c *Conn) closeForBackpressure() {
+func (c *Conn) closeForBackpressure(sendCloseFrame bool) {
 	if c.recorder != nil {
 		c.recorder.Backpressure()
 	}
-	c.close(CloseBackpressure, localizedCloseReason(c.localizer, c.locale, websocketCloseMessages["backpressure"]), false)
+	if sendCloseFrame {
+		c.close(CloseBackpressure, localizedCloseReason(c.localizer, c.locale, websocketCloseMessages["backpressure"]), false)
+		return
+	}
+	// A publisher must never wait for the socket's writer to finish a frame.
+	c.mu.Lock()
+	c.replayable = false
+	c.mu.Unlock()
+	c.closeTransport()
 }
 
 func (c *Conn) tryEnqueueOutbound(message outboundMessage) bool {

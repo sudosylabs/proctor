@@ -13,6 +13,7 @@ package websocket
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app"
@@ -20,7 +21,49 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 )
 
+// A User can hold just as many parked snapshots as live connections. Store
+// snapshots in parking order so rapid reconnects evict the oldest first.
+type replayCatalog map[string][]*replayState
+
+func (r replayCatalog) get(userID, connectionID string) *replayState {
+	for _, state := range r[userID] {
+		if state.connectionID == connectionID {
+			return state
+		}
+	}
+	return nil
+}
+
+func (r replayCatalog) park(state *replayState) {
+	states := r[state.userID]
+	if len(states) >= maximumPerUser {
+		states = slices.Delete(states, 0, 1)
+	}
+	r[state.userID] = append(states, state)
+}
+
+func (r replayCatalog) remove(userID, connectionID string) {
+	r.removeUserMatching(userID, func(state *replayState) bool { return state.connectionID == connectionID })
+}
+
+func (r replayCatalog) removeMatching(matches func(*replayState) bool) {
+	for userID := range r {
+		r.removeUserMatching(userID, matches)
+	}
+}
+
+func (r replayCatalog) removeUserMatching(userID string, matches func(*replayState) bool) {
+	remaining := slices.DeleteFunc(r[userID], matches)
+	if len(remaining) == 0 {
+		delete(r, userID)
+		return
+	}
+	r[userID] = remaining
+}
+
 type replayState struct {
+	connectionID  string
+	published     uint64
 	userID        string
 	sessionID     string
 	nextSequence  int64

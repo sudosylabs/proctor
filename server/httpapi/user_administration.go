@@ -10,6 +10,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
@@ -174,8 +175,10 @@ func (h userAdministrationHandlers) listSessions(request route.Request) (route.R
 		return route.Result{}, err
 	}
 	query := identity.ListUserSessionsQuery{UserID: userID, IncludeRevoked: includeRevoked, Limit: pageRequest.Limit}
+	spec := route.BindCursorFilters(sessionCursorSpec(), request.HTTP.URL.Path,
+		url.Values{"include_revoked": {strconv.FormatBool(includeRevoked)}})
 	if raw := pageRequest.Cursor; raw != "" {
-		cursor, decodeErr := decodeSessionCursor(raw)
+		cursor, decodeErr := route.DecodeCursor(raw, spec)
 		if decodeErr != nil {
 			return route.Result{}, apperror.Invalid("request.invalid", "cursor")
 		}
@@ -200,7 +203,7 @@ func (h userAdministrationHandlers) listSessions(request route.Request) (route.R
 		response.NextCursor, err = route.EncodeCursor(sessionCursor{
 			CreatedAt: model.FormatRFC3339(last.CreatedAt),
 			ID:        last.ID.String(),
-		}, sessionCursorSpec())
+		}, spec)
 		if err != nil {
 			return route.Result{}, route.Unpresentable(err)
 		}
@@ -219,10 +222,6 @@ type sessionAdministrationListResponse struct {
 type sessionCursor struct {
 	CreatedAt string `json:"created_at"`
 	ID        string `json:"id"`
-}
-
-func decodeSessionCursor(raw string) (sessionCursor, error) {
-	return route.DecodeCursor(raw, sessionCursorSpec())
 }
 
 func sessionCursorSpec() route.CursorSpec[sessionCursor] {

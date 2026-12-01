@@ -109,6 +109,11 @@ func (s SQLInstallationStore) ResetAdministratorMFA(
 		if err := lockPersonalAccessTokensForUser(ctx, tx, input.UserID.String()); err != nil {
 			return nil, err
 		}
+		// Verification locks its token before the User row. Fence it before
+		// the reset takes a User reference and retires the token.
+		if err := lockUserTokenPurpose(ctx, tx, input.UserID.String(), model.UserTokenEmailVerification); err != nil {
+			return nil, err
+		}
 
 		policy, err := getAccessPolicy(ctx, tx, "FOR SHARE")
 		if err != nil {

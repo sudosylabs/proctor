@@ -31,7 +31,15 @@ const (
 	defaultPreviewIdle          = 10 * time.Minute
 )
 
-func servePreview(ctx context.Context, socket BinarySocket, conn *environment.PreviewConn, recheck, idleTimeout time.Duration) websocket.BinarySocketOutcome {
+// previewStream is the guest connection a preview socket relays:
+// *environment.PreviewConn in production.
+type previewStream interface {
+	io.ReadWriteCloser
+	CloseWrite() error
+	Check(context.Context) error
+}
+
+func servePreview(ctx context.Context, socket BinarySocket, conn previewStream, recheck, idleTimeout time.Duration) websocket.BinarySocketOutcome {
 	ctx, cancel := context.WithCancel(ctx)
 	var group sync.WaitGroup
 	defer func() {
@@ -87,7 +95,7 @@ func servePreview(ctx context.Context, socket BinarySocket, conn *environment.Pr
 
 // After forwarding the client's FIN, keep reading control frames so the
 // socket can process pongs and the client can still receive the response.
-func readPreview(ctx context.Context, socket BinarySocket, conn *environment.PreviewConn, touch func(), eof chan struct{}) websocket.BinarySocketOutcome {
+func readPreview(ctx context.Context, socket BinarySocket, conn previewStream, touch func(), eof chan struct{}) websocket.BinarySocketOutcome {
 	halfClosed := false
 	for {
 		frame, err := socket.Read(ctx)
@@ -116,7 +124,7 @@ func readPreview(ctx context.Context, socket BinarySocket, conn *environment.Pre
 	}
 }
 
-func writePreview(ctx context.Context, socket BinarySocket, conn *environment.PreviewConn, touch func()) error {
+func writePreview(ctx context.Context, socket BinarySocket, conn previewStream, touch func()) error {
 	frame := make([]byte, maxPreviewData+1)
 	frame[0] = previewServerData
 	for {

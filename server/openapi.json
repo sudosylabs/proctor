@@ -23253,6 +23253,7 @@
           "exam.integrity_review.state_conflict",
           "exam.integrity_review.too_large",
           "exam.integrity_review.unavailable",
+          "exam.integrity_review.upload_window_conflict",
           "exam.invalid",
           "exam.manager.candidate_conflict",
           "exam.manager.exists",
@@ -34455,8 +34456,13 @@
         "description": "Give submission_ids or all_finalized, not both.",
         "properties": {
           "all_finalized": {
-            "description": "true releases every finalized, withheld Submission of the Sitting, at most 200.",
+            "description": "true releases up to 200 finalized, withheld Submissions of the Sitting.",
             "type": "boolean"
+          },
+          "cursor": {
+            "description": "The previous batch's next_cursor. Requires all_finalized.",
+            "maxLength": 2048,
+            "type": "string"
           },
           "submission_ids": {
             "items": {
@@ -34833,6 +34839,11 @@
             },
             "maxItems": 200,
             "type": "array"
+          },
+          "next_cursor": {
+            "description": "Present when more finalized, withheld Submissions followed this batch.",
+            "maxLength": 2048,
+            "type": "string"
           }
         },
         "required": [
@@ -59650,7 +59661,7 @@
         }
       ],
       "post": {
-        "description": "Releases the results of the named Submissions, or of every finalized, withheld Submission of the Sitting with all_finalized (at most 200 at a time). Needs submission.release on the Sitting; then each Submission goes through the same checks, audit, notice and events as a single release and commits on its own, and one more audit entry records the batch. Each item reports released, already_released, not_finalized, denied, or failed with an error code. Replaying the same Idempotency-Key returns the original selection and outcomes. Reusing it with a different request conflicts. A request still being processed returns an in-progress conflict.",
+        "description": "Releases the results of the named Submissions, or of every finalized, withheld Submission of the Sitting with all_finalized (at most 200 at a time). When next_cursor is present, send it as cursor with all_finalized and a new Idempotency-Key to continue. Needs submission.release on the Sitting; then each Submission goes through the same checks, audit, notice and events as a single release and commits on its own, and one more audit entry records the batch. Each item reports released, already_released, not_finalized, denied, or failed with an error code. Replaying the same Idempotency-Key returns the original selection and outcomes. Reusing it with a different request conflicts. A request still being processed returns an in-progress conflict.",
         "operationId": "releaseExamSittingResults",
         "parameters": [
           {
@@ -67966,7 +67977,7 @@
         }
       ],
       "post": {
-        "description": "Finalizes a Review at its current revision. Every required decision must be made and the integrity data must be complete first. Finalizing freezes the Review's private content and records a digest of the evidence it covered. Records that arrive later become Discrepancies and can't change what was finalized.",
+        "description": "Finalizes a Review at its current revision. Every required decision must be made and the integrity data must be complete first. All evidence upload windows must be closed and browser settlement complete. Finalizing freezes the Review's private content and records a digest of the evidence it covered. Records that arrive later become Discrepancies and can't change what was finalized.",
         "operationId": "finalizeExamIntegrityReview",
         "parameters": [
           {
@@ -68029,6 +68040,7 @@
           "exam.integrity_review.revision_conflict",
           "exam.integrity_review.state_conflict",
           "exam.integrity_review.incomplete",
+          "exam.integrity_review.upload_window_conflict",
           "exam.integrity_review.too_large",
           "exam.integrity_review.unavailable",
           "idempotency.key_required",
@@ -68056,7 +68068,7 @@
         }
       ],
       "post": {
-        "description": "Releases the result of a finalized Review to the candidate. The candidate sees only the remarks you approved. Manager notes, rationales, Flags, evidence, Discrepancies and other private review data stay hidden.",
+        "description": "Releases the result of a finalized Review to the candidate. The candidate sees only the remarks you approved. Evidence upload windows and browser settlement must be complete. Manager notes, rationales, Flags, evidence, Discrepancies and other private review data stay hidden.",
         "operationId": "releaseStudentExamResult",
         "parameters": [
           {
@@ -68119,6 +68131,7 @@
           "exam.integrity_review.revision_conflict",
           "exam.integrity_review.state_conflict",
           "exam.integrity_review.incomplete",
+          "exam.integrity_review.upload_window_conflict",
           "exam.integrity_review.too_large",
           "exam.integrity_review.unavailable",
           "idempotency.key_required",

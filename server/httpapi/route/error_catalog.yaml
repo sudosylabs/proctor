@@ -561,6 +561,8 @@ codes:
     description: "The Integrity Review exceeds its bounded size."
   - code: exam.integrity_review.unavailable
     description: "The Integrity Review operation failed; retry later."
+  - code: exam.integrity_review.upload_window_conflict
+    description: "Evidence uploads or browser activity settlement are still open."
   - code: exam.invalid
     description: "An Exam field is invalid. For previews, enable execution first and supply 1 to 16 sorted, disjoint ranges from 1024 to 65535, with each start at most its end. If previews are disabled, leave the list empty. `fields` names the rejected input when known."
   - code: exam.manager.candidate_conflict

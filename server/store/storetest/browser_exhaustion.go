@@ -60,8 +60,6 @@ func TestBrowserExhaustionSettlement(t *testing.T, ss store.Store, mode string, 
 	sub := sealed.Receipt.SubmissionID
 	draft, err := ss.ExamIntegrityReview().UpdateDraft(ctx, &store.ExamIntegrityReviewDraftMutation{SubmissionID: sub, ReviewID: model.NewSubmissionReviewID(), ActorUserID: f.manager.ID, ChangedAt: model.NowUTC(), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, sub, model.ActionSubmissionReview).ID, AuditAt: model.NowUTC()}, examCommand(f.manager.ID, store.ExamIntegrityReviewDraftOperation, "exhaustion-review", "exhaustion-review"))
 	require.NoError(t, err)
-	final, err := ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{SubmissionID: sub, ReviewID: draft.Review.ID, ExpectedRevision: draft.Review.Revision, ActorUserID: f.manager.ID, ChangedAt: model.NowUTC(), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, sub, model.ActionSubmissionReview).ID, AuditAt: model.NowUTC()}, examCommand(f.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "exhaustion-finalize", "exhaustion-finalize"))
-	require.NoError(t, err)
 	before, err := ss.ExamSubmission().Get(ctx, sub)
 	require.NoError(t, err)
 	require.Equal(t, "pending", before.BrowserActivity.State, "fixture has no pending delivery")
@@ -101,8 +99,8 @@ func TestBrowserExhaustionSettlement(t *testing.T, ss store.Store, mode string, 
 	require.Equal(t, int64(0), pendingBytes(connected.Attempt.ID), "exhaustion left stale settlement: %#v pending", after.BrowserActivity)
 	review, err := ss.ExamIntegrityReview().Get(ctx, sub)
 	require.NoError(t, err)
-	require.Equal(t, model.SubmissionReviewDraft, review.Review.State, "exhaustion preserved finalized review")
-	require.Greater(t, review.Review.Revision, final.Review.Revision, "exhaustion preserved finalized review")
+	require.Equal(t, model.SubmissionReviewDraft, review.Review.State)
+	require.Greater(t, review.Review.Revision, draft.Review.Revision, "exhaustion left the review revision unchanged")
 	require.Equal(t, before.ManifestDigest, after.ManifestDigest, "exhaustion changed sealed work")
 	for _, source := range sources {
 		owner.SourceSessionID = source
@@ -118,4 +116,9 @@ func TestBrowserExhaustionSettlement(t *testing.T, ss store.Store, mode string, 
 	require.NoError(t, err)
 	require.Equal(t, review.Review.Revision, replay.Review.Revision, "exact refusal replay repeated settlement")
 	require.Equal(t, int64(0), pendingBytes(connected.Attempt.ID), "exact refusal replay repeated settlement")
+	settleReviewUploads(t, ctx, ss, f, connected.Attempt.ID)
+	review, err = ss.ExamIntegrityReview().Get(ctx, sub)
+	require.NoError(t, err)
+	_, err = ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{SubmissionID: sub, ReviewID: draft.Review.ID, ExpectedRevision: review.Review.Revision, ActorUserID: f.manager.ID, ChangedAt: model.NowUTC(), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, sub, model.ActionSubmissionReview).ID, AuditAt: model.NowUTC()}, examCommand(f.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "exhaustion-finalize", "exhaustion-finalize"))
+	require.NoError(t, err)
 }

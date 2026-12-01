@@ -116,24 +116,27 @@ func newReviewFixtureWith(t *testing.T, actions ...model.Action) *reviewFixture 
 }
 
 type reviewStoreFake struct {
-	f             *reviewFixture
-	lists         []store.SubmissionListOptions
-	listed        []store.SubmissionListItem
-	releases      []*store.ExamIntegrityReviewRelease
-	liveReads     int
-	decision      *store.ExamIntegrityReviewDecisionMutation
-	replayed      bool
-	mode          string
-	student       *model.StudentResult
-	release       *store.ExamIntegrityReviewRelease
-	reopen        *store.ExamIntegrityReviewReopen
-	reopenErr     error
-	draft         *store.ExamIntegrityReviewDraftMutation
-	idempotency   *store.CommandIdempotency
-	prepareErr    error
-	beforeRelease func()
-	listErr       error
-	batches       map[[32]byte]reviewBatchFake
+	f                *reviewFixture
+	lists            []store.SubmissionListOptions
+	listed           []store.SubmissionListItem
+	releases         []*store.ExamIntegrityReviewRelease
+	liveReads        int
+	decision         *store.ExamIntegrityReviewDecisionMutation
+	replayed         bool
+	mode             string
+	student          *model.StudentResult
+	release          *store.ExamIntegrityReviewRelease
+	reopen           *store.ExamIntegrityReviewReopen
+	reopenErr        error
+	draft            *store.ExamIntegrityReviewDraftMutation
+	idempotency      *store.CommandIdempotency
+	prepareErr       error
+	beforeRelease    func()
+	listErr          error
+	completeBatchErr error
+	batchCompletions []*store.ExamResultReleaseBatchCompletion
+	batchAuditID     model.AuditEventID
+	batches          map[[32]byte]reviewBatchFake
 }
 
 type reviewBatchFake struct {
@@ -148,9 +151,11 @@ func (f *reviewStoreFake) ClaimResultReleaseBatch(ctx context.Context, start *st
 		}
 		return &store.ExamResultReleaseBatchClaim{Items: saved.items}, nil
 	}
-	if _, err := f.f.control.Audits.Save(ctx, start.Audit); err != nil {
+	audit, err := f.f.control.Audits.Save(ctx, start.Audit)
+	if err != nil {
 		return nil, err
 	}
+	f.batchAuditID = audit.ID
 	ids := start.SubmissionIDs
 	if start.AllFinalized {
 		for _, row := range f.listed {
@@ -163,7 +168,17 @@ func (f *reviewStoreFake) ClaimResultReleaseBatch(ctx context.Context, start *st
 	return &store.ExamResultReleaseBatchClaim{Token: model.NewID(), SubmissionIDs: ids}, nil
 }
 
-func (f *reviewStoreFake) CompleteResultReleaseBatch(_ context.Context, completion *store.ExamResultReleaseBatchCompletion, command *store.CommandIdempotency) error {
+func (f *reviewStoreFake) CompleteResultReleaseBatch(ctx context.Context, completion *store.ExamResultReleaseBatchCompletion, command *store.CommandIdempotency) error {
+	f.batchCompletions = append(f.batchCompletions, completion)
+	if f.completeBatchErr != nil && len(f.batchCompletions) == 1 {
+		return f.completeBatchErr
+	}
+	if completion.Failed {
+		_, err := f.f.control.Audits.Complete(ctx, &store.AuditCompletion{
+			ID: f.batchAuditID, Status: model.AuditStatusFail, ErrorCode: "exam.integrity_review.unavailable", UpdateAt: f.f.at,
+		})
+		return err
+	}
 	if f.batches == nil {
 		f.batches = make(map[[32]byte]reviewBatchFake)
 	}

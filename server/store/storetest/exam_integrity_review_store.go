@@ -154,6 +154,7 @@ func TestExamIntegrityReviewStore(t *testing.T, ss store.Store, reviews store.Ex
 	require.Len(t, discrepancies.Items, 1)
 	require.Equal(t, late.Discrepancy.ID, discrepancies.Items[0].ID)
 
+	settleReviewUploads(t, ctx, ss, fixture, connected.Attempt.ID)
 	reviewID := model.NewSubmissionReviewID()
 	decisionInput := &store.ExamIntegrityReviewDecisionMutation{
 		SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID,
@@ -201,7 +202,7 @@ func TestExamIntegrityReviewStore(t *testing.T, ss store.Store, reviews store.Ex
 		SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID, ActorUserID: fixture.manager.ID,
 		ExpectedRevision: decided.Review.Revision, ManagerNotes: "private operational context",
 		StudentRemarksMarkdown: "Your submission was reviewed. **No action is required.**",
-		ChangedAt:              DatabaseNow(t, ss).Add(time.Millisecond), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, fixture,
+		ChangedAt:              decided.Review.UpdatedAt.Add(-time.Hour), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, fixture,
 			sealed.Receipt.SubmissionID, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss),
 	}
 	drafted, err := reviews.UpdateDraft(ctx, draftInput, examCommand(fixture.manager.ID,
@@ -211,6 +212,7 @@ func TestExamIntegrityReviewStore(t *testing.T, ss store.Store, reviews store.Ex
 	require.NotNil(t, drafted)
 	require.NotNil(t, drafted.Review)
 	require.Equal(t, int64(2), drafted.Review.Revision)
+	require.False(t, drafted.Review.UpdatedAt.Before(decided.Review.UpdatedAt))
 	require.Equal(t, draftInput.ManagerNotes, drafted.Review.ManagerNotes)
 	require.Equal(t, draftInput.StudentRemarksMarkdown, drafted.Review.StudentRemarksMarkdown)
 	assertReviewAuditPrivate(t, ctx, ss, draftInput.AuditEventID, draftInput.ManagerNotes, draftInput.StudentRemarksMarkdown)
@@ -277,6 +279,27 @@ func TestExamIntegrityReviewStore(t *testing.T, ss store.Store, reviews store.Ex
 	_, err = reviews.ClaimResultReleaseBatch(ctx, batchStart, conflictingBatchKey)
 	require.ErrorAs(t, err, new(*store.ErrIdempotencyConflict))
 
+	failedToken := batch.Token
+	require.NoError(t, reviews.CompleteResultReleaseBatch(ctx, &store.ExamResultReleaseBatchCompletion{
+		Token: failedToken, Failed: true,
+	}, batchKey))
+	failedAudits, err := ss.Audit().List(ctx, store.AuditListOptions{
+		Resource: &model.Resource{Type: model.ResourceExamSitting, ID: fixture.sitting.ID.String()},
+		Actions:  []string{string(model.ActionSubmissionRelease)}, Status: model.AuditStatusFail, Limit: 10,
+		Visibility: store.AuditVisibilityScope{InstitutionWide: true},
+	})
+	require.NoError(t, err)
+	require.Len(t, failedAudits, 1)
+	require.Equal(t, "exam.integrity_review.unavailable", failedAudits[0].ErrorCode)
+	batch, err = reviews.ClaimResultReleaseBatch(ctx, batchStart, batchKey)
+	require.NoError(t, err)
+	require.NotEqual(t, failedToken, batch.Token)
+	require.Equal(t, []model.SubmissionID{sealed.Receipt.SubmissionID}, batch.SubmissionIDs)
+	err = reviews.CompleteResultReleaseBatch(ctx, &store.ExamResultReleaseBatchCompletion{
+		Token: failedToken, Failed: true,
+	}, batchKey)
+	require.ErrorAs(t, err, new(*store.ErrIdempotencyInProgress))
+
 	lateDecision := *decisionInput
 	lateDecision.ExpectedReviewRevision = finalized.Review.Revision
 	lateDecision.ExpectedRevision = decided.Decision.Revision
@@ -294,11 +317,13 @@ func TestExamIntegrityReviewStore(t *testing.T, ss store.Store, reviews store.Ex
 	require.NotNil(t, releasePreparation)
 	require.False(t, releasePreparation.Replayed)
 	require.False(t, releasePreparation.ReleaseAt.IsZero())
+	AdvanceClockPast(t, ss, releasePreparation.ReleaseAt.Add(time.Millisecond))
 	retriedReleasePreparation, err := reviews.PrepareRelease(ctx, &store.ExamIntegrityReviewReleasePrepare{SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID, ExpectedRevision: finalized.Review.Revision})
 	require.NoError(t, err)
 	require.NotNil(t, retriedReleasePreparation, "PrepareRelease(fresh retry)")
 	require.False(t, retriedReleasePreparation.Replayed, "PrepareRelease(fresh retry)")
-	require.True(t, retriedReleasePreparation.ReleaseAt.Equal(releasePreparation.ReleaseAt), "PrepareRelease(fresh retry)")
+	require.True(t, retriedReleasePreparation.ReleaseAt.After(releasePreparation.ReleaseAt), "PrepareRelease(fresh retry)")
+	releasePreparation = retriedReleasePreparation
 	releaseInput := &store.ExamIntegrityReviewRelease{
 		SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID, ActorUserID: fixture.manager.ID,
 		ExpectedRevision: finalized.Review.Revision, ChangedAt: releasePreparation.ReleaseAt,
@@ -649,7 +674,8 @@ func testIntegrityReviewGappedFinalization(t *testing.T, ctx context.Context, ss
 	reviews store.ExamIntegrityReviewStore,
 ) {
 	t.Helper()
-	fixture, _, flagged, sealed, _ := newIntegrityReviewFixtureWithFinalSequence(t, ctx, ss, "review-gapped", 2)
+	fixture, connected, flagged, sealed, _ := newIntegrityReviewFixtureWithFinalSequence(t, ctx, ss, "review-gapped", 2)
+	settleReviewUploads(t, ctx, ss, fixture, connected.Attempt.ID)
 	snapshot, err := reviews.Get(ctx, sealed.Receipt.SubmissionID)
 	require.NoError(t, err)
 	require.True(t, snapshot.Authorization.ConsistentWith(sealed.Receipt.SubmissionID), "Get returned a result inconsistent with its request")
@@ -682,7 +708,8 @@ func testIntegrityReviewGappedFinalization(t *testing.T, ctx context.Context, ss
 
 func testIntegrityReviewIncomplete(t *testing.T, ctx context.Context, ss store.Store, reviews store.ExamIntegrityReviewStore) {
 	t.Helper()
-	fixture, _, _, sealed, _ := newIntegrityReviewFixture(t, ctx, ss, "review-incomplete")
+	fixture, connected, _, sealed, _ := newIntegrityReviewFixture(t, ctx, ss, "review-incomplete")
+	settleReviewUploads(t, ctx, ss, fixture, connected.Attempt.ID)
 	reviewID := model.NewSubmissionReviewID()
 	draft := &store.ExamIntegrityReviewDraftMutation{SubmissionID: sealed.Receipt.SubmissionID, ReviewID: reviewID,
 		ActorUserID: fixture.manager.ID, ExpectedRevision: 0, ManagerNotes: "awaiting evidence decision",

@@ -10,9 +10,7 @@ package sqlstore
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -24,25 +22,7 @@ func TestDeliveryExpiryStore(t *testing.T) {
 	t.Parallel()
 	s := openTestStore(t)
 	resetTestStore(t, s)
-	storetest.TestDeliveryExpiryStore(t, s, func(t *testing.T, ctx context.Context, attemptID model.ExamAttemptID, deadline time.Time) {
-		for _, target := range []struct{ table, key string }{
-			{"exam_attempt_security_owners", "participation_id"},
-			{"browser_activity_sources", "id"},
-		} {
-			var row struct {
-				ID      string
-				Closure []byte
-			}
-			require.NoError(t, s.GetMaster().Get(ctx, &row, `SELECT `+target.key+` AS id, closure_canonical AS closure FROM `+target.table+` WHERE exam_attempt_id=?`, attemptID.String()))
-			var closure model.DeliveryClosure
-			require.NoError(t, json.Unmarshal(row.Closure, &closure))
-			closure.UploadExpiresAt = &deadline
-			raw, err := canonicalPreflightValue(closure)
-			require.NoError(t, err)
-			_, err = s.GetMaster().Exec(ctx, `UPDATE `+target.table+` SET closure_canonical=?, upload_expires_at=? WHERE `+target.key+`=?`, raw, deadline, row.ID)
-			require.NoError(t, err)
-		}
-	}, func(source, raw string) func() {
+	storetest.TestDeliveryExpiryStore(t, s, func(source, raw string) func() {
 		ctx := context.Background()
 		var original []byte
 		require.NoError(t, s.GetMaster().Get(ctx, &original, `SELECT closure_canonical FROM exam_attempt_security_owners WHERE delivery_stream_id=?`, source))

@@ -118,8 +118,6 @@ func TestBrowserIntegrityStore(t *testing.T, ss store.Store) {
 	decided, err := reviews.SaveDecision(ctx, decision, examCommand(f.manager.ID, store.ExamIntegrityReviewDecisionOperation, "browser-decision", "browser-decision"))
 	require.NoError(t, err)
 	finalize := &store.ExamIntegrityReviewFinalize{SubmissionID: sub, ReviewID: reviewID, ActorUserID: f.manager.ID, ExpectedRevision: decided.Review.Revision, ChangedAt: DatabaseNow(t, ss), AuditEventID: audit(), AuditAt: DatabaseNow(t, ss)}
-	finalized, err := reviews.Finalize(ctx, finalize, examCommand(f.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "browser-finalize", "browser-finalize"))
-	require.NoError(t, err)
 	release := func(revision int64, key string) {
 		prepared, prepareErr := reviews.PrepareRelease(ctx, &store.ExamIntegrityReviewReleasePrepare{SubmissionID: sub, ReviewID: reviewID, ExpectedRevision: revision})
 		require.NoError(t, prepareErr)
@@ -128,7 +126,6 @@ func TestBrowserIntegrityStore(t *testing.T, ss store.Store) {
 		_, err = reviews.Release(ctx, input, examCommand(f.manager.ID, store.ExamIntegrityReviewReleaseOperation, key, key))
 		require.NoError(t, err)
 	}
-	release(finalized.Review.Revision, "browser-first-release")
 	batch := &store.BrowserActivityAppend{Access: access, ParticipationID: connected.Participation.ID, Generation: connected.Participation.Generation, SourceSessionID: source, PolicyRevisionID: status.PolicyRevisionID, PolicyDigest: status.PolicyDigest, Events: []model.BrowserActivityEvent{blocked(103)}, AuditEventID: browserDeliveryAuditFixture(t, ctx, ss, historical), AuditAt: DatabaseNow(t, ss)}
 	command := examCommand(f.candidate.ID, store.BrowserDeliveryAppendOperation, "browser-evidence-late", "browser-evidence-late")
 	// Two independently idempotent requests racing on one event sequence must
@@ -155,11 +152,11 @@ func TestBrowserIntegrityStore(t *testing.T, ss store.Store) {
 	current, err := reviews.Get(ctx, sub)
 	require.NoError(t, err)
 	require.Equal(t, model.SubmissionReviewDraft, current.Review.State)
-	require.Greater(t, current.Review.Revision, finalized.Review.Revision)
+	require.Greater(t, current.Review.Revision, decided.Review.Revision)
 	require.Len(t, current.Decisions, 1)
 	require.True(t, current.Decisions[0].InventoryStale)
 	_, err = reviews.GetReleasedStudentResult(ctx, connected.Attempt.ID, f.candidate.ID)
-	require.True(t, store.IsNotFound(err), "stale released result remained visible")
+	require.True(t, store.IsNotFound(err), "draft result was visible")
 	revision := current.Review.Revision
 	batch.AuditEventID = browserDeliveryAuditFixture(t, ctx, ss, historical)
 	_, err = ss.BrowserDelivery().AppendHistoricalBrowserDelivery(ctx, batch, command)
@@ -167,11 +164,19 @@ func TestBrowserIntegrityStore(t *testing.T, ss store.Store) {
 	current, err = reviews.Get(ctx, sub)
 	require.NoError(t, err)
 	require.Equal(t, revision, current.Review.Revision, "exact receipt replay invalidated review again")
+	finalBudget, err := ss.DeliveryBudget().DeliveryBudget(ctx, store.DeliveryBudgetAccess{Access: access, ParticipationID: connected.Participation.ID})
+	require.NoError(t, err)
+	require.Equal(t, budget.BrowserEvidenceBytes, finalBudget.BrowserEvidenceBytes, "overflow or replay copied more details")
+	require.Equal(t, int64(100), finalBudget.BrowserEvidenceRecords, "overflow or replay copied more details")
+	settleReviewUploads(t, ctx, ss, f, connected.Attempt.ID)
+	current, err = reviews.Get(ctx, sub)
+	require.NoError(t, err)
+	revision = current.Review.Revision
 	finalize.ExpectedRevision = revision
 	finalize.ChangedAt = DatabaseNow(t, ss)
 	finalize.AuditEventID = audit()
 	_, err = reviews.Finalize(ctx, finalize, examCommand(f.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "browser-stale-finalize", "browser-stale-finalize"))
-	require.Error(t, err, "stale evidence decision finalized")
+	requireConflictConstraint(t, err, "integrity_review_incomplete")
 	decision.ExpectedReviewRevision = revision
 	decision.ExpectedRevision = 1
 	decision.ChangedAt = DatabaseNow(t, ss)
@@ -183,11 +188,7 @@ func TestBrowserIntegrityStore(t *testing.T, ss store.Store) {
 	finalize.AuditEventID = audit()
 	refinalized, err := reviews.Finalize(ctx, finalize, examCommand(f.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "browser-refinalize", "browser-refinalize"))
 	require.NoError(t, err)
-	release(refinalized.Review.Revision, "browser-second-release")
-	finalBudget, err := ss.DeliveryBudget().DeliveryBudget(ctx, store.DeliveryBudgetAccess{Access: access, ParticipationID: connected.Participation.ID})
-	require.NoError(t, err)
-	require.Equal(t, budget.BrowserEvidenceBytes, finalBudget.BrowserEvidenceBytes, "overflow or replay copied more details")
-	require.Equal(t, int64(100), finalBudget.BrowserEvidenceRecords, "overflow or replay copied more details")
+	release(refinalized.Review.Revision, "browser-release")
 	flags, err = reviews.ListFlags(ctx, store.ExamIntegrityFlagListOptions{Scope: store.EvidenceScope{SubmissionID: sub}, Limit: 200})
 	require.NoError(t, err)
 	require.Equal(t, int64(2), flags.Items[0].OverflowCount, "overflow counted rejected bytes or replay")
@@ -392,6 +393,7 @@ func TestBrowserIntegrityCopyBoundaries(t *testing.T, ss store.Store, seed func(
 			require.Len(t, flags.Items, 1)
 			require.Equal(t, copies, int64(flags.Items[0].EvidenceCount))
 			require.Equal(t, 2-copies, flags.Items[0].OverflowCount)
+			settleReviewUploads(t, ctx, ss, f, connected.Attempt.ID)
 			decision, err := ss.ExamIntegrityReview().SaveDecision(ctx, &store.ExamIntegrityReviewDecisionMutation{SubmissionID: sub, ReviewID: model.NewSubmissionReviewID(), DecisionID: model.NewIntegrityReviewDecisionID(), FlagID: flags.Items[0].Flag.ID, ActorUserID: f.manager.ID, Outcome: model.IntegrityReviewInconclusive, PrivateRationale: "Explicitly acknowledge bounded count-only evidence", ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, sub, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, store.ExamIntegrityReviewDecisionOperation, "copy-decision", "copy-decision"))
 			require.NoError(t, err)
 			_, err = ss.ExamIntegrityReview().Finalize(ctx, &store.ExamIntegrityReviewFinalize{SubmissionID: sub, ReviewID: decision.Review.ID, ActorUserID: f.manager.ID, ExpectedRevision: decision.Review.Revision, ChangedAt: DatabaseNow(t, ss), AuditEventID: saveIntegrityReviewAudit(t, ctx, ss, f, sub, model.ActionSubmissionReview).ID, AuditAt: DatabaseNow(t, ss)}, examCommand(f.manager.ID, store.ExamIntegrityReviewFinalizeOperation, "copy-finalize", "copy-finalize"))

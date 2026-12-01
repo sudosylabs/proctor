@@ -71,18 +71,26 @@ func validateExamSittingLifecycleJob(
 }
 
 func insertExamSittingLifecycleJob(ctx context.Context, tx *sqlxTxWrapper, job *model.Job) error {
-	result, err := insertQueuedJob(ctx, tx, job, true)
+	inserted, err := insertExamSittingLifecycleJobIfMissing(ctx, tx, job)
 	if err != nil {
-		return fmt.Errorf("insert Exam Sitting lifecycle Job: %w", translateError("job", job.ID.String(), err))
+		return err
 	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("inspect Exam Sitting lifecycle Job insertion: %w", err)
-	}
-	if affected != 1 {
+	if !inserted {
 		return store.NewErrConflict("exam_sitting", "exam_sitting_job_mismatch", nil)
 	}
 	return nil
+}
+
+func insertExamSittingLifecycleJobIfMissing(ctx context.Context, tx *sqlxTxWrapper, job *model.Job) (bool, error) {
+	result, err := insertQueuedJob(ctx, tx, job, true)
+	if err != nil {
+		return false, fmt.Errorf("insert Exam Sitting lifecycle Job: %w", translateError("job", job.ID.String(), err))
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("inspect Exam Sitting lifecycle Job insertion: %w", err)
+	}
+	return affected == 1, nil
 }
 
 func insertExamSittingPrivateAction(
@@ -176,7 +184,7 @@ func (s SQLExamSittingStore) EarlyClose(
 		input.SittingID,
 		model.ExamSittingLifecycleJobFinalize,
 		input.ExpectedRevision+1,
-		input.ChangedAt,
+		input.ChangedAt.Add(input.FinalizeDelay),
 	); err != nil {
 		return nil, err
 	}
@@ -204,6 +212,8 @@ func prepareExamSittingManagerTransition(input *store.ExamSittingManagerTransiti
 		!input.AuditEventID.IsValid() ||
 		input.AuditAt.IsZero() ||
 		!validExamSittingPrivateReason(input.PrivateReason) ||
+		input.FinalizeDelay < 0 ||
+		(!requireFinalize && input.FinalizeDelay != 0) ||
 		(requireFinalize != (input.FinalizeJob != nil)) {
 		return store.NewErrInvalidInput("exam_sitting", "manager_transition", nil)
 	}
@@ -272,7 +282,9 @@ func (s SQLExamSittingStore) runManagerLifecycleMutation(
 			}
 
 			if input.FinalizeJob != nil {
-				if err = insertExamSittingLifecycleJob(ctx, tx, input.FinalizeJob); err != nil {
+				finalize := *input.FinalizeJob
+				finalize.AvailableAt = current.ClosingAt.Time.Add(input.FinalizeDelay)
+				if err = insertExamSittingLifecycleJob(ctx, tx, &finalize); err != nil {
 					return nil, err
 				}
 			}
@@ -536,7 +548,7 @@ func (s SQLExamSittingStore) AdvanceDue(
 	ctx context.Context,
 	input *store.ExamSittingDueAdvance,
 ) (*store.ExamSittingLifecycleResult, error) {
-	if input == nil || !input.SittingID.IsValid() || !input.AuditEventID.IsValid() || input.AuditAt.IsZero() {
+	if input == nil || !input.SittingID.IsValid() || !input.AuditEventID.IsValid() || input.AuditAt.IsZero() || input.FinalizeDelay < 0 {
 		return nil, store.NewErrInvalidInput("exam_sitting", "advance_due", nil)
 	}
 
@@ -606,7 +618,7 @@ func advanceDueExamSitting(
 	}
 
 	if !changed && current.State == model.ExamSittingClosing {
-		if err = insertExamSittingLifecycleJob(ctx, tx, input.FinalizeJob); err != nil {
+		if _, err = insertExamSittingLifecycleJobIfMissing(ctx, tx, input.FinalizeJob); err != nil {
 			return nil, err
 		}
 	}
@@ -681,9 +693,9 @@ func applyDueExamSittingTransition(
 			current.ID,
 			model.ExamSittingLifecycleJobFinalize,
 			current.Revision+1,
-			current.ScheduledEndAt,
+			current.ScheduledEndAt.Add(input.FinalizeDelay),
 		); err != nil {
-			if isStaleExamSittingFinalizeJob(input.FinalizeJob, current) {
+			if isStaleExamSittingFinalizeJob(input.FinalizeJob, current, input.FinalizeDelay) {
 				return "", false, store.NewErrConflict("exam_sitting", "exam_sitting_revision", err)
 			}
 			return "", false, err
@@ -702,7 +714,7 @@ func applyDueExamSittingTransition(
 			current.ID,
 			model.ExamSittingLifecycleJobFinalize,
 			current.Revision,
-			current.ClosingAt.Time,
+			current.ClosingAt.Time.Add(input.FinalizeDelay),
 		); err != nil {
 			return "", false, err
 		}
@@ -715,7 +727,7 @@ func applyDueExamSittingTransition(
 	return transition, changed, nil
 }
 
-func isStaleExamSittingFinalizeJob(job *model.Job, current *model.ExamSitting) bool {
+func isStaleExamSittingFinalizeJob(job *model.Job, current *model.ExamSitting, delay time.Duration) bool {
 	if job == nil ||
 		current == nil ||
 		job.Validate() != nil ||
@@ -731,7 +743,7 @@ func isStaleExamSittingFinalizeJob(job *model.Job, current *model.ExamSitting) b
 		len(job.Checkpoint) != 0 ||
 		len(job.Result) != 0 ||
 		job.PublicErrorCode != "" ||
-		!job.AvailableAt.Equal(current.ScheduledEndAt) {
+		!job.AvailableAt.Equal(current.ScheduledEndAt.Add(delay)) {
 		return false
 	}
 

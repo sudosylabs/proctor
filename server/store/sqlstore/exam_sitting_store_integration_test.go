@@ -18,6 +18,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 	"github.com/sudosylabs/proctor/server/store/storetest"
@@ -488,7 +489,10 @@ func TestExamSittingLifecycleStore(t *testing.T) {
 	t.Parallel()
 	persistence := openTestStore(t)
 	resetTestStore(t, persistence)
+	factory := jobs.NewExamSittingLifecycleJobFactory(time.Now, model.NewJobID).WithSettleBudget(5 * time.Second)
 	storetest.TestExamSittingLifecycleStore(t, persistence, storetest.ExamSittingLifecycleSQLProbe{
+		FinalizeJob:   factory.FinalizeJob,
+		FinalizeDelay: factory.SettleBudget(),
 		SetSchedule: func(t *testing.T, ctx context.Context, id model.ExamSittingID, startAt, endAt time.Time) {
 			t.Helper()
 			// The shared fixture intentionally starts with a future Academic

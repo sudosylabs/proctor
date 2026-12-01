@@ -171,6 +171,7 @@ type ExamSittingManagerTransition struct {
 	ManagerOverride  bool
 	ExpectedRevision int64
 	FinalizeJob      *model.Job
+	FinalizeDelay    time.Duration
 	PrivateReason    string
 	ChangedAt        time.Time
 	AuditEventID     model.AuditEventID
@@ -225,10 +226,11 @@ type ExamSittingLifecycleDue struct {
 }
 
 type ExamSittingDueAdvance struct {
-	SittingID    model.ExamSittingID
-	FinalizeJob  *model.Job
-	AuditEventID model.AuditEventID
-	AuditAt      time.Time
+	SittingID     model.ExamSittingID
+	FinalizeJob   *model.Job
+	FinalizeDelay time.Duration
+	AuditEventID  model.AuditEventID
+	AuditAt       time.Time
 }
 
 // ExamSittingFinishSealing closes the sitting only when every attempt is

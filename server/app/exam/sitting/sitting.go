@@ -24,6 +24,7 @@ type LifecycleJobFactory interface {
 	BoundaryJobs(model.ExamSittingID, int64, time.Time, time.Time) (*model.Job, *model.Job, error)
 	DeadlineJob(model.ExamSittingID, int64, time.Time) (*model.Job, error)
 	FinalizeJob(model.ExamSittingID, int64, time.Time) (*model.Job, error)
+	SettleBudget() time.Duration
 }
 
 // ScheduleMailRequest is the schedule a notice announces. PriorClassID is the

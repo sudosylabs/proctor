@@ -505,6 +505,8 @@ func (f *lifecycleJobFactoryFake) DeadlineJob(_ model.ExamSittingID, revision in
 	return f.deadline, f.err
 }
 
+func (*lifecycleJobFactoryFake) SettleBudget() time.Duration { return 0 }
+
 func (f *lifecycleJobFactoryFake) FinalizeJob(_ model.ExamSittingID, revision int64, availableAt time.Time) (*model.Job, error) {
 	f.finalizeRevision = revision
 	f.finalizeAvailableAt = availableAt

@@ -196,6 +196,18 @@ func (s SQLPersonalAccessTokenStore) ListByUser(ctx context.Context, userID mode
 	return result, nil
 }
 
+// revokeUserPersonalAccessTokens runs under the same per-user session fence
+// used by PAT mutations and account recovery.
+func revokeUserPersonalAccessTokens(ctx context.Context, tx *sqlxTxWrapper, userID string, at time.Time) (int64, error) {
+	result, err := tx.Exec(ctx, `UPDATE personal_access_tokens
+		SET updated_at = GREATEST(updated_at, ?), revoked_at = GREATEST(created_at, ?)
+		WHERE user_id = ? AND revoked_at IS NULL`, at, at, userID)
+	if err != nil {
+		return 0, fmt.Errorf("revoke User personal access tokens: %w", err)
+	}
+	return result.RowsAffected()
+}
+
 func (s SQLPersonalAccessTokenStore) Resolve(
 	ctx context.Context,
 	tokenHash string,

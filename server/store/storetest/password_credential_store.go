@@ -111,6 +111,7 @@ func TestPasswordCredentialStore(t *testing.T, ss store.Store) {
 	})
 	t.Run("ChangeKeepsTheCallingSessionAndRevokesTheOthers", func(t *testing.T) {
 		ctx := context.Background()
+		_ = saveInstitution(t, ctx, ss)
 		user := saveUser(t, ctx, ss)
 		// #nosec G101 -- Nonfunctional password hashes used only to exercise the Store change.
 		credential, err := seeder(ss).SeedPasswordCredential(ctx, &model.PasswordCredential{UserID: user.ID, PasswordHash: "$argon2id$before-change"})
@@ -118,6 +119,7 @@ func TestPasswordCredentialStore(t *testing.T, ss store.Store) {
 		kept, keptCredentials, _ := newSession(user.ID.String())
 		kept, _, err = SaveSession(ctx, ss, testSessionCreation(t, ctx, ss, kept, keptCredentials, 10))
 		require.NoError(t, err)
+		pat := saveRecoveryTestPAT(t, ctx, ss, user.ID, kept.ID)
 		other, otherCredentials, _ := newSession(user.ID.String())
 		other, _, err = SaveSession(ctx, ss, testSessionCreation(t, ctx, ss, other, otherCredentials, 10))
 		require.NoError(t, err)
@@ -138,6 +140,8 @@ func TestPasswordCredentialStore(t *testing.T, ss store.Store) {
 		require.Len(t, result.RevokedSessions, 1)
 		require.Equal(t, other.ID, result.RevokedSessions[0].ID)
 		require.Len(t, result.RevokedTokenHashes, 2)
+		_, err = ss.PersonalAccessToken().Resolve(ctx, pat.TokenHash, at, time.Minute)
+		require.NoError(t, err, "ordinary password change revoked personal access token")
 
 		stored, err := ss.PasswordCredential().GetByUser(ctx, user.ID)
 		require.NoError(t, err)
@@ -151,10 +155,6 @@ func TestPasswordCredentialStore(t *testing.T, ss store.Store) {
 		require.NoError(t, err)
 		require.True(t, revoked.RevokedAt.Valid)
 		require.Equal(t, model.SessionRevocationPasswordChanged, revoked.RevocationReason)
-		reset, err := ss.UserToken().Get(ctx, resetToken.ID)
-		require.NoError(t, err)
-		require.True(t, reset.ArchivedAt.Valid, "an outstanding password-reset token survived the change")
-		terminal, err := ss.Audit().Get(ctx, attempt.ID)
 
 		staleAttempt := saveAuthenticationMethodAuditAttempt(t, ctx, ss, user.ID.String(), "change_password")
 		staleAt := DatabaseNow(t, ss)
@@ -167,6 +167,10 @@ func TestPasswordCredentialStore(t *testing.T, ss store.Store) {
 			Job: staleJob, AuditEventID: staleAttempt.ID, AuditAt: staleAt,
 		})
 		require.True(t, store.IsNotFound(err), "revoked caller changed the password: %v", err)
+		reset, err := ss.UserToken().Get(ctx, resetToken.ID)
+		require.NoError(t, err)
+		require.True(t, reset.ArchivedAt.Valid, "an outstanding password-reset token survived the change")
+		terminal, err := ss.Audit().Get(ctx, attempt.ID)
 		require.NoError(t, err)
 		require.Equal(t, model.AuditStatusSuccess, terminal.Status)
 		notices, err := ss.Mail().ListDeliveries(ctx, store.MailDeliveryListOptions{TemplateKeys: []model.MailTemplateKey{model.MailTemplateIdentityPasswordChanged}, Limit: 200})
@@ -241,10 +245,6 @@ func TestPasswordCredentialStore(t *testing.T, ss store.Store) {
 	t.Run("ChangeWithoutActiveCredentialIsNotFound", func(t *testing.T) {
 		ctx := context.Background()
 		user := saveUser(t, ctx, ss)
-		attempt := saveAuthenticationMethodAuditAttempt(t, ctx, ss, user.ID.String(), "change_password")
-		at := model.NowUTC()
-		occurrence, delivery, job := userTokenMailFixture(t, user.ID, model.NewMailOccurrenceID(), model.MailOccurrenceSecurityNotice, model.MailTemplateIdentityPasswordChanged, model.JobTypeMailDeliver, at, at.Add(24*time.Hour))
-		// #nosec G101 -- Nonfunctional password hash used only to exercise the refused Store change.
 		identity, err := seeder(ss).SeedExternalIdentity(ctx, &model.ExternalIdentity{
 			UserID: user.ID, Provider: "campus-cas", Subject: "passwordless-" + model.NewID(),
 		})
@@ -253,6 +253,10 @@ func TestPasswordCredentialStore(t *testing.T, ss store.Store) {
 		kept.AuthenticationMethod, kept.AuthenticationProviderID, kept.ExternalIdentityID = "cas", identity.Provider, identity.ID
 		kept, _, err = SaveSession(ctx, ss, &store.SessionCreation{Session: kept, Credentials: credentials, MaximumActive: 10})
 		require.NoError(t, err)
+		attempt := saveAuthenticationMethodAuditAttempt(t, ctx, ss, user.ID.String(), "change_password")
+		at := model.NowUTC()
+		occurrence, delivery, job := userTokenMailFixture(t, user.ID, model.NewMailOccurrenceID(), model.MailOccurrenceSecurityNotice, model.MailTemplateIdentityPasswordChanged, model.JobTypeMailDeliver, at, at.Add(24*time.Hour))
+		// #nosec G101 -- Nonfunctional password hash used only to exercise the refused Store change.
 		_, err = ss.PasswordCredential().Change(ctx, &store.PasswordCredentialChange{UserID: user.ID, KeepSessionID: kept.ID,
 			PasswordHash: "$argon2id$after-change", RevocationReason: model.SessionRevocationPasswordChanged,
 			Occurrence: occurrence, Delivery: delivery, Job: job, AuditEventID: attempt.ID, AuditAt: at})

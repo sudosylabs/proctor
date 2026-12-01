@@ -44818,7 +44818,7 @@
     },
     "/api/v1/auth/email-change/undo": {
       "post": {
-        "description": "Uses up the one-time undo token that Proctor emails to an account's previous address when its email changes. Within the configured undo window, it restores that address as the account's verified email, cancels pending verification and password-reset links, signs out every Session of the account and records an audit event. An invalid, expired or already used token reveals no account details. If another account now uses the previous address, the undo is refused.",
+        "description": "Uses up the one-time undo token that Proctor emails to an account's previous address when its email changes. Within the configured undo window, it restores that address as the account's verified email, cancels pending verification and password-reset links, signs out every Session of the account, revokes all its personal access tokens and records an audit event. An invalid, expired or already used token reveals no account details. If another account now uses the previous address, the undo is refused.",
         "operationId": "undoEmailChange",
         "requestBody": {
           "$ref": "#/components/requestBodies/UndoEmailChange"
@@ -45255,7 +45255,7 @@
     },
     "/api/v1/auth/password-reset/complete": {
       "post": {
-        "description": "Uses up one valid reset token, sets the new password and signs out every Session of the account. The new password must meet the password rules. When the server keeps a password history, it must not match a recent password. A token that has expired, was already used or was replaced by a newer one is rejected without revealing anything about the account. The response also clears any browser authentication cookies.",
+        "description": "Uses up one valid reset token, sets the new password, signs out every Session of the account and revokes all its personal access tokens. The new password must meet the password rules. When the server keeps a password history, it must not match a recent password. A token that has expired, was already used or was replaced by a newer one is rejected without revealing anything about the account. The response also clears any browser authentication cookies.",
         "operationId": "completePasswordReset",
         "requestBody": {
           "$ref": "#/components/requestBodies/CompletePasswordReset"

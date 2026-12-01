@@ -1130,6 +1130,9 @@ func (s SQLUserTokenStore) ConsumePasswordReset(
 		if err != nil {
 			return nil, err
 		}
+		if err = revokeRecoveryPersonalAccessTokens(ctx, tx, token.UserID, event, at); err != nil {
+			return nil, err
+		}
 		if _, insertErr := insertAuditEventAt(ctx, tx, event, at); insertErr != nil {
 			return nil, fmt.Errorf("audit password reset: %w", insertErr)
 		}
@@ -1347,6 +1350,21 @@ func consumeUserTokens(
 		return err
 	}
 	return nil
+}
+
+func revokeRecoveryPersonalAccessTokens(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	userID string,
+	audit *model.AuditEvent,
+	at time.Time,
+) error {
+	revoked, err := revokeUserPersonalAccessTokens(ctx, tx, userID, at)
+	if err != nil {
+		return err
+	}
+	audit.Result, err = model.EncodeAuditData(map[string]int64{"revoked_personal_access_token_count": revoked})
+	return err
 }
 
 func tokenAuditEvent(

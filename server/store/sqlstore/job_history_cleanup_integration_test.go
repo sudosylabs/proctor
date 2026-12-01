@@ -263,7 +263,7 @@ func TestJobHistoryCleanupRollsBackReservationAndReplaysCommit(t *testing.T) {
 	require.Equal(t, old, result.LastJobID)
 	current, err = ss.Job().Get(ctx, parent.ID)
 	require.NoError(t, err)
-	require.EqualValues(t, 1, current.WorkReserved)
+	require.Equal(t, 1, current.WorkReserved)
 	var checkpoint model.JobHistoryCleanupCheckpoint
 	require.NoError(t, json.Unmarshal(current.Checkpoint, &checkpoint))
 	require.Equal(t, old, checkpoint.AfterJobID)

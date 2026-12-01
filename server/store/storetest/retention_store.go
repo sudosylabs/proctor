@@ -360,7 +360,7 @@ func TestRetentionStore(t *testing.T, ss store.Store, probe RetentionSQLProbe) {
 	require.Len(t, objects, 2)
 	held, err := ss.Job().Get(ctx, purgeJob.ID)
 	require.NoError(t, err)
-	require.EqualValues(t, 100, held.WorkReserved)
+	require.Equal(t, 100, held.WorkReserved)
 	var checkpoint store.RetentionPurgeCheckpoint
 	require.NoError(t, json.Unmarshal(held.Checkpoint, &checkpoint))
 	require.Equal(t, selected, checkpoint)

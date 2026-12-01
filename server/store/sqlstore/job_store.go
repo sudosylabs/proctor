@@ -1045,8 +1045,8 @@ func (s SQLJobStore) DeleteTerminalHistory(ctx context.Context, input *store.Job
 		}
 		finish := func(result *store.JobHistoryCleanupResult, empty bool) (*jobHistoryCleanupOutcome, error) {
 			if parent != nil {
-				if err := checkpointJobHistoryCleanup(ctx, tx, parent, result, input.Limit, databaseNow); err != nil {
-					return nil, err
+				if checkpointErr := checkpointJobHistoryCleanup(ctx, tx, parent, result, input.Limit, databaseNow); checkpointErr != nil {
+					return nil, checkpointErr
 				}
 			}
 			return &jobHistoryCleanupOutcome{result: result, empty: empty}, nil

@@ -82,11 +82,10 @@ func (h jobHistoryCleanupHandler) Run(ctx context.Context, execution job.Executi
 		return job.PermanentFailure("job.invariant_failed", errors.New("job history cleanup reservation exceeds its work bound"))
 	}
 
-	checkpoint := model.JobHistoryCleanupCheckpoint{}
 	if len(execution.Job.Checkpoint) != 0 {
-		checkpoint, err = decodeJobHistoryCleanupCheckpoint(execution.Job.Checkpoint)
-		if err != nil {
-			return job.PermanentFailure("job.checkpoint.invalid", err)
+		checkpoint, decodeErr := decodeJobHistoryCleanupCheckpoint(execution.Job.Checkpoint)
+		if decodeErr != nil {
+			return job.PermanentFailure("job.checkpoint.invalid", decodeErr)
 		}
 
 		return h.finish(ctx, execution.Job, command, checkpoint)
@@ -110,7 +109,7 @@ func (h jobHistoryCleanupHandler) Run(ctx context.Context, execution job.Executi
 	if page == nil || page.Deleted > int64(command.BatchSize) {
 		return job.PermanentFailure("job.invariant_failed", errors.New("job history cleanup returned an invalid page"))
 	}
-	checkpoint = model.JobHistoryCleanupCheckpoint{Deleted: page.Deleted, AfterCompletedAt: page.LastCompletedAt,
+	checkpoint := model.JobHistoryCleanupCheckpoint{Deleted: page.Deleted, AfterCompletedAt: page.LastCompletedAt,
 		AfterJobID: page.LastJobID, Done: page.Done}
 	if !checkpoint.Valid() {
 		return job.PermanentFailure("job.invariant_failed", errors.New("job history cleanup returned an invalid page"))

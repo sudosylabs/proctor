@@ -94,8 +94,8 @@ func serveTerminal(
 	if err != nil {
 		return websocket.BinarySocketDone
 	}
-	if err := session.Check(ctx); err != nil {
-		return terminalCheckFailure(ctx, err)
+	if checkErr := session.Check(ctx); checkErr != nil {
+		return terminalCheckFailure(ctx, checkErr)
 	}
 	var from uint64
 	switch {

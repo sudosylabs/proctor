@@ -265,7 +265,7 @@ func TestTerminalSocketRejectsOriginBeforeAttaching(t *testing.T) {
 	hub, err := websocket.NewHub(&app.RealtimeAdmission{}, nil, testLogger(t), "https://proctor.example.test", "test", nil)
 	require.NoError(t, err)
 	handler := examAttemptTerminalHandlers{sockets: hub}
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 	req.Header.Set("Origin", "https://foreign.example.test")
 	req.Header.Set(candidateAttemptCredentialHeader, model.NewCredentialToken())
 	req.Header.Set(candidateAttemptConnectionHeader, model.NewAttemptConnectionID().String())
@@ -297,4 +297,15 @@ func TestTerminalSocketEndsWhenAccessCannotBeRechecked(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("the socket outlived verifiable access")
 	}
+}
+
+func TestTerminalSocketRechecksAccessBeforeSendingTheFirstScreen(t *testing.T) {
+	t.Parallel()
+	socket := newPipeSocket()
+	session := &fakeTerminalSession{checkErr: errors.New("access lookup unavailable")}
+	socket.in <- []byte{terminalFrameScreen}
+
+	require.Equal(t, websocket.BinarySocketFailed, serveTerminal(t.Context(), socket, session, testLogger(t), time.Hour))
+	require.Empty(t, socket.out)
+	require.True(t, session.closed)
 }

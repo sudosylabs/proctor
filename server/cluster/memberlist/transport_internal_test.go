@@ -52,7 +52,7 @@ func TestSendToMemberRoutesOnlyPacketSafeEnvelopesOverUDP(t *testing.T) {
 			sender := &routingSender{}
 			transport := &Transport{handlers: map[cluster.Event]cluster.Handler{}, reliable: newReliableDelivery(sender.SendReliable)}
 			payload := make([]byte, test.payloadBytes)
-			require.NoError(t, transport.sendToMember(sender, &hashimemberlist.Node{Name: "node-b"}, payload, limit, "realtime.event"))
+			require.NoError(t, transport.sendToMember(sender, &hashimemberlist.Node{Name: "node-b"}, payload, limit, "realtime.event", false))
 			want := [2]int32{1, 0}
 			if test.wantReliable {
 				want = [2]int32{0, 1}

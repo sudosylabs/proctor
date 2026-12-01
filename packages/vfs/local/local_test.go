@@ -554,3 +554,44 @@ func TestListStopsOnceThePageIsFull(t *testing.T) {
 	_, err = filesystem.List(t.Context(), vfs.ListOptions{})
 	require.ErrorIs(t, err, fs.ErrPermission, "a page reaching the unreadable directory reports it")
 }
+
+func TestLocalReopensWithoutAbandonedStaging(t *testing.T) {
+	root := t.TempDir()
+	stale := filepath.Join(root, ".vfs-stage-abandoned")
+	require.NoError(t, os.Mkdir(stale, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(stale, "lock"), []byte("proctor-vfs-stage"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(stale, "object"), []byte("partial"), 0o600))
+	legacy := filepath.Join(root, ".vfs-123456")
+	require.NoError(t, os.WriteFile(legacy, []byte("normal object"), 0o600))
+	old := time.Now().Add(-48 * time.Hour)
+	require.NoError(t, os.Chtimes(stale, old, old))
+
+	filesystem, err := local.New(root)
+	require.NoError(t, err)
+	_, err = os.Stat(stale)
+	require.ErrorIs(t, err, os.ErrNotExist, "abandoned staging should be reclaimed")
+	assertContent(t, filesystem, ".vfs-123456", "normal object")
+}
+
+func TestLocalReopeningKeepsStagingThatStillHasAnOwner(t *testing.T) {
+	root := t.TempDir()
+	filesystem, err := local.New(root)
+	require.NoError(t, err)
+	write := startPausedWrite(t, filesystem, t.Context(), "output.txt", vfs.WriteOptions{})
+	defer write.reader.resume()
+	entries, err := os.ReadDir(root)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	staged := filepath.Join(root, entries[0].Name())
+	old := time.Now().Add(-48 * time.Hour)
+	require.NoError(t, os.Chtimes(staged, old, old))
+
+	another, err := local.New(root)
+	require.NoError(t, err)
+	_, err = os.Stat(staged)
+	require.NoError(t, err, "a live owner still holds the staging lock")
+	assertListing(t, another, vfs.ListOptions{}, nil)
+	write.reader.resume()
+	require.NoError(t, write.wait())
+	assertContent(t, another, "output.txt", "partial complete")
+}

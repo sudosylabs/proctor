@@ -166,7 +166,8 @@ func (s *Delivery) broadcastSecurityInvalidation(
 		s.reportSecurityFailure(ctx, message, "realtime cluster fan-out is not attached")
 		return
 	}
-	if err := fanout.Broadcast(ctx, &cluster.Message{Event: cluster.Event(event), Data: payload}); err != nil {
+	outgoing := &cluster.Message{Event: cluster.Event(event), Data: payload, Priority: event == clusterEventSessionRevoked}
+	if err := fanout.Broadcast(ctx, outgoing); err != nil {
 		s.reportSecurityFailure(ctx, message, "realtime cluster fan-out failed")
 	}
 }

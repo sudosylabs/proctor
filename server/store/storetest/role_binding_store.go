@@ -26,6 +26,7 @@ import (
 )
 
 func TestRoleBindingStore(t *testing.T, ss store.Store) {
+	t.Run("CancelBeforeStart", func(t *testing.T) { testRoleBindingCancelBeforeStart(t, ss) })
 	t.Run("ExpiryDeadlines", func(t *testing.T) { testRoleBindingExpiryDeadlines(t, ss) })
 	t.Run("ActiveIntervalPrecision", func(t *testing.T) { testRoleBindingActiveIntervalPrecision(t, ss) })
 	t.Run("VisibleSummariesByUsers", func(t *testing.T) { testRoleBindingVisibleSummariesByUsers(t, ss) })
@@ -574,4 +575,39 @@ func testRoleBindingExpiryDeadlines(t *testing.T, ss store.Store) {
 	page, err = bindings.ListExpiries(ctx, store.RoleBindingExpiryCursor{At: deadline}, 5)
 	require.NoError(t, err)
 	require.Empty(t, page.Items, "scanned time and the future deadlines do not reappear")
+}
+
+func testRoleBindingCancelBeforeStart(t *testing.T, ss store.Store) {
+	ctx := context.Background()
+	institution := saveInstitution(t, ctx, ss)
+	user := saveUser(t, ctx, ss)
+	role, err := SaveRole(ctx, ss, &model.Role{
+		Name: "scheduled-class-reader", DisplayName: "Scheduled Class Reader",
+		Permissions: []string{string(model.ActionClassView)},
+	})
+	require.NoError(t, err)
+	now := model.NowUTC()
+	proposed := model.RoleBinding{UserID: user.ID, RoleID: role.ID, ScopeType: model.RoleScopeInstitution,
+		ScopeID: institution.ID.String(), StartsAt: now.Add(time.Hour)}
+	saved, err := SaveRoleBinding(ctx, ss, &proposed)
+	require.NoError(t, err)
+
+	auditID, auditAt, err := beginFixtureAudit(ctx, ss)
+	require.NoError(t, err)
+	ended, err := ss.RoleBinding().End(ctx, &store.RoleBindingEnd{
+		ID: saved.ID, EndAt: now, AuditEventID: auditID, AuditAt: auditAt,
+	})
+	require.NoError(t, err)
+	require.True(t, ended.StartsAt.Equal(ended.EndsAt.Time))
+	audit, err := ss.Audit().Get(ctx, auditID)
+	require.NoError(t, err)
+	require.Equal(t, model.AuditStatusSuccess, audit.Status)
+	active, err := ss.RoleBinding().ListActiveByUser(ctx, user.ID, ended.StartsAt)
+	require.NoError(t, err)
+	require.Empty(t, active)
+
+	proposed.StartsAt = proposed.StartsAt.Add(-time.Minute)
+	replacement, err := SaveRoleBinding(ctx, ss, &proposed)
+	require.NoError(t, err)
+	require.NotEqual(t, saved.ID, replacement.ID)
 }

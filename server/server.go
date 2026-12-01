@@ -783,6 +783,14 @@ func (s *Server) Close() error {
 	return s.shutdown(stopPlan{}, nil)
 }
 
+// Live reports whether the server lifecycle is still running or starting.
+// The watchdog uses it independently of dependency probes.
+func (s *Server) Live() bool {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+	return s.state != nodeClosed
+}
+
 // Ready reports whether the server can currently accept traffic.
 func (s *Server) Ready() bool {
 	return s.components.readiness.Ready()

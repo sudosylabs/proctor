@@ -190,3 +190,30 @@ func TestLetsEncryptHostnameValidationAndCanonicalization(t *testing.T) {
 		})
 	}
 }
+
+func TestPublicURLRequiresHTTPSOutsideLoopback(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		url   string
+		valid bool
+	}{
+		{"http://proctor.example.edu", false},
+		{"http://192.168.10.2:8065", false},
+		{"https://proctor.example.edu", true},
+		{"http://localhost:8065", true},
+		{"http://127.0.0.1:8065", true},
+		{"http://[::1]:8065", true},
+	} {
+		t.Run(tt.url, func(t *testing.T) {
+			cfg := Default()
+			cfg.Authentication.Bootstrap.DevelopmentMode = false
+			cfg.Server.PublicURL = tt.url
+			err := cfg.Validate()
+			if tt.valid {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, "server.public_url")
+			}
+		})
+	}
+}

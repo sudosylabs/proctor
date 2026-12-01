@@ -34,11 +34,13 @@ const (
 )
 
 // Message is the payload a handler sees; the transport keeps protocol version,
-// source and target out of it. There is no reliable send class.
+// source and target out of it.
 type Message struct {
 	Event Event             `json:"event"`
 	Data  []byte            `json:"data,omitempty"`
 	Props map[string]string `json:"props,omitempty"`
+	// Priority reserves queue capacity for this outgoing message on reliable links.
+	Priority bool `json:"-"`
 }
 
 // Clone returns a deep copy, so concurrent handlers cannot share Data or Props.

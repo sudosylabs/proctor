@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	// These bound one peer's waiting envelopes. An envelope is at most
+	// These bound the waiting envelopes in each lane for one peer. An envelope is at most
 	// maxWireBytes, so the byte bound always admits the newest one.
 	reliablePeerQueueEnvelopes = 64
 	reliablePeerQueueBytes     = 8 * maxWireBytes
@@ -57,9 +57,21 @@ type reliableDelivery struct {
 }
 
 type reliablePeer struct {
-	queue []reliableEnvelope
-	bytes int
-	wake  chan struct{}
+	normal   reliableQueue
+	priority reliableQueue
+	wake     chan struct{}
+}
+
+type reliableQueue struct {
+	envelopes []reliableEnvelope
+	bytes     int
+}
+
+func (p *reliablePeer) nextLane() *reliableQueue {
+	if len(p.priority.envelopes) != 0 {
+		return &p.priority
+	}
+	return &p.normal
 }
 
 func newReliableDelivery(send func(*hashimemberlist.Node, []byte) error) *reliableDelivery {
@@ -72,9 +84,9 @@ func newReliableDelivery(send func(*hashimemberlist.Node, []byte) error) *reliab
 	}
 }
 
-// enqueue never waits for the network. A full queue drops its oldest envelopes
-// until the new one fits.
-func (d *reliableDelivery) enqueue(node *hashimemberlist.Node, payload []byte, done func(error)) {
+// enqueue never waits for the network. A full lane drops its oldest envelopes
+// until the new one fits. Normal traffic cannot evict priority traffic.
+func (d *reliableDelivery) enqueue(node *hashimemberlist.Node, payload []byte, priority bool, done func(error)) {
 	d.mu.Lock()
 	if d.stopped {
 		d.mu.Unlock()
@@ -90,16 +102,17 @@ func (d *reliableDelivery) enqueue(node *hashimemberlist.Node, payload []byte, d
 		go d.deliver(node.Name, peer)
 	}
 
+	lane := &peer.normal
+	if priority {
+		lane = &peer.priority
+	}
 	var dropped []reliableEnvelope
-	for len(peer.queue) > 0 && (len(peer.queue) >= d.maximumEnvelopes || peer.bytes+len(payload) > d.maximumBytes) {
-		dropped = append(dropped, peer.queue[0])
-		peer.bytes -= len(peer.queue[0].payload)
-		peer.queue[0] = reliableEnvelope{}
-		peer.queue = peer.queue[1:]
+	for len(lane.envelopes) > 0 && (len(lane.envelopes) >= d.maximumEnvelopes || lane.bytes+len(payload) > d.maximumBytes) {
+		dropped = append(dropped, lane.pop())
 	}
 
-	peer.queue = append(peer.queue, reliableEnvelope{node: node, payload: payload, done: done})
-	peer.bytes += len(payload)
+	lane.envelopes = append(lane.envelopes, reliableEnvelope{node: node, payload: payload, done: done})
+	lane.bytes += len(payload)
 	d.mu.Unlock()
 	select {
 	case peer.wake <- struct{}{}:
@@ -111,13 +124,22 @@ func (d *reliableDelivery) enqueue(node *hashimemberlist.Node, payload []byte, d
 	}
 }
 
+func (q *reliableQueue) pop() reliableEnvelope {
+	envelope := q.envelopes[0]
+	q.envelopes[0] = reliableEnvelope{}
+	q.envelopes = q.envelopes[1:]
+	q.bytes -= len(envelope.payload)
+	return envelope
+}
+
 func (d *reliableDelivery) deliver(name string, peer *reliablePeer) {
 	defer d.workers.Done()
 	idle := time.NewTimer(d.idleTimeout)
 	defer idle.Stop()
 	for {
 		d.mu.Lock()
-		if len(peer.queue) == 0 {
+		lane := peer.nextLane()
+		if len(lane.envelopes) == 0 {
 			if d.stopped {
 				d.mu.Unlock()
 				return
@@ -139,7 +161,7 @@ func (d *reliableDelivery) deliver(name string, peer *reliablePeer) {
 			}
 
 			d.mu.Lock()
-			if len(peer.queue) == 0 {
+			if len(peer.nextLane().envelopes) == 0 {
 				if d.peers[name] == peer {
 					delete(d.peers, name)
 				}
@@ -152,10 +174,7 @@ func (d *reliableDelivery) deliver(name string, peer *reliablePeer) {
 			continue
 		}
 
-		envelope := peer.queue[0]
-		peer.queue[0] = reliableEnvelope{}
-		peer.queue = peer.queue[1:]
-		peer.bytes -= len(envelope.payload)
+		envelope := lane.pop()
 		d.mu.Unlock()
 		envelope.done(d.send(envelope.node, envelope.payload))
 	}
@@ -172,8 +191,9 @@ func (d *reliableDelivery) close() {
 	d.stopped = true
 	var abandoned []reliableEnvelope
 	for _, peer := range d.peers {
-		abandoned = append(abandoned, peer.queue...)
-		peer.queue, peer.bytes = nil, 0
+		abandoned = append(abandoned, peer.priority.envelopes...)
+		abandoned = append(abandoned, peer.normal.envelopes...)
+		peer.priority, peer.normal = reliableQueue{}, reliableQueue{}
 		select {
 		case peer.wake <- struct{}{}:
 		default:

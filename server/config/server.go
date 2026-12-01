@@ -79,8 +79,8 @@ func validatePublicURL(raw string, add func(string, string)) {
 		add("server.public_url", "must be an absolute HTTP or HTTPS URL")
 		return
 	}
-	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		add("server.public_url", "scheme must be http or https")
+	if parsed.Scheme != "https" && (parsed.Scheme != "http" || !isLoopbackPublicURL(raw)) {
+		add("server.public_url", "must use HTTPS outside loopback")
 	}
 	if parsed.Host == "" {
 		add("server.public_url", "host is required")

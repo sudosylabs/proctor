@@ -81,7 +81,7 @@ type reloadRecordingNode struct{ reloaded chan struct{} }
 
 func (*reloadRecordingNode) ForceStop() {}
 
-func (*reloadRecordingNode) Ready() bool { return true }
+func (*reloadRecordingNode) Live() bool { return true }
 
 func (n *reloadRecordingNode) Reload(context.Context) error {
 	n.reloaded <- struct{}{}
@@ -138,4 +138,37 @@ func TestStopSignalEscalationEndsWhenServingEnds(t *testing.T) {
 	case <-time.After(time.Second):
 		require.FailNow(t, "escalation outlived serving")
 	}
+}
+
+type liveUnreadyNode struct{ pet <-chan struct{} }
+
+func (*liveUnreadyNode) Ready() bool                  { return false }
+func (*liveUnreadyNode) Live() bool                   { return true }
+func (*liveUnreadyNode) ForceStop()                   {}
+func (*liveUnreadyNode) Reload(context.Context) error { return nil }
+func (n *liveUnreadyNode) Run(ctx context.Context) error {
+	select {
+	case <-n.pet:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestServeWatchdogDoesNotDependOnReadiness(t *testing.T) {
+	pet := make(chan struct{}, 1)
+	supervisor := &systemdSupervisor{watchdogInterval: 40 * time.Millisecond, notify: func(_ context.Context, message string) error {
+		if message == systemdWatchdogMessage {
+			select {
+			case pet <- struct{}{}:
+			default:
+			}
+		}
+		return nil
+	}}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	node := &liveUnreadyNode{pet}
+	require.False(t, node.Ready())
+	require.NoError(t, serveNode(ctx, supervisor, func(context.Context) (servingNode, error) { return node, nil }))
 }

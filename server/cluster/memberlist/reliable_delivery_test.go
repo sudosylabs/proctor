@@ -37,7 +37,7 @@ func TestLargeBroadcastDoesNotWaitForAStalledPeer(t *testing.T) {
 
 	returned := make(chan error, 1)
 	go func() {
-		returned <- transport.fanOut(context.Background(), sender, members, payload, 1272, "realtime.event")
+		returned <- transport.fanOut(context.Background(), sender, members, payload, 1272, "realtime.event", false)
 	}()
 	select {
 	case err := <-returned:
@@ -70,7 +70,7 @@ func TestReliableDeliveryDropsOldestEnvelopeWhenAPeerQueueIsFull(t *testing.T) {
 	node := &hashimemberlist.Node{Name: "node-stalled"}
 	outcomes := make(chan string, 8)
 	enqueue := func(name string) {
-		delivery.enqueue(node, []byte(name), func(err error) {
+		delivery.enqueue(node, []byte(name), false, func(err error) {
 			if err != nil {
 				name += ": " + err.Error()
 			}
@@ -97,6 +97,46 @@ func TestReliableDeliveryDropsOldestEnvelopeWhenAPeerQueueIsFull(t *testing.T) {
 	require.Equal(t, "after close: "+cluster.ErrStopped.Error(), <-outcomes)
 }
 
+func TestReliableSessionRevocationSurvivesRealtimeQueueSaturation(t *testing.T) {
+	t.Parallel()
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(unblock)
+	sent := make(chan string, 5)
+	delivery := newReliableDelivery(func(_ *hashimemberlist.Node, payload []byte) error {
+		if string(payload) == "in flight" {
+			close(started)
+			<-release
+		}
+		sent <- string(payload)
+		return nil
+	})
+	delivery.maximumEnvelopes = 2
+	t.Cleanup(delivery.close)
+	transport := &Transport{cfg: Config{NodeID: "local"}, reliable: delivery}
+	node := &hashimemberlist.Node{Name: "peer"}
+	queueRealtime := transport.queueReliable("realtime.event", false)
+	require.NoError(t, queueRealtime(node, []byte("in flight")))
+	<-started
+	queueRevocation := transport.queueReliable("authentication.session_revoked", true)
+	require.NoError(t, queueRevocation(node, []byte("revoked")))
+	require.NoError(t, queueRealtime(node, []byte("oldest")))
+	require.NoError(t, queueRealtime(node, []byte("older")))
+	require.NoError(t, queueRealtime(node, []byte("newest")))
+	unblock()
+
+	for _, want := range []string{"in flight", "revoked", "older", "newest"} {
+		select {
+		case got := <-sent:
+			require.Equal(t, want, got)
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "timed out waiting for reliable delivery", want)
+		}
+	}
+}
+
 func TestReliableDeliveryRetiresAnIdlePeerAndRestartsIt(t *testing.T) {
 	t.Parallel()
 
@@ -106,14 +146,14 @@ func TestReliableDeliveryRetiresAnIdlePeerAndRestartsIt(t *testing.T) {
 	node := &hashimemberlist.Node{Name: "node-a"}
 	done := make(chan error, 2)
 
-	delivery.enqueue(node, []byte("first"), func(err error) { done <- err })
+	delivery.enqueue(node, []byte("first"), false, func(err error) { done <- err })
 	require.NoError(t, <-done)
 	require.Eventually(t, func() bool {
 		delivery.mu.Lock()
 		defer delivery.mu.Unlock()
 		return len(delivery.peers) == 0
 	}, 5*time.Second, time.Millisecond)
-	delivery.enqueue(node, []byte("second"), func(err error) { done <- err })
+	delivery.enqueue(node, []byte("second"), false, func(err error) { done <- err })
 	require.NoError(t, <-done)
 	delivery.close()
 	require.NoError(t, delivery.wait(context.Background()))

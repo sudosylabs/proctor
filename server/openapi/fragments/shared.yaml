@@ -789,7 +789,9 @@ components:
         end_at:
           type: string
           format: date-time
-          description: Time the grant stops. Omitted for a grant with no end.
+          description: >-
+            Exclusive end of the grant. It equals `start_at` when the grant was canceled before it started.
+            Omitted for a grant with no end.
         role:
           $ref: '#/components/schemas/RoleRef'
           description: The Role granted, with its display name.

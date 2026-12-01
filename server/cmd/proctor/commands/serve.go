@@ -63,7 +63,7 @@ type servingNode interface {
 	Run(context.Context) error
 	Reload(context.Context) error
 	ForceStop()
-	Ready() bool
+	Live() bool
 }
 
 // serveNode registers both signal handlers before construction, because the
@@ -126,7 +126,7 @@ func serveNode(ctx context.Context, supervisor *systemdSupervisor, construct fun
 	keepAliveStopped := make(chan struct{})
 	go func() {
 		defer close(keepAliveStopped)
-		supervisor.keepAlive(keepAliveDone, constructed.Ready)
+		supervisor.keepAlive(keepAliveDone, constructed.Live)
 	}()
 	defer func() {
 		close(keepAliveDone)

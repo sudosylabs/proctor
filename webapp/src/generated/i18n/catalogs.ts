@@ -217,6 +217,7 @@ export const catalogs = {
     "webapp.join.rail.details.heading": "Details look wrong?",
     "webapp.join.rail.existing.body": "{{.Link}}, then open this link again to accept with that account.",
     "webapp.join.rail.existing.heading": "Already have a Proctor account?",
+    "webapp.join.session.error.address_mismatch": "Sign in with the account that has the verified email address shown on this invitation.",
     "webapp.join.session.error.sign_in": "You need to be signed in first. Sign in opens in a new tab; when you’re done, come back here and choose Accept invitation.",
     "webapp.join.session.error.unavailable": "We couldn’t accept the invitation and nothing was changed. Try again.",
     "webapp.join.session.submit": "Accept invitation",

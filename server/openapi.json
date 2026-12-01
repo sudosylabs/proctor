@@ -23339,6 +23339,7 @@
           "installation.unavailable",
           "institution.conflict",
           "institution.invalid",
+          "invitation.address_mismatch",
           "invitation.class_period_conflict",
           "invitation.conflict",
           "invitation.invalid",
@@ -43766,7 +43767,7 @@
     },
     "/api/v1/auth/browser/invitations/accept-session": {
       "post": {
-        "description": "Applies a Role Invitation to the signed-in User the browser handle is tied to. It never moves the Invitation to another User, and the handle is used up in the same step.",
+        "description": "Applies a Role Invitation when the current Session's User has a verified email address matching the address on the Invitation. Otherwise acceptance returns `invitation.address_mismatch`. The browser handle is used up when acceptance succeeds.",
         "operationId": "acceptBrowserInvitationWithSession",
         "requestBody": {
           "$ref": "#/components/requestBodies/BrowserInvitationSessionAcceptance"
@@ -43811,6 +43812,7 @@
         "x-proctor-error-codes": [
           "authentication.rate_limited",
           "authentication.rate_limit_unavailable",
+          "invitation.address_mismatch",
           "invitation.invalid",
           "invitation.unavailable",
           "audit.unavailable",
@@ -61037,7 +61039,7 @@
     },
     "/api/v1/invitations/academic-unit-role/accept": {
       "post": {
-        "description": "Applies the Academic Unit Role the Invitation records to you, the signed-in User it was sent to, after checking the scope and the Access Policy again. Acceptance cannot change what the Invitation grants or pass it to another account.",
+        "description": "Applies the Academic Unit Role after checking the scope and the Access Policy. The signed-in User must have a verified email address matching the address on the Invitation. Otherwise acceptance returns `invitation.address_mismatch`.",
         "operationId": "acceptAcademicUnitRoleInvitation",
         "requestBody": {
           "content": {
@@ -61106,6 +61108,7 @@
         "x-proctor-error-codes": [
           "authentication.rate_limited",
           "authentication.rate_limit_unavailable",
+          "invitation.address_mismatch",
           "invitation.invalid",
           "audit.unavailable",
           "request.invalid",
@@ -61123,7 +61126,7 @@
     },
     "/api/v1/invitations/institution-role/accept": {
       "post": {
-        "description": "Applies the Institution Role the Invitation records to you, the signed-in User it was sent to, after the strict authorization checks for Institution Roles are run again. The Invitation cannot be used for another Role or User.",
+        "description": "Applies the Institution Role after checking authorization again. The signed-in User must have a verified email address matching the address on the Invitation. Otherwise acceptance returns `invitation.address_mismatch`.",
         "operationId": "acceptInstitutionRoleInvitation",
         "requestBody": {
           "content": {
@@ -61192,6 +61195,7 @@
         "x-proctor-error-codes": [
           "authentication.rate_limited",
           "authentication.rate_limit_unavailable",
+          "invitation.address_mismatch",
           "invitation.invalid",
           "audit.unavailable",
           "request.invalid",

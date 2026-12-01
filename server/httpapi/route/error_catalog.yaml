@@ -746,6 +746,10 @@ codes:
     description: "The Institution update conflicts with its current state."
   - code: institution.invalid
     description: "An Institution field is invalid; `fields` names the rejected input when known."
+  - code: invitation.address_mismatch
+    status: 403
+    reason: "The current account lacks the verified recipient identity required for this grant."
+    description: "The signed-in User does not have a verified email address matching the Invitation."
   - code: invitation.class_period_conflict
     description: "The Class's Academic Period does not accept the Invitation."
   - code: invitation.conflict

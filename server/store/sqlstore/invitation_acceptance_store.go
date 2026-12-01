@@ -54,7 +54,11 @@ func (s SQLInvitationStore) AcceptScopedRole(
 				return nil, store.NewErrConflict("invitation", "invitation_not_pending", nil)
 			}
 
-			result, replayErr := replayScopedRoleInvitation(ctx, tx, invitation)
+			user, replayErr := lockScopedRoleRecipient(ctx, tx, invitation, input.UserID)
+			if replayErr != nil {
+				return nil, replayErr
+			}
+			result, replayErr := replayScopedRoleInvitation(ctx, tx, invitation, user)
 			if replayErr != nil {
 				return nil, replayErr
 			}
@@ -91,20 +95,7 @@ func (s SQLInvitationStore) AcceptScopedRole(
 			return nil, err
 		}
 
-		var persistedUser userRow
-		if err = tx.Get(ctx, &persistedUser, `SELECT `+strings.Join(userSliceColumns(), ",")+`
-			FROM users
-			WHERE id = ?
-				AND archived_at IS NULL
-				AND disabled_at IS NULL
-			FOR UPDATE`, input.UserID.String()); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil, store.NewErrConflict("invitation", "invitation_user_unavailable", nil)
-			}
-			return nil, fmt.Errorf("lock scoped Role Invitation User: %w", err)
-		}
-
-		user, err := persistedUser.model()
+		user, err := lockScopedRoleRecipient(ctx, tx, invitation, input.UserID)
 		if err != nil {
 			return nil, err
 		}
@@ -259,18 +250,45 @@ func ensureScopedRoleInvitationBinding(
 	return &candidate, nil
 }
 
-func replayScopedRoleInvitation(
+func lockScopedRoleRecipient(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	invitation *model.Invitation,
-) (*store.ScopedRoleInvitationAcceptanceResult, error) {
-	user, err := invitationAcceptanceUser(ctx, tx, invitation.AcceptedUserID)
+	userID model.UserID,
+) (*model.User, error) {
+	var persistedUser userRow
+	if err := tx.Get(ctx, &persistedUser, `SELECT `+strings.Join(userSliceColumns(), ",")+`
+			FROM users
+			WHERE id = ?
+				AND archived_at IS NULL
+				AND disabled_at IS NULL
+			FOR UPDATE`, userID.String()); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, store.NewErrConflict("invitation", "invitation_user_unavailable", nil)
+		}
+		return nil, fmt.Errorf("lock scoped Role Invitation User: %w", err)
+	}
+
+	user, err := persistedUser.model()
 	if err != nil {
 		return nil, err
 	}
 
+	if !user.EmailVerified || user.Email != invitation.TargetEmail {
+		return nil, store.NewErrConflict("invitation", "invitation_address_mismatch", nil)
+	}
+	return user, nil
+}
+
+func replayScopedRoleInvitation(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	invitation *model.Invitation,
+	user *model.User,
+) (*store.ScopedRoleInvitationAcceptanceResult, error) {
+
 	var row roleBindingRow
-	if err = tx.Get(
+	if err := tx.Get(
 		ctx,
 		&row,
 		`SELECT id, created_at, updated_at, archived_at, user_id, role_id, origin_invitation_id,

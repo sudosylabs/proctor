@@ -440,6 +440,7 @@ func invitationResource(app *onboarding.Service, resolver *people.Resolver) rout
 			Errors: []string{
 				"authentication.rate_limited",
 				"authentication.rate_limit_unavailable",
+				"invitation.address_mismatch",
 				"invitation.invalid",
 				"audit.unavailable",
 				"request.invalid",
@@ -473,6 +474,7 @@ func invitationResource(app *onboarding.Service, resolver *people.Resolver) rout
 			Errors: []string{
 				"authentication.rate_limited",
 				"authentication.rate_limit_unavailable",
+				"invitation.address_mismatch",
 				"invitation.invalid",
 				"audit.unavailable",
 				"request.invalid",

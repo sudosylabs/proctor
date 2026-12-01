@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -291,7 +292,7 @@ func TestTeacherAcademicUnitInvitationIssuesMailAndAcceptsAcrossNodes(t *testing
 	require.Equal(t, 2, (len(primary.Mailer.Deliveries()) + len(secondary.Mailer.Deliveries())), "teacher invitation produced")
 }
 
-func TestScopedRoleInvitationAcceptsAsExistingUserAcrossNodesWithoutProfileOrWelcomeMutation(t *testing.T) {
+func TestScopedRoleInvitationRequiresVerifiedTargetEmailAcrossNodes(t *testing.T) {
 	dataSource := os.Getenv("PROCTOR_TEST_DATABASE_URL")
 	require.NotEmpty(t, dataSource, "PROCTOR_TEST_DATABASE_URL is not set")
 	offset := &sqlstore.TestClockOffset{}
@@ -332,19 +333,53 @@ func TestScopedRoleInvitationAcceptsAsExistingUserAcrossNodesWithoutProfileOrWel
 		ID string `json:"id"`
 	}
 	require.NoError(t, json.Unmarshal(roleResponse.Body.Bytes(), &role))
+
+	ctx := context.Background()
+	setVerified := func(verified bool) {
+		_, err := primaryStore.GetMaster().Exec(ctx, `UPDATE users SET email_verified = ? WHERE id = ?`, verified, login.User.ID.String())
+		require.NoError(t, err)
+	}
+	setVerified(true)
+	endpoint := "/api/v1/invitations/academic-unit-role/accept"
+	issueEndpoint := "/api/v1/academic-units/" + unit.ID.String() + "/invitations/role"
+	wrongAddress := performJSONRequest(t, primary.Handler(), http.MethodPost, issueEndpoint,
+		map[string]any{"email": "other-mailbox@example.edu", "role_id": role.ID}, token)
+	require.Equal(t, http.StatusCreated, wrongAddress.Code, wrongAddress.Body.String())
+	wrongClaim := credentialFromDelivery(t, waitForInvitationDeliveries(t, primary, secondary, 1)[0])
+	refused := performJSONRequest(t, secondary.Handler(), http.MethodPost, endpoint,
+		map[string]any{"claim": wrongClaim}, token)
+	require.Equal(t, http.StatusForbidden, refused.Code, refused.Body.String())
+	require.Contains(t, refused.Body.String(), `"code":"invitation.address_mismatch"`)
+	pending, err := secondaryStore.Invitation().GetByClaimHash(context.Background(), model.HashInvitationClaim(wrongClaim))
+	require.NoError(t, err)
+	require.Equal(t, model.InvitationPending, pending.State)
+	require.False(t, pending.AcceptedRoleBindingID.IsValid())
 	issue := performJSONRequest(t, primary.Handler(), http.MethodPost,
 		"/api/v1/academic-units/"+unit.ID.String()+"/invitations/role",
-		map[string]any{"email": "proof-mailbox@example.edu", "role_id": role.ID}, token)
+		map[string]any{"email": "canonical-admin@example.edu", "role_id": role.ID}, token)
 	require.Equal(t, http.StatusCreated, issue.Code, "issue scoped Role Invitation = %d: %s; logs=%s", issue.Code, issue.Body.String(), primary.Logs.String())
-	require.NotContains(t, issue.Body.String(), "proof-mailbox@example.edu", "issue scoped Role Invitation = %d: %s; logs=%s", issue.Code, issue.Body.String(), primary.Logs.String())
+	require.NotContains(t, issue.Body.String(), "canonical-admin@example.edu", "issue scoped Role Invitation = %d: %s; logs=%s", issue.Code, issue.Body.String(), primary.Logs.String())
 	require.NotContains(t, issue.Body.String(), "claim", "issue scoped Role Invitation = %d: %s; logs=%s", issue.Code, issue.Body.String(), primary.Logs.String())
-	deliveries := waitForInvitationDeliveries(t, primary, secondary, 1)
-	claim := credentialFromDelivery(t, deliveries[0])
+	deliveries := waitForInvitationDeliveries(t, primary, secondary, 2)
+	var claim string
+	for _, delivery := range deliveries {
+		if slices.Contains(delivery.Recipients, "canonical-admin@example.edu") {
+			claim = credentialFromDelivery(t, delivery)
+		}
+	}
+	require.NotEmpty(t, claim)
+	setVerified(false)
+	unverified := performJSONRequest(t, secondary.Handler(), http.MethodPost, endpoint,
+		map[string]any{"claim": claim}, token)
+	require.Equal(t, http.StatusForbidden, unverified.Code, unverified.Body.String())
+	require.Contains(t, unverified.Body.String(), `"code":"invitation.address_mismatch"`)
+	setVerified(true)
+
 	accept := performJSONRequest(t, secondary.Handler(), http.MethodPost, "/api/v1/invitations/academic-unit-role/accept",
 		map[string]any{"claim": claim}, token)
 	require.Equal(t, http.StatusOK, accept.Code, "accept scoped Role Invitation = %d: %s; logs=%s", accept.Code, accept.Body.String(), secondary.Logs.String())
 	require.Contains(t, accept.Body.String(), `"user_id":"`+login.User.ID.String()+`"`, "accept scoped Role Invitation = %d: %s; logs=%s", accept.Code, accept.Body.String(), secondary.Logs.String())
-	require.NotContains(t, accept.Body.String(), "proof-mailbox@example.edu", "accept scoped Role Invitation = %d: %s; logs=%s", accept.Code, accept.Body.String(), secondary.Logs.String())
+	require.NotContains(t, accept.Body.String(), "canonical-admin@example.edu", "accept scoped Role Invitation = %d: %s; logs=%s", accept.Code, accept.Body.String(), secondary.Logs.String())
 	require.NotContains(t, accept.Body.String(), claim, "accept scoped Role Invitation = %d: %s; logs=%s", accept.Code, accept.Body.String(), secondary.Logs.String())
 	accepted, err := secondaryStore.Invitation().GetByClaimHash(context.Background(), model.HashInvitationClaim(claim))
 	require.NoError(t, err, "accepted scoped Role Invitation = %#v", accepted)

@@ -32,6 +32,7 @@ export type InvitationAccountAcceptanceResult =
 export type InvitationSessionAcceptanceResult =
   | { kind: "accepted" }
   | { kind: "session_required" }
+  | { kind: "address_mismatch" }
   | { kind: "unavailable" };
 
 // Exchanges the fragment claim once for a purpose-bound browser handle. The
@@ -135,6 +136,8 @@ export async function acceptInvitationSession(
       case "authentication.required":
       case "authentication.token_invalid":
         return { kind: "session_required" };
+      case "invitation.address_mismatch":
+        return { kind: "address_mismatch" };
       default:
         return { kind: "unavailable" };
     }

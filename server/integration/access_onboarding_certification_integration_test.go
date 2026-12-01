@@ -33,7 +33,7 @@ func TestAccessAndOnboardingServerPhaseCertification(t *testing.T) {
 		{"invitation-json-batch-recovery", TestInvitationBatchCommitsMixedRowsAndRecoversAcrossRequests},
 		{"student-invitation-cross-node", TestStudentClassInvitationIssuesMailAndAcceptsAcrossNodes},
 		{"teacher-invitation-cross-node", TestTeacherAcademicUnitInvitationIssuesMailAndAcceptsAcrossNodes},
-		{"scoped-role-invitation-cross-node", TestScopedRoleInvitationAcceptsAsExistingUserAcrossNodesWithoutProfileOrWelcomeMutation},
+		{"scoped-role-invitation-cross-node", TestScopedRoleInvitationRequiresVerifiedTargetEmailAcrossNodes},
 		{"academic-csv-json-progression-mail-report", TestAcademicMembershipAndUserAdministrationIntegration},
 		{"secret-free-fanout-failure", TestAuthenticationFanoutFailureIntegration},
 	}

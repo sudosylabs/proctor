@@ -1561,6 +1561,7 @@ components:
         - installation.unavailable
         - institution.conflict
         - institution.invalid
+        - invitation.address_mismatch
         - invitation.class_period_conflict
         - invitation.conflict
         - invitation.invalid

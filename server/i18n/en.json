@@ -5352,6 +5352,10 @@
     "translation": "Already have a Proctor account?"
   },
   {
+    "id": "webapp.join.session.error.address_mismatch",
+    "translation": "Sign in with the account that has the verified email address shown on this invitation."
+  },
+  {
     "id": "webapp.join.session.error.sign_in",
     "translation": "You need to be signed in first. Sign in opens in a new tab; when you’re done, come back here and choose Accept invitation."
   },

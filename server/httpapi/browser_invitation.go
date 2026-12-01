@@ -91,6 +91,7 @@ func browserInvitationResource(app *onboarding.Service, cookies route.Cookies) r
 			Errors: []string{
 				"authentication.rate_limited",
 				"authentication.rate_limit_unavailable",
+				"invitation.address_mismatch",
 				"invitation.invalid",
 				"invitation.unavailable",
 				"audit.unavailable",

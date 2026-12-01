@@ -312,6 +312,7 @@ var applicationErrorMappings = map[string]applicationErrorMapping{
 	"installation.unavailable":                                    {status: http.StatusServiceUnavailable},
 	"institution.conflict":                                        {status: http.StatusConflict},
 	"institution.invalid":                                         {status: http.StatusBadRequest},
+	"invitation.address_mismatch":                                 {status: http.StatusForbidden},
 	"invitation.class_period_conflict":                            {status: http.StatusConflict},
 	"invitation.conflict":                                         {status: http.StatusConflict},
 	"invitation.invalid":                                          {status: http.StatusBadRequest},

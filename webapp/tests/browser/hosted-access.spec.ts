@@ -1336,6 +1336,44 @@ test("Session Invitation preserves its handle while warning about new-tab sign i
   );
 });
 
+test("Scoped Invitation explains a verified-address refusal", async ({ page }) => {
+  await mockDiscovery(page);
+  await page.route("**/api/v1/auth/browser/invitations", (route) => route.fulfill({
+    status: 201,
+    json: {
+      handle: "private-browser-handle",
+      purpose: "academic_unit_role",
+      requirement: "session",
+      expires_at: new Date(Date.now() + 300_000).toISOString(),
+      email: "ada.okafor@example.edu",
+    },
+  }));
+  await page.route("**/api/v1/auth/browser/invitations/accept-session", (route) => route.fulfill({
+    status: 403,
+    contentType: "application/problem+json",
+    json: {
+      type: "/problems/invitation-address-mismatch",
+      title: "Forbidden",
+      status: 403,
+      code: "invitation.address_mismatch",
+    },
+  }));
+
+  for (const viewport of [{ width: 1440, height: 1024 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ colorScheme: viewport.width === 390 ? "dark" : "light", reducedMotion: "reduce" });
+    await page.goto("about:blank");
+    await page.goto("/join#token=private-invitation-claim");
+    if (viewport.width === 1440) {
+      await page.evaluate(() => { document.documentElement.style.zoom = "2"; });
+    }
+    const accept = page.getByRole("button", { name: "Accept invitation" });
+    await accept.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Sign in with the account that has the verified email address shown on this invitation.")).toBeVisible();
+  }
+});
+
 test("Desktop authorization approves the exact sanitized request", async ({
   page,
 }) => {

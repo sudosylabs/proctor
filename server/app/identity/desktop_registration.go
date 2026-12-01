@@ -32,7 +32,7 @@ func (s *Service) ListDesktopRegistrations(
 	inv invocation.Invocation,
 ) ([]*model.DesktopRegistration, error) {
 	principal := inv.Principal()
-	if err := requireInteractiveSession(principal, false, s.now(), s.recentAuthenticationTTL); err != nil {
+	if err := requireInteractiveSessionAssurance(principal, false, s.now(), s.recentAuthenticationTTL); err != nil {
 		return nil, err
 	}
 	registrations, err := s.desktopRegistrations.ListByUser(ctx, principal.UserID)
@@ -51,7 +51,7 @@ func (s *Service) RevokeDesktopRegistration(
 ) error {
 	principal := inv.Principal()
 	at := model.TimeUTC(s.now())
-	if err := requireInteractiveSession(principal, true, at, s.recentAuthenticationTTL); err != nil {
+	if err := requireInteractiveSessionAssurance(principal, true, at, s.recentAuthenticationTTL); err != nil {
 		return err
 	}
 
@@ -114,7 +114,7 @@ func (s *Service) RenameDesktopRegistration(
 ) (*model.DesktopRegistration, error) {
 	principal := inv.Principal()
 	at := model.TimeUTC(s.now())
-	if err := requireInteractiveSession(principal, false, at, s.recentAuthenticationTTL); err != nil {
+	if err := requireInteractiveSessionAssurance(principal, false, at, s.recentAuthenticationTTL); err != nil {
 		return nil, err
 	}
 

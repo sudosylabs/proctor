@@ -83,7 +83,7 @@ func (s *Service) CreatePersonalAccessToken(
 ) (*model.PersonalAccessTokenCreation, error) {
 	principal := inv.Principal()
 	at := model.TimeUTC(s.now())
-	if err := requireInteractiveSession(
+	if err := requireInteractiveSessionAssurance(
 		principal, true, at, s.recentAuthenticationTTL,
 	); err != nil {
 		return nil, err
@@ -210,7 +210,7 @@ func (s *Service) ListPersonalAccessTokens(
 	inv invocation.Invocation,
 ) ([]*model.PersonalAccessToken, error) {
 	principal := inv.Principal()
-	if err := requireInteractiveSession(principal, false, s.now(), s.recentAuthenticationTTL); err != nil {
+	if err := requireInteractiveSessionAssurance(principal, false, s.now(), s.recentAuthenticationTTL); err != nil {
 		return nil, err
 	}
 	tokens, err := s.personalAccessTokens.ListByUser(ctx, principal.UserID)
@@ -227,7 +227,7 @@ func (s *Service) RevokePersonalAccessToken(
 	id model.PersonalAccessTokenID,
 ) (*model.PersonalAccessToken, error) {
 	principal := inv.Principal()
-	if err := requireInteractiveSession(principal, false, s.now(), s.recentAuthenticationTTL); err != nil {
+	if err := requireInteractiveSessionAssurance(principal, false, s.now(), s.recentAuthenticationTTL); err != nil {
 		return nil, err
 	}
 	if !id.IsValid() {
@@ -312,7 +312,7 @@ func (s *Service) SetPersonalAccessTokenDisabled(
 		action = model.ActionPersonalAccessTokenEnable
 	}
 
-	if err := requireInteractiveSession(
+	if err := requireInteractiveSessionAssurance(
 		principal, !command.Disabled, at, s.recentAuthenticationTTL,
 	); err != nil {
 		return nil, err
@@ -429,15 +429,22 @@ func (s *Service) preparePersonalAccessTokenNotice(
 	}, nil
 }
 
-func requireInteractiveSession(
+func requireInteractiveSession(principal model.Principal) error {
+	if principal.Validate() != nil ||
+		principal.CredentialType != model.CredentialSessionAccess {
+		return apperror.New("authentication.session_required")
+	}
+	return nil
+}
+
+func requireInteractiveSessionAssurance(
 	principal model.Principal,
 	recent bool,
 	now time.Time,
 	recentAuthenticationTTL time.Duration,
 ) error {
-	if principal.Validate() != nil ||
-		principal.CredentialType != model.CredentialSessionAccess {
-		return apperror.New("authentication.session_required")
+	if err := requireInteractiveSession(principal); err != nil {
+		return err
 	}
 
 	if recent &&

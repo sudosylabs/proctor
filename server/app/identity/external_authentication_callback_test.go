@@ -109,6 +109,44 @@ func TestInvitationAdmissionDelegatesExactProofWithoutCreatingOrdinarySession(t 
 	require.True(t, slices.Equal(failureCodes, []string{"authentication.external.invalid"}), "terminal provider removal result=%#v error=%v failure_audits=%v", result, err, failureCodes)
 }
 
+func TestInvitationAdmissionAuditsTerminalRejections(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		missing bool
+		err     error
+		code    apperror.Code
+	}{
+		{name: "missing invitation", missing: true, code: "authentication.external.invalid"},
+		{name: "account conflict", err: store.NewErrConflict("invitation", "account", nil), code: "authentication.external.account_conflict"},
+		{name: "account unavailable", err: store.NewErrNotFound("invitation", ""), code: "authentication.external.account_not_linked"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			audit := newSecurityAuditLog(t, nil)
+			service := &Service{
+				invitations:   &externalInvitationAcceptorFake{err: tc.err},
+				securityAudit: audit.auditor,
+				capabilities:  deploymentCapabilities(AccessPolicyCapabilitySnapshot{}),
+			}
+			state := &model.ExternalLoginState{InvitationID: model.NewInvitationID()}
+			if tc.missing {
+				state.InvitationID = ""
+			}
+			attempt := externalCompletionAttempt{
+				state: state, institution: &model.Institution{ID: model.NewInstitutionID()},
+				method: "oidc", providerID: "campus",
+			}
+			_, err := service.completeInvitationAdmission(t.Context(), attempt,
+				externalProviderAdmissionPolicy{Mode: model.ProviderAdmissionInvitationRequired, InvitationAdmissionEnabled: true},
+				&model.ExternalAuthenticationAssertion{Email: "invited@example.edu", EmailVerified: true},
+			)
+			require.True(t, apperror.Is(err, tc.code), "admission error = %v", err)
+			require.Equal(t, []string{string(tc.code)}, audit.externalFailureCodes())
+		})
+	}
+}
+
 func TestInvitationAdmissionCallbackRejectsWhenGloballyDisabledAfterStart(t *testing.T) {
 	t.Parallel()
 

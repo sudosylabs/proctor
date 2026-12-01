@@ -579,7 +579,7 @@ func (t *Transport) Broadcast(ctx context.Context, message *cluster.Message) err
 	if t.cfg.Metrics != nil {
 		t.cfg.Metrics.ObserveClusterFanout(recipients)
 	}
-	return t.fanOut(ctx, list, members, payload, packetLimit, message.Event)
+	return t.fanOut(ctx, list, members, payload, packetLimit, message.Event, message.Priority)
 }
 
 // fanOut sends a packet-sized envelope synchronously over UDP; a larger one is
@@ -591,9 +591,10 @@ func (t *Transport) fanOut(
 	payload []byte,
 	packetLimit int,
 	event cluster.Event,
+	priority bool,
 ) error {
 	if len(payload) > packetLimit {
-		return broadcastMembers(ctx, t.cfg.NodeID, members, payload, t.queueReliable(event))
+		return broadcastMembers(ctx, t.cfg.NodeID, members, payload, t.queueReliable(event, priority))
 	}
 	return broadcastMembers(
 		ctx,
@@ -605,9 +606,9 @@ func (t *Transport) fanOut(
 	)
 }
 
-func (t *Transport) queueReliable(event cluster.Event) func(*hashimemberlist.Node, []byte) error {
+func (t *Transport) queueReliable(event cluster.Event, priority bool) func(*hashimemberlist.Node, []byte) error {
 	return func(member *hashimemberlist.Node, payload []byte) error {
-		t.reliable.enqueue(member, payload, func(err error) { t.observeSentMessage(event, payload, err) })
+		t.reliable.enqueue(member, payload, priority, func(err error) { t.observeSentMessage(event, payload, err) })
 		return nil
 	}
 }
@@ -683,7 +684,7 @@ func (t *Transport) SendToNode(ctx context.Context, nodeID string, message *clus
 	for _, member := range list.Members() {
 		meta, metaErr := decodeNodeMeta(member.Meta)
 		if (metaErr != nil && member.Name == nodeID) || (metaErr == nil && (meta.NodeID == nodeID || member.Name == nodeID)) {
-			return t.sendToMember(list, member, payload, packetLimit, message.Event)
+			return t.sendToMember(list, member, payload, packetLimit, message.Event, message.Priority)
 		}
 	}
 
@@ -697,9 +698,10 @@ func (t *Transport) sendToMember(
 	payload []byte,
 	packetLimit int,
 	event cluster.Event,
+	priority bool,
 ) error {
 	if len(payload) > packetLimit {
-		return t.queueReliable(event)(member, payload)
+		return t.queueReliable(event, priority)(member, payload)
 	}
 
 	err := sender.SendBestEffort(member, payload)

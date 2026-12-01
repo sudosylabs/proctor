@@ -1610,7 +1610,7 @@ CREATE TABLE role_bindings (
     granted_by_user_id varchar(26) REFERENCES users(id),
     granted_via varchar(16) NOT NULL CHECK (granted_via IN ('manual', 'invitation', 'import', 'bootstrap')),
     CONSTRAINT role_bindings_granted_by_check CHECK ((granted_via = 'bootstrap') = (granted_by_user_id IS NULL)),
-    CONSTRAINT role_bindings_start_at_end_at_check CHECK (end_at IS NULL OR end_at > start_at),
+    CONSTRAINT role_bindings_start_at_end_at_check CHECK (end_at IS NULL OR end_at >= start_at),
     CONSTRAINT role_bindings_lifecycle_check CHECK (updated_at >= created_at)
 );
 

@@ -5817,7 +5817,7 @@ export interface paths {
         post?: never;
         /**
          * End a Role Binding
-         * @description Ends a Role Binding now by setting its `end_at`. The Binding and its audit history are kept. The server refuses to end the last System Administrator's Binding. The User, Role, memberships and Affiliations are not changed.
+         * @description Ends a Role Binding and keeps its audit history. If the Binding has yet to start, `end_at` is set to `start_at` so the grant never takes effect. The server refuses to end the last System Administrator's Binding.
          */
         delete: operations["endRoleBinding"];
         options?: never;
@@ -16506,7 +16506,7 @@ export interface components {
             created_at: string;
             /**
              * Format: date-time
-             * @description Time the grant stops. Omitted for a grant with no end.
+             * @description Exclusive end of the grant. It equals `start_at` when the grant was canceled before it started. Omitted for a grant with no end.
              */
             end_at?: string;
             /** @description Who granted the Role: the person who made a manual grant, or the inviter of an invitation, who is the importer for an imported invitation. For a direct CSV grant, this is the importer. Omitted only for the grant made at installation. */

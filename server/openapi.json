@@ -36113,7 +36113,7 @@
             "type": "string"
           },
           "end_at": {
-            "description": "Time the grant stops. Omitted for a grant with no end.",
+            "description": "Exclusive end of the grant. It equals `start_at` when the grant was canceled before it started. Omitted for a grant with no end.",
             "format": "date-time",
             "type": "string"
           },
@@ -65603,7 +65603,7 @@
     },
     "/api/v1/role-bindings/{role_binding_id}": {
       "delete": {
-        "description": "Ends a Role Binding now by setting its `end_at`. The Binding and its audit history are kept. The server refuses to end the last System Administrator's Binding. The User, Role, memberships and Affiliations are not changed.",
+        "description": "Ends a Role Binding and keeps its audit history. If the Binding has yet to start, `end_at` is set to `start_at` so the grant never takes effect. The server refuses to end the last System Administrator's Binding.",
         "operationId": "endRoleBinding",
         "responses": {
           "200": {

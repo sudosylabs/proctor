@@ -248,6 +248,9 @@ func lockExpectedRoleForBinding(
 }
 
 func insertRoleBinding(ctx context.Context, tx *sqlxTxWrapper, candidate *model.RoleBinding) error {
+	if candidate.CanceledBeforeStart() {
+		return store.NewErrInvalidInput("role_binding", "end_at", nil)
+	}
 	if err := lockCandidateUser(ctx, tx, candidate.UserID.String()); err != nil {
 		return err
 	}
@@ -283,7 +286,7 @@ func insertRoleBinding(ctx context.Context, tx *sqlxTxWrapper, candidate *model.
 			   AND scope_type = $3 AND scope_id = $4
 			   AND archived_at IS NULL
 			   AND ($6::timestamptz IS NULL OR start_at < $6)
-			   AND (end_at IS NULL OR end_at > $5)
+			   AND (end_at IS NULL OR (end_at > $5 AND end_at > start_at))
 		)`,
 		candidate.UserID.String(),
 		candidate.RoleID.String(),
@@ -980,7 +983,7 @@ func (s SQLRoleBindingStore) End(
 			return nil, err
 		}
 
-		if current.EndsAt.Valid && !current.EndsAt.Time.After(model.TimeUTC(input.EndAt)) {
+		if current.CanceledBeforeStart() || (current.EndsAt.Valid && !current.EndsAt.Time.After(model.TimeUTC(input.EndAt))) {
 			if input.Command == nil {
 				return nil, store.NewErrConflict("role_binding", "end_at", nil)
 			}
@@ -1217,10 +1220,20 @@ func endRoleBinding(
 		  FROM role_bindings rb
 		  JOIN roles r ON r.id = rb.role_id AND r.archived_at IS NULL
 		 WHERE rb.id = $1 AND rb.archived_at IS NULL
-		   AND rb.start_at < $2
-		   AND (rb.end_at IS NULL OR rb.end_at > $2)
+		   AND (rb.end_at IS NULL OR (rb.end_at > $2 AND rb.end_at > rb.start_at))
 		 FOR UPDATE OF rb`, id, at); err != nil {
 		return nil, translateError("role_binding", id, err)
+	}
+	effectiveEnd := at
+	if !time.Time(current.StartAt).Before(at) {
+		databaseNow, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		if databaseNow.After(time.Time(current.StartAt)) {
+			return nil, store.NewErrConflict("role_binding", "end_at", nil)
+		}
+		effectiveEnd = time.Time(current.StartAt)
 	}
 	if current.RoleName == model.SystemAdministratorRoleName {
 		policy, err := getAccessPolicy(ctx, tx, "FOR SHARE")
@@ -1250,10 +1263,10 @@ func endRoleBinding(
 	var row roleBindingRow
 	if err := tx.Get(ctx, &row, `
 		UPDATE role_bindings
-		   SET updated_at = GREATEST(updated_at, $1), end_at = $1
-		 WHERE id = $2
+		   SET updated_at = GREATEST(updated_at, $1), end_at = $2
+         WHERE id = $3
 		RETURNING id, created_at, updated_at, archived_at, user_id, role_id, origin_invitation_id, origin_academic_unit_member_id,
-		          scope_type, scope_id, start_at, end_at, granted_by_user_id, granted_via`, at, id); err != nil {
+		          scope_type, scope_id, start_at, end_at, granted_by_user_id, granted_via`, at, effectiveEnd, id); err != nil {
 		return nil, translateError("role_binding", id, err)
 	}
 	return row.model()

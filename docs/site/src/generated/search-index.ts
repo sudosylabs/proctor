@@ -6176,7 +6176,7 @@ export const searchEntries = [
     "title": "Resynchronization required",
     "description": "Missed events could not be replayed.",
     "href": "/api/reference/realtime-protocol/resync-required",
-    "searchText": "resync_required resync_required resynchronization required follows hello when a reconnecting client asked to resume but the node no longer holds the missed events. refetch authoritative state over http before applying further events. protocol"
+    "searchText": "resync_required resync_required resynchronization required follows hello when a reconnecting client requested resume and the node cannot establish complete replay coverage. refetch authoritative state over http before applying further events. protocol"
   },
   {
     "id": "realtime:retention.changed",

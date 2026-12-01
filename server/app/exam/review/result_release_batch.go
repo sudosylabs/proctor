@@ -131,21 +131,20 @@ func (s *Service) ReleaseSittingResults(
 
 	released := false
 	defer func() {
-		if resultErr == nil && !released {
-			return
-		}
-		finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer finishCancel()
-		if released {
-			s.publishResultReleaseBatch(finishCtx, command)
-		}
 		if resultErr != nil {
-			err := s.reviews.CompleteResultReleaseBatch(finishCtx, &store.ExamResultReleaseBatchCompletion{
+			finishCtx, cancelFinish := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancelFinish()
+			finishErr := s.reviews.CompleteResultReleaseBatch(finishCtx, &store.ExamResultReleaseBatchCompletion{
 				Token: claim.Token, Failed: true,
 			}, prepared)
-			if err != nil {
-				s.publisher.Report(finishCtx, "submission.result_release_batch", err)
+			if finishErr != nil {
+				s.publisher.Report(finishCtx, "submission.result_release_batch", finishErr)
 			}
+		}
+		if released {
+			notifyCtx, cancelNotify := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancelNotify()
+			s.publishResultReleaseBatch(notifyCtx, command)
 		}
 	}()
 

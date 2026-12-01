@@ -133,7 +133,7 @@ func TestBulkReleaseRefreshesViewsAndFailsAuditWhenCompletionFails(t *testing.T)
 	require.Len(t, f.persistence.releases, 1)
 	var names []string
 	for _, call := range f.publisher.Calls() {
-		names = append(names, string(call.Event.Name))
+		names = append(names, call.Event.Name)
 	}
 	require.Contains(t, names, "exam_sitting.submissions.changed")
 	require.Contains(t, names, "manager.sitting_board.changed")

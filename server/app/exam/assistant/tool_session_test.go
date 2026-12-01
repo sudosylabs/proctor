@@ -205,9 +205,9 @@ func (m *sessionToolMachine) SignalProcess(_ context.Context, _ environment.Fenc
 	m.process.Exit = &environment.ProcessExit{Signal: "KILL"}
 	return nil
 }
-func (m *sessionToolMachine) WriteInput(_ context.Context, _ environment.Fence, _ model.AttemptEnvironmentProcessTag, at uint64, data []byte) (uint64, error) {
+func (m *sessionToolMachine) WriteInput(_ context.Context, _ environment.Fence, _ model.AttemptEnvironmentProcessTag, at uint64, data []byte) (environment.InputWrite, error) {
 	m.writes = append(m.writes, string(data))
-	return at + uint64(len(data)), nil
+	return environment.InputWrite{From: at, To: at + uint64(len(data))}, nil
 }
 func (m *sessionToolMachine) AttachProcess(context.Context, model.AttemptEnvironmentProcessTag, uint64) (environment.ProcessAttachment, error) {
 	if m.attachment != nil {

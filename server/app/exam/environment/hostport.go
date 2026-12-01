@@ -596,11 +596,31 @@ type Processes interface {
 	// streams; output older than its history is reported as truncated. A
 	// piped process's streams count apart, so its readers start at 0.
 	AttachProcess(ctx context.Context, tag model.AttemptEnvironmentProcessTag, from uint64) (ProcessAttachment, error)
-	// WriteInput appends data at offset and returns the process's input
-	// offset after it. Bytes it already took are dropped, so a resend never
-	// types twice; an offset past what it took is ErrMachineConflict.
-	WriteInput(ctx context.Context, fence Fence, tag model.AttemptEnvironmentProcessTag, offset uint64, data []byte) (uint64, error)
+	// WriteInput appends data at offset and reports the range of input the
+	// process took from it, even on error. Bytes it already took are dropped,
+	// so a resend never types twice; an offset past what it took is
+	// ErrMachineConflict.
+	WriteInput(ctx context.Context, fence Fence, tag model.AttemptEnvironmentProcessTag, offset uint64, data []byte) (InputWrite, error)
 	Resize(ctx context.Context, fence Fence, tag model.AttemptEnvironmentProcessTag, window Window) error
 	SignalProcess(ctx context.Context, fence Fence, tag model.AttemptEnvironmentProcessTag, signal ProcessSignal) error
 	Screen(ctx context.Context, tag model.AttemptEnvironmentProcessTag) (Screen, error)
+}
+
+// InputWrite is the absolute input range [From, To) a process took from one
+// write. To is where its input stands; From equals To when it took nothing.
+type InputWrite struct {
+	From uint64
+	To   uint64
+}
+
+// Accepted returns the bytes of data, written at offset, that the process
+// took. It reports false when the range does not lie inside the write.
+func (w InputWrite) Accepted(offset uint64, data []byte) ([]byte, bool) {
+	if w.From == w.To {
+		return nil, true
+	}
+	if w.From > w.To || w.From < offset || w.To-offset > uint64(len(data)) {
+		return nil, false
+	}
+	return data[w.From-offset : w.To-offset], true
 }

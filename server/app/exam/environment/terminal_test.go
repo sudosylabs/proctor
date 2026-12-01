@@ -352,3 +352,84 @@ func TestNilTerminalsAnswerUnavailable(t *testing.T) {
 	_, err := terminals.ListTerminals(context.Background(), invocation.Invocation{}, environment.CandidateAccess{})
 	require.True(t, apperror.Is(err, "exam.attempt.environment_unavailable"), "an installation without execution: %v", err)
 }
+
+func TestInputWriteAcceptsOnlyARangeInsideTheWrite(t *testing.T) {
+	t.Parallel()
+	data := []byte("pwd")
+	for _, test := range []struct {
+		name     string
+		written  environment.InputWrite
+		accepted string
+		ok       bool
+	}{
+		{name: "fresh", written: environment.InputWrite{From: 4, To: 7}, accepted: "pwd", ok: true},
+		{name: "overlap", written: environment.InputWrite{From: 6, To: 7}, accepted: "d", ok: true},
+		{name: "resend past the write", written: environment.InputWrite{From: 10, To: 10}, ok: true},
+		{name: "starts before the write", written: environment.InputWrite{From: 3, To: 5}},
+		{name: "ends past the write", written: environment.InputWrite{From: 4, To: 8}},
+		{name: "reversed", written: environment.InputWrite{From: 6, To: 5}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			accepted, ok := test.written.Accepted(4, data)
+			require.Equal(t, test.ok, ok)
+			require.Equal(t, test.accepted, string(accepted))
+		})
+	}
+}
+
+// Two sessions write the same terminal: each records only the bytes the
+// terminal took from its own writes.
+func TestTerminalRecordsOnlyTheInputItsSessionTyped(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, environment.OwnerTiming{})
+	r.environments.mu.Lock()
+	r.environments.row.RecordInput = true
+	r.environments.mu.Unlock()
+	r.running()
+	ctx := t.Context()
+	terminals := newTerminals(t, r, &candidatesFake{userID: model.NewUserID()})
+	var inv invocation.Invocation
+	access := environment.CandidateAccess{AttemptID: r.attemptID, ConnectionID: model.NewAttemptConnectionID()}
+	opened, err := terminals.OpenTerminal(ctx, inv, access, environment.Window{})
+	require.NoError(t, err)
+	first, err := terminals.AttachTerminal(ctx, inv, access, opened.Tag)
+	require.NoError(t, err)
+	second, err := terminals.AttachTerminal(ctx, inv, access, opened.Tag)
+	require.NoError(t, err)
+	gathered := follow(t, ctx, first, 0)
+
+	next, err := first.Write(ctx, 0, []byte("ec"))
+	require.NoError(t, err)
+	require.EqualValues(t, 2, next)
+	// The terminal already took two of these bytes from the first session.
+	next, err = second.Write(ctx, 0, []byte("XXho hi\n"))
+	require.NoError(t, err)
+	require.EqualValues(t, 8, next)
+	// Everything here was taken already, so nothing is this session's.
+	next, err = second.Write(ctx, 0, []byte("pwd\n"))
+	require.NoError(t, err)
+	require.EqualValues(t, 8, next)
+	require.Eventually(t, func() bool { return strings.Contains(gathered.text(), "hi\r\n") }, eventually, tick)
+
+	first.Close(ctx)
+	second.Close(ctx)
+	recorded := map[uint64]string{}
+	for _, record := range r.evidence.terminalInputs() {
+		var detail struct {
+			Offset uint64 `json:"offset"`
+			Events []struct {
+				Input string `json:"input"`
+			} `json:"events"`
+		}
+		require.NoError(t, json.Unmarshal(record.Detail, &detail))
+		var data []byte
+		for _, event := range detail.Events {
+			decoded, decodeErr := base64.StdEncoding.DecodeString(event.Input)
+			require.NoError(t, decodeErr)
+			data = append(data, decoded...)
+		}
+		recorded[detail.Offset] = string(data)
+	}
+	require.Equal(t, map[uint64]string{0: "ec", 2: "ho hi\n"}, recorded)
+}

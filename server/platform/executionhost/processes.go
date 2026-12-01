@@ -160,12 +160,13 @@ func (m *machine) WriteInput(
 	tag model.AttemptEnvironmentProcessTag,
 	offset uint64,
 	data []byte,
-) (uint64, error) {
-	next, err := m.env.WriteInput(ctx, toFence(fence), string(tag), offset, data)
+) (environment.InputWrite, error) {
+	written, err := m.env.WriteInput(ctx, toFence(fence), string(tag), offset, data)
+	taken := environment.InputWrite{From: written.From, To: written.To}
 	if err != nil {
-		return next, m.fail("write input", err)
+		return taken, m.fail("write input", err)
 	}
-	return next, nil
+	return taken, nil
 }
 
 func (m *machine) Resize(

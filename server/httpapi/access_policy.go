@@ -404,7 +404,7 @@ func accessPolicyResponseFromView(request *http.Request, view administration.Acc
 				ToRevision:    transition.ToRevision,
 				ActorUserID:   transition.ActorID.String(),
 				Actor:         personRef(actors, transition.ActorID),
-				ChangedFields: append([]string(nil), transition.ChangedFields...),
+				ChangedFields: model.CloneNonNilSlice(transition.ChangedFields),
 				Summary:       accessPolicyTransitionSummary(request, actors, transition),
 				ChangedAt:     model.FormatRFC3339(transition.ChangedAt),
 				Outcome:       string(transition.Outcome),

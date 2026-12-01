@@ -110,7 +110,7 @@ func roleResponseFromModel(request *http.Request, role *model.Role, refs people.
 		Name:        role.Name,
 		DisplayName: displayName,
 		Description: description,
-		Permissions: append([]string(nil), permissions...),
+		Permissions: model.CloneNonNilSlice(permissions),
 		BuiltIn:     role.BuiltIn,
 
 		GrantableScopeTypes: role.GrantableScopeTypes(),

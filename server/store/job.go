@@ -110,6 +110,9 @@ type JobRetentionPolicy struct {
 }
 
 type JobHistoryCleanup struct {
+	// A fenced cleanup stores its work and checkpoint in the deletion transaction.
+	AttemptID        model.JobAttemptID
+	ClaimToken       model.JobClaimToken
 	ExcludeJobID     model.JobID
 	Policies         []JobRetentionPolicy
 	AfterCompletedAt time.Time

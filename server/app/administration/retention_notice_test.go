@@ -9,6 +9,7 @@ package administration
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -62,4 +63,39 @@ func TestRetentionNoticesUseExactSessionRecipientAndRejectForeignProjection(t *t
 		require.Nil(t, page, "%s accessed notices", kind)
 		require.True(t, persistence.requestedUser.IsZero(), "%s accessed notices", kind)
 	}
+}
+
+type pendingRetentionNoticeProbe struct {
+	store.RetentionStore
+	completed *store.RetentionNoticeMail
+}
+
+func (s *pendingRetentionNoticeProbe) CompleteNotice(_ context.Context, input *store.RetentionNoticeMail) error {
+	s.completed = input
+	return nil
+}
+
+type retentionRecipientProbe struct {
+	store.UserStore
+	err error
+}
+
+func (u retentionRecipientProbe) Get(context.Context, model.UserID) (*model.User, error) {
+	return nil, u.err
+}
+
+func TestRetentionNoticeKeepsTransientRecipientLookupPending(t *testing.T) {
+	t.Parallel()
+	notice := model.RetentionNotice{RetirementID: model.NewRetentionRetirementID(), RecipientUserID: model.NewUserID()}
+	probe := &pendingRetentionNoticeProbe{}
+	lookupErr := errors.New("temporary recipient lookup failure")
+	dispatcher := retentionNoticeDispatcher{records: probe, users: retentionRecipientProbe{err: lookupErr}, now: model.NowUTC}
+
+	require.ErrorIs(t, dispatcher.DispatchRetentionNotice(t.Context(), notice), lookupErr)
+	require.Nil(t, probe.completed)
+
+	dispatcher.users = retentionRecipientProbe{err: store.NewErrNotFound("user", notice.RecipientUserID.String())}
+	require.NoError(t, dispatcher.DispatchRetentionNotice(t.Context(), notice))
+	require.NotNil(t, probe.completed)
+	require.Equal(t, "mail.recipient_unavailable", probe.completed.FailureCode)
 }

@@ -28,10 +28,13 @@ type retentionJobStoreFake struct {
 	purges                        []store.RetentionPurgeObject
 	listed, reconciled, completed int
 	fail                          error
+	failSubmission                model.SubmissionID
 	completeFailFor               model.AttemptWorkspaceObjectID
 	completedObjects              []model.AttemptWorkspaceObjectID
 	completedClips                []model.ScreenClipID
-	beginPurge                    func(context.Context, int) ([]store.RetentionPurgeObject, error)
+	purgeJob                      *model.Job
+	selectErr                     error
+	loseSelectionResponse         bool
 }
 
 func (s *retentionJobStoreFake) GetControl(context.Context) (*model.RetentionControl, error) {
@@ -41,17 +44,45 @@ func (s *retentionJobStoreFake) ListRecords(context.Context, store.RetentionReco
 	s.listed++
 	return s.page, nil
 }
-func (s *retentionJobStoreFake) ReconcileSubmission(context.Context, *store.RetentionReconciliation) (*store.RetentionReconciliationResult, error) {
+func (s *retentionJobStoreFake) ReconcileSubmission(_ context.Context, input *store.RetentionReconciliation) (*store.RetentionReconciliationResult, error) {
 	s.reconciled++
+	if input.SubmissionID == s.failSubmission {
+		return nil, errors.New("submission reconciliation failed")
+	}
 	return &store.RetentionReconciliationResult{Scheduled: 2}, s.fail
 }
-func (s *retentionJobStoreFake) BeginPurgeBatch(ctx context.Context, limit int) ([]store.RetentionPurgeObject, error) {
-	s.listed++
-	if s.beginPurge != nil {
-		return s.beginPurge(ctx, limit)
+func (s *retentionJobStoreFake) BeginJobPurgeBatch(_ context.Context, input *store.RetentionPurgeJobBatch) (store.RetentionPurgeCheckpoint, error) {
+	var cp store.RetentionPurgeCheckpoint
+	if s.selectErr != nil {
+		return cp, s.selectErr
 	}
-	return s.purges, nil
+	s.listed++
+	objects := append([]store.RetentionPurgeObject{}, s.purges...)
+	cp = store.RetentionPurgeCheckpoint{Pending: objects, Examined: len(objects), Done: len(objects) < input.Limit}
+	if !cp.Valid(input.Limit) {
+		return cp, errors.New("invalid selection")
+	}
+	document, err := json.Marshal(cp)
+	if err != nil {
+		return cp, err
+	}
+	s.purgeJob.WorkReserved = input.Limit
+	s.purgeJob.Checkpoint = document
+	if s.loseSelectionResponse {
+		return store.RetentionPurgeCheckpoint{}, errors.New("selection committed without acknowledgement")
+	}
+	return cp, nil
 }
+
+func retentionPurgeExecution(t *testing.T, persistence *retentionJobStoreFake, record *model.Job,
+	checkpoint func(context.Context, job.CheckpointValue) error) job.Execution {
+	t.Helper()
+	persistence.purgeJob = record
+	token, err := model.NewJobClaimToken()
+	require.NoError(t, err)
+	return job.NewExecution(record, &model.JobAttempt{ID: model.NewJobAttemptID(), ClaimToken: token}, checkpoint, nil)
+}
+
 func (s *retentionJobStoreFake) CompletePurge(_ context.Context, input *store.RetentionPurgeCompletion) error {
 	s.completed++
 	if input.ScreenClipID != "" {
@@ -121,7 +152,13 @@ func TestRetentionMaintenanceReservesBeforeAuditOrDeletion(t *testing.T) {
 			reserve := func(context.Context, int, int) (bool, error) {
 				return false, errors.New("lost lease with private payload")
 			}
-			result := handler.Run(context.Background(), testJobExecution(record, reserve, keepRetentionCheckpoint(record)))
+			execution := testJobExecution(record, reserve, keepRetentionCheckpoint(record))
+			if purge {
+				record.Type = model.JobTypeRetentionPurge
+				s.selectErr = errors.New("lost lease with private payload")
+				execution = retentionPurgeExecution(t, s, record, keepRetentionCheckpoint(record))
+			}
+			result := handler.Run(t.Context(), execution)
 			require.Equal(t, job.OutcomeRetryableFailure, result.Kind)
 			require.Equal(t, 0, s.reconciled)
 			require.Equal(t, 0, s.completed)
@@ -140,27 +177,27 @@ func TestRetentionRequiresAuditAndIndependentStorageObservation(t *testing.T) {
 	audit := &retentionJobAuditFake{err: errors.New("audit unavailable")}
 	handler := retentionHandler{records: s, audit: audit, jobs: jobs, now: model.NowUTC}
 	result := handler.Run(context.Background(), testJobExecution(record, allowJobWorkReservation(), keepRetentionCheckpoint(record)))
-	require.Equal(t, job.OutcomeRetryableFailure, result.Kind, "retired without audit")
+	require.Equal(t, job.OutcomePermanentFailure, result.Kind, "retired without audit")
 	require.Equal(t, 0, s.reconciled, "retired without audit")
+	// A new occurrence can try the item skipped by the previous one.
+	record.Checkpoint = nil
 	audit.err = nil
 	s.fail = errors.New("store failed")
 	result = handler.Run(context.Background(), testJobExecution(record, allowJobWorkReservation(), keepRetentionCheckpoint(record)))
-	require.Equal(t, job.OutcomeRetryableFailure, result.Kind, "failed mutation audit not closed")
+	require.Equal(t, job.OutcomePermanentFailure, result.Kind, "failed mutation audit not closed")
 	require.Equal(t, 1, audit.failed, "failed mutation audit not closed")
 	record, s, jobs = retentionJobFixture(t, model.JobTypeRetentionPurge, 2)
 	content := &retentionJobPurgerFake{err: errors.New("acknowledged but still present")}
 	handler = retentionHandler{records: s, content: content, jobs: jobs, now: model.NowUTC, purge: true}
-	result = handler.Run(context.Background(), testJobExecution(record, reserveRetentionWork(record), keepRetentionCheckpoint(record)))
+	result = handler.Run(context.Background(), retentionPurgeExecution(t, s, record, keepRetentionCheckpoint(record)))
 	require.Equal(t, job.OutcomeRetryableFailure, result.Kind, "uncertain storage marked complete")
 	require.Equal(t, 0, s.completed, "uncertain storage marked complete")
-	result = handler.Run(context.Background(), testJobExecution(record, reserveRetentionWork(record), keepRetentionCheckpoint(record)))
-	require.Equal(t, job.OutcomePermanentFailure, result.Kind, "failed purge lost visibility or created an immediate successor")
+	result = handler.Run(context.Background(), retentionPurgeExecution(t, s, record, keepRetentionCheckpoint(record)))
+	require.Equal(t, job.OutcomeRetryableFailure, result.Kind, "the selected key remains pending until absence is observed")
 	require.Equal(t, 0, s.completed, "failed purge lost visibility or created an immediate successor")
 	require.Empty(t, jobs.enqueued, "failed purge lost visibility or created an immediate successor")
-	// The exact key remains eligible for a later recurring Job after backoff.
-	record, _, _ = retentionJobFixture(t, model.JobTypeRetentionPurge, 2)
 	content.err = nil
-	result = handler.Run(context.Background(), testJobExecution(record, reserveRetentionWork(record), keepRetentionCheckpoint(record)))
+	result = handler.Run(context.Background(), retentionPurgeExecution(t, s, record, keepRetentionCheckpoint(record)))
 	require.Equal(t, job.OutcomeSucceeded, result.Kind)
 	require.Equal(t, 1, s.completed)
 }
@@ -254,7 +291,7 @@ func TestRetentionPurgeRemovesARetiredClipsChunks(t *testing.T) {
 	persistence.purges = append(persistence.purges, clip)
 	content := &selectiveRetentionPurger{}
 	handler := retentionHandler{records: persistence, content: content, jobs: enqueuer, now: model.NowUTC, purge: true}
-	outcome := handler.Run(context.Background(), testJobExecution(record, reserveRetentionWork(record), keepRetentionCheckpoint(record)))
+	outcome := handler.Run(context.Background(), retentionPurgeExecution(t, persistence, record, keepRetentionCheckpoint(record)))
 	require.NotEqual(t, job.OutcomeRetryableFailure, outcome.Kind)
 	require.Equal(t, []purgedClip{{clip.ScreenClipID, 3}}, content.clips, "every chunk key of the clip is purged")
 	require.Equal(t, []model.ScreenClipID{clip.ScreenClipID}, persistence.completedClips)
@@ -263,7 +300,7 @@ func TestRetentionPurgeRemovesARetiredClipsChunks(t *testing.T) {
 	persistence.purges = []store.RetentionPurgeObject{{RetirementID: clip.RetirementID, ScreenClipID: clip.ScreenClipID}}
 	content = &selectiveRetentionPurger{}
 	handler = retentionHandler{records: persistence, content: content, jobs: enqueuer, now: model.NowUTC, purge: true}
-	outcome = handler.Run(context.Background(), testJobExecution(record, reserveRetentionWork(record), keepRetentionCheckpoint(record)))
+	outcome = handler.Run(context.Background(), retentionPurgeExecution(t, persistence, record, keepRetentionCheckpoint(record)))
 	require.Equal(t, job.OutcomeRetryableFailure, outcome.Kind, "a clip with no chunk count is refused")
 	require.Empty(t, content.clips)
 }
@@ -282,52 +319,57 @@ func TestRetentionPurgeFailureDoesNotStarveFollowingObject(t *testing.T) {
 				persistence.completeFailFor = first.ObjectID
 			}
 			handler := retentionHandler{records: persistence, content: content, jobs: enqueuer, now: model.NowUTC, purge: true}
-			outcome := handler.Run(context.Background(), testJobExecution(record, reserveRetentionWork(record), keepRetentionCheckpoint(record)))
+			outcome := handler.Run(context.Background(), retentionPurgeExecution(t, persistence, record, keepRetentionCheckpoint(record)))
 			require.Equal(t, job.OutcomeRetryableFailure, outcome.Kind)
 			require.NotContains(t, outcome.Err.Error(), "private")
 			require.Len(t, content.seen, 2, "healthy object starved: calls")
 			require.Len(t, persistence.completedObjects, 1, "healthy object starved: calls")
 			require.Equal(t, second.ObjectID, persistence.completedObjects[0], "healthy object starved: calls")
 			require.Equal(t, 2, record.WorkReserved, "healthy object starved: calls")
-			var cp RetentionCheckpoint
+			var cp store.RetentionPurgeCheckpoint
 			err := json.Unmarshal(record.Checkpoint, &cp)
 			require.NoError(t, err, "failure claimed completion: %#v (%v)", cp, err)
 			require.Equal(t, 2, cp.Examined, "failure claimed completion: %#v (%v)", cp, err)
 			require.Equal(t, 1, cp.Changed, "failure claimed completion: %#v (%v)", cp, err)
-			outcome = handler.Run(context.Background(), testJobExecution(record, reserveRetentionWork(record), keepRetentionCheckpoint(record)))
-			require.Equal(t, job.OutcomePermanentFailure, outcome.Kind, "exhausted failed batch returned success or amplified retries")
-			require.Empty(t, enqueuer.enqueued, "exhausted failed batch returned success or amplified retries")
-			require.Len(t, content.seen, 2, "exhausted failed batch returned success or amplified retries")
+			content.fail = ""
+			persistence.completeFailFor = ""
+			outcome = handler.Run(context.Background(), retentionPurgeExecution(t, persistence, record, keepRetentionCheckpoint(record)))
+			require.Equal(t, job.OutcomeSucceeded, outcome.Kind, "retry finishes the originally selected batch")
+			require.Len(t, enqueuer.enqueued, 1, "a completed full batch can schedule a continuation")
+			require.Equal(t, []model.AttemptWorkspaceObjectID{first.ObjectID, second.ObjectID, first.ObjectID}, content.seen)
+			require.Equal(t, 2, record.WorkReserved, "retry spends only the original selection")
 		})
 	}
 }
 
 func TestRetentionPurgeUncertaintyCannotRestartBudgetOrEmptySuccessorChain(t *testing.T) {
-	for _, failure := range []string{"begin", "checkpoint", "empty_checkpoint"} {
+	for _, failure := range []string{"selection", "checkpoint", "empty"} {
 		t.Run(failure, func(t *testing.T) {
 			record, persistence, enqueuer := retentionJobFixture(t, model.JobTypeRetentionPurge, 2)
 			content := &retentionJobPurgerFake{}
 			checkpoint := keepRetentionCheckpoint(record)
-			if failure == "begin" {
-				persistence.beginPurge = func(context.Context, int) ([]store.RetentionPurgeObject, error) {
-					return nil, errors.New("commit acknowledgement lost")
-				}
-			} else {
+			switch failure {
+			case "selection":
+				persistence.loseSelectionResponse = true
+			case "checkpoint":
 				checkpoint = func(context.Context, job.CheckpointValue) error {
 					return errors.New("checkpoint acknowledgement lost")
 				}
-				if failure == "empty_checkpoint" {
-					persistence.purges = nil
-				}
+			case "empty":
+				persistence.purges = nil
 			}
 			handler := retentionHandler{records: persistence, content: content, jobs: enqueuer, now: model.NowUTC, purge: true}
-			outcome := handler.Run(context.Background(), testJobExecution(record, reserveRetentionWork(record), checkpoint))
-			require.Equal(t, job.OutcomeRetryableFailure, outcome.Kind)
+			outcome := handler.Run(t.Context(), retentionPurgeExecution(t, persistence, record, checkpoint))
+			if failure == "empty" {
+				require.Equal(t, job.OutcomeSucceeded, outcome.Kind)
+			} else {
+				require.Equal(t, job.OutcomeRetryableFailure, outcome.Kind)
+			}
 			require.Equal(t, 2, record.WorkReserved)
-			require.Equal(t, 1, persistence.listed)
+			checkpoint = keepRetentionCheckpoint(record)
 			for range 3 {
-				outcome = handler.Run(context.Background(), testJobExecution(record, reserveRetentionWork(record), checkpoint))
-				require.Equal(t, job.OutcomePermanentFailure, outcome.Kind)
+				outcome = handler.Run(t.Context(), retentionPurgeExecution(t, persistence, record, checkpoint))
+				require.Equal(t, job.OutcomeSucceeded, outcome.Kind)
 			}
 			require.Equal(t, 1, persistence.listed, "uncertainty amplified inventory or created successor Jobs")
 			require.Equal(t, 2, record.WorkReserved, "uncertainty amplified inventory or created successor Jobs")
@@ -341,14 +383,42 @@ func TestRetentionPurgeCompletedFullBatchHasOneFiniteSuccessor(t *testing.T) {
 	content := &retentionJobPurgerFake{}
 	handler := retentionHandler{records: persistence, content: content, jobs: enqueuer, now: model.NowUTC, purge: true}
 	for range 2 {
-		outcome := handler.Run(context.Background(), testJobExecution(record, reserveRetentionWork(record), keepRetentionCheckpoint(record)))
+		outcome := handler.Run(context.Background(), retentionPurgeExecution(t, persistence, record, keepRetentionCheckpoint(record)))
 		require.Equal(t, job.OutcomeSucceeded, outcome.Kind)
 	}
 	require.Len(t, enqueuer.enqueued, 1, "completed batch duplicated work or its successor")
 	require.Equal(t, 1, content.calls, "completed batch duplicated work or its successor")
 	next := enqueuer.enqueued[0]
 	persistence.purges = nil
-	outcome := handler.Run(context.Background(), testJobExecution(next, reserveRetentionWork(next), keepRetentionCheckpoint(next)))
+	outcome := handler.Run(context.Background(), retentionPurgeExecution(t, persistence, next, keepRetentionCheckpoint(next)))
 	require.Equal(t, job.OutcomeSucceeded, outcome.Kind, "empty completed inventory continued spawning successors")
 	require.Len(t, enqueuer.enqueued, 1, "empty completed inventory continued spawning successors")
+}
+
+func TestRetentionReconcileContinuesPastAFailedSubmission(t *testing.T) {
+	t.Parallel()
+	record, records, queue := retentionJobFixture(t, model.JobTypeRetentionReconcile, 3)
+	items := append([]store.RetentionRecordItem(nil), records.page.Items...)
+	first, second := model.NewSubmissionID(), model.NewSubmissionID()
+	if first > second {
+		first, second = second, first
+	}
+	for i := range items {
+		records.page.Items[i].Record.Scope.SubmissionID = first
+		items[i].Record.Scope.SubmissionID = second
+	}
+	records.page.Items = append(records.page.Items, items...)
+	records.failSubmission = first
+	audit := &retentionJobAuditFake{}
+	handler := retentionHandler{records: records, audit: audit, jobs: queue, now: model.NowUTC}
+
+	outcome := handler.Run(t.Context(), testJobExecution(record, reserveRetentionWork(record), keepRetentionCheckpoint(record)))
+
+	require.Equal(t, 2, records.reconciled)
+	require.Equal(t, 1, audit.failed)
+	require.Equal(t, job.OutcomePermanentFailure, outcome.Kind)
+	var cp RetentionCheckpoint
+	require.NoError(t, json.Unmarshal(record.Checkpoint, &cp))
+	require.Equal(t, second, cp.AfterSubmissionID)
+	require.Equal(t, 1, cp.Changed)
 }

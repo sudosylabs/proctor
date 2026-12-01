@@ -215,6 +215,8 @@ CREATE UNIQUE INDEX jobs_active_type_dedupe_key_idx ON jobs (type, dedupe_key)
 CREATE UNIQUE INDEX jobs_permanent_type_dedupe_key_idx ON jobs (type, dedupe_key)
     WHERE dedupe_policy = 'permanent';
 -- The administration summary counts recent failures without scanning history.
+CREATE INDEX jobs_domain_event_dispatch_history_idx ON jobs (dedupe_key, created_at DESC, id DESC)
+    WHERE type = 'domain_event.dispatch';
 CREATE INDEX jobs_failed_updated_at_idx ON jobs (updated_at DESC) WHERE status = 'failed';
 CREATE INDEX jobs_created_at_id_idx ON jobs (created_at DESC, id DESC);
 

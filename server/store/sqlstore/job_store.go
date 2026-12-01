@@ -1012,6 +1012,7 @@ const unreferencedJob = `
 func (s SQLJobStore) DeleteTerminalHistory(ctx context.Context, input *store.JobHistoryCleanup) (*store.JobHistoryCleanupResult, error) {
 	if input == nil ||
 		!input.ExcludeJobID.IsValid() ||
+		((input.AttemptID != "" || input.ClaimToken != "") && (!input.AttemptID.IsValid() || !input.ClaimToken.IsValid())) ||
 		input.Limit < 1 ||
 		input.Limit > 200 ||
 		len(input.Policies) == 0 ||
@@ -1024,9 +1025,38 @@ func (s SQLJobStore) DeleteTerminalHistory(ctx context.Context, input *store.Job
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*jobHistoryCleanupOutcome, error) {
-		databaseNow, err := databaseWallTime(ctx, tx)
-		if err != nil {
+		var parent *model.Job
+		var databaseNow time.Time
+		var err error
+		if input.AttemptID.IsValid() {
+			_, parent, databaseNow, err = getFencedAttempt(ctx, tx, input.AttemptID, input.ClaimToken)
+			if err != nil {
+				return nil, err
+			}
+			if parent.ID != input.ExcludeJobID || parent.Type != model.JobTypeCleanup || !input.AfterJobID.IsZero() {
+				return nil, store.NewErrInvalidInput("job", "history_cleanup", nil)
+			}
+			if len(parent.Checkpoint) != 0 {
+				var cp model.JobHistoryCleanupCheckpoint
+				if err = model.DecodeStrictJobDocument(parent.Checkpoint, &cp); err != nil || !cp.Valid() {
+					return nil, invalidPersistedState("job", "history_cleanup_checkpoint", err)
+				}
+				return &jobHistoryCleanupOutcome{result: &store.JobHistoryCleanupResult{Deleted: cp.Deleted,
+					LastCompletedAt: cp.AfterCompletedAt, LastJobID: cp.AfterJobID, Done: cp.Done}}, nil
+			}
+			if parent.WorkReserved != 0 || parent.Status != model.JobStatusRunning {
+				return nil, store.NewErrConflict("job", "history_cleanup_unavailable", nil)
+			}
+		} else if databaseNow, err = databaseWallTime(ctx, tx); err != nil {
 			return nil, err
+		}
+		finish := func(result *store.JobHistoryCleanupResult, empty bool) (*jobHistoryCleanupOutcome, error) {
+			if parent != nil {
+				if checkpointErr := checkpointJobHistoryCleanup(ctx, tx, parent, result, input.Limit, databaseNow); checkpointErr != nil {
+					return nil, checkpointErr
+				}
+			}
+			return &jobHistoryCleanupOutcome{result: result, empty: empty}, nil
 		}
 
 		conditions := make([]string, 0, len(input.Policies))
@@ -1079,7 +1109,7 @@ func (s SQLJobStore) DeleteTerminalHistory(ctx context.Context, input *store.Job
 
 		result := &store.JobHistoryCleanupResult{Done: len(rows) < input.Limit}
 		if len(rows) == 0 {
-			return &jobHistoryCleanupOutcome{result: result, empty: true}, nil
+			return finish(result, true)
 		}
 
 		ids := make([]string, len(rows))
@@ -1116,13 +1146,33 @@ func (s SQLJobStore) DeleteTerminalHistory(ctx context.Context, input *store.Job
 
 		result.LastCompletedAt = last.CompletedAt.UTC()
 		result.LastJobID = lastID
-		return &jobHistoryCleanupOutcome{result: result}, nil
+		return finish(result, false)
 	})
 	if err != nil {
 		return nil, err
 	}
 
 	return outcome.result, nil
+}
+
+func checkpointJobHistoryCleanup(ctx context.Context, tx *sqlxTxWrapper, parent *model.Job, result *store.JobHistoryCleanupResult,
+	limit int, databaseNow time.Time) error {
+	cp := model.JobHistoryCleanupCheckpoint{Deleted: result.Deleted, AfterCompletedAt: result.LastCompletedAt,
+		AfterJobID: result.LastJobID, Done: result.Done}
+	document, err := json.Marshal(cp)
+	if err != nil {
+		return err
+	}
+	var progress *model.JobProgress
+	if cp.Deleted > 0 {
+		progress = &model.JobProgress{Current: cp.Deleted, Total: cp.Deleted, Stage: "completed"}
+	}
+	updated, err := parent.UpdateProgress(progress, document, latestTime(parent.UpdatedAt, databaseNow))
+	if err != nil {
+		return err
+	}
+	updated.WorkReserved += limit
+	return updateJob(ctx, tx, updated)
 }
 
 func getFencedAttempt(

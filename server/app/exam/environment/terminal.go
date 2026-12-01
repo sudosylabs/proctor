@@ -406,9 +406,10 @@ func (s *terminalSession) Write(ctx context.Context, offset uint64, data []byte)
 		return 0, ErrTerminalNotAuthor
 	}
 	var next uint64
-	err := s.terminals.deps.Access.fenced(ctx, &s.at, func(fence Fence) error {
+	at := s.at
+	err := s.terminals.deps.Access.fenced(ctx, &at, func(fence Fence) error {
 		var writeErr error
-		next, writeErr = s.at.machine.WriteInput(ctx, fence, s.tag, offset, data)
+		next, writeErr = at.machine.WriteInput(ctx, fence, s.tag, offset, data)
 		return writeErr
 	})
 	if errors.Is(err, ErrMachineConflict) {
@@ -452,8 +453,9 @@ func (s *terminalSession) Resize(ctx context.Context, window Window) error {
 	if !window.Valid() {
 		return errors.New("the terminal window is out of bounds")
 	}
-	err := s.terminals.deps.Access.fenced(ctx, &s.at, func(fence Fence) error {
-		return s.at.machine.Resize(ctx, fence, s.tag, window)
+	at := s.at
+	err := s.terminals.deps.Access.fenced(ctx, &at, func(fence Fence) error {
+		return at.machine.Resize(ctx, fence, s.tag, window)
 	})
 	if err != nil {
 		return terminalError(err)

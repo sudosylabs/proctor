@@ -274,14 +274,21 @@ func (r *Runtime) keep(ctx context.Context, cancel context.CancelFunc, lease sto
 			return
 		case <-timer.C:
 		}
-		renewed, err := r.deps.Leases.Renew(ctx, &store.AttemptRuntimeLeaseRenewal{Lease: lease, Lifetime: r.deps.LeaseLifetime})
+		remaining := time.Until(lease.ExpiresAt)
+		if remaining <= 0 {
+			cancel()
+			return
+		}
+		renewCtx, cancelRenew := context.WithTimeout(ctx, min(interval, remaining))
+		renewed, err := r.deps.Leases.Renew(renewCtx, &store.AttemptRuntimeLeaseRenewal{Lease: lease, Lifetime: r.deps.LeaseLifetime})
+		cancelRenew()
 		switch {
 		case errors.Is(err, store.ErrAttemptRuntimeLeaseLost):
 			cancel()
 			return
 		case err != nil:
 			// A failed renewal is retried until the lease would run out.
-			if time.Until(lease.ExpiresAt) < interval {
+			if time.Until(lease.ExpiresAt) <= interval {
 				cancel()
 				return
 			}

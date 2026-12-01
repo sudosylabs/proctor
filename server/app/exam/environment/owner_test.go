@@ -305,6 +305,29 @@ func TestOwnerWaitsForCapacityAndRecordsTheWait(t *testing.T) {
 	require.Equal(t, 1, r.evidence.gaps("environment_waiting_capacity"))
 }
 
+func TestOwnerRetriesHarvestEvidenceBeforeAcknowledging(t *testing.T) {
+	t.Parallel()
+	timing := environment.OwnerTiming{ObserveWait: time.Second, HarvestQuiet: 300 * time.Millisecond, HarvestMax: time.Second,
+		Idle: 50 * time.Millisecond, Retry: 10 * time.Millisecond, RetryMax: 50 * time.Millisecond}
+	r := newPreparedRig(t, timing, func(r *rig) {
+		r.evidence.failOnce = model.AttemptEvidenceOverwritten
+	})
+	r.running()
+	initialCursor := r.environments.snapshot().ObservationCursor
+	require.NoError(t, r.host.WriteGuest(t.Context(), r.grant(), "src/main.py", []byte("guest\n")))
+	r.workspace.edit("src/main.py", "editor\n")
+	r.poke()
+
+	require.Eventually(t, func() bool {
+		return r.environments.snapshot().ObservationCursor > initialCursor
+	}, eventually, tick)
+	overwritten := r.evidence.details(model.AttemptEvidenceOverwritten)
+	require.Len(t, overwritten, 1, "the owner retries failed evidence before advancing the cursor")
+	require.EqualValues(t, 1, overwritten[0]["overwritten"])
+	held, _ := r.workspace.file("src/main.py")
+	require.Equal(t, "editor\n", held)
+}
+
 func TestOwnerLetsTheJournalWinAConflict(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, environment.OwnerTiming{ObserveWait: time.Second, HarvestQuiet: 300 * time.Millisecond, HarvestMax: time.Second,
@@ -547,4 +570,27 @@ func TestOwnerReportsThePathsItDidNotStore(t *testing.T) {
 	// A path the guest removes has no status left.
 	require.NoError(t, r.host.RemoveGuest(ctx, r.grant(), "a.o"))
 	require.Eventually(t, func() bool { return len(r.environments.snapshot().SyncPaths) == 0 }, eventually, tick)
+}
+
+type unavailablePlacement struct{ environment.Hosts }
+
+func (unavailablePlacement) Reports(context.Context) []environment.HostReport {
+	return nil
+}
+
+func TestOwnerCompletesSettleWithoutPlacement(t *testing.T) {
+	t.Parallel()
+	r := newPreparedRig(t, environment.OwnerTiming{}, func(r *rig) {
+		r.environments.row.SettleRequested++
+		r.environments.row.SettleRequestedAt = time.Now()
+	}, func(hosts environment.Hosts) environment.Hosts { return unavailablePlacement{hosts} })
+
+	select {
+	case <-r.settled:
+	case <-time.After(eventually):
+		t.Fatal("the owner waited to place a machine before completing the settle")
+	}
+	row := r.environments.snapshot()
+	require.Empty(t, row.GrantID)
+	require.EqualValues(t, 1, row.SettleCompleted)
 }

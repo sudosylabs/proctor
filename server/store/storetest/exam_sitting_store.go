@@ -424,7 +424,11 @@ type ExamSittingInvitationLockOrderFixture struct {
 func PrepareExamSittingInvitationLockOrderFixture(t *testing.T, ss store.Store) ExamSittingInvitationLockOrderFixture {
 	t.Helper()
 	ctx := context.Background()
-	fixture := newExamSittingFixture(t, ctx, ss)
+	verifiedInviter := newUser()
+	verifiedInviter.EmailVerified = true
+	creation, err := ss.User().Create(ctx, testUserCreation(verifiedInviter, &model.PasswordCredential{PasswordHash: "$argon2id$existing-test-method"}))
+	require.NoError(t, err)
+	fixture := newExamSittingFixtureWithActor(t, ctx, ss, model.ExamCapacityPolicy{}, creation.User)
 	role, err := SaveRole(ctx, ss, &model.Role{Name: "sitting-inviter-" + model.NewID(), DisplayName: "Sitting inviter",
 		Permissions: []string{string(model.ActionInvitationCreate), string(model.ActionClassMembersManage)}})
 	require.NoError(t, err)
@@ -1821,6 +1825,11 @@ func newExamSittingFixture(t *testing.T, ctx context.Context, ss store.Store) ex
 
 func newExamSittingFixtureWithCapacity(t *testing.T, ctx context.Context, ss store.Store, capacity model.ExamCapacityPolicy) examSittingFixture {
 	t.Helper()
+	return newExamSittingFixtureWithActor(t, ctx, ss, capacity, nil)
+}
+
+func newExamSittingFixtureWithActor(t *testing.T, ctx context.Context, ss store.Store, capacity model.ExamCapacityPolicy, actor *model.User) examSittingFixture {
+	t.Helper()
 	savedClass := saveClassFixture(t, ctx, ss)
 	if !capacity.IsZero() {
 		institution, err := ss.Institution().GetSingleton(ctx)
@@ -1830,7 +1839,9 @@ func newExamSittingFixtureWithCapacity(t *testing.T, ctx context.Context, ss sto
 		require.NoError(t, err)
 	}
 	class := saveClass(t, ctx, ss, savedClass.level.ID.String(), savedClass.period.ID.String(), "sitting-class")
-	actor := saveUser(t, ctx, ss)
+	if actor == nil {
+		actor = saveUser(t, ctx, ss)
+	}
 	created := createCatalogExam(t, ctx, ss, savedClass.programme.AcademicUnitID, actor.ID, DatabaseNow(t, ss), "sitting-exam")
 	publication := examRevisionPublication(t, ctx, ss, created.Value.Exam.ID, actor.ID, savedClass.programme.AcademicUnitID, 1, DatabaseNow(t, ss))
 	published, err := ss.ExamRevision().Publish(ctx, publication, examCommand(actor.ID, "exam.revision.publish", "sitting-revision", "sitting-revision-command"))

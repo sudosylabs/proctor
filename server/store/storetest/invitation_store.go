@@ -65,8 +65,11 @@ func TestInvitationStore(t *testing.T, ss store.Store, probes ...InvitationSQLPr
 	t.Run("AcceptStudentClassAtomicAndReplaySafe", func(t *testing.T) {
 		testInvitationAcceptStudentClassAtomicAndReplaySafe(t, ss)
 	})
-	t.Run("AcceptStudentClassResolvesExistingUser", func(t *testing.T) {
-		testInvitationAcceptStudentClassResolvesExistingUser(t, ss)
+	t.Run("AcceptStudentClassReplacesUnverifiedUser", func(t *testing.T) {
+		testInvitationAcceptStudentClassReplacesUnverifiedUser(t, ss)
+	})
+	t.Run("AcceptStudentClassPreservesVerifiedPasswordlessUser", func(t *testing.T) {
+		testInvitationAcceptStudentClassPreservesVerifiedPasswordlessUser(t, ss)
 	})
 	t.Run("BrowserHandoffCreationUsesAuthoritativeBounds", func(t *testing.T) {
 		testBrowserInvitationTransactionCreation(t, ss, probe)
@@ -1680,7 +1683,7 @@ func testInvitationIssueStudentClassTerminalizesElapsedPendingInvitation(
 	}
 }
 
-func testInvitationAcceptStudentClassResolvesExistingUser(t *testing.T, ss store.Store) {
+func testInvitationAcceptStudentClassReplacesUnverifiedUser(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	fixture, class, inviter, _, _, issuedAt := invitationAcceptanceStoreFixture(t, ctx, ss, "existing-user")
 	existing := newUser()
@@ -1690,6 +1693,7 @@ func testInvitationAcceptStudentClassResolvesExistingUser(t *testing.T, ss store
 	require.NoError(t, err)
 	issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
 	issue.Invitation.TargetEmail = existing.Email
+	issue.Invitation.Suggestions.Username = existing.Username
 	invitationIssued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
 	require.NoError(t, err)
 	invitation := invitationIssued.Invitation
@@ -1750,14 +1754,17 @@ func testInvitationAcceptStudentClassResolvesExistingUser(t *testing.T, ss store
 	stillPending, err := ss.Invitation().Get(ctx, invitation.ID)
 	require.NoError(t, err)
 	require.Equal(t, model.InvitationPending, stillPending.State)
+	preserved, err := ss.User().Get(ctx, existing.ID)
+	require.NoError(t, err)
+	require.False(t, preserved.EmailVerified)
 	_, err = ss.BrowserAuthentication().ResolveInvitation(ctx, model.HashToken(handle), model.HashToken(proof))
 	require.NoError(t, err)
 	accepted, err := ss.Invitation().AcceptStudentClass(ctx, acceptance)
 	require.NoError(t, err)
-	require.Equal(t, existing.ID, accepted.User.ID)
+	require.Equal(t, acceptance.User.ID, accepted.User.ID)
 	require.True(t, accepted.User.EmailVerified)
-	require.Equal(t, existing.ID, accepted.ClassMember.UserID)
-	require.Equal(t, existing.ID, accepted.Affiliation.UserID)
+	require.Equal(t, accepted.User.ID, accepted.ClassMember.UserID)
+	require.Equal(t, accepted.User.ID, accepted.Affiliation.UserID)
 	_, err = ss.BrowserAuthentication().ResolveInvitation(ctx, model.HashToken(handle), model.HashToken(proof))
 	require.True(t, store.IsNotFound(err), "resolved consumed browser Invitation transaction")
 	otherAccepted, err := ss.Invitation().AcceptStudentClass(ctx, otherAcceptance)
@@ -1774,11 +1781,48 @@ func testInvitationAcceptStudentClassResolvesExistingUser(t *testing.T, ss store
 	replayed, err := ss.Invitation().AcceptStudentClass(ctx, acceptance)
 	require.NoError(t, err)
 	require.True(t, replayed.Replayed)
-	require.Equal(t, existing.ID, replayed.User.ID)
-	_, err = ss.PasswordCredential().GetByUser(ctx, existing.ID)
+	require.Equal(t, accepted.User.ID, replayed.User.ID)
+	_, err = ss.User().Get(ctx, existing.ID)
+	require.True(t, store.IsNotFound(err), "unverified account remained active")
+	events, err := ss.Audit().List(ctx, store.AuditListOptions{
+		Resource: &model.Resource{Type: model.ResourceUser, ID: existing.ID.String()},
+		Actions:  []string{string(model.ActionInvitationAccept)},
+		Status:   model.AuditStatusSuccess, Limit: 10,
+		Visibility: store.AuditVisibilityScope{InstitutionWide: true},
+	})
 	require.NoError(t, err)
+	require.Len(t, events, 1)
+	require.Equal(t, existing.ID, events[0].SubjectUserID)
+	require.Contains(t, string(events[0].Parameters), "archive unverified invitation account")
+	credential, err := ss.PasswordCredential().GetByUser(ctx, accepted.User.ID)
+	require.NoError(t, err)
+	require.Equal(t, acceptance.PasswordCredential.ID, credential.ID)
 	_, err = ss.Job().Get(ctx, acceptance.DefaultProfilePictureJob.ID)
-	require.True(t, store.IsNotFound(err), "existing User unexpectedly enqueued a second default-picture Job")
+	require.NoError(t, err)
+}
+
+func testInvitationAcceptStudentClassPreservesVerifiedPasswordlessUser(t *testing.T, ss store.Store) {
+	t.Helper()
+	ctx := t.Context()
+	fixture, class, inviter, _, _, issuedAt := invitationAcceptanceStoreFixture(t, ctx, ss, "verified-passwordless")
+	existing := newUser()
+	existing.EmailVerified = true
+	existing, err := createUser(t, ctx, ss, existing)
+	require.NoError(t, err)
+	issue := studentClassInvitationIssueFixture(t, ss, inviter, class, fixture.period, issuedAt)
+	issue.Invitation.TargetEmail = existing.Email
+	issued, err := ss.Invitation().IssueStudentClass(ctx, issue, nil)
+	require.NoError(t, err)
+
+	acceptance := studentClassInvitationAcceptanceFixture(t, issued.Invitation, DatabaseNow(t, ss))
+	accepted, err := ss.Invitation().AcceptStudentClass(ctx, acceptance)
+
+	require.NoError(t, err)
+	require.Equal(t, existing.ID, accepted.User.ID)
+	_, err = ss.PasswordCredential().GetByUser(ctx, existing.ID)
+	require.True(t, store.IsNotFound(err), "acceptance created a password for an existing account")
+	_, err = ss.Job().Get(ctx, acceptance.DefaultProfilePictureJob.ID)
+	require.True(t, store.IsNotFound(err))
 }
 
 func testBrowserInvitationTransactionCreation(t *testing.T, ss store.Store, probe InvitationSQLProbe) {
@@ -1937,8 +1981,11 @@ func testInvitationAcceptStudentClassRejectsConflictingMembershipAtomically(t *t
 	ctx := context.Background()
 	fixture, class, inviter, _, _, issuedAt := invitationAcceptanceStoreFixture(t, ctx, ss, "conflict-target")
 	otherClass := saveClass(t, ctx, ss, fixture.level.ID.String(), fixture.period.ID.String(), "conflict-existing")
-	existing := saveUser(t, ctx, ss)
-	_, err := seeder(ss).SeedAffiliation(ctx, &model.Affiliation{UserID: existing.ID, Kind: model.AffiliationStudent, StartsAt: issuedAt})
+	existingInput := newUser()
+	existingInput.EmailVerified = true
+	existing, err := createUser(t, ctx, ss, existingInput)
+	require.NoError(t, err)
+	_, err = seeder(ss).SeedAffiliation(ctx, &model.Affiliation{UserID: existing.ID, Kind: model.AffiliationStudent, StartsAt: issuedAt})
 	require.NoError(t, err)
 	_, err = seeder(ss).SeedClassEnrollment(ctx, &model.ClassMember{ClassID: otherClass.ID, UserID: existing.ID, StartsAt: fixture.period.StartsAt})
 	require.NoError(t, err)

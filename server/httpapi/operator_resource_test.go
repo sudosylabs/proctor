@@ -76,7 +76,7 @@ func TestRoleBindingResourceOwnsPathCommandAndAuthentication(t *testing.T) {
 		ID: bindingID, UserID: holder.ID, RoleID: model.NewRoleID(),
 		ScopeType: model.RoleScopeInstitution, ScopeID: fixture.institution().ID.String(),
 	}}
-	httpAPI := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, roleBindingResource(fixture.service))
+	httpAPI := newFocusedResourceAPIAt(t, principal.AuthenticatedAt, logger, routetest.Authenticator{Principal: principal}, roleBindingResource(fixture.service))
 	path := "/api/v1/role-bindings/" + bindingID.String()
 
 	unauthenticated := serveOperatorRequest(t, httpAPI, http.MethodDelete, path, "", false)
@@ -86,7 +86,7 @@ func TestRoleBindingResourceOwnsPathCommandAndAuthentication(t *testing.T) {
 	require.Contains(t, weakAssurance.Body.String(), "authentication.strong_required", "weak-assurance status")
 	require.Empty(t, fixture.bindings.ended, "a weak Session never reaches the Store")
 	principal.AuthenticationStrength = model.AuthenticationMultiFactor
-	httpAPI = newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, roleBindingResource(fixture.service))
+	httpAPI = newFocusedResourceAPIAt(t, principal.AuthenticatedAt, logger, routetest.Authenticator{Principal: principal}, roleBindingResource(fixture.service))
 	ended := serveOperatorRequest(t, httpAPI, http.MethodDelete, path, "", true)
 	require.Equal(t, http.StatusOK, ended.Code, "end status = %d: %s", ended.Code, ended.Body.String())
 	require.Len(t, fixture.bindings.ended, 1, "the end command reached the Store")

@@ -11,8 +11,10 @@ package integration_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -363,9 +365,72 @@ func waitForExamSittingMailDelivery(t *testing.T, ctx context.Context, persisten
 				return
 			}
 		}
-		require.False(t, time.Now().After(deadline), "Sitting %s mail did not converge across two nodes: %#v; primary logs=%s; secondary logs=%s", templateKey, deliveries, primary.Logs.String(), secondary.Logs.String())
+		// The deadline stays well below the 30-second job backstop: a wake that
+		// never arrives is what this test must catch.
+		if time.Now().After(deadline) {
+			require.FailNow(t, fmt.Sprintf("Sitting %s mail to %s did not converge across two nodes\n%s",
+				templateKey, target, examSittingMailState(t, ctx, persistence, deliveries, primary, secondary)))
+		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// examSittingMailState describes the deliveries, the mail Jobs and their
+// attempts, and the nodes' warnings, so a stalled Sitting mail names where it
+// stopped.
+func examSittingMailState(t *testing.T, ctx context.Context, persistence store.Store,
+	deliveries []*model.MailDelivery, nodes ...*testlib.Helper,
+) string {
+	t.Helper()
+	var state strings.Builder
+	fmt.Fprintf(&state, "database time: %s\n", storetest.DatabaseNow(t, persistence).Format(time.RFC3339Nano))
+	if len(deliveries) == 0 {
+		state.WriteString("no deliveries\n")
+	}
+	for _, delivery := range deliveries {
+		fmt.Fprintf(&state, "delivery %s job=%s target=%s state=%s attempts=%d updated=%s failure=%q\n",
+			delivery.ID, delivery.JobID, delivery.TargetUserID, delivery.State, delivery.AttemptCount,
+			delivery.UpdatedAt.Format(time.RFC3339Nano), delivery.PublicFailureCode)
+	}
+	jobs, err := persistence.Job().List(ctx, store.JobListOptions{
+		Types: []model.JobType{model.JobTypeMailExpandSitting, model.JobTypeMailDeliver}, Ascending: true, Limit: 50,
+	})
+	if err != nil {
+		fmt.Fprintf(&state, "list jobs: %v\n", err)
+	}
+	if len(jobs) == 0 {
+		state.WriteString("no mail.expand_sitting or mail.deliver Jobs\n")
+	}
+	for _, job := range jobs {
+		fmt.Fprintf(&state, "job %s %s status=%s attempts=%d available=%s updated=%s error=%q\n",
+			job.ID, job.Type, job.Status, job.AttemptCount, job.AvailableAt.Format(time.RFC3339Nano),
+			job.UpdatedAt.Format(time.RFC3339Nano), job.PublicErrorCode)
+		attempts, err := persistence.Job().ListAttemptsPage(ctx, store.JobAttemptListOptions{JobID: job.ID, Limit: 20})
+		if err != nil {
+			fmt.Fprintf(&state, "  list attempts: %v\n", err)
+		}
+		for _, attempt := range attempts {
+			finished := "-"
+			if attempt.CompletedAt.Valid {
+				finished = attempt.CompletedAt.Time.Format(time.RFC3339Nano)
+			}
+			fmt.Fprintf(&state, "  attempt %d node=%s status=%s started=%s finished=%s error=%q\n",
+				attempt.Number, attempt.NodeID, attempt.Status, attempt.StartedAt.Format(time.RFC3339Nano),
+				finished, attempt.PublicErrorCode)
+		}
+	}
+	for i, node := range nodes {
+		fmt.Fprintf(&state, "node %d warnings and errors:\n", i)
+		for line := range strings.Lines(node.Logs.String()) {
+			var entry struct {
+				Level string `json:"level"`
+			}
+			if json.Unmarshal([]byte(line), &entry) != nil || entry.Level == "warn" || entry.Level == "error" {
+				state.WriteString("  " + line)
+			}
+		}
+	}
+	return state.String()
 }
 
 func assertExamSittingOverrideAudit(t *testing.T, ctx context.Context, persistence store.Store, actorID model.UserID,

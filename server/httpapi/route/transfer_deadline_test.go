@@ -121,6 +121,7 @@ func TestTransferRoutesOutliveServerTimeouts(t *testing.T) {
 	httpAPI := &API{
 		authenticator: authenticator, logger: routetest.NewDiscardLogger(t), localizer: routetest.NewLocalizer(t), cookies: cookies,
 		recentAuthenticationTTL: time.Minute,
+		now:                     func() time.Time { return time.Time{} },
 		transferDeadlines:       newTransferDeadlines(serverTimeout, serverTimeout),
 	}
 	require.NoError(t, httpAPI.compileRoutes(model.APIURLSuffix, 1024, resources...))

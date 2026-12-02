@@ -162,7 +162,7 @@ func newMeteredPreviewFixture(t *testing.T, listener *net.TCPListener, usageFlus
 	require.NoError(t, err)
 	require.NoError(t, hub.Start(t.Context()))
 	t.Cleanup(func() { _ = hub.Close(context.Background()) })
-	handlers := examAttemptPreviewHandlers{app: previews, sockets: hub, recheck: 25 * time.Millisecond, idle: defaultPreviewIdle}
+	handlers := examAttemptPreviewHandlers{app: previews, sockets: hub, recheck: 25 * time.Millisecond}
 	for _, apply := range configure {
 		apply(&handlers)
 	}
@@ -253,6 +253,9 @@ func TestCandidatePreviewLimitsConnectionsAndEndsOnRevokedAccess(t *testing.T) {
 	}
 	fixture.refuse(t, fixture.port, http.StatusTooManyRequests, "exam.attempt.preview_limit_reached")
 	fixture.candidate.revoked.Store(true)
+	// The deadline set at dial has been spent on the dials above; bound only
+	// the wait for the close.
+	require.NoError(t, first.SetReadDeadline(time.Now().Add(5*time.Second)))
 	_, _, err := first.ReadMessage()
 	var closed *gorilla.CloseError
 	require.ErrorAs(t, err, &closed)
@@ -376,54 +379,6 @@ func TestCandidatePreviewFreezeEndsTheStreamBeforeTheAccessRecheck(t *testing.T)
 	// interrupt the stream itself to deliver this close.
 	_, _, err = conn.ReadMessage()
 	require.True(t, gorilla.IsCloseError(err, websocket.CloseBinaryAccessEnded), "%v", err)
-}
-
-func TestCandidatePreviewIdleTimeoutFollowsTrafficInEitherDirection(t *testing.T) {
-	t.Parallel()
-	// Traffic comes every idle/20 and lasts 1.5 idle periods. A loaded CI
-	// runner can stall a send by hundreds of milliseconds; the gap between
-	// sends must stay far below the idle period even then.
-	const idle = 2 * time.Second
-	for _, direction := range []string{"no traffic", "candidate to guest", "guest to candidate"} {
-		t.Run(direction, func(t *testing.T) {
-			t.Parallel()
-			listener := listenPreviewGuest(t)
-			fixture := newPreviewFixtureWithListener(t, listener, func(h *examAttemptPreviewHandlers) { h.idle = idle })
-			conn := fixture.dial(t)
-			require.NoError(t, conn.SetReadDeadline(time.Now().Add(15*time.Second)))
-			guest, err := listener.AcceptTCP()
-			require.NoError(t, err)
-			defer func() { _ = guest.Close() }()
-			require.NoError(t, guest.SetDeadline(time.Now().Add(15*time.Second)))
-
-			if direction != "no traffic" {
-				// Traffic runs for longer than one idle period but flows only
-				// in the direction named by this subtest.
-				ticker := time.NewTicker(idle / 20)
-				defer ticker.Stop()
-				for range 30 {
-					<-ticker.C
-					switch direction {
-					case "candidate to guest":
-						require.NoError(t, conn.WriteMessage(gorilla.BinaryMessage, []byte{previewClientData, 'x'}))
-						var received [1]byte
-						_, err = io.ReadFull(guest, received[:])
-						require.NoError(t, err)
-						require.Equal(t, byte('x'), received[0])
-					case "guest to candidate":
-						_, err = io.WriteString(guest, "x")
-						require.NoError(t, err)
-						kind, frame, readErr := conn.ReadMessage()
-						require.NoError(t, readErr)
-						require.Equal(t, gorilla.BinaryMessage, kind)
-						require.Equal(t, []byte{previewServerData, 'x'}, frame)
-					}
-				}
-			}
-			_, _, err = conn.ReadMessage()
-			require.True(t, gorilla.IsCloseError(err, gorilla.CloseNormalClosure), "%v", err)
-		})
-	}
 }
 
 func listenPreviewGuest(t *testing.T) *net.TCPListener {

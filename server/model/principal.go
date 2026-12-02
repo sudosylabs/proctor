@@ -226,7 +226,9 @@ func (p Principal) IsRecentlyAuthenticated(now time.Time, maximumAge time.Durati
 	if maximumAge <= 0 {
 		return false
 	}
-	authenticatedAt := p.LastAuthenticationAt()
+	// Both sides at the stored precision: a proof is never later than the
+	// instant it was made.
+	authenticatedAt := TimeUTC(p.LastAuthenticationAt())
 	now = TimeUTC(now)
 	return !authenticatedAt.IsZero() &&
 		!authenticatedAt.After(now) &&

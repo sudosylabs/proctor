@@ -37,7 +37,7 @@ func TestMFARestrictedSessionOnlyReachesExplicitRecoveryRoutes(t *testing.T) {
 		MFA: true,
 	})
 	mfa.audits = fixture.access.Audits
-	api := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, mfaResource(fixture.service))
+	api := newFocusedResourceAPIAt(t, principal.AuthenticatedAt, logger, routetest.Authenticator{Principal: principal}, mfaResource(fixture.service))
 	for _, test := range []struct {
 		path, method string
 		status       int
@@ -105,7 +105,7 @@ func TestMFAEnrollmentSessionReachesRecoveryRoutesAndChallenge(t *testing.T) {
 				MFA: true,
 			})
 			mfa.audits = fixture.access.Audits
-			api := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, mfaResource(fixture.service))
+			api := newFocusedResourceAPIAt(t, principal.AuthenticatedAt, logger, routetest.Authenticator{Principal: principal}, mfaResource(fixture.service))
 			request := httptest.NewRequestWithContext(t.Context(), test.method, test.path, strings.NewReader(`{"code":"`+recoveryCode+`"}`))
 			request.Header.Set("Authorization", "Bearer enrollment")
 			request.Header.Set("Content-Type", "application/json")

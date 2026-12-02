@@ -289,7 +289,10 @@ func TestRoutingKernelAppliesPerRouteBodyLimitsAndProtocolIdempotency(t *testing
 	)}
 	cookies, err := NewCookies("http://localhost:8065")
 	require.NoError(t, err)
-	httpAPI := &API{authenticator: authenticator, logger: logger, localizer: routetest.NewLocalizer(t), cookies: cookies, recentAuthenticationTTL: time.Minute}
+	httpAPI := &API{
+		authenticator: authenticator, logger: logger, localizer: routetest.NewLocalizer(t), cookies: cookies,
+		recentAuthenticationTTL: time.Minute, now: func() time.Time { return time.Time{} },
+	}
 	require.NoError(t, httpAPI.compileRoutes(model.APIURLSuffix, 4, resources...))
 
 	large := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/large", strings.NewReader("12345678"))

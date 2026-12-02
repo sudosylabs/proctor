@@ -29,7 +29,7 @@ func TestRetentionPolicyHTTPRequiresCompleteSettingsAndNeverEnablesDeletion(t *t
 	fixture := newAdministrationFixture(t, institutionWide(principal.UserID, model.ActionRetentionPolicyView, model.ActionRetentionPolicyManage))
 	policies := fixture.retentionPolicies
 	policies.policy = model.NewInitialRetentionPolicy(fixture.institution().ID, time.Now())
-	api := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, retentionPolicyResource(fixture.service))
+	api := newFocusedResourceAPIAt(t, principal.AuthenticatedAt, logger, routetest.Authenticator{Principal: principal}, retentionPolicyResource(fixture.service))
 	serve := func(method, body string) *httptest.ResponseRecorder {
 		request := httptest.NewRequestWithContext(t.Context(), method, "/api/v1/retention-policy", strings.NewReader(body))
 		request.Header.Set("Authorization", "Bearer session")

@@ -247,9 +247,12 @@ func TestAcademicAdministrationPreviewIntegration(t *testing.T) {
 		}
 	})
 	t.Run("RecordsOneBatchEntryAndNamesItOnEveryRow", func(t *testing.T) {
-		// Jobs run at least once, so a retried row may leave an extra
-		// attempt; each row still succeeds exactly once.
+		// A row whose command fails with a retryable error fails the Job
+		// attempt, and the retry runs the row again, leaving an audit for the
+		// failed run. Each row still succeeds exactly once, and every other
+		// row audit must name a retryable cause.
 		batches, succeeded := 0, map[string]int{}
+		var rowAudits []*model.AuditEvent
 		options := store.AuditListOptions{Actions: []string{string(model.ActionOnboardingBatchManage), string(model.ActionUserManage)},
 			ActorID: ownerID, Limit: 200, Visibility: store.AuditVisibilityScope{InstitutionWide: true}}
 		events, listErr := persistence.Audit().List(ctx, options)
@@ -265,13 +268,27 @@ func TestAcademicAdministrationPreviewIntegration(t *testing.T) {
 				require.Contains(t, parameters, `"user.disable"`)
 				require.NotContains(t, parameters, "preview-alpha", "the batch entry names no User")
 			}
-			if event.Action == string(model.ActionUserManage) && strings.Contains(parameters, `"onboarding_import_id"`) &&
-				event.Status == model.AuditStatusSuccess {
-				succeeded[event.Resource.ID]++
+			if event.Action == string(model.ActionUserManage) && strings.Contains(parameters, `"onboarding_import_id"`) {
+				rowAudits = append(rowAudits, event)
+				if event.Status == model.AuditStatusSuccess {
+					succeeded[event.Resource.ID]++
+				}
 			}
 		}
+		var described strings.Builder
+		for _, event := range rowAudits {
+			fmt.Fprintf(&described, "\n%s status=%s error=%q resource=%s created=%s",
+				event.ID, event.Status, event.ErrorCode, event.Resource.ID, event.CreatedAt.Format(time.RFC3339Nano))
+		}
 		require.Equal(t, 1, batches)
-		require.Equal(t, map[string]int{alpha.ID.String(): 1, bravo.ID.String(): 1}, succeeded, "each frozen row succeeds exactly once")
+		require.Equal(t, map[string]int{alpha.ID.String(): 1, bravo.ID.String(): 1}, succeeded,
+			"each frozen row succeeds exactly once; row audits:%s", described.String())
+		for _, event := range rowAudits {
+			if event.Status != model.AuditStatusSuccess {
+				require.Contains(t, academicAdministrationPreviewRetryableCodes, event.ErrorCode,
+					"a retried row names a transient cause; row audits:%s", described.String())
+			}
+		}
 	})
 
 	t.Run("RefusesARowWhoseUserBecameASystemAdministrator", func(t *testing.T) {
@@ -562,4 +579,19 @@ func academicAdministrationPreviewRowUsers(t *testing.T, handler http.Handler, t
 		users = append(users, row.UserID)
 	}
 	return users
+}
+
+// academicAdministrationPreviewRetryableCodes mirrors
+// onboardingImportRetryableCodes in app/onboarding/import_execute.go: the
+// errors that fail a row's Job attempt so the retry runs the row again.
+var academicAdministrationPreviewRetryableCodes = []string{
+	"administration.unavailable",
+	"audit.unavailable",
+	"authentication.internal",
+	"authorization.unavailable",
+	"idempotency.in_progress",
+	"invitation.mail_unavailable",
+	"invitation.unavailable",
+	"mail.unavailable",
+	"onboarding_import.unavailable",
 }

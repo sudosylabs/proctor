@@ -37,6 +37,7 @@ func (a *API) newHandlerWithErrorPolicy(
 		a.logger,
 		a.cookies,
 		a.recentAuthenticationTTL,
+		a.now,
 		errorPolicy,
 	))
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -59,6 +60,7 @@ func requireAuthentication(
 	logger *logging.Logger,
 	cookies Cookies,
 	recentAuthenticationTTL time.Duration,
+	now func() time.Time,
 	errorPolicy routeErrorPolicy,
 ) http.Handler {
 	spec, known := specFor(requirement)
@@ -108,7 +110,7 @@ func requireAuthentication(
 			if appErr := requirePrincipalAssurance(
 				*principal,
 				requirement,
-				time.Now(),
+				now(),
 				recentAuthenticationTTL,
 			); appErr != nil {
 				writeRouteApplicationError(writer, request, logger, errorPolicy, appErr)

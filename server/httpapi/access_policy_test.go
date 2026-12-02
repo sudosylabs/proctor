@@ -59,7 +59,7 @@ func TestAccessPolicyHTTPRetriesLostResponseAndRejectsConflictingKeyReuse(t *tes
 	fixture.accessPolicies.snapshot = &store.AccessPolicySnapshot{Policy: policy, History: []*model.AccessPolicyTransition{}}
 	fixture.accessPolicies.revoked = 41
 	fixture.accessPolicies.suspended = 2
-	httpAPI := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, accessPolicyResource(fixture.service))
+	httpAPI := newFocusedResourceAPIAt(t, principal.AuthenticatedAt, logger, routetest.Authenticator{Principal: principal}, accessPolicyResource(fixture.service))
 	body := `{"expected_revision":1,"revoke_existing_sessions":true,"local_login_enabled":true,"public_registration_enabled":false,"invitation_admission_enabled":true,"invitation_local_credential_enabled":true,"desktop_authorization_enabled":false,"provider_admissions":{},"role_holder_mfa_required":false,"session_idle_minutes":null,"session_absolute_minutes":null}`
 	do := func(candidate string) *httptest.ResponseRecorder {
 		request := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/api/v1/access-policy", strings.NewReader(candidate))
@@ -99,7 +99,7 @@ func TestAccessPolicyHTTPCarriesRoleHolderMFARequirementAndPreflightCounts(t *te
 	fixture.accessPolicies.snapshot = &store.AccessPolicySnapshot{Policy: policy}
 	fixture.accessPolicies.preflight = store.AccessPolicyPreflightResult{Blockers: []store.AccessPolicyBlocker{{Code: store.AccessPolicyBlockerMFAUnavailable}},
 		RoleHoldersWithoutMFACount: 3, RoleHolderSingleFactorSessionCount: 5}
-	httpAPI := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, accessPolicyResource(fixture.service))
+	httpAPI := newFocusedResourceAPIAt(t, principal.AuthenticatedAt, logger, routetest.Authenticator{Principal: principal}, accessPolicyResource(fixture.service))
 	do := func(method, path, body string) *httptest.ResponseRecorder {
 		request := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 		request.Header.Set("Authorization", "Bearer session")
@@ -133,7 +133,7 @@ func TestAccessPolicyHTTPCarriesSessionLengthsAndTheirBounds(t *testing.T) {
 	policy := model.NewInitialAccessPolicy(model.NewAccessPolicyID(), time.Now())
 	policy.SessionIdleMinutes = 480
 	fixture.accessPolicies.snapshot = &store.AccessPolicySnapshot{Policy: policy}
-	httpAPI := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, accessPolicyResource(fixture.service))
+	httpAPI := newFocusedResourceAPIAt(t, principal.AuthenticatedAt, logger, routetest.Authenticator{Principal: principal}, accessPolicyResource(fixture.service))
 	do := func(method, body string) *httptest.ResponseRecorder {
 		path := "/api/v1/access-policy"
 		if method == http.MethodPost {
@@ -188,7 +188,7 @@ func TestAccessPolicyHTTPRequiresExplicitSessionRevocationChoice(t *testing.T) {
 	logger, _ := routetest.NewLogger(t)
 	principal := administrationStrongPrincipal()
 	fixture := newAdministrationFixture(t, administrationAccessPolicyGrant(principal.UserID))
-	httpAPI := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, accessPolicyResource(fixture.service))
+	httpAPI := newFocusedResourceAPIAt(t, principal.AuthenticatedAt, logger, routetest.Authenticator{Principal: principal}, accessPolicyResource(fixture.service))
 	for _, candidate := range []string{
 		`{"expected_revision":1,"local_login_enabled":true,"public_registration_enabled":false,"invitation_admission_enabled":true,"invitation_local_credential_enabled":true,"desktop_authorization_enabled":false,"provider_admissions":{},"role_holder_mfa_required":false,"session_idle_minutes":null,"session_absolute_minutes":null}`,
 		`{"expected_revision":1,"revoke_existing_sessions":null,"local_login_enabled":true,"public_registration_enabled":false,"invitation_admission_enabled":true,"invitation_local_credential_enabled":true,"desktop_authorization_enabled":false,"provider_admissions":{},"role_holder_mfa_required":false,"session_idle_minutes":null,"session_absolute_minutes":null}`,
@@ -210,7 +210,7 @@ func TestAccessPolicyHTTPRequiresEveryCompleteReplacementSetting(t *testing.T) {
 	logger, _ := routetest.NewLogger(t)
 	principal := administrationStrongPrincipal()
 	fixture := newAdministrationFixture(t, administrationAccessPolicyGrant(principal.UserID))
-	httpAPI := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, accessPolicyResource(fixture.service))
+	httpAPI := newFocusedResourceAPIAt(t, principal.AuthenticatedAt, logger, routetest.Authenticator{Principal: principal}, accessPolicyResource(fixture.service))
 	valid := map[string]any{
 		"expected_revision": 1, "revoke_existing_sessions": false,
 		"local_login_enabled": true, "public_registration_enabled": false,

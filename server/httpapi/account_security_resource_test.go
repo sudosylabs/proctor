@@ -64,8 +64,9 @@ func TestAccountSecurityResourcesRunThroughFocusedKernel(t *testing.T) {
 	sessions.audits = fixture.access.Audits
 	cookies, err := route.NewCookies("http://localhost:8065")
 	require.NoError(t, err)
-	httpAPI := newFocusedResourceAPI(
+	httpAPI := newFocusedResourceAPIAt(
 		t,
+		now,
 		logger,
 		routetest.Authenticator{Principal: principal},
 		sessionResource(fixture.service, cookies),
@@ -167,8 +168,9 @@ func TestAccountSecurityResourcesRunThroughFocusedKernel(t *testing.T) {
 	weakPrincipal := principal
 	weakPrincipal.AuthenticationStrength = model.AuthenticationSingleFactor
 	weakPrincipal.MFACompletedAt = model.OptionalTime{}
-	weakAPI := newFocusedResourceAPI(
+	weakAPI := newFocusedResourceAPIAt(
 		t,
+		now,
 		logger,
 		routetest.Authenticator{Principal: weakPrincipal},
 		mfaResource(fixture.service),
@@ -184,8 +186,9 @@ func TestAccountSecurityResourcesRunThroughFocusedKernel(t *testing.T) {
 	stalePrincipal := principal
 	stalePrincipal.AuthenticatedAt = now.Add(-time.Hour)
 	stalePrincipal.MFACompletedAt = model.OptionalTimeFrom(now.Add(-time.Hour))
-	staleAPI := newFocusedResourceAPI(
+	staleAPI := newFocusedResourceAPIAt(
 		t,
+		now,
 		logger,
 		routetest.Authenticator{Principal: stalePrincipal},
 		personalAccessTokenResource(fixture.service),

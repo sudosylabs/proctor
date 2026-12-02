@@ -55,13 +55,14 @@ ignores the `Forwarded` header.
 | `Server.TLS.HTTPListenAddress`<br />Default: `127.0.0.1:8080` | The address of the second HTTP listener. Must use a port from `1` to `65535`, and must differ from `Server.ListenAddress` when forwarding is on. |
 | `Server.TLS.StrictTransportSecurityMaxAge`<br />Default: `8760h` (365 days) | The max-age in the `Strict-Transport-Security` header, which Proctor sends on every response while built-in TLS is on. Must be whole seconds from `0` to `17520h`. `0` turns HSTS off. Proctor never sends the header in `disabled` mode, because the proxy that handles TLS is then responsible for HSTS. |
 
-Let's Encrypt works on a single node only, by design. You can't use it with
-the Memberlist cluster backend. The host in `PublicURL` must be a lower-case
-ASCII fully qualified domain name. It can't be localhost, an IP address or a
-single label. The ACME cache must survive process restarts.
+Let's Encrypt uses a sealed ACME cache in PostgreSQL that nodes share and
+reuse after restarts. The host in `PublicURL` must be a lower-case ASCII
+fully qualified domain name. It can't be localhost, an IP address or a
+single label.
 
-In `static` mode, the certificate and private key files must be a matching
-pair. In either built-in TLS mode, `Server.PublicURL` must use `https`.
+In `static` mode, save a matching PEM chain and private key in
+`Server.TLS.CertificatePEM` and `Server.TLS.PrivateKeyPEM`. In either
+built-in TLS mode, `Server.PublicURL` must use `https`.
 
 ## Metrics listener
 

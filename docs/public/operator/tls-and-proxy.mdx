@@ -19,8 +19,8 @@ Then decide who handles HTTPS. There are three options.
 | `Server.TLS.Mode` | Who holds the certificate | Several nodes |
 | --- | --- | --- |
 | `disabled` | Your load balancer or reverse proxy | Yes |
-| `static` | Proctor, using files you provide | Yes |
-| `lets_encrypt` | Proctor, renewed automatically | No, one node only |
+| `static` | Proctor, using the PEM values saved in PostgreSQL | Yes |
+| `lets_encrypt` | Proctor, renewed automatically | Yes, shared ACME cache |
 
 ### Behind a load balancer or reverse proxy
 
@@ -83,7 +83,8 @@ proctor config set Server.TLS.LetsEncrypt.AcceptTermsOfService true
 Set `Mode`, `ForwardHTTPToHTTPS` and `HTTPListenAddress` together by supplying
 the `Server.TLS` object through standard input. Restart the node so it can
 request the certificate. PostgreSQL stores the shared, sealed ACME cache
-including certificates, account keys and challenge material.
+including certificates, account keys and challenge material. For a cluster,
+route HTTP-01 challenges to nodes that share this database.
 
 ### HTTP Strict Transport Security
 

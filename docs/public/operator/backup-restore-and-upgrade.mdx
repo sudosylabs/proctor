@@ -74,8 +74,8 @@ them as you would for the live database.
 
 ## Back up configuration and key material
 
-PostgreSQL backups include settings and their revision history. Keep a
-recoverable copy of `PROCTOR_SETTINGS_KEY` separately. Without it, the
+PostgreSQL backups include settings, revision history, the static certificate
+and its sealed private key, and the sealed ACME cache. Keep a recoverable copy of `PROCTOR_SETTINGS_KEY` separately. Without it, the
 secrets are lost. Preserve the environment that points each node to its
 database.
 
@@ -91,8 +91,6 @@ Keep these with the backups that need them:
   without a key that still seals an active payload.
 - **`Authentication.Bootstrap.Secret`**, which an uninitialized installation
   that can be reached over the network needs.
-- **TLS** certificate and key files, and the Let's Encrypt `CacheDirectory` if
-  you use that mode.
 - **Memberlist** gossip keys. These protect no stored data, so after a restore
   any new key ring shared by every node works.
 

@@ -24,6 +24,7 @@
     "test:search": "node --test search/index.test.mjs",
     "test:navigation": "node --test navigation.test.mjs",
     "generate:technical-reference": "node scripts/technical-reference.mjs",
+    "test:certificate-storage": "node --test scripts/certificate-storage.test.mjs",
     "check:technical-reference": "node scripts/technical-reference.mjs --check",
     "generate:openapi": "npm run generate:openapi:spec && npm run generate:openapi:reference",
     "generate:openapi:spec": "node scripts/sync-openapi.mjs",
@@ -39,7 +40,7 @@
     "test:asyncapi-reference": "node --test scripts/asyncapi-reference.test.mjs",
     "validate:routes": "node scripts/authored-route-references.mjs",
     "test:routes": "node --test scripts/authored-route-references.test.mjs",
-    "validate": "npm run check:design-system && npm run test:design-system && npm run check:glossary && npm run test:glossary && npm run check:search && npm run test:search && npm run test:navigation && npm run check:technical-reference && node scripts/validate-content.mjs && npm run validate:routes && npm run test:routes && npm run test:diagrams && npm run validate:assets && npm run test:assets && npm run test:openapi-audit && npm run test:openapi-reference && npm run test:asyncapi-reference && npm run test:problems && npm run audit:openapi",
+    "validate": "npm run check:design-system && npm run test:design-system && npm run check:glossary && npm run test:glossary && npm run check:search && npm run test:search && npm run test:navigation && npm run check:technical-reference && npm run test:certificate-storage && node scripts/validate-content.mjs && npm run validate:routes && npm run test:routes && npm run test:diagrams && npm run validate:assets && npm run test:assets && npm run test:openapi-audit && npm run test:openapi-reference && npm run test:asyncapi-reference && npm run test:problems && npm run audit:openapi",
     "typecheck": "tsc --noEmit",
     "check": "npm run validate && npm run generate:diagrams && npm run generate:asyncapi && npm run generate:openapi && npm run generate:problems && npm run typecheck && docusaurus build"
   },

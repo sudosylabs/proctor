@@ -10,8 +10,7 @@ package runtime
 import (
 	"context"
 
-	"golang.org/x/crypto/acme/autocert"
-
+	"github.com/sudosylabs/proctor/server/internal/autocert"
 	"github.com/sudosylabs/proctor/server/settings"
 	"github.com/sudosylabs/proctor/server/store"
 )

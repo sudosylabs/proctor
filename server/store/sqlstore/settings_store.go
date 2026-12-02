@@ -1,0 +1,343 @@
+// ---------------------------------------------------------------------------------------------
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// Licensed under the GNU Affero General Public License, version 3 only.
+// See LICENSE in the server module root for license information.
+// SPDX-License-Identifier: AGPL-3.0-only
+// ---------------------------------------------------------------------------------------------
+
+package sqlstore
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/lib/pq"
+
+	"github.com/sudosylabs/proctor/server/config"
+	"github.com/sudosylabs/proctor/server/logging"
+	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/secretseal"
+	"github.com/sudosylabs/proctor/server/settings"
+	"github.com/sudosylabs/proctor/server/store"
+)
+
+const settingsNotificationChannel = "proctor_settings"
+
+// SQLSettingsStore persists installation configuration.
+type SQLSettingsStore struct{ *SQLStore }
+
+type settingsCategoryRow struct {
+	Category  string          `db:"category"`
+	Revision  int64           `db:"revision"`
+	Value     json.RawMessage `db:"value"`
+	UpdatedAt time.Time       `db:"updated_at"`
+}
+
+func (r settingsCategoryRow) category() store.SettingsCategory {
+	return store.SettingsCategory{Category: r.Category, Revision: r.Revision, Value: r.Value, UpdatedAt: model.TimeUTC(r.UpdatedAt)}
+}
+
+type settingsHistoryRow struct {
+	Category     string                   `db:"category"`
+	Revision     int64                    `db:"revision"`
+	AuthorKind   store.SettingsAuthorKind `db:"author_kind"`
+	AuthorUserID sql.NullString           `db:"author_user_id"`
+	AuthorOSUser sql.NullString           `db:"author_os_user"`
+	ChangedPaths pq.StringArray           `db:"changed_paths"`
+	CreatedAt    time.Time                `db:"created_at"`
+}
+
+func (r settingsHistoryRow) history() store.SettingsHistory {
+	return store.SettingsHistory{
+		Category: r.Category, Revision: r.Revision,
+		Author:       store.SettingsAuthor{Kind: r.AuthorKind, UserID: model.UserID(r.AuthorUserID.String), OSUser: r.AuthorOSUser.String},
+		ChangedPaths: r.ChangedPaths, CreatedAt: model.TimeUTC(r.CreatedAt),
+	}
+}
+
+const settingsHistoryColumns = "category, revision, author_kind, author_user_id, author_os_user, changed_paths, created_at"
+
+func (s SQLSettingsStore) ListCategories(ctx context.Context) ([]store.SettingsCategory, error) {
+	var rows []settingsCategoryRow
+	if err := s.GetMaster().Select(ctx, &rows, `SELECT category, revision, value, updated_at FROM category_settings ORDER BY category`); err != nil {
+		return nil, fmt.Errorf("list settings categories: %w", err)
+	}
+	out := make([]store.SettingsCategory, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.category())
+	}
+	return out, nil
+}
+
+func (s SQLSettingsStore) ListHistory(ctx context.Context, category string) ([]store.SettingsHistory, error) {
+	var rows []settingsHistoryRow
+	if err := s.GetMaster().Select(ctx, &rows, `SELECT `+settingsHistoryColumns+` FROM revision_settings
+		WHERE (? = '' OR category = ?) ORDER BY category, revision DESC`, category, category); err != nil {
+		return nil, fmt.Errorf("list settings history: %w", err)
+	}
+	out := make([]store.SettingsHistory, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.history())
+	}
+	return out, nil
+}
+
+func (s SQLSettingsStore) GetRevision(ctx context.Context, category string, revision int64) (store.SettingsRevision, error) {
+	var row struct {
+		settingsHistoryRow
+		Value json.RawMessage `db:"value"`
+	}
+	if err := s.GetMaster().Get(ctx, &row, `SELECT `+settingsHistoryColumns+`, value FROM revision_settings
+		WHERE category = ? AND revision = ?`, category, revision); err != nil {
+		return store.SettingsRevision{}, translateError("settings_revision", "", err)
+	}
+	return store.SettingsRevision{SettingsHistory: row.history(), Value: row.Value}, nil
+}
+
+func (s SQLSettingsStore) Save(ctx context.Context, input *store.SettingsSave) (store.SettingsCategory, error) {
+	if input == nil || !config.Category(input.Category).IsValid() || input.ExpectedRevision < 1 ||
+		!validSettingsAuthor(input.Author) || !json.Valid(input.Value) {
+		return store.SettingsCategory{}, store.NewErrInvalidInput("settings", "save", nil)
+	}
+	db := s.GetMaster()
+	result, err := runSQLTransaction(ctx, db.Begin, "save settings", func(ctx context.Context, tx *sqlxTxWrapper) (store.SettingsCategory, error) {
+		var current int64
+		err := tx.Get(ctx, &current, `SELECT revision FROM category_settings WHERE category = ? FOR UPDATE`, input.Category)
+		if err != nil {
+			return store.SettingsCategory{}, translateError("settings", input.Category, err)
+		}
+		if current != input.ExpectedRevision {
+			return store.SettingsCategory{}, store.NewErrConflict("settings", "revision", nil)
+		}
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return store.SettingsCategory{}, err
+		}
+		var row settingsCategoryRow
+		if err := tx.Get(ctx, &row, `UPDATE category_settings SET revision = revision + 1,
+			value = ?::jsonb, updated_at = GREATEST(updated_at, ?) WHERE category = ?
+			RETURNING category, revision, value, updated_at`, string(input.Value), at, input.Category); err != nil {
+			return store.SettingsCategory{}, fmt.Errorf("update settings category: %w", err)
+		}
+		result := row.category()
+		return result, insertSettingsHistory(ctx, tx, result, input.Author, input.ChangedPaths)
+	})
+	if err != nil {
+		return store.SettingsCategory{}, err
+	}
+	// The committed revision is authoritative even if the wake cannot be
+	// delivered. Nodes retry the read on reconnect and during periodic checks.
+	notifyContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	defer cancel()
+	if _, err := db.Exec(notifyContext, `SELECT pg_notify(?, ?)`, settingsNotificationChannel, result.Category); err != nil && s.settings.Diagnostics != nil {
+		s.settings.Diagnostics.WarnContext(ctx, "could not notify nodes of a settings change", logging.String("category", result.Category))
+	}
+	return result, nil
+}
+
+func validSettingsAuthor(author store.SettingsAuthor) bool {
+	switch author.Kind {
+	case store.SettingsAuthorUser:
+		return author.UserID.IsValid() && author.OSUser == ""
+	case store.SettingsAuthorOperator:
+		return author.UserID.IsZero() && strings.TrimSpace(author.OSUser) != "" && len(author.OSUser) <= 255
+	default:
+		return false
+	}
+}
+
+func insertSettingsHistory(ctx context.Context, tx *sqlxTxWrapper, category store.SettingsCategory, author store.SettingsAuthor, paths []string) error {
+	if paths == nil {
+		paths = []string{}
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO revision_settings
+		(category, revision, value, author_kind, author_user_id, author_os_user, changed_paths, created_at)
+		VALUES (?, ?, ?::jsonb, ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?)`,
+		category.Category, category.Revision, string(category.Value), author.Kind,
+		author.UserID.String(), author.OSUser, pq.Array(paths), category.UpdatedAt)
+	if err != nil {
+		return fmt.Errorf("record settings author and revision: %w", err)
+	}
+	return nil
+}
+
+func (s SQLSettingsStore) Seed(ctx context.Context, input *store.SettingsSeed) (bool, error) {
+	if input == nil || input.WrappingKey == nil {
+		return false, store.NewErrInvalidInput("settings", "seed", nil)
+	}
+	author := store.SettingsAuthor{Kind: store.SettingsAuthorOperator, OSUser: input.OSUser}
+	if !validSettingsAuthor(author) {
+		return false, store.NewErrInvalidInput("settings", "author", nil)
+	}
+	return runSQLTransaction(ctx, s.GetMaster().Begin, "seed settings", func(ctx context.Context, tx *sqlxTxWrapper) (bool, error) {
+		if err := lockAdvisory(ctx, tx, advisoryLockKey("seed-settings")); err != nil {
+			return false, fmt.Errorf("lock settings seed: %w", err)
+		}
+		var seeded bool
+		if err := tx.Get(ctx, &seeded, `SELECT EXISTS (SELECT 1 FROM category_settings)`); err != nil || seeded {
+			return false, err
+		}
+		cfg, err := seedSettingsDefaults()
+		if err != nil {
+			return false, err
+		}
+		copyID := model.NewID()
+		sealer, envelope, err := input.WrappingKey.NewDataKey(copyID)
+		if err != nil {
+			return false, err
+		}
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return false, err
+		}
+		if err := insertSettingsKey(ctx, tx, &store.SettingsKeyCopy{
+			KeyID: copyID, SettingsKeyID: input.WrappingKey.ID(), Envelope: envelope,
+		}, at); err != nil {
+			return false, err
+		}
+		for _, category := range config.Categories() {
+			value, err := sealer.SealCategory(category, cfg)
+			if err != nil {
+				return false, err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO category_settings (category, revision, value, updated_at)
+				VALUES (?, 1, ?::jsonb, ?)`, string(category), string(value), at); err != nil {
+				return false, fmt.Errorf("insert default settings category: %w", err)
+			}
+			seed := store.SettingsCategory{Category: string(category), Revision: 1, Value: value, UpdatedAt: at}
+			if err := insertSettingsHistory(ctx, tx, seed, author, nil); err != nil {
+				return false, err
+			}
+		}
+		return true, nil
+	})
+}
+
+func seedSettingsDefaults() (config.Config, error) {
+	cfg := config.Default()
+	for _, key := range []*string{
+		&cfg.Authentication.MFA.EncryptionKey, &cfg.Mail.SecretSealing.EncryptionKey, &cfg.Cluster.Memberlist.EncryptionKey,
+	} {
+		var err error
+		if *key, err = settings.GenerateSettingsSecret(); err != nil {
+			return config.Config{}, err
+		}
+	}
+	return cfg, cfg.Validate()
+}
+
+type settingsKeyRow struct {
+	KeyID         string    `db:"key_id"`
+	SettingsKeyID string    `db:"settings_key_id"`
+	Envelope      []byte    `db:"envelope"`
+	CreatedAt     time.Time `db:"created_at"`
+}
+
+func (s SQLSettingsStore) ListKeys(ctx context.Context) ([]store.SettingsKeyCopy, error) {
+	var rows []settingsKeyRow
+	if err := s.GetMaster().Select(ctx, &rows, `SELECT key_id, settings_key_id, envelope, created_at FROM key_settings ORDER BY created_at DESC, key_id`); err != nil {
+		return nil, fmt.Errorf("list settings keys: %w", err)
+	}
+	out := make([]store.SettingsKeyCopy, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, store.SettingsKeyCopy{KeyID: row.KeyID, SettingsKeyID: row.SettingsKeyID, Envelope: row.Envelope, CreatedAt: model.TimeUTC(row.CreatedAt)})
+	}
+	return out, nil
+}
+
+func (s SQLSettingsStore) InsertKey(ctx context.Context, input *store.SettingsKeyCopy) error {
+	if input == nil || !model.IsValidOpaqueID(input.KeyID) || !secretseal.ValidKeyID(input.SettingsKeyID) || len(input.Envelope) == 0 {
+		return store.NewErrInvalidInput("settings_key", "insert", nil)
+	}
+	db := s.GetMaster()
+	at, err := databaseWallTime(ctx, db)
+	if err != nil {
+		return err
+	}
+	return insertSettingsKey(ctx, db, input, at)
+}
+
+func insertSettingsKey(ctx context.Context, db sqlxExecutor, key *store.SettingsKeyCopy, at time.Time) error {
+	_, err := db.Exec(ctx, `INSERT INTO key_settings (key_id, settings_key_id, envelope, created_at)
+		VALUES (?, ?, ?, ?)`, key.KeyID, key.SettingsKeyID, key.Envelope, at)
+	if err != nil {
+		return fmt.Errorf("insert sealed settings key: %w", err)
+	}
+	return nil
+}
+
+func (s SQLSettingsStore) UpsertNode(ctx context.Context, node *store.SettingsNode) error {
+	if node == nil || !model.IsValidOpaqueID(node.NodeID) {
+		return store.NewErrInvalidInput("node_settings", "upsert", nil)
+	}
+	revisions := node.AppliedRevisions
+	if revisions == nil {
+		revisions = map[string]int64{}
+	}
+	applied, err := json.Marshal(revisions)
+	if err != nil {
+		return errors.New("encode applied settings revisions")
+	}
+	pending := node.RestartPending
+	if pending == nil {
+		pending = []string{}
+	}
+	db := s.GetMaster()
+	at, err := databaseWallTime(ctx, db)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `INSERT INTO node_settings (node_id, hostname, advertise_address, applied_revisions, restart_pending, started_at, seen_at)
+		SELECT ?, ?, ?, ?::jsonb, ?, ?, ?
+		WHERE EXISTS (SELECT 1 FROM serving_node_leases WHERE node_id = ? AND expires_at > ?)
+		ON CONFLICT (node_id) DO UPDATE SET hostname = EXCLUDED.hostname, advertise_address = EXCLUDED.advertise_address,
+		applied_revisions = EXCLUDED.applied_revisions, restart_pending = EXCLUDED.restart_pending,
+		seen_at = GREATEST(node_settings.seen_at, EXCLUDED.seen_at)`,
+		node.NodeID, node.Hostname, node.AdvertiseAddress, string(applied), pq.Array(pending), at, at, node.NodeID, at)
+	return err
+}
+
+func (s SQLSettingsStore) DeleteInactiveNodes(ctx context.Context) error {
+	db := s.GetMaster()
+	at, err := databaseWallTime(ctx, db)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `DELETE FROM node_settings node WHERE NOT EXISTS (
+		SELECT 1 FROM serving_node_leases lease WHERE lease.node_id = node.node_id AND lease.expires_at > ?
+	)`, at)
+	return err
+}
+
+func (s SQLSettingsStore) GetCertificate(ctx context.Context, name string) ([]byte, error) {
+	var envelope []byte
+	if err := s.GetMaster().Get(ctx, &envelope, `SELECT envelope FROM certificate_settings WHERE name = ?`, name); err != nil {
+		return nil, translateError("certificate_settings", "", err)
+	}
+	return envelope, nil
+}
+
+func (s SQLSettingsStore) PutCertificate(ctx context.Context, input *store.SettingsCertificate) error {
+	if input == nil || input.Name == "" || len(input.Envelope) == 0 {
+		return store.NewErrInvalidInput("certificate_settings", "put", nil)
+	}
+	db := s.GetMaster()
+	at, err := databaseWallTime(ctx, db)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `INSERT INTO certificate_settings (name, envelope, updated_at) VALUES (?, ?, ?)
+		ON CONFLICT (name) DO UPDATE SET envelope = EXCLUDED.envelope,
+		updated_at = GREATEST(certificate_settings.updated_at, EXCLUDED.updated_at)`, input.Name, input.Envelope, at)
+	return err
+}
+
+func (s SQLSettingsStore) DeleteCertificate(ctx context.Context, name string) error {
+	_, err := s.GetMaster().Exec(ctx, `DELETE FROM certificate_settings WHERE name = ?`, name)
+	return err
+}

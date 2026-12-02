@@ -22,6 +22,7 @@ import (
 type Catalog interface {
 	Institution() InstitutionStore
 	SystemActivity() SystemActivityStore
+	Settings() SettingsStore
 	AcademicUnit() AcademicUnitStore
 	Programme() ProgrammeStore
 	ProgrammeLevel() ProgrammeLevelStore

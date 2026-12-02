@@ -263,3 +263,13 @@ AuditExportStore.TopologyRevision                         always
 JobStore.RecoverLostAttempts                               always
 JobStore.NextDue                                           always
 JobStore.QueueDepth                                        always
+
+
+SettingsStore.ListCategories                               always
+SettingsStore.ListHistory                                  always
+SettingsStore.GetRevision                                  always
+SettingsStore.ListKeys                                     always
+SettingsStore.UpsertNode                                   always
+SettingsStore.DeleteInactiveNodes                          always
+SettingsStore.GetCertificate                               always
+SettingsStore.DeleteCertificate                            always

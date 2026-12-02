@@ -366,6 +366,9 @@ func (ss *SQLStore) SystemActivity() store.SystemActivityStore {
 	return SQLSystemActivityStore{ss}
 }
 
+// Settings returns the installation configuration store.
+func (ss *SQLStore) Settings() store.SettingsStore { return SQLSettingsStore{ss} }
+
 func (ss *SQLStore) Institution() store.InstitutionStore {
 	return ss.stores.institution
 }

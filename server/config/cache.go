@@ -14,7 +14,7 @@ import (
 type CacheRedis struct {
 	Addresses      []string `json:"Addresses"`
 	Username       string   `json:"Username"`
-	Password       string   `json:"Password"`
+	Password       string   `json:"Password" secret:"Addresses,Username,TLS"`
 	Database       int      `json:"Database"`
 	TLS            bool     `json:"TLS"`
 	ConnectTimeout Duration `json:"ConnectTimeout"`

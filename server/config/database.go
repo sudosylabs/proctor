@@ -14,7 +14,7 @@ import (
 )
 
 type Database struct {
-	DataSource            string   `json:"DataSource"`
+	DataSource            string   `json:"DataSource" secret:"-"`
 	MaxOpenConnections    int      `json:"MaxOpenConnections"`
 	MaxIdleConnections    int      `json:"MaxIdleConnections"`
 	ConnectionMaxLifetime Duration `json:"ConnectionMaxLifetime"`

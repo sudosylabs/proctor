@@ -203,67 +203,15 @@ func cloneSlice[T any](values []T) []T {
 
 // Redacted returns a safe copy for display.
 func (c Config) Redacted() Config {
-	redacted := c.Clone()
-	if redacted.Database.DataSource != "" {
-		redacted.Database.DataSource = "[redacted]"
+	raw, err := maskedDocument(c, "[redacted]")
+	if err != nil {
+		return Config{}
 	}
-
-	redacted.Cache.Redis.Password = redactSecret(redacted.Cache.Redis.Password)
-	redacted.Metrics.BearerToken = redactSecret(redacted.Metrics.BearerToken)
-	for name, value := range redacted.Tracing.Headers {
-		redacted.Tracing.Headers[name] = redactSecret(value)
+	var result Config
+	if json.Unmarshal(raw, &result) != nil {
+		return Config{}
 	}
-
-	redacted.Cluster.Memberlist.EncryptionKey = redactSecret(redacted.Cluster.Memberlist.EncryptionKey)
-	for index := range redacted.Cluster.Memberlist.DecryptionKeys {
-		redacted.Cluster.Memberlist.DecryptionKeys[index] = redactSecret(
-			redacted.Cluster.Memberlist.DecryptionKeys[index],
-		)
-	}
-
-	redacted.Mail.SMTP.Password = redactSecret(redacted.Mail.SMTP.Password)
-	redactPlugins(redacted.Plugins)
-	redactExecution(&redacted.Execution)
-	redactAssistant(&redacted.Assistant)
-	redacted.Mail.SecretSealing.EncryptionKey = redactSecret(
-		redacted.Mail.SecretSealing.EncryptionKey,
-	)
-	for index := range redacted.Mail.SecretSealing.DecryptionKeys {
-		redacted.Mail.SecretSealing.DecryptionKeys[index] = redactSecret(
-			redacted.Mail.SecretSealing.DecryptionKeys[index],
-		)
-	}
-
-	redacted.VFS.S3.AccessKey = redactSecret(redacted.VFS.S3.AccessKey)
-	redacted.VFS.S3.SecretKey = redactSecret(redacted.VFS.S3.SecretKey)
-	redacted.VFS.S3.SessionToken = redactSecret(redacted.VFS.S3.SessionToken)
-	redacted.Authentication.MFA.EncryptionKey = redactSecret(
-		redacted.Authentication.MFA.EncryptionKey,
-	)
-	for index := range redacted.Authentication.MFA.DecryptionKeys {
-		redacted.Authentication.MFA.DecryptionKeys[index] = redactSecret(
-			redacted.Authentication.MFA.DecryptionKeys[index],
-		)
-	}
-
-	redacted.Authentication.Bootstrap.Secret = redactSecret(
-		redacted.Authentication.Bootstrap.Secret,
-	)
-	for index := range redacted.Authentication.External.Providers {
-		provider := &redacted.Authentication.External.Providers[index]
-		if provider.SecretsDocument() != nil {
-			provider.Secrets = json.RawMessage(`"[redacted]"`)
-		}
-	}
-
-	return redacted
-}
-
-func redactSecret(value string) string {
-	if value == "" {
-		return ""
-	}
-	return "[redacted]"
+	return result
 }
 
 func (c Config) RedactedJSON() ([]byte, error) {

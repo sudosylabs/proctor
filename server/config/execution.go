@@ -43,7 +43,7 @@ type ExecutionHost struct {
 	// CAPEM is the PEM certificate authority that issued that certificate.
 	CAPEM string `json:"CAPEM"`
 	// Token authenticates Proctor to the host. It is never logged or shown.
-	Token string `json:"Token"`
+	Token string `json:"Token" secret:"Name,Address,ServerName,CAPEM"`
 }
 
 func defaultExecution() Execution {
@@ -81,11 +81,5 @@ func validateExecution(execution Execution, add func(string, string)) {
 		if !x509.NewCertPool().AppendCertsFromPEM([]byte(host.CAPEM)) {
 			add(field+".ca_pem", "must hold at least one PEM certificate")
 		}
-	}
-}
-
-func redactExecution(execution *Execution) {
-	for index := range execution.Hosts {
-		execution.Hosts[index].Token = redactSecret(execution.Hosts[index].Token)
 	}
 }

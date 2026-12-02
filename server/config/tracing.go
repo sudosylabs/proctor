@@ -54,7 +54,7 @@ type Tracing struct {
 	// Headers are sent with every export, typically an API key. Values are
 	// secrets: always redacted, never logged, and refused over plain http
 	// unless the collector is on loopback.
-	Headers         map[string]string `json:"Headers"`
+	Headers         map[string]string `json:"Headers" secret:"EndpointURL"`
 	ExportTimeout   Duration          `json:"ExportTimeout"`
 	ShutdownTimeout Duration          `json:"ShutdownTimeout"`
 }

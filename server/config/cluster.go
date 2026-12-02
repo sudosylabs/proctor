@@ -20,8 +20,8 @@ import (
 type ClusterMemberlist struct {
 	BindAddress        string   `json:"BindAddress"`
 	AdvertiseAddress   string   `json:"AdvertiseAddress"`
-	EncryptionKey      string   `json:"EncryptionKey"`
-	DecryptionKeys     []string `json:"DecryptionKeys"`
+	EncryptionKey      string   `json:"EncryptionKey" secret:"-"`
+	DecryptionKeys     []string `json:"DecryptionKeys" secret:"-"`
 	SeedAddresses      []string `json:"SeedAddresses"`
 	DiscoveryTTL       Duration `json:"DiscoveryTTL"`
 	DiscoveryHeartbeat Duration `json:"DiscoveryHeartbeat"`

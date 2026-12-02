@@ -9,6 +9,7 @@ package runtime
 
 import (
 	"context"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -37,7 +38,8 @@ type Watcher struct {
 	logger           *logging.Logger
 	node             store.SettingsNode
 	advertiseAddress func() string
-	seen             map[string]int64
+	selected         map[string]int64
+	fallbacks        []Fallback
 	pending          map[string]bool
 	pollInterval     time.Duration
 	cancel           context.CancelFunc
@@ -48,11 +50,11 @@ func NewWatcher(persistence store.SettingsStore, sealer *settings.SettingsSealer
 	configuration *config.Store, notifications Notifications, logger *logging.Logger,
 	node store.SettingsNode, advertiseAddress func() string, initial Snapshot,
 ) *Watcher {
-	node.AppliedRevisions = initial.Applied
+	node.AppliedRevisions = maps.Clone(initial.Applied)
 	return &Watcher{
 		persistence: persistence, sealer: sealer, configuration: configuration,
 		notifications: notifications, logger: logger, node: node, advertiseAddress: advertiseAddress,
-		seen: initial.Current, pending: make(map[string]bool), pollInterval: settingsPollInterval,
+		selected: maps.Clone(initial.Applied), fallbacks: initial.Fallbacks, pending: make(map[string]bool), pollInterval: settingsPollInterval,
 	}
 }
 
@@ -124,37 +126,34 @@ func (w *Watcher) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, category := range config.Categories() {
-		name := string(category)
-		revision := snapshot.Current[name]
-		if revision <= w.seen[name] {
-			continue
-		}
-		if snapshot.Applied[name] != revision {
-			w.logger.ErrorContext(ctx, "configuration revision failed validation",
-				logging.String("category", name), logging.Int64("current_revision", revision),
-				logging.Int64("applied_revision", w.node.AppliedRevisions[name]))
-			w.seen[name] = revision
-			continue
-		}
-		candidate := w.configuration.GetPersisted()
-		if err := copyCategory(category, &candidate, snapshot.Config); err != nil {
-			return err
-		}
-		result, err := w.configuration.ApplyReload(candidate)
-		if err != nil {
-			w.logger.ErrorContext(ctx, "configuration revision could not be applied",
-				logging.String("category", name), logging.Int64("current_revision", revision))
-			continue
-		}
-		w.seen[name] = revision
-		w.pending[name] = slices.ContainsFunc(result.RestartRequired, func(path string) bool {
-			return path == name || strings.HasPrefix(path, name+".")
-		})
-		if !w.pending[name] {
-			w.node.AppliedRevisions[name] = revision
+	if !maps.Equal(w.selected, snapshot.Applied) {
+		// Categories may depend on one another. Reload the validated snapshot
+		// together so no intermediate mixture becomes the desired configuration.
+		result, reloadErr := w.configuration.ApplyReload(snapshot.Config)
+		if reloadErr != nil {
+			w.logger.ErrorContext(ctx, "configuration revision could not be applied")
+		} else {
+			w.selected = snapshot.Applied
+			for _, category := range config.Categories() {
+				name := string(category)
+				w.pending[name] = slices.ContainsFunc(result.RestartRequired, func(path string) bool {
+					return path == name || strings.HasPrefix(path, name+".")
+				})
+				if !w.pending[name] {
+					w.node.AppliedRevisions[name] = snapshot.Applied[name]
+				}
+			}
 		}
 	}
+	for _, fallback := range snapshot.Fallbacks {
+		if !slices.Contains(w.fallbacks, fallback) {
+			name := string(fallback.Category)
+			w.logger.ErrorContext(ctx, "configuration revision failed validation",
+				logging.String("category", name), logging.Int64("current_revision", fallback.Current),
+				logging.Int64("applied_revision", w.node.AppliedRevisions[name]))
+		}
+	}
+	w.fallbacks = snapshot.Fallbacks
 	return w.record(ctx)
 }
 

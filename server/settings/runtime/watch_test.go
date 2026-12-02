@@ -1,0 +1,111 @@
+// ---------------------------------------------------------------------------------------------
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// Licensed under the GNU Affero General Public License, version 3 only.
+// See LICENSE in the server module root for license information.
+// SPDX-License-Identifier: AGPL-3.0-only
+// ---------------------------------------------------------------------------------------------
+
+package runtime
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/sudosylabs/proctor/server/config"
+	"github.com/sudosylabs/proctor/server/logging"
+	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/settings"
+	"github.com/sudosylabs/proctor/server/store"
+)
+
+type watcherStore struct {
+	store.SettingsStore
+	rows map[string][]store.SettingsCategory
+}
+
+func (s watcherStore) ListCategories(context.Context) ([]store.SettingsCategory, error) {
+	out := make([]store.SettingsCategory, 0, len(s.rows))
+	for _, revisions := range s.rows {
+		out = append(out, revisions[len(revisions)-1])
+	}
+	return out, nil
+}
+
+func (s watcherStore) ListHistory(_ context.Context, category string) ([]store.SettingsHistory, error) {
+	entries := s.rows[category]
+	out := make([]store.SettingsHistory, 0, len(entries))
+	for i := len(entries) - 1; i >= 0; i-- {
+		out = append(out, store.SettingsHistory{Category: category, Revision: entries[i].Revision})
+	}
+	return out, nil
+}
+
+func (s watcherStore) GetRevision(_ context.Context, category string, revision int64) (store.SettingsRevision, error) {
+	return store.SettingsRevision{SettingsHistory: store.SettingsHistory{Category: category, Revision: revision}, Value: s.rows[category][revision-1].Value}, nil
+}
+
+func (watcherStore) UpsertNode(context.Context, *store.SettingsNode) error { return nil }
+func (watcherStore) DeleteInactiveNodes(context.Context) error             { return nil }
+
+func newWatcherFixture(t *testing.T) (*Watcher, func(config.Category, config.Config)) {
+	t.Helper()
+	raw, err := settings.GenerateSettingsSecret()
+	require.NoError(t, err)
+	key, err := settings.NewSettingsKey(raw)
+	require.NoError(t, err)
+	sealer, _, err := key.NewDataKey(model.NewID())
+	require.NoError(t, err)
+	persistence := watcherStore{rows: make(map[string][]store.SettingsCategory)}
+	save := func(category config.Category, cfg config.Config) {
+		t.Helper()
+		value, sealErr := sealer.SealCategory(category, cfg)
+		require.NoError(t, sealErr)
+		name := string(category)
+		revision := int64(len(persistence.rows[name])) + 1
+		persistence.rows[name] = append(persistence.rows[name], store.SettingsCategory{Category: name, Revision: revision, Value: value})
+	}
+	for _, category := range config.Categories() {
+		save(category, config.Default())
+	}
+	initial, err := Load(t.Context(), persistence, sealer)
+	require.NoError(t, err)
+	running, err := config.NewRuntimeStore(initial.Config)
+	require.NoError(t, err)
+	logger, err := logging.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = logger.Shutdown() })
+	return NewWatcher(persistence, sealer, running, nil, logger, store.SettingsNode{}, nil, initial), save
+}
+
+func TestWatcherAppliesValidRevisionBehindRejectedHead(t *testing.T) {
+	t.Parallel()
+	watcher, save := newWatcherFixture(t)
+	cfg := config.Default()
+	cfg.Log.Targets[0].Level = "debug"
+	save("Log", cfg)
+	cfg.Log.MaxFieldBytes = -1
+	save("Log", cfg)
+
+	require.NoError(t, watcher.refresh(t.Context()))
+	require.Equal(t, "debug", watcher.configuration.Get().Log.Targets[0].Level)
+	require.Equal(t, int64(2), watcher.node.AppliedRevisions["Log"])
+}
+
+func TestWatcherRechecksRevisionWhenItsDependencyChanges(t *testing.T) {
+	t.Parallel()
+	watcher, save := newWatcherFixture(t)
+	cfg := config.Default()
+	cfg.Metrics.Enabled = true
+	cfg.Metrics.ListenAddress = cfg.Server.ListenAddress
+	save("Metrics", cfg)
+	require.NoError(t, watcher.refresh(t.Context()))
+	require.False(t, watcher.configuration.GetPersisted().Metrics.Enabled)
+
+	cfg.Server.ListenAddress = "127.0.0.1:8123"
+	save("Server", cfg)
+	require.NoError(t, watcher.refresh(t.Context()))
+	require.True(t, watcher.configuration.GetPersisted().Metrics.Enabled)
+	require.Contains(t, watcher.node.RestartPending, "Metrics")
+}

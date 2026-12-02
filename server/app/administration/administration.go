@@ -29,14 +29,15 @@ import (
 
 // Dependencies are the collaborators New distributes to the Service.
 type Dependencies struct {
-	AcademicUnits store.AcademicUnitStore
-	Store         store.Catalog
-	Authorizer    *access.Authorizer
-	Auditor       *access.Auditor
-	Capabilities  *identity.DeploymentCapabilities
-	Mail          *mail.Composer
-	Publisher     realtime.Publisher
-	Security      access.SecurityInvalidator
+	LiveAuthentication *identity.LiveAuthentication
+	AcademicUnits      store.AcademicUnitStore
+	Store              store.Catalog
+	Authorizer         *access.Authorizer
+	Auditor            *access.Auditor
+	Capabilities       *identity.DeploymentCapabilities
+	Mail               *mail.Composer
+	Publisher          realtime.Publisher
+	Security           access.SecurityInvalidator
 	// CanonicalOrigin, SupportAddress and PasswordMinimumLength are published
 	// by access discovery unchanged.
 	CanonicalOrigin         string
@@ -57,6 +58,7 @@ type Dependencies struct {
 
 // Service holds every administration use case.
 type Service struct {
+	live              *identity.LiveAuthentication
 	roles             store.RoleStore
 	roleBindings      store.RoleBindingStore
 	users             store.UserStore
@@ -138,6 +140,7 @@ func New(deps Dependencies) (*Service, error) {
 	}
 
 	return &Service{
+		live:                    deps.LiveAuthentication,
 		roles:                   catalog.Role(),
 		roleBindings:            catalog.RoleBinding(),
 		users:                   catalog.User(),
@@ -169,4 +172,17 @@ func New(deps Dependencies) (*Service, error) {
 		sessionLimits:           sessionLengthLimits(deps.Sessions, deps.RecentAuthenticationTTL),
 		now:                     deps.Now,
 	}, nil
+}
+
+func (s *Service) currentPasswordMinimum() int {
+	if p := s.live.Active(); p != nil {
+		return p.Password.MinimumLength
+	}
+	return s.passwordMinimumLength
+}
+func (s *Service) currentSessionLimits() model.SessionLengthLimits {
+	if p := s.live.Active(); p != nil {
+		return sessionLengthLimits(p.Sessions, p.RecentTTL)
+	}
+	return s.sessionLimits
 }

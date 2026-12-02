@@ -33,6 +33,7 @@ type ResetUserMFACommand struct {
 // ResetUserMFA removes another user's second factor after institution-assisted
 // identity verification and requires reenrollment.
 func (s *Service) ResetUserMFA(ctx context.Context, inv invocation.Invocation, command ResetUserMFACommand) error {
+	s = s.forOperation()
 	principal := inv.Principal()
 	if err := s.requireMFAStrongRecentSession(principal); err != nil {
 		return err

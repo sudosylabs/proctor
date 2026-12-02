@@ -49,3 +49,11 @@ func TestIdentityDraftReadsBothProtocolEndpoints(t *testing.T) {
 		require.Equal(t, []Check{{"settings.check.validation", true}, {"settings.check.cas_login", true}, {"settings.check.cas_validation", true}, {"settings.check.oidc_discovery", true}, {"settings.check.oidc_jwks", valid}}, checks)
 	}
 }
+
+func TestAuthenticationDraftDecodesMFAKeys(t *testing.T) {
+	cfg := config.Default()
+	cfg.Authentication.MFA.EncryptionKey = "invalid"
+	require.Contains(t, Authentication(t.Context(), cfg), Check{Code: "settings.check.mfa_keys"})
+	cfg.Authentication.MFA.EncryptionKey = ""
+	require.Contains(t, Authentication(t.Context(), cfg), Check{Code: "settings.check.mfa_keys", Passed: true})
+}

@@ -46,6 +46,7 @@ func (s *Service) ListGrantablePersonalAccessTokenScopes(
 	ctx context.Context,
 	inv invocation.Invocation,
 ) (*PersonalAccessTokenGrantableScopes, error) {
+	s = s.forOperation()
 	principal := inv.Principal()
 	if err := requireInteractiveSessionAssurance(principal, false, s.now(), s.recentAuthenticationTTL); err != nil {
 		return nil, err

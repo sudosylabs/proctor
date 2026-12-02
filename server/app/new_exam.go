@@ -416,10 +416,10 @@ func newExamRecords(deps Dependencies, shared sharedMechanics, authorizer *acces
 		Memberships: deps.Store.AcademicUnitMember(),
 		Authorizer:  authorizer,
 		Auditor:     shared.audit,
-		RecentTTL:   deps.RecentAuthenticationTTL,
-		Now:         time.Now,
-		NewHoldID:   model.NewRetentionHoldID,
-		Publisher:   shared.realtime,
+		RecentTTL:   deps.RecentAuthenticationTTL, CurrentRecentTTL: deps.CurrentRecentTTL,
+		Now:       time.Now,
+		NewHoldID: model.NewRetentionHoldID,
+		Publisher: shared.realtime,
 	})
 }
 

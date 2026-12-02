@@ -421,7 +421,7 @@ const invitationAcceptanceAttemptQualifier = "claim-accept"
 // checkInvitationAttempt limits claim attempts per claim and per source, so
 // neither a single claim nor a single source can brute-force claims.
 func (s *Service) checkInvitationAttempt(ctx context.Context, claimIdentity, source string) error {
-	policy := s.rateLimit
+	policy := s.recoveryLimit()
 	if s.attempts == nil || policy.Window <= 0 || policy.MaximumAttempts <= 0 || policy.MaximumSourceAttempts <= 0 {
 		return identity.RateLimitUnavailableAppError(errors.New("invitation attempt accounting is unavailable"))
 	}

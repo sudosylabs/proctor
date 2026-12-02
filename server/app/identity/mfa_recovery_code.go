@@ -29,6 +29,7 @@ func (s *Service) RegenerateMFARecoveryCodes(
 	ctx context.Context,
 	inv invocation.Invocation,
 ) ([]string, error) {
+	s = s.forOperation()
 	principal := inv.Principal()
 	if err := s.requireMFAStrongRecentSession(principal); err != nil {
 		return nil, err

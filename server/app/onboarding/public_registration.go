@@ -97,7 +97,7 @@ func (s *Service) RegisterLocalUser(ctx context.Context, inv invocation.Invocati
 		Purpose:   model.UserTokenEmailVerification,
 		TokenHash: model.HashToken(rawToken),
 		Target:    account.Email,
-		ExpiresAt: at.Add(s.emailVerificationTTL),
+		ExpiresAt: at.Add(s.verificationTTL()),
 	}
 	token.PrepareCreate(model.NewUserTokenID(), at)
 	actionURL, err := identity.AccountCredentialLink(s.publicURL, "/account/verify-email", rawToken)
@@ -132,8 +132,8 @@ func (s *Service) RegisterLocalUser(ctx context.Context, inv invocation.Invocati
 		PasswordCredential:       credential,
 		DefaultProfilePictureJob: defaultJob,
 		VerificationToken:        token,
-		TokenLifetime:            s.emailVerificationTTL,
-		MailLifetime:             s.emailVerificationTTL,
+		TokenLifetime:            s.verificationTTL(),
+		MailLifetime:             s.verificationTTL(),
 		VerificationOccurrence:   prepared.Occurrence,
 		VerificationDelivery:     prepared.Delivery,
 		VerificationJob:          prepared.Job,
@@ -160,9 +160,9 @@ func (s *Service) checkPublicRegistrationAttempt(ctx context.Context, registrant
 		ctx,
 		identity.AttemptPurposePublicRegistration,
 		"register",
-		s.rateLimit.Window,
-		identity.IdentityAttemptLimit(registrantIdentity, s.rateLimit.MaximumAttempts),
-		identity.SourceAttemptLimit(source, s.rateLimit.MaximumSourceAttempts),
+		s.recoveryLimit().Window,
+		identity.IdentityAttemptLimit(registrantIdentity, s.recoveryLimit().MaximumAttempts),
+		identity.SourceAttemptLimit(source, s.recoveryLimit().MaximumSourceAttempts),
 	)
 	if err != nil {
 		return apperror.New("authentication.rate_limit_unavailable").Wrap(err)

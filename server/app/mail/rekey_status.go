@@ -64,7 +64,7 @@ func (s *Operations) GetMailRekeyStatus(
 	if s == nil {
 		return RekeyStatusView{}, apperror.New("mail.unavailable")
 	}
-	if err := access.RequireStrongRecentSession(inv.Principal(), s.deps.Now(), s.deps.RecentAuthenticationTTL); err != nil {
+	if err := access.RequireStrongRecentSession(inv.Principal(), s.deps.Now(), s.currentRecentTTL()); err != nil {
 		return RekeyStatusView{}, err
 	}
 	if _, err := s.deps.Authorization.AuthorizeInstitution(ctx, inv, model.ActionMailRekey); err != nil {

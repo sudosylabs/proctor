@@ -254,7 +254,7 @@ func (s *Service) authorizeAccessPolicy(
 }
 
 func (s *Service) requireStrongRecent(inv invocation.Invocation) error {
-	return access.RequireStrongRecentSession(inv.Principal(), s.now(), s.recentAuthenticationTTL)
+	return access.RequireStrongRecentSession(inv.Principal(), s.now(), s.live.Recent(s.recentAuthenticationTTL))
 }
 
 func (s *Service) preflightInput(
@@ -268,7 +268,7 @@ func (s *Service) preflightInput(
 	if err := settings.Validate(); err != nil {
 		return nil, invalidAccessPolicySettings(err)
 	}
-	if err := settings.ValidateSessionLengths(s.sessionLimits); err != nil {
+	if err := settings.ValidateSessionLengths(s.currentSessionLimits()); err != nil {
 		return nil, invalidAccessPolicySettings(err)
 	}
 
@@ -278,7 +278,7 @@ func (s *Service) preflightInput(
 		Settings:               settings,
 		RevokeExistingSessions: revokeExistingSessions,
 		Capabilities:           capabilities,
-		SessionLimits:          s.sessionLimits,
+		SessionLimits:          s.currentSessionLimits(),
 		CheckedAt:              model.TimeUTC(s.now()),
 	}, nil
 }
@@ -310,7 +310,7 @@ func (s *Service) view(snapshot *store.AccessPolicySnapshot) AccessPolicyView {
 		AvailableProviders:    providers,
 		DurableMail:           capabilities.DurableMail,
 		RoleHolderMFAEnforced: snapshot.Policy.RoleHolderMFARequired && capabilities.MFA,
-		SessionLimits:         s.sessionLimits,
+		SessionLimits:         s.currentSessionLimits(),
 	}
 }
 
@@ -358,7 +358,7 @@ func (s *Service) DiscoverAccess(ctx context.Context, _ invocation.Invocation) (
 		DiscoveryVersion:      accessDiscoveryVersion,
 		CanonicalOrigin:       s.canonicalOrigin,
 		SupportAddress:        s.supportAddress(),
-		PasswordMinimumLength: s.passwordMinimumLength,
+		PasswordMinimumLength: s.currentPasswordMinimum(),
 		DesktopAuthorization: DesktopAuthorizationCompatibility{
 			Protocol:       "proctor-desktop-authorization",
 			MinimumVersion: desktopAuthorizationProtocolMin,

@@ -101,6 +101,7 @@ func (s *Service) CompleteDesktopReauthentication(
 	inv invocation.Invocation,
 	command CompleteDesktopReauthenticationCommand,
 ) (*DesktopReauthenticationResult, error) {
+	s = s.forOperation()
 	principal := inv.Principal()
 	credentialID, err := requireDesktopDPoPSession(principal)
 	if err != nil {

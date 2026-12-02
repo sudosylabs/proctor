@@ -125,14 +125,14 @@ func describeSetting(field reflect.StructField, path string) []SettingDescriptio
 	}
 	secret := field.Tag.Get("secret")
 	apply := SettingsRestart
-	if withinSetting(path, "Mail") || withinSetting(path, "Log") || withinSetting(path, "Authentication.External") {
+	if withinSetting(path, "Mail") || withinSetting(path, "Log") || withinSetting(path, "Authentication") {
 		apply = SettingsLive
 	}
 	notify := settingsAffectsAdministration(path)
 	description := SettingDescription{
 		Path: path, Type: kind, LabelKey: key + ".label", HelpKey: key + ".help",
 		Limits: definition.Limits, VisibleWhen: definition.VisibleWhen, Secret: secret != "",
-		Apply: apply, AffectsExams: apply == SettingsRestart || withinSetting(path, "Authentication.External"),
+		Apply: apply, AffectsExams: apply == SettingsRestart || withinSetting(path, "Authentication.External.Providers") || isSessionLifetime(path),
 		LockoutRisk:          path == "Server.ListenAddress" || path == "Server.PublicURL" || withinSetting(path, "Server.TLS"),
 		EnablesFeature:       enablesFeature(path),
 		Reauthenticate:       apply == SettingsRestart || secret != "" || notify || settingsNeedsStrongSession(path),
@@ -253,4 +253,13 @@ func settingsNeedsStrongSession(path string) bool {
 		"Tracing.EndpointURL", "Assistant.Providers[].BaseURL",
 		"Log.Targets[].File", "Log.Targets[].Type",
 	}, func(prefix string) bool { return withinSetting(path, prefix) })
+}
+
+func isSessionLifetime(path string) bool {
+	switch path {
+	case "Authentication.Sessions.AccessTTL", "Authentication.Sessions.RefreshTTL", "Authentication.Sessions.IdleTTL", "Authentication.Sessions.AbsoluteTTL":
+		return true
+	default:
+		return false
+	}
 }

@@ -31,6 +31,7 @@ func (s *Service) ReauthenticatePassword(
 	inv invocation.Invocation,
 	command ReauthenticatePasswordCommand,
 ) (*model.Session, error) {
+	s = s.forOperation()
 	principal := inv.Principal()
 	if principal.ValidateMFARecovery() != nil || principal.CredentialType != model.CredentialSessionAccess {
 		return nil, access.InvalidTokenAppError()

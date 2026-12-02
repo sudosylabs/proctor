@@ -36,6 +36,7 @@ import (
 	"github.com/sudosylabs/proctor/server/platform/executionhost"
 	"github.com/sudosylabs/proctor/server/plugin/zipexport"
 	"github.com/sudosylabs/proctor/server/pluginhost"
+	"github.com/sudosylabs/proctor/server/secretseal"
 	"github.com/sudosylabs/proctor/server/settings/runtime"
 	"github.com/sudosylabs/proctor/server/store"
 	"github.com/sudosylabs/proctor/server/tracing"
@@ -211,6 +212,7 @@ func composeConsumers(
 	if err != nil {
 		return nil, err
 	}
+	httpSettings.CurrentRecentAuthenticationTTL = applicationDeps.CurrentRecentTTL
 
 	httpAPI, err := httpapi.New(application, httpSettings)
 	if err != nil {
@@ -391,14 +393,39 @@ func composeApplicationDependencies(
 	// An invalid authentication category can fall back to a configuration
 	// with no setup secret. The node serves with setup closed until recovery
 	// supplies a secret, rather than opening setup to an unauthenticated caller.
-	if capabilities.settingsSnapshot != nil && snapshot.Authentication.Bootstrap.Secret == "" {
-		return applicationDeps, nil
+	if capabilities.settingsSnapshot == nil || snapshot.Authentication.Bootstrap.Secret != "" {
+		applicationDeps.BootstrapProtection, err = identity.ResolveBootstrapProtection(ctx,
+			snapshot.Authentication.Bootstrap.Secret, snapshot.Authentication.Bootstrap.DevelopmentMode,
+			capabilities.persistence.Installation(), bootstrapOutput)
+		if err != nil {
+			return app.Dependencies{}, fmt.Errorf("protect installation bootstrap: %w", err)
+		}
 	}
-	applicationDeps.BootstrapProtection, err = identity.ResolveBootstrapProtection(ctx,
-		snapshot.Authentication.Bootstrap.Secret, snapshot.Authentication.Bootstrap.DevelopmentMode,
-		capabilities.persistence.Installation(), bootstrapOutput)
-	if err != nil {
-		return app.Dependencies{}, fmt.Errorf("protect installation bootstrap: %w", err)
+	if capabilities.configuration != nil {
+		live := &identity.LiveAuthentication{}
+		applicationDeps.LiveAuthentication = live
+		recorder := applicationDeps.PasswordWorkRecorder
+		initialBootstrap := applicationDeps.BootstrapProtection
+		initialBootstrapConfig := snapshot.Authentication.Bootstrap
+		capabilities.configuration.AddCategoryListener("Authentication", func(old, next config.Config) error {
+			proposed := authenticationSettings(next.Authentication, next.Server.PublicURL, capabilities.nodeID)
+			var keyErr error
+			proposed.Keys, keyErr = secretseal.NewMFASealer(next.Authentication.MFA)
+			if keyErr != nil {
+				return keyErr
+			}
+			var credentials store.MFAStore
+			if capabilities.settingsSealer != nil {
+				credentials = capabilities.persistence.MFA()
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			bootstrap := next.Authentication.Bootstrap.Secret
+			if next.Authentication.Bootstrap == old.Authentication.Bootstrap && bootstrap == "" && old.Authentication.Bootstrap == initialBootstrapConfig {
+				bootstrap = initialBootstrap.Secret
+			}
+			return live.Apply(ctx, proposed, bootstrap, credentials, recorder)
+		})
 	}
 	return applicationDeps, nil
 }

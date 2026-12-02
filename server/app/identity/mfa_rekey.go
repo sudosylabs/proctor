@@ -115,6 +115,7 @@ func (s *Service) authorizeMFARekey(ctx context.Context, inv invocation.Invocati
 
 // GetMFAKeyState reports the MFA key ring to an operator with mfa.rekey.
 func (s *Service) GetMFAKeyState(ctx context.Context, inv invocation.Invocation) (MFAKeyStateView, error) {
+	s = s.forOperation()
 	if _, err := s.authorizeMFARekey(ctx, inv); err != nil {
 		return MFAKeyStateView{}, err
 	}
@@ -152,6 +153,7 @@ func (s *Service) GetMFAKeyState(ctx context.Context, inv invocation.Invocation)
 // that re-seals every live secret under it. The retiring key must be another
 // key of the configured ring.
 func (s *Service) StartMFARekey(ctx context.Context, inv invocation.Invocation, command StartMFARekeyCommand) (MFARekeyView, error) {
+	s = s.forOperation()
 	resource, err := s.authorizeMFARekey(ctx, inv)
 	if err != nil {
 		return MFARekeyView{}, err
@@ -233,6 +235,7 @@ func (s *Service) GetMFARekeyStatus(
 	inv invocation.Invocation,
 	jobID model.JobID,
 ) (MFARekeyStatusView, error) {
+	s = s.forOperation()
 	if _, err := s.authorizeMFARekey(ctx, inv); err != nil {
 		return MFARekeyStatusView{}, err
 	}

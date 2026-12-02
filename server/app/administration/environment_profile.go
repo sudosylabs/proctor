@@ -56,7 +56,7 @@ func (s *Service) CreateEnvironmentProfile(
 	inv invocation.Invocation,
 	command CreateEnvironmentProfileCommand,
 ) (*model.EnvironmentProfile, error) {
-	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.recentAuthenticationTTL); err != nil {
+	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.live.Recent(s.recentAuthenticationTTL)); err != nil {
 		return nil, err
 	}
 	institution, resource, err := s.authorizeEnvironmentProfiles(ctx, inv)
@@ -107,7 +107,7 @@ func (s *Service) RetireEnvironmentProfile(
 	inv invocation.Invocation,
 	command RetireEnvironmentProfileCommand,
 ) (*model.EnvironmentProfile, error) {
-	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.recentAuthenticationTTL); err != nil {
+	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.live.Recent(s.recentAuthenticationTTL)); err != nil {
 		return nil, err
 	}
 	institution, resource, err := s.authorizeEnvironmentProfiles(ctx, inv)

@@ -61,6 +61,7 @@ type FileContent interface {
 // Dependencies are the capabilities the server package supplies to New. App
 // never holds platform.Service.
 type Dependencies struct {
+	LiveAuthentication   *identity.LiveAuthentication
 	SettingsSealer       *settings.SettingsSealer
 	Store                store.Catalog
 	Cache                identity.AuthenticationCache
@@ -143,4 +144,9 @@ type Dependencies struct {
 	AuthenticationDiagnostics *logging.Logger
 	RealtimeDiagnostics       *logging.Logger
 	RecoveryDiagnostics       *logging.Logger
+}
+
+// CurrentRecentTTL returns the recent-authentication window for a new operation.
+func (d Dependencies) CurrentRecentTTL() time.Duration {
+	return d.LiveAuthentication.Recent(d.RecentAuthenticationTTL)
 }

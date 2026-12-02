@@ -90,6 +90,7 @@ func applicationDependencies(
 	if err != nil {
 		return app.Dependencies{}, err
 	}
+	policies := authenticationSettings(auth, cfg.Server.PublicURL, capabilities.nodeID)
 	return app.Dependencies{
 		AssistantGateway:     gateway,
 		Store:                capabilities.persistence,
@@ -112,31 +113,15 @@ func applicationDependencies(
 		AssistantEnabled:     cfg.Assistant.Enabled,
 		AssistantProviders:   providerNames,
 		SupportAddress:       cfg.Mail.SupportAddress, CurrentSupportAddress: currentSupportAddress,
-		LoopbackHTTPDevelopment: explicitLoopbackHTTPDevelopment(cfg.Server.PublicURL),
-		Password:                passwordPolicyFromConfig(auth),
-		Sessions:                sessionPolicyFromConfig(auth),
-		LoginRateLimit: identity.LoginRateLimitPolicy{
-			Window:                     auth.LoginRateLimit.Window.Duration,
-			MaximumAttempts:            auth.LoginRateLimit.MaximumAttempts,
-			MaximumSourceAttempts:      auth.LoginRateLimit.MaximumSourceAttempts,
-			AccountFailuresBeforeDelay: auth.LoginRateLimit.AccountFailuresBeforeDelay,
-			MaximumAccountFailureDelay: auth.LoginRateLimit.MaximumAccountFailureDelay.Duration,
-		},
-		PersonalAccessToken: identity.PersonalAccessTokenPolicy{
-			MinimumLifetime:        auth.PersonalAccessTokens.MinimumLifetime.Duration,
-			MaximumLifetime:        auth.PersonalAccessTokens.MaximumLifetime.Duration,
-			LastUsedUpdateInterval: auth.PersonalAccessTokens.LastUsedUpdateInterval.Duration,
-			MaximumPerUser:         auth.PersonalAccessTokens.MaximumPerUser,
-		},
-		AccountRecovery: accountRecoveryPolicyFromConfig(auth),
-		MFA: identity.MFAPolicy{
-			Enabled:           auth.MFA.Enabled,
-			Issuer:            auth.MFA.Issuer,
-			SetupTTL:          auth.MFA.SetupTTL.Duration,
-			RecoveryCodeCount: auth.MFA.RecoveryCodeCount,
-		},
-		ExternalAuth:              externalAuthenticationPolicyFromConfig(auth, cfg.Server.PublicURL, capabilities.nodeID),
-		RecentAuthenticationTTL:   auth.RecentAuthenticationTTL.Duration,
+		LoopbackHTTPDevelopment:   explicitLoopbackHTTPDevelopment(cfg.Server.PublicURL),
+		Password:                  policies.Password,
+		Sessions:                  policies.Sessions,
+		LoginRateLimit:            policies.LoginRateLimit,
+		PersonalAccessToken:       policies.PersonalAccessToken,
+		AccountRecovery:           policies.Recovery,
+		MFA:                       policies.MFA,
+		ExternalAuth:              policies.External,
+		RecentAuthenticationTTL:   policies.RecentTTL,
 		AuthenticationDiagnostics: log,
 		RealtimeDiagnostics:       log,
 		RecoveryDiagnostics:       log,
@@ -237,4 +222,33 @@ func assistantGateway(cfg config.Assistant) (assistant.ModelGateway, error) {
 		providers[provider.Name] = gateway
 	}
 	return modelgateway.NewRouter(providers), nil
+}
+
+func authenticationSettings(auth config.Authentication, publicURL, nodeID string) identity.AuthenticationSettings {
+	return identity.AuthenticationSettings{
+		Password: passwordPolicyFromConfig(auth),
+		Sessions: sessionPolicyFromConfig(auth),
+		LoginRateLimit: identity.LoginRateLimitPolicy{
+			Window:                     auth.LoginRateLimit.Window.Duration,
+			MaximumAttempts:            auth.LoginRateLimit.MaximumAttempts,
+			MaximumSourceAttempts:      auth.LoginRateLimit.MaximumSourceAttempts,
+			AccountFailuresBeforeDelay: auth.LoginRateLimit.AccountFailuresBeforeDelay,
+			MaximumAccountFailureDelay: auth.LoginRateLimit.MaximumAccountFailureDelay.Duration,
+		},
+		PersonalAccessToken: identity.PersonalAccessTokenPolicy{
+			MinimumLifetime:        auth.PersonalAccessTokens.MinimumLifetime.Duration,
+			MaximumLifetime:        auth.PersonalAccessTokens.MaximumLifetime.Duration,
+			LastUsedUpdateInterval: auth.PersonalAccessTokens.LastUsedUpdateInterval.Duration,
+			MaximumPerUser:         auth.PersonalAccessTokens.MaximumPerUser,
+		},
+		Recovery: accountRecoveryPolicyFromConfig(auth),
+		MFA: identity.MFAPolicy{
+			Enabled:           auth.MFA.Enabled,
+			Issuer:            auth.MFA.Issuer,
+			SetupTTL:          auth.MFA.SetupTTL.Duration,
+			RecoveryCodeCount: auth.MFA.RecoveryCodeCount,
+		},
+		External:  externalAuthenticationPolicyFromConfig(auth, publicURL, nodeID),
+		RecentTTL: auth.RecentAuthenticationTTL.Duration,
+	}
 }

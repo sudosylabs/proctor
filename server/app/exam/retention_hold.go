@@ -167,7 +167,11 @@ func (r *Records) ReleaseRetentionHold(
 	if !inv.Principal().HasStrongAuthentication() {
 		return nil, apperror.New("authentication.strong_required")
 	}
-	if !inv.Principal().IsRecentlyAuthenticated(model.TimeUTC(r.now()), r.recentTTL) {
+	ttl := r.recentTTL
+	if r.currentRecentTTL != nil {
+		ttl = r.currentRecentTTL()
+	}
+	if !inv.Principal().IsRecentlyAuthenticated(model.TimeUTC(r.now()), ttl) {
 		return nil, apperror.New("authentication.reauthentication_required")
 	}
 
@@ -186,7 +190,7 @@ func (r *Records) ReleaseRetentionHold(
 		ExpectedRevision:        command.ExpectedRevision,
 		ReasonCode:              command.ReasonCode,
 		PrivateReason:           command.PrivateReason,
-		RecentAuthenticationTTL: r.recentTTL,
+		RecentAuthenticationTTL: ttl,
 	}, commandIdempotency)
 	if err != nil {
 		return nil, r.failMutation(ctx, mutation, err)

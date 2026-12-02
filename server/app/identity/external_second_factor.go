@@ -161,6 +161,7 @@ func (s *Service) boundExternalSecondFactor(
 func (s *Service) CompleteExternalSecondFactor(
 	ctx context.Context, inv invocation.Invocation, command CompleteExternalSecondFactorCommand,
 ) (*ExternalSecondFactorCompletion, error) {
+	s = s.forOperation()
 	state, err := s.boundExternalSecondFactor(ctx, command.Binding, false)
 	if err != nil {
 		return nil, err

@@ -53,6 +53,7 @@ func (s *Service) pauseDesktopReauthenticationIfRequired(
 func (s *Service) AuthenticateDesktopReauthenticationSecondFactor(
 	ctx context.Context, inv invocation.Invocation, command CompleteExternalSecondFactorCommand,
 ) (*DesktopReauthenticationBrowserContext, error) {
+	s = s.forOperation()
 	current, err := s.boundDesktopReauthentication(ctx, command.Binding)
 	if err != nil {
 		return nil, err

@@ -56,7 +56,7 @@ func (s *Service) CreateAssistantProfile(
 	inv invocation.Invocation,
 	command CreateAssistantProfileCommand,
 ) (*model.AssistantProfile, error) {
-	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.recentAuthenticationTTL); err != nil {
+	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.live.Recent(s.recentAuthenticationTTL)); err != nil {
 		return nil, err
 	}
 	institution, resource, err := s.authorizeAssistantProfiles(ctx, inv)
@@ -100,7 +100,7 @@ func (s *Service) RetireAssistantProfile(
 	inv invocation.Invocation,
 	command RetireAssistantProfileCommand,
 ) (*model.AssistantProfile, error) {
-	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.recentAuthenticationTTL); err != nil {
+	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.live.Recent(s.recentAuthenticationTTL)); err != nil {
 		return nil, err
 	}
 	institution, resource, err := s.authorizeAssistantProfiles(ctx, inv)

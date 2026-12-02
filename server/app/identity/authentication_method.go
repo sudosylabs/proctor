@@ -111,6 +111,7 @@ func (s *Service) AuthenticationMethods(ctx context.Context, inv invocation.Invo
 // EnrollPassword adds a local password; it requires strong recent
 // authentication.
 func (s *Service) EnrollPassword(ctx context.Context, inv invocation.Invocation, password string) error {
+	s = s.forOperation()
 	if err := s.requireAuthenticationMethodSession(inv); err != nil {
 		return err
 	}
@@ -159,6 +160,7 @@ func (s *Service) EnrollPassword(ctx context.Context, inv invocation.Invocation,
 // revoked, outstanding reset links stop working, and the user is mailed a
 // notice.
 func (s *Service) ChangePassword(ctx context.Context, inv invocation.Invocation, command ChangePasswordCommand) error {
+	s = s.forOperation()
 	if err := s.requireAuthenticationMethodSession(inv); err != nil {
 		return err
 	}
@@ -219,6 +221,7 @@ func (s *Service) ChangePassword(ctx context.Context, inv invocation.Invocation,
 // RemovePassword removes the local password; it requires strong recent
 // authentication and fails if it is the last usable method.
 func (s *Service) RemovePassword(ctx context.Context, inv invocation.Invocation) error {
+	s = s.forOperation()
 	if err := s.requireAuthenticationMethodSession(inv); err != nil {
 		return err
 	}
@@ -257,6 +260,7 @@ func (s *Service) RemovePassword(ctx context.Context, inv invocation.Invocation)
 // UnlinkExternalIdentity removes one linked external identity; it requires
 // strong recent authentication and fails if it is the last usable method.
 func (s *Service) UnlinkExternalIdentity(ctx context.Context, inv invocation.Invocation, id model.ExternalIdentityID) error {
+	s = s.forOperation()
 	if err := s.requireAuthenticationMethodSession(inv); err != nil {
 		return err
 	}

@@ -100,7 +100,7 @@ func (s *Service) IssueInstitutionRoleInvitation(
 	inv invocation.Invocation,
 	command IssueInstitutionRoleInvitationCommand,
 ) (InvitationView, error) {
-	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.recentAuthenticationTTL); err != nil {
+	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.live.Recent(s.recentAuthenticationTTL)); err != nil {
 		return InvitationView{}, err
 	}
 

@@ -341,7 +341,7 @@ func TestApplicationJobDefinitionsIncludeSittingLifecycleAndDailyRecovery(t *tes
 			Sittings: &sitting.Service{}, Submission: &submission.Service{}, Queue: catalog.Job(), Now: time.Now,
 		}),
 		jobs.AttemptModule(&participation.Service{}, &delivery.Service{}),
-		identity.Module(catalog, nil, 0, time.Now),
+		identity.Module(catalog, nil, nil, time.Now),
 		(onboarding.Ports{ImportJobs: constructionOnboardingImportJobsStub{}}).Module(catalog, constructionFileContentStub{}, time.Now),
 	}
 	definitions, err := buildApplicationJobDefinitions(catalog, time.Now, modules)

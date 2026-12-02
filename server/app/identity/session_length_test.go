@@ -89,3 +89,30 @@ func TestDesktopExchangeUsesThePolicySessionLengths(t *testing.T) {
 	require.LessOrEqual(t, persistence.exchanged.AccessLifetime, persistence.exchanged.IdleLifetime)
 	require.LessOrEqual(t, persistence.exchanged.RefreshLifetime, persistence.exchanged.AbsoluteLifetime)
 }
+
+func TestChangedSessionLimitsApplyToNewSignIns(t *testing.T) {
+	service := newTestAuthenticationService(t, newAuthenticationStoreFake())
+	tctx := t.Context()
+	user, err := service.CreateLocalUser(tctx, CreateLocalUserCommand{User: &model.User{Username: "policy-test", Email: "policy@example.edu"}, Password: roleHolderMFATestPassword})
+	require.NoError(t, err)
+	login := func() *model.Session {
+		result, loginErr := service.Login(tctx, invocation.Invocation{}, LoginCommand{LoginID: user.Email, Password: roleHolderMFATestPassword, ClientType: model.SessionClientWeb, Source: "192.0.2.20"})
+		require.NoError(t, loginErr)
+		return result.Session
+	}
+	old := login()
+	settings := AuthenticationSettings{Password: service.hasher.deps.Settings, Sessions: service.sessionPolicy, LoginRateLimit: service.loginRateLimit, RecentTTL: service.recentAuthenticationTTL}
+	settings.Sessions.IdleTTL = 17 * time.Minute
+	service.live = &LiveAuthentication{}
+	require.NoError(t, service.live.Apply(tctx, settings, "", nil, nil))
+	next := login()
+	require.Equal(t, 17*time.Minute, next.IdleExpiresAt.Sub(next.LastActivityAt))
+	oldLimits, err := service.forOperation().issuedSessionLifetimes(tctx, old)
+	require.NoError(t, err)
+	require.Equal(t, old.IdleExpiresAt.Sub(old.LastActivityAt), oldLimits.Idle)
+	require.NotEqual(t, settings.Sessions.IdleTTL, oldLimits.Idle)
+	// An unusable key ring must leave the published settings intact.
+	settings.Sessions.IdleTTL = time.Minute
+	require.Error(t, service.live.Apply(tctx, settings, "", mfaSecretKeyStoreFake{required: "missing"}, nil))
+	require.Equal(t, 17*time.Minute, service.live.Active().Sessions.IdleTTL)
+}

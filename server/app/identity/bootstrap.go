@@ -74,6 +74,7 @@ func (s *Service) RecoverAdministratorAccess(
 	system invocation.System,
 	command AdministratorRecoveryCommand,
 ) (*AdministratorRecoveryResult, error) {
+	s = s.forOperation()
 	if !system.Valid() {
 		return nil, apperror.New("administrator_recovery.invalid")
 	}
@@ -182,6 +183,7 @@ func (s *Service) BootstrapInstallation(
 	inv invocation.Invocation,
 	command BootstrapInstallationCommand,
 ) (*model.InstallationBootstrapResult, error) {
+	s = s.forOperation()
 	if strings.TrimSpace(command.InstitutionName) == "" ||
 		strings.TrimSpace(command.AdministratorUsername) == "" ||
 		strings.TrimSpace(command.AdministratorEmail) == "" ||

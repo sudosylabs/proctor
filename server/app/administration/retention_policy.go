@@ -54,7 +54,7 @@ func (s *Service) ReplaceRetentionPolicy(
 	if err := access.RequireStrongRecentSession(
 		inv.Principal(),
 		s.now(),
-		s.recentAuthenticationTTL,
+		s.live.Recent(s.recentAuthenticationTTL),
 	); err != nil {
 		return nil, err
 	}
@@ -124,7 +124,7 @@ func (s *Service) ReplaceRetentionPolicy(
 				&store.RetentionPolicyReplacement{
 					RetentionMutation: store.RetentionMutation{
 						Principal:               inv.Principal(),
-						RecentAuthenticationTTL: s.recentAuthenticationTTL,
+						RecentAuthenticationTTL: s.live.Recent(s.recentAuthenticationTTL),
 						AuditEventID:            reference.ID,
 						AuditAt:                 reference.MutationAt,
 					},

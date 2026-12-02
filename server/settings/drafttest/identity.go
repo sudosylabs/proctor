@@ -20,6 +20,7 @@ import (
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/platform/externalauth/cas"
 	"github.com/sudosylabs/proctor/server/platform/externalauth/oidc"
+	"github.com/sudosylabs/proctor/server/secretseal"
 )
 
 // dialChecked preserves the HTTP hostname for TLS while connecting only to approved numeric addresses.
@@ -42,7 +43,9 @@ func Authentication(ctx context.Context, cfg config.Config) []Check {
 	transport := &http.Transport{DialContext: dialChecked}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return testIdentityProviders(ctx, client, cfg)
+	checks := testIdentityProviders(ctx, client, cfg)
+	_, err := secretseal.NewMFASealer(cfg.Authentication.MFA)
+	return append(checks, Check{Code: "settings.check.mfa_keys", Passed: err == nil})
 }
 
 func testIdentityProviders(ctx context.Context, client *http.Client, cfg config.Config) []Check {

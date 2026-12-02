@@ -271,6 +271,7 @@ func (s *Service) ReplaceDesktopCompatibilityPolicy(
 	inv invocation.Invocation,
 	command ReplaceDesktopCompatibilityPolicyCommand,
 ) (*DesktopCompatibilityPolicyView, error) {
+	s = s.forOperation()
 	if err := access.RequireStrongRecentSession(
 		inv.Principal(),
 		s.now(),

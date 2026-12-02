@@ -86,11 +86,11 @@ func newJobRuntime(
 			Sender:                  deps.MailDeliverySender,
 			Metrics:                 deps.MailMetricsReader,
 			Sealer:                  deps.MailSecretSealer,
-			RecentAuthenticationTTL: deps.RecentAuthenticationTTL,
-			Now:                     time.Now,
-			InstitutionName:         newInstitutionName(deps),
-			RekeyJobs:               deps.Store.Job(),
-			Wake:                    engine.Wake,
+			RecentAuthenticationTTL: deps.RecentAuthenticationTTL, CurrentRecentTTL: deps.CurrentRecentTTL,
+			Now:             time.Now,
+			InstitutionName: newInstitutionName(deps),
+			RekeyJobs:       deps.Store.Job(),
+			Wake:            engine.Wake,
 		})
 		if err != nil {
 			return jobRuntime{}, err

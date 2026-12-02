@@ -4704,6 +4704,14 @@
     "translation": "This node can open the log file for appending."
   },
   {
+    "id": "settings.check.mfa_keys.failed",
+    "translation": "The proposed MFA key ring could not be decoded."
+  },
+  {
+    "id": "settings.check.mfa_keys.passed",
+    "translation": "The proposed MFA key ring passed validation."
+  },
+  {
     "id": "settings.check.oidc_discovery.failed",
     "translation": "The OIDC discovery document check failed."
   },

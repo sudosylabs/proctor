@@ -29,7 +29,7 @@ func testRegistrations(onboarding OnboardingImportService) []job.Registration {
 		NewFilePurge(FilePurgeDependencies{}),
 		NewCommandOutcomeCleanup(nil, nil, nil),
 		NewAuditAttemptSweep(nil, nil, nil),
-		NewSessionPurge(nil, nil, 0, nil, nil),
+		NewSessionPurge(nil, nil, nil, nil, nil),
 		NewMailDelivery(MailDeliveryDependencies{}),
 		NewMailCredentialDelivery(MailDeliveryDependencies{}),
 		NewSittingMailExpansion(nil, nil),

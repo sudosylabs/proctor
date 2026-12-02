@@ -25,11 +25,12 @@ type Records struct {
 	academicUnitMembers store.AcademicUnitMemberStore
 
 	// authorizer also audits the denial of a self-waiver.
-	authorizer *access.Authorizer
-	auditor    access.MutationAuditAdapter
-	recentTTL  time.Duration
-	now        func() time.Time
-	newHoldID  func() model.RetentionHoldID
+	authorizer       *access.Authorizer
+	auditor          access.MutationAuditAdapter
+	recentTTL        time.Duration
+	currentRecentTTL func() time.Duration
+	now              func() time.Time
+	newHoldID        func() model.RetentionHoldID
 	// publisher tells retention viewers that holds or records due changed;
 	// nil publishes nothing.
 	publisher realtime.Publisher
@@ -37,14 +38,15 @@ type Records struct {
 
 // RecordsDependencies are the collaborators of NewRecords.
 type RecordsDependencies struct {
-	Persistence store.ExamRecordsStore
-	Access      store.ExamAuthoringStore
-	Memberships store.AcademicUnitMemberStore
-	Authorizer  *access.Authorizer
-	Auditor     *access.Auditor
-	RecentTTL   time.Duration
-	Now         func() time.Time
-	NewHoldID   func() model.RetentionHoldID
+	Persistence      store.ExamRecordsStore
+	Access           store.ExamAuthoringStore
+	Memberships      store.AcademicUnitMemberStore
+	Authorizer       *access.Authorizer
+	Auditor          *access.Auditor
+	RecentTTL        time.Duration
+	CurrentRecentTTL func() time.Duration
+	Now              func() time.Time
+	NewHoldID        func() model.RetentionHoldID
 	// Publisher is optional; without it nothing is announced.
 	Publisher realtime.Publisher
 }
@@ -69,9 +71,9 @@ func NewRecords(deps RecordsDependencies) (*Records, error) {
 		academicUnitMembers: deps.Memberships,
 		authorizer:          deps.Authorizer,
 		auditor:             deps.Auditor.MutationAudit(),
-		recentTTL:           deps.RecentTTL,
-		now:                 deps.Now,
-		newHoldID:           deps.NewHoldID,
-		publisher:           deps.Publisher,
+		recentTTL:           deps.RecentTTL, currentRecentTTL: deps.CurrentRecentTTL,
+		now:       deps.Now,
+		newHoldID: deps.NewHoldID,
+		publisher: deps.Publisher,
 	}, nil
 }

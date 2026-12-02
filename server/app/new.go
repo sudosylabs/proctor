@@ -34,6 +34,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/user"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/secretseal"
 	"github.com/sudosylabs/proctor/server/settings/drafttest"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -59,7 +60,7 @@ func New(deps Dependencies) (*App, error) {
 		Providers:  deps.Registry,
 		Mail:       deps.MailDeliverySender,
 		Health:     shared.mailHealth,
-		MFAEnabled: deps.MFA.Enabled,
+		MFAEnabled: deps.MFA.Enabled, LiveAuthentication: deps.LiveAuthentication,
 	}
 	administrations, err := newAdministration(deps, shared, authorizer, &capabilities)
 	if err != nil {
@@ -165,7 +166,17 @@ func New(deps Dependencies) (*App, error) {
 			jobs.ExamExportModule(exams.exports, deps.Store.ExamExport(), deps.FileContent, queue, now),
 			newFileModule(deps, now),
 			newMailModule(deps, shared, changes, now),
-			identity.Module(deps.Store, deps.MFASecretSealer, deps.Sessions.RetiredRetention, now),
+			identity.Module(deps.Store, secretseal.Live(func() *secretseal.Sealer {
+				if p := deps.LiveAuthentication.Active(); p != nil {
+					return p.Keys
+				}
+				return deps.MFASecretSealer
+			}), func() time.Duration {
+				if p := deps.LiveAuthentication.Active(); p != nil {
+					return p.Sessions.RetiredRetention
+				}
+				return deps.Sessions.RetiredRetention
+			}, now),
 			onboardingPorts.Module(deps.Store, deps.FileContent, now),
 			administrations.Module(deps.Store, deps.FileContent, shared.audit, shared.mail, now),
 			shared.realtime.Module(deps.Store.RoleBinding()),
@@ -424,16 +435,17 @@ func newAdministration(
 	capabilities *identity.DeploymentCapabilities,
 ) (*administration.Service, error) {
 	return administration.New(administration.Dependencies{
-		AcademicUnits:   deps.Store.AcademicUnit(),
-		Store:           deps.Store,
-		Authorizer:      authorizer,
-		Auditor:         shared.audit,
-		Capabilities:    capabilities,
-		Mail:            shared.mail,
-		Publisher:       shared.realtime,
-		Security:        shared.security,
-		CanonicalOrigin: deps.PublicURL,
-		SupportAddress:  deps.SupportAddress, CurrentSupportAddress: deps.CurrentSupportAddress,
+		LiveAuthentication: deps.LiveAuthentication,
+		AcademicUnits:      deps.Store.AcademicUnit(),
+		Store:              deps.Store,
+		Authorizer:         authorizer,
+		Auditor:            shared.audit,
+		Capabilities:       capabilities,
+		Mail:               shared.mail,
+		Publisher:          shared.realtime,
+		Security:           shared.security,
+		CanonicalOrigin:    deps.PublicURL,
+		SupportAddress:     deps.SupportAddress, CurrentSupportAddress: deps.CurrentSupportAddress,
 		PasswordMinimumLength:   deps.Password.MinimumLength,
 		RecentAuthenticationTTL: deps.RecentAuthenticationTTL,
 		Sessions:                deps.Sessions,
@@ -488,6 +500,7 @@ func newIdentity(
 	wake *job.Waker,
 ) (*identity.Service, error) {
 	return identity.New(identity.Dependencies{
+		LiveAuthentication:        deps.LiveAuthentication,
 		Store:                     deps.Store,
 		SystemActivity:            deps.Store.SystemActivity(),
 		DesktopSetupObserver:      sitting.NewDesktopSetupObserver(deps.Store.ExamSitting(), shared.examChanges),
@@ -535,6 +548,7 @@ func newOnboarding(
 	wake *job.Waker,
 ) (*onboarding.Service, onboarding.Ports, error) {
 	return onboarding.New(onboarding.Dependencies{
+		LiveAuthentication:      deps.LiveAuthentication,
 		Store:                   deps.Store,
 		Content:                 deps.FileContent,
 		Authorizer:              authorizer,

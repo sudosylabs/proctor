@@ -32,6 +32,7 @@ func (s *Service) BeginExternalReauthentication(
 	inv invocation.Invocation,
 	command BeginExternalReauthenticationCommand,
 ) (*model.ExternalAuthenticationStart, error) {
+	s = s.forOperation()
 	principal := inv.Principal()
 	if principal.ValidateMFARecovery() != nil ||
 		principal.CredentialType != model.CredentialSessionAccess ||

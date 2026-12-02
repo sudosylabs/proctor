@@ -28,7 +28,7 @@ func LocalizationDefinitions() []localization.Definition {
 	}
 	for _, outcome := range []string{
 		"deadline.failed", "validation.passed", "validation.failed", "log_file.passed", "log_file.failed", "unavailable.failed", "smtp.passed", "smtp.failed",
-		"cas_login.failed", "cas_login.passed", "cas_validation.failed", "cas_validation.passed",
+		"mfa_keys.failed", "mfa_keys.passed", "cas_login.failed", "cas_login.passed", "cas_validation.failed", "cas_validation.passed",
 		"oidc_discovery.failed", "oidc_discovery.passed", "oidc_jwks.failed", "oidc_jwks.passed",
 		"smtp_delivery.failed", "smtp_delivery.passed", "verified_address.failed", "verified_address.passed",
 	} {

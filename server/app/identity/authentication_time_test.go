@@ -195,6 +195,7 @@ func TestSessionActivityUsesNativeDebounceBoundary(t *testing.T) {
 			service.sessionPolicy.IdleTTL = time.Hour + 600*time.Microsecond
 			initialActivity := deadline.Add(-service.sessionPolicy.ActivityUpdateInterval)
 			session.LastActivityAt = initialActivity
+			session.IdleExpiresAt = initialActivity.Add(service.sessionPolicy.IdleTTL)
 			initialIdle := session.IdleExpiresAt
 			service.now = func() time.Time { return deadline.Add(test.offset) }
 			_, err := service.authenticateAccess(context.Background(), raw)

@@ -175,7 +175,7 @@ func (s *Service) ChangeRetentionControl(
 	inv invocation.Invocation,
 	command ChangeRetentionControlCommand,
 ) (*model.RetentionControl, error) {
-	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.recentAuthenticationTTL); err != nil {
+	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.live.Recent(s.recentAuthenticationTTL)); err != nil {
 		return nil, err
 	}
 
@@ -243,7 +243,7 @@ func (s *Service) ChangeRetentionControl(
 						Principal:               inv.Principal(),
 						AuditEventID:            reference.ID,
 						AuditAt:                 reference.MutationAt,
-						RecentAuthenticationTTL: s.recentAuthenticationTTL,
+						RecentAuthenticationTTL: s.live.Recent(s.recentAuthenticationTTL),
 					},
 					ExpectedRevision:       command.ExpectedRevision,
 					ExpectedPolicyRevision: command.ExpectedPolicyRevision,

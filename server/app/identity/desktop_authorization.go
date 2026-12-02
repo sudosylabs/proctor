@@ -311,6 +311,7 @@ func (s *Service) StartDesktopAuthorization(
 	inv invocation.Invocation,
 	command StartDesktopAuthorizationCommand,
 ) (*DesktopAuthorizationStart, error) {
+	s = s.forOperation()
 	if err := s.checkDesktopAuthorizationAttempt(
 		ctx,
 		desktopAuthorizationAttemptStart,

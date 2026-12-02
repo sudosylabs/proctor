@@ -50,6 +50,7 @@ func (s *Service) BeginDesktopExternalAuthentication(
 	_ invocation.Invocation,
 	command BeginDesktopExternalAuthenticationCommand,
 ) (*model.ExternalAuthenticationStart, error) {
+	s = s.forOperation()
 	target, err := s.resolveExternalAuthentication(ctx, command.Binding, command.State)
 	if err != nil {
 		return nil, err
@@ -88,6 +89,7 @@ func (s *Service) BeginDesktopReauthenticationExternalAuthentication(
 	_ invocation.Invocation,
 	command BeginDesktopReauthenticationExternalAuthenticationCommand,
 ) (*model.ExternalAuthenticationStart, error) {
+	s = s.forOperation()
 	target, err := s.resolveExternalReauthentication(ctx, command.Binding, command.State, command.ProviderID)
 	if err != nil {
 		return nil, err
@@ -117,6 +119,7 @@ func (s *Service) BeginExternalAuthentication(
 	_ invocation.Invocation,
 	command BeginExternalAuthenticationCommand,
 ) (*model.ExternalAuthenticationStart, error) {
+	s = s.forOperation()
 	result, appErr := s.beginWithInvitationClaim(
 		ctx,
 		command.ProviderID,

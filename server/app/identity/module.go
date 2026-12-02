@@ -17,7 +17,7 @@ import (
 )
 
 // Module registers maintenance for credentials and sign-in state.
-func Module(catalog store.Catalog, keys *secretseal.Sealer, retiredRetention time.Duration, now func() time.Time) job.Module {
+func Module(catalog store.Catalog, keys *secretseal.Sealer, retiredRetention func() time.Duration, now func() time.Time) job.Module {
 	return job.Module{
 		Jobs: []job.Registration{
 			jobs.NewSessionPurge(catalog.Session(), catalog.SessionCredential(), retiredRetention, catalog.Job(), now),

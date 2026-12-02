@@ -16,8 +16,9 @@ import (
 // DeploymentCapabilities exposes what the live provider registry and mail
 // transport can do, never their secrets, so policy code can read it safely.
 type DeploymentCapabilities struct {
-	Providers ExternalProviderSource
-	Mail      mail.Sender
+	LiveAuthentication *LiveAuthentication
+	Providers          ExternalProviderSource
+	Mail               mail.Sender
 	// Health is a *mail.Health in production.
 	Health     interface{ Code() string }
 	MFAEnabled bool
@@ -28,6 +29,9 @@ type DeploymentCapabilities struct {
 func (c DeploymentCapabilities) Snapshot() AccessPolicyCapabilitySnapshot {
 	durableMail := c.Mail != nil && c.Mail.Enabled() && c.Health != nil && c.Health.Code() == mail.HealthHealthy
 	result := AccessPolicyCapabilitySnapshot{DurableMail: durableMail, MFA: c.MFAEnabled}
+	if current := c.LiveAuthentication.Active(); current != nil {
+		result.MFA = current.MFA.Enabled
+	}
 	if c.Providers == nil {
 		return result
 	}

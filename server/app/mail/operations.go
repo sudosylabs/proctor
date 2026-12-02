@@ -136,6 +136,7 @@ type OperationsDependencies struct {
 	Metrics                 MetricsReader
 	Sealer                  *secretseal.Sealer
 	RecentAuthenticationTTL time.Duration
+	CurrentRecentTTL        func() time.Duration
 	Now                     func() time.Time
 	InstitutionName         func() string
 	RekeyJobs               store.JobStore
@@ -222,7 +223,7 @@ func (s *Operations) SendTestMail(ctx context.Context, inv invocation.Invocation
 	if principal.Validate() != nil || principal.CredentialType != model.CredentialSessionAccess {
 		return DeliveryView{}, access.InvalidTokenAppError()
 	}
-	if !principal.IsRecentlyAuthenticated(s.deps.Now(), s.deps.RecentAuthenticationTTL) {
+	if !principal.IsRecentlyAuthenticated(s.deps.Now(), s.currentRecentTTL()) {
 		return DeliveryView{}, apperror.New("authentication.reauthentication_required")
 	}
 
@@ -488,7 +489,7 @@ func (s *Operations) mutate(
 	if principal.Validate() != nil || principal.CredentialType != model.CredentialSessionAccess {
 		return DeliveryView{}, access.InvalidTokenAppError()
 	}
-	if !principal.IsRecentlyAuthenticated(s.deps.Now(), s.deps.RecentAuthenticationTTL) {
+	if !principal.IsRecentlyAuthenticated(s.deps.Now(), s.currentRecentTTL()) {
 		return DeliveryView{}, apperror.New("authentication.reauthentication_required")
 	}
 
@@ -581,4 +582,11 @@ var storeErrors = apperror.StoreTable{
 	NotFound:    "resource.not_found",
 	Conflict:    "mail.conflict",
 	Unavailable: "mail.unavailable",
+}
+
+func (s *Operations) currentRecentTTL() time.Duration {
+	if s.deps.CurrentRecentTTL != nil {
+		return s.deps.CurrentRecentTTL()
+	}
+	return s.deps.RecentAuthenticationTTL
 }

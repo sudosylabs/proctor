@@ -42,6 +42,7 @@ func (s *Service) AuthenticateAccess(
 	ctx context.Context,
 	rawToken string,
 ) (*model.Principal, error) {
+	s = s.forOperation()
 	principal, err := s.authenticateAccess(ctx, rawToken)
 	operational.Record(s.operational, "authentication", "access_token", err)
 	return principal, err
@@ -53,6 +54,7 @@ func (s *Service) AuthenticateBearer(
 	ctx context.Context,
 	rawToken string,
 ) (*model.Principal, error) {
+	s = s.forOperation()
 	principal, err := s.authenticateAccess(ctx, rawToken)
 	if err == nil {
 		operational.Record(s.operational, "authentication", "bearer", nil)
@@ -214,7 +216,7 @@ func (s *Service) updateActivity(
 		return nil
 	}
 
-	lifetimes, err := s.sessionLifetimes(ctx)
+	lifetimes, err := s.issuedSessionLifetimes(ctx, resolved.Session)
 	if err != nil {
 		return err
 	}
@@ -243,6 +245,7 @@ func (s *Service) updateActivity(
 // established earlier, for callers that hold one over time; it grants nothing
 // a fresh authentication would not.
 func (s *Service) ValidatePrincipal(ctx context.Context, principal model.Principal) error {
+	s = s.forOperation()
 	return s.validatePrincipal(ctx, principal)
 }
 

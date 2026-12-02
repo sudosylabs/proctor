@@ -47,6 +47,7 @@ func (s *Service) InspectEmailVerification(
 	_ invocation.Invocation,
 	command InspectAccountTokenCommand,
 ) (*EmailVerificationInspection, error) {
+	s = s.forOperation()
 	token, user, err := s.inspectAccountToken(ctx, accountRecoveryAttemptEmailVerificationInspect, model.UserTokenEmailVerification, command)
 	if err != nil {
 		return nil, err
@@ -65,6 +66,7 @@ func (s *Service) InspectEmailChangeUndo(
 	_ invocation.Invocation,
 	command InspectAccountTokenCommand,
 ) (*EmailChangeUndoInspection, error) {
+	s = s.forOperation()
 	token, user, err := s.inspectAccountToken(ctx, accountRecoveryAttemptEmailChangeUndoInspect, model.UserTokenEmailChangeUndo, command)
 	if err != nil {
 		return nil, err

@@ -47,6 +47,7 @@ func (s *Service) RequestPasswordReset(
 	inv invocation.Invocation,
 	command RequestPasswordResetCommand,
 ) error {
+	s = s.forOperation()
 	localLoginAllowed, err := s.accessPolicy.AllowsLocalLogin(ctx)
 	if err != nil {
 		s.logHiddenRecoveryFailure(ctx, "password reset access policy lookup failed", err)
@@ -159,6 +160,7 @@ func (s *Service) CompletePasswordReset(
 	inv invocation.Invocation,
 	command CompletePasswordResetCommand,
 ) (*model.User, error) {
+	s = s.forOperation()
 	if err := s.checkAccountRecoveryRateLimit(
 		ctx,
 		accountRecoveryAttemptPasswordResetComplete,

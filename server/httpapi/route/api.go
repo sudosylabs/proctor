@@ -40,6 +40,7 @@ type API struct {
 	cookies                 Cookies
 	browserRequests         browserRequestPolicy
 	recentAuthenticationTTL time.Duration
+	currentRecentTTL        func() time.Duration
 	now                     func() time.Time
 	apiPrefix               string
 	routes                  []Entry
@@ -76,7 +77,8 @@ type Settings struct {
 	TrustedProxies []netip.Prefix
 	// RecentAuthenticationTTL is how long ago a principal may have
 	// authenticated and still satisfy a "recent" requirement.
-	RecentAuthenticationTTL time.Duration
+	RecentAuthenticationTTL        time.Duration
+	CurrentRecentAuthenticationTTL func() time.Duration
 	// Now is the clock that decides whether an authentication is recent; nil
 	// means time.Now.
 	Now func() time.Time
@@ -125,11 +127,11 @@ func New(settings Settings, authenticator Authenticator, resources ...Resource) 
 		localizer:               settings.Localizer,
 		cookies:                 cookies,
 		browserRequests:         browserRequests,
-		recentAuthenticationTTL: settings.RecentAuthenticationTTL,
-		now:                     now,
-		maxBodyBytes:            settings.MaxBodyBytes,
-		problemDocumentation:    problemDocumentation,
-		transferDeadlines:       newTransferDeadlines(settings.ReadTimeout, settings.WriteTimeout),
+		recentAuthenticationTTL: settings.RecentAuthenticationTTL, currentRecentTTL: settings.CurrentRecentAuthenticationTTL,
+		now:                  now,
+		maxBodyBytes:         settings.MaxBodyBytes,
+		problemDocumentation: problemDocumentation,
+		transferDeadlines:    newTransferDeadlines(settings.ReadTimeout, settings.WriteTimeout),
 		middleware: middlewarePolicy{
 			trustedProxies: trustedProxies(slices.Clone(settings.TrustedProxies)),
 			tracing:        settings.Tracing,
@@ -283,3 +285,10 @@ func writeJSON(writer http.ResponseWriter, status int, value any) {
 // Authenticator returns the authenticator New was given. Only the httpapi
 // tests call it.
 func (a *API) Authenticator() Authenticator { return a.authenticator }
+
+func (a *API) recentTTL() time.Duration {
+	if a.currentRecentTTL != nil {
+		return a.currentRecentTTL()
+	}
+	return a.recentAuthenticationTTL
+}

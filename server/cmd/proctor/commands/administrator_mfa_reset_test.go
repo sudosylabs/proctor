@@ -26,7 +26,7 @@ func (r unusedMFAResetInput) Read([]byte) (int, error) {
 }
 
 func TestAdministratorMFAResetIsASeparateHostCommandWithNoCredentialInput(t *testing.T) {
-	t.Parallel()
+	t.Setenv("PROCTOR_DATABASE", "postgres://db.example/proctor")
 	execute := testExecutors()
 	called := false
 	execute.resetAdministratorMFA = func(ctx context.Context, environment config.Environment, command server.AdministratorMFAResetCommand) (*server.AdministratorMFAResetResult, error) {
@@ -37,7 +37,7 @@ func TestAdministratorMFAResetIsASeparateHostCommandWithNoCredentialInput(t *tes
 		require.Equal(t, "ybndrfg8ejkmcpqxot1uwisza4", command.UserID, "forwarded path=%q command=%#v", environment.Database, command)
 		return &server.AdministratorMFAResetResult{RecoveryGeneration: 1, ReenrollmentRequired: true}, nil
 	}
-	code, stdout, stderr := executeForTest(context.Background(), []string{"administrator", "reset-mfa", "--database", "postgres://db.example/proctor",
+	code, stdout, stderr := executeForTest(context.Background(), []string{"administrator", "reset-mfa",
 		"--institution-id", " ybndrfg8ejkmcpqxot1uwisza3 ", "--user-id", " ybndrfg8ejkmcpqxot1uwisza4 "}, unusedMFAResetInput{t}, execute)
 	require.Equal(t, 0, code, "code")
 	require.True(t, called, "code")

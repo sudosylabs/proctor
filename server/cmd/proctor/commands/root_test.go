@@ -161,28 +161,38 @@ func TestRunDistinguishesUsageAndOperationalFailures(t *testing.T) {
 	require.Contains(t, stderr, "unknown command \"extra\"", "serve usage failure: code")
 }
 
-func TestPersistentConfigFlagWorksBeforeOrAfterSubcommands(t *testing.T) {
-	t.Parallel()
+func TestDatabaseAndSettingsKeyComeOnlyFromTheEnvironment(t *testing.T) {
+	t.Setenv("PROCTOR_DATABASE", "postgres://environment.example/proctor")
+	t.Setenv("PROCTOR_SETTINGS_KEY", "environment-test-key")
 
-	var paths []string
+	var received []config.Environment
 	execute := testExecutors()
 	execute.configuration.get = func(_ context.Context, environment config.Environment, _ config.SettingPath) (json.RawMessage, error) {
-		paths = append(paths, environment.Database)
+		received = append(received, environment)
 		return json.RawMessage(`"default"`), nil
 	}
 
-	for _, args := range [][]string{
-		{"--database", "postgres://first.example/proctor", "config", "get", "Log"},
-		{"config", "get", "Log", "--database", "postgres://second.example/proctor"},
-	} {
-		code, stdout, stderr := executeForTest(context.Background(), args, nil, execute)
-		require.Equal(t, 0, code, "run(%q): code=%d stdout=%q stderr", args, code, stdout)
-		require.Equal(t, "\"default\"\n", stdout, "run(%q): code=%d stdout=%q stderr", args, code, stdout)
-		require.Empty(t, stderr, "run(%q): code=%d stdout=%q stderr", args, code, stdout)
+	for _, option := range []string{"--database", "--settings-key"} {
+		argument := option + "=private-argument"
+		for _, args := range [][]string{
+			{argument, "config", "get", "Log"},
+			{"config", "get", "Log", argument},
+		} {
+			code, stdout, stderr := executeForTest(t.Context(), args, nil, execute)
+			require.Equal(t, 2, code)
+			require.Empty(t, stdout)
+			require.NotContains(t, stderr, "private-argument")
+		}
 	}
-	require.Len(t, paths, 2)
-	require.Equal(t, "postgres://first.example/proctor", paths[0])
-	require.Equal(t, "postgres://second.example/proctor", paths[1])
+	require.Empty(t, received)
+
+	code, stdout, stderr := executeForTest(t.Context(), []string{"config", "get", "Log"}, nil, execute)
+	require.Equal(t, 0, code)
+	require.NotEmpty(t, stdout)
+	require.Empty(t, stderr)
+	require.Len(t, received, 1)
+	require.Equal(t, "postgres://environment.example/proctor", received[0].Database)
+	require.Equal(t, "environment-test-key", received[0].SettingsKey)
 }
 
 func TestRunBuildsAFreshCommandTreeForEveryInvocation(t *testing.T) {

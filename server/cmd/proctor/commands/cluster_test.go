@@ -34,7 +34,7 @@ func clusterStatusFixture() operator.ClusterStatus {
 }
 
 func TestClusterStatusPrintsLeasesDiscoveryAndSchema(t *testing.T) {
-	t.Parallel()
+	t.Setenv("PROCTOR_DATABASE", "postgres://db.example/proctor")
 
 	execute := testExecutors()
 	execute.clusterStatus = func(_ context.Context, path string) (operator.ClusterStatus, error) {
@@ -42,7 +42,7 @@ func TestClusterStatusPrintsLeasesDiscoveryAndSchema(t *testing.T) {
 		return clusterStatusFixture(), nil
 	}
 
-	code, stdout, stderr := executeForTest(context.Background(), []string{"cluster", "status", "--database", "postgres://db.example/proctor"}, nil, execute)
+	code, stdout, stderr := executeForTest(context.Background(), []string{"cluster", "status"}, nil, execute)
 	require.Equal(t, 0, code, "stderr=%q", stderr)
 	require.Empty(t, stderr)
 	require.Equal(t, "database schema version 1; server schema version 1; pending migrations 0\n"+

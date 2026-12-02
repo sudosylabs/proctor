@@ -106,8 +106,7 @@ func LocalizationDefinitions() []localization.Definition {
 		"cli.cluster.status.truncated",
 
 		"cli.config.error.requires_subcommand",
-		"cli.config.flag.database",
-		"cli.config.flag.settings_key",
+
 		"cli.config.short",
 		"cli.config.get.short",
 		"cli.config.history.arguments",

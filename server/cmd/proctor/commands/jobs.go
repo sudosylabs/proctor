@@ -19,6 +19,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/operator"
 )
 
@@ -75,7 +76,7 @@ func newJobsListCommand(list jobListExecutor, text commandText) *cobra.Command {
 				))
 			}
 
-			database := startupEnvironment(command).Database
+			database := config.ReadEnvironment().Database
 
 			result, err := list(command.Context(), database, operator.JobQuery{Types: types, States: states, Limit: limit})
 			if err != nil {
@@ -120,7 +121,7 @@ func newJobsShowCommand(show jobShowExecutor, text commandText) *cobra.Command {
 			return wrapUsageError(cobra.ExactArgs(1)(command, args))
 		},
 		RunE: func(command *cobra.Command, args []string) error {
-			database := startupEnvironment(command).Database
+			database := config.ReadEnvironment().Database
 			result, err := show(command.Context(), database, args[0])
 			if err != nil {
 				return err

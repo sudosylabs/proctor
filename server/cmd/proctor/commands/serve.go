@@ -30,7 +30,7 @@ func newServeCommand(execute serveExecutor, text commandText) *cobra.Command {
 		Short:   text.value("cli.serve.short", "Run the Proctor server", nil),
 		Args:    noArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
-			environment := startupEnvironment(command)
+			environment := config.ReadEnvironment()
 			return execute(command.Context(), environment)
 		},
 	}

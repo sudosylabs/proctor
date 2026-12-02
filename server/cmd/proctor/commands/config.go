@@ -46,7 +46,7 @@ func newConfigCommand(execute configurationCommands, text commandText) *cobra.Co
 				if err != nil {
 					return err
 				}
-				value, err := execute.get(command.Context(), startupEnvironment(command), path)
+				value, err := execute.get(command.Context(), config.ReadEnvironment(), path)
 				if err != nil {
 					return err
 				}
@@ -71,7 +71,7 @@ func newConfigCommand(execute configurationCommands, text commandText) *cobra.Co
 					return err
 				}
 				defer clear(value)
-				return execute.set(command.Context(), startupEnvironment(command), path, value)
+				return execute.set(command.Context(), config.ReadEnvironment(), path, value)
 			},
 		},
 		&cobra.Command{
@@ -88,7 +88,7 @@ func newConfigCommand(execute configurationCommands, text commandText) *cobra.Co
 						return invalidSettingsPath(text)
 					}
 				}
-				history, err := execute.history(command.Context(), startupEnvironment(command), category)
+				history, err := execute.history(command.Context(), config.ReadEnvironment(), category)
 				if err != nil {
 					return err
 				}
@@ -109,7 +109,7 @@ func newConfigCommand(execute configurationCommands, text commandText) *cobra.Co
 				if err != nil || revision < 1 || !category.IsValid() {
 					return newUsageError(text.value("cli.config.rollback.invalid", "enter a known category and a positive revision number", nil))
 				}
-				return execute.rollback(command.Context(), startupEnvironment(command), category, revision)
+				return execute.rollback(command.Context(), config.ReadEnvironment(), category, revision)
 			},
 		},
 	)

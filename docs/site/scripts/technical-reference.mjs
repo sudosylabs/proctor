@@ -12,8 +12,8 @@ const cliSourceDirectory = path.join(repositoryDirectory, 'server/cmd/proctor/co
 
 const source = await readFile(environmentSourcePath, 'utf8');
 const variables = [
-  ['PROCTOR_DATABASE', 'Yes', 'PostgreSQL URL including the host and database name. Also accepted as `--database`.'],
-  ['PROCTOR_SETTINGS_KEY', 'Yes', 'Canonical standard base64 of exactly 32 bytes. Also accepted as `--settings-key`.'],
+  ['PROCTOR_DATABASE', 'Yes', 'PostgreSQL URL including the host and database name.'],
+  ['PROCTOR_SETTINGS_KEY', 'Yes', 'Canonical standard base64 of exactly 32 bytes.'],
   ['PROCTOR_CLUSTER_ADVERTISE_ADDRESS', 'No', 'Per-node Memberlist address as host:port. Leave unset for automatic detection.'],
 ];
 const declared = [...source.matchAll(/os\.Getenv\("(PROCTOR_[A-Z_]+)"\)/g)].map((match) => match[1]).sort();
@@ -43,9 +43,8 @@ const generated = [
   '| --- | --- | --- |',
   ...variables.map(([name, required, details]) => '| `' + name + '` | ' + required + ' | ' + details + ' |'),
   '',
-  'Prefer the environment variables for credentials. Command-line flags can',
-  'appear in the process list. Back up the settings key separately from the',
-  'database. Without it, the secrets are lost.',
+  'Supply credentials through the environment. Back up the settings key',
+  'separately from the database. Without it, the secrets are lost.',
   '',
   'See [configuration and secrets](../operator/configuration-and-secrets.mdx)',
   'for first start and offline recovery.',
@@ -75,8 +74,8 @@ if (check) {
     'proctor administrator recover',
     'proctor administrator reset-mfa',
     'proctor version',
-    '--database',
-    '--settings-key',
+    'PROCTOR_DATABASE',
+    'PROCTOR_SETTINGS_KEY',
     '--institution-id',
     '--user-id',
     '--enable-local-login',

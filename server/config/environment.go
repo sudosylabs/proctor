@@ -23,15 +23,13 @@ type Environment struct {
 	ClusterAdvertiseAddress string `json:"-"`
 }
 
-// ReadEnvironment uses explicit database and key flags when supplied.
-func ReadEnvironment(database, key string) Environment {
-	if database == "" {
-		database = os.Getenv("PROCTOR_DATABASE")
+// ReadEnvironment reads the bootstrap credentials and node address.
+func ReadEnvironment() Environment {
+	return Environment{
+		Database:                os.Getenv("PROCTOR_DATABASE"),
+		SettingsKey:             os.Getenv("PROCTOR_SETTINGS_KEY"),
+		ClusterAdvertiseAddress: os.Getenv("PROCTOR_CLUSTER_ADVERTISE_ADDRESS"),
 	}
-	if key == "" {
-		key = os.Getenv("PROCTOR_SETTINGS_KEY")
-	}
-	return Environment{Database: database, SettingsKey: key, ClusterAdvertiseAddress: os.Getenv("PROCTOR_CLUSTER_ADVERTISE_ADDRESS")}
 }
 
 func (e Environment) Validate() error {

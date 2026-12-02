@@ -21,7 +21,6 @@ import (
 
 	"github.com/sudosylabs/proctor/server"
 	"github.com/sudosylabs/proctor/server/app"
-	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/operator"
 )
 
@@ -142,10 +141,6 @@ func newRootCommand(stdin io.Reader, stdout, stderr io.Writer, execute executors
 		}
 		return wrapUsageError(err)
 	})
-	root.PersistentFlags().String("database", "", text.value("cli.config.flag.database",
-		"PostgreSQL database address (defaults to PROCTOR_DATABASE)", nil))
-	root.PersistentFlags().String("settings-key", "", text.value("cli.config.flag.settings_key",
-		"key that unlocks settings (defaults to PROCTOR_SETTINGS_KEY)", nil))
 
 	root.AddCommand(
 		newServeCommand(execute.serve, text),
@@ -171,10 +166,4 @@ func checkForRootUser(stderr io.Writer, effectiveUID func() int, text commandTex
 			nil,
 		),
 	)
-}
-
-func startupEnvironment(command *cobra.Command) config.Environment {
-	database, _ := command.Flags().GetString("database")
-	key, _ := command.Flags().GetString("settings-key")
-	return config.ReadEnvironment(database, key)
 }

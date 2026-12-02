@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/operator"
 )
 
@@ -40,7 +41,7 @@ func newMigrateCommand(
 			Short: text.value("cli.migrate.up.short", "Apply pending database migrations", nil),
 			Args:  noArgs,
 			RunE: func(command *cobra.Command, _ []string) error {
-				database := startupEnvironment(command).Database
+				database := config.ReadEnvironment().Database
 
 				version, err := up(command.Context(), database)
 				if err != nil {
@@ -60,7 +61,7 @@ func newMigrateCommand(
 			Short: text.value("cli.migrate.status.short", "Report applied and pending database migrations", nil),
 			Args:  noArgs,
 			RunE: func(command *cobra.Command, _ []string) error {
-				database := startupEnvironment(command).Database
+				database := config.ReadEnvironment().Database
 
 				result, err := status(command.Context(), database)
 				if err != nil {

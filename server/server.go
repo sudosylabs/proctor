@@ -388,7 +388,7 @@ func New(ctx context.Context, optionValues ...Option) (*Server, error) {
 
 	environment := settings.environment
 	if environment == nil {
-		value := config.ReadEnvironment("", "")
+		value := config.ReadEnvironment()
 		environment = &value
 	}
 	result, err := composeNode(ctx, compositionInput{

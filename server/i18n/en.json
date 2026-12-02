@@ -2416,14 +2416,6 @@
     "translation": "config requires get, set, history, or rollback"
   },
   {
-    "id": "cli.config.flag.database",
-    "translation": "PostgreSQL database address (defaults to PROCTOR_DATABASE)"
-  },
-  {
-    "id": "cli.config.flag.settings_key",
-    "translation": "key that unlocks settings (defaults to PROCTOR_SETTINGS_KEY)"
-  },
-  {
     "id": "cli.config.get.short",
     "translation": "Print stored settings as JSON with secrets masked"
   },

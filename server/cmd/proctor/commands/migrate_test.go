@@ -17,7 +17,7 @@ import (
 )
 
 func TestMigrateCommandsUseNarrowServerOperations(t *testing.T) {
-	t.Parallel()
+	t.Setenv("PROCTOR_DATABASE", "postgres://db.example/proctor")
 
 	execute := testExecutors()
 	execute.migrateUp = func(_ context.Context, path string) (int, error) {
@@ -30,14 +30,14 @@ func TestMigrateCommandsUseNarrowServerOperations(t *testing.T) {
 	}
 
 	code, stdout, stderr := executeForTest(
-		context.Background(), []string{"migrate", "up", "--database", "postgres://db.example/proctor"}, nil, execute,
+		context.Background(), []string{"migrate", "up"}, nil, execute,
 	)
 	require.Equal(t, 0, code, "up: code")
 	require.Equal(t, "database schema migrated to version 7\n", stdout, "up: code")
 	require.Empty(t, stderr, "up: code")
 
 	code, stdout, stderr = executeForTest(
-		context.Background(), []string{"migrate", "status", "--database", "postgres://db.example/proctor"}, nil, execute,
+		context.Background(), []string{"migrate", "status"}, nil, execute,
 	)
 	require.Equal(t, 0, code, "status: code")
 	require.Equal(t, "database schema version 5; server schema version 7; pending migrations 2\n", stdout, "status: code")

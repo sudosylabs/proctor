@@ -13,11 +13,10 @@ separate set of rules. For translated usage and the current flags, run
 `proctor help`, or `--help` on a command, from the exact release binary you
 run.
 
-Commands that access PostgreSQL accept `--database`. Commands that open
-settings also accept `--settings-key`. Use the corresponding
-[environment variables](./environment-variables.mdx) so the credentials stay
-out of process arguments. Both flags can appear before or after a command
-name. CLI presentation uses the standard system locale.
+Commands that access PostgreSQL read `PROCTOR_DATABASE`. Commands that open
+settings also read `PROCTOR_SETTINGS_KEY`. Supply both through the
+[environment](./environment-variables.mdx) so credentials stay out of process
+arguments and shell history. CLI presentation uses the standard system locale.
 
 ## Run a node
 

@@ -78,7 +78,7 @@ func newAdministratorCommand(
 				}
 			}
 
-			environment := startupEnvironment(command)
+			environment := config.ReadEnvironment()
 
 			result, err := recover(command.Context(), environment, server.AdministratorRecoveryCommand{
 				InstitutionID:    institutionID,

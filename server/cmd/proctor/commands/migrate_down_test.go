@@ -38,11 +38,11 @@ func migrateDownExecutors(t *testing.T, live []string, reverted *int) executors 
 }
 
 func TestMigrateDownPrintsThePlanAndRequiresConfirmation(t *testing.T) {
-	t.Parallel()
+	t.Setenv("PROCTOR_DATABASE", "postgres://db.example/proctor")
 
 	reverted := 0
 	code, stdout, stderr := executeForTest(context.Background(),
-		[]string{"migrate", "down", "--steps", "1", "--database", "postgres://db.example/proctor"}, nil, migrateDownExecutors(t, nil, &reverted))
+		[]string{"migrate", "down", "--steps", "1"}, nil, migrateDownExecutors(t, nil, &reverted))
 	require.Equal(t, 1, code)
 	require.Equal(t, baselineRollbackPlan, stdout)
 	require.Equal(t, "proctor: nothing was reverted; re-run with --confirm to revert these migrations\n", stderr)
@@ -50,22 +50,22 @@ func TestMigrateDownPrintsThePlanAndRequiresConfirmation(t *testing.T) {
 }
 
 func TestMigrateDownRevertsAfterPrintingThePlan(t *testing.T) {
-	t.Parallel()
+	t.Setenv("PROCTOR_DATABASE", "postgres://db.example/proctor")
 
 	reverted := 0
 	code, stdout, stderr := executeForTest(context.Background(),
-		[]string{"migrate", "down", "--steps", "1", "--confirm", "--database", "postgres://db.example/proctor"}, nil, migrateDownExecutors(t, nil, &reverted))
+		[]string{"migrate", "down", "--steps", "1", "--confirm"}, nil, migrateDownExecutors(t, nil, &reverted))
 	require.Equal(t, 0, code, "stderr=%q", stderr)
 	require.Equal(t, baselineRollbackPlan+"database schema reverted to version 0\n", stdout)
 	require.Equal(t, 1, reverted)
 }
 
 func TestMigrateDownRefusesWhileServingNodesAreLive(t *testing.T) {
-	t.Parallel()
+	t.Setenv("PROCTOR_DATABASE", "postgres://db.example/proctor")
 
 	reverted := 0
 	code, stdout, stderr := executeForTest(context.Background(),
-		[]string{"migrate", "down", "--steps", "1", "--confirm", "--database", "postgres://db.example/proctor"}, nil, migrateDownExecutors(t, []string{"node-a", "node-b"}, &reverted))
+		[]string{"migrate", "down", "--steps", "1", "--confirm"}, nil, migrateDownExecutors(t, []string{"node-a", "node-b"}, &reverted))
 	require.Equal(t, 1, code)
 	require.Equal(t, baselineRollbackPlan, stdout)
 	require.Contains(t, stderr, "serving nodes node-a, node-b hold a live lease")

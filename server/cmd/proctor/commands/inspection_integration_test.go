@@ -56,22 +56,22 @@ func freshInspectionDatabase(t *testing.T, ctx context.Context) (string, *sql.DB
 func TestClusterStatusIsReadOnlyIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	dataSource, database := freshInspectionDatabase(t, ctx)
+	_, database := freshInspectionDatabase(t, ctx)
 
-	code, stdout, stderr := executeForTest(ctx, []string{"--database", dataSource, "cluster", "status"}, nil, productionExecutors())
+	code, stdout, stderr := executeForTest(ctx, []string{"cluster", "status"}, nil, productionExecutors())
 	require.Equal(t, 0, code, "cluster status on an empty schema: stderr=%q", stderr)
 	require.Contains(t, stdout, "database schema version 0")
 	var tables int
 	require.NoError(t, database.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public'`).Scan(&tables))
 	require.Equal(t, 0, tables, "cluster status created a table")
 
-	code, _, stderr = executeForTest(ctx, []string{"--database", dataSource, "migrate", "up"}, nil, productionExecutors())
+	code, _, stderr = executeForTest(ctx, []string{"migrate", "up"}, nil, productionExecutors())
 	require.Equal(t, 0, code, "migrate up: stderr=%q", stderr)
 	_, err := database.ExecContext(ctx, `INSERT INTO serving_node_leases (node_id, lease_id, updated_at, expires_at)
 		VALUES ('node-a', $1, clock_timestamp(), clock_timestamp() + interval '1 minute')`, model.NewID())
 	require.NoError(t, err)
 
-	code, stdout, stderr = executeForTest(ctx, []string{"--database", dataSource, "cluster", "status", "--json"}, nil, productionExecutors())
+	code, stdout, stderr = executeForTest(ctx, []string{"cluster", "status", "--json"}, nil, productionExecutors())
 	require.Equal(t, 0, code, "cluster status: stderr=%q", stderr)
 	var status struct {
 		ServingNodes []struct {
@@ -90,14 +90,14 @@ func TestJobsCommandsReadWithoutPrintingPayloadsIntegration(t *testing.T) {
 	defer cancel()
 	dataSource, database := freshInspectionDatabase(t, ctx)
 
-	code, _, stderr := executeForTest(ctx, []string{"--database", dataSource, "jobs", "list"}, nil, productionExecutors())
+	code, _, stderr := executeForTest(ctx, []string{"jobs", "list"}, nil, productionExecutors())
 	require.Equal(t, 1, code)
 	require.Contains(t, stderr, "database has no schema yet")
 	var tables int
 	require.NoError(t, database.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public'`).Scan(&tables))
 	require.Equal(t, 0, tables, "jobs list created a table")
 
-	code, _, stderr = executeForTest(ctx, []string{"--database", dataSource, "migrate", "up"}, nil, productionExecutors())
+	code, _, stderr = executeForTest(ctx, []string{"migrate", "up"}, nil, productionExecutors())
 	require.Equal(t, 0, code, "migrate up: stderr=%q", stderr)
 	settings := sqlstore.SettingsFromConfig(dataSource, config.Default().Database)
 	writer, err := sqlstore.New(ctx, settings)
@@ -112,23 +112,23 @@ func TestJobsCommandsReadWithoutPrintingPayloadsIntegration(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, inserted)
 
-	code, stdout, stderr := executeForTest(ctx, []string{"--database", dataSource, "jobs", "list", "--type", string(model.JobTypeProfilePictureGenerateDefault), "--state", "queued"}, nil, productionExecutors())
+	code, stdout, stderr := executeForTest(ctx, []string{"jobs", "list", "--type", string(model.JobTypeProfilePictureGenerateDefault), "--state", "queued"}, nil, productionExecutors())
 	require.Equal(t, 0, code, "jobs list: stderr=%q", stderr)
 	require.Contains(t, stdout, job.ID.String())
 	require.NotContains(t, stdout, sentinel)
 
-	code, stdout, stderr = executeForTest(ctx, []string{"--database", dataSource, "jobs", "list", "--state", "failed"}, nil, productionExecutors())
+	code, stdout, stderr = executeForTest(ctx, []string{"jobs", "list", "--state", "failed"}, nil, productionExecutors())
 	require.Equal(t, 0, code, "jobs list: stderr=%q", stderr)
 	require.Equal(t, "no Jobs match\n", stdout)
 
 	for _, args := range [][]string{{"jobs", "show", job.ID.String()}, {"jobs", "show", job.ID.String(), "--json"}} {
-		code, stdout, stderr = executeForTest(ctx, append([]string{"--database", dataSource}, args...), nil, productionExecutors())
+		code, stdout, stderr = executeForTest(ctx, args, nil, productionExecutors())
 		require.Equal(t, 0, code, "run(%q): stderr=%q", args, stderr)
 		require.Contains(t, stdout, "profile_picture.generate_default", "run(%q)", args)
 		require.NotContains(t, stdout, sentinel, "run(%q)", args)
 	}
 
-	code, _, stderr = executeForTest(ctx, []string{"--database", dataSource, "jobs", "show", model.NewJobID().String()}, nil, productionExecutors())
+	code, _, stderr = executeForTest(ctx, []string{"jobs", "show", model.NewJobID().String()}, nil, productionExecutors())
 	require.Equal(t, 1, code)
 	require.Contains(t, stderr, "job not found")
 }

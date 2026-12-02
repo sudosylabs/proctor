@@ -20,7 +20,7 @@ import (
 )
 
 func TestServeReceivesContextAndConfigPath(t *testing.T) {
-	t.Parallel()
+	t.Setenv("PROCTOR_DATABASE", "postgres://db.example/proctor")
 
 	type contextKey string
 	ctx := context.WithValue(context.Background(), contextKey("request"), "present")
@@ -31,7 +31,7 @@ func TestServeReceivesContextAndConfigPath(t *testing.T) {
 		gotPath = environment.Database
 		return nil
 	}
-	code, stdout, stderr := executeForTest(ctx, []string{"serve", "--database", "postgres://db.example/proctor"}, nil, execute)
+	code, stdout, stderr := executeForTest(ctx, []string{"serve"}, nil, execute)
 	require.Equal(t, 0, code, "code")
 	require.Empty(t, stdout, "code")
 	require.Empty(t, stderr, "code")

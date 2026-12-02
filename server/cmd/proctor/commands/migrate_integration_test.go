@@ -31,13 +31,13 @@ func TestMigrateIntegration(t *testing.T) {
 	require.NotEmpty(t, dataSource, "PROCTOR_TEST_DATABASE_URL is required for integration tests")
 	t.Setenv("PROCTOR_DATABASE", dataSource)
 
-	code, stdout, stderr := executeForTest(context.Background(), []string{"--database", dataSource, "migrate", "up"}, nil, productionExecutors())
+	code, stdout, stderr := executeForTest(context.Background(), []string{"migrate", "up"}, nil, productionExecutors())
 	require.Equal(t, 0, code, "migrate up code=%d stderr=%q", code, stderr)
 	version, err := sqlstore.LocalSchemaVersion()
 	require.NoError(t, err)
 	require.Contains(t, stdout, "version "+strconv.Itoa(version))
 
-	code, stdout, stderr = executeForTest(context.Background(), []string{"--database", dataSource, "migrate", "status"}, nil, productionExecutors())
+	code, stdout, stderr = executeForTest(context.Background(), []string{"migrate", "status"}, nil, productionExecutors())
 	require.Equal(t, 0, code, "migrate status code=%d stderr=%q", code, stderr)
 	require.Contains(t, stdout, "pending migrations 0")
 }
@@ -61,7 +61,7 @@ func TestMigrateStatusIsReadOnlyIntegration(t *testing.T) {
 	fresh.Path = "/" + name
 	t.Setenv("PROCTOR_DATABASE", fresh.String())
 
-	code, stdout, stderr := executeForTest(ctx, []string{"--database", fresh.String(), "migrate", "status"}, nil, productionExecutors())
+	code, stdout, stderr := executeForTest(ctx, []string{"migrate", "status"}, nil, productionExecutors())
 	require.Equal(t, 0, code, "migrate status code=%d stderr=%q", code, stderr)
 	require.Contains(t, stdout, "pending migrations 1")
 

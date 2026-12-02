@@ -51,7 +51,7 @@ func newAdministratorMFAResetCommand(reset administratorMFAResetExecutor, text c
 				))
 			}
 
-			environment := startupEnvironment(command)
+			environment := config.ReadEnvironment()
 			if reset == nil {
 				return errors.New(text.value("cli.administrator.reset_mfa.unavailable", "administrator MFA reset is unavailable", nil))
 			}

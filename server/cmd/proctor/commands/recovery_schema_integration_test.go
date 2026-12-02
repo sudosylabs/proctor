@@ -42,12 +42,13 @@ func TestRecoveryCommandsRefuseUnmigratedSchemaIntegration(t *testing.T) {
 	require.NoError(t, err)
 	fresh.Path = "/" + name
 	t.Setenv("PROCTOR_DATABASE", fresh.String())
+	t.Setenv("PROCTOR_SETTINGS_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 	require.NoError(t, err)
 
 	institutionID, userID := model.NewID(), model.NewID()
 	for _, args := range [][]string{
-		{"--database", fresh.String(), "--settings-key", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "administrator", "recover", "--institution-id", institutionID, "--user-id", userID, "--enable-local-login"},
-		{"--database", fresh.String(), "--settings-key", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "administrator", "reset-mfa", "--institution-id", institutionID, "--user-id", userID},
+		{"administrator", "recover", "--institution-id", institutionID, "--user-id", userID, "--enable-local-login"},
+		{"administrator", "reset-mfa", "--institution-id", institutionID, "--user-id", userID},
 	} {
 		code, _, stderr := executeForTest(ctx, args, nil, productionExecutors())
 		require.NotEqual(t, 0, code)

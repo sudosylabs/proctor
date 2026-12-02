@@ -19,7 +19,7 @@ import (
 )
 
 func TestAdministratorRecoveryReadsPasswordOnlyFromPrivateInput(t *testing.T) {
-	t.Parallel()
+	t.Setenv("PROCTOR_DATABASE", "postgres://db.example/proctor")
 
 	const secret = "private-password-never-print"
 	var received server.AdministratorRecoveryCommand
@@ -31,7 +31,7 @@ func TestAdministratorRecoveryReadsPasswordOnlyFromPrivateInput(t *testing.T) {
 	}
 	code, stdout, stderr := executeForTest(context.Background(), []string{
 		"administrator", "recover",
-		"--database", "postgres://db.example/proctor",
+
 		"--institution-id", " ybndrfg8ejkmcpqxot1uwisza3 ",
 		"--user-id", " ybndrfg8ejkmcpqxot1uwisza4 ",
 		"--enable-local-login", "--rotate-password",

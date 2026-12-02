@@ -57,6 +57,7 @@ func TestSettingsPreviewUsesDraftRulesAndReadsActivityOnlyForExamChanges(t *test
 	preview, err := s.Preview(t.Context(), inv, "Log", value, revisions)
 	require.NoError(t, err)
 	require.Equal(t, []FieldProblem{{Path: "Log.MaxFieldBytes", Message: "must be between 256 and 1048576"}}, preview.Errors)
+	require.False(t, preview.LockoutRisk)
 	require.False(t, preview.AffectsExams)
 	require.False(t, preview.Reauthenticate)
 	require.Nil(t, preview.Activity)
@@ -78,11 +79,15 @@ func TestSettingsPreviewUsesDraftRulesAndReadsActivityOnlyForExamChanges(t *test
 	preview, err = s.Preview(t.Context(), inv, "Server", value, revisions)
 	require.NoError(t, err)
 	require.Empty(t, preview.Errors)
+	require.True(t, preview.LockoutRisk)
 	require.True(t, preview.AffectsExams)
 	require.True(t, preview.Reauthenticate)
 	require.Equal(t, &Activity{ActiveAttempts: 8}, preview.Activity)
 	require.Equal(t, 1, activity.calls)
 	require.Nil(t, persistence.save, "preview never writes")
+	saved, err := s.Save(t.Context(), inv, "Server", value, revisions)
+	require.NoError(t, err)
+	require.True(t, saved.LockoutRisk)
 }
 
 func TestSettingsPreviewMarksAnExplicitSecretAsChanged(t *testing.T) {

@@ -15,6 +15,9 @@ import (
 	"time"
 )
 
+// ErrStorageMoving means the installation is switching file storage and a new upload must wait.
+var ErrStorageMoving = errors.New("file storage is moving; try again shortly")
+
 // ErrFileRevisionPurgeLimit means a revision must be left intact for inspection.
 var ErrFileRevisionPurgeLimit = errors.New("file content: abandoned revision exceeds purge limit")
 

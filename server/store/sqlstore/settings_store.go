@@ -180,6 +180,9 @@ func (s SQLSettingsStore) Save(ctx context.Context, input *store.SettingsSave) (
 		if err := lockSettingsRevisions(ctx, tx, input); err != nil {
 			return store.SettingsCategory{}, err
 		}
+		if err := guardStorageMove(ctx, tx, input); err != nil {
+			return store.SettingsCategory{}, err
+		}
 		var pending pendingRow
 		if input.PendingID != "" {
 			var lockErr error

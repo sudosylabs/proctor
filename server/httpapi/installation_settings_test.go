@@ -62,7 +62,7 @@ func TestSettingsPutPassesDraftAndEveryRevisionToService(t *testing.T) {
 	require.JSONEq(t, `{"MaxFieldBytes":4000}`, string(spy.draft))
 	require.Equal(t, map[string]int64{"Log": 7, "Mail": 5}, spy.revisions)
 	require.Equal(t, `"Log-8"`, response.Header().Get("ETag"))
-	require.JSONEq(t, `{"category":"Log","revision":8}`, response.Body.String())
+	require.JSONEq(t, `{"category":"Log","revision":8,"lockout_risk":false}`, response.Body.String())
 }
 
 func (s *settingsCommandSpy) Preview(_ context.Context, inv invocation.Invocation, category config.Category,
@@ -214,7 +214,7 @@ func TestSettingsScheduleAndCancel(t *testing.T) {
 	api := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, settingsResource(spy))
 	response := serveOperatorRequest(t, api, http.MethodPut, "/api/v1/settings/Authentication", `{"value":{},"expected_revisions":{"Authentication":3},"apply_when_idle":true}`, true)
 	require.Equal(t, http.StatusAccepted, response.Code, response.Body.String())
-	require.JSONEq(t, `{"category":"Authentication","revision":3,"pending_id":"`+id+`"}`, response.Body.String())
+	require.JSONEq(t, `{"category":"Authentication","revision":3,"lockout_risk":false,"pending_id":"`+id+`"}`, response.Body.String())
 	require.Equal(t, principal.UserID, spy.actor)
 	spy.pendingID = ""
 	response = serveOperatorRequest(t, api, http.MethodDelete, "/api/v1/settings/pending/"+id, "", true)

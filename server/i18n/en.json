@@ -4496,6 +4496,14 @@
     "translation": "Request too large"
   },
   {
+    "id": "problem.file.storage_moving.detail",
+    "translation": "File storage is moving. Try the upload again shortly."
+  },
+  {
+    "id": "problem.file.storage_moving.title",
+    "translation": "File storage is moving"
+  },
+  {
     "id": "problem.forbidden.detail",
     "translation": "You are not allowed to perform this action."
   },
@@ -4558,6 +4566,14 @@
   {
     "id": "problem.settings.editing_unavailable.title",
     "translation": "This settings category cannot be edited in Desktop"
+  },
+  {
+    "id": "problem.settings.storage_move_conflict.detail",
+    "translation": "Changing the file storage location would leave existing files behind."
+  },
+  {
+    "id": "problem.settings.storage_move_conflict.title",
+    "translation": "File storage contains files"
   },
   {
     "id": "problem.too_many_requests.detail",

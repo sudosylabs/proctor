@@ -165,6 +165,9 @@ func (s *Service) applyPending(ctx context.Context, id string, parent model.JobI
 			}
 			return nil
 		}
+		if store.IsSettingsStorageMoveConflict(conflict) {
+			return s.persistence.FinishPending(ctx, id, "failed", "settings.storage_move_conflict", draft.Author, nil)
+		}
 		var prepared *store.PreparedMail
 		if s.deferred.Mail != nil && s.deferred.Mail.Enabled() {
 			prepared, err = s.deferred.Mail.PrepareSettingsChange(mail.NoticePreparation{Recipient: actor, At: s.now()}, mail.SettingsChangeDetails{

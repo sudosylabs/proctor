@@ -71,3 +71,21 @@ func TestSettingsDraftChecksRestoreSecretsAndGateEnablement(t *testing.T) {
 	_, err = service.TestDraft(t.Context(), inv, category, masked, nil)
 	require.True(t, apperror.Is(err, "settings.test.rate_limited"))
 }
+
+func TestRestartDraftRequiresPassingTestAndFlagsLockout(t *testing.T) {
+	t.Parallel()
+	cfg := config.Default()
+	candidate := cfg.Clone()
+	candidate.Server.ListenAddress = "127.0.0.1:8129"
+	category := config.Category("Server")
+	changes, err := category.Changes(cfg, candidate, nil)
+	require.NoError(t, err)
+	require.Len(t, changes, 1)
+	require.True(t, changes[0].LockoutRisk)
+	service := New(nil, nil, nil, time.Now)
+	service.EnableDraftTests(DraftTests{Registry: drafttest.Registry{category: func(context.Context, config.Config) []drafttest.Check {
+		return []drafttest.Check{{Code: "settings.check.listen"}}
+	}}, Account: func(context.Context, model.UserID, time.Duration, int) (bool, error) { return false, nil }})
+	_, err = service.checkBeforeSave(t.Context(), invocation.Operator("test"), category, preparedDraft{previous: cfg, candidate: candidate, changes: changes})
+	require.True(t, apperror.Is(err, "settings.test.failed"), "%v", err)
+}

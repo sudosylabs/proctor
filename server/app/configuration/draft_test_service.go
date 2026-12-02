@@ -10,6 +10,7 @@ package configuration
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
@@ -85,13 +86,13 @@ func (s *Service) accountTest(ctx context.Context, inv invocation.Invocation) er
 func (s *Service) checkBeforeSave(ctx context.Context, inv invocation.Invocation, category config.Category, draft preparedDraft) ([]drafttest.Check, error) {
 	before := category.EnabledFeatures(draft.previous)
 	enabled := category.EnabledFeatures(draft.candidate)
-	var required bool
+	required := slices.ContainsFunc(draft.changes, func(change config.SettingChange) bool { return change.Apply == config.SettingsRestart })
 	for feature := range enabled {
 		if !before[feature] {
 			required = true
 		}
 	}
-	if len(enabled) == 0 {
+	if len(enabled) == 0 && !required {
 		return nil, nil
 	}
 	if err := s.accountTest(ctx, inv); err != nil {

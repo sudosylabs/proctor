@@ -1552,6 +1552,7 @@ components:
         - exam.starter_workspace.unavailable
         - exam.starter_workspace.upload_expired
         - exam.unavailable
+        - file.storage_moving
         - health.not_live
         - health.not_ready
         - idempotency.conflict
@@ -1637,6 +1638,7 @@ components:
         - settings.invalid
         - settings.not_found
         - settings.revision_conflict
+        - settings.storage_move_conflict
         - settings.test.failed
         - settings.test.rate_limited
         - settings.unavailable

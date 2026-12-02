@@ -54,6 +54,7 @@ type CategoryView struct {
 
 // Preview describes validation problems and the effects of applying a draft.
 type Preview struct {
+	LockoutRisk    bool                   `json:"lockout_risk"`
 	Errors         []FieldProblem         `json:"errors"`
 	Changes        []config.SettingChange `json:"changes"`
 	AffectsExams   bool                   `json:"affects_exams"`
@@ -181,6 +182,7 @@ func (s *Service) Preview(ctx context.Context, inv invocation.Invocation, catego
 		preview.Errors = draftProblems(category, prepared.draftError)
 	}
 	for _, change := range preview.Changes {
+		preview.LockoutRisk = preview.LockoutRisk || change.LockoutRisk
 		preview.AffectsExams = preview.AffectsExams || change.AffectsExams
 		preview.Reauthenticate = preview.Reauthenticate || change.Reauthenticate
 	}

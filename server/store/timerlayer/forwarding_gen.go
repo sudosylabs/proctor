@@ -66,6 +66,7 @@ const (
 	methodChangeEmail                              methodName = "change_email"
 	methodChangeState                              methodName = "change_state"
 	methodCheckPublication                         methodName = "check_publication"
+	methodCheckStorageUpload                       methodName = "check_storage_upload"
 	methodCheckpoint                               methodName = "checkpoint"
 	methodClaim                                    methodName = "claim"
 	methodClaimAvailable                           methodName = "claim_available"
@@ -1692,6 +1693,12 @@ func (s *timedInstitutionStore) Archive(arg0 context.Context, arg1 *store.Instit
 func (s *timedSystemActivityStore) Read(arg0 context.Context) (store.SystemActivityCounts, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSystemActivity, methodRead), func(callCtx context.Context) (store.SystemActivityCounts, error) {
 		return s.next.Read(callCtx)
+	})
+}
+
+func (s *timedSettingsStore) CheckStorageUpload(arg0 context.Context) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateSettings, methodCheckStorageUpload), func(callCtx context.Context) error {
+		return s.next.CheckStorageUpload(callCtx)
 	})
 }
 

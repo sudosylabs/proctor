@@ -78,7 +78,8 @@ func (s *Service) History(ctx context.Context, inv invocation.Invocation, catego
 
 // ChangeResult includes any nonblocking warnings from validating the committed revision.
 type ChangeResult struct {
-	PendingID string
+	LockoutRisk bool
+	PendingID   string
 	store.SettingsCategory
 	Warnings []drafttest.Check
 }
@@ -180,7 +181,7 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 		return ChangeResult{}, err
 	}
 	paths := make([]string, 0, len(prepared.changes))
-	var notify bool
+	var notify, lockoutRisk bool
 	for _, changed := range prepared.changes {
 		if changed.Reauthenticate && inv.OSUser() == "" {
 			if assuranceErr := access.RequireStrongRecentSession(inv.Principal(), s.now(), prepared.recentAuthenticationTTL); assuranceErr != nil {
@@ -189,6 +190,7 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 		}
 		paths = append(paths, changed.Path)
 		notify = notify || changed.NotifyAdministrators
+		lockoutRisk = lockoutRisk || changed.LockoutRisk
 	}
 	var warnings []drafttest.Check
 	if inv.OSUser() == "" {
@@ -206,7 +208,7 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 			return ChangeResult{}, apperror.New("settings.invalid").WithField("apply_when_idle", "The change does not affect exams.")
 		}
 		pending, scheduleErr := s.schedule(ctx, prepared.candidate, input, notify)
-		return ChangeResult{SettingsCategory: store.SettingsCategory{Category: string(category), Revision: input.ExpectedRevision},
+		return ChangeResult{LockoutRisk: lockoutRisk, SettingsCategory: store.SettingsCategory{Category: string(category), Revision: input.ExpectedRevision},
 			PendingID: pending.ID, Warnings: warnings}, scheduleErr
 	}
 	saved, err := s.saveWithCurrentDataKey(ctx, prepared.candidate, input)
@@ -218,7 +220,7 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 			s.notify(ctx, institution, author.UserID, saved, paths)
 		}
 	}
-	return ChangeResult{SettingsCategory: saved, Warnings: warnings}, err
+	return ChangeResult{LockoutRisk: lockoutRisk, SettingsCategory: saved, Warnings: warnings}, err
 }
 
 func draftProblemFields(category config.Category, err error) map[string]string {
@@ -266,6 +268,9 @@ type settingsAuditAttempt struct {
 func settingsFailureCode(err error) string {
 	var conflict *store.ErrConflict
 	if errors.As(err, &conflict) {
+		if store.IsSettingsStorageMoveConflict(conflict) {
+			return "settings.storage_move_conflict"
+		}
 		return "settings.revision_conflict"
 	}
 	if errors.Is(err, ErrEditingUnavailable) {

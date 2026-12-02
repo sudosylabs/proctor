@@ -141,6 +141,7 @@ type SettingsCertificate struct {
 // SettingsStore owns the configuration revision and its author record. Values
 // crossing this boundary contain only sealed forms of declared secrets.
 type SettingsStore interface {
+	CheckStorageUpload(context.Context) error
 	ListPending(context.Context) ([]PendingSettings, error)
 	PendingDraft(context.Context, string) (PendingSettingsDraft, error)
 	ScheduleSettings(context.Context, *SettingsSave, bool, *model.Job) (PendingSettings, error)
@@ -170,6 +171,12 @@ type SettingsStore interface {
 func IsSettingsDataKeyConflict(err error) bool {
 	conflict, ok := errors.AsType[*ErrConflict](err)
 	return ok && conflict.Resource == "settings" && conflict.Constraint == "data key"
+}
+
+// IsSettingsStorageMoveConflict reports that a move would leave stored files behind.
+func IsSettingsStorageMoveConflict(err error) bool {
+	conflict, ok := errors.AsType[*ErrConflict](err)
+	return ok && conflict.Resource == "settings" && conflict.Constraint == "storage move"
 }
 
 // OpenSettingsKeyRing opens the data-key copies addressed to the supplied settings key.

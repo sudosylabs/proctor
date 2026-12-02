@@ -449,6 +449,9 @@ func (i *ownedInfrastructure) acquireCacheMailerAndVFS(ctx context.Context, cfg 
 		i.resources.VFS = filesystem
 	}
 
+	if i.settingsSealer != nil {
+		i.resources.VFS = storageUploadFence{FileSystem: i.resources.VFS, settings: i.resources.Persistence.Settings()}
+	}
 	if metricsModule.Enabled() {
 		i.resources.VFS = metrics.WrapVFS(i.resources.VFS, cfg.VFS.Backend, metricsModule)
 	}

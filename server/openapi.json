@@ -23366,6 +23366,7 @@
           "exam.starter_workspace.unavailable",
           "exam.starter_workspace.upload_expired",
           "exam.unavailable",
+          "file.storage_moving",
           "health.not_live",
           "health.not_ready",
           "idempotency.conflict",
@@ -23451,6 +23452,7 @@
           "settings.invalid",
           "settings.not_found",
           "settings.revision_conflict",
+          "settings.storage_move_conflict",
           "settings.test.failed",
           "settings.test.rate_limited",
           "settings.unavailable",
@@ -38018,6 +38020,9 @@
           "category": {
             "$ref": "#/components/schemas/SettingsCategoryKey"
           },
+          "lockout_risk": {
+            "type": "boolean"
+          },
           "pending_id": {
             "description": "Identifier of the scheduled change.",
             "type": "string"
@@ -38035,6 +38040,7 @@
           }
         },
         "required": [
+          "lockout_risk",
           "category",
           "revision"
         ],
@@ -38104,6 +38110,9 @@
           "limits": {
             "$ref": "#/components/schemas/SettingsFieldLimits"
           },
+          "lockout_risk": {
+            "type": "boolean"
+          },
           "notify_administrators": {
             "type": "boolean"
           },
@@ -38151,6 +38160,7 @@
           }
         },
         "required": [
+          "lockout_risk",
           "path",
           "type",
           "label_key",
@@ -38390,6 +38400,9 @@
                   ],
                   "type": "string"
                 },
+                "lockout_risk": {
+                  "type": "boolean"
+                },
                 "notify_administrators": {
                   "type": "boolean"
                 },
@@ -38405,6 +38418,7 @@
                 "apply",
                 "affects_exams",
                 "reauthenticate",
+                "lockout_risk",
                 "notify_administrators"
               ],
               "type": "object"
@@ -38430,11 +38444,15 @@
             },
             "type": "array"
           },
+          "lockout_risk": {
+            "type": "boolean"
+          },
           "reauthenticate": {
             "type": "boolean"
           }
         },
         "required": [
+          "lockout_risk",
           "errors",
           "changes",
           "affects_exams",
@@ -67549,6 +67567,7 @@
               "application/json": {
                 "example": {
                   "category": "Log",
+                  "lockout_risk": false,
                   "revision": 4
                 },
                 "schema": {
@@ -67635,6 +67654,7 @@
           "settings.not_found",
           "request.invalid",
           "settings.revision_conflict",
+          "settings.storage_move_conflict",
           "settings.test.failed",
           "settings.test.rate_limited",
           "settings.data_key_conflict",
@@ -67966,12 +67986,14 @@
                     {
                       "affects_exams": false,
                       "apply": "live",
+                      "lockout_risk": false,
                       "notify_administrators": false,
                       "path": "Log.Targets.0.Level",
                       "reauthenticate": false
                     }
                   ],
                   "errors": [],
+                  "lockout_risk": false,
                   "reauthenticate": false
                 },
                 "schema": {
@@ -68098,6 +68120,7 @@
               "application/json": {
                 "example": {
                   "category": "Log",
+                  "lockout_risk": false,
                   "revision": 4
                 },
                 "schema": {
@@ -68169,6 +68192,7 @@
           "settings.not_found",
           "request.invalid",
           "settings.revision_conflict",
+          "settings.storage_move_conflict",
           "settings.test.failed",
           "settings.test.rate_limited",
           "settings.data_key_conflict",

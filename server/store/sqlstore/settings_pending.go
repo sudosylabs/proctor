@@ -80,6 +80,9 @@ func (s SQLSettingsStore) ScheduleSettings(ctx context.Context, input *store.Set
 		if err := lockSettingsRevisions(ctx, tx, input); err != nil {
 			return store.PendingSettings{}, err
 		}
+		if err := guardStorageMove(ctx, tx, input); err != nil {
+			return store.PendingSettings{}, err
+		}
 		key, err := settingsPrimaryDataKey(ctx, tx)
 		if err != nil {
 			return store.PendingSettings{}, err

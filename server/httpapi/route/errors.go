@@ -237,6 +237,9 @@ func ProblemStatuses() map[string]int {
 // presented through the generated code table. Any other error becomes a generic
 // correlated internal response, so no internal detail reaches the client.
 func WriteError(writer http.ResponseWriter, request *http.Request, err error) {
+	if errors.Is(err, model.ErrStorageMoving) {
+		err = apperror.New("file.storage_moving")
+	}
 	if requestBodyTooLarge(err) {
 		writeRequestTooLarge(writer, request)
 		return

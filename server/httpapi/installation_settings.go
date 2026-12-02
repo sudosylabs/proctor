@@ -98,6 +98,7 @@ type settingsFieldProblem struct {
 }
 
 type settingsPreviewResponse struct {
+	LockoutRisk    bool                     `json:"lockout_risk"`
 	Errors         []settingsFieldProblem   `json:"errors"`
 	Changes        []settingsChangeResponse `json:"changes"`
 	AffectsExams   bool                     `json:"affects_exams"`
@@ -105,13 +106,7 @@ type settingsPreviewResponse struct {
 	Activity       *systemActivityResponse  `json:"activity,omitempty"`
 }
 
-type settingsChangeResponse struct {
-	Path                 string `json:"path"`
-	Apply                string `json:"apply"`
-	AffectsExams         bool   `json:"affects_exams"`
-	Reauthenticate       bool   `json:"reauthenticate"`
-	NotifyAdministrators bool   `json:"notify_administrators"`
-}
+type settingsChangeResponse config.SettingChange
 
 type settingsPendingItem struct {
 	ID        string       `json:"id"`
@@ -149,10 +144,11 @@ type settingsChecklistItem struct {
 }
 
 type settingsChangedResponse struct {
-	PendingID string   `json:"pending_id,omitempty"`
-	Warnings  []string `json:"warnings,omitempty"`
-	Category  string   `json:"category"`
-	Revision  int64    `json:"revision"`
+	LockoutRisk bool     `json:"lockout_risk"`
+	PendingID   string   `json:"pending_id,omitempty"`
+	Warnings    []string `json:"warnings,omitempty"`
+	Category    string   `json:"category"`
+	Revision    int64    `json:"revision"`
 }
 
 type settingsTestResponse struct {
@@ -199,7 +195,7 @@ func settingsResource(service settingsService) route.Resource {
 	byCategory := append(append([]string{}, common...), "settings.not_found")
 	draft := append(append([]string{}, byCategory...), "request.invalid", "settings.revision_conflict")
 	write := append(append([]string{}, draft...), "settings.editing_unavailable", "settings.invalid", "settings.data_key_conflict",
-		"settings.test.failed", "settings.test.rate_limited",
+		"settings.storage_move_conflict", "settings.test.failed", "settings.test.rate_limited",
 		"authentication.strong_required", "authentication.reauthentication_required", "audit.unavailable", "audit.internal")
 	endpoint := func(method, path string, codes []string, handle route.Operation) route.Endpoint {
 		return route.Endpoint{Method: method, Path: path, Auth: route.AuthSessionRequired, Errors: codes, Handle: handle}
@@ -244,6 +240,9 @@ func settingsDraftError(err error) error {
 }
 
 func settingsWriteError(err error) error {
+	if store.IsSettingsStorageMoveConflict(err) {
+		return apperror.New("settings.storage_move_conflict")
+	}
 	if errors.Is(err, configuration.ErrEditingUnavailable) {
 		return apperror.New("settings.editing_unavailable")
 	}
@@ -338,9 +337,9 @@ func (h settingsHandlers) preview(r route.Request) (route.Result, error) {
 		return route.Result{}, settingsDraftError(err)
 	}
 	out := settingsPreviewResponse{
-		Errors:       make([]settingsFieldProblem, 0, len(result.Errors)),
-		Changes:      make([]settingsChangeResponse, 0, len(result.Changes)),
-		AffectsExams: result.AffectsExams, Reauthenticate: result.Reauthenticate,
+		Errors:      make([]settingsFieldProblem, 0, len(result.Errors)),
+		Changes:     make([]settingsChangeResponse, 0, len(result.Changes)),
+		LockoutRisk: result.LockoutRisk, AffectsExams: result.AffectsExams, Reauthenticate: result.Reauthenticate,
 	}
 	for _, problem := range result.Errors {
 		out.Errors = append(out.Errors, settingsFieldProblem(problem))
@@ -542,7 +541,8 @@ func settingsSaved(result configuration.ChangeResult) route.Result {
 	for _, check := range result.Warnings {
 		warnings = append(warnings, check.Code)
 	}
-	out := settingsChangedResponse{PendingID: result.PendingID, Category: result.Category, Revision: result.Revision, Warnings: warnings}
+	out := settingsChangedResponse{LockoutRisk: result.LockoutRisk, PendingID: result.PendingID,
+		Category: result.Category, Revision: result.Revision, Warnings: warnings}
 	if result.PendingID != "" {
 		return route.JSON(http.StatusAccepted, out).WithHeaders(privateNoStoreHeaders())
 	}

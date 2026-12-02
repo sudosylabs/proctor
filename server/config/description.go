@@ -36,6 +36,7 @@ type SettingDescription struct {
 	Secret               bool              `json:"secret"`
 	DestinationFields    []string          `json:"destination_fields,omitempty"`
 	Apply                string            `json:"apply"`
+	LockoutRisk          bool              `json:"lockout_risk"`
 	AffectsExams         bool              `json:"affects_exams"`
 	EnablesFeature       bool              `json:"enables_feature"`
 	Reauthenticate       bool              `json:"reauthenticate"`
@@ -132,6 +133,7 @@ func describeSetting(field reflect.StructField, path string) []SettingDescriptio
 		Path: path, Type: kind, LabelKey: key + ".label", HelpKey: key + ".help",
 		Limits: definition.Limits, VisibleWhen: definition.VisibleWhen, Secret: secret != "",
 		Apply: apply, AffectsExams: apply == SettingsRestart || withinSetting(path, "Authentication.External"),
+		LockoutRisk:          path == "Server.ListenAddress" || path == "Server.PublicURL" || withinSetting(path, "Server.TLS"),
 		EnablesFeature:       enablesFeature(path),
 		Reauthenticate:       apply == SettingsRestart || secret != "" || notify || settingsNeedsStrongSession(path),
 		NotifyAdministrators: notify,

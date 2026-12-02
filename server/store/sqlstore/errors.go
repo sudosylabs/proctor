@@ -13,6 +13,7 @@ import (
 
 	"github.com/lib/pq"
 
+	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
@@ -68,6 +69,8 @@ func translateIntegrityError(err error) error {
 		return err
 	}
 	switch string(pqErr.Code) {
+	case "P7501":
+		return model.ErrStorageMoving
 	case postgresUniqueViolation,
 		postgresForeignKeyViolation,
 		postgresCheckViolation,

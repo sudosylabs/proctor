@@ -205,6 +205,7 @@ paths:
         - settings.not_found
         - request.invalid
         - settings.revision_conflict
+        - settings.storage_move_conflict
         - settings.test.failed
         - settings.test.rate_limited
         - settings.data_key_conflict
@@ -292,6 +293,7 @@ paths:
               example:
                 category: Log
                 revision: 4
+                lockout_risk: false
         '202':
           description: Scheduled for the next interval with no open sitting or active attempt.
           headers:
@@ -413,9 +415,11 @@ paths:
                 changes:
                   - path: Log.Targets.0.Level
                     apply: live
+                    lockout_risk: false
                     affects_exams: false
                     reauthenticate: false
                     notify_administrators: false
+                lockout_risk: false
                 affects_exams: false
                 reauthenticate: false
         '400':
@@ -724,6 +728,7 @@ paths:
         - settings.not_found
         - request.invalid
         - settings.revision_conflict
+        - settings.storage_move_conflict
         - settings.test.failed
         - settings.test.rate_limited
         - settings.data_key_conflict
@@ -795,6 +800,7 @@ paths:
               example:
                 category: Log
                 revision: 4
+                lockout_risk: false
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -960,6 +966,7 @@ components:
       type: object
       additionalProperties: false
       required:
+        - lockout_risk
         - path
         - type
         - label_key
@@ -974,6 +981,8 @@ components:
         - enables_feature
         - notify_administrators
       properties:
+        lockout_risk:
+          type: boolean
         path:
           type: string
         type:
@@ -1181,9 +1190,12 @@ components:
       type: object
       additionalProperties: false
       required:
+        - lockout_risk
         - category
         - revision
       properties:
+        lockout_risk:
+          type: boolean
         pending_id:
           type: string
           description: Identifier of the scheduled change.
@@ -1200,11 +1212,14 @@ components:
       type: object
       additionalProperties: false
       required:
+        - lockout_risk
         - errors
         - changes
         - affects_exams
         - reauthenticate
       properties:
+        lockout_risk:
+          type: boolean
         errors:
           type: array
           items:
@@ -1228,6 +1243,7 @@ components:
               - apply
               - affects_exams
               - reauthenticate
+              - lockout_risk
               - notify_administrators
             properties:
               path:
@@ -1240,6 +1256,8 @@ components:
               affects_exams:
                 type: boolean
               reauthenticate:
+                type: boolean
+              lockout_risk:
                 type: boolean
               notify_administrators:
                 type: boolean

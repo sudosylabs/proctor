@@ -131,7 +131,7 @@ func describeSetting(field reflect.StructField, path string) []SettingDescriptio
 		Path: path, Type: kind, LabelKey: key + ".label", HelpKey: key + ".help",
 		Limits: definition.Limits, VisibleWhen: definition.VisibleWhen, Secret: secret != "",
 		Apply: apply, AffectsExams: apply == SettingsRestart || withinSetting(path, "Authentication.External"),
-		Reauthenticate:       apply == SettingsRestart || secret != "" || notify,
+		Reauthenticate:       apply == SettingsRestart || secret != "" || notify || settingsNeedsStrongSession(path),
 		NotifyAdministrators: notify,
 	}
 	if secret != "" && secret != "-" {
@@ -203,8 +203,15 @@ func withinSetting(path, prefix string) bool {
 
 func settingsAffectsAdministration(path string) bool {
 	return slices.ContainsFunc([]string{
-		"Authentication", "Server.ListenAddress", "Server.PublicURL", "Server.TrustedProxies", "Server.TLS",
-		"Database", "Cache", "Cluster", "VFS", "FileContent", "Execution.Hosts",
+		"Authentication.External", "Authentication.MFA", "Authentication.Bootstrap.Secret",
+		"Server.ListenAddress", "Server.PublicURL", "Server.TrustedProxies", "Server.TLS", "Cluster", "VFS",
+	}, func(prefix string) bool { return withinSetting(path, prefix) })
+}
+
+func settingsNeedsStrongSession(path string) bool {
+	return slices.ContainsFunc([]string{
+		"Authentication",
+		"Database", "Cache", "FileContent", "Execution.Hosts",
 		"Mail.Backend", "Mail.SMTP", "Metrics.ListenAddress", "Metrics.TLS",
 		"Tracing.EndpointURL", "Assistant.Providers[].BaseURL",
 		"Log.Targets[].File", "Log.Targets[].Type",

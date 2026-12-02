@@ -85,3 +85,27 @@ func requireDescribedFields(t *testing.T, typ reflect.Type, path string, paths m
 		requireDescribedFields(t, typ.Elem(), path+".*", paths)
 	}
 }
+
+func TestAdministratorNoticeAndAssuranceForSettingsChanges(t *testing.T) {
+	before := Default()
+	after := before.Clone()
+	after.Database.MaxOpenConnections++
+	after.Server.TLS.Mode = ServerTLSModeStatic
+	after.Authentication.Sessions.IdleTTL.Duration++
+	for _, tc := range []struct {
+		category Category
+		path     string
+		notify   bool
+	}{
+		{"Database", "Database.MaxOpenConnections", false},
+		{"Server", "Server.TLS.Mode", true},
+		{"Authentication", "Authentication.Sessions.IdleTTL", false},
+	} {
+		changes, err := tc.category.Changes(before, after, nil)
+		require.NoError(t, err)
+		require.Len(t, changes, 1)
+		require.Equal(t, tc.path, changes[0].Path)
+		require.Equal(t, tc.notify, changes[0].NotifyAdministrators, tc.path)
+		require.True(t, changes[0].Reauthenticate, tc.path)
+	}
+}

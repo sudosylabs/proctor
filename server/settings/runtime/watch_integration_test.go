@@ -11,6 +11,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -44,10 +45,20 @@ func (n stoppableNotifications) ListenSettings(parent context.Context, wake func
 	return n.db.ListenSettings(ctx, wake)
 }
 
+func migrateTemplate(dataSource string) error {
+	db, err := sqlstore.New(context.Background(), sqlstore.BootstrapSettings(dataSource))
+	if err != nil {
+		return err
+	}
+	_, err = db.ApplyPendingMigrations(context.Background())
+	return errors.Join(err, db.Close())
+}
+
 func TestSettingsWatcherAppliesNotificationsAndKeepsPolling(t *testing.T) {
 	ctx := t.Context()
-	dataSource := os.Getenv(testdb.Variable)
-	require.NotEmpty(t, dataSource)
+	// The seed fixes the database to one settings key, so each run needs its
+	// own database.
+	dataSource := testdb.Isolated(t, migrateTemplate)
 	open := func() *sqlstore.SQLStore {
 		t.Helper()
 		db, err := sqlstore.New(ctx, sqlstore.BootstrapSettings(dataSource))
@@ -56,8 +67,6 @@ func TestSettingsWatcherAppliesNotificationsAndKeepsPolling(t *testing.T) {
 		return db
 	}
 	writer, reader := open(), open()
-	_, err := writer.ApplyPendingMigrations(ctx)
-	require.NoError(t, err)
 	raw, err := settings.GenerateSettingsSecret()
 	require.NoError(t, err)
 	key, err := settings.NewSettingsKey(raw)

@@ -391,8 +391,7 @@ func composeApplicationDependencies(
 	// An invalid authentication category can fall back to a configuration
 	// with no setup secret. The node serves with setup closed until recovery
 	// supplies a secret, rather than opening setup to an unauthenticated caller.
-	if capabilities.settingsSnapshot != nil && snapshot.Authentication.Bootstrap.Secret == "" &&
-		!snapshot.Authentication.Bootstrap.DevelopmentMode {
+	if capabilities.settingsSnapshot != nil && snapshot.Authentication.Bootstrap.Secret == "" {
 		return applicationDeps, nil
 	}
 	applicationDeps.BootstrapProtection, err = identity.ResolveBootstrapProtection(ctx,

@@ -16,6 +16,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -116,6 +117,14 @@ func TestNodeServesStaticTLSFromStoredSettings(t *testing.T) {
 
 	tlsNode, err := New(ctx, WithEnvironment(environment))
 	require.NoError(t, err)
+	var address string
+	tlsNode.components.listen = func(network, bind string) (net.Listener, error) {
+		listener, err := net.Listen(network, bind)
+		if err == nil {
+			address = listener.Addr().String()
+		}
+		return listener, err
+	}
 	stop := runSettingsNode(t, tlsNode)
 	defer stop()
 	roots := x509.NewCertPool()
@@ -123,7 +132,7 @@ func TestNodeServesStaticTLSFromStoredSettings(t *testing.T) {
 	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, ServerName: "proctor.example.edu", MinVersion: tls.VersionTLS12}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+tlsNode.listener.Addr().String()+"/health/ready", nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+address+"/health/ready", nil)
 	require.NoError(t, err)
 	response, err := client.Do(request)
 	require.NoError(t, err)

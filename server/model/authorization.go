@@ -900,6 +900,7 @@ var actionDefinitions = map[Action]ActionDefinition{
 	ActionAuthenticationEmailChangeUndo:           {Action: ActionAuthenticationEmailChangeUndo, AuditKind: AuditKindChange, EventOnly: true},
 	ActionAuthenticationAdministratorRecovery:     {Action: ActionAuthenticationAdministratorRecovery, AuditKind: AuditKindChange, EventOnly: true},
 	ActionAuthenticationAdministratorMFAReset:     {Action: ActionAuthenticationAdministratorMFAReset, AuditKind: AuditKindChange, EventOnly: true},
+	ActionConfigurationChange:                     {Action: ActionConfigurationChange, AuditKind: AuditKindChange, EventOnly: true},
 	ActionInstallationBootstrap:                   {Action: ActionInstallationBootstrap, AuditKind: AuditKindChange, EventOnly: true},
 	ActionRoleSystemAdminReconcile:                {Action: ActionRoleSystemAdminReconcile, AuditKind: AuditKindChange, EventOnly: true},
 	ActionInvitationAccept:                        {Action: ActionInvitationAccept, AuditKind: AuditKindChange, EventOnly: true},

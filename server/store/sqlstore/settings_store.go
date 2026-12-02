@@ -125,7 +125,10 @@ func (s SQLSettingsStore) Save(ctx context.Context, input *store.SettingsSave) (
 			return store.SettingsCategory{}, fmt.Errorf("update settings category: %w", err)
 		}
 		result := row.category()
-		return result, insertSettingsHistory(ctx, tx, result, input.Author, input.ChangedPaths)
+		if err := insertSettingsHistory(ctx, tx, result, input.Author, input.ChangedPaths); err != nil {
+			return store.SettingsCategory{}, err
+		}
+		return result, recordSettingsAudit(ctx, tx, result, input.Author, input.ChangedPaths)
 	})
 	if err != nil {
 		return store.SettingsCategory{}, err
@@ -138,6 +141,37 @@ func (s SQLSettingsStore) Save(ctx context.Context, input *store.SettingsSave) (
 		s.settings.Diagnostics.WarnContext(ctx, "could not notify nodes of a settings change", logging.String("category", result.Category))
 	}
 	return result, nil
+}
+
+func recordSettingsAudit(ctx context.Context, tx *sqlxTxWrapper, revision store.SettingsCategory, author store.SettingsAuthor, paths []string) error {
+	var institution model.InstitutionID
+	err := tx.Get(ctx, &institution, `SELECT id FROM institutions WHERE singleton AND archived_at IS NULL`)
+	// Before setup, the revision row is the durable operator audit. There
+	// is no Institution resource for the general audit stream yet.
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("resolve settings audit scope: %w", err)
+	}
+	parameters, err := json.Marshal(struct {
+		Category     string                   `json:"category"`
+		Revision     int64                    `json:"revision"`
+		AuthorKind   store.SettingsAuthorKind `json:"author_kind"`
+		AuthorOSUser string                   `json:"author_os_user,omitempty"`
+		ChangedPaths []string                 `json:"changed_paths"`
+	}{revision.Category, revision.Revision, author.Kind, author.OSUser, paths})
+	if err != nil {
+		return errors.New("encode settings audit metadata")
+	}
+	_, err = insertAuditEventAt(ctx, tx, &model.AuditEvent{
+		Action: string(model.ActionConfigurationChange), ActorID: author.UserID,
+		Resource:  model.Resource{Type: model.ResourceInstitution, ID: institution.String()},
+		ScopeType: model.RoleScopeInstitution, ScopeID: institution.String(),
+		Status: model.AuditStatusSuccess, RequestID: model.NewID(), NodeID: "configuration",
+		Parameters: parameters,
+	}, revision.UpdatedAt)
+	return err
 }
 
 func validSettingsAuthor(author store.SettingsAuthor) bool {

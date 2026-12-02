@@ -407,6 +407,7 @@ var auditActionSummaryVariables = map[model.Action][]string{
 	model.ActionExamView:                                {"Actor", "Resource"},
 	model.ActionExamViewOverride:                        {"Actor", "Resource"},
 	model.ActionExternalIdentityManage:                  {"Actor", "Resource"},
+	model.ActionConfigurationChange:                     {"Actor"},
 	model.ActionInstallationBootstrap:                   {"Actor"},
 	model.ActionInstitutionManage:                       {"Actor"},
 	model.ActionInvitationAccept:                        {"Actor"},

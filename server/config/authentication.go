@@ -108,7 +108,6 @@ type Authentication struct {
 
 func defaultAuthentication() Authentication {
 	return Authentication{
-		Bootstrap: Bootstrap{DevelopmentMode: true},
 		Password: Password{
 			MaximumConcurrentOperations: 2,
 			MinimumLength:               12,

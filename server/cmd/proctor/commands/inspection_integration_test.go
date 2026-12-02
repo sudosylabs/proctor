@@ -50,7 +50,7 @@ func freshInspectionDatabase(t *testing.T, ctx context.Context) (string, *sql.DB
 	database, err := sql.Open("postgres", fresh.String())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = database.Close() })
-	return parsed.String(), database
+	return fresh.String(), database
 }
 
 func TestClusterStatusIsReadOnlyIntegration(t *testing.T) {

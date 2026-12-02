@@ -37,6 +37,7 @@ type SettingDescription struct {
 	DestinationFields    []string          `json:"destination_fields,omitempty"`
 	Apply                string            `json:"apply"`
 	AffectsExams         bool              `json:"affects_exams"`
+	EnablesFeature       bool              `json:"enables_feature"`
 	Reauthenticate       bool              `json:"reauthenticate"`
 	NotifyAdministrators bool              `json:"notify_administrators"`
 }
@@ -131,6 +132,7 @@ func describeSetting(field reflect.StructField, path string) []SettingDescriptio
 		Path: path, Type: kind, LabelKey: key + ".label", HelpKey: key + ".help",
 		Limits: definition.Limits, VisibleWhen: definition.VisibleWhen, Secret: secret != "",
 		Apply: apply, AffectsExams: apply == SettingsRestart || withinSetting(path, "Authentication.External"),
+		EnablesFeature:       enablesFeature(path),
 		Reauthenticate:       apply == SettingsRestart || secret != "" || notify || settingsNeedsStrongSession(path),
 		NotifyAdministrators: notify,
 	}
@@ -141,6 +143,9 @@ func describeSetting(field reflect.StructField, path string) []SettingDescriptio
 		}
 	}
 
+	if path == "Mail.SMTP.Password" {
+		description.DestinationFields = append(description.DestinationFields, "Mail.SMTP.ServerName")
+	}
 	out := []SettingDescription{description}
 	if kind == "object_list" {
 		out = append(out, describeChildren(typ.Elem(), path+"[]")...)
@@ -206,6 +211,36 @@ func settingsAffectsAdministration(path string) bool {
 		"Authentication.External", "Authentication.MFA", "Authentication.Bootstrap.Secret",
 		"Server.ListenAddress", "Server.PublicURL", "Server.TrustedProxies", "Server.TLS", "Cluster", "VFS",
 	}, func(prefix string) bool { return withinSetting(path, prefix) })
+}
+
+func enablesFeature(path string) bool {
+	switch path {
+	case "Mail.Enabled", "Metrics.Enabled", "Tracing.Enabled", "Execution.Enabled", "Assistant.Enabled", "Authentication.External.Providers[].Enabled":
+		return true
+	default:
+		return false
+	}
+}
+
+// EnabledFeatures keys provider switches by provider ID so list reordering
+// cannot hide a new activation or require a redundant test.
+func (c Category) EnabledFeatures(cfg Config) map[string]bool {
+	enabled := make(map[string]bool)
+	if c == "Authentication" {
+		for _, provider := range cfg.Authentication.External.Providers {
+			if provider.Enabled {
+				enabled[provider.ID] = true
+			}
+		}
+		return enabled
+	}
+	if enablesFeature(string(c) + ".Enabled") {
+		field, _ := c.field()
+		if reflect.ValueOf(cfg).FieldByIndex(field.Index).FieldByName("Enabled").Bool() {
+			enabled[string(c)] = true
+		}
+	}
+	return enabled
 }
 
 func settingsNeedsStrongSession(path string) bool {

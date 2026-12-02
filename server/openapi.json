@@ -23451,6 +23451,8 @@
           "settings.invalid",
           "settings.not_found",
           "settings.revision_conflict",
+          "settings.test.failed",
+          "settings.test.rate_limited",
           "settings.unavailable",
           "student_progression.conflict",
           "student_progression.effective_date_conflict",
@@ -38019,6 +38021,12 @@
             "format": "int64",
             "minimum": 1,
             "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -38068,6 +38076,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "enables_feature": {
+            "type": "boolean"
           },
           "help": {
             "type": "string"
@@ -38142,6 +38153,7 @@
           "apply",
           "affects_exams",
           "reauthenticate",
+          "enables_feature",
           "notify_administrators"
         ],
         "type": "object"
@@ -38535,12 +38547,49 @@
       "SettingsTestResponse": {
         "additionalProperties": false,
         "properties": {
-          "available": {
-            "type": "boolean"
+          "checks": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "passed": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "code",
+                "passed",
+                "message"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "tested_on": {
+            "additionalProperties": false,
+            "properties": {
+              "hostname": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "hostname"
+            ],
+            "type": "object"
           }
         },
         "required": [
-          "available"
+          "tested_on",
+          "checks"
         ],
         "type": "object"
       },
@@ -67414,6 +67463,9 @@
           "409": {
             "$ref": "#/components/responses/Conflict"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "500": {
             "$ref": "#/components/responses/InternalError"
           },
@@ -67447,6 +67499,8 @@
           "settings.not_found",
           "request.invalid",
           "settings.revision_conflict",
+          "settings.test.failed",
+          "settings.test.rate_limited",
           "settings.data_key_conflict",
           "settings.editing_unavailable",
           "settings.invalid",
@@ -67943,6 +67997,9 @@
           "409": {
             "$ref": "#/components/responses/Conflict"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "500": {
             "$ref": "#/components/responses/InternalError"
           },
@@ -67976,6 +68033,8 @@
           "settings.not_found",
           "request.invalid",
           "settings.revision_conflict",
+          "settings.test.failed",
+          "settings.test.rate_limited",
           "settings.data_key_conflict",
           "settings.editing_unavailable",
           "settings.invalid",
@@ -67997,7 +68056,7 @@
     },
     "/api/v1/settings/{category}/test": {
       "post": {
-        "description": "Draft testers are currently unavailable. Returns the availability flag without running the proposed settings.",
+        "description": "Runs the category checks against an unsaved draft on the answering node.",
         "operationId": "testInstallationSettings",
         "parameters": [
           {
@@ -68066,14 +68125,24 @@
             "content": {
               "application/json": {
                 "example": {
-                  "available": false
+                  "checks": [
+                    {
+                      "code": "settings.check.validation",
+                      "message": "The draft passed validation.",
+                      "passed": true
+                    }
+                  ],
+                  "tested_on": {
+                    "hostname": "node-a",
+                    "id": "ybndrfg8ejkmcpqxot1uwisza3"
+                  }
                 },
                 "schema": {
                   "$ref": "#/components/schemas/SettingsTestResponse"
                 }
               }
             },
-            "description": "Check draft test availability",
+            "description": "Test a settings draft",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/PrivateNoStore"
@@ -68091,6 +68160,12 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -68111,7 +68186,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Check draft test availability",
+        "summary": "Test a settings draft",
         "tags": [
           "Settings"
         ],
@@ -68123,6 +68198,8 @@
           "resource.not_found",
           "settings.unavailable",
           "settings.not_found",
+          "settings.revision_conflict",
+          "settings.test.rate_limited",
           "request.invalid",
           "authentication.required",
           "authentication.token_invalid",

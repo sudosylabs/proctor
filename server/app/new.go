@@ -34,6 +34,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/user"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/settings/drafttest"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
@@ -169,6 +170,11 @@ func New(deps Dependencies) (*App, error) {
 	var settingsService *configuration.Service
 	if deps.SettingsSealer != nil {
 		settingsService = configuration.New(deps.Store.Settings(), deps.SettingsSealer, authorizer, time.Now)
+		settingsService.EnableDraftTests(configuration.DraftTests{
+			Node:     configuration.TestNode{ID: deps.NodeID, Hostname: deps.Hostname},
+			Registry: drafttest.Registry{"Mail": drafttest.Mail, "Log": drafttest.Log, "Localization": drafttest.Validation, "FileContent": drafttest.Validation},
+			Account:  shared.attempts.AccountSettingsTest,
+		})
 		settingsService.EnableAPI(configuration.Reads{
 			Activity: deps.Store.SystemActivity(), Installation: deps.Store.Installation(), AccessPolicy: deps.Store.AccessPolicy(),
 		}, func(ctx context.Context, saved store.SettingsCategory) {

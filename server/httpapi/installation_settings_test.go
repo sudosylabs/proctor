@@ -22,6 +22,7 @@ import (
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/httpapi/route/routetest"
 	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/settings/drafttest"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
@@ -37,9 +38,9 @@ type settingsCommandSpy struct {
 
 func (s *settingsCommandSpy) Save(_ context.Context, inv invocation.Invocation, category config.Category,
 	draft json.RawMessage, revisions map[string]int64,
-) (store.SettingsCategory, error) {
+) (configuration.ChangeResult, error) {
 	s.category, s.draft, s.revisions, s.actor = category, draft, revisions, inv.Principal().UserID
-	return store.SettingsCategory{Category: string(category), Revision: 8, Value: []byte(`"sealed-document-never-sent"`)}, nil
+	return configuration.ChangeResult{SettingsCategory: store.SettingsCategory{Category: string(category), Revision: 8, Value: []byte(`"sealed-document-never-sent"`)}}, nil
 }
 
 func TestSettingsPutPassesDraftAndEveryRevisionToService(t *testing.T) {
@@ -72,9 +73,9 @@ func (s *settingsCommandSpy) Preview(_ context.Context, inv invocation.Invocatio
 
 func (s *settingsCommandSpy) Rollback(_ context.Context, inv invocation.Invocation, category config.Category, revision int64,
 	revisions map[string]int64,
-) (store.SettingsCategory, error) {
+) (configuration.ChangeResult, error) {
 	s.category, s.revision, s.revisions, s.actor = category, revision, revisions, inv.Principal().UserID
-	return store.SettingsCategory{Category: string(category), Revision: 8}, nil
+	return configuration.ChangeResult{SettingsCategory: store.SettingsCategory{Category: string(category), Revision: 8}}, nil
 }
 
 func (s *settingsCommandSpy) HistoryPage(_ context.Context, inv invocation.Invocation, category config.Category,
@@ -156,4 +157,37 @@ func TestSettingsHandlersPassDraftAndHistoryParameters(t *testing.T) {
 	const canonical = "2026-12-02T11:00:00.123456Z"
 	require.Equal(t, canonical, history.Items[0].CreatedAt)
 	require.JSONEq(t, `{"category":"Log","revision":3,"value":{"MaxFieldBytes":4000},"updated_at":"`+canonical+`"}`, response.Body.String())
+}
+
+func (s *settingsCommandSpy) TestDraft(_ context.Context, inv invocation.Invocation, category config.Category,
+	draft json.RawMessage, revisions map[string]int64,
+) (configuration.DraftTestResult, error) {
+	s.category, s.draft, s.revisions, s.actor = category, draft, revisions, inv.Principal().UserID
+	return configuration.DraftTestResult{
+		TestedOn: configuration.TestNode{ID: "node", Hostname: "example"},
+		Checks:   []drafttest.Check{{Code: "settings.check.smtp", Passed: false}},
+	}, nil
+}
+
+func TestSettingsDraftEndpointReportsNodeAndChecks(t *testing.T) {
+	logger, _ := routetest.NewLogger(t)
+	principal := operatorTestPrincipal()
+	spy := &settingsCommandSpy{}
+	api := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, settingsResource(spy))
+	response := serveOperatorRequest(t, api, http.MethodPost, "/api/v1/settings/Mail/test",
+		`{"value":{"SMTP":{"Password":"test-fixture"}},"expected_revisions":{"Mail":5}}`, true)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Equal(t, config.Category("Mail"), spy.category)
+	require.Equal(t, principal.UserID, spy.actor)
+	require.Equal(t, int64(5), spy.revisions["Mail"])
+	require.JSONEq(t, `{"SMTP":{"Password":"test-fixture"}}`, string(spy.draft))
+	require.NotContains(t, response.Body.String(), "test-fixture")
+	var result settingsTestResponse
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
+	require.Equal(t, "node", result.TestedOn.ID)
+	require.Equal(t, "example", result.TestedOn.Hostname)
+	require.Len(t, result.Checks, 1)
+	require.Equal(t, "settings.check.smtp", result.Checks[0].Code)
+	require.False(t, result.Checks[0].Passed)
+	require.NotEmpty(t, result.Checks[0].Message)
 }

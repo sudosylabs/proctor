@@ -98,6 +98,7 @@ func applicationDependencies(
 		FileContent:             content,
 		DesktopBuildCatalog:     desktopBuilds,
 		NodeID:                  capabilities.nodeID,
+		Hostname:                capabilities.hostname,
 		PublicURL:               cfg.Server.PublicURL,
 		ExecutionEnabled:        cfg.Execution.Enabled,
 		AssistantEnabled:        cfg.Assistant.Enabled,

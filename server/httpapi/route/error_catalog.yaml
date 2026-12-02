@@ -913,6 +913,10 @@ codes:
   - code: settings.revision_conflict
     description: "A category revision changed since this draft was validated."
     transport: true
+  - code: settings.test.failed
+    description: "A required settings test failed."
+  - code: settings.test.rate_limited
+    description: "Too many settings tests. Wait before testing again."
   - code: settings.unavailable
     description: "Installation settings could not be read or changed."
     transport: true

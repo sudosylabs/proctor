@@ -39,6 +39,16 @@ func (c Category) RestoreMaskedDraft(previous Config, draft json.RawMessage, can
 	if err != nil {
 		return err
 	}
+	// The SMTP TLS name selects the peer even when its socket address is
+	// unchanged. Existing envelopes remain readable under their stored binding.
+	if c == "Mail" {
+		password, _ := settingDocumentValue(draftDocument, []string{"SMTP", "Password"})
+		oldName, _ := settingDocumentValue(beforeDocument, []string{"SMTP", "ServerName"})
+		newName, _ := settingDocumentValue(draftDocument, []string{"SMTP", "ServerName"})
+		if password == SecretMask && !reflect.DeepEqual(oldName, newName) {
+			return &MaskedDraftError{Path: "Mail.SMTP.Password", message: "changing this destination requires supplying its secret again"}
+		}
+	}
 	type secretField struct {
 		value       any
 		destination []any

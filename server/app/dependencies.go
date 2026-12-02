@@ -93,6 +93,7 @@ type Dependencies struct {
 	// Protected attempt admission always requires a verified build.
 	SkipDesktopCompatibility bool
 
+	Hostname  string
 	NodeID    string
 	PublicURL string
 	// ExecutionEnabled is whether exams may publish with an execution

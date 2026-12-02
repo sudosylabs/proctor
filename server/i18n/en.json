@@ -4652,6 +4652,38 @@
     "translation": "Revoked by the user."
   },
   {
+    "id": "settings.check.deadline.failed",
+    "translation": "The test reached its time limit."
+  },
+  {
+    "id": "settings.check.log_file.failed",
+    "translation": "This node could not open the log file for appending."
+  },
+  {
+    "id": "settings.check.log_file.passed",
+    "translation": "This node can open the log file for appending."
+  },
+  {
+    "id": "settings.check.smtp.failed",
+    "translation": "This node could not establish the configured SMTP session."
+  },
+  {
+    "id": "settings.check.smtp.passed",
+    "translation": "This node established the configured SMTP session."
+  },
+  {
+    "id": "settings.check.unavailable.failed",
+    "translation": "This node cannot run this category test."
+  },
+  {
+    "id": "settings.check.validation.failed",
+    "translation": "The draft failed validation."
+  },
+  {
+    "id": "settings.check.validation.passed",
+    "translation": "The draft passed validation."
+  },
+  {
     "id": "settings.schema.categories.assistant.help",
     "translation": "Configure assistant providers and their connection settings."
   },

@@ -29,11 +29,11 @@ type settingsService interface {
 	List(context.Context, invocation.Invocation) ([]configuration.CategoryView, error)
 	Get(context.Context, invocation.Invocation, config.Category) (configuration.CategoryView, error)
 	Preview(context.Context, invocation.Invocation, config.Category, json.RawMessage, map[string]int64) (configuration.Preview, error)
-	Save(context.Context, invocation.Invocation, config.Category, json.RawMessage, map[string]int64) (store.SettingsCategory, error)
-	TestAvailable(context.Context, invocation.Invocation, config.Category) (bool, error)
+	Save(context.Context, invocation.Invocation, config.Category, json.RawMessage, map[string]int64) (configuration.ChangeResult, error)
+	TestDraft(context.Context, invocation.Invocation, config.Category, json.RawMessage, map[string]int64) (configuration.DraftTestResult, error)
 	HistoryPage(context.Context, invocation.Invocation, config.Category, int64, int) ([]store.SettingsHistory, error)
 	Revision(context.Context, invocation.Invocation, config.Category, int64) (configuration.CategoryView, error)
-	Rollback(context.Context, invocation.Invocation, config.Category, int64, map[string]int64) (store.SettingsCategory, error)
+	Rollback(context.Context, invocation.Invocation, config.Category, int64, map[string]int64) (configuration.ChangeResult, error)
 	Status(context.Context, invocation.Invocation) (configuration.Status, error)
 }
 
@@ -138,12 +138,23 @@ type settingsChecklistItem struct {
 }
 
 type settingsChangedResponse struct {
-	Category string `json:"category"`
-	Revision int64  `json:"revision"`
+	Warnings []string `json:"warnings,omitempty"`
+	Category string   `json:"category"`
+	Revision int64    `json:"revision"`
 }
 
 type settingsTestResponse struct {
-	Available bool `json:"available"`
+	TestedOn struct {
+		ID       string `json:"id"`
+		Hostname string `json:"hostname"`
+	} `json:"tested_on"`
+	Checks []settingsCheckResponse `json:"checks"`
+}
+
+type settingsCheckResponse struct {
+	Code    string `json:"code"`
+	Passed  bool   `json:"passed"`
+	Message string `json:"message"`
 }
 
 type settingsPreviewRequest struct {
@@ -176,6 +187,7 @@ func settingsResource(service settingsService) route.Resource {
 	byCategory := append(append([]string{}, common...), "settings.not_found")
 	draft := append(append([]string{}, byCategory...), "request.invalid", "settings.revision_conflict")
 	write := append(append([]string{}, draft...), "settings.editing_unavailable", "settings.invalid", "settings.data_key_conflict",
+		"settings.test.failed", "settings.test.rate_limited",
 		"authentication.strong_required", "authentication.reauthentication_required", "audit.unavailable", "audit.internal")
 	endpoint := func(method, path string, codes []string, handle route.Operation) route.Endpoint {
 		return route.Endpoint{Method: method, Path: path, Auth: route.AuthSessionRequired, Errors: codes, Handle: handle}
@@ -187,7 +199,7 @@ func settingsResource(service settingsService) route.Resource {
 		endpoint(http.MethodGet, category, byCategory, h.get),
 		endpoint(http.MethodPost, category+"/preview", draft, h.preview),
 		endpoint(http.MethodPut, category, write, h.save),
-		endpoint(http.MethodPost, category+"/test", append(append([]string{}, byCategory...), "request.invalid"), h.test),
+		endpoint(http.MethodPost, category+"/test", append(append([]string{}, draft...), "settings.test.rate_limited"), h.test),
 		endpoint(http.MethodGet, category+"/history", append(append([]string{}, byCategory...), "request.invalid"), h.history),
 		endpoint(http.MethodGet, category+"/history/{revision:sequence}", byCategory, h.revision),
 		endpoint(http.MethodPost, category+"/rollback", write, h.rollback),
@@ -358,8 +370,21 @@ func (h settingsHandlers) test(r route.Request) (route.Result, error) {
 	if decodeErr := r.DecodeJSON(&input); decodeErr != nil {
 		return route.Result{}, route.InvalidRequest(nil)
 	}
-	available, err := h.service.TestAvailable(r.Context, r.Invocation(), category)
-	return settingsJSON(settingsTestResponse{Available: available}), settingsPresentationError(err)
+	result, err := h.service.TestDraft(r.Context, r.Invocation(), category, input.Value, input.Revisions)
+	if err != nil {
+		return route.Result{}, settingsDraftError(err)
+	}
+	out := settingsTestResponse{Checks: make([]settingsCheckResponse, 0, len(result.Checks))}
+	out.TestedOn.ID, out.TestedOn.Hostname = result.TestedOn.ID, result.TestedOn.Hostname
+	for _, check := range result.Checks {
+		outcome := ".failed"
+		if check.Passed {
+			outcome = ".passed"
+		}
+		out.Checks = append(out.Checks, settingsCheckResponse{Code: check.Code, Passed: check.Passed,
+			Message: route.Translate(r.HTTP, check.Code+outcome, check.Code)})
+	}
+	return settingsJSON(out), nil
 }
 
 func (h settingsHandlers) history(r route.Request) (route.Result, error) {
@@ -477,8 +502,12 @@ func (h settingsHandlers) status(r route.Request) (route.Result, error) {
 	return settingsJSON(out), nil
 }
 
-func settingsSaved(result store.SettingsCategory) route.Result {
-	return settingsWithRevision(settingsChangedResponse{Category: result.Category, Revision: result.Revision},
+func settingsSaved(result configuration.ChangeResult) route.Result {
+	var warnings []string
+	for _, check := range result.Warnings {
+		warnings = append(warnings, check.Code)
+	}
+	return settingsWithRevision(settingsChangedResponse{Category: result.Category, Revision: result.Revision, Warnings: warnings},
 		result.Category, result.Revision)
 }
 

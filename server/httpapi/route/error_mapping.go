@@ -382,6 +382,8 @@ var applicationErrorMappings = map[string]applicationErrorMapping{
 	"settings.invalid":                                            {status: http.StatusBadRequest},
 	"settings.not_found":                                          {status: http.StatusNotFound},
 	"settings.revision_conflict":                                  {status: http.StatusConflict},
+	"settings.test.failed":                                        {status: http.StatusConflict},
+	"settings.test.rate_limited":                                  {status: http.StatusTooManyRequests},
 	"settings.unavailable":                                        {status: http.StatusServiceUnavailable},
 	"student_progression.conflict":                                {status: http.StatusConflict},
 	"student_progression.effective_date_conflict":                 {status: http.StatusConflict},

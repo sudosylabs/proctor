@@ -205,6 +205,8 @@ paths:
         - settings.not_found
         - request.invalid
         - settings.revision_conflict
+        - settings.test.failed
+        - settings.test.rate_limited
         - settings.data_key_conflict
         - settings.editing_unavailable
         - settings.invalid
@@ -300,6 +302,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -422,8 +426,8 @@ paths:
   /api/v1/settings/{category}/test:
     post:
       operationId: testInstallationSettings
-      summary: Check draft test availability
-      description: Draft testers are currently unavailable. Returns the availability flag without running the proposed settings.
+      summary: Test a settings draft
+      description: Runs the category checks against an unsaved draft on the answering node.
       tags:
         - Settings
       x-proctor-auth: session_required
@@ -435,6 +439,8 @@ paths:
         - resource.not_found
         - settings.unavailable
         - settings.not_found
+        - settings.revision_conflict
+        - settings.test.rate_limited
         - request.invalid
         - authentication.required
         - authentication.token_invalid
@@ -499,7 +505,7 @@ paths:
         description: The complete category value. Include the previously read revision map to validate against a known snapshot.
       responses:
         '200':
-          description: Check draft test availability
+          description: Test a settings draft
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -508,7 +514,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/SettingsTestResponse'
               example:
-                available: false
+                tested_on:
+                  id: ybndrfg8ejkmcpqxot1uwisza3
+                  hostname: node-a
+                checks:
+                  - code: settings.check.validation
+                    passed: true
+                    message: The draft passed validation.
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -517,6 +529,10 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -699,6 +715,8 @@ paths:
         - settings.not_found
         - request.invalid
         - settings.revision_conflict
+        - settings.test.failed
+        - settings.test.rate_limited
         - settings.data_key_conflict
         - settings.editing_unavailable
         - settings.invalid
@@ -778,6 +796,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -885,6 +905,7 @@ components:
         - apply
         - affects_exams
         - reauthenticate
+        - enables_feature
         - notify_administrators
       properties:
         path:
@@ -938,6 +959,8 @@ components:
         affects_exams:
           type: boolean
         reauthenticate:
+          type: boolean
+        enables_feature:
           type: boolean
         notify_administrators:
           type: boolean
@@ -1098,6 +1121,9 @@ components:
           type: integer
           format: int64
           minimum: 1
+        warnings:
+          type: array
+          items: {type: string}
     SettingsPreviewResponse:
       type: object
       additionalProperties: false
@@ -1155,10 +1181,26 @@ components:
       type: object
       additionalProperties: false
       required:
-        - available
+        - tested_on
+        - checks
       properties:
-        available:
-          type: boolean
+        tested_on:
+          type: object
+          additionalProperties: false
+          required: [id, hostname]
+          properties:
+            id: {type: string}
+            hostname: {type: string}
+        checks:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [code, passed, message]
+            properties:
+              code: {type: string}
+              passed: {type: boolean}
+              message: {type: string}
     SettingsHistoryItem:
       type: object
       additionalProperties: false

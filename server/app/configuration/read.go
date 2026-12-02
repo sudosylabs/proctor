@@ -91,7 +91,11 @@ func (s *Service) Schema(ctx context.Context, inv invocation.Invocation) ([]conf
 	if err := s.authorize(ctx, inv, model.ActionSettingsView); err != nil {
 		return nil, err
 	}
-	return config.DescribeSettings(), nil
+	descriptions := config.DescribeSettings()
+	for i := range descriptions {
+		descriptions[i].TestAvailable = s.tests.Registry[descriptions[i].Category] != nil
+	}
+	return descriptions, nil
 }
 
 // List reads one masked snapshot of all the settings categories.
@@ -258,15 +262,6 @@ func settingsValidationPath(path string) string {
 
 func sameValidationMember(jsonKey, validatorName string) bool {
 	return strings.EqualFold(jsonKey, strings.ReplaceAll(validatorName, "_", ""))
-}
-
-// TestAvailable reports whether a category has a registered draft tester.
-func (s *Service) TestAvailable(ctx context.Context, inv invocation.Invocation, category config.Category) (bool, error) {
-	if err := s.authorize(ctx, inv, model.Action(category.ManagePermission())); err != nil {
-		return false, err
-	}
-	description, _ := category.Description()
-	return description.TestAvailable, nil
 }
 
 // Status reads the serving nodes and computes the setup checklist.

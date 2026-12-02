@@ -109,3 +109,41 @@ func TestConfigurationRecoveryCommandsAndNodeNotification(t *testing.T) {
 	stopNode()
 	require.NoError(t, <-done)
 }
+
+func TestSettingsRotateRejectsEqualOverlappingAndNoncanonicalKeys(t *testing.T) {
+	ctx := t.Context()
+	dsn, _ := freshInspectionDatabase(t, ctx)
+	key, err := settings.GenerateSettingsSecret()
+	require.NoError(t, err)
+	t.Setenv("PROCTOR_DATABASE", dsn)
+	t.Setenv("PROCTOR_SETTINGS_KEY", key)
+
+	run := func(stdin io.Reader, args ...string) (int, string) {
+		t.Helper()
+		code, _, stderr := executeForTest(ctx, args, stdin, productionExecutors())
+		return code, stderr
+	}
+	for _, args := range [][]string{{"migrate", "up"}, {"config", "set", "Log.MaxFieldBytes", "4096"}} {
+		code, stderr := run(nil, args...)
+		require.Zero(t, code, stderr)
+	}
+
+	code, stderr := run(strings.NewReader(strings.Repeat("A", 42)+"B="), "keys", "rotate")
+	require.Equal(t, 1, code)
+	require.Contains(t, stderr, "canonical base64 of 32 bytes")
+	code, stderr = run(strings.NewReader(key), "keys", "rotate")
+	require.Equal(t, 1, code)
+	require.Contains(t, stderr, "must differ")
+	require.NotContains(t, stderr, key)
+
+	next, err := settings.GenerateSettingsSecret()
+	require.NoError(t, err)
+	code, stderr = run(strings.NewReader(next), "keys", "rotate")
+	require.Zero(t, code, stderr)
+	third, err := settings.GenerateSettingsSecret()
+	require.NoError(t, err)
+	code, stderr = run(strings.NewReader(third), "keys", "rotate")
+	require.Equal(t, 1, code)
+	require.Contains(t, stderr, "finish the current settings-key rotation")
+	require.NotContains(t, stderr, third)
+}

@@ -10,6 +10,7 @@ package configuration
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -84,7 +85,7 @@ func TestSettingsReadAndSaveReloadStaleDataKey(t *testing.T) {
 				},
 				rejectDataKey: name == "retry still conflicts",
 			}
-			service := New(persistence, oldRing, nil)
+			service := New(persistence, oldRing, nil, time.Now)
 			inv := invocation.Operator("rotation-test")
 			switch name {
 			case "read":

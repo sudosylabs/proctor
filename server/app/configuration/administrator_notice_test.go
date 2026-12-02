@@ -84,7 +84,7 @@ func TestSettingsAdministratorNoticeAfterSave(t *testing.T) {
 			document, err := sealer.SealCategory("Log", cfg)
 			require.NoError(t, err)
 			db := &editStore{rows: []store.SettingsCategory{{Category: "Log", Revision: 1, Value: document}}}
-			service := New(db, sealer, auth.Authorizer)
+			service := New(db, sealer, auth.Authorizer, time.Now)
 			queue := &noticeQueue{enabled: name != "mail disabled"}
 			if name == "queue unavailable" {
 				queue.failure = errors.New("queue unavailable")

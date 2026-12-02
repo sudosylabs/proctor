@@ -107,6 +107,11 @@ func (s SQLSettingsStore) ListHistoryPage(ctx context.Context, category string, 
 
 // ListLiveNodes reports settings state for nodes that hold unexpired serving leases.
 func (s SQLSettingsStore) ListLiveNodes(ctx context.Context) ([]store.SettingsNode, error) {
+	db := s.GetMaster()
+	at, err := databaseWallTime(ctx, db)
+	if err != nil {
+		return nil, err
+	}
 	var rows []struct {
 		ID            string          `db:"node_id"`
 		SettingsKeyID string          `db:"settings_key_id"`
@@ -116,21 +121,21 @@ func (s SQLSettingsStore) ListLiveNodes(ctx context.Context) ([]store.SettingsNo
 		Pending       pq.StringArray  `db:"restart_pending"`
 		Fallbacks     json.RawMessage `db:"fallbacks"`
 	}
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT node.node_id, node.settings_key_id, node.hostname, node.advertise_address,
+	if readErr := db.Select(ctx, &rows, `SELECT node.node_id, node.settings_key_id, node.hostname, node.advertise_address,
 		node.applied_revisions, node.restart_pending, node.fallbacks FROM node_settings node
 		JOIN serving_node_leases lease ON lease.node_id = node.node_id
-		WHERE lease.expires_at > statement_timestamp() ORDER BY node.node_id`); err != nil {
-		return nil, err
+		WHERE lease.expires_at > ? ORDER BY node.node_id`, at); readErr != nil {
+		return nil, readErr
 	}
 	nodes := make([]store.SettingsNode, 0, len(rows))
 	for _, row := range rows {
 		node := store.SettingsNode{NodeID: row.ID, SettingsKeyID: row.SettingsKeyID, Hostname: row.Hostname, AdvertiseAddress: row.Address,
 			RestartPending: append([]string{}, row.Pending...)}
-		if err := json.Unmarshal(row.Revisions, &node.AppliedRevisions); err != nil {
-			return nil, err
+		if decodeErr := json.Unmarshal(row.Revisions, &node.AppliedRevisions); decodeErr != nil {
+			return nil, decodeErr
 		}
-		if err := json.Unmarshal(row.Fallbacks, &node.Fallbacks); err != nil {
-			return nil, err
+		if decodeErr := json.Unmarshal(row.Fallbacks, &node.Fallbacks); decodeErr != nil {
+			return nil, decodeErr
 		}
 		nodes = append(nodes, node)
 	}

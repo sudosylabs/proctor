@@ -19,7 +19,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sudosylabs/proctor/server/app/configuration"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -61,9 +60,9 @@ var openAPIDTOs = map[string]reflect.Type{
 	"SettingsChangedResponse":                        reflect.TypeOf(settingsChangedResponse{}),
 	"SettingsTestResponse":                           reflect.TypeOf(settingsTestResponse{}),
 	"SettingsHistoryResponse":                        reflect.TypeOf(settingsHistoryResponse{}),
-	"SettingsCategoryResponse":                       reflect.TypeOf(configuration.CategoryView{}),
-	"SettingsPreviewResponse":                        reflect.TypeOf(configuration.Preview{}),
-	"SettingsStatusResponse":                         reflect.TypeOf(configuration.Status{}),
+	"SettingsCategoryResponse":                       reflect.TypeOf(settingsCategoryResponse{}),
+	"SettingsPreviewResponse":                        reflect.TypeOf(settingsPreviewResponse{}),
+	"SettingsStatusResponse":                         reflect.TypeOf(settingsStatusResponse{}),
 	"SystemActivityResponse":                         reflect.TypeOf(systemActivityResponse{}),
 	"AdministrationCountsResponse":                   reflect.TypeOf(administrationCountsResponse{}),
 	"AcademicUnitMemberResponse":                     reflect.TypeOf(academicUnitMemberResponse{}),

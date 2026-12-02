@@ -5997,7 +5997,7 @@ export interface paths {
         get: operations["getInstallationSettingsCategory"];
         /**
          * Save a settings draft
-         * @description Checks every expected revision before committing. Only Log can be edited. A retry of a committed request with its original revisions returns a conflict. Sensitive edits require recent strong authentication.
+         * @description Checks every expected revision before committing. Only Log can be edited. A retry of a committed request with its original revisions returns a conflict. Sensitive edits require recent strong authentication. An invalid draft returns settings.invalid with the same settings paths and validation problems as preview in the fields map.
          */
         put: operations["saveInstallationSettings"];
         post?: never;

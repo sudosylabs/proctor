@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -51,7 +52,7 @@ func TestMaskedDraftKeepsSecretOnlyAtItsDestination(t *testing.T) {
 	stored, err := sealer.SealCategory(category, cfg)
 	require.NoError(t, err)
 	persistence := &editStore{rows: []store.SettingsCategory{{Category: string(category), Value: stored, Revision: 5}}}
-	service := New(persistence, sealer, nil)
+	service := New(persistence, sealer, nil, time.Now)
 	inv := invocation.Operator("test-operator")
 
 	draft, err := category.MaskedDocument(cfg)

@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/sudosylabs/proctor/server/app/configuration"
 	"github.com/sudosylabs/proctor/server/app/invocation"
@@ -64,5 +65,5 @@ func withOfflineConfiguration[T any](ctx context.Context, env config.Environment
 		return value, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, db.Close()) }()
-	return run(configuration.New(db.Settings(), sealer, nil), invocation.Operator(user))
+	return run(configuration.New(db.Settings(), sealer, nil, time.Now), invocation.Operator(user))
 }

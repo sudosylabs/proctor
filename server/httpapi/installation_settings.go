@@ -20,6 +20,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
+	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
@@ -53,8 +54,8 @@ type settingsRevisionCursor struct {
 }
 
 type settingsHistoryResponse struct {
-	Items      []store.SettingsHistory `json:"items"`
-	NextCursor string                  `json:"next_cursor,omitempty"`
+	Items      []settingsHistoryItem `json:"items"`
+	NextCursor string                `json:"next_cursor,omitempty"`
 }
 
 type settingsSchemaResponse struct {
@@ -63,8 +64,76 @@ type settingsSchemaResponse struct {
 }
 
 type settingsSnapshotResponse struct {
-	Categories []configuration.CategoryView `json:"categories"`
-	Revisions  map[string]int64             `json:"revisions"`
+	Categories []settingsCategoryResponse `json:"categories"`
+	Revisions  map[string]int64           `json:"revisions"`
+}
+
+type settingsCategoryResponse struct {
+	Category  string          `json:"category"`
+	Revision  int64           `json:"revision"`
+	Value     json.RawMessage `json:"value"`
+	UpdatedAt string          `json:"updated_at"`
+}
+
+type settingsHistoryItem struct {
+	Category     string                `json:"category"`
+	Revision     int64                 `json:"revision"`
+	Author       settingsHistoryAuthor `json:"author"`
+	ChangedPaths []string              `json:"changed_paths"`
+	CreatedAt    string                `json:"created_at"`
+}
+
+type settingsHistoryAuthor struct {
+	Kind   string       `json:"kind"`
+	UserID model.UserID `json:"user_id,omitempty"`
+	OSUser string       `json:"os_user,omitempty"`
+}
+
+type settingsFieldProblem struct {
+	Path    string `json:"path"`
+	Message string `json:"message"`
+}
+
+type settingsPreviewResponse struct {
+	Errors         []settingsFieldProblem   `json:"errors"`
+	Changes        []settingsChangeResponse `json:"changes"`
+	AffectsExams   bool                     `json:"affects_exams"`
+	Reauthenticate bool                     `json:"reauthenticate"`
+	Activity       *systemActivityResponse  `json:"activity,omitempty"`
+}
+
+type settingsChangeResponse struct {
+	Path                 string `json:"path"`
+	Apply                string `json:"apply"`
+	AffectsExams         bool   `json:"affects_exams"`
+	Reauthenticate       bool   `json:"reauthenticate"`
+	NotifyAdministrators bool   `json:"notify_administrators"`
+}
+
+type settingsStatusResponse struct {
+	Nodes     []settingsNodeResponse  `json:"nodes"`
+	Checklist []settingsChecklistItem `json:"checklist"`
+}
+
+type settingsNodeResponse struct {
+	ID               string                     `json:"id"`
+	SettingsKeyID    string                     `json:"settings_key_id"`
+	Hostname         string                     `json:"hostname"`
+	AdvertiseAddress string                     `json:"advertised_address"`
+	AppliedRevisions map[string]int64           `json:"applied_revisions"`
+	RestartPending   []string                   `json:"pending_restarts"`
+	Fallbacks        []settingsFallbackResponse `json:"fallbacks"`
+}
+
+type settingsFallbackResponse struct {
+	Category        string `json:"category"`
+	CurrentRevision int64  `json:"current_revision"`
+	AppliedRevision int64  `json:"applied_revision"`
+}
+
+type settingsChecklistItem struct {
+	Key  string `json:"key"`
+	Done bool   `json:"done"`
 }
 
 type settingsChangedResponse struct {
@@ -202,11 +271,16 @@ func (h settingsHandlers) list(r route.Request) (route.Result, error) {
 		return route.Result{}, err
 	}
 	categories, err := h.service.List(r.Context, r.Invocation())
+	if err != nil {
+		return route.Result{}, settingsPresentationError(err)
+	}
+	out := make([]settingsCategoryResponse, 0, len(categories))
 	revisions := make(map[string]int64, len(categories))
 	for _, category := range categories {
 		revisions[category.Category] = category.Revision
+		out = append(out, settingsCategoryFromView(category))
 	}
-	return settingsJSON(settingsSnapshotResponse{Categories: categories, Revisions: revisions}), settingsPresentationError(err)
+	return settingsJSON(settingsSnapshotResponse{Categories: out, Revisions: revisions}), nil
 }
 
 func (h settingsHandlers) get(r route.Request) (route.Result, error) {
@@ -234,7 +308,25 @@ func (h settingsHandlers) preview(r route.Request) (route.Result, error) {
 		return route.Result{}, route.InvalidRequest(nil)
 	}
 	result, err := h.service.Preview(r.Context, r.Invocation(), category, input.Value, input.Revisions)
-	return settingsJSON(result), settingsDraftError(err)
+	if err != nil {
+		return route.Result{}, settingsDraftError(err)
+	}
+	out := settingsPreviewResponse{
+		Errors:       make([]settingsFieldProblem, 0, len(result.Errors)),
+		Changes:      make([]settingsChangeResponse, 0, len(result.Changes)),
+		AffectsExams: result.AffectsExams, Reauthenticate: result.Reauthenticate,
+	}
+	for _, problem := range result.Errors {
+		out.Errors = append(out.Errors, settingsFieldProblem(problem))
+	}
+	for _, change := range result.Changes {
+		out.Changes = append(out.Changes, settingsChangeResponse(change))
+	}
+	if result.Activity != nil {
+		activity := systemActivityResponse(*result.Activity)
+		out.Activity = &activity
+	}
+	return settingsJSON(out), nil
 }
 
 func (h settingsHandlers) save(r route.Request) (route.Result, error) {
@@ -301,13 +393,21 @@ func (h settingsHandlers) history(r route.Request) (route.Result, error) {
 	if err != nil {
 		return route.Result{}, settingsPresentationError(err)
 	}
-	result := settingsHistoryResponse{Items: rows}
+	result := settingsHistoryResponse{}
 	if len(rows) > page.Limit {
-		result.Items = rows[:page.Limit]
+		rows = rows[:page.Limit]
 		result.NextCursor, err = route.EncodeCursor(settingsRevisionCursor{rows[page.Limit-1].Revision}, cursor)
 		if err != nil {
 			return route.Result{}, err
 		}
+	}
+	result.Items = make([]settingsHistoryItem, 0, len(rows))
+	for _, row := range rows {
+		result.Items = append(result.Items, settingsHistoryItem{
+			Category: row.Category, Revision: row.Revision, CreatedAt: model.FormatRFC3339(row.CreatedAt),
+			Author:       settingsHistoryAuthor{Kind: string(row.Author.Kind), UserID: row.Author.UserID, OSUser: row.Author.OSUser},
+			ChangedPaths: append([]string{}, row.ChangedPaths...),
+		})
 	}
 	return settingsJSON(result), nil
 }
@@ -352,7 +452,28 @@ func (h settingsHandlers) status(r route.Request) (route.Result, error) {
 		return route.Result{}, err
 	}
 	result, err := h.service.Status(r.Context, r.Invocation())
-	return settingsJSON(result), settingsPresentationError(err)
+	if err != nil {
+		return route.Result{}, settingsPresentationError(err)
+	}
+	out := settingsStatusResponse{
+		Nodes:     make([]settingsNodeResponse, 0, len(result.Nodes)),
+		Checklist: make([]settingsChecklistItem, 0, len(result.Checklist)),
+	}
+	for _, node := range result.Nodes {
+		fallbacks := make([]settingsFallbackResponse, 0, len(node.Fallbacks))
+		for _, fallback := range node.Fallbacks {
+			fallbacks = append(fallbacks, settingsFallbackResponse(fallback))
+		}
+		out.Nodes = append(out.Nodes, settingsNodeResponse{
+			ID: node.NodeID, SettingsKeyID: node.SettingsKeyID, Hostname: node.Hostname,
+			AdvertiseAddress: node.AdvertiseAddress, AppliedRevisions: node.AppliedRevisions,
+			RestartPending: append([]string{}, node.RestartPending...), Fallbacks: fallbacks,
+		})
+	}
+	for _, item := range result.Checklist {
+		out.Checklist = append(out.Checklist, settingsChecklistItem(item))
+	}
+	return settingsJSON(out), nil
 }
 
 func settingsSaved(result store.SettingsCategory) route.Result {
@@ -361,7 +482,13 @@ func settingsSaved(result store.SettingsCategory) route.Result {
 }
 
 func settingsView(view configuration.CategoryView) route.Result {
-	return settingsWithRevision(view, view.Category, view.Revision)
+	return settingsWithRevision(settingsCategoryFromView(view), view.Category, view.Revision)
+}
+
+func settingsCategoryFromView(view configuration.CategoryView) settingsCategoryResponse {
+	return settingsCategoryResponse{
+		Category: view.Category, Revision: view.Revision, Value: view.Value, UpdatedAt: model.FormatRFC3339(view.UpdatedAt),
+	}
 }
 
 func settingsWithRevision(payload any, category string, revision int64) route.Result {

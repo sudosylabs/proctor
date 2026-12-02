@@ -168,7 +168,7 @@ func New(deps Dependencies) (*App, error) {
 
 	var settingsService *configuration.Service
 	if deps.SettingsSealer != nil {
-		settingsService = configuration.New(deps.Store.Settings(), deps.SettingsSealer, authorizer)
+		settingsService = configuration.New(deps.Store.Settings(), deps.SettingsSealer, authorizer, time.Now)
 		settingsService.EnableAPI(configuration.Reads{
 			Activity: deps.Store.SystemActivity(), Installation: deps.Store.Installation(), AccessPolicy: deps.Store.AccessPolicy(),
 		}, func(ctx context.Context, saved store.SettingsCategory) {

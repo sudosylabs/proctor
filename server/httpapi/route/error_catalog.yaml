@@ -906,7 +906,7 @@ codes:
     reason: "The settings category is read-only through this API until editing is enabled."
     transport: true
   - code: settings.invalid
-    description: "The proposed configuration is invalid."
+    description: "The draft is invalid. The fields map names each rejected settings path and its validation problems."
   - code: settings.not_found
     description: "The requested settings category or revision could not be found."
     transport: true

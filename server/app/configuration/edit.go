@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"strings"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
@@ -30,6 +31,7 @@ var ErrEditingUnavailable = errors.New("this category cannot be edited in Deskto
 // Service edits installation settings for authenticated callers and host operators.
 type Service struct {
 	authorizer  *access.Authorizer
+	now         func() time.Time
 	persistence store.SettingsStore
 	sealer      *settings.SettingsSealer
 	reads       Reads
@@ -39,8 +41,8 @@ type Service struct {
 }
 
 // New constructs the shared configuration use case.
-func New(persistence store.SettingsStore, sealer *settings.SettingsSealer, authorizer *access.Authorizer) *Service {
-	return &Service{persistence: persistence, sealer: sealer, authorizer: authorizer}
+func New(persistence store.SettingsStore, sealer *settings.SettingsSealer, authorizer *access.Authorizer, now func() time.Time) *Service {
+	return &Service{persistence: persistence, sealer: sealer, authorizer: authorizer, now: now}
 }
 
 // GetField reads a setting with stored secrets masked.
@@ -149,7 +151,7 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 	prepared, err := s.prepare(ctx, category, expected, submitted, change)
 	if err != nil {
 		if prepared.draftError != nil && inv.OSUser() == "" {
-			return store.SettingsCategory{}, apperror.New("settings.invalid")
+			return store.SettingsCategory{}, apperror.New("settings.invalid").WithFields(draftProblemFields(category, prepared.draftError))
 		}
 		if _, invalid := errors.AsType[*config.ValidationError](err); invalid {
 			return store.SettingsCategory{}, errors.New("settings are invalid")
@@ -160,7 +162,7 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 	var notify bool
 	for _, changed := range prepared.changes {
 		if changed.Reauthenticate && inv.OSUser() == "" {
-			if assuranceErr := access.RequireStrongRecentSession(inv.Principal(), time.Now(), prepared.recentAuthenticationTTL); assuranceErr != nil {
+			if assuranceErr := access.RequireStrongRecentSession(inv.Principal(), s.now(), prepared.recentAuthenticationTTL); assuranceErr != nil {
 				return store.SettingsCategory{}, assuranceErr
 			}
 		}
@@ -180,6 +182,18 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 		}
 	}
 	return saved, err
+}
+
+func draftProblemFields(category config.Category, err error) map[string]string {
+	messages := make(map[string][]string)
+	for _, problem := range draftProblems(category, err) {
+		messages[problem.Path] = append(messages[problem.Path], problem.Message)
+	}
+	fields := make(map[string]string, len(messages))
+	for path, atPath := range messages {
+		fields[path] = strings.Join(atPath, "\n")
+	}
+	return fields
 }
 
 func (s *Service) saveWithCurrentDataKey(ctx context.Context, candidate config.Config, input *store.SettingsSave) (store.SettingsCategory, error) {

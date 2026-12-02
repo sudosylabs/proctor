@@ -21,6 +21,7 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/settings"
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/storetest"
 )
 
 func newSettingsSeed(t *testing.T) *store.SettingsSeed {
@@ -199,4 +200,55 @@ func TestSettingsKeyFinishRequiresNewKeyWithNoLiveNodes(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, copies, 1)
 	require.Equal(t, next.ID(), copies[0].SettingsKeyID)
+}
+
+func TestSettingsDataKeyFinishWaitsForOldLiveNodesUsingDatabaseClock(t *testing.T) {
+	db := openTestStore(t)
+	ctx := t.Context()
+	persistence := db.Settings()
+	seed := newSettingsSeed(t)
+	_, err := persistence.Seed(ctx, seed)
+	require.NoError(t, err)
+	copies, err := persistence.ListKeys(ctx)
+	require.NoError(t, err)
+	require.Len(t, copies, 1)
+
+	node := store.SettingsNode{NodeID: model.NewID(), SettingsKeyID: seed.WrappingKey.ID(), DataKeyID: copies[0].DataKeyID}
+	_, err = db.ServingNodeLease().Upsert(ctx, &store.ServingNodeLeaseClaim{NodeID: node.NodeID, LeaseID: model.NewID(), Lifetime: time.Minute})
+	require.NoError(t, err)
+	require.NoError(t, persistence.UpsertNode(ctx, &node))
+	rotation := store.SettingsDataKeyRotation{Key: seed.WrappingKey, OSUser: seed.OSUser}
+	require.NoError(t, persistence.PromoteSettingsDataKey(ctx, rotation))
+
+	copies, err = persistence.ListKeys(ctx)
+	require.NoError(t, err)
+	ring, err := store.OpenSettingsKeyRing(copies, seed.WrappingKey)
+	require.NoError(t, err)
+	rows, err := persistence.ListCategories(ctx)
+	require.NoError(t, err)
+	expected := readSettingsRevisions(t, persistence)
+	author := store.SettingsAuthor{Kind: store.SettingsAuthorOperator, OSUser: seed.OSUser}
+	for _, row := range rows {
+		value, paths, resealErr := ring.ResealCategory(config.Category(row.Category), row.Value)
+		require.NoError(t, resealErr)
+		if len(paths) == 0 {
+			continue
+		}
+		saved, saveErr := persistence.Save(ctx, &store.SettingsSave{
+			Category: row.Category, ExpectedRevision: row.Revision, ExpectedRevisions: expected, Value: value, ChangedPaths: paths, Author: author,
+		})
+		require.NoError(t, saveErr)
+		expected[row.Category] = saved.Revision
+	}
+	require.NoError(t, persistence.ResealSettingsHistoryAndCertificates(ctx, store.SettingsHistoryReseal{Ring: ring}))
+	require.ErrorContains(t, persistence.FinishSettingsDataKey(ctx, rotation), "a live node uses an earlier data key")
+	live, err := persistence.ListLiveNodes(ctx)
+	require.NoError(t, err)
+	require.Len(t, live, 1)
+
+	storetest.AdvanceClock(t, db, 2*time.Minute)
+	live, err = persistence.ListLiveNodes(ctx)
+	require.NoError(t, err)
+	require.Empty(t, live)
+	require.NoError(t, persistence.FinishSettingsDataKey(ctx, rotation))
 }

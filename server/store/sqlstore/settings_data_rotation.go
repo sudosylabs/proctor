@@ -11,7 +11,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"time"
 
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
@@ -65,20 +64,21 @@ func (s SQLSettingsStore) changeSettingsDataKey(ctx context.Context, key *settin
 		if err != nil {
 			return struct{}{}, err
 		}
-		at, err := databaseWallTime(ctx, tx)
-		if err != nil {
-			return struct{}{}, err
-		}
+
 		if finish {
 			if len(copies) == 1 {
 				return struct{}{}, nil
 			}
-			return struct{}{}, finishSettingsDataKey(ctx, tx, decrypt, user, at)
+			return struct{}{}, finishSettingsDataKey(ctx, tx, decrypt, user)
 		}
 		// If a previous command was interrupted, resume re-sealing with the
 		// promoted key. Never replace that key until its rotation has finished.
 		if len(copies) > 1 {
 			return struct{}{}, nil
+		}
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return struct{}{}, err
 		}
 		copyID := model.NewID()
 		next, envelope, err := key.NewDataKey(copyID)
@@ -102,7 +102,7 @@ func (s SQLSettingsStore) changeSettingsDataKey(ctx context.Context, key *settin
 	return nil
 }
 
-func finishSettingsDataKey(ctx context.Context, tx *sqlxTxWrapper, keyring *settings.SettingsSealer, user string, at time.Time) error {
+func finishSettingsDataKey(ctx context.Context, tx *sqlxTxWrapper, keyring *settings.SettingsSealer, user string) error {
 	var categories []settingsCategoryRow
 	if err := tx.Select(ctx, &categories, `SELECT category, value FROM category_settings ORDER BY category`); err != nil {
 		return err
@@ -119,18 +119,22 @@ func finishSettingsDataKey(ctx context.Context, tx *sqlxTxWrapper, keyring *sett
 	if err := processCertificateSeals(ctx, tx, keyring, true); err != nil {
 		return err
 	}
-	var outdated bool
-	if err := tx.Get(ctx, &outdated, `SELECT EXISTS (
-		SELECT 1 FROM serving_node_leases lease LEFT JOIN node_settings status ON status.node_id = lease.node_id
-		WHERE lease.expires_at > statement_timestamp() AND status.data_key_id IS DISTINCT FROM ?
-	)`, primary); err != nil {
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return err
+	}
+	var outdated bool
+	if readErr := tx.Get(ctx, &outdated, `SELECT EXISTS (
+		SELECT 1 FROM serving_node_leases lease LEFT JOIN node_settings status ON status.node_id = lease.node_id
+		WHERE lease.expires_at > ? AND status.data_key_id IS DISTINCT FROM ?
+	)`, at, primary); readErr != nil {
+		return readErr
 	}
 	if outdated {
 		return errors.New("cannot finish data-key rotation while a live node uses an earlier data key or has not reported its key")
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM key_settings WHERE NOT is_primary`); err != nil {
-		return err
+	if _, deleteErr := tx.Exec(ctx, `DELETE FROM key_settings WHERE NOT is_primary`); deleteErr != nil {
+		return deleteErr
 	}
 	return recordSettingsKeyRotation(ctx, tx, "rotate_data_finish", user, at)
 }

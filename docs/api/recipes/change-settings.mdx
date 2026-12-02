@@ -20,14 +20,17 @@ recover other categories from the host command line.
    make a copy of the category's `value` for editing. A stored secret appears
    as `********`. A draft can keep that mask when the secret remains at the
    same field and destination. If the destination changes, supply the secret
-   again through the draft.
+   again through the draft. If you change the length of a secret list, provide
+   the values you want to keep.
 3. Send `POST /api/v1/settings/Log/preview` with `value` and the map in
    `expected_revisions`. Check the returned field errors and changes.
    The preview signals when recent strong authentication is needed.
    For drafts that affect exams, it also returns current activity counts.
 4. Send that draft to `PUT /api/v1/settings/Log`. On
    `settings.revision_conflict`, fetch a fresh snapshot and review the draft
-   again. A successful response gives the category and its new revision.
+   again. If the server reports `settings.data_key_conflict`, retry the draft.
+   An invalid draft returns the preview's validation problems keyed by field
+   path. A successful response gives the category and its new revision.
 5. Read `GET /api/v1/settings/status` to see which live nodes have applied
    the revision. The response includes pending restarts, fallback revisions
    and the setup checklist.

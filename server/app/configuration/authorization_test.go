@@ -43,7 +43,8 @@ func TestSettingsPermissionsAndAssurance(t *testing.T) {
 	stored, err := sealer.SealCategory(category, cfg)
 	require.NoError(t, err)
 	persistence := &editStore{rows: []store.SettingsCategory{{Category: string(category), Value: stored, Revision: 5}}}
-	service := New(persistence, sealer, fixture.Authorizer)
+	now := model.NowUTC()
+	service := New(persistence, sealer, fixture.Authorizer, func() time.Time { return now })
 	service.EnableAuditAndNotices(fixture.Auditor, nil)
 	oldSession := func(id model.UserID) invocation.Invocation {
 		return invocation.New(model.Principal{
@@ -73,8 +74,29 @@ func TestSettingsPermissionsAndAssurance(t *testing.T) {
 	candidate.Log.Targets[0].File = "new.log"
 	draft, err := category.Document(candidate)
 	require.NoError(t, err)
-	_, err = service.Save(t.Context(), oldSession(admin), category, draft, expected)
+	principal := oldSession(admin).Principal()
+	principal.AuthenticatedAt = now
+	session := invocation.New(principal, model.RequestMetadata{})
+	_, err = service.Save(t.Context(), session, category, draft, expected)
+	require.NoError(t, err)
+	persistence.save = nil
+	now = now.Add(cfg.Authentication.RecentAuthenticationTTL.Duration + time.Second)
+	_, err = service.Save(t.Context(), session, category, draft, expected)
 	require.True(t, apperror.Is(err, "authentication.reauthentication_required"), "%v", err)
+	require.Nil(t, persistence.save)
+
+	invalid := cfg.Clone()
+	invalid.Log.MaxFieldBytes = -1
+	draft, err = category.Document(invalid)
+	require.NoError(t, err)
+	preview, err := service.Preview(t.Context(), oldSession(admin), category, draft, expected)
+	require.NoError(t, err)
+	require.Len(t, preview.Errors, 1)
+	_, err = service.Save(t.Context(), oldSession(admin), category, draft, expected)
+	problem, ok := apperror.As(err)
+	require.True(t, ok, "%v", err)
+	require.Equal(t, "settings.invalid", problem.Code())
+	require.Equal(t, map[string]string{preview.Errors[0].Path: preview.Errors[0].Message}, problem.Fields())
 	require.Nil(t, persistence.save)
 
 	candidate = cfg.Clone()

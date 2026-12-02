@@ -64,8 +64,9 @@ type AttemptRuntimeLeaseRelease struct {
 // Claim takes the attempt's lease when nobody holds it unexpired, with the
 // next fence, and otherwise returns nil. ClaimAvailable claims up to the
 // limit of attempts whose environment is not done and whose lease is free.
-// Renew extends the exact node and fence before expiry, or fails with
-// ErrAttemptRuntimeLeaseLost. Release deletes the exact node and fence; a
+// Renew extends the exact node and fence, or fails with
+// ErrAttemptRuntimeLeaseLost once the lease was released or taken over. An
+// expired lease that no other node has taken renews. Release deletes the exact node and fence; a
 // lease already lost releases nothing.
 type AttemptRuntimeLeaseStore interface {
 	Claim(context.Context, *AttemptRuntimeLeaseClaim) (*AttemptRuntimeLease, error)

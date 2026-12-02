@@ -68,8 +68,8 @@ func productionExecutors() executors {
 	return executors{
 		serve: serve,
 
-		configuration: configurationCommands{get: operator.GetConfiguration, set: operator.SetConfiguration,
-			history: operator.ConfigurationHistory, rollback: operator.RollbackConfiguration},
+		configuration: configurationCommands{get: server.GetConfiguration, set: server.SetConfiguration,
+			history: server.ConfigurationHistory, rollback: server.RollbackConfiguration},
 		clusterStatus:         operator.InspectCluster,
 		listJobs:              operator.ListJobs,
 		showJob:               operator.ShowJob,

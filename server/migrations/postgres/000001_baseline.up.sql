@@ -3791,7 +3791,8 @@ CREATE TABLE key_rotation_settings (
     id varchar(26) PRIMARY KEY,
     operation text NOT NULL CHECK (operation IN ('rotate', 'rotate_finish', 'rotate_data', 'rotate_data_finish')),
     author_os_user varchar(255) NOT NULL CHECK (char_length(btrim(author_os_user)) > 0),
-    created_at timestamptz NOT NULL
+    created_at timestamptz NOT NULL,
+    CONSTRAINT key_rotation_settings_id_canonical_check CHECK (id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$')
 );
 
 CREATE TABLE certificate_settings (

@@ -31,6 +31,14 @@ func (c Category) RestoreMaskedDraft(previous Config, draft json.RawMessage, can
 	if err != nil {
 		return err
 	}
+	beforeDocument, err := decodeDocument(before)
+	if err != nil {
+		return err
+	}
+	draftDocument, err := decodeDocument(draft)
+	if err != nil {
+		return err
+	}
 	type secretField struct {
 		value       any
 		destination []any
@@ -47,6 +55,19 @@ func (c Category) RestoreMaskedDraft(previous Config, draft json.RawMessage, can
 	restored, err := c.TransformSecrets(draft, func(value any, path []string, destination []any) (any, error) {
 		if value != SecretMask {
 			return value, nil
+		}
+		// The callback receives the path of a list element. Positions can
+		// preserve a mask only while the original list length is unchanged.
+		parent := path[1 : len(path)-1]
+		member, _ := settingDocumentValue(draftDocument, parent)
+		if proposed, isList := member.([]any); isList {
+			original, _ := settingDocumentValue(beforeDocument, parent)
+			previous, _ := original.([]any)
+			if len(previous) != len(proposed) {
+				return nil, &MaskedDraftError{
+					Path: strings.Join(path, "."), message: "changing this list length requires supplying its remaining secrets again",
+				}
+			}
 		}
 		key, _ := json.Marshal(path)
 		old, exists := stored[string(key)]

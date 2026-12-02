@@ -115,7 +115,15 @@ func (p SettingPath) MaskedValue(cfg Config) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, path := range p.parts {
+	value, err := settingDocumentValue(document, p.parts)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(value)
+}
+
+func settingDocumentValue(document any, parts []string) (any, error) {
+	for _, path := range parts {
 		switch value := document.(type) {
 		case map[string]any:
 			var ok bool
@@ -133,7 +141,7 @@ func (p SettingPath) MaskedValue(cfg Config) (json.RawMessage, error) {
 			return nil, errSettingPath
 		}
 	}
-	return json.Marshal(document)
+	return document, nil
 }
 
 // Replace interprets strings and durations in their native spelling and

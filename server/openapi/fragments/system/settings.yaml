@@ -292,6 +292,15 @@ paths:
               example:
                 category: Log
                 revision: 4
+        '202':
+          description: Scheduled for the next interval with no open sitting or active attempt.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsChangedResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -802,6 +811,63 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/settings/pending/{pending_id}:
+    delete:
+      operationId: cancelPendingSettings
+      summary: Cancel a deferred settings change
+      description: Cancels a pending change. Requires the author's session or the category manage permission.
+      tags:
+        - Settings
+      x-proctor-auth: session_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - authorization.denied
+        - authorization.request.invalid
+        - authorization.unavailable
+        - resource.not_found
+        - settings.unavailable
+        - settings.not_found
+        - settings.revision_conflict
+        - authentication.csrf.invalid
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: pending_id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: The deferred change identifier.
+      responses:
+        '204':
+          description: Cancel a deferred settings change
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/settings/status:
     get:
       operationId: getInstallationSettingsStatus
@@ -1060,6 +1126,9 @@ components:
         - value
         - expected_revisions
       properties:
+        apply_when_idle:
+          type: boolean
+          description: Queue an exam-affecting change until no exam is running.
         value:
           type: object
           description: >-
@@ -1115,6 +1184,9 @@ components:
         - category
         - revision
       properties:
+        pending_id:
+          type: string
+          description: Identifier of the scheduled change.
         category:
           $ref: '#/components/schemas/SettingsCategoryKey'
         revision:
@@ -1313,8 +1385,20 @@ components:
       additionalProperties: false
       required:
         - nodes
+        - pending
         - checklist
       properties:
+        pending:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, category, author_id, created_at]
+            properties:
+              id: {type: string}
+              category: {$ref: '#/components/schemas/SettingsCategoryKey'}
+              author_id: {type: string}
+              created_at: {type: string, format: date-time}
         nodes:
           type: array
           items:

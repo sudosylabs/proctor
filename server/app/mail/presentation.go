@@ -192,6 +192,7 @@ func buildLayout(request renderRequest, c clock, data *copyData) (layoutBuilder,
 		return emailChangeLayout(request, c), nil
 	case request.SettingsChange != nil:
 		details := request.SettingsChange
+		data.DeferredConflict = details.DeferredConflict
 		data.Actor, data.Category, data.Paths = details.Actor, string(details.Category), strings.Join(details.Paths, ", ")
 		return baseLayout(request, c), nil
 	case request.Retention != nil:

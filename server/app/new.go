@@ -109,6 +109,37 @@ func New(deps Dependencies) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	var settingsService *configuration.Service
+	if deps.SettingsSealer != nil {
+		settingsService = configuration.New(deps.Store.Settings(), deps.SettingsSealer, authorizer, time.Now)
+		settingsService.EnableDraftTests(configuration.DraftTests{
+			Node:     configuration.TestNode{ID: deps.NodeID, Hostname: deps.Hostname},
+			Registry: drafttest.Registry{"Mail": drafttest.Mail, "Log": drafttest.Log, "Localization": drafttest.Validation, "FileContent": drafttest.Validation},
+			Account:  shared.attempts.AccountSettingsTest,
+		})
+		settingsService.EnableAPI(configuration.Reads{
+			Activity: deps.Store.SystemActivity(), Installation: deps.Store.Installation(), AccessPolicy: deps.Store.AccessPolicy(),
+		}, func(ctx context.Context, saved store.SettingsCategory) {
+			ctx = context.WithoutCancel(ctx)
+			installation, publishErr := deps.Store.Installation().Get(ctx)
+			if publishErr == nil {
+				var event realtime.Event
+				event, publishErr = realtime.NewSettingsChangedEvent(installation.InstitutionID, config.Category(saved.Category), saved.Revision)
+				if publishErr == nil {
+					publishErr = shared.realtime.Publish(ctx, event)
+				}
+			}
+			if publishErr != nil {
+				shared.realtime.Report(ctx, "settings.changed", publishErr)
+			}
+		})
+		notices := configuration.AdministratorNotices{
+			Roles: deps.Store.Role(), Bindings: deps.Store.RoleBinding(), Users: deps.Store.User(),
+			Mail: shared.mail, Delivery: deps.Store.Mail(), Wake: wake.Wake, Report: shared.realtime.Report,
+		}
+		settingsService.EnableAuditAndNotices(shared.audit, notices.Send)
+		settingsService.EnableDeferred(configuration.DeferredWork{Jobs: deps.Store.Job(), Users: deps.Store.User(), Mail: shared.mail, Wake: wake.Wake})
+	}
 	var runtime jobRuntime
 	if queue != nil {
 		now := time.Now
@@ -132,6 +163,9 @@ func New(deps Dependencies) (*App, error) {
 			administrations.Module(deps.Store, deps.FileContent, shared.audit, shared.mail, now),
 			shared.realtime.Module(deps.Store.RoleBinding()),
 			jobs.OperationsModule(deps.Store.CommandOutcome(), queue, deps.JobRecorder, changes, now),
+		}
+		if settingsService != nil {
+			modules = append(modules, settingsService.DeferredModule())
 		}
 		runtime, err = newJobRuntime(deps, shared, authorizer, wake, modules)
 		if err != nil {
@@ -167,36 +201,6 @@ func New(deps Dependencies) (*App, error) {
 		return nil, err
 	}
 
-	var settingsService *configuration.Service
-	if deps.SettingsSealer != nil {
-		settingsService = configuration.New(deps.Store.Settings(), deps.SettingsSealer, authorizer, time.Now)
-		settingsService.EnableDraftTests(configuration.DraftTests{
-			Node:     configuration.TestNode{ID: deps.NodeID, Hostname: deps.Hostname},
-			Registry: drafttest.Registry{"Mail": drafttest.Mail, "Log": drafttest.Log, "Localization": drafttest.Validation, "FileContent": drafttest.Validation},
-			Account:  shared.attempts.AccountSettingsTest,
-		})
-		settingsService.EnableAPI(configuration.Reads{
-			Activity: deps.Store.SystemActivity(), Installation: deps.Store.Installation(), AccessPolicy: deps.Store.AccessPolicy(),
-		}, func(ctx context.Context, saved store.SettingsCategory) {
-			ctx = context.WithoutCancel(ctx)
-			installation, err := deps.Store.Installation().Get(ctx)
-			if err == nil {
-				var event realtime.Event
-				event, err = realtime.NewSettingsChangedEvent(installation.InstitutionID, config.Category(saved.Category), saved.Revision)
-				if err == nil {
-					err = shared.realtime.Publish(ctx, event)
-				}
-			}
-			if err != nil {
-				shared.realtime.Report(ctx, "settings.changed", err)
-			}
-		})
-		notices := configuration.AdministratorNotices{
-			Roles: deps.Store.Role(), Bindings: deps.Store.RoleBinding(), Users: deps.Store.User(),
-			Mail: shared.mail, Delivery: deps.Store.Mail(), Wake: wake.Wake, Report: shared.realtime.Report,
-		}
-		settingsService.EnableAuditAndNotices(shared.audit, notices.Send)
-	}
 	return &App{
 		Settings:             settingsService,
 		ExamPeople:           people.New(deps.Store, authorizer).Reporting("exam.unavailable"),

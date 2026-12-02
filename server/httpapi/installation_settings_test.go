@@ -27,6 +27,7 @@ import (
 )
 
 type settingsCommandSpy struct {
+	pendingID string
 	settingsService
 	category  config.Category
 	draft     json.RawMessage
@@ -190,4 +191,33 @@ func TestSettingsDraftEndpointReportsNodeAndChecks(t *testing.T) {
 	require.Equal(t, "settings.check.smtp", result.Checks[0].Code)
 	require.False(t, result.Checks[0].Passed)
 	require.NotEmpty(t, result.Checks[0].Message)
+}
+
+func (s *settingsCommandSpy) Schedule(_ context.Context, inv invocation.Invocation, category config.Category,
+	draft json.RawMessage, revisions map[string]int64,
+) (configuration.ChangeResult, error) {
+	s.category, s.draft, s.revisions, s.actor = category, draft, revisions, inv.Principal().UserID
+	return configuration.ChangeResult{SettingsCategory: store.SettingsCategory{Category: string(category), Revision: revisions[string(category)]}, PendingID: s.pendingID}, nil
+}
+
+func (s *settingsCommandSpy) CancelPending(_ context.Context, inv invocation.Invocation, id string) error {
+	s.actor, s.pendingID = inv.Principal().UserID, id
+	return nil
+}
+
+func TestSettingsScheduleAndCancel(t *testing.T) {
+	t.Parallel()
+	logger, _ := routetest.NewLogger(t)
+	principal := operatorTestPrincipal()
+	id := model.NewID()
+	spy := &settingsCommandSpy{pendingID: id}
+	api := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, settingsResource(spy))
+	response := serveOperatorRequest(t, api, http.MethodPut, "/api/v1/settings/Authentication", `{"value":{},"expected_revisions":{"Authentication":3},"apply_when_idle":true}`, true)
+	require.Equal(t, http.StatusAccepted, response.Code, response.Body.String())
+	require.JSONEq(t, `{"category":"Authentication","revision":3,"pending_id":"`+id+`"}`, response.Body.String())
+	require.Equal(t, principal.UserID, spy.actor)
+	spy.pendingID = ""
+	response = serveOperatorRequest(t, api, http.MethodDelete, "/api/v1/settings/pending/"+id, "", true)
+	require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
+	require.Equal(t, id, spy.pendingID)
 }

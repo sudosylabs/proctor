@@ -113,6 +113,9 @@ func finishSettingsDataKey(ctx context.Context, tx *sqlxTxWrapper, keyring *sett
 			return err
 		}
 	}
+	if err := processPendingSeals(ctx, tx, keyring, true); err != nil {
+		return err
+	}
 	if err := processHistoricalSeals(ctx, tx, keyring, true); err != nil {
 		return err
 	}
@@ -162,6 +165,9 @@ func (s SQLSettingsStore) ResealSettingsHistoryAndCertificates(ctx context.Conte
 		}
 		if primary != keyring.DataKeyID() {
 			return struct{}{}, store.NewErrConflict("settings", "data key", nil)
+		}
+		if err := processPendingSeals(ctx, tx, keyring, false); err != nil {
+			return struct{}{}, err
 		}
 		if err := processHistoricalSeals(ctx, tx, keyring, false); err != nil {
 			return struct{}{}, err

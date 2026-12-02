@@ -66,6 +66,7 @@ components:
         - retention.purge
         - retention.reconcile
         - session.purge_retired
+        - settings.apply
         - student_progression.preview
     JobStage:
       type: string

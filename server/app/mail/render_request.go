@@ -77,9 +77,10 @@ type RetentionDetails struct {
 
 // SettingsChangeDetails contains only the actor and paths of a committed change.
 type SettingsChangeDetails struct {
-	Actor    string
-	Category config.Category
-	Paths    []string
+	DeferredConflict bool
+	Actor            string
+	Category         config.Category
+	Paths            []string
 }
 
 func (SettingsChangeDetails) mailPresentation() {}

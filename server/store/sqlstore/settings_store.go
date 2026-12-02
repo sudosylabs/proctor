@@ -172,13 +172,21 @@ func (s SQLSettingsStore) readRevision(ctx context.Context, query, category stri
 func (s SQLSettingsStore) Save(ctx context.Context, input *store.SettingsSave) (store.SettingsCategory, error) {
 	if input == nil || !config.Category(input.Category).IsValid() || input.ExpectedRevision < 1 ||
 		!validSettingsAuthor(input.Author) || !json.Valid(input.Value) ||
-		(input.Author.Kind == store.SettingsAuthorUser) != input.AuditID.IsValid() {
+		(input.Author.Kind == store.SettingsAuthorUser) != (input.AuditID.IsValid() || input.PendingID != "") {
 		return store.SettingsCategory{}, store.NewErrInvalidInput("settings", "save", nil)
 	}
 	db := s.GetMaster()
 	result, err := runSQLTransaction(ctx, db.Begin, "save settings", func(ctx context.Context, tx *sqlxTxWrapper) (store.SettingsCategory, error) {
 		if err := lockSettingsRevisions(ctx, tx, input); err != nil {
 			return store.SettingsCategory{}, err
+		}
+		var pending pendingRow
+		if input.PendingID != "" {
+			var lockErr error
+			pending, lockErr = lockPendingApply(ctx, tx, input)
+			if lockErr != nil {
+				return store.SettingsCategory{}, lockErr
+			}
 		}
 		primary, err := settingsPrimaryDataKey(ctx, tx)
 		if err != nil {
@@ -204,6 +212,12 @@ func (s SQLSettingsStore) Save(ctx context.Context, input *store.SettingsSave) (
 		result := row.category()
 		if err := insertSettingsHistory(ctx, tx, result, input.Author, input.ChangedPaths); err != nil {
 			return store.SettingsCategory{}, err
+		}
+		if input.PendingID != "" {
+			if _, err := tx.Exec(ctx, "UPDATE pending_settings SET state='applied', value=NULL WHERE id=?", input.PendingID); err != nil {
+				return store.SettingsCategory{}, err
+			}
+			return result, auditPending(ctx, tx, pending, input.Author.UserID, "applied", "", at)
 		}
 		if input.AuditID.IsValid() {
 			resultData, err := model.EncodeAuditData(struct {

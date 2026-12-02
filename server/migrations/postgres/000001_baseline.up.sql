@@ -3773,6 +3773,26 @@ CREATE TABLE key_settings (
 
 CREATE UNIQUE INDEX key_settings_primary_idx ON key_settings (settings_key_id) WHERE is_primary;
 
+CREATE TABLE pending_settings (
+    id varchar(26) PRIMARY KEY,
+    category text NOT NULL REFERENCES category_settings(category),
+    author_id varchar(26) NOT NULL REFERENCES users(id),
+    state text NOT NULL CHECK (state IN ('pending', 'failed', 'applied', 'canceled')),
+    value jsonb,
+    expected_revisions jsonb NOT NULL,
+    changed_paths text[] NOT NULL,
+    notify_administrators boolean NOT NULL,
+    failure_code text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL,
+    CONSTRAINT pending_settings_id_canonical_check CHECK (id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    CONSTRAINT pending_settings_author_id_canonical_check CHECK (author_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    CONSTRAINT pending_settings_value_check CHECK ((state = 'pending') = (value IS NOT NULL)),
+    CONSTRAINT pending_settings_revisions_check CHECK (jsonb_typeof(expected_revisions) = 'object')
+);
+CREATE UNIQUE INDEX pending_settings_one_per_category ON pending_settings(category) WHERE state = 'pending';
+CREATE INDEX pending_settings_category ON pending_settings(category);
+CREATE INDEX pending_settings_author_id ON pending_settings(author_id);
+
 CREATE TABLE node_settings (
     node_id varchar(128) PRIMARY KEY,
     settings_key_id varchar(32) NOT NULL CHECK (settings_key_id ~ '^[0-9a-f]{32}$'),

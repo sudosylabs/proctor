@@ -52,6 +52,7 @@ type SettingsRevision struct {
 }
 
 type SettingsSave struct {
+	PendingID         string
 	Category          string
 	ExpectedRevision  int64
 	ExpectedRevisions map[string]int64
@@ -59,6 +60,25 @@ type SettingsSave struct {
 	Value             json.RawMessage
 	Author            SettingsAuthor
 	ChangedPaths      []string
+}
+
+// PendingSettings is safe for the status API. Sealed drafts are loaded only by the applying job.
+type PendingSettings struct {
+	ID        string
+	Category  string
+	Author    model.UserID
+	State     string
+	CreatedAt time.Time
+	Failure   string
+}
+
+// PendingSettingsDraft holds the sealed value and revision fence for the worker.
+type PendingSettingsDraft struct {
+	PendingSettings
+	Value             json.RawMessage
+	ExpectedRevisions map[string]int64
+	ChangedPaths      []string
+	Notify            bool
 }
 
 type SettingsKeyCopy struct {
@@ -121,6 +141,10 @@ type SettingsCertificate struct {
 // SettingsStore owns the configuration revision and its author record. Values
 // crossing this boundary contain only sealed forms of declared secrets.
 type SettingsStore interface {
+	ListPending(context.Context) ([]PendingSettings, error)
+	PendingDraft(context.Context, string) (PendingSettingsDraft, error)
+	ScheduleSettings(context.Context, *SettingsSave, bool, *model.Job) (PendingSettings, error)
+	FinishPending(ctx context.Context, id, state, failure string, actor model.UserID, mail *PreparedMail) error
 	ListCategories(context.Context) ([]SettingsCategory, error)
 	Save(context.Context, *SettingsSave) (SettingsCategory, error)
 	ListHistory(ctx context.Context, category string) ([]SettingsHistory, error)

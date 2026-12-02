@@ -25,6 +25,8 @@ import (
 )
 
 type settingsService interface {
+	Schedule(context.Context, invocation.Invocation, config.Category, json.RawMessage, map[string]int64) (configuration.ChangeResult, error)
+	CancelPending(context.Context, invocation.Invocation, string) error
 	Schema(context.Context, invocation.Invocation) ([]config.SettingsDescription, error)
 	List(context.Context, invocation.Invocation) ([]configuration.CategoryView, error)
 	Get(context.Context, invocation.Invocation, config.Category) (configuration.CategoryView, error)
@@ -40,8 +42,9 @@ type settingsService interface {
 type settingsHandlers struct{ service settingsService }
 
 type settingsDraftRequest struct {
-	Value     json.RawMessage  `json:"value"`
-	Revisions map[string]int64 `json:"expected_revisions"`
+	ApplyWhenIdle bool             `json:"apply_when_idle,omitempty"`
+	Value         json.RawMessage  `json:"value"`
+	Revisions     map[string]int64 `json:"expected_revisions"`
 }
 
 type settingsRollbackRequest struct {
@@ -110,7 +113,15 @@ type settingsChangeResponse struct {
 	NotifyAdministrators bool   `json:"notify_administrators"`
 }
 
+type settingsPendingItem struct {
+	ID        string       `json:"id"`
+	Category  string       `json:"category"`
+	Author    model.UserID `json:"author_id"`
+	CreatedAt string       `json:"created_at"`
+}
+
 type settingsStatusResponse struct {
+	Pending   []settingsPendingItem   `json:"pending"`
 	Nodes     []settingsNodeResponse  `json:"nodes"`
 	Checklist []settingsChecklistItem `json:"checklist"`
 }
@@ -138,9 +149,10 @@ type settingsChecklistItem struct {
 }
 
 type settingsChangedResponse struct {
-	Warnings []string `json:"warnings,omitempty"`
-	Category string   `json:"category"`
-	Revision int64    `json:"revision"`
+	PendingID string   `json:"pending_id,omitempty"`
+	Warnings  []string `json:"warnings,omitempty"`
+	Category  string   `json:"category"`
+	Revision  int64    `json:"revision"`
 }
 
 type settingsTestResponse struct {
@@ -194,6 +206,7 @@ func settingsResource(service settingsService) route.Resource {
 	}
 	return route.NewResource("settings",
 		endpoint(http.MethodGet, "/settings/schema", common, h.schema),
+		endpoint(http.MethodDelete, "/settings/pending/{pending_id}", append(append([]string{}, byCategory...), "settings.revision_conflict"), h.cancelPending),
 		endpoint(http.MethodGet, "/settings/status", common, h.status),
 		endpoint(http.MethodGet, "/settings", common, h.list),
 		endpoint(http.MethodGet, category, byCategory, h.get),
@@ -354,8 +367,25 @@ func (h settingsHandlers) save(r route.Request) (route.Result, error) {
 	if decodeErr := r.DecodeJSON(&input); decodeErr != nil {
 		return route.Result{}, route.InvalidRequest(nil)
 	}
+	if input.ApplyWhenIdle {
+		result, scheduleErr := h.service.Schedule(r.Context, r.Invocation(), category, input.Value, input.Revisions)
+		return settingsSaved(result), settingsWriteError(scheduleErr)
+	}
 	result, err := h.service.Save(r.Context, r.Invocation(), category, input.Value, input.Revisions)
 	return settingsSaved(result), settingsWriteError(err)
+}
+
+func (h settingsHandlers) cancelPending(r route.Request) (route.Result, error) {
+	if err := h.unavailable(); err != nil {
+		return route.Result{}, err
+	}
+	if !model.IsValidOpaqueID(r.Params["pending_id"]) {
+		return route.Result{}, apperror.New("settings.not_found")
+	}
+	if err := h.service.CancelPending(r.Context, r.Invocation(), r.Params["pending_id"]); err != nil {
+		return route.Result{}, settingsDraftError(err)
+	}
+	return route.NoContent().WithHeaders(privateNoStoreHeaders()), nil
 }
 
 func (h settingsHandlers) test(r route.Request) (route.Result, error) {
@@ -482,8 +512,13 @@ func (h settingsHandlers) status(r route.Request) (route.Result, error) {
 		return route.Result{}, settingsPresentationError(err)
 	}
 	out := settingsStatusResponse{
+		Pending:   make([]settingsPendingItem, 0, len(result.Pending)),
 		Nodes:     make([]settingsNodeResponse, 0, len(result.Nodes)),
 		Checklist: make([]settingsChecklistItem, 0, len(result.Checklist)),
+	}
+	for _, pending := range result.Pending {
+		out.Pending = append(out.Pending, settingsPendingItem{ID: pending.ID, Category: pending.Category,
+			Author: pending.Author, CreatedAt: model.FormatRFC3339(pending.CreatedAt)})
 	}
 	for _, node := range result.Nodes {
 		fallbacks := make([]settingsFallbackResponse, 0, len(node.Fallbacks))
@@ -507,8 +542,11 @@ func settingsSaved(result configuration.ChangeResult) route.Result {
 	for _, check := range result.Warnings {
 		warnings = append(warnings, check.Code)
 	}
-	return settingsWithRevision(settingsChangedResponse{Category: result.Category, Revision: result.Revision, Warnings: warnings},
-		result.Category, result.Revision)
+	out := settingsChangedResponse{PendingID: result.PendingID, Category: result.Category, Revision: result.Revision, Warnings: warnings}
+	if result.PendingID != "" {
+		return route.JSON(http.StatusAccepted, out).WithHeaders(privateNoStoreHeaders())
+	}
+	return settingsWithRevision(out, result.Category, result.Revision)
 }
 
 func settingsView(view configuration.CategoryView) route.Result {

@@ -46,6 +46,7 @@ const (
 	JobTypeMailDeliver                   JobType = "mail.deliver"
 	JobTypeMailDeliverCredential         JobType = "mail.deliver_credential" //nolint:gosec // G101: a Job type name, not a credential.
 	JobTypeMailCleanup                   JobType = "mail.cleanup"
+	JobTypeSettingsApply                 JobType = "settings.apply"
 	JobTypeMailRekey                     JobType = "mail.rekey"
 	JobTypeMFARekey                      JobType = "mfa.rekey"
 	JobTypeMailExpandSitting             JobType = "mail.expand_sitting"
@@ -520,6 +521,7 @@ var jobTypes = []JobType{
 	JobTypeMailDeliver,
 	JobTypeMailDeliverCredential,
 	JobTypeMailCleanup,
+	JobTypeSettingsApply,
 	JobTypeMailRekey,
 	JobTypeMFARekey,
 	JobTypeMailExpandSitting,

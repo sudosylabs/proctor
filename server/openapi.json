@@ -29102,6 +29102,7 @@
           "retention.purge",
           "retention.reconcile",
           "session.purge_retired",
+          "settings.apply",
           "student_progression.preview"
         ],
         "type": "string"
@@ -38017,6 +38018,10 @@
           "category": {
             "$ref": "#/components/schemas/SettingsCategoryKey"
           },
+          "pending_id": {
+            "description": "Identifier of the scheduled change.",
+            "type": "string"
+          },
           "revision": {
             "format": "int64",
             "minimum": 1,
@@ -38038,6 +38043,10 @@
       "SettingsDraftRequest": {
         "additionalProperties": false,
         "properties": {
+          "apply_when_idle": {
+            "description": "Queue an exam-affecting change until no exam is running.",
+            "type": "boolean"
+          },
           "expected_revisions": {
             "additionalProperties": {
               "format": "int64",
@@ -38536,10 +38545,39 @@
               "$ref": "#/components/schemas/SettingsNode"
             },
             "type": "array"
+          },
+          "pending": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "author_id": {
+                  "type": "string"
+                },
+                "category": {
+                  "$ref": "#/components/schemas/SettingsCategoryKey"
+                },
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "category",
+                "author_id",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           }
         },
         "required": [
           "nodes",
+          "pending",
           "checklist"
         ],
         "type": "object"
@@ -67098,6 +67136,89 @@
         "x-proctor-idempotency": "none"
       }
     },
+    "/api/v1/settings/pending/{pending_id}": {
+      "delete": {
+        "description": "Cancels a pending change. Requires the author's session or the category manage permission.",
+        "operationId": "cancelPendingSettings",
+        "parameters": [
+          {
+            "description": "The deferred change identifier.",
+            "in": "path",
+            "name": "pending_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Cancel a deferred settings change",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/PrivateNoStore"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Cancel a deferred settings change",
+        "tags": [
+          "Settings"
+        ],
+        "x-proctor-auth": "session_required",
+        "x-proctor-error-codes": [
+          "authorization.denied",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "resource.not_found",
+          "settings.unavailable",
+          "settings.not_found",
+          "settings.revision_conflict",
+          "authentication.csrf.invalid",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
     "/api/v1/settings/schema": {
       "get": {
         "description": "Returns the schema with label and help text in the caller's locale. Requires a System Administrator session.",
@@ -67445,6 +67566,21 @@
                 "schema": {
                   "type": "string"
                 }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsChangedResponse"
+                }
+              }
+            },
+            "description": "Scheduled for the next interval with no open sitting or active attempt.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/PrivateNoStore"
               }
             }
           },

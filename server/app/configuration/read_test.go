@@ -128,6 +128,10 @@ type checklistStore struct {
 	nodes int
 }
 
+func (s *checklistStore) ListPending(context.Context) ([]store.PendingSettings, error) {
+	return nil, nil
+}
+
 func (s *checklistStore) ListLiveNodes(context.Context) ([]store.SettingsNode, error) {
 	return make([]store.SettingsNode, s.nodes), nil
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/configuration"
 	"github.com/sudosylabs/proctor/server/app/job"
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -49,6 +50,7 @@ func testRegistrations(onboarding OnboardingImportService) []job.Registration {
 		NewRetentionPurge(nil, nil, nil, nil),
 		NewRetentionNotice(nil, nil, nil, nil),
 	}
+	registrations = append(registrations, (&configuration.Service{}).DeferredModule().Jobs...)
 	if onboarding != nil {
 		registrations = append(registrations,
 			NewOnboardingImportParse(onboarding),
@@ -80,6 +82,7 @@ func TestCatalogDeclaresTheCompleteCoreDurableWorkGraph(t *testing.T) {
 	_, err := job.NewRegistry(descriptors)
 	require.NoError(t, err)
 	wantTypes := map[model.JobType]bool{
+		model.JobTypeSettingsApply:                 true,
 		model.JobTypeProfilePictureGenerateDefault: true,
 		model.JobTypeProfilePictureReconcile:       true,
 		model.JobTypeFilePurgeExpiredContent:       true,

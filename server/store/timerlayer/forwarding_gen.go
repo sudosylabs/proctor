@@ -172,6 +172,7 @@ const (
 	methodFindCreation                             methodName = "find_creation"
 	methodFindReviewWaiver                         methodName = "find_review_waiver"
 	methodFinishOnboardingImport                   methodName = "finish_onboarding_import"
+	methodFinishPending                            methodName = "finish_pending"
 	methodFinishSealing                            methodName = "finish_sealing"
 	methodFinishSettingsDataKey                    methodName = "finish_settings_data_key"
 	methodFinishWriter                             methodName = "finish_writer"
@@ -294,6 +295,7 @@ const (
 	methodListOnboardingImports                    methodName = "list_onboarding_imports"
 	methodListPageByAcademicUnit                   methodName = "list_page_by_academic_unit"
 	methodListPageByClass                          methodName = "list_page_by_class"
+	methodListPending                              methodName = "list_pending"
 	methodListPendingNotices                       methodName = "list_pending_notices"
 	methodListPendingScreenClips                   methodName = "list_pending_screen_clips"
 	methodListPreviewUsage                         methodName = "list_preview_usage"
@@ -328,6 +330,7 @@ const (
 	methodNativeDeliveryStatus                     methodName = "native_delivery_status"
 	methodNextDue                                  methodName = "next_due"
 	methodPause                                    methodName = "pause"
+	methodPendingDraft                             methodName = "pending_draft"
 	methodPing                                     methodName = "ping"
 	methodPreflight                                methodName = "preflight"
 	methodPrepareAutomaticSeal                     methodName = "prepare_automatic_seal"
@@ -441,6 +444,7 @@ const (
 	methodSaveOwner                                methodName = "save_owner"
 	methodSavePending                              methodName = "save_pending"
 	methodSchedule                                 methodName = "schedule"
+	methodScheduleSettings                         methodName = "schedule_settings"
 	methodSeal                                     methodName = "seal"
 	methodSealBrowserDelivery                      methodName = "seal_browser_delivery"
 	methodSealForSittingClose                      methodName = "seal_for_sitting_close"
@@ -1688,6 +1692,30 @@ func (s *timedInstitutionStore) Archive(arg0 context.Context, arg1 *store.Instit
 func (s *timedSystemActivityStore) Read(arg0 context.Context) (store.SystemActivityCounts, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSystemActivity, methodRead), func(callCtx context.Context) (store.SystemActivityCounts, error) {
 		return s.next.Read(callCtx)
+	})
+}
+
+func (s *timedSettingsStore) ListPending(arg0 context.Context) ([]store.PendingSettings, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSettings, methodListPending), func(callCtx context.Context) ([]store.PendingSettings, error) {
+		return s.next.ListPending(callCtx)
+	})
+}
+
+func (s *timedSettingsStore) PendingDraft(arg0 context.Context, arg1 string) (store.PendingSettingsDraft, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSettings, methodPendingDraft), func(callCtx context.Context) (store.PendingSettingsDraft, error) {
+		return s.next.PendingDraft(callCtx, arg1)
+	})
+}
+
+func (s *timedSettingsStore) ScheduleSettings(arg0 context.Context, arg1 *store.SettingsSave, arg2 bool, arg3 *model.Job) (store.PendingSettings, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSettings, methodScheduleSettings), func(callCtx context.Context) (store.PendingSettings, error) {
+		return s.next.ScheduleSettings(callCtx, arg1, arg2, arg3)
+	})
+}
+
+func (s *timedSettingsStore) FinishPending(ctx context.Context, id string, state string, failure string, actor model.UserID, mail *store.PreparedMail) error {
+	return timeStoreCall0(ctx, s.layer, storeOperation(aggregateSettings, methodFinishPending), func(callCtx context.Context) error {
+		return s.next.FinishPending(callCtx, id, state, failure, actor, mail)
 	})
 }
 

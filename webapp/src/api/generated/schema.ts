@@ -5943,6 +5943,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/pending/{pending_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Cancel a deferred settings change
+         * @description Cancels a pending change. Requires the author's session or the category manage permission.
+         */
+        delete: operations["cancelPendingSettings"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/schema": {
         parameters: {
             query?: never;
@@ -14257,7 +14277,7 @@ export interface components {
          * @description Type of a background Job. The server only uses the values listed here, but later releases may add more. Clients choose their own labels and should show an unknown value in a generic way.
          * @enum {string}
          */
-        JobType: "academic_administration_preview.resolve" | "audit.attempt_sweep" | "audit_export.build" | "audit_export.cleanup" | "command_outcome.cleanup" | "domain_event.dispatch" | "exam_export.build" | "exam_export.cleanup" | "exam_sitting.lifecycle" | "exam_sitting.lifecycle_recovery" | "exam_sitting.sealing" | "file.purge_expired_content" | "invitation.maintenance" | "job.cleanup" | "mail.cleanup" | "mail.deliver" | "mail.deliver_credential" | "mail.expand_sitting" | "mail.rekey" | "mfa.rekey" | "onboarding_import.execute" | "onboarding_import.parse" | "profile_picture.generate_default" | "profile_picture.reconcile_defaults" | "retention.expire" | "retention.notices" | "retention.purge" | "retention.reconcile" | "session.purge_retired" | "student_progression.preview";
+        JobType: "academic_administration_preview.resolve" | "audit.attempt_sweep" | "audit_export.build" | "audit_export.cleanup" | "command_outcome.cleanup" | "domain_event.dispatch" | "exam_export.build" | "exam_export.cleanup" | "exam_sitting.lifecycle" | "exam_sitting.lifecycle_recovery" | "exam_sitting.sealing" | "file.purge_expired_content" | "invitation.maintenance" | "job.cleanup" | "mail.cleanup" | "mail.deliver" | "mail.deliver_credential" | "mail.expand_sitting" | "mail.rekey" | "mfa.rekey" | "onboarding_import.execute" | "onboarding_import.parse" | "profile_picture.generate_default" | "profile_picture.reconcile_defaults" | "retention.expire" | "retention.notices" | "retention.purge" | "retention.reconcile" | "session.purge_retired" | "settings.apply" | "student_progression.preview";
         /** @description One timeline entry. Exactly the member its kind names is present. */
         LiveAttemptTimelineItem: {
             /** Format: date-time */
@@ -17391,11 +17411,15 @@ export interface components {
         };
         SettingsChangedResponse: {
             category: components["schemas"]["SettingsCategoryKey"];
+            /** @description Identifier of the scheduled change. */
+            pending_id?: string;
             /** Format: int64 */
             revision: number;
             warnings?: string[];
         };
         SettingsDraftRequest: {
+            /** @description Queue an exam-affecting change until no exam is running. */
+            apply_when_idle?: boolean;
             /** @description Expected revisions of every settings category in the validated snapshot. */
             expected_revisions: {
                 [key: string]: number;
@@ -17524,6 +17548,13 @@ export interface components {
                 key: "public_url" | "mail" | "sign_in" | "shared_file_storage" | "setup_secret";
             }[];
             nodes: components["schemas"]["SettingsNode"][];
+            pending: {
+                author_id: string;
+                category: components["schemas"]["SettingsCategoryKey"];
+                /** Format: date-time */
+                created_at: string;
+                id: string;
+            }[];
         };
         SettingsTestResponse: {
             checks: {
@@ -36973,6 +37004,35 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    cancelPendingSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The deferred change identifier. */
+                pending_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cancel a deferred settings change */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["PrivateNoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     getInstallationSettingsSchema: {
         parameters: {
             query?: never;
@@ -37161,6 +37221,16 @@ export interface operations {
                      *       "revision": 4
                      *     }
                      */
+                    "application/json": components["schemas"]["SettingsChangedResponse"];
+                };
+            };
+            /** @description Scheduled for the next interval with no open sitting or active attempt. */
+            202: {
+                headers: {
+                    "Cache-Control": components["headers"]["PrivateNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": components["schemas"]["SettingsChangedResponse"];
                 };
             };

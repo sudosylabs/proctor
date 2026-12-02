@@ -4432,6 +4432,14 @@
     "translation": "{{.Actor}} changed the {{.Category}} settings. Changed fields: {{.Paths}}."
   },
   {
+    "id": "mail.system.settings_changed.conflict_body",
+    "translation": "Settings changed after you scheduled the {{.Category}} update. Review the current revision and submit the change again."
+  },
+  {
+    "id": "mail.system.settings_changed.conflict_subject",
+    "translation": "Your scheduled settings change could not be applied"
+  },
+  {
     "id": "mail.system.settings_changed.heading",
     "translation": "Installation settings changed"
   },

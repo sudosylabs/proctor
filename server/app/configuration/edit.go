@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,6 +32,7 @@ var ErrEditingUnavailable = errors.New("this category cannot be edited in Deskto
 
 // Service edits installation settings for authenticated callers and host operators.
 type Service struct {
+	deferred    DeferredWork
 	tests       DraftTests
 	authorizer  *access.Authorizer
 	now         func() time.Time
@@ -76,6 +78,7 @@ func (s *Service) History(ctx context.Context, inv invocation.Invocation, catego
 
 // ChangeResult includes any nonblocking warnings from validating the committed revision.
 type ChangeResult struct {
+	PendingID string
 	store.SettingsCategory
 	Warnings []drafttest.Check
 }
@@ -93,6 +96,15 @@ func (s *Service) Save(ctx context.Context, inv invocation.Invocation, category 
 	expected map[string]int64,
 ) (ChangeResult, error) {
 	return s.edit(ctx, inv, category, expected, "save", 0, draft, func(previous, candidate *config.Config) error {
+		return category.RestoreMaskedDraft(*previous, draft, candidate)
+	})
+}
+
+// Schedule validates a draft and enqueues it for the first quiet interval.
+func (s *Service) Schedule(ctx context.Context, inv invocation.Invocation, category config.Category, draft json.RawMessage,
+	expected map[string]int64,
+) (ChangeResult, error) {
+	return s.edit(ctx, inv, category, expected, "schedule", 0, draft, func(previous, candidate *config.Config) error {
 		return category.RestoreMaskedDraft(*previous, draft, candidate)
 	})
 }
@@ -185,10 +197,19 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 			return ChangeResult{}, err
 		}
 	}
-	saved, err := s.saveWithCurrentDataKey(ctx, prepared.candidate, &store.SettingsSave{
+	input := &store.SettingsSave{
 		Category: string(category), ExpectedRevision: prepared.revisions[string(category)], ExpectedRevisions: prepared.revisions,
 		Author: author, ChangedPaths: paths, AuditID: auditID,
-	})
+	}
+	if operation == "schedule" {
+		if !slices.ContainsFunc(prepared.changes, func(change config.SettingChange) bool { return change.AffectsExams }) {
+			return ChangeResult{}, apperror.New("settings.invalid").WithField("apply_when_idle", "The change does not affect exams.")
+		}
+		pending, scheduleErr := s.schedule(ctx, prepared.candidate, input, notify)
+		return ChangeResult{SettingsCategory: store.SettingsCategory{Category: string(category), Revision: input.ExpectedRevision},
+			PendingID: pending.ID, Warnings: warnings}, scheduleErr
+	}
+	saved, err := s.saveWithCurrentDataKey(ctx, prepared.candidate, input)
 	if err == nil {
 		if s.changed != nil {
 			s.changed(ctx, saved)

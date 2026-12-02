@@ -143,7 +143,7 @@ func (s changeSchema) describeChanges(path, template string, before, after any, 
 	}
 	oldMap, _ := before.(map[string]any)
 	newMap, _ := after.(map[string]any)
-	names := make(map[string]struct{}, len(oldMap)+len(newMap))
+	names := make(map[string]struct{})
 	for name := range oldMap {
 		names[name] = struct{}{}
 	}

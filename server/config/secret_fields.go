@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math/big"
 	"reflect"
 	"strconv"
 	"strings"
@@ -35,6 +36,64 @@ func decodeDocument(raw []byte) (any, error) {
 		return nil, errSettingsDocument
 	}
 	return document, nil
+}
+
+// PostgreSQL jsonb can rewrite a number's spelling. Preserve its exact decimal
+// value in the binding so a rewrite cannot orphan or retarget a secret.
+func canonicalDestination(value any) any {
+	switch value := value.(type) {
+	case json.Number:
+		return canonicalDestinationNumber(value)
+	case []any:
+		out := make([]any, len(value))
+		for i, member := range value {
+			out[i] = canonicalDestination(member)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(value))
+		for name, member := range value {
+			out[name] = canonicalDestination(member)
+		}
+		return out
+	default:
+		return value
+	}
+}
+
+func canonicalDestinationNumber(value json.Number) json.Number {
+	text, negative := strings.CutPrefix(string(value), "-")
+	mantissa, exponent, hasExponent := strings.Cut(strings.ToLower(text), "e")
+	integer, fraction, _ := strings.Cut(mantissa, ".")
+	digits := strings.TrimLeft(integer+fraction, "0")
+	if digits == "" {
+		return "0"
+	}
+	coefficient := strings.TrimRight(digits, "0")
+	var power big.Int
+	if hasExponent {
+		power.SetString(exponent, 10) // The JSON decoder already checked the spelling.
+	}
+	power.Add(&power, big.NewInt(int64(len(digits)-len(coefficient)-len(fraction))))
+	sign := ""
+	if negative {
+		sign = "-"
+	}
+	// Keep expanded decimal notation for ordinary values and bound allocation
+	// when a document includes an unusually large exponent.
+	const maxExpandedPower = 4096
+	if power.IsInt64() && power.Int64() >= -maxExpandedPower && power.Int64() <= maxExpandedPower {
+		point := len(coefficient) + int(power.Int64())
+		switch {
+		case point <= 0:
+			return json.Number(sign + "0." + strings.Repeat("0", -point) + coefficient)
+		case point < len(coefficient):
+			return json.Number(sign + coefficient[:point] + "." + coefficient[point:])
+		default:
+			return json.Number(sign + coefficient + strings.Repeat("0", point-len(coefficient)))
+		}
+	}
+	return json.Number(sign + coefficient + "e" + power.String())
 }
 
 func transformSecrets(raw []byte, typ reflect.Type, path []string, transform secretTransform) (json.RawMessage, error) {
@@ -70,7 +129,7 @@ func visitSecrets(value any, typ reflect.Type, path []string, transform secretTr
 					var destination []any
 					if peers != "-" {
 						for name := range strings.SplitSeq(peers, ",") {
-							destination = append(destination, value[name])
+							destination = append(destination, canonicalDestination(value[name]))
 						}
 					}
 					changed, err := visitSecret(member, field.Type, memberPath, destination, transform)

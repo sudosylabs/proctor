@@ -152,7 +152,10 @@ func (s SQLAttemptRuntimeLeaseStore) ClaimAvailable(
 	return leases, nil
 }
 
-// Renew extends the holder's unexpired lease from the database's now.
+// Renew extends the lease its exact node and fence still hold, from the
+// database's now. It decides nothing from the time: a lease that expired but
+// that no other node has taken is still the holder's, and a takeover changes
+// the fence, which a renewal waiting on the row lock rechecks.
 func (s SQLAttemptRuntimeLeaseStore) Renew(
 	ctx context.Context,
 	renewal *store.AttemptRuntimeLeaseRenewal,
@@ -164,28 +167,16 @@ func (s SQLAttemptRuntimeLeaseStore) Renew(
 	if !lease.AttemptID.IsValid() || lease.Fence < 1 || !validLeaseClaim(lease.NodeID, lifetime) {
 		return nil, store.NewErrInvalidInput("attempt_runtime_lease", "renew", nil)
 	}
-	row, err := runSQLTransaction(ctx, s.GetMaster().Begin, "renew attempt runtime lease", func(
-		ctx context.Context, tx *sqlxTxWrapper,
-	) (attemptRuntimeLeaseRow, error) {
-		var row attemptRuntimeLeaseRow
-		var id string
-		if err := tx.Get(ctx, &id, `SELECT exam_attempt_id FROM attempt_runtime_leases
-			WHERE exam_attempt_id = ? AND node_id = ? AND fence = ? FOR UPDATE`, lease.AttemptID.String(), lease.NodeID, lease.Fence); err != nil {
-			return row, err
-		}
-
-		// The lease is locked before checking expiry and recording the renewal.
-		err := tx.Get(ctx, &row, `
-			WITH decision AS MATERIALIZED (SELECT `+sqlClockNow+` AS at)
-			UPDATE attempt_runtime_leases AS lease
-			SET renewed_at = GREATEST(lease.renewed_at, decision.at),
-				expires_at = GREATEST(lease.renewed_at, decision.at) + ?::double precision * interval '1 millisecond'
-			FROM decision
-			WHERE lease.exam_attempt_id = ? AND lease.expires_at > decision.at
-			RETURNING lease.exam_attempt_id, lease.node_id, lease.fence, lease.expires_at`,
-			tx.clock().offsetMicroseconds(), lifetime.Milliseconds(), id)
-		return row, err
-	})
+	var row attemptRuntimeLeaseRow
+	err := s.GetMaster().Get(ctx, &row, `
+		WITH now AS (SELECT `+sqlClockNow+` AS at)
+		UPDATE attempt_runtime_leases AS lease
+		SET renewed_at = GREATEST(lease.renewed_at, now.at),
+			expires_at = GREATEST(lease.renewed_at, now.at) + ?::double precision * interval '1 millisecond'
+		FROM now
+		WHERE lease.exam_attempt_id = ? AND lease.node_id = ? AND lease.fence = ?
+		RETURNING lease.exam_attempt_id, lease.node_id, lease.fence, lease.expires_at`,
+		s.GetMaster().clock().offsetMicroseconds(), lifetime.Milliseconds(), lease.AttemptID.String(), lease.NodeID, lease.Fence)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, store.ErrAttemptRuntimeLeaseLost
 	}

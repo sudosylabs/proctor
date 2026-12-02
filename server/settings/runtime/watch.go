@@ -51,6 +51,7 @@ func NewWatcher(persistence store.SettingsStore, sealer *settings.SettingsSealer
 	node store.SettingsNode, advertiseAddress func() string, initial Snapshot,
 ) *Watcher {
 	node.AppliedRevisions = maps.Clone(initial.Applied)
+	node.SettingsKeyID = sealer.SettingsKeyID()
 	return &Watcher{
 		persistence: persistence, sealer: sealer, configuration: configuration,
 		notifications: notifications, logger: logger, node: node, advertiseAddress: advertiseAddress,

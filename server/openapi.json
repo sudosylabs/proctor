@@ -38298,10 +38298,15 @@
               "$ref": "#/components/schemas/SettingsCategoryKey"
             },
             "type": "array"
+          },
+          "settings_key_id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "type": "string"
           }
         },
         "required": [
           "id",
+          "settings_key_id",
           "hostname",
           "advertised_address",
           "applied_revisions",

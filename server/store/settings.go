@@ -72,7 +72,14 @@ type SettingsSeed struct {
 	OSUser      string
 }
 
+type SettingsKeyRotation struct {
+	Current *settings.SettingsKey
+	Next    *settings.SettingsKey
+	OSUser  string
+}
+
 type SettingsNode struct {
+	SettingsKeyID    string             `json:"settings_key_id"`
 	StartedAt        time.Time          `json:"-"`
 	NodeID           string             `json:"id"`
 	Hostname         string             `json:"hostname"`
@@ -105,7 +112,7 @@ type SettingsStore interface {
 	PreviousRevision(ctx context.Context, category string, before int64) (SettingsRevision, error)
 	Seed(context.Context, *SettingsSeed) (bool, error)
 	ListKeys(context.Context) ([]SettingsKeyCopy, error)
-	InsertKey(context.Context, *SettingsKeyCopy) error
+	RotateSettingsKey(context.Context, SettingsKeyRotation) error
 	// UpsertNode fills StartedAt with the first persisted database time.
 	UpsertNode(context.Context, *SettingsNode) error
 	DeleteInactiveNodes(context.Context) error

@@ -1009,6 +1009,7 @@ components:
       additionalProperties: false
       required:
         - id
+        - settings_key_id
         - hostname
         - advertised_address
         - applied_revisions
@@ -1017,6 +1018,9 @@ components:
       properties:
         id:
           type: string
+        settings_key_id:
+          type: string
+          pattern: ^[0-9a-f]{32}$
         hostname:
           type: string
         advertised_address:

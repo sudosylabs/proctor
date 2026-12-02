@@ -219,7 +219,6 @@ const (
 	methodHas                                      methodName = "has"
 	methodHasRoleHolderMFARequirement              methodName = "has_role_holder_mfa_requirement"
 	methodHeartbeat                                methodName = "heartbeat"
-	methodInsertKey                                methodName = "insert_key"
 	methodInspectKeyState                          methodName = "inspect_key_state"
 	methodInventory                                methodName = "inventory"
 	methodIssue                                    methodName = "issue"
@@ -432,6 +431,7 @@ const (
 	methodRevoke                                   methodName = "revoke"
 	methodRevokeAllForUser                         methodName = "revoke_all_for_user"
 	methodRotateRefresh                            methodName = "rotate_refresh"
+	methodRotateSettingsKey                        methodName = "rotate_settings_key"
 	methodSave                                     methodName = "save"
 	methodSaveDecision                             methodName = "save_decision"
 	methodSaveInvitationAdmission                  methodName = "save_invitation_admission"
@@ -1742,9 +1742,9 @@ func (s *timedSettingsStore) ListKeys(arg0 context.Context) ([]store.SettingsKey
 	})
 }
 
-func (s *timedSettingsStore) InsertKey(arg0 context.Context, arg1 *store.SettingsKeyCopy) error {
-	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateSettings, methodInsertKey), func(callCtx context.Context) error {
-		return s.next.InsertKey(callCtx, arg1)
+func (s *timedSettingsStore) RotateSettingsKey(arg0 context.Context, arg1 store.SettingsKeyRotation) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateSettings, methodRotateSettingsKey), func(callCtx context.Context) error {
+		return s.next.RotateSettingsKey(callCtx, arg1)
 	})
 }
 

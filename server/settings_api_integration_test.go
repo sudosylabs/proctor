@@ -22,6 +22,7 @@ import (
 	"github.com/sudosylabs/proctor/server/cluster"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/operator"
 	"github.com/sudosylabs/proctor/server/settings"
 	settingsruntime "github.com/sudosylabs/proctor/server/settings/runtime"
 )
@@ -152,4 +153,36 @@ func TestSettingsAPISavesAndRollsBackOnAnotherNode(t *testing.T) {
 		WHERE action = 'configuration.change' AND status = 'fail' AND error_code = 'settings.revision_conflict'`))
 	require.Equal(t, 1, failures)
 	awaitRevision("3")
+}
+
+func TestSettingsKeyRotationAcrossNodeRestart(t *testing.T) {
+	ctx := t.Context()
+	oldEnvironment := startupSettingsEnvironment(t, ctx)
+	old, err := New(ctx, WithEnvironment(oldEnvironment))
+	require.NoError(t, err)
+	old.components.settings.listenAddress = "127.0.0.1:0"
+	stopOld := runSettingsNode(t, old)
+
+	newEnvironment := oldEnvironment
+	newEnvironment.SettingsKey, err = settings.GenerateSettingsSecret()
+	require.NoError(t, err)
+	require.NoError(t, operator.RotateSettingsKey(ctx, oldEnvironment, []byte(newEnvironment.SettingsKey), false))
+	require.ErrorContains(t, operator.RotateSettingsKey(ctx, newEnvironment, nil, true), "live node uses a different settings key")
+	stopOld()
+
+	restarted, err := New(ctx, WithEnvironment(newEnvironment))
+	require.NoError(t, err)
+	restarted.components.settings.listenAddress = "127.0.0.1:0"
+	stopRestarted := runSettingsNode(t, restarted)
+	defer stopRestarted()
+	require.NoError(t, operator.RotateSettingsKey(ctx, newEnvironment, nil, true))
+	_, err = New(ctx, WithEnvironment(oldEnvironment))
+	require.ErrorIs(t, err, settings.ErrSettingsKeyMismatch)
+	require.NotContains(t, err.Error(), oldEnvironment.SettingsKey)
+
+	db := openSeededConfigurationDatabase(t, ctx, newEnvironment)
+	var operations []string
+	require.NoError(t, db.GetMaster().Select(ctx, &operations, `SELECT operation FROM key_rotation_settings WHERE author_os_user = ? ORDER BY created_at`,
+		settingsruntime.OSUser()))
+	require.Equal(t, []string{"rotate", "rotate_finish"}, operations)
 }

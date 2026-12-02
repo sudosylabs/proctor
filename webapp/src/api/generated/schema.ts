@@ -17465,6 +17465,7 @@ export interface components {
             hostname: string;
             id: string;
             pending_restarts: components["schemas"]["SettingsCategoryKey"][];
+            settings_key_id: string;
         };
         SettingsPreviewRequest: {
             /** @description Expected revisions of every settings category in the validated snapshot. */

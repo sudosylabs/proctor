@@ -54,7 +54,12 @@ func GenerateSettingsSecret() (string, error) {
 }
 
 // SettingsSealer opens and seals the secret fields in category documents.
-type SettingsSealer struct{ dataKey *secretseal.Sealer }
+type SettingsSealer struct {
+	dataKey       *secretseal.Sealer
+	settingsKeyID string
+}
+
+func (s *SettingsSealer) SettingsKeyID() string { return s.settingsKeyID }
 
 func settingsKeyBinding(id string) secretseal.Binding {
 	return secretseal.Binding{Purpose: "configuration-data-key", Owner: id}
@@ -70,19 +75,38 @@ func (k *SettingsKey) NewDataKey(copyID string) (*SettingsSealer, []byte, error)
 	if err != nil {
 		return nil, nil, errSettingsSecret
 	}
-	envelope, err := k.sealer.Seal(settingsKeyBinding(copyID), []byte(key))
+	document, err := k.wrapKeyMaterial(copyID, []byte(key))
 	if err != nil {
-		return nil, nil, errSettingsSecret
+		return nil, nil, err
 	}
-	document, err := json.Marshal(envelope)
-	if err != nil {
-		return nil, nil, errSettingsSecret
-	}
-	return &SettingsSealer{dataKey: sealer}, document, nil
+	return &SettingsSealer{dataKey: sealer, settingsKeyID: k.ID()}, document, nil
 }
 
 // OpenDataKey opens one copy. A caller may try other copies after a mismatch.
 func (k *SettingsKey) OpenDataKey(copyID string, document []byte) (*SettingsSealer, error) {
+	key, err := k.openKeyMaterial(copyID, document)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(key)
+	sealer, err := newSettingsSealer(string(key))
+	if err != nil {
+		return nil, ErrSettingsKeyMismatch
+	}
+	return &SettingsSealer{dataKey: sealer, settingsKeyID: k.ID()}, nil
+}
+
+// RewrapDataKey seals the same data key under another settings key.
+func (k *SettingsKey) RewrapDataKey(copyID string, document []byte, next *SettingsKey, nextCopyID string) ([]byte, error) {
+	material, err := k.openKeyMaterial(copyID, document)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(material)
+	return next.wrapKeyMaterial(nextCopyID, material)
+}
+
+func (k *SettingsKey) openKeyMaterial(copyID string, document []byte) ([]byte, error) {
 	var envelope secretseal.Envelope
 	if json.Unmarshal(document, &envelope) != nil {
 		return nil, ErrSettingsKeyMismatch
@@ -91,12 +115,19 @@ func (k *SettingsKey) OpenDataKey(copyID string, document []byte) (*SettingsSeal
 	if err != nil {
 		return nil, ErrSettingsKeyMismatch
 	}
-	sealer, err := newSettingsSealer(string(key))
-	clear(key)
+	return key, nil
+}
+
+func (k *SettingsKey) wrapKeyMaterial(copyID string, key []byte) ([]byte, error) {
+	envelope, err := k.sealer.Seal(settingsKeyBinding(copyID), key)
 	if err != nil {
-		return nil, ErrSettingsKeyMismatch
+		return nil, errSettingsSecret
 	}
-	return &SettingsSealer{dataKey: sealer}, nil
+	document, err := json.Marshal(envelope)
+	if err != nil {
+		return nil, errSettingsSecret
+	}
+	return document, nil
 }
 
 // SealCategory accepts only a typed configuration so undeclared fields cannot

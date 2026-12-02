@@ -2648,6 +2648,30 @@
     "translation": "Updated"
   },
   {
+    "id": "cli.keys.arguments",
+    "translation": "keys requires rotate"
+  },
+  {
+    "id": "cli.keys.rotate.arguments",
+    "translation": "Pass the new settings key through standard input."
+  },
+  {
+    "id": "cli.keys.rotate.finish",
+    "translation": "Remove the old key after every live node has switched"
+  },
+  {
+    "id": "cli.keys.rotate.input",
+    "translation": "Could not read a bounded settings key from standard input."
+  },
+  {
+    "id": "cli.keys.rotate.short",
+    "translation": "Read a new settings key from standard input"
+  },
+  {
+    "id": "cli.keys.short",
+    "translation": "Rotate the keys that protect installation settings"
+  },
+  {
     "id": "cli.migrate.down.empty_schema",
     "translation": "warning: this reverts the single pre-release baseline and leaves an empty schema; every Proctor table and all of its data is dropped, and only a database backup restores it"
   },

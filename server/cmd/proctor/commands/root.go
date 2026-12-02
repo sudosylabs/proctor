@@ -51,6 +51,7 @@ type executors struct {
 	serve serveExecutor
 
 	configuration         configurationCommands
+	rotateSettingsKey     rotateSettingsKeyExecutor
 	clusterStatus         clusterStatusExecutor
 	listJobs              jobListExecutor
 	showJob               jobShowExecutor
@@ -71,6 +72,7 @@ func productionExecutors() executors {
 		configuration: configurationCommands{get: server.GetConfiguration, set: server.SetConfiguration,
 			history: server.ConfigurationHistory, rollback: server.RollbackConfiguration},
 		clusterStatus:         operator.InspectCluster,
+		rotateSettingsKey:     operator.RotateSettingsKey,
 		listJobs:              operator.ListJobs,
 		showJob:               operator.ShowJob,
 		migrateUp:             operator.MigrateUp,
@@ -145,6 +147,7 @@ func newRootCommand(stdin io.Reader, stdout, stderr io.Writer, execute executors
 	root.AddCommand(
 		newServeCommand(execute.serve, text),
 		newConfigCommand(execute.configuration, text),
+		newKeysCommand(execute.rotateSettingsKey, text),
 		newMigrateCommand(execute.migrateUp, execute.migrateStatus, execute.planMigrateDown, execute.migrateDown, text),
 		newClusterCommand(execute.clusterStatus, text),
 		newJobsCommand(execute.listJobs, execute.showJob, text),

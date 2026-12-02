@@ -3762,7 +3762,7 @@ CREATE INDEX revision_settings_author_user_id_idx ON revision_settings (author_u
 
 CREATE TABLE key_settings (
     key_id varchar(26) PRIMARY KEY,
-    settings_key_id varchar(32) NOT NULL CHECK (settings_key_id ~ '^[0-9a-f]{32}$'),
+    settings_key_id varchar(32) NOT NULL UNIQUE CHECK (settings_key_id ~ '^[0-9a-f]{32}$'),
     envelope bytea NOT NULL,
     created_at timestamptz NOT NULL,
     CONSTRAINT key_settings_key_id_canonical_check CHECK (key_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$')
@@ -3770,6 +3770,7 @@ CREATE TABLE key_settings (
 
 CREATE TABLE node_settings (
     node_id varchar(128) PRIMARY KEY,
+    settings_key_id varchar(32) NOT NULL CHECK (settings_key_id ~ '^[0-9a-f]{32}$'),
     hostname varchar(255) NOT NULL,
     advertise_address varchar(512) NOT NULL,
     applied_revisions jsonb NOT NULL CHECK (jsonb_typeof(applied_revisions) = 'object'),
@@ -3778,6 +3779,13 @@ CREATE TABLE node_settings (
     started_at timestamptz NOT NULL,
     seen_at timestamptz NOT NULL CHECK (seen_at >= started_at),
     CONSTRAINT node_settings_node_id_check CHECK (char_length(btrim(node_id)) > 0)
+);
+
+CREATE TABLE key_rotation_settings (
+    id varchar(26) PRIMARY KEY,
+    operation text NOT NULL CHECK (operation IN ('rotate', 'rotate_finish')),
+    author_os_user varchar(255) NOT NULL CHECK (char_length(btrim(author_os_user)) > 0),
+    created_at timestamptz NOT NULL
 );
 
 CREATE TABLE certificate_settings (

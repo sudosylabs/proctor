@@ -10,6 +10,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
@@ -54,12 +55,15 @@ type SettingsSave struct {
 	Category          string
 	ExpectedRevision  int64
 	ExpectedRevisions map[string]int64
+	AuditID           model.AuditEventID
 	Value             json.RawMessage
 	Author            SettingsAuthor
 	ChangedPaths      []string
 }
 
 type SettingsKeyCopy struct {
+	DataKeyID     string
+	Primary       bool
 	KeyID         string
 	SettingsKeyID string
 	Envelope      []byte
@@ -71,13 +75,41 @@ type SettingsSeed struct {
 	OSUser      string
 }
 
+// SettingsKeyRotation supplies the wrapping keys and author for a rollout.
+type SettingsKeyRotation struct {
+	Current *settings.SettingsKey
+	Next    *settings.SettingsKey
+	OSUser  string
+}
+
+// SettingsDataKeyRotation identifies the wrapping key and author for a data-key change.
+type SettingsDataKeyRotation struct {
+	Key    *settings.SettingsKey
+	OSUser string
+}
+
+// SettingsHistoryReseal supplies the key ring used to re-seal history and certificates.
+type SettingsHistoryReseal struct {
+	Ring *settings.SettingsSealer
+}
+
 type SettingsNode struct {
-	StartedAt        time.Time
-	NodeID           string
-	Hostname         string
-	AdvertiseAddress string
-	AppliedRevisions map[string]int64
-	RestartPending   []string
+	DataKeyID        string             `json:"-"`
+	SettingsKeyID    string             `json:"settings_key_id"`
+	StartedAt        time.Time          `json:"-"`
+	NodeID           string             `json:"id"`
+	Hostname         string             `json:"hostname"`
+	AdvertiseAddress string             `json:"advertised_address"`
+	AppliedRevisions map[string]int64   `json:"applied_revisions"`
+	RestartPending   []string           `json:"pending_restarts"`
+	Fallbacks        []SettingsFallback `json:"fallbacks"`
+}
+
+// SettingsFallback records which revision a node selected after rejecting a newer one.
+type SettingsFallback struct {
+	Category        string `json:"category"`
+	CurrentRevision int64  `json:"current_revision"`
+	AppliedRevision int64  `json:"applied_revision"`
 }
 
 type SettingsCertificate struct {
@@ -91,15 +123,47 @@ type SettingsStore interface {
 	ListCategories(context.Context) ([]SettingsCategory, error)
 	Save(context.Context, *SettingsSave) (SettingsCategory, error)
 	ListHistory(ctx context.Context, category string) ([]SettingsHistory, error)
+	ListHistoryPage(ctx context.Context, category string, before int64, limit int) ([]SettingsHistory, error)
+	ListLiveNodes(context.Context) ([]SettingsNode, error)
 	GetRevision(ctx context.Context, category string, revision int64) (SettingsRevision, error)
 	PreviousRevision(ctx context.Context, category string, before int64) (SettingsRevision, error)
 	Seed(context.Context, *SettingsSeed) (bool, error)
 	ListKeys(context.Context) ([]SettingsKeyCopy, error)
-	InsertKey(context.Context, *SettingsKeyCopy) error
+	RotateSettingsKey(context.Context, SettingsKeyRotation) error
+	PromoteSettingsDataKey(context.Context, SettingsDataKeyRotation) error
+	ResealSettingsHistoryAndCertificates(context.Context, SettingsHistoryReseal) error
+	FinishSettingsDataKey(context.Context, SettingsDataKeyRotation) error
 	// UpsertNode fills StartedAt with the first persisted database time.
 	UpsertNode(context.Context, *SettingsNode) error
 	DeleteInactiveNodes(context.Context) error
 	GetCertificate(ctx context.Context, name string) ([]byte, error)
 	PutCertificate(context.Context, *SettingsCertificate) error
 	DeleteCertificate(ctx context.Context, name string) error
+}
+
+// IsSettingsDataKeyConflict identifies a write refused by the primary data-key fence.
+func IsSettingsDataKeyConflict(err error) bool {
+	conflict, ok := errors.AsType[*ErrConflict](err)
+	return ok && conflict.Resource == "settings" && conflict.Constraint == "data key"
+}
+
+// OpenSettingsKeyRing opens the data-key copies addressed to the supplied settings key.
+func OpenSettingsKeyRing(copies []SettingsKeyCopy, key *settings.SettingsKey) (*settings.SettingsSealer, error) {
+	var primary settings.WrappedDataKey
+	var fallbacks []settings.WrappedDataKey
+	for _, copy := range copies {
+		if copy.SettingsKeyID != key.ID() {
+			continue
+		}
+		wrapped := settings.WrappedDataKey{CopyID: copy.KeyID, DataKeyID: copy.DataKeyID, Envelope: copy.Envelope}
+		if copy.Primary {
+			primary = wrapped
+		} else {
+			fallbacks = append(fallbacks, wrapped)
+		}
+	}
+	if primary.CopyID == "" {
+		return nil, settings.ErrSettingsKeyMismatch
+	}
+	return key.OpenKeyRing(primary, fallbacks)
 }

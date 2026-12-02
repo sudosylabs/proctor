@@ -41,6 +41,7 @@ func isDeclaredName(name string) bool {
 }
 
 var (
+	settingsChangedMessage                    = declare("settings.changed", "settings.changed")
 	accessPolicyChangedMessage                = declare("access_policy_changed", "access_policy_changed")
 	desktopCompatibilityPolicyChangedMessage  = declare("desktop_compatibility_policy.changed", "desktop_compatibility_policy.changed")
 	pluginSettingsChangedMessage              = declare("plugin_settings_changed", "plugin_settings_changed")

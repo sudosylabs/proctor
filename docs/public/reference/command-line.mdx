@@ -56,6 +56,25 @@ and changed paths. `rollback` saves the selected revision as a new revision.
 These writes record the operating-system user. Run `proctor migrate up`
 before the first write to an empty database.
 
+## Rotate keys
+
+```sh
+proctor keys rotate < next-settings-key
+proctor keys rotate --finish
+proctor keys rotate-data
+proctor keys rotate-data --finish
+```
+
+`rotate` reads the new settings key from standard input. Restart nodes with
+that key, then run `rotate --finish` with the new service environment.
+`rotate-data` generates an internal key and re-seals stored secrets once the
+settings-key rollout is complete. Its finish command verifies the stored
+seals and live nodes before retiring the old data key.
+
+The commands record the operating-system user. Follow the
+[rotation procedures](../operator/configuration-and-secrets.mdx#rotate-the-settings-key)
+for the restart order and backup handling.
+
 ## Database migrations
 
 ```sh

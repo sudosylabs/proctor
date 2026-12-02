@@ -10,6 +10,7 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/user"
@@ -27,14 +28,31 @@ func OpenDataKey(ctx context.Context, persistence store.SettingsStore, key *sett
 	if err != nil {
 		return nil, err
 	}
-	for _, copy := range copies {
-		if copy.SettingsKeyID == key.ID() {
-			if sealer, err := key.OpenDataKey(copy.KeyID, copy.Envelope); err == nil {
-				return sealer, nil
-			}
-		}
+	return store.OpenSettingsKeyRing(copies, key)
+}
+
+// ReloadDataKey reads PostgreSQL and installs the key ring used by a running node.
+func ReloadDataKey(ctx context.Context, persistence store.SettingsStore, sealer *settings.SettingsSealer) error {
+	return sealer.Reload(func(wrappingKey *settings.SettingsKey) (*settings.SettingsSealer, error) {
+		return OpenDataKey(ctx, persistence, wrappingKey)
+	})
+}
+
+type dataKeyReloadError struct{ error }
+
+func (e *dataKeyReloadError) Unwrap() error { return e.error }
+
+// OpenCategory retries a failed open against the current data-key ring.
+func OpenCategory(ctx context.Context, persistence store.SettingsStore, sealer *settings.SettingsSealer,
+	category config.Category, value json.RawMessage, cfg *config.Config,
+) error {
+	if err := sealer.OpenCategory(category, value, cfg); err == nil {
+		return nil
 	}
-	return nil, settings.ErrSettingsKeyMismatch
+	if err := ReloadDataKey(ctx, persistence, sealer); err != nil {
+		return &dataKeyReloadError{err}
+	}
+	return sealer.OpenCategory(category, value, cfg)
 }
 
 // OSUser identifies the operating-system account running a host command.
@@ -79,7 +97,11 @@ func Load(ctx context.Context, persistence store.SettingsStore, sealer *settings
 		}
 		snapshot.Current[row.Category] = row.Revision
 		snapshot.Applied[row.Category] = row.Revision
-		rejected[category] = sealer.OpenCategory(category, row.Value, &snapshot.Config) != nil
+		openErr := OpenCategory(ctx, persistence, sealer, category, row.Value, &snapshot.Config)
+		if _, reloadFailed := errors.AsType[*dataKeyReloadError](openErr); reloadFailed {
+			return Snapshot{}, openErr
+		}
+		rejected[category] = openErr != nil
 	}
 
 	for {
@@ -146,7 +168,11 @@ func olderRevision(ctx context.Context, persistence store.SettingsStore, sealer 
 			return 0, err
 		}
 		next := current.Clone()
-		if sealer.OpenCategory(category, revision.Value, &next) == nil && !invalidCategories(next)[category] {
+		openErr := OpenCategory(ctx, persistence, sealer, category, revision.Value, &next)
+		if _, reloadFailed := errors.AsType[*dataKeyReloadError](openErr); reloadFailed {
+			return 0, openErr
+		}
+		if openErr == nil && !invalidCategories(next)[category] {
 			*current = next
 			return revision.Revision, nil
 		}

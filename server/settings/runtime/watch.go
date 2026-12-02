@@ -51,6 +51,7 @@ func NewWatcher(persistence store.SettingsStore, sealer *settings.SettingsSealer
 	node store.SettingsNode, advertiseAddress func() string, initial Snapshot,
 ) *Watcher {
 	node.AppliedRevisions = maps.Clone(initial.Applied)
+	node.SettingsKeyID = sealer.SettingsKeyID()
 	return &Watcher{
 		persistence: persistence, sealer: sealer, configuration: configuration,
 		notifications: notifications, logger: logger, node: node, advertiseAddress: advertiseAddress,
@@ -60,6 +61,9 @@ func NewWatcher(persistence store.SettingsStore, sealer *settings.SettingsSealer
 
 // Start publishes the initial status when the node has a serving lease.
 func (w *Watcher) Start(ctx context.Context) error {
+	if err := ReloadDataKey(ctx, w.persistence, w.sealer); err != nil {
+		return err
+	}
 	if w.advertiseAddress != nil {
 		w.node.AdvertiseAddress = w.advertiseAddress()
 	}
@@ -122,6 +126,9 @@ func (w *Watcher) nextPoll() time.Duration {
 }
 
 func (w *Watcher) refresh(ctx context.Context) error {
+	if err := ReloadDataKey(ctx, w.persistence, w.sealer); err != nil {
+		return err
+	}
 	snapshot, err := Load(ctx, w.persistence, w.sealer)
 	if err != nil {
 		return err
@@ -158,11 +165,18 @@ func (w *Watcher) refresh(ctx context.Context) error {
 }
 
 func (w *Watcher) record(ctx context.Context) error {
+	w.node.DataKeyID = w.sealer.DataKeyID()
 	w.node.RestartPending = w.node.RestartPending[:0]
 	for _, category := range config.Categories() {
 		if w.pending[string(category)] {
 			w.node.RestartPending = append(w.node.RestartPending, string(category))
 		}
+	}
+	w.node.Fallbacks = make([]store.SettingsFallback, 0, len(w.fallbacks))
+	for _, fallback := range w.fallbacks {
+		name := string(fallback.Category)
+		w.node.Fallbacks = append(w.node.Fallbacks, store.SettingsFallback{Category: name,
+			CurrentRevision: fallback.Current, AppliedRevision: w.node.AppliedRevisions[name]})
 	}
 	if err := w.persistence.UpsertNode(ctx, &w.node); err != nil {
 		return err

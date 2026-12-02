@@ -60,3 +60,20 @@ func insertSecurityNoticeMail(
 ) error {
 	return insertRecoveryMail(ctx, tx, occurrence, delivery, job, payloadKeyID)
 }
+
+// EnqueueSettingsNotice persists a prepared administrator notice with its delivery job.
+func (s SQLMailStore) EnqueueSettingsNotice(ctx context.Context, prepared *store.PreparedMail) error {
+	if prepared == nil || prepared.Delivery == nil || prepared.Delivery.State != model.MailDeliveryQueued {
+		return store.NewErrInvalidInput("security_notice", "mail", nil)
+	}
+	delivery := prepared.Delivery
+	key, err := validateSecurityNoticeMail(delivery.TargetUserID, prepared.Occurrence, delivery, prepared.Job,
+		model.MailTemplateSystemSettingsChanged, delivery.CreatedAt)
+	if err != nil {
+		return err
+	}
+	_, err = runSQLTransaction(ctx, s.GetMaster().Begin, "enqueue settings notice", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
+		return struct{}{}, insertSecurityNoticeMail(ctx, tx, prepared.Occurrence, delivery, prepared.Job, key)
+	})
+	return err
+}

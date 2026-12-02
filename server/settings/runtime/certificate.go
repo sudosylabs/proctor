@@ -9,6 +9,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 
 	"github.com/sudosylabs/proctor/server/internal/autocert"
 	"github.com/sudosylabs/proctor/server/settings"
@@ -34,10 +35,28 @@ func (c *certificateCache) Get(ctx context.Context, name string) ([]byte, error)
 	if err != nil {
 		return nil, err
 	}
+	value, err := c.sealer.OpenCertificate(name, envelope)
+	if err == nil {
+		return value, nil
+	}
+	if err := ReloadDataKey(ctx, c.persistence, c.sealer); err != nil {
+		return nil, err
+	}
 	return c.sealer.OpenCertificate(name, envelope)
 }
 
 func (c *certificateCache) Put(ctx context.Context, name string, value []byte) error {
+	err := c.put(ctx, name, value)
+	if _, conflict := errors.AsType[*store.ErrConflict](err); !conflict {
+		return err
+	}
+	if err := ReloadDataKey(ctx, c.persistence, c.sealer); err != nil {
+		return err
+	}
+	return c.put(ctx, name, value)
+}
+
+func (c *certificateCache) put(ctx context.Context, name string, value []byte) error {
 	envelope, err := c.sealer.SealCertificate(name, value)
 	if err != nil {
 		return err

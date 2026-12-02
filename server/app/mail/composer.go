@@ -320,6 +320,15 @@ func (p *Composer) prepareNotice(request NoticePreparation, key model.MailTempla
 	})
 }
 
+// PrepareSettingsChange freezes a notice for an administrator after the edit.
+func (p *Composer) PrepareSettingsChange(request NoticePreparation, details SettingsChangeDetails) (*store.PreparedMail, error) {
+	return p.prepareDirect(directPreparation{
+		Recipient: request.Recipient, OccurrenceID: model.NewMailOccurrenceID(),
+		TemplateKey: model.MailTemplateSystemSettingsChanged, At: request.At,
+		Deadline: request.At.Add(securityNoticeLifetime), Presentation: details,
+	})
+}
+
 // PrepareInvitation freezes a pending invitation's first message, with
 // actionURL as the claim link and the invitation ID as its occurrence.
 // Unlike the notices, it fails when sending is disabled.

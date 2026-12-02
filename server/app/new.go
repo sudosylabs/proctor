@@ -8,6 +8,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/access/security"
 	"github.com/sudosylabs/proctor/server/app/administration"
+	"github.com/sudosylabs/proctor/server/app/configuration"
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
@@ -30,7 +32,9 @@ import (
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/search"
 	"github.com/sudosylabs/proctor/server/app/user"
+	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/store"
 )
 
 // New builds the application graph. Only the module-root composition package
@@ -162,7 +166,33 @@ func New(deps Dependencies) (*App, error) {
 		return nil, err
 	}
 
+	var settingsService *configuration.Service
+	if deps.SettingsSealer != nil {
+		settingsService = configuration.New(deps.Store.Settings(), deps.SettingsSealer, authorizer, time.Now)
+		settingsService.EnableAPI(configuration.Reads{
+			Activity: deps.Store.SystemActivity(), Installation: deps.Store.Installation(), AccessPolicy: deps.Store.AccessPolicy(),
+		}, func(ctx context.Context, saved store.SettingsCategory) {
+			ctx = context.WithoutCancel(ctx)
+			installation, err := deps.Store.Installation().Get(ctx)
+			if err == nil {
+				var event realtime.Event
+				event, err = realtime.NewSettingsChangedEvent(installation.InstitutionID, config.Category(saved.Category), saved.Revision)
+				if err == nil {
+					err = shared.realtime.Publish(ctx, event)
+				}
+			}
+			if err != nil {
+				shared.realtime.Report(ctx, "settings.changed", err)
+			}
+		})
+		notices := configuration.AdministratorNotices{
+			Roles: deps.Store.Role(), Bindings: deps.Store.RoleBinding(), Users: deps.Store.User(),
+			Mail: shared.mail, Delivery: deps.Store.Mail(), Wake: wake.Wake, Report: shared.realtime.Report,
+		}
+		settingsService.EnableAuditAndNotices(shared.audit, notices.Send)
+	}
 	return &App{
+		Settings:             settingsService,
 		ExamPeople:           people.New(deps.Store, authorizer).Reporting("exam.unavailable"),
 		ReviewPeople:         people.New(deps.Store, authorizer).Reporting("exam.integrity_review.unavailable"),
 		SittingPeople:        people.New(deps.Store, authorizer).Reporting("exam.sitting.unavailable"),

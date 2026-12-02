@@ -29,6 +29,7 @@ const (
 	parameterCanonicalUUID
 	parameterPluginID
 	parameterAssistantTag
+	parameterSettingsCategory
 )
 
 type pathPart interface {
@@ -90,6 +91,9 @@ func (p pathParameter) compile() (string, string, error) {
 	case parameterProviderID:
 		pattern = providerIDRoutePattern()
 		normalized = "provider_id"
+	case parameterSettingsCategory:
+		pattern = "[A-Za-z][A-Za-z0-9]{0,63}"
+		normalized = "settings_category"
 	case parameterAssistantTag:
 		pattern = "assistant:[1-9][0-9]{0,9}"
 		normalized = "assistant_tag"
@@ -160,6 +164,8 @@ func parsePathTemplate(template string) ([]pathPart, error) {
 			parts = append(parts, canonicalUUID(name))
 		case kind == "sequence":
 			parts = append(parts, positiveSequence(name))
+		case kind == "settings_category":
+			parts = append(parts, pathParameter{name: name, kind: parameterSettingsCategory})
 		case kind == "provider":
 			parts = append(parts, providerID(name))
 		case kind == "assistant-tag":

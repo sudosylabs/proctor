@@ -27,6 +27,7 @@ const sidebars: SidebarsConfig = {
       collapsed: true,
       items: [
         'recipes/bootstrap-installation',
+        'recipes/change-settings',
         'recipes/account-entry-and-recovery',
         'recipes/account-security',
         'recipes/access-policy',

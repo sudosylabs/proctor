@@ -1,0 +1,54 @@
+{{/*
+---------------------------------------------------------------------------------------------
+Copyright (c) 2026 Sudosy Labs. All rights reserved.
+Licensed under the GNU Affero General Public License, version 3 only.
+See LICENSE in the server module root for license information.
+SPDX-License-Identifier: AGPL-3.0-only
+---------------------------------------------------------------------------------------------
+*/}}
+{{- /*
+Template properties (server/app/mail renderer):
+  .Copy.Subject, .Copy.Preheader — localized subject and inbox preview
+  .Copy.Institution — institution display name; empty when unknown
+  .Copy.Kind — localized message kind shown above the heading
+  .Copy.Heading, .Copy.Greeting, .Copy.Paragraphs — localized heading, greeting and body
+  .Hero — optional emphasised detail: .Label, .Primary, .Secondary, .Code, .Struck
+  .Facts — ordered labelled details: .Label, .Value, .Struck
+  .AsideAlert — true for security notices; the aside precedes the action
+  .Copy.AsideTitle, .Copy.AsideText — optional aside; both or neither
+  .ActionURL — validated HTTPS action URL; empty when no action is offered
+  .Copy.ActionLabel, .Copy.ActionNote, .Copy.ActionFallback, .Copy.ActionFallbackLink — action copy
+  .Copy.Why, .Copy.Support, .Copy.SentBy — localized colophon
+*/ -}}
+{{.Copy.Heading}}
+
+{{.Copy.Greeting}}
+{{range .Copy.Paragraphs}}
+{{.}}
+{{end}}
+{{- with .Hero}}
+{{.Label}}: {{.Primary}}{{if .Secondary}}, {{.Secondary}}{{end}}
+{{end}}
+{{- range .Facts}}
+{{.Label}}: {{.Value}}
+{{- end}}
+{{- if and .AsideAlert .Copy.AsideTitle}}
+
+{{.Copy.AsideTitle}} {{.Copy.AsideText}}
+{{- end}}
+{{- if .ActionURL}}
+
+{{.Copy.ActionLabel}}: {{.ActionURL}}
+{{- if .Copy.ActionNote}}
+{{.Copy.ActionNote}}
+{{- end}}
+{{- end}}
+{{- if and (not .AsideAlert) .Copy.AsideTitle}}
+
+{{.Copy.AsideTitle}} {{.Copy.AsideText}}
+{{- end}}
+
+--
+{{.Copy.Why}}
+{{.Copy.Support}}
+{{.Copy.SentBy}}

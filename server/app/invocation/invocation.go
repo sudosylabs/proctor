@@ -17,6 +17,7 @@ import "github.com/sudosylabs/proctor/server/model"
 type Invocation struct {
 	principal model.Principal
 	metadata  model.RequestMetadata
+	operator  string
 }
 
 // New builds an invocation. Empty metadata is fine for callers with no
@@ -25,6 +26,14 @@ func New(principal model.Principal, metadata model.RequestMetadata) Invocation {
 	principal.CredentialScopes = append([]string(nil), principal.CredentialScopes...)
 	return Invocation{principal: principal, metadata: metadata}
 }
+
+// Operator identifies an offline command that already holds database access.
+func Operator(osUser string) Invocation {
+	return Invocation{operator: osUser}
+}
+
+// OSUser returns the host identity carried by an offline command.
+func (i Invocation) OSUser() string { return i.operator }
 
 // Principal returns a defensive copy of the acting principal.
 func (i Invocation) Principal() model.Principal {

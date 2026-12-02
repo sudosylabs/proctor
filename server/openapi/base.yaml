@@ -16,6 +16,8 @@ servers:
 tags:
   - name: System
     description: Installation discovery, bootstrap state, version information, and service health.
+  - name: Settings
+    description: Installation settings, revision history, and live node status.
   - name: Authentication
     description: Interactive authentication, sessions, MFA, personal access tokens, and linked authentication methods.
   - name: Users

@@ -267,6 +267,8 @@ JobStore.QueueDepth                                        always
 
 SettingsStore.ListCategories                               always
 SettingsStore.ListHistory                                  always
+SettingsStore.ListHistoryPage                              always
+SettingsStore.ListLiveNodes                               always
 SettingsStore.GetRevision                                  always
 SettingsStore.PreviousRevision                             always
 SettingsStore.ListKeys                                     always

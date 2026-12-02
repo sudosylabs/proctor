@@ -28,9 +28,14 @@ func productionResources(
 	binarySockets *websocket.Hub,
 	logger *logging.Logger,
 ) []route.Resource {
+	var settingsAPI settingsService
+	if application.Settings != nil {
+		settingsAPI = application.Settings
+	}
 	return []route.Resource{
 		systemResourceWithApplication(health, buildInfo, plugins, application.Identity, time.Now),
 		bootstrapResource(application.Identity),
+		settingsResource(settingsAPI),
 		accessPolicyResource(application.Administration),
 		desktopCompatibilityPolicyResource(application.Identity, application.DesktopPolicyPeople),
 		retentionPolicyResource(application.Administration),

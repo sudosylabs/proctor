@@ -1632,6 +1632,12 @@ components:
         - session.id.invalid
         - session.invalid
         - session.not_found
+        - settings.data_key_conflict
+        - settings.editing_unavailable
+        - settings.invalid
+        - settings.not_found
+        - settings.revision_conflict
+        - settings.unavailable
         - student_progression.conflict
         - student_progression.effective_date_conflict
         - student_progression.lineage_conflict
@@ -1670,6 +1676,7 @@ components:
         - access_policy.manage
         - access_policy.view
         - assistant_profile.manage
+        - assistant_settings.manage
         - audit.view
         - authentication.administrator_mfa_reset
         - authentication.administrator_recovery
@@ -1685,11 +1692,15 @@ components:
         - authentication.password_reset.request
         - authentication.public_registration
         - authentication.reauthenticate
+        - authentication_settings.manage
+        - cache_settings.manage
         - class.manage
         - class.members.manage
         - class.members.view
         - class.view
+        - cluster_settings.manage
         - configuration.change
+        - database_settings.manage
         - desktop_compatibility_policy.manage
         - desktop_registration.rename
         - desktop_registration.revoke
@@ -1716,7 +1727,10 @@ components:
         - exam.sitting.view.override
         - exam.view
         - exam.view.override
+        - execution_settings.manage
         - external_identity.manage
+        - file_content_settings.manage
+        - file_storage_settings.manage
         - installation.bootstrap
         - institution.manage
         - invitation.accept
@@ -1725,9 +1739,13 @@ components:
         - invitation.view
         - job.manage
         - job.view
+        - localization_settings.manage
+        - log_settings.manage
         - mail.manage
         - mail.rekey
         - mail.view
+        - mail_settings.manage
+        - metrics_settings.manage
         - mfa.activate
         - mfa.challenge
         - mfa.disable
@@ -1741,6 +1759,7 @@ components:
         - personal_access_token.enable
         - personal_access_token.revoke
         - plugin.manage
+        - plugins_settings.manage
         - programme.manage
         - programme.view
         - programme_level.manage
@@ -1754,8 +1773,10 @@ components:
         - role.view
         - role_binding.manage
         - role_binding.view
+        - server_settings.manage
         - session.manage
         - session.view
+        - settings.view
         - submission.release
         - submission.release.override
         - submission.review
@@ -1763,6 +1784,7 @@ components:
         - submission.view
         - submission.view.override
         - system_activity.view
+        - tracing_settings.manage
         - user.manage
         - user.mfa.reset
         - user.profile_picture.manage

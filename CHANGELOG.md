@@ -10,6 +10,18 @@ module when a change is not server-only. No module has been released yet.
 
 ### Added
 
+- Server: the Settings API under `/api/v1/settings` serves the schema, masked
+  settings, previews, saves, draft-test availability, history, rollback, and
+  live node status with a setup checklist. `Log` is editable. The API
+  requires `settings.view` for reads and a category's `*_settings.manage`
+  permission for edits. Both require a System Administrator Session. Saves
+  publish `settings.changed`, and sensitive changes can notify the other
+  System Administrators by email.
+- Server: `proctor keys rotate` stages a new settings key for a rolling
+  restart. `proctor keys rotate-data` promotes a new data key and re-seals
+  settings, history and the certificate cache. Both `--finish` commands
+  verify that the earlier key can be retired safely.
+
 - Server: data for the Desktop Administration, Exams and Activity boards.
   - Administration adds a permission catalogue, user memberships, bulk
     disable reasons, invitation filters and batch expiry, unit and programme

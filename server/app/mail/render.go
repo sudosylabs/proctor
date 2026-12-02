@@ -56,6 +56,7 @@ type renderRequest struct {
 	ResultRelease       *ResultReleaseDetails
 	EmailChange         *EmailChangeDetails
 	Retention           *RetentionDetails
+	SettingsChange      *SettingsChangeDetails
 }
 
 type renderedMessage struct {
@@ -341,6 +342,8 @@ func (r *TemplateRenderer) Render(request RenderRequest) (FrozenContent, error) 
 		internal.EmailChange = &presentation
 	case RetentionDetails:
 		internal.Retention = &presentation
+	case SettingsChangeDetails:
+		internal.SettingsChange = &presentation
 	default:
 		return FrozenContent{}, errors.New("mail presentation is invalid")
 	}

@@ -154,6 +154,7 @@ const (
 	methodEndSession                               methodName = "end_session"
 	methodEnforceExpiry                            methodName = "enforce_expiry"
 	methodEnqueue                                  methodName = "enqueue"
+	methodEnqueueSettingsNotice                    methodName = "enqueue_settings_notice"
 	methodEnqueueTest                              methodName = "enqueue_test"
 	methodEnroll                                   methodName = "enroll"
 	methodExchange                                 methodName = "exchange"
@@ -172,6 +173,7 @@ const (
 	methodFindReviewWaiver                         methodName = "find_review_waiver"
 	methodFinishOnboardingImport                   methodName = "finish_onboarding_import"
 	methodFinishSealing                            methodName = "finish_sealing"
+	methodFinishSettingsDataKey                    methodName = "finish_settings_data_key"
 	methodFinishWriter                             methodName = "finish_writer"
 	methodGet                                      methodName = "get"
 	methodGetAcademicUnitID                        methodName = "get_academic_unit_id"
@@ -218,7 +220,6 @@ const (
 	methodHas                                      methodName = "has"
 	methodHasRoleHolderMFARequirement              methodName = "has_role_holder_mfa_requirement"
 	methodHeartbeat                                methodName = "heartbeat"
-	methodInsertKey                                methodName = "insert_key"
 	methodInspectKeyState                          methodName = "inspect_key_state"
 	methodInventory                                methodName = "inventory"
 	methodIssue                                    methodName = "issue"
@@ -268,6 +269,7 @@ const (
 	methodListFlags                                methodName = "list_flags"
 	methodListForAttempt                           methodName = "list_for_attempt"
 	methodListHistory                              methodName = "list_history"
+	methodListHistoryPage                          methodName = "list_history_page"
 	methodListHolds                                methodName = "list_holds"
 	methodListIdentities                           methodName = "list_identities"
 	methodListInvalidationTargets                  methodName = "list_invalidation_targets"
@@ -275,6 +277,7 @@ const (
 	methodListKeys                                 methodName = "list_keys"
 	methodListLifecycleDue                         methodName = "list_lifecycle_due"
 	methodListLive                                 methodName = "list_live"
+	methodListLiveNodes                            methodName = "list_live_nodes"
 	methodListLiveTimeline                         methodName = "list_live_timeline"
 	methodListMFAStates                            methodName = "list_mfa_states"
 	methodListMailRecipients                       methodName = "list_mail_recipients"
@@ -333,6 +336,7 @@ const (
 	methodPrepareRelease                           methodName = "prepare_release"
 	methodPrepareSecurityPreflight                 methodName = "prepare_security_preflight"
 	methodPreviousRevision                         methodName = "previous_revision"
+	methodPromoteSettingsDataKey                   methodName = "promote_settings_data_key"
 	methodProveRekey                               methodName = "prove_rekey"
 	methodPublish                                  methodName = "publish"
 	methodPublishDefaultProfilePicture             methodName = "publish_default_profile_picture"
@@ -388,6 +392,7 @@ const (
 	methodReportSecurityPreflight                  methodName = "report_security_preflight"
 	methodRequestScreenClip                        methodName = "request_screen_clip"
 	methodRequestSettle                            methodName = "request_settle"
+	methodResealSettingsHistoryAndCertificates     methodName = "reseal_settings_history_and_certificates"
 	methodResend                                   methodName = "resend"
 	methodReserveCommand                           methodName = "reserve_command"
 	methodReserveCopy                              methodName = "reserve_copy"
@@ -429,6 +434,7 @@ const (
 	methodRevoke                                   methodName = "revoke"
 	methodRevokeAllForUser                         methodName = "revoke_all_for_user"
 	methodRotateRefresh                            methodName = "rotate_refresh"
+	methodRotateSettingsKey                        methodName = "rotate_settings_key"
 	methodSave                                     methodName = "save"
 	methodSaveDecision                             methodName = "save_decision"
 	methodSaveInvitationAdmission                  methodName = "save_invitation_admission"
@@ -1703,6 +1709,18 @@ func (s *timedSettingsStore) ListHistory(ctx context.Context, category string) (
 	})
 }
 
+func (s *timedSettingsStore) ListHistoryPage(ctx context.Context, category string, before int64, limit int) ([]store.SettingsHistory, error) {
+	return timeStoreCall1(ctx, s.layer, storeOperation(aggregateSettings, methodListHistoryPage), func(callCtx context.Context) ([]store.SettingsHistory, error) {
+		return s.next.ListHistoryPage(callCtx, category, before, limit)
+	})
+}
+
+func (s *timedSettingsStore) ListLiveNodes(arg0 context.Context) ([]store.SettingsNode, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSettings, methodListLiveNodes), func(callCtx context.Context) ([]store.SettingsNode, error) {
+		return s.next.ListLiveNodes(callCtx)
+	})
+}
+
 func (s *timedSettingsStore) GetRevision(ctx context.Context, category string, revision int64) (store.SettingsRevision, error) {
 	return timeStoreCall1(ctx, s.layer, storeOperation(aggregateSettings, methodGetRevision), func(callCtx context.Context) (store.SettingsRevision, error) {
 		return s.next.GetRevision(callCtx, category, revision)
@@ -1727,9 +1745,27 @@ func (s *timedSettingsStore) ListKeys(arg0 context.Context) ([]store.SettingsKey
 	})
 }
 
-func (s *timedSettingsStore) InsertKey(arg0 context.Context, arg1 *store.SettingsKeyCopy) error {
-	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateSettings, methodInsertKey), func(callCtx context.Context) error {
-		return s.next.InsertKey(callCtx, arg1)
+func (s *timedSettingsStore) RotateSettingsKey(arg0 context.Context, arg1 store.SettingsKeyRotation) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateSettings, methodRotateSettingsKey), func(callCtx context.Context) error {
+		return s.next.RotateSettingsKey(callCtx, arg1)
+	})
+}
+
+func (s *timedSettingsStore) PromoteSettingsDataKey(arg0 context.Context, arg1 store.SettingsDataKeyRotation) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateSettings, methodPromoteSettingsDataKey), func(callCtx context.Context) error {
+		return s.next.PromoteSettingsDataKey(callCtx, arg1)
+	})
+}
+
+func (s *timedSettingsStore) ResealSettingsHistoryAndCertificates(arg0 context.Context, arg1 store.SettingsHistoryReseal) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateSettings, methodResealSettingsHistoryAndCertificates), func(callCtx context.Context) error {
+		return s.next.ResealSettingsHistoryAndCertificates(callCtx, arg1)
+	})
+}
+
+func (s *timedSettingsStore) FinishSettingsDataKey(arg0 context.Context, arg1 store.SettingsDataKeyRotation) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateSettings, methodFinishSettingsDataKey), func(callCtx context.Context) error {
+		return s.next.FinishSettingsDataKey(callCtx, arg1)
 	})
 }
 
@@ -3608,6 +3644,12 @@ func (s *timedDomainEventStore) Get(arg0 context.Context, arg1 model.DomainEvent
 func (s *timedDomainEventStore) Delete(arg0 context.Context, arg1 model.DomainEventID) error {
 	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateDomainEvent, methodDelete), func(callCtx context.Context) error {
 		return s.next.Delete(callCtx, arg1)
+	})
+}
+
+func (s *timedMailStore) EnqueueSettingsNotice(arg0 context.Context, arg1 *store.PreparedMail) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateMail, methodEnqueueSettingsNotice), func(callCtx context.Context) error {
+		return s.next.EnqueueSettingsNotice(callCtx, arg1)
 	})
 }
 

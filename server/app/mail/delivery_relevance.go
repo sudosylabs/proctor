@@ -37,6 +37,7 @@ func evaluateDeliveryRelevance(_ context.Context, delivery *model.MailDelivery) 
 
 	switch delivery.TemplateKey {
 	case model.MailTemplateSystemTest,
+		model.MailTemplateSystemSettingsChanged,
 		model.MailTemplateIdentityVerifyEmail,
 		model.MailTemplateIdentityPasswordReset,
 		model.MailTemplateIdentityPasswordChanged,

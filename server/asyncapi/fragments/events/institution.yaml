@@ -46,6 +46,44 @@ components:
             resource:
               type: institution
               id: wj3drgzdpnf54rxf5d8qd3dqne
+    settings.changed:
+      name: settings.changed
+      title: installation settings changed
+      summary: Refetch the installation settings; the event carries only its new revision.
+      description: Refetch the installation settings; the event carries only its new revision. Delivered to System Administrator sessions that subscribe to settings.view on the institution.
+      tags:
+        - name: event
+        - name: Institution
+      payload:
+        allOf:
+          - $ref: '../../../schemas/realtime/event_frame.json'
+          - type: object
+            required:
+              - event
+              - action
+              - data
+            properties:
+              event:
+                type: string
+                const: settings.changed
+              action:
+                type: string
+                const: settings.view
+              data:
+                $ref: '../../../schemas/realtime/settings_changed.json'
+      examples:
+        - name: example
+          payload:
+            id: '8kpous3h9nfemqtwz47ydgjcx1'
+            event: settings.changed
+            sequence: 40
+            action: settings.view
+            resource:
+              type: institution
+              id: ous3h9nfemqtwz47ydgjcx1ia5
+            data:
+              category: Log
+              revision: 7
     access_policy_changed:
       name: access_policy_changed
       title: Access Policy changed

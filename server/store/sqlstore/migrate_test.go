@@ -120,6 +120,7 @@ var baselineTables = []string{
 	"job_attempts",
 	"job_permanent_occurrences",
 	"jobs",
+	"key_rotation_settings",
 	"key_settings",
 	"mail_audience_states",
 	"mail_deliveries",

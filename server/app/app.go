@@ -12,6 +12,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/academic"
 	"github.com/sudosylabs/proctor/server/app/administration"
+	"github.com/sudosylabs/proctor/server/app/configuration"
 	"github.com/sudosylabs/proctor/server/app/exam"
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
@@ -40,6 +41,7 @@ import (
 // App is the application's public surface: one field per service, nothing
 // embedded, so every use case is a method on the service that owns it.
 type App struct {
+	Settings             *configuration.Service
 	Identity             *identity.Service
 	Onboarding           *onboarding.Service
 	Administration       *administration.Service

@@ -39,6 +39,8 @@ func kindFor(key model.MailTemplateKey) messageKind {
 		model.MailTemplateIdentityAccountEnabled,
 		model.MailTemplateIdentityEmailVerifiedByAdmin:
 		return kindAccount
+	case model.MailTemplateSystemSettingsChanged:
+		return kindSecurity
 	case model.MailTemplateSystemTest:
 		return kindSystem
 	}
@@ -188,6 +190,10 @@ func buildLayout(request renderRequest, c clock, data *copyData) (layoutBuilder,
 		return submissionReceiptLayout(request, c, data), nil
 	case request.EmailChange != nil:
 		return emailChangeLayout(request, c), nil
+	case request.SettingsChange != nil:
+		details := request.SettingsChange
+		data.Actor, data.Category, data.Paths = details.Actor, string(details.Category), strings.Join(details.Paths, ", ")
+		return baseLayout(request, c), nil
 	case request.Retention != nil:
 		return retentionLayout(request.Retention, c, data), nil
 	case request.ResultRelease != nil:
@@ -423,6 +429,15 @@ func validatePresentation(request renderRequest) error {
 			request.Retention != nil,
 			func() bool { return !request.Retention.RetireAfter.IsZero() },
 			"retention",
+		},
+		{
+			request.Key == model.MailTemplateSystemSettingsChanged,
+			request.SettingsChange != nil,
+			func() bool {
+				details := request.SettingsChange
+				return validBoundedMailLabel(details.Actor) && details.Category.IsValid() && len(details.Paths) > 0
+			},
+			"settings change",
 		},
 	}
 	for _, check := range checks {

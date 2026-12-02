@@ -144,6 +144,11 @@ func run(args []string, stderr io.Writer) error {
 			request.ActionURL = ""
 		case model.MailTemplateIdentityEmailChangeWarningOld:
 			request.Presentation = mail.EmailChangeDetails{NewAddress: "new-address@example.test"}
+		case model.MailTemplateSystemSettingsChanged:
+			request.Presentation = mail.SettingsChangeDetails{
+				Actor: "representative-admin", Category: "Log", Paths: []string{"Log.Targets.0.File"},
+			}
+			request.ActionURL = ""
 		case model.MailTemplateExamRetentionScheduled:
 			request.Presentation = mail.RetentionDetails{RetireAfter: time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)}
 		case model.MailTemplateExamResultReleased:

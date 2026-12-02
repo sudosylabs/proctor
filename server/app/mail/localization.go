@@ -23,6 +23,7 @@ var requiredCopyFields = []string{"subject", "preheader", "heading", "body", "wh
 // listed field is required in English for that template; an unlisted field is
 // never read.
 var optionalCopyFields = map[model.MailTemplateKey][]string{
+	model.MailTemplateSystemSettingsChanged:                {"at_label"},
 	model.MailTemplateAcademicUnitAssigned:                 {"at_label"},
 	model.MailTemplateAcademicUnitAssignmentEnded:          {"at_label"},
 	model.MailTemplateAcademicClassEnrolled:                {},
@@ -148,6 +149,7 @@ var commonCopyFields = []string{
 // copyVariables declares the exact placeholders each English message uses.
 // Catalog validation rejects any drift between this list and en.json.
 var copyVariables = map[string][]string{
+	"mail.system.settings_changed.body":                       {"Actor", "Category", "Paths"},
 	"mail.common.greeting":                                    {"Name"},
 	"mail.common.support":                                     {"Address"},
 	"mail.common.support_fallback":                            {"Institution"},

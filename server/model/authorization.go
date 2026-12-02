@@ -25,6 +25,22 @@ type Action string
 const (
 	ActionInstitutionManage              Action = "institution.manage"
 	ActionSystemActivityView             Action = "system_activity.view"
+	ActionSettingsView                   Action = "settings.view"
+	ActionServerSettingsManage           Action = "server_settings.manage"
+	ActionMetricsSettingsManage          Action = "metrics_settings.manage"
+	ActionTracingSettingsManage          Action = "tracing_settings.manage"
+	ActionDatabaseSettingsManage         Action = "database_settings.manage"
+	ActionCacheSettingsManage            Action = "cache_settings.manage"
+	ActionClusterSettingsManage          Action = "cluster_settings.manage"
+	ActionMailSettingsManage             Action = "mail_settings.manage"
+	ActionFileStorageSettingsManage      Action = "file_storage_settings.manage"
+	ActionFileContentSettingsManage      Action = "file_content_settings.manage"
+	ActionAuthenticationSettingsManage   Action = "authentication_settings.manage"
+	ActionLocalizationSettingsManage     Action = "localization_settings.manage"
+	ActionLogSettingsManage              Action = "log_settings.manage"
+	ActionExecutionSettingsManage        Action = "execution_settings.manage"
+	ActionAssistantSettingsManage        Action = "assistant_settings.manage"
+	ActionPluginsSettingsManage          Action = "plugins_settings.manage"
 	ActionRoleManage                     Action = "role.manage"
 	ActionAuditView                      Action = "audit.view"
 	ActionAcademicAuditView              Action = "academic_audit.view"
@@ -208,6 +224,14 @@ func (d ActionDefinition) SupportsRoleScope(scopeType RoleScopeType) bool {
 	}
 }
 
+func settingsActionDefinition(action Action, kind AuditKind) ActionDefinition {
+	return ActionDefinition{
+		Action: action, Area: ActionAreaOperations, AuditKind: kind,
+		ResourceType: ResourceInstitution, InheritInstitutionScope: true,
+		PersonalAccessTokenForbidden: true, SystemAdministratorOnly: true,
+	}
+}
+
 var actionDefinitions = map[Action]ActionDefinition{
 	ActionSystemActivityView: {
 		Action:                       ActionSystemActivityView,
@@ -218,6 +242,22 @@ var actionDefinitions = map[Action]ActionDefinition{
 		PersonalAccessTokenForbidden: true,
 		SystemAdministratorOnly:      true,
 	},
+	ActionSettingsView:                 settingsActionDefinition(ActionSettingsView, AuditKindRead),
+	ActionServerSettingsManage:         settingsActionDefinition(ActionServerSettingsManage, AuditKindChange),
+	ActionMetricsSettingsManage:        settingsActionDefinition(ActionMetricsSettingsManage, AuditKindChange),
+	ActionTracingSettingsManage:        settingsActionDefinition(ActionTracingSettingsManage, AuditKindChange),
+	ActionDatabaseSettingsManage:       settingsActionDefinition(ActionDatabaseSettingsManage, AuditKindChange),
+	ActionCacheSettingsManage:          settingsActionDefinition(ActionCacheSettingsManage, AuditKindChange),
+	ActionClusterSettingsManage:        settingsActionDefinition(ActionClusterSettingsManage, AuditKindChange),
+	ActionMailSettingsManage:           settingsActionDefinition(ActionMailSettingsManage, AuditKindChange),
+	ActionFileStorageSettingsManage:    settingsActionDefinition(ActionFileStorageSettingsManage, AuditKindChange),
+	ActionFileContentSettingsManage:    settingsActionDefinition(ActionFileContentSettingsManage, AuditKindChange),
+	ActionAuthenticationSettingsManage: settingsActionDefinition(ActionAuthenticationSettingsManage, AuditKindChange),
+	ActionLocalizationSettingsManage:   settingsActionDefinition(ActionLocalizationSettingsManage, AuditKindChange),
+	ActionLogSettingsManage:            settingsActionDefinition(ActionLogSettingsManage, AuditKindChange),
+	ActionExecutionSettingsManage:      settingsActionDefinition(ActionExecutionSettingsManage, AuditKindChange),
+	ActionAssistantSettingsManage:      settingsActionDefinition(ActionAssistantSettingsManage, AuditKindChange),
+	ActionPluginsSettingsManage:        settingsActionDefinition(ActionPluginsSettingsManage, AuditKindChange),
 	ActionInstitutionManage: {
 		AuditKind:               AuditKindChange,
 		Area:                    ActionAreaStructure,

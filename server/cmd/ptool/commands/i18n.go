@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/sudosylabs/proctor/server/app/configuration"
 	"github.com/sudosylabs/proctor/server/app/mail"
 	"github.com/sudosylabs/proctor/server/cmd/proctor/commands"
 	"github.com/sudosylabs/proctor/server/httpapi"
@@ -57,6 +58,7 @@ func localizationDefinitions() ([]localization.Definition, error) {
 	// here. Each package expands its own dynamic families.
 	return localization.MergeDefinitions(
 		mail.LocalizationDefinitions(),
+		configuration.LocalizationDefinitions(),
 		commands.LocalizationDefinitions(),
 		httpapi.LocalizationDefinitions(),
 		websocket.LocalizationDefinitions(),

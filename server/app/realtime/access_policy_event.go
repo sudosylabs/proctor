@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 )
 
@@ -73,5 +74,27 @@ func NewDesktopCompatibilityPolicyChangedEvent(institutionID model.InstitutionID
 		Name:     desktopCompatibilityPolicyChangedMessage.name,
 		Action:   model.ActionDesktopCompatibilityPolicyManage,
 		Resource: model.Resource{Type: model.ResourceInstitution, ID: institutionID.String()},
+	}, nil
+}
+
+type settingsChangedData struct {
+	Category config.Category `json:"category"`
+	Revision int64           `json:"revision"`
+}
+
+// NewSettingsChangedEvent asks administrators to refetch a committed revision.
+func NewSettingsChangedEvent(institutionID model.InstitutionID, category config.Category, revision int64) (Event, error) {
+	if !institutionID.IsValid() || !category.IsValid() || revision < 1 {
+		return Event{}, errors.New("settings change event requires valid bounded metadata")
+	}
+	data, err := json.Marshal(settingsChangedData{Category: category, Revision: revision})
+	if err != nil {
+		return Event{}, fmt.Errorf("encode settings change event: %w", err)
+	}
+	return Event{
+		Name:     settingsChangedMessage.name,
+		Action:   model.ActionSettingsView,
+		Resource: model.Resource{Type: model.ResourceInstitution, ID: institutionID.String()},
+		Data:     data,
 	}, nil
 }

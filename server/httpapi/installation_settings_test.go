@@ -161,7 +161,7 @@ func TestSettingsHandlersPassDraftAndHistoryParameters(t *testing.T) {
 }
 
 func (s *settingsCommandSpy) TestDraft(_ context.Context, inv invocation.Invocation, category config.Category,
-	draft json.RawMessage, revisions map[string]int64,
+	draft json.RawMessage, revisions map[string]int64, _ bool,
 ) (configuration.DraftTestResult, error) {
 	s.category, s.draft, s.revisions, s.actor = category, draft, revisions, inv.Principal().UserID
 	return configuration.DraftTestResult{

@@ -41,6 +41,7 @@ type Dependencies struct {
 	// by access discovery unchanged.
 	CanonicalOrigin         string
 	SupportAddress          string
+	CurrentSupportAddress   func() string
 	PasswordMinimumLength   int
 	RecentAuthenticationTTL time.Duration
 	// Sessions are the deployment session lifetimes that bound the policy's
@@ -89,7 +90,7 @@ type Service struct {
 	plugins      PluginCatalog
 
 	canonicalOrigin         string
-	supportAddress          string
+	supportAddress          func() string
 	passwordMinimumLength   int
 	recentAuthenticationTTL time.Duration
 	// sessionLimits are derived in New from the deployment session lifetimes.
@@ -107,6 +108,10 @@ func New(deps Dependencies) (*Service, error) {
 	catalog := deps.Store
 	parsed, err := url.Parse(deps.CanonicalOrigin)
 	supportAddress := strings.ToLower(strings.TrimSpace(deps.SupportAddress))
+	currentSupportAddress := deps.CurrentSupportAddress
+	if currentSupportAddress == nil {
+		currentSupportAddress = func() string { return supportAddress }
+	}
 	if deps.PasswordMinimumLength < 1 || (supportAddress != "" && !model.IsValidEmail(supportAddress)) {
 		return nil, errors.New("access policy public presentation is invalid")
 	}
@@ -158,7 +163,7 @@ func New(deps Dependencies) (*Service, error) {
 		capabilities:            deps.Capabilities,
 		plugins:                 deps.Plugins,
 		canonicalOrigin:         deps.CanonicalOrigin,
-		supportAddress:          supportAddress,
+		supportAddress:          currentSupportAddress,
 		passwordMinimumLength:   deps.PasswordMinimumLength,
 		recentAuthenticationTTL: deps.RecentAuthenticationTTL,
 		sessionLimits:           sessionLengthLimits(deps.Sessions, deps.RecentAuthenticationTTL),

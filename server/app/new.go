@@ -113,6 +113,7 @@ func New(deps Dependencies) (*App, error) {
 	if deps.SettingsSealer != nil {
 		settingsService = configuration.New(deps.Store.Settings(), deps.SettingsSealer, authorizer, time.Now)
 		settingsService.EnableDraftTests(configuration.DraftTests{
+			User: deps.Store.User().Get, MailTo: drafttest.MailTo,
 			Node:     configuration.TestNode{ID: deps.NodeID, Hostname: deps.Hostname},
 			Registry: drafttest.Registry{"Mail": drafttest.Mail, "Log": drafttest.Log, "Localization": drafttest.Validation, "FileContent": drafttest.Validation},
 			Account:  shared.attempts.AccountSettingsTest,
@@ -417,16 +418,16 @@ func newAdministration(
 	capabilities *identity.DeploymentCapabilities,
 ) (*administration.Service, error) {
 	return administration.New(administration.Dependencies{
-		AcademicUnits:           deps.Store.AcademicUnit(),
-		Store:                   deps.Store,
-		Authorizer:              authorizer,
-		Auditor:                 shared.audit,
-		Capabilities:            capabilities,
-		Mail:                    shared.mail,
-		Publisher:               shared.realtime,
-		Security:                shared.security,
-		CanonicalOrigin:         deps.PublicURL,
-		SupportAddress:          deps.SupportAddress,
+		AcademicUnits:   deps.Store.AcademicUnit(),
+		Store:           deps.Store,
+		Authorizer:      authorizer,
+		Auditor:         shared.audit,
+		Capabilities:    capabilities,
+		Mail:            shared.mail,
+		Publisher:       shared.realtime,
+		Security:        shared.security,
+		CanonicalOrigin: deps.PublicURL,
+		SupportAddress:  deps.SupportAddress, CurrentSupportAddress: deps.CurrentSupportAddress,
 		PasswordMinimumLength:   deps.Password.MinimumLength,
 		RecentAuthenticationTTL: deps.RecentAuthenticationTTL,
 		Sessions:                deps.Sessions,

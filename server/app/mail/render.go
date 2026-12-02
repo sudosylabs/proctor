@@ -77,7 +77,8 @@ type templateRendererDependencies struct {
 // validates all templates once, so a built renderer can render any template
 // key.
 type TemplateRenderer struct {
-	deps templateRendererDependencies
+	current func() *TemplateRenderer
+	deps    templateRendererDependencies
 
 	html                         map[model.MailTemplateKey]*htmltemplate.Template
 	text                         map[model.MailTemplateKey]*texttemplate.Template
@@ -117,6 +118,24 @@ func NewRendererWithPolicy(files fs.FS, localizer *localization.Localizer, polic
 		return nil, err
 	}
 	return renderer, nil
+}
+
+// WithPresentation reuses compiled templates and applies the new footer and display time zone.
+func (r *TemplateRenderer) WithPresentation(address, zone string) (*TemplateRenderer, error) {
+	next := *r
+	next.supportAddress = ""
+	err := next.applyPolicy(RendererPolicy{
+		SupportAddress: address, DisplayTimezone: zone,
+		AllowLoopbackHTTPDevelopment: r.allowLoopbackHTTPDevelopment, Rendered: r.rendered,
+	})
+	return &next, err
+}
+
+// LiveRenderer selects a frozen presentation when rendering each message.
+func (r *TemplateRenderer) LiveRenderer(current func() *TemplateRenderer) *TemplateRenderer {
+	next := *r
+	next.current = current
+	return &next
 }
 
 func (r *TemplateRenderer) applyPolicy(policy RendererPolicy) error {
@@ -220,6 +239,9 @@ func (r *TemplateRenderer) clockFor(timezone string) clock {
 }
 
 func (r *TemplateRenderer) render(request renderRequest) (renderedMessage, error) {
+	if r != nil && r.current != nil {
+		r = r.current()
+	}
 	if r == nil || r.deps.Localizer == nil {
 		return renderedMessage{}, errors.New("mail template renderer is nil")
 	}

@@ -137,14 +137,26 @@ func (e Envelope) Auditable() map[string]any {
 
 // Sealer seals with the primary key and opens with any configured key.
 type Sealer struct {
+	current          func() *Sealer
 	keys             map[string][32]byte
 	primaryKeyID     string
 	maximumPlaintext int
 }
 
+// Live returns a sealer that selects the current immutable ring once per operation.
+func Live(current func() *Sealer) *Sealer { return &Sealer{current: current} }
+
+func (s *Sealer) snapshot() *Sealer {
+	if s != nil && s.current != nil {
+		return s.current()
+	}
+	return s
+}
+
 // HasKey reports whether the ring holds keyID. It checks no ciphertext;
 // startup uses it to confirm stored envelopes are still readable.
 func (s *Sealer) HasKey(keyID string) bool {
+	s = s.snapshot()
 	if s == nil || !ValidKeyID(keyID) {
 		return false
 	}
@@ -155,6 +167,7 @@ func (s *Sealer) HasKey(keyID string) bool {
 // PrimaryKeyID returns the ID of the key used for new envelopes, or "" for a
 // nil Sealer. The ID is not secret and is safe to store for fencing rotation.
 func (s *Sealer) PrimaryKeyID() string {
+	s = s.snapshot()
 	if s == nil {
 		return ""
 	}
@@ -207,6 +220,7 @@ func New(settings Settings) (*Sealer, error) {
 
 // Seal encrypts plaintext under the primary key and authenticates its Binding.
 func (s *Sealer) Seal(binding Binding, plaintext []byte) (Envelope, error) {
+	s = s.snapshot()
 	if s == nil || !validBinding(binding) {
 		return Envelope{}, ErrInvalidBinding
 	}
@@ -243,6 +257,7 @@ func (s *Sealer) Seal(binding Binding, plaintext []byte) (Envelope, error) {
 // Open returns a fresh plaintext slice only after the envelope and Binding
 // authenticate. Every caller-controlled failure is ErrInvalidEnvelope.
 func (s *Sealer) Open(binding Binding, envelope Envelope) ([]byte, error) {
+	s = s.snapshot()
 	if s == nil ||
 		!validBinding(binding) ||
 		envelope.Version != EnvelopeVersion1 ||

@@ -38600,6 +38600,32 @@
         ],
         "type": "object"
       },
+      "SettingsTestRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revisions": {
+            "additionalProperties": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "description": "Expected revisions of every settings category in the validated snapshot.",
+            "type": "object"
+          },
+          "send_to_me": {
+            "description": "For Mail, send one test message to the verified address of the authenticated caller.",
+            "type": "boolean"
+          },
+          "value": {
+            "description": "Category settings keyed by the exact field names described by the settings schema. Reads mask stored secrets as eight asterisks.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "type": "object"
+      },
       "SettingsTestResponse": {
         "additionalProperties": false,
         "properties": {
@@ -68273,7 +68299,7 @@
                 }
               },
               "schema": {
-                "$ref": "#/components/schemas/SettingsPreviewRequest"
+                "$ref": "#/components/schemas/SettingsTestRequest"
               }
             }
           },
@@ -68359,6 +68385,7 @@
           "settings.unavailable",
           "settings.not_found",
           "settings.revision_conflict",
+          "settings.invalid",
           "settings.test.rate_limited",
           "request.invalid",
           "authentication.required",

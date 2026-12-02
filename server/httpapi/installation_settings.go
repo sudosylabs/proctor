@@ -32,7 +32,7 @@ type settingsService interface {
 	Get(context.Context, invocation.Invocation, config.Category) (configuration.CategoryView, error)
 	Preview(context.Context, invocation.Invocation, config.Category, json.RawMessage, map[string]int64) (configuration.Preview, error)
 	Save(context.Context, invocation.Invocation, config.Category, json.RawMessage, map[string]int64) (configuration.ChangeResult, error)
-	TestDraft(context.Context, invocation.Invocation, config.Category, json.RawMessage, map[string]int64) (configuration.DraftTestResult, error)
+	TestDraft(context.Context, invocation.Invocation, config.Category, json.RawMessage, map[string]int64, bool) (configuration.DraftTestResult, error)
 	HistoryPage(context.Context, invocation.Invocation, config.Category, int64, int) ([]store.SettingsHistory, error)
 	Revision(context.Context, invocation.Invocation, config.Category, int64) (configuration.CategoryView, error)
 	Rollback(context.Context, invocation.Invocation, config.Category, int64, map[string]int64) (configuration.ChangeResult, error)
@@ -165,6 +165,12 @@ type settingsCheckResponse struct {
 	Message string `json:"message"`
 }
 
+type settingsTestRequest struct {
+	Value     json.RawMessage  `json:"value"`
+	Revisions map[string]int64 `json:"expected_revisions,omitempty"`
+	SendToMe  bool             `json:"send_to_me,omitempty"`
+}
+
 type settingsPreviewRequest struct {
 	Value     json.RawMessage  `json:"value"`
 	Revisions map[string]int64 `json:"expected_revisions,omitempty"`
@@ -208,7 +214,7 @@ func settingsResource(service settingsService) route.Resource {
 		endpoint(http.MethodGet, category, byCategory, h.get),
 		endpoint(http.MethodPost, category+"/preview", draft, h.preview),
 		endpoint(http.MethodPut, category, write, h.save),
-		endpoint(http.MethodPost, category+"/test", append(append([]string{}, draft...), "settings.test.rate_limited"), h.test),
+		endpoint(http.MethodPost, category+"/test", append(append([]string{}, draft...), "settings.test.rate_limited", "settings.invalid"), h.test),
 		endpoint(http.MethodGet, category+"/history", append(append([]string{}, byCategory...), "request.invalid"), h.history),
 		endpoint(http.MethodGet, category+"/history/{revision:sequence}", byCategory, h.revision),
 		endpoint(http.MethodPost, category+"/rollback", write, h.rollback),
@@ -395,11 +401,11 @@ func (h settingsHandlers) test(r route.Request) (route.Result, error) {
 	if err != nil {
 		return route.Result{}, err
 	}
-	var input settingsPreviewRequest
+	var input settingsTestRequest
 	if decodeErr := r.DecodeJSON(&input); decodeErr != nil {
 		return route.Result{}, route.InvalidRequest(nil)
 	}
-	result, err := h.service.TestDraft(r.Context, r.Invocation(), category, input.Value, input.Revisions)
+	result, err := h.service.TestDraft(r.Context, r.Invocation(), category, input.Value, input.Revisions, input.SendToMe)
 	if err != nil {
 		return route.Result{}, settingsDraftError(err)
 	}

@@ -24,6 +24,8 @@ func TestSMTPDraftConnectsToConfiguredRelay(t *testing.T) {
 	cfg.Mail.SMTP.Security = "none"
 	cfg.Mail.SMTP.Authentication = "none"
 	require.Equal(t, []Check{{Code: "settings.check.smtp", Passed: true}}, Mail(t.Context(), cfg))
+	cfg.Mail.FromAddress = "proctor@example.edu"
+	require.Equal(t, []Check{{Code: "settings.check.smtp_delivery", Passed: true}}, MailTo(t.Context(), cfg, "verified@example.edu"))
 	// The Compose relay is plaintext. A draft requiring implicit TLS cannot use it.
 	cfg.Mail.SMTP.Security = "tls"
 	require.Equal(t, []Check{{Code: "settings.check.smtp", Passed: false}}, Mail(t.Context(), cfg))

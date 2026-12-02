@@ -40,7 +40,7 @@ func TestSettingsDescriptionCoversConfiguration(t *testing.T) {
 	for _, category := range descriptions {
 		require.NotEmpty(t, text[category.LabelKey], category.LabelKey)
 		require.NotEmpty(t, text[category.HelpKey], category.HelpKey)
-		require.Equal(t, category.Category == "Log", category.EditableInDesktop)
+		require.Equal(t, category.Category == "Log" || category.Category == "Mail", category.EditableInDesktop)
 		require.False(t, category.TestAvailable)
 		for _, field := range category.Fields {
 			require.False(t, paths[field.Path], field.Path)

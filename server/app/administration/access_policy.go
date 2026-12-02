@@ -357,7 +357,7 @@ func (s *Service) DiscoverAccess(ctx context.Context, _ invocation.Invocation) (
 	result := PublicAccessDiscovery{
 		DiscoveryVersion:      accessDiscoveryVersion,
 		CanonicalOrigin:       s.canonicalOrigin,
-		SupportAddress:        s.supportAddress,
+		SupportAddress:        s.supportAddress(),
 		PasswordMinimumLength: s.passwordMinimumLength,
 		DesktopAuthorization: DesktopAuthorizationCompatibility{
 			Protocol:       "proctor-desktop-authorization",

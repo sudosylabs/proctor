@@ -85,7 +85,7 @@ func (c Category) Description() (SettingsDescription, bool) {
 	key := "settings.schema.categories." + settingSnakeCase(string(c))
 	result := SettingsDescription{
 		Category: c, LabelKey: key + ".label", HelpKey: key + ".help",
-		Permission: c.ManagePermission(), EditableInDesktop: c == "Log",
+		Permission: c.ManagePermission(), EditableInDesktop: c == "Log" || c == "Mail",
 	}
 	if field.Type.Kind() == reflect.Struct {
 		result.Fields = describeChildren(field.Type, string(c))
@@ -125,7 +125,7 @@ func describeSetting(field reflect.StructField, path string) []SettingDescriptio
 	}
 	secret := field.Tag.Get("secret")
 	apply := SettingsRestart
-	if withinSetting(path, "Log") || withinSetting(path, "Authentication.External") {
+	if withinSetting(path, "Mail") || withinSetting(path, "Log") || withinSetting(path, "Authentication.External") {
 		apply = SettingsLive
 	}
 	notify := settingsAffectsAdministration(path)

@@ -4696,6 +4696,14 @@
     "translation": "This node established the configured SMTP session."
   },
   {
+    "id": "settings.check.smtp_delivery.failed",
+    "translation": "The relay did not confirm delivery of the test message."
+  },
+  {
+    "id": "settings.check.smtp_delivery.passed",
+    "translation": "The relay accepted the test message for your verified address."
+  },
+  {
     "id": "settings.check.unavailable.failed",
     "translation": "This node cannot run this category test."
   },
@@ -4706,6 +4714,14 @@
   {
     "id": "settings.check.validation.passed",
     "translation": "The draft passed validation."
+  },
+  {
+    "id": "settings.check.verified_address.failed",
+    "translation": "Verify your account email address before sending a test message."
+  },
+  {
+    "id": "settings.check.verified_address.passed",
+    "translation": "Your account has a verified email address."
   },
   {
     "id": "settings.schema.categories.assistant.help",

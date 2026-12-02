@@ -61,13 +61,17 @@ func (c *catalogFake) AttemptRuntimeLease() store.AttemptRuntimeLeaseStore { ret
 // the auditor it was given, so a construction test can omit one collaborator
 // at a time.
 func dependenciesOf(s *Service, auditor *access.Auditor) Dependencies {
+	var supportAddress string
+	if s.supportAddress != nil {
+		supportAddress = s.supportAddress()
+	}
 	return Dependencies{
 		Store: &catalogFake{
 			roles: s.roles, roleBindings: s.roleBindings, users: s.users, institutions: s.institutions, audits: s.audits,
 			accessPolicies: s.accessPolicies, retentionPolicies: s.retentionPolicies, retention: s.retention,
 		},
 		Authorizer: s.authorizer, Auditor: auditor, Capabilities: s.capabilities, Mail: s.mail, Security: s.security, Publisher: s.publisher,
-		CanonicalOrigin: s.canonicalOrigin, SupportAddress: s.supportAddress, PasswordMinimumLength: s.passwordMinimumLength,
+		CanonicalOrigin: s.canonicalOrigin, SupportAddress: supportAddress, PasswordMinimumLength: s.passwordMinimumLength,
 		RecentAuthenticationTTL: s.recentAuthenticationTTL, Now: s.now,
 	}
 }

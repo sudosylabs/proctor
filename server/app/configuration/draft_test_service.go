@@ -34,6 +34,8 @@ type DraftTestResult struct {
 
 // DraftTests supplies node-local probes and installation-wide rate accounting.
 type DraftTests struct {
+	User     func(context.Context, model.UserID) (*model.User, error)
+	MailTo   func(context.Context, config.Config, string) []drafttest.Check
 	Node     TestNode
 	Registry drafttest.Registry
 	Account  func(context.Context, model.UserID, time.Duration, int) (bool, error)
@@ -44,7 +46,7 @@ func (s *Service) EnableDraftTests(tests DraftTests) { s.tests = tests }
 
 // TestDraft restores masks and validates an unsaved draft before checking its dependencies.
 func (s *Service) TestDraft(ctx context.Context, inv invocation.Invocation, category config.Category,
-	value json.RawMessage, expected map[string]int64,
+	value json.RawMessage, expected map[string]int64, sendToMe bool,
 ) (DraftTestResult, error) {
 	if err := s.authorize(ctx, inv, model.Action(category.ManagePermission())); err != nil {
 		return DraftTestResult{}, err
@@ -64,6 +66,21 @@ func (s *Service) TestDraft(ctx context.Context, inv invocation.Invocation, cate
 	}
 	if err != nil {
 		return DraftTestResult{}, err
+	}
+	if sendToMe {
+		if category != "Mail" {
+			return DraftTestResult{}, apperror.New("settings.invalid").WithField("send_to_me", "Choose the Mail category to send a test message.")
+		}
+		user, readErr := s.tests.User(ctx, inv.Principal().UserID)
+		if readErr != nil {
+			return DraftTestResult{}, apperror.New("settings.unavailable")
+		}
+		if user == nil || !user.EmailVerified || !user.IsActive() {
+			result.Checks = []drafttest.Check{{Code: "settings.check.verified_address"}}
+			return result, nil
+		}
+		result.Checks = s.tests.MailTo(ctx, prepared.candidate, user.Email)
+		return result, nil
 	}
 	result.Checks = s.tests.Registry.Run(ctx, category, prepared.candidate)
 	return result, nil

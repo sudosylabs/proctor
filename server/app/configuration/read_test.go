@@ -119,7 +119,7 @@ func TestSettingsPreviewMarksAnExplicitSecretAsChanged(t *testing.T) {
 	}
 
 	expected := config.SettingChange{
-		Path: "Mail.SMTP.Password", Apply: config.SettingsRestart, AffectsExams: true, Reauthenticate: true,
+		Path: "Mail.SMTP.Password", Apply: config.SettingsLive, AffectsExams: false, Reauthenticate: true,
 	}
 	current := read(cfg.Mail.SMTP.Password)
 	require.Contains(t, current.Changes, expected)

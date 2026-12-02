@@ -453,6 +453,7 @@ paths:
         - settings.unavailable
         - settings.not_found
         - settings.revision_conflict
+        - settings.invalid
         - settings.test.rate_limited
         - request.invalid
         - authentication.required
@@ -480,7 +481,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SettingsPreviewRequest'
+              $ref: '#/components/schemas/SettingsTestRequest'
             example:
               value:
                 MaxFieldBytes: 4096
@@ -1138,6 +1139,27 @@ components:
         apply_when_idle:
           type: boolean
           description: Queue an exam-affecting change until no exam is running.
+        value:
+          type: object
+          description: >-
+            Category settings keyed by the exact field names described by the settings schema. Reads mask stored secrets
+            as eight asterisks.
+        expected_revisions:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 1
+          description: Expected revisions of every settings category in the validated snapshot.
+    SettingsTestRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - value
+      properties:
+        send_to_me:
+          type: boolean
+          description: For Mail, send one test message to the verified address of the authenticated caller.
         value:
           type: object
           description: >-

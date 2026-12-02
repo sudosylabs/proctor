@@ -123,7 +123,8 @@ type Dependencies struct {
 	KillSealedAssistantSessions func(context.Context, model.ExamAttemptID, []string) error
 	// SupportAddress is the help mailbox public discovery publishes; empty
 	// publishes none.
-	SupportAddress string
+	SupportAddress        string
+	CurrentSupportAddress func() string
 	// LoopbackHTTPDevelopment marks explicit local development. It never
 	// relaxes non-loopback issuer rules.
 	LoopbackHTTPDevelopment bool

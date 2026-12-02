@@ -51,7 +51,7 @@ func TestSettingsDraftChecksRestoreSecretsAndGateEnablement(t *testing.T) {
 	service.EnableDraftTests(tests)
 	masked, err := category.MaskedDocument(cfg)
 	require.NoError(t, err)
-	result, err := service.TestDraft(t.Context(), inv, category, masked, map[string]int64{"Mail": 1})
+	result, err := service.TestDraft(t.Context(), inv, category, masked, map[string]int64{"Mail": 1}, false)
 	require.NoError(t, err)
 	require.Equal(t, tests.Node, result.TestedOn)
 	require.Equal(t, []drafttest.Check{{Code: "settings.check.smtp"}}, result.Checks)
@@ -66,9 +66,28 @@ func TestSettingsDraftChecksRestoreSecretsAndGateEnablement(t *testing.T) {
 	warnings, err := service.checkBeforeSave(t.Context(), inv, category, draft)
 	require.NoError(t, err)
 	require.Equal(t, result.Checks, warnings)
+	verified := false
+	sent := ""
+	tests.User = func(context.Context, model.UserID) (*model.User, error) {
+		return &model.User{Email: "actor@example.edu", EmailVerified: verified}, nil
+	}
+	tests.MailTo = func(_ context.Context, _ config.Config, address string) []drafttest.Check {
+		sent = address
+		return []drafttest.Check{{Code: "settings.check.smtp_delivery", Passed: true}}
+	}
+	service.EnableDraftTests(tests)
+	report, err := service.TestDraft(t.Context(), inv, category, masked, nil, true)
+	require.NoError(t, err)
+	require.False(t, report.Checks[0].Passed)
+	require.Empty(t, sent)
+	verified = true
+	report, err = service.TestDraft(t.Context(), inv, category, masked, nil, true)
+	require.NoError(t, err)
+	require.True(t, report.Checks[0].Passed)
+	require.Equal(t, "actor@example.edu", sent)
 	tests.Account = func(context.Context, model.UserID, time.Duration, int) (bool, error) { return true, nil }
 	service.EnableDraftTests(tests)
-	_, err = service.TestDraft(t.Context(), inv, category, masked, nil)
+	_, err = service.TestDraft(t.Context(), inv, category, masked, nil, false)
 	require.True(t, apperror.Is(err, "settings.test.rate_limited"))
 }
 

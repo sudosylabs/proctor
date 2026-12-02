@@ -17560,6 +17560,16 @@ export interface components {
                 id: string;
             }[];
         };
+        SettingsTestRequest: {
+            /** @description Expected revisions of every settings category in the validated snapshot. */
+            expected_revisions?: {
+                [key: string]: number;
+            };
+            /** @description For Mail, send one test message to the verified address of the authenticated caller. */
+            send_to_me?: boolean;
+            /** @description Category settings keyed by the exact field names described by the settings schema. Reads mask stored secrets as eight asterisks. */
+            value: Record<string, never>;
+        };
         SettingsTestResponse: {
             checks: {
                 code: string;
@@ -37583,7 +37593,7 @@ export interface operations {
                  *       }
                  *     }
                  */
-                "application/json": components["schemas"]["SettingsPreviewRequest"];
+                "application/json": components["schemas"]["SettingsTestRequest"];
             };
         };
         responses: {

@@ -28,6 +28,7 @@ func LocalizationDefinitions() []localization.Definition {
 	}
 	for _, outcome := range []string{
 		"deadline.failed", "validation.passed", "validation.failed", "log_file.passed", "log_file.failed", "unavailable.failed", "smtp.passed", "smtp.failed",
+		"smtp_delivery.failed", "smtp_delivery.passed", "verified_address.failed", "verified_address.passed",
 	} {
 		definitions = append(definitions, localization.Definition{ID: "settings.check." + outcome, Origin: "settings.check"})
 	}

@@ -377,6 +377,7 @@ var applicationErrorMappings = map[string]applicationErrorMapping{
 	"session.id.invalid":                                          {status: http.StatusBadRequest},
 	"session.invalid":                                             {status: http.StatusBadRequest},
 	"session.not_found":                                           {status: http.StatusNotFound},
+	"settings.data_key_conflict":                                  {status: http.StatusConflict},
 	"settings.editing_unavailable":                                {status: http.StatusConflict},
 	"settings.invalid":                                            {status: http.StatusBadRequest},
 	"settings.not_found":                                          {status: http.StatusNotFound},

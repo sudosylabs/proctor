@@ -1632,6 +1632,7 @@ components:
         - session.id.invalid
         - session.invalid
         - session.not_found
+        - settings.data_key_conflict
         - settings.editing_unavailable
         - settings.invalid
         - settings.not_found

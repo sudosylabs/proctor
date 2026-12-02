@@ -10,6 +10,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
@@ -138,6 +139,12 @@ type SettingsStore interface {
 	GetCertificate(ctx context.Context, name string) ([]byte, error)
 	PutCertificate(context.Context, *SettingsCertificate) error
 	DeleteCertificate(ctx context.Context, name string) error
+}
+
+// IsSettingsDataKeyConflict identifies a write refused by the primary data-key fence.
+func IsSettingsDataKeyConflict(err error) bool {
+	conflict, ok := errors.AsType[*ErrConflict](err)
+	return ok && conflict.Resource == "settings" && conflict.Constraint == "data key"
 }
 
 // OpenSettingsKeyRing opens the data-key copies addressed to the supplied settings key.

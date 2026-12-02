@@ -53,7 +53,7 @@ func (s *Service) GetField(ctx context.Context, inv invocation.Invocation, path 
 		return nil, err
 	}
 	cfg := config.Default()
-	if err := s.sealer.OpenCategory(path.Category, current.Value, &cfg); err != nil {
+	if err := runtime.OpenCategory(ctx, s.persistence, s.sealer, path.Category, current.Value, &cfg); err != nil {
 		return nil, err
 	}
 	return path.MaskedValue(cfg)
@@ -98,7 +98,7 @@ func (s *Service) Rollback(ctx context.Context, inv invocation.Invocation, categ
 		if err != nil {
 			return err
 		}
-		return s.sealer.OpenCategory(category, selected.Value, candidate)
+		return runtime.OpenCategory(ctx, s.persistence, s.sealer, category, selected.Value, candidate)
 	})
 }
 
@@ -156,10 +156,6 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 		}
 		return store.SettingsCategory{}, err
 	}
-	document, err := s.sealer.SealCategory(category, prepared.candidate)
-	if err != nil {
-		return store.SettingsCategory{}, err
-	}
 	paths := make([]string, 0, len(prepared.changes))
 	var notify bool
 	for _, changed := range prepared.changes {
@@ -171,9 +167,9 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 		paths = append(paths, changed.Path)
 		notify = notify || changed.NotifyAdministrators
 	}
-	saved, err := s.persistence.Save(ctx, &store.SettingsSave{
+	saved, err := s.saveWithCurrentDataKey(ctx, prepared.candidate, &store.SettingsSave{
 		Category: string(category), ExpectedRevision: prepared.revisions[string(category)], ExpectedRevisions: prepared.revisions,
-		Value: document, Author: author, ChangedPaths: paths, AuditID: auditID,
+		Author: author, ChangedPaths: paths, AuditID: auditID,
 	})
 	if err == nil {
 		if s.changed != nil {
@@ -182,6 +178,29 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 		if notify && s.notify != nil && author.Kind == store.SettingsAuthorUser {
 			s.notify(ctx, institution, author.UserID, saved, paths)
 		}
+	}
+	return saved, err
+}
+
+func (s *Service) saveWithCurrentDataKey(ctx context.Context, candidate config.Config, input *store.SettingsSave) (store.SettingsCategory, error) {
+	sealAndSave := func() (store.SettingsCategory, error) {
+		document, err := s.sealer.SealCategory(config.Category(input.Category), candidate)
+		if err != nil {
+			return store.SettingsCategory{}, err
+		}
+		input.Value = document
+		return s.persistence.Save(ctx, input)
+	}
+	saved, err := sealAndSave()
+	if !store.IsSettingsDataKeyConflict(err) {
+		return saved, err
+	}
+	if reloadErr := runtime.ReloadDataKey(ctx, s.persistence, s.sealer); reloadErr != nil {
+		return store.SettingsCategory{}, reloadErr
+	}
+	saved, err = sealAndSave()
+	if store.IsSettingsDataKeyConflict(err) {
+		return store.SettingsCategory{}, apperror.New("settings.data_key_conflict")
 	}
 	return saved, err
 }
@@ -230,8 +249,11 @@ func (s *Service) prepare(ctx context.Context, category config.Category, expecte
 		return preparedDraft{}, store.NewErrConflict("settings", "revision", nil)
 	}
 	previous := snapshot.Config
-	// A corrupt current row can still be recovered using a valid revision.
-	_ = s.sealer.OpenCategory(category, current.Value, &previous)
+	if snapshot.Applied[string(category)] != current.Revision {
+		// If validation rejected the head, still allow the operator to repair it
+		// in place when its value is readable.
+		_ = runtime.OpenCategory(ctx, s.persistence, s.sealer, category, current.Value, &previous)
+	}
 	candidate := previous.Clone()
 	if changeErr := change(&previous, &candidate); changeErr != nil {
 		if store.IsNotFound(changeErr) {

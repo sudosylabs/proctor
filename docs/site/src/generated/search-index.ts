@@ -4774,7 +4774,7 @@ export const searchEntries = [
     "href": "/api/reference/save-installation-settings",
     "method": "PUT",
     "path": "/api/v1/settings/{category}",
-    "searchText": "saveinstallationsettings save a settings draft checks every expected revision before committing. only log can be edited. a retry of a committed request with its original revisions returns a conflict. sensitive edits require recent strong authentication. settings put /api/v1/settings/{category} session_required none authorization.denied authorization.request.invalid authorization.unavailable resource.not_found settings.unavailable settings.not_found request.invalid settings.revision_conflict settings.editing_unavailable settings.invalid authentication.strong_required authentication.reauthentication_required audit.unavailable audit.internal authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid"
+    "searchText": "saveinstallationsettings save a settings draft checks every expected revision before committing. only log can be edited. a retry of a committed request with its original revisions returns a conflict. sensitive edits require recent strong authentication. settings put /api/v1/settings/{category} session_required none authorization.denied authorization.request.invalid authorization.unavailable resource.not_found settings.unavailable settings.not_found request.invalid settings.revision_conflict settings.data_key_conflict settings.editing_unavailable settings.invalid authentication.strong_required authentication.reauthentication_required audit.unavailable audit.internal authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid"
   },
   {
     "id": "operation:listInstallationSettingsHistory",
@@ -4818,7 +4818,7 @@ export const searchEntries = [
     "href": "/api/reference/rollback-installation-settings",
     "method": "POST",
     "path": "/api/v1/settings/{category}/rollback",
-    "searchText": "rollbackinstallationsettings restore a settings revision saves the selected revision as a new one. the same authorization, validation and snapshot fence apply as for a save. settings post /api/v1/settings/{category}/rollback session_required none authorization.denied authorization.request.invalid authorization.unavailable resource.not_found settings.unavailable settings.not_found request.invalid settings.revision_conflict settings.editing_unavailable settings.invalid authentication.strong_required authentication.reauthentication_required audit.unavailable audit.internal authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid"
+    "searchText": "rollbackinstallationsettings restore a settings revision saves the selected revision as a new one. the same authorization, validation and snapshot fence apply as for a save. settings post /api/v1/settings/{category}/rollback session_required none authorization.denied authorization.request.invalid authorization.unavailable resource.not_found settings.unavailable settings.not_found request.invalid settings.revision_conflict settings.data_key_conflict settings.editing_unavailable settings.invalid authentication.strong_required authentication.reauthentication_required audit.unavailable audit.internal authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid"
   },
   {
     "id": "operation:testInstallationSettings",
@@ -9736,6 +9736,15 @@ export const searchEntries = [
     "description": "The Session does not exist or is not visible to the caller.",
     "href": "/problems/session.not_found",
     "searchText": "session.not_found session not found 404 the session does not exist or is not visible to the caller."
+  },
+  {
+    "id": "problem:settings.data_key_conflict",
+    "kind": "problem",
+    "group": "Error codes / Settings",
+    "title": "settings.data_key_conflict",
+    "description": "The installation data key changed during the write. Retry the request.",
+    "href": "/problems/settings.data_key_conflict",
+    "searchText": "settings.data_key_conflict settings data key conflict 409 the installation data key changed during the write. retry the request."
   },
   {
     "id": "problem:settings.editing_unavailable",

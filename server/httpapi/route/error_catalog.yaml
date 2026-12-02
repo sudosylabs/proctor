@@ -898,6 +898,8 @@ codes:
     description: "The Session name is blank, too long, or contains a control character; `fields` names the rejected input."
   - code: session.not_found
     description: "The Session does not exist or is not visible to the caller."
+  - code: settings.data_key_conflict
+    description: "The installation data key changed during the write. Retry the request."
   - code: settings.editing_unavailable
     description: "This category cannot be saved through the Settings API yet."
     status: 409

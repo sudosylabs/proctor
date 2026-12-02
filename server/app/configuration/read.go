@@ -105,7 +105,7 @@ func (s *Service) List(ctx context.Context, inv invocation.Invocation) ([]Catego
 	}
 	views := make([]CategoryView, 0, len(rows))
 	for _, row := range rows {
-		view, viewErr := s.masked(row)
+		view, viewErr := s.masked(ctx, row)
 		if viewErr != nil {
 			return nil, viewErr
 		}
@@ -123,7 +123,7 @@ func (s *Service) Get(ctx context.Context, inv invocation.Invocation, category c
 	if err != nil {
 		return CategoryView{}, err
 	}
-	return s.masked(row)
+	return s.masked(ctx, row)
 }
 
 // Revision reads a masked historical value.
@@ -135,13 +135,13 @@ func (s *Service) Revision(ctx context.Context, inv invocation.Invocation, categ
 	if err != nil {
 		return CategoryView{}, err
 	}
-	return s.masked(store.SettingsCategory{Category: row.Category, Revision: row.Revision, UpdatedAt: row.CreatedAt, Value: row.Value})
+	return s.masked(ctx, store.SettingsCategory{Category: row.Category, Revision: row.Revision, UpdatedAt: row.CreatedAt, Value: row.Value})
 }
 
-func (s *Service) masked(row store.SettingsCategory) (CategoryView, error) {
+func (s *Service) masked(ctx context.Context, row store.SettingsCategory) (CategoryView, error) {
 	category := config.Category(row.Category)
 	cfg := config.Default()
-	if err := s.sealer.OpenCategory(category, row.Value, &cfg); err != nil {
+	if err := runtime.OpenCategory(ctx, s.persistence, s.sealer, category, row.Value, &cfg); err != nil {
 		return CategoryView{}, err
 	}
 	value, err := category.MaskedDocument(cfg)

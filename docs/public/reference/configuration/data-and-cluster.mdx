@@ -81,6 +81,13 @@ data the application needs to keep.
 | `Cluster.Memberlist.DiscoveryHeartbeat`<br />Default: `10s` | How often a node refreshes its discovery record. Must be greater than zero and less than half of `DiscoveryTTL`. |
 | `Cluster.Memberlist.AllowPublicBind`<br />Default: `false` | Confirms that you mean to use a public or unspecified bind address. It doesn't make a public gossip listener safe. Restrict access to it at the network edge. |
 
+For a multi-host cluster, set `Cluster.Memberlist.BindAddress` to a wildcard
+such as `0.0.0.0:7946` or `[::]:7946` and enable
+`Cluster.Memberlist.AllowPublicBind`. Proctor advertises a private host
+address by default. Set `PROCTOR_CLUSTER_ADVERTISE_ADDRESS` on each node if
+peers should use a particular address. Memberlist rejects loopback
+advertisements.
+
 The `memberlist` backend also needs the Redis cache and a VFS backend other
 than local. Every node shares PostgreSQL, Redis, file storage, keys, and the
 same cluster configuration. You can't use built-in Let's Encrypt with

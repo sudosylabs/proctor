@@ -846,6 +846,7 @@ func newCluster(
 			DiscoveryHeartbeat: settings.Memberlist.DiscoveryHeartbeat.Duration,
 			ServerVersion:      serverVersion,
 			AllowPublicBind:    settings.Memberlist.AllowPublicBind,
+			RequireNonLoopback: true,
 			Logger: loggingClusterLogger{log: logger.With(
 				logging.String("component", "cluster"),
 				logging.String("node_id", nodeID),

@@ -53,6 +53,7 @@ type Config struct {
 	DiscoveryHeartbeat time.Duration
 	ServerVersion      string
 	AllowPublicBind    bool
+	RequireNonLoopback bool
 	Logger             cluster.Logger
 	Metrics            cluster.Metrics
 }
@@ -318,9 +319,14 @@ func (t *Transport) Start(ctx context.Context) error {
 		return fmt.Errorf("create memberlist: %w", err)
 	}
 
+	local := list.LocalNode()
+	if t.cfg.RequireNonLoopback && !local.Addr.IsGlobalUnicast() {
+		_ = list.Shutdown()
+		return errors.New("Memberlist cannot advertise a loopback or non-routable address; set PROCTOR_CLUSTER_ADVERTISE_ADDRESS or Cluster.Memberlist.BindAddress")
+	}
+
 	advertisement := t.cfg.AdvertiseAddress
 	if advertisement == "" {
-		local := list.LocalNode()
 		advertisement = net.JoinHostPort(local.Addr.String(), strconv.Itoa(int(local.Port)))
 	}
 	t.discovery.cfg.advertiseAddress = advertisement
@@ -385,19 +391,8 @@ func (t *Transport) memberlistConfig(ctx context.Context) (*hashimemberlist.Conf
 	config.BindAddr = bindHost
 	config.BindPort = bindPortNumber
 	config.AdvertisePort = bindPortNumber
-	if t.cfg.AdvertiseAddress != "" {
-		host, port, splitErr := net.SplitHostPort(t.cfg.AdvertiseAddress)
-		if splitErr != nil {
-			return nil, nil, splitErr
-		}
-		config.AdvertiseAddr, err = t.resolveAdvertiseHost(ctx, host)
-		if err != nil {
-			return nil, nil, err
-		}
-		config.AdvertisePort, err = (&net.Resolver{}).LookupPort(ctx, "tcp", port)
-		if err != nil {
-			return nil, nil, fmt.Errorf("advertise port: %w", err)
-		}
+	if err := t.configureAdvertiseAddress(ctx, config); err != nil {
+		return nil, nil, err
 	}
 	keyring, err := hashimemberlist.NewKeyring(cloneKeys(t.cfg.DecryptionKeys), append([]byte(nil), t.cfg.EncryptionKey...))
 	if err != nil {
@@ -415,6 +410,57 @@ func (t *Transport) memberlistConfig(ctx context.Context) (*hashimemberlist.Conf
 	config.DelegateProtocolMax = uint8(supportedProtocolMax)
 	config.Logger = newMemberlistLogger(t.cfg.Logger)
 	return config, admission, nil
+}
+
+func (t *Transport) configureAdvertiseAddress(ctx context.Context, cfg *hashimemberlist.Config) error {
+	if t.cfg.AdvertiseAddress == "" {
+		bindIP := net.ParseIP(cfg.BindAddr)
+		if bindIP.IsUnspecified() {
+			address, err := detectPrivateAdvertiseAddress(bindIP.To4() == nil)
+			if err != nil {
+				return err
+			}
+			cfg.AdvertiseAddr = address.String()
+		}
+		return nil
+	}
+	host, port, err := net.SplitHostPort(t.cfg.AdvertiseAddress)
+	if err != nil {
+		return err
+	}
+	cfg.AdvertiseAddr, err = t.resolveAdvertiseHost(ctx, host)
+	if err != nil {
+		return err
+	}
+	cfg.AdvertisePort, err = (&net.Resolver{}).LookupPort(ctx, "tcp", port)
+	if err != nil {
+		return fmt.Errorf("advertise port: %w", err)
+	}
+	return nil
+}
+
+func detectPrivateAdvertiseAddress(preferIPv6 bool) (net.IP, error) {
+	addresses, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil, fmt.Errorf("detect private cluster address: %w", err)
+	}
+	var ipv4 net.IP
+	for _, address := range addresses {
+		network, ok := address.(*net.IPNet)
+		if !ok || !network.IP.IsPrivate() {
+			continue
+		}
+		if network.IP.To4() != nil && ipv4 == nil {
+			ipv4 = network.IP
+		}
+		if network.IP.To4() == nil && preferIPv6 {
+			return network.IP, nil
+		}
+	}
+	if ipv4 != nil {
+		return ipv4, nil
+	}
+	return nil, errors.New("no private cluster address found; set PROCTOR_CLUSTER_ADVERTISE_ADDRESS or Cluster.Memberlist.BindAddress")
 }
 
 // joinInitialSeeds only logs a failed join: the discovery loop keeps retrying.

@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -238,44 +239,95 @@ func (s SQLSettingsStore) Seed(ctx context.Context, input *store.SettingsSeed) (
 		if err := lockAdvisory(ctx, tx, advisoryLockKey("seed-settings")); err != nil {
 			return false, fmt.Errorf("lock settings seed: %w", err)
 		}
-		var seeded bool
-		if err := tx.Get(ctx, &seeded, `SELECT EXISTS (SELECT 1 FROM category_settings)`); err != nil || seeded {
+		var present []string
+		if err := tx.Select(ctx, &present, `SELECT category FROM category_settings`); err != nil {
 			return false, err
 		}
-		cfg, err := seedSettingsDefaults()
-		if err != nil {
-			return false, err
+		var missing []config.Category
+		for _, category := range config.Categories() {
+			if !slices.Contains(present, string(category)) {
+				missing = append(missing, category)
+			}
 		}
-		copyID := model.NewID()
-		sealer, envelope, err := input.WrappingKey.NewDataKey(copyID)
-		if err != nil {
-			return false, err
+		if len(missing) == 0 {
+			return false, nil
 		}
 		at, err := databaseWallTime(ctx, tx)
 		if err != nil {
 			return false, err
 		}
-		if err := insertSettingsKey(ctx, tx, &store.SettingsKeyCopy{
-			KeyID: copyID, SettingsKeyID: input.WrappingKey.ID(), Envelope: envelope,
-		}, at); err != nil {
+		cfg, sealer, err := seedSettingsMaterial(ctx, tx, input.WrappingKey, len(present) == 0, at)
+		if err != nil {
 			return false, err
 		}
-		for _, category := range config.Categories() {
-			value, err := sealer.SealCategory(category, cfg)
-			if err != nil {
-				return false, err
-			}
-			if _, err := tx.Exec(ctx, `INSERT INTO category_settings (category, revision, value, updated_at)
-				VALUES (?, 1, ?::jsonb, ?)`, string(category), string(value), at); err != nil {
-				return false, fmt.Errorf("insert default settings category: %w", err)
-			}
-			seed := store.SettingsCategory{Category: string(category), Revision: 1, Value: value, UpdatedAt: at}
-			if err := insertSettingsHistory(ctx, tx, seed, author, nil); err != nil {
+		for _, category := range missing {
+			if err := seedSettingsCategory(ctx, tx, category, cfg, sealer, author, at); err != nil {
 				return false, err
 			}
 		}
 		return true, nil
 	})
+}
+
+func seedSettingsMaterial(ctx context.Context, tx *sqlxTxWrapper, key *settings.SettingsKey, noCategories bool,
+	at time.Time,
+) (config.Config, *settings.SettingsSealer, error) {
+	copies, err := readSettingsKeys(ctx, tx)
+	if err != nil {
+		return config.Config{}, nil, err
+	}
+	if len(copies) != 0 || !noCategories {
+		for _, copy := range copies {
+			if copy.SettingsKeyID == key.ID() {
+				if sealer, openErr := key.OpenDataKey(copy.KeyID, copy.Envelope); openErr == nil {
+					return config.Default(), sealer, nil
+				}
+			}
+		}
+		return config.Config{}, nil, settings.ErrSettingsKeyMismatch
+	}
+
+	cfg, err := seedSettingsDefaults()
+	if err != nil {
+		return config.Config{}, nil, err
+	}
+	copyID := model.NewID()
+	sealer, envelope, err := key.NewDataKey(copyID)
+	if err != nil {
+		return config.Config{}, nil, err
+	}
+	if err := insertSettingsKey(ctx, tx, &store.SettingsKeyCopy{
+		KeyID: copyID, SettingsKeyID: key.ID(), Envelope: envelope,
+	}, at); err != nil {
+		return config.Config{}, nil, err
+	}
+	return cfg, sealer, nil
+}
+
+func seedSettingsCategory(ctx context.Context, tx *sqlxTxWrapper, category config.Category, cfg config.Config,
+	sealer *settings.SettingsSealer, author store.SettingsAuthor, at time.Time,
+) error {
+	// If only the current row was lost, restore its original seed document
+	// with its original secrets and leave the author and history intact.
+	var value json.RawMessage
+	err := tx.Get(ctx, &value, `SELECT value FROM revision_settings WHERE category = ? AND revision = 1`, string(category))
+	newCategory := errors.Is(err, sql.ErrNoRows)
+	if newCategory {
+		value, err = sealer.SealCategory(category, cfg)
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO category_settings (category, revision, value, updated_at)
+		VALUES (?, 1, ?::jsonb, ?)`, string(category), string(value), at); err != nil {
+		return fmt.Errorf("insert default settings category: %w", err)
+	}
+	if !newCategory {
+		return nil
+	}
+	return insertSettingsHistory(ctx, tx, store.SettingsCategory{
+		Category: string(category), Revision: 1, Value: value, UpdatedAt: at,
+	}, author, nil)
 }
 
 func seedSettingsDefaults() (config.Config, error) {
@@ -302,8 +354,12 @@ type settingsKeyRow struct {
 }
 
 func (s SQLSettingsStore) ListKeys(ctx context.Context) ([]store.SettingsKeyCopy, error) {
+	return readSettingsKeys(ctx, s.GetMaster())
+}
+
+func readSettingsKeys(ctx context.Context, db sqlxExecutor) ([]store.SettingsKeyCopy, error) {
 	var rows []settingsKeyRow
-	if err := s.GetMaster().Select(ctx, &rows, `SELECT key_id, settings_key_id, envelope, created_at FROM key_settings ORDER BY created_at DESC, key_id`); err != nil {
+	if err := db.Select(ctx, &rows, `SELECT key_id, settings_key_id, envelope, created_at FROM key_settings ORDER BY created_at DESC, key_id`); err != nil {
 		return nil, fmt.Errorf("list settings keys: %w", err)
 	}
 	out := make([]store.SettingsKeyCopy, 0, len(rows))

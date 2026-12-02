@@ -9,12 +9,18 @@ package config
 
 import (
 	"encoding/json"
-	"errors"
 	"reflect"
+	"strings"
 	"unicode/utf8"
 )
 
-var errMissingMaskedSecret = errors.New("a masked secret has no stored value")
+// MaskedDraftError identifies a draft field whose mask cannot restore a stored secret.
+type MaskedDraftError struct {
+	Path    string
+	message string
+}
+
+func (e *MaskedDraftError) Error() string { return e.message }
 
 // RestoreMaskedDraft keeps a secret only at its original path and destination.
 func (c Category) RestoreMaskedDraft(previous Config, draft json.RawMessage, candidate *Config) error {
@@ -45,10 +51,10 @@ func (c Category) RestoreMaskedDraft(previous Config, draft json.RawMessage, can
 		key, _ := json.Marshal(path)
 		old, exists := stored[string(key)]
 		if !exists || old.value == nil || old.value == "" {
-			return nil, errMissingMaskedSecret
+			return nil, &MaskedDraftError{Path: strings.Join(path, "."), message: "a masked secret has no stored value"}
 		}
 		if !reflect.DeepEqual(old.destination, destination) {
-			return nil, errors.New("changing this destination requires supplying its secret again")
+			return nil, &MaskedDraftError{Path: strings.Join(path, "."), message: "changing this destination requires supplying its secret again"}
 		}
 		return old.value, nil
 	})

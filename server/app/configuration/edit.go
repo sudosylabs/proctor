@@ -30,6 +30,8 @@ type Service struct {
 	authorizer  *access.Authorizer
 	persistence store.SettingsStore
 	sealer      *settings.SettingsSealer
+	reads       Reads
+	changed     func(context.Context, store.SettingsCategory)
 }
 
 func New(persistence store.SettingsStore, sealer *settings.SettingsSealer, authorizer *access.Authorizer) *Service {
@@ -107,49 +109,78 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 			return store.SettingsCategory{}, store.NewErrConflict("settings", "revision", nil)
 		}
 	}
-	current, err := s.current(ctx, category)
+	prepared, err := s.prepare(ctx, category, expected, change)
+	if err != nil {
+		if prepared.draftError != nil && inv.OSUser() == "" {
+			return store.SettingsCategory{}, apperror.New("settings.invalid")
+		}
+		if _, invalid := errors.AsType[*config.ValidationError](err); invalid {
+			return store.SettingsCategory{}, errors.New("settings are invalid")
+		}
+		return store.SettingsCategory{}, err
+	}
+	document, err := s.sealer.SealCategory(category, prepared.candidate)
 	if err != nil {
 		return store.SettingsCategory{}, err
 	}
-	snapshot, err := runtime.Load(ctx, s.persistence, s.sealer)
-	if err != nil {
-		return store.SettingsCategory{}, err
-	}
-	if snapshot.Current[string(category)] != current.Revision || (expected != nil && !maps.Equal(expected, snapshot.Current)) {
-		return store.SettingsCategory{}, store.NewErrConflict("settings", "revision", nil)
-	}
-
-	previous := snapshot.Config
-	// A corrupt current row can still be recovered using a valid revision.
-	_ = s.sealer.OpenCategory(category, current.Value, &previous)
-	candidate := previous.Clone()
-	if changeErr := change(&previous, &candidate); changeErr != nil {
-		return store.SettingsCategory{}, changeErr
-	}
-	if validationErr := runtime.CheckCategory(candidate); validationErr != nil {
-		return store.SettingsCategory{}, validationErr
-	}
-	document, err := s.sealer.SealCategory(category, candidate)
-	if err != nil {
-		return store.SettingsCategory{}, err
-	}
-	changes, err := category.Changes(previous, candidate)
-	if err != nil {
-		return store.SettingsCategory{}, err
-	}
-	paths := make([]string, 0, len(changes))
-	for _, changed := range changes {
+	paths := make([]string, 0, len(prepared.changes))
+	for _, changed := range prepared.changes {
 		if changed.Reauthenticate && inv.OSUser() == "" {
-			if assuranceErr := access.RequireStrongRecentSession(inv.Principal(), time.Now(), snapshot.Config.Authentication.RecentAuthenticationTTL.Duration); assuranceErr != nil {
+			if assuranceErr := access.RequireStrongRecentSession(inv.Principal(), time.Now(), prepared.recentAuthenticationTTL); assuranceErr != nil {
 				return store.SettingsCategory{}, assuranceErr
 			}
 		}
 		paths = append(paths, changed.Path)
 	}
-	return s.persistence.Save(ctx, &store.SettingsSave{
-		Category: string(category), ExpectedRevision: current.Revision, ExpectedRevisions: snapshot.Current,
+	saved, err := s.persistence.Save(ctx, &store.SettingsSave{
+		Category: string(category), ExpectedRevision: prepared.revisions[string(category)], ExpectedRevisions: prepared.revisions,
 		Value: document, Author: author, ChangedPaths: paths,
 	})
+	if err == nil && s.changed != nil {
+		s.changed(ctx, saved)
+	}
+	return saved, err
+}
+
+type preparedDraft struct {
+	candidate               config.Config
+	revisions               map[string]int64
+	changes                 []config.SettingChange
+	draftError              error
+	recentAuthenticationTTL time.Duration
+}
+
+func (s *Service) prepare(ctx context.Context, category config.Category, expected map[string]int64,
+	change func(previous, candidate *config.Config) error,
+) (preparedDraft, error) {
+	current, err := s.current(ctx, category)
+	if err != nil {
+		return preparedDraft{}, err
+	}
+	snapshot, err := runtime.Load(ctx, s.persistence, s.sealer)
+	if err != nil {
+		return preparedDraft{}, err
+	}
+	if snapshot.Current[string(category)] != current.Revision || (expected != nil && !maps.Equal(expected, snapshot.Current)) {
+		return preparedDraft{}, store.NewErrConflict("settings", "revision", nil)
+	}
+	previous := snapshot.Config
+	// A corrupt current row can still be recovered using a valid revision.
+	_ = s.sealer.OpenCategory(category, current.Value, &previous)
+	candidate := previous.Clone()
+	if changeErr := change(&previous, &candidate); changeErr != nil {
+		if store.IsNotFound(changeErr) {
+			return preparedDraft{}, changeErr
+		}
+		return preparedDraft{draftError: changeErr}, changeErr
+	}
+	changes, err := category.Changes(previous, candidate)
+	if err != nil {
+		return preparedDraft{}, err
+	}
+	draft := preparedDraft{candidate: candidate, revisions: snapshot.Current, changes: changes, recentAuthenticationTTL: snapshot.Config.Authentication.RecentAuthenticationTTL.Duration}
+	draft.draftError = candidate.Validate()
+	return draft, draft.draftError
 }
 
 func (s *Service) authorize(ctx context.Context, inv invocation.Invocation, action model.Action) error {

@@ -268,6 +268,7 @@ const (
 	methodListFlags                                methodName = "list_flags"
 	methodListForAttempt                           methodName = "list_for_attempt"
 	methodListHistory                              methodName = "list_history"
+	methodListHistoryPage                          methodName = "list_history_page"
 	methodListHolds                                methodName = "list_holds"
 	methodListIdentities                           methodName = "list_identities"
 	methodListInvalidationTargets                  methodName = "list_invalidation_targets"
@@ -275,6 +276,7 @@ const (
 	methodListKeys                                 methodName = "list_keys"
 	methodListLifecycleDue                         methodName = "list_lifecycle_due"
 	methodListLive                                 methodName = "list_live"
+	methodListLiveNodes                            methodName = "list_live_nodes"
 	methodListLiveTimeline                         methodName = "list_live_timeline"
 	methodListMFAStates                            methodName = "list_mfa_states"
 	methodListMailRecipients                       methodName = "list_mail_recipients"
@@ -1700,6 +1702,18 @@ func (s *timedSettingsStore) Save(arg0 context.Context, arg1 *store.SettingsSave
 func (s *timedSettingsStore) ListHistory(ctx context.Context, category string) ([]store.SettingsHistory, error) {
 	return timeStoreCall1(ctx, s.layer, storeOperation(aggregateSettings, methodListHistory), func(callCtx context.Context) ([]store.SettingsHistory, error) {
 		return s.next.ListHistory(callCtx, category)
+	})
+}
+
+func (s *timedSettingsStore) ListHistoryPage(ctx context.Context, category string, before int64, limit int) ([]store.SettingsHistory, error) {
+	return timeStoreCall1(ctx, s.layer, storeOperation(aggregateSettings, methodListHistoryPage), func(callCtx context.Context) ([]store.SettingsHistory, error) {
+		return s.next.ListHistoryPage(callCtx, category, before, limit)
+	})
+}
+
+func (s *timedSettingsStore) ListLiveNodes(arg0 context.Context) ([]store.SettingsNode, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSettings, methodListLiveNodes), func(callCtx context.Context) ([]store.SettingsNode, error) {
+		return s.next.ListLiveNodes(callCtx)
 	})
 }
 

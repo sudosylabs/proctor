@@ -898,6 +898,22 @@ codes:
     description: "The Session name is blank, too long, or contains a control character; `fields` names the rejected input."
   - code: session.not_found
     description: "The Session does not exist or is not visible to the caller."
+  - code: settings.editing_unavailable
+    description: "This category cannot be saved through the Settings API yet."
+    status: 409
+    reason: "The settings category is read-only through this API until editing is enabled."
+    transport: true
+  - code: settings.invalid
+    description: "The proposed configuration is invalid."
+  - code: settings.not_found
+    description: "The requested settings category or revision could not be found."
+    transport: true
+  - code: settings.revision_conflict
+    description: "A category revision changed since this draft was validated."
+    transport: true
+  - code: settings.unavailable
+    description: "Installation settings could not be read or changed."
+    transport: true
   - code: student_progression.conflict
     description: "The Student Progression conflicts with its current state or another progression."
   - code: student_progression.effective_date_conflict

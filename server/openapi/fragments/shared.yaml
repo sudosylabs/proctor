@@ -1632,6 +1632,11 @@ components:
         - session.id.invalid
         - session.invalid
         - session.not_found
+        - settings.editing_unavailable
+        - settings.invalid
+        - settings.not_found
+        - settings.revision_conflict
+        - settings.unavailable
         - student_progression.conflict
         - student_progression.effective_date_conflict
         - student_progression.lineage_conflict

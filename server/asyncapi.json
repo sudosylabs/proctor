@@ -251,6 +251,9 @@
         "security_control_reply": {
           "$ref": "#/components/messages/security_control_reply"
         },
+        "settings.changed": {
+          "$ref": "#/components/messages/settings.changed"
+        },
         "subscribe": {
           "$ref": "#/components/messages/subscribe"
         },
@@ -5255,6 +5258,67 @@
         ],
         "title": "Security control reply"
       },
+      "settings.changed": {
+        "description": "Refetch the installation settings; the event carries only its new revision. Delivered to System Administrator sessions that subscribe to settings.view on the institution.",
+        "examples": [
+          {
+            "name": "example",
+            "payload": {
+              "action": "settings.view",
+              "data": {
+                "category": "Log",
+                "revision": 7
+              },
+              "event": "settings.changed",
+              "id": "8kpous3h9nfemqtwz47ydgjcx1",
+              "resource": {
+                "id": "ous3h9nfemqtwz47ydgjcx1ia5",
+                "type": "institution"
+              },
+              "sequence": 40
+            }
+          }
+        ],
+        "name": "settings.changed",
+        "payload": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/event_frame"
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "settings.view",
+                  "type": "string"
+                },
+                "data": {
+                  "$ref": "#/components/schemas/settings_changed"
+                },
+                "event": {
+                  "const": "settings.changed",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "event",
+                "action",
+                "data"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "summary": "Refetch the installation settings; the event carries only its new revision.",
+        "tags": [
+          {
+            "name": "event"
+          },
+          {
+            "name": "Institution"
+          }
+        ],
+        "title": "installation settings changed"
+      },
       "subscribe": {
         "description": "Each subscription is authorized on its own; the handshake grants none. Subscribing twice to the same pair succeeds once. A connection holds at most 256 subscriptions.",
         "examples": [
@@ -9490,6 +9554,26 @@
         ],
         "type": "object"
       },
+      "settings_changed": {
+        "additionalProperties": false,
+        "description": "A committed installation settings revision. No setting values or paths are included.",
+        "properties": {
+          "category": {
+            "pattern": "^[A-Za-z][A-Za-z0-9]{0,63}$",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "category",
+          "revision"
+        ],
+        "title": "Installation settings changed",
+        "type": "object"
+      },
       "sha256": {
         "description": "A lowercase hexadecimal SHA-256 digest.",
         "pattern": "^[0-9a-f]{64}$",
@@ -10016,6 +10100,9 @@
         },
         {
           "$ref": "#/channels/websocket/messages/user_profile_picture_changed"
+        },
+        {
+          "$ref": "#/channels/websocket/messages/settings.changed"
         },
         {
           "$ref": "#/channels/websocket/messages/access_policy_changed"

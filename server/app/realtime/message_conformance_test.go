@@ -84,6 +84,9 @@ func conformanceConstructors() map[string]func() (Event, error) {
 			return NewAssistantApprovalRequestedEvent(assistantTarget, model.NewAssistantCallID(), "run_command", "go test ./...", at.Add(5*time.Minute))
 		},
 
+		"settings.changed": func() (Event, error) {
+			return NewSettingsChangedEvent(model.NewInstitutionID(), "Log", 7)
+		},
 		"access_policy_changed": func() (Event, error) {
 			return NewAccessPolicyChangedEvent(model.NewInstitutionID(), 7)
 		},

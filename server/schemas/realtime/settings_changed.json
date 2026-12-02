@@ -1,0 +1,11 @@
+{
+  "title": "Installation settings changed",
+  "description": "A committed installation settings revision. No setting values or paths are included.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["category", "revision"],
+  "properties": {
+    "category": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9]{0,63}$"},
+    "revision": {"type": "integer", "minimum": 1}
+  }
+}

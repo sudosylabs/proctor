@@ -4484,6 +4484,14 @@
     "translation": "Service unavailable"
   },
   {
+    "id": "problem.settings.editing_unavailable.detail",
+    "translation": "This category is read-only in Desktop. Use proctor config on a server to change it."
+  },
+  {
+    "id": "problem.settings.editing_unavailable.title",
+    "translation": "This settings category cannot be edited in Desktop"
+  },
+  {
     "id": "problem.too_many_requests.detail",
     "translation": "Please retry later."
   },

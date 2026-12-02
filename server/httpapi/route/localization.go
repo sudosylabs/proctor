@@ -30,6 +30,7 @@ var problemPresentationNames = []string{
 	"not_found",
 	"not_ready",
 	"service_unavailable",
+	"settings.editing_unavailable",
 	"too_many_requests",
 	"unauthorized",
 }

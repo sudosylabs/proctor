@@ -3774,6 +3774,7 @@ CREATE TABLE node_settings (
     advertise_address varchar(512) NOT NULL,
     applied_revisions jsonb NOT NULL CHECK (jsonb_typeof(applied_revisions) = 'object'),
     restart_pending text[] NOT NULL,
+    fallbacks jsonb NOT NULL DEFAULT '[]'::jsonb,
     started_at timestamptz NOT NULL,
     seen_at timestamptz NOT NULL CHECK (seen_at >= started_at),
     CONSTRAINT node_settings_node_id_check CHECK (char_length(btrim(node_id)) > 0)

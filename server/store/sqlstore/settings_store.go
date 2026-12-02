@@ -88,6 +88,52 @@ func (s SQLSettingsStore) ListHistory(ctx context.Context, category string) ([]s
 	return out, nil
 }
 
+func (s SQLSettingsStore) ListHistoryPage(ctx context.Context, category string, before int64, limit int) ([]store.SettingsHistory, error) {
+	if !config.Category(category).IsValid() || before < 0 || limit < 1 {
+		return nil, store.NewErrInvalidInput("settings_revision", "page", nil)
+	}
+	var rows []settingsHistoryRow
+	if err := s.GetMaster().Select(ctx, &rows, `SELECT `+settingsHistoryColumns+` FROM revision_settings
+		WHERE category = ? AND (? = 0 OR revision < ?) ORDER BY revision DESC LIMIT ?`, category, before, before, limit); err != nil {
+		return nil, err
+	}
+	history := make([]store.SettingsHistory, 0, len(rows))
+	for _, row := range rows {
+		history = append(history, row.history())
+	}
+	return history, nil
+}
+
+func (s SQLSettingsStore) ListLiveNodes(ctx context.Context) ([]store.SettingsNode, error) {
+	var rows []struct {
+		ID        string          `db:"node_id"`
+		Hostname  string          `db:"hostname"`
+		Address   string          `db:"advertise_address"`
+		Revisions json.RawMessage `db:"applied_revisions"`
+		Pending   pq.StringArray  `db:"restart_pending"`
+		Fallbacks json.RawMessage `db:"fallbacks"`
+	}
+	if err := s.GetMaster().Select(ctx, &rows, `SELECT node.node_id, node.hostname, node.advertise_address,
+		node.applied_revisions, node.restart_pending, node.fallbacks FROM node_settings node
+		JOIN serving_node_leases lease ON lease.node_id = node.node_id
+		WHERE lease.expires_at > statement_timestamp() ORDER BY node.node_id`); err != nil {
+		return nil, err
+	}
+	nodes := make([]store.SettingsNode, 0, len(rows))
+	for _, row := range rows {
+		node := store.SettingsNode{NodeID: row.ID, Hostname: row.Hostname, AdvertiseAddress: row.Address,
+			RestartPending: append([]string{}, row.Pending...)}
+		if err := json.Unmarshal(row.Revisions, &node.AppliedRevisions); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(row.Fallbacks, &node.Fallbacks); err != nil {
+			return nil, err
+		}
+		nodes = append(nodes, node)
+	}
+	return nodes, nil
+}
+
 type settingsRevisionRow struct {
 	settingsHistoryRow
 	Value json.RawMessage `db:"value"`
@@ -413,6 +459,10 @@ func (s SQLSettingsStore) UpsertNode(ctx context.Context, node *store.SettingsNo
 	if err != nil {
 		return errors.New("encode applied settings revisions")
 	}
+	fallbacks, err := json.Marshal(append([]store.SettingsFallback{}, node.Fallbacks...))
+	if err != nil {
+		return err
+	}
 	pending := node.RestartPending
 	if pending == nil {
 		pending = []string{}
@@ -427,14 +477,14 @@ func (s SQLSettingsStore) UpsertNode(ctx context.Context, node *store.SettingsNo
 		started = at
 	}
 	var persistedStart time.Time
-	err = db.Get(ctx, &persistedStart, `INSERT INTO node_settings (node_id, hostname, advertise_address, applied_revisions, restart_pending, started_at, seen_at)
-		SELECT ?, ?, ?, ?::jsonb, ?, ?, ?
+	err = db.Get(ctx, &persistedStart, `INSERT INTO node_settings (node_id, hostname, advertise_address, applied_revisions, restart_pending, fallbacks, started_at, seen_at)
+		SELECT ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?, ?
 		WHERE EXISTS (SELECT 1 FROM serving_node_leases WHERE node_id = ? AND expires_at > ?)
 		ON CONFLICT (node_id) DO UPDATE SET hostname = EXCLUDED.hostname, advertise_address = EXCLUDED.advertise_address,
-		applied_revisions = EXCLUDED.applied_revisions, restart_pending = EXCLUDED.restart_pending,
+		applied_revisions = EXCLUDED.applied_revisions, restart_pending = EXCLUDED.restart_pending, fallbacks = EXCLUDED.fallbacks,
 		started_at = LEAST(node_settings.started_at, EXCLUDED.started_at),
 		seen_at = GREATEST(node_settings.seen_at, EXCLUDED.seen_at)
-		RETURNING started_at`, node.NodeID, node.Hostname, node.AdvertiseAddress, string(applied), pq.Array(pending), model.TimeUTC(started), at, node.NodeID, at)
+		RETURNING started_at`, node.NodeID, node.Hostname, node.AdvertiseAddress, string(applied), pq.Array(pending), string(fallbacks), model.TimeUTC(started), at, node.NodeID, at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

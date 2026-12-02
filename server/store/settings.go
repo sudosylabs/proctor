@@ -72,12 +72,19 @@ type SettingsSeed struct {
 }
 
 type SettingsNode struct {
-	StartedAt        time.Time
-	NodeID           string
-	Hostname         string
-	AdvertiseAddress string
-	AppliedRevisions map[string]int64
-	RestartPending   []string
+	StartedAt        time.Time          `json:"-"`
+	NodeID           string             `json:"id"`
+	Hostname         string             `json:"hostname"`
+	AdvertiseAddress string             `json:"advertised_address"`
+	AppliedRevisions map[string]int64   `json:"applied_revisions"`
+	RestartPending   []string           `json:"pending_restarts"`
+	Fallbacks        []SettingsFallback `json:"fallbacks"`
+}
+
+type SettingsFallback struct {
+	Category        string `json:"category"`
+	CurrentRevision int64  `json:"current_revision"`
+	AppliedRevision int64  `json:"applied_revision"`
 }
 
 type SettingsCertificate struct {
@@ -91,6 +98,8 @@ type SettingsStore interface {
 	ListCategories(context.Context) ([]SettingsCategory, error)
 	Save(context.Context, *SettingsSave) (SettingsCategory, error)
 	ListHistory(ctx context.Context, category string) ([]SettingsHistory, error)
+	ListHistoryPage(ctx context.Context, category string, before int64, limit int) ([]SettingsHistory, error)
+	ListLiveNodes(context.Context) ([]SettingsNode, error)
 	GetRevision(ctx context.Context, category string, revision int64) (SettingsRevision, error)
 	PreviousRevision(ctx context.Context, category string, before int64) (SettingsRevision, error)
 	Seed(context.Context, *SettingsSeed) (bool, error)

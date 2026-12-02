@@ -164,6 +164,12 @@ func (w *Watcher) record(ctx context.Context) error {
 			w.node.RestartPending = append(w.node.RestartPending, string(category))
 		}
 	}
+	w.node.Fallbacks = make([]store.SettingsFallback, 0, len(w.fallbacks))
+	for _, fallback := range w.fallbacks {
+		name := string(fallback.Category)
+		w.node.Fallbacks = append(w.node.Fallbacks, store.SettingsFallback{Category: name,
+			CurrentRevision: fallback.Current, AppliedRevision: w.node.AppliedRevisions[name]})
+	}
 	if err := w.persistence.UpsertNode(ctx, &w.node); err != nil {
 		return err
 	}

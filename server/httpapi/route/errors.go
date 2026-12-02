@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
@@ -187,7 +188,7 @@ func problemFromApplicationFailure(request *http.Request, failure *apperror.Erro
 		return internalProblem(request)
 	}
 	title, detail := localizedProblemPresentation(request, status)
-	if failure.Code() == "authentication.external.second_factor_expired" {
+	if slices.Contains(problemPresentationNames, failure.Code()) {
 		if message, explanation := ProblemPresentation(request, failure.Code()); message != "" {
 			title, detail = message, explanation
 		}

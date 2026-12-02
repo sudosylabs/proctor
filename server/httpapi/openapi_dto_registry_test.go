@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/configuration"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -52,6 +53,17 @@ var openAPIDTOs = map[string]reflect.Type{
 	"AcademicAdministrationBatchRequest":             reflect.TypeOf(academicAdministrationBatchRequest{}),
 	"AcademicAdministrationBatchResponse":            reflect.TypeOf(academicAdministrationBatchResponse{}),
 	"AcademicPeriodResponse":                         reflect.TypeOf(academicPeriodResponse{}),
+	"SettingsSchemaResponse":                         reflect.TypeOf(settingsSchemaResponse{}),
+	"SettingsSnapshotResponse":                       reflect.TypeOf(settingsSnapshotResponse{}),
+	"SettingsDraftRequest":                           reflect.TypeOf(settingsDraftRequest{}),
+	"SettingsPreviewRequest":                         reflect.TypeOf(settingsPreviewRequest{}),
+	"SettingsRollbackRequest":                        reflect.TypeOf(settingsRollbackRequest{}),
+	"SettingsChangedResponse":                        reflect.TypeOf(settingsChangedResponse{}),
+	"SettingsTestResponse":                           reflect.TypeOf(settingsTestResponse{}),
+	"SettingsHistoryResponse":                        reflect.TypeOf(settingsHistoryResponse{}),
+	"SettingsCategoryResponse":                       reflect.TypeOf(configuration.CategoryView{}),
+	"SettingsPreviewResponse":                        reflect.TypeOf(configuration.Preview{}),
+	"SettingsStatusResponse":                         reflect.TypeOf(configuration.Status{}),
 	"SystemActivityResponse":                         reflect.TypeOf(systemActivityResponse{}),
 	"AdministrationCountsResponse":                   reflect.TypeOf(administrationCountsResponse{}),
 	"AcademicUnitMemberResponse":                     reflect.TypeOf(academicUnitMemberResponse{}),

@@ -276,7 +276,7 @@ func evaluateOpenAPIShapeAgreement(
 		reflect.Uint: "integer", reflect.Uint8: "integer", reflect.Uint16: "integer",
 		reflect.Uint32: "integer", reflect.Uint64: "integer", reflect.String: "string",
 		reflect.Slice: "array", reflect.Array: "array", reflect.Map: "object",
-		reflect.Struct: "object",
+		reflect.Struct: "object", reflect.Float32: "number", reflect.Float64: "number",
 	}[goType.Kind()]
 	if wantType == "" {
 		return appendAgreementViolation(violations, target, "type", fmt.Sprintf("unsupported Go type %s", goType))

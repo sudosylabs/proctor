@@ -25,6 +25,8 @@ channels:
         $ref: '#/components/messages/user_settings_changed'
       user_profile_picture_changed:
         $ref: '#/components/messages/user_profile_picture_changed'
+      settings.changed:
+        $ref: '#/components/messages/settings.changed'
       access_policy_changed:
         $ref: '#/components/messages/access_policy_changed'
       desktop_compatibility_policy.changed:
@@ -224,6 +226,7 @@ operations:
       - $ref: '#/channels/websocket/messages/current_user.sessions.changed'
       - $ref: '#/channels/websocket/messages/user_settings_changed'
       - $ref: '#/channels/websocket/messages/user_profile_picture_changed'
+      - $ref: '#/channels/websocket/messages/settings.changed'
       - $ref: '#/channels/websocket/messages/access_policy_changed'
       - $ref: '#/channels/websocket/messages/desktop_compatibility_policy.changed'
       - $ref: '#/channels/websocket/messages/plugin_settings_changed'

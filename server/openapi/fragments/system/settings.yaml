@@ -1,0 +1,1079 @@
+# ---------------------------------------------------------------------------------------------
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
+# Licensed under the GNU Affero General Public License, version 3 only.
+# See LICENSE in the server module root for license information.
+# SPDX-License-Identifier: AGPL-3.0-only
+# ---------------------------------------------------------------------------------------------
+
+paths:
+  /api/v1/settings/schema:
+    get:
+      operationId: getInstallationSettingsSchema
+      summary: Get the settings schema
+      description: Returns the schema with label and help text in the caller's locale. Requires a System Administrator session.
+      tags:
+        - Settings
+      x-proctor-auth: session_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - authorization.denied
+        - authorization.request.invalid
+        - authorization.unavailable
+        - resource.not_found
+        - settings.unavailable
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Get the settings schema
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsSchemaResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/settings:
+    get:
+      operationId: getInstallationSettings
+      summary: Get installation settings
+      description: >-
+        Returns the complete bounded settings snapshot. Retain the revisions when validating and submitting a draft.
+        Secret values are masked.
+      tags:
+        - Settings
+      x-proctor-auth: session_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - authorization.denied
+        - authorization.request.invalid
+        - authorization.unavailable
+        - resource.not_found
+        - settings.unavailable
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Get installation settings
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsSnapshotResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/settings/{category}:
+    get:
+      operationId: getInstallationSettingsCategory
+      summary: Get a settings category
+      description: Reads one category with its current revision and masked secret values.
+      tags:
+        - Settings
+      x-proctor-auth: session_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - authorization.denied
+        - authorization.request.invalid
+        - authorization.unavailable
+        - resource.not_found
+        - settings.unavailable
+        - settings.not_found
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: category
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SettingsCategoryKey'
+      responses:
+        '200':
+          description: Get a settings category
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            ETag:
+              description: Validator for the category and its revision.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsCategoryResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    put:
+      operationId: saveInstallationSettings
+      summary: Save a settings draft
+      description: >-
+        Checks every expected revision before committing. Only Log can be edited. A retry of a committed request with
+        its original revisions returns a conflict. Sensitive edits require recent strong authentication.
+      tags:
+        - Settings
+      x-proctor-auth: session_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - authorization.denied
+        - authorization.request.invalid
+        - authorization.unavailable
+        - resource.not_found
+        - settings.unavailable
+        - settings.not_found
+        - request.invalid
+        - settings.revision_conflict
+        - settings.editing_unavailable
+        - settings.invalid
+        - authentication.strong_required
+        - authentication.reauthentication_required
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+        - authentication.csrf.invalid
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: category
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SettingsCategoryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingsDraftRequest'
+      responses:
+        '200':
+          description: Save a settings draft
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            ETag:
+              description: Validator for the category and its revision.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsChangedResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/settings/{category}/preview:
+    post:
+      operationId: previewInstallationSettings
+      summary: Preview a settings draft
+      description: >-
+        Validates the whole configuration without saving. When a change affects exams, the result also contains current
+        activity counts.
+      tags:
+        - Settings
+      x-proctor-auth: session_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - authorization.denied
+        - authorization.request.invalid
+        - authorization.unavailable
+        - resource.not_found
+        - settings.unavailable
+        - settings.not_found
+        - request.invalid
+        - settings.revision_conflict
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+        - authentication.csrf.invalid
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: category
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SettingsCategoryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingsPreviewRequest'
+      responses:
+        '200':
+          description: Preview a settings draft
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsPreviewResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/settings/{category}/test:
+    post:
+      operationId: testInstallationSettings
+      summary: Check draft test availability
+      description: There is no draft tester yet for any category.
+      tags:
+        - Settings
+      x-proctor-auth: session_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - authorization.denied
+        - authorization.request.invalid
+        - authorization.unavailable
+        - resource.not_found
+        - settings.unavailable
+        - settings.not_found
+        - request.invalid
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+        - authentication.csrf.invalid
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: category
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SettingsCategoryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingsPreviewRequest'
+      responses:
+        '200':
+          description: Check draft test availability
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsTestResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/settings/{category}/history:
+    get:
+      operationId: listInstallationSettingsHistory
+      summary: List settings revision history
+      description: Returns revision metadata in descending revision order. Follow the keyset cursor to continue.
+      tags:
+        - Settings
+      x-proctor-auth: session_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - authorization.denied
+        - authorization.request.invalid
+        - authorization.unavailable
+        - resource.not_found
+        - settings.unavailable
+        - settings.not_found
+        - request.invalid
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: category
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SettingsCategoryKey'
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageCursor'
+      responses:
+        '200':
+          description: List settings revision history
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsHistoryResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/settings/{category}/history/{revision}:
+    get:
+      operationId: getInstallationSettingsRevision
+      summary: Get a past settings revision
+      description: Reads an existing revision with masked secret values.
+      tags:
+        - Settings
+      x-proctor-auth: session_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - authorization.denied
+        - authorization.request.invalid
+        - authorization.unavailable
+        - resource.not_found
+        - settings.unavailable
+        - settings.not_found
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: category
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SettingsCategoryKey'
+        - name: revision
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Get a past settings revision
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            ETag:
+              description: Validator for the category and its revision.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsCategoryResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/settings/{category}/rollback:
+    post:
+      operationId: rollbackInstallationSettings
+      summary: Restore a settings revision
+      description: >-
+        Saves the selected revision as a new one. The same authorization, validation and snapshot fence apply as for a
+        save.
+      tags:
+        - Settings
+      x-proctor-auth: session_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - authorization.denied
+        - authorization.request.invalid
+        - authorization.unavailable
+        - resource.not_found
+        - settings.unavailable
+        - settings.not_found
+        - request.invalid
+        - settings.revision_conflict
+        - settings.editing_unavailable
+        - settings.invalid
+        - authentication.strong_required
+        - authentication.reauthentication_required
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+        - authentication.csrf.invalid
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: category
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SettingsCategoryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingsRollbackRequest'
+      responses:
+        '200':
+          description: Restore a settings revision
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            ETag:
+              description: Validator for the category and its revision.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsChangedResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/settings/status:
+    get:
+      operationId: getInstallationSettingsStatus
+      summary: Get live settings status
+      description: Returns status for live serving nodes and the computed setup checklist.
+      tags:
+        - Settings
+      x-proctor-auth: session_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - authorization.denied
+        - authorization.request.invalid
+        - authorization.unavailable
+        - resource.not_found
+        - settings.unavailable
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Get live settings status
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsStatusResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  schemas:
+    SettingsCategoryKey:
+      type: string
+      enum:
+        - Server
+        - Metrics
+        - Tracing
+        - Database
+        - Cache
+        - Cluster
+        - Mail
+        - VFS
+        - FileContent
+        - Authentication
+        - Localization
+        - Log
+        - Execution
+        - Assistant
+        - Plugins
+    SettingsFieldLimits:
+      type: object
+      additionalProperties: false
+      properties:
+        minimum:
+          type: number
+        maximum:
+          type: number
+        maximum_length:
+          type: integer
+        minimum_duration:
+          type: string
+        maximum_duration:
+          type: string
+        allowed_values:
+          type: array
+          items:
+            type: string
+        format:
+          type: string
+    SettingsField:
+      type: object
+      additionalProperties: false
+      required:
+        - path
+        - type
+        - label_key
+        - help_key
+        - label
+        - help
+        - limits
+        - secret
+        - apply
+        - affects_exams
+        - reauthenticate
+        - notify_administrators
+      properties:
+        path:
+          type: string
+        type:
+          type: string
+          enum:
+            - string
+            - integer
+            - number
+            - boolean
+            - duration
+            - string_list
+            - enum
+            - map
+            - object_list
+        label_key:
+          type: string
+        help_key:
+          type: string
+        label:
+          type: string
+        help:
+          type: string
+        limits:
+          $ref: '#/components/schemas/SettingsFieldLimits'
+        visible_when:
+          type: object
+          additionalProperties: false
+          required:
+            - path
+            - values
+          properties:
+            path:
+              type: string
+            values:
+              type: array
+              items:
+                type: string
+        secret:
+          type: boolean
+        destination_fields:
+          type: array
+          items:
+            type: string
+        apply:
+          type: string
+          enum:
+            - live
+            - restart
+        affects_exams:
+          type: boolean
+        reauthenticate:
+          type: boolean
+        notify_administrators:
+          type: boolean
+    SettingsCategorySchema:
+      type: object
+      additionalProperties: false
+      required:
+        - category
+        - label_key
+        - help_key
+        - label
+        - help
+        - permission
+        - editable_in_desktop
+        - test_available
+        - fields
+      properties:
+        category:
+          $ref: '#/components/schemas/SettingsCategoryKey'
+        label_key:
+          type: string
+        help_key:
+          type: string
+        label:
+          type: string
+        help:
+          type: string
+        permission:
+          type: string
+        editable_in_desktop:
+          type: boolean
+        test_available:
+          type: boolean
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettingsField'
+    SettingsSchemaResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - schema_version
+        - categories
+      properties:
+        schema_version:
+          type: integer
+          minimum: 1
+        categories:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettingsCategorySchema'
+    SettingsCategoryResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - category
+        - revision
+        - value
+        - updated_at
+      properties:
+        category:
+          $ref: '#/components/schemas/SettingsCategoryKey'
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+        value:
+          type: object
+          description: >-
+            Category settings keyed by the exact field names described by the settings schema. Reads mask stored secrets
+            as eight asterisks.
+        updated_at:
+          type: string
+          format: date-time
+    SettingsSnapshotResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - categories
+        - revisions
+      properties:
+        categories:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettingsCategoryResponse'
+        revisions:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 1
+          description: Expected revisions of every settings category in the validated snapshot.
+    SettingsDraftRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - value
+        - expected_revisions
+      properties:
+        value:
+          type: object
+          description: >-
+            Category settings keyed by the exact field names described by the settings schema. Reads mask stored secrets
+            as eight asterisks.
+        expected_revisions:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 1
+          description: Expected revisions of every settings category in the validated snapshot.
+    SettingsPreviewRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - value
+      properties:
+        value:
+          type: object
+          description: >-
+            Category settings keyed by the exact field names described by the settings schema. Reads mask stored secrets
+            as eight asterisks.
+        expected_revisions:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 1
+          description: Expected revisions of every settings category in the validated snapshot.
+    SettingsRollbackRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - revision
+        - expected_revisions
+      properties:
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+        expected_revisions:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 1
+          description: Expected revisions of every settings category in the validated snapshot.
+    SettingsChangedResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - category
+        - revision
+      properties:
+        category:
+          $ref: '#/components/schemas/SettingsCategoryKey'
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+    SettingsPreviewResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - errors
+        - changes
+        - affects_exams
+        - reauthenticate
+      properties:
+        errors:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - path
+              - message
+            properties:
+              path:
+                type: string
+              message:
+                type: string
+        changes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - path
+              - apply
+              - affects_exams
+              - reauthenticate
+              - notify_administrators
+            properties:
+              path:
+                type: string
+              apply:
+                type: string
+                enum:
+                  - live
+                  - restart
+              affects_exams:
+                type: boolean
+              reauthenticate:
+                type: boolean
+              notify_administrators:
+                type: boolean
+        affects_exams:
+          type: boolean
+        reauthenticate:
+          type: boolean
+        activity:
+          $ref: '#/components/schemas/SystemActivityResponse'
+    SettingsTestResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - available
+      properties:
+        available:
+          type: boolean
+    SettingsHistoryItem:
+      type: object
+      additionalProperties: false
+      required:
+        - category
+        - revision
+        - author
+        - changed_paths
+        - created_at
+      properties:
+        category:
+          $ref: '#/components/schemas/SettingsCategoryKey'
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+        author:
+          type: object
+          additionalProperties: false
+          required:
+            - kind
+          properties:
+            kind:
+              type: string
+              enum:
+                - user
+                - operator
+            user_id:
+              type: string
+            os_user:
+              type: string
+        changed_paths:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+    SettingsHistoryResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettingsHistoryItem'
+        next_cursor:
+          type: string
+    SettingsNode:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - hostname
+        - advertised_address
+        - applied_revisions
+        - pending_restarts
+        - fallbacks
+      properties:
+        id:
+          type: string
+        hostname:
+          type: string
+        advertised_address:
+          type: string
+        applied_revisions:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 0
+        pending_restarts:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettingsCategoryKey'
+        fallbacks:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - category
+              - current_revision
+              - applied_revision
+            properties:
+              category:
+                $ref: '#/components/schemas/SettingsCategoryKey'
+              current_revision:
+                type: integer
+                format: int64
+                minimum: 1
+              applied_revision:
+                type: integer
+                format: int64
+                minimum: 0
+    SettingsStatusResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - nodes
+        - checklist
+      properties:
+        nodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettingsNode'
+        checklist:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - key
+              - done
+            properties:
+              key:
+                type: string
+                enum:
+                  - public_url
+                  - mail
+                  - sign_in
+                  - shared_file_storage
+                  - setup_secret
+              done:
+                type: boolean

@@ -23446,6 +23446,11 @@
           "session.id.invalid",
           "session.invalid",
           "session.not_found",
+          "settings.editing_unavailable",
+          "settings.invalid",
+          "settings.not_found",
+          "settings.revision_conflict",
+          "settings.unavailable",
           "student_progression.conflict",
           "student_progression.effective_date_conflict",
           "student_progression.lineage_conflict",
@@ -37906,6 +37911,623 @@
           "user_session"
         ],
         "type": "string"
+      },
+      "SettingsCategoryKey": {
+        "enum": [
+          "Server",
+          "Metrics",
+          "Tracing",
+          "Database",
+          "Cache",
+          "Cluster",
+          "Mail",
+          "VFS",
+          "FileContent",
+          "Authentication",
+          "Localization",
+          "Log",
+          "Execution",
+          "Assistant",
+          "Plugins"
+        ],
+        "type": "string"
+      },
+      "SettingsCategoryResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/SettingsCategoryKey"
+          },
+          "revision": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "value": {
+            "description": "Category settings keyed by the exact field names described by the settings schema. Reads mask stored secrets as eight asterisks.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "category",
+          "revision",
+          "value",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "SettingsCategorySchema": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/SettingsCategoryKey"
+          },
+          "editable_in_desktop": {
+            "type": "boolean"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsField"
+            },
+            "type": "array"
+          },
+          "help": {
+            "type": "string"
+          },
+          "help_key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "label_key": {
+            "type": "string"
+          },
+          "permission": {
+            "type": "string"
+          },
+          "test_available": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "category",
+          "label_key",
+          "help_key",
+          "label",
+          "help",
+          "permission",
+          "editable_in_desktop",
+          "test_available",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "SettingsChangedResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/SettingsCategoryKey"
+          },
+          "revision": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "category",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "SettingsDraftRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revisions": {
+            "additionalProperties": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "description": "Expected revisions of every settings category in the validated snapshot.",
+            "type": "object"
+          },
+          "value": {
+            "description": "Category settings keyed by the exact field names described by the settings schema. Reads mask stored secrets as eight asterisks.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "value",
+          "expected_revisions"
+        ],
+        "type": "object"
+      },
+      "SettingsField": {
+        "additionalProperties": false,
+        "properties": {
+          "affects_exams": {
+            "type": "boolean"
+          },
+          "apply": {
+            "enum": [
+              "live",
+              "restart"
+            ],
+            "type": "string"
+          },
+          "destination_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "help": {
+            "type": "string"
+          },
+          "help_key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "label_key": {
+            "type": "string"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/SettingsFieldLimits"
+          },
+          "notify_administrators": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "reauthenticate": {
+            "type": "boolean"
+          },
+          "secret": {
+            "type": "boolean"
+          },
+          "type": {
+            "enum": [
+              "string",
+              "integer",
+              "number",
+              "boolean",
+              "duration",
+              "string_list",
+              "enum",
+              "map",
+              "object_list"
+            ],
+            "type": "string"
+          },
+          "visible_when": {
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "values": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "path",
+              "values"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "path",
+          "type",
+          "label_key",
+          "help_key",
+          "label",
+          "help",
+          "limits",
+          "secret",
+          "apply",
+          "affects_exams",
+          "reauthenticate",
+          "notify_administrators"
+        ],
+        "type": "object"
+      },
+      "SettingsFieldLimits": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_values": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "format": {
+            "type": "string"
+          },
+          "maximum": {
+            "type": "number"
+          },
+          "maximum_duration": {
+            "type": "string"
+          },
+          "maximum_length": {
+            "type": "integer"
+          },
+          "minimum": {
+            "type": "number"
+          },
+          "minimum_duration": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SettingsHistoryItem": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "user",
+                  "operator"
+                ],
+                "type": "string"
+              },
+              "os_user": {
+                "type": "string"
+              },
+              "user_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          "category": {
+            "$ref": "#/components/schemas/SettingsCategoryKey"
+          },
+          "changed_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "category",
+          "revision",
+          "author",
+          "changed_paths",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "SettingsHistoryResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsHistoryItem"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "SettingsNode": {
+        "additionalProperties": false,
+        "properties": {
+          "advertised_address": {
+            "type": "string"
+          },
+          "applied_revisions": {
+            "additionalProperties": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "fallbacks": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "applied_revision": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "category": {
+                  "$ref": "#/components/schemas/SettingsCategoryKey"
+                },
+                "current_revision": {
+                  "format": "int64",
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "category",
+                "current_revision",
+                "applied_revision"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "pending_restarts": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsCategoryKey"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "hostname",
+          "advertised_address",
+          "applied_revisions",
+          "pending_restarts",
+          "fallbacks"
+        ],
+        "type": "object"
+      },
+      "SettingsPreviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revisions": {
+            "additionalProperties": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "description": "Expected revisions of every settings category in the validated snapshot.",
+            "type": "object"
+          },
+          "value": {
+            "description": "Category settings keyed by the exact field names described by the settings schema. Reads mask stored secrets as eight asterisks.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "type": "object"
+      },
+      "SettingsPreviewResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "$ref": "#/components/schemas/SystemActivityResponse"
+          },
+          "affects_exams": {
+            "type": "boolean"
+          },
+          "changes": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "affects_exams": {
+                  "type": "boolean"
+                },
+                "apply": {
+                  "enum": [
+                    "live",
+                    "restart"
+                  ],
+                  "type": "string"
+                },
+                "notify_administrators": {
+                  "type": "boolean"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "reauthenticate": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "path",
+                "apply",
+                "affects_exams",
+                "reauthenticate",
+                "notify_administrators"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "errors": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "message": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "message"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "reauthenticate": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "errors",
+          "changes",
+          "affects_exams",
+          "reauthenticate"
+        ],
+        "type": "object"
+      },
+      "SettingsRollbackRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revisions": {
+            "additionalProperties": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "description": "Expected revisions of every settings category in the validated snapshot.",
+            "type": "object"
+          },
+          "revision": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "expected_revisions"
+        ],
+        "type": "object"
+      },
+      "SettingsSchemaResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsCategorySchema"
+            },
+            "type": "array"
+          },
+          "schema_version": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_version",
+          "categories"
+        ],
+        "type": "object"
+      },
+      "SettingsSnapshotResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsCategoryResponse"
+            },
+            "type": "array"
+          },
+          "revisions": {
+            "additionalProperties": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "description": "Expected revisions of every settings category in the validated snapshot.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "categories",
+          "revisions"
+        ],
+        "type": "object"
+      },
+      "SettingsStatusResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "checklist": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "done": {
+                  "type": "boolean"
+                },
+                "key": {
+                  "enum": [
+                    "public_url",
+                    "mail",
+                    "sign_in",
+                    "shared_file_storage",
+                    "setup_secret"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "done"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsNode"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "nodes",
+          "checklist"
+        ],
+        "type": "object"
+      },
+      "SettingsTestResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "type": "object"
       },
       "SignalCandidateTerminalRequest": {
         "additionalProperties": false,
@@ -66340,6 +66962,914 @@
         "x-proctor-idempotency": "required"
       }
     },
+    "/api/v1/settings": {
+      "get": {
+        "description": "Returns the complete bounded settings snapshot. Retain the revisions when validating and submitting a draft. Secret values are masked.",
+        "operationId": "getInstallationSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsSnapshotResponse"
+                }
+              }
+            },
+            "description": "Get installation settings",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/PrivateNoStore"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get installation settings",
+        "tags": [
+          "Settings"
+        ],
+        "x-proctor-auth": "session_required",
+        "x-proctor-error-codes": [
+          "authorization.denied",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "resource.not_found",
+          "settings.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
+    "/api/v1/settings/schema": {
+      "get": {
+        "description": "Returns the schema with label and help text in the caller's locale. Requires a System Administrator session.",
+        "operationId": "getInstallationSettingsSchema",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsSchemaResponse"
+                }
+              }
+            },
+            "description": "Get the settings schema",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/PrivateNoStore"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get the settings schema",
+        "tags": [
+          "Settings"
+        ],
+        "x-proctor-auth": "session_required",
+        "x-proctor-error-codes": [
+          "authorization.denied",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "resource.not_found",
+          "settings.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
+    "/api/v1/settings/status": {
+      "get": {
+        "description": "Returns status for live serving nodes and the computed setup checklist.",
+        "operationId": "getInstallationSettingsStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsStatusResponse"
+                }
+              }
+            },
+            "description": "Get live settings status",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/PrivateNoStore"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get live settings status",
+        "tags": [
+          "Settings"
+        ],
+        "x-proctor-auth": "session_required",
+        "x-proctor-error-codes": [
+          "authorization.denied",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "resource.not_found",
+          "settings.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
+    "/api/v1/settings/{category}": {
+      "get": {
+        "description": "Reads one category with its current revision and masked secret values.",
+        "operationId": "getInstallationSettingsCategory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SettingsCategoryKey"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsCategoryResponse"
+                }
+              }
+            },
+            "description": "Get a settings category",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/PrivateNoStore"
+              },
+              "ETag": {
+                "description": "Validator for the category and its revision.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get a settings category",
+        "tags": [
+          "Settings"
+        ],
+        "x-proctor-auth": "session_required",
+        "x-proctor-error-codes": [
+          "authorization.denied",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "resource.not_found",
+          "settings.unavailable",
+          "settings.not_found",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
+      },
+      "put": {
+        "description": "Checks every expected revision before committing. Only Log can be edited. A retry of a committed request with its original revisions returns a conflict. Sensitive edits require recent strong authentication.",
+        "operationId": "saveInstallationSettings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SettingsCategoryKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsChangedResponse"
+                }
+              }
+            },
+            "description": "Save a settings draft",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/PrivateNoStore"
+              },
+              "ETag": {
+                "description": "Validator for the category and its revision.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Save a settings draft",
+        "tags": [
+          "Settings"
+        ],
+        "x-proctor-auth": "session_required",
+        "x-proctor-error-codes": [
+          "authorization.denied",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "resource.not_found",
+          "settings.unavailable",
+          "settings.not_found",
+          "request.invalid",
+          "settings.revision_conflict",
+          "settings.editing_unavailable",
+          "settings.invalid",
+          "authentication.strong_required",
+          "authentication.reauthentication_required",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "authentication.csrf.invalid"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
+    "/api/v1/settings/{category}/history": {
+      "get": {
+        "description": "Returns revision metadata in descending revision order. Follow the keyset cursor to continue.",
+        "operationId": "listInstallationSettingsHistory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SettingsCategoryKey"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsHistoryResponse"
+                }
+              }
+            },
+            "description": "List settings revision history",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/PrivateNoStore"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List settings revision history",
+        "tags": [
+          "Settings"
+        ],
+        "x-proctor-auth": "session_required",
+        "x-proctor-error-codes": [
+          "authorization.denied",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "resource.not_found",
+          "settings.unavailable",
+          "settings.not_found",
+          "request.invalid",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
+    "/api/v1/settings/{category}/history/{revision}": {
+      "get": {
+        "description": "Reads an existing revision with masked secret values.",
+        "operationId": "getInstallationSettingsRevision",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SettingsCategoryKey"
+            }
+          },
+          {
+            "in": "path",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsCategoryResponse"
+                }
+              }
+            },
+            "description": "Get a past settings revision",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/PrivateNoStore"
+              },
+              "ETag": {
+                "description": "Validator for the category and its revision.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get a past settings revision",
+        "tags": [
+          "Settings"
+        ],
+        "x-proctor-auth": "session_required",
+        "x-proctor-error-codes": [
+          "authorization.denied",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "resource.not_found",
+          "settings.unavailable",
+          "settings.not_found",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
+    "/api/v1/settings/{category}/preview": {
+      "post": {
+        "description": "Validates the whole configuration without saving. When a change affects exams, the result also contains current activity counts.",
+        "operationId": "previewInstallationSettings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SettingsCategoryKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsPreviewResponse"
+                }
+              }
+            },
+            "description": "Preview a settings draft",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/PrivateNoStore"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Preview a settings draft",
+        "tags": [
+          "Settings"
+        ],
+        "x-proctor-auth": "session_required",
+        "x-proctor-error-codes": [
+          "authorization.denied",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "resource.not_found",
+          "settings.unavailable",
+          "settings.not_found",
+          "request.invalid",
+          "settings.revision_conflict",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "authentication.csrf.invalid"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
+    "/api/v1/settings/{category}/rollback": {
+      "post": {
+        "description": "Saves the selected revision as a new one. The same authorization, validation and snapshot fence apply as for a save.",
+        "operationId": "rollbackInstallationSettings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SettingsCategoryKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsRollbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsChangedResponse"
+                }
+              }
+            },
+            "description": "Restore a settings revision",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/PrivateNoStore"
+              },
+              "ETag": {
+                "description": "Validator for the category and its revision.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Restore a settings revision",
+        "tags": [
+          "Settings"
+        ],
+        "x-proctor-auth": "session_required",
+        "x-proctor-error-codes": [
+          "authorization.denied",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "resource.not_found",
+          "settings.unavailable",
+          "settings.not_found",
+          "request.invalid",
+          "settings.revision_conflict",
+          "settings.editing_unavailable",
+          "settings.invalid",
+          "authentication.strong_required",
+          "authentication.reauthentication_required",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "authentication.csrf.invalid"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
+    "/api/v1/settings/{category}/test": {
+      "post": {
+        "description": "There is no draft tester yet for any category.",
+        "operationId": "testInstallationSettings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SettingsCategoryKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsTestResponse"
+                }
+              }
+            },
+            "description": "Check draft test availability",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/PrivateNoStore"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Check draft test availability",
+        "tags": [
+          "Settings"
+        ],
+        "x-proctor-auth": "session_required",
+        "x-proctor-error-codes": [
+          "authorization.denied",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "resource.not_found",
+          "settings.unavailable",
+          "settings.not_found",
+          "request.invalid",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "authentication.csrf.invalid"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
     "/api/v1/student-progressions": {
       "get": {
         "description": "Lists the student progressions that have not expired and that you could read one by one, newest first. Reading a progression needs progression authority over both its source and its destination Class, so a progression appears only when your current Institution, Academic Unit or Class progression authority covers both. Items are summaries without rows, each naming its source and destination Classes. Read one progression to see its preview or result rows.\nThe first page, read without a cursor, also reports `total`: the number of progressions the filters and your authority match across all pages. It is exact below 10,000; at 10,000 counting stops and `total_is_lower_bound` is true. Later pages carry no total, so keep the first page's.",
@@ -72195,6 +73725,10 @@
     {
       "description": "Installation discovery, bootstrap state, version information, and service health.",
       "name": "System"
+    },
+    {
+      "description": "Installation settings, revision history, and live node status.",
+      "name": "Settings"
     },
     {
       "description": "Interactive authentication, sessions, MFA, personal access tokens, and linked authentication methods.",

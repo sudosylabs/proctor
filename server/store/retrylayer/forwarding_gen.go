@@ -1208,6 +1208,18 @@ func (s *settingsStore) ListHistory(ctx context.Context, category string) ([]sto
 	})
 }
 
+func (s *settingsStore) ListHistoryPage(ctx context.Context, category string, before int64, limit int) ([]store.SettingsHistory, error) {
+	return retryCall1(ctx, s.layer, func() ([]store.SettingsHistory, error) {
+		return s.SettingsStore.ListHistoryPage(ctx, category, before, limit)
+	})
+}
+
+func (s *settingsStore) ListLiveNodes(ctx context.Context) ([]store.SettingsNode, error) {
+	return retryCall1(ctx, s.layer, func() ([]store.SettingsNode, error) {
+		return s.SettingsStore.ListLiveNodes(ctx)
+	})
+}
+
 func (s *settingsStore) GetRevision(ctx context.Context, category string, revision int64) (store.SettingsRevision, error) {
 	return retryCall1(ctx, s.layer, func() (store.SettingsRevision, error) {
 		return s.SettingsStore.GetRevision(ctx, category, revision)

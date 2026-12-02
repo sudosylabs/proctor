@@ -165,7 +165,7 @@ func (s *Service) Preview(ctx context.Context, inv invocation.Invocation, catego
 	if err := s.authorize(ctx, inv, model.Action(category.ManagePermission())); err != nil {
 		return Preview{}, err
 	}
-	prepared, err := s.prepare(ctx, category, expected, func(previous, candidate *config.Config) error {
+	prepared, err := s.prepare(ctx, category, expected, draft, func(previous, candidate *config.Config) error {
 		return category.RestoreMaskedDraft(*previous, draft, candidate)
 	})
 	if err != nil && prepared.draftError == nil {

@@ -8,13 +8,14 @@
 package config
 
 import (
+	"encoding/json"
 	"maps"
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 )
 
-// SettingChange describes a changed field without keeping either value.
 // SettingChange identifies a changed field and its effects without holding its value.
 type SettingChange struct {
 	Path                 string `json:"path"`
@@ -24,7 +25,8 @@ type SettingChange struct {
 	NotifyAdministrators bool   `json:"notify_administrators"`
 }
 
-func (c Category) Changes(before, after Config) ([]SettingChange, error) {
+// Changes compares stored settings and includes any explicitly supplied draft secret.
+func (c Category) Changes(before, after Config, draft json.RawMessage) ([]SettingChange, error) {
 	definition, ok := c.Description()
 	if !ok {
 		return nil, errSettingPath
@@ -44,25 +46,84 @@ func (c Category) Changes(before, after Config) ([]SettingChange, error) {
 	if err != nil {
 		return nil, err
 	}
-	fields := make(map[string]SettingDescription, len(definition.Fields))
+	schema := changeSchema{fields: make(map[string]SettingDescription, len(definition.Fields)), entryMaps: make(map[string]bool)}
 	for _, field := range definition.Fields {
-		fields[field.Path] = field
+		schema.fields[field.Path] = field
+		if prefix, _, entries := strings.Cut(field.Path, ".*."); entries {
+			schema.entryMaps[prefix] = true
+		}
+	}
+	var submitted draftMember
+	if len(draft) != 0 {
+		document, err := decodeDocument(draft)
+		if err != nil {
+			return nil, err
+		}
+		submitted = draftMember{value: document, present: true}
 	}
 	changes := []SettingChange{}
-	describeChanges(fields, string(c), string(c), old, next, &changes)
+	schema.describeChanges(string(c), string(c), old, next, submitted, &changes)
 	return changes, nil
 }
 
-func describeChanges(fields map[string]SettingDescription, path, template string, before, after any, changes *[]SettingChange) {
-	if reflect.DeepEqual(before, after) {
+type draftMember struct {
+	value   any
+	present bool
+}
+
+func (d draftMember) named(name string) draftMember {
+	members, _ := d.value.(map[string]any)
+	value, exists := members[name]
+	return draftMember{value: value, present: exists}
+}
+
+func (d draftMember) indexed(index int) draftMember {
+	members, _ := d.value.([]any)
+	if index < len(members) {
+		return draftMember{value: members[index], present: true}
+	}
+	return draftMember{}
+}
+
+func (d draftMember) suppliesSecret() bool {
+	if !d.present {
+		return false
+	}
+	switch value := d.value.(type) {
+	case []any:
+		return len(value) == 0 || slices.ContainsFunc(value, func(member any) bool { return member != SecretMask })
+	case map[string]any:
+		for _, member := range value {
+			if member != SecretMask {
+				return true
+			}
+		}
+		return len(value) == 0
+	default:
+		return value != SecretMask
+	}
+}
+
+type changeSchema struct {
+	fields    map[string]SettingDescription
+	entryMaps map[string]bool
+}
+
+func (s changeSchema) describeChanges(path, template string, before, after any, draft draftMember, changes *[]SettingChange) {
+	if !draft.present && reflect.DeepEqual(before, after) {
 		return
 	}
-	field, known := fields[template]
-	if known && field.Type != "object_list" {
-		*changes = append(*changes, SettingChange{
-			Path: path, Apply: field.Apply, AffectsExams: field.AffectsExams,
-			Reauthenticate: field.Reauthenticate, NotifyAdministrators: field.NotifyAdministrators,
-		})
+	field, known := s.fields[template]
+	// A map with declared entry fields, such as Plugins, must compare those
+	// fields individually so the response cannot confirm any supplied secret.
+	describedEntries := s.entryMaps[template]
+	if known && field.Type != "object_list" && !describedEntries {
+		if (field.Secret && draft.suppliesSecret()) || !reflect.DeepEqual(before, after) {
+			*changes = append(*changes, SettingChange{
+				Path: path, Apply: field.Apply, AffectsExams: field.AffectsExams,
+				Reauthenticate: field.Reauthenticate, NotifyAdministrators: field.NotifyAdministrators,
+			})
+		}
 		return
 	}
 	oldList, oldIsList := before.([]any)
@@ -76,7 +137,7 @@ func describeChanges(fields map[string]SettingDescription, path, template string
 			if i < len(newList) {
 				next = newList[i]
 			}
-			describeChanges(fields, path+"."+strconv.Itoa(i), template+"[]", old, next, changes)
+			s.describeChanges(path+"."+strconv.Itoa(i), template+"[]", old, next, draft.indexed(i), changes)
 		}
 		return
 	}
@@ -90,6 +151,10 @@ func describeChanges(fields map[string]SettingDescription, path, template string
 		names[name] = struct{}{}
 	}
 	for _, name := range slices.Sorted(maps.Keys(names)) {
-		describeChanges(fields, path+"."+name, template+"."+name, oldMap[name], newMap[name], changes)
+		member := name
+		if describedEntries {
+			member = "*"
+		}
+		s.describeChanges(path+"."+name, template+"."+member, oldMap[name], newMap[name], draft.named(name), changes)
 	}
 }

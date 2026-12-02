@@ -72,7 +72,7 @@ func (s *Service) History(ctx context.Context, inv invocation.Invocation, catego
 
 // SetField replaces one field through the host recovery path.
 func (s *Service) SetField(ctx context.Context, inv invocation.Invocation, path config.SettingPath, input []byte) (store.SettingsCategory, error) {
-	return s.edit(ctx, inv, path.Category, nil, "set", 0, func(_, candidate *config.Config) error {
+	return s.edit(ctx, inv, path.Category, nil, "set", 0, nil, func(_, candidate *config.Config) error {
 		return path.Replace(candidate, input)
 	})
 }
@@ -81,7 +81,7 @@ func (s *Service) SetField(ctx context.Context, inv invocation.Invocation, path 
 func (s *Service) Save(ctx context.Context, inv invocation.Invocation, category config.Category, draft json.RawMessage,
 	expected map[string]int64,
 ) (store.SettingsCategory, error) {
-	return s.edit(ctx, inv, category, expected, "save", 0, func(previous, candidate *config.Config) error {
+	return s.edit(ctx, inv, category, expected, "save", 0, draft, func(previous, candidate *config.Config) error {
 		return category.RestoreMaskedDraft(*previous, draft, candidate)
 	})
 }
@@ -93,7 +93,7 @@ func (s *Service) Rollback(ctx context.Context, inv invocation.Invocation, categ
 	if !category.IsValid() || revision < 1 {
 		return store.SettingsCategory{}, errors.New("unknown settings category or revision")
 	}
-	return s.edit(ctx, inv, category, expected, "rollback", revision, func(_, candidate *config.Config) error {
+	return s.edit(ctx, inv, category, expected, "rollback", revision, nil, func(_, candidate *config.Config) error {
 		selected, err := s.persistence.GetRevision(ctx, string(category), revision)
 		if err != nil {
 			return err
@@ -103,7 +103,7 @@ func (s *Service) Rollback(ctx context.Context, inv invocation.Invocation, categ
 }
 
 func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category config.Category, expected map[string]int64,
-	operation string, rollbackRevision int64, change func(previous, candidate *config.Config) error,
+	operation string, rollbackRevision int64, submitted json.RawMessage, change func(previous, candidate *config.Config) error,
 ) (_ store.SettingsCategory, resultErr error) {
 	var institution model.Resource
 	var auditID model.AuditEventID
@@ -146,7 +146,7 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 			return store.SettingsCategory{}, store.NewErrConflict("settings", "revision", nil)
 		}
 	}
-	prepared, err := s.prepare(ctx, category, expected, change)
+	prepared, err := s.prepare(ctx, category, expected, submitted, change)
 	if err != nil {
 		if prepared.draftError != nil && inv.OSUser() == "" {
 			return store.SettingsCategory{}, apperror.New("settings.invalid")
@@ -215,7 +215,7 @@ type preparedDraft struct {
 	recentAuthenticationTTL time.Duration
 }
 
-func (s *Service) prepare(ctx context.Context, category config.Category, expected map[string]int64,
+func (s *Service) prepare(ctx context.Context, category config.Category, expected map[string]int64, submitted json.RawMessage,
 	change func(previous, candidate *config.Config) error,
 ) (preparedDraft, error) {
 	current, err := s.current(ctx, category)
@@ -239,7 +239,7 @@ func (s *Service) prepare(ctx context.Context, category config.Category, expecte
 		}
 		return preparedDraft{draftError: changeErr}, changeErr
 	}
-	changes, err := category.Changes(previous, candidate)
+	changes, err := category.Changes(previous, candidate, submitted)
 	if err != nil {
 		return preparedDraft{}, err
 	}

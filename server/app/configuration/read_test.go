@@ -83,3 +83,41 @@ func TestSettingsPreviewUsesDraftRulesAndReadsActivityOnlyForExamChanges(t *test
 	require.Equal(t, 1, activity.calls)
 	require.Nil(t, persistence.save, "preview never writes")
 }
+
+func TestSettingsPreviewMarksAnExplicitSecretAsChanged(t *testing.T) {
+	t.Parallel()
+	raw, err := settings.GenerateSettingsSecret()
+	require.NoError(t, err)
+	key, err := settings.NewSettingsKey(raw)
+	require.NoError(t, err)
+	sealer, _, err := key.NewDataKey(model.NewID())
+	require.NoError(t, err)
+	category := config.Category("Mail")
+	cfg := config.Default()
+	cfg.Mail.SMTP.Password = "fixture-secret"
+	stored, err := sealer.SealCategory(category, cfg)
+	require.NoError(t, err)
+	s := New(&editStore{rows: []store.SettingsCategory{{Category: string(category), Revision: 1, Value: stored}}}, sealer, nil)
+	s.EnableAPI(Reads{Activity: &activitySpy{}}, nil)
+	inv := invocation.Operator("preview-test")
+
+	read := func(password string) Preview {
+		t.Helper()
+		draft := cfg.Clone()
+		draft.Mail.SMTP.Password = password
+		value, err := category.Document(draft)
+		require.NoError(t, err)
+		preview, err := s.Preview(t.Context(), inv, category, value, nil)
+		require.NoError(t, err)
+		return preview
+	}
+
+	expected := config.SettingChange{
+		Path: "Mail.SMTP.Password", Apply: config.SettingsRestart, AffectsExams: true, Reauthenticate: true, NotifyAdministrators: true,
+	}
+	current := read(cfg.Mail.SMTP.Password)
+	require.Contains(t, current.Changes, expected)
+	require.True(t, current.Reauthenticate)
+	require.Equal(t, current.Changes, read("replacement-secret").Changes)
+	require.NotContains(t, read(config.SecretMask).Changes, expected)
+}

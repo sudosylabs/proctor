@@ -4520,6 +4520,1598 @@
     "translation": "Revoked by the user."
   },
   {
+    "id": "settings.schema.categories.assistant.help",
+    "translation": "Configure assistant providers and their connection settings."
+  },
+  {
+    "id": "settings.schema.categories.assistant.label",
+    "translation": "Assistant"
+  },
+  {
+    "id": "settings.schema.categories.authentication.help",
+    "translation": "Configure sign-in, credentials, sessions, and external identity providers."
+  },
+  {
+    "id": "settings.schema.categories.authentication.label",
+    "translation": "Authentication"
+  },
+  {
+    "id": "settings.schema.categories.cache.help",
+    "translation": "Configure local caching or shared Redis caching."
+  },
+  {
+    "id": "settings.schema.categories.cache.label",
+    "translation": "Cache"
+  },
+  {
+    "id": "settings.schema.categories.cluster.help",
+    "translation": "Configure the installation-wide transport and Memberlist discovery."
+  },
+  {
+    "id": "settings.schema.categories.cluster.label",
+    "translation": "Cluster"
+  },
+  {
+    "id": "settings.schema.categories.database.help",
+    "translation": "Configure PostgreSQL connection limits, lifetimes, and timeouts."
+  },
+  {
+    "id": "settings.schema.categories.database.label",
+    "translation": "Database pool"
+  },
+  {
+    "id": "settings.schema.categories.execution.help",
+    "translation": "Configure exam execution hosts and environment capacity."
+  },
+  {
+    "id": "settings.schema.categories.execution.label",
+    "translation": "Execution"
+  },
+  {
+    "id": "settings.schema.categories.file_content.help",
+    "translation": "Configure how the server processes uploaded file content."
+  },
+  {
+    "id": "settings.schema.categories.file_content.label",
+    "translation": "File content"
+  },
+  {
+    "id": "settings.schema.categories.localization.help",
+    "translation": "Set the default language used by the installation."
+  },
+  {
+    "id": "settings.schema.categories.localization.label",
+    "translation": "Localization"
+  },
+  {
+    "id": "settings.schema.categories.log.help",
+    "translation": "Configure the logging pipeline and its outputs."
+  },
+  {
+    "id": "settings.schema.categories.log.label",
+    "translation": "Logging"
+  },
+  {
+    "id": "settings.schema.categories.mail.help",
+    "translation": "Configure mail delivery, its sender identity, and message protection."
+  },
+  {
+    "id": "settings.schema.categories.mail.label",
+    "translation": "Mail"
+  },
+  {
+    "id": "settings.schema.categories.metrics.help",
+    "translation": "Configure the Prometheus listener, its credentials, and scrape limits."
+  },
+  {
+    "id": "settings.schema.categories.metrics.label",
+    "translation": "Metrics"
+  },
+  {
+    "id": "settings.schema.categories.plugins.help",
+    "translation": "Configure the installation-wide settings for compiled plugins."
+  },
+  {
+    "id": "settings.schema.categories.plugins.label",
+    "translation": "Plugins"
+  },
+  {
+    "id": "settings.schema.categories.server.help",
+    "translation": "Configure the application listener, public address, and built-in TLS."
+  },
+  {
+    "id": "settings.schema.categories.server.label",
+    "translation": "Application server"
+  },
+  {
+    "id": "settings.schema.categories.tracing.help",
+    "translation": "Configure trace export, sampling, and exporter credentials."
+  },
+  {
+    "id": "settings.schema.categories.tracing.label",
+    "translation": "Tracing"
+  },
+  {
+    "id": "settings.schema.categories.vfs.help",
+    "translation": "Configure the local or S3-compatible backend that stores files."
+  },
+  {
+    "id": "settings.schema.categories.vfs.label",
+    "translation": "File storage"
+  },
+  {
+    "id": "settings.schema.fields.assistant.enabled.help",
+    "translation": "Whether Exams may be published with the assistant. While it is off, no assistant runs, and publishing an Exam whose assistant policy is enabled is refused with exam.assistant.disabled. Turning it on needs at least one provider."
+  },
+  {
+    "id": "settings.schema.fields.assistant.enabled.label",
+    "translation": "Enabled"
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.api_key.help",
+    "translation": "The credential Proctor sends: as a bearer token for openai_responses and openai_compatible, and as x-api-key for anthropic. A single line of at most 8192 bytes. Leave it empty for a self-hosted server that doesn't ask for one. It is never logged, and proctor config get always redacts it."
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.api_key.label",
+    "translation": "API key"
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.base_url.help",
+    "translation": "The absolute https or http URL of the API, including its version path, such as https://models.internal.example.edu/v1. It may not carry credentials, a query or a fragment. Proctor adds responses, chat/completions, or messages to it, and never follows a redirect."
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.base_url.label",
+    "translation": "Base URL"
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.capabilities.completion_tokens.help",
+    "translation": "For openai_compatible: send the output limit as max_completion_tokens rather than max_tokens. Some hosted vendors require it for newer models."
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.capabilities.completion_tokens.label",
+    "translation": "Completion tokens"
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.capabilities.parallel_tools.help",
+    "translation": "The server accepts the parallel tool call setting. Proctor uses it to ask for one tool call at a time."
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.capabilities.parallel_tools.label",
+    "translation": "Parallel tools"
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.capabilities.stream_usage.help",
+    "translation": "For openai_compatible with Streaming on: ask for token usage at the end of the stream. Without it, or when a server drops that last chunk, Proctor estimates usage and charges the budget conservatively. openai_responses and anthropic ignore the flag and read usage from the response."
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.capabilities.stream_usage.label",
+    "translation": "Stream usage"
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.capabilities.streaming.help",
+    "translation": "Ask the provider to stream replies. Turn it on for every server that supports streaming, so candidates see the reply as it is written."
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.capabilities.streaming.label",
+    "translation": "Streaming"
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.capabilities.tool_choice.help",
+    "translation": "The server accepts tool_choice. Leave it off if the deployed server version ignores or rejects it."
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.capabilities.tool_choice.label",
+    "translation": "Tool choice"
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.help",
+    "translation": "The providers available to the assistant runtime."
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.kind.help",
+    "translation": "Choose openai_responses for the OpenAI Responses API, openai_compatible for the Chat Completions API supported by vLLM, Ollama and LiteLLM, or anthropic for the Anthropic Messages API."
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.kind.label",
+    "translation": "Kind"
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.label",
+    "translation": "Providers"
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.max_response_bytes.help",
+    "translation": "The most bytes Proctor reads from one response, from 1024 to 67108864 (64 MiB). A longer response ends the turn with an error. There is no default."
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.max_response_bytes.label",
+    "translation": "Maximum response bytes"
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.name.help",
+    "translation": "One provider per entry, at most 64. The name assistant profiles refer to: a lowercase letter, then up to 62 lowercase letters, digits or hyphens, unique among the providers. Removing or renaming a provider makes every profile that names it unusable for publication."
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.name.label",
+    "translation": "Name"
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.timeout.help",
+    "translation": "How long one request to the provider may take, from 1s to 10m. There is no default."
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.timeout.label",
+    "translation": "Timeout"
+  },
+  {
+    "id": "settings.schema.fields.authentication.account_recovery.email_change_undo_ttl.help",
+    "translation": "How long the old address can undo an email change, using the single-use link Proctor sends it. It is also how long Proctor keeps trying to deliver that notice. Must be between 1h and 168h."
+  },
+  {
+    "id": "settings.schema.fields.authentication.account_recovery.email_change_undo_ttl.label",
+    "translation": "Email change undo TTL"
+  },
+  {
+    "id": "settings.schema.fields.authentication.account_recovery.email_verification_ttl.help",
+    "translation": "How long an email verification credential lasts. Must be between 5m and 720h."
+  },
+  {
+    "id": "settings.schema.fields.authentication.account_recovery.email_verification_ttl.label",
+    "translation": "Email verification TTL"
+  },
+  {
+    "id": "settings.schema.fields.authentication.account_recovery.password_reset_ttl.help",
+    "translation": "How long a password reset credential lasts. Must be between 5m and 24h."
+  },
+  {
+    "id": "settings.schema.fields.authentication.account_recovery.password_reset_ttl.label",
+    "translation": "Password reset TTL"
+  },
+  {
+    "id": "settings.schema.fields.authentication.account_recovery.rate_limit.maximum_attempts.help",
+    "translation": "The most recovery attempts for one account in the window. Must be between 1 and 10000."
+  },
+  {
+    "id": "settings.schema.fields.authentication.account_recovery.rate_limit.maximum_attempts.label",
+    "translation": "Maximum attempts"
+  },
+  {
+    "id": "settings.schema.fields.authentication.account_recovery.rate_limit.maximum_source_attempts.help",
+    "translation": "The most recovery attempts from one source in the window. Must be between the per-account value and 1000000."
+  },
+  {
+    "id": "settings.schema.fields.authentication.account_recovery.rate_limit.maximum_source_attempts.label",
+    "translation": "Maximum source attempts"
+  },
+  {
+    "id": "settings.schema.fields.authentication.account_recovery.rate_limit.window.help",
+    "translation": "The fixed window for recovery attempts. It also limits email change notices for each account, and undo attempts. Must be between 1s and 24h."
+  },
+  {
+    "id": "settings.schema.fields.authentication.account_recovery.rate_limit.window.label",
+    "translation": "Window"
+  },
+  {
+    "id": "settings.schema.fields.authentication.bootstrap.development_mode.help",
+    "translation": "Restricts development mode to literal loopback addresses in both Server.ListenAddress and Server.PublicURL. Database-backed startup uses the stored setup secret in either mode."
+  },
+  {
+    "id": "settings.schema.fields.authentication.bootstrap.development_mode.label",
+    "translation": "Development mode"
+  },
+  {
+    "id": "settings.schema.fields.authentication.bootstrap.secret.help",
+    "translation": "The credential that protects the one-time public setup route. If you set it, it must be 32 to 512 bytes, with no control characters and no leading or trailing whitespace. Secret. Set a known value through private standard input before setup."
+  },
+  {
+    "id": "settings.schema.fields.authentication.bootstrap.secret.label",
+    "translation": "Secret"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.login_state_ttl.help",
+    "translation": "How long the one-time state lasts that ties the start of an external sign-in to its callback. Must be between 1m and 30m."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.login_state_ttl.label",
+    "translation": "Login state TTL"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.auto_provision.help",
+    "translation": "Creates a Proctor User after a valid sign-in when no linked identity exists yet. When it is on, you must map both username and email, and the profile values the provider returns must be valid for a User."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.auto_provision.label",
+    "translation": "Auto provision"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.display_name.help",
+    "translation": "The sign-in label users see. Must be 1 to 128 safe characters. Use the name your institution's users know their identity provider by."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.display_name.label",
+    "translation": "Display name"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.enabled.help",
+    "translation": "When true, users can start new sign-ins with this provider. Keeping a provider turned off keeps its stable ID without showing it to users."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.enabled.label",
+    "translation": "Enabled"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.help",
+    "translation": "The identity providers available for external sign-in."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.id.help",
+    "translation": "A stable name for the provider. Must be unique, be 1 to 64 lower-case letters, numbers, dots, underscores or hyphens, and start with a letter or number. Once identities are linked to it, treat it as permanent."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.id.label",
+    "translation": "ID"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.label",
+    "translation": "Providers"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.secrets.help",
+    "translation": "The protocol's own secret values, as a JSON object of at most 65536 bytes, or null. Always shown as the secret mask. CAS takes none. OIDC takes its client secret."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.secrets.label",
+    "translation": "Secrets"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.settings.help",
+    "translation": "The protocol's own settings, as a JSON object of at most 65536 bytes. The CAS and OIDC sections below describe them. The sign-in plugin checks them when it builds the provider, and rejects any field it doesn't know."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.settings.label",
+    "translation": "Settings"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.type.help",
+    "translation": "The sign-in plugin that builds the provider: cas or oidc. If that plugin is turned off or has failed, Proctor leaves the provider out with a warning, and the other providers keep working."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.type.label",
+    "translation": "Type"
+  },
+  {
+    "id": "settings.schema.fields.authentication.login_rate_limit.account_failures_before_delay.help",
+    "translation": "How many failed password checks against one account, from all sources together in the window, Proctor allows before it delays that account's sign-ins. Must be between 1 and 10000."
+  },
+  {
+    "id": "settings.schema.fields.authentication.login_rate_limit.account_failures_before_delay.label",
+    "translation": "Account failures before delay"
+  },
+  {
+    "id": "settings.schema.fields.authentication.login_rate_limit.maximum_account_failure_delay.help",
+    "translation": "The longest delay Proctor adds to one sign-in for an account with failed password checks. Must be between 250ms and 30s."
+  },
+  {
+    "id": "settings.schema.fields.authentication.login_rate_limit.maximum_account_failure_delay.label",
+    "translation": "Maximum account failure delay"
+  },
+  {
+    "id": "settings.schema.fields.authentication.login_rate_limit.maximum_attempts.help",
+    "translation": "The most attempts for one account from one source in the window. Must be between 1 and 10000."
+  },
+  {
+    "id": "settings.schema.fields.authentication.login_rate_limit.maximum_attempts.label",
+    "translation": "Maximum attempts"
+  },
+  {
+    "id": "settings.schema.fields.authentication.login_rate_limit.maximum_source_attempts.help",
+    "translation": "The most attempts from one source in the window. Must be between MaximumAttempts and 1000000."
+  },
+  {
+    "id": "settings.schema.fields.authentication.login_rate_limit.maximum_source_attempts.label",
+    "translation": "Maximum source attempts"
+  },
+  {
+    "id": "settings.schema.fields.authentication.login_rate_limit.window.help",
+    "translation": "The fixed window for sign-in attempts. Must be between 1s and 24h."
+  },
+  {
+    "id": "settings.schema.fields.authentication.login_rate_limit.window.label",
+    "translation": "Window"
+  },
+  {
+    "id": "settings.schema.fields.authentication.mfa.decryption_keys.help",
+    "translation": "Up to eight unique older AES-256 keys, for secrets encrypted before a rotation. Each is a 32-byte key in standard base64, and must differ from the primary."
+  },
+  {
+    "id": "settings.schema.fields.authentication.mfa.decryption_keys.label",
+    "translation": "Decryption keys"
+  },
+  {
+    "id": "settings.schema.fields.authentication.mfa.enabled.help",
+    "translation": "Turns on MFA enrollment and verification. When true, you need a valid primary encryption key."
+  },
+  {
+    "id": "settings.schema.fields.authentication.mfa.enabled.label",
+    "translation": "Enabled"
+  },
+  {
+    "id": "settings.schema.fields.authentication.mfa.encryption_key.help",
+    "translation": "The primary AES-256 key for encrypting new MFA secrets. It must be standard base64 that decodes to exactly 32 bytes. Required when MFA is on or when you have older keys listed. Secret."
+  },
+  {
+    "id": "settings.schema.fields.authentication.mfa.encryption_key.label",
+    "translation": "Encryption key"
+  },
+  {
+    "id": "settings.schema.fields.authentication.mfa.issuer.help",
+    "translation": "The issuer name that authenticator apps show. Must be 1 to 128 safe characters. Choose a name users can tell apart from other installations."
+  },
+  {
+    "id": "settings.schema.fields.authentication.mfa.issuer.label",
+    "translation": "Issuer"
+  },
+  {
+    "id": "settings.schema.fields.authentication.mfa.recovery_code_count.help",
+    "translation": "How many recovery codes a User gets at enrollment. Must be between 5 and 20."
+  },
+  {
+    "id": "settings.schema.fields.authentication.mfa.recovery_code_count.label",
+    "translation": "Recovery code count"
+  },
+  {
+    "id": "settings.schema.fields.authentication.mfa.setup_ttl.help",
+    "translation": "How long an unfinished MFA setup stays open. Must be between 1m and 1h."
+  },
+  {
+    "id": "settings.schema.fields.authentication.mfa.setup_ttl.label",
+    "translation": "Setup TTL"
+  },
+  {
+    "id": "settings.schema.fields.authentication.password.argon_iterations.help",
+    "translation": "The Argon2 time cost. Must be between 1 and 20."
+  },
+  {
+    "id": "settings.schema.fields.authentication.password.argon_iterations.label",
+    "translation": "Argon iterations"
+  },
+  {
+    "id": "settings.schema.fields.authentication.password.argon_key_bytes.help",
+    "translation": "The length of the derived key for new password hashes. Must be between 16 and 64 bytes."
+  },
+  {
+    "id": "settings.schema.fields.authentication.password.argon_key_bytes.label",
+    "translation": "Argon key bytes"
+  },
+  {
+    "id": "settings.schema.fields.authentication.password.argon_memory_ki_b.help",
+    "translation": "The Argon2 memory cost for each operation, in KiB. Must be between 19456 and 1048576. When you plan capacity, multiply it by the number of concurrent operations and the number of application nodes."
+  },
+  {
+    "id": "settings.schema.fields.authentication.password.argon_memory_ki_b.label",
+    "translation": "Argon memory ki b"
+  },
+  {
+    "id": "settings.schema.fields.authentication.password.argon_parallelism.help",
+    "translation": "The number of Argon2 lanes in each operation. Must be between 1 and 64."
+  },
+  {
+    "id": "settings.schema.fields.authentication.password.argon_parallelism.label",
+    "translation": "Argon parallelism"
+  },
+  {
+    "id": "settings.schema.fields.authentication.password.argon_salt_bytes.help",
+    "translation": "The length of the random salt for new password hashes. Must be between 16 and 64 bytes."
+  },
+  {
+    "id": "settings.schema.fields.authentication.password.argon_salt_bytes.label",
+    "translation": "Argon salt bytes"
+  },
+  {
+    "id": "settings.schema.fields.authentication.password.history_count.help",
+    "translation": "How many of a User's most recent passwords a new password must differ from, when they reset, change or set a password during enrollment. Must be between 0 and 24. 0 turns the check off, and Proctor discards the kept history at the next password change. Each kept password costs one Argon2 check during a change."
+  },
+  {
+    "id": "settings.schema.fields.authentication.password.history_count.label",
+    "translation": "History count"
+  },
+  {
+    "id": "settings.schema.fields.authentication.password.maximum_concurrent_operations.help",
+    "translation": "How many expensive password hashes and checks each node runs at once. Must be greater than zero. Size it against CPU and memory, because each operation uses the Argon2 resources you set."
+  },
+  {
+    "id": "settings.schema.fields.authentication.password.maximum_concurrent_operations.label",
+    "translation": "Maximum concurrent operations"
+  },
+  {
+    "id": "settings.schema.fields.authentication.password.maximum_length.help",
+    "translation": "The longest password Proctor accepts, which also limits how much input it hashes. Must be at least MinimumLength and no more than 1024."
+  },
+  {
+    "id": "settings.schema.fields.authentication.password.maximum_length.label",
+    "translation": "Maximum length"
+  },
+  {
+    "id": "settings.schema.fields.authentication.password.minimum_length.help",
+    "translation": "The shortest password Proctor accepts. Must be between 8 and 128. Proctor publishes it in public discovery, so hosted password forms can show the requirement."
+  },
+  {
+    "id": "settings.schema.fields.authentication.password.minimum_length.label",
+    "translation": "Minimum length"
+  },
+  {
+    "id": "settings.schema.fields.authentication.personal_access_tokens.last_used_update_interval.help",
+    "translation": "The shortest gap between two saved last-used updates. Must be greater than zero and less than MinimumLifetime."
+  },
+  {
+    "id": "settings.schema.fields.authentication.personal_access_tokens.last_used_update_interval.label",
+    "translation": "Last used update interval"
+  },
+  {
+    "id": "settings.schema.fields.authentication.personal_access_tokens.maximum_lifetime.help",
+    "translation": "The longest lifetime a User can ask for. Must be at least MinimumLifetime and no more than 8760h (365 days)."
+  },
+  {
+    "id": "settings.schema.fields.authentication.personal_access_tokens.maximum_lifetime.label",
+    "translation": "Maximum lifetime"
+  },
+  {
+    "id": "settings.schema.fields.authentication.personal_access_tokens.maximum_per_user.help",
+    "translation": "The most personal access tokens Proctor keeps for one User. Must be between 1 and 1000."
+  },
+  {
+    "id": "settings.schema.fields.authentication.personal_access_tokens.maximum_per_user.label",
+    "translation": "Maximum per user"
+  },
+  {
+    "id": "settings.schema.fields.authentication.personal_access_tokens.minimum_lifetime.help",
+    "translation": "The shortest lifetime a User can ask for. Must be between 5m and 24h."
+  },
+  {
+    "id": "settings.schema.fields.authentication.personal_access_tokens.minimum_lifetime.label",
+    "translation": "Minimum lifetime"
+  },
+  {
+    "id": "settings.schema.fields.authentication.recent_authentication_ttl.help",
+    "translation": "How long a recent sign-in counts when a sensitive action asks the User to sign in again. Must be between 1m and 24h, and no greater than Sessions.AbsoluteTTL."
+  },
+  {
+    "id": "settings.schema.fields.authentication.recent_authentication_ttl.label",
+    "translation": "Recent authentication TTL"
+  },
+  {
+    "id": "settings.schema.fields.authentication.sessions.absolute_ttl.help",
+    "translation": "The hard limit on a session's life, however active it is. Must be greater than zero."
+  },
+  {
+    "id": "settings.schema.fields.authentication.sessions.absolute_ttl.label",
+    "translation": "Absolute TTL"
+  },
+  {
+    "id": "settings.schema.fields.authentication.sessions.access_ttl.help",
+    "translation": "How long a short-lived access credential lasts. Must be greater than zero and no greater than IdleTTL."
+  },
+  {
+    "id": "settings.schema.fields.authentication.sessions.access_ttl.label",
+    "translation": "Access TTL"
+  },
+  {
+    "id": "settings.schema.fields.authentication.sessions.activity_update_interval.help",
+    "translation": "The shortest gap between two saved activity updates. Must be greater than zero and less than IdleTTL."
+  },
+  {
+    "id": "settings.schema.fields.authentication.sessions.activity_update_interval.label",
+    "translation": "Activity update interval"
+  },
+  {
+    "id": "settings.schema.fields.authentication.sessions.idle_ttl.help",
+    "translation": "The longest a session can go without activity. Must be greater than zero and no greater than AbsoluteTTL."
+  },
+  {
+    "id": "settings.schema.fields.authentication.sessions.idle_ttl.label",
+    "translation": "Idle TTL"
+  },
+  {
+    "id": "settings.schema.fields.authentication.sessions.maximum_per_user.help",
+    "translation": "The most Web Sessions Proctor keeps for one User at once. Must be between 1 and 1000."
+  },
+  {
+    "id": "settings.schema.fields.authentication.sessions.maximum_per_user.label",
+    "translation": "Maximum per user"
+  },
+  {
+    "id": "settings.schema.fields.authentication.sessions.refresh_ttl.help",
+    "translation": "How long a refresh credential lasts. Must be greater than zero and no greater than AbsoluteTTL."
+  },
+  {
+    "id": "settings.schema.fields.authentication.sessions.refresh_ttl.label",
+    "translation": "Refresh TTL"
+  },
+  {
+    "id": "settings.schema.fields.authentication.sessions.retired_retention.help",
+    "translation": "How long Proctor keeps a revoked or expired Session, or a replaced credential, before hourly maintenance deletes it. Proctor keeps a Session that audit or examination records still refer to until those records are removed. Must be between 1h and 8760h."
+  },
+  {
+    "id": "settings.schema.fields.authentication.sessions.retired_retention.label",
+    "translation": "Retired retention"
+  },
+  {
+    "id": "settings.schema.fields.cache.backend.help",
+    "translation": "Which cache to use: memory for one process, or redis for disposable state shared across the installation. Memberlist clustering needs redis."
+  },
+  {
+    "id": "settings.schema.fields.cache.backend.label",
+    "translation": "Backend"
+  },
+  {
+    "id": "settings.schema.fields.cache.memory.max_bytes.help",
+    "translation": "The most key and encoded value bytes the memory cache keeps. Must be between 1048576 and 1073741824. The cache's own overhead comes on top."
+  },
+  {
+    "id": "settings.schema.fields.cache.memory.max_bytes.label",
+    "translation": "Maximum bytes"
+  },
+  {
+    "id": "settings.schema.fields.cache.memory.max_counters.help",
+    "translation": "The most sign-in rate limit counters the memory cache keeps live, counted separately from the entry and byte limits. Proctor never evicts a counter to make room, so a flood of new usernames can't wipe out another account's limit. While every slot holds an open window, Proctor refuses new sign-in and recovery attempts as temporarily unavailable until windows close. Must be between 1 and 1000000."
+  },
+  {
+    "id": "settings.schema.fields.cache.memory.max_counters.label",
+    "translation": "Maximum counters"
+  },
+  {
+    "id": "settings.schema.fields.cache.memory.max_entries.help",
+    "translation": "The most entries the memory cache keeps. Must be between 1 and 1000000."
+  },
+  {
+    "id": "settings.schema.fields.cache.memory.max_entries.label",
+    "translation": "Maximum entries"
+  },
+  {
+    "id": "settings.schema.fields.cache.namespace.help",
+    "translation": "A prefix that keeps this installation's cache keys apart. Must be 1 to 128 ASCII letters, numbers, dots, underscores or hyphens. Use a different value for each installation that shares a Redis server."
+  },
+  {
+    "id": "settings.schema.fields.cache.namespace.label",
+    "translation": "Namespace"
+  },
+  {
+    "id": "settings.schema.fields.cache.redis.addresses.help",
+    "translation": "One or more Redis addresses for the redis cache. Each entry must be host:port. You need at least one."
+  },
+  {
+    "id": "settings.schema.fields.cache.redis.addresses.label",
+    "translation": "Addresses"
+  },
+  {
+    "id": "settings.schema.fields.cache.redis.connect_timeout.help",
+    "translation": "The longest Proctor waits to connect to Redis. Must be greater than zero."
+  },
+  {
+    "id": "settings.schema.fields.cache.redis.connect_timeout.label",
+    "translation": "Connect timeout"
+  },
+  {
+    "id": "settings.schema.fields.cache.redis.database.help",
+    "translation": "The Redis database number. Must be zero or greater. Rely on the namespace, not this number, to keep installations apart."
+  },
+  {
+    "id": "settings.schema.fields.cache.redis.database.label",
+    "translation": "Database"
+  },
+  {
+    "id": "settings.schema.fields.cache.redis.password.help",
+    "translation": "The Redis password. It is a secret, so set it through a protected environment override if you can."
+  },
+  {
+    "id": "settings.schema.fields.cache.redis.password.label",
+    "translation": "Password"
+  },
+  {
+    "id": "settings.schema.fields.cache.redis.tls.help",
+    "translation": "Turns on TLS for Redis connections."
+  },
+  {
+    "id": "settings.schema.fields.cache.redis.tls.label",
+    "translation": "TLS"
+  },
+  {
+    "id": "settings.schema.fields.cache.redis.username.help",
+    "translation": "The Redis ACL username. If you use one, treat it as a credential."
+  },
+  {
+    "id": "settings.schema.fields.cache.redis.username.label",
+    "translation": "Username"
+  },
+  {
+    "id": "settings.schema.fields.cluster.backend.help",
+    "translation": "How nodes talk to each other: local for a single node, or memberlist for an installation with several nodes."
+  },
+  {
+    "id": "settings.schema.fields.cluster.backend.label",
+    "translation": "Backend"
+  },
+  {
+    "id": "settings.schema.fields.cluster.memberlist.allow_public_bind.help",
+    "translation": "Confirms that you mean to use a public or unspecified bind address. It doesn't make a public gossip listener safe. Restrict access to it at the network edge."
+  },
+  {
+    "id": "settings.schema.fields.cluster.memberlist.allow_public_bind.label",
+    "translation": "Allow public bind"
+  },
+  {
+    "id": "settings.schema.fields.cluster.memberlist.bind_address.help",
+    "translation": "The local address that receives Memberlist traffic. Must be host:port with a port from 1 to 65535. A public or unspecified address needs you to set AllowPublicBind as well."
+  },
+  {
+    "id": "settings.schema.fields.cluster.memberlist.bind_address.label",
+    "translation": "Bind address"
+  },
+  {
+    "id": "settings.schema.fields.cluster.memberlist.decryption_keys.help",
+    "translation": "Up to eight unique older Memberlist keys that Proctor still accepts during a rotation. Each follows the same base64 and length rules, and must differ from the primary."
+  },
+  {
+    "id": "settings.schema.fields.cluster.memberlist.decryption_keys.label",
+    "translation": "Decryption keys"
+  },
+  {
+    "id": "settings.schema.fields.cluster.memberlist.discovery_heartbeat.help",
+    "translation": "How often a node refreshes its discovery record. Must be greater than zero and less than half of DiscoveryTTL."
+  },
+  {
+    "id": "settings.schema.fields.cluster.memberlist.discovery_heartbeat.label",
+    "translation": "Discovery heartbeat"
+  },
+  {
+    "id": "settings.schema.fields.cluster.memberlist.discovery_ttl.help",
+    "translation": "How long a discovery record lasts. Must be at least 3s."
+  },
+  {
+    "id": "settings.schema.fields.cluster.memberlist.discovery_ttl.label",
+    "translation": "Discovery TTL"
+  },
+  {
+    "id": "settings.schema.fields.cluster.memberlist.encryption_key.help",
+    "translation": "The primary key that encrypts Memberlist traffic. Required with the memberlist backend. It must be standard base64 that decodes to 16, 24 or 32 bytes. Secret."
+  },
+  {
+    "id": "settings.schema.fields.cluster.memberlist.encryption_key.label",
+    "translation": "Encryption key"
+  },
+  {
+    "id": "settings.schema.fields.cluster.memberlist.seed_addresses.help",
+    "translation": "Up to 32 host:port peers that a node contacts to join the cluster. Entries must be valid, and distinct enough for the layout you plan."
+  },
+  {
+    "id": "settings.schema.fields.cluster.memberlist.seed_addresses.label",
+    "translation": "Seed addresses"
+  },
+  {
+    "id": "settings.schema.fields.database.connection_max_idle_time.help",
+    "translation": "The longest a pooled connection can stay idle. Must be greater than zero."
+  },
+  {
+    "id": "settings.schema.fields.database.connection_max_idle_time.label",
+    "translation": "Connection Maximum idle time"
+  },
+  {
+    "id": "settings.schema.fields.database.connection_max_lifetime.help",
+    "translation": "The longest a pooled connection lives. Must be greater than zero."
+  },
+  {
+    "id": "settings.schema.fields.database.connection_max_lifetime.label",
+    "translation": "Connection Maximum lifetime"
+  },
+  {
+    "id": "settings.schema.fields.database.control_connections.help",
+    "translation": "The size of a second pool that stays open and serves only the serving-node lease, so ordinary load can't delay the renewal that keeps this node serving. Must be between 2 and 4."
+  },
+  {
+    "id": "settings.schema.fields.database.control_connections.label",
+    "translation": "Control connections"
+  },
+  {
+    "id": "settings.schema.fields.database.max_idle_connections.help",
+    "translation": "The most idle connections this node keeps. Must be between half of MaxOpenConnections and MaxOpenConnections. A lower limit makes the pool close and reopen connections on every burst of work, and each new connection costs PostgreSQL a backend start and an authentication."
+  },
+  {
+    "id": "settings.schema.fields.database.max_idle_connections.label",
+    "translation": "Maximum idle connections"
+  },
+  {
+    "id": "settings.schema.fields.database.max_open_connections.help",
+    "translation": "The most connections this node's main pool keeps open. Must be at least 2, because migrations hold a lock on their own connection while ordinary work continues."
+  },
+  {
+    "id": "settings.schema.fields.database.max_open_connections.label",
+    "translation": "Maximum open connections"
+  },
+  {
+    "id": "settings.schema.fields.database.migration_timeout.help",
+    "translation": "The deadline for migrations at startup, including waiting for their lock. Must be greater than zero."
+  },
+  {
+    "id": "settings.schema.fields.database.migration_timeout.label",
+    "translation": "Migration timeout"
+  },
+  {
+    "id": "settings.schema.fields.database.query_timeout.help",
+    "translation": "The default deadline for ordinary database operations, when the caller doesn't set a shorter one. Must be greater than zero."
+  },
+  {
+    "id": "settings.schema.fields.database.query_timeout.label",
+    "translation": "Query timeout"
+  },
+  {
+    "id": "settings.schema.fields.database.slow_operation_threshold.help",
+    "translation": "Logs a slow store operation warning for every store operation that takes at least this long. The warning records only the operation name and how long it took. 0s turns the warning off. Negative values are rejected."
+  },
+  {
+    "id": "settings.schema.fields.database.slow_operation_threshold.label",
+    "translation": "Slow operation threshold"
+  },
+  {
+    "id": "settings.schema.fields.execution.enabled.help",
+    "translation": "Whether Exams may be published with execution. While it is off, no environment is created and publishing an Exam whose execution policy is enabled is refused with exam.execution.disabled. Turning it on needs at least one host."
+  },
+  {
+    "id": "settings.schema.fields.execution.enabled.label",
+    "translation": "Enabled"
+  },
+  {
+    "id": "settings.schema.fields.execution.hosts.address.help",
+    "translation": "The host's host:port."
+  },
+  {
+    "id": "settings.schema.fields.execution.hosts.address.label",
+    "translation": "Address"
+  },
+  {
+    "id": "settings.schema.fields.execution.hosts.capem.help",
+    "translation": "The PEM certificate authority that issued that certificate."
+  },
+  {
+    "id": "settings.schema.fields.execution.hosts.capem.label",
+    "translation": "CAPEM"
+  },
+  {
+    "id": "settings.schema.fields.execution.hosts.help",
+    "translation": "The execution hosts eligible to run exam environments."
+  },
+  {
+    "id": "settings.schema.fields.execution.hosts.label",
+    "translation": "Hosts"
+  },
+  {
+    "id": "settings.schema.fields.execution.hosts.name.help",
+    "translation": "One execution host per entry, at most 64. The host's name in environment records and logs: a lowercase letter, then up to 62 lowercase letters, digits or hyphens, unique among the hosts."
+  },
+  {
+    "id": "settings.schema.fields.execution.hosts.name.label",
+    "translation": "Name"
+  },
+  {
+    "id": "settings.schema.fields.execution.hosts.server_name.help",
+    "translation": "The name the host's TLS certificate must carry."
+  },
+  {
+    "id": "settings.schema.fields.execution.hosts.server_name.label",
+    "translation": "Server name"
+  },
+  {
+    "id": "settings.schema.fields.execution.hosts.token.help",
+    "translation": "The token Proctor authenticates with. It is never logged, and proctor config get always redacts it."
+  },
+  {
+    "id": "settings.schema.fields.execution.hosts.token.label",
+    "translation": "Token"
+  },
+  {
+    "id": "settings.schema.fields.execution.owners.help",
+    "translation": "How many environments one node owns at once, from 1 to 100000. Another node takes the rest."
+  },
+  {
+    "id": "settings.schema.fields.execution.owners.label",
+    "translation": "Owners"
+  },
+  {
+    "id": "settings.schema.fields.file_content.maximum_concurrent_operations.help",
+    "translation": "How many expensive checks and renditions each node runs at once. Must be greater than zero. Raise it only after you measure CPU, memory, storage, and the load on services further down the line."
+  },
+  {
+    "id": "settings.schema.fields.file_content.maximum_concurrent_operations.label",
+    "translation": "Maximum concurrent operations"
+  },
+  {
+    "id": "settings.schema.fields.localization.default_locale.help",
+    "translation": "The fallback locale for the whole installation. It must be a language tag with no leading or trailing spaces, no longer than 35 characters. Each part between hyphens must be 1 to 8 letters, and parts after the first can also contain digits. At startup, Proctor also needs a bundled catalog that matches."
+  },
+  {
+    "id": "settings.schema.fields.localization.default_locale.label",
+    "translation": "Default locale"
+  },
+  {
+    "id": "settings.schema.fields.log.enqueue_timeout.help",
+    "translation": "The longest Proctor waits to queue a record when the queue is busy. Must be greater than zero and no more than 1m."
+  },
+  {
+    "id": "settings.schema.fields.log.enqueue_timeout.label",
+    "translation": "Enqueue timeout"
+  },
+  {
+    "id": "settings.schema.fields.log.flush_timeout.help",
+    "translation": "The deadline when Proctor is asked to flush the pipeline. Must be greater than zero and no more than 1m."
+  },
+  {
+    "id": "settings.schema.fields.log.flush_timeout.label",
+    "translation": "Flush timeout"
+  },
+  {
+    "id": "settings.schema.fields.log.max_field_bytes.help",
+    "translation": "The largest encoded size Proctor keeps for one structured field. Must be between 256 and 1048576 bytes. This limit keeps logs safe. It doesn't make it acceptable to log secrets or user content of any size."
+  },
+  {
+    "id": "settings.schema.fields.log.max_field_bytes.label",
+    "translation": "Maximum field bytes"
+  },
+  {
+    "id": "settings.schema.fields.log.queue_size.help",
+    "translation": "How many records the shared background queue holds. Must be between 1 and 1048576."
+  },
+  {
+    "id": "settings.schema.fields.log.queue_size.label",
+    "translation": "Queue size"
+  },
+  {
+    "id": "settings.schema.fields.log.shutdown_timeout.help",
+    "translation": "The deadline for draining and closing logging at shutdown or when Proctor replaces the pipeline. Must be greater than zero and no more than 1m."
+  },
+  {
+    "id": "settings.schema.fields.log.shutdown_timeout.label",
+    "translation": "Shutdown timeout"
+  },
+  {
+    "id": "settings.schema.fields.log.targets.compress.help",
+    "translation": "When true, Proctor compresses rotated log files. It has no effect on console output."
+  },
+  {
+    "id": "settings.schema.fields.log.targets.compress.label",
+    "translation": "Compress"
+  },
+  {
+    "id": "settings.schema.fields.log.targets.file.help",
+    "translation": "The file a file target writes to. Required for file output. It can't contain null or line break characters, and must be empty for console. A relative path starts from the process working directory."
+  },
+  {
+    "id": "settings.schema.fields.log.targets.file.label",
+    "translation": "File"
+  },
+  {
+    "id": "settings.schema.fields.log.targets.format.help",
+    "translation": "How records are written: text for people to read, or json for log collectors."
+  },
+  {
+    "id": "settings.schema.fields.log.targets.format.label",
+    "translation": "Format"
+  },
+  {
+    "id": "settings.schema.fields.log.targets.help",
+    "translation": "The configured targets that receive log records."
+  },
+  {
+    "id": "settings.schema.fields.log.targets.label",
+    "translation": "Targets"
+  },
+  {
+    "id": "settings.schema.fields.log.targets.level.help",
+    "translation": "The lowest severity written: trace, debug, info, warn or error. Don't leave the verbose levels on for long without checking what data they expose and how much they write."
+  },
+  {
+    "id": "settings.schema.fields.log.targets.level.label",
+    "translation": "Level"
+  },
+  {
+    "id": "settings.schema.fields.log.targets.max_age_days.help",
+    "translation": "The oldest a rotated log file can get before Proctor removes it. For file targets, must be between 0 and 3650. 0 turns off removal by age."
+  },
+  {
+    "id": "settings.schema.fields.log.targets.max_age_days.label",
+    "translation": "Maximum age days"
+  },
+  {
+    "id": "settings.schema.fields.log.targets.max_backups.help",
+    "translation": "The most rotated files Proctor keeps. For file targets, must be between 0 and 10000. 0 turns off removal by count."
+  },
+  {
+    "id": "settings.schema.fields.log.targets.max_backups.label",
+    "translation": "Maximum backups"
+  },
+  {
+    "id": "settings.schema.fields.log.targets.max_size_mb.help",
+    "translation": "The size, in MiB, at which a file target starts a new file. File targets need a value between 1 and 10240. Console output doesn't use it."
+  },
+  {
+    "id": "settings.schema.fields.log.targets.max_size_mb.label",
+    "translation": "Maximum size MiB"
+  },
+  {
+    "id": "settings.schema.fields.log.targets.name.help",
+    "translation": "A stable name for the target, unique in the list. Required. It identifies the output in diagnostics and when you compare configurations."
+  },
+  {
+    "id": "settings.schema.fields.log.targets.name.label",
+    "translation": "Name"
+  },
+  {
+    "id": "settings.schema.fields.log.targets.queue_size.help",
+    "translation": "How many records this target's background queue holds. Must be between 1 and 1048576. This stops a slow target from using unlimited memory."
+  },
+  {
+    "id": "settings.schema.fields.log.targets.queue_size.label",
+    "translation": "Queue size"
+  },
+  {
+    "id": "settings.schema.fields.log.targets.type.help",
+    "translation": "Where the output goes: console or file."
+  },
+  {
+    "id": "settings.schema.fields.log.targets.type.label",
+    "translation": "Type"
+  },
+  {
+    "id": "settings.schema.fields.mail.backend.help",
+    "translation": "How mail is sent. The only accepted value is smtp."
+  },
+  {
+    "id": "settings.schema.fields.mail.backend.label",
+    "translation": "Backend"
+  },
+  {
+    "id": "settings.schema.fields.mail.display_timezone.help",
+    "translation": "An IANA time zone, such as Africa/Lagos, or empty for UTC. Proctor uses it to write dates and times in messages for people who haven't chosen their own time zone. Exam sitting messages are fixed once for every recipient and always use this zone."
+  },
+  {
+    "id": "settings.schema.fields.mail.display_timezone.label",
+    "translation": "Display timezone"
+  },
+  {
+    "id": "settings.schema.fields.mail.enabled.help",
+    "translation": "Turns on transactional mail. Proctor checks the encryption keys even while mail is off, so a broken key rotation can't go unnoticed."
+  },
+  {
+    "id": "settings.schema.fields.mail.enabled.label",
+    "translation": "Enabled"
+  },
+  {
+    "id": "settings.schema.fields.mail.from_address.help",
+    "translation": "The sender address on the envelope and the message. When mail is on, it must be one plain email address. Use a domain your SMTP service is allowed to send for."
+  },
+  {
+    "id": "settings.schema.fields.mail.from_address.label",
+    "translation": "From address"
+  },
+  {
+    "id": "settings.schema.fields.mail.from_name.help",
+    "translation": "The sender name people see. When mail is on, it can't contain unsafe control characters."
+  },
+  {
+    "id": "settings.schema.fields.mail.from_name.label",
+    "translation": "From name"
+  },
+  {
+    "id": "settings.schema.fields.mail.secret_sealing.decryption_keys.help",
+    "translation": "Up to eight unique older AES-256 keys that Proctor uses to read older secrets during a rotation. Each is a 32-byte key in standard base64, and must differ from the primary."
+  },
+  {
+    "id": "settings.schema.fields.mail.secret_sealing.decryption_keys.label",
+    "translation": "Decryption keys"
+  },
+  {
+    "id": "settings.schema.fields.mail.secret_sealing.encryption_key.help",
+    "translation": "The primary AES-256 key for encrypting new mail secrets. It must be standard base64 that decodes to exactly 32 bytes. Required when mail is on, and whenever you have older keys listed. Secret."
+  },
+  {
+    "id": "settings.schema.fields.mail.secret_sealing.encryption_key.label",
+    "translation": "Encryption key"
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.address.help",
+    "translation": "The SMTP server, as host:port. The default points to a local mail catcher for development."
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.address.label",
+    "translation": "Address"
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.authentication.help",
+    "translation": "How Proctor signs in to the SMTP server: none, auto, plain or login. Any value other than none needs a username and an encrypted connection."
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.authentication.label",
+    "translation": "Authentication"
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.local_name.help",
+    "translation": "The name Proctor sends in SMTP EHLO or HELO. When empty, the transport uses its usual local name. Control characters are rejected."
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.local_name.label",
+    "translation": "Local name"
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.max_message_bytes.help",
+    "translation": "The largest message Proctor sends, once encoded. Must be between 1024 and 104857600 bytes. This is a safety limit. It doesn't mean your SMTP service accepts messages that large."
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.max_message_bytes.label",
+    "translation": "Maximum message bytes"
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.max_recipients.help",
+    "translation": "The most recipients in one send. Must be between 1 and 1000."
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.max_recipients.label",
+    "translation": "Maximum recipients"
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.message_id_domain.help",
+    "translation": "The domain Proctor puts in the Message-ID values it generates. Must not be empty, and can't contain whitespace, @ or control characters. Use a stable domain your installation controls."
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.message_id_domain.label",
+    "translation": "Message ID domain"
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.password.help",
+    "translation": "The SMTP password. It is a secret, so set it through a protected environment override if you can. It must be empty when authentication is none."
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.password.label",
+    "translation": "Password"
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.security.help",
+    "translation": "How the connection is protected: none, starttls or tls. SMTP with authentication needs starttls or tls. Use none only for local development on a protected machine."
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.security.label",
+    "translation": "Security"
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.server_name.help",
+    "translation": "Overrides the server name Proctor checks the TLS certificate against. Leave it empty only when the SMTP host name is already the right name to check."
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.server_name.label",
+    "translation": "Server name"
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.timeout.help",
+    "translation": "The deadline for SMTP network operations. Must be greater than zero."
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.timeout.label",
+    "translation": "Timeout"
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.username.help",
+    "translation": "The SMTP username. Required when Authentication isn't none."
+  },
+  {
+    "id": "settings.schema.fields.mail.smtp.username.label",
+    "translation": "Username"
+  },
+  {
+    "id": "settings.schema.fields.mail.support_address.help",
+    "translation": "The address that message footers tell people to contact with questions, such as an IT service desk. When it is empty, footers tell people to contact the institution by name. If you set it, it must be one plain email address. Proctor also publishes it in public discovery, so hosted pages can show it as the support contact to people who aren't signed in."
+  },
+  {
+    "id": "settings.schema.fields.mail.support_address.label",
+    "translation": "Support address"
+  },
+  {
+    "id": "settings.schema.fields.metrics.bearer_token.help",
+    "translation": "The secret scrapers must send in the Authorization: Bearer header. If you set it, it must be 32 to 512 bytes long. A listener that isn't on loopback needs it."
+  },
+  {
+    "id": "settings.schema.fields.metrics.bearer_token.label",
+    "translation": "Bearer token"
+  },
+  {
+    "id": "settings.schema.fields.metrics.enabled.help",
+    "translation": "Set to true to start the Prometheus metrics listener on this node."
+  },
+  {
+    "id": "settings.schema.fields.metrics.enabled.label",
+    "translation": "Enabled"
+  },
+  {
+    "id": "settings.schema.fields.metrics.idle_timeout.help",
+    "translation": "The longest a keep-alive connection can sit idle. Must be greater than zero."
+  },
+  {
+    "id": "settings.schema.fields.metrics.idle_timeout.label",
+    "translation": "Idle timeout"
+  },
+  {
+    "id": "settings.schema.fields.metrics.listen_address.help",
+    "translation": "The address the metrics listener uses. Must be host:port with a port from 1 to 65535. When metrics are on, it must differ from the public address and the HTTP forwarding address."
+  },
+  {
+    "id": "settings.schema.fields.metrics.listen_address.label",
+    "translation": "Listen address"
+  },
+  {
+    "id": "settings.schema.fields.metrics.maximum_concurrent_scrapes.help",
+    "translation": "How many Prometheus scrapes each node serves at once. Must be between 1 and 32."
+  },
+  {
+    "id": "settings.schema.fields.metrics.maximum_concurrent_scrapes.label",
+    "translation": "Maximum concurrent scrapes"
+  },
+  {
+    "id": "settings.schema.fields.metrics.profiling_enabled.help",
+    "translation": "Also serves Go runtime profiles under /debug/pprof/ on the metrics listener. Needs Metrics.Enabled and Metrics.BearerToken."
+  },
+  {
+    "id": "settings.schema.fields.metrics.profiling_enabled.label",
+    "translation": "Profiling enabled"
+  },
+  {
+    "id": "settings.schema.fields.metrics.read_header_timeout.help",
+    "translation": "The longest Proctor waits to read a scrape request's headers. Must be greater than zero."
+  },
+  {
+    "id": "settings.schema.fields.metrics.read_header_timeout.label",
+    "translation": "Read header timeout"
+  },
+  {
+    "id": "settings.schema.fields.metrics.read_timeout.help",
+    "translation": "The longest Proctor waits to read a scrape request. Must be greater than zero."
+  },
+  {
+    "id": "settings.schema.fields.metrics.read_timeout.label",
+    "translation": "Read timeout"
+  },
+  {
+    "id": "settings.schema.fields.metrics.shutdown_timeout.help",
+    "translation": "The most time Proctor allows for stopping the metrics listener. Stopping also ends when the shared Server.ShutdownTimeout budget runs out. Must be greater than zero."
+  },
+  {
+    "id": "settings.schema.fields.metrics.shutdown_timeout.label",
+    "translation": "Shutdown timeout"
+  },
+  {
+    "id": "settings.schema.fields.metrics.tls.certificate_file.help",
+    "translation": "Path to the PEM certificate chain for the metrics listener. Set the certificate and private key together."
+  },
+  {
+    "id": "settings.schema.fields.metrics.tls.certificate_file.label",
+    "translation": "Certificate file"
+  },
+  {
+    "id": "settings.schema.fields.metrics.tls.private_key_file.help",
+    "translation": "Path to the PEM private key for the metrics listener. Protect it as you would any service credential."
+  },
+  {
+    "id": "settings.schema.fields.metrics.tls.private_key_file.label",
+    "translation": "Private key file"
+  },
+  {
+    "id": "settings.schema.fields.metrics.write_timeout.help",
+    "translation": "The longest Proctor spends writing a scrape response. Must be greater than zero."
+  },
+  {
+    "id": "settings.schema.fields.metrics.write_timeout.label",
+    "translation": "Write timeout"
+  },
+  {
+    "id": "settings.schema.fields.plugins.entry.secrets.help",
+    "translation": "The plugin-specific credentials. These are stored sealed and masked in settings responses."
+  },
+  {
+    "id": "settings.schema.fields.plugins.entry.secrets.label",
+    "translation": "Secrets"
+  },
+  {
+    "id": "settings.schema.fields.plugins.help",
+    "translation": "Secrets for each plugin, keyed by its ID: 1–64 lowercase letters, digits, dots or hyphens, starting with a letter. Each value is an object with one member, Secrets: the plugin's own JSON object of at most 64 KiB, or null. The plugin validates its secrets when it starts, and proctor config get always redacts them. A key that names no compiled-in plugin stops the server from starting."
+  },
+  {
+    "id": "settings.schema.fields.plugins.label",
+    "translation": "Plugins"
+  },
+  {
+    "id": "settings.schema.fields.server.documentation_url.help",
+    "translation": "Where you publish the Proctor documentation, such as https://docs.example.edu. Each API error's type then links to <DocumentationURL>/problems/<code>. Empty sends about:blank. Must be empty or an absolute http or https URL with no credentials, query or fragment. Needs a restart."
+  },
+  {
+    "id": "settings.schema.fields.server.documentation_url.label",
+    "translation": "Documentation URL"
+  },
+  {
+    "id": "settings.schema.fields.server.idle_timeout.help",
+    "translation": "The longest a keep-alive connection can sit idle. Must be greater than zero."
+  },
+  {
+    "id": "settings.schema.fields.server.idle_timeout.label",
+    "translation": "Idle timeout"
+  },
+  {
+    "id": "settings.schema.fields.server.listen_address.help",
+    "translation": "The TCP address for client traffic. Must be host:port. Port 0 is allowed so tests can use a temporary port. In production you normally use a fixed port."
+  },
+  {
+    "id": "settings.schema.fields.server.listen_address.label",
+    "translation": "Listen address"
+  },
+  {
+    "id": "settings.schema.fields.server.max_body_bytes.help",
+    "translation": "The largest request body Proctor accepts on any route. Individual routes can set lower limits. Must be between 1024 and 104857600 bytes."
+  },
+  {
+    "id": "settings.schema.fields.server.max_body_bytes.label",
+    "translation": "Maximum body bytes"
+  },
+  {
+    "id": "settings.schema.fields.server.max_header_bytes.help",
+    "translation": "The largest request headers Proctor accepts. Must be between 1024 and 16777216 bytes."
+  },
+  {
+    "id": "settings.schema.fields.server.max_header_bytes.label",
+    "translation": "Maximum header bytes"
+  },
+  {
+    "id": "settings.schema.fields.server.public_url.help",
+    "translation": "The address browsers use. Proctor builds every URL it shows outside the server from it. Must be an absolute http or https URL with a host, and no credentials, query or fragment. The path must be empty or /. Built-in TLS needs https."
+  },
+  {
+    "id": "settings.schema.fields.server.public_url.label",
+    "translation": "Public URL"
+  },
+  {
+    "id": "settings.schema.fields.server.read_header_timeout.help",
+    "translation": "The longest Proctor waits to read the request headers. Must be greater than zero."
+  },
+  {
+    "id": "settings.schema.fields.server.read_header_timeout.label",
+    "translation": "Read header timeout"
+  },
+  {
+    "id": "settings.schema.fields.server.read_timeout.help",
+    "translation": "The longest Proctor waits to read the whole request. For a signed-in streaming upload, Proctor adds the time the route's body limit takes at 64 KiB/s. Must be greater than zero."
+  },
+  {
+    "id": "settings.schema.fields.server.read_timeout.label",
+    "translation": "Read timeout"
+  },
+  {
+    "id": "settings.schema.fields.server.shutdown_timeout.help",
+    "translation": "One time budget for the whole shutdown, counted from when shutdown starts. It covers draining HTTP, waiting for serving to end, draining Jobs and WebSocket connections, stopping the metrics listener, sending the last spans, and leaving the cluster cleanly. Each step gets only the time left over, so shutdown never takes longer than this, apart from the final log flush. Must be greater than zero."
+  },
+  {
+    "id": "settings.schema.fields.server.shutdown_timeout.label",
+    "translation": "Shutdown timeout"
+  },
+  {
+    "id": "settings.schema.fields.server.tls.certificate_pem.help",
+    "translation": "The PEM certificate chain for static TLS."
+  },
+  {
+    "id": "settings.schema.fields.server.tls.certificate_pem.label",
+    "translation": "Certificate PEM"
+  },
+  {
+    "id": "settings.schema.fields.server.tls.forward_http_to_https.help",
+    "translation": "Starts a second, plain HTTP listener for ACME HTTP-01 challenges and redirects to HTTPS. TLS must be turned on. Let's Encrypt needs this set to true."
+  },
+  {
+    "id": "settings.schema.fields.server.tls.forward_http_to_https.label",
+    "translation": "Forward HTTP to HTTPS"
+  },
+  {
+    "id": "settings.schema.fields.server.tls.http_listen_address.help",
+    "translation": "The address of the second HTTP listener. Must use a port from 1 to 65535, and must differ from Server.ListenAddress when forwarding is on."
+  },
+  {
+    "id": "settings.schema.fields.server.tls.http_listen_address.label",
+    "translation": "HTTP listen address"
+  },
+  {
+    "id": "settings.schema.fields.server.tls.lets_encrypt.accept_terms_of_service.help",
+    "translation": "Your explicit acceptance of the Let's Encrypt Subscriber Agreement. Must be true for lets_encrypt. Proctor never accepts the terms for you."
+  },
+  {
+    "id": "settings.schema.fields.server.tls.lets_encrypt.accept_terms_of_service.label",
+    "translation": "Accept terms of service"
+  },
+  {
+    "id": "settings.schema.fields.server.tls.lets_encrypt.email.help",
+    "translation": "The contact email Proctor gives the ACME account when you choose lets_encrypt."
+  },
+  {
+    "id": "settings.schema.fields.server.tls.lets_encrypt.email.label",
+    "translation": "Email"
+  },
+  {
+    "id": "settings.schema.fields.server.tls.mode.help",
+    "translation": "How the client listener handles TLS: disabled, static or lets_encrypt."
+  },
+  {
+    "id": "settings.schema.fields.server.tls.mode.label",
+    "translation": "Mode"
+  },
+  {
+    "id": "settings.schema.fields.server.tls.private_key_pem.help",
+    "translation": "The matching PEM private key. This setting is sealed."
+  },
+  {
+    "id": "settings.schema.fields.server.tls.private_key_pem.label",
+    "translation": "Private key PEM"
+  },
+  {
+    "id": "settings.schema.fields.server.tls.strict_transport_security_max_age.help",
+    "translation": "The max-age in the Strict-Transport-Security header, which Proctor sends on every response while built-in TLS is on. Must be whole seconds from 0 to 17520h. 0 turns HSTS off. Proctor never sends the header in disabled mode, because the proxy that handles TLS is then responsible for HSTS."
+  },
+  {
+    "id": "settings.schema.fields.server.tls.strict_transport_security_max_age.label",
+    "translation": "Strict transport security Maximum age"
+  },
+  {
+    "id": "settings.schema.fields.server.trusted_proxies.help",
+    "translation": "Reverse proxies whose X-Forwarded-For and X-Request-ID headers Proctor accepts, as IP addresses or CIDR prefixes. At most 256 entries. When the list is empty, Proctor trusts no proxy. It treats the connecting address as the client and generates every request ID itself. A proxy you list must overwrite any X-Request-ID the client sent, because Proctor accepts the value the proxy forwards."
+  },
+  {
+    "id": "settings.schema.fields.server.trusted_proxies.label",
+    "translation": "Trusted proxies"
+  },
+  {
+    "id": "settings.schema.fields.server.webapp_directory.help",
+    "translation": "The folder that holds the built webapp Proctor serves. Must be a non-empty path with no null byte. A relative path starts from the process working directory."
+  },
+  {
+    "id": "settings.schema.fields.server.webapp_directory.label",
+    "translation": "Webapp directory"
+  },
+  {
+    "id": "settings.schema.fields.server.write_timeout.help",
+    "translation": "The longest Proctor spends writing a response. For streaming uploads and file downloads, Proctor adds the time their declared size takes at 64 KiB/s. Must be greater than zero."
+  },
+  {
+    "id": "settings.schema.fields.server.write_timeout.label",
+    "translation": "Write timeout"
+  },
+  {
+    "id": "settings.schema.fields.tracing.enabled.help",
+    "translation": "Records OpenTelemetry spans for HTTP routes, store operations and Job runs, and sends them over OTLP/HTTP."
+  },
+  {
+    "id": "settings.schema.fields.tracing.enabled.label",
+    "translation": "Enabled"
+  },
+  {
+    "id": "settings.schema.fields.tracing.endpoint_url.help",
+    "translation": "The full OTLP/HTTP traces URL, usually a collector on the node or its network. Must be an absolute http or https URL with no credentials, query or fragment."
+  },
+  {
+    "id": "settings.schema.fields.tracing.endpoint_url.label",
+    "translation": "Endpoint URL"
+  },
+  {
+    "id": "settings.schema.fields.tracing.export_timeout.help",
+    "translation": "The deadline for one export request to the collector. Must be positive and at most 1m."
+  },
+  {
+    "id": "settings.schema.fields.tracing.export_timeout.label",
+    "translation": "Export timeout"
+  },
+  {
+    "id": "settings.schema.fields.tracing.headers.help",
+    "translation": "HTTP headers sent with every export. This is usually a hosted backend's API key, such as x-honeycomb-team or a Grafana Cloud Authorization value. The values are secrets. Proctor hides them when it shows configuration and never logs them. At most 16 headers. Names must be HTTP tokens and unique regardless of case. They can't be headers the transport controls (Content-Type, Content-Encoding, Content-Length, Host or hop-by-hop headers). Values must not be empty, must be at most 8192 bytes, and can't contain line breaks or leading or trailing whitespace. Needs an https EndpointURL unless the collector is on loopback."
+  },
+  {
+    "id": "settings.schema.fields.tracing.headers.label",
+    "translation": "Headers"
+  },
+  {
+    "id": "settings.schema.fields.tracing.sample_ratio.help",
+    "translation": "The share of new root traces Proctor records, from 0 to 1. A request that continues a trace from a trusted proxy follows the proxy's sampling decision."
+  },
+  {
+    "id": "settings.schema.fields.tracing.sample_ratio.label",
+    "translation": "Sample ratio"
+  },
+  {
+    "id": "settings.schema.fields.tracing.shutdown_timeout.help",
+    "translation": "How long Proctor has to send buffered spans at shutdown. Sending also stops when the shared Server.ShutdownTimeout budget runs out. Must be positive and at most 1m."
+  },
+  {
+    "id": "settings.schema.fields.tracing.shutdown_timeout.label",
+    "translation": "Shutdown timeout"
+  },
+  {
+    "id": "settings.schema.fields.vfs.backend.help",
+    "translation": "Where file bytes are stored: local or s3. A Memberlist cluster can't use local, because every node must see the same files."
+  },
+  {
+    "id": "settings.schema.fields.vfs.backend.label",
+    "translation": "Backend"
+  },
+  {
+    "id": "settings.schema.fields.vfs.local.root.help",
+    "translation": "The root folder for the local backend. Must be a non-empty path with no null byte. A relative path starts from the process working directory. Back up this folder in step with PostgreSQL, using your normal procedures."
+  },
+  {
+    "id": "settings.schema.fields.vfs.local.root.label",
+    "translation": "Root"
+  },
+  {
+    "id": "settings.schema.fields.vfs.s3.access_key.help",
+    "translation": "The static S3 access key ID Proctor gives the client. Set it together with its secret, unless the storage service is meant to allow anonymous access. Once filled in, treat it as a credential."
+  },
+  {
+    "id": "settings.schema.fields.vfs.s3.access_key.label",
+    "translation": "Access key"
+  },
+  {
+    "id": "settings.schema.fields.vfs.s3.bucket.help",
+    "translation": "The bucket that holds Proctor's files. Required for s3. Must not be empty, and can't contain / or control characters."
+  },
+  {
+    "id": "settings.schema.fields.vfs.s3.bucket.label",
+    "translation": "Bucket"
+  },
+  {
+    "id": "settings.schema.fields.vfs.s3.endpoint.help",
+    "translation": "The address of the S3-compatible service. Required for the s3 backend. It can't contain control characters. Write it in the form the S3 client expects."
+  },
+  {
+    "id": "settings.schema.fields.vfs.s3.endpoint.label",
+    "translation": "Endpoint"
+  },
+  {
+    "id": "settings.schema.fields.vfs.s3.prefix.help",
+    "translation": "Optional. A key prefix inside the bucket. It can't contain control characters. Use a separate prefix when you share a bucket."
+  },
+  {
+    "id": "settings.schema.fields.vfs.s3.prefix.label",
+    "translation": "Prefix"
+  },
+  {
+    "id": "settings.schema.fields.vfs.s3.region.help",
+    "translation": "The region Proctor gives the S3-compatible client. Whether it can be empty depends on the storage service."
+  },
+  {
+    "id": "settings.schema.fields.vfs.s3.region.label",
+    "translation": "Region"
+  },
+  {
+    "id": "settings.schema.fields.vfs.s3.secret_key.help",
+    "translation": "The S3 secret access key. It is a secret, so use a protected environment override or credentials from your workload's platform if you can."
+  },
+  {
+    "id": "settings.schema.fields.vfs.s3.secret_key.label",
+    "translation": "Secret key"
+  },
+  {
+    "id": "settings.schema.fields.vfs.s3.secure.help",
+    "translation": "When true, Proctor connects to the S3-compatible service securely. Keep it on, except on development infrastructure that you have deliberately isolated."
+  },
+  {
+    "id": "settings.schema.fields.vfs.s3.secure.label",
+    "translation": "Secure"
+  },
+  {
+    "id": "settings.schema.fields.vfs.s3.session_token.help",
+    "translation": "The session token for temporary credentials. Secret. Rotate it together with the access credentials it belongs to."
+  },
+  {
+    "id": "settings.schema.fields.vfs.s3.session_token.label",
+    "translation": "Session token"
+  },
+  {
     "id": "webapp.authorization_complete.checking.body",
     "translation": "Checking for an active Session in this browser…"
   },

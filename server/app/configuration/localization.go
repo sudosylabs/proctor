@@ -1,0 +1,30 @@
+// ---------------------------------------------------------------------------------------------
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// Licensed under the GNU Affero General Public License, version 3 only.
+// See LICENSE in the server module root for license information.
+// SPDX-License-Identifier: AGPL-3.0-only
+// ---------------------------------------------------------------------------------------------
+
+package configuration
+
+import (
+	"github.com/sudosylabs/proctor/server/config"
+	"github.com/sudosylabs/proctor/server/localization"
+)
+
+// LocalizationDefinitions registers the label and help keys referenced by the schema.
+func LocalizationDefinitions() []localization.Definition {
+	var definitions []localization.Definition
+	add := func(label, help string) {
+		definitions = append(definitions,
+			localization.Definition{ID: label, Origin: "settings.schema"},
+			localization.Definition{ID: help, Origin: "settings.schema"})
+	}
+	for _, category := range config.DescribeSettings() {
+		add(category.LabelKey, category.HelpKey)
+		for _, field := range category.Fields {
+			add(field.LabelKey, field.HelpKey)
+		}
+	}
+	return definitions
+}

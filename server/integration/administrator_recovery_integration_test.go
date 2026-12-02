@@ -31,13 +31,12 @@ func TestOfflineAdministratorRecoveryRejectsAnotherServingNode(t *testing.T) {
 	dataSource := requireAuthenticationDatabase(t)
 	offset := &sqlstore.TestClockOffset{}
 	primaryStore := openAuthenticationStoreWithClock(t, dataSource, offset)
-	configureNode := func(nodeID string) func(*config.Config) {
+	configureNode := func(_ string) func(*config.Config) {
 		return func(cfg *config.Config) {
 			cfg.Server.ListenAddress = "127.0.0.1:0"
-			cfg.Cluster.NodeID = nodeID
 		}
 	}
-	primary := testlib.Setup(t, testlib.WithStore(primaryStore), testlib.WithConfig(configureNode("serving-node-primary")))
+	primary := testlib.Setup(t, testlib.WithStore(primaryStore), testlib.WithNodeID("serving-node-primary"), testlib.WithConfig(configureNode("")))
 	const oldPassword = "live node old correct horse battery staple" //nolint:gosec // G101: fixed test password, not a real credential
 	bootstrap := performJSONRequest(t, primary.Handler(), http.MethodPost, "/api/v1/bootstrap", map[string]any{
 		"bootstrap_secret": testlib.BootstrapSecret,
@@ -71,15 +70,14 @@ func TestOfflineAdministratorRecoveryRejectsAnotherServingNode(t *testing.T) {
 	}
 
 	database := config.Default().Database
-	database.DataSource = dataSource
-	settings := sqlstore.SettingsFromConfig(database)
+	settings := sqlstore.SettingsFromConfig(dataSource, database)
 	settings.ClockOffset = offset
 	secondaryStore, err := sqlstore.New(context.Background(), settings)
 	if err != nil {
 		cancelServing()
 		require.NoError(t, err)
 	}
-	secondary := testlib.Setup(t, testlib.WithStore(secondaryStore), testlib.WithConfig(configureNode("recovery-node-inert")))
+	secondary := testlib.Setup(t, testlib.WithStore(secondaryStore), testlib.WithNodeID("recovery-node-inert"), testlib.WithConfig(configureNode("")))
 
 	const rejectedPassword = "must not commit while another node serves"
 	if _, err = secondary.Server.RecoverAdministratorAccess(context.Background(), server.AdministratorRecoveryCommand{

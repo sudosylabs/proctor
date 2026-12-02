@@ -101,7 +101,6 @@ func TestServerRefusesSettingsForAPluginThatIsNotCompiledIn(t *testing.T) {
 	configuration, err := config.NewStore(
 		context.Background(),
 		config.NewMemoryStore([]byte(`{"Plugins":{"missing":{"Secrets":{"token":"x"}}}}`)),
-		config.StoreOptions{LookupEnv: func(string) (string, bool) { return "", false }},
 	)
 	require.NoError(t, err)
 	overrides.Configuration = configuration
@@ -172,7 +171,6 @@ func casProviderConfiguration(t *testing.T) *config.Store {
 					"Claims": {"Subject": "user"}}
 			}]}}
 		}`)),
-		config.StoreOptions{LookupEnv: func(string) (string, bool) { return "", false }},
 	)
 	require.NoError(t, err)
 	return configuration

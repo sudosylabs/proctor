@@ -48,8 +48,10 @@ func TestResolveBootstrapProtectionRequiresConfiguredSecretForPristineProduction
 func TestResolveBootstrapProtectionGeneratesAndDisplaysLoopbackDevelopmentSecretOnce(t *testing.T) {
 	t.Parallel()
 
+	cfg := config.Default()
+	cfg.Authentication.Bootstrap.DevelopmentMode = true
 	var output bytes.Buffer
-	policy, err := resolveFromConfig(context.Background(), config.Default(), &bootstrapStatusStoreFake{
+	policy, err := resolveFromConfig(context.Background(), cfg, &bootstrapStatusStoreFake{
 		err: store.NewErrNotFound("installation", "singleton"),
 	}, &output)
 	require.NoError(t, err)
@@ -73,8 +75,10 @@ func TestResolveBootstrapProtectionDoesNotRequireReplacementSecretAfterInitializ
 func TestResolveBootstrapProtectionDoesNotGenerateDevelopmentSecretAfterInitialization(t *testing.T) {
 	t.Parallel()
 
+	cfg := config.Default()
+	cfg.Authentication.Bootstrap.DevelopmentMode = true
 	var output bytes.Buffer
-	policy, err := resolveFromConfig(context.Background(), config.Default(), &bootstrapStatusStoreFake{
+	policy, err := resolveFromConfig(context.Background(), cfg, &bootstrapStatusStoreFake{
 		state: &model.InstallationState{InitializedAt: model.NowUTC(), InstitutionID: model.NewInstitutionID(), AdministratorUserID: model.NewUserID()},
 	}, &output)
 	require.NoError(t, err, "policy=%#v output=%q error", policy, output.String())

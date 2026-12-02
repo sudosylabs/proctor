@@ -13,13 +13,7 @@ listener that Prometheus scrapes. You need to restart the process after you
 change them.
 
 The defaults shown here are the values built into Proctor, and they match the
-[complete example](https://github.com/sudosylabs/Proctor/blob/main/server/config/config.example.json).
-
-## File version
-
-| Path and default | What it does and accepted values |
-| --- | --- |
-| `Version`<br />Default: `1` | The version of the configuration format. Must be `1`. Proctor rejects any other value rather than guessing or quietly migrating it. |
+the settings with `proctor config get Server` or `proctor config get Metrics`.
 
 ## Public server
 
@@ -53,22 +47,22 @@ ignores the `Forwarded` header.
 | Path and default | What it does and accepted values |
 | --- | --- |
 | `Server.TLS.Mode`<br />Default: `disabled` | How the client listener handles TLS: `disabled`, `static` or `lets_encrypt`. |
-| `Server.TLS.CertificateFile`<br />Default: empty | Path to the PEM certificate chain. Required with `static`. The `disabled` and Let's Encrypt modes ignore it. |
-| `Server.TLS.PrivateKeyFile`<br />Default: empty | Path to the PEM private key. Required with `static`. Protect the file as you would any service credential. |
+| `Server.TLS.CertificatePEM`<br />Default: empty | The PEM certificate chain for static TLS. |
+| `Server.TLS.PrivateKeyPEM`<br />Default: empty | The matching PEM private key. This setting is sealed. |
 | `Server.TLS.LetsEncrypt.Email`<br />Default: empty | The contact email Proctor gives the ACME account when you choose `lets_encrypt`. |
-| `Server.TLS.LetsEncrypt.CacheDirectory`<br />Default: `./data/acme` | Where Proctor keeps ACME certificates so they survive restarts. Must not be empty for `lets_encrypt`. A relative path starts from the process working directory. |
 | `Server.TLS.LetsEncrypt.AcceptTermsOfService`<br />Default: `false` | Your explicit acceptance of the Let's Encrypt Subscriber Agreement. Must be `true` for `lets_encrypt`. Proctor never accepts the terms for you. |
 | `Server.TLS.ForwardHTTPToHTTPS`<br />Default: `false` | Starts a second, plain HTTP listener for ACME HTTP-01 challenges and redirects to HTTPS. TLS must be turned on. Let's Encrypt needs this set to `true`. |
 | `Server.TLS.HTTPListenAddress`<br />Default: `127.0.0.1:8080` | The address of the second HTTP listener. Must use a port from `1` to `65535`, and must differ from `Server.ListenAddress` when forwarding is on. |
 | `Server.TLS.StrictTransportSecurityMaxAge`<br />Default: `8760h` (365 days) | The max-age in the `Strict-Transport-Security` header, which Proctor sends on every response while built-in TLS is on. Must be whole seconds from `0` to `17520h`. `0` turns HSTS off. Proctor never sends the header in `disabled` mode, because the proxy that handles TLS is then responsible for HSTS. |
 
-Let's Encrypt works on a single node only, by design. You can't use it with
-the Memberlist cluster backend. The host in `PublicURL` must be a lower-case
-ASCII fully qualified domain name. It can't be localhost, an IP address or a
-single label. The ACME cache must survive process restarts.
+Let's Encrypt uses a sealed ACME cache in PostgreSQL that nodes share and
+reuse after restarts. The host in `PublicURL` must be a lower-case ASCII
+fully qualified domain name. It can't be localhost, an IP address or a
+single label.
 
-In `static` mode, the certificate and private key files must be a matching
-pair. In either built-in TLS mode, `Server.PublicURL` must use `https`.
+In `static` mode, save a matching PEM chain and private key in
+`Server.TLS.CertificatePEM` and `Server.TLS.PrivateKeyPEM`. In either
+built-in TLS mode, `Server.PublicURL` must use `https`.
 
 ## Metrics listener
 
@@ -105,7 +99,7 @@ a `seconds` value below it, or raise the timeout while you investigate.
 | `Tracing.Enabled`<br />Default: `false` | Records OpenTelemetry spans for HTTP routes, store operations and Job runs, and sends them over OTLP/HTTP. |
 | `Tracing.EndpointURL`<br />Default: `http://127.0.0.1:4318/v1/traces` | The full OTLP/HTTP traces URL, usually a collector on the node or its network. Must be an absolute `http` or `https` URL with no credentials, query or fragment. |
 | `Tracing.SampleRatio`<br />Default: `1` | The share of new root traces Proctor records, from `0` to `1`. A request that continues a trace from a trusted proxy follows the proxy's sampling decision. |
-| `Tracing.Headers`<br />Default: `{}` | HTTP headers sent with every export. This is usually a hosted backend's API key, such as `x-honeycomb-team` or a Grafana Cloud `Authorization` value. The values are secrets. Proctor hides them when it shows configuration and never logs them. At most 16 headers. Names must be HTTP tokens and unique regardless of case. They can't be headers the transport controls (`Content-Type`, `Content-Encoding`, `Content-Length`, `Host` or hop-by-hop headers). Values must not be empty, must be at most 8192 bytes, and can't contain line breaks or leading or trailing whitespace. Needs an `https` `EndpointURL` unless the collector is on loopback. `PROCTOR_TRACING_HEADERS` replaces the whole map, written in the `OTEL_EXPORTER_OTLP_HEADERS` format, for example `x-honeycomb-team=<key>`. |
+| `Tracing.Headers`<br />Default: `{}` | HTTP headers sent with every export. This is usually a hosted backend's API key, such as `x-honeycomb-team` or a Grafana Cloud `Authorization` value. The values are secrets. Proctor hides them when it shows configuration and never logs them. At most 16 headers. Names must be HTTP tokens and unique regardless of case. They can't be headers the transport controls (`Content-Type`, `Content-Encoding`, `Content-Length`, `Host` or hop-by-hop headers). Values must not be empty, must be at most 8192 bytes, and can't contain line breaks or leading or trailing whitespace. Needs an `https` `EndpointURL` unless the collector is on loopback. |
 | `Tracing.ExportTimeout`<br />Default: `10s` | The deadline for one export request to the collector. Must be positive and at most `1m`. |
 | `Tracing.ShutdownTimeout`<br />Default: `5s` | How long Proctor has to send buffered spans at shutdown. Sending also stops when the shared `Server.ShutdownTimeout` budget runs out. Must be positive and at most `1m`. |
 

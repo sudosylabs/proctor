@@ -8,9 +8,11 @@
 package sqlstore
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/lib/pq"
 )
@@ -43,7 +45,21 @@ func (ss *SQLStore) AppliedMigrations(ctx context.Context) ([]AppliedMigration, 
 // AppliedMigrations lists the applied migrations while the Migrator holds
 // the migration lock, newest first.
 func (m *Migrator) AppliedMigrations(ctx context.Context) ([]AppliedMigration, error) {
-	return m.store.AppliedMigrations(ctx)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// The driver and the migration lock already occupy both bootstrap
+	// connections. Read on the driver connection while holding that lock.
+	rows, err := m.engine.driver.AppliedMigrations()
+	if err != nil {
+		return nil, fmt.Errorf("read applied migrations: %w", err)
+	}
+	applied := make([]AppliedMigration, 0, len(rows))
+	for _, row := range rows {
+		applied = append(applied, AppliedMigration{Version: int(row.Version), Name: row.Name})
+	}
+	slices.SortFunc(applied, func(a, b AppliedMigration) int { return cmp.Compare(b.Version, a.Version) })
+	return applied, nil
 }
 
 // Down reverts the newest steps applied migrations. It is deliberate operator

@@ -3730,6 +3730,62 @@ CREATE UNIQUE INDEX administrator_recovery_records_one_pending_idx
     ON administrator_recovery_records ((1)) WHERE reconciled_at IS NULL;
 
 -- ---------------------------------------------------------------------------
+-- Installation configuration
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE category_settings (
+    category varchar(64) PRIMARY KEY,
+    revision bigint NOT NULL CHECK (revision > 0),
+    value jsonb NOT NULL CHECK (jsonb_typeof(value) = 'object'),
+    updated_at timestamptz NOT NULL
+);
+
+CREATE TABLE revision_settings (
+    category varchar(64) NOT NULL,
+    revision bigint NOT NULL CHECK (revision > 0),
+    value jsonb NOT NULL CHECK (jsonb_typeof(value) = 'object'),
+    author_kind varchar(8) NOT NULL CHECK (author_kind IN ('user', 'operator')),
+    author_user_id varchar(26) REFERENCES users(id),
+    author_os_user varchar(255),
+    changed_paths text[] NOT NULL,
+    created_at timestamptz NOT NULL,
+    PRIMARY KEY (category, revision),
+    CONSTRAINT revision_settings_author_user_id_canonical_check CHECK (author_user_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    CONSTRAINT revision_settings_author_check CHECK (
+        (author_kind = 'user' AND author_user_id IS NOT NULL AND author_os_user IS NULL) OR
+        (author_kind = 'operator' AND author_user_id IS NULL AND author_os_user IS NOT NULL
+            AND char_length(btrim(author_os_user)) > 0)
+    )
+);
+
+CREATE INDEX revision_settings_author_user_id_idx ON revision_settings (author_user_id);
+
+CREATE TABLE key_settings (
+    key_id varchar(26) PRIMARY KEY,
+    settings_key_id varchar(32) NOT NULL CHECK (settings_key_id ~ '^[0-9a-f]{32}$'),
+    envelope bytea NOT NULL,
+    created_at timestamptz NOT NULL,
+    CONSTRAINT key_settings_key_id_canonical_check CHECK (key_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$')
+);
+
+CREATE TABLE node_settings (
+    node_id varchar(128) PRIMARY KEY,
+    hostname varchar(255) NOT NULL,
+    advertise_address varchar(512) NOT NULL,
+    applied_revisions jsonb NOT NULL CHECK (jsonb_typeof(applied_revisions) = 'object'),
+    restart_pending text[] NOT NULL,
+    started_at timestamptz NOT NULL,
+    seen_at timestamptz NOT NULL CHECK (seen_at >= started_at),
+    CONSTRAINT node_settings_node_id_check CHECK (char_length(btrim(node_id)) > 0)
+);
+
+CREATE TABLE certificate_settings (
+    name text PRIMARY KEY,
+    envelope bytea NOT NULL,
+    updated_at timestamptz NOT NULL
+);
+
+-- ---------------------------------------------------------------------------
 -- Cluster bootstrap discovery (disposable leases; not a message bus)
 -- ---------------------------------------------------------------------------
 
@@ -3741,6 +3797,7 @@ CREATE TABLE serving_node_leases (
     node_id varchar(128) PRIMARY KEY,
     lease_id varchar(26) NOT NULL UNIQUE,
     updated_at timestamptz NOT NULL,
+    requires_sole_node boolean NOT NULL,
     expires_at timestamptz NOT NULL,
     CONSTRAINT serving_node_leases_node_id_check
         CHECK (char_length(btrim(node_id)) > 0),

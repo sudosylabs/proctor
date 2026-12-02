@@ -62,14 +62,13 @@ func TestDevelopmentSeedIntegration(t *testing.T) {
 	require.NoError(t, err)
 	u.Path = "/" + database
 	settings := config.Default().Database
-	settings.DataSource = u.String()
-	migrator, err := sqlstore.NewMigrator(context.Background(), sqlstore.SettingsFromConfig(settings))
+	migrator, err := sqlstore.NewMigrator(context.Background(), sqlstore.SettingsFromConfig(u.String(), settings))
 	require.NoError(t, err)
 	err = migrator.Up()
 	require.NoError(t, err)
 	err = migrator.Close()
 	require.NoError(t, err)
-	persistence, err := sqlstore.New(context.Background(), sqlstore.SettingsFromConfig(settings))
+	persistence, err := sqlstore.New(context.Background(), sqlstore.SettingsFromConfig(u.String(), settings))
 	require.NoError(t, err)
 	var helper *testlib.Helper
 	var loseResponse atomic.Bool
@@ -149,13 +148,13 @@ func TestDevelopmentSeedIntegration(t *testing.T) {
 	}
 	dir := filepath.Join(t.TempDir(), "seed")
 	env := filepath.Join(t.TempDir(), "environment")
-	err = os.WriteFile(env, []byte("PROCTOR_AUTHENTICATION_BOOTSTRAP_SECRET="+testlib.BootstrapSecret+"\n"), 0600)
+	err = os.WriteFile(env, []byte(testlib.BootstrapSecret+"\n"), 0600)
 	require.NoError(t, err)
 	profile := os.Getenv("PROCTOR_TEST_SEED_PROFILE")
 	if profile == "" {
 		profile = "small"
 	}
-	options := Options{ServerURL: origin, MailpitURL: mailpit, StateDir: dir, EnvironmentFile: env, Profile: profile, Seed: 42}
+	options := Options{ServerURL: origin, MailpitURL: mailpit, StateDir: dir, BootstrapSecretFile: env, Profile: profile, Seed: 42}
 	var output bytes.Buffer
 	loseResponse.Store(true)
 	err = Run(ctx, options, &output)

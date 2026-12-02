@@ -60,11 +60,11 @@ outcomes.
 
 If you bind the listener to anything other than loopback, the configuration
 must use static TLS and a random bearer token of 32 to 512 bytes. Keep the
-token in a protected secret input, preferably `PROCTOR_METRICS_BEARER_TOKEN`.
+token through standard input with `proctor config set Metrics.BearerToken`.
 Don't put it in scrape URLs or logs. The scraper sends it as
 `Authorization: Bearer <token>`. On loopback the token is optional. Listener
 settings take effect only after a restart, and every `Metrics` field has a
-matching `PROCTOR_METRICS_` override.
+settings stored in PostgreSQL.
 
 Add your own target labels in Prometheus. Proctor's labels never contain raw
 request or VFS paths, cache keys, host, node, User, Session or Exam
@@ -199,28 +199,17 @@ Proctor exports OTLP over HTTP with protobuf encoding, not over gRPC. That way
 it needs no long-lived HTTP/2 client stream, it works through ordinary HTTP
 proxies and TLS termination, and the server doesn't need the gRPC transport.
 
-To export straight to a hosted backend that authenticates OTLP requests, such
-as Honeycomb or Grafana Cloud, put its `https` traces URL in
-`Tracing.EndpointURL` and its credential in `Tracing.Headers`:
+To export directly to a hosted backend that authenticates OTLP requests,
+set `Tracing.EndpointURL` to its HTTPS traces URL. Supply the header values
+through standard input, for example:
 
-```json title="config.json"
-"Tracing": {
-  "Enabled": true,
-  "EndpointURL": "https://api.honeycomb.io/v1/traces",
-  "Headers": {"x-honeycomb-team": "<API key>"}
-}
+```sh
+proctor config set Tracing.EndpointURL https://api.honeycomb.io/v1/traces
+proctor config set Tracing.Headers.x-honeycomb-team < /run/secrets/trace-api-key
 ```
 
-Header values are secrets. `proctor config show` prints each header name with
-the value `[redacted]`, and Proctor never logs the values or records them in
-spans.
-
-It's better to supply them through `PROCTOR_TRACING_HEADERS`. This uses the
-standard `OTEL_EXPORTER_OTLP_HEADERS` list format: `name=value` pairs separated
-by commas, with percent-encoded values. It replaces all the configured headers
-at once. Proctor itself ignores `OTEL_EXPORTER_OTLP_HEADERS` and
-`OTEL_EXPORTER_OTLP_TRACES_HEADERS`, so headers only ever come from Proctor's
-configuration.
+Header values are sealed. `proctor config get Tracing.Headers` returns the
+header names with masked values. Restart the node to apply tracing changes.
 
 Headers need an `https` endpoint unless the collector is on loopback. As an
 alternative, a collector on the node or the private network can hold the
@@ -264,7 +253,7 @@ Jaeger that keeps them in memory. Open the Jaeger UI at
 ## Find out why a node isn't ready
 
 1. Read the first startup or runtime error in the node log.
-2. Check the effective configuration with `proctor config validate`.
+2. Inspect the saved category with `proctor config get`. Compare its current revision with the applied revision in the node logs.
 3. Check PostgreSQL and the other dependencies the node needs, using their own
    trusted diagnostics, without printing credentials.
 4. Compare `proctor version --json` with the hosted build identity.

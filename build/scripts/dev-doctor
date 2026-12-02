@@ -5,7 +5,7 @@
 set -eu
 
 if [ "$#" -ne 16 ]; then
-	printf 'usage: dev-doctor CHECK_TOOLS GO NPM DOCKER JQ CURL PROJECT SERVER_URL MAILPIT_URL MINIO_URL PROMETHEUS_URL GRAFANA_URL LOKI_URL OTEL_URL CONFIG_FILE WEBAPP_MANIFEST\n' >&2
+	printf 'usage: dev-doctor CHECK_TOOLS GO NPM DOCKER JQ CURL PROJECT SERVER_URL MAILPIT_URL MINIO_URL PROMETHEUS_URL GRAFANA_URL LOKI_URL OTEL_URL SERVER_ENV_FILE WEBAPP_MANIFEST\n' >&2
 	exit 2
 fi
 
@@ -23,7 +23,7 @@ prometheus_url=${11}
 grafana_url=${12}
 loki_url=${13}
 otel_url=${14}
-config_file=${15}
+environment_file=${15}
 webapp_manifest=${16}
 
 passed=0
@@ -89,10 +89,10 @@ for service in postgres redis minio mailpit prometheus grafana loki otel-collect
 	esac
 done
 
-if [ -r "$config_file" ]; then
-	pass_check 'generated server configuration is present'
+if [ -r "$environment_file" ]; then
+	pass_check 'generated server environment is present'
 else
-	fail_check 'generated server configuration is missing'
+	fail_check 'generated server environment is missing'
 fi
 
 if [ -r "$webapp_manifest" ]; then

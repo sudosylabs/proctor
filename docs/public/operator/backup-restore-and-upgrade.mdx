@@ -14,7 +14,7 @@ you back up four things together and restore them together:
 | --- | --- | --- |
 | PostgreSQL | Every durable fact: Users, Exams, Attempts, Submissions, audit, Jobs, mail state, file metadata and leases | A PostgreSQL logical or physical backup |
 | VFS | Managed file bytes under `VFS.Local.Root`, or in the `VFS.S3` bucket and prefix | A filesystem snapshot or an object-store copy |
-| Configuration | The active JSON file and every `PROCTOR_` environment override | Your secret and configuration management |
+| Configuration | Current settings, revision history and sealed data keys | PostgreSQL, with the settings key backed up separately |
 | Key material | The MFA and mail sealing key rings, the bootstrap secret and the TLS files | Your secret store, kept with the backups that need them |
 
 Redis and Memberlist hold only disposable state, so you don't back them up.
@@ -74,11 +74,10 @@ them as you would for the live database.
 
 ## Back up configuration and key material
 
-Back up the active configuration file, and the environment overrides that your
-service manager or container runtime supplies. `proctor config show` prints the
-effective configuration with every secret redacted. It records how a deployment
-is set up, but never the secrets themselves, so capture secrets from where you
-keep them.
+PostgreSQL backups include settings, revision history, the static certificate
+and its sealed private key, and the sealed ACME cache. Keep a recoverable copy of `PROCTOR_SETTINGS_KEY` separately. Without it, the
+secrets are lost. Preserve the environment that points each node to its
+database.
 
 Keep these with the backups that need them:
 
@@ -92,8 +91,6 @@ Keep these with the backups that need them:
   without a key that still seals an active payload.
 - **`Authentication.Bootstrap.Secret`**, which an uninitialized installation
   that can be reached over the network needs.
-- **TLS** certificate and key files, and the Let's Encrypt `CacheDirectory` if
-  you use that mode.
 - **Memberlist** gossip keys. These protect no stored data, so after a restore
   any new key ring shared by every node works.
 
@@ -104,9 +101,7 @@ might still restore needs it.
 
 1. Stop every application node. Restore into a new or emptied database, not
    one a node is using.
-2. Install the configuration and key rings from the time of the backup,
-   including every key retired after the backup was taken. Run
-   `proctor config validate`.
+2. Restore the matching settings key and set the startup environment.
 3. Restore PostgreSQL.
 4. Restore VFS to the configured root, or bucket and prefix. Extra objects do
    no harm. Missing ones make their content unreadable.
@@ -154,8 +149,7 @@ Until a supported release says otherwise, upgrade **all nodes together**:
 1. Take a backup as described above, and keep the matching old binary.
 2. Stop every node, and confirm with `proctor cluster status` that no lease is
    live.
-3. Install the new binary and any configuration it needs, and run
-   `proctor config validate`.
+3. Install the new binary and supply its startup environment.
 4. Run `proctor migrate up`, or let the first node migrate at startup under the
    migration lock.
 5. Start one node, wait for readiness, then start the rest.

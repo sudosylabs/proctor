@@ -12,6 +12,7 @@ import (
 	"errors"
 
 	"github.com/sudosylabs/proctor/server/app/invocation"
+	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 )
 
@@ -33,13 +34,10 @@ type AdministratorMFAResetResult struct {
 // serving node is live.
 func ResetAdministratorMFA(
 	ctx context.Context,
-	configPath string,
+	environment config.Environment,
 	command AdministratorMFAResetCommand,
 ) (_ *AdministratorMFAResetResult, resultErr error) {
-	options := []Option{withCurrentSchemaRequired()}
-	if configPath != "" {
-		options = append(options, WithConfigPath(configPath))
-	}
+	options := []Option{withCurrentSchemaRequired(), WithEnvironment(environment)}
 
 	node, err := New(ctx, options...)
 	if err != nil {

@@ -14,12 +14,14 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
 	"github.com/sudosylabs/proctor/server"
+	"github.com/sudosylabs/proctor/server/config"
 )
 
 type administratorMFAResetExecutor func(
 	context.Context,
-	string,
+	config.Environment,
 	server.AdministratorMFAResetCommand,
 ) (*server.AdministratorMFAResetResult, error)
 
@@ -49,15 +51,12 @@ func newAdministratorMFAResetCommand(reset administratorMFAResetExecutor, text c
 				))
 			}
 
-			path, err := configPath(command, text)
-			if err != nil {
-				return err
-			}
+			environment := config.ReadEnvironment()
 			if reset == nil {
 				return errors.New(text.value("cli.administrator.reset_mfa.unavailable", "administrator MFA reset is unavailable", nil))
 			}
 
-			result, err := reset(command.Context(), path, server.AdministratorMFAResetCommand{InstitutionID: institutionID, UserID: userID})
+			result, err := reset(command.Context(), environment, server.AdministratorMFAResetCommand{InstitutionID: institutionID, UserID: userID})
 			if err != nil {
 				return err
 			}

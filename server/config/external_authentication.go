@@ -32,7 +32,7 @@ type ExternalAuthenticationProvider struct {
 	AutoProvision bool            `json:"AutoProvision"`
 	Settings      json.RawMessage `json:"Settings"`
 	// Secrets is always redacted when the configuration is shown.
-	Secrets json.RawMessage `json:"Secrets"`
+	Secrets json.RawMessage `json:"Secrets" secret:"ID,Type,Settings"`
 }
 
 // SettingsDocument returns Settings, or nil when it is absent or JSON null.

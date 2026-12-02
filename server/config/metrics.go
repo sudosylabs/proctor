@@ -18,7 +18,7 @@ import (
 type Metrics struct {
 	Enabled                  bool       `json:"Enabled"`
 	ListenAddress            string     `json:"ListenAddress"`
-	BearerToken              string     `json:"BearerToken"`
+	BearerToken              string     `json:"BearerToken" secret:"ListenAddress"`
 	TLS                      MetricsTLS `json:"TLS"`
 	ReadHeaderTimeout        Duration   `json:"ReadHeaderTimeout"`
 	ReadTimeout              Duration   `json:"ReadTimeout"`

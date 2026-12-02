@@ -139,7 +139,9 @@ const (
 	methodDeclareBrowserDeliveryGaps               methodName = "declare_browser_delivery_gaps"
 	methodDeclareNativeDeliveryGaps                methodName = "declare_native_delivery_gaps"
 	methodDelete                                   methodName = "delete"
+	methodDeleteCertificate                        methodName = "delete_certificate"
 	methodDeleteExpired                            methodName = "delete_expired"
+	methodDeleteInactiveNodes                      methodName = "delete_inactive_nodes"
 	methodDeleteLapsedExamCopies                   methodName = "delete_lapsed_exam_copies"
 	methodDeleteTerminalHistory                    methodName = "delete_terminal_history"
 	methodDeliverScreenClip                        methodName = "deliver_screen_clip"
@@ -186,6 +188,7 @@ const (
 	methodGetByUser                                methodName = "get_by_user"
 	methodGetByUsername                            methodName = "get_by_username"
 	methodGetCandidatePresentation                 methodName = "get_candidate_presentation"
+	methodGetCertificate                           methodName = "get_certificate"
 	methodGetCompletion                            methodName = "get_completion"
 	methodGetControl                               methodName = "get_control"
 	methodGetCurrentContext                        methodName = "get_current_context"
@@ -206,6 +209,7 @@ const (
 	methodGetProfilePictureState                   methodName = "get_profile_picture_state"
 	methodGetRecoveryState                         methodName = "get_recovery_state"
 	methodGetReleasedStudentResult                 methodName = "get_released_student_result"
+	methodGetRevision                              methodName = "get_revision"
 	methodGetScreenClipUpload                      methodName = "get_screen_clip_upload"
 	methodGetSessionByTokenHash                    methodName = "get_session_by_token_hash"
 	methodGetSingleton                             methodName = "get_singleton"
@@ -214,6 +218,7 @@ const (
 	methodHas                                      methodName = "has"
 	methodHasRoleHolderMFARequirement              methodName = "has_role_holder_mfa_requirement"
 	methodHeartbeat                                methodName = "heartbeat"
+	methodInsertKey                                methodName = "insert_key"
 	methodInspectKeyState                          methodName = "inspect_key_state"
 	methodInventory                                methodName = "inventory"
 	methodIssue                                    methodName = "issue"
@@ -245,6 +250,7 @@ const (
 	methodListCandidateActivity                    methodName = "list_candidate_activity"
 	methodListCandidateBoardTargets                methodName = "list_candidate_board_targets"
 	methodListCandidateStarterWorkspace            methodName = "list_candidate_starter_workspace"
+	methodListCategories                           methodName = "list_categories"
 	methodListChildren                             methodName = "list_children"
 	methodListCorrections                          methodName = "list_corrections"
 	methodListCreationScope                        methodName = "list_creation_scope"
@@ -266,6 +272,7 @@ const (
 	methodListIdentities                           methodName = "list_identities"
 	methodListInvalidationTargets                  methodName = "list_invalidation_targets"
 	methodListJournal                              methodName = "list_journal"
+	methodListKeys                                 methodName = "list_keys"
 	methodListLifecycleDue                         methodName = "list_lifecycle_due"
 	methodListLive                                 methodName = "list_live"
 	methodListLiveTimeline                         methodName = "list_live_timeline"
@@ -325,14 +332,17 @@ const (
 	methodPrepareMutation                          methodName = "prepare_mutation"
 	methodPrepareRelease                           methodName = "prepare_release"
 	methodPrepareSecurityPreflight                 methodName = "prepare_security_preflight"
+	methodPreviousRevision                         methodName = "previous_revision"
 	methodProveRekey                               methodName = "prove_rekey"
 	methodPublish                                  methodName = "publish"
 	methodPublishDefaultProfilePicture             methodName = "publish_default_profile_picture"
 	methodPublishProfilePicture                    methodName = "publish_profile_picture"
 	methodPurgeOnboardingImport                    methodName = "purge_onboarding_import"
 	methodPurgeRetired                             methodName = "purge_retired"
+	methodPutCertificate                           methodName = "put_certificate"
 	methodQueueDepth                               methodName = "queue_depth"
 	methodQueueSnapshot                            methodName = "queue_snapshot"
+	methodRead                                     methodName = "read"
 	methodReadSecurityPolicyOverview               methodName = "read_security_policy_overview"
 	methodReallowAttempt                           methodName = "reallow_attempt"
 	methodReauthenticateExternal                   methodName = "reauthenticate_external"
@@ -433,6 +443,7 @@ const (
 	methodSearchByAcademicUnit                     methodName = "search_by_academic_unit"
 	methodSearchByProgramme                        methodName = "search_by_programme"
 	methodSearchVisible                            methodName = "search_visible"
+	methodSeed                                     methodName = "seed"
 	methodSetDisabled                              methodName = "set_disabled"
 	methodStart                                    methodName = "start"
 	methodStartBrowserActivity                     methodName = "start_browser_activity"
@@ -464,6 +475,7 @@ const (
 	methodUpdateSchedule                           methodName = "update_schedule"
 	methodUpdateSecurity                           methodName = "update_security"
 	methodUpsert                                   methodName = "upsert"
+	methodUpsertNode                               methodName = "upsert_node"
 	methodUsage                                    methodName = "usage"
 	methodValidateSchema                           methodName = "validate_schema"
 	methodVerifyEmailPrivileged                    methodName = "verify_email_privileged"
@@ -474,6 +486,10 @@ const (
 type timedStores struct {
 	institution                    store.InstitutionStore
 	institutionOnce                sync.Once
+	systemActivity                 store.SystemActivityStore
+	systemActivityOnce             sync.Once
+	settings                       store.SettingsStore
+	settingsOnce                   sync.Once
 	academicUnit                   store.AcademicUnitStore
 	academicUnitOnce               sync.Once
 	programme                      store.ProgrammeStore
@@ -607,6 +623,16 @@ type timedStores struct {
 type timedInstitutionStore struct {
 	layer *Layer
 	next  store.InstitutionStore
+}
+
+type timedSystemActivityStore struct {
+	layer *Layer
+	next  store.SystemActivityStore
+}
+
+type timedSettingsStore struct {
+	layer *Layer
+	next  store.SettingsStore
 }
 
 type timedAcademicUnitStore struct {
@@ -937,6 +963,26 @@ func (l *Layer) Institution() store.InstitutionStore {
 		}
 	})
 	return l.stores.institution
+}
+
+func (l *Layer) SystemActivity() store.SystemActivityStore {
+	l.stores.systemActivityOnce.Do(func() {
+		next := l.next.SystemActivity()
+		if next != nil {
+			l.stores.systemActivity = &timedSystemActivityStore{layer: l, next: next}
+		}
+	})
+	return l.stores.systemActivity
+}
+
+func (l *Layer) Settings() store.SettingsStore {
+	l.stores.settingsOnce.Do(func() {
+		next := l.next.Settings()
+		if next != nil {
+			l.stores.settings = &timedSettingsStore{layer: l, next: next}
+		}
+	})
+	return l.stores.settings
 }
 
 func (l *Layer) AcademicUnit() store.AcademicUnitStore {
@@ -1630,6 +1676,90 @@ func (s *timedInstitutionStore) Update(arg0 context.Context, arg1 *store.Institu
 func (s *timedInstitutionStore) Archive(arg0 context.Context, arg1 *store.InstitutionArchive) error {
 	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateInstitution, methodArchive), func(callCtx context.Context) error {
 		return s.next.Archive(callCtx, arg1)
+	})
+}
+
+func (s *timedSystemActivityStore) Read(arg0 context.Context) (store.SystemActivityCounts, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSystemActivity, methodRead), func(callCtx context.Context) (store.SystemActivityCounts, error) {
+		return s.next.Read(callCtx)
+	})
+}
+
+func (s *timedSettingsStore) ListCategories(arg0 context.Context) ([]store.SettingsCategory, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSettings, methodListCategories), func(callCtx context.Context) ([]store.SettingsCategory, error) {
+		return s.next.ListCategories(callCtx)
+	})
+}
+
+func (s *timedSettingsStore) Save(arg0 context.Context, arg1 *store.SettingsSave) (store.SettingsCategory, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSettings, methodSave), func(callCtx context.Context) (store.SettingsCategory, error) {
+		return s.next.Save(callCtx, arg1)
+	})
+}
+
+func (s *timedSettingsStore) ListHistory(ctx context.Context, category string) ([]store.SettingsHistory, error) {
+	return timeStoreCall1(ctx, s.layer, storeOperation(aggregateSettings, methodListHistory), func(callCtx context.Context) ([]store.SettingsHistory, error) {
+		return s.next.ListHistory(callCtx, category)
+	})
+}
+
+func (s *timedSettingsStore) GetRevision(ctx context.Context, category string, revision int64) (store.SettingsRevision, error) {
+	return timeStoreCall1(ctx, s.layer, storeOperation(aggregateSettings, methodGetRevision), func(callCtx context.Context) (store.SettingsRevision, error) {
+		return s.next.GetRevision(callCtx, category, revision)
+	})
+}
+
+func (s *timedSettingsStore) PreviousRevision(ctx context.Context, category string, before int64) (store.SettingsRevision, error) {
+	return timeStoreCall1(ctx, s.layer, storeOperation(aggregateSettings, methodPreviousRevision), func(callCtx context.Context) (store.SettingsRevision, error) {
+		return s.next.PreviousRevision(callCtx, category, before)
+	})
+}
+
+func (s *timedSettingsStore) Seed(arg0 context.Context, arg1 *store.SettingsSeed) (bool, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSettings, methodSeed), func(callCtx context.Context) (bool, error) {
+		return s.next.Seed(callCtx, arg1)
+	})
+}
+
+func (s *timedSettingsStore) ListKeys(arg0 context.Context) ([]store.SettingsKeyCopy, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSettings, methodListKeys), func(callCtx context.Context) ([]store.SettingsKeyCopy, error) {
+		return s.next.ListKeys(callCtx)
+	})
+}
+
+func (s *timedSettingsStore) InsertKey(arg0 context.Context, arg1 *store.SettingsKeyCopy) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateSettings, methodInsertKey), func(callCtx context.Context) error {
+		return s.next.InsertKey(callCtx, arg1)
+	})
+}
+
+func (s *timedSettingsStore) UpsertNode(arg0 context.Context, arg1 *store.SettingsNode) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateSettings, methodUpsertNode), func(callCtx context.Context) error {
+		return s.next.UpsertNode(callCtx, arg1)
+	})
+}
+
+func (s *timedSettingsStore) DeleteInactiveNodes(arg0 context.Context) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateSettings, methodDeleteInactiveNodes), func(callCtx context.Context) error {
+		return s.next.DeleteInactiveNodes(callCtx)
+	})
+}
+
+func (s *timedSettingsStore) GetCertificate(ctx context.Context, name string) ([]byte, error) {
+	return timeStoreCall1(ctx, s.layer, storeOperation(aggregateSettings, methodGetCertificate), func(callCtx context.Context) ([]byte, error) {
+		return s.next.GetCertificate(callCtx, name)
+	})
+}
+
+func (s *timedSettingsStore) PutCertificate(arg0 context.Context, arg1 *store.SettingsCertificate) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateSettings, methodPutCertificate), func(callCtx context.Context) error {
+		return s.next.PutCertificate(callCtx, arg1)
+	})
+}
+
+func (s *timedSettingsStore) DeleteCertificate(ctx context.Context, name string) error {
+	return timeStoreCall0(ctx, s.layer, storeOperation(aggregateSettings, methodDeleteCertificate), func(callCtx context.Context) error {
+		return s.next.DeleteCertificate(callCtx, name)
 	})
 }
 
@@ -5224,6 +5354,8 @@ func (s *timedCommandOutcomeStore) DeleteExpired(arg0 context.Context, arg1 int)
 var (
 	_ store.Store                           = (*Layer)(nil)
 	_ store.InstitutionStore                = (*timedInstitutionStore)(nil)
+	_ store.SystemActivityStore             = (*timedSystemActivityStore)(nil)
+	_ store.SettingsStore                   = (*timedSettingsStore)(nil)
 	_ store.AcademicUnitStore               = (*timedAcademicUnitStore)(nil)
 	_ store.ProgrammeStore                  = (*timedProgrammeStore)(nil)
 	_ store.ProgrammeLevelStore             = (*timedProgrammeLevelStore)(nil)

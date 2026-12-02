@@ -20,7 +20,7 @@ high-availability deployment on a single host.
 | Component | Development responsibility |
 | --- | --- |
 | HAProxy gateway | Listens on `http://127.0.0.1:18065`, health-checks node readiness, and round-robins healthy requests |
-| `node-a`, `node-b`, `node-c` | Run the same immutable Proctor image with stable node identities and shared infrastructure |
+| `node-a`, `node-b`, `node-c` | Run the same immutable Proctor image with random process identities and shared infrastructure |
 | Memberlist | Discovers peers over TCP and UDP port 7946 and rejects incompatible members continuously |
 | PostgreSQL | Remains the only durable application authority shared by all nodes |
 | Redis | Supplies disposable Installation-shared cache and realtime coordination |
@@ -151,7 +151,7 @@ doesn't delete shared data or volumes.
 The node definitions and seed addresses are in `build/compose/cluster.yaml`.
 Each node has:
 
-- a stable `PROCTOR_CLUSTER_NODE_ID`;
+- a new random node ID on each start;
 - a Memberlist advertise address that uses its Compose service name;
 - one or more seed peers;
 - TCP and UDP port 7946, open only inside the development network;
@@ -229,7 +229,7 @@ Work through failures in this order:
 | Peer count remains below two | Memberlist admission, address, key-ring, and compatibility records for the affected node |
 | All nodes are ready but metrics query is empty | Prometheus targets, generated cluster target file, TLS CA, and bearer credential |
 | Requests fail after one node stops | HAProxy backend state and whether the failure was actually shared PostgreSQL, Redis, or MinIO |
-| Restored node does not converge | stable node identity, serving lease, Memberlist admission, then PostgreSQL connectivity |
+| Restored node does not converge | current node ID and hostname, serving lease, Memberlist admission, then PostgreSQL connectivity |
 
 Don't try to fix convergence by deleting PostgreSQL state or turning off the
 compatibility checks. Capture the diagnostics and find the boundary that

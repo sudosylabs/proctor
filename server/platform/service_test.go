@@ -131,7 +131,6 @@ func TestServiceRequiresConstructedCapabilities(t *testing.T) {
 		configuration, err := config.NewStore(
 			context.Background(),
 			config.NewMemoryStore(nil),
-			config.StoreOptions{LookupEnv: func(string) (string, bool) { return "", false }},
 		)
 		require.NoError(t, err)
 		return configuration
@@ -197,7 +196,6 @@ func TestSMTPOutageDoesNotFailPlatformReadiness(t *testing.T) {
 	configuration, err := config.NewStore(
 		context.Background(),
 		config.NewMemoryStore(nil),
-		config.StoreOptions{LookupEnv: func(string) (string, bool) { return "", false }},
 	)
 	require.NoError(t, err)
 	resources := completeOwnedResources(t, configuration)
@@ -244,7 +242,6 @@ func TestAcceptOwnsResourcesBeforeRequiredValidation(t *testing.T) {
 	configuration, err := config.NewStore(
 		context.Background(),
 		config.NewMemoryStore(nil),
-		config.StoreOptions{LookupEnv: func(string) (string, bool) { return "", false }},
 	)
 	require.NoError(t, err)
 	logger, err := logging.New()
@@ -283,7 +280,6 @@ func TestAcceptReturnsTheValidatedConstructionSnapshot(t *testing.T) {
 	configuration, err := config.NewStore(
 		context.Background(),
 		config.NewMemoryStore(nil),
-		config.StoreOptions{LookupEnv: func(string) (string, bool) { return "", false }},
 	)
 	require.NoError(t, err)
 	initial := configuration.Get()
@@ -307,7 +303,7 @@ func TestAcceptClosesOwnedResourcesOnSchemaFailure(t *testing.T) {
 
 	schemaErr := errors.New("schema is incompatible")
 	configuration, err := config.NewStore(
-		context.Background(), config.NewMemoryStore(nil), config.StoreOptions{},
+		context.Background(), config.NewMemoryStore(nil),
 	)
 	require.NoError(t, err)
 	resources := completeOwnedResources(t, configuration)
@@ -326,7 +322,7 @@ func TestAcceptClosesOwnedResourcesOnProviderConfigurationFailure(t *testing.T) 
 	t.Parallel()
 
 	configuration, err := config.NewStore(
-		context.Background(), config.NewMemoryStore(nil), config.StoreOptions{},
+		context.Background(), config.NewMemoryStore(nil),
 	)
 	require.NoError(t, err)
 	settings := configuration.Get()
@@ -354,7 +350,7 @@ func TestAcceptStartsWithoutAProviderWhosePluginIsOff(t *testing.T) {
 	t.Parallel()
 
 	configuration, err := config.NewStore(
-		context.Background(), config.NewMemoryStore(nil), config.StoreOptions{},
+		context.Background(), config.NewMemoryStore(nil),
 	)
 	require.NoError(t, err)
 	settings := configuration.Get()
@@ -382,7 +378,7 @@ func TestAcceptRejectsClosedConfigurationListenerRegistration(t *testing.T) {
 	t.Parallel()
 
 	configuration, err := config.NewStore(
-		context.Background(), config.NewMemoryStore(nil), config.StoreOptions{},
+		context.Background(), config.NewMemoryStore(nil),
 	)
 	require.NoError(t, err)
 	resources := completeOwnedResources(t, configuration)
@@ -396,6 +392,8 @@ func TestAcceptRejectsClosedConfigurationListenerRegistration(t *testing.T) {
 	require.True(t, persistence.closed.Load(), "listener registration failure did not close accepted Store")
 }
 
+func (testStore) SystemActivity() store.SystemActivityStore           { return nil }
+func (testStore) Settings() store.SettingsStore                       { return nil }
 func (testStore) Institution() store.InstitutionStore                 { return nil }
 func (testStore) AccessPolicy() store.AccessPolicyStore               { return nil }
 func (testStore) PluginSettings() store.PluginSettingsStore           { return nil }
@@ -565,7 +563,6 @@ func TestServiceReconfiguresLoggerFromSharedConfiguration(t *testing.T) {
 	store, err := config.NewStore(
 		context.Background(),
 		config.NewMemoryStore(nil),
-		config.StoreOptions{LookupEnv: func(string) (string, bool) { return "", false }},
 	)
 	require.NoError(t, err)
 	initial := store.Get()
@@ -606,9 +603,6 @@ func TestServiceAtomicallyReconfiguresExternalProviders(t *testing.T) {
 	configuration, err := config.NewStore(
 		context.Background(),
 		config.NewMemoryStore(nil),
-		config.StoreOptions{
-			LookupEnv: func(string) (string, bool) { return "", false },
-		},
 	)
 	require.NoError(t, err)
 	initial := configuration.Get()
@@ -648,7 +642,6 @@ func TestServiceConstructionFailureClosesOwnedInfrastructure(t *testing.T) {
 	configuration, err := config.NewStore(
 		context.Background(),
 		config.NewMemoryStore(nil),
-		config.StoreOptions{LookupEnv: func(string) (string, bool) { return "", false }},
 	)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = configuration.Close() })
@@ -685,7 +678,6 @@ func TestServiceConstructionFailurePreservesCleanupError(t *testing.T) {
 	configuration, err := config.NewStore(
 		context.Background(),
 		config.NewMemoryStore(nil),
-		config.StoreOptions{LookupEnv: func(string) (string, bool) { return "", false }},
 	)
 	require.NoError(t, err)
 	logger, err := logging.New()
@@ -713,7 +705,6 @@ func TestServiceOwnsClusterLifecycle(t *testing.T) {
 	configuration, err := config.NewStore(
 		context.Background(),
 		config.NewMemoryStore(nil),
-		config.StoreOptions{LookupEnv: func(string) (string, bool) { return "", false }},
 	)
 	require.NoError(t, err)
 	cluster := &trackedCluster{}
@@ -734,7 +725,6 @@ func TestServiceDoesNotClosePersistenceBeforeClusterStopReturns(t *testing.T) {
 	configuration, err := config.NewStore(
 		context.Background(),
 		config.NewMemoryStore(nil),
-		config.StoreOptions{LookupEnv: func(string) (string, bool) { return "", false }},
 	)
 	require.NoError(t, err)
 	cluster := &blockingStopCluster{entered: make(chan struct{}), release: make(chan struct{})}
@@ -764,7 +754,6 @@ func TestServiceReloadRollsBackEveryConsumerWhenOneCannotApply(t *testing.T) {
 	configuration, err := config.NewStore(
 		context.Background(),
 		backing,
-		config.StoreOptions{LookupEnv: func(string) (string, bool) { return "", false }},
 	)
 	require.NoError(t, err)
 	initial := configuration.Get()

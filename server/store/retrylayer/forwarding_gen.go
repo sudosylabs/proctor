@@ -21,6 +21,10 @@ import (
 type retryStores struct {
 	institution                    store.InstitutionStore
 	institutionOnce                sync.Once
+	systemActivity                 store.SystemActivityStore
+	systemActivityOnce             sync.Once
+	settings                       store.SettingsStore
+	settingsOnce                   sync.Once
 	academicUnit                   store.AcademicUnitStore
 	academicUnitOnce               sync.Once
 	programme                      store.ProgrammeStore
@@ -153,6 +157,16 @@ type retryStores struct {
 
 type institutionStore struct {
 	store.InstitutionStore
+	layer *Layer
+}
+
+type systemActivityStore struct {
+	store.SystemActivityStore
+	layer *Layer
+}
+
+type settingsStore struct {
+	store.SettingsStore
 	layer *Layer
 }
 
@@ -484,6 +498,26 @@ func (l *Layer) Institution() store.InstitutionStore {
 		}
 	})
 	return l.stores.institution
+}
+
+func (l *Layer) SystemActivity() store.SystemActivityStore {
+	l.stores.systemActivityOnce.Do(func() {
+		next := l.Store.SystemActivity()
+		if next != nil {
+			l.stores.systemActivity = &systemActivityStore{SystemActivityStore: next, layer: l}
+		}
+	})
+	return l.stores.systemActivity
+}
+
+func (l *Layer) Settings() store.SettingsStore {
+	l.stores.settingsOnce.Do(func() {
+		next := l.Store.Settings()
+		if next != nil {
+			l.stores.settings = &settingsStore{SettingsStore: next, layer: l}
+		}
+	})
+	return l.stores.settings
 }
 
 func (l *Layer) AcademicUnit() store.AcademicUnitStore {
@@ -1153,6 +1187,66 @@ func (s *institutionStore) Get(ctx context.Context, arg1 model.InstitutionID) (*
 func (s *institutionStore) GetSingleton(ctx context.Context) (*model.Institution, error) {
 	return retryCall1(ctx, s.layer, func() (*model.Institution, error) {
 		return s.InstitutionStore.GetSingleton(ctx)
+	})
+}
+
+func (s *systemActivityStore) Read(ctx context.Context) (store.SystemActivityCounts, error) {
+	return retryCall1(ctx, s.layer, func() (store.SystemActivityCounts, error) {
+		return s.SystemActivityStore.Read(ctx)
+	})
+}
+
+func (s *settingsStore) ListCategories(ctx context.Context) ([]store.SettingsCategory, error) {
+	return retryCall1(ctx, s.layer, func() ([]store.SettingsCategory, error) {
+		return s.SettingsStore.ListCategories(ctx)
+	})
+}
+
+func (s *settingsStore) ListHistory(ctx context.Context, category string) ([]store.SettingsHistory, error) {
+	return retryCall1(ctx, s.layer, func() ([]store.SettingsHistory, error) {
+		return s.SettingsStore.ListHistory(ctx, category)
+	})
+}
+
+func (s *settingsStore) GetRevision(ctx context.Context, category string, revision int64) (store.SettingsRevision, error) {
+	return retryCall1(ctx, s.layer, func() (store.SettingsRevision, error) {
+		return s.SettingsStore.GetRevision(ctx, category, revision)
+	})
+}
+
+func (s *settingsStore) PreviousRevision(ctx context.Context, category string, before int64) (store.SettingsRevision, error) {
+	return retryCall1(ctx, s.layer, func() (store.SettingsRevision, error) {
+		return s.SettingsStore.PreviousRevision(ctx, category, before)
+	})
+}
+
+func (s *settingsStore) ListKeys(ctx context.Context) ([]store.SettingsKeyCopy, error) {
+	return retryCall1(ctx, s.layer, func() ([]store.SettingsKeyCopy, error) {
+		return s.SettingsStore.ListKeys(ctx)
+	})
+}
+
+func (s *settingsStore) UpsertNode(ctx context.Context, arg1 *store.SettingsNode) error {
+	return retryCall0(ctx, s.layer, func() error {
+		return s.SettingsStore.UpsertNode(ctx, arg1)
+	})
+}
+
+func (s *settingsStore) DeleteInactiveNodes(ctx context.Context) error {
+	return retryCall0(ctx, s.layer, func() error {
+		return s.SettingsStore.DeleteInactiveNodes(ctx)
+	})
+}
+
+func (s *settingsStore) GetCertificate(ctx context.Context, name string) ([]byte, error) {
+	return retryCall1(ctx, s.layer, func() ([]byte, error) {
+		return s.SettingsStore.GetCertificate(ctx, name)
+	})
+}
+
+func (s *settingsStore) DeleteCertificate(ctx context.Context, name string) error {
+	return retryCall0(ctx, s.layer, func() error {
+		return s.SettingsStore.DeleteCertificate(ctx, name)
 	})
 }
 
@@ -2380,6 +2474,8 @@ func (s *servingNodeLeaseStore) Delete(ctx context.Context, arg1 *store.ServingN
 var (
 	_ store.Store                           = (*Layer)(nil)
 	_ store.InstitutionStore                = (*institutionStore)(nil)
+	_ store.SystemActivityStore             = (*systemActivityStore)(nil)
+	_ store.SettingsStore                   = (*settingsStore)(nil)
 	_ store.AcademicUnitStore               = (*academicUnitStore)(nil)
 	_ store.ProgrammeStore                  = (*programmeStore)(nil)
 	_ store.ProgrammeLevelStore             = (*programmeLevelStore)(nil)

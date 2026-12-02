@@ -9,30 +9,10 @@ if [ "$#" -ne 1 ]; then
 	exit 2
 fi
 
-script=$1
-fixture=$(mktemp -d "${TMPDIR:-/tmp}/proctor-dev-server-env.XXXXXX")
+fixture=$(mktemp -d "${TMPDIR:-/tmp}/proctor-dev-server-env-test.XXXXXX")
 trap 'rm -rf "$fixture"' EXIT HUP INT TERM
+printf '%s\n' 'PROCTOR_SETTINGS_KEY=development-only-test' >"$fixture/secrets"
+PROCTOR_DATABASE="postgres://test@localhost/proc'tor" "$1" "$fixture/secrets" "$fixture/server-environment"
 
-printf '%s\n' 'PROCTOR_METRICS_BEARER_TOKEN=test-token' >"$fixture/secrets"
-chmod 600 "$fixture/secrets"
-
-PROCTOR_SERVER_LISTEN_ADDRESS=127.0.0.1:8065 \
-	PROCTOR_SERVER_PUBLIC_URL=http://localhost:8065 \
-	PROCTOR_SERVER_WEBAPP_DIRECTORY="$fixture/web'app" \
-	PROCTOR_DATABASE_DATA_SOURCE=postgres://test \
-	PROCTOR_CACHE_REDIS_ADDRESSES=127.0.0.1:6379 \
-	PROCTOR_VFS_S3_ENDPOINT=127.0.0.1:9000 \
-	PROCTOR_MAIL_SMTP_ADDRESS=127.0.0.1:1025 \
-	PROCTOR_METRICS_LISTEN_ADDRESS=0.0.0.0:8067 \
-	PROCTOR_METRICS_TLS_CERTIFICATE_FILE="$fixture/cert.pem" \
-	PROCTOR_METRICS_TLS_PRIVATE_KEY_FILE="$fixture/key.pem" \
-	PROCTOR_TRACING_ENDPOINT_URL=http://127.0.0.1:14318/v1/traces \
-	"$script" "$fixture/secrets" "$fixture/server-environment"
-
-output=$(sh -c 'set -a; . "$1"; set +a; printf "%s|%s|%s|%s|%s|%s|%s|%s" "$PROCTOR_SERVER_LISTEN_ADDRESS" "$PROCTOR_METRICS_BEARER_TOKEN" "$PROCTOR_VFS_BACKEND" "$PROCTOR_SERVER_WEBAPP_DIRECTORY" "$PROCTOR_AUTHENTICATION_MFA_ENABLED" "$PROCTOR_AUTHENTICATION_ACCOUNT_RECOVERY_RATE_LIMIT_MAXIMUM_SOURCE_ATTEMPTS" "$PROCTOR_TRACING_ENABLED" "$PROCTOR_TRACING_ENDPOINT_URL"' sh "$fixture/server-environment")
-if [ "$output" != "127.0.0.1:8065|test-token|s3|$fixture/web'app|true|10000|true|http://127.0.0.1:14318/v1/traces" ]; then
-	printf 'unexpected bundled development server environment: %s\n' "$output" >&2
-	exit 1
-fi
-
-printf 'dev-server-env tests passed\n'
+output=$(sh -c 'set -a; . "$1"; set +a; printf "%s|%s" "$PROCTOR_DATABASE" "$PROCTOR_SETTINGS_KEY"' sh "$fixture/server-environment")
+[ "$output" = "postgres://test@localhost/proc'tor|development-only-test" ]

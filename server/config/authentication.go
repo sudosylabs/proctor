@@ -79,7 +79,7 @@ type PersonalAccessTokens struct {
 // lets the process generate the secret, only while the installation is pristine
 // and both the listener and public URL are loopback.
 type Bootstrap struct {
-	Secret          string `json:"Secret"`
+	Secret          string `json:"Secret" secret:"-"`
 	DevelopmentMode bool   `json:"DevelopmentMode"`
 }
 
@@ -88,8 +88,8 @@ type Bootstrap struct {
 type MFA struct {
 	Enabled           bool     `json:"Enabled"`
 	Issuer            string   `json:"Issuer"`
-	EncryptionKey     string   `json:"EncryptionKey"`
-	DecryptionKeys    []string `json:"DecryptionKeys"`
+	EncryptionKey     string   `json:"EncryptionKey" secret:"-"`
+	DecryptionKeys    []string `json:"DecryptionKeys" secret:"-"`
 	SetupTTL          Duration `json:"SetupTTL"`
 	RecoveryCodeCount int      `json:"RecoveryCodeCount"`
 }
@@ -108,7 +108,6 @@ type Authentication struct {
 
 func defaultAuthentication() Authentication {
 	return Authentication{
-		Bootstrap: Bootstrap{DevelopmentMode: true},
 		Password: Password{
 			MaximumConcurrentOperations: 2,
 			MinimumLength:               12,

@@ -47,7 +47,7 @@ func productionCommandText() commandText {
 	if localizer == nil {
 		return commandText{}
 	}
-	raw := firstNonemptyEnvironment("PROCTOR_LOCALE", "LC_ALL", "LC_MESSAGES", "LANG")
+	raw := firstNonemptyEnvironment("LC_ALL", "LC_MESSAGES", "LANG")
 	if prefix, _, found := strings.Cut(raw, "."); found {
 		raw = prefix
 	}
@@ -104,14 +104,23 @@ func LocalizationDefinitions() []localization.Definition {
 		"cli.cluster.status.serving_title",
 		"cli.cluster.status.short",
 		"cli.cluster.status.truncated",
-		"cli.config.error.read_flag",
+
 		"cli.config.error.requires_subcommand",
-		"cli.config.flag.path",
+
 		"cli.config.short",
-		"cli.config.show.flag.json",
-		"cli.config.show.short",
-		"cli.config.validate.short",
-		"cli.config.validate.success",
+		"cli.config.get.short",
+		"cli.config.history.arguments",
+		"cli.config.history.short",
+		"cli.config.path.invalid",
+		"cli.config.path.required",
+		"cli.config.rollback.arguments",
+		"cli.config.rollback.invalid",
+		"cli.config.rollback.short",
+		"cli.config.set.invalid_flag",
+		"cli.config.set.secret_argument",
+		"cli.config.set.secret_input",
+		"cli.config.set.short",
+		"cli.config.set.value_required",
 		"cli.jobs.error.requires_subcommand",
 		"cli.jobs.flag.json",
 		"cli.jobs.list.flag.limit",
@@ -171,7 +180,6 @@ func LocalizationDefinitions() []localization.Definition {
 			Origin:    commandLocalizationOrigin,
 			Variables: []string{"DatabaseVersion", "PendingMigrations", "ServerVersion"},
 		},
-		localization.Definition{ID: "cli.config.show.environment_overrides", Origin: commandLocalizationOrigin, Variables: []string{"Names"}},
 		localization.Definition{ID: "cli.jobs.error.limit", Origin: commandLocalizationOrigin, Variables: []string{"Maximum"}},
 		localization.Definition{ID: "cli.jobs.error.unknown_state", Origin: commandLocalizationOrigin, Variables: []string{"Known", "Value"}},
 		localization.Definition{ID: "cli.jobs.error.unknown_type", Origin: commandLocalizationOrigin, Variables: []string{"Known", "Value"}},

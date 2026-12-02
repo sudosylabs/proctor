@@ -183,3 +183,57 @@ func TestMemberlistConstructionIsInertUntilStart(t *testing.T) {
 	require.ErrorIs(t, transport.Broadcast(context.Background(), &cluster.Message{Event: "test.event"}), cluster.ErrNotStarted)
 	require.NoError(t, transport.Stop(context.Background()))
 }
+
+func TestMemberlistRefusesLoopbackAdvertisement(t *testing.T) {
+	t.Parallel()
+	for _, advertisement := range []string{"", "127.0.0.1:7946", "localhost:7946"} {
+		t.Run(advertisement, func(t *testing.T) {
+			t.Parallel()
+			discovery := memberlist.NewMemoryDiscovery()
+			transport, err := memberlist.New(memberlist.Config{
+				NodeID: "node", BindAddress: "127.0.0.1:0", AdvertiseAddress: advertisement,
+				RequireNonLoopback: true, EncryptionKey: make([]byte, 32),
+				Discovery: discovery, DiscoveryTTL: 5 * time.Second, DiscoveryHeartbeat: time.Second,
+				ServerVersion: "test", Logger: testLogger{},
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = transport.Stop(context.Background()) })
+			err = transport.Start(t.Context())
+			require.ErrorContains(t, err, "PROCTOR_CLUSTER_ADVERTISE_ADDRESS")
+			require.ErrorContains(t, err, "Cluster.Memberlist.BindAddress")
+			require.Empty(t, transport.AdvertiseAddress())
+		})
+	}
+}
+
+func TestMemberlistDetectsPrivateAddressFromWildcard(t *testing.T) {
+	t.Parallel()
+	addresses, err := net.InterfaceAddrs()
+	require.NoError(t, err)
+	var havePrivateIPv4 bool
+	for _, address := range addresses {
+		if network, ok := address.(*net.IPNet); ok && network.IP.To4() != nil && network.IP.IsPrivate() {
+			havePrivateIPv4 = true
+		}
+	}
+	if !havePrivateIPv4 {
+		t.Skip("host has no private IPv4 address for wildcard discovery")
+	}
+	for _, wildcard := range []string{"0.0.0.0:0", "[::]:0"} {
+		t.Run(wildcard, func(t *testing.T) {
+			t.Parallel()
+			transport, err := memberlist.New(memberlist.Config{
+				NodeID: "node", BindAddress: wildcard, AllowPublicBind: true, RequireNonLoopback: true,
+				EncryptionKey: make([]byte, 32), Discovery: memberlist.NewMemoryDiscovery(),
+				DiscoveryTTL: 5 * time.Second, DiscoveryHeartbeat: time.Second,
+				ServerVersion: "test", Logger: testLogger{},
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = transport.Stop(context.Background()) })
+			require.NoError(t, transport.Start(t.Context()))
+			host, _, err := net.SplitHostPort(transport.AdvertiseAddress())
+			require.NoError(t, err)
+			require.True(t, net.ParseIP(host).IsPrivate(), "advertised address %s", host)
+		})
+	}
+}

@@ -61,9 +61,9 @@ type Settings struct {
 
 // SettingsFromConfig copies the database configuration into Settings. ReadOnly
 // is never set from configuration; operator commands set it themselves.
-func SettingsFromConfig(cfg config.Database) Settings {
+func SettingsFromConfig(dataSource string, cfg config.Database) Settings {
 	return Settings{
-		DataSource:            cfg.DataSource,
+		DataSource:            dataSource,
 		MaxOpenConnections:    cfg.MaxOpenConnections,
 		MaxIdleConnections:    cfg.MaxIdleConnections,
 		ConnectionMaxLifetime: cfg.ConnectionMaxLifetime.Duration,
@@ -72,6 +72,16 @@ func SettingsFromConfig(cfg config.Database) Settings {
 		QueryTimeout:          cfg.QueryTimeout.Duration,
 		MigrationTimeout:      cfg.MigrationTimeout.Duration,
 	}
+}
+
+// BootstrapSettings opens only the connections needed to migrate and read
+// configuration before a node knows the installation's pool settings.
+func BootstrapSettings(dataSource string) Settings {
+	settings := SettingsFromConfig(dataSource, config.Default().Database)
+	settings.MaxOpenConnections = 2
+	settings.MaxIdleConnections = 2
+	settings.ControlConnections = 0
+	return settings
 }
 
 func (s Settings) validate() error {
@@ -360,6 +370,14 @@ func (ss *SQLStore) PoolStats() []PoolStats {
 	}
 	return stats
 }
+
+// SystemActivity reads installation-wide exam activity.
+func (ss *SQLStore) SystemActivity() store.SystemActivityStore {
+	return SQLSystemActivityStore{ss}
+}
+
+// Settings returns the installation configuration store.
+func (ss *SQLStore) Settings() store.SettingsStore { return SQLSettingsStore{ss} }
 
 func (ss *SQLStore) Institution() store.InstitutionStore {
 	return ss.stores.institution

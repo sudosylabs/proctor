@@ -33,7 +33,7 @@ type AssistantProvider struct {
 	Name             string                `json:"Name"`
 	Kind             string                `json:"Kind"`
 	BaseURL          string                `json:"BaseURL"`
-	APIKey           string                `json:"APIKey"`
+	APIKey           string                `json:"APIKey" secret:"Name,Kind,BaseURL"`
 	Capabilities     AssistantCapabilities `json:"Capabilities"`
 	Timeout          Duration              `json:"Timeout"`
 	MaxResponseBytes int64                 `json:"MaxResponseBytes"`
@@ -70,11 +70,5 @@ func validateAssistant(assistant Assistant, add func(string, string)) {
 		if provider.MaxResponseBytes < 1024 || provider.MaxResponseBytes > 64<<20 {
 			add(field+".max_response_bytes", "must be from 1024 bytes to 64 MiB")
 		}
-	}
-}
-
-func redactAssistant(assistant *Assistant) {
-	for index := range assistant.Providers {
-		assistant.Providers[index].APIKey = redactSecret(assistant.Providers[index].APIKey)
 	}
 }

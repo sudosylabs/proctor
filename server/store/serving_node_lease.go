@@ -43,9 +43,19 @@ func (l *ServingNodeLease) Validate() error {
 // process from renewing or deleting the lease of a successor that reuses the
 // same NodeID after expiry.
 type ServingNodeLeaseClaim struct {
-	NodeID   string
-	LeaseID  string
-	Lifetime time.Duration
+	NodeID          string
+	LeaseID         string
+	Lifetime        time.Duration
+	RequireSoleNode bool
+}
+
+// ErrServingNodeLeaseHeld carries the expiry of a competing live lease.
+type ErrServingNodeLeaseHeld struct {
+	ExpiresAt time.Time
+}
+
+func (e *ErrServingNodeLeaseHeld) Error() string {
+	return "another node holds a live serving lease until " + e.ExpiresAt.UTC().Format(time.RFC3339Nano)
 }
 
 // ServingNodeLeaseStore holds the serving fence every backend checks. Upsert

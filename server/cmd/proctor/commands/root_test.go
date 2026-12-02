@@ -10,6 +10,7 @@ package commands
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"strings"
@@ -20,23 +21,25 @@ import (
 
 	"github.com/sudosylabs/proctor/server"
 	"github.com/sudosylabs/proctor/server/app"
+	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/localization"
 	"github.com/sudosylabs/proctor/server/operator"
 )
 
 func testExecutors() executors {
 	return executors{
-		serve: func(context.Context, string) error { return nil },
-		validateConfig: func(context.Context, string) error {
-			return nil
-		},
+		serve: func(context.Context, config.Environment) error { return nil },
+
+		configuration: configurationCommands{get: func(context.Context, config.Environment, config.SettingPath) (json.RawMessage, error) {
+			return json.RawMessage(`"default"`), nil
+		}},
 		migrateUp: func(context.Context, string) (int, error) {
 			return 1, nil
 		},
 		migrateStatus: func(context.Context, string) (operator.MigrationStatus, error) {
 			return operator.MigrationStatus{DatabaseVersion: 1, ServerVersion: 1}, nil
 		},
-		recoverAdministrator: func(context.Context, string, server.AdministratorRecoveryCommand) (*server.AdministratorRecoveryResult, error) {
+		recoverAdministrator: func(context.Context, config.Environment, server.AdministratorRecoveryCommand) (*server.AdministratorRecoveryResult, error) {
 			return &server.AdministratorRecoveryResult{}, nil
 		},
 		currentBuildInfo: func() app.BuildInfo {
@@ -71,16 +74,16 @@ func TestRunLocalizesCommandOwnedPresentation(t *testing.T) {
 	var stderr bytes.Buffer
 	code := runWithText(
 		context.Background(),
-		[]string{"config", "validate"},
+		[]string{"config", "get"},
 		nil,
 		&stdout,
 		&stderr,
 		testExecutors(),
 		commandText{localizer: frenchCommandLocalizer(t), locale: "fr"},
 	)
-	require.Equal(t, 0, code, "code")
-	require.Equal(t, "configuration valide\n", stdout.String(), "code")
-	require.Empty(t, stderr.String(), "code")
+	require.Equal(t, 2, code, "code")
+	require.Empty(t, stdout.String(), "stdout")
+	require.Contains(t, stderr.String(), "saisissez un chemin")
 }
 
 func TestRunHelpDescribesTheExplicitCommandTree(t *testing.T) {
@@ -116,7 +119,7 @@ func TestRunRequiresAKnownCommand(t *testing.T) {
 		{name: "missing", want: "a command is required"},
 		{name: "unknown root", args: []string{"unknown"}, want: "unknown command"},
 		{name: "unknown nested", args: []string{"migrate", "sideways"}, want: "unknown command"},
-		{name: "missing nested", args: []string{"config"}, want: "config requires a subcommand"},
+		{name: "missing nested", args: []string{"config"}, want: "config requires get, set, history, or rollback"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -130,14 +133,25 @@ func TestRunRequiresAKnownCommand(t *testing.T) {
 	}
 }
 
+func TestSettingsArgumentThatLooksLikeAFlagIsNotEchoed(t *testing.T) {
+	t.Parallel()
+
+	const secret = "--synthetic-secret"
+	code, stdout, stderr := executeForTest(context.Background(), []string{"config", "set", "Mail.SMTP.Password", secret}, nil, testExecutors())
+	require.Equal(t, 2, code)
+	require.Empty(t, stdout)
+	require.Contains(t, stderr, "invalid flag for config set")
+	require.NotContains(t, stderr, secret)
+}
+
 func TestRunDistinguishesUsageAndOperationalFailures(t *testing.T) {
 	t.Parallel()
 
 	execute := testExecutors()
-	execute.validateConfig = func(context.Context, string) error {
-		return errors.New("open database: connection refused")
+	execute.configuration.get = func(context.Context, config.Environment, config.SettingPath) (json.RawMessage, error) {
+		return nil, errors.New("open database: connection refused")
 	}
-	code, stdout, stderr := executeForTest(context.Background(), []string{"config", "validate"}, nil, execute)
+	code, stdout, stderr := executeForTest(context.Background(), []string{"config", "get", "Log"}, nil, execute)
 	require.Equal(t, 1, code, "code")
 	require.Empty(t, stdout, "stdout")
 	require.Equal(t, "proctor: open database: connection refused\n", stderr)
@@ -147,28 +161,38 @@ func TestRunDistinguishesUsageAndOperationalFailures(t *testing.T) {
 	require.Contains(t, stderr, "unknown command \"extra\"", "serve usage failure: code")
 }
 
-func TestPersistentConfigFlagWorksBeforeOrAfterSubcommands(t *testing.T) {
-	t.Parallel()
+func TestDatabaseAndSettingsKeyComeOnlyFromTheEnvironment(t *testing.T) {
+	t.Setenv("PROCTOR_DATABASE", "postgres://environment.example/proctor")
+	t.Setenv("PROCTOR_SETTINGS_KEY", "environment-test-key")
 
-	var paths []string
+	var received []config.Environment
 	execute := testExecutors()
-	execute.validateConfig = func(_ context.Context, path string) error {
-		paths = append(paths, path)
-		return nil
+	execute.configuration.get = func(_ context.Context, environment config.Environment, _ config.SettingPath) (json.RawMessage, error) {
+		received = append(received, environment)
+		return json.RawMessage(`"default"`), nil
 	}
 
-	for _, args := range [][]string{
-		{"--config", "/etc/proctor-first.json", "config", "validate"},
-		{"config", "validate", "-c", "/etc/proctor-second.json"},
-	} {
-		code, stdout, stderr := executeForTest(context.Background(), args, nil, execute)
-		require.Equal(t, 0, code, "run(%q): code=%d stdout=%q stderr", args, code, stdout)
-		require.Equal(t, "configuration is valid\n", stdout, "run(%q): code=%d stdout=%q stderr", args, code, stdout)
-		require.Empty(t, stderr, "run(%q): code=%d stdout=%q stderr", args, code, stdout)
+	for _, option := range []string{"--database", "--settings-key"} {
+		argument := option + "=private-argument"
+		for _, args := range [][]string{
+			{argument, "config", "get", "Log"},
+			{"config", "get", "Log", argument},
+		} {
+			code, stdout, stderr := executeForTest(t.Context(), args, nil, execute)
+			require.Equal(t, 2, code)
+			require.Empty(t, stdout)
+			require.NotContains(t, stderr, "private-argument")
+		}
 	}
-	require.Len(t, paths, 2)
-	require.Equal(t, "/etc/proctor-first.json", paths[0])
-	require.Equal(t, "/etc/proctor-second.json", paths[1])
+	require.Empty(t, received)
+
+	code, stdout, stderr := executeForTest(t.Context(), []string{"config", "get", "Log"}, nil, execute)
+	require.Equal(t, 0, code)
+	require.NotEmpty(t, stdout)
+	require.Empty(t, stderr)
+	require.Len(t, received, 1)
+	require.Equal(t, "postgres://environment.example/proctor", received[0].Database)
+	require.Equal(t, "environment-test-key", received[0].SettingsKey)
 }
 
 func TestRunBuildsAFreshCommandTreeForEveryInvocation(t *testing.T) {
@@ -189,8 +213,8 @@ func TestRunBuildsAFreshCommandTreeForEveryInvocation(t *testing.T) {
 func frenchCommandLocalizer(t *testing.T) *localization.Localizer {
 	t.Helper()
 	localizer, err := localization.New(fstest.MapFS{
-		"en.json": {Data: []byte(`[{"id":"cli.config.validate.success","translation":"configuration is valid"}]`)},
-		"fr.json": {Data: []byte(`[{"id":"cli.config.validate.success","translation":"configuration valide"}]`)},
+		"en.json": {Data: []byte(`[{"id":"cli.config.path.required","translation":"enter one settings path"}]`)},
+		"fr.json": {Data: []byte(`[{"id":"cli.config.path.required","translation":"saisissez un chemin"}]`)},
 	}, localization.EnglishLocale)
 	require.NoError(t, err)
 	return localizer

@@ -56,6 +56,7 @@ type Dependencies struct {
 	Registry             ExternalProviderSource
 	Authorizer           *access.Authorizer
 	Auditor              *access.Auditor
+	SystemActivity       store.SystemActivityStore
 	Capabilities         *DeploymentCapabilities
 	Publisher            realtime.Publisher
 	Security             access.SessionInvalidator
@@ -100,6 +101,7 @@ type Service struct {
 	personalAccessTokens         store.PersonalAccessTokenStore
 	browserAuthentications       store.BrowserAuthenticationStore
 	institutions                 store.InstitutionStore
+	systemActivity               store.SystemActivityStore
 	desktopCompatibilityPolicies store.DesktopCompatibilityPolicyStore
 	mfaCredentials               store.MFAStore
 	userTokens                   store.UserTokenStore
@@ -188,6 +190,7 @@ func New(deps Dependencies) (*Service, error) {
 	service := &Service{
 		desktopCompatibilityPolicies: deps.Store.DesktopCompatibilityPolicy(),
 		institutions:                 deps.Store.Institution(),
+		systemActivity:               deps.SystemActivity,
 		authorizer:                   deps.Authorizer,
 		auditor:                      deps.Auditor.MutationAudit(),
 		skipDesktopBuildChecks:       deps.SkipDesktopCompatibility,

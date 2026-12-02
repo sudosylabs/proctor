@@ -17,9 +17,9 @@ type VFSLocal struct {
 
 type VFSS3 struct {
 	Endpoint     string `json:"Endpoint"`
-	AccessKey    string `json:"AccessKey"`
-	SecretKey    string `json:"SecretKey"`
-	SessionToken string `json:"SessionToken"`
+	AccessKey    string `json:"AccessKey" secret:"Endpoint,Bucket,Region,Secure"`
+	SecretKey    string `json:"SecretKey" secret:"Endpoint,Bucket,Region,Secure"`
+	SessionToken string `json:"SessionToken" secret:"Endpoint,Bucket,Region,Secure"`
 	Bucket       string `json:"Bucket"`
 	Prefix       string `json:"Prefix"`
 	Region       string `json:"Region"`

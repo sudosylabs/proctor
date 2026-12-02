@@ -8,6 +8,7 @@
 package config
 
 import (
+	"crypto/tls"
 	"net"
 	"net/url"
 	"strconv"
@@ -29,8 +30,8 @@ const (
 // same runtime so ACME HTTP-01 challenges and redirects share one lifecycle.
 type ServerTLS struct {
 	Mode               ServerTLSMode     `json:"Mode"`
-	CertificateFile    string            `json:"CertificateFile"`
-	PrivateKeyFile     string            `json:"PrivateKeyFile"`
+	CertificatePEM     string            `json:"CertificatePEM"`
+	PrivateKeyPEM      string            `json:"PrivateKeyPEM" secret:"-"`
 	LetsEncrypt        ServerLetsEncrypt `json:"LetsEncrypt"`
 	ForwardHTTPToHTTPS bool              `json:"ForwardHTTPToHTTPS"`
 	HTTPListenAddress  string            `json:"HTTPListenAddress"`
@@ -44,7 +45,6 @@ type ServerTLS struct {
 // Subscriber Agreement.
 type ServerLetsEncrypt struct {
 	Email                string `json:"Email"`
-	CacheDirectory       string `json:"CacheDirectory"`
 	AcceptTermsOfService bool   `json:"AcceptTermsOfService"`
 }
 
@@ -63,22 +63,9 @@ func (s Server) StrictTransportSecurity() string {
 	return "max-age=" + strconv.FormatInt(int64(maxAge/time.Second), 10)
 }
 
-func validateServerTLS(server Server, cluster Cluster, add func(string, string)) {
+func validateServerTLS(server Server, add func(string, string)) {
 	settings := server.TLS
 	parsedPublicURL, _ := url.Parse(server.PublicURL)
-
-	for _, item := range []struct {
-		field string
-		value string
-	}{
-		{"server.tls.certificate_file", settings.CertificateFile},
-		{"server.tls.private_key_file", settings.PrivateKeyFile},
-		{"server.tls.lets_encrypt.cache_directory", settings.LetsEncrypt.CacheDirectory},
-	} {
-		if strings.ContainsRune(item.value, '\x00') {
-			add(item.field, "contains a null byte")
-		}
-	}
 
 	if maxAge := settings.StrictTransportSecurityMaxAge.Duration; maxAge < 0 ||
 		maxAge > maximumStrictTransportSecurityMaxAge ||
@@ -93,21 +80,21 @@ func validateServerTLS(server Server, cluster Cluster, add func(string, string))
 	switch settings.Mode {
 	case ServerTLSModeDisabled:
 	case ServerTLSModeStatic:
-		if strings.TrimSpace(settings.CertificateFile) == "" {
-			add("server.tls.certificate_file", "is required when TLS mode is static")
+		if strings.TrimSpace(settings.CertificatePEM) == "" {
+			add("server.tls.certificate_pem", "is required when TLS mode is static")
 		}
-		if strings.TrimSpace(settings.PrivateKeyFile) == "" {
-			add("server.tls.private_key_file", "is required when TLS mode is static")
+		if strings.TrimSpace(settings.PrivateKeyPEM) == "" {
+			add("server.tls.private_key_pem", "is required when TLS mode is static")
+		}
+		if settings.CertificatePEM != "" && settings.PrivateKeyPEM != "" {
+			if _, err := tls.X509KeyPair([]byte(settings.CertificatePEM), []byte(settings.PrivateKeyPEM)); err != nil {
+				add("server.tls", "certificate and private key must be a matching PEM pair")
+			}
 		}
 	case ServerTLSModeLetsEncrypt:
-		if strings.TrimSpace(settings.LetsEncrypt.CacheDirectory) == "" {
-			add("server.tls.lets_encrypt.cache_directory", "is required when TLS mode is lets_encrypt")
-		}
+
 		if server.LetsEncryptHostname() == "" {
 			add("server.public_url", "must use a fully qualified DNS hostname for Let's Encrypt")
-		}
-		if cluster.Backend == "memberlist" {
-			add("server.tls.mode", "lets_encrypt is single-node only; terminate public TLS at the load balancer in a cluster")
 		}
 		if !settings.ForwardHTTPToHTTPS {
 			add("server.tls.forward_http_to_https", "must be enabled for Let's Encrypt HTTP-01 challenges")

@@ -134,7 +134,7 @@ func TestWebSocketIntegration(t *testing.T) {
 	var helloData websocket.Hello
 	require.NoError(t, json.Unmarshal(hello.Data, &helloData))
 	require.True(t, model.IsValidOpaqueID(helloData.ConnectionID))
-	require.Equal(t, helper.ConfigStore.Get().Cluster.NodeID, helloData.NodeID)
+	require.Equal(t, helper.Cluster.NodeID(), helloData.NodeID)
 	require.False(t, helloData.Resumed)
 	writeWebSocketRequest(t, connection, 1, "ping", nil)
 	ping := readWebSocketResponse(t, connection)
@@ -243,8 +243,7 @@ func TestWebSocketTwoNodeConformance(t *testing.T) {
 	offset := &sqlstore.TestClockOffset{}
 	persistenceA := openAuthenticationStoreWithClock(t, dataSource, offset)
 	database := config.Default().Database
-	database.DataSource = dataSource
-	settings := sqlstore.SettingsFromConfig(database)
+	settings := sqlstore.SettingsFromConfig(dataSource, database)
 	settings.ClockOffset = offset
 	persistenceB, err := sqlstore.New(context.Background(), settings)
 	require.NoError(t, err)
@@ -254,14 +253,12 @@ func TestWebSocketTwoNodeConformance(t *testing.T) {
 	// Distinct loopback ports so both nodes can bind Memberlist in one process.
 	portA := freeTCPPort(t)
 	portB := freeTCPPort(t)
-	nodeConfig := func(nodeID string, port int) testlib.Option {
+	nodeConfig := func(port int) testlib.Option {
 		return testlib.WithConfig(func(cfg *config.Config) {
 			cfg.Server.ListenAddress = "127.0.0.1:0"
 			cfg.Cluster.Backend = "memberlist"
-			cfg.Cluster.NodeID = nodeID
 			address := fmt.Sprintf("127.0.0.1:%d", port)
 			cfg.Cluster.Memberlist.BindAddress = address
-			cfg.Cluster.Memberlist.AdvertiseAddress = address
 			cfg.Cluster.Memberlist.EncryptionKey = clusterKey
 			cfg.Cluster.Memberlist.SeedAddresses = []string{
 				fmt.Sprintf("127.0.0.1:%d", portA),
@@ -278,12 +275,12 @@ func TestWebSocketTwoNodeConformance(t *testing.T) {
 	}
 	nodeA := testlib.Setup(
 		t,
-		nodeConfig("node-a", portA),
+		testlib.WithNodeID("node-a"), testlib.WithLoopbackCluster(), nodeConfig(portA),
 		testlib.WithStore(persistenceA),
 	)
 	nodeB := testlib.Setup(
 		t,
-		nodeConfig("node-b", portB),
+		testlib.WithNodeID("node-b"), testlib.WithLoopbackCluster(), nodeConfig(portB),
 		testlib.WithStore(persistenceB),
 	)
 	startIntegrationServer(t, nodeA)

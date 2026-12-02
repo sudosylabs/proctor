@@ -256,8 +256,7 @@ func TestUserSettingsUnknownOutcomeReconcilesByReadWithoutContentLeak(t *testing
 func openAuthenticationPeerStore(t *testing.T, dataSource string, offset *sqlstore.TestClockOffset) *sqlstore.SQLStore {
 	t.Helper()
 	database := config.Default().Database
-	database.DataSource = dataSource
-	settings := sqlstore.SettingsFromConfig(database)
+	settings := sqlstore.SettingsFromConfig(dataSource, database)
 	settings.ClockOffset = offset
 	persistence, err := sqlstore.New(context.Background(), settings)
 	require.NoError(t, err)

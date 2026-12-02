@@ -25,7 +25,6 @@ func TestMemberlistKeyringValidationAndRedaction(t *testing.T) {
 	cfg := Default()
 	cfg.Cache.Backend = "redis"
 	cfg.Cluster.Backend = "memberlist"
-	cfg.Cluster.NodeID = "node-a"
 	cfg.Cluster.Memberlist.EncryptionKey = memberlistTestKey('a')
 	cfg.Cluster.Memberlist.DecryptionKeys = []string{memberlistTestKey('b')}
 	cfg.VFS.Backend = "s3"

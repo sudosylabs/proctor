@@ -8,6 +8,12 @@
 -- Rolls back the pre-release schema baseline. Development databases should
 -- normally be dropped and recreated rather than rolled back.
 
+DROP TABLE IF EXISTS certificate_settings;
+DROP TABLE IF EXISTS node_settings;
+DROP TABLE IF EXISTS key_settings;
+DROP TABLE IF EXISTS revision_settings;
+DROP TABLE IF EXISTS category_settings;
+
 DROP TABLE IF EXISTS exam_attempt_preview_usage;
 DROP TABLE IF EXISTS exam_attempt_assistant_sessions;
 DROP TABLE IF EXISTS exam_attempt_assistant_runs;

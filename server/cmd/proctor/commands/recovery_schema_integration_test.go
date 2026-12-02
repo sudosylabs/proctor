@@ -12,10 +12,8 @@ package commands
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +21,6 @@ import (
 	_ "github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 )
 
@@ -44,17 +41,14 @@ func TestRecoveryCommandsRefuseUnmigratedSchemaIntegration(t *testing.T) {
 	fresh, err := url.Parse(dataSource)
 	require.NoError(t, err)
 	fresh.Path = "/" + name
-	t.Setenv("PROCTOR_DATABASE_DATA_SOURCE", fresh.String())
-	cfg, err := json.Marshal(config.Default())
-	require.NoError(t, err)
-	configPath := filepath.Join(t.TempDir(), "config.json")
-	err = os.WriteFile(configPath, cfg, 0o600)
+	t.Setenv("PROCTOR_DATABASE", fresh.String())
+	t.Setenv("PROCTOR_SETTINGS_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 	require.NoError(t, err)
 
 	institutionID, userID := model.NewID(), model.NewID()
 	for _, args := range [][]string{
-		{"--config", configPath, "administrator", "recover", "--institution-id", institutionID, "--user-id", userID, "--enable-local-login"},
-		{"--config", configPath, "administrator", "reset-mfa", "--institution-id", institutionID, "--user-id", userID},
+		{"administrator", "recover", "--institution-id", institutionID, "--user-id", userID, "--enable-local-login"},
+		{"administrator", "reset-mfa", "--institution-id", institutionID, "--user-id", userID},
 	} {
 		code, _, stderr := executeForTest(ctx, args, nil, productionExecutors())
 		require.NotEqual(t, 0, code)

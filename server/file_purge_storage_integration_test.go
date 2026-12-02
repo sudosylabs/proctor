@@ -205,8 +205,7 @@ func openFilePurgeStorageIntegrationStore(t *testing.T) *sqlstore.SQLStore {
 	dataSource := os.Getenv("PROCTOR_TEST_DATABASE_URL")
 	require.NotEmpty(t, dataSource, "PROCTOR_TEST_DATABASE_URL is not set")
 	database := config.Default().Database
-	database.DataSource = dataSource
-	settings := sqlstore.SettingsFromConfig(database)
+	settings := sqlstore.SettingsFromConfig(dataSource, database)
 	settings.ClockOffset = &sqlstore.TestClockOffset{}
 	migrator, err := sqlstore.NewMigrator(context.Background(), settings)
 	require.NoError(t, err)

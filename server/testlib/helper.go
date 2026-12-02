@@ -35,6 +35,8 @@ import (
 )
 
 type setupOptions struct {
+	nodeID             string
+	loopbackCluster    bool
 	serviceEnvironment server.ServiceEnvironment
 	updateConfig       func(*config.Config)
 	persistence        store.Store
@@ -122,6 +124,17 @@ func WithAssistantGateway(gateway assistant.ModelGateway) Option {
 	}
 }
 
+// WithLoopbackCluster lets Memberlist nodes in one process advertise loopback
+// addresses to each other.
+func WithLoopbackCluster() Option {
+	return func(options *setupOptions) { options.loopbackCluster = true }
+}
+
+// WithNodeID supplies a stable label for tests that assert node ownership.
+func WithNodeID(nodeID string) Option {
+	return func(options *setupOptions) { options.nodeID = nodeID }
+}
+
 // WithAssistantLimits shortens the assistant's production timings in tests.
 func WithAssistantLimits(limits assistant.Limits) Option {
 	return func(options *setupOptions) {
@@ -171,7 +184,7 @@ func (h *Helper) Handler() http.Handler {
 func Setup(tb testing.TB, options ...Option) *Helper {
 	tb.Helper()
 
-	settings := setupOptions{}
+	settings := setupOptions{nodeID: model.NewID()}
 	for _, option := range options {
 		option(&settings)
 	}
@@ -179,7 +192,6 @@ func Setup(tb testing.TB, options ...Option) *Helper {
 	store, err := config.NewStore(
 		context.Background(),
 		config.NewMemoryStore(nil),
-		config.StoreOptions{LookupEnv: func(string) (string, bool) { return "", false }},
 	)
 	require.NoError(tb, err)
 	testConfig := store.Get()
@@ -225,7 +237,7 @@ func Setup(tb testing.TB, options ...Option) *Helper {
 
 	filesystem := memory.New()
 	if settings.cluster == nil && store.Get().Cluster.Backend == "local" {
-		settings.cluster, err = local.New(store.Get().Cluster.NodeID, testClusterLogger{})
+		settings.cluster, err = local.New(settings.nodeID, testClusterLogger{})
 		require.NoError(tb, err)
 	}
 
@@ -237,21 +249,23 @@ func Setup(tb testing.TB, options ...Option) *Helper {
 	}
 
 	runtime, err := server.NewForTesting(context.Background(), server.TestingOverrides{
-		Configuration:       store,
-		Logger:              logger,
-		Persistence:         persistenceOverride,
-		Cache:               cache,
-		Cluster:             settings.cluster,
-		Mailer:              mailerOverride,
-		Filesystem:          filesystem,
-		AllowMissingJobs:    lifecycle != nil,
-		BuildInfo:           settings.buildInfo,
-		DesktopBuildCatalog: settings.desktopBuilds,
-		ServiceEnvironment:  settings.serviceEnvironment,
-		Plugins:             settings.plugins,
-		ExecutionHostDial:   settings.executionHostDial,
-		AssistantGateway:    settings.assistantGateway,
-		AssistantLimits:     settings.assistantLimits,
+		Configuration:        store,
+		NodeID:               settings.nodeID,
+		Logger:               logger,
+		Persistence:          persistenceOverride,
+		Cache:                cache,
+		Cluster:              settings.cluster,
+		Mailer:               mailerOverride,
+		Filesystem:           filesystem,
+		AllowMissingJobs:     lifecycle != nil,
+		AllowLoopbackCluster: settings.loopbackCluster,
+		BuildInfo:            settings.buildInfo,
+		DesktopBuildCatalog:  settings.desktopBuilds,
+		ServiceEnvironment:   settings.serviceEnvironment,
+		Plugins:              settings.plugins,
+		ExecutionHostDial:    settings.executionHostDial,
+		AssistantGateway:     settings.assistantGateway,
+		AssistantLimits:      settings.assistantLimits,
 	})
 	require.NoError(tb, err)
 	helper := &Helper{
@@ -289,6 +303,8 @@ func NewLifecycleStore() *LifecycleStore {
 	return &LifecycleStore{}
 }
 
+func (s *LifecycleStore) Settings() store.SettingsStore                       { return nil }
+func (s *LifecycleStore) SystemActivity() store.SystemActivityStore           { return nil }
 func (s *LifecycleStore) Institution() store.InstitutionStore                 { return lifecycleInstitutionStore{} }
 func (s *LifecycleStore) AccessPolicy() store.AccessPolicyStore               { return lifecycleAccessPolicyStore{} }
 func (s *LifecycleStore) PluginSettings() store.PluginSettingsStore           { return nil }

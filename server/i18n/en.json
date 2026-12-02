@@ -756,6 +756,10 @@
     "translation": "{{.Actor}} viewed {{.Resource}}"
   },
   {
+    "id": "audit.action.configuration.change",
+    "translation": "{{.Actor}} changed installation settings"
+  },
+  {
     "id": "audit.action.desktop_compatibility_policy.manage",
     "translation": "{{.Actor}} changed the desktop compatibility policy"
   },
@@ -1042,6 +1046,10 @@
   {
     "id": "audit.action.submission.view.override",
     "translation": "{{.Actor}} viewed {{.Resource}} through the administrator override"
+  },
+  {
+    "id": "audit.action.system_activity.view",
+    "translation": "{{.Actor}} viewed live exam activity"
   },
   {
     "id": "audit.action.user.manage",
@@ -2404,40 +2412,64 @@
     "translation": "output stopped at its row bound; more rows exist"
   },
   {
-    "id": "cli.config.error.read_flag",
-    "translation": "read config flag"
-  },
-  {
     "id": "cli.config.error.requires_subcommand",
-    "translation": "config requires a subcommand"
+    "translation": "config requires get, set, history, or rollback"
   },
   {
-    "id": "cli.config.flag.path",
-    "translation": "configuration file path (default config/config.json; env PROCTOR_CONFIG)"
+    "id": "cli.config.get.short",
+    "translation": "Print stored settings as JSON with secrets masked"
+  },
+  {
+    "id": "cli.config.history.arguments",
+    "translation": "history accepts at most one category"
+  },
+  {
+    "id": "cli.config.history.short",
+    "translation": "List revision authors, times, and changed paths"
+  },
+  {
+    "id": "cli.config.path.invalid",
+    "translation": "unknown settings path or category"
+  },
+  {
+    "id": "cli.config.path.required",
+    "translation": "enter one settings path"
+  },
+  {
+    "id": "cli.config.rollback.arguments",
+    "translation": "rollback requires a category and revision"
+  },
+  {
+    "id": "cli.config.rollback.invalid",
+    "translation": "enter a known category and a positive revision number"
+  },
+  {
+    "id": "cli.config.rollback.short",
+    "translation": "Save an earlier category revision as a new revision"
+  },
+  {
+    "id": "cli.config.set.invalid_flag",
+    "translation": "invalid flag for config set"
+  },
+  {
+    "id": "cli.config.set.secret_argument",
+    "translation": "read secrets from standard input without a value argument"
+  },
+  {
+    "id": "cli.config.set.secret_input",
+    "translation": "could not read a bounded secret from standard input"
+  },
+  {
+    "id": "cli.config.set.short",
+    "translation": "Save one setting or read a secret setting from standard input"
+  },
+  {
+    "id": "cli.config.set.value_required",
+    "translation": "enter exactly one value"
   },
   {
     "id": "cli.config.short",
-    "translation": "Inspect Proctor deployment configuration"
-  },
-  {
-    "id": "cli.config.show.environment_overrides",
-    "translation": "# environment overrides: {{.Names}}"
-  },
-  {
-    "id": "cli.config.show.flag.json",
-    "translation": "write the redacted configuration document as JSON"
-  },
-  {
-    "id": "cli.config.show.short",
-    "translation": "Print the effective configuration with every secret redacted"
-  },
-  {
-    "id": "cli.config.validate.short",
-    "translation": "Validate configuration without starting the server"
-  },
-  {
-    "id": "cli.config.validate.success",
-    "translation": "configuration is valid"
+    "translation": "Read and change the installation settings in PostgreSQL"
   },
   {
     "id": "cli.jobs.error.limit",

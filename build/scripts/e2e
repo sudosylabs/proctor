@@ -11,22 +11,20 @@
 
 set -eu
 
-if [ "$#" -lt 6 ]; then
-	printf 'usage: %s SERVER_BINARY CONFIG_EXAMPLE COMPOSE_FILE WEBAPP_DIR STATE_DIR PROJECT_NAME [PLAYWRIGHT_ARG...]\n' "$0" >&2
+if [ "$#" -lt 5 ]; then
+	printf 'usage: %s SERVER_BINARY COMPOSE_FILE WEBAPP_DIR STATE_DIR PROJECT_NAME [PLAYWRIGHT_ARG...]\n' "$0" >&2
 	exit 2
 fi
 
 server_binary=$1
-config_example=$2
-compose_file=$3
-webapp_directory=$4
-state_directory=$5
-project_name=$6
-shift 6
+compose_file=$2
+webapp_directory=$3
+state_directory=$4
+project_name=$5
+shift 5
 
 docker_command=${DOCKER_COMMAND:-docker}
 curl_command=${CURL_COMMAND:-curl}
-jq_command=${JQ_COMMAND:-jq}
 npm_command=${NPM_COMMAND:-npm}
 server_port=${PROCTOR_E2E_SERVER_PORT:-28065}
 postgres_port=${PROCTOR_E2E_POSTGRES_PORT:-25432}
@@ -84,48 +82,27 @@ rm -rf "$state_directory"
 mkdir -p "$state_directory/vfs"
 
 bootstrap_secret=$(openssl rand -hex 32)
-mail_key=$(openssl rand -base64 32 | tr -d '\n')
-mfa_key=$(openssl rand -base64 32 | tr -d '\n')
-
-"$jq_command" \
-	--arg listen "127.0.0.1:$server_port" \
-	--arg public "$server_url" \
-	--arg webapp "$webapp_directory/dist" \
-	--arg database "postgres://proctor:proctor@127.0.0.1:$postgres_port/proctor?sslmode=disable" \
-	--arg smtp "127.0.0.1:$smtp_port" \
-	--arg mail_key "$mail_key" \
-	--arg mfa_key "$mfa_key" \
-	--arg bootstrap "$bootstrap_secret" \
-	--arg vfs "$state_directory/vfs" \
-	'
-	.Server.ListenAddress = $listen |
-	.Server.PublicURL = $public |
-	.Server.WebappDirectory = $webapp |
-	.Database.DataSource = $database |
-	.Mail.Enabled = true |
-	.Mail.FromAddress = "no-reply@proctor.test" |
-	.Mail.SMTP.Address = $smtp |
-	.Mail.SMTP.MessageIDDomain = "proctor.test" |
-	.Mail.SecretSealing.EncryptionKey = $mail_key |
-	.VFS.Backend = "local" |
-	.VFS.Local.Root = $vfs |
-	.Cache.Backend = "memory" |
-	.Cluster.Backend = "local" |
-	.Authentication.Bootstrap.Secret = $bootstrap |
-	.Authentication.Bootstrap.DevelopmentMode = false |
-	.Authentication.MFA.Enabled = true |
-	.Authentication.MFA.EncryptionKey = $mfa_key |
-	.Log.Targets = [{
-		"Name": "console", "Type": "console", "Level": "info",
-		"Format": "json", "File": "", "QueueSize": 256,
-		"MaxSizeMB": 0, "MaxAgeDays": 0, "MaxBackups": 0,
-		"Compress": false
-	}]
-	' "$config_example" >"$state_directory/config.json"
+# This wrapping key and all fixtures here belong only to the disposable test database.
+PROCTOR_SETTINGS_KEY=$(openssl rand -base64 32 | tr -d '\n')
+PROCTOR_DATABASE="postgres://proctor:proctor@127.0.0.1:$postgres_port/proctor?sslmode=disable"
+export PROCTOR_DATABASE PROCTOR_SETTINGS_KEY
 
 # A previous interrupted run may have left the project behind.
 compose down --volumes --remove-orphans >/dev/null 2>&1 || true
 compose up --detach --wait postgres mailpit
+
+"$server_binary" migrate up
+"$server_binary" config set Server.ListenAddress "127.0.0.1:$server_port"
+"$server_binary" config set Server.PublicURL "$server_url"
+"$server_binary" config set Server.WebappDirectory "$webapp_directory/dist"
+"$server_binary" config set VFS.Local.Root "$state_directory/vfs"
+"$server_binary" config set Mail.FromAddress no-reply@proctor.test
+"$server_binary" config set Mail.SMTP.Address "127.0.0.1:$smtp_port"
+"$server_binary" config set Mail.SMTP.MessageIDDomain proctor.test
+"$server_binary" config set Mail.Enabled true
+printf '%s' "$bootstrap_secret" | "$server_binary" config set Authentication.Bootstrap.Secret
+"$server_binary" config set Authentication.MFA.Enabled true
+"$server_binary" config set Log.Targets.0.Format json
 
 attempt=0
 until "$curl_command" --fail --silent --max-time 2 "$mailpit_url/readyz" >/dev/null 2>&1; do
@@ -139,7 +116,7 @@ done
 
 # The default service environment of an ordinary build is production; only the
 # Desktop compatibility catalog depends on it, and the hosted pages do not.
-"$server_binary" serve --config "$state_directory/config.json" >"$state_directory/server.log" 2>&1 &
+"$server_binary" server >"$state_directory/server.log" 2>&1 &
 server_pid=$!
 
 attempt=0

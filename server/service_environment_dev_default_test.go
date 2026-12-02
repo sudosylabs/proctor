@@ -16,8 +16,5 @@ import (
 )
 
 func TestServiceEnvironmentBuildDefault(t *testing.T) {
-	t.Setenv("PROCTOR_SERVICE_ENVIRONMENT", "")
-	got, err := readServiceEnvironment()
-	require.NoError(t, err, "build default")
-	require.Equal(t, ServiceEnvironmentDev, got, "build default")
+	require.Equal(t, ServiceEnvironmentDev, defaultServiceEnvironment, "build default")
 }

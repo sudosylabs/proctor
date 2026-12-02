@@ -15,13 +15,17 @@ available.
 ## Systemd
 
 The unit in the repository, `deploy/systemd/proctor.service`, runs as the
-dedicated `proctor` user. It checks the configuration in `ExecStartPre`,
-starts `proctor serve`, and uses `Type=notify`.
+dedicated `proctor` user. It reads `/etc/proctor/proctor.env`, starts
+`proctor server`, and uses `Type=notify`. Set the database URL and settings
+key in that private environment file. Before starting the service, load the
+same environment in your operator shell and configure the local data root.
 
 ```sh
 install -o root -g root -m 0644 \
   /opt/proctor/deploy/systemd/proctor.service \
   /etc/systemd/system/proctor.service
+proctor migrate up
+proctor config set VFS.Local.Root /var/lib/proctor
 systemctl daemon-reload
 systemctl enable --now proctor
 systemctl status proctor
@@ -44,7 +48,6 @@ of its lifecycle:
 | Event | Notification |
 | --- | --- |
 | Shutdown begins, after readiness is withdrawn | `STOPPING=1` |
-| A `SIGHUP` reload (`systemctl reload proctor`) | `RELOADING=1` with `MONOTONIC_USEC`, then `READY=1`. It sends `READY=1` even after a failed reload that kept the running configuration |
 | Every half `WatchdogSec` while the node is healthy | `WATCHDOG=1` |
 
 The unit in the repository sets `WatchdogSec=60s`. Proctor checks its own
@@ -63,19 +66,18 @@ After `STOPPING=1` the keep-alives continue through the time-limited drain, so
 regularly takes longer than about half a minute, raise `WatchdogSec` in a
 drop-in. `WatchdogSec=0` turns the watchdog off.
 
-The unit uses `Type=notify` with an `ExecReload` that sends `SIGHUP`, which
-works on every supported systemd. On systemd 253 or newer you can set
-`Type=notify-reload` instead and remove `ExecReload`. Systemd then sends
-`SIGHUP` itself and waits for the same `RELOADING=1` and `READY=1` pair.
-
 ## Container
 
 Copy the `deploy/compose` example from the repository. Select an immutable
-image by tag and digest, and provide protected paths for configuration,
-environment, state, logs and secrets.
+image by tag and digest, and provide protected paths for state, logs and mounted
+secrets. Put the database URL and settings key in the private `proctor.env`
+file. Before starting the container, set the HTTP listener to its container
+interface.
 
 ```sh
-docker compose config
+docker compose config --quiet
+docker compose run --rm proctor migrate up
+docker compose run --rm proctor config set Server.ListenAddress 0.0.0.0:8065
 docker compose up --detach --wait
 docker compose ps
 ```
@@ -83,10 +85,25 @@ docker compose ps
 The application container runs as uid and gid `65532` and drops all
 capabilities. It has a read-only root filesystem and a size-limited `/tmp`
 that can't run programs. It mounts only the declared data and log paths as
-writable, plus configuration and secrets as read-only. Its healthcheck runs
+writable, plus secrets as read-only. Its healthcheck runs
 the packaged `proctor-healthcheck` against readiness.
 
-Don't build filled-in configuration or secrets into the image. Don't mount the
+If Proctor terminates TLS, replace the Compose healthcheck with the HTTPS
+example in `deploy/compose/compose.yaml`:
+
+```sh
+/opt/proctor/proctor-healthcheck \
+  --url https://127.0.0.1:8065/health/ready \
+  --server-name example.com \
+  --ca-file /run/secrets/proctor/issuer.pem
+```
+
+Set `--server-name` to the DNS name on the certificate. If the image's
+trust store already trusts the issuer, omit `--ca-file`. For a private CA,
+mount its public CA certificate in the secrets directory and pass its path.
+
+
+Don't build secrets into the image. Don't mount the
 Docker socket. The example runs on a single host to show a deployment. It is
 not active-active infrastructure.
 

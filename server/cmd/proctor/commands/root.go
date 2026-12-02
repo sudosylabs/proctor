@@ -48,9 +48,9 @@ func noArgs(command *cobra.Command, args []string) error {
 }
 
 type executors struct {
-	serve                 serveExecutor
-	validateConfig        configValidateExecutor
-	showConfig            configShowExecutor
+	serve serveExecutor
+
+	configuration         configurationCommands
 	clusterStatus         clusterStatusExecutor
 	listJobs              jobListExecutor
 	showJob               jobShowExecutor
@@ -66,9 +66,10 @@ type executors struct {
 
 func productionExecutors() executors {
 	return executors{
-		serve:                 serve,
-		validateConfig:        operator.ValidateConfig,
-		showConfig:            operator.ShowEffectiveConfiguration,
+		serve: serve,
+
+		configuration: configurationCommands{get: operator.GetConfiguration, set: operator.SetConfiguration,
+			history: operator.ConfigurationHistory, rollback: operator.RollbackConfiguration},
 		clusterStatus:         operator.InspectCluster,
 		listJobs:              operator.ListJobs,
 		showJob:               operator.ShowJob,
@@ -134,23 +135,16 @@ func newRootCommand(stdin io.Reader, stdout, stderr io.Writer, execute executors
 	root.SetIn(stdin)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
-	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+	root.SetFlagErrorFunc(func(command *cobra.Command, err error) error {
+		if command.Name() == "set" && command.Parent().Name() == "config" {
+			return newUsageError(text.value("cli.config.set.invalid_flag", "invalid flag for config set", nil))
+		}
 		return wrapUsageError(err)
 	})
-	root.PersistentFlags().StringP(
-		"config",
-		"c",
-		"",
-		text.value(
-			"cli.config.flag.path",
-			"configuration file path (default config/config.json; env PROCTOR_CONFIG)",
-			nil,
-		),
-	)
 
 	root.AddCommand(
 		newServeCommand(execute.serve, text),
-		newConfigCommand(execute.validateConfig, execute.showConfig, text),
+		newConfigCommand(execute.configuration, text),
 		newMigrateCommand(execute.migrateUp, execute.migrateStatus, execute.planMigrateDown, execute.migrateDown, text),
 		newClusterCommand(execute.clusterStatus, text),
 		newJobsCommand(execute.listJobs, execute.showJob, text),
@@ -172,12 +166,4 @@ func checkForRootUser(stderr io.Writer, effectiveUID func() int, text commandTex
 			nil,
 		),
 	)
-}
-
-func configPath(command *cobra.Command, text commandText) (string, error) {
-	path, err := command.Flags().GetString("config")
-	if err != nil {
-		return "", fmt.Errorf("%s: %w", text.value("cli.config.error.read_flag", "read config flag", nil), err)
-	}
-	return path, nil
 }

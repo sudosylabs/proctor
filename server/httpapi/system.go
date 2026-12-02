@@ -106,7 +106,37 @@ func systemResourceWithApplication(
 			Errors: []string{"request.invalid"},
 			Handle: h.activePlugins,
 		},
+		route.Endpoint{
+			Method: http.MethodGet,
+			Path:   "/system/activity",
+			Auth:   route.AuthSessionRequired,
+			Errors: []string{
+				"administration.unavailable",
+				"authorization.denied",
+				"authorization.request.invalid",
+				"authorization.unavailable",
+				"resource.not_found",
+			},
+			Handle: h.activity,
+		},
 	)
+}
+
+type systemActivityResponse struct {
+	OpenSittings     int64 `json:"open_sittings"`
+	ActiveAttempts   int64 `json:"active_attempts"`
+	LiveEnvironments int64 `json:"live_environments"`
+}
+
+func (h systemHandlers) activity(request route.Request) (route.Result, error) {
+	if h.app == nil {
+		return route.Result{}, route.ErrUnpresentable
+	}
+	counts, err := h.app.SystemActivity(request.Context, request.Invocation())
+	if err != nil {
+		return route.Result{}, err
+	}
+	return route.JSON(http.StatusOK, systemActivityResponse(counts)).WithHeaders(privateNoStoreHeaders()), nil
 }
 
 type systemPingResponse struct {

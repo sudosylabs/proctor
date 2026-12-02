@@ -8,17 +8,10 @@
 package oidc
 
 import (
-	"bytes"
 	"encoding/json"
-	"os"
-	"reflect"
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	"github.com/sudosylabs/proctor/server/config"
-	"github.com/sudosylabs/proctor/server/platform/externalauth"
-	"github.com/sudosylabs/proctor/server/plugin"
 )
 
 func TestSettingsAndSecretsAreThePluginsToCheck(t *testing.T) {
@@ -67,39 +60,4 @@ func TestSettingsAndSecretsAreThePluginsToCheck(t *testing.T) {
 	definition.Settings = json.RawMessage(`{"Issuer":"https://sso.example.edu","ClientSecret":"x"}`)
 	_, err = New(definition)
 	require.ErrorContains(t, err, `unknown field "ClientSecret"`, "the client secret belongs in Secrets")
-}
-
-func TestConfigurationExampleBuildsAProvider(t *testing.T) {
-	t.Parallel()
-
-	data, err := os.ReadFile("../../config/examples/oidc-provider.json")
-	require.NoError(t, err)
-	var provider config.ExternalAuthenticationProvider
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	require.NoError(t, decoder.Decode(&provider))
-	require.Equal(t, Type, provider.Type)
-
-	for document, example := range map[string]struct {
-		raw    json.RawMessage
-		fields int
-	}{
-		"settings": {provider.Settings, reflect.TypeOf(Settings{}).NumField()},
-		"secrets":  {provider.Secrets, reflect.TypeOf(Secrets{}).NumField()},
-	} {
-		var fields map[string]json.RawMessage
-		require.NoError(t, json.Unmarshal(example.raw, &fields))
-		require.Len(t, fields, example.fields, "the example names every %s field", document)
-		if document == "settings" {
-			var claims map[string]json.RawMessage
-			require.NoError(t, json.Unmarshal(fields["Claims"], &claims))
-			require.Len(t, claims, reflect.TypeOf(externalauth.ClaimMapping{}).NumField(), "the example names every claim")
-		}
-	}
-
-	_, err = New(plugin.IdentityProviderDefinition{
-		ID: provider.ID, AutoProvision: provider.AutoProvision,
-		Settings: provider.SettingsDocument(), Secrets: provider.SecretsDocument(),
-	})
-	require.NoError(t, err)
 }

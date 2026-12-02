@@ -48,7 +48,6 @@ Canonical configuration rendering behavioral reference
 Proctor's complete rendered deployment example was behaviorally compared with
 Mattermost revision c5835cd2b10e8c0ba0f7b71b9d7035721dbab36e, principally:
 
-- server/config/config.json;
 - server/public/model/config.go.
 
 The Mattermost model path is governed by the Apache License 2.0 exception in

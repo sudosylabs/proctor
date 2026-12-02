@@ -50,6 +50,8 @@ type hookStore struct {
 	closeErr       error
 }
 
+func (s *hookStore) SystemActivity() store.SystemActivityStore { return nil }
+
 func (s *hookStore) Institution() store.InstitutionStore                 { return hookInstitutionStore{} }
 func (s *hookStore) AccessPolicy() store.AccessPolicyStore               { return hookAccessPolicyStore{} }
 func (s *hookStore) PluginSettings() store.PluginSettingsStore           { return s.pluginSettings }
@@ -439,7 +441,6 @@ func newHookOverrides(t *testing.T) (server.TestingOverrides, *hookStore, *hookC
 	configuration, err := config.NewStore(
 		context.Background(),
 		config.NewMemoryStore(nil),
-		config.StoreOptions{LookupEnv: func(string) (string, bool) { return "", false }},
 	)
 	require.NoError(t, err)
 	logger, err := logging.New()
@@ -465,7 +466,6 @@ func newHookConfiguration(t *testing.T, events *hookCloseEvents) (*config.Store,
 	configuration, err := config.NewStore(
 		context.Background(),
 		backing,
-		config.StoreOptions{LookupEnv: func(string) (string, bool) { return "", false }},
 	)
 	require.NoError(t, err)
 	return configuration, backing

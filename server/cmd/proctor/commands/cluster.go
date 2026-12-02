@@ -18,6 +18,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/operator"
 )
 
@@ -38,12 +39,9 @@ func newClusterCommand(status clusterStatusExecutor, text commandText) *cobra.Co
 		Short: text.value("cli.cluster.status.short", "List serving node leases, discovery rows, and the schema version without writing", nil),
 		Args:  noArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
-			path, err := configPath(command, text)
-			if err != nil {
-				return err
-			}
+			database := config.ReadEnvironment().Database
 
-			result, err := status(command.Context(), path)
+			result, err := status(command.Context(), database)
 			if err != nil {
 				return err
 			}

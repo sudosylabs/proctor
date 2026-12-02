@@ -41,11 +41,11 @@ type RevertedMigration struct {
 // PlanMigrateDown reads, through a read-only session, which migrations
 // reverting steps would undo and which serving nodes are live. It refuses a
 // step count larger than the applied migrations.
-func PlanMigrateDown(ctx context.Context, configPath string, steps int) (_ MigrationRollbackPlan, resultErr error) {
+func PlanMigrateDown(ctx context.Context, dataSource string, steps int) (_ MigrationRollbackPlan, resultErr error) {
 	if steps <= 0 {
 		return MigrationRollbackPlan{}, errors.New("migration rollback steps must be greater than zero")
 	}
-	database, closeDatabase, err := openReadOnlyDatabase(ctx, configPath)
+	database, closeDatabase, err := openReadOnlyDatabase(ctx, dataSource)
 	if err != nil {
 		return MigrationRollbackPlan{}, err
 	}
@@ -82,8 +82,8 @@ func PlanMigrateDown(ctx context.Context, configPath string, steps int) (_ Migra
 // ErrServingNodeLive while any node holds a live lease. It returns the
 // resulting schema version. Reverting the baseline leaves an empty schema
 // and drops every table with its data.
-func MigrateDown(ctx context.Context, configPath string, steps int) (int, error) {
-	migrator, closeMigrator, err := openMigrator(ctx, configPath)
+func MigrateDown(ctx context.Context, dataSource string, steps int) (int, error) {
+	migrator, closeMigrator, err := openMigrator(ctx, dataSource)
 	if err != nil {
 		return 0, err
 	}

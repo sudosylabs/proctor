@@ -16,8 +16,6 @@ import (
 	"strconv"
 	"sync/atomic"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 const (
@@ -42,9 +40,7 @@ type systemdSupervisor struct {
 	// watchdogInterval is how often systemd expects a keep-alive; zero when
 	// the unit configures no watchdog for this process.
 	watchdogInterval time.Duration
-	monotonicNow     func() (time.Duration, error)
 	stopping         atomic.Bool
-	readySent        atomic.Bool
 }
 
 // newSystemdSupervisor returns nil when NOTIFY_SOCKET is absent. As
@@ -56,8 +52,7 @@ func newSystemdSupervisor(lookup func(string) string, pid int) *systemdSuperviso
 		return nil
 	}
 	supervisor := &systemdSupervisor{
-		notify:       systemdNotifier(socketPath),
-		monotonicNow: monotonicClock,
+		notify: systemdNotifier(socketPath),
 	}
 	if watchdogPID := lookup("WATCHDOG_PID"); watchdogPID != "" && watchdogPID != strconv.Itoa(pid) {
 		return supervisor
@@ -72,7 +67,6 @@ func (s *systemdSupervisor) ready(ctx context.Context) error {
 	if err := s.notify(ctx, systemdReadyMessage); err != nil {
 		return err
 	}
-	s.readySent.Store(true)
 	return nil
 }
 
@@ -81,28 +75,6 @@ func (s *systemdSupervisor) ready(ctx context.Context) error {
 func (s *systemdSupervisor) beginStopping(ctx context.Context) error {
 	s.stopping.Store(true)
 	return s.notify(ctx, systemdStoppingMessage)
-}
-
-// reload brackets a running node's reload with RELOADING=1 and READY=1.
-// During startup, only the server's own readiness notification can mark it ready.
-func (s *systemdSupervisor) reload(ctx context.Context, reload func(context.Context) error) error {
-	if s == nil || !s.readySent.Load() {
-		return reload(ctx)
-	}
-	if message, err := s.reloadingMessage(); err == nil {
-		_ = s.notify(ctx, message)
-	}
-	err := reload(ctx)
-	_ = s.ready(ctx)
-	return err
-}
-
-func (s *systemdSupervisor) reloadingMessage() (string, error) {
-	now, err := s.monotonicNow()
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("RELOADING=1\nMONOTONIC_USEC=%d", now.Microseconds()), nil
 }
 
 // keepAlive sends WATCHDOG=1 every half interval when the node has been live
@@ -154,14 +126,6 @@ func (g *watchdogGate) due(stopping bool) bool {
 	due := g.observedLive || stopping
 	g.observedLive = false
 	return due
-}
-
-func monotonicClock() (time.Duration, error) {
-	var now unix.Timespec
-	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &now); err != nil {
-		return 0, fmt.Errorf("read monotonic clock: %w", err)
-	}
-	return time.Duration(now.Nano()), nil
 }
 
 func systemdNotifier(socketPath string) func(context.Context, string) error {

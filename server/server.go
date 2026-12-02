@@ -25,13 +25,15 @@ import (
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/config"
+	"github.com/sudosylabs/proctor/server/internal/autocert"
 	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/pluginhost"
+	"github.com/sudosylabs/proctor/server/settings/runtime"
 )
 
 type options struct {
-	configPath       string
+	environment      *config.Environment
 	readyNotifier    ReadyNotifier
 	stoppingNotifier StoppingNotifier
 	// schema is schemaRequireCurrent for offline host commands, which must
@@ -61,14 +63,10 @@ type ReadyNotifier func(context.Context) error
 // logged and never delay or alter the shutdown sequence.
 type StoppingNotifier func(context.Context) error
 
-// WithConfigPath selects the configuration file New loads. An empty path
-// fails.
-func WithConfigPath(path string) Option {
+// WithEnvironment supplies the startup credentials that the command read.
+func WithEnvironment(environment config.Environment) Option {
 	return func(settings *options) error {
-		if path == "" {
-			return errors.New("configuration path is empty")
-		}
-		settings.configPath = path
+		settings.environment = &environment
 		return nil
 	}
 }
@@ -229,16 +227,16 @@ type httpServerSettings struct {
 }
 
 type httpTLSSettings struct {
-	mode                      config.ServerTLSMode
-	certificateFile           string
-	privateKeyFile            string
-	letsEncryptEmail          string
-	letsEncryptAcceptTOS      bool
-	letsEncryptCacheDirectory string
-	letsEncryptHostname       string
-	forwardHTTPToHTTPS        bool
-	httpListenAddress         string
-	redirectAuthority         string
+	mode                 config.ServerTLSMode
+	certificatePEM       string
+	privateKeyPEM        string
+	letsEncryptEmail     string
+	letsEncryptAcceptTOS bool
+	letsEncryptCache     autocert.Cache
+	letsEncryptHostname  string
+	forwardHTTPToHTTPS   bool
+	httpListenAddress    string
+	redirectAuthority    string
 }
 
 type runtimeSettings struct {
@@ -266,16 +264,15 @@ func runtimeSettingsFromConfig(settings config.Server) runtimeSettings {
 		shutdownTimeout:   settings.ShutdownTimeout.Duration,
 		maxHeaderBytes:    settings.MaxHeaderBytes,
 		tls: httpTLSSettings{
-			mode:                      settings.TLS.Mode,
-			certificateFile:           settings.TLS.CertificateFile,
-			privateKeyFile:            settings.TLS.PrivateKeyFile,
-			letsEncryptEmail:          settings.TLS.LetsEncrypt.Email,
-			letsEncryptAcceptTOS:      settings.TLS.LetsEncrypt.AcceptTermsOfService,
-			letsEncryptCacheDirectory: settings.TLS.LetsEncrypt.CacheDirectory,
-			letsEncryptHostname:       settings.LetsEncryptHostname(),
-			forwardHTTPToHTTPS:        settings.TLS.ForwardHTTPToHTTPS,
-			httpListenAddress:         settings.TLS.HTTPListenAddress,
-			redirectAuthority:         authority,
+			mode:                 settings.TLS.Mode,
+			certificatePEM:       settings.TLS.CertificatePEM,
+			privateKeyPEM:        settings.TLS.PrivateKeyPEM,
+			letsEncryptEmail:     settings.TLS.LetsEncrypt.Email,
+			letsEncryptAcceptTOS: settings.TLS.LetsEncrypt.AcceptTermsOfService,
+			letsEncryptHostname:  settings.LetsEncryptHostname(),
+			forwardHTTPToHTTPS:   settings.TLS.ForwardHTTPToHTTPS,
+			httpListenAddress:    settings.TLS.HTTPListenAddress,
+			redirectAuthority:    authority,
 		},
 	}
 }
@@ -295,6 +292,8 @@ func canonicalPublicURLAuthority(publicURL *url.URL) string {
 }
 
 type runtimeComponents struct {
+	settingsWatcher *runtime.Watcher
+
 	platform              runtimeComponent
 	reconciler            runtimeReconciler
 	administratorRecovery runtimeAdministratorRecovery
@@ -387,14 +386,14 @@ func New(ctx context.Context, optionValues ...Option) (*Server, error) {
 		}
 	}
 
-	environment, err := readServiceEnvironment()
-	if err != nil {
-		return nil, err
+	environment := settings.environment
+	if environment == nil {
+		value := config.ReadEnvironment()
+		environment = &value
 	}
-
 	result, err := composeNode(ctx, compositionInput{
-		configPath:         settings.configPath,
-		serviceEnvironment: environment,
+		environment:        *environment,
+		serviceEnvironment: defaultServiceEnvironment,
 		schema:             settings.schema,
 	})
 	if err != nil {
@@ -508,6 +507,13 @@ func (s *Server) startupStages() []startupStage {
 			start:   s.components.servingLease.Start,
 			verify:  s.verifyServingNodeLease,
 			entered: func(ctx context.Context) { s.components.logger.InfoContext(ctx, "serving node lease started") },
+		})
+	}
+
+	if s.components.settingsWatcher != nil {
+		stages = append(stages, startupStage{
+			name:  "start configuration watcher",
+			start: s.components.settingsWatcher.Start,
 		})
 	}
 
@@ -794,62 +800,6 @@ func (s *Server) Live() bool {
 // Ready reports whether the server can currently accept traffic.
 func (s *Server) Ready() bool {
 	return s.components.readiness.Ready()
-}
-
-// Reload re-reads the configuration file and applies it as one change, then
-// reloads the static TLS certificates of the HTTP and metrics listeners. The
-// host process calls it on SIGHUP. Each step is independent: a failure keeps
-// that step's current state, is logged, and is returned joined. Changed
-// settings that apply only at startup keep their running values and are
-// named in a warning.
-func (s *Server) Reload(ctx context.Context) error {
-	var result error
-	if reloader, ok := s.components.platform.(configurationReloader); ok {
-		reloaded, err := reloader.ReloadConfiguration(ctx)
-		switch {
-		case err != nil:
-			result = errors.Join(result, fmt.Errorf("reload configuration: %w", err))
-			s.components.logger.ErrorContext(ctx, "configuration reload failed; keeping the current configuration", logging.Err(err))
-		case len(reloaded.RestartRequired) > 0:
-			s.components.logger.WarnContext(
-				ctx,
-				"configuration reloaded; changed settings that require a restart keep their running values",
-				logging.String("restart_required", strings.Join(reloaded.RestartRequired, ", ")),
-			)
-		default:
-			s.components.logger.InfoContext(ctx, "configuration reloaded")
-		}
-	}
-
-	s.httpMu.Lock()
-	httpServer := s.http
-	s.httpMu.Unlock()
-	if reloader, ok := httpServer.(certificateReloader); ok {
-		if err := reloader.ReloadCertificates(); err != nil {
-			result = errors.Join(result, fmt.Errorf("reload TLS certificates: %w", err))
-			s.components.logger.ErrorContext(ctx, "TLS certificate reload failed; keeping the current certificate", logging.Err(err))
-		}
-	}
-
-	if reloader, ok := s.components.metrics.(certificateReloader); ok {
-		if err := reloader.ReloadCertificates(); err != nil {
-			result = errors.Join(result, fmt.Errorf("reload metrics TLS certificates: %w", err))
-			s.components.logger.ErrorContext(ctx, "metrics TLS certificate reload failed; keeping the current certificate", logging.Err(err))
-		}
-	}
-
-	return result
-}
-
-// certificateReloader is the capability Reload uses on the HTTP runtime and the
-// metrics listener to reload operator-managed TLS key pairs.
-type certificateReloader interface {
-	ReloadCertificates() error
-}
-
-// configurationReloader is the platform capability Reload uses.
-type configurationReloader interface {
-	ReloadConfiguration(context.Context) (config.ReloadResult, error)
 }
 
 func (s *Server) servingNodeLeaseFailures() <-chan error {

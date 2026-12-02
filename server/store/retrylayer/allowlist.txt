@@ -17,6 +17,7 @@ Store.ValidateSchema                                       always
 
 InstitutionStore.Get                                       always
 InstitutionStore.GetSingleton                              always
+SystemActivityStore.Read                                    always
 
 AcademicUnitStore.Get                                      always
 AcademicUnitStore.ListChildren                             always
@@ -262,3 +263,14 @@ AuditExportStore.TopologyRevision                         always
 JobStore.RecoverLostAttempts                               always
 JobStore.NextDue                                           always
 JobStore.QueueDepth                                        always
+
+
+SettingsStore.ListCategories                               always
+SettingsStore.ListHistory                                  always
+SettingsStore.GetRevision                                  always
+SettingsStore.PreviousRevision                             always
+SettingsStore.ListKeys                                     always
+SettingsStore.UpsertNode                                   always
+SettingsStore.DeleteInactiveNodes                          always
+SettingsStore.GetCertificate                               always
+SettingsStore.DeleteCertificate                            always

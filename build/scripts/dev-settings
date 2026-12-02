@@ -1,0 +1,73 @@
+#!/bin/sh
+# Copyright 2026 Sudosy Labs
+# SPDX-License-Identifier: AGPL-3.0-only
+
+set -eu
+
+binary=$1
+mode=$2
+secrets=$3
+listen=$4
+public_url=$5
+webapp=$6
+redis=$7
+s3=$8
+smtp=$9
+shift 9
+metrics_listen=$1
+certificate=$2
+private_key=$3
+tracing=$4
+log_file=$5
+jq_command=${JQ_COMMAND:-jq}
+
+set_value() {
+	"$binary" config set "$@"
+}
+
+"$binary" migrate up
+if [ "$mode" = local ]; then
+	set_value Cluster.Backend local
+fi
+set_value Server.ListenAddress "$listen"
+set_value Server.PublicURL "$public_url"
+set_value Server.WebappDirectory "$webapp"
+set_value Cache.Redis.Addresses "$("$jq_command" -cn --arg address "$redis" '[$address]')"
+set_value Cache.Namespace proctor-dev
+set_value Cache.Backend redis
+# These access keys belong only to the disposable development MinIO service.
+"$jq_command" -cn --arg endpoint "$s3" '{
+	Endpoint:$endpoint,AccessKey:"proctorminio",SecretKey:"proctorminio-secret",
+	SessionToken:"",Bucket:"proctor-dev",Region:"us-east-1",Secure:false
+}' | set_value VFS.S3
+set_value VFS.Backend s3
+set_value Mail.FromAddress no-reply@proctor.local
+set_value Mail.SMTP.Address "$smtp"
+set_value Mail.Enabled true
+set_value Authentication.Bootstrap.Secret < "$secrets/bootstrap-secret"
+set_value Authentication.MFA.Enabled true
+set_value Authentication.AccountRecovery.RateLimit.MaximumSourceAttempts 10000
+"$binary" config get Metrics |
+	"$jq_command" --arg address "$metrics_listen" --arg certificate "$certificate" --arg key "$private_key" \
+		--rawfile bearer "$secrets/metrics-token" '
+		.Enabled = true | .ListenAddress = $address | .TLS.CertificateFile = $certificate |
+		.TLS.PrivateKeyFile = $key | .BearerToken = ($bearer | rtrimstr("\n"))
+	' | set_value Metrics
+set_value Tracing.EndpointURL "$tracing"
+set_value Tracing.Enabled true
+if [ -n "$log_file" ]; then
+	set_value Log.Targets "$("$jq_command" -cn --arg file "$log_file" '[{
+		Name:"console",Type:"console",Level:"info",Format:"text",QueueSize:256
+	},{
+		Name:"file",Type:"file",Level:"debug",Format:"json",File:$file,
+		QueueSize:256,MaxSizeMB:100,MaxAgeDays:7,MaxBackups:5
+	}]')"
+else
+	set_value Log.Targets '[{"Name":"console","Type":"console","Level":"info","Format":"json","QueueSize":256}]'
+fi
+if [ "$mode" = cluster ]; then
+	set_value Cluster.Memberlist.AllowPublicBind true
+	set_value Cluster.Memberlist.BindAddress 0.0.0.0:7946
+	set_value Cluster.Memberlist.SeedAddresses '["node-a:7946","node-b:7946","node-c:7946"]'
+	set_value Cluster.Backend memberlist
+fi

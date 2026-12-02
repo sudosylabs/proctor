@@ -67,7 +67,7 @@ logs are kept.
 
 ## Changing logging while the server runs
 
-On a reload, Proctor checks the whole configuration file before it builds the
+When a stored logging revision arrives, Proctor validates it before it builds the
 new logging pipeline. If the new logging setup fails, Proctor reports the
 error through the logger it already has, rather than acting as if the new
 target is working. Check that the target you expect is working after every

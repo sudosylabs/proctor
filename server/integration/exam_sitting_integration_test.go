@@ -39,14 +39,13 @@ func TestExamSittingIntegration(t *testing.T) {
 	offset := &sqlstore.TestClockOffset{}
 	persistence := openAuthenticationStoreWithClock(t, dataSource, offset)
 	secondaryPersistence := openAuthenticationPeerStore(t, dataSource, offset)
-	configure := func(nodeID string) func(*config.Config) {
+	configure := func(_ string) func(*config.Config) {
 		return func(cfg *config.Config) {
-			cfg.Cluster.NodeID = nodeID
 			cfg.Server.ListenAddress = "127.0.0.1:0"
 		}
 	}
-	helper := testlib.Setup(t, testlib.WithConfig(configure("exam-sitting-node-a")), testlib.WithStore(persistence))
-	secondary := testlib.Setup(t, testlib.WithConfig(configure("exam-sitting-node-b")), testlib.WithStore(secondaryPersistence))
+	helper := testlib.Setup(t, testlib.WithNodeID("exam-sitting-node-a"), testlib.WithConfig(configure("")), testlib.WithStore(persistence))
+	secondary := testlib.Setup(t, testlib.WithNodeID("exam-sitting-node-b"), testlib.WithConfig(configure("")), testlib.WithStore(secondaryPersistence))
 	ctx := context.Background()
 	const password = "correct horse battery staple"
 

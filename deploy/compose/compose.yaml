@@ -5,19 +5,21 @@ services:
     image: ${PROCTOR_IMAGE_REF:?set PROCTOR_IMAGE_REF to an immutable tag-and-digest image reference}
     env_file:
       - path: ./proctor.env
-        required: false
+        required: true
     ports:
       - ${PROCTOR_BIND_ADDRESS:-127.0.0.1}:${PROCTOR_HTTP_PORT:-8065}:8065
       - ${PROCTOR_METRICS_BIND_ADDRESS:-127.0.0.1}:${PROCTOR_METRICS_PORT:-8067}:8067
       - ${PROCTOR_CLUSTER_BIND_ADDRESS:-127.0.0.1}:${PROCTOR_CLUSTER_PORT:-7946}:7946/tcp
       - ${PROCTOR_CLUSTER_BIND_ADDRESS:-127.0.0.1}:${PROCTOR_CLUSTER_PORT:-7946}:7946/udp
     volumes:
-      - ${PROCTOR_CONFIG_PATH:-./config.json}:/etc/proctor/config.json:ro
-      - ${PROCTOR_DATA_PATH:-./data}:/var/lib/proctor
+      - ${PROCTOR_DATA_PATH:-./data}:/opt/proctor/data
       - ${PROCTOR_LOG_PATH:-./logs}:/var/log/proctor
       - ${PROCTOR_SECRET_PATH:-./secrets}:/run/secrets/proctor:ro
     healthcheck:
       test: [CMD, /opt/proctor/proctor-healthcheck]
+      # For built-in TLS, replace the test above and set your DNS name and CA.
+      # Omit --ca-file and its argument when the image already trusts the issuer.
+      # test: ["CMD", "/opt/proctor/proctor-healthcheck", "--url", "https://127.0.0.1:8065/health/ready", "--server-name", "example.com", "--ca-file", "/run/secrets/proctor/issuer.pem"]
       interval: 10s
       timeout: 3s
       retries: 12

@@ -92,15 +92,12 @@ package:
 	@test ! -e "$(PACKAGE_DIR)" || (echo 'package output already exists; choose a new PACKAGE_DIR or remove it explicitly' >&2; exit 2)
 	@test -f "$(WEBAPP_DIST_DIR)/index.html" || (echo 'webapp distribution is missing index.html; run the root package target' >&2; exit 2)
 	@test -f "$(WEBAPP_DIST_DIR)/webapp-build.json" || (echo 'webapp distribution is missing webapp-build.json; run the root package target' >&2; exit 2)
-	mkdir -p "$(PACKAGE_DIR)/config" "$(PACKAGE_DIR)/webapp/dist"
+	mkdir -p "$(PACKAGE_DIR)/webapp/dist"
 	go build $(GO_BUILD_FLAGS) -ldflags '$(GO_LDFLAGS)' -o "$(PACKAGE_DIR)/proctor" ./cmd/proctor
 	go build $(GO_BUILD_FLAGS) -ldflags '$(GO_LDFLAGS)' -o "$(PACKAGE_DIR)/proctor-healthcheck" ./cmd/proctor-healthcheck
-	cp config/config.example.json "$(PACKAGE_DIR)/config/config.example.json"
-	cp -R config/examples "$(PACKAGE_DIR)/config/examples"
 	cp -R "$(WEBAPP_DIST_DIR)/." "$(PACKAGE_DIR)/webapp/dist"
 	cp LICENSE NOTICE "$(PACKAGE_DIR)/"
 	cp -R LICENSES "$(PACKAGE_DIR)/LICENSES"
-	@test ! -e "$(PACKAGE_DIR)/config/config.json"
 
 mail-templates-install:
 	$(MAKE) -C templates install
@@ -178,7 +175,7 @@ integration-all:
 # PostgreSQL-backed packages, so a new test runs without editing this file.
 # Only tests owned by a target with another service are skipped here; the S3
 # variants in the module-root package skip themselves without VFS_S3_*.
-INTEGRATION_POSTGRES_PACKAGES := . ./app ./integration ./cmd/proctor/commands ./store/sqlstore
+INTEGRATION_POSTGRES_PACKAGES := . ./app ./integration ./cmd/proctor/commands ./settings/runtime ./store/sqlstore
 INTEGRATION_POSTGRES_SKIP := ^(TestWebSocket(Integration|TwoNodeConformance)|TestTransactionalMailPhaseCertification)$$
 
 integration-postgres:

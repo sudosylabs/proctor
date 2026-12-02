@@ -33,10 +33,10 @@ func newDevCommand() *cobra.Command {
 		"Private dataset journal and manifest directory (relative to working directory)",
 	)
 	seed.Flags().StringVar(
-		&options.EnvironmentFile,
-		"environment-file",
-		".build/dev/secrets/environment",
-		"Generated bootstrap environment file (relative to working directory)",
+		&options.BootstrapSecretFile,
+		"bootstrap-secret-file",
+		".build/dev/secrets/bootstrap-secret",
+		"Generated bootstrap secret file (relative to working directory)",
 	)
 	seed.Flags().StringVar(&options.Profile, "profile", "desktop", "Dataset size: small, desktop, or large")
 	seed.Flags().Int64Var(&options.Seed, "seed", 42, "Reproducible synthetic-content seed; credentials remain random")

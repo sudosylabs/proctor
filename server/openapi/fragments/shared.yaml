@@ -1689,6 +1689,7 @@ components:
         - class.members.manage
         - class.members.view
         - class.view
+        - configuration.change
         - desktop_compatibility_policy.manage
         - desktop_registration.rename
         - desktop_registration.revoke
@@ -1761,6 +1762,7 @@ components:
         - submission.review.override
         - submission.view
         - submission.view.override
+        - system_activity.view
         - user.manage
         - user.mfa.reset
         - user.profile_picture.manage

@@ -22,12 +22,8 @@ providers after a successful reload, without a restart.
 
 | Path and default | What it does and accepted values |
 | --- | --- |
-| `Authentication.Bootstrap.Secret`<br />Default: empty | The credential that protects the one-time public setup route. If you set it, it must be `32` to `512` bytes, with no control characters and no leading or trailing whitespace. Secret. Set it before you expose a fresh installation. |
-| `Authentication.Bootstrap.DevelopmentMode`<br />Default: `true` | Lets the process generate its own bootstrap material, but only for a fresh local development installation. Proctor accepts it only when both `Server.ListenAddress` and `Server.PublicURL` use literal loopback addresses. Set it to `false` anywhere other than local development. |
-
-Development mode depends on loopback addresses on purpose, not just on an
-environment name. An installation that isn't on loopback must be given a
-bootstrap secret explicitly, through protected configuration.
+| `Authentication.Bootstrap.Secret`<br />Initial value: generated | The credential that protects the one-time public setup route. If you set it, it must be `32` to `512` bytes, with no control characters and no leading or trailing whitespace. Secret. Set a known value through private standard input before setup. |
+| `Authentication.Bootstrap.DevelopmentMode`<br />Default: `false` | Restricts development mode to literal loopback addresses in both `Server.ListenAddress` and `Server.PublicURL`. Database-backed startup uses the stored setup secret in either mode. |
 
 ## Password policy and hashing
 

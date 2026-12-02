@@ -19,7 +19,7 @@ type MailSMTP struct {
 	LocalName       string   `json:"LocalName"`
 	Security        string   `json:"Security"`
 	Username        string   `json:"Username"`
-	Password        string   `json:"Password"`
+	Password        string   `json:"Password" secret:"Address,Security,Authentication,Username"`
 	Authentication  string   `json:"Authentication"`
 	Timeout         Duration `json:"Timeout"`
 	MessageIDDomain string   `json:"MessageIDDomain"`
@@ -30,8 +30,8 @@ type MailSMTP struct {
 // SecretSealing holds the AES-256 key that seals new values and the bounded
 // ring of older keys that still read values sealed before rotation.
 type SecretSealing struct {
-	EncryptionKey  string   `json:"EncryptionKey"`
-	DecryptionKeys []string `json:"DecryptionKeys"`
+	EncryptionKey  string   `json:"EncryptionKey" secret:"-"`
+	DecryptionKeys []string `json:"DecryptionKeys" secret:"-"`
 }
 
 type Mail struct {

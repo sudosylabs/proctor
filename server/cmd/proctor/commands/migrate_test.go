@@ -17,27 +17,27 @@ import (
 )
 
 func TestMigrateCommandsUseNarrowServerOperations(t *testing.T) {
-	t.Parallel()
+	t.Setenv("PROCTOR_DATABASE", "postgres://db.example/proctor")
 
 	execute := testExecutors()
 	execute.migrateUp = func(_ context.Context, path string) (int, error) {
-		require.Equal(t, "/etc/proctor.json", path)
+		require.Equal(t, "postgres://db.example/proctor", path)
 		return 7, nil
 	}
 	execute.migrateStatus = func(_ context.Context, path string) (operator.MigrationStatus, error) {
-		require.Equal(t, "/etc/proctor.json", path)
+		require.Equal(t, "postgres://db.example/proctor", path)
 		return operator.MigrationStatus{DatabaseVersion: 5, ServerVersion: 7, PendingMigrations: 2}, nil
 	}
 
 	code, stdout, stderr := executeForTest(
-		context.Background(), []string{"migrate", "up", "--config", "/etc/proctor.json"}, nil, execute,
+		context.Background(), []string{"migrate", "up"}, nil, execute,
 	)
 	require.Equal(t, 0, code, "up: code")
 	require.Equal(t, "database schema migrated to version 7\n", stdout, "up: code")
 	require.Empty(t, stderr, "up: code")
 
 	code, stdout, stderr = executeForTest(
-		context.Background(), []string{"migrate", "status", "--config", "/etc/proctor.json"}, nil, execute,
+		context.Background(), []string{"migrate", "status"}, nil, execute,
 	)
 	require.Equal(t, 0, code, "status: code")
 	require.Equal(t, "database schema version 5; server schema version 7; pending migrations 2\n", stdout, "status: code")

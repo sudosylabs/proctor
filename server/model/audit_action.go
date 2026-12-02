@@ -27,6 +27,7 @@ const (
 	ActionAuthenticationEmailChangeUndo           Action = "authentication.email_change.undo"
 	ActionAuthenticationAdministratorRecovery     Action = "authentication.administrator_recovery"
 	ActionAuthenticationAdministratorMFAReset     Action = "authentication.administrator_mfa_reset"
+	ActionConfigurationChange                     Action = "configuration.change"
 	ActionInstallationBootstrap                   Action = "installation.bootstrap"
 	ActionRoleSystemAdminReconcile                Action = "role.system_admin.reconcile"
 	ActionInvitationAccept                        Action = "invitation.accept"

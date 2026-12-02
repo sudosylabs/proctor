@@ -85,8 +85,7 @@ func Default() Config {
 			ExportTimeout:   Duration{Duration: 10 * time.Second},
 			ShutdownTimeout: Duration{Duration: 5 * time.Second},
 		},
-		Database: Database{ //nolint:gosec // G101: the development database the compose stack defines; deployments configure their own.
-			DataSource:            "postgres://proctor:proctor@127.0.0.1:15432/proctor?sslmode=disable",
+		Database: Database{
 			MaxOpenConnections:    40,
 			MaxIdleConnections:    40,
 			ConnectionMaxLifetime: Duration{Duration: 30 * time.Minute},
@@ -110,10 +109,8 @@ func Default() Config {
 		},
 		Cluster: Cluster{
 			Backend: "local",
-			NodeID:  "local",
 			Memberlist: ClusterMemberlist{
 				BindAddress:        "127.0.0.1:7946",
-				AdvertiseAddress:   "127.0.0.1:7946",
 				DecryptionKeys:     []string{},
 				SeedAddresses:      []string{},
 				DiscoveryTTL:       Duration{Duration: 30 * time.Second},
@@ -203,67 +200,15 @@ func cloneSlice[T any](values []T) []T {
 
 // Redacted returns a safe copy for display.
 func (c Config) Redacted() Config {
-	redacted := c.Clone()
-	if redacted.Database.DataSource != "" {
-		redacted.Database.DataSource = "[redacted]"
+	raw, err := maskedDocument(c, "[redacted]")
+	if err != nil {
+		return Config{}
 	}
-
-	redacted.Cache.Redis.Password = redactSecret(redacted.Cache.Redis.Password)
-	redacted.Metrics.BearerToken = redactSecret(redacted.Metrics.BearerToken)
-	for name, value := range redacted.Tracing.Headers {
-		redacted.Tracing.Headers[name] = redactSecret(value)
+	var result Config
+	if json.Unmarshal(raw, &result) != nil {
+		return Config{}
 	}
-
-	redacted.Cluster.Memberlist.EncryptionKey = redactSecret(redacted.Cluster.Memberlist.EncryptionKey)
-	for index := range redacted.Cluster.Memberlist.DecryptionKeys {
-		redacted.Cluster.Memberlist.DecryptionKeys[index] = redactSecret(
-			redacted.Cluster.Memberlist.DecryptionKeys[index],
-		)
-	}
-
-	redacted.Mail.SMTP.Password = redactSecret(redacted.Mail.SMTP.Password)
-	redactPlugins(redacted.Plugins)
-	redactExecution(&redacted.Execution)
-	redactAssistant(&redacted.Assistant)
-	redacted.Mail.SecretSealing.EncryptionKey = redactSecret(
-		redacted.Mail.SecretSealing.EncryptionKey,
-	)
-	for index := range redacted.Mail.SecretSealing.DecryptionKeys {
-		redacted.Mail.SecretSealing.DecryptionKeys[index] = redactSecret(
-			redacted.Mail.SecretSealing.DecryptionKeys[index],
-		)
-	}
-
-	redacted.VFS.S3.AccessKey = redactSecret(redacted.VFS.S3.AccessKey)
-	redacted.VFS.S3.SecretKey = redactSecret(redacted.VFS.S3.SecretKey)
-	redacted.VFS.S3.SessionToken = redactSecret(redacted.VFS.S3.SessionToken)
-	redacted.Authentication.MFA.EncryptionKey = redactSecret(
-		redacted.Authentication.MFA.EncryptionKey,
-	)
-	for index := range redacted.Authentication.MFA.DecryptionKeys {
-		redacted.Authentication.MFA.DecryptionKeys[index] = redactSecret(
-			redacted.Authentication.MFA.DecryptionKeys[index],
-		)
-	}
-
-	redacted.Authentication.Bootstrap.Secret = redactSecret(
-		redacted.Authentication.Bootstrap.Secret,
-	)
-	for index := range redacted.Authentication.External.Providers {
-		provider := &redacted.Authentication.External.Providers[index]
-		if provider.SecretsDocument() != nil {
-			provider.Secrets = json.RawMessage(`"[redacted]"`)
-		}
-	}
-
-	return redacted
-}
-
-func redactSecret(value string) string {
-	if value == "" {
-		return ""
-	}
-	return "[redacted]"
+	return result
 }
 
 func (c Config) RedactedJSON() ([]byte, error) {
@@ -306,7 +251,7 @@ func (c Config) Validate() error {
 	if strings.TrimSpace(c.Server.WebappDirectory) == "" || strings.ContainsRune(c.Server.WebappDirectory, '\x00') {
 		add("server.webapp_directory", "must be a non-empty path without null bytes")
 	}
-	validateServerTLS(c.Server, c.Cluster, add)
+	validateServerTLS(c.Server, add)
 	validateMetrics(c.Metrics, c.Server, add)
 	validateTracing(c.Tracing, add)
 	validateServerLimits(c.Server, add)

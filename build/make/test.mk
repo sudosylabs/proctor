@@ -62,7 +62,7 @@ e2e: dev-tools webapp-build ## Run the browser end-to-end suite against one real
 		PROCTOR_E2E_SERVER_PORT='$(PROCTOR_E2E_SERVER_PORT)' PROCTOR_E2E_POSTGRES_PORT='$(PROCTOR_E2E_POSTGRES_PORT)' \
 		PROCTOR_E2E_MAILPIT_SMTP_PORT='$(PROCTOR_E2E_MAILPIT_SMTP_PORT)' PROCTOR_E2E_MAILPIT_HTTP_PORT='$(PROCTOR_E2E_MAILPIT_HTTP_PORT)' \
 		PROCTOR_POSTGRES_IMAGE='$(PROCTOR_POSTGRES_IMAGE)' MAILPIT_IMAGE='$(PROCTOR_MAILPIT_IMAGE)' \
-		"$(ROOT_DIR)/build/scripts/e2e" "$(E2E_DIR)/bin/proctor" "$(SERVER_DIR)/config/config.example.json" \
+		"$(ROOT_DIR)/build/scripts/e2e" "$(E2E_DIR)/bin/proctor" \
 		"$(SERVER_DIR)/compose.yaml" "$(WEBAPP_DIR)" "$(E2E_DIR)/run" '$(PROCTOR_E2E_COMPOSE_PROJECT_NAME)' $(E2E_ARGS)
 
 independent-modules: ## Verify every Go module outside workspace assistance.

@@ -8,7 +8,6 @@
 package config
 
 import (
-	"errors"
 	"math"
 	"net/http"
 	"net/url"
@@ -54,7 +53,7 @@ type Tracing struct {
 	// Headers are sent with every export, typically an API key. Values are
 	// secrets: always redacted, never logged, and refused over plain http
 	// unless the collector is on loopback.
-	Headers         map[string]string `json:"Headers"`
+	Headers         map[string]string `json:"Headers" secret:"EndpointURL"`
 	ExportTimeout   Duration          `json:"ExportTimeout"`
 	ShutdownTimeout Duration          `json:"ShutdownTimeout"`
 }
@@ -123,36 +122,4 @@ func validateTracingHeaders(headers map[string]string, plaintextRemoteEndpoint b
 
 		canonical[key] = struct{}{}
 	}
-}
-
-// errMalformedTracingHeaders is deliberately value-free: the rejected input
-// is a credential and must not reach a log or terminal.
-var errMalformedTracingHeaders = errors.New(
-	"must be comma-separated name=value pairs with percent-encoded values",
-)
-
-// parseTracingHeaders reads the OTEL_EXPORTER_OTLP_HEADERS format:
-// comma-separated name=value pairs with percent-encoded values. Like the
-// OpenTelemetry SDK it skips empty members, so empty input clears every header.
-func parseTracingHeaders(input string) (map[string]string, error) {
-	headers := map[string]string{}
-	for _, pair := range strings.Split(input, ",") {
-		if strings.TrimSpace(pair) == "" {
-			continue
-		}
-		name, encoded, found := strings.Cut(pair, "=")
-		if !found {
-			return nil, errMalformedTracingHeaders
-		}
-		value, err := url.PathUnescape(encoded)
-		if err != nil {
-			return nil, errMalformedTracingHeaders
-		}
-		name = strings.TrimSpace(name)
-		if _, duplicate := headers[name]; duplicate || name == "" {
-			return nil, errMalformedTracingHeaders
-		}
-		headers[name] = strings.TrimSpace(value)
-	}
-	return headers, nil
 }

@@ -24,7 +24,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -55,8 +54,8 @@ func TestHTTPRuntimeConfiguresStaticTLS(t *testing.T) {
 	settings := config.Default().Server
 	settings.PublicURL = "https://proctor.example.edu"
 	settings.TLS.Mode = "static"
-	settings.TLS.CertificateFile = "certificate.pem"
-	settings.TLS.PrivateKeyFile = "private-key.pem"
+	settings.TLS.CertificatePEM = "certificate.pem"
+	settings.TLS.PrivateKeyPEM = "private-key.pem"
 	runtime := newStandardHTTPRuntimeForTest(t, settings)
 
 	require.NotNil(t, runtime.primary.TLSConfig)
@@ -68,12 +67,12 @@ func TestHTTPRuntimeConfiguresStaticTLS(t *testing.T) {
 func TestHTTPRuntimeServesStaticTLSWithoutNetwork(t *testing.T) {
 	t.Parallel()
 
-	certificateFile, privateKeyFile := writeTestCertificate(t)
+	certificatePEM, privateKeyPEM := testCertificatePEM(t)
 	settings := config.Default().Server
 	settings.PublicURL = "https://proctor.example.edu"
 	settings.TLS.Mode = "static"
-	settings.TLS.CertificateFile = certificateFile
-	settings.TLS.PrivateKeyFile = privateKeyFile
+	settings.TLS.CertificatePEM = certificatePEM
+	settings.TLS.PrivateKeyPEM = privateKeyPEM
 	runtimeSettings := runtimeSettingsFromConfig(settings)
 	runtime := newHTTPServer(httpServerSettings{
 		handler: http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
@@ -127,7 +126,6 @@ func TestHTTPRuntimeRestrictsACMEAndWrapsForwarding(t *testing.T) {
 	settings.PublicURL = "https://proctor.example.edu"
 	settings.TLS.Mode = "lets_encrypt"
 	settings.TLS.LetsEncrypt.Email = "operator@example.edu"
-	settings.TLS.LetsEncrypt.CacheDirectory = filepath.Join(t.TempDir(), "acme")
 	settings.TLS.ForwardHTTPToHTTPS = true
 	settings.TLS.HTTPListenAddress = ":80"
 	runtime := newStandardHTTPRuntimeForTest(t, settings)
@@ -166,7 +164,6 @@ func TestHTTPRuntimeUsesCanonicalACMEHostname(t *testing.T) {
 	settings := config.Default().Server
 	settings.PublicURL = "https://PROCTOR.Example.EDU."
 	settings.TLS.Mode = config.ServerTLSModeLetsEncrypt
-	settings.TLS.LetsEncrypt.CacheDirectory = t.TempDir()
 	settings.TLS.ForwardHTTPToHTTPS = true
 	runtime := newStandardHTTPRuntimeForTest(t, settings)
 
@@ -183,7 +180,6 @@ func TestHTTPRuntimeStopsAutomaticCertificateManagerAfterStartupFailure(t *testi
 	settings := config.Default().Server
 	settings.PublicURL = "https://proctor.example.edu"
 	settings.TLS.Mode = config.ServerTLSModeLetsEncrypt
-	settings.TLS.LetsEncrypt.CacheDirectory = filepath.Join(t.TempDir(), "acme")
 	settings.TLS.ForwardHTTPToHTTPS = true
 	runtimeSettings := runtimeSettingsFromConfig(settings)
 	manager := newFakeAutomaticCertificateManager()
@@ -297,38 +293,6 @@ func TestHTTPRuntimeStopWithEndedContextClosesInFlightRequestsAtOnce(t *testing.
 	require.ErrorIs(t, (<-serveResult), http.ErrServerClosed)
 }
 
-func TestPrepareACMECacheDirectoryCreatesPrivateEmptyDirectory(t *testing.T) {
-	t.Parallel()
-
-	path := filepath.Join(t.TempDir(), "nested", "acme")
-	require.NoError(t, prepareACMECacheDirectory(path))
-	info, err := os.Stat(path)
-	require.NoError(t, err)
-	require.Equal(t, uint32(0o700), uint32(info.Mode().Perm()), "cache permissions")
-	entries, err := os.ReadDir(path)
-	require.NoError(t, err)
-	require.Empty(t, entries)
-}
-
-func TestPrepareACMECacheDirectoryRejectsUnsafePaths(t *testing.T) {
-	t.Parallel()
-
-	t.Run("permissive directory", func(t *testing.T) {
-		path := t.TempDir()
-		require.NoError(t, os.Chmod(path, 0o750))
-		t.Cleanup(func() { _ = os.Chmod(path, 0o700) })
-		err := prepareACMECacheDirectory(path)
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "require 0700")
-	})
-
-	t.Run("non-directory", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "acme-cache")
-		require.NoError(t, os.WriteFile(path, []byte("not a directory"), 0o600))
-		require.Error(t, prepareACMECacheDirectory(path), "prepareACMECacheDirectory() succeeded")
-	})
-}
-
 func TestHTTPRuntimeReportsForwardingBindFailureBeforePrimaryHandoff(t *testing.T) {
 	t.Parallel()
 
@@ -336,8 +300,8 @@ func TestHTTPRuntimeReportsForwardingBindFailureBeforePrimaryHandoff(t *testing.
 	settings := config.Default().Server
 	settings.PublicURL = "https://proctor.example.edu"
 	settings.TLS.Mode = "static"
-	settings.TLS.CertificateFile = "certificate.pem"
-	settings.TLS.PrivateKeyFile = "private-key.pem"
+	settings.TLS.CertificatePEM = "certificate.pem"
+	settings.TLS.PrivateKeyPEM = "private-key.pem"
 	settings.TLS.ForwardHTTPToHTTPS = true
 	settings.TLS.HTTPListenAddress = ":80"
 	runtimeSettings := runtimeSettingsFromConfig(settings)
@@ -373,8 +337,8 @@ func TestHTTPRuntimeClosesForwardingListenerWhenTLSStartupFails(t *testing.T) {
 	settings := config.Default().Server
 	settings.PublicURL = "https://proctor.example.edu"
 	settings.TLS.Mode = "static"
-	settings.TLS.CertificateFile = filepath.Join(t.TempDir(), "missing-certificate.pem")
-	settings.TLS.PrivateKeyFile = filepath.Join(t.TempDir(), "missing-private-key.pem")
+	settings.TLS.CertificatePEM = filepath.Join(t.TempDir(), "missing-certificate.pem")
+	settings.TLS.PrivateKeyPEM = filepath.Join(t.TempDir(), "missing-private-key.pem")
 	settings.TLS.ForwardHTTPToHTTPS = true
 	settings.TLS.HTTPListenAddress = ":80"
 	runtimeSettings := runtimeSettingsFromConfig(settings)
@@ -397,7 +361,7 @@ func TestHTTPRuntimeClosesForwardingListenerWhenTLSStartupFails(t *testing.T) {
 		return true
 	})
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "missing-certificate.pem")
+	require.Contains(t, err.Error(), "matching PEM pair")
 	require.ErrorIs(t, err, closeErr)
 	require.False(t, accepted, "primary listener ownership transferred after certificate load failure")
 	select {
@@ -490,7 +454,7 @@ func (m *fakeAutomaticCertificateManager) Close() error {
 	return m.closeErr
 }
 
-func writeTestCertificate(t *testing.T) (string, string) {
+func testCertificatePEM(t *testing.T) (string, string) {
 	t.Helper()
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
@@ -508,12 +472,8 @@ func writeTestCertificate(t *testing.T) (string, string) {
 	require.NoError(t, err)
 	privateKeyDER, err := x509.MarshalPKCS8PrivateKey(privateKey)
 	require.NoError(t, err)
-	directory := t.TempDir()
-	certificateFile := filepath.Join(directory, "certificate.pem")
-	privateKeyFile := filepath.Join(directory, "private-key.pem")
-	require.NoError(t, os.WriteFile(certificateFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificateDER}), 0o600))
-	require.NoError(t, os.WriteFile(privateKeyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: privateKeyDER}), 0o600))
-	return certificateFile, privateKeyFile
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificateDER})),
+		string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: privateKeyDER}))
 }
 
 func TestAutomaticCertificateRenewalFailureIsLogged(t *testing.T) {

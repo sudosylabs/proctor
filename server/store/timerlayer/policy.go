@@ -58,6 +58,8 @@ const (
 	aggregateFile                       aggregateName = "file"
 	aggregateInstallation               aggregateName = "installation"
 	aggregateInstitution                aggregateName = "institution"
+	aggregateSystemActivity             aggregateName = "system_activity"
+	aggregateSettings                   aggregateName = "settings"
 	aggregateInvitation                 aggregateName = "invitation"
 	aggregateOnboardingImport           aggregateName = "onboarding_import"
 	aggregateJob                        aggregateName = "job"

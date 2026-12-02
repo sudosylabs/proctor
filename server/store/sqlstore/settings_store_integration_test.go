@@ -1,0 +1,179 @@
+//go:build integration
+
+// ---------------------------------------------------------------------------------------------
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// Licensed under the GNU Affero General Public License, version 3 only.
+// See LICENSE in the server module root for license information.
+// SPDX-License-Identifier: AGPL-3.0-only
+// ---------------------------------------------------------------------------------------------
+
+package sqlstore
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/lib/pq"
+	"github.com/stretchr/testify/require"
+
+	"github.com/sudosylabs/proctor/server/config"
+	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/settings"
+	"github.com/sudosylabs/proctor/server/store"
+)
+
+func newSettingsSeed(t *testing.T) *store.SettingsSeed {
+	t.Helper()
+	raw, err := settings.GenerateSettingsSecret()
+	require.NoError(t, err)
+	key, err := settings.NewSettingsKey(raw)
+	require.NoError(t, err)
+	return &store.SettingsSeed{WrappingKey: key, OSUser: "test-operator"}
+}
+
+func TestSettingsSeedSerializesConcurrentStarters(t *testing.T) {
+	db := openTestStore(t)
+	ctx := t.Context()
+	persistence := db.Settings()
+	input := newSettingsSeed(t)
+	other := openStore(t, db.settings.DataSource, db.settings.ClockOffset)
+	type result struct {
+		seeded bool
+		err    error
+	}
+	results := make(chan result, 2)
+	begin := make(chan struct{})
+	for _, candidate := range []store.SettingsStore{persistence, other.Settings()} {
+		go func() {
+			<-begin
+			seeded, err := candidate.Seed(ctx, input)
+			results <- result{seeded, err}
+		}()
+	}
+	close(begin)
+	first, second := <-results, <-results
+	require.NoError(t, first.err)
+	require.NoError(t, second.err)
+	require.NotEqual(t, first.seeded, second.seeded)
+
+	categories, err := persistence.ListCategories(ctx)
+	require.NoError(t, err)
+	require.Len(t, categories, len(config.Categories()))
+	history, err := persistence.ListHistory(ctx, "")
+	require.NoError(t, err)
+	require.Len(t, history, len(config.Categories()))
+	for _, row := range history {
+		require.Equal(t, int64(1), row.Revision)
+		require.Equal(t, store.SettingsAuthor{Kind: store.SettingsAuthorOperator, OSUser: input.OSUser}, row.Author)
+	}
+	keys, err := persistence.ListKeys(ctx)
+	require.NoError(t, err)
+	require.Len(t, keys, 1)
+	sealer, err := input.WrappingKey.OpenDataKey(keys[0].KeyID, keys[0].Envelope)
+	require.NoError(t, err)
+	cfg := config.Default()
+	for _, row := range categories {
+		require.NoError(t, sealer.OpenCategory(config.Category(row.Category), row.Value, &cfg))
+	}
+	require.NotEmpty(t, cfg.Mail.SecretSealing.EncryptionKey)
+	require.NotEmpty(t, cfg.Authentication.MFA.EncryptionKey)
+	require.NotEmpty(t, cfg.Cluster.Memberlist.EncryptionKey)
+}
+
+func TestSettingsSaveFencesRevisionAndNotifiesAfterCommit(t *testing.T) {
+	db := openTestStore(t)
+	ctx := t.Context()
+	persistence := db.Settings()
+	input := newSettingsSeed(t)
+	_, err := persistence.Seed(ctx, input)
+	require.NoError(t, err)
+	dataSource, err := listenerDataSource(db.settings.DataSource)
+	require.NoError(t, err)
+	listener := pq.NewListener(dataSource, time.Second, time.Second, nil)
+	t.Cleanup(func() { _ = listener.Close() })
+	require.NoError(t, listener.Listen(settingsNotificationChannel))
+
+	save := &store.SettingsSave{
+		Category: "Log", ExpectedRevision: 1, ExpectedRevisions: readSettingsRevisions(t, persistence), Value: json.RawMessage(`{"MaxFieldBytes":123}`),
+		Author:       store.SettingsAuthor{Kind: store.SettingsAuthorUser, UserID: model.NewUserID()},
+		ChangedPaths: []string{"Log.MaxFieldBytes"},
+	}
+	_, err = persistence.Save(ctx, save)
+	require.Error(t, err, "missing user must roll back the update with the history row")
+	select {
+	case event := <-listener.Notify:
+		t.Fatalf("failed save notified: %+v", event)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	save.Author = store.SettingsAuthor{Kind: store.SettingsAuthorOperator, OSUser: input.OSUser}
+	written, err := persistence.Save(ctx, save)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), written.Revision)
+	select {
+	case event := <-listener.Notify:
+		require.NotNil(t, event)
+		require.Equal(t, save.Category, event.Extra)
+	case <-time.After(time.Second):
+		t.Fatal("committed settings change did not notify")
+	}
+	revision, err := persistence.GetRevision(ctx, "Log", 2)
+	require.NoError(t, err)
+	require.JSONEq(t, string(save.Value), string(revision.Value))
+	require.Equal(t, save.ChangedPaths, revision.ChangedPaths)
+	require.Equal(t, save.Author, revision.Author)
+	require.Equal(t, written.UpdatedAt, revision.CreatedAt)
+
+	_, err = persistence.Save(ctx, save)
+	require.ErrorAs(t, err, new(*store.ErrConflict))
+	history, err := persistence.ListHistory(ctx, "Log")
+	require.NoError(t, err)
+	require.Len(t, history, 2)
+	require.Equal(t, revision.SettingsHistory, history[0])
+	select {
+	case event := <-listener.Notify:
+		t.Fatalf("revision conflict notified: %+v", event)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func TestSettingsSaveFencesTheOtherValidatedCategories(t *testing.T) {
+	db := openTestStore(t)
+	ctx := t.Context()
+	persistence := db.Settings()
+	input := newSettingsSeed(t)
+	_, err := persistence.Seed(ctx, input)
+	require.NoError(t, err)
+	revisions := readSettingsRevisions(t, persistence)
+
+	// Both operators finish validation against the same snapshot before either
+	// saves. The target row of the second save has never changed.
+	author := store.SettingsAuthor{Kind: store.SettingsAuthorOperator, OSUser: input.OSUser}
+	first := &store.SettingsSave{
+		Category: "Cache", ExpectedRevision: 1, ExpectedRevisions: revisions, Author: author,
+		Value: json.RawMessage(`{"Backend":"redis"}`),
+	}
+	second := &store.SettingsSave{
+		Category: "Cluster", ExpectedRevision: 1, ExpectedRevisions: revisions, Author: author,
+		Value: json.RawMessage(`{"Backend":"memberlist"}`),
+	}
+	_, err = persistence.Save(ctx, first)
+	require.NoError(t, err)
+	_, err = persistence.Save(ctx, second)
+	require.ErrorAs(t, err, new(*store.ErrConflict))
+	history, err := persistence.ListHistory(ctx, "Cluster")
+	require.NoError(t, err)
+	require.Len(t, history, 1)
+}
+
+func readSettingsRevisions(t *testing.T, persistence store.SettingsStore) map[string]int64 {
+	t.Helper()
+	rows, err := persistence.ListCategories(t.Context())
+	require.NoError(t, err)
+	revisions := make(map[string]int64, len(rows))
+	for _, row := range rows {
+		revisions[row.Category] = row.Revision
+	}
+	return revisions
+}

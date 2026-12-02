@@ -52,6 +52,7 @@ var openAPIDTOs = map[string]reflect.Type{
 	"AcademicAdministrationBatchRequest":             reflect.TypeOf(academicAdministrationBatchRequest{}),
 	"AcademicAdministrationBatchResponse":            reflect.TypeOf(academicAdministrationBatchResponse{}),
 	"AcademicPeriodResponse":                         reflect.TypeOf(academicPeriodResponse{}),
+	"SystemActivityResponse":                         reflect.TypeOf(systemActivityResponse{}),
 	"AdministrationCountsResponse":                   reflect.TypeOf(administrationCountsResponse{}),
 	"AcademicUnitMemberResponse":                     reflect.TypeOf(academicUnitMemberResponse{}),
 	"AcademicUnitMemberListItemResponse":             reflect.TypeOf(academicUnitMemberListItemResponse{}),

@@ -149,7 +149,26 @@ func (s *Service) UploadProfilePicture(
 		return current, nil
 	}
 
-	return s.publishProfilePicture(ctx, inv, current, staged, renditions, at)
+	published, err := s.publishProfilePicture(ctx, inv, current, staged, renditions, at)
+	if err == nil || command.ExpectedRevision > 0 || !apperror.Is(err, "user.conflict") {
+		return published, err
+	}
+
+	// Reading a picture-less user proposes a durable Job that attaches the
+	// generated default, which bumps the user revision. When that Job is the
+	// only intervening change and the default matches the caller's ETag, the
+	// upload still replaces what the caller saw, so publish once more.
+	latest, getErr := s.users.Get(ctx, userID)
+	if getErr != nil ||
+		!current.DefaultProfilePictureFileID.IsZero() ||
+		latest.DefaultProfilePictureFileID.IsZero() ||
+		latest.CustomProfilePictureFileID != current.CustomProfilePictureFileID {
+		return nil, err
+	}
+	if _, preconditionErr := s.checkProfilePicturePrecondition(ctx, command, latest); preconditionErr != nil {
+		return nil, err
+	}
+	return s.publishProfilePicture(ctx, inv, latest, staged, renditions, at)
 }
 
 type stagedProfilePictureUpload struct {

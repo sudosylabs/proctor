@@ -25,8 +25,7 @@ import (
 func openEmptySchemaStore(t *testing.T, ctx context.Context) *sqlstore.SQLStore {
 	t.Helper()
 	settings := config.Default().Database
-	settings.DataSource = newStartupMigrationDatabase(t, ctx)
-	persistence, err := sqlstore.New(ctx, sqlstore.SettingsFromConfig(settings))
+	persistence, err := sqlstore.New(ctx, sqlstore.SettingsFromConfig(newStartupMigrationDatabase(t, ctx), settings))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = persistence.Close() })
 	return persistence

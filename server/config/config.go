@@ -85,8 +85,7 @@ func Default() Config {
 			ExportTimeout:   Duration{Duration: 10 * time.Second},
 			ShutdownTimeout: Duration{Duration: 5 * time.Second},
 		},
-		Database: Database{ //nolint:gosec // G101: the development database the compose stack defines; deployments configure their own.
-			DataSource:            "postgres://proctor:proctor@127.0.0.1:15432/proctor?sslmode=disable",
+		Database: Database{
 			MaxOpenConnections:    40,
 			MaxIdleConnections:    40,
 			ConnectionMaxLifetime: Duration{Duration: 30 * time.Minute},
@@ -110,10 +109,8 @@ func Default() Config {
 		},
 		Cluster: Cluster{
 			Backend: "local",
-			NodeID:  "local",
 			Memberlist: ClusterMemberlist{
 				BindAddress:        "127.0.0.1:7946",
-				AdvertiseAddress:   "127.0.0.1:7946",
 				DecryptionKeys:     []string{},
 				SeedAddresses:      []string{},
 				DiscoveryTTL:       Duration{Duration: 30 * time.Second},
@@ -254,7 +251,7 @@ func (c Config) Validate() error {
 	if strings.TrimSpace(c.Server.WebappDirectory) == "" || strings.ContainsRune(c.Server.WebappDirectory, '\x00') {
 		add("server.webapp_directory", "must be a non-empty path without null bytes")
 	}
-	validateServerTLS(c.Server, c.Cluster, add)
+	validateServerTLS(c.Server, add)
 	validateMetrics(c.Metrics, c.Server, add)
 	validateTracing(c.Tracing, add)
 	validateServerLimits(c.Server, add)

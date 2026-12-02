@@ -1198,8 +1198,7 @@ func openAuthenticationStore(t *testing.T, dataSource string) *sqlstore.SQLStore
 func openAuthenticationStoreWithClock(t *testing.T, dataSource string, offset *sqlstore.TestClockOffset) *sqlstore.SQLStore {
 	t.Helper()
 	database := config.Default().Database
-	database.DataSource = dataSource
-	settings := sqlstore.SettingsFromConfig(database)
+	settings := sqlstore.SettingsFromConfig(dataSource, database)
 	settings.ClockOffset = offset
 	migrator, err := sqlstore.NewMigrator(context.Background(), settings)
 	require.NoError(t, err)

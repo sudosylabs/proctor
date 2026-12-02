@@ -43,9 +43,10 @@ func (l *ServingNodeLease) Validate() error {
 // process from renewing or deleting the lease of a successor that reuses the
 // same NodeID after expiry.
 type ServingNodeLeaseClaim struct {
-	NodeID   string
-	LeaseID  string
-	Lifetime time.Duration
+	NodeID          string
+	LeaseID         string
+	Lifetime        time.Duration
+	RequireSoleNode bool
 }
 
 // ServingNodeLeaseStore holds the serving fence every backend checks. Upsert

@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/sudosylabs/proctor/server/config"
 	"io"
 	"strings"
 	"testing"
@@ -26,8 +27,8 @@ import (
 
 func testExecutors() executors {
 	return executors{
-		serve: func(context.Context, string) error { return nil },
-		validateConfig: func(context.Context, string) error {
+		serve: func(context.Context, config.Environment) error { return nil },
+		validateConfig: func(context.Context, config.Environment) error {
 			return nil
 		},
 		migrateUp: func(context.Context, string) (int, error) {
@@ -36,7 +37,7 @@ func testExecutors() executors {
 		migrateStatus: func(context.Context, string) (operator.MigrationStatus, error) {
 			return operator.MigrationStatus{DatabaseVersion: 1, ServerVersion: 1}, nil
 		},
-		recoverAdministrator: func(context.Context, string, server.AdministratorRecoveryCommand) (*server.AdministratorRecoveryResult, error) {
+		recoverAdministrator: func(context.Context, config.Environment, server.AdministratorRecoveryCommand) (*server.AdministratorRecoveryResult, error) {
 			return &server.AdministratorRecoveryResult{}, nil
 		},
 		currentBuildInfo: func() app.BuildInfo {
@@ -134,7 +135,7 @@ func TestRunDistinguishesUsageAndOperationalFailures(t *testing.T) {
 	t.Parallel()
 
 	execute := testExecutors()
-	execute.validateConfig = func(context.Context, string) error {
+	execute.validateConfig = func(context.Context, config.Environment) error {
 		return errors.New("open database: connection refused")
 	}
 	code, stdout, stderr := executeForTest(context.Background(), []string{"config", "validate"}, nil, execute)
@@ -152,14 +153,14 @@ func TestPersistentConfigFlagWorksBeforeOrAfterSubcommands(t *testing.T) {
 
 	var paths []string
 	execute := testExecutors()
-	execute.validateConfig = func(_ context.Context, path string) error {
-		paths = append(paths, path)
+	execute.validateConfig = func(_ context.Context, environment config.Environment) error {
+		paths = append(paths, environment.Database)
 		return nil
 	}
 
 	for _, args := range [][]string{
-		{"--config", "/etc/proctor-first.json", "config", "validate"},
-		{"config", "validate", "-c", "/etc/proctor-second.json"},
+		{"--database", "postgres://first.example/proctor", "config", "validate"},
+		{"config", "validate", "--database", "postgres://second.example/proctor"},
 	} {
 		code, stdout, stderr := executeForTest(context.Background(), args, nil, execute)
 		require.Equal(t, 0, code, "run(%q): code=%d stdout=%q stderr", args, code, stdout)
@@ -167,8 +168,8 @@ func TestPersistentConfigFlagWorksBeforeOrAfterSubcommands(t *testing.T) {
 		require.Empty(t, stderr, "run(%q): code=%d stdout=%q stderr", args, code, stdout)
 	}
 	require.Len(t, paths, 2)
-	require.Equal(t, "/etc/proctor-first.json", paths[0])
-	require.Equal(t, "/etc/proctor-second.json", paths[1])
+	require.Equal(t, "postgres://first.example/proctor", paths[0])
+	require.Equal(t, "postgres://second.example/proctor", paths[1])
 }
 
 func TestRunBuildsAFreshCommandTreeForEveryInvocation(t *testing.T) {

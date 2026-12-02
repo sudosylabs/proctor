@@ -38,7 +38,7 @@ func TestWorkLimitsDefaultIndependentlyAndRejectUnboundedConfiguration(t *testin
 }
 
 func TestExistingConfigurationReceivesDefaultWorkLimits(t *testing.T) {
-	configuration, err := NewStore(context.Background(), NewMemoryStore([]byte(`{"Version":1}`)), StoreOptions{LookupEnv: noEnvironment})
+	configuration, err := NewStore(context.Background(), NewMemoryStore([]byte(`{"Version":1}`)))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = configuration.Close() })
 	current := configuration.Get()

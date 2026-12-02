@@ -9,6 +9,7 @@ package server
 
 import (
 	"context"
+	"github.com/sudosylabs/proctor/server/config"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -74,12 +75,12 @@ func TestInertServerFacadeOwnsConstructedRuntime(t *testing.T) {
 	assertLifecycleEvents(t, events, "transport-close", "platform-close")
 }
 
-func TestNewRejectsEmptyConfigurationPath(t *testing.T) {
+func TestNewRequiresDatabaseAddress(t *testing.T) {
 	t.Parallel()
 
-	_, err := New(context.Background(), WithConfigPath(""))
+	_, err := New(context.Background(), WithEnvironment(config.Environment{}))
 	require.Error(t, err, "New() error")
-	require.Contains(t, err.Error(), "configuration path is empty", "New() error")
+	require.Contains(t, err.Error(), "PROCTOR_DATABASE is required", "New() error")
 }
 
 func TestWithReadyNotifierRejectsNil(t *testing.T) {

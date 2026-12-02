@@ -221,7 +221,10 @@ func (s SQLSettingsStore) Seed(ctx context.Context, input *store.SettingsSeed) (
 func seedSettingsDefaults() (config.Config, error) {
 	cfg := config.Default()
 	for _, key := range []*string{
-		&cfg.Authentication.MFA.EncryptionKey, &cfg.Mail.SecretSealing.EncryptionKey, &cfg.Cluster.Memberlist.EncryptionKey,
+		// The first node can serve safely before the operator sets a
+		// bootstrap secret of their choosing for Desktop.
+		&cfg.Authentication.Bootstrap.Secret, &cfg.Authentication.MFA.EncryptionKey,
+		&cfg.Mail.SecretSealing.EncryptionKey, &cfg.Cluster.Memberlist.EncryptionKey,
 	} {
 		var err error
 		if *key, err = settings.GenerateSettingsSecret(); err != nil {

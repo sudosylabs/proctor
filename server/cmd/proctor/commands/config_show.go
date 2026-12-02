@@ -15,14 +15,15 @@ import (
 	"fmt"
 	"io"
 	"strconv"
-	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/sudosylabs/proctor/server/config"
 
 	"github.com/sudosylabs/proctor/server/operator"
 )
 
-type configShowExecutor func(context.Context, string) (operator.EffectiveConfiguration, error)
+type configShowExecutor func(context.Context, config.Environment) (operator.EffectiveConfiguration, error)
 
 func newConfigShowCommand(show configShowExecutor, text commandText) *cobra.Command {
 	var asJSON bool
@@ -31,12 +32,9 @@ func newConfigShowCommand(show configShowExecutor, text commandText) *cobra.Comm
 		Short: text.value("cli.config.show.short", "Print the effective configuration with every secret redacted", nil),
 		Args:  noArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
-			path, err := configPath(command, text)
-			if err != nil {
-				return err
-			}
+			environment := startupEnvironment(command)
 
-			shown, err := show(command.Context(), path)
+			shown, err := show(command.Context(), environment)
 			if err != nil {
 				return err
 			}
@@ -46,16 +44,6 @@ func newConfigShowCommand(show configShowExecutor, text commandText) *cobra.Comm
 				document := bytes.TrimRight(shown.Document, "\n")
 				_, err := fmt.Fprintf(output, "%s\n", document)
 				return err
-			}
-
-			if len(shown.EnvironmentOverrides) > 0 {
-				if _, err := fmt.Fprintln(output, text.value(
-					"cli.config.show.environment_overrides",
-					"# environment overrides: {{.Names}}",
-					map[string]any{"Names": strings.Join(shown.EnvironmentOverrides, ", ")},
-				)); err != nil {
-					return err
-				}
 			}
 
 			return writeConfigurationSettings(output, shown.Document)

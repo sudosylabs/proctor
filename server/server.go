@@ -28,10 +28,11 @@ import (
 	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/pluginhost"
+	"golang.org/x/crypto/acme/autocert"
 )
 
 type options struct {
-	configPath       string
+	environment      *config.Environment
 	readyNotifier    ReadyNotifier
 	stoppingNotifier StoppingNotifier
 	// schema is schemaRequireCurrent for offline host commands, which must
@@ -61,14 +62,10 @@ type ReadyNotifier func(context.Context) error
 // logged and never delay or alter the shutdown sequence.
 type StoppingNotifier func(context.Context) error
 
-// WithConfigPath selects the configuration file New loads. An empty path
-// fails.
-func WithConfigPath(path string) Option {
+// WithEnvironment supplies the startup credentials that the command read.
+func WithEnvironment(environment config.Environment) Option {
 	return func(settings *options) error {
-		if path == "" {
-			return errors.New("configuration path is empty")
-		}
-		settings.configPath = path
+		settings.environment = &environment
 		return nil
 	}
 }
@@ -229,16 +226,16 @@ type httpServerSettings struct {
 }
 
 type httpTLSSettings struct {
-	mode                      config.ServerTLSMode
-	certificateFile           string
-	privateKeyFile            string
-	letsEncryptEmail          string
-	letsEncryptAcceptTOS      bool
-	letsEncryptCacheDirectory string
-	letsEncryptHostname       string
-	forwardHTTPToHTTPS        bool
-	httpListenAddress         string
-	redirectAuthority         string
+	mode                 config.ServerTLSMode
+	certificatePEM       string
+	privateKeyPEM        string
+	letsEncryptEmail     string
+	letsEncryptAcceptTOS bool
+	letsEncryptCache     autocert.Cache
+	letsEncryptHostname  string
+	forwardHTTPToHTTPS   bool
+	httpListenAddress    string
+	redirectAuthority    string
 }
 
 type runtimeSettings struct {
@@ -266,16 +263,15 @@ func runtimeSettingsFromConfig(settings config.Server) runtimeSettings {
 		shutdownTimeout:   settings.ShutdownTimeout.Duration,
 		maxHeaderBytes:    settings.MaxHeaderBytes,
 		tls: httpTLSSettings{
-			mode:                      settings.TLS.Mode,
-			certificateFile:           settings.TLS.CertificateFile,
-			privateKeyFile:            settings.TLS.PrivateKeyFile,
-			letsEncryptEmail:          settings.TLS.LetsEncrypt.Email,
-			letsEncryptAcceptTOS:      settings.TLS.LetsEncrypt.AcceptTermsOfService,
-			letsEncryptCacheDirectory: settings.TLS.LetsEncrypt.CacheDirectory,
-			letsEncryptHostname:       settings.LetsEncryptHostname(),
-			forwardHTTPToHTTPS:        settings.TLS.ForwardHTTPToHTTPS,
-			httpListenAddress:         settings.TLS.HTTPListenAddress,
-			redirectAuthority:         authority,
+			mode:                 settings.TLS.Mode,
+			certificatePEM:       settings.TLS.CertificatePEM,
+			privateKeyPEM:        settings.TLS.PrivateKeyPEM,
+			letsEncryptEmail:     settings.TLS.LetsEncrypt.Email,
+			letsEncryptAcceptTOS: settings.TLS.LetsEncrypt.AcceptTermsOfService,
+			letsEncryptHostname:  settings.LetsEncryptHostname(),
+			forwardHTTPToHTTPS:   settings.TLS.ForwardHTTPToHTTPS,
+			httpListenAddress:    settings.TLS.HTTPListenAddress,
+			redirectAuthority:    authority,
 		},
 	}
 }
@@ -295,6 +291,8 @@ func canonicalPublicURLAuthority(publicURL *url.URL) string {
 }
 
 type runtimeComponents struct {
+	recordSettings func(context.Context) error
+
 	platform              runtimeComponent
 	reconciler            runtimeReconciler
 	administratorRecovery runtimeAdministratorRecovery
@@ -387,14 +385,14 @@ func New(ctx context.Context, optionValues ...Option) (*Server, error) {
 		}
 	}
 
-	environment, err := readServiceEnvironment()
-	if err != nil {
-		return nil, err
+	environment := settings.environment
+	if environment == nil {
+		value := config.ReadEnvironment("", "")
+		environment = &value
 	}
-
 	result, err := composeNode(ctx, compositionInput{
-		configPath:         settings.configPath,
-		serviceEnvironment: environment,
+		environment:        *environment,
+		serviceEnvironment: defaultServiceEnvironment,
 		schema:             settings.schema,
 	})
 	if err != nil {
@@ -508,6 +506,13 @@ func (s *Server) startupStages() []startupStage {
 			start:   s.components.servingLease.Start,
 			verify:  s.verifyServingNodeLease,
 			entered: func(ctx context.Context) { s.components.logger.InfoContext(ctx, "serving node lease started") },
+		})
+	}
+
+	if s.components.recordSettings != nil {
+		stages = append(stages, startupStage{
+			name:  "record applied settings revisions",
+			start: s.components.recordSettings,
 		})
 	}
 

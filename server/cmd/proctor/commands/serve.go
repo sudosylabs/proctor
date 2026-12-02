@@ -17,31 +17,28 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/sudosylabs/proctor/server/config"
+
 	"github.com/sudosylabs/proctor/server"
 )
 
-type serveExecutor func(context.Context, string) error
+type serveExecutor func(context.Context, config.Environment) error
 
 func newServeCommand(execute serveExecutor, text commandText) *cobra.Command {
 	return &cobra.Command{
-		Use:   "serve",
-		Short: text.value("cli.serve.short", "Run the Proctor server", nil),
-		Args:  noArgs,
+		Use:     "server",
+		Aliases: []string{"serve"},
+		Short:   text.value("cli.serve.short", "Run the Proctor server", nil),
+		Args:    noArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
-			path, err := configPath(command, text)
-			if err != nil {
-				return err
-			}
-			return execute(command.Context(), path)
+			environment := startupEnvironment(command)
+			return execute(command.Context(), environment)
 		},
 	}
 }
 
-func serve(ctx context.Context, configPath string) error {
-	var options []server.Option
-	if configPath != "" {
-		options = append(options, server.WithConfigPath(configPath))
-	}
+func serve(ctx context.Context, environment config.Environment) error {
+	var options = []server.Option{server.WithEnvironment(environment)}
 	supervisor := newSystemdSupervisor(os.Getenv, os.Getpid())
 	if supervisor != nil {
 		options = append(options,

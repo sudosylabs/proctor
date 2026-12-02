@@ -12,9 +12,11 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+
+	"github.com/sudosylabs/proctor/server/config"
 )
 
-type configValidateExecutor func(context.Context, string) error
+type configValidateExecutor func(context.Context, config.Environment) error
 
 func newConfigCommand(validate configValidateExecutor, show configShowExecutor, text commandText) *cobra.Command {
 	command := &cobra.Command{
@@ -30,14 +32,11 @@ func newConfigCommand(validate configValidateExecutor, show configShowExecutor, 
 		Short: text.value("cli.config.validate.short", "Validate configuration without starting the server", nil),
 		Args:  noArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
-			path, err := configPath(command, text)
-			if err != nil {
-				return err
-			}
-			if validateErr := validate(command.Context(), path); validateErr != nil {
+			environment := startupEnvironment(command)
+			if validateErr := validate(command.Context(), environment); validateErr != nil {
 				return validateErr
 			}
-			_, err = fmt.Fprintln(command.OutOrStdout(), text.value("cli.config.validate.success", "configuration is valid", nil))
+			_, err := fmt.Fprintln(command.OutOrStdout(), text.value("cli.config.validate.success", "configuration is valid", nil))
 			return err
 		},
 	}, newConfigShowCommand(show, text))

@@ -11,12 +11,6 @@
 
 package server
 
-import (
-	"errors"
-	"os"
-	"strings"
-)
-
 // ServiceEnvironment selects process behavior independently of persisted
 // deployment configuration. Only dev skips Desktop login compatibility checks.
 type ServiceEnvironment string
@@ -26,21 +20,6 @@ const (
 	ServiceEnvironmentTest       ServiceEnvironment = "test"
 	ServiceEnvironmentDev        ServiceEnvironment = "dev"
 )
-
-func readServiceEnvironment() (ServiceEnvironment, error) {
-	return parseServiceEnvironment(os.Getenv("PROCTOR_SERVICE_ENVIRONMENT"))
-}
-
-func parseServiceEnvironment(value string) (ServiceEnvironment, error) {
-	environment := ServiceEnvironment(strings.ToLower(strings.TrimSpace(value)))
-	if environment == "" {
-		return defaultServiceEnvironment, nil
-	}
-	if !environment.valid() {
-		return "", errors.New("PROCTOR_SERVICE_ENVIRONMENT must be production, test, or dev")
-	}
-	return environment, nil
-}
 
 func (e ServiceEnvironment) valid() bool {
 	return e == ServiceEnvironmentProduction || e == ServiceEnvironmentTest || e == ServiceEnvironmentDev

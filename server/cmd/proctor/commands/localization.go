@@ -47,7 +47,7 @@ func productionCommandText() commandText {
 	if localizer == nil {
 		return commandText{}
 	}
-	raw := firstNonemptyEnvironment("PROCTOR_LOCALE", "LC_ALL", "LC_MESSAGES", "LANG")
+	raw := firstNonemptyEnvironment("LC_ALL", "LC_MESSAGES", "LANG")
 	if prefix, _, found := strings.Cut(raw, "."); found {
 		raw = prefix
 	}
@@ -104,9 +104,10 @@ func LocalizationDefinitions() []localization.Definition {
 		"cli.cluster.status.serving_title",
 		"cli.cluster.status.short",
 		"cli.cluster.status.truncated",
-		"cli.config.error.read_flag",
+
 		"cli.config.error.requires_subcommand",
-		"cli.config.flag.path",
+		"cli.config.flag.database",
+		"cli.config.flag.settings_key",
 		"cli.config.short",
 		"cli.config.show.flag.json",
 		"cli.config.show.short",

@@ -113,12 +113,12 @@ func JobStates() []string {
 // ListJobs lists jobs of every type, operator-visible or internal, newest
 // first, through a read-only database session. It never migrates, takes a
 // lock, or writes.
-func ListJobs(ctx context.Context, configPath string, query JobQuery) (_ JobList, resultErr error) {
+func ListJobs(ctx context.Context, dataSource string, query JobQuery) (_ JobList, resultErr error) {
 	options, err := jobListOptions(query)
 	if err != nil {
 		return JobList{}, err
 	}
-	database, closeDatabase, err := openJobDatabase(ctx, configPath)
+	database, closeDatabase, err := openJobDatabase(ctx, dataSource)
 	if err != nil {
 		return JobList{}, err
 	}
@@ -139,13 +139,13 @@ func ListJobs(ctx context.Context, configPath string, query JobQuery) (_ JobList
 
 // ShowJob returns one job and its most recent attempts through a read-only
 // database session. It returns ErrJobNotFound for an unknown ID.
-func ShowJob(ctx context.Context, configPath, id string) (_ JobDetail, resultErr error) {
+func ShowJob(ctx context.Context, dataSource, id string) (_ JobDetail, resultErr error) {
 	jobID := model.JobID(id)
 	if !jobID.IsValid() {
 		return JobDetail{}, fmt.Errorf("job ID %q is invalid", id)
 	}
 
-	database, closeDatabase, err := openJobDatabase(ctx, configPath)
+	database, closeDatabase, err := openJobDatabase(ctx, dataSource)
 	if err != nil {
 		return JobDetail{}, err
 	}
@@ -217,8 +217,8 @@ func jobListOptions(query JobQuery) (store.JobListOptions, error) {
 
 // openJobDatabase opens a read-only store and refuses a database that has no
 // schema yet, which has no jobs table to read.
-func openJobDatabase(ctx context.Context, configPath string) (*sqlstore.SQLStore, func() error, error) {
-	database, closeDatabase, err := openReadOnlyDatabase(ctx, configPath)
+func openJobDatabase(ctx context.Context, dataSource string) (*sqlstore.SQLStore, func() error, error) {
+	database, closeDatabase, err := openReadOnlyDatabase(ctx, dataSource)
 	if err != nil {
 		return nil, nil, err
 	}

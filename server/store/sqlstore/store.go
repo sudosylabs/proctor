@@ -61,9 +61,9 @@ type Settings struct {
 
 // SettingsFromConfig copies the database configuration into Settings. ReadOnly
 // is never set from configuration; operator commands set it themselves.
-func SettingsFromConfig(cfg config.Database) Settings {
+func SettingsFromConfig(dataSource string, cfg config.Database) Settings {
 	return Settings{
-		DataSource:            cfg.DataSource,
+		DataSource:            dataSource,
 		MaxOpenConnections:    cfg.MaxOpenConnections,
 		MaxIdleConnections:    cfg.MaxIdleConnections,
 		ConnectionMaxLifetime: cfg.ConnectionMaxLifetime.Duration,
@@ -72,6 +72,16 @@ func SettingsFromConfig(cfg config.Database) Settings {
 		QueryTimeout:          cfg.QueryTimeout.Duration,
 		MigrationTimeout:      cfg.MigrationTimeout.Duration,
 	}
+}
+
+// BootstrapSettings opens only the connections needed to migrate and read
+// configuration before a node knows the installation's pool settings.
+func BootstrapSettings(dataSource string) Settings {
+	settings := SettingsFromConfig(dataSource, config.Default().Database)
+	settings.MaxOpenConnections = 2
+	settings.MaxIdleConnections = 2
+	settings.ControlConnections = 0
+	return settings
 }
 
 func (s Settings) validate() error {

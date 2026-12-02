@@ -9,7 +9,9 @@ package server
 
 import (
 	"context"
+
 	"errors"
+	"github.com/sudosylabs/proctor/server/config"
 
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/invocation"
@@ -35,13 +37,10 @@ type AdministratorRecoveryResult struct {
 // migrates and refuses a schema that differs from this build.
 func RecoverAdministratorAccess(
 	ctx context.Context,
-	configPath string,
+	environment config.Environment,
 	command AdministratorRecoveryCommand,
 ) (_ *AdministratorRecoveryResult, resultErr error) {
-	options := []Option{withCurrentSchemaRequired()}
-	if configPath != "" {
-		options = append(options, WithConfigPath(configPath))
-	}
+	options := []Option{withCurrentSchemaRequired(), WithEnvironment(environment)}
 
 	node, err := New(ctx, options...)
 	if err != nil {

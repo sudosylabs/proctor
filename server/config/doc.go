@@ -5,11 +5,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-// Package config is the deployment configuration an operator supplies in
-// config.json and PROCTOR_ environment variables. Policy an institution changes
-// while running lives in the database, not here.
-//
-// An environment override always wins and is never written back to the file.
-// A load or change that fails validation keeps the running configuration and
-// notifies no listener.
+// Package config defines deployment settings, validation, and the node's
+// in-process snapshot. PostgreSQL holds the installation's settings.
 package config

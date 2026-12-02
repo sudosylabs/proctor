@@ -25,23 +25,16 @@ import (
 const defaultReadinessURL = "http://127.0.0.1:8065/health/ready"
 
 func main() {
-	url := flag.String("url", environmentDefault("PROCTOR_HEALTHCHECK_URL", defaultReadinessURL), "readiness URL")
+	url := flag.String("url", defaultReadinessURL, "readiness URL")
 	timeout := flag.Duration("timeout", 2*time.Second, "request timeout")
-	serverName := flag.String("server-name", environmentDefault("PROCTOR_HEALTHCHECK_SERVER_NAME", ""), "TLS certificate server name")
-	caFile := flag.String("ca-file", environmentDefault("PROCTOR_HEALTHCHECK_CA_FILE", ""), "optional PEM certificate authority file")
+	serverName := flag.String("server-name", "", "TLS certificate server name")
+	caFile := flag.String("ca-file", "", "optional PEM certificate authority file")
 	flag.Parse()
 
 	if err := checkReadiness(*url, *timeout, *serverName, *caFile); err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-}
-
-func environmentDefault(name, fallback string) string {
-	if value := strings.TrimSpace(os.Getenv(name)); value != "" {
-		return value
-	}
-	return fallback
 }
 
 func checkReadiness(url string, timeout time.Duration, serverName, caFile string) error {

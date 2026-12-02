@@ -161,10 +161,6 @@ func (c Config) String() string       { return formatSettings(c) }
 func (c Config) GoString() string     { return c.String() }
 func (c Config) LogValue() slog.Value { return slog.StringValue(c.String()) }
 
-func (c Database) String() string       { return formatSettings(c) }
-func (c Database) GoString() string     { return c.String() }
-func (c Database) LogValue() slog.Value { return slog.StringValue(c.String()) }
-
 func (c CacheRedis) String() string       { return formatSettings(c) }
 func (c CacheRedis) GoString() string     { return c.String() }
 func (c CacheRedis) LogValue() slog.Value { return slog.StringValue(c.String()) }
@@ -248,3 +244,10 @@ func (c Execution) LogValue() slog.Value { return slog.StringValue(c.String()) }
 func (c Assistant) String() string       { return formatSettings(c) }
 func (c Assistant) GoString() string     { return c.String() }
 func (c Assistant) LogValue() slog.Value { return slog.StringValue(c.String()) }
+
+func (c ServerTLS) String() string       { return formatSettings(c) }
+func (c ServerTLS) GoString() string     { return c.String() }
+func (c ServerTLS) LogValue() slog.Value { return slog.StringValue(c.String()) }
+func (s Server) String() string          { return formatSettings(s) }
+func (s Server) GoString() string        { return s.String() }
+func (s Server) LogValue() slog.Value    { return slog.StringValue(s.String()) }

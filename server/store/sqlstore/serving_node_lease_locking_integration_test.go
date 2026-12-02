@@ -39,7 +39,7 @@ func TestServingNodeLeaseWritesSerializeOnlyTheSameNode(t *testing.T) {
 			}
 		}
 		defer release()
-		require.NoError(t, lockServingNodeLease(ctx, blocker, "node-a"))
+		require.NoError(t, lockServingNodeLease(ctx, blocker, "node-a", false))
 		var blockerPID int
 		require.NoError(t, blocker.Get(ctx, &blockerPID, `SELECT pg_backend_pid()`))
 

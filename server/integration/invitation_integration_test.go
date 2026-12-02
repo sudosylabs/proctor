@@ -36,7 +36,6 @@ func TestInvitationBatchCommitsMixedRowsAndRecoversAcrossRequests(t *testing.T) 
 	require.NotEmpty(t, dataSource, "PROCTOR_TEST_DATABASE_URL is not set")
 	persistence := openAuthenticationStore(t, dataSource)
 	server := testlib.Setup(t, testlib.WithConfig(func(cfg *config.Config) {
-		cfg.Cluster.NodeID = "invitation-batch-node"
 		cfg.Server.ListenAddress = "127.0.0.1:0"
 		cfg.Server.PublicURL = "https://proctor.example.edu"
 	}), testlib.WithStore(persistence))
@@ -138,17 +137,16 @@ func TestStudentClassInvitationIssuesMailAndAcceptsAcrossNodes(t *testing.T) {
 	offset := &sqlstore.TestClockOffset{}
 	primaryStore := openAuthenticationStoreWithClock(t, dataSource, offset)
 	secondaryStore := openAuthenticationPeerStore(t, dataSource, offset)
-	configure := func(nodeID string) func(*config.Config) {
+	configure := func(_ string) func(*config.Config) {
 		return func(cfg *config.Config) {
-			cfg.Cluster.NodeID = nodeID
 			cfg.Server.ListenAddress = "127.0.0.1:0"
 			cfg.Server.PublicURL = "https://proctor.example.edu"
 			cfg.Authentication.AccountRecovery.RateLimit.MaximumAttempts = 20
 			cfg.Authentication.AccountRecovery.RateLimit.MaximumSourceAttempts = 100
 		}
 	}
-	primary := testlib.Setup(t, testlib.WithConfig(configure("invitation-node-a")), testlib.WithStore(primaryStore))
-	secondary := testlib.Setup(t, testlib.WithConfig(configure("invitation-node-b")), testlib.WithStore(secondaryStore))
+	primary := testlib.Setup(t, testlib.WithNodeID("invitation-node-a"), testlib.WithConfig(configure("")), testlib.WithStore(primaryStore))
+	secondary := testlib.Setup(t, testlib.WithNodeID("invitation-node-b"), testlib.WithConfig(configure("")), testlib.WithStore(secondaryStore))
 	startIntegrationServer(t, primary)
 	startIntegrationServer(t, secondary)
 
@@ -224,17 +222,16 @@ func TestTeacherAcademicUnitInvitationIssuesMailAndAcceptsAcrossNodes(t *testing
 	offset := &sqlstore.TestClockOffset{}
 	primaryStore := openAuthenticationStoreWithClock(t, dataSource, offset)
 	secondaryStore := openAuthenticationPeerStore(t, dataSource, offset)
-	configure := func(nodeID string) func(*config.Config) {
+	configure := func(_ string) func(*config.Config) {
 		return func(cfg *config.Config) {
-			cfg.Cluster.NodeID = nodeID
 			cfg.Server.ListenAddress = "127.0.0.1:0"
 			cfg.Server.PublicURL = "https://proctor.example.edu"
 			cfg.Authentication.AccountRecovery.RateLimit.MaximumAttempts = 20
 			cfg.Authentication.AccountRecovery.RateLimit.MaximumSourceAttempts = 100
 		}
 	}
-	primary := testlib.Setup(t, testlib.WithConfig(configure("teacher-invitation-node-a")), testlib.WithStore(primaryStore))
-	secondary := testlib.Setup(t, testlib.WithConfig(configure("teacher-invitation-node-b")), testlib.WithStore(secondaryStore))
+	primary := testlib.Setup(t, testlib.WithNodeID("teacher-invitation-node-a"), testlib.WithConfig(configure("")), testlib.WithStore(primaryStore))
+	secondary := testlib.Setup(t, testlib.WithNodeID("teacher-invitation-node-b"), testlib.WithConfig(configure("")), testlib.WithStore(secondaryStore))
 	startIntegrationServer(t, primary)
 	startIntegrationServer(t, secondary)
 
@@ -298,17 +295,16 @@ func TestScopedRoleInvitationRequiresVerifiedTargetEmailAcrossNodes(t *testing.T
 	offset := &sqlstore.TestClockOffset{}
 	primaryStore := openAuthenticationStoreWithClock(t, dataSource, offset)
 	secondaryStore := openAuthenticationPeerStore(t, dataSource, offset)
-	configure := func(nodeID string) func(*config.Config) {
+	configure := func(_ string) func(*config.Config) {
 		return func(cfg *config.Config) {
-			cfg.Cluster.NodeID = nodeID
 			cfg.Server.ListenAddress = "127.0.0.1:0"
 			cfg.Server.PublicURL = "https://proctor.example.edu"
 			cfg.Authentication.AccountRecovery.RateLimit.MaximumAttempts = 20
 			cfg.Authentication.AccountRecovery.RateLimit.MaximumSourceAttempts = 100
 		}
 	}
-	primary := testlib.Setup(t, testlib.WithConfig(configure("scoped-role-invitation-node-a")), testlib.WithStore(primaryStore))
-	secondary := testlib.Setup(t, testlib.WithConfig(configure("scoped-role-invitation-node-b")), testlib.WithStore(secondaryStore))
+	primary := testlib.Setup(t, testlib.WithNodeID("scoped-role-invitation-node-a"), testlib.WithConfig(configure("")), testlib.WithStore(primaryStore))
+	secondary := testlib.Setup(t, testlib.WithNodeID("scoped-role-invitation-node-b"), testlib.WithConfig(configure("")), testlib.WithStore(secondaryStore))
 	startIntegrationServer(t, primary)
 	startIntegrationServer(t, secondary)
 

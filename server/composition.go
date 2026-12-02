@@ -36,6 +36,7 @@ import (
 	"github.com/sudosylabs/proctor/server/platform/executionhost"
 	"github.com/sudosylabs/proctor/server/plugin/zipexport"
 	"github.com/sudosylabs/proctor/server/pluginhost"
+	settingsruntime "github.com/sudosylabs/proctor/server/settings/runtime"
 	"github.com/sudosylabs/proctor/server/store"
 	"github.com/sudosylabs/proctor/server/tracing"
 	"github.com/sudosylabs/proctor/server/transport/attemptws"
@@ -45,7 +46,7 @@ import (
 
 type compositionInput struct {
 	serviceEnvironment ServiceEnvironment
-	configPath         string
+	environment        config.Environment
 	// schema is schemaRequireCurrent for offline host commands, which replace
 	// startup migration with a strict schema version check.
 	schema    schemaPolicy
@@ -75,7 +76,7 @@ func composeNode(ctx context.Context, input compositionInput) (*compositionResul
 		return nil, errors.New("invalid service environment")
 	}
 
-	infrastructure, err := openRuntimeInfrastructure(ctx, input.configPath, input.overrides, input.schema)
+	infrastructure, err := openRuntimeInfrastructure(ctx, input.environment, input.overrides, input.schema)
 	if err != nil {
 		return nil, fmt.Errorf("acquire infrastructure: %w", err)
 	}
@@ -236,9 +237,30 @@ func composeConsumers(
 	if capabilities.metrics.Enabled() {
 		leaseRecorder = capabilities.metrics.ServingLeaseRecorder()
 	}
-	servingLease, err := cluster.NewServingLease(capabilities.persistence.ServingNodeLease(), capabilities.nodeID, leaseRecorder)
+	servingLease, err := cluster.NewServingLease(capabilities.persistence.ServingNodeLease(), capabilities.nodeID, leaseRecorder,
+		capabilities.settingsSnapshot != nil && snapshot.VFS.Backend == "local")
 	if err != nil {
 		return nil, fmt.Errorf("construct serving node lease: %w", err)
+	}
+
+	settings := runtimeSettingsFromConfig(snapshot.Server)
+	var recordSettings func(context.Context) error
+	if capabilities.settingsSnapshot != nil {
+		persistence := capabilities.persistence.Settings()
+		settings.tls.letsEncryptCache = settingsruntime.NewCertificateCache(persistence, capabilities.settingsSealer)
+		recordSettings = func(ctx context.Context) error {
+			status := store.SettingsNode{
+				NodeID: capabilities.nodeID, Hostname: capabilities.hostname,
+				AppliedRevisions: capabilities.settingsSnapshot.Applied,
+			}
+			if capabilities.advertiseAddress != nil {
+				status.AdvertiseAddress = capabilities.advertiseAddress()
+			}
+			if err := persistence.UpsertNode(ctx, &status); err != nil {
+				return err
+			}
+			return persistence.DeleteInactiveNodes(ctx)
+		}
 	}
 
 	// No listener, goroutine, readiness or transport lifecycle operation runs
@@ -247,7 +269,8 @@ func composeConsumers(
 		platform:              applicationPlatform,
 		reconciler:            application.Identity,
 		administratorRecovery: application.Identity,
-		settings:              runtimeSettingsFromConfig(snapshot.Server),
+		settings:              settings,
+		recordSettings:        recordSettings,
 		logger:                capabilities.logger,
 		jobs:                  jobRuntime,
 		environments:          environmentRuntime,
@@ -373,6 +396,13 @@ func composeApplicationDependencies(
 	bootstrapOutput := input.overrides.BootstrapSecretWriter
 	if bootstrapOutput == nil {
 		bootstrapOutput = os.Stderr
+	}
+	// An invalid authentication category can fall back to a configuration
+	// with no setup secret. The node serves with setup closed until recovery
+	// supplies a secret, rather than opening setup to an unauthenticated caller.
+	if capabilities.settingsSnapshot != nil && snapshot.Authentication.Bootstrap.Secret == "" &&
+		!snapshot.Authentication.Bootstrap.DevelopmentMode {
+		return applicationDeps, nil
 	}
 	applicationDeps.BootstrapProtection, err = identity.ResolveBootstrapProtection(ctx,
 		snapshot.Authentication.Bootstrap.Secret, snapshot.Authentication.Bootstrap.DevelopmentMode,

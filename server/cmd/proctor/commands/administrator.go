@@ -16,12 +16,14 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/sudosylabs/proctor/server/config"
+
 	"github.com/sudosylabs/proctor/server"
 )
 
 type administratorRecoveryExecutor func(
 	context.Context,
-	string,
+	config.Environment,
 	server.AdministratorRecoveryCommand,
 ) (*server.AdministratorRecoveryResult, error)
 
@@ -76,12 +78,9 @@ func newAdministratorCommand(
 				}
 			}
 
-			path, err := configPath(command, text)
-			if err != nil {
-				return err
-			}
+			environment := startupEnvironment(command)
 
-			result, err := recover(command.Context(), path, server.AdministratorRecoveryCommand{
+			result, err := recover(command.Context(), environment, server.AdministratorRecoveryCommand{
 				InstitutionID:    institutionID,
 				UserID:           userID,
 				EnableLocalLogin: enableLocalLogin,

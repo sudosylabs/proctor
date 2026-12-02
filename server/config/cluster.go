@@ -19,7 +19,6 @@ import (
 // ClusterMemberlist configures the built-in multi-node gossip transport.
 type ClusterMemberlist struct {
 	BindAddress        string   `json:"BindAddress"`
-	AdvertiseAddress   string   `json:"AdvertiseAddress"`
 	EncryptionKey      string   `json:"EncryptionKey" secret:"-"`
 	DecryptionKeys     []string `json:"DecryptionKeys" secret:"-"`
 	SeedAddresses      []string `json:"SeedAddresses"`
@@ -28,12 +27,11 @@ type ClusterMemberlist struct {
 	AllowPublicBind    bool     `json:"AllowPublicBind"`
 }
 
-// Cluster selects the inter-node transport and this node's stable ID.
+// Cluster selects the inter-node transport.
 // "memberlist" requires the Redis cache so security counters stay coherent
 // across nodes.
 type Cluster struct {
 	Backend    string            `json:"Backend"`
-	NodeID     string            `json:"NodeID"`
 	Memberlist ClusterMemberlist `json:"Memberlist"`
 }
 
@@ -43,9 +41,6 @@ func validateCluster(cluster Cluster, add func(string, string)) {
 	case "memberlist":
 		if !validHostPort(cluster.Memberlist.BindAddress) {
 			add("cluster.memberlist.bind_address", "must be a host:port TCP address")
-		}
-		if !validHostPort(cluster.Memberlist.AdvertiseAddress) {
-			add("cluster.memberlist.advertise_address", "must be a host:port TCP address")
 		}
 
 		validateMemberlistKeyring(cluster.Memberlist, add)
@@ -80,22 +75,6 @@ func validateCluster(cluster Cluster, add func(string, string)) {
 		add("cluster.backend", "must be local or memberlist")
 	}
 
-	if len(cluster.NodeID) == 0 || len(cluster.NodeID) > 128 {
-		add("cluster.node_id", "must contain between 1 and 128 characters")
-		return
-	}
-
-	for _, character := range cluster.NodeID {
-		if (character < 'a' || character > 'z') &&
-			(character < 'A' || character > 'Z') &&
-			(character < '0' || character > '9') &&
-			character != '.' &&
-			character != '_' &&
-			character != '-' {
-			add("cluster.node_id", "contains an invalid character")
-			return
-		}
-	}
 }
 
 func validateMemberlistKeyring(settings ClusterMemberlist, add func(string, string)) {

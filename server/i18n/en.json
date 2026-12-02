@@ -2408,16 +2408,16 @@
     "translation": "output stopped at its row bound; more rows exist"
   },
   {
-    "id": "cli.config.error.read_flag",
-    "translation": "read config flag"
-  },
-  {
     "id": "cli.config.error.requires_subcommand",
     "translation": "config requires a subcommand"
   },
   {
-    "id": "cli.config.flag.path",
-    "translation": "configuration file path (default config/config.json; env PROCTOR_CONFIG)"
+    "id": "cli.config.flag.database",
+    "translation": "PostgreSQL database address (defaults to PROCTOR_DATABASE)"
+  },
+  {
+    "id": "cli.config.flag.settings_key",
+    "translation": "key that unlocks settings (defaults to PROCTOR_SETTINGS_KEY)"
   },
   {
     "id": "cli.config.short",

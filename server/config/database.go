@@ -8,13 +8,10 @@
 package config
 
 import (
-	"net/url"
-	"strings"
 	"time"
 )
 
 type Database struct {
-	DataSource            string   `json:"DataSource" secret:"-"`
 	MaxOpenConnections    int      `json:"MaxOpenConnections"`
 	MaxIdleConnections    int      `json:"MaxIdleConnections"`
 	ConnectionMaxLifetime Duration `json:"ConnectionMaxLifetime"`
@@ -31,14 +28,6 @@ type Database struct {
 }
 
 func validateDatabase(database Database, add func(string, string)) {
-	if strings.ContainsAny(database.DataSource, "\x00\r\n") {
-		add("database.data_source", "contains invalid characters")
-	} else {
-		parsed, err := url.Parse(database.DataSource)
-		if err != nil || parsed.Scheme != "postgres" || parsed.Host == "" || strings.Trim(parsed.Path, "/") == "" {
-			add("database.data_source", "must be a PostgreSQL URL with host and database name")
-		}
-	}
 
 	if database.MaxOpenConnections < 2 {
 		add("database.max_open_connections", "must be at least 2 for locked migrations")

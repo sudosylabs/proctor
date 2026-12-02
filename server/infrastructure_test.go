@@ -172,9 +172,7 @@ func (s *layerOrderPeriods) Get(context.Context, model.AcademicPeriodID) (*model
 func TestRootComposesLocalCacheOutsideTiming(t *testing.T) {
 	t.Parallel()
 
-	configuration, err := config.NewStore(context.Background(), config.NewMemoryStore(nil), config.StoreOptions{
-		LookupEnv: func(string) (string, bool) { return "", false },
-	})
+	configuration, err := config.NewStore(context.Background(), config.NewMemoryStore(nil))
 	require.NoError(t, err)
 	logger, err := logging.New()
 	require.NoError(t, err)
@@ -188,7 +186,7 @@ func TestRootComposesLocalCacheOutsideTiming(t *testing.T) {
 	cache, err := newStoreLocalMemoryCache(8)
 	require.NoError(t, err)
 	var timedReads atomic.Int64
-	owner, err := openRuntimeInfrastructure(context.Background(), "", TestingOverrides{
+	owner, err := openRuntimeInfrastructure(context.Background(), config.Environment{}, TestingOverrides{
 		Configuration: configuration,
 		Logger:        logger,
 		Persistence:   layerOrderStore{periods: periods},
@@ -234,10 +232,10 @@ func TestRootSelectsLocalDevelopmentInfrastructure(t *testing.T) {
 	_, err = filesystem.List(context.Background(), vfs.ListOptions{Limit: 1})
 	require.NoError(t, err)
 
-	cluster, err := newCluster(settings.Cluster, logger, nil, "test", nil)
+	cluster, err := newCluster(settings.Cluster, "test-node", "", logger, nil, "test", nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = cluster.Stop(context.Background()) })
-	require.Equal(t, settings.Cluster.NodeID, cluster.NodeID(), "cluster node ID")
+	require.Equal(t, "test-node", cluster.NodeID(), "cluster node ID")
 
 	plugins, _, err := pluginhost.ActivateBuiltin(context.Background(), settings, nil, logger, nil, nil)
 	require.NoError(t, err)
@@ -369,10 +367,10 @@ func TestProvidedStoreThatListensWakesTheJobEngine(t *testing.T) {
 	t.Parallel()
 
 	listening := &ownedInfrastructure{resources: platform.OwnedResources{Persistence: listeningStore{}}}
-	require.NoError(t, listening.acquirePersistence(context.Background(), config.Config{}, schemaPolicy(0)))
+	require.NoError(t, listening.acquirePersistence(context.Background(), config.Config{}, ""))
 	require.Equal(t, listeningStore{}, listening.jobNotifications)
 
 	plain := &ownedInfrastructure{resources: platform.OwnedResources{Persistence: releaseStore{}}}
-	require.NoError(t, plain.acquirePersistence(context.Background(), config.Config{}, schemaPolicy(0)))
+	require.NoError(t, plain.acquirePersistence(context.Background(), config.Config{}, ""))
 	require.Nil(t, plain.jobNotifications)
 }

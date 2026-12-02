@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/mattermost/morph"
+	"github.com/mattermost/morph/drivers"
 	postgresdriver "github.com/mattermost/morph/drivers/postgres"
 	"github.com/mattermost/morph/models"
 	embeddedsrc "github.com/mattermost/morph/sources/embedded"
@@ -39,6 +40,7 @@ type Migrator struct {
 
 type migrationEngine struct {
 	*morph.Morph
+	driver            drivers.Driver
 	cancelLockContext context.CancelCauseFunc
 }
 
@@ -52,6 +54,23 @@ func (e *migrationEngine) Close() error {
 	// migration statement is still running.
 	e.cancelLockContext(context.Canceled)
 	return err
+}
+
+// schemaVersion reads on Morph's own connection so the migration engine and
+// its lock can run with a two-connection bootstrap pool.
+func (e *migrationEngine) schemaVersion(ctx context.Context) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	applied, err := e.driver.AppliedMigrations()
+	if err != nil {
+		return 0, err
+	}
+	var newest uint32
+	for _, migration := range applied {
+		newest = max(newest, migration.Version)
+	}
+	return int(newest), nil
 }
 
 // MigrationResult describes the schema convergence performed during normal
@@ -85,7 +104,7 @@ func (ss *SQLStore) ApplyPendingMigrations(ctx context.Context) (result Migratio
 		return result, fmt.Errorf("apply database migrations: %w", applyAllErr)
 	}
 	result.Applied = len(pending)
-	result.SchemaVersion, err = ss.GetDBSchemaVersion(ctx)
+	result.SchemaVersion, err = engine.schemaVersion(ctx)
 	if err != nil {
 		return MigrationResult{}, fmt.Errorf("read database schema version after migration: %w", err)
 	}
@@ -166,6 +185,7 @@ func newMigrationEngine(ctx context.Context, store *SQLStore, settings Settings,
 
 	return &migrationEngine{
 		Morph:             engine,
+		driver:            driver,
 		cancelLockContext: cancelLockContext,
 	}, nil
 }
@@ -210,7 +230,7 @@ func (m *Migrator) Up() error {
 }
 
 func (m *Migrator) SchemaVersion(ctx context.Context) (int, error) {
-	return m.store.GetDBSchemaVersion(ctx)
+	return m.engine.schemaVersion(ctx)
 }
 
 func (m *Migrator) Close() error {

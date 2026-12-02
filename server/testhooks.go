@@ -42,6 +42,7 @@ type TestingOverrides struct {
 	// and build tags. Only explicit dev tests bypass Desktop compatibility.
 	ServiceEnvironment ServiceEnvironment
 	Configuration      *config.Store
+	NodeID             string
 	Logger             *logging.Logger
 	Persistence        store.Store
 	StoreRetry         *retrylayer.Policy

@@ -54,7 +54,7 @@ func (s SQLServingNodeLeaseStore) Upsert(ctx context.Context, claim *store.Servi
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*store.ServingNodeLease, error) {
-		if err := lockServingNodeLease(ctx, tx, nodeID); err != nil {
+		if err := lockServingNodeLease(ctx, tx, nodeID, claim.RequireSoleNode); err != nil {
 			return nil, err
 		}
 
@@ -64,7 +64,7 @@ func (s SQLServingNodeLeaseStore) Upsert(ctx context.Context, claim *store.Servi
 		}
 		var row servingNodeLeaseUpsertRow
 		if err := tx.Get(ctx, &row, servingNodeLeaseUpsertSQL,
-			at, leaseID, leaseID, nodeID, nodeID, leaseID, lifetime.Microseconds()); err != nil {
+			at, nodeID, claim.RequireSoleNode, leaseID, leaseID, nodeID, nodeID, leaseID, claim.RequireSoleNode, lifetime.Microseconds()); err != nil {
 			return nil, fmt.Errorf("upsert serving node lease: %w", translateError("serving_node_lease", nodeID, err))
 		}
 		if row.Conflict != "" {
@@ -86,6 +86,10 @@ WITH clock AS (
 	SELECT ?::timestamptz AS at
 ), verdict AS (
 	SELECT clock.at, CASE
+		WHEN EXISTS (
+			SELECT 1 FROM serving_node_leases other
+			WHERE other.node_id <> ? AND other.expires_at > clock.at AND (? OR other.requires_sole_node)
+		) THEN 'cluster_requires_s3'
 		WHEN current.lease_id = ? AND current.expires_at <= clock.at THEN 'lease_expired'
 		WHEN current.lease_id <> ? AND current.expires_at > clock.at THEN 'node_id_live'
 		ELSE ''
@@ -93,12 +97,12 @@ WITH clock AS (
 	FROM clock
 	LEFT JOIN serving_node_leases current ON current.node_id = ?
 ), written AS (
-	INSERT INTO serving_node_leases (node_id, lease_id, updated_at, expires_at)
-	SELECT ?, ?, verdict.at, verdict.at + ? * interval '1 microsecond'
+	INSERT INTO serving_node_leases (node_id, lease_id, requires_sole_node, updated_at, expires_at)
+	SELECT ?, ?, ?, verdict.at, verdict.at + ? * interval '1 microsecond'
 	FROM verdict
 	WHERE verdict.conflict = ''
 	ON CONFLICT (node_id) DO UPDATE
-	SET lease_id = EXCLUDED.lease_id, updated_at = EXCLUDED.updated_at, expires_at = EXCLUDED.expires_at
+	SET lease_id = EXCLUDED.lease_id, requires_sole_node = EXCLUDED.requires_sole_node, updated_at = EXCLUDED.updated_at, expires_at = EXCLUDED.expires_at
 	RETURNING node_id, lease_id, updated_at, expires_at
 )
 SELECT verdict.conflict, written.node_id, written.lease_id, written.updated_at, written.expires_at
@@ -125,7 +129,7 @@ func (s SQLServingNodeLeaseStore) Delete(ctx context.Context, input *store.Servi
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (struct{}, error) {
-		if err := lockServingNodeLease(ctx, tx, nodeID); err != nil {
+		if err := lockServingNodeLease(ctx, tx, nodeID, false); err != nil {
 			return struct{}{}, err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM serving_node_leases WHERE node_id = ? AND lease_id = ?`, nodeID, leaseID); err != nil {
@@ -138,8 +142,12 @@ func (s SQLServingNodeLeaseStore) Delete(ctx context.Context, input *store.Servi
 
 // lockServingNodeLease admits one node's lease write: it shares the recovery
 // fence with other nodes and exclusively serializes only the same node ID.
-func lockServingNodeLease(ctx context.Context, tx *sqlxTxWrapper, nodeID string) error {
-	if err := lockAdvisoryShared(ctx, tx, servingNodeLeaseFenceKey); err != nil {
+func lockServingNodeLease(ctx context.Context, tx *sqlxTxWrapper, nodeID string, exclusive bool) error {
+	lock := lockAdvisoryShared
+	if exclusive {
+		lock = lockAdvisory
+	}
+	if err := lock(ctx, tx, servingNodeLeaseFenceKey); err != nil {
 		return fmt.Errorf("lock serving node lease fence: %w", err)
 	}
 	if err := lockAdvisory(ctx, tx, advisoryLockKey("serving-node-lease", nodeID)); err != nil {

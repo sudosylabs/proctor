@@ -12,46 +12,51 @@ import (
 	"errors"
 
 	"github.com/sudosylabs/proctor/server/config"
+	"github.com/sudosylabs/proctor/server/settings"
+	settingsruntime "github.com/sudosylabs/proctor/server/settings/runtime"
+	"github.com/sudosylabs/proctor/server/store/sqlstore"
 )
 
-// ValidateConfig loads and strictly validates the deployment configuration at
-// configPath, or the required configured/default file when configPath is
-// empty, without constructing any infrastructure.
-func ValidateConfig(ctx context.Context, configPath string) error {
-	configuration, err := config.Open(ctx, configPath)
-	if err != nil {
-		return err
+func openSettings(ctx context.Context, environment config.Environment) (*sqlstore.SQLStore, *settings.SettingsSealer, error) {
+	if err := environment.Validate(); err != nil {
+		return nil, nil, err
 	}
-	return configuration.Close()
+	wrappingKey, err := settings.NewSettingsKey(environment.SettingsKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	db, err := sqlstore.New(ctx, sqlstore.BootstrapSettings(environment.Database))
+	if err != nil {
+		return nil, nil, err
+	}
+	sealer, err := settingsruntime.OpenDataKey(ctx, db.Settings(), wrappingKey)
+	if err != nil {
+		return nil, nil, errors.Join(err, db.Close())
+	}
+	return db, sealer, nil
 }
 
-// EffectiveConfiguration is the redacted display of the configuration a node
-// would run with: built-in defaults, the required file, then the PROCTOR_
-// environment overlay.
+// ValidateConfig validates the installation's stored configuration.
+func ValidateConfig(ctx context.Context, environment config.Environment) error {
+	_, err := ShowEffectiveConfiguration(ctx, environment)
+	return err
+}
+
 type EffectiveConfiguration struct {
-	// Document is the indented PascalCase JSON document with every secret
-	// replaced by "[redacted]". An empty secret stays empty.
 	Document []byte
-	// EnvironmentOverrides names, without values, the environment variables
-	// that replaced a file value.
-	EnvironmentOverrides []string
 }
 
-// ShowEffectiveConfiguration loads and strictly validates the configuration
-// like ValidateConfig and returns its redacted effective form. It constructs
-// no infrastructure and never writes the file.
-func ShowEffectiveConfiguration(ctx context.Context, configPath string) (_ EffectiveConfiguration, resultErr error) {
-	configuration, err := config.Open(ctx, configPath)
+// ShowEffectiveConfiguration returns the validated, masked settings.
+func ShowEffectiveConfiguration(ctx context.Context, environment config.Environment) (_ EffectiveConfiguration, resultErr error) {
+	db, sealer, err := openSettings(ctx, environment)
 	if err != nil {
 		return EffectiveConfiguration{}, err
 	}
-	defer func() { resultErr = errors.Join(resultErr, configuration.Close()) }()
-	document, err := configuration.Get().RedactedJSON()
+	defer func() { resultErr = errors.Join(resultErr, db.Close()) }()
+	snapshot, err := settingsruntime.Load(ctx, db.Settings(), sealer)
 	if err != nil {
 		return EffectiveConfiguration{}, err
 	}
-	return EffectiveConfiguration{
-		Document:             document,
-		EnvironmentOverrides: configuration.EnvironmentOverrides(),
-	}, nil
+	document, err := snapshot.Config.RedactedJSON()
+	return EffectiveConfiguration{Document: document}, err
 }

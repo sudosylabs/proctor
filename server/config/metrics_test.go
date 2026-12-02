@@ -46,8 +46,8 @@ func TestMetricsListenerCannotCollideWithHTTPForwarding(t *testing.T) {
 	cfg.Authentication.Bootstrap.DevelopmentMode = false
 	cfg.Server.PublicURL = "https://localhost:8065"
 	cfg.Server.TLS.Mode = ServerTLSModeStatic
-	cfg.Server.TLS.CertificateFile = "server.crt"
-	cfg.Server.TLS.PrivateKeyFile = "server.key"
+	cfg.Server.TLS.CertificatePEM = "server.crt"
+	cfg.Server.TLS.PrivateKeyPEM = "server.key"
 	cfg.Server.TLS.ForwardHTTPToHTTPS = true
 	cfg.Metrics.Enabled = true
 	cfg.Metrics.ListenAddress = cfg.Server.TLS.HTTPListenAddress

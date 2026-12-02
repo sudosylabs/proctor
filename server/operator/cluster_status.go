@@ -60,8 +60,8 @@ type DiscoveryNode struct {
 // session. It never migrates, takes the migration lock or any advisory lock,
 // or writes, so it is safe beside running nodes. An empty schema reports no
 // nodes.
-func InspectCluster(ctx context.Context, configPath string) (_ ClusterStatus, resultErr error) {
-	database, closeDatabase, err := openReadOnlyDatabase(ctx, configPath)
+func InspectCluster(ctx context.Context, dataSource string) (_ ClusterStatus, resultErr error) {
+	database, closeDatabase, err := openReadOnlyDatabase(ctx, dataSource)
 	if err != nil {
 		return ClusterStatus{}, err
 	}

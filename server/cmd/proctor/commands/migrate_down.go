@@ -34,12 +34,9 @@ func newMigrateDownCommand(plan migrateDownPlanExecutor, down migrateDownExecuto
 				return newUsageError(text.value("cli.migrate.down.error.steps", "migrate down requires --steps with a count of at least 1", nil))
 			}
 
-			path, err := configPath(command, text)
-			if err != nil {
-				return err
-			}
+			database := startupEnvironment(command).Database
 
-			planned, err := plan(command.Context(), path, steps)
+			planned, err := plan(command.Context(), database, steps)
 			if err != nil {
 				return err
 			}
@@ -65,7 +62,7 @@ func newMigrateDownCommand(plan migrateDownPlanExecutor, down migrateDownExecuto
 				))
 			}
 
-			version, err := down(command.Context(), path, steps)
+			version, err := down(command.Context(), database, steps)
 			if err != nil {
 				return err
 			}

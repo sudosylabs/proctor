@@ -10,6 +10,7 @@ package commands
 import (
 	"context"
 	"errors"
+	"github.com/sudosylabs/proctor/server/config"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -28,15 +29,15 @@ func TestAdministratorMFAResetIsASeparateHostCommandWithNoCredentialInput(t *tes
 	t.Parallel()
 	execute := testExecutors()
 	called := false
-	execute.resetAdministratorMFA = func(ctx context.Context, path string, command server.AdministratorMFAResetCommand) (*server.AdministratorMFAResetResult, error) {
+	execute.resetAdministratorMFA = func(ctx context.Context, environment config.Environment, command server.AdministratorMFAResetCommand) (*server.AdministratorMFAResetResult, error) {
 		called = true
-		require.NotNil(t, ctx, "forwarded path=%q command=%#v", path, command)
-		require.Equal(t, "/etc/proctor.json", path, "forwarded path=%q command=%#v", path, command)
-		require.Equal(t, "ybndrfg8ejkmcpqxot1uwisza3", command.InstitutionID, "forwarded path=%q command=%#v", path, command)
-		require.Equal(t, "ybndrfg8ejkmcpqxot1uwisza4", command.UserID, "forwarded path=%q command=%#v", path, command)
+		require.NotNil(t, ctx, "forwarded path=%q command=%#v", environment.Database, command)
+		require.Equal(t, "postgres://db.example/proctor", environment.Database, "forwarded path=%q command=%#v", environment.Database, command)
+		require.Equal(t, "ybndrfg8ejkmcpqxot1uwisza3", command.InstitutionID, "forwarded path=%q command=%#v", environment.Database, command)
+		require.Equal(t, "ybndrfg8ejkmcpqxot1uwisza4", command.UserID, "forwarded path=%q command=%#v", environment.Database, command)
 		return &server.AdministratorMFAResetResult{RecoveryGeneration: 1, ReenrollmentRequired: true}, nil
 	}
-	code, stdout, stderr := executeForTest(context.Background(), []string{"administrator", "reset-mfa", "--config", "/etc/proctor.json",
+	code, stdout, stderr := executeForTest(context.Background(), []string{"administrator", "reset-mfa", "--database", "postgres://db.example/proctor",
 		"--institution-id", " ybndrfg8ejkmcpqxot1uwisza3 ", "--user-id", " ybndrfg8ejkmcpqxot1uwisza4 "}, unusedMFAResetInput{t}, execute)
 	require.Equal(t, 0, code, "code")
 	require.True(t, called, "code")
@@ -48,7 +49,7 @@ func TestAdministratorMFAResetRejectsSecretArgumentsWithoutEcho(t *testing.T) {
 	t.Parallel()
 	for _, extra := range [][]string{{"private-proof"}, {"--password=private-proof"}, {"--enable-local-login"}, {"--rotate-password"}} {
 		execute := testExecutors()
-		execute.resetAdministratorMFA = func(context.Context, string, server.AdministratorMFAResetCommand) (*server.AdministratorMFAResetResult, error) {
+		execute.resetAdministratorMFA = func(context.Context, config.Environment, server.AdministratorMFAResetCommand) (*server.AdministratorMFAResetResult, error) {
 			require.FailNow(t, "invalid MFA reset reached execution")
 			return nil, nil
 		}
@@ -64,7 +65,7 @@ func TestAdministratorMFAResetDoesNotReportSuccessWithoutCommittedRestriction(t 
 	t.Parallel()
 	for _, failure := range []error{nil, errors.New("serving node is active")} {
 		execute := testExecutors()
-		execute.resetAdministratorMFA = func(context.Context, string, server.AdministratorMFAResetCommand) (*server.AdministratorMFAResetResult, error) {
+		execute.resetAdministratorMFA = func(context.Context, config.Environment, server.AdministratorMFAResetCommand) (*server.AdministratorMFAResetResult, error) {
 			return nil, failure
 		}
 		code, stdout, stderr := executeForTest(context.Background(), []string{"administrator", "reset-mfa", "--institution-id", "ybndrfg8ejkmcpqxot1uwisza3", "--user-id", "ybndrfg8ejkmcpqxot1uwisza4"}, unusedMFAResetInput{t}, execute)

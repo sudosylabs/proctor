@@ -8,59 +8,62 @@
 package config
 
 import (
+	"encoding/base64"
+	"errors"
+	"log/slog"
+	"net/url"
 	"os"
 	"strings"
 )
 
-type LookupEnv func(string) (string, bool)
-
-func systemEnvironment(key string) (string, bool) {
-	return os.LookupEnv(key)
+// Environment holds the settings a process needs before it can read PostgreSQL.
+type Environment struct {
+	Database                string `json:"-"`
+	SettingsKey             string `json:"-"`
+	ClusterAdvertiseAddress string `json:"-"`
 }
 
-func splitList(value string) []string {
-	parts := strings.Split(value, ",")
-	result := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if trimmed := strings.TrimSpace(part); trimmed != "" {
-			result = append(result, trimmed)
-		}
+// ReadEnvironment uses explicit database and key flags when supplied.
+func ReadEnvironment(database, key string) Environment {
+	if database == "" {
+		database = os.Getenv("PROCTOR_DATABASE")
 	}
-	return result
+	if key == "" {
+		key = os.Getenv("PROCTOR_SETTINGS_KEY")
+	}
+	return Environment{Database: database, SettingsKey: key, ClusterAdvertiseAddress: os.Getenv("PROCTOR_CLUSTER_ADVERTISE_ADDRESS")}
 }
 
-func consoleTarget(cfg *Config) *LogTarget {
-	for index := range cfg.Log.Targets {
-		if cfg.Log.Targets[index].Name == "console" {
-			return &cfg.Log.Targets[index]
-		}
+func (e Environment) Validate() error {
+	if err := ValidateDatabaseAddress(e.Database); err != nil {
+		return err
 	}
-	cfg.Log.Targets = append(cfg.Log.Targets, LogTarget{
-		Name:      "console",
-		Type:      "console",
-		Level:     "info",
-		Format:    "text",
-		QueueSize: 256,
-	})
-	return &cfg.Log.Targets[len(cfg.Log.Targets)-1]
+	if e.SettingsKey == "" {
+		return errors.New("PROCTOR_SETTINGS_KEY is required")
+	}
+	key, err := base64.StdEncoding.Strict().DecodeString(e.SettingsKey)
+	if err != nil || len(key) != 32 || base64.StdEncoding.EncodeToString(key) != e.SettingsKey {
+		return errors.New("settings key must be canonical base64 of 32 bytes")
+	}
+	clear(key)
+	if e.ClusterAdvertiseAddress != "" && !validHostPort(e.ClusterAdvertiseAddress) {
+		return errors.New("PROCTOR_CLUSTER_ADVERTISE_ADDRESS must be a host:port TCP address")
+	}
+	return nil
 }
 
-func restoreConsoleField(candidate *Config, persisted Config, restore func(*LogTarget, *LogTarget)) {
-	var previous *LogTarget
-	for index := range persisted.Log.Targets {
-		if persisted.Log.Targets[index].Name == "console" {
-			previous = &persisted.Log.Targets[index]
-			break
-		}
+func ValidateDatabaseAddress(database string) error {
+	if database == "" {
+		return errors.New("PROCTOR_DATABASE is required")
 	}
-	if previous == nil {
-		for index := range candidate.Log.Targets {
-			if candidate.Log.Targets[index].Name == "console" {
-				candidate.Log.Targets = append(candidate.Log.Targets[:index], candidate.Log.Targets[index+1:]...)
-				return
-			}
-		}
-		return
+	parsed, err := url.Parse(database)
+	if err != nil || strings.ContainsAny(database, "\x00\r\n") || parsed.Scheme != "postgres" ||
+		parsed.Host == "" || strings.Trim(parsed.Path, "/") == "" {
+		return errors.New("database address must be a PostgreSQL URL with host and database name")
 	}
-	restore(consoleTarget(candidate), previous)
+	return nil
 }
+
+func (Environment) String() string         { return "configuration environment (credentials masked)" }
+func (e Environment) GoString() string     { return e.String() }
+func (e Environment) LogValue() slog.Value { return slog.StringValue(e.String()) }

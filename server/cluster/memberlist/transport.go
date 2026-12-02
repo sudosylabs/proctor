@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -134,8 +135,10 @@ func validateConfig(cfg Config) error {
 	if err := validateHostPort("bind_address", cfg.BindAddress); err != nil {
 		return err
 	}
-	if err := validateHostPort("advertise_address", cfg.AdvertiseAddress); err != nil {
-		return err
+	if cfg.AdvertiseAddress != "" {
+		if err := validateHostPort("advertise_address", cfg.AdvertiseAddress); err != nil {
+			return err
+		}
 	}
 
 	if !cfg.AllowPublicBind {
@@ -154,10 +157,14 @@ func validateConfig(cfg Config) error {
 		return errors.New("server version is required")
 	}
 
+	advertisement := cfg.AdvertiseAddress
+	if advertisement == "" {
+		advertisement = cfg.BindAddress
+	}
 	probeAt := time.Unix(1, 0).UTC()
 	if err := (cluster.DiscoveryNode{
 		NodeID:           cfg.NodeID,
-		AdvertiseAddress: cfg.AdvertiseAddress,
+		AdvertiseAddress: advertisement,
 		ServerVersion:    cfg.ServerVersion,
 		ProtocolMin:      supportedProtocolMin,
 		ProtocolMax:      supportedProtocolMax,
@@ -264,6 +271,17 @@ func (t *Transport) NodeID() string {
 	return t.cfg.NodeID
 }
 
+// AdvertiseAddress reports the endpoint memberlist chose when it started.
+func (t *Transport) AdvertiseAddress() string {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	if t.list == nil {
+		return ""
+	}
+	local := t.list.LocalNode()
+	return net.JoinHostPort(local.Addr.String(), strconv.Itoa(int(local.Port)))
+}
+
 // PeerCount reports how many peers this node currently sees; 0 before Start.
 func (t *Transport) PeerCount() int {
 	t.mu.RLock()
@@ -300,6 +318,12 @@ func (t *Transport) Start(ctx context.Context) error {
 		return fmt.Errorf("create memberlist: %w", err)
 	}
 
+	advertisement := t.cfg.AdvertiseAddress
+	if advertisement == "" {
+		local := list.LocalNode()
+		advertisement = net.JoinHostPort(local.Addr.String(), strconv.Itoa(int(local.Port)))
+	}
+	t.discovery.cfg.advertiseAddress = advertisement
 	seeds, err := t.discovery.prepare(ctx)
 	if err != nil {
 		_ = list.Shutdown()
@@ -348,21 +372,9 @@ func (t *Transport) memberlistConfig(ctx context.Context) (*hashimemberlist.Conf
 	if err != nil {
 		return nil, nil, err
 	}
-	advertiseHost, advertisePort, err := net.SplitHostPort(t.cfg.AdvertiseAddress)
-	if err != nil {
-		return nil, nil, err
-	}
-	advertiseHost, err = t.resolveAdvertiseHost(ctx, advertiseHost)
-	if err != nil {
-		return nil, nil, err
-	}
 	bindPortNumber, err := (&net.Resolver{}).LookupPort(ctx, "tcp", bindPort)
 	if err != nil {
 		return nil, nil, fmt.Errorf("bind port: %w", err)
-	}
-	advertisePortNumber, err := (&net.Resolver{}).LookupPort(ctx, "tcp", advertisePort)
-	if err != nil {
-		return nil, nil, fmt.Errorf("advertise port: %w", err)
 	}
 
 	config := hashimemberlist.DefaultLANConfig()
@@ -372,8 +384,21 @@ func (t *Transport) memberlistConfig(ctx context.Context) (*hashimemberlist.Conf
 	config.Name = t.cfg.NodeID
 	config.BindAddr = bindHost
 	config.BindPort = bindPortNumber
-	config.AdvertiseAddr = advertiseHost
-	config.AdvertisePort = advertisePortNumber
+	config.AdvertisePort = bindPortNumber
+	if t.cfg.AdvertiseAddress != "" {
+		host, port, err := net.SplitHostPort(t.cfg.AdvertiseAddress)
+		if err != nil {
+			return nil, nil, err
+		}
+		config.AdvertiseAddr, err = t.resolveAdvertiseHost(ctx, host)
+		if err != nil {
+			return nil, nil, err
+		}
+		config.AdvertisePort, err = (&net.Resolver{}).LookupPort(ctx, "tcp", port)
+		if err != nil {
+			return nil, nil, fmt.Errorf("advertise port: %w", err)
+		}
+	}
 	keyring, err := hashimemberlist.NewKeyring(cloneKeys(t.cfg.DecryptionKeys), append([]byte(nil), t.cfg.EncryptionKey...))
 	if err != nil {
 		return nil, nil, fmt.Errorf("create memberlist keyring: %w", err)

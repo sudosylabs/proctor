@@ -41,9 +41,7 @@ func defaultServer() Server {
 			Mode:                          ServerTLSModeDisabled,
 			HTTPListenAddress:             "127.0.0.1:8080",
 			StrictTransportSecurityMaxAge: Duration{Duration: 365 * 24 * time.Hour},
-			LetsEncrypt: ServerLetsEncrypt{
-				CacheDirectory: "./data/acme",
-			},
+			LetsEncrypt:                   ServerLetsEncrypt{},
 		},
 		ReadHeaderTimeout: Duration{Duration: 10 * time.Second},
 		ReadTimeout:       Duration{Duration: 30 * time.Second},

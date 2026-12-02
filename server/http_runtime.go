@@ -16,7 +16,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,7 +23,6 @@ import (
 
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/internal/autocert"
-	"github.com/sudosylabs/proctor/server/internal/tlscert"
 )
 
 type automaticCertificateManager interface {
@@ -43,17 +41,7 @@ type standardHTTPRuntime struct {
 	listen                         func(string, string) (net.Listener, error)
 	tls                            httpTLSSettings
 	newAutomaticCertificateManager func() automaticCertificateManager
-	certificate                    *tlscert.Static
 	stopping                       atomic.Bool
-}
-
-// ReloadCertificates reloads the operator-managed static TLS key pair. It is a
-// no-op for disabled TLS and for Let's Encrypt, whose manager renews itself.
-func (r *standardHTTPRuntime) ReloadCertificates() error {
-	if r.certificate == nil {
-		return nil
-	}
-	return r.certificate.Reload()
 }
 
 func newHTTPServer(settings httpServerSettings) httpRuntime {
@@ -74,18 +62,18 @@ func newHTTPServer(settings httpServerSettings) httpRuntime {
 
 	switch settings.tls.mode {
 	case config.ServerTLSModeStatic:
-		runtime.certificate = tlscert.New(settings.tls.certificateFile, settings.tls.privateKeyFile, func(err error) {
-			if settings.errorLog != nil {
-				settings.errorLog.Printf("static TLS certificate reload failed; keeping the previous certificate: %v", err)
-			}
-		})
-		runtime.primary.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: runtime.certificate.GetCertificate}
+		certificate, err := tls.X509KeyPair([]byte(settings.tls.certificatePEM), []byte(settings.tls.privateKeyPEM))
+		runtime.primary.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+		if err == nil {
+			runtime.primary.TLSConfig.Certificates = []tls.Certificate{certificate}
+		}
 		runtime.serve = func(listener net.Listener) error {
-			if err := runtime.certificate.Reload(); err != nil {
-				return err
+			if err != nil {
+				return errors.New("static TLS certificate and private key are not a matching PEM pair")
 			}
 			return runtime.primary.ServeTLS(listener, "", "")
 		}
+
 	case config.ServerTLSModeLetsEncrypt:
 		runtime.newAutomaticCertificateManager = func() automaticCertificateManager {
 			return newAutomaticCertificateManager(settings.tls, settings.errorLog)
@@ -125,9 +113,7 @@ func newHTTPSRedirectHandler(authority string) http.Handler {
 
 func (r *standardHTTPRuntime) Serve(listener net.Listener, accept func() bool) (resultErr error) {
 	if r.newAutomaticCertificateManager != nil {
-		if err := prepareACMECacheDirectory(r.tls.letsEncryptCacheDirectory); err != nil {
-			return fmt.Errorf("prepare Let's Encrypt cache directory: %w", err)
-		}
+
 		manager := r.newAutomaticCertificateManager()
 		defer func() {
 			resultErr = errors.Join(resultErr, manager.Close())
@@ -219,7 +205,7 @@ func newAutomaticCertificateManager(settings httpTLSSettings, errorLog *log.Logg
 	return &ownedAutomaticCertificateManager{
 		hostname: settings.letsEncryptHostname,
 		manager: &autocert.Manager{
-			Cache:      autocert.DirCache(settings.letsEncryptCacheDirectory),
+			Cache:      settings.letsEncryptCache,
 			Prompt:     letsEncryptTermsPrompt(settings.letsEncryptAcceptTOS),
 			Email:      settings.letsEncryptEmail,
 			HostPolicy: autocert.HostWhitelist(settings.letsEncryptHostname),
@@ -289,31 +275,6 @@ func canonicalCertificateHostname(authority string) string {
 		hostname = host
 	}
 	return strings.TrimSuffix(strings.ToLower(hostname), ".")
-}
-
-func prepareACMECacheDirectory(path string) (resultErr error) {
-	if err := os.MkdirAll(path, 0o700); err != nil {
-		return err
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		return errors.New("cache path is not a directory")
-	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return fmt.Errorf("cache directory permissions %04o expose private key material; require 0700", info.Mode().Perm())
-	}
-	probe, err := os.CreateTemp(path, ".proctor-acme-write-test-*")
-	if err != nil {
-		return err
-	}
-	probePath := probe.Name()
-	defer func() {
-		resultErr = errors.Join(resultErr, probe.Close(), os.Remove(probePath))
-	}()
-	return nil
 }
 
 func normalizeHTTPServeResult(name string, err error) error {

@@ -38,12 +38,9 @@ func newClusterCommand(status clusterStatusExecutor, text commandText) *cobra.Co
 		Short: text.value("cli.cluster.status.short", "List serving node leases, discovery rows, and the schema version without writing", nil),
 		Args:  noArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
-			path, err := configPath(command, text)
-			if err != nil {
-				return err
-			}
+			database := startupEnvironment(command).Database
 
-			result, err := status(command.Context(), path)
+			result, err := status(command.Context(), database)
 			if err != nil {
 				return err
 			}

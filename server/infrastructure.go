@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"os"
 	"time"
 
 	"github.com/redis/rueidis"
@@ -34,9 +35,12 @@ import (
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/metrics"
+	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/platform"
 	"github.com/sudosylabs/proctor/server/platform/externalauth"
 	"github.com/sudosylabs/proctor/server/pluginhost"
+	"github.com/sudosylabs/proctor/server/settings"
+	settingsruntime "github.com/sudosylabs/proctor/server/settings/runtime"
 	"github.com/sudosylabs/proctor/server/store"
 	"github.com/sudosylabs/proctor/server/store/localcachelayer"
 	"github.com/sudosylabs/proctor/server/store/retrylayer"
@@ -88,6 +92,12 @@ func prepareSchema(ctx context.Context, persistence *sqlstore.SQLStore, policy s
 // tracing stay with the root, which closes them itself. Before the transfer,
 // release is the only cleanup path.
 type ownedInfrastructure struct {
+	nodeID           string
+	hostname         string
+	advertiseAddress func() string
+	settingsSnapshot *settingsruntime.Snapshot
+	settingsSealer   *settings.SettingsSealer
+
 	resources platform.OwnedResources
 	migration *sqlstore.MigrationResult
 	// jobNotifications is the store's listener, kept before the retry,
@@ -105,6 +115,11 @@ type ownedInfrastructure struct {
 // builds consumers. It must not escape composeNode; after acceptance the
 // platform owns everything it references.
 type constructionCapabilities struct {
+	hostname         string
+	advertiseAddress func() string
+	settingsSnapshot *settingsruntime.Snapshot
+	settingsSealer   *settings.SettingsSealer
+
 	logger                 *logging.Logger
 	persistence            store.Catalog
 	cache                  platform.Cache
@@ -127,11 +142,11 @@ type constructionCapabilities struct {
 
 func openRuntimeInfrastructure(
 	ctx context.Context,
-	configPath string,
+	environment config.Environment,
 	overrides TestingOverrides,
 	schema schemaPolicy,
 ) (result ownedInfrastructure, resultErr error) {
-	result = ownedInfrastructure{resources: platform.OwnedResources{
+	result = ownedInfrastructure{nodeID: model.NewID(), resources: platform.OwnedResources{
 		Configuration: overrides.Configuration,
 		Logger:        overrides.Logger,
 		Persistence:   overrides.Persistence,
@@ -140,6 +155,10 @@ func openRuntimeInfrastructure(
 		Mailer:        overrides.Mailer,
 		VFS:           overrides.Filesystem,
 	}}
+	if overrides.NodeID != "" {
+		result.nodeID = overrides.NodeID
+	}
+
 	defer func() {
 		if resultErr != nil {
 			resultErr = errors.Join(resultErr, result.release())
@@ -149,11 +168,11 @@ func openRuntimeInfrastructure(
 	if err := checkAcquisitionContext(ctx, "begin infrastructure acquisition"); err != nil {
 		return result, err
 	}
-	if err := result.acquireConfigurationAndLogger(ctx, configPath); err != nil {
+	if err := result.acquireConfigurationAndLogger(ctx, environment, schema); err != nil {
 		return result, err
 	}
 	cfg := result.resources.Configuration.Get()
-	if err := result.acquirePersistence(ctx, cfg, schema); err != nil {
+	if err := result.acquirePersistence(ctx, cfg, environment.Database); err != nil {
 		return result, err
 	}
 	metricsModule, tracingModule, err := result.constructTelemetry(cfg)
@@ -166,7 +185,7 @@ func openRuntimeInfrastructure(
 	if err = result.acquireCacheMailerAndVFS(ctx, cfg, metricsModule); err != nil {
 		return result, err
 	}
-	if err = result.acquireCluster(ctx, cfg, metricsModule); err != nil {
+	if err = result.acquireCluster(ctx, cfg, environment.ClusterAdvertiseAddress, metricsModule); err != nil {
 		return result, err
 	}
 	if err = result.decoratePersistenceWithLocalCache(ctx, overrides, metricsModule); err != nil {
@@ -197,16 +216,12 @@ func openRuntimeInfrastructure(
 	return result, nil
 }
 
-func (i *ownedInfrastructure) acquireConfigurationAndLogger(ctx context.Context, configPath string) error {
-	if i.resources.Configuration == nil {
-		configuration, err := config.Open(ctx, configPath)
-		if err != nil {
-			return fmt.Errorf("acquire configuration: %w", err)
-		}
-		i.resources.Configuration = configuration
-	}
-	if err := checkAcquisitionContext(ctx, "acquire configuration"); err != nil {
-		return err
+func (i *ownedInfrastructure) acquireConfigurationAndLogger(
+	ctx context.Context, environment config.Environment, schema schemaPolicy,
+) error {
+	i.hostname, _ = os.Hostname()
+	if i.resources.Cluster != nil {
+		i.nodeID = i.resources.Cluster.NodeID()
 	}
 
 	if i.resources.Logger == nil {
@@ -216,23 +231,71 @@ func (i *ownedInfrastructure) acquireConfigurationAndLogger(ctx context.Context,
 		}
 		i.resources.Logger = logger
 	}
+	i.resources.Logger = i.resources.Logger.With(logging.String("hostname", i.hostname))
 	i.resources.Logger.SetContextFields(logCorrelationFields)
-	return checkAcquisitionContext(ctx, "acquire logger")
+	if i.resources.Configuration != nil {
+		return checkAcquisitionContext(ctx, "acquire configuration")
+	}
+	if err := environment.Validate(); err != nil {
+		return err
+	}
+	return i.loadDatabaseConfiguration(ctx, environment, schema)
 }
 
-func (i *ownedInfrastructure) acquirePersistence(ctx context.Context, cfg config.Config, schema schemaPolicy) error {
+func (i *ownedInfrastructure) loadDatabaseConfiguration(
+	ctx context.Context, environment config.Environment, schema schemaPolicy,
+) (resultErr error) {
+	key, err := settings.NewSettingsKey(environment.SettingsKey)
+	if err != nil {
+		return err
+	}
+	connection := sqlstore.BootstrapSettings(environment.Database)
+	connection.Diagnostics = i.resources.Logger
+	bootstrap, err := sqlstore.New(ctx, connection)
+	if err != nil {
+		return fmt.Errorf("open configuration database: %w", err)
+	}
+	defer func() { resultErr = errors.Join(resultErr, bootstrap.Close()) }()
+	i.migration, err = prepareSchema(ctx, bootstrap, schema)
+	if err != nil {
+		return err
+	}
+	persistence := bootstrap.Settings()
+	if schema != schemaRequireCurrent {
+		osUser, err := settingsruntime.OSUser()
+		if err != nil {
+			return err
+		}
+		if _, err := persistence.Seed(ctx, &store.SettingsSeed{WrappingKey: key, OSUser: osUser}); err != nil {
+			return err
+		}
+	}
+	i.settingsSealer, err = settingsruntime.OpenDataKey(ctx, persistence, key)
+	if err != nil {
+		return err
+	}
+	snapshot, err := settingsruntime.Load(ctx, persistence, i.settingsSealer)
+	if err != nil {
+		return err
+	}
+	i.settingsSnapshot = &snapshot
+	for _, fallback := range snapshot.Fallbacks {
+		i.resources.Logger.ErrorContext(ctx, "configuration revision failed validation",
+			logging.String("category", string(fallback.Category)), logging.Int64("current_revision", fallback.Current),
+			logging.Int64("applied_revision", fallback.Applied))
+	}
+	i.resources.Configuration, err = config.NewRuntimeStore(snapshot.Config)
+	return err
+}
+
+func (i *ownedInfrastructure) acquirePersistence(ctx context.Context, cfg config.Config, dataSource string) error {
 	if i.resources.Persistence == nil {
-		settings := sqlstore.SettingsFromConfig(cfg.Database)
+		settings := sqlstore.SettingsFromConfig(dataSource, cfg.Database)
 		settings.Diagnostics = i.resources.Logger
 		persistence, err := sqlstore.New(ctx, settings)
 		if err != nil {
 			return fmt.Errorf("open database: %w", err)
 		}
-		migration, err := prepareSchema(ctx, persistence, schema)
-		if err != nil {
-			return errors.Join(err, persistence.Close())
-		}
-		i.migration = migration
 		i.resources.Persistence = persistence
 	}
 	// A provided store listens too when it can; one that can't leaves the
@@ -279,7 +342,7 @@ func (i *ownedInfrastructure) constructTelemetry(cfg config.Config) (*metrics.Mo
 	i.metrics = metricsModule
 	tracingModule, err := tracing.New(cfg.Tracing, tracing.Identity{
 		Version: currentBuild.Version,
-		NodeID:  cfg.Cluster.NodeID,
+		NodeID:  i.nodeID,
 	}, i.resources.Logger.StdLogger(slog.LevelError))
 	if err != nil {
 		return nil, nil, fmt.Errorf("construct tracing module: %w", err)
@@ -391,7 +454,7 @@ func (i *ownedInfrastructure) acquireCacheMailerAndVFS(ctx context.Context, cfg 
 	return checkAcquisitionContext(ctx, "acquire VFS")
 }
 
-func (i *ownedInfrastructure) acquireCluster(ctx context.Context, cfg config.Config, metricsModule *metrics.Module) error {
+func (i *ownedInfrastructure) acquireCluster(ctx context.Context, cfg config.Config, advertiseAddress string, metricsModule *metrics.Module) error {
 	if i.resources.Cluster == nil {
 		var discovery store.ClusterDiscoveryStore
 		if i.resources.Persistence != nil {
@@ -401,11 +464,14 @@ func (i *ownedInfrastructure) acquireCluster(ctx context.Context, cfg config.Con
 		if metricsModule.Enabled() {
 			clusterMetrics = metricsModule
 		}
-		cluster, err := newCluster(cfg.Cluster, i.resources.Logger, discovery, app.Version, clusterMetrics)
+		cluster, err := newCluster(cfg.Cluster, i.nodeID, advertiseAddress, i.resources.Logger, discovery, app.Version, clusterMetrics)
 		if err != nil {
 			return fmt.Errorf("open cluster transport: %w", err)
 		}
 		i.resources.Cluster = cluster
+	}
+	if advertised, ok := i.resources.Cluster.(interface{ AdvertiseAddress() string }); ok {
+		i.advertiseAddress = advertised.AdvertiseAddress
 	}
 	if metricsModule.Enabled() {
 		if peers, ok := i.resources.Cluster.(interface{ PeerCount() int }); ok {
@@ -519,6 +585,7 @@ func (i *ownedInfrastructure) acceptPlatform(
 ) (*platform.Service, config.Config, constructionCapabilities, error) {
 	resources := i.resources
 	capabilities := constructionCapabilities{
+		hostname: i.hostname, advertiseAddress: i.advertiseAddress, settingsSnapshot: i.settingsSnapshot, settingsSealer: i.settingsSealer,
 		logger:                 resources.Logger,
 		persistence:            resources.Persistence,
 		cache:                  resources.Cache,
@@ -735,6 +802,7 @@ func newVFS(settings config.VFS) (vfs.FileSystem, error) {
 
 func newCluster(
 	settings config.Cluster,
+	nodeID, advertiseAddress string,
 	logger *logging.Logger,
 	discovery store.ClusterDiscoveryStore,
 	serverVersion string,
@@ -742,9 +810,9 @@ func newCluster(
 ) (cluster.Transport, error) {
 	switch settings.Backend {
 	case "local":
-		return local.New(settings.NodeID, loggingClusterLogger{log: logger.With(
+		return local.New(nodeID, loggingClusterLogger{log: logger.With(
 			logging.String("component", "cluster"),
-			logging.String("node_id", settings.NodeID),
+			logging.String("node_id", nodeID),
 		)})
 	case "memberlist":
 		if discovery == nil {
@@ -763,9 +831,9 @@ func newCluster(
 		}
 
 		return memberlist.New(memberlist.Config{
-			NodeID:             settings.NodeID,
+			NodeID:             nodeID,
 			BindAddress:        settings.Memberlist.BindAddress,
-			AdvertiseAddress:   settings.Memberlist.AdvertiseAddress,
+			AdvertiseAddress:   advertiseAddress,
 			EncryptionKey:      key,
 			DecryptionKeys:     decryptionKeys,
 			SeedAddresses:      append([]string(nil), settings.Memberlist.SeedAddresses...),
@@ -776,7 +844,7 @@ func newCluster(
 			AllowPublicBind:    settings.Memberlist.AllowPublicBind,
 			Logger: loggingClusterLogger{log: logger.With(
 				logging.String("component", "cluster"),
-				logging.String("node_id", settings.NodeID),
+				logging.String("node_id", nodeID),
 				logging.String("backend", "memberlist"),
 			)},
 			Metrics: metrics,

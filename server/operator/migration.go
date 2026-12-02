@@ -16,8 +16,8 @@ import (
 
 // MigrateUp applies every pending database migration for the configured
 // database and returns the resulting schema version.
-func MigrateUp(ctx context.Context, configPath string) (int, error) {
-	migrator, closeMigrator, err := openMigrator(ctx, configPath)
+func MigrateUp(ctx context.Context, dataSource string) (int, error) {
+	migrator, closeMigrator, err := openMigrator(ctx, dataSource)
 	if err != nil {
 		return 0, err
 	}
@@ -42,8 +42,8 @@ type MigrationStatus struct {
 // MigrateStatus reports the migration state of the configured database. It
 // only reads, through a read-only session: it neither takes the migration
 // lock nor creates tables.
-func MigrateStatus(ctx context.Context, configPath string) (MigrationStatus, error) {
-	database, closeDatabase, err := openReadOnlyDatabase(ctx, configPath)
+func MigrateStatus(ctx context.Context, dataSource string) (MigrationStatus, error) {
+	database, closeDatabase, err := openReadOnlyDatabase(ctx, dataSource)
 	if err != nil {
 		return MigrationStatus{}, err
 	}
@@ -55,22 +55,14 @@ func MigrateStatus(ctx context.Context, configPath string) (MigrationStatus, err
 // result is already decided by then.
 func openMigrator(
 	ctx context.Context,
-	configPath string,
+	dataSource string,
 ) (*sqlstore.Migrator, func(), error) {
-	configuration, err := config.Open(ctx, configPath)
+	if err := config.ValidateDatabaseAddress(dataSource); err != nil {
+		return nil, nil, err
+	}
+	migrator, err := sqlstore.NewMigrator(ctx, sqlstore.BootstrapSettings(dataSource))
 	if err != nil {
 		return nil, nil, err
 	}
-	migrator, err := sqlstore.NewMigrator(
-		ctx,
-		sqlstore.SettingsFromConfig(configuration.Get().Database),
-	)
-	if err != nil {
-		_ = configuration.Close()
-		return nil, nil, err
-	}
-	return migrator, func() {
-		_ = migrator.Close()
-		_ = configuration.Close()
-	}, nil
+	return migrator, func() { _ = migrator.Close() }, nil
 }

@@ -62,14 +62,13 @@ func TestDevelopmentSeedIntegration(t *testing.T) {
 	require.NoError(t, err)
 	u.Path = "/" + database
 	settings := config.Default().Database
-	settings.DataSource = u.String()
-	migrator, err := sqlstore.NewMigrator(context.Background(), sqlstore.SettingsFromConfig(settings))
+	migrator, err := sqlstore.NewMigrator(context.Background(), sqlstore.SettingsFromConfig(u.String(), settings))
 	require.NoError(t, err)
 	err = migrator.Up()
 	require.NoError(t, err)
 	err = migrator.Close()
 	require.NoError(t, err)
-	persistence, err := sqlstore.New(context.Background(), sqlstore.SettingsFromConfig(settings))
+	persistence, err := sqlstore.New(context.Background(), sqlstore.SettingsFromConfig(u.String(), settings))
 	require.NoError(t, err)
 	var helper *testlib.Helper
 	var loseResponse atomic.Bool

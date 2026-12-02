@@ -11,9 +11,12 @@ package server
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -27,42 +30,160 @@ import (
 	"github.com/sudosylabs/proctor/server/app"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/operator"
+	"github.com/sudosylabs/proctor/server/settings"
+	settingsruntime "github.com/sudosylabs/proctor/server/settings/runtime"
+	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/sqlstore"
 )
 
 func TestNewAutomaticallyMigratesAnEmptyDatabase(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-
-	dataSource := newStartupMigrationDatabase(t, ctx)
-	cfg := config.Default()
-	cfg.Database.DataSource = dataSource
-	cfg.VFS.Local.Root = t.TempDir()
-	cfg.Server.WebappDirectory = createStartupMigrationWebapp(t)
-	cfg.Authentication.Bootstrap.DevelopmentMode = false
-	cfg.Authentication.Bootstrap.Secret = "operator-provided-bootstrap-secret-32-bytes"
-	data, err := json.Marshal(cfg)
+	environment := startupSettingsEnvironment(t, ctx)
+	before, err := operator.MigrateStatus(ctx, environment.Database)
 	require.NoError(t, err)
-	configPath := filepath.Join(t.TempDir(), "config.json")
-	require.NoError(t, os.WriteFile(configPath, data, 0o600))
+	require.Zero(t, before.DatabaseVersion)
+	require.Positive(t, before.PendingMigrations)
 
-	before, err := operator.MigrateStatus(ctx, configPath)
+	t.Setenv("PROCTOR_DATABASE", environment.Database)
+	t.Setenv("PROCTOR_SETTINGS_KEY", environment.SettingsKey)
+	node, err := New(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 0, before.DatabaseVersion, "migration status before New = %#v, want empty database with pending migrations", before)
-	require.NotEqual(t, 0, before.PendingMigrations, "migration status before New = %#v, want empty database with pending migrations", before)
+	node.components.settings.listenAddress = "127.0.0.1:0"
+	stop := runSettingsNode(t, node)
+	database := openSeededConfigurationDatabase(t, ctx, environment)
+	firstID := activeSettingsNodeID(t, database)
 
-	node, err := New(ctx, WithConfigPath(configPath))
+	second, err := New(ctx)
 	require.NoError(t, err)
-	require.NoError(t, node.Close())
+	require.ErrorContains(t, second.Run(ctx), "a cluster needs S3")
+	stop()
 
-	after, err := operator.MigrateStatus(ctx, configPath)
+	_, err = database.Settings().Save(ctx, &store.SettingsSave{
+		Category: "Log", ExpectedRevision: 1, Value: json.RawMessage(`{"MaxFieldBytes":-1}`),
+		Author: store.SettingsAuthor{Kind: store.SettingsAuthorOperator, OSUser: "test-operator"},
+	})
 	require.NoError(t, err)
-	require.Equal(t, after.ServerVersion, after.DatabaseVersion, "migration status after New = %#v, want converged schema", after)
-	require.Equal(t, 0, after.PendingMigrations, "migration status after New = %#v, want converged schema", after)
+	restarted, err := New(ctx)
+	require.NoError(t, err)
+	restarted.components.settings.listenAddress = "127.0.0.1:0"
+	stopRestarted := runSettingsNode(t, restarted)
+	require.NotEqual(t, firstID, activeSettingsNodeID(t, database))
+	var applied string
+	require.NoError(t, database.GetMaster().Get(ctx, &applied, `SELECT applied_revisions ->> 'Log' FROM node_settings`))
+	require.Equal(t, "1", applied)
+	stopRestarted()
+
+	wrong, err := settings.GenerateSettingsSecret()
+	require.NoError(t, err)
+	environment.SettingsKey = wrong
+	_, err = New(ctx, WithEnvironment(environment))
+	require.ErrorIs(t, err, settings.ErrSettingsKeyMismatch)
+	require.NotContains(t, err.Error(), wrong)
+
+	after, err := operator.MigrateStatus(ctx, environment.Database)
+	require.NoError(t, err)
+	require.Equal(t, after.ServerVersion, after.DatabaseVersion)
+	require.Zero(t, after.PendingMigrations)
 }
 
-func createStartupMigrationWebapp(t *testing.T) string {
+func TestNodeServesStaticTLSFromStoredSettings(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	environment := startupSettingsEnvironment(t, ctx)
+	node, err := New(ctx, WithEnvironment(environment))
+	require.NoError(t, err)
+	require.NoError(t, node.Close())
+	database := openSeededConfigurationDatabase(t, ctx, environment)
+	key, err := settings.NewSettingsKey(environment.SettingsKey)
+	require.NoError(t, err)
+	sealer, err := settingsruntime.OpenDataKey(ctx, database.Settings(), key)
+	require.NoError(t, err)
+
+	certificate, privateKey := testCertificatePEM(t)
+	cfg := config.Default()
+	cfg.Server.PublicURL = "https://proctor.example.edu"
+	cfg.Server.ListenAddress = "127.0.0.1:0"
+	cfg.Server.TLS.Mode = config.ServerTLSModeStatic
+	cfg.Server.TLS.CertificatePEM = certificate
+	cfg.Server.TLS.PrivateKeyPEM = privateKey
+	value, err := sealer.SealCategory("Server", cfg)
+	require.NoError(t, err)
+	require.NotContains(t, string(value), "BEGIN PRIVATE KEY")
+	_, err = database.Settings().Save(ctx, &store.SettingsSave{Category: "Server", ExpectedRevision: 1, Value: value,
+		Author: store.SettingsAuthor{Kind: store.SettingsAuthorOperator, OSUser: "test-operator"}})
+	require.NoError(t, err)
+
+	tlsNode, err := New(ctx, WithEnvironment(environment))
+	require.NoError(t, err)
+	stop := runSettingsNode(t, tlsNode)
+	defer stop()
+	roots := x509.NewCertPool()
+	require.True(t, roots.AppendCertsFromPEM([]byte(certificate)))
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, ServerName: "proctor.example.edu", MinVersion: tls.VersionTLS12}}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+tlsNode.listener.Addr().String()+"/health/ready", nil)
+	require.NoError(t, err)
+	response, err := client.Do(request)
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, http.StatusOK, response.StatusCode)
+}
+
+func startupSettingsEnvironment(t *testing.T, ctx context.Context) config.Environment {
 	t.Helper()
-	directory := t.TempDir()
+	t.Chdir(t.TempDir())
+	createStartupMigrationWebapp(t)
+	key, err := settings.GenerateSettingsSecret()
+	require.NoError(t, err)
+	return config.Environment{Database: newStartupMigrationDatabase(t, ctx), SettingsKey: key}
+}
+
+func openSeededConfigurationDatabase(t *testing.T, ctx context.Context, environment config.Environment) *sqlstore.SQLStore {
+	t.Helper()
+	db, err := sqlstore.New(ctx, sqlstore.BootstrapSettings(environment.Database))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	rows, err := db.Settings().ListCategories(ctx)
+	require.NoError(t, err)
+	require.Len(t, rows, len(config.Categories()))
+	return db
+}
+
+func activeSettingsNodeID(t *testing.T, database *sqlstore.SQLStore) string {
+	t.Helper()
+	var ids []string
+	require.NoError(t, database.GetMaster().Select(t.Context(), &ids, `SELECT node_id FROM node_settings`))
+	require.Len(t, ids, 1)
+	return ids[0]
+}
+
+func runSettingsNode(t *testing.T, node *Server) func() {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	ready := make(chan struct{})
+	node.readyNotifier = func(context.Context) error { close(ready); return nil }
+	result := make(chan error, 1)
+	go func() { result <- node.Run(ctx) }()
+	select {
+	case <-ready:
+	case err := <-result:
+		t.Fatalf("node stopped before readiness: %v", err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("node did not become ready")
+	}
+	return func() {
+		cancel()
+		require.NoError(t, <-result)
+	}
+}
+
+func createStartupMigrationWebapp(t *testing.T) {
+	t.Helper()
+	directory := config.Default().Server.WebappDirectory
+	require.NoError(t, os.MkdirAll(directory, 0o700))
 	build := app.CurrentBuildInfo()
 	manifest, err := json.Marshal(struct {
 		Version string `json:"version"`
@@ -73,7 +194,6 @@ func createStartupMigrationWebapp(t *testing.T) string {
 	require.NoError(t, err)
 	err = os.WriteFile(filepath.Join(directory, "index.html"), []byte("<!doctype html><title>Proctor</title>"), 0o600)
 	require.NoError(t, err)
-	return directory
 }
 
 func newStartupMigrationDatabase(t *testing.T, ctx context.Context) string {

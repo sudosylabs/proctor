@@ -40,12 +40,9 @@ func newMigrateCommand(
 			Short: text.value("cli.migrate.up.short", "Apply pending database migrations", nil),
 			Args:  noArgs,
 			RunE: func(command *cobra.Command, _ []string) error {
-				path, err := configPath(command, text)
-				if err != nil {
-					return err
-				}
+				database := startupEnvironment(command).Database
 
-				version, err := up(command.Context(), path)
+				version, err := up(command.Context(), database)
 				if err != nil {
 					return err
 				}
@@ -63,12 +60,9 @@ func newMigrateCommand(
 			Short: text.value("cli.migrate.status.short", "Report applied and pending database migrations", nil),
 			Args:  noArgs,
 			RunE: func(command *cobra.Command, _ []string) error {
-				path, err := configPath(command, text)
-				if err != nil {
-					return err
-				}
+				database := startupEnvironment(command).Database
 
-				result, err := status(command.Context(), path)
+				result, err := status(command.Context(), database)
 				if err != nil {
 					return err
 				}

@@ -9,7 +9,6 @@ package operator
 
 import (
 	"context"
-	"errors"
 
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/store/sqlstore"
@@ -17,20 +16,17 @@ import (
 
 // openReadOnlyDatabase opens sessions that refuse writes at the PostgreSQL
 // level; it never migrates, takes the migration lock, or creates a table.
-func openReadOnlyDatabase(ctx context.Context, configPath string) (*sqlstore.SQLStore, func() error, error) {
-	configuration, err := config.Open(ctx, configPath)
-	if err != nil {
+func openReadOnlyDatabase(ctx context.Context, dataSource string) (*sqlstore.SQLStore, func() error, error) {
+	if err := config.ValidateDatabaseAddress(dataSource); err != nil {
 		return nil, nil, err
 	}
-	settings := sqlstore.SettingsFromConfig(configuration.Get().Database)
+	settings := sqlstore.BootstrapSettings(dataSource)
 	settings.ReadOnly = true
 	database, err := sqlstore.New(ctx, settings)
 	if err != nil {
-		return nil, nil, errors.Join(err, configuration.Close())
+		return nil, nil, err
 	}
-	return database, func() error {
-		return errors.Join(database.Close(), configuration.Close())
-	}, nil
+	return database, database.Close, nil
 }
 
 func readMigrationStatus(ctx context.Context, database *sqlstore.SQLStore) (MigrationStatus, error) {

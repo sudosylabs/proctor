@@ -24,7 +24,7 @@ import (
 func TestStoreLoadsDefaultsAndReturnsClones(t *testing.T) {
 	t.Parallel()
 
-	store, err := NewStore(context.Background(), NewMemoryStore(nil), StoreOptions{LookupEnv: noEnvironment})
+	store, err := NewStore(context.Background(), NewMemoryStore(nil))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 
@@ -42,7 +42,7 @@ func TestStoreSetPersistsAndNotifies(t *testing.T) {
 	t.Parallel()
 
 	backing := NewMemoryStore(nil)
-	store, err := NewStore(context.Background(), backing, StoreOptions{LookupEnv: noEnvironment})
+	store, err := NewStore(context.Background(), backing)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 
@@ -69,184 +69,17 @@ func TestStoreSetPersistsAndNotifies(t *testing.T) {
 	require.Contains(t, string(data), "https://proctor.example.edu", "persisted configuration")
 }
 
-func TestEnvironmentOverridesAreEffectiveButNeverPersisted(t *testing.T) {
-	t.Parallel()
-
-	initial := Default()
-	initial.Authentication.Bootstrap.DevelopmentMode = false
-	initial.Server.ListenAddress = "127.0.0.1:8000"
-	data, err := json.Marshal(initial)
-	require.NoError(t, err)
-	backing := NewMemoryStore(data)
-	environment := map[string]string{ //nolint:gosec // G101: a fixture DSN for an unreachable test host.
-		"PROCTOR_SERVER_LISTEN_ADDRESS":                              "127.0.0.1:9000",
-		"PROCTOR_LOG_LEVEL":                                          "debug",
-		"PROCTOR_DATABASE_DATA_SOURCE":                               "postgres://runtime:secret@db.example/proctor?sslmode=require",
-		"PROCTOR_CACHE_REDIS_PASSWORD":                               "runtime-cache-secret",
-		"PROCTOR_CLUSTER_NODE_ID":                                    "runtime-node",
-		"PROCTOR_MAIL_SMTP_PASSWORD":                                 "runtime-mail-secret",
-		"PROCTOR_VFS_S3_SECRET_KEY":                                  "runtime-vfs-secret",
-		"PROCTOR_AUTHENTICATION_RECENT_AUTHENTICATION_TTL":           "10m",
-		"PROCTOR_AUTHENTICATION_ACCOUNT_RECOVERY_PASSWORD_RESET_TTL": "30m",
-		"PROCTOR_AUTHENTICATION_MFA_ENABLED":                         "true",
-		"PROCTOR_AUTHENTICATION_MFA_ENCRYPTION_KEY": base64.StdEncoding.
-			EncodeToString(make([]byte, 32)),
-		"PROCTOR_AUTHENTICATION_MFA_DECRYPTION_KEYS": base64.StdEncoding.
-			EncodeToString([]byte("01234567890123456789012345678901")),
-		"PROCTOR_AUTHENTICATION_MFA_SETUP_TTL":           "15m",
-		"PROCTOR_AUTHENTICATION_MFA_RECOVERY_CODE_COUNT": "12",
-	}
-	store, err := NewStore(context.Background(), backing, StoreOptions{
-		LookupEnv: func(key string) (string, bool) {
-			value, ok := environment[key]
-			return value, ok
-		},
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close() })
-
-	effective := store.Get()
-	require.Equal(t, "127.0.0.1:9000", effective.Server.ListenAddress)
-	require.Equal(t, "debug", effective.Log.Targets[0].Level)
-	require.Equal(t, environment["PROCTOR_DATABASE_DATA_SOURCE"], effective.Database.DataSource)
-	require.Equal(t, environment["PROCTOR_CLUSTER_NODE_ID"], effective.Cluster.NodeID)
-	require.Equal(t, environment["PROCTOR_CACHE_REDIS_PASSWORD"], effective.Cache.Redis.Password, "effective configuration did not apply infrastructure secrets")
-	require.Equal(t, environment["PROCTOR_MAIL_SMTP_PASSWORD"], effective.Mail.SMTP.Password, "effective configuration did not apply infrastructure secrets")
-	require.Equal(t, environment["PROCTOR_VFS_S3_SECRET_KEY"], effective.VFS.S3.SecretKey, "effective configuration did not apply infrastructure secrets")
-	require.Equal(t, 10*time.Minute, effective.Authentication.RecentAuthenticationTTL.Duration, "effective configuration did not apply authentication durations")
-	require.Equal(t, 30*time.Minute, effective.Authentication.AccountRecovery.PasswordResetTTL.Duration, "effective configuration did not apply authentication durations")
-	require.True(t, effective.Authentication.MFA.Enabled, "effective configuration did not apply MFA settings")
-	require.Equal(t, environment["PROCTOR_AUTHENTICATION_MFA_ENCRYPTION_KEY"], effective.Authentication.MFA.EncryptionKey, "effective configuration did not apply MFA settings")
-	require.Len(t, effective.Authentication.MFA.DecryptionKeys, 1, "effective configuration did not apply MFA settings")
-	require.Equal(t, 15*time.Minute, effective.Authentication.MFA.SetupTTL.Duration, "effective configuration did not apply MFA settings")
-	require.Equal(t, 12, effective.Authentication.MFA.RecoveryCodeCount, "effective configuration did not apply MFA settings")
-	effective.Authentication.Bootstrap.DevelopmentMode = false
-	effective.Server.PublicURL = "https://proctor.example.edu"
-	_, _, err = store.Set(context.Background(), effective)
-	require.NoError(t, err)
-
-	persisted := store.GetPersisted()
-	require.Equal(t, "127.0.0.1:8000", persisted.Server.ListenAddress)
-	require.Equal(t, "info", persisted.Log.Targets[0].Level)
-	require.Equal(t, initial.Database.DataSource, persisted.Database.DataSource)
-	require.Equal(t, initial.Cluster.NodeID, persisted.Cluster.NodeID)
-	require.Empty(t, persisted.Cache.Redis.Password, "environment infrastructure secrets were persisted")
-	require.Empty(t, persisted.Mail.SMTP.Password, "environment infrastructure secrets were persisted")
-	require.Empty(t, persisted.VFS.S3.SecretKey, "environment infrastructure secrets were persisted")
-	require.Equal(t, initial.Authentication.RecentAuthenticationTTL, persisted.Authentication.RecentAuthenticationTTL, "environment authentication durations were persisted")
-	require.Equal(t, initial.Authentication.AccountRecovery.PasswordResetTTL, persisted.Authentication.AccountRecovery.PasswordResetTTL, "environment authentication durations were persisted")
-	require.False(t, persisted.Authentication.MFA.Enabled, "environment MFA settings were persisted")
-	require.Empty(t, persisted.Authentication.MFA.EncryptionKey, "environment MFA settings were persisted")
-	require.Empty(t, persisted.Authentication.MFA.DecryptionKeys, "environment MFA settings were persisted")
-	require.Equal(t, "https://proctor.example.edu", persisted.Server.PublicURL)
-}
-
-func TestPersonalAccessTokenEnvironmentOverridesAreNeverPersisted(t *testing.T) {
-	t.Parallel()
-
-	initial := Default()
-	data, err := json.Marshal(initial)
-	require.NoError(t, err)
-	environment := map[string]string{
-		"PROCTOR_AUTHENTICATION_PERSONAL_ACCESS_TOKENS_MINIMUM_LIFETIME":          "2h",
-		"PROCTOR_AUTHENTICATION_PERSONAL_ACCESS_TOKENS_MAXIMUM_LIFETIME":          "4320h",
-		"PROCTOR_AUTHENTICATION_PERSONAL_ACCESS_TOKENS_LAST_USED_UPDATE_INTERVAL": "10m",
-		"PROCTOR_AUTHENTICATION_PERSONAL_ACCESS_TOKENS_MAXIMUM_PER_USER":          "75",
-	}
-	store, err := NewStore(
-		context.Background(),
-		NewMemoryStore(data),
-		StoreOptions{LookupEnv: func(key string) (string, bool) {
-			value, ok := environment[key]
-			return value, ok
-		}},
-	)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close() })
-
-	effective := store.Get()
-	require.Equal(t, 2*time.Hour, effective.Authentication.PersonalAccessTokens.MinimumLifetime.Duration)
-	require.Equal(t, 180*24*time.Hour, effective.Authentication.PersonalAccessTokens.MaximumLifetime.Duration)
-	require.Equal(t, 10*time.Minute, effective.Authentication.PersonalAccessTokens.LastUsedUpdateInterval.Duration)
-	require.Equal(t, 75, effective.Authentication.PersonalAccessTokens.MaximumPerUser)
-	effective.Authentication.Bootstrap.DevelopmentMode = false
-	effective.Server.PublicURL = "https://proctor.example.edu"
-	_, _, err = store.Set(context.Background(), effective)
-	require.NoError(t, err)
-
-	persisted := store.GetPersisted()
-	require.Equal(t, initial.Authentication.PersonalAccessTokens, persisted.Authentication.PersonalAccessTokens, "persisted personal access token settings")
-	require.Equal(t, "https://proctor.example.edu", persisted.Server.PublicURL)
-}
-
-func TestStoreReevaluatesEnvironmentAfterProtectingPriorOverrides(t *testing.T) {
-	t.Parallel()
-
-	initial := Default()
-	initial.Authentication.Bootstrap.DevelopmentMode = false
-	initial.Server.ListenAddress = "127.0.0.1:8000"
-	data, err := json.Marshal(initial)
-	require.NoError(t, err)
-	environment := map[string]string{
-		"PROCTOR_SERVER_LISTEN_ADDRESS": "127.0.0.1:9000",
-		"PROCTOR_SERVER_READ_TIMEOUT":   "40s",
-	}
-	store, err := NewStore(
-		context.Background(),
-		NewMemoryStore(data),
-		StoreOptions{LookupEnv: func(key string) (string, bool) {
-			value, ok := environment[key]
-			return value, ok
-		}},
-	)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close() })
-
-	candidate := store.Get()
-	candidate.Server.WriteTimeout.Duration = 45 * time.Second
-	delete(environment, "PROCTOR_SERVER_LISTEN_ADDRESS")
-	environment["PROCTOR_SERVER_READ_TIMEOUT"] = "50s"
-	environment["PROCTOR_SERVER_PUBLIC_URL"] = "https://environment.example.edu"
-	_, _, err = store.Set(context.Background(), candidate)
-	require.NoError(t, err)
-
-	persisted := store.GetPersisted()
-	require.Equal(t, initial.Server.ListenAddress, persisted.Server.ListenAddress)
-	require.Equal(t, initial.Server.PublicURL, persisted.Server.PublicURL)
-	require.Equal(t, initial.Server.ReadTimeout, persisted.Server.ReadTimeout, "persisted read timeout = %s", persisted.Server.ReadTimeout.Duration)
-	require.Equal(t, 45*time.Second, persisted.Server.WriteTimeout.Duration)
-	effective := store.Get()
-	require.Equal(t, initial.Server.ListenAddress, effective.Server.ListenAddress)
-	require.Equal(t, environment["PROCTOR_SERVER_PUBLIC_URL"], effective.Server.PublicURL)
-	require.Equal(t, 50*time.Second, effective.Server.ReadTimeout.Duration)
-	overrides := store.EnvironmentOverrides()
-	wantOverrides := []string{
-		"PROCTOR_SERVER_PUBLIC_URL",
-		"PROCTOR_SERVER_READ_TIMEOUT",
-	}
-	require.Equal(t, wantOverrides, overrides)
-	overrides[0] = "mutated"
-	require.Equal(t, wantOverrides, store.EnvironmentOverrides(), "EnvironmentOverrides exposed mutable store state")
-}
-
 func TestSetFailuresDoNotPublishPartialState(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name        string
-		environment map[string]string
-		candidate   func(*Config)
-		failSave    bool
+		name      string
+		candidate func(*Config)
+		failSave  bool
 	}{
 		{
 			name:      "candidate validation",
 			candidate: func(candidate *Config) { candidate.Server.ReadTimeout.Duration = 0 },
-		},
-		{
-			name: "effective validation",
-			environment: map[string]string{
-				"PROCTOR_SERVER_MAX_HEADER_BYTES": "0",
-			},
 		},
 		{
 			name:     "backing save",
@@ -258,7 +91,6 @@ func TestSetFailuresDoNotPublishPartialState(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			environment := map[string]string{}
 			initialData, err := json.Marshal(Default())
 			require.NoError(t, err)
 			memory := NewMemoryStore(initialData)
@@ -269,22 +101,15 @@ func TestSetFailuresDoNotPublishPartialState(t *testing.T) {
 			store, err := NewStore(
 				context.Background(),
 				backing,
-				StoreOptions{LookupEnv: func(key string) (string, bool) {
-					value, ok := environment[key]
-					return value, ok
-				}},
 			)
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = store.Close() })
-			for key, value := range test.environment {
-				environment[key] = value
-			}
 
 			beforePersisted := store.GetPersisted()
 			beforeEffective := store.Get()
-			var notifications atomic.Int32
-			store.AddListener(func(Config, Config) error {
-				notifications.Add(1)
+			var listenerTransitions [][2]string
+			store.AddListener(func(old, current Config) error {
+				listenerTransitions = append(listenerTransitions, [2]string{old.Server.PublicURL, current.Server.PublicURL})
 				return nil
 			})
 			candidate := store.Get()
@@ -297,7 +122,14 @@ func TestSetFailuresDoNotPublishPartialState(t *testing.T) {
 
 			require.Equal(t, beforePersisted, store.GetPersisted(), "failed Set changed persisted configuration")
 			require.Equal(t, beforeEffective, store.Get(), "failed Set changed effective configuration")
-			require.Equal(t, int32(0), notifications.Load(), "failed Set sent")
+			if test.failSave {
+				require.Equal(t, [][2]string{
+					{beforeEffective.Server.PublicURL, candidate.Server.PublicURL},
+					{candidate.Server.PublicURL, beforeEffective.Server.PublicURL},
+				}, listenerTransitions, "failed backing save rolls listeners back")
+			} else {
+				require.Empty(t, listenerTransitions, "invalid candidates never reach listeners")
+			}
 			data, err := memory.Load(context.Background())
 			require.NoError(t, err)
 			require.True(t, reflect.DeepEqual(data, initialData), "failed Set changed backing configuration")
@@ -307,52 +139,10 @@ func TestSetFailuresDoNotPublishPartialState(t *testing.T) {
 	// data-dependent error outcome, so encoding has no inducible failure case.
 }
 
-func TestInvalidEnvironmentDuringSetDoesNotPublishPartialState(t *testing.T) {
-	t.Parallel()
-
-	environment := map[string]string{}
-	initialData, err := json.Marshal(Default())
-	require.NoError(t, err)
-	backing := NewMemoryStore(initialData)
-	store, err := NewStore(
-		context.Background(),
-		backing,
-		StoreOptions{LookupEnv: func(key string) (string, bool) {
-			value, ok := environment[key]
-			return value, ok
-		}},
-	)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close() })
-
-	beforePersisted := store.GetPersisted()
-	beforeEffective := store.Get()
-	var notifications atomic.Int32
-	store.AddListener(func(Config, Config) error {
-		notifications.Add(1)
-		return nil
-	})
-	environment["PROCTOR_SERVER_MAX_HEADER_BYTES"] = "invalid"
-	candidate := store.Get()
-	candidate.Server.PublicURL = "https://should-not-persist.example.edu"
-	_, _, err = store.Set(context.Background(), candidate)
-	require.Error(t, err, "Set accepted an invalid environment value")
-
-	require.Equal(t, beforePersisted, store.GetPersisted(), "failed Set changed persisted configuration")
-	require.Equal(t, beforeEffective, store.Get(), "failed Set changed effective configuration")
-	require.Equal(t, int32(0), notifications.Load(), "failed Set sent")
-	data, err := backing.Load(context.Background())
-	require.NoError(t, err)
-	var saved Config
-	require.NoError(t, json.Unmarshal(data, &saved))
-	require.Equal(t, beforePersisted, saved, "failed Set changed backing configuration")
-}
-
 func TestRedactedConfigurationHidesInfrastructureCredentials(t *testing.T) {
 	t.Parallel()
 
 	cfg := Default()
-	cfg.Database.DataSource = "postgres://proctor:secret@db.example/proctor?sslmode=require"
 	cfg.Cache.Redis.Password = "cache-secret"
 	cfg.Metrics.BearerToken = "metrics-secret-must-be-at-least-32-bytes"
 	cfg.Cluster.Memberlist.EncryptionKey = "dGVzdC1tZW1iZXJsaXN0LWtleS0zMmJ5dGVzISE="
@@ -383,7 +173,6 @@ func TestRedactedConfigurationHidesInfrastructureCredentials(t *testing.T) {
 	} {
 		require.NotContains(t, string(data), forbidden, "redacted configuration exposed")
 	}
-	require.NotEqual(t, "[redacted]", cfg.Database.DataSource, "Redacted mutated the original configuration")
 }
 
 func TestInfrastructureAndAuthenticationValidationIsAggregated(t *testing.T) {
@@ -406,7 +195,6 @@ func TestInfrastructureAndAuthenticationValidationIsAggregated(t *testing.T) {
 	cfg.Authentication.MFA.RecoveryCodeCount = 2
 	cfg.Authentication.Sessions.AccessTTL.Duration = cfg.Authentication.Sessions.IdleTTL.Duration + time.Second
 	cfg.Cluster.Backend = "memberlist"
-	cfg.Cluster.NodeID = "invalid node"
 	cfg.Cluster.Memberlist.EncryptionKey = ""
 
 	err := cfg.Validate()
@@ -471,7 +259,7 @@ func TestReloadPublishesExternalBackingChanges(t *testing.T) {
 	t.Parallel()
 
 	backing := NewMemoryStore(nil)
-	store, err := NewStore(context.Background(), backing, StoreOptions{LookupEnv: noEnvironment})
+	store, err := NewStore(context.Background(), backing)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 
@@ -502,7 +290,7 @@ func TestReloadKeepsRestartRequiredSettingsAndNamesThem(t *testing.T) {
 	t.Parallel()
 
 	backing := NewMemoryStore(nil)
-	store, err := NewStore(context.Background(), backing, StoreOptions{LookupEnv: noEnvironment})
+	store, err := NewStore(context.Background(), backing)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 
@@ -530,7 +318,7 @@ func TestReloadRollsBackAppliedListenersWhenOneFails(t *testing.T) {
 	t.Parallel()
 
 	backing := NewMemoryStore(nil)
-	store, err := NewStore(context.Background(), backing, StoreOptions{LookupEnv: noEnvironment})
+	store, err := NewStore(context.Background(), backing)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 
@@ -566,12 +354,11 @@ func TestStoreRejectsUnknownAndInvalidConfiguration(t *testing.T) {
 	_, err := NewStore(
 		context.Background(),
 		NewMemoryStore([]byte(`{"Version":1,"mystery":true}`)),
-		StoreOptions{LookupEnv: noEnvironment},
 	)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), `unknown field "mystery"`)
 
-	store, err := NewStore(context.Background(), NewMemoryStore(nil), StoreOptions{LookupEnv: noEnvironment})
+	store, err := NewStore(context.Background(), NewMemoryStore(nil))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	invalid := store.Get()
@@ -594,10 +381,6 @@ func TestDiffReportsStableConfigurationPaths(t *testing.T) {
 	changes := Diff(old, current)
 	want := []Change{{Path: "Log.Targets"}, {Path: "Server.PublicURL"}}
 	require.Equal(t, want, changes, "Diff()")
-}
-
-func noEnvironment(string) (string, bool) {
-	return "", false
 }
 
 type failingSaveBacking struct {

@@ -286,7 +286,6 @@ func TestAcademicMembershipAndUserAdministrationIntegration(t *testing.T) {
 	cancelImport = waitForOnboardingImportState(t, handler, adminToken, onboardingImportsCollection, cancelImport.ID, "preview_ready")
 	secondaryStore := openAuthenticationPeerStore(t, dataSource, offset)
 	secondary := testlib.Setup(t, testlib.WithStore(secondaryStore), testlib.WithConfig(func(cfg *config.Config) {
-		cfg.Cluster.NodeID = "academic-administration-cancel-secondary"
 		cfg.Server.ListenAddress = "127.0.0.1:0"
 	}))
 	canceled := performJSONRequest(t, secondary.Handler(), http.MethodPost, "/api/v1/onboarding-imports/"+cancelImport.ID+"/cancel", nil, adminToken)

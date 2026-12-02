@@ -8,7 +8,11 @@
 package config
 
 import (
-	"encoding/base64"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
+	"math/big"
 	"strings"
 	"testing"
 
@@ -22,8 +26,15 @@ func TestServerTLSModesValidateCoherentDeploymentShapes(t *testing.T) {
 	static.Authentication.Bootstrap.DevelopmentMode = false
 	static.Server.PublicURL = "https://proctor.example.edu"
 	static.Server.TLS.Mode = "static"
-	static.Server.TLS.CertificateFile = "/etc/proctor/tls/certificate.pem"
-	static.Server.TLS.PrivateKeyFile = "/etc/proctor/tls/private-key.pem"
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	template := &x509.Certificate{SerialNumber: big.NewInt(1)}
+	certificate, err := x509.CreateCertificate(rand.Reader, template, template, public, private)
+	require.NoError(t, err)
+	key, err := x509.MarshalPKCS8PrivateKey(private)
+	require.NoError(t, err)
+	static.Server.TLS.CertificatePEM = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate}))
+	static.Server.TLS.PrivateKeyPEM = string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}))
 	static.Server.TLS.ForwardHTTPToHTTPS = true
 	static.Server.TLS.HTTPListenAddress = ":80"
 	require.NoError(t, static.Validate())
@@ -33,7 +44,6 @@ func TestServerTLSModesValidateCoherentDeploymentShapes(t *testing.T) {
 	letsEncrypt.Server.PublicURL = "https://proctor.example.edu"
 	letsEncrypt.Server.TLS.Mode = "lets_encrypt"
 	letsEncrypt.Server.TLS.LetsEncrypt.Email = "operator@example.edu"
-	letsEncrypt.Server.TLS.LetsEncrypt.CacheDirectory = "/var/lib/proctor/acme"
 	letsEncrypt.Server.TLS.LetsEncrypt.AcceptTermsOfService = true
 	letsEncrypt.Server.TLS.ForwardHTTPToHTTPS = true
 	letsEncrypt.Server.TLS.HTTPListenAddress = ":80"
@@ -56,19 +66,19 @@ func TestServerTLSValidationFailsClosed(t *testing.T) {
 			fields: []string{"server.tls.mode"},
 		},
 		{
-			name: "static files are required",
+			name: "static PEM is required",
 			configure: func(cfg *Config) {
 				cfg.Server.PublicURL = "https://proctor.example.edu"
 				cfg.Server.TLS.Mode = "static"
 			},
-			fields: []string{"server.tls.certificate_file", "server.tls.private_key_file"},
+			fields: []string{"server.tls.certificate_pem", "server.tls.private_key_pem"},
 		},
 		{
 			name: "built-in TLS requires HTTPS public URL",
 			configure: func(cfg *Config) {
 				cfg.Server.TLS.Mode = "static"
-				cfg.Server.TLS.CertificateFile = "certificate.pem"
-				cfg.Server.TLS.PrivateKeyFile = "private-key.pem"
+				cfg.Server.TLS.CertificatePEM = "certificate.pem"
+				cfg.Server.TLS.PrivateKeyPEM = "private-key.pem"
 			},
 			fields: []string{"server.public_url"},
 		},
@@ -85,26 +95,10 @@ func TestServerTLSValidationFailsClosed(t *testing.T) {
 			configure: func(cfg *Config) {
 				cfg.Server.PublicURL = "https://proctor.example.edu"
 				cfg.Server.TLS.Mode = "lets_encrypt"
-				cfg.Server.TLS.LetsEncrypt.CacheDirectory = "/var/lib/proctor/acme"
 				cfg.Server.TLS.ForwardHTTPToHTTPS = true
 				cfg.Server.TLS.HTTPListenAddress = ":80"
 			},
 			fields: []string{"server.tls.lets_encrypt.accept_terms_of_service"},
-		},
-		{
-			name: "Let's Encrypt is not cluster coordinated",
-			configure: func(cfg *Config) {
-				cfg.Server.PublicURL = "https://proctor.example.edu"
-				cfg.Server.TLS.Mode = "lets_encrypt"
-				cfg.Server.TLS.ForwardHTTPToHTTPS = true
-				cfg.Cluster.Backend = "memberlist"
-				cfg.Cluster.Memberlist.EncryptionKey = base64.StdEncoding.EncodeToString(make([]byte, 32))
-				cfg.Cache.Backend = "redis"
-				cfg.VFS.Backend = "s3"
-				cfg.VFS.S3.Endpoint = "127.0.0.1:9000"
-				cfg.VFS.S3.Bucket = "proctor"
-			},
-			fields: []string{"server.tls.mode"},
 		},
 		{
 			name: "forwarding requires built-in TLS",
@@ -118,8 +112,8 @@ func TestServerTLSValidationFailsClosed(t *testing.T) {
 			configure: func(cfg *Config) {
 				cfg.Server.PublicURL = "https://localhost:8065"
 				cfg.Server.TLS.Mode = "static"
-				cfg.Server.TLS.CertificateFile = "certificate.pem"
-				cfg.Server.TLS.PrivateKeyFile = "private-key.pem"
+				cfg.Server.TLS.CertificatePEM = "certificate.pem"
+				cfg.Server.TLS.PrivateKeyPEM = "private-key.pem"
 				cfg.Server.TLS.ForwardHTTPToHTTPS = true
 				cfg.Server.TLS.HTTPListenAddress = cfg.Server.ListenAddress
 			},
@@ -130,8 +124,8 @@ func TestServerTLSValidationFailsClosed(t *testing.T) {
 			configure: func(cfg *Config) {
 				cfg.Server.PublicURL = "https://localhost:8065"
 				cfg.Server.TLS.Mode = ServerTLSModeStatic
-				cfg.Server.TLS.CertificateFile = "certificate.pem"
-				cfg.Server.TLS.PrivateKeyFile = "private-key.pem"
+				cfg.Server.TLS.CertificatePEM = "certificate.pem"
+				cfg.Server.TLS.PrivateKeyPEM = "private-key.pem"
 				cfg.Server.TLS.ForwardHTTPToHTTPS = true
 				cfg.Server.TLS.HTTPListenAddress = ":0"
 			},

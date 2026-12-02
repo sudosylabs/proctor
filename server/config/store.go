@@ -37,10 +37,6 @@ type ReloadResult struct {
 	RestartRequired []string
 }
 
-type StoreOptions struct {
-	LookupEnv LookupEnv
-}
-
 type registeredListener struct {
 	id       string
 	listener Listener
@@ -50,33 +46,32 @@ type Store struct {
 	operationMu sync.Mutex
 	mu          sync.RWMutex
 	backing     BackingStore
-	lookupEnv   LookupEnv
 	persisted   Config
 	current     Config
-	overrides   appliedEnvironment
 	listeners   []registeredListener
 	nextID      uint64
 	closed      bool
 }
 
-func NewStore(ctx context.Context, backing BackingStore, options StoreOptions) (*Store, error) {
-	if backing == nil {
-		return nil, errors.New("configuration backing store is required")
-	}
-	lookup := options.LookupEnv
-	if lookup == nil {
-		lookup = systemEnvironment
-	}
-	store := &Store{
-		backing:   backing,
-		lookupEnv: lookup,
-	}
-	persisted, current, overrides, err := store.load(ctx)
-	if err != nil {
-		_ = backing.Close()
+// NewRuntimeStore holds the validated snapshot read from PostgreSQL.
+func NewRuntimeStore(cfg Config) (*Store, error) {
+	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	store.persisted, store.current, store.overrides = persisted, current, overrides
+	return &Store{current: cfg.Clone(), persisted: cfg.Clone()}, nil
+}
+
+// NewStore uses an in-memory backing for tests of the listener chain.
+func NewStore(ctx context.Context, backing BackingStore) (*Store, error) {
+	if backing == nil {
+		return nil, errors.New("configuration backing is required")
+	}
+	store := &Store{backing: backing}
+	cfg, err := store.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	store.current, store.persisted = cfg.Clone(), cfg
 	return store, nil
 }
 
@@ -92,13 +87,10 @@ func (s *Store) GetPersisted() Config {
 	return s.persisted.Clone()
 }
 
-func (s *Store) EnvironmentOverrides() []string {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.overrides.keys()
-}
-
 func (s *Store) Describe() string {
+	if s.backing == nil {
+		return "postgresql"
+	}
 	return s.backing.String()
 }
 
@@ -110,7 +102,7 @@ func (s *Store) Reload(ctx context.Context) (ReloadResult, error) {
 	s.operationMu.Lock()
 	defer s.operationMu.Unlock()
 
-	persisted, candidate, overrides, err := s.load(ctx)
+	candidate, err := s.load(ctx)
 	if err != nil {
 		return ReloadResult{}, err
 	}
@@ -139,9 +131,8 @@ func (s *Store) Reload(ctx context.Context) (ReloadResult, error) {
 	if s.closed {
 		return ReloadResult{}, ErrStoreClosed
 	}
-	s.persisted = persisted
+	s.persisted = candidate.Clone()
 	s.current = effective
-	s.overrides = overrides
 	return result, nil
 }
 
@@ -152,29 +143,21 @@ func reloadable(running, candidate Config) Config {
 	return effective
 }
 
-func (s *Store) load(ctx context.Context) (Config, Config, appliedEnvironment, error) {
+func (s *Store) load(ctx context.Context) (Config, error) {
+	if s.backing == nil {
+		return Config{}, errors.New("configuration updates are read from PostgreSQL")
+	}
 	data, err := s.backing.Load(ctx)
 	if err != nil {
-		return Config{}, Config{}, appliedEnvironment{}, err
+		return Config{}, err
 	}
-	persisted := Default()
+	cfg := Default()
 	if len(bytes.TrimSpace(data)) != 0 {
-		if err = decodeStrict(data, &persisted); err != nil {
-			return Config{}, Config{}, appliedEnvironment{}, fmt.Errorf("decode configuration from %s: %w", s.backing.String(), err)
+		if err := decodeStrict(data, &cfg); err != nil {
+			return Config{}, err
 		}
 	}
-	if err = persisted.Validate(); err != nil {
-		return Config{}, Config{}, appliedEnvironment{}, fmt.Errorf("validate persisted configuration: %w", err)
-	}
-	current := persisted.Clone()
-	overrides, err := applyEnvironment(&current, s.lookupEnv)
-	if err != nil {
-		return Config{}, Config{}, appliedEnvironment{}, err
-	}
-	if err := current.Validate(); err != nil {
-		return Config{}, Config{}, appliedEnvironment{}, fmt.Errorf("validate effective configuration: %w", err)
-	}
-	return persisted, current, overrides.clone(), nil
+	return cfg, cfg.Validate()
 }
 
 // Set persists candidate as the complete configuration. Listeners apply the
@@ -184,31 +167,20 @@ func (s *Store) Set(ctx context.Context, candidate Config) (Config, Config, erro
 	defer s.operationMu.Unlock()
 
 	s.mu.RLock()
-	closed, old, previousPersisted, previousOverrides, listeners :=
-		s.closed,
-		s.current.Clone(),
-		s.persisted.Clone(),
-		s.overrides.clone(),
-		s.copyListenersLocked()
+	closed, old, listeners := s.closed, s.current.Clone(), s.copyListenersLocked()
 	s.mu.RUnlock()
 	if closed {
 		return Config{}, Config{}, ErrStoreClosed
 	}
+	if s.backing == nil {
+		return Config{}, Config{}, errors.New("configuration updates are written to PostgreSQL")
+	}
 
-	persisted := candidate.Clone()
-	previousOverrides.restore(&persisted, previousPersisted)
-	if err := persisted.Validate(); err != nil {
+	current := candidate.Clone()
+	if err := current.Validate(); err != nil {
 		return Config{}, Config{}, err
 	}
-	current := persisted.Clone()
-	overrides, err := applyEnvironment(&current, s.lookupEnv)
-	if err != nil {
-		return Config{}, Config{}, err
-	}
-	if err = current.Validate(); err != nil {
-		return Config{}, Config{}, err
-	}
-	data, err := json.MarshalIndent(persisted, "", "  ")
+	data, err := json.MarshalIndent(current, "", "  ")
 	if err != nil {
 		return Config{}, Config{}, fmt.Errorf("encode configuration: %w", err)
 	}
@@ -228,9 +200,8 @@ func (s *Store) Set(ctx context.Context, candidate Config) (Config, Config, erro
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.persisted = persisted
+	s.persisted = current.Clone()
 	s.current = current.Clone()
-	s.overrides = overrides.clone()
 	return old, current, nil
 }
 
@@ -266,6 +237,9 @@ func (s *Store) Close() error {
 	s.closed = true
 	s.listeners = nil
 	s.mu.Unlock()
+	if s.backing == nil {
+		return nil
+	}
 	return s.backing.Close()
 }
 

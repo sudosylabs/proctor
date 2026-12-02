@@ -38,11 +38,11 @@ func TestClusterStatusPrintsLeasesDiscoveryAndSchema(t *testing.T) {
 
 	execute := testExecutors()
 	execute.clusterStatus = func(_ context.Context, path string) (operator.ClusterStatus, error) {
-		require.Equal(t, "/etc/proctor.json", path)
+		require.Equal(t, "postgres://db.example/proctor", path)
 		return clusterStatusFixture(), nil
 	}
 
-	code, stdout, stderr := executeForTest(context.Background(), []string{"cluster", "status", "--config", "/etc/proctor.json"}, nil, execute)
+	code, stdout, stderr := executeForTest(context.Background(), []string{"cluster", "status", "--database", "postgres://db.example/proctor"}, nil, execute)
 	require.Equal(t, 0, code, "stderr=%q", stderr)
 	require.Empty(t, stderr)
 	require.Equal(t, "database schema version 1; server schema version 1; pending migrations 0\n"+

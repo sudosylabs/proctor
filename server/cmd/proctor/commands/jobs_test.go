@@ -31,13 +31,13 @@ func TestJobsListPassesFiltersAndPrintsABoundedTable(t *testing.T) {
 
 	execute := testExecutors()
 	execute.listJobs = func(_ context.Context, path string, query operator.JobQuery) (operator.JobList, error) {
-		require.Equal(t, "/etc/proctor.json", path)
+		require.Equal(t, "postgres://db.example/proctor", path)
 		require.Equal(t, operator.JobQuery{Types: []string{"mail.deliver", "mail.cleanup"}, States: []string{"queued", "failed"}, Limit: 5}, query)
 		return operator.JobList{Jobs: []operator.JobSummary{jobSummaryFixture()}, HasMore: true}, nil
 	}
 
 	code, stdout, stderr := executeForTest(context.Background(), []string{
-		"jobs", "list", "--config", "/etc/proctor.json",
+		"jobs", "list", "--database", "postgres://db.example/proctor",
 		"--type", "mail.deliver,mail.cleanup", "--state", "queued", "--state", "failed", "--limit", "5",
 	}, nil, execute)
 	require.Equal(t, 0, code, "stderr=%q", stderr)
@@ -90,12 +90,12 @@ func TestJobsShowPrintsTheJobAndAttemptsWithoutPayloads(t *testing.T) {
 	}
 	execute := testExecutors()
 	execute.showJob = func(_ context.Context, path, id string) (operator.JobDetail, error) {
-		require.Equal(t, "/etc/proctor.json", path)
+		require.Equal(t, "postgres://db.example/proctor", path)
 		require.Equal(t, "job-1", id)
 		return detail, nil
 	}
 
-	code, stdout, stderr := executeForTest(context.Background(), []string{"jobs", "show", "job-1", "--config", "/etc/proctor.json"}, nil, execute)
+	code, stdout, stderr := executeForTest(context.Background(), []string{"jobs", "show", "job-1", "--database", "postgres://db.example/proctor"}, nil, execute)
 	require.Equal(t, 0, code, "stderr=%q", stderr)
 	require.Equal(t, "ID:               job-1\n"+
 		"Type:             mail.deliver\n"+
@@ -112,7 +112,7 @@ func TestJobsShowPrintsTheJobAndAttemptsWithoutPayloads(t *testing.T) {
 		"2        failed  node-a  2026-10-23T12:00:00Z  2026-10-23T12:00:00Z  2026-10-23T12:01:00Z  2026-10-23T12:00:01Z  mail.smtp_unavailable\n"+
 		"older attempts are not shown\n", stdout)
 
-	code, stdout, stderr = executeForTest(context.Background(), []string{"jobs", "show", "job-1", "--json", "--config", "/etc/proctor.json"}, nil, execute)
+	code, stdout, stderr = executeForTest(context.Background(), []string{"jobs", "show", "job-1", "--json", "--database", "postgres://db.example/proctor"}, nil, execute)
 	require.Equal(t, 0, code, "stderr=%q", stderr)
 	var decoded map[string]any
 	require.NoError(t, json.Unmarshal([]byte(stdout), &decoded))

@@ -9,7 +9,6 @@ package operator_test
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -17,12 +16,12 @@ import (
 	"github.com/sudosylabs/proctor/server/operator"
 )
 
-func TestMigrateCommandsRejectMissingConfigurationFile(t *testing.T) {
+func TestMigrateCommandsRequireDatabaseAddress(t *testing.T) {
 	t.Parallel()
 
-	missing := filepath.Join(t.TempDir(), "missing.json")
+	missing := ""
 	_, err := operator.MigrateUp(context.Background(), missing)
-	require.Error(t, err, "MigrateUp() error = nil, want configuration failure")
+	require.Error(t, err, "MigrateUp() error = nil, want database address failure")
 	_, err = operator.MigrateStatus(context.Background(), missing)
-	require.Error(t, err, "MigrateStatus() error = nil, want configuration failure")
+	require.Error(t, err, "MigrateStatus() error = nil, want database address failure")
 }

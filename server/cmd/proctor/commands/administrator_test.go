@@ -9,6 +9,7 @@ package commands
 
 import (
 	"context"
+	"github.com/sudosylabs/proctor/server/config"
 	"strings"
 	"testing"
 
@@ -23,14 +24,14 @@ func TestAdministratorRecoveryReadsPasswordOnlyFromPrivateInput(t *testing.T) {
 	const secret = "private-password-never-print"
 	var received server.AdministratorRecoveryCommand
 	execute := testExecutors()
-	execute.recoverAdministrator = func(_ context.Context, path string, command server.AdministratorRecoveryCommand) (*server.AdministratorRecoveryResult, error) {
-		require.Equal(t, "/etc/proctor.json", path)
+	execute.recoverAdministrator = func(_ context.Context, environment config.Environment, command server.AdministratorRecoveryCommand) (*server.AdministratorRecoveryResult, error) {
+		require.Equal(t, "postgres://db.example/proctor", environment.Database)
 		received = command
 		return &server.AdministratorRecoveryResult{LocalLoginEnabled: true, PasswordRotated: true}, nil
 	}
 	code, stdout, stderr := executeForTest(context.Background(), []string{
 		"administrator", "recover",
-		"--config", "/etc/proctor.json",
+		"--database", "postgres://db.example/proctor",
 		"--institution-id", " ybndrfg8ejkmcpqxot1uwisza3 ",
 		"--user-id", " ybndrfg8ejkmcpqxot1uwisza4 ",
 		"--enable-local-login", "--rotate-password",
@@ -88,7 +89,7 @@ func TestAdministratorRecoveryRejectsPasswordArgumentsAndMissingActions(t *testi
 		},
 	} {
 		execute := testExecutors()
-		execute.recoverAdministrator = func(context.Context, string, server.AdministratorRecoveryCommand) (*server.AdministratorRecoveryResult, error) {
+		execute.recoverAdministrator = func(context.Context, config.Environment, server.AdministratorRecoveryCommand) (*server.AdministratorRecoveryResult, error) {
 			require.FailNow(t, "recovery executor was called")
 			return nil, nil
 		}
@@ -104,7 +105,7 @@ func TestAdministratorRecoveryRejectsNilResult(t *testing.T) {
 	t.Parallel()
 
 	execute := testExecutors()
-	execute.recoverAdministrator = func(context.Context, string, server.AdministratorRecoveryCommand) (*server.AdministratorRecoveryResult, error) {
+	execute.recoverAdministrator = func(context.Context, config.Environment, server.AdministratorRecoveryCommand) (*server.AdministratorRecoveryResult, error) {
 		return nil, nil
 	}
 	code, stdout, stderr := executeForTest(context.Background(), []string{

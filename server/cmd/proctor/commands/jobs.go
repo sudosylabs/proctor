@@ -75,12 +75,9 @@ func newJobsListCommand(list jobListExecutor, text commandText) *cobra.Command {
 				))
 			}
 
-			path, err := configPath(command, text)
-			if err != nil {
-				return err
-			}
+			database := startupEnvironment(command).Database
 
-			result, err := list(command.Context(), path, operator.JobQuery{Types: types, States: states, Limit: limit})
+			result, err := list(command.Context(), database, operator.JobQuery{Types: types, States: states, Limit: limit})
 			if err != nil {
 				return err
 			}
@@ -123,11 +120,8 @@ func newJobsShowCommand(show jobShowExecutor, text commandText) *cobra.Command {
 			return wrapUsageError(cobra.ExactArgs(1)(command, args))
 		},
 		RunE: func(command *cobra.Command, args []string) error {
-			path, err := configPath(command, text)
-			if err != nil {
-				return err
-			}
-			result, err := show(command.Context(), path, args[0])
+			database := startupEnvironment(command).Database
+			result, err := show(command.Context(), database, args[0])
 			if err != nil {
 				return err
 			}

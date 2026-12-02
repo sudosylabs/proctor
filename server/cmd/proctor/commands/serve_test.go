@@ -10,6 +10,7 @@ package commands
 import (
 	"context"
 	"errors"
+	"github.com/sudosylabs/proctor/server/config"
 	"os"
 	"syscall"
 	"testing"
@@ -52,16 +53,16 @@ func TestServeReceivesContextAndConfigPath(t *testing.T) {
 	ctx := context.WithValue(context.Background(), contextKey("request"), "present")
 	var gotPath string
 	execute := testExecutors()
-	execute.serve = func(gotContext context.Context, path string) error {
+	execute.serve = func(gotContext context.Context, environment config.Environment) error {
 		require.Equal(t, "present", gotContext.Value(contextKey("request")), "serve context did not originate at the CLI root")
-		gotPath = path
+		gotPath = environment.Database
 		return nil
 	}
-	code, stdout, stderr := executeForTest(ctx, []string{"serve", "--config", "/etc/proctor.json"}, nil, execute)
+	code, stdout, stderr := executeForTest(ctx, []string{"serve", "--database", "postgres://db.example/proctor"}, nil, execute)
 	require.Equal(t, 0, code, "code")
 	require.Empty(t, stdout, "code")
 	require.Empty(t, stderr, "code")
-	require.Equal(t, "/etc/proctor.json", gotPath, "code")
+	require.Equal(t, "postgres://db.example/proctor", gotPath, "code")
 }
 
 func TestServeHoldsSIGHUPReceivedDuringStartupUntilTheNodeExists(t *testing.T) {

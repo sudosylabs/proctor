@@ -441,7 +441,6 @@ func newHookOverrides(t *testing.T) (server.TestingOverrides, *hookStore, *hookC
 	configuration, err := config.NewStore(
 		context.Background(),
 		config.NewMemoryStore(nil),
-		config.StoreOptions{LookupEnv: func(string) (string, bool) { return "", false }},
 	)
 	require.NoError(t, err)
 	logger, err := logging.New()
@@ -467,7 +466,6 @@ func newHookConfiguration(t *testing.T, events *hookCloseEvents) (*config.Store,
 	configuration, err := config.NewStore(
 		context.Background(),
 		backing,
-		config.StoreOptions{LookupEnv: func(string) (string, bool) { return "", false }},
 	)
 	require.NoError(t, err)
 	return configuration, backing

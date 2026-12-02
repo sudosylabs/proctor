@@ -680,6 +680,10 @@
     "translation": "{{.Actor}} changed an assistant profile"
   },
   {
+    "id": "audit.action.assistant_settings.manage",
+    "translation": "{{.Actor}} changed the assistant settings"
+  },
+  {
     "id": "audit.action.audit.view",
     "translation": "{{.Actor}} viewed audit history"
   },
@@ -740,6 +744,14 @@
     "translation": "{{.Actor}} confirmed their identity again"
   },
   {
+    "id": "audit.action.authentication_settings.manage",
+    "translation": "{{.Actor}} changed the authentication settings"
+  },
+  {
+    "id": "audit.action.cache_settings.manage",
+    "translation": "{{.Actor}} changed the cache settings"
+  },
+  {
     "id": "audit.action.class.manage",
     "translation": "{{.Actor}} managed {{.Resource}}"
   },
@@ -756,8 +768,16 @@
     "translation": "{{.Actor}} viewed {{.Resource}}"
   },
   {
+    "id": "audit.action.cluster_settings.manage",
+    "translation": "{{.Actor}} changed the cluster settings"
+  },
+  {
     "id": "audit.action.configuration.change",
     "translation": "{{.Actor}} changed installation settings"
+  },
+  {
+    "id": "audit.action.database_settings.manage",
+    "translation": "{{.Actor}} changed the database settings"
   },
   {
     "id": "audit.action.desktop_compatibility_policy.manage",
@@ -864,8 +884,20 @@
     "translation": "{{.Actor}} viewed {{.Resource}} through the administrator override"
   },
   {
+    "id": "audit.action.execution_settings.manage",
+    "translation": "{{.Actor}} changed the execution settings"
+  },
+  {
     "id": "audit.action.external_identity.manage",
     "translation": "{{.Actor}} changed the sign-in methods of {{.Resource}}"
+  },
+  {
+    "id": "audit.action.file_content_settings.manage",
+    "translation": "{{.Actor}} changed the file content settings"
+  },
+  {
+    "id": "audit.action.file_storage_settings.manage",
+    "translation": "{{.Actor}} changed the file storage settings"
   },
   {
     "id": "audit.action.installation.bootstrap",
@@ -900,6 +932,14 @@
     "translation": "{{.Actor}} viewed background jobs"
   },
   {
+    "id": "audit.action.localization_settings.manage",
+    "translation": "{{.Actor}} changed the localization settings"
+  },
+  {
+    "id": "audit.action.log_settings.manage",
+    "translation": "{{.Actor}} changed the log settings"
+  },
+  {
     "id": "audit.action.mail.manage",
     "translation": "{{.Actor}} managed outgoing mail"
   },
@@ -910,6 +950,14 @@
   {
     "id": "audit.action.mail.view",
     "translation": "{{.Actor}} viewed outgoing mail"
+  },
+  {
+    "id": "audit.action.mail_settings.manage",
+    "translation": "{{.Actor}} changed the mail settings"
+  },
+  {
+    "id": "audit.action.metrics_settings.manage",
+    "translation": "{{.Actor}} changed the metrics settings"
   },
   {
     "id": "audit.action.mfa.activate",
@@ -964,6 +1012,10 @@
     "translation": "{{.Actor}} changed a plugin's settings"
   },
   {
+    "id": "audit.action.plugins_settings.manage",
+    "translation": "{{.Actor}} changed the plugins settings"
+  },
+  {
     "id": "audit.action.programme.manage",
     "translation": "{{.Actor}} managed {{.Resource}}"
   },
@@ -1016,12 +1068,20 @@
     "translation": "{{.Actor}} viewed role assignments at {{.Resource}}"
   },
   {
+    "id": "audit.action.server_settings.manage",
+    "translation": "{{.Actor}} changed the server settings"
+  },
+  {
     "id": "audit.action.session.manage",
     "translation": "{{.Actor}} managed the sessions of {{.Resource}}"
   },
   {
     "id": "audit.action.session.view",
     "translation": "{{.Actor}} viewed the sessions of {{.Resource}}"
+  },
+  {
+    "id": "audit.action.settings.view",
+    "translation": "{{.Actor}} viewed the installation settings"
   },
   {
     "id": "audit.action.submission.release",
@@ -1050,6 +1110,10 @@
   {
     "id": "audit.action.system_activity.view",
     "translation": "{{.Actor}} viewed live exam activity"
+  },
+  {
+    "id": "audit.action.tracing_settings.manage",
+    "translation": "{{.Actor}} changed the tracing settings"
   },
   {
     "id": "audit.action.user.manage",

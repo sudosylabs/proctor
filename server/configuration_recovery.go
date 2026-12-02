@@ -64,5 +64,5 @@ func withOfflineConfiguration[T any](ctx context.Context, env config.Environment
 		return value, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, db.Close()) }()
-	return run(configuration.New(db.Settings(), sealer), invocation.Operator(user))
+	return run(configuration.New(db.Settings(), sealer, nil), invocation.Operator(user))
 }

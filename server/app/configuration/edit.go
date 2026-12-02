@@ -12,24 +12,34 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"time"
 
+	"github.com/sudosylabs/proctor/server/app/access"
+	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/config"
+	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/settings"
 	"github.com/sudosylabs/proctor/server/settings/runtime"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
+var ErrEditingUnavailable = errors.New("this category cannot be edited in Desktop yet")
+
 type Service struct {
+	authorizer  *access.Authorizer
 	persistence store.SettingsStore
 	sealer      *settings.SettingsSealer
 }
 
-func New(persistence store.SettingsStore, sealer *settings.SettingsSealer) *Service {
-	return &Service{persistence: persistence, sealer: sealer}
+func New(persistence store.SettingsStore, sealer *settings.SettingsSealer, authorizer *access.Authorizer) *Service {
+	return &Service{persistence: persistence, sealer: sealer, authorizer: authorizer}
 }
 
-func (s *Service) GetField(ctx context.Context, _ invocation.Invocation, path config.SettingPath) (json.RawMessage, error) {
+func (s *Service) GetField(ctx context.Context, inv invocation.Invocation, path config.SettingPath) (json.RawMessage, error) {
+	if err := s.authorize(ctx, inv, model.ActionSettingsView); err != nil {
+		return nil, err
+	}
 	current, err := s.current(ctx, path.Category)
 	if err != nil {
 		return nil, err
@@ -41,7 +51,10 @@ func (s *Service) GetField(ctx context.Context, _ invocation.Invocation, path co
 	return path.MaskedValue(cfg)
 }
 
-func (s *Service) History(ctx context.Context, _ invocation.Invocation, category config.Category) ([]store.SettingsHistory, error) {
+func (s *Service) History(ctx context.Context, inv invocation.Invocation, category config.Category) ([]store.SettingsHistory, error) {
+	if err := s.authorize(ctx, inv, model.ActionSettingsView); err != nil {
+		return nil, err
+	}
 	if category != "" && !category.IsValid() {
 		return nil, errors.New("unknown settings category")
 	}
@@ -80,11 +93,15 @@ func (s *Service) Rollback(ctx context.Context, inv invocation.Invocation, categ
 func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category config.Category, expected map[string]int64,
 	change func(previous, candidate *config.Config) error,
 ) (store.SettingsCategory, error) {
+	if err := s.authorize(ctx, inv, model.Action(category.ManagePermission())); err != nil {
+		return store.SettingsCategory{}, err
+	}
 	author := store.SettingsAuthor{Kind: store.SettingsAuthorOperator, OSUser: inv.OSUser()}
 	if author.OSUser == "" {
 		author = store.SettingsAuthor{Kind: store.SettingsAuthorUser, UserID: inv.Principal().UserID}
-		if !author.UserID.IsValid() {
-			return store.SettingsCategory{}, errors.New("settings edit requires an actor")
+		description, _ := category.Description()
+		if !description.EditableInDesktop {
+			return store.SettingsCategory{}, ErrEditingUnavailable
 		}
 		if len(expected) == 0 {
 			return store.SettingsCategory{}, store.NewErrConflict("settings", "revision", nil)
@@ -116,14 +133,34 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 	if err != nil {
 		return store.SettingsCategory{}, err
 	}
-	var paths []string
-	for _, change := range config.Diff(previous, candidate) {
-		paths = append(paths, change.Path)
+	changes, err := category.Changes(previous, candidate)
+	if err != nil {
+		return store.SettingsCategory{}, err
+	}
+	paths := make([]string, 0, len(changes))
+	for _, changed := range changes {
+		if changed.Reauthenticate && inv.OSUser() == "" {
+			if assuranceErr := access.RequireStrongRecentSession(inv.Principal(), time.Now(), snapshot.Config.Authentication.RecentAuthenticationTTL.Duration); assuranceErr != nil {
+				return store.SettingsCategory{}, assuranceErr
+			}
+		}
+		paths = append(paths, changed.Path)
 	}
 	return s.persistence.Save(ctx, &store.SettingsSave{
 		Category: string(category), ExpectedRevision: current.Revision, ExpectedRevisions: snapshot.Current,
 		Value: document, Author: author, ChangedPaths: paths,
 	})
+}
+
+func (s *Service) authorize(ctx context.Context, inv invocation.Invocation, action model.Action) error {
+	if inv.OSUser() != "" {
+		return nil
+	}
+	if s.authorizer == nil {
+		return apperror.New("authorization.denied")
+	}
+	_, err := s.authorizer.AuthorizeInstitution(ctx, inv, action)
+	return err
 }
 
 func (s *Service) current(ctx context.Context, category config.Category) (store.SettingsCategory, error) {

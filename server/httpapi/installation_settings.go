@@ -106,7 +106,7 @@ func settingsResource(service settingsService) route.Resource {
 	byCategory := append(append([]string{}, common...), "settings.not_found")
 	draft := append(append([]string{}, byCategory...), "request.invalid", "settings.revision_conflict")
 	write := append(append([]string{}, draft...), "settings.editing_unavailable", "settings.invalid",
-		"authentication.strong_required", "authentication.reauthentication_required")
+		"authentication.strong_required", "authentication.reauthentication_required", "audit.unavailable", "audit.internal")
 	endpoint := func(method, path string, codes []string, handle route.Operation) route.Endpoint {
 		return route.Endpoint{Method: method, Path: path, Auth: route.AuthSessionRequired, Errors: codes, Handle: handle}
 	}

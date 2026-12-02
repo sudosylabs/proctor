@@ -24,20 +24,26 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
+// ErrEditingUnavailable marks a category that the API can read but cannot save.
 var ErrEditingUnavailable = errors.New("this category cannot be edited in Desktop yet")
 
+// Service edits installation settings for authenticated callers and host operators.
 type Service struct {
 	authorizer  *access.Authorizer
 	persistence store.SettingsStore
 	sealer      *settings.SettingsSealer
 	reads       Reads
 	changed     func(context.Context, store.SettingsCategory)
+	auditor     *access.Auditor
+	notify      func(context.Context, model.Resource, model.UserID, store.SettingsCategory, []string)
 }
 
+// New constructs the shared configuration use case.
 func New(persistence store.SettingsStore, sealer *settings.SettingsSealer, authorizer *access.Authorizer) *Service {
 	return &Service{persistence: persistence, sealer: sealer, authorizer: authorizer}
 }
 
+// GetField reads a setting with stored secrets masked.
 func (s *Service) GetField(ctx context.Context, inv invocation.Invocation, path config.SettingPath) (json.RawMessage, error) {
 	if err := s.authorize(ctx, inv, model.ActionSettingsView); err != nil {
 		return nil, err
@@ -53,6 +59,7 @@ func (s *Service) GetField(ctx context.Context, inv invocation.Invocation, path 
 	return path.MaskedValue(cfg)
 }
 
+// History reads revision metadata for one category or the whole installation.
 func (s *Service) History(ctx context.Context, inv invocation.Invocation, category config.Category) ([]store.SettingsHistory, error) {
 	if err := s.authorize(ctx, inv, model.ActionSettingsView); err != nil {
 		return nil, err
@@ -63,27 +70,30 @@ func (s *Service) History(ctx context.Context, inv invocation.Invocation, catego
 	return s.persistence.ListHistory(ctx, string(category))
 }
 
+// SetField replaces one field through the host recovery path.
 func (s *Service) SetField(ctx context.Context, inv invocation.Invocation, path config.SettingPath, input []byte) (store.SettingsCategory, error) {
-	return s.edit(ctx, inv, path.Category, nil, func(_, candidate *config.Config) error {
+	return s.edit(ctx, inv, path.Category, nil, "set", 0, func(_, candidate *config.Config) error {
 		return path.Replace(candidate, input)
 	})
 }
 
+// Save validates the whole configuration and commits against the expected revisions.
 func (s *Service) Save(ctx context.Context, inv invocation.Invocation, category config.Category, draft json.RawMessage,
 	expected map[string]int64,
 ) (store.SettingsCategory, error) {
-	return s.edit(ctx, inv, category, expected, func(previous, candidate *config.Config) error {
+	return s.edit(ctx, inv, category, expected, "save", 0, func(previous, candidate *config.Config) error {
 		return category.RestoreMaskedDraft(*previous, draft, candidate)
 	})
 }
 
+// Rollback restores a past value as a new revision.
 func (s *Service) Rollback(ctx context.Context, inv invocation.Invocation, category config.Category, revision int64,
 	expected map[string]int64,
 ) (store.SettingsCategory, error) {
 	if !category.IsValid() || revision < 1 {
 		return store.SettingsCategory{}, errors.New("unknown settings category or revision")
 	}
-	return s.edit(ctx, inv, category, expected, func(_, candidate *config.Config) error {
+	return s.edit(ctx, inv, category, expected, "rollback", revision, func(_, candidate *config.Config) error {
 		selected, err := s.persistence.GetRevision(ctx, string(category), revision)
 		if err != nil {
 			return err
@@ -93,13 +103,40 @@ func (s *Service) Rollback(ctx context.Context, inv invocation.Invocation, categ
 }
 
 func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category config.Category, expected map[string]int64,
-	change func(previous, candidate *config.Config) error,
-) (store.SettingsCategory, error) {
-	if err := s.authorize(ctx, inv, model.Action(category.ManagePermission())); err != nil {
-		return store.SettingsCategory{}, err
-	}
+	operation string, rollbackRevision int64, change func(previous, candidate *config.Config) error,
+) (_ store.SettingsCategory, resultErr error) {
+	var institution model.Resource
+	var auditID model.AuditEventID
+
 	author := store.SettingsAuthor{Kind: store.SettingsAuthorOperator, OSUser: inv.OSUser()}
 	if author.OSUser == "" {
+		if s.authorizer == nil {
+			return store.SettingsCategory{}, apperror.New("authorization.denied")
+		}
+		var err error
+		institution, err = s.authorizer.AuthorizeInstitution(ctx, inv, model.Action(category.ManagePermission()))
+		if err != nil {
+			return store.SettingsCategory{}, err
+		}
+		if s.auditor == nil {
+			return store.SettingsCategory{}, access.AuditUnavailable(nil)
+		}
+		attempt, err := s.auditor.BeginCriticalAction(ctx, inv.Principal(), model.ActionConfigurationChange,
+			institution, inv.RequestMetadata(), settingsAuditAttempt{
+				Operation: operation, Category: category, ExpectedRevision: expected[string(category)], RestoredRevision: rollbackRevision,
+			}, nil)
+		if err != nil {
+			return store.SettingsCategory{}, err
+		}
+		auditID = attempt.ID
+		defer func() {
+			if resultErr != nil {
+				_, auditErr := s.auditor.CompleteCriticalAction(ctx, auditID, model.AuditStatusFail, settingsFailureCode(resultErr), nil)
+				if auditErr != nil {
+					resultErr = auditErr
+				}
+			}
+		}()
 		author = store.SettingsAuthor{Kind: store.SettingsAuthorUser, UserID: inv.Principal().UserID}
 		description, _ := category.Description()
 		if !description.EditableInDesktop {
@@ -124,6 +161,7 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 		return store.SettingsCategory{}, err
 	}
 	paths := make([]string, 0, len(prepared.changes))
+	var notify bool
 	for _, changed := range prepared.changes {
 		if changed.Reauthenticate && inv.OSUser() == "" {
 			if assuranceErr := access.RequireStrongRecentSession(inv.Principal(), time.Now(), prepared.recentAuthenticationTTL); assuranceErr != nil {
@@ -131,15 +169,42 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 			}
 		}
 		paths = append(paths, changed.Path)
+		notify = notify || changed.NotifyAdministrators
 	}
 	saved, err := s.persistence.Save(ctx, &store.SettingsSave{
 		Category: string(category), ExpectedRevision: prepared.revisions[string(category)], ExpectedRevisions: prepared.revisions,
-		Value: document, Author: author, ChangedPaths: paths,
+		Value: document, Author: author, ChangedPaths: paths, AuditID: auditID,
 	})
-	if err == nil && s.changed != nil {
-		s.changed(ctx, saved)
+	if err == nil {
+		if s.changed != nil {
+			s.changed(ctx, saved)
+		}
+		if notify && s.notify != nil && author.Kind == store.SettingsAuthorUser {
+			s.notify(ctx, institution, author.UserID, saved, paths)
+		}
 	}
 	return saved, err
+}
+
+type settingsAuditAttempt struct {
+	Operation        string          `json:"operation"`
+	Category         config.Category `json:"category"`
+	ExpectedRevision int64           `json:"expected_revision"`
+	RestoredRevision int64           `json:"restored_revision,omitempty"`
+}
+
+func settingsFailureCode(err error) string {
+	var conflict *store.ErrConflict
+	if errors.As(err, &conflict) {
+		return "settings.revision_conflict"
+	}
+	if errors.Is(err, ErrEditingUnavailable) {
+		return "settings.editing_unavailable"
+	}
+	if store.IsNotFound(err) {
+		return "settings.not_found"
+	}
+	return apperror.CodeOf(err, "settings.unavailable")
 }
 
 type preparedDraft struct {
@@ -178,7 +243,10 @@ func (s *Service) prepare(ctx context.Context, category config.Category, expecte
 	if err != nil {
 		return preparedDraft{}, err
 	}
-	draft := preparedDraft{candidate: candidate, revisions: snapshot.Current, changes: changes, recentAuthenticationTTL: snapshot.Config.Authentication.RecentAuthenticationTTL.Duration}
+	draft := preparedDraft{
+		candidate: candidate, revisions: snapshot.Current, changes: changes,
+		recentAuthenticationTTL: snapshot.Config.Authentication.RecentAuthenticationTTL.Duration,
+	}
 	draft.draftError = candidate.Validate()
 	return draft, draft.draftError
 }

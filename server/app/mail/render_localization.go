@@ -65,6 +65,9 @@ type copyData struct {
 	Deadline      string
 	Hours         string
 	Minutes       string
+	Actor         string
+	Category      string
+	Paths         string
 }
 
 // representativeCopyData fills every placeholder so startup validation proves
@@ -82,6 +85,7 @@ var representativeCopyData = copyData{
 	Deadline:      "Wednesday 1 September 2026, 08:30 UTC",
 	Hours:         "2 hours",
 	Minutes:       "30 minutes",
+	Actor:         "operator", Category: "Log", Paths: "Log.Targets.0.File",
 }
 
 type copyResolver struct {

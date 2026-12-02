@@ -30378,7 +30378,8 @@
           "identity.personal_access_token_revoked",
           "identity.sessions_revoked_by_admin",
           "identity.verify_email",
-          "system.mail_test"
+          "system.mail_test",
+          "system.settings_changed"
         ],
         "type": "string"
       },
@@ -67363,6 +67364,8 @@
           "settings.invalid",
           "authentication.strong_required",
           "authentication.reauthentication_required",
+          "audit.unavailable",
+          "audit.internal",
           "authentication.required",
           "authentication.token_invalid",
           "authentication.credential_ambiguous",
@@ -67762,6 +67765,8 @@
           "settings.invalid",
           "authentication.strong_required",
           "authentication.reauthentication_required",
+          "audit.unavailable",
+          "audit.internal",
           "authentication.required",
           "authentication.token_invalid",
           "authentication.credential_ambiguous",

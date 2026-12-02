@@ -45,7 +45,8 @@ func (key MailTemplateKey) OccurrenceKind() (MailOccurrenceKind, bool) {
 		MailTemplateIdentityEmailChangeVerifyNew,
 		MailTemplateIdentityEmailChangeWarningOld:
 		return MailOccurrenceAccountToken, true
-	case MailTemplateIdentityPasswordChanged,
+	case MailTemplateSystemSettingsChanged,
+		MailTemplateIdentityPasswordChanged,
 		MailTemplateIdentityEmailVerifiedByAdmin,
 		MailTemplateIdentityAccountDisabled,
 		MailTemplateIdentityAccountEnabled,
@@ -101,6 +102,7 @@ const (
 	MailTemplateSystemTest                           MailTemplateKey = "system.mail_test"
 	MailTemplateIdentityVerifyEmail                  MailTemplateKey = "identity.verify_email"
 	MailTemplateIdentityPasswordReset                MailTemplateKey = "identity.password_reset"
+	MailTemplateSystemSettingsChanged                MailTemplateKey = "system.settings_changed"
 	MailTemplateIdentityPasswordChanged              MailTemplateKey = "identity.password_changed"
 	MailTemplateIdentityEmailChangeWarningOld        MailTemplateKey = "identity.email_change_warning_old"
 	MailTemplateIdentityEmailChangeVerifyNew         MailTemplateKey = "identity.email_change_verify_new"
@@ -207,6 +209,7 @@ var mailTemplateKeys = []MailTemplateKey{
 	MailTemplateIdentityVerifyEmail,
 	MailTemplateIdentityPasswordReset,
 	MailTemplateIdentityPasswordChanged,
+	MailTemplateSystemSettingsChanged,
 	MailTemplateIdentityEmailChangeWarningOld,
 	MailTemplateIdentityEmailChangeVerifyNew,
 	MailTemplateIdentityEmailVerifiedByAdmin,

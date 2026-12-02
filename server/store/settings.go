@@ -54,6 +54,7 @@ type SettingsSave struct {
 	Category          string
 	ExpectedRevision  int64
 	ExpectedRevisions map[string]int64
+	AuditID           model.AuditEventID
 	Value             json.RawMessage
 	Author            SettingsAuthor
 	ChangedPaths      []string

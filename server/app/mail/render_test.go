@@ -389,6 +389,9 @@ func TestRendererParsesAndRendersEveryProductionTemplate(t *testing.T) {
 		if key == model.MailTemplateExamRetentionScheduled {
 			request.Retention = &RetentionDetails{RetireAfter: time.Date(2027, 2, 7, 0, 0, 0, 0, time.UTC)}
 		}
+		if key == model.MailTemplateSystemSettingsChanged {
+			request.SettingsChange = &SettingsChangeDetails{Actor: "administrator", Category: "Log", Paths: []string{"Log.Targets.0.File"}}
+		}
 		if key == model.MailTemplateExamResultReleased {
 			request.ResultRelease = &ResultReleaseDetails{ExamTitle: "Representative exam",
 				ReleasedAt: time.Date(2026, 8, 21, 10, 30, 0, 0, time.UTC)}

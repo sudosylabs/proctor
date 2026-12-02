@@ -159,7 +159,8 @@ func (s SQLSettingsStore) readRevision(ctx context.Context, query, category stri
 
 func (s SQLSettingsStore) Save(ctx context.Context, input *store.SettingsSave) (store.SettingsCategory, error) {
 	if input == nil || !config.Category(input.Category).IsValid() || input.ExpectedRevision < 1 ||
-		!validSettingsAuthor(input.Author) || !json.Valid(input.Value) {
+		!validSettingsAuthor(input.Author) || !json.Valid(input.Value) ||
+		(input.Author.Kind == store.SettingsAuthorUser) != input.AuditID.IsValid() {
 		return store.SettingsCategory{}, store.NewErrInvalidInput("settings", "save", nil)
 	}
 	db := s.GetMaster()
@@ -180,6 +181,19 @@ func (s SQLSettingsStore) Save(ctx context.Context, input *store.SettingsSave) (
 		result := row.category()
 		if err := insertSettingsHistory(ctx, tx, result, input.Author, input.ChangedPaths); err != nil {
 			return store.SettingsCategory{}, err
+		}
+		if input.AuditID.IsValid() {
+			resultData, err := model.EncodeAuditData(struct {
+				Category         string   `json:"category"`
+				PreviousRevision int64    `json:"previous_revision"`
+				Revision         int64    `json:"revision"`
+				ChangedPaths     []string `json:"changed_paths"`
+			}{result.Category, input.ExpectedRevision, result.Revision, input.ChangedPaths})
+			if err != nil {
+				return store.SettingsCategory{}, err
+			}
+			_, err = completeAuditEvent(ctx, tx, input.AuditID, model.AuditStatusSuccess, "", resultData, at)
+			return result, err
 		}
 		return result, recordSettingsAudit(ctx, tx, result, input.Author, input.ChangedPaths)
 	})

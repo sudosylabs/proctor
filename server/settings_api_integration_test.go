@@ -143,5 +143,13 @@ func TestSettingsAPISavesAndRollsBackOnAnotherNode(t *testing.T) {
 		"revision": 1, "expected_revisions": snapshot.Current,
 	})
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var savedAudit string
+	require.NoError(t, db.GetMaster().Get(ctx, &savedAudit, `SELECT result::text FROM audit_events
+		WHERE action = 'configuration.change' AND status = 'success' AND (result ->> 'revision') = '2'`))
+	require.JSONEq(t, `{"category":"Log","previous_revision":1,"revision":2,"changed_paths":["Log.Targets.0.Level"]}`, savedAudit)
+	var failures int
+	require.NoError(t, db.GetMaster().Get(ctx, &failures, `SELECT COUNT(*) FROM audit_events
+		WHERE action = 'configuration.change' AND status = 'fail' AND error_code = 'settings.revision_conflict'`))
+	require.Equal(t, 1, failures)
 	awaitRevision("3")
 }

@@ -664,7 +664,7 @@ CREATE TABLE mail_occurrences (
     id varchar(26) PRIMARY KEY,
     kind varchar(32) NOT NULL CHECK (kind IN ('operator_test', 'account_token', 'security_notice', 'invitation', 'academic_administration', 'sitting_schedule', 'exam_management', 'submission_receipt', 'result_release')),
     template_key varchar(128) NOT NULL CHECK (template_key IN (
-        'system.mail_test', 'identity.verify_email', 'identity.password_reset',
+        'system.mail_test', 'system.settings_changed', 'identity.verify_email', 'identity.password_reset',
         'identity.password_changed', 'identity.email_change_warning_old',
         'identity.email_change_verify_new', 'identity.email_verified_by_admin',
 		'identity.account_disabled', 'identity.account_enabled',
@@ -710,7 +710,7 @@ CREATE TABLE mail_deliveries (
     -- Invitation rows are retention-bounded; the opaque ID remains in mail history after purge.
     target_invitation_id varchar(26),
     template_key varchar(128) NOT NULL CHECK (template_key IN (
-        'system.mail_test', 'identity.verify_email', 'identity.password_reset',
+        'system.mail_test', 'system.settings_changed', 'identity.verify_email', 'identity.password_reset',
         'identity.password_changed', 'identity.email_change_warning_old',
         'identity.email_change_verify_new', 'identity.email_verified_by_admin',
 		'identity.account_disabled', 'identity.account_enabled',

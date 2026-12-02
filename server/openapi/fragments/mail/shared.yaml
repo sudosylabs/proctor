@@ -76,6 +76,7 @@ components:
         - identity.sessions_revoked_by_admin
         - identity.verify_email
         - system.mail_test
+        - system.settings_changed
     MailDeliveryState:
       description: >-
         Where one mail delivery is in its lifecycle. `accepted` means the SMTP server took the message. It doesn't prove the message reached the inbox.

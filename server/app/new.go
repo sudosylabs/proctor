@@ -185,6 +185,11 @@ func New(deps Dependencies) (*App, error) {
 				shared.realtime.Report(ctx, "settings.changed", err)
 			}
 		})
+		notices := configuration.AdministratorNotices{
+			Roles: deps.Store.Role(), Bindings: deps.Store.RoleBinding(), Users: deps.Store.User(),
+			Mail: shared.mail, Delivery: deps.Store.Mail(), Wake: wake.Wake, Report: shared.realtime.Report,
+		}
+		settingsService.EnableAuditAndNotices(shared.audit, notices.Send)
 	}
 	return &App{
 		Settings:             settingsService,

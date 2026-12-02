@@ -44,6 +44,7 @@ func TestSettingsPermissionsAndAssurance(t *testing.T) {
 	require.NoError(t, err)
 	persistence := &editStore{rows: []store.SettingsCategory{{Category: string(category), Value: stored, Revision: 5}}}
 	service := New(persistence, sealer, fixture.Authorizer)
+	service.EnableAuditAndNotices(fixture.Auditor, nil)
 	oldSession := func(id model.UserID) invocation.Invocation {
 		return invocation.New(model.Principal{
 			UserID: id, SessionID: model.NewSessionID(), CredentialID: model.PrincipalCredentialID(model.NewID()),

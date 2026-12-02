@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
@@ -23,17 +24,27 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
+// Reads supplies the live information that settings previews and status use.
 type Reads struct {
 	Activity     store.SystemActivityStore
 	Installation store.InstallationStore
 	AccessPolicy store.AccessPolicyStore
 }
 
+// EnableAPI attaches the live readers and the post-commit change callback.
 func (s *Service) EnableAPI(reads Reads, changed func(context.Context, store.SettingsCategory)) {
 	s.reads = reads
 	s.changed = changed
 }
 
+// EnableAuditAndNotices attaches the API audit writer and post-commit mail callback.
+func (s *Service) EnableAuditAndNotices(auditor *access.Auditor, notify func(context.Context, model.Resource,
+	model.UserID, store.SettingsCategory, []string),
+) {
+	s.auditor, s.notify = auditor, notify
+}
+
+// CategoryView is a saved revision with configured secrets masked.
 type CategoryView struct {
 	Category  string          `json:"category"`
 	Revision  int64           `json:"revision"`
@@ -41,6 +52,7 @@ type CategoryView struct {
 	UpdatedAt time.Time       `json:"updated_at"`
 }
 
+// Preview describes validation problems and the effects of applying a draft.
 type Preview struct {
 	Errors         []FieldProblem         `json:"errors"`
 	Changes        []config.SettingChange `json:"changes"`
@@ -49,27 +61,32 @@ type Preview struct {
 	Activity       *Activity              `json:"activity,omitempty"`
 }
 
+// FieldProblem identifies an invalid setting by its draft path.
 type FieldProblem struct {
 	Path    string `json:"path"`
 	Message string `json:"message"`
 }
 
+// Activity counts live exams across the installation.
 type Activity struct {
 	OpenSittings     int64 `json:"open_sittings"`
 	ActiveAttempts   int64 `json:"active_attempts"`
 	LiveEnvironments int64 `json:"live_environments"`
 }
 
+// Status reports the live nodes and computed setup checklist.
 type Status struct {
 	Nodes     []store.SettingsNode `json:"nodes"`
 	Checklist []ChecklistItem      `json:"checklist"`
 }
 
+// ChecklistItem reports whether one setup condition is met.
 type ChecklistItem struct {
 	Key  string `json:"key"`
 	Done bool   `json:"done"`
 }
 
+// Schema describes the settings categories a System Administrator can read.
 func (s *Service) Schema(ctx context.Context, inv invocation.Invocation) ([]config.SettingsDescription, error) {
 	if err := s.authorize(ctx, inv, model.ActionSettingsView); err != nil {
 		return nil, err
@@ -77,6 +94,7 @@ func (s *Service) Schema(ctx context.Context, inv invocation.Invocation) ([]conf
 	return config.DescribeSettings(), nil
 }
 
+// List reads one masked snapshot of all the settings categories.
 func (s *Service) List(ctx context.Context, inv invocation.Invocation) ([]CategoryView, error) {
 	if err := s.authorize(ctx, inv, model.ActionSettingsView); err != nil {
 		return nil, err
@@ -96,6 +114,7 @@ func (s *Service) List(ctx context.Context, inv invocation.Invocation) ([]Catego
 	return views, nil
 }
 
+// Get reads the current masked value of a category.
 func (s *Service) Get(ctx context.Context, inv invocation.Invocation, category config.Category) (CategoryView, error) {
 	if err := s.authorize(ctx, inv, model.ActionSettingsView); err != nil {
 		return CategoryView{}, err
@@ -107,6 +126,7 @@ func (s *Service) Get(ctx context.Context, inv invocation.Invocation, category c
 	return s.masked(row)
 }
 
+// Revision reads a masked historical value.
 func (s *Service) Revision(ctx context.Context, inv invocation.Invocation, category config.Category, revision int64) (CategoryView, error) {
 	if err := s.authorize(ctx, inv, model.ActionSettingsView); err != nil {
 		return CategoryView{}, err
@@ -128,6 +148,7 @@ func (s *Service) masked(row store.SettingsCategory) (CategoryView, error) {
 	return CategoryView{Category: row.Category, Revision: row.Revision, Value: value, UpdatedAt: row.UpdatedAt}, err
 }
 
+// HistoryPage reads revision metadata in descending revision order.
 func (s *Service) HistoryPage(ctx context.Context, inv invocation.Invocation, category config.Category,
 	before int64, limit int,
 ) ([]store.SettingsHistory, error) {
@@ -137,6 +158,7 @@ func (s *Service) HistoryPage(ctx context.Context, inv invocation.Invocation, ca
 	return s.persistence.ListHistoryPage(ctx, string(category), before, limit)
 }
 
+// Preview validates a proposed category against the rest of the configuration.
 func (s *Service) Preview(ctx context.Context, inv invocation.Invocation, category config.Category, draft json.RawMessage,
 	expected map[string]int64,
 ) (Preview, error) {
@@ -238,6 +260,7 @@ func sameValidationMember(jsonKey, validatorName string) bool {
 	return strings.EqualFold(jsonKey, strings.ReplaceAll(validatorName, "_", ""))
 }
 
+// TestAvailable reports whether a category has a registered draft tester.
 func (s *Service) TestAvailable(ctx context.Context, inv invocation.Invocation, category config.Category) (bool, error) {
 	if err := s.authorize(ctx, inv, model.Action(category.ManagePermission())); err != nil {
 		return false, err
@@ -246,6 +269,7 @@ func (s *Service) TestAvailable(ctx context.Context, inv invocation.Invocation, 
 	return description.TestAvailable, nil
 }
 
+// Status reads the serving nodes and computes the setup checklist.
 func (s *Service) Status(ctx context.Context, inv invocation.Invocation) (Status, error) {
 	if err := s.authorize(ctx, inv, model.ActionSettingsView); err != nil {
 		return Status{}, err

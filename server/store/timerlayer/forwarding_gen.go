@@ -154,6 +154,7 @@ const (
 	methodEndSession                               methodName = "end_session"
 	methodEnforceExpiry                            methodName = "enforce_expiry"
 	methodEnqueue                                  methodName = "enqueue"
+	methodEnqueueSettingsNotice                    methodName = "enqueue_settings_notice"
 	methodEnqueueTest                              methodName = "enqueue_test"
 	methodEnroll                                   methodName = "enroll"
 	methodExchange                                 methodName = "exchange"
@@ -3622,6 +3623,12 @@ func (s *timedDomainEventStore) Get(arg0 context.Context, arg1 model.DomainEvent
 func (s *timedDomainEventStore) Delete(arg0 context.Context, arg1 model.DomainEventID) error {
 	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateDomainEvent, methodDelete), func(callCtx context.Context) error {
 		return s.next.Delete(callCtx, arg1)
+	})
+}
+
+func (s *timedMailStore) EnqueueSettingsNotice(arg0 context.Context, arg1 *store.PreparedMail) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateMail, methodEnqueueSettingsNotice), func(callCtx context.Context) error {
+		return s.next.EnqueueSettingsNotice(callCtx, arg1)
 	})
 }
 

@@ -130,6 +130,7 @@ type MailQueueSnapshot struct {
 // MailStore persists mail deliveries, their send limits and payload key
 // rotation.
 type MailStore interface {
+	EnqueueSettingsNotice(context.Context, *PreparedMail) error
 	EnqueueTest(context.Context, *MailTestEnqueue) (*model.MailDelivery, error)
 	GetDelivery(context.Context, model.MailDeliveryID) (*model.MailDelivery, error)
 	ListDeliveries(context.Context, MailDeliveryListOptions) ([]*model.MailDelivery, error)

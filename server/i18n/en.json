@@ -4388,6 +4388,30 @@
     "translation": "You're receiving this because an administrator sent a test email to this address."
   },
   {
+    "id": "mail.system.settings_changed.at_label",
+    "translation": "Changed at"
+  },
+  {
+    "id": "mail.system.settings_changed.body",
+    "translation": "{{.Actor}} changed the {{.Category}} settings. Changed fields: {{.Paths}}."
+  },
+  {
+    "id": "mail.system.settings_changed.heading",
+    "translation": "Installation settings changed"
+  },
+  {
+    "id": "mail.system.settings_changed.preheader",
+    "translation": "Another System Administrator changed the installation settings."
+  },
+  {
+    "id": "mail.system.settings_changed.subject",
+    "translation": "Installation settings changed"
+  },
+  {
+    "id": "mail.system.settings_changed.why",
+    "translation": "You received this message because you are a System Administrator."
+  },
+  {
     "id": "problem.authentication.external.second_factor_expired.detail",
     "translation": "Your verification step expired. Sign in again."
   },

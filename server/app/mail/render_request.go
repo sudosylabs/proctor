@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 )
 
@@ -73,6 +74,15 @@ type EmailChangeDetails struct {
 type RetentionDetails struct {
 	RetireAfter time.Time
 }
+
+// SettingsChangeDetails contains only the actor and paths of a committed change.
+type SettingsChangeDetails struct {
+	Actor    string
+	Category config.Category
+	Paths    []string
+}
+
+func (SettingsChangeDetails) mailPresentation() {}
 
 // Presentation is the closed set of typed facts mail rendering accepts. Only
 // this package can add a presentation family.

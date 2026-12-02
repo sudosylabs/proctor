@@ -186,6 +186,8 @@ paths:
         - settings.invalid
         - authentication.strong_required
         - authentication.reauthentication_required
+        - audit.unavailable
+        - audit.internal
         - authentication.required
         - authentication.token_invalid
         - authentication.credential_ambiguous
@@ -520,6 +522,8 @@ paths:
         - settings.invalid
         - authentication.strong_required
         - authentication.reauthentication_required
+        - audit.unavailable
+        - audit.internal
         - authentication.required
         - authentication.token_invalid
         - authentication.credential_ambiguous

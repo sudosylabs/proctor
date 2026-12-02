@@ -47,7 +47,7 @@ const generated = [
   'separately from the database. Without it, the secrets are lost.',
   '',
   'See [configuration and secrets](../operator/configuration-and-secrets.mdx)',
-  'for first start and offline recovery.',
+  'for first start, key rotation and offline recovery.',
   '',
 ].join('\n');
 const check = process.argv.includes('--check');
@@ -59,7 +59,7 @@ if (check) {
 
   const cliReference = await readFile(cliReferencePath, 'utf8');
   const cliSources = await Promise.all(
-    ['root.go', 'serve.go', 'config.go', 'migrate.go', 'administrator.go', 'administrator_mfa_reset.go', 'version.go']
+    ['root.go', 'serve.go', 'config.go', 'keys.go', 'migrate.go', 'administrator.go', 'administrator_mfa_reset.go', 'version.go']
       .map((filename) => readFile(path.join(cliSourceDirectory, filename), 'utf8')),
   );
   const cliSource = cliSources.join('\n');
@@ -69,6 +69,9 @@ if (check) {
     'proctor config set',
     'proctor config history',
     'proctor config rollback',
+    'proctor keys rotate',
+    'proctor keys rotate-data',
+    '--finish',
     'proctor migrate status',
     'proctor migrate up',
     'proctor administrator recover',
@@ -90,6 +93,9 @@ if (check) {
   const requiredSourceContracts = [
     'newServeCommand',
     'newConfigCommand',
+    'newKeysCommand',
+    'Use: "rotate"',
+    'Use: "rotate-data"',
     'newMigrateCommand',
     'newAdministratorCommand',
     'newAdministratorMFAResetCommand',

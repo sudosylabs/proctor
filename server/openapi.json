@@ -67114,7 +67114,7 @@
     },
     "/api/v1/settings/status": {
       "get": {
-        "description": "Returns status for live serving nodes and the computed setup checklist.",
+        "description": "Returns live nodes with their applied revisions, pending restarts, and fallbacks. Includes the computed setup checklist.",
         "operationId": "getInstallationSettingsStatus",
         "responses": {
           "200": {
@@ -67186,10 +67186,11 @@
     },
     "/api/v1/settings/{category}": {
       "get": {
-        "description": "Reads one category with its current revision and masked secret values.",
+        "description": "Reads one category with its current revision and masked secret values. Read the full settings snapshot to obtain all revision fences for an edit.",
         "operationId": "getInstallationSettingsCategory",
         "parameters": [
           {
+            "description": "Case-sensitive category key from the installation settings schema, such as Log.",
             "in": "path",
             "name": "category",
             "required": true,
@@ -67202,6 +67203,32 @@
           "200": {
             "content": {
               "application/json": {
+                "example": {
+                  "category": "Log",
+                  "revision": 3,
+                  "updated_at": "2026-12-02T09:00:00Z",
+                  "value": {
+                    "EnqueueTimeout": "100ms",
+                    "FlushTimeout": "1s",
+                    "MaxFieldBytes": 4096,
+                    "QueueSize": 1024,
+                    "ShutdownTimeout": "5s",
+                    "Targets": [
+                      {
+                        "Compress": false,
+                        "File": "",
+                        "Format": "json",
+                        "Level": "debug",
+                        "MaxAgeDays": 0,
+                        "MaxBackups": 0,
+                        "MaxSizeMB": 0,
+                        "Name": "console",
+                        "QueueSize": 1024,
+                        "Type": "console"
+                      }
+                    ]
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/SettingsCategoryResponse"
                 }
@@ -67277,6 +67304,7 @@
         "operationId": "saveInstallationSettings",
         "parameters": [
           {
+            "description": "Case-sensitive category key from the installation settings schema, such as Log.",
             "in": "path",
             "name": "category",
             "required": true,
@@ -67288,17 +67316,62 @@
         "requestBody": {
           "content": {
             "application/json": {
+              "example": {
+                "expected_revisions": {
+                  "Assistant": 1,
+                  "Authentication": 1,
+                  "Cache": 1,
+                  "Cluster": 1,
+                  "Database": 1,
+                  "Execution": 1,
+                  "FileContent": 1,
+                  "Localization": 1,
+                  "Log": 3,
+                  "Mail": 1,
+                  "Metrics": 1,
+                  "Plugins": 1,
+                  "Server": 1,
+                  "Tracing": 1,
+                  "VFS": 1
+                },
+                "value": {
+                  "EnqueueTimeout": "100ms",
+                  "FlushTimeout": "1s",
+                  "MaxFieldBytes": 4096,
+                  "QueueSize": 1024,
+                  "ShutdownTimeout": "5s",
+                  "Targets": [
+                    {
+                      "Compress": false,
+                      "File": "",
+                      "Format": "json",
+                      "Level": "debug",
+                      "MaxAgeDays": 0,
+                      "MaxBackups": 0,
+                      "MaxSizeMB": 0,
+                      "Name": "console",
+                      "QueueSize": 1024,
+                      "Type": "console"
+                    }
+                  ]
+                }
+              },
               "schema": {
                 "$ref": "#/components/schemas/SettingsDraftRequest"
               }
             }
           },
+          "description": "The complete category value. Include the previously read revision map to validate against a known snapshot.",
           "required": true
         },
         "responses": {
           "200": {
             "content": {
               "application/json": {
+                "example": {
+                  "category": "Log",
+                  "revision": 4
+                },
                 "schema": {
                   "$ref": "#/components/schemas/SettingsChangedResponse"
                 }
@@ -67389,6 +67462,7 @@
         "operationId": "listInstallationSettingsHistory",
         "parameters": [
           {
+            "description": "Case-sensitive category key from the installation settings schema, such as Log.",
             "in": "path",
             "name": "category",
             "required": true,
@@ -67407,6 +67481,22 @@
           "200": {
             "content": {
               "application/json": {
+                "example": {
+                  "items": [
+                    {
+                      "author": {
+                        "kind": "operator",
+                        "os_user": "operator"
+                      },
+                      "category": "Log",
+                      "changed_paths": [
+                        "Log.Targets.0.Level"
+                      ],
+                      "created_at": "2026-12-02T09:00:00Z",
+                      "revision": 3
+                    }
+                  ]
+                },
                 "schema": {
                   "$ref": "#/components/schemas/SettingsHistoryResponse"
                 }
@@ -67475,10 +67565,11 @@
     },
     "/api/v1/settings/{category}/history/{revision}": {
       "get": {
-        "description": "Reads an existing revision with masked secret values.",
+        "description": "Reads an existing revision with masked secret values. Use the rollback operation to restore that revision as a new change.",
         "operationId": "getInstallationSettingsRevision",
         "parameters": [
           {
+            "description": "Case-sensitive category key from the installation settings schema, such as Log.",
             "in": "path",
             "name": "category",
             "required": true,
@@ -67487,6 +67578,7 @@
             }
           },
           {
+            "description": "Positive revision number from the category history.",
             "in": "path",
             "name": "revision",
             "required": true,
@@ -67501,6 +67593,32 @@
           "200": {
             "content": {
               "application/json": {
+                "example": {
+                  "category": "Log",
+                  "revision": 1,
+                  "updated_at": "2026-12-01T09:00:00Z",
+                  "value": {
+                    "EnqueueTimeout": "100ms",
+                    "FlushTimeout": "1s",
+                    "MaxFieldBytes": 4096,
+                    "QueueSize": 1024,
+                    "ShutdownTimeout": "5s",
+                    "Targets": [
+                      {
+                        "Compress": false,
+                        "File": "",
+                        "Format": "json",
+                        "Level": "info",
+                        "MaxAgeDays": 0,
+                        "MaxBackups": 0,
+                        "MaxSizeMB": 0,
+                        "Name": "console",
+                        "QueueSize": 1024,
+                        "Type": "console"
+                      }
+                    ]
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/SettingsCategoryResponse"
                 }
@@ -67578,6 +67696,7 @@
         "operationId": "previewInstallationSettings",
         "parameters": [
           {
+            "description": "Case-sensitive category key from the installation settings schema, such as Log.",
             "in": "path",
             "name": "category",
             "required": true,
@@ -67589,17 +67708,72 @@
         "requestBody": {
           "content": {
             "application/json": {
+              "example": {
+                "expected_revisions": {
+                  "Assistant": 1,
+                  "Authentication": 1,
+                  "Cache": 1,
+                  "Cluster": 1,
+                  "Database": 1,
+                  "Execution": 1,
+                  "FileContent": 1,
+                  "Localization": 1,
+                  "Log": 3,
+                  "Mail": 1,
+                  "Metrics": 1,
+                  "Plugins": 1,
+                  "Server": 1,
+                  "Tracing": 1,
+                  "VFS": 1
+                },
+                "value": {
+                  "EnqueueTimeout": "100ms",
+                  "FlushTimeout": "1s",
+                  "MaxFieldBytes": 4096,
+                  "QueueSize": 1024,
+                  "ShutdownTimeout": "5s",
+                  "Targets": [
+                    {
+                      "Compress": false,
+                      "File": "",
+                      "Format": "json",
+                      "Level": "debug",
+                      "MaxAgeDays": 0,
+                      "MaxBackups": 0,
+                      "MaxSizeMB": 0,
+                      "Name": "console",
+                      "QueueSize": 1024,
+                      "Type": "console"
+                    }
+                  ]
+                }
+              },
               "schema": {
                 "$ref": "#/components/schemas/SettingsPreviewRequest"
               }
             }
           },
+          "description": "The complete category value. Include the previously read revision map to validate against a known snapshot.",
           "required": true
         },
         "responses": {
           "200": {
             "content": {
               "application/json": {
+                "example": {
+                  "affects_exams": false,
+                  "changes": [
+                    {
+                      "affects_exams": false,
+                      "apply": "live",
+                      "notify_administrators": false,
+                      "path": "Log.Targets.0.Level",
+                      "reauthenticate": false
+                    }
+                  ],
+                  "errors": [],
+                  "reauthenticate": false
+                },
                 "schema": {
                   "$ref": "#/components/schemas/SettingsPreviewResponse"
                 }
@@ -67678,6 +67852,7 @@
         "operationId": "rollbackInstallationSettings",
         "parameters": [
           {
+            "description": "Case-sensitive category key from the installation settings schema, such as Log.",
             "in": "path",
             "name": "category",
             "required": true,
@@ -67689,17 +67864,42 @@
         "requestBody": {
           "content": {
             "application/json": {
+              "example": {
+                "expected_revisions": {
+                  "Assistant": 1,
+                  "Authentication": 1,
+                  "Cache": 1,
+                  "Cluster": 1,
+                  "Database": 1,
+                  "Execution": 1,
+                  "FileContent": 1,
+                  "Localization": 1,
+                  "Log": 3,
+                  "Mail": 1,
+                  "Metrics": 1,
+                  "Plugins": 1,
+                  "Server": 1,
+                  "Tracing": 1,
+                  "VFS": 1
+                },
+                "revision": 1
+              },
               "schema": {
                 "$ref": "#/components/schemas/SettingsRollbackRequest"
               }
             }
           },
+          "description": "The revision to restore and the current expected revisions for every category.",
           "required": true
         },
         "responses": {
           "200": {
             "content": {
               "application/json": {
+                "example": {
+                  "category": "Log",
+                  "revision": 4
+                },
                 "schema": {
                   "$ref": "#/components/schemas/SettingsChangedResponse"
                 }
@@ -67786,10 +67986,11 @@
     },
     "/api/v1/settings/{category}/test": {
       "post": {
-        "description": "There is no draft tester yet for any category.",
+        "description": "Draft testers are currently unavailable. Returns the availability flag without running the proposed settings.",
         "operationId": "testInstallationSettings",
         "parameters": [
           {
+            "description": "Case-sensitive category key from the installation settings schema, such as Log.",
             "in": "path",
             "name": "category",
             "required": true,
@@ -67801,17 +68002,61 @@
         "requestBody": {
           "content": {
             "application/json": {
+              "example": {
+                "expected_revisions": {
+                  "Assistant": 1,
+                  "Authentication": 1,
+                  "Cache": 1,
+                  "Cluster": 1,
+                  "Database": 1,
+                  "Execution": 1,
+                  "FileContent": 1,
+                  "Localization": 1,
+                  "Log": 3,
+                  "Mail": 1,
+                  "Metrics": 1,
+                  "Plugins": 1,
+                  "Server": 1,
+                  "Tracing": 1,
+                  "VFS": 1
+                },
+                "value": {
+                  "EnqueueTimeout": "100ms",
+                  "FlushTimeout": "1s",
+                  "MaxFieldBytes": 4096,
+                  "QueueSize": 1024,
+                  "ShutdownTimeout": "5s",
+                  "Targets": [
+                    {
+                      "Compress": false,
+                      "File": "",
+                      "Format": "json",
+                      "Level": "debug",
+                      "MaxAgeDays": 0,
+                      "MaxBackups": 0,
+                      "MaxSizeMB": 0,
+                      "Name": "console",
+                      "QueueSize": 1024,
+                      "Type": "console"
+                    }
+                  ]
+                }
+              },
               "schema": {
                 "$ref": "#/components/schemas/SettingsPreviewRequest"
               }
             }
           },
+          "description": "The complete category value. Include the previously read revision map to validate against a known snapshot.",
           "required": true
         },
         "responses": {
           "200": {
             "content": {
               "application/json": {
+                "example": {
+                  "available": false
+                },
                 "schema": {
                   "$ref": "#/components/schemas/SettingsTestResponse"
                 }

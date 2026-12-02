@@ -108,7 +108,7 @@ paths:
     get:
       operationId: getInstallationSettingsCategory
       summary: Get a settings category
-      description: Reads one category with its current revision and masked secret values.
+      description: Reads one category with its current revision and masked secret values. Read the full settings snapshot to obtain all revision fences for an edit.
       tags:
         - Settings
       x-proctor-auth: session_required
@@ -137,6 +137,7 @@ paths:
           required: true
           schema:
             $ref: '#/components/schemas/SettingsCategoryKey'
+          description: Case-sensitive category key from the installation settings schema, such as Log.
       responses:
         '200':
           description: Get a settings category
@@ -151,6 +152,27 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SettingsCategoryResponse'
+              example:
+                category: Log
+                revision: 3
+                value:
+                  MaxFieldBytes: 4096
+                  QueueSize: 1024
+                  EnqueueTimeout: 100ms
+                  FlushTimeout: 1s
+                  ShutdownTimeout: 5s
+                  Targets:
+                    - Name: console
+                      Type: console
+                      Level: debug
+                      Format: json
+                      File: ''
+                      QueueSize: 1024
+                      MaxSizeMB: 0
+                      MaxAgeDays: 0
+                      MaxBackups: 0
+                      Compress: false
+                updated_at: '2026-12-02T09:00:00Z'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -207,12 +229,48 @@ paths:
           required: true
           schema:
             $ref: '#/components/schemas/SettingsCategoryKey'
+          description: Case-sensitive category key from the installation settings schema, such as Log.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/SettingsDraftRequest'
+            example:
+              value:
+                MaxFieldBytes: 4096
+                QueueSize: 1024
+                EnqueueTimeout: 100ms
+                FlushTimeout: 1s
+                ShutdownTimeout: 5s
+                Targets:
+                  - Name: console
+                    Type: console
+                    Level: debug
+                    Format: json
+                    File: ''
+                    QueueSize: 1024
+                    MaxSizeMB: 0
+                    MaxAgeDays: 0
+                    MaxBackups: 0
+                    Compress: false
+              expected_revisions:
+                Server: 1
+                Metrics: 1
+                Tracing: 1
+                Database: 1
+                Cache: 1
+                Cluster: 1
+                Mail: 1
+                VFS: 1
+                FileContent: 1
+                Authentication: 1
+                Localization: 1
+                Log: 3
+                Execution: 1
+                Assistant: 1
+                Plugins: 1
+        description: The complete category value. Include the previously read revision map to validate against a known snapshot.
       responses:
         '200':
           description: Save a settings draft
@@ -227,6 +285,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SettingsChangedResponse'
+              example:
+                category: Log
+                revision: 4
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -280,12 +341,48 @@ paths:
           required: true
           schema:
             $ref: '#/components/schemas/SettingsCategoryKey'
+          description: Case-sensitive category key from the installation settings schema, such as Log.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/SettingsPreviewRequest'
+            example:
+              value:
+                MaxFieldBytes: 4096
+                QueueSize: 1024
+                EnqueueTimeout: 100ms
+                FlushTimeout: 1s
+                ShutdownTimeout: 5s
+                Targets:
+                  - Name: console
+                    Type: console
+                    Level: debug
+                    Format: json
+                    File: ''
+                    QueueSize: 1024
+                    MaxSizeMB: 0
+                    MaxAgeDays: 0
+                    MaxBackups: 0
+                    Compress: false
+              expected_revisions:
+                Server: 1
+                Metrics: 1
+                Tracing: 1
+                Database: 1
+                Cache: 1
+                Cluster: 1
+                Mail: 1
+                VFS: 1
+                FileContent: 1
+                Authentication: 1
+                Localization: 1
+                Log: 3
+                Execution: 1
+                Assistant: 1
+                Plugins: 1
+        description: The complete category value. Include the previously read revision map to validate against a known snapshot.
       responses:
         '200':
           description: Preview a settings draft
@@ -296,6 +393,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SettingsPreviewResponse'
+              example:
+                errors: []
+                changes:
+                  - path: Log.Targets.0.Level
+                    apply: live
+                    affects_exams: false
+                    reauthenticate: false
+                    notify_administrators: false
+                affects_exams: false
+                reauthenticate: false
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -314,7 +421,7 @@ paths:
     post:
       operationId: testInstallationSettings
       summary: Check draft test availability
-      description: There is no draft tester yet for any category.
+      description: Draft testers are currently unavailable. Returns the availability flag without running the proposed settings.
       tags:
         - Settings
       x-proctor-auth: session_required
@@ -346,12 +453,48 @@ paths:
           required: true
           schema:
             $ref: '#/components/schemas/SettingsCategoryKey'
+          description: Case-sensitive category key from the installation settings schema, such as Log.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/SettingsPreviewRequest'
+            example:
+              value:
+                MaxFieldBytes: 4096
+                QueueSize: 1024
+                EnqueueTimeout: 100ms
+                FlushTimeout: 1s
+                ShutdownTimeout: 5s
+                Targets:
+                  - Name: console
+                    Type: console
+                    Level: debug
+                    Format: json
+                    File: ''
+                    QueueSize: 1024
+                    MaxSizeMB: 0
+                    MaxAgeDays: 0
+                    MaxBackups: 0
+                    Compress: false
+              expected_revisions:
+                Server: 1
+                Metrics: 1
+                Tracing: 1
+                Database: 1
+                Cache: 1
+                Cluster: 1
+                Mail: 1
+                VFS: 1
+                FileContent: 1
+                Authentication: 1
+                Localization: 1
+                Log: 3
+                Execution: 1
+                Assistant: 1
+                Plugins: 1
+        description: The complete category value. Include the previously read revision map to validate against a known snapshot.
       responses:
         '200':
           description: Check draft test availability
@@ -362,6 +505,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SettingsTestResponse'
+              example:
+                available: false
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -408,6 +553,7 @@ paths:
           required: true
           schema:
             $ref: '#/components/schemas/SettingsCategoryKey'
+          description: Case-sensitive category key from the installation settings schema, such as Log.
         - $ref: '#/components/parameters/PageLimit'
         - $ref: '#/components/parameters/PageCursor'
       responses:
@@ -420,6 +566,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SettingsHistoryResponse'
+              example:
+                items:
+                  - category: Log
+                    revision: 3
+                    author:
+                      kind: operator
+                      os_user: operator
+                    changed_paths:
+                      - Log.Targets.0.Level
+                    created_at: '2026-12-02T09:00:00Z'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -436,7 +592,7 @@ paths:
     get:
       operationId: getInstallationSettingsRevision
       summary: Get a past settings revision
-      description: Reads an existing revision with masked secret values.
+      description: Reads an existing revision with masked secret values. Use the rollback operation to restore that revision as a new change.
       tags:
         - Settings
       x-proctor-auth: session_required
@@ -465,6 +621,7 @@ paths:
           required: true
           schema:
             $ref: '#/components/schemas/SettingsCategoryKey'
+          description: Case-sensitive category key from the installation settings schema, such as Log.
         - name: revision
           in: path
           required: true
@@ -472,6 +629,7 @@ paths:
             type: integer
             format: int64
             minimum: 1
+          description: Positive revision number from the category history.
       responses:
         '200':
           description: Get a past settings revision
@@ -486,6 +644,27 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SettingsCategoryResponse'
+              example:
+                category: Log
+                revision: 1
+                value:
+                  MaxFieldBytes: 4096
+                  QueueSize: 1024
+                  EnqueueTimeout: 100ms
+                  FlushTimeout: 1s
+                  ShutdownTimeout: 5s
+                  Targets:
+                    - Name: console
+                      Type: console
+                      Level: info
+                      Format: json
+                      File: ''
+                      QueueSize: 1024
+                      MaxSizeMB: 0
+                      MaxAgeDays: 0
+                      MaxBackups: 0
+                      Compress: false
+                updated_at: '2026-12-01T09:00:00Z'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -543,12 +722,32 @@ paths:
           required: true
           schema:
             $ref: '#/components/schemas/SettingsCategoryKey'
+          description: Case-sensitive category key from the installation settings schema, such as Log.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/SettingsRollbackRequest'
+            example:
+              revision: 1
+              expected_revisions:
+                Server: 1
+                Metrics: 1
+                Tracing: 1
+                Database: 1
+                Cache: 1
+                Cluster: 1
+                Mail: 1
+                VFS: 1
+                FileContent: 1
+                Authentication: 1
+                Localization: 1
+                Log: 3
+                Execution: 1
+                Assistant: 1
+                Plugins: 1
+        description: The revision to restore and the current expected revisions for every category.
       responses:
         '200':
           description: Restore a settings revision
@@ -563,6 +762,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SettingsChangedResponse'
+              example:
+                category: Log
+                revision: 4
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -581,7 +783,7 @@ paths:
     get:
       operationId: getInstallationSettingsStatus
       summary: Get live settings status
-      description: Returns status for live serving nodes and the computed setup checklist.
+      description: Returns live nodes with their applied revisions, pending restarts, and fallbacks. Includes the computed setup checklist.
       tags:
         - Settings
       x-proctor-auth: session_required

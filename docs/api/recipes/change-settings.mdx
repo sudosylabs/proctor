@@ -1,0 +1,43 @@
+---
+title: Change installation settings
+description: Preview, save, and roll back the logging settings using a System Administrator Session.
+audience: api-consumer
+maturity: preview
+---
+
+# Change installation settings
+
+Use a System Administrator Session. Reads require `settings.view`. Saving
+and rolling back require the category's manage permission, such as
+`log_settings.manage`. Sensitive field changes also require recent strong
+authentication. The API currently accepts changes to `Log`. Operators can
+recover other categories from the host command line.
+[Settings API reference](/api/reference/settings/)
+
+1. Read `GET /api/v1/settings/schema` for translated labels and help,
+   validation limits, field visibility, secret destinations, and apply rules.
+2. Read `GET /api/v1/settings`. Keep the returned snapshot's `revisions` and
+   make a copy of the category's `value` for editing. A stored secret appears
+   as `********`. A draft can keep that mask when the secret remains at the
+   same field and destination. If the destination changes, supply the secret
+   again through the draft.
+3. Send `POST /api/v1/settings/Log/preview` with `value` and the map in
+   `expected_revisions`. Check the returned field errors and changes.
+   The preview signals when recent strong authentication is needed.
+   For drafts that affect exams, it also returns current activity counts.
+4. Send that draft to `PUT /api/v1/settings/Log`. On
+   `settings.revision_conflict`, fetch a fresh snapshot and review the draft
+   again. A successful response gives the category and its new revision.
+5. Read `GET /api/v1/settings/status` to see which live nodes have applied
+   the revision. The response includes pending restarts, fallback revisions
+   and the setup checklist.
+
+Use `GET /api/v1/settings/Log/history` to page through revision metadata and
+`GET /api/v1/settings/Log/history/1` to inspect a masked saved value. When
+rolling back, send the selected `revision` and the current snapshot's
+`expected_revisions` to `POST /api/v1/settings/Log/rollback`. A successful
+rollback creates a new revision. History retains the intervening edits.
+
+To receive refetch hints, subscribe to `settings.view` on the Institution
+over WebSocket. A `settings.changed` event contains the category and revision.
+After reconnecting, read the current snapshot again.

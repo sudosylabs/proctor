@@ -6098,7 +6098,7 @@ export interface paths {
         put?: never;
         /**
          * Check draft test availability
-         * @description There is no draft tester yet for any category.
+         * @description Draft testers are currently unavailable. Returns the availability flag without running the proposed settings.
          */
         post: operations["testInstallationSettings"];
         delete?: never;
@@ -37018,6 +37018,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description Case-sensitive category key from the installation settings schema, such as Log. */
                 category: components["schemas"]["SettingsCategoryKey"];
             };
             cookie?: never;
@@ -37033,6 +37034,34 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "category": "Log",
+                     *       "revision": 3,
+                     *       "updated_at": "2026-12-02T09:00:00Z",
+                     *       "value": {
+                     *         "EnqueueTimeout": "100ms",
+                     *         "FlushTimeout": "1s",
+                     *         "MaxFieldBytes": 4096,
+                     *         "QueueSize": 1024,
+                     *         "ShutdownTimeout": "5s",
+                     *         "Targets": [
+                     *           {
+                     *             "Compress": false,
+                     *             "File": "",
+                     *             "Format": "json",
+                     *             "Level": "debug",
+                     *             "MaxAgeDays": 0,
+                     *             "MaxBackups": 0,
+                     *             "MaxSizeMB": 0,
+                     *             "Name": "console",
+                     *             "QueueSize": 1024,
+                     *             "Type": "console"
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
                     "application/json": components["schemas"]["SettingsCategoryResponse"];
                 };
             };
@@ -37049,12 +37078,56 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description Case-sensitive category key from the installation settings schema, such as Log. */
                 category: components["schemas"]["SettingsCategoryKey"];
             };
             cookie?: never;
         };
+        /** @description The complete category value. Include the previously read revision map to validate against a known snapshot. */
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "expected_revisions": {
+                 *         "Assistant": 1,
+                 *         "Authentication": 1,
+                 *         "Cache": 1,
+                 *         "Cluster": 1,
+                 *         "Database": 1,
+                 *         "Execution": 1,
+                 *         "FileContent": 1,
+                 *         "Localization": 1,
+                 *         "Log": 3,
+                 *         "Mail": 1,
+                 *         "Metrics": 1,
+                 *         "Plugins": 1,
+                 *         "Server": 1,
+                 *         "Tracing": 1,
+                 *         "VFS": 1
+                 *       },
+                 *       "value": {
+                 *         "EnqueueTimeout": "100ms",
+                 *         "FlushTimeout": "1s",
+                 *         "MaxFieldBytes": 4096,
+                 *         "QueueSize": 1024,
+                 *         "ShutdownTimeout": "5s",
+                 *         "Targets": [
+                 *           {
+                 *             "Compress": false,
+                 *             "File": "",
+                 *             "Format": "json",
+                 *             "Level": "debug",
+                 *             "MaxAgeDays": 0,
+                 *             "MaxBackups": 0,
+                 *             "MaxSizeMB": 0,
+                 *             "Name": "console",
+                 *             "QueueSize": 1024,
+                 *             "Type": "console"
+                 *           }
+                 *         ]
+                 *       }
+                 *     }
+                 */
                 "application/json": components["schemas"]["SettingsDraftRequest"];
             };
         };
@@ -37068,6 +37141,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "category": "Log",
+                     *       "revision": 4
+                     *     }
+                     */
                     "application/json": components["schemas"]["SettingsChangedResponse"];
                 };
             };
@@ -37090,6 +37169,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description Case-sensitive category key from the installation settings schema, such as Log. */
                 category: components["schemas"]["SettingsCategoryKey"];
             };
             cookie?: never;
@@ -37103,6 +37183,24 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "author": {
+                     *             "kind": "operator",
+                     *             "os_user": "operator"
+                     *           },
+                     *           "category": "Log",
+                     *           "changed_paths": [
+                     *             "Log.Targets.0.Level"
+                     *           ],
+                     *           "created_at": "2026-12-02T09:00:00Z",
+                     *           "revision": 3
+                     *         }
+                     *       ]
+                     *     }
+                     */
                     "application/json": components["schemas"]["SettingsHistoryResponse"];
                 };
             };
@@ -37119,7 +37217,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description Case-sensitive category key from the installation settings schema, such as Log. */
                 category: components["schemas"]["SettingsCategoryKey"];
+                /** @description Positive revision number from the category history. */
                 revision: number;
             };
             cookie?: never;
@@ -37135,6 +37235,34 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "category": "Log",
+                     *       "revision": 1,
+                     *       "updated_at": "2026-12-01T09:00:00Z",
+                     *       "value": {
+                     *         "EnqueueTimeout": "100ms",
+                     *         "FlushTimeout": "1s",
+                     *         "MaxFieldBytes": 4096,
+                     *         "QueueSize": 1024,
+                     *         "ShutdownTimeout": "5s",
+                     *         "Targets": [
+                     *           {
+                     *             "Compress": false,
+                     *             "File": "",
+                     *             "Format": "json",
+                     *             "Level": "info",
+                     *             "MaxAgeDays": 0,
+                     *             "MaxBackups": 0,
+                     *             "MaxSizeMB": 0,
+                     *             "Name": "console",
+                     *             "QueueSize": 1024,
+                     *             "Type": "console"
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
                     "application/json": components["schemas"]["SettingsCategoryResponse"];
                 };
             };
@@ -37151,12 +37279,56 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description Case-sensitive category key from the installation settings schema, such as Log. */
                 category: components["schemas"]["SettingsCategoryKey"];
             };
             cookie?: never;
         };
+        /** @description The complete category value. Include the previously read revision map to validate against a known snapshot. */
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "expected_revisions": {
+                 *         "Assistant": 1,
+                 *         "Authentication": 1,
+                 *         "Cache": 1,
+                 *         "Cluster": 1,
+                 *         "Database": 1,
+                 *         "Execution": 1,
+                 *         "FileContent": 1,
+                 *         "Localization": 1,
+                 *         "Log": 3,
+                 *         "Mail": 1,
+                 *         "Metrics": 1,
+                 *         "Plugins": 1,
+                 *         "Server": 1,
+                 *         "Tracing": 1,
+                 *         "VFS": 1
+                 *       },
+                 *       "value": {
+                 *         "EnqueueTimeout": "100ms",
+                 *         "FlushTimeout": "1s",
+                 *         "MaxFieldBytes": 4096,
+                 *         "QueueSize": 1024,
+                 *         "ShutdownTimeout": "5s",
+                 *         "Targets": [
+                 *           {
+                 *             "Compress": false,
+                 *             "File": "",
+                 *             "Format": "json",
+                 *             "Level": "debug",
+                 *             "MaxAgeDays": 0,
+                 *             "MaxBackups": 0,
+                 *             "MaxSizeMB": 0,
+                 *             "Name": "console",
+                 *             "QueueSize": 1024,
+                 *             "Type": "console"
+                 *           }
+                 *         ]
+                 *       }
+                 *     }
+                 */
                 "application/json": components["schemas"]["SettingsPreviewRequest"];
             };
         };
@@ -37168,6 +37340,22 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "affects_exams": false,
+                     *       "changes": [
+                     *         {
+                     *           "affects_exams": false,
+                     *           "apply": "live",
+                     *           "notify_administrators": false,
+                     *           "path": "Log.Targets.0.Level",
+                     *           "reauthenticate": false
+                     *         }
+                     *       ],
+                     *       "errors": [],
+                     *       "reauthenticate": false
+                     *     }
+                     */
                     "application/json": components["schemas"]["SettingsPreviewResponse"];
                 };
             };
@@ -37185,12 +37373,36 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description Case-sensitive category key from the installation settings schema, such as Log. */
                 category: components["schemas"]["SettingsCategoryKey"];
             };
             cookie?: never;
         };
+        /** @description The revision to restore and the current expected revisions for every category. */
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "expected_revisions": {
+                 *         "Assistant": 1,
+                 *         "Authentication": 1,
+                 *         "Cache": 1,
+                 *         "Cluster": 1,
+                 *         "Database": 1,
+                 *         "Execution": 1,
+                 *         "FileContent": 1,
+                 *         "Localization": 1,
+                 *         "Log": 3,
+                 *         "Mail": 1,
+                 *         "Metrics": 1,
+                 *         "Plugins": 1,
+                 *         "Server": 1,
+                 *         "Tracing": 1,
+                 *         "VFS": 1
+                 *       },
+                 *       "revision": 1
+                 *     }
+                 */
                 "application/json": components["schemas"]["SettingsRollbackRequest"];
             };
         };
@@ -37204,6 +37416,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "category": "Log",
+                     *       "revision": 4
+                     *     }
+                     */
                     "application/json": components["schemas"]["SettingsChangedResponse"];
                 };
             };
@@ -37221,12 +37439,56 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description Case-sensitive category key from the installation settings schema, such as Log. */
                 category: components["schemas"]["SettingsCategoryKey"];
             };
             cookie?: never;
         };
+        /** @description The complete category value. Include the previously read revision map to validate against a known snapshot. */
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "expected_revisions": {
+                 *         "Assistant": 1,
+                 *         "Authentication": 1,
+                 *         "Cache": 1,
+                 *         "Cluster": 1,
+                 *         "Database": 1,
+                 *         "Execution": 1,
+                 *         "FileContent": 1,
+                 *         "Localization": 1,
+                 *         "Log": 3,
+                 *         "Mail": 1,
+                 *         "Metrics": 1,
+                 *         "Plugins": 1,
+                 *         "Server": 1,
+                 *         "Tracing": 1,
+                 *         "VFS": 1
+                 *       },
+                 *       "value": {
+                 *         "EnqueueTimeout": "100ms",
+                 *         "FlushTimeout": "1s",
+                 *         "MaxFieldBytes": 4096,
+                 *         "QueueSize": 1024,
+                 *         "ShutdownTimeout": "5s",
+                 *         "Targets": [
+                 *           {
+                 *             "Compress": false,
+                 *             "File": "",
+                 *             "Format": "json",
+                 *             "Level": "debug",
+                 *             "MaxAgeDays": 0,
+                 *             "MaxBackups": 0,
+                 *             "MaxSizeMB": 0,
+                 *             "Name": "console",
+                 *             "QueueSize": 1024,
+                 *             "Type": "console"
+                 *           }
+                 *         ]
+                 *       }
+                 *     }
+                 */
                 "application/json": components["schemas"]["SettingsPreviewRequest"];
             };
         };
@@ -37238,6 +37500,11 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "available": false
+                     *     }
+                     */
                     "application/json": components["schemas"]["SettingsTestResponse"];
                 };
             };

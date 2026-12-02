@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // SettingPath identifies a category or a value within it by its JSON keys.
@@ -138,6 +139,9 @@ func (p SettingPath) MaskedValue(cfg Config) (json.RawMessage, error) {
 // Replace interprets strings and durations in their native spelling and
 // other values as JSON. It never includes an input value in an error.
 func (p SettingPath) Replace(cfg *Config, input []byte) error {
+	if !utf8.Valid(input) {
+		return errors.New("settings input contains invalid UTF-8")
+	}
 	if p.typ.Kind() == reflect.String || p.typ == reflect.TypeFor[Duration]() {
 		input, _ = json.Marshal(string(input))
 	}

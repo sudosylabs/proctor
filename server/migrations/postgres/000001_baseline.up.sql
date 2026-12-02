@@ -3794,7 +3794,7 @@ CREATE TABLE serving_node_leases (
     node_id varchar(128) PRIMARY KEY,
     lease_id varchar(26) NOT NULL UNIQUE,
     updated_at timestamptz NOT NULL,
-    requires_sole_node boolean NOT NULL DEFAULT false,
+    requires_sole_node boolean NOT NULL,
     expires_at timestamptz NOT NULL,
     CONSTRAINT serving_node_leases_node_id_check
         CHECK (char_length(btrim(node_id)) > 0),

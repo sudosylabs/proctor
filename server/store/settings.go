@@ -72,6 +72,7 @@ type SettingsSeed struct {
 }
 
 type SettingsNode struct {
+	StartedAt        time.Time
 	NodeID           string
 	Hostname         string
 	AdvertiseAddress string
@@ -91,9 +92,11 @@ type SettingsStore interface {
 	Save(context.Context, *SettingsSave) (SettingsCategory, error)
 	ListHistory(ctx context.Context, category string) ([]SettingsHistory, error)
 	GetRevision(ctx context.Context, category string, revision int64) (SettingsRevision, error)
+	PreviousRevision(ctx context.Context, category string, before int64) (SettingsRevision, error)
 	Seed(context.Context, *SettingsSeed) (bool, error)
 	ListKeys(context.Context) ([]SettingsKeyCopy, error)
 	InsertKey(context.Context, *SettingsKeyCopy) error
+	// UpsertNode fills StartedAt with the first persisted database time.
 	UpsertNode(context.Context, *SettingsNode) error
 	DeleteInactiveNodes(context.Context) error
 	GetCertificate(ctx context.Context, name string) ([]byte, error)

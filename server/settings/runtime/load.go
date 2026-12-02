@@ -137,15 +137,11 @@ func Load(ctx context.Context, persistence store.SettingsStore, sealer *settings
 func olderRevision(ctx context.Context, persistence store.SettingsStore, sealer *settings.SettingsSealer,
 	category config.Category, before int64, current *config.Config, defaults config.Config,
 ) (int64, error) {
-	history, err := persistence.ListHistory(ctx, string(category))
-	if err != nil {
-		return 0, err
-	}
-	for _, candidate := range history {
-		if candidate.Revision >= before {
-			continue
+	for before > 1 {
+		revision, err := persistence.PreviousRevision(ctx, string(category), before)
+		if store.IsNotFound(err) {
+			break
 		}
-		revision, err := persistence.GetRevision(ctx, candidate.Category, candidate.Revision)
 		if err != nil {
 			return 0, err
 		}
@@ -154,6 +150,7 @@ func olderRevision(ctx context.Context, persistence store.SettingsStore, sealer 
 			*current = next
 			return revision.Revision, nil
 		}
+		before = revision.Revision
 	}
 	return 0, copyCategory(category, current, defaults)
 }

@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -75,8 +76,10 @@ func TestServingNodeLeaseConstructionIsInert(t *testing.T) {
 	t.Parallel()
 
 	persistence := &servingNodeLeasePersistenceFake{}
-	runtime, err := NewServingLease(persistence, "node-a", nil)
+	require.False(t, reflect.TypeOf(NewServingLease).IsVariadic(), "the storage mode must be an explicit argument")
+	runtime, err := NewServingLease(persistence, "node-a", nil, true)
 	require.NoError(t, err)
+	require.True(t, runtime.claim.RequireSoleNode)
 	require.Equal(t, 0, persistence.upserts, "construction upserts")
 	require.NoError(t, runtime.Close())
 	require.Equal(t, 0, persistence.deletes, "inert Close deletes")
@@ -86,7 +89,7 @@ func TestServingNodeLeaseRenewalSurvivesTransientFailureShorterThanSlack(t *test
 	t.Parallel()
 
 	persistence := &servingNodeLeasePersistenceFake{failOnCall: 2, recoverOnCall: 6, renewalErr: errors.New("database failover")}
-	runtime, err := NewServingLease(persistence, "node-a", nil)
+	runtime, err := NewServingLease(persistence, "node-a", nil, false)
 	require.NoError(t, err)
 	useFastServingNodeLeaseTiming(t, runtime)
 	require.NoError(t, runtime.Start(context.Background()))
@@ -113,7 +116,7 @@ func TestServingNodeLeaseRenewalFailsBeforeLastProvenLeaseExpires(t *testing.T) 
 
 	renewalErr := errors.New("database renewal failed")
 	persistence := &servingNodeLeasePersistenceFake{failOnCall: 2, renewalErr: renewalErr}
-	runtime, err := NewServingLease(persistence, "node-a", nil)
+	runtime, err := NewServingLease(persistence, "node-a", nil, false)
 	require.NoError(t, err)
 	useFastServingNodeLeaseTiming(t, runtime)
 	startedAt := time.Now()
@@ -137,7 +140,7 @@ func TestServingNodeLeaseNormalCloseWithdrawsExactIncarnation(t *testing.T) {
 	t.Parallel()
 
 	persistence := &servingNodeLeasePersistenceFake{}
-	runtime, err := NewServingLease(persistence, "node-a", nil)
+	runtime, err := NewServingLease(persistence, "node-a", nil, false)
 	require.NoError(t, err)
 	require.NoError(t, runtime.Start(context.Background()))
 	require.NoError(t, runtime.Close())
@@ -152,7 +155,7 @@ func TestServingNodeLeaseExpiredIncarnationRejectionIsTerminal(t *testing.T) {
 
 	expiredErr := store.NewErrConflict("serving_node_lease", "lease_expired", nil)
 	persistence := &servingNodeLeasePersistenceFake{failOnCall: 2, renewalErr: expiredErr}
-	runtime, err := NewServingLease(persistence, "paused-node", nil)
+	runtime, err := NewServingLease(persistence, "paused-node", nil, false)
 	require.NoError(t, err)
 	useFastServingNodeLeaseTiming(t, runtime)
 	require.NoError(t, runtime.Start(context.Background()))
@@ -177,7 +180,7 @@ func TestServingNodeLeaseKeepsRenewingAfterStartContextEndsUntilClose(t *testing
 	t.Parallel()
 
 	persistence := &servingNodeLeasePersistenceFake{}
-	runtime, err := NewServingLease(persistence, "node-a", nil)
+	runtime, err := NewServingLease(persistence, "node-a", nil, false)
 	require.NoError(t, err)
 	useFastServingNodeLeaseTiming(t, runtime)
 	// The server cancels its run context when graceful shutdown begins, while
@@ -209,7 +212,7 @@ func TestServingNodeLeaseRecordsEachRenewal(t *testing.T) {
 		outcomes = append(outcomes, outcome)
 	}
 	persistence := &servingNodeLeasePersistenceFake{failOnCall: 2, recoverOnCall: 3, renewalErr: errors.New("database failover")}
-	runtime, err := NewServingLease(persistence, "node-a", recorder)
+	runtime, err := NewServingLease(persistence, "node-a", recorder, false)
 	require.NoError(t, err)
 	useFastServingNodeLeaseTiming(t, runtime)
 	require.NoError(t, runtime.Start(context.Background()))
@@ -224,7 +227,7 @@ func TestServingNodeLeaseRecordsEachRenewal(t *testing.T) {
 
 	rejected := &servingNodeLeasePersistenceFake{failOnCall: 1, renewalErr: store.NewErrConflict("serving_node_lease", "node_id_live", nil)}
 	var rejections []string
-	runtime, err = NewServingLease(rejected, "node-a", func(outcome string, _ time.Duration) { rejections = append(rejections, outcome) })
+	runtime, err = NewServingLease(rejected, "node-a", func(outcome string, _ time.Duration) { rejections = append(rejections, outcome) }, false)
 	require.NoError(t, err)
 	require.Error(t, runtime.Start(context.Background()))
 	require.Equal(t, []string{"rejected"}, rejections)

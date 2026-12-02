@@ -88,13 +88,24 @@ func (s SQLSettingsStore) ListHistory(ctx context.Context, category string) ([]s
 	return out, nil
 }
 
+type settingsRevisionRow struct {
+	settingsHistoryRow
+	Value json.RawMessage `db:"value"`
+}
+
+const settingsRevisionSelect = `SELECT ` + settingsHistoryColumns + `, value FROM revision_settings `
+
 func (s SQLSettingsStore) GetRevision(ctx context.Context, category string, revision int64) (store.SettingsRevision, error) {
-	var row struct {
-		settingsHistoryRow
-		Value json.RawMessage `db:"value"`
-	}
-	if err := s.GetMaster().Get(ctx, &row, `SELECT `+settingsHistoryColumns+`, value FROM revision_settings
-		WHERE category = ? AND revision = ?`, category, revision); err != nil {
+	return s.readRevision(ctx, settingsRevisionSelect+`WHERE category = ? AND revision = ?`, category, revision)
+}
+
+func (s SQLSettingsStore) PreviousRevision(ctx context.Context, category string, before int64) (store.SettingsRevision, error) {
+	return s.readRevision(ctx, settingsRevisionSelect+`WHERE category = ? AND revision < ? ORDER BY revision DESC LIMIT 1`, category, before)
+}
+
+func (s SQLSettingsStore) readRevision(ctx context.Context, query, category string, revision int64) (store.SettingsRevision, error) {
+	var row settingsRevisionRow
+	if err := s.GetMaster().Get(ctx, &row, query, category, revision); err != nil {
 		return store.SettingsRevision{}, translateError("settings_revision", "", err)
 	}
 	return store.SettingsRevision{SettingsHistory: row.history(), Value: row.Value}, nil
@@ -411,14 +422,27 @@ func (s SQLSettingsStore) UpsertNode(ctx context.Context, node *store.SettingsNo
 	if err != nil {
 		return err
 	}
-	_, err = db.Exec(ctx, `INSERT INTO node_settings (node_id, hostname, advertise_address, applied_revisions, restart_pending, started_at, seen_at)
+	started := node.StartedAt
+	if started.IsZero() {
+		started = at
+	}
+	var persistedStart time.Time
+	err = db.Get(ctx, &persistedStart, `INSERT INTO node_settings (node_id, hostname, advertise_address, applied_revisions, restart_pending, started_at, seen_at)
 		SELECT ?, ?, ?, ?::jsonb, ?, ?, ?
 		WHERE EXISTS (SELECT 1 FROM serving_node_leases WHERE node_id = ? AND expires_at > ?)
 		ON CONFLICT (node_id) DO UPDATE SET hostname = EXCLUDED.hostname, advertise_address = EXCLUDED.advertise_address,
 		applied_revisions = EXCLUDED.applied_revisions, restart_pending = EXCLUDED.restart_pending,
-		seen_at = GREATEST(node_settings.seen_at, EXCLUDED.seen_at)`,
-		node.NodeID, node.Hostname, node.AdvertiseAddress, string(applied), pq.Array(pending), at, at, node.NodeID, at)
-	return err
+		started_at = LEAST(node_settings.started_at, EXCLUDED.started_at),
+		seen_at = GREATEST(node_settings.seen_at, EXCLUDED.seen_at)
+		RETURNING started_at`, node.NodeID, node.Hostname, node.AdvertiseAddress, string(applied), pq.Array(pending), model.TimeUTC(started), at, node.NodeID, at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	node.StartedAt = model.TimeUTC(persistedStart)
+	return nil
 }
 
 func (s SQLSettingsStore) DeleteInactiveNodes(ctx context.Context) error {

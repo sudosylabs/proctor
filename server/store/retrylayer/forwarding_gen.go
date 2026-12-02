@@ -1214,6 +1214,12 @@ func (s *settingsStore) GetRevision(ctx context.Context, category string, revisi
 	})
 }
 
+func (s *settingsStore) PreviousRevision(ctx context.Context, category string, before int64) (store.SettingsRevision, error) {
+	return retryCall1(ctx, s.layer, func() (store.SettingsRevision, error) {
+		return s.SettingsStore.PreviousRevision(ctx, category, before)
+	})
+}
+
 func (s *settingsStore) ListKeys(ctx context.Context) ([]store.SettingsKeyCopy, error) {
 	return retryCall1(ctx, s.layer, func() ([]store.SettingsKeyCopy, error) {
 		return s.SettingsStore.ListKeys(ctx)

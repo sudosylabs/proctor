@@ -45,8 +45,8 @@ func TestMigrateDownRevertsTheBaselineOnlyWhenConfirmedAndNoNodeServesIntegratio
 	require.Contains(t, stderr, "re-run with --confirm")
 	require.Equal(t, 1, schemaVersion(), "an unconfirmed rollback changed the schema")
 
-	_, err := database.ExecContext(ctx, `INSERT INTO serving_node_leases (node_id, lease_id, updated_at, expires_at)
-		VALUES ('node-a', $1, clock_timestamp(), clock_timestamp() + interval '1 minute')`, model.NewID())
+	_, err := database.ExecContext(ctx, `INSERT INTO serving_node_leases (node_id, lease_id, updated_at, expires_at, requires_sole_node)
+		VALUES ('node-a', $1, clock_timestamp(), clock_timestamp() + interval '1 minute', false)`, model.NewID())
 	require.NoError(t, err)
 	code, _, stderr = executeForTest(ctx, []string{"migrate", "down", "--steps", "1", "--confirm"}, nil, productionExecutors())
 	require.Equal(t, 1, code)

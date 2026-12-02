@@ -391,8 +391,8 @@ func (t *Transport) memberlistConfig(ctx context.Context) (*hashimemberlist.Conf
 	config.BindAddr = bindHost
 	config.BindPort = bindPortNumber
 	config.AdvertisePort = bindPortNumber
-	if err := t.configureAdvertiseAddress(ctx, config); err != nil {
-		return nil, nil, err
+	if advertiseErr := t.configureAdvertiseAddress(ctx, config); advertiseErr != nil {
+		return nil, nil, advertiseErr
 	}
 	keyring, err := hashimemberlist.NewKeyring(cloneKeys(t.cfg.DecryptionKeys), append([]byte(nil), t.cfg.EncryptionKey...))
 	if err != nil {

@@ -68,7 +68,11 @@ func (s SQLServingNodeLeaseStore) Upsert(ctx context.Context, claim *store.Servi
 			return nil, fmt.Errorf("upsert serving node lease: %w", translateError("serving_node_lease", nodeID, err))
 		}
 		if row.Conflict != "" {
-			return nil, store.NewErrConflict("serving_node_lease", row.Conflict, nil)
+			var cause error
+			if row.BlockingExpiry.Valid {
+				cause = &store.ErrServingNodeLeaseHeld{ExpiresAt: model.TimeUTC(row.BlockingExpiry.Time)}
+			}
+			return nil, store.NewErrConflict("serving_node_lease", row.Conflict, cause)
 		}
 		return servingNodeLeaseModel(servingNodeLeaseRow{
 			NodeID: row.NodeID.String, LeaseID: row.LeaseID.String,
@@ -84,17 +88,18 @@ func (s SQLServingNodeLeaseStore) Upsert(ctx context.Context, claim *store.Servi
 const servingNodeLeaseUpsertSQL = `
 WITH clock AS (
 	SELECT ?::timestamptz AS at
+), blocker AS (
+	SELECT max(other.expires_at) AS expires_at
+	FROM serving_node_leases other CROSS JOIN clock
+	WHERE other.node_id <> ? AND other.expires_at > clock.at AND (? OR other.requires_sole_node)
 ), verdict AS (
-	SELECT clock.at, CASE
-		WHEN EXISTS (
-			SELECT 1 FROM serving_node_leases other
-			WHERE other.node_id <> ? AND other.expires_at > clock.at AND (? OR other.requires_sole_node)
-		) THEN 'cluster_requires_s3'
+	SELECT clock.at, blocker.expires_at AS blocking_expiry, CASE
+		WHEN blocker.expires_at IS NOT NULL THEN 'cluster_requires_s3'
 		WHEN current.lease_id = ? AND current.expires_at <= clock.at THEN 'lease_expired'
 		WHEN current.lease_id <> ? AND current.expires_at > clock.at THEN 'node_id_live'
 		ELSE ''
 	END AS conflict
-	FROM clock
+	FROM clock CROSS JOIN blocker
 	LEFT JOIN serving_node_leases current ON current.node_id = ?
 ), written AS (
 	INSERT INTO serving_node_leases (node_id, lease_id, requires_sole_node, updated_at, expires_at)
@@ -105,16 +110,17 @@ WITH clock AS (
 	SET lease_id = EXCLUDED.lease_id, requires_sole_node = EXCLUDED.requires_sole_node, updated_at = EXCLUDED.updated_at, expires_at = EXCLUDED.expires_at
 	RETURNING node_id, lease_id, updated_at, expires_at
 )
-SELECT verdict.conflict, written.node_id, written.lease_id, written.updated_at, written.expires_at
+SELECT verdict.conflict, verdict.blocking_expiry, written.node_id, written.lease_id, written.updated_at, written.expires_at
 FROM verdict
 LEFT JOIN written ON true`
 
 type servingNodeLeaseUpsertRow struct {
-	Conflict  string         `db:"conflict"`
-	NodeID    sql.NullString `db:"node_id"`
-	LeaseID   sql.NullString `db:"lease_id"`
-	UpdatedAt sql.NullTime   `db:"updated_at"`
-	ExpiresAt sql.NullTime   `db:"expires_at"`
+	Conflict       string         `db:"conflict"`
+	BlockingExpiry sql.NullTime   `db:"blocking_expiry"`
+	NodeID         sql.NullString `db:"node_id"`
+	LeaseID        sql.NullString `db:"lease_id"`
+	UpdatedAt      sql.NullTime   `db:"updated_at"`
+	ExpiresAt      sql.NullTime   `db:"expires_at"`
 }
 
 // Delete releases the input node's serving lease when it still holds the input lease ID.

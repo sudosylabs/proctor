@@ -145,14 +145,19 @@ func TestSettingsWatcherAppliesNotificationsAndKeepsPolling(t *testing.T) {
 		t.Fatal("notification listener did not stop")
 	}
 
-	// Use a short interval for the backstop. Start a watcher on the existing
-	// snapshot without a listener to prove storage remains authoritative.
+	// Start a watcher on a fresh startup snapshot without a listener to prove
+	// that a restarted node and the poll backstop also use stored revisions.
 	require.NoError(t, watcher.Close())
-	reload := NewWatcher(reader.Settings(), sealer, running, nil, logger, store.SettingsNode{NodeID: id}, nil, snapshot)
+	restarted, err := Load(ctx, reader.Settings(), sealer)
+	require.NoError(t, err)
+	running, err = config.NewRuntimeStore(restarted.Config)
+	require.NoError(t, err)
+	reload := NewWatcher(reader.Settings(), sealer, running, nil, logger, store.SettingsNode{NodeID: id}, nil, restarted)
 	reload.pollInterval = 60 * time.Millisecond
 	require.NoError(t, reload.Start(ctx))
 	t.Cleanup(func() { _ = reload.Close() })
-	candidate.Log = snapshot.Config.Log
+	require.Equal(t, "2", applied("Log"), "polling watcher should start with the newest valid revision")
+	candidate.Log = restarted.Config.Clone().Log
 	candidate.Log.Targets[0].Level = "warn"
 	save("Log", 3, candidate)
 	require.Eventually(t, func() bool { return applied("Log") == "4" && running.Get().Log.Targets[0].Level == "warn" },

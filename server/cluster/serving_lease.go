@@ -54,7 +54,7 @@ type ServingLease struct {
 }
 
 // NewServingLease returns the lease runtime; recorder may be nil.
-func NewServingLease(persistence store.ServingNodeLeaseStore, nodeID string, recorder LeaseRecorder, requireSoleNode ...bool) (*ServingLease, error) {
+func NewServingLease(persistence store.ServingNodeLeaseStore, nodeID string, recorder LeaseRecorder, requireSoleNode bool) (*ServingLease, error) {
 	if persistence == nil || nodeID == "" {
 		return nil, errors.New("serving node lease dependencies are invalid")
 	}
@@ -73,7 +73,7 @@ func NewServingLease(persistence store.ServingNodeLeaseStore, nodeID string, rec
 		store: persistence,
 		claim: store.ServingNodeLeaseClaim{
 			NodeID: nodeID, LeaseID: model.NewID(), Lifetime: servingNodeLeaseLifetime,
-			RequireSoleNode: len(requireSoleNode) != 0 && requireSoleNode[0],
+			RequireSoleNode: requireSoleNode,
 		},
 		failure:         make(chan error, 1),
 		renewalInterval: servingNodeLeaseRenewalInterval,
@@ -248,9 +248,9 @@ func (r *ServingLease) renew(ctx context.Context) error {
 
 func (r *ServingLease) upsert(ctx context.Context) error {
 	lease, err := r.store.Upsert(ctx, &r.claim)
-	var conflict *store.ErrConflict
-	if errors.As(err, &conflict) && conflict.Constraint == "cluster_requires_s3" {
-		return fmt.Errorf("a cluster needs S3 file storage: %w", err)
+	var blocker *store.ErrServingNodeLeaseHeld
+	if errors.As(err, &blocker) {
+		return fmt.Errorf("%s, and a cluster needs S3 file storage: %w", blocker.Error(), err)
 	}
 
 	if err != nil {

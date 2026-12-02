@@ -57,7 +57,9 @@ func TestNewAutomaticallyMigratesAnEmptyDatabase(t *testing.T) {
 
 	second, err := New(ctx)
 	require.NoError(t, err)
-	require.ErrorContains(t, second.Run(ctx), "a cluster needs S3")
+	blocked := second.Run(ctx)
+	require.ErrorContains(t, blocked, "another node holds a live serving lease until")
+	require.ErrorContains(t, blocked, "a cluster needs S3")
 	stop()
 
 	_, err = database.Settings().Save(ctx, &store.SettingsSave{

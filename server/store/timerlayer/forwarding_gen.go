@@ -332,6 +332,7 @@ const (
 	methodPrepareMutation                          methodName = "prepare_mutation"
 	methodPrepareRelease                           methodName = "prepare_release"
 	methodPrepareSecurityPreflight                 methodName = "prepare_security_preflight"
+	methodPreviousRevision                         methodName = "previous_revision"
 	methodProveRekey                               methodName = "prove_rekey"
 	methodPublish                                  methodName = "publish"
 	methodPublishDefaultProfilePicture             methodName = "publish_default_profile_picture"
@@ -1705,6 +1706,12 @@ func (s *timedSettingsStore) ListHistory(ctx context.Context, category string) (
 func (s *timedSettingsStore) GetRevision(ctx context.Context, category string, revision int64) (store.SettingsRevision, error) {
 	return timeStoreCall1(ctx, s.layer, storeOperation(aggregateSettings, methodGetRevision), func(callCtx context.Context) (store.SettingsRevision, error) {
 		return s.next.GetRevision(callCtx, category, revision)
+	})
+}
+
+func (s *timedSettingsStore) PreviousRevision(ctx context.Context, category string, before int64) (store.SettingsRevision, error) {
+	return timeStoreCall1(ctx, s.layer, storeOperation(aggregateSettings, methodPreviousRevision), func(callCtx context.Context) (store.SettingsRevision, error) {
+		return s.next.PreviousRevision(callCtx, category, before)
 	})
 }
 

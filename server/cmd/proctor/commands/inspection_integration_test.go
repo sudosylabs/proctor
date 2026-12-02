@@ -67,8 +67,8 @@ func TestClusterStatusIsReadOnlyIntegration(t *testing.T) {
 
 	code, _, stderr = executeForTest(ctx, []string{"migrate", "up"}, nil, productionExecutors())
 	require.Equal(t, 0, code, "migrate up: stderr=%q", stderr)
-	_, err := database.ExecContext(ctx, `INSERT INTO serving_node_leases (node_id, lease_id, updated_at, expires_at)
-		VALUES ('node-a', $1, clock_timestamp(), clock_timestamp() + interval '1 minute')`, model.NewID())
+	_, err := database.ExecContext(ctx, `INSERT INTO serving_node_leases (node_id, lease_id, updated_at, expires_at, requires_sole_node)
+		VALUES ('node-a', $1, clock_timestamp(), clock_timestamp() + interval '1 minute', false)`, model.NewID())
 	require.NoError(t, err)
 
 	code, stdout, stderr = executeForTest(ctx, []string{"cluster", "status", "--json"}, nil, productionExecutors())

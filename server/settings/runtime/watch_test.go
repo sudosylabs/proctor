@@ -9,6 +9,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -33,17 +34,22 @@ func (s watcherStore) ListCategories(context.Context) ([]store.SettingsCategory,
 	return out, nil
 }
 
-func (s watcherStore) ListHistory(_ context.Context, category string) ([]store.SettingsHistory, error) {
-	entries := s.rows[category]
-	out := make([]store.SettingsHistory, 0, len(entries))
-	for i := len(entries) - 1; i >= 0; i-- {
-		out = append(out, store.SettingsHistory{Category: category, Revision: entries[i].Revision})
-	}
-	return out, nil
+func (watcherStore) ListHistory(context.Context, string) ([]store.SettingsHistory, error) {
+	return nil, errors.New("fallback must not read the entire revision history")
 }
 
-func (s watcherStore) GetRevision(_ context.Context, category string, revision int64) (store.SettingsRevision, error) {
-	return store.SettingsRevision{SettingsHistory: store.SettingsHistory{Category: category, Revision: revision}, Value: s.rows[category][revision-1].Value}, nil
+func (s watcherStore) PreviousRevision(_ context.Context, category string, before int64) (store.SettingsRevision, error) {
+	rows := s.rows[category]
+	for index := len(rows) - 1; index >= 0; index-- {
+		row := rows[index]
+		if row.Revision < before {
+			return store.SettingsRevision{
+				SettingsHistory: store.SettingsHistory{Category: category, Revision: row.Revision},
+				Value:           row.Value,
+			}, nil
+		}
+	}
+	return store.SettingsRevision{}, store.NewErrNotFound("settings_revision", "")
 }
 
 func (watcherStore) UpsertNode(context.Context, *store.SettingsNode) error { return nil }

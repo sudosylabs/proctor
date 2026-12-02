@@ -49,6 +49,15 @@ type ServingNodeLeaseClaim struct {
 	RequireSoleNode bool
 }
 
+// ErrServingNodeLeaseHeld carries the expiry of a competing live lease.
+type ErrServingNodeLeaseHeld struct {
+	ExpiresAt time.Time
+}
+
+func (e *ErrServingNodeLeaseHeld) Error() string {
+	return "another node holds a live serving lease until " + e.ExpiresAt.UTC().Format(time.RFC3339Nano)
+}
+
 // ServingNodeLeaseStore holds the serving fence every backend checks. Upsert
 // and Delete serialize with offline administrator recovery.
 type ServingNodeLeaseStore interface {

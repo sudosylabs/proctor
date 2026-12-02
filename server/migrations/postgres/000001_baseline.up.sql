@@ -3750,6 +3750,7 @@ CREATE TABLE revision_settings (
     changed_paths text[] NOT NULL,
     created_at timestamptz NOT NULL,
     PRIMARY KEY (category, revision),
+    CONSTRAINT revision_settings_author_user_id_canonical_check CHECK (author_user_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
     CONSTRAINT revision_settings_author_check CHECK (
         (author_kind = 'user' AND author_user_id IS NOT NULL AND author_os_user IS NULL) OR
         (author_kind = 'operator' AND author_user_id IS NULL AND author_os_user IS NOT NULL
@@ -3763,17 +3764,19 @@ CREATE TABLE key_settings (
     key_id varchar(26) PRIMARY KEY,
     settings_key_id varchar(32) NOT NULL CHECK (settings_key_id ~ '^[0-9a-f]{32}$'),
     envelope bytea NOT NULL,
-    created_at timestamptz NOT NULL
+    created_at timestamptz NOT NULL,
+    CONSTRAINT key_settings_key_id_canonical_check CHECK (key_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$')
 );
 
 CREATE TABLE node_settings (
-    node_id varchar(26) PRIMARY KEY,
+    node_id varchar(128) PRIMARY KEY,
     hostname varchar(255) NOT NULL,
     advertise_address varchar(512) NOT NULL,
     applied_revisions jsonb NOT NULL CHECK (jsonb_typeof(applied_revisions) = 'object'),
     restart_pending text[] NOT NULL,
     started_at timestamptz NOT NULL,
-    seen_at timestamptz NOT NULL CHECK (seen_at >= started_at)
+    seen_at timestamptz NOT NULL CHECK (seen_at >= started_at),
+    CONSTRAINT node_settings_node_id_check CHECK (char_length(btrim(node_id)) > 0)
 );
 
 CREATE TABLE certificate_settings (

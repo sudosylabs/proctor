@@ -17,6 +17,9 @@ services:
       - ${PROCTOR_SECRET_PATH:-./secrets}:/run/secrets/proctor:ro
     healthcheck:
       test: [CMD, /opt/proctor/proctor-healthcheck]
+      # For built-in TLS, replace the test above and set your DNS name and CA.
+      # Omit --ca-file and its argument when the image already trusts the issuer.
+      # test: ["CMD", "/opt/proctor/proctor-healthcheck", "--url", "https://127.0.0.1:8065/health/ready", "--server-name", "example.com", "--ca-file", "/run/secrets/proctor/issuer.pem"]
       interval: 10s
       timeout: 3s
       retries: 12

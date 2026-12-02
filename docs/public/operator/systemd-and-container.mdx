@@ -88,6 +88,21 @@ that can't run programs. It mounts only the declared data and log paths as
 writable, plus secrets as read-only. Its healthcheck runs
 the packaged `proctor-healthcheck` against readiness.
 
+If Proctor terminates TLS, replace the Compose healthcheck with the HTTPS
+example in `deploy/compose/compose.yaml`:
+
+```sh
+/opt/proctor/proctor-healthcheck \
+  --url https://127.0.0.1:8065/health/ready \
+  --server-name example.com \
+  --ca-file /run/secrets/proctor/issuer.pem
+```
+
+Set `--server-name` to the DNS name on the certificate. If the image's
+trust store already trusts the issuer, omit `--ca-file`. For a private CA,
+mount its public CA certificate in the secrets directory and pass its path.
+
+
 Don't build secrets into the image. Don't mount the
 Docker socket. The example runs on a single host to show a deployment. It is
 not active-active infrastructure.

@@ -40,7 +40,7 @@ import (
 	"github.com/sudosylabs/proctor/server/platform/externalauth"
 	"github.com/sudosylabs/proctor/server/pluginhost"
 	"github.com/sudosylabs/proctor/server/settings"
-	settingsruntime "github.com/sudosylabs/proctor/server/settings/runtime"
+	"github.com/sudosylabs/proctor/server/settings/runtime"
 	"github.com/sudosylabs/proctor/server/store"
 	"github.com/sudosylabs/proctor/server/store/localcachelayer"
 	"github.com/sudosylabs/proctor/server/store/retrylayer"
@@ -95,8 +95,8 @@ type ownedInfrastructure struct {
 	nodeID                string
 	hostname              string
 	advertiseAddress      func() string
-	settingsSnapshot      *settingsruntime.Snapshot
-	settingsNotifications settingsruntime.Notifications
+	settingsSnapshot      *runtime.Snapshot
+	settingsNotifications runtime.Notifications
 	settingsSealer        *settings.SettingsSealer
 
 	resources platform.OwnedResources
@@ -120,8 +120,8 @@ type constructionCapabilities struct {
 
 	hostname              string
 	advertiseAddress      func() string
-	settingsSnapshot      *settingsruntime.Snapshot
-	settingsNotifications settingsruntime.Notifications
+	settingsSnapshot      *runtime.Snapshot
+	settingsNotifications runtime.Notifications
 	settingsSealer        *settings.SettingsSealer
 
 	logger                 *logging.Logger
@@ -266,19 +266,16 @@ func (i *ownedInfrastructure) loadDatabaseConfiguration(
 	}
 	persistence := bootstrap.Settings()
 	if schema != schemaRequireCurrent {
-		osUser, err := settingsruntime.OSUser()
-		if err != nil {
-			return err
-		}
-		if _, err := persistence.Seed(ctx, &store.SettingsSeed{WrappingKey: key, OSUser: osUser}); err != nil {
+		osUser := runtime.OSUser()
+		if _, err = persistence.Seed(ctx, &store.SettingsSeed{WrappingKey: key, OSUser: osUser}); err != nil {
 			return err
 		}
 	}
-	i.settingsSealer, err = settingsruntime.OpenDataKey(ctx, persistence, key)
+	i.settingsSealer, err = runtime.OpenDataKey(ctx, persistence, key)
 	if err != nil {
 		return err
 	}
-	snapshot, err := settingsruntime.Load(ctx, persistence, i.settingsSealer)
+	snapshot, err := runtime.Load(ctx, persistence, i.settingsSealer)
 	if err != nil {
 		return err
 	}
@@ -305,7 +302,7 @@ func (i *ownedInfrastructure) acquirePersistence(ctx context.Context, cfg config
 	// A provided store listens too when it can; one that can't leaves the
 	// engine to its backstop.
 	i.jobNotifications, _ = i.resources.Persistence.(job.Notifications)
-	i.settingsNotifications, _ = i.resources.Persistence.(settingsruntime.Notifications)
+	i.settingsNotifications, _ = i.resources.Persistence.(runtime.Notifications)
 	return checkAcquisitionContext(ctx, "acquire persistence")
 }
 

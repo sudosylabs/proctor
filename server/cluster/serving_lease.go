@@ -70,8 +70,11 @@ func NewServingLease(persistence store.ServingNodeLeaseStore, nodeID string, rec
 	}
 
 	return &ServingLease{
-		store:           persistence,
-		claim:           store.ServingNodeLeaseClaim{NodeID: nodeID, LeaseID: model.NewID(), Lifetime: servingNodeLeaseLifetime, RequireSoleNode: len(requireSoleNode) != 0 && requireSoleNode[0]},
+		store: persistence,
+		claim: store.ServingNodeLeaseClaim{
+			NodeID: nodeID, LeaseID: model.NewID(), Lifetime: servingNodeLeaseLifetime,
+			RequireSoleNode: len(requireSoleNode) != 0 && requireSoleNode[0],
+		},
 		failure:         make(chan error, 1),
 		renewalInterval: servingNodeLeaseRenewalInterval,
 		operationLimit:  servingNodeLeaseOperationLimit,

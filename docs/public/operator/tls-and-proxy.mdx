@@ -53,83 +53,37 @@ balancer, and route traffic by each node's readiness. You can still use
 
 ### With your own certificate
 
-Use `static` with a certificate and its private key. Only the account Proctor
-runs as should be able to read them. Proctor accepts TLS 1.2 and newer.
+Proctor reads the certificate chain and its private key from PostgreSQL.
+Set both PEM values before enabling static TLS and restarting the node.
+The private key is sealed at rest.
 
-To redirect plain HTTP as well, turn on `ForwardHTTPToHTTPS`. Proctor then
-listens on a second address and answers every HTTP request, apart from
-certificate challenges, with `308 Permanent Redirect` to the same path and
-query on your public address. In the `Server` section:
-
-```json title="config.json"
-{
-  "ListenAddress": ":443",
-  "PublicURL": "https://proctor.example.edu",
-  "TLS": {
-    "Mode": "static",
-    "CertificateFile": "/etc/proctor/tls/certificate.pem",
-    "PrivateKeyFile": "/etc/proctor/tls/private-key.pem",
-    "LetsEncrypt": {
-      "Email": "",
-      "CacheDirectory": "/var/lib/proctor/acme",
-      "AcceptTermsOfService": false
-    },
-    "ForwardHTTPToHTTPS": true,
-    "HTTPListenAddress": ":80"
-  }
-}
+```sh
+proctor config set Server.PublicURL https://proctor.example.edu
+proctor config set Server.TLS.CertificatePEM "$(cat /run/certificates/proctor.pem)"
+proctor config set Server.TLS.PrivateKeyPEM < /run/secrets/proctor-private-key.pem
+proctor config set Server.TLS.Mode static
 ```
 
-You can replace the certificate without a restart. Each node checks for new
-files at most every 30 seconds while handling connections, and reloads them
-straight away on `SIGHUP` (`systemctl reload proctor`). If the new certificate
-and key don't load as a matching pair, Proctor logs the error and keeps
-serving the old ones. So replace both files together, either by writing them
-and then sending the signal, or by swapping them in one step.
-
-Afterwards, check the hostname, certificate chain, expiry date and file
-permissions, and that clients trust the certificate, by connecting through
-the same path real traffic takes.
+When replacing a matching pair on an installation that already uses static
+TLS, supply the whole `Server.TLS` object together through standard input.
+Then restart each node so it loads the new pair.
 
 ### With Let's Encrypt
 
-`lets_encrypt` is a convenience for a single node. It needs:
+Use `Server.TLS.Mode=lets_encrypt` with a public HTTPS DNS name, an ACME
+contact email and explicit acceptance of the subscriber agreement. Turn on
+HTTP forwarding and make the HTTP challenge listener reachable on port 80.
 
-- an HTTPS `PublicURL` with one fully qualified DNS name;
-- a private cache directory that survives restarts and that Proctor can write;
-- `ForwardHTTPToHTTPS` turned on;
-- public DNS, and Let's Encrypt able to reach the node on ports 80 and 443.
-
-Set `LetsEncrypt.AcceptTermsOfService` to `true` to record that you have read
-and accept the current Let's Encrypt Subscriber Agreement. Proctor refuses to
-start in this mode until you do.
-
-```json title="The TLS block for Let's Encrypt"
-{
-  "Mode": "lets_encrypt",
-  "CertificateFile": "",
-  "PrivateKeyFile": "",
-  "LetsEncrypt": {
-    "Email": "operator@example.edu",
-    "CacheDirectory": "/var/lib/proctor/acme",
-    "AcceptTermsOfService": true
-  },
-  "ForwardHTTPToHTTPS": true,
-  "HTTPListenAddress": ":80"
-}
+```sh
+proctor config set Server.PublicURL https://proctor.example.edu
+proctor config set Server.TLS.LetsEncrypt.Email operator@example.edu
+proctor config set Server.TLS.LetsEncrypt.AcceptTermsOfService true
 ```
 
-Proctor renews certificates only while it is serving HTTP. It keeps the
-account and certificates in `LetsEncrypt.CacheDirectory` on the node, and
-creates that directory with mode `0700`. If the directory already exists,
-Proctor refuses to start when it can't write to it or when other users or
-groups can read it. Listening on ports 80 and 443 may need an operating-system
-capability, or a supervisor such as systemd that grants it.
-
-Let's Encrypt mode isn't allowed with Memberlist, because each node would
-issue and renew its own certificate without coordinating with the others. With
-several nodes, put the certificate, ACME and the HTTP redirect on the load
-balancer instead.
+Set `Mode`, `ForwardHTTPToHTTPS` and `HTTPListenAddress` together by supplying
+the `Server.TLS` object through standard input. Restart the node so it can
+request the certificate. PostgreSQL stores the shared, sealed ACME cache
+including certificates, account keys and challenge material.
 
 ### HTTP Strict Transport Security
 
@@ -146,9 +100,8 @@ proxy instead.
 The public certificate covers browser and Desktop traffic only.
 
 - A metrics listener on anything other than loopback needs its own certificate
-  and a bearer token. Its certificate reloads the same way as `static` mode:
-  checked at most every 30 seconds, reloaded on `SIGHUP`, and the last good pair
-  kept if a replacement fails.
+  and a bearer token. Proctor checks metrics certificate files periodically
+  and keeps the last good pair if a replacement fails.
 - PostgreSQL, Redis, S3, SMTP and identity providers each have their own trust
   settings.
 - Memberlist encrypts traffic between nodes with its gossip key, not with TLS.

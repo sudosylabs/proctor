@@ -25,7 +25,7 @@ The conversation runs inside Proctor, never in the candidate's environment.
   Proctor calls only the configured URLs, with a timeout and a response size
   limit, and never follows a redirect. Allow exactly those hosts in your
   firewall or proxy.
-- **Keys:** API keys stay in the configuration file or your secret manager.
+- **Keys:** Proctor seals provider API keys in the database. Keep their source in your secret manager.
   They never enter the database, and institution and exam staff never handle
   them.
 
@@ -87,7 +87,7 @@ doesn't support usually makes every request fail, so start conservative.
 
 ## Check a provider before an Exam uses it
 
-1. Add the provider, run `proctor config validate`, and restart the nodes.
+1. Save the provider settings and restart the nodes.
 2. Ask a System Administrator to create an
    [assistant profile](../institution-admin/assistant-profiles.mdx) that
    names the provider and a model.
@@ -116,6 +116,6 @@ recorded in the transcript as a gap. The assistant never blocks a
 Submission: when an Attempt is sealed, any running turn is cancelled and
 recorded first.
 
-API keys appear in configuration only, and `proctor config show` redacts
+API keys appear in configuration only, and `proctor config get` redacts
 them. Rotate a key by replacing it in the file or the secret store and
 restarting the nodes.

@@ -9,13 +9,13 @@ package server
 
 import (
 	"context"
-	"github.com/sudosylabs/proctor/server/config"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/invocation"
+	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 )
 

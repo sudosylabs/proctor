@@ -1,67 +1,40 @@
-# Deploying Proctor
+# Run a Proctor release
 
-Release archives contain the server, compiled hosted web application, complete
-configuration example, legal notices, build identity, and a hardened systemd
-unit. The container image contains the same application payload and runs as an
-unprivileged, read-only process.
+Set the shared `PROCTOR_DATABASE` URL and a canonical 32-byte
+`PROCTOR_SETTINGS_KEY` in a private environment file. Generate the
+settings key once per installation with `openssl rand -base64 32`.
+Back it up separately from PostgreSQL. Without it, stored secrets are lost.
 
 ## Systemd
 
-1. Create the `proctor` system user and group.
-2. Extract the release at `/opt/proctor` and keep it owned by root.
-3. Copy `config/config.example.json` to `/etc/proctor/config.json`, set owner
-   `root:proctor` and mode `0640`, and configure PostgreSQL, VFS, cache, mail,
-   public URL, TLS, and secret values. The service's `proctor` user must be
-   able to read the file while other users cannot.
-4. Put sensitive environment overrides in `/etc/proctor/proctor.env` with mode
-   `0600`; leave the file absent when JSON or secret-file integrations supply
-   every value.
-5. Install `deploy/systemd/proctor.service`, run `systemctl daemon-reload`, and
-   enable the service.
-
-The unit uses `Type=notify`. Proctor sends `READY=1` only after mandatory
-dependencies, migrations, metrics, Jobs, HTTP, and internal readiness are all
-usable, `STOPPING=1` when shutdown begins, and `RELOADING=1`/`READY=1` around
-a `SIGHUP` reload. With the unit's `WatchdogSec=60s` it sends `WATCHDOG=1`
-every 30 seconds while it reports ready, so a node that stays unready or wedges
-is aborted and restarted. Put persistent ACME or local VFS state below `/var/lib/proctor` and file
-logs below `/var/log/proctor`, or add an explicit systemd drop-in for another
-operator-owned writable path.
-
-## Container Compose example
-
-The tracked `deploy/compose` example runs the immutable application container;
-it intentionally does not disguise single-host PostgreSQL, Redis, or object
-storage containers as a highly available production installation. Copy
-`.env.example` to `.env`, `proctor.env.example` to `proctor.env`, and the
-canonical server configuration example to `config.json`. Give `config.json`
-owner `root:65532` and mode `0640`; keep `proctor.env` mode `0600`. Create
-writable `data` and `logs` directories owned by uid/gid `65532`, and make any
-mounted secret files readable by gid `65532` inside a private directory.
-Replace `PROCTOR_IMAGE_REF` with the release's exact tag-and-digest reference
-before running:
+Install the release in `/opt/proctor`. Place the environment in
+`/etc/proctor/proctor.env` with permissions restricted to the service
+administrator. Use the same environment for recovery commands. Before the
+first start, configure a state directory writable by the service user.
 
 ```sh
+proctor migrate up
+proctor config set VFS.Local.Root /var/lib/proctor
+proctor config set Authentication.Bootstrap.Secret < /run/secrets/proctor-bootstrap
+systemctl enable --now proctor
+```
+
+## Compose
+
+Choose a tag and digest for `PROCTOR_IMAGE_REF`. Copy the supplied
+environment example to `proctor.env`. Prepare the data directory for the
+runtime user. Initialize the database and bind the HTTP listener to the
+container interface before starting the service.
+
+```sh
+docker compose run --rm proctor migrate up
+docker compose run --rm proctor config set Server.ListenAddress 0.0.0.0:8065
 docker compose up --detach --wait
 ```
 
-For active-active production, run one copy of this application service on each
-host behind a redundant external load balancer. Give every node a stable
-unique cluster ID, shared PostgreSQL/Redis/S3-compatible services, and the same
-Memberlist keyring. Set `PROCTOR_CLUSTER_BIND_ADDRESS` in `.env` to that host's
-private interface address so the mapped TCP and UDP port 7946 is reachable
-only across the private cluster network. In `proctor.env`, configure the
-Memberlist bind address as `0.0.0.0:7946`, advertise the host's reachable
-private address, and enable `AllowPublicBind` only because Docker's host mapping
-and firewall provide the actual private-interface boundary. Static seed
-addresses, when used, must name those reachable host endpoints. Terminate
-public TLS and HTTP-to-HTTPS forwarding at the redundant load balancer;
-Proctor deliberately rejects node-local Let's Encrypt in Memberlist mode.
+Keep the public port behind a TLS proxy for a network deployment. Installations
+with multiple nodes must use S3. Set `PROCTOR_CLUSTER_ADVERTISE_ADDRESS` on
+nodes that need an explicit Memberlist endpoint.
 
-The Compose example binds HTTP and metrics to loopback by default. Exposing
-metrics beyond loopback requires both TLS and bearer authentication in the
-Proctor configuration. When the application listener itself uses built-in TLS,
-set `PROCTOR_HEALTHCHECK_URL` to its local HTTPS URL and set
-`PROCTOR_HEALTHCHECK_SERVER_NAME` to the certificate hostname. For a private
-certificate authority, also set `PROCTOR_HEALTHCHECK_CA_FILE` to its path in
-the mounted secrets directory.
+See [configuration and secrets](../docs/public/operator/configuration-and-secrets.mdx)
+and [TLS and reverse proxies](../docs/public/operator/tls-and-proxy.mdx).

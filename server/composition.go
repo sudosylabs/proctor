@@ -36,7 +36,7 @@ import (
 	"github.com/sudosylabs/proctor/server/platform/executionhost"
 	"github.com/sudosylabs/proctor/server/plugin/zipexport"
 	"github.com/sudosylabs/proctor/server/pluginhost"
-	settingsruntime "github.com/sudosylabs/proctor/server/settings/runtime"
+	"github.com/sudosylabs/proctor/server/settings/runtime"
 	"github.com/sudosylabs/proctor/server/store"
 	"github.com/sudosylabs/proctor/server/tracing"
 	"github.com/sudosylabs/proctor/server/transport/attemptws"
@@ -244,11 +244,11 @@ func composeConsumers(
 	}
 
 	settings := runtimeSettingsFromConfig(snapshot.Server)
-	var watcher *settingsruntime.Watcher
+	var watcher *runtime.Watcher
 	if capabilities.settingsSnapshot != nil {
 		persistence := capabilities.persistence.Settings()
-		settings.tls.letsEncryptCache = settingsruntime.NewCertificateCache(persistence, capabilities.settingsSealer)
-		watcher = settingsruntime.NewWatcher(persistence, capabilities.settingsSealer, capabilities.configuration,
+		settings.tls.letsEncryptCache = runtime.NewCertificateCache(persistence, capabilities.settingsSealer)
+		watcher = runtime.NewWatcher(persistence, capabilities.settingsSealer, capabilities.configuration,
 			capabilities.settingsNotifications, capabilities.logger, store.SettingsNode{
 				NodeID: capabilities.nodeID, Hostname: capabilities.hostname,
 			}, capabilities.advertiseAddress, *capabilities.settingsSnapshot)

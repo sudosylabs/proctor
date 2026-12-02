@@ -12,7 +12,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/sudosylabs/proctor/server/config"
 	"io"
 	"strings"
 	"testing"
@@ -22,6 +21,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server"
 	"github.com/sudosylabs/proctor/server/app"
+	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/localization"
 	"github.com/sudosylabs/proctor/server/operator"
 )

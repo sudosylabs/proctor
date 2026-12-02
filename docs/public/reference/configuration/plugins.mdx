@@ -20,12 +20,12 @@ JSON Schema its settings form is drawn from. Both are audited and closed to
 Personal Access Tokens. A plugin nobody has configured keeps its built-in
 default.
 
-The configuration file holds only what must not go through an API: each
+The Plugins category holds only each
 plugin's secrets, such as a service token. Changing them needs a restart.
 
 | Path and default | Meaning and accepted value |
 | --- | --- |
-| `Plugins`<br />Default: `{}` | Secrets for each plugin, keyed by its ID: 1–64 lowercase letters, digits, dots or hyphens, starting with a letter. Each value is an object with one member, `Secrets`: the plugin's own JSON object of at most 64 KiB, or `null`. The plugin validates its secrets when it starts, and `proctor config show` always redacts them. A key that names no compiled-in plugin stops the server from starting. |
+| `Plugins`<br />Default: `{}` | Secrets for each plugin, keyed by its ID: 1–64 lowercase letters, digits, dots or hyphens, starting with a letter. Each value is an object with one member, `Secrets`: the plugin's own JSON object of at most 64 KiB, or `null`. The plugin validates its secrets when it starts, and `proctor config get` always redacts them. A key that names no compiled-in plugin stops the server from starting. |
 
 ## Built-in plugins
 

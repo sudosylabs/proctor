@@ -18,8 +18,8 @@ different adapters.
 
 Deployment configuration covers listeners, the public URL, PostgreSQL, the
 cache, the cluster, VFS, SMTP, external providers, logging, metrics, secrets
-and process limits. It is JSON the operator owns, plus explicit `PROCTOR_`
-environment overrides.
+and process limits. PostgreSQL holds its revisioned categories. The startup environment
+provides the database URL, the settings key and an optional per-node address.
 
 Institution presentation, academic policy, Exam defaults, invitation behavior,
 roles and the revisioned Access Policy are application data. They live in
@@ -34,9 +34,9 @@ one of:
 - a narrow provider, for behavior that is explicitly dynamic
 - a concrete adapter behind an interface the consumer owns
 
-The active configuration file is required. Proctor never generates it or
-quietly overwrites it. Unknown fields fail validation. Secret fields stay
-redacted in display, logs, diagnostics and errors.
+The first node seeds defaults. Each category save commits with its revision
+and author. Declared secrets are sealed in storage and masked in the recovery
+command.
 
 ## Reload or restart
 

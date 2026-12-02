@@ -1,6 +1,6 @@
 ---
 title: Command-line reference
-description: The commands operators use to run Proctor, check and show its configuration, apply and revert migrations, look at the cluster and Jobs, recover administrator access, and identify a build.
+description: The commands operators use to run Proctor, read and recover its configuration, apply and revert migrations, look at the cluster and Jobs, recover administrator access, and identify a build.
 audience: operator
 maturity: preview
 slug: /reference/command-line/
@@ -13,77 +13,55 @@ separate set of rules. For translated usage and the current flags, run
 `proctor help`, or `--help` on a command, from the exact release binary you
 run.
 
-Every command accepts `--config` (short form `-c`). A path you pass takes
-priority over `PROCTOR_CONFIG` and the default `config/config.json`. The flag
-applies to every command, so you can also put it before the command name.
-`proctor completion --help` explains how to generate shell completion.
+Commands that access PostgreSQL accept `--database`. Commands that open
+settings also accept `--settings-key`. Use the corresponding
+[environment variables](./environment-variables.mdx) so the credentials stay
+out of process arguments. Both flags can appear before or after a command
+name. CLI presentation uses the standard system locale.
 
-Help and messages are translated. The CLI chooses its locale from
-`PROCTOR_LOCALE`, then from the standard `LC_ALL`, `LC_MESSAGES` and `LANG`
-environment variables. Command names, flags and machine-readable values are
-the same in every locale.
-
-## Commands
-
-| Command | What it does | Starts the server? |
-| --- | --- | --- |
-| `proctor serve` | Runs migrations and startup checks, connects to the services Proctor needs, and runs Jobs, WebSocket, HTTP and readiness, with a time limit on shutdown | Yes |
-| `proctor config validate` | Loads the configuration in force, strictly, and checks it | No |
-| `proctor config show` | Prints the configuration in force, with every secret hidden | No |
-| `proctor migrate status` | Compares the database and server schema versions, and lists migrations not yet applied | No |
-| `proctor migrate up` | Applies every pending migration, when you choose to | No |
-| `proctor migrate down` | Reverts the number of newest migrations you name, while every node is stopped | No |
-| `proctor cluster status` | Lists serving node leases, cluster discovery rows and the schema version | No |
-| `proctor jobs list` | Lists the newest stored Jobs with their state, attempts, last error code and when they are next available | No |
-| `proctor jobs show` | Shows one Job and its most recent attempts | No |
-| `proctor administrator recover` | Recovers an administrator's local sign-in from the host, while all nodes are stopped | No |
-| `proctor administrator reset-mfa` | Resets an existing administrator's MFA and makes them enroll again, while all nodes are stopped | No |
-| `proctor version` | Prints the build version, commit, build time and Go version | No |
-
-## Run and check
+## Run a node
 
 ```sh
-proctor config validate --config /etc/proctor/config.json
-proctor serve --config /etc/proctor/config.json
+proctor server
 ```
 
-When `NOTIFY_SOCKET` is set, `serve` talks to systemd. It reports readiness,
-shutdown and reloads, and it feeds the watchdog when `WATCHDOG_USEC` names
-this process.
+The first start migrates the database, seeds the settings, then opens the
+normal connection pools. An initial setup secret is stored sealed. Use
+`proctor config set Authentication.Bootstrap.Secret` with private input to
+choose a secret for setup.
 
-The first SIGTERM or SIGINT starts a graceful drain. A second one makes the
-drain finish at once, and `serve` exits with status 1. A third exits
-immediately. SIGHUP reloads the configuration and static TLS certificates.
+SIGTERM and Ctrl+C start graceful shutdown. A second stop signal forces
+shutdown and a third exits immediately.
 
-The CLI warns you when it runs as root. Run Proctor under its own service
-account that isn't root.
+## Recover the configuration
 
-## Show the configuration in force
+These commands work directly against PostgreSQL while the server is stopped.
 
 ```sh
-proctor config show --config /etc/proctor/config.json
-proctor config show --json --config /etc/proctor/config.json
+proctor config get Mail.SMTP.Address
+proctor config set Mail.SMTP.Address smtp.example.edu:587
+proctor config set Mail.SMTP.Password < /run/secrets/smtp
+proctor config history Mail
+proctor config rollback Mail 1
 ```
 
-`config show` loads and checks the configuration exactly as `config validate`
-does: the built-in defaults, then the file, then any `PROCTOR_` environment
-overrides. It prints one `Path = value` line for each setting, with the value
-written as it would be in JSON. Above a line, a comment names any environment
-variables that replaced the value from the file. With `--json`, it prints the
-whole document in the same shape as the configuration file instead.
+`get` accepts a category or a path and prints JSON with configured secrets
+masked as `********`. Paths use JSON keys. Use decimal indexes for arrays,
+such as `Log.Targets.0.Level`. Escape a literal dot in a map key with a
+backslash. Values that can contain secrets are read from standard input.
+Strings and durations use their usual spelling. Use JSON for structured
+values. The mask is reserved and cannot be saved as a value.
 
-Both forms replace every secret with `[redacted]`. That covers the database
-data source, the Redis password, the metrics bearer token, the Memberlist,
-mail encryption and MFA keys, the SMTP password, S3 credentials, the bootstrap
-secret, and OIDC client secrets. An empty secret stays empty, so you can see
-whether a secret is set without seeing its value. The command doesn't connect
-to any other service and never writes the file.
+`history` accepts an optional category and prints revision, time, author
+and changed paths. `rollback` saves the selected revision as a new revision.
+These writes record the operating-system user. Run `proctor migrate up`
+before the first write to an empty database.
 
 ## Database migrations
 
 ```sh
-proctor migrate status --config /etc/proctor/config.json
-proctor migrate up --config /etc/proctor/config.json
+proctor migrate status
+proctor migrate up
 ```
 
 The current pre-release baseline can't upgrade older development schemas that
@@ -93,8 +71,8 @@ or a production upgrade are safe.
 ### Revert migrations
 
 ```sh
-proctor migrate down --steps 1 --config /etc/proctor/config.json
-proctor migrate down --steps 1 --confirm --config /etc/proctor/config.json
+proctor migrate down --steps 1
+proctor migrate down --steps 1 --confirm
 ```
 
 `migrate down` reverts the newest `--steps` applied migrations. You must give
@@ -127,8 +105,8 @@ never create a table. You can run them safely next to serving nodes, and the
 schema doesn't have to match the binary.
 
 ```sh
-proctor cluster status --config /etc/proctor/config.json
-proctor cluster status --json --config /etc/proctor/config.json
+proctor cluster status
+proctor cluster status --json
 ```
 
 `cluster status` prints the database and server schema versions, how many
@@ -147,7 +125,7 @@ Expired rows are shown, not hidden. Each list stops at 500 rows and says so. A
 database with no schema reports no nodes.
 
 ```sh
-proctor jobs list --config /etc/proctor/config.json
+proctor jobs list
 proctor jobs list --state failed --type mail.deliver,mail.cleanup --limit 20
 proctor jobs show <job-id>
 proctor jobs show <job-id> --json
@@ -183,7 +161,6 @@ active system administrator User. Then choose at least one recovery action:
 
 ```sh
 proctor administrator recover \
-  --config /etc/proctor/config.json \
   --institution-id <institution-id> \
   --user-id <user-id> \
   --enable-local-login \
@@ -207,7 +184,6 @@ command:
 
 ```sh
 proctor administrator reset-mfa \
-  --config /etc/proctor/config.json \
   --institution-id <institution-id> \
   --user-id <user-id>
 ```

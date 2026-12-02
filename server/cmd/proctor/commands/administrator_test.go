@@ -9,13 +9,13 @@ package commands
 
 import (
 	"context"
-	"github.com/sudosylabs/proctor/server/config"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server"
+	"github.com/sudosylabs/proctor/server/config"
 )
 
 func TestAdministratorRecoveryReadsPasswordOnlyFromPrivateInput(t *testing.T) {

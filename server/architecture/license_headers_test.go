@@ -176,9 +176,7 @@ func serverModuleCandidates(t *testing.T, moduleRoot string) []string {
 			return err
 		}
 		name := filepath.ToSlash(relative)
-		if name != "config/config.json" {
-			names = append(names, name)
-		}
+		names = append(names, name)
 		return nil
 	})
 	require.NoError(t, err)

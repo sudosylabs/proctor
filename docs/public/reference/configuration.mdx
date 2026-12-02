@@ -1,6 +1,6 @@
 ---
 title: Configuration reference
-description: Set up Proctor's listeners, dependencies, security settings, locale and logging in one strict, versioned JSON file.
+description: Defaults, accepted values, and validation rules for Proctor settings stored in PostgreSQL.
 audience: operator
 maturity: preview
 slug: /reference/configuration/
@@ -8,55 +8,15 @@ slug: /reference/configuration/
 
 # Configuration reference
 
-Proctor reads one versioned JSON file when the process starts. This section
-covers every supported field, its default, the values it accepts, and the
-rules that tie fields together.
+Settings are stored as installation-wide categories in PostgreSQL. Field
+paths use their JSON keys, for example `Mail.SMTP.Address`. Start a node with
+the [required environment variables](./environment-variables.mdx). The first
+start seeds each category from the defaults for that build.
 
-The defaults are a **local development baseline**. They are not a
-recommendation for production size or security. The example uses loopback
-listeners, development credentials, local storage, an in-process cache, and
-mail turned off.
-
-## Start from the complete example
-
-Copy the example in the repository, restrict who can read the copy, and
-check it before you start the server:
-
-```sh
-cp config/config.example.json config/config.json
-chmod 600 config/config.json
-proctor config validate --config config/config.json
-```
-
-The reference example is
-[`server/config/config.example.json`](https://github.com/sudosylabs/Proctor/blob/main/server/config/config.example.json).
-It contains every field, and its values match the defaults built into the
-server exactly.
-
-Proctor looks for the active file in this order:
-
-1. The path you pass to `--config`.
-2. The path in `PROCTOR_CONFIG`.
-3. `config/config.json`, relative to the process working directory.
-
-The server never creates the active configuration file for you.
-
-## How loading works
-
-Proctor starts from its built-in defaults and then reads your JSON file over
-them. A field you leave out keeps its default. This means you can keep a
-shorter file for your installation, but the complete example is still the
-clearest place for operators and reviewers to start.
-
-The file must hold exactly one JSON object. Proctor rejects unknown field
-names, extra JSON values after the object, values of the wrong type, and
-durations it can't parse. Field names are case-sensitive. Proctor then checks
-each value's limits and the rules between fields, before it sets up anything
-else.
-
-Durations use Go duration syntax, such as `250ms`, `15s`, `5m` or `24h`.
-Byte limits are whole numbers of bytes. Network addresses use `host:port`,
-unless a field says it needs an HTTP or HTTPS URL.
+Read a category with `proctor config get Mail` or change one field with
+`proctor config set Mail.SMTP.Address smtp.example.edu:587`. See the
+[command-line reference](./command-line.mdx) for secret input and rollback.
+Each save creates a new revision and records its author and changed paths.
 
 ## Browse by area
 
@@ -71,53 +31,18 @@ unless a field says it needs an HTTP or HTTPS URL.
 | [Assistant](./configuration/assistant.mdx) | Whether the in-exam assistant is on, and the model providers it calls. |
 | [Plugins](./configuration/plugins.mdx) | Which built-in plugins run, and their settings. |
 
-## Environment overrides
+## What reloads
 
-Supported `PROCTOR_` variables override the values from the JSON file for the
-current process. Proctor checks overrides together with the file, but never
-writes them back to it. The generated
-[environment variable list](./environment-variables.mdx) shows every accepted
-variable and how to write its value.
+`Log` and `Authentication.External` apply on running nodes. Other settings
+apply on restart. A node records the revisions it is running and any
+categories waiting for restart. PostgreSQL notifications prompt nodes to
+check for new revisions. They also check periodically.
 
-Keep credentials and keys in a protected secret store. Never commit an example
-with real values in it. Only the Proctor service account, or its protected
-group, should be able to read the active JSON file and any environment file.
+Runtime node IDs are generated on each start. The optional
+`PROCTOR_CLUSTER_ADVERTISE_ADDRESS` names a node's address when auto-detection
+is unsuitable. Store files in S3 before adding more nodes.
 
-## What reloads and what needs a restart
+## Backups
 
-Proctor applies only two areas after a successful reload: logging and the list
-of external sign-in providers. Every other change needs a process restart.
-This keeps listeners, connections to other services, and security settings
-consistent for as long as the process runs.
-
-Check the configuration you intend to run before you reload or restart.
-Checking confirms the shape of the values and how they fit together. It
-doesn't confirm that PostgreSQL, Redis, SMTP, object storage or your identity
-providers are reachable.
-
-## Keep secrets separate
-
-Bootstrap credentials, MFA encryption keys, mail encryption keys, Memberlist
-keys, TLS private keys, metrics bearer tokens, database credentials and
-object storage credentials each protect something different. Don't reuse one
-for another.
-
-MFA, mail and Memberlist keys rotate the same way. Each has one primary key
-for encryption and a short list of older keys that are still accepted for
-decryption. Roll the new primary out to every node that needs it. Keep the old
-key only while old encrypted data or cluster traffic can still use it, and
-remove it once every node has the new one. Proctor rejects a key that is
-reused across the MFA, mail and Memberlist purposes.
-
-:::note[Production sizing status]
-
-The repository doesn't yet define tested production sizes for connection
-pools, cache memory, request limits, file content concurrency or log queues.
-Stay within the ranges in this reference, then choose production values from
-your installation's workload, the capacity of the services it depends on, and
-how much failure you can tolerate.
-
-:::
-
-{/* TODO(production): replace the sizing note with measured small, medium, and
-large installation profiles after deployment validation establishes them. */}
+Back up `PROCTOR_SETTINGS_KEY` separately from PostgreSQL. Without this key,
+Proctor cannot recover secrets from the database backup.

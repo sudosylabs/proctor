@@ -159,6 +159,13 @@ module when a change is not server-only. No module has been released yet.
 
 ### Changed
 
+- **Server (breaking)**. Configuration lives in PostgreSQL. Start the server
+  with `PROCTOR_DATABASE` and `PROCTOR_SETTINGS_KEY`, plus
+  `PROCTOR_CLUSTER_ADVERTISE_ADDRESS` when needed. The configuration file,
+  `PROCTOR_CONFIG`, the other setting overrides and SIGHUP reload were
+  removed. Use `proctor config get`, `set`, `history` and `rollback`
+  to recover settings while the server is stopped.
+
 - Server (**breaking**): a Class-scope Role Binding needs a User who is a
   member of the Class's Academic Unit when the Binding starts. Otherwise the
   grant is refused with `role_binding.scope_member_required`. Existing

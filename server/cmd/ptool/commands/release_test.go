@@ -26,7 +26,7 @@ func TestWriteDeterministicArchive(t *testing.T) {
 	source := filepath.Join(t.TempDir(), "package")
 	require.NoError(t, os.MkdirAll(filepath.Join(source, "config"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(source, "proctor"), []byte("binary"), 0o755)) //nolint:gosec // The packaged binary fixture must be executable.
-	require.NoError(t, os.WriteFile(filepath.Join(source, "config", "config.example.json"), []byte("{}\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(source, "config", "sample.txt"), []byte("{}\n"), 0o600))
 
 	epoch := time.Unix(1_700_000_000, 0).UTC()
 	first := filepath.Join(t.TempDir(), "first.tar.gz")
@@ -43,7 +43,7 @@ func TestWriteDeterministicArchive(t *testing.T) {
 	want := []archiveEntry{
 		{name: "proctor-test/", mode: 0o755, modifiedAt: epoch.Unix()},
 		{name: "proctor-test/config/", mode: 0o755, modifiedAt: epoch.Unix()},
-		{name: "proctor-test/config/config.example.json", mode: 0o644, modifiedAt: epoch.Unix()},
+		{name: "proctor-test/config/sample.txt", mode: 0o644, modifiedAt: epoch.Unix()},
 		{name: "proctor-test/proctor", mode: 0o755, modifiedAt: epoch.Unix()},
 	}
 	require.Equal(t, want, entries, "archive entries")

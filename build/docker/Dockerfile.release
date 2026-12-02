@@ -23,4 +23,4 @@ USER 65532:65532
 EXPOSE 8065 8067 7946/tcp 7946/udp
 HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=12 CMD ["/opt/proctor/proctor-healthcheck"]
 ENTRYPOINT ["/opt/proctor/proctor"]
-CMD ["serve", "--config", "/etc/proctor/config.json"]
+CMD ["server"]

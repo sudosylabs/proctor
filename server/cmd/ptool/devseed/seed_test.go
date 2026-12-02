@@ -136,7 +136,7 @@ func TestCorruptJournalIsRejectedBeforeServerAccess(t *testing.T) {
 				state.Operations["broken"] = nil
 			}
 			require.NoError(t, writeJSON(filepath.Join(directory, "journal.json"), state))
-			err := Run(context.Background(), Options{ServerURL: state.Server, MailpitURL: state.Mailpit, Profile: state.Profile, Seed: state.Seed, StateDir: directory, EnvironmentFile: "unused"}, io.Discard)
+			err := Run(context.Background(), Options{ServerURL: state.Server, MailpitURL: state.Mailpit, Profile: state.Profile, Seed: state.Seed, StateDir: directory, BootstrapSecretFile: "unused"}, io.Discard)
 			require.Error(t, err)
 			require.Contains(t, err.Error(), "invalid seed journal "+corrupt)
 		})
@@ -154,7 +154,7 @@ func TestJournalOfAnotherFormatIsRejectedBeforeServerAccess(t *testing.T) {
 	require.NoError(t, json.Unmarshal(encoded, &foreign))
 	foreign["schema_version"] = json.RawMessage("3")
 	require.NoError(t, writeJSON(filepath.Join(directory, "journal.json"), foreign))
-	err = Run(context.Background(), Options{ServerURL: state.Server, MailpitURL: state.Mailpit, Profile: state.Profile, Seed: state.Seed, StateDir: directory, EnvironmentFile: "unused"}, io.Discard)
+	err = Run(context.Background(), Options{ServerURL: state.Server, MailpitURL: state.Mailpit, Profile: state.Profile, Seed: state.Seed, StateDir: directory, BootstrapSecretFile: "unused"}, io.Discard)
 	require.ErrorContains(t, err, "invalid seed journal; it may come from another format")
 }
 

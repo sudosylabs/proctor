@@ -71,7 +71,7 @@ EOF
 
 chmod +x "$test_dir/check-tools" "$test_dir/docker" "$test_dir/curl"
 mkdir -p "$test_dir/webapp"
-: >"$test_dir/local.json"
+: >"$test_dir/server-environment"
 : >"$test_dir/webapp/webapp-build.json"
 
 run_doctor() {
@@ -79,7 +79,7 @@ run_doctor() {
 		"$test_dir/check-tools" go npm "$test_dir/docker" jq "$test_dir/curl" proctor-test \
 		http://127.0.0.1:8065 http://127.0.0.1:18025 http://127.0.0.1:19000 \
 		http://127.0.0.1:19090 http://127.0.0.1:13000 http://127.0.0.1:13100 \
-		http://127.0.0.1:13133 "$test_dir/local.json" "$test_dir/webapp/webapp-build.json"
+		http://127.0.0.1:13133 "$test_dir/server-environment" "$test_dir/webapp/webapp-build.json"
 }
 
 healthy_output=$(run_doctor)
@@ -108,9 +108,9 @@ if FAKE_TOOL_FAILURE=true run_doctor >"$failed_output" 2>&1; then
 fi
 grep -q '^ERROR toolchain; run make dev-tools for the exact failure$' "$failed_output"
 
-rm -f "$test_dir/local.json"
+rm -f "$test_dir/server-environment"
 if run_doctor >"$failed_output" 2>&1; then
 	printf 'dev-doctor unexpectedly accepted missing generated state\n' >&2
 	exit 1
 fi
-grep -q '^ERROR generated server configuration is missing$' "$failed_output"
+grep -q '^ERROR generated server environment is missing$' "$failed_output"

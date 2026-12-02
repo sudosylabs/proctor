@@ -22,16 +22,16 @@ import (
 )
 
 // Options select one isolated development installation and a versioned dataset.
-// EnvironmentFile is the generated local environment containing bootstrap proof;
+// BootstrapSecretFile is the generated private file containing bootstrap proof;
 // no credential is accepted on the command line or written to ordinary output.
 type Options struct {
-	ServerURL       string
-	MailpitURL      string
-	StateDir        string
-	EnvironmentFile string
-	Profile         string
-	Seed            int64
-	RefreshSittings bool
+	ServerURL           string
+	MailpitURL          string
+	StateDir            string
+	BootstrapSecretFile string
+	Profile             string
+	Seed                int64
+	RefreshSittings     bool
 }
 
 type runner struct {
@@ -61,7 +61,7 @@ func Run(ctx context.Context, options Options, out io.Writer) error {
 	if options.Seed < 0 {
 		return errors.New("seed must be nonnegative")
 	}
-	if options.StateDir == "" || options.EnvironmentFile == "" {
+	if options.StateDir == "" || options.BootstrapSecretFile == "" {
 		return errors.New("state directory and environment file are required")
 	}
 	if err = os.MkdirAll(options.StateDir, 0700); err != nil {
@@ -237,18 +237,12 @@ func (r *runner) bootstrap() error {
 			return errors.New("the recorded installation has been replaced; refusing to recreate it")
 		}
 
-		var env []byte
-		env, err = os.ReadFile(r.options.EnvironmentFile)
-		if err != nil {
-			return errors.New("cannot read generated development environment; run make dev-state")
+		data, readErr := os.ReadFile(r.options.BootstrapSecretFile)
+		if readErr != nil {
+			return errors.New("cannot read the generated development bootstrap secret; run make dev-state")
 		}
-
-		secret := ""
-		for _, line := range strings.Split(string(env), "\n") {
-			if value, ok := strings.CutPrefix(line, "PROCTOR_AUTHENTICATION_BOOTSTRAP_SECRET="); ok {
-				secret = value
-			}
-		}
+		secret := strings.TrimSpace(string(data))
+		clear(data)
 
 		if len(secret) < 32 || len(secret) > 512 {
 			return errors.New("generated bootstrap secret is missing or invalid")

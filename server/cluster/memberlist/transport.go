@@ -386,9 +386,9 @@ func (t *Transport) memberlistConfig(ctx context.Context) (*hashimemberlist.Conf
 	config.BindPort = bindPortNumber
 	config.AdvertisePort = bindPortNumber
 	if t.cfg.AdvertiseAddress != "" {
-		host, port, err := net.SplitHostPort(t.cfg.AdvertiseAddress)
-		if err != nil {
-			return nil, nil, err
+		host, port, splitErr := net.SplitHostPort(t.cfg.AdvertiseAddress)
+		if splitErr != nil {
+			return nil, nil, splitErr
 		}
 		config.AdvertiseAddr, err = t.resolveAdvertiseHost(ctx, host)
 		if err != nil {

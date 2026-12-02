@@ -28,7 +28,7 @@ import (
 	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/pluginhost"
-	settingsruntime "github.com/sudosylabs/proctor/server/settings/runtime"
+	"github.com/sudosylabs/proctor/server/settings/runtime"
 	"golang.org/x/crypto/acme/autocert"
 )
 
@@ -292,7 +292,7 @@ func canonicalPublicURLAuthority(publicURL *url.URL) string {
 }
 
 type runtimeComponents struct {
-	settingsWatcher *settingsruntime.Watcher
+	settingsWatcher *runtime.Watcher
 
 	platform              runtimeComponent
 	reconciler            runtimeReconciler

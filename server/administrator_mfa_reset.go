@@ -9,11 +9,10 @@ package server
 
 import (
 	"context"
-
 	"errors"
-	"github.com/sudosylabs/proctor/server/config"
 
 	"github.com/sudosylabs/proctor/server/app/invocation"
+	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 )
 

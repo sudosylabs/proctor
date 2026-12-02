@@ -5,13 +5,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-// Package settingsruntime loads installation settings for a node or operator.
-package settingsruntime
+// Package runtime loads installation settings for a node or operator.
+package runtime
 
 import (
 	"context"
 	"errors"
+	"os"
 	"os/user"
+	"strconv"
 	"strings"
 
 	"github.com/sudosylabs/proctor/server/config"
@@ -36,12 +38,12 @@ func OpenDataKey(ctx context.Context, persistence store.SettingsStore, key *sett
 }
 
 // OSUser identifies the operating-system account running a host command.
-func OSUser() (string, error) {
+func OSUser() string {
 	account, err := user.Current()
 	if err != nil || account == nil || strings.TrimSpace(account.Username) == "" || len(account.Username) > 255 {
-		return "", errors.New("could not identify the operating-system user")
+		return "uid:" + strconv.Itoa(os.Geteuid())
 	}
-	return account.Username, nil
+	return account.Username
 }
 
 // Fallback records the current revision the node rejected and the one it can run.

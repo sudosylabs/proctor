@@ -21,9 +21,9 @@ make run-server    # build the webapp, start PostgreSQL and friends, run one nod
 
 The node listens on `127.0.0.1:8065`; the
 [local setup guide](../docs/public/developers/local-setup.mdx) covers the
-first sign-in and the development data. To run the binary yourself, copy
-`config/config.example.json` to `config/config.json`, point it at PostgreSQL,
-and run `go run ./server/cmd/proctor serve --config ./server/config/config.json`.
+first sign-in and the development data. To run the binary yourself, set `PROCTOR_DATABASE` to the PostgreSQL URL and `PROCTOR_SETTINGS_KEY` to a
+canonical base64 key with 32 bytes. Then run `go run ./server/cmd/proctor server`.
+The first node seeds PostgreSQL with the default settings.
 
 ```sh
 go test ./server/app/academic -run '^TestClassCreate' -count=1   # one test, while you work
@@ -72,7 +72,7 @@ Top-level directories:
 | `architecture/` | Tests only. They protect package boundaries (who may import whom), security properties (where authorization and audit happen, what reaches the wire and the Store) and published contracts, and fail on a broken Markdown link. Style is left to the linter. |
 | `cluster/` | How nodes send each other messages. `local` is the one-node version, `memberlist` the multi-node one. Delivery is best effort. |
 | `cmd/` | The binaries: `proctor` (the server and its operator commands), `proctor-healthcheck` (container readiness probe), `ptool` (developer generators and checks), `mailpreview` (renders sample mail). |
-| `config/` | The `config.json` schema, its defaults, validation and `PROCTOR_` environment overrides. `config.example.json` shows every field. |
+| `config/` | Installation settings, their defaults, validation, and the startup environment. |
 | `desktoprelease/` | Verifies the signed Proctor Desktop release artifacts this build trusts. |
 | `filecontent/` | Reads and writes the bytes of managed files (profile pictures, Exam Resources, Workspaces, exports) through `packages/vfs`. |
 | `httpapi/` | The REST API resources. One file per resource declares its routes, request and response types and errors. |

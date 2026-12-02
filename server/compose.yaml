@@ -100,8 +100,8 @@ services:
     user: "65532:65532"
     read_only: true
     tmpfs:
-      - /data
-      - /tmp
+      - /data:rw,noexec,nosuid,uid=65532,gid=65532,mode=0700
+      - /tmp:rw,noexec,nosuid,uid=65532,gid=65532,mode=0700
     security_opt:
       - no-new-privileges:true
     cap_drop:

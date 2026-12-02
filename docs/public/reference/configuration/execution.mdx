@@ -29,7 +29,7 @@ Exam's execution policy names one profile.
 | `Execution.Hosts[].Address` | The host's `host:port`. |
 | `Execution.Hosts[].ServerName` | The name the host's TLS certificate must carry. |
 | `Execution.Hosts[].CAPEM` | The PEM certificate authority that issued that certificate. |
-| `Execution.Hosts[].Token` | The token Proctor authenticates with. It is never logged, and `proctor config show` always redacts it. |
+| `Execution.Hosts[].Token` | The token Proctor authenticates with. It is never logged, and `proctor config get` always redacts it. |
 | `Execution.Owners`<br />Default: `512` | How many environments one node owns at once, from 1 to 100000. Another node takes the rest. |
 
 ```json

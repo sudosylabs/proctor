@@ -10,12 +10,12 @@ package commands
 import (
 	"context"
 	"errors"
-	"github.com/sudosylabs/proctor/server/config"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server"
+	"github.com/sudosylabs/proctor/server/config"
 )
 
 type unusedMFAResetInput struct{ t *testing.T }

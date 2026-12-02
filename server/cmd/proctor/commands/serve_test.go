@@ -9,13 +9,14 @@ package commands
 
 import (
 	"context"
-	"github.com/sudosylabs/proctor/server/config"
 	"os"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/sudosylabs/proctor/server/config"
 )
 
 func TestServeReceivesContextAndConfigPath(t *testing.T) {

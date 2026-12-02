@@ -13,7 +13,7 @@ and the traffic path to it, is redundant enough as well.
 
 ## One application node
 
-Set `Cluster.Backend: local` and give the node a stable node ID. Use
+Set `Cluster.Backend` to `local`. Proctor generates the node ID at startup. Use
 PostgreSQL and VFS that are fit for production, and the mail and provider
 services you chose. The application may use a size-limited cache inside its
 own process. Memberlist has no peers, so broadcasts do nothing.

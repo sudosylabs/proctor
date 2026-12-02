@@ -133,7 +133,7 @@ func TestSignInProvidersFollowTheirPluginBeingTurnedOffAndOn(t *testing.T) {
 	}}
 	encoded, err := json.Marshal(settings)
 	require.NoError(t, err)
-	configuration, err := config.NewStore(context.Background(), config.NewMemoryStore(encoded),)
+	configuration, err := config.NewStore(context.Background(), config.NewMemoryStore(encoded))
 	require.NoError(t, err)
 	registry, err := NewIdentityProviderRegistry(plugins)
 	require.NoError(t, err)

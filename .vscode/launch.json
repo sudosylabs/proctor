@@ -14,9 +14,7 @@
       "cwd": "${workspaceFolder}",
       "output": "${workspaceFolder}/.build/dev/diagnostics/server-dap",
       "args": [
-        "serve",
-        "--config",
-        "${workspaceFolder}/.build/dev/config/local.json"
+        "server"
       ],
       "preLaunchTask": "Proctor: start DAP",
       "showLog": false

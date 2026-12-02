@@ -14,17 +14,17 @@ fixture=$(mktemp -d "${TMPDIR:-/tmp}/proctor-dev-server-env.XXXXXX")
 trap 'rm -rf "$fixture"' EXIT HUP INT TERM
 
 printf '%s\n' \
-	'PROCTOR_METRICS_BEARER_TOKEN=test-token' \
-	'PROCTOR_SERVER_LISTEN_ADDRESS=127.0.0.1:8065' \
-	'PROCTOR_VFS_BACKEND=s3' >"$fixture/environment"
+	'PROCTOR_SETTINGS_KEY=development-only-test' \
+	'PROCTOR_DATABASE=postgres://localhost/proctor' \
+	'PROCTOR_CLUSTER_ADVERTISE_ADDRESS=node-a:7946' >"$fixture/environment"
 chmod 600 "$fixture/environment"
 
 output=$(
 	"$script" "$fixture/environment" \
-		sh -c 'printf "%s|%s|%s" "$PROCTOR_SERVER_LISTEN_ADDRESS" "$PROCTOR_METRICS_BEARER_TOKEN" "$PROCTOR_VFS_BACKEND"'
+		sh -c 'printf "%s|%s|%s" "$PROCTOR_DATABASE" "$PROCTOR_SETTINGS_KEY" "$PROCTOR_CLUSTER_ADVERTISE_ADDRESS"'
 )
 
-if [ "$output" != '127.0.0.1:8065|test-token|s3' ]; then
+if [ "$output" != 'postgres://localhost/proctor|development-only-test|node-a:7946' ]; then
 	printf 'unexpected development environment: %s\n' "$output" >&2
 	exit 1
 fi

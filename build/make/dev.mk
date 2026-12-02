@@ -1,4 +1,4 @@
-.PHONY: dev-tools dev-doctor dev-secrets dev-config dev-server-env dev-state dev-seed webapp-build webapp-build-debug run run-server run-webapp debug-ready debug-server debug-server-dap debug-server-headless debug-test profile-test profile-open trace-test trace-open dev-up dev-down dev-reset dev-logs cluster-up run-cluster run-haserver cluster-down cluster-logs cluster-diagnostics cluster-smoke metrics-urls
+.PHONY: dev-settings-tool dev-apply-local dev-apply-cluster dev-tools dev-doctor dev-secrets dev-directories dev-server-env dev-state dev-seed webapp-build webapp-build-debug run run-server run-webapp debug-ready debug-server debug-server-dap debug-server-headless debug-test profile-test profile-open trace-test trace-open dev-up dev-down dev-reset dev-logs cluster-up run-cluster run-haserver cluster-down cluster-logs cluster-diagnostics cluster-smoke metrics-urls
 
 dev-tools: ## Validate the host development toolchain.
 	@"$(ROOT_DIR)/build/scripts/check-tools" "$(GO)" "$(NPM)" "$(DOCKER)" "$(JQ)" "$(CURL)"
@@ -10,38 +10,43 @@ dev-doctor: ## Diagnose the expected local stack without changing it.
 		"http://127.0.0.1:$(PROCTOR_MAILPIT_HTTP_PORT)" "http://127.0.0.1:$(PROCTOR_MINIO_PORT)" \
 		"http://127.0.0.1:$(PROCTOR_PROMETHEUS_PORT)" "http://127.0.0.1:$(PROCTOR_GRAFANA_PORT)" \
 		"http://127.0.0.1:$(PROCTOR_LOKI_PORT)" "http://127.0.0.1:$(PROCTOR_OTEL_HEALTH_PORT)" \
-		"$(DEV_CONFIG_DIR)/local.json" "$(WEBAPP_DIR)/dist/webapp-build.json"
+		"$(DEV_SERVER_ENV_FILE)" "$(WEBAPP_DIR)/dist/webapp-build.json"
 
 dev-secrets:
 	@"$(ROOT_DIR)/build/scripts/dev-secrets" "$(DEV_SECRETS_DIR)" "$(ROOT_DIR)/build/dev/metrics-openssl.cnf"
 
-dev-config:
+dev-directories:
 	@mkdir -p "$(DEV_CONFIG_DIR)" "$(DEV_LOG_DIR)/local" "$(DEV_LOG_DIR)/node-a" "$(DEV_LOG_DIR)/node-b" "$(DEV_LOG_DIR)/node-c" "$(DEV_DIR)/otel" "$(DEV_DIR)/observability" "$(DEV_DIR)/prometheus"
-	@JQ_COMMAND="$(JQ)" "$(ROOT_DIR)/build/scripts/dev-config" "$(SERVER_DIR)/config/config.example.json" "$(DEV_CONFIG_DIR)/local.json" "$(DEV_LOG_DIR)/local/server.log" "$(WEBAPP_DIR)/dist"
-	@JQ_COMMAND="$(JQ)" "$(ROOT_DIR)/build/scripts/dev-config" "$(SERVER_DIR)/config/config.example.json" "$(DEV_CONFIG_DIR)/node-a.json" "/var/log/proctor/node-a/server.log" "/opt/proctor/webapp/dist"
-	@JQ_COMMAND="$(JQ)" "$(ROOT_DIR)/build/scripts/dev-config" "$(SERVER_DIR)/config/config.example.json" "$(DEV_CONFIG_DIR)/node-b.json" "/var/log/proctor/node-b/server.log" "/opt/proctor/webapp/dist"
-	@JQ_COMMAND="$(JQ)" "$(ROOT_DIR)/build/scripts/dev-config" "$(SERVER_DIR)/config/config.example.json" "$(DEV_CONFIG_DIR)/node-c.json" "/var/log/proctor/node-c/server.log" "/opt/proctor/webapp/dist"
 	@"$(ROOT_DIR)/build/scripts/dev-observability-targets" "$(DEV_DIR)/observability" "$(PROCTOR_METRICS_PORT)" 8067
 
-dev-server-env: dev-secrets dev-config
-	@PROCTOR_SERVER_LISTEN_ADDRESS='127.0.0.1:$(PROCTOR_SERVER_PORT)' \
-		PROCTOR_SERVER_PUBLIC_URL='$(PROCTOR_SERVER_PUBLIC_URL)' \
-		PROCTOR_SERVER_WEBAPP_DIRECTORY='$(WEBAPP_DIR)/dist' \
-		PROCTOR_DATABASE_DATA_SOURCE='postgres://proctor:proctor@127.0.0.1:$(PROCTOR_POSTGRES_PORT)/proctor?sslmode=disable' \
-		PROCTOR_CACHE_REDIS_ADDRESSES='127.0.0.1:$(PROCTOR_REDIS_PORT)' \
-		PROCTOR_VFS_S3_ENDPOINT='127.0.0.1:$(PROCTOR_MINIO_PORT)' \
-		PROCTOR_MAIL_SMTP_ADDRESS='127.0.0.1:$(PROCTOR_MAILPIT_SMTP_PORT)' \
-		PROCTOR_METRICS_LISTEN_ADDRESS='0.0.0.0:$(PROCTOR_METRICS_PORT)' \
-		PROCTOR_METRICS_TLS_CERTIFICATE_FILE='$(DEV_METRICS_CERT_FILE)' \
-		PROCTOR_METRICS_TLS_PRIVATE_KEY_FILE='$(DEV_METRICS_KEY_FILE)' \
-		PROCTOR_TRACING_ENDPOINT_URL='http://127.0.0.1:$(PROCTOR_OTEL_OTLP_HTTP_PORT)/v1/traces' \
+dev-server-env: dev-secrets dev-directories
+	@PROCTOR_DATABASE='postgres://proctor:proctor@127.0.0.1:$(PROCTOR_POSTGRES_PORT)/proctor?sslmode=disable' \
 		"$(ROOT_DIR)/build/scripts/dev-server-env" "$(DEV_ENV_FILE)" "$(DEV_SERVER_ENV_FILE)"
+
+DEV_SETTINGS_BINARY := $(DEV_DIR)/bin/proctor-settings
+
+dev-settings-tool:
+	@mkdir -p "$(DEV_DIR)/bin"
+	@$(GO) build $(GOFLAGS) -o "$(DEV_SETTINGS_BINARY)" ./server/cmd/proctor
+
+dev-apply-local: dev-settings-tool
+	@JQ_COMMAND='$(JQ)' $(DEV_SERVER_ENV) "$(ROOT_DIR)/build/scripts/dev-settings" "$(DEV_SETTINGS_BINARY)" local \
+		"$(DEV_SECRETS_DIR)" '127.0.0.1:$(PROCTOR_SERVER_PORT)' '$(PROCTOR_SERVER_PUBLIC_URL)' "$(WEBAPP_DIR)/dist" \
+		'127.0.0.1:$(PROCTOR_REDIS_PORT)' '127.0.0.1:$(PROCTOR_MINIO_PORT)' '127.0.0.1:$(PROCTOR_MAILPIT_SMTP_PORT)' \
+		'0.0.0.0:$(PROCTOR_METRICS_PORT)' "$(DEV_METRICS_CERT_FILE)" "$(DEV_METRICS_KEY_FILE)" \
+		'http://127.0.0.1:$(PROCTOR_OTEL_OTLP_HTTP_PORT)/v1/traces' "$(DEV_LOG_DIR)/local/server.log"
+
+dev-apply-cluster: dev-settings-tool
+	@JQ_COMMAND='$(JQ)' $(DEV_SERVER_ENV) "$(ROOT_DIR)/build/scripts/dev-settings" "$(DEV_SETTINGS_BINARY)" cluster \
+		"$(DEV_SECRETS_DIR)" '0.0.0.0:8065' 'http://localhost:$(PROCTOR_CLUSTER_HTTP_PORT)' /opt/proctor/webapp/dist \
+		redis:6379 minio:9000 mailpit:1025 '0.0.0.0:8067' /run/proctor-dev/metrics-certificate.pem \
+		/run/proctor-dev/metrics-private-key.pem http://otel-collector:4318/v1/traces ''
 
 dev-state: dev-server-env
 
 dev-seed: dev-tools dev-state ## Create, resume, or verify the synthetic desktop-development dataset.
 	$(GO) run $(GOFLAGS) ./server/cmd/ptool dev seed \
-		--state-dir "$(DEV_SEED_DIR)" --environment-file "$(DEV_ENV_FILE)" \
+		--state-dir "$(DEV_SEED_DIR)" --bootstrap-secret-file "$(DEV_SECRETS_DIR)/bootstrap-secret" \
 		--server "$(PROCTOR_SERVER_PUBLIC_URL)" --mailpit "http://127.0.0.1:$(PROCTOR_MAILPIT_HTTP_PORT)" \
 		--profile "$(DEV_SEED_PROFILE)" --seed "$(DEV_SEED)" $(if $(filter true,$(DEV_SEED_REFRESH)),--refresh-sittings,)
 
@@ -54,19 +59,20 @@ webapp-build-debug: webapp-install ## Compile the hosted webapp with the Go serv
 dev-up: dev-tools dev-state ## Start and health-wait for persistent dependencies and observability.
 	@$(DEV_COMPOSE) up --detach --wait postgres redis minio mailpit
 	@$(DEV_COMPOSE) run --rm minio-init
+	+@$(MAKE) dev-apply-local
 	@PROCTOR_PROMETHEUS_TARGETS_FILE=single-node-targets.json $(DEV_COMPOSE) up --detach --no-deps --force-recreate --wait prometheus grafana loki jaeger otel-collector
 	@CURL_COMMAND="$(CURL)" "$(ROOT_DIR)/build/scripts/wait-http" 'http://127.0.0.1:$(PROCTOR_OTEL_HEALTH_PORT)'
 
 run: run-server ## Run the production-shaped single-node development lifecycle.
 
 run-server: dev-tools webapp-build dev-up ## Build the webapp, start dependencies, and run the server in the foreground.
-	@$(DEV_SERVER_ENV) $(GO) run $(GOFLAGS) -tags dev -trimpath -ldflags '$(SERVER_LDFLAGS)' ./server/cmd/proctor serve --config "$(DEV_CONFIG_DIR)/local.json"
+	@$(DEV_SERVER_ENV) $(GO) run $(GOFLAGS) -tags dev -trimpath -ldflags '$(SERVER_LDFLAGS)' ./server/cmd/proctor server
 
 debug-ready: tools dev-tools webapp-build-debug dev-up ## Prepare the local stack and pinned debugger without starting a debug session.
 	@mkdir -p "$(DEV_DIAGNOSTICS_DIR)"
 
 debug-server: debug-ready ## Debug the local server interactively with Delve.
-	@$(DEV_SERVER_ENV) "$(DLV)" debug --build-flags='-tags=dev' ./server/cmd/proctor --output "$(DEV_DIAGNOSTICS_DIR)/server-interactive" -- serve --config "$(DEV_CONFIG_DIR)/local.json"
+	@$(DEV_SERVER_ENV) "$(DLV)" debug --build-flags='-tags=dev' ./server/cmd/proctor --output "$(DEV_DIAGNOSTICS_DIR)/server-interactive" -- server
 
 debug-server-dap: debug-ready ## Start a loopback-only Delve DAP server for VS Code or Neovim.
 	@printf 'Delve DAP listening on 127.0.0.1:%s\n' '$(PROCTOR_DAP_PORT)'
@@ -74,7 +80,7 @@ debug-server-dap: debug-ready ## Start a loopback-only Delve DAP server for VS C
 
 debug-server-headless: debug-ready ## Start a loopback-only legacy Delve server for GoLand remote attach.
 	@printf 'Delve headless server listening on 127.0.0.1:%s\n' '$(PROCTOR_DLV_PORT)'
-	@$(DEV_SERVER_ENV) "$(DLV)" debug --headless --listen="127.0.0.1:$(PROCTOR_DLV_PORT)" --api-version=2 --accept-multiclient --build-flags='-tags=dev' ./server/cmd/proctor --output "$(DEV_DIAGNOSTICS_DIR)/server-headless" -- serve --config "$(DEV_CONFIG_DIR)/local.json"
+	@$(DEV_SERVER_ENV) "$(DLV)" debug --headless --listen="127.0.0.1:$(PROCTOR_DLV_PORT)" --api-version=2 --accept-multiclient --build-flags='-tags=dev' ./server/cmd/proctor --output "$(DEV_DIAGNOSTICS_DIR)/server-headless" -- server
 
 debug-test: tools ## Debug one package's tests (override DEBUG_MODULE, DEBUG_PACKAGE, and DEBUG_TEST).
 	@DLV_COMMAND="$(DLV)" $(TEST_DIAGNOSTICS) debug $(TEST_DIAGNOSTIC_CONTEXT)
@@ -110,6 +116,7 @@ dev-logs: ## Follow dependency and observability logs.
 cluster-up: dev-tools dev-state container ## Start and health-wait for the three-node development cluster.
 	@$(CLUSTER_DEV_COMPOSE) up --detach --wait postgres redis minio mailpit
 	@$(CLUSTER_DEV_COMPOSE) run --rm minio-init
+	+@$(MAKE) dev-apply-cluster
 	@$(CLUSTER_DEV_COMPOSE) up --detach --no-deps --force-recreate --wait node-a node-b node-c
 	@PROCTOR_PROMETHEUS_TARGETS_FILE=cluster-targets.json $(CLUSTER_DEV_COMPOSE) up --detach --no-deps --force-recreate --wait prometheus grafana loki jaeger otel-collector
 	@$(CLUSTER_DEV_COMPOSE) up --detach --no-deps --force-recreate --wait gateway

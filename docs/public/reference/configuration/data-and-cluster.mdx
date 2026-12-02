@@ -8,6 +8,11 @@ slug: /reference/configuration/data-and-cluster/
 
 # Data and cluster settings
 
+Supply the connection URL through `PROCTOR_DATABASE`. These settings tune
+the pool after the node loads its configuration. Node IDs are generated on
+each start. Memberlist detects its address or uses
+`PROCTOR_CLUSTER_ADVERTISE_ADDRESS` when supplied.
+
 PostgreSQL holds the lasting record. Cache entries and cluster messages are
 disposable. If either is lost, Proctor must be able to rebuild correct
 behavior from what PostgreSQL holds. You need to restart the process after
@@ -17,7 +22,6 @@ you change anything on this page.
 
 | Path and default | What it does and accepted values |
 | --- | --- |
-| `Database.DataSource`<br />Default: `postgres://proctor:proctor@127.0.0.1:15432/proctor?sslmode=disable` | The PostgreSQL connection URL. It must use the `postgres` scheme and include both a host and a database name. Treat any credentials in it as secrets. The default is for development only. |
 | `Database.MaxOpenConnections`<br />Default: `40` | The most connections this node's main pool keeps open. Must be at least `2`, because migrations hold a lock on their own connection while ordinary work continues. |
 | `Database.MaxIdleConnections`<br />Default: `40` | The most idle connections this node keeps. Must be between half of `MaxOpenConnections` and `MaxOpenConnections`. A lower limit makes the pool close and reopen connections on every burst of work, and each new connection costs PostgreSQL a backend start and an authentication. |
 | `Database.ConnectionMaxLifetime`<br />Default: `30m` | The longest a pooled connection lives. Must be greater than zero. |
@@ -69,9 +73,7 @@ data the application needs to keep.
 | Path and default | What it does and accepted values |
 | --- | --- |
 | `Cluster.Backend`<br />Default: `local` | How nodes talk to each other: `local` for a single node, or `memberlist` for an installation with several nodes. |
-| `Cluster.NodeID`<br />Default: `local` | A stable name for this process. Must be `1` to `128` ASCII letters, numbers, dots, underscores or hyphens. Every node that runs at the same time needs its own stable ID. |
 | `Cluster.Memberlist.BindAddress`<br />Default: `127.0.0.1:7946` | The local address that receives Memberlist traffic. Must be `host:port` with a port from `1` to `65535`. A public or unspecified address needs you to set `AllowPublicBind` as well. |
-| `Cluster.Memberlist.AdvertiseAddress`<br />Default: `127.0.0.1:7946` | The address other nodes use to reach this one. Must be `host:port` with a port from `1` to `65535`. It should resolve to the same place from every peer. |
 | `Cluster.Memberlist.EncryptionKey`<br />Default: empty | The primary key that encrypts Memberlist traffic. Required with the `memberlist` backend. It must be standard base64 that decodes to `16`, `24` or `32` bytes. Secret. |
 | `Cluster.Memberlist.DecryptionKeys[]`<br />Default: empty list | Up to eight unique older Memberlist keys that Proctor still accepts during a rotation. Each follows the same base64 and length rules, and must differ from the primary. |
 | `Cluster.Memberlist.SeedAddresses[]`<br />Default: empty list | Up to `32` `host:port` peers that a node contacts to join the cluster. Entries must be valid, and distinct enough for the layout you plan. |

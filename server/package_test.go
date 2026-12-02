@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPackageTargetCreatesBinaryWebappAndConfigurationExamples(t *testing.T) {
+func TestPackageTargetCreatesBinaryAndWebapp(t *testing.T) {
 	t.Parallel()
 
 	output := filepath.Join(t.TempDir(), "proctor-release")
@@ -26,9 +26,6 @@ func TestPackageTargetCreatesBinaryWebappAndConfigurationExamples(t *testing.T) 
 	require.NoError(t, err, "make package: %v\n%s", err, result)
 	for _, path := range []string{
 		filepath.Join(output, "proctor"),
-		filepath.Join(output, "config", "config.example.json"),
-		filepath.Join(output, "config", "examples", "cas-provider.json"),
-		filepath.Join(output, "config", "examples", "oidc-provider.json"),
 		filepath.Join(output, "webapp", "dist", "index.html"),
 		filepath.Join(output, "webapp", "dist", "webapp-build.json"),
 		filepath.Join(output, "webapp", "dist", "assets", "index-Test123.js"),
@@ -36,8 +33,8 @@ func TestPackageTargetCreatesBinaryWebappAndConfigurationExamples(t *testing.T) 
 		_, err = os.Stat(path)
 		require.NoError(t, err, "package artifact %q", path)
 	}
-	_, err = os.Stat(filepath.Join(output, "config", "config.json"))
-	require.True(t, os.IsNotExist(err), "package contains active configuration")
+	_, err = os.Stat(filepath.Join(output, "config"))
+	require.True(t, os.IsNotExist(err), "package contains operator-owned output")
 }
 
 func createPackageTestWebapp(t *testing.T) string {
@@ -59,7 +56,7 @@ func TestPackageTargetRejectsAnExistingOutputDirectory(t *testing.T) {
 	t.Parallel()
 
 	output := filepath.Join(t.TempDir(), "existing-release")
-	active := filepath.Join(output, "config", "config.json")
+	active := filepath.Join(output, "existing-output")
 	require.NoError(t, os.MkdirAll(filepath.Dir(active), 0o700))
 	require.NoError(t, os.WriteFile(active, []byte(`{"Secret":"operator-owned"}`), 0o600))
 	command := exec.CommandContext(t.Context(), "make", "package", "PACKAGE_DIR="+output) //nolint:gosec // G204: make with a path under the test's own TempDir.
@@ -67,5 +64,5 @@ func TestPackageTargetRejectsAnExistingOutputDirectory(t *testing.T) {
 	require.Error(t, err, "make package reused an existing output directory:\n%s", result)
 	data, err := os.ReadFile(active)
 	require.NoError(t, err)
-	require.Equal(t, `{"Secret":"operator-owned"}`, string(data), "active configuration was changed")
+	require.Equal(t, `{"Secret":"operator-owned"}`, string(data), "operator-owned output was changed")
 }

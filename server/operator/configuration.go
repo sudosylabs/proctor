@@ -14,7 +14,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/settings"
-	settingsruntime "github.com/sudosylabs/proctor/server/settings/runtime"
+	"github.com/sudosylabs/proctor/server/settings/runtime"
 	"github.com/sudosylabs/proctor/server/store"
 	"github.com/sudosylabs/proctor/server/store/sqlstore"
 )
@@ -32,15 +32,12 @@ func openSettings(ctx context.Context, environment config.Environment, seed bool
 		return nil, nil, err
 	}
 	if seed {
-		author, err := settingsruntime.OSUser()
-		if err != nil {
-			return nil, nil, errors.Join(err, db.Close())
-		}
-		if _, err := db.Settings().Seed(ctx, &store.SettingsSeed{WrappingKey: wrappingKey, OSUser: author}); err != nil {
+		author := runtime.OSUser()
+		if _, err = db.Settings().Seed(ctx, &store.SettingsSeed{WrappingKey: wrappingKey, OSUser: author}); err != nil {
 			return nil, nil, errors.Join(err, db.Close())
 		}
 	}
-	sealer, err := settingsruntime.OpenDataKey(ctx, db.Settings(), wrappingKey)
+	sealer, err := runtime.OpenDataKey(ctx, db.Settings(), wrappingKey)
 	if err != nil {
 		return nil, nil, errors.Join(err, db.Close())
 	}
@@ -113,7 +110,7 @@ func editConfiguration(ctx context.Context, environment config.Environment, cate
 	if err != nil {
 		return err
 	}
-	snapshot, err := settingsruntime.Load(ctx, persistence, sealer)
+	snapshot, err := runtime.Load(ctx, persistence, sealer)
 	if err != nil {
 		return err
 	}
@@ -121,20 +118,17 @@ func editConfiguration(ctx context.Context, environment config.Environment, cate
 	// A corrupt current row can still be recovered using a valid revision.
 	_ = sealer.OpenCategory(category, current.Value, &previous)
 	candidate := previous.Clone()
-	if err := edit(ctx, persistence, sealer, &candidate); err != nil {
+	if err = edit(ctx, persistence, sealer, &candidate); err != nil {
 		return err
 	}
-	if err := settingsruntime.CheckCategory(candidate); err != nil {
+	if err = runtime.CheckCategory(candidate); err != nil {
 		return err
 	}
 	document, err := sealer.SealCategory(category, candidate)
 	if err != nil {
 		return err
 	}
-	osUser, err := settingsruntime.OSUser()
-	if err != nil {
-		return err
-	}
+	osUser := runtime.OSUser()
 	var paths []string
 	for _, change := range config.Diff(previous, candidate) {
 		paths = append(paths, change.Path)

@@ -15,8 +15,7 @@ and the sender domain are yours to run.
 ## Set up a production relay
 
 The [mail configuration reference](../reference/configuration/mail-and-files.mdx)
-describes every setting. Each one also has a `PROCTOR_MAIL_` environment
-override. For a production installation:
+describes every setting. Use `proctor config set` to change the stored settings.
 
 - set `Mail.Enabled` and use the `smtp` backend;
 - set `Mail.SMTP.Security` to `starttls` or `tls`, and use SMTP authentication

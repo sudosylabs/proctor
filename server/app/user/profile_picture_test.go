@@ -46,8 +46,11 @@ type pictureStoreFake struct {
 	discarded           bool
 	removal             *store.ProfilePictureRemoval
 	publishErr          error
-	removeErr           error
-	stateErr            error
+	// racingDefault runs in place of the first publication, as if the default
+	// picture Job had committed during the upload.
+	racingDefault func()
+	removeErr     error
+	stateErr      error
 }
 
 func TestNormalizedProfilePictureEqualityRequiresTheCompleteCanonicalManifest(t *testing.T) {
@@ -91,6 +94,14 @@ func (s *pictureStoreFake) PublishProfilePicture(_ context.Context, input *store
 	}
 	if s.publishErr != nil {
 		return nil, s.publishErr
+	}
+	if s.racingDefault != nil {
+		s.racingDefault()
+		s.racingDefault = nil
+		return nil, store.NewErrConflict("users", "revision", nil)
+	}
+	if input.ExpectedUserRevision != s.user.Revision {
+		return nil, store.NewErrConflict("users", "revision", nil)
 	}
 	copy := *s.user
 	copy.CustomProfilePictureFileID = input.EntryID
@@ -364,6 +375,45 @@ func TestUploadIdenticalToGeneratedDefaultIsANoOp(t *testing.T) {
 	require.Empty(t, publisher.Calls(), "default-identical upload changed visible state: result=%#v store=%#v effect=%#v", result, persistence, publisher.Calls())
 	want := []string{"decision:user.profile_picture.manage:success", "create-upload", "normalize", "remove-staged", "discard-upload"}
 	require.Equal(t, fmt.Sprint(want), fmt.Sprint(events), "events")
+}
+
+func TestUploadSurvivesTheDefaultPictureJobAttachingTheDefaultItWasCheckedAgainst(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		storedDefault string
+		wantErr       bool
+	}{
+		{name: "matching default", storedDefault: strings.Repeat("b", 64)},
+		{name: "different default", storedDefault: strings.Repeat("c", 64), wantErr: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			at := time.Now()
+			user := &model.User{Username: "student", Email: "student@example.test"}
+			user.PrepareCreate(model.NewUserID(), at.Add(-time.Hour))
+			persistence := &pictureStoreFake{user: user}
+			persistence.racingDefault = func() {
+				defaultID := model.NewFileEntryID()
+				persistence.user.DefaultProfilePictureFileID = defaultID
+				persistence.user.Revision++
+				persistence.state = profilePictureState(defaultID, test.storedDefault)
+			}
+			events := []string{}
+			authorization := pictureAccess(t, nil, persistence)
+			service := newProfilePictureServiceForTest(t, persistence, &pictureContentFake{}, authorization, publisherIn(&events), nil, func() time.Time { return at })
+
+			// The caller saw the rendered default before the Job stored it.
+			result, err := service.UploadProfilePicture(context.Background(), selfCall(user.ID), UploadProfilePictureCommand{
+				UserID: user.ID, ExpectedSHA256: strings.Repeat("b", 64), Body: strings.NewReader("image"), Size: 5,
+			})
+			if test.wantErr {
+				require.True(t, apperror.Is(err, "user.conflict"), "UploadProfilePicture() error = %v", err)
+				return
+			}
+			require.NoError(t, err)
+			require.False(t, result.CustomProfilePictureFileID.IsZero())
+			require.Equal(t, persistence.user.Revision, persistence.publication.ExpectedUserRevision)
+		})
+	}
 }
 
 func TestRemoveProfilePictureArchivesCustomAndPublishesDefaultAfterCommit(t *testing.T) {

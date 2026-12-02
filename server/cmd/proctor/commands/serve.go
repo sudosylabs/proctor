@@ -13,7 +13,6 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -58,19 +57,12 @@ func serve(ctx context.Context, environment config.Environment) error {
 // servingNode is the part of *server.Server that serve drives.
 type servingNode interface {
 	Run(context.Context) error
-	Reload(context.Context) error
 	ForceStop()
 	Live() bool
 }
 
-// serveNode registers both signal handlers before construction, because the
-// default SIGHUP action terminates the process and construction applies
-// database migrations. A SIGHUP received before the node exists is held and
-// runs once it does.
+// serveNode registers termination signals before applying migrations.
 func serveNode(ctx context.Context, supervisor *systemdSupervisor, construct func(context.Context) (servingNode, error)) error {
-	reloadSignals := make(chan os.Signal, 1)
-	signal.Notify(reloadSignals, syscall.SIGHUP)
-	defer signal.Stop(reloadSignals)
 	stopSignals := make(chan os.Signal, 3)
 	signal.Notify(stopSignals, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(stopSignals)
@@ -107,18 +99,6 @@ func serveNode(ctx context.Context, supervisor *systemdSupervisor, construct fun
 	nodeMu.Lock()
 	node = constructed
 	nodeMu.Unlock()
-	reloadCtx, stopReloads := context.WithCancel(runCtx)
-	reloadsDone := make(chan struct{})
-	go func() {
-		defer close(reloadsDone)
-		forwardReloadSignals(reloadCtx, reloadSignals, func(ctx context.Context) error {
-			return supervisor.reload(ctx, constructed.Reload)
-		})
-	}()
-	defer func() {
-		stopReloads()
-		<-reloadsDone
-	}()
 	keepAliveDone := make(chan struct{})
 	keepAliveStopped := make(chan struct{})
 	go func() {
@@ -161,24 +141,6 @@ func escalateStopSignals(done <-chan struct{}, signals <-chan os.Signal, escalat
 				escalation.exit()
 				return
 			}
-		}
-	}
-}
-
-// reloadSignalTimeout bounds one SIGHUP-triggered reload.
-const reloadSignalTimeout = 30 * time.Second
-
-// forwardReloadSignals drops reload errors: the server logs each outcome, and
-// a failed reload keeps the running configuration and certificates in force.
-func forwardReloadSignals(ctx context.Context, signals <-chan os.Signal, reload func(context.Context) error) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-signals:
-			reloadCtx, cancel := context.WithTimeout(ctx, reloadSignalTimeout)
-			_ = reload(reloadCtx)
-			cancel()
 		}
 	}
 }

@@ -244,23 +244,14 @@ func composeConsumers(
 	}
 
 	settings := runtimeSettingsFromConfig(snapshot.Server)
-	var recordSettings func(context.Context) error
+	var watcher *settingsruntime.Watcher
 	if capabilities.settingsSnapshot != nil {
 		persistence := capabilities.persistence.Settings()
 		settings.tls.letsEncryptCache = settingsruntime.NewCertificateCache(persistence, capabilities.settingsSealer)
-		recordSettings = func(ctx context.Context) error {
-			status := store.SettingsNode{
+		watcher = settingsruntime.NewWatcher(persistence, capabilities.settingsSealer, capabilities.configuration,
+			capabilities.settingsNotifications, capabilities.logger, store.SettingsNode{
 				NodeID: capabilities.nodeID, Hostname: capabilities.hostname,
-				AppliedRevisions: capabilities.settingsSnapshot.Applied,
-			}
-			if capabilities.advertiseAddress != nil {
-				status.AdvertiseAddress = capabilities.advertiseAddress()
-			}
-			if err := persistence.UpsertNode(ctx, &status); err != nil {
-				return err
-			}
-			return persistence.DeleteInactiveNodes(ctx)
-		}
+			}, capabilities.advertiseAddress, *capabilities.settingsSnapshot)
 	}
 
 	// No listener, goroutine, readiness or transport lifecycle operation runs
@@ -270,7 +261,7 @@ func composeConsumers(
 		reconciler:            application.Identity,
 		administratorRecovery: application.Identity,
 		settings:              settings,
-		recordSettings:        recordSettings,
+		settingsWatcher:       watcher,
 		logger:                capabilities.logger,
 		jobs:                  jobRuntime,
 		environments:          environmentRuntime,

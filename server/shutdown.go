@@ -93,6 +93,7 @@ func (s *Server) runShutdown(plan stopPlan, endRun context.CancelFunc) error {
 			return s.components.pluginReconciler.Close(ctx)
 		},
 		draining(s.components.plugins),
+		func(context.Context) error { return s.components.settingsWatcher.Close() },
 		closing(s.components.servingLease),
 		draining(s.components.metrics),
 		// Tracing closes after every span producer so their final spans are

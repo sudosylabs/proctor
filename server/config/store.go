@@ -106,6 +106,18 @@ func (s *Store) Reload(ctx context.Context) (ReloadResult, error) {
 	if err != nil {
 		return ReloadResult{}, err
 	}
+	return s.applyReload(candidate)
+}
+
+// ApplyReload applies live fields through the listeners and keeps the desired
+// revision for comparison of fields that need a restart.
+func (s *Store) ApplyReload(candidate Config) (ReloadResult, error) {
+	s.operationMu.Lock()
+	defer s.operationMu.Unlock()
+	return s.applyReload(candidate)
+}
+
+func (s *Store) applyReload(candidate Config) (ReloadResult, error) {
 	s.mu.RLock()
 	closed, running, listeners := s.closed, s.current.Clone(), s.copyListenersLocked()
 	s.mu.RUnlock()

@@ -28,6 +28,7 @@ import (
 	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/pluginhost"
+	settingsruntime "github.com/sudosylabs/proctor/server/settings/runtime"
 	"golang.org/x/crypto/acme/autocert"
 )
 
@@ -291,7 +292,7 @@ func canonicalPublicURLAuthority(publicURL *url.URL) string {
 }
 
 type runtimeComponents struct {
-	recordSettings func(context.Context) error
+	settingsWatcher *settingsruntime.Watcher
 
 	platform              runtimeComponent
 	reconciler            runtimeReconciler
@@ -509,10 +510,10 @@ func (s *Server) startupStages() []startupStage {
 		})
 	}
 
-	if s.components.recordSettings != nil {
+	if s.components.settingsWatcher != nil {
 		stages = append(stages, startupStage{
-			name:  "record applied settings revisions",
-			start: s.components.recordSettings,
+			name:  "start configuration watcher",
+			start: s.components.settingsWatcher.Start,
 		})
 	}
 
@@ -799,62 +800,6 @@ func (s *Server) Live() bool {
 // Ready reports whether the server can currently accept traffic.
 func (s *Server) Ready() bool {
 	return s.components.readiness.Ready()
-}
-
-// Reload re-reads the configuration file and applies it as one change, then
-// reloads the static TLS certificates of the HTTP and metrics listeners. The
-// host process calls it on SIGHUP. Each step is independent: a failure keeps
-// that step's current state, is logged, and is returned joined. Changed
-// settings that apply only at startup keep their running values and are
-// named in a warning.
-func (s *Server) Reload(ctx context.Context) error {
-	var result error
-	if reloader, ok := s.components.platform.(configurationReloader); ok {
-		reloaded, err := reloader.ReloadConfiguration(ctx)
-		switch {
-		case err != nil:
-			result = errors.Join(result, fmt.Errorf("reload configuration: %w", err))
-			s.components.logger.ErrorContext(ctx, "configuration reload failed; keeping the current configuration", logging.Err(err))
-		case len(reloaded.RestartRequired) > 0:
-			s.components.logger.WarnContext(
-				ctx,
-				"configuration reloaded; changed settings that require a restart keep their running values",
-				logging.String("restart_required", strings.Join(reloaded.RestartRequired, ", ")),
-			)
-		default:
-			s.components.logger.InfoContext(ctx, "configuration reloaded")
-		}
-	}
-
-	s.httpMu.Lock()
-	httpServer := s.http
-	s.httpMu.Unlock()
-	if reloader, ok := httpServer.(certificateReloader); ok {
-		if err := reloader.ReloadCertificates(); err != nil {
-			result = errors.Join(result, fmt.Errorf("reload TLS certificates: %w", err))
-			s.components.logger.ErrorContext(ctx, "TLS certificate reload failed; keeping the current certificate", logging.Err(err))
-		}
-	}
-
-	if reloader, ok := s.components.metrics.(certificateReloader); ok {
-		if err := reloader.ReloadCertificates(); err != nil {
-			result = errors.Join(result, fmt.Errorf("reload metrics TLS certificates: %w", err))
-			s.components.logger.ErrorContext(ctx, "metrics TLS certificate reload failed; keeping the current certificate", logging.Err(err))
-		}
-	}
-
-	return result
-}
-
-// certificateReloader is the capability Reload uses on the HTTP runtime and the
-// metrics listener to reload operator-managed TLS key pairs.
-type certificateReloader interface {
-	ReloadCertificates() error
-}
-
-// configurationReloader is the platform capability Reload uses.
-type configurationReloader interface {
-	ReloadConfiguration(context.Context) (config.ReloadResult, error)
 }
 
 func (s *Server) servingNodeLeaseFailures() <-chan error {

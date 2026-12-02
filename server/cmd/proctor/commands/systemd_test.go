@@ -147,31 +147,7 @@ func TestSystemdSupervisorIsAbsentWithoutANotificationSocket(t *testing.T) {
 
 	supervisor := newSystemdSupervisor(environment(map[string]string{"WATCHDOG_USEC": "30000000"}), os.Getpid())
 	require.Nil(t, supervisor)
-	reloaded := false
-	require.NoError(t, supervisor.reload(context.Background(), func(context.Context) error {
-		reloaded = true
-		return nil
-	}))
-	require.True(t, reloaded, "reload without a supervisor did not run")
 	supervisor.keepAlive(make(chan struct{}), func() bool { return true })
-}
-
-func TestSystemdSupervisorBracketsReloadAndReportsReadyAfterAFailure(t *testing.T) {
-	t.Parallel()
-
-	recorder := &notificationRecorder{}
-	supervisor := &systemdSupervisor{
-		notify:       recorder.notify,
-		monotonicNow: func() (time.Duration, error) { return 1500 * time.Millisecond, nil },
-	}
-	require.NoError(t, supervisor.ready(t.Context()))
-	reloadErr := errors.New("invalid configuration")
-	err := supervisor.reload(context.Background(), func(ctx context.Context) error {
-		_ = recorder.notify(ctx, "reload")
-		return reloadErr
-	})
-	require.ErrorIs(t, err, reloadErr)
-	require.Equal(t, []string{systemdReadyMessage, "RELOADING=1\nMONOTONIC_USEC=1500000", "reload", systemdReadyMessage}, recorder.snapshot())
 }
 
 func TestSystemdSupervisorReportsShutdownStart(t *testing.T) {
@@ -182,18 +158,6 @@ func TestSystemdSupervisorReportsShutdownStart(t *testing.T) {
 	require.NoError(t, supervisor.beginStopping(context.Background()))
 	require.Equal(t, []string{systemdStoppingMessage}, recorder.snapshot())
 	require.True(t, supervisor.stopping.Load(), "supervisor did not record shutdown")
-}
-
-func TestMonotonicClockAdvances(t *testing.T) {
-	t.Parallel()
-
-	first, err := monotonicClock()
-	require.NoError(t, err)
-	require.Positive(t, first)
-	time.Sleep(time.Millisecond)
-	second, err := monotonicClock()
-	require.NoError(t, err)
-	require.Greater(t, second, first)
 }
 
 func TestSystemdWatchdogKeepsAliveOnlyWhileReadyOrStopping(t *testing.T) {
@@ -322,18 +286,4 @@ func TestSendSystemdNotificationRejectsShortWrite(t *testing.T) {
 	connection := &systemdNotificationConnectionFake{shortWrite: true}
 	err := sendSystemdNotification(context.Background(), connection, time.Second, systemdStoppingMessage)
 	require.ErrorIs(t, err, io.ErrShortWrite, "short notification write")
-}
-
-func TestSystemdReloadBeforeReadinessDoesNotAnnounceReady(t *testing.T) {
-	t.Parallel()
-	recorder := &notificationRecorder{}
-	supervisor := &systemdSupervisor{notify: recorder.notify, monotonicNow: func() (time.Duration, error) { return time.Second, nil }}
-	var called bool
-
-	require.NoError(t, supervisor.reload(t.Context(), func(context.Context) error {
-		called = true
-		return nil
-	}))
-	require.True(t, called)
-	require.Empty(t, recorder.snapshot())
 }

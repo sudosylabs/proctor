@@ -92,11 +92,12 @@ func prepareSchema(ctx context.Context, persistence *sqlstore.SQLStore, policy s
 // tracing stay with the root, which closes them itself. Before the transfer,
 // release is the only cleanup path.
 type ownedInfrastructure struct {
-	nodeID           string
-	hostname         string
-	advertiseAddress func() string
-	settingsSnapshot *settingsruntime.Snapshot
-	settingsSealer   *settings.SettingsSealer
+	nodeID                string
+	hostname              string
+	advertiseAddress      func() string
+	settingsSnapshot      *settingsruntime.Snapshot
+	settingsNotifications settingsruntime.Notifications
+	settingsSealer        *settings.SettingsSealer
 
 	resources platform.OwnedResources
 	migration *sqlstore.MigrationResult
@@ -115,10 +116,13 @@ type ownedInfrastructure struct {
 // builds consumers. It must not escape composeNode; after acceptance the
 // platform owns everything it references.
 type constructionCapabilities struct {
-	hostname         string
-	advertiseAddress func() string
-	settingsSnapshot *settingsruntime.Snapshot
-	settingsSealer   *settings.SettingsSealer
+	configuration *config.Store
+
+	hostname              string
+	advertiseAddress      func() string
+	settingsSnapshot      *settingsruntime.Snapshot
+	settingsNotifications settingsruntime.Notifications
+	settingsSealer        *settings.SettingsSealer
 
 	logger                 *logging.Logger
 	persistence            store.Catalog
@@ -301,6 +305,7 @@ func (i *ownedInfrastructure) acquirePersistence(ctx context.Context, cfg config
 	// A provided store listens too when it can; one that can't leaves the
 	// engine to its backstop.
 	i.jobNotifications, _ = i.resources.Persistence.(job.Notifications)
+	i.settingsNotifications, _ = i.resources.Persistence.(settingsruntime.Notifications)
 	return checkAcquisitionContext(ctx, "acquire persistence")
 }
 
@@ -585,7 +590,9 @@ func (i *ownedInfrastructure) acceptPlatform(
 ) (*platform.Service, config.Config, constructionCapabilities, error) {
 	resources := i.resources
 	capabilities := constructionCapabilities{
-		hostname: i.hostname, advertiseAddress: i.advertiseAddress, settingsSnapshot: i.settingsSnapshot, settingsSealer: i.settingsSealer,
+		configuration: resources.Configuration,
+		hostname:      i.hostname, advertiseAddress: i.advertiseAddress, settingsSnapshot: i.settingsSnapshot, settingsSealer: i.settingsSealer,
+		settingsNotifications:  i.settingsNotifications,
 		logger:                 resources.Logger,
 		persistence:            resources.Persistence,
 		cache:                  resources.Cache,

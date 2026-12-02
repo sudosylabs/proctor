@@ -9,7 +9,6 @@ package commands
 
 import (
 	"context"
-	"errors"
 	"github.com/sudosylabs/proctor/server/config"
 	"os"
 	"syscall"
@@ -18,33 +17,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 )
-
-func TestReloadSignalsRunOneBoundedReloadEachUntilCanceled(t *testing.T) {
-	t.Parallel()
-
-	ctx, cancel := context.WithCancel(context.Background())
-	signals := make(chan os.Signal)
-	reloads := make(chan bool)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		forwardReloadSignals(ctx, signals, func(reloadCtx context.Context) error {
-			_, bounded := reloadCtx.Deadline()
-			reloads <- bounded
-			return errors.New("invalid configuration")
-		})
-	}()
-	for range 2 {
-		signals <- syscall.SIGHUP
-		require.True(t, (<-reloads), "reload context has no deadline")
-	}
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		require.FailNow(t, "reload forwarding did not stop after cancellation")
-	}
-}
 
 func TestServeReceivesContextAndConfigPath(t *testing.T) {
 	t.Parallel()
@@ -63,39 +35,6 @@ func TestServeReceivesContextAndConfigPath(t *testing.T) {
 	require.Empty(t, stdout, "code")
 	require.Empty(t, stderr, "code")
 	require.Equal(t, "postgres://db.example/proctor", gotPath, "code")
-}
-
-func TestServeHoldsSIGHUPReceivedDuringStartupUntilTheNodeExists(t *testing.T) {
-	// SIGHUP is process-wide; this test must not share its delivery window.
-	node := &reloadRecordingNode{reloaded: make(chan struct{}, 1)}
-	err := serveNode(context.Background(), nil, func(context.Context) (servingNode, error) {
-		// A reload request arriving while the node is still constructing, for
-		// example during migration, must not terminate the process.
-		require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGHUP))
-		time.Sleep(100 * time.Millisecond)
-		return node, nil
-	})
-	require.NoError(t, err)
-}
-
-type reloadRecordingNode struct{ reloaded chan struct{} }
-
-func (*reloadRecordingNode) ForceStop() {}
-
-func (*reloadRecordingNode) Live() bool { return true }
-
-func (n *reloadRecordingNode) Reload(context.Context) error {
-	n.reloaded <- struct{}{}
-	return nil
-}
-
-func (n *reloadRecordingNode) Run(context.Context) error {
-	select {
-	case <-n.reloaded:
-		return nil
-	case <-time.After(5 * time.Second):
-		return errors.New("startup SIGHUP was not forwarded to the constructed node")
-	}
 }
 
 func TestStopSignalsEscalateFromGracefulToForcedToImmediateExit(t *testing.T) {
@@ -143,10 +82,9 @@ func TestStopSignalEscalationEndsWhenServingEnds(t *testing.T) {
 
 type liveUnreadyNode struct{ pet <-chan struct{} }
 
-func (*liveUnreadyNode) Ready() bool                  { return false }
-func (*liveUnreadyNode) Live() bool                   { return true }
-func (*liveUnreadyNode) ForceStop()                   {}
-func (*liveUnreadyNode) Reload(context.Context) error { return nil }
+func (*liveUnreadyNode) Ready() bool { return false }
+func (*liveUnreadyNode) Live() bool  { return true }
+func (*liveUnreadyNode) ForceStop()  {}
 func (n *liveUnreadyNode) Run(ctx context.Context) error {
 	select {
 	case <-n.pet:

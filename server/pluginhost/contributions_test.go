@@ -51,7 +51,7 @@ func (f fakeFormat) Write(_ context.Context, archive plugin.ExportArchive, w io.
 func TestExportFormatsAreLookedUpByMediaTypeAndGuarded(t *testing.T) {
 	t.Parallel()
 
-	host := activateIdentityPlugins(t,
+	host := activateTestPlugins(t,
 		offeringPlugin{id: "zip", activate: func(h plugin.Host) error {
 			return h.AddExportFormat(fakeFormat{mediaType: "application/zip", extension: ".zip"})
 		}},
@@ -92,4 +92,10 @@ type stringWriter struct{ value string }
 func (w *stringWriter) Write(p []byte) (int, error) {
 	w.value += string(p)
 	return len(p), nil
+}
+func activateTestPlugins(t *testing.T, plugins ...plugin.Plugin) *pluginhost.Host {
+	t.Helper()
+	host, err := pluginhost.Activate(context.Background(), pluginhost.Dependencies{Plugins: plugins, Logger: discardLogger()})
+	require.NoError(t, err)
+	return host
 }

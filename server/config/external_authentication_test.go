@@ -8,10 +8,9 @@
 package config
 
 import (
-	"encoding/json"
 	"fmt"
-	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -40,40 +39,28 @@ func TestExternalAuthenticationProviderCountIsBounded(t *testing.T) {
 func validTestProvider(id string) ExternalAuthenticationProvider {
 	return ExternalAuthenticationProvider{
 		ID: id, Type: "cas", DisplayName: id, Enabled: true,
-		Settings: json.RawMessage(`{"BaseURL":"http://127.0.0.1:8080/cas"}`),
+		BaseURL: "http://127.0.0.1:8080/cas", ValidationPath: "/validate", Timeout: Duration{Duration: time.Second}, MaxResponseBytes: 2048, Claims: ClaimMapping{Subject: "user"},
 	}
 }
 
-func TestExternalAuthenticationConfigurationOwnsOnlyTheEnvelope(t *testing.T) {
+func TestExternalAuthenticationTypedConfiguration(t *testing.T) {
 	cfg := Default()
 	provider := validTestProvider("campus-oidc")
 	provider.Type = "oidc"
-	provider.Secrets = json.RawMessage(`{"ClientSecret":"sensitive-secret"}`)
+	provider.Issuer = "https://issuer.example.edu"
+	provider.ClientSecret = "sensitive-secret"
+	provider.Scopes = []string{"openid"}
 	cfg.Authentication.External.Providers = []ExternalAuthenticationProvider{provider}
-	require.NoError(t, cfg.Validate(), "the protocol's documents are the plugin's to check")
-
 	cloned := cfg.Clone()
-	cloned.Authentication.External.Providers[0].Settings[2] = 'X'
-	cloned.Authentication.External.Providers[0].Secrets[2] = 'X'
-	require.JSONEq(t, `{"BaseURL":"http://127.0.0.1:8080/cas"}`, string(cfg.Authentication.External.Providers[0].Settings), "Clone() exposed provider settings")
-	require.JSONEq(t, `{"ClientSecret":"sensitive-secret"}`, string(cfg.Authentication.External.Providers[0].Secrets), "Clone() exposed provider secrets")
-
-	redacted := cfg.Redacted()
-	require.JSONEq(t, `"[redacted]"`, string(redacted.Authentication.External.Providers[0].Secrets), "Redacted() exposed provider secrets")
-	require.JSONEq(t, `{"BaseURL":"http://127.0.0.1:8080/cas"}`, string(redacted.Authentication.External.Providers[0].Settings))
-	require.JSONEq(t, `{"ClientSecret":"sensitive-secret"}`, string(cfg.Authentication.External.Providers[0].Secrets), "Redacted() changed the source")
-
+	cloned.Authentication.External.Providers[0].Scopes[0] = "changed"
+	require.Equal(t, "openid", cfg.Authentication.External.Providers[0].Scopes[0])
+	require.Equal(t, "[redacted]", cfg.Redacted().Authentication.External.Providers[0].ClientSecret)
+	require.Equal(t, "sensitive-secret", cfg.Authentication.External.Providers[0].ClientSecret)
 	for name, test := range map[string]struct {
 		change func(*ExternalAuthenticationProvider)
 		field  string
 	}{
-		"type":             {func(p *ExternalAuthenticationProvider) { p.Type = "Not A Plugin" }, "providers[0].type"},
-		"settings array":   {func(p *ExternalAuthenticationProvider) { p.Settings = json.RawMessage(`[]`) }, "providers[0].settings: must be a JSON object"},
-		"settings invalid": {func(p *ExternalAuthenticationProvider) { p.Settings = json.RawMessage(`{`) }, "providers[0].settings: must be a JSON object"},
-		"secrets string":   {func(p *ExternalAuthenticationProvider) { p.Secrets = json.RawMessage(`"secret"`) }, "providers[0].secrets: must be a JSON object"},
-		"settings too large": {func(p *ExternalAuthenticationProvider) {
-			p.Settings = json.RawMessage(`{"Padding":"` + strings.Repeat("a", 64<<10) + `"}`)
-		}, "providers[0].settings: must be at most 65536 bytes"},
+		"type":         {func(p *ExternalAuthenticationProvider) { p.Type = "Not A Plugin" }, "providers[0].type"},
 		"display name": {func(p *ExternalAuthenticationProvider) { p.DisplayName = "" }, "providers[0].display_name"},
 		"id":           {func(p *ExternalAuthenticationProvider) { p.ID = "Campus" }, "providers[0].id"},
 	} {

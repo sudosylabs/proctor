@@ -121,24 +121,6 @@ func TestReconcileRetriesAFailedPluginOnlyWhenItsSettingsChange(t *testing.T) {
 	require.Equal(t, int32(1), changes.Load())
 }
 
-func TestReconcileRemovesWhatATurnedOffPluginOffered(t *testing.T) {
-	t.Parallel()
-
-	var changes atomic.Int32
-	identity := &identityPlugin{id: "oidc", providerType: "oidc", provider: &panickingProvider{}}
-	host := activateForReconcile(t, &changes, identity)
-	types := host.IdentityProviderTypes()
-	require.Len(t, types, 1)
-
-	host.Reconcile(context.Background(), map[string]pluginhost.Settings{"oidc": {Enable: boolPointer(false)}})
-	require.Empty(t, host.IdentityProviderTypes(), "a turned-off plugin offers nothing")
-	_, err := types[0].New(plugin.IdentityProviderDefinition{ID: "campus"})
-	require.ErrorIs(t, err, plugin.ErrUnavailable, "what was handed out earlier answers unavailable")
-
-	host.Reconcile(context.Background(), map[string]pluginhost.Settings{"oidc": {Enable: boolPointer(true)}})
-	require.Len(t, host.IdentityProviderTypes(), 1, "turning it back on offers it again")
-}
-
 func TestReconcileIgnoresUnknownPluginsAndStopsAfterClose(t *testing.T) {
 	t.Parallel()
 

@@ -31,86 +31,19 @@ import (
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/platform/externalauth"
-	"github.com/sudosylabs/proctor/server/plugin"
 )
 
-// Settings is an OpenID Connect provider's settings document. Endpoints come
-// from issuer discovery, not settings, so the provider can rotate endpoints
-// and signing keys without a configuration change.
-type Settings struct {
-	Issuer           string                    `json:"Issuer"`
-	ClientID         string                    `json:"ClientID"`
-	Scopes           []string                  `json:"Scopes"`
-	UseUserInfo      bool                      `json:"UseUserInfo"`
-	Timeout          config.Duration           `json:"Timeout"`
-	MaxResponseBytes int64                     `json:"MaxResponseBytes"`
-	Claims           externalauth.ClaimMapping `json:"Claims"`
-}
-
-// Secrets is an OpenID Connect provider's secrets document.
-type Secrets struct {
-	ClientSecret string `json:"ClientSecret"`
-}
-
-// Validate checks settings and secrets for a provider that may or may not
-// create accounts.
-func (s Settings) Validate(secrets Secrets, autoProvision bool) error {
-	var problems externalauth.SettingsErrors
-	externalauth.ValidateHTTPSURL("Settings.Issuer", s.Issuer, &problems)
-	if parsed, _ := url.Parse(s.Issuer); parsed != nil &&
-		(parsed.RawQuery != "" ||
-			parsed.Fragment != "" ||
-			(parsed.Path != "" && strings.HasSuffix(parsed.Path, "/"))) {
-		problems.Add("Settings.Issuer", "must not contain a query, fragment, or trailing slash")
-	}
-	if s.ClientID == "" || len(s.ClientID) > 512 || strings.ContainsAny(s.ClientID, "\x00\r\n") {
-		problems.Add("Settings.ClientID", "must contain between 1 and 512 safe characters")
-	}
-	if secrets.ClientSecret == "" ||
-		len(secrets.ClientSecret) > 4096 ||
-		strings.ContainsAny(secrets.ClientSecret, "\x00\r\n") {
-		problems.Add("Secrets.ClientSecret", "must contain between 1 and 4096 safe characters")
-	}
-	seenScopes := make(map[string]struct{}, len(s.Scopes))
-	for index, scope := range s.Scopes {
-		field := fmt.Sprintf("Settings.Scopes[%d]", index)
-		if scope == "" || len(scope) > 128 || strings.ContainsAny(scope, "\x00\r\n \t") {
-			problems.Add(field, "must contain between 1 and 128 safe characters")
-			continue
-		}
-		if _, exists := seenScopes[scope]; exists {
-			problems.Add(field, "must be unique")
-		}
-		seenScopes[scope] = struct{}{}
-	}
-	if _, exists := seenScopes["openid"]; !exists {
-		problems.Add("Settings.Scopes", "must include openid")
-	}
-	externalauth.ValidateHTTPBounds(s.Timeout.Duration, s.MaxResponseBytes, &problems)
-	externalauth.ValidateClaims(s.Claims, autoProvision, &problems)
-	if s.Claims.Subject != "sub" {
-		problems.Add("Settings.Claims.Subject", "must be sub for an oidc provider")
-	}
-	return problems.Err()
-}
+const Type = "oidc"
 
 // New builds the OpenID Connect provider definition describes.
-func New(definition plugin.IdentityProviderDefinition) (plugin.IdentityProvider, error) {
-	var settings Settings
-	if err := externalauth.DecodeSettings(definition.Settings, &settings); err != nil {
-		return nil, err
-	}
-	var secrets Secrets
-	if err := externalauth.DecodeSettings(definition.Secrets, &secrets); err != nil {
-		return nil, errors.New("decode provider secrets: invalid document")
-	}
-	if err := settings.Validate(secrets, definition.AutoProvision); err != nil {
+func New(settings config.ExternalAuthenticationProvider) (externalauth.IdentityProvider, error) {
+	if err := settings.ValidateOIDC(); err != nil {
 		return nil, err
 	}
 	return &Provider{
-		mapper:       externalauth.NewProfileMapper(definition.ID, definition.AutoProvision, settings.Claims),
+		mapper:       externalauth.NewProfileMapper(settings.ID, settings.AutoProvision, settings.Claims),
 		settings:     settings,
-		clientSecret: secrets.ClientSecret,
+		clientSecret: settings.ClientSecret,
 		client: externalauth.NewHTTPClient(
 			settings.Timeout.Duration,
 			settings.MaxResponseBytes,
@@ -121,7 +54,7 @@ func New(definition plugin.IdentityProviderDefinition) (plugin.IdentityProvider,
 
 type Provider struct {
 	mapper       *externalauth.ProfileMapper
-	settings     Settings
+	settings     config.ExternalAuthenticationProvider
 	clientSecret string
 	client       *http.Client
 	now          func() time.Time
@@ -131,13 +64,13 @@ type Provider struct {
 }
 
 func (p *Provider) State(
-	callback plugin.Callback,
+	callback externalauth.Callback,
 ) (string, error) {
 	state, err := callback.SingleValue("state", 256)
 	if err != nil || !model.IsValidCredentialToken(state) {
 		return "", externalauth.Rejected(
 			"resolve OIDC callback state",
-			plugin.ErrInvalidCallback,
+			externalauth.ErrInvalidCallback,
 		)
 	}
 	return state, nil
@@ -145,19 +78,19 @@ func (p *Provider) State(
 
 func (p *Provider) Begin(
 	ctx context.Context,
-	request plugin.BeginRequest,
-) (plugin.BeginResponse, error) {
+	request externalauth.BeginRequest,
+) (externalauth.BeginResponse, error) {
 	if !validCallbackURL(request.CallbackURL) ||
 		!model.IsValidCredentialToken(request.State) ||
 		!model.IsValidCredentialToken(request.Proof) {
-		return plugin.BeginResponse{}, externalauth.InvalidResponse(
+		return externalauth.BeginResponse{}, externalauth.InvalidResponse(
 			"construct OIDC authorization",
 			errors.New("invalid external authentication transaction"),
 		)
 	}
 	discovered, err := p.discover(ctx)
 	if err != nil {
-		return plugin.BeginResponse{}, err
+		return externalauth.BeginResponse{}, err
 	}
 	oauthConfig := p.oauthConfig(discovered, request.CallbackURL)
 	options := []oauth2.AuthCodeOption{
@@ -168,32 +101,32 @@ func (p *Provider) Begin(
 		options = append(options, oauth2.SetAuthURLParam("prompt", "login"), oauth2.SetAuthURLParam("max_age", "0"))
 	}
 	redirectURL := oauthConfig.AuthCodeURL(request.State, options...)
-	return plugin.BeginResponse{RedirectURL: redirectURL}, nil
+	return externalauth.BeginResponse{RedirectURL: redirectURL}, nil
 }
 
 func (p *Provider) Complete(
 	ctx context.Context,
-	request plugin.CompleteRequest,
-) (plugin.Assertion, error) {
+	request externalauth.CompleteRequest,
+) (externalauth.Assertion, error) {
 	callbackState, err := p.State(request.Callback)
 	if err != nil ||
 		subtle.ConstantTimeCompare(
 			[]byte(callbackState),
 			[]byte(request.State),
 		) != 1 {
-		return plugin.Assertion{}, externalauth.Rejected(
+		return externalauth.Assertion{}, externalauth.Rejected(
 			"validate OIDC callback",
-			plugin.ErrInvalidCallback,
+			externalauth.ErrInvalidCallback,
 		)
 	}
 
 	providerError, err := request.Callback.OptionalSingleValue("error", 256)
 	if err != nil {
-		return plugin.Assertion{}, externalauth.Rejected("validate OIDC callback", err)
+		return externalauth.Assertion{}, externalauth.Rejected("validate OIDC callback", err)
 	}
 
 	if providerError != "" {
-		return plugin.Assertion{}, externalauth.Rejected(
+		return externalauth.Assertion{}, externalauth.Rejected(
 			"complete OIDC authorization",
 			errors.New("provider denied authorization"),
 		)
@@ -206,15 +139,15 @@ func (p *Provider) Complete(
 	if err != nil ||
 		!model.IsValidCredentialToken(request.Proof) ||
 		!validCallbackURL(request.CallbackURL) {
-		return plugin.Assertion{}, externalauth.Rejected(
+		return externalauth.Assertion{}, externalauth.Rejected(
 			"validate OIDC callback",
-			plugin.ErrInvalidCallback,
+			externalauth.ErrInvalidCallback,
 		)
 	}
 
 	discovered, err := p.discover(ctx)
 	if err != nil {
-		return plugin.Assertion{}, err
+		return externalauth.Assertion{}, err
 	}
 
 	providerContext := coreoidc.ClientContext(ctx, p.client)
@@ -230,13 +163,13 @@ func (p *Provider) Complete(
 			retrieveError.Response != nil &&
 			retrieveError.Response.StatusCode >= 400 &&
 			retrieveError.Response.StatusCode < 500 {
-			return plugin.Assertion{}, externalauth.Rejected(
+			return externalauth.Assertion{}, externalauth.Rejected(
 				"exchange OIDC authorization code",
 				err,
 			)
 		}
 
-		return plugin.Assertion{}, externalauth.Unavailable(
+		return externalauth.Assertion{}, externalauth.Unavailable(
 			"exchange OIDC authorization code",
 			err,
 		)
@@ -244,7 +177,7 @@ func (p *Provider) Complete(
 
 	rawIDToken, ok := token.Extra("id_token").(string)
 	if !ok || rawIDToken == "" {
-		return plugin.Assertion{}, externalauth.InvalidResponse(
+		return externalauth.Assertion{}, externalauth.InvalidResponse(
 			"verify OIDC ID token",
 			errors.New("provider omitted the ID token"),
 		)
@@ -256,7 +189,7 @@ func (p *Provider) Complete(
 	)
 	idToken, err := verifier.Verify(providerContext, rawIDToken)
 	if err != nil {
-		return plugin.Assertion{}, externalauth.InvalidResponse(
+		return externalauth.Assertion{}, externalauth.InvalidResponse(
 			"verify OIDC ID token",
 			err,
 		)
@@ -270,7 +203,7 @@ func (p *Provider) Complete(
 		[]byte(idToken.Nonce),
 		[]byte(expectedNonce),
 	) != 1 {
-		return plugin.Assertion{}, externalauth.Rejected(
+		return externalauth.Assertion{}, externalauth.Rejected(
 			"verify OIDC nonce",
 			errors.New("OIDC nonce mismatch"),
 		)
@@ -278,7 +211,7 @@ func (p *Provider) Complete(
 
 	if idToken.AccessTokenHash != "" {
 		if verifyErr := idToken.VerifyAccessToken(token.AccessToken); verifyErr != nil {
-			return plugin.Assertion{}, externalauth.InvalidResponse(
+			return externalauth.Assertion{}, externalauth.InvalidResponse(
 				"verify OIDC access token",
 				verifyErr,
 			)
@@ -287,7 +220,7 @@ func (p *Provider) Complete(
 
 	claims := make(map[string]json.RawMessage)
 	if claimsErr := idToken.Claims(&claims); claimsErr != nil {
-		return plugin.Assertion{}, externalauth.InvalidResponse(
+		return externalauth.Assertion{}, externalauth.InvalidResponse(
 			"decode OIDC ID token claims",
 			claimsErr,
 		)
@@ -299,7 +232,7 @@ func (p *Provider) Complete(
 			oauth2.StaticTokenSource(token),
 		)
 		if userInfoErr != nil {
-			return plugin.Assertion{}, externalauth.Unavailable(
+			return externalauth.Assertion{}, externalauth.Unavailable(
 				"retrieve OIDC user information",
 				userInfoErr,
 			)
@@ -309,7 +242,7 @@ func (p *Provider) Complete(
 			[]byte(userInfo.Subject),
 			[]byte(idToken.Subject),
 		) != 1 {
-			return plugin.Assertion{}, externalauth.InvalidResponse(
+			return externalauth.Assertion{}, externalauth.InvalidResponse(
 				"verify OIDC user information",
 				errors.New("userinfo subject does not match ID token"),
 			)
@@ -317,7 +250,7 @@ func (p *Provider) Complete(
 
 		userInfoClaims := make(map[string]json.RawMessage)
 		if claimsErr := userInfo.Claims(&userInfoClaims); claimsErr != nil {
-			return plugin.Assertion{}, externalauth.InvalidResponse(
+			return externalauth.Assertion{}, externalauth.InvalidResponse(
 				"decode OIDC user information",
 				claimsErr,
 			)
@@ -348,7 +281,7 @@ func (p *Provider) Complete(
 		p.now(),
 	)
 	if err != nil {
-		return plugin.Assertion{}, externalauth.InvalidResponse(
+		return externalauth.Assertion{}, externalauth.InvalidResponse(
 			"verify OIDC authentication time",
 			err,
 		)
@@ -360,7 +293,7 @@ func (p *Provider) Complete(
 		if len(claims["auth_time"]) == 0 ||
 			authenticatedAt < request.AuthenticationStartedAt.Truncate(time.Second).UnixMilli() ||
 			authenticatedAt > p.now().UnixMilli() {
-			return plugin.Assertion{}, externalauth.Rejected("verify fresh OIDC authentication", errors.New("fresh authentication proof is unavailable"))
+			return externalauth.Assertion{}, externalauth.Rejected("verify fresh OIDC authentication", errors.New("fresh authentication proof is unavailable"))
 		}
 	}
 
@@ -410,7 +343,7 @@ func (p *Provider) discover(
 		"token endpoint":         metadata.TokenEndpoint,
 		"JWKS endpoint":          metadata.JWKSURI,
 	} {
-		if !validProviderEndpoint(endpoint) {
+		if !ValidEndpoint(endpoint) {
 			return nil, externalauth.InvalidResponse(
 				"validate OIDC discovery",
 				fmt.Errorf("%s is invalid", field),
@@ -419,7 +352,7 @@ func (p *Provider) discover(
 	}
 
 	if p.settings.UseUserInfo &&
-		!validProviderEndpoint(metadata.UserInfoEndpoint) {
+		!ValidEndpoint(metadata.UserInfoEndpoint) {
 		return nil, externalauth.InvalidResponse(
 			"validate OIDC discovery",
 			errors.New("userinfo endpoint is invalid"),
@@ -524,7 +457,7 @@ func validCallbackURL(value string) bool {
 		parsed.Fragment == ""
 }
 
-func validProviderEndpoint(value string) bool {
+func ValidEndpoint(value string) bool {
 	parsed, err := url.Parse(value)
 	if err != nil ||
 		parsed.Host == "" ||
@@ -549,4 +482,4 @@ func validProviderEndpoint(value string) bool {
 	return address != nil && address.IsLoopback()
 }
 
-var _ plugin.IdentityProvider = (*Provider)(nil)
+var _ externalauth.IdentityProvider = (*Provider)(nil)

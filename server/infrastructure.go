@@ -38,6 +38,8 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/platform"
 	"github.com/sudosylabs/proctor/server/platform/externalauth"
+	"github.com/sudosylabs/proctor/server/platform/externalauth/cas"
+	"github.com/sudosylabs/proctor/server/platform/externalauth/oidc"
 	"github.com/sudosylabs/proctor/server/pluginhost"
 	"github.com/sudosylabs/proctor/server/settings"
 	"github.com/sudosylabs/proctor/server/settings/runtime"
@@ -208,11 +210,11 @@ func openRuntimeInfrastructure(
 	if err != nil {
 		return result, err
 	}
-	externalAuthentication, err := pluginhost.NewIdentityProviderRegistry(result.plugins)
+	externalAuthentication, err := newIdentityProviderRegistry()
 	if err != nil {
 		return result, fmt.Errorf("construct external authentication registry: %w", err)
 	}
-	pluginhost.FollowSignInPlugins(result.plugins, externalAuthentication, result.resources.Configuration, result.resources.Logger)
+
 	result.resources.ExternalAuthentication = externalAuthentication
 	if err := checkAcquisitionContext(ctx, "acquire external authentication registry"); err != nil {
 		return result, err
@@ -863,4 +865,8 @@ func newCluster(
 	default:
 		return nil, fmt.Errorf("unsupported cluster backend %q", settings.Backend)
 	}
+}
+
+func newIdentityProviderRegistry() (*externalauth.Registry, error) {
+	return externalauth.NewRegistry(externalauth.Factory{Name: cas.Type, Build: cas.New}, externalauth.Factory{Name: oidc.Type, Build: oidc.New})
 }

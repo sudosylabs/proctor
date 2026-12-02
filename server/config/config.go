@@ -184,8 +184,9 @@ func (c Config) Clone() Config {
 
 	for index := range cloned.Authentication.External.Providers {
 		provider := &cloned.Authentication.External.Providers[index]
-		provider.Settings = slices.Clone(provider.Settings)
-		provider.Secrets = slices.Clone(provider.Secrets)
+		provider.Scopes = slices.Clone(provider.Scopes)
+		provider.Claims.AllowedHomeOrganizations = slices.Clone(provider.Claims.AllowedHomeOrganizations)
+		provider.Claims.MultiFactorValues = slices.Clone(provider.Claims.MultiFactorValues)
 	}
 
 	return cloned

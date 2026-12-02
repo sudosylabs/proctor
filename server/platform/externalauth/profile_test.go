@@ -11,15 +11,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
+	"github.com/sudosylabs/proctor/server/config"
 
-	"github.com/sudosylabs/proctor/server/plugin"
+	"github.com/stretchr/testify/require"
 )
 
 func TestProfileMapperRejectsControlCharactersInProvisioningNames(t *testing.T) {
 	t.Parallel()
 
-	mapper := NewProfileMapper("campus", true, ClaimMapping{Subject: "sub", Username: "preferred_username", Email: "email",
+	mapper := NewProfileMapper("campus", true, config.ClaimMapping{Subject: "sub", Username: "preferred_username", Email: "email",
 		DisplayName: "name", FirstName: "given_name", LastName: "family_name"})
 	claims := func(name, given, family string) map[string][]string {
 		return map[string][]string{"sub": {"subject-1"}, "preferred_username": {"student"}, "email": {"student@example.edu"},
@@ -35,7 +35,7 @@ func TestProfileMapperRejectsControlCharactersInProvisioningNames(t *testing.T) 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			_, err := mapper.Assertion(values, true, time.UnixMilli(1))
-			require.ErrorIs(t, err, plugin.ErrInvalidResponse)
+			require.ErrorIs(t, err, ErrInvalidResponse)
 		})
 	}
 }

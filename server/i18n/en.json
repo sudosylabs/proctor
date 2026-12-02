@@ -4676,6 +4676,22 @@
     "translation": "Revoked by the user."
   },
   {
+    "id": "settings.check.cas_login.failed",
+    "translation": "The CAS login endpoint check failed."
+  },
+  {
+    "id": "settings.check.cas_login.passed",
+    "translation": "The CAS login endpoint check passed."
+  },
+  {
+    "id": "settings.check.cas_validation.failed",
+    "translation": "The CAS validation endpoint check failed."
+  },
+  {
+    "id": "settings.check.cas_validation.passed",
+    "translation": "The CAS validation endpoint check passed."
+  },
+  {
     "id": "settings.check.deadline.failed",
     "translation": "The test reached its time limit."
   },
@@ -4686,6 +4702,22 @@
   {
     "id": "settings.check.log_file.passed",
     "translation": "This node can open the log file for appending."
+  },
+  {
+    "id": "settings.check.oidc_discovery.failed",
+    "translation": "The OIDC discovery document check failed."
+  },
+  {
+    "id": "settings.check.oidc_discovery.passed",
+    "translation": "The OIDC discovery document check passed."
+  },
+  {
+    "id": "settings.check.oidc_jwks.failed",
+    "translation": "The OIDC signing key set check failed."
+  },
+  {
+    "id": "settings.check.oidc_jwks.passed",
+    "translation": "The OIDC signing key set check passed."
   },
   {
     "id": "settings.check.smtp.failed",
@@ -5028,6 +5060,134 @@
     "translation": "Auto provision"
   },
   {
+    "id": "settings.schema.fields.authentication.external.providers.base_url.help",
+    "translation": "Base URL of the CAS service. Proctor appends the login and validation paths."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.base_url.label",
+    "translation": "CAS base URL"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.affiliation.help",
+    "translation": "Attribute listing institutional affiliations."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.affiliation.label",
+    "translation": "Affiliation claim"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.allowed_home_organizations.help",
+    "translation": "Accept sign-ins from these home organizations. An empty list permits any organization."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.allowed_home_organizations.label",
+    "translation": "Allowed home organizations"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.display_name.help",
+    "translation": "Attribute supplying the display name."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.display_name.label",
+    "translation": "Display name claim"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.email.help",
+    "translation": "Attribute supplying the email address."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.email.label",
+    "translation": "Email claim"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.email_verified_claim.help",
+    "translation": "Attribute indicating the provider verified the email address."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.email_verified_claim.label",
+    "translation": "Verified email claim"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.first_name.help",
+    "translation": "Attribute supplying the given name."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.first_name.label",
+    "translation": "First name claim"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.home_organization.help",
+    "translation": "Attribute identifying the person’s home organization."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.home_organization.label",
+    "translation": "Home organization claim"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.last_name.help",
+    "translation": "Attribute supplying the family name."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.last_name.label",
+    "translation": "Last name claim"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.multi_factor_attribute.help",
+    "translation": "Attribute indicating how the provider authenticated the person."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.multi_factor_attribute.label",
+    "translation": "Multi-factor claim"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.multi_factor_values.help",
+    "translation": "Claim values that indicate multi-factor authentication."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.multi_factor_values.label",
+    "translation": "Multi-factor values"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.subject.help",
+    "translation": "Stable identifier linking a provider account to a Proctor user. OIDC uses sub."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.subject.label",
+    "translation": "Subject claim"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.trust_email.help",
+    "translation": "Trust the email attribute released by the identity provider."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.trust_email.label",
+    "translation": "Trust email"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.username.help",
+    "translation": "Attribute supplying the username when provisioning a new account."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.claims.username.label",
+    "translation": "Username claim"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.client_id.help",
+    "translation": "Client identifier registered with the OpenID Connect issuer."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.client_id.label",
+    "translation": "Client ID"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.client_secret.help",
+    "translation": "Credential for authenticating this client to its issuer."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.client_secret.label",
+    "translation": "Client secret"
+  },
+  {
     "id": "settings.schema.fields.authentication.external.providers.display_name.help",
     "translation": "The sign-in label users see. Must be 1 to 128 safe characters. Use the name your institution's users know their identity provider by."
   },
@@ -5056,32 +5216,64 @@
     "translation": "ID"
   },
   {
+    "id": "settings.schema.fields.authentication.external.providers.issuer.help",
+    "translation": "Issuer URL used for discovery and token verification. Changing the issuer requires entering the client secret again."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.issuer.label",
+    "translation": "OIDC issuer"
+  },
+  {
     "id": "settings.schema.fields.authentication.external.providers.label",
     "translation": "Providers"
   },
   {
-    "id": "settings.schema.fields.authentication.external.providers.secrets.help",
-    "translation": "The protocol's own secret values, as a JSON object of at most 65536 bytes, or null. Always shown as the secret mask. CAS takes none. OIDC takes its client secret."
+    "id": "settings.schema.fields.authentication.external.providers.max_response_bytes.help",
+    "translation": "Maximum size of a provider response, from 1024 through 2097152 bytes."
   },
   {
-    "id": "settings.schema.fields.authentication.external.providers.secrets.label",
-    "translation": "Secrets"
+    "id": "settings.schema.fields.authentication.external.providers.max_response_bytes.label",
+    "translation": "Maximum response bytes"
   },
   {
-    "id": "settings.schema.fields.authentication.external.providers.settings.help",
-    "translation": "The protocol's own settings, as a JSON object of at most 65536 bytes. The CAS and OIDC sections below describe them. The sign-in plugin checks them when it builds the provider, and rejects any field it doesn't know."
+    "id": "settings.schema.fields.authentication.external.providers.scopes.help",
+    "translation": "Scopes requested during sign-in. Include openid."
   },
   {
-    "id": "settings.schema.fields.authentication.external.providers.settings.label",
-    "translation": "Settings"
+    "id": "settings.schema.fields.authentication.external.providers.scopes.label",
+    "translation": "Scopes"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.timeout.help",
+    "translation": "Maximum time for a provider request, between one and thirty seconds."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.timeout.label",
+    "translation": "Provider request timeout"
   },
   {
     "id": "settings.schema.fields.authentication.external.providers.type.help",
-    "translation": "The sign-in plugin that builds the provider: cas or oidc. If that plugin is turned off or has failed, Proctor leaves the provider out with a warning, and the other providers keep working."
+    "translation": "The core sign-in protocol for this provider, CAS or OpenID Connect."
   },
   {
     "id": "settings.schema.fields.authentication.external.providers.type.label",
     "translation": "Type"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.use_user_info.help",
+    "translation": "Fetch additional claims from the UserInfo endpoint after verifying the ID token."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.use_user_info.label",
+    "translation": "Use UserInfo"
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.validation_path.help",
+    "translation": "Absolute path below the CAS base URL for ticket validation."
+  },
+  {
+    "id": "settings.schema.fields.authentication.external.providers.validation_path.label",
+    "translation": "CAS validation path"
   },
   {
     "id": "settings.schema.fields.authentication.login_rate_limit.account_failures_before_delay.help",

@@ -114,9 +114,15 @@ func New(deps Dependencies) (*App, error) {
 		settingsService = configuration.New(deps.Store.Settings(), deps.SettingsSealer, authorizer, time.Now)
 		settingsService.EnableDraftTests(configuration.DraftTests{
 			User: deps.Store.User().Get, MailTo: drafttest.MailTo,
-			Node:     configuration.TestNode{ID: deps.NodeID, Hostname: deps.Hostname},
-			Registry: drafttest.Registry{"Mail": drafttest.Mail, "Log": drafttest.Log, "Localization": drafttest.Validation, "FileContent": drafttest.Validation},
-			Account:  shared.attempts.AccountSettingsTest,
+			Node: configuration.TestNode{ID: deps.NodeID, Hostname: deps.Hostname},
+			Registry: drafttest.Registry{
+				"Authentication": drafttest.Authentication,
+				"Mail":           drafttest.Mail,
+				"Log":            drafttest.Log,
+				"Localization":   drafttest.Validation,
+				"FileContent":    drafttest.Validation,
+			},
+			Account: shared.attempts.AccountSettingsTest,
 		})
 		settingsService.EnableAPI(configuration.Reads{
 			Activity: deps.Store.SystemActivity(), Installation: deps.Store.Installation(), AccessPolicy: deps.Store.AccessPolicy(),

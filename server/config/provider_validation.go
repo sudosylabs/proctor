@@ -5,58 +5,31 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package externalauth
+package config
 
 import (
-	"bytes"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"net"
 	"net/url"
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/sudosylabs/proctor/server/plugin"
 )
 
-// Only the built-in protocol plugins call these helpers; the application
-// never reads a provider's settings or secrets.
-
-// ClaimMapping names the released attributes a protocol plugin reads from
-// its provider's response, after normalizing its protocol's representation.
-type ClaimMapping struct {
-	Subject                  string   `json:"Subject"`
-	Username                 string   `json:"Username"`
-	Email                    string   `json:"Email"`
-	EmailVerifiedClaim       string   `json:"EmailVerifiedClaim"`
-	FirstName                string   `json:"FirstName"`
-	LastName                 string   `json:"LastName"`
-	DisplayName              string   `json:"DisplayName"`
-	HomeOrganization         string   `json:"HomeOrganization"`
-	Affiliation              string   `json:"Affiliation"`
-	AllowedHomeOrganizations []string `json:"AllowedHomeOrganizations"`
-	TrustEmail               bool     `json:"TrustEmail"`
-	MultiFactorAttribute     string   `json:"MultiFactorAttribute"`
-	MultiFactorValues        []string `json:"MultiFactorValues"`
-}
-
-// SettingsErrors collects the problems a protocol plugin finds in its
+// settingsErrors collects the problems a sign-in protocol finds in its
 // provider settings, each under the configuration path it concerns, such as
-// Settings.BaseURL, so an operator finds it in the file.
-type SettingsErrors struct {
+// BaseURL, so an operator finds it in the file.
+type settingsErrors struct {
 	problems []string
 }
 
 // Add records message for field.
-func (e *SettingsErrors) Add(field, message string) {
+func (e *settingsErrors) Add(field, message string) {
 	e.problems = append(e.problems, field+": "+message)
 }
 
 // Err returns the recorded problems as one error, sorted, or nil when there
 // are none.
-func (e *SettingsErrors) Err() error {
+func (e *settingsErrors) Err() error {
 	if len(e.problems) == 0 {
 		return nil
 	}
@@ -65,26 +38,9 @@ func (e *SettingsErrors) Err() error {
 	return fmt.Errorf("invalid provider settings: %s", strings.Join(problems, "; "))
 }
 
-// DecodeSettings strictly decodes one provider document into target: an
-// unknown field or trailing data fails. An absent document decodes as {}.
-func DecodeSettings(document json.RawMessage, target any) error {
-	if plugin.PresentDocument(document) == nil {
-		document = json.RawMessage(`{}`)
-	}
-	decoder := json.NewDecoder(bytes.NewReader(document))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
-		return fmt.Errorf("decode provider settings: %w", err)
-	}
-	if decoder.More() {
-		return errors.New("decode provider settings: trailing data")
-	}
-	return nil
-}
-
-// ValidateHTTPSURL requires an HTTPS URL without credentials, or loopback
+// validateHTTPSURL requires an HTTPS URL without credentials, or loopback
 // HTTP for development.
-func ValidateHTTPSURL(field, value string, problems *SettingsErrors) {
+func validateHTTPSURL(field, value string, problems *settingsErrors) {
 	parsed, err := url.Parse(value)
 	if err != nil ||
 		parsed.Host == "" ||
@@ -95,19 +51,19 @@ func ValidateHTTPSURL(field, value string, problems *SettingsErrors) {
 	}
 }
 
-// ValidateHTTPBounds bounds a provider request's timeout and response size.
-func ValidateHTTPBounds(timeout time.Duration, maxResponseBytes int64, problems *SettingsErrors) {
+// validateHTTPBounds bounds a provider request's timeout and response size.
+func validateHTTPBounds(timeout time.Duration, maxResponseBytes int64, problems *settingsErrors) {
 	if timeout < time.Second || timeout > 30*time.Second {
-		problems.Add("Settings.Timeout", "must be between 1s and 30s")
+		problems.Add("Timeout", "must be between 1s and 30s")
 	}
 	if maxResponseBytes < 1024 || maxResponseBytes > 2<<20 {
-		problems.Add("Settings.MaxResponseBytes", "must be between 1024 and 2097152")
+		problems.Add("MaxResponseBytes", "must be between 1024 and 2097152")
 	}
 }
 
-// ValidateClaims checks a claim mapping. Auto-provisioning needs a username
+// validateClaims checks a claim mapping. Auto-provisioning needs a username
 // and email to create the account from.
-func ValidateClaims(claims ClaimMapping, autoProvision bool, problems *SettingsErrors) {
+func validateClaims(claims ClaimMapping, autoProvision bool, problems *settingsErrors) {
 	for _, claim := range []struct {
 		field string
 		value string
@@ -124,26 +80,26 @@ func ValidateClaims(claims ClaimMapping, autoProvision bool, problems *SettingsE
 		{"MultiFactorAttribute", claims.MultiFactorAttribute},
 	} {
 		if claim.value != "" && claim.value != "user" && !validClaimName(claim.value) {
-			problems.Add("Settings.Claims."+claim.field, "must be user or a valid released-attribute name")
+			problems.Add("Claims."+claim.field, "must be user or a valid released-attribute name")
 		}
 	}
 
 	if claims.Subject == "" {
-		problems.Add("Settings.Claims.Subject", "is required")
+		problems.Add("Claims.Subject", "is required")
 	}
 	if autoProvision {
 		if claims.Username == "" {
-			problems.Add("Settings.Claims.Username", "is required when AutoProvision is enabled")
+			problems.Add("Claims.Username", "is required when AutoProvision is enabled")
 		}
 		if claims.Email == "" {
-			problems.Add("Settings.Claims.Email", "is required when AutoProvision is enabled")
+			problems.Add("Claims.Email", "is required when AutoProvision is enabled")
 		}
 	}
 
 	seenOrganizations := make(map[string]struct{}, len(claims.AllowedHomeOrganizations))
 	for index, organization := range claims.AllowedHomeOrganizations {
 		organization = strings.ToLower(strings.TrimSpace(organization))
-		field := fmt.Sprintf("Settings.Claims.AllowedHomeOrganizations[%d]", index)
+		field := fmt.Sprintf("Claims.AllowedHomeOrganizations[%d]", index)
 		if len(organization) == 0 ||
 			len(organization) > 255 ||
 			strings.ContainsAny(organization, "\x00\r\n @/") {
@@ -155,13 +111,13 @@ func ValidateClaims(claims ClaimMapping, autoProvision bool, problems *SettingsE
 		}
 	}
 	if len(claims.AllowedHomeOrganizations) != 0 && claims.HomeOrganization == "" {
-		problems.Add("Settings.Claims.HomeOrganization", "is required when Settings.Claims.AllowedHomeOrganizations is configured")
+		problems.Add("Claims.HomeOrganization", "is required when Claims.AllowedHomeOrganizations is configured")
 	}
 
 	seenMFAValues := make(map[string]struct{}, len(claims.MultiFactorValues))
 	for index, value := range claims.MultiFactorValues {
 		value = strings.TrimSpace(value)
-		field := fmt.Sprintf("Settings.Claims.MultiFactorValues[%d]", index)
+		field := fmt.Sprintf("Claims.MultiFactorValues[%d]", index)
 		if value == "" || len(value) > 256 || strings.ContainsAny(value, "\x00\r\n") {
 			problems.Add(field, "must contain between 1 and 256 safe characters")
 		} else if _, exists := seenMFAValues[value]; exists {
@@ -171,7 +127,7 @@ func ValidateClaims(claims ClaimMapping, autoProvision bool, problems *SettingsE
 		}
 	}
 	if (claims.MultiFactorAttribute == "") != (len(claims.MultiFactorValues) == 0) {
-		problems.Add("Settings.Claims.MultiFactorValues", "must be configured together with Settings.Claims.MultiFactorAttribute")
+		problems.Add("Claims.MultiFactorValues", "must be configured together with Claims.MultiFactorAttribute")
 	}
 }
 
@@ -200,10 +156,59 @@ func validClaimName(value string) bool {
 	return true
 }
 
-func isLoopbackHost(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
+func (s ExternalAuthenticationProvider) ValidateCAS() error {
+	var problems settingsErrors
+	validateHTTPSURL("BaseURL", s.BaseURL, &problems)
+	if parsed, _ := url.Parse(s.BaseURL); parsed != nil && (parsed.RawQuery != "" || parsed.Fragment != "") {
+		problems.Add("BaseURL", "must not contain a query or fragment")
 	}
-	address := net.ParseIP(host)
-	return address != nil && address.IsLoopback()
+	if s.ValidationPath == "" ||
+		!strings.HasPrefix(s.ValidationPath, "/") ||
+		strings.HasPrefix(s.ValidationPath, "//") ||
+		strings.ContainsAny(s.ValidationPath, "?#\x00\r\n") {
+		problems.Add("ValidationPath", "must be an absolute path without a query or fragment")
+	}
+	validateHTTPBounds(s.Timeout.Duration, s.MaxResponseBytes, &problems)
+	validateClaims(s.Claims, s.AutoProvision, &problems)
+	return problems.Err()
+}
+
+func (s ExternalAuthenticationProvider) ValidateOIDC() error {
+	var problems settingsErrors
+	validateHTTPSURL("Issuer", s.Issuer, &problems)
+	if parsed, _ := url.Parse(s.Issuer); parsed != nil &&
+		(parsed.RawQuery != "" ||
+			parsed.Fragment != "" ||
+			(parsed.Path != "" && strings.HasSuffix(parsed.Path, "/"))) {
+		problems.Add("Issuer", "must not contain a query, fragment, or trailing slash")
+	}
+	if s.ClientID == "" || len(s.ClientID) > 512 || strings.ContainsAny(s.ClientID, "\x00\r\n") {
+		problems.Add("ClientID", "must contain between 1 and 512 safe characters")
+	}
+	if s.ClientSecret == "" ||
+		len(s.ClientSecret) > 4096 ||
+		strings.ContainsAny(s.ClientSecret, "\x00\r\n") {
+		problems.Add("ClientSecret", "must contain between 1 and 4096 safe characters")
+	}
+	seenScopes := make(map[string]struct{}, len(s.Scopes))
+	for index, scope := range s.Scopes {
+		field := fmt.Sprintf("Scopes[%d]", index)
+		if scope == "" || len(scope) > 128 || strings.ContainsAny(scope, "\x00\r\n \t") {
+			problems.Add(field, "must contain between 1 and 128 safe characters")
+			continue
+		}
+		if _, exists := seenScopes[scope]; exists {
+			problems.Add(field, "must be unique")
+		}
+		seenScopes[scope] = struct{}{}
+	}
+	if _, exists := seenScopes["openid"]; !exists {
+		problems.Add("Scopes", "must include openid")
+	}
+	validateHTTPBounds(s.Timeout.Duration, s.MaxResponseBytes, &problems)
+	validateClaims(s.Claims, s.AutoProvision, &problems)
+	if s.Claims.Subject != "sub" {
+		problems.Add("Claims.Subject", "must be sub for an oidc provider")
+	}
+	return problems.Err()
 }

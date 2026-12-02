@@ -5,11 +5,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package plugin
+package externalauth
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -43,38 +42,6 @@ type IdentityProvider interface {
 	Begin(context.Context, BeginRequest) (BeginResponse, error)
 	State(Callback) (string, error)
 	Complete(context.Context, CompleteRequest) (Assertion, error)
-}
-
-// IdentityProviderType builds the identity providers of one sign-in
-// protocol. A plugin registers it with Host.AddIdentityProviderType; each
-// configured provider whose Type matches is then built with New, again
-// whenever the configuration is reloaded.
-type IdentityProviderType interface {
-	// Type is the protocol name a configured provider selects, for example
-	// "oidc". It is unique among the compiled-in plugins.
-	Type() string
-	// New builds the provider definition describes. It validates the
-	// settings it reads and fails rather than guess.
-	New(definition IdentityProviderDefinition) (IdentityProvider, error)
-}
-
-// IdentityProviderDefinition is one configured identity provider. Proctor
-// owns its identity and whether it may create accounts; everything else is
-// the protocol's own, in two documents only the plugin reads.
-type IdentityProviderDefinition struct {
-	ID string
-	// AutoProvision is whether Proctor may create an account for a person
-	// this provider authenticates, so the protocol must release enough to
-	// create one.
-	AutoProvision bool
-	// Settings is the protocol's settings document for this provider, nil
-	// when it is absent. The plugin decodes and validates it, and fails
-	// rather than guess.
-	Settings json.RawMessage
-	// Secrets is the protocol's document of secret values for this
-	// provider, such as a client secret, or nil. Proctor always redacts it
-	// when showing the configuration.
-	Secrets json.RawMessage
 }
 
 // BeginRequest asks a provider to start authentication.

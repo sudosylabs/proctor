@@ -188,7 +188,7 @@ func TestSettingsSetupChecklist(t *testing.T) {
 			cfg.Mail.SecretSealing.EncryptionKey = raw
 		}, done: []string{"mail"}},
 		{name: "external sign-in", change: func(cfg *config.Config) {
-			cfg.Authentication.External.Providers = []config.ExternalAuthenticationProvider{{ID: "cas", Type: "cas", DisplayName: "CAS", Enabled: true}}
+			cfg.Authentication.External.Providers = []config.ExternalAuthenticationProvider{{ID: "cas", Type: "cas", DisplayName: "CAS", Enabled: true, BaseURL: "https://cas.example.edu", ValidationPath: "/validate", Timeout: config.Duration{Duration: time.Second}, MaxResponseBytes: 2048, Claims: config.ClaimMapping{Subject: "user"}}}
 		}, done: []string{"sign_in"}},
 		{name: "setup closed with local login", closed: true, localLogin: true, done: []string{"setup_secret", "sign_in"}},
 		{name: "setup closed with local login disabled", closed: true, done: []string{"setup_secret"}},

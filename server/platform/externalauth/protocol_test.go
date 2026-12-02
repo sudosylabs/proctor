@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package plugin_test
+package externalauth_test
 
 import (
 	"strings"
@@ -13,21 +13,21 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/sudosylabs/proctor/server/plugin"
+	"github.com/sudosylabs/proctor/server/platform/externalauth"
 )
 
 func TestCallbackSingleValue(t *testing.T) {
 	const maxLen = 8
 
 	t.Run("returns the one value", func(t *testing.T) {
-		callback := plugin.Callback{Values: map[string][]string{"code": {"abc"}}}
+		callback := externalauth.Callback{Values: map[string][]string{"code": {"abc"}}}
 		value, err := callback.SingleValue("code", maxLen)
 		require.NoError(t, err)
 		require.Equal(t, "abc", value)
 	})
 
 	t.Run("accepts a value of exactly the maximum length", func(t *testing.T) {
-		callback := plugin.Callback{Values: map[string][]string{"code": {strings.Repeat("a", maxLen)}}}
+		callback := externalauth.Callback{Values: map[string][]string{"code": {strings.Repeat("a", maxLen)}}}
 		value, err := callback.SingleValue("code", maxLen)
 		require.NoError(t, err)
 		require.Equal(t, strings.Repeat("a", maxLen), value)
@@ -49,8 +49,8 @@ func TestCallbackSingleValue(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run("rejects "+test.name, func(t *testing.T) {
-			value, err := plugin.Callback{Values: test.values}.SingleValue("code", maxLen)
-			require.ErrorIs(t, err, plugin.ErrInvalidCallback)
+			value, err := externalauth.Callback{Values: test.values}.SingleValue("code", maxLen)
+			require.ErrorIs(t, err, externalauth.ErrInvalidCallback)
 			require.Empty(t, value)
 		})
 	}
@@ -70,7 +70,7 @@ func TestCallbackOptionalSingleValue(t *testing.T) {
 	}
 	for _, test := range accepted {
 		t.Run("accepts "+test.name, func(t *testing.T) {
-			value, err := plugin.Callback{Values: test.values}.OptionalSingleValue("ticket", maxLen)
+			value, err := externalauth.Callback{Values: test.values}.OptionalSingleValue("ticket", maxLen)
 			require.NoError(t, err)
 			require.Equal(t, test.want, value)
 		})
@@ -87,8 +87,8 @@ func TestCallbackOptionalSingleValue(t *testing.T) {
 	}
 	for _, test := range rejected {
 		t.Run("rejects "+test.name, func(t *testing.T) {
-			value, err := plugin.Callback{Values: test.values}.OptionalSingleValue("ticket", maxLen)
-			require.ErrorIs(t, err, plugin.ErrInvalidCallback)
+			value, err := externalauth.Callback{Values: test.values}.OptionalSingleValue("ticket", maxLen)
+			require.ErrorIs(t, err, externalauth.ErrInvalidCallback)
 			require.Empty(t, value)
 		})
 	}

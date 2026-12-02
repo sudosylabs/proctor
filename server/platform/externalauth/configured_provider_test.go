@@ -16,7 +16,6 @@ import (
 
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
-	"github.com/sudosylabs/proctor/server/plugin"
 )
 
 func bridgeSettings() config.ExternalAuthenticationProvider {
@@ -31,7 +30,7 @@ func TestProviderTakesItsDescriptorFromConfiguration(t *testing.T) {
 	provider := NewProvider(bridgeSettings(), protocol)
 	require.Equal(t, model.ExternalAuthenticationProvider{ID: "campus", DisplayName: "Campus Sign-In", Type: "oidc"}, provider.Descriptor)
 	require.True(t, provider.AutoProvision)
-	require.Equal(t, plugin.IdentityProvider(protocol), provider.Protocol)
+	require.Equal(t, IdentityProvider(protocol), provider.Protocol)
 	settings := bridgeSettings()
 	settings.AutoProvision = false
 	require.False(t, NewProvider(settings, protocol).AutoProvision)
@@ -45,23 +44,23 @@ func TestProviderAssertionNamesTheConfiguredProvider(t *testing.T) {
 		DisplayName: "Student One", FirstName: "Student", LastName: "One", HomeOrganization: "example.edu",
 		Affiliations: []string{"member", "student"}, AuthenticationStrength: model.AuthenticationMultiFactor,
 		AuthenticatedAt: authenticatedAt.UnixMilli(),
-	}, provider.Assertion(plugin.Assertion{
+	}, provider.Assertion(Assertion{
 		Subject: "opaque-subject", Username: "student", Email: "student@example.edu", EmailVerified: true,
 		DisplayName: "Student One", FirstName: "Student", LastName: "One", HomeOrganization: "example.edu",
-		Affiliations: []string{"member", "student"}, AuthenticationStrength: plugin.AuthenticationMultiFactor,
+		Affiliations: []string{"member", "student"}, AuthenticationStrength: AuthenticationMultiFactor,
 		AuthenticatedAt: authenticatedAt,
 	}))
 }
 
-func TestRegistryPresentsConfiguredPluginProviders(t *testing.T) {
-	registry, err := NewRegistry(fakeFactory{providerType: "oidc"})
+func TestRegistryPresentsConfiguredProviders(t *testing.T) {
+	registry, err := NewRegistry(fakeFactory("oidc"))
 	require.NoError(t, err)
 	require.NoError(t, registry.Configure(config.ExternalAuthentication{Providers: []config.ExternalAuthenticationProvider{bridgeSettings()}}))
 	provider, exists := registry.Provider("campus")
 	require.True(t, exists)
 	require.Equal(t, model.ExternalAuthenticationProvider{ID: "campus", DisplayName: "Campus Sign-In", Type: "oidc"}, provider.Descriptor)
 	require.True(t, provider.AutoProvision)
-	_, err = provider.Protocol.Complete(context.Background(), plugin.CompleteRequest{})
-	require.ErrorIs(t, err, plugin.ErrAuthenticationRejected)
+	_, err = provider.Protocol.Complete(context.Background(), CompleteRequest{})
+	require.ErrorIs(t, err, ErrAuthenticationRejected)
 	require.Equal(t, []model.ExternalAuthenticationProvider{provider.Descriptor}, registry.Descriptors())
 }

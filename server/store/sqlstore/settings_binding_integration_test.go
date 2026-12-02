@@ -20,24 +20,22 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 )
 
-func TestSettingsProviderBindingSurvivesJSONBNumericNormalization(t *testing.T) {
+func TestSettingsProviderBindingSurvivesJSONBAndRequiresSameIssuer(t *testing.T) {
 	db := openTestStore(t)
 	sealer, _, err := newSettingsSeed(t).WrappingKey.NewDataKey(model.NewID())
 	require.NoError(t, err)
 	cfg := config.Default()
 	cfg.Authentication.External.Providers = []config.ExternalAuthenticationProvider{{
 		ID: "campus", Type: "oidc",
-		Settings: json.RawMessage(`{"MaxAge":1e3,"Exact":[9007199254740993,1.25e-2]}`),
-		Secrets:  json.RawMessage(`{"ClientSecret":"test-secret"}`),
+		Issuer: "https://first.example.edu", ClientSecret: "test-secret",
 	}}
 	raw, err := sealer.SealCategory("Authentication", cfg)
 	require.NoError(t, err)
 	var stored json.RawMessage
 	require.NoError(t, db.GetMaster().Get(t.Context(), &stored, "SELECT ?::jsonb", string(raw)))
-	require.Contains(t, string(stored), `"MaxAge": 1000`)
 	require.NoError(t, sealer.OpenCategory("Authentication", stored, &cfg))
-	require.JSONEq(t, `{"ClientSecret":"test-secret"}`, string(cfg.Authentication.External.Providers[0].Secrets))
+	require.Equal(t, "test-secret", cfg.Authentication.External.Providers[0].ClientSecret)
 
-	moved := bytes.Replace(stored, []byte("9007199254740993"), []byte("9007199254740992"), 1)
-	require.Error(t, sealer.OpenCategory("Authentication", moved, &cfg), "adjacent integers must remain distinct destinations")
+	moved := bytes.Replace(stored, []byte("first.example.edu"), []byte("second.example.edu"), 1)
+	require.Error(t, sealer.OpenCategory("Authentication", moved, &cfg), "a changed issuer must require a new secret")
 }

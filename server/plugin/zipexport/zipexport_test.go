@@ -10,7 +10,6 @@ package zipexport
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"testing"
 
@@ -46,9 +45,6 @@ type formatRecordingHost struct {
 func (*formatRecordingHost) Logger() *slog.Logger      { return slog.New(slog.DiscardHandler) }
 func (*formatRecordingHost) Settings() json.RawMessage { return nil }
 func (*formatRecordingHost) Secrets() json.RawMessage  { return nil }
-func (*formatRecordingHost) AddIdentityProviderType(plugin.IdentityProviderType) error {
-	return errors.New("not offered")
-}
 func (h *formatRecordingHost) AddExportFormat(format plugin.ExportFormat) error {
 	h.formats = append(h.formats, format)
 	return nil

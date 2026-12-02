@@ -120,13 +120,8 @@ func TestOIDCExternalAuthenticationIntegration(t *testing.T) {
 	oidcProvider := config.ExternalAuthenticationProvider{
 		ID: providerID, Type: "oidc", DisplayName: "Campus OIDC",
 		Enabled: true, AutoProvision: true,
-		Settings: json.RawMessage(`{"Issuer":"` + issuer + `","ClientID":"` + clientID + `",` +
-			`"Scopes":["openid","profile","email"],"Timeout":"5s","MaxResponseBytes":65536,` +
-			`"Claims":{"Subject":"sub","Username":"preferred_username","Email":"email","EmailVerifiedClaim":"email_verified",` +
-			`"FirstName":"given_name","LastName":"family_name","HomeOrganization":"schacHomeOrganization",` +
-			`"Affiliation":"eduPersonAffiliation","AllowedHomeOrganizations":["example.edu"],` +
-			`"MultiFactorAttribute":"amr","MultiFactorValues":["mfa"]}}`),
-		Secrets: json.RawMessage(`{"ClientSecret":"client-secret"}`),
+		Issuer: issuer, ClientID: clientID, Scopes: []string{"openid", "profile", "email"}, Timeout: config.Duration{Duration: 5 * time.Second}, MaxResponseBytes: 65536, Claims: config.ClaimMapping{Subject: "sub", Username: "preferred_username", Email: "email", EmailVerifiedClaim: "email_verified", FirstName: "given_name", LastName: "family_name", HomeOrganization: "schacHomeOrganization", Affiliation: "eduPersonAffiliation", AllowedHomeOrganizations: []string{"example.edu"}, MultiFactorAttribute: "amr", MultiFactorValues: []string{"mfa"}},
+		ClientSecret: "client-secret",
 	}
 	invitationProvider := oidcProvider
 	invitationProvider.ID = invitationProviderID

@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/plugin"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/config"
@@ -75,18 +77,18 @@ func TestPluginReconcilerAppliesSavedChangesOnlyWhenTheyChange(t *testing.T) {
 
 	logger := newTestLogger(t)
 	saved := &changingPluginSettings{}
-	plugins, count, err := ActivateBuiltin(context.Background(), config.Default(), saved, logger, nil, nil)
+	plugins, count, err := ActivateBuiltin(context.Background(), config.Default(), saved, logger, nil, []plugin.Plugin{idPlugin{id: "sample"}})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = plugins.Close(context.Background()) })
-	require.Equal(t, []string{"cas", "oidc", "export.zip"}, activePluginIDs(plugins))
+	require.Equal(t, []string{"export.zip", "sample"}, activePluginIDs(plugins))
 
 	reconciler := NewReconciler(saved, plugins, config.Default(), logger, count)
 	reconciler.check(context.Background())
 	require.Equal(t, 1, saved.lists, "an unchanged count reads nothing beyond startup")
 
-	saved.save(pluginSettingsRow(t, "cas", false))
+	saved.save(pluginSettingsRow(t, "sample", false))
 	reconciler.check(context.Background())
-	require.Equal(t, []string{"oidc", "export.zip"}, activePluginIDs(plugins), "the saved change applies")
+	require.Equal(t, []string{"export.zip"}, activePluginIDs(plugins), "the saved change applies")
 	require.Equal(t, 2, saved.lists)
 
 	reconciler.check(context.Background())
@@ -98,17 +100,17 @@ func TestPluginReconcilerRunsUntilClosedAndChecksWhenTriggered(t *testing.T) {
 
 	logger := newTestLogger(t)
 	saved := &changingPluginSettings{}
-	plugins, count, err := ActivateBuiltin(context.Background(), config.Default(), saved, logger, nil, nil)
+	plugins, count, err := ActivateBuiltin(context.Background(), config.Default(), saved, logger, nil, []plugin.Plugin{idPlugin{id: "sample"}})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = plugins.Close(context.Background()) })
 	reconciler := NewReconciler(saved, plugins, config.Default(), logger, count)
 	reconciler.interval = time.Hour
 	require.NoError(t, reconciler.Start(context.Background()))
 
-	saved.save(pluginSettingsRow(t, "oidc", false))
+	saved.save(pluginSettingsRow(t, "sample", false))
 	reconciler.Trigger()
 	require.Eventually(t, func() bool {
-		return len(activePluginIDs(plugins)) == 2
+		return len(activePluginIDs(plugins)) == 1
 	}, 5*time.Second, 10*time.Millisecond, "a trigger checks at once")
 
 	stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -116,44 +118,6 @@ func TestPluginReconcilerRunsUntilClosedAndChecksWhenTriggered(t *testing.T) {
 	require.NoError(t, reconciler.Close(stop))
 	require.NoError(t, reconciler.Close(stop), "closing twice is harmless")
 }
-
-func TestSignInProvidersFollowTheirPluginBeingTurnedOffAndOn(t *testing.T) {
-	t.Parallel()
-
-	logger := newTestLogger(t)
-	saved := &changingPluginSettings{}
-	plugins, _, err := ActivateBuiltin(context.Background(), config.Default(), saved, logger, nil, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = plugins.Close(context.Background()) })
-
-	settings := config.Default()
-	settings.Authentication.External.Providers = []config.ExternalAuthenticationProvider{{
-		ID: "campus-cas", Type: "cas", DisplayName: "Campus", Enabled: true,
-		Settings: json.RawMessage(`{"BaseURL":"https://cas.example.test/cas","ValidationPath":"/p3/serviceValidate","Timeout":"5s","MaxResponseBytes":65536,"Claims":{"Subject":"user"}}`),
-	}}
-	encoded, err := json.Marshal(settings)
-	require.NoError(t, err)
-	configuration, err := config.NewStore(context.Background(), config.NewMemoryStore(encoded))
-	require.NoError(t, err)
-	registry, err := NewIdentityProviderRegistry(plugins)
-	require.NoError(t, err)
-	require.NoError(t, registry.Configure(settings.Authentication.External))
-	FollowSignInPlugins(plugins, registry, configuration, logger)
-
-	_, exists := registry.Provider("campus-cas")
-	require.True(t, exists)
-
-	plugins.Reconcile(context.Background(), map[string]Settings{"cas": {Enable: boolValue(false)}})
-	_, exists = registry.Provider("campus-cas")
-	require.False(t, exists, "turning the CAS plugin off removes its provider")
-	require.Equal(t, []string{"campus-cas"}, registry.Unavailable())
-
-	plugins.Reconcile(context.Background(), map[string]Settings{"cas": {Enable: boolValue(true)}})
-	_, exists = registry.Provider("campus-cas")
-	require.True(t, exists, "turning it back on restores the provider")
-}
-
-func boolValue(value bool) *bool { return &value }
 
 // pluginSettingsRow is a saved row turning plugin id on or off.
 func pluginSettingsRow(t *testing.T, id model.PluginID, enabled bool) *model.PluginSettings {

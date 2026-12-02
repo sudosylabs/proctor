@@ -25,47 +25,13 @@ import (
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/platform/externalauth"
-	"github.com/sudosylabs/proctor/server/plugin"
 )
 
-// Settings is a CAS provider's settings document.
-type Settings struct {
-	BaseURL          string                    `json:"BaseURL"`
-	ValidationPath   string                    `json:"ValidationPath"`
-	Timeout          config.Duration           `json:"Timeout"`
-	MaxResponseBytes int64                     `json:"MaxResponseBytes"`
-	Claims           externalauth.ClaimMapping `json:"Claims"`
-}
-
-// Validate checks settings for a provider that may or may not create
-// accounts.
-func (s Settings) Validate(autoProvision bool) error {
-	var problems externalauth.SettingsErrors
-	externalauth.ValidateHTTPSURL("Settings.BaseURL", s.BaseURL, &problems)
-	if parsed, _ := url.Parse(s.BaseURL); parsed != nil && (parsed.RawQuery != "" || parsed.Fragment != "") {
-		problems.Add("Settings.BaseURL", "must not contain a query or fragment")
-	}
-	if s.ValidationPath == "" ||
-		!strings.HasPrefix(s.ValidationPath, "/") ||
-		strings.HasPrefix(s.ValidationPath, "//") ||
-		strings.ContainsAny(s.ValidationPath, "?#\x00\r\n") {
-		problems.Add("Settings.ValidationPath", "must be an absolute path without a query or fragment")
-	}
-	externalauth.ValidateHTTPBounds(s.Timeout.Duration, s.MaxResponseBytes, &problems)
-	externalauth.ValidateClaims(s.Claims, autoProvision, &problems)
-	return problems.Err()
-}
+const Type = "cas"
 
 // New builds the CAS provider definition describes. CAS takes no secrets.
-func New(definition plugin.IdentityProviderDefinition) (plugin.IdentityProvider, error) {
-	var settings Settings
-	if err := externalauth.DecodeSettings(definition.Settings, &settings); err != nil {
-		return nil, err
-	}
-	if definition.Secrets != nil {
-		return nil, errors.New("invalid provider settings: Secrets: CAS takes no secrets")
-	}
-	if err := settings.Validate(definition.AutoProvision); err != nil {
+func New(settings config.ExternalAuthenticationProvider) (externalauth.IdentityProvider, error) {
+	if err := settings.ValidateCAS(); err != nil {
 		return nil, err
 	}
 	base, err := url.Parse(settings.BaseURL)
@@ -77,7 +43,7 @@ func New(definition plugin.IdentityProviderDefinition) (plugin.IdentityProvider,
 	validateURL := *base
 	validateURL.Path = strings.TrimSuffix(base.Path, "/") + settings.ValidationPath
 	return &Provider{
-		mapper:      externalauth.NewProfileMapper(definition.ID, definition.AutoProvision, settings.Claims),
+		mapper:      externalauth.NewProfileMapper(settings.ID, settings.AutoProvision, settings.Claims),
 		loginURL:    &loginURL,
 		validateURL: &validateURL,
 		client: externalauth.NewHTTPClient(
@@ -99,13 +65,13 @@ type Provider struct {
 }
 
 func (p *Provider) State(
-	callback plugin.Callback,
+	callback externalauth.Callback,
 ) (string, error) {
 	state, err := callback.SingleValue("state", 256)
 	if err != nil || !model.IsValidCredentialToken(state) {
 		return "", externalauth.Rejected(
 			"resolve CAS callback state",
-			plugin.ErrInvalidCallback,
+			externalauth.ErrInvalidCallback,
 		)
 	}
 	return state, nil
@@ -113,11 +79,11 @@ func (p *Provider) State(
 
 func (p *Provider) Begin(
 	_ context.Context,
-	request plugin.BeginRequest,
-) (plugin.BeginResponse, error) {
+	request externalauth.BeginRequest,
+) (externalauth.BeginResponse, error) {
 	serviceURL, err := casServiceURL(request.CallbackURL, request.State)
 	if err != nil || !model.IsValidCredentialToken(request.Proof) {
-		return plugin.BeginResponse{}, externalauth.InvalidResponse(
+		return externalauth.BeginResponse{}, externalauth.InvalidResponse(
 			"construct CAS login",
 			errors.New("invalid external authentication transaction"),
 		)
@@ -129,28 +95,28 @@ func (p *Provider) Begin(
 		query.Set("renew", "true")
 	}
 	loginURL.RawQuery = query.Encode()
-	return plugin.BeginResponse{RedirectURL: loginURL.String()}, nil
+	return externalauth.BeginResponse{RedirectURL: loginURL.String()}, nil
 }
 
 func (p *Provider) Complete(
 	ctx context.Context,
-	request plugin.CompleteRequest,
-) (plugin.Assertion, error) {
+	request externalauth.CompleteRequest,
+) (externalauth.Assertion, error) {
 	callbackState, err := p.State(request.Callback)
 	if err != nil ||
 		subtle.ConstantTimeCompare(
 			[]byte(callbackState),
 			[]byte(request.State),
 		) != 1 {
-		return plugin.Assertion{}, externalauth.Rejected(
+		return externalauth.Assertion{}, externalauth.Rejected(
 			"validate CAS callback",
-			plugin.ErrInvalidCallback,
+			externalauth.ErrInvalidCallback,
 		)
 	}
 
 	ticket, err := request.Callback.SingleValue("ticket", 2048)
 	if err != nil {
-		return plugin.Assertion{}, externalauth.Rejected(
+		return externalauth.Assertion{}, externalauth.Rejected(
 			"validate CAS callback",
 			err,
 		)
@@ -158,7 +124,7 @@ func (p *Provider) Complete(
 
 	serviceURL, err := casServiceURL(request.CallbackURL, request.State)
 	if err != nil {
-		return plugin.Assertion{}, externalauth.InvalidResponse(
+		return externalauth.Assertion{}, externalauth.InvalidResponse(
 			"construct CAS validation",
 			err,
 		)
@@ -181,7 +147,7 @@ func (p *Provider) Complete(
 		nil,
 	)
 	if err != nil {
-		return plugin.Assertion{}, externalauth.InvalidResponse(
+		return externalauth.Assertion{}, externalauth.InvalidResponse(
 			"construct CAS validation",
 			err,
 		)
@@ -190,7 +156,7 @@ func (p *Provider) Complete(
 	httpRequest.Header.Set("Accept", "application/xml, text/xml")
 	response, err := p.client.Do(httpRequest)
 	if err != nil {
-		return plugin.Assertion{}, externalauth.Unavailable(
+		return externalauth.Assertion{}, externalauth.Unavailable(
 			"validate CAS ticket",
 			err,
 		)
@@ -199,7 +165,7 @@ func (p *Provider) Complete(
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, response.Body)
-		return plugin.Assertion{}, externalauth.Unavailable(
+		return externalauth.Assertion{}, externalauth.Unavailable(
 			"validate CAS ticket",
 			fmt.Errorf("provider status %d", response.StatusCode),
 		)
@@ -207,21 +173,21 @@ func (p *Provider) Complete(
 
 	body, err := io.ReadAll(response.Body)
 	if err != nil {
-		return plugin.Assertion{}, externalauth.InvalidResponse(
+		return externalauth.Assertion{}, externalauth.InvalidResponse(
 			"read CAS validation",
 			err,
 		)
 	}
 
 	if int64(len(body)) > p.maximumResponseBytes {
-		return plugin.Assertion{}, externalauth.InvalidResponse(
+		return externalauth.Assertion{}, externalauth.InvalidResponse(
 			"read CAS validation",
 			externalauth.ErrResponseTooLarge,
 		)
 	}
 
 	if bytes.Contains(bytes.ToUpper(body), []byte("<!DOCTYPE")) {
-		return plugin.Assertion{}, externalauth.InvalidResponse(
+		return externalauth.Assertion{}, externalauth.InvalidResponse(
 			"decode CAS validation",
 			errors.New("document type is not allowed"),
 		)
@@ -231,21 +197,21 @@ func (p *Provider) Complete(
 	decoder := xml.NewDecoder(bytes.NewReader(body))
 	decoder.Strict = true
 	if err := decoder.Decode(&envelope); err != nil {
-		return plugin.Assertion{}, externalauth.InvalidResponse(
+		return externalauth.Assertion{}, externalauth.InvalidResponse(
 			"decode CAS validation",
 			err,
 		)
 	}
 
 	if envelope.Failure != nil {
-		return plugin.Assertion{}, externalauth.Rejected(
+		return externalauth.Assertion{}, externalauth.Rejected(
 			"validate CAS ticket",
 			errors.New("CAS rejected authentication"),
 		)
 	}
 
 	if envelope.Success == nil {
-		return plugin.Assertion{}, externalauth.InvalidResponse(
+		return externalauth.Assertion{}, externalauth.InvalidResponse(
 			"decode CAS validation",
 			errors.New("missing authentication result"),
 		)
@@ -276,7 +242,7 @@ func (p *Provider) Complete(
 		// credentials were entered after the transaction started. That start
 		// is a conservative authentication time.
 		if request.AuthenticationStartedAt.After(authenticatedAt) {
-			return plugin.Assertion{}, externalauth.Rejected("verify fresh CAS authentication", errors.New("fresh authentication time is invalid"))
+			return externalauth.Assertion{}, externalauth.Rejected("verify fresh CAS authentication", errors.New("fresh authentication time is invalid"))
 		}
 
 		authenticatedAt = request.AuthenticationStartedAt
@@ -307,7 +273,7 @@ func (p *Provider) mapperEmailVerified(values map[string][]string) bool {
 	return false
 }
 
-func (p *Provider) mapperClaims() externalauth.ClaimMapping {
+func (p *Provider) mapperClaims() config.ClaimMapping {
 	return p.mapper.Claims()
 }
 
@@ -354,4 +320,4 @@ type attribute struct {
 	Value   string `xml:",chardata"`
 }
 
-var _ plugin.IdentityProvider = (*Provider)(nil)
+var _ externalauth.IdentityProvider = (*Provider)(nil)

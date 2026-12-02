@@ -25,8 +25,18 @@ import (
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/plugin"
 	"github.com/sudosylabs/proctor/server/testlib"
 )
+
+type optionalArchivePlugin struct{}
+
+func (optionalArchivePlugin) Manifest() plugin.Manifest {
+	return plugin.Manifest{ID: "archive", Name: "Archive", EnabledByDefault: true}
+}
+
+func (optionalArchivePlugin) Activate(context.Context, plugin.Host) error { return nil }
+func (optionalArchivePlugin) Deactivate(context.Context) error            { return nil }
 
 func TestPluginSettingsHTTPSavesAuditedSettingsAndRefusesWhatItMust(t *testing.T) {
 	dataSource := os.Getenv("PROCTOR_TEST_DATABASE_URL")
@@ -36,7 +46,8 @@ func TestPluginSettingsHTTPSavesAuditedSettingsAndRefusesWhatItMust(t *testing.T
 		cfg.Authentication.MFA.Enabled = true
 		cfg.Authentication.MFA.EncryptionKey = base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{23}, 32))
 	}
-	node := testlib.Setup(t, testlib.WithConfig(mfaConfig), testlib.WithStore(persistence))
+	node := testlib.Setup(t, testlib.WithConfig(mfaConfig), testlib.WithStore(persistence),
+		testlib.WithPlugins(optionalArchivePlugin{}))
 	bootstrap := performJSONRequest(t, node.Handler(), http.MethodPost, "/api/v1/bootstrap", map[string]any{
 		"bootstrap_secret": testlib.BootstrapSecret,
 		"institution":      map[string]any{"name": "plugin-institution", "display_name": "Plugin Institution"},
@@ -82,19 +93,19 @@ func TestPluginSettingsHTTPSavesAuditedSettingsAndRefusesWhatItMust(t *testing.T
 	}
 
 	before := list()
-	require.Equal(t, pluginItem{ID: "cas", Enabled: true, Settings: "{}"}, before["cas"], "nobody configured CAS yet")
+	require.Equal(t, pluginItem{ID: "archive", Enabled: true, Settings: "{}"}, before["archive"], "archive uses its defaults")
 	require.True(t, before["export.zip"].Required)
 
 	strengthenRoleAdministratorSession(t, node.Handler(), login.Tokens.AccessToken)
-	saved := request(http.MethodPut, "/api/v1/plugins/cas/settings", "turn-cas-off", login.Tokens.AccessToken,
+	saved := request(http.MethodPut, "/api/v1/plugins/archive/settings", "disable-archive", login.Tokens.AccessToken,
 		`{"expected_revision":0,"enabled":false,"settings":"{}"}`)
 	require.Equal(t, http.StatusOK, saved.Code, "save: %d %s", saved.Code, saved.Body.String())
-	replay := request(http.MethodPut, "/api/v1/plugins/cas/settings", "turn-cas-off", login.Tokens.AccessToken,
+	replay := request(http.MethodPut, "/api/v1/plugins/archive/settings", "disable-archive", login.Tokens.AccessToken,
 		`{"expected_revision":0,"enabled":false,"settings":"{}"}`)
 	require.Equal(t, saved.Body.String(), replay.Body.String(), "an exact retry replays the saved result")
-	require.Equal(t, pluginItem{ID: "cas", Enabled: false, Settings: "{}", Revision: 1}, list()["cas"])
+	require.Equal(t, pluginItem{ID: "archive", Enabled: false, Settings: "{}", Revision: 1}, list()["archive"])
 
-	stale := request(http.MethodPut, "/api/v1/plugins/cas/settings", "stale-editor", login.Tokens.AccessToken,
+	stale := request(http.MethodPut, "/api/v1/plugins/archive/settings", "stale-editor", login.Tokens.AccessToken,
 		`{"expected_revision":0,"enabled":true,"settings":"{}"}`)
 	require.Equal(t, http.StatusConflict, stale.Code, "stale: %d %s", stale.Code, stale.Body.String())
 	require.Contains(t, stale.Body.String(), `"code":"plugin.revision_conflict"`)
@@ -104,7 +115,7 @@ func TestPluginSettingsHTTPSavesAuditedSettingsAndRefusesWhatItMust(t *testing.T
 	require.Equal(t, http.StatusConflict, required.Code, "required: %d %s", required.Code, required.Body.String())
 	require.Contains(t, required.Body.String(), `"code":"plugin.required"`)
 
-	invalid := request(http.MethodPut, "/api/v1/plugins/oidc/settings", "bad-settings", login.Tokens.AccessToken,
+	invalid := request(http.MethodPut, "/api/v1/plugins/export.zip/settings", "bad-settings", login.Tokens.AccessToken,
 		`{"expected_revision":0,"enabled":true,"settings":"[1,2]"}`)
 	require.Equal(t, http.StatusBadRequest, invalid.Code, "invalid: %d %s", invalid.Code, invalid.Body.String())
 	require.Contains(t, invalid.Body.String(), `"code":"plugin.invalid"`)

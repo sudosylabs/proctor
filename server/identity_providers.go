@@ -5,23 +5,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 
-package pluginhost
+package server
 
 import (
 	"context"
 	"errors"
 
 	"github.com/sudosylabs/proctor/server/app/identity"
-	"github.com/sudosylabs/proctor/server/config"
-	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/platform/externalauth"
-	"github.com/sudosylabs/proctor/server/plugin"
 )
 
-// IdentityProviders exposes the configured sign-in providers, which plugins
-// implement, to identity.
-func IdentityProviders(registry *externalauth.Registry) identity.ExternalProviderSource {
+// identityProviders exposes the core protocol registry to the identity service.
+func identityProviders(registry *externalauth.Registry) identity.ExternalProviderSource {
 	return identityProviderSource{registry: registry}
 }
 
@@ -43,7 +39,7 @@ func (a identityProviderSource) Provider(
 	return identityProvider{provider: provider}, true
 }
 
-// identityProvider adapts a configured provider to identity and maps plugin
+// identityProvider adapts a configured provider to identity and maps protocol
 // failures to identity's sentinels.
 type identityProvider struct {
 	provider *externalauth.Provider
@@ -61,7 +57,7 @@ func (a identityProvider) Begin(
 	ctx context.Context,
 	request identity.ExternalProviderBeginRequest,
 ) (*identity.ExternalProviderBeginResponse, error) {
-	response, err := a.provider.Protocol.Begin(ctx, plugin.BeginRequest{
+	response, err := a.provider.Protocol.Begin(ctx, externalauth.BeginRequest{
 		CallbackURL:         request.CallbackURL,
 		State:               request.State,
 		Proof:               request.Proof,
@@ -76,7 +72,7 @@ func (a identityProvider) Begin(
 func (a identityProvider) State(
 	callback model.ExternalAuthenticationCallback,
 ) (string, error) {
-	state, err := a.provider.Protocol.State(plugin.Callback{Values: callback.Values})
+	state, err := a.provider.Protocol.State(externalauth.Callback{Values: callback.Values})
 	if err != nil {
 		return "", mapExternalProviderError(err)
 	}
@@ -87,11 +83,11 @@ func (a identityProvider) Complete(
 	ctx context.Context,
 	request identity.ExternalProviderCompleteRequest,
 ) (*model.ExternalAuthenticationAssertion, error) {
-	assertion, err := a.provider.Protocol.Complete(ctx, plugin.CompleteRequest{
+	assertion, err := a.provider.Protocol.Complete(ctx, externalauth.CompleteRequest{
 		CallbackURL:             request.CallbackURL,
 		State:                   request.State,
 		Proof:                   request.Proof,
-		Callback:                plugin.Callback{Values: request.Callback.Values},
+		Callback:                externalauth.Callback{Values: request.Callback.Values},
 		AuthenticationStartedAt: request.AuthenticationStartedAt,
 	})
 	if err != nil {
@@ -100,44 +96,17 @@ func (a identityProvider) Complete(
 	return a.provider.Assertion(assertion), nil
 }
 
-// mapExternalProviderError classifies a plugin failure with identity's
+// mapExternalProviderError classifies a provider failure with identity's
 // sentinel; an unclassified failure passes through unchanged.
 func mapExternalProviderError(err error) error {
 	switch {
-	case errors.Is(err, plugin.ErrAuthenticationRejected):
+	case errors.Is(err, externalauth.ErrAuthenticationRejected):
 		return identity.ErrExternalAuthenticationRejected
-	case errors.Is(err, plugin.ErrInvalidResponse):
+	case errors.Is(err, externalauth.ErrInvalidResponse):
 		return identity.ErrExternalAuthenticationInvalid
-	case errors.Is(err, plugin.ErrProviderUnavailable):
+	case errors.Is(err, externalauth.ErrProviderUnavailable):
 		return identity.ErrExternalAuthenticationUnavailable
 	default:
 		return err
 	}
-}
-
-// NewIdentityProviderRegistry builds the provider registry on the sign-in
-// protocols the active plugins offer.
-func NewIdentityProviderRegistry(plugins *Host) (*externalauth.Registry, error) {
-	return externalauth.NewRegistry(plugins.IdentityProviderTypes()...)
-}
-
-// FollowSignInPlugins rebuilds the configured providers whenever plugins
-// change, so turning a sign-in plugin on or off applies without a restart.
-// A failure keeps the previous providers and is logged.
-func FollowSignInPlugins(
-	plugins *Host,
-	registry *externalauth.Registry,
-	configuration *config.Store,
-	logger *logging.Logger,
-) {
-	plugins.AddChangeListener(func() {
-		if err := registry.Reload(configuration.Get().Authentication.External, plugins.IdentityProviderTypes()...); err != nil {
-			logger.Error("could not rebuild external authentication providers after a plugin change", logging.Err(err))
-			return
-		}
-		for _, id := range registry.Unavailable() {
-			logger.Warn("external authentication provider is unavailable: its sign-in plugin is turned off or has failed",
-				logging.String("provider_id", id))
-		}
-	})
 }

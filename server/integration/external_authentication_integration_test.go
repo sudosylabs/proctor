@@ -80,11 +80,7 @@ func TestCASExternalAuthenticationIntegration(t *testing.T) {
 	casProvider := config.ExternalAuthenticationProvider{
 		ID: providerID, Type: "cas", DisplayName: "Campus CAS",
 		Enabled: true, AutoProvision: true,
-		Settings: json.RawMessage(`{"BaseURL":"` + casServer.URL + `/cas",` +
-			`"ValidationPath":"/p3/serviceValidate","Timeout":"5s","MaxResponseBytes":65536,` +
-			`"Claims":{"Subject":"user","Username":"uid","Email":"mail","FirstName":"givenName","LastName":"sn",` +
-			`"HomeOrganization":"schacHomeOrganization","AllowedHomeOrganizations":["example.edu"],` +
-			`"TrustEmail":true,"MultiFactorAttribute":"authnContext","MultiFactorValues":["mfa"]}}`),
+		BaseURL: casServer.URL + "/cas", ValidationPath: "/p3/serviceValidate", Timeout: config.Duration{Duration: 5 * time.Second}, MaxResponseBytes: 65536, Claims: config.ClaimMapping{Subject: "user", Username: "uid", Email: "mail", FirstName: "givenName", LastName: "sn", HomeOrganization: "schacHomeOrganization", AllowedHomeOrganizations: []string{"example.edu"}, TrustEmail: true, MultiFactorAttribute: "authnContext", MultiFactorValues: []string{"mfa"}},
 	}
 	connectionProvider := casProvider
 	connectionProvider.ID = connectionProviderID

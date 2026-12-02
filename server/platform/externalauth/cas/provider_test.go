@@ -9,7 +9,6 @@ package cas
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -23,7 +22,6 @@ import (
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/platform/externalauth"
-	"github.com/sudosylabs/proctor/server/plugin"
 )
 
 func TestProviderLoginAndAuthentication(t *testing.T) {
@@ -66,7 +64,7 @@ func TestProviderLoginAndAuthentication(t *testing.T) {
 	provider := created.(*Provider)
 	challenge, err := provider.Begin(
 		context.Background(),
-		plugin.BeginRequest{
+		externalauth.BeginRequest{
 			CallbackURL: callbackURL, State: state, Proof: proof,
 		},
 	)
@@ -77,9 +75,9 @@ func TestProviderLoginAndAuthentication(t *testing.T) {
 	require.Equal(t, serviceURL, parsed.Query().Get("service"))
 	assertion, err := provider.Complete(
 		context.Background(),
-		plugin.CompleteRequest{
+		externalauth.CompleteRequest{
 			CallbackURL: callbackURL, State: state, Proof: proof,
-			Callback: plugin.Callback{
+			Callback: externalauth.Callback{
 				Values: map[string][]string{
 					"state":  {state},
 					"ticket": {ticket},
@@ -92,7 +90,7 @@ func TestProviderLoginAndAuthentication(t *testing.T) {
 	require.Equal(t, "student.name", assertion.Username)
 	require.Equal(t, "student.name@example.edu", assertion.Email)
 	require.True(t, assertion.EmailVerified)
-	require.Equal(t, plugin.AuthenticationMultiFactor, assertion.AuthenticationStrength)
+	require.Equal(t, externalauth.AuthenticationMultiFactor, assertion.AuthenticationStrength)
 	require.Len(t, assertion.Affiliations, 2)
 }
 
@@ -107,17 +105,17 @@ func TestProviderRejectsFailureAndUnsafeXML(t *testing.T) {
 			response: `<cas:serviceResponse xmlns:cas="urn:cas">
 			  <cas:authenticationFailure code="INVALID_TICKET">rejected</cas:authenticationFailure>
 			</cas:serviceResponse>`,
-			wantError: plugin.ErrAuthenticationRejected,
+			wantError: externalauth.ErrAuthenticationRejected,
 		},
 		{
 			name:      "document type",
 			response:  `<!DOCTYPE serviceResponse><serviceResponse/>`,
-			wantError: plugin.ErrInvalidResponse,
+			wantError: externalauth.ErrInvalidResponse,
 		},
 		{
 			name:      "missing success",
 			response:  `<cas:serviceResponse xmlns:cas="urn:cas"/>`,
-			wantError: plugin.ErrInvalidResponse,
+			wantError: externalauth.ErrInvalidResponse,
 		},
 	}
 	for _, test := range tests {
@@ -167,12 +165,12 @@ func TestProviderRedactsTicketFromTransportErrors(t *testing.T) {
 func completeRequest(
 	state string,
 	ticket string,
-) plugin.CompleteRequest {
-	return plugin.CompleteRequest{
+) externalauth.CompleteRequest {
+	return externalauth.CompleteRequest{
 		CallbackURL: "https://proctor.example.edu/callback",
 		State:       state,
 		Proof:       model.NewCredentialToken(),
-		Callback: plugin.Callback{
+		Callback: externalauth.Callback{
 			Values: map[string][]string{
 				"state":  {state},
 				"ticket": {ticket},
@@ -181,53 +179,34 @@ func completeRequest(
 	}
 }
 
-// testProvider is a configured CAS provider: Proctor's envelope and the
-// plugin's own settings.
 type testProvider struct {
-	ID            string
-	AutoProvision bool
-	Settings      Settings
+	config.ExternalAuthenticationProvider
+}
+
+func (p testProvider) build() (externalauth.IdentityProvider, error) {
+	return New(p.ExternalAuthenticationProvider)
 }
 
 func testSettings(
 	baseURL string,
 ) testProvider {
-	return testProvider{
+	return testProvider{config.ExternalAuthenticationProvider{Type: Type, DisplayName: "Campus", Enabled: true,
 		ID: "campus-cas", AutoProvision: true,
-		Settings: Settings{
-			BaseURL: baseURL, ValidationPath: "/p3/serviceValidate",
-			Timeout:          config.Duration{Duration: 5 * time.Second},
-			MaxResponseBytes: 64 * 1024,
-			Claims: externalauth.ClaimMapping{
-				Subject: "user", Username: "uid", Email: "mail",
-				FirstName: "givenName", LastName: "sn",
-				HomeOrganization:         "schacHomeOrganization",
-				Affiliation:              "eduPersonAffiliation",
-				AllowedHomeOrganizations: []string{"example.edu"},
-				TrustEmail:               true,
-				MultiFactorAttribute:     "authnContext",
-				MultiFactorValues:        []string{"mfa"},
-			},
+
+		BaseURL: baseURL, ValidationPath: "/p3/serviceValidate",
+		Timeout:          config.Duration{Duration: 5 * time.Second},
+		MaxResponseBytes: 64 * 1024,
+		Claims: config.ClaimMapping{
+			Subject: "user", Username: "uid", Email: "mail",
+			FirstName: "givenName", LastName: "sn",
+			HomeOrganization:         "schacHomeOrganization",
+			Affiliation:              "eduPersonAffiliation",
+			AllowedHomeOrganizations: []string{"example.edu"},
+			TrustEmail:               true,
+			MultiFactorAttribute:     "authnContext",
+			MultiFactorValues:        []string{"mfa"},
 		},
-	}
-}
-
-func (p testProvider) definition() plugin.IdentityProviderDefinition {
-	encoded, err := json.Marshal(p.Settings)
-	if err != nil {
-		panic(err)
-	}
-	return plugin.IdentityProviderDefinition{ID: p.ID, AutoProvision: p.AutoProvision, Settings: encoded}
-}
-
-func (p testProvider) build() (plugin.IdentityProvider, error) {
-	return New(p.definition())
-}
-
-func (p testProvider) Envelope() config.ExternalAuthenticationProvider {
-	return config.ExternalAuthenticationProvider{
-		ID: p.ID, Type: Type, DisplayName: "Campus CAS", Enabled: true,
-		AutoProvision: p.AutoProvision, Settings: p.definition().Settings,
+	},
 	}
 }
 
@@ -256,7 +235,7 @@ func TestProviderFreshProofRenewsAtLoginAndValidation(t *testing.T) {
 			defer server.Close()
 			settings := testSettings(server.URL)
 			settings.AutoProvision = false
-			settings.Settings.Claims.AllowedHomeOrganizations = nil
+			settings.Claims.AllowedHomeOrganizations = nil
 			created, err := settings.build()
 			require.NoError(t, err)
 			provider := created.(*Provider)
@@ -265,14 +244,14 @@ func TestProviderFreshProofRenewsAtLoginAndValidation(t *testing.T) {
 			state := model.NewCredentialToken()
 			request := completeRequest(state, "ST-fresh")
 			request.AuthenticationStartedAt = now.Add(-time.Second)
-			start, err := provider.Begin(context.Background(), plugin.BeginRequest{CallbackURL: request.CallbackURL, State: state, Proof: request.Proof, FreshAuthentication: true})
+			start, err := provider.Begin(context.Background(), externalauth.BeginRequest{CallbackURL: request.CallbackURL, State: state, Proof: request.Proof, FreshAuthentication: true})
 			require.NoError(t, err)
 			u, _ := url.Parse(start.RedirectURL)
 			require.Equal(t, "true", u.Query().Get("renew"), "CAS login did not request new primary proof")
 			assertion, err := provider.Complete(context.Background(), request)
 			require.True(t, validated, "ticket was not validated")
 			if reject {
-				require.ErrorIs(t, err, plugin.ErrAuthenticationRejected)
+				require.ErrorIs(t, err, externalauth.ErrAuthenticationRejected)
 				require.Zero(t, assertion)
 			} else {
 				require.NoError(t, err, "fresh CAS proof")

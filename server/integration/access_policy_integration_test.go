@@ -19,6 +19,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -53,7 +54,7 @@ func TestAccessPolicyTwoNodePostgreSQLFenceAndSafeRevisionFanout(t *testing.T) {
 		cfg.Authentication.External.Providers = []config.ExternalAuthenticationProvider{{
 			ID: "campus", Type: "cas", DisplayName: "Campus",
 			Enabled: true, AutoProvision: true,
-			Settings: json.RawMessage(`{"BaseURL":"https://cas.example.edu/cas","ValidationPath":"/p3/serviceValidate","Timeout":"5s","MaxResponseBytes":65536,"Claims":{"Subject":"user","Username":"uid","Email":"mail"}}`),
+			BaseURL: "https://cas.example.edu/cas", ValidationPath: "/p3/serviceValidate", Timeout: config.Duration{Duration: 5 * time.Second}, MaxResponseBytes: 65536, Claims: config.ClaimMapping{Subject: "user", Username: "uid", Email: "mail"},
 		}}
 	}
 	primary := testlib.Setup(t, testlib.WithConfig(mfaConfig), testlib.WithStore(primaryStore), testlib.WithCluster(primaryCluster))

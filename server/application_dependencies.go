@@ -25,7 +25,6 @@ import (
 	"github.com/sudosylabs/proctor/server/platform/modelgateway/anthropic"
 	"github.com/sudosylabs/proctor/server/platform/modelgateway/openaicompat"
 	"github.com/sudosylabs/proctor/server/platform/modelgateway/openairesponses"
-	"github.com/sudosylabs/proctor/server/pluginhost"
 	"github.com/sudosylabs/proctor/server/secretseal"
 )
 
@@ -103,7 +102,7 @@ func applicationDependencies(
 		MailMetricsReader:    mailMetricsReader,
 		MFASecretSealer:      mfaSecretSealer,
 		MailSecretSealer:     mailSecretSealer,
-		Registry:             pluginhost.IdentityProviders(capabilities.externalAuthentication),
+		Registry:             identityProviders(capabilities.externalAuthentication),
 		FileContent:          content,
 		DesktopBuildCatalog:  desktopBuilds,
 		NodeID:               capabilities.nodeID,

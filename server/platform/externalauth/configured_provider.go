@@ -10,20 +10,19 @@ package externalauth
 import (
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
-	"github.com/sudosylabs/proctor/server/plugin"
 )
 
 // Provider is one configured external sign-in provider. Its descriptor and
-// auto-provisioning come from configuration; Protocol is the plugin's
-// provider that runs the sign-in, and fails with the plugin.Err* sentinels.
+// auto-provisioning come from configuration; Protocol is the core
+// provider that runs the sign-in, and fails with the Err* sentinels.
 type Provider struct {
 	Descriptor    model.ExternalAuthenticationProvider
 	AutoProvision bool
-	Protocol      plugin.IdentityProvider
+	Protocol      IdentityProvider
 }
 
 // NewProvider presents protocol as the provider settings configure.
-func NewProvider(settings config.ExternalAuthenticationProvider, protocol plugin.IdentityProvider) *Provider {
+func NewProvider(settings config.ExternalAuthenticationProvider, protocol IdentityProvider) *Provider {
 	return &Provider{
 		Descriptor: model.ExternalAuthenticationProvider{
 			ID: settings.ID, DisplayName: settings.DisplayName, Type: settings.Type,
@@ -35,7 +34,7 @@ func NewProvider(settings config.ExternalAuthenticationProvider, protocol plugin
 
 // Assertion is the protocol's assertion as this provider's: ProviderID is
 // the provider's configured ID.
-func (p *Provider) Assertion(assertion plugin.Assertion) *model.ExternalAuthenticationAssertion {
+func (p *Provider) Assertion(assertion Assertion) *model.ExternalAuthenticationAssertion {
 	return &model.ExternalAuthenticationAssertion{
 		ProviderID:             p.Descriptor.ID,
 		Subject:                assertion.Subject,

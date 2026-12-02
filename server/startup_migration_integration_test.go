@@ -61,7 +61,7 @@ func TestNewAutomaticallyMigratesAnEmptyDatabase(t *testing.T) {
 	stop()
 
 	_, err = database.Settings().Save(ctx, &store.SettingsSave{
-		Category: "Log", ExpectedRevision: 1, Value: json.RawMessage(`{"MaxFieldBytes":-1}`),
+		Category: "Log", ExpectedRevision: 1, ExpectedRevisions: initialSettingsRevisions(), Value: json.RawMessage(`{"MaxFieldBytes":-1}`),
 		Author: store.SettingsAuthor{Kind: store.SettingsAuthorOperator, OSUser: "test-operator"},
 	})
 	require.NoError(t, err)
@@ -111,7 +111,7 @@ func TestNodeServesStaticTLSFromStoredSettings(t *testing.T) {
 	value, err := sealer.SealCategory("Server", cfg)
 	require.NoError(t, err)
 	require.NotContains(t, string(value), "BEGIN PRIVATE KEY")
-	_, err = database.Settings().Save(ctx, &store.SettingsSave{Category: "Server", ExpectedRevision: 1, Value: value,
+	_, err = database.Settings().Save(ctx, &store.SettingsSave{Category: "Server", ExpectedRevision: 1, ExpectedRevisions: initialSettingsRevisions(), Value: value,
 		Author: store.SettingsAuthor{Kind: store.SettingsAuthorOperator, OSUser: "test-operator"}})
 	require.NoError(t, err)
 
@@ -232,4 +232,12 @@ func newStartupMigrationDatabase(t *testing.T, ctx context.Context) string {
 	})
 	parsed.Path = "/" + name
 	return parsed.String()
+}
+
+func initialSettingsRevisions() map[string]int64 {
+	revisions := make(map[string]int64)
+	for _, category := range config.Categories() {
+		revisions[string(category)] = 1
+	}
+	return revisions
 }

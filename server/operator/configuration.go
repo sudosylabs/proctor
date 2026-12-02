@@ -114,6 +114,9 @@ func editConfiguration(ctx context.Context, environment config.Environment, cate
 	if err != nil {
 		return err
 	}
+	if snapshot.Current[string(category)] != current.Revision {
+		return store.NewErrConflict("settings", "revision", nil)
+	}
 	previous := snapshot.Config
 	// A corrupt current row can still be recovered using a valid revision.
 	_ = sealer.OpenCategory(category, current.Value, &previous)
@@ -134,7 +137,7 @@ func editConfiguration(ctx context.Context, environment config.Environment, cate
 		paths = append(paths, change.Path)
 	}
 	_, err = persistence.Save(ctx, &store.SettingsSave{
-		Category: string(category), ExpectedRevision: current.Revision, Value: document,
+		Category: string(category), ExpectedRevision: current.Revision, ExpectedRevisions: snapshot.Current, Value: document,
 		Author: store.SettingsAuthor{Kind: store.SettingsAuthorOperator, OSUser: osUser}, ChangedPaths: paths,
 	})
 	return err

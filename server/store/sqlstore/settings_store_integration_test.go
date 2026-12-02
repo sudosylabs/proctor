@@ -95,7 +95,7 @@ func TestSettingsSaveFencesRevisionAndNotifiesAfterCommit(t *testing.T) {
 	require.NoError(t, listener.Listen(settingsNotificationChannel))
 
 	save := &store.SettingsSave{
-		Category: "Log", ExpectedRevision: 1, Value: json.RawMessage(`{"MaxFieldBytes":123}`),
+		Category: "Log", ExpectedRevision: 1, ExpectedRevisions: readSettingsRevisions(t, persistence), Value: json.RawMessage(`{"MaxFieldBytes":123}`),
 		Author:       store.SettingsAuthor{Kind: store.SettingsAuthorUser, UserID: model.NewUserID()},
 		ChangedPaths: []string{"Log.MaxFieldBytes"},
 	}
@@ -136,4 +136,44 @@ func TestSettingsSaveFencesRevisionAndNotifiesAfterCommit(t *testing.T) {
 		t.Fatalf("revision conflict notified: %+v", event)
 	case <-time.After(100 * time.Millisecond):
 	}
+}
+
+func TestSettingsSaveFencesTheOtherValidatedCategories(t *testing.T) {
+	db := openTestStore(t)
+	ctx := t.Context()
+	persistence := db.Settings()
+	input := newSettingsSeed(t)
+	_, err := persistence.Seed(ctx, input)
+	require.NoError(t, err)
+	revisions := readSettingsRevisions(t, persistence)
+
+	// Both operators finish validation against the same snapshot before either
+	// saves. The target row of the second save has never changed.
+	author := store.SettingsAuthor{Kind: store.SettingsAuthorOperator, OSUser: input.OSUser}
+	first := &store.SettingsSave{
+		Category: "Cache", ExpectedRevision: 1, ExpectedRevisions: revisions, Author: author,
+		Value: json.RawMessage(`{"Backend":"redis"}`),
+	}
+	second := &store.SettingsSave{
+		Category: "Cluster", ExpectedRevision: 1, ExpectedRevisions: revisions, Author: author,
+		Value: json.RawMessage(`{"Backend":"memberlist"}`),
+	}
+	_, err = persistence.Save(ctx, first)
+	require.NoError(t, err)
+	_, err = persistence.Save(ctx, second)
+	require.ErrorAs(t, err, new(*store.ErrConflict))
+	history, err := persistence.ListHistory(ctx, "Cluster")
+	require.NoError(t, err)
+	require.Len(t, history, 1)
+}
+
+func readSettingsRevisions(t *testing.T, persistence store.SettingsStore) map[string]int64 {
+	t.Helper()
+	rows, err := persistence.ListCategories(t.Context())
+	require.NoError(t, err)
+	revisions := make(map[string]int64, len(rows))
+	for _, row := range rows {
+		revisions[row.Category] = row.Revision
+	}
+	return revisions
 }

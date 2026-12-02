@@ -103,7 +103,9 @@ func TestSettingsWatcherAppliesNotificationsAndKeepsPolling(t *testing.T) {
 		t.Helper()
 		value, err := sealer.SealCategory(category, cfg)
 		require.NoError(t, err)
-		_, err = writer.Settings().Save(ctx, &store.SettingsSave{Category: string(category), ExpectedRevision: expected,
+		current, err := Load(ctx, writer.Settings(), sealer)
+		require.NoError(t, err)
+		_, err = writer.Settings().Save(ctx, &store.SettingsSave{Category: string(category), ExpectedRevision: expected, ExpectedRevisions: current.Current,
 			Value: value, Author: store.SettingsAuthor{Kind: store.SettingsAuthorOperator, OSUser: "test-operator"}})
 		require.NoError(t, err)
 	}

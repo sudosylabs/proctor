@@ -51,11 +51,12 @@ type SettingsRevision struct {
 }
 
 type SettingsSave struct {
-	Category         string
-	ExpectedRevision int64
-	Value            json.RawMessage
-	Author           SettingsAuthor
-	ChangedPaths     []string
+	Category          string
+	ExpectedRevision  int64
+	ExpectedRevisions map[string]int64
+	Value             json.RawMessage
+	Author            SettingsAuthor
+	ChangedPaths      []string
 }
 
 type SettingsKeyCopy struct {

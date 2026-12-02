@@ -106,13 +106,8 @@ func (s SQLSettingsStore) Save(ctx context.Context, input *store.SettingsSave) (
 	}
 	db := s.GetMaster()
 	result, err := runSQLTransaction(ctx, db.Begin, "save settings", func(ctx context.Context, tx *sqlxTxWrapper) (store.SettingsCategory, error) {
-		var current int64
-		err := tx.Get(ctx, &current, `SELECT revision FROM category_settings WHERE category = ? FOR UPDATE`, input.Category)
-		if err != nil {
-			return store.SettingsCategory{}, translateError("settings", input.Category, err)
-		}
-		if current != input.ExpectedRevision {
-			return store.SettingsCategory{}, store.NewErrConflict("settings", "revision", nil)
+		if err := lockSettingsRevisions(ctx, tx, input); err != nil {
+			return store.SettingsCategory{}, err
 		}
 		at, err := databaseWallTime(ctx, tx)
 		if err != nil {
@@ -141,6 +136,37 @@ func (s SQLSettingsStore) Save(ctx context.Context, input *store.SettingsSave) (
 		s.settings.Diagnostics.WarnContext(ctx, "could not notify nodes of a settings change", logging.String("category", result.Category))
 	}
 	return result, nil
+}
+
+// Lock every row in the same category order, taking the stronger lock only
+// on the row being edited. The shared seed lock also fences new categories.
+func lockSettingsRevisions(ctx context.Context, tx *sqlxTxWrapper, input *store.SettingsSave) error {
+	if err := lockAdvisoryShared(ctx, tx, advisoryLockKey("seed-settings")); err != nil {
+		return err
+	}
+	var before, after []settingsCategoryRow
+	if err := tx.Select(ctx, &before, `SELECT category, revision FROM category_settings
+		WHERE category < ? ORDER BY category FOR SHARE`, input.Category); err != nil {
+		return err
+	}
+	var current int64
+	if err := tx.Get(ctx, &current, `SELECT revision FROM category_settings WHERE category = ? FOR UPDATE`, input.Category); err != nil {
+		return translateError("settings", input.Category, err)
+	}
+	if err := tx.Select(ctx, &after, `SELECT category, revision FROM category_settings
+		WHERE category > ? ORDER BY category FOR SHARE`, input.Category); err != nil {
+		return err
+	}
+	if len(before)+len(after)+1 != len(input.ExpectedRevisions) ||
+		current != input.ExpectedRevision || current != input.ExpectedRevisions[input.Category] {
+		return store.NewErrConflict("settings", "revision", nil)
+	}
+	for _, row := range append(before, after...) {
+		if row.Revision != input.ExpectedRevisions[row.Category] {
+			return store.NewErrConflict("settings", "revision", nil)
+		}
+	}
+	return nil
 }
 
 func recordSettingsAudit(ctx context.Context, tx *sqlxTxWrapper, revision store.SettingsCategory, author store.SettingsAuthor, paths []string) error {

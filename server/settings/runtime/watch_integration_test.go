@@ -168,7 +168,13 @@ func TestSettingsWatcherAppliesNotificationsAndKeepsPolling(t *testing.T) {
 	require.Equal(t, "2", applied("Log"), "polling watcher should start with the newest valid revision")
 	candidate.Log = restarted.Config.Clone().Log
 	candidate.Log.Targets[0].Level = "warn"
+	listenerID := running.AddCategoryListener("Log", func(_, _ config.Config) error { return errors.New("private fixture") })
 	save("Log", 3, candidate)
+	require.Eventually(t, func() bool {
+		nodes, listErr := reader.Settings().ListLiveNodes(ctx)
+		return listErr == nil && len(nodes) == 1 && nodes[0].ApplyErrors["Log"] == "settings.apply_failed" && nodes[0].AppliedRevisions["Log"] == 2
+	}, 10*time.Second, 15*time.Millisecond)
+	running.RemoveListener(listenerID)
 	require.Eventually(t, func() bool { return applied("Log") == "4" && running.Get().Log.Targets[0].Level == "warn" },
 		10*time.Second, 15*time.Millisecond)
 }

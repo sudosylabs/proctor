@@ -119,10 +119,11 @@ func (s SQLSettingsStore) ListLiveNodes(ctx context.Context) ([]store.SettingsNo
 		Address       string          `db:"advertise_address"`
 		Revisions     json.RawMessage `db:"applied_revisions"`
 		Pending       pq.StringArray  `db:"restart_pending"`
+		ApplyErrors   json.RawMessage `db:"apply_errors"`
 		Fallbacks     json.RawMessage `db:"fallbacks"`
 	}
 	if readErr := db.Select(ctx, &rows, `SELECT node.node_id, node.settings_key_id, node.hostname, node.advertise_address,
-		node.applied_revisions, node.restart_pending, node.fallbacks FROM node_settings node
+		node.applied_revisions, node.restart_pending, node.fallbacks, node.apply_errors FROM node_settings node
 		JOIN serving_node_leases lease ON lease.node_id = node.node_id
 		WHERE lease.expires_at > ? ORDER BY node.node_id`, at); readErr != nil {
 		return nil, readErr
@@ -135,6 +136,9 @@ func (s SQLSettingsStore) ListLiveNodes(ctx context.Context) ([]store.SettingsNo
 			return nil, decodeErr
 		}
 		if decodeErr := json.Unmarshal(row.Fallbacks, &node.Fallbacks); decodeErr != nil {
+			return nil, decodeErr
+		}
+		if decodeErr := json.Unmarshal(row.ApplyErrors, &node.ApplyErrors); decodeErr != nil {
 			return nil, decodeErr
 		}
 		nodes = append(nodes, node)
@@ -487,6 +491,14 @@ func (s SQLSettingsStore) UpsertNode(ctx context.Context, node *store.SettingsNo
 	if marshalErr != nil {
 		return marshalErr
 	}
+	applyErrors := node.ApplyErrors
+	if applyErrors == nil {
+		applyErrors = map[string]string{}
+	}
+	encodedErrors, marshalErr := json.Marshal(applyErrors)
+	if marshalErr != nil {
+		return marshalErr
+	}
 	pending := node.RestartPending
 	if pending == nil {
 		pending = []string{}
@@ -514,16 +526,17 @@ func (s SQLSettingsStore) UpsertNode(ctx context.Context, node *store.SettingsNo
 		}
 		var persisted time.Time
 		err = tx.Get(ctx, &persisted, `INSERT INTO node_settings (node_id, settings_key_id, data_key_id, hostname, advertise_address,
-			applied_revisions, restart_pending, fallbacks, started_at, seen_at)
-			SELECT ?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?, ?
+			applied_revisions, restart_pending, fallbacks, apply_errors, started_at, seen_at)
+			SELECT ?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?::jsonb, ?, ?
 			WHERE EXISTS (SELECT 1 FROM serving_node_leases WHERE node_id = ? AND expires_at > ?)
 			ON CONFLICT (node_id) DO UPDATE SET settings_key_id = EXCLUDED.settings_key_id, data_key_id = EXCLUDED.data_key_id,
 			hostname = EXCLUDED.hostname, advertise_address = EXCLUDED.advertise_address,
-			applied_revisions = EXCLUDED.applied_revisions, restart_pending = EXCLUDED.restart_pending, fallbacks = EXCLUDED.fallbacks,
+			applied_revisions = EXCLUDED.applied_revisions, restart_pending = EXCLUDED.restart_pending,
+			fallbacks = EXCLUDED.fallbacks, apply_errors = EXCLUDED.apply_errors,
 			started_at = LEAST(node_settings.started_at, EXCLUDED.started_at),
 			seen_at = GREATEST(node_settings.seen_at, EXCLUDED.seen_at)
 			RETURNING started_at`, node.NodeID, node.SettingsKeyID, node.DataKeyID, node.Hostname, node.AdvertiseAddress,
-			string(applied), pq.Array(pending), string(fallbacks), model.TimeUTC(started), at, node.NodeID, at)
+			string(applied), pq.Array(pending), string(fallbacks), string(encodedErrors), model.TimeUTC(started), at, node.NodeID, at)
 		if errors.Is(err, sql.ErrNoRows) {
 			return node.StartedAt, nil
 		}

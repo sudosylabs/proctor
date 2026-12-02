@@ -3780,6 +3780,7 @@ CREATE TABLE node_settings (
     hostname varchar(255) NOT NULL,
     advertise_address varchar(512) NOT NULL,
     applied_revisions jsonb NOT NULL CHECK (jsonb_typeof(applied_revisions) = 'object'),
+    apply_errors jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(apply_errors) = 'object'),
     restart_pending text[] NOT NULL,
     fallbacks jsonb NOT NULL DEFAULT '[]'::jsonb,
     started_at timestamptz NOT NULL,

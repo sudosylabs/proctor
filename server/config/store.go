@@ -94,10 +94,7 @@ func (s *Store) Describe() string {
 	return s.backing.String()
 }
 
-// Reload re-reads the backing source. Only Log and Authentication.External
-// take new values; other changes are named in RestartRequired. The change is
-// committed only after every listener applies it, so after a failure the
-// running configuration stays and a later Reload tries again.
+// Reload re-reads the backing source and applies live fields through the listeners.
 func (s *Store) Reload(ctx context.Context) (ReloadResult, error) {
 	s.operationMu.Lock()
 	defer s.operationMu.Unlock()
@@ -148,11 +145,61 @@ func (s *Store) applyReload(candidate Config) (ReloadResult, error) {
 	return result, nil
 }
 
+// A list or map is replaced as one field. Its entry descriptions describe
+// changes within that value for preview and audit.
+var liveFields = sync.OnceValue(func() [][]int {
+	var indices [][]int
+	for _, category := range DescribeSettings() {
+		for _, field := range category.Fields {
+			if field.Apply != SettingsLive || strings.ContainsAny(field.Path, "[*") {
+				continue
+			}
+			var index []int
+			typ := configType
+			for name := range strings.SplitSeq(field.Path, ".") {
+				member, _ := typ.FieldByName(name)
+				index = append(index, member.Index...)
+				typ = member.Type
+			}
+			indices = append(indices, index)
+		}
+	}
+	return indices
+})
+
 func reloadable(running, candidate Config) Config {
 	effective := running.Clone()
-	effective.Log = candidate.Clone().Log
-	effective.Authentication.External = candidate.Clone().Authentication.External
+	to, from := reflect.ValueOf(&effective).Elem(), reflect.ValueOf(candidate.Clone())
+	for _, index := range liveFields() {
+		to.FieldByIndex(index).Set(from.FieldByIndex(index))
+	}
 	return effective
+}
+
+// ApplyError identifies the category whose listener rejected a revision.
+type ApplyError struct {
+	Category Category
+	cause    error
+}
+
+func (e *ApplyError) Error() string { return "could not apply settings category " + string(e.Category) }
+func (e *ApplyError) Unwrap() error { return e.cause }
+
+// AddCategoryListener identifies which component failed without publishing its error text.
+func (s *Store) AddCategoryListener(category Category, listener Listener) string {
+	field, ok := category.field()
+	if !ok || listener == nil {
+		return ""
+	}
+	return s.AddListener(func(old, current Config) error {
+		if reflect.DeepEqual(reflect.ValueOf(old).FieldByIndex(field.Index).Interface(), reflect.ValueOf(current).FieldByIndex(field.Index).Interface()) {
+			return nil
+		}
+		if err := listener(old, current); err != nil {
+			return &ApplyError{Category: category, cause: err}
+		}
+		return nil
+	})
 }
 
 func (s *Store) load(ctx context.Context) (Config, error) {

@@ -1218,6 +1218,7 @@ components:
         - hostname
         - advertised_address
         - applied_revisions
+        - apply_errors
         - pending_restarts
         - fallbacks
       properties:
@@ -1236,6 +1237,11 @@ components:
             type: integer
             format: int64
             minimum: 0
+        apply_errors:
+          type: object
+          description: A stable failure code per category this node could not apply.
+          additionalProperties:
+            type: string
         pending_restarts:
           type: array
           items:

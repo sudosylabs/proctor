@@ -120,6 +120,7 @@ type settingsNodeResponse struct {
 	SettingsKeyID    string                     `json:"settings_key_id"`
 	Hostname         string                     `json:"hostname"`
 	AdvertiseAddress string                     `json:"advertised_address"`
+	ApplyErrors      map[string]string          `json:"apply_errors"`
 	AppliedRevisions map[string]int64           `json:"applied_revisions"`
 	RestartPending   []string                   `json:"pending_restarts"`
 	Fallbacks        []settingsFallbackResponse `json:"fallbacks"`
@@ -466,7 +467,7 @@ func (h settingsHandlers) status(r route.Request) (route.Result, error) {
 		}
 		out.Nodes = append(out.Nodes, settingsNodeResponse{
 			ID: node.NodeID, SettingsKeyID: node.SettingsKeyID, Hostname: node.Hostname,
-			AdvertiseAddress: node.AdvertiseAddress, AppliedRevisions: node.AppliedRevisions,
+			AdvertiseAddress: node.AdvertiseAddress, AppliedRevisions: node.AppliedRevisions, ApplyErrors: node.ApplyErrors,
 			RestartPending: append([]string{}, node.RestartPending...), Fallbacks: fallbacks,
 		})
 	}

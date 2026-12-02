@@ -38261,6 +38261,13 @@
             },
             "type": "object"
           },
+          "apply_errors": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "A stable failure code per category this node could not apply.",
+            "type": "object"
+          },
           "fallbacks": {
             "items": {
               "additionalProperties": false,
@@ -38311,6 +38318,7 @@
           "hostname",
           "advertised_address",
           "applied_revisions",
+          "apply_errors",
           "pending_restarts",
           "fallbacks"
         ],

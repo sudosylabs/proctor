@@ -17455,6 +17455,10 @@ export interface components {
             applied_revisions: {
                 [key: string]: number;
             };
+            /** @description A stable failure code per category this node could not apply. */
+            apply_errors: {
+                [key: string]: string;
+            };
             fallbacks: {
                 /** Format: int64 */
                 applied_revision: number;

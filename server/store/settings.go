@@ -100,6 +100,7 @@ type SettingsNode struct {
 	NodeID           string             `json:"id"`
 	Hostname         string             `json:"hostname"`
 	AdvertiseAddress string             `json:"advertised_address"`
+	ApplyErrors      map[string]string  `json:"apply_errors"`
 	AppliedRevisions map[string]int64   `json:"applied_revisions"`
 	RestartPending   []string           `json:"pending_restarts"`
 	Fallbacks        []SettingsFallback `json:"fallbacks"`

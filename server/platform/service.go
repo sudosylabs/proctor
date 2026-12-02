@@ -20,7 +20,6 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -164,7 +163,7 @@ func newService(
 	// The store applies these in order and restores every applied listener
 	// when a later one fails, so a reload is all-or-nothing.
 	service.configListeners = []string{
-		service.resources.Configuration.AddListener(func(old, current config.Config) error {
+		service.resources.Configuration.AddCategoryListener("Authentication", func(old, current config.Config) error {
 			if reflect.DeepEqual(old.Authentication.External, current.Authentication.External) {
 				return nil
 			}
@@ -174,12 +173,8 @@ func newService(
 			reportUnavailableProviders(service.resources.Logger, service.resources.ExternalAuthentication)
 			return nil
 		}),
-		service.resources.Configuration.AddListener(func(old, current config.Config) error {
-			if !logConfigurationChanged(old, current) {
-				return nil
-			}
-			if err := configureLogger(service.resources.Logger, current.Log); err != nil &&
-				!errors.Is(err, logging.ErrConfigurationLocked) {
+		service.resources.Configuration.AddCategoryListener("Log", func(_, current config.Config) error {
+			if err := configureLogger(service.resources.Logger, current.Log); err != nil {
 				return fmt.Errorf("reconfigure logger: %w", err)
 			}
 			return nil
@@ -365,15 +360,6 @@ func configureLogger(logger *logging.Logger, settings config.Log) error {
 		ShutdownTimeout: settings.ShutdownTimeout.Duration,
 		Targets:         targets,
 	})
-}
-
-func logConfigurationChanged(old, current config.Config) bool {
-	for _, change := range config.Diff(old, current) {
-		if change.Path == "Log" || strings.HasPrefix(change.Path, "Log.") {
-			return true
-		}
-	}
-	return false
 }
 
 func enabledExternalAuthenticationProviders(settings config.Config) int {

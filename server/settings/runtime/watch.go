@@ -9,6 +9,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"math/rand/v2"
 	"slices"
@@ -133,11 +134,21 @@ func (w *Watcher) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	w.node.ApplyErrors = make(map[string]string)
 	if !maps.Equal(w.selected, snapshot.Applied) {
 		// Categories may depend on one another. Reload the validated snapshot
 		// together so no intermediate mixture becomes the desired configuration.
 		result, reloadErr := w.configuration.ApplyReload(snapshot.Config)
 		if reloadErr != nil {
+			if failure, ok := errors.AsType[*config.ApplyError](reloadErr); ok {
+				w.node.ApplyErrors[string(failure.Category)] = "settings.apply_failed"
+			} else {
+				for category, revision := range snapshot.Applied {
+					if w.selected[category] != revision {
+						w.node.ApplyErrors[category] = "settings.apply_failed"
+					}
+				}
+			}
 			w.logger.ErrorContext(ctx, "configuration revision could not be applied")
 		} else {
 			w.selected = snapshot.Applied

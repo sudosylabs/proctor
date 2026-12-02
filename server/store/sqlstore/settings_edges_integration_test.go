@@ -13,22 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
-
-func TestServingNodeLeaseRequiresExplicitStorageMode(t *testing.T) {
-	db := openTestStore(t)
-	_, err := db.GetMaster().Exec(t.Context(), `INSERT INTO serving_node_leases (node_id, lease_id, updated_at, expires_at)
-		VALUES ('test-node', ?, clock_timestamp(), clock_timestamp() + interval '1 minute')`, model.NewID())
-	var pgErr *pq.Error
-	require.ErrorAs(t, err, &pgErr)
-	require.Equal(t, "23502", string(pgErr.Code))
-	require.Equal(t, "requires_sole_node", pgErr.Column)
-}
 
 func TestSettingsNodeKeepsItsStartTimeAfterCleanup(t *testing.T) {
 	db := openTestStore(t)

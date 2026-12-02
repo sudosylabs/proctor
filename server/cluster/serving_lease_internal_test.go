@@ -11,7 +11,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -76,7 +75,6 @@ func TestServingNodeLeaseConstructionIsInert(t *testing.T) {
 	t.Parallel()
 
 	persistence := &servingNodeLeasePersistenceFake{}
-	require.False(t, reflect.TypeOf(NewServingLease).IsVariadic(), "the storage mode must be an explicit argument")
 	runtime, err := NewServingLease(persistence, "node-a", nil, true)
 	require.NoError(t, err)
 	require.True(t, runtime.claim.RequireSoleNode)

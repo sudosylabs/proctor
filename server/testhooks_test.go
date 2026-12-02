@@ -50,6 +50,8 @@ type hookStore struct {
 	closeErr       error
 }
 
+func (s *hookStore) SystemActivity() store.SystemActivityStore { return nil }
+
 func (s *hookStore) Institution() store.InstitutionStore                 { return hookInstitutionStore{} }
 func (s *hookStore) AccessPolicy() store.AccessPolicyStore               { return hookAccessPolicyStore{} }
 func (s *hookStore) PluginSettings() store.PluginSettingsStore           { return s.pluginSettings }

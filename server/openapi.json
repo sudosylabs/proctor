@@ -11444,6 +11444,26 @@
           }
         }
       },
+      "SystemActivityOK": {
+        "content": {
+          "application/json": {
+            "example": {
+              "active_attempts": 23,
+              "live_environments": 12,
+              "open_sittings": 2
+            },
+            "schema": {
+              "$ref": "#/components/schemas/SystemActivityResponse"
+            }
+          }
+        },
+        "description": "Current activity across the installation",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/PrivateNoStore"
+          }
+        }
+      },
       "SystemPingOK": {
         "content": {
           "application/json": {
@@ -15160,6 +15180,7 @@
           "submission.review.override",
           "submission.view",
           "submission.view.override",
+          "system_activity.view",
           "user.manage",
           "user.mfa.reset",
           "user.profile_picture.manage",
@@ -38812,6 +38833,35 @@
         "required": [
           "expected_revision",
           "reason"
+        ],
+        "type": "object"
+      },
+      "SystemActivityResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "active_attempts": {
+            "description": "Attempts in active or suspended state.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "live_environments": {
+            "description": "Environments that are still being reconciled or have a current runtime lease.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "open_sittings": {
+            "description": "Sittings in open, paused or closing state.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "open_sittings",
+          "active_attempts",
+          "live_environments"
         ],
         "type": "object"
       },
@@ -68240,6 +68290,66 @@
           "authentication.csrf.invalid"
         ],
         "x-proctor-idempotency": "required"
+      }
+    },
+    "/api/v1/system/activity": {
+      "get": {
+        "description": "Returns installation-wide exam activity. A system administrator's Session is required.",
+        "operationId": "getSystemActivity",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SystemActivityOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get live exam activity",
+        "tags": [
+          "System"
+        ],
+        "x-proctor-auth": "session_required",
+        "x-proctor-error-codes": [
+          "administration.unavailable",
+          "authorization.denied",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "resource.not_found",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
       }
     },
     "/api/v1/system/ping": {

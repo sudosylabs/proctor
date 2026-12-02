@@ -48,6 +48,7 @@ type identityFixture struct {
 // The access policy and the MFA key state have working defaults because the
 // service reads them on construction or on nearly every request.
 type identityStores struct {
+	SystemActivity               store.SystemActivityStore
 	Users                        store.UserStore
 	Passwords                    store.PasswordCredentialStore
 	Sessions                     store.SessionStore
@@ -150,11 +151,12 @@ func newIdentityFixture(t *testing.T, options identityOptions) *identityFixture 
 	}
 
 	service, err := identity.New(identity.Dependencies{
-		Store:      identityCatalog{stores: stores, institution: fixture.access.Institution},
-		Cache:      fixture.cache,
-		Registry:   providers,
-		Authorizer: fixture.access.Authorizer,
-		Auditor:    fixture.access.Auditor,
+		Store:          identityCatalog{stores: stores, institution: fixture.access.Institution},
+		SystemActivity: stores.SystemActivity,
+		Cache:          fixture.cache,
+		Registry:       providers,
+		Authorizer:     fixture.access.Authorizer,
+		Auditor:        fixture.access.Auditor,
 		Capabilities: &identity.DeploymentCapabilities{
 			Providers: providers, Mail: fixture.mail, Health: mail.NewHealth(true), MFAEnabled: options.MFA,
 		},

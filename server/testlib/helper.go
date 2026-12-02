@@ -289,6 +289,7 @@ func NewLifecycleStore() *LifecycleStore {
 	return &LifecycleStore{}
 }
 
+func (s *LifecycleStore) SystemActivity() store.SystemActivityStore           { return nil }
 func (s *LifecycleStore) Institution() store.InstitutionStore                 { return lifecycleInstitutionStore{} }
 func (s *LifecycleStore) AccessPolicy() store.AccessPolicyStore               { return lifecycleAccessPolicyStore{} }
 func (s *LifecycleStore) PluginSettings() store.PluginSettingsStore           { return nil }

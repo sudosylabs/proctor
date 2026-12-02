@@ -21,6 +21,8 @@ import (
 type retryStores struct {
 	institution                    store.InstitutionStore
 	institutionOnce                sync.Once
+	systemActivity                 store.SystemActivityStore
+	systemActivityOnce             sync.Once
 	academicUnit                   store.AcademicUnitStore
 	academicUnitOnce               sync.Once
 	programme                      store.ProgrammeStore
@@ -153,6 +155,11 @@ type retryStores struct {
 
 type institutionStore struct {
 	store.InstitutionStore
+	layer *Layer
+}
+
+type systemActivityStore struct {
+	store.SystemActivityStore
 	layer *Layer
 }
 
@@ -484,6 +491,16 @@ func (l *Layer) Institution() store.InstitutionStore {
 		}
 	})
 	return l.stores.institution
+}
+
+func (l *Layer) SystemActivity() store.SystemActivityStore {
+	l.stores.systemActivityOnce.Do(func() {
+		next := l.Store.SystemActivity()
+		if next != nil {
+			l.stores.systemActivity = &systemActivityStore{SystemActivityStore: next, layer: l}
+		}
+	})
+	return l.stores.systemActivity
 }
 
 func (l *Layer) AcademicUnit() store.AcademicUnitStore {
@@ -1153,6 +1170,12 @@ func (s *institutionStore) Get(ctx context.Context, arg1 model.InstitutionID) (*
 func (s *institutionStore) GetSingleton(ctx context.Context) (*model.Institution, error) {
 	return retryCall1(ctx, s.layer, func() (*model.Institution, error) {
 		return s.InstitutionStore.GetSingleton(ctx)
+	})
+}
+
+func (s *systemActivityStore) Read(ctx context.Context) (store.SystemActivityCounts, error) {
+	return retryCall1(ctx, s.layer, func() (store.SystemActivityCounts, error) {
+		return s.SystemActivityStore.Read(ctx)
 	})
 }
 
@@ -2380,6 +2403,7 @@ func (s *servingNodeLeaseStore) Delete(ctx context.Context, arg1 *store.ServingN
 var (
 	_ store.Store                           = (*Layer)(nil)
 	_ store.InstitutionStore                = (*institutionStore)(nil)
+	_ store.SystemActivityStore             = (*systemActivityStore)(nil)
 	_ store.AcademicUnitStore               = (*academicUnitStore)(nil)
 	_ store.ProgrammeStore                  = (*programmeStore)(nil)
 	_ store.ProgrammeLevelStore             = (*programmeLevelStore)(nil)

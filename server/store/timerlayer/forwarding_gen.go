@@ -333,6 +333,7 @@ const (
 	methodPurgeRetired                             methodName = "purge_retired"
 	methodQueueDepth                               methodName = "queue_depth"
 	methodQueueSnapshot                            methodName = "queue_snapshot"
+	methodRead                                     methodName = "read"
 	methodReadSecurityPolicyOverview               methodName = "read_security_policy_overview"
 	methodReallowAttempt                           methodName = "reallow_attempt"
 	methodReauthenticateExternal                   methodName = "reauthenticate_external"
@@ -474,6 +475,8 @@ const (
 type timedStores struct {
 	institution                    store.InstitutionStore
 	institutionOnce                sync.Once
+	systemActivity                 store.SystemActivityStore
+	systemActivityOnce             sync.Once
 	academicUnit                   store.AcademicUnitStore
 	academicUnitOnce               sync.Once
 	programme                      store.ProgrammeStore
@@ -607,6 +610,11 @@ type timedStores struct {
 type timedInstitutionStore struct {
 	layer *Layer
 	next  store.InstitutionStore
+}
+
+type timedSystemActivityStore struct {
+	layer *Layer
+	next  store.SystemActivityStore
 }
 
 type timedAcademicUnitStore struct {
@@ -937,6 +945,16 @@ func (l *Layer) Institution() store.InstitutionStore {
 		}
 	})
 	return l.stores.institution
+}
+
+func (l *Layer) SystemActivity() store.SystemActivityStore {
+	l.stores.systemActivityOnce.Do(func() {
+		next := l.next.SystemActivity()
+		if next != nil {
+			l.stores.systemActivity = &timedSystemActivityStore{layer: l, next: next}
+		}
+	})
+	return l.stores.systemActivity
 }
 
 func (l *Layer) AcademicUnit() store.AcademicUnitStore {
@@ -1630,6 +1648,12 @@ func (s *timedInstitutionStore) Update(arg0 context.Context, arg1 *store.Institu
 func (s *timedInstitutionStore) Archive(arg0 context.Context, arg1 *store.InstitutionArchive) error {
 	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateInstitution, methodArchive), func(callCtx context.Context) error {
 		return s.next.Archive(callCtx, arg1)
+	})
+}
+
+func (s *timedSystemActivityStore) Read(arg0 context.Context) (store.SystemActivityCounts, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSystemActivity, methodRead), func(callCtx context.Context) (store.SystemActivityCounts, error) {
+		return s.next.Read(callCtx)
 	})
 }
 
@@ -5224,6 +5248,7 @@ func (s *timedCommandOutcomeStore) DeleteExpired(arg0 context.Context, arg1 int)
 var (
 	_ store.Store                           = (*Layer)(nil)
 	_ store.InstitutionStore                = (*timedInstitutionStore)(nil)
+	_ store.SystemActivityStore             = (*timedSystemActivityStore)(nil)
 	_ store.AcademicUnitStore               = (*timedAcademicUnitStore)(nil)
 	_ store.ProgrammeStore                  = (*timedProgrammeStore)(nil)
 	_ store.ProgrammeLevelStore             = (*timedProgrammeLevelStore)(nil)

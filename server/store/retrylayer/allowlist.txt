@@ -17,6 +17,7 @@ Store.ValidateSchema                                       always
 
 InstitutionStore.Get                                       always
 InstitutionStore.GetSingleton                              always
+SystemActivityStore.Read                                    always
 
 AcademicUnitStore.Get                                      always
 AcademicUnitStore.ListChildren                             always

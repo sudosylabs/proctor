@@ -122,8 +122,62 @@ paths:
           $ref: '#/components/responses/InternalError'
         "503":
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/system/activity:
+    get:
+      operationId: getSystemActivity
+      summary: Get live exam activity
+      tags:
+        - System
+      description: Returns installation-wide exam activity. A system administrator's Session is required.
+      x-proctor-auth: session_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - administration.unavailable
+        - authorization.denied
+        - authorization.request.invalid
+        - authorization.unavailable
+        - resource.not_found
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+      responses:
+        "200":
+          $ref: '#/components/responses/SystemActivityOK'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
 components:
   responses:
+    SystemActivityOK:
+      description: Current activity across the installation
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SystemActivityResponse'
+          example:
+            open_sittings: 2
+            active_attempts: 23
+            live_environments: 12
     SystemPingOK:
       description: Availability and compatibility for the Desktop build in the request
       headers:
@@ -173,6 +227,29 @@ components:
             build_time: '2026-08-20T14:03:11Z'
             go_version: go1.25.3
   schemas:
+    SystemActivityResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - open_sittings
+        - active_attempts
+        - live_environments
+      properties:
+        open_sittings:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Sittings in open, paused or closing state.
+        active_attempts:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Attempts in active or suspended state.
+        live_environments:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Environments that are still being reconciled or have a current runtime lease.
     SystemPingResponse:
       description: Whether the server is available, and whether the Desktop build in the request can use it.
       type: object

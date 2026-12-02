@@ -1044,6 +1044,10 @@
     "translation": "{{.Actor}} viewed {{.Resource}} through the administrator override"
   },
   {
+    "id": "audit.action.system_activity.view",
+    "translation": "{{.Actor}} viewed live exam activity"
+  },
+  {
     "id": "audit.action.user.manage",
     "translation": "{{.Actor}} changed the account of {{.Resource}}"
   },

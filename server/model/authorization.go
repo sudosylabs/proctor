@@ -24,6 +24,7 @@ type Action string
 
 const (
 	ActionInstitutionManage              Action = "institution.manage"
+	ActionSystemActivityView             Action = "system_activity.view"
 	ActionRoleManage                     Action = "role.manage"
 	ActionAuditView                      Action = "audit.view"
 	ActionAcademicAuditView              Action = "academic_audit.view"
@@ -208,6 +209,15 @@ func (d ActionDefinition) SupportsRoleScope(scopeType RoleScopeType) bool {
 }
 
 var actionDefinitions = map[Action]ActionDefinition{
+	ActionSystemActivityView: {
+		Action:                       ActionSystemActivityView,
+		Area:                         ActionAreaOperations,
+		AuditKind:                    AuditKindRead,
+		ResourceType:                 ResourceInstitution,
+		InheritInstitutionScope:      true,
+		PersonalAccessTokenForbidden: true,
+		SystemAdministratorOnly:      true,
+	},
 	ActionInstitutionManage: {
 		AuditKind:               AuditKindChange,
 		Area:                    ActionAreaStructure,

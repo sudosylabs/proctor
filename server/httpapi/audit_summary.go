@@ -414,6 +414,7 @@ var auditActionSummaryVariables = map[model.Action][]string{
 	model.ActionInvitationManage:                        {"Actor", "Resource"},
 	model.ActionInvitationView:                          {"Actor", "Resource"},
 	model.ActionJobManage:                               {"Actor"},
+	model.ActionSystemActivityView:                      {"Actor"},
 	model.ActionJobView:                                 {"Actor"},
 	model.ActionMailManage:                              {"Actor"},
 	model.ActionMailRekey:                               {"Actor"},

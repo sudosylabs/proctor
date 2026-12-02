@@ -361,6 +361,11 @@ func (ss *SQLStore) PoolStats() []PoolStats {
 	return stats
 }
 
+// SystemActivity reads installation-wide exam activity.
+func (ss *SQLStore) SystemActivity() store.SystemActivityStore {
+	return SQLSystemActivityStore{ss}
+}
+
 func (ss *SQLStore) Institution() store.InstitutionStore {
 	return ss.stores.institution
 }

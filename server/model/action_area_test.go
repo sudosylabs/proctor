@@ -26,7 +26,7 @@ func TestEveryGrantableActionHasAnArea(t *testing.T) {
 		}
 	}
 	for action, definition := range actionDefinitions {
-		if definition.Area != "" {
+		if definition.Area != "" && !definition.SystemAdministratorOnly {
 			require.True(t, IsGrantableAction(string(action)), "%s has an area but cannot be granted", action)
 		}
 	}

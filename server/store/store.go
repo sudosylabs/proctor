@@ -21,6 +21,7 @@ import (
 // node runtime may call.
 type Catalog interface {
 	Institution() InstitutionStore
+	SystemActivity() SystemActivityStore
 	AcademicUnit() AcademicUnitStore
 	Programme() ProgrammeStore
 	ProgrammeLevel() ProgrammeLevelStore

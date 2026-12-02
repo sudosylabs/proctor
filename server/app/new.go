@@ -442,6 +442,7 @@ func newIdentity(
 ) (*identity.Service, error) {
 	return identity.New(identity.Dependencies{
 		Store:                     deps.Store,
+		SystemActivity:            deps.Store.SystemActivity(),
 		DesktopSetupObserver:      sitting.NewDesktopSetupObserver(deps.Store.ExamSitting(), shared.examChanges),
 		Cache:                     deps.Cache,
 		Registry:                  deps.Registry,

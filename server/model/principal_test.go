@@ -57,6 +57,11 @@ func TestSessionPrincipalUsesNativeAssuranceTimes(t *testing.T) {
 	require.True(t, principal.LastAuthenticationAt().Equal(now.Add(-time.Hour)))
 	require.False(t, principal.IsRecentlyAuthenticated(now, 15*time.Minute), "an MFA completion alone refreshed recency")
 	require.True(t, principal.IsRecentlyAuthenticated(now, 2*time.Hour), "primary proof within the window was rejected")
+
+	// A clock that reads nanoseconds sees a proof as recent at the instant it
+	// was made.
+	principal.AuthenticatedAt = now.Add(-time.Minute + 999*time.Nanosecond)
+	require.True(t, principal.IsRecentlyAuthenticated(principal.AuthenticatedAt, time.Minute), "a proof was later than the instant it was made")
 }
 
 func TestSessionPrincipalRetainsExactExternalProviderIdentity(t *testing.T) {

@@ -22,9 +22,12 @@ import (
 )
 
 type watcherStore struct {
+	keys []store.SettingsKeyCopy
 	store.SettingsStore
 	rows map[string][]store.SettingsCategory
 }
+
+func (s watcherStore) ListKeys(context.Context) ([]store.SettingsKeyCopy, error) { return s.keys, nil }
 
 func (s watcherStore) ListCategories(context.Context) ([]store.SettingsCategory, error) {
 	out := make([]store.SettingsCategory, 0, len(s.rows))
@@ -61,9 +64,10 @@ func newWatcherFixture(t *testing.T) (*Watcher, func(config.Category, config.Con
 	require.NoError(t, err)
 	key, err := settings.NewSettingsKey(raw)
 	require.NoError(t, err)
-	sealer, _, err := key.NewDataKey(model.NewID())
+	copyID := model.NewID()
+	sealer, envelope, err := key.NewDataKey(copyID)
 	require.NoError(t, err)
-	persistence := watcherStore{rows: make(map[string][]store.SettingsCategory)}
+	persistence := watcherStore{rows: make(map[string][]store.SettingsCategory), keys: []store.SettingsKeyCopy{{KeyID: copyID, DataKeyID: sealer.DataKeyID(), SettingsKeyID: key.ID(), Primary: true, Envelope: envelope}}}
 	save := func(category config.Category, cfg config.Config) {
 		t.Helper()
 		value, sealErr := sealer.SealCategory(category, cfg)

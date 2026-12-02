@@ -2649,7 +2649,7 @@
   },
   {
     "id": "cli.keys.arguments",
-    "translation": "keys requires rotate"
+    "translation": "keys requires rotate or rotate-data"
   },
   {
     "id": "cli.keys.rotate.arguments",
@@ -2666,6 +2666,18 @@
   {
     "id": "cli.keys.rotate.short",
     "translation": "Read a new settings key from standard input"
+  },
+  {
+    "id": "cli.keys.rotate_data.arguments",
+    "translation": "rotate-data takes no arguments"
+  },
+  {
+    "id": "cli.keys.rotate_data.finish",
+    "translation": "Remove the old data key after all secrets have been re-sealed"
+  },
+  {
+    "id": "cli.keys.rotate_data.short",
+    "translation": "Rotate the data key and re-seal stored secrets"
   },
   {
     "id": "cli.keys.short",

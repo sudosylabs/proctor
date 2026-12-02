@@ -173,6 +173,7 @@ const (
 	methodFindReviewWaiver                         methodName = "find_review_waiver"
 	methodFinishOnboardingImport                   methodName = "finish_onboarding_import"
 	methodFinishSealing                            methodName = "finish_sealing"
+	methodFinishSettingsDataKey                    methodName = "finish_settings_data_key"
 	methodFinishWriter                             methodName = "finish_writer"
 	methodGet                                      methodName = "get"
 	methodGetAcademicUnitID                        methodName = "get_academic_unit_id"
@@ -335,6 +336,7 @@ const (
 	methodPrepareRelease                           methodName = "prepare_release"
 	methodPrepareSecurityPreflight                 methodName = "prepare_security_preflight"
 	methodPreviousRevision                         methodName = "previous_revision"
+	methodPromoteSettingsDataKey                   methodName = "promote_settings_data_key"
 	methodProveRekey                               methodName = "prove_rekey"
 	methodPublish                                  methodName = "publish"
 	methodPublishDefaultProfilePicture             methodName = "publish_default_profile_picture"
@@ -390,6 +392,7 @@ const (
 	methodReportSecurityPreflight                  methodName = "report_security_preflight"
 	methodRequestScreenClip                        methodName = "request_screen_clip"
 	methodRequestSettle                            methodName = "request_settle"
+	methodResealSettingsHistoryAndCertificates     methodName = "reseal_settings_history_and_certificates"
 	methodResend                                   methodName = "resend"
 	methodReserveCommand                           methodName = "reserve_command"
 	methodReserveCopy                              methodName = "reserve_copy"
@@ -1745,6 +1748,24 @@ func (s *timedSettingsStore) ListKeys(arg0 context.Context) ([]store.SettingsKey
 func (s *timedSettingsStore) RotateSettingsKey(arg0 context.Context, arg1 store.SettingsKeyRotation) error {
 	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateSettings, methodRotateSettingsKey), func(callCtx context.Context) error {
 		return s.next.RotateSettingsKey(callCtx, arg1)
+	})
+}
+
+func (s *timedSettingsStore) PromoteSettingsDataKey(arg0 context.Context, arg1 store.SettingsDataKeyRotation) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateSettings, methodPromoteSettingsDataKey), func(callCtx context.Context) error {
+		return s.next.PromoteSettingsDataKey(callCtx, arg1)
+	})
+}
+
+func (s *timedSettingsStore) ResealSettingsHistoryAndCertificates(arg0 context.Context, arg1 store.SettingsHistoryReseal) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateSettings, methodResealSettingsHistoryAndCertificates), func(callCtx context.Context) error {
+		return s.next.ResealSettingsHistoryAndCertificates(callCtx, arg1)
+	})
+}
+
+func (s *timedSettingsStore) FinishSettingsDataKey(arg0 context.Context, arg1 store.SettingsDataKeyRotation) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateSettings, methodFinishSettingsDataKey), func(callCtx context.Context) error {
+		return s.next.FinishSettingsDataKey(callCtx, arg1)
 	})
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
+// RotateSettingsKey stages a wrapping copy or retires earlier wrapping keys.
 func (s SQLSettingsStore) RotateSettingsKey(ctx context.Context, input store.SettingsKeyRotation) error {
 	if input.Current == nil || !validSettingsAuthor(store.SettingsAuthor{Kind: store.SettingsAuthorOperator, OSUser: input.OSUser}) {
 		return store.NewErrInvalidInput("settings_key", "rotation", nil)
@@ -33,7 +34,7 @@ func (s SQLSettingsStore) RotateSettingsKey(ctx context.Context, input store.Set
 		currentID := input.Current.ID()
 		var current store.SettingsKeyCopy
 		for _, copy := range copies {
-			if copy.SettingsKeyID == currentID {
+			if copy.SettingsKeyID == currentID && copy.Primary {
 				current = copy
 				break
 			}
@@ -41,26 +42,31 @@ func (s SQLSettingsStore) RotateSettingsKey(ctx context.Context, input store.Set
 		if current.KeyID == "" {
 			return struct{}{}, settings.ErrSettingsKeyMismatch
 		}
+		for _, copy := range copies {
+			if copy.DataKeyID != current.DataKeyID {
+				return struct{}{}, errors.New("finish the data-key rotation before rotating the settings key")
+			}
+		}
 		at, err := databaseWallTime(ctx, tx)
 		if err != nil {
 			return struct{}{}, err
 		}
 		if input.Next == nil {
-			if _, err := input.Current.OpenDataKey(current.KeyID, current.Envelope); err != nil {
-				return struct{}{}, err
+			if _, openErr := input.Current.OpenDataKey(current.KeyID, current.Envelope); openErr != nil {
+				return struct{}{}, openErr
 			}
 			var outdated bool
-			if err := tx.Get(ctx, &outdated, `SELECT EXISTS (
+			if readErr := tx.Get(ctx, &outdated, `SELECT EXISTS (
 				SELECT 1 FROM serving_node_leases lease LEFT JOIN node_settings status ON status.node_id = lease.node_id
 				WHERE lease.expires_at > ? AND status.settings_key_id IS DISTINCT FROM ?
-			)`, at, currentID); err != nil {
-				return struct{}{}, err
+			)`, at, currentID); readErr != nil {
+				return struct{}{}, readErr
 			}
 			if outdated {
 				return struct{}{}, errors.New("cannot finish settings-key rotation while a live node uses a different settings key or has not reported its key")
 			}
-			if _, err := tx.Exec(ctx, `DELETE FROM key_settings WHERE settings_key_id <> ?`, currentID); err != nil {
-				return struct{}{}, err
+			if _, deleteErr := tx.Exec(ctx, `DELETE FROM key_settings WHERE settings_key_id <> ?`, currentID); deleteErr != nil {
+				return struct{}{}, deleteErr
 			}
 			return struct{}{}, recordSettingsKeyRotation(ctx, tx, "rotate_finish", input.OSUser, at)
 		}
@@ -75,7 +81,9 @@ func (s SQLSettingsStore) RotateSettingsKey(ctx context.Context, input store.Set
 		if err != nil {
 			return struct{}{}, err
 		}
-		if err := insertSettingsKey(ctx, tx, &store.SettingsKeyCopy{KeyID: newID, SettingsKeyID: input.Next.ID(), Envelope: envelope}, at); err != nil {
+		if err := insertSettingsKey(ctx, tx, &store.SettingsKeyCopy{
+			KeyID: newID, SettingsKeyID: input.Next.ID(), DataKeyID: current.DataKeyID, Primary: true, Envelope: envelope,
+		}, at); err != nil {
 			return struct{}{}, err
 		}
 		return struct{}{}, recordSettingsKeyRotation(ctx, tx, "rotate", input.OSUser, at)

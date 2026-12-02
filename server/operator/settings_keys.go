@@ -37,3 +37,75 @@ func RotateSettingsKey(ctx context.Context, env config.Environment, next []byte,
 	defer func() { resultErr = errors.Join(resultErr, db.Close()) }()
 	return db.Settings().RotateSettingsKey(ctx, store.SettingsKeyRotation{Current: current, Next: replacement, OSUser: runtime.OSUser()})
 }
+
+// RotateSettingsDataKey promotes a fresh key and re-seals configuration, or
+// retires the previous key after PostgreSQL proves the rollout is complete.
+func RotateSettingsDataKey(ctx context.Context, env config.Environment, finish bool) (resultErr error) {
+	key, err := settings.NewSettingsKey(env.SettingsKey)
+	if err != nil {
+		return err
+	}
+	db, sealer, err := OpenConfiguration(ctx, env, "")
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, db.Close()) }()
+	persistence := db.Settings()
+	user := runtime.OSUser()
+	input := store.SettingsDataKeyRotation{Key: key, OSUser: user}
+	if finish {
+		return persistence.FinishSettingsDataKey(ctx, input)
+	}
+	if err := persistence.PromoteSettingsDataKey(ctx, input); err != nil {
+		return err
+	}
+	if err := runtime.ReloadDataKey(ctx, persistence, sealer); err != nil {
+		return err
+	}
+
+	author := store.SettingsAuthor{Kind: store.SettingsAuthorOperator, OSUser: user}
+	for _, category := range config.Categories() {
+		if err := resealCurrentSettings(ctx, persistence, sealer, author, category); err != nil {
+			return err
+		}
+	}
+	return persistence.ResealSettingsHistoryAndCertificates(ctx, store.SettingsHistoryReseal{Ring: sealer})
+}
+
+func resealCurrentSettings(ctx context.Context, persistence store.SettingsStore, sealer *settings.SettingsSealer,
+	author store.SettingsAuthor, category config.Category,
+) error {
+	for ctx.Err() == nil {
+		rows, err := persistence.ListCategories(ctx)
+		if err != nil {
+			return err
+		}
+		revisions := make(map[string]int64, len(rows))
+		var current store.SettingsCategory
+		for _, row := range rows {
+			revisions[row.Category] = row.Revision
+			if row.Category == string(category) {
+				current = row
+			}
+		}
+		if current.Revision == 0 {
+			return store.NewErrNotFound("settings", string(category))
+		}
+		value, paths, err := sealer.ResealCategory(category, current.Value)
+		if err != nil || len(paths) == 0 {
+			return err
+		}
+		_, err = persistence.Save(ctx, &store.SettingsSave{
+			Category: string(category), ExpectedRevision: current.Revision, ExpectedRevisions: revisions,
+			Author: author, Value: value, ChangedPaths: paths,
+		})
+		var conflict *store.ErrConflict
+		if !errors.As(err, &conflict) {
+			return err
+		}
+		if err := runtime.ReloadDataKey(ctx, persistence, sealer); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}

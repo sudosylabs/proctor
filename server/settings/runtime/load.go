@@ -27,14 +27,14 @@ func OpenDataKey(ctx context.Context, persistence store.SettingsStore, key *sett
 	if err != nil {
 		return nil, err
 	}
-	for _, copy := range copies {
-		if copy.SettingsKeyID == key.ID() {
-			if sealer, err := key.OpenDataKey(copy.KeyID, copy.Envelope); err == nil {
-				return sealer, nil
-			}
-		}
-	}
-	return nil, settings.ErrSettingsKeyMismatch
+	return store.OpenSettingsKeyRing(copies, key)
+}
+
+// ReloadDataKey reads PostgreSQL and installs the key ring used by a running node.
+func ReloadDataKey(ctx context.Context, persistence store.SettingsStore, sealer *settings.SettingsSealer) error {
+	return sealer.Reload(func(wrappingKey *settings.SettingsKey) (*settings.SettingsSealer, error) {
+		return OpenDataKey(ctx, persistence, wrappingKey)
+	})
 }
 
 // OSUser identifies the operating-system account running a host command.

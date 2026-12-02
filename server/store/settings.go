@@ -61,6 +61,8 @@ type SettingsSave struct {
 }
 
 type SettingsKeyCopy struct {
+	DataKeyID     string
+	Primary       bool
 	KeyID         string
 	SettingsKeyID string
 	Envelope      []byte
@@ -72,13 +74,26 @@ type SettingsSeed struct {
 	OSUser      string
 }
 
+// SettingsKeyRotation supplies the wrapping keys and author for a rollout.
 type SettingsKeyRotation struct {
 	Current *settings.SettingsKey
 	Next    *settings.SettingsKey
 	OSUser  string
 }
 
+// SettingsDataKeyRotation identifies the wrapping key and author for a data-key change.
+type SettingsDataKeyRotation struct {
+	Key    *settings.SettingsKey
+	OSUser string
+}
+
+// SettingsHistoryReseal supplies the key ring used to re-seal history and certificates.
+type SettingsHistoryReseal struct {
+	Ring *settings.SettingsSealer
+}
+
 type SettingsNode struct {
+	DataKeyID        string             `json:"-"`
 	SettingsKeyID    string             `json:"settings_key_id"`
 	StartedAt        time.Time          `json:"-"`
 	NodeID           string             `json:"id"`
@@ -89,6 +104,7 @@ type SettingsNode struct {
 	Fallbacks        []SettingsFallback `json:"fallbacks"`
 }
 
+// SettingsFallback records which revision a node selected after rejecting a newer one.
 type SettingsFallback struct {
 	Category        string `json:"category"`
 	CurrentRevision int64  `json:"current_revision"`
@@ -113,10 +129,34 @@ type SettingsStore interface {
 	Seed(context.Context, *SettingsSeed) (bool, error)
 	ListKeys(context.Context) ([]SettingsKeyCopy, error)
 	RotateSettingsKey(context.Context, SettingsKeyRotation) error
+	PromoteSettingsDataKey(context.Context, SettingsDataKeyRotation) error
+	ResealSettingsHistoryAndCertificates(context.Context, SettingsHistoryReseal) error
+	FinishSettingsDataKey(context.Context, SettingsDataKeyRotation) error
 	// UpsertNode fills StartedAt with the first persisted database time.
 	UpsertNode(context.Context, *SettingsNode) error
 	DeleteInactiveNodes(context.Context) error
 	GetCertificate(ctx context.Context, name string) ([]byte, error)
 	PutCertificate(context.Context, *SettingsCertificate) error
 	DeleteCertificate(ctx context.Context, name string) error
+}
+
+// OpenSettingsKeyRing opens the data-key copies addressed to the supplied settings key.
+func OpenSettingsKeyRing(copies []SettingsKeyCopy, key *settings.SettingsKey) (*settings.SettingsSealer, error) {
+	var primary settings.WrappedDataKey
+	var fallbacks []settings.WrappedDataKey
+	for _, copy := range copies {
+		if copy.SettingsKeyID != key.ID() {
+			continue
+		}
+		wrapped := settings.WrappedDataKey{CopyID: copy.KeyID, DataKeyID: copy.DataKeyID, Envelope: copy.Envelope}
+		if copy.Primary {
+			primary = wrapped
+		} else {
+			fallbacks = append(fallbacks, wrapped)
+		}
+	}
+	if primary.CopyID == "" {
+		return nil, settings.ErrSettingsKeyMismatch
+	}
+	return key.OpenKeyRing(primary, fallbacks)
 }

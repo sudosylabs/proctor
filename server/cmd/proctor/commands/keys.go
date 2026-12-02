@@ -17,12 +17,13 @@ import (
 )
 
 type rotateSettingsKeyExecutor func(context.Context, config.Environment, []byte, bool) error
+type rotateSettingsDataKeyExecutor func(context.Context, config.Environment, bool) error
 
-func newKeysCommand(rotate rotateSettingsKeyExecutor, text commandText) *cobra.Command {
+func newKeysCommand(rotate rotateSettingsKeyExecutor, rotateData rotateSettingsDataKeyExecutor, text commandText) *cobra.Command {
 	keys := &cobra.Command{
 		Use: "keys", Short: text.value("cli.keys.short", "Rotate the keys that protect installation settings", nil),
 		RunE: func(*cobra.Command, []string) error {
-			return newUsageError(text.value("cli.keys.arguments", "keys requires rotate", nil))
+			return newUsageError(text.value("cli.keys.arguments", "keys requires rotate or rotate-data", nil))
 		},
 	}
 	var finish bool
@@ -50,6 +51,22 @@ func newKeysCommand(rotate rotateSettingsKeyExecutor, text commandText) *cobra.C
 	rotateCommand.SetFlagErrorFunc(func(*cobra.Command, error) error {
 		return newUsageError(text.value("cli.keys.rotate.arguments", "pass the new settings key through standard input", nil))
 	})
-	keys.AddCommand(rotateCommand)
+	var finishData bool
+	dataCommand := &cobra.Command{
+		Use:   "rotate-data",
+		Short: text.value("cli.keys.rotate_data.short", "Rotate the data key and re-seal stored secrets", nil),
+		RunE: func(command *cobra.Command, args []string) error {
+			if len(args) != 0 {
+				return newUsageError(text.value("cli.keys.rotate_data.arguments", "rotate-data takes no arguments", nil))
+			}
+			return rotateData(command.Context(), config.ReadEnvironment(), finishData)
+		},
+	}
+	dataCommand.Flags().BoolVar(&finishData, "finish", false,
+		text.value("cli.keys.rotate_data.finish", "Remove the old data key after all secrets have been re-sealed", nil))
+	dataCommand.SetFlagErrorFunc(func(*cobra.Command, error) error {
+		return newUsageError(text.value("cli.keys.rotate_data.arguments", "rotate-data takes no arguments", nil))
+	})
+	keys.AddCommand(rotateCommand, dataCommand)
 	return keys
 }

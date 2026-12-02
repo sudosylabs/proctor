@@ -27,7 +27,10 @@ func TestSettingsNodeKeepsItsStartTimeAfterCleanup(t *testing.T) {
 	seed := newSettingsSeed(t)
 	_, err := db.Settings().Seed(ctx, seed)
 	require.NoError(t, err)
-	node := store.SettingsNode{NodeID: model.NewID(), SettingsKeyID: seed.WrappingKey.ID(), StartedAt: model.TimeUTC(now.Add(-time.Hour))}
+	copies, err := db.Settings().ListKeys(ctx)
+	require.NoError(t, err)
+	require.Len(t, copies, 1)
+	node := store.SettingsNode{NodeID: model.NewID(), SettingsKeyID: seed.WrappingKey.ID(), DataKeyID: copies[0].DataKeyID, StartedAt: model.TimeUTC(now.Add(-time.Hour))}
 	lease := store.ServingNodeLeaseClaim{NodeID: node.NodeID, LeaseID: model.NewID(), Lifetime: time.Minute}
 	_, err = db.ServingNodeLease().Upsert(ctx, &lease)
 	require.NoError(t, err)

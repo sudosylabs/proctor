@@ -61,6 +61,9 @@ func NewWatcher(persistence store.SettingsStore, sealer *settings.SettingsSealer
 
 // Start publishes the initial status when the node has a serving lease.
 func (w *Watcher) Start(ctx context.Context) error {
+	if err := ReloadDataKey(ctx, w.persistence, w.sealer); err != nil {
+		return err
+	}
 	if w.advertiseAddress != nil {
 		w.node.AdvertiseAddress = w.advertiseAddress()
 	}
@@ -123,6 +126,9 @@ func (w *Watcher) nextPoll() time.Duration {
 }
 
 func (w *Watcher) refresh(ctx context.Context) error {
+	if err := ReloadDataKey(ctx, w.persistence, w.sealer); err != nil {
+		return err
+	}
 	snapshot, err := Load(ctx, w.persistence, w.sealer)
 	if err != nil {
 		return err
@@ -159,6 +165,7 @@ func (w *Watcher) refresh(ctx context.Context) error {
 }
 
 func (w *Watcher) record(ctx context.Context) error {
+	w.node.DataKeyID = w.sealer.DataKeyID()
 	w.node.RestartPending = w.node.RestartPending[:0]
 	for _, category := range config.Categories() {
 		if w.pending[string(category)] {

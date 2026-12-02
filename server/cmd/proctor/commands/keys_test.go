@@ -48,3 +48,23 @@ func TestSettingsKeyCommandOnlyReadsNewKeyFromStandardInput(t *testing.T) {
 	require.Empty(t, got)
 	require.True(t, finished)
 }
+
+func TestSettingsDataKeyCommandResumesOrFinishes(t *testing.T) {
+	t.Parallel()
+	var options []bool
+	execute := executors{
+		effectiveUID: func() int { return 1000 },
+		rotateSettingsDataKey: func(_ context.Context, _ config.Environment, finish bool) error {
+			options = append(options, finish)
+			return nil
+		},
+	}
+	code, _, stderr := executeForTest(t.Context(), []string{"keys", "rotate-data", "unexpected"}, nil, execute)
+	require.Equal(t, 2, code, stderr)
+	require.Empty(t, options)
+	code, _, stderr = executeForTest(t.Context(), []string{"keys", "rotate-data"}, nil, execute)
+	require.Zero(t, code, stderr)
+	code, _, stderr = executeForTest(t.Context(), []string{"keys", "rotate-data", "--finish"}, nil, execute)
+	require.Zero(t, code, stderr)
+	require.Equal(t, []bool{false, true}, options)
+}

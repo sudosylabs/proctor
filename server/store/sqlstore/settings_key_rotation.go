@@ -52,6 +52,9 @@ func (s SQLSettingsStore) RotateSettingsKey(ctx context.Context, input store.Set
 			return struct{}{}, err
 		}
 		if input.Next == nil {
+			if current.KeyID != copies[0].KeyID {
+				return struct{}{}, errors.New("run finish with the new settings key")
+			}
 			if _, openErr := input.Current.OpenDataKey(current.KeyID, current.Envelope); openErr != nil {
 				return struct{}{}, openErr
 			}
@@ -76,6 +79,12 @@ func (s SQLSettingsStore) RotateSettingsKey(ctx context.Context, input store.Set
 		if len(copies) != 1 {
 			return struct{}{}, errors.New("finish the current settings-key rotation before starting another")
 		}
+		// Keep the newly staged copy newest even if the database clock moved
+		// backwards or both copies were created in the same microsecond.
+		stagedAt := at
+		if !stagedAt.After(current.CreatedAt) {
+			stagedAt = current.CreatedAt.Add(time.Microsecond)
+		}
 		newID := model.NewID()
 		envelope, err := input.Current.RewrapDataKey(current.KeyID, current.Envelope, input.Next, newID)
 		if err != nil {
@@ -83,7 +92,7 @@ func (s SQLSettingsStore) RotateSettingsKey(ctx context.Context, input store.Set
 		}
 		if err := insertSettingsKey(ctx, tx, &store.SettingsKeyCopy{
 			KeyID: newID, SettingsKeyID: input.Next.ID(), DataKeyID: current.DataKeyID, Primary: true, Envelope: envelope,
-		}, at); err != nil {
+		}, stagedAt); err != nil {
 			return struct{}{}, err
 		}
 		return struct{}{}, recordSettingsKeyRotation(ctx, tx, "rotate", input.OSUser, at)

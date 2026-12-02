@@ -177,3 +177,26 @@ func readSettingsRevisions(t *testing.T, persistence store.SettingsStore) map[st
 	}
 	return revisions
 }
+
+func TestSettingsKeyFinishRequiresNewKeyWithNoLiveNodes(t *testing.T) {
+	db := openTestStore(t)
+	ctx := t.Context()
+	persistence := db.Settings()
+	seed := newSettingsSeed(t)
+	_, err := persistence.Seed(ctx, seed)
+	require.NoError(t, err)
+	next := newSettingsSeed(t).WrappingKey
+
+	require.NoError(t, persistence.RotateSettingsKey(ctx, store.SettingsKeyRotation{Current: seed.WrappingKey, Next: next, OSUser: seed.OSUser}))
+	err = persistence.RotateSettingsKey(ctx, store.SettingsKeyRotation{Current: seed.WrappingKey, OSUser: seed.OSUser})
+	require.ErrorContains(t, err, "run finish with the new settings key")
+	copies, err := persistence.ListKeys(ctx)
+	require.NoError(t, err)
+	require.Len(t, copies, 2)
+
+	require.NoError(t, persistence.RotateSettingsKey(ctx, store.SettingsKeyRotation{Current: next, OSUser: seed.OSUser}))
+	copies, err = persistence.ListKeys(ctx)
+	require.NoError(t, err)
+	require.Len(t, copies, 1)
+	require.Equal(t, next.ID(), copies[0].SettingsKeyID)
+}

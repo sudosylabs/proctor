@@ -189,7 +189,7 @@ func openRuntimeInfrastructure(
 	if err = result.acquireCacheMailerAndVFS(ctx, cfg, metricsModule); err != nil {
 		return result, err
 	}
-	if err = result.acquireCluster(ctx, cfg, environment.ClusterAdvertiseAddress, metricsModule); err != nil {
+	if err = result.acquireCluster(ctx, cfg, environment.ClusterAdvertiseAddress, overrides.AllowLoopbackCluster, metricsModule); err != nil {
 		return result, err
 	}
 	if err = result.decoratePersistenceWithLocalCache(ctx, overrides, metricsModule); err != nil {
@@ -456,7 +456,9 @@ func (i *ownedInfrastructure) acquireCacheMailerAndVFS(ctx context.Context, cfg 
 	return checkAcquisitionContext(ctx, "acquire VFS")
 }
 
-func (i *ownedInfrastructure) acquireCluster(ctx context.Context, cfg config.Config, advertiseAddress string, metricsModule *metrics.Module) error {
+func (i *ownedInfrastructure) acquireCluster(ctx context.Context, cfg config.Config, advertiseAddress string, allowLoopback bool,
+	metricsModule *metrics.Module,
+) error {
 	if i.resources.Cluster == nil {
 		var discovery store.ClusterDiscoveryStore
 		if i.resources.Persistence != nil {
@@ -466,7 +468,7 @@ func (i *ownedInfrastructure) acquireCluster(ctx context.Context, cfg config.Con
 		if metricsModule.Enabled() {
 			clusterMetrics = metricsModule
 		}
-		cluster, err := newCluster(cfg.Cluster, i.nodeID, advertiseAddress, i.resources.Logger, discovery, app.Version, clusterMetrics)
+		cluster, err := newCluster(cfg.Cluster, i.nodeID, advertiseAddress, allowLoopback, i.resources.Logger, discovery, app.Version, clusterMetrics)
 		if err != nil {
 			return fmt.Errorf("open cluster transport: %w", err)
 		}
@@ -807,6 +809,7 @@ func newVFS(settings config.VFS) (vfs.FileSystem, error) {
 func newCluster(
 	settings config.Cluster,
 	nodeID, advertiseAddress string,
+	allowLoopback bool,
 	logger *logging.Logger,
 	discovery store.ClusterDiscoveryStore,
 	serverVersion string,
@@ -846,7 +849,7 @@ func newCluster(
 			DiscoveryHeartbeat: settings.Memberlist.DiscoveryHeartbeat.Duration,
 			ServerVersion:      serverVersion,
 			AllowPublicBind:    settings.Memberlist.AllowPublicBind,
-			RequireNonLoopback: true,
+			RequireNonLoopback: !allowLoopback,
 			Logger: loggingClusterLogger{log: logger.With(
 				logging.String("component", "cluster"),
 				logging.String("node_id", nodeID),

@@ -275,12 +275,12 @@ func TestWebSocketTwoNodeConformance(t *testing.T) {
 	}
 	nodeA := testlib.Setup(
 		t,
-		testlib.WithNodeID("node-a"), nodeConfig(portA),
+		testlib.WithNodeID("node-a"), testlib.WithLoopbackCluster(), nodeConfig(portA),
 		testlib.WithStore(persistenceA),
 	)
 	nodeB := testlib.Setup(
 		t,
-		testlib.WithNodeID("node-b"), nodeConfig(portB),
+		testlib.WithNodeID("node-b"), testlib.WithLoopbackCluster(), nodeConfig(portB),
 		testlib.WithStore(persistenceB),
 	)
 	startIntegrationServer(t, nodeA)

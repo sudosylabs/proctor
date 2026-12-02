@@ -36,6 +36,7 @@ import (
 
 type setupOptions struct {
 	nodeID             string
+	loopbackCluster    bool
 	serviceEnvironment server.ServiceEnvironment
 	updateConfig       func(*config.Config)
 	persistence        store.Store
@@ -121,6 +122,12 @@ func WithAssistantGateway(gateway assistant.ModelGateway) Option {
 	return func(options *setupOptions) {
 		options.assistantGateway = gateway
 	}
+}
+
+// WithLoopbackCluster lets Memberlist nodes in one process advertise loopback
+// addresses to each other.
+func WithLoopbackCluster() Option {
+	return func(options *setupOptions) { options.loopbackCluster = true }
 }
 
 // WithNodeID supplies a stable label for tests that assert node ownership.
@@ -242,22 +249,23 @@ func Setup(tb testing.TB, options ...Option) *Helper {
 	}
 
 	runtime, err := server.NewForTesting(context.Background(), server.TestingOverrides{
-		Configuration:       store,
-		NodeID:              settings.nodeID,
-		Logger:              logger,
-		Persistence:         persistenceOverride,
-		Cache:               cache,
-		Cluster:             settings.cluster,
-		Mailer:              mailerOverride,
-		Filesystem:          filesystem,
-		AllowMissingJobs:    lifecycle != nil,
-		BuildInfo:           settings.buildInfo,
-		DesktopBuildCatalog: settings.desktopBuilds,
-		ServiceEnvironment:  settings.serviceEnvironment,
-		Plugins:             settings.plugins,
-		ExecutionHostDial:   settings.executionHostDial,
-		AssistantGateway:    settings.assistantGateway,
-		AssistantLimits:     settings.assistantLimits,
+		Configuration:        store,
+		NodeID:               settings.nodeID,
+		Logger:               logger,
+		Persistence:          persistenceOverride,
+		Cache:                cache,
+		Cluster:              settings.cluster,
+		Mailer:               mailerOverride,
+		Filesystem:           filesystem,
+		AllowMissingJobs:     lifecycle != nil,
+		AllowLoopbackCluster: settings.loopbackCluster,
+		BuildInfo:            settings.buildInfo,
+		DesktopBuildCatalog:  settings.desktopBuilds,
+		ServiceEnvironment:   settings.serviceEnvironment,
+		Plugins:              settings.plugins,
+		ExecutionHostDial:    settings.executionHostDial,
+		AssistantGateway:     settings.assistantGateway,
+		AssistantLimits:      settings.assistantLimits,
 	})
 	require.NoError(tb, err)
 	helper := &Helper{

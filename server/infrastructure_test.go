@@ -232,7 +232,7 @@ func TestRootSelectsLocalDevelopmentInfrastructure(t *testing.T) {
 	_, err = filesystem.List(context.Background(), vfs.ListOptions{Limit: 1})
 	require.NoError(t, err)
 
-	cluster, err := newCluster(settings.Cluster, "test-node", "", logger, nil, "test", nil)
+	cluster, err := newCluster(settings.Cluster, "test-node", "", false, logger, nil, "test", nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = cluster.Stop(context.Background()) })
 	require.Equal(t, "test-node", cluster.NodeID(), "cluster node ID")

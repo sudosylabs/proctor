@@ -74,6 +74,10 @@ type TestingOverrides struct {
 	AssistantGateway assistant.ModelGateway
 	// AssistantLimits lets tests exercise expiry without waiting five minutes.
 	AssistantLimits assistant.Limits
+	// AllowLoopbackCluster lets several Memberlist nodes in one test process
+	// advertise loopback addresses. Production always refuses them, because a
+	// peer on another host cannot reach a loopback address.
+	AllowLoopbackCluster bool
 	// AllowMissingJobs is for lifecycle-only tests. Production always
 	// requires durable job persistence and a job runtime.
 	AllowMissingJobs bool

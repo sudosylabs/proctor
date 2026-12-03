@@ -61,16 +61,17 @@ type FileContent interface {
 // Dependencies are the capabilities the server package supplies to New. App
 // never holds platform.Service.
 type Dependencies struct {
-	SupportsLocale       func(string) bool
-	LiveAuthentication   *identity.LiveAuthentication
-	SettingsSealer       *settings.SettingsSealer
-	Store                store.Catalog
-	Cache                identity.AuthenticationCache
-	MailDeliverySender   mail.Sender
-	MailTemplateRenderer *mail.TemplateRenderer
-	MailDeliveryRecorder mail.DeliveryRecorder
-	MailMetricsReader    mail.MetricsReader
-	JobRecorder          job.Recorder
+	MetricsServingAddress func(string) bool
+	SupportsLocale        func(string) bool
+	LiveAuthentication    *identity.LiveAuthentication
+	SettingsSealer        *settings.SettingsSealer
+	Store                 store.Catalog
+	Cache                 identity.AuthenticationCache
+	MailDeliverySender    mail.Sender
+	MailTemplateRenderer  *mail.TemplateRenderer
+	MailDeliveryRecorder  mail.DeliveryRecorder
+	MailMetricsReader     mail.MetricsReader
+	JobRecorder           job.Recorder
 	// JobNotifications wakes this node's job workers when any node commits
 	// work for them; nil leaves work from other nodes to its due time or the
 	// engine's backstop.

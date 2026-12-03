@@ -116,8 +116,17 @@ func TestWatcherRechecksRevisionWhenItsDependencyChanges(t *testing.T) {
 	cfg.Server.ListenAddress = "127.0.0.1:8123"
 	save("Server", cfg)
 	require.NoError(t, watcher.refresh(t.Context()))
-	require.True(t, watcher.configuration.GetPersisted().Metrics.Enabled)
-	require.Contains(t, watcher.node.RestartPending, "Metrics")
+	require.False(t, watcher.configuration.Get().Metrics.Enabled)
+	require.Equal(t, []string{"Server"}, watcher.node.RestartPending)
+	require.Equal(t, map[string]string{"Metrics": "settings.apply_failed"}, watcher.node.ApplyErrors)
+	require.Equal(t, int64(1), watcher.node.AppliedRevisions["Metrics"])
+
+	// Once the restart frees the old server listener, both revisions work together.
+	fresh, err := Load(t.Context(), watcher.persistence, watcher.sealer)
+	require.NoError(t, err)
+	require.True(t, fresh.Config.Metrics.Enabled)
+	require.Equal(t, cfg.Server.ListenAddress, fresh.Config.Server.ListenAddress)
+	require.Empty(t, fresh.Fallbacks)
 }
 
 func TestWatcherReportsAndRetriesFailedApply(t *testing.T) {

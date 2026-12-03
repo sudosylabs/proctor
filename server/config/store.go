@@ -122,16 +122,16 @@ func (s *Store) applyReload(candidate Config) (ReloadResult, error) {
 		return ReloadResult{}, ErrStoreClosed
 	}
 	effective := reloadable(running, candidate)
-	if err := effective.Validate(); err != nil {
-		return ReloadResult{}, fmt.Errorf("validate reloaded configuration: %w", err)
-	}
 	var result ReloadResult
 	for _, change := range Diff(effective, candidate) {
 		result.RestartRequired = append(result.RestartRequired, change.Path)
 	}
+	if err := effective.Validate(); err != nil {
+		return result, fmt.Errorf("validate reloaded configuration: %w", err)
+	}
 	if !reflect.DeepEqual(running, effective) {
 		if err := applyListeners(listeners, running, effective); err != nil {
-			return ReloadResult{}, err
+			return result, err
 		}
 	}
 

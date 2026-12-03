@@ -4712,6 +4712,14 @@
     "translation": "This node can open the log file for appending."
   },
   {
+    "id": "settings.check.metrics_listener.failed",
+    "translation": "This node cannot bind the metrics address."
+  },
+  {
+    "id": "settings.check.metrics_listener.passed",
+    "translation": "This node can serve the metrics address."
+  },
+  {
     "id": "settings.check.mfa_keys.failed",
     "translation": "The proposed MFA key ring could not be decoded."
   },
@@ -4750,6 +4758,14 @@
   {
     "id": "settings.check.smtp_delivery.passed",
     "translation": "The relay accepted the test message for your verified address."
+  },
+  {
+    "id": "settings.check.tracing_connection.failed",
+    "translation": "This node could not connect to the tracing collector."
+  },
+  {
+    "id": "settings.check.tracing_connection.passed",
+    "translation": "This node connected to the tracing collector."
   },
   {
     "id": "settings.check.unavailable.failed",

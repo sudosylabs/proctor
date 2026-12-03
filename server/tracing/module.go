@@ -16,6 +16,7 @@ package tracing
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"maps"
@@ -51,6 +52,18 @@ type Identity struct {
 // Module owns the tracer provider. A disabled Module starts no exporter and
 // hands out spans that record nothing.
 type Module struct {
+	mu        sync.Mutex
+	current   *generation
+	retired   map[*generation]struct{}
+	identity  Identity
+	errorLog  *log.Logger
+	closed    bool
+	closeOnce sync.Once
+	closeErr  error
+}
+
+type generation struct {
+	spans    sync.WaitGroup
 	settings config.Tracing
 	provider *sdktrace.TracerProvider
 	tracer   trace.Tracer
@@ -65,8 +78,18 @@ type Module struct {
 // New creates no exporter, goroutine or connection when tracing is disabled.
 // errorLog receives exporter failures.
 func New(settings config.Tracing, identity Identity, errorLog *log.Logger) (*Module, error) {
+	m := &Module{identity: identity, errorLog: errorLog, retired: make(map[*generation]struct{})}
+	g, err := newGeneration(settings, identity, errorLog)
+	if err != nil {
+		return nil, err
+	}
+	m.current = g
+	return m, nil
+}
+
+func newGeneration(settings config.Tracing, identity Identity, errorLog *log.Logger) (*generation, error) {
 	if !settings.Enabled {
-		return &Module{settings: settings, tracer: noop.NewTracerProvider().Tracer(instrumentationName)}, nil
+		return &generation{settings: settings, tracer: noop.NewTracerProvider().Tracer(instrumentationName)}, nil
 	}
 	exporter, err := otlptracehttp.New(
 		context.Background(),
@@ -83,14 +106,18 @@ func New(settings config.Tracing, identity Identity, errorLog *log.Logger) (*Mod
 	if errorLog != nil {
 		// The SDK reports export failures through the OpenTelemetry error
 		// handler; route them to the operational log instead of stderr.
-		otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
-			errorLog.Printf("trace export failed: %v", err)
+		otel.SetErrorHandler(otel.ErrorHandlerFunc(func(error) {
+			errorLog.Print("trace export failed")
 		}))
 	}
-	return newModule(settings, identity, sdktrace.NewBatchSpanProcessor(exporter)), nil
+	return generationWithProcessor(settings, identity, sdktrace.NewBatchSpanProcessor(exporter)), nil
 }
 
 func newModule(settings config.Tracing, identity Identity, processor sdktrace.SpanProcessor) *Module {
+	return &Module{current: generationWithProcessor(settings, identity, processor), identity: identity, retired: make(map[*generation]struct{})}
+}
+
+func generationWithProcessor(settings config.Tracing, identity Identity, processor sdktrace.SpanProcessor) *generation {
 	provider := sdktrace.NewTracerProvider(
 		sdktrace.WithResource(resource.NewSchemaless(
 			attribute.String("service.name", "proctor"),
@@ -100,17 +127,77 @@ func newModule(settings config.Tracing, identity Identity, processor sdktrace.Sp
 		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.TraceIDRatioBased(settings.SampleRatio))),
 		sdktrace.WithSpanProcessor(processor),
 	)
-	return &Module{settings: settings, provider: provider, tracer: provider.Tracer(instrumentationName)}
+	return &generation{settings: settings, provider: provider, tracer: provider.Tracer(instrumentationName)}
 }
 
 // Enabled reports whether spans are recorded and exported.
-func (m *Module) Enabled() bool { return m != nil && m.provider != nil }
+func (m *Module) Enabled() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return !m.closed && m.current.provider != nil
+}
+
+// Apply publishes a new exporter. Existing spans retain their generation until End.
+func (m *Module) Apply(settings config.Tracing) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return fmt.Errorf("tracing module is closed")
+	}
+	next, err := newGeneration(settings, m.identity, m.errorLog)
+	if err != nil {
+		return err
+	}
+	old := m.current
+	m.current = next
+	m.retired[old] = struct{}{}
+	go func() {
+		old.spans.Wait()
+		if err := old.close(context.Background()); err != nil && m.errorLog != nil {
+			m.errorLog.Print("retired trace exporter shutdown failed")
+		}
+		m.mu.Lock()
+		delete(m.retired, old)
+		m.mu.Unlock()
+	}()
+	return nil
+}
+
+func (m *Module) acquire() *generation {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	g := m.current
+	g.spans.Add(1)
+	return g
+}
 
 // Close flushes buffered spans and stops the exporter. The flush ends when ctx,
 // the caller's shutdown budget, ends or after the configured shutdown timeout,
 // whichever comes first. It is idempotent and safe on a disabled module.
 func (m *Module) Close(ctx context.Context) error {
-	if m == nil || m.provider == nil {
+	if m == nil {
+		return nil
+	}
+	m.closeOnce.Do(func() {
+		m.mu.Lock()
+		m.closed = true
+		gens := []*generation{m.current}
+		for g := range m.retired {
+			gens = append(gens, g)
+		}
+		m.mu.Unlock()
+		for _, g := range gens {
+			m.closeErr = errors.Join(m.closeErr, g.close(ctx))
+		}
+	})
+	return m.closeErr
+}
+
+func (m *generation) close(ctx context.Context) error {
+	if m.provider == nil {
 		return nil
 	}
 	m.closeOnce.Do(func() {
@@ -125,9 +212,10 @@ func (m *Module) Close(ctx context.Context) error {
 
 // HTTPRequest is one inbound request's server span; End is safe to call twice.
 type HTTPRequest struct {
-	span   trace.Span
-	method string
-	once   sync.Once
+	generation *generation
+	span       trace.Span
+	method     string
+	once       sync.Once
 }
 
 // StartRequest continues the caller's W3C trace context only when
@@ -135,9 +223,10 @@ type HTTPRequest struct {
 // an untrusted client cannot choose the trace or force sampling. Method must
 // already be bounded.
 func (m *Module) StartRequest(ctx context.Context, request route.TracedRequest) (context.Context, route.RequestSpan) {
+	g := m.acquire()
 	method, requestID := request.Method, request.RequestID
-	if request.ContinueParent && m.Enabled() {
-		ctx = m.propagator.Extract(ctx, propagation.HeaderCarrier(request.Header))
+	if request.ContinueParent && g.provider != nil {
+		ctx = g.propagator.Extract(ctx, propagation.HeaderCarrier(request.Header))
 	} else {
 		// Discard any span the caller's context already carries so an
 		// untrusted request always starts a new root trace.
@@ -147,8 +236,8 @@ func (m *Module) StartRequest(ctx context.Context, request route.TracedRequest) 
 	if requestID != "" {
 		attributes = append(attributes, attribute.String("proctor.request_id", requestID))
 	}
-	ctx, span := m.tracer.Start(ctx, method, trace.WithSpanKind(trace.SpanKindServer), trace.WithAttributes(attributes...))
-	return ctx, &HTTPRequest{span: span, method: method}
+	ctx, span := g.tracer.Start(ctx, method, trace.WithSpanKind(trace.SpanKindServer), trace.WithAttributes(attributes...))
+	return ctx, &HTTPRequest{generation: g, span: span, method: method}
 }
 
 // SetRoute names the span by its route template, never the raw path.
@@ -172,6 +261,7 @@ func (r *HTTPRequest) End(status int) {
 			r.span.SetStatus(codes.Error, strconv.Itoa(status))
 		}
 		r.span.End()
+		r.generation.spans.Done()
 	})
 }
 
@@ -183,15 +273,20 @@ func (m *Module) StartOperation(ctx context.Context, operation timerlayer.Operat
 		return ctx, func(timerlayer.Outcome) {}
 	}
 	name := operation.String()
-	ctx, span := m.tracer.Start(ctx, "store "+name, trace.WithSpanKind(trace.SpanKindInternal), trace.WithAttributes(
+	g := m.acquire()
+	ctx, span := g.tracer.Start(ctx, "store "+name, trace.WithSpanKind(trace.SpanKindInternal), trace.WithAttributes(
 		attribute.String("db.system.name", "postgresql"),
 		attribute.String("db.operation.name", name),
 	))
+	var once sync.Once
 	return ctx, func(outcome timerlayer.Outcome) {
-		if outcome != timerlayer.OutcomeSuccess {
-			span.SetStatus(codes.Error, "store operation failed")
-		}
-		span.End()
+		once.Do(func() {
+			if outcome != timerlayer.OutcomeSuccess {
+				span.SetStatus(codes.Error, "store operation failed")
+			}
+			span.End()
+			g.spans.Done()
+		})
 	}
 }
 
@@ -199,21 +294,26 @@ func (m *Module) StartOperation(ctx context.Context, operation timerlayer.Operat
 // type and outcome. A canceled, relinquished or shut-down execution is not an
 // error: the job runs again elsewhere.
 func (m *Module) StartExecution(ctx context.Context, jobType model.JobType) (context.Context, func(job.ExecutionOutcome)) {
-	ctx, span := m.tracer.Start(
+	g := m.acquire()
+	ctx, span := g.tracer.Start(
 		trace.ContextWithSpanContext(ctx, trace.SpanContext{}),
 		"job "+string(jobType),
 		trace.WithNewRoot(),
 		trace.WithSpanKind(trace.SpanKindConsumer),
 		trace.WithAttributes(attribute.String("proctor.job.type", string(jobType))),
 	)
+	var once sync.Once
 	return ctx, func(outcome job.ExecutionOutcome) {
-		span.SetAttributes(attribute.String("proctor.job.outcome", string(outcome)))
-		switch outcome {
-		case job.ExecutionSucceeded, job.ExecutionCanceled, job.ExecutionRelinquished, job.ExecutionShutdown:
-		default:
-			span.SetStatus(codes.Error, string(outcome))
-		}
-		span.End()
+		once.Do(func() {
+			span.SetAttributes(attribute.String("proctor.job.outcome", string(outcome)))
+			switch outcome {
+			case job.ExecutionSucceeded, job.ExecutionCanceled, job.ExecutionRelinquished, job.ExecutionShutdown:
+			default:
+				span.SetStatus(codes.Error, string(outcome))
+			}
+			span.End()
+			g.spans.Done()
+		})
 	}
 }
 

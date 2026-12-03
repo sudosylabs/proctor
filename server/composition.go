@@ -146,6 +146,7 @@ func composeConsumers(
 	if err != nil {
 		return nil, err
 	}
+	applicationDeps.MetricsServingAddress = capabilities.metrics.ServingAddress
 	applicationDeps.SupportsLocale = localizer.SupportsLocale
 	applicationDeps.AssistantCluster = capabilities.cluster
 	applicationDeps.Plugins = pluginhost.Catalog(capabilities.plugins, reconciler)
@@ -203,7 +204,7 @@ func composeConsumers(
 	}
 
 	release.websocket = webSocketHub.Close
-	if capabilities.metrics.Enabled() {
+	if capabilities.metrics != nil {
 		if err = webSocketHub.AttachRecorder(capabilities.metrics); err != nil {
 			return nil, fmt.Errorf("attach WebSocket metrics: %w", err)
 		}
@@ -241,7 +242,7 @@ func composeConsumers(
 	}
 
 	var leaseRecorder cluster.LeaseRecorder
-	if capabilities.metrics.Enabled() {
+	if capabilities.metrics != nil {
 		leaseRecorder = capabilities.metrics.ServingLeaseRecorder()
 	}
 	servingLease, err := cluster.NewServingLease(capabilities.persistence.ServingNodeLease(), capabilities.nodeID, leaseRecorder,
@@ -365,7 +366,7 @@ func composeApplicationDependencies(
 	mailRenderer *mail.TemplateRenderer,
 ) (app.Dependencies, error) {
 	var contentRecorder filecontent.WorkRecorder
-	if capabilities.metrics.Enabled() {
+	if capabilities.metrics != nil {
 		contentRecorder = capabilities.metrics.WorkRecorder("file_content")
 	}
 	if _, offered := capabilities.plugins.ExportFormat(zipexport.MediaType); !offered {
@@ -447,12 +448,12 @@ func attachApplicationTelemetry(
 	capabilities constructionCapabilities,
 	mailMetrics mail.DeliveryRecorder,
 ) {
-	if capabilities.metrics.Enabled() {
+	if capabilities.metrics != nil {
 		applicationDeps.JobRecorder = capabilities.metrics.JobRecorder()
 		applicationDeps.OperationalRecorder = capabilities.metrics
 		applicationDeps.PasswordWorkRecorder = capabilities.metrics.WorkRecorder("password")
 	}
-	if capabilities.tracing.Enabled() {
+	if capabilities.tracing != nil {
 		applicationDeps.JobTracer = capabilities.tracing
 	}
 	// Mail observations go to the test recorder, then Prometheus, then the
@@ -462,7 +463,7 @@ func attachApplicationTelemetry(
 	if mailMetrics != nil {
 		mailRecorders = append(mailRecorders, mailMetrics)
 	}
-	if capabilities.metrics.Enabled() {
+	if capabilities.metrics != nil {
 		mailRecorders = append(mailRecorders, capabilities.metrics.MailRecorder())
 	}
 	if len(mailRecorders) > 0 {
@@ -510,12 +511,12 @@ func httpAPISettings(
 	localizer *localization.Localizer,
 ) (httpapi.Settings, error) {
 	var httpMetrics route.Metrics
-	if capabilities.metrics.Enabled() {
+	if capabilities.metrics != nil {
 		httpMetrics = capabilities.metrics
 	}
 
 	var httpTracer route.Tracing
-	if capabilities.tracing.Enabled() {
+	if capabilities.tracing != nil {
 		httpTracer = capabilities.tracing
 	}
 

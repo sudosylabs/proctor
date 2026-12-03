@@ -51,7 +51,7 @@ func bindMailSettings(capabilities constructionCapabilities, cfg config.Mail, re
 		if err != nil {
 			return err
 		}
-		if capabilities.metrics != nil && capabilities.metrics.Enabled() {
+		if capabilities.metrics != nil {
 			transport = metrics.WrapMailer(transport, capabilities.metrics)
 		}
 		presentation, err := renderer.WithPresentation(next.Mail.SupportAddress, next.Mail.DisplayTimezone)

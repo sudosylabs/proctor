@@ -139,12 +139,20 @@ func (w *Watcher) refresh(ctx context.Context) error {
 		// Categories may depend on one another. Reload the validated snapshot
 		// together so no intermediate mixture becomes the desired configuration.
 		result, reloadErr := w.configuration.ApplyReload(snapshot.Config)
+		// A live change can depend on a restart-only field. Keep the restart
+		// visible even when the effective combination cannot run on this node.
+		for _, category := range config.Categories() {
+			name := string(category)
+			w.pending[name] = slices.ContainsFunc(result.RestartRequired, func(path string) bool {
+				return path == name || strings.HasPrefix(path, name+".")
+			})
+		}
 		if reloadErr != nil {
 			if failure, ok := errors.AsType[*config.ApplyError](reloadErr); ok {
 				w.node.ApplyErrors[string(failure.Category)] = "settings.apply_failed"
 			} else {
 				for category, revision := range snapshot.Applied {
-					if w.selected[category] != revision {
+					if w.selected[category] != revision && !w.pending[category] {
 						w.node.ApplyErrors[category] = "settings.apply_failed"
 					}
 				}
@@ -154,9 +162,6 @@ func (w *Watcher) refresh(ctx context.Context) error {
 			w.selected = snapshot.Applied
 			for _, category := range config.Categories() {
 				name := string(category)
-				w.pending[name] = slices.ContainsFunc(result.RestartRequired, func(path string) bool {
-					return path == name || strings.HasPrefix(path, name+".")
-				})
 				if !w.pending[name] {
 					w.node.AppliedRevisions[name] = snapshot.Applied[name]
 				}

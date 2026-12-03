@@ -2,6 +2,7 @@ package memory_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -17,6 +18,23 @@ func TestConformance(t *testing.T) {
 		require.NoError(t, err)
 		return store
 	})
+}
+
+func TestValueExpiresAtItsDeadline(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	store, err := memory.New(cache.StringCodec(), memory.Config{MaxEntries: 10, MaxBytes: 1024})
+	require.NoError(t, err)
+	now := time.Now()
+	memory.SetClock(store, func() time.Time { return now })
+	require.NoError(t, store.Set(ctx, "expiring", "value", cache.SetOptions{TTL: time.Second}))
+	now = now.Add(time.Second - time.Nanosecond)
+	value, err := store.Get(ctx, "expiring")
+	require.NoError(t, err)
+	require.Equal(t, "value", value)
+	now = now.Add(time.Nanosecond)
+	_, err = store.Get(ctx, "expiring")
+	require.ErrorIs(t, err, cache.ErrNotFound)
 }
 
 func TestLRUEvictsTheLeastRecentlyUsedEntry(t *testing.T) {

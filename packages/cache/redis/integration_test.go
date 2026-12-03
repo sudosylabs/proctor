@@ -46,10 +46,46 @@ func TestIntegrationConformance(t *testing.T) {
 		store, newErr := rediscache.New(client, cache.StringCodec(), rediscache.Config{Namespace: namespace})
 		require.NoError(t, newErr)
 		t.Cleanup(func() {
-			deleteNamespace(t, client, namespace+":*")
+			deleteNamespace(t, client, namespacePattern(namespace))
 		})
 		return store
 	})
+	t.Run("namespace and key delimiters", func(t *testing.T) {
+		ctx := t.Context()
+		leftNamespace, rightNamespace := base, base+":part"
+		left, err := rediscache.New(client, cache.StringCodec(), rediscache.Config{Namespace: leftNamespace})
+		require.NoError(t, err)
+		right, err := rediscache.New(client, cache.StringCodec(), rediscache.Config{Namespace: rightNamespace})
+		require.NoError(t, err)
+		leftKey, rightKey := "part:value", "value"
+		t.Cleanup(func() {
+			deleteNamespace(t, client, namespacePattern(leftNamespace))
+			deleteNamespace(t, client, namespacePattern(rightNamespace))
+		})
+		require.NoError(t, left.Set(ctx, leftKey, "10", cache.SetOptions{}))
+		require.NoError(t, right.Set(ctx, rightKey, "100", cache.SetOptions{}))
+		n, err := left.Add(ctx, leftKey, 1, cache.CounterOptions{})
+		require.NoError(t, err)
+		require.EqualValues(t, 11, n)
+		n, err = right.Add(ctx, rightKey, 2, cache.CounterOptions{})
+		require.NoError(t, err)
+		require.EqualValues(t, 102, n)
+		value, err := left.Get(ctx, leftKey)
+		require.NoError(t, err)
+		require.Equal(t, "11", value)
+		require.NoError(t, left.Delete(ctx, leftKey))
+		_, err = left.Get(ctx, leftKey)
+		require.ErrorIs(t, err, cache.ErrNotFound)
+		value, err = right.Get(ctx, rightKey)
+		require.NoError(t, err)
+		require.Equal(t, "102", value)
+		require.NoError(t, right.Delete(ctx, rightKey))
+	})
+
+}
+
+func namespacePattern(namespace string) string {
+	return strconv.Itoa(len(namespace)) + ":" + namespace + ":*"
 }
 
 func deleteNamespace(t *testing.T, client rueidis.Client, pattern string) {

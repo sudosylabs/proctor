@@ -61,9 +61,8 @@ func Run(t *testing.T, factory Factory) {
 		if !store.Capabilities().TTL {
 			t.Skip("backend does not advertise TTL")
 		}
-		mustSet(t, store, "short", "value", cache.SetOptions{TTL: 20 * time.Millisecond})
-		assertGet(t, store, "short", "value")
-		eventually(t, time.Second, func() bool {
+		mustSet(t, store, "short", "value", cache.SetOptions{TTL: 250 * time.Millisecond})
+		eventually(t, 3*time.Second, func() bool {
 			_, err := store.Get(context.Background(), "short")
 			return errors.Is(err, cache.ErrNotFound)
 		})

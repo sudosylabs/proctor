@@ -54,7 +54,7 @@ func New[V any](client rueidis.Client, codec cache.Codec[V], config Config) (*St
 	return &Store[V]{
 		client: client,
 		codec:  codec,
-		prefix: config.Namespace + ":",
+		prefix: strconv.Itoa(len(config.Namespace)) + ":" + config.Namespace + ":",
 	}, nil
 }
 

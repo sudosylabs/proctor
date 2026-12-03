@@ -11,7 +11,14 @@ package drafttest
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/minio/minio-go/v7"
@@ -56,4 +63,46 @@ func TestS3DraftWritesReadsAndDeletesUnderPrefix(t *testing.T) {
 	}
 	cfg.VFS.S3.SecretKey = "wrong"
 	require.False(t, FileStorage(t.Context(), cfg)[0].Passed)
+}
+
+func TestS3DraftCleansUpAfterLostPutResponse(t *testing.T) {
+	endpoint := os.Getenv("PROCTOR_TEST_S3_ENDPOINT")
+	require.NotEmpty(t, endpoint)
+	upstream, err := url.Parse("http://" + endpoint)
+	require.NoError(t, err)
+	proxy := httputil.NewSingleHostReverseProxy(upstream)
+	var stored atomic.Bool
+	proxy.ModifyResponse = func(resp *http.Response) error {
+		if resp.Request.Method == http.MethodPut && resp.StatusCode == http.StatusOK {
+			stored.Store(true)
+			_ = resp.Body.Close()
+			resp.Body = io.NopCloser(strings.NewReader(""))
+			resp.ContentLength = 0
+			resp.Header.Del("Content-Length")
+			resp.Header.Del("X-Amz-Version-Id")
+			resp.StatusCode = http.StatusServiceUnavailable
+		}
+		return nil
+	}
+	server := httptest.NewServer(proxy)
+	defer server.Close()
+	s := config.VFSS3{Endpoint: strings.TrimPrefix(server.URL, "http://"), AccessKey: "proctorminio", SecretKey: "proctorminio-secret", Bucket: "settings-" + model.NewID(), Prefix: "draft", Region: "us-east-1"}
+	client, err := minio.New(endpoint, &minio.Options{Creds: credentials.NewStaticV4(s.AccessKey, s.SecretKey, ""), Region: s.Region})
+	require.NoError(t, err)
+	require.NoError(t, client.MakeBucket(t.Context(), s.Bucket, minio.MakeBucketOptions{Region: s.Region}))
+	t.Cleanup(func() {
+		ctx := context.Background()
+		for o := range client.ListObjects(ctx, s.Bucket, minio.ListObjectsOptions{Recursive: true, WithVersions: true}) {
+			require.NoError(t, o.Err)
+			require.NoError(t, client.RemoveObject(ctx, s.Bucket, o.Key, minio.RemoveObjectOptions{VersionID: o.VersionID}))
+		}
+		require.NoError(t, client.RemoveBucket(ctx, s.Bucket))
+	})
+	require.NoError(t, client.EnableVersioning(t.Context(), s.Bucket))
+	require.False(t, probeS3(t.Context(), s))
+	require.True(t, stored.Load(), "the backing store accepted the PUT")
+	for o := range client.ListObjects(t.Context(), s.Bucket, minio.ListObjectsOptions{Recursive: true, WithVersions: true}) {
+		require.NoError(t, o.Err)
+		t.Fatal("the failed probe left an object version behind")
+	}
 }

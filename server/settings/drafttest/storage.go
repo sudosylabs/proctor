@@ -107,16 +107,24 @@ func probeS3(ctx context.Context, cfg config.VFSS3) bool {
 	opts := minio.PutObjectOptions{DisableMultipart: true}
 	opts.SetMatchETagExcept("*")
 	info, err := client.PutObject(work, cfg.Bucket, key, bytes.NewReader(body), int64(len(body)), opts)
-	if err != nil {
-		return false
-	}
-	get := minio.GetObjectOptions{VersionID: info.VersionID}
-	object, err := client.GetObject(work, cfg.Bucket, key, get)
 	verified := false
 	if err == nil {
-		data, readErr := io.ReadAll(io.LimitReader(object, int64(len(body)+1)))
-		closeErr := object.Close()
-		verified = readErr == nil && closeErr == nil && bytes.Equal(data, body)
+		object, getErr := client.GetObject(work, cfg.Bucket, key, minio.GetObjectOptions{VersionID: info.VersionID})
+		if getErr == nil {
+			data, readErr := io.ReadAll(io.LimitReader(object, int64(len(body)+1)))
+			closeErr := object.Close()
+			verified = readErr == nil && closeErr == nil && bytes.Equal(data, body)
+		}
+	} else {
+		// If the conditional put collided, the object belongs to someone else.
+		if minio.ToErrorResponse(err).Code == "PreconditionFailed" {
+			return false
+		}
+		// The store may have committed the PUT before the response was lost.
+		// Recover its version so cleanup also works in a versioned bucket.
+		if stored, statErr := client.StatObject(ctx, cfg.Bucket, key, minio.StatObjectOptions{}); statErr == nil {
+			info.VersionID = stored.VersionID
+		}
 	}
 	deleteErr := client.RemoveObject(ctx, cfg.Bucket, key, minio.RemoveObjectOptions{VersionID: info.VersionID})
 	return verified && deleteErr == nil

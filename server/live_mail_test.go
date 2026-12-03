@@ -8,7 +8,9 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -17,6 +19,8 @@ import (
 	"github.com/sudosylabs/proctor/server/app/mail"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/platform"
+	"github.com/sudosylabs/proctor/server/settings"
+	"github.com/sudosylabs/proctor/server/store"
 )
 
 type blockedTransport struct {
@@ -62,4 +66,31 @@ func TestMailSettingsReloadWhileSending(t *testing.T) {
 	require.ErrorIs(t, err, platform.ErrMailDisabled)
 	close(old.finish)
 	require.Equal(t, "old", <-result)
+}
+
+type mailKeyCatalog struct{ store.Catalog }
+
+func (mailKeyCatalog) Mail() store.MailStore { return retiredMailKey{} }
+
+type retiredMailKey struct{ store.MailStore }
+
+func (retiredMailKey) InspectKeyState(context.Context) (*store.MailKeyState, error) {
+	return &store.MailKeyState{RequiredPrimaryKeyID: "retired"}, nil
+}
+
+func TestDisableMailAndRetirePayloadKey(t *testing.T) {
+	cfg := config.Default()
+	cfg.Mail.Enabled = true
+	cfg.Mail.SecretSealing.EncryptionKey = base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))
+	runtime, err := config.NewRuntimeStore(cfg)
+	require.NoError(t, err)
+	defer runtime.Close()
+	old, err := newMailer(cfg.Mail)
+	require.NoError(t, err)
+	live := bindMailSettings(constructionCapabilities{configuration: runtime, mailer: old, persistence: mailKeyCatalog{}, settingsSealer: &settings.SettingsSealer{}}, cfg.Mail, &mail.TemplateRenderer{}, nil)
+	cfg.Mail.Enabled = false
+	cfg.Mail.SecretSealing = config.SecretSealing{}
+	_, err = runtime.ApplyReload(cfg)
+	require.NoError(t, err)
+	require.False(t, live.Enabled())
 }

@@ -189,7 +189,6 @@ func (s *Service) applyPending(ctx context.Context, id string, parent model.JobI
 			return s.persistence.FinishPending(ctx, id, "failed", "settings.storage_move_conflict", draft.Author, nil)
 		}
 		return err
-
 	}
 	if err != nil {
 		return err
@@ -209,7 +208,7 @@ func (s *Service) samePendingBase(ctx context.Context, category config.Category,
 		return false, err
 	}
 	original := config.Default()
-	if err := runtime.OpenCategory(ctx, s.persistence, s.sealer, category, row.Value, &original); err != nil {
+	if err = runtime.OpenCategory(ctx, s.persistence, s.sealer, category, row.Value, &original); err != nil {
 		return false, err
 	}
 	before, err := category.Document(original)

@@ -21,7 +21,7 @@ func TestLogDraftChecksCreateAndAppend(t *testing.T) {
 	path := filepath.Join(dir, "server.log")
 	target := config.LogTarget{Type: "file", File: path}
 	require.True(t, checkLogTarget(t.Context(), target))
-	require.FileExists(t, path)
+	require.NoFileExists(t, path)
 	require.NoError(t, os.WriteFile(path, []byte("existing entries"), 0600))
 	require.True(t, checkLogTarget(t.Context(), target))
 	content, err := os.ReadFile(path)

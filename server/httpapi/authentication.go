@@ -290,7 +290,6 @@ func authenticationResource(
 				"request.invalid",
 				"authentication.mfa.enrollment_required",
 				"authentication.client_type.invalid",
-				"authentication.password.invalid",
 				"service.busy",
 				"authentication.credentials_invalid",
 				"authentication.mfa.required",

@@ -12,7 +12,7 @@ import {readFile} from 'node:fs/promises';
 import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-import yaml from 'js-yaml';
+import {load} from 'js-yaml';
 
 import {kebab} from '../search/index.mjs';
 import {labelFromWords} from '../api-reference/labels.mjs';
@@ -262,10 +262,10 @@ export async function loadProblems({repoRoot = defaultRepoRoot} = {}) {
     readFile(resolve(repoRoot, 'server/i18n/en.json'), 'utf8'),
     readFile(resolve(repoRoot, guidancePath), 'utf8'),
   ]);
-  const catalog = yaml.load(catalogSource);
+  const catalog = load(catalogSource);
   const openapi = JSON.parse(openapiSource);
   const messages = Object.fromEntries(JSON.parse(i18nSource).map((m) => [m.id, m.translation]));
-  const guidance = yaml.load(guidanceSource) ?? {};
+  const guidance = load(guidanceSource) ?? {};
 
   const known = new Set(catalog.codes.map((entry) => entry.code));
   for (const code of Object.keys(guidance)) {

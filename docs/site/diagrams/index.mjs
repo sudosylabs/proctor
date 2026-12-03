@@ -11,7 +11,7 @@ import {readFile, readdir} from 'node:fs/promises';
 import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-import yaml from 'js-yaml';
+import {CORE_SCHEMA, load} from 'js-yaml';
 
 const moduleRoot = dirname(fileURLToPath(import.meta.url));
 export const defaultRepoRoot = resolve(moduleRoot, '../../..');
@@ -318,7 +318,7 @@ export function parseDiagram(source, name = 'diagram') {
   const failures = [];
   let document;
   try {
-    document = yaml.load(source, {schema: yaml.CORE_SCHEMA});
+    document = load(source, {schema: CORE_SCHEMA});
   } catch (error) {
     return {diagram: null, failures: [`${name}: ${error.message}`]};
   }

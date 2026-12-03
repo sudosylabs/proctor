@@ -265,7 +265,9 @@ func (r *Runtime) run(parent context.Context, lease store.AttemptRuntimeLease) {
 		defer r.release(lease)
 		defer func() {
 			r.mu.Lock()
-			delete(r.held, lease.AttemptID)
+			if r.held[lease.AttemptID] == held {
+				delete(r.held, lease.AttemptID)
+			}
 			r.mu.Unlock()
 			cancel()
 		}()

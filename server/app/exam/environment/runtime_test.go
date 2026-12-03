@@ -35,7 +35,7 @@ func newLeaseStoreFake(available ...model.ExamAttemptID) *leaseStoreFake {
 }
 
 func (f *leaseStoreFake) claim(attemptID model.ExamAttemptID, nodeID string, lifetime time.Duration) *store.AttemptRuntimeLease {
-	if _, ok := f.held[attemptID]; ok {
+	if current, ok := f.held[attemptID]; ok && time.Now().Before(current.ExpiresAt) {
 		return nil
 	}
 	f.fence++
@@ -70,17 +70,20 @@ func (f *leaseStoreFake) Renew(_ context.Context, renewal *store.AttemptRuntimeL
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.renewals++
-	if f.lose[lease.AttemptID] {
+	if f.lose[lease.AttemptID] || f.held[lease.AttemptID].Fence != lease.Fence {
 		return nil, store.ErrAttemptRuntimeLeaseLost
 	}
 	lease.ExpiresAt = time.Now().Add(renewal.Lifetime)
+	f.held[lease.AttemptID] = lease
 	return &lease, nil
 }
 
 func (f *leaseStoreFake) Release(_ context.Context, release *store.AttemptRuntimeLeaseRelease) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	delete(f.held, release.Lease.AttemptID)
+	if f.held[release.Lease.AttemptID].Fence == release.Lease.Fence {
+		delete(f.held, release.Lease.AttemptID)
+	}
 	f.released = append(f.released, release.Lease)
 	return nil
 }
@@ -179,6 +182,91 @@ func TestRuntimeClaimsWakesRenewsAndReleases(t *testing.T) {
 	leases.mu.Lock()
 	defer leases.mu.Unlock()
 	require.Empty(t, leases.held, "closing releases every lease")
+}
+
+type leaseReleaseSignal struct {
+	*leaseStoreFake
+	releases chan store.AttemptRuntimeLease
+}
+
+func (f *leaseReleaseSignal) Release(ctx context.Context, input *store.AttemptRuntimeLeaseRelease) error {
+	err := f.leaseStoreFake.Release(ctx, input)
+	f.releases <- input.Lease
+	return err
+}
+
+func TestRuntimeKeepsReplacementRegisteredWhenPreviousOwnerFinishes(t *testing.T) {
+	t.Parallel()
+	id := model.NewExamAttemptID()
+	leases := &leaseReleaseSignal{leaseStoreFake: newLeaseStoreFake(id), releases: make(chan store.AttemptRuntimeLease, 2)}
+	started := make(chan store.AttemptRuntimeLease, 2)
+	finishFirst := make(chan struct{})
+	woke := make(chan struct{}, 1)
+	runtime, err := NewRuntime(RuntimeDependencies{Leases: leases, NodeID: "node-a", Owners: 2,
+		LeaseLifetime: time.Hour,
+		NewOwner: func(model.ExamAttemptID) Owner {
+			return ownerFunc(func(ctx context.Context, lease store.AttemptRuntimeLease, wake <-chan struct{}) error {
+				started <- lease
+				if lease.Fence == 1 {
+					select {
+					case <-finishFirst:
+					case <-ctx.Done():
+					}
+					return nil
+				}
+				select {
+				case <-wake:
+					woke <- struct{}{}
+				case <-ctx.Done():
+					return nil
+				}
+				<-ctx.Done()
+				return nil
+			})
+		},
+	})
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	t.Cleanup(func() { require.NoError(t, runtime.Close(context.Background())) })
+	require.NoError(t, runtime.Start(ctx))
+
+	awaitLease := func(from <-chan store.AttemptRuntimeLease) store.AttemptRuntimeLease {
+		t.Helper()
+		select {
+		case lease := <-from:
+			return lease
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+			return store.AttemptRuntimeLease{}
+		}
+	}
+	first := awaitLease(started)
+	leases.mu.Lock()
+	expired := leases.held[id]
+	expired.ExpiresAt = time.Now().Add(-time.Second)
+	leases.held[id] = expired
+	leases.mu.Unlock()
+	runtime.claimAvailable(ctx)
+	second := awaitLease(started)
+	require.Equal(t, first.NodeID, second.NodeID)
+	require.Greater(t, second.Fence, first.Fence)
+
+	close(finishFirst)
+	require.Equal(t, first.Fence, awaitLease(leases.releases).Fence)
+	require.True(t, runtime.Holds(id))
+	require.Equal(t, 1, runtime.room())
+	runtime.Wake(id)
+	select {
+	case <-woke:
+	case <-ctx.Done():
+		t.Fatal("the replacement did not receive the wake")
+	}
+
+	leases.mu.Lock()
+	current := leases.held[id]
+	leases.mu.Unlock()
+	require.Equal(t, second, current)
 }
 
 func TestNewRuntimeRefusesAnIncompleteConfiguration(t *testing.T) {

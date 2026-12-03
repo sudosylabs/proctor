@@ -330,7 +330,8 @@ func (o *owner) step(ctx context.Context) (time.Duration, error) {
 		// A manager asked for a new machine built from the workspace.
 		return 0, restartError{reason: "manager"}
 	}
-	if o.machine == nil {
+	connection, tracked := o.machine.(interface{ NeedsReconnect() bool })
+	if o.machine == nil || tracked && connection.NeedsReconnect() {
 		if err := o.establish(ctx); err != nil {
 			return 0, err
 		}

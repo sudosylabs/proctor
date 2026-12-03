@@ -11,7 +11,7 @@ slug: /reference/configuration/execution/
 Code execution gives a candidate an isolated machine, with their Attempt
 Workspace synced into it, for Exams that ask for one. The machines run on
 separate Linux execution hosts that Proctor dials over TLS. This section turns
-execution on and lists those hosts. Changes apply live. Newly added hosts accept placements. When a host is changed or removed, its existing machines continue on their original host until they end. Turning execution off refuses new environments. The owner limit applies separately on each node.
+execution on and lists those hosts. Changes apply live. Newly added hosts accept placements. Existing machines reconnect with the current token and certificate authority when the host name, address and TLS server name stay the same. Removing a host or moving it to a different endpoint drains its existing machines at the original endpoint. Turning execution off refuses new environments. The owner limit applies separately on each node.
 
 What each Exam's environment looks like is not configuration. A System
 Administrator manages environment profiles, each naming an execution image,

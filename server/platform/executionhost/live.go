@@ -117,7 +117,8 @@ func (h *Hosts) Reports(ctx context.Context) []environment.HostReport {
 	return reports
 }
 
-func (h *Hosts) acquire(ctx context.Context, rev int64, newPlacement bool) (*hostPool, error) {
+func (h *Hosts) acquire(ctx context.Context, grant environment.GrantRef, newPlacement bool) (*hostPool, error) {
+	rev := grant.Revision
 	h.mu.Lock()
 	if h.closed || newPlacement && rev != h.current {
 		h.mu.Unlock()
@@ -125,7 +126,7 @@ func (h *Hosts) acquire(ctx context.Context, rev int64, newPlacement bool) (*hos
 	}
 	p := h.pools[rev]
 	if p != nil {
-		p.users++
+		p = h.holdGrant(p, grant.Host)
 		h.mu.Unlock()
 		return p, nil
 	}
@@ -148,12 +149,34 @@ func (h *Hosts) acquire(ctx context.Context, rev int64, newPlacement bool) (*hos
 			return nil, err
 		}
 	}
+	return h.holdGrant(p, grant.Host), nil
+}
+
+// A host at the original endpoint still owns the grant after a key rotation.
+func (h *Hosts) currentEndpoint(target *host) *host {
+	if target == nil || h.closed {
+		return nil
+	}
+	c := h.pools[h.current].byName[target.config.Name]
+	if c == nil || c.config.Address != target.config.Address || c.config.ServerName != target.config.ServerName {
+		return nil
+	}
+	return c
+}
+
+func (h *Hosts) holdGrant(p *hostPool, name string) *hostPool {
+	if h.currentEndpoint(p.byName[name]) != nil && p.revision != h.current {
+		current := h.pools[h.current]
+		current.users++
+		h.retire(p)
+		return current
+	}
 	p.users++
-	return p, nil
+	return p
 }
 
 func (h *Hosts) Ensure(ctx context.Context, g environment.GrantRef, spec environment.MachineSpec) (environment.Machine, error) {
-	p, err := h.acquire(ctx, g.Revision, spec.NewPlacement)
+	p, err := h.acquire(ctx, g, spec.NewPlacement)
 	if err != nil {
 		return nil, err
 	}
@@ -164,12 +187,19 @@ func (h *Hosts) Ensure(ctx context.Context, g environment.GrantRef, spec environ
 	}
 	release := sync.OnceFunc(func() { h.release(p) })
 	stop := context.AfterFunc(ctx, release)
+	target := p.byName[g.Host]
+	m.needsReconnect = func() bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		current := h.currentEndpoint(target)
+		return current != nil && current != target
+	}
 	m.release = func() { stop(); release() }
 	return m, nil
 }
 
 func (h *Hosts) Revoke(ctx context.Context, g environment.GrantRef) error {
-	p, err := h.acquire(ctx, g.Revision, false)
+	p, err := h.acquire(ctx, g, false)
 	if err != nil {
 		return err
 	}
@@ -187,7 +217,7 @@ func (w heldWatch) Close() error {
 	return w.GrantWatch.Close()
 }
 func (h *Hosts) WatchGrant(ctx context.Context, g environment.GrantRef) (environment.GrantWatch, error) {
-	p, err := h.acquire(ctx, g.Revision, false)
+	p, err := h.acquire(ctx, g, false)
 	if err != nil {
 		return nil, err
 	}

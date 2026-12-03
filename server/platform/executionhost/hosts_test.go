@@ -317,3 +317,39 @@ func TestHostClientsSharedUntilLastOwnerFinishes(t *testing.T) {
 		t.Fatal("retired connection still open after ownership ended")
 	}
 }
+
+type rotatingClient struct {
+	execenv.Host
+	token  string
+	active *string
+}
+
+func (c rotatingClient) Ensure(ctx context.Context, spec execenv.Spec) (execenv.Env, error) {
+	if c.token != *c.active {
+		return nil, execenv.Error("ensure", execenv.ErrConnection)
+	}
+	return c.Host.Ensure(ctx, spec)
+}
+
+func TestRotatedCredentialsReachExistingGrant(t *testing.T) {
+	backend, err := memory.New(memory.Config{Images: []execenv.Image{"python"}, WorkDir: t.TempDir()})
+	require.NoError(t, err)
+	host := config.ExecutionHost{Name: "exec-a", Address: "same", ServerName: "campus", Token: "old", CAPEM: "old-ca"}
+	active := host.Token
+	var used []config.ExecutionHost
+	hosts, err := New(Config{Hosts: []config.ExecutionHost{host}, AllowUnisolated: true, Dial: func(_ context.Context, c config.ExecutionHost) (execenv.Host, error) {
+		used = append(used, c)
+		return rotatingClient{Host: backend, token: c.Token, active: &active}, nil
+	}})
+	require.NoError(t, err)
+	defer hosts.Close()
+	before, err := hosts.Ensure(t.Context(), testGrantA, testSpec)
+	require.NoError(t, err)
+	host.Token, host.CAPEM = "new", "new-ca"
+	active = host.Token
+	require.NoError(t, hosts.Apply(1, []config.ExecutionHost{host}))
+	after, err := hosts.Ensure(t.Context(), testGrantA, testSpec)
+	require.NoError(t, err)
+	require.Equal(t, before.Epoch(), after.Epoch())
+	require.Equal(t, host, used[len(used)-1])
+}

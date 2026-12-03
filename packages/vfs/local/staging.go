@@ -29,6 +29,36 @@ func stagingName(name string) bool {
 	return strings.HasPrefix(strings.ToLower(name), stagingPrefix)
 }
 
+// A name narrows the marker lookup, but only the marker makes a directory
+// private. Staged data is created after the marker has been written.
+func ownedStagingDirectory(directory string) bool {
+	if !stagingName(filepath.Base(directory)) {
+		return false
+	}
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	const marker = "lock"
+	info, err := root.Lstat(marker)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	file, err := root.Open(marker)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	return err == nil && os.SameFile(info, opened) && validStagingMarker(file)
+}
+
+func validStagingMarker(reader io.Reader) bool {
+	contents, err := io.ReadAll(io.LimitReader(reader, int64(len(stagingMarker)+1)))
+	return err == nil && string(contents) == stagingMarker
+}
+
 func beginStaging(dir string) (*os.File, error) {
 	owner, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
 	if err != nil {
@@ -60,7 +90,7 @@ func reapStaging(directory string) {
 	defer root.Close()
 	cutoff := time.Now().Add(-stagingGrace)
 	_ = fs.WalkDir(root.FS(), ".", func(relative string, entry fs.DirEntry, err error) error {
-		if err != nil || relative == "." || !entry.IsDir() || !stagingName(entry.Name()) {
+		if err != nil || relative == "." || !entry.IsDir() || !ownedStagingDirectory(filepath.Join(directory, relative)) {
 			return nil
 		}
 		info, infoErr := entry.Info()
@@ -86,6 +116,5 @@ func abandonedStage(root *os.Root, relative string) bool {
 	if err != nil || !locked {
 		return false
 	}
-	contents, err := io.ReadAll(io.LimitReader(lock, int64(len(stagingMarker)+1)))
-	return err == nil && string(contents) == stagingMarker
+	return validStagingMarker(lock)
 }

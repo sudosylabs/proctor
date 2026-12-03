@@ -555,6 +555,40 @@ func TestListStopsOnceThePageIsFull(t *testing.T) {
 	require.ErrorIs(t, err, fs.ErrPermission, "a page reaching the unreadable directory reports it")
 }
 
+func TestStagingPrefixRemainsAvailableForOrdinaryFilesAndDirectories(t *testing.T) {
+	root := t.TempDir()
+	first, err := local.New(root)
+	require.NoError(t, err)
+	ctx := t.Context()
+	names := []string{
+		"files/.vfs-stage-x", "files-uppercase/.VFS-Stage-x",
+		"directories/.vfs-stage-x/object", "directories-uppercase/.VFS-Stage-x/object",
+	}
+	for _, name := range names {
+		_, err = first.Write(ctx, name, strings.NewReader("original"), vfs.WriteOptions{})
+		require.NoError(t, err, name)
+		require.NoError(t, os.Chtimes(filepath.Dir(filepath.Join(root, name)), time.Now().Add(-48*time.Hour), time.Now().Add(-48*time.Hour)))
+	}
+	lookalike := "directories/.vfs-stage-x/lock"
+	_, err = first.Write(ctx, lookalike, strings.NewReader("ordinary lock file"), vfs.WriteOptions{})
+	require.NoError(t, err)
+	old := time.Now().Add(-48 * time.Hour)
+	require.NoError(t, os.Chtimes(filepath.Dir(filepath.Join(root, lookalike)), old, old))
+
+	second, err := local.New(root)
+	require.NoError(t, err)
+	assertListing(t, second, vfs.ListOptions{}, []string{
+		names[3], lookalike, names[2], names[1], names[0],
+	})
+	for _, name := range names {
+		assertContent(t, second, name, "original")
+		_, err = second.Write(ctx, name, strings.NewReader("updated"), vfs.WriteOptions{})
+		require.NoError(t, err, name)
+		assertContent(t, first, name, "updated")
+	}
+	assertContent(t, second, lookalike, "ordinary lock file")
+}
+
 func TestLocalReopensWithoutAbandonedStaging(t *testing.T) {
 	root := t.TempDir()
 	stale := filepath.Join(root, ".vfs-stage-abandoned")

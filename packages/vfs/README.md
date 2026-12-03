@@ -117,11 +117,12 @@ Each directory is still read whole. Listing takes the lock per file rather
 than for the walk, so a page is not a snapshot: files published or removed
 during the walk may or may not appear, while staged files never do.
 
-Synchronization and temporary-file visibility belong to one `local.FS` value.
-Independently constructed values or processes sharing a directory do not share
-those guarantees. Exact active staging paths are hidden without reserving a
-filename prefix. Abrupt process termination can leave temporary files; the
-backend does not automatically identify or recover unfinished writes on restart.
+Publication and conditional writes are synchronized within one `local.FS`
+value. Instances and processes sharing a directory hide the private staging
+directories marked by the adapter. An ordinary file or directory may start
+with `.vfs-stage-`. On platforms that support staging locks, opening the
+backend removes marked directories older than 24 hours whose writer no
+longer holds the lock.
 
 ## Backend conformance
 

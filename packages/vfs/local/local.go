@@ -320,10 +320,10 @@ func (w *listWalk) directory(fullPath, name string, listRoot bool) (bool, error)
 		if err := w.ctx.Err(); err != nil {
 			return false, err
 		}
-		if child.Type()&os.ModeSymlink != 0 || stagingName(child.Name()) {
+		childPath := filepath.Join(fullPath, child.Name())
+		if child.Type()&os.ModeSymlink != 0 || (child.IsDir() && ownedStagingDirectory(childPath)) {
 			continue
 		}
-		childPath := filepath.Join(fullPath, child.Name())
 		childName := name + child.Name()
 		if child.IsDir() {
 			full, err := w.subdirectory(childPath, childName+"/")
@@ -385,10 +385,10 @@ func (w *listWalk) containsVisibleFile(fullPath, name string) (bool, error) {
 		if err := w.ctx.Err(); err != nil {
 			return false, err
 		}
-		if child.Type()&os.ModeSymlink != 0 || stagingName(child.Name()) {
+		childPath := filepath.Join(fullPath, child.Name())
+		if child.Type()&os.ModeSymlink != 0 || (child.IsDir() && ownedStagingDirectory(childPath)) {
 			continue
 		}
-		childPath := filepath.Join(fullPath, child.Name())
 		if child.IsDir() {
 			contains, err := w.containsVisibleFile(childPath, name+child.Name()+"/")
 			if contains || err != nil {
@@ -728,9 +728,6 @@ func (f *FS) listRoot(ctx context.Context, prefix string) (string, bool, error) 
 	}
 	current := f.root
 	for _, part := range strings.Split(prefix[:lastSlash], "/") {
-		if stagingName(part) {
-			return "", false, nil
-		}
 		if err := ctx.Err(); err != nil {
 			return "", false, err
 		}
@@ -746,6 +743,9 @@ func (f *FS) listRoot(ctx context.Context, prefix string) (string, bool, error) 
 			return "", false, nil
 		}
 		current = filepath.Join(current, part)
+		if ownedStagingDirectory(current) {
+			return "", false, nil
+		}
 	}
 	return current, true, nil
 }
@@ -798,11 +798,6 @@ func (f *FS) resolve(name string) (string, error) {
 
 	current := f.root
 	parts := strings.Split(filepath.Clean(relative), string(filepath.Separator))
-	for _, part := range parts {
-		if stagingName(part) {
-			return "", vfs.ErrNotFound
-		}
-	}
 	for index, part := range parts {
 		current = filepath.Join(current, part)
 		if _, staged := f.staging[current]; staged {
@@ -814,6 +809,9 @@ func (f *FS) resolve(name string) (string, error) {
 		}
 		if err != nil {
 			return "", err
+		}
+		if info.IsDir() && ownedStagingDirectory(current) {
+			return "", vfs.ErrNotFound
 		}
 		if !info.IsDir() && f.isStaged(info) {
 			return "", vfs.ErrNotFound

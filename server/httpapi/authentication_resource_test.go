@@ -12,7 +12,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -489,6 +491,110 @@ func TestAuthenticationResourceRunsPublicAndSessionEntriesThroughKernel(t *testi
 	require.Len(t, calls, 1)
 	require.Equal(t, realtimetest.SessionsRevoked, calls[0].Method)
 	require.Equal(t, []model.SessionID{principal.SessionID}, calls[0].SessionIDs)
+}
+
+func TestBrowserCredentialsSurviveAuthenticationStoreFailure(t *testing.T) {
+	t.Parallel()
+	logger, _ := routetest.NewLogger(t)
+	user, _ := signinStudent(t, "long-private-password")
+	now := model.NowUTC()
+	credentials := &browserCredentialStore{
+		session: model.Session{
+			ID: model.NewSessionID(), UserID: user.ID, ClientType: model.SessionClientWeb,
+			AuthenticationMethod: "password", AuthenticationStrength: model.AuthenticationSingleFactor,
+			AuthenticatedAt: now, LastActivityAt: now, IdleExpiresAt: now.Add(time.Hour), ExpiresAt: now.Add(24 * time.Hour),
+		},
+		tokens: model.AuthenticationTokens{
+			AccessToken: model.NewCredentialToken(), RefreshToken: model.NewCredentialToken(),
+			AccessExpiresAt: now.Add(time.Hour), RefreshExpiresAt: now.Add(24 * time.Hour),
+		},
+	}
+	fixture := newIdentityFixture(t, identityOptions{Stores: identityStores{
+		Users: newIdentityUsers(user), Sessions: &onboardingSessions{}, SessionCredentials: credentials,
+	}})
+	cookies, err := route.NewCookies(identityPublicURL)
+	require.NoError(t, err)
+	api := newFocusedResourceAPI(t, logger, fixture.service,
+		authenticationResource(nil, fixture.service, cookies),
+		route.NewResource("probe", route.Endpoint{
+			Method: http.MethodGet, Path: "/probe", Auth: route.AuthSessionRequired,
+			Errors: []string{"authentication.internal"},
+			Handle: func(route.Request) (route.Result, error) { return route.NoContent(), nil },
+		}),
+	)
+	jar, err := cookiejar.New(nil)
+	require.NoError(t, err)
+	origin, err := url.Parse(identityPublicURL)
+	require.NoError(t, err)
+	issued := httptest.NewRecorder()
+	cookies.Attach(issued, &credentials.tokens)
+	jar.SetCookies(origin, issued.Result().Cookies())
+
+	request := func(method, path string) *httptest.ResponseRecorder {
+		t.Helper()
+		target := origin.ResolveReference(&url.URL{Path: path})
+		req := httptest.NewRequestWithContext(t.Context(), method, target.String(), nil)
+		for _, cookie := range jar.Cookies(target) {
+			req.AddCookie(cookie)
+			if cookie.Name == route.BrowserCSRFCookieName {
+				req.Header.Set(route.BrowserCSRFHeader, cookie.Value)
+			}
+		}
+		response := httptest.NewRecorder()
+		api.ServeHTTP(response, req)
+		jar.SetCookies(target, response.Result().Cookies())
+		return response
+	}
+
+	credentials.err = errors.New("temporary credential lookup failure")
+	for _, response := range []*httptest.ResponseRecorder{
+		request(http.MethodGet, "/api/v1/probe"),
+		request(http.MethodPost, "/api/v1/auth/refresh"),
+	} {
+		require.Equal(t, http.StatusInternalServerError, response.Code, response.Body.String())
+		require.Contains(t, response.Body.String(), "authentication.internal")
+		require.Empty(t, response.Header().Values("Set-Cookie"))
+	}
+
+	credentials.err = nil
+	access := request(http.MethodGet, "/api/v1/probe")
+	require.Equal(t, http.StatusNoContent, access.Code, access.Body.String())
+	refresh := request(http.MethodPost, "/api/v1/auth/refresh")
+	require.Equal(t, http.StatusOK, refresh.Code, refresh.Body.String())
+	require.Len(t, refresh.Header().Values("Set-Cookie"), 4)
+
+	credentials.revoked = true
+	revoked := request(http.MethodGet, "/api/v1/probe")
+	require.Equal(t, http.StatusUnauthorized, revoked.Code, revoked.Body.String())
+	require.Len(t, revoked.Header().Values("Set-Cookie"), 4)
+	require.Empty(t, jar.Cookies(origin.ResolveReference(&url.URL{Path: "/api/v1/auth/refresh"})))
+}
+
+type browserCredentialStore struct {
+	store.SessionCredentialStore
+	session model.Session
+	tokens  model.AuthenticationTokens
+	err     error
+	revoked bool
+}
+
+func (s *browserCredentialStore) GetSessionByTokenHash(_ context.Context, hash string, kind model.SessionCredentialKind) (*model.SessionCredential, *model.Session, error) {
+	if s.err != nil {
+		return nil, nil, s.err
+	}
+	token, expires := s.tokens.AccessToken, s.tokens.AccessExpiresAt
+	if kind == model.SessionCredentialRefresh {
+		token, expires = s.tokens.RefreshToken, s.tokens.RefreshExpiresAt
+	}
+	if s.revoked || hash != model.HashToken(token) {
+		return nil, nil, store.NewErrNotFound("session_credential", "")
+	}
+	session := s.session
+	return &model.SessionCredential{ID: model.NewSessionCredentialID(), ExpiresAt: expires}, &session, nil
+}
+
+func (s *browserCredentialStore) RotateRefresh(_ context.Context, input *store.SessionRefreshRotation) (*store.SessionRotation, error) {
+	return &store.SessionRotation{Session: &s.session, AccessCredential: input.Access, RefreshCredential: input.Refresh}, nil
 }
 
 func TestExternalAuthenticationProviderListFailsClosedWhenPolicyIsUnavailable(t *testing.T) {

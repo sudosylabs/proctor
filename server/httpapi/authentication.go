@@ -522,7 +522,9 @@ func (h authenticationHandlers) refresh(request route.Request) (route.Result, er
 			headers = dpopErrorHeaders(err)
 		}
 		if credential.Source == route.CredentialCookie {
-			headers = route.CombineHeaders(headers, route.CaptureHeaders(h.cookies.Clear))
+			headers = route.CombineHeaders(headers, route.CaptureHeaders(func(writer http.ResponseWriter) {
+				h.cookies.ClearRejectedCredential(writer, err)
+			}))
 		}
 
 		return route.Result{}, route.ErrorWithHeaders(err, headers)

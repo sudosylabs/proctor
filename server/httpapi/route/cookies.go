@@ -207,13 +207,20 @@ func (c Cookies) Attach(
 	)
 }
 
-// Clear expires the access, refresh and CSRF cookies. The kernel also does this
-// when a cookie credential fails authentication.
+// Clear expires the access, refresh and CSRF cookies on their issuing paths.
 func (c Cookies) Clear(writer http.ResponseWriter) {
 	c.expire(writer, BrowserAccessCookieName, "/", true)
 	c.expire(writer, BrowserRefreshCookieName, c.refreshPath, true)
 	c.expire(writer, BrowserCSRFBindingCookieName, "/", true)
 	c.expire(writer, BrowserCSRFCookieName, "/", false)
+}
+
+// ClearRejectedCredential expires browser credentials when authentication
+// definitively rejected them.
+func (c Cookies) ClearRejectedCredential(writer http.ResponseWriter, err error) {
+	if apperror.Is(err, "authentication.token_invalid") {
+		c.Clear(writer)
+	}
 }
 
 func (c Cookies) verifyCSRF(request *http.Request) error {

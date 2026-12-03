@@ -133,9 +133,10 @@ type AttemptEnvironment struct {
 	// was recorded as incomplete. A settle is pending while it is behind.
 	// SettleRequestedAt is when the last of them was asked: its budget
 	// counts from then.
-	SettleRequested   int64
-	SettleCompleted   int64
-	SettleRequestedAt time.Time
+	SettleRequested        int64
+	SettleCompleted        int64
+	SettleRequestedAt      time.Time
+	ClosingSettleRequested bool
 	// SyncPaths is the latest sync status of each guest path the owner did not
 	// store, oldest first, at most AttemptEnvironmentSyncPathsMaximum. A path the
 	// workspace holds is synced and not listed. It is derived from harvests and
@@ -395,57 +396,44 @@ func (r AttemptParticipationEndReason) SealsTheAttempt() bool {
 		r == AttemptParticipationEndSittingClosed
 }
 
-// ApplyFact moves what the environment should be by one committed fact and
-// reports whether it changed. participationActive and sittingPaused are read
-// with the fact. A fact for an older generation, and any fact once the
-// environment is ended, change nothing.
-func (e *AttemptEnvironment) ApplyFact(fact AttemptEnvironmentFact, participationActive, sittingPaused bool, at time.Time) bool {
+// AttemptEnvironmentAuthority is the committed lifecycle of the Attempt
+// served by an environment. Generation names its latest Participation.
+type AttemptEnvironmentAuthority struct {
+	Attempt       ExamAttemptState
+	Participation AttemptParticipationState
+	Generation    int64
+	Sitting       ExamSittingState
+}
+
+func (a AttemptEnvironmentAuthority) Desired() AttemptEnvironmentDesired {
+	if a.Attempt.IsTerminal() {
+		return AttemptEnvironmentDesiredEnded
+	}
+	if a.Participation != AttemptParticipationActive || a.Sitting != ExamSittingOpen {
+		return AttemptEnvironmentDesiredFrozen
+	}
+	return AttemptEnvironmentDesiredRunning
+}
+
+// Reconcile records what is desired and requests one settle as the Sitting
+// enters closing. An ended environment cannot be reopened.
+func (e *AttemptEnvironment) Reconcile(authority AttemptEnvironmentAuthority, at time.Time) bool {
 	if e.Desired == AttemptEnvironmentDesiredEnded {
 		return false
 	}
-	before := e.Desired
-	generation := e.Generation
-	switch fact.Kind {
-	case AttemptEnvironmentFactParticipationStarted:
-		if fact.Generation < e.Generation {
-			return false
-		}
-		generation = fact.Generation
-		e.Desired = AttemptEnvironmentDesiredRunning
-		if sittingPaused {
-			e.Desired = AttemptEnvironmentDesiredFrozen
-		}
-	case AttemptEnvironmentFactParticipationEnded:
-		if fact.Generation < e.Generation {
-			return false
-		}
-		generation = fact.Generation
-		e.Desired = AttemptEnvironmentDesiredFrozen
-		if fact.Reason.SealsTheAttempt() {
-			e.Desired = AttemptEnvironmentDesiredEnded
-		}
-	case AttemptEnvironmentFactSittingPaused:
-		if e.Desired == AttemptEnvironmentDesiredRunning {
-			e.Desired = AttemptEnvironmentDesiredFrozen
-		}
-	case AttemptEnvironmentFactSittingResumed:
-		if e.Desired == AttemptEnvironmentDesiredFrozen && participationActive {
-			e.Desired = AttemptEnvironmentDesiredRunning
-		}
-	case AttemptEnvironmentFactSubmitted:
-		e.Desired = AttemptEnvironmentDesiredEnded
-	case AttemptEnvironmentFactSittingClosing:
-		// The sitting's sealing job waits for its environments to settle.
-		e.SettleRequested++
-		e.touch(at)
-		e.SettleRequestedAt = e.UpdatedAt
-		return true
-	}
-	if e.Desired == before && generation == e.Generation {
+	desired := authority.Desired()
+	settle := authority.Sitting == ExamSittingClosing &&
+		desired != AttemptEnvironmentDesiredEnded && !e.ClosingSettleRequested
+	if e.Desired == desired && e.Generation == authority.Generation && !settle {
 		return false
 	}
-	e.Generation = generation
+	e.Desired, e.Generation = desired, authority.Generation
 	e.touch(at)
+	if settle {
+		e.ClosingSettleRequested = true
+		e.SettleRequested++
+		e.SettleRequestedAt = e.UpdatedAt
+	}
 	return true
 }
 

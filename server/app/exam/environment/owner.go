@@ -326,6 +326,9 @@ func (o *owner) step(ctx context.Context) (time.Duration, error) {
 		// A machine cannot have run before its grant was recorded.
 		return 0, o.completeSettle(ctx)
 	}
+	if o.row.GrantID == "" && o.row.Desired == model.AttemptEnvironmentDesiredFrozen {
+		return o.deps.Timing.Idle, nil
+	}
 	if o.row.ReplacePending() {
 		// A manager asked for a new machine built from the workspace.
 		return 0, restartError{reason: "manager"}

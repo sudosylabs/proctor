@@ -32,6 +32,7 @@ type ExamAttemptWorkspaceSQLProbe struct {
 	SetParticipationLeaseExpired func(*testing.T, context.Context, model.AttemptParticipationID)
 	RefreshParticipationLease    func(*testing.T, context.Context, model.AttemptParticipationID)
 	PassSittingScheduledEnd      func(*testing.T, context.Context, model.ExamSittingID)
+	MarkEnvironmentRetired       func(*testing.T, context.Context, model.ExamAttemptID)
 	ConcurrentPeer               store.ExamAttemptWorkspaceStore
 }
 
@@ -540,6 +541,7 @@ writesComplete:
 	renew()
 	if len(probes) > 0 && probes[0].FillWorkspaceEntryQuota != nil {
 		probes[0].FillWorkspaceEntryQuota(t, ctx, connected.Workspace.ID)
+		renew()
 		_, err = apply("entry-quota", store.ExamAttemptWorkspaceMutation{Operation: model.AttemptWorkspaceMutationCreateDirectory,
 			EntryID: model.NewAttemptWorkspaceEntryID(), DestinationPath: "entry-overflow"})
 		requireAttemptWorkspaceBatchCapacity(t, err, "attempt_workspace_entry_limit")

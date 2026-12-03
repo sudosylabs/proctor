@@ -668,6 +668,13 @@ func examSubmissionSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamS
 func examAttemptWorkspaceSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamAttemptWorkspaceSQLProbe {
 	t.Helper()
 	return storetest.ExamAttemptWorkspaceSQLProbe{
+		MarkEnvironmentRetired: func(t *testing.T, ctx context.Context, id model.ExamAttemptID) {
+			t.Helper()
+			_, err := persistence.GetMaster().Exec(ctx, `UPDATE exam_attempt_environments
+				SET desired = 'ended', state = 'ended', host = NULL, grant_id = NULL, epoch = NULL
+				WHERE exam_attempt_id = ?`, id.String())
+			require.NoError(t, err)
+		},
 		RefreshParticipationLease: func(t *testing.T, ctx context.Context, id model.AttemptParticipationID) {
 			refreshParticipationLease(t, ctx, persistence, id)
 		},

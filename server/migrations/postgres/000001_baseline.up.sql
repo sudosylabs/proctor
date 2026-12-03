@@ -5424,6 +5424,7 @@ CREATE TABLE exam_attempt_environments (
         CHECK (settle_completed >= 0 AND settle_completed <= settle_requested),
     -- When the last settle was asked; its budget counts from then.
     settle_requested_at timestamptz,
+    closing_settle_requested boolean NOT NULL DEFAULT false,
     -- The latest sync status of guest paths the owner did not store, oldest
     -- first: [{"path", "status", "reason"}]. Derived state, never audited.
     sync_paths jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(sync_paths) = 'array'),

@@ -32,32 +32,30 @@ func TestAttemptEnvironmentFollowsItsAttemptFacts(t *testing.T) {
 	environment := testAttemptEnvironment()
 	require.NoError(t, environment.Validate())
 
-	fact := func(kind AttemptEnvironmentFactKind, generation int64, reason AttemptParticipationEndReason) AttemptEnvironmentFact {
-		return AttemptEnvironmentFact{Kind: kind, AttemptID: environment.AttemptID, SittingID: environment.SittingID,
-			Generation: generation, Reason: reason, OccurredAt: at}
-	}
-	require.True(t, environment.ApplyFact(fact(AttemptEnvironmentFactParticipationEnded, 1, AttemptParticipationEndInterrupted), false, false, at))
+	authority := AttemptEnvironmentAuthority{Attempt: ExamAttemptActive, Sitting: ExamSittingOpen,
+		Participation: AttemptParticipationEnded, Generation: 1}
+	require.True(t, environment.Reconcile(authority, at))
 	require.Equal(t, AttemptEnvironmentDesiredFrozen, environment.Desired, "a disconnect freezes")
 	require.Equal(t, int64(2), environment.Revision)
-
-	require.True(t, environment.ApplyFact(fact(AttemptEnvironmentFactParticipationStarted, 2, ""), true, false, at))
+	authority.Generation, authority.Participation = 2, AttemptParticipationActive
+	require.True(t, environment.Reconcile(authority, at))
 	require.Equal(t, AttemptEnvironmentDesiredRunning, environment.Desired, "a reconnect thaws the same environment")
 	require.Equal(t, int64(2), environment.Generation)
 
-	require.False(t, environment.ApplyFact(fact(AttemptEnvironmentFactParticipationEnded, 1, AttemptParticipationEndLeaseExpired), false, false, at),
-		"an older generation's end changes nothing")
-	require.Equal(t, AttemptEnvironmentDesiredRunning, environment.Desired)
-
-	require.True(t, environment.ApplyFact(AttemptEnvironmentFact{Kind: AttemptEnvironmentFactSittingPaused, SittingID: environment.SittingID}, true, true, at))
+	authority.Sitting = ExamSittingPaused
+	require.True(t, environment.Reconcile(authority, at))
 	require.Equal(t, AttemptEnvironmentDesiredFrozen, environment.Desired)
-	require.False(t, environment.ApplyFact(AttemptEnvironmentFact{Kind: AttemptEnvironmentFactSittingResumed, SittingID: environment.SittingID}, false, false, at),
-		"a resume thaws only an active Participation")
-	require.True(t, environment.ApplyFact(AttemptEnvironmentFact{Kind: AttemptEnvironmentFactSittingResumed, SittingID: environment.SittingID}, true, false, at))
+	authority.Sitting, authority.Participation = ExamSittingOpen, AttemptParticipationEnded
+	require.False(t, environment.Reconcile(authority, at), "resuming the Sitting needs an active Participation")
+	authority.Participation = AttemptParticipationActive
+	require.True(t, environment.Reconcile(authority, at))
 	require.Equal(t, AttemptEnvironmentDesiredRunning, environment.Desired)
 
-	require.True(t, environment.ApplyFact(fact(AttemptEnvironmentFactParticipationEnded, 2, AttemptParticipationEndSubmitted), false, false, at))
+	authority.Attempt = ExamAttemptSubmitted
+	require.True(t, environment.Reconcile(authority, at))
 	require.Equal(t, AttemptEnvironmentDesiredEnded, environment.Desired, "the Submission ends it")
-	require.False(t, environment.ApplyFact(fact(AttemptEnvironmentFactParticipationStarted, 3, ""), true, false, at), "ended is final")
+	authority.Attempt = ExamAttemptActive
+	require.False(t, environment.Reconcile(authority, at), "ended is final")
 	require.False(t, environment.Done(), "done once its machine is revoked too")
 	environment.State = AttemptEnvironmentEnded
 	require.True(t, environment.Done())
@@ -93,8 +91,10 @@ func TestAttemptEnvironmentCountsSettles(t *testing.T) {
 	environment := testAttemptEnvironment()
 	require.False(t, environment.SettlePending())
 	require.Equal(t, int64(1), environment.RequestSettle(at))
-	require.True(t, environment.ApplyFact(AttemptEnvironmentFact{Kind: AttemptEnvironmentFactSittingClosing,
-		SittingID: environment.SittingID}, true, false, at), "a closing Sitting asks for a settle")
+	closing := AttemptEnvironmentAuthority{Attempt: ExamAttemptActive, Sitting: ExamSittingClosing,
+		Participation: AttemptParticipationActive, Generation: 1}
+	require.True(t, environment.Reconcile(closing, at), "a closing Sitting asks for a settle")
+	require.False(t, environment.Reconcile(closing, at), "closing only asks once")
 	require.Equal(t, int64(2), environment.SettleRequested)
 	require.Equal(t, at, environment.SettleRequestedAt, "the budget counts from the last settle asked")
 	require.True(t, environment.SettlePending())

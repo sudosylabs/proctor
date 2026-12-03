@@ -34,44 +34,45 @@ const attemptEnvironmentColumns = `exam_attempt_id, exam_sitting_id, environment
 	memory_bytes, disk_bytes, network, idle_window_seconds, terminals, record_input, preview_policy, desired, state, generation,
 	incarnation, host, host_revision, grant_id, epoch, control_fence, projection_cursor, observation_cursor, process_cursor,
 	projected_versions, evidence_sequence, waiting_since, settle_requested, settle_completed, settle_requested_at,
-	sync_paths, replace_before, revision, created_at, updated_at`
+	sync_paths, replace_before, revision, created_at, updated_at, closing_settle_requested`
 
 type attemptEnvironmentRow struct {
-	AttemptID         string         `db:"exam_attempt_id"`
-	SittingID         string         `db:"exam_sitting_id"`
-	ProfileID         string         `db:"environment_profile_id"`
-	Image             string         `db:"image"`
-	CPUMillis         int64          `db:"cpu_millis"`
-	MemoryBytes       int64          `db:"memory_bytes"`
-	DiskBytes         int64          `db:"disk_bytes"`
-	Network           string         `db:"network"`
-	IdleWindowSeconds int64          `db:"idle_window_seconds"`
-	Terminals         int            `db:"terminals"`
-	RecordInput       bool           `db:"record_input"`
-	PreviewPolicy     []byte         `db:"preview_policy"`
-	Desired           string         `db:"desired"`
-	State             string         `db:"state"`
-	Generation        int64          `db:"generation"`
-	Incarnation       int64          `db:"incarnation"`
-	Host              sql.NullString `db:"host"`
-	HostRevision      int64          `db:"host_revision"`
-	GrantID           sql.NullString `db:"grant_id"`
-	Epoch             sql.NullString `db:"epoch"`
-	ControlFence      int64          `db:"control_fence"`
-	ProjectionCursor  int64          `db:"projection_cursor"`
-	ObservationCursor int64          `db:"observation_cursor"`
-	ProcessCursor     int64          `db:"process_cursor"`
-	ProjectedVersions []byte         `db:"projected_versions"`
-	EvidenceSequence  int64          `db:"evidence_sequence"`
-	SettleRequested   int64          `db:"settle_requested"`
-	SettleCompleted   int64          `db:"settle_completed"`
-	SettleRequestedAt sql.NullTime   `db:"settle_requested_at"`
-	SyncPaths         []byte         `db:"sync_paths"`
-	ReplaceBefore     int64          `db:"replace_before"`
-	WaitingSince      sql.NullTime   `db:"waiting_since"`
-	Revision          int64          `db:"revision"`
-	CreatedAt         time.Time      `db:"created_at"`
-	UpdatedAt         time.Time      `db:"updated_at"`
+	AttemptID              string         `db:"exam_attempt_id"`
+	SittingID              string         `db:"exam_sitting_id"`
+	ProfileID              string         `db:"environment_profile_id"`
+	Image                  string         `db:"image"`
+	CPUMillis              int64          `db:"cpu_millis"`
+	MemoryBytes            int64          `db:"memory_bytes"`
+	DiskBytes              int64          `db:"disk_bytes"`
+	Network                string         `db:"network"`
+	IdleWindowSeconds      int64          `db:"idle_window_seconds"`
+	Terminals              int            `db:"terminals"`
+	RecordInput            bool           `db:"record_input"`
+	PreviewPolicy          []byte         `db:"preview_policy"`
+	Desired                string         `db:"desired"`
+	State                  string         `db:"state"`
+	Generation             int64          `db:"generation"`
+	Incarnation            int64          `db:"incarnation"`
+	Host                   sql.NullString `db:"host"`
+	HostRevision           int64          `db:"host_revision"`
+	GrantID                sql.NullString `db:"grant_id"`
+	Epoch                  sql.NullString `db:"epoch"`
+	ControlFence           int64          `db:"control_fence"`
+	ProjectionCursor       int64          `db:"projection_cursor"`
+	ObservationCursor      int64          `db:"observation_cursor"`
+	ProcessCursor          int64          `db:"process_cursor"`
+	ProjectedVersions      []byte         `db:"projected_versions"`
+	EvidenceSequence       int64          `db:"evidence_sequence"`
+	SettleRequested        int64          `db:"settle_requested"`
+	ClosingSettleRequested bool           `db:"closing_settle_requested"`
+	SettleCompleted        int64          `db:"settle_completed"`
+	SettleRequestedAt      sql.NullTime   `db:"settle_requested_at"`
+	SyncPaths              []byte         `db:"sync_paths"`
+	ReplaceBefore          int64          `db:"replace_before"`
+	WaitingSince           sql.NullTime   `db:"waiting_since"`
+	Revision               int64          `db:"revision"`
+	CreatedAt              time.Time      `db:"created_at"`
+	UpdatedAt              time.Time      `db:"updated_at"`
 }
 
 func (r attemptEnvironmentRow) model() (*model.AttemptEnvironment, error) {
@@ -87,7 +88,8 @@ func (r attemptEnvironmentRow) model() (*model.AttemptEnvironment, error) {
 		ControlFence: r.ControlFence, ProjectionCursor: r.ProjectionCursor, ObservationCursor: r.ObservationCursor,
 		ProcessCursor: r.ProcessCursor, EvidenceSequence: r.EvidenceSequence, Revision: r.Revision,
 		SettleRequested: r.SettleRequested, SettleCompleted: r.SettleCompleted, ReplaceBefore: r.ReplaceBefore,
-		CreatedAt: model.TimeUTC(r.CreatedAt), UpdatedAt: model.TimeUTC(r.UpdatedAt),
+		ClosingSettleRequested: r.ClosingSettleRequested,
+		CreatedAt:              model.TimeUTC(r.CreatedAt), UpdatedAt: model.TimeUTC(r.UpdatedAt),
 	}
 	if err := json.Unmarshal(r.PreviewPolicy, &environment.Preview); err != nil {
 		return nil, invalidPersistedState("attempt_environment", "preview_policy", err)
@@ -142,85 +144,143 @@ func (s SQLAttemptEnvironmentStore) ApplyFact(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*store.AttemptEnvironmentFactResult, error) {
-		now, err := databaseWallTime(ctx, tx)
-		if err != nil {
-			return nil, fmt.Errorf("read attempt environment fact time: %w", err)
-		}
-		now = now.UTC().Truncate(time.Microsecond)
-		var sittingState string
-		if err := tx.Get(ctx, &sittingState, `SELECT state FROM exam_sittings WHERE id = ?`, fact.SittingID.String()); err != nil {
-			return nil, fmt.Errorf("read the fact's Sitting: %w", translateError("exam_sitting", fact.SittingID.String(), err))
-		}
-		paused := sittingState == "paused"
-
-		if !attemptFact {
-			var rows []attemptEnvironmentRow
-			if err := tx.Select(ctx, &rows, `SELECT `+attemptEnvironmentColumns+`
-				FROM exam_attempt_environments
-				WHERE exam_sitting_id = ? AND desired <> 'ended'
-				ORDER BY exam_attempt_id
-				FOR UPDATE`, fact.SittingID.String()); err != nil {
-				return nil, fmt.Errorf("lock the Sitting's attempt environments: %w", err)
-			}
-			result := &store.AttemptEnvironmentFactResult{}
-			for _, row := range rows {
-				environment, err := row.model()
-				if err != nil {
-					return nil, err
-				}
-				active, err := attemptParticipationActive(ctx, tx, environment.AttemptID)
-				if err != nil {
-					return nil, err
-				}
-				if !environment.ApplyFact(fact, active, paused, now) {
-					continue
-				}
-				if err = saveAttemptEnvironmentFact(ctx, tx, environment); err != nil {
-					return nil, err
-				}
-				result.Changed = append(result.Changed, environment.AttemptID)
-			}
-			return result, nil
+		var sittingState model.ExamSittingState
+		if err := tx.Get(ctx, &sittingState, `SELECT state FROM exam_sittings WHERE id = ? FOR SHARE`, fact.SittingID.String()); err != nil {
+			return nil, fmt.Errorf("lock the fact's Sitting: %w", translateError("exam_sitting", fact.SittingID.String(), err))
 		}
 
-		var row attemptEnvironmentRow
-		err = tx.Get(ctx, &row, `SELECT `+attemptEnvironmentColumns+`
-			FROM exam_attempt_environments WHERE exam_attempt_id = ? FOR UPDATE`, fact.AttemptID.String())
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			if fact.Kind != model.AttemptEnvironmentFactParticipationStarted {
+		switch fact.Kind {
+		case model.AttemptEnvironmentFactSittingPaused:
+			if sittingState != model.ExamSittingPaused {
 				return &store.AttemptEnvironmentFactResult{}, nil
 			}
-			// Serialize new environment admission with installation-wide execution changes.
-			var enabled bool
-			err = tx.Get(ctx, &enabled, `SELECT (value->>'Enabled')::boolean FROM category_settings WHERE category='Execution' FOR SHARE`)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return nil, err
-			}
-			if err == nil && !enabled {
+		case model.AttemptEnvironmentFactSittingResumed:
+			if sittingState != model.ExamSittingOpen {
 				return &store.AttemptEnvironmentFactResult{}, nil
 			}
-			return createAttemptEnvironment(ctx, tx, fact, paused, now)
-		case err != nil:
-			return nil, fmt.Errorf("lock attempt environment: %w", err)
+		case model.AttemptEnvironmentFactSittingClosing:
+			if sittingState != model.ExamSittingClosing {
+				return &store.AttemptEnvironmentFactResult{}, nil
+			}
 		}
-		environment, err := row.model()
+
+		attempts, err := lockEnvironmentFactAttempts(ctx, tx, fact, attemptFact)
 		if err != nil {
 			return nil, err
 		}
-		active, err := attemptParticipationActive(ctx, tx, environment.AttemptID)
-		if err != nil {
-			return nil, err
-		}
-		result := &store.AttemptEnvironmentFactResult{Environment: environment}
-		if environment.ApplyFact(fact, active, paused, now) {
-			if err = saveAttemptEnvironmentFact(ctx, tx, environment); err != nil {
+		authorities := make([]model.AttemptEnvironmentAuthority, len(attempts))
+		for index, attempt := range attempts {
+			authority, err := lockEnvironmentAuthority(ctx, tx, attempt, sittingState)
+			if err != nil {
 				return nil, err
 			}
-			result.Changed = []model.ExamAttemptID{environment.AttemptID}
+			authorities[index] = authority
+		}
+
+		result := &store.AttemptEnvironmentFactResult{}
+		for index, attempt := range attempts {
+			authority := authorities[index]
+			if authority.Generation == 0 || (fact.Generation > 0 && fact.Generation != authority.Generation) {
+				continue
+			}
+			current, err := reconcileAttemptEnvironment(ctx, tx, attempt.ID, fact.SittingID, authority)
+			if err != nil {
+				return nil, err
+			}
+			if attemptFact {
+				result.Environment = current.Environment
+			}
+			result.Changed = append(result.Changed, current.Changed...)
 		}
 		return result, nil
 	})
+}
+
+type environmentFactAttempt struct {
+	ID    model.ExamAttemptID    `db:"id"`
+	State model.ExamAttemptState `db:"state"`
+}
+
+func lockEnvironmentFactAttempts(ctx context.Context, tx *sqlxTxWrapper,
+	fact model.AttemptEnvironmentFact, attemptFact bool,
+) ([]environmentFactAttempt, error) {
+	var attempts []environmentFactAttempt
+	if attemptFact {
+		var attempt environmentFactAttempt
+		if err := tx.Get(ctx, &attempt, `SELECT id, state FROM exam_attempts
+			WHERE id = ? AND exam_sitting_id = ? FOR NO KEY UPDATE`, fact.AttemptID.String(), fact.SittingID.String()); err != nil {
+			return nil, fmt.Errorf("lock the fact's Attempt: %w", translateError("exam_attempt", fact.AttemptID.String(), err))
+		}
+		return append(attempts, attempt), nil
+	}
+	if err := tx.Select(ctx, &attempts, `SELECT attempt.id, attempt.state FROM exam_attempts attempt
+		JOIN exam_attempt_environments environment ON environment.exam_attempt_id = attempt.id
+		WHERE attempt.exam_sitting_id = ? AND environment.desired <> 'ended'
+		ORDER BY attempt.id FOR NO KEY UPDATE OF attempt`, fact.SittingID.String()); err != nil {
+		return nil, fmt.Errorf("lock the Sitting's environment Attempts: %w", err)
+	}
+	return attempts, nil
+}
+
+func lockEnvironmentAuthority(ctx context.Context, tx *sqlxTxWrapper,
+	attempt environmentFactAttempt, sitting model.ExamSittingState,
+) (model.AttemptEnvironmentAuthority, error) {
+	var participation struct {
+		State      model.AttemptParticipationState `db:"state"`
+		Generation int64                           `db:"generation"`
+	}
+	if err := tx.Get(ctx, &participation, `SELECT state, generation FROM exam_attempt_participations
+		WHERE exam_attempt_id = ? ORDER BY generation DESC LIMIT 1 FOR SHARE`, attempt.ID.String()); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return model.AttemptEnvironmentAuthority{}, fmt.Errorf("lock the Attempt's latest Participation: %w", err)
+	}
+	return model.AttemptEnvironmentAuthority{
+		Attempt: attempt.State, Sitting: sitting, Participation: participation.State, Generation: participation.Generation,
+	}, nil
+}
+
+func reconcileAttemptEnvironment(ctx context.Context, tx *sqlxTxWrapper, attemptID model.ExamAttemptID,
+	sittingID model.ExamSittingID, authority model.AttemptEnvironmentAuthority,
+) (*store.AttemptEnvironmentFactResult, error) {
+	var row attemptEnvironmentRow
+	err := tx.Get(ctx, &row, `SELECT `+attemptEnvironmentColumns+`
+		FROM exam_attempt_environments WHERE exam_attempt_id = ? FOR UPDATE`, attemptID.String())
+	missing := errors.Is(err, sql.ErrNoRows)
+	if err != nil && !missing {
+		return nil, fmt.Errorf("lock attempt environment: %w", err)
+	}
+	if missing {
+		if authority.Desired() == model.AttemptEnvironmentDesiredEnded {
+			return &store.AttemptEnvironmentFactResult{}, nil
+		}
+		// Serialize admission with installation-wide execution changes.
+		var enabled bool
+		err = tx.Get(ctx, &enabled, `SELECT (value->>'Enabled')::boolean FROM category_settings WHERE category='Execution' FOR SHARE`)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if err == nil && !enabled {
+			return &store.AttemptEnvironmentFactResult{}, nil
+		}
+	}
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, fmt.Errorf("read attempt environment fact time: %w", err)
+	}
+	if missing {
+		return createAttemptEnvironment(ctx, tx, attemptID, sittingID, authority, now)
+	}
+	environment, err := row.model()
+	if err != nil {
+		return nil, err
+	}
+	result := &store.AttemptEnvironmentFactResult{Environment: environment}
+	if environment.Reconcile(authority, now) {
+		if err = saveAttemptEnvironmentFact(ctx, tx, environment); err != nil {
+			return nil, err
+		}
+		result.Changed = []model.ExamAttemptID{environment.AttemptID}
+	}
+	return result, nil
 }
 
 // createAttemptEnvironment creates the environment of an attempt admitted to
@@ -228,16 +288,17 @@ func (s SQLAttemptEnvironmentStore) ApplyFact(
 func createAttemptEnvironment(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
-	fact model.AttemptEnvironmentFact,
-	paused bool,
+	attemptID model.ExamAttemptID,
+	sittingID model.ExamSittingID,
+	authority model.AttemptEnvironmentAuthority,
 	now time.Time,
 ) (*store.AttemptEnvironmentFactResult, error) {
 	var canonical []byte
 	if err := tx.Get(ctx, &canonical, `SELECT revision.policy_canonical
 		FROM exam_attempts attempt
 		JOIN exam_revisions revision ON revision.id = attempt.admission_revision_id
-		WHERE attempt.id = ? AND attempt.exam_sitting_id = ?`, fact.AttemptID.String(), fact.SittingID.String()); err != nil {
-		return nil, fmt.Errorf("read the Attempt's execution policy: %w", translateError("exam_attempt", fact.AttemptID.String(), err))
+		WHERE attempt.id = ? AND attempt.exam_sitting_id = ?`, attemptID.String(), sittingID.String()); err != nil {
+		return nil, fmt.Errorf("read the Attempt's execution policy: %w", translateError("exam_attempt", attemptID.String(), err))
 	}
 	policy, err := model.DecodeExamPolicySet(canonical)
 	if err != nil {
@@ -255,17 +316,13 @@ func createAttemptEnvironment(
 	if err != nil {
 		return nil, err
 	}
-	desired := model.AttemptEnvironmentDesiredRunning
-	if paused {
-		desired = model.AttemptEnvironmentDesiredFrozen
-	}
 	environment := &model.AttemptEnvironment{
-		AttemptID: fact.AttemptID, SittingID: fact.SittingID, ProfileID: profile.ID, Image: profile.Image,
+		AttemptID: attemptID, SittingID: sittingID, ProfileID: profile.ID, Image: profile.Image,
 		Resources: profile.Resources, Network: profile.Network, IdleWindow: profile.IdleWindow,
 		Terminals: policy.Execution.Terminals, RecordInput: policy.Execution.RecordInput, Preview: policy.Execution.Preview,
-		Desired: desired, State: model.AttemptEnvironmentPending, Generation: fact.Generation,
-		Revision: 1, CreatedAt: now, UpdatedAt: now,
+		State: model.AttemptEnvironmentPending, CreatedAt: now,
 	}
+	environment.Reconcile(authority, now)
 	if err = environment.Validate(); err != nil {
 		return nil, store.NewErrInvalidInput("attempt_environment", "creation", nil).Wrap(err)
 	}
@@ -274,34 +331,25 @@ func createAttemptEnvironment(
 		return nil, fmt.Errorf("encode attempt preview policy: %w", err)
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO exam_attempt_environments (`+attemptEnvironmentColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, NULL, NULL, 0, 0, 0, 0, '{}', 0, NULL, 0, 0, NULL, '[]', 0, 1,
-			?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, NULL, NULL, 0, 0, 0, 0, '{}', 0, NULL, ?, 0, ?, '[]', 0, 1,
+			?, ?, ?)`,
 		environment.AttemptID.String(), environment.SittingID.String(), environment.ProfileID.String(), environment.Image,
 		environment.Resources.CPUMillis, environment.Resources.MemoryBytes, environment.Resources.DiskBytes,
 		string(environment.Network), int64(environment.IdleWindow/time.Second), environment.Terminals, environment.RecordInput, preview,
-		string(environment.Desired), string(environment.State), environment.Generation, now, now); err != nil {
+		string(environment.Desired), string(environment.State), environment.Generation, environment.SettleRequested,
+		nullableEnvironmentTime(environment.SettleRequestedAt), now, now, environment.ClosingSettleRequested); err != nil {
 		return nil, fmt.Errorf("create attempt environment: %w", translateError("attempt_environment", environment.AttemptID.String(), err))
 	}
 	return &store.AttemptEnvironmentFactResult{Environment: environment, Changed: []model.ExamAttemptID{environment.AttemptID}}, nil
 }
 
-func attemptParticipationActive(ctx context.Context, tx *sqlxTxWrapper, attemptID model.ExamAttemptID) (bool, error) {
-	var active bool
-	if err := tx.Get(ctx, &active, `SELECT EXISTS (
-			SELECT 1 FROM exam_attempt_participations WHERE exam_attempt_id = ? AND state = 'active'
-		)`, attemptID.String()); err != nil {
-		return false, fmt.Errorf("read the Attempt's Participation: %w", err)
-	}
-	return active, nil
-}
-
 func saveAttemptEnvironmentFact(ctx context.Context, tx *sqlxTxWrapper, environment *model.AttemptEnvironment) error {
 	if _, err := tx.Exec(ctx, `UPDATE exam_attempt_environments
-		SET desired = ?, generation = ?, settle_requested = ?, settle_requested_at = ?, revision = ?, updated_at = ?
+		SET desired = ?, generation = ?, settle_requested = ?, settle_requested_at = ?, revision = ?, updated_at = ?, closing_settle_requested = ?
 		WHERE exam_attempt_id = ?`,
 		string(environment.Desired), environment.Generation, environment.SettleRequested,
 		nullableEnvironmentTime(environment.SettleRequestedAt), environment.Revision, environment.UpdatedAt,
-		environment.AttemptID.String()); err != nil {
+		environment.ClosingSettleRequested, environment.AttemptID.String()); err != nil {
 		return fmt.Errorf("save attempt environment fact: %w", err)
 	}
 	return nil

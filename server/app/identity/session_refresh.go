@@ -68,7 +68,6 @@ func (s *Service) RefreshSession(
 		return nil, nil, access.InvalidTokenAppError()
 	}
 
-	now := model.TimeUTC(s.now())
 	mfaRequired := false
 	if session.AuthenticationStrength != model.AuthenticationMultiFactor {
 		// A user who became a role holder mid-session, or whose session predates
@@ -92,13 +91,13 @@ func (s *Service) RefreshSession(
 	refreshToken := s.newCredential()
 	rotation, err := s.sessionCredentials.RotateRefresh(
 		ctx,
-		&store.SessionRefreshRotation{TokenHash: model.HashToken(rawRefreshToken), Access: &model.SessionCredential{
-			TokenHash: model.HashToken(accessToken),
-			ExpiresAt: model.TimeUTC(now.Add(settings.AccessTTL)),
-		}, Refresh: &model.SessionCredential{
-			TokenHash: model.HashToken(refreshToken),
-			ExpiresAt: model.TimeUTC(now.Add(settings.RefreshTTL)),
-		}, Now: now, IdleExpiresAt: model.TimeUTC(now.Add(lifetimes.Idle)), MFARequiredByPolicy: mfaRequired},
+		&store.SessionRefreshRotation{
+			TokenHash: model.HashToken(rawRefreshToken),
+			Access:    &model.SessionCredential{TokenHash: model.HashToken(accessToken)},
+			Refresh:   &model.SessionCredential{TokenHash: model.HashToken(refreshToken)},
+			AccessTTL: settings.AccessTTL, RefreshTTL: settings.RefreshTTL, IdleTTL: lifetimes.Idle,
+			MFARequiredByPolicy: mfaRequired,
+		},
 	)
 	if err != nil {
 		if errors.Is(err, store.ErrMFAEnrollmentRequired) {

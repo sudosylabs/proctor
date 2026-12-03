@@ -594,7 +594,11 @@ func (s *browserCredentialStore) GetSessionByTokenHash(_ context.Context, hash s
 }
 
 func (s *browserCredentialStore) RotateRefresh(_ context.Context, input *store.SessionRefreshRotation) (*store.SessionRotation, error) {
-	return &store.SessionRotation{Session: &s.session, AccessCredential: input.Access, RefreshCredential: input.Refresh}, nil
+	now := model.NowUTC()
+	access, refresh := *input.Access, *input.Refresh
+	access.ExpiresAt = now.Add(input.AccessTTL)
+	refresh.ExpiresAt = now.Add(input.RefreshTTL)
+	return &store.SessionRotation{Session: &s.session, AccessCredential: &access, RefreshCredential: &refresh}, nil
 }
 
 func TestExternalAuthenticationProviderListFailsClosedWhenPolicyIsUnavailable(t *testing.T) {

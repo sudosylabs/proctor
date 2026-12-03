@@ -475,8 +475,7 @@ func TestDesktopAuthorizationRevalidatesSourceWebSessionProof(t *testing.T) {
 			case "revoked credential":
 				_, err = persistence.GetMaster().Exec(ctx, `UPDATE session_credentials SET revoked_at=? WHERE id=?`, storetest.DatabaseNow(t, persistence), access.ID.String())
 			case "rotated credential":
-				now := storetest.DatabaseNow(t, persistence)
-				_, err = persistence.SessionCredential().RotateRefresh(ctx, &store.SessionRefreshRotation{TokenHash: refresh.TokenHash, Access: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: now.Add(time.Minute)}, Refresh: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: source.ExpiresAt}, Now: now, IdleExpiresAt: now.Add(time.Hour)})
+				_, err = persistence.SessionCredential().RotateRefresh(ctx, &store.SessionRefreshRotation{TokenHash: refresh.TokenHash, Access: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken())}, Refresh: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken())}, AccessTTL: time.Minute, RefreshTTL: 24 * time.Hour, IdleTTL: time.Hour})
 			case "other Session credential":
 				otherSession, otherCredentials := authenticationPolicyTestSession(user.ID, "password", "", "")
 				_, otherSavedCredentials, saveErr := storetest.SaveSession(ctx, persistence, sessionCreationForSQLTest(t, ctx, persistence, otherSession, otherCredentials, 10))

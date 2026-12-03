@@ -104,10 +104,6 @@ type authenticationStoreFake struct {
 	afterRotation            func()
 	withdrawalFencedAttempts []model.SessionFencedAttempt
 	userGetErr               error
-	rotatedAccess            *model.SessionCredential
-	rotatedRefresh           *model.SessionCredential
-	rotatedAt                time.Time
-	rotatedIdleExpiry        time.Time
 	rotationInput            *store.SessionRefreshRotation
 }
 
@@ -560,22 +556,18 @@ func (authenticationSessionCredentialStore) PurgeRetired(context.Context, *store
 }
 
 func (s authenticationSessionCredentialStore) RotateRefresh(_ context.Context, input *store.SessionRefreshRotation) (*store.SessionRotation, error) {
-	access := input.Access
-	refresh := input.Refresh
-	at := input.Now
-	idleExpiry := input.IdleExpiresAt
-	s.root.rotatedAccess = access
-	s.root.rotatedRefresh = refresh
-	s.root.rotatedAt = at
-	s.root.rotatedIdleExpiry = idleExpiry
 	s.root.rotationInput = input
 	if s.root.rotation == nil {
 		return nil, errors.New("unused")
 	}
 	result := *s.root.rotation
 	if !result.ReplayDetected {
-		result.AccessCredential = access
-		result.RefreshCredential = refresh
+		now := model.TimeUTC(s.root.databaseNow())
+		access, refresh := *input.Access, *input.Refresh
+		access.ExpiresAt = model.TimeUTC(now.Add(input.AccessTTL))
+		refresh.ExpiresAt = model.TimeUTC(now.Add(input.RefreshTTL))
+		result.AccessCredential = &access
+		result.RefreshCredential = &refresh
 	}
 	if s.root.afterRotation != nil {
 		s.root.afterRotation()

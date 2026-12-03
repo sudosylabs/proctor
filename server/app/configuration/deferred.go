@@ -8,6 +8,7 @@
 package configuration
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -150,12 +151,31 @@ func (s *Service) applyPending(ctx context.Context, id string, parent model.JobI
 	if !allowed || actor == nil || !actor.IsActive() {
 		return s.persistence.FinishPending(ctx, id, "failed", "authorization.denied", draft.Author, nil)
 	}
-	cfg := config.Default()
-	if err = runtime.OpenCategory(ctx, s.persistence, s.sealer, category, draft.Value, &cfg); err != nil {
+	// Rebuild the proposed configuration from today's values. A concurrent
+	// change after validation is retried by the job with a fresh snapshot.
+	prepared, err := s.prepare(ctx, category, nil, nil, func(_, candidate *config.Config) error {
+		return runtime.OpenCategory(ctx, s.persistence, s.sealer, category, draft.Value, candidate)
+	})
+	if err != nil && prepared.revisions == nil {
 		return err
 	}
-	result, err := s.saveWithCurrentDataKey(ctx, cfg, &store.SettingsSave{
-		Category: draft.Category, ExpectedRevision: draft.ExpectedRevisions[draft.Category], ExpectedRevisions: draft.ExpectedRevisions,
+	if prepared.revisions[draft.Category] != draft.ExpectedRevisions[draft.Category] {
+		same, compareErr := s.samePendingBase(ctx, category, draft.ExpectedRevisions[draft.Category], prepared.previous)
+		if compareErr != nil {
+			return compareErr
+		}
+		if !same {
+			return s.pendingConflict(ctx, draft, actor)
+		}
+	}
+	if prepared.draftError != nil {
+		return s.persistence.FinishPending(ctx, id, "failed", "settings.invalid", draft.Author, nil)
+	}
+	if _, err = s.checkDraft(ctx, category, prepared, nil); err != nil {
+		return s.persistence.FinishPending(ctx, id, "failed", "settings.test.failed", draft.Author, nil)
+	}
+	result, err := s.saveWithCurrentDataKey(ctx, prepared.candidate, &store.SettingsSave{
+		Category: draft.Category, ExpectedRevision: prepared.revisions[draft.Category], ExpectedRevisions: prepared.revisions,
 		Author: store.SettingsAuthor{Kind: store.SettingsAuthorUser, UserID: draft.Author}, ChangedPaths: draft.ChangedPaths, PendingID: id,
 	})
 	if conflict, ok := errors.AsType[*store.ErrConflict](err); ok {
@@ -168,16 +188,8 @@ func (s *Service) applyPending(ctx context.Context, id string, parent model.JobI
 		if store.IsSettingsStorageMoveConflict(conflict) {
 			return s.persistence.FinishPending(ctx, id, "failed", "settings.storage_move_conflict", draft.Author, nil)
 		}
-		var prepared *store.PreparedMail
-		if s.deferred.Mail != nil && s.deferred.Mail.Enabled() {
-			prepared, err = s.deferred.Mail.PrepareSettingsChange(mail.NoticePreparation{Recipient: actor, At: s.now()}, mail.SettingsChangeDetails{
-				Actor: actor.Username, Category: category, Paths: draft.ChangedPaths, DeferredConflict: true,
-			})
-			if err != nil {
-				return err
-			}
-		}
-		return s.persistence.FinishPending(ctx, id, "failed", "settings.revision_conflict", draft.Author, prepared)
+		return err
+
 	}
 	if err != nil {
 		return err
@@ -189,4 +201,35 @@ func (s *Service) applyPending(ctx context.Context, id string, parent model.JobI
 		s.notify(ctx, resource, draft.Author, result, draft.ChangedPaths)
 	}
 	return nil
+}
+
+func (s *Service) samePendingBase(ctx context.Context, category config.Category, revision int64, current config.Config) (bool, error) {
+	row, err := s.persistence.GetRevision(ctx, string(category), revision)
+	if err != nil {
+		return false, err
+	}
+	original := config.Default()
+	if err := runtime.OpenCategory(ctx, s.persistence, s.sealer, category, row.Value, &original); err != nil {
+		return false, err
+	}
+	before, err := category.Document(original)
+	if err != nil {
+		return false, err
+	}
+	after, err := category.Document(current)
+	return bytes.Equal(before, after), err
+}
+
+func (s *Service) pendingConflict(ctx context.Context, draft store.PendingSettingsDraft, actor *model.User) error {
+	var err error
+	var prepared *store.PreparedMail
+	if s.deferred.Mail != nil && s.deferred.Mail.Enabled() {
+		prepared, err = s.deferred.Mail.PrepareSettingsChange(mail.NoticePreparation{Recipient: actor, At: s.now()}, mail.SettingsChangeDetails{
+			Actor: actor.Username, Category: config.Category(draft.Category), Paths: draft.ChangedPaths, DeferredConflict: true,
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return s.persistence.FinishPending(ctx, draft.ID, "failed", "settings.revision_conflict", draft.Author, prepared)
 }

@@ -101,6 +101,10 @@ func (s *Service) accountTest(ctx context.Context, inv invocation.Invocation) er
 }
 
 func (s *Service) checkBeforeSave(ctx context.Context, inv invocation.Invocation, category config.Category, draft preparedDraft) ([]drafttest.Check, error) {
+	return s.checkDraft(ctx, category, draft, func() error { return s.accountTest(ctx, inv) })
+}
+
+func (s *Service) checkDraft(ctx context.Context, category config.Category, draft preparedDraft, account func() error) ([]drafttest.Check, error) {
 	before := category.EnabledFeatures(draft.previous)
 	enabled := category.EnabledFeatures(draft.candidate)
 	required := slices.ContainsFunc(draft.changes, func(change config.SettingChange) bool { return change.Apply == config.SettingsRestart })
@@ -112,8 +116,10 @@ func (s *Service) checkBeforeSave(ctx context.Context, inv invocation.Invocation
 	if len(enabled) == 0 && !required {
 		return nil, nil
 	}
-	if err := s.accountTest(ctx, inv); err != nil {
-		return nil, err
+	if account != nil {
+		if err := account(); err != nil {
+			return nil, err
+		}
 	}
 	var warnings []drafttest.Check
 	for _, check := range s.tests.Registry.Run(ctx, category, draft.candidate) {

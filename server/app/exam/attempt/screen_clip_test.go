@@ -207,6 +207,16 @@ func TestScreenClipChunksAreStagedAgainstTheirDeclaredHashThenRecorded(t *testin
 	require.True(t, apperror.Is(chunk(1, 3), "exam.attempt.state_conflict"), "a finished clip takes no more chunks")
 }
 
+func TestScreenClipUploadConcealsAnotherParticipation(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	access := participation.CandidateAccess{AttemptID: f.attemptID, ConnectionID: f.connectionID,
+		ContinuityCredential: model.NewCredentialToken()}
+	status, err := f.integrity.ScreenClipUploadStatus(t.Context(), f.inv, access, model.NewScreenClipID())
+	require.True(t, apperror.Is(err, "resource.not_found"), "%v", err)
+	require.Empty(t, status)
+}
+
 func TestScreenClipPlaybackIsAuditedFromItsFirstByteOnly(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

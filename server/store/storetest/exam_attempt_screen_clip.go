@@ -42,6 +42,10 @@ func TestExamAttemptScreenClipStore(t *testing.T, ss store.Store) {
 		requireConflictConstraint(t, err, "screen_recording_disabled")
 	})
 
+	t.Run("ParticipationOwnership", func(t *testing.T) {
+		testScreenClipParticipationOwnership(t, ctx, ss)
+	})
+
 	t.Run("IncidentClip", func(t *testing.T) {
 		testIncidentScreenClip(t, ctx, ss)
 	})
@@ -130,12 +134,106 @@ func TestExamAttemptScreenClipStore(t *testing.T, ss store.Store) {
 	requireConflictConstraint(t, err, "screen_clip_limit")
 }
 
+func testScreenClipParticipationOwnership(t *testing.T, ctx context.Context, ss store.Store) {
+	t.Helper()
+	fixture := newExamAttemptFixtureWithScreenRecording(t, ctx, ss)
+	first, original := connectScreenClipAttempt(t, ctx, ss, fixture, "ownership-first")
+	clips := ss.ExamAttemptScreenClip()
+	request := screenClipRequest(t, ctx, ss, fixture, first.Attempt.ID)
+	_, err := clips.RequestScreenClip(ctx, request,
+		examCommand(fixture.manager.ID, store.ExamAttemptScreenClipRequestOperation, "ownership-clip", "ownership-clip"))
+	require.NoError(t, err)
+	id := request.Clip.ID
+	_, err = clips.DeliverScreenClip(ctx, &store.ExamAttemptScreenClipDelivery{Access: original, ClipID: id})
+	require.NoError(t, err)
+
+	closeResult, err := ss.ExamAttemptParticipation().CloseConnection(ctx, &store.ExamAttemptConnectionClose{
+		ConnectionID: first.Connection.ID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
+		Reason:       model.AttemptConnectionCloseTransport,
+		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss),
+	})
+	require.NoError(t, err)
+	require.True(t, closeResult.Changed)
+	resumed, restored := connectScreenClipAttempt(t, ctx, ss, fixture, "ownership-resume",
+		screenClipResume{
+			security: model.ConnectSecurity{Kind: "resume", ParticipationID: first.Participation.ID,
+				Generation: first.Participation.Generation, PolicyDigest: first.Security.Policy.Digest},
+			credential: original.ContinuityCredentialHash,
+		})
+	require.Equal(t, first.Participation.ID, resumed.Participation.ID)
+	require.NotEqual(t, first.Connection.ID, resumed.Connection.ID)
+	upload := &model.ScreenClipUpload{MediaType: "video/webm", SizeBytes: 10, ChunkSHA256: []string{strings.Repeat("a", 64)}}
+	begun, err := clips.BeginScreenClipUpload(ctx, &store.ExamAttemptScreenClipUploadBegin{Access: restored, ClipID: id, Upload: upload})
+	require.NoError(t, err)
+	require.Equal(t, first.Participation.ID, begun.DeliveredParticipationID)
+	_, err = clips.GetScreenClipUpload(ctx, restored, id)
+	require.NoError(t, err)
+
+	AdvanceClockPast(t, ss, resumed.Participation.LeaseExpiresAt)
+	expired, err := ss.ExamAttemptParticipation().ExpireParticipation(ctx, &store.ExamAttemptParticipationExpiry{
+		AttemptID: first.Attempt.ID, ParticipationID: first.Participation.ID, Generation: first.Participation.Generation,
+		EvidenceID: model.NewIntegrityEvidenceID(), FlagID: model.NewIntegrityFlagID(), SuspensionID: model.NewAttemptSuspensionID(),
+		AuditEventID: saveExamAttemptSystemAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss),
+	})
+	require.NoError(t, err)
+	closed := restored
+	closed.ConnectionID, closed.ContinuityCredentialHash = "", ""
+	err = clips.RecordScreenClipChunk(ctx, &store.ExamAttemptScreenClipChunk{
+		Access: closed, ClipID: id, SizeBytes: upload.SizeBytes, SHA256: upload.ChunkSHA256[0],
+	})
+	require.NoError(t, err)
+	_, err = ss.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{
+		ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: first.Attempt.ID, SuspensionID: expired.Suspension.ID,
+		ActorUserID: fixture.manager.ID, ExpectedRevision: expired.Attempt.Revision, PrivateReason: "verified device replacement",
+		AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss),
+	}, examCommand(fixture.manager.ID, store.ExamAttemptReallowOperation, "ownership-reallow", "ownership-reallow"))
+	require.NoError(t, err)
+
+	newKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	secondJWK := model.DesktopPublicJWK{Kty: "EC", Crv: "P-256",
+		X: base64.RawURLEncoding.EncodeToString(newKey.X.FillBytes(make([]byte, 32))),
+		Y: base64.RawURLEncoding.EncodeToString(newKey.Y.FillBytes(make([]byte, 32)))}
+	fixture.session = saveDesktopSessionWithKey(t, ctx, ss, fixture.candidate.ID, fixture.institutionID, secondJWK)
+	second, replacement := connectScreenClipAttempt(t, ctx, ss, fixture, "ownership-replacement")
+	require.Equal(t, first.Attempt.ID, second.Attempt.ID)
+	require.Greater(t, second.Participation.Generation, first.Participation.Generation)
+	require.NotEqual(t, original.DesktopRegistrationID, replacement.DesktopRegistrationID)
+
+	_, err = clips.BeginScreenClipUpload(ctx, &store.ExamAttemptScreenClipUploadBegin{Access: replacement, ClipID: id, Upload: upload})
+	require.True(t, store.IsNotFound(err))
+	_, err = clips.GetScreenClipUpload(ctx, replacement, id)
+	require.True(t, store.IsNotFound(err))
+	err = clips.RecordScreenClipChunk(ctx, &store.ExamAttemptScreenClipChunk{
+		Access: replacement, ClipID: id, SizeBytes: upload.SizeBytes, SHA256: upload.ChunkSHA256[0],
+	})
+	require.True(t, store.IsNotFound(err))
+	digest := upload.Digest()
+	proof := sha256.Sum256([]byte(digest))
+	r, s, err := ecdsa.Sign(rand.Reader, newKey, proof[:])
+	require.NoError(t, err)
+	signature := base64.RawURLEncoding.EncodeToString(append(r.FillBytes(make([]byte, 32)), s.FillBytes(make([]byte, 32))...))
+	_, err = clips.CompleteScreenClipUpload(ctx, &store.ExamAttemptScreenClipCompletion{
+		Access: replacement, ClipID: id, ContentDigest: digest, Signature: signature,
+	})
+	require.True(t, store.IsNotFound(err))
+	maintained, err := clips.GetAttemptScreenClip(ctx, store.ExamAttemptClips{ExamID: fixture.examID,
+		SittingID: fixture.sitting.ID, AttemptID: first.Attempt.ID}, id)
+	require.NoError(t, err)
+	require.Equal(t, begun, maintained)
+}
+
+type screenClipResume struct {
+	security   model.ConnectSecurity
+	credential string
+}
+
 func connectScreenClipAttempt(
 	t *testing.T,
 	ctx context.Context,
 	ss store.Store,
 	fixture examAttemptFixture,
-	key string,
+	key string, resume ...screenClipResume,
 ) (*store.ExamAttemptConnectResult, store.CandidateAttemptProof) {
 	t.Helper()
 	credential := model.HashToken(model.NewCredentialToken())
@@ -146,6 +244,11 @@ func connectScreenClipAttempt(
 		WorkspaceID: model.NewExamAttemptWorkspaceID(), ParticipationID: model.NewAttemptParticipationID(),
 		ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: credential,
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss),
+	}
+	if len(resume) != 0 {
+		input.Security = resume[0].security
+		input.ContinuityCredentialHash = resume[0].credential
+		credential = resume[0].credential
 	}
 	prepareExamAttemptConnect(t, ctx, ss, input)
 	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input,
@@ -377,6 +480,16 @@ func testIncidentScreenClip(t *testing.T, ctx context.Context, ss store.Store) {
 	begun, err := ss.ExamAttemptScreenClip().BeginScreenClipUpload(ctx, &store.ExamAttemptScreenClipUploadBegin{Access: closed, ClipID: taken.Clip.ID, Upload: upload})
 	require.NoError(t, err, "the upload continues after submission")
 	require.Equal(t, model.ScreenClipUploading, begun.State)
+	require.NoError(t, ss.ExamAttemptScreenClip().RecordScreenClipChunk(ctx, &store.ExamAttemptScreenClipChunk{
+		Access: closed, ClipID: taken.Clip.ID, SizeBytes: 10, SHA256: upload.ChunkSHA256[0],
+	}))
+	digest := upload.Digest()
+	ready, err := ss.ExamAttemptScreenClip().CompleteScreenClipUpload(ctx, &store.ExamAttemptScreenClipCompletion{
+		Access: closed, ClipID: taken.Clip.ID, ContentDigest: digest, Signature: storetestDesktopSignature(t, []byte(digest)),
+	})
+	require.NoError(t, err, "the original device completes the upload after submission")
+	require.Equal(t, model.ScreenClipReady, ready.State)
+
 	other := closed
 	other.DPoPKeyThumbprint = strings.Repeat("A", len(closed.DPoPKeyThumbprint))
 	_, err = ss.ExamAttemptScreenClip().BeginScreenClipUpload(ctx, &store.ExamAttemptScreenClipUploadBegin{Access: other, ClipID: taken.Clip.ID, Upload: upload})

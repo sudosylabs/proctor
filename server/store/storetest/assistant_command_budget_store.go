@@ -23,7 +23,15 @@ func TestAssistantCommandBudgetStore(t *testing.T, ss store.Store, probe Assista
 	testAssistantAdmissionStore(t, ss, model.AssistantLevelPair, &model.ExecutionPolicy{Enabled: true, Terminals: 1}, model.AssistantBudgets{Turns: 10, InputTokens: 100000, OutputTokens: 10000, ToolCalls: 10, Commands: 10, CommandSeconds: 2, CommandTimeoutSeconds: 1}, func(*testing.T, model.ExamAttemptID, model.AssistantPolicy) {}, func(t *testing.T, input *store.AssistantMessageStart, seal func()) {
 		ctx := context.Background()
 		transcript := ss.AssistantTranscript()
+		// The candidate stays connected while this test exercises command accounting.
+		// Renew at each interaction, as Desktop does during a long-running reply.
+		refreshLease := func() {
+			if probe.RefreshLease != nil {
+				probe.RefreshLease(t, ctx, input.Access.ParticipationID)
+			}
+		}
 		audit := func() {
+			refreshLease()
 			original, err := ss.Audit().Get(ctx, input.AuditEventID)
 			require.NoError(t, err)
 			next, err := ss.Audit().Save(ctx, &model.AuditEvent{ActorID: original.ActorID, Action: original.Action, Resource: original.Resource, ScopeType: original.ScopeType, ScopeID: original.ScopeID, Status: model.AuditStatusAttempt, NodeID: "assistant-budget-test"})
@@ -32,6 +40,7 @@ func TestAssistantCommandBudgetStore(t *testing.T, ss store.Store, probe Assista
 			input.AuditAt = next.CreatedAt
 		}
 		start := func(key string) *store.AssistantRunStart {
+			refreshLease()
 			started, err := transcript.Start(ctx, input, examCommand(input.Access.CandidateUserID, store.AssistantMessageOperation, key, key))
 			require.NoError(t, err)
 			return started
@@ -56,6 +65,7 @@ func TestAssistantCommandBudgetStore(t *testing.T, ss store.Store, probe Assista
 		require.Equal(t, model.AttemptWorkspaceAuthorCandidate, written.Changes[0].Author.Kind)
 
 		request := func(turn model.AssistantTurnID) model.AssistantCall {
+			refreshLease()
 			call := model.AssistantCall{ConversationID: first.ConversationID, TurnID: turn, CallID: model.NewAssistantCallID(), Tool: "run_command", Phase: "requested", Arguments: json.RawMessage(`{"command":"true"}`), Approval: "pending"}
 			_, err := transcript.AppendCall(ctx, &store.AssistantCallAppend{Access: access, Call: call})
 			require.NoError(t, err)
@@ -71,6 +81,7 @@ func TestAssistantCommandBudgetStore(t *testing.T, ss store.Store, probe Assista
 		}
 		call := request(first.TurnID)
 		reserve := func(call model.AssistantCallID) (*store.AssistantCommandSlot, error) {
+			refreshLease()
 			return transcript.ReserveCommand(ctx, &store.AssistantCommandReservation{Access: access, CallID: call, TimeoutSeconds: 1})
 		}
 		_, err := reserve(call.CallID)
@@ -101,6 +112,7 @@ func TestAssistantCommandBudgetStore(t *testing.T, ss store.Store, probe Assista
 		next.DurationMilliseconds = 250
 		code := 0
 		next.ExitCode = &code
+		refreshLease()
 		_, err = transcript.CompleteCall(ctx, &store.AssistantCallAppend{Access: access, Call: next})
 		require.NoError(t, err)
 		verifyBudget(t, input.Access.AttemptID, 2, 1250)

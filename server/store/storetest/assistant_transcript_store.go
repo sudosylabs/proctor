@@ -51,6 +51,10 @@ func TestAssistantTranscriptStore(t *testing.T, ss store.Store, probe AssistantT
 		}
 		refreshLease()
 		command := examCommand(input.Access.CandidateUserID, "exam.attempt.assistant.message", "first-assistant-turn", "question")
+		input.AvailableProviders = []string{"other"}
+		_, err := transcript.Start(ctx, input, command)
+		require.True(t, store.IsNotFound(err), "a different available provider cannot take the recipe's turn")
+		input.AvailableProviders = []string{"campus"}
 		started, err := transcript.Start(ctx, input, command)
 		require.NoError(t, err)
 		require.False(t, started.Replayed)

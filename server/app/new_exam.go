@@ -196,6 +196,7 @@ func newExamPublication(
 		InstitutionOrigin:  deps.PublicURL,
 		ExecutionEnabled:   deps.ExecutionEnabled,
 		AssistantEnabled:   deps.AssistantEnabled,
+		CurrentAssistant:   deps.assistantAvailability,
 		AssistantProviders: deps.AssistantProviders,
 		Operational:        deps.OperationalRecorder,
 	})
@@ -499,7 +500,7 @@ func newEnvironmentServices(deps Dependencies, attempts *participation.Service) 
 // every assistant route answers exam.attempt.assistant_unavailable.
 func newAssistant(deps Dependencies, shared sharedMechanics, attempts *attempt.Service, participants *participation.Service,
 	workspaces *attemptworkspace.Service, terminals *environment.Terminals) (*assistant.Service, error) {
-	if !deps.AssistantEnabled || deps.AssistantGateway == nil || deps.Store.AssistantTranscript() == nil {
+	if (deps.CurrentAssistant == nil && (!deps.AssistantEnabled || deps.AssistantGateway == nil)) || deps.Store.AssistantTranscript() == nil {
 		return nil, nil
 	}
 	return assistant.New(assistant.Dependencies{
@@ -509,7 +510,9 @@ func newAssistant(deps Dependencies, shared sharedMechanics, attempts *attempt.S
 		Participation:     participants,
 		Workspace:         workspaces,
 		Terminals:         terminals,
+		Providers:         deps.AssistantProviders,
 		Gateway:           deps.AssistantGateway,
+		CurrentProviders:  deps.CurrentAssistant,
 		Limits:            deps.AssistantLimits,
 		Auditor:           shared.audit,
 		Publisher:         shared.realtime,

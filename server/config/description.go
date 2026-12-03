@@ -76,6 +76,15 @@ func DescribeSettings() []SettingsDescription {
 	return out
 }
 
+func isLiveCategory(category Category) bool {
+	switch category {
+	case "Assistant", "Authentication", "Log", "Mail":
+		return true
+	default:
+		return false
+	}
+}
+
 // Description returns the schema for a recognized category.
 func (c Category) Description() (SettingsDescription, bool) {
 	field, exists := c.field()
@@ -85,7 +94,7 @@ func (c Category) Description() (SettingsDescription, bool) {
 	key := "settings.schema.categories." + settingSnakeCase(string(c))
 	result := SettingsDescription{
 		Category: c, LabelKey: key + ".label", HelpKey: key + ".help",
-		Permission: c.ManagePermission(), EditableInDesktop: c == "Log" || c == "Mail" || c == "Authentication",
+		Permission: c.ManagePermission(), EditableInDesktop: isLiveCategory(c),
 	}
 	if field.Type.Kind() == reflect.Struct {
 		result.Fields = describeChildren(field.Type, string(c))
@@ -125,14 +134,17 @@ func describeSetting(field reflect.StructField, path string) []SettingDescriptio
 	}
 	secret := field.Tag.Get("secret")
 	apply := SettingsRestart
-	if withinSetting(path, "Mail") || withinSetting(path, "Log") || withinSetting(path, "Authentication") {
+	category, _, _ := strings.Cut(path, ".")
+	if isLiveCategory(Category(category)) {
 		apply = SettingsLive
 	}
 	notify := settingsAffectsAdministration(path)
 	description := SettingDescription{
 		Path: path, Type: kind, LabelKey: key + ".label", HelpKey: key + ".help",
 		Limits: definition.Limits, VisibleWhen: definition.VisibleWhen, Secret: secret != "",
-		Apply: apply, AffectsExams: apply == SettingsRestart || withinSetting(path, "Authentication.External.Providers") || isSessionLifetime(path),
+		Apply: apply,
+		AffectsExams: category == "Assistant" || apply == SettingsRestart ||
+			withinSetting(path, "Authentication.External.Providers") || isSessionLifetime(path),
 		LockoutRisk:          path == "Server.ListenAddress" || path == "Server.PublicURL" || withinSetting(path, "Server.TLS"),
 		EnablesFeature:       enablesFeature(path),
 		Reauthenticate:       apply == SettingsRestart || secret != "" || notify || settingsNeedsStrongSession(path),

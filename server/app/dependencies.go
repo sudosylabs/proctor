@@ -102,6 +102,7 @@ type Dependencies struct {
 	ExecutionEnabled   bool
 	AssistantCluster   cluster.Transport
 	AssistantEnabled   bool
+	CurrentAssistant   func() assistant.ProviderSettings
 	AssistantProviders []string
 	// AssistantGateway reaches the configured model providers. Nil, as when
 	// the assistant is off, builds no assistant.
@@ -149,4 +150,12 @@ type Dependencies struct {
 // CurrentRecentTTL returns the recent-authentication window for a new operation.
 func (d Dependencies) CurrentRecentTTL() time.Duration {
 	return d.LiveAuthentication.Recent(d.RecentAuthenticationTTL)
+}
+
+func (d Dependencies) assistantAvailability() (bool, []string) {
+	if d.CurrentAssistant != nil {
+		settings := d.CurrentAssistant()
+		return settings.Gateway != nil, settings.Providers
+	}
+	return d.AssistantEnabled, d.AssistantProviders
 }

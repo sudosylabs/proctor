@@ -17,6 +17,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app/exam/assistant"
+
 	"github.com/sudosylabs/proctor/server/app"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
@@ -402,6 +404,9 @@ func composeApplicationDependencies(
 		}
 	}
 	if capabilities.configuration != nil {
+		applicationDeps.CurrentAssistant = bindAssistantSettings(capabilities.configuration, assistant.ProviderSettings{
+			Gateway: applicationDeps.AssistantGateway, Providers: applicationDeps.AssistantProviders, Limits: applicationDeps.AssistantLimits,
+		})
 		live := &identity.LiveAuthentication{}
 		applicationDeps.LiveAuthentication = live
 		recorder := applicationDeps.PasswordWorkRecorder

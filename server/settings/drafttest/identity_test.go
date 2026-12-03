@@ -18,9 +18,9 @@ import (
 	"github.com/sudosylabs/proctor/server/config"
 )
 
-type testIdentityTransport func(*http.Request) (*http.Response, error)
+type draftTestTransport func(*http.Request) (*http.Response, error)
 
-func (fn testIdentityTransport) RoundTrip(req *http.Request) (*http.Response, error) { return fn(req) }
+func (fn draftTestTransport) RoundTrip(req *http.Request) (*http.Response, error) { return fn(req) }
 
 func TestIdentityDraftReadsBothProtocolEndpoints(t *testing.T) {
 	cfg := config.Default()
@@ -29,7 +29,7 @@ func TestIdentityDraftReadsBothProtocolEndpoints(t *testing.T) {
 	cfg.Authentication.External.Providers = []config.ExternalAuthenticationProvider{cas, oidc}
 	for _, valid := range []bool{true, false} {
 		var seen []string
-		client := &http.Client{Transport: testIdentityTransport(func(r *http.Request) (*http.Response, error) {
+		client := &http.Client{Transport: draftTestTransport(func(r *http.Request) (*http.Response, error) {
 			require.Empty(t, r.Header.Get("Authorization"))
 			seen = append(seen, r.URL.Path)
 			var body string

@@ -51,6 +51,7 @@ type Dependencies struct {
 	// Plugins nil makes plugin administration unavailable.
 	Plugins            PluginCatalog
 	AssistantProviders []string
+	CurrentAssistant   func() (bool, []string)
 	// AuditExportContent nil makes audit exports unavailable.
 	AuditExportContent AuditExportContent
 	Now                func() time.Time
@@ -76,6 +77,7 @@ type Service struct {
 	environmentProfiles store.EnvironmentProfileStore
 	assistantProfiles   store.AssistantProfileStore
 	assistantProviders  []string
+	currentAssistant    func() (bool, []string)
 	// auditExports and auditExportContent are both needed for audit exports.
 	auditExports       store.AuditExportStore
 	auditExportContent AuditExportContent
@@ -140,18 +142,18 @@ func New(deps Dependencies) (*Service, error) {
 	}
 
 	return &Service{
-		live:                    deps.LiveAuthentication,
-		roles:                   catalog.Role(),
-		roleBindings:            catalog.RoleBinding(),
-		users:                   catalog.User(),
-		institutions:            catalog.Institution(),
-		audits:                  catalog.Audit(),
-		accessPolicies:          catalog.AccessPolicy(),
-		retentionPolicies:       catalog.RetentionPolicy(),
-		pluginSettings:          catalog.PluginSettings(),
-		environmentProfiles:     catalog.EnvironmentProfile(),
-		assistantProfiles:       catalog.AssistantProfile(),
-		assistantProviders:      append([]string(nil), deps.AssistantProviders...),
+		live:                deps.LiveAuthentication,
+		roles:               catalog.Role(),
+		roleBindings:        catalog.RoleBinding(),
+		users:               catalog.User(),
+		institutions:        catalog.Institution(),
+		audits:              catalog.Audit(),
+		accessPolicies:      catalog.AccessPolicy(),
+		retentionPolicies:   catalog.RetentionPolicy(),
+		pluginSettings:      catalog.PluginSettings(),
+		environmentProfiles: catalog.EnvironmentProfile(),
+		assistantProfiles:   catalog.AssistantProfile(),
+		currentAssistant:    deps.CurrentAssistant, assistantProviders: append([]string(nil), deps.AssistantProviders...),
 		auditExports:            catalog.AuditExport(),
 		auditExportContent:      deps.AuditExportContent,
 		retention:               catalog.Retention(),

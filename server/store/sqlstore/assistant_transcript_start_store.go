@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
@@ -87,6 +88,9 @@ func startAssistantTurn(ctx context.Context, tx *sqlxTxWrapper, input *store.Ass
 	recipe, err := readAssistantRecipe(ctx, tx, input.Access.AttemptID)
 	if err != nil {
 		return zero, err
+	}
+	if !slices.Contains(input.AvailableProviders, recipe.Provider) {
+		return zero, store.NewErrNotFound("assistant_provider", "")
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO exam_attempt_assistant_runs(id,conversation_id,turn_id,owner_hash,active,lease_expires_at)
  VALUES(?,?,?,?,false,?) ON CONFLICT(id) DO NOTHING`, input.Access.AttemptID.String(), input.ConversationID.String(),

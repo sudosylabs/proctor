@@ -90,11 +90,12 @@ func (p *Publication) CheckExamDraft(
 		return DraftCheck{}, err
 	}
 
+	assistantEnabled, assistantProviders := p.assistantAvailability()
 	result, err := p.revisions.CheckPublication(ctx, &store.ExamPublicationCheck{
 		InstitutionOrigin:  p.institutionOrigin,
 		ExecutionEnabled:   p.executionEnabled,
-		AssistantEnabled:   p.assistantEnabled,
-		AssistantProviders: p.assistantProviders,
+		AssistantEnabled:   assistantEnabled,
+		AssistantProviders: assistantProviders,
 		ExamID:             examID,
 		ActorUserID:        principal.UserID,
 		ManagerOverride:    action == model.ActionExamPublishOverride,

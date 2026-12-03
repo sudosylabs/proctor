@@ -39,13 +39,14 @@ type AssistantRunAccess struct {
 }
 
 type AssistantMessageStart struct {
-	Access         ExamAttemptWorkspaceEditorAccess
-	ConversationID model.AssistantConversationID
-	TurnID         model.AssistantTurnID
-	OwnerToken     string
-	Text           string
-	AuditEventID   model.AuditEventID
-	AuditAt        time.Time
+	AvailableProviders []string
+	Access             ExamAttemptWorkspaceEditorAccess
+	ConversationID     model.AssistantConversationID
+	TurnID             model.AssistantTurnID
+	OwnerToken         string
+	Text               string
+	AuditEventID       model.AuditEventID
+	AuditAt            time.Time
 }
 
 // Validate checks candidate text before resolving the live attempt.

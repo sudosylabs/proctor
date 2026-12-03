@@ -15,7 +15,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/exam/attempt/participation"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
+	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -51,9 +53,7 @@ func TestRejectedModelStartupRefundsReservation(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	defer cancel(nil)
 	probe := &modelSettlementProbe{}
-	run := &turnRun{ctx: ctx, cancel: cancel, remainingInput: 10_000, remainingOutput: 500, service: &Service{
-		gateway: rejectingModelGateway{}, transcripts: probe, limits: Limits{MaxOutputTokens: 250},
-	}}
+	run := &turnRun{ctx: ctx, cancel: cancel, remainingInput: 10_000, remainingOutput: 500, providers: ProviderSettings{Gateway: rejectingModelGateway{}, Limits: Limits{MaxOutputTokens: 250}}, service: &Service{transcripts: probe}}
 	_, end := run.call("prompt", nil, nil)
 	require.Equal(t, "rate_limited", end.reason)
 	require.Equal(t, model.AssistantUsage{}, probe.usage)
@@ -65,9 +65,7 @@ func TestFailedModelSettlementIsRetriedWithTheFinalTurn(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	defer cancel(nil)
 	probe := &modelSettlementProbe{err: errors.New("temporary settlement failure")}
-	run := &turnRun{ctx: ctx, cancel: cancel, remainingInput: 10_000, remainingOutput: 500, service: &Service{
-		gateway: rejectingModelGateway{}, transcripts: probe, limits: Limits{MaxOutputTokens: 250},
-	}, key: store.AssistantRunAccess{TurnID: model.NewAssistantTurnID()}, conversation: model.NewAssistantConversationID(),
+	run := &turnRun{ctx: ctx, cancel: cancel, remainingInput: 10_000, remainingOutput: 500, providers: ProviderSettings{Gateway: rejectingModelGateway{}, Limits: Limits{MaxOutputTokens: 250}}, service: &Service{transcripts: probe}, key: store.AssistantRunAccess{TurnID: model.NewAssistantTurnID()}, conversation: model.NewAssistantConversationID(),
 		recipe: store.AssistantRecipe{Model: "provider-model"}}
 	_, end := run.call("prompt", nil, nil)
 	require.NotNil(t, end)
@@ -146,4 +144,29 @@ func TestProposalDiffUsesExactLineCountsAndEmptyFileRanges(t *testing.T) {
 	require.Equal(t, "--- a/main.go\n+++ b/main.go\n@@ -1,1 +1,2 @@\n-first\n+second\n+third\n", replacementDiff("main.go", "first\n", "second\nthird\n"))
 	require.Contains(t, replacementDiff("empty.go", "", "first\n"), "@@ -0,0 +1,1 @@")
 	require.Contains(t, replacementDiff("main.go", "last", ""), "\\ No newline at end of file")
+}
+
+type countingProvider struct{ calls int }
+
+func (g *countingProvider) Stream(context.Context, ModelRequest) (ModelStream, error) {
+	g.calls++
+	return nil, &ModelError{Class: ModelUnavailable}
+}
+
+func TestReloadKeepsAnActiveReplyOnItsProvider(t *testing.T) {
+	old, next := &countingProvider{}, &countingProvider{}
+	settings := ProviderSettings{Gateway: old}
+	service := &Service{base: t.Context(), currentProviders: func() ProviderSettings { return settings }}
+	start := func() *turnRun {
+		run := newTurnRun(service, invocation.Invocation{}, participation.CandidateAccess{}, participation.AssistantCandidate{}, &store.AssistantRunStart{}, "", service.providerSettings())
+		t.Cleanup(func() { run.cancel(nil) })
+		return run
+	}
+	active := start()
+	_, _, _ = active.stream(ModelRequest{})
+	settings.Gateway = next
+	_, _, _ = active.stream(ModelRequest{})
+	_, _, _ = start().stream(ModelRequest{})
+	require.Equal(t, 2, old.calls)
+	require.Equal(t, 1, next.calls)
 }

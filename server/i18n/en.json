@@ -4676,6 +4676,14 @@
     "translation": "Revoked by the user."
   },
   {
+    "id": "settings.check.assistant_provider.failed",
+    "translation": "The provider could not return its model list with the proposed credentials."
+  },
+  {
+    "id": "settings.check.assistant_provider.passed",
+    "translation": "The provider returned its model list using the proposed credentials."
+  },
+  {
     "id": "settings.check.cas_login.failed",
     "translation": "The CAS login endpoint check failed."
   },

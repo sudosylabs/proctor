@@ -33,6 +33,7 @@ type Publication struct {
 	institutionOrigin  string
 	executionEnabled   bool
 	assistantEnabled   bool
+	currentAssistant   func() (bool, []string)
 	assistantProviders []string
 	operational        operational.Recorder
 }
@@ -53,6 +54,7 @@ type PublicationDependencies struct {
 	// execution environment.
 	ExecutionEnabled   bool
 	AssistantEnabled   bool
+	CurrentAssistant   func() (bool, []string)
 	AssistantProviders []string
 	Operational        operational.Recorder
 }
@@ -85,7 +87,15 @@ func NewPublication(deps PublicationDependencies) (*Publication, error) {
 		institutionOrigin:   deps.InstitutionOrigin,
 		executionEnabled:    deps.ExecutionEnabled,
 		assistantEnabled:    deps.AssistantEnabled,
+		currentAssistant:    deps.CurrentAssistant,
 		assistantProviders:  append([]string(nil), deps.AssistantProviders...),
 		operational:         deps.Operational,
 	}, nil
+}
+
+func (p *Publication) assistantAvailability() (bool, []string) {
+	if p.currentAssistant != nil {
+		return p.currentAssistant()
+	}
+	return p.assistantEnabled, p.assistantProviders
 }

@@ -87,7 +87,7 @@ func testAssistantAdmissionStore(t *testing.T, ss store.Store, level model.Assis
 	verify(t, connect.AttemptID, policy)
 	for _, run := range exercise {
 		audit := saveExamAttemptAudit(t, ctx, ss, fixture)
-		run(t, &store.AssistantMessageStart{Access: store.ExamAttemptWorkspaceEditorAccess{
+		run(t, &store.AssistantMessageStart{AvailableProviders: []string{"campus"}, Access: store.ExamAttemptWorkspaceEditorAccess{
 			AttemptID: connect.AttemptID, ParticipationID: connect.ParticipationID, Generation: result.Participation.Generation,
 			CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID, DesktopRegistrationID: fixture.session.DesktopRegistrationID,
 			DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, ConnectionID: connect.ConnectionID, ContinuityCredentialHash: connect.ContinuityCredentialHash,

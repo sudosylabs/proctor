@@ -117,6 +117,7 @@ func New(deps Dependencies) (*App, error) {
 			User: deps.Store.User().Get, MailTo: drafttest.MailTo,
 			Node: configuration.TestNode{ID: deps.NodeID, Hostname: deps.Hostname},
 			Registry: drafttest.Registry{
+				"Assistant":      drafttest.Assistant,
 				"Authentication": drafttest.Authentication,
 				"Mail":           drafttest.Mail,
 				"Log":            drafttest.Log,
@@ -451,6 +452,7 @@ func newAdministration(
 		Sessions:                deps.Sessions,
 		Plugins:                 deps.Plugins,
 		AssistantProviders:      deps.AssistantProviders,
+		CurrentAssistant:        deps.assistantAvailability,
 		AuditExportContent:      deps.FileContent,
 		Now:                     time.Now,
 	})

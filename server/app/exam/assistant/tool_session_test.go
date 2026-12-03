@@ -131,7 +131,7 @@ func TestAssistantSessionRefusalsReachTheModel(t *testing.T) {
 	publisher := &realtimetest.Publisher{}
 	r := &turnRun{
 		service: &Service{terminals: &environment.Terminals{}, transcripts: transcripts, publisher: publisher,
-			newCallID: model.NewAssistantCallID, now: time.Now, limits: Limits{ApprovalTimeout: time.Second}},
+			newCallID: model.NewAssistantCallID, now: time.Now}, providers: ProviderSettings{Limits: Limits{ApprovalTimeout: time.Second}},
 		ctx: t.Context(), decided: make(chan struct{}, 1), conversation: model.NewAssistantConversationID(),
 		key:    store.AssistantRunAccess{TurnID: model.NewAssistantTurnID()},
 		recipe: store.AssistantRecipe{Execution: true, Policy: model.AssistantPolicy{Level: model.AssistantLevelPair, Approvals: model.AssistantApprovalAlwaysAsk}},

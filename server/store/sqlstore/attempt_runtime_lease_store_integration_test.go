@@ -80,3 +80,70 @@ func TestRuntimeRenewalWaitingOnATakeoverFails(t *testing.T) {
 	require.NoError(t, takeover.Commit())
 	require.ErrorIs(t, <-result, store.ErrAttemptRuntimeLeaseLost)
 }
+
+func TestClaimAvailableLeavesIneligibleAttemptsUnlocked(t *testing.T) {
+	t.Parallel()
+	persistence := openTestStore(t)
+	resetTestStore(t, persistence)
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+
+	var ignored store.AttemptRuntimeLease
+	for range 8 {
+		lease, _ := storetest.NewAttemptEnvironmentOwnerFixture(t, ctx, persistence)
+		if ignored.AttemptID == "" {
+			ignored = lease
+		}
+		_, err := persistence.GetMaster().Exec(ctx, `UPDATE exam_attempt_environments
+			SET desired = 'frozen' WHERE exam_attempt_id = ?`, lease.AttemptID.String())
+		require.NoError(t, err)
+		require.NoError(t, persistence.AttemptRuntimeLease().Release(ctx, &store.AttemptRuntimeLeaseRelease{Lease: lease}))
+	}
+
+	first, _ := storetest.NewAttemptEnvironmentOwnerFixture(t, ctx, persistence)
+	second, _ := storetest.NewAttemptEnvironmentOwnerFixture(t, ctx, persistence)
+	storetest.AdvanceClockPast(t, persistence, second.ExpiresAt)
+	require.NoError(t, persistence.AttemptRuntimeLease().Release(ctx, &store.AttemptRuntimeLeaseRelease{Lease: second}))
+
+	blocker, err := persistence.GetMaster().Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = blocker.Rollback() }()
+	var blockerPID int
+	require.NoError(t, blocker.Get(ctx, &blockerPID, `SELECT pg_backend_pid() FROM attempt_runtime_leases
+		WHERE exam_attempt_id = ? FOR UPDATE`, first.AttemptID.String()))
+
+	type claimResult struct {
+		leases []store.AttemptRuntimeLease
+		err    error
+	}
+	claim := func(node string) claimResult {
+		leases, err := persistence.AttemptRuntimeLease().ClaimAvailable(ctx, &store.AttemptRuntimeLeaseAvailableClaim{
+			NodeID: node, Lifetime: time.Minute, Limit: 1,
+		})
+		return claimResult{leases: leases, err: err}
+	}
+	pending := make(chan claimResult, 1)
+	go func() { pending <- claim("first-claimer") }()
+	waitForBlockedQuery(t, ctx, persistence, blockerPID, "attempt_runtime_leases")
+
+	probe, err := persistence.GetMaster().Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = probe.Rollback() }()
+	_, err = probe.Exec(ctx, `SELECT id FROM exam_attempts WHERE id = ? FOR UPDATE NOWAIT`, ignored.AttemptID.String())
+	require.NoError(t, err)
+	require.NoError(t, probe.Commit())
+
+	other := claim("second-claimer")
+	require.NoError(t, other.err)
+	require.Len(t, other.leases, 1)
+	require.Equal(t, second.AttemptID, other.leases[0].AttemptID)
+
+	require.NoError(t, blocker.Commit())
+	result := <-pending
+	require.NoError(t, result.err)
+	require.Len(t, result.leases, 1)
+	require.Equal(t, first.AttemptID, result.leases[0].AttemptID)
+	exhausted := claim("third-claimer")
+	require.NoError(t, exhausted.err)
+	require.Empty(t, exhausted.leases)
+}

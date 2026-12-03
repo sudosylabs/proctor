@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"slices"
 	"sync"
 	"time"
@@ -32,9 +33,11 @@ const (
 	// waits.
 	DefaultHarvestQuiet = 200 * time.Millisecond
 	DefaultHarvestMax   = time.Second
-	// DefaultIdle is how often an owner with nothing to do rereads its
-	// environment, in case a wake was lost.
+	// DefaultIdle is the delay between rounds with no active work.
 	DefaultIdle = DefaultBackstop
+	// DefaultReconcileInterval bounds the interval between a held owner's
+	// authoritative reads when it is idle.
+	DefaultReconcileInterval = 5 * time.Second
 	// DefaultRetry is the first wait after a failure or a wait for
 	// capacity; it doubles up to DefaultRetryMax.
 	DefaultRetry    = time.Second
@@ -78,13 +81,14 @@ const (
 
 // OwnerTiming tunes an owner. Zero fields take the defaults.
 type OwnerTiming struct {
-	ObserveWait   time.Duration
-	HarvestQuiet  time.Duration
-	HarvestMax    time.Duration
-	Idle          time.Duration
-	Retry         time.Duration
-	RetryMax      time.Duration
-	HostLossLimit time.Duration
+	ObserveWait       time.Duration
+	HarvestQuiet      time.Duration
+	HarvestMax        time.Duration
+	Idle              time.Duration
+	ReconcileInterval time.Duration
+	Retry             time.Duration
+	RetryMax          time.Duration
+	HostLossLimit     time.Duration
 }
 
 func (t OwnerTiming) withDefaults() OwnerTiming {
@@ -98,6 +102,7 @@ func (t OwnerTiming) withDefaults() OwnerTiming {
 		ObserveWait: min(or(t.ObserveWait, DefaultObserveWait), MaxObserveWait), HarvestQuiet: or(t.HarvestQuiet, DefaultHarvestQuiet),
 		HarvestMax: or(t.HarvestMax, DefaultHarvestMax), Idle: or(t.Idle, DefaultIdle), Retry: or(t.Retry, DefaultRetry),
 		RetryMax: or(t.RetryMax, DefaultRetryMax), HostLossLimit: or(t.HostLossLimit, DefaultHostLossLimit),
+		ReconcileInterval: or(t.ReconcileInterval, DefaultReconcileInterval),
 	}
 }
 
@@ -244,14 +249,25 @@ func (o *owner) Run(ctx context.Context, lease store.AttemptRuntimeLease, wake <
 	if row.Done() {
 		return nil
 	}
+	interval := o.deps.Timing.ReconcileInterval
+	// Spread reads across owners while keeping the configured upper bound.
+	jitter := time.Duration(rand.Int64N(int64(max(interval/5, 1)))) //nolint:gosec // G404: only scheduling jitter.
+	reconcile := time.NewTicker(interval - jitter)
+	defer reconcile.Stop()
 	retry := o.deps.Timing.Retry
 	var delay time.Duration
 	for {
-		if delay > 0 && !o.wait(ctx, wake, delay) {
+		if delay > 0 && !o.wait(ctx, wake, reconcile.C, delay) {
 			return nil
 		}
 		if ctx.Err() != nil {
 			return nil
+		}
+		// Prefer a tick that arrived during a work round or a competing wake.
+		select {
+		case <-reconcile.C:
+			o.reload(ctx)
+		default:
 		}
 		next, err := o.step(ctx)
 		var restart restartError
@@ -281,9 +297,8 @@ func (o *owner) Run(ctx context.Context, lease store.AttemptRuntimeLease, wake <
 	}
 }
 
-// wait sleeps for delay, or until a wake or a machine state change, and
-// rereads the environment after a wake. It reports false once ctx ends.
-func (o *owner) wait(ctx context.Context, wake <-chan struct{}, delay time.Duration) bool {
+// wait sleeps until the work timer, a notification or a reconciliation tick.
+func (o *owner) wait(ctx context.Context, wake <-chan struct{}, reconcile <-chan time.Time, delay time.Duration) bool {
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	var changed, observed <-chan struct{}
@@ -299,19 +314,27 @@ func (o *owner) wait(ctx context.Context, wake <-chan struct{}, delay time.Durat
 	case <-wake:
 		o.journalDue = true
 		o.assistantWake = true
-		if row, err := o.deps.Environments.Get(ctx, o.attemptID); err == nil {
-			// The facts come from the store; the owner's fields, saved or
-			// not, are this owner's.
-			copyOwnerState(row, o.row)
-			o.row = row
-		} else if ctx.Err() == nil {
-			o.report(err)
-		}
+		o.reload(ctx)
+	case <-reconcile:
+		o.reload(ctx)
 	case <-changed:
 	case <-observed:
 	case <-timer.C:
 	}
 	return ctx.Err() == nil
+}
+
+func (o *owner) reload(ctx context.Context) {
+	row, err := o.deps.Environments.Get(ctx, o.attemptID)
+	if err != nil {
+		if ctx.Err() == nil {
+			o.report(err)
+		}
+		return
+	}
+	// The facts come from the Store. This owner's unsaved work stays local.
+	copyOwnerState(row, o.row)
+	o.row = row
 }
 
 // step does one round of work and says how long to wait before the next.

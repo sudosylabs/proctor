@@ -73,9 +73,10 @@ func (f *transportFake) sent(event cluster.Event) []string {
 // revision and moved on by facts.
 type environmentsFake struct {
 	store.AttemptEnvironmentStore
-	mu    sync.Mutex
-	row   model.AttemptEnvironment
-	saved chan<- struct{}
+	mu      sync.Mutex
+	row     model.AttemptEnvironment
+	saved   chan<- struct{}
+	readErr error
 }
 
 func (f *environmentsFake) Get(_ context.Context, attemptID model.ExamAttemptID) (*model.AttemptEnvironment, error) {
@@ -83,6 +84,11 @@ func (f *environmentsFake) Get(_ context.Context, attemptID model.ExamAttemptID)
 	defer f.mu.Unlock()
 	if attemptID != f.row.AttemptID {
 		return nil, store.NewErrNotFound("attempt_environment", attemptID.String())
+	}
+	if f.readErr != nil {
+		err := f.readErr
+		f.readErr = nil
+		return nil, err
 	}
 	row := f.row
 	row.ProjectedVersions = maps.Clone(row.ProjectedVersions)

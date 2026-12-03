@@ -275,3 +275,45 @@ func TestAdoptingNodeUsesGrantHostRevisionAfterReconfiguration(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, calls["new"])
 }
+
+type countedClient struct {
+	execenv.Host
+	closed chan struct{}
+}
+
+func (c *countedClient) Close() error { close(c.closed); return nil }
+
+func TestHostClientsSharedUntilLastOwnerFinishes(t *testing.T) {
+	backend, err := memory.New(memory.Config{Images: []execenv.Image{"python"}, WorkDir: t.TempDir()})
+	require.NoError(t, err)
+	cfg := []config.ExecutionHost{{Name: "exec-a", Token: "one"}}
+	var clients []*countedClient
+	hosts, err := New(Config{Hosts: cfg, AllowUnisolated: true, Dial: func(context.Context, config.ExecutionHost) (execenv.Host, error) {
+		c := &countedClient{Host: backend, closed: make(chan struct{})}
+		clients = append(clients, c)
+		return c, nil
+	}})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = hosts.Close() })
+	owner, stop := context.WithCancel(t.Context())
+	defer stop()
+	_, err = hosts.Ensure(owner, testGrantA, testSpec)
+	require.NoError(t, err)
+	for revision := int64(1); revision <= 5; revision++ {
+		require.NoError(t, hosts.Apply(revision, cfg))
+		require.Len(t, hosts.Reports(t.Context()), 1)
+	}
+	require.Len(t, clients, 1, "owner-only revisions retain the host connection")
+	require.NoError(t, hosts.Apply(6, nil))
+	select {
+	case <-clients[0].closed:
+		t.Fatal("closed an owned machine's connection")
+	default:
+	}
+	stop()
+	select {
+	case <-clients[0].closed:
+	case <-time.After(time.Second):
+		t.Fatal("retired connection still open after ownership ended")
+	}
+}

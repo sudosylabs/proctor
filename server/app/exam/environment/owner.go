@@ -494,6 +494,7 @@ func (o *owner) establish(ctx context.Context) error {
 	}
 	o.unreachableSince = time.Time{}
 	if machine.Epoch() != o.row.Epoch {
+		releaseMachine(machine)
 		return restartError{reason: "replaced"}
 	}
 	o.useMachine(ctx, machine)
@@ -528,11 +529,18 @@ func (o *owner) useMachine(ctx context.Context, machine Machine) {
 	}
 }
 
+func releaseMachine(m Machine) {
+	if held, ok := m.(interface{ Release() }); ok {
+		held.Release()
+	}
+}
+
 func (o *owner) dropMachine() {
 	o.stopObserving()
 	if o.watch != nil {
 		o.watch.stop()
 	}
+	releaseMachine(o.machine)
 	o.watch, o.machine, o.control, o.ready = nil, nil, "", false
 }
 
@@ -588,6 +596,7 @@ func (o *owner) place(ctx context.Context) error {
 		if !o.row.WaitingSince.IsZero() {
 			waited := o.deps.Now().Sub(o.row.WaitingSince)
 			if err := o.gap(ctx, gapWaitingCapacity, o.row.WaitingSince, map[string]any{"waited_ms": waited.Milliseconds()}); err != nil {
+				releaseMachine(machine)
 				return err
 			}
 		}
@@ -597,6 +606,7 @@ func (o *owner) place(ctx context.Context) error {
 		o.row.ControlFence, o.row.ProjectionCursor, o.row.ObservationCursor, o.row.ProcessCursor = 0, 0, 0, 0
 		o.row.ProjectedVersions, o.row.SyncPaths = nil, nil
 		if err := o.save(ctx); err != nil {
+			releaseMachine(machine)
 			// A successor can adopt this deterministic grant if the lease
 			// has moved. Only a fenced replacement may retire it.
 			return err

@@ -66,13 +66,16 @@ type hostPool struct {
 	dial            Dialer
 	allowUnisolated bool
 
-	mu     sync.Mutex
-	order  []string
-	byName map[string]*host
-	closed bool
+	revision int64
+	users    int
+	mu       *sync.Mutex
+	order    []string
+	byName   map[string]*host
+	closed   bool
 }
 
 type host struct {
+	pools      int
 	config     config.ExecutionHost
 	client     execenv.Host
 	failedAt   time.Time
@@ -126,18 +129,6 @@ func dialRemote(_ context.Context, configured config.ExecutionHost) (execenv.Hos
 		Token:      []byte(configured.Token),
 		Timeout:    dialTimeout,
 	})
-}
-
-// Close closes every dialed client. Machines are left running.
-func (h *hostPool) Close() error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.closed = true
-	for _, target := range h.byName {
-		closeClient(target.client)
-		target.client = nil
-	}
-	return nil
 }
 
 func (h *hostPool) client(ctx context.Context, name string) (execenv.Host, error) {
@@ -277,7 +268,7 @@ const (
 )
 
 // Ensure places the machine under the grant on its host.
-func (h *hostPool) Ensure(ctx context.Context, grant environment.GrantRef, spec environment.MachineSpec) (environment.Machine, error) {
+func (h *hostPool) Ensure(ctx context.Context, grant environment.GrantRef, spec environment.MachineSpec) (*machine, error) {
 	client, err := h.client(ctx, grant.Host)
 	if err != nil {
 		return nil, err

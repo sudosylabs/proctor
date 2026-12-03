@@ -9,37 +9,81 @@ package executionhost
 
 import (
 	"context"
-	"errors"
 	"sync"
 
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/config"
 )
 
-// Hosts places machines on the active pool. Existing grants retain the revision of their host credentials.
+// Hosts retains each revision while a caller is using it. Equal host configurations
+// across revisions share one client and readiness cache.
 type Hosts struct {
-	mu         sync.RWMutex
+	mu         sync.Mutex
+	clientMu   sync.Mutex
 	current    int64
 	pools      map[int64]*hostPool
+	clients    map[config.ExecutionHost]*host
 	dial       Dialer
 	unisolated bool
 	closed     bool
 	history    func(context.Context, int64) ([]config.ExecutionHost, error)
 }
 
-// New prepares the initial host pool. Hosts are dialed on first use.
 func New(cfg Config) (*Hosts, error) {
-	pool, err := newPool(cfg)
+	h := &Hosts{pools: make(map[int64]*hostPool), clients: make(map[config.ExecutionHost]*host), current: cfg.Revision,
+		dial: cfg.Dial, unisolated: cfg.AllowUnisolated, history: cfg.History}
+	_, err := h.addPool(cfg.Revision, cfg.Hosts)
 	if err != nil {
 		return nil, err
 	}
-	return &Hosts{
-		pools: map[int64]*hostPool{cfg.Revision: pool}, current: cfg.Revision,
-		dial: cfg.Dial, unisolated: cfg.AllowUnisolated, history: cfg.History,
-	}, nil
+	return h, nil
 }
 
-// Apply redirects placements. Earlier revisions remain reachable for draining grants.
+// addPool and retire run under mu. clientMu protects shared dial and readiness state.
+func (h *Hosts) addPool(rev int64, configs []config.ExecutionHost) (*hostPool, error) {
+	p, err := newPool(Config{Hosts: configs, Dial: h.dial, AllowUnisolated: h.unisolated})
+	if err != nil {
+		return nil, err
+	}
+	p.mu = &h.clientMu
+	p.revision = rev
+	for name, target := range p.byName {
+		if shared := h.clients[target.config]; shared != nil {
+			target = shared
+			p.byName[name] = shared
+		} else {
+			h.clients[target.config] = target
+		}
+		target.pools++
+	}
+	h.pools[rev] = p
+	return p, nil
+}
+func (h *Hosts) retire(p *hostPool) {
+	if p == nil || p.closed || !h.closed && (p.revision == h.current || p.users != 0) {
+		return
+	}
+	h.clientMu.Lock()
+	defer h.clientMu.Unlock()
+	p.closed = true
+	delete(h.pools, p.revision)
+	for _, target := range p.byName {
+		target.pools--
+		if target.pools == 0 {
+			delete(h.clients, target.config)
+			closeClient(target.client)
+			target.client = nil
+		}
+	}
+}
+func (h *Hosts) release(p *hostPool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	p.users--
+	h.retire(p)
+}
+
+// Apply redirects placements. Earlier revisions can be reloaded for draining grants.
 func (h *Hosts) Apply(revision int64, configs []config.ExecutionHost) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -47,36 +91,45 @@ func (h *Hosts) Apply(revision int64, configs []config.ExecutionHost) error {
 		return environment.ErrHostUnavailable
 	}
 	if h.pools[revision] == nil {
-		pool, err := newPool(Config{Hosts: configs, Dial: h.dial, AllowUnisolated: h.unisolated})
-		if err != nil {
+		if _, err := h.addPool(revision, configs); err != nil {
 			return err
 		}
-		h.pools[revision] = pool
 	}
+	old := h.pools[h.current]
 	h.current = revision
+	h.retire(old)
 	return nil
 }
 func (h *Hosts) Reports(ctx context.Context) []environment.HostReport {
-	h.mu.RLock()
-	rev := h.current
-	pool := h.pools[rev]
-	h.mu.RUnlock()
-	reports := pool.Reports(ctx)
+	h.mu.Lock()
+	p := h.pools[h.current]
+	if p == nil {
+		h.mu.Unlock()
+		return nil
+	}
+	p.users++
+	h.mu.Unlock()
+	defer h.release(p)
+	reports := p.Reports(ctx)
 	for i := range reports {
-		reports[i].Revision = rev
+		reports[i].Revision = p.revision
 	}
 	return reports
 }
-func (h *Hosts) pool(ctx context.Context, rev int64, newPlacement bool) (*hostPool, error) {
-	h.mu.RLock()
-	closed, current, pool := h.closed, h.current, h.pools[rev]
-	h.mu.RUnlock()
-	if closed || (newPlacement && rev != current) {
+
+func (h *Hosts) acquire(ctx context.Context, rev int64, newPlacement bool) (*hostPool, error) {
+	h.mu.Lock()
+	if h.closed || newPlacement && rev != h.current {
+		h.mu.Unlock()
 		return nil, environment.ErrHostUnavailable
 	}
-	if pool != nil {
-		return pool, nil
+	p := h.pools[rev]
+	if p != nil {
+		p.users++
+		h.mu.Unlock()
+		return p, nil
 	}
+	h.mu.Unlock()
 	if h.history == nil {
 		return nil, environment.ErrHostUnavailable
 	}
@@ -86,46 +139,71 @@ func (h *Hosts) pool(ctx context.Context, rev int64, newPlacement bool) (*hostPo
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.closed || (newPlacement && rev != h.current) {
+	if h.closed || newPlacement && rev != h.current {
 		return nil, environment.ErrHostUnavailable
 	}
-	if pool = h.pools[rev]; pool == nil {
-		pool, err = newPool(Config{Hosts: configs, Dial: h.dial, AllowUnisolated: h.unisolated})
+	if p = h.pools[rev]; p == nil {
+		p, err = h.addPool(rev, configs)
 		if err != nil {
 			return nil, err
 		}
-		h.pools[rev] = pool
 	}
-	return pool, nil
+	p.users++
+	return p, nil
 }
+
 func (h *Hosts) Ensure(ctx context.Context, g environment.GrantRef, spec environment.MachineSpec) (environment.Machine, error) {
-	p, err := h.pool(ctx, g.Revision, spec.NewPlacement)
+	p, err := h.acquire(ctx, g.Revision, spec.NewPlacement)
 	if err != nil {
 		return nil, err
 	}
-	return p.Ensure(ctx, g, spec)
+	m, err := p.Ensure(ctx, g, spec)
+	if err != nil {
+		h.release(p)
+		return nil, err
+	}
+	release := sync.OnceFunc(func() { h.release(p) })
+	stop := context.AfterFunc(ctx, release)
+	m.release = func() { stop(); release() }
+	return m, nil
 }
+
 func (h *Hosts) Revoke(ctx context.Context, g environment.GrantRef) error {
-	p, err := h.pool(ctx, g.Revision, false)
+	p, err := h.acquire(ctx, g.Revision, false)
 	if err != nil {
 		return err
 	}
+	defer h.release(p)
 	return p.Revoke(ctx, g)
 }
+
+type heldWatch struct {
+	environment.GrantWatch
+	release func()
+}
+
+func (w heldWatch) Close() error {
+	defer w.release()
+	return w.GrantWatch.Close()
+}
 func (h *Hosts) WatchGrant(ctx context.Context, g environment.GrantRef) (environment.GrantWatch, error) {
-	p, err := h.pool(ctx, g.Revision, false)
+	p, err := h.acquire(ctx, g.Revision, false)
 	if err != nil {
 		return nil, err
 	}
-	return p.WatchGrant(ctx, g)
+	w, err := p.WatchGrant(ctx, g)
+	if err != nil {
+		h.release(p)
+		return nil, err
+	}
+	return heldWatch{w, sync.OnceFunc(func() { h.release(p) })}, nil
 }
 func (h *Hosts) Close() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.closed = true
-	var err error
 	for _, p := range h.pools {
-		err = errors.Join(err, p.Close())
+		h.retire(p)
 	}
-	return err
+	return nil
 }

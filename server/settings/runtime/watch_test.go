@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -134,6 +135,8 @@ func TestWatcherReportsAndRetriesFailedApply(t *testing.T) {
 	cfg := config.Default()
 	cfg.Log.Targets[0].Level = "debug"
 	save("Log", cfg)
+	cfg.Authentication.RecentAuthenticationTTL.Duration = 3 * time.Minute
+	save("Authentication", cfg)
 	reject := true
 	watcher.configuration.AddCategoryListener("Log", func(_, _ config.Config) error {
 		if reject {
@@ -142,6 +145,8 @@ func TestWatcherReportsAndRetriesFailedApply(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, watcher.refresh(t.Context()))
+	require.Equal(t, 3*time.Minute, watcher.configuration.Get().Authentication.RecentAuthenticationTTL.Duration)
+	require.Equal(t, int64(2), watcher.node.AppliedRevisions["Authentication"])
 	require.NotEqual(t, "debug", watcher.configuration.Get().Log.Targets[0].Level)
 	require.Equal(t, int64(1), watcher.node.AppliedRevisions["Log"])
 	require.Equal(t, map[string]string{"Log": "settings.apply_failed"}, watcher.node.ApplyErrors)

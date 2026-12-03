@@ -136,37 +136,7 @@ func (w *Watcher) refresh(ctx context.Context) error {
 	}
 	w.node.ApplyErrors = make(map[string]string)
 	if !maps.Equal(w.selected, snapshot.Applied) {
-		// Categories may depend on one another. Reload the validated snapshot
-		// together so no intermediate mixture becomes the desired configuration.
-		result, reloadErr := w.configuration.ApplyReload(snapshot.Config)
-		// A live change can depend on a restart-only field. Keep the restart
-		// visible even when the effective combination cannot run on this node.
-		for _, category := range config.Categories() {
-			name := string(category)
-			w.pending[name] = slices.ContainsFunc(result.RestartRequired, func(path string) bool {
-				return path == name || strings.HasPrefix(path, name+".")
-			})
-		}
-		if reloadErr != nil {
-			if failure, ok := errors.AsType[*config.ApplyError](reloadErr); ok {
-				w.node.ApplyErrors[string(failure.Category)] = "settings.apply_failed"
-			} else {
-				for category, revision := range snapshot.Applied {
-					if w.selected[category] != revision && !w.pending[category] {
-						w.node.ApplyErrors[category] = "settings.apply_failed"
-					}
-				}
-			}
-			w.logger.ErrorContext(ctx, "configuration revision could not be applied")
-		} else {
-			w.selected = snapshot.Applied
-			for _, category := range config.Categories() {
-				name := string(category)
-				if !w.pending[name] {
-					w.node.AppliedRevisions[name] = snapshot.Applied[name]
-				}
-			}
-		}
+		w.applySnapshot(ctx, snapshot)
 	}
 	for _, fallback := range snapshot.Fallbacks {
 		if !slices.Contains(w.fallbacks, fallback) {
@@ -178,6 +148,50 @@ func (w *Watcher) refresh(ctx context.Context) error {
 	}
 	w.fallbacks = snapshot.Fallbacks
 	return w.record(ctx)
+}
+
+func (w *Watcher) applySnapshot(ctx context.Context, snapshot Snapshot) {
+	running := w.configuration.Get()
+	desired := snapshot.Config
+	for {
+		result, err := w.configuration.ApplyReload(desired)
+		for _, category := range config.Categories() {
+			name := string(category)
+			w.pending[name] = slices.ContainsFunc(result.RestartRequired, func(path string) bool {
+				return path == name || strings.HasPrefix(path, name+".")
+			})
+		}
+		if err == nil {
+			for name, revision := range snapshot.Applied {
+				if _, held := w.node.ApplyErrors[name]; held {
+					continue
+				}
+				w.selected[name] = revision
+				if !w.pending[name] {
+					w.node.AppliedRevisions[name] = revision
+				}
+			}
+			return
+		}
+		w.logger.ErrorContext(ctx, "configuration revision could not be applied")
+		failure, known := errors.AsType[*config.ApplyError](err)
+		if known && w.node.ApplyErrors[string(failure.Category)] == "" {
+			w.node.ApplyErrors[string(failure.Category)] = "settings.apply_failed"
+			// A rejected listener keeps its working value. Retry unrelated
+			// revisions only if their dependencies still form a valid configuration.
+			old, readErr := failure.Category.Document(running)
+			if readErr == nil && failure.Category.Decode(&desired, old) == nil && desired.Validate() == nil {
+				continue
+			}
+		}
+		heldCategory := len(w.node.ApplyErrors) > 0
+		for name, revision := range snapshot.Applied {
+			if w.selected[name] != revision && (!w.pending[name] || heldCategory) {
+				w.node.ApplyErrors[name] = "settings.apply_failed"
+			}
+		}
+		return
+	}
 }
 
 func (w *Watcher) record(ctx context.Context) error {

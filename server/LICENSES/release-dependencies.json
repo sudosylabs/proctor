@@ -419,7 +419,7 @@
       "sha256": "f8e536c1c7b695810427095dc85f5f80d44ff7c10535e8a9486cf393e2599189"
     }
   ],
-  "go:github.com/sudosylabs/execenv@v0.9.0": [
+  "go:github.com/sudosylabs/execenv@v0.9.1": [
     {
       "file": "release/github.com-sudosylabs-execenv-LICENSE-bb16543a.txt",
       "sha256": "bb16543a004e7c09d70c12df9316f3957a8ae8dbdc95175609a47a60e21457b8"

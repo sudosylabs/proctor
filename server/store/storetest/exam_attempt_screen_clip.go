@@ -36,14 +36,14 @@ func TestExamAttemptScreenClipStore(t *testing.T, ss store.Store) {
 
 	t.Run("RecordingOff", func(t *testing.T) {
 		fixture := newExamAttemptFixture(t, ctx, ss)
-		connected, _ := connectScreenClipAttempt(t, ctx, ss, fixture, "off")
+		connected, _, _ := connectScreenClipAttempt(t, ctx, ss, fixture, "off")
 		_, err := ss.ExamAttemptScreenClip().RequestScreenClip(ctx, screenClipRequest(t, ctx, ss, fixture, connected.Attempt.ID),
 			examCommand(fixture.manager.ID, store.ExamAttemptScreenClipRequestOperation, "clip-off", "clip-off"))
 		requireConflictConstraint(t, err, "screen_recording_disabled")
 	})
 
 	t.Run("ParticipationOwnership", func(t *testing.T) {
-		testScreenClipParticipationOwnership(t, ctx, ss)
+		TestScreenClipParticipationOwnership(t, ss, nil)
 	})
 
 	t.Run("IncidentClip", func(t *testing.T) {
@@ -51,7 +51,7 @@ func TestExamAttemptScreenClipStore(t *testing.T, ss store.Store) {
 	})
 
 	fixture := newExamAttemptFixtureWithScreenRecording(t, ctx, ss)
-	connected, access := connectScreenClipAttempt(t, ctx, ss, fixture, "on")
+	connected, access, _ := connectScreenClipAttempt(t, ctx, ss, fixture, "on")
 
 	self := screenClipRequest(t, ctx, ss, fixture, connected.Attempt.ID)
 	self.Clip.RequestedByUserID = fixture.candidate.ID
@@ -134,10 +134,15 @@ func TestExamAttemptScreenClipStore(t *testing.T, ss store.Store) {
 	requireConflictConstraint(t, err, "screen_clip_limit")
 }
 
-func testScreenClipParticipationOwnership(t *testing.T, ctx context.Context, ss store.Store) {
+// TestScreenClipParticipationOwnership exercises real clips across two
+// generations. A use-case check can reuse the replacement's valid proof.
+func TestScreenClipParticipationOwnership(t *testing.T, ss store.Store,
+	check func(*testing.T, *model.Session, store.CandidateAttemptProof, string, model.ScreenClipID),
+) {
 	t.Helper()
+	ctx := t.Context()
 	fixture := newExamAttemptFixtureWithScreenRecording(t, ctx, ss)
-	first, original := connectScreenClipAttempt(t, ctx, ss, fixture, "ownership-first")
+	first, original, originalToken := connectScreenClipAttempt(t, ctx, ss, fixture, "ownership-first")
 	clips := ss.ExamAttemptScreenClip()
 	request := screenClipRequest(t, ctx, ss, fixture, first.Attempt.ID)
 	_, err := clips.RequestScreenClip(ctx, request,
@@ -154,11 +159,11 @@ func testScreenClipParticipationOwnership(t *testing.T, ctx context.Context, ss 
 	})
 	require.NoError(t, err)
 	require.True(t, closeResult.Changed)
-	resumed, restored := connectScreenClipAttempt(t, ctx, ss, fixture, "ownership-resume",
+	resumed, restored, _ := connectScreenClipAttempt(t, ctx, ss, fixture, "ownership-resume",
 		screenClipResume{
 			security: model.ConnectSecurity{Kind: "resume", ParticipationID: first.Participation.ID,
 				Generation: first.Participation.Generation, PolicyDigest: first.Security.Policy.Digest},
-			credential: original.ContinuityCredentialHash,
+			credential: originalToken,
 		})
 	require.Equal(t, first.Participation.ID, resumed.Participation.ID)
 	require.NotEqual(t, first.Connection.ID, resumed.Connection.ID)
@@ -195,10 +200,14 @@ func testScreenClipParticipationOwnership(t *testing.T, ctx context.Context, ss 
 		X: base64.RawURLEncoding.EncodeToString(newKey.X.FillBytes(make([]byte, 32))),
 		Y: base64.RawURLEncoding.EncodeToString(newKey.Y.FillBytes(make([]byte, 32)))}
 	fixture.session = saveDesktopSessionWithKey(t, ctx, ss, fixture.candidate.ID, fixture.institutionID, secondJWK)
-	second, replacement := connectScreenClipAttempt(t, ctx, ss, fixture, "ownership-replacement")
+	second, replacement, replacementToken := connectScreenClipAttempt(t, ctx, ss, fixture, "ownership-replacement")
 	require.Equal(t, first.Attempt.ID, second.Attempt.ID)
 	require.Greater(t, second.Participation.Generation, first.Participation.Generation)
 	require.NotEqual(t, original.DesktopRegistrationID, replacement.DesktopRegistrationID)
+
+	if check != nil {
+		check(t, fixture.session, replacement, replacementToken, id)
+	}
 
 	_, err = clips.BeginScreenClipUpload(ctx, &store.ExamAttemptScreenClipUploadBegin{Access: replacement, ClipID: id, Upload: upload})
 	require.True(t, store.IsNotFound(err))
@@ -234,31 +243,33 @@ func connectScreenClipAttempt(
 	ss store.Store,
 	fixture examAttemptFixture,
 	key string, resume ...screenClipResume,
-) (*store.ExamAttemptConnectResult, store.CandidateAttemptProof) {
+) (*store.ExamAttemptConnectResult, store.CandidateAttemptProof, string) {
 	t.Helper()
-	credential := model.HashToken(model.NewCredentialToken())
+	credential := model.NewCredentialToken()
+	if len(resume) != 0 {
+		credential = resume[0].credential
+	}
+	digest := model.HashToken(credential)
 	input := &store.ExamAttemptConnect{
 		SittingID: fixture.sitting.ID, CandidateUserID: fixture.candidate.ID,
 		SessionID: fixture.session.ID, DesktopRegistrationID: fixture.session.DesktopRegistrationID,
 		DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint, AttemptID: model.NewExamAttemptID(),
 		WorkspaceID: model.NewExamAttemptWorkspaceID(), ParticipationID: model.NewAttemptParticipationID(),
-		ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: credential,
+		ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: digest,
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss),
 	}
 	if len(resume) != 0 {
 		input.Security = resume[0].security
-		input.ContinuityCredentialHash = resume[0].credential
-		credential = resume[0].credential
 	}
 	prepareExamAttemptConnect(t, ctx, ss, input)
 	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input,
 		examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, "clip-connect-"+key, "clip-connect-"+key))
 	require.NoError(t, err)
 	return connected, store.CandidateAttemptProof{
-		AttemptID: connected.Attempt.ID, ConnectionID: input.ConnectionID, ContinuityCredentialHash: credential,
+		AttemptID: connected.Attempt.ID, ConnectionID: input.ConnectionID, ContinuityCredentialHash: digest,
 		CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
 		DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint,
-	}
+	}, credential
 }
 
 func screenClipRequest(

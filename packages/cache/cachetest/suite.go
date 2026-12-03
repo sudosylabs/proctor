@@ -59,6 +59,15 @@ func Run(t *testing.T, factory Factory) {
 		require.ErrorIs(t, store.Set(ctx, "key", "value", cache.SetOptions{}), context.Canceled, "Set() error")
 	})
 
+	t.Run("ttl readback", func(t *testing.T) {
+		store := factory(t)
+		if !store.Capabilities().TTL {
+			t.Skip("backend does not advertise TTL")
+		}
+		mustSet(t, store, "readback", "value", cache.SetOptions{TTL: 5 * time.Second})
+		assertGet(t, store, "readback", "value")
+	})
+
 	t.Run("ttl", func(t *testing.T) {
 		store := factory(t)
 		if !store.Capabilities().TTL {

@@ -14,3 +14,6 @@
 
 server/openapi.json linguist-generated=true
 server/asyncapi.json linguist-generated=true
+
+# Preserve the exact bytes covered by the release notice inventory.
+server/LICENSES/release/*.txt -text -whitespace

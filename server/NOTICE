@@ -891,7 +891,7 @@ Lucide icon software
 --------------------
 
 The packaged browser application uses selected icons distributed through
-lucide-react 1.34.0.
+lucide-react 1.76.0.
 
 ISC License
 
@@ -1105,3 +1105,13 @@ NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
 LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+Release dependencies
+--------------------
+
+The linked Go modules, Go toolchain and production browser inputs ship with
+their upstream license and notice texts. See LICENSES/release-dependencies.json
+for the exact dependency versions and their corresponding complete texts in
+LICENSES/release/. The sqlx v1.4.0, React 19.3.1 and React DOM 19.3.1 notices are
+included in that inventory.

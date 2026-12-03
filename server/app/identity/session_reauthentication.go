@@ -66,7 +66,7 @@ func (s *Service) ReauthenticatePassword(
 	if err != nil {
 		return nil, authenticationUnavailable(err)
 	}
-	if !allowed || command.Password == "" || len(command.Password) > s.hasher.maximumPasswordLength() {
+	if !allowed || command.Password == "" || len(command.Password) > model.PasswordMaximumBytes {
 		return nil, invalidCredentialsAppError()
 	}
 

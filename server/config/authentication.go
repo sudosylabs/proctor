@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/sudosylabs/proctor/server/model"
 )
 
 type Password struct {
@@ -183,7 +185,7 @@ func validateAuthenticationPassword(password Password, add func(string, string))
 	if password.MinimumLength < 8 || password.MinimumLength > 128 {
 		add("authentication.password.minimum_length", "must be between 8 and 128")
 	}
-	if password.MaximumLength < password.MinimumLength || password.MaximumLength > 1024 {
+	if password.MaximumLength < password.MinimumLength || password.MaximumLength > model.PasswordMaximumBytes {
 		add("authentication.password.maximum_length", "must be between minimum_length and 1024")
 	}
 	if password.ArgonMemoryKiB < 19*1024 || password.ArgonMemoryKiB > 1024*1024 {

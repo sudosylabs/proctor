@@ -278,3 +278,19 @@ func TestLoginRejectsInvalidClientType(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, "authentication.client_type.invalid", failure.Code())
 }
+
+func TestExistingPasswordStillWorksAfterLoweringMaximum(t *testing.T) {
+	s := newTestAuthenticationService(t, newAuthenticationStoreFake())
+	password := strings.Repeat("Long1!", 15)
+	user, err := s.CreateLocalUser(t.Context(), CreateLocalUserCommand{User: &model.User{Username: "length-test", Email: "length@example.edu"}, Password: password})
+	require.NoError(t, err)
+	policy := testPasswordPolicy()
+	policy.MaximumLength = 64
+	policy.ArgonIterations++ // Successful verification must also be able to upgrade the hash.
+	s.hasher, err = NewPasswordHasher(PasswordHasherDependencies{Settings: policy})
+	require.NoError(t, err)
+	_, err = s.Login(t.Context(), invocation.Invocation{}, LoginCommand{LoginID: user.Email, Password: password, ClientType: model.SessionClientCLI, DeviceID: "fixture", Source: "127.0.0.1:3"})
+	require.NoError(t, err)
+	_, err = s.CreateLocalUser(t.Context(), CreateLocalUserCommand{User: &model.User{Username: "new-user", Email: "new@example.edu"}, Password: password})
+	require.Error(t, err)
+}

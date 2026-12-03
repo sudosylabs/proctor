@@ -9,6 +9,9 @@ package model
 
 import "time"
 
+// PasswordMaximumBytes bounds verification work for credentials issued under any password policy.
+const PasswordMaximumBytes = 1024
+
 const PasswordHashMaxLength = 1024
 
 // IsValidPasswordHash reports whether value is a non-empty encoded password

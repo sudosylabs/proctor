@@ -120,7 +120,8 @@ func (s *Service) createSession(
 		!account.IsActive() ||
 		!clientType.IsValid() ||
 		!strength.IsValid() ||
-		authenticatedAt <= 0 {
+		authenticatedAt < 0 ||
+		(authenticatedAt == 0 && command.AuthenticationProviderID == "") {
 		return nil, nil, apperror.New("authentication.session.invalid")
 	}
 
@@ -133,6 +134,11 @@ func (s *Service) createSession(
 	if strength == model.AuthenticationMultiFactor {
 		if mfaCompletedAt < authenticatedAt || mfaCompletedAt > nowMillis {
 			mfaCompletedAt = authenticatedAt
+		}
+		if mfaCompletedAt == 0 {
+			// The provider asserted MFA without a timestamp. Record when
+			// Proctor observed the assertion without dating the primary proof.
+			mfaCompletedAt = nowMillis
 		}
 	} else {
 		mfaCompletedAt = 0

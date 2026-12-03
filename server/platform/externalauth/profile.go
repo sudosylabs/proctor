@@ -100,7 +100,7 @@ func (m *ProfileMapper) Assertion(
 			128,
 		),
 		AuthenticationStrength: strength,
-		AuthenticatedAt:        time.UnixMilli(authenticatedAt.UnixMilli()),
+		AuthenticatedAt:        model.TimeFromMillis(model.MillisFromTime(authenticatedAt)),
 	}
 	if m.autoProvision {
 		candidate := &model.User{

@@ -117,7 +117,7 @@ func (p Principal) validateIdentity() error {
 	case CredentialSessionAccess:
 		if !p.SessionID.IsValid() ||
 			!p.AuthenticationStrength.IsValid() ||
-			p.AuthenticatedAt.IsZero() ||
+			(p.AuthenticatedAt.IsZero() && p.AuthenticationProviderID == "") ||
 			len(p.CredentialScopes) != 0 ||
 			!p.AcademicUnitID.IsZero() {
 			return invalidModelError("Principal.validateIdentity", "principal", "", "session principal is invalid", "")

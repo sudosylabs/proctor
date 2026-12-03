@@ -236,12 +236,12 @@ func (p *Provider) Complete(
 	}
 
 	emailVerified := p.mapperEmailVerified(values)
-	authenticatedAt := p.now()
+	var authenticatedAt time.Time
 	if !request.AuthenticationStartedAt.IsZero() {
 		// CAS checks renew at ticket validation too, so the ticket proves
 		// credentials were entered after the transaction started. That start
 		// is a conservative authentication time.
-		if request.AuthenticationStartedAt.After(authenticatedAt) {
+		if request.AuthenticationStartedAt.After(p.now()) {
 			return externalauth.Assertion{}, externalauth.Rejected("verify fresh CAS authentication", errors.New("fresh authentication time is invalid"))
 		}
 

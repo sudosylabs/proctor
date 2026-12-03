@@ -178,9 +178,8 @@ type Session struct {
 	RevocationReason         SessionRevocationReason
 }
 
-// PrepareCreate stamps the ID and creation time, defaults AuthenticatedAt and
-// LastActivityAt to it, and normalizes times and metadata; it does nothing on
-// nil.
+// PrepareCreate stamps the ID and creation time, defaults local proof and
+// activity times, and normalizes times and metadata.
 func (s *Session) PrepareCreate(id SessionID, at time.Time) {
 	if s == nil {
 		return
@@ -191,7 +190,7 @@ func (s *Session) PrepareCreate(id SessionID, at time.Time) {
 	s.CreatedAt = at
 	s.UpdatedAt = at
 	s.ArchivedAt = OptionalTime{}
-	if s.AuthenticatedAt.IsZero() {
+	if s.AuthenticatedAt.IsZero() && s.AuthenticationProviderID == "" {
 		s.AuthenticatedAt = at
 	} else {
 		s.AuthenticatedAt = TimeUTC(s.AuthenticatedAt)
@@ -322,7 +321,7 @@ func (s *Session) validateAuthentication(details string) error {
 	if !s.AuthenticationStrength.IsValid() {
 		return invalidModelError(where, "session", "authentication_strength", "has an unknown value", details)
 	}
-	if s.AuthenticatedAt.IsZero() || s.AuthenticatedAt.After(s.CreatedAt) {
+	if (s.AuthenticatedAt.IsZero() && s.AuthenticationProviderID == "") || s.AuthenticatedAt.After(s.CreatedAt) {
 		return invalidModelError(where, "session", "authenticated_at", "must be set and not follow create_at", details)
 	}
 

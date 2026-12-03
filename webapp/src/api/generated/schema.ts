@@ -10832,9 +10832,9 @@ export interface components {
             archived_at?: string;
             /**
              * Format: date-time
-             * @description When the Session was first signed in.
+             * @description When the User first proved their identity for the Session. Omitted when the provider did not report the time of primary authentication.
              */
-            authenticated_at: string;
+            authenticated_at?: string;
             /** @description How the Session was signed in: password for a local password, or the external provider's protocol, such as oidc or cas. */
             authentication_method: string;
             /** @description single_factor when the Session was signed in with one factor, or multi_factor when it also passed two-step verification. */
@@ -17196,9 +17196,9 @@ export interface components {
             archived_at?: string;
             /**
              * Format: date-time
-             * @description When the Session was first signed in.
+             * @description When the User first proved their identity for the Session. Omitted when the provider did not report the time of primary authentication.
              */
-            authenticated_at: string;
+            authenticated_at?: string;
             /** @description How the Session was signed in: password for a local password, or the external provider's protocol, such as oidc or cas. */
             authentication_method: string;
             /** @description single_factor when the Session was signed in with one factor, or multi_factor when it also passed two-step verification. */
@@ -17295,9 +17295,9 @@ export interface components {
             archived_at?: string;
             /**
              * Format: date-time
-             * @description When the Session was first signed in.
+             * @description When the User first proved their identity for the Session. Omitted when the provider did not report the time of primary authentication.
              */
-            authenticated_at: string;
+            authenticated_at?: string;
             /** @description How the Session was signed in: password for a local password, or the external provider's protocol, such as oidc or cas. */
             authentication_method: string;
             /** @description single_factor when the Session was signed in with one factor, or multi_factor when it also passed two-step verification. */

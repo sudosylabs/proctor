@@ -28,6 +28,7 @@ import (
 	"github.com/sudosylabs/proctor/server/cluster"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
+	"github.com/sudosylabs/proctor/server/internal/testdb"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 	"github.com/sudosylabs/proctor/server/store/sqlstore"
@@ -1188,6 +1189,22 @@ func assertProblemCode(
 	var problem route.Problem
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &problem))
 	require.Equal(t, want, problem.Code, "problem code")
+}
+
+func openIsolatedAuthenticationStore(t *testing.T) *sqlstore.SQLStore {
+	t.Helper()
+	dataSource := testdb.Isolated(t, func(string) error { return nil })
+	return openAuthenticationStore(t, dataSource)
+}
+
+func createFederatedProofToken(t *testing.T, service *identity.Service, principal *model.Principal) error {
+	t.Helper()
+	_, err := service.CreatePersonalAccessToken(t.Context(), invocation.New(*principal, model.RequestMetadata{}),
+		identity.CreatePersonalAccessTokenCommand{
+			Description: "Federated automation", Scopes: []string{string(model.ActionAcademicUnitView)},
+			ExpiresAt: time.Now().Add(2 * time.Hour).UnixMilli(),
+		})
+	return err
 }
 
 func openAuthenticationStore(t *testing.T, dataSource string) *sqlstore.SQLStore {

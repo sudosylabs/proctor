@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +22,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	identityapp "github.com/sudosylabs/proctor/server/app/identity"
+	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
@@ -33,8 +34,6 @@ import (
 )
 
 func TestCASExternalAuthenticationIntegration(t *testing.T) {
-	dataSource := os.Getenv("PROCTOR_TEST_DATABASE_URL")
-	require.NotEmpty(t, dataSource, "PROCTOR_TEST_DATABASE_URL is not set")
 	const (
 		providerID           = "campus-cas"
 		connectionProviderID = "research-cas"
@@ -71,7 +70,7 @@ func TestCASExternalAuthenticationIntegration(t *testing.T) {
 	}))
 	defer casServer.Close()
 
-	persistence := openAuthenticationStore(t, dataSource)
+	persistence := openIsolatedAuthenticationStore(t)
 	seedAuthenticationAccessPolicy(t, persistence, map[string]model.ProviderAdmissionMode{
 		providerID:           model.ProviderAdmissionAutoProvision,
 		connectionProviderID: model.ProviderAdmissionLinkedOnly,
@@ -362,6 +361,27 @@ func TestCASExternalAuthenticationIntegration(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, invitationReplay.Code, "invitation callback replay = %d body=%s", invitationReplay.Code, invitationReplay.Body.String())
 	require.NotContains(t, helper.Logs.String(), claim, "raw Invitation claim appeared in CAS logs")
 	subject, claimedUsername, claimedEmail = linkedSubject, "external.student", "external.student@example.edu"
+
+	principal, err := helper.App.Identity.AuthenticateAccess(t.Context(), accessCookie.Value)
+	require.NoError(t, err)
+	require.True(t, principal.AuthenticatedAt.IsZero())
+	fresh, err := helper.App.Identity.BeginExternalReauthentication(t.Context(), invocation.New(*principal, model.RequestMetadata{}),
+		identityapp.BeginExternalReauthenticationCommand{Task: "connect-provider"})
+	require.NoError(t, err)
+	freshProviderURL, err := url.Parse(fresh.RedirectURL)
+	require.NoError(t, err)
+	require.Equal(t, "true", freshProviderURL.Query().Get("renew"))
+	freshService, err := url.Parse(freshProviderURL.Query().Get("service"))
+	require.NoError(t, err)
+	freshQuery := freshService.Query()
+	freshQuery.Set("ticket", ticket)
+	freshService.RawQuery = freshQuery.Encode()
+	freshRequest := httptest.NewRequestWithContext(t.Context(), http.MethodGet, freshService.RequestURI(), nil)
+	freshRequest.AddCookie(&http.Cookie{Name: route.BrowserExternalLoginCookieName, Value: fresh.Binding})
+	freshResponse := httptest.NewRecorder()
+	helper.Handler().ServeHTTP(freshResponse, freshRequest)
+	require.Equal(t, http.StatusSeeOther, freshResponse.Code, freshResponse.Body.String())
+	require.Equal(t, "/account/connect-provider", freshResponse.Header().Get("Location"))
 
 	connectRequest := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
 		"/api/v1/authentication-methods/providers/"+connectionProviderID+"/connect",

@@ -481,9 +481,9 @@ func markDesktopAuthorizationAuthenticated(
 		input.PasswordProof.Revision,
 		input.AuthenticationStrength,
 		freshPassword,
-		source != nil,
-		authenticatedAt,
-		authenticatedAt,
+		source != nil || authenticatedAt.IsZero(),
+		NullTimeFromTime(authenticatedAt),
+		NullTimeFromTime(authenticatedAt),
 		!mfaCompletedAt.Valid,
 		freshPassword,
 		source != nil,
@@ -1269,7 +1269,7 @@ func validateDesktopAuthorizationAuthentication(input *store.DesktopAuthorizatio
 	if !validSelector ||
 		!input.UserID.IsValid() ||
 		!input.AuthenticationStrength.IsValid() ||
-		input.AuthenticatedAt.IsZero() ||
+		(input.AuthenticatedAt.IsZero() && input.AuthenticationProviderID == "") ||
 		!validAccessDeploymentCapabilities(input.Capabilities) {
 		return store.NewErrInvalidInput("browser_authentication_transaction", "authentication", nil)
 	}

@@ -40,7 +40,7 @@ type externalSecondFactorStateRow struct {
 	BrowserAuthenticationTransactionID sql.NullString `db:"browser_authentication_transaction_id"`
 	BindingHash                        string         `db:"binding_hash"`
 	AuthenticationGeneration           int64          `db:"authentication_generation"`
-	PrimaryAuthenticatedAt             time.Time      `db:"primary_authenticated_at"`
+	PrimaryAuthenticatedAt             sql.NullTime   `db:"primary_authenticated_at"`
 	ReturnTo                           string         `db:"return_to"`
 	ClientType                         string         `db:"client_type"`
 	DeviceID                           string         `db:"device_id"`
@@ -66,7 +66,7 @@ func (r externalSecondFactorStateRow) model() (*model.ExternalSecondFactorState,
 		BrowserAuthenticationTransactionID: model.BrowserAuthenticationTransactionID(r.BrowserAuthenticationTransactionID.String),
 		BindingHash:                        r.BindingHash,
 		AuthenticationGeneration:           r.AuthenticationGeneration,
-		PrimaryAuthenticatedAt:             model.TimeUTC(r.PrimaryAuthenticatedAt),
+		PrimaryAuthenticatedAt:             TimeFromNullTime(r.PrimaryAuthenticatedAt),
 		ReturnTo:                           r.ReturnTo,
 		ClientType:                         model.SessionClientType(r.ClientType),
 		DeviceID:                           r.DeviceID,
@@ -117,7 +117,7 @@ func (s SQLExternalLoginStateStore) CreateExternalSecondFactorState(
 			state.ID.String(), state.CreatedAt, state.UpdatedAt, string(state.Purpose), state.UserID.String(),
 			state.ExternalIdentityID.String(), state.Provider, state.AuthenticationMethod,
 			state.BrowserAuthenticationTransactionID.String(), state.BindingHash, state.AuthenticationGeneration,
-			state.PrimaryAuthenticatedAt, state.ReturnTo, string(state.ClientType), state.DeviceID, state.DeviceName,
+			NullTimeFromTime(state.PrimaryAuthenticatedAt), state.ReturnTo, string(state.ClientType), state.DeviceID, state.DeviceName,
 			state.AuditEventID.String(), state.ExternalLoginStateID.String(), state.PasswordCredentialID.String(),
 			state.PasswordCredentialRevision, state.ExpiresAt)
 		if err != nil {

@@ -53,7 +53,7 @@ func (s *ExternalSecondFactorState) Validate() error {
 	if s == nil || !s.ID.IsValid() || !s.UserID.IsValid() {
 		return invalidModelError(where, entity, "id", "requires valid state and user identifiers", "")
 	}
-	if s.CreatedAt.IsZero() || s.UpdatedAt.Before(s.CreatedAt) || s.PrimaryAuthenticatedAt.IsZero() ||
+	if s.CreatedAt.IsZero() || s.UpdatedAt.Before(s.CreatedAt) ||
 		!s.ExpiresAt.After(s.CreatedAt) || (s.ConsumedAt.Valid &&
 		(s.ConsumedAt.Time.Before(s.CreatedAt) || !s.ConsumedAt.Time.Before(s.ExpiresAt))) {
 		return invalidModelError(where, entity, "lifetime", "has invalid timestamps", "")
@@ -74,7 +74,7 @@ func (s *ExternalSecondFactorState) Validate() error {
 
 func (s *ExternalSecondFactorState) validPrimaryProof() bool {
 	if s.AuthenticationMethod == "password" {
-		return s.Provider == "" && s.ExternalIdentityID.IsZero() &&
+		return !s.PrimaryAuthenticatedAt.IsZero() && s.Provider == "" && s.ExternalIdentityID.IsZero() &&
 			s.PasswordCredentialID.IsValid() && s.PasswordCredentialRevision > 0
 	}
 	return len(s.AuthenticationMethod) <= 64 && strings.TrimSpace(s.AuthenticationMethod) != "" &&
@@ -91,7 +91,7 @@ func (s *ExternalSecondFactorState) validPurpose() bool {
 		return s.ClientType == SessionClientDesktop && s.BrowserAuthenticationTransactionID.IsValid() &&
 			s.ExternalLoginStateID.IsZero() && s.AuditEventID.IsValid() && s.AuthenticationMethod != "password"
 	case ExternalAuthenticationPurposeDesktopReauthentication:
-		return s.ClientType == SessionClientDesktop && s.BrowserAuthenticationTransactionID.IsValid() &&
+		return !s.PrimaryAuthenticatedAt.IsZero() && s.ClientType == SessionClientDesktop && s.BrowserAuthenticationTransactionID.IsValid() &&
 			s.ExternalLoginStateID.IsZero() && s.AuditEventID.IsZero()
 	default:
 		return false

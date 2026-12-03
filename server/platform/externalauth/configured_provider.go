@@ -47,6 +47,6 @@ func (p *Provider) Assertion(assertion Assertion) *model.ExternalAuthenticationA
 		HomeOrganization:       assertion.HomeOrganization,
 		Affiliations:           assertion.Affiliations,
 		AuthenticationStrength: model.AuthenticationStrength(assertion.AuthenticationStrength),
-		AuthenticatedAt:        assertion.AuthenticatedAt.UnixMilli(),
+		AuthenticatedAt:        model.MillisFromTime(assertion.AuthenticatedAt),
 	}
 }

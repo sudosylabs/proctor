@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/config"
@@ -54,7 +55,7 @@ func TestExternalSecondFactorAllowsDesktopAccessPolicyReplacement(t *testing.T) 
 	}))
 	t.Cleanup(cas.Close)
 
-	persistence := openAuthenticationStore(t, requireAuthenticationDatabase(t))
+	persistence := openIsolatedAuthenticationStore(t)
 	build := model.DesktopBuildTuple{
 		DesktopRelease: "0.1.0", DesktopBuildID: "integration-build",
 		Platform: model.DesktopPlatformDarwin, Architecture: model.DesktopArchitectureARM64, RealtimeProtocol: 1,
@@ -106,7 +107,26 @@ func TestExternalSecondFactorAllowsDesktopAccessPolicyReplacement(t *testing.T) 
 	require.NoError(t, err)
 	require.Equal(t, model.AuthenticationSingleFactor, initial.AuthenticationStrength)
 	require.True(t, initial.MFAEnrollmentRequired)
-	webInvocation := invocation.New(*initial, model.RequestMetadata{})
+	require.True(t, initial.AuthenticatedAt.IsZero())
+	freshWeb := func(principal *model.Principal, access string) *model.Principal {
+		t.Helper()
+		begin, beginErr := node.App.Identity.BeginExternalReauthentication(ctx,
+			invocation.New(*principal, model.RequestMetadata{}), identity.BeginExternalReauthenticationCommand{Task: "security"})
+		require.NoError(t, beginErr)
+		redirect, parseErr := url.Parse(begin.RedirectURL)
+		require.NoError(t, parseErr)
+		require.Equal(t, "true", redirect.Query().Get("renew"))
+		done := completeSecondFactorCASCallback(t, handler, begin.RedirectURL, begin.Binding)
+		require.Equal(t, http.StatusSeeOther, done.Code, done.Body.String())
+		require.Equal(t, "/account/security", done.Header().Get("Location"))
+		refreshed, authErr := node.App.Identity.AuthenticateAccess(ctx, access)
+		require.NoError(t, authErr)
+		require.Equal(t, principal.SessionID, refreshed.SessionID)
+		require.True(t, refreshed.ReauthenticatedAt.Valid)
+		require.True(t, refreshed.AuthenticatedAt.IsZero())
+		return refreshed
+	}
+	webInvocation := invocation.New(*freshWeb(initial, access.Value), model.RequestMetadata{})
 	setup, err := node.App.Identity.SetupMFA(ctx, webInvocation, identity.SetupMFACommand{})
 	require.NoError(t, err)
 	activated, err := node.App.Identity.ActivateMFA(ctx, webInvocation, identity.ActivateMFACommand{
@@ -144,10 +164,17 @@ func TestExternalSecondFactorAllowsDesktopAccessPolicyReplacement(t *testing.T) 
 	require.Equal(t, http.StatusOK, success.Code, success.Body.String())
 	require.JSONEq(t, `{"return_to":"/exams"}`, success.Body.String())
 	require.Negative(t, secondFactorResponseCookie(t, success, route.BrowserExternalSecondFactorCookieName).MaxAge)
-	webPrincipal, err := node.App.Identity.AuthenticateAccess(ctx, secondFactorResponseCookie(t, success, route.BrowserAccessCookieName).Value)
+	webAccess := secondFactorResponseCookie(t, success, route.BrowserAccessCookieName).Value
+	webPrincipal, err := node.App.Identity.AuthenticateAccess(ctx, webAccess)
 	require.NoError(t, err)
 	require.Equal(t, model.AuthenticationMultiFactor, webPrincipal.AuthenticationStrength)
 	require.EqualValues(t, 1, webPrincipal.AuthenticationGeneration)
+	require.True(t, webPrincipal.AuthenticatedAt.IsZero(), "second factor invented primary proof")
+	require.True(t, webPrincipal.MFACompletedAt.Valid)
+	denied := createFederatedProofToken(t, node.App.Identity, webPrincipal)
+	require.True(t, apperror.Is(denied, "authentication.reauthentication_required"), "%v", denied)
+	webPrincipal = freshWeb(webPrincipal, webAccess)
+	require.NoError(t, createFederatedProofToken(t, node.App.Identity, webPrincipal))
 	audits, err := persistence.Audit().List(ctx, store.AuditListOptions{
 		Actions: []string{string(model.ActionMFAChallenge)}, ActorID: admin.ID, Limit: 10,
 		Visibility: store.AuditVisibilityScope{InstitutionWide: true},
@@ -212,6 +239,56 @@ func TestExternalSecondFactorAllowsDesktopAccessPolicyReplacement(t *testing.T) 
 	require.NoError(t, err)
 	require.Equal(t, model.AuthenticationMultiFactor, exchanged.Session.AuthenticationStrength)
 
+	require.True(t, exchanged.Session.AuthenticatedAt.IsZero())
+	accessHash := sha256.Sum256([]byte(exchanged.Tokens.AccessToken))
+	nonce := exchanged.DPoPNonce
+	desktopPrincipal := func(path string) model.Principal {
+		t.Helper()
+		for range 2 {
+			proof := integrationDesktopDPoPProof(t, privateKey, publicJWK, map[string]any{
+				"jti": model.NewCredentialToken(), "htm": "POST", "htu": origin + path, "iat": time.Now().Unix(),
+				"nonce": nonce, "ath": base64.RawURLEncoding.EncodeToString(accessHash[:]),
+			})
+			principal, authErr := node.App.Identity.AuthenticateDPoP(ctx, exchanged.Tokens.AccessToken, proof, "POST", path)
+			if replacement, challenged := identity.DPoPChallengeNonce(authErr); challenged {
+				nonce = replacement
+				continue
+			}
+			require.NoError(t, authErr)
+			return *principal
+		}
+		t.Fatal("Desktop proof was refused")
+		return model.Principal{}
+	}
+	reauthState, reauthVerifier := model.NewCredentialToken(), model.NewCredentialToken()
+	reauth, err := node.App.Identity.StartDesktopReauthentication(ctx,
+		invocation.New(desktopPrincipal("/api/v1/auth/desktop/reauthentications"), model.RequestMetadata{}),
+		identity.StartDesktopReauthenticationCommand{
+			CallbackURL: "http://127.0.0.1:49153/" + model.NewCredentialToken(),
+			State:       reauthState, CodeChallenge: model.PKCES256Challenge(reauthVerifier),
+		})
+	require.NoError(t, err)
+	hosted, err := url.Parse(reauth.AuthorizationURL)
+	require.NoError(t, err)
+	reauthBound, err := node.App.Identity.BindDesktopReauthentication(ctx, invocation.Invocation{}, identity.BindDesktopAuthorizationCommand{
+		Handle: hosted.Query().Get("request"), BrowserProof: strings.TrimPrefix(hosted.Fragment, "proof="), State: reauthState,
+	})
+	require.NoError(t, err)
+	reauthProvider, err := node.App.Identity.BeginDesktopReauthenticationExternalAuthentication(ctx, invocation.Invocation{},
+		identity.BeginDesktopReauthenticationExternalAuthenticationCommand{ProviderID: providerID, Binding: reauthBound.Binding, State: reauthState})
+	require.NoError(t, err)
+	reauthCallback := completeSecondFactorCASCallback(t, handler, reauthProvider.RedirectURL, reauthProvider.Binding)
+	require.Equal(t, http.StatusSeeOther, reauthCallback.Code, reauthCallback.Body.String())
+	reauthApproved, err := node.App.Identity.ApproveDesktopReauthentication(ctx, invocation.Invocation{},
+		identity.ApproveDesktopAuthorizationCommand{Binding: reauthBound.Binding, State: reauthState})
+	require.NoError(t, err)
+	loopback, err := url.Parse(reauthApproved.RedirectURL)
+	require.NoError(t, err)
+	_, err = node.App.Identity.CompleteDesktopReauthentication(ctx,
+		invocation.New(desktopPrincipal("/api/v1/auth/desktop/reauthentications/complete"), model.RequestMetadata{}),
+		identity.CompleteDesktopReauthenticationCommand{Code: loopback.Query().Get("code"), CodeVerifier: reauthVerifier, State: reauthState})
+	require.NoError(t, err)
+
 	policy, err := node.App.Administration.GetAccessPolicy(ctx, invocation.New(*webPrincipal, model.RequestMetadata{}))
 	require.NoError(t, err)
 	payload, err := json.Marshal(map[string]any{
@@ -222,8 +299,6 @@ func TestExternalSecondFactorAllowsDesktopAccessPolicyReplacement(t *testing.T) 
 		"revoke_existing_sessions": false, "session_idle_minutes": 30, "session_absolute_minutes": nil,
 	})
 	require.NoError(t, err)
-	accessHash := sha256.Sum256([]byte(exchanged.Tokens.AccessToken))
-	nonce := exchanged.DPoPNonce
 	for range 2 {
 		request := httptest.NewRequestWithContext(ctx, http.MethodPut, policyPath, bytes.NewReader(payload))
 		request.Header.Set("Content-Type", "application/json")

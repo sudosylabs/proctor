@@ -189,7 +189,11 @@ func (s *Service) authenticateExternal(
 	authenticatedAt := model.TimeFromMillis(assertion.AuthenticatedAt)
 	var mfaCompletedAt model.OptionalTime
 	if assertion.AuthenticationStrength == model.AuthenticationMultiFactor {
-		mfaCompletedAt = model.OptionalTimeFrom(authenticatedAt)
+		completed := authenticatedAt
+		if completed.IsZero() {
+			completed = s.now()
+		}
+		mfaCompletedAt = model.OptionalTimeFrom(completed)
 	}
 
 	input := &store.DesktopAuthorizationAuthentication{

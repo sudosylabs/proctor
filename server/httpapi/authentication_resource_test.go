@@ -493,7 +493,7 @@ func TestAuthenticationResourceRunsPublicAndSessionEntriesThroughKernel(t *testi
 	require.Equal(t, []model.SessionID{principal.SessionID}, calls[0].SessionIDs)
 }
 
-func TestBrowserCredentialsSurviveAuthenticationStoreFailure(t *testing.T) {
+func TestBrowserRefreshSurvivesUnavailableStoreAndStaleAccess(t *testing.T) {
 	t.Parallel()
 	logger, _ := routetest.NewLogger(t)
 	user, _ := signinStudent(t, "long-private-password")
@@ -530,11 +530,14 @@ func TestBrowserCredentialsSurviveAuthenticationStoreFailure(t *testing.T) {
 	cookies.Attach(issued, &credentials.tokens)
 	jar.SetCookies(origin, issued.Result().Cookies())
 
-	request := func(method, path string) *httptest.ResponseRecorder {
+	request := func(method, path string, accessOverride ...string) *httptest.ResponseRecorder {
 		t.Helper()
 		target := origin.ResolveReference(&url.URL{Path: path})
 		req := httptest.NewRequestWithContext(t.Context(), method, target.String(), nil)
 		for _, cookie := range jar.Cookies(target) {
+			if cookie.Name == route.BrowserAccessCookieName && len(accessOverride) != 0 {
+				cookie.Value = accessOverride[0]
+			}
 			req.AddCookie(cookie)
 			if cookie.Name == route.BrowserCSRFCookieName {
 				req.Header.Set(route.BrowserCSRFHeader, cookie.Value)
@@ -557,14 +560,25 @@ func TestBrowserCredentialsSurviveAuthenticationStoreFailure(t *testing.T) {
 	}
 
 	credentials.err = nil
+	previousAccess := credentials.tokens.AccessToken
 	access := request(http.MethodGet, "/api/v1/probe")
 	require.Equal(t, http.StatusNoContent, access.Code, access.Body.String())
 	refresh := request(http.MethodPost, "/api/v1/auth/refresh")
 	require.Equal(t, http.StatusOK, refresh.Code, refresh.Body.String())
 	require.Len(t, refresh.Header().Values("Set-Cookie"), 4)
 
+	stale := request(http.MethodGet, "/api/v1/probe", previousAccess)
+	require.Equal(t, http.StatusUnauthorized, stale.Code, stale.Body.String())
+	require.Contains(t, stale.Body.String(), "authentication.token_invalid")
+	expired := stale.Result().Cookies()
+	require.Len(t, expired, 1)
+	require.Equal(t, route.BrowserAccessCookieName, expired[0].Name)
+	require.Negative(t, expired[0].MaxAge)
+
+	recovered := request(http.MethodPost, "/api/v1/auth/refresh")
+	require.Equal(t, http.StatusOK, recovered.Code, recovered.Body.String())
 	credentials.revoked = true
-	revoked := request(http.MethodGet, "/api/v1/probe")
+	revoked := request(http.MethodPost, "/api/v1/auth/refresh")
 	require.Equal(t, http.StatusUnauthorized, revoked.Code, revoked.Body.String())
 	require.Len(t, revoked.Header().Values("Set-Cookie"), 4)
 	require.Empty(t, jar.Cookies(origin.ResolveReference(&url.URL{Path: "/api/v1/auth/refresh"})))
@@ -572,21 +586,29 @@ func TestBrowserCredentialsSurviveAuthenticationStoreFailure(t *testing.T) {
 
 type browserCredentialStore struct {
 	store.SessionCredentialStore
-	session model.Session
-	tokens  model.AuthenticationTokens
-	err     error
-	revoked bool
+	session     model.Session
+	tokens      model.AuthenticationTokens
+	err         error
+	revoked     bool
+	accessHash  string
+	refreshHash string
 }
 
 func (s *browserCredentialStore) GetSessionByTokenHash(_ context.Context, hash string, kind model.SessionCredentialKind) (*model.SessionCredential, *model.Session, error) {
 	if s.err != nil {
 		return nil, nil, s.err
 	}
-	token, expires := s.tokens.AccessToken, s.tokens.AccessExpiresAt
-	if kind == model.SessionCredentialRefresh {
-		token, expires = s.tokens.RefreshToken, s.tokens.RefreshExpiresAt
+	expected, expires := s.accessHash, s.tokens.AccessExpiresAt
+	if expected == "" {
+		expected = model.HashToken(s.tokens.AccessToken)
 	}
-	if s.revoked || hash != model.HashToken(token) {
+	if kind == model.SessionCredentialRefresh {
+		expected, expires = s.refreshHash, s.tokens.RefreshExpiresAt
+		if expected == "" {
+			expected = model.HashToken(s.tokens.RefreshToken)
+		}
+	}
+	if s.revoked || hash != expected {
 		return nil, nil, store.NewErrNotFound("session_credential", "")
 	}
 	session := s.session
@@ -598,6 +620,8 @@ func (s *browserCredentialStore) RotateRefresh(_ context.Context, input *store.S
 	access, refresh := *input.Access, *input.Refresh
 	access.ExpiresAt = now.Add(input.AccessTTL)
 	refresh.ExpiresAt = now.Add(input.RefreshTTL)
+	s.accessHash, s.refreshHash = access.TokenHash, refresh.TokenHash
+	s.tokens.AccessExpiresAt, s.tokens.RefreshExpiresAt = access.ExpiresAt, refresh.ExpiresAt
 	return &store.SessionRotation{Session: &s.session, AccessCredential: &access, RefreshCredential: &refresh}, nil
 }
 

@@ -207,6 +207,12 @@ func (c Cookies) Attach(
 	)
 }
 
+func (c Cookies) clearRejectedAccessCredential(writer http.ResponseWriter, err error) {
+	if apperror.Is(err, "authentication.token_invalid") {
+		c.expire(writer, BrowserAccessCookieName, "/", true)
+	}
+}
+
 // Clear expires the access, refresh and CSRF cookies on their issuing paths.
 func (c Cookies) Clear(writer http.ResponseWriter) {
 	c.expire(writer, BrowserAccessCookieName, "/", true)

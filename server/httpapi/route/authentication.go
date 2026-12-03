@@ -95,7 +95,7 @@ func requireAuthentication(
 			principal, authErr := authenticateAccessCredential(request, requirement, application, credential)
 			if authErr != nil {
 				if credential.Source == CredentialCookie {
-					cookies.ClearRejectedCredential(writer, authErr)
+					cookies.clearRejectedAccessCredential(writer, authErr)
 				}
 
 				if credential.Source == CredentialDPoP {

@@ -5,7 +5,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # ---------------------------------------------------------------------------------------------
 
-.PHONY: package package-verify package-linux-amd64 package-linux-arm64 dist clean-dist
+.PHONY: package package-verify package-notices-update package-linux-amd64 package-linux-arm64 dist clean-dist
 
 package: webapp-build ## Assemble the current-platform Proctor release directory.
 	$(MAKE) -C "$(SERVER_DIR)" package \
@@ -23,8 +23,16 @@ package-verify: package ## Verify packaged identity, configuration, hosted asset
 	@test -f "$(PACKAGE_DIR)/LICENSES/Apache-2.0.txt"
 	@test -f "$(PACKAGE_DIR)/LICENSES/BSD-3-Clause.txt"
 	@test -f "$(PACKAGE_DIR)/BUILD_METADATA"
-	@node "$(ROOT_DIR)/build/ci/package-notices.mjs" "$(PACKAGE_DIR)" "$(GO)"
+	@node "$(ROOT_DIR)/build/ci/package-notices.mjs" --go="$(GO)" "$(PACKAGE_DIR)"
 	@"$(PACKAGE_DIR)/proctor" version | grep -F '$(COMMIT)' >/dev/null
+
+# The host and both Linux packages ship different modules (procfs is Linux
+# only), so the inventory covers all three.
+package-notices-update: package ## Rewrite server/LICENSES for the dependencies the release packages ship.
+	$(call package-linux,amd64,$(DIST_DIR)/proctor-linux-amd64)
+	$(call package-linux,arm64,$(DIST_DIR)/proctor-linux-arm64)
+	@node "$(ROOT_DIR)/build/ci/package-notices.mjs" --update --go="$(GO)" \
+		"$(PACKAGE_DIR)" "$(DIST_DIR)/proctor-linux-amd64" "$(DIST_DIR)/proctor-linux-arm64"
 
 # One Linux package recipe feeds the release archives and the runtime image:
 # $(1) is the Go architecture and $(2) the fresh package directory.
@@ -35,14 +43,15 @@ define package-linux
 		GO_BUILD_FLAGS='$(GOFLAGS) -trimpath' \
 		GO_LDFLAGS='$(SERVER_LDFLAGS)'
 	@"$(ROOT_DIR)/build/scripts/package-support" "$(ROOT_DIR)" "$(2)" "$(VERSION)" "$(COMMIT)" "$(BUILD_TIME)" "$(SOURCE_DATE_EPOCH)"
-	@node "$(ROOT_DIR)/build/ci/package-notices.mjs" "$(2)" "$(GO)"
 endef
 
 package-linux-amd64: webapp-build ## Assemble the Linux amd64 release directory.
 	$(call package-linux,amd64,$(DIST_DIR)/proctor-linux-amd64)
+	@node "$(ROOT_DIR)/build/ci/package-notices.mjs" --go="$(GO)" "$(DIST_DIR)/proctor-linux-amd64"
 
 package-linux-arm64: webapp-build ## Assemble the Linux arm64 release directory.
 	$(call package-linux,arm64,$(DIST_DIR)/proctor-linux-arm64)
+	@node "$(ROOT_DIR)/build/ci/package-notices.mjs" --go="$(GO)" "$(DIST_DIR)/proctor-linux-arm64"
 
 dist: package-linux-amd64 package-linux-arm64 ## Create deterministic Linux archives and SHA-256 checksums.
 	cd "$(SERVER_DIR)" && $(GO) run $(GOFLAGS) ./cmd/ptool release archive \

@@ -28,6 +28,7 @@ CONTAINER_CONTEXT_DIR := $(BUILD_DIR)/container
 container: webapp-build ## Build the immutable non-root runtime image from a Linux package.
 	rm -rf "$(CONTAINER_CONTEXT_DIR)"
 	$(call package-linux,$(CONTAINER_ARCH),$(CONTAINER_CONTEXT_DIR)/$(CONTAINER_ARCH)/proctor)
+	@node "$(ROOT_DIR)/build/ci/package-notices.mjs" --go="$(GO)" "$(CONTAINER_CONTEXT_DIR)/$(CONTAINER_ARCH)/proctor"
 	$(DOCKER) build --file "$(ROOT_DIR)/build/docker/Dockerfile.release" \
 		--platform 'linux/$(CONTAINER_ARCH)' \
 		--label 'org.opencontainers.image.revision=$(COMMIT)' \

@@ -119,10 +119,11 @@ func (s SQLSettingsStore) ListLiveNodes(ctx context.Context) ([]store.SettingsNo
 		Address       string          `db:"advertise_address"`
 		Revisions     json.RawMessage `db:"applied_revisions"`
 		Pending       pq.StringArray  `db:"restart_pending"`
+		ApplyErrors   json.RawMessage `db:"apply_errors"`
 		Fallbacks     json.RawMessage `db:"fallbacks"`
 	}
 	if readErr := db.Select(ctx, &rows, `SELECT node.node_id, node.settings_key_id, node.hostname, node.advertise_address,
-		node.applied_revisions, node.restart_pending, node.fallbacks FROM node_settings node
+		node.applied_revisions, node.restart_pending, node.fallbacks, node.apply_errors FROM node_settings node
 		JOIN serving_node_leases lease ON lease.node_id = node.node_id
 		WHERE lease.expires_at > ? ORDER BY node.node_id`, at); readErr != nil {
 		return nil, readErr
@@ -135,6 +136,9 @@ func (s SQLSettingsStore) ListLiveNodes(ctx context.Context) ([]store.SettingsNo
 			return nil, decodeErr
 		}
 		if decodeErr := json.Unmarshal(row.Fallbacks, &node.Fallbacks); decodeErr != nil {
+			return nil, decodeErr
+		}
+		if decodeErr := json.Unmarshal(row.ApplyErrors, &node.ApplyErrors); decodeErr != nil {
 			return nil, decodeErr
 		}
 		nodes = append(nodes, node)
@@ -168,13 +172,24 @@ func (s SQLSettingsStore) readRevision(ctx context.Context, query, category stri
 func (s SQLSettingsStore) Save(ctx context.Context, input *store.SettingsSave) (store.SettingsCategory, error) {
 	if input == nil || !config.Category(input.Category).IsValid() || input.ExpectedRevision < 1 ||
 		!validSettingsAuthor(input.Author) || !json.Valid(input.Value) ||
-		(input.Author.Kind == store.SettingsAuthorUser) != input.AuditID.IsValid() {
+		(input.Author.Kind == store.SettingsAuthorUser) != (input.AuditID.IsValid() || input.PendingID != "") {
 		return store.SettingsCategory{}, store.NewErrInvalidInput("settings", "save", nil)
 	}
 	db := s.GetMaster()
 	result, err := runSQLTransaction(ctx, db.Begin, "save settings", func(ctx context.Context, tx *sqlxTxWrapper) (store.SettingsCategory, error) {
 		if err := lockSettingsRevisions(ctx, tx, input); err != nil {
 			return store.SettingsCategory{}, err
+		}
+		if err := guardStorageMove(ctx, tx, input); err != nil {
+			return store.SettingsCategory{}, err
+		}
+		var pending pendingRow
+		if input.PendingID != "" {
+			var lockErr error
+			pending, lockErr = lockPendingApply(ctx, tx, input)
+			if lockErr != nil {
+				return store.SettingsCategory{}, lockErr
+			}
 		}
 		primary, err := settingsPrimaryDataKey(ctx, tx)
 		if err != nil {
@@ -200,6 +215,12 @@ func (s SQLSettingsStore) Save(ctx context.Context, input *store.SettingsSave) (
 		result := row.category()
 		if err := insertSettingsHistory(ctx, tx, result, input.Author, input.ChangedPaths); err != nil {
 			return store.SettingsCategory{}, err
+		}
+		if input.PendingID != "" {
+			if _, err := tx.Exec(ctx, "UPDATE pending_settings SET state='applied', value=NULL WHERE id=?", input.PendingID); err != nil {
+				return store.SettingsCategory{}, err
+			}
+			return result, auditPending(ctx, tx, pending, input.Author.UserID, "applied", "", at)
 		}
 		if input.AuditID.IsValid() {
 			resultData, err := model.EncodeAuditData(struct {
@@ -487,6 +508,14 @@ func (s SQLSettingsStore) UpsertNode(ctx context.Context, node *store.SettingsNo
 	if marshalErr != nil {
 		return marshalErr
 	}
+	applyErrors := node.ApplyErrors
+	if applyErrors == nil {
+		applyErrors = map[string]string{}
+	}
+	encodedErrors, marshalErr := json.Marshal(applyErrors)
+	if marshalErr != nil {
+		return marshalErr
+	}
 	pending := node.RestartPending
 	if pending == nil {
 		pending = []string{}
@@ -514,16 +543,17 @@ func (s SQLSettingsStore) UpsertNode(ctx context.Context, node *store.SettingsNo
 		}
 		var persisted time.Time
 		err = tx.Get(ctx, &persisted, `INSERT INTO node_settings (node_id, settings_key_id, data_key_id, hostname, advertise_address,
-			applied_revisions, restart_pending, fallbacks, started_at, seen_at)
-			SELECT ?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?, ?
+			applied_revisions, restart_pending, fallbacks, apply_errors, started_at, seen_at)
+			SELECT ?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?::jsonb, ?, ?
 			WHERE EXISTS (SELECT 1 FROM serving_node_leases WHERE node_id = ? AND expires_at > ?)
 			ON CONFLICT (node_id) DO UPDATE SET settings_key_id = EXCLUDED.settings_key_id, data_key_id = EXCLUDED.data_key_id,
 			hostname = EXCLUDED.hostname, advertise_address = EXCLUDED.advertise_address,
-			applied_revisions = EXCLUDED.applied_revisions, restart_pending = EXCLUDED.restart_pending, fallbacks = EXCLUDED.fallbacks,
+			applied_revisions = EXCLUDED.applied_revisions, restart_pending = EXCLUDED.restart_pending,
+			fallbacks = EXCLUDED.fallbacks, apply_errors = EXCLUDED.apply_errors,
 			started_at = LEAST(node_settings.started_at, EXCLUDED.started_at),
 			seen_at = GREATEST(node_settings.seen_at, EXCLUDED.seen_at)
 			RETURNING started_at`, node.NodeID, node.SettingsKeyID, node.DataKeyID, node.Hostname, node.AdvertiseAddress,
-			string(applied), pq.Array(pending), string(fallbacks), model.TimeUTC(started), at, node.NodeID, at)
+			string(applied), pq.Array(pending), string(fallbacks), string(encodedErrors), model.TimeUTC(started), at, node.NodeID, at)
 		if errors.Is(err, sql.ErrNoRows) {
 			return node.StartedAt, nil
 		}
@@ -589,4 +619,13 @@ func (s SQLSettingsStore) PutCertificate(ctx context.Context, input *store.Setti
 func (s SQLSettingsStore) DeleteCertificate(ctx context.Context, name string) error {
 	_, err := s.GetMaster().Exec(ctx, `DELETE FROM certificate_settings WHERE name = ?`, name)
 	return err
+}
+
+func (s SQLSettingsStore) DatabaseCapacity(ctx context.Context) (store.DatabaseCapacity, error) {
+	var capacity store.DatabaseCapacity
+	err := s.GetMaster().Get(ctx, &capacity, `SELECT GREATEST(COUNT(*),1) AS nodes,
+ current_setting('max_connections')::bigint AS maximum,
+ current_setting('superuser_reserved_connections')::bigint + COALESCE(current_setting('reserved_connections',true)::bigint,0) AS reserved
+ FROM serving_node_leases WHERE expires_at > `+sqlClockNow, s.GetMaster().clock().offsetMicroseconds())
+	return capacity, err
 }

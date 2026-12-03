@@ -10,7 +10,7 @@ slug: /reference/configuration/mail-and-files/
 
 Mail and file storage are separate jobs. SMTP sends transactional messages.
 The VFS stores file bytes, and PostgreSQL keeps the details about each file.
-You need to restart the process after you change anything on this page.
+Mail changes apply to new deliveries. File processing can grow or shrink its concurrency limit while active work finishes. File storage changes require a passing test and a restart.
 
 ## Mail delivery
 

@@ -184,18 +184,19 @@ func newExamPublication(
 	authorizer *access.Authorizer,
 ) (*exam.Publication, error) {
 	return exam.NewPublication(exam.PublicationDependencies{
-		Persistence:        deps.Store.ExamRevision(),
-		Access:             deps.Store.ExamAuthoring(),
-		Memberships:        deps.Store.AcademicUnitMember(),
-		Content:            deps.FileContent,
-		Authorizer:         authorizer,
-		Auditor:            shared.audit,
-		Publisher:          shared.realtime,
-		Now:                time.Now,
-		NewID:              model.NewExamRevisionID,
-		InstitutionOrigin:  deps.PublicURL,
-		ExecutionEnabled:   deps.ExecutionEnabled,
+		Persistence:       deps.Store.ExamRevision(),
+		Access:            deps.Store.ExamAuthoring(),
+		Memberships:       deps.Store.AcademicUnitMember(),
+		Content:           deps.FileContent,
+		Authorizer:        authorizer,
+		Auditor:           shared.audit,
+		Publisher:         shared.realtime,
+		Now:               time.Now,
+		NewID:             model.NewExamRevisionID,
+		InstitutionOrigin: deps.PublicURL,
+		ExecutionEnabled:  deps.ExecutionEnabled, CurrentExecutionEnabled: deps.CurrentExecutionEnabled,
 		AssistantEnabled:   deps.AssistantEnabled,
+		CurrentAssistant:   deps.assistantAvailability,
 		AssistantProviders: deps.AssistantProviders,
 		Operational:        deps.OperationalRecorder,
 	})
@@ -416,10 +417,10 @@ func newExamRecords(deps Dependencies, shared sharedMechanics, authorizer *acces
 		Memberships: deps.Store.AcademicUnitMember(),
 		Authorizer:  authorizer,
 		Auditor:     shared.audit,
-		RecentTTL:   deps.RecentAuthenticationTTL,
-		Now:         time.Now,
-		NewHoldID:   model.NewRetentionHoldID,
-		Publisher:   shared.realtime,
+		RecentTTL:   deps.RecentAuthenticationTTL, CurrentRecentTTL: deps.CurrentRecentTTL,
+		Now:       time.Now,
+		NewHoldID: model.NewRetentionHoldID,
+		Publisher: shared.realtime,
 	})
 }
 
@@ -445,14 +446,14 @@ const attemptEnvironmentSettleBudget = 5 * time.Second
 // budget when the installation runs execution environments.
 func sittingLifecycleJobs(deps Dependencies) jobs.ExamSittingLifecycleJobFactory {
 	factory := jobs.NewExamSittingLifecycleJobFactory(time.Now, model.NewJobID)
-	if deps.ExecutionEnabled {
+	if deps.ExecutionEnabled || deps.EnvironmentHosts != nil {
 		factory = factory.WithSettleBudget(attemptEnvironmentSettleBudget)
 	}
 	return factory
 }
 
 func environmentSettler(deps Dependencies) submission.EnvironmentSettler {
-	if !deps.ExecutionEnabled || deps.Store.AttemptEnvironment() == nil || deps.EnvironmentSettles == nil {
+	if deps.Store.AttemptEnvironment() == nil || deps.EnvironmentSettles == nil {
 		return nil
 	}
 	settler, err := environment.NewSettler(environment.SettlerDependencies{
@@ -499,7 +500,7 @@ func newEnvironmentServices(deps Dependencies, attempts *participation.Service) 
 // every assistant route answers exam.attempt.assistant_unavailable.
 func newAssistant(deps Dependencies, shared sharedMechanics, attempts *attempt.Service, participants *participation.Service,
 	workspaces *attemptworkspace.Service, terminals *environment.Terminals) (*assistant.Service, error) {
-	if !deps.AssistantEnabled || deps.AssistantGateway == nil || deps.Store.AssistantTranscript() == nil {
+	if (deps.CurrentAssistant == nil && (!deps.AssistantEnabled || deps.AssistantGateway == nil)) || deps.Store.AssistantTranscript() == nil {
 		return nil, nil
 	}
 	return assistant.New(assistant.Dependencies{
@@ -509,7 +510,9 @@ func newAssistant(deps Dependencies, shared sharedMechanics, attempts *attempt.S
 		Participation:     participants,
 		Workspace:         workspaces,
 		Terminals:         terminals,
+		Providers:         deps.AssistantProviders,
 		Gateway:           deps.AssistantGateway,
+		CurrentProviders:  deps.CurrentAssistant,
 		Limits:            deps.AssistantLimits,
 		Auditor:           shared.audit,
 		Publisher:         shared.realtime,

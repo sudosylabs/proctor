@@ -56,7 +56,7 @@ func (s *Service) CreateAssistantProfile(
 	inv invocation.Invocation,
 	command CreateAssistantProfileCommand,
 ) (*model.AssistantProfile, error) {
-	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.recentAuthenticationTTL); err != nil {
+	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.live.Recent(s.recentAuthenticationTTL)); err != nil {
 		return nil, err
 	}
 	institution, resource, err := s.authorizeAssistantProfiles(ctx, inv)
@@ -67,7 +67,11 @@ func (s *Service) CreateAssistantProfile(
 	if err != nil {
 		return nil, apperror.Invalid("assistant_profile.invalid", "profile").Wrap(err)
 	}
-	if !slices.Contains(s.assistantProviders, proposed.Provider) {
+	providers := s.assistantProviders
+	if s.currentAssistant != nil {
+		_, providers = s.currentAssistant()
+	}
+	if !slices.Contains(providers, proposed.Provider) {
 		return nil, apperror.Invalid("assistant_profile.invalid", "provider")
 	}
 	prepared, err := idempotency.Require(inv, store.AssistantProfileCreateOperation, command.IdempotencyKey, proposed.AssistantProfileSpecification)
@@ -100,7 +104,7 @@ func (s *Service) RetireAssistantProfile(
 	inv invocation.Invocation,
 	command RetireAssistantProfileCommand,
 ) (*model.AssistantProfile, error) {
-	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.recentAuthenticationTTL); err != nil {
+	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.live.Recent(s.recentAuthenticationTTL)); err != nil {
 		return nil, err
 	}
 	institution, resource, err := s.authorizeAssistantProfiles(ctx, inv)

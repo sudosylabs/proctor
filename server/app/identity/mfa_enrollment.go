@@ -121,6 +121,7 @@ func (s *Service) GetMFAStatus(
 	ctx context.Context,
 	inv invocation.Invocation,
 ) (*MFAStatus, error) {
+	s = s.forOperation()
 	principal := inv.Principal()
 	if err := s.requireMFARecoverySession(principal, false); err != nil {
 		return nil, err
@@ -186,6 +187,7 @@ func (s *Service) SetupMFA(
 	inv invocation.Invocation,
 	command SetupMFACommand,
 ) (*MFASetup, error) {
+	s = s.forOperation()
 	principal := inv.Principal()
 	if err := s.requireMFARecoverySession(principal, true); err != nil {
 		return nil, err
@@ -262,6 +264,7 @@ func (s *Service) ActivateMFA(
 	inv invocation.Invocation,
 	command ActivateMFACommand,
 ) (*MFAActivation, error) {
+	s = s.forOperation()
 	principal := inv.Principal()
 	if err := s.requireMFARecoverySession(principal, true); err != nil {
 		return nil, err
@@ -352,6 +355,7 @@ func (s *Service) DisableMFA(
 	ctx context.Context,
 	inv invocation.Invocation,
 ) error {
+	s = s.forOperation()
 	principal := inv.Principal()
 	if err := s.requireMFAStrongRecentSession(principal); err != nil {
 		return err

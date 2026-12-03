@@ -42,6 +42,7 @@ func (s *Service) RequestEmailVerification(
 	inv invocation.Invocation,
 	command RequestEmailVerificationCommand,
 ) error {
+	s = s.forOperation()
 	if !s.mail.Enabled() {
 		return accountRecoveryUnavailable(fmt.Errorf("mail delivery is disabled"))
 	}
@@ -130,6 +131,7 @@ func (s *Service) CompleteEmailVerification(
 	inv invocation.Invocation,
 	command CompleteEmailVerificationCommand,
 ) (*model.User, error) {
+	s = s.forOperation()
 	if err := s.checkAccountRecoveryRateLimit(
 		ctx,
 		accountRecoveryAttemptEmailVerificationComplete,

@@ -45,6 +45,7 @@ func (s *Service) ExchangeDesktopAuthorization(
 	inv invocation.Invocation,
 	command ExchangeDesktopAuthorizationCommand,
 ) (*DesktopAuthorizationExchangeResult, error) {
+	s = s.forOperation()
 	if !model.IsValidCredentialToken(command.Code) ||
 		!model.IsValidCredentialToken(command.State) ||
 		!model.IsValidPKCEVerifier(command.CodeVerifier) {

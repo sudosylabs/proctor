@@ -129,9 +129,33 @@ func (s *Authorizer) evaluateResolved(
 		return true, nil
 	}
 
+	return s.currentRoleGrant(ctx, principal.UserID, action, resource, definition, resolved)
+}
+
+// CurrentInstitutionGrant rechecks the author's role bindings for a durable,
+// previously authorized operation after the submitting session has ended.
+func (s *Authorizer) CurrentInstitutionGrant(ctx context.Context, userID model.UserID, action model.Action) (model.Resource, bool, error) {
+	resource, err := s.InstitutionResource(ctx)
+	if err != nil {
+		return model.Resource{}, false, err
+	}
+	definition, ok := model.DefinitionForAction(action)
+	if !userID.IsValid() || !ok || definition.RelationshipOnly || !definition.AcceptsResource(resource.Type) {
+		return model.Resource{}, false, apperror.New("authorization.request.invalid")
+	}
+	resolved, err := s.deps.Resolver.resolve(ctx, resource)
+	if err != nil {
+		return model.Resource{}, false, err
+	}
+	allowed, err := s.currentRoleGrant(ctx, userID, action, resource, definition, resolved)
+	return resource, allowed, err
+}
+
+func (s *Authorizer) currentRoleGrant(ctx context.Context, userID model.UserID, action model.Action, resource model.Resource,
+	definition model.ActionDefinition, resolved resolvedAuthorizationResource) (bool, error) {
 	bindings, err := s.deps.Bindings.ListActiveByUser(
 		ctx,
-		principal.UserID,
+		userID,
 		model.TimeUTC(s.now()),
 	)
 	if err != nil {

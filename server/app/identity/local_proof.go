@@ -147,7 +147,7 @@ func (s *Service) proveLocalSubject(
 	var rehashed string
 	if s.hasher.NeedsRehash(credential.PasswordHash) {
 		var hashErr error
-		rehashed, hashErr = s.hasher.Hash(ctx, command.Password)
+		rehashed, hashErr = s.hasher.hashVerified(ctx, command.Password)
 		if hashErr != nil {
 			return nil, passwordWorkError(hashErr, "authentication.internal")
 		}
@@ -192,7 +192,7 @@ func (s *Service) admitLocalLogin(ctx context.Context, command LoginCommand) err
 	}
 	if command.LoginID == "" ||
 		len(command.LoginID) > model.UserEmailMaxLength ||
-		len(command.Password) > s.hasher.maximumPasswordLength() {
+		len(command.Password) > model.PasswordMaximumBytes {
 		if dummyErr := s.hasher.VerifyDummy(ctx, "invalid-password-length"); dummyErr != nil {
 			return passwordWorkError(dummyErr, "authentication.internal")
 		}

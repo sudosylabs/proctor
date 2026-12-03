@@ -24,8 +24,8 @@ func TestValidatePlugins(t *testing.T) {
 		want    []FieldError
 	}{
 		{name: "none"},
-		{name: "no secrets", plugins: map[string]Plugin{"oidc": {}}},
-		{name: "null secrets", plugins: map[string]Plugin{"oidc": {Secrets: json.RawMessage(`null`)}}},
+		{name: "no secrets", plugins: map[string]Plugin{"reports": {}}},
+		{name: "null secrets", plugins: map[string]Plugin{"reports": {Secrets: json.RawMessage(`null`)}}},
 		{name: "object secrets", plugins: map[string]Plugin{"code-run": {Secrets: json.RawMessage(` {"token":"x"}`)}}},
 		{
 			name:    "invalid id",
@@ -34,13 +34,13 @@ func TestValidatePlugins(t *testing.T) {
 		},
 		{
 			name:    "secrets that are not an object",
-			plugins: map[string]Plugin{"oidc": {Secrets: json.RawMessage(`["x"]`)}},
-			want:    []FieldError{{Field: `plugins["oidc"].secrets`, Message: "must be a JSON object"}},
+			plugins: map[string]Plugin{"reports": {Secrets: json.RawMessage(`["x"]`)}},
+			want:    []FieldError{{Field: `plugins["reports"].secrets`, Message: "must be a JSON object"}},
 		},
 		{
 			name:    "secrets too large",
-			plugins: map[string]Plugin{"oidc": {Secrets: json.RawMessage(`{"x":"` + strings.Repeat("a", maxPluginSecretsBytes) + `"}`)}},
-			want:    []FieldError{{Field: `plugins["oidc"].secrets`, Message: "must be at most 65536 bytes"}},
+			plugins: map[string]Plugin{"reports": {Secrets: json.RawMessage(`{"x":"` + strings.Repeat("a", maxPluginSecretsBytes) + `"}`)}},
+			want:    []FieldError{{Field: `plugins["reports"].secrets`, Message: "must be at most 65536 bytes"}},
 		},
 	}
 	for _, test := range tests {
@@ -62,7 +62,7 @@ func TestPluginsCloneDeeplyAndRedactSecrets(t *testing.T) {
 	cfg := Default()
 	cfg.Plugins = map[string]Plugin{
 		"code-run": {Secrets: json.RawMessage(`{"token":"plugin-secret-token"}`)},
-		"oidc":     {},
+		"reports":  {},
 	}
 
 	cloned := cfg.Clone()

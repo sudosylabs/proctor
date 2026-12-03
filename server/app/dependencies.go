@@ -9,6 +9,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/administration"
@@ -30,6 +31,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/operational"
 	"github.com/sudosylabs/proctor/server/app/user"
 	"github.com/sudosylabs/proctor/server/cluster"
+	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/secretseal"
@@ -61,14 +63,20 @@ type FileContent interface {
 // Dependencies are the capabilities the server package supplies to New. App
 // never holds platform.Service.
 type Dependencies struct {
-	SettingsSealer       *settings.SettingsSealer
-	Store                store.Catalog
-	Cache                identity.AuthenticationCache
-	MailDeliverySender   mail.Sender
-	MailTemplateRenderer *mail.TemplateRenderer
-	MailDeliveryRecorder mail.DeliveryRecorder
-	MailMetricsReader    mail.MetricsReader
-	JobRecorder          job.Recorder
+	RunningSettings       func() config.Config
+	ValidatePluginSecrets func(context.Context, string, json.RawMessage) error
+	CompiledPluginIDs     func() []string
+	MetricsServingAddress func(string) bool
+	SupportsLocale        func(string) bool
+	LiveAuthentication    *identity.LiveAuthentication
+	SettingsSealer        *settings.SettingsSealer
+	Store                 store.Catalog
+	Cache                 identity.AuthenticationCache
+	MailDeliverySender    mail.Sender
+	MailTemplateRenderer  *mail.TemplateRenderer
+	MailDeliveryRecorder  mail.DeliveryRecorder
+	MailMetricsReader     mail.MetricsReader
+	JobRecorder           job.Recorder
 	// JobNotifications wakes this node's job workers when any node commits
 	// work for them; nil leaves work from other nodes to its due time or the
 	// engine's backstop.
@@ -93,14 +101,17 @@ type Dependencies struct {
 	// Protected attempt admission always requires a verified build.
 	SkipDesktopCompatibility bool
 
+	Hostname  string
 	NodeID    string
 	PublicURL string
 	// ExecutionEnabled is whether exams may publish with an execution
 	// environment.
-	ExecutionEnabled   bool
-	AssistantCluster   cluster.Transport
-	AssistantEnabled   bool
-	AssistantProviders []string
+	CurrentExecutionEnabled func() bool
+	ExecutionEnabled        bool
+	AssistantCluster        cluster.Transport
+	AssistantEnabled        bool
+	CurrentAssistant        func() assistant.ProviderSettings
+	AssistantProviders      []string
 	// AssistantGateway reaches the configured model providers. Nil, as when
 	// the assistant is off, builds no assistant.
 	AssistantGateway assistant.ModelGateway
@@ -122,7 +133,8 @@ type Dependencies struct {
 	KillSealedAssistantSessions func(context.Context, model.ExamAttemptID, []string) error
 	// SupportAddress is the help mailbox public discovery publishes; empty
 	// publishes none.
-	SupportAddress string
+	SupportAddress        string
+	CurrentSupportAddress func() string
 	// LoopbackHTTPDevelopment marks explicit local development. It never
 	// relaxes non-loopback issuer rules.
 	LoopbackHTTPDevelopment bool
@@ -141,4 +153,17 @@ type Dependencies struct {
 	AuthenticationDiagnostics *logging.Logger
 	RealtimeDiagnostics       *logging.Logger
 	RecoveryDiagnostics       *logging.Logger
+}
+
+// CurrentRecentTTL returns the recent-authentication window for a new operation.
+func (d Dependencies) CurrentRecentTTL() time.Duration {
+	return d.LiveAuthentication.Recent(d.RecentAuthenticationTTL)
+}
+
+func (d Dependencies) assistantAvailability() (bool, []string) {
+	if d.CurrentAssistant != nil {
+		settings := d.CurrentAssistant()
+		return settings.Gateway != nil, settings.Providers
+	}
+	return d.AssistantEnabled, d.AssistantProviders
 }

@@ -90,6 +90,9 @@ func (s SQLFileStore) CreateUpload(ctx context.Context, input *store.FileUploadC
 	}
 
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "file upload", func(ctx context.Context, tx *sqlxTxWrapper) (*store.FileUpload, error) {
+		if err := guardStorageUpload(ctx, tx); err != nil {
+			return nil, err
+		}
 		if _, err := tx.Exec(
 			ctx,
 			`INSERT INTO file_entries (
@@ -168,6 +171,9 @@ func (s SQLFileStore) CreateRevisionUpload(ctx context.Context, input *store.Fil
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*store.FileUpload, error) {
+		if err := guardStorageUpload(ctx, tx); err != nil {
+			return nil, err
+		}
 		result, err := tx.Exec(
 			ctx,
 			`INSERT INTO file_revisions (

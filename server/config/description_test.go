@@ -40,7 +40,7 @@ func TestSettingsDescriptionCoversConfiguration(t *testing.T) {
 	for _, category := range descriptions {
 		require.NotEmpty(t, text[category.LabelKey], category.LabelKey)
 		require.NotEmpty(t, text[category.HelpKey], category.HelpKey)
-		require.Equal(t, category.Category == "Log", category.EditableInDesktop)
+		require.True(t, category.EditableInDesktop)
 		require.False(t, category.TestAvailable)
 		for _, field := range category.Fields {
 			require.False(t, paths[field.Path], field.Path)
@@ -84,4 +84,46 @@ func requireDescribedFields(t *testing.T, typ reflect.Type, path string, paths m
 	if typ.Kind() == reflect.Map && typ.Elem().Kind() == reflect.Struct {
 		requireDescribedFields(t, typ.Elem(), path+".*", paths)
 	}
+}
+
+func TestAdministratorNoticeAndAssuranceForSettingsChanges(t *testing.T) {
+	before := Default()
+	after := before.Clone()
+	after.Database.MaxOpenConnections++
+	after.Server.TLS.Mode = ServerTLSModeStatic
+	after.Authentication.Sessions.IdleTTL.Duration++
+	for _, tc := range []struct {
+		category Category
+		path     string
+		notify   bool
+	}{
+		{"Database", "Database.MaxOpenConnections", false},
+		{"Server", "Server.TLS.Mode", true},
+		{"Authentication", "Authentication.Sessions.IdleTTL", false},
+	} {
+		changes, err := tc.category.Changes(before, after, nil)
+		require.NoError(t, err)
+		require.Len(t, changes, 1)
+		require.Equal(t, tc.path, changes[0].Path)
+		require.Equal(t, tc.notify, changes[0].NotifyAdministrators, tc.path)
+		require.True(t, changes[0].Reauthenticate, tc.path)
+	}
+}
+
+func TestProviderFormDescribesProtocolAndSecretDestination(t *testing.T) {
+	description, ok := Category("Authentication").Description()
+	require.True(t, ok)
+	fields := make(map[string]SettingDescription)
+	for _, field := range description.Fields {
+		fields[field.Path] = field
+	}
+	const prefix = "Authentication.External.Providers[]."
+	for _, entry := range []struct{ name, protocol string }{{"BaseURL", "cas"}, {"ValidationPath", "cas"}, {"Issuer", "oidc"}, {"ClientID", "oidc"}, {"UseUserInfo", "oidc"}, {"ClientSecret", "oidc"}, {"Scopes", "oidc"}} {
+		field := fields[prefix+entry.name]
+		require.Equal(t, &SettingCondition{Path: prefix + "Type", Values: []string{entry.protocol}}, field.VisibleWhen)
+		require.Equal(t, SettingsLive, field.Apply)
+		require.True(t, field.AffectsExams)
+	}
+	require.True(t, fields[prefix+"ClientSecret"].Secret)
+	require.Equal(t, []string{prefix + "ID", prefix + "Type", prefix + "Issuer"}, fields[prefix+"ClientSecret"].DestinationFields)
 }

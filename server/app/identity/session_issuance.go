@@ -288,3 +288,18 @@ func sessionDeadline(now time.Time, lifetime time.Duration, absoluteExpiresAt ti
 	}
 	return expiresAt
 }
+
+func (s *Service) issuedSessionLifetimes(ctx context.Context, session *model.Session) (sessionLifetimes, error) {
+	defaults := s.sessionPolicy
+	if !session.LastActivityAt.IsZero() && session.IdleExpiresAt.After(session.LastActivityAt) {
+		defaults.IdleTTL = session.IdleExpiresAt.Sub(session.LastActivityAt)
+	}
+	if !session.CreatedAt.IsZero() && session.ExpiresAt.After(session.CreatedAt) {
+		defaults.AbsoluteTTL = session.ExpiresAt.Sub(session.CreatedAt)
+	}
+	lifetimes, err := s.accessPolicy.SessionLifetimes(ctx, defaults)
+	if err != nil {
+		return sessionLifetimes{}, authenticationUnavailable(err)
+	}
+	return lifetimes, nil
+}

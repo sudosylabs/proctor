@@ -117,6 +117,9 @@ func lockExportBuild(
 // byte is written, so cleanup always knows the key. A second registration by
 // the same attempt is a conflict: a build begins once per attempt.
 func registerExportArtifact(ctx context.Context, tx *sqlxTxWrapper, kind exportArtifactKind, ref exportArtifactRef, at time.Time) error {
+	if err := guardStorageUpload(ctx, tx); err != nil {
+		return err
+	}
 	inserted, err := tx.Exec(ctx, `INSERT INTO `+kind.artifactsTable+`(
 			export_id, attempt_id, created_at, reconcile_after
 		)

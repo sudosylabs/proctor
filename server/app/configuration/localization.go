@@ -26,5 +26,45 @@ func LocalizationDefinitions() []localization.Definition {
 			add(field.LabelKey, field.HelpKey)
 		}
 	}
+	for _, outcome := range []string{
+		"server_listener.failed",
+		"server_listener.passed",
+		"server_http_listener.failed",
+		"server_http_listener.passed",
+		"server_tls_pair.failed",
+		"server_tls_pair.passed",
+		"server_tls_host.failed",
+		"server_tls_host.passed",
+		"database_capacity.failed",
+		"database_capacity.passed",
+		"cluster_keys.failed",
+		"cluster_keys.passed",
+		"cluster_listener.failed",
+		"cluster_listener.passed",
+		"redis_ping.failed",
+		"redis_ping.passed",
+		"local_directory.failed",
+		"local_directory.passed",
+		"s3_object.failed",
+		"s3_object.passed",
+		"plugin_secrets.failed",
+		"plugin_secrets.passed",
+
+		"execution_host.failed",
+		"execution_host.passed",
+
+		"metrics_listener.failed",
+		"metrics_listener.passed",
+		"tracing_connection.failed",
+		"tracing_connection.passed",
+
+		"deadline.failed", "validation.passed", "validation.failed", "log_file.passed", "log_file.failed", "unavailable.failed", "smtp.passed", "smtp.failed",
+		"assistant_provider.passed", "assistant_provider.failed",
+		"mfa_keys.failed", "mfa_keys.passed", "cas_login.failed", "cas_login.passed", "cas_validation.failed", "cas_validation.passed",
+		"oidc_discovery.failed", "oidc_discovery.passed", "oidc_jwks.failed", "oidc_jwks.passed",
+		"smtp_delivery.failed", "smtp_delivery.passed", "verified_address.failed", "verified_address.passed",
+	} {
+		definitions = append(definitions, localization.Definition{ID: "settings.check." + outcome, Origin: "settings.check"})
+	}
 	return definitions
 }

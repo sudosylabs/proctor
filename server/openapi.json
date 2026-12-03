@@ -23366,6 +23366,7 @@
           "exam.starter_workspace.unavailable",
           "exam.starter_workspace.upload_expired",
           "exam.unavailable",
+          "file.storage_moving",
           "health.not_live",
           "health.not_ready",
           "idempotency.conflict",
@@ -23451,6 +23452,9 @@
           "settings.invalid",
           "settings.not_found",
           "settings.revision_conflict",
+          "settings.storage_move_conflict",
+          "settings.test.failed",
+          "settings.test.rate_limited",
           "settings.unavailable",
           "student_progression.conflict",
           "student_progression.effective_date_conflict",
@@ -29100,6 +29104,7 @@
           "retention.purge",
           "retention.reconcile",
           "session.purge_retired",
+          "settings.apply",
           "student_progression.preview"
         ],
         "type": "string"
@@ -38015,13 +38020,27 @@
           "category": {
             "$ref": "#/components/schemas/SettingsCategoryKey"
           },
+          "lockout_risk": {
+            "type": "boolean"
+          },
+          "pending_id": {
+            "description": "Identifier of the scheduled change.",
+            "type": "string"
+          },
           "revision": {
             "format": "int64",
             "minimum": 1,
             "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
+          "lockout_risk",
           "category",
           "revision"
         ],
@@ -38030,6 +38049,10 @@
       "SettingsDraftRequest": {
         "additionalProperties": false,
         "properties": {
+          "apply_when_idle": {
+            "description": "Queue an exam-affecting change until no exam is running.",
+            "type": "boolean"
+          },
           "expected_revisions": {
             "additionalProperties": {
               "format": "int64",
@@ -38069,6 +38092,9 @@
             },
             "type": "array"
           },
+          "enables_feature": {
+            "type": "boolean"
+          },
           "help": {
             "type": "string"
           },
@@ -38083,6 +38109,9 @@
           },
           "limits": {
             "$ref": "#/components/schemas/SettingsFieldLimits"
+          },
+          "lockout_risk": {
+            "type": "boolean"
           },
           "notify_administrators": {
             "type": "boolean"
@@ -38131,6 +38160,7 @@
           }
         },
         "required": [
+          "lockout_risk",
           "path",
           "type",
           "label_key",
@@ -38142,6 +38172,7 @@
           "apply",
           "affects_exams",
           "reauthenticate",
+          "enables_feature",
           "notify_administrators"
         ],
         "type": "object"
@@ -38261,6 +38292,13 @@
             },
             "type": "object"
           },
+          "apply_errors": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "A stable failure code per category this node could not apply.",
+            "type": "object"
+          },
           "fallbacks": {
             "items": {
               "additionalProperties": false,
@@ -38311,6 +38349,7 @@
           "hostname",
           "advertised_address",
           "applied_revisions",
+          "apply_errors",
           "pending_restarts",
           "fallbacks"
         ],
@@ -38361,6 +38400,9 @@
                   ],
                   "type": "string"
                 },
+                "lockout_risk": {
+                  "type": "boolean"
+                },
                 "notify_administrators": {
                   "type": "boolean"
                 },
@@ -38376,6 +38418,7 @@
                 "apply",
                 "affects_exams",
                 "reauthenticate",
+                "lockout_risk",
                 "notify_administrators"
               ],
               "type": "object"
@@ -38401,11 +38444,15 @@
             },
             "type": "array"
           },
+          "lockout_risk": {
+            "type": "boolean"
+          },
           "reauthenticate": {
             "type": "boolean"
           }
         },
         "required": [
+          "lockout_risk",
           "errors",
           "changes",
           "affects_exams",
@@ -38516,23 +38563,119 @@
               "$ref": "#/components/schemas/SettingsNode"
             },
             "type": "array"
+          },
+          "pending": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "author_id": {
+                  "type": "string"
+                },
+                "category": {
+                  "$ref": "#/components/schemas/SettingsCategoryKey"
+                },
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "category",
+                "author_id",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           }
         },
         "required": [
           "nodes",
+          "pending",
           "checklist"
+        ],
+        "type": "object"
+      },
+      "SettingsTestRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revisions": {
+            "additionalProperties": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "description": "Expected revisions of every settings category in the validated snapshot.",
+            "type": "object"
+          },
+          "send_to_me": {
+            "description": "For Mail, send one test message to the verified address of the authenticated caller.",
+            "type": "boolean"
+          },
+          "value": {
+            "description": "Category settings keyed by the exact field names described by the settings schema. Reads mask stored secrets as eight asterisks.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "value"
         ],
         "type": "object"
       },
       "SettingsTestResponse": {
         "additionalProperties": false,
         "properties": {
-          "available": {
-            "type": "boolean"
+          "checks": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "field": {
+                  "description": "Path to the item checked in the draft.",
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "passed": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "code",
+                "passed",
+                "message"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "tested_on": {
+            "additionalProperties": false,
+            "properties": {
+              "hostname": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "hostname"
+            ],
+            "type": "object"
           }
         },
         "required": [
-          "available"
+          "tested_on",
+          "checks"
         ],
         "type": "object"
       },
@@ -45882,7 +46025,6 @@
           "authentication.mfa.enrollment_required",
           "request.invalid",
           "authentication.client_type.invalid",
-          "authentication.password.invalid",
           "service.busy",
           "authentication.credentials_invalid",
           "authentication.mfa.required",
@@ -67041,6 +67183,96 @@
         "x-proctor-idempotency": "none"
       }
     },
+    "/api/v1/settings/pending/{pending_id}": {
+      "delete": {
+        "description": "Cancels a pending change. Requires the author's session or the category manage permission.",
+        "operationId": "cancelPendingSettings",
+        "parameters": [
+          {
+            "description": "The deferred change identifier.",
+            "in": "path",
+            "name": "pending_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Cancel a deferred settings change",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/PrivateNoStore"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Cancel a deferred settings change",
+        "tags": [
+          "Settings"
+        ],
+        "x-codeSamples": [
+          {
+            "label": "Cancel a pending settings change",
+            "lang": "Shell",
+            "source": "curl --request DELETE \\\n  --header \"Authorization: Bearer ${ACCESS_TOKEN}\" \\\n  \"${PROCTOR_URL}/api/v1/settings/pending/${PENDING_ID}\""
+          }
+        ],
+        "x-proctor-auth": "session_required",
+        "x-proctor-error-codes": [
+          "authorization.denied",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "resource.not_found",
+          "settings.unavailable",
+          "settings.not_found",
+          "settings.revision_conflict",
+          "authentication.csrf.invalid",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
     "/api/v1/settings/schema": {
       "get": {
         "description": "Returns the schema with label and help text in the caller's locale. Requires a System Administrator session.",
@@ -67301,7 +67533,7 @@
         "x-proctor-idempotency": "none"
       },
       "put": {
-        "description": "Checks every expected revision before committing. Only Log can be edited. A retry of a committed request with its original revisions returns a conflict. Sensitive edits require recent strong authentication. An invalid draft returns settings.invalid with the same settings paths and validation problems as preview in the fields map.",
+        "description": "Checks every expected revision before committing. All categories support edits. Restart changes and feature enablement require passing draft checks. A retry of a committed request with its original revisions returns a conflict. Sensitive edits require recent strong authentication. An invalid draft returns settings.invalid with the same settings paths and validation problems as preview in the fields map.",
         "operationId": "saveInstallationSettings",
         "parameters": [
           {
@@ -67371,6 +67603,7 @@
               "application/json": {
                 "example": {
                   "category": "Log",
+                  "lockout_risk": false,
                   "revision": 4
                 },
                 "schema": {
@@ -67391,6 +67624,21 @@
               }
             }
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsChangedResponse"
+                }
+              }
+            },
+            "description": "Scheduled for the next interval with no open sitting or active attempt.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/PrivateNoStore"
+              }
+            }
+          },
           "400": {
             "$ref": "#/components/responses/BadRequest"
           },
@@ -67405,6 +67653,9 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -67439,6 +67690,9 @@
           "settings.not_found",
           "request.invalid",
           "settings.revision_conflict",
+          "settings.storage_move_conflict",
+          "settings.test.failed",
+          "settings.test.rate_limited",
           "settings.data_key_conflict",
           "settings.editing_unavailable",
           "settings.invalid",
@@ -67768,12 +68022,14 @@
                     {
                       "affects_exams": false,
                       "apply": "live",
+                      "lockout_risk": false,
                       "notify_administrators": false,
                       "path": "Log.Targets.0.Level",
                       "reauthenticate": false
                     }
                   ],
                   "errors": [],
+                  "lockout_risk": false,
                   "reauthenticate": false
                 },
                 "schema": {
@@ -67900,6 +68156,7 @@
               "application/json": {
                 "example": {
                   "category": "Log",
+                  "lockout_risk": false,
                   "revision": 4
                 },
                 "schema": {
@@ -67935,6 +68192,9 @@
           "409": {
             "$ref": "#/components/responses/Conflict"
           },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
           "500": {
             "$ref": "#/components/responses/InternalError"
           },
@@ -67968,6 +68228,9 @@
           "settings.not_found",
           "request.invalid",
           "settings.revision_conflict",
+          "settings.storage_move_conflict",
+          "settings.test.failed",
+          "settings.test.rate_limited",
           "settings.data_key_conflict",
           "settings.editing_unavailable",
           "settings.invalid",
@@ -67989,7 +68252,7 @@
     },
     "/api/v1/settings/{category}/test": {
       "post": {
-        "description": "Draft testers are currently unavailable. Returns the availability flag without running the proposed settings.",
+        "description": "Runs the category checks against an unsaved draft and identifies the node that performed the checks. The draft stays unsaved even when every check passes.",
         "operationId": "testInstallationSettings",
         "parameters": [
           {
@@ -68046,7 +68309,7 @@
                 }
               },
               "schema": {
-                "$ref": "#/components/schemas/SettingsPreviewRequest"
+                "$ref": "#/components/schemas/SettingsTestRequest"
               }
             }
           },
@@ -68058,14 +68321,24 @@
             "content": {
               "application/json": {
                 "example": {
-                  "available": false
+                  "checks": [
+                    {
+                      "code": "settings.check.validation",
+                      "message": "The draft passed validation.",
+                      "passed": true
+                    }
+                  ],
+                  "tested_on": {
+                    "hostname": "node-a",
+                    "id": "ybndrfg8ejkmcpqxot1uwisza3"
+                  }
                 },
                 "schema": {
                   "$ref": "#/components/schemas/SettingsTestResponse"
                 }
               }
             },
-            "description": "Check draft test availability",
+            "description": "Test a settings draft",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/PrivateNoStore"
@@ -68083,6 +68356,12 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -68103,7 +68382,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Check draft test availability",
+        "summary": "Test a settings draft",
         "tags": [
           "Settings"
         ],
@@ -68115,6 +68394,9 @@
           "resource.not_found",
           "settings.unavailable",
           "settings.not_found",
+          "settings.revision_conflict",
+          "settings.invalid",
+          "settings.test.rate_limited",
           "request.invalid",
           "authentication.required",
           "authentication.token_invalid",

@@ -208,3 +208,148 @@ func TestIgnoreRulesFollowTheWorkspaceCopy(t *testing.T) {
 	_, err = New(Config{Hosts: []config.ExecutionHost{{Name: "a"}, {Name: "a"}}})
 	require.Error(t, err, "a host name is configured once")
 }
+
+func TestRemovedExecutionHostDrainsExistingMachine(t *testing.T) {
+	hosts, _, _ := memoryHosts(t, true)
+	ctx := t.Context()
+	spec := testSpec
+	spec.NewPlacement = true
+	running, err := hosts.Ensure(ctx, testGrantA, spec)
+	require.NoError(t, err)
+	require.NoError(t, hosts.Apply(1, []config.ExecutionHost{{Name: "exec-b"}}))
+	reports := hosts.Reports(ctx)
+	require.Len(t, reports, 1)
+	require.Equal(t, "exec-b", reports[0].Name)
+	_, err = hosts.Ensure(ctx, environment.GrantRef{Host: "exec-a", GrantID: "attempt.1"}, spec)
+	require.ErrorIs(t, err, environment.ErrHostUnavailable)
+	existing, err := hosts.Ensure(ctx, testGrantA, testSpec)
+	require.NoError(t, err)
+	require.Equal(t, running.Epoch(), existing.Epoch())
+	fresh := environment.GrantRef{Host: "exec-b", GrantID: "attempt.1", Revision: reports[0].Revision}
+	_, err = hosts.Ensure(ctx, fresh, spec)
+	require.NoError(t, err)
+	require.NoError(t, hosts.Apply(2, nil))
+	require.Empty(t, hosts.Reports(ctx))
+	_, err = hosts.Ensure(ctx, fresh, testSpec)
+	require.NoError(t, err)
+}
+
+func TestAdoptingNodeUsesGrantHostRevisionAfterReconfiguration(t *testing.T) {
+	old, err := memory.New(memory.Config{Images: []execenv.Image{"python"}, WorkDir: t.TempDir()})
+	require.NoError(t, err)
+	replacement, err := memory.New(memory.Config{Images: []execenv.Image{"python"}, WorkDir: t.TempDir()})
+	require.NoError(t, err)
+	earlier := []config.ExecutionHost{{Name: "campus", Address: "old"}}
+	current := []config.ExecutionHost{{Name: "campus", Address: "new"}}
+	calls := map[string]int{}
+	dial := func(_ context.Context, c config.ExecutionHost) (execenv.Host, error) {
+		calls[c.Address]++
+		if c.Address == "old" {
+			return old, nil
+		}
+		return replacement, nil
+	}
+	cfg := Config{Hosts: earlier, Revision: 3, Dial: dial, AllowUnisolated: true}
+	first, err := New(cfg)
+	require.NoError(t, err)
+	defer first.Close()
+	grant := environment.GrantRef{Revision: 3, Host: "campus", GrantID: "attempt.0"}
+	original, err := first.Ensure(t.Context(), grant, testSpec)
+	require.NoError(t, err)
+	cfg.Hosts = current
+	cfg.Revision = 4
+	cfg.History = func(_ context.Context, rev int64) ([]config.ExecutionHost, error) {
+		require.Equal(t, int64(3), rev)
+		return earlier, nil
+	}
+	peer, err := New(cfg)
+	require.NoError(t, err)
+	defer peer.Close()
+	adopted, err := peer.Ensure(t.Context(), grant, testSpec)
+	require.NoError(t, err)
+	require.Equal(t, original.Epoch(), adopted.Epoch())
+	require.Zero(t, calls["new"])
+	grant.Revision = 4
+	grant.GrantID = "attempt.1"
+	_, err = peer.Ensure(t.Context(), grant, testSpec)
+	require.NoError(t, err)
+	require.Equal(t, 1, calls["new"])
+}
+
+type countedClient struct {
+	execenv.Host
+	closed chan struct{}
+}
+
+func (c *countedClient) Close() error { close(c.closed); return nil }
+
+func TestHostClientsSharedUntilLastOwnerFinishes(t *testing.T) {
+	backend, err := memory.New(memory.Config{Images: []execenv.Image{"python"}, WorkDir: t.TempDir()})
+	require.NoError(t, err)
+	cfg := []config.ExecutionHost{{Name: "exec-a", Token: "one"}}
+	var clients []*countedClient
+	hosts, err := New(Config{Hosts: cfg, AllowUnisolated: true, Dial: func(context.Context, config.ExecutionHost) (execenv.Host, error) {
+		c := &countedClient{Host: backend, closed: make(chan struct{})}
+		clients = append(clients, c)
+		return c, nil
+	}})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = hosts.Close() })
+	owner, stop := context.WithCancel(t.Context())
+	defer stop()
+	_, err = hosts.Ensure(owner, testGrantA, testSpec)
+	require.NoError(t, err)
+	for revision := int64(1); revision <= 5; revision++ {
+		require.NoError(t, hosts.Apply(revision, cfg))
+		require.Len(t, hosts.Reports(t.Context()), 1)
+	}
+	require.Len(t, clients, 1, "owner-only revisions retain the host connection")
+	require.NoError(t, hosts.Apply(6, nil))
+	select {
+	case <-clients[0].closed:
+		t.Fatal("closed an owned machine's connection")
+	default:
+	}
+	stop()
+	select {
+	case <-clients[0].closed:
+	case <-time.After(time.Second):
+		t.Fatal("retired connection still open after ownership ended")
+	}
+}
+
+type rotatingClient struct {
+	execenv.Host
+	token  string
+	active *string
+}
+
+func (c rotatingClient) Ensure(ctx context.Context, spec execenv.Spec) (execenv.Env, error) {
+	if c.token != *c.active {
+		return nil, execenv.Error("ensure", execenv.ErrConnection)
+	}
+	return c.Host.Ensure(ctx, spec)
+}
+
+func TestRotatedCredentialsReachExistingGrant(t *testing.T) {
+	backend, err := memory.New(memory.Config{Images: []execenv.Image{"python"}, WorkDir: t.TempDir()})
+	require.NoError(t, err)
+	host := config.ExecutionHost{Name: "exec-a", Address: "same", ServerName: "campus", Token: "old", CAPEM: "old-ca"}
+	active := host.Token
+	var used []config.ExecutionHost
+	hosts, err := New(Config{Hosts: []config.ExecutionHost{host}, AllowUnisolated: true, Dial: func(_ context.Context, c config.ExecutionHost) (execenv.Host, error) {
+		used = append(used, c)
+		return rotatingClient{Host: backend, token: c.Token, active: &active}, nil
+	}})
+	require.NoError(t, err)
+	defer hosts.Close()
+	before, err := hosts.Ensure(t.Context(), testGrantA, testSpec)
+	require.NoError(t, err)
+	host.Token, host.CAPEM = "new", "new-ca"
+	active = host.Token
+	require.NoError(t, hosts.Apply(1, []config.ExecutionHost{host}))
+	after, err := hosts.Ensure(t.Context(), testGrantA, testSpec)
+	require.NoError(t, err)
+	require.Equal(t, before.Epoch(), after.Epoch())
+	require.Equal(t, host, used[len(used)-1])
+}

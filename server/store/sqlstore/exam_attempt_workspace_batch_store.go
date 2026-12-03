@@ -75,6 +75,9 @@ func reserveAttemptWorkspaceObject(
 	objectID model.AttemptWorkspaceObjectID,
 	databaseNow time.Time,
 ) error {
+	if err := guardStorageUpload(ctx, tx); err != nil {
+		return err
+	}
 	var row attemptWorkspaceObjectRow
 	err := tx.Get(ctx, &row, attemptWorkspaceObjectSelect+` WHERE id = ? FOR UPDATE`, objectID.String())
 	if err == nil {

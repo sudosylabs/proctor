@@ -16,8 +16,6 @@ import (
 	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/plugin"
-	"github.com/sudosylabs/proctor/server/plugin/cas"
-	"github.com/sudosylabs/proctor/server/plugin/oidc"
 	"github.com/sudosylabs/proctor/server/plugin/zipexport"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -26,8 +24,6 @@ import (
 // order. This is the one place a plugin is named.
 func builtinPlugins() []plugin.Plugin {
 	return []plugin.Plugin{
-		cas.NewPlugin(),
-		oidc.NewPlugin(),
 		zipexport.NewPlugin(),
 	}
 }

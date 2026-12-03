@@ -241,10 +241,10 @@ func (r *turnRun) execute(name string, arguments json.RawMessage, call model.Ass
 // declined; the expiry and a late answer exclude each other in the store.
 func (r *turnRun) awaitApproval(call model.AssistantCallID, tool, summary string) (string, error) {
 	s := r.service
-	expires := s.now().Add(s.limits.ApprovalTimeout)
+	expires := s.now().Add(r.providers.Limits.ApprovalTimeout)
 	event, err := realtime.NewAssistantApprovalRequestedEvent(r.target, call, tool, summary, expires)
 	s.publish(r.ctx, "assistant_approval_requested", event, err)
-	deadline := time.NewTimer(s.limits.ApprovalTimeout)
+	deadline := time.NewTimer(r.providers.Limits.ApprovalTimeout)
 	defer deadline.Stop()
 	for {
 		select {

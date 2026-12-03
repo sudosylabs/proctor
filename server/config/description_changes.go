@@ -20,6 +20,7 @@ import (
 type SettingChange struct {
 	Path                 string `json:"path"`
 	Apply                string `json:"apply"`
+	LockoutRisk          bool   `json:"lockout_risk"`
 	AffectsExams         bool   `json:"affects_exams"`
 	Reauthenticate       bool   `json:"reauthenticate"`
 	NotifyAdministrators bool   `json:"notify_administrators"`
@@ -120,7 +121,7 @@ func (s changeSchema) describeChanges(path, template string, before, after any, 
 	if known && field.Type != "object_list" && !describedEntries {
 		if (field.Secret && draft.suppliesSecret()) || !reflect.DeepEqual(before, after) {
 			*changes = append(*changes, SettingChange{
-				Path: path, Apply: field.Apply, AffectsExams: field.AffectsExams,
+				Path: path, LockoutRisk: field.LockoutRisk, Apply: field.Apply, AffectsExams: field.AffectsExams,
 				Reauthenticate: field.Reauthenticate, NotifyAdministrators: field.NotifyAdministrators,
 			})
 		}

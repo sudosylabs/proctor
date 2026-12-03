@@ -37,6 +37,11 @@ func (s SQLExamAuthoringStore) ReserveCopy(ctx context.Context, input *store.Exa
 	}
 
 	_, err := runSQLTransaction(ctx, s.GetMaster().Begin, "reserve exam copy", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
+		if len(input.StarterObjects) > 0 {
+			if err := guardStorageUpload(ctx, tx); err != nil {
+				return struct{}{}, err
+			}
+		}
 		if _, err := insertExamAggregate(ctx, tx, input.Exam, input.Draft, input.Manager,
 			sql.NullTime{Time: model.TimeUTC(input.CopyingUntil), Valid: true}); err != nil {
 			return struct{}{}, err

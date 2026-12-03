@@ -29,7 +29,7 @@ func TestSlogWritesThroughTheLogger(t *testing.T) {
 		Targets:       []Target{{Name: "all", Type: "console", Level: "info", Format: "json", Writer: &output}},
 	}))
 
-	standard := logger.With(String("component", "plugins")).Slog().With(slog.String("plugin", "oidc"))
+	standard := logger.With(String("component", "plugins")).Slog().With(slog.String("plugin", "reports"))
 	require.False(t, standard.Enabled(t.Context(), slog.LevelDebug), "the logger's level applies")
 	standard.Debug("hidden")
 	standard.WithGroup("request").Info("provider answered",
@@ -45,7 +45,7 @@ func TestSlogWritesThroughTheLogger(t *testing.T) {
 	require.NoError(t, json.Unmarshal(lines[0], &record))
 	require.Equal(t, "provider answered", record["msg"])
 	require.Equal(t, "plugins", record["component"])
-	require.Equal(t, "oidc", record["plugin"], "attributes added before a group keep their own key")
+	require.Equal(t, "reports", record["plugin"], "attributes added before a group keep their own key")
 	require.InDelta(t, 200, record["request.status"], 0)
 	require.Contains(t, record, "request.timing.elapsed")
 	require.Equal(t, "none", record["request.error"])

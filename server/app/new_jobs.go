@@ -47,7 +47,7 @@ func newJobRuntime(
 	// runtime starts. Disabled workers suppress payloads before decryption,
 	// so an absent or retired ring must not block that convergence.
 	if deps.Store.Mail() != nil && deps.MailDeliverySender != nil && deps.MailDeliverySender.Enabled() {
-		if err := validateActiveMailPayloadKeys(context.Background(), deps.Store.Mail(), deps.MailSecretSealer); err != nil {
+		if err := ValidateActiveMailPayloadKeys(context.Background(), deps.Store.Mail(), deps.MailSecretSealer); err != nil {
 			return jobRuntime{}, err
 		}
 	}
@@ -86,11 +86,11 @@ func newJobRuntime(
 			Sender:                  deps.MailDeliverySender,
 			Metrics:                 deps.MailMetricsReader,
 			Sealer:                  deps.MailSecretSealer,
-			RecentAuthenticationTTL: deps.RecentAuthenticationTTL,
-			Now:                     time.Now,
-			InstitutionName:         newInstitutionName(deps),
-			RekeyJobs:               deps.Store.Job(),
-			Wake:                    engine.Wake,
+			RecentAuthenticationTTL: deps.RecentAuthenticationTTL, CurrentRecentTTL: deps.CurrentRecentTTL,
+			Now:             time.Now,
+			InstitutionName: newInstitutionName(deps),
+			RekeyJobs:       deps.Store.Job(),
+			Wake:            engine.Wake,
 		})
 		if err != nil {
 			return jobRuntime{}, err
@@ -112,7 +112,8 @@ func newJobRuntime(
 	return jobRuntime{engine: engine, operations: operations, mail: mailOperations}, nil
 }
 
-func validateActiveMailPayloadKeys(ctx context.Context, persistence store.MailStore, sealer interface {
+// ValidateActiveMailPayloadKeys verifies that a node can still deliver queued mail with a proposed ring.
+func ValidateActiveMailPayloadKeys(ctx context.Context, persistence store.MailStore, sealer interface {
 	HasKey(string) bool
 	PrimaryKeyID() string
 }) error {

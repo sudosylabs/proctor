@@ -121,24 +121,6 @@ func TestReconcileRetriesAFailedPluginOnlyWhenItsSettingsChange(t *testing.T) {
 	require.Equal(t, int32(1), changes.Load())
 }
 
-func TestReconcileRemovesWhatATurnedOffPluginOffered(t *testing.T) {
-	t.Parallel()
-
-	var changes atomic.Int32
-	identity := &identityPlugin{id: "oidc", providerType: "oidc", provider: &panickingProvider{}}
-	host := activateForReconcile(t, &changes, identity)
-	types := host.IdentityProviderTypes()
-	require.Len(t, types, 1)
-
-	host.Reconcile(context.Background(), map[string]pluginhost.Settings{"oidc": {Enable: boolPointer(false)}})
-	require.Empty(t, host.IdentityProviderTypes(), "a turned-off plugin offers nothing")
-	_, err := types[0].New(plugin.IdentityProviderDefinition{ID: "campus"})
-	require.ErrorIs(t, err, plugin.ErrUnavailable, "what was handed out earlier answers unavailable")
-
-	host.Reconcile(context.Background(), map[string]pluginhost.Settings{"oidc": {Enable: boolPointer(true)}})
-	require.Len(t, host.IdentityProviderTypes(), 1, "turning it back on offers it again")
-}
-
 func TestReconcileIgnoresUnknownPluginsAndStopsAfterClose(t *testing.T) {
 	t.Parallel()
 
@@ -194,4 +176,29 @@ func TestValidateSettingsAsksThePluginAndContainsAPanic(t *testing.T) {
 	require.NoError(t, host.ValidateSettings(context.Background(), "lenient", json.RawMessage(`{"anything":1}`)),
 		"a plugin without a validator accepts any document")
 	require.ErrorIs(t, host.ValidateSettings(context.Background(), "missing", json.RawMessage(`{}`)), pluginhost.ErrUnknownPlugin)
+}
+
+type validatesActivationSecrets struct{ *fixturePlugin }
+
+func (*validatesActivationSecrets) ValidateSecrets(_ context.Context, raw json.RawMessage) error {
+	if string(raw) != `{"key":"valid"}` {
+		return errors.New("private validation detail")
+	}
+	return nil
+}
+func TestDraftAndActivationCheckTheSamePluginSecrets(t *testing.T) {
+	candidate := &validatesActivationSecrets{newFixture(&callLog{}, "strict", true)}
+	host, err := pluginhost.Activate(t.Context(), pluginhost.Dependencies{Plugins: []plugin.Plugin{candidate}, Logger: discardLogger(),
+		Settings: map[string]pluginhost.Settings{"strict": {Secrets: json.RawMessage(`{"key":"valid"}`)}}})
+	require.NoError(t, err)
+	defer host.Close(t.Context())
+	require.Equal(t, pluginhost.StateActive, host.Statuses()[0].State)
+	require.NoError(t, host.ValidateSecrets(t.Context(), "strict", json.RawMessage(`{"key":"valid"}`)))
+	err = host.ValidateSecrets(t.Context(), "strict", json.RawMessage(`{"key":"invalid"}`))
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "private validation detail")
+	require.Equal(t, pluginhost.StateActive, host.Statuses()[0].State)
+	host.Reconcile(t.Context(), map[string]pluginhost.Settings{"strict": {Secrets: json.RawMessage(`{"key":"invalid"}`)}})
+	require.Equal(t, pluginhost.StateFailed, host.Statuses()[0].State)
+	require.Error(t, host.ValidateSecrets(t.Context(), "missing", nil))
 }

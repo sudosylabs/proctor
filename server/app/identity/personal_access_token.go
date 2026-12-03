@@ -81,6 +81,7 @@ func (s *Service) CreatePersonalAccessToken(
 	inv invocation.Invocation,
 	command CreatePersonalAccessTokenCommand,
 ) (*model.PersonalAccessTokenCreation, error) {
+	s = s.forOperation()
 	principal := inv.Principal()
 	at := model.TimeUTC(s.now())
 	if err := requireInteractiveSessionAssurance(
@@ -209,6 +210,7 @@ func (s *Service) ListPersonalAccessTokens(
 	ctx context.Context,
 	inv invocation.Invocation,
 ) ([]*model.PersonalAccessToken, error) {
+	s = s.forOperation()
 	principal := inv.Principal()
 	if err := requireInteractiveSessionAssurance(principal, false, s.now(), s.recentAuthenticationTTL); err != nil {
 		return nil, err
@@ -226,6 +228,7 @@ func (s *Service) RevokePersonalAccessToken(
 	inv invocation.Invocation,
 	id model.PersonalAccessTokenID,
 ) (*model.PersonalAccessToken, error) {
+	s = s.forOperation()
 	principal := inv.Principal()
 	if err := requireInteractiveSessionAssurance(principal, false, s.now(), s.recentAuthenticationTTL); err != nil {
 		return nil, err
@@ -305,6 +308,7 @@ func (s *Service) SetPersonalAccessTokenDisabled(
 	inv invocation.Invocation,
 	command SetPersonalAccessTokenDisabledCommand,
 ) (*model.PersonalAccessToken, error) {
+	s = s.forOperation()
 	principal := inv.Principal()
 	at := model.TimeUTC(s.now())
 	action := model.ActionPersonalAccessTokenDisable

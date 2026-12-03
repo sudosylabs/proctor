@@ -80,6 +80,15 @@ func (n *Node) Settles() *ClusterSettles { return n.settles }
 // Hosts are the execution host clients, for the terminals.
 func (n *Node) Hosts() Hosts { return n.hosts }
 
+// SetOwnerLimit changes the capacity for new leases. Current owners finish normally.
+func (n *Node) SetOwnerLimit(limit int) {
+	if n.runtime != nil {
+		n.runtime.setOwnerLimit(limit)
+	} else {
+		n.deps.Owners = limit
+	}
+}
+
 // Report logs an execution environment failure nobody else receives.
 func (n *Node) Report(attemptID model.ExamAttemptID, err error) {
 	n.deps.Logger.Warn("attempt environment failure",

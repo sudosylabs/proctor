@@ -49,7 +49,7 @@ func (r *turnRun) history() ([]ModelMessage, error) {
 		}
 		after = page.NextSequence
 	}
-	return trimHistory(messages, r.service.limits.HistoryBytes), nil
+	return trimHistory(messages, r.providers.Limits.HistoryBytes), nil
 }
 
 func trimHistory(messages []ModelMessage, limit int) []ModelMessage {

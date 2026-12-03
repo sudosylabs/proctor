@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sudosylabs/proctor/packages/vfs"
@@ -25,7 +26,9 @@ const maximumRevisionObjects = 100
 // Content stores and opens immutable file content in VFS.
 type Content struct {
 	filesystem       vfs.FileSystem
-	work             chan struct{}
+	workMu           sync.Mutex
+	active           int
+	limit            int
 	recorder         WorkRecorder
 	examExportFormat func() plugin.ExportFormat
 }
@@ -58,7 +61,7 @@ func New(filesystem vfs.FileSystem, policy Policy, recorder WorkRecorder) (*Cont
 	}
 	return &Content{
 		filesystem:       filesystem,
-		work:             make(chan struct{}, policy.MaximumConcurrentOperations),
+		limit:            policy.MaximumConcurrentOperations,
 		recorder:         recorder,
 		examExportFormat: policy.ExamExportFormat,
 	}, nil

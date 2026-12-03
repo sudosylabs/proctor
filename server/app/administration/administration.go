@@ -29,18 +29,20 @@ import (
 
 // Dependencies are the collaborators New distributes to the Service.
 type Dependencies struct {
-	AcademicUnits store.AcademicUnitStore
-	Store         store.Catalog
-	Authorizer    *access.Authorizer
-	Auditor       *access.Auditor
-	Capabilities  *identity.DeploymentCapabilities
-	Mail          *mail.Composer
-	Publisher     realtime.Publisher
-	Security      access.SecurityInvalidator
+	LiveAuthentication *identity.LiveAuthentication
+	AcademicUnits      store.AcademicUnitStore
+	Store              store.Catalog
+	Authorizer         *access.Authorizer
+	Auditor            *access.Auditor
+	Capabilities       *identity.DeploymentCapabilities
+	Mail               *mail.Composer
+	Publisher          realtime.Publisher
+	Security           access.SecurityInvalidator
 	// CanonicalOrigin, SupportAddress and PasswordMinimumLength are published
 	// by access discovery unchanged.
 	CanonicalOrigin         string
 	SupportAddress          string
+	CurrentSupportAddress   func() string
 	PasswordMinimumLength   int
 	RecentAuthenticationTTL time.Duration
 	// Sessions are the deployment session lifetimes that bound the policy's
@@ -49,6 +51,7 @@ type Dependencies struct {
 	// Plugins nil makes plugin administration unavailable.
 	Plugins            PluginCatalog
 	AssistantProviders []string
+	CurrentAssistant   func() (bool, []string)
 	// AuditExportContent nil makes audit exports unavailable.
 	AuditExportContent AuditExportContent
 	Now                func() time.Time
@@ -56,6 +59,7 @@ type Dependencies struct {
 
 // Service holds every administration use case.
 type Service struct {
+	live              *identity.LiveAuthentication
 	roles             store.RoleStore
 	roleBindings      store.RoleBindingStore
 	users             store.UserStore
@@ -73,6 +77,7 @@ type Service struct {
 	environmentProfiles store.EnvironmentProfileStore
 	assistantProfiles   store.AssistantProfileStore
 	assistantProviders  []string
+	currentAssistant    func() (bool, []string)
 	// auditExports and auditExportContent are both needed for audit exports.
 	auditExports       store.AuditExportStore
 	auditExportContent AuditExportContent
@@ -89,7 +94,7 @@ type Service struct {
 	plugins      PluginCatalog
 
 	canonicalOrigin         string
-	supportAddress          string
+	supportAddress          func() string
 	passwordMinimumLength   int
 	recentAuthenticationTTL time.Duration
 	// sessionLimits are derived in New from the deployment session lifetimes.
@@ -107,6 +112,10 @@ func New(deps Dependencies) (*Service, error) {
 	catalog := deps.Store
 	parsed, err := url.Parse(deps.CanonicalOrigin)
 	supportAddress := strings.ToLower(strings.TrimSpace(deps.SupportAddress))
+	currentSupportAddress := deps.CurrentSupportAddress
+	if currentSupportAddress == nil {
+		currentSupportAddress = func() string { return supportAddress }
+	}
 	if deps.PasswordMinimumLength < 1 || (supportAddress != "" && !model.IsValidEmail(supportAddress)) {
 		return nil, errors.New("access policy public presentation is invalid")
 	}
@@ -133,17 +142,18 @@ func New(deps Dependencies) (*Service, error) {
 	}
 
 	return &Service{
-		roles:                   catalog.Role(),
-		roleBindings:            catalog.RoleBinding(),
-		users:                   catalog.User(),
-		institutions:            catalog.Institution(),
-		audits:                  catalog.Audit(),
-		accessPolicies:          catalog.AccessPolicy(),
-		retentionPolicies:       catalog.RetentionPolicy(),
-		pluginSettings:          catalog.PluginSettings(),
-		environmentProfiles:     catalog.EnvironmentProfile(),
-		assistantProfiles:       catalog.AssistantProfile(),
-		assistantProviders:      append([]string(nil), deps.AssistantProviders...),
+		live:                deps.LiveAuthentication,
+		roles:               catalog.Role(),
+		roleBindings:        catalog.RoleBinding(),
+		users:               catalog.User(),
+		institutions:        catalog.Institution(),
+		audits:              catalog.Audit(),
+		accessPolicies:      catalog.AccessPolicy(),
+		retentionPolicies:   catalog.RetentionPolicy(),
+		pluginSettings:      catalog.PluginSettings(),
+		environmentProfiles: catalog.EnvironmentProfile(),
+		assistantProfiles:   catalog.AssistantProfile(),
+		currentAssistant:    deps.CurrentAssistant, assistantProviders: append([]string(nil), deps.AssistantProviders...),
 		auditExports:            catalog.AuditExport(),
 		auditExportContent:      deps.AuditExportContent,
 		retention:               catalog.Retention(),
@@ -158,10 +168,23 @@ func New(deps Dependencies) (*Service, error) {
 		capabilities:            deps.Capabilities,
 		plugins:                 deps.Plugins,
 		canonicalOrigin:         deps.CanonicalOrigin,
-		supportAddress:          supportAddress,
+		supportAddress:          currentSupportAddress,
 		passwordMinimumLength:   deps.PasswordMinimumLength,
 		recentAuthenticationTTL: deps.RecentAuthenticationTTL,
 		sessionLimits:           sessionLengthLimits(deps.Sessions, deps.RecentAuthenticationTTL),
 		now:                     deps.Now,
 	}, nil
+}
+
+func (s *Service) currentPasswordMinimum() int {
+	if p := s.live.Active(); p != nil {
+		return p.Password.MinimumLength
+	}
+	return s.passwordMinimumLength
+}
+func (s *Service) currentSessionLimits() model.SessionLengthLimits {
+	if p := s.live.Active(); p != nil {
+		return sessionLengthLimits(p.Sessions, p.RecentTTL)
+	}
+	return s.sessionLimits
 }

@@ -240,7 +240,7 @@ func TestRootSelectsLocalDevelopmentInfrastructure(t *testing.T) {
 	plugins, _, err := pluginhost.ActivateBuiltin(context.Background(), settings, nil, logger, nil, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = plugins.Close(context.Background()) })
-	providers, err := pluginhost.NewIdentityProviderRegistry(plugins)
+	providers, err := newIdentityProviderRegistry()
 	require.NoError(t, err)
 	require.NoError(t, providers.Configure(settings.Authentication.External))
 }
@@ -268,20 +268,20 @@ func TestRootSelectsConfiguredSMTPVFSAndIdentityAdapters(t *testing.T) {
 	plugins, _, err := pluginhost.ActivateBuiltin(context.Background(), settings, nil, logger, nil, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = plugins.Close(context.Background()) })
-	providers, err := pluginhost.NewIdentityProviderRegistry(plugins)
+	providers, err := newIdentityProviderRegistry()
 	require.NoError(t, err)
 	external := settings.Authentication.External
 	external.Providers = []config.ExternalAuthenticationProvider{
 		{
 			ID: "campus-cas", Type: "cas",
 			DisplayName: "Campus CAS", Enabled: true,
-			Settings: json.RawMessage(`{"BaseURL":"https://cas.example.test/cas","ValidationPath":"/p3/serviceValidate","Timeout":"5s","MaxResponseBytes":65536,"Claims":{"Subject":"user"}}`),
+			BaseURL: "https://cas.example.test/cas", ValidationPath: "/p3/serviceValidate", Timeout: config.Duration{Duration: 5 * time.Second}, MaxResponseBytes: 65536, Claims: config.ClaimMapping{Subject: "user"},
 		},
 		{
 			ID: "campus-oidc", Type: "oidc",
 			DisplayName: "Campus OIDC", Enabled: true,
-			Settings: json.RawMessage(`{"Issuer":"https://oidc.example.test","ClientID":"proctor","Scopes":["openid"],"Timeout":"5s","MaxResponseBytes":65536,"Claims":{"Subject":"sub"}}`),
-			Secrets:  json.RawMessage(`{"ClientSecret":"proctor-secret"}`),
+			Issuer: "https://oidc.example.test", ClientID: "proctor", Scopes: []string{"openid"}, Timeout: config.Duration{Duration: 5 * time.Second}, MaxResponseBytes: 65536, Claims: config.ClaimMapping{Subject: "sub"},
+			ClientSecret: "proctor-secret",
 		},
 	}
 	require.NoError(t, providers.Configure(external))
@@ -294,15 +294,14 @@ func TestActivePluginSummariesListOnlyActivePlugins(t *testing.T) {
 	logger, err := logging.New()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = logger.Shutdown() })
-	saved := savedPluginSettings{rows: []*model.PluginSettings{pluginSettingsRow(t, "cas", false)}}
+	saved := savedPluginSettings{rows: []*model.PluginSettings{pluginSettingsRow(t, "archive", false)}}
 	plugins, _, err := pluginhost.ActivateBuiltin(context.Background(), config.Default(), saved, logger, nil, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = plugins.Close(context.Background()) })
 
 	require.Equal(t, []httpapi.PluginSummary{
-		{ID: "oidc", Name: "OpenID Connect"},
 		{ID: "export.zip", Name: "Zip export"},
-	}, pluginDirectory{host: plugins}.Active(), "the disabled CAS plugin is not listed")
+	}, pluginDirectory{host: plugins}.Active(), "sign-in protocols are core capabilities")
 	require.False(t, pluginDirectory{host: plugins}.Degraded(), "a disabled plugin does not degrade readiness")
 }
 

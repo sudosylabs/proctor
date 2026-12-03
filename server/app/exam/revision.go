@@ -107,13 +107,14 @@ func (p *Publication) PublishExamRevision(
 		return store.ExamRevisionSummary{}, err
 	}
 
+	assistantEnabled, assistantProviders := p.assistantAvailability()
 	result, err := p.revisions.Publish(
 		ctx,
 		&store.ExamRevisionPublication{
 			InstitutionOrigin:     p.institutionOrigin,
-			ExecutionEnabled:      p.executionEnabled,
-			AssistantEnabled:      p.assistantEnabled,
-			AssistantProviders:    p.assistantProviders,
+			ExecutionEnabled:      p.executionAvailable(),
+			AssistantEnabled:      assistantEnabled,
+			AssistantProviders:    assistantProviders,
 			RevisionID:            revisionID,
 			ExamID:                command.ExamID,
 			ActorUserID:           principal.UserID,

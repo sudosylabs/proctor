@@ -126,8 +126,8 @@ func compileAPI(
 		ReadTimeout:             settings.ReadTimeout,
 		WriteTimeout:            settings.WriteTimeout,
 		TrustedProxies:          settings.TrustedProxies,
-		RecentAuthenticationTTL: settings.RecentAuthenticationTTL,
-		Now:                     settings.Now,
+		RecentAuthenticationTTL: settings.RecentAuthenticationTTL, CurrentRecentAuthenticationTTL: settings.CurrentRecentAuthenticationTTL,
+		Now: settings.Now,
 	}
 	return route.New(routeSettings, authenticator, resources...)
 }

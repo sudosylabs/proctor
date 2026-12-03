@@ -46,7 +46,8 @@ func ConfigurationHistory(ctx context.Context, env config.Environment, category 
 // RollbackConfiguration restores a past value as a new revision from the host.
 func RollbackConfiguration(ctx context.Context, env config.Environment, category config.Category, revision int64) error {
 	_, err := withOfflineConfiguration(ctx, env, true, func(s *configuration.Service, inv invocation.Invocation) (store.SettingsCategory, error) {
-		return s.Rollback(ctx, inv, category, revision, nil)
+		result, err := s.Rollback(ctx, inv, category, revision, nil)
+		return result.SettingsCategory, err
 	})
 	return err
 }

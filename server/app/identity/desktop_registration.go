@@ -31,6 +31,7 @@ func (s *Service) ListDesktopRegistrations(
 	ctx context.Context,
 	inv invocation.Invocation,
 ) ([]*model.DesktopRegistration, error) {
+	s = s.forOperation()
 	principal := inv.Principal()
 	if err := requireInteractiveSessionAssurance(principal, false, s.now(), s.recentAuthenticationTTL); err != nil {
 		return nil, err
@@ -49,6 +50,7 @@ func (s *Service) RevokeDesktopRegistration(
 	inv invocation.Invocation,
 	id model.DesktopRegistrationID,
 ) error {
+	s = s.forOperation()
 	principal := inv.Principal()
 	at := model.TimeUTC(s.now())
 	if err := requireInteractiveSessionAssurance(principal, true, at, s.recentAuthenticationTTL); err != nil {
@@ -112,6 +114,7 @@ func (s *Service) RenameDesktopRegistration(
 	inv invocation.Invocation,
 	command RenameDesktopRegistrationCommand,
 ) (*model.DesktopRegistration, error) {
+	s = s.forOperation()
 	principal := inv.Principal()
 	at := model.TimeUTC(s.now())
 	if err := requireInteractiveSessionAssurance(principal, false, at, s.recentAuthenticationTTL); err != nil {

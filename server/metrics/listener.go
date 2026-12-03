@@ -19,6 +19,7 @@ import (
 	"net/http/pprof"
 	"strings"
 
+	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/internal/tlscert"
 )
 
@@ -30,14 +31,14 @@ const profilingPrefix = "/debug/pprof/"
 // present; the Go runtime profiles are added only when profiling is enabled.
 // The command-line handler is never registered because process arguments can
 // carry operator secrets.
-func (m *Module) routes(scrape http.Handler) http.Handler {
+func routes(profiling bool, scrape http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.URL.Path == "/metrics" && request.Method == http.MethodGet {
 			scrape.ServeHTTP(writer, request)
 			return
 		}
 
-		if !m.settings.ProfilingEnabled || !strings.HasPrefix(request.URL.Path, profilingPrefix) {
+		if !profiling || !strings.HasPrefix(request.URL.Path, profilingPrefix) {
 			http.NotFound(writer, request)
 			return
 		}
@@ -68,13 +69,13 @@ func (m *Module) routes(scrape http.Handler) http.Handler {
 
 // authorize applies the listener-wide response headers and bearer
 // authentication before any route, so profiling shares the scrape credential.
-func (m *Module) authorize(next http.Handler) http.Handler {
+func authorize(token string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Cache-Control", "no-store")
 		writer.Header().Set("X-Content-Type-Options", "nosniff")
-		if m.settings.BearerToken != "" {
+		if token != "" {
 			got := request.Header.Get("Authorization")
-			want := "Bearer " + m.settings.BearerToken
+			want := "Bearer " + token
 			gotDigest := sha256.Sum256([]byte(got))
 			wantDigest := sha256.Sum256([]byte(want))
 			if subtle.ConstantTimeCompare(gotDigest[:], wantDigest[:]) != 1 {
@@ -88,7 +89,7 @@ func (m *Module) authorize(next http.Handler) http.Handler {
 }
 
 func (m *Module) Start(ctx context.Context) error {
-	if m == nil || !m.settings.Enabled {
+	if m == nil {
 		return nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -104,42 +105,97 @@ func (m *Module) Start(ctx context.Context) error {
 		return errors.New("metrics module is already started")
 	}
 
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", m.settings.ListenAddress)
-	if err != nil {
-		return fmt.Errorf("listen on %s: %w", m.settings.ListenAddress, err)
+	if !m.settings.Enabled {
+		m.started = true
+		return nil
 	}
+	if err := m.replaceListener(ctx, m.settings, m.handler); err != nil {
+		return err
+	}
+	m.started = true
+	return nil
+}
 
-	if err := ctx.Err(); err != nil {
+// Apply replaces the scrape listener after preparing its certificate, socket and handlers.
+func (m *Module) Apply(ctx context.Context, settings config.Metrics) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return errors.New("metrics module is closed")
+	}
+	handler := m.scrapeHandler(settings)
+	if m.started {
+		if err := m.replaceListener(ctx, settings, handler); err != nil {
+			return err
+		}
+	}
+	m.settings, m.handler = settings, handler
+	return nil
+}
+
+// socketFor duplicates our listening socket when a change retains its address.
+// The old server continues accepting until the replacement is ready.
+func (m *Module) socketFor(ctx context.Context, address string) (net.Listener, error) {
+	if m.socket != nil && m.settings.ListenAddress == address {
+		file, err := m.socket.File()
+		if err != nil {
+			return nil, err
+		}
+		defer file.Close()
+		return net.FileListener(file)
+	}
+	return (&net.ListenConfig{}).Listen(ctx, "tcp", address)
+}
+
+func (m *Module) replaceListener(ctx context.Context, settings config.Metrics, handler http.Handler) error {
+	old := m.server
+	if !settings.Enabled {
+		if old != nil {
+			_ = old.Close()
+			<-m.done
+		}
+		m.listener, m.socket, m.server, m.done, m.certificate = nil, nil, nil, nil, nil
+		return nil
+	}
+	var certificate *tlscert.Static
+	if settings.TLS.CertificateFile != "" {
+		certificate = tlscert.New(settings.TLS.CertificateFile, settings.TLS.PrivateKeyFile, func(err error) {
+			if m.errorLog != nil {
+				m.errorLog.Printf("metrics TLS certificate reload failed: %v", err)
+			}
+		})
+		if err := certificate.Reload(); err != nil {
+			return fmt.Errorf("load metrics TLS identity: %w", err)
+		}
+	}
+	listener, err := m.socketFor(ctx, settings.ListenAddress)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", settings.ListenAddress, err)
+	}
+	if err = ctx.Err(); err != nil {
 		_ = listener.Close()
 		return err
 	}
-
-	if m.settings.TLS.CertificateFile != "" {
-		certificate := tlscert.New(m.settings.TLS.CertificateFile, m.settings.TLS.PrivateKeyFile, func(err error) {
-			if m.errorLog != nil {
-				m.errorLog.Printf("metrics TLS certificate reload failed; keeping the previous certificate: %v", err)
-			}
-		})
-		if loadErr := certificate.Reload(); loadErr != nil {
-			_ = listener.Close()
-			return fmt.Errorf("load metrics TLS identity: %w", loadErr)
-		}
-
-		m.certificate = certificate
-		listener = tls.NewListener(listener, &tls.Config{GetCertificate: certificate.GetCertificate, MinVersion: tls.VersionTLS12})
+	socket, ok := listener.(*net.TCPListener)
+	if !ok {
+		_ = listener.Close()
+		return errors.New("metrics requires a TCP listener")
 	}
-
+	if certificate != nil {
+		listener = tls.NewListener(socket, &tls.Config{GetCertificate: certificate.GetCertificate, MinVersion: tls.VersionTLS12})
+	}
 	server := &http.Server{
-		Handler:           m.handler,
-		ErrorLog:          m.errorLog,
-		ReadHeaderTimeout: m.settings.ReadHeaderTimeout.Duration,
-		ReadTimeout:       m.settings.ReadTimeout.Duration,
-		WriteTimeout:      m.settings.WriteTimeout.Duration,
-		IdleTimeout:       m.settings.IdleTimeout.Duration,
-		MaxHeaderBytes:    16 << 10,
+		Handler: handler, ErrorLog: m.errorLog,
+		ReadHeaderTimeout: settings.ReadHeaderTimeout.Duration,
+		ReadTimeout:       settings.ReadTimeout.Duration, WriteTimeout: settings.WriteTimeout.Duration,
+		IdleTimeout: settings.IdleTimeout.Duration, MaxHeaderBytes: 16 << 10,
 	}
 	done := make(chan struct{})
-	m.listener, m.server, m.done, m.started = listener, server, done, true
+	if old != nil {
+		_ = old.Close()
+		<-m.done
+	}
+	m.listener, m.socket, m.server, m.done, m.certificate = listener, socket, server, done, certificate
 	go func() {
 		defer close(done)
 		serveErr := server.Serve(listener)
@@ -151,6 +207,16 @@ func (m *Module) Start(ctx context.Context) error {
 		}
 	}()
 	return nil
+}
+
+// ServingAddress reports whether this node already owns the proposed metrics socket.
+func (m *Module) ServingAddress(address string) bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return !m.closed && m.socket != nil && m.settings.ListenAddress == address
 }
 
 // ReloadCertificates reloads the metrics listener's operator-managed TLS key
@@ -202,12 +268,13 @@ func (m *Module) close(budget context.Context) error {
 	m.mu.Lock()
 	m.closed = true
 	server, listener, done := m.server, m.listener, m.done
+	timeout := m.settings.ShutdownTimeout.Duration
 	m.mu.Unlock()
 	m.ready.Store(false)
 	if server == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(budget, m.settings.ShutdownTimeout.Duration)
+	ctx, cancel := context.WithTimeout(budget, timeout)
 	defer cancel()
 	shutdownErr := server.Shutdown(ctx)
 	var forceErr error

@@ -21,7 +21,7 @@ const MaximumExecutionHosts = 64
 var executionHostNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
 // Execution configures the execution hosts and per-node capacity. Environment
-// profiles are application data, not configuration. Changes need a restart.
+// profiles are application data, not configuration. Changes apply to new placements.
 type Execution struct {
 	// Enabled, when false, creates no environment and refuses to publish an
 	// exam that asks for one.

@@ -10,13 +10,8 @@ module when a change is not server-only. No module has been released yet.
 
 ### Added
 
-- Server: the Settings API under `/api/v1/settings` serves the schema, masked
-  settings, previews, saves, draft-test availability, history, rollback, and
-  live node status with a setup checklist. `Log` is editable. The API
-  requires `settings.view` for reads and a category's `*_settings.manage`
-  permission for edits. Both require a System Administrator Session. Saves
-  publish `settings.changed`, and sensitive changes can notify the other
-  System Administrators by email.
+- Server: System Administrators can test, preview, save and roll back every installation settings category from Desktop. Exam-affecting changes can wait for an idle installation. Node status reports apply errors and pending restarts. Restart changes require a passing test. Storage moves require an empty installation and fence uploads until serving nodes converge. Other administrators receive change notices for sign-in, host and network settings, and file storage.
+
 - Server: `proctor keys rotate` stages a new settings key for a rolling
   restart. `proctor keys rotate-data` promotes a new data key and re-seals
   settings, history and the certificate cache. Both `--finish` commands
@@ -228,12 +223,8 @@ module when a change is not server-only. No module has been released yet.
 
 - Server: enrolled users signing in through an external provider that confirms only one factor must enter their Proctor code before sign-in completes.
 
-- Server: each external sign-in provider's protocol settings belong to its
-  plugin. A provider keeps `ID`, `Type`, `DisplayName`, `Enabled` and
-  `AutoProvision`; the `CAS`, `OIDC` and `Claims` blocks become one
-  `Settings` document (claims under `Settings.Claims`) and the OIDC client
-  secret moves to `Secrets.ClientSecret`, always redacted. The plugin checks
-  them when it builds the provider (**breaking**).
+- Server (**breaking**): CAS and OpenID Connect are core sign-in protocols. Use typed fields on each external provider, including `Claims` and the sealed OIDC `ClientSecret`. The API describes the fields for each protocol.
+
 - Server: list filters. `GET /api/v1/users` takes repeatable `role_id` (at
   most 16; current Role Bindings inside the caller's `role_binding.view`
   scopes, and only for a caller with Institution-wide `role.view`, else

@@ -20,10 +20,12 @@ import (
 
 // machine is one execenv grant behind the port's Machine.
 type machine struct {
-	env    execenv.Env
-	hosts  *Hosts
-	host   string
-	client execenv.Host
+	needsReconnect func() bool
+	release        func()
+	env            execenv.Env
+	hosts          *hostPool
+	host           string
+	client         execenv.Host
 }
 
 var _ environment.Machine = (*machine)(nil)
@@ -243,9 +245,19 @@ func (m *machine) AcknowledgeProcesses(ctx context.Context, fence environment.Fe
 	return nil
 }
 
+func (m *machine) NeedsReconnect() bool { return m.needsReconnect != nil && m.needsReconnect() }
+
+// Release drops this node's handle without revoking the remote machine.
+func (m *machine) Release() {
+	if m.release != nil {
+		m.release()
+	}
+}
+
 func (m *machine) Revoke(ctx context.Context) error {
 	if err := m.env.Revoke(ctx); err != nil {
 		return m.fail("revoke", err)
 	}
+	m.Release()
 	return nil
 }

@@ -36,7 +36,9 @@ type SettingDescription struct {
 	Secret               bool              `json:"secret"`
 	DestinationFields    []string          `json:"destination_fields,omitempty"`
 	Apply                string            `json:"apply"`
+	LockoutRisk          bool              `json:"lockout_risk"`
 	AffectsExams         bool              `json:"affects_exams"`
+	EnablesFeature       bool              `json:"enables_feature"`
 	Reauthenticate       bool              `json:"reauthenticate"`
 	NotifyAdministrators bool              `json:"notify_administrators"`
 }
@@ -74,6 +76,15 @@ func DescribeSettings() []SettingsDescription {
 	return out
 }
 
+func isLiveCategory(category Category) bool {
+	switch category {
+	case "FileContent", "Execution", "Assistant", "Authentication", "Localization", "Log", "Mail", "Metrics", "Tracing":
+		return true
+	default:
+		return false
+	}
+}
+
 // Description returns the schema for a recognized category.
 func (c Category) Description() (SettingsDescription, bool) {
 	field, exists := c.field()
@@ -83,7 +94,7 @@ func (c Category) Description() (SettingsDescription, bool) {
 	key := "settings.schema.categories." + settingSnakeCase(string(c))
 	result := SettingsDescription{
 		Category: c, LabelKey: key + ".label", HelpKey: key + ".help",
-		Permission: c.ManagePermission(), EditableInDesktop: c == "Log",
+		Permission: c.ManagePermission(), EditableInDesktop: true,
 	}
 	if field.Type.Kind() == reflect.Struct {
 		result.Fields = describeChildren(field.Type, string(c))
@@ -123,15 +134,20 @@ func describeSetting(field reflect.StructField, path string) []SettingDescriptio
 	}
 	secret := field.Tag.Get("secret")
 	apply := SettingsRestart
-	if withinSetting(path, "Log") || withinSetting(path, "Authentication.External") {
+	category, _, _ := strings.Cut(path, ".")
+	if isLiveCategory(Category(category)) {
 		apply = SettingsLive
 	}
 	notify := settingsAffectsAdministration(path)
 	description := SettingDescription{
 		Path: path, Type: kind, LabelKey: key + ".label", HelpKey: key + ".help",
 		Limits: definition.Limits, VisibleWhen: definition.VisibleWhen, Secret: secret != "",
-		Apply: apply, AffectsExams: apply == SettingsRestart || withinSetting(path, "Authentication.External"),
-		Reauthenticate:       apply == SettingsRestart || secret != "" || notify,
+		Apply: apply,
+		AffectsExams: category == "Execution" || category == "Assistant" || apply == SettingsRestart ||
+			withinSetting(path, "Authentication.External.Providers") || isSessionLifetime(path),
+		LockoutRisk:          path == "Server.ListenAddress" || path == "Server.PublicURL" || withinSetting(path, "Server.TLS"),
+		EnablesFeature:       enablesFeature(path),
+		Reauthenticate:       apply == SettingsRestart || secret != "" || notify || settingsNeedsStrongSession(path),
 		NotifyAdministrators: notify,
 	}
 	if secret != "" && secret != "-" {
@@ -141,6 +157,9 @@ func describeSetting(field reflect.StructField, path string) []SettingDescriptio
 		}
 	}
 
+	if path == "Mail.SMTP.Password" {
+		description.DestinationFields = append(description.DestinationFields, "Mail.SMTP.ServerName")
+	}
 	out := []SettingDescription{description}
 	if kind == "object_list" {
 		out = append(out, describeChildren(typ.Elem(), path+"[]")...)
@@ -203,10 +222,56 @@ func withinSetting(path, prefix string) bool {
 
 func settingsAffectsAdministration(path string) bool {
 	return slices.ContainsFunc([]string{
-		"Authentication", "Server.ListenAddress", "Server.PublicURL", "Server.TrustedProxies", "Server.TLS",
-		"Database", "Cache", "Cluster", "VFS", "FileContent", "Execution.Hosts",
+		"Authentication.External", "Authentication.MFA", "Authentication.Bootstrap.Secret",
+		"Server.ListenAddress", "Server.PublicURL", "Server.TrustedProxies", "Server.TLS", "Cluster", "VFS",
+	}, func(prefix string) bool { return withinSetting(path, prefix) })
+}
+
+func enablesFeature(path string) bool {
+	switch path {
+	case "Mail.Enabled", "Metrics.Enabled", "Tracing.Enabled", "Execution.Enabled", "Assistant.Enabled", "Authentication.External.Providers[].Enabled":
+		return true
+	default:
+		return false
+	}
+}
+
+// EnabledFeatures keys provider switches by provider ID so list reordering
+// cannot hide a new activation or require a redundant test.
+func (c Category) EnabledFeatures(cfg Config) map[string]bool {
+	enabled := make(map[string]bool)
+	if c == "Authentication" {
+		for _, provider := range cfg.Authentication.External.Providers {
+			if provider.Enabled {
+				enabled[provider.ID] = true
+			}
+		}
+		return enabled
+	}
+	if enablesFeature(string(c) + ".Enabled") {
+		field, _ := c.field()
+		if reflect.ValueOf(cfg).FieldByIndex(field.Index).FieldByName("Enabled").Bool() {
+			enabled[string(c)] = true
+		}
+	}
+	return enabled
+}
+
+func settingsNeedsStrongSession(path string) bool {
+	return slices.ContainsFunc([]string{
+		"Authentication",
+		"Database", "Cache", "FileContent", "Execution.Hosts",
 		"Mail.Backend", "Mail.SMTP", "Metrics.ListenAddress", "Metrics.TLS",
 		"Tracing.EndpointURL", "Assistant.Providers[].BaseURL",
 		"Log.Targets[].File", "Log.Targets[].Type",
 	}, func(prefix string) bool { return withinSetting(path, prefix) })
+}
+
+func isSessionLifetime(path string) bool {
+	switch path {
+	case "Authentication.Sessions.AccessTTL", "Authentication.Sessions.RefreshTTL", "Authentication.Sessions.IdleTTL", "Authentication.Sessions.AbsoluteTTL":
+		return true
+	default:
+		return false
+	}
 }

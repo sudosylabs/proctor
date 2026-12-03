@@ -38,6 +38,8 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/platform"
 	"github.com/sudosylabs/proctor/server/platform/externalauth"
+	"github.com/sudosylabs/proctor/server/platform/externalauth/cas"
+	"github.com/sudosylabs/proctor/server/platform/externalauth/oidc"
 	"github.com/sudosylabs/proctor/server/pluginhost"
 	"github.com/sudosylabs/proctor/server/settings"
 	"github.com/sudosylabs/proctor/server/settings/runtime"
@@ -198,7 +200,7 @@ func openRuntimeInfrastructure(
 	// Plugins activate once metrics exist, so their first calls are
 	// recorded, and before anything that consumes what they register.
 	var pluginMetrics pluginhost.Recorder
-	if metricsModule.Enabled() {
+	if metricsModule != nil {
 		pluginMetrics = metricsModule
 	}
 	result.plugins, result.pluginSettingsCount, err = pluginhost.ActivateBuiltin(
@@ -208,11 +210,11 @@ func openRuntimeInfrastructure(
 	if err != nil {
 		return result, err
 	}
-	externalAuthentication, err := pluginhost.NewIdentityProviderRegistry(result.plugins)
+	externalAuthentication, err := newIdentityProviderRegistry()
 	if err != nil {
 		return result, fmt.Errorf("construct external authentication registry: %w", err)
 	}
-	pluginhost.FollowSignInPlugins(result.plugins, externalAuthentication, result.resources.Configuration, result.resources.Logger)
+
 	result.resources.ExternalAuthentication = externalAuthentication
 	if err := checkAcquisitionContext(ctx, "acquire external authentication registry"); err != nil {
 		return result, err
@@ -351,6 +353,10 @@ func (i *ownedInfrastructure) constructTelemetry(cfg config.Config) (*metrics.Mo
 	}
 
 	i.tracing = tracingModule
+	if i.resources.Configuration != nil {
+		i.resources.Configuration.AddCategoryListener("Metrics", func(_, next config.Config) error { return metricsModule.Apply(context.Background(), next.Metrics) })
+		i.resources.Configuration.AddCategoryListener("Tracing", func(_, next config.Config) error { return tracingModule.Apply(next.Tracing) })
+	}
 	return metricsModule, tracingModule, nil
 }
 
@@ -367,7 +373,7 @@ func (i *ownedInfrastructure) decoratePersistenceWithRetryAndTiming(
 	}
 
 	var storeRetryMetrics retrylayer.Recorder
-	if metricsModule.Enabled() {
+	if metricsModule != nil {
 		storeRetryMetrics = metricsModule
 	}
 
@@ -383,7 +389,7 @@ func (i *ownedInfrastructure) decoratePersistenceWithRetryAndTiming(
 
 	storeMetrics := overrides.StoreMetrics
 	if storeMetrics == nil {
-		if metricsModule.Enabled() {
+		if metricsModule != nil {
 			storeMetrics = metricsModule
 		} else {
 			storeMetrics = timerlayer.NopRecorder{}
@@ -394,7 +400,7 @@ func (i *ownedInfrastructure) decoratePersistenceWithRetryAndTiming(
 		SlowThreshold: cfg.Database.SlowOperationThreshold.Duration,
 		Slow:          i.resources.Logger,
 	}
-	if tracingModule.Enabled() {
+	if tracingModule != nil {
 		timerOptions.Tracer = tracingModule
 	}
 
@@ -417,7 +423,7 @@ func (i *ownedInfrastructure) acquireCacheMailerAndVFS(ctx context.Context, cfg 
 		i.resources.Cache = cache
 	}
 
-	if metricsModule.Enabled() {
+	if metricsModule != nil {
 		i.resources.Cache = metrics.WrapCache(i.resources.Cache, cfg.Cache.Backend, metricsModule)
 	}
 	if err := checkAcquisitionContext(ctx, "acquire cache"); err != nil {
@@ -433,7 +439,7 @@ func (i *ownedInfrastructure) acquireCacheMailerAndVFS(ctx context.Context, cfg 
 		i.resources.Mailer = mailer
 	}
 
-	if metricsModule.Enabled() {
+	if metricsModule != nil {
 		i.resources.Mailer = metrics.WrapMailer(i.resources.Mailer, metricsModule)
 	}
 	if err := checkAcquisitionContext(ctx, "acquire mail transport"); err != nil {
@@ -449,7 +455,10 @@ func (i *ownedInfrastructure) acquireCacheMailerAndVFS(ctx context.Context, cfg 
 		i.resources.VFS = filesystem
 	}
 
-	if metricsModule.Enabled() {
+	if i.settingsSealer != nil {
+		i.resources.VFS = storageUploadFence{FileSystem: i.resources.VFS, settings: i.resources.Persistence.Settings()}
+	}
+	if metricsModule != nil {
 		i.resources.VFS = metrics.WrapVFS(i.resources.VFS, cfg.VFS.Backend, metricsModule)
 	}
 
@@ -465,7 +474,7 @@ func (i *ownedInfrastructure) acquireCluster(ctx context.Context, cfg config.Con
 			discovery = i.resources.Persistence.ClusterDiscovery()
 		}
 		var clusterMetrics cluster.Metrics
-		if metricsModule.Enabled() {
+		if metricsModule != nil {
 			clusterMetrics = metricsModule
 		}
 		cluster, err := newCluster(cfg.Cluster, i.nodeID, advertiseAddress, allowLoopback, i.resources.Logger, discovery, app.Version, clusterMetrics)
@@ -477,7 +486,7 @@ func (i *ownedInfrastructure) acquireCluster(ctx context.Context, cfg config.Con
 	if advertised, ok := i.resources.Cluster.(interface{ AdvertiseAddress() string }); ok {
 		i.advertiseAddress = advertised.AdvertiseAddress
 	}
-	if metricsModule.Enabled() {
+	if metricsModule != nil {
 		if peers, ok := i.resources.Cluster.(interface{ PeerCount() int }); ok {
 			metricsModule.SetClusterPeerSource(peers.PeerCount)
 		}
@@ -507,7 +516,7 @@ func (i *ownedInfrastructure) decoratePersistenceWithLocalCache(
 
 	storeCacheMetrics := overrides.StoreCacheMetrics
 	if storeCacheMetrics == nil {
-		if metricsModule.Enabled() {
+		if metricsModule != nil {
 			storeCacheMetrics = metricsModule.StoreCacheRecorder()
 		} else {
 			storeCacheMetrics = localcachelayer.NopRecorder{}
@@ -860,4 +869,8 @@ func newCluster(
 	default:
 		return nil, fmt.Errorf("unsupported cluster backend %q", settings.Backend)
 	}
+}
+
+func newIdentityProviderRegistry() (*externalauth.Registry, error) {
+	return externalauth.NewRegistry(externalauth.Factory{Name: cas.Type, Build: cas.New}, externalauth.Factory{Name: oidc.Type, Build: oidc.New})
 }

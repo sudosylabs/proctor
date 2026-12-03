@@ -49,7 +49,8 @@ type AuthenticationCache interface {
 // Dependencies are the collaborators New hands to the Service; MFARekeyWake is
 // required only when the store catalog has jobs.
 type Dependencies struct {
-	Store store.Catalog
+	LiveAuthentication *LiveAuthentication
+	Store              store.Catalog
 	// DesktopSetupObserver receives optional post-commit view hints.
 	DesktopSetupObserver DesktopSetupObserver
 	Cache                AuthenticationCache
@@ -92,6 +93,7 @@ type Dependencies struct {
 
 // Service holds every identity use case; build it with New.
 type Service struct {
+	live                         *LiveAuthentication
 	users                        store.UserStore
 	passwords                    store.PasswordCredentialStore
 	sessions                     store.SessionStore
@@ -188,6 +190,7 @@ func New(deps Dependencies) (*Service, error) {
 	}
 
 	service := &Service{
+		live:                         deps.LiveAuthentication,
 		desktopCompatibilityPolicies: deps.Store.DesktopCompatibilityPolicy(),
 		institutions:                 deps.Store.Institution(),
 		systemActivity:               deps.SystemActivity,
@@ -230,8 +233,8 @@ func (s *Service) constructSessionAuthentication(deps Dependencies, mfa *mfaMech
 	}
 
 	authenticationAccess, err := newCurrentAuthenticationAccessPolicy(currentAuthenticationAccessPolicyDependencies{
-		Policies:    deps.Store.AccessPolicy(),
-		MFAEnabled:  deps.MFA.Enabled,
+		Policies:   deps.Store.AccessPolicy(),
+		MFAEnabled: deps.MFA.Enabled, live: deps.LiveAuthentication,
 		Diagnostics: deps.AuthenticationDiagnostics,
 		Now:         time.Now,
 	})

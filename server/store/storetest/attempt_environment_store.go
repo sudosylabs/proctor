@@ -173,6 +173,7 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	// The owner writes under its lease and the revision it read.
 	owned := *environment
 	owned.State, owned.Incarnation, owned.Host, owned.GrantID, owned.Epoch = model.AttemptEnvironmentRunning, 1, "exec-1", "grant-1", "epoch-1"
+	owned.HostRevision = 7
 	owned.ProjectionCursor, owned.EvidenceSequence = 3, 2
 	projectedFile := model.NewAttemptWorkspaceEntryID()
 	owned.ProjectedVersions = map[model.AttemptWorkspaceEntryID]model.WorkspaceContentVersion{
@@ -190,6 +191,7 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	reread, err := environments.Get(ctx, attemptID)
 	require.NoError(t, err)
 	require.Equal(t, owned.ProjectedVersions, reread.ProjectedVersions, "the projected versions round-trip")
+	require.Equal(t, owned.HostRevision, reread.HostRevision, "adopting owners must use the grant’s original host settings")
 	require.Equal(t, owned.SyncPaths, reread.SyncPaths, "the sync statuses round-trip in order")
 	invalid := owned
 	invalid.SyncPaths = []model.AttemptEnvironmentSyncPath{{Path: "x", Status: "synced", Reason: "default"}}
@@ -292,4 +294,17 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 		require.NotEqual(t, attemptID, claimed.AttemptID, "a done environment is never claimed again")
 		require.NoError(t, leases.Release(ctx, &store.AttemptRuntimeLeaseRelease{Lease: claimed}))
 	}
+}
+
+// TestDisabledExecutionAdmission verifies a new participation cannot create an environment while the installation is disabled.
+func TestDisabledExecutionAdmission(t *testing.T, ss store.Store) {
+	ctx := t.Context()
+	fixture := newExamAttemptFixtureWithExecution(t, ctx, ss, model.ExecutionPolicy{Enabled: true, Terminals: 1})
+	connected, _ := connectEnvironmentFixture(t, ctx, ss, fixture, "execution-off")
+	result, err := ss.AttemptEnvironment().ApplyFact(ctx, model.AttemptEnvironmentFact{Kind: model.AttemptEnvironmentFactParticipationStarted,
+		AttemptID: connected.Attempt.ID, SittingID: fixture.sitting.ID, Generation: 1, OccurredAt: DatabaseNow(t, ss)})
+	require.NoError(t, err)
+	require.Nil(t, result.Environment)
+	_, err = ss.AttemptEnvironment().Get(ctx, connected.Attempt.ID)
+	require.True(t, store.IsNotFound(err))
 }

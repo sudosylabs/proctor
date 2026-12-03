@@ -31,6 +31,7 @@ func (s *Service) BeginProviderConnection(
 	inv invocation.Invocation,
 	command BeginProviderConnectionCommand,
 ) (*model.ExternalAuthenticationStart, error) {
+	s = s.forOperation()
 	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.recentAuthenticationTTL); err != nil {
 		return nil, err
 	}

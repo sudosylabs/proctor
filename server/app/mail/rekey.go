@@ -51,7 +51,7 @@ func (s *Operations) GetMailKeyState(ctx context.Context, inv invocation.Invocat
 	if s == nil {
 		return KeyStateView{}, apperror.New("mail.unavailable")
 	}
-	if err := access.RequireStrongRecentSession(inv.Principal(), s.deps.Now(), s.deps.RecentAuthenticationTTL); err != nil {
+	if err := access.RequireStrongRecentSession(inv.Principal(), s.deps.Now(), s.currentRecentTTL()); err != nil {
 		return KeyStateView{}, err
 	}
 	if _, err := s.deps.Authorization.AuthorizeInstitution(ctx, inv, model.ActionMailRekey); err != nil {
@@ -88,7 +88,7 @@ func (s *Operations) StartMailRekey(ctx context.Context, inv invocation.Invocati
 	if s == nil {
 		return RekeyView{}, apperror.New("mail.unavailable")
 	}
-	if err := access.RequireStrongRecentSession(inv.Principal(), s.deps.Now(), s.deps.RecentAuthenticationTTL); err != nil {
+	if err := access.RequireStrongRecentSession(inv.Principal(), s.deps.Now(), s.currentRecentTTL()); err != nil {
 		return RekeyView{}, err
 	}
 

@@ -138,6 +138,7 @@ var baselineTables = []string{
 	"onboarding_imports",
 	"password_credentials",
 	"password_history_entries",
+	"pending_settings",
 	"personal_access_token_mutation_preparations",
 	"personal_access_tokens",
 	"plugin_settings",

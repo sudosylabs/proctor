@@ -9,8 +9,7 @@ slug: /reference/configuration/server-and-metrics/
 # Server and metrics settings
 
 These fields control the HTTP server that clients use and the separate
-listener that Prometheus scrapes. You need to restart the process after you
-change them.
+listener that Prometheus scrapes. The main server listener requires a restart. Metrics address, authentication and TLS changes rebuild the scrape listener live. A tracing change sends new spans to the new exporter while open spans finish on their starting exporter.
 
 The defaults shown here are the values built into Proctor, and they match the
 the settings with `proctor config get Server` or `proctor config get Metrics`.

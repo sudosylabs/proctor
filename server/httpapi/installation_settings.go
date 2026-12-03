@@ -25,23 +25,26 @@ import (
 )
 
 type settingsService interface {
+	Schedule(context.Context, invocation.Invocation, config.Category, json.RawMessage, map[string]int64) (configuration.ChangeResult, error)
+	CancelPending(context.Context, invocation.Invocation, string) error
 	Schema(context.Context, invocation.Invocation) ([]config.SettingsDescription, error)
 	List(context.Context, invocation.Invocation) ([]configuration.CategoryView, error)
 	Get(context.Context, invocation.Invocation, config.Category) (configuration.CategoryView, error)
 	Preview(context.Context, invocation.Invocation, config.Category, json.RawMessage, map[string]int64) (configuration.Preview, error)
-	Save(context.Context, invocation.Invocation, config.Category, json.RawMessage, map[string]int64) (store.SettingsCategory, error)
-	TestAvailable(context.Context, invocation.Invocation, config.Category) (bool, error)
+	Save(context.Context, invocation.Invocation, config.Category, json.RawMessage, map[string]int64) (configuration.ChangeResult, error)
+	TestDraft(context.Context, invocation.Invocation, config.Category, json.RawMessage, map[string]int64, bool) (configuration.DraftTestResult, error)
 	HistoryPage(context.Context, invocation.Invocation, config.Category, int64, int) ([]store.SettingsHistory, error)
 	Revision(context.Context, invocation.Invocation, config.Category, int64) (configuration.CategoryView, error)
-	Rollback(context.Context, invocation.Invocation, config.Category, int64, map[string]int64) (store.SettingsCategory, error)
+	Rollback(context.Context, invocation.Invocation, config.Category, int64, map[string]int64) (configuration.ChangeResult, error)
 	Status(context.Context, invocation.Invocation) (configuration.Status, error)
 }
 
 type settingsHandlers struct{ service settingsService }
 
 type settingsDraftRequest struct {
-	Value     json.RawMessage  `json:"value"`
-	Revisions map[string]int64 `json:"expected_revisions"`
+	ApplyWhenIdle bool             `json:"apply_when_idle,omitempty"`
+	Value         json.RawMessage  `json:"value"`
+	Revisions     map[string]int64 `json:"expected_revisions"`
 }
 
 type settingsRollbackRequest struct {
@@ -95,6 +98,7 @@ type settingsFieldProblem struct {
 }
 
 type settingsPreviewResponse struct {
+	LockoutRisk    bool                     `json:"lockout_risk"`
 	Errors         []settingsFieldProblem   `json:"errors"`
 	Changes        []settingsChangeResponse `json:"changes"`
 	AffectsExams   bool                     `json:"affects_exams"`
@@ -102,15 +106,17 @@ type settingsPreviewResponse struct {
 	Activity       *systemActivityResponse  `json:"activity,omitempty"`
 }
 
-type settingsChangeResponse struct {
-	Path                 string `json:"path"`
-	Apply                string `json:"apply"`
-	AffectsExams         bool   `json:"affects_exams"`
-	Reauthenticate       bool   `json:"reauthenticate"`
-	NotifyAdministrators bool   `json:"notify_administrators"`
+type settingsChangeResponse config.SettingChange
+
+type settingsPendingItem struct {
+	ID        string       `json:"id"`
+	Category  string       `json:"category"`
+	Author    model.UserID `json:"author_id"`
+	CreatedAt string       `json:"created_at"`
 }
 
 type settingsStatusResponse struct {
+	Pending   []settingsPendingItem   `json:"pending"`
 	Nodes     []settingsNodeResponse  `json:"nodes"`
 	Checklist []settingsChecklistItem `json:"checklist"`
 }
@@ -120,6 +126,7 @@ type settingsNodeResponse struct {
 	SettingsKeyID    string                     `json:"settings_key_id"`
 	Hostname         string                     `json:"hostname"`
 	AdvertiseAddress string                     `json:"advertised_address"`
+	ApplyErrors      map[string]string          `json:"apply_errors"`
 	AppliedRevisions map[string]int64           `json:"applied_revisions"`
 	RestartPending   []string                   `json:"pending_restarts"`
 	Fallbacks        []settingsFallbackResponse `json:"fallbacks"`
@@ -137,12 +144,32 @@ type settingsChecklistItem struct {
 }
 
 type settingsChangedResponse struct {
-	Category string `json:"category"`
-	Revision int64  `json:"revision"`
+	LockoutRisk bool     `json:"lockout_risk"`
+	PendingID   string   `json:"pending_id,omitempty"`
+	Warnings    []string `json:"warnings,omitempty"`
+	Category    string   `json:"category"`
+	Revision    int64    `json:"revision"`
 }
 
 type settingsTestResponse struct {
-	Available bool `json:"available"`
+	TestedOn struct {
+		ID       string `json:"id"`
+		Hostname string `json:"hostname"`
+	} `json:"tested_on"`
+	Checks []settingsCheckResponse `json:"checks"`
+}
+
+type settingsCheckResponse struct {
+	Field   string `json:"field,omitempty"`
+	Code    string `json:"code"`
+	Passed  bool   `json:"passed"`
+	Message string `json:"message"`
+}
+
+type settingsTestRequest struct {
+	Value     json.RawMessage  `json:"value"`
+	Revisions map[string]int64 `json:"expected_revisions,omitempty"`
+	SendToMe  bool             `json:"send_to_me,omitempty"`
 }
 
 type settingsPreviewRequest struct {
@@ -175,18 +202,20 @@ func settingsResource(service settingsService) route.Resource {
 	byCategory := append(append([]string{}, common...), "settings.not_found")
 	draft := append(append([]string{}, byCategory...), "request.invalid", "settings.revision_conflict")
 	write := append(append([]string{}, draft...), "settings.editing_unavailable", "settings.invalid", "settings.data_key_conflict",
+		"settings.storage_move_conflict", "settings.test.failed", "settings.test.rate_limited",
 		"authentication.strong_required", "authentication.reauthentication_required", "audit.unavailable", "audit.internal")
 	endpoint := func(method, path string, codes []string, handle route.Operation) route.Endpoint {
 		return route.Endpoint{Method: method, Path: path, Auth: route.AuthSessionRequired, Errors: codes, Handle: handle}
 	}
 	return route.NewResource("settings",
 		endpoint(http.MethodGet, "/settings/schema", common, h.schema),
+		endpoint(http.MethodDelete, "/settings/pending/{pending_id}", append(append([]string{}, byCategory...), "settings.revision_conflict"), h.cancelPending),
 		endpoint(http.MethodGet, "/settings/status", common, h.status),
 		endpoint(http.MethodGet, "/settings", common, h.list),
 		endpoint(http.MethodGet, category, byCategory, h.get),
 		endpoint(http.MethodPost, category+"/preview", draft, h.preview),
 		endpoint(http.MethodPut, category, write, h.save),
-		endpoint(http.MethodPost, category+"/test", append(append([]string{}, byCategory...), "request.invalid"), h.test),
+		endpoint(http.MethodPost, category+"/test", append(append([]string{}, draft...), "settings.test.rate_limited", "settings.invalid"), h.test),
 		endpoint(http.MethodGet, category+"/history", append(append([]string{}, byCategory...), "request.invalid"), h.history),
 		endpoint(http.MethodGet, category+"/history/{revision:sequence}", byCategory, h.revision),
 		endpoint(http.MethodPost, category+"/rollback", write, h.rollback),
@@ -218,6 +247,9 @@ func settingsDraftError(err error) error {
 }
 
 func settingsWriteError(err error) error {
+	if store.IsSettingsStorageMoveConflict(err) {
+		return apperror.New("settings.storage_move_conflict")
+	}
 	if errors.Is(err, configuration.ErrEditingUnavailable) {
 		return apperror.New("settings.editing_unavailable")
 	}
@@ -312,9 +344,9 @@ func (h settingsHandlers) preview(r route.Request) (route.Result, error) {
 		return route.Result{}, settingsDraftError(err)
 	}
 	out := settingsPreviewResponse{
-		Errors:       make([]settingsFieldProblem, 0, len(result.Errors)),
-		Changes:      make([]settingsChangeResponse, 0, len(result.Changes)),
-		AffectsExams: result.AffectsExams, Reauthenticate: result.Reauthenticate,
+		Errors:      make([]settingsFieldProblem, 0, len(result.Errors)),
+		Changes:     make([]settingsChangeResponse, 0, len(result.Changes)),
+		LockoutRisk: result.LockoutRisk, AffectsExams: result.AffectsExams, Reauthenticate: result.Reauthenticate,
 	}
 	for _, problem := range result.Errors {
 		out.Errors = append(out.Errors, settingsFieldProblem(problem))
@@ -341,8 +373,25 @@ func (h settingsHandlers) save(r route.Request) (route.Result, error) {
 	if decodeErr := r.DecodeJSON(&input); decodeErr != nil {
 		return route.Result{}, route.InvalidRequest(nil)
 	}
+	if input.ApplyWhenIdle {
+		result, scheduleErr := h.service.Schedule(r.Context, r.Invocation(), category, input.Value, input.Revisions)
+		return settingsSaved(result), settingsWriteError(scheduleErr)
+	}
 	result, err := h.service.Save(r.Context, r.Invocation(), category, input.Value, input.Revisions)
 	return settingsSaved(result), settingsWriteError(err)
+}
+
+func (h settingsHandlers) cancelPending(r route.Request) (route.Result, error) {
+	if err := h.unavailable(); err != nil {
+		return route.Result{}, err
+	}
+	if !model.IsValidOpaqueID(r.Params["pending_id"]) {
+		return route.Result{}, apperror.New("settings.not_found")
+	}
+	if err := h.service.CancelPending(r.Context, r.Invocation(), r.Params["pending_id"]); err != nil {
+		return route.Result{}, settingsDraftError(err)
+	}
+	return route.NoContent().WithHeaders(privateNoStoreHeaders()), nil
 }
 
 func (h settingsHandlers) test(r route.Request) (route.Result, error) {
@@ -353,12 +402,25 @@ func (h settingsHandlers) test(r route.Request) (route.Result, error) {
 	if err != nil {
 		return route.Result{}, err
 	}
-	var input settingsPreviewRequest
+	var input settingsTestRequest
 	if decodeErr := r.DecodeJSON(&input); decodeErr != nil {
 		return route.Result{}, route.InvalidRequest(nil)
 	}
-	available, err := h.service.TestAvailable(r.Context, r.Invocation(), category)
-	return settingsJSON(settingsTestResponse{Available: available}), settingsPresentationError(err)
+	result, err := h.service.TestDraft(r.Context, r.Invocation(), category, input.Value, input.Revisions, input.SendToMe)
+	if err != nil {
+		return route.Result{}, settingsDraftError(err)
+	}
+	out := settingsTestResponse{Checks: make([]settingsCheckResponse, 0, len(result.Checks))}
+	out.TestedOn.ID, out.TestedOn.Hostname = result.TestedOn.ID, result.TestedOn.Hostname
+	for _, check := range result.Checks {
+		outcome := ".failed"
+		if check.Passed {
+			outcome = ".passed"
+		}
+		out.Checks = append(out.Checks, settingsCheckResponse{Field: check.Field, Code: check.Code, Passed: check.Passed,
+			Message: route.Translate(r.HTTP, check.Code+outcome, check.Code)})
+	}
+	return settingsJSON(out), nil
 }
 
 func (h settingsHandlers) history(r route.Request) (route.Result, error) {
@@ -456,8 +518,13 @@ func (h settingsHandlers) status(r route.Request) (route.Result, error) {
 		return route.Result{}, settingsPresentationError(err)
 	}
 	out := settingsStatusResponse{
+		Pending:   make([]settingsPendingItem, 0, len(result.Pending)),
 		Nodes:     make([]settingsNodeResponse, 0, len(result.Nodes)),
 		Checklist: make([]settingsChecklistItem, 0, len(result.Checklist)),
+	}
+	for _, pending := range result.Pending {
+		out.Pending = append(out.Pending, settingsPendingItem{ID: pending.ID, Category: pending.Category,
+			Author: pending.Author, CreatedAt: model.FormatRFC3339(pending.CreatedAt)})
 	}
 	for _, node := range result.Nodes {
 		fallbacks := make([]settingsFallbackResponse, 0, len(node.Fallbacks))
@@ -466,7 +533,7 @@ func (h settingsHandlers) status(r route.Request) (route.Result, error) {
 		}
 		out.Nodes = append(out.Nodes, settingsNodeResponse{
 			ID: node.NodeID, SettingsKeyID: node.SettingsKeyID, Hostname: node.Hostname,
-			AdvertiseAddress: node.AdvertiseAddress, AppliedRevisions: node.AppliedRevisions,
+			AdvertiseAddress: node.AdvertiseAddress, AppliedRevisions: node.AppliedRevisions, ApplyErrors: node.ApplyErrors,
 			RestartPending: append([]string{}, node.RestartPending...), Fallbacks: fallbacks,
 		})
 	}
@@ -476,9 +543,17 @@ func (h settingsHandlers) status(r route.Request) (route.Result, error) {
 	return settingsJSON(out), nil
 }
 
-func settingsSaved(result store.SettingsCategory) route.Result {
-	return settingsWithRevision(settingsChangedResponse{Category: result.Category, Revision: result.Revision},
-		result.Category, result.Revision)
+func settingsSaved(result configuration.ChangeResult) route.Result {
+	var warnings []string
+	for _, check := range result.Warnings {
+		warnings = append(warnings, check.Code)
+	}
+	out := settingsChangedResponse{LockoutRisk: result.LockoutRisk, PendingID: result.PendingID,
+		Category: result.Category, Revision: result.Revision, Warnings: warnings}
+	if result.PendingID != "" {
+		return route.JSON(http.StatusAccepted, out).WithHeaders(privateNoStoreHeaders())
+	}
+	return settingsWithRevision(out, result.Category, result.Revision)
 }
 
 func settingsView(view configuration.CategoryView) route.Result {

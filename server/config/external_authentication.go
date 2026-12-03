@@ -8,41 +8,31 @@
 package config
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"net"
 	"strings"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
-	"github.com/sudosylabs/proctor/server/plugin"
 )
 
-const maxProviderDocumentBytes = 64 << 10
-
-// ExternalAuthenticationProvider is one sign-in provider. Proctor owns its ID,
-// whether it is enabled and whether it may create accounts; Settings and
-// Secrets belong to the sign-in plugin named by Type, which alone decodes them.
+// ExternalAuthenticationProvider configures one core sign-in protocol.
 type ExternalAuthenticationProvider struct {
-	ID            string          `json:"ID"`
-	Type          string          `json:"Type"`
-	DisplayName   string          `json:"DisplayName"`
-	Enabled       bool            `json:"Enabled"`
-	AutoProvision bool            `json:"AutoProvision"`
-	Settings      json.RawMessage `json:"Settings"`
-	// Secrets is always redacted when the configuration is shown.
-	Secrets json.RawMessage `json:"Secrets" secret:"ID,Type,Settings"`
-}
-
-// SettingsDocument returns Settings, or nil when it is absent or JSON null.
-func (p ExternalAuthenticationProvider) SettingsDocument() json.RawMessage {
-	return plugin.PresentDocument(p.Settings)
-}
-
-// SecretsDocument returns Secrets, or nil when it is absent or JSON null.
-func (p ExternalAuthenticationProvider) SecretsDocument() json.RawMessage {
-	return plugin.PresentDocument(p.Secrets)
+	ID               string       `json:"ID"`
+	Type             string       `json:"Type"`
+	DisplayName      string       `json:"DisplayName"`
+	Enabled          bool         `json:"Enabled"`
+	AutoProvision    bool         `json:"AutoProvision"`
+	BaseURL          string       `json:"BaseURL"`
+	ValidationPath   string       `json:"ValidationPath"`
+	Issuer           string       `json:"Issuer"`
+	ClientID         string       `json:"ClientID"`
+	Scopes           []string     `json:"Scopes"`
+	UseUserInfo      bool         `json:"UseUserInfo"`
+	Timeout          Duration     `json:"Timeout"`
+	MaxResponseBytes int64        `json:"MaxResponseBytes"`
+	Claims           ClaimMapping `json:"Claims"`
+	ClientSecret     string       `json:"ClientSecret" secret:"ID,Type,Issuer"`
 }
 
 type ExternalAuthentication struct {
@@ -50,8 +40,6 @@ type ExternalAuthentication struct {
 	Providers     []ExternalAuthenticationProvider `json:"Providers"`
 }
 
-// Whether Type names a real sign-in plugin, and whether the documents suit it,
-// is checked when the plugin builds the provider, not here.
 func validateExternalAuthentication(
 	external ExternalAuthentication,
 	add func(string, string),
@@ -88,23 +76,24 @@ func validateExternalAuthentication(
 			add(prefix+".display_name", "must contain between 1 and 128 safe characters")
 		}
 
-		if !plugin.IsValidID(provider.Type) {
-			add(prefix+".type", "must name a sign-in plugin")
+		if provider.Type != "oidc" && provider.Type != "cas" {
+			add(prefix+".type", "must be cas or oidc")
 		}
-
-		validateProviderDocument(prefix+".settings", provider.SettingsDocument(), add)
-		validateProviderDocument(prefix+".secrets", provider.SecretsDocument(), add)
-	}
-}
-
-func validateProviderDocument(field string, document json.RawMessage, add func(string, string)) {
-	if document == nil {
-		return
-	}
-	if len(document) > maxProviderDocumentBytes {
-		add(field, fmt.Sprintf("must be at most %d bytes", maxProviderDocumentBytes))
-	} else if !json.Valid(document) || !bytes.HasPrefix(bytes.TrimSpace(document), []byte("{")) {
-		add(field, "must be a JSON object")
+		if provider.Enabled {
+			var err error
+			switch provider.Type {
+			case "cas":
+				err = provider.ValidateCAS()
+			case "oidc":
+				err = provider.ValidateOIDC()
+			}
+			if err != nil {
+				add(prefix, err.Error())
+			}
+		}
+		if provider.Type == "cas" && provider.ClientSecret != "" {
+			add(prefix+".client_secret", "CAS does not take a client secret")
+		}
 	}
 }
 
@@ -114,4 +103,21 @@ func isLoopbackHost(host string) bool {
 	}
 	address := net.ParseIP(host)
 	return address != nil && address.IsLoopback()
+}
+
+// ClaimMapping names attributes released by the identity provider.
+type ClaimMapping struct {
+	Subject                  string   `json:"Subject"`
+	Username                 string   `json:"Username"`
+	Email                    string   `json:"Email"`
+	EmailVerifiedClaim       string   `json:"EmailVerifiedClaim"`
+	FirstName                string   `json:"FirstName"`
+	LastName                 string   `json:"LastName"`
+	DisplayName              string   `json:"DisplayName"`
+	HomeOrganization         string   `json:"HomeOrganization"`
+	Affiliation              string   `json:"Affiliation"`
+	AllowedHomeOrganizations []string `json:"AllowedHomeOrganizations"`
+	TrustEmail               bool     `json:"TrustEmail"`
+	MultiFactorAttribute     string   `json:"MultiFactorAttribute"`
+	MultiFactorValues        []string `json:"MultiFactorValues"`
 }

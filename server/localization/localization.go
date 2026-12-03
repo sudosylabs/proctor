@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"text/template"
 	"unicode"
 	"unicode/utf8"
@@ -93,9 +94,9 @@ type Request struct {
 	PluralCount  any
 }
 
-// Localizer is immutable and safe for concurrent use.
+// Localizer serves immutable catalogs with a concurrently updatable default locale.
 type Localizer struct {
-	defaultLocale string
+	defaultLocale atomic.Pointer[string]
 	catalogs      map[string]map[string]message
 	locales       []string
 	bundle        *goi18n.Bundle
@@ -105,11 +106,6 @@ type Localizer struct {
 func New(source fs.FS, defaultLocale string) (*Localizer, error) {
 	if source == nil {
 		return nil, errors.New("i18n catalog filesystem is nil")
-	}
-
-	defaultLocale, ok := normalizeLocale(defaultLocale)
-	if !ok {
-		return nil, fmt.Errorf("invalid default locale %q", defaultLocale)
 	}
 
 	files, err := fs.ReadDir(source, ".")
@@ -203,17 +199,17 @@ func New(source fs.FS, defaultLocale string) (*Localizer, error) {
 		}
 	}
 
-	if !hasCatalogCandidate(catalogs, defaultLocale) {
-		return nil, fmt.Errorf("default locale %q is not represented by an i18n catalog", defaultLocale)
-	}
-
 	locales := make([]string, 0, len(catalogs))
 	for locale := range catalogs {
 		locales = append(locales, locale)
 	}
 
 	sort.Strings(locales)
-	return &Localizer{defaultLocale: defaultLocale, catalogs: catalogs, locales: locales, bundle: bundle}, nil
+	localizer := &Localizer{catalogs: catalogs, locales: locales, bundle: bundle}
+	if err := localizer.SetDefaultLocale(defaultLocale); err != nil {
+		return nil, err
+	}
+	return localizer, nil
 }
 
 func readEntries(source fs.FS, name string) ([]entry, error) {
@@ -337,7 +333,7 @@ func (l *Localizer) ResolveRequest(requestedLocale string, request Request) (Tra
 	}
 
 	selectedLocale := ""
-	for _, candidate := range localeCandidates(requestedLocale, l.defaultLocale, EnglishLocale) {
+	for _, candidate := range localeCandidates(requestedLocale, l.DefaultLocale(), EnglishLocale) {
 		if catalog, exists := l.catalogs[candidate]; exists {
 			if _, exists := catalog[request.ID]; exists {
 				selectedLocale = candidate
@@ -394,10 +390,31 @@ func (l *Localizer) SupportedLocales() []string {
 
 // DefaultLocale returns the normalized installation locale, tried before English.
 func (l *Localizer) DefaultLocale() string {
-	if l == nil {
-		return ""
+	if l != nil {
+		if current := l.defaultLocale.Load(); current != nil {
+			return *current
+		}
 	}
-	return l.defaultLocale
+	return ""
+}
+
+// SupportsLocale reports whether the installation supplies a catalog for the locale or its base language.
+func (l *Localizer) SupportsLocale(raw string) bool {
+	locale, ok := normalizeLocale(raw)
+	return l != nil && ok && hasCatalogCandidate(l.catalogs, locale)
+}
+
+// SetDefaultLocale changes the fallback for subsequent translations.
+func (l *Localizer) SetDefaultLocale(raw string) error {
+	locale, ok := normalizeLocale(raw)
+	if !ok {
+		return fmt.Errorf("invalid default locale %q", raw)
+	}
+	if !hasCatalogCandidate(l.catalogs, locale) {
+		return fmt.Errorf("default locale %q is not represented by an i18n catalog", locale)
+	}
+	l.defaultLocale.Store(&locale)
+	return nil
 }
 
 func normalizeLocale(raw string) (string, bool) {

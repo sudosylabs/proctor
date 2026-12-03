@@ -23,8 +23,16 @@ Each save creates a new revision and records its author and changed paths.
 `GET /api/v1/settings/schema` describes field types, limits, visibility,
 secret destinations, and whether a change applies immediately or on restart.
 `GET /api/v1/settings` returns the masked settings and their revisions. Keep
-the revision map when preparing a change. The API accepts edits and rollbacks
-for `Log` from a System Administrator Session.
+the revision map when preparing a change. A System Administrator Session with the category's manage permission can test, save and roll back every category.
+
+| Mode | Categories | Effect on exams |
+| --- | --- | --- |
+| Live | Mail, Log, Localization, Metrics, Tracing, FileContent | Changes apply to new work. |
+| Live | Authentication | External providers and access, refresh, idle and absolute session lifetimes affect exams. Existing credentials retain their issued lifetimes. |
+| Live | Assistant, Execution | All fields affect exams. A running assistant reply keeps its settings. Removed or changed execution hosts drain existing environments. |
+| Restart | Server, Database, Cache, Cluster, VFS, Plugins | All fields affect exams. Each requires a passing draft test before saving. |
+
+Exam-affecting changes can wait until no exam is running. Installation status reports pending changes and per-node apply errors, pending restarts and applied revisions.
 [Settings API reference](/api/reference/settings/)
 
 ## Browse by area

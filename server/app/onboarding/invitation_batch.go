@@ -55,7 +55,7 @@ func (s *Service) RunInvitationBatch(
 	}
 
 	if command.Operation == InvitationBatchAcademicUnitRoleCreate || command.Operation == InvitationBatchInstitutionRoleCreate {
-		if err = access.RequireStrongRecentSession(inv.Principal(), s.now(), s.recentAuthenticationTTL); err != nil {
+		if err = access.RequireStrongRecentSession(inv.Principal(), s.now(), s.live.Recent(s.recentAuthenticationTTL)); err != nil {
 			return InvitationBatchResult{}, err
 		}
 	}

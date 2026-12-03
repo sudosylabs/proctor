@@ -40,6 +40,7 @@ const liveDeltaBytes = 512
 
 // turnRun is one turn in progress on this node.
 type turnRun struct {
+	providers    ProviderSettings
 	service      *Service
 	inv          invocation.Invocation
 	access       participation.CandidateAccess
@@ -64,9 +65,9 @@ type turnRun struct {
 }
 
 func newTurnRun(s *Service, inv invocation.Invocation, access participation.CandidateAccess, candidate participation.AssistantCandidate,
-	started *store.AssistantRunStart, token string) *turnRun {
+	started *store.AssistantRunStart, token string, providers ProviderSettings) *turnRun {
 	ctx, cancel := context.WithCancelCause(s.base)
-	return &turnRun{service: s, inv: inv, access: access, candidate: candidate, recipe: started.Recipe,
+	return &turnRun{providers: providers, service: s, inv: inv, access: access, candidate: candidate, recipe: started.Recipe,
 		conversation:   started.ConversationID,
 		remainingInput: started.RemainingInputTokens, remainingOutput: started.RemainingOutputTokens,
 		key:    store.AssistantRunAccess{Editor: candidate.Editor, TurnID: started.TurnID, OwnerToken: token},
@@ -122,7 +123,7 @@ func (s *Service) converse(run *turnRun) {
 // keepAlive renews the run fence. Losing it, or failing to renew it before
 // the lease could run out, stops the turn.
 func (r *turnRun) keepAlive() {
-	ticker := time.NewTicker(r.service.limits.RenewEvery)
+	ticker := time.NewTicker(r.providers.Limits.RenewEvery)
 	defer ticker.Stop()
 	failures := 0
 	for {
@@ -168,12 +169,12 @@ func (r *turnRun) reply() turnEnd {
 			return *end
 		}
 		if response.stop == "tool_use" && len(response.calls) > 0 && len(tools) > 0 {
-			if r.calls >= r.service.limits.MaxCallsPerTurn {
+			if r.calls >= r.providers.Limits.MaxCallsPerTurn {
 				return turnEnd{reason: "budget_exhausted"}
 			}
 			messages = append(messages, ModelMessage{Role: "assistant", Text: response.text, Calls: response.calls, Replay: response.replay})
 			for _, call := range response.calls {
-				if r.calls >= r.service.limits.MaxCallsPerTurn {
+				if r.calls >= r.providers.Limits.MaxCallsPerTurn {
 					return turnEnd{reason: "budget_exhausted"}
 				}
 				result, isError, end := r.runTool(call)
@@ -226,7 +227,7 @@ type modelResponse struct {
 func (r *turnRun) call(system string, messages []ModelMessage, tools []ModelTool) (modelResponse, *turnEnd) {
 	s := r.service
 	reserveIn := estimateInputTokens(system, messages, tools)
-	reserveOut := min(s.limits.MaxOutputTokens, r.remainingOutput)
+	reserveOut := min(r.providers.Limits.MaxOutputTokens, r.remainingOutput)
 	if reserveOut < 1 || reserveIn > r.remainingInput {
 		end := turnEnd{reason: "budget_exhausted"}
 		return modelResponse{}, &end
@@ -281,7 +282,7 @@ func (r *turnRun) call(system string, messages []ModelMessage, tools []ModelTool
 // whose replies are not checked first.
 func (r *turnRun) stream(request ModelRequest) (modelResponse, *ModelUsage, *ModelError) {
 	var response modelResponse
-	stream, err := r.service.gateway.Stream(r.ctx, request)
+	stream, err := r.providers.Gateway.Stream(r.ctx, request)
 	if err != nil {
 		return response, &ModelUsage{}, modelFailure(err)
 	}
@@ -324,7 +325,7 @@ func (r *turnRun) stream(request ModelRequest) (modelResponse, *ModelUsage, *Mod
 				}
 			}
 		case ModelToolCallStart:
-			if _, seen := slots[event.ID]; !seen && event.ID != "" && len(order) < r.service.limits.MaxCallsPerTurn {
+			if _, seen := slots[event.ID]; !seen && event.ID != "" && len(order) < r.providers.Limits.MaxCallsPerTurn {
 				slots[event.ID] = &slot{name: event.Name}
 				order = append(order, event.ID)
 			}

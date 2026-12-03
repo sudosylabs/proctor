@@ -76,16 +76,17 @@ type UserDirectory interface {
 // Dependencies are the collaborators New wires into the Service. Hasher and
 // Attempts are shared with every other password flow.
 type Dependencies struct {
-	Store          store.Catalog
-	Content        OnboardingImportFiles
-	Authorizer     *access.Authorizer
-	Auditor        *access.Auditor
-	Mail           *mail.Composer
-	Hasher         *identity.PasswordHasher
-	Attempts       *identity.AttemptAccounting
-	Identity       AccountOperations
-	Academic       AcademicOperations
-	Administration RoleBindingOperations
+	LiveAuthentication *identity.LiveAuthentication
+	Store              store.Catalog
+	Content            OnboardingImportFiles
+	Authorizer         *access.Authorizer
+	Auditor            *access.Auditor
+	Mail               *mail.Composer
+	Hasher             *identity.PasswordHasher
+	Attempts           *identity.AttemptAccounting
+	Identity           AccountOperations
+	Academic           AcademicOperations
+	Administration     RoleBindingOperations
 	// Users may be nil; filter previews are then unavailable.
 	Users         UserDirectory
 	Publisher     realtime.Publisher
@@ -100,6 +101,7 @@ type Dependencies struct {
 
 // Service holds every onboarding use case.
 type Service struct {
+	live                  *identity.LiveAuthentication
 	invitations           store.InvitationStore
 	browserAuthentication store.BrowserAuthenticationStore
 	institutions          store.InstitutionStore
@@ -199,6 +201,7 @@ func New(deps Dependencies) (*Service, Ports, error) {
 	}
 
 	s := &Service{
+		live:                  deps.LiveAuthentication,
 		invitations:           catalog.Invitation(),
 		browserAuthentication: catalog.BrowserAuthentication(),
 		institutions:          catalog.Institution(),
@@ -289,5 +292,18 @@ func (s *Service) hashPassword(ctx context.Context, password string) (string, er
 	if s.hashHook != nil {
 		return s.hashHook(ctx, password)
 	}
-	return s.hasher.Hash(ctx, password)
+	return s.live.Hasher(s.hasher).Hash(ctx, password)
+}
+
+func (s *Service) recoveryLimit() identity.LoginRateLimitPolicy {
+	if p := s.live.Active(); p != nil {
+		return p.Recovery.RateLimit
+	}
+	return s.rateLimit
+}
+func (s *Service) verificationTTL() time.Duration {
+	if p := s.live.Active(); p != nil {
+		return p.Recovery.EmailVerificationTTL
+	}
+	return s.emailVerificationTTL
 }

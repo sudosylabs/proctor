@@ -25,7 +25,7 @@ func validateSecretKeySeparation(c Config, add func(string, string)) {
 			len(memberlistKey) != base64.RawStdEncoding.EncodedLen(32) {
 			continue
 		}
-		decoded, err := decodeMemberlistKey(memberlistKey)
+		decoded, err := DecodeMemberlistKey(memberlistKey)
 		if err == nil && len(decoded) == 32 {
 			var material [32]byte
 			copy(material[:], decoded)

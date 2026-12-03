@@ -197,3 +197,24 @@ func contentTestBackends() []struct {
 		}},
 	}
 }
+
+func TestResizingWorkLimitCountsExistingOperations(t *testing.T) {
+	c, err := New(memory.New(), Policy{MaximumConcurrentOperations: 2}, nil)
+	require.NoError(t, err)
+	first, err := c.beginWork(t.Context())
+	require.NoError(t, err)
+	second, err := c.beginWork(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, c.SetWorkLimit(1))
+	first()
+	_, err = c.beginWork(t.Context())
+	require.ErrorIs(t, err, ErrWorkCapacity)
+	second()
+	next, err := c.beginWork(t.Context())
+	require.NoError(t, err)
+	defer next()
+	require.NoError(t, c.SetWorkLimit(2))
+	extra, err := c.beginWork(t.Context())
+	require.NoError(t, err)
+	extra()
+}

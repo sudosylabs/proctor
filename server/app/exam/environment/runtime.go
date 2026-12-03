@@ -67,6 +67,7 @@ type Runtime struct {
 	started bool
 	closed  bool
 	cancel  context.CancelFunc
+	resize  chan struct{}
 	signal  chan struct{}
 	wg      sync.WaitGroup
 }
@@ -91,7 +92,7 @@ func NewRuntime(deps RuntimeDependencies) (*Runtime, error) {
 		deps:    deps,
 		held:    make(map[model.ExamAttemptID]*heldOwner),
 		pending: make(map[model.ExamAttemptID]struct{}),
-		signal:  make(chan struct{}, 1),
+		signal:  make(chan struct{}, 1), resize: make(chan struct{}, 1),
 	}, nil
 }
 
@@ -176,11 +177,23 @@ func (r *Runtime) claimLoop(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-r.resize:
+			r.claimAvailable(ctx)
 		case <-r.signal:
 			r.claimPending(ctx)
 		case <-ticker.C:
 			r.claimAvailable(ctx)
 		}
+	}
+}
+
+func (r *Runtime) setOwnerLimit(limit int) {
+	r.mu.Lock()
+	r.deps.Owners = limit
+	r.mu.Unlock()
+	select {
+	case r.resize <- struct{}{}:
+	default:
 	}
 }
 
@@ -233,7 +246,7 @@ func (r *Runtime) run(parent context.Context, lease store.AttemptRuntimeLease) {
 	ctx, cancel := context.WithCancel(parent)
 	held := &heldOwner{wake: make(chan struct{}, 1), cancel: cancel}
 	r.mu.Lock()
-	if r.closed {
+	if r.closed || len(r.held) >= r.deps.Owners {
 		r.mu.Unlock()
 		cancel()
 		r.release(lease)

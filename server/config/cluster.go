@@ -92,7 +92,7 @@ func validateMemberlistKeyring(settings ClusterMemberlist, add func(string, stri
 		if index > 0 {
 			field = fmt.Sprintf("cluster.memberlist.decryption_keys[%d]", index-1)
 		}
-		key, err := decodeMemberlistKey(encoded)
+		key, err := DecodeMemberlistKey(encoded)
 		if err != nil {
 			add(field, err.Error())
 			continue
@@ -105,7 +105,8 @@ func validateMemberlistKeyring(settings ClusterMemberlist, add func(string, stri
 	}
 }
 
-func decodeMemberlistKey(encoded string) ([]byte, error) {
+// DecodeMemberlistKey checks a configured gossip key and returns its AES key bytes.
+func DecodeMemberlistKey(encoded string) ([]byte, error) {
 	trimmed := strings.TrimSpace(encoded)
 	switch len(trimmed) {
 	case base64.StdEncoding.EncodedLen(16),

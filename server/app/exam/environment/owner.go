@@ -330,7 +330,8 @@ func (o *owner) step(ctx context.Context) (time.Duration, error) {
 		// A manager asked for a new machine built from the workspace.
 		return 0, restartError{reason: "manager"}
 	}
-	if o.machine == nil {
+	connection, tracked := o.machine.(interface{ NeedsReconnect() bool })
+	if o.machine == nil || tracked && connection.NeedsReconnect() {
 		if err := o.establish(ctx); err != nil {
 			return 0, err
 		}
@@ -471,7 +472,7 @@ func machineSpec(row *model.AttemptEnvironment) MachineSpec {
 
 // grantOf is the grant an environment row names.
 func grantOf(row *model.AttemptEnvironment) GrantRef {
-	return GrantRef{Host: row.Host, GrantID: row.GrantID}
+	return GrantRef{Revision: row.HostRevision, Host: row.Host, GrantID: row.GrantID}
 }
 
 // establish reaches the machine the row names, or places a new one.
@@ -494,6 +495,7 @@ func (o *owner) establish(ctx context.Context) error {
 	}
 	o.unreachableSince = time.Time{}
 	if machine.Epoch() != o.row.Epoch {
+		releaseMachine(machine)
 		return restartError{reason: "replaced"}
 	}
 	o.useMachine(ctx, machine)
@@ -521,10 +523,16 @@ func (o *owner) useMachine(ctx context.Context, machine Machine) {
 	o.dropMachine()
 	o.machine, o.control, o.ready = machine, "", false
 	o.resetSync()
-	if watch, err := o.deps.Hosts.WatchGrant(ctx, GrantRef{Host: o.row.Host, GrantID: machine.GrantID()}); err == nil {
+	if watch, err := o.deps.Hosts.WatchGrant(ctx, GrantRef{Revision: o.row.HostRevision, Host: o.row.Host, GrantID: machine.GrantID()}); err == nil {
 		o.watch = followGrant(ctx, watch)
 	} else {
 		o.report(fmt.Errorf("follow the execution machine: %w", err))
+	}
+}
+
+func releaseMachine(m Machine) {
+	if held, ok := m.(interface{ Release() }); ok {
+		held.Release()
 	}
 }
 
@@ -533,6 +541,7 @@ func (o *owner) dropMachine() {
 	if o.watch != nil {
 		o.watch.stop()
 	}
+	releaseMachine(o.machine)
 	o.watch, o.machine, o.control, o.ready = nil, nil, "", false
 }
 
@@ -573,8 +582,9 @@ func (o *owner) place(ctx context.Context) error {
 	})
 	grantID := fmt.Sprintf("%s.%d", o.attemptID, o.row.Incarnation)
 	spec := machineSpec(o.row)
+	spec.NewPlacement = true
 	for _, candidate := range candidates {
-		grant := GrantRef{Host: candidate.Name, GrantID: grantID}
+		grant := GrantRef{Revision: candidate.Revision, Host: candidate.Name, GrantID: grantID}
 		machine, err := o.deps.Hosts.Ensure(ctx, grant, spec)
 		if errors.Is(err, ErrMachineLost) {
 			return restartError{reason: "lost", grant: grant}
@@ -587,14 +597,17 @@ func (o *owner) place(ctx context.Context) error {
 		if !o.row.WaitingSince.IsZero() {
 			waited := o.deps.Now().Sub(o.row.WaitingSince)
 			if err := o.gap(ctx, gapWaitingCapacity, o.row.WaitingSince, map[string]any{"waited_ms": waited.Milliseconds()}); err != nil {
+				releaseMachine(machine)
 				return err
 			}
 		}
+		o.row.HostRevision = grant.Revision
 		o.row.Host, o.row.GrantID, o.row.Epoch = grant.Host, grant.GrantID, machine.Epoch()
 		o.row.State, o.row.WaitingSince = model.AttemptEnvironmentCreating, time.Time{}
 		o.row.ControlFence, o.row.ProjectionCursor, o.row.ObservationCursor, o.row.ProcessCursor = 0, 0, 0, 0
 		o.row.ProjectedVersions, o.row.SyncPaths = nil, nil
 		if err := o.save(ctx); err != nil {
+			releaseMachine(machine)
 			// A successor can adopt this deterministic grant if the lease
 			// has moved. Only a fenced replacement may retire it.
 			return err
@@ -688,6 +701,7 @@ func (o *owner) restart(ctx context.Context, restart restartError) error {
 
 	o.row = new(*previous)
 	o.row.Incarnation++
+	o.row.HostRevision = 0
 	o.row.Host, o.row.GrantID, o.row.Epoch = "", "", ""
 	o.row.State, o.row.ControlFence, o.row.EvidenceSequence = model.AttemptEnvironmentLost, 0, 0
 	o.row.ProjectionCursor, o.row.ObservationCursor, o.row.ProcessCursor, o.row.ProjectedVersions = 0, 0, 0, nil
@@ -723,6 +737,7 @@ func (o *owner) teardown(ctx context.Context) error {
 	o.dropMachine()
 	previous := o.row
 	o.row = new(*previous)
+	o.row.HostRevision = 0
 	o.row.State, o.row.Host, o.row.GrantID, o.row.Epoch = model.AttemptEnvironmentEnded, "", "", ""
 	if err := o.save(ctx); err != nil {
 		o.row = previous

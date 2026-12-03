@@ -23,6 +23,7 @@ var problemPresentationNames = []string{
 	"client_error",
 	"conflict",
 	"content_too_large",
+	"file.storage_moving",
 	"forbidden",
 	"internal",
 	"method_not_allowed",
@@ -31,6 +32,7 @@ var problemPresentationNames = []string{
 	"not_ready",
 	"service_unavailable",
 	"settings.editing_unavailable",
+	"settings.storage_move_conflict",
 	"too_many_requests",
 	"unauthorized",
 }

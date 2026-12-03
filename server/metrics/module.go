@@ -128,6 +128,7 @@ type Module struct {
 
 	mu        sync.Mutex
 	server    *http.Server
+	socket    *net.TCPListener
 	listener  net.Listener
 	done      chan struct{}
 	started   bool
@@ -186,12 +187,15 @@ func New(settings config.Metrics, build BuildInfo, sources Sources) (*Module, er
 		)
 	}
 
-	scrapeHandler := promhttp.HandlerFor(registry, promhttp.HandlerOpts{
-		ErrorLog:            sources.ErrorLog,
-		MaxRequestsInFlight: settings.MaximumConcurrentScrapes,
-	})
-	module.handler = module.authorize(module.routes(promhttp.InstrumentMetricHandler(registry, scrapeHandler)))
+	module.handler = module.scrapeHandler(settings)
 	return module, nil
+}
+
+func (m *Module) scrapeHandler(settings config.Metrics) http.Handler {
+	scrape := promhttp.HandlerFor(m.registry, promhttp.HandlerOpts{
+		ErrorLog: m.errorLog, MaxRequestsInFlight: settings.MaximumConcurrentScrapes,
+	})
+	return authorize(settings.BearerToken, routes(settings.ProfilingEnabled, promhttp.InstrumentMetricHandler(m.registry, scrape)))
 }
 
 func (m *Module) registerCollectors(registry *prometheus.Registry, build BuildInfo) {
@@ -288,7 +292,14 @@ func (m *Module) registerCollectors(registry *prometheus.Registry, build BuildIn
 	)
 }
 
-func (m *Module) Enabled() bool { return m != nil && m.settings.Enabled }
+func (m *Module) Enabled() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.settings.Enabled
+}
 
 func operationCounter(subsystem, help string, labels []string) *prometheus.CounterVec {
 	return prometheus.NewCounterVec(

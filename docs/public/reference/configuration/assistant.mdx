@@ -13,7 +13,7 @@ Attempt, at the help level the Exam allows. Proctor runs the conversation on
 its own application nodes and calls a model provider from there. The
 candidate's environment never talks to a model. This section turns the
 assistant on and lists the providers Proctor may call.
-Changing it needs a restart.
+Provider connection and response limits apply live. An active reply uses its starting settings through all tool calls. The next message uses current settings for the provider named in the attempt’s frozen recipe. If that provider has been removed, the next message returns assistant unavailable.
 
 Which model an Exam uses, and its limits, is not configuration. A System
 Administrator manages assistant profiles, each naming one provider from this

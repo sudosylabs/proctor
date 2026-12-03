@@ -70,7 +70,7 @@ func TestExternalSecondFactorAllowsDesktopAccessPolicyReplacement(t *testing.T) 
 		cfg.Authentication.LoginRateLimit.MaximumSourceAttempts = 100
 		cfg.Authentication.External.Providers = []config.ExternalAuthenticationProvider{
 			{ID: providerID, Type: "cas", DisplayName: "Campus CAS", Enabled: true,
-				Settings: json.RawMessage(`{"BaseURL":"` + cas.URL + `/cas","ValidationPath":"/p3/serviceValidate","Timeout":"5s","MaxResponseBytes":65536,"Claims":{"Subject":"user"}}`)},
+				BaseURL: cas.URL + "/cas", ValidationPath: "/p3/serviceValidate", Timeout: config.Duration{Duration: 5 * time.Second}, MaxResponseBytes: 65536, Claims: config.ClaimMapping{Subject: "user"}},
 		}
 	}))
 	handler := node.Handler()

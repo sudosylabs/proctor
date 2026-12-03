@@ -31,6 +31,7 @@ var publicFailures = apperror.Concealment{
 
 var storeRules = slices.Concat(
 	[]apperror.StoreRule{
+		{Kind: apperror.StoreNotFound, Entity: "assistant_provider", Code: "exam.attempt.assistant_unavailable"},
 		{Kind: apperror.StoreNotFound, Entity: "assistant_recipe", Code: "exam.attempt.assistant_disabled"},
 		{Kind: apperror.StoreNotFound, Entity: "assistant_run", Code: "exam.attempt.assistant_turn_not_found"},
 		{Kind: apperror.StoreNotFound, Entity: "assistant_call", Code: "exam.attempt.assistant_approval_not_found"},
@@ -77,7 +78,11 @@ func (s *Service) SendMessage(ctx context.Context, inv invocation.Invocation, co
 	if s == nil {
 		return SendMessageResult{}, unavailable()
 	}
-	input := store.AssistantMessageStart{Text: command.Text}
+	providers := s.providerSettings()
+	if providers.Gateway == nil {
+		return SendMessageResult{}, unavailable()
+	}
+	input := store.AssistantMessageStart{Text: command.Text, AvailableProviders: providers.Providers}
 	if input.Validate() != nil {
 		return SendMessageResult{}, apperror.Invalid("exam.attempt.invalid", "text")
 	}
@@ -117,7 +122,7 @@ func (s *Service) SendMessage(ctx context.Context, inv invocation.Invocation, co
 	if started.Replayed {
 		return result, nil
 	}
-	run := newTurnRun(s, inv, command.Access, candidate, started, token)
+	run := newTurnRun(s, inv, command.Access, candidate, started, token, providers)
 	if !s.register(run) {
 		// The node is stopping: give the turn back so the candidate can ask again.
 		run.abandon()

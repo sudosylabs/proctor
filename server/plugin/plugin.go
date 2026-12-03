@@ -21,7 +21,7 @@ import (
 // The server activates every enabled plugin once while it starts, before it
 // serves anything, and deactivates it once while it stops, after the last
 // call into it has returned. A plugin offers its capabilities, such as an
-// IdentityProviderType, by registering them on the Host during Activate;
+// ExportFormat, by registering them on the Host during Activate;
 // nothing registered later is accepted.
 type Plugin interface {
 	Manifest() Manifest
@@ -53,11 +53,17 @@ type Reconfigurer interface {
 	Reconfigure(ctx context.Context, host Host) error
 }
 
+// SecretValidator checks the same secret document at activation and during a settings draft test.
+// Implementations must not change live state or include input in errors.
+type SecretValidator interface {
+	ValidateSecrets(context.Context, json.RawMessage) error
+}
+
 // Manifest names a plugin.
 type Manifest struct {
 	// ID is the plugin's stable identifier and its key in the Plugins
 	// configuration section: 1 to 64 lowercase letters, digits, dots or
-	// hyphens, starting with a letter, for example "oidc".
+	// hyphens, starting with a letter, for example "reports".
 	ID   string
 	Name string
 	// EnabledByDefault turns the plugin on when the configuration does not
@@ -136,10 +142,6 @@ type Host interface {
 	// the configuration file, or nil when none is configured. It never goes
 	// through the API and is never shown.
 	Secrets() json.RawMessage
-	// AddIdentityProviderType offers a sign-in protocol. It fails when
-	// another plugin already offers the same Type, or after Activate has
-	// returned.
-	AddIdentityProviderType(IdentityProviderType) error
 	// AddExportFormat offers an encoding for exam exports. It fails when
 	// another plugin already offers the same media type, or after Activate
 	// has returned.

@@ -53,8 +53,9 @@ type Settings struct {
 	WriteTimeout time.Duration
 	// TrustedProxies lists reverse-proxy peers whose X-Forwarded-For and
 	// X-Request-ID headers are accepted. Empty trusts no peer.
-	TrustedProxies          []netip.Prefix
-	RecentAuthenticationTTL time.Duration
+	TrustedProxies                 []netip.Prefix
+	RecentAuthenticationTTL        time.Duration
+	CurrentRecentAuthenticationTTL func() time.Duration
 	// Now is the clock that decides whether an authentication is recent; nil
 	// means time.Now.
 	Now    func() time.Time

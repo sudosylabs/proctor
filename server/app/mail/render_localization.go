@@ -53,21 +53,22 @@ type commonLabels struct {
 
 // copyData is the closed set of values localized copy may interpolate.
 type copyData struct {
-	Name          string
-	Institution   string
-	Address       string
-	ExamTitle     string
-	Class         string
-	PreviousClass string
-	When          string
-	Day           string
-	Token         string
-	Deadline      string
-	Hours         string
-	Minutes       string
-	Actor         string
-	Category      string
-	Paths         string
+	DeferredConflict bool
+	Name             string
+	Institution      string
+	Address          string
+	ExamTitle        string
+	Class            string
+	PreviousClass    string
+	When             string
+	Day              string
+	Token            string
+	Deadline         string
+	Hours            string
+	Minutes          string
+	Actor            string
+	Category         string
+	Paths            string
 }
 
 // representativeCopyData fills every placeholder so startup validation proves
@@ -127,6 +128,12 @@ func resolveCopy(
 		addressLabel:       r.optional("address_label"),
 		atLabel:            r.optional("at_label"),
 		expiresLabel:       r.optional("expires_label"),
+	}
+	if data.DeferredConflict {
+		copy.Subject = r.required("conflict_subject")
+		copy.Preheader = copy.Subject
+		copy.Heading = copy.Subject
+		copy.Paragraphs = splitParagraphs(r.required("conflict_body"))
 	}
 	if (copy.AsideTitle == "") != (copy.AsideText == "") {
 		return templateCopy{}, nil, "", fmt.Errorf("resolve mail copy %q: aside title and text must both be present", key)

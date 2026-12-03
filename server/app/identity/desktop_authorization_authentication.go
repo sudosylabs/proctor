@@ -72,6 +72,7 @@ func (s *Service) AuthenticateDesktopAuthorizationLocally(
 	inv invocation.Invocation,
 	command AuthenticateDesktopAuthorizationLocallyCommand,
 ) (*DesktopAuthorizationBrowserContext, error) {
+	s = s.forOperation()
 	if !model.IsValidCredentialToken(command.Binding) {
 		return nil, apperror.New("authentication.desktop_authorization.invalid")
 	}

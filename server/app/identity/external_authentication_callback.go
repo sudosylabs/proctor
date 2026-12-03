@@ -35,6 +35,7 @@ func (s *Service) CompleteExternalAuthentication(
 	inv invocation.Invocation,
 	command CompleteExternalAuthenticationCommand,
 ) (*model.ExternalAuthenticationCompletion, error) {
+	s = s.forOperation()
 	result, appErr := s.completeExternalCallback(
 		ctx,
 		command.ProviderID,

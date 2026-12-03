@@ -26,10 +26,8 @@ import (
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/platform/externalauth"
-	"github.com/sudosylabs/proctor/server/plugin"
-	"github.com/sudosylabs/proctor/server/plugin/cas"
-	"github.com/sudosylabs/proctor/server/plugin/oidc"
-	"github.com/sudosylabs/proctor/server/pluginhost"
+	"github.com/sudosylabs/proctor/server/platform/externalauth/cas"
+	"github.com/sudosylabs/proctor/server/platform/externalauth/oidc"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
@@ -93,15 +91,7 @@ func completeOwnedResources(t *testing.T, configuration *config.Store) OwnedReso
 	t.Helper()
 	logger, err := logging.New()
 	require.NoError(t, err)
-	plugins, err := pluginhost.Activate(context.Background(), pluginhost.Dependencies{
-		Plugins: []plugin.Plugin{cas.NewPlugin(), oidc.NewPlugin()},
-		Logger:  logger.Slog(),
-	})
-	if err != nil {
-		_ = logger.Shutdown()
-		require.NoError(t, err)
-	}
-	providers, err := externalauth.NewRegistry(plugins.IdentityProviderTypes()...)
+	providers, err := externalauth.NewRegistry(externalauth.Factory{Name: cas.Type, Build: cas.New}, externalauth.Factory{Name: oidc.Type, Build: oidc.New})
 	if err != nil {
 		_ = logger.Shutdown()
 		require.NoError(t, err)
@@ -329,12 +319,14 @@ func TestAcceptClosesOwnedResourcesOnProviderConfigurationFailure(t *testing.T) 
 	settings.Authentication.External.Providers = []config.ExternalAuthenticationProvider{{
 		ID: "missing-factory", Type: "cas",
 		DisplayName: "Missing", Enabled: true,
-		Settings: json.RawMessage(`{"BaseURL":"https://cas.example.test"}`),
+		BaseURL: "https://cas.example.test", ValidationPath: "/validate", Timeout: config.Duration{Duration: time.Second}, MaxResponseBytes: 2048, Claims: config.ClaimMapping{Subject: "user"},
 	}}
 	_, _, err = configuration.Set(context.Background(), settings)
 	require.NoError(t, err)
 	resources := completeOwnedResources(t, configuration)
-	providers, err := externalauth.NewRegistry(failingProviderType{})
+	providers, err := externalauth.NewRegistry(externalauth.Factory{Name: "cas", Build: func(config.ExternalAuthenticationProvider) (externalauth.IdentityProvider, error) {
+		return nil, errors.New("settings rejected")
+	}})
 	require.NoError(t, err)
 	persistence := &trackedStore{}
 	resources.Persistence = persistence
@@ -344,34 +336,6 @@ func TestAcceptClosesOwnedResourcesOnProviderConfigurationFailure(t *testing.T) 
 	require.Error(t, err, "Accept(provider failure)")
 	require.Contains(t, err.Error(), "configure external authentication provider \"missing-factory\": settings rejected", "Accept(provider failure)")
 	require.True(t, persistence.closed.Load(), "provider configuration failure did not close accepted Store")
-}
-
-func TestAcceptStartsWithoutAProviderWhosePluginIsOff(t *testing.T) {
-	t.Parallel()
-
-	configuration, err := config.NewStore(
-		context.Background(), config.NewMemoryStore(nil),
-	)
-	require.NoError(t, err)
-	settings := configuration.Get()
-	settings.Authentication.External.Providers = []config.ExternalAuthenticationProvider{{
-		ID: "campus-cas", Type: "cas",
-		DisplayName: "Campus", Enabled: true,
-		Settings: json.RawMessage(`{"BaseURL":"https://cas.example.test"}`),
-	}}
-	_, _, err = configuration.Set(context.Background(), settings)
-	require.NoError(t, err)
-	resources := completeOwnedResources(t, configuration)
-	providers, err := externalauth.NewRegistry()
-	require.NoError(t, err)
-	resources.ExternalAuthentication = providers
-
-	service, _, err := Accept(context.Background(), resources)
-	require.NoError(t, err, "a sign-in provider whose plugin is off does not stop the platform")
-	t.Cleanup(func() { _ = service.Close(context.Background()) })
-	_, exists := providers.Provider("campus-cas")
-	require.False(t, exists)
-	require.Equal(t, []string{"campus-cas"}, providers.Unavailable())
 }
 
 func TestAcceptRejectsClosedConfigurationListenerRegistration(t *testing.T) {
@@ -610,7 +574,7 @@ func TestServiceAtomicallyReconfiguresExternalProviders(t *testing.T) {
 		[]config.ExternalAuthenticationProvider{{
 			ID: "campus-cas", Type: "cas",
 			DisplayName: "Campus CAS", Enabled: true,
-			Settings: json.RawMessage(`{"BaseURL":"https://cas.example.edu/cas","ValidationPath":"/p3/serviceValidate","Timeout":"5s","MaxResponseBytes":65536,"Claims":{"Subject":"user"}}`),
+			BaseURL: "https://cas.example.edu/cas", ValidationPath: "/p3/serviceValidate", Timeout: config.Duration{Duration: 5 * time.Second}, MaxResponseBytes: 65536, Claims: config.ClaimMapping{Subject: "user"},
 		}}
 	_, _, err = configuration.Set(
 		context.Background(),
@@ -760,7 +724,7 @@ func TestServiceReloadRollsBackEveryConsumerWhenOneCannotApply(t *testing.T) {
 	initial.Authentication.External.Providers = []config.ExternalAuthenticationProvider{{
 		ID: "campus-cas", Type: "cas",
 		DisplayName: "Campus CAS", Enabled: true,
-		Settings: json.RawMessage(`{"BaseURL":"https://cas.example.edu/cas","ValidationPath":"/p3/serviceValidate","Timeout":"5s","MaxResponseBytes":65536,"Claims":{"Subject":"user"}}`),
+		BaseURL: "https://cas.example.edu/cas", ValidationPath: "/p3/serviceValidate", Timeout: config.Duration{Duration: 5 * time.Second}, MaxResponseBytes: 65536, Claims: config.ClaimMapping{Subject: "user"},
 	}}
 	_, _, err = configuration.Set(context.Background(), initial)
 	require.NoError(t, err)
@@ -788,17 +752,6 @@ func TestServiceReloadRollsBackEveryConsumerWhenOneCannotApply(t *testing.T) {
 		require.Len(t, providers.Descriptors(), 1, "external providers were not restored")
 	}
 }
-
-// failingProviderType offers the CAS protocol but rejects every provider's
-// settings, as a protocol does when it cannot build a configured provider.
-type failingProviderType struct{}
-
-func (failingProviderType) Type() string { return "cas" }
-
-func (failingProviderType) New(plugin.IdentityProviderDefinition) (plugin.IdentityProvider, error) {
-	return nil, errors.New("settings rejected")
-}
-
 func (testStore) AssistantProfile() store.AssistantProfileStore { return nil }
 
 func (testStore) AssistantTranscript() store.AssistantTranscriptStore { return nil }

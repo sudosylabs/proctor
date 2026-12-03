@@ -36,6 +36,7 @@ func (s *Service) AuthenticateDesktopReauthenticationPassword(
 	inv invocation.Invocation,
 	command AuthenticateDesktopReauthenticationPasswordCommand,
 ) (*DesktopReauthenticationBrowserContext, error) {
+	s = s.forOperation()
 	current, err := s.boundDesktopReauthentication(ctx, command.Binding)
 	if err != nil {
 		return nil, err
@@ -71,7 +72,7 @@ func (s *Service) AuthenticateDesktopReauthenticationPassword(
 	if err != nil {
 		return nil, authenticationUnavailable(err)
 	}
-	if !allowed || command.Password == "" || len(command.Password) > s.hasher.maximumPasswordLength() {
+	if !allowed || command.Password == "" || len(command.Password) > model.PasswordMaximumBytes {
 		return nil, invalidCredentialsAppError()
 	}
 

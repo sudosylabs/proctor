@@ -20,7 +20,6 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -130,7 +129,6 @@ func newService(
 	); err != nil {
 		return nil, err
 	}
-	reportUnavailableProviders(resources.Logger, resources.ExternalAuthentication)
 
 	service := &Service{
 		resources:       resources,
@@ -164,22 +162,17 @@ func newService(
 	// The store applies these in order and restores every applied listener
 	// when a later one fails, so a reload is all-or-nothing.
 	service.configListeners = []string{
-		service.resources.Configuration.AddListener(func(old, current config.Config) error {
+		service.resources.Configuration.AddCategoryListener("Authentication", func(old, current config.Config) error {
 			if reflect.DeepEqual(old.Authentication.External, current.Authentication.External) {
 				return nil
 			}
 			if err := service.resources.ExternalAuthentication.Configure(current.Authentication.External); err != nil {
 				return fmt.Errorf("reconfigure external authentication providers: %w", err)
 			}
-			reportUnavailableProviders(service.resources.Logger, service.resources.ExternalAuthentication)
 			return nil
 		}),
-		service.resources.Configuration.AddListener(func(old, current config.Config) error {
-			if !logConfigurationChanged(old, current) {
-				return nil
-			}
-			if err := configureLogger(service.resources.Logger, current.Log); err != nil &&
-				!errors.Is(err, logging.ErrConfigurationLocked) {
+		service.resources.Configuration.AddCategoryListener("Log", func(_, current config.Config) error {
+			if err := configureLogger(service.resources.Logger, current.Log); err != nil {
 				return fmt.Errorf("reconfigure logger: %w", err)
 			}
 			return nil
@@ -367,15 +360,6 @@ func configureLogger(logger *logging.Logger, settings config.Log) error {
 	})
 }
 
-func logConfigurationChanged(old, current config.Config) bool {
-	for _, change := range config.Diff(old, current) {
-		if change.Path == "Log" || strings.HasPrefix(change.Path, "Log.") {
-			return true
-		}
-	}
-	return false
-}
-
 func enabledExternalAuthenticationProviders(settings config.Config) int {
 	providers := 0
 	for _, provider := range settings.Authentication.External.Providers {
@@ -384,13 +368,4 @@ func enabledExternalAuthenticationProviders(settings config.Config) int {
 		}
 	}
 	return providers
-}
-
-// reportUnavailableProviders warns about each configured external sign-in
-// provider left out because its plugin is turned off or has failed.
-func reportUnavailableProviders(logger *logging.Logger, registry *externalauth.Registry) {
-	for _, id := range registry.Unavailable() {
-		logger.Warn("external authentication provider is unavailable: its sign-in plugin is turned off or has failed",
-			logging.String("provider_id", id))
-	}
 }

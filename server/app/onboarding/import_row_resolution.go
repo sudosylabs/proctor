@@ -256,7 +256,7 @@ func (s *Service) previewRoleAuthorization(
 	scopeType model.RoleScopeType,
 	scopeID string,
 ) error {
-	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.recentAuthenticationTTL); err != nil {
+	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.live.Recent(s.recentAuthenticationTTL)); err != nil {
 		return err
 	}
 	if err := validateInvitationDelegableRole(role, scopeType); err != nil {

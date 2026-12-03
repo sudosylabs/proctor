@@ -25,7 +25,6 @@ import (
 	"github.com/sudosylabs/proctor/server/platform/modelgateway/anthropic"
 	"github.com/sudosylabs/proctor/server/platform/modelgateway/openaicompat"
 	"github.com/sudosylabs/proctor/server/platform/modelgateway/openairesponses"
-	"github.com/sudosylabs/proctor/server/pluginhost"
 	"github.com/sudosylabs/proctor/server/secretseal"
 )
 
@@ -67,7 +66,16 @@ func applicationDependencies(
 		return app.Dependencies{}, fmt.Errorf("construct mail inline assets: %w", err)
 	}
 
-	mailer := platform.NewMailSender(capabilities.mailer, mailAssets)
+	transport := capabilities.mailer
+	var currentSupportAddress func() string
+	if capabilities.configuration != nil {
+		live := bindMailSettings(capabilities, cfg.Mail, mailRenderer, mailSecretSealer)
+		transport = live
+		mailRenderer = mailRenderer.LiveRenderer(func() *mail.TemplateRenderer { return live.current.Load().renderer })
+		mailSecretSealer = secretseal.Live(func() *secretseal.Sealer { return live.current.Load().sealer })
+		currentSupportAddress = func() string { return live.current.Load().supportAddress }
+	}
+	mailer := platform.NewMailSender(transport, mailAssets)
 	mailDeliveryRecorder, mailMetricsReader := metrics.NewMailTelemetry(log)
 	desktopBuilds, err := desktoprelease.VerifiedCatalog()
 	if err != nil {
@@ -82,52 +90,38 @@ func applicationDependencies(
 	if err != nil {
 		return app.Dependencies{}, err
 	}
+	policies := authenticationSettings(auth, cfg.Server.PublicURL, capabilities.nodeID)
 	return app.Dependencies{
-		AssistantGateway:        gateway,
-		Store:                   capabilities.persistence,
-		SettingsSealer:          capabilities.settingsSealer,
-		JobNotifications:        capabilities.jobNotifications,
-		Cache:                   cache,
-		MailDeliverySender:      mailer,
-		MailTemplateRenderer:    mailRenderer,
-		MailDeliveryRecorder:    mailDeliveryRecorder,
-		MailMetricsReader:       mailMetricsReader,
-		MFASecretSealer:         mfaSecretSealer,
-		MailSecretSealer:        mailSecretSealer,
-		Registry:                pluginhost.IdentityProviders(capabilities.externalAuthentication),
-		FileContent:             content,
-		DesktopBuildCatalog:     desktopBuilds,
-		NodeID:                  capabilities.nodeID,
-		PublicURL:               cfg.Server.PublicURL,
-		ExecutionEnabled:        cfg.Execution.Enabled,
-		AssistantEnabled:        cfg.Assistant.Enabled,
-		AssistantProviders:      providerNames,
-		SupportAddress:          cfg.Mail.SupportAddress,
-		LoopbackHTTPDevelopment: explicitLoopbackHTTPDevelopment(cfg.Server.PublicURL),
-		Password:                passwordPolicyFromConfig(auth),
-		Sessions:                sessionPolicyFromConfig(auth),
-		LoginRateLimit: identity.LoginRateLimitPolicy{
-			Window:                     auth.LoginRateLimit.Window.Duration,
-			MaximumAttempts:            auth.LoginRateLimit.MaximumAttempts,
-			MaximumSourceAttempts:      auth.LoginRateLimit.MaximumSourceAttempts,
-			AccountFailuresBeforeDelay: auth.LoginRateLimit.AccountFailuresBeforeDelay,
-			MaximumAccountFailureDelay: auth.LoginRateLimit.MaximumAccountFailureDelay.Duration,
-		},
-		PersonalAccessToken: identity.PersonalAccessTokenPolicy{
-			MinimumLifetime:        auth.PersonalAccessTokens.MinimumLifetime.Duration,
-			MaximumLifetime:        auth.PersonalAccessTokens.MaximumLifetime.Duration,
-			LastUsedUpdateInterval: auth.PersonalAccessTokens.LastUsedUpdateInterval.Duration,
-			MaximumPerUser:         auth.PersonalAccessTokens.MaximumPerUser,
-		},
-		AccountRecovery: accountRecoveryPolicyFromConfig(auth),
-		MFA: identity.MFAPolicy{
-			Enabled:           auth.MFA.Enabled,
-			Issuer:            auth.MFA.Issuer,
-			SetupTTL:          auth.MFA.SetupTTL.Duration,
-			RecoveryCodeCount: auth.MFA.RecoveryCodeCount,
-		},
-		ExternalAuth:              externalAuthenticationPolicyFromConfig(auth, cfg.Server.PublicURL, capabilities.nodeID),
-		RecentAuthenticationTTL:   auth.RecentAuthenticationTTL.Duration,
+		AssistantGateway:     gateway,
+		Store:                capabilities.persistence,
+		SettingsSealer:       capabilities.settingsSealer,
+		JobNotifications:     capabilities.jobNotifications,
+		Cache:                cache,
+		MailDeliverySender:   mailer,
+		MailTemplateRenderer: mailRenderer,
+		MailDeliveryRecorder: mailDeliveryRecorder,
+		MailMetricsReader:    mailMetricsReader,
+		MFASecretSealer:      mfaSecretSealer,
+		MailSecretSealer:     mailSecretSealer,
+		Registry:             identityProviders(capabilities.externalAuthentication),
+		FileContent:          content,
+		DesktopBuildCatalog:  desktopBuilds,
+		NodeID:               capabilities.nodeID,
+		Hostname:             capabilities.hostname,
+		PublicURL:            cfg.Server.PublicURL,
+		ExecutionEnabled:     cfg.Execution.Enabled,
+		AssistantEnabled:     cfg.Assistant.Enabled,
+		AssistantProviders:   providerNames,
+		SupportAddress:       cfg.Mail.SupportAddress, CurrentSupportAddress: currentSupportAddress,
+		LoopbackHTTPDevelopment:   explicitLoopbackHTTPDevelopment(cfg.Server.PublicURL),
+		Password:                  policies.Password,
+		Sessions:                  policies.Sessions,
+		LoginRateLimit:            policies.LoginRateLimit,
+		PersonalAccessToken:       policies.PersonalAccessToken,
+		AccountRecovery:           policies.Recovery,
+		MFA:                       policies.MFA,
+		ExternalAuth:              policies.External,
+		RecentAuthenticationTTL:   policies.RecentTTL,
 		AuthenticationDiagnostics: log,
 		RealtimeDiagnostics:       log,
 		RecoveryDiagnostics:       log,
@@ -228,4 +222,33 @@ func assistantGateway(cfg config.Assistant) (assistant.ModelGateway, error) {
 		providers[provider.Name] = gateway
 	}
 	return modelgateway.NewRouter(providers), nil
+}
+
+func authenticationSettings(auth config.Authentication, publicURL, nodeID string) identity.AuthenticationSettings {
+	return identity.AuthenticationSettings{
+		Password: passwordPolicyFromConfig(auth),
+		Sessions: sessionPolicyFromConfig(auth),
+		LoginRateLimit: identity.LoginRateLimitPolicy{
+			Window:                     auth.LoginRateLimit.Window.Duration,
+			MaximumAttempts:            auth.LoginRateLimit.MaximumAttempts,
+			MaximumSourceAttempts:      auth.LoginRateLimit.MaximumSourceAttempts,
+			AccountFailuresBeforeDelay: auth.LoginRateLimit.AccountFailuresBeforeDelay,
+			MaximumAccountFailureDelay: auth.LoginRateLimit.MaximumAccountFailureDelay.Duration,
+		},
+		PersonalAccessToken: identity.PersonalAccessTokenPolicy{
+			MinimumLifetime:        auth.PersonalAccessTokens.MinimumLifetime.Duration,
+			MaximumLifetime:        auth.PersonalAccessTokens.MaximumLifetime.Duration,
+			LastUsedUpdateInterval: auth.PersonalAccessTokens.LastUsedUpdateInterval.Duration,
+			MaximumPerUser:         auth.PersonalAccessTokens.MaximumPerUser,
+		},
+		Recovery: accountRecoveryPolicyFromConfig(auth),
+		MFA: identity.MFAPolicy{
+			Enabled:           auth.MFA.Enabled,
+			Issuer:            auth.MFA.Issuer,
+			SetupTTL:          auth.MFA.SetupTTL.Duration,
+			RecoveryCodeCount: auth.MFA.RecoveryCodeCount,
+		},
+		External:  externalAuthenticationPolicyFromConfig(auth, publicURL, nodeID),
+		RecentTTL: auth.RecentAuthenticationTTL.Duration,
+	}
 }

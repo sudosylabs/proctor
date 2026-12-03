@@ -63,6 +63,7 @@ const (
 	AttemptPurposePublicRegistration
 	authenticationAttemptPurposeReauthentication
 	authenticationAttemptPurposeMFA
+	authenticationAttemptPurposeSettingsTest
 )
 
 func (p AttemptPurpose) keySegment() (string, bool) {
@@ -75,6 +76,8 @@ func (p AttemptPurpose) keySegment() (string, bool) {
 		return "external-authentication", true
 	case authenticationAttemptPurposeInstallationBootstrap:
 		return "installation-bootstrap", true
+	case authenticationAttemptPurposeSettingsTest:
+		return "settings-test", true
 	case authenticationAttemptPurposeMailTest:
 		return "mail-test", true
 	case AttemptPurposeInvitation:
@@ -214,6 +217,11 @@ func (a *AttemptAccounting) AccountMailTest(
 	maximum int,
 ) (bool, error) {
 	return a.Account(ctx, authenticationAttemptPurposeMailTest, "", window, IdentityAttemptLimit(userID.String(), maximum))
+}
+
+// AccountSettingsTest bounds draft tests per user across settings categories.
+func (a *AttemptAccounting) AccountSettingsTest(ctx context.Context, userID model.UserID, window time.Duration, maximum int) (bool, error) {
+	return a.Account(ctx, authenticationAttemptPurposeSettingsTest, "", window, IdentityAttemptLimit(userID.String(), maximum))
 }
 
 func (a *AttemptAccounting) reset(

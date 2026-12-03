@@ -10,6 +10,7 @@
 
 DROP TABLE IF EXISTS certificate_settings;
 DROP TABLE IF EXISTS key_rotation_settings;
+DROP TABLE IF EXISTS pending_settings;
 DROP TABLE IF EXISTS node_settings;
 DROP TABLE IF EXISTS key_settings;
 DROP TABLE IF EXISTS revision_settings;

@@ -94,7 +94,7 @@ func TestPluginSettingsStore(t *testing.T, stores store.Store) {
 	require.Equal(t, int64(2), disabled.Settings.Revision)
 
 	another := &store.PluginSettingsReplacement{
-		ActorID: bootstrap.Administrator.ID, PluginID: "cas", ExpectedRevision: 0,
+		ActorID: bootstrap.Administrator.ID, PluginID: "archive", ExpectedRevision: 0,
 		Change: model.PluginSettingsChange{Enabled: true, Settings: json.RawMessage(`{}`)},
 	}
 	preparePluginSettingsAttempt(t, ctx, stores, bootstrap.Institution.ID, bootstrap.Administrator.ID, another)
@@ -104,7 +104,7 @@ func TestPluginSettingsStore(t *testing.T, stores store.Store) {
 	listed, err = stores.PluginSettings().List(ctx)
 	require.NoError(t, err)
 	require.Len(t, listed, 2)
-	require.Equal(t, model.PluginID("cas"), listed[0].PluginID, "ordered by plugin ID")
+	require.Equal(t, model.PluginID("archive"), listed[0].PluginID, "ordered by plugin ID")
 	require.Equal(t, model.PluginID("display-topology"), listed[1].PluginID)
 	require.False(t, listed[1].Enabled)
 	count, err = stores.PluginSettings().ChangeCount(ctx)

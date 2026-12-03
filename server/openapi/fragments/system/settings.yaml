@@ -189,7 +189,7 @@ paths:
       operationId: saveInstallationSettings
       summary: Save a settings draft
       description: >-
-        Checks every expected revision before committing. Only Log can be edited. A retry of a committed request with
+        Checks every expected revision before committing. All categories support edits. Restart changes and feature enablement require passing draft checks. A retry of a committed request with
         its original revisions returns a conflict. Sensitive edits require recent strong authentication.
         An invalid draft returns settings.invalid with the same settings paths and validation problems as preview in the fields map.
       tags:
@@ -205,6 +205,9 @@ paths:
         - settings.not_found
         - request.invalid
         - settings.revision_conflict
+        - settings.storage_move_conflict
+        - settings.test.failed
+        - settings.test.rate_limited
         - settings.data_key_conflict
         - settings.editing_unavailable
         - settings.invalid
@@ -290,6 +293,16 @@ paths:
               example:
                 category: Log
                 revision: 4
+                lockout_risk: false
+        '202':
+          description: Scheduled for the next interval with no open sitting or active attempt.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsChangedResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -300,6 +313,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -400,9 +415,11 @@ paths:
                 changes:
                   - path: Log.Targets.0.Level
                     apply: live
+                    lockout_risk: false
                     affects_exams: false
                     reauthenticate: false
                     notify_administrators: false
+                lockout_risk: false
                 affects_exams: false
                 reauthenticate: false
         '400':
@@ -422,8 +439,8 @@ paths:
   /api/v1/settings/{category}/test:
     post:
       operationId: testInstallationSettings
-      summary: Check draft test availability
-      description: Draft testers are currently unavailable. Returns the availability flag without running the proposed settings.
+      summary: Test a settings draft
+      description: Runs the category checks against an unsaved draft and identifies the node that performed the checks. The draft stays unsaved even when every check passes.
       tags:
         - Settings
       x-proctor-auth: session_required
@@ -435,6 +452,9 @@ paths:
         - resource.not_found
         - settings.unavailable
         - settings.not_found
+        - settings.revision_conflict
+        - settings.invalid
+        - settings.test.rate_limited
         - request.invalid
         - authentication.required
         - authentication.token_invalid
@@ -461,7 +481,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SettingsPreviewRequest'
+              $ref: '#/components/schemas/SettingsTestRequest'
             example:
               value:
                 MaxFieldBytes: 4096
@@ -499,7 +519,7 @@ paths:
         description: The complete category value. Include the previously read revision map to validate against a known snapshot.
       responses:
         '200':
-          description: Check draft test availability
+          description: Test a settings draft
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -508,7 +528,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/SettingsTestResponse'
               example:
-                available: false
+                tested_on:
+                  id: ybndrfg8ejkmcpqxot1uwisza3
+                  hostname: node-a
+                checks:
+                  - code: settings.check.validation
+                    passed: true
+                    message: The draft passed validation.
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -517,6 +543,10 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -699,6 +729,9 @@ paths:
         - settings.not_found
         - request.invalid
         - settings.revision_conflict
+        - settings.storage_move_conflict
+        - settings.test.failed
+        - settings.test.rate_limited
         - settings.data_key_conflict
         - settings.editing_unavailable
         - settings.invalid
@@ -768,6 +801,73 @@ paths:
               example:
                 category: Log
                 revision: 4
+                lockout_risk: false
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/settings/pending/{pending_id}:
+    delete:
+      operationId: cancelPendingSettings
+      summary: Cancel a deferred settings change
+      description: Cancels a pending change. Requires the author's session or the category manage permission.
+      x-codeSamples:
+        - lang: Shell
+          label: Cancel a pending settings change
+          source: |-
+            curl --request DELETE \
+              --header "Authorization: Bearer ${ACCESS_TOKEN}" \
+              "${PROCTOR_URL}/api/v1/settings/pending/${PENDING_ID}"
+      tags:
+        - Settings
+      x-proctor-auth: session_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - authorization.denied
+        - authorization.request.invalid
+        - authorization.unavailable
+        - resource.not_found
+        - settings.unavailable
+        - settings.not_found
+        - settings.revision_conflict
+        - authentication.csrf.invalid
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: pending_id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: The deferred change identifier.
+      responses:
+        '204':
+          description: Cancel a deferred settings change
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -874,6 +974,7 @@ components:
       type: object
       additionalProperties: false
       required:
+        - lockout_risk
         - path
         - type
         - label_key
@@ -885,8 +986,11 @@ components:
         - apply
         - affects_exams
         - reauthenticate
+        - enables_feature
         - notify_administrators
       properties:
+        lockout_risk:
+          type: boolean
         path:
           type: string
         type:
@@ -938,6 +1042,8 @@ components:
         affects_exams:
           type: boolean
         reauthenticate:
+          type: boolean
+        enables_feature:
           type: boolean
         notify_administrators:
           type: boolean
@@ -1037,6 +1143,30 @@ components:
         - value
         - expected_revisions
       properties:
+        apply_when_idle:
+          type: boolean
+          description: Queue an exam-affecting change until no exam is running.
+        value:
+          type: object
+          description: >-
+            Category settings keyed by the exact field names described by the settings schema. Reads mask stored secrets
+            as eight asterisks.
+        expected_revisions:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 1
+          description: Expected revisions of every settings category in the validated snapshot.
+    SettingsTestRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - value
+      properties:
+        send_to_me:
+          type: boolean
+          description: For Mail, send one test message to the verified address of the authenticated caller.
         value:
           type: object
           description: >-
@@ -1089,24 +1219,36 @@ components:
       type: object
       additionalProperties: false
       required:
+        - lockout_risk
         - category
         - revision
       properties:
+        lockout_risk:
+          type: boolean
+        pending_id:
+          type: string
+          description: Identifier of the scheduled change.
         category:
           $ref: '#/components/schemas/SettingsCategoryKey'
         revision:
           type: integer
           format: int64
           minimum: 1
+        warnings:
+          type: array
+          items: {type: string}
     SettingsPreviewResponse:
       type: object
       additionalProperties: false
       required:
+        - lockout_risk
         - errors
         - changes
         - affects_exams
         - reauthenticate
       properties:
+        lockout_risk:
+          type: boolean
         errors:
           type: array
           items:
@@ -1130,6 +1272,7 @@ components:
               - apply
               - affects_exams
               - reauthenticate
+              - lockout_risk
               - notify_administrators
             properties:
               path:
@@ -1143,6 +1286,8 @@ components:
                 type: boolean
               reauthenticate:
                 type: boolean
+              lockout_risk:
+                type: boolean
               notify_administrators:
                 type: boolean
         affects_exams:
@@ -1155,10 +1300,27 @@ components:
       type: object
       additionalProperties: false
       required:
-        - available
+        - tested_on
+        - checks
       properties:
-        available:
-          type: boolean
+        tested_on:
+          type: object
+          additionalProperties: false
+          required: [id, hostname]
+          properties:
+            id: {type: string}
+            hostname: {type: string}
+        checks:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [code, passed, message]
+            properties:
+              field: {type: string, description: Path to the item checked in the draft.}
+              code: {type: string}
+              passed: {type: boolean}
+              message: {type: string}
     SettingsHistoryItem:
       type: object
       additionalProperties: false
@@ -1218,6 +1380,7 @@ components:
         - hostname
         - advertised_address
         - applied_revisions
+        - apply_errors
         - pending_restarts
         - fallbacks
       properties:
@@ -1236,6 +1399,11 @@ components:
             type: integer
             format: int64
             minimum: 0
+        apply_errors:
+          type: object
+          description: A stable failure code per category this node could not apply.
+          additionalProperties:
+            type: string
         pending_restarts:
           type: array
           items:
@@ -1265,8 +1433,20 @@ components:
       additionalProperties: false
       required:
         - nodes
+        - pending
         - checklist
       properties:
+        pending:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, category, author_id, created_at]
+            properties:
+              id: {type: string}
+              category: {$ref: '#/components/schemas/SettingsCategoryKey'}
+              author_id: {type: string}
+              created_at: {type: string, format: date-time}
         nodes:
           type: array
           items:

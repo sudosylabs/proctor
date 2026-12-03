@@ -14,19 +14,20 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sudosylabs/proctor/server/config"
+
 	"github.com/sudosylabs/proctor/server/model"
-	"github.com/sudosylabs/proctor/server/plugin"
 )
 
 // ProfileMapper maps one provider's released attributes to an Assertion.
 type ProfileMapper struct {
 	providerID    string
 	autoProvision bool
-	claims        ClaimMapping
+	claims        config.ClaimMapping
 }
 
 // NewProfileMapper returns the mapper for the provider providerID names.
-func NewProfileMapper(providerID string, autoProvision bool, claims ClaimMapping) *ProfileMapper {
+func NewProfileMapper(providerID string, autoProvision bool, claims config.ClaimMapping) *ProfileMapper {
 	return &ProfileMapper{providerID: providerID, autoProvision: autoProvision, claims: claims}
 }
 
@@ -35,7 +36,7 @@ func (m *ProfileMapper) ProviderID() string {
 	return m.providerID
 }
 
-func (m *ProfileMapper) Claims() ClaimMapping {
+func (m *ProfileMapper) Claims() config.ClaimMapping {
 	return m.claims
 }
 
@@ -45,7 +46,7 @@ func (m *ProfileMapper) Assertion(
 	values map[string][]string,
 	emailVerified bool,
 	authenticatedAt time.Time,
-) (plugin.Assertion, error) {
+) (Assertion, error) {
 	first := func(name string) string {
 		if items := values[name]; len(items) != 0 {
 			return strings.TrimSpace(items[0])
@@ -57,7 +58,7 @@ func (m *ProfileMapper) Assertion(
 		utf8.RuneCountInString(subject) > model.IdentitySubjectMaxRunes ||
 		!utf8.ValidString(subject) ||
 		model.SanitizeUnicode(subject) != subject {
-		return plugin.Assertion{}, InvalidResponse(
+		return Assertion{}, InvalidResponse(
 			"map external identity",
 			fmt.Errorf("provider returned an invalid subject"),
 		)
@@ -70,21 +71,21 @@ func (m *ProfileMapper) Assertion(
 		homeOrganization,
 		m.claims.AllowedHomeOrganizations,
 	) {
-		return plugin.Assertion{}, Rejected(
+		return Assertion{}, Rejected(
 			"map external identity",
 			fmt.Errorf("provider returned an unauthorized home organization"),
 		)
 	}
 
-	strength := plugin.AuthenticationSingleFactor
+	strength := AuthenticationSingleFactor
 	if providerClaimMatches(
 		values[m.claims.MultiFactorAttribute],
 		m.claims.MultiFactorValues,
 	) {
-		strength = plugin.AuthenticationMultiFactor
+		strength = AuthenticationMultiFactor
 	}
 
-	assertion := plugin.Assertion{
+	assertion := Assertion{
 		Subject:          subject,
 		Username:         first(m.claims.Username),
 		Email:            first(m.claims.Email),
@@ -113,7 +114,7 @@ func (m *ProfileMapper) Assertion(
 		// Validate profile fields only; ID/timestamps are assigned at provision time.
 		candidate.PrepareCreate(model.NewUserID(), model.NowUTC())
 		if err := candidate.Validate(); err != nil {
-			return plugin.Assertion{}, InvalidResponse(
+			return Assertion{}, InvalidResponse(
 				"map external identity",
 				fmt.Errorf("provider returned invalid provisioning claims"),
 			)

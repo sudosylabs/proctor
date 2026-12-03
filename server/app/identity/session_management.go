@@ -89,6 +89,7 @@ func (s *Service) RenameSession(
 	inv invocation.Invocation,
 	command RenameSessionCommand,
 ) (*model.Session, error) {
+	s = s.forOperation()
 	principal := inv.Principal()
 	at := model.TimeUTC(s.now())
 	if err := requireInteractiveSessionAssurance(principal, false, at, s.recentAuthenticationTTL); err != nil {

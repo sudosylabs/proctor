@@ -31,36 +31,9 @@ plugin's secrets, such as a service token. Changing them needs a restart.
 
 | Plugin | ID | Default |
 | --- | --- | --- |
-| The CAS sign-in protocol for [external authentication providers](./authentication.mdx) | `cas` | On |
-| The OpenID Connect sign-in protocol for [external authentication providers](./authentication.mdx) | `oidc` | On |
 | The zip encoding of Exam exports | `export.zip` | Always on |
 
 `export.zip` is required and cannot be turned off. If it fails to start,
 Exam exports are unavailable and the server logs a warning.
 
-When `cas` or `oidc` is turned off or fails, the server keeps running. Each
-configured provider of that type is left out of sign-in, and a warning naming
-the provider is logged at startup, on every reload, and whenever plugins
-change. Turning the plugin back on restores its providers. Every other provider,
-and local sign-in, keep working. If the Access Policy turns local sign-in off
-and the only provider is affected, nobody can sign in until the plugin is
-back. Use `proctor administrator recover` on the host in that case.
-
-A plugin that needs a secret reads it from the file:
-
-```json
-{
-  "Plugins": {
-    "example-plugin": {"Secrets": {"token": "<from your secret store>"}}
-  }
-}
-```
-
-## When a plugin fails
-
-A plugin that fails to start, or does not finish starting within 30 seconds,
-is left out, and the server starts and serves without it. After a plugin
-panics three times, Proctor stops calling it until its settings change or
-the server restarts. Either way the reason is in the server log, labeled with
-the plugin's ID. Signed-in clients can list the plugins that are active with
-`GET /api/v1/system/plugins`.
+A settings draft checks each compiled plugin’s secrets before the change is saved for restart. Use the Authentication category to configure external sign-in.

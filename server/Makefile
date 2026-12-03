@@ -159,9 +159,10 @@ integration-all:
 	@set -eu; \
 	cleanup() { $(COMPOSE) down --remove-orphans; }; \
 	trap cleanup EXIT INT TERM; \
-	$(COMPOSE) up --detach --wait postgres redis mailpit; \
+	$(COMPOSE) up --detach --wait postgres redis mailpit minio; \
 	packages=$$(go list ./... | grep -v '/cmd/ptool/devseed$$'); \
 	PROCTOR_TEST_DATABASE_URL='$(PROCTOR_TEST_DATABASE_URL)' \
+	PROCTOR_TEST_S3_ENDPOINT='$(PROCTOR_TEST_S3_ENDPOINT)' \
 	PROCTOR_TEST_REDIS_ADDRESS='$(PROCTOR_TEST_REDIS_ADDRESS)' \
 	PROCTOR_TEST_MAIL_SMTP_ADDRESS='$(PROCTOR_TEST_MAIL_SMTP_ADDRESS)' \
 	PROCTOR_TEST_MAILPIT_HTTP_URL='$(PROCTOR_TEST_MAILPIT_HTTP_URL)' \
@@ -193,8 +194,9 @@ integration-changed:
 	@set -eu; \
 	cleanup() { $(COMPOSE) down --remove-orphans; }; \
 	trap cleanup EXIT INT TERM; \
-	$(COMPOSE) up --detach --wait postgres redis mailpit; \
+	$(COMPOSE) up --detach --wait postgres redis mailpit minio; \
 	PROCTOR_TEST_DATABASE_URL='$(PROCTOR_TEST_DATABASE_URL)' \
+	PROCTOR_TEST_S3_ENDPOINT='$(PROCTOR_TEST_S3_ENDPOINT)' \
 	PROCTOR_TEST_REDIS_ADDRESS='$(PROCTOR_TEST_REDIS_ADDRESS)' \
 	PROCTOR_TEST_MAIL_SMTP_ADDRESS='$(PROCTOR_TEST_MAIL_SMTP_ADDRESS)' \
 	PROCTOR_TEST_MAILPIT_HTTP_URL='$(PROCTOR_TEST_MAILPIT_HTTP_URL)' \

@@ -701,6 +701,9 @@ func (s *SQLExamAttemptScreenClipStore) RecordScreenClipChunk(ctx context.Contex
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (struct{}, error) {
+		if err := guardStorageUpload(ctx, tx); err != nil {
+			return struct{}{}, err
+		}
 		clip, _, err := lockLiveScreenClip(ctx, tx, input.Access, input.ClipID)
 		if err != nil {
 			return struct{}{}, err

@@ -38,6 +38,7 @@ func (s *Service) RefreshSession(
 	_ invocation.Invocation,
 	command RefreshSessionCommand,
 ) (_ *model.Session, _ *model.AuthenticationTokens, resultErr error) {
+	s = s.forOperation()
 	defer func() { operational.Record(s.operational, "authentication", "refresh", resultErr) }()
 	rawRefreshToken := command.RefreshToken
 	if !validRawCredential(rawRefreshToken) {
@@ -82,7 +83,7 @@ func (s *Service) RefreshSession(
 	}
 
 	settings := s.sessionPolicy
-	lifetimes, err := s.sessionLifetimes(ctx)
+	lifetimes, err := s.issuedSessionLifetimes(ctx, session)
 	if err != nil {
 		return nil, nil, err
 	}

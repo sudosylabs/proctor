@@ -711,6 +711,12 @@ codes:
     description: "The Starter Workspace upload expired before it was committed."
   - code: exam.unavailable
     description: "The Exam operation failed; retry later."
+  - code: file.storage_moving
+    status: 503
+    reason: "Uploads resume after live nodes switch file storage."
+    description: "File storage is moving. Try the upload again shortly."
+    retry_after: 1
+    transport: true
   - code: health.not_live
     status: 503
     reason: "Health probes report a failed check as 503."
@@ -913,6 +919,13 @@ codes:
   - code: settings.revision_conflict
     description: "A category revision changed since this draft was validated."
     transport: true
+  - code: settings.storage_move_conflict
+    description: "Changing the file storage location would leave existing files behind."
+    transport: true
+  - code: settings.test.failed
+    description: "A required settings test failed."
+  - code: settings.test.rate_limited
+    description: "Too many settings tests. Wait before testing again."
   - code: settings.unavailable
     description: "Installation settings could not be read or changed."
     transport: true

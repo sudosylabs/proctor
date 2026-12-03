@@ -20,12 +20,10 @@ import (
 
 // contributions is what active plugins registered, in activation order.
 type contributions struct {
-	identityTypes []*guardedIdentityProviderType
 	exportFormats []*guardedExportFormat
 }
 
 func (c *contributions) discard(e *entry) {
-	c.identityTypes = slices.DeleteFunc(c.identityTypes, func(t *guardedIdentityProviderType) bool { return t.entry == e })
 	c.exportFormats = slices.DeleteFunc(c.exportFormats, func(f *guardedExportFormat) bool { return f.entry == e })
 }
 

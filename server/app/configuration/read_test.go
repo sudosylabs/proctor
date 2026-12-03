@@ -57,6 +57,7 @@ func TestSettingsPreviewUsesDraftRulesAndReadsActivityOnlyForExamChanges(t *test
 	preview, err := s.Preview(t.Context(), inv, "Log", value, revisions)
 	require.NoError(t, err)
 	require.Equal(t, []FieldProblem{{Path: "Log.MaxFieldBytes", Message: "must be between 256 and 1048576"}}, preview.Errors)
+	require.False(t, preview.LockoutRisk)
 	require.False(t, preview.AffectsExams)
 	require.False(t, preview.Reauthenticate)
 	require.Nil(t, preview.Activity)
@@ -78,11 +79,15 @@ func TestSettingsPreviewUsesDraftRulesAndReadsActivityOnlyForExamChanges(t *test
 	preview, err = s.Preview(t.Context(), inv, "Server", value, revisions)
 	require.NoError(t, err)
 	require.Empty(t, preview.Errors)
+	require.True(t, preview.LockoutRisk)
 	require.True(t, preview.AffectsExams)
 	require.True(t, preview.Reauthenticate)
 	require.Equal(t, &Activity{ActiveAttempts: 8}, preview.Activity)
 	require.Equal(t, 1, activity.calls)
 	require.Nil(t, persistence.save, "preview never writes")
+	saved, err := s.Save(t.Context(), inv, "Server", value, revisions)
+	require.NoError(t, err)
+	require.True(t, saved.LockoutRisk)
 }
 
 func TestSettingsPreviewMarksAnExplicitSecretAsChanged(t *testing.T) {
@@ -114,7 +119,7 @@ func TestSettingsPreviewMarksAnExplicitSecretAsChanged(t *testing.T) {
 	}
 
 	expected := config.SettingChange{
-		Path: "Mail.SMTP.Password", Apply: config.SettingsRestart, AffectsExams: true, Reauthenticate: true, NotifyAdministrators: true,
+		Path: "Mail.SMTP.Password", Apply: config.SettingsLive, AffectsExams: false, Reauthenticate: true,
 	}
 	current := read(cfg.Mail.SMTP.Password)
 	require.Contains(t, current.Changes, expected)
@@ -126,6 +131,10 @@ func TestSettingsPreviewMarksAnExplicitSecretAsChanged(t *testing.T) {
 type checklistStore struct {
 	editStore
 	nodes int
+}
+
+func (s *checklistStore) ListPending(context.Context) ([]store.PendingSettings, error) {
+	return nil, nil
 }
 
 func (s *checklistStore) ListLiveNodes(context.Context) ([]store.SettingsNode, error) {
@@ -179,7 +188,7 @@ func TestSettingsSetupChecklist(t *testing.T) {
 			cfg.Mail.SecretSealing.EncryptionKey = raw
 		}, done: []string{"mail"}},
 		{name: "external sign-in", change: func(cfg *config.Config) {
-			cfg.Authentication.External.Providers = []config.ExternalAuthenticationProvider{{ID: "cas", Type: "cas", DisplayName: "CAS", Enabled: true}}
+			cfg.Authentication.External.Providers = []config.ExternalAuthenticationProvider{{ID: "cas", Type: "cas", DisplayName: "CAS", Enabled: true, BaseURL: "https://cas.example.edu", ValidationPath: "/validate", Timeout: config.Duration{Duration: time.Second}, MaxResponseBytes: 2048, Claims: config.ClaimMapping{Subject: "user"}}}
 		}, done: []string{"sign_in"}},
 		{name: "setup closed with local login", closed: true, localLogin: true, done: []string{"setup_secret", "sign_in"}},
 		{name: "setup closed with local login disabled", closed: true, done: []string{"setup_secret"}},

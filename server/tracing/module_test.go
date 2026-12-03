@@ -251,3 +251,37 @@ func (s *correlatingUserStore) GetByEmail(ctx context.Context, _ string) (*model
 	s.ctx = ctx
 	return nil, errors.New("lookup failed")
 }
+
+func TestTracingReloadDrainsSpansToTheirStartingCollector(t *testing.T) {
+	collector := func() (*httptest.Server, chan struct{}) {
+		received := make(chan struct{}, 2)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK); received <- struct{}{} }))
+		t.Cleanup(srv.Close)
+		return srv, received
+	}
+	first, oldSent := collector()
+	second, newSent := collector()
+	cfg := config.Default().Tracing
+	cfg.Enabled = true
+	cfg.SampleRatio = 1
+	cfg.EndpointURL = first.URL + "/v1/traces"
+	module, err := New(cfg, Identity{}, nil)
+	require.NoError(t, err)
+	_, old := module.StartRequest(t.Context(), route.TracedRequest{Method: "GET"})
+	cfg.EndpointURL = second.URL + "/v1/traces"
+	require.NoError(t, module.Apply(cfg))
+	_, next := module.StartRequest(t.Context(), route.TracedRequest{Method: "POST"})
+	next.End(201)
+	old.End(200)
+	require.NoError(t, module.Close(t.Context()))
+	select {
+	case <-oldSent:
+	default:
+		t.Fatal("starting collector did not receive its span")
+	}
+	select {
+	case <-newSent:
+	default:
+		t.Fatal("replacement collector did not receive the new span")
+	}
+}

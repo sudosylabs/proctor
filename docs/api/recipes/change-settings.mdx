@@ -10,8 +10,7 @@ maturity: preview
 Use a System Administrator Session. Reads require `settings.view`. Saving
 and rolling back require the category's manage permission, such as
 `log_settings.manage`. Sensitive field changes also require recent strong
-authentication. The API currently accepts changes to `Log`. Operators can
-recover other categories from the host command line.
+authentication. This example edits `Log`. The same workflow applies to every category.
 [Settings API reference](/api/reference/settings/)
 
 1. Read `GET /api/v1/settings/schema` for translated labels and help,
@@ -26,14 +25,17 @@ recover other categories from the host command line.
    `expected_revisions`. Check the returned field errors and changes.
    The preview signals when recent strong authentication is needed.
    For drafts that affect exams, it also returns current activity counts.
-4. Send that draft to `PUT /api/v1/settings/Log`. On
+4. Test the unsaved value and expected revisions with `POST /api/v1/settings/Log/test`. Inspect the answering node and each check. Enabling a feature and changing a restart field both require a successful check when saving.
+5. Send that draft to `PUT /api/v1/settings/Log`. On
    `settings.revision_conflict`, fetch a fresh snapshot and review the draft
    again. If the server reports `settings.data_key_conflict`, retry the draft.
    An invalid draft returns the preview's validation problems keyed by field
    path. A successful response gives the category and its new revision.
-5. Read `GET /api/v1/settings/status` to see which live nodes have applied
+6. Read `GET /api/v1/settings/status` to see which live nodes have applied
    the revision. The response includes pending restarts, fallback revisions
-   and the setup checklist.
+   and the setup checklist. An apply failure leaves the node at its previous working revision.
+
+For an exam-affecting draft, send `apply_when_idle: true` with the save to defer it until exam activity clears. The response identifies the pending change. The worker rechecks the author's permission and revision map. Use `DELETE /api/v1/settings/pending/{pending_id}` to cancel it.
 
 Use `GET /api/v1/settings/Log/history` to page through revision metadata and
 `GET /api/v1/settings/Log/history/1` to inspect a masked saved value. When

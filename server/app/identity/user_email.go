@@ -47,6 +47,7 @@ func (s *Service) ChangeUserEmail(
 	inv invocation.Invocation,
 	command ChangeUserEmailCommand,
 ) (*UserEmailState, error) {
+	s = s.forOperation()
 	if s.authorizer == nil {
 		return nil, apperror.New("administration.unavailable")
 	}
@@ -117,6 +118,7 @@ func (s *Service) VerifyUserEmailPrivileged(
 	inv invocation.Invocation,
 	id model.UserID,
 ) (*UserEmailState, error) {
+	s = s.forOperation()
 	if s.authorizer == nil {
 		return nil, apperror.New("administration.unavailable")
 	}
@@ -265,6 +267,7 @@ func (s *Service) CompleteEmailChangeUndo(
 	inv invocation.Invocation,
 	command CompleteEmailChangeUndoCommand,
 ) error {
+	s = s.forOperation()
 	if err := s.checkAccountRecoveryRateLimit(
 		ctx,
 		accountRecoveryAttemptEmailChangeUndoComplete,

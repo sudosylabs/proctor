@@ -184,7 +184,7 @@ func (s *Service) ResendInvitation(
 		}
 
 		if invitationPurposeRequiresInteractiveBatch(current.Invitation.Purpose) {
-			if err = access.RequireStrongRecentSession(inv.Principal(), s.now(), s.recentAuthenticationTTL); err != nil {
+			if err = access.RequireStrongRecentSession(inv.Principal(), s.now(), s.live.Recent(s.recentAuthenticationTTL)); err != nil {
 				return InvitationAdministrationView{}, err
 			}
 		}
@@ -333,7 +333,7 @@ func (s *Service) RevokeInvitation(
 		}
 
 		if invitationPurposeRequiresInteractiveBatch(current.Invitation.Purpose) {
-			if err = access.RequireStrongRecentSession(inv.Principal(), s.now(), s.recentAuthenticationTTL); err != nil {
+			if err = access.RequireStrongRecentSession(inv.Principal(), s.now(), s.live.Recent(s.recentAuthenticationTTL)); err != nil {
 				return InvitationAdministrationView{}, err
 			}
 		}

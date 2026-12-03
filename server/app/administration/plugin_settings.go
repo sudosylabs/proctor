@@ -92,7 +92,7 @@ func (s *Service) ReplacePluginSettings(
 	inv invocation.Invocation,
 	command ReplacePluginSettingsCommand,
 ) (PluginView, error) {
-	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.recentAuthenticationTTL); err != nil {
+	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.live.Recent(s.recentAuthenticationTTL)); err != nil {
 		return PluginView{}, err
 	}
 	institution, resource, err := s.authorizePlugins(ctx, inv)

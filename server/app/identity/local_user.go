@@ -37,6 +37,7 @@ func (s *Service) CreateLocalUser(
 	ctx context.Context,
 	command CreateLocalUserCommand,
 ) (*model.User, error) {
+	s = s.forOperation()
 	hash, err := s.hasher.Hash(ctx, command.Password)
 	if err != nil {
 		return nil, PasswordHashError(err, "authentication.internal")

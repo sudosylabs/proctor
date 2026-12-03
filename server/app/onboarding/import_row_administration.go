@@ -54,7 +54,7 @@ func (s *Service) resolveAcademicAdministrationImportRow(
 	row.TargetRevision = revision
 
 	if operation.requiresStrongRecentSession() {
-		if err = access.RequireStrongRecentSession(inv.Principal(), s.now(), s.recentAuthenticationTTL); err != nil {
+		if err = access.RequireStrongRecentSession(inv.Principal(), s.now(), s.live.Recent(s.recentAuthenticationTTL)); err != nil {
 			return err
 		}
 	}

@@ -73,6 +73,18 @@ func (Plugin) Manifest() plugin.Manifest {
 	return plugin.Manifest{ID: "export.zip", Name: "Zip export", EnabledByDefault: true, Required: true}
 }
 
+// ValidateSecrets checks that no credentials were supplied to the local exporter.
+func (Plugin) ValidateSecrets(_ context.Context, raw json.RawMessage) error {
+	if len(plugin.PresentDocument(raw)) == 0 {
+		return nil
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil || len(fields) != 0 {
+		return errors.New("zip export accepts no secrets")
+	}
+	return nil
+}
+
 // Activate offers the zip exam export format.
 func (Plugin) Activate(_ context.Context, host plugin.Host) error {
 	return host.AddExportFormat(zipExportFormat{})

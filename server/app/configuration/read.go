@@ -54,6 +54,7 @@ type CategoryView struct {
 
 // Preview describes validation problems and the effects of applying a draft.
 type Preview struct {
+	LockoutRisk    bool                   `json:"lockout_risk"`
 	Errors         []FieldProblem         `json:"errors"`
 	Changes        []config.SettingChange `json:"changes"`
 	AffectsExams   bool                   `json:"affects_exams"`
@@ -76,6 +77,7 @@ type Activity struct {
 
 // Status reports the live nodes and computed setup checklist.
 type Status struct {
+	Pending   []store.PendingSettings
 	Nodes     []store.SettingsNode `json:"nodes"`
 	Checklist []ChecklistItem      `json:"checklist"`
 }
@@ -91,7 +93,11 @@ func (s *Service) Schema(ctx context.Context, inv invocation.Invocation) ([]conf
 	if err := s.authorize(ctx, inv, model.ActionSettingsView); err != nil {
 		return nil, err
 	}
-	return config.DescribeSettings(), nil
+	descriptions := config.DescribeSettings()
+	for i := range descriptions {
+		descriptions[i].TestAvailable = s.tests.Registry[descriptions[i].Category] != nil
+	}
+	return descriptions, nil
 }
 
 // List reads one masked snapshot of all the settings categories.
@@ -176,6 +182,7 @@ func (s *Service) Preview(ctx context.Context, inv invocation.Invocation, catego
 		preview.Errors = draftProblems(category, prepared.draftError)
 	}
 	for _, change := range preview.Changes {
+		preview.LockoutRisk = preview.LockoutRisk || change.LockoutRisk
 		preview.AffectsExams = preview.AffectsExams || change.AffectsExams
 		preview.Reauthenticate = preview.Reauthenticate || change.Reauthenticate
 	}
@@ -260,15 +267,6 @@ func sameValidationMember(jsonKey, validatorName string) bool {
 	return strings.EqualFold(jsonKey, strings.ReplaceAll(validatorName, "_", ""))
 }
 
-// TestAvailable reports whether a category has a registered draft tester.
-func (s *Service) TestAvailable(ctx context.Context, inv invocation.Invocation, category config.Category) (bool, error) {
-	if err := s.authorize(ctx, inv, model.Action(category.ManagePermission())); err != nil {
-		return false, err
-	}
-	description, _ := category.Description()
-	return description.TestAvailable, nil
-}
-
 // Status reads the serving nodes and computes the setup checklist.
 func (s *Service) Status(ctx context.Context, inv invocation.Invocation) (Status, error) {
 	if err := s.authorize(ctx, inv, model.ActionSettingsView); err != nil {
@@ -298,7 +296,11 @@ func (s *Service) Status(ctx context.Context, inv invocation.Invocation) (Status
 		}
 		signIn = signIn || policy.Policy.LocalLoginEnabled
 	}
-	return Status{Nodes: nodes, Checklist: []ChecklistItem{
+	pending, err := s.persistence.ListPending(ctx)
+	if err != nil {
+		return Status{}, err
+	}
+	return Status{Nodes: nodes, Pending: pending, Checklist: []ChecklistItem{
 		{Key: "public_url", Done: cfg.Server.PublicURL != config.Default().Server.PublicURL},
 		{Key: "mail", Done: cfg.Mail.Enabled},
 		{Key: "sign_in", Done: signIn},

@@ -17,6 +17,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app/exam/assistant"
+
 	"github.com/sudosylabs/proctor/server/app"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/effects"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
@@ -36,6 +38,7 @@ import (
 	"github.com/sudosylabs/proctor/server/platform/executionhost"
 	"github.com/sudosylabs/proctor/server/plugin/zipexport"
 	"github.com/sudosylabs/proctor/server/pluginhost"
+	"github.com/sudosylabs/proctor/server/secretseal"
 	"github.com/sudosylabs/proctor/server/settings/runtime"
 	"github.com/sudosylabs/proctor/server/store"
 	"github.com/sudosylabs/proctor/server/tracing"
@@ -129,6 +132,8 @@ func composeConsumers(
 		return nil, err
 	}
 
+	bindLocalizationSettings(capabilities.configuration, localizer)
+
 	// A lifecycle-only graph without persistence has no saved settings to
 	// follow.
 	var reconciler *pluginhost.Reconciler
@@ -141,6 +146,16 @@ func composeConsumers(
 	if err != nil {
 		return nil, err
 	}
+	if capabilities.configuration != nil {
+		applicationDeps.CurrentExecutionEnabled = func() bool { return capabilities.configuration.Get().Execution.Enabled }
+	}
+	if capabilities.configuration != nil {
+		applicationDeps.RunningSettings = capabilities.configuration.Get
+	}
+	applicationDeps.ValidatePluginSecrets = capabilities.plugins.ValidateSecrets
+	applicationDeps.CompiledPluginIDs = capabilities.plugins.PluginIDs
+	applicationDeps.MetricsServingAddress = capabilities.metrics.ServingAddress
+	applicationDeps.SupportsLocale = localizer.SupportsLocale
 	applicationDeps.AssistantCluster = capabilities.cluster
 	applicationDeps.Plugins = pluginhost.Catalog(capabilities.plugins, reconciler)
 	environments, err := composeEnvironments(snapshot, capabilities, input)
@@ -197,7 +212,7 @@ func composeConsumers(
 	}
 
 	release.websocket = webSocketHub.Close
-	if capabilities.metrics.Enabled() {
+	if capabilities.metrics != nil {
 		if err = webSocketHub.AttachRecorder(capabilities.metrics); err != nil {
 			return nil, fmt.Errorf("attach WebSocket metrics: %w", err)
 		}
@@ -211,6 +226,7 @@ func composeConsumers(
 	if err != nil {
 		return nil, err
 	}
+	httpSettings.CurrentRecentAuthenticationTTL = applicationDeps.CurrentRecentTTL
 
 	httpAPI, err := httpapi.New(application, httpSettings)
 	if err != nil {
@@ -234,7 +250,7 @@ func composeConsumers(
 	}
 
 	var leaseRecorder cluster.LeaseRecorder
-	if capabilities.metrics.Enabled() {
+	if capabilities.metrics != nil {
 		leaseRecorder = capabilities.metrics.ServingLeaseRecorder()
 	}
 	servingLease, err := cluster.NewServingLease(capabilities.persistence.ServingNodeLease(), capabilities.nodeID, leaseRecorder,
@@ -292,11 +308,16 @@ func composeEnvironments(
 	input compositionInput,
 ) (*environment.Node, error) {
 	persistence := capabilities.persistence
-	if !snapshot.Execution.Enabled || persistence.AttemptEnvironment() == nil {
+	if persistence.AttemptEnvironment() == nil || (!snapshot.Execution.Enabled && capabilities.configuration == nil) {
 		return nil, nil
 	}
 	dial := input.overrides.ExecutionHostDial
-	hosts, err := executionhost.New(executionhost.Config{Hosts: snapshot.Execution.Hosts, Dial: dial,
+	version := int64(0)
+	if capabilities.settingsSnapshot != nil {
+		version = capabilities.settingsSnapshot.Applied["Execution"]
+	}
+	loader := executionHistory{settings: persistence.Settings(), sealer: capabilities.settingsSealer}
+	hosts, err := executionhost.New(executionhost.Config{Hosts: placementHosts(snapshot.Execution), Dial: dial, Revision: version, History: loader.hosts,
 		AllowUnisolated: input.serviceEnvironment == ServiceEnvironmentDev || dial != nil})
 	if err != nil {
 		return nil, fmt.Errorf("construct execution hosts: %w", err)
@@ -315,7 +336,29 @@ func composeEnvironments(
 	if err != nil {
 		return nil, errors.Join(err, hosts.Close())
 	}
+	if capabilities.configuration != nil {
+		capabilities.configuration.AddCategoryListener("Execution", func(_, next config.Config) error {
+			revision := version + 1
+			if capabilities.settingsSealer != nil {
+				var err error
+				revision, err = loader.match(next.Execution)
+				if err != nil {
+					return err
+				}
+			}
+			if err := hosts.Apply(revision, placementHosts(next.Execution)); err != nil {
+				return err
+			}
+			version = revision
+			node.SetOwnerLimit(next.Execution.Owners)
+			return nil
+		})
+	}
 	return node, nil
+}
+
+func bindLocalizationSettings(configuration *config.Store, localizer *localization.Localizer) {
+	configuration.AddCategoryListener("Localization", func(_, next config.Config) error { return localizer.SetDefaultLocale(next.Localization.DefaultLocale) })
 }
 
 func composeLocalization(snapshot config.Config) (*localization.Localizer, *mail.TemplateRenderer, error) {
@@ -354,7 +397,7 @@ func composeApplicationDependencies(
 	mailRenderer *mail.TemplateRenderer,
 ) (app.Dependencies, error) {
 	var contentRecorder filecontent.WorkRecorder
-	if capabilities.metrics.Enabled() {
+	if capabilities.metrics != nil {
 		contentRecorder = capabilities.metrics.WorkRecorder("file_content")
 	}
 	if _, offered := capabilities.plugins.ExportFormat(zipexport.MediaType); !offered {
@@ -370,6 +413,11 @@ func composeApplicationDependencies(
 	)
 	if err != nil {
 		return app.Dependencies{}, fmt.Errorf("construct file content: %w", err)
+	}
+	if capabilities.configuration != nil {
+		capabilities.configuration.AddCategoryListener("FileContent", func(_, next config.Config) error {
+			return content.SetWorkLimit(next.FileContent.MaximumConcurrentOperations)
+		})
 	}
 	applicationDeps, err := applicationDependencies(capabilities, snapshot, content, mailRenderer)
 	if err != nil {
@@ -391,14 +439,42 @@ func composeApplicationDependencies(
 	// An invalid authentication category can fall back to a configuration
 	// with no setup secret. The node serves with setup closed until recovery
 	// supplies a secret, rather than opening setup to an unauthenticated caller.
-	if capabilities.settingsSnapshot != nil && snapshot.Authentication.Bootstrap.Secret == "" {
-		return applicationDeps, nil
+	if capabilities.settingsSnapshot == nil || snapshot.Authentication.Bootstrap.Secret != "" {
+		applicationDeps.BootstrapProtection, err = identity.ResolveBootstrapProtection(ctx,
+			snapshot.Authentication.Bootstrap.Secret, snapshot.Authentication.Bootstrap.DevelopmentMode,
+			capabilities.persistence.Installation(), bootstrapOutput)
+		if err != nil {
+			return app.Dependencies{}, fmt.Errorf("protect installation bootstrap: %w", err)
+		}
 	}
-	applicationDeps.BootstrapProtection, err = identity.ResolveBootstrapProtection(ctx,
-		snapshot.Authentication.Bootstrap.Secret, snapshot.Authentication.Bootstrap.DevelopmentMode,
-		capabilities.persistence.Installation(), bootstrapOutput)
-	if err != nil {
-		return app.Dependencies{}, fmt.Errorf("protect installation bootstrap: %w", err)
+	if capabilities.configuration != nil {
+		applicationDeps.CurrentAssistant = bindAssistantSettings(capabilities.configuration, assistant.ProviderSettings{
+			Gateway: applicationDeps.AssistantGateway, Providers: applicationDeps.AssistantProviders, Limits: applicationDeps.AssistantLimits,
+		})
+		live := &identity.LiveAuthentication{}
+		applicationDeps.LiveAuthentication = live
+		recorder := applicationDeps.PasswordWorkRecorder
+		initialBootstrap := applicationDeps.BootstrapProtection
+		initialBootstrapConfig := snapshot.Authentication.Bootstrap
+		capabilities.configuration.AddCategoryListener("Authentication", func(old, next config.Config) error {
+			proposed := authenticationSettings(next.Authentication, next.Server.PublicURL, capabilities.nodeID)
+			var keyErr error
+			proposed.Keys, keyErr = secretseal.NewMFASealer(next.Authentication.MFA)
+			if keyErr != nil {
+				return keyErr
+			}
+			var credentials store.MFAStore
+			if capabilities.settingsSealer != nil {
+				credentials = capabilities.persistence.MFA()
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			bootstrap := next.Authentication.Bootstrap.Secret
+			if next.Authentication.Bootstrap == old.Authentication.Bootstrap && bootstrap == "" && old.Authentication.Bootstrap == initialBootstrapConfig {
+				bootstrap = initialBootstrap.Secret
+			}
+			return live.Apply(ctx, proposed, bootstrap, credentials, recorder)
+		})
 	}
 	return applicationDeps, nil
 }
@@ -408,12 +484,12 @@ func attachApplicationTelemetry(
 	capabilities constructionCapabilities,
 	mailMetrics mail.DeliveryRecorder,
 ) {
-	if capabilities.metrics.Enabled() {
+	if capabilities.metrics != nil {
 		applicationDeps.JobRecorder = capabilities.metrics.JobRecorder()
 		applicationDeps.OperationalRecorder = capabilities.metrics
 		applicationDeps.PasswordWorkRecorder = capabilities.metrics.WorkRecorder("password")
 	}
-	if capabilities.tracing.Enabled() {
+	if capabilities.tracing != nil {
 		applicationDeps.JobTracer = capabilities.tracing
 	}
 	// Mail observations go to the test recorder, then Prometheus, then the
@@ -423,7 +499,7 @@ func attachApplicationTelemetry(
 	if mailMetrics != nil {
 		mailRecorders = append(mailRecorders, mailMetrics)
 	}
-	if capabilities.metrics.Enabled() {
+	if capabilities.metrics != nil {
 		mailRecorders = append(mailRecorders, capabilities.metrics.MailRecorder())
 	}
 	if len(mailRecorders) > 0 {
@@ -471,12 +547,12 @@ func httpAPISettings(
 	localizer *localization.Localizer,
 ) (httpapi.Settings, error) {
 	var httpMetrics route.Metrics
-	if capabilities.metrics.Enabled() {
+	if capabilities.metrics != nil {
 		httpMetrics = capabilities.metrics
 	}
 
 	var httpTracer route.Tracing
-	if capabilities.tracing.Enabled() {
+	if capabilities.tracing != nil {
 		httpTracer = capabilities.tracing
 	}
 

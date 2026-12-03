@@ -27,17 +27,26 @@ import (
 // Dependencies are the collaborators New validates once. Terminals is nil
 // when the installation runs no execution environments; the assistant then
 // offers no terminal or command tool.
+// ProviderSettings is an immutable view of the models and limits for new assistant work.
+type ProviderSettings struct {
+	Gateway   ModelGateway
+	Providers []string
+	Limits    Limits
+}
+
 type Dependencies struct {
-	Cluster       cluster.Transport
-	Transcripts   store.AssistantTranscriptStore
-	Attempts      *attempt.Service
-	Participation *participation.Service
-	Workspace     *workspace.Service
-	Terminals     *environment.Terminals
-	Gateway       ModelGateway
-	Auditor       *access.Auditor
-	Publisher     realtime.Publisher
-	Now           func() time.Time
+	CurrentProviders func() ProviderSettings
+	Cluster          cluster.Transport
+	Transcripts      store.AssistantTranscriptStore
+	Attempts         *attempt.Service
+	Participation    *participation.Service
+	Workspace        *workspace.Service
+	Terminals        *environment.Terminals
+	Providers        []string
+	Gateway          ModelGateway
+	Auditor          *access.Auditor
+	Publisher        realtime.Publisher
+	Now              func() time.Time
 
 	NewConversationID func() model.AssistantConversationID
 	NewTurnID         func() model.AssistantTurnID
@@ -91,17 +100,19 @@ func (l Limits) withDefaults() Limits {
 // from any node or the end of the candidate's participation takes the fence
 // away, and the turn stops at its next renewal or store call.
 type Service struct {
-	cluster       cluster.Transport
-	transcripts   store.AssistantTranscriptStore
-	attempts      *attempt.Service
-	participation *participation.Service
-	workspaces    *workspace.Service
-	terminals     *environment.Terminals
-	gateway       ModelGateway
-	auditor       access.MutationAuditAdapter
-	publisher     realtime.Publisher
-	now           func() time.Time
-	limits        Limits
+	currentProviders func() ProviderSettings
+	cluster          cluster.Transport
+	transcripts      store.AssistantTranscriptStore
+	attempts         *attempt.Service
+	participation    *participation.Service
+	workspaces       *workspace.Service
+	terminals        *environment.Terminals
+	providerNames    []string
+	gateway          ModelGateway
+	auditor          access.MutationAuditAdapter
+	publisher        realtime.Publisher
+	now              func() time.Time
+	limits           Limits
 
 	newConversationID func() model.AssistantConversationID
 	newTurnID         func() model.AssistantTurnID
@@ -119,14 +130,14 @@ type Service struct {
 // New fails when a required collaborator is missing.
 func New(deps Dependencies) (*Service, error) {
 	if deps.Transcripts == nil || deps.Attempts == nil || deps.Participation == nil ||
-		deps.Workspace == nil || deps.Gateway == nil || deps.Auditor == nil || deps.Publisher == nil ||
+		deps.Workspace == nil || (deps.Gateway == nil && deps.CurrentProviders == nil) || deps.Auditor == nil || deps.Publisher == nil ||
 		deps.Now == nil || deps.NewConversationID == nil || deps.NewTurnID == nil || deps.NewCallID == nil || deps.NewOwnerToken == nil {
 		return nil, errors.New("assistant dependencies are required")
 	}
 	base, shutdown := context.WithCancel(context.Background())
-	service := &Service{
+	service := &Service{currentProviders: deps.CurrentProviders,
 		cluster: deps.Cluster, transcripts: deps.Transcripts, attempts: deps.Attempts, participation: deps.Participation,
-		workspaces: deps.Workspace, terminals: deps.Terminals, gateway: deps.Gateway,
+		workspaces: deps.Workspace, terminals: deps.Terminals, gateway: deps.Gateway, providerNames: deps.Providers,
 		auditor: deps.Auditor.MutationAudit(), publisher: deps.Publisher, now: deps.Now, limits: deps.Limits.withDefaults(),
 		newConversationID: deps.NewConversationID, newTurnID: deps.NewTurnID, newCallID: deps.NewCallID,
 		newOwnerToken: deps.NewOwnerToken, base: base, shutdown: shutdown, runs: map[model.ExamAttemptID]*turnRun{},
@@ -200,4 +211,13 @@ func (s *Service) publish(ctx context.Context, operation string, event realtime.
 	if err != nil {
 		s.publisher.Report(ctx, operation, err)
 	}
+}
+
+func (s *Service) providerSettings() ProviderSettings {
+	if s.currentProviders != nil {
+		settings := s.currentProviders()
+		settings.Limits = settings.Limits.withDefaults()
+		return settings
+	}
+	return ProviderSettings{Gateway: s.gateway, Providers: s.providerNames, Limits: s.limits}
 }

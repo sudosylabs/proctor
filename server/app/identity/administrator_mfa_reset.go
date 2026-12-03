@@ -34,6 +34,7 @@ func (s *Service) ResetAdministratorMFA(
 	institutionID model.InstitutionID,
 	userID model.UserID,
 ) (*AdministratorMFAResetResult, error) {
+	s = s.forOperation()
 	if !system.Valid() {
 		return nil, apperror.New("administrator_recovery.invalid")
 	}

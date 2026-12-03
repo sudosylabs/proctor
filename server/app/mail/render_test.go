@@ -441,3 +441,15 @@ func TestRendererStatesTheRetentionDeletionDate(t *testing.T) {
 	assert.Equal(t, "Some exam records will be deleted on Sunday 7 February 2027", message.Subject)
 	assert.Contains(t, message.HTML, "Deletion date")
 }
+
+func TestDeferredSettingsConflictMail(t *testing.T) {
+	t.Parallel()
+	renderer, err := testRenderer()
+	require.NoError(t, err)
+	message, err := renderer.render(renderRequest{Key: model.MailTemplateSystemSettingsChanged, SettingsChange: &SettingsChangeDetails{
+		Actor: "administrator", Category: "Server", Paths: []string{"Server.PublicURL"}, DeferredConflict: true,
+	}})
+	require.NoError(t, err)
+	require.Equal(t, "Your scheduled settings change could not be applied", message.Subject)
+	require.Contains(t, message.Text, "Settings changed after you scheduled the Server update.")
+}

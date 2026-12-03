@@ -6,39 +6,37 @@
 // ---------------------------------------------------------------------------------------------
 
 // Package externalauth holds the configured external sign-in providers and
-// the helpers the built-in protocol plugins (plugin/cas, plugin/oidc) share.
+// the helpers the core CAS and OIDC protocols share.
 // Finding or creating the user, audit and the session stay in app/identity.
 package externalauth
 
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
 
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
-	"github.com/sudosylabs/proctor/server/plugin"
 )
 
-// Registry holds the enabled providers, built from the sign-in protocols the
-// plugins offer. Reload also swaps the protocols when plugins change.
-type Registry struct {
-	// rebuild serializes Configure and Reload, so a slower rebuild cannot
-	// overwrite a newer one.
-	rebuild sync.Mutex
+// Factory builds instances of a core sign-in protocol.
+type Factory struct {
+	Name  string
+	Build func(config.ExternalAuthenticationProvider) (IdentityProvider, error)
+}
 
-	mutex       sync.RWMutex
-	types       map[string]plugin.IdentityProviderType
-	providers   map[string]*Provider
-	unavailable []string
+type Registry struct {
+	rebuild   sync.Mutex
+	mutex     sync.RWMutex
+	types     map[string]Factory
+	providers map[string]*Provider
 }
 
 // NewRegistry returns a Registry that builds providers with types, one per
 // protocol Type.
-func NewRegistry(types ...plugin.IdentityProviderType) (*Registry, error) {
+func NewRegistry(types ...Factory) (*Registry, error) {
 	byName, err := typesByName(types)
 	if err != nil {
 		return nil, err
@@ -46,13 +44,13 @@ func NewRegistry(types ...plugin.IdentityProviderType) (*Registry, error) {
 	return &Registry{types: byName, providers: make(map[string]*Provider)}, nil
 }
 
-func typesByName(types []plugin.IdentityProviderType) (map[string]plugin.IdentityProviderType, error) {
-	byName := make(map[string]plugin.IdentityProviderType, len(types))
+func typesByName(types []Factory) (map[string]Factory, error) {
+	byName := make(map[string]Factory, len(types))
 	for _, providerType := range types {
-		if providerType == nil {
+		if providerType.Build == nil {
 			return nil, errors.New("external authentication provider type is nil")
 		}
-		name := strings.TrimSpace(providerType.Type())
+		name := strings.TrimSpace(providerType.Name)
 		if name == "" {
 			return nil, errors.New("external authentication provider type name is empty")
 		}
@@ -67,63 +65,21 @@ func typesByName(types []plugin.IdentityProviderType) (map[string]plugin.Identit
 	return byName, nil
 }
 
-// Reload takes the protocols the plugins now offer and rebuilds the
-// providers from settings, as Configure does. A failure keeps the previous
-// protocols and providers.
-func (r *Registry) Reload(settings config.ExternalAuthentication, types ...plugin.IdentityProviderType) error {
-	byName, err := typesByName(types)
-	if err != nil {
-		return err
-	}
+// Configure publishes the complete set of enabled providers after all of them build.
+func (r *Registry) Configure(settings config.ExternalAuthentication) error {
 	r.rebuild.Lock()
 	defer r.rebuild.Unlock()
-	return r.configure(settings, byName)
-}
-
-// Configure rebuilds the providers from settings. A provider whose protocol
-// no active plugin offers, because its plugin is turned off or has failed,
-// is left out and reported by Unavailable: sign-in through it is unavailable
-// while the server and every other provider keep working. Any other problem
-// with a provider fails Configure and keeps the previous providers.
-func (r *Registry) Configure(
-	settings config.ExternalAuthentication,
-) error {
-	r.rebuild.Lock()
-	defer r.rebuild.Unlock()
-	r.mutex.RLock()
-	types := r.types
-	r.mutex.RUnlock()
-	return r.configure(settings, types)
-}
-
-// configure must be called with r.rebuild held.
-func (r *Registry) configure(
-	settings config.ExternalAuthentication,
-	types map[string]plugin.IdentityProviderType,
-) error {
 	configured := make(map[string]*Provider)
-	var unavailable []string
 	for _, definition := range settings.Providers {
 		if !definition.Enabled {
 			continue
 		}
 
-		providerType, exists := types[definition.Type]
+		providerType, exists := r.types[definition.Type]
 		if !exists {
-			unavailable = append(unavailable, definition.ID)
-			continue
+			return fmt.Errorf("unknown authentication provider type %q", definition.Type)
 		}
-
-		provider, err := providerType.New(plugin.IdentityProviderDefinition{
-			ID:            definition.ID,
-			AutoProvision: definition.AutoProvision,
-			Settings:      definition.SettingsDocument(),
-			Secrets:       definition.SecretsDocument(),
-		})
-		if errors.Is(err, plugin.ErrUnavailable) {
-			unavailable = append(unavailable, definition.ID)
-			continue
-		}
+		provider, err := providerType.Build(definition)
 		if err != nil {
 			return fmt.Errorf(
 				"configure external authentication provider %q: %w",
@@ -150,20 +106,9 @@ func (r *Registry) configure(
 	}
 
 	r.mutex.Lock()
-	r.types = types
 	r.providers = configured
-	r.unavailable = unavailable
 	r.mutex.Unlock()
 	return nil
-}
-
-// Unavailable returns the IDs of the enabled providers the last Configure
-// left out because their protocol's plugin is turned off or has failed, in
-// configuration order.
-func (r *Registry) Unavailable() []string {
-	r.mutex.RLock()
-	defer r.mutex.RUnlock()
-	return slices.Clone(r.unavailable)
 }
 
 // Provider returns the enabled provider with id.
@@ -194,7 +139,7 @@ func (r *Registry) Descriptors() []model.ExternalAuthenticationProvider {
 // OperationError exposes a stable classification without allowing provider
 // URLs, authorization codes, tickets, tokens, claims, or response bodies from
 // the wrapped diagnostic error to appear through Error(). Kind is one of the
-// plugin.Err* sentinels.
+// Err* sentinels.
 type OperationError struct {
 	Kind      error
 	Operation string
@@ -213,28 +158,28 @@ func (e *OperationError) Is(target error) bool {
 	return target == e.Kind || errors.Is(e.Cause, target)
 }
 
-// Rejected classifies cause as plugin.ErrAuthenticationRejected.
+// Rejected classifies cause as ErrAuthenticationRejected.
 func Rejected(operation string, cause error) error {
 	return &OperationError{
-		Kind:      plugin.ErrAuthenticationRejected,
+		Kind:      ErrAuthenticationRejected,
 		Operation: operation,
 		Cause:     cause,
 	}
 }
 
-// InvalidResponse classifies cause as plugin.ErrInvalidResponse.
+// InvalidResponse classifies cause as ErrInvalidResponse.
 func InvalidResponse(operation string, cause error) error {
 	return &OperationError{
-		Kind:      plugin.ErrInvalidResponse,
+		Kind:      ErrInvalidResponse,
 		Operation: operation,
 		Cause:     cause,
 	}
 }
 
-// Unavailable classifies cause as plugin.ErrProviderUnavailable.
+// Unavailable classifies cause as ErrProviderUnavailable.
 func Unavailable(operation string, cause error) error {
 	return &OperationError{
-		Kind:      plugin.ErrProviderUnavailable,
+		Kind:      ErrProviderUnavailable,
 		Operation: operation,
 		Cause:     cause,
 	}

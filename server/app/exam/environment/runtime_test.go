@@ -220,3 +220,18 @@ func TestFactsApplyEachEventAndWakeWhatChanged(t *testing.T) {
 	require.Equal(t, []model.ExamAttemptID{attemptID}, waker.woken)
 	require.Len(t, Module(environments, waker).Subscriptions, 6)
 }
+
+func TestChangingOwnerLimitKeepsHeldLeasesAndClaimsNewCapacity(t *testing.T) {
+	first, second, third := model.NewExamAttemptID(), model.NewExamAttemptID(), model.NewExamAttemptID()
+	leases := newLeaseStoreFake(first, second, third)
+	owners := newOwnerFake()
+	r, err := NewRuntime(RuntimeDependencies{Leases: leases, NodeID: "node", NewOwner: owners.factory, Owners: 2, Backstop: time.Hour})
+	require.NoError(t, err)
+	require.NoError(t, r.Start(t.Context()))
+	defer r.Close(t.Context())
+	require.Eventually(t, func() bool { return r.Holds(first) && r.Holds(second) }, time.Second, time.Millisecond)
+	r.setOwnerLimit(1)
+	require.True(t, r.Holds(first) && r.Holds(second))
+	r.setOwnerLimit(3)
+	require.Eventually(t, func() bool { return r.Holds(third) }, time.Second, time.Millisecond)
+}

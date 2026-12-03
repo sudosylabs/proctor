@@ -39,6 +39,7 @@ func (s *Service) AuthenticateDPoP(
 	method string,
 	path string,
 ) (_ *model.Principal, resultErr error) {
+	s = s.forOperation()
 	defer func() { operational.Record(s.operational, "authentication", "dpop", resultErr) }()
 	resolved, err := s.resolveDesktopCredential(ctx, rawToken, model.SessionCredentialAccess)
 	if err != nil {

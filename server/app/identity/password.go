@@ -26,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 	"golang.org/x/crypto/argon2"
 )
@@ -126,14 +127,22 @@ func NewPasswordHasher(deps PasswordHasherDependencies) (*PasswordHasher, error)
 // Hash validates the password against the length limits and returns its
 // Argon2id encoding with a fresh salt. It fails when the hasher is at capacity.
 func (h *PasswordHasher) Hash(ctx context.Context, password string) (string, error) {
-	if h.hashHook != nil {
-		return h.hashHook(ctx, password)
-	}
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	if err := h.Validate(password); err != nil {
 		return "", apperror.New("authentication.password.invalid").WithField("field", "password").Wrap(err)
+	}
+	return h.hashVerified(ctx, password)
+}
+
+// hashVerified upgrades a proven credential even when the new-password policy changed.
+func (h *PasswordHasher) hashVerified(ctx context.Context, password string) (string, error) {
+	if h.hashHook != nil {
+		return h.hashHook(ctx, password)
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 	release, err := h.admit(ctx)
 	if err != nil {
@@ -180,6 +189,9 @@ func (h *PasswordHasher) Verify(ctx context.Context, encoded, password string) e
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if len(password) > model.PasswordMaximumBytes {
+		return ErrPasswordMismatch
+	}
 	parameters, salt, expected, err := parseArgon2id(encoded)
 	if err != nil {
 		return ErrPasswordMismatch
@@ -209,7 +221,7 @@ func (h *PasswordHasher) Verify(ctx context.Context, encoded, password string) e
 // VerifyDummy spends a Verify against a fixed hash so that checking an unknown
 // account takes as long as checking a known one. A mismatch returns nil.
 func (h *PasswordHasher) VerifyDummy(ctx context.Context, password string) error {
-	if len(password) > h.maximumLength {
+	if len(password) > model.PasswordMaximumBytes {
 		password = "invalid-password-length"
 	}
 	err := h.Verify(ctx, h.dummyHash, password)
@@ -281,10 +293,6 @@ func (h *PasswordHasher) NeedsRehash(encoded string) bool {
 		parameters.parallelism != h.parameters.parallelism ||
 		uint32(len(salt)) != h.parameters.saltBytes || //nolint:gosec // G115: parseArgon2id bounds the salt to 16..64 bytes.
 		uint32(len(key)) != h.parameters.keyBytes //nolint:gosec // G115: parseArgon2id bounds the key to 16..64 bytes.
-}
-
-func (h *PasswordHasher) maximumPasswordLength() int {
-	return h.maximumLength
 }
 
 // Validate reports whether password is valid UTF-8 and within the configured

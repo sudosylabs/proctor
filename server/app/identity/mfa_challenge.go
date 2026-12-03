@@ -38,6 +38,7 @@ func (s *Service) ChallengeMFA(
 	inv invocation.Invocation,
 	command ChallengeMFACommand,
 ) (*model.Session, error) {
+	s = s.forOperation()
 	principal := inv.Principal()
 	// A session restricted to MFA enrollment may satisfy the policy with a
 	// challenge, e.g. after an external sign-in by a user who already has a

@@ -34,9 +34,10 @@ type SessionPurgeResult struct {
 }
 
 type sessionPurgeHandler struct {
-	sessions    store.SessionStore
-	credentials store.SessionCredentialStore
-	retention   time.Duration
+	sessions         store.SessionStore
+	credentials      store.SessionCredentialStore
+	retention        time.Duration
+	currentRetention func() time.Duration
 }
 
 func (h sessionPurgeHandler) Run(ctx context.Context, execution job.Execution) job.Outcome {
@@ -47,6 +48,9 @@ func (h sessionPurgeHandler) Run(ctx context.Context, execution job.Execution) j
 		return job.PermanentFailure("job.command.invalid", errors.New("session purge command is invalid"))
 	}
 
+	if h.currentRetention != nil {
+		h.retention = h.currentRetention()
+	}
 	if h.retention <= 0 {
 		return job.PermanentFailure("job.command.invalid", errors.New("session retention is not configured"))
 	}
@@ -127,12 +131,12 @@ func sessionPurgeDescriptor(handler job.Handler) job.Descriptor {
 func NewSessionPurge(
 	sessions store.SessionStore,
 	credentials store.SessionCredentialStore,
-	retention time.Duration,
+	retention func() time.Duration,
 	jobs store.JobStore,
 	now func() time.Time,
 ) job.Registration {
 	return job.Registration{
-		Descriptor: sessionPurgeDescriptor(sessionPurgeHandler{sessions: sessions, credentials: credentials, retention: retention}),
+		Descriptor: sessionPurgeDescriptor(sessionPurgeHandler{sessions: sessions, credentials: credentials, currentRetention: retention}),
 		Recurrence: &job.Recurrence{Name: "session-purge-retired", Interval: time.Hour, Proposer: sessionPurgeProposer{jobs: jobs, now: now}},
 	}
 }

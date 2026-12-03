@@ -49,7 +49,7 @@ func TestSystemPluginsPagesTheActivePluginsByName(t *testing.T) {
 	t.Parallel()
 
 	handler := systemPluginsAPI(t, fakePlugins{active: []PluginSummary{
-		{ID: "oidc", Name: "OpenID Connect"}, {ID: "cas", Name: "CAS"}, {ID: "export.zip", Name: "Zip export"},
+		{ID: "reports", Name: "Reports"}, {ID: "archive", Name: "Archive"}, {ID: "export.zip", Name: "Zip export"},
 	}})
 
 	response := getSystemPlugins(t, handler, "?limit=2", true)
@@ -57,7 +57,7 @@ func TestSystemPluginsPagesTheActivePluginsByName(t *testing.T) {
 	require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 	var first route.List[PluginSummary]
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &first))
-	require.Equal(t, []PluginSummary{{ID: "cas", Name: "CAS"}, {ID: "oidc", Name: "OpenID Connect"}}, first.Items)
+	require.Equal(t, []PluginSummary{{ID: "archive", Name: "Archive"}, {ID: "reports", Name: "Reports"}}, first.Items)
 	require.NotEmpty(t, first.NextCursor)
 
 	response = getSystemPlugins(t, handler, "?limit=2&cursor="+first.NextCursor, true)

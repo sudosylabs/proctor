@@ -355,7 +355,7 @@ func (s *Service) prepareInstitutionRoleReplacement(
 	command ReplaceInvitationCommand,
 	draft invitationReplacementDraft,
 ) (*model.Invitation, error) {
-	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.recentAuthenticationTTL); err != nil {
+	if err := access.RequireStrongRecentSession(inv.Principal(), s.now(), s.live.Recent(s.recentAuthenticationTTL)); err != nil {
 		return nil, err
 	}
 

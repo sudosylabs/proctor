@@ -123,6 +123,11 @@ func (f *FS) Open(ctx context.Context, name string, options vfs.OpenOptions) (*v
 		return &vfs.File{Info: objectInfo(name, info), Body: io.NopCloser(strings.NewReader(""))}, nil
 	}
 	getOptions := minio.GetObjectOptions{}
+	if info.VersionID != "" && info.VersionID != "null" {
+		getOptions.VersionID = info.VersionID
+	} else if err = getOptions.SetMatchETag(info.ETag); err != nil {
+		return nil, vfs.Error(op, name, translateError(err))
+	}
 	if options.Offset > 0 || options.Length > 0 {
 		end := int64(0)
 		if options.Length > 0 {
@@ -140,7 +145,7 @@ func (f *FS) Open(ctx context.Context, name string, options vfs.OpenOptions) (*v
 	if options.Length > 0 {
 		body = &limitedReadCloser{Reader: io.LimitReader(object, options.Length), closer: object}
 	}
-	return &vfs.File{Info: objectInfo(name, info), Body: body}, nil
+	return &vfs.File{Info: objectInfo(name, info), Body: &objectReadCloser{ReadCloser: body, path: name}}, nil
 }
 
 func (f *FS) Write(ctx context.Context, name string, body io.Reader, options vfs.WriteOptions) (vfs.Info, error) {
@@ -441,6 +446,19 @@ func normalizeTransfer(source, destination string, options vfs.TransferOptions) 
 	return source, destination, nil
 }
 
+type objectReadCloser struct {
+	io.ReadCloser
+	path string
+}
+
+func (r *objectReadCloser) Read(buffer []byte) (int, error) {
+	n, err := r.ReadCloser.Read(buffer)
+	if err != nil && err != io.EOF {
+		return n, vfs.Error("open", r.path, translateError(err))
+	}
+	return n, err
+}
+
 type limitedReadCloser struct {
 	io.Reader
 	closer io.Closer
@@ -459,7 +477,7 @@ func translateError(err error) error {
 	}
 	response := minio.ToErrorResponse(err)
 	switch response.Code {
-	case "NoSuchKey", "NoSuchObject", "NoSuchBucket", "NotFound":
+	case "NoSuchKey", "NoSuchObject", "NoSuchBucket", "NoSuchVersion", "NotFound":
 		return errors.Join(vfs.ErrNotFound, err)
 	case "PreconditionFailed", "ConditionalRequestConflict":
 		return errors.Join(vfs.ErrConflict, err)

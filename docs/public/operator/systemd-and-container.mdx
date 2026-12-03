@@ -48,23 +48,20 @@ of its lifecycle:
 | Event | Notification |
 | --- | --- |
 | Shutdown begins, after readiness is withdrawn | `STOPPING=1` |
-| Every half `WatchdogSec` while the node is healthy | `WATCHDOG=1` |
+| Every half `WatchdogSec` while the node is live | `WATCHDOG=1` |
 
-The unit in the repository sets `WatchdogSec=60s`. Proctor checks its own
-readiness several times in each keep-alive interval. This is the same answer
-`/health/ready` gives, including the time-limited PostgreSQL, cache, cluster
-and VFS probe. Proctor sends `WATCHDOG=1` only if the node was ready at least
-once since the previous keep-alive.
+The unit in the repository sets `WatchdogSec=60s`. Proctor samples its
+liveness several times per keep-alive interval and sends `WATCHDOG=1` when
+it was live during that interval. A live node keeps the watchdog fed during
+a dependency outage and reports unready. Use `/health/ready` to decide which
+nodes receive traffic and to alert on readiness failures.
 
-So a short dependency blip costs nothing. If a node stays unready for most of
-a minute, or its readiness check hangs, the keep-alives stop. Systemd then
-aborts the process with `SIGABRT`, which writes every goroutine's stack to the
-journal, and `Restart=on-failure` starts it again.
+A wedged process or a process that stops being live stops sending
+keep-alives. Systemd then aborts it with `SIGABRT`, which writes the goroutine
+stacks to the journal. `Restart=on-failure` starts it again.
 
-After `STOPPING=1` the keep-alives continue through the time-limited drain, so
-`TimeoutStopSec` limits shutdown, not the watchdog. If your PostgreSQL failover
-regularly takes longer than about half a minute, raise `WatchdogSec` in a
-drop-in. `WatchdogSec=0` turns the watchdog off.
+After `STOPPING=1`, keep-alives continue through the drain.
+`TimeoutStopSec` limits shutdown. `WatchdogSec=0` turns off the watchdog.
 
 ## Container
 

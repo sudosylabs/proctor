@@ -26,7 +26,7 @@ export type ExternalSecondFactorContextResult =
 
 export type ExternalSecondFactorCompletion =
   /** A Web sign-in finished; its session cookies are set. */
-  | { kind: "signed_in"; returnTo: string }
+  | { kind: "signed_in"; returnTo?: string }
   /** A Desktop sign-in now waits for the person to allow it. */
   | { kind: "desktop_authenticated" }
   | { kind: "code_invalid" }
@@ -34,7 +34,6 @@ export type ExternalSecondFactorCompletion =
   | ExternalSecondFactorFailure;
 
 const path = "/api/v1/auth/external/second-factor";
-const fallbackReturn = "/authorization/complete";
 
 // The pause is bound by an HttpOnly cookie the provider callback set. Neither
 // call carries a token, and the code is sent once and never kept.
@@ -67,7 +66,7 @@ export async function completeExternalSecondFactor(
       if (purpose === "desktop_authorization") return { kind: "desktop_authenticated" };
       const body: unknown = data;
       const returnTo = isRecord(body) && typeof body.return_to === "string" ? body.return_to : undefined;
-      return { kind: "signed_in", returnTo: safeReturnPath(returnTo) };
+      return { kind: "signed_in", returnTo };
     }
     const problem = readProblemValue(error)?.code;
     if (problem === "authentication.mfa.code_invalid") return { kind: "code_invalid" };
@@ -75,23 +74,6 @@ export async function completeExternalSecondFactor(
     return failure(problem);
   } catch {
     return { kind: "unavailable" };
-  }
-}
-
-/**
- * The server chooses where a finished sign-in goes. The page still follows
- * only a same-origin path, never another origin or a protocol-relative URL.
- */
-export function safeReturnPath(value: string | undefined): string {
-  if (value === undefined || value.length > 2048 || !value.startsWith("/") ||
-    value.startsWith("//") || value.includes("\\") || [...value].some((character) => character.charCodeAt(0) < 0x20)) {
-    return fallbackReturn;
-  }
-  try {
-    const url = new URL(value, "https://proctor.invalid");
-    return url.origin === "https://proctor.invalid" ? `${url.pathname}${url.search}${url.hash}` : fallbackReturn;
-  } catch {
-    return fallbackReturn;
   }
 }
 

@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { safeReturnPath, type ExternalSecondFactorContext } from "../external-second-factor/ExternalSecondFactorApi";
-import { createLoginVerifyJourney, loginVerifyAPI, type LoginVerifySnapshot } from "./LoginVerifyJourney";
+import { type ExternalSecondFactorContext } from "../external-second-factor/ExternalSecondFactorApi";
+import { createLoginVerifyJourney, loginVerifyAPI, navigateAfterLogin, type LoginVerifySnapshot } from "./LoginVerifyJourney";
 import { LoginVerifyContent } from "./LoginVerifyPage";
 
 const paused: ExternalSecondFactorContext = {
@@ -14,7 +14,7 @@ function setup() {
     context: vi.fn<typeof loginVerifyAPI.context>().mockResolvedValue({ kind: "ready", context: paused }),
     complete: vi.fn<typeof loginVerifyAPI.complete>().mockResolvedValue({ kind: "signed_in", returnTo: "/authorization/complete" }),
   };
-  const navigate = vi.fn<(url: string) => void>();
+  const navigate = vi.fn<(url: string | undefined) => void>();
   const journey = createLoginVerifyJourney(api, navigate);
   return { api, journey, navigate };
 }
@@ -110,14 +110,21 @@ describe("sign-in code after an external provider", () => {
 });
 
 describe("the finished sign-in's destination", () => {
-  it("follows a same-origin path the server chose", () => {
-    expect(safeReturnPath("/authorization/complete")).toBe("/authorization/complete");
-    expect(safeReturnPath("/account/security?tab=two-step")).toBe("/account/security?tab=two-step");
+  const origin = "https://campus.example.test";
+  it.each([
+    ["/account/security?tab=two-step#methods", "/account/security?tab=two-step#methods"],
+    ["/.//other.example", "//other.example"],
+    ["/%2Fother.example", "/%2Fother.example"],
+  ])("navigates to the validated absolute address for %s", (value, path) => {
+    const replace = vi.fn<(url: string) => void>();
+    navigateAfterLogin(value, { origin, replace });
+    expect(replace).toHaveBeenCalledExactlyOnceWith(origin + path);
   });
 
-  it("never follows another origin or an ambiguous path", () => {
-    for (const value of [undefined, "", "https://evil.example/", "//evil.example/", "/\\evil.example", "javascript:alert(1)", "relative", "/a\nb"]) {
-      expect(safeReturnPath(value)).toBe("/authorization/complete");
-    }
+  it.each([undefined, "", "https://other.example/", "//other.example/", "/\\other.example",
+    "javascript:alert(1)", "relative", "/a\nb", `/${"x".repeat(2048)}`])("falls back for %s", value => {
+    const replace = vi.fn<(url: string) => void>();
+    navigateAfterLogin(value, { origin, replace });
+    expect(replace).toHaveBeenCalledExactlyOnceWith(origin + "/authorization/complete");
   });
 });

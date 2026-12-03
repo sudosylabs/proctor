@@ -5,7 +5,6 @@ package s3_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -63,7 +62,7 @@ func TestIntegrationConformance(t *testing.T) {
 	vfstest.Run(t, func(t *testing.T) vfs.FileSystem { return newFS(t, bucket) })
 
 	t.Run("open consistent with stat", func(t *testing.T) {
-		testOpenObjectVersion(t, newFS(t, bucket), false)
+		testOpenObjectVersion(t, newFS(t, bucket))
 	})
 	if os.Getenv("VFS_S3_CREATE_BUCKET") == "true" {
 		t.Run("open a versioned object", func(t *testing.T) {
@@ -83,12 +82,12 @@ func TestIntegrationConformance(t *testing.T) {
 				assert.NoError(t, client.RemoveBucket(ctx, versioned))
 			})
 			require.NoError(t, client.EnableVersioning(t.Context(), versioned))
-			testOpenObjectVersion(t, newFS(t, versioned), true)
+			testOpenObjectVersion(t, newFS(t, versioned))
 		})
 	}
 }
 
-func testOpenObjectVersion(t *testing.T, filesystem vfs.FileSystem, versioned bool) {
+func testOpenObjectVersion(t *testing.T, filesystem vfs.FileSystem) {
 	t.Helper()
 	ctx := t.Context()
 	for _, tc := range []struct {
@@ -98,10 +97,11 @@ func testOpenObjectVersion(t *testing.T, filesystem vfs.FileSystem, versioned bo
 	}{
 		{name: "unchanged", want: "original"},
 		{name: "replaced", want: "original", replace: true},
-		{name: "range", want: "rig", options: vfs.OpenOptions{Offset: 1, Length: 3}, replace: true},
+		{name: "unchanged range", want: "rig", options: vfs.OpenOptions{Offset: 1, Length: 3}},
+		{name: "replaced range", options: vfs.OpenOptions{Offset: 1, Length: 3}, replace: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			name := tc.name + ".txt"
+			name := strings.ReplaceAll(tc.name, " ", "-") + ".txt"
 			original, err := filesystem.Write(ctx, name, strings.NewReader("original"), vfs.WriteOptions{})
 			require.NoError(t, err)
 			opened, err := filesystem.Open(ctx, name, tc.options)
@@ -114,7 +114,8 @@ func testOpenObjectVersion(t *testing.T, filesystem vfs.FileSystem, versioned bo
 				require.NoError(t, err)
 			}
 			body, err := io.ReadAll(opened.Body)
-			if tc.replace && !versioned && errors.Is(err, vfs.ErrConflict) {
+			if tc.replace {
+				require.ErrorIs(t, err, vfs.ErrConflict)
 				require.Empty(t, body)
 				return
 			}

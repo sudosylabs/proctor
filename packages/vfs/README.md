@@ -125,6 +125,18 @@ start with `.vfs-stage-`. On platforms with staging locks, opening the
 backend removes abandoned upload directories older than 24 hours from
 `staging/`. Uploads whose writers still hold a lock are preserved.
 
+### S3 permissions
+
+On AWS, grant `s3:ListBucket` on the configured bucket and `s3:GetObject`,
+`s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` for the
+adapter's object keys. When the client discovers the bucket's region, also
+grant `s3:GetBucketLocation` on the bucket. Full and ranged reads use
+`If-Match` on the current object's ETag, including in versioned buckets.
+An explicit copy source revision with a version ID requires
+`s3:GetObjectVersion` for that source. Destination metadata uses a
+current-object HEAD request. Bucket features such as SSE-KMS can require
+additional permissions. See [AWS S3 operation permissions](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html).
+
 ## Backend conformance
 
 Third-party backends can run the exported suite:

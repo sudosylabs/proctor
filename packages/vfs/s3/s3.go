@@ -126,9 +126,7 @@ func (f *FS) Open(ctx context.Context, name string, options vfs.OpenOptions) (*v
 		return &vfs.File{Info: objectInfo(name, info), Body: io.NopCloser(strings.NewReader(""))}, nil
 	}
 	getOptions := minio.GetObjectOptions{}
-	if info.VersionID != "" && info.VersionID != "null" {
-		getOptions.VersionID = info.VersionID
-	} else if err = getOptions.SetMatchETag(info.ETag); err != nil {
+	if err = getOptions.SetMatchETag(info.ETag); err != nil {
 		return nil, vfs.Error(op, name, translateError(err))
 	}
 	if options.Offset > 0 || options.Length > 0 {

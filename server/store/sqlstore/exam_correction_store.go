@@ -211,6 +211,9 @@ func validateExamCorrectionStageReservation(input *store.ExamCorrectionResourceS
 }
 
 func reserveExamCorrectionResourceStage(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamCorrectionResourceStageReservation) error {
+	if err := guardStorageUpload(ctx, tx); err != nil {
+		return err
+	}
 	if err := guardExamSittingManagerExam(ctx, tx, input.ExamID, input.ActorUserID, input.ManagerOverride, false); err != nil {
 		return err
 	}

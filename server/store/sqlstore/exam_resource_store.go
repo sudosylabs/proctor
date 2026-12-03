@@ -280,6 +280,9 @@ func (s SQLExamResourceStore) ReserveUpload(ctx context.Context, input *store.Ex
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*store.FileUpload, error) {
+		if err := guardStorageUpload(ctx, tx); err != nil {
+			return nil, err
+		}
 		entryID := input.EntryID
 		if !input.Replacement {
 			entryID = input.Entry.ID

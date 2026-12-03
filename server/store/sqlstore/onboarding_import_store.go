@@ -172,6 +172,11 @@ func (s SQLInvitationStore) CreateOnboardingImport(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*store.OnboardingImport, error) {
+		if value.Mode != model.OnboardingImportStudentProgression && value.Mode != model.OnboardingImportAcademicAdministrationFilter {
+			if err := guardStorageUpload(ctx, tx); err != nil {
+				return nil, err
+			}
+		}
 		if err := requireOnboardingImportValueAuthority(ctx, tx, &value); err != nil {
 			return nil, err
 		}

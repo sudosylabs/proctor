@@ -157,19 +157,25 @@ func (s SQLExamStarterWorkspaceStore) ReserveObject(
 	}
 
 	object := *input.Object
-	_, err := s.GetMaster().Exec(
-		ctx,
-		`INSERT INTO exam_starter_workspace_objects (
+	_, err := runSQLTransaction(ctx, s.GetMaster().Begin, "reserve starter workspace object", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
+		if guardErr := guardStorageUpload(ctx, tx); guardErr != nil {
+			return struct{}{}, guardErr
+		}
+		_, insertErr := tx.Exec(
+			ctx,
+			`INSERT INTO exam_starter_workspace_objects (
 			id, exam_id, created_by_user_id, created_at, updated_at, expires_at, state
 		)
 		VALUES (?, ?, ?, ?, ?, ?, 'staged')`,
-		object.ID.String(),
-		object.ExamID.String(),
-		object.CreatedByUserID.String(),
-		object.CreatedAt,
-		object.UpdatedAt,
-		object.ExpiresAt,
-	)
+			object.ID.String(),
+			object.ExamID.String(),
+			object.CreatedByUserID.String(),
+			object.CreatedAt,
+			object.UpdatedAt,
+			object.ExpiresAt,
+		)
+		return struct{}{}, insertErr
+	})
 	if err != nil {
 		return nil, fmt.Errorf("reserve Starter Workspace object: %w", translateError("exam_starter_workspace_object", object.ID.String(), err))
 	}

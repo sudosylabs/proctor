@@ -10,6 +10,8 @@
 package sqlstore
 
 import (
+	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -77,6 +79,7 @@ func TestSettingsStorageMoveRequiresEmptyInstallation(t *testing.T) {
 		return err
 	}
 	require.ErrorIs(t, persistence.CheckStorageUpload(ctx), model.ErrStorageMoving)
+	checkFencedReservations(t, db, actor.ID)
 	require.ErrorIs(t, upload(), model.ErrStorageMoving)
 	node.AppliedRevisions = map[string]int64{"VFS": 2}
 	require.NoError(t, persistence.UpsertNode(ctx, &node))
@@ -87,9 +90,7 @@ func TestSettingsStorageMoveRequiresEmptyInstallation(t *testing.T) {
 	require.NoError(t, upload())
 	second.AppliedRevisions = map[string]int64{"VFS": 1}
 	require.NoError(t, persistence.UpsertNode(ctx, &second))
-	_, err = db.GetMaster().Exec(ctx, `UPDATE serving_node_leases SET updated_at=clock_timestamp()-interval '2 minutes',
-   expires_at=clock_timestamp()-interval '1 minute' WHERE node_id=?`, second.NodeID)
-	require.NoError(t, err)
+	require.NoError(t, db.AdvanceClock(2*time.Minute))
 	require.NoError(t, upload())
 	var conflict *store.ErrConflict
 	cfg.VFS.Local.Root = t.TempDir()
@@ -100,4 +101,65 @@ func TestSettingsStorageMoveRequiresEmptyInstallation(t *testing.T) {
 	require.NoError(t, save("VFS.S3.SecretKey"))
 	require.NoError(t, persistence.CheckStorageUpload(ctx))
 	require.NoError(t, upload())
+}
+
+func checkFencedReservations(t *testing.T, db *SQLStore, actor model.UserID) {
+	t.Helper()
+	ctx, at := t.Context(), model.NowUTC()
+	exam, err := model.NewExam(model.NewExamID(), model.NewAcademicUnitID(), actor, at)
+	require.NoError(t, err)
+	draft, err := model.NewExamDraft(exam.ID, "copy", "Instructions", model.DefaultExamPolicySet(), actor, at)
+	require.NoError(t, err)
+	manager, err := model.NewExamManager(exam.ID, actor, actor, at)
+	require.NoError(t, err)
+	object, err := model.NewStagedStarterWorkspaceObject(model.NewStarterWorkspaceObjectID(), exam.ID, actor, at, at.Add(time.Hour))
+	require.NoError(t, err)
+	_, err = db.ExamStarterWorkspace().ReserveObject(ctx, &store.ExamStarterWorkspaceReservation{Object: object})
+	require.ErrorIs(t, err, model.ErrStorageMoving)
+	err = db.ExamAuthoring().ReserveCopy(ctx, &store.ExamCopyReservation{Exam: exam, Draft: draft, Manager: manager, CopyingUntil: at.Add(time.Hour), StarterObjects: []*model.StarterWorkspaceObject{object}})
+	require.ErrorIs(t, err, model.ErrStorageMoving)
+	entry, err := model.NewFileEntryForPurpose(model.NewFileEntryID(), model.FilePurposeExamResource, model.FileIndexingNone, at)
+	require.NoError(t, err)
+	revision, err := model.NewFileRevision(model.NewFileRevisionID(), entry.ID, model.FileAvailabilityPending, model.FileIndexingNotRequired, at)
+	require.NoError(t, err)
+	lease, err := model.NewUploadLease(model.NewUploadLeaseID(), revision.ID, actor, at, at.Add(model.UploadLeaseMaximumLifetime))
+	require.NoError(t, err)
+	_, err = db.File().CreateRevisionUpload(ctx, &store.FileRevisionUploadCreation{EntryID: entry.ID, Revision: revision, Lease: lease})
+	require.ErrorIs(t, err, model.ErrStorageMoving)
+	_, err = db.ExamResource().ReserveUpload(ctx, &store.ExamResourceUploadReservation{ExamID: exam.ID, ActorUserID: actor, ExpectedDraftRevision: 1,
+		ResourceID: model.NewExamResourceID(), Entry: entry, Revision: revision, Lease: lease})
+	require.ErrorIs(t, err, model.ErrStorageMoving)
+	err = db.ExamAttemptScreenClip().RecordScreenClipChunk(ctx, &store.ExamAttemptScreenClipChunk{})
+	require.ErrorIs(t, err, model.ErrStorageMoving)
+	for name, reserve := range map[string]func(*sqlxTxWrapper) error{
+		"correction": func(tx *sqlxTxWrapper) error {
+			return reserveExamCorrectionResourceStage(ctx, tx, &store.ExamCorrectionResourceStageReservation{ExamID: exam.ID, ActorUserID: actor})
+		},
+		"attempt object": func(tx *sqlxTxWrapper) error {
+			return reserveAttemptWorkspaceObject(ctx, tx, model.NewExamAttemptWorkspaceID(), model.NewAttemptWorkspaceObjectID(), at)
+		},
+		"admitted starter file": func(tx *sqlxTxWrapper) error {
+			return insertAttemptWorkspaceFromStarter(ctx, tx, &store.ExamAttemptConnect{}, examAttemptAdmissionGuard{}, []examAttemptStarterRow{{Kind: string(model.StarterWorkspaceEntryFile)}})
+		},
+		"exam export": func(tx *sqlxTxWrapper) error {
+			return registerExportArtifact(ctx, tx, examExportKind, exportArtifactRef{}, at)
+		},
+		"audit export": func(tx *sqlxTxWrapper) error {
+			return registerExportArtifact(ctx, tx, auditExportKind, exportArtifactRef{}, at)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, reserveErr := runSQLTransaction(ctx, db.GetMaster().Begin, "reserve", func(_ context.Context, tx *sqlxTxWrapper) (struct{}, error) { return struct{}{}, reserve(tx) })
+			require.ErrorIs(t, reserveErr, model.ErrStorageMoving)
+		})
+	}
+	id := model.NewOnboardingImportID()
+	job, err := model.NewJob(model.NewJobID(), model.JobTypeOnboardingImportParse, json.RawMessage(`{}`), "parse:"+id.String(), at, at, 3)
+	require.NoError(t, err)
+	principal := model.Principal{UserID: actor, SessionID: model.NewSessionID(), CredentialID: model.PrincipalCredentialID(model.NewID()), CredentialType: model.CredentialSessionAccess,
+		AuthenticationMethod: "password", AuthenticationStrength: model.AuthenticationMultiFactor, AuthenticatedAt: at, ClientType: model.SessionClientWeb}
+	_, err = db.OnboardingImport().CreateOnboardingImport(ctx, &store.OnboardingImportCreation{Import: &store.OnboardingImport{ID: id, Mode: model.OnboardingImportStudentClass,
+		State: model.OnboardingImportParsing, ScopeType: model.RoleScopeClass, ScopeID: model.NewClassID().String(), ActorUserID: actor, Principal: principal,
+		ParseJobID: job.ID, CreatedAt: at, UpdatedAt: at, ExpiresAt: at.Add(7 * 24 * time.Hour), Revision: 1, FileName: "roster.csv"}, ParseJob: job, AuditEventID: model.NewAuditEventID(), AuditAt: at})
+	require.ErrorIs(t, err, model.ErrStorageMoving)
 }

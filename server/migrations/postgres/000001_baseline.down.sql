@@ -8,8 +8,6 @@
 -- Rolls back the pre-release schema baseline. Development databases should
 -- normally be dropped and recreated rather than rolled back.
 
-DROP FUNCTION IF EXISTS guard_upload_reservation() CASCADE;
-DROP FUNCTION IF EXISTS storage_upload_fenced(bigint, timestamptz);
 DROP TABLE IF EXISTS certificate_settings;
 DROP TABLE IF EXISTS key_rotation_settings;
 DROP TABLE IF EXISTS pending_settings;

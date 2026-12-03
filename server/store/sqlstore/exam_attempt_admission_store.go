@@ -543,6 +543,14 @@ func insertAttemptWorkspaceFromStarter(
 	guard examAttemptAdmissionGuard,
 	starter []examAttemptStarterRow,
 ) error {
+	for _, source := range starter {
+		if source.Kind == string(model.StarterWorkspaceEntryFile) {
+			if err := guardStorageUpload(ctx, tx); err != nil {
+				return err
+			}
+			break
+		}
+	}
 	if _, err := tx.Exec(
 		ctx,
 		`INSERT INTO exam_attempt_workspaces (

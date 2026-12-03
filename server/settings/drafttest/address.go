@@ -15,8 +15,20 @@ import (
 	"net/netip"
 )
 
+var (
+	metadataNetwork = netip.MustParsePrefix("fd00:ec2::/32")
+	wellKnownNAT64  = netip.MustParsePrefix("64:ff9b::/96")
+)
+
 func allowedAddress(address netip.Addr, local []netip.Prefix) bool {
 	address = address.Unmap()
+	if metadataNetwork.Contains(address) {
+		return false
+	}
+	if wellKnownNAT64.Contains(address) {
+		raw := address.As16()
+		address = netip.AddrFrom4([4]byte(raw[12:]))
+	}
 	if !address.IsLoopback() && !address.IsGlobalUnicast() {
 		return false
 	}

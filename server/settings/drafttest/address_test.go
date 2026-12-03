@@ -21,7 +21,8 @@ func TestOutboundAddress(t *testing.T) {
 		allowed bool
 	}{
 		{"192.168.10.127", false}, {"192.168.10.126", true}, {"192.168.11.255", true}, {"127.0.0.1", true}, {"::1", true}, {"10.2.3.4", true}, {"fd00::7", true},
-		{"192.0.2.9", true}, {"198.51.100.10", true},
+		{"fd00:ec2::254", false}, {"fd00:ec2:1::1", false}, {"64:ff9b::a9fe:a9fe", false}, {"64:ff9b::a00:7", true},
+		{"64:ff9b::e000:1", false}, {"64:ff9b::c0a8:a7f", false}, {"192.0.2.9", true}, {"198.51.100.10", true},
 		{"0.0.0.0", false}, {"::", false}, {"169.254.169.254", false}, {"fe80::1%lo0", false},
 		{"::ffff:169.254.169.254", false}, {"224.0.0.1", false}, {"ff02::1", false},
 		{"255.255.255.255", false}, {"::ffff:255.255.255.255", false},

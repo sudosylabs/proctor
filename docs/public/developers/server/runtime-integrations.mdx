@@ -44,16 +44,7 @@ Make something reloadable only when its owner can check a complete
 replacement and swap it in atomically, while callers already in flight keep a
 consistent snapshot.
 
-Only two things reload: logging (`Log`) and the external-provider registry
-(`Authentication.External`). A reload applies their changes as one
-transaction. If either consumer can't apply its change, the other is put back,
-the running configuration stays in force, and the reload reports failure.
-
-Every other changed setting keeps its running value until restart. That
-includes listener addresses, TLS mode, trusted proxies, HSTS, rate limits,
-body limits, the cluster backend and node identity. The reload warns and names
-those settings. Don't claim a field is reloadable just because its Go struct
-can be changed.
+The settings description selects the live fields. Register a category listener on the configuration store to prepare and publish the replacement. A failed listener leaves the category at its previous applied revision and the watcher retries. Server, database, cache, cluster, file storage and plugin secrets take effect on restart. The operator reference lists the fields and their exam impact.
 
 When you add configuration:
 

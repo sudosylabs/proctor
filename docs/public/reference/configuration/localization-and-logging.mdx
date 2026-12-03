@@ -9,9 +9,7 @@ slug: /reference/configuration/localization-and-logging/
 # Localization and logging settings
 
 Localization sets the language Proctor falls back to for the installation.
-Logging sets one or more places where logs go, each with limits. You need to
-restart the process after you change localization. Proctor applies a valid
-logging configuration after a reload, without a restart.
+Logging sets one or more places where logs go, each with limits. Both categories apply live. A new locale becomes the fallback for subsequent messages. Already queued messages keep their locale.
 
 ## Localization
 

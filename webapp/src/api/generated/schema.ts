@@ -6017,7 +6017,7 @@ export interface paths {
         get: operations["getInstallationSettingsCategory"];
         /**
          * Save a settings draft
-         * @description Checks every expected revision before committing. Only Log can be edited. A retry of a committed request with its original revisions returns a conflict. Sensitive edits require recent strong authentication. An invalid draft returns settings.invalid with the same settings paths and validation problems as preview in the fields map.
+         * @description Checks every expected revision before committing. All categories support edits. Restart changes and feature enablement require passing draft checks. A retry of a committed request with its original revisions returns a conflict. Sensitive edits require recent strong authentication. An invalid draft returns settings.invalid with the same settings paths and validation problems as preview in the fields map.
          */
         put: operations["saveInstallationSettings"];
         post?: never;
@@ -6118,7 +6118,7 @@ export interface paths {
         put?: never;
         /**
          * Test a settings draft
-         * @description Runs the category checks against an unsaved draft on the answering node.
+         * @description Runs the category checks against an unsaved draft and identifies the node that performed the checks. The draft stays unsaved even when every check passes.
          */
         post: operations["testInstallationSettings"];
         delete?: never;

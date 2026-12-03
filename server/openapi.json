@@ -67246,6 +67246,13 @@
         "tags": [
           "Settings"
         ],
+        "x-codeSamples": [
+          {
+            "label": "Cancel a pending settings change",
+            "lang": "Shell",
+            "source": "curl --request DELETE \\\n  --header \"Authorization: Bearer ${ACCESS_TOKEN}\" \\\n  \"${PROCTOR_URL}/api/v1/settings/pending/${PENDING_ID}\""
+          }
+        ],
         "x-proctor-auth": "session_required",
         "x-proctor-error-codes": [
           "authorization.denied",
@@ -67527,7 +67534,7 @@
         "x-proctor-idempotency": "none"
       },
       "put": {
-        "description": "Checks every expected revision before committing. Only Log can be edited. A retry of a committed request with its original revisions returns a conflict. Sensitive edits require recent strong authentication. An invalid draft returns settings.invalid with the same settings paths and validation problems as preview in the fields map.",
+        "description": "Checks every expected revision before committing. All categories support edits. Restart changes and feature enablement require passing draft checks. A retry of a committed request with its original revisions returns a conflict. Sensitive edits require recent strong authentication. An invalid draft returns settings.invalid with the same settings paths and validation problems as preview in the fields map.",
         "operationId": "saveInstallationSettings",
         "parameters": [
           {
@@ -68246,7 +68253,7 @@
     },
     "/api/v1/settings/{category}/test": {
       "post": {
-        "description": "Runs the category checks against an unsaved draft on the answering node.",
+        "description": "Runs the category checks against an unsaved draft and identifies the node that performed the checks. The draft stays unsaved even when every check passes.",
         "operationId": "testInstallationSettings",
         "parameters": [
           {

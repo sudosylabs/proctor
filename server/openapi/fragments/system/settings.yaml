@@ -189,7 +189,7 @@ paths:
       operationId: saveInstallationSettings
       summary: Save a settings draft
       description: >-
-        Checks every expected revision before committing. Only Log can be edited. A retry of a committed request with
+        Checks every expected revision before committing. All categories support edits. Restart changes and feature enablement require passing draft checks. A retry of a committed request with
         its original revisions returns a conflict. Sensitive edits require recent strong authentication.
         An invalid draft returns settings.invalid with the same settings paths and validation problems as preview in the fields map.
       tags:
@@ -440,7 +440,7 @@ paths:
     post:
       operationId: testInstallationSettings
       summary: Test a settings draft
-      description: Runs the category checks against an unsaved draft on the answering node.
+      description: Runs the category checks against an unsaved draft and identifies the node that performed the checks. The draft stays unsaved even when every check passes.
       tags:
         - Settings
       x-proctor-auth: session_required
@@ -823,6 +823,13 @@ paths:
       operationId: cancelPendingSettings
       summary: Cancel a deferred settings change
       description: Cancels a pending change. Requires the author's session or the category manage permission.
+      x-codeSamples:
+        - lang: Shell
+          label: Cancel a pending settings change
+          source: |-
+            curl --request DELETE \
+              --header "Authorization: Bearer ${ACCESS_TOKEN}" \
+              "${PROCTOR_URL}/api/v1/settings/pending/${PENDING_ID}"
       tags:
         - Settings
       x-proctor-auth: session_required

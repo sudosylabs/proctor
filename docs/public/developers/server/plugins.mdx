@@ -1,6 +1,6 @@
 ---
 title: Build plugins
-description: How Proctor's first-party plugins add edge adapters, such as sign-in protocols and export formats, which seams they use, and which guarantees the core keeps.
+description: How Proctor's first-party plugins add edge adapters, such as export formats, which seams they use, and which guarantees the core keeps.
 audience: developer
 maturity: preview
 slug: /developers/server/plugins/
@@ -8,7 +8,7 @@ slug: /developers/server/plugins/
 
 # Build plugins
 
-A plugin is an edge adapter: a sign-in protocol, an export encoding, or later
+A plugin is an edge adapter: an export encoding or
 a sync with a learning management system. It connects Proctor to something
 outside it, and an installation can turn it on or off. Plugins are
 first-party: they are compiled into the server and stay dormant until they
@@ -23,8 +23,7 @@ describes it.
 ## Where a plugin lives
 
 Put the implementation in `server/plugin/<name>/` and use the contracts in
-`server/plugin` and the support packages the seam needs. The CAS and OpenID
-Connect plugins use `platform/externalauth`. Add the constructor to
+`server/plugin` and the support packages the seam needs. Add the constructor to
 `builtinPlugins()` in `server/pluginhost/builtin.go`, which also sets
 activation order. The module root selects the required ZIP export through
 the host using `zipexport.MediaType`.
@@ -32,19 +31,11 @@ the host using `zipexport.MediaType`.
 Review plugin-specific imports against the capabilities the host supplies.
 The architecture gate checks general application and Store layering.
 
-A sign-in protocol owns everything about its providers except their identity.
-Proctor keeps each configured provider's ID, type, name, whether it is on and
-whether it may create accounts; the protocol's `Settings` and `Secrets` are
-documents only its plugin decodes and validates, handed over in
-`plugin.IdentityProviderDefinition`. Proctor bounds both and always redacts
-`Secrets`. Adding a protocol therefore changes no configuration type.
-
 ## Seams
 
 | Seam | What it lets a plugin do |
 | --- | --- |
 | Lifecycle | Activate and deactivate, with deadlines, containment and metrics |
-| Sign-in protocols | Offer an identity provider type that builds configured providers |
 | Export formats | Offer an encoding for Exam exports, whose files the core chooses, bounds and verifies |
 | Installation settings | Have settings an administrator changes at runtime, applied on every node |
 
@@ -56,9 +47,7 @@ adapter's WebSocket commands to the hub.
 
 ## Guarantees the core keeps
 
-- **The core keeps the decisions it owns.** It resolves accounts and opens
-  Sessions for an identity provider's assertion, and it chooses, bounds and
-  verifies every file an export format writes.
+- **The core keeps the decisions it owns.** It chooses, bounds and verifies every file an export format writes.
 - **A broken plugin never takes the server down.** Panics are contained,
   calls are bounded, and a failed plugin is reported in readiness and metrics
   while the node keeps serving.
@@ -76,6 +65,5 @@ both; a plugin nobody has saved keeps its manifest default.
 A plugin publishes its schema in `Manifest.SettingsSchema`, checks a
 document by implementing `plugin.SettingsValidator`, and can take new
 settings in place by implementing `plugin.Reconfigurer`; otherwise the host
-restarts it with them. Secrets never go through the API. They stay in the
-stored settings under `Plugins.<id>.Secrets`, which is always redacted.
+restarts it with them. Implement `plugin.SecretValidator` to check a proposed secret document during a draft test and before activation. The settings API accepts secret input and masks the stored value in responses.
 See [Plugins configuration](../../reference/configuration/plugins.mdx).

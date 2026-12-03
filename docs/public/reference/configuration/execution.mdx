@@ -52,12 +52,12 @@ Exam's execution policy names one profile.
 
 ## Execution host compatibility
 
-Use execenv v0.7.0 on execution hosts. Proctor uses execenv remote protocol 3,
-and the guest helper uses protocol 5. Drain each execution host before the
-upgrade and replace the daemon and affected catalog artifacts together.
-Rebuild guest images with the matching helper before returning the host to
-service. Production hosts need a usable KVM device and the cgroup v2 CPU and
-memory controllers. See the [execenv v0.7.0 release notes](https://github.com/sudosylabs/execenv/releases/tag/v0.7.0).
+Use execenv v0.9.0 on execution hosts. Proctor uses execenv remote protocol 4,
+and the guest helper uses protocol 6. Drain each host before upgrading and
+replace the daemon and installed images together. Rebuild custom images with
+the matching guest helper before returning the host to service. Production
+hosts need a usable KVM device and the cgroup v2 CPU and memory controllers.
+See the [execenv v0.9.0 upgrade instructions](https://github.com/sudosylabs/execenv/blob/v0.9.0/README.md#upgrade).
 
 ## Preview ports
 

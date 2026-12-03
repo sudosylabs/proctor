@@ -305,6 +305,8 @@ github.com/sudosylabs/execenv v0.7.0 h1:lQYxOLy9CsPk9+l0mOnru2TGaeMEfUgKfTneXpbE
 github.com/sudosylabs/execenv v0.7.0/go.mod h1:GjUNpTShtPpcNPVaYOEpQg1meAkpYBitr+5t/weXGcE=
 github.com/sudosylabs/execenv v0.8.0 h1:TbQwVrXogsoVlYo6gPGhwhIyGzx/UH+6jiiKponGXis=
 github.com/sudosylabs/execenv v0.8.0/go.mod h1:GjUNpTShtPpcNPVaYOEpQg1meAkpYBitr+5t/weXGcE=
+github.com/sudosylabs/execenv v0.9.0 h1:rUUaqUGIdlhr7x0PODPaXl5g7UtbJY93eyzMWqrtEDk=
+github.com/sudosylabs/execenv v0.9.0/go.mod h1:GjUNpTShtPpcNPVaYOEpQg1meAkpYBitr+5t/weXGcE=
 github.com/sudosylabs/proctor/packages/cache v0.0.0-20261111213109-79e3170a5027 h1:SAwhcNF+UVDE/bFiWIBgq9HUnBPLgKsvZp3vgEWt4RI=
 github.com/sudosylabs/proctor/packages/cache v0.0.0-20261111213109-79e3170a5027/go.mod h1:I+iXJYDvz/TZy1NZtoXMoMd5ZN70WEdVlsmNZqm/unw=
 github.com/sudosylabs/proctor/packages/cache v0.0.0-20261122151211-cf3b54d7e16b h1:d30TsWijSRc0bbpOXd2uEdO6qKfMDAn1kdRTnFVIZd8=

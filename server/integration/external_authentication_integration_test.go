@@ -58,6 +58,7 @@ func TestCASExternalAuthenticationIntegration(t *testing.T) {
   <cas:authenticationSuccess>
     <cas:user>` + subject + `</cas:user>
     <cas:attributes>
+      <cas:opaqueID>` + subject + `</cas:opaqueID>
       <cas:uid>` + claimedUsername + `</cas:uid>
       <cas:mail>` + claimedEmail + `</cas:mail>
       <cas:givenName>` + claimedFirstName + `</cas:givenName>
@@ -85,6 +86,7 @@ func TestCASExternalAuthenticationIntegration(t *testing.T) {
 	connectionProvider.ID = connectionProviderID
 	connectionProvider.DisplayName = "Research CAS"
 	connectionProvider.AutoProvision = false
+	connectionProvider.Claims.Subject = "opaqueID"
 	invitationProvider := casProvider
 	invitationProvider.ID = invitationProviderID
 	invitationProvider.DisplayName = "Invited CAS"
@@ -428,6 +430,18 @@ func TestCASExternalAuthenticationIntegration(t *testing.T) {
 	require.NoError(t, err, "provider connection created a Session")
 	require.Len(t, connectedSessions, 1, "provider connection created a Session")
 	require.Equal(t, http.StatusSeeOther, loginProvider(connectionProviderID, "linked-linked-only").Code, "existing linked_only identity login status")
+	for _, spacedSubject := range []string{" " + linkedSubject, linkedSubject + " "} {
+		subject = spacedSubject
+		refused := loginProvider(connectionProviderID, "spaced-linked-only")
+		require.Equal(t, http.StatusBadGateway, refused.Code, "unsupported provider subject was accepted")
+		require.NotContains(t, refused.Body.String(), linkedSubject)
+		require.NotContains(t, helper.Logs.String(), linkedSubject)
+	}
+	subject = linkedSubject
+	preserved, err := persistence.ExternalIdentity().GetByProviderSubject(t.Context(), connectionProviderID, linkedSubject)
+	require.NoError(t, err)
+	require.Equal(t, connectedIdentity.ID, preserved.ID)
+	require.Equal(t, user.ID, preserved.UserID)
 	unlinkRequest := httptest.NewRequestWithContext(t.Context(), http.MethodDelete,
 		"/api/v1/authentication-methods/providers/"+connectedIdentity.ID.String(), nil)
 	unlinkRequest.Header.Set("Authorization", "Bearer "+accessCookie.Value)

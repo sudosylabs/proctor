@@ -39,3 +39,17 @@ func TestProfileMapperRejectsControlCharactersInProvisioningNames(t *testing.T) 
 		})
 	}
 }
+
+func TestProfileMapperPreservesOpaqueSubject(t *testing.T) {
+	t.Parallel()
+	mapper := NewProfileMapper("campus", false, config.ClaimMapping{Subject: "sub", DisplayName: "name"})
+	for _, value := range []string{" opaque", "opaque ", "\u00a0opaque", "opaque\u202e"} {
+		_, err := mapper.Assertion(map[string][]string{"sub": {value}}, false, time.Time{})
+		require.Error(t, err)
+		require.NotContains(t, err.Error(), "opaque")
+	}
+	assertion, err := mapper.Assertion(map[string][]string{"sub": {"opaque"}, "name": {" Learner "}}, false, time.Time{})
+	require.NoError(t, err)
+	require.Equal(t, "opaque", assertion.Subject)
+	require.Equal(t, "Learner", assertion.DisplayName)
+}

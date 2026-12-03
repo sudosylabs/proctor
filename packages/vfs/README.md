@@ -118,11 +118,12 @@ than for the walk, so a page is not a snapshot: files published or removed
 during the walk may or may not appear, while staged files never do.
 
 Publication and conditional writes are synchronized within one `local.FS`
-value. Instances and processes sharing a directory hide the private staging
-directories marked by the adapter. An ordinary file or directory may start
-with `.vfs-stage-`. On platforms that support staging locks, opening the
-backend removes marked directories older than 24 hours whose writer no
-longer holds the lock.
+value. The backend stores files under `<root>/objects/` and temporary uploads
+under `<root>/staging/`. Keep both directories on the same filesystem for
+atomic publication. All object names are available, including names that
+start with `.vfs-stage-`. On platforms with staging locks, opening the
+backend removes abandoned upload directories older than 24 hours from
+`staging/`. Uploads whose writers still hold a lock are preserved.
 
 ## Backend conformance
 

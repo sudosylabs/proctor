@@ -103,7 +103,7 @@ func TestVFSHealthChecksTheRootWithoutListing(t *testing.T) {
 	probe := &listForbiddenVFS{FileSystem: filesystem}
 	require.NoError(t, checkVFS(t.Context(), probe))
 
-	require.NoError(t, os.Remove(root))
+	require.NoError(t, os.Remove(filepath.Join(root, "objects")))
 	require.ErrorIs(t, checkVFS(t.Context(), probe), vfs.ErrNotFound)
 }
 

@@ -65,7 +65,7 @@ func BenchmarkListPrefix(b *testing.B) {
 				if i >= 20 {
 					name = fmt.Sprintf("other/%03d/%04d.txt", i/20, i)
 				}
-				full := filepath.Join(root, filepath.FromSlash(name))
+				full := filepath.Join(root, "objects", filepath.FromSlash(name))
 				require.NoError(b, os.MkdirAll(filepath.Dir(full), 0o750))
 				require.NoError(b, os.WriteFile(full, []byte("content"), 0o600))
 			}
@@ -89,7 +89,7 @@ func BenchmarkListFirstPage(b *testing.B) {
 		b.Run(fmt.Sprintf("files=%d", files), func(b *testing.B) {
 			root := b.TempDir()
 			for i := range files {
-				full := filepath.Join(root, fmt.Sprintf("%03d", i/100), fmt.Sprintf("%03d.txt", i%100))
+				full := filepath.Join(root, "objects", fmt.Sprintf("%03d", i/100), fmt.Sprintf("%03d.txt", i%100))
 				require.NoError(b, os.MkdirAll(filepath.Dir(full), 0o750))
 				require.NoError(b, os.WriteFile(full, []byte("content"), 0o600))
 			}

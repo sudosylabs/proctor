@@ -63,6 +63,10 @@ stacks to the journal. `Restart=on-failure` starts it again.
 After `STOPPING=1`, keep-alives continue through the drain.
 `TimeoutStopSec` limits shutdown. `WatchdogSec=0` turns off the watchdog.
 
+With local storage, Proctor keeps managed files in `objects/` and temporary
+uploads in `staging/` under `VFS.Local.Root`. Keep both directories on the
+same filesystem so publishing a completed upload is atomic.
+
 ## Container
 
 Copy the `deploy/compose` example from the repository. Select an immutable

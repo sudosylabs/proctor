@@ -33,9 +33,10 @@ const (
 
 // FS is a concurrency-safe filesystem rooted in one local directory.
 type FS struct {
-	root    string
-	mu      sync.RWMutex
-	staging map[string]stagedFile
+	root        string
+	stagingRoot string
+	mu          sync.RWMutex
+	staging     map[string]*os.File
 	// syncDirectory makes a directory's entries durable; tests observe it.
 	syncDirectory func(string) error
 }
@@ -63,8 +64,36 @@ func New(root string) (*FS, error) {
 	if !info.IsDir() {
 		return nil, vfs.Error("new", root, fmt.Errorf("%w: root is not a directory", vfs.ErrInvalidPath))
 	}
-	reapStaging(canonical)
-	return &FS{root: canonical, syncDirectory: syncDirectory}, nil
+	objects := filepath.Join(canonical, "objects")
+	staging := filepath.Join(canonical, "staging")
+	for _, directory := range []string{objects, staging} {
+		if err := createLayoutDirectory(directory); err != nil {
+			return nil, vfs.Error("new", root, err)
+		}
+	}
+	if err := syncDirectory(canonical); err != nil {
+		return nil, vfs.Error("new", root, err)
+	}
+	reapStaging(staging)
+	return &FS{root: objects, stagingRoot: staging, syncDirectory: syncDirectory}, nil
+}
+
+func createLayoutDirectory(path string) error {
+	if err := os.Mkdir(path, directoryMode); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	return checkLayoutDirectory(path)
+}
+
+func checkLayoutDirectory(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%w: layout directory must be a directory without symlinks", vfs.ErrInvalidPath)
+	}
+	return nil
 }
 
 func (f *FS) Capabilities() vfs.Capabilities {
@@ -81,15 +110,14 @@ func (f *FS) CheckRoot(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return vfs.Error(op, "", err)
 	}
-	info, err := os.Stat(f.root)
-	if errors.Is(err, fs.ErrNotExist) {
-		return vfs.Error(op, "", vfs.ErrNotFound)
-	}
-	if err != nil {
-		return vfs.Error(op, "", err)
-	}
-	if !info.IsDir() {
-		return vfs.Error(op, "", fmt.Errorf("%w: root is not a directory", vfs.ErrInvalidPath))
+	for _, directory := range []string{f.root, f.stagingRoot} {
+		err := checkLayoutDirectory(directory)
+		if errors.Is(err, fs.ErrNotExist) {
+			return vfs.Error(op, "", vfs.ErrNotFound)
+		}
+		if err != nil {
+			return vfs.Error(op, "", err)
+		}
 	}
 	return nil
 }
@@ -324,7 +352,7 @@ func (w *listWalk) directory(fullPath, name string, listRoot bool) (bool, error)
 			return false, err
 		}
 		childPath := filepath.Join(fullPath, child.Name())
-		if child.Type()&os.ModeSymlink != 0 || (child.IsDir() && ownedStagingDirectory(childPath)) {
+		if child.Type()&os.ModeSymlink != 0 {
 			continue
 		}
 		childName := name + child.Name()
@@ -338,7 +366,7 @@ func (w *listWalk) directory(fullPath, name string, listRoot bool) (bool, error)
 		if !strings.HasPrefix(childName, w.options.Prefix) || (w.options.Cursor != "" && childName <= w.options.Cursor) {
 			continue
 		}
-		info, visible, err := w.filesystem.visibleInfo(childName, childPath, child)
+		info, visible, err := w.filesystem.visibleInfo(childName, childPath)
 		if err != nil {
 			return false, err
 		}
@@ -389,7 +417,7 @@ func (w *listWalk) containsVisibleFile(fullPath, name string) (bool, error) {
 			return false, err
 		}
 		childPath := filepath.Join(fullPath, child.Name())
-		if child.Type()&os.ModeSymlink != 0 || (child.IsDir() && ownedStagingDirectory(childPath)) {
+		if child.Type()&os.ModeSymlink != 0 {
 			continue
 		}
 		if child.IsDir() {
@@ -399,7 +427,7 @@ func (w *listWalk) containsVisibleFile(fullPath, name string) (bool, error) {
 			}
 			continue
 		}
-		_, visible, err := w.filesystem.visibleInfo(name+child.Name(), childPath, child)
+		_, visible, err := w.filesystem.visibleInfo(name+child.Name(), childPath)
 		if visible || err != nil {
 			return visible, err
 		}
@@ -412,26 +440,10 @@ func (w *listWalk) add(info vfs.Info) bool {
 	return len(w.entries) > w.options.Limit
 }
 
-// visibleInfo describes a listed file unless it is an active staging file or
-// disappeared after its directory was read.
-func (f *FS) visibleInfo(name, fullPath string, entry fs.DirEntry) (vfs.Info, bool, error) {
+// visibleInfo describes a listed file unless it disappeared after its directory was read.
+func (f *FS) visibleInfo(name, fullPath string) (vfs.Info, bool, error) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	if _, staged := f.staging[fullPath]; staged {
-		return vfs.Info{}, false, nil
-	}
-	if len(f.staging) > 0 {
-		info, err := entry.Info()
-		if errors.Is(err, fs.ErrNotExist) {
-			return vfs.Info{}, false, nil
-		}
-		if err != nil {
-			return vfs.Info{}, false, err
-		}
-		if f.isStaged(info) {
-			return vfs.Info{}, false, nil
-		}
-	}
 	info, exists, err := localInfo(name, fullPath)
 	if err != nil || !exists {
 		return vfs.Info{}, false, err
@@ -603,7 +615,10 @@ func (f *FS) newTemporary(destination string) (*os.File, error) {
 	if err := f.makeDirectories(parent); err != nil {
 		return nil, err
 	}
-	dir, err := os.MkdirTemp(parent, stagingPrefix)
+	if err := checkLayoutDirectory(f.stagingRoot); err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp(f.stagingRoot, "write-")
 	if err != nil {
 		return nil, err
 	}
@@ -615,26 +630,11 @@ func (f *FS) newTemporary(destination string) (*os.File, error) {
 	if err != nil {
 		return nil, errors.Join(err, owner.Close(), os.RemoveAll(dir))
 	}
-	info, err := temporary.Stat()
-	if err != nil {
-		return nil, errors.Join(err, temporary.Close(), owner.Close(), os.RemoveAll(dir))
-	}
 	if f.staging == nil {
-		f.staging = make(map[string]stagedFile)
+		f.staging = make(map[string]*os.File)
 	}
-	f.staging[temporary.Name()] = stagedFile{info: info, owner: owner}
+	f.staging[temporary.Name()] = owner
 	return temporary, nil
-}
-
-// Filesystem aliases (for example, on case-insensitive volumes) must not expose
-// an in-progress object whose registered path uses a different spelling.
-func (f *FS) isStaged(info fs.FileInfo) bool {
-	for _, staged := range f.staging {
-		if os.SameFile(staged.info, info) {
-			return true
-		}
-	}
-	return false
 }
 
 func (f *FS) publishTemporary(name, destination, temporary string, noOverwrite bool) (vfs.Info, error) {
@@ -654,9 +654,8 @@ func (f *FS) publishTemporary(name, destination, temporary string, noOverwrite b
 	if err := f.removeStage(temporary); err != nil {
 		return vfs.Info{}, err
 	}
-	// The temporary file is synced before publication; syncing the directory
-	// makes the new name, and the removal of the temporary one, survive a
-	// crash.
+	// The temporary file is synced before publication. Sync the destination's
+	// directory so the new name survives a crash.
 	if err := f.syncDirectory(filepath.Dir(destination)); err != nil {
 		return vfs.Info{}, err
 	}
@@ -719,12 +718,15 @@ func (f *FS) removeStage(name string) error {
 		return nil
 	}
 	delete(f.staging, name)
-	return errors.Join(staged.owner.Close(), os.RemoveAll(filepath.Dir(name)))
+	return errors.Join(staged.Close(), os.RemoveAll(filepath.Dir(name)))
 }
 
 // Start inside the fully specified directory portion of the lexical prefix.
 // Missing directories, files, and observed symlinks contain no listable matches.
 func (f *FS) listRoot(ctx context.Context, prefix string) (string, bool, error) {
+	if err := checkLayoutDirectory(f.root); err != nil {
+		return "", false, err
+	}
 	lastSlash := strings.LastIndexByte(prefix, '/')
 	if lastSlash < 0 {
 		return f.root, true, nil
@@ -746,9 +748,6 @@ func (f *FS) listRoot(ctx context.Context, prefix string) (string, bool, error) 
 			return "", false, nil
 		}
 		current = filepath.Join(current, part)
-		if ownedStagingDirectory(current) {
-			return "", false, nil
-		}
 	}
 	return current, true, nil
 }
@@ -793,6 +792,9 @@ func (f *FS) prepareTransfer(source, destination string, options vfs.TransferOpt
 }
 
 func (f *FS) resolve(name string) (string, error) {
+	if err := checkLayoutDirectory(f.root); err != nil {
+		return "", err
+	}
 	fullPath := filepath.Join(f.root, filepath.FromSlash(name))
 	relative, err := filepath.Rel(f.root, fullPath)
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
@@ -803,21 +805,12 @@ func (f *FS) resolve(name string) (string, error) {
 	parts := strings.Split(filepath.Clean(relative), string(filepath.Separator))
 	for index, part := range parts {
 		current = filepath.Join(current, part)
-		if _, staged := f.staging[current]; staged {
-			return "", vfs.ErrNotFound
-		}
 		info, err := os.Lstat(current)
 		if errors.Is(err, fs.ErrNotExist) {
 			break
 		}
 		if err != nil {
 			return "", err
-		}
-		if info.IsDir() && ownedStagingDirectory(current) {
-			return "", vfs.ErrNotFound
-		}
-		if !info.IsDir() && f.isStaged(info) {
-			return "", vfs.ErrNotFound
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
 			return "", fmt.Errorf("%w: symbolic links are not allowed", vfs.ErrInvalidPath)

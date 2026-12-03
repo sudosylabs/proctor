@@ -409,6 +409,11 @@ func composeApplicationDependencies(
 	if err != nil {
 		return app.Dependencies{}, fmt.Errorf("construct file content: %w", err)
 	}
+	if capabilities.configuration != nil {
+		capabilities.configuration.AddCategoryListener("FileContent", func(_, next config.Config) error {
+			return content.SetWorkLimit(next.FileContent.MaximumConcurrentOperations)
+		})
+	}
 	applicationDeps, err := applicationDependencies(capabilities, snapshot, content, mailRenderer)
 	if err != nil {
 		return app.Dependencies{}, fmt.Errorf("project application dependencies: %w", err)

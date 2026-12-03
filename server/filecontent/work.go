@@ -9,6 +9,7 @@ package filecontent
 
 import (
 	"context"
+	"errors"
 	"io"
 	"time"
 )
@@ -22,25 +23,32 @@ func (workCapacityError) WorkCapacityExceeded() {}
 // retry; the rejected operation has not consumed input or written content.
 var ErrWorkCapacity error = workCapacityError{}
 
+// SetWorkLimit resizes admission without interrupting an operation that already holds a slot.
+func (c *Content) SetWorkLimit(limit int) error {
+	if limit <= 0 {
+		return errors.New("file content maximum concurrent operations must be positive")
+	}
+	c.workMu.Lock()
+	c.limit = limit
+	c.workMu.Unlock()
+	return nil
+}
+
 func (c *Content) beginWork(ctx context.Context) (func(), error) {
+	c.workMu.Lock()
 	if err := ctx.Err(); err != nil {
+		c.workMu.Unlock()
 		return nil, err
 	}
-	select {
-	case c.work <- struct{}{}:
-	default:
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
+	if c.active >= c.limit {
+		c.workMu.Unlock()
 		if c.recorder != nil {
 			c.recorder.Rejected()
 		}
 		return nil, ErrWorkCapacity
 	}
-	if err := ctx.Err(); err != nil {
-		<-c.work
-		return nil, err
-	}
+	c.active++
+	c.workMu.Unlock()
 	started := time.Now()
 	if c.recorder != nil {
 		c.recorder.Started()
@@ -49,7 +57,9 @@ func (c *Content) beginWork(ctx context.Context) (func(), error) {
 		if c.recorder != nil {
 			c.recorder.Finished(time.Since(started))
 		}
-		<-c.work
+		c.workMu.Lock()
+		c.active--
+		c.workMu.Unlock()
 	}, nil
 }
 

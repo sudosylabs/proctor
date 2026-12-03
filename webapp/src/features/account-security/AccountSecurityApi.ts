@@ -124,8 +124,20 @@ export async function disableAuthenticator(): Promise<SecurityMutationResult> {
 
 export async function signOutSecuritySession(): Promise<SecurityMutationResult> {
   try {
-    const { error, response } = await apiClient.POST("/api/v1/auth/logout");
-    return response.status === 204 ? { kind: "success" } : securityFailure(error, response.status);
+    const logout = await apiClient.POST("/api/v1/auth/logout");
+    if (logout.response.status === 204) return { kind: "success" };
+    const failure = securityFailure(logout.error, logout.response.status);
+    if (failure.kind !== "no_session") return failure;
+
+    const refresh = await apiClient.POST("/api/v1/auth/refresh");
+    if (refresh.response.status === 401 &&
+      readProblemValue(refresh.error)?.code === "authentication.token_invalid") {
+      return { kind: "success" };
+    }
+    if (refresh.response.status !== 200) return securityFailure(refresh.error, refresh.response.status);
+
+    const retry = await apiClient.POST("/api/v1/auth/logout");
+    return retry.response.status === 204 ? { kind: "success" } : securityFailure(retry.error, retry.response.status);
   } catch { return { kind: "unavailable" }; }
 }
 

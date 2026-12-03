@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import React from 'react';
 
 import assetRegistry from '../../../../public/assets.json';

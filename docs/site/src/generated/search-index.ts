@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Generated from public MDX, server/openapi.json, server/asyncapi.json and the error catalog. Do not edit by hand.
 
 export type SearchEntry = {

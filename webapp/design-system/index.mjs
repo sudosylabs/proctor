@@ -112,9 +112,11 @@ export function renderDesignTokenCSS(tokens = designTokens) {
     )
     .join('\n\n');
 
-  return `${fontFaces(tokens)}
+  return `/* Copyright (c) 2026 Sudosy Labs. All rights reserved.
+ * SPDX-License-Identifier: AGPL-3.0-only */
 
-/* Copyright 2026 SudoSylabs. SPDX-License-Identifier: AGPL-3.0-only. */
+${fontFaces(tokens)}
+
 /* Generated from design-system/tokens.mjs. Do not edit by hand. */
 @layer reset, tokens, base, components, utilities, overrides;
 

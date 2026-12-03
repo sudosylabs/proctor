@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Generated from server/i18n by scripts/generate-i18n.mjs. Do not edit.
 export const catalogs = {
   "en": {

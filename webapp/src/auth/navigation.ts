@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 export function navigateSameOrigin(value: string, origin: string, navigate: (url: string) => void): boolean {
   let target: URL;
   try {

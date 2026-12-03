@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
 // Package local provides a VFS backend rooted in a local directory.
 //
 // The backend rejects observed symbolic links beneath its root. The root

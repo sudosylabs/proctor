@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { randomUUID } from "node:crypto";
 
 import { expect, request, type APIRequestContext } from "@playwright/test";

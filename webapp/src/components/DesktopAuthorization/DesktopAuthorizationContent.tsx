@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { desktopAccountName, type DesktopAuthorizationAccount, type DesktopAuthorizationContext, type DesktopAuthorizationProvider, type DesktopLocalAuthenticationSubmission } from "../../features/desktop-authorization/DesktopAuthorizationApi";

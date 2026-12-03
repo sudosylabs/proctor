@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { PasswordResetRequestResult } from "../../features/forgot-password/ForgotPasswordApi";

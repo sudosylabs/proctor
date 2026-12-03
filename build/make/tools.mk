@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+
 .PHONY: bootstrap tools tools-check fmt fmt-check lint-config lint lint-full lint-fix vulncheck quality security precommit
 
 GO_QUALITY = GOLANGCI_LINT="$(GOLANGCI_LINT)" GOIMPORTS="$(GOIMPORTS)" \

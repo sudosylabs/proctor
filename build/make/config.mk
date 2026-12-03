@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # Tracked product-build defaults. Operational values accept command-line,
 # config.override.mk, and environment overrides. Repository Go/tool authority
 # ignores ambient and file-based overrides; change it only on the Make command

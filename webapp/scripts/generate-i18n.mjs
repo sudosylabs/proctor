@@ -84,7 +84,7 @@ if (missing.length > 0 || orphaned.length > 0) {
   throw new Error(`webapp localization ownership drift (${details.join("; ")})`);
 }
 
-const source = `// Generated from server/i18n by scripts/generate-i18n.mjs. Do not edit.\n` +
+const source = `// Copyright (c) 2026 Sudosy Labs. All rights reserved.\n// SPDX-License-Identifier: AGPL-3.0-only\n\n// Generated from server/i18n by scripts/generate-i18n.mjs. Do not edit.\n` +
   `export const catalogs = ${JSON.stringify(catalogs, null, 2)} as const;\n\n` +
   `export type WebappLocale = keyof typeof catalogs;\n`;
 

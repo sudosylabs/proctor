@@ -1,3 +1,6 @@
+/* Copyright (c) 2026 Sudosy Labs. All rights reserved.
+ * SPDX-License-Identifier: AGPL-3.0-only */
+
 @font-face {
   font-family: "IBM Plex Sans Condensed";
   font-style: normal;
@@ -62,7 +65,6 @@
   src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-600-normal.woff2") format("woff2");
 }
 
-/* Copyright 2026 SudoSylabs. SPDX-License-Identifier: AGPL-3.0-only. */
 /* Generated from design-system/tokens.mjs. Do not edit by hand. */
 @layer reset, tokens, base, components, utilities, overrides;
 

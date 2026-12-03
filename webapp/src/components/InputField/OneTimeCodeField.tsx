@@ -1,4 +1,6 @@
-// Copyright (c) 2026 Sudosy Labs. SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { OTPInput, REGEXP_ONLY_DIGITS } from "input-otp";
 import { forwardRef } from "react";
 

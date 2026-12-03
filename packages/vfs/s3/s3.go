@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
 // Package s3 provides a VFS backend for Amazon S3 and compatible object
 // storage services.
 //

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { defineConfig } from "@playwright/test";
 
 // End-to-end journeys against one real `proctor serve` node. `make e2e` owns

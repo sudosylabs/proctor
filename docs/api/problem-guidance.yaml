@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # Written guidance for error-code pages at /problems/<code>.
 #
 # The error catalog (server/httpapi/route/error_catalog.yaml) owns each code,

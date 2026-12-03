@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import {readFile, readdir} from 'node:fs/promises';
 import {dirname, extname, relative, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -89,7 +92,7 @@ export function parseGlossary(source) {
 }
 
 export function renderGlossaryData(terms) {
-  return `// Generated from ${glossarySkill}. Do not edit by hand.\n\nexport type GlossaryTerm = {\n  id: string;\n  term: string;\n  section: string;\n  definition: string;\n  avoid: string;\n};\n\nexport const glossaryTerms = ${JSON.stringify(terms, null, 2)} satisfies readonly GlossaryTerm[];\n\nexport const glossaryById = Object.fromEntries(\n  glossaryTerms.map((term) => [term.id, term]),\n) as Readonly<Record<string, GlossaryTerm>>;\n`;
+  return `// Copyright (c) 2026 Sudosy Labs. All rights reserved.\n// SPDX-License-Identifier: AGPL-3.0-only\n\n// Generated from ${glossarySkill}. Do not edit by hand.\n\nexport type GlossaryTerm = {\n  id: string;\n  term: string;\n  section: string;\n  definition: string;\n  avoid: string;\n};\n\nexport const glossaryTerms = ${JSON.stringify(terms, null, 2)} satisfies readonly GlossaryTerm[];\n\nexport const glossaryById = Object.fromEntries(\n  glossaryTerms.map((term) => [term.id, term]),\n) as Readonly<Record<string, GlossaryTerm>>;\n`;
 }
 
 export function renderGlossaryPage(termCount) {

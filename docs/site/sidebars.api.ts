@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type {SidebarsConfig} from '@docusaurus/plugin-content-docs';
 import referenceSidebar from '../api/reference/sidebar';
 import realtimeSidebar from '../api/reference/realtime-protocol/sidebar';

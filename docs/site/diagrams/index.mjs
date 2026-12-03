@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Documentation diagrams are authored as small YAML layouts under
 // docs/public/diagrams/ and drawn by the Diagram component in the site's own
 // type and colour tokens. This module owns their grammar: it parses a source,

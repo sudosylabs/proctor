@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # Only the maintainer image builds from the repository root, and it needs only
 # the repository-pinned Go tool manifests. Everything else stays outside the
 # build context so ignored operator/developer material cannot influence or

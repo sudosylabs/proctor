@@ -1,9 +1,35 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import eslint from "@eslint/js";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
+const licenseHeader = {
+  create(context) {
+    return {
+      Program(node) {
+        const header = context.sourceCode.text.split("\n", 12).join("\n");
+        if (!/^\s*\/\/ Copyright\b.*\n\s*\/\/ SPDX-License-Identifier: AGPL-3\.0-only\s*$/m.test(header)) {
+          context.report({ node, message: "Add the AGPL-3.0-only copyright and SPDX header." });
+        }
+      },
+    };
+  },
+};
+
 export default tseslint.config(
-  { ignores: ["dist", "src/api/generated"] },
+  { ignores: ["dist", "*.tsbuildinfo"] },
+  {
+    files: ["**/*.{js,mjs,ts,tsx}"],
+    plugins: { proctor: { rules: { "license-header": licenseHeader } } },
+    rules: { "proctor/license-header": "error" },
+  },
+  {
+    files: ["src/api/generated/**/*.ts"],
+    extends: [tseslint.configs.disableTypeChecked],
+    rules: { "@typescript-eslint/no-empty-object-type": "off" },
+  },
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
   {

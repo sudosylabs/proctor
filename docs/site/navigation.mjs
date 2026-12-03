@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Shared reader-facing destinations. Sidebar page order remains in sidebars.ts.
 // Keep labels task-oriented: these appear on the homepage and in navigation.
 export const guides = [

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import {readFile, readdir} from 'node:fs/promises';
 import {dirname, extname, relative, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -227,7 +230,7 @@ export async function buildSearchIndex({repoRoot = defaultRepoRoot} = {}) {
 }
 
 export function renderSearchData(entries) {
-  return `// Generated from public MDX, server/openapi.json, server/asyncapi.json and the error catalog. Do not edit by hand.\n\nexport type SearchEntry = {\n  id: string;\n  kind: 'guide' | 'glossary' | 'product-area' | 'endpoint' | 'realtime-message' | 'problem';\n  group: string;\n  title: string;\n  description: string;\n  href: string;\n  searchText: string;\n  method?: string;\n  path?: string;\n};\n\nexport const searchEntries = ${JSON.stringify(entries, null, 2)} satisfies readonly SearchEntry[];\n`;
+  return `// Copyright (c) 2026 Sudosy Labs. All rights reserved.\n// SPDX-License-Identifier: AGPL-3.0-only\n\n// Generated from public MDX, server/openapi.json, server/asyncapi.json and the error catalog. Do not edit by hand.\n\nexport type SearchEntry = {\n  id: string;\n  kind: 'guide' | 'glossary' | 'product-area' | 'endpoint' | 'realtime-message' | 'problem';\n  group: string;\n  title: string;\n  description: string;\n  href: string;\n  searchText: string;\n  method?: string;\n  path?: string;\n};\n\nexport const searchEntries = ${JSON.stringify(entries, null, 2)} satisfies readonly SearchEntry[];\n`;
 }
 
 export async function auditSearchIndex({repoRoot = defaultRepoRoot} = {}) {

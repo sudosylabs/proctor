@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { useRef, useState } from "react";
 
 import type { SecurityMutationResult } from "../../features/account-security/AccountSecurityApi";

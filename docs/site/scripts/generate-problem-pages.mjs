@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import {mkdir, rm, writeFile} from 'node:fs/promises';
 import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -13,7 +16,12 @@ const files = renderProblemFiles(problems);
 // Keep the tracked .gitignore; everything else in the root is generated.
 await rm(outputDirectory, {recursive: true, force: true});
 await mkdir(outputDirectory, {recursive: true});
-await writeFile(resolve(outputDirectory, '.gitignore'), '*\n!.gitignore\n');
+await writeFile(resolve(outputDirectory, '.gitignore'), `# Copyright (c) 2026 Sudosy Labs. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+
+*
+!.gitignore
+`);
 for (const [name, contents] of files) {
   const path = resolve(outputDirectory, name);
   await mkdir(dirname(path), {recursive: true});

@@ -30,7 +30,7 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
-	github.com/sudosylabs/execenv v0.9.0
+	github.com/sudosylabs/execenv v0.9.1
 	github.com/sudosylabs/proctor/packages/cache v0.0.0-20261203161759-33cdfbb92cbd
 	github.com/sudosylabs/proctor/packages/mail v0.0.0-20261203151452-689976b7d5c7
 	github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261203161514-da735965a166

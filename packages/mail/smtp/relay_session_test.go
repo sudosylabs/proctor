@@ -17,6 +17,36 @@ import (
 // Relay session failures are outages an operator repairs, not properties of
 // the message, so every one of them must be retryable.
 
+func TestRejectedRelayGreetingAndHelloAreTemporary(t *testing.T) {
+	t.Parallel()
+	for _, stage := range []string{"greeting", "hello"} {
+		t.Run(stage, func(t *testing.T) {
+			address, wait := startSMTPServer(t, func(connection net.Conn) error {
+				if stage == "greeting" {
+					return writeSMTP(bufio.NewWriter(connection), "554 relay unavailable")
+				}
+				return serveSMTP(connection, func(command string) string {
+					if strings.HasPrefix(command, "EHLO ") || strings.HasPrefix(command, "HELO ") {
+						return "550 relay unavailable"
+					}
+					return ""
+				})
+			}, func(connection net.Conn) error {
+				return serveSMTP(connection, nil)
+			})
+			sender := newTestSender(t, address, mailsmtp.SecurityNone)
+			message := testMessage()
+			_, err := sender.Send(t.Context(), message)
+			requireRelaySessionOutage(t, err, mail.ErrConnection)
+			receipt, err := sender.Send(t.Context(), message)
+			if err != nil || len(receipt.Recipients) != 1 || receipt.MessageID == "" {
+				t.Fatalf("Send(recovered relay) = %v, %v", receipt, err)
+			}
+			wait()
+		})
+	}
+}
+
 func TestMissingSTARTTLSOfferIsTemporary(t *testing.T) {
 	t.Parallel()
 

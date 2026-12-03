@@ -118,7 +118,7 @@ func TestGreetingHonorsContextCancellation(t *testing.T) {
 	wait()
 }
 
-func startSMTPServer(t *testing.T, serve func(net.Conn) error) (string, func()) {
+func startSMTPServer(t *testing.T, sessions ...func(net.Conn) error) (string, func()) {
 	t.Helper()
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -126,13 +126,20 @@ func startSMTPServer(t *testing.T, serve func(net.Conn) error) (string, func()) 
 	}
 	result := make(chan error, 1)
 	go func() {
-		connection, acceptErr := listener.Accept()
-		if acceptErr != nil {
-			result <- acceptErr
-			return
+		for _, serve := range sessions {
+			connection, acceptErr := listener.Accept()
+			if acceptErr != nil {
+				result <- acceptErr
+				return
+			}
+			err := serve(connection)
+			_ = connection.Close()
+			if err != nil {
+				result <- err
+				return
+			}
 		}
-		defer connection.Close()
-		result <- serve(connection)
+		result <- nil
 	}()
 	wait := func() {
 		t.Helper()

@@ -308,7 +308,7 @@ func (s *Sender) connect(ctx context.Context) (*session, func(), error) {
 	if err != nil {
 		stop()
 		_ = connection.Close()
-		return nil, nil, mail.Error("greeting", classify(ctx, mail.ErrConnection, err, false))
+		return nil, nil, mail.Error("greeting", sessionError(ctx, mail.ErrConnection, err))
 	}
 	cleanup := func() {
 		stop()
@@ -322,7 +322,7 @@ func (s *Sender) connect(ctx context.Context) (*session, func(), error) {
 	}
 	if helloErr := relay.run(func() error { return client.Hello(localName) }); helloErr != nil {
 		cleanup()
-		return nil, nil, mail.Error("hello", classify(ctx, mail.ErrConnection, helloErr, false))
+		return nil, nil, mail.Error("hello", sessionError(ctx, mail.ErrConnection, helloErr))
 	}
 	if s.security == SecuritySTARTTLS {
 		if supported, _ := client.Extension("STARTTLS"); !supported {
@@ -399,10 +399,9 @@ func (s *Sender) smtpError(
 	return mail.Error(operation, classify(ctx, sentinel, err, acceptancePossible))
 }
 
-// sessionError classifies a failure to secure or authenticate the relay
-// session. A rejected certificate, a missing STARTTLS offer, or a 5xx
-// authentication reply says nothing about the message: the relay is
-// unusable until an operator repairs it, so the outcome is temporary.
+// sessionError classifies failures before the SMTP envelope as temporary.
+// Rejections while opening, securing or authenticating the relay session
+// say nothing about the message.
 func sessionError(ctx context.Context, sentinel, err error) error {
 	classified := classify(ctx, sentinel, err, false)
 	if mail.Classify(classified) == mail.OutcomePermanent {

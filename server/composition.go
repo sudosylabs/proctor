@@ -132,6 +132,8 @@ func composeConsumers(
 		return nil, err
 	}
 
+	bindLocalizationSettings(capabilities.configuration, localizer)
+
 	// A lifecycle-only graph without persistence has no saved settings to
 	// follow.
 	var reconciler *pluginhost.Reconciler
@@ -144,6 +146,7 @@ func composeConsumers(
 	if err != nil {
 		return nil, err
 	}
+	applicationDeps.SupportsLocale = localizer.SupportsLocale
 	applicationDeps.AssistantCluster = capabilities.cluster
 	applicationDeps.Plugins = pluginhost.Catalog(capabilities.plugins, reconciler)
 	environments, err := composeEnvironments(snapshot, capabilities, input)
@@ -320,6 +323,10 @@ func composeEnvironments(
 		return nil, errors.Join(err, hosts.Close())
 	}
 	return node, nil
+}
+
+func bindLocalizationSettings(configuration *config.Store, localizer *localization.Localizer) {
+	configuration.AddCategoryListener("Localization", func(_, next config.Config) error { return localizer.SetDefaultLocale(next.Localization.DefaultLocale) })
 }
 
 func composeLocalization(snapshot config.Config) (*localization.Localizer, *mail.TemplateRenderer, error) {

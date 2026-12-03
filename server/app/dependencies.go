@@ -61,6 +61,7 @@ type FileContent interface {
 // Dependencies are the capabilities the server package supplies to New. App
 // never holds platform.Service.
 type Dependencies struct {
+	SupportsLocale       func(string) bool
 	LiveAuthentication   *identity.LiveAuthentication
 	SettingsSealer       *settings.SettingsSealer
 	Store                store.Catalog

@@ -121,7 +121,7 @@ func New(deps Dependencies) (*App, error) {
 				"Authentication": drafttest.Authentication,
 				"Mail":           drafttest.Mail,
 				"Log":            drafttest.Log,
-				"Localization":   drafttest.Validation,
+				"Localization":   drafttest.Localization(deps.SupportsLocale),
 				"FileContent":    drafttest.Validation,
 			},
 			Account: shared.attempts.AccountSettingsTest,

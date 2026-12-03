@@ -78,7 +78,7 @@ func DescribeSettings() []SettingsDescription {
 
 func isLiveCategory(category Category) bool {
 	switch category {
-	case "Assistant", "Authentication", "Log", "Mail":
+	case "Assistant", "Authentication", "Localization", "Log", "Mail":
 		return true
 	default:
 		return false

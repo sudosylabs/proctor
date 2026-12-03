@@ -4704,6 +4704,14 @@
     "translation": "The test reached its time limit."
   },
   {
+    "id": "settings.check.execution_host.failed",
+    "translation": "This execution host could not be reached and authenticated."
+  },
+  {
+    "id": "settings.check.execution_host.passed",
+    "translation": "This execution host answered an authenticated request."
+  },
+  {
     "id": "settings.check.log_file.failed",
     "translation": "This node could not open the log file for appending."
   },

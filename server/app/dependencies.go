@@ -101,11 +101,12 @@ type Dependencies struct {
 	PublicURL string
 	// ExecutionEnabled is whether exams may publish with an execution
 	// environment.
-	ExecutionEnabled   bool
-	AssistantCluster   cluster.Transport
-	AssistantEnabled   bool
-	CurrentAssistant   func() assistant.ProviderSettings
-	AssistantProviders []string
+	CurrentExecutionEnabled func() bool
+	ExecutionEnabled        bool
+	AssistantCluster        cluster.Transport
+	AssistantEnabled        bool
+	CurrentAssistant        func() assistant.ProviderSettings
+	AssistantProviders      []string
 	// AssistantGateway reaches the configured model providers. Nil, as when
 	// the assistant is off, builds no assistant.
 	AssistantGateway assistant.ModelGateway

@@ -112,7 +112,7 @@ func (p *Publication) PublishExamRevision(
 		ctx,
 		&store.ExamRevisionPublication{
 			InstitutionOrigin:     p.institutionOrigin,
-			ExecutionEnabled:      p.executionEnabled,
+			ExecutionEnabled:      p.executionAvailable(),
 			AssistantEnabled:      assistantEnabled,
 			AssistantProviders:    assistantProviders,
 			RevisionID:            revisionID,

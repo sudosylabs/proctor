@@ -106,9 +106,10 @@ type AttemptEnvironment struct {
 
 	// Host, GrantID and Epoch name the current machine, all empty while
 	// there is none.
-	Host    string
-	GrantID string
-	Epoch   string
+	HostRevision int64
+	Host         string
+	GrantID      string
+	Epoch        string
 	// ControlFence is the execution host's fence revision the owner last
 	// applied to the machine.
 	ControlFence int64

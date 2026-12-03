@@ -93,7 +93,7 @@ func (p *Publication) CheckExamDraft(
 	assistantEnabled, assistantProviders := p.assistantAvailability()
 	result, err := p.revisions.CheckPublication(ctx, &store.ExamPublicationCheck{
 		InstitutionOrigin:  p.institutionOrigin,
-		ExecutionEnabled:   p.executionEnabled,
+		ExecutionEnabled:   p.executionAvailable(),
 		AssistantEnabled:   assistantEnabled,
 		AssistantProviders: assistantProviders,
 		ExamID:             examID,

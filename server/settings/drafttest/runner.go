@@ -19,6 +19,7 @@ import (
 type Check struct {
 	Code   string
 	Passed bool
+	Field  string
 }
 
 // Tester checks one validated category on the answering node.

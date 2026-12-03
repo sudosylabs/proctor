@@ -52,3 +52,11 @@ func TestWorkspaceOwnerRechecksTimeAfterEnvironmentLock(t *testing.T) {
 	require.ErrorAs(t, <-result, &conflict)
 	require.Equal(t, "attempt_environment_owner", conflict.Constraint)
 }
+
+func TestDisabledExecutionAdmission(t *testing.T) {
+	db := openTestStore(t)
+	resetTestStore(t, db)
+	_, err := db.Settings().Seed(t.Context(), newSettingsSeed(t))
+	require.NoError(t, err)
+	storetest.TestDisabledExecutionAdmission(t, db)
+}

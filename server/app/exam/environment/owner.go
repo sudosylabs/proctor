@@ -471,7 +471,7 @@ func machineSpec(row *model.AttemptEnvironment) MachineSpec {
 
 // grantOf is the grant an environment row names.
 func grantOf(row *model.AttemptEnvironment) GrantRef {
-	return GrantRef{Host: row.Host, GrantID: row.GrantID}
+	return GrantRef{Revision: row.HostRevision, Host: row.Host, GrantID: row.GrantID}
 }
 
 // establish reaches the machine the row names, or places a new one.
@@ -521,7 +521,7 @@ func (o *owner) useMachine(ctx context.Context, machine Machine) {
 	o.dropMachine()
 	o.machine, o.control, o.ready = machine, "", false
 	o.resetSync()
-	if watch, err := o.deps.Hosts.WatchGrant(ctx, GrantRef{Host: o.row.Host, GrantID: machine.GrantID()}); err == nil {
+	if watch, err := o.deps.Hosts.WatchGrant(ctx, GrantRef{Revision: o.row.HostRevision, Host: o.row.Host, GrantID: machine.GrantID()}); err == nil {
 		o.watch = followGrant(ctx, watch)
 	} else {
 		o.report(fmt.Errorf("follow the execution machine: %w", err))
@@ -573,8 +573,9 @@ func (o *owner) place(ctx context.Context) error {
 	})
 	grantID := fmt.Sprintf("%s.%d", o.attemptID, o.row.Incarnation)
 	spec := machineSpec(o.row)
+	spec.NewPlacement = true
 	for _, candidate := range candidates {
-		grant := GrantRef{Host: candidate.Name, GrantID: grantID}
+		grant := GrantRef{Revision: candidate.Revision, Host: candidate.Name, GrantID: grantID}
 		machine, err := o.deps.Hosts.Ensure(ctx, grant, spec)
 		if errors.Is(err, ErrMachineLost) {
 			return restartError{reason: "lost", grant: grant}
@@ -590,6 +591,7 @@ func (o *owner) place(ctx context.Context) error {
 				return err
 			}
 		}
+		o.row.HostRevision = grant.Revision
 		o.row.Host, o.row.GrantID, o.row.Epoch = grant.Host, grant.GrantID, machine.Epoch()
 		o.row.State, o.row.WaitingSince = model.AttemptEnvironmentCreating, time.Time{}
 		o.row.ControlFence, o.row.ProjectionCursor, o.row.ObservationCursor, o.row.ProcessCursor = 0, 0, 0, 0
@@ -688,6 +690,7 @@ func (o *owner) restart(ctx context.Context, restart restartError) error {
 
 	o.row = new(*previous)
 	o.row.Incarnation++
+	o.row.HostRevision = 0
 	o.row.Host, o.row.GrantID, o.row.Epoch = "", "", ""
 	o.row.State, o.row.ControlFence, o.row.EvidenceSequence = model.AttemptEnvironmentLost, 0, 0
 	o.row.ProjectionCursor, o.row.ObservationCursor, o.row.ProcessCursor, o.row.ProjectedVersions = 0, 0, 0, nil
@@ -723,6 +726,7 @@ func (o *owner) teardown(ctx context.Context) error {
 	o.dropMachine()
 	previous := o.row
 	o.row = new(*previous)
+	o.row.HostRevision = 0
 	o.row.State, o.row.Host, o.row.GrantID, o.row.Epoch = model.AttemptEnvironmentEnded, "", "", ""
 	if err := o.save(ctx); err != nil {
 		o.row = previous

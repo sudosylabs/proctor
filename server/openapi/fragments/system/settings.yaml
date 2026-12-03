@@ -1310,6 +1310,7 @@ components:
             additionalProperties: false
             required: [code, passed, message]
             properties:
+              field: {type: string, description: Path to the item checked in the draft.}
               code: {type: string}
               passed: {type: boolean}
               message: {type: string}

@@ -21,7 +21,7 @@ import (
 // machine is one execenv grant behind the port's Machine.
 type machine struct {
 	env    execenv.Env
-	hosts  *Hosts
+	hosts  *hostPool
 	host   string
 	client execenv.Host
 }

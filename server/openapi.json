@@ -38636,6 +38636,10 @@
                 "code": {
                   "type": "string"
                 },
+                "field": {
+                  "description": "Path to the item checked in the draft.",
+                  "type": "string"
+                },
                 "message": {
                   "type": "string"
                 },

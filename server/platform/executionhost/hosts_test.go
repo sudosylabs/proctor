@@ -208,3 +208,70 @@ func TestIgnoreRulesFollowTheWorkspaceCopy(t *testing.T) {
 	_, err = New(Config{Hosts: []config.ExecutionHost{{Name: "a"}, {Name: "a"}}})
 	require.Error(t, err, "a host name is configured once")
 }
+
+func TestRemovedExecutionHostDrainsExistingMachine(t *testing.T) {
+	hosts, _, _ := memoryHosts(t, true)
+	ctx := t.Context()
+	spec := testSpec
+	spec.NewPlacement = true
+	running, err := hosts.Ensure(ctx, testGrantA, spec)
+	require.NoError(t, err)
+	require.NoError(t, hosts.Apply(1, []config.ExecutionHost{{Name: "exec-b"}}))
+	reports := hosts.Reports(ctx)
+	require.Len(t, reports, 1)
+	require.Equal(t, "exec-b", reports[0].Name)
+	_, err = hosts.Ensure(ctx, environment.GrantRef{Host: "exec-a", GrantID: "attempt.1"}, spec)
+	require.ErrorIs(t, err, environment.ErrHostUnavailable)
+	existing, err := hosts.Ensure(ctx, testGrantA, testSpec)
+	require.NoError(t, err)
+	require.Equal(t, running.Epoch(), existing.Epoch())
+	fresh := environment.GrantRef{Host: "exec-b", GrantID: "attempt.1", Revision: reports[0].Revision}
+	_, err = hosts.Ensure(ctx, fresh, spec)
+	require.NoError(t, err)
+	require.NoError(t, hosts.Apply(2, nil))
+	require.Empty(t, hosts.Reports(ctx))
+	_, err = hosts.Ensure(ctx, fresh, testSpec)
+	require.NoError(t, err)
+}
+
+func TestAdoptingNodeUsesGrantHostRevisionAfterReconfiguration(t *testing.T) {
+	old, err := memory.New(memory.Config{Images: []execenv.Image{"python"}, WorkDir: t.TempDir()})
+	require.NoError(t, err)
+	replacement, err := memory.New(memory.Config{Images: []execenv.Image{"python"}, WorkDir: t.TempDir()})
+	require.NoError(t, err)
+	earlier := []config.ExecutionHost{{Name: "campus", Address: "old"}}
+	current := []config.ExecutionHost{{Name: "campus", Address: "new"}}
+	calls := map[string]int{}
+	dial := func(_ context.Context, c config.ExecutionHost) (execenv.Host, error) {
+		calls[c.Address]++
+		if c.Address == "old" {
+			return old, nil
+		}
+		return replacement, nil
+	}
+	cfg := Config{Hosts: earlier, Revision: 3, Dial: dial, AllowUnisolated: true}
+	first, err := New(cfg)
+	require.NoError(t, err)
+	defer first.Close()
+	grant := environment.GrantRef{Revision: 3, Host: "campus", GrantID: "attempt.0"}
+	original, err := first.Ensure(t.Context(), grant, testSpec)
+	require.NoError(t, err)
+	cfg.Hosts = current
+	cfg.Revision = 4
+	cfg.History = func(_ context.Context, rev int64) ([]config.ExecutionHost, error) {
+		require.Equal(t, int64(3), rev)
+		return earlier, nil
+	}
+	peer, err := New(cfg)
+	require.NoError(t, err)
+	defer peer.Close()
+	adopted, err := peer.Ensure(t.Context(), grant, testSpec)
+	require.NoError(t, err)
+	require.Equal(t, original.Epoch(), adopted.Epoch())
+	require.Zero(t, calls["new"])
+	grant.Revision = 4
+	grant.GrantID = "attempt.1"
+	_, err = peer.Ensure(t.Context(), grant, testSpec)
+	require.NoError(t, err)
+	require.Equal(t, 1, calls["new"])
+}

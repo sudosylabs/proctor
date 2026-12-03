@@ -46,7 +46,7 @@ func TestIdentityDraftReadsBothProtocolEndpoints(t *testing.T) {
 		})}
 		checks := testIdentityProviders(t.Context(), client, cfg)
 		require.Equal(t, []string{"/cas/login", "/cas/validate", "/.well-known/openid-configuration", "/jwks"}, seen)
-		require.Equal(t, []Check{{"settings.check.validation", true}, {"settings.check.cas_login", true}, {"settings.check.cas_validation", true}, {"settings.check.oidc_discovery", true}, {"settings.check.oidc_jwks", valid}}, checks)
+		require.Equal(t, []Check{{Code: "settings.check.validation", Passed: true}, {Code: "settings.check.cas_login", Passed: true}, {Code: "settings.check.cas_validation", Passed: true}, {Code: "settings.check.oidc_discovery", Passed: true}, {Code: "settings.check.oidc_jwks", Passed: valid}}, checks)
 	}
 }
 

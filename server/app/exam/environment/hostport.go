@@ -61,6 +61,7 @@ var (
 // HostReport is one reachable host's readiness: whether it places new
 // machines, what it offers, and what it has free now.
 type HostReport struct {
+	Revision int64
 	Name     string
 	Usable   bool
 	Images   []string
@@ -93,16 +94,18 @@ func (r HostReport) Offers(image string, network model.EnvironmentNetwork, resou
 // GrantRef names one machine: the host that holds it and the grant it was
 // placed under.
 type GrantRef struct {
-	Host    string
-	GrantID string
+	Revision int64
+	Host     string
+	GrantID  string
 }
 
 // MachineSpec is what a host is asked to place. The owner derives it from
 // the environment row alone, so a later owner ensures exactly the same one.
 type MachineSpec struct {
-	Image     string
-	Network   model.EnvironmentNetwork
-	Resources model.EnvironmentResources
+	NewPlacement bool
+	Image        string
+	Network      model.EnvironmentNetwork
+	Resources    model.EnvironmentResources
 	// IdleSuspend, when set, has the host save the machine to disk once it
 	// has been idle that long.
 	IdleSuspend time.Duration

@@ -146,6 +146,9 @@ func composeConsumers(
 	if err != nil {
 		return nil, err
 	}
+	if capabilities.configuration != nil {
+		applicationDeps.CurrentExecutionEnabled = func() bool { return capabilities.configuration.Get().Execution.Enabled }
+	}
 	applicationDeps.MetricsServingAddress = capabilities.metrics.ServingAddress
 	applicationDeps.SupportsLocale = localizer.SupportsLocale
 	applicationDeps.AssistantCluster = capabilities.cluster
@@ -300,11 +303,16 @@ func composeEnvironments(
 	input compositionInput,
 ) (*environment.Node, error) {
 	persistence := capabilities.persistence
-	if !snapshot.Execution.Enabled || persistence.AttemptEnvironment() == nil {
+	if persistence.AttemptEnvironment() == nil || (!snapshot.Execution.Enabled && capabilities.configuration == nil) {
 		return nil, nil
 	}
 	dial := input.overrides.ExecutionHostDial
-	hosts, err := executionhost.New(executionhost.Config{Hosts: snapshot.Execution.Hosts, Dial: dial,
+	version := int64(0)
+	if capabilities.settingsSnapshot != nil {
+		version = capabilities.settingsSnapshot.Applied["Execution"]
+	}
+	loader := executionHistory{settings: persistence.Settings(), sealer: capabilities.settingsSealer}
+	hosts, err := executionhost.New(executionhost.Config{Hosts: placementHosts(snapshot.Execution), Dial: dial, Revision: version, History: loader.hosts,
 		AllowUnisolated: input.serviceEnvironment == ServiceEnvironmentDev || dial != nil})
 	if err != nil {
 		return nil, fmt.Errorf("construct execution hosts: %w", err)
@@ -322,6 +330,24 @@ func composeEnvironments(
 	})
 	if err != nil {
 		return nil, errors.Join(err, hosts.Close())
+	}
+	if capabilities.configuration != nil {
+		capabilities.configuration.AddCategoryListener("Execution", func(_, next config.Config) error {
+			revision := version + 1
+			if capabilities.settingsSealer != nil {
+				var err error
+				revision, err = loader.match(next.Execution)
+				if err != nil {
+					return err
+				}
+			}
+			if err := hosts.Apply(revision, placementHosts(next.Execution)); err != nil {
+				return err
+			}
+			version = revision
+			node.SetOwnerLimit(next.Execution.Owners)
+			return nil
+		})
 	}
 	return node, nil
 }

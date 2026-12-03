@@ -27,6 +27,9 @@ func LocalizationDefinitions() []localization.Definition {
 		}
 	}
 	for _, outcome := range []string{
+		"execution_host.failed",
+		"execution_host.passed",
+
 		"metrics_listener.failed",
 		"metrics_listener.passed",
 		"tracing_connection.failed",

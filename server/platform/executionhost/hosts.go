@@ -46,7 +46,9 @@ type Dialer func(ctx context.Context, host config.ExecutionHost) (execenv.Host, 
 
 // Config is what New needs.
 type Config struct {
-	Hosts []config.ExecutionHost
+	Revision int64
+	History  func(context.Context, int64) ([]config.ExecutionHost, error)
+	Hosts    []config.ExecutionHost
 	// Dial connects to a host. Nil dials it over TLS 1.3, checking its
 	// certificate against the host's certificate authority and presenting
 	// its token.
@@ -60,7 +62,7 @@ type Config struct {
 // Hosts dials the configured hosts lazily, one client each, and keeps a
 // short-lived cache of their readiness. A host that fails to dial is left
 // alone for a moment and dialed again on the next use.
-type Hosts struct {
+type hostPool struct {
 	dial            Dialer
 	allowUnisolated bool
 
@@ -82,8 +84,8 @@ type host struct {
 var _ environment.Hosts = (*Hosts)(nil)
 
 // New returns the hosts; nothing is dialed until a host is used.
-func New(cfg Config) (*Hosts, error) {
-	hosts := &Hosts{dial: cfg.Dial, allowUnisolated: cfg.AllowUnisolated, byName: map[string]*host{}}
+func newPool(cfg Config) (*hostPool, error) {
+	hosts := &hostPool{dial: cfg.Dial, allowUnisolated: cfg.AllowUnisolated, byName: map[string]*host{}}
 	if hosts.dial == nil {
 		hosts.dial = dialRemote
 	}
@@ -98,6 +100,17 @@ func New(cfg Config) (*Hosts, error) {
 		hosts.byName[configured.Name] = &host{config: configured}
 	}
 	return hosts, nil
+}
+
+// Probe authenticates to one checked numeric destination and reads host readiness.
+func Probe(ctx context.Context, configured config.ExecutionHost) bool {
+	client, err := dialRemote(ctx, configured)
+	if err != nil {
+		return false
+	}
+	defer closeClient(client)
+	_, err = client.Ready(ctx)
+	return err == nil
 }
 
 func dialRemote(_ context.Context, configured config.ExecutionHost) (execenv.Host, error) {
@@ -116,7 +129,7 @@ func dialRemote(_ context.Context, configured config.ExecutionHost) (execenv.Hos
 }
 
 // Close closes every dialed client. Machines are left running.
-func (h *Hosts) Close() error {
+func (h *hostPool) Close() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.closed = true
@@ -127,7 +140,7 @@ func (h *Hosts) Close() error {
 	return nil
 }
 
-func (h *Hosts) client(ctx context.Context, name string) (execenv.Host, error) {
+func (h *hostPool) client(ctx context.Context, name string) (execenv.Host, error) {
 	h.mu.Lock()
 	target := h.byName[name]
 	switch {
@@ -172,7 +185,7 @@ func (h *Hosts) client(ctx context.Context, name string) (execenv.Host, error) {
 
 // broken forgets a client whose connection failed, so the next use dials
 // again. Machines on it are unaffected.
-func (h *Hosts) broken(name string, client execenv.Host) {
+func (h *hostPool) broken(name string, client execenv.Host) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if target := h.byName[name]; target != nil && target.client == client {
@@ -188,7 +201,7 @@ func closeClient(client execenv.Host) {
 }
 
 // Reports returns the readiness of every host that answers.
-func (h *Hosts) Reports(ctx context.Context) []environment.HostReport {
+func (h *hostPool) Reports(ctx context.Context) []environment.HostReport {
 	h.mu.Lock()
 	names := append([]string(nil), h.order...)
 	h.mu.Unlock()
@@ -202,7 +215,7 @@ func (h *Hosts) Reports(ctx context.Context) []environment.HostReport {
 	return reports
 }
 
-func (h *Hosts) ready(ctx context.Context, name string) (execenv.Report, bool) {
+func (h *hostPool) ready(ctx context.Context, name string) (execenv.Report, bool) {
 	h.mu.Lock()
 	target := h.byName[name]
 	ttl := unusableTTL
@@ -264,7 +277,7 @@ const (
 )
 
 // Ensure places the machine under the grant on its host.
-func (h *Hosts) Ensure(ctx context.Context, grant environment.GrantRef, spec environment.MachineSpec) (environment.Machine, error) {
+func (h *hostPool) Ensure(ctx context.Context, grant environment.GrantRef, spec environment.MachineSpec) (environment.Machine, error) {
 	client, err := h.client(ctx, grant.Host)
 	if err != nil {
 		return nil, err
@@ -296,7 +309,7 @@ func toNetwork(network model.EnvironmentNetwork) execenv.Network {
 }
 
 // Revoke ends a machine, or acknowledges a lost one.
-func (h *Hosts) Revoke(ctx context.Context, grant environment.GrantRef) error {
+func (h *hostPool) Revoke(ctx context.Context, grant environment.GrantRef) error {
 	client, err := h.client(ctx, grant.Host)
 	if err != nil {
 		return err
@@ -311,7 +324,7 @@ func (h *Hosts) Revoke(ctx context.Context, grant environment.GrantRef) error {
 }
 
 // WatchGrant follows one machine.
-func (h *Hosts) WatchGrant(ctx context.Context, grant environment.GrantRef) (environment.GrantWatch, error) {
+func (h *hostPool) WatchGrant(ctx context.Context, grant environment.GrantRef) (environment.GrantWatch, error) {
 	client, err := h.client(ctx, grant.Host)
 	if err != nil {
 		return nil, err

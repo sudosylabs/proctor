@@ -184,17 +184,17 @@ func newExamPublication(
 	authorizer *access.Authorizer,
 ) (*exam.Publication, error) {
 	return exam.NewPublication(exam.PublicationDependencies{
-		Persistence:        deps.Store.ExamRevision(),
-		Access:             deps.Store.ExamAuthoring(),
-		Memberships:        deps.Store.AcademicUnitMember(),
-		Content:            deps.FileContent,
-		Authorizer:         authorizer,
-		Auditor:            shared.audit,
-		Publisher:          shared.realtime,
-		Now:                time.Now,
-		NewID:              model.NewExamRevisionID,
-		InstitutionOrigin:  deps.PublicURL,
-		ExecutionEnabled:   deps.ExecutionEnabled,
+		Persistence:       deps.Store.ExamRevision(),
+		Access:            deps.Store.ExamAuthoring(),
+		Memberships:       deps.Store.AcademicUnitMember(),
+		Content:           deps.FileContent,
+		Authorizer:        authorizer,
+		Auditor:           shared.audit,
+		Publisher:         shared.realtime,
+		Now:               time.Now,
+		NewID:             model.NewExamRevisionID,
+		InstitutionOrigin: deps.PublicURL,
+		ExecutionEnabled:  deps.ExecutionEnabled, CurrentExecutionEnabled: deps.CurrentExecutionEnabled,
 		AssistantEnabled:   deps.AssistantEnabled,
 		CurrentAssistant:   deps.assistantAvailability,
 		AssistantProviders: deps.AssistantProviders,
@@ -446,14 +446,14 @@ const attemptEnvironmentSettleBudget = 5 * time.Second
 // budget when the installation runs execution environments.
 func sittingLifecycleJobs(deps Dependencies) jobs.ExamSittingLifecycleJobFactory {
 	factory := jobs.NewExamSittingLifecycleJobFactory(time.Now, model.NewJobID)
-	if deps.ExecutionEnabled {
+	if deps.ExecutionEnabled || deps.EnvironmentHosts != nil {
 		factory = factory.WithSettleBudget(attemptEnvironmentSettleBudget)
 	}
 	return factory
 }
 
 func environmentSettler(deps Dependencies) submission.EnvironmentSettler {
-	if !deps.ExecutionEnabled || deps.Store.AttemptEnvironment() == nil || deps.EnvironmentSettles == nil {
+	if deps.Store.AttemptEnvironment() == nil || deps.EnvironmentSettles == nil {
 		return nil
 	}
 	settler, err := environment.NewSettler(environment.SettlerDependencies{

@@ -122,6 +122,7 @@ func New(deps Dependencies) (*App, error) {
 				"Mail":           drafttest.Mail,
 				"Log":            drafttest.Log,
 				"Metrics":        drafttest.Metrics(deps.MetricsServingAddress),
+				"Execution":      drafttest.Execution,
 				"Tracing":        drafttest.Tracing,
 				"Localization":   drafttest.Localization(deps.SupportsLocale),
 				"FileContent":    drafttest.Validation,

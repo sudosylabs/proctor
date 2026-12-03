@@ -17573,6 +17573,8 @@ export interface components {
         SettingsTestResponse: {
             checks: {
                 code: string;
+                /** @description Path to the item checked in the draft. */
+                field?: string;
                 message: string;
                 passed: boolean;
             }[];

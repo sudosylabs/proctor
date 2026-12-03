@@ -160,6 +160,7 @@ type settingsTestResponse struct {
 }
 
 type settingsCheckResponse struct {
+	Field   string `json:"field,omitempty"`
 	Code    string `json:"code"`
 	Passed  bool   `json:"passed"`
 	Message string `json:"message"`
@@ -416,7 +417,7 @@ func (h settingsHandlers) test(r route.Request) (route.Result, error) {
 		if check.Passed {
 			outcome = ".passed"
 		}
-		out.Checks = append(out.Checks, settingsCheckResponse{Code: check.Code, Passed: check.Passed,
+		out.Checks = append(out.Checks, settingsCheckResponse{Field: check.Field, Code: check.Code, Passed: check.Passed,
 			Message: route.Translate(r.HTTP, check.Code+outcome, check.Code)})
 	}
 	return settingsJSON(out), nil

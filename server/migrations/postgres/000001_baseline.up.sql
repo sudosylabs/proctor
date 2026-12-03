@@ -5394,6 +5394,7 @@ CREATE TABLE exam_attempt_environments (
     generation bigint NOT NULL CHECK (generation > 0),
     incarnation bigint NOT NULL CHECK (incarnation >= 0),
     host varchar(63),
+    host_revision bigint NOT NULL DEFAULT 0 CHECK (host_revision >= 0),
     grant_id varchar(128),
     epoch varchar(128),
     control_fence bigint NOT NULL CHECK (control_fence >= 0),

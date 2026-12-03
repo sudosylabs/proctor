@@ -42,5 +42,5 @@ func TestAssistantDraftChecksEveryProviderWithItsOwnCredential(t *testing.T) {
 	q.BaseURL = "https://second.test/v1"
 	result := testAssistant(t.Context(), client, config.Assistant{Providers: []config.AssistantProvider{p, q}})
 	require.Equal(t, 2, calls)
-	require.Equal(t, []Check{{"settings.check.validation", true}, {"settings.check.assistant_provider", true}, {"settings.check.assistant_provider", false}}, result)
+	require.Equal(t, []Check{{Code: "settings.check.validation", Passed: true}, {Code: "settings.check.assistant_provider", Passed: true}, {Code: "settings.check.assistant_provider", Passed: false}}, result)
 }

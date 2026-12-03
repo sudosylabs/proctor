@@ -78,7 +78,7 @@ func DescribeSettings() []SettingsDescription {
 
 func isLiveCategory(category Category) bool {
 	switch category {
-	case "Assistant", "Authentication", "Localization", "Log", "Mail", "Metrics", "Tracing":
+	case "Execution", "Assistant", "Authentication", "Localization", "Log", "Mail", "Metrics", "Tracing":
 		return true
 	default:
 		return false
@@ -143,7 +143,7 @@ func describeSetting(field reflect.StructField, path string) []SettingDescriptio
 		Path: path, Type: kind, LabelKey: key + ".label", HelpKey: key + ".help",
 		Limits: definition.Limits, VisibleWhen: definition.VisibleWhen, Secret: secret != "",
 		Apply: apply,
-		AffectsExams: category == "Assistant" || apply == SettingsRestart ||
+		AffectsExams: category == "Execution" || category == "Assistant" || apply == SettingsRestart ||
 			withinSetting(path, "Authentication.External.Providers") || isSessionLifetime(path),
 		LockoutRisk:          path == "Server.ListenAddress" || path == "Server.PublicURL" || withinSetting(path, "Server.TLS"),
 		EnablesFeature:       enablesFeature(path),

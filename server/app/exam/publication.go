@@ -25,17 +25,18 @@ type Publication struct {
 	academicUnitMembers store.AcademicUnitMemberStore
 	content             RevisionContent
 
-	authorizer         *access.Authorizer
-	auditor            access.MutationAuditAdapter
-	publisher          realtime.Publisher
-	now                func() time.Time
-	newID              func() model.ExamRevisionID
-	institutionOrigin  string
-	executionEnabled   bool
-	assistantEnabled   bool
-	currentAssistant   func() (bool, []string)
-	assistantProviders []string
-	operational        operational.Recorder
+	authorizer              *access.Authorizer
+	auditor                 access.MutationAuditAdapter
+	publisher               realtime.Publisher
+	now                     func() time.Time
+	newID                   func() model.ExamRevisionID
+	institutionOrigin       string
+	currentExecutionEnabled func() bool
+	executionEnabled        bool
+	assistantEnabled        bool
+	currentAssistant        func() (bool, []string)
+	assistantProviders      []string
+	operational             operational.Recorder
 }
 
 // PublicationDependencies are the collaborators of NewPublication.
@@ -52,11 +53,12 @@ type PublicationDependencies struct {
 	InstitutionOrigin string
 	// ExecutionEnabled is whether the installation allows publishing with an
 	// execution environment.
-	ExecutionEnabled   bool
-	AssistantEnabled   bool
-	CurrentAssistant   func() (bool, []string)
-	AssistantProviders []string
-	Operational        operational.Recorder
+	CurrentExecutionEnabled func() bool
+	ExecutionEnabled        bool
+	AssistantEnabled        bool
+	CurrentAssistant        func() (bool, []string)
+	AssistantProviders      []string
+	Operational             operational.Recorder
 }
 
 // NewPublication returns a Publication service, or an error when a required
@@ -85,11 +87,11 @@ func NewPublication(deps PublicationDependencies) (*Publication, error) {
 		now:                 deps.Now,
 		newID:               deps.NewID,
 		institutionOrigin:   deps.InstitutionOrigin,
-		executionEnabled:    deps.ExecutionEnabled,
-		assistantEnabled:    deps.AssistantEnabled,
-		currentAssistant:    deps.CurrentAssistant,
-		assistantProviders:  append([]string(nil), deps.AssistantProviders...),
-		operational:         deps.Operational,
+		executionEnabled:    deps.ExecutionEnabled, currentExecutionEnabled: deps.CurrentExecutionEnabled,
+		assistantEnabled:   deps.AssistantEnabled,
+		currentAssistant:   deps.CurrentAssistant,
+		assistantProviders: append([]string(nil), deps.AssistantProviders...),
+		operational:        deps.Operational,
 	}, nil
 }
 
@@ -98,4 +100,11 @@ func (p *Publication) assistantAvailability() (bool, []string) {
 		return p.currentAssistant()
 	}
 	return p.assistantEnabled, p.assistantProviders
+}
+
+func (p *Publication) executionAvailable() bool {
+	if p.currentExecutionEnabled != nil {
+		return p.currentExecutionEnabled()
+	}
+	return p.executionEnabled
 }

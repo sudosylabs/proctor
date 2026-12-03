@@ -1512,9 +1512,20 @@ func newExamAttemptFixtureWithAssistantOptions(t *testing.T, ctx context.Context
 
 func saveRegisteredDesktopSession(t *testing.T, ctx context.Context, ss store.Store, userID model.UserID, institutionID model.InstitutionID) *model.Session {
 	t.Helper()
+	publicJWK, _ := storetestDesktopAuthorizationKey()
+	return saveDesktopSessionWithKey(t, ctx, ss, userID, institutionID, publicJWK)
+}
+
+func saveDesktopSessionWithKey(t *testing.T, ctx context.Context, ss store.Store, userID model.UserID,
+	institutionID model.InstitutionID, publicJWK model.DesktopPublicJWK,
+) *model.Session {
+	t.Helper()
 	now := DatabaseNow(t, ss)
 	transaction, handle, proof, state, verifier := newDesktopAuthorizationTransaction(institutionID)
-	_, err := ss.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
+	thumbprint, err := publicJWK.Thumbprint()
+	require.NoError(t, err)
+	transaction.ProposedPublicJWK, transaction.ProposedKeyThumbprint = publicJWK, thumbprint
+	_, err = ss.BrowserAuthentication().CreateDesktopAuthorization(ctx, transaction)
 	require.NoError(t, err)
 	binding := bindAndAuthenticateDesktopAuthorization(t, ctx, ss, handle, proof, state, userID)
 	code := model.NewCredentialToken()
@@ -1526,7 +1537,9 @@ func saveRegisteredDesktopSession(t *testing.T, ctx context.Context, ss store.St
 	})
 	require.NoError(t, err)
 	exchangeAudit := saveDesktopAuthorizationAudit(t, ctx, ss, institutionID, userID, "exam-attempt-session-exchange")
-	result, err := ss.BrowserAuthentication().Exchange(ctx, desktopAuthorizationExchange(now, code, state, verifier, exchangeAudit))
+	exchange := desktopAuthorizationExchange(now, code, state, verifier, exchangeAudit)
+	exchange.ExpectedPublicJWK, exchange.ExpectedKeyThumbprint = publicJWK, thumbprint
+	result, err := ss.BrowserAuthentication().Exchange(ctx, exchange)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.NotNil(t, result.Session)

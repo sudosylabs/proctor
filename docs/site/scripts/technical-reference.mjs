@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import {readFile, writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';

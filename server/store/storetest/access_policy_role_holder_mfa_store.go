@@ -126,7 +126,7 @@ func TestAccessPolicyRoleHolderMFAStore(t *testing.T, ss store.Store) {
 	// The refresh replaces the access token; keep the new one to act as the
 	// restricted Session afterwards.
 	restrictedAccess := model.NewCredentialToken()
-	restriction := roleHolderMFARotation(restrictableRaw.refresh, restrictable, true)
+	restriction := roleHolderMFARotation(restrictableRaw.refresh, true)
 	restriction.Access.TokenHash = model.HashToken(restrictedAccess)
 	rotation, err := ss.SessionCredential().RotateRefresh(ctx, restriction)
 	require.NoError(t, err)
@@ -145,9 +145,9 @@ func TestAccessPolicyRoleHolderMFAStore(t *testing.T, ss store.Store) {
 	require.False(t, upgraded.MFAEnrollmentRequired, "a proved second factor lifts the restriction")
 	require.Equal(t, model.AuthenticationMultiFactor, upgraded.AuthenticationStrength)
 
-	multiFactorSession, _, multiFactorRaw := saveSession(t, ctx, ss, administrator.String(), 10)
+	_, _, multiFactorRaw := saveSession(t, ctx, ss, administrator.String(), 10)
 	require.NoError(t, challengeTestMFA(t, ctx, ss, administratorUser, mfaPrincipal(t, ctx, ss, multiFactorRaw.access), model.NowUTC()))
-	rotation, err = ss.SessionCredential().RotateRefresh(ctx, roleHolderMFARotation(multiFactorRaw.refresh, multiFactorSession, true))
+	rotation, err = ss.SessionCredential().RotateRefresh(ctx, roleHolderMFARotation(multiFactorRaw.refresh, true))
 	require.NoError(t, err)
 	require.False(t, rotation.Session.MFAEnrollmentRequired, "a multi-factor Session is never restricted")
 
@@ -245,10 +245,12 @@ func roleHolderMFACommand(actorID model.UserID, name string) *store.CommandIdemp
 		Fingerprint: sha256.Sum256([]byte("access-policy-role-holder-mfa-command-" + name)), Retention: time.Hour, Wait: time.Second}
 }
 
-func roleHolderMFARotation(refresh string, session *model.Session, required bool) *store.SessionRefreshRotation {
-	now := model.NowUTC()
-	return &store.SessionRefreshRotation{TokenHash: model.HashToken(refresh),
-		Access:  &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: now.Add(15 * time.Minute)},
-		Refresh: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: session.ExpiresAt},
-		Now:     now, IdleExpiresAt: now.Add(time.Hour), MFARequiredByPolicy: required}
+func roleHolderMFARotation(refresh string, required bool) *store.SessionRefreshRotation {
+	return &store.SessionRefreshRotation{
+		TokenHash: model.HashToken(refresh),
+		Access:    &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken())},
+		Refresh:   &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken())},
+		AccessTTL: 15 * time.Minute, RefreshTTL: 24 * time.Hour, IdleTTL: time.Hour,
+		MFARequiredByPolicy: required,
+	}
 }

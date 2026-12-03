@@ -338,7 +338,7 @@ func (t *BrowserAuthenticationTransaction) validateDesktopAuthorizationState(det
 			validAuthenticationPath(t.AuthenticationMethod, t.AuthenticationProviderID) &&
 			validAuthenticationIdentity(t.AuthenticationProviderID, t.ExternalIdentityID) &&
 			t.AuthenticationStrength.IsValid() &&
-			t.AuthenticatedAt.Valid &&
+			(t.AuthenticatedAt.Valid || t.AuthenticationProviderID != "") &&
 			!t.AuthenticatedAt.Time.After(t.UpdatedAt) &&
 			((t.AuthenticationStrength == AuthenticationSingleFactor && !t.MFACompletedAt.Valid) ||
 				(t.AuthenticationStrength == AuthenticationMultiFactor &&
@@ -383,7 +383,7 @@ func (t *BrowserAuthenticationTransaction) hasValidDesktopAuthentication() bool 
 		!t.hasValidPasswordProof() ||
 		!validAuthenticationIdentity(t.AuthenticationProviderID, t.ExternalIdentityID) ||
 		!t.AuthenticationStrength.IsValid() ||
-		!t.AuthenticatedAt.Valid ||
+		(!t.AuthenticatedAt.Valid && t.AuthenticationProviderID == "") ||
 		t.AuthenticatedAt.Time.After(t.UpdatedAt) {
 		return false
 	}

@@ -1702,7 +1702,7 @@ CREATE TABLE sessions (
 	external_identity_id varchar(26) REFERENCES external_identities(id),
 	authentication_strength varchar(32) NOT NULL
         CHECK (authentication_strength IN ('single_factor', 'multi_factor')),
-    authenticated_at timestamptz NOT NULL,
+    authenticated_at timestamptz,
     reauthenticated_at timestamptz,
     mfa_recovery_required boolean NOT NULL DEFAULT false,
     -- A Web Session of a User the Access Policy requires to use two-step
@@ -1720,8 +1720,11 @@ CREATE TABLE sessions (
     CONSTRAINT sessions_mfa_enrollment_required_check CHECK (
         NOT mfa_enrollment_required OR (client_type = 'web' AND authentication_strength = 'single_factor')
     ),
+    CONSTRAINT sessions_authenticated_at_check CHECK (
+        (authentication_provider_id <> '' OR authenticated_at IS NOT NULL) AND
+        (authenticated_at IS NULL OR authenticated_at <= created_at)),
     CONSTRAINT sessions_reauthentication_check CHECK (reauthenticated_at IS NULL OR
-        (reauthenticated_at >= authenticated_at AND reauthenticated_at <= updated_at)),
+        ((authenticated_at IS NULL OR reauthenticated_at >= authenticated_at) AND reauthenticated_at <= updated_at)),
 	CONSTRAINT sessions_revocation_check CHECK (
 		(revoked_at IS NULL AND revocation_reason = '') OR
 		(revoked_at IS NOT NULL AND revocation_reason IN (
@@ -3141,9 +3144,11 @@ CREATE TABLE browser_authentication_transactions (
          user_id IS NOT NULL AND authentication_method IS NOT NULL AND
          ((authentication_method = 'password' AND authentication_provider_id IS NULL AND external_identity_id IS NULL) OR
           (authentication_method <> 'password' AND authentication_provider_id IS NOT NULL AND external_identity_id IS NOT NULL)) AND
-         authentication_strength IN ('single_factor', 'multi_factor') AND authenticated_at IS NOT NULL AND
+         authentication_strength IN ('single_factor', 'multi_factor') AND
+         (authentication_method <> 'password' OR authenticated_at IS NOT NULL) AND
          ((authentication_strength = 'single_factor' AND mfa_completed_at IS NULL) OR
-          (authentication_strength = 'multi_factor' AND mfa_completed_at BETWEEN authenticated_at AND updated_at)) AND
+          (authentication_strength = 'multi_factor' AND mfa_completed_at IS NOT NULL AND mfa_completed_at <= updated_at AND
+           (authenticated_at IS NULL OR mfa_completed_at >= authenticated_at))) AND
          code_hash IS NULL AND code_expires_at IS NULL AND canceled_at IS NULL AND denied_at IS NULL AND denial_reason IS NULL AND
          exchanged_at IS NULL AND expired_at IS NULL) OR
         (state = 'code_issued' AND handle_hash IS NULL AND browser_proof_hash IS NULL AND
@@ -3151,9 +3156,11 @@ CREATE TABLE browser_authentication_transactions (
          user_id IS NOT NULL AND authentication_method IS NOT NULL AND
          ((authentication_method = 'password' AND authentication_provider_id IS NULL AND external_identity_id IS NULL) OR
           (authentication_method <> 'password' AND authentication_provider_id IS NOT NULL AND external_identity_id IS NOT NULL)) AND
-         authentication_strength IN ('single_factor', 'multi_factor') AND authenticated_at IS NOT NULL AND
+         authentication_strength IN ('single_factor', 'multi_factor') AND
+         (authentication_method <> 'password' OR authenticated_at IS NOT NULL) AND
          ((authentication_strength = 'single_factor' AND mfa_completed_at IS NULL) OR
-          (authentication_strength = 'multi_factor' AND mfa_completed_at BETWEEN authenticated_at AND updated_at)) AND
+          (authentication_strength = 'multi_factor' AND mfa_completed_at IS NOT NULL AND mfa_completed_at <= updated_at AND
+           (authenticated_at IS NULL OR mfa_completed_at >= authenticated_at))) AND
          code_hash IS NOT NULL AND code_expires_at > updated_at AND
          code_expires_at <= expires_at AND
          canceled_at IS NULL AND denied_at IS NULL AND denial_reason IS NULL AND exchanged_at IS NULL AND expired_at IS NULL) OR
@@ -3173,9 +3180,11 @@ CREATE TABLE browser_authentication_transactions (
          user_id IS NOT NULL AND authentication_method IS NOT NULL AND
          ((authentication_method = 'password' AND authentication_provider_id IS NULL AND external_identity_id IS NULL) OR
           (authentication_method <> 'password' AND authentication_provider_id IS NOT NULL AND external_identity_id IS NOT NULL)) AND
-         authentication_strength IN ('single_factor', 'multi_factor') AND authenticated_at IS NOT NULL AND
+         authentication_strength IN ('single_factor', 'multi_factor') AND
+         (authentication_method <> 'password' OR authenticated_at IS NOT NULL) AND
          ((authentication_strength = 'single_factor' AND mfa_completed_at IS NULL) OR
-          (authentication_strength = 'multi_factor' AND mfa_completed_at BETWEEN authenticated_at AND updated_at)) AND
+          (authentication_strength = 'multi_factor' AND mfa_completed_at IS NOT NULL AND mfa_completed_at <= updated_at AND
+           (authenticated_at IS NULL OR mfa_completed_at >= authenticated_at))) AND
          code_hash IS NULL AND code_expires_at IS NULL AND canceled_at IS NULL AND denied_at IS NULL AND denial_reason IS NULL AND
          exchanged_at = updated_at AND expired_at IS NULL) OR
         (state = 'expired' AND handle_hash IS NULL AND browser_proof_hash IS NULL AND
@@ -3187,9 +3196,11 @@ CREATE TABLE browser_authentication_transactions (
           (user_id IS NOT NULL AND authentication_method IS NOT NULL AND
            ((authentication_method = 'password' AND authentication_provider_id IS NULL AND external_identity_id IS NULL) OR
             (authentication_method <> 'password' AND authentication_provider_id IS NOT NULL AND external_identity_id IS NOT NULL)) AND
-           authentication_strength IN ('single_factor', 'multi_factor') AND authenticated_at IS NOT NULL AND
+           authentication_strength IN ('single_factor', 'multi_factor') AND
+         (authentication_method <> 'password' OR authenticated_at IS NOT NULL) AND
            ((authentication_strength = 'single_factor' AND mfa_completed_at IS NULL) OR
-            (authentication_strength = 'multi_factor' AND mfa_completed_at BETWEEN authenticated_at AND updated_at))))
+            (authentication_strength = 'multi_factor' AND mfa_completed_at IS NOT NULL AND mfa_completed_at <= updated_at AND
+           (authenticated_at IS NULL OR mfa_completed_at >= authenticated_at)))))
         ))) OR
       (purpose = 'desktop_reauthentication' AND client_type = 'desktop' AND invitation_id IS NULL AND
        invitation_claim_hash IS NULL AND completed_at IS NULL AND user_id IS NOT NULL AND
@@ -3310,7 +3321,7 @@ CREATE TABLE external_second_factor_states (
     browser_authentication_transaction_id varchar(26),
     binding_hash char(64) NOT NULL CHECK (binding_hash ~ '^[0-9a-f]{64}$'),
     authentication_generation bigint NOT NULL CHECK (authentication_generation >= 0),
-    primary_authenticated_at timestamptz NOT NULL,
+    primary_authenticated_at timestamptz,
     return_to varchar(2048) NOT NULL,
     client_type varchar(32) NOT NULL CHECK (client_type IN ('web', 'desktop')),
     device_id varchar(128) NOT NULL DEFAULT '',
@@ -3333,7 +3344,8 @@ CREATE TABLE external_second_factor_states (
         (purpose <> 'login' AND client_type = 'desktop' AND external_login_state_id IS NULL AND
          browser_authentication_transaction_id IS NOT NULL AND
          browser_authentication_transaction_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$')),
-    CHECK ((purpose = 'desktop_reauthentication') = (audit_event_id IS NULL))
+    CHECK ((purpose = 'desktop_reauthentication') = (audit_event_id IS NULL)),
+    CHECK (purpose <> 'desktop_reauthentication' OR primary_authenticated_at IS NOT NULL)
 );
 
 CREATE UNIQUE INDEX external_second_factor_states_binding_idx
@@ -5412,6 +5424,7 @@ CREATE TABLE exam_attempt_environments (
         CHECK (settle_completed >= 0 AND settle_completed <= settle_requested),
     -- When the last settle was asked; its budget counts from then.
     settle_requested_at timestamptz,
+    closing_settle_requested boolean NOT NULL DEFAULT false,
     -- The latest sync status of guest paths the owner did not store, oldest
     -- first: [{"path", "status", "reason"}]. Derived state, never audited.
     sync_paths jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(sync_paths) = 'array'),

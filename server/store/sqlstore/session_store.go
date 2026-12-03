@@ -56,7 +56,7 @@ type sessionRow struct {
 	AuthenticationProviderID string         `db:"authentication_provider_id"`
 	ExternalIdentityID       sql.NullString `db:"external_identity_id"`
 	AuthenticationStrength   string         `db:"authentication_strength"`
-	AuthenticatedAt          time.Time      `db:"authenticated_at"`
+	AuthenticatedAt          sql.NullTime   `db:"authenticated_at"`
 	ReauthenticatedAt        sql.NullTime   `db:"reauthenticated_at"`
 	MFACompletedAt           sql.NullTime   `db:"mfa_completed_at"`
 	LastActivityAt           time.Time      `db:"last_activity_at"`
@@ -1251,7 +1251,7 @@ func newSessionRow(session *model.Session) sessionRow {
 		AuthenticationProviderID: session.AuthenticationProviderID,
 		ExternalIdentityID:       sql.NullString{String: session.ExternalIdentityID.String(), Valid: !session.ExternalIdentityID.IsZero()},
 		AuthenticationStrength:   string(session.AuthenticationStrength),
-		AuthenticatedAt:          UTCTime(session.AuthenticatedAt),
+		AuthenticatedAt:          NullTimeFromTime(session.AuthenticatedAt),
 		ReauthenticatedAt:        NullTimeFromOptional(session.ReauthenticatedAt),
 		MFACompletedAt:           NullTimeFromOptional(session.MFACompletedAt),
 		LastActivityAt:           UTCTime(session.LastActivityAt),
@@ -1294,7 +1294,7 @@ func (row sessionRow) model() (*model.Session, error) {
 		AuthenticationMethod:     row.AuthenticationMethod,
 		AuthenticationProviderID: row.AuthenticationProviderID,
 		AuthenticationStrength:   model.AuthenticationStrength(row.AuthenticationStrength),
-		AuthenticatedAt:          row.AuthenticatedAt.UTC(),
+		AuthenticatedAt:          TimeFromNullTime(row.AuthenticatedAt),
 		ReauthenticatedAt:        OptionalTimeFromNullTime(row.ReauthenticatedAt),
 		MFACompletedAt:           OptionalTimeFromNullTime(row.MFACompletedAt),
 		LastActivityAt:           row.LastActivityAt.UTC(),

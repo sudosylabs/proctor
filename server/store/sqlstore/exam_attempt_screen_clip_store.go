@@ -617,6 +617,21 @@ func updateScreenClip(ctx context.Context, tx *sqlxTxWrapper, clip *model.Screen
 	return &view, nil
 }
 
+// lockScreenClipUpload binds every upload step to the Participation that
+// received the request, including a reconnect in that same Participation.
+func lockScreenClipUpload(ctx context.Context, tx *sqlxTxWrapper, access store.CandidateAttemptProof,
+	clipID model.ScreenClipID,
+) (*model.ScreenClip, error) {
+	clip, participationID, err := lockLiveScreenClip(ctx, tx, access, clipID)
+	if err != nil {
+		return nil, err
+	}
+	if clip.DeliveredParticipationID != participationID {
+		return nil, store.NewErrNotFound("screen_clip", clipID.String())
+	}
+	return clip, nil
+}
+
 // BeginScreenClipUpload records the clip Desktop is about to upload.
 func (s *SQLExamAttemptScreenClipStore) BeginScreenClipUpload(
 	ctx context.Context,
@@ -629,7 +644,7 @@ func (s *SQLExamAttemptScreenClipStore) BeginScreenClipUpload(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*store.ExamAttemptScreenClipView, error) {
-		clip, _, err := lockLiveScreenClip(ctx, tx, input.Access, input.ClipID)
+		clip, err := lockScreenClipUpload(ctx, tx, input.Access, input.ClipID)
 		if err != nil {
 			return nil, err
 		}
@@ -679,7 +694,7 @@ func (s *SQLExamAttemptScreenClipStore) GetScreenClipUpload(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*store.ExamAttemptScreenClipUploadStatus, error) {
-		clip, _, err := lockLiveScreenClip(ctx, tx, access, clipID)
+		clip, err := lockScreenClipUpload(ctx, tx, access, clipID)
 		if err != nil {
 			return nil, err
 		}
@@ -704,7 +719,7 @@ func (s *SQLExamAttemptScreenClipStore) RecordScreenClipChunk(ctx context.Contex
 		if err := guardStorageUpload(ctx, tx); err != nil {
 			return struct{}{}, err
 		}
-		clip, _, err := lockLiveScreenClip(ctx, tx, input.Access, input.ClipID)
+		clip, err := lockScreenClipUpload(ctx, tx, input.Access, input.ClipID)
 		if err != nil {
 			return struct{}{}, err
 		}
@@ -744,7 +759,7 @@ func (s *SQLExamAttemptScreenClipStore) CompleteScreenClipUpload(
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*store.ExamAttemptScreenClipView, error) {
-		clip, _, err := lockLiveScreenClip(ctx, tx, access, clipID)
+		clip, err := lockScreenClipUpload(ctx, tx, access, clipID)
 		if err != nil {
 			return nil, err
 		}
@@ -768,10 +783,14 @@ func (s *SQLExamAttemptScreenClipStore) CompleteScreenClipUpload(
 			return nil, store.NewErrInvalidInput("screen_clip", "content_digest", nil)
 		}
 		var key []byte
-		if err = tx.Get(ctx, &key, `SELECT public_jwk FROM desktop_registrations
-			WHERE id = ? AND user_id = ? AND revoked_at IS NULL`,
-			access.DesktopRegistrationID.String(), access.CandidateUserID.String()); err != nil {
-			return nil, translateError("desktop_registration", access.DesktopRegistrationID.String(), err)
+		if err = tx.Get(ctx, &key, `SELECT registration.public_jwk
+			FROM exam_attempt_security_owners owner
+			JOIN desktop_registrations registration ON registration.id = owner.registration_id
+				AND registration.key_thumbprint = owner.key_thumbprint
+			WHERE owner.participation_id = ? AND owner.exam_attempt_id = ?
+				AND registration.user_id = ? AND registration.revoked_at IS NULL`,
+			clip.DeliveredParticipationID.String(), clip.AttemptID.String(), access.CandidateUserID.String()); err != nil {
+			return nil, translateError("screen_clip", clip.ID.String(), err)
 		}
 		var publicKey model.DesktopPublicJWK
 		if err = json.Unmarshal(key, &publicKey); err != nil {

@@ -100,7 +100,7 @@ type sessionResponse struct {
 	DeviceName              string `json:"device_name,omitempty"`
 	AuthenticationMethod    string `json:"authentication_method"`
 	AuthenticationStrength  string `json:"authentication_strength"`
-	AuthenticatedAt         string `json:"authenticated_at"`
+	AuthenticatedAt         string `json:"authenticated_at,omitempty"`
 	ReauthenticatedAt       string `json:"reauthenticated_at,omitempty"`
 	MFACompletedAt          string `json:"mfa_completed_at,omitempty"`
 	LastActivityAt          string `json:"last_activity_at"`
@@ -123,6 +123,10 @@ func sessionResponseFromModel(request *http.Request, session *model.Session) *se
 	if session == nil {
 		return nil
 	}
+	authenticatedAt := ""
+	if !session.AuthenticatedAt.IsZero() {
+		authenticatedAt = model.FormatRFC3339(session.AuthenticatedAt)
+	}
 	return &sessionResponse{
 		ID:                      session.ID.String(),
 		CreatedAt:               model.FormatRFC3339(session.CreatedAt),
@@ -142,7 +146,7 @@ func sessionResponseFromModel(request *http.Request, session *model.Session) *se
 		DeviceName:              session.DeviceName,
 		AuthenticationMethod:    session.AuthenticationMethod,
 		AuthenticationStrength:  string(session.AuthenticationStrength),
-		AuthenticatedAt:         model.FormatRFC3339(session.AuthenticatedAt),
+		AuthenticatedAt:         authenticatedAt,
 		ReauthenticatedAt:       session.ReauthenticatedAt.FormatRFC3339(),
 		MFACompletedAt:          session.MFACompletedAt.FormatRFC3339(),
 		LastActivityAt:          model.FormatRFC3339(session.LastActivityAt),
@@ -522,7 +526,9 @@ func (h authenticationHandlers) refresh(request route.Request) (route.Result, er
 			headers = dpopErrorHeaders(err)
 		}
 		if credential.Source == route.CredentialCookie {
-			headers = route.CombineHeaders(headers, route.CaptureHeaders(h.cookies.Clear))
+			headers = route.CombineHeaders(headers, route.CaptureHeaders(func(writer http.ResponseWriter) {
+				h.cookies.ClearRejectedCredential(writer, err)
+			}))
 		}
 
 		return route.Result{}, route.ErrorWithHeaders(err, headers)

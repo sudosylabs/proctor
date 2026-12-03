@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import "./styles/reset.css";
 import "./styles/tokens.css";
 import "./styles/base.css";

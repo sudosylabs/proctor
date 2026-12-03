@@ -1,3 +1,6 @@
+/* Copyright (c) 2026 Sudosy Labs. All rights reserved.
+ * SPDX-License-Identifier: AGPL-3.0-only */
+
 @layer components {
   /* TaskState spaces its own parts by space-4; this lifts what follows to space-6. */
   .afterBody {

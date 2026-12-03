@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
 // Package s3 provides a VFS backend for Amazon S3 and compatible object
 // storage services.
 //
@@ -123,6 +126,9 @@ func (f *FS) Open(ctx context.Context, name string, options vfs.OpenOptions) (*v
 		return &vfs.File{Info: objectInfo(name, info), Body: io.NopCloser(strings.NewReader(""))}, nil
 	}
 	getOptions := minio.GetObjectOptions{}
+	if err = getOptions.SetMatchETag(info.ETag); err != nil {
+		return nil, vfs.Error(op, name, translateError(err))
+	}
 	if options.Offset > 0 || options.Length > 0 {
 		end := int64(0)
 		if options.Length > 0 {
@@ -140,7 +146,7 @@ func (f *FS) Open(ctx context.Context, name string, options vfs.OpenOptions) (*v
 	if options.Length > 0 {
 		body = &limitedReadCloser{Reader: io.LimitReader(object, options.Length), closer: object}
 	}
-	return &vfs.File{Info: objectInfo(name, info), Body: body}, nil
+	return &vfs.File{Info: objectInfo(name, info), Body: &objectReadCloser{ReadCloser: body, path: name}}, nil
 }
 
 func (f *FS) Write(ctx context.Context, name string, body io.Reader, options vfs.WriteOptions) (vfs.Info, error) {
@@ -327,16 +333,20 @@ func (f *FS) Copy(ctx context.Context, source, destination string, options vfs.T
 	if err != nil {
 		return vfs.Info{}, vfs.Error(op, source+" -> "+destination, translateError(err))
 	}
-	modifiedAt := uploaded.LastModified.UTC()
-	if modifiedAt.IsZero() {
-		modifiedAt = time.Now().UTC()
+	// CopyObject does not return the object's size. Read the current
+	// destination with the copied ETag and check its version as well.
+	statOptions := minio.StatObjectOptions{}
+	if err = statOptions.SetMatchETag(uploaded.ETag); err != nil {
+		return vfs.Info{}, vfs.Error(op, destination, translateError(err))
 	}
-	return vfs.Info{
-		Path:       destination,
-		Size:       uploaded.Size,
-		ModifiedAt: modifiedAt,
-		Revision:   revision(uploaded.VersionID, uploaded.ETag),
-	}, nil
+	info, err := f.client.StatObject(ctx, f.bucket, f.key(destination), statOptions)
+	if err != nil {
+		return vfs.Info{}, vfs.Error(op, destination, translateError(err))
+	}
+	if revision(info.VersionID, info.ETag) != revision(uploaded.VersionID, uploaded.ETag) {
+		return vfs.Info{}, vfs.Error(op, destination, vfs.ErrConflict)
+	}
+	return objectInfo(destination, info), nil
 }
 
 func (f *FS) Move(ctx context.Context, source, destination string, options vfs.TransferOptions) (vfs.Info, error) {
@@ -441,6 +451,19 @@ func normalizeTransfer(source, destination string, options vfs.TransferOptions) 
 	return source, destination, nil
 }
 
+type objectReadCloser struct {
+	io.ReadCloser
+	path string
+}
+
+func (r *objectReadCloser) Read(buffer []byte) (int, error) {
+	n, err := r.ReadCloser.Read(buffer)
+	if err != nil && err != io.EOF {
+		return n, vfs.Error("open", r.path, translateError(err))
+	}
+	return n, err
+}
+
 type limitedReadCloser struct {
 	io.Reader
 	closer io.Closer
@@ -459,7 +482,7 @@ func translateError(err error) error {
 	}
 	response := minio.ToErrorResponse(err)
 	switch response.Code {
-	case "NoSuchKey", "NoSuchObject", "NoSuchBucket", "NotFound":
+	case "NoSuchKey", "NoSuchObject", "NoSuchBucket", "NoSuchVersion", "NotFound":
 		return errors.Join(vfs.ErrNotFound, err)
 	case "PreconditionFailed", "ConditionalRequestConflict":
 		return errors.Join(vfs.ErrConflict, err)

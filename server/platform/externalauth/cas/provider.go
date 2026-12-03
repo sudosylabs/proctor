@@ -221,27 +221,26 @@ func (p *Provider) Complete(
 		map[string][]string,
 		len(envelope.Success.Attributes.Values)+1,
 	)
-	values["user"] = []string{strings.TrimSpace(envelope.Success.User)}
+	values["user"] = []string{envelope.Success.User}
 	for _, attribute := range envelope.Success.Attributes.Values {
 		name := attribute.XMLName.Local
-		value := strings.TrimSpace(attribute.Value)
-		if name == "" ||
-			value == "" ||
-			len(value) > 4096 ||
-			len(values) >= 256 {
+		value := attribute.Value
+		if name == "" || len(values) >= 256 {
 			continue
 		}
-
+		if name != p.mapper.Claims().Subject && (value == "" || len(value) > 4096) {
+			continue
+		}
 		values[name] = append(values[name], value)
 	}
 
 	emailVerified := p.mapperEmailVerified(values)
-	authenticatedAt := p.now()
+	var authenticatedAt time.Time
 	if !request.AuthenticationStartedAt.IsZero() {
 		// CAS checks renew at ticket validation too, so the ticket proves
 		// credentials were entered after the transaction started. That start
 		// is a conservative authentication time.
-		if request.AuthenticationStartedAt.After(authenticatedAt) {
+		if request.AuthenticationStartedAt.After(p.now()) {
 			return externalauth.Assertion{}, externalauth.Rejected("verify fresh CAS authentication", errors.New("fresh authentication time is invalid"))
 		}
 

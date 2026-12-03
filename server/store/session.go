@@ -244,8 +244,8 @@ type SessionRotation struct {
 }
 
 // SessionCredentialStore resolves bearer credentials and rotates refresh
-// credentials with replay detection. Rotation compares Now, at UTC
-// microsecond precision, with exclusive credential and session deadlines.
+// credentials with replay detection. Rotation uses the Store clock after
+// locking the Session and credential to check and set the deadlines.
 type SessionCredentialStore interface {
 	GetSessionByTokenHash(
 		context.Context,
@@ -260,11 +260,12 @@ type SessionCredentialStore interface {
 
 // SessionRefreshRotation is the input to SessionCredentialStore.RotateRefresh.
 type SessionRefreshRotation struct {
-	TokenHash     string
-	Access        *model.SessionCredential
-	Refresh       *model.SessionCredential
-	Now           time.Time
-	IdleExpiresAt time.Time
+	TokenHash  string
+	Access     *model.SessionCredential
+	Refresh    *model.SessionCredential
+	AccessTTL  time.Duration
+	RefreshTTL time.Duration
+	IdleTTL    time.Duration
 	// MFARequiredByPolicy restricts a single-factor web session to MFA
 	// enrollment as it rotates; a multi-factor session is unchanged.
 	MFARequiredByPolicy bool

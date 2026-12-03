@@ -20115,7 +20115,7 @@
             "type": "string"
           },
           "authenticated_at": {
-            "description": "When the Session was first signed in.",
+            "description": "When the User first proved their identity for the Session. Omitted when the provider did not report the time of primary authentication.",
             "format": "date-time",
             "type": "string"
           },
@@ -20271,7 +20271,6 @@
           "authentication_strength",
           "mfa_recovery_required",
           "mfa_enrollment_required",
-          "authenticated_at",
           "last_activity_at",
           "idle_expires_at",
           "expires_at"
@@ -37561,7 +37560,7 @@
             "type": "string"
           },
           "authenticated_at": {
-            "description": "When the Session was first signed in.",
+            "description": "When the User first proved their identity for the Session. Omitted when the provider did not report the time of primary authentication.",
             "format": "date-time",
             "type": "string"
           },
@@ -37702,7 +37701,6 @@
           "authentication_strength",
           "mfa_recovery_required",
           "mfa_enrollment_required",
-          "authenticated_at",
           "last_activity_at",
           "idle_expires_at",
           "expires_at"
@@ -37739,7 +37737,7 @@
             "type": "string"
           },
           "authenticated_at": {
-            "description": "When the Session was first signed in.",
+            "description": "When the User first proved their identity for the Session. Omitted when the provider did not report the time of primary authentication.",
             "format": "date-time",
             "type": "string"
           },
@@ -37885,7 +37883,6 @@
           "authentication_strength",
           "mfa_recovery_required",
           "mfa_enrollment_required",
-          "authenticated_at",
           "last_activity_at",
           "idle_expires_at",
           "expires_at"

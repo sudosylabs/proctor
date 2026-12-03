@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Turning identifiers into labels: sentence case, with acronyms and product
 // spellings kept. Shared by the endpoint and error-code generators.
 

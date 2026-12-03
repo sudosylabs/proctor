@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"sync"
 	"testing"
 	"time"
@@ -28,16 +27,18 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
 
+	"github.com/sudosylabs/proctor/server/app/apperror"
+	identityapp "github.com/sudosylabs/proctor/server/app/identity"
+	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
+	"github.com/sudosylabs/proctor/server/store/storetest"
 	"github.com/sudosylabs/proctor/server/testlib"
 )
 
 func TestOIDCExternalAuthenticationIntegration(t *testing.T) {
-	dataSource := os.Getenv("PROCTOR_TEST_DATABASE_URL")
-	require.NotEmpty(t, dataSource, "PROCTOR_TEST_DATABASE_URL is not set")
 	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 	const (
@@ -51,6 +52,7 @@ func TestOIDCExternalAuthenticationIntegration(t *testing.T) {
 		issuer            string
 		expectedNonce     string
 		expectedChallenge string
+		providerProof     func(time.Time) time.Time
 		transactionMutex  sync.Mutex
 		subject           = linkedSubject
 		claimedUsername   = "oidc.student"
@@ -78,23 +80,28 @@ func TestOIDCExternalAuthenticationIntegration(t *testing.T) {
 		transactionMutex.Lock()
 		nonce := expectedNonce
 		challenge := expectedChallenge
+		proof := providerProof
 		transactionMutex.Unlock()
 		assert.Equal(t, code, request.Form.Get("code"))
 		assert.Equal(t, challenge, oauth2.S256ChallengeFromVerifier(
 			request.Form.Get("code_verifier"),
 		))
 		now := time.Now()
-		rawClaims, _ := json.Marshal(map[string]any{
+		claims := map[string]any{
 			"iss": issuer, "aud": clientID, "sub": subject,
-			"exp": now.Add(time.Hour).Unix(),
-			"iat": now.Unix(), "auth_time": now.Add(-time.Minute).Unix(),
+			"exp":   now.Add(time.Hour).Unix(),
+			"iat":   now.Unix(),
 			"nonce": nonce, "preferred_username": claimedUsername,
 			"email": claimedEmail, "email_verified": true,
 			"given_name": claimedFirstName, "family_name": claimedLastName,
 			"schacHomeOrganization": claimedHomeOrg,
 			"eduPersonAffiliation":  []string{"student"},
 			"amr":                   []string{"pwd", "mfa"},
-		})
+		}
+		if proof != nil {
+			claims["auth_time"] = proof(now).Unix()
+		}
+		rawClaims, _ := json.Marshal(claims)
 		idToken := oidctest.SignIDToken(
 			privateKey,
 			"test-key",
@@ -112,7 +119,7 @@ func TestOIDCExternalAuthenticationIntegration(t *testing.T) {
 	issuer = providerServer.URL
 	oidcServer.SetIssuer(issuer)
 
-	persistence := openAuthenticationStore(t, dataSource)
+	persistence := openIsolatedAuthenticationStore(t)
 	seedAuthenticationAccessPolicy(t, persistence, map[string]model.ProviderAdmissionMode{
 		providerID:           model.ProviderAdmissionAutoProvision,
 		invitationProviderID: model.ProviderAdmissionInvitationRequired,
@@ -225,6 +232,7 @@ func TestOIDCExternalAuthenticationIntegration(t *testing.T) {
 	require.NoError(t, err, "OIDC session")
 	require.Len(t, sessions, 1, "OIDC session")
 	require.Equal(t, "oidc", sessions[0].AuthenticationMethod, "OIDC session")
+	require.True(t, sessions[0].AuthenticatedAt.IsZero(), "iat became primary proof")
 	require.Equal(t, providerID, sessions[0].AuthenticationProviderID, "OIDC session")
 	require.Equal(t, identity.ID, sessions[0].ExternalIdentityID, "OIDC session")
 	require.Equal(t, model.AuthenticationMultiFactor, sessions[0].AuthenticationStrength, "OIDC session")
@@ -368,6 +376,60 @@ func TestOIDCExternalAuthenticationIntegration(t *testing.T) {
 		helper.Handler().ServeHTTP(response, request)
 		return response
 	}
+
+	role, err := storetest.SaveRole(t.Context(), persistence, &model.Role{
+		Name: "academic_reader", DisplayName: "Academic reader",
+		Permissions: []string{string(model.ActionAcademicUnitView)},
+	})
+	require.NoError(t, err)
+	_, err = storetest.SaveRoleBinding(t.Context(), persistence, &model.RoleBinding{
+		UserID: user.ID, RoleID: role.ID, ScopeType: model.RoleScopeInstitution, ScopeID: institution.ID.String(),
+	})
+	require.NoError(t, err)
+	service := helper.App.Identity
+	access := secondFactorResponseCookie(t, callback, route.BrowserAccessCookieName).Value
+	unknown, err := service.AuthenticateAccess(t.Context(), access)
+	require.NoError(t, err)
+	require.True(t, unknown.AuthenticatedAt.IsZero())
+	err = createFederatedProofToken(t, service, unknown)
+	require.True(t, apperror.Is(err, "authentication.reauthentication_required"), "%v", err)
+
+	subject, claimedUsername, claimedEmail = linkedSubject, "oidc.student", "oidc.student@example.edu"
+	transactionMutex.Lock()
+	providerProof = func(now time.Time) time.Time { return now.Add(-time.Hour) }
+	transactionMutex.Unlock()
+	staleResponse := loginAgain()
+	require.Equal(t, http.StatusSeeOther, staleResponse.Code, staleResponse.Body.String())
+	staleAccess := secondFactorResponseCookie(t, staleResponse, route.BrowserAccessCookieName).Value
+	stale, err := service.AuthenticateAccess(t.Context(), staleAccess)
+	require.NoError(t, err)
+	require.False(t, stale.AuthenticatedAt.IsZero())
+	err = createFederatedProofToken(t, service, stale)
+	require.True(t, apperror.Is(err, "authentication.reauthentication_required"), "%v", err)
+
+	fresh, err := service.BeginExternalReauthentication(t.Context(), invocation.New(*unknown, model.RequestMetadata{}),
+		identityapp.BeginExternalReauthenticationCommand{Task: "security"})
+	require.NoError(t, err)
+	freshURL, err := url.Parse(fresh.RedirectURL)
+	require.NoError(t, err)
+	require.Equal(t, "0", freshURL.Query().Get("max_age"))
+	transactionMutex.Lock()
+	expectedNonce, expectedChallenge = freshURL.Query().Get("nonce"), freshURL.Query().Get("code_challenge")
+	providerProof = func(now time.Time) time.Time { return now }
+	transactionMutex.Unlock()
+	freshReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, model.APIURLSuffix+"/auth/providers/"+providerID+
+		"/callback?state="+url.QueryEscape(freshURL.Query().Get("state"))+"&code="+url.QueryEscape(code), nil)
+	freshReq.AddCookie(&http.Cookie{Name: route.BrowserExternalLoginCookieName, Value: fresh.Binding})
+	freshResponse := httptest.NewRecorder()
+	helper.Handler().ServeHTTP(freshResponse, freshReq)
+	require.Equal(t, http.StatusSeeOther, freshResponse.Code, freshResponse.Body.String())
+	require.Equal(t, "/account/security", freshResponse.Header().Get("Location"))
+	refreshed, err := service.AuthenticateAccess(t.Context(), access)
+	require.NoError(t, err)
+	require.Equal(t, unknown.SessionID, refreshed.SessionID)
+	require.True(t, refreshed.AuthenticatedAt.IsZero())
+	require.True(t, refreshed.ReauthenticatedAt.Valid)
+	require.NoError(t, createFederatedProofToken(t, service, refreshed))
 
 	claimedUsername, claimedEmail = "changed.oidc", "changed.oidc@example.edu"
 	claimedFirstName, claimedLastName = "Changed", "OIDC Profile"

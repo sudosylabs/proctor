@@ -81,6 +81,45 @@ func validLeaseClaim(nodeID string, lifetime time.Duration) bool {
 	return nodeID != "" && len(nodeID) <= 128 && lifetime >= time.Second && lifetime <= 10*time.Minute
 }
 
+const environmentLeaseColumns = `attempt.id, attempt.state AS attempt_state,
+	sitting.state AS sitting_state, COALESCE(participation.state, '') AS participation_state,
+	environment.created_at, environment.desired, environment.state,
+	environment.grant_id IS NOT NULL AS has_grant,
+	environment.settle_requested > environment.settle_completed AS settle_pending`
+
+const environmentLeaseJoins = `JOIN exam_sittings sitting ON sitting.id = attempt.exam_sitting_id
+	LEFT JOIN LATERAL (
+		SELECT p.state FROM exam_attempt_participations p WHERE p.exam_attempt_id = attempt.id
+		ORDER BY p.generation DESC LIMIT 1
+	) participation ON true`
+
+type environmentLeaseCandidate struct {
+	ID            string                          `db:"id"`
+	Attempt       model.ExamAttemptState          `db:"attempt_state"`
+	Sitting       model.ExamSittingState          `db:"sitting_state"`
+	Participation model.AttemptParticipationState `db:"participation_state"`
+	Desired       model.AttemptEnvironmentDesired `db:"desired"`
+	State         model.AttemptEnvironmentState   `db:"state"`
+	CreatedAt     time.Time                       `db:"created_at"`
+	HasGrant      bool                            `db:"has_grant"`
+	SettlePending bool                            `db:"settle_pending"`
+}
+
+func (c environmentLeaseCandidate) eligible() bool {
+	if c.Desired == model.AttemptEnvironmentDesiredEnded {
+		return c.State != model.AttemptEnvironmentEnded
+	}
+	authority := model.AttemptEnvironmentAuthority{Attempt: c.Attempt, Sitting: c.Sitting, Participation: c.Participation}
+	desired := authority.Desired()
+	if desired == model.AttemptEnvironmentDesiredEnded {
+		// Submission committed before its outbox delivery. Let reconciliation
+		// mark the environment terminal before a new owner touches it.
+		return false
+	}
+	return c.HasGrant || c.SettlePending ||
+		(desired == model.AttemptEnvironmentDesiredRunning && c.Desired == model.AttemptEnvironmentDesiredRunning)
+}
+
 // Claim takes one attempt's lease when it is free or expired.
 func (s SQLAttemptRuntimeLeaseStore) Claim(
 	ctx context.Context,
@@ -92,11 +131,23 @@ func (s SQLAttemptRuntimeLeaseStore) Claim(
 	rows, err := runSQLTransaction(ctx, s.GetMaster().Begin, "claim attempt runtime lease", func(
 		ctx context.Context, tx *sqlxTxWrapper,
 	) ([]attemptRuntimeLeaseRow, error) {
-		var id string
-		if err := tx.Get(ctx, &id, `SELECT id FROM exam_attempts WHERE id = ? FOR NO KEY UPDATE`, claim.AttemptID.String()); err != nil {
+		var state model.ExamAttemptState
+		if err := tx.Get(ctx, &state, `SELECT state FROM exam_attempts WHERE id = ? FOR NO KEY UPDATE`, claim.AttemptID.String()); err != nil {
 			return nil, err
 		}
-		return claimLockedAttemptRuntimeLeases(ctx, tx, []string{id}, claim.NodeID, claim.Lifetime)
+		var candidate environmentLeaseCandidate
+		err := tx.Get(ctx, &candidate, `SELECT `+environmentLeaseColumns+`
+			FROM exam_attempts attempt JOIN exam_attempt_environments environment ON environment.exam_attempt_id = attempt.id
+			`+environmentLeaseJoins+` WHERE attempt.id = ?`, claim.AttemptID.String())
+		switch {
+		case errors.Is(err, sql.ErrNoRows) && !state.IsTerminal():
+			// A single-lease caller can claim an Attempt before its environment is present.
+		case err != nil && !errors.Is(err, sql.ErrNoRows):
+			return nil, err
+		case !candidate.eligible():
+			return nil, nil
+		}
+		return claimLockedAttemptRuntimeLeases(ctx, tx, []string{claim.AttemptID.String()}, claim.NodeID, claim.Lifetime)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("claim attempt runtime lease: %w", translateError("attempt_runtime_lease", claim.AttemptID.String(), err))
@@ -128,13 +179,44 @@ func (s SQLAttemptRuntimeLeaseStore) ClaimAvailable(
 			return nil, err
 		}
 		var ids []string
-		if err := tx.Select(ctx, &ids, `SELECT a.id FROM exam_attempt_environments environment
-			JOIN exam_attempts a ON a.id = environment.exam_attempt_id
-			WHERE NOT (environment.desired = 'ended' AND environment.state = 'ended')
-				AND NOT EXISTS (SELECT 1 FROM attempt_runtime_leases held
-					WHERE held.exam_attempt_id = a.id AND held.expires_at > ?)
-			ORDER BY environment.created_at, a.id LIMIT ? FOR NO KEY UPDATE OF a SKIP LOCKED`, at, claim.Limit); err != nil {
-			return nil, err
+		var after environmentLeaseCandidate
+		for len(ids) < claim.Limit {
+			var candidates []environmentLeaseCandidate
+			remaining := claim.Limit - len(ids)
+			batch := max(32, remaining)
+			if err := tx.Select(ctx, &candidates, `SELECT `+environmentLeaseColumns+`
+				FROM exam_attempt_environments environment JOIN exam_attempts attempt ON attempt.id = environment.exam_attempt_id
+				`+environmentLeaseJoins+`
+				WHERE NOT (environment.desired = 'ended' AND environment.state = 'ended')
+					AND (environment.created_at, attempt.id) > (?, ?)
+					AND NOT EXISTS (SELECT 1 FROM attempt_runtime_leases held
+						WHERE held.exam_attempt_id = attempt.id AND held.expires_at > ?)
+				ORDER BY environment.created_at, attempt.id LIMIT ?`,
+				after.CreatedAt, after.ID, at, batch); err != nil {
+				return nil, err
+			}
+			var chosen []string
+			consumed := 0
+			for _, candidate := range candidates {
+				after = candidate
+				consumed++
+				if candidate.eligible() {
+					chosen = append(chosen, candidate.ID)
+				}
+				if len(chosen) == remaining {
+					break
+				}
+			}
+			if len(chosen) != 0 {
+				eligible, err := lockEligibleEnvironmentAttempts(ctx, tx, chosen)
+				if err != nil {
+					return nil, err
+				}
+				ids = append(ids, eligible...)
+			}
+			if consumed == len(candidates) && consumed < batch {
+				break
+			}
 		}
 		return claimLockedAttemptRuntimeLeases(ctx, tx, ids, claim.NodeID, claim.Lifetime)
 	})
@@ -150,6 +232,39 @@ func (s SQLAttemptRuntimeLeaseStore) ClaimAvailable(
 		leases = append(leases, lease)
 	}
 	return leases, nil
+}
+
+// The scan does not lock rows. Read the authority again in a separate
+// statement after taking the Attempt locks, so a change since the scan wins.
+func lockEligibleEnvironmentAttempts(ctx context.Context, tx *sqlxTxWrapper, chosen []string) ([]string, error) {
+	var locked []string
+	if err := tx.Select(ctx, &locked, `SELECT id FROM exam_attempts
+		WHERE id = ANY(?) ORDER BY id FOR NO KEY UPDATE SKIP LOCKED`, pq.Array(chosen)); err != nil {
+		return nil, err
+	}
+	if len(locked) == 0 {
+		return nil, nil
+	}
+	at, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	var candidates []environmentLeaseCandidate
+	if err := tx.Select(ctx, &candidates, `SELECT `+environmentLeaseColumns+`
+		FROM exam_attempts attempt JOIN exam_attempt_environments environment ON environment.exam_attempt_id = attempt.id
+		`+environmentLeaseJoins+`
+		WHERE attempt.id = ANY(?)
+			AND NOT EXISTS (SELECT 1 FROM attempt_runtime_leases held
+				WHERE held.exam_attempt_id = attempt.id AND held.expires_at > ?)`, pq.Array(locked), at); err != nil {
+		return nil, err
+	}
+	var eligible []string
+	for _, candidate := range candidates {
+		if candidate.eligible() {
+			eligible = append(eligible, candidate.ID)
+		}
+	}
+	return eligible, nil
 }
 
 // Renew extends the lease its exact node and fence still hold, from the

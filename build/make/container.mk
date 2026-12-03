@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+
 .PHONY: buildenv buildenv-check buildenv-shell container container-load container-scan
 
 buildenv: ## Build the exact Go and Node maintainer environment.

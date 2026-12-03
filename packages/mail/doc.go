@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
 // Package mail composes and sends transactional email through interchangeable
 // transports.
 //

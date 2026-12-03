@@ -144,8 +144,7 @@ func testSessionPurgeRetired(t *testing.T, ss store.Store) {
 
 	// A rotation revokes the live session's first access credential and
 	// marks its refresh credential used.
-	now := DatabaseNow(t, ss).Add(time.Millisecond)
-	_, err = ss.SessionCredential().RotateRefresh(ctx, &store.SessionRefreshRotation{TokenHash: model.HashToken(liveRaw.refresh), Access: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: now.Add(15 * time.Minute)}, Refresh: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: live.ExpiresAt}, Now: now, IdleExpiresAt: now.Add(time.Hour)})
+	_, err = ss.SessionCredential().RotateRefresh(ctx, &store.SessionRefreshRotation{TokenHash: model.HashToken(liveRaw.refresh), Access: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken())}, Refresh: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken())}, AccessTTL: 15 * time.Minute, RefreshTTL: 24 * time.Hour, IdleTTL: time.Hour})
 	require.NoError(t, err)
 
 	AdvanceClock(t, ss, time.Second)
@@ -161,8 +160,7 @@ func testSessionPurgeRetired(t *testing.T, ss store.Store) {
 	require.NoError(t, err, "a live Session is kept")
 
 	// The used refresh credential is unexpired, so replay is still detected.
-	replayAt := now.Add(time.Second)
-	replay, err := ss.SessionCredential().RotateRefresh(ctx, &store.SessionRefreshRotation{TokenHash: model.HashToken(liveRaw.refresh), Access: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: replayAt.Add(15 * time.Minute)}, Refresh: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: live.ExpiresAt}, Now: replayAt, IdleExpiresAt: replayAt.Add(time.Hour)})
+	replay, err := ss.SessionCredential().RotateRefresh(ctx, &store.SessionRefreshRotation{TokenHash: model.HashToken(liveRaw.refresh), Access: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken())}, Refresh: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken())}, AccessTTL: 15 * time.Minute, RefreshTTL: 24 * time.Hour, IdleTTL: time.Hour})
 	require.NoError(t, err)
 	require.True(t, replay.ReplayDetected)
 }
@@ -172,11 +170,10 @@ func testSessionPurgeRetiredCredentialLineage(t *testing.T, ss store.Store) {
 	user := saveUser(t, ctx, ss)
 	session, credentials, raw := newSessionAt(user.ID.String(), DatabaseNow(t, ss))
 	credentials[1].ExpiresAt = DatabaseNow(t, ss).Add(time.Minute)
-	saved, _, err := SaveSession(ctx, ss, testSessionCreation(t, ctx, ss, session, credentials, 10))
+	_, _, err := SaveSession(ctx, ss, testSessionCreation(t, ctx, ss, session, credentials, 10))
 	require.NoError(t, err)
-	now := DatabaseNow(t, ss).Add(time.Millisecond)
 	nextRefresh := model.NewCredentialToken()
-	rotation, err := ss.SessionCredential().RotateRefresh(ctx, &store.SessionRefreshRotation{TokenHash: model.HashToken(raw.refresh), Access: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: now.Add(15 * time.Minute)}, Refresh: &model.SessionCredential{TokenHash: model.HashToken(nextRefresh), ExpiresAt: saved.ExpiresAt}, Now: now, IdleExpiresAt: now.Add(time.Hour)})
+	rotation, err := ss.SessionCredential().RotateRefresh(ctx, &store.SessionRefreshRotation{TokenHash: model.HashToken(raw.refresh), Access: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken())}, Refresh: &model.SessionCredential{TokenHash: model.HashToken(nextRefresh)}, AccessTTL: 15 * time.Minute, RefreshTTL: 24 * time.Hour, IdleTTL: time.Hour})
 	require.NoError(t, err)
 	require.False(t, rotation.RefreshCredential.ParentID.IsZero())
 
@@ -696,18 +693,15 @@ func testSessionRotateAndDetectReplay(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	user := saveUser(t, ctx, ss)
 	session, _, raw := saveSession(t, ctx, ss, user.ID.String(), 10)
-	now := session.CreatedAt.Add(time.Second)
 	newAccessRaw := model.NewCredentialToken()
 	newRefreshRaw := model.NewCredentialToken()
 	rotation, err := ss.SessionCredential().RotateRefresh(
 		ctx,
 		&store.SessionRefreshRotation{TokenHash: model.HashToken(raw.refresh), Access: &model.SessionCredential{
 			TokenHash: model.HashToken(newAccessRaw),
-			ExpiresAt: now.Add(15 * time.Minute),
 		}, Refresh: &model.SessionCredential{
 			TokenHash: model.HashToken(newRefreshRaw),
-			ExpiresAt: session.ExpiresAt,
-		}, Now: now, IdleExpiresAt: now.Add(24 * time.Hour)},
+		}, AccessTTL: 15 * time.Minute, RefreshTTL: 24 * time.Hour, IdleTTL: 24 * time.Hour},
 	)
 	require.NoError(t, err)
 	require.False(t, rotation.ReplayDetected)
@@ -725,22 +719,21 @@ func testSessionRotateAndDetectReplay(t *testing.T, ss store.Store) {
 		model.SessionCredentialAccess,
 	)
 	require.NoError(t, err)
-	require.True(t, oldAccess.RevokedAt.Time.Equal(now))
+	require.Equal(t, rotated.LastActivityAt, oldAccess.RevokedAt.Time)
 
-	replayAt := now.Add(100 * time.Millisecond)
+	replayBefore := DatabaseNow(t, ss)
 	replay, err := ss.SessionCredential().RotateRefresh(
 		ctx,
 		&store.SessionRefreshRotation{TokenHash: model.HashToken(raw.refresh), Access: &model.SessionCredential{
 			TokenHash: model.HashToken(model.NewCredentialToken()),
-			ExpiresAt: replayAt.Add(15 * time.Minute),
 		}, Refresh: &model.SessionCredential{
 			TokenHash: model.HashToken(model.NewCredentialToken()),
-			ExpiresAt: session.ExpiresAt,
-		}, Now: replayAt, IdleExpiresAt: session.ExpiresAt},
+		}, AccessTTL: 15 * time.Minute, RefreshTTL: 24 * time.Hour, IdleTTL: 24 * time.Hour},
 	)
 	require.NoError(t, err)
 	require.True(t, replay.ReplayDetected)
-	require.True(t, replay.Session.RevokedAt.Time.Equal(replayAt))
+	replayAt := replay.Session.RevokedAt.Time
+	require.WithinRange(t, replayAt, replayBefore, DatabaseNow(t, ss))
 	newAccess, replayedSession, err := ss.SessionCredential().GetSessionByTokenHash(
 		ctx,
 		model.HashToken(newAccessRaw),
@@ -755,22 +748,20 @@ func testSessionRotateEnforcesSessionExpiry(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	user := saveUser(t, ctx, ss)
 	session, _, raw := saveSession(t, ctx, ss, user.ID.String(), 10)
-	at := session.IdleExpiresAt.Add(time.Second)
+	AdvanceClockPast(t, ss, session.IdleExpiresAt)
 	rotation, err := ss.SessionCredential().RotateRefresh(
 		ctx,
 		&store.SessionRefreshRotation{TokenHash: model.HashToken(raw.refresh), Access: &model.SessionCredential{
 			TokenHash: model.HashToken(model.NewCredentialToken()),
-			ExpiresAt: at.Add(15 * time.Minute),
 		}, Refresh: &model.SessionCredential{
 			TokenHash: model.HashToken(model.NewCredentialToken()),
-			ExpiresAt: session.ExpiresAt,
-		}, Now: at, IdleExpiresAt: session.ExpiresAt},
+		}, AccessTTL: 15 * time.Minute, RefreshTTL: 24 * time.Hour, IdleTTL: 24 * time.Hour},
 	)
 	require.NoError(t, err)
 	require.True(t, rotation.Expired)
 	require.False(t, rotation.ReplayDetected)
 	require.NotNil(t, rotation.Session)
-	require.True(t, rotation.Session.RevokedAt.Time.Equal(at))
+	require.GreaterOrEqual(t, rotation.Session.RevokedAt.Time.UnixMicro(), session.IdleExpiresAt.UnixMicro())
 	require.Equal(t, model.SessionRevocationExpired, rotation.Session.RevocationReason)
 	require.Nil(t, rotation.AccessCredential)
 	require.Nil(t, rotation.RefreshCredential)
@@ -781,7 +772,6 @@ func testSessionConcurrentRefreshReplay(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	user := saveUser(t, ctx, ss)
 	session, _, raw := saveSession(t, ctx, ss, user.ID.String(), 10)
-	now := session.CreatedAt.Add(time.Second)
 
 	type result struct {
 		rotation *store.SessionRotation
@@ -796,11 +786,9 @@ func testSessionConcurrentRefreshReplay(t *testing.T, ss store.Store) {
 				ctx,
 				&store.SessionRefreshRotation{TokenHash: model.HashToken(raw.refresh), Access: &model.SessionCredential{
 					TokenHash: model.HashToken(model.NewCredentialToken()),
-					ExpiresAt: now.Add(15 * time.Minute),
 				}, Refresh: &model.SessionCredential{
 					TokenHash: model.HashToken(model.NewCredentialToken()),
-					ExpiresAt: session.ExpiresAt,
-				}, Now: now, IdleExpiresAt: now.Add(24 * time.Hour)},
+				}, AccessTTL: 15 * time.Minute, RefreshTTL: 24 * time.Hour, IdleTTL: 24 * time.Hour},
 			)
 			results <- result{rotation: rotation, err: err}
 		}()
@@ -843,11 +831,9 @@ func testSessionConcurrentRefreshAndRevokeAll(t *testing.T, ss store.Store) {
 			ctx,
 			&store.SessionRefreshRotation{TokenHash: model.HashToken(raw.refresh), Access: &model.SessionCredential{
 				TokenHash: model.HashToken(newAccessRaw),
-				ExpiresAt: rotateAt.Add(15 * time.Minute),
 			}, Refresh: &model.SessionCredential{
 				TokenHash: model.HashToken(model.NewCredentialToken()),
-				ExpiresAt: session.ExpiresAt,
-			}, Now: rotateAt, IdleExpiresAt: rotateAt.Add(24 * time.Hour)},
+			}, AccessTTL: 15 * time.Minute, RefreshTTL: 24 * time.Hour, IdleTTL: 24 * time.Hour},
 		)
 		rotationResult <- err
 	}()
@@ -879,8 +865,15 @@ func testSessionConcurrentRefreshAndRevokeAll(t *testing.T, ss store.Store) {
 			model.SessionCredentialAccess,
 		)
 		require.NoError(t, err)
-		require.True(t, revokeAt.Equal(credential.RevokedAt.Time))
+		require.Equal(t, maxRevocationTime(revokeAt, credential.CreatedAt), credential.RevokedAt.Time)
 	}
+}
+
+func maxRevocationTime(revokedAt, createdAt time.Time) time.Time {
+	if createdAt.After(revokedAt) {
+		return createdAt
+	}
+	return revokedAt
 }
 
 type rawSessionCredentials struct {

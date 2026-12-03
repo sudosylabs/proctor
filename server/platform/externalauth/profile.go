@@ -47,14 +47,15 @@ func (m *ProfileMapper) Assertion(
 	emailVerified bool,
 	authenticatedAt time.Time,
 ) (Assertion, error) {
-	first := func(name string) string {
+	raw := func(name string) string {
 		if items := values[name]; len(items) != 0 {
-			return strings.TrimSpace(items[0])
+			return items[0]
 		}
 		return ""
 	}
-	subject := first(m.claims.Subject)
-	if len(subject) == 0 ||
+	first := func(name string) string { return strings.TrimSpace(raw(name)) }
+	subject := raw(m.claims.Subject)
+	if subject == "" || strings.TrimSpace(subject) != subject ||
 		utf8.RuneCountInString(subject) > model.IdentitySubjectMaxRunes ||
 		!utf8.ValidString(subject) ||
 		model.SanitizeUnicode(subject) != subject {
@@ -100,7 +101,7 @@ func (m *ProfileMapper) Assertion(
 			128,
 		),
 		AuthenticationStrength: strength,
-		AuthenticatedAt:        time.UnixMilli(authenticatedAt.UnixMilli()),
+		AuthenticatedAt:        model.TimeFromMillis(model.MillisFromTime(authenticatedAt)),
 	}
 	if m.autoProvision {
 		candidate := &model.User{

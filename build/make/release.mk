@@ -15,7 +15,7 @@ package: webapp-build ## Assemble the current-platform Proctor release directory
 		GO_LDFLAGS='$(SERVER_LDFLAGS)'
 	@"$(ROOT_DIR)/build/scripts/package-support" "$(ROOT_DIR)" "$(PACKAGE_DIR)" "$(VERSION)" "$(COMMIT)" "$(BUILD_TIME)" "$(SOURCE_DATE_EPOCH)"
 
-package-verify: package ## Verify packaged identity, configuration, and hosted assets.
+package-verify: package ## Verify packaged identity, configuration, hosted assets, and dependency notices.
 	@test -x "$(PACKAGE_DIR)/proctor"
 	@test -x "$(PACKAGE_DIR)/proctor-healthcheck"
 	@test -f "$(PACKAGE_DIR)/webapp/dist/webapp-build.json"
@@ -23,6 +23,7 @@ package-verify: package ## Verify packaged identity, configuration, and hosted a
 	@test -f "$(PACKAGE_DIR)/LICENSES/Apache-2.0.txt"
 	@test -f "$(PACKAGE_DIR)/LICENSES/BSD-3-Clause.txt"
 	@test -f "$(PACKAGE_DIR)/BUILD_METADATA"
+	@node "$(ROOT_DIR)/build/ci/package-notices.mjs" "$(PACKAGE_DIR)" "$(GO)"
 	@"$(PACKAGE_DIR)/proctor" version | grep -F '$(COMMIT)' >/dev/null
 
 # One Linux package recipe feeds the release archives and the runtime image:
@@ -34,6 +35,7 @@ define package-linux
 		GO_BUILD_FLAGS='$(GOFLAGS) -trimpath' \
 		GO_LDFLAGS='$(SERVER_LDFLAGS)'
 	@"$(ROOT_DIR)/build/scripts/package-support" "$(ROOT_DIR)" "$(2)" "$(VERSION)" "$(COMMIT)" "$(BUILD_TIME)" "$(SOURCE_DATE_EPOCH)"
+	@node "$(ROOT_DIR)/build/ci/package-notices.mjs" "$(2)" "$(GO)"
 endef
 
 package-linux-amd64: webapp-build ## Assemble the Linux amd64 release directory.

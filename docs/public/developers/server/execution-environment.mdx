@@ -268,8 +268,9 @@ ended.
   Every core write it makes carries that fence, so the store refuses a stale
   owner after a takeover.
 - It wakes on a Workspace commit for its Attempt, an Attempt lifecycle change,
-  its grant's state from execenv's grant watch, and new guest changes. A slow
-  backstop catches anything missed.
+  its grant's state from execenv's grant watch, and new guest changes. Each
+  held owner also rereads its environment row on a jittered interval of at
+  most five seconds. A failed read is retried on the next interval.
 - Each node bounds how many owners it holds; a full node leaves leases to
   others.
 - Everything a new owner needs is in the Attempt Environment row, so it

@@ -150,7 +150,7 @@ func TestSessionCreationKeepsMicrosecondDeadlinesAndAbsoluteCap(t *testing.T) {
 	}
 }
 
-func TestSessionRefreshUsesOneNativeDecisionInstant(t *testing.T) {
+func TestSessionRefreshUsesCommittedExpiriesWithSkewedNodeClock(t *testing.T) {
 	t.Parallel()
 	clock := time.Date(2026, 8, 12, 12, 0, 0, 123_456_789, time.FixedZone("offset", 7200))
 	persistence := newAuthenticationStoreFake()
@@ -163,17 +163,14 @@ func TestSessionRefreshUsesOneNativeDecisionInstant(t *testing.T) {
 	service.sessionPolicy.AccessTTL += 500 * time.Microsecond
 	service.sessionPolicy.RefreshTTL += 600 * time.Microsecond
 	service.sessionPolicy.IdleTTL += 700 * time.Microsecond
-	clockReads := 0
-	service.now = func() time.Time { clockReads++; return clock.Add(time.Duration(clockReads-1) * time.Hour) }
+	persistence.databaseNow = func() time.Time { return clock }
+	service.now = func() time.Time { return clock.Add(10 * time.Hour) }
 	_, tokens, err := service.RefreshSession(context.Background(), invocation.Invocation{}, RefreshSessionCommand{RefreshToken: model.NewCredentialToken()})
 	require.NoError(t, err)
 	now := model.TimeUTC(clock)
-	require.Equal(t, 1, clockReads, "refresh lost a single native instant: reads=%d, at=%v, idle=%v, tokens=%#v", clockReads, persistence.rotatedAt, persistence.rotatedIdleExpiry, tokens)
-	require.True(t, persistence.rotatedAt.Equal(now), "refresh lost a single native instant: reads=%d, at=%v, idle=%v, tokens=%#v", clockReads, persistence.rotatedAt, persistence.rotatedIdleExpiry, tokens)
-	require.Same(t, time.UTC, persistence.rotatedAt.Location(), "refresh lost a single native instant: reads=%d, at=%v, idle=%v, tokens=%#v", clockReads, persistence.rotatedAt, persistence.rotatedIdleExpiry, tokens)
-	require.True(t, persistence.rotatedIdleExpiry.Equal(now.Add(service.sessionPolicy.IdleTTL)), "refresh lost a single native instant: reads=%d, at=%v, idle=%v, tokens=%#v", clockReads, persistence.rotatedAt, persistence.rotatedIdleExpiry, tokens)
-	require.True(t, tokens.AccessExpiresAt.Equal(now.Add(service.sessionPolicy.AccessTTL)), "refresh lost a single native instant: reads=%d, at=%v, idle=%v, tokens=%#v", clockReads, persistence.rotatedAt, persistence.rotatedIdleExpiry, tokens)
-	require.True(t, tokens.RefreshExpiresAt.Equal(now.Add(service.sessionPolicy.RefreshTTL)), "refresh lost a single native instant: reads=%d, at=%v, idle=%v, tokens=%#v", clockReads, persistence.rotatedAt, persistence.rotatedIdleExpiry, tokens)
+	require.Equal(t, service.sessionPolicy.IdleTTL, persistence.rotationInput.IdleTTL)
+	require.Equal(t, now.Add(service.sessionPolicy.AccessTTL), tokens.AccessExpiresAt)
+	require.Equal(t, now.Add(service.sessionPolicy.RefreshTTL), tokens.RefreshExpiresAt)
 }
 
 func TestSessionActivityUsesNativeDebounceBoundary(t *testing.T) {

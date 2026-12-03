@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Checks that the generated reference covers the contract exactly: one page per
 // operation, one page per area, one sidebar entry each, and the Proctor
 // extensions carried through unchanged.

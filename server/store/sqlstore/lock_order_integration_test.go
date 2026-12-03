@@ -142,10 +142,12 @@ func TestLockOrderRefreshAgainstBulkRevocation(t *testing.T) {
 	_, err := revocation.Exec(ctx, `SELECT id FROM sessions WHERE id = ? FOR UPDATE`, input.SessionID.String())
 	require.NoError(t, err)
 	rotated := runLockOrderTx(refresh, func() error {
-		now := model.NowUTC()
-		access := &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: now.Add(time.Minute)}
-		replacement := &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: now.Add(time.Hour)}
-		_, rotateErr := rotateRefreshCredential(ctx, refresh, refreshHash, access, replacement, now, now.Add(time.Hour), false)
+		_, rotateErr := rotateRefreshCredential(ctx, refresh, &store.SessionRefreshRotation{
+			TokenHash: refreshHash,
+			Access:    &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken())},
+			Refresh:   &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken())},
+			AccessTTL: time.Minute, RefreshTTL: time.Hour, IdleTTL: time.Hour,
+		})
 		var conflict *store.ErrConflict
 		if errors.As(rotateErr, &conflict) && conflict.Constraint == "session_credentials_inactive" {
 			return nil

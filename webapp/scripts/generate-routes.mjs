@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { readFile, writeFile } from "node:fs/promises";
 
 const sourceURL = new URL("../../server/webui/hosted_routes.json", import.meta.url);
@@ -20,7 +23,7 @@ if (
   throw new Error("hosted route catalog is invalid");
 }
 
-const generated = `// Generated from server/webui/hosted_routes.json. Do not edit.
+const generated = `// Copyright (c) 2026 Sudosy Labs. All rights reserved.\n// SPDX-License-Identifier: AGPL-3.0-only\n\n// Generated from server/webui/hosted_routes.json. Do not edit.
 export const hostedRoutes = ${JSON.stringify(routes, null, 2)} as const;
 
 export type HostedRoute = (typeof hostedRoutes)[number];

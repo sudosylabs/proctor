@@ -63,6 +63,7 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	environments, leases := ss.AttemptEnvironment(), ss.AttemptRuntimeLease()
+	t.Run("committed lifecycle", func(t *testing.T) { testEnvironmentFactsAgainstCommittedLifecycle(t, ctx, ss) })
 
 	preview := model.PreviewPolicy{Enabled: true, Ports: []model.PortRange{{From: 3000, To: 3999}, {From: 5173, To: 5173}}}
 	fixture := newExamAttemptFixtureWithExecution(t, ctx, ss, model.ExecutionPolicy{Enabled: true, RecordInput: true, Terminals: 2, Preview: preview})
@@ -72,14 +73,6 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 		return model.AttemptEnvironmentFact{Kind: kind, AttemptID: attemptID, SittingID: sittingID, Generation: generation,
 			Reason: reason, OccurredAt: DatabaseNow(t, ss)}
 	}
-
-	// Only a start creates the environment, and a repeated start changes
-	// nothing.
-	ended, err := environments.ApplyFact(ctx, fact(model.AttemptEnvironmentFactParticipationEnded, 1, model.AttemptParticipationEndInterrupted))
-	require.NoError(t, err)
-	require.Empty(t, ended.Changed)
-	_, err = environments.Get(ctx, attemptID)
-	require.True(t, store.IsNotFound(err), "an end creates no environment: %v", err)
 
 	started, err := environments.ApplyFact(ctx, fact(model.AttemptEnvironmentFactParticipationStarted, 1, ""))
 	require.NoError(t, err)
@@ -139,10 +132,30 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 	require.True(t, store.IsNotFound(err), "the candidate is no manager: %v", err)
 
 	// A sitting fact reaches every environment in the sitting.
+	transition := func() *store.ExamSittingManagerTransition {
+		return &store.ExamSittingManagerTransition{ExamID: fixture.examID, SittingID: sittingID,
+			ActorUserID: fixture.manager.ID, ExpectedRevision: fixture.sitting.Revision,
+			PrivateReason: "environment lifecycle", ChangedAt: DatabaseNow(t, ss),
+			AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID,
+			AuditAt:      DatabaseNow(t, ss)}
+	}
+	pause, err := ss.ExamSitting().Pause(ctx, transition(),
+		examCommand(fixture.manager.ID, "exam.sitting.pause", "environment-pause", "environment-pause"))
+	require.NoError(t, err)
+	fixture.sitting = pause.Value.Sitting
+	pauseAt := fixture.sitting.UpdatedAt
 	paused, err := environments.ApplyFact(ctx, model.AttemptEnvironmentFact{Kind: model.AttemptEnvironmentFactSittingPaused,
 		SittingID: sittingID, OccurredAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.Equal(t, []model.ExamAttemptID{attemptID}, paused.Changed)
+	resume, err := ss.ExamSitting().Resume(ctx, transition(),
+		examCommand(fixture.manager.ID, "exam.sitting.resume", "environment-resume", "environment-resume"))
+	require.NoError(t, err)
+	fixture.sitting = resume.Value.Sitting
+	delayedPause, err := environments.ApplyFact(ctx, model.AttemptEnvironmentFact{Kind: model.AttemptEnvironmentFactSittingPaused,
+		SittingID: sittingID, OccurredAt: pauseAt})
+	require.NoError(t, err)
+	require.Empty(t, delayedPause.Changed)
 	resumed, err := environments.ApplyFact(ctx, model.AttemptEnvironmentFact{Kind: model.AttemptEnvironmentFactSittingResumed,
 		SittingID: sittingID, OccurredAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
@@ -235,10 +248,19 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 		ExpectedRevision: pending.Revision, Environment: settled})
 	require.NoError(t, err)
 	require.False(t, completed.SettlePending())
+	closeSitting := transition()
+	closeSitting.FinalizeJob = newExamSittingFinalizeJob(t, sittingID, closeSitting.ExpectedRevision+1, closeSitting.ChangedAt)
+	_, err = ss.ExamSitting().EarlyClose(ctx, closeSitting,
+		examCommand(fixture.manager.ID, "exam.sitting.close", "environment-close", "environment-close"))
+	require.NoError(t, err)
 	closing, err := environments.ApplyFact(ctx, model.AttemptEnvironmentFact{Kind: model.AttemptEnvironmentFactSittingClosing,
 		SittingID: sittingID, OccurredAt: DatabaseNow(t, ss)})
 	require.NoError(t, err)
 	require.Equal(t, []model.ExamAttemptID{attemptID}, closing.Changed, "a closing Sitting asks for a settle")
+	duplicateClosing, err := environments.ApplyFact(ctx, model.AttemptEnvironmentFact{Kind: model.AttemptEnvironmentFactSittingClosing,
+		SittingID: sittingID, OccurredAt: DatabaseNow(t, ss)})
+	require.NoError(t, err)
+	require.Empty(t, duplicateClosing.Changed)
 	gap := &store.AttemptEnvironmentSettleGap{AttemptID: attemptID, Settle: 2, EvidenceID: model.NewIntegrityEvidenceID(),
 		ObservedAt: DatabaseNow(t, ss)}
 	require.NoError(t, environments.RecordSettleIncomplete(ctx, gap))
@@ -250,14 +272,15 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 		EvidenceID: model.NewIntegrityEvidenceID(), ObservedAt: DatabaseNow(t, ss)})
 	requireInvalidInput(t, err, "RecordSettleIncomplete(a settle nobody asked)")
 
-	// An older generation's end changes nothing; the submission ends it, and
-	// an ended environment ignores later facts.
-	stale, err := environments.ApplyFact(ctx, fact(model.AttemptEnvironmentFactParticipationEnded, 0, model.AttemptParticipationEndLeaseExpired))
-	require.NoError(t, err)
-	require.Empty(t, stale.Changed)
-	submitted, err := environments.ApplyFact(ctx, fact(model.AttemptEnvironmentFactSubmitted, 0, ""))
+	// Seal after settling the held guest, then deliver the submission fact.
+	sealEnvironmentAttemptAtClosing(t, ctx, ss, fixture)
+	submission := fact(model.AttemptEnvironmentFactSubmitted, 0, "")
+	submitted, err := environments.ApplyFact(ctx, submission)
 	require.NoError(t, err)
 	require.Equal(t, []model.ExamAttemptID{attemptID}, submitted.Changed)
+	repeatedSubmission, err := environments.ApplyFact(ctx, submission)
+	require.NoError(t, err)
+	require.Empty(t, repeatedSubmission.Changed)
 	after, err := environments.ApplyFact(ctx, fact(model.AttemptEnvironmentFactParticipationStarted, 2, ""))
 	require.NoError(t, err)
 	require.Empty(t, after.Changed)
@@ -297,6 +320,92 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 }
 
 // TestDisabledExecutionAdmission verifies a new participation cannot create an environment while the installation is disabled.
+func sealEnvironmentAttemptAtClosing(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture) {
+	t.Helper()
+	submissions := ss.ExamSubmission()
+	targets, err := submissions.ListAutomaticSealTargets(ctx, store.ExamSubmissionAutomaticSealListOptions{
+		SittingID: fixture.sitting.ID, Limit: 10,
+	})
+	require.NoError(t, err)
+	require.Len(t, targets, 1)
+	prepared, err := submissions.PrepareAutomaticSeal(ctx, targets[0])
+	require.NoError(t, err)
+	input := &store.ExamSubmissionAutomaticSeal{Target: targets[0],
+		SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(),
+		AuditEventID: saveExamSittingSystemAudit(t, ctx, ss, fixture.sitting.ID, fixture.unitID).ID, AuditAt: prepared.SealAt}
+	attachAutomaticSubmissionReceipt(t, fixture.candidate, input)
+	result, err := submissions.SealForSittingClose(ctx, input)
+	require.NoError(t, err)
+	require.True(t, result.Sealed())
+}
+
+func testEnvironmentFactsAgainstCommittedLifecycle(t *testing.T, ctx context.Context, ss store.Store) {
+	t.Helper()
+	environments := ss.AttemptEnvironment()
+	fixture := newExecutionAttemptFixture(t, ctx, ss)
+	first, _ := connectEnvironmentFixture(t, ctx, ss, fixture, "environment-first")
+	fact := func(kind model.AttemptEnvironmentFactKind, generation int64) *store.AttemptEnvironmentFactResult {
+		t.Helper()
+		result, err := environments.ApplyFact(ctx, model.AttemptEnvironmentFact{Kind: kind, SittingID: fixture.sitting.ID,
+			AttemptID: first.Attempt.ID, Generation: generation, OccurredAt: DatabaseNow(t, ss)})
+		require.NoError(t, err)
+		return result
+	}
+	gen := first.Participation.Generation
+	AdvanceClockPast(t, ss, first.Participation.LeaseExpiresAt)
+	expired, err := ss.ExamAttemptParticipation().ExpireParticipation(ctx, &store.ExamAttemptParticipationExpiry{
+		AttemptID: first.Attempt.ID, ParticipationID: first.Participation.ID, Generation: gen,
+		EvidenceID: model.NewIntegrityEvidenceID(), FlagID: model.NewIntegrityFlagID(), SuspensionID: model.NewAttemptSuspensionID(),
+		AuditEventID: saveExamAttemptSystemAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss),
+	})
+	require.NoError(t, err)
+	ended := fact(model.AttemptEnvironmentFactParticipationEnded, gen)
+	require.Equal(t, model.AttemptEnvironmentDesiredFrozen, ended.Environment.Desired)
+	delayed := fact(model.AttemptEnvironmentFactParticipationStarted, gen)
+	require.Equal(t, ended.Environment.Desired, delayed.Environment.Desired)
+	require.Equal(t, ended.Environment.Revision, delayed.Environment.Revision)
+	require.Empty(t, delayed.Changed)
+
+	_, err = ss.ExamAttemptSupervision().ReallowAttempt(ctx, &store.ExamAttemptReallow{
+		ExamID: fixture.examID, SittingID: fixture.sitting.ID, AttemptID: first.Attempt.ID, SuspensionID: expired.Suspension.ID,
+		ActorUserID: fixture.manager.ID, ExpectedRevision: expired.Attempt.Revision, PrivateReason: "connection restored",
+		AuditEventID: saveExamAttemptReallowAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss),
+	}, examCommand(fixture.manager.ID, store.ExamAttemptReallowOperation, "environment-reallow", "environment-reallow"))
+	require.NoError(t, err)
+	second, _ := connectEnvironmentFixture(t, ctx, ss, fixture, "environment-second")
+	require.Equal(t, first.Attempt.ID, second.Attempt.ID)
+	require.Greater(t, second.Participation.Generation, gen)
+	continued := fact(model.AttemptEnvironmentFactParticipationStarted, second.Participation.Generation)
+	require.Equal(t, model.AttemptEnvironmentDesiredRunning, continued.Environment.Desired)
+	require.Empty(t, fact(model.AttemptEnvironmentFactParticipationEnded, gen).Changed)
+
+	neverStarted := newExecutionAttemptFixture(t, ctx, ss)
+	admitted, _ := connectEnvironmentFixture(t, ctx, ss, neverStarted, "environment-submitted-before-start")
+	at := DatabaseNow(t, ss)
+	_, err = ss.ExamSitting().EarlyClose(ctx, &store.ExamSittingManagerTransition{ExamID: neverStarted.examID,
+		SittingID: neverStarted.sitting.ID, ActorUserID: neverStarted.manager.ID, ExpectedRevision: neverStarted.sitting.Revision,
+		FinalizeJob:   newExamSittingFinalizeJob(t, neverStarted.sitting.ID, neverStarted.sitting.Revision+1, at),
+		PrivateReason: "test final submission", ChangedAt: at,
+		AuditEventID: saveExamSittingAudit(t, ctx, ss, neverStarted.manager.ID, neverStarted.examID, neverStarted.unitID).ID,
+		AuditAt:      DatabaseNow(t, ss),
+	}, examCommand(neverStarted.manager.ID, "exam.sitting.close", "environment-late-close", "environment-late-close"))
+	require.NoError(t, err)
+	sealEnvironmentAttemptAtClosing(t, ctx, ss, neverStarted)
+	for _, kind := range []model.AttemptEnvironmentFactKind{model.AttemptEnvironmentFactSubmitted, model.AttemptEnvironmentFactParticipationStarted} {
+		result, applyErr := environments.ApplyFact(ctx, model.AttemptEnvironmentFact{Kind: kind, SittingID: neverStarted.sitting.ID,
+			AttemptID: admitted.Attempt.ID, Generation: admitted.Participation.Generation, OccurredAt: DatabaseNow(t, ss)})
+		require.NoError(t, applyErr)
+		require.Empty(t, result.Changed)
+	}
+	_, err = environments.Get(ctx, admitted.Attempt.ID)
+	require.True(t, store.IsNotFound(err))
+	lease, err := ss.AttemptRuntimeLease().Claim(ctx, &store.AttemptRuntimeLeaseClaim{
+		AttemptID: admitted.Attempt.ID, NodeID: "node-a", Lifetime: time.Minute,
+	})
+	require.NoError(t, err)
+	require.Nil(t, lease, "a submitted Attempt never offers a fresh guest")
+}
+
 func TestDisabledExecutionAdmission(t *testing.T, ss store.Store) {
 	ctx := t.Context()
 	fixture := newExamAttemptFixtureWithExecution(t, ctx, ss, model.ExecutionPolicy{Enabled: true, Terminals: 1})

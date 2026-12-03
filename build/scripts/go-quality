@@ -39,7 +39,7 @@ lint_inputs_changed() (
 	{
 		git -C "$root" diff --name-only "$lint_base_rev" --
 		git -C "$root" ls-files --others --exclude-standard
-	} | grep -Eq '(^|/)(go\.mod|go\.sum)$|^go\.work(\.sum)?$|^\.golangci\.yml$|^build/(make/(config|tools)\.mk|scripts/go-quality|tools/)'
+	} | grep -Eq '(^|/)(go\.mod|go\.sum)$|^go\.work(\.sum)?$|(^|/)\.golangci\.yml$|^build/(make/(config|tools)\.mk|scripts/go-quality|tools/)'
 )
 
 format() {
@@ -73,6 +73,13 @@ format_check() {
 lint_config() {
 	: "${GOLANGCI_LINT:?missing GOLANGCI_LINT}"
 	"$GOLANGCI_LINT" config verify --config "$root/.golangci.yml"
+	"$GOLANGCI_LINT" config verify --config "$root/packages/.golangci.yml"
+}
+
+lint_package_headers() {
+	for module in packages/cache packages/mail packages/vfs; do
+		(cd "$root/$module" && "$GOLANGCI_LINT" run --new=false --config "$root/packages/.golangci.yml" ./...) || return
+	done
 }
 
 default_lint_base() {
@@ -125,6 +132,7 @@ lint_authority_smoke() {
 lint() {
 	validate_lint_base
 	lint_config
+	lint_package_headers
 	prepare_lint_index
 	if lint_inputs_changed; then
 		lint_authority_smoke
@@ -144,6 +152,7 @@ lint() {
 
 lint_full() {
 	lint_config
+	lint_package_headers
 	status=0
 	for module in $modules; do
 		printf 'linting complete %s backlog\n' "$module"
@@ -156,6 +165,7 @@ lint_full() {
 
 lint_fix() {
 	lint_config
+	lint_package_headers
 	status=0
 	for module in $modules; do
 		printf 'linting and fixing %s\n' "$module"

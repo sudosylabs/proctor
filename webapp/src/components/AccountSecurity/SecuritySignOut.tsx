@@ -1,4 +1,7 @@
-import { useState } from "react";
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { useRef, useState } from "react";
 
 import type { SecurityMutationResult } from "../../features/account-security/AccountSecurityApi";
 import { message } from "../../i18n/messages";
@@ -14,17 +17,20 @@ export function SecuritySignOut({ signOut, variant = "text" }: {
   signOut(): Promise<SecurityMutationResult>;
   variant?: "text" | "secondary";
 }) {
+  const running = useRef(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
 
   async function run() {
-    if (pending) return;
+    if (running.current) return;
+    running.current = true;
     setPending(true); setFailed(false);
     const result = await signOut();
-    if (result.kind === "success" || result.kind === "no_session") {
+    if (result.kind === "success") {
       window.location.replace("/login");
       return;
     }
+    running.current = false;
     setFailed(true);
     setPending(false);
   }

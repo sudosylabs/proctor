@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { AccessPageShell } from "../../components/AccessPageShell/AccessPageShell";
 import { ForgotPasswordContent } from "../../components/PasswordRecovery/ForgotPasswordContent";
 import { message } from "../../i18n/messages";

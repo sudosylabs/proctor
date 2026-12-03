@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { SecurityFailure } from "../../features/account-security/AccountSecurityApi";
 import { message } from "../../i18n/messages";
 

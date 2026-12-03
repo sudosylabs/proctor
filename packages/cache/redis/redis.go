@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
 // Package redis provides a Redis cache backend using rueidis.
 package redis
 
@@ -54,7 +57,7 @@ func New[V any](client rueidis.Client, codec cache.Codec[V], config Config) (*St
 	return &Store[V]{
 		client: client,
 		codec:  codec,
-		prefix: config.Namespace + ":",
+		prefix: strconv.Itoa(len(config.Namespace)) + ":" + config.Namespace + ":",
 	}, nil
 }
 

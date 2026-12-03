@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
 // Package cachetest contains a reusable backend conformance suite.
 package cachetest
 
@@ -56,14 +59,22 @@ func Run(t *testing.T, factory Factory) {
 		require.ErrorIs(t, store.Set(ctx, "key", "value", cache.SetOptions{}), context.Canceled, "Set() error")
 	})
 
+	t.Run("ttl readback", func(t *testing.T) {
+		store := factory(t)
+		if !store.Capabilities().TTL {
+			t.Skip("backend does not advertise TTL")
+		}
+		mustSet(t, store, "readback", "value", cache.SetOptions{TTL: 5 * time.Second})
+		assertGet(t, store, "readback", "value")
+	})
+
 	t.Run("ttl", func(t *testing.T) {
 		store := factory(t)
 		if !store.Capabilities().TTL {
 			t.Skip("backend does not advertise TTL")
 		}
-		mustSet(t, store, "short", "value", cache.SetOptions{TTL: 20 * time.Millisecond})
-		assertGet(t, store, "short", "value")
-		eventually(t, time.Second, func() bool {
+		mustSet(t, store, "short", "value", cache.SetOptions{TTL: 250 * time.Millisecond})
+		eventually(t, 3*time.Second, func() bool {
 			_, err := store.Get(context.Background(), "short")
 			return errors.Is(err, cache.ErrNotFound)
 		})

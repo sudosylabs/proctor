@@ -10,15 +10,25 @@ package jobs
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/textproto"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	mailpkg "github.com/sudosylabs/proctor/packages/mail"
+	"github.com/sudosylabs/proctor/packages/mail/smtp"
+
 	"github.com/sudosylabs/proctor/server/app/job"
 	"github.com/sudosylabs/proctor/server/app/mail"
 	"github.com/sudosylabs/proctor/server/app/mailtest"
 	"github.com/sudosylabs/proctor/server/model"
+	"github.com/sudosylabs/proctor/server/platform"
 	"github.com/sudosylabs/proctor/server/secretseal"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -278,6 +288,117 @@ func TestMailDeliveryHandlerAnnouncesEachCommittedStateChange(t *testing.T) {
 	require.Equal(t, []model.MailDeliveryID{delivery.ID, delivery.ID}, changes.changed, "sending, then accepted")
 	require.Equal(t, job.OutcomeSucceeded, run().Kind)
 	require.Len(t, changes.changed, 2, "an accepted delivery changes no more")
+}
+
+type smtpJobMailer struct{ *smtp.Sender }
+
+func (smtpJobMailer) Enabled() bool { return true }
+func (smtpJobMailer) From() mailpkg.Address {
+	return mailpkg.Address{Address: "no-reply@example.test"}
+}
+func (smtpJobMailer) Close() error { return nil }
+
+func TestMailDeliveryRetriesAfterRelayGreetingRejection(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	type result struct {
+		message string
+		err     error
+	}
+	delivered := make(chan result, 1)
+	go func() {
+		rejected, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			delivered <- result{err: acceptErr}
+			return
+		}
+		_, greetingErr := io.WriteString(rejected, "554 test relay unavailable\r\n")
+		_ = rejected.Close()
+		if greetingErr != nil {
+			delivered <- result{err: greetingErr}
+			return
+		}
+		recovered, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			delivered <- result{err: acceptErr}
+			return
+		}
+		defer recovered.Close()
+		message, smtpErr := receiveJobSMTPMessage(recovered)
+		delivered <- result{message: message, err: smtpErr}
+	}()
+	client, err := smtp.New(smtp.Config{Address: listener.Addr().String(), Security: smtp.SecurityNone,
+		Timeout: 2 * time.Second, MessageIDDomain: "example.test"})
+	require.NoError(t, err)
+	assets, err := mail.NewInlineAssets(os.DirFS("../../templates"))
+	require.NoError(t, err)
+	sender := platform.NewMailSender(smtpJobMailer{client}, assets)
+	at := model.NowUTC()
+	sealer, record, delivery := mailDeliveryHandlerFixture(t, at, time.Hour)
+	persistence := &mailStoreFake{delivery: delivery}
+	health := mail.NewHealth(true)
+	handler := NewMailDelivery(MailDeliveryDependencies{
+		Deliveries: persistence, Sender: sender, Sealer: sealer, Health: health,
+		Relevance: mail.DeliveryIsRelevant, Now: func() time.Time { return at.Add(time.Second) },
+	}).Descriptor.Handler
+	run := func() job.Outcome { return handler.Run(ctx, job.NewExecution(record, nil, nil, nil)) }
+
+	first := run()
+	require.Equal(t, job.OutcomeRetryableFailure, first.Kind, "delivery error: %v", first.Err)
+	require.Equal(t, model.MailTransportTemporaryCode, first.PublicErrorCode)
+	require.Equal(t, model.MailDeliveryQueued, persistence.delivery.State)
+	require.Equal(t, mail.HealthSMTPOutage, health.Code())
+	require.Equal(t, delivery.EncryptedPayload, persistence.delivery.EncryptedPayload)
+
+	require.Equal(t, job.OutcomeSucceeded, run().Kind)
+	require.Equal(t, model.MailDeliveryAccepted, persistence.delivery.State)
+	require.Equal(t, mail.HealthHealthy, health.Code())
+	select {
+	case receipt := <-delivered:
+		require.NoError(t, receipt.err)
+		require.Contains(t, strings.ToLower(receipt.message), "message-id: "+strings.ToLower(delivery.MessageID))
+	case <-time.After(3 * time.Second):
+		t.Fatal("the relay did not receive the queued message")
+	}
+}
+
+func receiveJobSMTPMessage(connection net.Conn) (string, error) {
+	if err := connection.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		return "", err
+	}
+	protocol := textproto.NewConn(connection)
+	if err := protocol.PrintfLine("220 test.example ESMTP ready"); err != nil {
+		return "", err
+	}
+	var message []byte
+	for {
+		command, err := protocol.ReadLine()
+		if err != nil {
+			return "", err
+		}
+		switch {
+		case strings.HasPrefix(command, "EHLO "), strings.HasPrefix(command, "MAIL FROM:"),
+			strings.HasPrefix(command, "RCPT TO:"):
+			err = protocol.PrintfLine("250 OK")
+		case command == "DATA":
+			if err = protocol.PrintfLine("354 send message"); err == nil {
+				message, err = io.ReadAll(protocol.DotReader())
+			}
+			if err == nil {
+				err = protocol.PrintfLine("250 accepted")
+			}
+		case command == "QUIT":
+			return string(message), protocol.PrintfLine("221 bye")
+		default:
+			return "", fmt.Errorf("unexpected SMTP command %q", command)
+		}
+		if err != nil {
+			return "", err
+		}
+	}
 }
 
 func TestMailDeliveryHandlerClassifiesRetryableAndPermanentFailures(t *testing.T) {

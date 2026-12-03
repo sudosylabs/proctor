@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # Review owners for Proctor. The last matching pattern wins.
 # Each boundary below is one the repository already treats as separately
 # owned (independently versioned modules, the server, the webapp,

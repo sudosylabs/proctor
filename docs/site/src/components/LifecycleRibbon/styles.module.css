@@ -1,3 +1,6 @@
+/* Copyright (c) 2026 Sudosy Labs. All rights reserved.
+ * SPDX-License-Identifier: AGPL-3.0-only */
+
 .wrapper {
   border-bottom: var(--proctor-stroke-hairline) solid var(--proctor-border);
   border-top: var(--proctor-stroke-hairline) solid var(--proctor-border);

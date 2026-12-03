@@ -1,10 +1,13 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "../../api/client";
 import { apiResult } from "../../test/ApiClientTestAdapter";
 import {
   activateAuthenticator, beginAuthenticatorSetup, challengeSession, disableAuthenticator,
-  regenerateRecoveryCodes, requestSecurityContext,
+  regenerateRecoveryCodes, requestSecurityContext, signOutSecuritySession,
 } from "./AccountSecurityApi";
 
 const context = {
@@ -143,5 +146,51 @@ describe("account security status facts", () => {
       get.mockResolvedValue(apiResult(200, { data }));
       await expect(requestSecurityContext()).resolves.toEqual({ kind: "unavailable" });
     }
+  });
+});
+
+
+describe("signing out with a surviving refresh credential", () => {
+  const absent = () => apiResult(401, { problemCode: "authentication.required" });
+
+  it("refreshes once and then retries logout in order", async () => {
+    const post = vi.spyOn(apiClient, "POST")
+      .mockResolvedValueOnce(absent())
+      .mockResolvedValueOnce(apiResult(200))
+      .mockResolvedValueOnce(apiResult(204));
+    await expect(signOutSecuritySession()).resolves.toEqual({ kind: "success" });
+    expect(post).toHaveBeenCalledTimes(3);
+    expect(post).toHaveBeenNthCalledWith(1, "/api/v1/auth/logout");
+    expect(post).toHaveBeenNthCalledWith(2, "/api/v1/auth/refresh");
+    expect(post).toHaveBeenNthCalledWith(3, "/api/v1/auth/logout");
+  });
+
+  it.each(["authentication.required", "authentication.token_invalid"])(
+    "finishes sign-out when refresh returns %s", async (problemCode) => {
+      const post = vi.spyOn(apiClient, "POST")
+        .mockResolvedValueOnce(absent())
+        .mockResolvedValueOnce(apiResult(401, { problemCode }));
+      await expect(signOutSecuritySession()).resolves.toEqual({ kind: "success" });
+      expect(post).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each([
+    [403, "authentication.csrf.invalid", "unavailable"],
+    [500, "authentication.internal", "unavailable"],
+  ])("returns a failure for refresh status %s and code %s", async (status, problemCode, kind) => {
+    const post = vi.spyOn(apiClient, "POST")
+      .mockResolvedValueOnce(absent())
+      .mockResolvedValueOnce(apiResult(status, { problemCode }));
+    await expect(signOutSecuritySession()).resolves.toEqual({ kind });
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("requires the retried logout to succeed", async () => {
+    vi.spyOn(apiClient, "POST")
+      .mockResolvedValueOnce(absent())
+      .mockResolvedValueOnce(apiResult(200))
+      .mockResolvedValueOnce(apiResult(500, { problemCode: "authentication.internal" }));
+    await expect(signOutSecuritySession()).resolves.toEqual({ kind: "unavailable" });
   });
 });

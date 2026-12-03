@@ -141,9 +141,7 @@ func (s SQLSessionCredentialStore) GetSessionByTokenHash(
 func (s SQLSessionCredentialStore) RotateRefresh(ctx context.Context, input *store.SessionRefreshRotation) (*store.SessionRotation, error) {
 	access := input.Access
 	refresh := input.Refresh
-	now := model.TimeUTC(input.Now)
-	idleExpiresAt := model.TimeUTC(input.IdleExpiresAt)
-	if access == nil || refresh == nil {
+	if access == nil || refresh == nil || input.AccessTTL <= 0 || input.RefreshTTL <= 0 || input.IdleTTL <= 0 {
 		return nil, store.NewErrInvalidInput("session_credential", "rotation", nil)
 	}
 	if !access.ID.IsZero() || !refresh.ID.IsZero() {
@@ -154,7 +152,7 @@ func (s SQLSessionCredentialStore) RotateRefresh(ctx context.Context, input *sto
 		ctx context.Context,
 		tx *sqlxTxWrapper,
 	) (*store.SessionRotation, error) {
-		return rotateRefreshCredential(ctx, tx, input.TokenHash, access, refresh, now, idleExpiresAt, input.MFARequiredByPolicy)
+		return rotateRefreshCredential(ctx, tx, input)
 	})
 }
 
@@ -164,16 +162,17 @@ func (s SQLSessionCredentialStore) RotateRefresh(ctx context.Context, input *sto
 func rotateRefreshCredential(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
-	tokenHash string,
-	access, refresh *model.SessionCredential,
-	now, idleExpiresAt time.Time,
-	mfaRequiredByPolicy bool,
+	input *store.SessionRefreshRotation,
 ) (*store.SessionRotation, error) {
-	current, session, userActive, err := lockRefreshCredentialSession(ctx, tx, tokenHash)
+	current, session, userActive, err := lockRefreshCredentialSession(ctx, tx, input.TokenHash)
 	if err != nil {
 		return nil, err
 	}
 	if err = requireSessionAuthenticationGeneration(ctx, tx, session); err != nil {
+		return nil, err
+	}
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
 		return nil, err
 	}
 
@@ -195,11 +194,7 @@ func rotateRefreshCredential(
 		return nil, store.NewErrConflict("session_credential", "session_credentials_inactive", nil)
 	}
 	if !userActive {
-		at, clockErr := databaseWallTime(ctx, tx)
-		if clockErr != nil {
-			return nil, clockErr
-		}
-		return revokeRotatingSession(ctx, tx, session, at, model.SessionRevocationInactiveUser)
+		return revokeRotatingSession(ctx, tx, session, now, model.SessionRevocationInactiveUser)
 	}
 	if !now.Before(session.IdleExpiresAt) || !now.Before(session.ExpiresAt) {
 		return revokeRotatingSession(ctx, tx, session, now, model.SessionRevocationExpired)
@@ -208,12 +203,20 @@ func rotateRefreshCredential(
 		return nil, store.NewErrConflict("session_credential", "session_credentials_inactive", nil)
 	}
 
-	restrict := mfaRequiredByPolicy && session.AuthenticationStrength != model.AuthenticationMultiFactor
+	restrict := input.MFARequiredByPolicy && session.AuthenticationStrength != model.AuthenticationMultiFactor
 	if restrict && session.ClientType != model.SessionClientWeb {
 		return nil, store.ErrMFAEnrollmentRequired
 	}
 
-	newAccess, newRefresh, err := prepareRotatedSessionCredentials(access, refresh, current, session, now)
+	// The Store clock owns deadlines. Activity must still follow the
+	// Session's recorded lifecycle when its issuing node's clock led ours.
+	activityAt := transitionInstant(now, session.LastActivityAt)
+	idleExpiresAt := model.TimeUTC(now.Add(input.IdleTTL))
+	if !idleExpiresAt.After(activityAt) {
+		return nil, store.NewErrConflict("session_credential", "session_credentials_inactive", nil)
+	}
+
+	newAccess, newRefresh, err := prepareRotatedSessionCredentials(input, current, session, now)
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +225,7 @@ func rotateRefreshCredential(
 	if err != nil {
 		return nil, err
 	}
-	if err := touchRotatedSession(ctx, tx, session, idleExpiresAt, now, restrict); err != nil {
+	if err := touchRotatedSession(ctx, tx, session, idleExpiresAt, activityAt, restrict); err != nil {
 		return nil, err
 	}
 
@@ -356,11 +359,13 @@ func revokeRotatingSession(
 
 // prepareRotatedSessionCredentials builds the replacement access and refresh credentials bounded by the session lifetime.
 func prepareRotatedSessionCredentials(
-	access, refresh, current *model.SessionCredential,
+	input *store.SessionRefreshRotation,
+	current *model.SessionCredential,
 	session *model.Session,
 	now time.Time,
 ) (*model.SessionCredential, *model.SessionCredential, error) {
-	newAccess := *access
+	newAccess := *input.Access
+	newAccess.ExpiresAt = model.TimeUTC(now.Add(input.AccessTTL))
 	newAccess.SessionID = session.ID
 	newAccess.Kind = model.SessionCredentialAccess
 	if newAccess.ExpiresAt.After(session.ExpiresAt) {
@@ -370,7 +375,8 @@ func prepareRotatedSessionCredentials(
 	if err := newAccess.Validate(); err != nil {
 		return nil, nil, err
 	}
-	newRefresh := *refresh
+	newRefresh := *input.Refresh
+	newRefresh.ExpiresAt = model.TimeUTC(now.Add(input.RefreshTTL))
 	newRefresh.SessionID = session.ID
 	newRefresh.Kind = model.SessionCredentialRefresh
 	newRefresh.FamilyID = current.FamilyID

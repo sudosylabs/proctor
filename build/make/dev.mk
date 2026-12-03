@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+
 .PHONY: dev-settings-tool dev-apply-local dev-apply-cluster dev-tools dev-doctor dev-secrets dev-directories dev-server-env dev-state dev-seed webapp-build webapp-build-debug run run-server run-webapp debug-ready debug-server debug-server-dap debug-server-headless debug-test profile-test profile-open trace-test trace-open dev-up dev-down dev-reset dev-logs cluster-up run-cluster run-haserver cluster-down cluster-logs cluster-diagnostics cluster-smoke metrics-urls
 
 dev-tools: ## Validate the host development toolchain.

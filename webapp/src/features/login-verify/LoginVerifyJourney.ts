@@ -1,4 +1,9 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { useEffect, useRef, useSyncExternalStore } from "react";
+
+import { navigateSameOrigin } from "../../auth/navigation";
 
 import {
   completeExternalSecondFactor,
@@ -36,11 +41,22 @@ export const loginVerifyAPI = {
   complete: completeExternalSecondFactor,
 };
 
+// The return destination is a bounded relative path supplied by the server.
+export function navigateAfterLogin(value: string | undefined, location: Pick<Location, "origin" | "replace"> = window.location): void {
+  const replace = (target: string) => location.replace(target);
+  if (value !== undefined && value.length <= 2048 && value.startsWith("/") &&
+    !value.startsWith("//") && !value.includes("\\") && ![...value].some(character => character.charCodeAt(0) < 0x20) &&
+    navigateSameOrigin(value, location.origin, replace)) {
+    return;
+  }
+  navigateSameOrigin("/authorization/complete", location.origin, replace);
+}
+
 // The journey owns sequencing: one code in flight at a time, and a finished
 // sign-in leaves this page by replacing it so Back never returns to the code.
 export function createLoginVerifyJourney(
   api = loginVerifyAPI,
-  navigate: (url: string) => void = (url) => window.location.replace(url),
+  navigate: (url: string | undefined) => void = navigateAfterLogin,
 ): JourneyController {
   let snapshot: LoginVerifySnapshot = { view: { kind: "checking" }, pending: false, focusHeading: false };
   let active = false;

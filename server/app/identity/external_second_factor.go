@@ -185,7 +185,7 @@ func (s *Service) CompleteExternalSecondFactor(
 		AuthenticationGeneration: consumed.AuthenticationGeneration, ExternalLoginStateID: consumed.ExternalLoginStateID,
 		AuthenticationMethod: consumed.AuthenticationMethod, AuthenticationProviderID: consumed.Provider,
 		ExternalIdentityID: consumed.ExternalIdentityID, AuthenticationStrength: model.AuthenticationMultiFactor,
-		AuthenticatedAt: consumed.PrimaryAuthenticatedAt.UnixMilli(), MFACompletedAt: consumed.ConsumedAt.Time.UnixMilli(),
+		AuthenticatedAt: model.MillisFromTime(consumed.PrimaryAuthenticatedAt), MFACompletedAt: consumed.ConsumedAt.Time.UnixMilli(),
 		AuditEventID: consumed.AuditEventID,
 	})
 	if err != nil {

@@ -13,7 +13,7 @@ you back up four things together and restore them together:
 | What | What it holds | How to back it up |
 | --- | --- | --- |
 | PostgreSQL | Every durable fact: Users, Exams, Attempts, Submissions, audit, Jobs, mail state, file metadata and leases | A PostgreSQL logical or physical backup |
-| VFS | Managed file bytes under `VFS.Local.Root`, or in the `VFS.S3` bucket and prefix | A filesystem snapshot or an object-store copy |
+| VFS | Managed file bytes under the `objects/` directory in `VFS.Local.Root`, or in the `VFS.S3` bucket and prefix | A filesystem snapshot or an object-store copy |
 | Configuration | Current settings, revision history and sealed data keys | PostgreSQL, with the settings key backed up separately |
 | Key material | The MFA and mail sealing key rings, the bootstrap secret and the TLS files | Your secret store, kept with the backups that need them |
 

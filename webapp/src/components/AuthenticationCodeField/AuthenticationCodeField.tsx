@@ -1,4 +1,6 @@
-// Copyright (c) 2026 Sudosy Labs. SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { forwardRef, useCallback, useRef } from "react";
 
 import { message } from "../../i18n/messages";

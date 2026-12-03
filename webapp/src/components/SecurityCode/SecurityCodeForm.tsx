@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { message } from "../../i18n/messages";

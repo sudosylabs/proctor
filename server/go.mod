@@ -30,10 +30,10 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
-	github.com/sudosylabs/execenv v0.8.0
-	github.com/sudosylabs/proctor/packages/cache v0.0.0-20261122151211-cf3b54d7e16b
-	github.com/sudosylabs/proctor/packages/mail v0.0.0-20261201005641-0413ff5c97c6
-	github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261201011953-d368a07ed95a
+	github.com/sudosylabs/execenv v0.9.0
+	github.com/sudosylabs/proctor/packages/cache v0.0.0-20261203161759-33cdfbb92cbd
+	github.com/sudosylabs/proctor/packages/mail v0.0.0-20261203151452-689976b7d5c7
+	github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261203161514-da735965a166
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.47.0
 	go.opentelemetry.io/otel/sdk v1.47.0

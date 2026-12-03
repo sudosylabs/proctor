@@ -157,9 +157,11 @@ func testAttemptEnvironmentWriter(t *testing.T, ss store.Store, workspace store.
 	t.Run("environment writer", func(t *testing.T) {
 		testAttemptEnvironmentWriterLifecycle(t, ctx, ss, workspace)
 	})
-	t.Run("journal kept back to the projection", func(t *testing.T) {
-		testAttemptWorkspaceJournalRetention(t, ctx, ss, workspace)
-	})
+	if len(probes) != 0 && probes[0].MarkEnvironmentRetired != nil && probes[0].RefreshParticipationLease != nil {
+		t.Run("journal kept back to the projection", func(t *testing.T) {
+			testAttemptWorkspaceJournalRetention(t, ctx, ss, workspace, probes[0])
+		})
+	}
 	if len(probes) == 0 || probes[0].SetParticipationLeaseExpired == nil || probes[0].PassSittingScheduledEnd == nil {
 		return
 	}
@@ -321,7 +323,7 @@ func testAttemptEnvironmentWriterLifecycle(t *testing.T, ctx context.Context, ss
 // testAttemptWorkspaceJournalRetention checks that the journal reaches back
 // to a live environment's projection cursor past the fixed window, and to
 // the fixed window once the environment has ended.
-func testAttemptWorkspaceJournalRetention(t *testing.T, ctx context.Context, ss store.Store, workspace store.ExamAttemptWorkspaceStore) {
+func testAttemptWorkspaceJournalRetention(t *testing.T, ctx context.Context, ss store.Store, workspace store.ExamAttemptWorkspaceStore, probe ExamAttemptWorkspaceSQLProbe) {
 	t.Helper()
 	fixture := newExecutionAttemptFixture(t, ctx, ss)
 	connected, editor := connectEnvironmentFixture(t, ctx, ss, fixture, "retention-connect")
@@ -344,25 +346,8 @@ func testAttemptWorkspaceJournalRetention(t *testing.T, ctx context.Context, ss 
 		ExpectedRevision: current.Revision, Environment: running})
 	require.NoError(t, err)
 
-	// A build moves the directory back and forth, well past the fixed
-	// window, while the projection stays behind. The loop outlasts one
-	// participation lease, so it renews the lease each pass as a connected
-	// client does; otherwise the editor's access lapses mid-build.
-	renewal := &store.ExamAttemptParticipationRenewal{
-		CandidateAttemptProof: store.CandidateAttemptProof{
-			AttemptID:                attemptID,
-			ParticipationID:          editor.ParticipationID,
-			ConnectionID:             editor.ConnectionID,
-			CandidateUserID:          editor.CandidateUserID,
-			SessionID:                editor.SessionID,
-			Generation:               editor.Generation,
-			DesktopRegistrationID:    editor.DesktopRegistrationID,
-			DPoPKeyThumbprint:        editor.DPoPKeyThumbprint,
-			ContinuityCredentialHash: editor.ContinuityCredentialHash,
-		},
-		DesktopCompatibilityPolicyRevision: 1,
-	}
-	prepareParticipationSecurityControl(t, ctx, ss, renewal)
+	// The journal test runs many batches. Refresh the fixture's editor
+	// lease between batches so slow database I/O cannot expire its access.
 	cursor := projected
 	for batch := 0; cursor-projected <= model.AttemptWorkspaceJournalRetention+model.AttemptWorkspaceBatchMaximumMutations; batch++ {
 		// The projection stays live throughout the build, as does its owner.
@@ -370,9 +355,7 @@ func testAttemptWorkspaceJournalRetention(t *testing.T, ctx context.Context, ss 
 		require.NoError(t, leaseErr)
 		require.NotNil(t, lease)
 		owner.lease = *lease
-		renewal.Sequence++
-		_, renewErr := ss.ExamAttemptParticipation().RenewParticipation(ctx, renewal)
-		require.NoError(t, renewErr)
+		probe.RefreshParticipationLease(t, ctx, editor.ParticipationID)
 		mutations := make([]store.ExamAttemptWorkspaceMutation, model.AttemptWorkspaceBatchMaximumMutations)
 		for index := range mutations {
 			from, to := "loop", "spin"
@@ -387,24 +370,15 @@ func testAttemptWorkspaceJournalRetention(t *testing.T, ctx context.Context, ss 
 		require.NoError(t, applyErr)
 		cursor = applied.Changes[len(applied.Changes)-1].Cursor
 	}
+	probe.RefreshParticipationLease(t, ctx, editor.ParticipationID)
 	behind, err := workspace.ListJournal(ctx, store.CandidateWorkspaceJournalOptions{Access: journalAccess(editor),
 		AfterCursor: projected, Limit: 10})
 	require.NoError(t, err)
 	require.False(t, behind.RefreshRequired, "the journal reaches back to the live projection")
 	require.Equal(t, projected+1, behind.Entries[0].Cursor)
 
-	// Once the environment has ended, the next batch keeps only the fixed
-	// window, and the old projection must refresh.
-	_, err = ss.AttemptEnvironment().ApplyFact(ctx, model.AttemptEnvironmentFact{Kind: model.AttemptEnvironmentFactSubmitted,
-		AttemptID: attemptID, SittingID: fixture.sitting.ID, OccurredAt: DatabaseNow(t, ss)})
-	require.NoError(t, err)
-	current, err = ss.AttemptEnvironment().Get(ctx, attemptID)
-	require.NoError(t, err)
-	ended := *current
-	ended.State, ended.Host, ended.GrantID, ended.Epoch = model.AttemptEnvironmentEnded, "", "", ""
-	_, err = ss.AttemptEnvironment().SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: owner.lease,
-		ExpectedRevision: current.Revision, Environment: ended})
-	require.NoError(t, err)
+	// Isolate journal retention from sealing, which closes the editor.
+	probe.MarkEnvironmentRetired(t, ctx, attemptID)
 	last, err := workspace.ApplyBatch(ctx, newAttemptWorkspaceBatch(t, ctx, ss, fixture, editor, store.ExamAttemptWorkspaceMutation{
 		Operation: model.AttemptWorkspaceMutationCreateDirectory, EntryID: model.NewAttemptWorkspaceEntryID(), DestinationPath: "after"}),
 		attemptWorkspaceBatchCommand(fixture.candidate.ID, "retention-after"))

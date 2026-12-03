@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
 package local_test
 
 import (
@@ -35,7 +38,8 @@ func TestConformance(t *testing.T) {
 func TestRejectsSymlinksBelowRoot(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
+	require.NoError(t, os.Mkdir(filepath.Join(root, "objects"), 0o750))
+	if err := os.Symlink(outside, filepath.Join(root, "objects", "escape")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 	filesystem, err := local.New(root)
@@ -76,91 +80,29 @@ func TestStagingIsInvisibleThroughFilesystem(t *testing.T) {
 		require.NoError(t, err)
 	}
 	write := startPausedWrite(t, filesystem, t.Context(), "upload/final.txt", vfs.WriteOptions{})
-	entries, err := os.ReadDir(filepath.Join(root, "upload"))
+	stagingRoot := filepath.Join(root, "staging")
+	entries, err := os.ReadDir(stagingRoot)
 	require.NoError(t, err)
-	var staged string
-	for _, entry := range entries {
-		if entry.Name() != ".vfs-visible" {
-			require.Empty(t, staged, "expected one temporary object")
-			staged = "upload/" + entry.Name()
-		}
-	}
-	require.NotEmpty(t, staged, "paused write did not stage bytes")
-	operations := []struct {
-		name string
-		run  func(string) error
-	}{
-		{"open", func(name string) error {
-			file, openErr := filesystem.Open(t.Context(), name, vfs.OpenOptions{})
-			if file != nil {
-				_ = file.Body.Close()
-			}
-			return openErr
-		}},
-		{"stat", func(name string) error { _, statErr := filesystem.Stat(t.Context(), name); return statErr }},
-		{"remove", func(name string) error { return filesystem.Remove(t.Context(), name, vfs.RemoveOptions{}) }},
-		{"write", func(name string) error {
-			_, writeErr := filesystem.Write(t.Context(), name, strings.NewReader("replace staging"), vfs.WriteOptions{})
-			return writeErr
-		}},
-		{"copy source", func(name string) error {
-			_, copyErr := filesystem.Copy(t.Context(), name, "copied.txt", vfs.TransferOptions{})
-			return copyErr
-		}},
-		{"copy destination", func(name string) error {
-			_, copyErr := filesystem.Copy(t.Context(), "existing.txt", name, vfs.TransferOptions{})
-			return copyErr
-		}},
-		{"move source", func(name string) error {
-			_, moveErr := filesystem.Move(t.Context(), name, "moved.txt", vfs.TransferOptions{})
-			return moveErr
-		}},
-		{"move destination", func(name string) error {
-			_, moveErr := filesystem.Move(t.Context(), "existing.txt", name, vfs.TransferOptions{})
-			return moveErr
-		}},
-	}
-	for _, operation := range operations {
-		t.Run(operation.name, func(t *testing.T) {
-			require.ErrorIs(t, operation.run(staged), vfs.ErrNotFound, "staging access error")
-		})
-	}
-	t.Run("filesystem case alias", func(t *testing.T) {
-		alias := strings.ToUpper(staged)
-		if _, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(alias))); errors.Is(statErr, os.ErrNotExist) {
-			t.Skip("filesystem does not provide case aliases")
-		} else if statErr != nil {
-			require.NoError(t, statErr)
-		}
-		for _, operation := range operations {
-			t.Run(operation.name, func(t *testing.T) {
-				require.ErrorIs(t, operation.run(alias), vfs.ErrNotFound, "staging through case alias")
-			})
-		}
-	})
-	for _, list := range []struct {
-		options vfs.ListOptions
-		want    []string
-	}{
-		{vfs.ListOptions{}, []string{"existing.txt", "upload/.vfs-visible"}},
-		{vfs.ListOptions{Prefix: "upload/", Delimiter: "/"}, []string{"upload/.vfs-visible"}},
-		{vfs.ListOptions{Prefix: staged}, []string{}},
-	} {
-		assertListing(t, filesystem, list.options, list.want)
-	}
+	require.Len(t, entries, 1)
+	stagedName := entries[0].Name() + "/object"
+	_, err = filesystem.Stat(t.Context(), stagedName)
+	require.ErrorIs(t, err, vfs.ErrNotFound)
+	assertListing(t, filesystem, vfs.ListOptions{}, []string{"existing.txt", "upload/.vfs-visible"})
+	assertListing(t, filesystem, vfs.ListOptions{Prefix: "upload/", Delimiter: "/"}, []string{"upload/.vfs-visible"})
 	write.reader.resume()
 	require.NoError(t, write.wait())
 	assertContent(t, filesystem, "upload/final.txt", "partial complete")
 	assertContent(t, filesystem, "existing.txt", "existing")
 	assertListing(t, filesystem, vfs.ListOptions{}, []string{"existing.txt", "upload/.vfs-visible", "upload/final.txt"})
-	_, err = os.Stat(filepath.Join(root, filepath.FromSlash(staged)))
-	require.ErrorIs(t, err, os.ErrNotExist)
+	entries, err = os.ReadDir(stagingRoot)
+	require.NoError(t, err)
+	require.Empty(t, entries)
 }
 
 func TestStagingFromAliasedDirectoryIsInvisible(t *testing.T) {
 	root := t.TempDir()
-	require.NoError(t, os.Mkdir(filepath.Join(root, "directory"), 0o750))
-	if _, err := os.Stat(filepath.Join(root, "DIRECTORY")); errors.Is(err, os.ErrNotExist) {
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "objects", "directory"), 0o750))
+	if _, err := os.Stat(filepath.Join(root, "objects", "DIRECTORY")); errors.Is(err, os.ErrNotExist) {
 		t.Skip("filesystem does not provide case aliases")
 	} else if err != nil {
 		require.NoError(t, err)
@@ -240,10 +182,13 @@ func TestInterruptedWriteCleansStaging(t *testing.T) {
 				require.False(t, failure == "canceled at EOF" && !errors.Is(err, context.Canceled), "write error = %v, want %s", err, failure)
 			}
 			assertContent(t, filesystem, "target.txt", "original")
-			entries, err := os.ReadDir(root)
+			entries, err := os.ReadDir(filepath.Join(root, "objects"))
 			require.NoError(t, err, "unfinished file remained on disk")
 			require.Len(t, entries, 1, "unfinished file remained on disk")
 			require.Equal(t, "target.txt", entries[0].Name(), "unfinished file remained on disk")
+			staged, err := os.ReadDir(filepath.Join(root, "staging"))
+			require.NoError(t, err)
+			require.Empty(t, staged)
 		})
 	}
 }
@@ -255,7 +200,7 @@ func TestWriteRejectsSymlinkIntroducedBeforePublication(t *testing.T) {
 	filesystem, err := local.New(root)
 	require.NoError(t, err)
 	write := startPausedWrite(t, filesystem, t.Context(), "target.txt", vfs.WriteOptions{})
-	if symlinkErr := os.Symlink(outside, filepath.Join(root, "target.txt")); symlinkErr != nil {
+	if symlinkErr := os.Symlink(outside, filepath.Join(root, "objects", "target.txt")); symlinkErr != nil {
 		t.Skipf("symlinks unavailable: %v", symlinkErr)
 	}
 	write.reader.resume()
@@ -263,7 +208,7 @@ func TestWriteRejectsSymlinkIntroducedBeforePublication(t *testing.T) {
 	content, err := os.ReadFile(outside)
 	require.NoError(t, err, "outside file changed")
 	require.Equal(t, "outside", string(content), "outside file changed")
-	entries, err := os.ReadDir(root)
+	entries, err := os.ReadDir(filepath.Join(root, "objects"))
 	require.NoError(t, err, "temporary file remained")
 	require.Len(t, entries, 1, "temporary file remained")
 	require.Equal(t, "target.txt", entries[0].Name(), "temporary file remained")
@@ -318,10 +263,11 @@ func TestListExcludesSymlinksAndEmptyDirectories(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(outside, "private.txt"), []byte("outside"), 0o600))
-	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
+	require.NoError(t, os.Mkdir(filepath.Join(root, "objects"), 0o750))
+	if err := os.Symlink(outside, filepath.Join(root, "objects", "escape")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	require.NoError(t, os.Mkdir(filepath.Join(root, "empty"), 0o750))
+	require.NoError(t, os.Mkdir(filepath.Join(root, "objects", "empty"), 0o750))
 	filesystem, err := local.New(root)
 	require.NoError(t, err)
 	for _, prefix := range []string{"", "esc", "escape/", "escape/private", "empty/"} {
@@ -509,7 +455,7 @@ func TestCheckRootReportsMissingRoot(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, filesystem.CheckRoot(t.Context()))
 
-	require.NoError(t, os.Remove(root))
+	require.NoError(t, os.Remove(filepath.Join(root, "objects")))
 	require.ErrorIs(t, filesystem.CheckRoot(t.Context()), vfs.ErrNotFound)
 }
 
@@ -526,7 +472,7 @@ func TestListStopsOnceThePageIsFull(t *testing.T) {
 		_, writeErr := filesystem.Write(t.Context(), name, strings.NewReader(name), vfs.WriteOptions{})
 		require.NoError(t, writeErr)
 	}
-	unreadable := filepath.Join(root, "z", "unreadable")
+	unreadable := filepath.Join(root, "objects", "z", "unreadable")
 	require.NoError(t, os.Chmod(unreadable, 0))
 	t.Cleanup(func() { _ = os.Chmod(unreadable, 0o750) })
 
@@ -555,22 +501,59 @@ func TestListStopsOnceThePageIsFull(t *testing.T) {
 	require.ErrorIs(t, err, fs.ErrPermission, "a page reaching the unreadable directory reports it")
 }
 
+func TestStagingPrefixRemainsAvailableForOrdinaryFilesAndDirectories(t *testing.T) {
+	root := t.TempDir()
+	first, err := local.New(root)
+	require.NoError(t, err)
+	ctx := t.Context()
+	names := []string{
+		"files/.vfs-stage-x", "files-uppercase/.VFS-Stage-x",
+		"directories/.vfs-stage-x/object", "directories-uppercase/.VFS-Stage-x/object",
+	}
+	for _, name := range names {
+		_, err = first.Write(ctx, name, strings.NewReader("original"), vfs.WriteOptions{})
+		require.NoError(t, err, name)
+		require.NoError(t, os.Chtimes(filepath.Dir(filepath.Join(root, "objects", name)), time.Now().Add(-48*time.Hour), time.Now().Add(-48*time.Hour)))
+	}
+	lookalike := "directories/.vfs-stage-x/lock"
+	_, err = first.Write(ctx, lookalike, strings.NewReader("proctor-vfs-stage"), vfs.WriteOptions{})
+	require.NoError(t, err)
+	old := time.Now().Add(-48 * time.Hour)
+	require.NoError(t, os.Chtimes(filepath.Dir(filepath.Join(root, "objects", lookalike)), old, old))
+
+	second, err := local.New(root)
+	require.NoError(t, err)
+	assertListing(t, second, vfs.ListOptions{}, []string{
+		names[3], lookalike, names[2], names[1], names[0],
+	})
+	for _, name := range names {
+		assertContent(t, second, name, "original")
+		_, err = second.Write(ctx, name, strings.NewReader("updated"), vfs.WriteOptions{})
+		require.NoError(t, err, name)
+		assertContent(t, first, name, "updated")
+	}
+	assertContent(t, second, lookalike, "proctor-vfs-stage")
+}
+
 func TestLocalReopensWithoutAbandonedStaging(t *testing.T) {
 	root := t.TempDir()
-	stale := filepath.Join(root, ".vfs-stage-abandoned")
-	require.NoError(t, os.Mkdir(stale, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(stale, "lock"), []byte("proctor-vfs-stage"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(stale, "object"), []byte("partial"), 0o600))
-	legacy := filepath.Join(root, ".vfs-123456")
-	require.NoError(t, os.WriteFile(legacy, []byte("normal object"), 0o600))
+	staging := filepath.Join(root, "staging")
+	abandoned := filepath.Join(staging, "write-abandoned")
+	interrupted := filepath.Join(staging, "write-before-lock")
+	require.NoError(t, os.MkdirAll(abandoned, 0o750))
+	require.NoError(t, os.Mkdir(interrupted, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(abandoned, "lock"), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(abandoned, "object"), []byte("partial"), 0o600))
 	old := time.Now().Add(-48 * time.Hour)
-	require.NoError(t, os.Chtimes(stale, old, old))
+	require.NoError(t, os.Chtimes(abandoned, old, old))
+	require.NoError(t, os.Chtimes(interrupted, old, old))
 
 	filesystem, err := local.New(root)
 	require.NoError(t, err)
-	_, err = os.Stat(stale)
-	require.ErrorIs(t, err, os.ErrNotExist, "abandoned staging should be reclaimed")
-	assertContent(t, filesystem, ".vfs-123456", "normal object")
+	assertListing(t, filesystem, vfs.ListOptions{}, nil)
+	entries, err := os.ReadDir(staging)
+	require.NoError(t, err)
+	require.Empty(t, entries)
 }
 
 func TestLocalReopeningKeepsStagingThatStillHasAnOwner(t *testing.T) {
@@ -579,10 +562,11 @@ func TestLocalReopeningKeepsStagingThatStillHasAnOwner(t *testing.T) {
 	require.NoError(t, err)
 	write := startPausedWrite(t, filesystem, t.Context(), "output.txt", vfs.WriteOptions{})
 	defer write.reader.resume()
-	entries, err := os.ReadDir(root)
+	staging := filepath.Join(root, "staging")
+	entries, err := os.ReadDir(staging)
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
-	staged := filepath.Join(root, entries[0].Name())
+	staged := filepath.Join(staging, entries[0].Name())
 	old := time.Now().Add(-48 * time.Hour)
 	require.NoError(t, os.Chtimes(staged, old, old))
 

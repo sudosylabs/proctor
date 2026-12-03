@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import { expect, test, type Page } from "@playwright/test";
 
 const canonicalOrigin = "http://127.0.0.1:5173";

@@ -64,36 +64,49 @@ func testSessionNativeTimeBoundaries(t *testing.T, ss store.Store) {
 	}
 	for _, expiry := range []string{"refresh", "idle", "absolute"} {
 		t.Run("RotateRefresh/"+expiry, func(t *testing.T) {
-			for _, test := range sessionDecisionCases(deadline) {
-				t.Run(test.name, func(t *testing.T) {
+			for _, phase := range []string{"before", "after"} {
+				t.Run(phase, func(t *testing.T) {
+					deadline := DatabaseNow(t, ss).Add(time.Minute)
 					_, session, raw := saveSessionTimeFixture(t, ss, expiry, deadline)
-					result, err := ss.SessionCredential().RotateRefresh(context.Background(), &store.SessionRefreshRotation{TokenHash: model.HashToken(raw.refresh), Access: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: test.at.Add(15 * time.Minute)}, Refresh: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: test.at.Add(time.Hour)}, Now: test.at, IdleExpiresAt: test.at.Add(time.Hour + 500*time.Microsecond)})
-					if test.expired && expiry == "refresh" {
-						var conflict *store.ErrConflict
-						require.ErrorAs(t, err, &conflict, "RotateRefresh(expired credential)")
-						require.Nil(t, result, "RotateRefresh(expired credential)")
+					expired := phase == "after"
+					if expired {
+						AdvanceClockPast(t, ss, deadline)
+					}
+					before := DatabaseNow(t, ss)
+					result, err := ss.SessionCredential().RotateRefresh(t.Context(), &store.SessionRefreshRotation{
+						TokenHash: model.HashToken(raw.refresh),
+						Access:    &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken())},
+						Refresh:   &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken())},
+						AccessTTL: 15 * time.Minute, RefreshTTL: time.Hour, IdleTTL: time.Hour + 500*time.Microsecond,
+					})
+					after := DatabaseNow(t, ss)
+					if expired && expiry == "refresh" {
+						require.ErrorAs(t, err, new(*store.ErrConflict))
+						require.Nil(t, result)
 						return
 					}
 					require.NoError(t, err)
-					at := model.TimeUTC(test.at)
-					require.NotNil(t, result, "RotateRefresh(%v)", test.at)
-					require.NotNil(t, result.Session, "RotateRefresh(%v)", test.at)
-					require.Equal(t, test.expired, result.Expired, "RotateRefresh(%v)", test.at)
-					require.False(t, result.ReplayDetected, "RotateRefresh(%v)", test.at)
-					if test.expired {
-						require.True(t, result.Session.RevokedAt.Time.Equal(at))
+					require.Equal(t, expired, result.Expired)
+					require.False(t, result.ReplayDetected)
+					at := result.Session.LastActivityAt
+					if expired {
+						at = result.Session.RevokedAt.Time
 						require.Nil(t, result.AccessCredential)
 						require.Nil(t, result.RefreshCredential)
 					} else {
-						require.True(t, result.AccessCredential.CreatedAt.Equal(at), "refresh access credential lost native time")
-						require.True(t, result.RefreshCredential.CreatedAt.Equal(at), "refresh credential lost native time")
-						require.True(t, result.Session.LastActivityAt.Equal(at), "refresh Session activity lost native time")
-						require.False(t, result.Session.IdleExpiresAt.After(session.ExpiresAt), "refresh idle expiry passed the absolute cap")
+						require.Equal(t, at, result.AccessCredential.CreatedAt)
+						require.Equal(t, at, result.RefreshCredential.CreatedAt)
+						require.Equal(t, minTime(at.Add(15*time.Minute), session.ExpiresAt), result.AccessCredential.ExpiresAt)
+						require.Equal(t, minTime(at.Add(time.Hour), session.ExpiresAt), result.RefreshCredential.ExpiresAt)
+						require.Equal(t, minTime(at.Add(time.Hour+500*time.Microsecond), session.ExpiresAt), result.Session.IdleExpiresAt)
 					}
-					old, saved, err := ss.SessionCredential().GetSessionByTokenHash(context.Background(), model.HashToken(raw.access), model.SessionCredentialAccess)
+					require.WithinRange(t, at, before, after)
+					old, saved, err := ss.SessionCredential().GetSessionByTokenHash(t.Context(), model.HashToken(raw.access), model.SessionCredentialAccess)
 					require.NoError(t, err)
-					require.True(t, old.RevokedAt.Time.Equal(at), "refresh revocation precision = %v/%v", old.RevokedAt, saved.RevokedAt)
-					require.False(t, test.expired && !saved.RevokedAt.Time.Equal(at), "refresh revocation precision = %v/%v", old.RevokedAt, saved.RevokedAt)
+					require.Equal(t, at, old.RevokedAt.Time)
+					if expired {
+						require.Equal(t, at, saved.RevokedAt.Time)
+					}
 				})
 			}
 		})
@@ -137,4 +150,11 @@ func saveSessionTimeFixture(t *testing.T, ss store.Store, expiry string, deadlin
 	saved, _, err := SaveSession(ctx, ss, testSessionCreation(t, ctx, ss, session, credentials, 10))
 	require.NoError(t, err)
 	return user, saved, raw
+}
+
+func minTime(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
 }

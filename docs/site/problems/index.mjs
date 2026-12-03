@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Error-code pages: one page per code in the server's error catalog.
 //
 // The catalog owns each code, its status and its one-line meaning; OpenAPI

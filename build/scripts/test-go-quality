@@ -90,6 +90,7 @@ printf 'package server\n\nfunc changed( ) {}\n' >server/changed.go
 printf 'package server\n\nfunc staged( ) {}\n' >server/staged.go
 git add server/staged.go
 printf 'version: "2"\n' >.golangci.yml
+printf 'version: "2"\n' >packages/.golangci.yml
 
 if GOLANGCI_LINT="$fixture/bin/golangci-lint" LINT_BASE_REV=missing-revision \
 	"$script" lint "$fixture/repository" >"$fixture/invalid-base-output" 2>&1; then
@@ -124,15 +125,15 @@ fi
 
 GIT_INDEX_FILE="$fixture/ambient-index" GOLANGCI_LINT="$fixture/bin/golangci-lint" LINT_BASE_REV=HEAD \
 	"$script" lint "$fixture/repository"
-if [ "$(wc -l <"$fixture/lint-calls" | tr -d ' ')" -ne 6 ]; then
-	printf 'expected config validation, four authority smoke runs, and one changed-module lint run\n' >&2
+if [ "$(wc -l <"$fixture/lint-calls" | tr -d ' ')" -ne 10 ]; then
+	printf 'expected config validation, package header lint, four authority smoke runs, and one changed-module lint run\n' >&2
 	exit 1
 fi
 if ! grep -Fq '|config verify --config ' "$fixture/lint-calls"; then
 	printf 'expected lint to validate its configuration\n' >&2
 	exit 1
 fi
-if [ "$(grep -c '|run --new=false ' "$fixture/lint-calls")" -ne 4 ]; then
+if [ "$(grep -c '|run --new=false .* /\{0,1\}.*repository/\.golangci.yml ' "$fixture/lint-calls")" -ne 4 ]; then
 	printf 'expected lint-authority changes to exercise all product modules\n' >&2
 	exit 1
 fi
@@ -149,7 +150,7 @@ printf '%s\n' 'GOFLAGS := -mod=readonly -buildvcs=false' >build/make/config.mk
 : >"$fixture/lint-calls"
 GOLANGCI_LINT="$fixture/bin/golangci-lint" LINT_BASE_REV=HEAD \
 	"$script" lint "$fixture/repository"
-if [ "$(grep -c '|run --new=false ' "$fixture/lint-calls")" -ne 4 ]; then
+if [ "$(grep -c '|run --new=false .* /\{0,1\}.*repository/\.golangci.yml ' "$fixture/lint-calls")" -ne 4 ]; then
 	printf 'expected config.mk changes to exercise every product module\n' >&2
 	exit 1
 fi
@@ -171,11 +172,11 @@ fi
 
 : >"$fixture/lint-calls"
 GOLANGCI_LINT="$fixture/bin/golangci-lint" "$script" lint-full "$fixture/repository"
-if [ "$(wc -l <"$fixture/lint-calls" | tr -d ' ')" -ne 5 ]; then
-	printf 'expected config validation and four complete-backlog lint runs\n' >&2
+if [ "$(wc -l <"$fixture/lint-calls" | tr -d ' ')" -ne 9 ]; then
+	printf 'expected config validation, package header lint, and four complete-backlog lint runs\n' >&2
 	exit 1
 fi
-if [ "$(grep -c '|run --new=false ' "$fixture/lint-calls")" -ne 4 ]; then
+if [ "$(grep -c '|run --new=false .* /\{0,1\}.*repository/\.golangci.yml ' "$fixture/lint-calls")" -ne 4 ]; then
 	printf 'expected lint-full to disable new-finding filtering in every module\n' >&2
 	exit 1
 fi
@@ -190,7 +191,7 @@ if FAIL_SERVER_RUNS=1 GOLANGCI_LINT="$fixture/bin/golangci-lint" \
 	printf 'expected lint-full to report a failing module\n' >&2
 	exit 1
 fi
-if [ "$(grep -c '|run --new=false ' "$fixture/lint-calls")" -ne 4 ]; then
+if [ "$(grep -c '|run --new=false .* /\{0,1\}.*repository/\.golangci.yml ' "$fixture/lint-calls")" -ne 4 ]; then
 	printf 'expected lint-full to inspect every module after one fails\n' >&2
 	exit 1
 fi

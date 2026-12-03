@@ -1,0 +1,18 @@
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+version: "2"
+linters:
+  default: none
+  enable:
+    - goheader
+  settings:
+    goheader:
+      values:
+        regexp:
+          copyright: 'Copyright \(c\) [0-9]{4}(?:-[0-9]{4}|-present)? [^\n]+\. All rights reserved\.'
+      template: |-
+        {{ copyright }}
+        SPDX-License-Identifier: Apache-2.0
+  exclusions:
+    generated: disable

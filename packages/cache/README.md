@@ -111,7 +111,9 @@ if err != nil {
 ```
 
 The Redis adapter does not close the client. One client can be shared by
-multiple independently namespaced cache instances.
+multiple independently namespaced cache instances. Physical keys have the
+form `<namespace byte length>:<namespace>:<key>` so colons in a namespace
+or key cannot make two namespace and key pairs share an entry.
 
 ## TTL semantics
 

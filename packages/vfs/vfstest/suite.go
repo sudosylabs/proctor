@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
 // Package vfstest provides a conformance suite for VFS implementations.
 package vfstest
 
@@ -114,29 +117,37 @@ func Run(t *testing.T, factory Factory) {
 	})
 
 	t.Run("copy and move", func(t *testing.T) {
-		filesystem := factory(t)
-		ctx := context.Background()
-		source, err := filesystem.Write(ctx, "source.txt", bytes.NewBufferString("content"), vfs.WriteOptions{})
-		require.NoError(t, err)
-
-		copyOptions := vfs.TransferOptions{SourceRevision: source.Revision}
-		if filesystem.Capabilities().ConditionalWrite {
-			copyOptions.NoOverwrite = true
+		for _, tc := range []struct{ name, content string }{{"nonempty", "content"}, {"empty", ""}} {
+			t.Run(tc.name, func(t *testing.T) {
+				filesystem := factory(t)
+				ctx := t.Context()
+				source, err := filesystem.Write(ctx, "source.txt", bytes.NewBufferString(tc.content), vfs.WriteOptions{})
+				require.NoError(t, err)
+				assertTransfer := func(info vfs.Info, destination string) {
+					t.Helper()
+					require.Equal(t, destination, info.Path)
+					require.Equal(t, int64(len(tc.content)), info.Size)
+					require.NotEmpty(t, info.Revision)
+					file, openErr := filesystem.Open(ctx, destination, vfs.OpenOptions{})
+					require.NoError(t, openErr)
+					defer file.Body.Close()
+					require.Equal(t, info.Revision, file.Info.Revision)
+					data, readErr := io.ReadAll(file.Body)
+					require.NoError(t, readErr)
+					require.Equal(t, tc.content, string(data))
+				}
+				conditional := filesystem.Capabilities().ConditionalWrite
+				copied, err := filesystem.Copy(ctx, "source.txt", "copies/copied.txt",
+					vfs.TransferOptions{SourceRevision: source.Revision, NoOverwrite: conditional})
+				require.NoError(t, err)
+				assertTransfer(copied, "copies/copied.txt")
+				moved, err := filesystem.Move(ctx, "copies/copied.txt", "moved.txt", vfs.TransferOptions{NoOverwrite: conditional})
+				require.NoError(t, err)
+				assertTransfer(moved, "moved.txt")
+				_, err = filesystem.Stat(ctx, "copies/copied.txt")
+				require.ErrorIs(t, err, vfs.ErrNotFound)
+			})
 		}
-		copied, err := filesystem.Copy(ctx, "source.txt", "copies/copied.txt", copyOptions)
-		require.NoError(t, err)
-		require.Equal(t, "copies/copied.txt", copied.Path)
-		require.NotEmpty(t, copied.Revision)
-
-		moveOptions := vfs.TransferOptions{}
-		if filesystem.Capabilities().ConditionalWrite {
-			moveOptions.NoOverwrite = true
-		}
-		moved, err := filesystem.Move(ctx, "copies/copied.txt", "moved.txt", moveOptions)
-		require.NoError(t, err)
-		require.Equal(t, "moved.txt", moved.Path)
-		_, err = filesystem.Stat(ctx, "copies/copied.txt")
-		require.ErrorIs(t, err, vfs.ErrNotFound)
 	})
 
 	t.Run("source revision move", func(t *testing.T) {

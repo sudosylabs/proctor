@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import type { ReactNode } from "react";
 
 import styles from "./FormGroup.module.css";

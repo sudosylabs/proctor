@@ -277,7 +277,6 @@ func (p *Provider) Complete(
 		)
 	authenticatedAt, err := authenticationTime(
 		claims["auth_time"],
-		idToken.IssuedAt,
 		p.now(),
 	)
 	if err != nil {
@@ -300,7 +299,7 @@ func (p *Provider) Complete(
 	return p.mapper.Assertion(
 		values,
 		emailVerified,
-		time.UnixMilli(authenticatedAt),
+		model.TimeFromMillis(authenticatedAt),
 	)
 }
 
@@ -425,23 +424,21 @@ func oidcBooleanClaim(raw json.RawMessage) bool {
 
 func authenticationTime(
 	raw json.RawMessage,
-	issuedAt time.Time,
 	now time.Time,
 ) (int64, error) {
-	result := issuedAt
-	if len(raw) != 0 {
-		var number json.Number
-		if err := json.Unmarshal(raw, &number); err != nil {
-			return 0, errors.New("auth_time is not numeric")
-		}
-		seconds, err := strconv.ParseInt(number.String(), 10, 64)
-		if err != nil || seconds <= 0 {
-			return 0, errors.New("auth_time is invalid")
-		}
-		result = time.Unix(seconds, 0)
+	if len(raw) == 0 {
+		return 0, nil
 	}
-	if result.IsZero() ||
-		result.After(now.Add(5*time.Minute)) {
+	var number json.Number
+	if err := json.Unmarshal(raw, &number); err != nil {
+		return 0, errors.New("auth_time is not numeric")
+	}
+	seconds, err := strconv.ParseInt(number.String(), 10, 64)
+	if err != nil || seconds <= 0 {
+		return 0, errors.New("auth_time is invalid")
+	}
+	result := time.Unix(seconds, 0)
+	if result.After(now.Add(5 * time.Minute)) {
 		return 0, errors.New("authentication time is invalid")
 	}
 	return result.UnixMilli(), nil

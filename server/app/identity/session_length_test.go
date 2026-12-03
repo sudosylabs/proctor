@@ -71,7 +71,7 @@ func TestSessionCreationAndRefreshUseThePolicySessionLengths(t *testing.T) {
 	refresher.accessPolicy = policy
 	_, _, err = refresher.RefreshSession(context.Background(), invocation.Invocation{}, RefreshSessionCommand{RefreshToken: model.NewCredentialToken()})
 	require.NoError(t, err)
-	require.Equal(t, at.Add(30*time.Minute), refreshing.rotationInput.IdleExpiresAt)
+	require.Equal(t, 30*time.Minute, refreshing.rotationInput.IdleTTL)
 }
 
 func TestDesktopExchangeUsesThePolicySessionLengths(t *testing.T) {

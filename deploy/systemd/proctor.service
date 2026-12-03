@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+
 [Unit]
 Description=Proctor examination server
 Documentation=https://github.com/sudosylabs/proctor
@@ -16,8 +19,9 @@ Restart=on-failure
 RestartSec=5s
 TimeoutStartSec=120s
 TimeoutStopSec=90s
-# Proctor sends WATCHDOG=1 every half interval while it reports ready. A node
-# that stays unready or wedges for about a minute is aborted and restarted.
+# A live Proctor process feeds the watchdog during dependency outages.
+# Use /health/ready for traffic and alerts. A wedged process or one that
+# stops being live is aborted and restarted.
 WatchdogSec=60s
 KillSignal=SIGTERM
 UMask=0077

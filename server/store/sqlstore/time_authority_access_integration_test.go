@@ -248,6 +248,69 @@ func TestTimeAuthorityAccessDesktopRegistrationRevocationAfterLeadingNodeClock(t
 	timeAuthorityAccessCheck(t, ctx, s, `SELECT bool_and(revoked_at >= created_at) FROM session_credentials WHERE session_id=?`, exchanged.Session.ID.String())
 }
 
+func TestRefreshChecksIdleDeadlineAfterWaitingForSessionLock(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	s := openTestStore(t)
+	resetTestStore(t, s)
+	_, issued, credentials := timeAuthorityAccessSession(t, ctx, s, "refresh-wait")
+	var refreshHash string
+	for _, credential := range credentials {
+		if credential.Kind == model.SessionCredentialRefresh {
+			refreshHash = credential.TokenHash
+		}
+	}
+	deadline := storetest.DatabaseNow(t, s).Add(time.Minute)
+	_, err := s.GetMaster().Exec(ctx, "UPDATE sessions SET idle_expires_at = ? WHERE id = ?", deadline, issued.ID.String())
+	require.NoError(t, err)
+
+	blocker, err := s.GetMaster().Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = blocker.Rollback() }()
+	var lockedID string
+	require.NoError(t, blocker.Get(ctx, &lockedID, "SELECT id FROM sessions WHERE id = ? FOR UPDATE", issued.ID.String()))
+	var blockerPID int
+	require.NoError(t, blocker.Get(ctx, &blockerPID, "SELECT pg_backend_pid()"))
+
+	input := &store.SessionRefreshRotation{
+		TokenHash: refreshHash,
+		Access:    &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken())},
+		Refresh:   &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken())},
+		AccessTTL: 15 * time.Minute, RefreshTTL: time.Hour, IdleTTL: time.Hour,
+	}
+	type result struct {
+		rotation *store.SessionRotation
+		err      error
+	}
+	finished := make(chan result, 1)
+	go func() {
+		rotation, rotateErr := s.SessionCredential().RotateRefresh(ctx, input)
+		finished <- result{rotation, rotateErr}
+	}()
+	waitForBlockedQuery(t, ctx, s, blockerPID, "FROM sessions")
+	storetest.AdvanceClock(t, s, 2*time.Minute)
+	require.NoError(t, blocker.Commit())
+
+	select {
+	case outcome := <-finished:
+		require.NoError(t, outcome.err)
+		require.True(t, outcome.rotation.Expired)
+		require.Nil(t, outcome.rotation.AccessCredential)
+		require.Nil(t, outcome.rotation.RefreshCredential)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	retired, err := s.Session().Get(ctx, issued.ID)
+	require.NoError(t, err)
+	require.Equal(t, deadline, retired.IdleExpiresAt)
+	require.Equal(t, issued.LastActivityAt, retired.LastActivityAt)
+	require.Equal(t, model.SessionRevocationExpired, retired.RevocationReason)
+	var count int
+	require.NoError(t, s.GetMaster().Get(ctx, &count, "SELECT count(*) FROM session_credentials WHERE session_id = ?", issued.ID.String()))
+	require.Equal(t, len(credentials), count)
+}
+
 func TestTimeAuthorityAccessRefreshReplayAfterLeadingSessionClock(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -262,8 +325,7 @@ func TestTimeAuthorityAccessRefreshReplayAfterLeadingSessionClock(t *testing.T) 
 		}
 	}
 	rotate := func() (*store.SessionRotation, error) {
-		now := model.NowUTC()
-		return s.SessionCredential().RotateRefresh(ctx, &store.SessionRefreshRotation{TokenHash: refreshHash, Access: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: now.Add(10 * time.Minute)}, Refresh: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken()), ExpiresAt: now.Add(time.Hour)}, Now: now, IdleExpiresAt: now.Add(30 * time.Minute)})
+		return s.SessionCredential().RotateRefresh(ctx, &store.SessionRefreshRotation{TokenHash: refreshHash, Access: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken())}, Refresh: &model.SessionCredential{TokenHash: model.HashToken(model.NewCredentialToken())}, AccessTTL: 10 * time.Minute, RefreshTTL: time.Hour, IdleTTL: 30 * time.Minute})
 	}
 	_, err := rotate()
 	require.NoError(t, err)

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Renders the realtime reference pages from the reviewed server/asyncapi.json.
 // The pages present the contract; they never add or rewrite protocol meaning.
 

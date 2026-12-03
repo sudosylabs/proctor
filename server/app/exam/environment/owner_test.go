@@ -9,6 +9,7 @@ package environment_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -36,21 +37,23 @@ const (
 // settle signals, and fakes of the environment row, the Workspace and
 // evidence.
 type rig struct {
-	t            *testing.T
-	attemptID    model.ExamAttemptID
-	host         *memory.Host
-	hosts        *executionhost.Hosts
-	environments *environmentsFake
-	workspace    *workspaceFake
-	evidence     *evidenceFake
-	peers        *transportFake
-	settled      <-chan struct{}
-	wake         chan struct{}
-	done         chan error
-	cancel       context.CancelFunc
-	newOwner     environment.OwnerFactory
-	sessions     store.AssistantTranscriptStore
-	now          func() time.Time
+	t             *testing.T
+	attemptID     model.ExamAttemptID
+	host          *memory.Host
+	hosts         *executionhost.Hosts
+	environments  *environmentsFake
+	workspace     *workspaceFake
+	evidence      *evidenceFake
+	peers         *transportFake
+	settled       <-chan struct{}
+	wake          chan struct{}
+	done          chan error
+	cancel        context.CancelFunc
+	newOwner      environment.OwnerFactory
+	runtime       *environment.Runtime
+	runtimeLeases *heldOwnerLeaseFixture
+	sessions      store.AssistantTranscriptStore
+	now           func() time.Time
 
 	mu      sync.Mutex
 	reports []error
@@ -123,6 +126,14 @@ func newPreparedRig(t *testing.T, timing environment.OwnerTiming, prepare func(*
 	})
 	require.NoError(t, err)
 	r.newOwner = factory
+	if r.runtimeLeases != nil {
+		r.runtime, err = environment.NewRuntime(environment.RuntimeDependencies{Leases: r.runtimeLeases,
+			NodeID: "node-a", Owners: 1, NewOwner: factory, LeaseLifetime: 300 * time.Millisecond})
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, r.runtime.Close(context.Background())) })
+		require.NoError(t, r.runtime.Start(t.Context()))
+		return r
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel = cancel
 	// The owner may still be creating the grant's directory when the test
@@ -155,6 +166,10 @@ func (r *rig) grant() execenv.ID {
 }
 
 func (r *rig) poke() {
+	if r.runtime != nil {
+		r.runtime.Wake(r.attemptID)
+		return
+	}
 	select {
 	case r.wake <- struct{}{}:
 	default:
@@ -517,10 +532,48 @@ func (w toldWatch) Next(ctx context.Context) (environment.GrantState, error) {
 
 func (toldWatch) Close() error { return nil }
 
+type heldOwnerLeaseFixture struct {
+	store.AttemptRuntimeLeaseStore
+	id       model.ExamAttemptID
+	claimed  sync.Once
+	renewed  chan struct{}
+	released chan store.AttemptRuntimeLease
+}
+
+func (f *heldOwnerLeaseFixture) ClaimAvailable(_ context.Context, input *store.AttemptRuntimeLeaseAvailableClaim) ([]store.AttemptRuntimeLease, error) {
+	var leases []store.AttemptRuntimeLease
+	f.claimed.Do(func() {
+		leases = []store.AttemptRuntimeLease{{AttemptID: f.id, NodeID: input.NodeID, Fence: 7,
+			ExpiresAt: time.Now().Add(input.Lifetime)}}
+	})
+	return leases, nil
+}
+
+func (f *heldOwnerLeaseFixture) Renew(_ context.Context, input *store.AttemptRuntimeLeaseRenewal) (*store.AttemptRuntimeLease, error) {
+	lease := input.Lease
+	lease.ExpiresAt = time.Now().Add(input.Lifetime)
+	select {
+	case f.renewed <- struct{}{}:
+	default:
+	}
+	return &lease, nil
+}
+
+func (f *heldOwnerLeaseFixture) Release(_ context.Context, input *store.AttemptRuntimeLeaseRelease) error {
+	f.released <- input.Lease
+	return nil
+}
+
 func TestOwnerRecordsASuspendedMachineAndThawsIt(t *testing.T) {
 	t.Parallel()
 	states := make(chan environment.GrantState)
-	r := newRig(t, environment.OwnerTiming{}, func(hosts environment.Hosts) environment.Hosts {
+	const interval = 50 * time.Millisecond
+	const bound = 2 * time.Second
+	r := newPreparedRig(t, environment.OwnerTiming{ReconcileInterval: interval}, func(r *rig) {
+		r.runtimeLeases = &heldOwnerLeaseFixture{
+			id: r.attemptID, renewed: make(chan struct{}, 1), released: make(chan store.AttemptRuntimeLease, 1),
+		}
+	}, func(hosts environment.Hosts) environment.Hosts {
 		return toldHosts{Hosts: hosts, states: states}
 	})
 	ctx := t.Context()
@@ -533,11 +586,40 @@ func TestOwnerRecordsASuspendedMachineAndThawsIt(t *testing.T) {
 	states <- environment.GrantSuspended
 	require.Eventually(t, func() bool { return r.environments.snapshot().State == model.AttemptEnvironmentSuspended }, eventually, tick)
 
-	// A thaw resumes the same machine where it was.
-	r.environments.desire(model.AttemptEnvironmentDesiredRunning)
-	r.poke()
-	states <- environment.GrantRunning
-	r.running()
+	// Lose the resume wake and fail the first read even as the unchanged
+	// grant keeps notifying the owner.
+	readErr := errors.New("temporary environment read error")
+	r.environments.mu.Lock()
+	r.environments.row.Desired = model.AttemptEnvironmentDesiredRunning
+	r.environments.row.Revision++
+	r.environments.readErr = readErr
+	r.environments.mu.Unlock()
+	noiseCtx, stopNoise := context.WithCancel(ctx)
+	noiseDone := make(chan struct{})
+	go func() {
+		defer close(noiseDone)
+		for {
+			select {
+			case <-noiseCtx.Done():
+				return
+			case states <- environment.GrantSuspended:
+			}
+		}
+	}()
+	defer func() { stopNoise(); <-noiseDone }()
+	require.Eventually(t, func() bool {
+		return r.environments.snapshot().State == model.AttemptEnvironmentRunning
+	}, bound, tick, "the owner thaws without a wake")
+	require.True(t, r.runtime.Holds(r.attemptID))
+	r.mu.Lock()
+	reports := slices.Clone(r.reports)
+	r.mu.Unlock()
+	require.Contains(t, reports, readErr)
+	select {
+	case <-r.runtimeLeases.renewed:
+	case <-time.After(bound):
+		t.Fatal("the held lease was not renewed")
+	}
 	grants, err := r.host.ListGrants(ctx)
 	require.NoError(t, err)
 	require.Len(t, grants, 1)
@@ -545,6 +627,22 @@ func TestOwnerRecordsASuspendedMachineAndThawsIt(t *testing.T) {
 	require.Zero(t, r.environments.snapshot().Incarnation)
 	require.NoError(t, r.host.WriteGuest(ctx, r.grant(), "src/after.txt", []byte("after")))
 	require.Eventually(t, r.workspaceHolds("src/after.txt", "after"), eventually, tick)
+
+	r.environments.desire(model.AttemptEnvironmentDesiredEnded)
+	select {
+	case lease := <-r.runtimeLeases.released:
+		require.EqualValues(t, 7, lease.Fence)
+	case <-time.After(bound):
+		t.Fatal("the owner did not release its lease after a missed termination wake")
+	}
+	final := r.environments.snapshot()
+	require.True(t, final.Done())
+	require.False(t, r.runtime.Holds(r.attemptID))
+	grants, err = r.host.ListGrants(ctx)
+	require.NoError(t, err)
+	for _, grant := range grants {
+		require.Equal(t, execenv.GrantRevoked, grant.State)
+	}
 }
 
 func TestOwnerReportsThePathsItDidNotStore(t *testing.T) {

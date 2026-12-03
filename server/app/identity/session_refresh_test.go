@@ -65,8 +65,7 @@ func TestAuthenticationRefreshUsesControlledRuntimeAndPreservesReplayEffects(t *
 				require.Equal(t, access, tokens.AccessToken, "tokens = %#v, want controlled credentials", tokens)
 				require.Equal(t, refresh, tokens.RefreshToken, "tokens = %#v, want controlled credentials", tokens)
 			}
-			require.True(t, persistence.rotatedAt.Equal(at), "rotation time = %v idle = %v", persistence.rotatedAt, persistence.rotatedIdleExpiry)
-			require.True(t, persistence.rotatedIdleExpiry.Equal(at.Add(2*time.Hour)), "rotation time = %v idle = %v", persistence.rotatedAt, persistence.rotatedIdleExpiry)
+			require.Equal(t, 2*time.Hour, persistence.rotationInput.IdleTTL)
 			// Contract: the rotation publishes exactly one effect.
 			require.Equal(t, []realtimetest.Method{test.wantEffect}, publishedMethods(effects), "effect")
 		})

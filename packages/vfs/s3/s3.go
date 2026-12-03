@@ -332,16 +332,20 @@ func (f *FS) Copy(ctx context.Context, source, destination string, options vfs.T
 	if err != nil {
 		return vfs.Info{}, vfs.Error(op, source+" -> "+destination, translateError(err))
 	}
-	modifiedAt := uploaded.LastModified.UTC()
-	if modifiedAt.IsZero() {
-		modifiedAt = time.Now().UTC()
+	// CopyObject does not return the object's size. Read the current
+	// destination with the copied ETag and check its version as well.
+	statOptions := minio.StatObjectOptions{}
+	if err = statOptions.SetMatchETag(uploaded.ETag); err != nil {
+		return vfs.Info{}, vfs.Error(op, destination, translateError(err))
 	}
-	return vfs.Info{
-		Path:       destination,
-		Size:       uploaded.Size,
-		ModifiedAt: modifiedAt,
-		Revision:   revision(uploaded.VersionID, uploaded.ETag),
-	}, nil
+	info, err := f.client.StatObject(ctx, f.bucket, f.key(destination), statOptions)
+	if err != nil {
+		return vfs.Info{}, vfs.Error(op, destination, translateError(err))
+	}
+	if revision(info.VersionID, info.ETag) != revision(uploaded.VersionID, uploaded.ETag) {
+		return vfs.Info{}, vfs.Error(op, destination, vfs.ErrConflict)
+	}
+	return objectInfo(destination, info), nil
 }
 
 func (f *FS) Move(ctx context.Context, source, destination string, options vfs.TransferOptions) (vfs.Info, error) {

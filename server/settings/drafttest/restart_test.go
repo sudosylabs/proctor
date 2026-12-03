@@ -50,15 +50,21 @@ func TestServerDraftBindsAndChecksThePublicHostname(t *testing.T) {
 
 func TestDatabaseDraftReservesRecoveryConnection(t *testing.T) {
 	cfg := config.Default()
-	cfg.Database.MaxOpenConnections = 10
-	cfg.Database.ControlConnections = 2
-	maximum := int64(33)
+	cfg.Database.MaxOpenConnections = 47
+	cfg.Database.ControlConnections = 4
+	reserved := int64(0)
 	probe := Database(func(context.Context) (store.DatabaseCapacity, error) {
-		return store.DatabaseCapacity{Nodes: 3, Maximum: maximum}, nil
+		return store.DatabaseCapacity{Nodes: 2, Maximum: 100, Reserved: reserved}, nil
 	})
-	require.True(t, probe(t.Context(), cfg)[0].Passed)
-	maximum--
 	require.False(t, probe(t.Context(), cfg)[0].Passed)
+	cfg.Database.MaxOpenConnections = 45
+	require.True(t, probe(t.Context(), cfg)[0].Passed)
+	reserved = 2
+	require.False(t, probe(t.Context(), cfg)[0].Passed)
+	reserved = 0
+	cfg.Database.MaxOpenConnections = 46
+	require.False(t, probe(t.Context(), cfg)[0].Passed)
+
 }
 
 func TestClusterDraftChecksUDPAndKeys(t *testing.T) {

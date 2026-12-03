@@ -54,8 +54,10 @@ func Database(capacity func(context.Context) (store.DatabaseCapacity, error)) Te
 		if capacity != nil {
 			limits, err := capacity(ctx)
 			// Leave at least one connection available for operator recovery.
-			remaining := limits.Maximum - int64(cfg.Database.ControlConnections) - 1
-			check.Passed = err == nil && limits.Nodes > 0 && remaining >= 0 && int64(cfg.Database.MaxOpenConnections) <= remaining/limits.Nodes
+			remaining := limits.Maximum - limits.Reserved - 1
+			if err == nil && limits.Nodes > 0 && remaining >= 0 {
+				check.Passed = int64(cfg.Database.MaxOpenConnections) <= remaining/limits.Nodes-int64(cfg.Database.ControlConnections)
+			}
 		}
 		return []Check{check}
 	}

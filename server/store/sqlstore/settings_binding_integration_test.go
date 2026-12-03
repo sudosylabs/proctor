@@ -47,5 +47,8 @@ func TestDatabaseDraftReadsPostgresCapacity(t *testing.T) {
 	var expected int64
 	require.NoError(t, db.GetMaster().Get(t.Context(), &expected, `SELECT current_setting('max_connections')::bigint`))
 	require.Equal(t, expected, capacity.Maximum)
+	var reserved int64
+	require.NoError(t, db.GetMaster().Get(t.Context(), &reserved, `SELECT sum(setting::bigint) FROM pg_settings WHERE name IN ('superuser_reserved_connections','reserved_connections')`))
+	require.Equal(t, reserved, capacity.Reserved)
 	require.Equal(t, int64(1), capacity.Nodes, "the answering node needs a connection pool")
 }

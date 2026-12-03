@@ -19,8 +19,9 @@ import (
 
 // DatabaseCapacity describes the installation-wide connection budget on the main PostgreSQL server.
 type DatabaseCapacity struct {
-	Nodes   int64 `db:"nodes"`
-	Maximum int64 `db:"maximum"`
+	Nodes    int64 `db:"nodes"`
+	Maximum  int64 `db:"maximum"`
+	Reserved int64 `db:"reserved"`
 }
 
 type SettingsAuthorKind string

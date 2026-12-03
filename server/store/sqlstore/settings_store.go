@@ -624,6 +624,8 @@ func (s SQLSettingsStore) DeleteCertificate(ctx context.Context, name string) er
 func (s SQLSettingsStore) DatabaseCapacity(ctx context.Context) (store.DatabaseCapacity, error) {
 	var capacity store.DatabaseCapacity
 	err := s.GetMaster().Get(ctx, &capacity, `SELECT GREATEST(COUNT(*),1) AS nodes,
- current_setting('max_connections')::bigint AS maximum FROM serving_node_leases WHERE expires_at > clock_timestamp()`)
+ current_setting('max_connections')::bigint AS maximum,
+ current_setting('superuser_reserved_connections')::bigint + COALESCE(current_setting('reserved_connections',true)::bigint,0) AS reserved
+ FROM serving_node_leases WHERE expires_at > `+sqlClockNow, s.GetMaster().clock().offsetMicroseconds())
 	return capacity, err
 }

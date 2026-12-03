@@ -231,7 +231,7 @@
       "sha256": "97124ae88383d1220994d57118d689e73a36401eb832c1ce7b15723984e716b7"
     }
   ],
-  "go:github.com/mattermost/logr/v2@v2.0.25": [
+  "go:github.com/mattermost/logr/v2@v2.0.26": [
     {
       "file": "release/github.com-mattermost-logr-v2-LICENSE-f5e71ca0.txt",
       "sha256": "f5e71ca0e2768e8e82aa13902e01845361b812e4561fab92c506ec80d4a1e294"
@@ -559,7 +559,7 @@
       "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
     }
   ],
-  "go:golang.org/x/image@v0.47.0": [
+  "go:golang.org/x/image@v0.48.0": [
     {
       "file": "release/golang.org-x-crypto-LICENSE-911f8f57.txt",
       "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
@@ -571,7 +571,7 @@
       "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
     }
   ],
-  "go:golang.org/x/oauth2@v0.37.0": [
+  "go:golang.org/x/oauth2@v0.38.0": [
     {
       "file": "release/golang.org-x-crypto-LICENSE-911f8f57.txt",
       "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
@@ -621,12 +621,6 @@
     {
       "file": "release/gopkg.in-ini.v1-LICENSE-f6918bd9.txt",
       "sha256": "f6918bd93ffe07f4b2c61b8287c32cb3122e08aed0be50f1c7d0eddc87877a8f"
-    }
-  ],
-  "go:gopkg.in/natefinch/lumberjack.v2@v2.0.0": [
-    {
-      "file": "release/gopkg.in-natefinch-lumberjack.v2-LICENSE-9622cbfd.txt",
-      "sha256": "9622cbfd055d92991dcf523a256840424cc6356eab93beb4a93a973dec046492"
     }
   ],
   "go:modernc.org/libc@v1.22.4": [

@@ -5913,7 +5913,12 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
         SELECT 1 FROM serving_node_leases lease
         LEFT JOIN node_settings status ON status.node_id = lease.node_id
         WHERE lease.expires_at > checked_at
-          AND (status.applied_revisions ->> 'VFS')::bigint IS DISTINCT FROM applied_target
+          AND EXISTS (
+              SELECT 1 FROM revision_settings revision WHERE revision.category = 'VFS'
+                AND revision.revision > COALESCE((status.applied_revisions ->> 'VFS')::bigint, 0)
+                AND revision.revision <= applied_target
+                AND revision.changed_paths && ARRAY['VFS.Backend','VFS.Local.Root','VFS.S3.Endpoint','VFS.S3.Bucket','VFS.S3.Prefix']::text[]
+          )
     )
 $$;
 

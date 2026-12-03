@@ -37,9 +37,8 @@ func TestSettingsStorageMoveRequiresEmptyInstallation(t *testing.T) {
 	require.NoError(t, err)
 	ring, err := store.OpenSettingsKeyRing(keys, seed.WrappingKey)
 	require.NoError(t, err)
-	move := func(root string) error {
+	save := func(path string) error {
 		t.Helper()
-		cfg.VFS.Local.Root = root
 		doc, err := ring.SealCategory("VFS", cfg)
 		require.NoError(t, err)
 		audit, err := db.Audit().Save(ctx, &model.AuditEvent{ActorID: actor.ID, Action: string(model.ActionConfigurationChange),
@@ -49,10 +48,11 @@ func TestSettingsStorageMoveRequiresEmptyInstallation(t *testing.T) {
 		require.NoError(t, err)
 		revisions := readSettingsRevisions(t, persistence)
 		_, err = persistence.Save(ctx, &store.SettingsSave{Category: "VFS", ExpectedRevision: revisions["VFS"], ExpectedRevisions: revisions, AuditID: audit.ID,
-			Value: doc, Author: store.SettingsAuthor{Kind: store.SettingsAuthorUser, UserID: actor.ID}, ChangedPaths: []string{"VFS.Local.Root"}})
+			Value: doc, Author: store.SettingsAuthor{Kind: store.SettingsAuthorUser, UserID: actor.ID}, ChangedPaths: []string{path}})
 		return err
 	}
-	require.NoError(t, move(t.TempDir()))
+	cfg.VFS.S3.Bucket = "new-bucket"
+	require.NoError(t, save("VFS.S3.Bucket"))
 	node := store.SettingsNode{NodeID: model.NewID(), SettingsKeyID: seed.WrappingKey.ID(), DataKeyID: keys[0].DataKeyID, AppliedRevisions: map[string]int64{"VFS": 1}}
 	lease := store.ServingNodeLeaseClaim{NodeID: node.NodeID, LeaseID: model.NewID(), Lifetime: time.Minute}
 	_, err = db.ServingNodeLease().Upsert(ctx, &lease)
@@ -92,7 +92,12 @@ func TestSettingsStorageMoveRequiresEmptyInstallation(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, upload())
 	var conflict *store.ErrConflict
-	require.ErrorAs(t, move(t.TempDir()), &conflict)
+	cfg.VFS.Local.Root = t.TempDir()
+	require.ErrorAs(t, save("VFS.Local.Root"), &conflict)
 	require.Equal(t, "storage move", conflict.Constraint)
 	require.Equal(t, int64(2), readSettingsRevisions(t, persistence)["VFS"])
+	cfg.VFS.S3.SecretKey = "rotated-test-key"
+	require.NoError(t, save("VFS.S3.SecretKey"))
+	require.NoError(t, persistence.CheckStorageUpload(ctx))
+	require.NoError(t, upload())
 }

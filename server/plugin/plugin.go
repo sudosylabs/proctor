@@ -53,6 +53,12 @@ type Reconfigurer interface {
 	Reconfigure(ctx context.Context, host Host) error
 }
 
+// SecretValidator checks the same secret document at activation and during a settings draft test.
+// Implementations must not change live state or include input in errors.
+type SecretValidator interface {
+	ValidateSecrets(context.Context, json.RawMessage) error
+}
+
 // Manifest names a plugin.
 type Manifest struct {
 	// ID is the plugin's stable identifier and its key in the Plugins

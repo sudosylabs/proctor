@@ -17,6 +17,12 @@ import (
 	"github.com/sudosylabs/proctor/server/settings"
 )
 
+// DatabaseCapacity describes the installation-wide connection budget on the main PostgreSQL server.
+type DatabaseCapacity struct {
+	Nodes   int64 `db:"nodes"`
+	Maximum int64 `db:"maximum"`
+}
+
 type SettingsAuthorKind string
 
 const (
@@ -141,6 +147,7 @@ type SettingsCertificate struct {
 // SettingsStore owns the configuration revision and its author record. Values
 // crossing this boundary contain only sealed forms of declared secrets.
 type SettingsStore interface {
+	DatabaseCapacity(context.Context) (DatabaseCapacity, error)
 	CheckStorageUpload(context.Context) error
 	ListPending(context.Context) ([]PendingSettings, error)
 	PendingDraft(context.Context, string) (PendingSettingsDraft, error)

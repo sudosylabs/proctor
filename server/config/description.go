@@ -94,7 +94,7 @@ func (c Category) Description() (SettingsDescription, bool) {
 	key := "settings.schema.categories." + settingSnakeCase(string(c))
 	result := SettingsDescription{
 		Category: c, LabelKey: key + ".label", HelpKey: key + ".help",
-		Permission: c.ManagePermission(), EditableInDesktop: isLiveCategory(c),
+		Permission: c.ManagePermission(), EditableInDesktop: true,
 	}
 	if field.Type.Kind() == reflect.Struct {
 		result.Fields = describeChildren(field.Type, string(c))

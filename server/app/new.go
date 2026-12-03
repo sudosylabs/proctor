@@ -126,6 +126,12 @@ func New(deps Dependencies) (*App, error) {
 				"Tracing":        drafttest.Tracing,
 				"Localization":   drafttest.Localization(deps.SupportsLocale),
 				"FileContent":    drafttest.Validation,
+				"Server":         drafttest.Server(deps.RunningSettings),
+				"Cluster":        drafttest.Cluster(deps.RunningSettings),
+				"Database":       drafttest.Database(deps.Store.Settings().DatabaseCapacity),
+				"Cache":          drafttest.Redis,
+				"VFS":            drafttest.FileStorage,
+				"Plugins":        drafttest.Plugins(deps.CompiledPluginIDs, deps.ValidatePluginSecrets),
 			},
 			Account: shared.attempts.AccountSettingsTest,
 		})

@@ -27,6 +27,29 @@ func LocalizationDefinitions() []localization.Definition {
 		}
 	}
 	for _, outcome := range []string{
+		"server_listener.failed",
+		"server_listener.passed",
+		"server_http_listener.failed",
+		"server_http_listener.passed",
+		"server_tls_pair.failed",
+		"server_tls_pair.passed",
+		"server_tls_host.failed",
+		"server_tls_host.passed",
+		"database_capacity.failed",
+		"database_capacity.passed",
+		"cluster_keys.failed",
+		"cluster_keys.passed",
+		"cluster_listener.failed",
+		"cluster_listener.passed",
+		"redis_ping.failed",
+		"redis_ping.passed",
+		"local_directory.failed",
+		"local_directory.passed",
+		"s3_object.failed",
+		"s3_object.passed",
+		"plugin_secrets.failed",
+		"plugin_secrets.passed",
+
 		"execution_host.failed",
 		"execution_host.passed",
 

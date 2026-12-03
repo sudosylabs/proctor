@@ -9,6 +9,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/administration"
@@ -30,6 +31,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/operational"
 	"github.com/sudosylabs/proctor/server/app/user"
 	"github.com/sudosylabs/proctor/server/cluster"
+	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/secretseal"
@@ -61,6 +63,9 @@ type FileContent interface {
 // Dependencies are the capabilities the server package supplies to New. App
 // never holds platform.Service.
 type Dependencies struct {
+	RunningSettings       func() config.Config
+	ValidatePluginSecrets func(context.Context, string, json.RawMessage) error
+	CompiledPluginIDs     func() []string
 	MetricsServingAddress func(string) bool
 	SupportsLocale        func(string) bool
 	LiveAuthentication    *identity.LiveAuthentication

@@ -39,3 +39,13 @@ func TestSettingsProviderBindingSurvivesJSONBAndRequiresSameIssuer(t *testing.T)
 	moved := bytes.Replace(stored, []byte("first.example.edu"), []byte("second.example.edu"), 1)
 	require.Error(t, sealer.OpenCategory("Authentication", moved, &cfg), "a changed issuer must require a new secret")
 }
+
+func TestDatabaseDraftReadsPostgresCapacity(t *testing.T) {
+	db := openTestStore(t)
+	capacity, err := db.Settings().DatabaseCapacity(t.Context())
+	require.NoError(t, err)
+	var expected int64
+	require.NoError(t, db.GetMaster().Get(t.Context(), &expected, `SELECT current_setting('max_connections')::bigint`))
+	require.Equal(t, expected, capacity.Maximum)
+	require.Equal(t, int64(1), capacity.Nodes, "the answering node needs a connection pool")
+}

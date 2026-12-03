@@ -134,6 +134,7 @@ const (
 	methodCreatePreview                            methodName = "create_preview"
 	methodCreateRevisionUpload                     methodName = "create_revision_upload"
 	methodCreateUpload                             methodName = "create_upload"
+	methodDatabaseCapacity                         methodName = "database_capacity"
 	methodDatabaseNow                              methodName = "database_now"
 	methodDecide                                   methodName = "decide"
 	methodDecision                                 methodName = "decision"
@@ -1693,6 +1694,12 @@ func (s *timedInstitutionStore) Archive(arg0 context.Context, arg1 *store.Instit
 func (s *timedSystemActivityStore) Read(arg0 context.Context) (store.SystemActivityCounts, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSystemActivity, methodRead), func(callCtx context.Context) (store.SystemActivityCounts, error) {
 		return s.next.Read(callCtx)
+	})
+}
+
+func (s *timedSettingsStore) DatabaseCapacity(arg0 context.Context) (store.DatabaseCapacity, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSettings, methodDatabaseCapacity), func(callCtx context.Context) (store.DatabaseCapacity, error) {
+		return s.next.DatabaseCapacity(callCtx)
 	})
 }
 

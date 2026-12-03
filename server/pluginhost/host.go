@@ -282,6 +282,9 @@ func (h *Host) reconfigure(ctx context.Context, e *entry, want wanted) bool {
 	}
 	view := &registrar{host: h, entry: e, settings: want.settings, secrets: want.secrets}
 	err := e.callWithin(ctx, h.timeout, "reconfigure", func(bounded context.Context) error {
+		if validator, ok := e.plugin.(plugin.SecretValidator); ok && validator.ValidateSecrets(bounded, view.Secrets()) != nil {
+			return errors.New("plugin secrets are invalid")
+		}
 		return reconfigurer.Reconfigure(bounded, view)
 	})
 	if err != nil {
@@ -303,6 +306,9 @@ func (h *Host) activate(ctx context.Context, e *entry, want wanted) {
 	e.mu.Unlock()
 	registration := &registrar{host: h, entry: e, settings: want.settings, secrets: want.secrets, open: true}
 	err := e.callWithin(ctx, h.timeout, "activate", func(bounded context.Context) error {
+		if validator, ok := e.plugin.(plugin.SecretValidator); ok && validator.ValidateSecrets(bounded, registration.Secrets()) != nil {
+			return errors.New("plugin secrets are invalid")
+		}
 		return e.plugin.Activate(bounded, registration)
 	})
 	registration.close()
@@ -453,4 +459,40 @@ func (r *registrar) close() {
 	r.mu.Lock()
 	r.open = false
 	r.mu.Unlock()
+}
+
+// PluginIDs returns the compiled plugins, including those currently disabled.
+func (h *Host) PluginIDs() []string {
+	var ids []string
+	if h != nil {
+		for _, e := range h.entries {
+			ids = append(ids, e.manifest.ID)
+		}
+	}
+	return ids
+}
+
+// ValidateSecrets asks the plugin's activation validator about an unsaved document.
+func (h *Host) ValidateSecrets(ctx context.Context, id string, document json.RawMessage) error {
+	if h != nil {
+		for _, e := range h.entries {
+			if e.manifest.ID != id {
+				continue
+			}
+			validator, ok := e.plugin.(plugin.SecretValidator)
+			if !ok {
+				if len(plugin.PresentDocument(document)) == 0 {
+					return nil
+				}
+				return errors.New("plugin has no draft secret validator")
+			}
+			return e.callWithin(ctx, h.timeout, "validate secrets", func(bounded context.Context) error {
+				if validator.ValidateSecrets(bounded, slices.Clone(document)) != nil {
+					return errors.New("plugin secrets are invalid")
+				}
+				return nil
+			})
+		}
+	}
+	return ErrUnknownPlugin
 }

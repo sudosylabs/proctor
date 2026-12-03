@@ -1196,6 +1196,12 @@ func (s *systemActivityStore) Read(ctx context.Context) (store.SystemActivityCou
 	})
 }
 
+func (s *settingsStore) DatabaseCapacity(ctx context.Context) (store.DatabaseCapacity, error) {
+	return retryCall1(ctx, s.layer, func() (store.DatabaseCapacity, error) {
+		return s.SettingsStore.DatabaseCapacity(ctx)
+	})
+}
+
 func (s *settingsStore) ListCategories(ctx context.Context) ([]store.SettingsCategory, error) {
 	return retryCall1(ctx, s.layer, func() ([]store.SettingsCategory, error) {
 		return s.SettingsStore.ListCategories(ctx)

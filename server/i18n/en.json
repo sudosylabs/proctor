@@ -4700,6 +4700,30 @@
     "translation": "The CAS validation endpoint check passed."
   },
   {
+    "id": "settings.check.cluster_keys.failed",
+    "translation": "A cluster encryption key could not be decoded."
+  },
+  {
+    "id": "settings.check.cluster_keys.passed",
+    "translation": "The cluster encryption keys decoded successfully."
+  },
+  {
+    "id": "settings.check.cluster_listener.failed",
+    "translation": "This node cannot bind the cluster address."
+  },
+  {
+    "id": "settings.check.cluster_listener.passed",
+    "translation": "This node can bind the cluster address."
+  },
+  {
+    "id": "settings.check.database_capacity.failed",
+    "translation": "The database connection budget cannot accommodate this change and a recovery connection."
+  },
+  {
+    "id": "settings.check.database_capacity.passed",
+    "translation": "The database connection budget leaves room for recovery."
+  },
+  {
     "id": "settings.check.deadline.failed",
     "translation": "The test reached its time limit."
   },
@@ -4710,6 +4734,14 @@
   {
     "id": "settings.check.execution_host.passed",
     "translation": "This execution host answered an authenticated request."
+  },
+  {
+    "id": "settings.check.local_directory.failed",
+    "translation": "This node could not write and remove a probe file in the directory."
+  },
+  {
+    "id": "settings.check.local_directory.passed",
+    "translation": "This node wrote and removed a probe file in the directory."
   },
   {
     "id": "settings.check.log_file.failed",
@@ -4750,6 +4782,62 @@
   {
     "id": "settings.check.oidc_jwks.passed",
     "translation": "The OIDC signing key set check passed."
+  },
+  {
+    "id": "settings.check.plugin_secrets.failed",
+    "translation": "The plugin could not validate the proposed secrets."
+  },
+  {
+    "id": "settings.check.plugin_secrets.passed",
+    "translation": "The plugin accepted the proposed secrets."
+  },
+  {
+    "id": "settings.check.redis_ping.failed",
+    "translation": "The Redis authentication, database selection or ping failed."
+  },
+  {
+    "id": "settings.check.redis_ping.passed",
+    "translation": "Redis answered a ping on the selected database."
+  },
+  {
+    "id": "settings.check.s3_object.failed",
+    "translation": "The object store probe could not be written, read and deleted."
+  },
+  {
+    "id": "settings.check.s3_object.passed",
+    "translation": "The object store probe was written, read and deleted."
+  },
+  {
+    "id": "settings.check.server_http_listener.failed",
+    "translation": "This node cannot bind the HTTP redirect address."
+  },
+  {
+    "id": "settings.check.server_http_listener.passed",
+    "translation": "This node can serve the HTTP redirect address."
+  },
+  {
+    "id": "settings.check.server_listener.failed",
+    "translation": "This node cannot bind the server address."
+  },
+  {
+    "id": "settings.check.server_listener.passed",
+    "translation": "This node can serve the server address."
+  },
+  {
+    "id": "settings.check.server_tls_host.failed",
+    "translation": "The certificate does not cover the public URL hostname."
+  },
+  {
+    "id": "settings.check.server_tls_host.passed",
+    "translation": "The certificate covers the public URL hostname."
+  },
+  {
+    "id": "settings.check.server_tls_pair.failed",
+    "translation": "The TLS certificate and private key do not match or could not be read."
+  },
+  {
+    "id": "settings.check.server_tls_pair.passed",
+    "translation": "The TLS certificate matches its private key."
   },
   {
     "id": "settings.check.smtp.failed",

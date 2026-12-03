@@ -149,6 +149,11 @@ func composeConsumers(
 	if capabilities.configuration != nil {
 		applicationDeps.CurrentExecutionEnabled = func() bool { return capabilities.configuration.Get().Execution.Enabled }
 	}
+	if capabilities.configuration != nil {
+		applicationDeps.RunningSettings = capabilities.configuration.Get
+	}
+	applicationDeps.ValidatePluginSecrets = capabilities.plugins.ValidateSecrets
+	applicationDeps.CompiledPluginIDs = capabilities.plugins.PluginIDs
 	applicationDeps.MetricsServingAddress = capabilities.metrics.ServingAddress
 	applicationDeps.SupportsLocale = localizer.SupportsLocale
 	applicationDeps.AssistantCluster = capabilities.cluster

@@ -265,6 +265,7 @@ JobStore.NextDue                                           always
 JobStore.QueueDepth                                        always
 
 
+SettingsStore.DatabaseCapacity                             always
 SettingsStore.ListCategories                               always
 SettingsStore.ListHistory                                  always
 SettingsStore.ListHistoryPage                              always

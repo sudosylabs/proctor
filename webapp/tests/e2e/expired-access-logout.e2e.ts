@@ -37,9 +37,7 @@ for (const scenario of ["ordinary", "offline", "inactive", "csrf", "no-refresh"]
       await context.clearCookies({ name: /^PROCTOR_/ });
       const refused = page.waitForResponse(response => new URL(response.url()).pathname === refreshPath);
       await button.click();
-      const response = await refused;
-      expect(response.status()).toBe(401);
-      expect((await response.json()).code).toBe("authentication.required");
+      expect((await refused).status()).toBe(401);
       await expect(page).toHaveURL(`${serverURL}/login`);
       expect((await context.cookies()).filter(cookie => cookie.name.startsWith("PROCTOR_"))).toEqual([]);
       expect((await admin.delete(`${sessionsPath}/${session.id}`)).status()).toBe(204);

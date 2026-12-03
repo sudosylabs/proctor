@@ -133,8 +133,9 @@ export async function signOutSecuritySession(): Promise<SecurityMutationResult> 
     if (failure.kind !== "no_session") return failure;
 
     const refresh = await apiClient.POST("/api/v1/auth/refresh");
+    const refreshCode = readProblemValue(refresh.error)?.code;
     if (refresh.response.status === 401 &&
-      readProblemValue(refresh.error)?.code === "authentication.token_invalid") {
+      (refreshCode === "authentication.required" || refreshCode === "authentication.token_invalid")) {
       return { kind: "success" };
     }
     if (refresh.response.status !== 200) return securityFailure(refresh.error, refresh.response.status);

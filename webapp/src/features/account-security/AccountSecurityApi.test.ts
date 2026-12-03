@@ -165,16 +165,17 @@ describe("signing out with a surviving refresh credential", () => {
     expect(post).toHaveBeenNthCalledWith(3, "/api/v1/auth/logout");
   });
 
-  it("accepts a rejected refresh credential as terminal", async () => {
-    const post = vi.spyOn(apiClient, "POST")
-      .mockResolvedValueOnce(absent())
-      .mockResolvedValueOnce(apiResult(401, { problemCode: "authentication.token_invalid" }));
-    await expect(signOutSecuritySession()).resolves.toEqual({ kind: "success" });
-    expect(post).toHaveBeenCalledTimes(2);
-  });
+  it.each(["authentication.required", "authentication.token_invalid"])(
+    "finishes sign-out when refresh returns %s", async (problemCode) => {
+      const post = vi.spyOn(apiClient, "POST")
+        .mockResolvedValueOnce(absent())
+        .mockResolvedValueOnce(apiResult(401, { problemCode }));
+      await expect(signOutSecuritySession()).resolves.toEqual({ kind: "success" });
+      expect(post).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it.each([
-    [401, "authentication.required", "no_session"],
     [403, "authentication.csrf.invalid", "unavailable"],
     [500, "authentication.internal", "unavailable"],
   ])("returns a failure for refresh status %s and code %s", async (status, problemCode, kind) => {

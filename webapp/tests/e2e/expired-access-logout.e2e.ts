@@ -10,7 +10,7 @@ import { serverURL } from "./support/environment";
 const logoutPath = "/api/v1/auth/logout";
 const refreshPath = "/api/v1/auth/refresh";
 
-for (const scenario of ["ordinary", "offline", "inactive", "csrf"] as const) {
+for (const scenario of ["ordinary", "offline", "inactive", "csrf", "no-refresh"] as const) {
   test(`sign out without the access cookie (${scenario})`, async ({ page, context }) => {
     const account = await invitedAccount();
     const admin = await administratorSession();
@@ -33,6 +33,18 @@ for (const scenario of ["ordinary", "offline", "inactive", "csrf"] as const) {
     ]);
     const csrf = surviving.find(cookie => cookie.name === "PROCTOR_CSRF")!;
 
+    if (scenario === "no-refresh") {
+      await context.clearCookies({ name: /^PROCTOR_/ });
+      const refused = page.waitForResponse(response => new URL(response.url()).pathname === refreshPath);
+      await button.click();
+      const response = await refused;
+      expect(response.status()).toBe(401);
+      expect((await response.json()).code).toBe("authentication.required");
+      await expect(page).toHaveURL(`${serverURL}/login`);
+      expect((await context.cookies()).filter(cookie => cookie.name.startsWith("PROCTOR_"))).toEqual([]);
+      expect((await admin.delete(`${sessionsPath}/${session.id}`)).status()).toBe(204);
+      return;
+    }
     if (scenario === "inactive") {
       const revoked = await admin.delete(`${sessionsPath}/${session.id}`);
       expect(revoked.status()).toBe(204);

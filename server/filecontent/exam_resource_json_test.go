@@ -148,7 +148,7 @@ func TestExamResourceJSONRejectsTransientNumberReadErrors(t *testing.T) {
 func TestExamResourceJSONKeepsConstantAllocations(t *testing.T) {
 	allocations := func(members int) float64 {
 		body := "[" + strings.Repeat(`{"a":1},`, members) + "null]"
-		return testing.AllocsPerRun(3, func() {
+		return testing.AllocsPerRun(100, func() {
 			require.NoError(t, validateExamResourceJSON(strings.NewReader(body)))
 		})
 	}

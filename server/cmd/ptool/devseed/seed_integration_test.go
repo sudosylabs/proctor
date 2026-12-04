@@ -222,8 +222,14 @@ func TestDevelopmentSeedIntegration(t *testing.T) {
 			path := "/api/v1/users/" + state.Accounts[alias].UserID + "/profile-picture?size=" + size
 			content, headers, readErr := r.request(origin, "GET", path, admin, "", nil, nil)
 			require.NoError(t, readErr, "profile picture %s/%s unavailable", alias, size)
-			require.Equal(t, "image/webp", headers.Get("Content-Type"), "profile picture %s/%s unavailable", alias, size)
 			require.True(t, pictureETag(headers.Get("ETag")), "profile picture %s/%s unavailable", alias, size)
+			if !state.Accounts[alias].SeededCustomPicture {
+				// Without an upload the server draws the default picture on each request.
+				require.Equal(t, "image/svg+xml", headers.Get("Content-Type"), "default picture %s/%s unavailable", alias, size)
+				require.True(t, bytes.HasPrefix(content, []byte("<svg")), "default picture %s/%s unavailable", alias, size)
+				continue
+			}
+			require.Equal(t, "image/webp", headers.Get("Content-Type"), "profile picture %s/%s unavailable", alias, size)
 			require.GreaterOrEqual(t, len(content), 12, "profile picture %s/%s unavailable", alias, size)
 			require.Equal(t, "WEBP", string(content[8:12]), "profile picture %s/%s unavailable", alias, size)
 		}

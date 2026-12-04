@@ -85,10 +85,11 @@ func (r *ExamAttemptHelpAnswerResult) ConsistentWith(input *ExamAttemptHelpAnswe
 		r.Request.Validate() == nil
 }
 
-// ExamAttemptHelpSummary is how an attempt has used its help requests.
-// Waiting is set only while the attempt is active, suspended or ready; LastAnswer is
-// the most recent answered request.
+// ExamAttemptHelpSummary is how an attempt has used its help requests against
+// the limit its admission revision set. Waiting is set only while the attempt
+// is not yet submitted; LastAnswer is the most recent answered request.
 type ExamAttemptHelpSummary struct {
+	Limit      int
 	Used       int
 	Waiting    *model.HelpRequest
 	LastAnswer *model.HelpRequest

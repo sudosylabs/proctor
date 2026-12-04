@@ -818,7 +818,6 @@ type CandidateRuntimeCapabilities struct {
 // The answer never names the manager.
 type CandidateHelpCapability struct {
 	Enabled bool
-	Limit   int
 	ExamAttemptHelpSummary
 }
 
@@ -1282,14 +1281,9 @@ type SittingCandidateStatusItem struct {
 	Presence                SittingCandidatePresence
 	Suspension              *SittingCandidateSuspension
 	IntegrityAttentionCount int64
-	// WaitingHelp is the candidate's help request waiting for an answer.
-	WaitingHelp *SittingCandidateHelpRequest
-}
-
-// SittingCandidateHelpRequest is a waiting help request on the board.
-type SittingCandidateHelpRequest struct {
-	ID          model.HelpRequestID
-	RequestedAt time.Time
+	// Help is how the candidate's attempt has used its help requests. It is
+	// nil when the candidate has no attempt.
+	Help *ExamAttemptHelpSummary
 }
 
 type SittingCandidateStatusPage struct {
@@ -1391,7 +1385,8 @@ type ExamAttemptParticipationStore interface {
 	RequestHelp(context.Context, *ExamAttemptHelpRequestCreation, *CommandIdempotency) (*ExamAttemptHelpRequestResult, error)
 }
 
-// ExamAttemptSupervisionStore commits manager suspensions and reallow decisions.
+// ExamAttemptSupervisionStore commits a manager's decisions on one attempt:
+// suspensions, reallows and answers to help requests.
 type ExamAttemptSupervisionStore interface {
 	// SuspendAttempt applies a manager's kick: it ends the active
 	// participation, closes its connection, and opens a manual suspension on
@@ -1402,7 +1397,7 @@ type ExamAttemptSupervisionStore interface {
 	// from. It keeps all evidence and creates no participation.
 	ReallowAttempt(context.Context, *ExamAttemptReallow, *CommandIdempotency) (*ExamAttemptReallowResult, error)
 	// AnswerHelpRequest acknowledges or disregards a waiting help request of
-	// an active or suspended attempt. The first answer wins; answering a
+	// an attempt that is not yet submitted. The first answer wins; answering a
 	// request that is no longer waiting is a conflict.
 	AnswerHelpRequest(context.Context, *ExamAttemptHelpAnswer, *CommandIdempotency) (*ExamAttemptHelpAnswerResult, error)
 }

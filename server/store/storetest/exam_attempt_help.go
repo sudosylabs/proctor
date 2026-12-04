@@ -104,6 +104,7 @@ func TestExamAttemptHelpStore(t *testing.T, ss store.Store) {
 
 	snapshot, err := ss.ExamAttemptView().Get(ctx, fixture.examID, attemptID)
 	require.NoError(t, err)
+	require.Equal(t, 2, snapshot.Help.Limit)
 	require.Equal(t, 1, snapshot.Help.Used)
 	require.NotNil(t, snapshot.Help.Waiting)
 	require.Equal(t, first.Request.ID, snapshot.Help.Waiting.ID)
@@ -112,8 +113,12 @@ func TestExamAttemptHelpStore(t *testing.T, ss store.Store) {
 		ReallowAuthorized: true, IncludeCounts: true, Limit: 50})
 	require.NoError(t, err)
 	require.Len(t, statuses.Items, 1)
-	require.NotNil(t, statuses.Items[0].WaitingHelp)
-	require.Equal(t, first.Request.ID, statuses.Items[0].WaitingHelp.ID)
+	boardHelp := statuses.Items[0].Help
+	require.NotNil(t, boardHelp)
+	require.Equal(t, 2, boardHelp.Limit)
+	require.Equal(t, 1, boardHelp.Used)
+	require.NotNil(t, boardHelp.Waiting)
+	require.Equal(t, first.Request.ID, boardHelp.Waiting.ID)
 	require.NotNil(t, statuses.Counts)
 	require.Equal(t, int64(1), statuses.Counts.HelpWaiting)
 
@@ -221,6 +226,40 @@ func TestExamAttemptHelpSurvivesSuspension(t *testing.T, ss store.Store) {
 
 	_, _, err = answerHelp(t, ctx, ss, fixture, fixture.manager.ID, connected.Attempt.ID, waiting.Request.ID, model.HelpRequestAcknowledged, "help-ack-suspended")
 	require.NoError(t, err)
+}
+
+// TestExamAttemptHelpClosesWithTheAttempt verifies that a request still
+// waiting when the attempt is submitted can no longer be answered.
+func TestExamAttemptHelpClosesWithTheAttempt(t *testing.T, ss store.Store) {
+	t.Helper()
+	ctx := context.Background()
+	fixture := newExamAttemptFixtureWithHelp(t, ctx, ss, model.HelpPolicy{Enabled: true, Requests: 3})
+	connected, proof := connectHelpCandidate(t, ctx, ss, fixture)
+	waiting, err := requestHelp(ctx, ss, fixture, proof, "help-before-end")
+	require.NoError(t, err)
+
+	submissions := ss.ExamSubmission()
+	request := store.ExamSubmissionManagerEndRequest{ExamID: fixture.examID, SittingID: fixture.sitting.ID,
+		AttemptID: connected.Attempt.ID, ActorUserID: fixture.manager.ID,
+		ExpectedAttemptRevision: connected.Attempt.Revision, PrivateReason: "time is up"}
+	preparation, err := submissions.PrepareManagerEnd(ctx, request)
+	require.NoError(t, err)
+	input := &store.ExamSubmissionManagerEnd{Request: request, Target: preparation.Target,
+		SubmissionID: model.NewSubmissionID(), ReceiptCode: model.NewSubmissionReceiptCode(),
+		AuditEventID: saveExamSittingAudit(t, ctx, ss, fixture.manager.ID, fixture.examID, fixture.unitID).ID, AuditAt: preparation.SealAt}
+	attachManagerEndedSubmissionReceipt(t, fixture.candidate, input)
+	_, err = submissions.EndByManager(ctx, input,
+		examCommand(fixture.manager.ID, store.ExamSubmissionManagerEndOperation, "help-end", "help-end"))
+	require.NoError(t, err)
+
+	_, _, err = answerHelp(t, ctx, ss, fixture, fixture.manager.ID, connected.Attempt.ID, waiting.Request.ID, model.HelpRequestAcknowledged, "help-ack-ended")
+	var conflict *store.ErrConflict
+	require.ErrorAs(t, err, &conflict)
+	require.Equal(t, "exam_attempt_state", conflict.Constraint)
+	snapshot, err := ss.ExamAttemptView().Get(ctx, fixture.examID, connected.Attempt.ID)
+	require.NoError(t, err)
+	require.Nil(t, snapshot.Help.Waiting, "a submitted attempt shows no waiting request")
+	require.Equal(t, 1, snapshot.Help.Used)
 }
 
 // connectionProof is the proof without its participation fence, as reads take it.

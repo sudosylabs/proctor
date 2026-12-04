@@ -2393,13 +2393,13 @@ CREATE UNIQUE INDEX exam_attempt_suspensions_one_active_key
 -- A help request is a candidate asking the exam's managers for help. An
 -- attempt has at most one waiting request; a manager acknowledges or
 -- disregards it. Sequence numbers the attempt's requests against the exam's
--- limit, which is at most 20.
+-- limit, which the help policy in Go owns.
 CREATE TABLE exam_attempt_help_requests (
     id varchar(26) PRIMARY KEY,
     exam_attempt_id varchar(26) NOT NULL,
     participation_id varchar(26) NOT NULL,
     generation bigint NOT NULL CHECK (generation > 0),
-    sequence integer NOT NULL CHECK (sequence BETWEEN 1 AND 20),
+    sequence integer NOT NULL CHECK (sequence > 0),
     state varchar(16) NOT NULL CHECK (state IN ('waiting', 'acknowledged', 'disregarded')),
     requested_at timestamptz NOT NULL,
     answered_at timestamptz,

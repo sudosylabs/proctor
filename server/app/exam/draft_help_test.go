@@ -77,3 +77,17 @@ func TestConfigureDraftHelpNoChangeIsNotPersisted(t *testing.T) {
 	require.Nil(t, fixture.persistence.helpUpdate)
 	require.Empty(t, fixture.publisher.Calls())
 }
+
+func TestConfigureDraftHelpUsesExplicitOverrideWithoutManagerMembership(t *testing.T) {
+	t.Parallel()
+	fixture := newAuthoringFixture(t)
+	_, err := fixture.service.ConfigureExamDraftHelp(context.Background(), fixture.inv, ConfigureDraftHelpCommand{
+		ExamID: fixture.examID, ExpectedDraftRevision: 1, Help: model.HelpPolicy{Enabled: true, Requests: 2}, IdempotencyKey: "test-key",
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{decided(model.ActionExamManageOverride, fixture.examResource(), model.AuditStatusSuccess)}, fixture.decisions())
+	require.NotNil(t, fixture.persistence.helpUpdate)
+	require.True(t, fixture.persistence.helpUpdate.ManagerOverride)
+	accesstest.RequireContract(t, *fixture.order, []string{"store.get"},
+		"store.access", "grants", "decision:exam.manage.override:success", "audit-begin:exam.manage.override", "store.update_help", "effect.updated")
+}

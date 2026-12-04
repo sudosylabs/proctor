@@ -683,7 +683,7 @@ func candidateRuntimeCapabilities(
 			AcknowledgementRequired: len(pendingCapabilities) != 0,
 		},
 		Departure: store.CandidateDepartureCapability{Allowed: false, Reason: "attempt_in_progress"},
-		Help:      store.CandidateHelpCapability{Enabled: policy.Help.Enabled, Limit: policy.Help.Requests, ExamAttemptHelpSummary: help},
+		Help:      store.CandidateHelpCapability{Enabled: policy.Help.Enabled, ExamAttemptHelpSummary: help},
 	}, browserProjection, nil
 }
 

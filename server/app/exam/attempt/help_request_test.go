@@ -67,13 +67,14 @@ func TestRequestHelpPassesTheLiveParticipationAndTellsManagersAfterCommit(t *tes
 	require.NotContains(t, fmt.Sprintf("%#v", prepared.values), access.ContinuityCredential)
 	require.Equal(t, store.ExamAttemptHelpRequestOperation, f.persistence.idempotency.Operation)
 
-	// The decision is recorded before the request commits, and managers hear
-	// of it only after.
+	// The decision is recorded before the request commits; managers and the
+	// candidate's other screens hear of it only after.
 	require.Equal(t, []string{"decision:exam.sitting.participate:success", "help.request", "effects"}, f.order)
 	pub := published(t)
 	require.Equal(t, []realtimetest.Call{
 		pub(realtime.NewExamAttemptHelpRequestedEvent(f.sitting.ExamID, f.sitting.ID, f.userID, request)),
 		sittingBoardChangedCall(t, f.sitting.ExamID, f.sitting.ID),
+		pub(realtime.NewCandidateExamActivityChangedEvent(f.userID)),
 	}, f.publisher.Calls())
 }
 

@@ -101,7 +101,7 @@ func candidateStatusCTE(
 					AND open_connection.state = 'open'
 			) AS open_connection_count,
 			suspension.id AS suspension_id, suspension.candidate_reason AS suspension_reason,
-			help.id AS help_request_id, help.requested_at AS help_requested_at,
+			help.id AS help_request_id,
 			(
 				SELECT COUNT(*)
 				FROM exam_attempt_suspensions active_suspension

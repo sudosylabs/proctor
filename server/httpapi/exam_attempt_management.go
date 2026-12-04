@@ -178,13 +178,6 @@ func sittingCandidateStatusCountsFrom(counts *store.SittingCandidateStatusCounts
 	}
 }
 
-func sittingCandidateWaitingHelp(help *store.SittingCandidateHelpRequest) *examAttemptHelpWaitingResponse {
-	if help == nil {
-		return nil
-	}
-	return &examAttemptHelpWaitingResponse{ID: help.ID.String(), RequestedAt: model.FormatRFC3339(help.RequestedAt)}
-}
-
 // sittingCandidateStatusFilter reads the board filters: presence_state may
 // repeat, check takes only failing and attention only true.
 func sittingCandidateStatusFilter(values url.Values) (store.SittingCandidateStatusFilter, error) {
@@ -284,7 +277,7 @@ type sittingCandidateStatusItemResponse struct {
 	Presence                sittingCandidatePresenceResponse     `json:"presence"`
 	Suspension              *sittingCandidateSuspensionResponse  `json:"suspension"`
 	IntegrityAttentionCount int64                                `json:"integrity_attention_count"`
-	WaitingHelp             *examAttemptHelpWaitingResponse      `json:"waiting_help"`
+	Help                    *managerExamAttemptHelpResponse      `json:"help"`
 	// DesktopSetup is present before the sitting opens.
 	DesktopSetup *sittingCandidateDesktopSetupResponse `json:"desktop_setup,omitempty"`
 	// AcknowledgedAt is when the candidate acknowledged the sitting's current
@@ -591,7 +584,10 @@ func (h examAttemptHandlers) listCandidateStatuses(request route.Request) (route
 			Presence:                sittingCandidatePresenceResponse{State: item.Presence.State},
 			NativeSecurity:          nativeSecuritySummaryFrom(item.NativeSecurity),
 			IntegrityAttentionCount: item.IntegrityAttentionCount,
-			WaitingHelp:             sittingCandidateWaitingHelp(item.WaitingHelp),
+		}
+		if item.Help != nil {
+			help := managerHelpResponse(*item.Help)
+			mapped.Help = &help
 		}
 		if item.Presence.LastLeaseRenewedAt.Valid {
 			value := model.FormatRFC3339(item.Presence.LastLeaseRenewedAt.Time)

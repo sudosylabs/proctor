@@ -62,7 +62,7 @@ func (s *SQLExamAttemptSupervisionStore) SuspendAttempt(
 		return nil, store.NewErrInvalidInput("exam_attempt", "manual_suspension", nil)
 	}
 
-	guard := &store.ExamAttemptReallow{
+	guard := attemptManagerScope{
 		ExamID:          input.ExamID,
 		SittingID:       input.SittingID,
 		AttemptID:       input.AttemptID,
@@ -73,7 +73,7 @@ func (s *SQLExamAttemptSupervisionStore) SuspendAttempt(
 		command:      command,
 		auditEventID: input.AuditEventID,
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (examAttemptManualSuspensionOutcome, error) {
-			if err := guardExamAttemptReallowAuthority(ctx, tx, guard, true); err != nil {
+			if err := guardAttemptManagerAuthority(ctx, tx, guard, true); err != nil {
 				return examAttemptManualSuspensionOutcome{}, err
 			}
 			return suspendExamAttemptByManager(ctx, tx, input)
@@ -84,7 +84,7 @@ func (s *SQLExamAttemptSupervisionStore) SuspendAttempt(
 			return value, decodeOutcome(encoded, &value)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value examAttemptManualSuspensionOutcome, originalAuditID string) error {
-			if err := guardExamAttemptReallowAuthority(ctx, tx, guard, false); err != nil {
+			if err := guardAttemptManagerAuthority(ctx, tx, guard, false); err != nil {
 				return err
 			}
 			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptManualSuspensionAudit(value, true, originalAuditID))

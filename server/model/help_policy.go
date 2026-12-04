@@ -7,6 +7,8 @@
 
 package model
 
+import "fmt"
+
 // HelpPolicyMaximumRequests bounds how many help requests one attempt may
 // make, so a creator can't hand a candidate an unbounded way to call managers.
 const HelpPolicyMaximumRequests = 20
@@ -27,7 +29,7 @@ func (p HelpPolicy) Validate() error {
 		return nil
 	}
 	if p.Requests < 1 || p.Requests > HelpPolicyMaximumRequests {
-		return invalidModelError("HelpPolicy.Validate", "exam_policy_set", "help.requests", "must be from 1 to 20", "")
+		return invalidModelError("HelpPolicy.Validate", "exam_policy_set", "help.requests", fmt.Sprintf("must be from 1 to %d", HelpPolicyMaximumRequests), "")
 	}
 	return nil
 }

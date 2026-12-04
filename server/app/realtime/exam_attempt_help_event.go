@@ -34,24 +34,10 @@ func NewExamAttemptHelpRequestedEvent(
 	candidateID model.UserID,
 	request model.HelpRequest,
 ) (Event, error) {
-	if !examID.IsValid() || !sittingID.IsValid() || !candidateID.IsValid() ||
-		request.Validate() != nil || request.State != model.HelpRequestWaiting {
-		return Event{}, errors.New("manager help request event requires a valid waiting request")
+	if request.State != model.HelpRequestWaiting {
+		return Event{}, errors.New("manager help request event requires a waiting request")
 	}
-	data, err := json.Marshal(examAttemptHelpData{
-		ExamID: examID.String(), ExamSittingID: sittingID.String(), ExamAttemptID: request.AttemptID.String(),
-		CandidateID: candidateID.String(), HelpRequestID: request.ID.String(), Sequence: request.Sequence,
-		State: string(request.State), RequestedAt: model.FormatRFC3339(request.RequestedAt),
-	})
-	if err != nil {
-		return Event{}, err
-	}
-	return Event{
-		Name:     examAttemptHelpRequestedMessage.name,
-		Action:   model.ActionExamSittingView,
-		Resource: model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()},
-		Data:     data,
-	}, nil
+	return newManagerHelpEvent(examAttemptHelpRequestedMessage.name, examID, sittingID, candidateID, request)
 }
 
 // NewExamAttemptHelpAnsweredEvent tells the sitting's managers that a request
@@ -62,21 +48,38 @@ func NewExamAttemptHelpAnsweredEvent(
 	candidateID model.UserID,
 	request model.HelpRequest,
 ) (Event, error) {
-	if !examID.IsValid() || !sittingID.IsValid() || !candidateID.IsValid() ||
-		request.Validate() != nil || !request.State.IsAnswer() {
-		return Event{}, errors.New("manager help answer event requires a valid answered request")
+	if !request.State.IsAnswer() {
+		return Event{}, errors.New("manager help answer event requires an answered request")
 	}
-	data, err := json.Marshal(examAttemptHelpData{
+	return newManagerHelpEvent(examAttemptHelpAnsweredMessage.name, examID, sittingID, candidateID, request)
+}
+
+// newManagerHelpEvent carries the request to everyone who may view the
+// sitting; answered_at is present once the request is answered.
+func newManagerHelpEvent(
+	name string,
+	examID model.ExamID,
+	sittingID model.ExamSittingID,
+	candidateID model.UserID,
+	request model.HelpRequest,
+) (Event, error) {
+	if !examID.IsValid() || !sittingID.IsValid() || !candidateID.IsValid() || request.Validate() != nil {
+		return Event{}, errors.New("manager help event requires a valid request")
+	}
+	payload := examAttemptHelpData{
 		ExamID: examID.String(), ExamSittingID: sittingID.String(), ExamAttemptID: request.AttemptID.String(),
 		CandidateID: candidateID.String(), HelpRequestID: request.ID.String(), Sequence: request.Sequence,
 		State: string(request.State), RequestedAt: model.FormatRFC3339(request.RequestedAt),
-		AnsweredAt: model.FormatRFC3339(request.AnsweredAt.Time),
-	})
+	}
+	if request.AnsweredAt.Valid {
+		payload.AnsweredAt = model.FormatRFC3339(request.AnsweredAt.Time)
+	}
+	data, err := json.Marshal(payload)
 	if err != nil {
 		return Event{}, err
 	}
 	return Event{
-		Name:     examAttemptHelpAnsweredMessage.name,
+		Name:     name,
 		Action:   model.ActionExamSittingView,
 		Resource: model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()},
 		Data:     data,

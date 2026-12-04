@@ -5619,6 +5619,7 @@
                   "exam_id": "39kqk53i4cswfzbi7hbai1r8qg",
                   "exam_sitting_id": "889766ufjgio6kbpzjbufozksq",
                   "help": {
+                    "limit": 3,
                     "used": 0,
                     "waiting": null
                   },
@@ -5659,6 +5660,7 @@
                   "exam_id": "39kqk53i4cswfzbi7hbai1r8qg",
                   "exam_sitting_id": "889766ufjgio6kbpzjbufozksq",
                   "help": {
+                    "limit": 3,
                     "used": 0,
                     "waiting": null
                   },
@@ -5719,6 +5721,7 @@
               "exam_id": "39kqk53i4cswfzbi7hbai1r8qg",
               "exam_sitting_id": "889766ufjgio6kbpzjbufozksq",
               "help": {
+                "limit": 3,
                 "used": 0,
                 "waiting": null
               },
@@ -7343,7 +7346,7 @@
                   "submitted": 0,
                   "suspended": 0
                 },
-                "help_waiting": 0,
+                "help_waiting": 1,
                 "total": 2,
                 "with_attention": 0,
                 "with_failed_checks": 0
@@ -7367,6 +7370,14 @@
                     "username": "student.ada"
                   },
                   "current_class_membership": true,
+                  "help": {
+                    "limit": 3,
+                    "used": 1,
+                    "waiting": {
+                      "id": "tq4e8jzrd3kamhyxw1onbcs6gp",
+                      "requested_at": "2026-08-01T09:44:12Z"
+                    }
+                  },
                   "integrity_attention_count": 0,
                   "native_security": {
                     "contained": true,
@@ -7394,8 +7405,7 @@
                     "lease_expires_at": "2026-08-01T09:45:20Z",
                     "state": "connected"
                   },
-                  "suspension": null,
-                  "waiting_help": null
+                  "suspension": null
                 },
                 {
                   "attempt": null,
@@ -7405,12 +7415,12 @@
                     "username": "student.bo"
                   },
                   "current_class_membership": true,
+                  "help": null,
                   "integrity_attention_count": 0,
                   "presence": {
                     "state": "not_started"
                   },
-                  "suspension": null,
-                  "waiting_help": null
+                  "suspension": null
                 }
               ],
               "next_cursor": "eyJjYW5kaWRhdGVfdXNlcl9pZCI6ImRmYTF4MW43bWt0aHlveml3eG51cHNteWlhIn0",
@@ -23719,6 +23729,12 @@
         "additionalProperties": false,
         "description": "An Attempt's help requests, as a manager sees them.",
         "properties": {
+          "limit": {
+            "description": "How many help requests the Exam allows in one Attempt. 0 when the Exam doesn't allow them.",
+            "maximum": 20,
+            "minimum": 0,
+            "type": "integer"
+          },
           "used": {
             "description": "How many help requests the Attempt has made.",
             "maximum": 20,
@@ -23738,6 +23754,7 @@
           }
         },
         "required": [
+          "limit",
           "used",
           "waiting"
         ],
@@ -39394,6 +39411,17 @@
             "minimum": 0,
             "type": "integer"
           },
+          "help": {
+            "description": "How the candidate's Attempt has used its help requests. Null when the candidate has no Attempt.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExamAttemptHelpManagerSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "integrity_attention_count": {
             "description": "Number of integrity issues on the Attempt that still need attention, such as discrepancies not covered by a finalized Submission Review or gaps in the delivered integrity data. Zero when there is no Attempt.",
             "format": "int64",
@@ -39418,17 +39446,6 @@
                 "type": "null"
               }
             ]
-          },
-          "waiting_help": {
-            "description": "The candidate's help request that waits for an answer. Null when none is waiting.",
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/HelpRequestWaiting"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "required": [
@@ -39437,7 +39454,7 @@
           "attempt",
           "presence",
           "suspension",
-          "waiting_help",
+          "help",
           "integrity_attention_count"
         ],
         "type": "object"

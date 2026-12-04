@@ -68,8 +68,10 @@ type examAttemptHelpAnswerResponse struct {
 	AnsweredAt string `json:"answered_at"`
 }
 
-// managerExamAttemptHelpResponse is an attempt's help requests on the board.
+// managerExamAttemptHelpResponse is how an attempt has used its help
+// requests, as managers see it.
 type managerExamAttemptHelpResponse struct {
+	Limit   int                             `json:"limit"`
 	Used    int                             `json:"used"`
 	Waiting *examAttemptHelpWaitingResponse `json:"waiting"`
 }
@@ -105,7 +107,7 @@ func helpWaitingResponse(request *model.HelpRequest) *examAttemptHelpWaitingResp
 }
 
 func managerHelpResponse(summary store.ExamAttemptHelpSummary) managerExamAttemptHelpResponse {
-	return managerExamAttemptHelpResponse{Used: summary.Used, Waiting: helpWaitingResponse(summary.Waiting)}
+	return managerExamAttemptHelpResponse{Limit: summary.Limit, Used: summary.Used, Waiting: helpWaitingResponse(summary.Waiting)}
 }
 
 func candidateHelpResponse(capability store.CandidateHelpCapability) candidateHelpCapabilityResponse {

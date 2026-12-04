@@ -154,11 +154,11 @@ func (s *Service) checkProfilePicturePrecondition(
 		if expected == "" {
 			return nil, nil
 		}
-		picture, err := DefaultProfilePictureSVG(current.DefaultProfilePictureSeed)
+		_, digest, err := defaultProfilePicture(current.DefaultProfilePictureSeed)
 		if err != nil {
-			return nil, apperror.New("profile_picture.unavailable").Wrap(err)
+			return nil, err
 		}
-		if expected != fmt.Sprintf("%x", sha256.Sum256(picture)) {
+		if expected != digest {
 			return nil, apperror.New("user.conflict").WithField("resource", "profile_picture")
 		}
 		return nil, nil
@@ -437,15 +437,15 @@ func (s *Service) GetProfilePicture(
 	}
 
 	if user.CustomProfilePictureFileID.IsZero() {
-		picture, drawErr := DefaultProfilePictureSVG(user.DefaultProfilePictureSeed)
+		picture, digest, drawErr := defaultProfilePicture(user.DefaultProfilePictureSeed)
 		if drawErr != nil {
-			return nil, apperror.New("profile_picture.unavailable").Wrap(drawErr)
+			return nil, drawErr
 		}
 		return &ProfilePictureContent{
 			Body:      io.NopCloser(bytes.NewReader(picture)),
 			MediaType: "image/svg+xml",
 			Size:      int64(len(picture)),
-			ETag:      fmt.Sprintf(`"%x"`, sha256.Sum256(picture)),
+			ETag:      `"` + digest + `"`,
 		}, nil
 	}
 
@@ -474,4 +474,14 @@ func (s *Service) getProfilePictureState(ctx context.Context, userID model.UserI
 		return nil, err
 	}
 	return s.files.GetProfilePictureState(ctx, query.UserID)
+}
+
+// defaultProfilePicture draws a User's default picture and returns it with its
+// SHA-256, which is its ETag and what an upload over it must name in If-Match.
+func defaultProfilePicture(seed string) ([]byte, string, error) {
+	picture, err := DefaultProfilePictureSVG(seed)
+	if err != nil {
+		return nil, "", apperror.New("profile_picture.unavailable").Wrap(err)
+	}
+	return picture, fmt.Sprintf("%x", sha256.Sum256(picture)), nil
 }

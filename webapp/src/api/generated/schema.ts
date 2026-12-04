@@ -11866,6 +11866,8 @@ export interface components {
         };
         /** @description An Attempt's help requests, as a manager sees them. */
         ExamAttemptHelpManagerSummary: {
+            /** @description How many help requests the Exam allows in one Attempt. 0 when the Exam doesn't allow them. */
+            limit: number;
             /** @description How many help requests the Attempt has made. */
             used: number;
             /** @description The request that waits for an answer. Null when none is waiting. */
@@ -17953,6 +17955,8 @@ export interface components {
              * @description How many times Desktop reported the candidate leaving the exam, across every participation. Only for callers who may manage the Sitting.
              */
             focus_loss_count?: number;
+            /** @description How the candidate's Attempt has used its help requests. Null when the candidate has no Attempt. */
+            help: components["schemas"]["ExamAttemptHelpManagerSummary"] | null;
             /**
              * Format: int64
              * @description Number of integrity issues on the Attempt that still need attention, such as discrepancies not covered by a finalized Submission Review or gaps in the delivered integrity data. Zero when there is no Attempt.
@@ -17964,8 +17968,6 @@ export interface components {
             presence: components["schemas"]["SittingCandidatePresenceResponse"];
             /** @description The active Suspension. Null unless the Attempt is suspended. */
             suspension: components["schemas"]["SittingCandidateSuspensionResponse"] | null;
-            /** @description The candidate's help request that waits for an answer. Null when none is waiting. */
-            waiting_help: components["schemas"]["HelpRequestWaiting"] | null;
         };
         /** @description The candidate's Submission. */
         SittingCandidateSubmissionResponse: {
@@ -21498,6 +21500,7 @@ export interface components {
                  *           "exam_id": "39kqk53i4cswfzbi7hbai1r8qg",
                  *           "exam_sitting_id": "889766ufjgio6kbpzjbufozksq",
                  *           "help": {
+                 *             "limit": 3,
                  *             "used": 0,
                  *             "waiting": null
                  *           },
@@ -21538,6 +21541,7 @@ export interface components {
                  *           "exam_id": "39kqk53i4cswfzbi7hbai1r8qg",
                  *           "exam_sitting_id": "889766ufjgio6kbpzjbufozksq",
                  *           "help": {
+                 *             "limit": 3,
                  *             "used": 0,
                  *             "waiting": null
                  *           },
@@ -21595,6 +21599,7 @@ export interface components {
                  *       "exam_id": "39kqk53i4cswfzbi7hbai1r8qg",
                  *       "exam_sitting_id": "889766ufjgio6kbpzjbufozksq",
                  *       "help": {
+                 *         "limit": 3,
                  *         "used": 0,
                  *         "waiting": null
                  *       },
@@ -23068,7 +23073,7 @@ export interface components {
                  *           "submitted": 0,
                  *           "suspended": 0
                  *         },
-                 *         "help_waiting": 0,
+                 *         "help_waiting": 1,
                  *         "total": 2,
                  *         "with_attention": 0,
                  *         "with_failed_checks": 0
@@ -23092,6 +23097,14 @@ export interface components {
                  *             "username": "student.ada"
                  *           },
                  *           "current_class_membership": true,
+                 *           "help": {
+                 *             "limit": 3,
+                 *             "used": 1,
+                 *             "waiting": {
+                 *               "id": "tq4e8jzrd3kamhyxw1onbcs6gp",
+                 *               "requested_at": "2026-08-01T09:44:12Z"
+                 *             }
+                 *           },
                  *           "integrity_attention_count": 0,
                  *           "native_security": {
                  *             "contained": true,
@@ -23119,8 +23132,7 @@ export interface components {
                  *             "lease_expires_at": "2026-08-01T09:45:20Z",
                  *             "state": "connected"
                  *           },
-                 *           "suspension": null,
-                 *           "waiting_help": null
+                 *           "suspension": null
                  *         },
                  *         {
                  *           "attempt": null,
@@ -23130,12 +23142,12 @@ export interface components {
                  *             "username": "student.bo"
                  *           },
                  *           "current_class_membership": true,
+                 *           "help": null,
                  *           "integrity_attention_count": 0,
                  *           "presence": {
                  *             "state": "not_started"
                  *           },
-                 *           "suspension": null,
-                 *           "waiting_help": null
+                 *           "suspension": null
                  *         }
                  *       ],
                  *       "next_cursor": "eyJjYW5kaWRhdGVfdXNlcl9pZCI6ImRmYTF4MW43bWt0aHlveml3eG51cHNteWlhIn0",

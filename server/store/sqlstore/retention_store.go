@@ -599,7 +599,6 @@ const retentionFactsQuery = `SELECT sub.id AS submission_id, a.exam_id, a.exam_s
 				OR EXISTS(SELECT 1 FROM submission_review_waivers WHERE submission_id = sub.id)
 				OR EXISTS(SELECT 1 FROM exam_attempt_suspensions WHERE exam_attempt_id = a.id)
 				OR EXISTS(SELECT 1 FROM exam_attempt_manager_end_actions WHERE exam_attempt_id = a.id)
-				OR EXISTS(SELECT 1 FROM exam_attempt_help_requests WHERE exam_attempt_id = a.id)
 			)
 		) AS has_integrity,
 		EXISTS(

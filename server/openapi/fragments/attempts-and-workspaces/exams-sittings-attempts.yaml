@@ -451,6 +451,7 @@ components:
               created_at: '2026-08-01T09:00:11Z'
               updated_at: '2026-08-01T09:29:58Z'
             help:
+              limit: 3
               used: 0
               waiting: null
             latest_participation:
@@ -498,6 +499,7 @@ components:
                   created_at: '2026-08-01T09:00:11Z'
                   updated_at: '2026-08-01T09:29:58Z'
                 help:
+                  limit: 3
                   used: 0
                   waiting: null
                 latest_participation:
@@ -527,6 +529,7 @@ components:
                   created_at: '2026-08-01T09:00:11Z'
                   updated_at: '2026-08-01T09:29:58Z'
                 help:
+                  limit: 3
                   used: 0
                   waiting: null
                 latest_participation:

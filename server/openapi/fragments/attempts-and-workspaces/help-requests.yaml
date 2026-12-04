@@ -360,9 +360,15 @@ components:
       type: object
       additionalProperties: false
       required:
+        - limit
         - used
         - waiting
       properties:
+        limit:
+          description: How many help requests the Exam allows in one Attempt. 0 when the Exam doesn't allow them.
+          type: integer
+          minimum: 0
+          maximum: 20
         used:
           description: How many help requests the Attempt has made.
           type: integer

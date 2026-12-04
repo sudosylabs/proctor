@@ -231,16 +231,36 @@ func requestHelp(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamAttemp
 	return outcome, err
 }
 
-// helpAnswerOutcome is the stored outcome of an answer.
+// helpAnswerOutcome is the stored outcome of an answer: the request as the
+// answer left it.
 type helpAnswerOutcome struct {
-	ExamID          model.ExamID        `json:"exam_id"`
-	SittingID       model.ExamSittingID `json:"exam_sitting_id"`
-	ClassID         model.ClassID       `json:"class_id"`
-	CandidateUserID model.UserID        `json:"candidate_user_id"`
-	Request         helpRequestRow      `json:"request"`
+	ExamID           model.ExamID                 `json:"exam_id"`
+	SittingID        model.ExamSittingID          `json:"exam_sitting_id"`
+	ClassID          model.ClassID                `json:"class_id"`
+	CandidateUserID  model.UserID                 `json:"candidate_user_id"`
+	RequestID        model.HelpRequestID          `json:"help_request_id"`
+	AttemptID        model.ExamAttemptID          `json:"exam_attempt_id"`
+	ParticipationID  model.AttemptParticipationID `json:"participation_id"`
+	Generation       int64                        `json:"generation"`
+	Sequence         int                          `json:"sequence"`
+	State            model.HelpRequestState       `json:"state"`
+	RequestedAt      time.Time                    `json:"requested_at"`
+	AnsweredAt       time.Time                    `json:"answered_at"`
+	AnsweredByUserID model.UserID                 `json:"answered_by_user_id"`
 }
 
 func (helpAnswerOutcome) outcomeDocument() {}
+
+func (o helpAnswerOutcome) result() *store.ExamAttemptHelpAnswerResult {
+	return &store.ExamAttemptHelpAnswerResult{
+		ExamID: o.ExamID, SittingID: o.SittingID, ClassID: o.ClassID, CandidateUserID: o.CandidateUserID,
+		Request: model.HelpRequest{
+			ID: o.RequestID, AttemptID: o.AttemptID, ParticipationID: o.ParticipationID, Generation: o.Generation,
+			Sequence: o.Sequence, State: o.State, RequestedAt: o.RequestedAt,
+			AnsweredAt: model.OptionalTimeFrom(o.AnsweredAt), AnsweredByUserID: o.AnsweredByUserID,
+		},
+	}
+}
 
 // AnswerHelpRequest acknowledges or disregards a waiting request. The
 // attempt's row lock, taken by the manager guard, orders the answer after any
@@ -258,7 +278,7 @@ func (s *SQLExamAttemptSupervisionStore) AnswerHelpRequest(
 	if command == nil || command.Operation != store.ExamAttemptHelpAnswerOperation || command.UserID != input.ActorUserID {
 		return nil, store.NewErrInvalidInput("exam_attempt_help_request", "idempotency", nil)
 	}
-	guard := &store.ExamAttemptReallow{
+	guard := attemptManagerScope{
 		ExamID: input.ExamID, SittingID: input.SittingID, AttemptID: input.AttemptID,
 		ActorUserID: input.ActorUserID, ManagerOverride: input.ManagerOverride,
 	}
@@ -266,7 +286,7 @@ func (s *SQLExamAttemptSupervisionStore) AnswerHelpRequest(
 		command:      command,
 		auditEventID: input.AuditEventID,
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (helpAnswerOutcome, error) {
-			if err := guardExamAttemptReallowAuthority(ctx, tx, guard, true); err != nil {
+			if err := guardAttemptManagerAuthority(ctx, tx, guard, true); err != nil {
 				return helpAnswerOutcome{}, err
 			}
 			return answerHelpRequest(ctx, tx, input)
@@ -277,13 +297,13 @@ func (s *SQLExamAttemptSupervisionStore) AnswerHelpRequest(
 			return value, decodeOutcome(data, &value)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value helpAnswerOutcome, originalAuditID string) error {
-			if err := guardExamAttemptReallowAuthority(ctx, tx, guard, false); err != nil {
+			if err := guardAttemptManagerAuthority(ctx, tx, guard, false); err != nil {
 				return err
 			}
 			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, commandAudit{result: map[string]any{
 				"exam_attempt_id":         input.AttemptID.String(),
 				"help_request_id":         input.RequestID.String(),
-				"state":                   value.Request.State,
+				"state":                   value.State,
 				"idempotency_replayed":    true,
 				"original_audit_event_id": originalAuditID,
 			}})
@@ -292,14 +312,8 @@ func (s *SQLExamAttemptSupervisionStore) AnswerHelpRequest(
 	if err != nil {
 		return nil, err
 	}
-	request, err := result.Value.Request.model()
-	if err != nil {
-		return nil, err
-	}
-	answer := &store.ExamAttemptHelpAnswerResult{
-		ExamID: result.Value.ExamID, SittingID: result.Value.SittingID, ClassID: result.Value.ClassID,
-		CandidateUserID: result.Value.CandidateUserID, Request: request, Replayed: result.Replayed,
-	}
+	answer := result.Value.result()
+	answer.Replayed = result.Replayed
 	if !answer.ConsistentWith(input) {
 		return nil, invalidPersistedState("exam_attempt_help_request", "outcome", errors.New("inconsistent help answer"))
 	}
@@ -329,9 +343,7 @@ func answerHelpRequest(ctx context.Context, tx *sqlxTxWrapper, input *store.Exam
 	if err != nil {
 		return zero, fmt.Errorf("lock Exam Attempt help request: %w", err)
 	}
-	switch model.ExamAttemptState(row.AttemptState) {
-	case model.ExamAttemptActive, model.ExamAttemptSuspended, model.ExamAttemptReady:
-	default:
+	if !model.ExamAttemptState(row.AttemptState).IsUnresolved() {
 		return zero, store.NewErrConflict("exam_attempt", "exam_attempt_state", nil)
 	}
 	if row.State != string(model.HelpRequestWaiting) {
@@ -352,12 +364,12 @@ func answerHelpRequest(ctx context.Context, tx *sqlxTxWrapper, input *store.Exam
 		string(input.State), now, input.ActorUserID.String(), input.RequestID.String()); err != nil {
 		return zero, fmt.Errorf("answer Exam Attempt help request: %w", err)
 	}
-	row.State = string(input.State)
-	row.AnsweredAt = sql.NullTime{Time: now, Valid: true}
-	row.AnsweredByUserID = sql.NullString{String: input.ActorUserID.String(), Valid: true}
 	outcome := helpAnswerOutcome{
 		ExamID: input.ExamID, SittingID: input.SittingID, ClassID: model.ClassID(row.ClassID),
-		CandidateUserID: model.UserID(row.CandidateID), Request: row.helpRequestRow,
+		CandidateUserID: model.UserID(row.CandidateID), RequestID: input.RequestID, AttemptID: input.AttemptID,
+		ParticipationID: model.AttemptParticipationID(row.ParticipationID), Generation: row.Generation,
+		Sequence: row.Sequence, State: input.State, RequestedAt: model.TimeUTC(row.RequestedAt),
+		AnsweredAt: now, AnsweredByUserID: input.ActorUserID,
 	}
 	err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, commandAudit{result: map[string]any{
 		"exam_attempt_id": input.AttemptID.String(),
@@ -368,12 +380,30 @@ func answerHelpRequest(ctx context.Context, tx *sqlxTxWrapper, input *store.Exam
 	return outcome, err
 }
 
-// examAttemptHelpSummaries reads how each attempt has used its help requests.
-// A waiting request is reported only while its attempt can still be answered.
+// examAttemptHelpSummaries reads how each attempt has used its help requests
+// against the limit its admission revision set. A waiting request is reported
+// only while its attempt can still be answered.
 func examAttemptHelpSummaries(ctx context.Context, executor sqlxExecutor, attemptIDs []string) (map[string]store.ExamAttemptHelpSummary, error) {
 	summaries := make(map[string]store.ExamAttemptHelpSummary, len(attemptIDs))
 	if len(attemptIDs) == 0 {
 		return summaries, nil
+	}
+	var policies []struct {
+		AttemptID string `db:"exam_attempt_id"`
+		Canonical []byte `db:"policy_canonical"`
+	}
+	if err := executor.Select(ctx, &policies, `SELECT a.id AS exam_attempt_id, r.policy_canonical
+		FROM exam_attempts a
+		JOIN exam_revisions r ON r.id = a.admission_revision_id
+		WHERE a.id = ANY(?)`, pq.Array(attemptIDs)); err != nil {
+		return nil, fmt.Errorf("read Exam Attempt help policies: %w", err)
+	}
+	for _, row := range policies {
+		policy, err := model.DecodeExamPolicySet(row.Canonical)
+		if err != nil {
+			return nil, invalidPersistedState("exam_revision", "policy_canonical", err)
+		}
+		summaries[row.AttemptID] = store.ExamAttemptHelpSummary{Limit: policy.Help.Requests}
 	}
 	var rows []struct {
 		helpRequestRow
@@ -395,8 +425,7 @@ func examAttemptHelpSummaries(ctx context.Context, executor sqlxExecutor, attemp
 		summary.Used++
 		switch {
 		case request.State == model.HelpRequestWaiting:
-			switch model.ExamAttemptState(row.AttemptState) {
-			case model.ExamAttemptActive, model.ExamAttemptSuspended, model.ExamAttemptReady:
+			if model.ExamAttemptState(row.AttemptState).IsUnresolved() {
 				summary.Waiting = &request
 			}
 		case summary.LastAnswer == nil || request.Sequence > summary.LastAnswer.Sequence:

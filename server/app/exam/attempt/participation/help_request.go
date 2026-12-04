@@ -114,9 +114,14 @@ func (s *Service) publishHelpRequested(ctx context.Context, stored *store.ExamAt
 	if err != nil {
 		return err
 	}
+	activity, err := realtime.NewCandidateExamActivityChangedEvent(stored.CandidateUserID)
+	if err != nil {
+		return err
+	}
 	return errors.Join(
 		s.publisher.Publish(ctx, event),
 		examnotify.PublishSittingBoardChanged(ctx, s.publisher, stored.ExamID, stored.SittingID),
+		s.publisher.Publish(ctx, activity),
 	)
 }
 

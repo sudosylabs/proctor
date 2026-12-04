@@ -29,31 +29,29 @@ type JobAttemptStatus string
 type JobDedupePolicy string
 
 const (
-	JobTypeProfilePictureGenerateDefault JobType = "profile_picture.generate_default"
-	JobTypeProfilePictureReconcile       JobType = "profile_picture.reconcile_defaults"
-	JobTypeFilePurgeExpiredContent       JobType = "file.purge_expired_content"
-	JobTypeCleanup                       JobType = "job.cleanup"
-	JobTypeRetentionReconcile            JobType = "retention.reconcile"
-	JobTypeRetentionPurge                JobType = "retention.purge"
-	JobTypeRetentionNotices              JobType = "retention.notices"
-	JobTypeRetentionExpire               JobType = "retention.expire"
-	JobTypeCommandOutcomeCleanup         JobType = "command_outcome.cleanup"
-	JobTypeAuditAttemptSweep             JobType = "audit.attempt_sweep"
-	JobTypeSessionPurgeRetired           JobType = "session.purge_retired"
-	JobTypeExamSittingLifecycle          JobType = "exam_sitting.lifecycle"
-	JobTypeExamSittingLifecycleRecovery  JobType = "exam_sitting.lifecycle_recovery"
-	JobTypeExamSittingSealing            JobType = "exam_sitting.sealing"
-	JobTypeMailDeliver                   JobType = "mail.deliver"
-	JobTypeMailDeliverCredential         JobType = "mail.deliver_credential" //nolint:gosec // G101: a Job type name, not a credential.
-	JobTypeMailCleanup                   JobType = "mail.cleanup"
-	JobTypeSettingsApply                 JobType = "settings.apply"
-	JobTypeMailRekey                     JobType = "mail.rekey"
-	JobTypeMFARekey                      JobType = "mfa.rekey"
-	JobTypeMailExpandSitting             JobType = "mail.expand_sitting"
-	JobTypeInvitationMaintenance         JobType = "invitation.maintenance"
-	JobTypeOnboardingImportParse         JobType = "onboarding_import.parse"
-	JobTypeOnboardingImportExecute       JobType = "onboarding_import.execute"
-	JobTypeStudentProgressionPreview     JobType = "student_progression.preview"
+	JobTypeFilePurgeExpiredContent      JobType = "file.purge_expired_content"
+	JobTypeCleanup                      JobType = "job.cleanup"
+	JobTypeRetentionReconcile           JobType = "retention.reconcile"
+	JobTypeRetentionPurge               JobType = "retention.purge"
+	JobTypeRetentionNotices             JobType = "retention.notices"
+	JobTypeRetentionExpire              JobType = "retention.expire"
+	JobTypeCommandOutcomeCleanup        JobType = "command_outcome.cleanup"
+	JobTypeAuditAttemptSweep            JobType = "audit.attempt_sweep"
+	JobTypeSessionPurgeRetired          JobType = "session.purge_retired"
+	JobTypeExamSittingLifecycle         JobType = "exam_sitting.lifecycle"
+	JobTypeExamSittingLifecycleRecovery JobType = "exam_sitting.lifecycle_recovery"
+	JobTypeExamSittingSealing           JobType = "exam_sitting.sealing"
+	JobTypeMailDeliver                  JobType = "mail.deliver"
+	JobTypeMailDeliverCredential        JobType = "mail.deliver_credential" //nolint:gosec // G101: a Job type name, not a credential.
+	JobTypeMailCleanup                  JobType = "mail.cleanup"
+	JobTypeSettingsApply                JobType = "settings.apply"
+	JobTypeMailRekey                    JobType = "mail.rekey"
+	JobTypeMFARekey                     JobType = "mfa.rekey"
+	JobTypeMailExpandSitting            JobType = "mail.expand_sitting"
+	JobTypeInvitationMaintenance        JobType = "invitation.maintenance"
+	JobTypeOnboardingImportParse        JobType = "onboarding_import.parse"
+	JobTypeOnboardingImportExecute      JobType = "onboarding_import.execute"
+	JobTypeStudentProgressionPreview    JobType = "student_progression.preview"
 	// JobTypeAcademicAdministrationPreviewResolve resolves the users an
 	// academic administration filter matches into a frozen preview.
 	JobTypeAcademicAdministrationPreviewResolve JobType = "academic_administration_preview.resolve"
@@ -504,8 +502,6 @@ var jobSafeStage = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
 
 // jobTypes is in declaration order.
 var jobTypes = []JobType{
-	JobTypeProfilePictureGenerateDefault,
-	JobTypeProfilePictureReconcile,
 	JobTypeFilePurgeExpiredContent,
 	JobTypeCleanup,
 	JobTypeRetentionReconcile,

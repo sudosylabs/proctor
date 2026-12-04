@@ -19,17 +19,16 @@ import (
 // InstallationBootstrap is the input of the one-time bootstrap. PasswordHash
 // is already encoded and must never be logged or audited.
 type InstallationBootstrap struct {
-	BootstrapSecretDigest    [sha256.Size]byte
-	CommandFingerprint       [sha256.Size]byte
-	Institution              *model.Institution
-	Administrator            *model.User
-	AdministratorSettings    *model.UserSettingsDocument
-	PasswordHash             string
-	Role                     *model.Role
-	RoleBinding              *model.RoleBinding
-	AccessPolicy             *model.AccessPolicy
-	AuditEvent               *model.AuditEvent
-	DefaultProfilePictureJob *model.Job
+	BootstrapSecretDigest [sha256.Size]byte
+	CommandFingerprint    [sha256.Size]byte
+	Institution           *model.Institution
+	Administrator         *model.User
+	AdministratorSettings *model.UserSettingsDocument
+	PasswordHash          string
+	Role                  *model.Role
+	RoleBinding           *model.RoleBinding
+	AccessPolicy          *model.AccessPolicy
+	AuditEvent            *model.AuditEvent
 }
 
 // SystemAdministratorRoleReconciliation adds newly registered actions to the

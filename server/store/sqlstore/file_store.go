@@ -245,13 +245,9 @@ func (s SQLFileStore) DiscardProfilePictureUpload(ctx context.Context, input *st
 			ctx,
 			&row,
 			`SELECT u.revision AS user_revision,
-				COALESCE(
-					u.custom_profile_picture_file_id, u.default_profile_picture_file_id
-				) AS active_entry_id, e.current_revision_id
+				u.custom_profile_picture_file_id AS active_entry_id, e.current_revision_id
 			FROM users u
-			JOIN file_entries e ON e.id = COALESCE(
-				u.custom_profile_picture_file_id, u.default_profile_picture_file_id
-			)
+			JOIN file_entries e ON e.id = u.custom_profile_picture_file_id
 			WHERE u.id = ?
 				AND u.archived_at IS NULL
 			FOR UPDATE OF u, e`,
@@ -589,8 +585,7 @@ func (s SQLFileStore) ListPurgeCandidates(
 						AND NOT EXISTS (
 							SELECT 1
 							FROM users u
-							WHERE u.default_profile_picture_file_id = e.id
-								OR u.custom_profile_picture_file_id = e.id
+							WHERE u.custom_profile_picture_file_id = e.id
 						)
 						AND NOT EXISTS (SELECT 1 FROM file_legal_holds h WHERE h.file_entry_id = e.id)
 					)
@@ -705,8 +700,7 @@ func (s SQLFileStore) ClaimPurgeCandidate(ctx context.Context, candidate *store.
 							AND NOT EXISTS (
 								SELECT 1
 								FROM users u
-								WHERE u.default_profile_picture_file_id = e.id
-									OR u.custom_profile_picture_file_id = e.id
+								WHERE u.custom_profile_picture_file_id = e.id
 							)
 							AND NOT EXISTS (
 								SELECT 1
@@ -972,8 +966,7 @@ func (s SQLFileStore) CompletePurge(ctx context.Context, claim *store.FilePurgeC
 				AND NOT EXISTS (
 					SELECT 1
 					FROM users u
-					WHERE u.default_profile_picture_file_id = e.id
-						OR u.custom_profile_picture_file_id = e.id
+					WHERE u.custom_profile_picture_file_id = e.id
 				)`,
 			candidate.EntryID.String(),
 		); err != nil {
@@ -1073,68 +1066,6 @@ func (s SQLFileStore) PublishProfilePicture(
 		}
 		if _, err = completeAuditEvent(ctx, tx, input.AuditEventID, model.AuditStatusSuccess, "", encoded, input.AuditAt); err != nil {
 			return nil, fmt.Errorf("complete profile picture audit: %w", err)
-		}
-
-		return &store.ProfilePicturePublicationResult{User: user, Revision: revision}, nil
-	})
-}
-
-func (s SQLFileStore) PublishDefaultProfilePicture(
-	ctx context.Context,
-	input *store.DefaultProfilePicturePublication,
-) (*store.ProfilePicturePublicationResult, error) {
-	if input == nil ||
-		!input.UserID.IsValid() ||
-		input.ExpectedUserRevision <= 0 ||
-		!input.EntryID.IsValid() ||
-		!input.RevisionID.IsValid() ||
-		!input.LeaseID.IsValid() ||
-		input.AttachedAt.IsZero() ||
-		!validProfilePictureRenditions(input.RevisionID, input.Renditions) {
-		return nil, store.NewErrInvalidInput("file", "default_profile_picture_publication", nil)
-	}
-
-	return runSQLTransaction(ctx, s.GetMaster().Begin, "default profile picture publication", func(
-		ctx context.Context,
-		tx *sqlxTxWrapper,
-	) (*store.ProfilePicturePublicationResult, error) {
-		revision, err := publishProfilePictureRevision(
-			ctx,
-			tx,
-			input.UserID,
-			input.EntryID,
-			input.RevisionID,
-			input.LeaseID,
-			input.Renditions,
-		)
-		if err != nil {
-			return nil, err
-		}
-
-		result, err := tx.Exec(
-			ctx,
-			`UPDATE users
-			SET default_profile_picture_file_id = ?, updated_at = GREATEST(updated_at, ?),
-				revision = revision + 1
-			WHERE id = ?
-				AND archived_at IS NULL
-				AND default_profile_picture_file_id IS NULL
-				AND revision = ?`,
-			input.EntryID.String(),
-			input.AttachedAt,
-			input.UserID.String(),
-			input.ExpectedUserRevision,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("attach default profile picture: %w", err)
-		}
-		if err = requireUserRevisionAffected(ctx, tx, result, input.UserID.String()); err != nil {
-			return nil, err
-		}
-
-		user, err := getUserByID(ctx, tx, input.UserID.String())
-		if err != nil {
-			return nil, err
 		}
 
 		return &store.ProfilePicturePublicationResult{User: user, Revision: revision}, nil
@@ -1263,9 +1194,7 @@ func (s SQLFileStore) GetProfilePictureRendition(ctx context.Context, userID mod
 		`SELECT r.id, r.file_revision_id, r.created_at, r.name, r.media_type, r.size_bytes, r.width,
 			r.height, r.sha256
 		FROM users u
-		JOIN file_entries e ON e.id = COALESCE(
-			u.custom_profile_picture_file_id, u.default_profile_picture_file_id
-		)
+		JOIN file_entries e ON e.id = u.custom_profile_picture_file_id
 		JOIN file_revisions v ON v.id = e.current_revision_id AND v.availability = 'available'
 		JOIN file_renditions r ON r.file_revision_id = v.id AND r.name = ?
 		WHERE u.id = ?
@@ -1286,9 +1215,7 @@ func (s SQLFileStore) GetProfilePictureState(ctx context.Context, userID model.U
 		`SELECT e.id AS file_entry_id, r.file_revision_id, r.id, r.created_at, r.name, r.media_type,
 			r.size_bytes, r.width, r.height, r.sha256
 		FROM users u
-		JOIN file_entries e ON e.id = COALESCE(
-			u.custom_profile_picture_file_id, u.default_profile_picture_file_id
-		)
+		JOIN file_entries e ON e.id = u.custom_profile_picture_file_id
 		JOIN file_revisions v ON v.id = e.current_revision_id AND v.availability = 'available'
 		JOIN file_renditions r ON r.file_revision_id = v.id
 		WHERE u.id = ?
@@ -1452,7 +1379,6 @@ func (s SQLFileStore) RemoveProfilePicture(ctx context.Context, input *store.Pro
 
 		encoded, err := model.EncodeAuditData(map[string]any{
 			"user_id":                user.ID.String(),
-			"active_file_entry_id":   user.DefaultProfilePictureFileID.String(),
 			"archived_file_entry_id": input.EntryID.String(),
 			"user_revision":          user.Revision,
 		})

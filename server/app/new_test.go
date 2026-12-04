@@ -225,13 +225,6 @@ func (c constructionCatalogWithJobs) CommandOutcome() store.CommandOutcomeStore 
 
 type constructionJobStoreStub struct{ store.JobStore }
 
-// constructionEnqueueJobStoreStub accepts every enqueue, as a Job Store does.
-type constructionEnqueueJobStoreStub struct{ store.JobStore }
-
-func (constructionEnqueueJobStoreStub) Enqueue(context.Context, *store.JobEnqueue) (*model.Job, bool, error) {
-	return nil, false, nil
-}
-
 type constructionUserStoreStub struct{ store.UserStore }
 type constructionExamExportStoreStub struct{ store.ExamExportStore }
 type constructionFileStoreStub struct{ store.FileStore }
@@ -254,13 +247,10 @@ func (constructionCommandOutcomeStoreStub) Has(context.Context, *store.CommandId
 	return false, nil
 }
 
-func TestJobRecipeConnectsRuntimeOperationsAndProfileWake(t *testing.T) {
+func TestJobRecipeConnectsRuntimeAndOperations(t *testing.T) {
 	t.Parallel()
 
 	wake := job.NewWaker(nil)
-	defaultJobs := jobs.NewDefaultProfilePictureJobs(jobs.DefaultProfilePictureJobsDependencies{
-		Jobs: constructionEnqueueJobStoreStub{}, Wake: wake.Wake,
-	})
 	// The operator Job service is built over the composition's authorizer
 	// and auditor, which production always has.
 	control := accesstest.New(t, accesstest.Options{})
@@ -279,13 +269,11 @@ func TestJobRecipeConnectsRuntimeOperationsAndProfileWake(t *testing.T) {
 		sharedMechanics{audit: control.Auditor},
 		control.Authorizer,
 		wake,
-		[]job.Module{jobs.ProfilePictureModule(nil, constructionUserStoreStub{}, defaultJobs, constructionJobStoreStub{}, time.Now)},
+		[]job.Module{jobs.FilesModule(jobs.FilePurgeDependencies{})},
 	)
 	require.NoError(t, err)
 	require.NotNil(t, runtime.engine, "constructed Jobs = %#v, want runtime and operations", runtime)
 	require.NotNil(t, runtime.operations, "constructed Jobs = %#v, want runtime and operations", runtime)
-	// The producer retains the same wake supplied to the runtime.
-	require.NoError(t, defaultJobs.ProposeDefaultProfilePicture(context.Background(), model.NewUserID(), time.Now()))
 	// Contract: New assembles App from this runtime.
 	values := appLiteralFieldValues(t)
 	require.Equal(t, "runtime.engine", values["jobEngine"], "assembled application did not retain the constructed Job runtime and operations")

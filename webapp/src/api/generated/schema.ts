@@ -7381,8 +7381,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get an authorized normalized profile-picture rendition
-         * @description Returns the User's profile picture as a square WebP image, served directly rather than through a public or signed storage link. The response has an ETag and may be cached privately. Send If-None-Match to get 304 when the image has not changed. Every request checks again that you can see the User, so disabled Users stay hidden from scoped viewers.
+         * Get a profile picture
+         * @description Returns the User's profile picture, served directly rather than through a public or signed storage link. A custom picture is a square WebP image at the size you ask for. A User without one gets their default picture, a square SVG drawn from their account, which is the same at every size. The response has an ETag and may be cached privately. Send If-None-Match to get 304 when the image has not changed. Every request checks again that you can see the User, so disabled Users stay hidden from scoped viewers.
          */
         get: operations["getUserProfilePicture"];
         /**
@@ -14186,7 +14186,7 @@ export interface components {
          * @description Public reason a Job or Job Attempt failed. It never carries internal error detail. The server only uses the values listed here, but later releases may add more. Clients choose their own labels and should show an unknown value in a generic way.
          * @enum {string}
          */
-        JobErrorCode: "academic_administration_preview.authorization_lost" | "academic_administration_preview.target_conflict" | "academic_administration_preview.too_many_users" | "audit.export.expired" | "audit.export.unavailable" | "database.unavailable" | "dependency.unavailable" | "exam.export.expired" | "exam.export.unavailable" | "file.backend_unavailable" | "job.canceled" | "job.checkpoint.invalid" | "job.command.invalid" | "job.invariant_failed" | "mail.delivery.conflict" | "mail.delivery.failed" | "mail.delivery.not_found" | "mail.delivery.unavailable" | "mail.message.invalid" | "mail.payload.unavailable" | "mail.rekey.fenced" | "mail.rekey.incomplete" | "mail.rekey.invariant_failed" | "mail.rekey.payload_unavailable" | "mail.rekey.primary_mismatch" | "mail.sitting.bundle_unavailable" | "mail.sitting.invalid" | "mail.sitting.recipient_unavailable" | "mail.sitting.unavailable" | "mail.transport.acceptance_uncertain" | "mail.transport.permanent" | "mail.transport.temporary" | "mail.transport.unknown" | "mfa.rekey.fenced" | "mfa.rekey.incomplete" | "mfa.rekey.invariant_failed" | "mfa.rekey.primary_mismatch" | "mfa.rekey.secret_unavailable" | "onboarding_import.authorization_lost" | "onboarding_import.file_invalid" | "retention.unavailable" | "student_progression.authorization_lost" | "student_progression.effective_date_conflict" | "student_progression.lineage_conflict" | "student_progression.roster_too_large" | "student_progression.target_conflict" | "user.not_found";
+        JobErrorCode: "academic_administration_preview.authorization_lost" | "academic_administration_preview.target_conflict" | "academic_administration_preview.too_many_users" | "audit.export.expired" | "audit.export.unavailable" | "database.unavailable" | "dependency.unavailable" | "exam.export.expired" | "exam.export.unavailable" | "file.backend_unavailable" | "job.canceled" | "job.checkpoint.invalid" | "job.command.invalid" | "job.invariant_failed" | "mail.delivery.conflict" | "mail.delivery.failed" | "mail.delivery.not_found" | "mail.delivery.unavailable" | "mail.message.invalid" | "mail.payload.unavailable" | "mail.rekey.fenced" | "mail.rekey.incomplete" | "mail.rekey.invariant_failed" | "mail.rekey.payload_unavailable" | "mail.rekey.primary_mismatch" | "mail.sitting.bundle_unavailable" | "mail.sitting.invalid" | "mail.sitting.recipient_unavailable" | "mail.sitting.unavailable" | "mail.transport.acceptance_uncertain" | "mail.transport.permanent" | "mail.transport.temporary" | "mail.transport.unknown" | "mfa.rekey.fenced" | "mfa.rekey.incomplete" | "mfa.rekey.invariant_failed" | "mfa.rekey.primary_mismatch" | "mfa.rekey.secret_unavailable" | "onboarding_import.authorization_lost" | "onboarding_import.file_invalid" | "retention.unavailable" | "student_progression.authorization_lost" | "student_progression.effective_date_conflict" | "student_progression.lineage_conflict" | "student_progression.roster_too_large" | "student_progression.target_conflict";
         /** @description One page of Jobs. */
         JobListResponse: {
             /** @description Jobs on this page, in the requested order. */
@@ -14280,7 +14280,7 @@ export interface components {
          * @description Type of a background Job. The server only uses the values listed here, but later releases may add more. Clients choose their own labels and should show an unknown value in a generic way.
          * @enum {string}
          */
-        JobType: "academic_administration_preview.resolve" | "audit.attempt_sweep" | "audit_export.build" | "audit_export.cleanup" | "command_outcome.cleanup" | "domain_event.dispatch" | "exam_export.build" | "exam_export.cleanup" | "exam_sitting.lifecycle" | "exam_sitting.lifecycle_recovery" | "exam_sitting.sealing" | "file.purge_expired_content" | "invitation.maintenance" | "job.cleanup" | "mail.cleanup" | "mail.deliver" | "mail.deliver_credential" | "mail.expand_sitting" | "mail.rekey" | "mfa.rekey" | "onboarding_import.execute" | "onboarding_import.parse" | "profile_picture.generate_default" | "profile_picture.reconcile_defaults" | "retention.expire" | "retention.notices" | "retention.purge" | "retention.reconcile" | "session.purge_retired" | "settings.apply" | "student_progression.preview";
+        JobType: "academic_administration_preview.resolve" | "audit.attempt_sweep" | "audit_export.build" | "audit_export.cleanup" | "command_outcome.cleanup" | "domain_event.dispatch" | "exam_export.build" | "exam_export.cleanup" | "exam_sitting.lifecycle" | "exam_sitting.lifecycle_recovery" | "exam_sitting.sealing" | "file.purge_expired_content" | "invitation.maintenance" | "job.cleanup" | "mail.cleanup" | "mail.deliver" | "mail.deliver_credential" | "mail.expand_sitting" | "mail.rekey" | "mfa.rekey" | "onboarding_import.execute" | "onboarding_import.parse" | "retention.expire" | "retention.notices" | "retention.purge" | "retention.reconcile" | "session.purge_retired" | "settings.apply" | "student_progression.preview";
         /** @description One timeline entry. Exactly the member its kind names is present. */
         LiveAttemptTimelineItem: {
             /** Format: date-time */
@@ -24875,16 +24875,17 @@ export interface components {
                 "application/json": components["schemas"]["PluginResponse"];
             };
         };
-        /** @description The profile picture as a WebP image */
+        /** @description The profile picture, a WebP custom picture or the SVG default */
         ProfilePictureOK: {
             headers: {
                 /** @description Always `private, max-age=86400`. Only this caller may cache the image, for up to a day. */
                 "Cache-Control"?: string;
-                /** @description The image's SHA-256 in quotes. Send it in If-None-Match to check for changes, or in If-Match to replace or remove this custom picture. */
+                /** @description The image's SHA-256 in quotes. Send it in If-None-Match to check for changes, or in If-Match to replace this picture or remove a custom one. */
                 ETag?: string;
                 [name: string]: unknown;
             };
             content: {
+                "image/svg+xml": string;
                 "image/webp": string;
             };
         };
@@ -39177,7 +39178,7 @@ export interface operations {
     getUserProfilePicture: {
         parameters: {
             query?: {
-                /** @description Width and height of the image in pixels, 128, 256 or 512. */
+                /** @description Width and height of a custom picture in pixels, 128, 256 or 512. The default picture ignores it. */
                 size?: 128 | 256 | 512;
             };
             header?: {
@@ -39193,7 +39194,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["ProfilePictureOK"];
-            /** @description Rendition has not changed */
+            /** @description The picture has not changed */
             304: {
                 headers: {
                     [name: string]: unknown;
@@ -39212,7 +39213,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The ETag of the current custom picture, from any of its sizes, when you replace it. Omit it for the first custom upload. */
+                /** @description The ETag of the picture you are replacing. It is required over a custom picture, from any of its sizes. Over the default picture it is optional, and when sent it must be the default's ETag. */
                 "If-Match"?: string;
             };
             path: {

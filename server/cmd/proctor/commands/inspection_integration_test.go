@@ -105,14 +105,14 @@ func TestJobsCommandsReadWithoutPrintingPayloadsIntegration(t *testing.T) {
 	t.Cleanup(func() { _ = writer.Close() })
 	const sentinel = "sentinel-user-content"
 	now := model.NowUTC()
-	job, err := model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault,
+	job, err := model.NewJob(model.NewJobID(), model.JobTypeSettingsApply,
 		json.RawMessage(`{"user_id":"`+sentinel+`"}`), "dedupe-"+sentinel, now, now, 3)
 	require.NoError(t, err)
 	_, inserted, err := writer.Job().Enqueue(ctx, &store.JobEnqueue{Job: job})
 	require.NoError(t, err)
 	require.True(t, inserted)
 
-	code, stdout, stderr := executeForTest(ctx, []string{"jobs", "list", "--type", string(model.JobTypeProfilePictureGenerateDefault), "--state", "queued"}, nil, productionExecutors())
+	code, stdout, stderr := executeForTest(ctx, []string{"jobs", "list", "--type", string(model.JobTypeSettingsApply), "--state", "queued"}, nil, productionExecutors())
 	require.Equal(t, 0, code, "jobs list: stderr=%q", stderr)
 	require.Contains(t, stdout, job.ID.String())
 	require.NotContains(t, stdout, sentinel)
@@ -124,7 +124,7 @@ func TestJobsCommandsReadWithoutPrintingPayloadsIntegration(t *testing.T) {
 	for _, args := range [][]string{{"jobs", "show", job.ID.String()}, {"jobs", "show", job.ID.String(), "--json"}} {
 		code, stdout, stderr = executeForTest(ctx, args, nil, productionExecutors())
 		require.Equal(t, 0, code, "run(%q): stderr=%q", args, stderr)
-		require.Contains(t, stdout, "profile_picture.generate_default", "run(%q)", args)
+		require.Contains(t, stdout, "settings.apply", "run(%q)", args)
 		require.NotContains(t, stdout, sentinel, "run(%q)", args)
 	}
 

@@ -48,7 +48,6 @@ func TestUserRowRehydrationRejectsInvalidPersistedState(t *testing.T) {
 		mutate      func(*userRow)
 	}{
 		{name: "user id", field: "id", mutate: func(row *userRow) { row.ID = "bad" }},
-		{name: "default picture file id", field: "default_profile_picture_file_id", mutate: func(row *userRow) { row.DefaultProfilePictureFileID = sql.NullString{String: "bad", Valid: true} }},
 		{name: "custom picture file id", field: "custom_profile_picture_file_id", mutate: func(row *userRow) { row.CustomProfilePictureFileID = sql.NullString{Valid: true} }},
 		{name: "domain state", field: "email", mutate: func(row *userRow) { row.Email = "invalid" }},
 	}

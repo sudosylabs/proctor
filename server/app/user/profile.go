@@ -572,7 +572,6 @@ func scopedUserProjection(user *model.User) *model.User {
 	projected.DisabledByUserID = ""
 	projected.DisabledReason = ""
 	projected.DefaultProfilePictureSeed = ""
-	projected.DefaultProfilePictureFileID = model.FileEntryID("")
 	projected.CustomProfilePictureFileID = model.FileEntryID("")
 	return &projected
 }

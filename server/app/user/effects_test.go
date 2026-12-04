@@ -27,8 +27,8 @@ func TestProfilePictureRealtimeEffectContainsOnlySafeChangeMetadata(t *testing.T
 		Revision:                4,
 		ProfilePictureChangedAt: model.OptionalTime{Time: time.UnixMilli(500), Valid: true},
 	}
-	active := model.NewFileEntryID()
-	require.NoError(t, service.publishProfilePictureChanged(context.Background(), changed, active))
+	changed.CustomProfilePictureFileID = model.NewFileEntryID()
+	require.NoError(t, service.publishProfilePictureChanged(context.Background(), changed))
 	calls := publisher.Calls()
 	require.Len(t, calls, 2, "the picture change, then user.changed for the User's viewers")
 	require.Equal(t, "user.changed", calls[1].Event.Name)
@@ -40,7 +40,7 @@ func TestProfilePictureRealtimeEffectContainsOnlySafeChangeMetadata(t *testing.T
 	var data map[string]any
 	require.NoError(t, json.Unmarshal(calls[0].Event.Data, &data))
 	require.Len(t, data, 3)
-	require.Equal(t, active.String(), data["active_file_entry_id"])
+	require.Equal(t, "custom", data["profile_picture_kind"])
 	require.Equal(t, float64(4), data["revision"])
 	require.Equal(t, "1970-01-01T00:00:00.5Z", data["changed_at"])
 }

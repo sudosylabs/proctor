@@ -96,13 +96,6 @@ func (s SQLInstallationStore) Bootstrap(
 			return nil, insertErr
 		}
 
-		if _, insertErr := insertQueuedJob(ctx, tx, prepared.DefaultProfilePictureJob, false); insertErr != nil {
-			return nil, fmt.Errorf(
-				"enqueue bootstrap default profile picture generation: %w",
-				translateError("job", prepared.DefaultProfilePictureJob.ID.String(), insertErr),
-			)
-		}
-
 		if insertErr := insertInstallationRole(ctx, tx, prepared.Role); insertErr != nil {
 			return nil, insertErr
 		}
@@ -324,10 +317,9 @@ func mergeRequiredPermissions(existing, required []string) ([]string, []string) 
 
 type preparedInstallationBootstrap struct {
 	*model.InstallationBootstrapResult
-	credential               *model.PasswordCredential
-	auditEvent               *model.AuditEvent
-	AdministratorSettings    *model.UserSettingsDocument
-	DefaultProfilePictureJob *model.Job
+	credential            *model.PasswordCredential
+	auditEvent            *model.AuditEvent
+	AdministratorSettings *model.UserSettingsDocument
 }
 
 // prepareInstallationBootstrap stamps the installation with the node's
@@ -347,7 +339,6 @@ func prepareInstallationBootstrap(
 		input.AuditEvent == nil ||
 		input.AccessPolicy == nil ||
 		input.AdministratorSettings == nil ||
-		input.DefaultProfilePictureJob == nil ||
 		input.PasswordHash == "" ||
 		input.BootstrapSecretDigest == ([32]byte{}) ||
 		input.CommandFingerprint == ([32]byte{}) {
@@ -415,7 +406,6 @@ func prepareInstallationBootstrap(
 		credential:                  credential,
 		auditEvent:                  event,
 		AdministratorSettings:       administratorSettings,
-		DefaultProfilePictureJob:    input.DefaultProfilePictureJob,
 	}, nil
 }
 
@@ -444,9 +434,6 @@ func prepareBootstrapAdministrator(input *store.InstallationBootstrap) (*model.U
 	administrator.LastActivityAt = model.OptionalTime{}
 	administrator.DisabledAt = model.OptionalTime{}
 	if err := administrator.Validate(); err != nil {
-		return nil, nil, err
-	}
-	if err := validateUserDefaultProfilePictureJob(&administrator, input.DefaultProfilePictureJob); err != nil {
 		return nil, nil, err
 	}
 	administratorSettings := input.AdministratorSettings.Clone()

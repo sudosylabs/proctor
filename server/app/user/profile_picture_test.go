@@ -10,6 +10,7 @@ package user
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,23 +35,18 @@ import (
 
 type pictureStoreFake struct {
 	store.FileStore
-	user                *model.User
-	publication         *store.ProfilePicturePublication
-	defaultPublication  *store.DefaultProfilePicturePublication
-	defaultPublications int
-	rendition           *model.FileRendition
-	state               *store.ProfilePictureState
-	events              *[]string
-	created             bool
-	lookupName          string
-	discarded           bool
-	removal             *store.ProfilePictureRemoval
-	publishErr          error
-	// racingDefault runs in place of the first publication, as if the default
-	// picture Job had committed during the upload.
-	racingDefault func()
-	removeErr     error
-	stateErr      error
+	user        *model.User
+	publication *store.ProfilePicturePublication
+	rendition   *model.FileRendition
+	state       *store.ProfilePictureState
+	events      *[]string
+	created     bool
+	lookupName  string
+	discarded   bool
+	removal     *store.ProfilePictureRemoval
+	publishErr  error
+	removeErr   error
+	stateErr    error
 }
 
 func TestNormalizedProfilePictureEqualityRequiresTheCompleteCanonicalManifest(t *testing.T) {
@@ -95,25 +91,12 @@ func (s *pictureStoreFake) PublishProfilePicture(_ context.Context, input *store
 	if s.publishErr != nil {
 		return nil, s.publishErr
 	}
-	if s.racingDefault != nil {
-		s.racingDefault()
-		s.racingDefault = nil
-		return nil, store.NewErrConflict("users", "revision", nil)
-	}
 	if input.ExpectedUserRevision != s.user.Revision {
 		return nil, store.NewErrConflict("users", "revision", nil)
 	}
 	copy := *s.user
 	copy.CustomProfilePictureFileID = input.EntryID
 	copy.ProfilePictureChangedAt = model.OptionalTimeFrom(input.ChangedAt)
-	copy.Revision++
-	return &store.ProfilePicturePublicationResult{User: &copy, Revision: &model.FileRevision{ID: input.RevisionID, Availability: model.FileAvailabilityAvailable, Renditions: input.Renditions}}, nil
-}
-func (s *pictureStoreFake) PublishDefaultProfilePicture(_ context.Context, input *store.DefaultProfilePicturePublication) (*store.ProfilePicturePublicationResult, error) {
-	s.defaultPublication = input
-	s.defaultPublications++
-	copy := *s.user
-	copy.DefaultProfilePictureFileID = input.EntryID
 	copy.Revision++
 	return &store.ProfilePicturePublicationResult{User: &copy, Revision: &model.FileRevision{ID: input.RevisionID, Availability: model.FileAvailabilityAvailable, Renditions: input.Renditions}}, nil
 }
@@ -167,18 +150,6 @@ type pictureContentFake struct {
 	removed         bool
 }
 
-type profilePictureDefaultJobsFake struct {
-	userID model.UserID
-	count  int
-	err    error
-}
-
-func (p *profilePictureDefaultJobsFake) ProposeDefaultProfilePicture(_ context.Context, userID model.UserID, _ time.Time) error {
-	p.userID = userID
-	p.count++
-	return p.err
-}
-
 func (s *pictureContentFake) NormalizeAndStoreProfilePicture(_ context.Context, revisionID model.FileRevisionID, _ io.Reader, _ int64, at time.Time) ([]model.FileRendition, error) {
 	s.normalized = true
 	if s.events != nil {
@@ -196,26 +167,6 @@ func (s *pictureContentFake) NormalizeAndStoreProfilePicture(_ context.Context, 
 		result = append(result, *rendition)
 	}
 	return result, nil
-}
-func (s *pictureContentFake) GenerateAndStoreDefaultProfilePicture(_ context.Context, revisionID model.FileRevisionID, _ string, at time.Time) ([]model.FileRendition, error) {
-	if s.workErr != nil {
-		return nil, s.workErr
-	}
-	result := make([]model.FileRendition, 0, 3)
-	for _, size := range []int{128, 256, 512} {
-		rendition, err := model.NewFileRendition(model.NewFileRenditionID(), revisionID, fmt.Sprintf("profile_%d", size), "image/webp", 10, size, size, strings.Repeat("d", 64), at)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, *rendition)
-	}
-	return result, nil
-}
-func (s *pictureContentFake) RenderDefaultProfilePicture(context.Context, string, int) (*RenderedProfilePicture, error) {
-	if s.workErr != nil {
-		return nil, s.workErr
-	}
-	return &RenderedProfilePicture{Body: io.NopCloser(strings.NewReader("default")), MediaType: "image/webp", Size: 7, SHA256: strings.Repeat("d", 64)}, nil
 }
 func (s *pictureContentFake) OpenProfilePictureRendition(_ context.Context, revisionID model.FileRevisionID, renditionID model.FileRenditionID) (io.ReadCloser, error) {
 	s.openedRevision = revisionID
@@ -242,7 +193,7 @@ func TestUploadProfilePictureNormalizesPrivateRenditionsBeforePublishing(t *test
 	content := &pictureContentFake{events: &events}
 	nowCalls := 0
 	authorization := pictureAccess(t, &events, persistence)
-	service := newProfilePictureServiceForTest(t, persistence, content, authorization, publisherIn(&events), nil, func() time.Time {
+	service := newProfilePictureServiceForTest(t, persistence, content, authorization, publisherIn(&events), func() time.Time {
 		nowCalls++
 		return at.Add(time.Duration(nowCalls-1) * time.Minute)
 	})
@@ -279,7 +230,7 @@ func TestReplaceProfilePictureKeepsTheActiveFileEntry(t *testing.T) {
 	content := &pictureContentFake{events: &events}
 	publisher := publisherIn(&events)
 	authorization := pictureAccess(t, &events, persistence)
-	service := newProfilePictureServiceForTest(t, persistence, content, authorization, publisher, nil, func() time.Time { return at })
+	service := newProfilePictureServiceForTest(t, persistence, content, authorization, publisher, func() time.Time { return at })
 
 	updated, err := service.UploadProfilePicture(context.Background(), selfCall(user.ID), UploadProfilePictureCommand{UserID: user.ID, ExpectedRevision: user.Revision, ExpectedSHA256: strings.Repeat("b", 64), Body: strings.NewReader("image"), Size: 5})
 	require.NoError(t, err)
@@ -290,7 +241,7 @@ func TestReplaceProfilePictureKeepsTheActiveFileEntry(t *testing.T) {
 	// Contract: a replacement publishes one change for the User, naming the
 	// File Entry it kept, tells the User's viewers to refetch them, and
 	// reports no failure.
-	require.Equal(t, []realtimetest.Call{profilePictureChangedCall(updated, user.ID, user.CustomProfilePictureFileID),
+	require.Equal(t, []realtimetest.Call{profilePictureChangedCall(updated, user.ID, "custom"),
 		userChangedCall(t, user.ID)}, publisher.Calls())
 	attempt := pictureAttempt(t, authorization)
 	auditData := string(attempt.Parameters) + string(attempt.PriorState)
@@ -306,10 +257,10 @@ func TestReplaceProfilePictureRequiresCurrentETag(t *testing.T) {
 	user := &model.User{Username: "student", Email: "student@example.test"}
 	user.PrepareCreate(model.NewUserID(), time.Now())
 	user.CustomProfilePictureFileID = model.NewFileEntryID()
-	persistence := &pictureStoreFake{user: user, state: profilePictureState(user.DefaultProfilePictureFileID, strings.Repeat("d", 64))}
+	persistence := &pictureStoreFake{user: user, state: profilePictureState(user.CustomProfilePictureFileID, strings.Repeat("d", 64))}
 	events := []string{}
 	authorization := pictureAccess(t, &events, persistence)
-	service := newProfilePictureServiceForTest(t, persistence, &pictureContentFake{}, authorization, &realtimetest.Publisher{}, nil, time.Now)
+	service := newProfilePictureServiceForTest(t, persistence, &pictureContentFake{}, authorization, &realtimetest.Publisher{}, time.Now)
 
 	_, err := service.UploadProfilePicture(context.Background(), selfCall(user.ID), UploadProfilePictureCommand{UserID: user.ID, Body: strings.NewReader("image"), Size: 5})
 	require.True(t, apperror.Is(err, "request.invalid"), "Upload() error = %v, want request.invalid", err)
@@ -323,7 +274,7 @@ func TestReplaceProfilePictureRejectsAStaleETagBeforeCreatingUploadState(t *test
 	persistence := &pictureStoreFake{user: user, state: profilePictureState(user.CustomProfilePictureFileID, strings.Repeat("a", 64))}
 	events := []string{}
 	authorization := pictureAccess(t, &events, persistence)
-	service := newProfilePictureServiceForTest(t, persistence, &pictureContentFake{}, authorization, &realtimetest.Publisher{}, nil, time.Now)
+	service := newProfilePictureServiceForTest(t, persistence, &pictureContentFake{}, authorization, &realtimetest.Publisher{}, time.Now)
 
 	_, err := service.UploadProfilePicture(context.Background(), selfCall(user.ID), UploadProfilePictureCommand{UserID: user.ID, ExpectedSHA256: strings.Repeat("b", 64), Body: strings.NewReader("image"), Size: 5})
 	require.True(t, apperror.Is(err, "user.conflict"), "Upload() error = %v, want user.conflict", err)
@@ -341,7 +292,7 @@ func TestReplaceProfilePictureWithIdenticalNormalizedContentIsANoOp(t *testing.T
 	content := &pictureContentFake{events: &events}
 	publisher := publisherIn(&events)
 	authorization := pictureAccess(t, &events, persistence)
-	service := newProfilePictureServiceForTest(t, persistence, content, authorization, publisher, nil, func() time.Time { return at })
+	service := newProfilePictureServiceForTest(t, persistence, content, authorization, publisher, func() time.Time { return at })
 
 	result, err := service.UploadProfilePicture(context.Background(), selfCall(user.ID), UploadProfilePictureCommand{UserID: user.ID, ExpectedSHA256: strings.Repeat("a", 64), Body: strings.NewReader("image"), Size: 5})
 	require.NoError(t, err)
@@ -355,89 +306,67 @@ func TestReplaceProfilePictureWithIdenticalNormalizedContentIsANoOp(t *testing.T
 	require.Equal(t, fmt.Sprint(want), fmt.Sprint(events), "events")
 }
 
-func TestUploadIdenticalToGeneratedDefaultIsANoOp(t *testing.T) {
-	at := time.Now()
-	user := &model.User{Username: "student", Email: "student@example.test"}
-	user.PrepareCreate(model.NewUserID(), at.Add(-time.Hour))
-	user.DefaultProfilePictureFileID = model.NewFileEntryID()
-	events := []string{}
-	persistence := &pictureStoreFake{user: user, state: profilePictureState(user.DefaultProfilePictureFileID, strings.Repeat("a", 64)), events: &events}
-	content := &pictureContentFake{events: &events}
-	publisher := publisherIn(&events)
-	authorization := pictureAccess(t, &events, persistence)
-	service := newProfilePictureServiceForTest(t, persistence, content, authorization, publisher, nil, func() time.Time { return at })
-
-	result, err := service.UploadProfilePicture(context.Background(), selfCall(user.ID), UploadProfilePictureCommand{UserID: user.ID, ExpectedSHA256: strings.Repeat("a", 64), Body: strings.NewReader("image"), Size: 5})
-	require.NoError(t, err)
-	require.Equal(t, user.Revision, result.Revision, "default-identical upload changed visible state: result=%#v store=%#v effect=%#v", result, persistence, publisher.Calls())
-	require.True(t, persistence.discarded, "default-identical upload changed visible state: result=%#v store=%#v effect=%#v", result, persistence, publisher.Calls())
-	require.Nil(t, persistence.publication, "default-identical upload changed visible state: result=%#v store=%#v effect=%#v", result, persistence, publisher.Calls())
-	require.Empty(t, publisher.Calls(), "default-identical upload changed visible state: result=%#v store=%#v effect=%#v", result, persistence, publisher.Calls())
-	want := []string{"decision:user.profile_picture.manage:success", "create-upload", "normalize", "remove-staged", "discard-upload"}
-	require.Equal(t, fmt.Sprint(want), fmt.Sprint(events), "events")
-}
-
-func TestUploadSurvivesTheDefaultPictureJobAttachingTheDefaultItWasCheckedAgainst(t *testing.T) {
+func TestUploadOverTheDefaultChecksAnOptionalETag(t *testing.T) {
 	for _, test := range []struct {
-		name          string
-		storedDefault string
-		wantErr       bool
+		name    string
+		etag    func(*model.User) string
+		wantErr string
 	}{
-		{name: "matching default", storedDefault: strings.Repeat("b", 64)},
-		{name: "different default", storedDefault: strings.Repeat("c", 64), wantErr: true},
+		{name: "no etag", etag: func(*model.User) string { return "" }},
+		{name: "the default's etag", etag: defaultPictureSHA256},
+		{name: "a stale etag", etag: func(*model.User) string { return strings.Repeat("b", 64) }, wantErr: "user.conflict"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			at := time.Now()
 			user := &model.User{Username: "student", Email: "student@example.test"}
-			user.PrepareCreate(model.NewUserID(), at.Add(-time.Hour))
-			persistence := &pictureStoreFake{user: user}
-			persistence.racingDefault = func() {
-				defaultID := model.NewFileEntryID()
-				persistence.user.DefaultProfilePictureFileID = defaultID
-				persistence.user.Revision++
-				persistence.state = profilePictureState(defaultID, test.storedDefault)
-			}
+			user.PrepareCreate(model.NewUserID(), time.Now())
 			events := []string{}
-			authorization := pictureAccess(t, nil, persistence)
-			service := newProfilePictureServiceForTest(t, persistence, &pictureContentFake{}, authorization, publisherIn(&events), nil, func() time.Time { return at })
+			persistence := &pictureStoreFake{user: user, events: &events}
+			authorization := pictureAccess(t, &events, persistence)
+			service := newProfilePictureServiceForTest(t, persistence, &pictureContentFake{events: &events}, authorization, publisherIn(&events), time.Now)
 
-			// The caller saw the rendered default before the Job stored it.
-			result, err := service.UploadProfilePicture(context.Background(), selfCall(user.ID), UploadProfilePictureCommand{
-				UserID: user.ID, ExpectedSHA256: strings.Repeat("b", 64), Body: strings.NewReader("image"), Size: 5,
+			updated, err := service.UploadProfilePicture(context.Background(), selfCall(user.ID), UploadProfilePictureCommand{
+				UserID: user.ID, ExpectedSHA256: test.etag(user), Body: strings.NewReader("image"), Size: 5,
 			})
-			if test.wantErr {
-				require.True(t, apperror.Is(err, "user.conflict"), "UploadProfilePicture() error = %v", err)
+			if test.wantErr != "" {
+				require.True(t, apperror.Is(err, test.wantErr), "Upload() error = %v", err)
+				require.False(t, persistence.created, "a stale upload created durable upload state")
 				return
 			}
 			require.NoError(t, err)
-			require.False(t, result.CustomProfilePictureFileID.IsZero())
-			require.Equal(t, persistence.user.Revision, persistence.publication.ExpectedUserRevision)
+			require.False(t, updated.CustomProfilePictureFileID.IsZero())
+			want := []string{"decision:user.profile_picture.manage:success", "create-upload", "normalize", "audit-begin:user.profile_picture.manage", "publish", "effect", "effect"}
+			require.Equal(t, fmt.Sprint(want), fmt.Sprint(events), "events")
 		})
 	}
 }
 
-func TestRemoveProfilePictureArchivesCustomAndPublishesDefaultAfterCommit(t *testing.T) {
+func defaultPictureSHA256(user *model.User) string {
+	picture, err := DefaultProfilePictureSVG(user.DefaultProfilePictureSeed)
+	if err != nil {
+		panic(err)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(picture))
+}
+
+func TestRemoveProfilePictureArchivesCustomAndPublishesAfterCommit(t *testing.T) {
 	at := time.Date(2026, time.August, 9, 15, 0, 0, 0, time.UTC)
 	user := &model.User{Username: "student", Email: "student@example.test"}
 	user.PrepareCreate(model.NewUserID(), at.Add(-time.Hour))
 	user.CustomProfilePictureFileID = model.NewFileEntryID()
-	user.DefaultProfilePictureFileID = model.NewFileEntryID()
 	events := []string{}
 	state := profilePictureState(user.CustomProfilePictureFileID, strings.Repeat("a", 64))
 	persistence := &pictureStoreFake{user: user, state: state, events: &events}
 	publisher := publisherIn(&events)
 	authorization := pictureAccess(t, &events, persistence)
-	service := newProfilePictureServiceForTest(t, persistence, &pictureContentFake{}, authorization, publisher, nil, func() time.Time { return at })
+	service := newProfilePictureServiceForTest(t, persistence, &pictureContentFake{}, authorization, publisher, func() time.Time { return at })
 
 	updated, err := service.RemoveProfilePicture(context.Background(), selfCall(user.ID), RemoveProfilePictureCommand{UserID: user.ID, ExpectedSHA256: strings.Repeat("a", 64)})
 	require.NoError(t, err)
 	require.True(t, updated.CustomProfilePictureFileID.IsZero(), "removal result/input/effect = %#v / %#v / %#v", updated, persistence.removal, publisher.Calls())
-	require.Equal(t, user.DefaultProfilePictureFileID, updated.DefaultProfilePictureFileID, "removal result/input/effect = %#v / %#v / %#v", updated, persistence.removal, publisher.Calls())
 	require.Equal(t, user.CustomProfilePictureFileID, persistence.removal.EntryID, "removal result/input/effect = %#v / %#v / %#v", updated, persistence.removal, publisher.Calls())
-	// Contract: a removal publishes one change naming the default File Entry
-	// that is active again, tells the User's viewers to refetch them, and
-	// reports no failure.
-	require.Equal(t, []realtimetest.Call{profilePictureChangedCall(updated, user.ID, user.DefaultProfilePictureFileID),
+	// Contract: a removal publishes one change saying the default shows again,
+	// tells the User's viewers to refetch them, and reports no failure.
+	require.Equal(t, []realtimetest.Call{profilePictureChangedCall(updated, user.ID, "default"),
 		userChangedCall(t, user.ID)}, publisher.Calls())
 	want := []string{"decision:user.profile_picture.manage:success", "audit-begin:user.profile_picture.manage", "remove-with-audit", "effect", "effect"}
 	require.Equal(t, fmt.Sprint(want), fmt.Sprint(events), "events")
@@ -446,17 +375,16 @@ func TestRemoveProfilePictureArchivesCustomAndPublishesDefaultAfterCommit(t *tes
 func TestUploadAfterRemovalCreatesANewCustomFileEntry(t *testing.T) {
 	user := &model.User{Username: "student", Email: "student@example.test"}
 	user.PrepareCreate(model.NewUserID(), time.Now())
-	user.DefaultProfilePictureFileID = model.NewFileEntryID()
 	events := []string{}
-	persistence := &pictureStoreFake{user: user, state: profilePictureState(user.DefaultProfilePictureFileID, strings.Repeat("d", 64))}
+	persistence := &pictureStoreFake{user: user, events: &events}
 	authorization := pictureAccess(t, &events, persistence)
-	service := newProfilePictureServiceForTest(t, persistence, &pictureContentFake{}, authorization, &realtimetest.Publisher{}, nil, time.Now)
+	service := newProfilePictureServiceForTest(t, persistence, &pictureContentFake{}, authorization, &realtimetest.Publisher{}, time.Now)
 
-	updated, err := service.UploadProfilePicture(context.Background(), selfCall(user.ID), UploadProfilePictureCommand{UserID: user.ID, ExpectedSHA256: strings.Repeat("d", 64), Body: strings.NewReader("image"), Size: 5})
+	updated, err := service.UploadProfilePicture(context.Background(), selfCall(user.ID), UploadProfilePictureCommand{UserID: user.ID, ExpectedSHA256: defaultPictureSHA256(user), Body: strings.NewReader("image"), Size: 5})
 	require.NoError(t, err)
-	require.False(t, updated.CustomProfilePictureFileID.IsZero(), "upload reused the retained default entry: %#v / %#v", updated, persistence.publication)
-	require.NotEqual(t, user.DefaultProfilePictureFileID, updated.CustomProfilePictureFileID, "upload reused the retained default entry: %#v / %#v", updated, persistence.publication)
-	require.NotEqual(t, user.DefaultProfilePictureFileID, persistence.publication.EntryID, "upload reused the retained default entry: %#v / %#v", updated, persistence.publication)
+	require.False(t, updated.CustomProfilePictureFileID.IsZero())
+	require.Equal(t, persistence.publication.EntryID, updated.CustomProfilePictureFileID)
+	require.Contains(t, events, "create-upload", "an upload over the default starts a new file entry")
 }
 
 func TestProfilePictureAuditFailurePreventsVisibleMutationAndEvent(t *testing.T) {
@@ -467,7 +395,7 @@ func TestProfilePictureAuditFailurePreventsVisibleMutationAndEvent(t *testing.T)
 	publisher := publisherIn(&events)
 	authorization := pictureAccess(t, &events, persistence)
 	authorization.Audits.FailAttempts(errors.New("audit store is down"))
-	service := newProfilePictureServiceForTest(t, persistence, &pictureContentFake{events: &events}, authorization, publisher, nil, time.Now)
+	service := newProfilePictureServiceForTest(t, persistence, &pictureContentFake{events: &events}, authorization, publisher, time.Now)
 
 	_, err := service.UploadProfilePicture(context.Background(), selfCall(user.ID), UploadProfilePictureCommand{UserID: user.ID, Body: strings.NewReader("image"), Size: 5})
 	require.True(t, apperror.Is(err, "audit.unavailable"), "audit failure result: err=%v publication=%#v effect=%#v", err, persistence.publication, publisher.Calls())
@@ -484,7 +412,7 @@ func TestProfilePictureCommitFailureFailsAuditAndPublishesNoEvent(t *testing.T) 
 	persistence := &pictureStoreFake{user: user, events: &events, publishErr: store.NewErrConflict("profile_picture", "changed", nil)}
 	publisher := publisherIn(&events)
 	authorization := pictureAccess(t, &events, persistence)
-	service := newProfilePictureServiceForTest(t, persistence, &pictureContentFake{events: &events}, authorization, publisher, nil, time.Now)
+	service := newProfilePictureServiceForTest(t, persistence, &pictureContentFake{events: &events}, authorization, publisher, time.Now)
 
 	_, err := service.UploadProfilePicture(context.Background(), selfCall(user.ID), UploadProfilePictureCommand{UserID: user.ID, Body: strings.NewReader("image"), Size: 5})
 	attempt := pictureAttempt(t, authorization)
@@ -513,7 +441,7 @@ func TestUploadProfilePictureAuthorizationDenialHasNoSideEffects(t *testing.T) {
 	persistence := &pictureStoreFake{user: user, events: &events}
 	content := &pictureContentFake{events: &events}
 	authorization := pictureAccess(t, &events, persistence)
-	service := newProfilePictureServiceForTest(t, persistence, content, authorization, &realtimetest.Publisher{}, nil, func() time.Time { return at })
+	service := newProfilePictureServiceForTest(t, persistence, content, authorization, &realtimetest.Publisher{}, func() time.Time { return at })
 
 	// Another User changes this User's picture without user.manage.
 	_, err := service.UploadProfilePicture(context.Background(), selfCall(model.NewUserID()), UploadProfilePictureCommand{UserID: user.ID, Body: strings.NewReader("image"), Size: 5})
@@ -528,6 +456,7 @@ func TestGetProfilePictureAuthorizesAndMapsRendition(t *testing.T) {
 	userID := model.NewUserID()
 	user := &model.User{Username: "student", Email: "student@example.test"}
 	user.PrepareCreate(userID, at)
+	user.CustomProfilePictureFileID = model.NewFileEntryID()
 	revisionID := model.NewFileRevisionID()
 	rendition, err := model.NewFileRendition(model.NewFileRenditionID(), revisionID, "profile_256", "image/webp", 4, 256, 256, strings.Repeat("a", 64), at)
 	require.NoError(t, err)
@@ -535,7 +464,7 @@ func TestGetProfilePictureAuthorizesAndMapsRendition(t *testing.T) {
 	persistence := &pictureStoreFake{user: user, rendition: rendition, events: &events}
 	contentAdapter := &pictureContentFake{events: &events}
 	authorization := pictureAccess(t, &events, persistence)
-	service := newProfilePictureServiceForTest(t, persistence, contentAdapter, authorization, &realtimetest.Publisher{}, nil, func() time.Time { return at })
+	service := newProfilePictureServiceForTest(t, persistence, contentAdapter, authorization, &realtimetest.Publisher{}, func() time.Time { return at })
 
 	content, err := service.GetProfilePicture(context.Background(), selfCall(userID), GetProfilePictureQuery{UserID: userID, Size: 256})
 	require.NoError(t, err)
@@ -558,24 +487,29 @@ func TestGetProfilePictureAuthorizesAndMapsRendition(t *testing.T) {
 	require.Equal(t, []string{"grants", "grants", "decision:user.view:fail"}, events, "a refused read reaches no rendition")
 }
 
-func TestGetMissingDefaultRendersImmediatelyAndProposesDurableGeneration(t *testing.T) {
+func TestGetProfilePictureDrawsTheDefaultWithoutReadingStorage(t *testing.T) {
 	at := time.Now()
 	user := &model.User{Username: "student", Email: "student@example.test"}
 	user.PrepareCreate(model.NewUserID(), at)
 	events := []string{}
 	persistence := &pictureStoreFake{user: user, events: &events}
-	jobs := &profilePictureDefaultJobsFake{}
 	authorization := pictureAccess(t, &events, persistence)
-	service := newProfilePictureServiceForTest(t, persistence, &pictureContentFake{}, authorization, &realtimetest.Publisher{}, jobs, func() time.Time { return at })
-
-	content, err := service.GetProfilePicture(context.Background(), selfCall(user.ID), GetProfilePictureQuery{UserID: user.ID, Size: 256})
+	service := newProfilePictureServiceForTest(t, persistence, &pictureContentFake{events: &events}, authorization, &realtimetest.Publisher{}, func() time.Time { return at })
+	want, err := DefaultProfilePictureSVG(user.DefaultProfilePictureSeed)
 	require.NoError(t, err)
-	defer content.Body.Close()
-	require.Equal(t, `"`+strings.Repeat("d", 64)+`"`, content.ETag, "fallback = %#v jobs=%#v user=%#v", content, jobs, user)
-	require.Equal(t, int64(7), content.Size, "fallback = %#v jobs=%#v user=%#v", content, jobs, user)
-	require.Equal(t, 1, jobs.count, "fallback = %#v jobs=%#v user=%#v", content, jobs, user)
-	require.Equal(t, user.ID, jobs.userID, "fallback = %#v jobs=%#v user=%#v", content, jobs, user)
-	require.False(t, user.ProfilePictureChangedAt.Valid, "fallback = %#v jobs=%#v user=%#v", content, jobs, user)
+
+	for _, size := range []int{128, 256, 512} {
+		content, err := service.GetProfilePicture(context.Background(), selfCall(user.ID), GetProfilePictureQuery{UserID: user.ID, Size: size})
+		require.NoError(t, err)
+		body, err := io.ReadAll(content.Body)
+		require.NoError(t, err)
+		require.NoError(t, content.Body.Close())
+		require.Equal(t, want, body, "size %d", size)
+		require.Equal(t, "image/svg+xml", content.MediaType)
+		require.Equal(t, int64(len(want)), content.Size)
+		require.Equal(t, `"`+defaultPictureSHA256(user)+`"`, content.ETag)
+	}
+	require.Empty(t, events, "the default is drawn, not read from storage")
 }
 
 type pictureCapacityError struct{}
@@ -583,81 +517,24 @@ type pictureCapacityError struct{}
 func (pictureCapacityError) Error() string         { return "content capacity is unavailable" }
 func (pictureCapacityError) WorkCapacityExceeded() {}
 
-func TestProfilePictureCapacityRefusalDoesNotPublishOrProposeMoreWork(t *testing.T) {
-	t.Parallel()
-	for _, operation := range []string{"upload", "fallback", "default generation"} {
-		t.Run(operation, func(t *testing.T) {
-			user := &model.User{Username: "student", Email: "student@example.test"}
-			user.PrepareCreate(model.NewUserID(), time.Now())
-			events := []string{}
-			persistence := &pictureStoreFake{user: user, events: &events}
-			jobs := &profilePictureDefaultJobsFake{}
-			publisher := publisherIn(&events)
-			capacity := pictureCapacityError{}
-			content := &pictureContentFake{events: &events, workErr: fmt.Errorf("processing: %w", capacity)}
-			authorization := pictureAccess(t, &events, persistence)
-			service := newProfilePictureServiceForTest(t, persistence, content, authorization, publisher, jobs, time.Now)
-			call := selfCall(user.ID)
-			var err error
-			switch operation {
-			case "upload":
-				_, err = service.UploadProfilePicture(context.Background(), call, UploadProfilePictureCommand{UserID: user.ID, Body: strings.NewReader("image"), Size: 5})
-			case "fallback":
-				_, err = service.GetProfilePicture(context.Background(), call, GetProfilePictureQuery{UserID: user.ID, Size: 256})
-			case "default generation":
-				_, err = service.EnsureDefaultProfilePicture(context.Background(), invocation.Job(model.NewJobID(), model.NewJobAttemptID()), user.ID)
-			}
-			require.ErrorIs(t, err, capacity)
-			require.False(t, operation != "default generation" && !apperror.Is(err, "service.busy"))
-			attempts := authorization.Audits.Attempts()
-			require.Nil(t, persistence.publication, "capacity refusal published state or more work: store=%#v jobs=%#v effect=%#v audit=%#v", persistence, jobs, publisher.Calls(), attempts)
-			require.Nil(t, persistence.defaultPublication, "capacity refusal published state or more work: store=%#v jobs=%#v effect=%#v audit=%#v", persistence, jobs, publisher.Calls(), attempts)
-			require.Equal(t, 0, jobs.count, "capacity refusal published state or more work: store=%#v jobs=%#v effect=%#v audit=%#v", persistence, jobs, publisher.Calls(), attempts)
-			require.Empty(t, publisher.Calls(), "capacity refusal published state or more work: store=%#v jobs=%#v effect=%#v audit=%#v", persistence, jobs, publisher.Calls(), attempts)
-			require.Empty(t, attempts, "capacity refusal began an audit attempt")
-		})
-	}
-}
-
-func TestEnsureDefaultProfilePictureAttachesGeneratedRenditionsIdempotently(t *testing.T) {
-	at := time.Date(2026, 9, 4, 12, 0, 0, 123456789, time.UTC)
-	wantAttachedAt := time.Date(2026, 9, 4, 12, 0, 0, 123456000, time.UTC)
-	user := &model.User{Username: "student", Email: "student@example.test"}
-	user.PrepareCreate(model.NewUserID(), at.Add(-time.Hour))
-	persistence := &pictureStoreFake{user: user}
-	generator := newProfilePictureServiceForTest(t, persistence, &pictureContentFake{}, nil, nil, nil, func() time.Time { return at })
-	execution := invocation.Job(model.NewJobID(), model.NewJobAttemptID())
-	entryID, err := generator.EnsureDefaultProfilePicture(context.Background(), execution, user.ID)
-	require.NoError(t, err, "ensure/store = %#v", persistence)
-	require.NotNil(t, persistence.defaultPublication, "ensure/store = %#v", persistence)
-	require.Equal(t, persistence.defaultPublication.EntryID, entryID)
-	require.Len(t, persistence.defaultPublication.Renditions, 3, "ensure/store = %#v", persistence)
-	require.Equal(t, user.ID, persistence.defaultPublication.UserID, "ensure/store = %#v", persistence)
-	require.True(t, persistence.defaultPublication.AttachedAt.Equal(wantAttachedAt))
-	require.False(t, user.ProfilePictureChangedAt.Valid)
-	attached := *user
-	attached.DefaultProfilePictureFileID = persistence.defaultPublication.EntryID
-	persistence.user = &attached
-	second, err := generator.EnsureDefaultProfilePicture(context.Background(), execution, user.ID)
-	require.NoError(t, err)
-	require.Equal(t, attached.DefaultProfilePictureFileID, second)
-	require.Equal(t, attached.DefaultProfilePictureFileID, persistence.defaultPublication.EntryID)
-	require.Equal(t, 1, persistence.defaultPublications)
-}
-
-func TestEnsureDefaultProfilePictureRequiresItsJobIdentity(t *testing.T) {
+func TestProfilePictureCapacityRefusalDoesNotPublish(t *testing.T) {
 	t.Parallel()
 	user := &model.User{Username: "student", Email: "student@example.test"}
 	user.PrepareCreate(model.NewUserID(), time.Now())
-	persistence := &pictureStoreFake{user: user}
-	generator := newProfilePictureServiceForTest(t, persistence, &pictureContentFake{}, nil, nil, nil, time.Now)
-	for name, system := range map[string]invocation.System{"zero": {}, "task": invocation.Task("startup")} {
-		t.Run(name, func(t *testing.T) {
-			_, err := generator.EnsureDefaultProfilePicture(context.Background(), system, user.ID)
-			require.ErrorIs(t, err, ErrDefaultProfilePictureInvariant)
-			require.Nil(t, persistence.defaultPublication)
-		})
-	}
+	events := []string{}
+	persistence := &pictureStoreFake{user: user, events: &events}
+	publisher := publisherIn(&events)
+	capacity := pictureCapacityError{}
+	content := &pictureContentFake{events: &events, workErr: fmt.Errorf("processing: %w", capacity)}
+	authorization := pictureAccess(t, &events, persistence)
+	service := newProfilePictureServiceForTest(t, persistence, content, authorization, publisher, time.Now)
+
+	_, err := service.UploadProfilePicture(context.Background(), selfCall(user.ID), UploadProfilePictureCommand{UserID: user.ID, Body: strings.NewReader("image"), Size: 5})
+	require.ErrorIs(t, err, capacity)
+	require.True(t, apperror.Is(err, "service.busy"))
+	require.Nil(t, persistence.publication, "capacity refusal published state")
+	require.Empty(t, publisher.Calls(), "capacity refusal published an event")
+	require.Empty(t, authorization.Audits.Attempts(), "capacity refusal began an audit attempt")
 }
 
 // pictureUsers serves the profile-picture fake's User from the User Store.
@@ -670,9 +547,6 @@ func (u pictureUsers) Get(ctx context.Context, id model.UserID) (*model.User, er
 	return u.files.Get(ctx, id)
 }
 
-// profilePictureChangedCall is the publication of a committed profile-picture
-// change: the event addressed to the User, carrying the active File Entry and
-// the revision and change instant of the committed User.
 // userChangedCall is the user.changed publication for userID.
 func userChangedCall(t *testing.T, userID model.UserID) realtimetest.Call {
 	t.Helper()
@@ -681,13 +555,16 @@ func userChangedCall(t *testing.T, userID model.UserID) realtimetest.Call {
 	return realtimetest.Call{Method: realtimetest.Publish, Event: event}
 }
 
-func profilePictureChangedCall(committed *model.User, userID model.UserID, active model.FileEntryID) realtimetest.Call {
+// profilePictureChangedCall is the publication of a committed profile-picture
+// change: the event addressed to the User, carrying which kind of picture now
+// shows and the revision and change instant of the committed User.
+func profilePictureChangedCall(committed *model.User, userID model.UserID, kind string) realtimetest.Call {
 	return realtimetest.Call{Method: realtimetest.Publish, Event: realtime.Event{
 		Name:   "user_profile_picture_changed",
 		UserID: userID,
 		Data: json.RawMessage(fmt.Sprintf(
-			`{"active_file_entry_id":%q,"revision":%d,"changed_at":%q}`,
-			active, committed.Revision, model.FormatRFC3339(committed.ProfilePictureChangedAt.Time),
+			`{"profile_picture_kind":%q,"revision":%d,"changed_at":%q}`,
+			kind, committed.Revision, model.FormatRFC3339(committed.ProfilePictureChangedAt.Time),
 		)),
 	}}
 }
@@ -714,7 +591,7 @@ func selfCall(userID model.UserID) invocation.Invocation {
 	return invocation.New(principal, model.RequestMetadata{})
 }
 
-func newProfilePictureServiceForTest(t *testing.T, files *pictureStoreFake, content *pictureContentFake, authorization *accesstest.Fixture, publisher *realtimetest.Publisher, defaultJobs DefaultPictureJobs, now func() time.Time) *Service {
+func newProfilePictureServiceForTest(t *testing.T, files *pictureStoreFake, content *pictureContentFake, authorization *accesstest.Fixture, publisher *realtimetest.Publisher, now func() time.Time) *Service {
 	t.Helper()
 	if authorization == nil {
 		authorization = pictureAccess(t, nil, files)
@@ -722,7 +599,7 @@ func newProfilePictureServiceForTest(t *testing.T, files *pictureStoreFake, cont
 	deps := Dependencies{
 		Store:      &catalogFake{user: pictureUsers{files: files}, file: files, userSettings: &userSettingsStoreFake{}},
 		Authorizer: authorization.Authorizer, Auditor: authorization.Auditor,
-		Publisher: &realtimetest.Publisher{}, DefaultJobs: defaultJobs, Pictures: content, Now: now,
+		Publisher: &realtimetest.Publisher{}, Pictures: content, Now: now,
 	}
 	if publisher != nil {
 		deps.Publisher = publisher

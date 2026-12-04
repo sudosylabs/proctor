@@ -32,9 +32,9 @@ func TestJobHistoryCleanupContinuesAcrossNodesPastOneDailyBatch(t *testing.T) {
 	resetTestStore(t, ss)
 	ctx := context.Background()
 	for range 237 {
-		insertTerminalJobHistoryFixture(t, ss, model.JobTypeProfilePictureGenerateDefault, model.JobStatusSucceeded, 31*24*time.Hour, true)
+		insertTerminalJobHistoryFixture(t, ss, model.JobTypeSettingsApply, model.JobStatusSucceeded, 31*24*time.Hour, true)
 	}
-	registered := []job.Descriptor{jobs.NewDefaultProfilePicture(nil).Descriptor}
+	registered := []job.Descriptor{job.NewDescriptor(model.JobTypeSettingsApply, nil)}
 	historyCleanup := jobs.NewJobHistoryCleanup(ss.Job(), ss.Job(), time.Now, registered)
 	descriptor, proposer := historyCleanup.Descriptor, historyCleanup.Recurrence.Proposer
 	require.NotNil(t, descriptor.Handler, "history cleanup catalog is incomplete")
@@ -57,7 +57,7 @@ func TestJobHistoryCleanupContinuesAcrossNodesPastOneDailyBatch(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		var remaining, completed int
-		require.NoError(t, ss.GetMaster().Get(ctx, &remaining, `SELECT COUNT(*) FROM jobs WHERE type=?`, string(model.JobTypeProfilePictureGenerateDefault)))
+		require.NoError(t, ss.GetMaster().Get(ctx, &remaining, `SELECT COUNT(*) FROM jobs WHERE type=?`, string(model.JobTypeSettingsApply)))
 		require.NoError(t, ss.GetMaster().Get(ctx, &completed, `SELECT COUNT(*) FROM jobs WHERE type=? AND status='succeeded' AND work_reserved=100`, string(model.JobTypeCleanup)))
 		if remaining == 0 && completed == 3 {
 			break
@@ -66,7 +66,7 @@ func TestJobHistoryCleanupContinuesAcrossNodesPastOneDailyBatch(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	var attempts, occurrences int
-	require.NoError(t, ss.GetMaster().Get(ctx, &attempts, `SELECT COUNT(*) FROM job_attempts a JOIN jobs j ON j.id=a.job_id WHERE j.type=?`, string(model.JobTypeProfilePictureGenerateDefault)))
+	require.NoError(t, ss.GetMaster().Get(ctx, &attempts, `SELECT COUNT(*) FROM job_attempts a JOIN jobs j ON j.id=a.job_id WHERE j.type=?`, string(model.JobTypeSettingsApply)))
 	require.NoError(t, ss.GetMaster().Get(ctx, &occurrences, `SELECT COUNT(*) FROM job_permanent_occurrences WHERE type=?`, string(model.JobTypeCleanup)))
 	require.Equal(t, 0, attempts, "cleanup left attempts or forked occurrences: attempts")
 	require.Equal(t, 3, occurrences, "cleanup left attempts or forked occurrences: attempts")
@@ -98,17 +98,17 @@ func TestJobHistoryCleanupHonorsStateRetentionAndSelfPreservation(t *testing.T) 
 	resetTestStore(t, ss)
 	ctx := context.Background()
 
-	oldSuccess := insertTerminalJobHistoryFixture(t, ss, model.JobTypeProfilePictureGenerateDefault, model.JobStatusSucceeded, 31*24*time.Hour, true)
-	oldFailure := insertTerminalJobHistoryFixture(t, ss, model.JobTypeProfilePictureGenerateDefault, model.JobStatusFailed, 91*24*time.Hour, true)
-	recentSuccess := insertTerminalJobHistoryFixture(t, ss, model.JobTypeProfilePictureGenerateDefault, model.JobStatusSucceeded, 29*24*time.Hour, false)
-	recentFailure := insertTerminalJobHistoryFixture(t, ss, model.JobTypeProfilePictureGenerateDefault, model.JobStatusFailed, 89*24*time.Hour, false)
+	oldSuccess := insertTerminalJobHistoryFixture(t, ss, model.JobTypeSettingsApply, model.JobStatusSucceeded, 31*24*time.Hour, true)
+	oldFailure := insertTerminalJobHistoryFixture(t, ss, model.JobTypeSettingsApply, model.JobStatusFailed, 91*24*time.Hour, true)
+	recentSuccess := insertTerminalJobHistoryFixture(t, ss, model.JobTypeSettingsApply, model.JobStatusSucceeded, 29*24*time.Hour, false)
+	recentFailure := insertTerminalJobHistoryFixture(t, ss, model.JobTypeSettingsApply, model.JobStatusFailed, 89*24*time.Hour, false)
 	queued := insertQueuedJobHistoryFixture(t, ss, 120*24*time.Hour)
 	self := insertTerminalJobHistoryFixture(t, ss, model.JobTypeCleanup, model.JobStatusSucceeded, 120*24*time.Hour, true)
 
 	request := &store.JobHistoryCleanup{
 		ExcludeJobID: self,
 		Policies: []store.JobRetentionPolicy{
-			{Type: model.JobTypeProfilePictureGenerateDefault, SucceededCanceledAge: 30 * 24 * time.Hour, FailedAge: 90 * 24 * time.Hour},
+			{Type: model.JobTypeSettingsApply, SucceededCanceledAge: 30 * 24 * time.Hour, FailedAge: 90 * 24 * time.Hour},
 			{Type: model.JobTypeCleanup, SucceededCanceledAge: 30 * 24 * time.Hour, FailedAge: 90 * 24 * time.Hour},
 		},
 		Limit: 1,
@@ -200,7 +200,7 @@ func insertQueuedJobHistoryFixture(t *testing.T, ss *SQLStore, age time.Duration
 	t.Helper()
 	id := model.NewJobID()
 	at := model.NowUTC().Add(-age)
-	_, err := ss.GetMaster().Exec(context.Background(), `INSERT INTO jobs (id, type, status, created_at, updated_at, available_at, command, dedupe_key, dedupe_policy, maximum_attempts, revision) VALUES (?, ?, 'queued', ?, ?, ?, '{}'::jsonb, ?, ?, 3, 1)`, id.String(), string(model.JobTypeProfilePictureGenerateDefault), at, at, at, id.String(), model.JobDedupeActive)
+	_, err := ss.GetMaster().Exec(context.Background(), `INSERT INTO jobs (id, type, status, created_at, updated_at, available_at, command, dedupe_key, dedupe_policy, maximum_attempts, revision) VALUES (?, ?, 'queued', ?, ?, ?, '{}'::jsonb, ?, ?, 3, 1)`, id.String(), string(model.JobTypeSettingsApply), at, at, at, id.String(), model.JobDedupeActive)
 	require.NoError(t, err)
 	return id
 }
@@ -224,8 +224,8 @@ func TestJobHistoryCleanupRollsBackReservationAndReplaysCommit(t *testing.T) {
 	ss := openTestStore(t)
 	resetTestStore(t, ss)
 	ctx := t.Context()
-	old := insertTerminalJobHistoryFixture(t, ss, model.JobTypeProfilePictureGenerateDefault, model.JobStatusSucceeded, 31*24*time.Hour, true)
-	other := insertTerminalJobHistoryFixture(t, ss, model.JobTypeProfilePictureGenerateDefault, model.JobStatusSucceeded, 30*24*time.Hour, true)
+	old := insertTerminalJobHistoryFixture(t, ss, model.JobTypeSettingsApply, model.JobStatusSucceeded, 31*24*time.Hour, true)
+	other := insertTerminalJobHistoryFixture(t, ss, model.JobTypeSettingsApply, model.JobStatusSucceeded, 30*24*time.Hour, true)
 	at := storetest.DatabaseNow(t, ss)
 	parent, err := model.NewJob(model.NewJobID(), model.JobTypeCleanup, json.RawMessage(`{"batch_size":1}`), "test:atomic-cleanup", at, at, 3)
 	require.NoError(t, err)
@@ -236,7 +236,7 @@ func TestJobHistoryCleanupRollsBackReservationAndReplaysCommit(t *testing.T) {
 		ClaimToken: token, LeaseDuration: time.Minute})
 	require.NoError(t, err)
 	request := &store.JobHistoryCleanup{AttemptID: claim.Attempt.ID, ClaimToken: token, ExcludeJobID: parent.ID, Limit: 1,
-		Policies: []store.JobRetentionPolicy{{Type: model.JobTypeProfilePictureGenerateDefault, SucceededCanceledAge: 24 * time.Hour, FailedAge: 48 * time.Hour}}}
+		Policies: []store.JobRetentionPolicy{{Type: model.JobTypeSettingsApply, SucceededCanceledAge: 24 * time.Hour, FailedAge: 48 * time.Hour}}}
 	_, err = ss.GetMaster().Exec(ctx, `CREATE FUNCTION refuse_cleanup_delete() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN RAISE EXCEPTION 'fixture rollback'; END;
 		$$`)

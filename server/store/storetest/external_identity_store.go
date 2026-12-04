@@ -219,16 +219,12 @@ func TestExternalIdentityStore(t *testing.T, ss store.Store) {
 					ScopeType: model.RoleScopeInstitution,
 					ScopeID:   institution.ID.String(), Status: model.AuditStatusSuccess,
 					NodeID: "test-node", AuthMethod: "cas",
-				}, DefaultProfilePictureJob: creation.DefaultProfilePictureJob},
+				}},
 		)
 		require.NoError(t, err)
 		require.True(t, resolved.Provisioned)
 		require.Equal(t, resolved.User.ID, resolved.Identity.UserID)
 		require.True(t, candidate.ID.IsZero())
-		queued, err := ss.Job().Get(ctx, creation.DefaultProfilePictureJob.ID)
-		require.NoError(t, err)
-		require.Equal(t, resolved.User.ID.String(), queued.DedupeKey)
-		require.Equal(t, model.JobStatusQueued, queued.Status)
 		settings, err := ss.UserSettings().Get(ctx, resolved.User.ID)
 		require.NoError(t, err)
 		require.Equal(t, model.UserSettingsInitialSource, settings.Source)
@@ -280,7 +276,7 @@ func TestExternalIdentityStore(t *testing.T, ss store.Store) {
 				ScopeType: model.RoleScopeInstitution,
 				ScopeID:   institution.ID.String(), Status: model.AuditStatusSuccess,
 				NodeID: "test-node", AuthMethod: "cas",
-			}, DefaultProfilePictureJob: creation.DefaultProfilePictureJob},
+			}},
 		)
 		var conflict *store.ErrConflict
 		require.ErrorAs(t, err, &conflict)
@@ -291,63 +287,8 @@ func TestExternalIdentityStore(t *testing.T, ss store.Store) {
 			"different-subject",
 		)
 		require.True(t, store.IsNotFound(err), "colliding identity was persisted")
-		_, err = ss.Job().Get(ctx, creation.DefaultProfilePictureJob.ID)
-		require.True(t, store.IsNotFound(err), "colliding provision default-picture job was persisted")
 		_, err = ss.UserSettings().Get(ctx, creation.User.ID)
 		require.True(t, store.IsNotFound(err), "colliding provision settings were persisted")
-	})
-
-	t.Run("ProvisioningRejectsMismatchedDefaultJobTarget", func(t *testing.T) {
-		ctx := context.Background()
-		institution, err := ss.Institution().GetSingleton(ctx)
-		if store.IsNotFound(err) {
-			institution = saveInstitution(t, ctx, ss)
-			err = nil
-		}
-		require.NoError(t, err)
-		creation := testUserCreation(newUser(), nil)
-		creation.DefaultProfilePictureJob.Command = defaultProfilePictureCommand(model.NewUserID())
-		subject := "mismatched-job-" + model.NewID()
-		before, err := ss.Audit().List(ctx, store.AuditListOptions{
-			Actions: []string{"authentication.external_provision"}, Limit: 100,
-			Visibility: store.AuditVisibilityScope{InstitutionWide: true},
-		})
-		require.NoError(t, err)
-		_, err = ss.ExternalIdentity().ResolveOrProvision(
-			ctx, &store.ExternalIdentityResolutionRequest{Identity: &model.ExternalIdentity{
-				Provider: "campus-cas", Subject: subject,
-				LastSeenAt: model.OptionalTimeFromMillis(model.GetMillis()),
-			}, User: creation.User, Settings: creation.Settings, Capabilities: externalIdentityCapabilities(true), AuditEvent: &model.AuditEvent{
-				Action: "authentication.external_provision", ScopeType: model.RoleScopeInstitution,
-				ScopeID: institution.ID.String(), Status: model.AuditStatusSuccess,
-				NodeID: "test-node", AuthMethod: "cas",
-			}, DefaultProfilePictureJob: creation.DefaultProfilePictureJob},
-		)
-		require.Error(t, err, "ResolveOrProvision() accepted a default-picture Job targeting another User")
-		_, err = ss.User().Get(ctx, creation.User.ID)
-		require.True(t, store.IsNotFound(err), "provisioned User survived mismatched Job rollback")
-		_, err = ss.ExternalIdentity().GetByProviderSubject(ctx, "campus-cas", subject)
-		require.True(t, store.IsNotFound(err), "external identity survived mismatched Job rollback")
-		_, err = ss.Job().Get(ctx, creation.DefaultProfilePictureJob.ID)
-		require.True(t, store.IsNotFound(err), "mismatched provision Job was persisted")
-		_, err = ss.UserSettings().Get(ctx, creation.User.ID)
-		require.True(t, store.IsNotFound(err), "mismatched provision settings survived rollback")
-		after, err := ss.Audit().List(ctx, store.AuditListOptions{
-			Actions: []string{"authentication.external_provision"}, Limit: 100,
-			Visibility: store.AuditVisibilityScope{InstitutionWide: true},
-		})
-		require.NoError(t, err)
-		require.Len(t, after, len(before), "provision audit survived mismatched Job rollback: before")
-		permanent := testUserCreation(newUser(), nil)
-		permanent.DefaultProfilePictureJob.DedupePolicy = model.JobDedupePermanent
-		_, err = ss.ExternalIdentity().ResolveOrProvision(ctx, &store.ExternalIdentityResolutionRequest{
-			Identity: &model.ExternalIdentity{Provider: "campus-cas", Subject: "permanent-job-" + model.NewID(), LastSeenAt: model.OptionalTimeFromMillis(model.GetMillis())},
-			User:     permanent.User, Settings: permanent.Settings, Capabilities: externalIdentityCapabilities(true), AuditEvent: &model.AuditEvent{
-				Action: "authentication.external_provision", ScopeType: model.RoleScopeInstitution,
-				ScopeID: institution.ID.String(), Status: model.AuditStatusSuccess, NodeID: "test-node", AuthMethod: "cas",
-			}, DefaultProfilePictureJob: permanent.DefaultProfilePictureJob,
-		})
-		require.Error(t, err, "ResolveOrProvision() accepted a permanent-dedupe default-picture intent")
 	})
 
 	t.Run("ConfiguredProviderWithoutAutoProvisionCapabilityFailsClosed", func(t *testing.T) {
@@ -440,7 +381,7 @@ func TestExternalIdentityAdmissionMode(t *testing.T, ss store.Store, mode model.
 	}, User: creation.User, Settings: creation.Settings, Capabilities: externalIdentityCapabilities(true), AuditEvent: &model.AuditEvent{
 		Action: "authentication.external_provision", ScopeType: model.RoleScopeInstitution,
 		ScopeID: institution.ID.String(), Status: model.AuditStatusSuccess, NodeID: "admission-mode-test", AuthMethod: "cas",
-	}, DefaultProfilePictureJob: creation.DefaultProfilePictureJob}
+	}}
 	if invitation != nil {
 		oldInput := newUser()
 		oldInput.Email = invitation.TargetEmail
@@ -468,7 +409,7 @@ func TestExternalIdentityAdmissionMode(t *testing.T, ss store.Store, mode model.
 			Identity: &model.ExternalIdentity{UserID: acceptance.User.ID, Provider: "campus-cas", Subject: "invited-" + model.NewID(),
 				LastSeenAt: model.OptionalTimeFrom(model.NowUTC())},
 			ProviderEmail: "provider-" + model.NewID() + "@example.edu",
-			User:          acceptance.User, Settings: acceptance.Settings, DefaultProfilePictureJob: acceptance.DefaultProfilePictureJob,
+			User:          acceptance.User, Settings: acceptance.Settings,
 			Affiliation: acceptance.Affiliation, ClassMember: acceptance.ClassMember,
 			Notice:     &store.PreparedMail{Occurrence: acceptance.Occurrence, Delivery: acceptance.Delivery, Job: acceptance.DeliveryJob},
 			AuditEvent: acceptance.AuditEvent, Capabilities: externalIdentityCapabilities(false),
@@ -585,8 +526,7 @@ func TestExternalIdentityAdmissionMode(t *testing.T, ss store.Store, mode model.
 		existingCandidateID := existingAcceptance.User.ID
 		existingInput := &store.ExternalIdentityInvitationAcceptance{ExternalStateID: existingState.ID,
 			Identity:      &model.ExternalIdentity{UserID: existingAcceptance.User.ID, Provider: "campus-cas", Subject: "existing-target-" + model.NewID(), LastSeenAt: model.OptionalTimeFrom(model.NowUTC())},
-			ProviderEmail: existingUser.Email, User: existingAcceptance.User, Settings: existingAcceptance.Settings,
-			DefaultProfilePictureJob: existingAcceptance.DefaultProfilePictureJob, Affiliation: existingAcceptance.Affiliation,
+			ProviderEmail: existingUser.Email, User: existingAcceptance.User, Settings: existingAcceptance.Settings, Affiliation: existingAcceptance.Affiliation,
 			ClassMember: existingAcceptance.ClassMember,
 			Notice:      &store.PreparedMail{Occurrence: existingAcceptance.Occurrence, Delivery: existingAcceptance.Delivery, Job: existingAcceptance.DeliveryJob},
 			AuditEvent:  existingAcceptance.AuditEvent, Capabilities: externalIdentityCapabilities(false), RequiredActions: existingAcceptance.RequiredActions}
@@ -696,7 +636,6 @@ func assertConcurrentExternalAutoProvision(t *testing.T, ctx context.Context, ss
 			AuditEvent: &model.AuditEvent{Action: "authentication.external_provision",
 				ScopeType: model.RoleScopeInstitution, ScopeID: institution.ID.String(), Status: model.AuditStatusSuccess,
 				NodeID: "concurrent-admission-mode-test", AuthMethod: "cas"},
-			DefaultProfilePictureJob: creation.DefaultProfilePictureJob,
 		}
 	}
 	results := make([]*store.ExternalIdentityResolution, len(requests))

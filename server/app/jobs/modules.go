@@ -24,23 +24,12 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// ProfilePictureModule registers picture generation and the user view's
-// membership subscriber.
-func ProfilePictureModule(
-	users *user.Service,
-	persistence store.UserStore,
-	proposals *DefaultProfilePictureJobs,
-	queue store.JobStore,
-	now func() time.Time,
-) job.Module {
-	module := job.Module{Jobs: []job.Registration{
-		NewDefaultProfilePicture(users),
-		NewDefaultProfilePictureReconciliation(persistence, proposals, queue, now),
-	}}
-	if users != nil {
-		module.Subscriptions = []events.Subscription{users.ClassMembershipSubscription()}
+// UserModule registers the user view's membership subscriber.
+func UserModule(users *user.Service) job.Module {
+	if users == nil {
+		return job.Module{}
 	}
-	return module
+	return job.Module{Subscriptions: []events.Subscription{users.ClassMembershipSubscription()}}
 }
 
 // FilesModule registers the cleanup of expired file and workspace content.

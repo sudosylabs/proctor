@@ -5521,8 +5521,8 @@
             "name": "example",
             "payload": {
               "data": {
-                "active_file_entry_id": "6br8kpous3h9nfemqtwz47ydgj",
                 "changed_at": "2026-08-01T09:30:00Z",
+                "profile_picture_kind": "custom",
                 "revision": 4
               },
               "event": "user_profile_picture_changed",
@@ -9666,13 +9666,17 @@
       },
       "user_profile_picture_changed": {
         "additionalProperties": false,
-        "description": "The File Entry that is now the User's profile picture and the User revision after the change.",
+        "description": "Whether the User now shows a custom picture or their default, and the User revision after the change.",
         "properties": {
-          "active_file_entry_id": {
-            "$ref": "#/components/schemas/id"
-          },
           "changed_at": {
             "$ref": "#/components/schemas/instant"
+          },
+          "profile_picture_kind": {
+            "enum": [
+              "custom",
+              "default"
+            ],
+            "type": "string"
           },
           "revision": {
             "minimum": 1,
@@ -9680,7 +9684,7 @@
           }
         },
         "required": [
-          "active_file_entry_id",
+          "profile_picture_kind",
           "revision",
           "changed_at"
         ],

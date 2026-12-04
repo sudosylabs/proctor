@@ -277,7 +277,7 @@ CREATE TABLE file_entries (
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
     current_revision_id varchar(26),
     indexing_policy varchar(16) NOT NULL CHECK (indexing_policy IN ('none', 'metadata', 'content')),
-    purpose varchar(32) NOT NULL CHECK (purpose IN ('profile_picture_custom', 'profile_picture_default', 'submission', 'exam_resource')),
+    purpose varchar(32) NOT NULL CHECK (purpose IN ('profile_picture_custom', 'submission', 'exam_resource')),
     purge_claimed boolean NOT NULL DEFAULT false,
     UNIQUE (id, purge_claimed),
     CONSTRAINT file_entries_lifecycle_check CHECK (updated_at >= created_at)
@@ -351,7 +351,6 @@ CREATE TABLE users (
     disabled_by_user_id varchar(26) REFERENCES users(id),
     disabled_reason varchar(500),
     default_profile_picture_seed char(64) NOT NULL,
-    default_profile_picture_file_id varchar(26) REFERENCES file_entries(id),
     custom_profile_picture_file_id varchar(26) REFERENCES file_entries(id),
     profile_picture_changed_at timestamptz,
     -- The directory and membership name order: the presented name (display
@@ -383,8 +382,6 @@ CREATE TABLE users (
 
 CREATE UNIQUE INDEX users_username_key ON users (username) WHERE archived_at IS NULL;
 -- Managed-file purge proves a profile picture is unreferenced before removal.
-CREATE INDEX users_default_profile_picture_file_id_idx
-    ON users (default_profile_picture_file_id) WHERE default_profile_picture_file_id IS NOT NULL;
 CREATE INDEX users_custom_profile_picture_file_id_idx
     ON users (custom_profile_picture_file_id) WHERE custom_profile_picture_file_id IS NOT NULL;
 CREATE INDEX users_disabled_by_user_id_idx
@@ -4398,8 +4395,6 @@ ALTER TABLE file_renditions
 ALTER TABLE users
     ADD CONSTRAINT users_id_canonical_check
     CHECK (id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
-    ADD CONSTRAINT users_default_profile_picture_file_id_canonical_check
-    CHECK (default_profile_picture_file_id IS NULL OR default_profile_picture_file_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
     ADD CONSTRAINT users_custom_profile_picture_file_id_canonical_check
     CHECK (custom_profile_picture_file_id IS NULL OR custom_profile_picture_file_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
     ADD CONSTRAINT users_disabled_by_user_id_canonical_check

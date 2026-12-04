@@ -265,9 +265,15 @@ func TestTimeAuthorityPlatformUploadConsumptionAfterLeadingCreation(t *testing.T
 		require.NoError(t, renditionErr)
 		renditions = append(renditions, *rendition)
 	}
-	_, err = persistence.File().PublishDefaultProfilePicture(ctx, &store.DefaultProfilePicturePublication{
-		UserID: user.ID, ExpectedUserRevision: user.Revision, EntryID: entry.ID, RevisionID: revision.ID, LeaseID: lease.ID,
-		Renditions: renditions, AttachedAt: model.NowUTC(),
+	attempt, err := persistence.Audit().Save(ctx, &model.AuditEvent{
+		Action: string(model.ActionUserManage), Resource: model.Resource{Type: model.ResourceUser, ID: user.ID.String()},
+		ScopeType: model.RoleScopeInstitution, ScopeID: model.NewID(), Status: model.AuditStatusAttempt, NodeID: "test-node",
+	})
+	require.NoError(t, err)
+	publishedAt := model.NowUTC()
+	_, err = persistence.File().PublishProfilePicture(ctx, &store.ProfilePicturePublication{
+		ActorID: user.ID, UserID: user.ID, ExpectedUserRevision: user.Revision, EntryID: entry.ID, RevisionID: revision.ID,
+		LeaseID: lease.ID, Renditions: renditions, ChangedAt: publishedAt, AuditEventID: attempt.ID, AuditAt: publishedAt,
 	})
 	require.NoError(t, err)
 	var row uploadLeaseRow

@@ -85,7 +85,6 @@ func TestInvitationExternalIdentityAcceptancePreparesTheExactTerminalPackage(t *
 	require.NotNil(t, accepted)
 	require.True(t, accepted.User.ID.IsValid())
 	require.Nil(t, accepted.Settings)
-	require.Nil(t, accepted.DefaultProfilePictureJob)
 	require.Nil(t, accepted.Notice)
 	require.NotNil(t, accepted.ClassMember)
 	require.Equal(t, accepted.User.ID, accepted.ClassMember.UserID)

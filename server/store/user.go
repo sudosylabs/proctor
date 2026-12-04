@@ -46,28 +46,27 @@ import (
 // AfterID's sort key itself, so a continuation never carries a second spelling
 // of the name.
 type UserListOptions struct {
-	ID                           model.UserID
-	Query                        string
-	Order                        UserOrder
-	Descending                   bool
-	AfterUsername                string
-	AfterCreatedAt               time.Time
-	AfterLastActivityAt          model.OptionalTime
-	AfterID                      model.UserID
-	Limit                        int
-	IncludeDisabled              bool
-	OnlyDisabled                 bool
-	MissingDefaultProfilePicture bool
-	AffiliationKinds             []model.AffiliationKind
-	AcademicUnitID               model.AcademicUnitID
-	RoleIDs                      []model.RoleID
-	RoleBindingVisibility        UserVisibilityScope
-	NeverSignedIn                bool
-	LastActivityAfter            time.Time
-	LastActivityBefore           time.Time
-	MFA                          UserMFAFilter
-	RoleHolder                   bool
-	Visibility                   UserVisibilityScope
+	ID                    model.UserID
+	Query                 string
+	Order                 UserOrder
+	Descending            bool
+	AfterUsername         string
+	AfterCreatedAt        time.Time
+	AfterLastActivityAt   model.OptionalTime
+	AfterID               model.UserID
+	Limit                 int
+	IncludeDisabled       bool
+	OnlyDisabled          bool
+	AffiliationKinds      []model.AffiliationKind
+	AcademicUnitID        model.AcademicUnitID
+	RoleIDs               []model.RoleID
+	RoleBindingVisibility UserVisibilityScope
+	NeverSignedIn         bool
+	LastActivityAfter     time.Time
+	LastActivityBefore    time.Time
+	MFA                   UserMFAFilter
+	RoleHolder            bool
+	Visibility            UserVisibilityScope
 }
 
 // UserMFAFilter narrows the directory by two-step verification; the zero
@@ -287,14 +286,12 @@ type UserDisabledStateResult struct {
 	RevokedTokenHashes []string
 }
 
-// UserCreation creates one user; imports use it too. DefaultProfilePictureJob
-// is the deduplicated picture-generation Job for User. PasswordCredential is
+// UserCreation creates one user; imports use it too. PasswordCredential is
 // nil for an external or imported account.
 type UserCreation struct {
-	User                     *model.User
-	Settings                 *model.UserSettingsDocument
-	PasswordCredential       *model.PasswordCredential
-	DefaultProfilePictureJob *model.Job
+	User               *model.User
+	Settings           *model.UserSettingsDocument
+	PasswordCredential *model.PasswordCredential
 }
 
 type UserCreationResult struct {
@@ -306,17 +303,16 @@ type UserCreationResult struct {
 // rechecks the access policy and commits the unverified account, its
 // settings, audit and verification mail in one transaction.
 type PublicLocalUserRegistration struct {
-	User                     *model.User
-	Settings                 *model.UserSettingsDocument
-	PasswordCredential       *model.PasswordCredential
-	DefaultProfilePictureJob *model.Job
-	VerificationToken        *model.UserToken
-	TokenLifetime            time.Duration
-	MailLifetime             time.Duration
-	VerificationOccurrence   *model.MailOccurrence
-	VerificationDelivery     *model.MailDelivery
-	VerificationJob          *model.Job
-	AuditEvent               *model.AuditEvent
+	User                   *model.User
+	Settings               *model.UserSettingsDocument
+	PasswordCredential     *model.PasswordCredential
+	VerificationToken      *model.UserToken
+	TokenLifetime          time.Duration
+	MailLifetime           time.Duration
+	VerificationOccurrence *model.MailOccurrence
+	VerificationDelivery   *model.MailDelivery
+	VerificationJob        *model.Job
+	AuditEvent             *model.AuditEvent
 }
 
 type PublicLocalUserRegistrationResult struct {

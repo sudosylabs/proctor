@@ -26,10 +26,9 @@ const UploadLeaseMaximumLifetime = time.Hour
 type FilePurpose string
 
 const (
-	FilePurposeProfilePictureCustom  FilePurpose = "profile_picture_custom"
-	FilePurposeProfilePictureDefault FilePurpose = "profile_picture_default"
-	FilePurposeSubmission            FilePurpose = "submission"
-	FilePurposeExamResource          FilePurpose = "exam_resource"
+	FilePurposeProfilePictureCustom FilePurpose = "profile_picture_custom"
+	FilePurposeSubmission           FilePurpose = "submission"
+	FilePurposeExamResource         FilePurpose = "exam_resource"
 )
 
 // WorkspaceContentVersion is an opaque comparison token for one acknowledged
@@ -130,7 +129,6 @@ func (f *FileEntry) Validate() error {
 
 func validFilePurpose(value FilePurpose) bool {
 	return value == FilePurposeProfilePictureCustom ||
-		value == FilePurposeProfilePictureDefault ||
 		value == FilePurposeSubmission ||
 		value == FilePurposeExamResource
 }

@@ -21,12 +21,11 @@ type ExternalIdentityResolution struct {
 }
 
 type ExternalIdentityResolutionRequest struct {
-	Identity                 *model.ExternalIdentity
-	User                     *model.User
-	Settings                 *model.UserSettingsDocument
-	Capabilities             AccessDeploymentCapabilities
-	AuditEvent               *model.AuditEvent
-	DefaultProfilePictureJob *model.Job
+	Identity     *model.ExternalIdentity
+	User         *model.User
+	Settings     *model.UserSettingsDocument
+	Capabilities AccessDeploymentCapabilities
+	AuditEvent   *model.AuditEvent
 }
 
 // ExternalIdentityLink attaches a proved provider subject to the current

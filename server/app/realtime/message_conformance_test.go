@@ -164,7 +164,7 @@ func conformanceConstructors() map[string]func() (Event, error) {
 			return NewUserSettingsChangedEvent(candidateID, model.NewUserSettingsRevision(), 1, at)
 		},
 		"user_profile_picture_changed": func() (Event, error) {
-			return NewUserProfilePictureChangedEvent(candidateID, model.NewFileEntryID(), 4, at)
+			return NewUserProfilePictureChangedEvent(candidateID, true, 4, at)
 		},
 		"exam_created":       func() (Event, error) { return NewExamCreatedEvent(examID, model.NewAcademicUnitID()) },
 		"exam_draft_updated": func() (Event, error) { return NewExamDraftUpdatedEvent(examID, 12) },

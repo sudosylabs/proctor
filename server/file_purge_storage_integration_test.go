@@ -72,16 +72,12 @@ func provePostgreSQLReferencedRenditionsSurvivePurge(t *testing.T, filesystem vf
 		Email:    model.NewID() + "@example.test",
 	}
 	user.PrepareCreate(model.NewUserID(), now)
-	command, err := model.EncodeDefaultProfilePictureCommand(model.DefaultProfilePictureCommand{UserID: user.ID})
-	require.NoError(t, err)
-	job, err := model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault, command, user.ID.String(), now, now, 8)
-	require.NoError(t, err)
 	settings, err := model.NewUserSettingsDocument(user.ID, model.NewUserSettingsRevision(), now)
 	require.NoError(t, err)
-	created, err := persistence.User().Create(ctx, &store.UserCreation{User: user, Settings: settings, DefaultProfilePictureJob: job})
+	created, err := persistence.User().Create(ctx, &store.UserCreation{User: user, Settings: settings})
 	require.NoError(t, err)
 
-	referencedEntry, err := model.NewFileEntryForPurpose(model.NewFileEntryID(), model.FilePurposeProfilePictureDefault, model.FileIndexingNone, now)
+	referencedEntry, err := model.NewFileEntryForPurpose(model.NewFileEntryID(), model.FilePurposeProfilePictureCustom, model.FileIndexingNone, now)
 	require.NoError(t, err)
 	referencedRevision, err := model.NewFileRevision(model.NewFileRevisionID(), referencedEntry.ID, model.FileAvailabilityPending, model.FileIndexingNotRequired, now)
 	require.NoError(t, err)
@@ -89,11 +85,18 @@ func provePostgreSQLReferencedRenditionsSurvivePurge(t *testing.T, filesystem vf
 	require.NoError(t, err)
 	_, err = persistence.File().CreateUpload(ctx, &store.FileUploadCreation{Entry: referencedEntry, Revision: referencedRevision, Lease: referencedLease})
 	require.NoError(t, err)
-	referencedRenditions, err := content.GenerateAndStoreDefaultProfilePicture(ctx, referencedRevision.ID, user.DefaultProfilePictureSeed, now)
+	picture := profilePicturePNG(t)
+	referencedRenditions, err := content.NormalizeAndStoreProfilePicture(ctx, referencedRevision.ID, bytes.NewReader(picture), int64(len(picture)), now)
 	require.NoError(t, err)
-	published, err := persistence.File().PublishDefaultProfilePicture(ctx, &store.DefaultProfilePicturePublication{
-		UserID: user.ID, ExpectedUserRevision: created.User.Revision, EntryID: referencedEntry.ID,
-		RevisionID: referencedRevision.ID, LeaseID: referencedLease.ID, Renditions: referencedRenditions, AttachedAt: now,
+	attempt, err := persistence.Audit().Save(ctx, &model.AuditEvent{
+		Action: string(model.ActionUserManage), Resource: model.Resource{Type: model.ResourceUser, ID: user.ID.String()},
+		ScopeType: model.RoleScopeInstitution, ScopeID: model.NewID(), Status: model.AuditStatusAttempt, NodeID: "purge-storage",
+	})
+	require.NoError(t, err)
+	published, err := persistence.File().PublishProfilePicture(ctx, &store.ProfilePicturePublication{
+		ActorID: user.ID, UserID: user.ID, ExpectedUserRevision: created.User.Revision, EntryID: referencedEntry.ID,
+		RevisionID: referencedRevision.ID, LeaseID: referencedLease.ID, Renditions: referencedRenditions,
+		ChangedAt: now, AuditEventID: attempt.ID, AuditAt: now,
 	})
 	require.NoError(t, err)
 
@@ -106,7 +109,7 @@ func provePostgreSQLReferencedRenditionsSurvivePurge(t *testing.T, filesystem vf
 	require.NoError(t, err)
 	_, err = persistence.File().CreateUpload(ctx, &store.FileUploadCreation{Entry: purgeEntry, Revision: purgeRevision, Lease: purgeLease})
 	require.NoError(t, err)
-	purgeRenditions, err := content.GenerateAndStoreDefaultProfilePicture(ctx, purgeRevision.ID, user.DefaultProfilePictureSeed, staleAt)
+	purgeRenditions, err := content.NormalizeAndStoreProfilePicture(ctx, purgeRevision.ID, bytes.NewReader(picture), int64(len(picture)), staleAt)
 	require.NoError(t, err)
 
 	state, err := persistence.File().GetProfilePictureState(ctx, user.ID)
@@ -149,7 +152,7 @@ func provePostgreSQLReferencedRenditionsSurvivePurge(t *testing.T, filesystem vf
 	require.Equal(t, 0, remainingMetadata, "purged revision metadata count")
 }
 
-func proveCustomProfilePicturePipelineMatchesMemory(t *testing.T, actual *filecontent.Content) {
+func profilePicturePNG(t *testing.T) []byte {
 	t.Helper()
 	source := image.NewNRGBA(image.Rect(0, 0, 40, 20))
 	for y := 0; y < 20; y++ {
@@ -159,6 +162,12 @@ func proveCustomProfilePicturePipelineMatchesMemory(t *testing.T, actual *fileco
 	}
 	var input bytes.Buffer
 	require.NoError(t, png.Encode(&input, source))
+	return input.Bytes()
+}
+
+func proveCustomProfilePicturePipelineMatchesMemory(t *testing.T, actual *filecontent.Content) {
+	t.Helper()
+	input := bytes.NewBuffer(profilePicturePNG(t))
 	reference, err := filecontent.New(memory.New(), filecontent.Policy{MaximumConcurrentOperations: 2}, nil)
 	require.NoError(t, err)
 	createdAt := time.Date(2026, time.August, 11, 0, 0, 0, 0, time.UTC)

@@ -74,11 +74,7 @@ func New(deps Dependencies) (*App, error) {
 
 	wake := job.NewWaker(deps.JobRecorder)
 	queue := deps.Store.Job()
-	var defaultPictureJobs *jobs.DefaultProfilePictureJobs
-	if queue != nil {
-		defaultPictureJobs = jobs.NewDefaultProfilePictureJobs(jobs.DefaultProfilePictureJobsDependencies{Jobs: queue, Wake: wake.Wake})
-	}
-	users, err := newUsers(deps, shared, authorizer, defaultPictureJobs)
+	users, err := newUsers(deps, shared, authorizer)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +162,7 @@ func New(deps Dependencies) (*App, error) {
 		modules := []job.Module{
 			assistantFacts.Module(),
 			academics.Module(),
-			jobs.ProfilePictureModule(users, deps.Store.User(), defaultPictureJobs, queue, now),
+			jobs.UserModule(users),
 			jobs.SittingModule(jobs.SittingModuleDependencies{
 				Sittings: exams.sittings, Submission: exams.attempts.submission, Persistence: deps.Store.ExamSitting(),
 				Mail: exams.sittingMail, ScheduleMail: exams.sittingMailPreparation, Queue: queue, Now: now,
@@ -484,21 +480,14 @@ func newUsers(
 	deps Dependencies,
 	shared sharedMechanics,
 	authorizer *access.Authorizer,
-	defaultPictureJobs *jobs.DefaultProfilePictureJobs,
 ) (*user.Service, error) {
-	var proposals user.DefaultPictureJobs
-	if defaultPictureJobs != nil {
-		proposals = defaultPictureJobs
-	}
-
 	return user.New(user.Dependencies{
-		Store:       deps.Store,
-		Authorizer:  authorizer,
-		Auditor:     shared.audit,
-		Publisher:   shared.realtime,
-		DefaultJobs: proposals,
-		Pictures:    deps.FileContent,
-		Now:         time.Now,
+		Store:      deps.Store,
+		Authorizer: authorizer,
+		Auditor:    shared.audit,
+		Publisher:  shared.realtime,
+		Pictures:   deps.FileContent,
+		Now:        time.Now,
 	})
 }
 

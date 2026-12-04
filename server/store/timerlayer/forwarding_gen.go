@@ -344,7 +344,6 @@ const (
 	methodPromoteSettingsDataKey                   methodName = "promote_settings_data_key"
 	methodProveRekey                               methodName = "prove_rekey"
 	methodPublish                                  methodName = "publish"
-	methodPublishDefaultProfilePicture             methodName = "publish_default_profile_picture"
 	methodPublishProfilePicture                    methodName = "publish_profile_picture"
 	methodPurgeOnboardingImport                    methodName = "purge_onboarding_import"
 	methodPurgeRetired                             methodName = "purge_retired"
@@ -3524,12 +3523,6 @@ func (s *timedFileStore) RenewUploadLease(arg0 context.Context, arg1 *store.Uplo
 func (s *timedFileStore) PublishProfilePicture(arg0 context.Context, arg1 *store.ProfilePicturePublication) (*store.ProfilePicturePublicationResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateFile, methodPublishProfilePicture), func(callCtx context.Context) (*store.ProfilePicturePublicationResult, error) {
 		return s.next.PublishProfilePicture(callCtx, arg1)
-	})
-}
-
-func (s *timedFileStore) PublishDefaultProfilePicture(arg0 context.Context, arg1 *store.DefaultProfilePicturePublication) (*store.ProfilePicturePublicationResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateFile, methodPublishDefaultProfilePicture), func(callCtx context.Context) (*store.ProfilePicturePublicationResult, error) {
-		return s.next.PublishDefaultProfilePicture(callCtx, arg1)
 	})
 }
 

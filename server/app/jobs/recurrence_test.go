@@ -40,13 +40,12 @@ func TestDailyMaintenanceProposalsUsePermanentDedupeAcrossNodes(t *testing.T) {
 	second := filePurgeExpiredContentProposer{jobs: jobs, now: func() time.Time { return at.Add(time.Second) }}
 	require.NoError(t, first.Propose(context.Background(), at))
 	require.NoError(t, second.Propose(context.Background(), at))
-	require.NoError(t, (defaultProfilePictureReconciliationJobProposer{jobs: jobs, now: func() time.Time { return at }}).Propose(context.Background(), at))
 	require.NoError(t, (jobHistoryCleanupProposer{jobs: jobs, now: func() time.Time { return at }}).Propose(context.Background(), at))
 	require.NoError(t, (commandOutcomeCleanupProposer{jobs: jobs, now: func() time.Time { return at }}).Propose(context.Background(), at))
 	require.NoError(t, (mailCleanupProposer{jobs: jobs, now: func() time.Time { return at }}).Propose(context.Background(), at))
 	require.NoError(t, (invitationMaintenanceProposer{jobs: jobs, now: func() time.Time { return at }}).Propose(context.Background(), at))
 	require.NoError(t, (examSittingLifecycleRecoveryProposer{jobs: jobs, now: func() time.Time { return at }}).Propose(context.Background(), at))
-	require.Len(t, jobs.jobs, 7, "logical jobs")
+	require.Len(t, jobs.jobs, 6, "logical jobs")
 	for _, job := range jobs.jobs {
 		require.Equal(t, model.JobDedupePermanent, job.DedupePolicy)
 	}

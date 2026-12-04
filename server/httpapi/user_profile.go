@@ -333,7 +333,6 @@ func userProfileResource(users *user.Service, attempts *attempt.Service, emails 
 				"authorization.denied",
 				"authorization.request.invalid",
 				"authorization.unavailable",
-				"service.busy",
 				"request.invalid",
 				"resource.not_found",
 				"profile_picture.unavailable",

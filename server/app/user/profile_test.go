@@ -252,7 +252,6 @@ func TestScopedUserSearchReturnsOnlySafeDirectoryFields(t *testing.T) {
 	require.True(t, projected.DisabledByUserID.IsZero(), "who disabled the account is account metadata")
 	require.Empty(t, projected.DisabledReason, "why the account was disabled is account metadata")
 	require.Empty(t, projected.DefaultProfilePictureSeed)
-	require.True(t, projected.DefaultProfilePictureFileID.IsZero())
 	require.True(t, projected.CustomProfilePictureFileID.IsZero())
 	require.Equal(t, "private@example.edu", user.Email, "scoped projection mutated the persisted User")
 	require.True(t, user.EmailVerified, "scoped projection mutated the persisted User")

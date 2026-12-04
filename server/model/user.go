@@ -70,12 +70,11 @@ type User struct {
 	DisabledAt     OptionalTime
 	// DisabledByUserID and DisabledReason record the disable in force; both
 	// clear when the account is enabled again.
-	DisabledByUserID            UserID
-	DisabledReason              string
-	DefaultProfilePictureSeed   string
-	DefaultProfilePictureFileID FileEntryID
-	CustomProfilePictureFileID  FileEntryID
-	ProfilePictureChangedAt     OptionalTime
+	DisabledByUserID           UserID
+	DisabledReason             string
+	DefaultProfilePictureSeed  string
+	CustomProfilePictureFileID FileEntryID
+	ProfilePictureChangedAt    OptionalTime
 }
 
 // ProfilePictureKind says whether a user's picture is their own upload or the
@@ -273,9 +272,6 @@ func (u *User) Validate() error {
 	}
 	if _, err := hex.DecodeString(u.DefaultProfilePictureSeed); err != nil {
 		return invalidModelError(where, "user", "default_profile_picture_seed", "must be a 256-bit hexadecimal seed", details)
-	}
-	if !u.DefaultProfilePictureFileID.IsZero() && !u.DefaultProfilePictureFileID.IsValid() {
-		return invalidModelError(where, "user", "default_profile_picture_file_id", "must be a valid identifier when set", details)
 	}
 	if !u.CustomProfilePictureFileID.IsZero() && !u.CustomProfilePictureFileID.IsValid() {
 		return invalidModelError(where, "user", "custom_profile_picture_file_id", "must be a valid identifier when set", details)

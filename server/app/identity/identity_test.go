@@ -98,7 +98,6 @@ type authenticationStoreFake struct {
 	completedAudits          map[string]map[string]any
 	auditCompleteErr         error
 	maximumPerUser           int
-	createdJob               *model.Job
 	createdSettings          *model.UserSettingsDocument
 	rotation                 *store.SessionRotation
 	afterRotation            func()
@@ -226,8 +225,6 @@ func (s authenticationUserStore) Create(
 	s.root.usersByEmail[strings.ToLower(cloned.Email)] = &cloned
 	pass := *input.PasswordCredential
 	s.root.passwords[cloned.ID.String()] = &pass
-	job := *input.DefaultProfilePictureJob
-	s.root.createdJob = &job
 	s.root.createdSettings = input.Settings.Clone()
 	return &store.UserCreationResult{User: &cloned, PasswordCredential: &pass}, nil
 }

@@ -14,17 +14,15 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
-	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/app/user"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
 type externalProvisioning struct {
-	user              *model.User
-	defaultPictureJob *model.Job
-	settings          *model.UserSettingsDocument
-	audit             *model.AuditEvent
+	user     *model.User
+	settings *model.UserSettingsDocument
+	audit    *model.AuditEvent
 }
 
 func (s *Service) prepareExternalProvisioning(
@@ -33,7 +31,7 @@ func (s *Service) prepareExternalProvisioning(
 	var provisioning externalProvisioning
 	var err error
 	provisioning.user = ExternalUserCandidate(assertion)
-	provisioning.user, provisioning.defaultPictureJob, err = jobs.PrepareUserDefaultProfilePictureJob(provisioning.user, nowTime)
+	provisioning.user, err = user.PrepareNew(provisioning.user, nowTime)
 	if err != nil {
 		return externalProvisioning{}, authenticationUnavailable(err)
 	}
@@ -94,11 +92,10 @@ func (s *Service) resolveExternalIdentity(
 				Subject:    assertion.Subject,
 				LastSeenAt: model.OptionalTimeFromMillis(now),
 			},
-			User:                     provisioning.user,
-			Settings:                 provisioning.settings,
-			Capabilities:             AccessDeploymentCapabilities(s.capabilities.Snapshot()),
-			AuditEvent:               provisioning.audit,
-			DefaultProfilePictureJob: provisioning.defaultPictureJob,
+			User:         provisioning.user,
+			Settings:     provisioning.settings,
+			Capabilities: AccessDeploymentCapabilities(s.capabilities.Snapshot()),
+			AuditEvent:   provisioning.audit,
 		},
 	)
 	if err != nil {

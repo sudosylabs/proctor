@@ -257,7 +257,7 @@ func TestGetMailRekeyStatusProjectsOnlyTypedProgressAndRetirementProof(t *testin
 
 func TestGetMailRekeyStatusConcealsJobsOwnedByOtherDomains(t *testing.T) {
 	now := time.Date(2026, 9, 4, 12, 0, 0, 123456789, time.UTC)
-	other, err := model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault,
+	other, err := model.NewJob(model.NewJobID(), model.JobTypeSettingsApply,
 		json.RawMessage(`{"user_id":"`+model.NewUserID().String()+`"}`), model.NewUserID().String(), now, now, 8)
 	require.NoError(t, err)
 	persistence := &mailRekeyPersistenceFake{job: other}

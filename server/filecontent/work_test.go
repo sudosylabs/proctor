@@ -28,8 +28,6 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 )
 
-const workTestSeed = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-
 type contentWorkCase struct {
 	name string
 	body []byte
@@ -51,17 +49,6 @@ func contentWorkCases(t *testing.T) []contentWorkCase {
 		}},
 		{name: "profile normalization", body: input.Bytes(), run: func(content *Content, ctx context.Context, body io.Reader) error {
 			_, err := content.NormalizeAndStoreProfilePicture(ctx, model.NewFileRevisionID(), body, int64(input.Len()), time.Unix(1, 0))
-			return err
-		}},
-		{name: "default generation", run: func(content *Content, ctx context.Context, _ io.Reader) error {
-			_, err := content.GenerateAndStoreDefaultProfilePicture(ctx, model.NewFileRevisionID(), workTestSeed, time.Unix(1, 0))
-			return err
-		}},
-		{name: "fallback rendering", run: func(content *Content, ctx context.Context, _ io.Reader) error {
-			picture, err := content.RenderDefaultProfilePicture(ctx, workTestSeed, 128)
-			if err == nil {
-				err = picture.Body.Close()
-			}
 			return err
 		}},
 	}
@@ -162,7 +149,7 @@ func TestContentWorkCancellationDoesNotReleaseRunningReader(t *testing.T) {
 	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }); awaitContentWork(t, done) })
 	awaitContentWork(t, entered)
 	cancel()
-	_, err = content.RenderDefaultProfilePicture(context.Background(), workTestSeed, 128)
+	_, err = content.StoreExamResource(context.Background(), model.NewFileRevisionID(), model.ExamResourceMediaText, strings.NewReader("notes"), 5, time.Unix(1, 0))
 	require.ErrorIs(t, err, ErrWorkCapacity)
 	select {
 	case <-done:

@@ -37,11 +37,10 @@ func (s *Service) publishSettingsChanged(
 func (s *Service) publishProfilePictureChanged(
 	ctx context.Context,
 	user *model.User,
-	activeFileEntryID model.FileEntryID,
 ) error {
 	event, err := realtime.NewUserProfilePictureChangedEvent(
 		user.ID,
-		activeFileEntryID,
+		!user.CustomProfilePictureFileID.IsZero(),
 		user.Revision,
 		user.ProfilePictureChangedAt.Time,
 	)

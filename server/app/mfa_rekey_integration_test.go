@@ -107,11 +107,11 @@ func TestMFARekeyJobResealsEveryLiveSecretAndProvesRetirement(t *testing.T) {
 
 func createMFARekeyIntegrationUser(t *testing.T, ctx context.Context, persistence *sqlstore.SQLStore, username string, at time.Time) *model.User {
 	t.Helper()
-	account, defaultJob, err := prepareUserDefaultProfilePictureJob(&model.User{Username: username, Email: username + "@example.test"}, at)
+	account, err := user.PrepareNew(&model.User{Username: username, Email: username + "@example.test"}, at)
 	require.NoError(t, err)
 	settings, err := user.PrepareInitialSettingsDocument(account)
 	require.NoError(t, err)
-	created, err := persistence.User().Create(ctx, &store.UserCreation{User: account, Settings: settings, DefaultProfilePictureJob: defaultJob})
+	created, err := persistence.User().Create(ctx, &store.UserCreation{User: account, Settings: settings})
 	require.NoError(t, err)
 	return created.User
 }

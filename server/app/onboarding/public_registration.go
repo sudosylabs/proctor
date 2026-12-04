@@ -15,7 +15,6 @@ import (
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/invocation"
-	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/app/user"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -60,7 +59,7 @@ func (s *Service) RegisterLocalUser(ctx context.Context, inv invocation.Invocati
 	}
 
 	at := model.TimeUTC(s.now())
-	account, defaultJob, err := jobs.PrepareUserDefaultProfilePictureJob(&model.User{
+	account, err := user.PrepareNew(&model.User{
 		Username:  command.Username,
 		Email:     command.Email,
 		FirstName: firstName,
@@ -127,17 +126,16 @@ func (s *Service) RegisterLocalUser(ctx context.Context, inv invocation.Invocati
 		"anonymous",
 	)
 	_, err = s.users.RegisterLocal(ctx, &store.PublicLocalUserRegistration{
-		User:                     account,
-		Settings:                 settings,
-		PasswordCredential:       credential,
-		DefaultProfilePictureJob: defaultJob,
-		VerificationToken:        token,
-		TokenLifetime:            s.verificationTTL(),
-		MailLifetime:             s.verificationTTL(),
-		VerificationOccurrence:   prepared.Occurrence,
-		VerificationDelivery:     prepared.Delivery,
-		VerificationJob:          prepared.Job,
-		AuditEvent:               audit,
+		User:                   account,
+		Settings:               settings,
+		PasswordCredential:     credential,
+		VerificationToken:      token,
+		TokenLifetime:          s.verificationTTL(),
+		MailLifetime:           s.verificationTTL(),
+		VerificationOccurrence: prepared.Occurrence,
+		VerificationDelivery:   prepared.Delivery,
+		VerificationJob:        prepared.Job,
+		AuditEvent:             audit,
 	})
 	if err == nil {
 		return nil

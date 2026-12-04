@@ -46,7 +46,6 @@ func TestOrdinaryExternalAuthenticationDoesNotPrepareProvisioningOutsideAutoProv
 			require.Nil(t, identities.resolution.User, "%s prepared a provisioning package", mode)
 			require.Nil(t, identities.resolution.Settings, "%s prepared a provisioning package", mode)
 			require.Nil(t, identities.resolution.AuditEvent, "%s prepared a provisioning package", mode)
-			require.Nil(t, identities.resolution.DefaultProfilePictureJob, "%s prepared a provisioning package", mode)
 			capability, configured := identities.resolution.Capabilities.Providers["campus"]
 			require.True(t, configured, "%s terminal capability snapshot = %#v", mode, identities.resolution.Capabilities)
 			require.True(t, capability.AutoProvision, "%s terminal capability snapshot = %#v", mode, identities.resolution.Capabilities)

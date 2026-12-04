@@ -157,6 +157,6 @@ components:
               type: ''
               id: ''
             data:
-              active_file_entry_id: '6br8kpous3h9nfemqtwz47ydgj'
+              profile_picture_kind: custom
               revision: 4
               changed_at: '2026-08-01T09:30:00Z'

@@ -242,8 +242,7 @@ func provisionExternalIdentity(
 	if request.User == nil ||
 		request.Settings == nil ||
 		request.AuditEvent == nil ||
-		!request.AuditEvent.ID.IsZero() ||
-		request.DefaultProfilePictureJob == nil {
+		!request.AuditEvent.ID.IsZero() {
 		return nil, store.NewErrInvalidInput("external_identity", "provisioning", nil)
 	}
 
@@ -254,9 +253,6 @@ func provisionExternalIdentity(
 
 	userCandidate := *request.User
 	if err := userCandidate.Validate(); err != nil {
-		return nil, err
-	}
-	if err := validateUserDefaultProfilePictureJob(&userCandidate, request.DefaultProfilePictureJob); err != nil {
 		return nil, err
 	}
 
@@ -280,13 +276,6 @@ func provisionExternalIdentity(
 	}
 	if err := insertExternalIdentity(ctx, tx, &identityCandidate); err != nil {
 		return nil, err
-	}
-
-	if _, err := insertQueuedJob(ctx, tx, request.DefaultProfilePictureJob, false); err != nil {
-		return nil, fmt.Errorf(
-			"enqueue external user default profile picture generation: %w",
-			translateError("job", request.DefaultProfilePictureJob.ID.String(), err),
-		)
 	}
 
 	auditCandidate := request.AuditEvent.Clone()
@@ -370,7 +359,7 @@ func resolveExternalIdentity(
 		`
 		SELECT id, created_at, updated_at, archived_at, revision, username, email, email_verified,
 			display_name, first_name, last_name, locale, timezone, last_login_at, last_activity_at,
-			disabled_at, disabled_by_user_id, disabled_reason , default_profile_picture_seed, default_profile_picture_file_id,
+			disabled_at, disabled_by_user_id, disabled_reason , default_profile_picture_seed,
 			custom_profile_picture_file_id, profile_picture_changed_at
 		FROM users
 		WHERE id = ?

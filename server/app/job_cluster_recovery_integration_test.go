@@ -12,9 +12,7 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -23,10 +21,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sudosylabs/proctor/server/app/access/accesstest"
 	"github.com/sudosylabs/proctor/server/app/job"
-	"github.com/sudosylabs/proctor/server/app/jobs"
-	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
 	"github.com/sudosylabs/proctor/server/app/user"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
@@ -44,36 +39,30 @@ func TestJobRunnerRecoversNodeLossAroundADurableDomainCommit(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			persistence := openClusteredJobIntegrationStore(t)
 			at := model.NowUTC().Add(-time.Second)
-			account, record, err := prepareUserDefaultProfilePictureJob(&model.User{
+			account, err := user.PrepareNew(&model.User{
 				Username: "recovery-" + phase,
 				Email:    "recovery-" + phase + "@example.test",
 			}, at)
 			require.NoError(t, err)
 			settings, settingsErr := user.PrepareInitialSettingsDocument(account)
 			require.NoError(t, settingsErr)
-			_, err = persistence.User().Create(context.Background(), &store.UserCreation{User: account, Settings: settings, DefaultProfilePictureJob: record})
+			_, err = persistence.User().Create(context.Background(), &store.UserCreation{User: account, Settings: settings})
+			require.NoError(t, err)
+			record, err := model.NewJob(model.NewJobID(), model.JobTypeSettingsApply, json.RawMessage(`{}`), account.ID.String(), at, at, 8)
+			require.NoError(t, err)
+			_, _, err = persistence.Job().Enqueue(context.Background(), &store.JobEnqueue{Job: record})
 			require.NoError(t, err)
 
-			publishEntered := make(chan struct{})
-			continuePublish := make(chan struct{})
+			commitEntered := make(chan struct{})
+			continueCommit := make(chan struct{})
 			if phase != "during_commit" {
-				close(continuePublish)
+				close(continueCommit)
 			}
-			files := &recoveryFileStore{
-				FileStore:       persistence.File(),
-				publishEntered:  publishEntered,
-				continuePublish: continuePublish,
+			const renamed = "Recovered"
+			realHandler := &recoveryRenameHandler{
+				persistence: persistence, userID: account.ID, name: renamed,
+				commitEntered: commitEntered, continueCommit: continueCommit,
 			}
-			// The generation job authorizes nothing, so the in-memory
-			// authorizer is never asked.
-			authorization := accesstest.New(t, accesstest.Options{})
-			pictures, err := user.New(user.Dependencies{
-				Store:      recoveryCatalog{Catalog: persistence, files: files},
-				Authorizer: authorization.Authorizer, Auditor: authorization.Auditor,
-				Publisher: &realtimetest.Publisher{}, Pictures: recoveryDefaultPictures{}, Now: time.Now,
-			})
-			require.NoError(t, err)
-			realHandler := jobs.NewDefaultProfilePicture(pictures).Descriptor.Handler
 			entered := make(chan struct{})
 			canceled := make(chan struct{})
 			handler := &recoveryCommitHandler{
@@ -89,9 +78,9 @@ func TestJobRunnerRecoversNodeLossAroundADurableDomainCommit(t *testing.T) {
 			require.NoError(t, err)
 			if phase == "during_commit" {
 				select {
-				case <-publishEntered:
+				case <-commitEntered:
 				case <-time.After(time.Second):
-					require.FailNow(t, "first worker did not enter the publication transaction")
+					require.FailNow(t, "first worker did not reach its domain commit")
 				}
 			} else {
 				select {
@@ -108,7 +97,7 @@ func TestJobRunnerRecoversNodeLossAroundADurableDomainCommit(t *testing.T) {
 				require.FailNow(t, "first worker did not observe node shutdown")
 			}
 			if phase == "during_commit" {
-				close(continuePublish)
+				close(continueCommit)
 			}
 			err = <-closedA
 			require.NoError(t, err)
@@ -125,18 +114,7 @@ func TestJobRunnerRecoversNodeLossAroundADurableDomainCommit(t *testing.T) {
 			}
 			persistedUser, err := persistence.User().Get(context.Background(), account.ID)
 			require.NoError(t, err)
-			require.False(t, persistedUser.DefaultProfilePictureFileID.IsZero(), "recovered handler did not durably attach the default picture")
-			var availableDefaults int
-			err = persistence.GetMaster().Get(context.Background(), &availableDefaults, `
-				SELECT count(*)
-				FROM file_entries fe
-				JOIN file_revisions fr ON fr.id = fe.current_revision_id
-				WHERE fe.purpose = 'profile_picture_default'
-				  AND fe.id = $1
-				  AND fr.availability = 'available'
-			`, persistedUser.DefaultProfilePictureFileID.String())
-			require.NoError(t, err)
-			require.Equal(t, 1, availableDefaults, "available default publications")
+			require.Equal(t, renamed, persistedUser.DisplayName, "recovered handler did not durably commit the rename")
 			attempts, err := storetest.JobAttempts(t, context.Background(), persistence.Job(), record.ID)
 			require.NoError(t, err)
 			if phase != "before_commit" {
@@ -186,43 +164,45 @@ func recoverOnAnotherNode(t *testing.T, persistence store.Store, descriptor job.
 	require.NoError(t, nodeB.Close(context.Background()))
 }
 
-// recoveryCatalog serves the recovery file store in place of the real one.
-type recoveryCatalog struct {
-	store.Catalog
-	files store.FileStore
+// recoveryRenameHandler renames one User, a small durable domain commit. Like
+// a real handler's, the commit ignores cancellation once it starts, and a rerun
+// finds the name already set and succeeds without committing again.
+type recoveryRenameHandler struct {
+	persistence    store.Store
+	userID         model.UserID
+	name           string
+	commitEntered  chan struct{}
+	continueCommit chan struct{}
+	once           sync.Once
 }
 
-func (c recoveryCatalog) File() store.FileStore { return c.files }
-
-// recoveryDefaultPictures generates the default rendition set without image
-// work, since recovery evidence concerns the commit, not the pixels.
-type recoveryDefaultPictures struct{ user.PictureFiles }
-
-func (recoveryDefaultPictures) GenerateAndStoreDefaultProfilePicture(_ context.Context, revisionID model.FileRevisionID, _ string, at time.Time) ([]model.FileRendition, error) {
-	result := make([]model.FileRendition, 0, 3)
-	for _, size := range []int{128, 256, 512} {
-		rendition, err := model.NewFileRendition(model.NewFileRenditionID(), revisionID, fmt.Sprintf("profile_%d", size), "image/webp", 10, size, size, strings.Repeat("d", 64), at)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, *rendition)
+func (h *recoveryRenameHandler) Run(ctx context.Context, _ job.Execution) job.Outcome {
+	current, err := h.persistence.User().Get(ctx, h.userID)
+	if err != nil {
+		return job.RetryableFailure("dependency.unavailable", err)
 	}
-	return result, nil
-}
-
-type recoveryFileStore struct {
-	store.FileStore
-	publishEntered  chan struct{}
-	continuePublish chan struct{}
-	once            sync.Once
-}
-
-func (s *recoveryFileStore) PublishDefaultProfilePicture(ctx context.Context, input *store.DefaultProfilePicturePublication) (*store.ProfilePicturePublicationResult, error) {
-	s.once.Do(func() {
-		close(s.publishEntered)
-		<-s.continuePublish
-	})
-	return s.FileStore.PublishDefaultProfilePicture(ctx, input)
+	if current.DisplayName != h.name {
+		h.once.Do(func() {
+			close(h.commitEntered)
+			<-h.continueCommit
+		})
+		commit := context.WithoutCancel(ctx)
+		attempt, err := h.persistence.Audit().Save(commit, &model.AuditEvent{
+			Action: string(model.ActionUserManage), Resource: model.Resource{Type: model.ResourceUser, ID: h.userID.String()},
+			ScopeType: model.RoleScopeInstitution, ScopeID: model.NewID(), Status: model.AuditStatusAttempt, NodeID: "recovery",
+		})
+		if err != nil {
+			return job.RetryableFailure("dependency.unavailable", err)
+		}
+		_, err = h.persistence.User().UpdateProfile(commit, &store.UserProfileUpdate{
+			UserID: h.userID, Changes: model.UserProfileChanges{DisplayName: &h.name},
+			ExpectedRevision: current.Revision, AuditEventID: attempt.ID, AuditAt: model.NowUTC(),
+		})
+		if err != nil {
+			return job.RetryableFailure("dependency.unavailable", err)
+		}
+	}
+	return job.Outcome{Kind: job.OutcomeSucceeded, Result: json.RawMessage(`{}`)}
 }
 
 type recoveryCommitHandler struct {
@@ -263,7 +243,7 @@ func (h *recoveryCommitHandler) Run(ctx context.Context, execution job.Execution
 
 func clusteredRecoveryJobDescriptor(handler job.Handler) job.Descriptor {
 	return job.Descriptor{
-		Type: model.JobTypeProfilePictureGenerateDefault, PublicErrorCodes: []string{"dependency.unavailable"}, Timeout: 2 * time.Second, Concurrency: 1,
+		Type: model.JobTypeSettingsApply, PublicErrorCodes: []string{"dependency.unavailable"}, Timeout: 2 * time.Second, Concurrency: 1,
 		LeaseDuration: 250 * time.Millisecond, HeartbeatInterval: 50 * time.Millisecond,
 		BaseRetryDelay: time.Millisecond, MaximumRetryDelay: 10 * time.Millisecond,
 		Visibility: job.VisibilityOperator, SuccessRetention: 24 * time.Hour, FailureRetention: 48 * time.Hour,
@@ -302,10 +282,4 @@ func openClusteredJobIntegrationStore(t *testing.T) *sqlstore.SQLStore {
 	_, err = persistence.GetMaster().Exec(context.Background(), `INSERT INTO mfa_key_state(singleton, required_primary_key_id, active_rekey_job_id, updated_at) VALUES (TRUE, NULL, NULL, clock_timestamp())`)
 	require.NoError(t, err)
 	return persistence
-}
-
-// prepareUserDefaultProfilePictureJob prepares a test User and the default
-// profile picture Job its creation proposes.
-func prepareUserDefaultProfilePictureJob(user *model.User, at time.Time) (*model.User, *model.Job, error) {
-	return jobs.PrepareUserDefaultProfilePictureJob(user, at)
 }

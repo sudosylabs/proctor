@@ -36,29 +36,28 @@ type SQLUserStore struct {
 }
 
 type userRow struct {
-	ID                          string         `db:"id"`
-	CreatedAt                   time.Time      `db:"created_at"`
-	UpdatedAt                   time.Time      `db:"updated_at"`
-	ArchivedAt                  sql.NullTime   `db:"archived_at"`
-	Revision                    int64          `db:"revision"`
-	Username                    string         `db:"username"`
-	Email                       string         `db:"email"`
-	EmailVerified               bool           `db:"email_verified"`
-	DisplayName                 string         `db:"display_name"`
-	FirstName                   string         `db:"first_name"`
-	LastName                    string         `db:"last_name"`
-	Locale                      string         `db:"locale"`
-	Timezone                    string         `db:"timezone"`
-	LastLoginAt                 sql.NullTime   `db:"last_login_at"`
-	LastActivityAt              sql.NullTime   `db:"last_activity_at"`
-	DisabledAt                  sql.NullTime   `db:"disabled_at"`
-	DisabledByUserID            sql.NullString `db:"disabled_by_user_id"`
-	DisabledReason              sql.NullString `db:"disabled_reason"`
-	DefaultProfilePictureSeed   string         `db:"default_profile_picture_seed"`
-	DefaultProfilePictureFileID sql.NullString `db:"default_profile_picture_file_id"`
-	CustomProfilePictureFileID  sql.NullString `db:"custom_profile_picture_file_id"`
-	ProfilePictureChangedAt     sql.NullTime   `db:"profile_picture_changed_at"`
-	ExpectedRevision            int64          `db:"expected_revision"`
+	ID                         string         `db:"id"`
+	CreatedAt                  time.Time      `db:"created_at"`
+	UpdatedAt                  time.Time      `db:"updated_at"`
+	ArchivedAt                 sql.NullTime   `db:"archived_at"`
+	Revision                   int64          `db:"revision"`
+	Username                   string         `db:"username"`
+	Email                      string         `db:"email"`
+	EmailVerified              bool           `db:"email_verified"`
+	DisplayName                string         `db:"display_name"`
+	FirstName                  string         `db:"first_name"`
+	LastName                   string         `db:"last_name"`
+	Locale                     string         `db:"locale"`
+	Timezone                   string         `db:"timezone"`
+	LastLoginAt                sql.NullTime   `db:"last_login_at"`
+	LastActivityAt             sql.NullTime   `db:"last_activity_at"`
+	DisabledAt                 sql.NullTime   `db:"disabled_at"`
+	DisabledByUserID           sql.NullString `db:"disabled_by_user_id"`
+	DisabledReason             sql.NullString `db:"disabled_reason"`
+	DefaultProfilePictureSeed  string         `db:"default_profile_picture_seed"`
+	CustomProfilePictureFileID sql.NullString `db:"custom_profile_picture_file_id"`
+	ProfilePictureChangedAt    sql.NullTime   `db:"profile_picture_changed_at"`
+	ExpectedRevision           int64          `db:"expected_revision"`
 }
 
 func userSliceColumns() []string {
@@ -82,7 +81,6 @@ func userSliceColumns() []string {
 		"users.disabled_by_user_id",
 		"users.disabled_reason",
 		"users.default_profile_picture_seed",
-		"users.default_profile_picture_file_id",
 		"users.custom_profile_picture_file_id",
 		"users.profile_picture_changed_at",
 	}
@@ -95,16 +93,12 @@ func newSQLUserStore(sqlStore *SQLStore) store.UserStore {
 }
 
 func (s SQLUserStore) Create(ctx context.Context, input *store.UserCreation) (*store.UserCreationResult, error) {
-	if input == nil || input.User == nil || input.Settings == nil || input.DefaultProfilePictureJob == nil {
+	if input == nil || input.User == nil || input.Settings == nil {
 		return nil, store.NewErrInvalidInput("user", "creation", nil)
 	}
 	user := *input.User
 	settings := input.Settings.Clone()
-	job := *input.DefaultProfilePictureJob
 	if err := user.Validate(); err != nil {
-		return nil, err
-	}
-	if err := validateUserDefaultProfilePictureJob(&user, &job); err != nil {
 		return nil, err
 	}
 	if err := validateInitialUserSettingsDocument(&user, settings); err != nil {
@@ -137,9 +131,6 @@ func (s SQLUserStore) Create(ctx context.Context, input *store.UserCreation) (*s
 				return nil, err
 			}
 		}
-		if _, err := insertQueuedJob(ctx, tx, &job, false); err != nil {
-			return nil, fmt.Errorf("enqueue default profile picture generation: %w", translateError("job", job.ID.String(), err))
-		}
 		return &store.UserCreationResult{User: &user, PasswordCredential: credential}, nil
 	})
 }
@@ -159,7 +150,6 @@ func (s SQLUserStore) RegisterLocal(
 		input.User == nil ||
 		input.Settings == nil ||
 		input.PasswordCredential == nil ||
-		input.DefaultProfilePictureJob == nil ||
 		input.VerificationToken == nil ||
 		input.AuditEvent == nil {
 		return nil, store.NewErrInvalidInput("user", "public_registration", nil)
@@ -167,7 +157,6 @@ func (s SQLUserStore) RegisterLocal(
 	user := *input.User
 	settings := input.Settings.Clone()
 	credential := *input.PasswordCredential
-	defaultJob := *input.DefaultProfilePictureJob
 	token := *input.VerificationToken
 	audit := input.AuditEvent.Clone()
 	if input.TokenLifetime < publicRegistrationTokenLifetimeMinimum ||
@@ -185,13 +174,11 @@ func (s SQLUserStore) RegisterLocal(
 		user.LastLoginAt.Valid ||
 		user.LastActivityAt.Valid ||
 		user.ProfilePictureChangedAt.Valid ||
-		user.DefaultProfilePictureFileID.IsValid() ||
 		user.CustomProfilePictureFileID.IsValid() ||
 		credential.Validate() != nil ||
 		credential.UserID != user.ID ||
 		credential.ArchivedAt.Valid ||
 		validateInitialUserSettingsDocument(&user, settings) != nil ||
-		validateUserDefaultProfilePictureJob(&user, &defaultJob) != nil ||
 		token.Validate() != nil ||
 		token.UserID != user.ID ||
 		token.Purpose != model.UserTokenEmailVerification ||
@@ -245,7 +232,6 @@ func (s SQLUserStore) RegisterLocal(
 		user.CreatedAt, user.UpdatedAt = at, at
 		settings.CreatedAt, settings.UpdatedAt = at, at
 		credential.CreatedAt, credential.UpdatedAt, credential.PasswordChangedAt = at, at, at
-		defaultJob.CreatedAt, defaultJob.UpdatedAt, defaultJob.AvailableAt = at, at, at
 		token.CreatedAt, token.UpdatedAt, token.ExpiresAt = at, at, at.Add(input.TokenLifetime)
 		occurrence, delivery, deliveryJob, rebaseErr := recoveryMailAtWithLifetime(
 			input.VerificationOccurrence, input.VerificationDelivery, input.VerificationJob, at, input.MailLifetime,
@@ -254,7 +240,6 @@ func (s SQLUserStore) RegisterLocal(
 			user.Validate() != nil ||
 			settings.Validate() != nil ||
 			credential.Validate() != nil ||
-			validateUserDefaultProfilePictureJob(&user, &defaultJob) != nil ||
 			token.Validate() != nil {
 			return nil, store.NewErrInvalidInput("user", "public_registration_lifecycle", rebaseErr)
 		}
@@ -267,9 +252,6 @@ func (s SQLUserStore) RegisterLocal(
 		}
 		if err = insertPasswordCredential(ctx, tx, &credential); err != nil {
 			return nil, err
-		}
-		if _, err = insertQueuedJob(ctx, tx, &defaultJob, false); err != nil {
-			return nil, fmt.Errorf("enqueue public registration profile-picture generation: %w", translateError("job", defaultJob.ID.String(), err))
 		}
 		if err = insertUserToken(ctx, tx, &token); err != nil {
 			return nil, err
@@ -285,24 +267,6 @@ func (s SQLUserStore) RegisterLocal(
 	})
 }
 
-func validateUserDefaultProfilePictureJob(user *model.User, job *model.Job) error {
-	if user == nil || job == nil {
-		return store.NewErrInvalidInput("user", "default_profile_picture_job", nil)
-	}
-	command, commandErr := model.DecodeDefaultProfilePictureCommand(job.Command)
-	if job.Validate() != nil ||
-		job.Type != model.JobTypeProfilePictureGenerateDefault ||
-		job.Status != model.JobStatusQueued ||
-		job.AttemptCount != 0 ||
-		job.DedupePolicy != model.JobDedupeActive ||
-		job.DedupeKey != user.ID.String() ||
-		commandErr != nil ||
-		command.UserID != user.ID {
-		return store.NewErrInvalidInput("user", "default_profile_picture_job", nil)
-	}
-	return nil
-}
-
 func insertUser(ctx context.Context, executor sqlxExecutor, user *model.User) error {
 	row := newUserRow(user)
 	if _, err := executor.NamedExec(ctx, `
@@ -310,14 +274,14 @@ func insertUser(ctx context.Context, executor sqlxExecutor, user *model.User) er
 			id, created_at, updated_at, archived_at, revision, username, email,
 			email_verified, display_name, first_name, last_name, locale,
 			timezone, last_login_at, last_activity_at, disabled_at, disabled_by_user_id, disabled_reason,
-			default_profile_picture_seed, default_profile_picture_file_id,
+			default_profile_picture_seed,
 			custom_profile_picture_file_id, profile_picture_changed_at
 		)
 		VALUES (
 			:id, :created_at, :updated_at, :archived_at, :revision, :username, :email,
 			:email_verified, :display_name, :first_name, :last_name, :locale,
 			:timezone, :last_login_at, :last_activity_at, :disabled_at, :disabled_by_user_id, :disabled_reason,
-			:default_profile_picture_seed, :default_profile_picture_file_id,
+			:default_profile_picture_seed,
 			:custom_profile_picture_file_id, :profile_picture_changed_at
 		)`, &row); err != nil {
 		return fmt.Errorf("save user: %w", translateError("user", user.ID.String(), err))
@@ -431,9 +395,6 @@ func filterUserList(query sq.SelectBuilder, options store.UserListOptions) (sq.S
 		query = query.Where("FALSE")
 	case !options.IncludeDisabled || !options.Visibility.InstitutionWide:
 		query = query.Where(sq.Eq{"users.disabled_at": nil})
-	}
-	if options.MissingDefaultProfilePicture {
-		query = query.Where(sq.Eq{"users.default_profile_picture_file_id": nil})
 	}
 	query = filterUserListSearch(query, options)
 	query = filterUserListAffiliations(query, options)
@@ -1259,7 +1220,7 @@ func getUserByIDForUpdate(ctx context.Context, executor sqlxExecutor, id string)
 		SELECT id, created_at, updated_at, archived_at, revision, username, email,
 		       email_verified, display_name, first_name, last_name, locale,
 		       timezone, last_login_at, last_activity_at, disabled_at, disabled_by_user_id, disabled_reason,
-		       default_profile_picture_seed, default_profile_picture_file_id,
+		       default_profile_picture_seed,
 		       custom_profile_picture_file_id, profile_picture_changed_at
 		  FROM users
 		 WHERE id = ? AND archived_at IS NULL
@@ -1274,7 +1235,7 @@ func getUserByID(ctx context.Context, executor sqlxExecutor, id string) (*model.
 		SELECT id, created_at, updated_at, archived_at, revision, username, email,
 		       email_verified, display_name, first_name, last_name, locale,
 		       timezone, last_login_at, last_activity_at, disabled_at, disabled_by_user_id, disabled_reason
-		       , default_profile_picture_seed, default_profile_picture_file_id,
+		       , default_profile_picture_seed,
 		       custom_profile_picture_file_id, profile_picture_changed_at
 		  FROM users
 		 WHERE id = ? AND archived_at IS NULL`, id)
@@ -1467,43 +1428,32 @@ func visibleUserNamesQuery(ids []string, visibility store.UserVisibilityScope) (
 
 func newUserRow(user *model.User) userRow {
 	return userRow{
-		ID:                          user.ID.String(),
-		CreatedAt:                   UTCTime(user.CreatedAt),
-		UpdatedAt:                   UTCTime(user.UpdatedAt),
-		ArchivedAt:                  NullTimeFromOptional(user.ArchivedAt),
-		Revision:                    user.Revision,
-		Username:                    user.Username,
-		Email:                       user.Email,
-		EmailVerified:               user.EmailVerified,
-		DisplayName:                 user.DisplayName,
-		FirstName:                   user.FirstName,
-		LastName:                    user.LastName,
-		Locale:                      user.Locale,
-		Timezone:                    user.Timezone,
-		LastLoginAt:                 NullTimeFromOptional(user.LastLoginAt),
-		LastActivityAt:              NullTimeFromOptional(user.LastActivityAt),
-		DisabledAt:                  NullTimeFromOptional(user.DisabledAt),
-		DisabledByUserID:            nullableID(user.DisabledByUserID.String()),
-		DisabledReason:              sql.NullString{String: user.DisabledReason, Valid: user.DisabledReason != ""},
-		DefaultProfilePictureSeed:   user.DefaultProfilePictureSeed,
-		DefaultProfilePictureFileID: nullableID(user.DefaultProfilePictureFileID.String()),
-		CustomProfilePictureFileID:  nullableID(user.CustomProfilePictureFileID.String()),
-		ProfilePictureChangedAt:     NullTimeFromOptional(user.ProfilePictureChangedAt),
+		ID:                         user.ID.String(),
+		CreatedAt:                  UTCTime(user.CreatedAt),
+		UpdatedAt:                  UTCTime(user.UpdatedAt),
+		ArchivedAt:                 NullTimeFromOptional(user.ArchivedAt),
+		Revision:                   user.Revision,
+		Username:                   user.Username,
+		Email:                      user.Email,
+		EmailVerified:              user.EmailVerified,
+		DisplayName:                user.DisplayName,
+		FirstName:                  user.FirstName,
+		LastName:                   user.LastName,
+		Locale:                     user.Locale,
+		Timezone:                   user.Timezone,
+		LastLoginAt:                NullTimeFromOptional(user.LastLoginAt),
+		LastActivityAt:             NullTimeFromOptional(user.LastActivityAt),
+		DisabledAt:                 NullTimeFromOptional(user.DisabledAt),
+		DisabledByUserID:           nullableID(user.DisabledByUserID.String()),
+		DisabledReason:             sql.NullString{String: user.DisabledReason, Valid: user.DisabledReason != ""},
+		DefaultProfilePictureSeed:  user.DefaultProfilePictureSeed,
+		CustomProfilePictureFileID: nullableID(user.CustomProfilePictureFileID.String()),
+		ProfilePictureChangedAt:    NullTimeFromOptional(user.ProfilePictureChangedAt),
 	}
 }
 
 func (row userRow) model() (*model.User, error) {
 	id, err := parsePersistedID("user", "id", row.ID, model.ParseUserID)
-	if err != nil {
-		return nil, err
-	}
-
-	defaultPictureID, err := parseNullablePersistedID(
-		"user",
-		"default_profile_picture_file_id",
-		row.DefaultProfilePictureFileID,
-		model.ParseFileEntryID,
-	)
 	if err != nil {
 		return nil, err
 	}
@@ -1524,28 +1474,27 @@ func (row userRow) model() (*model.User, error) {
 	}
 
 	value := &model.User{
-		ID:                          id,
-		CreatedAt:                   row.CreatedAt.UTC(),
-		UpdatedAt:                   row.UpdatedAt.UTC(),
-		ArchivedAt:                  OptionalTimeFromNullTime(row.ArchivedAt),
-		Revision:                    row.Revision,
-		Username:                    row.Username,
-		Email:                       row.Email,
-		EmailVerified:               row.EmailVerified,
-		DisplayName:                 row.DisplayName,
-		FirstName:                   row.FirstName,
-		LastName:                    row.LastName,
-		Locale:                      row.Locale,
-		Timezone:                    row.Timezone,
-		LastLoginAt:                 OptionalTimeFromNullTime(row.LastLoginAt),
-		LastActivityAt:              OptionalTimeFromNullTime(row.LastActivityAt),
-		DisabledAt:                  OptionalTimeFromNullTime(row.DisabledAt),
-		DisabledByUserID:            disabledByID,
-		DisabledReason:              row.DisabledReason.String,
-		DefaultProfilePictureSeed:   row.DefaultProfilePictureSeed,
-		DefaultProfilePictureFileID: defaultPictureID,
-		CustomProfilePictureFileID:  customPictureID,
-		ProfilePictureChangedAt:     OptionalTimeFromNullTime(row.ProfilePictureChangedAt),
+		ID:                         id,
+		CreatedAt:                  row.CreatedAt.UTC(),
+		UpdatedAt:                  row.UpdatedAt.UTC(),
+		ArchivedAt:                 OptionalTimeFromNullTime(row.ArchivedAt),
+		Revision:                   row.Revision,
+		Username:                   row.Username,
+		Email:                      row.Email,
+		EmailVerified:              row.EmailVerified,
+		DisplayName:                row.DisplayName,
+		FirstName:                  row.FirstName,
+		LastName:                   row.LastName,
+		Locale:                     row.Locale,
+		Timezone:                   row.Timezone,
+		LastLoginAt:                OptionalTimeFromNullTime(row.LastLoginAt),
+		LastActivityAt:             OptionalTimeFromNullTime(row.LastActivityAt),
+		DisabledAt:                 OptionalTimeFromNullTime(row.DisabledAt),
+		DisabledByUserID:           disabledByID,
+		DisabledReason:             row.DisabledReason.String,
+		DefaultProfilePictureSeed:  row.DefaultProfilePictureSeed,
+		CustomProfilePictureFileID: customPictureID,
+		ProfilePictureChangedAt:    OptionalTimeFromNullTime(row.ProfilePictureChangedAt),
 	}
 	if err := validatePersistedModel("user", value); err != nil {
 		return nil, err

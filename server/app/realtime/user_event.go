@@ -95,27 +95,31 @@ func NewUserSettingsChangedEvent(
 }
 
 type userProfilePictureChangedData struct {
-	ActiveFileEntryID string `json:"active_file_entry_id"`
-	Revision          int64  `json:"revision"`
-	ChangedAt         string `json:"changed_at"`
+	ProfilePictureKind string `json:"profile_picture_kind"`
+	Revision           int64  `json:"revision"`
+	ChangedAt          string `json:"changed_at"`
 }
 
-// NewUserProfilePictureChangedEvent names the file entry that is now the
-// profile picture.
+// NewUserProfilePictureChangedEvent says whether the user now shows a custom
+// picture or their default.
 func NewUserProfilePictureChangedEvent(
 	userID model.UserID,
-	activeFileEntryID model.FileEntryID,
+	custom bool,
 	revision int64,
 	changedAt time.Time,
 ) (Event, error) {
-	if !userID.IsValid() || !activeFileEntryID.IsValid() || revision < 1 || changedAt.IsZero() {
+	if !userID.IsValid() || revision < 1 || changedAt.IsZero() {
 		return Event{}, errors.New("User profile picture event requires valid bounded metadata")
 	}
 
+	kind := "default"
+	if custom {
+		kind = "custom"
+	}
 	data, err := json.Marshal(userProfilePictureChangedData{
-		ActiveFileEntryID: activeFileEntryID.String(),
-		Revision:          revision,
-		ChangedAt:         model.FormatRFC3339(changedAt),
+		ProfilePictureKind: kind,
+		Revision:           revision,
+		ChangedAt:          model.FormatRFC3339(changedAt),
 	})
 	if err != nil {
 		return Event{}, fmt.Errorf("encode User profile picture event: %w", err)

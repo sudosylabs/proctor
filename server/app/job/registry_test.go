@@ -24,7 +24,7 @@ func TestRegistryIsClosedAndImmutable(t *testing.T) {
 	}))
 	registry, err := NewRegistry([]Descriptor{descriptor})
 	require.NoError(t, err)
-	resolved, err := registry.Descriptor(model.JobTypeProfilePictureGenerateDefault)
+	resolved, err := registry.Descriptor(model.JobTypeSettingsApply)
 	require.NoError(t, err, "Descriptor() = %#v", resolved)
 	require.Equal(t, descriptor.Type, resolved.Type, "Descriptor() = %#v", resolved)
 	_, err = registry.Descriptor(model.JobTypeMailCleanup)

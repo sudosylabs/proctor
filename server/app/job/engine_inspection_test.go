@@ -63,7 +63,7 @@ func (f *operatorStoreFake) Retry(_ context.Context, mutation *store.JobMutation
 func TestEngineProjectsOnlySafeOperatorFields(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, time.August, 11, 8, 0, 0, 0, time.UTC)
-	record, err := model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault, json.RawMessage(`{"secret":"must-not-leak"}`), "private-dedupe", at, at, 8)
+	record, err := model.NewJob(model.NewJobID(), model.JobTypeSettingsApply, json.RawMessage(`{"secret":"must-not-leak"}`), "private-dedupe", at, at, 8)
 	require.NoError(t, err)
 	record.CreatedByUserID = model.NewUserID()
 	persistence := &operatorStoreFake{jobRunnerStoreFake: &jobRunnerStoreFake{}, job: record, list: []*model.Job{record}}
@@ -103,7 +103,7 @@ func TestEngineProjectsOnlySafeOperatorFields(t *testing.T) {
 func TestEngineCountsTheFirstPageOfOperatorVisibleJobs(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, time.August, 11, 8, 0, 0, 0, time.UTC)
-	record, err := model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault, json.RawMessage(`{}`), "counted", at, at, 8)
+	record, err := model.NewJob(model.NewJobID(), model.JobTypeSettingsApply, json.RawMessage(`{}`), "counted", at, at, 8)
 	require.NoError(t, err)
 	persistence := &operatorStoreFake{jobRunnerStoreFake: &jobRunnerStoreFake{}, job: record, list: []*model.Job{record}, total: store.MaximumListCount}
 	engine, err := New(Dependencies{Store: persistence, Descriptors: []Descriptor{testDescriptor(handlerFunc(func(context.Context, Execution) Outcome { return succeededOutcome() }))},
@@ -145,7 +145,7 @@ func TestEngineCountsTheFirstPageOfOperatorVisibleJobs(t *testing.T) {
 func TestEngineProjectsSafeAttemptsAndPreservesCursor(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, time.August, 11, 8, 0, 0, 0, time.UTC)
-	record, err := model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault, json.RawMessage(`{}`), "attempts", at, at, 8)
+	record, err := model.NewJob(model.NewJobID(), model.JobTypeSettingsApply, json.RawMessage(`{}`), "attempts", at, at, 8)
 	require.NoError(t, err)
 	attempt := model.JobAttempt{ID: model.NewJobAttemptID(), JobID: record.ID, Number: 3, Status: model.JobAttemptStatusRunning, NodeID: "private-node", ClaimToken: model.JobClaimToken(strings.Repeat("a", 64)), StartedAt: at, HeartbeatAt: at, LeaseExpiresAt: at.Add(time.Minute)}
 	persistence := &operatorStoreFake{jobRunnerStoreFake: &jobRunnerStoreFake{}, job: record, attempts: []model.JobAttempt{attempt}}
@@ -179,7 +179,7 @@ func TestEngineProjectsSafeAttemptsAndPreservesCursor(t *testing.T) {
 func TestEngineListFiltersByJobType(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, time.August, 11, 8, 0, 0, 0, time.UTC)
-	record, err := model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault, json.RawMessage(`{}`), "typed", at, at, 8)
+	record, err := model.NewJob(model.NewJobID(), model.JobTypeSettingsApply, json.RawMessage(`{}`), "typed", at, at, 8)
 	require.NoError(t, err)
 	persistence := &operatorStoreFake{jobRunnerStoreFake: &jobRunnerStoreFake{}, job: record, list: []*model.Job{record}, total: 1}
 	engine, err := New(Dependencies{Store: persistence, Descriptors: []Descriptor{testDescriptor(handlerFunc(func(context.Context, Execution) Outcome { return succeededOutcome() }))},

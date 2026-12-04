@@ -35,7 +35,6 @@ func TestUserIdentityRecoveryCanonicalIDConstraints(t *testing.T) {
 		"user_tokens_id_canonical_check",
 		"user_tokens_user_id_canonical_check",
 		"users_custom_profile_picture_file_id_canonical_check",
-		"users_default_profile_picture_file_id_canonical_check",
 		"users_id_canonical_check",
 	}
 	var constraints []string

@@ -103,9 +103,16 @@ async function enterCode(field: Locator, code: string) {
   }).toPass();
 }
 
-async function activate(page: Page) {
+// startSetup opens authenticator setup and waits for its heading to take focus.
+// The heading focuses on the next animation frame, so typing before then can
+// land in the code field and be lost when focus moves.
+async function startSetup(page: Page) {
   await page.getByRole("button", { name: "Set up two-step verification", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Turn on two-step verification", level: 1 })).toBeFocused();
+}
+
+async function activate(page: Page) {
+  await startSetup(page);
   await enterCode(page.getByLabel("Authenticator code", { exact: false }), "123456");
   await page.getByRole("button", { name: "Verify and turn on", exact: true }).click();
 }
@@ -129,7 +136,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         if (!request.url().startsWith("http://127.0.0.1:5173/")) external.push(request.url());
       });
       await page.goto("/account/security");
-      await page.getByRole("button", { name: "Set up two-step verification", exact: true }).click();
+      await startSetup(page);
       await expectScannableSetup(page);
       const key = page.locator("#authenticator-secret");
       await expect(key).toBeVisible();
@@ -190,8 +197,7 @@ test("setup copies the ungrouped key and splits the code into two groups", async
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await mockSecurity(page);
   await page.goto("/account/security");
-  await page.getByRole("button", { name: "Set up two-step verification", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Turn on two-step verification", level: 1 })).toBeFocused();
+  await startSetup(page);
 
   await page.getByRole("button", { name: "Copy setup key" }).click();
   await expect(page.getByText("Setup key copied.")).toBeVisible();
@@ -210,7 +216,7 @@ test("setup copies the ungrouped key and splits the code into two groups", async
 test("OTP supports leading zeroes, editing, paste, validation and explicit submission", { tag: "@cross-browser" }, async ({ page }) => {
   const state = await mockSecurity(page);
   await page.goto("/account/security");
-  await page.getByRole("button", { name: "Set up two-step verification", exact: true }).click();
+  await startSetup(page);
   const input = page.getByLabel("Authenticator code");
   await expect(input).toHaveAttribute("type", "text");
   await expect(input).toHaveAttribute("inputmode", "numeric");
@@ -298,7 +304,7 @@ test("production QR and OTP work under the server Content Security Policy", { ta
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (entry) => { if (entry.type() === "error") errors.push(entry.text()); });
   await page.goto("/account/security");
-  await page.getByRole("button", { name: "Set up two-step verification", exact: true }).click();
+  await startSetup(page);
   // QR decoding is covered separately: Playwright's WebKit screenshots inject an inline style.
   await expect(page.getByRole("img", { name: "QR code for two-step verification setup" })).toBeVisible();
   await page.getByLabel("Authenticator code").pressSequentially("123456");
@@ -488,7 +494,7 @@ test("a response arriving after page exit cannot restore one-time codes on histo
     await route.fulfill({ contentType: "application/json", body: JSON.stringify({ recovery_codes: recoveryCodes }) });
   });
   await page.goto("/account/security");
-  await page.getByRole("button", { name: "Set up two-step verification", exact: true }).click();
+  await startSetup(page);
   await enterCode(page.getByLabel("Authenticator code", { exact: false }), "123456");
   await page.getByRole("button", { name: "Verify and turn on" }).click();
   await requested;
@@ -619,6 +625,9 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 
       await page.keyboard.press("Enter");
       await expect(page.getByRole("main")).toBeFocused();
       await activate(page);
+      // The codes heading takes focus a frame after it mounts; a keypress
+      // before then would miss the checkbox.
+      await expect(page.getByRole("heading", { name: "Save your recovery codes", level: 1 })).toBeFocused();
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
       await page.screenshot({ path: testInfo.outputPath(`security-codes-${viewport.width}-${colorScheme}.png`), fullPage: true });
       await page.evaluate(() => { document.body.style.zoom = "2"; });

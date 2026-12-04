@@ -104,8 +104,8 @@ func (s *Service) SetUserEnabled(
 	batchitem.BindBatch(commandIdempotency, batch.Metadata)
 
 	// The write is fenced on the revision it read. A change the command never
-	// reads, such as the default profile picture attached just after an account
-	// is created, can move that revision in between. The refused write rolls
+	// reads, such as a password reset or an email verification, can move that
+	// revision in between. The refused write rolls
 	// back and records no outcome, so the command starts again from a fresh
 	// read; each try is audited as what it was.
 	for attempt := 1; ; attempt++ {

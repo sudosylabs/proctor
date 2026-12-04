@@ -182,8 +182,7 @@ func TestAccountDisableCommitsBeforePublishingRevocation(t *testing.T) {
 }
 
 // staleReadAccountStateStore moves the User's revision after each read for the
-// first stale writes, as a default profile picture attached in between does,
-// and refuses each of those writes the way the SQL store does.
+// first stale writes, as a password reset in between does, and refuses each of those writes the way the SQL store does.
 type staleReadAccountStateStore struct {
 	store.UserStore
 	user   model.User
@@ -227,7 +226,7 @@ func TestAccountDisableStartsAgainFromAFreshReadWhenTheUserChanged(t *testing.T)
 			fixture := newAccountStateTest(t, &events, persistence, "", nil)
 			fixture.service.now = func() time.Time { return time.UnixMilli(500) }
 			result, err := fixture.service.SetUserEnabled(context.Background(), fixture.inv,
-				SetUserEnabledCommand{ID: persistence.user.ID, IdempotencyKey: "disable-after-picture"})
+				SetUserEnabledCommand{ID: persistence.user.ID, IdempotencyKey: "disable-after-change"})
 
 			require.Len(t, persistence.inputs, test.writes)
 			for index, input := range persistence.inputs {

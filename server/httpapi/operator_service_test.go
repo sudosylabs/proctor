@@ -67,7 +67,7 @@ func newJobFixture(t *testing.T, operator model.UserID, record *model.Job, actio
 	return fixture
 }
 
-// failedOperatorJob is a failed profile-picture Job created at.
+// failedOperatorJob is a failed settings Job created at.
 func failedOperatorJob(t *testing.T, at time.Time) *model.Job {
 	t.Helper()
 	queued, err := model.NewJob(model.NewJobID(), model.JobTypeSettingsApply, []byte(`{}`), "operations", at, at, 3)

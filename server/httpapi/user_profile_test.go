@@ -725,11 +725,15 @@ func TestUserProfileOpenAPIDocument(t *testing.T) {
 	picturePath := model.APIURLSuffix + "/users/{user_id}/profile-picture"
 	download := decodeOpenAPIOperationForProfile(t, document, picturePath, "get")
 	response := document.Components.Responses["ProfilePictureOK"]
-	shape := response.Content["image/webp"].Schema
+	// A custom picture is WebP; the default is drawn as SVG.
+	require.Len(t, response.Content, 2, "GET %s media types", picturePath)
+	for _, mediaType := range []string{"image/webp", "image/svg+xml"} {
+		shape := response.Content[mediaType].Schema
+		assert.Equal(t, "string", shape.Type, "GET %s %s response", picturePath, mediaType)
+		assert.Equal(t, "binary", shape.Format, "GET %s %s response", picturePath, mediaType)
+	}
 	_, hasETag := response.Headers["ETag"]
 	_, hasCacheControl := response.Headers["Cache-Control"]
-	assert.Equal(t, "string", shape.Type, "GET %s binary response", picturePath)
-	assert.Equal(t, "binary", shape.Format, "GET %s binary response", picturePath)
 	assert.True(t, hasETag, "GET %s binary response has no ETag", picturePath)
 	assert.True(t, hasCacheControl, "GET %s binary response has no Cache-Control", picturePath)
 	assert.True(t, hasOpenAPIHeaderParameter(download, "If-None-Match"), "GET %s does not document If-None-Match", picturePath)

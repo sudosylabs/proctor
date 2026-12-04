@@ -30,8 +30,7 @@ type CreateLocalUserCommand struct {
 	Password string
 }
 
-// CreateLocalUser creates a local user with a password, initial settings and
-// a default profile picture job.
+// CreateLocalUser creates a local user with a password and initial settings.
 func (s *Service) CreateLocalUser(
 	ctx context.Context,
 	command CreateLocalUserCommand,

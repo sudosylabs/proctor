@@ -59,8 +59,6 @@ components:
         - mfa.rekey
         - onboarding_import.execute
         - onboarding_import.parse
-        - profile_picture.generate_default
-        - profile_picture.reconcile_defaults
         - retention.expire
         - retention.notices
         - retention.purge
@@ -132,7 +130,6 @@ components:
         - student_progression.lineage_conflict
         - student_progression.roster_too_large
         - student_progression.target_conflict
-        - user.not_found
     JobProgressResponse:
       description: Approximate progress a running Job reports for its current stage.
       type: object

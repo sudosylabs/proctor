@@ -438,8 +438,7 @@ func teacherAcademicUnitInvitationAcceptanceFixture(t *testing.T, invitation *mo
 	student.AuditEvent.Resource = model.Resource{Type: model.ResourceAcademicUnit, ID: invitation.AcademicUnitID.String()}
 	student.AuditEvent.ScopeType, student.AuditEvent.ScopeID = model.RoleScopeAcademicUnit, invitation.AcademicUnitID.String()
 	return &store.TeacherAcademicUnitInvitationAcceptance{ClaimHash: invitation.ClaimHash, AcceptedAt: student.AcceptedAt,
-		User: student.User, Settings: student.Settings, PasswordCredential: student.PasswordCredential,
-		DefaultProfilePictureJob: student.DefaultProfilePictureJob, Affiliation: &affiliation,
+		User: student.User, Settings: student.Settings, PasswordCredential: student.PasswordCredential, Affiliation: &affiliation,
 		AcademicUnitMember: member, RoleBinding: binding, Occurrence: student.Occurrence, Delivery: student.Delivery,
 		DeliveryJob: student.DeliveryJob, AuditEvent: student.AuditEvent,
 		RequiredActions: []model.Action{model.ActionInvitationCreate, model.ActionAcademicUnitMembersManage}}

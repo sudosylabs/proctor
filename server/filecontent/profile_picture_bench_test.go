@@ -39,18 +39,6 @@ func BenchmarkNormalizeAndStoreProfilePicture512(b *testing.B) {
 	}
 }
 
-func BenchmarkRenderDefaultProfilePicture512(b *testing.B) {
-	content, err := New(memory.New(), Policy{MaximumConcurrentOperations: 2}, nil)
-	require.NoError(b, err)
-	ctx := context.Background()
-	b.ReportAllocs()
-	for b.Loop() {
-		picture, err := content.RenderDefaultProfilePicture(ctx, workTestSeed, 512)
-		require.NoError(b, err)
-		_ = picture.Body.Close()
-	}
-}
-
 func benchmarkContentPNG512(b *testing.B) []byte {
 	b.Helper()
 	source := image.NewNRGBA(image.Rect(0, 0, 512, 512))

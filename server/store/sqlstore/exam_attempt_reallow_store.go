@@ -65,7 +65,7 @@ func (s *SQLExamAttemptSupervisionStore) ReallowAttempt(
 			return value, decodeOutcome(encoded, &value)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value examAttemptReallowOutcome, originalAuditID string) error {
-			if err := guardExamAttemptReallowAuthority(ctx, tx, input, false); err != nil {
+			if err := guardAttemptManagerAuthority(ctx, tx, reallowManagerScope(input), false); err != nil {
 				return err
 			}
 			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptReallowAudit(value, true, originalAuditID))
@@ -91,10 +91,25 @@ type examAttemptReallowGuard struct {
 	ActorIsManager  bool   `db:"actor_is_manager"`
 }
 
-func guardExamAttemptReallowAuthority(
+// attemptManagerScope names the attempt a manager acts on, for the checks
+// every manager action on one attempt shares.
+type attemptManagerScope struct {
+	ExamID          model.ExamID
+	SittingID       model.ExamSittingID
+	AttemptID       model.ExamAttemptID
+	ActorUserID     model.UserID
+	ManagerOverride bool
+}
+
+func reallowManagerScope(input *store.ExamAttemptReallow) attemptManagerScope {
+	return attemptManagerScope{ExamID: input.ExamID, SittingID: input.SittingID, AttemptID: input.AttemptID,
+		ActorUserID: input.ActorUserID, ManagerOverride: input.ManagerOverride}
+}
+
+func guardAttemptManagerAuthority(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
-	input *store.ExamAttemptReallow,
+	input attemptManagerScope,
 	lock bool,
 ) error {
 	var guard examAttemptReallowGuard
@@ -157,7 +172,7 @@ type examAttemptReallowRow struct {
 
 func reallowExamAttempt(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamAttemptReallow) (examAttemptReallowOutcome, error) {
 	var zero examAttemptReallowOutcome
-	if err := guardExamAttemptReallowAuthority(ctx, tx, input, true); err != nil {
+	if err := guardAttemptManagerAuthority(ctx, tx, reallowManagerScope(input), true); err != nil {
 		return zero, err
 	}
 

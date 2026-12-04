@@ -216,6 +216,13 @@ export const glossaryTerms = [
     "avoid": "Submission, guilt finding, disconnection"
   },
   {
+    "id": "help-request",
+    "term": "Help Request",
+    "section": "Examinations",
+    "definition": "A candidate's request for an exam manager's attention during an attempt, which a manager acknowledges or disregards.",
+    "avoid": "Ping, chat, flag"
+  },
+  {
     "id": "exam-instructions",
     "term": "Exam Instructions",
     "section": "Examinations",
@@ -366,7 +373,7 @@ export const glossaryTerms = [
     "id": "default-profile-picture",
     "term": "Default Profile Picture",
     "section": "File content",
-    "definition": "The system-generated, permanently retained fallback image belonging to one user when no custom profile picture is active.",
+    "definition": "The picture Proctor draws from one user's seed whenever no custom profile picture is active. It is never stored: the same seed always gives the same picture.",
     "avoid": "Placeholder URL, shared avatar"
   },
   {

@@ -135,6 +135,7 @@ components:
                 submitted: 0
               with_failed_checks: 0
               with_attention: 0
+              help_waiting: 1
             items:
               - candidate:
                   id: nybc6xhg593upqice3sdeyro5k
@@ -153,6 +154,12 @@ components:
                   last_lease_renewed_at: '2026-08-01T09:44:50Z'
                   lease_expires_at: '2026-08-01T09:45:20Z'
                 suspension: null
+                help:
+                  limit: 3
+                  used: 1
+                  waiting:
+                    id: tq4e8jzrd3kamhyxw1onbcs6gp
+                    requested_at: '2026-08-01T09:44:12Z'
                 integrity_attention_count: 0
                 native_security:
                   retained_condition_records: 2
@@ -179,6 +186,7 @@ components:
                 presence:
                   state: not_started
                 suspension: null
+                help: null
                 integrity_attention_count: 0
             next_cursor: eyJjYW5kaWRhdGVfdXNlcl9pZCI6ImRmYTF4MW43bWt0aHlveml3eG51cHNteWlhIn0
   schemas:
@@ -191,6 +199,7 @@ components:
         - by_presence_state
         - with_failed_checks
         - with_attention
+        - help_waiting
       properties:
         total:
           description: Exact number of candidates in the Sitting visible on this board, before filters.
@@ -207,6 +216,11 @@ components:
           minimum: 0
         with_attention:
           description: Candidates with unresolved integrity attention.
+          type: integer
+          format: int64
+          minimum: 0
+        help_waiting:
+          description: Candidates whose help request is waiting for an answer.
           type: integer
           format: int64
           minimum: 0
@@ -373,6 +387,7 @@ components:
         - attempt
         - presence
         - suspension
+        - help
         - integrity_attention_count
       properties:
         candidate:
@@ -393,6 +408,11 @@ components:
           description: The active Suspension. Null unless the Attempt is suspended.
           oneOf:
             - $ref: '#/components/schemas/SittingCandidateSuspensionResponse'
+            - type: 'null'
+        help:
+          description: How the candidate's Attempt has used its help requests. Null when the candidate has no Attempt.
+          oneOf:
+            - $ref: '#/components/schemas/ExamAttemptHelpManagerSummary'
             - type: 'null'
         integrity_attention_count:
           description: Number of integrity issues on the Attempt that still need attention, such as discrepancies not covered by a finalized Submission Review or gaps in the delivered integrity data. Zero when there is no Attempt.

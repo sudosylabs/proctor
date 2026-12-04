@@ -31,6 +31,7 @@ const (
 	methodAddPreviewUsage                          methodName = "add_preview_usage"
 	methodAdvanceDue                               methodName = "advance_due"
 	methodAdvanceSessionRead                       methodName = "advance_session_read"
+	methodAnswerHelpRequest                        methodName = "answer_help_request"
 	methodAppendAttemptEvidence                    methodName = "append_environment_evidence"
 	methodAppendBrowserActivity                    methodName = "append_browser_activity"
 	methodAppendCall                               methodName = "append_call"
@@ -344,7 +345,6 @@ const (
 	methodPromoteSettingsDataKey                   methodName = "promote_settings_data_key"
 	methodProveRekey                               methodName = "prove_rekey"
 	methodPublish                                  methodName = "publish"
-	methodPublishDefaultProfilePicture             methodName = "publish_default_profile_picture"
 	methodPublishProfilePicture                    methodName = "publish_profile_picture"
 	methodPurgeOnboardingImport                    methodName = "purge_onboarding_import"
 	methodPurgeRetired                             methodName = "purge_retired"
@@ -395,6 +395,7 @@ const (
 	methodReplayAdministration                     methodName = "replay_administration"
 	methodReplayIssue                              methodName = "replay_issue"
 	methodReportSecurityPreflight                  methodName = "report_security_preflight"
+	methodRequestHelp                              methodName = "request_help"
 	methodRequestScreenClip                        methodName = "request_screen_clip"
 	methodRequestSettle                            methodName = "request_settle"
 	methodResealSettingsHistoryAndCertificates     methodName = "reseal_settings_history_and_certificates"
@@ -479,6 +480,7 @@ const (
 	methodUpdateDraftBrowserPolicy                 methodName = "update_draft_browser_policy"
 	methodUpdateDraftExecution                     methodName = "update_draft_execution"
 	methodUpdateDraftFocusLoss                     methodName = "update_draft_focus_loss"
+	methodUpdateDraftHelp                          methodName = "update_draft_help"
 	methodUpdateDraftNativePolicy                  methodName = "update_draft_native_policy"
 	methodUpdateDraftText                          methodName = "update_draft_text"
 	methodUpdateMetadata                           methodName = "update_metadata"
@@ -2069,6 +2071,12 @@ func (s *timedExamAuthoringStore) UpdateDraftFocusLoss(arg0 context.Context, arg
 	})
 }
 
+func (s *timedExamAuthoringStore) UpdateDraftHelp(arg0 context.Context, arg1 *store.ExamDraftHelpUpdate, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodUpdateDraftHelp), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
+		return s.next.UpdateDraftHelp(callCtx, arg1, arg2)
+	})
+}
+
 func (s *timedExamAuthoringStore) UpdateDraftExecution(arg0 context.Context, arg1 *store.ExamDraftExecutionUpdate, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodUpdateDraftExecution), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
 		return s.next.UpdateDraftExecution(callCtx, arg1, arg2)
@@ -2411,6 +2419,12 @@ func (s *timedExamAttemptParticipationStore) ResolveCandidateAccess(arg0 context
 	})
 }
 
+func (s *timedExamAttemptParticipationStore) RequestHelp(arg0 context.Context, arg1 *store.ExamAttemptHelpRequestCreation, arg2 *store.CommandIdempotency) (*store.ExamAttemptHelpRequestResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodRequestHelp), func(callCtx context.Context) (*store.ExamAttemptHelpRequestResult, error) {
+		return s.next.RequestHelp(callCtx, arg1, arg2)
+	})
+}
+
 func (s *timedExamAttemptSupervisionStore) SuspendAttempt(arg0 context.Context, arg1 *store.ExamAttemptManualSuspension, arg2 *store.CommandIdempotency) (*store.ExamAttemptManualSuspensionResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodSuspendAttempt), func(callCtx context.Context) (*store.ExamAttemptManualSuspensionResult, error) {
 		return s.next.SuspendAttempt(callCtx, arg1, arg2)
@@ -2420,6 +2434,12 @@ func (s *timedExamAttemptSupervisionStore) SuspendAttempt(arg0 context.Context, 
 func (s *timedExamAttemptSupervisionStore) ReallowAttempt(arg0 context.Context, arg1 *store.ExamAttemptReallow, arg2 *store.CommandIdempotency) (*store.ExamAttemptReallowResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodReallowAttempt), func(callCtx context.Context) (*store.ExamAttemptReallowResult, error) {
 		return s.next.ReallowAttempt(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedExamAttemptSupervisionStore) AnswerHelpRequest(arg0 context.Context, arg1 *store.ExamAttemptHelpAnswer, arg2 *store.CommandIdempotency) (*store.ExamAttemptHelpAnswerResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodAnswerHelpRequest), func(callCtx context.Context) (*store.ExamAttemptHelpAnswerResult, error) {
+		return s.next.AnswerHelpRequest(callCtx, arg1, arg2)
 	})
 }
 
@@ -3524,12 +3544,6 @@ func (s *timedFileStore) RenewUploadLease(arg0 context.Context, arg1 *store.Uplo
 func (s *timedFileStore) PublishProfilePicture(arg0 context.Context, arg1 *store.ProfilePicturePublication) (*store.ProfilePicturePublicationResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateFile, methodPublishProfilePicture), func(callCtx context.Context) (*store.ProfilePicturePublicationResult, error) {
 		return s.next.PublishProfilePicture(callCtx, arg1)
-	})
-}
-
-func (s *timedFileStore) PublishDefaultProfilePicture(arg0 context.Context, arg1 *store.DefaultProfilePicturePublication) (*store.ProfilePicturePublicationResult, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateFile, methodPublishDefaultProfilePicture), func(callCtx context.Context) (*store.ProfilePicturePublicationResult, error) {
-		return s.next.PublishDefaultProfilePicture(callCtx, arg1)
 	})
 }
 

@@ -1815,8 +1815,6 @@ func testInvitationAcceptStudentClassReplacesUnverifiedUser(t *testing.T, ss sto
 	credential, err := ss.PasswordCredential().GetByUser(ctx, accepted.User.ID)
 	require.NoError(t, err)
 	require.Equal(t, acceptance.PasswordCredential.ID, credential.ID)
-	_, err = ss.Job().Get(ctx, acceptance.DefaultProfilePictureJob.ID)
-	require.NoError(t, err)
 }
 
 func testInvitationAcceptStudentClassPreservesVerifiedPasswordlessUser(t *testing.T, ss store.Store) {
@@ -1839,8 +1837,6 @@ func testInvitationAcceptStudentClassPreservesVerifiedPasswordlessUser(t *testin
 	require.Equal(t, existing.ID, accepted.User.ID)
 	_, err = ss.PasswordCredential().GetByUser(ctx, existing.ID)
 	require.True(t, store.IsNotFound(err), "acceptance created a password for an existing account")
-	_, err = ss.Job().Get(ctx, acceptance.DefaultProfilePictureJob.ID)
-	require.True(t, store.IsNotFound(err))
 }
 
 func testBrowserInvitationTransactionCreation(t *testing.T, ss store.Store, probe InvitationSQLProbe) {
@@ -2171,8 +2167,6 @@ func testInvitationAcceptStudentClassAtomicAndReplaySafe(t *testing.T, ss store.
 	require.NoError(t, err)
 	_, err = ss.PasswordCredential().GetByUser(ctx, accepted.User.ID)
 	require.NoError(t, err)
-	_, err = ss.Job().Get(ctx, acceptance.DefaultProfilePictureJob.ID)
-	require.NoError(t, err)
 	delivery, deliveryErr := ss.Mail().GetDelivery(ctx, acceptance.Delivery.ID)
 	require.NoError(t, deliveryErr, "acceptance delivery = %#v", delivery)
 	require.Equal(t, accepted.User.ID, delivery.TargetUserID, "acceptance delivery = %#v", delivery)
@@ -2217,10 +2211,6 @@ func studentClassInvitationAcceptanceFixture(t *testing.T, invitation *model.Inv
 	require.NoError(t, err)
 	credential := &model.PasswordCredential{UserID: user.ID, PasswordHash: "encoded-invitation-password"}
 	credential.PrepareCreate(model.NewPasswordCredentialID(), acceptedAt)
-	defaultCommand, err := model.EncodeDefaultProfilePictureCommand(model.DefaultProfilePictureCommand{UserID: user.ID})
-	require.NoError(t, err)
-	defaultJob, err := model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault, defaultCommand, user.ID.String(), acceptedAt, acceptedAt, 8)
-	require.NoError(t, err)
 	effectiveStart := invitation.EffectiveStartsAt(acceptedAt)
 	affiliation := &model.Affiliation{UserID: user.ID, Kind: model.AffiliationStudent, StartsAt: effectiveStart}
 	affiliation.PrepareCreate(model.NewAffiliationID(), acceptedAt)
@@ -2245,7 +2235,7 @@ func studentClassInvitationAcceptanceFixture(t *testing.T, invitation *model.Inv
 	return &store.StudentClassInvitationAcceptance{
 		ClaimHash: invitation.ClaimHash, AcceptedAt: acceptedAt,
 		User: user, Settings: settings, PasswordCredential: credential,
-		DefaultProfilePictureJob: defaultJob, Affiliation: affiliation, ClassMember: member,
+		Affiliation: affiliation, ClassMember: member,
 		Occurrence: &model.MailOccurrence{ID: occurrenceID, Kind: model.MailOccurrenceInvitation, TemplateKey: model.MailTemplateAccessInvitationAccepted, ActorUserID: invitation.InviterUserID, CreatedAt: acceptedAt},
 		Delivery:   delivery, DeliveryJob: deliveryJob,
 		AuditEvent: &model.AuditEvent{

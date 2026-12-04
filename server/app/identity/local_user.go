@@ -19,7 +19,6 @@ import (
 	"errors"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
-	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/app/user"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -31,8 +30,7 @@ type CreateLocalUserCommand struct {
 	Password string
 }
 
-// CreateLocalUser creates a local user with a password, initial settings and
-// a default profile picture job.
+// CreateLocalUser creates a local user with a password and initial settings.
 func (s *Service) CreateLocalUser(
 	ctx context.Context,
 	command CreateLocalUserCommand,
@@ -43,7 +41,7 @@ func (s *Service) CreateLocalUser(
 		return nil, PasswordHashError(err, "authentication.internal")
 	}
 
-	created, job, err := jobs.PrepareUserDefaultProfilePictureJob(command.User, s.now())
+	created, err := user.PrepareNew(command.User, s.now())
 	if err != nil {
 		return nil, apperror.New("authentication.user.invalid").Wrap(err)
 	}
@@ -56,10 +54,9 @@ func (s *Service) CreateLocalUser(
 	}
 
 	result, err := s.users.Create(ctx, &store.UserCreation{
-		User:                     created,
-		Settings:                 settings,
-		PasswordCredential:       credential,
-		DefaultProfilePictureJob: job,
+		User:               created,
+		Settings:           settings,
+		PasswordCredential: credential,
 	})
 	if err != nil {
 		var conflict *store.ErrConflict

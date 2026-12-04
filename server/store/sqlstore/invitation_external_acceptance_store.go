@@ -512,8 +512,7 @@ func resolveExternalInvitationUser(
 	user := *input.User
 	if user.Email != invitation.TargetEmail ||
 		user.Validate() != nil ||
-		validateInitialUserSettingsDocument(&user, input.Settings) != nil ||
-		validateUserDefaultProfilePictureJob(&user, input.DefaultProfilePictureJob) != nil {
+		validateInitialUserSettingsDocument(&user, input.Settings) != nil {
 		return nil, false, store.NewErrInvalidInput("invitation", "external_user", nil)
 	}
 
@@ -521,9 +520,6 @@ func resolveExternalInvitationUser(
 		return nil, false, err
 	}
 	if err = insertUserSettingsDocument(ctx, tx, input.Settings); err != nil {
-		return nil, false, err
-	}
-	if _, err = insertQueuedJob(ctx, tx, input.DefaultProfilePictureJob, false); err != nil {
 		return nil, false, err
 	}
 

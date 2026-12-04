@@ -78,7 +78,7 @@ func TestJobHistoryCleanupDeletesBoundedPagesAndCheckpointsSafely(t *testing.T) 
 	cleaner := &jobHistoryCleanerFake{results: []*store.JobHistoryCleanupResult{
 		{Deleted: 2, LastCompletedAt: firstCursorTime, LastJobID: firstCursorID},
 	}}
-	policies := []store.JobRetentionPolicy{{Type: model.JobTypeProfilePictureGenerateDefault, SucceededCanceledAge: 30 * 24 * time.Hour, FailedAge: 90 * 24 * time.Hour}}
+	policies := []store.JobRetentionPolicy{{Type: model.JobTypeSettingsApply, SucceededCanceledAge: 30 * 24 * time.Hour, FailedAge: 90 * 24 * time.Hour}}
 	handler := historyCleanupHandlerForTest(cleaner, policies, at)
 	execution := historyCleanupExecution(t, record)
 	outcome := handler.Run(t.Context(), execution)
@@ -218,7 +218,7 @@ func TestJobHistoryCleanupRetriesAFailedDeleteWithTheSameBudget(t *testing.T) {
 	cleaner := &jobHistoryCleanerFake{deleteErr: errors.New("delete rolled back"),
 		results: []*store.JobHistoryCleanupResult{{Done: true}}}
 	handler := historyCleanupHandlerForTest(cleaner, []store.JobRetentionPolicy{
-		{Type: model.JobTypeProfilePictureGenerateDefault, SucceededCanceledAge: 24 * time.Hour, FailedAge: 72 * time.Hour},
+		{Type: model.JobTypeSettingsApply, SucceededCanceledAge: 24 * time.Hour, FailedAge: 72 * time.Hour},
 	}, at)
 	execution := historyCleanupExecution(t, record)
 

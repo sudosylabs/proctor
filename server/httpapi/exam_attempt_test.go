@@ -321,7 +321,7 @@ func TestCandidateStatusBoardFiltersAndCountsTheFirstPage(t *testing.T) {
 	var page map[string]any
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &page))
 	require.Equal(t, map[string]any{
-		"total": 4.0, "with_failed_checks": 1.0, "with_attention": 2.0,
+		"total": 4.0, "with_failed_checks": 1.0, "with_attention": 2.0, "help_waiting": 0.0,
 		"by_presence_state": map[string]any{"not_started": 0.0, "ready": 0.0, "connected": 3.0, "reconnecting": 0.0,
 			"lease_expired": 0.0, "suspended": 1.0, "submitted": 0.0},
 	}, page["counts"], "every presence state is counted, zero or not")

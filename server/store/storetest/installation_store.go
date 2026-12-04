@@ -42,38 +42,6 @@ func TestInstallationStore(t *testing.T, ss store.Store) {
 	})
 	require.NoError(t, err, "pristine reconciliation audit events")
 	require.Empty(t, events, "pristine reconciliation audit events")
-	mismatched := testInstallationBootstrap(97)
-	mismatched.DefaultProfilePictureJob.Command = defaultProfilePictureCommand(model.NewUserID())
-	_, err = ss.Installation().Bootstrap(ctx, mismatched)
-	require.Error(t, err, "Bootstrap() accepted a default-picture Job targeting another User")
-	_, err = ss.Installation().Get(ctx)
-	require.True(t, store.IsNotFound(err), "bootstrap state survived mismatched Job rollback")
-	_, err = ss.User().GetByEmail(ctx, mismatched.Administrator.Email)
-	require.True(t, store.IsNotFound(err), "bootstrap administrator survived mismatched Job rollback")
-	_, err = ss.Job().Get(ctx, mismatched.DefaultProfilePictureJob.ID)
-	require.True(t, store.IsNotFound(err), "mismatched bootstrap Job was persisted")
-	events, err = ss.Audit().List(ctx, store.AuditListOptions{
-		Actions: []string{"installation.bootstrap"}, Limit: 10,
-		Visibility: store.AuditVisibilityScope{InstitutionWide: true},
-	})
-	require.NoError(t, err, "bootstrap audit survived mismatched Job rollback: events")
-	require.Empty(t, events, "bootstrap audit survived mismatched Job rollback: events")
-	permanent := testInstallationBootstrap(98)
-	permanent.DefaultProfilePictureJob.DedupePolicy = model.JobDedupePermanent
-	_, err = ss.Installation().Bootstrap(ctx, permanent)
-	require.Error(t, err, "Bootstrap() accepted a permanent-dedupe default-picture intent")
-	blocker := mustJob(t, "bootstrap-job-id-blocker", model.NowUTC())
-	_, _, err = ss.Job().Enqueue(ctx, &store.JobEnqueue{Job: blocker})
-	require.NoError(t, err)
-	rolledBack := testInstallationBootstrap(98)
-	rolledBack.DefaultProfilePictureJob.ID = blocker.ID
-	_, err = ss.Installation().Bootstrap(ctx, rolledBack)
-	require.Error(t, err, "Bootstrap() succeeded when its default-picture Job insert failed")
-	_, err = ss.Installation().Get(ctx)
-	require.True(t, store.IsNotFound(err), "bootstrap state survived Job rollback")
-	_, err = ss.User().GetByEmail(ctx, rolledBack.Administrator.Email)
-	require.True(t, store.IsNotFound(err), "bootstrap administrator survived Job rollback")
-
 	const attempts = 4
 	type outcome struct {
 		result *model.InstallationBootstrapResult
@@ -180,11 +148,6 @@ func TestInstallationStore(t *testing.T, ss store.Store) {
 	require.Equal(t, model.UserSettingsInitialSource, settings.Source)
 	require.Equal(t, model.UserSettingsFormatVersion1, settings.FormatVersion)
 	require.True(t, settings.CreatedAt.Equal(winner.Administrator.CreatedAt))
-	probe := testUserCreation(winner.Administrator, nil).DefaultProfilePictureJob
-	queued, inserted, err := ss.Job().Enqueue(ctx, &store.JobEnqueue{Job: probe})
-	require.NoError(t, err)
-	require.False(t, inserted, "bootstrap default-picture job inserted=%t job=%#v", inserted, queued)
-	require.Equal(t, winner.Administrator.ID.String(), queued.DedupeKey, "bootstrap default-picture job inserted=%t job=%#v", inserted, queued)
 	events, err = ss.Audit().List(ctx, store.AuditListOptions{
 		Actions: []string{"installation.bootstrap"}, Limit: 10,
 		Visibility: store.AuditVisibilityScope{InstitutionWide: true},
@@ -338,7 +301,6 @@ func testInstallationBootstrapAt(index int, at time.Time) *store.InstallationBoo
 			Action:    "installation.bootstrap", NodeID: "store-test",
 			Parameters: parameters,
 		},
-		DefaultProfilePictureJob: creation.DefaultProfilePictureJob,
 	}
 }
 

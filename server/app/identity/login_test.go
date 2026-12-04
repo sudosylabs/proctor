@@ -230,9 +230,6 @@ func TestLoginAndAuthenticateAccessConstructPrincipal(t *testing.T) {
 		Password: "CorrectHorseBatteryStaple1!",
 	})
 	require.NoError(t, err)
-	require.NotNil(t, persistence.createdJob)
-	require.Equal(t, user.ID.String(), persistence.createdJob.DedupeKey)
-	require.Equal(t, model.JobTypeProfilePictureGenerateDefault, persistence.createdJob.Type)
 	require.NotNil(t, persistence.createdSettings)
 	require.Equal(t, user.ID, persistence.createdSettings.UserID)
 	require.Equal(t, model.UserSettingsInitialSource, persistence.createdSettings.Source)

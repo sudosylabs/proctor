@@ -271,6 +271,18 @@ type ExamDraftFocusLossUpdate struct {
 	AuditAt          time.Time
 }
 
+// ExamDraftHelpUpdate replaces only the help policy.
+type ExamDraftHelpUpdate struct {
+	ExamID           model.ExamID
+	ActorUserID      model.UserID
+	ManagerOverride  bool
+	ExpectedRevision int64
+	Help             model.HelpPolicy
+	UpdatedAt        time.Time
+	AuditEventID     model.AuditEventID
+	AuditAt          time.Time
+}
+
 // ExamDraftExecutionUpdate replaces only the execution policy. An enabled
 // policy must name an unretired profile that allows its terminals, or the
 // update conflicts with environment_profile_unusable.
@@ -346,6 +358,7 @@ type ExamAuthoringStore interface {
 	CommitCopy(context.Context, *ExamCopyCommit, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
 	UpdateDraftText(context.Context, *ExamDraftTextUpdate, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
 	UpdateDraftFocusLoss(context.Context, *ExamDraftFocusLossUpdate, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
+	UpdateDraftHelp(context.Context, *ExamDraftHelpUpdate, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
 	UpdateDraftExecution(context.Context, *ExamDraftExecutionUpdate, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
 	UpdateDraftAssistant(context.Context, *ExamDraftAssistantUpdate, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
 	UpdateDraftNativePolicy(context.Context, *ExamDraftNativePolicyUpdate, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
@@ -414,6 +427,14 @@ func (in ExamDraftNativePolicyUpdate) Validate() error {
 		return NewErrInvalidInput("exam_draft", "native_policy", nil).Wrap(err)
 	}
 
+	return nil
+}
+
+// Validate checks the proposed help policy.
+func (in ExamDraftHelpUpdate) Validate() error {
+	if err := in.Help.Validate(); err != nil {
+		return NewErrInvalidInput("exam_draft", "help", nil).Wrap(err)
+	}
 	return nil
 }
 

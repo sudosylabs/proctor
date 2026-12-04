@@ -53,6 +53,9 @@ contract:
 - Browser Policy has a version, a start rule, and a limited set of rules that
   allow HTTPS addresses and paths. Navigation that is blocked is recorded. The
   rules are never quietly widened to let it through.
+- Help Requests are off by default. Turn them on to let candidates ring the
+  Sitting's Managers during the Exam, and set how many requests one Attempt
+  may make, from 1 to 20.
 
 Each Desktop security family has a mode: disabled, observe or enforce:
 
@@ -82,7 +85,8 @@ records can't start there.
 Check:
 
 - the title, and the instructions as they will appear after clean-up;
-- the policy values;
+- the policy values, including whether candidates may ask for help and how
+  often;
 - the Browser Policy start rule;
 - the order and details of each Resource;
 - the Starter Workspace's list of files;

@@ -200,7 +200,7 @@ SQL, and sensor analysis in Python), and Markdown, CSV, and JSON Resources.
 Starter Workspaces vary in size and depth, including Unicode and long filenames,
 an empty file, and empty directories. Six Users have locally generated custom
 PNG pictures uploaded through the real normalization pipeline; the remaining
-Users retain their Default Profile Pictures. Disabled Users remain discoverable
+Users show their Default Profile Pictures. Disabled Users remain discoverable
 through administrative filters and cannot sign in. Some Exams have two
 Revisions; future Sittings include a canceled example. Two accounts have real
 MFA enrollment, and several have varied JSONC User Settings. The generated

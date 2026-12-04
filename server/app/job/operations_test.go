@@ -146,7 +146,7 @@ func jobOperatorInvocation() invocation.Invocation {
 func failedTestJob(t *testing.T) *model.Job {
 	t.Helper()
 	at := time.Now()
-	queued, err := model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault, []byte(`{}`), "operations", at, at, 8)
+	queued, err := model.NewJob(model.NewJobID(), model.JobTypeSettingsApply, []byte(`{}`), "operations", at, at, 8)
 	require.NoError(t, err)
 	running, err := queued.Start(at)
 	require.NoError(t, err)

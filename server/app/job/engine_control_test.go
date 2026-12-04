@@ -21,7 +21,7 @@ import (
 func TestEnginePreparesAndAppliesDescriptorGovernedControls(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, time.August, 11, 8, 0, 0, 0, time.UTC)
-	queued, err := model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault, json.RawMessage(`{}`), "control", at, at, 8)
+	queued, err := model.NewJob(model.NewJobID(), model.JobTypeSettingsApply, json.RawMessage(`{}`), "control", at, at, 8)
 	require.NoError(t, err)
 	persistence := &operatorStoreFake{jobRunnerStoreFake: &jobRunnerStoreFake{}, job: queued}
 	descriptor := testDescriptor(handlerFunc(func(context.Context, Execution) Outcome { return succeededOutcome() }))
@@ -61,7 +61,7 @@ func TestEnginePreparesAndAppliesDescriptorGovernedControls(t *testing.T) {
 func TestEngineRejectsInvalidQueriesAndUnsupportedControls(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, time.August, 11, 8, 0, 0, 0, time.UTC)
-	record, err := model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault, json.RawMessage(`{}`), "unsupported", at, at, 8)
+	record, err := model.NewJob(model.NewJobID(), model.JobTypeSettingsApply, json.RawMessage(`{}`), "unsupported", at, at, 8)
 	require.NoError(t, err)
 	persistence := &operatorStoreFake{jobRunnerStoreFake: &jobRunnerStoreFake{}, job: record}
 	engine, err := New(Dependencies{Store: persistence, Descriptors: []Descriptor{testDescriptor(handlerFunc(func(context.Context, Execution) Outcome { return succeededOutcome() }))}, NodeID: "node-a", Diagnostics: newDiscardLogger(t), Policy: Policy{BackstopInterval: time.Second}})

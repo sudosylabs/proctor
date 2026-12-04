@@ -15,7 +15,6 @@ import (
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/invocation"
-	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/app/mail"
 	"github.com/sudosylabs/proctor/server/app/user"
 	"github.com/sudosylabs/proctor/server/model"
@@ -76,7 +75,7 @@ func (s *Service) acceptStudentClassByClaimHash(
 		return nil, identity.PasswordHashError(err, "invitation.unavailable")
 	}
 
-	account, defaultJob, err := jobs.PrepareUserDefaultProfilePictureJob(
+	account, err := user.PrepareNew(
 		&model.User{
 			Username:      command.Username,
 			Email:         invitation.TargetEmail,
@@ -133,20 +132,19 @@ func (s *Service) acceptStudentClassByClaimHash(
 		UserAgent:     metadata.UserAgent,
 	}
 	result, err := s.invitations.AcceptStudentClass(ctx, &store.StudentClassInvitationAcceptance{
-		ClaimHash:                claimHash,
-		AcceptedAt:               at,
-		User:                     account,
-		Settings:                 settings,
-		PasswordCredential:       credential,
-		DefaultProfilePictureJob: defaultJob,
-		Affiliation:              affiliation,
-		ClassMember:              member,
-		Occurrence:               prepared.Occurrence,
-		Delivery:                 prepared.Delivery,
-		DeliveryJob:              prepared.Job,
-		AuditEvent:               event,
-		RequiredActions:          []model.Action{model.ActionInvitationCreate, model.ActionClassMembersManage},
-		BrowserTransaction:       command.browserTransaction,
+		ClaimHash:          claimHash,
+		AcceptedAt:         at,
+		User:               account,
+		Settings:           settings,
+		PasswordCredential: credential,
+		Affiliation:        affiliation,
+		ClassMember:        member,
+		Occurrence:         prepared.Occurrence,
+		Delivery:           prepared.Delivery,
+		DeliveryJob:        prepared.Job,
+		AuditEvent:         event,
+		RequiredActions:    []model.Action{model.ActionInvitationCreate, model.ActionClassMembersManage},
+		BrowserTransaction: command.browserTransaction,
 	})
 	if err != nil {
 		return nil, invalidInvitationError(err)
@@ -222,7 +220,7 @@ func (s *Service) acceptTeacherAcademicUnitByClaimHash(
 		return nil, identity.PasswordHashError(err, "invitation.unavailable")
 	}
 
-	account, defaultJob, err := jobs.PrepareUserDefaultProfilePictureJob(
+	account, err := user.PrepareNew(
 		&model.User{
 			Username:      command.Username,
 			Email:         invitation.TargetEmail,
@@ -291,21 +289,20 @@ func (s *Service) acceptTeacherAcademicUnitByClaimHash(
 		UserAgent:     metadata.UserAgent,
 	}
 	result, err := s.invitations.AcceptTeacherAcademicUnit(ctx, &store.TeacherAcademicUnitInvitationAcceptance{
-		ClaimHash:                claimHash,
-		AcceptedAt:               at,
-		User:                     account,
-		Settings:                 settings,
-		PasswordCredential:       credential,
-		DefaultProfilePictureJob: defaultJob,
-		Affiliation:              affiliation,
-		AcademicUnitMember:       member,
-		RoleBinding:              binding,
-		Occurrence:               prepared.Occurrence,
-		Delivery:                 prepared.Delivery,
-		DeliveryJob:              prepared.Job,
-		AuditEvent:               event,
-		RequiredActions:          []model.Action{model.ActionInvitationCreate, model.ActionAcademicUnitMembersManage},
-		BrowserTransaction:       command.browserTransaction,
+		ClaimHash:          claimHash,
+		AcceptedAt:         at,
+		User:               account,
+		Settings:           settings,
+		PasswordCredential: credential,
+		Affiliation:        affiliation,
+		AcademicUnitMember: member,
+		RoleBinding:        binding,
+		Occurrence:         prepared.Occurrence,
+		Delivery:           prepared.Delivery,
+		DeliveryJob:        prepared.Job,
+		AuditEvent:         event,
+		RequiredActions:    []model.Action{model.ActionInvitationCreate, model.ActionAcademicUnitMembersManage},
+		BrowserTransaction: command.browserTransaction,
 	})
 	if err != nil {
 		return nil, invalidInvitationError(err)

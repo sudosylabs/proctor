@@ -277,14 +277,6 @@ func (c *pictureContent) OpenProfilePictureRendition(context.Context, model.File
 	return io.NopCloser(strings.NewReader("webp")), nil
 }
 
-func (c *pictureContent) RenderDefaultProfilePicture(context.Context, string, int) (*user.RenderedProfilePicture, error) {
-	return nil, fmt.Errorf("the handler tests store a picture for every read")
-}
-
-func (c *pictureContent) GenerateAndStoreDefaultProfilePicture(context.Context, model.FileRevisionID, string, time.Time) ([]model.FileRendition, error) {
-	return nil, fmt.Errorf("the handler tests never generate a default picture")
-}
-
 // settingsDocumentStore holds the caller's settings document and records the
 // replacement it was asked to commit.
 type settingsDocumentStore struct {

@@ -1,0 +1,381 @@
+# ---------------------------------------------------------------------------------------------
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
+# Licensed under the GNU Affero General Public License, version 3 only.
+# See LICENSE in the server module root for license information.
+# SPDX-License-Identifier: AGPL-3.0-only
+# ---------------------------------------------------------------------------------------------
+
+paths:
+  /api/v1/exam-attempts/{exam_attempt_id}/help-requests:
+    parameters:
+      - $ref: '#/components/parameters/ExamAttemptID'
+    post:
+      operationId: requestExamAttemptHelp
+      summary: Ask the Exam's managers for help
+      tags:
+        - Attempts and workspaces
+      description: >-
+        Records a Help Request for the candidate's active Attempt and tells the Sitting's managers at once.
+        The Exam must allow help requests, no other request from the Attempt may be waiting for an answer, and
+        the Exam's limit must not be used up. A request never pauses the clock or changes the Attempt. The
+        server checks the active Participation and its generation, the registered desktop Session, the Attempt
+        credential and the open Attempt connection. Repeating the request with the same Idempotency-Key
+        returns the saved request and tells no one again.
+      x-codeSamples:
+        - lang: Shell
+          source: |-
+            curl --fail-with-body \
+              --request POST \
+              --url 'https://proctor.example.edu/api/v1/exam-attempts/6xoche483hwrx5rpu8jzjoe7qg/help-requests' \
+              --header 'Authorization: DPoP <desktop-session-access-credential>' \
+              --header 'DPoP: <fresh-proof-for-this-post-target-and-current-nonce>' \
+              --header 'X-Proctor-Attempt-Credential: <attempt-credential>' \
+              --header 'X-Proctor-Attempt-Connection-ID: <attempt-connection-id>' \
+              --header 'Idempotency-Key: docs-help-001' \
+              --header 'Content-Type: application/json' \
+              --data '{"participation_id":"o87yi4tenx8kodmcuup1hmtsbo","generation":2}'
+      x-proctor-auth: session_required
+      x-proctor-idempotency: required
+      x-proctor-error-codes:
+        - request.invalid
+        - resource.not_found
+        - exam.attempt.invalid
+        - exam.attempt.help_disabled
+        - exam.attempt.help_limit_reached
+        - exam.attempt.help_request_waiting
+        - exam.attempt.state_conflict
+        - exam.attempt.sitting_not_open
+        - exam.attempt.connection_closed
+        - exam.attempt.unavailable
+        - idempotency.key_required
+        - idempotency.key_invalid
+        - idempotency.conflict
+        - idempotency.in_progress
+        - authorization.unavailable
+        - exam.attempt.registered_desktop_required
+        - exam.delivery.metadata_capacity
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+        - authentication.csrf.invalid
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/CandidateAttemptCredential'
+        - $ref: '#/components/parameters/CandidateAttemptConnectionID'
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
+      requestBody:
+        required: true
+        description: The candidate's live Participation.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestExamAttemptHelpRequest'
+            example:
+              participation_id: o87yi4tenx8kodmcuup1hmtsbo
+              generation: 2
+      responses:
+        '201':
+          $ref: '#/components/responses/ExamAttemptHelpRequested'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/exams/{exam_id}/sittings/{exam_sitting_id}/attempts/{exam_attempt_id}/help-requests/{help_request_id}/acknowledge:
+    parameters:
+      - $ref: '#/components/parameters/ExamID'
+      - $ref: '#/components/parameters/ExamSittingID'
+      - $ref: '#/components/parameters/ExamAttemptID'
+      - $ref: '#/components/parameters/HelpRequestID'
+    post:
+      operationId: acknowledgeExamAttemptHelp
+      summary: Acknowledge a waiting Help Request
+      tags:
+        - Attempts and workspaces
+      description: >-
+        Tells the candidate that a manager has seen their Help Request and is coming. Anyone who may manage
+        the Sitting may answer, and the first answer wins: a request that is no longer waiting fails with
+        exam.attempt.state_conflict. The candidate learns the answer but never who gave it. Once answered,
+        the candidate may ask again while the Exam's limit allows.
+      x-codeSamples:
+        - lang: Shell
+          source: |-
+            curl --fail-with-body \
+              --request POST \
+              --url 'https://proctor.example.edu/api/v1/exams/39kqk53i4cswfzbi7hbai1r8qg/sittings/889766ufjgio6kbpzjbufozksq/attempts/6xoche483hwrx5rpu8jzjoe7qg/help-requests/tq4e8jzrd3kamhyxw1onbcs6gp/acknowledge' \
+              --header 'Authorization: Bearer <access-token>' \
+              --header 'Idempotency-Key: docs-help-acknowledge-001'
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: required
+      x-proctor-error-codes: &helpAnswerErrors
+        - authorization.request.invalid
+        - authorization.unavailable
+        - audit.unavailable
+        - request.invalid
+        - resource.not_found
+        - exam.attempt.invalid
+        - exam.attempt.state_conflict
+        - exam.attempt.sitting_not_open
+        - exam.attempt.unavailable
+        - idempotency.key_required
+        - idempotency.key_invalid
+        - idempotency.conflict
+        - idempotency.in_progress
+        - exam.delivery.metadata_capacity
+        - exam.sitting.invalid
+        - exam.sitting.unavailable
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+        - authentication.csrf.invalid
+      security: &helpAnswerSecurity
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
+      responses: &helpAnswerResponses
+        '200':
+          $ref: '#/components/responses/ExamAttemptHelpAnswered'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/exams/{exam_id}/sittings/{exam_sitting_id}/attempts/{exam_attempt_id}/help-requests/{help_request_id}/disregard:
+    parameters:
+      - $ref: '#/components/parameters/ExamID'
+      - $ref: '#/components/parameters/ExamSittingID'
+      - $ref: '#/components/parameters/ExamAttemptID'
+      - $ref: '#/components/parameters/HelpRequestID'
+    post:
+      operationId: disregardExamAttemptHelp
+      summary: Disregard a waiting Help Request
+      tags:
+        - Attempts and workspaces
+      description: >-
+        Tells the candidate that no one will come for this Help Request. It follows the same rules as
+        acknowledging: the first answer wins and the candidate never learns who gave it. The request still
+        counts toward the Exam's limit.
+      x-codeSamples:
+        - lang: Shell
+          source: |-
+            curl --fail-with-body \
+              --request POST \
+              --url 'https://proctor.example.edu/api/v1/exams/39kqk53i4cswfzbi7hbai1r8qg/sittings/889766ufjgio6kbpzjbufozksq/attempts/6xoche483hwrx5rpu8jzjoe7qg/help-requests/tq4e8jzrd3kamhyxw1onbcs6gp/disregard' \
+              --header 'Authorization: Bearer <access-token>' \
+              --header 'Idempotency-Key: docs-help-disregard-001'
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: required
+      x-proctor-error-codes: *helpAnswerErrors
+      security: *helpAnswerSecurity
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
+      responses: *helpAnswerResponses
+components:
+  parameters:
+    HelpRequestID:
+      name: help_request_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ID'
+      description: The Help Request identifier.
+  responses:
+    ExamAttemptHelpRequested:
+      description: The Help Request is recorded and the Sitting's managers are told.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RequestExamAttemptHelpResponse'
+          example:
+            help_request:
+              id: tq4e8jzrd3kamhyxw1onbcs6gp
+              exam_attempt_id: 6xoche483hwrx5rpu8jzjoe7qg
+              sequence: 1
+              state: waiting
+              requested_at: '2026-08-01T09:20:14Z'
+            used: 1
+            limit: 3
+    ExamAttemptHelpAnswered:
+      description: The Help Request is answered and the candidate is told.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ExamAttemptHelpRequest'
+          example:
+            id: tq4e8jzrd3kamhyxw1onbcs6gp
+            exam_attempt_id: 6xoche483hwrx5rpu8jzjoe7qg
+            sequence: 1
+            state: acknowledged
+            requested_at: '2026-08-01T09:20:14Z'
+            answered_at: '2026-08-01T09:20:41Z'
+  schemas:
+    RequestExamAttemptHelpRequest:
+      description: The candidate's live Participation.
+      type: object
+      additionalProperties: false
+      required:
+        - participation_id
+        - generation
+      properties:
+        participation_id:
+          description: ID of the active Participation.
+          $ref: '#/components/schemas/ID'
+        generation:
+          description: Generation of the active Participation.
+          type: integer
+          format: int64
+          minimum: 1
+    RequestExamAttemptHelpResponse:
+      description: The new Help Request, with how many of the Exam's requests the Attempt has used.
+      type: object
+      additionalProperties: false
+      required:
+        - help_request
+        - used
+        - limit
+      properties:
+        help_request:
+          $ref: '#/components/schemas/ExamAttemptHelpRequest'
+        used:
+          description: How many help requests the Attempt has made, this one included.
+          type: integer
+          minimum: 1
+          maximum: 20
+        limit:
+          description: How many help requests the Exam allows in one Attempt.
+          type: integer
+          minimum: 1
+          maximum: 20
+    ExamAttemptHelpRequest:
+      description: A candidate's Help Request. It never names the manager who answered it.
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - exam_attempt_id
+        - sequence
+        - state
+        - requested_at
+      properties:
+        id:
+          description: ID of the Help Request.
+          $ref: '#/components/schemas/ID'
+        exam_attempt_id:
+          description: ID of the Exam Attempt.
+          $ref: '#/components/schemas/ID'
+        sequence:
+          description: The request's place among the Attempt's help requests, starting at 1.
+          type: integer
+          minimum: 1
+          maximum: 20
+        state:
+          description: waiting until a manager answers, then acknowledged or disregarded.
+          type: string
+          enum:
+            - waiting
+            - acknowledged
+            - disregarded
+        requested_at:
+          description: When the candidate asked.
+          type: string
+          format: date-time
+        answered_at:
+          description: When a manager answered. Present once the request is answered.
+          type: string
+          format: date-time
+    HelpRequestWaiting:
+      description: A Help Request that waits for an answer.
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - requested_at
+      properties:
+        id:
+          description: ID of the Help Request.
+          $ref: '#/components/schemas/ID'
+        requested_at:
+          description: When the candidate asked.
+          type: string
+          format: date-time
+    HelpRequestAnswer:
+      description: How a manager answered a Help Request.
+      type: object
+      additionalProperties: false
+      required:
+        - state
+        - answered_at
+      properties:
+        state:
+          description: acknowledged when a manager is coming, disregarded when no one will come.
+          type: string
+          enum:
+            - acknowledged
+            - disregarded
+        answered_at:
+          description: When a manager answered.
+          type: string
+          format: date-time
+    ExamAttemptHelpManagerSummary:
+      description: An Attempt's help requests, as a manager sees them.
+      type: object
+      additionalProperties: false
+      required:
+        - limit
+        - used
+        - waiting
+      properties:
+        limit:
+          description: How many help requests the Exam allows in one Attempt. 0 when the Exam doesn't allow them.
+          type: integer
+          minimum: 0
+          maximum: 20
+        used:
+          description: How many help requests the Attempt has made.
+          type: integer
+          minimum: 0
+          maximum: 20
+        waiting:
+          description: The request that waits for an answer. Null when none is waiting.
+          oneOf:
+            - $ref: '#/components/schemas/HelpRequestWaiting'
+            - type: 'null'

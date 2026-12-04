@@ -193,8 +193,6 @@ func TestBootstrapCommitsAtomicAggregate(t *testing.T) {
 	require.NotEqual(t, [32]byte{}, persistence.input.BootstrapSecretDigest)
 	require.NotEqual(t, [32]byte{}, persistence.input.CommandFingerprint)
 	require.Equal(t, model.AllActions(), persistence.input.Role.Permissions, "bootstrap system-administrator permissions")
-	require.NotNil(t, persistence.input.DefaultProfilePictureJob)
-	require.Equal(t, persistence.input.Administrator.ID.String(), persistence.input.DefaultProfilePictureJob.DedupeKey)
 	require.NotNil(t, persistence.input.AdministratorSettings)
 	require.Equal(t, persistence.input.Administrator.ID, persistence.input.AdministratorSettings.UserID)
 	require.Equal(t, model.UserSettingsInitialSource, persistence.input.AdministratorSettings.Source)

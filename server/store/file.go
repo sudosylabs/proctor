@@ -50,16 +50,6 @@ type ProfilePicturePublicationResult struct {
 	Revision *model.FileRevision
 }
 
-type DefaultProfilePicturePublication struct {
-	UserID               model.UserID
-	ExpectedUserRevision int64
-	EntryID              model.FileEntryID
-	RevisionID           model.FileRevisionID
-	LeaseID              model.UploadLeaseID
-	Renditions           []model.FileRendition
-	AttachedAt           time.Time
-}
-
 type ProfilePictureState struct {
 	EntryID    model.FileEntryID
 	RevisionID model.FileRevisionID
@@ -143,10 +133,6 @@ type FileStore interface {
 	// the revision fence and completes the audit. Any failed check rolls back
 	// everything.
 	PublishProfilePicture(context.Context, *ProfilePicturePublication) (*ProfilePicturePublicationResult, error)
-	// PublishDefaultProfilePicture attaches the entry only while the user still
-	// has no default and the revision matches. It advances the user revision
-	// without changing the visible-picture time.
-	PublishDefaultProfilePicture(context.Context, *DefaultProfilePicturePublication) (*ProfilePicturePublicationResult, error)
 	GetProfilePictureState(context.Context, model.UserID) (*ProfilePictureState, error)
 	GetProfilePictureRendition(context.Context, model.UserID, string) (*model.FileRendition, error)
 	// RemoveProfilePicture checks the user revision, custom entry, current

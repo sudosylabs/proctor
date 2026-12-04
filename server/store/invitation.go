@@ -45,20 +45,19 @@ type TeacherAcademicUnitInvitationIssue struct {
 // uses the prepared User and credential only when it must create the account
 // or its local sign-in.
 type StudentClassInvitationAcceptance struct {
-	ClaimHash                string
-	AcceptedAt               time.Time
-	User                     *model.User
-	Settings                 *model.UserSettingsDocument
-	PasswordCredential       *model.PasswordCredential
-	DefaultProfilePictureJob *model.Job
-	Affiliation              *model.Affiliation
-	ClassMember              *model.ClassMember
-	Occurrence               *model.MailOccurrence
-	Delivery                 *model.MailDelivery
-	DeliveryJob              *model.Job
-	AuditEvent               *model.AuditEvent
-	RequiredActions          []model.Action
-	BrowserTransaction       *BrowserInvitationTransactionProof
+	ClaimHash          string
+	AcceptedAt         time.Time
+	User               *model.User
+	Settings           *model.UserSettingsDocument
+	PasswordCredential *model.PasswordCredential
+	Affiliation        *model.Affiliation
+	ClassMember        *model.ClassMember
+	Occurrence         *model.MailOccurrence
+	Delivery           *model.MailDelivery
+	DeliveryJob        *model.Job
+	AuditEvent         *model.AuditEvent
+	RequiredActions    []model.Action
+	BrowserTransaction *BrowserInvitationTransactionProof
 }
 
 // StudentClassInvitationAcceptanceResult is the accepted account. Replayed
@@ -74,21 +73,20 @@ type StudentClassInvitationAcceptanceResult struct {
 // TeacherAcademicUnitInvitationAcceptance is the prepared input of one
 // teacher claim. The store adds only the relationships that are missing.
 type TeacherAcademicUnitInvitationAcceptance struct {
-	ClaimHash                string
-	AcceptedAt               time.Time
-	User                     *model.User
-	Settings                 *model.UserSettingsDocument
-	PasswordCredential       *model.PasswordCredential
-	DefaultProfilePictureJob *model.Job
-	Affiliation              *model.Affiliation
-	AcademicUnitMember       *model.AcademicUnitMember
-	RoleBinding              *model.RoleBinding
-	Occurrence               *model.MailOccurrence
-	Delivery                 *model.MailDelivery
-	DeliveryJob              *model.Job
-	AuditEvent               *model.AuditEvent
-	RequiredActions          []model.Action
-	BrowserTransaction       *BrowserInvitationTransactionProof
+	ClaimHash          string
+	AcceptedAt         time.Time
+	User               *model.User
+	Settings           *model.UserSettingsDocument
+	PasswordCredential *model.PasswordCredential
+	Affiliation        *model.Affiliation
+	AcademicUnitMember *model.AcademicUnitMember
+	RoleBinding        *model.RoleBinding
+	Occurrence         *model.MailOccurrence
+	Delivery           *model.MailDelivery
+	DeliveryJob        *model.Job
+	AuditEvent         *model.AuditEvent
+	RequiredActions    []model.Action
+	BrowserTransaction *BrowserInvitationTransactionProof
 }
 
 type TeacherAcademicUnitInvitationAcceptanceResult struct {
@@ -139,20 +137,19 @@ type ScopedRoleInvitationAcceptanceResult struct {
 // redirect transaction. ProviderEmail is a hint only and never selects an
 // account.
 type ExternalIdentityInvitationAcceptance struct {
-	ExternalStateID          model.ExternalLoginStateID
-	Identity                 *model.ExternalIdentity
-	ProviderEmail            string
-	User                     *model.User
-	Settings                 *model.UserSettingsDocument
-	DefaultProfilePictureJob *model.Job
-	Affiliation              *model.Affiliation
-	ClassMember              *model.ClassMember
-	AcademicUnitMember       *model.AcademicUnitMember
-	RoleBinding              *model.RoleBinding
-	Notice                   *PreparedMail
-	AuditEvent               *model.AuditEvent
-	Capabilities             AccessDeploymentCapabilities
-	RequiredActions          []model.Action
+	ExternalStateID    model.ExternalLoginStateID
+	Identity           *model.ExternalIdentity
+	ProviderEmail      string
+	User               *model.User
+	Settings           *model.UserSettingsDocument
+	Affiliation        *model.Affiliation
+	ClassMember        *model.ClassMember
+	AcademicUnitMember *model.AcademicUnitMember
+	RoleBinding        *model.RoleBinding
+	Notice             *PreparedMail
+	AuditEvent         *model.AuditEvent
+	Capabilities       AccessDeploymentCapabilities
+	RequiredActions    []model.Action
 }
 
 type ExternalIdentityInvitationAcceptanceResult struct {

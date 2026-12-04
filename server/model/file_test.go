@@ -130,7 +130,6 @@ func TestUserProfilePictureStateUsesExplicitReferences(t *testing.T) {
 	user := model.User{Username: "student", Email: "student@example.test"}
 	user.PrepareCreate(model.NewUserID(), at)
 	require.Len(t, user.DefaultProfilePictureSeed, model.ProfilePictureSeedLength, "default picture seed length")
-	require.True(t, user.DefaultProfilePictureFileID.IsZero())
 	require.True(t, user.CustomProfilePictureFileID.IsZero())
 	require.False(t, user.ProfilePictureChangedAt.IsSet())
 	require.NoError(t, user.Validate())

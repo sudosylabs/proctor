@@ -23,7 +23,6 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/invocation"
-	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/app/user"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -221,7 +220,7 @@ func (s *Service) BootstrapInstallation(
 	}
 
 	metadata := inv.RequestMetadata()
-	administrator, defaultPictureJob, err := jobs.PrepareUserDefaultProfilePictureJob(&model.User{
+	administrator, err := user.PrepareNew(&model.User{
 		Username:    command.AdministratorUsername,
 		Email:       command.AdministratorEmail,
 		DisplayName: command.AdministratorDisplayName,
@@ -268,7 +267,6 @@ func (s *Service) BootstrapInstallation(
 			IPAddress:  metadata.IPAddress,
 			UserAgent:  metadata.UserAgent,
 		},
-		DefaultProfilePictureJob: defaultPictureJob,
 	}
 	result, err := s.installations.Bootstrap(ctx, input)
 	if err != nil {

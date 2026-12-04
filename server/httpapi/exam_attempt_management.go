@@ -146,6 +146,7 @@ type sittingCandidateStatusCountsResponse struct {
 	ByPresenceState  sittingCandidatePresenceCountsResponse `json:"by_presence_state"`
 	WithFailedChecks int64                                  `json:"with_failed_checks"`
 	WithAttention    int64                                  `json:"with_attention"`
+	HelpWaiting      int64                                  `json:"help_waiting"`
 }
 
 type sittingCandidatePresenceCountsResponse struct {
@@ -173,6 +174,7 @@ func sittingCandidateStatusCountsFrom(counts *store.SittingCandidateStatusCounts
 		},
 		WithFailedChecks: counts.WithFailedChecks,
 		WithAttention:    counts.WithAttention,
+		HelpWaiting:      counts.HelpWaiting,
 	}
 }
 
@@ -275,6 +277,7 @@ type sittingCandidateStatusItemResponse struct {
 	Presence                sittingCandidatePresenceResponse     `json:"presence"`
 	Suspension              *sittingCandidateSuspensionResponse  `json:"suspension"`
 	IntegrityAttentionCount int64                                `json:"integrity_attention_count"`
+	Help                    *managerExamAttemptHelpResponse      `json:"help"`
 	// DesktopSetup is present before the sitting opens.
 	DesktopSetup *sittingCandidateDesktopSetupResponse `json:"desktop_setup,omitempty"`
 	// AcknowledgedAt is when the candidate acknowledged the sitting's current
@@ -336,6 +339,7 @@ type examAttemptManagerResponse struct {
 	LatestParticipation *examAttemptParticipationResponse `json:"latest_participation,omitempty"`
 	CurrentConnection   *examAttemptConnectionResponse    `json:"current_connection,omitempty"`
 	ActiveSuspension    *examAttemptSuspensionResponse    `json:"active_suspension,omitempty"`
+	Help                managerExamAttemptHelpResponse    `json:"help"`
 	// EndedByID, EndedBy and EndReasonText are present when a manager ended
 	// the attempt, and only for callers who may manage the sitting.
 	EndedByID     string             `json:"ended_by_user_id,omitempty"`
@@ -580,6 +584,10 @@ func (h examAttemptHandlers) listCandidateStatuses(request route.Request) (route
 			Presence:                sittingCandidatePresenceResponse{State: item.Presence.State},
 			NativeSecurity:          nativeSecuritySummaryFrom(item.NativeSecurity),
 			IntegrityAttentionCount: item.IntegrityAttentionCount,
+		}
+		if item.Help != nil {
+			help := managerHelpResponse(*item.Help)
+			mapped.Help = &help
 		}
 		if item.Presence.LastLeaseRenewedAt.Valid {
 			value := model.FormatRFC3339(item.Presence.LastLeaseRenewedAt.Time)
@@ -1008,6 +1016,7 @@ func examAttemptManagerResponseFromView(view store.ExamAttemptManagerSnapshot) (
 		UpdatedAt:           model.FormatRFC3339(record.UpdatedAt),
 		SubmittedAt:         record.SubmittedAt.FormatRFC3339(),
 		Revision:            record.Revision,
+		Help:                managerHelpResponse(view.Help),
 		Workspace: examAttemptWorkspaceResponse{
 			ID:        workspace.ID.String(),
 			Cursor:    workspace.Cursor,

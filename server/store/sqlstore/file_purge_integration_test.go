@@ -33,7 +33,6 @@ func TestFilePurgeCandidatesRespectPurposeReferencesAndLegalHolds(t *testing.T) 
 	held := insertArchivedPurgeFixture(t, ss, model.FilePurposeProfilePictureCustom, old)
 	_, err := ss.GetMaster().Exec(ctx, `INSERT INTO file_legal_holds (file_entry_id, created_at, reason_code) VALUES (?, ?, 'litigation')`, held.entryID.String(), now)
 	require.NoError(t, err)
-	defaultPicture := insertArchivedPurgeFixture(t, ss, model.FilePurposeProfilePictureDefault, old)
 	submission := insertArchivedPurgeFixture(t, ss, model.FilePurposeSubmission, old)
 
 	page, err := ss.File().ListPurgeCandidates(ctx, &store.FilePurgeCandidateRequest{Limit: 100})
@@ -47,7 +46,7 @@ func TestFilePurgeCandidatesRespectPurposeReferencesAndLegalHolds(t *testing.T) 
 		}
 	}
 	require.NotNil(t, candidate, "eligible archived custom content was not selected")
-	for _, excluded := range []model.FileRevisionID{held.revisionID, defaultPicture.revisionID, submission.revisionID} {
+	for _, excluded := range []model.FileRevisionID{held.revisionID, submission.revisionID} {
 		require.False(t, seen[excluded], "retained revision %s became purge eligible", excluded)
 	}
 	claim, err := ss.File().ClaimPurgeCandidate(ctx, candidate)

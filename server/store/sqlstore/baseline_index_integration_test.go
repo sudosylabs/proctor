@@ -32,7 +32,6 @@ func TestBaselineHotPathIndexes(t *testing.T) {
 		"session_credentials_session_id_idx":                           "(session_id)",
 		"sessions_user_id_created_at_idx":                              "(user_id, created_at DESC, id) WHERE (archived_at IS NULL)",
 		"academic_unit_members_user_id_start_at_idx":                   "(user_id, start_at DESC, id) WHERE (archived_at IS NULL)",
-		"users_default_profile_picture_file_id_idx":                    "(default_profile_picture_file_id) WHERE (default_profile_picture_file_id IS NOT NULL)",
 		"users_custom_profile_picture_file_id_idx":                     "(custom_profile_picture_file_id) WHERE (custom_profile_picture_file_id IS NOT NULL)",
 		"file_revisions_file_entry_id_idx":                             "(file_entry_id)",
 		"external_identities_user_id_provider_idx":                     "(user_id, provider) WHERE (archived_at IS NULL)",

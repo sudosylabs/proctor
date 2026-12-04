@@ -574,6 +574,7 @@ type sittingCandidateStatusRow struct {
 	OpenConnectionCount      int64          `db:"open_connection_count"`
 	SuspensionID             sql.NullString `db:"suspension_id"`
 	SuspensionReason         sql.NullString `db:"suspension_reason"`
+	HelpRequestID            sql.NullString `db:"help_request_id"`
 	ActiveSuspensionCount    int64          `db:"active_suspension_count"`
 	IntegrityAttention       int64          `db:"integrity_attention_count"`
 	EnvironmentState         sql.NullString `db:"environment_state"`
@@ -669,8 +670,32 @@ func listSittingCandidateStatuses(
 
 		page.Items = append(page.Items, item)
 	}
+	if err = attachBoardHelp(ctx, tx, page.Items); err != nil {
+		return nil, err
+	}
 
 	return page, nil
+}
+
+// attachBoardHelp sets each listed attempt's help summary.
+func attachBoardHelp(ctx context.Context, tx *sqlxTxWrapper, items []store.SittingCandidateStatusItem) error {
+	attemptIDs := make([]string, 0, len(items))
+	for _, item := range items {
+		if item.Attempt != nil {
+			attemptIDs = append(attemptIDs, item.Attempt.ID.String())
+		}
+	}
+	summaries, err := examAttemptHelpSummaries(ctx, tx, attemptIDs)
+	if err != nil {
+		return err
+	}
+	for index := range items {
+		if attempt := items[index].Attempt; attempt != nil {
+			summary := summaries[attempt.ID.String()]
+			items[index].Help = &summary
+		}
+	}
+	return nil
 }
 
 func sittingCandidateStatusQuery(

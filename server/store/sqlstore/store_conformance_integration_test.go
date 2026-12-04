@@ -1574,6 +1574,26 @@ func TestExamAttemptManualSuspensionStore(t *testing.T) {
 	StoreTestWithAuthenticationPolicy(t, nil, storetest.TestExamAttemptManualSuspensionStore)
 }
 
+func TestExamAttemptHelpStore(t *testing.T) {
+	t.Parallel()
+	StoreTestWithAuthenticationPolicy(t, nil, storetest.TestExamAttemptHelpStore)
+}
+
+func TestExamAttemptHelpConcurrentRequests(t *testing.T) {
+	t.Parallel()
+	StoreTestWithAuthenticationPolicy(t, nil, storetest.TestExamAttemptHelpConcurrentRequests)
+}
+
+func TestExamAttemptHelpSurvivesSuspension(t *testing.T) {
+	t.Parallel()
+	StoreTestWithAuthenticationPolicy(t, nil, storetest.TestExamAttemptHelpSurvivesSuspension)
+}
+
+func TestExamAttemptHelpClosesWithTheAttempt(t *testing.T) {
+	t.Parallel()
+	StoreTestWithAuthenticationPolicy(t, nil, storetest.TestExamAttemptHelpClosesWithTheAttempt)
+}
+
 func TestExamAttemptScreenClipStore(t *testing.T) {
 	t.Parallel()
 	StoreTestWithAuthenticationPolicy(t, nil, storetest.TestExamAttemptScreenClipStore)
@@ -1590,7 +1610,7 @@ func TestExamAttemptManagementLockAdmitsSittingRenewals(t *testing.T) {
 			t.Helper()
 			var contenderErr error
 			_, err := runSQLTransaction(ctx, sqlStore.GetMaster().Begin, "hold Attempt management lock", func(ctx context.Context, tx *sqlxTxWrapper) (struct{}, error) {
-				if guardErr := guardExamAttemptReallowAuthority(ctx, tx, input, true); guardErr != nil {
+				if guardErr := guardAttemptManagerAuthority(ctx, tx, reallowManagerScope(input), true); guardErr != nil {
 					return struct{}{}, guardErr
 				}
 				// A contender queued behind the held lock times out here.

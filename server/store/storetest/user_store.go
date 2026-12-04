@@ -12,7 +12,6 @@ package storetest
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -34,7 +33,7 @@ type UserStoreSQLProbe struct {
 func TestUserStore(t *testing.T, ss store.Store, probes ...UserStoreSQLProbe) {
 	t.Run("CurrentContext", func(t *testing.T) { testUserStoreCurrentContext(t, ss) })
 	t.Run("CreateAndGet", func(t *testing.T) { testUserStoreCreateAndGet(t, ss) })
-	t.Run("CreationAndDefaultJobAreAtomic", func(t *testing.T) { testUserCreationAndDefaultJobAreAtomic(t, ss) })
+	t.Run("CreationAndDefaultJobAreAtomic", func(t *testing.T) { testUserCreationIsAtomic(t, ss) })
 	if len(probes) > 0 && probes[0].SetPublicRegistration != nil {
 		t.Run("PublicRegistrationIsAtomicPolicyFencedAndConcurrent", func(t *testing.T) {
 			testPublicLocalUserRegistration(t, ss, probes[0])
@@ -99,8 +98,6 @@ func testPublicLocalUserRegistration(t *testing.T, ss store.Store, probe UserSto
 	require.NoError(t, err)
 	_, err = ss.Mail().GetDelivery(ctx, accepted.VerificationDelivery.ID)
 	require.NoError(t, err)
-	_, err = ss.Job().Get(ctx, accepted.DefaultProfilePictureJob.ID)
-	require.NoError(t, err)
 	_, err = ss.Job().Get(ctx, accepted.VerificationJob.ID)
 	require.NoError(t, err)
 
@@ -122,8 +119,6 @@ func testPublicLocalUserRegistration(t *testing.T, ss store.Store, probe UserSto
 		require.NoError(t, credentialErr)
 		storedDelivery, deliveryErr := ss.Mail().GetDelivery(ctx, skewed.VerificationDelivery.ID)
 		require.NoError(t, deliveryErr)
-		storedDefaultJob, defaultJobErr := ss.Job().Get(ctx, skewed.DefaultProfilePictureJob.ID)
-		require.NoError(t, defaultJobErr)
 		storedDeliveryJob, deliveryJobErr := ss.Job().Get(ctx, skewed.VerificationJob.ID)
 		require.NoError(t, deliveryJobErr)
 		storedAudit := skewedResult.AuditEvent
@@ -134,7 +129,6 @@ func testPublicLocalUserRegistration(t *testing.T, ss store.Store, probe UserSto
 			"password.changed_at":     storedCredential.PasswordChangedAt,
 			"delivery.created_at":     storedDelivery.CreatedAt,
 			"delivery.message_date":   storedDelivery.MessageDate,
-			"profile_job.created_at":  storedDefaultJob.CreatedAt,
 			"delivery_job.created_at": storedDeliveryJob.CreatedAt,
 			"audit.created_at":        storedAudit.CreatedAt,
 			"audit.updated_at":        storedAudit.UpdatedAt,
@@ -225,8 +219,8 @@ func publicLocalUserRegistrationFixtureAt(t *testing.T, institutionID model.Inst
 	audit.AuthMethod = "anonymous"
 	return &store.PublicLocalUserRegistration{
 		User: creation.User, Settings: creation.Settings, PasswordCredential: creation.PasswordCredential,
-		DefaultProfilePictureJob: creation.DefaultProfilePictureJob, VerificationToken: token,
-		TokenLifetime: time.Hour, MailLifetime: time.Hour,
+		VerificationToken: token,
+		TokenLifetime:     time.Hour, MailLifetime: time.Hour,
 		VerificationOccurrence: occurrence, VerificationDelivery: delivery, VerificationJob: job, AuditEvent: audit,
 	}
 }
@@ -254,56 +248,27 @@ func testUserStoreDisabledMailRecordsTerminalAccountNotice(t *testing.T, ss stor
 	require.Equal(t, model.JobStatusCanceled, job.Status, "disabled-mail account notice delivery/job = %#v / %#v", delivery, job)
 }
 
-func testUserCreationAndDefaultJobAreAtomic(t *testing.T, ss store.Store) {
+func testUserCreationIsAtomic(t *testing.T, ss store.Store) {
 	ctx := context.Background()
-	mismatched := testUserCreation(newUser(), &model.PasswordCredential{PasswordHash: "encoded-password"})
-	mismatched.DefaultProfilePictureJob.Command = defaultProfilePictureCommand(model.NewUserID())
-	_, err := ss.User().Create(ctx, mismatched)
-	require.Error(t, err, "Create() accepted a default-picture Job targeting another User")
-	_, err = ss.User().Get(ctx, mismatched.User.ID)
-	require.True(t, store.IsNotFound(err), "user survived mismatched Job rollback")
-	_, err = ss.PasswordCredential().GetByUser(ctx, mismatched.User.ID)
-	require.True(t, store.IsNotFound(err), "credential survived mismatched Job rollback")
-	_, err = ss.Job().Get(ctx, mismatched.DefaultProfilePictureJob.ID)
-	require.True(t, store.IsNotFound(err), "mismatched Job was persisted")
-	_, err = ss.UserSettings().Get(ctx, mismatched.User.ID)
-	require.True(t, store.IsNotFound(err), "settings survived mismatched Job rollback")
-	mismatchedSettings := testUserCreation(newUser(), nil)
+	mismatchedSettings := testUserCreation(newUser(), &model.PasswordCredential{PasswordHash: "encoded-password"})
 	mismatchedSettings.Settings.UserID = model.NewUserID()
-	_, err = ss.User().Create(ctx, mismatchedSettings)
+	_, err := ss.User().Create(ctx, mismatchedSettings)
 	require.Error(t, err, "Create() accepted settings targeting another User")
 	_, err = ss.User().Get(ctx, mismatchedSettings.User.ID)
 	require.True(t, store.IsNotFound(err), "user survived mismatched settings rollback")
-	permanent := testUserCreation(newUser(), nil)
-	permanent.DefaultProfilePictureJob.DedupePolicy = model.JobDedupePermanent
-	_, err = ss.User().Create(ctx, permanent)
-	require.Error(t, err, "Create() accepted a permanent-dedupe default-picture intent")
+	_, err = ss.PasswordCredential().GetByUser(ctx, mismatchedSettings.User.ID)
+	require.True(t, store.IsNotFound(err), "credential survived mismatched settings rollback")
 
-	first := testUserCreation(newUser(), &model.PasswordCredential{PasswordHash: "encoded-password"})
-	result, err := ss.User().Create(ctx, first)
+	created := testUserCreation(newUser(), &model.PasswordCredential{PasswordHash: "encoded-password"})
+	result, err := ss.User().Create(ctx, created)
 	require.NoError(t, err)
-	queued, err := ss.Job().Get(ctx, first.DefaultProfilePictureJob.ID)
-	require.NoError(t, err)
-	require.Equal(t, model.JobStatusQueued, queued.Status, "Create() result/job = %#v / %#v", result, queued)
-	require.Equal(t, result.User.ID.String(), queued.DedupeKey, "Create() result/job = %#v / %#v", result, queued)
-	require.NotNil(t, result.PasswordCredential, "Create() result/job = %#v / %#v", result, queued)
-	require.Equal(t, result.User.ID, result.PasswordCredential.UserID, "Create() result/job = %#v / %#v", result, queued)
+	require.NotNil(t, result.PasswordCredential)
+	require.Equal(t, result.User.ID, result.PasswordCredential.UserID)
 	settings, err := ss.UserSettings().Get(ctx, result.User.ID)
 	require.NoError(t, err)
 	require.Equal(t, model.UserSettingsInitialSource, settings.Source)
 	require.Equal(t, model.UserSettingsFormatVersion1, settings.FormatVersion)
 	require.Equal(t, result.User.ID, settings.UserID)
-
-	second := testUserCreation(newUser(), &model.PasswordCredential{PasswordHash: "encoded-password"})
-	second.DefaultProfilePictureJob.ID = first.DefaultProfilePictureJob.ID
-	_, err = ss.User().Create(ctx, second)
-	require.Error(t, err, "Create() succeeded when its Job insert failed")
-	_, err = ss.User().Get(ctx, second.User.ID)
-	require.True(t, store.IsNotFound(err), "user survived Job rollback")
-	_, err = ss.PasswordCredential().GetByUser(ctx, second.User.ID)
-	require.True(t, store.IsNotFound(err), "credential survived Job rollback")
-	_, err = ss.UserSettings().Get(ctx, second.User.ID)
-	require.True(t, store.IsNotFound(err), "settings survived Job rollback")
 }
 
 func testUserStoreProtectLastAdministrator(t *testing.T, ss store.Store) {
@@ -1550,18 +1515,8 @@ func testUserCreation(input *model.User, credential *model.PasswordCredential) *
 		}
 		credential = &copy
 	}
-	command := defaultProfilePictureCommand(user.ID)
-	job, _ := model.NewJob(
-		model.NewJobID(), model.JobTypeProfilePictureGenerateDefault,
-		command, user.ID.String(), user.CreatedAt, user.CreatedAt, 8,
-	)
 	settings, _ := model.NewUserSettingsDocument(user.ID, model.NewUserSettingsRevision(), user.CreatedAt)
-	return &store.UserCreation{User: &user, Settings: settings, PasswordCredential: credential, DefaultProfilePictureJob: job}
-}
-
-func defaultProfilePictureCommand(userID model.UserID) json.RawMessage {
-	document, _ := json.Marshal(map[string]string{"user_id": userID.String()})
-	return document
+	return &store.UserCreation{User: &user, Settings: settings, PasswordCredential: credential}
 }
 
 // testUserStoreListOrders pages every directory order in both directions one

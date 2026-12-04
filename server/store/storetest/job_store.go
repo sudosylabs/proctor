@@ -23,7 +23,7 @@ import (
 func TestJobStore(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	at := DatabaseNow(t, ss).Add(-time.Minute)
-	job, err := model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault, json.RawMessage(`{"user_id":"`+model.NewUserID().String()+`"}`), "user:first", at, at, 3)
+	job, err := model.NewJob(model.NewJobID(), model.JobTypeSettingsApply, json.RawMessage(`{"user_id":"`+model.NewUserID().String()+`"}`), "user:first", at, at, 3)
 	require.NoError(t, err)
 	created, inserted, err := ss.Job().Enqueue(ctx, &store.JobEnqueue{Job: job})
 	require.NoError(t, err)
@@ -187,7 +187,7 @@ func TestJobStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 
 	exhaustedAt := DatabaseNow(t, ss).Add(-time.Minute)
-	exhausted, err := model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault, json.RawMessage(`{"user_id":"`+model.NewUserID().String()+`"}`), "user:exhausted", exhaustedAt, exhaustedAt, 1)
+	exhausted, err := model.NewJob(model.NewJobID(), model.JobTypeSettingsApply, json.RawMessage(`{"user_id":"`+model.NewUserID().String()+`"}`), "user:exhausted", exhaustedAt, exhaustedAt, 1)
 	require.NoError(t, err)
 	_, _, err = ss.Job().Enqueue(ctx, &store.JobEnqueue{Job: exhausted})
 	require.NoError(t, err)
@@ -235,11 +235,11 @@ func TestJobStore(t *testing.T, ss store.Store) {
 	require.Equal(t, terminalPermanent.ID, duplicatePermanent.ID, "terminal permanent-occurrence dedupe = %#v", duplicatePermanent)
 	require.Equal(t, model.JobStatusSucceeded, duplicatePermanent.Status, "terminal permanent-occurrence dedupe = %#v", duplicatePermanent)
 
-	listed, err := ss.Job().List(ctx, store.JobListOptions{Types: []model.JobType{model.JobTypeProfilePictureGenerateDefault}, Limit: 2})
+	listed, err := ss.Job().List(ctx, store.JobListOptions{Types: []model.JobType{model.JobTypeSettingsApply}, Limit: 2})
 	require.NoError(t, err)
 	require.Len(t, listed, 2)
 	require.False(t, listed[0].CreatedAt.Before(listed[1].CreatedAt))
-	nextPage, err := ss.Job().List(ctx, store.JobListOptions{Types: []model.JobType{model.JobTypeProfilePictureGenerateDefault}, BeforeCreatedAt: listed[1].CreatedAt, BeforeID: listed[1].ID, Limit: 20})
+	nextPage, err := ss.Job().List(ctx, store.JobListOptions{Types: []model.JobType{model.JobTypeSettingsApply}, BeforeCreatedAt: listed[1].CreatedAt, BeforeID: listed[1].ID, Limit: 20})
 	require.NoError(t, err)
 	for _, item := range nextPage {
 		require.NotEqual(t, listed[0].ID, item.ID)
@@ -346,11 +346,11 @@ func saveJobMutationAudit(t *testing.T, ctx context.Context, ss store.Store, job
 // types, statuses, and recent-update window counts exactly the rows every
 // page lists together, and stops at its bound.
 func testJobListCount(t *testing.T, ctx context.Context, ss store.Store, failedID model.JobID) {
-	profile := []model.JobType{model.JobTypeProfilePictureGenerateDefault}
+	profile := []model.JobType{model.JobTypeSettingsApply}
 	failed := []model.JobStatus{model.JobStatusFailed}
 	cases := map[string]store.JobListOptions{
 		"one type":           {Types: profile},
-		"two types":          {Types: []model.JobType{model.JobTypeProfilePictureGenerateDefault, model.JobTypeCleanup}},
+		"two types":          {Types: []model.JobType{model.JobTypeSettingsApply, model.JobTypeCleanup}},
 		"failed":             {Types: profile, Statuses: failed},
 		"failed this week":   {Types: profile, Statuses: failed, UpdatedWithin: 7 * 24 * time.Hour},
 		"failed just now":    {Types: profile, Statuses: failed, UpdatedWithin: time.Microsecond},
@@ -409,7 +409,7 @@ func testJobListCount(t *testing.T, ctx context.Context, ss store.Store, failedI
 
 func mustJob(t *testing.T, dedupe string, at time.Time) *model.Job {
 	t.Helper()
-	job, err := model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault, json.RawMessage(`{"user_id":"`+model.NewUserID().String()+`"}`), dedupe, at, at, 3)
+	job, err := model.NewJob(model.NewJobID(), model.JobTypeSettingsApply, json.RawMessage(`{"user_id":"`+model.NewUserID().String()+`"}`), dedupe, at, at, 3)
 	require.NoError(t, err)
 	return job
 }

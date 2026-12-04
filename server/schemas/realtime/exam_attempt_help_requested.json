@@ -1,0 +1,46 @@
+{
+  "title": "Help requested",
+  "description": "A candidate asked the Exam's managers for help. Sent to Sitting viewers. The request waits until a manager acknowledges or disregards it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "exam_id",
+    "exam_sitting_id",
+    "exam_attempt_id",
+    "candidate_user_id",
+    "help_request_id",
+    "sequence",
+    "state",
+    "requested_at"
+  ],
+  "properties": {
+    "exam_id": {
+      "$ref": "id.json"
+    },
+    "exam_sitting_id": {
+      "$ref": "id.json"
+    },
+    "exam_attempt_id": {
+      "$ref": "id.json"
+    },
+    "candidate_user_id": {
+      "$ref": "id.json"
+    },
+    "help_request_id": {
+      "$ref": "id.json"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "description": "Which of the Attempt's requests this is, from 1."
+    },
+    "state": {
+      "type": "string",
+      "const": "waiting"
+    },
+    "requested_at": {
+      "$ref": "instant.json"
+    }
+  }
+}

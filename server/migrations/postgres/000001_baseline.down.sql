@@ -123,6 +123,7 @@ DROP TABLE IF EXISTS exam_attempt_focus_loss_pending;
 DROP TABLE IF EXISTS exam_attempt_focus_loss_evaluations;
 DROP TABLE IF EXISTS exam_attempt_screen_clip_chunks;
 DROP TABLE IF EXISTS exam_attempt_screen_clips;
+DROP TABLE IF EXISTS exam_attempt_help_requests;
 DROP TABLE IF EXISTS exam_attempt_suspensions;
 DROP TABLE IF EXISTS integrity_evidence;
 DROP TABLE IF EXISTS integrity_flags;

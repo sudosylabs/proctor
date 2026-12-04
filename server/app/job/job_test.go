@@ -251,13 +251,13 @@ func newDiscardLogger(tb testing.TB) *logging.Logger {
 }
 
 func testDescriptor(handler Handler) Descriptor {
-	return Descriptor{Type: model.JobTypeProfilePictureGenerateDefault, PublicErrorCodes: []string{"dependency.unavailable", "job.command.invalid", "job.invariant_failed", "user.not_found"}, Timeout: 100 * time.Millisecond, Concurrency: 1, LeaseDuration: 50 * time.Millisecond, HeartbeatInterval: 5 * time.Millisecond, BaseRetryDelay: time.Millisecond, MaximumRetryDelay: time.Second, Visibility: VisibilityOperator, SuccessRetention: 24 * time.Hour, FailureRetention: 48 * time.Hour, Handler: handler}
+	return Descriptor{Type: model.JobTypeSettingsApply, PublicErrorCodes: []string{"dependency.unavailable", "job.command.invalid", "job.invariant_failed", "user.not_found"}, Timeout: 100 * time.Millisecond, Concurrency: 1, LeaseDuration: 50 * time.Millisecond, HeartbeatInterval: 5 * time.Millisecond, BaseRetryDelay: time.Millisecond, MaximumRetryDelay: time.Second, Visibility: VisibilityOperator, SuccessRetention: 24 * time.Hour, FailureRetention: 48 * time.Hour, Handler: handler}
 }
 
 func jobRunnerClaim(t *testing.T) *store.JobClaim {
 	t.Helper()
 	at := time.Now()
-	job, err := model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault, []byte(`{}`), "test", at, at, 8)
+	job, err := model.NewJob(model.NewJobID(), model.JobTypeSettingsApply, []byte(`{}`), "test", at, at, 8)
 	require.NoError(t, err)
 	running, err := job.Start(at)
 	require.NoError(t, err)

@@ -58,6 +58,7 @@ ExamAuthoringStore.Create                                  command
 ExamAuthoringStore.CommitCopy                              command
 ExamAuthoringStore.UpdateDraftText                         command
 ExamAuthoringStore.UpdateDraftFocusLoss                    command
+ExamAuthoringStore.UpdateDraftHelp                         command
 ExamAuthoringStore.UpdateDraftExecution                    command
 ExamAuthoringStore.UpdateDraftAssistant command
 ExamAuthoringStore.List                                    always
@@ -96,6 +97,7 @@ ExamAttemptParticipationStore.RenewParticipation                        always
 ExamAttemptParticipationStore.ResolveParticipationExpiry                always
 ExamAttemptParticipationStore.ListExpiredParticipations                 always
 ExamAttemptSupervisionStore.SuspendAttempt                            command
+ExamAttemptSupervisionStore.AnswerHelpRequest                         command
 ExamAttemptSupervisionStore.ReallowAttempt                            command
 ExamAttemptViewStore.Get                                       always
 ExamAttemptViewStore.List                                      always

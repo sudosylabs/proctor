@@ -94,6 +94,9 @@ components:
                   preview:
                     enabled: false
                     ports: []
+                help:
+                  enabled: false
+                  requests: 0
                 assistant:
                   enabled: false
                   profile_id: ""
@@ -490,6 +493,7 @@ components:
         - focus_loss
         - execution
         - assistant
+        - help
       properties:
         native:
           $ref: "#/components/schemas/NativeSecurityPolicy"
@@ -505,6 +509,30 @@ components:
           description: Whether the Attempts get an execution environment, from which profile, and how many terminals.
         assistant:
           $ref: "#/components/schemas/AssistantPolicy"
+        help:
+          $ref: "#/components/schemas/HelpPolicy"
+          description: Whether candidates may ask the Exam's managers for help during an Attempt, and how often.
+    HelpPolicy:
+      type: object
+      additionalProperties: false
+      description: >-
+        Whether candidates may ask for help during an Attempt. When enabled, a candidate may ask up to requests
+        times in one Attempt, and only once at a time: a new request waits until a manager acknowledges or
+        disregards the last one. When disabled, requests is 0.
+      required: [enabled, requests]
+      properties:
+        enabled:
+          type: boolean
+        requests:
+          type: integer
+          minimum: 0
+          maximum: 20
+          description: How many times a candidate may ask in one Attempt, from 1 to 20; 0 when disabled.
+      examples:
+        - enabled: false
+          requests: 0
+        - enabled: true
+          requests: 3
     ExecutionPolicy:
       type: object
       additionalProperties: false

@@ -41,13 +41,13 @@ func (s SQLAttemptEnvironmentStore) Replace(
 		!input.AuditEventID.IsValid() || input.AuditAt.IsZero() {
 		return nil, store.NewErrInvalidInput("attempt_environment", "replacement", nil)
 	}
-	guard := &store.ExamAttemptReallow{ExamID: input.ExamID, SittingID: input.SittingID, AttemptID: input.AttemptID,
+	guard := attemptManagerScope{ExamID: input.ExamID, SittingID: input.SittingID, AttemptID: input.AttemptID,
 		ActorUserID: input.ActorUserID, ManagerOverride: input.ManagerOverride}
 	result, err := runIdempotentMutation(ctx, s.SQLStore, "replace attempt environment", idempotentMutation[attemptEnvironmentReplaceOutcome]{
 		command:      command,
 		auditEventID: input.AuditEventID,
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (attemptEnvironmentReplaceOutcome, error) {
-			if err := guardExamAttemptReallowAuthority(ctx, tx, guard, true); err != nil {
+			if err := guardAttemptManagerAuthority(ctx, tx, guard, true); err != nil {
 				return attemptEnvironmentReplaceOutcome{}, err
 			}
 			outcome, err := replaceAttemptEnvironment(ctx, tx, input)
@@ -64,7 +64,7 @@ func (s SQLAttemptEnvironmentStore) Replace(
 			return value, decodeOutcome(encoded, &value)
 		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, value attemptEnvironmentReplaceOutcome, originalAuditID string) error {
-			if err := guardExamAttemptReallowAuthority(ctx, tx, guard, false); err != nil {
+			if err := guardAttemptManagerAuthority(ctx, tx, guard, false); err != nil {
 				return err
 			}
 			return completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt,

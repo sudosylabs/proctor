@@ -32,5 +32,5 @@ func TestLocalUserCreationRejectsPasswordWorkBeforePersistence(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled, "canceled creation")
 	require.Empty(t, persistence.users, "rejected password work created account state")
 	require.Empty(t, persistence.passwords, "rejected password work created account state")
-	require.Nil(t, persistence.createdJob, "rejected password work created account state")
+	require.Nil(t, persistence.createdSettings, "rejected password work created account state")
 }

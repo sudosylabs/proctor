@@ -21,7 +21,7 @@ import (
 func TestJobLifecyclePreservesTypedIntentAndBoundedProgress(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, time.August, 9, 10, 0, 0, 0, time.UTC)
-	job, err := model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault, json.RawMessage(`{"user_id":"abc"}`), "user:abc", at, at, 8)
+	job, err := model.NewJob(model.NewJobID(), model.JobTypeSettingsApply, json.RawMessage(`{"user_id":"abc"}`), "user:abc", at, at, 8)
 	require.NoError(t, err)
 	require.Equal(t, model.JobStatusQueued, job.Status)
 	require.Equal(t, 0, job.AttemptCount)
@@ -47,7 +47,7 @@ func TestJobRejectsUnboundedOrUnsupportedIntent(t *testing.T) {
 	at := time.Now()
 	_, err := model.NewJob(model.NewJobID(), model.JobType("arbitrary"), json.RawMessage(`{}`), "key", at, at, 1)
 	require.Error(t, err, "NewJob() accepted an unknown type")
-	_, err = model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault, json.RawMessage(`{"secret":"`+strings.Repeat("x", model.JobMaximumDocumentBytes)+`"}`), "key", at, at, 1)
+	_, err = model.NewJob(model.NewJobID(), model.JobTypeSettingsApply, json.RawMessage(`{"secret":"`+strings.Repeat("x", model.JobMaximumDocumentBytes)+`"}`), "key", at, at, 1)
 	require.Error(t, err, "NewJob() accepted an unbounded command")
 }
 
@@ -94,7 +94,7 @@ func TestJobAttemptTracksFencedExecutionOutcome(t *testing.T) {
 func TestJobCancellationAndExplicitRetryLifecycle(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, time.August, 9, 10, 0, 0, 0, time.UTC)
-	queued, err := model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault, json.RawMessage(`{"user_id":"abc"}`), "cancel", at, at, 2)
+	queued, err := model.NewJob(model.NewJobID(), model.JobTypeSettingsApply, json.RawMessage(`{"user_id":"abc"}`), "cancel", at, at, 2)
 	require.NoError(t, err)
 	canceled, err := queued.RequestCancellation(at.Add(time.Second))
 	require.NoError(t, err, "queued cancellation = %#v", canceled)

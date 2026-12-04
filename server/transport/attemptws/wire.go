@@ -112,6 +112,37 @@ type candidateRuntimeCapabilitiesResponse struct {
 	Browser                       candidateBrowserCapabilityResponse    `json:"browser"`
 	ExamRevision                  candidateExamRevisionResponse         `json:"exam_revision"`
 	Departure                     candidateDepartureResponse            `json:"departure"`
+	Help                          candidateHelpResponse                 `json:"help"`
+}
+
+// candidateHelpResponse never names the manager who answered.
+type candidateHelpResponse struct {
+	Enabled    bool                         `json:"enabled"`
+	Limit      int                          `json:"limit"`
+	Used       int                          `json:"used"`
+	Waiting    *candidateHelpWaitingWire    `json:"waiting"`
+	LastAnswer *candidateHelpLastAnswerWire `json:"last_answer"`
+}
+
+type candidateHelpWaitingWire struct {
+	ID          string `json:"id"`
+	RequestedAt string `json:"requested_at"`
+}
+
+type candidateHelpLastAnswerWire struct {
+	State      string `json:"state"`
+	AnsweredAt string `json:"answered_at"`
+}
+
+func candidateHelpWire(value store.CandidateHelpCapability) candidateHelpResponse {
+	response := candidateHelpResponse{Enabled: value.Enabled, Limit: value.Limit, Used: value.Used}
+	if waiting := value.Waiting; waiting != nil {
+		response.Waiting = &candidateHelpWaitingWire{ID: waiting.ID.String(), RequestedAt: model.FormatRFC3339(waiting.RequestedAt)}
+	}
+	if answer := value.LastAnswer; answer != nil && answer.AnsweredAt.Valid {
+		response.LastAnswer = &candidateHelpLastAnswerWire{State: string(answer.State), AnsweredAt: model.FormatRFC3339(answer.AnsweredAt.Time)}
+	}
+	return response
 }
 
 type candidateAttemptConfigurationResponse struct {
@@ -377,6 +408,7 @@ func candidateRuntimeCapabilitiesWire(value store.CandidateRuntimeCapabilities) 
 			AcknowledgementRequired: value.ExamRevision.AcknowledgementRequired,
 		},
 		Departure: candidateDepartureResponse{Allowed: value.Departure.Allowed, Reason: value.Departure.Reason},
+		Help:      candidateHelpWire(value.Help),
 	}
 }
 

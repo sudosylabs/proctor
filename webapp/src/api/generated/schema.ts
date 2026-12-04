@@ -2421,6 +2421,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/exam-attempts/{exam_attempt_id}/help-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Exam Attempt identifier. */
+                exam_attempt_id: components["parameters"]["ExamAttemptID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the Exam's managers for help
+         * @description Records a Help Request for the candidate's active Attempt and tells the Sitting's managers at once. The Exam must allow help requests, no other request from the Attempt may be waiting for an answer, and the Exam's limit must not be used up. A request never pauses the clock or changes the Attempt. The server checks the active Participation and its generation, the registered desktop Session, the Attempt credential and the open Attempt connection. Repeating the request with the same Idempotency-Key returns the saved request and tells no one again.
+         */
+        post: operations["requestExamAttemptHelp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/exam-attempts/{exam_attempt_id}/presentation": {
         parameters: {
             query?: never;
@@ -3208,6 +3231,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/exams/{exam_id}/draft/policies/help": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Exam identifier. */
+                exam_id: components["parameters"]["ExamID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace the help policy on the active Exam Draft
+         * @description Sets whether candidates may ask the Exam's managers for help during an Attempt, and how many times each candidate may ask in one Attempt. The change is made only if expected_revision still matches the Draft's current revision. A disabled policy has requests 0.
+         */
+        put: operations["configureExamDraftHelp"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/exams/{exam_id}/draft/policies/native": {
         parameters: {
             query?: never;
@@ -3949,6 +3995,64 @@ export interface paths {
          * @description An Exam Manager's repair for an execution environment that misbehaves. Names the incarnation the manager saw on the candidate-status board; the environment's owner then replaces that machine with a new incarnation built from the Attempt Workspace and records the restart as an execution.gap. Nothing the candidate saved is lost; processes, terminals and ignored files that only the old machine held are. Repeating the request for the same incarnation changes nothing; a newer incarnation fails with exam.attempt.environment_changed and an ended environment with exam.attempt.environment_ended. Like a kick, it is refused once the Sitting is closing.
          */
         post: operations["replaceExamAttemptEnvironment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exams/{exam_id}/sittings/{exam_sitting_id}/attempts/{exam_attempt_id}/help-requests/{help_request_id}/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Exam identifier. */
+                exam_id: components["parameters"]["ExamID"];
+                /** @description The Exam Sitting identifier. */
+                exam_sitting_id: components["parameters"]["ExamSittingID"];
+                /** @description The Exam Attempt identifier. */
+                exam_attempt_id: components["parameters"]["ExamAttemptID"];
+                /** @description The Help Request identifier. */
+                help_request_id: components["parameters"]["HelpRequestID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Acknowledge a waiting Help Request
+         * @description Tells the candidate that a manager has seen their Help Request and is coming. Anyone who may manage the Sitting may answer, and the first answer wins: a request that is no longer waiting fails with exam.attempt.state_conflict. The candidate learns the answer but never who gave it. Once answered, the candidate may ask again while the Exam's limit allows.
+         */
+        post: operations["acknowledgeExamAttemptHelp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exams/{exam_id}/sittings/{exam_sitting_id}/attempts/{exam_attempt_id}/help-requests/{help_request_id}/disregard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Exam identifier. */
+                exam_id: components["parameters"]["ExamID"];
+                /** @description The Exam Sitting identifier. */
+                exam_sitting_id: components["parameters"]["ExamSittingID"];
+                /** @description The Exam Attempt identifier. */
+                exam_attempt_id: components["parameters"]["ExamAttemptID"];
+                /** @description The Help Request identifier. */
+                help_request_id: components["parameters"]["HelpRequestID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disregard a waiting Help Request
+         * @description Tells the candidate that no one will come for this Help Request. It follows the same rules as acknowledging: the first answer wins and the candidate never learns who gave it. The request still counts toward the Exam's limit.
+         */
+        post: operations["disregardExamAttemptHelp"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7381,8 +7485,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get an authorized normalized profile-picture rendition
-         * @description Returns the User's profile picture as a square WebP image, served directly rather than through a public or signed storage link. The response has an ETag and may be cached privately. Send If-None-Match to get 304 when the image has not changed. Every request checks again that you can see the User, so disabled Users stay hidden from scoped viewers.
+         * Get a profile picture
+         * @description Returns the User's profile picture, served directly rather than through a public or signed storage link. A custom picture is a square WebP image at the size you ask for. A User without one gets their default picture, a square SVG drawn from their account, which is the same at every size. The response has an ETag and may be cached privately. Send If-None-Match to get 304 when the image has not changed. Every request checks again that you can see the User, so disabled Users stay hidden from scoped viewers.
          */
         get: operations["getUserProfilePicture"];
         /**
@@ -10012,6 +10116,19 @@ export interface components {
              */
             window_seconds?: number;
         };
+        /** @description The candidate's help requests. A new request is allowed when enabled is true, waiting is null and used is below limit. */
+        CandidateHelpCapability: {
+            /** @description Whether the Exam lets candidates ask for help. */
+            enabled: boolean;
+            /** @description The answer to the latest answered request. Null when no request has been answered. It never names the manager who answered. */
+            last_answer: components["schemas"]["HelpRequestAnswer"] | null;
+            /** @description How many help requests the Exam allows in one Attempt. */
+            limit: number;
+            /** @description How many help requests the Attempt has made. */
+            used: number;
+            /** @description The request that waits for an answer. Null when none is waiting. */
+            waiting: components["schemas"]["HelpRequestWaiting"] | null;
+        };
         /** @description One live correction published to the Sitting while the Attempt is in progress. */
         CandidateLiveCorrection: {
             /**
@@ -10076,6 +10193,8 @@ export interface components {
             exam_revision: components["schemas"]["CandidateExamRevisionCapability"];
             /** @description Whether the Exam collects Focus Loss observations from the client. */
             focus_loss_collection_enabled: boolean;
+            /** @description Whether the candidate may ask the Exam's managers for help, and how many requests are left. */
+            help: components["schemas"]["CandidateHelpCapability"];
             /**
              * @description interactive while the Sitting is Open. sitting_paused while it is Paused, when Workspace changes and submission are blocked.
              * @enum {string}
@@ -10531,6 +10650,14 @@ export interface components {
              * @description The rolling time window in which incidents are counted, in milliseconds. It must be at least minimum_duration_milliseconds.
              */
             window_milliseconds: number;
+        };
+        ConfigureExamDraftHelpRequest: {
+            /**
+             * Format: int64
+             * @description The Draft revision you last saw. If the Draft has changed since, the request fails with a conflict.
+             */
+            expected_revision: number;
+            help: components["schemas"]["HelpPolicy"];
         };
         ConfigureExamDraftNativePolicyRequest: {
             /** Format: int64 */
@@ -11717,7 +11844,7 @@ export interface components {
          * @description Machine-readable error code. Later versions may add values. Show your own label for each value, and a general message for one you don't recognize.
          * @enum {string}
          */
-        ErrorCode: "academic_administration_preview.authorization_lost" | "academic_administration_preview.conflict" | "academic_administration_preview.expired" | "academic_administration_preview.target_conflict" | "academic_administration_preview.too_many_users" | "academic_period.conflict" | "academic_period.invalid" | "academic_unit.conflict" | "academic_unit.invalid" | "academic_unit_member.conflict" | "academic_unit_member.invalid" | "access_policy.blocked" | "access_policy.invalid" | "access_policy.revision_conflict" | "access_policy.unavailable" | "administration.unavailable" | "administrator_recovery.invalid" | "administrator_recovery.unavailable" | "affiliation.conflict" | "affiliation.invalid" | "affiliation.student_has_active_enrollment" | "assistant_profile.invalid" | "assistant_profile.limit_reached" | "assistant_profile.name_in_use" | "assistant_profile.not_found" | "assistant_profile.unavailable" | "audit.export.expired" | "audit.export.limit" | "audit.export.not_found" | "audit.export.not_ready" | "audit.export.policy_unconfigured" | "audit.export.unavailable" | "audit.internal" | "audit.query.invalid" | "audit.unavailable" | "authentication.account_recovery.unavailable" | "authentication.account_token.invalid" | "authentication.client_type.invalid" | "authentication.credential_ambiguous" | "authentication.credentials_invalid" | "authentication.csrf.invalid" | "authentication.desktop_authorization.account_session_locked" | "authentication.desktop_authorization.disabled" | "authentication.desktop_authorization.incompatible" | "authentication.desktop_authorization.invalid" | "authentication.desktop_authorization.rejected" | "authentication.desktop_authorization.unavailable" | "authentication.desktop_reauthentication.denied" | "authentication.desktop_reauthentication.invalid" | "authentication.dpop.invalid" | "authentication.dpop.replayed" | "authentication.dpop.unavailable" | "authentication.dpop.use_nonce" | "authentication.email_change_undo.conflict" | "authentication.external.account_conflict" | "authentication.external.account_not_linked" | "authentication.external.invalid" | "authentication.external.provider_not_found" | "authentication.external.rejected" | "authentication.external.request.invalid" | "authentication.external.second_factor_expired" | "authentication.external.unavailable" | "authentication.internal" | "authentication.method.conflict" | "authentication.method.disabled" | "authentication.method.last_usable" | "authentication.method.not_found" | "authentication.method.provider_conflict" | "authentication.method.unavailable" | "authentication.mfa.code_invalid" | "authentication.mfa.conflict" | "authentication.mfa.disabled" | "authentication.mfa.enrollment_required" | "authentication.mfa.not_found" | "authentication.mfa.rekey.conflict" | "authentication.mfa.rekey.invalid" | "authentication.mfa.required" | "authentication.mfa.reset_invalid" | "authentication.mfa.unavailable" | "authentication.password.common_invalid" | "authentication.password.identity_invalid" | "authentication.password.invalid" | "authentication.password.pattern_invalid" | "authentication.password.reused" | "authentication.rate_limit_unavailable" | "authentication.rate_limited" | "authentication.reauthentication_method_required" | "authentication.reauthentication_required" | "authentication.registration.invalid" | "authentication.registration.invitation_required" | "authentication.registration.unavailable" | "authentication.required" | "authentication.session.invalid" | "authentication.session_required" | "authentication.sessions.maximum_reached" | "authentication.strong_required" | "authentication.token_invalid" | "authentication.user.conflict" | "authentication.user.invalid" | "authorization.denied" | "authorization.request.invalid" | "authorization.unavailable" | "class.conflict" | "class.enrollment_conflict" | "class.invalid" | "class_member.invalid" | "class_member.student_affiliation_required" | "desktop_compatibility_policy.invalid" | "desktop_compatibility_policy.revision_conflict" | "desktop_compatibility_policy.unavailable" | "desktop_registration.invalid" | "desktop_registration.revoked" | "desktop_registration.unavailable" | "environment_profile.invalid" | "environment_profile.limit_reached" | "environment_profile.name_in_use" | "environment_profile.not_found" | "environment_profile.unavailable" | "exam.archived" | "exam.assistant.disabled" | "exam.assistant.profile_unusable" | "exam.attempt.already_connected" | "exam.attempt.assistant_approval_conflict" | "exam.attempt.assistant_approval_not_found" | "exam.attempt.assistant_budget_exhausted" | "exam.attempt.assistant_busy" | "exam.attempt.assistant_disabled" | "exam.attempt.assistant_session_limit" | "exam.attempt.assistant_session_not_found" | "exam.attempt.assistant_turn_not_found" | "exam.attempt.assistant_unavailable" | "exam.attempt.browser_activity_conflict" | "exam.attempt.configuration_frozen" | "exam.attempt.configuration_required" | "exam.attempt.configuration_stale" | "exam.attempt.configuration_unsupported" | "exam.attempt.conflict" | "exam.attempt.connection_closed" | "exam.attempt.connection_lost" | "exam.attempt.continuity_invalid" | "exam.attempt.correction_conflict" | "exam.attempt.desktop_incompatible" | "exam.attempt.environment_changed" | "exam.attempt.environment_ended" | "exam.attempt.environment_not_found" | "exam.attempt.environment_not_running" | "exam.attempt.environment_unavailable" | "exam.attempt.focus_loss_conflict" | "exam.attempt.invalid" | "exam.attempt.join_closed" | "exam.attempt.management_authority_conflict" | "exam.attempt.not_found" | "exam.attempt.preview_connection_ended" | "exam.attempt.preview_limit_reached" | "exam.attempt.preview_not_allowed" | "exam.attempt.preview_port_closed" | "exam.attempt.registered_desktop_required" | "exam.attempt.renewal_conflict" | "exam.attempt.revision_conflict" | "exam.attempt.screen_clip_incomplete" | "exam.attempt.screen_clip_limit_reached" | "exam.attempt.screen_clip_too_large" | "exam.attempt.screen_recording_off" | "exam.attempt.sitting_not_open" | "exam.attempt.state_conflict" | "exam.attempt.suspension_conflict" | "exam.attempt.terminal_exited" | "exam.attempt.terminal_limit_reached" | "exam.attempt.terminal_not_found" | "exam.attempt.unavailable" | "exam.attempt.workspace.content_conflict" | "exam.attempt.workspace.cursor_conflict" | "exam.attempt.workspace.directory_not_empty" | "exam.attempt.workspace.entry_conflict" | "exam.attempt.workspace.entry_limit" | "exam.attempt.workspace.object_conflict" | "exam.attempt.workspace.path_conflict" | "exam.attempt.workspace.rate_limited" | "exam.attempt.workspace.size_limit" | "exam.browser.source_budget_exhausted" | "exam.conflict" | "exam.delivery.append_rate_limited" | "exam.delivery.batch_conflict" | "exam.delivery.control_rate_limited" | "exam.delivery.declaration_conflict" | "exam.delivery.detail_budget_exhausted" | "exam.delivery.metadata_capacity" | "exam.delivery.pending_capacity" | "exam.delivery.replay_window_exceeded" | "exam.delivery.sequence_limit" | "exam.delivery.summary_rate_limited" | "exam.delivery.upload_expired" | "exam.draft.no_changes" | "exam.draft.revision_conflict" | "exam.execution.disabled" | "exam.execution.profile_unusable" | "exam.export.claim_lost" | "exam.export.conflict" | "exam.export.expired" | "exam.export.limit" | "exam.export.not_found" | "exam.export.not_ready" | "exam.export.policy_unconfigured" | "exam.export.scope_changed" | "exam.export.source_retired" | "exam.export.unavailable" | "exam.integrity_review.incomplete" | "exam.integrity_review.invalid" | "exam.integrity_review.not_found" | "exam.integrity_review.result_released" | "exam.integrity_review.revision_conflict" | "exam.integrity_review.state_conflict" | "exam.integrity_review.too_large" | "exam.integrity_review.unavailable" | "exam.integrity_review.upload_window_conflict" | "exam.invalid" | "exam.manager.candidate_conflict" | "exam.manager.exists" | "exam.manager.ineligible" | "exam.manager.not_found" | "exam.manager.owner_protected" | "exam.not_found" | "exam.owner.no_changes" | "exam.resource.conflict" | "exam.resource.content_invalid" | "exam.resource.invalid" | "exam.resource.limit" | "exam.resource.no_changes" | "exam.resource.not_found" | "exam.resource.order_invalid" | "exam.resource.revision_conflict" | "exam.resource.unavailable" | "exam.resource.upload_invalid" | "exam.revision.capacity_exceeded" | "exam.revision.no_changes" | "exam.revision_conflict" | "exam.security.attempt_not_ready" | "exam.security.catalog_missing" | "exam.security.configuration_unsupported" | "exam.security.control_conflict" | "exam.security.interaction_blocked" | "exam.security.policy_changed" | "exam.security.preflight_consumed" | "exam.security.preflight_expired" | "exam.security.preflight_rate_limited" | "exam.security.preflight_report_changed" | "exam.security.preflight_required" | "exam.security.preflight_superseded" | "exam.security.readiness_unmet" | "exam.security.resume_required" | "exam.security.session_changed" | "exam.security.unsupported_capability" | "exam.sitting.class_ineligible" | "exam.sitting.conflict" | "exam.sitting.correction.conflict" | "exam.sitting.correction.content_invalid" | "exam.sitting.correction.invalid" | "exam.sitting.correction.limit" | "exam.sitting.correction.manifest_conflict" | "exam.sitting.correction.no_changes" | "exam.sitting.correction.not_found" | "exam.sitting.correction.stage_conflict" | "exam.sitting.correction.unavailable" | "exam.sitting.deadline_reached" | "exam.sitting.extension_not_later" | "exam.sitting.invalid" | "exam.sitting.no_changes" | "exam.sitting.not_found" | "exam.sitting.revision_conflict" | "exam.sitting.schedule_not_future" | "exam.sitting.schedule_outside_period" | "exam.sitting.state_conflict" | "exam.sitting.unavailable" | "exam.starter_workspace.conflict" | "exam.starter_workspace.content_conflict" | "exam.starter_workspace.directory_not_empty" | "exam.starter_workspace.entry_kind" | "exam.starter_workspace.entry_limit" | "exam.starter_workspace.invalid" | "exam.starter_workspace.move_conflict" | "exam.starter_workspace.no_changes" | "exam.starter_workspace.not_found" | "exam.starter_workspace.object_conflict" | "exam.starter_workspace.parent_not_found" | "exam.starter_workspace.path_conflict" | "exam.starter_workspace.total_size_limit" | "exam.starter_workspace.unavailable" | "exam.starter_workspace.upload_expired" | "exam.unavailable" | "file.storage_moving" | "health.not_live" | "health.not_ready" | "idempotency.conflict" | "idempotency.in_progress" | "idempotency.key_invalid" | "idempotency.key_required" | "idempotency.not_supported" | "installation.already_initialized" | "installation.bootstrap_denied" | "installation.unavailable" | "institution.conflict" | "institution.invalid" | "invitation.address_mismatch" | "invitation.class_period_conflict" | "invitation.conflict" | "invitation.invalid" | "invitation.mail_unavailable" | "invitation.query.invalid" | "invitation.role_not_delegable" | "invitation.unavailable" | "invitation.user_invalid" | "job.cancel.unsupported" | "job.conflict" | "job.query.invalid" | "job.retry.unsupported" | "job.unavailable" | "mail.conflict" | "mail.query.invalid" | "mail.recipient_ineligible" | "mail.recipient_unverified" | "mail.rekey.conflict" | "mail.rekey.invalid" | "mail.test.rate_limited" | "mail.unavailable" | "mfa.required_by_policy" | "onboarding_batch.duplicate" | "onboarding_import.conflict" | "onboarding_import.file_invalid" | "onboarding_import.unavailable" | "personal_access_token.invalid" | "personal_access_token.maximum_reached" | "personal_access_token.unavailable" | "plugin.invalid" | "plugin.not_found" | "plugin.required" | "plugin.revision_conflict" | "plugin.unavailable" | "profile_picture.invalid" | "profile_picture.unavailable" | "programme.conflict" | "programme.invalid" | "programme_level.conflict" | "programme_level.invalid" | "request.invalid" | "request.too_large" | "resource.not_found" | "retention.conflict" | "retention.invalid" | "retention.unavailable" | "retention_policy.invalid" | "retention_policy.revision_conflict" | "retention_policy.unavailable" | "role.built_in.protected" | "role.conflict" | "role.invalid" | "role.permission.invalid" | "role_binding.conflict" | "role_binding.invalid" | "role_binding.last_system_admin" | "role_binding.scope_member_required" | "role_binding.system_admin_scope_invalid" | "route.method_not_allowed" | "route.not_found" | "search.query.invalid" | "server.internal" | "service.busy" | "session.desktop_named_by_registration" | "session.id.invalid" | "session.invalid" | "session.not_found" | "settings.data_key_conflict" | "settings.editing_unavailable" | "settings.invalid" | "settings.not_found" | "settings.revision_conflict" | "settings.storage_move_conflict" | "settings.test.failed" | "settings.test.rate_limited" | "settings.unavailable" | "student_progression.conflict" | "student_progression.effective_date_conflict" | "student_progression.lineage_conflict" | "student_progression.roster_too_large" | "student_progression.target_conflict" | "student_progression.unavailable" | "user.conflict" | "user.invalid" | "user.last_system_admin" | "user_settings.format_unsupported" | "user_settings.invalid" | "user_settings.revision_conflict" | "user_settings.unavailable" | "websocket.action.unknown" | "websocket.internal" | "websocket.origin.invalid" | "websocket.rate_limited" | "websocket.request.invalid" | "websocket.subscription.invalid" | "websocket.subscription.limit" | "websocket.unavailable";
+        ErrorCode: "academic_administration_preview.authorization_lost" | "academic_administration_preview.conflict" | "academic_administration_preview.expired" | "academic_administration_preview.target_conflict" | "academic_administration_preview.too_many_users" | "academic_period.conflict" | "academic_period.invalid" | "academic_unit.conflict" | "academic_unit.invalid" | "academic_unit_member.conflict" | "academic_unit_member.invalid" | "access_policy.blocked" | "access_policy.invalid" | "access_policy.revision_conflict" | "access_policy.unavailable" | "administration.unavailable" | "administrator_recovery.invalid" | "administrator_recovery.unavailable" | "affiliation.conflict" | "affiliation.invalid" | "affiliation.student_has_active_enrollment" | "assistant_profile.invalid" | "assistant_profile.limit_reached" | "assistant_profile.name_in_use" | "assistant_profile.not_found" | "assistant_profile.unavailable" | "audit.export.expired" | "audit.export.limit" | "audit.export.not_found" | "audit.export.not_ready" | "audit.export.policy_unconfigured" | "audit.export.unavailable" | "audit.internal" | "audit.query.invalid" | "audit.unavailable" | "authentication.account_recovery.unavailable" | "authentication.account_token.invalid" | "authentication.client_type.invalid" | "authentication.credential_ambiguous" | "authentication.credentials_invalid" | "authentication.csrf.invalid" | "authentication.desktop_authorization.account_session_locked" | "authentication.desktop_authorization.disabled" | "authentication.desktop_authorization.incompatible" | "authentication.desktop_authorization.invalid" | "authentication.desktop_authorization.rejected" | "authentication.desktop_authorization.unavailable" | "authentication.desktop_reauthentication.denied" | "authentication.desktop_reauthentication.invalid" | "authentication.dpop.invalid" | "authentication.dpop.replayed" | "authentication.dpop.unavailable" | "authentication.dpop.use_nonce" | "authentication.email_change_undo.conflict" | "authentication.external.account_conflict" | "authentication.external.account_not_linked" | "authentication.external.invalid" | "authentication.external.provider_not_found" | "authentication.external.rejected" | "authentication.external.request.invalid" | "authentication.external.second_factor_expired" | "authentication.external.unavailable" | "authentication.internal" | "authentication.method.conflict" | "authentication.method.disabled" | "authentication.method.last_usable" | "authentication.method.not_found" | "authentication.method.provider_conflict" | "authentication.method.unavailable" | "authentication.mfa.code_invalid" | "authentication.mfa.conflict" | "authentication.mfa.disabled" | "authentication.mfa.enrollment_required" | "authentication.mfa.not_found" | "authentication.mfa.rekey.conflict" | "authentication.mfa.rekey.invalid" | "authentication.mfa.required" | "authentication.mfa.reset_invalid" | "authentication.mfa.unavailable" | "authentication.password.common_invalid" | "authentication.password.identity_invalid" | "authentication.password.invalid" | "authentication.password.pattern_invalid" | "authentication.password.reused" | "authentication.rate_limit_unavailable" | "authentication.rate_limited" | "authentication.reauthentication_method_required" | "authentication.reauthentication_required" | "authentication.registration.invalid" | "authentication.registration.invitation_required" | "authentication.registration.unavailable" | "authentication.required" | "authentication.session.invalid" | "authentication.session_required" | "authentication.sessions.maximum_reached" | "authentication.strong_required" | "authentication.token_invalid" | "authentication.user.conflict" | "authentication.user.invalid" | "authorization.denied" | "authorization.request.invalid" | "authorization.unavailable" | "class.conflict" | "class.enrollment_conflict" | "class.invalid" | "class_member.invalid" | "class_member.student_affiliation_required" | "desktop_compatibility_policy.invalid" | "desktop_compatibility_policy.revision_conflict" | "desktop_compatibility_policy.unavailable" | "desktop_registration.invalid" | "desktop_registration.revoked" | "desktop_registration.unavailable" | "environment_profile.invalid" | "environment_profile.limit_reached" | "environment_profile.name_in_use" | "environment_profile.not_found" | "environment_profile.unavailable" | "exam.archived" | "exam.assistant.disabled" | "exam.assistant.profile_unusable" | "exam.attempt.already_connected" | "exam.attempt.assistant_approval_conflict" | "exam.attempt.assistant_approval_not_found" | "exam.attempt.assistant_budget_exhausted" | "exam.attempt.assistant_busy" | "exam.attempt.assistant_disabled" | "exam.attempt.assistant_session_limit" | "exam.attempt.assistant_session_not_found" | "exam.attempt.assistant_turn_not_found" | "exam.attempt.assistant_unavailable" | "exam.attempt.browser_activity_conflict" | "exam.attempt.configuration_frozen" | "exam.attempt.configuration_required" | "exam.attempt.configuration_stale" | "exam.attempt.configuration_unsupported" | "exam.attempt.conflict" | "exam.attempt.connection_closed" | "exam.attempt.connection_lost" | "exam.attempt.continuity_invalid" | "exam.attempt.correction_conflict" | "exam.attempt.desktop_incompatible" | "exam.attempt.environment_changed" | "exam.attempt.environment_ended" | "exam.attempt.environment_not_found" | "exam.attempt.environment_not_running" | "exam.attempt.environment_unavailable" | "exam.attempt.focus_loss_conflict" | "exam.attempt.help_disabled" | "exam.attempt.help_limit_reached" | "exam.attempt.help_request_waiting" | "exam.attempt.invalid" | "exam.attempt.join_closed" | "exam.attempt.management_authority_conflict" | "exam.attempt.not_found" | "exam.attempt.preview_connection_ended" | "exam.attempt.preview_limit_reached" | "exam.attempt.preview_not_allowed" | "exam.attempt.preview_port_closed" | "exam.attempt.registered_desktop_required" | "exam.attempt.renewal_conflict" | "exam.attempt.revision_conflict" | "exam.attempt.screen_clip_incomplete" | "exam.attempt.screen_clip_limit_reached" | "exam.attempt.screen_clip_too_large" | "exam.attempt.screen_recording_off" | "exam.attempt.sitting_not_open" | "exam.attempt.state_conflict" | "exam.attempt.suspension_conflict" | "exam.attempt.terminal_exited" | "exam.attempt.terminal_limit_reached" | "exam.attempt.terminal_not_found" | "exam.attempt.unavailable" | "exam.attempt.workspace.content_conflict" | "exam.attempt.workspace.cursor_conflict" | "exam.attempt.workspace.directory_not_empty" | "exam.attempt.workspace.entry_conflict" | "exam.attempt.workspace.entry_limit" | "exam.attempt.workspace.object_conflict" | "exam.attempt.workspace.path_conflict" | "exam.attempt.workspace.rate_limited" | "exam.attempt.workspace.size_limit" | "exam.browser.source_budget_exhausted" | "exam.conflict" | "exam.delivery.append_rate_limited" | "exam.delivery.batch_conflict" | "exam.delivery.control_rate_limited" | "exam.delivery.declaration_conflict" | "exam.delivery.detail_budget_exhausted" | "exam.delivery.metadata_capacity" | "exam.delivery.pending_capacity" | "exam.delivery.replay_window_exceeded" | "exam.delivery.sequence_limit" | "exam.delivery.summary_rate_limited" | "exam.delivery.upload_expired" | "exam.draft.no_changes" | "exam.draft.revision_conflict" | "exam.execution.disabled" | "exam.execution.profile_unusable" | "exam.export.claim_lost" | "exam.export.conflict" | "exam.export.expired" | "exam.export.limit" | "exam.export.not_found" | "exam.export.not_ready" | "exam.export.policy_unconfigured" | "exam.export.scope_changed" | "exam.export.source_retired" | "exam.export.unavailable" | "exam.integrity_review.incomplete" | "exam.integrity_review.invalid" | "exam.integrity_review.not_found" | "exam.integrity_review.result_released" | "exam.integrity_review.revision_conflict" | "exam.integrity_review.state_conflict" | "exam.integrity_review.too_large" | "exam.integrity_review.unavailable" | "exam.integrity_review.upload_window_conflict" | "exam.invalid" | "exam.manager.candidate_conflict" | "exam.manager.exists" | "exam.manager.ineligible" | "exam.manager.not_found" | "exam.manager.owner_protected" | "exam.not_found" | "exam.owner.no_changes" | "exam.resource.conflict" | "exam.resource.content_invalid" | "exam.resource.invalid" | "exam.resource.limit" | "exam.resource.no_changes" | "exam.resource.not_found" | "exam.resource.order_invalid" | "exam.resource.revision_conflict" | "exam.resource.unavailable" | "exam.resource.upload_invalid" | "exam.revision.capacity_exceeded" | "exam.revision.no_changes" | "exam.revision_conflict" | "exam.security.attempt_not_ready" | "exam.security.catalog_missing" | "exam.security.configuration_unsupported" | "exam.security.control_conflict" | "exam.security.interaction_blocked" | "exam.security.policy_changed" | "exam.security.preflight_consumed" | "exam.security.preflight_expired" | "exam.security.preflight_rate_limited" | "exam.security.preflight_report_changed" | "exam.security.preflight_required" | "exam.security.preflight_superseded" | "exam.security.readiness_unmet" | "exam.security.resume_required" | "exam.security.session_changed" | "exam.security.unsupported_capability" | "exam.sitting.class_ineligible" | "exam.sitting.conflict" | "exam.sitting.correction.conflict" | "exam.sitting.correction.content_invalid" | "exam.sitting.correction.invalid" | "exam.sitting.correction.limit" | "exam.sitting.correction.manifest_conflict" | "exam.sitting.correction.no_changes" | "exam.sitting.correction.not_found" | "exam.sitting.correction.stage_conflict" | "exam.sitting.correction.unavailable" | "exam.sitting.deadline_reached" | "exam.sitting.extension_not_later" | "exam.sitting.invalid" | "exam.sitting.no_changes" | "exam.sitting.not_found" | "exam.sitting.revision_conflict" | "exam.sitting.schedule_not_future" | "exam.sitting.schedule_outside_period" | "exam.sitting.state_conflict" | "exam.sitting.unavailable" | "exam.starter_workspace.conflict" | "exam.starter_workspace.content_conflict" | "exam.starter_workspace.directory_not_empty" | "exam.starter_workspace.entry_kind" | "exam.starter_workspace.entry_limit" | "exam.starter_workspace.invalid" | "exam.starter_workspace.move_conflict" | "exam.starter_workspace.no_changes" | "exam.starter_workspace.not_found" | "exam.starter_workspace.object_conflict" | "exam.starter_workspace.parent_not_found" | "exam.starter_workspace.path_conflict" | "exam.starter_workspace.total_size_limit" | "exam.starter_workspace.unavailable" | "exam.starter_workspace.upload_expired" | "exam.unavailable" | "file.storage_moving" | "health.not_live" | "health.not_ready" | "idempotency.conflict" | "idempotency.in_progress" | "idempotency.key_invalid" | "idempotency.key_required" | "idempotency.not_supported" | "installation.already_initialized" | "installation.bootstrap_denied" | "installation.unavailable" | "institution.conflict" | "institution.invalid" | "invitation.address_mismatch" | "invitation.class_period_conflict" | "invitation.conflict" | "invitation.invalid" | "invitation.mail_unavailable" | "invitation.query.invalid" | "invitation.role_not_delegable" | "invitation.unavailable" | "invitation.user_invalid" | "job.cancel.unsupported" | "job.conflict" | "job.query.invalid" | "job.retry.unsupported" | "job.unavailable" | "mail.conflict" | "mail.query.invalid" | "mail.recipient_ineligible" | "mail.recipient_unverified" | "mail.rekey.conflict" | "mail.rekey.invalid" | "mail.test.rate_limited" | "mail.unavailable" | "mfa.required_by_policy" | "onboarding_batch.duplicate" | "onboarding_import.conflict" | "onboarding_import.file_invalid" | "onboarding_import.unavailable" | "personal_access_token.invalid" | "personal_access_token.maximum_reached" | "personal_access_token.unavailable" | "plugin.invalid" | "plugin.not_found" | "plugin.required" | "plugin.revision_conflict" | "plugin.unavailable" | "profile_picture.invalid" | "profile_picture.unavailable" | "programme.conflict" | "programme.invalid" | "programme_level.conflict" | "programme_level.invalid" | "request.invalid" | "request.too_large" | "resource.not_found" | "retention.conflict" | "retention.invalid" | "retention.unavailable" | "retention_policy.invalid" | "retention_policy.revision_conflict" | "retention_policy.unavailable" | "role.built_in.protected" | "role.conflict" | "role.invalid" | "role.permission.invalid" | "role_binding.conflict" | "role_binding.invalid" | "role_binding.last_system_admin" | "role_binding.scope_member_required" | "role_binding.system_admin_scope_invalid" | "route.method_not_allowed" | "route.not_found" | "search.query.invalid" | "server.internal" | "service.busy" | "session.desktop_named_by_registration" | "session.id.invalid" | "session.invalid" | "session.not_found" | "settings.data_key_conflict" | "settings.editing_unavailable" | "settings.invalid" | "settings.not_found" | "settings.revision_conflict" | "settings.storage_move_conflict" | "settings.test.failed" | "settings.test.rate_limited" | "settings.unavailable" | "student_progression.conflict" | "student_progression.effective_date_conflict" | "student_progression.lineage_conflict" | "student_progression.roster_too_large" | "student_progression.target_conflict" | "student_progression.unavailable" | "user.conflict" | "user.invalid" | "user.last_system_admin" | "user_settings.format_unsupported" | "user_settings.invalid" | "user_settings.revision_conflict" | "user_settings.unavailable" | "websocket.action.unknown" | "websocket.internal" | "websocket.origin.invalid" | "websocket.rate_limited" | "websocket.request.invalid" | "websocket.subscription.invalid" | "websocket.subscription.limit" | "websocket.unavailable";
         /** @description An Attempt Connection. */
         ExamAttemptConnectionResponse: {
             /** @description Why the Connection closed. Present only when state is closed. */
@@ -11736,6 +11863,39 @@ export interface components {
             opened_at: string;
             /** @description Whether the Connection is open or closed. */
             state: components["schemas"]["AttemptConnectionState"];
+        };
+        /** @description An Attempt's help requests, as a manager sees them. */
+        ExamAttemptHelpManagerSummary: {
+            /** @description How many help requests the Exam allows in one Attempt. 0 when the Exam doesn't allow them. */
+            limit: number;
+            /** @description How many help requests the Attempt has made. */
+            used: number;
+            /** @description The request that waits for an answer. Null when none is waiting. */
+            waiting: components["schemas"]["HelpRequestWaiting"] | null;
+        };
+        /** @description A candidate's Help Request. It never names the manager who answered it. */
+        ExamAttemptHelpRequest: {
+            /**
+             * Format: date-time
+             * @description When a manager answered. Present once the request is answered.
+             */
+            answered_at?: string;
+            /** @description ID of the Exam Attempt. */
+            exam_attempt_id: components["schemas"]["ID"];
+            /** @description ID of the Help Request. */
+            id: components["schemas"]["ID"];
+            /**
+             * Format: date-time
+             * @description When the candidate asked.
+             */
+            requested_at: string;
+            /** @description The request's place among the Attempt's help requests, starting at 1. */
+            sequence: number;
+            /**
+             * @description waiting until a manager answers, then acknowledged or disregarded.
+             * @enum {string}
+             */
+            state: "waiting" | "acknowledged" | "disregarded";
         };
         /** @description One page of Exam Attempts. */
         ExamAttemptManagerListResponse: {
@@ -11769,6 +11929,8 @@ export interface components {
             exam_id: components["schemas"]["ID"];
             /** @description ID of the Exam Sitting. */
             exam_sitting_id: components["schemas"]["ID"];
+            /** @description The Attempt's help requests. */
+            help: components["schemas"]["ExamAttemptHelpManagerSummary"];
             /** @description ID of the Exam Attempt. */
             id: components["schemas"]["ID"];
             /** @description The most recent Participation. Omitted when the candidate has never entered. */
@@ -12465,6 +12627,8 @@ export interface components {
             execution: components["schemas"]["ExecutionPolicy"];
             /** @description When leaving the Exam window counts against the candidate. */
             focus_loss: components["schemas"]["FocusLossPolicy"];
+            /** @description Whether candidates may ask the Exam's managers for help during an Attempt, and how often. */
+            help: components["schemas"]["HelpPolicy"];
             /** @description What Proctor Desktop watches or blocks on the candidate's computer. */
             native: components["schemas"]["NativeSecurityPolicy"];
         };
@@ -13707,6 +13871,45 @@ export interface components {
              */
             status: "ok" | "degraded";
         };
+        /**
+         * @description Whether candidates may ask for help during an Attempt. When enabled, a candidate may ask up to requests times in one Attempt, and only once at a time: a new request waits until a manager acknowledges or disregards the last one. When disabled, requests is 0.
+         * @example {
+         *       "enabled": false,
+         *       "requests": 0
+         *     }
+         * @example {
+         *       "enabled": true,
+         *       "requests": 3
+         *     }
+         */
+        HelpPolicy: {
+            enabled: boolean;
+            /** @description How many times a candidate may ask in one Attempt, from 1 to 20; 0 when disabled. */
+            requests: number;
+        };
+        /** @description How a manager answered a Help Request. */
+        HelpRequestAnswer: {
+            /**
+             * Format: date-time
+             * @description When a manager answered.
+             */
+            answered_at: string;
+            /**
+             * @description acknowledged when a manager is coming, disregarded when no one will come.
+             * @enum {string}
+             */
+            state: "acknowledged" | "disregarded";
+        };
+        /** @description A Help Request that waits for an answer. */
+        HelpRequestWaiting: {
+            /** @description ID of the Help Request. */
+            id: components["schemas"]["ID"];
+            /**
+             * Format: date-time
+             * @description When the candidate asked.
+             */
+            requested_at: string;
+        };
         /** @description A Proctor identifier, 26 lowercase z-base-32 characters. Compare it as an exact string. */
         ID: string;
         /** @description The first Access Policy, which controls how people sign in and join. */
@@ -14186,7 +14389,7 @@ export interface components {
          * @description Public reason a Job or Job Attempt failed. It never carries internal error detail. The server only uses the values listed here, but later releases may add more. Clients choose their own labels and should show an unknown value in a generic way.
          * @enum {string}
          */
-        JobErrorCode: "academic_administration_preview.authorization_lost" | "academic_administration_preview.target_conflict" | "academic_administration_preview.too_many_users" | "audit.export.expired" | "audit.export.unavailable" | "database.unavailable" | "dependency.unavailable" | "exam.export.expired" | "exam.export.unavailable" | "file.backend_unavailable" | "job.canceled" | "job.checkpoint.invalid" | "job.command.invalid" | "job.invariant_failed" | "mail.delivery.conflict" | "mail.delivery.failed" | "mail.delivery.not_found" | "mail.delivery.unavailable" | "mail.message.invalid" | "mail.payload.unavailable" | "mail.rekey.fenced" | "mail.rekey.incomplete" | "mail.rekey.invariant_failed" | "mail.rekey.payload_unavailable" | "mail.rekey.primary_mismatch" | "mail.sitting.bundle_unavailable" | "mail.sitting.invalid" | "mail.sitting.recipient_unavailable" | "mail.sitting.unavailable" | "mail.transport.acceptance_uncertain" | "mail.transport.permanent" | "mail.transport.temporary" | "mail.transport.unknown" | "mfa.rekey.fenced" | "mfa.rekey.incomplete" | "mfa.rekey.invariant_failed" | "mfa.rekey.primary_mismatch" | "mfa.rekey.secret_unavailable" | "onboarding_import.authorization_lost" | "onboarding_import.file_invalid" | "retention.unavailable" | "student_progression.authorization_lost" | "student_progression.effective_date_conflict" | "student_progression.lineage_conflict" | "student_progression.roster_too_large" | "student_progression.target_conflict" | "user.not_found";
+        JobErrorCode: "academic_administration_preview.authorization_lost" | "academic_administration_preview.target_conflict" | "academic_administration_preview.too_many_users" | "audit.export.expired" | "audit.export.unavailable" | "database.unavailable" | "dependency.unavailable" | "exam.export.expired" | "exam.export.unavailable" | "file.backend_unavailable" | "job.canceled" | "job.checkpoint.invalid" | "job.command.invalid" | "job.invariant_failed" | "mail.delivery.conflict" | "mail.delivery.failed" | "mail.delivery.not_found" | "mail.delivery.unavailable" | "mail.message.invalid" | "mail.payload.unavailable" | "mail.rekey.fenced" | "mail.rekey.incomplete" | "mail.rekey.invariant_failed" | "mail.rekey.payload_unavailable" | "mail.rekey.primary_mismatch" | "mail.sitting.bundle_unavailable" | "mail.sitting.invalid" | "mail.sitting.recipient_unavailable" | "mail.sitting.unavailable" | "mail.transport.acceptance_uncertain" | "mail.transport.permanent" | "mail.transport.temporary" | "mail.transport.unknown" | "mfa.rekey.fenced" | "mfa.rekey.incomplete" | "mfa.rekey.invariant_failed" | "mfa.rekey.primary_mismatch" | "mfa.rekey.secret_unavailable" | "onboarding_import.authorization_lost" | "onboarding_import.file_invalid" | "retention.unavailable" | "student_progression.authorization_lost" | "student_progression.effective_date_conflict" | "student_progression.lineage_conflict" | "student_progression.roster_too_large" | "student_progression.target_conflict";
         /** @description One page of Jobs. */
         JobListResponse: {
             /** @description Jobs on this page, in the requested order. */
@@ -14280,7 +14483,7 @@ export interface components {
          * @description Type of a background Job. The server only uses the values listed here, but later releases may add more. Clients choose their own labels and should show an unknown value in a generic way.
          * @enum {string}
          */
-        JobType: "academic_administration_preview.resolve" | "audit.attempt_sweep" | "audit_export.build" | "audit_export.cleanup" | "command_outcome.cleanup" | "domain_event.dispatch" | "exam_export.build" | "exam_export.cleanup" | "exam_sitting.lifecycle" | "exam_sitting.lifecycle_recovery" | "exam_sitting.sealing" | "file.purge_expired_content" | "invitation.maintenance" | "job.cleanup" | "mail.cleanup" | "mail.deliver" | "mail.deliver_credential" | "mail.expand_sitting" | "mail.rekey" | "mfa.rekey" | "onboarding_import.execute" | "onboarding_import.parse" | "profile_picture.generate_default" | "profile_picture.reconcile_defaults" | "retention.expire" | "retention.notices" | "retention.purge" | "retention.reconcile" | "session.purge_retired" | "settings.apply" | "student_progression.preview";
+        JobType: "academic_administration_preview.resolve" | "audit.attempt_sweep" | "audit_export.build" | "audit_export.cleanup" | "command_outcome.cleanup" | "domain_event.dispatch" | "exam_export.build" | "exam_export.cleanup" | "exam_sitting.lifecycle" | "exam_sitting.lifecycle_recovery" | "exam_sitting.sealing" | "file.purge_expired_content" | "invitation.maintenance" | "job.cleanup" | "mail.cleanup" | "mail.deliver" | "mail.deliver_credential" | "mail.expand_sitting" | "mail.rekey" | "mfa.rekey" | "onboarding_import.execute" | "onboarding_import.parse" | "retention.expire" | "retention.notices" | "retention.purge" | "retention.reconcile" | "session.purge_retired" | "settings.apply" | "student_progression.preview";
         /** @description One timeline entry. Exactly the member its kind names is present. */
         LiveAttemptTimelineItem: {
             /** Format: date-time */
@@ -16091,6 +16294,24 @@ export interface components {
             /** @description A username to suggest. The invitee chooses their own username when accepting. */
             suggested_username?: string;
         };
+        /** @description The candidate's live Participation. */
+        RequestExamAttemptHelpRequest: {
+            /**
+             * Format: int64
+             * @description Generation of the active Participation.
+             */
+            generation: number;
+            /** @description ID of the active Participation. */
+            participation_id: components["schemas"]["ID"];
+        };
+        /** @description The new Help Request, with how many of the Exam's requests the Attempt has used. */
+        RequestExamAttemptHelpResponse: {
+            help_request: components["schemas"]["ExamAttemptHelpRequest"];
+            /** @description How many help requests the Exam allows in one Attempt. */
+            limit: number;
+            /** @description How many help requests the Attempt has made, this one included. */
+            used: number;
+        };
         RequestExamAttemptScreenClipRequest: {
             /**
              * Format: date-time
@@ -17687,6 +17908,11 @@ export interface components {
             by_presence_state: components["schemas"]["SittingCandidatePresenceCounts"];
             /**
              * Format: int64
+             * @description Candidates whose help request is waiting for an answer.
+             */
+            help_waiting: number;
+            /**
+             * Format: int64
              * @description Exact number of candidates in the Sitting visible on this board, before filters.
              */
             total: number;
@@ -17729,6 +17955,8 @@ export interface components {
              * @description How many times Desktop reported the candidate leaving the exam, across every participation. Only for callers who may manage the Sitting.
              */
             focus_loss_count?: number;
+            /** @description How the candidate's Attempt has used its help requests. Null when the candidate has no Attempt. */
+            help: components["schemas"]["ExamAttemptHelpManagerSummary"] | null;
             /**
              * Format: int64
              * @description Number of integrity issues on the Attempt that still need attention, such as discrepancies not covered by a finalized Submission Review or gaps in the delivered integrity data. Zero when there is no Attempt.
@@ -20256,6 +20484,13 @@ export interface components {
                  *           "current_revision_id": "iqcx3qc9sbbt6ocshszfqgq6ci"
                  *         },
                  *         "focus_loss_collection_enabled": true,
+                 *         "help": {
+                 *           "enabled": true,
+                 *           "last_answer": null,
+                 *           "limit": 3,
+                 *           "used": 0,
+                 *           "waiting": null
+                 *         },
                  *         "interaction_state": "interactive",
                  *         "pending_correction_capabilities": [],
                  *         "schema_version": 1,
@@ -21200,6 +21435,49 @@ export interface components {
                 "application/json": components["schemas"]["ReplaceExamAttemptEnvironmentResponse"];
             };
         };
+        /** @description The Help Request is answered and the candidate is told. */
+        ExamAttemptHelpAnswered: {
+            headers: {
+                "Cache-Control": components["headers"]["NoStore"];
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "answered_at": "2026-08-01T09:20:41Z",
+                 *       "exam_attempt_id": "6xoche483hwrx5rpu8jzjoe7qg",
+                 *       "id": "tq4e8jzrd3kamhyxw1onbcs6gp",
+                 *       "requested_at": "2026-08-01T09:20:14Z",
+                 *       "sequence": 1,
+                 *       "state": "acknowledged"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ExamAttemptHelpRequest"];
+            };
+        };
+        /** @description The Help Request is recorded and the Sitting's managers are told. */
+        ExamAttemptHelpRequested: {
+            headers: {
+                "Cache-Control": components["headers"]["NoStore"];
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "help_request": {
+                 *         "exam_attempt_id": "6xoche483hwrx5rpu8jzjoe7qg",
+                 *         "id": "tq4e8jzrd3kamhyxw1onbcs6gp",
+                 *         "requested_at": "2026-08-01T09:20:14Z",
+                 *         "sequence": 1,
+                 *         "state": "waiting"
+                 *       },
+                 *       "limit": 3,
+                 *       "used": 1
+                 *     }
+                 */
+                "application/json": components["schemas"]["RequestExamAttemptHelpResponse"];
+            };
+        };
         /** @description One page of the Sitting's Attempts, as a manager may see them. */
         ExamAttemptManagerListOK: {
             headers: {
@@ -21221,6 +21499,11 @@ export interface components {
                  *           },
                  *           "exam_id": "39kqk53i4cswfzbi7hbai1r8qg",
                  *           "exam_sitting_id": "889766ufjgio6kbpzjbufozksq",
+                 *           "help": {
+                 *             "limit": 3,
+                 *             "used": 0,
+                 *             "waiting": null
+                 *           },
                  *           "id": "1asb7sk89dp1ex339fkh3te5t4",
                  *           "latest_participation": {
                  *             "generation": 1,
@@ -21257,6 +21540,11 @@ export interface components {
                  *           "created_at": "2026-08-01T09:00:11Z",
                  *           "exam_id": "39kqk53i4cswfzbi7hbai1r8qg",
                  *           "exam_sitting_id": "889766ufjgio6kbpzjbufozksq",
+                 *           "help": {
+                 *             "limit": 3,
+                 *             "used": 0,
+                 *             "waiting": null
+                 *           },
                  *           "id": "fotnmte5o3j9wftdm5rtbfofqr",
                  *           "latest_participation": {
                  *             "end_reason": "kicked",
@@ -21310,6 +21598,11 @@ export interface components {
                  *       "created_at": "2026-08-01T09:00:11Z",
                  *       "exam_id": "39kqk53i4cswfzbi7hbai1r8qg",
                  *       "exam_sitting_id": "889766ufjgio6kbpzjbufozksq",
+                 *       "help": {
+                 *         "limit": 3,
+                 *         "used": 0,
+                 *         "waiting": null
+                 *       },
                  *       "id": "fotnmte5o3j9wftdm5rtbfofqr",
                  *       "latest_participation": {
                  *         "end_reason": "kicked",
@@ -21437,6 +21730,13 @@ export interface components {
                  *           "current_revision_id": "889766ufjgio6kbpzjbufozksq"
                  *         },
                  *         "focus_loss_collection_enabled": true,
+                 *         "help": {
+                 *           "enabled": true,
+                 *           "last_answer": null,
+                 *           "limit": 3,
+                 *           "used": 0,
+                 *           "waiting": null
+                 *         },
                  *         "interaction_state": "interactive",
                  *         "pending_correction_capabilities": [],
                  *         "schema_version": 1,
@@ -21508,6 +21808,10 @@ export interface components {
                  *             "minimum_duration_milliseconds": 2000,
                  *             "outcome": "flag_and_warn",
                  *             "window_milliseconds": 300000
+                 *           },
+                 *           "help": {
+                 *             "enabled": false,
+                 *             "requests": 0
                  *           },
                  *           "native": {
                  *             "baseline_id": "desktop_candidate",
@@ -22169,6 +22473,10 @@ export interface components {
                  *             "outcome": "flag_and_warn",
                  *             "window_milliseconds": 300000
                  *           },
+                 *           "help": {
+                 *             "enabled": false,
+                 *             "requests": 0
+                 *           },
                  *           "native": {
                  *             "baseline_id": "desktop_candidate",
                  *             "families": [
@@ -22491,6 +22799,10 @@ export interface components {
                  *           "outcome": "flag_and_warn",
                  *           "window_milliseconds": 300000
                  *         },
+                 *         "help": {
+                 *           "enabled": false,
+                 *           "requests": 0
+                 *         },
                  *         "native": {
                  *           "baseline_id": "desktop_candidate",
                  *           "families": [
@@ -22761,6 +23073,7 @@ export interface components {
                  *           "submitted": 0,
                  *           "suspended": 0
                  *         },
+                 *         "help_waiting": 1,
                  *         "total": 2,
                  *         "with_attention": 0,
                  *         "with_failed_checks": 0
@@ -22784,6 +23097,14 @@ export interface components {
                  *             "username": "student.ada"
                  *           },
                  *           "current_class_membership": true,
+                 *           "help": {
+                 *             "limit": 3,
+                 *             "used": 1,
+                 *             "waiting": {
+                 *               "id": "tq4e8jzrd3kamhyxw1onbcs6gp",
+                 *               "requested_at": "2026-08-01T09:44:12Z"
+                 *             }
+                 *           },
                  *           "integrity_attention_count": 0,
                  *           "native_security": {
                  *             "contained": true,
@@ -22821,6 +23142,7 @@ export interface components {
                  *             "username": "student.bo"
                  *           },
                  *           "current_class_membership": true,
+                 *           "help": null,
                  *           "integrity_attention_count": 0,
                  *           "presence": {
                  *             "state": "not_started"
@@ -24875,16 +25197,17 @@ export interface components {
                 "application/json": components["schemas"]["PluginResponse"];
             };
         };
-        /** @description The profile picture as a WebP image */
+        /** @description The profile picture, a WebP custom picture or the SVG default */
         ProfilePictureOK: {
             headers: {
                 /** @description Always `private, max-age=86400`. Only this caller may cache the image, for up to a day. */
                 "Cache-Control"?: string;
-                /** @description The image's SHA-256 in quotes. Send it in If-None-Match to check for changes, or in If-Match to replace or remove this custom picture. */
+                /** @description The image's SHA-256 in quotes. Send it in If-None-Match to check for changes, or in If-Match to replace this picture or remove a custom one. */
                 ETag?: string;
                 [name: string]: unknown;
             };
             content: {
+                "image/svg+xml": string;
                 "image/webp": string;
             };
         };
@@ -26749,6 +27072,8 @@ export interface components {
         ExamRevisionID: components["schemas"]["ID"];
         /** @description The Exam Sitting identifier. */
         ExamSittingID: components["schemas"]["ID"];
+        /** @description The Help Request identifier. */
+        HelpRequestID: components["schemas"]["ID"];
         /** @description The ID of this installation's Institution. */
         InstitutionID: components["schemas"]["ID"];
         /** @description The Integrity Flag identifier. */
@@ -27186,6 +27511,21 @@ export interface components {
                  *     }
                  */
                 "application/json": components["schemas"]["ConfigureExamDraftFocusLossRequest"];
+            };
+        };
+        /** @description The Draft revision you last saw, and the complete new help policy. */
+        ConfigureExamDraftHelp: {
+            content: {
+                /**
+                 * @example {
+                 *       "expected_revision": 4,
+                 *       "help": {
+                 *         "enabled": true,
+                 *         "requests": 3
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["ConfigureExamDraftHelpRequest"];
             };
         };
         /** @description Supplies the expected Draft revision and the complete replacement native security policy. */
@@ -31854,6 +32194,46 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    requestExamAttemptHelp: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The secret continuity credential of the active Participation: 32 bytes as unpadded URL-safe base64. Treat it like a password. Never log, store, cache or put it in a URL. */
+                "X-Proctor-Attempt-Credential": components["parameters"]["CandidateAttemptCredential"];
+                /** @description The identifier of the open Attempt Connection that belongs to the current Session. */
+                "X-Proctor-Attempt-Connection-ID": components["parameters"]["CandidateAttemptConnectionID"];
+                /** @description A unique key you choose for this request, such as a random UUID. If you retry with the same key and the same input within 24 hours, you get the first result back and the change is not made twice. Reusing a key with different input fails with `idempotency.conflict`. */
+                "Idempotency-Key": components["parameters"]["RequiredIdempotencyKey"];
+            };
+            path: {
+                /** @description The Exam Attempt identifier. */
+                exam_attempt_id: components["parameters"]["ExamAttemptID"];
+            };
+            cookie?: never;
+        };
+        /** @description The candidate's live Participation. */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "generation": 2,
+                 *       "participation_id": "o87yi4tenx8kodmcuup1hmtsbo"
+                 *     }
+                 */
+                "application/json": components["schemas"]["RequestExamAttemptHelpRequest"];
+            };
+        };
+        responses: {
+            201: components["responses"]["ExamAttemptHelpRequested"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     getCandidateExamPresentation: {
         parameters: {
             query?: never;
@@ -32554,6 +32934,7 @@ export interface operations {
                      *               "submitted": 2,
                      *               "suspended": 1
                      *             },
+                     *             "help_waiting": 1,
                      *             "total": 66,
                      *             "with_attention": 2,
                      *             "with_failed_checks": 1
@@ -32960,6 +33341,31 @@ export interface operations {
             cookie?: never;
         };
         requestBody: components["requestBodies"]["ConfigureExamDraftFocusLoss"];
+        responses: {
+            200: components["responses"]["ExamOK"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    configureExamDraftHelp: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A unique key you choose for this request, such as a random UUID. If you retry with the same key and the same input within 24 hours, you get the first result back and the change is not made twice. Reusing a key with different input fails with `idempotency.conflict`. */
+                "Idempotency-Key": components["parameters"]["RequiredIdempotencyKey"];
+            };
+            path: {
+                /** @description The Exam identifier. */
+                exam_id: components["parameters"]["ExamID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["ConfigureExamDraftHelp"];
         responses: {
             200: components["responses"]["ExamOK"];
             400: components["responses"]["BadRequest"];
@@ -34030,6 +34436,68 @@ export interface operations {
         requestBody: components["requestBodies"]["ReplaceExamAttemptEnvironment"];
         responses: {
             200: components["responses"]["ExamAttemptEnvironmentReplaced"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    acknowledgeExamAttemptHelp: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A unique key you choose for this request, such as a random UUID. If you retry with the same key and the same input within 24 hours, you get the first result back and the change is not made twice. Reusing a key with different input fails with `idempotency.conflict`. */
+                "Idempotency-Key": components["parameters"]["RequiredIdempotencyKey"];
+            };
+            path: {
+                /** @description The Exam identifier. */
+                exam_id: components["parameters"]["ExamID"];
+                /** @description The Exam Sitting identifier. */
+                exam_sitting_id: components["parameters"]["ExamSittingID"];
+                /** @description The Exam Attempt identifier. */
+                exam_attempt_id: components["parameters"]["ExamAttemptID"];
+                /** @description The Help Request identifier. */
+                help_request_id: components["parameters"]["HelpRequestID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["ExamAttemptHelpAnswered"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    disregardExamAttemptHelp: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A unique key you choose for this request, such as a random UUID. If you retry with the same key and the same input within 24 hours, you get the first result back and the change is not made twice. Reusing a key with different input fails with `idempotency.conflict`. */
+                "Idempotency-Key": components["parameters"]["RequiredIdempotencyKey"];
+            };
+            path: {
+                /** @description The Exam identifier. */
+                exam_id: components["parameters"]["ExamID"];
+                /** @description The Exam Sitting identifier. */
+                exam_sitting_id: components["parameters"]["ExamSittingID"];
+                /** @description The Exam Attempt identifier. */
+                exam_attempt_id: components["parameters"]["ExamAttemptID"];
+                /** @description The Help Request identifier. */
+                help_request_id: components["parameters"]["HelpRequestID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["ExamAttemptHelpAnswered"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
@@ -39177,7 +39645,7 @@ export interface operations {
     getUserProfilePicture: {
         parameters: {
             query?: {
-                /** @description Width and height of the image in pixels, 128, 256 or 512. */
+                /** @description Width and height of a custom picture in pixels, 128, 256 or 512. The default picture ignores it. */
                 size?: 128 | 256 | 512;
             };
             header?: {
@@ -39193,7 +39661,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["ProfilePictureOK"];
-            /** @description Rendition has not changed */
+            /** @description The picture has not changed */
             304: {
                 headers: {
                     [name: string]: unknown;
@@ -39212,7 +39680,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The ETag of the current custom picture, from any of its sizes, when you replace it. Omit it for the first custom upload. */
+                /** @description The ETag of the picture you are replacing. It is required over a custom picture, from any of its sizes. Over the default picture it is optional, and when sent it must be the default's ETag. */
                 "If-Match"?: string;
             };
             path: {

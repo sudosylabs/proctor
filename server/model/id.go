@@ -127,6 +127,10 @@ type AttemptSuspensionID string
 // ScreenClipID identifies one requested range of a candidate's recorded screen.
 type ScreenClipID string
 
+// HelpRequestID identifies one candidate's request for a manager's help
+// during an attempt.
+type HelpRequestID string
+
 // AttemptWorkspaceEntryID identifies one logical path in an attempt workspace.
 type AttemptWorkspaceEntryID string
 

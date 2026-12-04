@@ -317,7 +317,6 @@ func validateTeacherAcademicUnitInvitationAcceptance(input *store.TeacherAcademi
 		input.User == nil ||
 		input.Settings == nil ||
 		input.PasswordCredential == nil ||
-		input.DefaultProfilePictureJob == nil ||
 		input.Affiliation == nil ||
 		input.AcademicUnitMember == nil ||
 		input.RoleBinding == nil ||
@@ -334,7 +333,6 @@ func validateTeacherAcademicUnitInvitationAcceptance(input *store.TeacherAcademi
 		validateInitialUserSettingsDocument(input.User, input.Settings) != nil ||
 		input.PasswordCredential.UserID != input.User.ID ||
 		input.PasswordCredential.Validate() != nil ||
-		validateUserDefaultProfilePictureJob(input.User, input.DefaultProfilePictureJob) != nil ||
 		input.Affiliation.UserID != input.User.ID ||
 		input.Affiliation.Kind != model.AffiliationTeacher ||
 		input.Affiliation.Validate() != nil ||
@@ -383,7 +381,6 @@ func validateStudentClassInvitationAcceptance(input *store.StudentClassInvitatio
 		input.User == nil ||
 		input.Settings == nil ||
 		input.PasswordCredential == nil ||
-		input.DefaultProfilePictureJob == nil ||
 		input.Affiliation == nil ||
 		input.ClassMember == nil ||
 		input.Occurrence == nil ||
@@ -407,8 +404,7 @@ func validateStudentClassInvitationAcceptance(input *store.StudentClassInvitatio
 	}
 
 	if input.PasswordCredential.UserID != input.User.ID ||
-		input.PasswordCredential.Validate() != nil ||
-		validateUserDefaultProfilePictureJob(input.User, input.DefaultProfilePictureJob) != nil {
+		input.PasswordCredential.Validate() != nil {
 		return store.NewErrInvalidInput("invitation", "user_artifacts", nil)
 	}
 
@@ -538,9 +534,6 @@ func resolveInvitationUser(
 	}
 	if err = insertPasswordCredential(ctx, tx, input.PasswordCredential); err != nil {
 		return nil, false, err
-	}
-	if _, err = insertQueuedJob(ctx, tx, input.DefaultProfilePictureJob, false); err != nil {
-		return nil, false, fmt.Errorf("enqueue invited user default picture: %w", err)
 	}
 
 	return &user, true, nil
@@ -1413,11 +1406,10 @@ func acceptTeacherAcademicUnitInvitation(
 	}
 
 	studentArtifacts := &store.StudentClassInvitationAcceptance{
-		User:                     input.User,
-		Settings:                 input.Settings,
-		PasswordCredential:       input.PasswordCredential,
-		DefaultProfilePictureJob: input.DefaultProfilePictureJob,
-		AuditEvent:               input.AuditEvent,
+		User:               input.User,
+		Settings:           input.Settings,
+		PasswordCredential: input.PasswordCredential,
+		AuditEvent:         input.AuditEvent,
 	}
 	user, createdUser, err := resolveInvitationUser(ctx, tx, invitation, studentArtifacts, payloadKeyID)
 	if err != nil {

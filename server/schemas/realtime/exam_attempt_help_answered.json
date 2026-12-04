@@ -1,0 +1,53 @@
+{
+  "title": "Help request answered",
+  "description": "A manager acknowledged or disregarded a help request. Sent to Sitting viewers so every manager's notice of the request clears. It does not say which manager answered.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "exam_id",
+    "exam_sitting_id",
+    "exam_attempt_id",
+    "candidate_user_id",
+    "help_request_id",
+    "sequence",
+    "state",
+    "requested_at",
+    "answered_at"
+  ],
+  "properties": {
+    "exam_id": {
+      "$ref": "id.json"
+    },
+    "exam_sitting_id": {
+      "$ref": "id.json"
+    },
+    "exam_attempt_id": {
+      "$ref": "id.json"
+    },
+    "candidate_user_id": {
+      "$ref": "id.json"
+    },
+    "help_request_id": {
+      "$ref": "id.json"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "description": "Which of the Attempt's requests this is, from 1."
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "acknowledged",
+        "disregarded"
+      ]
+    },
+    "requested_at": {
+      "$ref": "instant.json"
+    },
+    "answered_at": {
+      "$ref": "instant.json"
+    }
+  }
+}

@@ -118,6 +118,9 @@ func NewAttemptSuspensionID() AttemptSuspensionID { return AttemptSuspensionID(N
 // NewScreenClipID returns a freshly generated screen-clip identifier.
 func NewScreenClipID() ScreenClipID { return ScreenClipID(NewID()) }
 
+// NewHelpRequestID returns a freshly generated help-request identifier.
+func NewHelpRequestID() HelpRequestID { return HelpRequestID(NewID()) }
+
 // NewAttemptWorkspaceEntryID returns a freshly generated attempt-workspace-entry identifier.
 func NewAttemptWorkspaceEntryID() AttemptWorkspaceEntryID { return AttemptWorkspaceEntryID(NewID()) }
 
@@ -400,6 +403,11 @@ func ParseScreenClipID(value string) (ScreenClipID, error) {
 	return parseID[ScreenClipID](value, "screen_clip_id")
 }
 
+// ParseHelpRequestID validates and converts the shared identifier representation.
+func ParseHelpRequestID(value string) (HelpRequestID, error) {
+	return parseID[HelpRequestID](value, "help_request_id")
+}
+
 // ParseAttemptWorkspaceEntryID validates and converts the shared identifier representation.
 func ParseAttemptWorkspaceEntryID(value string) (AttemptWorkspaceEntryID, error) {
 	return parseID[AttemptWorkspaceEntryID](value, "attempt_workspace_entry_id")
@@ -670,6 +678,9 @@ func (id AttemptSuspensionID) IsZero() bool { return id == "" }
 // IsZero reports whether the screen-clip is the empty zero value.
 func (id ScreenClipID) IsZero() bool { return id == "" }
 
+// IsZero reports whether the help-request is the empty zero value.
+func (id HelpRequestID) IsZero() bool { return id == "" }
+
 // IsZero reports whether the attempt-workspace-entry is the empty zero value.
 func (id AttemptWorkspaceEntryID) IsZero() bool { return id == "" }
 
@@ -873,6 +884,9 @@ func (id AttemptSuspensionID) IsValid() bool { return IsValidOpaqueID(string(id)
 
 // IsValid reports whether the screen-clip is a canonical non-zero ID.
 func (id ScreenClipID) IsValid() bool { return IsValidOpaqueID(string(id)) }
+
+// IsValid reports whether the help-request is a canonical non-zero ID.
+func (id HelpRequestID) IsValid() bool { return IsValidOpaqueID(string(id)) }
 
 // IsValid reports whether the attempt-workspace-entry is a canonical non-zero ID.
 func (id AttemptWorkspaceEntryID) IsValid() bool { return IsValidOpaqueID(string(id)) }
@@ -1078,6 +1092,9 @@ func (id AttemptSuspensionID) String() string { return string(id) }
 // String returns the screen-clip wire/database representation.
 func (id ScreenClipID) String() string { return string(id) }
 
+// String returns the help-request wire/database representation.
+func (id HelpRequestID) String() string { return string(id) }
+
 // String returns the attempt-workspace-entry wire/database representation.
 func (id AttemptWorkspaceEntryID) String() string { return string(id) }
 
@@ -1281,6 +1298,9 @@ func (id AttemptSuspensionID) MarshalText() ([]byte, error) { return marshalID(i
 
 // MarshalText encodes the screen-clip as its canonical string.
 func (id ScreenClipID) MarshalText() ([]byte, error) { return marshalID(id) }
+
+// MarshalText encodes the help-request as its canonical string.
+func (id HelpRequestID) MarshalText() ([]byte, error) { return marshalID(id) }
 
 // MarshalText encodes the attempt-workspace-entry as its canonical string.
 func (id AttemptWorkspaceEntryID) MarshalText() ([]byte, error) { return marshalID(id) }
@@ -1556,6 +1576,11 @@ func (id *ScreenClipID) UnmarshalText(data []byte) error {
 	return unmarshalID(id, data, ParseScreenClipID)
 }
 
+// UnmarshalText decodes and validates the help-request when non-empty.
+func (id *HelpRequestID) UnmarshalText(data []byte) error {
+	return unmarshalID(id, data, ParseHelpRequestID)
+}
+
 // UnmarshalText decodes and validates the attempt-workspace-entry when non-empty.
 func (id *AttemptWorkspaceEntryID) UnmarshalText(data []byte) error {
 	return unmarshalID(id, data, ParseAttemptWorkspaceEntryID)
@@ -1825,6 +1850,9 @@ func (id AttemptSuspensionID) MarshalJSON() ([]byte, error) { return marshalIDJS
 
 // MarshalJSON encodes the screen-clip as a JSON string.
 func (id ScreenClipID) MarshalJSON() ([]byte, error) { return marshalIDJSON(id) }
+
+// MarshalJSON encodes the help-request as a JSON string.
+func (id HelpRequestID) MarshalJSON() ([]byte, error) { return marshalIDJSON(id) }
 
 // MarshalJSON encodes the attempt-workspace-entry as a JSON string.
 func (id AttemptWorkspaceEntryID) MarshalJSON() ([]byte, error) { return marshalIDJSON(id) }
@@ -2098,6 +2126,11 @@ func (id *AttemptSuspensionID) UnmarshalJSON(data []byte) error {
 // UnmarshalJSON decodes a JSON string into the screen-clip.
 func (id *ScreenClipID) UnmarshalJSON(data []byte) error {
 	return unmarshalIDJSON(id, data, ParseScreenClipID)
+}
+
+// UnmarshalJSON decodes a JSON string into the help-request.
+func (id *HelpRequestID) UnmarshalJSON(data []byte) error {
+	return unmarshalIDJSON(id, data, ParseHelpRequestID)
 }
 
 // UnmarshalJSON decodes a JSON string into the attempt-workspace-entry.

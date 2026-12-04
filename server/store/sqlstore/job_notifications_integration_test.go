@@ -50,15 +50,15 @@ func TestJobNotificationsWakeEveryListener(t *testing.T) {
 	require.Empty(t, nextWake("connected"), "connecting wakes every type")
 
 	at := model.NowUTC()
-	job, err := model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault,
+	job, err := model.NewJob(model.NewJobID(), model.JobTypeSettingsApply,
 		json.RawMessage(`{"user_id":"`+model.NewUserID().String()+`"}`), "notify:once", at, at, 3)
 	require.NoError(t, err)
 	_, inserted, err := persistence.Job().Enqueue(ctx, &store.JobEnqueue{Job: job})
 	require.NoError(t, err)
 	require.True(t, inserted)
-	require.Equal(t, []model.JobType{model.JobTypeProfilePictureGenerateDefault}, nextWake("enqueue"))
+	require.Equal(t, []model.JobType{model.JobTypeSettingsApply}, nextWake("enqueue"))
 
-	duplicate, err := model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault,
+	duplicate, err := model.NewJob(model.NewJobID(), model.JobTypeSettingsApply,
 		json.RawMessage(`{"user_id":"`+model.NewUserID().String()+`"}`), "notify:once", at, at, 3)
 	require.NoError(t, err)
 	_, inserted, err = persistence.Job().Enqueue(ctx, &store.JobEnqueue{Job: duplicate})

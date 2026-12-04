@@ -350,6 +350,9 @@ components:
                 preview:
                   enabled: false
                   ports: []
+              help:
+                enabled: false
+                requests: 0
               assistant:
                 enabled: false
                 profile_id: ""

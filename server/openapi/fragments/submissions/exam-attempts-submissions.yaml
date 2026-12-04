@@ -242,6 +242,12 @@ components:
               departure:
                 allowed: false
                 reason: attempt_in_progress
+              help:
+                enabled: true
+                limit: 3
+                used: 0
+                waiting: null
+                last_answer: null
     ExamSubmissionReceiptCreated:
       description: >-
         The Attempt was submitted. Repeating the request with the same Idempotency-Key returns the same

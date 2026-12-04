@@ -317,6 +317,29 @@ func (d *ExamDraft) ApplyFocusLossPolicy(policy FocusLossPolicy, at time.Time) (
 	return true, nil
 }
 
+// ApplyHelpPolicy replaces only whether candidates may ask for help and how
+// often. A no-op leaves the revision and time untouched.
+func (d *ExamDraft) ApplyHelpPolicy(policy HelpPolicy, at time.Time) (bool, error) {
+	if d == nil {
+		return false, invalidModelError("ExamDraft.ApplyHelpPolicy", "exam_draft", "value", "is required", "")
+	}
+	if policy == d.Policy.Help {
+		return false, nil
+	}
+	candidate := *d
+	candidate.Policy.Help = policy
+	candidate.Revision++
+	candidate.UpdatedAt = TimeUTC(at)
+	if candidate.UpdatedAt.Before(d.UpdatedAt) {
+		candidate.UpdatedAt = d.UpdatedAt
+	}
+	if err := candidate.Validate(); err != nil {
+		return false, err
+	}
+	*d = candidate
+	return true, nil
+}
+
 // ApplyExecutionPolicy replaces the draft's execution policy. Whether the
 // profile it names is usable is checked by the store and at publication.
 func (d *ExamDraft) ApplyExecutionPolicy(policy ExecutionPolicy, at time.Time) (bool, error) {

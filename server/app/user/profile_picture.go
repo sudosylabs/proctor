@@ -8,7 +8,9 @@
 package user
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -28,32 +30,12 @@ const maximumProfilePictureBytes int64 = 5 << 20
 // is not an acceptable image; the service maps it to profile_picture.invalid.
 var ErrInvalidProfilePicture = errors.New("invalid profile picture")
 
-// ErrDefaultProfilePictureUserNotFound means the user no longer exists when
-// the default-picture job runs.
-var ErrDefaultProfilePictureUserNotFound = errors.New("default profile-picture user not found")
-
-// ErrDefaultProfilePictureInvariant wraps a model invariant failure while
-// building the default picture's records.
-var ErrDefaultProfilePictureInvariant = errors.New("default profile-picture invariant failed")
-
 // PictureFiles is the port to profile-picture bytes, which live outside the
 // application.
 type PictureFiles interface {
 	NormalizeAndStoreProfilePicture(context.Context, model.FileRevisionID, io.Reader, int64, time.Time) ([]model.FileRendition, error)
 	RemoveProfilePictureRenditions(context.Context, model.FileRevisionID, []model.FileRendition) error
 	OpenProfilePictureRendition(context.Context, model.FileRevisionID, model.FileRenditionID) (io.ReadCloser, error)
-	// RenderDefaultProfilePicture renders a default picture without storing it.
-	RenderDefaultProfilePicture(context.Context, string, int) (*RenderedProfilePicture, error)
-	GenerateAndStoreDefaultProfilePicture(context.Context, model.FileRevisionID, string, time.Time) ([]model.FileRendition, error)
-}
-
-// RenderedProfilePicture is a generated default picture. The caller owns Body
-// and must close it.
-type RenderedProfilePicture struct {
-	Body      io.ReadCloser
-	MediaType string
-	Size      int64
-	SHA256    string
 }
 
 type UploadProfilePictureCommand struct {
@@ -149,26 +131,7 @@ func (s *Service) UploadProfilePicture(
 		return current, nil
 	}
 
-	published, err := s.publishProfilePicture(ctx, inv, current, staged, renditions, at)
-	if err == nil || command.ExpectedRevision > 0 || !apperror.Is(err, "user.conflict") {
-		return published, err
-	}
-
-	// Reading a picture-less user proposes a durable Job that attaches the
-	// generated default, which bumps the user revision. When that Job is the
-	// only intervening change and the default matches the caller's ETag, the
-	// upload still replaces what the caller saw, so publish once more.
-	latest, getErr := s.users.Get(ctx, userID)
-	if getErr != nil ||
-		!current.DefaultProfilePictureFileID.IsZero() ||
-		latest.DefaultProfilePictureFileID.IsZero() ||
-		latest.CustomProfilePictureFileID != current.CustomProfilePictureFileID {
-		return nil, err
-	}
-	if _, preconditionErr := s.checkProfilePicturePrecondition(ctx, command, latest); preconditionErr != nil {
-		return nil, err
-	}
-	return s.publishProfilePicture(ctx, inv, latest, staged, renditions, at)
+	return s.publishProfilePicture(ctx, inv, current, staged, renditions, at)
 }
 
 type stagedProfilePictureUpload struct {
@@ -177,37 +140,41 @@ type stagedProfilePictureUpload struct {
 	lease    *model.UploadLease
 }
 
-// checkProfilePicturePrecondition returns nil state when the user has no
-// profile picture.
+// checkProfilePicturePrecondition returns the custom picture being replaced,
+// or nil when the user shows their default. If-Match names what the caller
+// saw: it is required over a custom picture and, when sent over the default,
+// must name the default the caller was served.
 func (s *Service) checkProfilePicturePrecondition(
 	ctx context.Context,
 	command UploadProfilePictureCommand,
 	current *model.User,
 ) (*store.ProfilePictureState, error) {
-	if (!current.CustomProfilePictureFileID.IsZero() || !current.DefaultProfilePictureFileID.IsZero()) &&
-		strings.TrimSpace(command.ExpectedSHA256) == "" {
-		return nil, apperror.New("request.invalid").WithField("field", "if_match")
-	}
-
-	var currentState *store.ProfilePictureState
-	activeState, stateErr := s.getProfilePictureState(ctx, current.ID)
-	if stateErr == nil {
-		currentState = activeState
-		expectedEntryID := current.DefaultProfilePictureFileID
-		if !current.CustomProfilePictureFileID.IsZero() {
-			expectedEntryID = current.CustomProfilePictureFileID
+	expected := strings.TrimSpace(command.ExpectedSHA256)
+	if current.CustomProfilePictureFileID.IsZero() {
+		if expected == "" {
+			return nil, nil
 		}
-		if strings.TrimSpace(command.ExpectedSHA256) == "" {
-			return nil, apperror.New("request.invalid").WithField("field", "if_match")
+		_, digest, err := defaultProfilePicture(current.DefaultProfilePictureSeed)
+		if err != nil {
+			return nil, err
 		}
-		if activeState.EntryID != expectedEntryID || !profilePictureChecksumMatches(activeState, command.ExpectedSHA256) {
+		if expected != digest {
 			return nil, apperror.New("user.conflict").WithField("resource", "profile_picture")
 		}
-	} else if !store.IsNotFound(stateErr) || !current.CustomProfilePictureFileID.IsZero() || !current.DefaultProfilePictureFileID.IsZero() {
-		return nil, profilePictureStoreErrors.Translate(stateErr)
+		return nil, nil
 	}
 
-	return currentState, nil
+	if expected == "" {
+		return nil, apperror.New("request.invalid").WithField("field", "if_match")
+	}
+	state, err := s.getProfilePictureState(ctx, current.ID)
+	if err != nil {
+		return nil, profilePictureStoreErrors.Translate(err)
+	}
+	if state.EntryID != current.CustomProfilePictureFileID || !profilePictureChecksumMatches(state, expected) {
+		return nil, apperror.New("user.conflict").WithField("resource", "profile_picture")
+	}
+	return state, nil
 }
 
 func (s *Service) stageProfilePictureUpload(
@@ -321,7 +288,7 @@ func (s *Service) publishProfilePicture(
 		return nil, err
 	}
 
-	if err := s.publishProfilePictureChanged(ctx, published.User, published.User.CustomProfilePictureFileID); err != nil {
+	if err := s.publishProfilePictureChanged(ctx, published.User); err != nil {
 		s.publisher.Report(ctx, "user_profile_picture_changed", err)
 	}
 
@@ -440,15 +407,16 @@ func (s *Service) RemoveProfilePicture(
 		return nil, err
 	}
 
-	if err := s.publishProfilePictureChanged(ctx, updated, updated.DefaultProfilePictureFileID); err != nil {
+	if err := s.publishProfilePictureChanged(ctx, updated); err != nil {
 		s.publisher.Report(ctx, "user_profile_picture_changed", err)
 	}
 
 	return updated, nil
 }
 
-// GetProfilePicture renders a not-yet-stored default picture on the fly and
-// proposes its durable generation. Size must be 128, 256 or 512.
+// GetProfilePicture serves the custom picture's rendition at Size, or the
+// default drawn from the user's seed. The default is vector, so Size doesn't
+// change it. Size must be 128, 256 or 512.
 func (s *Service) GetProfilePicture(
 	ctx context.Context,
 	inv invocation.Invocation,
@@ -468,33 +436,21 @@ func (s *Service) GetProfilePicture(
 		return nil, StoreErrors.Translate(err)
 	}
 
+	if user.CustomProfilePictureFileID.IsZero() {
+		picture, digest, drawErr := defaultProfilePicture(user.DefaultProfilePictureSeed)
+		if drawErr != nil {
+			return nil, drawErr
+		}
+		return &ProfilePictureContent{
+			Body:      io.NopCloser(bytes.NewReader(picture)),
+			MediaType: "image/svg+xml",
+			Size:      int64(len(picture)),
+			ETag:      `"` + digest + `"`,
+		}, nil
+	}
+
 	rendition, err := s.files.GetProfilePictureRendition(ctx, id, lookup.Name)
 	if err != nil {
-		if store.IsNotFound(err) && user.CustomProfilePictureFileID.IsZero() && user.DefaultProfilePictureFileID.IsZero() {
-			rendered, renderErr := s.pictures.RenderDefaultProfilePicture(ctx, user.DefaultProfilePictureSeed, query.Size)
-			if renderErr != nil {
-				var capacity apperror.WorkCapacityExceeded
-				if errors.As(renderErr, &capacity) {
-					return nil, apperror.New("service.busy").Wrap(renderErr)
-				}
-
-				return nil, apperror.New("profile_picture.unavailable").Wrap(renderErr)
-			}
-
-			if s.defaultJobs != nil {
-				if proposeErr := s.defaultJobs.ProposeDefaultProfilePicture(ctx, user.ID, model.TimeUTC(s.now())); proposeErr != nil {
-					s.publisher.Report(ctx, "propose_default_profile_picture", proposeErr)
-				}
-			}
-
-			return &ProfilePictureContent{
-				Body:      rendered.Body,
-				MediaType: rendered.MediaType,
-				Size:      rendered.Size,
-				ETag:      `"` + rendered.SHA256 + `"`,
-			}, nil
-		}
-
 		return nil, profilePictureStoreErrors.Translate(err)
 	}
 
@@ -504,92 +460,6 @@ func (s *Service) GetProfilePicture(
 	}
 
 	return &ProfilePictureContent{Body: body, MediaType: rendition.MediaType, Size: rendition.Size, ETag: `"` + rendition.SHA256 + `"`}, nil
-}
-
-// EnsureDefaultProfilePicture is the durable job's use case; system must name
-// the job. It is idempotent across retries.
-func (s *Service) EnsureDefaultProfilePicture(
-	ctx context.Context,
-	system invocation.System,
-	userID model.UserID,
-) (model.FileEntryID, error) {
-	if !system.Valid() || system.Task != "" {
-		return "", fmt.Errorf("%w: default profile picture requires its Job identity", ErrDefaultProfilePictureInvariant)
-	}
-	return s.ensureDefaultProfilePicture(ctx, userID)
-}
-
-func (s *Service) ensureDefaultProfilePicture(ctx context.Context, userID model.UserID) (model.FileEntryID, error) {
-	user, err := s.users.Get(ctx, userID)
-	if err != nil {
-		if store.IsNotFound(err) {
-			return "", ErrDefaultProfilePictureUserNotFound
-		}
-		return "", err
-	}
-
-	if !user.DefaultProfilePictureFileID.IsZero() {
-		return user.DefaultProfilePictureFileID, nil
-	}
-
-	at := model.TimeUTC(s.now())
-	entry, err := model.NewFileEntryForPurpose(model.NewFileEntryID(), model.FilePurposeProfilePictureDefault, model.FileIndexingNone, at)
-	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrDefaultProfilePictureInvariant, err)
-	}
-
-	revision, err := model.NewFileRevision(
-		model.NewFileRevisionID(),
-		entry.ID,
-		model.FileAvailabilityPending,
-		model.FileIndexingNotRequired,
-		at,
-	)
-	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrDefaultProfilePictureInvariant, err)
-	}
-
-	lease, err := model.NewUploadLease(model.NewUploadLeaseID(), revision.ID, user.ID, at, at.Add(time.Hour))
-	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrDefaultProfilePictureInvariant, err)
-	}
-	if _, err = s.files.CreateUpload(ctx, &store.FileUploadCreation{Entry: entry, Revision: revision, Lease: lease}); err != nil {
-		return "", err
-	}
-
-	renditions, err := s.pictures.GenerateAndStoreDefaultProfilePicture(ctx, revision.ID, user.DefaultProfilePictureSeed, at)
-	if err != nil {
-		return "", err
-	}
-	if err = ctx.Err(); err != nil {
-		return "", err
-	}
-
-	// Cancellation is honored up to here; once publication starts it runs to
-	// one outcome rather than being cut off mid-commit.
-	commitCtx, cancelCommit := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-	defer cancelCommit()
-	published, err := s.files.PublishDefaultProfilePicture(commitCtx, &store.DefaultProfilePicturePublication{
-		UserID:               user.ID,
-		ExpectedUserRevision: user.Revision,
-		EntryID:              entry.ID,
-		RevisionID:           revision.ID,
-		LeaseID:              lease.ID,
-		Renditions:           renditions,
-		AttachedAt:           model.TimeUTC(s.now()),
-	})
-	if err != nil {
-		if store.IsConflict(err) {
-			current, getErr := s.users.Get(ctx, userID)
-			if getErr == nil && !current.DefaultProfilePictureFileID.IsZero() {
-				return current.DefaultProfilePictureFileID, nil
-			}
-		}
-
-		return "", err
-	}
-
-	return published.User.DefaultProfilePictureFileID, nil
 }
 
 var profilePictureStoreErrors = apperror.StoreTable{
@@ -604,4 +474,14 @@ func (s *Service) getProfilePictureState(ctx context.Context, userID model.UserI
 		return nil, err
 	}
 	return s.files.GetProfilePictureState(ctx, query.UserID)
+}
+
+// defaultProfilePicture draws a User's default picture and returns it with its
+// SHA-256, which is its ETag and what an upload over it must name in If-Match.
+func defaultProfilePicture(seed string) ([]byte, string, error) {
+	picture, err := DefaultProfilePictureSVG(seed)
+	if err != nil {
+		return nil, "", apperror.New("profile_picture.unavailable").Wrap(err)
+	}
+	return picture, fmt.Sprintf("%x", sha256.Sum256(picture)), nil
 }

@@ -130,8 +130,16 @@ func (s *SQLExamAttemptViewStore) Get(
 	if err != nil {
 		return nil, err
 	}
-
-	return row.snapshot()
+	snapshot, err := row.snapshot()
+	if err != nil {
+		return nil, err
+	}
+	help, err := examAttemptHelpSummaries(ctx, s.GetMaster(), []string{row.AttemptID})
+	if err != nil {
+		return nil, err
+	}
+	snapshot.Help = help[row.AttemptID]
+	return snapshot, nil
 }
 
 // List returns one page of the sitting's Attempts for an exam manager, newest
@@ -175,13 +183,21 @@ func (s *SQLExamAttemptViewStore) List(
 		return nil, fmt.Errorf("list Exam Attempts: %w", err)
 	}
 
+	attemptIDs := make([]string, len(rows))
+	for i, row := range rows {
+		attemptIDs[i] = row.AttemptID
+	}
+	help, err := examAttemptHelpSummaries(ctx, s.GetMaster(), attemptIDs)
+	if err != nil {
+		return nil, err
+	}
 	result := make([]store.ExamAttemptManagerSnapshot, 0, len(rows))
 	for _, row := range rows {
 		snapshot, err := row.snapshot()
 		if err != nil {
 			return nil, err
 		}
-
+		snapshot.Help = help[row.AttemptID]
 		result = append(result, *snapshot)
 	}
 
@@ -425,8 +441,13 @@ func (s *SQLExamAttemptViewStore) GetCandidatePresentation(
 			return nil, err
 		}
 
+		help, err := examAttemptHelpSummaries(ctx, tx, []string{guard.AttemptID})
+		if err != nil {
+			return nil, err
+		}
 		capabilities, browserPolicy, err := candidateRuntimeCapabilities(
 			configuration,
+			help[guard.AttemptID],
 			guard.AdmissionRevisionID,
 			guard.RevisionID,
 			header.SittingState,

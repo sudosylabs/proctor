@@ -281,6 +281,7 @@ type authoringStoreFake struct {
 	creation           *store.ExamAuthoringCreation
 	textUpdate         *store.ExamDraftTextUpdate
 	focusLossUpdate    *store.ExamDraftFocusLossUpdate
+	helpUpdate         *store.ExamDraftHelpUpdate
 	executionUpdate    *store.ExamDraftExecutionUpdate
 	assistantUpdate    *store.ExamDraftAssistantUpdate
 	nativePolicyUpdate *store.ExamDraftNativePolicyUpdate
@@ -437,6 +438,25 @@ func (f *authoringStoreFake) UpdateDraftFocusLoss(_ context.Context, input *stor
 		return nil, store.NewErrConflict("exam_draft", "exam_draft_revision", nil)
 	}
 	if _, err := snapshot.Draft.ApplyFocusLossPolicy(input.FocusLoss, model.TimeUTC(input.UpdatedAt)); err != nil {
+		return nil, err
+	}
+	return &store.ExamAuthoringCommandResult{Value: snapshot}, nil
+}
+func (f *authoringStoreFake) UpdateDraftHelp(_ context.Context, input *store.ExamDraftHelpUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
+	*f.order = append(*f.order, "store.update_help")
+	f.helpUpdate, f.idempotency = input, command
+	if f.err != nil {
+		return nil, f.err
+	}
+	snapshot, err := f.Get(context.Background(), input.ExamID, input.ActorUserID)
+	*f.order = (*f.order)[:len(*f.order)-1]
+	if err != nil {
+		return nil, err
+	}
+	if snapshot.Draft.Revision != input.ExpectedRevision {
+		return nil, store.NewErrConflict("exam_draft", "exam_draft_revision", nil)
+	}
+	if _, err := snapshot.Draft.ApplyHelpPolicy(input.Help, model.TimeUTC(input.UpdatedAt)); err != nil {
 		return nil, err
 	}
 	return &store.ExamAuthoringCommandResult{Value: snapshot}, nil

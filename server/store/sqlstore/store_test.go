@@ -35,13 +35,9 @@ import (
 func saveIntegrationUser(t *testing.T, ctx context.Context, persistence store.Store, user *model.User) *model.User {
 	t.Helper()
 	user.PrepareCreate(model.NewUserID(), model.NowUTC())
-	command, err := json.Marshal(map[string]string{"user_id": user.ID.String()})
-	require.NoError(t, err)
-	job, err := model.NewJob(model.NewJobID(), model.JobTypeProfilePictureGenerateDefault, command, user.ID.String(), user.CreatedAt, user.CreatedAt, 8)
-	require.NoError(t, err)
 	settings, err := model.NewUserSettingsDocument(user.ID, model.NewUserSettingsRevision(), user.CreatedAt)
 	require.NoError(t, err)
-	result, err := persistence.User().Create(ctx, &store.UserCreation{User: user, Settings: settings, DefaultProfilePictureJob: job})
+	result, err := persistence.User().Create(ctx, &store.UserCreation{User: user, Settings: settings})
 	require.NoError(t, err)
 	return result.User
 }

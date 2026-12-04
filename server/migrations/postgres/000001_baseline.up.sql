@@ -277,7 +277,7 @@ CREATE TABLE file_entries (
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
     current_revision_id varchar(26),
     indexing_policy varchar(16) NOT NULL CHECK (indexing_policy IN ('none', 'metadata', 'content')),
-    purpose varchar(32) NOT NULL CHECK (purpose IN ('profile_picture_custom', 'profile_picture_default', 'submission', 'exam_resource')),
+    purpose varchar(32) NOT NULL CHECK (purpose IN ('profile_picture_custom', 'submission', 'exam_resource')),
     purge_claimed boolean NOT NULL DEFAULT false,
     UNIQUE (id, purge_claimed),
     CONSTRAINT file_entries_lifecycle_check CHECK (updated_at >= created_at)
@@ -351,7 +351,6 @@ CREATE TABLE users (
     disabled_by_user_id varchar(26) REFERENCES users(id),
     disabled_reason varchar(500),
     default_profile_picture_seed char(64) NOT NULL,
-    default_profile_picture_file_id varchar(26) REFERENCES file_entries(id),
     custom_profile_picture_file_id varchar(26) REFERENCES file_entries(id),
     profile_picture_changed_at timestamptz,
     -- The directory and membership name order: the presented name (display
@@ -383,8 +382,6 @@ CREATE TABLE users (
 
 CREATE UNIQUE INDEX users_username_key ON users (username) WHERE archived_at IS NULL;
 -- Managed-file purge proves a profile picture is unreferenced before removal.
-CREATE INDEX users_default_profile_picture_file_id_idx
-    ON users (default_profile_picture_file_id) WHERE default_profile_picture_file_id IS NOT NULL;
 CREATE INDEX users_custom_profile_picture_file_id_idx
     ON users (custom_profile_picture_file_id) WHERE custom_profile_picture_file_id IS NOT NULL;
 CREATE INDEX users_disabled_by_user_id_idx
@@ -2393,6 +2390,37 @@ CREATE TABLE exam_attempt_suspensions (
 CREATE UNIQUE INDEX exam_attempt_suspensions_one_active_key
     ON exam_attempt_suspensions (exam_attempt_id) WHERE state = 'active';
 
+-- A help request is a candidate asking the exam's managers for help. An
+-- attempt has at most one waiting request; a manager acknowledges or
+-- disregards it. Sequence numbers the attempt's requests against the exam's
+-- limit, which the help policy in Go owns.
+CREATE TABLE exam_attempt_help_requests (
+    id varchar(26) PRIMARY KEY,
+    exam_attempt_id varchar(26) NOT NULL,
+    participation_id varchar(26) NOT NULL,
+    generation bigint NOT NULL CHECK (generation > 0),
+    sequence integer NOT NULL CHECK (sequence > 0),
+    state varchar(16) NOT NULL CHECK (state IN ('waiting', 'acknowledged', 'disregarded')),
+    requested_at timestamptz NOT NULL,
+    answered_at timestamptz,
+    answered_by_user_id varchar(26) REFERENCES users(id),
+    UNIQUE (exam_attempt_id, sequence),
+    CONSTRAINT exam_attempt_help_requests_participation_fkey
+        FOREIGN KEY (participation_id, exam_attempt_id, generation)
+        REFERENCES exam_attempt_participations(id, exam_attempt_id, generation),
+    CONSTRAINT exam_attempt_help_requests_lifecycle_check CHECK (
+        (state = 'waiting' AND answered_at IS NULL AND answered_by_user_id IS NULL) OR
+        (state <> 'waiting' AND answered_at >= requested_at AND answered_by_user_id IS NOT NULL)
+    )
+);
+
+CREATE UNIQUE INDEX exam_attempt_help_requests_one_waiting_key
+    ON exam_attempt_help_requests (exam_attempt_id) WHERE state = 'waiting';
+CREATE INDEX exam_attempt_help_requests_participation_idx
+    ON exam_attempt_help_requests (participation_id, exam_attempt_id, generation);
+CREATE INDEX exam_attempt_help_requests_answered_by_idx
+    ON exam_attempt_help_requests (answered_by_user_id) WHERE answered_by_user_id IS NOT NULL;
+
 -- A screen clip is one requested range of a candidate's screen, which
 -- Desktop records on the device for the whole session. A request waits as
 -- requested until the Desktop of a current Participation takes it, so a
@@ -4196,6 +4224,12 @@ ALTER TABLE exam_attempt_focus_loss_pending
     ADD CONSTRAINT exam_attempt_focus_loss_pending_signal_id_canonical_check CHECK (signal_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
     ADD CONSTRAINT exam_attempt_focus_loss_pending_evidence_id_canonical_check CHECK (evidence_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$');
 
+ALTER TABLE exam_attempt_help_requests
+    ADD CONSTRAINT exam_attempt_help_requests_id_canonical_check CHECK (id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    ADD CONSTRAINT exam_attempt_help_requests_exam_attempt_id_canonical_check CHECK (exam_attempt_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    ADD CONSTRAINT exam_attempt_help_requests_participation_id_canonical_check CHECK (participation_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    ADD CONSTRAINT exam_attempt_help_requests_answered_by_user_id_canonical_check CHECK (answered_by_user_id IS NULL OR answered_by_user_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$');
+
 ALTER TABLE exam_attempt_suspensions
     ADD CONSTRAINT exam_attempt_suspensions_id_canonical_check CHECK (id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
     ADD CONSTRAINT exam_attempt_suspensions_exam_attempt_id_canonical_check CHECK (exam_attempt_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
@@ -4398,8 +4432,6 @@ ALTER TABLE file_renditions
 ALTER TABLE users
     ADD CONSTRAINT users_id_canonical_check
     CHECK (id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
-    ADD CONSTRAINT users_default_profile_picture_file_id_canonical_check
-    CHECK (default_profile_picture_file_id IS NULL OR default_profile_picture_file_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
     ADD CONSTRAINT users_custom_profile_picture_file_id_canonical_check
     CHECK (custom_profile_picture_file_id IS NULL OR custom_profile_picture_file_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
     ADD CONSTRAINT users_disabled_by_user_id_canonical_check

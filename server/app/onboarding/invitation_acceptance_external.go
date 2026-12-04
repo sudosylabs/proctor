@@ -14,7 +14,6 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/identity"
-	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/app/mail"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/app/user"
@@ -88,7 +87,7 @@ func (s *ExternalAdmission) AcceptExternalIdentity(
 	at := model.TimeUTC(s.now())
 	userCandidate := identity.ExternalUserCandidate(assertion)
 	userCandidate.Email, userCandidate.EmailVerified = invitation.TargetEmail, true
-	account, defaultJob, preparationErr := jobs.PrepareUserDefaultProfilePictureJob(userCandidate, at)
+	account, preparationErr := user.PrepareNew(userCandidate, at)
 	var settings *model.UserSettingsDocument
 	if preparationErr == nil {
 		settings, preparationErr = user.PrepareInitialSettingsDocument(account)
@@ -96,7 +95,7 @@ func (s *ExternalAdmission) AcceptExternalIdentity(
 
 	if preparationErr != nil {
 		userCandidate.PrepareCreate(model.NewUserID(), at)
-		account, settings, defaultJob = userCandidate, nil, nil
+		account, settings = userCandidate, nil
 	}
 
 	externalIdentity := &model.ExternalIdentity{
@@ -107,13 +106,12 @@ func (s *ExternalAdmission) AcceptExternalIdentity(
 	}
 	effectiveStart := invitation.EffectiveStartsAt(at)
 	input := &store.ExternalIdentityInvitationAcceptance{
-		ExternalStateID:          state.ID,
-		Identity:                 externalIdentity,
-		ProviderEmail:            providerEmail,
-		User:                     account,
-		Settings:                 settings,
-		DefaultProfilePictureJob: defaultJob,
-		Capabilities:             capabilities,
+		ExternalStateID: state.ID,
+		Identity:        externalIdentity,
+		ProviderEmail:   providerEmail,
+		User:            account,
+		Settings:        settings,
+		Capabilities:    capabilities,
 	}
 	resource := model.Resource{}
 	switch invitation.Purpose {

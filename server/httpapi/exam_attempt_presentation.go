@@ -74,6 +74,7 @@ type candidateRuntimeCapabilitiesResponse struct {
 	Browser                       candidateBrowserCapabilityResponse    `json:"browser"`
 	ExamRevision                  candidateExamRevisionResponse         `json:"exam_revision"`
 	Departure                     candidateDepartureResponse            `json:"departure"`
+	Help                          candidateHelpCapabilityResponse       `json:"help"`
 }
 
 // candidateAttemptConfigurationResponse deliberately omits the build, registry
@@ -289,6 +290,7 @@ func candidateRuntimeCapabilitiesFromStore(value store.CandidateRuntimeCapabilit
 			Digest:              value.AttemptConfiguration.Digest,
 		},
 		FocusLossCollectionEnabled:    value.FocusLossCollectionEnabled,
+		Help:                          candidateHelpResponse(value.Help),
 		PendingCorrectionCapabilities: append([]model.CandidateCapability{}, value.PendingCorrectionCapabilities...),
 		WorkspaceMutationAllowed:      value.WorkspaceMutationAllowed,
 		SubmissionAllowed:             value.SubmissionAllowed,

@@ -52,7 +52,7 @@ func TestJobClaimWithNothingDueWritesNothing(t *testing.T) {
 	persistence := openTestStore(t)
 	resetPristineTestStore(t, persistence)
 
-	lost := enqueueRecoveryJob(t, ctx, persistence, model.JobTypeProfilePictureGenerateDefault, storetest.DatabaseNow(t, persistence).Add(-time.Minute))
+	lost := enqueueRecoveryJob(t, ctx, persistence, model.JobTypeSettingsApply, storetest.DatabaseNow(t, persistence).Add(-time.Minute))
 	_, err := persistence.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{lost.Type}, NodeID: "dead-node",
 		ClaimToken: newRecoveryClaimToken(t), LeaseDuration: 20 * time.Millisecond})
 	require.NoError(t, err)
@@ -79,7 +79,7 @@ func TestJobLostAttemptsAreRecoveredOnceAcrossSweepers(t *testing.T) {
 
 	const lostJobs = 30
 	for range lostJobs {
-		job := enqueueRecoveryJob(t, ctx, persistence, model.JobTypeProfilePictureGenerateDefault, storetest.DatabaseNow(t, persistence).Add(-time.Minute))
+		job := enqueueRecoveryJob(t, ctx, persistence, model.JobTypeSettingsApply, storetest.DatabaseNow(t, persistence).Add(-time.Minute))
 		_, err := persistence.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{job.Type}, NodeID: "dead-node",
 			ClaimToken: newRecoveryClaimToken(t), LeaseDuration: 20 * time.Millisecond})
 		require.NoError(t, err)
@@ -180,9 +180,9 @@ func TestJobQueueDepthSplitsDueFromScheduled(t *testing.T) {
 	resetPristineTestStore(t, persistence)
 
 	now := storetest.DatabaseNow(t, persistence)
-	enqueueRecoveryJob(t, ctx, persistence, model.JobTypeProfilePictureGenerateDefault, now.Add(-time.Minute))
-	enqueueRecoveryJob(t, ctx, persistence, model.JobTypeProfilePictureGenerateDefault, now.Add(-time.Second))
-	enqueueRecoveryJob(t, ctx, persistence, model.JobTypeProfilePictureGenerateDefault, now.Add(time.Hour))
+	enqueueRecoveryJob(t, ctx, persistence, model.JobTypeSettingsApply, now.Add(-time.Minute))
+	enqueueRecoveryJob(t, ctx, persistence, model.JobTypeSettingsApply, now.Add(-time.Second))
+	enqueueRecoveryJob(t, ctx, persistence, model.JobTypeSettingsApply, now.Add(time.Hour))
 	enqueueRecoveryJob(t, ctx, persistence, model.JobTypeMailDeliver, now.Add(-time.Minute))
 	claimed := enqueueRecoveryJob(t, ctx, persistence, model.JobTypeCleanup, now.Add(-time.Minute))
 	_, err := persistence.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{claimed.Type}, NodeID: "node-a",
@@ -190,16 +190,16 @@ func TestJobQueueDepthSplitsDueFromScheduled(t *testing.T) {
 	require.NoError(t, err)
 
 	storetest.AdvanceClock(t, persistence, time.Second)
-	depth, err := persistence.Job().QueueDepth(ctx, []model.JobType{model.JobTypeProfilePictureGenerateDefault, model.JobTypeCleanup})
+	depth, err := persistence.Job().QueueDepth(ctx, []model.JobType{model.JobTypeSettingsApply, model.JobTypeCleanup})
 	require.NoError(t, err)
 	require.Equal(t, map[model.JobType]store.JobQueueDepth{
-		model.JobTypeProfilePictureGenerateDefault: {Due: 2, Scheduled: 1},
+		model.JobTypeSettingsApply: {Due: 2, Scheduled: 1},
 	}, depth, "a running Job and an unlisted type do not count")
 
 	storetest.AdvanceClock(t, persistence, time.Hour)
-	depth, err = persistence.Job().QueueDepth(ctx, []model.JobType{model.JobTypeProfilePictureGenerateDefault})
+	depth, err = persistence.Job().QueueDepth(ctx, []model.JobType{model.JobTypeSettingsApply})
 	require.NoError(t, err)
-	require.Equal(t, store.JobQueueDepth{Due: 3}, depth[model.JobTypeProfilePictureGenerateDefault], "advancing the Store clock makes the scheduled job due")
+	require.Equal(t, store.JobQueueDepth{Due: 3}, depth[model.JobTypeSettingsApply], "advancing the Store clock makes the scheduled job due")
 }
 
 func TestHeartbeatRejectsLeaseThatExpiredWhileWaitingForLock(t *testing.T) {
@@ -207,7 +207,7 @@ func TestHeartbeatRejectsLeaseThatExpiredWhileWaitingForLock(t *testing.T) {
 	defer cancel()
 	s := openTestStore(t)
 	resetPristineTestStore(t, s)
-	job := enqueueRecoveryJob(t, ctx, s, model.JobTypeProfilePictureGenerateDefault, storetest.DatabaseNow(t, s).Add(-time.Minute))
+	job := enqueueRecoveryJob(t, ctx, s, model.JobTypeSettingsApply, storetest.DatabaseNow(t, s).Add(-time.Minute))
 	token := newRecoveryClaimToken(t)
 	claim, err := s.Job().ClaimNext(ctx, &store.JobClaimRequest{Types: []model.JobType{job.Type}, NodeID: "lease-test", ClaimToken: token, LeaseDuration: time.Hour})
 	require.NoError(t, err)

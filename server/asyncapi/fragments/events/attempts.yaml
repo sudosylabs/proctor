@@ -797,6 +797,142 @@ components:
               evidence_overflow_count: 0
               evidence_available: true
               changed_at: '2026-08-01T09:30:00Z'
+    exam_attempt_help_requested:
+      name: exam_attempt_help_requested
+      title: Help requested
+      summary: A candidate asked for help.
+      description: >-
+        A candidate asked the Exam's managers for help. The request waits until a manager acknowledges or disregards it. Delivered to connections that subscribe to exam.sitting.view on the exam sitting.
+      tags:
+        - name: event
+        - name: Attempts
+      payload:
+        allOf:
+          - $ref: ../../../schemas/realtime/event_frame.json
+          - type: object
+            required:
+              - event
+              - action
+              - data
+            properties:
+              event:
+                type: string
+                const: exam_attempt_help_requested
+              action:
+                type: string
+                const: exam.sitting.view
+              data:
+                $ref: ../../../schemas/realtime/exam_attempt_help_requested.json
+      examples:
+        - name: example
+          payload:
+            id: 8kpous3h9nfemqtwz47ydgjcx1
+            event: exam_attempt_help_requested
+            sequence: 51
+            action: exam.sitting.view
+            resource:
+              type: exam_sitting
+              id: h9nfemqtwz47ydgjcx1ia56br8
+            data:
+              exam_id: 6br8h9nfemqtwz47ydgjcx1ia5
+              exam_sitting_id: h9nfemqtwz47ydgjcx1ia56br8
+              exam_attempt_id: dgjcx1ia56br8kpous3h9nfemq
+              candidate_user_id: qtwz47ydgjcx1ia56br8kpous3
+              help_request_id: w47ydgjcx1ia56br8kpous3h9n
+              sequence: 1
+              state: waiting
+              requested_at: '2026-08-01T09:30:00Z'
+    exam_attempt_help_answered:
+      name: exam_attempt_help_answered
+      title: Help request answered
+      summary: A manager answered a help request.
+      description: >-
+        A manager acknowledged or disregarded a help request, so every manager's notice of it clears. It does not say which manager answered. Delivered to connections that subscribe to exam.sitting.view on the exam sitting.
+      tags:
+        - name: event
+        - name: Attempts
+      payload:
+        allOf:
+          - $ref: ../../../schemas/realtime/event_frame.json
+          - type: object
+            required:
+              - event
+              - action
+              - data
+            properties:
+              event:
+                type: string
+                const: exam_attempt_help_answered
+              action:
+                type: string
+                const: exam.sitting.view
+              data:
+                $ref: ../../../schemas/realtime/exam_attempt_help_answered.json
+      examples:
+        - name: example
+          payload:
+            id: 8kpous3h9nfemqtwz47ydgjcx1
+            event: exam_attempt_help_answered
+            sequence: 51
+            action: exam.sitting.view
+            resource:
+              type: exam_sitting
+              id: h9nfemqtwz47ydgjcx1ia56br8
+            data:
+              exam_id: 6br8h9nfemqtwz47ydgjcx1ia5
+              exam_sitting_id: h9nfemqtwz47ydgjcx1ia56br8
+              exam_attempt_id: dgjcx1ia56br8kpous3h9nfemq
+              candidate_user_id: qtwz47ydgjcx1ia56br8kpous3
+              help_request_id: w47ydgjcx1ia56br8kpous3h9n
+              sequence: 1
+              state: acknowledged
+              requested_at: '2026-08-01T09:30:00Z'
+              answered_at: '2026-08-01T09:31:00Z'
+    exam_attempt_help_answered_for_candidate:
+      name: exam_attempt_help_answered
+      title: Help request answered, for the candidate
+      summary: The candidate's request was answered.
+      description: >-
+        Tells the candidate that a manager acknowledged or disregarded their help request, without naming the manager. Delivered to the addressed User's connections that subscribe to exam.sitting.participate on the exam sitting.
+      tags:
+        - name: event
+        - name: Attempts
+      payload:
+        allOf:
+          - $ref: ../../../schemas/realtime/event_frame.json
+          - type: object
+            required:
+              - event
+              - user_id
+              - action
+              - data
+            properties:
+              event:
+                type: string
+                const: exam_attempt_help_answered
+              action:
+                type: string
+                const: exam.sitting.participate
+              data:
+                $ref: ../../../schemas/realtime/exam_attempt_help_answered_for_candidate.json
+      examples:
+        - name: example
+          payload:
+            id: 8kpous3h9nfemqtwz47ydgjcx1
+            event: exam_attempt_help_answered
+            sequence: 51
+            user_id: qtwz47ydgjcx1ia56br8kpous3
+            action: exam.sitting.participate
+            resource:
+              type: exam_sitting
+              id: h9nfemqtwz47ydgjcx1ia56br8
+            data:
+              exam_id: 6br8h9nfemqtwz47ydgjcx1ia5
+              exam_sitting_id: h9nfemqtwz47ydgjcx1ia56br8
+              exam_attempt_id: dgjcx1ia56br8kpous3h9nfemq
+              help_request_id: w47ydgjcx1ia56br8kpous3h9n
+              state: acknowledged
+              answered_at: '2026-08-01T09:31:00Z'
     exam_attempt_submitted:
       name: exam_attempt_submitted
       title: Attempt submitted

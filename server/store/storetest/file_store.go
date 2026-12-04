@@ -150,29 +150,8 @@ func TestFileStore(t *testing.T, ss store.Store) {
 	require.True(t, removedContext.ConsistentWith(user.ID), "GetCurrentContext returned a result inconsistent with its request")
 	require.Equal(t, model.ProfilePictureDefault, removedContext.ProfilePictureKind)
 	require.Equal(t, replaced.User.Revision+1, removed.Revision)
-	defaultAt := DatabaseNow(t, ss)
-	defaultEntry, err := model.NewFileEntry(model.NewFileEntryID(), model.FileIndexingNone, defaultAt)
-	require.NoError(t, err)
-	defaultRevision, err := model.NewFileRevision(model.NewFileRevisionID(), defaultEntry.ID, model.FileAvailabilityPending, model.FileIndexingNotRequired, defaultAt)
-	require.NoError(t, err)
-	defaultLease, err := model.NewUploadLease(model.NewUploadLeaseID(), defaultRevision.ID, user.ID, defaultAt, defaultAt.Add(time.Hour))
-	require.NoError(t, err)
-	_, err = ss.File().CreateUpload(ctx, &store.FileUploadCreation{Entry: defaultEntry, Revision: defaultRevision, Lease: defaultLease})
-	require.NoError(t, err)
-	defaultRenditions := make([]model.FileRendition, 0, 3)
-	for _, size := range []int{128, 256, 512} {
-		rendition, renditionErr := model.NewFileRendition(model.NewFileRenditionID(), defaultRevision.ID, fmt.Sprintf("profile_%d", size), "image/webp", 11, size, size, "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", defaultAt)
-		require.NoError(t, renditionErr)
-		defaultRenditions = append(defaultRenditions, *rendition)
-	}
-	withDefault, err := ss.File().PublishDefaultProfilePicture(ctx, &store.DefaultProfilePicturePublication{UserID: user.ID, ExpectedUserRevision: removed.Revision, EntryID: defaultEntry.ID, RevisionID: defaultRevision.ID, LeaseID: defaultLease.ID, Renditions: defaultRenditions, AttachedAt: defaultAt})
-	require.NoError(t, err)
-	require.Equal(t, defaultEntry.ID, withDefault.User.DefaultProfilePictureFileID)
-	require.Equal(t, removed.Revision+1, withDefault.User.Revision)
-	require.True(t, withDefault.User.ProfilePictureChangedAt.Time.Equal(removed.ProfilePictureChangedAt.Time))
-	got, err = ss.File().GetProfilePictureRendition(ctx, user.ID, "profile_128")
-	require.NoError(t, err)
-	require.Equal(t, defaultRenditions[0].ID, got.ID)
+	_, err = ss.File().GetProfilePictureRendition(ctx, user.ID, "profile_128")
+	require.True(t, store.IsNotFound(err), "a user showing their default picture has no stored rendition")
 	archivedAt := DatabaseNow(t, ss)
 	archivedRevision, err := model.NewFileRevision(model.NewFileRevisionID(), entry.ID, model.FileAvailabilityPending, model.FileIndexingNotRequired, archivedAt)
 	require.NoError(t, err)
@@ -197,7 +176,7 @@ func TestFileStore(t *testing.T, ss store.Store) {
 	}
 	AdvanceClockPast(t, ss, expiredAt)
 	expiredAudit := saveUserProfileAuditAttempt(t, ctx, ss, user.ID.String())
-	_, err = ss.File().PublishProfilePicture(ctx, &store.ProfilePicturePublication{ActorID: user.ID, UserID: user.ID, ExpectedUserRevision: withDefault.User.Revision, EntryID: expiredEntry.ID, RevisionID: expiredRevision.ID, LeaseID: expiredLease.ID, Renditions: expiredRenditions, ChangedAt: DatabaseNow(t, ss), AuditEventID: expiredAudit.ID, AuditAt: DatabaseNow(t, ss)})
+	_, err = ss.File().PublishProfilePicture(ctx, &store.ProfilePicturePublication{ActorID: user.ID, UserID: user.ID, ExpectedUserRevision: removed.Revision, EntryID: expiredEntry.ID, RevisionID: expiredRevision.ID, LeaseID: expiredLease.ID, Renditions: expiredRenditions, ChangedAt: DatabaseNow(t, ss), AuditEventID: expiredAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	requireConflictConstraint(t, err, "expired")
 	AdvanceClock(t, ss, 24*time.Hour)
 	page, err := ss.File().ListPurgeCandidates(ctx, &store.FilePurgeCandidateRequest{Limit: 10})
@@ -217,7 +196,7 @@ func TestFileStore(t *testing.T, ss store.Store) {
 	if !store.IsConflict(err) {
 		require.True(t, store.IsNotFound(err), "RenewUploadLease(claimed) error")
 	}
-	_, err = ss.File().PublishProfilePicture(ctx, &store.ProfilePicturePublication{ActorID: user.ID, UserID: user.ID, ExpectedUserRevision: withDefault.User.Revision, EntryID: expiredEntry.ID, RevisionID: expiredRevision.ID, LeaseID: expiredLease.ID, Renditions: expiredRenditions, ChangedAt: DatabaseNow(t, ss), AuditEventID: expiredAudit.ID, AuditAt: DatabaseNow(t, ss)})
+	_, err = ss.File().PublishProfilePicture(ctx, &store.ProfilePicturePublication{ActorID: user.ID, UserID: user.ID, ExpectedUserRevision: removed.Revision, EntryID: expiredEntry.ID, RevisionID: expiredRevision.ID, LeaseID: expiredLease.ID, Renditions: expiredRenditions, ChangedAt: DatabaseNow(t, ss), AuditEventID: expiredAudit.ID, AuditAt: DatabaseNow(t, ss)})
 	if !store.IsConflict(err) {
 		require.True(t, store.IsNotFound(err), "PublishProfilePicture(claimed) error")
 	}

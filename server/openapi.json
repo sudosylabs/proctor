@@ -270,6 +270,15 @@
           "$ref": "#/components/schemas/ID"
         }
       },
+      "HelpRequestID": {
+        "description": "The Help Request identifier.",
+        "in": "path",
+        "name": "help_request_id",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/ID"
+        }
+      },
       "InstitutionID": {
         "description": "The ID of this installation's Institution.",
         "in": "path",
@@ -1009,6 +1018,24 @@
           }
         },
         "description": "The Draft revision you last saw, and the complete new Focus Loss rule.",
+        "required": true
+      },
+      "ConfigureExamDraftHelp": {
+        "content": {
+          "application/json": {
+            "example": {
+              "expected_revision": 4,
+              "help": {
+                "enabled": true,
+                "requests": 3
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ConfigureExamDraftHelpRequest"
+            }
+          }
+        },
+        "description": "The Draft revision you last saw, and the complete new help policy.",
         "required": true
       },
       "ConfigureExamDraftNativePolicy": {
@@ -4464,6 +4491,13 @@
                   "current_revision_id": "iqcx3qc9sbbt6ocshszfqgq6ci"
                 },
                 "focus_loss_collection_enabled": true,
+                "help": {
+                  "enabled": true,
+                  "last_answer": null,
+                  "limit": 3,
+                  "used": 0,
+                  "waiting": null
+                },
                 "interaction_state": "interactive",
                 "pending_correction_capabilities": [],
                 "schema_version": 1,
@@ -5519,6 +5553,55 @@
           }
         }
       },
+      "ExamAttemptHelpAnswered": {
+        "content": {
+          "application/json": {
+            "example": {
+              "answered_at": "2026-08-01T09:20:41Z",
+              "exam_attempt_id": "6xoche483hwrx5rpu8jzjoe7qg",
+              "id": "tq4e8jzrd3kamhyxw1onbcs6gp",
+              "requested_at": "2026-08-01T09:20:14Z",
+              "sequence": 1,
+              "state": "acknowledged"
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ExamAttemptHelpRequest"
+            }
+          }
+        },
+        "description": "The Help Request is answered and the candidate is told.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        }
+      },
+      "ExamAttemptHelpRequested": {
+        "content": {
+          "application/json": {
+            "example": {
+              "help_request": {
+                "exam_attempt_id": "6xoche483hwrx5rpu8jzjoe7qg",
+                "id": "tq4e8jzrd3kamhyxw1onbcs6gp",
+                "requested_at": "2026-08-01T09:20:14Z",
+                "sequence": 1,
+                "state": "waiting"
+              },
+              "limit": 3,
+              "used": 1
+            },
+            "schema": {
+              "$ref": "#/components/schemas/RequestExamAttemptHelpResponse"
+            }
+          }
+        },
+        "description": "The Help Request is recorded and the Sitting's managers are told.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        }
+      },
       "ExamAttemptManagerListOK": {
         "content": {
           "application/json": {
@@ -5535,6 +5618,11 @@
                   },
                   "exam_id": "39kqk53i4cswfzbi7hbai1r8qg",
                   "exam_sitting_id": "889766ufjgio6kbpzjbufozksq",
+                  "help": {
+                    "limit": 3,
+                    "used": 0,
+                    "waiting": null
+                  },
                   "id": "1asb7sk89dp1ex339fkh3te5t4",
                   "latest_participation": {
                     "generation": 1,
@@ -5571,6 +5659,11 @@
                   "created_at": "2026-08-01T09:00:11Z",
                   "exam_id": "39kqk53i4cswfzbi7hbai1r8qg",
                   "exam_sitting_id": "889766ufjgio6kbpzjbufozksq",
+                  "help": {
+                    "limit": 3,
+                    "used": 0,
+                    "waiting": null
+                  },
                   "id": "fotnmte5o3j9wftdm5rtbfofqr",
                   "latest_participation": {
                     "end_reason": "kicked",
@@ -5627,6 +5720,11 @@
               "created_at": "2026-08-01T09:00:11Z",
               "exam_id": "39kqk53i4cswfzbi7hbai1r8qg",
               "exam_sitting_id": "889766ufjgio6kbpzjbufozksq",
+              "help": {
+                "limit": 3,
+                "used": 0,
+                "waiting": null
+              },
               "id": "fotnmte5o3j9wftdm5rtbfofqr",
               "latest_participation": {
                 "end_reason": "kicked",
@@ -5768,6 +5866,13 @@
                   "current_revision_id": "889766ufjgio6kbpzjbufozksq"
                 },
                 "focus_loss_collection_enabled": true,
+                "help": {
+                  "enabled": true,
+                  "last_answer": null,
+                  "limit": 3,
+                  "used": 0,
+                  "waiting": null
+                },
                 "interaction_state": "interactive",
                 "pending_correction_capabilities": [],
                 "schema_version": 1,
@@ -5843,6 +5948,10 @@
                     "minimum_duration_milliseconds": 2000,
                     "outcome": "flag_and_warn",
                     "window_milliseconds": 300000
+                  },
+                  "help": {
+                    "enabled": false,
+                    "requests": 0
                   },
                   "native": {
                     "baseline_id": "desktop_candidate",
@@ -6576,6 +6685,10 @@
                     "outcome": "flag_and_warn",
                     "window_milliseconds": 300000
                   },
+                  "help": {
+                    "enabled": false,
+                    "requests": 0
+                  },
                   "native": {
                     "baseline_id": "desktop_candidate",
                     "families": [
@@ -6941,6 +7054,10 @@
                   "outcome": "flag_and_warn",
                   "window_milliseconds": 300000
                 },
+                "help": {
+                  "enabled": false,
+                  "requests": 0
+                },
                 "native": {
                   "baseline_id": "desktop_candidate",
                   "families": [
@@ -7229,6 +7346,7 @@
                   "submitted": 0,
                   "suspended": 0
                 },
+                "help_waiting": 1,
                 "total": 2,
                 "with_attention": 0,
                 "with_failed_checks": 0
@@ -7252,6 +7370,14 @@
                     "username": "student.ada"
                   },
                   "current_class_membership": true,
+                  "help": {
+                    "limit": 3,
+                    "used": 1,
+                    "waiting": {
+                      "id": "tq4e8jzrd3kamhyxw1onbcs6gp",
+                      "requested_at": "2026-08-01T09:44:12Z"
+                    }
+                  },
                   "integrity_attention_count": 0,
                   "native_security": {
                     "contained": true,
@@ -7289,6 +7415,7 @@
                     "username": "student.bo"
                   },
                   "current_class_membership": true,
+                  "help": null,
                   "integrity_attention_count": 0,
                   "presence": {
                     "state": "not_started"
@@ -9619,6 +9746,12 @@
       },
       "ProfilePictureOK": {
         "content": {
+          "image/svg+xml": {
+            "schema": {
+              "format": "binary",
+              "type": "string"
+            }
+          },
           "image/webp": {
             "schema": {
               "format": "binary",
@@ -9626,7 +9759,7 @@
             }
           }
         },
-        "description": "The profile picture as a WebP image",
+        "description": "The profile picture, a WebP custom picture or the SVG default",
         "headers": {
           "Cache-Control": {
             "description": "Always `private, max-age=86400`. Only this caller may cache the image, for up to a day.",
@@ -9635,7 +9768,7 @@
             }
           },
           "ETag": {
-            "description": "The image's SHA-256 in quotes. Send it in If-None-Match to check for changes, or in If-Match to replace or remove this custom picture.",
+            "description": "The image's SHA-256 in quotes. Send it in If-None-Match to check for changes, or in If-Match to replace this picture or remove a custom one.",
             "schema": {
               "type": "string"
             }
@@ -18204,6 +18337,58 @@
         ],
         "type": "object"
       },
+      "CandidateHelpCapability": {
+        "additionalProperties": false,
+        "description": "The candidate's help requests. A new request is allowed when enabled is true, waiting is null and used is below limit.",
+        "properties": {
+          "enabled": {
+            "description": "Whether the Exam lets candidates ask for help.",
+            "type": "boolean"
+          },
+          "last_answer": {
+            "description": "The answer to the latest answered request. Null when no request has been answered. It never names the manager who answered.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HelpRequestAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limit": {
+            "description": "How many help requests the Exam allows in one Attempt.",
+            "maximum": 20,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "used": {
+            "description": "How many help requests the Attempt has made.",
+            "maximum": 20,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "waiting": {
+            "description": "The request that waits for an answer. Null when none is waiting.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HelpRequestWaiting"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "enabled",
+          "limit",
+          "used",
+          "waiting",
+          "last_answer"
+        ],
+        "type": "object"
+      },
       "CandidateLiveCorrection": {
         "additionalProperties": false,
         "description": "One live correction published to the Sitting while the Attempt is in progress.",
@@ -18356,6 +18541,10 @@
             "description": "Whether the Exam collects Focus Loss observations from the client.",
             "type": "boolean"
           },
+          "help": {
+            "$ref": "#/components/schemas/CandidateHelpCapability",
+            "description": "Whether the candidate may ask the Exam's managers for help, and how many requests are left."
+          },
           "interaction_state": {
             "description": "interactive while the Sitting is Open. sitting_paused while it is Paused, when Workspace changes and submission are blocked.",
             "enum": [
@@ -18405,7 +18594,8 @@
           "submission_allowed",
           "browser",
           "exam_revision",
-          "departure"
+          "departure",
+          "help"
         ],
         "type": "object"
       },
@@ -19375,6 +19565,25 @@
           "incident_count",
           "window_milliseconds",
           "outcome"
+        ],
+        "type": "object"
+      },
+      "ConfigureExamDraftHelpRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "description": "The Draft revision you last saw. If the Draft has changed since, the request fails with a conflict.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "help": {
+            "$ref": "#/components/schemas/HelpPolicy"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "help"
         ],
         "type": "object"
       },
@@ -23224,6 +23433,9 @@
           "exam.attempt.environment_not_running",
           "exam.attempt.environment_unavailable",
           "exam.attempt.focus_loss_conflict",
+          "exam.attempt.help_disabled",
+          "exam.attempt.help_limit_reached",
+          "exam.attempt.help_request_waiting",
           "exam.attempt.invalid",
           "exam.attempt.join_closed",
           "exam.attempt.management_authority_conflict",
@@ -23513,6 +23725,88 @@
         ],
         "type": "object"
       },
+      "ExamAttemptHelpManagerSummary": {
+        "additionalProperties": false,
+        "description": "An Attempt's help requests, as a manager sees them.",
+        "properties": {
+          "limit": {
+            "description": "How many help requests the Exam allows in one Attempt. 0 when the Exam doesn't allow them.",
+            "maximum": 20,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "used": {
+            "description": "How many help requests the Attempt has made.",
+            "maximum": 20,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "waiting": {
+            "description": "The request that waits for an answer. Null when none is waiting.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HelpRequestWaiting"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "limit",
+          "used",
+          "waiting"
+        ],
+        "type": "object"
+      },
+      "ExamAttemptHelpRequest": {
+        "additionalProperties": false,
+        "description": "A candidate's Help Request. It never names the manager who answered it.",
+        "properties": {
+          "answered_at": {
+            "description": "When a manager answered. Present once the request is answered.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "exam_attempt_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "ID of the Exam Attempt."
+          },
+          "id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "ID of the Help Request."
+          },
+          "requested_at": {
+            "description": "When the candidate asked.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "sequence": {
+            "description": "The request's place among the Attempt's help requests, starting at 1.",
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "state": {
+            "description": "waiting until a manager answers, then acknowledged or disregarded.",
+            "enum": [
+              "waiting",
+              "acknowledged",
+              "disregarded"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "exam_attempt_id",
+          "sequence",
+          "state",
+          "requested_at"
+        ],
+        "type": "object"
+      },
       "ExamAttemptManagerListResponse": {
         "additionalProperties": false,
         "description": "One page of Exam Attempts.",
@@ -23580,6 +23874,10 @@
             "$ref": "#/components/schemas/ID",
             "description": "ID of the Exam Sitting."
           },
+          "help": {
+            "$ref": "#/components/schemas/ExamAttemptHelpManagerSummary",
+            "description": "The Attempt's help requests."
+          },
           "id": {
             "$ref": "#/components/schemas/ID",
             "description": "ID of the Exam Attempt."
@@ -23623,7 +23921,8 @@
           "created_at",
           "updated_at",
           "revision",
-          "workspace"
+          "workspace",
+          "help"
         ],
         "type": "object"
       },
@@ -24978,6 +25277,10 @@
             "$ref": "#/components/schemas/FocusLossPolicy",
             "description": "When leaving the Exam window counts against the candidate."
           },
+          "help": {
+            "$ref": "#/components/schemas/HelpPolicy",
+            "description": "Whether candidates may ask the Exam's managers for help during an Attempt, and how often."
+          },
           "native": {
             "$ref": "#/components/schemas/NativeSecurityPolicy",
             "description": "What Proctor Desktop watches or blocks on the candidate's computer."
@@ -24988,7 +25291,8 @@
           "connection_loss",
           "focus_loss",
           "execution",
-          "assistant"
+          "assistant",
+          "help"
         ],
         "type": "object"
       },
@@ -27784,6 +28088,80 @@
         ],
         "type": "object"
       },
+      "HelpPolicy": {
+        "additionalProperties": false,
+        "description": "Whether candidates may ask for help during an Attempt. When enabled, a candidate may ask up to requests times in one Attempt, and only once at a time: a new request waits until a manager acknowledges or disregards the last one. When disabled, requests is 0.",
+        "examples": [
+          {
+            "enabled": false,
+            "requests": 0
+          },
+          {
+            "enabled": true,
+            "requests": 3
+          }
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "requests": {
+            "description": "How many times a candidate may ask in one Attempt, from 1 to 20; 0 when disabled.",
+            "maximum": 20,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "requests"
+        ],
+        "type": "object"
+      },
+      "HelpRequestAnswer": {
+        "additionalProperties": false,
+        "description": "How a manager answered a Help Request.",
+        "properties": {
+          "answered_at": {
+            "description": "When a manager answered.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "acknowledged when a manager is coming, disregarded when no one will come.",
+            "enum": [
+              "acknowledged",
+              "disregarded"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "answered_at"
+        ],
+        "type": "object"
+      },
+      "HelpRequestWaiting": {
+        "additionalProperties": false,
+        "description": "A Help Request that waits for an answer.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "ID of the Help Request."
+          },
+          "requested_at": {
+            "description": "When the candidate asked.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "requested_at"
+        ],
+        "type": "object"
+      },
       "ID": {
         "description": "A Proctor identifier, 26 lowercase z-base-32 characters. Compare it as an exact string.",
         "pattern": "^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$",
@@ -28862,8 +29240,7 @@
           "student_progression.effective_date_conflict",
           "student_progression.lineage_conflict",
           "student_progression.roster_too_large",
-          "student_progression.target_conflict",
-          "user.not_found"
+          "student_progression.target_conflict"
         ],
         "type": "string"
       },
@@ -29096,8 +29473,6 @@
           "mfa.rekey",
           "onboarding_import.execute",
           "onboarding_import.parse",
-          "profile_picture.generate_default",
-          "profile_picture.reconcile_defaults",
           "retention.expire",
           "retention.notices",
           "retention.purge",
@@ -34803,6 +35178,54 @@
         ],
         "type": "object"
       },
+      "RequestExamAttemptHelpRequest": {
+        "additionalProperties": false,
+        "description": "The candidate's live Participation.",
+        "properties": {
+          "generation": {
+            "description": "Generation of the active Participation.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "participation_id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "ID of the active Participation."
+          }
+        },
+        "required": [
+          "participation_id",
+          "generation"
+        ],
+        "type": "object"
+      },
+      "RequestExamAttemptHelpResponse": {
+        "additionalProperties": false,
+        "description": "The new Help Request, with how many of the Exam's requests the Attempt has used.",
+        "properties": {
+          "help_request": {
+            "$ref": "#/components/schemas/ExamAttemptHelpRequest"
+          },
+          "limit": {
+            "description": "How many help requests the Exam allows in one Attempt.",
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "used": {
+            "description": "How many help requests the Attempt has made, this one included.",
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "help_request",
+          "used",
+          "limit"
+        ],
+        "type": "object"
+      },
       "RequestExamAttemptScreenClipRequest": {
         "additionalProperties": false,
         "properties": {
@@ -38903,6 +39326,12 @@
             "$ref": "#/components/schemas/SittingCandidatePresenceCounts",
             "description": "Candidates in each presence state. Every state is present."
           },
+          "help_waiting": {
+            "description": "Candidates whose help request is waiting for an answer.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "total": {
             "description": "Exact number of candidates in the Sitting visible on this board, before filters.",
             "format": "int64",
@@ -38926,7 +39355,8 @@
           "total",
           "by_presence_state",
           "with_failed_checks",
-          "with_attention"
+          "with_attention",
+          "help_waiting"
         ],
         "type": "object"
       },
@@ -38981,6 +39411,17 @@
             "minimum": 0,
             "type": "integer"
           },
+          "help": {
+            "description": "How the candidate's Attempt has used its help requests. Null when the candidate has no Attempt.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExamAttemptHelpManagerSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "integrity_attention_count": {
             "description": "Number of integrity issues on the Attempt that still need attention, such as discrepancies not covered by a finalized Submission Review or gaps in the delivered integrity data. Zero when there is no Attempt.",
             "format": "int64",
@@ -39013,6 +39454,7 @@
           "attempt",
           "presence",
           "suspension",
+          "help",
           "integrity_attention_count"
         ],
         "type": "object"
@@ -50932,6 +51374,120 @@
         }
       ]
     },
+    "/api/v1/exam-attempts/{exam_attempt_id}/help-requests": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ExamAttemptID"
+        }
+      ],
+      "post": {
+        "description": "Records a Help Request for the candidate's active Attempt and tells the Sitting's managers at once. The Exam must allow help requests, no other request from the Attempt may be waiting for an answer, and the Exam's limit must not be used up. A request never pauses the clock or changes the Attempt. The server checks the active Participation and its generation, the registered desktop Session, the Attempt credential and the open Attempt connection. Repeating the request with the same Idempotency-Key returns the saved request and tells no one again.",
+        "operationId": "requestExamAttemptHelp",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CandidateAttemptCredential"
+          },
+          {
+            "$ref": "#/components/parameters/CandidateAttemptConnectionID"
+          },
+          {
+            "$ref": "#/components/parameters/RequiredIdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "generation": 2,
+                "participation_id": "o87yi4tenx8kodmcuup1hmtsbo"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/RequestExamAttemptHelpRequest"
+              }
+            }
+          },
+          "description": "The candidate's live Participation.",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/ExamAttemptHelpRequested"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Ask the Exam's managers for help",
+        "tags": [
+          "Attempts and workspaces"
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "Shell",
+            "source": "curl --fail-with-body \\\n  --request POST \\\n  --url 'https://proctor.example.edu/api/v1/exam-attempts/6xoche483hwrx5rpu8jzjoe7qg/help-requests' \\\n  --header 'Authorization: DPoP \u003cdesktop-session-access-credential\u003e' \\\n  --header 'DPoP: \u003cfresh-proof-for-this-post-target-and-current-nonce\u003e' \\\n  --header 'X-Proctor-Attempt-Credential: \u003cattempt-credential\u003e' \\\n  --header 'X-Proctor-Attempt-Connection-ID: \u003cattempt-connection-id\u003e' \\\n  --header 'Idempotency-Key: docs-help-001' \\\n  --header 'Content-Type: application/json' \\\n  --data '{\"participation_id\":\"o87yi4tenx8kodmcuup1hmtsbo\",\"generation\":2}'"
+          }
+        ],
+        "x-proctor-auth": "session_required",
+        "x-proctor-error-codes": [
+          "request.invalid",
+          "resource.not_found",
+          "exam.attempt.invalid",
+          "exam.attempt.help_disabled",
+          "exam.attempt.help_limit_reached",
+          "exam.attempt.help_request_waiting",
+          "exam.attempt.state_conflict",
+          "exam.attempt.sitting_not_open",
+          "exam.attempt.connection_closed",
+          "exam.attempt.unavailable",
+          "idempotency.key_required",
+          "idempotency.key_invalid",
+          "idempotency.conflict",
+          "idempotency.in_progress",
+          "authorization.unavailable",
+          "exam.attempt.registered_desktop_required",
+          "exam.delivery.metadata_capacity",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "authentication.csrf.invalid"
+        ],
+        "x-proctor-idempotency": "required"
+      }
+    },
     "/api/v1/exam-attempts/{exam_attempt_id}/presentation": {
       "get": {
         "description": "Returns what the active candidate Attempt may see: the Exam title, the Markdown instructions, the capacity limits that apply, and the ordered list of Exam Resources. The server checks the Attempt credential bound to the Session and the open Connection again. The response contains no answers and nothing meant only for Exam Managers. Capacity limits come from the Exam Revision the Attempt was admitted with. They don't change when Institution policy changes or a live correction is published. Instructions and resources follow the current Exam Revision of the Sitting.",
@@ -53050,6 +53606,7 @@
                           "submitted": 2,
                           "suspended": 1
                         },
+                        "help_waiting": 1,
                         "total": 66,
                         "with_attention": 2,
                         "with_failed_checks": 1
@@ -54343,6 +54900,93 @@
           }
         ],
         "summary": "Replace the Focus Loss policy on the active Exam Draft",
+        "tags": [
+          "Examinations"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "audit.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "exam.invalid",
+          "exam.archived",
+          "exam.draft.revision_conflict",
+          "exam.draft.no_changes",
+          "exam.unavailable",
+          "idempotency.key_required",
+          "idempotency.key_invalid",
+          "idempotency.conflict",
+          "idempotency.in_progress",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "authentication.csrf.invalid"
+        ],
+        "x-proctor-idempotency": "required"
+      }
+    },
+    "/api/v1/exams/{exam_id}/draft/policies/help": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ExamID"
+        }
+      ],
+      "put": {
+        "description": "Sets whether candidates may ask the Exam's managers for help during an Attempt, and how many times each candidate may ask in one Attempt. The change is made only if expected_revision still matches the Draft's current revision. A disabled policy has requests 0.",
+        "operationId": "configureExamDraftHelp",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequiredIdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/ConfigureExamDraftHelp"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ExamOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Replace the help policy on the active Exam Draft",
         "tags": [
           "Examinations"
         ],
@@ -57863,6 +58507,208 @@
           "exam.attempt.environment_ended",
           "exam.attempt.sitting_not_open",
           "exam.attempt.conflict",
+          "exam.attempt.unavailable",
+          "idempotency.key_required",
+          "idempotency.key_invalid",
+          "idempotency.conflict",
+          "idempotency.in_progress",
+          "exam.delivery.metadata_capacity",
+          "exam.sitting.invalid",
+          "exam.sitting.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "authentication.csrf.invalid"
+        ],
+        "x-proctor-idempotency": "required"
+      }
+    },
+    "/api/v1/exams/{exam_id}/sittings/{exam_sitting_id}/attempts/{exam_attempt_id}/help-requests/{help_request_id}/acknowledge": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ExamID"
+        },
+        {
+          "$ref": "#/components/parameters/ExamSittingID"
+        },
+        {
+          "$ref": "#/components/parameters/ExamAttemptID"
+        },
+        {
+          "$ref": "#/components/parameters/HelpRequestID"
+        }
+      ],
+      "post": {
+        "description": "Tells the candidate that a manager has seen their Help Request and is coming. Anyone who may manage the Sitting may answer, and the first answer wins: a request that is no longer waiting fails with exam.attempt.state_conflict. The candidate learns the answer but never who gave it. Once answered, the candidate may ask again while the Exam's limit allows.",
+        "operationId": "acknowledgeExamAttemptHelp",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequiredIdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ExamAttemptHelpAnswered"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Acknowledge a waiting Help Request",
+        "tags": [
+          "Attempts and workspaces"
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "Shell",
+            "source": "curl --fail-with-body \\\n  --request POST \\\n  --url 'https://proctor.example.edu/api/v1/exams/39kqk53i4cswfzbi7hbai1r8qg/sittings/889766ufjgio6kbpzjbufozksq/attempts/6xoche483hwrx5rpu8jzjoe7qg/help-requests/tq4e8jzrd3kamhyxw1onbcs6gp/acknowledge' \\\n  --header 'Authorization: Bearer \u003caccess-token\u003e' \\\n  --header 'Idempotency-Key: docs-help-acknowledge-001'"
+          }
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "audit.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "exam.attempt.invalid",
+          "exam.attempt.state_conflict",
+          "exam.attempt.sitting_not_open",
+          "exam.attempt.unavailable",
+          "idempotency.key_required",
+          "idempotency.key_invalid",
+          "idempotency.conflict",
+          "idempotency.in_progress",
+          "exam.delivery.metadata_capacity",
+          "exam.sitting.invalid",
+          "exam.sitting.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "authentication.csrf.invalid"
+        ],
+        "x-proctor-idempotency": "required"
+      }
+    },
+    "/api/v1/exams/{exam_id}/sittings/{exam_sitting_id}/attempts/{exam_attempt_id}/help-requests/{help_request_id}/disregard": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ExamID"
+        },
+        {
+          "$ref": "#/components/parameters/ExamSittingID"
+        },
+        {
+          "$ref": "#/components/parameters/ExamAttemptID"
+        },
+        {
+          "$ref": "#/components/parameters/HelpRequestID"
+        }
+      ],
+      "post": {
+        "description": "Tells the candidate that no one will come for this Help Request. It follows the same rules as acknowledging: the first answer wins and the candidate never learns who gave it. The request still counts toward the Exam's limit.",
+        "operationId": "disregardExamAttemptHelp",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequiredIdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ExamAttemptHelpAnswered"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Disregard a waiting Help Request",
+        "tags": [
+          "Attempts and workspaces"
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "Shell",
+            "source": "curl --fail-with-body \\\n  --request POST \\\n  --url 'https://proctor.example.edu/api/v1/exams/39kqk53i4cswfzbi7hbai1r8qg/sittings/889766ufjgio6kbpzjbufozksq/attempts/6xoche483hwrx5rpu8jzjoe7qg/help-requests/tq4e8jzrd3kamhyxw1onbcs6gp/disregard' \\\n  --header 'Authorization: Bearer \u003caccess-token\u003e' \\\n  --header 'Idempotency-Key: docs-help-disregard-001'"
+          }
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "audit.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "exam.attempt.invalid",
+          "exam.attempt.state_conflict",
+          "exam.attempt.sitting_not_open",
           "exam.attempt.unavailable",
           "idempotency.key_required",
           "idempotency.key_invalid",
@@ -73655,11 +74501,11 @@
         "x-proctor-idempotency": "none"
       },
       "get": {
-        "description": "Returns the User's profile picture as a square WebP image, served directly rather than through a public or signed storage link. The response has an ETag and may be cached privately. Send If-None-Match to get 304 when the image has not changed. Every request checks again that you can see the User, so disabled Users stay hidden from scoped viewers.",
+        "description": "Returns the User's profile picture, served directly rather than through a public or signed storage link. A custom picture is a square WebP image at the size you ask for. A User without one gets their default picture, a square SVG drawn from their account, which is the same at every size. The response has an ETag and may be cached privately. Send If-None-Match to get 304 when the image has not changed. Every request checks again that you can see the User, so disabled Users stay hidden from scoped viewers.",
         "operationId": "getUserProfilePicture",
         "parameters": [
           {
-            "description": "Width and height of the image in pixels, 128, 256 or 512.",
+            "description": "Width and height of a custom picture in pixels, 128, 256 or 512. The default picture ignores it.",
             "in": "query",
             "name": "size",
             "required": false,
@@ -73688,7 +74534,7 @@
             "$ref": "#/components/responses/ProfilePictureOK"
           },
           "304": {
-            "description": "Rendition has not changed"
+            "description": "The picture has not changed"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -73720,14 +74566,14 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Get an authorized normalized profile-picture rendition",
+        "summary": "Get a profile picture",
         "tags": [
           "Users"
         ],
         "x-codeSamples": [
           {
             "lang": "Shell",
-            "source": "curl --fail-with-body \\\n  --request GET \\\n  --url 'https://proctor.example.edu/api/v1/users/wj3drgzdpnf54rxf5d8qd3dqne/profile-picture?size=256' \\\n  --header 'Authorization: Bearer \u003caccess-token\u003e' \\\n  --header 'Accept: image/webp' \\\n  --output 'profile.webp'"
+            "source": "curl --fail-with-body \\\n  --request GET \\\n  --url 'https://proctor.example.edu/api/v1/users/wj3drgzdpnf54rxf5d8qd3dqne/profile-picture?size=256' \\\n  --header 'Authorization: Bearer \u003caccess-token\u003e' \\\n  --output 'profile'"
           }
         ],
         "x-proctor-auth": "principal_required",
@@ -73735,7 +74581,6 @@
           "authorization.denied",
           "authorization.request.invalid",
           "authorization.unavailable",
-          "service.busy",
           "request.invalid",
           "resource.not_found",
           "profile_picture.unavailable",
@@ -73760,7 +74605,7 @@
         "operationId": "uploadUserProfilePicture",
         "parameters": [
           {
-            "description": "The ETag of the current custom picture, from any of its sizes, when you replace it. Omit it for the first custom upload.",
+            "description": "The ETag of the picture you are replacing. It is required over a custom picture, from any of its sizes. Over the default picture it is optional, and when sent it must be the default's ETag.",
             "in": "header",
             "name": "If-Match",
             "required": false,

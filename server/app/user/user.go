@@ -12,33 +12,23 @@
 package user
 
 import (
-	"context"
 	"errors"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/realtime"
-	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// DefaultPictureJobs proposes a durable job that renders a user's default
-// profile picture.
-type DefaultPictureJobs interface {
-	ProposeDefaultProfilePicture(context.Context, model.UserID, time.Time) error
-}
-
-// Dependencies configures New. DefaultJobs may be nil, which leaves default
-// pictures to be rendered on every read.
+// Dependencies configures New.
 type Dependencies struct {
-	Store       store.Catalog
-	Authorizer  *access.Authorizer
-	Auditor     *access.Auditor
-	Publisher   realtime.Publisher
-	DefaultJobs DefaultPictureJobs
-	Pictures    PictureFiles
-	Now         func() time.Time
+	Store      store.Catalog
+	Authorizer *access.Authorizer
+	Auditor    *access.Auditor
+	Publisher  realtime.Publisher
+	Pictures   PictureFiles
+	Now        func() time.Time
 }
 
 // Service holds the profile, directory, settings and profile-picture use
@@ -54,7 +44,6 @@ type Service struct {
 	auditor         access.MutationAuditAdapter
 	settingsAuditor access.UserSettingsAuditAdapter
 	publisher       realtime.Publisher
-	defaultJobs     DefaultPictureJobs
 	pictures        PictureFiles
 	now             func() time.Time
 }
@@ -90,7 +79,6 @@ func New(deps Dependencies) (*Service, error) {
 		auditor:         deps.Auditor.MutationAudit(),
 		settingsAuditor: deps.Auditor.UserSettingsAudit(),
 		publisher:       deps.Publisher,
-		defaultJobs:     deps.DefaultJobs,
 		pictures:        deps.Pictures,
 		now:             deps.Now,
 	}, nil

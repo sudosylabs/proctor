@@ -191,15 +191,6 @@ func TestCASExternalAuthenticationIntegration(t *testing.T) {
 	require.Equal(t, model.UserSettingsFormatVersion1, settings.FormatVersion)
 	require.Equal(t, user.ID, settings.UserID)
 	require.True(t, settings.Revision.IsValid())
-	jobs, err := persistence.Job().List(context.Background(), store.JobListOptions{
-		Types: []model.JobType{model.JobTypeProfilePictureGenerateDefault}, Limit: 200,
-	})
-	require.NoError(t, err)
-	foundDefaultIntent := false
-	for _, job := range jobs {
-		foundDefaultIntent = foundDefaultIntent || job.DedupeKey == user.ID.String()
-	}
-	require.True(t, foundDefaultIntent, "external provision did not commit default-picture intent for %s", user.ID)
 	sessions, err := persistence.Session().ListActiveByUser(
 		context.Background(),
 		user.ID,

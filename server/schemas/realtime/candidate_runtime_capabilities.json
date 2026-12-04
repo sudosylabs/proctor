@@ -22,6 +22,10 @@
       "description": "Whether the Exam collects Focus Loss observations from the client.",
       "type": "boolean"
     },
+    "help": {
+      "type": "object",
+      "description": "Exactly the OpenAPI component CandidateHelpCapability."
+    },
     "interaction_state": {
       "description": "interactive while the Sitting is Open. sitting_paused while it is Paused, when Workspace changes and submission are blocked.",
       "enum": [
@@ -72,7 +76,8 @@
     "submission_allowed",
     "browser",
     "exam_revision",
-    "departure"
+    "departure",
+    "help"
   ],
   "type": "object"
 }

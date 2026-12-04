@@ -1,16 +1,20 @@
 {
   "title": "User profile picture changed",
-  "description": "The File Entry that is now the User's profile picture and the User revision after the change.",
+  "description": "Whether the User now shows a custom picture or their default, and the User revision after the change.",
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "active_file_entry_id",
+    "profile_picture_kind",
     "revision",
     "changed_at"
   ],
   "properties": {
-    "active_file_entry_id": {
-      "$ref": "id.json"
+    "profile_picture_kind": {
+      "type": "string",
+      "enum": [
+        "custom",
+        "default"
+      ]
     },
     "revision": {
       "type": "integer",

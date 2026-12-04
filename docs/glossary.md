@@ -175,6 +175,11 @@ One reversible episode in which manual or policy enforcement blocks an active
 exam attempt until an authorized re-allow decision.
 _Avoid_: Submission, guilt finding, disconnection
 
+**Help Request**:
+A candidate's request for an exam manager's attention during an attempt,
+which a manager acknowledges or disregards.
+_Avoid_: Ping, chat, flag
+
 **Exam Instructions**:
 The authored problem statement and directions presented to students for an
 exam.
@@ -288,8 +293,9 @@ entry within one attempt workspace.
 _Avoid_: Workspace identity, VFS path, object key
 
 **Default Profile Picture**:
-The system-generated, permanently retained fallback image belonging to one
-user when no custom profile picture is active.
+The picture Proctor draws from one user's seed whenever no custom profile
+picture is active. It is never stored: the same seed always gives the same
+picture.
 _Avoid_: Placeholder URL, shared avatar
 
 ## Durable work

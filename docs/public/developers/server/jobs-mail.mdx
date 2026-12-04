@@ -18,8 +18,7 @@ intent to send a notification.
 
 Use a Job when the work is finite, can be retried, and is worth tracing after
 the request or the process has ended. Examples include content processing,
-generating a default picture, bounded cleanup, mail delivery and closing a
-Sitting.
+building an export, bounded cleanup, mail delivery and closing a Sitting.
 
 Don't create a Job for a loop that runs as long as the runtime does, such as:
 

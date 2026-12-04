@@ -366,7 +366,7 @@ export const glossaryTerms = [
     "id": "default-profile-picture",
     "term": "Default Profile Picture",
     "section": "File content",
-    "definition": "The system-generated, permanently retained fallback image belonging to one user when no custom profile picture is active.",
+    "definition": "The picture Proctor draws from one user's seed whenever no custom profile picture is active. It is never stored: the same seed always gives the same picture.",
     "avoid": "Placeholder URL, shared avatar"
   },
   {

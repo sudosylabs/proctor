@@ -288,8 +288,9 @@ entry within one attempt workspace.
 _Avoid_: Workspace identity, VFS path, object key
 
 **Default Profile Picture**:
-The system-generated, permanently retained fallback image belonging to one
-user when no custom profile picture is active.
+The picture Proctor draws from one user's seed whenever no custom profile
+picture is active. It is never stored: the same seed always gives the same
+picture.
 _Avoid_: Placeholder URL, shared avatar
 
 ## Durable work

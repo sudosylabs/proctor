@@ -112,10 +112,13 @@ are not profile fields. Each has its own operation.
 ## Replace or remove a profile picture safely
 
 Proctor turns PNG, JPEG and WebP images into private WebP copies at 128, 256 and
-512 pixels. They are protected content, not public URLs.
+512 pixels. They are protected content, not public URLs. A user without a
+custom picture shows their default picture, an SVG drawn from their account.
 
-The first custom upload leaves out `If-Match`. A replacement sends the current
-strong ETag, so one administrator can't overwrite a newer picture by mistake:
+Every picture has a strong ETag. A replacement sends the current one in
+`If-Match`, so one administrator can't overwrite a newer picture by mistake.
+Over the default picture `If-Match` is optional; send it when you want the
+upload to fail if someone else uploaded a picture first:
 
 ```sh
 curl --fail-with-body \
@@ -134,13 +137,12 @@ curl --fail-with-body \
   --request GET \
   --url 'https://proctor.example.edu/api/v1/users/<user-id>/profile-picture?size=256' \
   --header 'Authorization: Bearer <access-token>' \
-  --header 'Accept: image/webp' \
   --dump-header profile-picture.headers \
-  --output profile-picture.webp
+  --output profile-picture
 ```
 
 Removing a picture always needs the current custom picture's ETag. Removal
-brings back the default picture, which Proctor keeps permanently:
+brings back the default picture:
 
 ```sh
 curl --fail-with-body \

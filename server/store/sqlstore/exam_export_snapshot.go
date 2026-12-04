@@ -327,6 +327,11 @@ func captureExamExportIntegrity(
 			FROM exam_attempt_suspensions
 			WHERE exam_attempt_id = ?
 			ORDER BY id`, a.AttemptID.String()},
+		{"help_requests", `SELECT id, generation, sequence, state, requested_at, answered_at,
+				answered_by_user_id
+			FROM exam_attempt_help_requests
+			WHERE exam_attempt_id = ?
+			ORDER BY sequence`, a.AttemptID.String()},
 		{"manager_end_actions", `SELECT actor_user_id, private_reason, ended_at
 			FROM exam_attempt_manager_end_actions
 			WHERE submission_id = ?`, a.SubmissionID.String()},

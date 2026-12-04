@@ -109,6 +109,22 @@ func TestRetentionSubmissionPrivacy(t *testing.T) {
 			require.NoError(t, s.GetMaster().Get(ctx, &assistantSessions, `SELECT count(*) FROM exam_attempt_assistant_sessions
 				WHERE exam_attempt_id=(SELECT exam_attempt_id FROM exam_submissions WHERE id=?)`, id.String()))
 			require.Equal(t, expectedInventories, assistantSessions, "assistant session retirement")
+			if !retired {
+				// Seed an answered help request to prove the retirement deletes it.
+				_, err := s.GetMaster().Exec(ctx, `INSERT INTO exam_attempt_help_requests
+					(id,exam_attempt_id,participation_id,generation,sequence,state,requested_at,answered_at,answered_by_user_id)
+					SELECT ?,p.exam_attempt_id,p.id,p.generation,1,'acknowledged',statement_timestamp(),statement_timestamp(),a.candidate_user_id
+					FROM exam_submissions submission
+					JOIN exam_attempts a ON a.id=submission.exam_attempt_id
+					JOIN exam_attempt_participations p ON p.exam_attempt_id=a.id
+					WHERE submission.id=? ORDER BY p.generation LIMIT 1
+					ON CONFLICT DO NOTHING`, model.NewHelpRequestID().String(), id.String())
+				require.NoError(t, err)
+			}
+			var helpRequests int
+			require.NoError(t, s.GetMaster().Get(ctx, &helpRequests, `SELECT count(*) FROM exam_attempt_help_requests
+				WHERE exam_attempt_id=(SELECT exam_attempt_id FROM exam_submissions WHERE id=?)`, id.String()))
+			require.Equal(t, expectedInventories, helpRequests, "help request retirement")
 
 			if !retired {
 				require.NoError(t, s.GetMaster().Get(ctx, &reviewID, `SELECT id FROM submission_reviews WHERE submission_id = ?`, id.String()))

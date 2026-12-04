@@ -37,6 +37,8 @@ func conformanceConstructors() map[string]func() (Event, error) {
 	connectionID := model.NewAttemptConnectionID()
 	flagID := model.NewIntegrityFlagID()
 	suspensionID := model.NewAttemptSuspensionID()
+	helpRequestID := model.NewHelpRequestID()
+	participationID := model.NewAttemptParticipationID()
 	submissionID := model.NewSubmissionID()
 	revisionID := model.NewExamRevisionID()
 	digest := strings.Repeat("ab", 32)
@@ -235,6 +237,24 @@ func conformanceConstructors() map[string]func() (Event, error) {
 		"exam_attempt_integrity_flagged": func() (Event, error) {
 			return NewExamAttemptIntegrityFlaggedEvent(examID, sittingID, attemptID, candidateID, flagID, model.IntegrityPolicyFocusLoss,
 				model.IntegrityOutcomeFlagAndSuspend, model.FocusLossMaximumEvidenceEpisodes, 3, at)
+		},
+		"exam_attempt_help_requested": func() (Event, error) {
+			return NewExamAttemptHelpRequestedEvent(examID, sittingID, candidateID, model.HelpRequest{
+				ID: helpRequestID, AttemptID: attemptID, ParticipationID: participationID, Generation: 1, Sequence: 2,
+				State: model.HelpRequestWaiting, RequestedAt: at,
+			})
+		},
+		"exam_attempt_help_answered": func() (Event, error) {
+			return NewExamAttemptHelpAnsweredEvent(examID, sittingID, candidateID, model.HelpRequest{
+				ID: helpRequestID, AttemptID: attemptID, ParticipationID: participationID, Generation: 1, Sequence: 2,
+				State: model.HelpRequestAcknowledged, RequestedAt: at, AnsweredAt: model.OptionalTimeFrom(at), AnsweredByUserID: model.NewUserID(),
+			})
+		},
+		"exam_attempt_help_answered_for_candidate": func() (Event, error) {
+			return NewCandidateExamAttemptHelpAnsweredEvent(examID, sittingID, candidateID, model.HelpRequest{
+				ID: helpRequestID, AttemptID: attemptID, ParticipationID: participationID, Generation: 1, Sequence: 2,
+				State: model.HelpRequestDisregarded, RequestedAt: at, AnsweredAt: model.OptionalTimeFrom(at), AnsweredByUserID: model.NewUserID(),
+			})
 		},
 		"exam_attempt_submitted": func() (Event, error) {
 			return NewExamAttemptSubmittedEvent(examID, sittingID, attemptID, candidateID, submissionID, 0, digest, model.NewAssistantInventory().Digest,

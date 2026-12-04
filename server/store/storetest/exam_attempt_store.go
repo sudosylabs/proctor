@@ -1381,11 +1381,19 @@ func newExamAttemptFixtureWithExecutionOptions(t *testing.T, ctx context.Context
 	natives ...examAttemptFixtureNative,
 ) examAttemptFixture {
 	t.Helper()
-	return newExamAttemptFixtureWithAssistantOptions(t, ctx, ss, focus, browser, capacity, withResource, execution, nil, natives...)
+	return newExamAttemptFixtureWithAssistantOptions(t, ctx, ss, focus, browser, capacity, withResource, execution, nil, nil, natives...)
 }
+
+// newExamAttemptFixtureWithHelp publishes the fixture revision with the help
+// policy given.
+func newExamAttemptFixtureWithHelp(t *testing.T, ctx context.Context, ss store.Store, help model.HelpPolicy) examAttemptFixture {
+	t.Helper()
+	return newExamAttemptFixtureWithAssistantOptions(t, ctx, ss, nil, nil, model.ExamCapacityPolicy{}, false, nil, nil, &help)
+}
+
 func newExamAttemptFixtureWithAssistantOptions(t *testing.T, ctx context.Context, ss store.Store, focus *model.FocusLossPolicy,
 	browser *model.BrowserPolicy, capacity model.ExamCapacityPolicy, withResource bool, execution *model.ExecutionPolicy,
-	assistant *model.AssistantPolicy, natives ...examAttemptFixtureNative,
+	assistant *model.AssistantPolicy, help *model.HelpPolicy, natives ...examAttemptFixtureNative,
 ) examAttemptFixture {
 	t.Helper()
 	unit, programme := saveProgrammeParents(t, ctx, ss, "attempt-unit")
@@ -1452,6 +1460,13 @@ func newExamAttemptFixtureWithAssistantOptions(t *testing.T, ctx context.Context
 		updated, updateErr := ss.ExamAuthoring().UpdateDraftAssistant(ctx, &store.ExamDraftAssistantUpdate{
 			ExamID: created.Value.Exam.ID, ActorUserID: manager.ID, ExpectedRevision: draftRevision, Assistant: *assistant, UpdatedAt: now.Add(time.Millisecond), AuditEventID: audit.ID, AuditAt: audit.CreatedAt,
 		}, examCommand(manager.ID, "exam.draft.assistant.configure", "attempt-assistant", "attempt-assistant"))
+		require.NoError(t, updateErr)
+		draftRevision = updated.Value.Draft.Revision
+	}
+	if help != nil {
+		updated, updateErr := ss.ExamAuthoring().UpdateDraftHelp(ctx,
+			newExamDraftHelpUpdate(t, ctx, ss, created.Value.Exam.ID, manager.ID, draftRevision, *help, now.Add(time.Millisecond)),
+			examCommand(manager.ID, "exam.draft.help.configure", "attempt-help", "attempt-help"))
 		require.NoError(t, updateErr)
 		draftRevision = updated.Value.Draft.Revision
 	}

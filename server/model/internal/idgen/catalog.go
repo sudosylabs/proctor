@@ -55,6 +55,7 @@ var entityIDs = []idSpec{
 	{typeName: "IntegrityDiscrepancyID", fieldName: "integrity_discrepancy_id", constructorSubject: "integrity-discrepancy"},
 	{typeName: "AttemptSuspensionID", fieldName: "attempt_suspension_id", constructorSubject: "attempt-suspension"},
 	{typeName: "ScreenClipID", fieldName: "screen_clip_id", constructorSubject: "screen-clip"},
+	{typeName: "HelpRequestID", fieldName: "help_request_id", constructorSubject: "help-request"},
 	{typeName: "AttemptWorkspaceEntryID", fieldName: "attempt_workspace_entry_id", constructorSubject: "attempt-workspace-entry"},
 	{typeName: "AttemptWorkspaceObjectID", fieldName: "attempt_workspace_object_id", constructorSubject: "attempt-workspace-object"},
 	{typeName: "StarterWorkspaceEntryID", fieldName: "starter_workspace_entry_id", constructorSubject: "starter-workspace-entry"},

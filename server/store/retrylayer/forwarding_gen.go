@@ -1691,6 +1691,15 @@ func (s *examAttemptSupervisionStore) ReallowAttempt(ctx context.Context, arg1 *
 	})
 }
 
+func (s *examAttemptSupervisionStore) AnswerHelpRequest(ctx context.Context, arg1 *store.ExamAttemptHelpAnswer, command *store.CommandIdempotency) (*store.ExamAttemptHelpAnswerResult, error) {
+	if command == nil {
+		return s.ExamAttemptSupervisionStore.AnswerHelpRequest(ctx, arg1, command)
+	}
+	return retryCall1(ctx, s.layer, func() (*store.ExamAttemptHelpAnswerResult, error) {
+		return s.ExamAttemptSupervisionStore.AnswerHelpRequest(ctx, arg1, command)
+	})
+}
+
 func (s *examAttemptViewStore) ListCandidateStarterWorkspace(ctx context.Context, arg1 store.CandidateAttemptProof, arg2 int) ([]store.CandidateStarterWorkspaceFile, error) {
 	return retryCall1(ctx, s.layer, func() ([]store.CandidateStarterWorkspaceFile, error) {
 		return s.ExamAttemptViewStore.ListCandidateStarterWorkspace(ctx, arg1, arg2)

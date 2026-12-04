@@ -1411,6 +1411,9 @@ components:
         - exam.attempt.environment_not_running
         - exam.attempt.environment_unavailable
         - exam.attempt.focus_loss_conflict
+        - exam.attempt.help_disabled
+        - exam.attempt.help_limit_reached
+        - exam.attempt.help_request_waiting
         - exam.attempt.invalid
         - exam.attempt.join_closed
         - exam.attempt.management_authority_conflict

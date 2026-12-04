@@ -65,6 +65,7 @@ var baselineTables = []string{
 	"exam_attempt_evidence_inventories",
 	"exam_attempt_focus_loss_evaluations",
 	"exam_attempt_focus_loss_pending",
+	"exam_attempt_help_requests",
 	"exam_attempt_manager_end_actions",
 	"exam_attempt_participations",
 	"exam_attempt_preview_usage",

@@ -54,7 +54,7 @@ func testAssistantAdmissionStore(t *testing.T, ss store.Store, level model.Assis
 		withProfile.Profile = createFixtureEnvironmentProfile(t, ctx, ss, bootstrap.Institution.ID, actor)
 		execution = &withProfile
 	}
-	fixture := newExamAttemptFixtureWithAssistantOptions(t, ctx, ss, nil, nil, model.ExamCapacityPolicy{}, false, execution, &policy)
+	fixture := newExamAttemptFixtureWithAssistantOptions(t, ctx, ss, nil, nil, model.ExamCapacityPolicy{}, false, execution, &policy, nil)
 	auditID, auditAt = saveAssistantProfileAudit(t, ctx, ss, bootstrap.Institution.ID, actor)
 	_, err = ss.AssistantProfile().Retire(ctx, &store.AssistantProfileRetirement{ActorID: actor, ProfileID: profile.ID,
 		AuditEventID: auditID, AuditAt: auditAt}, assistantProfileCommand(actor, store.AssistantProfileRetireOperation, "admission-retire"))

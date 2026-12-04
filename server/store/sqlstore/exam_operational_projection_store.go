@@ -574,6 +574,8 @@ type sittingCandidateStatusRow struct {
 	OpenConnectionCount      int64          `db:"open_connection_count"`
 	SuspensionID             sql.NullString `db:"suspension_id"`
 	SuspensionReason         sql.NullString `db:"suspension_reason"`
+	HelpRequestID            sql.NullString `db:"help_request_id"`
+	HelpRequestedAt          sql.NullTime   `db:"help_requested_at"`
 	ActiveSuspensionCount    int64          `db:"active_suspension_count"`
 	IntegrityAttention       int64          `db:"integrity_attention_count"`
 	EnvironmentState         sql.NullString `db:"environment_state"`
@@ -876,6 +878,14 @@ func (row sittingCandidateStatusRow) fields(
 			"participation",
 			errors.New("partial Participation fields"),
 		)
+	}
+
+	if row.HelpRequestID.Valid {
+		helpID, parseErr := model.ParseHelpRequestID(row.HelpRequestID.String)
+		if parseErr != nil || !row.HelpRequestedAt.Valid {
+			return store.SittingCandidateStatusItem{}, invalidPersistedState("sitting_candidate_status", "help_request", parseErr)
+		}
+		item.WaitingHelp = &store.SittingCandidateHelpRequest{ID: helpID, RequestedAt: model.TimeUTC(row.HelpRequestedAt.Time)}
 	}
 
 	if row.SuspensionID.Valid {

@@ -125,6 +125,15 @@
         "exam_attempt_focus_warning": {
           "$ref": "#/components/messages/exam_attempt_focus_warning"
         },
+        "exam_attempt_help_answered": {
+          "$ref": "#/components/messages/exam_attempt_help_answered"
+        },
+        "exam_attempt_help_answered_for_candidate": {
+          "$ref": "#/components/messages/exam_attempt_help_answered_for_candidate"
+        },
+        "exam_attempt_help_requested": {
+          "$ref": "#/components/messages/exam_attempt_help_requested"
+        },
         "exam_attempt_integrity_flagged": {
           "$ref": "#/components/messages/exam_attempt_integrity_flagged"
         },
@@ -2622,6 +2631,208 @@
           }
         ],
         "title": "Focus Loss warning"
+      },
+      "exam_attempt_help_answered": {
+        "description": "A manager acknowledged or disregarded a help request, so every manager's notice of it clears. It does not say which manager answered. Delivered to connections that subscribe to exam.sitting.view on the exam sitting.",
+        "examples": [
+          {
+            "name": "example",
+            "payload": {
+              "action": "exam.sitting.view",
+              "data": {
+                "answered_at": "2026-08-01T09:31:00Z",
+                "candidate_user_id": "qtwz47ydgjcx1ia56br8kpous3",
+                "exam_attempt_id": "dgjcx1ia56br8kpous3h9nfemq",
+                "exam_id": "6br8h9nfemqtwz47ydgjcx1ia5",
+                "exam_sitting_id": "h9nfemqtwz47ydgjcx1ia56br8",
+                "help_request_id": "w47ydgjcx1ia56br8kpous3h9n",
+                "requested_at": "2026-08-01T09:30:00Z",
+                "sequence": 1,
+                "state": "acknowledged"
+              },
+              "event": "exam_attempt_help_answered",
+              "id": "8kpous3h9nfemqtwz47ydgjcx1",
+              "resource": {
+                "id": "h9nfemqtwz47ydgjcx1ia56br8",
+                "type": "exam_sitting"
+              },
+              "sequence": 51
+            }
+          }
+        ],
+        "name": "exam_attempt_help_answered",
+        "payload": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/event_frame"
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "exam.sitting.view",
+                  "type": "string"
+                },
+                "data": {
+                  "$ref": "#/components/schemas/exam_attempt_help_answered"
+                },
+                "event": {
+                  "const": "exam_attempt_help_answered",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "event",
+                "action",
+                "data"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "summary": "A manager answered a help request.",
+        "tags": [
+          {
+            "name": "event"
+          },
+          {
+            "name": "Attempts"
+          }
+        ],
+        "title": "Help request answered"
+      },
+      "exam_attempt_help_answered_for_candidate": {
+        "description": "Tells the candidate that a manager acknowledged or disregarded their help request, without naming the manager. Delivered to the addressed User's connections that subscribe to exam.sitting.participate on the exam sitting.",
+        "examples": [
+          {
+            "name": "example",
+            "payload": {
+              "action": "exam.sitting.participate",
+              "data": {
+                "answered_at": "2026-08-01T09:31:00Z",
+                "exam_attempt_id": "dgjcx1ia56br8kpous3h9nfemq",
+                "exam_id": "6br8h9nfemqtwz47ydgjcx1ia5",
+                "exam_sitting_id": "h9nfemqtwz47ydgjcx1ia56br8",
+                "help_request_id": "w47ydgjcx1ia56br8kpous3h9n",
+                "state": "acknowledged"
+              },
+              "event": "exam_attempt_help_answered",
+              "id": "8kpous3h9nfemqtwz47ydgjcx1",
+              "resource": {
+                "id": "h9nfemqtwz47ydgjcx1ia56br8",
+                "type": "exam_sitting"
+              },
+              "sequence": 51,
+              "user_id": "qtwz47ydgjcx1ia56br8kpous3"
+            }
+          }
+        ],
+        "name": "exam_attempt_help_answered",
+        "payload": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/event_frame"
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "exam.sitting.participate",
+                  "type": "string"
+                },
+                "data": {
+                  "$ref": "#/components/schemas/exam_attempt_help_answered_for_candidate"
+                },
+                "event": {
+                  "const": "exam_attempt_help_answered",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "event",
+                "user_id",
+                "action",
+                "data"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "summary": "The candidate's request was answered.",
+        "tags": [
+          {
+            "name": "event"
+          },
+          {
+            "name": "Attempts"
+          }
+        ],
+        "title": "Help request answered, for the candidate"
+      },
+      "exam_attempt_help_requested": {
+        "description": "A candidate asked the Exam's managers for help. The request waits until a manager acknowledges or disregards it. Delivered to connections that subscribe to exam.sitting.view on the exam sitting.",
+        "examples": [
+          {
+            "name": "example",
+            "payload": {
+              "action": "exam.sitting.view",
+              "data": {
+                "candidate_user_id": "qtwz47ydgjcx1ia56br8kpous3",
+                "exam_attempt_id": "dgjcx1ia56br8kpous3h9nfemq",
+                "exam_id": "6br8h9nfemqtwz47ydgjcx1ia5",
+                "exam_sitting_id": "h9nfemqtwz47ydgjcx1ia56br8",
+                "help_request_id": "w47ydgjcx1ia56br8kpous3h9n",
+                "requested_at": "2026-08-01T09:30:00Z",
+                "sequence": 1,
+                "state": "waiting"
+              },
+              "event": "exam_attempt_help_requested",
+              "id": "8kpous3h9nfemqtwz47ydgjcx1",
+              "resource": {
+                "id": "h9nfemqtwz47ydgjcx1ia56br8",
+                "type": "exam_sitting"
+              },
+              "sequence": 51
+            }
+          }
+        ],
+        "name": "exam_attempt_help_requested",
+        "payload": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/event_frame"
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "exam.sitting.view",
+                  "type": "string"
+                },
+                "data": {
+                  "$ref": "#/components/schemas/exam_attempt_help_requested"
+                },
+                "event": {
+                  "const": "exam_attempt_help_requested",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "event",
+                "action",
+                "data"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "summary": "A candidate asked for help.",
+        "tags": [
+          {
+            "name": "event"
+          },
+          {
+            "name": "Attempts"
+          }
+        ],
+        "title": "Help requested"
       },
       "exam_attempt_integrity_flagged": {
         "description": "An Integrity Flag was raised on an Attempt by the policy policy_kind names, a core policy or a capability's \"\u003cplugin-id\u003e.\u003ckind\u003e\". Delivered to connections that subscribe to exam.sitting.view on the exam sitting.",
@@ -6519,6 +6730,10 @@
             "description": "Whether the Exam collects Focus Loss observations from the client.",
             "type": "boolean"
           },
+          "help": {
+            "description": "Exactly the OpenAPI component CandidateHelpCapability.",
+            "type": "object"
+          },
           "interaction_state": {
             "description": "interactive while the Sitting is Open. sitting_paused while it is Paused, when Workspace changes and submission are blocked.",
             "enum": [
@@ -6569,7 +6784,8 @@
           "submission_allowed",
           "browser",
           "exam_revision",
-          "departure"
+          "departure",
+          "help"
         ],
         "type": "object"
       },
@@ -7992,6 +8208,143 @@
           "changed_at"
         ],
         "title": "Focus Loss warning",
+        "type": "object"
+      },
+      "exam_attempt_help_answered": {
+        "additionalProperties": false,
+        "description": "A manager acknowledged or disregarded a help request. Sent to Sitting viewers so every manager's notice of the request clears. It does not say which manager answered.",
+        "properties": {
+          "answered_at": {
+            "$ref": "#/components/schemas/instant"
+          },
+          "candidate_user_id": {
+            "$ref": "#/components/schemas/id"
+          },
+          "exam_attempt_id": {
+            "$ref": "#/components/schemas/id"
+          },
+          "exam_id": {
+            "$ref": "#/components/schemas/id"
+          },
+          "exam_sitting_id": {
+            "$ref": "#/components/schemas/id"
+          },
+          "help_request_id": {
+            "$ref": "#/components/schemas/id"
+          },
+          "requested_at": {
+            "$ref": "#/components/schemas/instant"
+          },
+          "sequence": {
+            "description": "Which of the Attempt's requests this is, from 1.",
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "acknowledged",
+              "disregarded"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "exam_id",
+          "exam_sitting_id",
+          "exam_attempt_id",
+          "candidate_user_id",
+          "help_request_id",
+          "sequence",
+          "state",
+          "requested_at",
+          "answered_at"
+        ],
+        "title": "Help request answered",
+        "type": "object"
+      },
+      "exam_attempt_help_answered_for_candidate": {
+        "additionalProperties": false,
+        "description": "Tells the candidate that a manager acknowledged or disregarded their help request. It never names the manager.",
+        "properties": {
+          "answered_at": {
+            "$ref": "#/components/schemas/instant"
+          },
+          "exam_attempt_id": {
+            "$ref": "#/components/schemas/id"
+          },
+          "exam_id": {
+            "$ref": "#/components/schemas/id"
+          },
+          "exam_sitting_id": {
+            "$ref": "#/components/schemas/id"
+          },
+          "help_request_id": {
+            "$ref": "#/components/schemas/id"
+          },
+          "state": {
+            "enum": [
+              "acknowledged",
+              "disregarded"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "exam_id",
+          "exam_sitting_id",
+          "exam_attempt_id",
+          "help_request_id",
+          "state",
+          "answered_at"
+        ],
+        "title": "Help request answered, for the candidate",
+        "type": "object"
+      },
+      "exam_attempt_help_requested": {
+        "additionalProperties": false,
+        "description": "A candidate asked the Exam's managers for help. Sent to Sitting viewers. The request waits until a manager acknowledges or disregards it.",
+        "properties": {
+          "candidate_user_id": {
+            "$ref": "#/components/schemas/id"
+          },
+          "exam_attempt_id": {
+            "$ref": "#/components/schemas/id"
+          },
+          "exam_id": {
+            "$ref": "#/components/schemas/id"
+          },
+          "exam_sitting_id": {
+            "$ref": "#/components/schemas/id"
+          },
+          "help_request_id": {
+            "$ref": "#/components/schemas/id"
+          },
+          "requested_at": {
+            "$ref": "#/components/schemas/instant"
+          },
+          "sequence": {
+            "description": "Which of the Attempt's requests this is, from 1.",
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "state": {
+            "const": "waiting",
+            "type": "string"
+          }
+        },
+        "required": [
+          "exam_id",
+          "exam_sitting_id",
+          "exam_attempt_id",
+          "candidate_user_id",
+          "help_request_id",
+          "sequence",
+          "state",
+          "requested_at"
+        ],
+        "title": "Help requested",
         "type": "object"
       },
       "exam_attempt_integrity_flagged": {
@@ -10272,6 +10625,15 @@
         },
         {
           "$ref": "#/channels/websocket/messages/exam_attempt_integrity_flagged"
+        },
+        {
+          "$ref": "#/channels/websocket/messages/exam_attempt_help_requested"
+        },
+        {
+          "$ref": "#/channels/websocket/messages/exam_attempt_help_answered"
+        },
+        {
+          "$ref": "#/channels/websocket/messages/exam_attempt_help_answered_for_candidate"
         },
         {
           "$ref": "#/channels/websocket/messages/exam_attempt_submitted"

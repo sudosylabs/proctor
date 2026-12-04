@@ -114,6 +114,7 @@ paths:
                         submitted: 2
                       with_failed_checks: 1
                       with_attention: 2
+                      help_waiting: 1
                     needs_attention_count: 3
         '400':
           $ref: '#/components/responses/BadRequest'

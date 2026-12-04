@@ -450,6 +450,9 @@ components:
               cursor: 12
               created_at: '2026-08-01T09:00:11Z'
               updated_at: '2026-08-01T09:29:58Z'
+            help:
+              used: 0
+              waiting: null
             latest_participation:
               id: 6xoche483hwrx5rpu8jzjoe7qg
               state: ended
@@ -494,6 +497,9 @@ components:
                   cursor: 12
                   created_at: '2026-08-01T09:00:11Z'
                   updated_at: '2026-08-01T09:29:58Z'
+                help:
+                  used: 0
+                  waiting: null
                 latest_participation:
                   id: 6xoche483hwrx5rpu8jzjoe7qg
                   state: active
@@ -520,6 +526,9 @@ components:
                   cursor: 12
                   created_at: '2026-08-01T09:00:11Z'
                   updated_at: '2026-08-01T09:29:58Z'
+                help:
+                  used: 0
+                  waiting: null
                 latest_participation:
                   id: 6xoche483hwrx5rpu8jzjoe7qg
                   state: ended
@@ -892,6 +901,7 @@ components:
         - updated_at
         - revision
         - workspace
+        - help
       properties:
         id:
           description: ID of the Exam Attempt.
@@ -931,6 +941,9 @@ components:
         workspace:
           description: The Attempt Workspace.
           $ref: '#/components/schemas/ExamAttemptWorkspaceResponse'
+        help:
+          description: The Attempt's help requests.
+          $ref: '#/components/schemas/ExamAttemptHelpManagerSummary'
         latest_participation:
           description: The most recent Participation. Omitted when the candidate has never entered.
           $ref: '#/components/schemas/ExamAttemptParticipationResponse'

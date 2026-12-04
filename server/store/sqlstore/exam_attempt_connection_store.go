@@ -546,8 +546,13 @@ func (s *SQLExamAttemptParticipationStore) loadConnectRuntimeCapabilities(
 		return model.AttemptConfiguration{}, store.CandidateRuntimeCapabilities{}, nil, nil, err
 	}
 
+	help, err := examAttemptHelpSummaries(ctx, s.GetMaster(), []string{outcome.AttemptID})
+	if err != nil {
+		return model.AttemptConfiguration{}, store.CandidateRuntimeCapabilities{}, nil, nil, err
+	}
 	capabilities, browserPolicy, err := candidateRuntimeCapabilities(
 		configuration,
+		help[outcome.AttemptID],
 		row.AdmissionRevisionID,
 		row.CurrentRevisionID,
 		row.SittingState,
@@ -565,6 +570,7 @@ func (s *SQLExamAttemptParticipationStore) loadConnectRuntimeCapabilities(
 
 func candidateRuntimeCapabilities(
 	configuration model.AttemptConfiguration,
+	help store.ExamAttemptHelpSummary,
 	admissionRevision, currentRevision, sittingState string,
 	databaseNow time.Time,
 	policyDocument, browserPolicyDocument []byte,
@@ -677,6 +683,7 @@ func candidateRuntimeCapabilities(
 			AcknowledgementRequired: len(pendingCapabilities) != 0,
 		},
 		Departure: store.CandidateDepartureCapability{Allowed: false, Reason: "attempt_in_progress"},
+		Help:      store.CandidateHelpCapability{Enabled: policy.Help.Enabled, Limit: policy.Help.Requests, ExamAttemptHelpSummary: help},
 	}, browserProjection, nil
 }
 

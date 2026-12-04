@@ -810,6 +810,16 @@ type CandidateRuntimeCapabilities struct {
 	Browser                       CandidateBrowserCapability
 	ExamRevision                  CandidateExamRevisionCapability
 	Departure                     CandidateDepartureCapability
+	Help                          CandidateHelpCapability
+}
+
+// CandidateHelpCapability is whether the candidate may ask for help, how many
+// requests are used of the limit, the waiting request, and the latest answer.
+// The answer never names the manager.
+type CandidateHelpCapability struct {
+	Enabled bool
+	Limit   int
+	ExamAttemptHelpSummary
 }
 
 func (c CandidateRuntimeCapabilities) Validate() error {
@@ -1006,6 +1016,7 @@ type ExamAttemptManagerSnapshot struct {
 	LatestParticipation *ExamAttemptParticipationView
 	CurrentConnection   *ExamAttemptManagerConnection
 	ActiveSuspension    *ExamAttemptSuspensionView
+	Help                ExamAttemptHelpSummary
 }
 
 // ConsistentWith reports whether the snapshot carries a valid attempt of the
@@ -1216,6 +1227,8 @@ type SittingCandidateStatusCounts struct {
 	WithFailedChecks int64
 	WithAttention    int64
 	NeedsAttention   int64
+	// HelpWaiting counts candidates with a help request waiting for an answer.
+	HelpWaiting int64
 }
 
 type SittingCandidateIdentity struct {
@@ -1269,6 +1282,14 @@ type SittingCandidateStatusItem struct {
 	Presence                SittingCandidatePresence
 	Suspension              *SittingCandidateSuspension
 	IntegrityAttentionCount int64
+	// WaitingHelp is the candidate's help request waiting for an answer.
+	WaitingHelp *SittingCandidateHelpRequest
+}
+
+// SittingCandidateHelpRequest is a waiting help request on the board.
+type SittingCandidateHelpRequest struct {
+	ID          model.HelpRequestID
+	RequestedAt time.Time
 }
 
 type SittingCandidateStatusPage struct {
@@ -1363,6 +1384,11 @@ type ExamAttemptParticipationStore interface {
 	// and returns the attempt, sitting, class and current participation it
 	// resolves to.
 	ResolveCandidateAccess(context.Context, CandidateAttemptProof) (*CandidateAttemptAccessTarget, error)
+	// RequestHelp records a candidate's help request on an active attempt of
+	// an exam that allows help. It refuses while another request waits and
+	// once the exam's limit is used. A replayed command returns the stored
+	// outcome.
+	RequestHelp(context.Context, *ExamAttemptHelpRequestCreation, *CommandIdempotency) (*ExamAttemptHelpRequestResult, error)
 }
 
 // ExamAttemptSupervisionStore commits manager suspensions and reallow decisions.
@@ -1375,6 +1401,10 @@ type ExamAttemptSupervisionStore interface {
 	// attempt, at the expected revision, to a state the candidate can reconnect
 	// from. It keeps all evidence and creates no participation.
 	ReallowAttempt(context.Context, *ExamAttemptReallow, *CommandIdempotency) (*ExamAttemptReallowResult, error)
+	// AnswerHelpRequest acknowledges or disregards a waiting help request of
+	// an active or suspended attempt. The first answer wins; answering a
+	// request that is no longer waiting is a conflict.
+	AnswerHelpRequest(context.Context, *ExamAttemptHelpAnswer, *CommandIdempotency) (*ExamAttemptHelpAnswerResult, error)
 }
 
 // ExamAttemptScreenClipStore persists screen clip requests, uploads and playback metadata.

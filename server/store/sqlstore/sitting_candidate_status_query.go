@@ -101,6 +101,7 @@ func candidateStatusCTE(
 					AND open_connection.state = 'open'
 			) AS open_connection_count,
 			suspension.id AS suspension_id, suspension.candidate_reason AS suspension_reason,
+			help.id AS help_request_id, help.requested_at AS help_requested_at,
 			(
 				SELECT COUNT(*)
 				FROM exam_attempt_suspensions active_suspension
@@ -220,6 +221,9 @@ func candidateStatusCTE(
 		) clips ON TRUE
 		LEFT JOIN exam_attempt_suspensions suspension ON suspension.exam_attempt_id = a.id
 			AND suspension.state = 'active'
+		LEFT JOIN exam_attempt_help_requests help ON help.exam_attempt_id = a.id
+			AND help.state = 'waiting'
+			AND a.state IN ('active', 'suspended', 'ready')
 		LEFT JOIN exam_attempt_environments environment ON environment.exam_attempt_id = a.id
 		),
 		candidate_status_presence AS (
@@ -272,6 +276,7 @@ type candidateStatusCountRow struct {
 	FailingChecks  int64  `db:"failing_checks"`
 	Attention      int64  `db:"attention"`
 	NeedsAttention int64  `db:"needs_attention"`
+	HelpWaiting    int64  `db:"help_waiting"`
 }
 
 // countCandidateStatuses counts every candidate of the selected sittings by
@@ -291,7 +296,8 @@ func countCandidateStatuses(
 		SELECT status.exam_sitting_id, status.presence_state, COUNT(*) AS candidates,
 			COUNT(*) FILTER (WHERE status.failing_check) AS failing_checks,
 			COUNT(*) FILTER (WHERE status.integrity_attention_count > 0) AS attention,
-			COUNT(*) FILTER (WHERE `+candidateNeedsAttentionSQL+`) AS needs_attention
+			COUNT(*) FILTER (WHERE `+candidateNeedsAttentionSQL+`) AS needs_attention,
+			COUNT(*) FILTER (WHERE status.help_request_id IS NOT NULL) AS help_waiting
 		FROM candidate_status status
 		GROUP BY status.exam_sitting_id, status.presence_state`, args...); err != nil {
 		return nil, fmt.Errorf("count Sitting candidate statuses: %w", err)
@@ -302,7 +308,8 @@ func countCandidateStatuses(
 		sittingID, err := model.ParseExamSittingID(row.ExamSittingID)
 		state := store.SittingCandidatePresenceState(row.PresenceState)
 		if err != nil || !state.IsValid() || row.Candidates < 1 ||
-			row.FailingChecks > row.Candidates || row.Attention > row.Candidates || row.NeedsAttention > row.Candidates {
+			row.FailingChecks > row.Candidates || row.Attention > row.Candidates || row.NeedsAttention > row.Candidates ||
+			row.HelpWaiting > row.Candidates {
 			return nil, invalidPersistedState("sitting_candidate_status", "counts", err)
 		}
 		value := counts[sittingID]
@@ -315,6 +322,7 @@ func countCandidateStatuses(
 		value.WithFailedChecks += row.FailingChecks
 		value.WithAttention += row.Attention
 		value.NeedsAttention += row.NeedsAttention
+		value.HelpWaiting += row.HelpWaiting
 	}
 	return counts, nil
 }

@@ -31,6 +31,7 @@ const (
 	methodAddPreviewUsage                          methodName = "add_preview_usage"
 	methodAdvanceDue                               methodName = "advance_due"
 	methodAdvanceSessionRead                       methodName = "advance_session_read"
+	methodAnswerHelpRequest                        methodName = "answer_help_request"
 	methodAppendAttemptEvidence                    methodName = "append_environment_evidence"
 	methodAppendBrowserActivity                    methodName = "append_browser_activity"
 	methodAppendCall                               methodName = "append_call"
@@ -394,6 +395,7 @@ const (
 	methodReplayAdministration                     methodName = "replay_administration"
 	methodReplayIssue                              methodName = "replay_issue"
 	methodReportSecurityPreflight                  methodName = "report_security_preflight"
+	methodRequestHelp                              methodName = "request_help"
 	methodRequestScreenClip                        methodName = "request_screen_clip"
 	methodRequestSettle                            methodName = "request_settle"
 	methodResealSettingsHistoryAndCertificates     methodName = "reseal_settings_history_and_certificates"
@@ -2417,6 +2419,12 @@ func (s *timedExamAttemptParticipationStore) ResolveCandidateAccess(arg0 context
 	})
 }
 
+func (s *timedExamAttemptParticipationStore) RequestHelp(arg0 context.Context, arg1 *store.ExamAttemptHelpRequestCreation, arg2 *store.CommandIdempotency) (*store.ExamAttemptHelpRequestResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodRequestHelp), func(callCtx context.Context) (*store.ExamAttemptHelpRequestResult, error) {
+		return s.next.RequestHelp(callCtx, arg1, arg2)
+	})
+}
+
 func (s *timedExamAttemptSupervisionStore) SuspendAttempt(arg0 context.Context, arg1 *store.ExamAttemptManualSuspension, arg2 *store.CommandIdempotency) (*store.ExamAttemptManualSuspensionResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodSuspendAttempt), func(callCtx context.Context) (*store.ExamAttemptManualSuspensionResult, error) {
 		return s.next.SuspendAttempt(callCtx, arg1, arg2)
@@ -2426,6 +2434,12 @@ func (s *timedExamAttemptSupervisionStore) SuspendAttempt(arg0 context.Context, 
 func (s *timedExamAttemptSupervisionStore) ReallowAttempt(arg0 context.Context, arg1 *store.ExamAttemptReallow, arg2 *store.CommandIdempotency) (*store.ExamAttemptReallowResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodReallowAttempt), func(callCtx context.Context) (*store.ExamAttemptReallowResult, error) {
 		return s.next.ReallowAttempt(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedExamAttemptSupervisionStore) AnswerHelpRequest(arg0 context.Context, arg1 *store.ExamAttemptHelpAnswer, arg2 *store.CommandIdempotency) (*store.ExamAttemptHelpAnswerResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAttempt, methodAnswerHelpRequest), func(callCtx context.Context) (*store.ExamAttemptHelpAnswerResult, error) {
+		return s.next.AnswerHelpRequest(callCtx, arg1, arg2)
 	})
 }
 

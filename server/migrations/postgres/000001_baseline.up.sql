@@ -2390,6 +2390,37 @@ CREATE TABLE exam_attempt_suspensions (
 CREATE UNIQUE INDEX exam_attempt_suspensions_one_active_key
     ON exam_attempt_suspensions (exam_attempt_id) WHERE state = 'active';
 
+-- A help request is a candidate asking the exam's managers for help. An
+-- attempt has at most one waiting request; a manager acknowledges or
+-- disregards it. Sequence numbers the attempt's requests against the exam's
+-- limit, which is at most 20.
+CREATE TABLE exam_attempt_help_requests (
+    id varchar(26) PRIMARY KEY,
+    exam_attempt_id varchar(26) NOT NULL,
+    participation_id varchar(26) NOT NULL,
+    generation bigint NOT NULL CHECK (generation > 0),
+    sequence integer NOT NULL CHECK (sequence BETWEEN 1 AND 20),
+    state varchar(16) NOT NULL CHECK (state IN ('waiting', 'acknowledged', 'disregarded')),
+    requested_at timestamptz NOT NULL,
+    answered_at timestamptz,
+    answered_by_user_id varchar(26) REFERENCES users(id),
+    UNIQUE (exam_attempt_id, sequence),
+    CONSTRAINT exam_attempt_help_requests_participation_fkey
+        FOREIGN KEY (participation_id, exam_attempt_id, generation)
+        REFERENCES exam_attempt_participations(id, exam_attempt_id, generation),
+    CONSTRAINT exam_attempt_help_requests_lifecycle_check CHECK (
+        (state = 'waiting' AND answered_at IS NULL AND answered_by_user_id IS NULL) OR
+        (state <> 'waiting' AND answered_at >= requested_at AND answered_by_user_id IS NOT NULL)
+    )
+);
+
+CREATE UNIQUE INDEX exam_attempt_help_requests_one_waiting_key
+    ON exam_attempt_help_requests (exam_attempt_id) WHERE state = 'waiting';
+CREATE INDEX exam_attempt_help_requests_participation_idx
+    ON exam_attempt_help_requests (participation_id, exam_attempt_id, generation);
+CREATE INDEX exam_attempt_help_requests_answered_by_idx
+    ON exam_attempt_help_requests (answered_by_user_id) WHERE answered_by_user_id IS NOT NULL;
+
 -- A screen clip is one requested range of a candidate's screen, which
 -- Desktop records on the device for the whole session. A request waits as
 -- requested until the Desktop of a current Participation takes it, so a
@@ -4192,6 +4223,12 @@ ALTER TABLE exam_attempt_focus_loss_pending
     ADD CONSTRAINT exam_attempt_focus_loss_pending_partic_1d0eb929_canonical_check CHECK (participation_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
     ADD CONSTRAINT exam_attempt_focus_loss_pending_signal_id_canonical_check CHECK (signal_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
     ADD CONSTRAINT exam_attempt_focus_loss_pending_evidence_id_canonical_check CHECK (evidence_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$');
+
+ALTER TABLE exam_attempt_help_requests
+    ADD CONSTRAINT exam_attempt_help_requests_id_canonical_check CHECK (id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    ADD CONSTRAINT exam_attempt_help_requests_exam_attempt_id_canonical_check CHECK (exam_attempt_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    ADD CONSTRAINT exam_attempt_help_requests_participation_id_canonical_check CHECK (participation_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    ADD CONSTRAINT exam_attempt_help_requests_answered_by_user_id_canonical_check CHECK (answered_by_user_id IS NULL OR answered_by_user_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$');
 
 ALTER TABLE exam_attempt_suspensions
     ADD CONSTRAINT exam_attempt_suspensions_id_canonical_check CHECK (id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),

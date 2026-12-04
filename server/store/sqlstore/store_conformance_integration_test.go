@@ -1574,6 +1574,21 @@ func TestExamAttemptManualSuspensionStore(t *testing.T) {
 	StoreTestWithAuthenticationPolicy(t, nil, storetest.TestExamAttemptManualSuspensionStore)
 }
 
+func TestExamAttemptHelpStore(t *testing.T) {
+	t.Parallel()
+	StoreTestWithAuthenticationPolicy(t, nil, storetest.TestExamAttemptHelpStore)
+}
+
+func TestExamAttemptHelpConcurrentRequests(t *testing.T) {
+	t.Parallel()
+	StoreTestWithAuthenticationPolicy(t, nil, storetest.TestExamAttemptHelpConcurrentRequests)
+}
+
+func TestExamAttemptHelpSurvivesSuspension(t *testing.T) {
+	t.Parallel()
+	StoreTestWithAuthenticationPolicy(t, nil, storetest.TestExamAttemptHelpSurvivesSuspension)
+}
+
 func TestExamAttemptScreenClipStore(t *testing.T) {
 	t.Parallel()
 	StoreTestWithAuthenticationPolicy(t, nil, storetest.TestExamAttemptScreenClipStore)

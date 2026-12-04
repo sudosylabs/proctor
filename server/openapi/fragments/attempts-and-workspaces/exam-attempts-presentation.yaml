@@ -118,6 +118,12 @@ components:
               departure:
                 allowed: false
                 reason: attempt_in_progress
+              help:
+                enabled: true
+                limit: 3
+                used: 0
+                waiting: null
+                last_answer: null
             browser_policy:
               enabled: true
               start_rule_id: language-docs
@@ -390,6 +396,7 @@ components:
         - browser
         - exam_revision
         - departure
+        - help
       properties:
         schema_version:
           description: Version of this object's layout. Currently always 1.
@@ -434,6 +441,9 @@ components:
         departure:
           description: Whether the candidate may leave the Attempt now.
           $ref: '#/components/schemas/CandidateDepartureCapability'
+        help:
+          description: Whether the candidate may ask the Exam's managers for help, and how many requests are left.
+          $ref: '#/components/schemas/CandidateHelpCapability'
     CandidateAttemptConfiguration:
       type: object
       additionalProperties: false
@@ -687,3 +697,39 @@ components:
           type: string
           enum:
             - attempt_in_progress
+    CandidateHelpCapability:
+      description: >-
+        The candidate's help requests. A new request is allowed when enabled is true, waiting is null and used
+        is below limit.
+      type: object
+      additionalProperties: false
+      required:
+        - enabled
+        - limit
+        - used
+        - waiting
+        - last_answer
+      properties:
+        enabled:
+          description: Whether the Exam lets candidates ask for help.
+          type: boolean
+        limit:
+          description: How many help requests the Exam allows in one Attempt.
+          type: integer
+          minimum: 0
+          maximum: 20
+        used:
+          description: How many help requests the Attempt has made.
+          type: integer
+          minimum: 0
+          maximum: 20
+        waiting:
+          description: The request that waits for an answer. Null when none is waiting.
+          oneOf:
+            - $ref: '#/components/schemas/HelpRequestWaiting'
+            - type: 'null'
+        last_answer:
+          description: The answer to the latest answered request. Null when no request has been answered. It never names the manager who answered.
+          oneOf:
+            - $ref: '#/components/schemas/HelpRequestAnswer'
+            - type: 'null'

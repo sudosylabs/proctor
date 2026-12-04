@@ -82,6 +82,12 @@ type attemptStoreFake struct {
 	correctionAcknowledgementTarget *store.ExamAttemptCorrectionAcknowledgementTarget
 	correctionAcknowledgement       *store.ExamAttemptCorrectionAcknowledgement
 	correctionAcknowledgementResult *store.ExamAttemptCorrectionAcknowledgementResult
+	helpRequest                     *store.ExamAttemptHelpRequestCreation
+	helpRequestResult               *store.ExamAttemptHelpRequestResult
+	helpRequestErr                  error
+	helpAnswer                      *store.ExamAttemptHelpAnswer
+	helpAnswerResult                *store.ExamAttemptHelpAnswerResult
+	helpAnswerErr                   error
 	correctionAcknowledgementErr    error
 	correctionAcknowledgementCalls  int
 	idempotency                     *store.CommandIdempotency
@@ -362,6 +368,18 @@ func (f *attemptStoreFake) AcknowledgeCorrection(_ context.Context, input *store
 	f.correctionAcknowledgementCalls++
 	f.correctionAcknowledgement, f.idempotency = input, command
 	return f.correctionAcknowledgementResult, f.correctionAcknowledgementErr
+}
+
+func (f *attemptStoreFake) RequestHelp(_ context.Context, input *store.ExamAttemptHelpRequestCreation, command *store.CommandIdempotency) (*store.ExamAttemptHelpRequestResult, error) {
+	f.f.order = append(f.f.order, "help.request")
+	f.helpRequest, f.idempotency = input, command
+	return f.helpRequestResult, f.helpRequestErr
+}
+
+func (f *attemptStoreFake) AnswerHelpRequest(_ context.Context, input *store.ExamAttemptHelpAnswer, command *store.CommandIdempotency) (*store.ExamAttemptHelpAnswerResult, error) {
+	f.f.order = append(f.f.order, "help.answer")
+	f.helpAnswer, f.idempotency = input, command
+	return f.helpAnswerResult, f.helpAnswerErr
 }
 
 func (*attemptStoreFake) ResolveCandidateResource(context.Context, store.CandidateAttemptProof, model.ExamResourceID) (*store.CandidateResourceContent, error) {

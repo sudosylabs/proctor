@@ -96,6 +96,8 @@ func examAttemptResource(
 	replaceEnvironment := "/exams/{exam_id}/sittings/{exam_sitting_id}/attempts/{exam_attempt_id}/environment/replace"
 	screenClips := "/exams/{exam_id}/sittings/{exam_sitting_id}/attempts/{exam_attempt_id}/screen-clips"
 	screenClipRequests := "/exam-attempts/{exam_attempt_id}/screen-clip-requests"
+	helpRequests := "/exam-attempts/{exam_attempt_id}/help-requests"
+	helpRequest := "/exams/{exam_id}/sittings/{exam_sitting_id}/attempts/{exam_attempt_id}/help-requests/{help_request_id}"
 	return route.NewResource("exam-attempts",
 		route.Endpoint{
 			Method: http.MethodGet,
@@ -610,6 +612,48 @@ func examAttemptResource(
 				"exam.delivery.metadata_capacity",
 			},
 			Handle: h.acknowledgeCorrection,
+		},
+		route.Endpoint{
+			Method:      http.MethodPost,
+			Path:        helpRequests,
+			Auth:        route.AuthSessionRequired,
+			Idempotency: route.IdempotencyRequired,
+			Errors: []string{
+				"request.invalid",
+				"resource.not_found",
+				"exam.attempt.invalid",
+				"exam.attempt.help_disabled",
+				"exam.attempt.help_limit_reached",
+				"exam.attempt.help_request_waiting",
+				"exam.attempt.state_conflict",
+				"exam.attempt.sitting_not_open",
+				"exam.attempt.connection_closed",
+				"exam.attempt.unavailable",
+				"idempotency.key_required",
+				"idempotency.key_invalid",
+				"idempotency.conflict",
+				"idempotency.in_progress",
+				"authorization.unavailable",
+				"exam.attempt.registered_desktop_required",
+				"exam.delivery.metadata_capacity",
+			},
+			Handle: h.requestHelp,
+		},
+		route.Endpoint{
+			Method:      http.MethodPost,
+			Path:        helpRequest + "/acknowledge",
+			Auth:        route.AuthPrincipalRequired,
+			Idempotency: route.IdempotencyRequired,
+			Errors:      helpAnswerErrors,
+			Handle:      h.acknowledgeHelp,
+		},
+		route.Endpoint{
+			Method:      http.MethodPost,
+			Path:        helpRequest + "/disregard",
+			Auth:        route.AuthPrincipalRequired,
+			Idempotency: route.IdempotencyRequired,
+			Errors:      helpAnswerErrors,
+			Handle:      h.disregardHelp,
 		},
 		route.Endpoint{
 			Method: http.MethodGet,

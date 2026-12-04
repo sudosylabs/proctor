@@ -318,6 +318,8 @@ type attemptLedger struct {
 	acknowledgements []*store.ExamAttemptCorrectionAcknowledgement
 	reallows         []*store.ExamAttemptReallow
 	suspensions      []*store.ExamAttemptManualSuspension
+	helpRequests     []*store.ExamAttemptHelpRequestCreation
+	helpAnswers      []*store.ExamAttemptHelpAnswer
 	clipRequests     []*store.ExamAttemptScreenClipRequest
 	clipUploads      []*store.ExamAttemptScreenClipUploadBegin
 	clipChunks       []*store.ExamAttemptScreenClipChunk
@@ -445,6 +447,31 @@ func (s *attemptLedger) AcknowledgeCorrection(_ context.Context, input *store.Ex
 	s.acknowledgements, s.commands = append(s.acknowledgements, input), append(s.commands, command)
 	return &store.ExamAttemptCorrectionAcknowledgementResult{AttemptID: s.f.attempt.ID, CorrectionRevisionID: input.CorrectionRevisionID,
 		CurrentRevisionID: s.currentRevision(), AcknowledgedAt: input.AuditEvent.CreatedAt, MutationAuditEventID: input.AuditEvent.ID}, nil
+}
+
+func (s *attemptLedger) RequestHelp(_ context.Context, input *store.ExamAttemptHelpRequestCreation, command *store.CommandIdempotency) (*store.ExamAttemptHelpRequestResult, error) {
+	s.helpRequests, s.commands = append(s.helpRequests, input), append(s.commands, command)
+	connection := input.Access
+	connection.ParticipationID, connection.Generation = "", 0
+	if err := s.prove(connection); err != nil {
+		return nil, err
+	}
+	return &store.ExamAttemptHelpRequestResult{ExamID: s.f.examID, SittingID: s.f.sitting.ID, ClassID: s.f.sitting.ClassID,
+		CandidateUserID: s.f.candidate.UserID, Limit: 3, MutationAuditEventID: input.AuditEvent.ID,
+		Request: model.HelpRequest{ID: input.RequestID, AttemptID: s.f.attempt.ID, ParticipationID: input.Access.ParticipationID,
+			Generation: input.Access.Generation, Sequence: 1, State: model.HelpRequestWaiting, RequestedAt: attemptFixtureTime}}, nil
+}
+
+func (s *attemptLedger) AnswerHelpRequest(_ context.Context, input *store.ExamAttemptHelpAnswer, command *store.CommandIdempotency) (*store.ExamAttemptHelpAnswerResult, error) {
+	s.helpAnswers, s.commands = append(s.helpAnswers, input), append(s.commands, command)
+	if input.AttemptID != s.f.attempt.ID {
+		return nil, store.NewErrNotFound("exam_attempt_help_request", input.RequestID.String())
+	}
+	return &store.ExamAttemptHelpAnswerResult{ExamID: input.ExamID, SittingID: input.SittingID, ClassID: s.f.sitting.ClassID,
+		CandidateUserID: s.f.candidate.UserID,
+		Request: model.HelpRequest{ID: input.RequestID, AttemptID: input.AttemptID, ParticipationID: s.f.participation.ID,
+			Generation: s.f.participation.Generation, Sequence: 1, State: input.State, RequestedAt: attemptFixtureTime,
+			AnsweredAt: model.OptionalTimeFrom(input.AuditAt), AnsweredByUserID: input.ActorUserID}}, nil
 }
 
 // fenced is the seeded Attempt when a manager command expects its current

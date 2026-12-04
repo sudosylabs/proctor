@@ -58,6 +58,7 @@ ExamAuthoringStore.Create                                  command
 ExamAuthoringStore.CommitCopy                              command
 ExamAuthoringStore.UpdateDraftText                         command
 ExamAuthoringStore.UpdateDraftFocusLoss                    command
+ExamAuthoringStore.UpdateDraftHelp                         command
 ExamAuthoringStore.UpdateDraftExecution                    command
 ExamAuthoringStore.UpdateDraftAssistant command
 ExamAuthoringStore.List                                    always

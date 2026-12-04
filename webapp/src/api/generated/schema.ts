@@ -3208,6 +3208,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/exams/{exam_id}/draft/policies/help": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Exam identifier. */
+                exam_id: components["parameters"]["ExamID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace the help policy on the active Exam Draft
+         * @description Sets whether candidates may ask the Exam's managers for help during an Attempt, and how many times each candidate may ask in one Attempt. The change is made only if expected_revision still matches the Draft's current revision. A disabled policy has requests 0.
+         */
+        put: operations["configureExamDraftHelp"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/exams/{exam_id}/draft/policies/native": {
         parameters: {
             query?: never;
@@ -10532,6 +10555,14 @@ export interface components {
              */
             window_milliseconds: number;
         };
+        ConfigureExamDraftHelpRequest: {
+            /**
+             * Format: int64
+             * @description The Draft revision you last saw. If the Draft has changed since, the request fails with a conflict.
+             */
+            expected_revision: number;
+            help: components["schemas"]["HelpPolicy"];
+        };
         ConfigureExamDraftNativePolicyRequest: {
             /** Format: int64 */
             expected_revision: number;
@@ -12465,6 +12496,8 @@ export interface components {
             execution: components["schemas"]["ExecutionPolicy"];
             /** @description When leaving the Exam window counts against the candidate. */
             focus_loss: components["schemas"]["FocusLossPolicy"];
+            /** @description Whether candidates may ask the Exam's managers for help during an Attempt, and how often. */
+            help: components["schemas"]["HelpPolicy"];
             /** @description What Proctor Desktop watches or blocks on the candidate's computer. */
             native: components["schemas"]["NativeSecurityPolicy"];
         };
@@ -13706,6 +13739,22 @@ export interface components {
              * @enum {string}
              */
             status: "ok" | "degraded";
+        };
+        /**
+         * @description Whether candidates may ask for help during an Attempt. When enabled, a candidate may ask up to requests times in one Attempt, and only once at a time: a new request waits until a manager acknowledges or disregards the last one. When disabled, requests is 0.
+         * @example {
+         *       "enabled": false,
+         *       "requests": 0
+         *     }
+         * @example {
+         *       "enabled": true,
+         *       "requests": 3
+         *     }
+         */
+        HelpPolicy: {
+            enabled: boolean;
+            /** @description How many times a candidate may ask in one Attempt, from 1 to 20; 0 when disabled. */
+            requests: number;
         };
         /** @description A Proctor identifier, 26 lowercase z-base-32 characters. Compare it as an exact string. */
         ID: string;
@@ -21509,6 +21558,10 @@ export interface components {
                  *             "outcome": "flag_and_warn",
                  *             "window_milliseconds": 300000
                  *           },
+                 *           "help": {
+                 *             "enabled": false,
+                 *             "requests": 0
+                 *           },
                  *           "native": {
                  *             "baseline_id": "desktop_candidate",
                  *             "families": [
@@ -22169,6 +22222,10 @@ export interface components {
                  *             "outcome": "flag_and_warn",
                  *             "window_milliseconds": 300000
                  *           },
+                 *           "help": {
+                 *             "enabled": false,
+                 *             "requests": 0
+                 *           },
                  *           "native": {
                  *             "baseline_id": "desktop_candidate",
                  *             "families": [
@@ -22490,6 +22547,10 @@ export interface components {
                  *           "minimum_duration_milliseconds": 2000,
                  *           "outcome": "flag_and_warn",
                  *           "window_milliseconds": 300000
+                 *         },
+                 *         "help": {
+                 *           "enabled": false,
+                 *           "requests": 0
                  *         },
                  *         "native": {
                  *           "baseline_id": "desktop_candidate",
@@ -27187,6 +27248,21 @@ export interface components {
                  *     }
                  */
                 "application/json": components["schemas"]["ConfigureExamDraftFocusLossRequest"];
+            };
+        };
+        /** @description The Draft revision you last saw, and the complete new help policy. */
+        ConfigureExamDraftHelp: {
+            content: {
+                /**
+                 * @example {
+                 *       "expected_revision": 4,
+                 *       "help": {
+                 *         "enabled": true,
+                 *         "requests": 3
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["ConfigureExamDraftHelpRequest"];
             };
         };
         /** @description Supplies the expected Draft revision and the complete replacement native security policy. */
@@ -32961,6 +33037,31 @@ export interface operations {
             cookie?: never;
         };
         requestBody: components["requestBodies"]["ConfigureExamDraftFocusLoss"];
+        responses: {
+            200: components["responses"]["ExamOK"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    configureExamDraftHelp: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A unique key you choose for this request, such as a random UUID. If you retry with the same key and the same input within 24 hours, you get the first result back and the change is not made twice. Reusing a key with different input fails with `idempotency.conflict`. */
+                "Idempotency-Key": components["parameters"]["RequiredIdempotencyKey"];
+            };
+            path: {
+                /** @description The Exam identifier. */
+                exam_id: components["parameters"]["ExamID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["ConfigureExamDraftHelp"];
         responses: {
             200: components["responses"]["ExamOK"];
             400: components["responses"]["BadRequest"];

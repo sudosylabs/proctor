@@ -27,6 +27,7 @@ func TestExamAuthoringStore(t *testing.T, ss store.Store) {
 	t.Run("BrowserPolicyInstitutionPin", func(t *testing.T) { testBrowserPolicyInstitutionPin(t, ss) })
 	t.Run("UpdateDraftNativePolicyAndConflict", func(t *testing.T) { testExamAuthoringUpdateDraftNativePolicyAndConflict(t, ss) })
 	t.Run("UpdateDraftFocusLossAndConflict", func(t *testing.T) { testExamAuthoringUpdateDraftFocusLossAndConflict(t, ss) })
+	t.Run("UpdateDraftHelpAndConflict", func(t *testing.T) { testExamAuthoringUpdateDraftHelpAndConflict(t, ss) })
 	t.Run("ListCatalogAndArchive", func(t *testing.T) { testExamCatalogListAndArchive(t, ss) })
 	t.Run("ManageManagersAndOwnership", func(t *testing.T) { testExamManagersAndOwnership(t, ss) })
 	t.Run("AuditAtomicity", func(t *testing.T) { testExamAuthoringAuditAtomicity(t, ss) })
@@ -252,6 +253,63 @@ func newExamDraftFocusLossUpdate(t *testing.T, ctx context.Context, ss store.Sto
 	require.NoError(t, err)
 	return &store.ExamDraftFocusLossUpdate{
 		ExamID: examID, ActorUserID: actorID, ExpectedRevision: expectedRevision, FocusLoss: focus,
+		UpdatedAt: at, AuditEventID: audit.ID, AuditAt: at,
+	}
+}
+
+func testExamAuthoringUpdateDraftHelpAndConflict(t *testing.T, ss store.Store) {
+	ctx := context.Background()
+	institution := saveInstitution(t, ctx, ss)
+	unit := saveAcademicUnit(t, ctx, ss, institution.ID.String(), "", "exam-help-policy-unit")
+	creator := saveUser(t, ctx, ss)
+	createdAt := model.NowUTC()
+	creation := newExamAuthoringCreation(t, ctx, ss, unit.ID, creator.ID, createdAt)
+	created, err := ss.ExamAuthoring().Create(ctx, creation, examCommand(creator.ID, "exam.create", "help-create", "help-create-command"))
+	require.NoError(t, err)
+	require.Equal(t, model.HelpPolicy{}, created.Value.Draft.Policy.Help)
+
+	help := model.HelpPolicy{Enabled: true, Requests: 3}
+	updatedAt := createdAt.Add(time.Minute)
+	command := examCommand(creator.ID, "exam.draft.help.configure", "help-key", "help-command")
+	updated, err := ss.ExamAuthoring().UpdateDraftHelp(ctx, newExamDraftHelpUpdate(t, ctx, ss, created.Value.Exam.ID, creator.ID, 1, help, updatedAt), command)
+	require.NoError(t, err)
+	require.False(t, updated.Replayed)
+	require.Equal(t, help, updated.Value.Draft.Policy.Help)
+	require.Equal(t, int64(2), updated.Value.Draft.Revision)
+	require.Equal(t, created.Value.Draft.Policy.FocusLoss, updated.Value.Draft.Policy.FocusLoss)
+
+	read, err := ss.ExamAuthoring().Get(ctx, created.Value.Exam.ID, creator.ID)
+	require.NoError(t, err)
+	require.Equal(t, help, read.Draft.Policy.Help)
+
+	replayed, err := ss.ExamAuthoring().UpdateDraftHelp(ctx, newExamDraftHelpUpdate(t, ctx, ss, created.Value.Exam.ID, creator.ID, 1, help, updatedAt.Add(time.Second)), command)
+	require.NoError(t, err)
+	require.True(t, replayed.Replayed)
+	require.Equal(t, int64(2), replayed.Value.Draft.Revision)
+
+	_, err = ss.ExamAuthoring().UpdateDraftHelp(ctx, newExamDraftHelpUpdate(t, ctx, ss, created.Value.Exam.ID, creator.ID, 2, help, updatedAt.Add(2*time.Second)),
+		examCommand(creator.ID, "exam.draft.help.configure", "help-same", "help-same-command"))
+	var conflict *store.ErrConflict
+	require.ErrorAs(t, err, &conflict, "unchanged update error")
+	require.Equal(t, "exam_draft_no_changes", conflict.Constraint)
+
+	_, err = ss.ExamAuthoring().UpdateDraftHelp(ctx, newExamDraftHelpUpdate(t, ctx, ss, created.Value.Exam.ID, creator.ID, 1, model.HelpPolicy{}, updatedAt.Add(3*time.Second)),
+		examCommand(creator.ID, "exam.draft.help.configure", "help-stale", "help-stale-command"))
+	require.ErrorAs(t, err, &conflict, "stale update error")
+	require.Equal(t, "exam_draft_revision", conflict.Constraint)
+}
+
+func newExamDraftHelpUpdate(t *testing.T, ctx context.Context, ss store.Store, examID model.ExamID, actorID model.UserID, expectedRevision int64, help model.HelpPolicy, at time.Time) *store.ExamDraftHelpUpdate {
+	t.Helper()
+	exam, err := ss.ExamAuthoring().Resolve(ctx, examID)
+	require.NoError(t, err)
+	audit, err := ss.Audit().Save(ctx, &model.AuditEvent{
+		ActorID: actorID, Action: string(model.ActionExamManage), Resource: model.Resource{Type: model.ResourceExam, ID: examID.String()},
+		ScopeType: model.RoleScopeAcademicUnit, ScopeID: exam.AcademicUnitID.String(), Status: model.AuditStatusAttempt, NodeID: "test-node",
+	})
+	require.NoError(t, err)
+	return &store.ExamDraftHelpUpdate{
+		ExamID: examID, ActorUserID: actorID, ExpectedRevision: expectedRevision, Help: help,
 		UpdatedAt: at, AuditEventID: audit.ID, AuditAt: at,
 	}
 }

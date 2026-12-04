@@ -1418,6 +1418,15 @@ func (s *examAuthoringStore) UpdateDraftFocusLoss(ctx context.Context, arg1 *sto
 	})
 }
 
+func (s *examAuthoringStore) UpdateDraftHelp(ctx context.Context, arg1 *store.ExamDraftHelpUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
+	if command == nil {
+		return s.ExamAuthoringStore.UpdateDraftHelp(ctx, arg1, command)
+	}
+	return retryCall1(ctx, s.layer, func() (*store.ExamAuthoringCommandResult, error) {
+		return s.ExamAuthoringStore.UpdateDraftHelp(ctx, arg1, command)
+	})
+}
+
 func (s *examAuthoringStore) UpdateDraftExecution(ctx context.Context, arg1 *store.ExamDraftExecutionUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
 	if command == nil {
 		return s.ExamAuthoringStore.UpdateDraftExecution(ctx, arg1, command)

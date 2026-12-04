@@ -1011,6 +1011,24 @@
         "description": "The Draft revision you last saw, and the complete new Focus Loss rule.",
         "required": true
       },
+      "ConfigureExamDraftHelp": {
+        "content": {
+          "application/json": {
+            "example": {
+              "expected_revision": 4,
+              "help": {
+                "enabled": true,
+                "requests": 3
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/ConfigureExamDraftHelpRequest"
+            }
+          }
+        },
+        "description": "The Draft revision you last saw, and the complete new help policy.",
+        "required": true
+      },
       "ConfigureExamDraftNativePolicy": {
         "content": {
           "application/json": {
@@ -5844,6 +5862,10 @@
                     "outcome": "flag_and_warn",
                     "window_milliseconds": 300000
                   },
+                  "help": {
+                    "enabled": false,
+                    "requests": 0
+                  },
                   "native": {
                     "baseline_id": "desktop_candidate",
                     "families": [
@@ -6576,6 +6598,10 @@
                     "outcome": "flag_and_warn",
                     "window_milliseconds": 300000
                   },
+                  "help": {
+                    "enabled": false,
+                    "requests": 0
+                  },
                   "native": {
                     "baseline_id": "desktop_candidate",
                     "families": [
@@ -6940,6 +6966,10 @@
                   "minimum_duration_milliseconds": 2000,
                   "outcome": "flag_and_warn",
                   "window_milliseconds": 300000
+                },
+                "help": {
+                  "enabled": false,
+                  "requests": 0
                 },
                 "native": {
                   "baseline_id": "desktop_candidate",
@@ -19384,6 +19414,25 @@
         ],
         "type": "object"
       },
+      "ConfigureExamDraftHelpRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "description": "The Draft revision you last saw. If the Draft has changed since, the request fails with a conflict.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "help": {
+            "$ref": "#/components/schemas/HelpPolicy"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "help"
+        ],
+        "type": "object"
+      },
       "ConfigureExamDraftNativePolicyRequest": {
         "additionalProperties": false,
         "properties": {
@@ -24984,6 +25033,10 @@
             "$ref": "#/components/schemas/FocusLossPolicy",
             "description": "When leaving the Exam window counts against the candidate."
           },
+          "help": {
+            "$ref": "#/components/schemas/HelpPolicy",
+            "description": "Whether candidates may ask the Exam's managers for help during an Attempt, and how often."
+          },
           "native": {
             "$ref": "#/components/schemas/NativeSecurityPolicy",
             "description": "What Proctor Desktop watches or blocks on the candidate's computer."
@@ -24994,7 +25047,8 @@
           "connection_loss",
           "focus_loss",
           "execution",
-          "assistant"
+          "assistant",
+          "help"
         ],
         "type": "object"
       },
@@ -27787,6 +27841,36 @@
         },
         "required": [
           "status"
+        ],
+        "type": "object"
+      },
+      "HelpPolicy": {
+        "additionalProperties": false,
+        "description": "Whether candidates may ask for help during an Attempt. When enabled, a candidate may ask up to requests times in one Attempt, and only once at a time: a new request waits until a manager acknowledges or disregards the last one. When disabled, requests is 0.",
+        "examples": [
+          {
+            "enabled": false,
+            "requests": 0
+          },
+          {
+            "enabled": true,
+            "requests": 3
+          }
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "requests": {
+            "description": "How many times a candidate may ask in one Attempt, from 1 to 20; 0 when disabled.",
+            "maximum": 20,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "requests"
         ],
         "type": "object"
       },
@@ -54346,6 +54430,93 @@
           }
         ],
         "summary": "Replace the Focus Loss policy on the active Exam Draft",
+        "tags": [
+          "Examinations"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "audit.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "exam.invalid",
+          "exam.archived",
+          "exam.draft.revision_conflict",
+          "exam.draft.no_changes",
+          "exam.unavailable",
+          "idempotency.key_required",
+          "idempotency.key_invalid",
+          "idempotency.conflict",
+          "idempotency.in_progress",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "authentication.csrf.invalid"
+        ],
+        "x-proctor-idempotency": "required"
+      }
+    },
+    "/api/v1/exams/{exam_id}/draft/policies/help": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ExamID"
+        }
+      ],
+      "put": {
+        "description": "Sets whether candidates may ask the Exam's managers for help during an Attempt, and how many times each candidate may ask in one Attempt. The change is made only if expected_revision still matches the Draft's current revision. A disabled policy has requests 0.",
+        "operationId": "configureExamDraftHelp",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RequiredIdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/ConfigureExamDraftHelp"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ExamOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Replace the help policy on the active Exam Draft",
         "tags": [
           "Examinations"
         ],

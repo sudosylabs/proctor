@@ -196,6 +196,7 @@ type examAuthoringRecords struct {
 	creations           []*store.ExamAuthoringCreation
 	textUpdates         []*store.ExamDraftTextUpdate
 	focusLossUpdates    []*store.ExamDraftFocusLossUpdate
+	helpUpdates         []*store.ExamDraftHelpUpdate
 	assistantUpdates    []*store.ExamDraftAssistantUpdate
 	nativePolicyUpdates []*store.ExamDraftNativePolicyUpdate
 	lists               []store.ExamListOptions
@@ -207,7 +208,7 @@ type examAuthoringRecords struct {
 
 // writes is how many mutations reached the Store.
 func (s *examAuthoringRecords) writes() int {
-	return len(s.creations) + len(s.textUpdates) + len(s.focusLossUpdates) + len(s.nativePolicyUpdates) +
+	return len(s.creations) + len(s.textUpdates) + len(s.focusLossUpdates) + len(s.helpUpdates) + len(s.nativePolicyUpdates) +
 		len(s.archives) + len(s.managerChanges)
 }
 
@@ -288,6 +289,18 @@ func (s *examAuthoringRecords) UpdateDraftText(_ context.Context, input *store.E
 		return nil, err
 	}
 	if _, err = entry.draft.ApplyTextPatch(input.Title, input.InstructionsMarkdown, input.UpdatedAt); err != nil {
+		return nil, err
+	}
+	return &store.ExamAuthoringCommandResult{Value: entry.snapshot(input.ActorUserID)}, nil
+}
+
+func (s *examAuthoringRecords) UpdateDraftHelp(_ context.Context, input *store.ExamDraftHelpUpdate, command *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
+	s.helpUpdates, s.commands = append(s.helpUpdates, input), append(s.commands, command)
+	entry, err := s.editable(input.ExamID, input.ActorUserID, input.ManagerOverride, input.ExpectedRevision)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = entry.draft.ApplyHelpPolicy(input.Help, input.UpdatedAt); err != nil {
 		return nil, err
 	}
 	return &store.ExamAuthoringCommandResult{Value: entry.snapshot(input.ActorUserID)}, nil

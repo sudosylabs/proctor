@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	ExamPolicySchemaVersion = 2
+	ExamPolicySchemaVersion = 3
 	ExamPolicySetMaxBytes   = 64 * 1024
 )
 
@@ -45,6 +45,7 @@ type ExamPolicySet struct {
 	Native         NativeSecurityPolicy
 	Execution      ExecutionPolicy
 	Assistant      AssistantPolicy
+	Help           HelpPolicy
 }
 
 // ExecutionPolicy says whether an exam's attempts get an execution
@@ -204,6 +205,9 @@ func (p ExamPolicySet) Validate() error {
 	if err := p.Assistant.Validate(); err != nil {
 		return err
 	}
+	if err := p.Help.Validate(); err != nil {
+		return err
+	}
 	if p.Assistant.Enabled && p.Assistant.Level == AssistantLevelAgent && !p.Execution.Enabled {
 		return invalidModelError("ExamPolicySet.Validate", "exam_policy_set", "assistant.level", "agent requires execution", "")
 	}
@@ -216,6 +220,7 @@ type examPolicyWire struct {
 	FocusLoss      examFocusPolicyWire      `json:"focus_loss"`
 	Execution      examExecutionPolicyWire  `json:"execution"`
 	Assistant      json.RawMessage          `json:"assistant"`
+	Help           helpPolicyWire           `json:"help"`
 }
 
 type examExecutionPolicyWire struct {
@@ -264,6 +269,7 @@ func EncodeExamPolicySet(policy ExamPolicySet) ([]byte, error) {
 			Terminals:   policy.Execution.Terminals,
 			Preview:     policy.Execution.Preview.Clone(),
 		},
+		Help: helpPolicyWire{Enabled: policy.Help.Enabled, Requests: policy.Help.Requests},
 	})
 	if err != nil {
 		return nil, err
@@ -310,6 +316,10 @@ func DecodeExamPolicySet(data []byte) (ExamPolicySet, error) {
 				} `json:"ports"`
 			} `json:"preview"`
 		} `json:"execution"`
+		Help *struct {
+			Enabled  *bool `json:"enabled"`
+			Requests *int  `json:"requests"`
+		} `json:"help"`
 	}
 	if err := decoder.Decode(&wire); err != nil {
 		return ExamPolicySet{}, invalidModelError("DecodeExamPolicySet", "exam_policy", "", "decode exam policy", "").wrap(err)
@@ -332,7 +342,8 @@ func DecodeExamPolicySet(data []byte) (ExamPolicySet, error) {
 		wire.Execution.ProfileID == nil ||
 		wire.Execution.RecordInput == nil ||
 		wire.Execution.Terminals == nil ||
-		wire.Execution.Preview == nil || wire.Execution.Preview.Enabled == nil || wire.Execution.Preview.Ports == nil {
+		wire.Execution.Preview == nil || wire.Execution.Preview.Enabled == nil || wire.Execution.Preview.Ports == nil ||
+		wire.Help == nil || wire.Help.Enabled == nil || wire.Help.Requests == nil {
 		return ExamPolicySet{}, invalidModelError("DecodeExamPolicySet", "exam_policy", "", "exam policy document is incomplete", "")
 	}
 
@@ -373,6 +384,7 @@ func DecodeExamPolicySet(data []byte) (ExamPolicySet, error) {
 			Terminals:   *wire.Execution.Terminals,
 			Preview:     preview,
 		},
+		Help: HelpPolicy{Enabled: *wire.Help.Enabled, Requests: *wire.Help.Requests},
 	}
 	if err := policy.Validate(); err != nil {
 		return ExamPolicySet{}, err

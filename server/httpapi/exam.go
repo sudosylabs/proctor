@@ -127,6 +127,13 @@ type examPolicyResponse struct {
 	FocusLoss      examFocusPolicyResponse      `json:"focus_loss"`
 	Execution      examExecutionPolicyDocument  `json:"execution"`
 	Assistant      model.AssistantPolicy        `json:"assistant"`
+	Help           examHelpPolicyDocument       `json:"help"`
+}
+
+// examHelpPolicyDocument is the help policy, as requested and as returned.
+type examHelpPolicyDocument struct {
+	Enabled  bool `json:"enabled"`
+	Requests int  `json:"requests"`
 }
 
 type examConnectionPolicyResponse struct {
@@ -153,6 +160,7 @@ func examResource(app *exam.Authoring, resolver *people.Resolver) route.Resource
 	draft := "/exams/{exam_id}/draft"
 	nativePolicy := "/exams/{exam_id}/draft/policies/native"
 	focusLossPolicy := "/exams/{exam_id}/draft/policies/focus-loss"
+	helpPolicy := "/exams/{exam_id}/draft/policies/help"
 	assistantPolicy := "/exams/{exam_id}/draft/assistant"
 	executionPolicy := "/exams/{exam_id}/draft/policies/execution"
 	browserPolicy := "/exams/{exam_id}/draft/browser-policy"
@@ -258,6 +266,29 @@ func examResource(app *exam.Authoring, resolver *people.Resolver) route.Resource
 				"idempotency.in_progress",
 			},
 			Handle: h.configureDraftFocusLoss,
+		},
+		route.Endpoint{
+			Method:      http.MethodPut,
+			Path:        helpPolicy,
+			Auth:        route.AuthPrincipalRequired,
+			Idempotency: route.IdempotencyRequired,
+			Errors: []string{
+				"authorization.request.invalid",
+				"authorization.unavailable",
+				"audit.unavailable",
+				"request.invalid",
+				"resource.not_found",
+				"exam.invalid",
+				"exam.archived",
+				"exam.draft.revision_conflict",
+				"exam.draft.no_changes",
+				"exam.unavailable",
+				"idempotency.key_required",
+				"idempotency.key_invalid",
+				"idempotency.conflict",
+				"idempotency.in_progress",
+			},
+			Handle: h.configureDraftHelp,
 		},
 		route.Endpoint{
 			Method:      http.MethodPut,
@@ -830,6 +861,7 @@ func examPolicyResponseFromModel(policy model.ExamPolicySet) examPolicyResponse 
 			Terminals:   policy.Execution.Terminals,
 			Preview:     policy.Execution.Preview.Clone(),
 		},
+		Help: examHelpPolicyDocument{Enabled: policy.Help.Enabled, Requests: policy.Help.Requests},
 	}
 }
 

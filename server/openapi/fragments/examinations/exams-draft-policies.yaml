@@ -132,6 +132,69 @@ paths:
           $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/exams/{exam_id}/draft/policies/help:
+    parameters:
+      - $ref: "#/components/parameters/ExamID"
+    put:
+      operationId: configureExamDraftHelp
+      summary: Replace the help policy on the active Exam Draft
+      description: >-
+        Sets whether candidates may ask the Exam's managers for help during an Attempt, and how many times each
+        candidate may ask in one Attempt. The change is made only if expected_revision still matches the Draft's
+        current revision. A disabled policy has requests 0.
+      tags:
+        - Examinations
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: required
+      x-proctor-error-codes:
+        - authorization.request.invalid
+        - authorization.unavailable
+        - audit.unavailable
+        - request.invalid
+        - resource.not_found
+        - exam.invalid
+        - exam.archived
+        - exam.draft.revision_conflict
+        - exam.draft.no_changes
+        - exam.unavailable
+        - idempotency.key_required
+        - idempotency.key_invalid
+        - idempotency.conflict
+        - idempotency.in_progress
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+        - authentication.csrf.invalid
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: "#/components/parameters/RequiredIdempotencyKey"
+      requestBody:
+        $ref: "#/components/requestBodies/ConfigureExamDraftHelp"
+      responses:
+        "200":
+          $ref: "#/components/responses/ExamOK"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/exams/{exam_id}/draft/policies/execution:
     parameters:
       - $ref: "#/components/parameters/ExamID"
@@ -333,6 +396,18 @@ components:
                   allow_redirects: true
                   blocked_navigation_outcome: integrity_evidence
                   institution_http_exception: false
+    ConfigureExamDraftHelp:
+      required: true
+      description: The Draft revision you last saw, and the complete new help policy.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ConfigureExamDraftHelpRequest"
+          example:
+            expected_revision: 4
+            help:
+              enabled: true
+              requests: 3
     ConfigureExamDraftFocusLoss:
       required: true
       description: The Draft revision you last saw, and the complete new Focus Loss rule.
@@ -376,6 +451,20 @@ components:
         browser_policy:
           $ref: "#/components/schemas/BrowserPolicy"
           description: The new Browser Policy. It replaces the current one completely.
+    ConfigureExamDraftHelpRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - expected_revision
+        - help
+      properties:
+        expected_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The Draft revision you last saw. If the Draft has changed since, the request fails with a conflict.
+        help:
+          $ref: "#/components/schemas/HelpPolicy"
     ConfigureExamDraftFocusLossRequest:
       type: object
       additionalProperties: false

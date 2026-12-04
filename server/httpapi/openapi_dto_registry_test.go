@@ -188,6 +188,8 @@ var openAPIDTOs = map[string]reflect.Type{
 	"CompleteExamRecordsRequest":                     reflect.TypeOf(completeExamRecordsRequest{}),
 	"ConfigureExamDraftBrowserPolicyRequest":         reflect.TypeOf(configureExamDraftBrowserPolicyRequest{}),
 	"ConfigureExamDraftFocusLossRequest":             reflect.TypeOf(configureExamDraftFocusLossRequest{}),
+	"ConfigureExamDraftHelpRequest":                  reflect.TypeOf(configureExamDraftHelpRequest{}),
+	"HelpPolicy":                                     reflect.TypeOf(examHelpPolicyDocument{}),
 	"ConfigureExamDraftExecutionRequest":             reflect.TypeOf(configureExamDraftExecutionRequest{}),
 	"ExecutionPreviewPolicy":                         reflect.TypeOf(model.PreviewPolicy{}),
 	"ExecutionPreviewPortRange":                      reflect.TypeOf(model.PortRange{}),

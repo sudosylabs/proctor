@@ -478,6 +478,7 @@ const (
 	methodUpdateDraftBrowserPolicy                 methodName = "update_draft_browser_policy"
 	methodUpdateDraftExecution                     methodName = "update_draft_execution"
 	methodUpdateDraftFocusLoss                     methodName = "update_draft_focus_loss"
+	methodUpdateDraftHelp                          methodName = "update_draft_help"
 	methodUpdateDraftNativePolicy                  methodName = "update_draft_native_policy"
 	methodUpdateDraftText                          methodName = "update_draft_text"
 	methodUpdateMetadata                           methodName = "update_metadata"
@@ -2065,6 +2066,12 @@ func (s *timedExamAuthoringStore) UpdateDraftText(arg0 context.Context, arg1 *st
 func (s *timedExamAuthoringStore) UpdateDraftFocusLoss(arg0 context.Context, arg1 *store.ExamDraftFocusLossUpdate, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodUpdateDraftFocusLoss), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
 		return s.next.UpdateDraftFocusLoss(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedExamAuthoringStore) UpdateDraftHelp(arg0 context.Context, arg1 *store.ExamDraftHelpUpdate, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodUpdateDraftHelp), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
+		return s.next.UpdateDraftHelp(callCtx, arg1, arg2)
 	})
 }
 

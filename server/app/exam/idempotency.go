@@ -17,6 +17,7 @@ const (
 	idempotencyOperationConfigureBrowserPolicy     = "exam.draft.browser_policy.configure"
 	idempotencyOperationConfigureDraftExecution    = "exam.draft.execution.configure"
 	idempotencyOperationConfigureDraftAssistant    = "exam.draft.assistant.configure"
+	idempotencyOperationConfigureDraftHelp         = "exam.draft.help.configure"
 	idempotencyOperationArchive                    = "exam.archive"
 	idempotencyOperationAddManager                 = "exam.manager.add"
 	idempotencyOperationRemoveManager              = "exam.manager.remove"

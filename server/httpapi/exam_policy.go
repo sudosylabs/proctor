@@ -33,6 +33,35 @@ type configureExamDraftFocusLossRequest struct {
 	Outcome                     string `json:"outcome"`
 }
 
+type configureExamDraftHelpRequest struct {
+	ExpectedDraftRevision int64                  `json:"expected_revision"`
+	Help                  examHelpPolicyDocument `json:"help"`
+}
+
+// UnmarshalJSON requires every member, so a missing help or field never
+// reads as a disabled policy.
+func (r *configureExamDraftHelpRequest) UnmarshalJSON(data []byte) error {
+	type wire configureExamDraftHelpRequest
+	var decoded wire
+	if err := route.DecodeJSONObject(data, &decoded); err != nil {
+		return err
+	}
+	var members struct {
+		Help *struct {
+			Enabled  *bool `json:"enabled"`
+			Requests *int  `json:"requests"`
+		} `json:"help"`
+	}
+	if err := json.Unmarshal(data, &members); err != nil {
+		return err
+	}
+	if members.Help == nil || members.Help.Enabled == nil || members.Help.Requests == nil {
+		return errors.New("help.enabled and help.requests must be provided and non-null")
+	}
+	*r = configureExamDraftHelpRequest(decoded)
+	return nil
+}
+
 type configureExamDraftExecutionRequest struct {
 	ExpectedDraftRevision int64                       `json:"expected_revision"`
 	Execution             examExecutionPolicyDocument `json:"execution"`
@@ -247,6 +276,30 @@ func (h examHandlers) configureDraftFocusLoss(request route.Request) (route.Resu
 		return route.Result{}, err
 	}
 
+	return h.examJSON(request, http.StatusOK, view)
+}
+
+func (h examHandlers) configureDraftHelp(request route.Request) (route.Result, error) {
+	examID, err := route.PathID[model.ExamID](request, "exam_id")
+	if err != nil {
+		return route.Result{}, err
+	}
+	var body configureExamDraftHelpRequest
+	if err = request.DecodeJSON(&body); err != nil {
+		return route.Result{}, err
+	}
+	if body.ExpectedDraftRevision < 1 {
+		return route.Result{}, route.InvalidRequest(errors.New("expected_revision must be positive"))
+	}
+	view, err := h.app.ConfigureExamDraftHelp(request.Context, request.Invocation(), exam.ConfigureDraftHelpCommand{
+		ExamID:                examID,
+		ExpectedDraftRevision: body.ExpectedDraftRevision,
+		Help:                  model.HelpPolicy{Enabled: body.Help.Enabled, Requests: body.Help.Requests},
+		IdempotencyKey:        request.IdempotencyKey,
+	})
+	if err != nil {
+		return route.Result{}, err
+	}
 	return h.examJSON(request, http.StatusOK, view)
 }
 

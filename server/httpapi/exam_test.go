@@ -352,6 +352,52 @@ func TestExamHTTPConfigureDraftFocusLossRequiresExplicitEnabledAndRejectsRawPoli
 	}
 }
 
+func TestExamHTTPConfigureDraftHelpReachesTheStore(t *testing.T) {
+	t.Parallel()
+	logger, _ := routetest.NewLogger(t)
+	principal := testExamHTTPPrincipal()
+	f := newExamFixture(t, principal)
+	httpAPI := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, examResource(f.authoring, f.people))
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/api/v1/exams/"+f.examID.String()+"/draft/policies/help", bytes.NewReader([]byte(`{"expected_revision":1,"help":{"enabled":true,"requests":2}}`)))
+	request.Header.Set("Authorization", "Bearer credential")
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", "help-policy")
+	response := httptest.NewRecorder()
+	httpAPI.ServeHTTP(response, request)
+	require.Equal(t, http.StatusOK, response.Code, "put status = %d: %s", response.Code, response.Body.String())
+	require.Len(t, f.exams.helpUpdates, 1)
+	require.Equal(t, model.HelpPolicy{Enabled: true, Requests: 2}, f.exams.helpUpdates[0].Help)
+	require.Equal(t, int64(1), f.exams.helpUpdates[0].ExpectedRevision)
+	require.Contains(t, response.Body.String(), `"help":{"enabled":true,"requests":2}`)
+}
+
+func TestExamHTTPConfigureDraftHelpRequiresEveryMember(t *testing.T) {
+	t.Parallel()
+	principal := testExamHTTPPrincipal()
+	for name, body := range map[string]string{
+		"help omitted":     `{"expected_revision":1}`,
+		"requests omitted": `{"expected_revision":1,"help":{"enabled":false}}`,
+		"enabled null":     `{"expected_revision":1,"help":{"enabled":null,"requests":0}}`,
+		"unknown member":   `{"expected_revision":1,"help":{"enabled":true,"requests":1,"cooldown":5}}`,
+		"revision missing": `{"help":{"enabled":true,"requests":1}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			logger, _ := routetest.NewLogger(t)
+			f := newExamFixture(t, principal)
+			httpAPI := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, examResource(f.authoring, f.people))
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/api/v1/exams/"+f.examID.String()+"/draft/policies/help", bytes.NewReader([]byte(body)))
+			request.Header.Set("Authorization", "Bearer credential")
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Idempotency-Key", "invalid-help-policy")
+			response := httptest.NewRecorder()
+			httpAPI.ServeHTTP(response, request)
+			require.Equal(t, http.StatusBadRequest, response.Code, "response = %d: %s", response.Code, response.Body.String())
+			require.Empty(t, f.exams.helpUpdates)
+		})
+	}
+}
+
 func TestExamHTTPResponseIsBoundedAndContainsTypedPolicy(t *testing.T) {
 	t.Parallel()
 	editorID := model.NewUserID()

@@ -114,6 +114,14 @@ paths:
         the Sitting may answer, and the first answer wins: a request that is no longer waiting fails with
         exam.attempt.state_conflict. The candidate learns the answer but never who gave it. Once answered,
         the candidate may ask again while the Exam's limit allows.
+      x-codeSamples:
+        - lang: Shell
+          source: |-
+            curl --fail-with-body \
+              --request POST \
+              --url 'https://proctor.example.edu/api/v1/exams/39kqk53i4cswfzbi7hbai1r8qg/sittings/889766ufjgio6kbpzjbufozksq/attempts/6xoche483hwrx5rpu8jzjoe7qg/help-requests/tq4e8jzrd3kamhyxw1onbcs6gp/acknowledge' \
+              --header 'Authorization: Bearer <access-token>' \
+              --header 'Idempotency-Key: docs-help-acknowledge-001'
       x-proctor-auth: principal_required
       x-proctor-idempotency: required
       x-proctor-error-codes: &helpAnswerErrors
@@ -180,6 +188,14 @@ paths:
         Tells the candidate that no one will come for this Help Request. It follows the same rules as
         acknowledging: the first answer wins and the candidate never learns who gave it. The request still
         counts toward the Exam's limit.
+      x-codeSamples:
+        - lang: Shell
+          source: |-
+            curl --fail-with-body \
+              --request POST \
+              --url 'https://proctor.example.edu/api/v1/exams/39kqk53i4cswfzbi7hbai1r8qg/sittings/889766ufjgio6kbpzjbufozksq/attempts/6xoche483hwrx5rpu8jzjoe7qg/help-requests/tq4e8jzrd3kamhyxw1onbcs6gp/disregard' \
+              --header 'Authorization: Bearer <access-token>' \
+              --header 'Idempotency-Key: docs-help-disregard-001'
       x-proctor-auth: principal_required
       x-proctor-idempotency: required
       x-proctor-error-codes: *helpAnswerErrors

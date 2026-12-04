@@ -216,6 +216,13 @@ export const glossaryTerms = [
     "avoid": "Submission, guilt finding, disconnection"
   },
   {
+    "id": "help-request",
+    "term": "Help Request",
+    "section": "Examinations",
+    "definition": "A candidate's request for an exam manager's attention during an attempt, which a manager acknowledges or disregards.",
+    "avoid": "Ping, chat, flag"
+  },
+  {
     "id": "exam-instructions",
     "term": "Exam Instructions",
     "section": "Examinations",

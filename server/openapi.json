@@ -58575,6 +58575,12 @@
         "tags": [
           "Attempts and workspaces"
         ],
+        "x-codeSamples": [
+          {
+            "lang": "Shell",
+            "source": "curl --fail-with-body \\\n  --request POST \\\n  --url 'https://proctor.example.edu/api/v1/exams/39kqk53i4cswfzbi7hbai1r8qg/sittings/889766ufjgio6kbpzjbufozksq/attempts/6xoche483hwrx5rpu8jzjoe7qg/help-requests/tq4e8jzrd3kamhyxw1onbcs6gp/acknowledge' \\\n  --header 'Authorization: Bearer \u003caccess-token\u003e' \\\n  --header 'Idempotency-Key: docs-help-acknowledge-001'"
+          }
+        ],
         "x-proctor-auth": "principal_required",
         "x-proctor-error-codes": [
           "authorization.request.invalid",
@@ -58669,6 +58675,12 @@
         "summary": "Disregard a waiting Help Request",
         "tags": [
           "Attempts and workspaces"
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "Shell",
+            "source": "curl --fail-with-body \\\n  --request POST \\\n  --url 'https://proctor.example.edu/api/v1/exams/39kqk53i4cswfzbi7hbai1r8qg/sittings/889766ufjgio6kbpzjbufozksq/attempts/6xoche483hwrx5rpu8jzjoe7qg/help-requests/tq4e8jzrd3kamhyxw1onbcs6gp/disregard' \\\n  --header 'Authorization: Bearer \u003caccess-token\u003e' \\\n  --header 'Idempotency-Key: docs-help-disregard-001'"
+          }
         ],
         "x-proctor-auth": "principal_required",
         "x-proctor-error-codes": [

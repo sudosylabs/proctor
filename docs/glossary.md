@@ -175,6 +175,11 @@ One reversible episode in which manual or policy enforcement blocks an active
 exam attempt until an authorized re-allow decision.
 _Avoid_: Submission, guilt finding, disconnection
 
+**Help Request**:
+A candidate's request for an exam manager's attention during an attempt,
+which a manager acknowledges or disregards.
+_Avoid_: Ping, chat, flag
+
 **Exam Instructions**:
 The authored problem statement and directions presented to students for an
 exam.

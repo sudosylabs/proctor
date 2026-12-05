@@ -62,9 +62,8 @@ If you bind the listener to anything other than loopback, the configuration
 must use static TLS and a random bearer token of 32 to 512 bytes. Keep the
 token through standard input with `proctor config set Metrics.BearerToken`.
 Don't put it in scrape URLs or logs. The scraper sends it as
-`Authorization: Bearer <token>`. On loopback the token is optional. Listener
-settings take effect only after a restart, and every `Metrics` field has a
-settings stored in PostgreSQL.
+`Authorization: Bearer <token>`. On loopback the token is optional. Metrics
+listener settings are stored in PostgreSQL and apply while the server runs.
 
 Add your own target labels in Prometheus. Proctor's labels never contain raw
 request or VFS paths, cache keys, host, node, User, Session or Exam
@@ -257,9 +256,12 @@ Jaeger that keeps them in memory. Open the Jaeger UI at
 3. Check PostgreSQL and the other dependencies the node needs, using their own
    trusted diagnostics, without printing credentials.
 4. Compare `proctor version --json` with the hosted build identity.
-5. In a cluster, check the stable Node ID, Redis and shared VFS, that the
-   Memberlist keys overlap, that bind and advertise addresses resolve, and that
-   peer versions are compatible.
+5. In a cluster, find each online node's current ID in the `nodes` array from
+   `GET /api/v1/settings/status`. Proctor generates the ID at startup, with
+   no setting to configure, and a restarted node has a new ID. Check Redis,
+   shared S3-compatible VFS, overlapping Memberlist keys, reachable bind and
+   advertise addresses, and compatible peer versions. Set
+   `PROCTOR_CLUSTER_ADVERTISE_ADDRESS` if automatic detection is unsuitable.
 6. Fix the dependency or configuration at fault, then restart and wait for
    readiness. Never force the load balancer to ignore readiness.
 

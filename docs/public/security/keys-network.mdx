@@ -54,8 +54,11 @@ are not a firewall policy.
 Every node in a cluster needs:
 
 - the same application build, so the protocols are compatible;
-- the same PostgreSQL, Redis and VFS;
-- its own unique node ID that doesn't change.
+- the same PostgreSQL, Redis and VFS.
+
+Each node generates its ID at startup. The `nodes` array from
+`GET /api/v1/settings/status` reports the current ID of each online node. A
+restarted node has a new ID.
 
 Proctor rejects per-node Let's Encrypt in Memberlist mode. Use redundant HTTPS
 handling in front of the nodes, or static certificates coordinated across

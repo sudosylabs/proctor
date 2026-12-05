@@ -8,7 +8,7 @@
 // Package tlscert serves an operator-managed TLS key pair from files and
 // replaces it when the files are rotated or a reload is requested. The main
 // HTTP listener and the metrics listener share it, so both follow the same
-// rotation and SIGHUP behavior.
+// rotation behavior.
 package tlscert
 
 import (

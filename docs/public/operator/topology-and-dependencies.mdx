@@ -31,15 +31,55 @@ balancer, and send traffic only to nodes that are ready. Configure:
 - shared S3-compatible VFS instead of content stored on each node;
 - a Redis application cache for the disposable security counters shared
   across the installation;
-- `Cluster.Backend: memberlist`, a unique stable Node ID on each node, and one
-  gossip keyring that every node agrees on;
-- private TCP and UDP bind and advertise addresses that the nodes can reach;
+- `Cluster.Backend: memberlist` and one gossip keyring that every node agrees on;
+- private TCP and UDP bind and advertise addresses that the nodes can reach,
+  with `PROCTOR_CLUSTER_ADVERTISE_ADDRESS` set when auto-detection is unsuitable;
 - the same checked application and policy configuration on every node;
 - shared SMTP and identity-provider services, if you use them.
+
+Each node generates its ID at startup with no setting to configure. The
+`nodes` array from `GET /api/v1/settings/status` gives the current ID of each
+online node. A restarted node has a new ID.
 
 Memberlist carries best-effort cache invalidation and realtime updates. Redis
 doesn't carry Memberlist messages. Neither of them takes the place of
 PostgreSQL as the record of durable state.
+
+## Add a node to a running cluster
+
+To add a fifth node to a four-node cluster behind a load balancer:
+
+1. Deploy exactly the build running on the other nodes. See the same-build
+   rule in [Back up, restore and upgrade](./backup-restore-and-upgrade.mdx).
+2. Give the new node a distinct hostname. Set the same `PROCTOR_DATABASE` and
+   `PROCTOR_SETTINGS_KEY` as the existing nodes. Set
+   `PROCTOR_CLUSTER_ADVERTISE_ADDRESS` to the new node's private `host:port` if
+   automatic detection is unsuitable. The node loads the other settings
+   from the shared database, including the cluster keyring, Redis, VFS, mail
+   and execution hosts.
+3. Check connectivity to PostgreSQL, Redis, S3 and each execution host. Check
+   that the new node and every peer can reach each other's Memberlist port
+   over both TCP and UDP.
+4. Start the node. It discovers peers from the live discovery rows in
+   PostgreSQL. Leave `Cluster.Memberlist.SeedAddresses` as it is. Configured
+   seeds supplement discovery and changing them requires a restart.
+5. Check that `proctor cluster status` lists the new node's serving lease
+   and discovery row. In `GET /api/v1/settings/status`, find the hostname in
+   `nodes` and check its ID, state (`online`), and `settings_key_id` and
+   `applied_revisions` values against the running cluster. Check that its
+   `apply_errors` and `pending_restarts` are empty.
+6. Add the node to the load balancer after its `GET /health/ready` passes.
+
+## Remove a node from a running cluster
+
+1. Remove the node from the load balancer and wait for requests to drain.
+2. Stop the node with SIGTERM so it releases its serving lease.
+3. Check that installation status shows the hostname as `stopped`. A crashed
+   node shows as `offline` once its lease expires. To remove either entry
+   immediately, call `DELETE /api/v1/settings/nodes/{hostname}`. Either
+   entry drops off the list seven days after the server was last seen.
+4. Remove the old address from `Cluster.Memberlist.SeedAddresses` if it was
+   configured there.
 
 ## What happens when a dependency is lost
 

@@ -32,6 +32,7 @@ var problemPresentationNames = []string{
 	"not_ready",
 	"service_unavailable",
 	"settings.editing_unavailable",
+	"settings.node_online",
 	"settings.storage_move_conflict",
 	"too_many_requests",
 	"unauthorized",

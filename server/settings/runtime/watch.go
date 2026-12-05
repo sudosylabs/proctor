@@ -211,5 +211,5 @@ func (w *Watcher) record(ctx context.Context) error {
 	if err := w.persistence.UpsertNode(ctx, &w.node); err != nil {
 		return err
 	}
-	return w.persistence.DeleteInactiveNodes(ctx)
+	return w.persistence.DeleteForgottenNodes(ctx)
 }

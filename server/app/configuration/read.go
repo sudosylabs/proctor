@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
+	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
@@ -24,11 +25,18 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
+// ExecutionHostInventory reports the execution hosts in use. It is a port
+// because configuration must not import platform/executionhost.
+type ExecutionHostInventory interface {
+	Inventory(ctx context.Context) []environment.HostStatus
+}
+
 // Reads supplies the live information that settings previews and status use.
 type Reads struct {
-	Activity     store.SystemActivityStore
-	Installation store.InstallationStore
-	AccessPolicy store.AccessPolicyStore
+	Activity       store.SystemActivityStore
+	Installation   store.InstallationStore
+	AccessPolicy   store.AccessPolicyStore
+	ExecutionHosts ExecutionHostInventory
 }
 
 // EnableAPI attaches the live readers and the post-commit change callback.
@@ -75,7 +83,7 @@ type Activity struct {
 	LiveEnvironments int64 `json:"live_environments"`
 }
 
-// Status reports the live nodes and computed setup checklist.
+// Status reports the servers and computed setup checklist.
 type Status struct {
 	Pending   []store.PendingSettings
 	Nodes     []store.SettingsNode `json:"nodes"`
@@ -118,6 +126,17 @@ func (s *Service) List(ctx context.Context, inv invocation.Invocation) ([]Catego
 		views = append(views, view)
 	}
 	return views, nil
+}
+
+// ExecutionHosts reads the current execution host inventory as seen by this node.
+func (s *Service) ExecutionHosts(ctx context.Context, inv invocation.Invocation) ([]environment.HostStatus, error) {
+	if err := s.authorize(ctx, inv, model.ActionSettingsView); err != nil {
+		return nil, err
+	}
+	if s.reads.ExecutionHosts == nil {
+		return []environment.HostStatus{}, nil
+	}
+	return s.reads.ExecutionHosts.Inventory(ctx), nil
 }
 
 // Get reads the current masked value of a category.
@@ -267,12 +286,12 @@ func sameValidationMember(jsonKey, validatorName string) bool {
 	return strings.EqualFold(jsonKey, strings.ReplaceAll(validatorName, "_", ""))
 }
 
-// Status reads the serving nodes and computes the setup checklist.
+// Status reads the servers and computes the setup checklist.
 func (s *Service) Status(ctx context.Context, inv invocation.Invocation) (Status, error) {
 	if err := s.authorize(ctx, inv, model.ActionSettingsView); err != nil {
 		return Status{}, err
 	}
-	nodes, err := s.persistence.ListLiveNodes(ctx)
+	nodes, err := s.persistence.ListNodes(ctx)
 	if err != nil {
 		return Status{}, err
 	}
@@ -290,9 +309,9 @@ func (s *Service) Status(ctx context.Context, inv invocation.Invocation) (Status
 		return provider.Enabled
 	})
 	if initialized {
-		policy, err := s.reads.AccessPolicy.Get(ctx, 0)
-		if err != nil {
-			return Status{}, err
+		policy, policyErr := s.reads.AccessPolicy.Get(ctx, 0)
+		if policyErr != nil {
+			return Status{}, policyErr
 		}
 		signIn = signIn || policy.Policy.LocalLoginEnabled
 	}
@@ -300,11 +319,17 @@ func (s *Service) Status(ctx context.Context, inv invocation.Invocation) (Status
 	if err != nil {
 		return Status{}, err
 	}
+	online := 0
+	for _, node := range nodes {
+		if node.State == store.SettingsNodeOnline {
+			online++
+		}
+	}
 	return Status{Nodes: nodes, Pending: pending, Checklist: []ChecklistItem{
 		{Key: "public_url", Done: cfg.Server.PublicURL != config.Default().Server.PublicURL},
 		{Key: "mail", Done: cfg.Mail.Enabled},
 		{Key: "sign_in", Done: signIn},
-		{Key: "shared_file_storage", Done: len(nodes) <= 1 || cfg.VFS.Backend == "s3"},
+		{Key: "shared_file_storage", Done: online <= 1 || cfg.VFS.Backend == "s3"},
 		{Key: "setup_secret", Done: initialized || cfg.Authentication.Bootstrap.Secret != ""},
 	}}, nil
 }

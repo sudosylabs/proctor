@@ -220,8 +220,8 @@ func (m *Module) ServingAddress(address string) bool {
 }
 
 // ReloadCertificates reloads the metrics listener's operator-managed TLS key
-// pair, as the main listener's does on SIGHUP. On failure the previous pair
-// stays in service. It is a no-op before Start and without TLS.
+// pair immediately. On failure the previous pair stays in service. It is a
+// no-op before Start and without TLS.
 func (m *Module) ReloadCertificates() error {
 	if m == nil {
 		return nil

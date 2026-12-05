@@ -120,10 +120,31 @@ type SettingsHistoryReseal struct {
 	Ring *settings.SettingsSealer
 }
 
+type SettingsNodeState string
+
+const (
+	SettingsNodeOnline  SettingsNodeState = "online"
+	SettingsNodeStopped SettingsNodeState = "stopped"
+	SettingsNodeOffline SettingsNodeState = "offline"
+)
+
+// SettingsNodeRetention keeps the last reported state available after a node stops serving.
+const SettingsNodeRetention = 7 * 24 * time.Hour
+
+const SettingsForgetNodeOperation = "settings.forget_node"
+
+type SettingsNodeForget struct {
+	Hostname     string
+	AuditEventID model.AuditEventID
+	AuditAt      time.Time
+}
+
 type SettingsNode struct {
 	DataKeyID        string             `json:"-"`
 	SettingsKeyID    string             `json:"settings_key_id"`
 	StartedAt        time.Time          `json:"-"`
+	LastSeenAt       time.Time          `json:"-"`
+	State            SettingsNodeState  `json:"state"`
 	NodeID           string             `json:"id"`
 	Hostname         string             `json:"hostname"`
 	AdvertiseAddress string             `json:"advertised_address"`
@@ -158,7 +179,7 @@ type SettingsStore interface {
 	Save(context.Context, *SettingsSave) (SettingsCategory, error)
 	ListHistory(ctx context.Context, category string) ([]SettingsHistory, error)
 	ListHistoryPage(ctx context.Context, category string, before int64, limit int) ([]SettingsHistory, error)
-	ListLiveNodes(context.Context) ([]SettingsNode, error)
+	ListNodes(context.Context) ([]SettingsNode, error)
 	GetRevision(ctx context.Context, category string, revision int64) (SettingsRevision, error)
 	PreviousRevision(ctx context.Context, category string, before int64) (SettingsRevision, error)
 	Seed(context.Context, *SettingsSeed) (bool, error)
@@ -169,7 +190,8 @@ type SettingsStore interface {
 	FinishSettingsDataKey(context.Context, SettingsDataKeyRotation) error
 	// UpsertNode fills StartedAt with the first persisted database time.
 	UpsertNode(context.Context, *SettingsNode) error
-	DeleteInactiveNodes(context.Context) error
+	DeleteForgottenNodes(context.Context) error
+	ForgetNode(context.Context, *SettingsNodeForget, *CommandIdempotency) error
 	GetCertificate(ctx context.Context, name string) ([]byte, error)
 	PutCertificate(context.Context, *SettingsCertificate) error
 	DeleteCertificate(ctx context.Context, name string) error

@@ -43,13 +43,15 @@ type TestingOverrides struct {
 	ServiceEnvironment ServiceEnvironment
 	Configuration      *config.Store
 	NodeID             string
-	Logger             *logging.Logger
-	Persistence        store.Store
-	StoreRetry         *retrylayer.Policy
-	StoreMetrics       timerlayer.Recorder
-	StoreLocalCache    localcachelayer.Cache
-	StoreCachePolicy   *localcachelayer.Policy
-	StoreCacheMetrics  localcachelayer.Recorder
+	// Hostname lets tests run multiple server instances on one host.
+	Hostname          string
+	Logger            *logging.Logger
+	Persistence       store.Store
+	StoreRetry        *retrylayer.Policy
+	StoreMetrics      timerlayer.Recorder
+	StoreLocalCache   localcachelayer.Cache
+	StoreCachePolicy  *localcachelayer.Policy
+	StoreCacheMetrics localcachelayer.Recorder
 	// A nil MailMetrics keeps the production recorder.
 	MailMetrics mail.DeliveryRecorder
 	Cache       platform.Cache

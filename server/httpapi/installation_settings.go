@@ -17,6 +17,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/configuration"
+	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
@@ -25,6 +26,8 @@ import (
 )
 
 type settingsService interface {
+	ForgetNode(context.Context, invocation.Invocation, string, string) error
+	ExecutionHosts(context.Context, invocation.Invocation) ([]environment.HostStatus, error)
 	Schedule(context.Context, invocation.Invocation, config.Category, json.RawMessage, map[string]int64) (configuration.ChangeResult, error)
 	CancelPending(context.Context, invocation.Invocation, string) error
 	Schema(context.Context, invocation.Invocation) ([]config.SettingsDescription, error)
@@ -122,6 +125,9 @@ type settingsStatusResponse struct {
 }
 
 type settingsNodeResponse struct {
+	State            store.SettingsNodeState    `json:"state"`
+	StartedAt        string                     `json:"started_at"`
+	LastSeenAt       string                     `json:"last_seen_at"`
 	ID               string                     `json:"id"`
 	SettingsKeyID    string                     `json:"settings_key_id"`
 	Hostname         string                     `json:"hostname"`
@@ -211,6 +217,16 @@ func settingsResource(service settingsService) route.Resource {
 		endpoint(http.MethodGet, "/settings/schema", common, h.schema),
 		endpoint(http.MethodDelete, "/settings/pending/{pending_id}", append(append([]string{}, byCategory...), "settings.revision_conflict"), h.cancelPending),
 		endpoint(http.MethodGet, "/settings/status", common, h.status),
+		route.Endpoint{
+			Method:      http.MethodDelete,
+			Path:        "/settings/nodes/{hostname:hostname}",
+			Auth:        route.AuthStrongRecentSessionRequired,
+			Idempotency: route.IdempotencyRequired,
+			Errors: append(append([]string{}, byCategory...),
+				"settings.node_online", "request.invalid", "audit.unavailable", "audit.internal",
+				"idempotency.key_required", "idempotency.key_invalid", "idempotency.conflict", "idempotency.in_progress"),
+			Handle: h.forgetNode,
+		},
 		endpoint(http.MethodGet, "/settings", common, h.list),
 		endpoint(http.MethodGet, category, byCategory, h.get),
 		endpoint(http.MethodPost, category+"/preview", draft, h.preview),
@@ -532,6 +548,7 @@ func (h settingsHandlers) status(r route.Request) (route.Result, error) {
 			fallbacks = append(fallbacks, settingsFallbackResponse(fallback))
 		}
 		out.Nodes = append(out.Nodes, settingsNodeResponse{
+			State: node.State, StartedAt: model.FormatRFC3339(node.StartedAt), LastSeenAt: model.FormatRFC3339(node.LastSeenAt),
 			ID: node.NodeID, SettingsKeyID: node.SettingsKeyID, Hostname: node.Hostname,
 			AdvertiseAddress: node.AdvertiseAddress, AppliedRevisions: node.AppliedRevisions, ApplyErrors: node.ApplyErrors,
 			RestartPending: append([]string{}, node.RestartPending...), Fallbacks: fallbacks,
@@ -541,6 +558,16 @@ func (h settingsHandlers) status(r route.Request) (route.Result, error) {
 		out.Checklist = append(out.Checklist, settingsChecklistItem(item))
 	}
 	return settingsJSON(out), nil
+}
+
+func (h settingsHandlers) forgetNode(r route.Request) (route.Result, error) {
+	if err := h.unavailable(); err != nil {
+		return route.Result{}, err
+	}
+	if err := h.service.ForgetNode(r.Context, r.Invocation(), r.Params["hostname"], r.IdempotencyKey); err != nil {
+		return route.Result{}, settingsPresentationError(err)
+	}
+	return route.NoContent(), nil
 }
 
 func settingsSaved(result configuration.ChangeResult) route.Result {

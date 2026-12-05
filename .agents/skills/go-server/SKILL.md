@@ -152,8 +152,10 @@ small immutable policies.
   `server/shutdown.go` under one timeout; don't add a second drain.
 - **Readiness** probes are bounded and cheap, and never name the failing
   dependency publicly.
-- **Config** is one operator-owned JSON file, overlaid by `PROCTOR_*`
-  variables. `SIGHUP` reloads only `Log` and `Authentication.External`.
+- **Config** lives in the database as sealed settings revisions, and three
+  `PROCTOR_*` variables bootstrap a node. A category applies live or on restart,
+  as `isLiveCategory` in `server/config/description.go` decides. There is no
+  SIGHUP reload.
 - **The database pool** needs at least 2 connections, because migration holds
   two.
 - **Build environment:** an untagged binary is production; `dev` needs

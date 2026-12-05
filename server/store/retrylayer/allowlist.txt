@@ -271,11 +271,11 @@ SettingsStore.DatabaseCapacity                             always
 SettingsStore.ListCategories                               always
 SettingsStore.ListHistory                                  always
 SettingsStore.ListHistoryPage                              always
-SettingsStore.ListLiveNodes                               always
+SettingsStore.ListNodes                               always
 SettingsStore.GetRevision                                  always
 SettingsStore.PreviousRevision                             always
 SettingsStore.ListKeys                                     always
 SettingsStore.UpsertNode                                   always
-SettingsStore.DeleteInactiveNodes                          always
+SettingsStore.DeleteForgottenNodes                          always
 SettingsStore.GetCertificate                               always
 SettingsStore.DeleteCertificate                            always

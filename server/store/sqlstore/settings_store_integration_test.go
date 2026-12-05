@@ -213,7 +213,7 @@ func TestSettingsDataKeyFinishWaitsForOldLiveNodesUsingDatabaseClock(t *testing.
 	require.NoError(t, err)
 	require.Len(t, copies, 1)
 
-	node := store.SettingsNode{NodeID: model.NewID(), SettingsKeyID: seed.WrappingKey.ID(), DataKeyID: copies[0].DataKeyID}
+	node := store.SettingsNode{NodeID: model.NewID(), Hostname: "rotate-key", SettingsKeyID: seed.WrappingKey.ID(), DataKeyID: copies[0].DataKeyID}
 	_, err = db.ServingNodeLease().Upsert(ctx, &store.ServingNodeLeaseClaim{NodeID: node.NodeID, LeaseID: model.NewID(), Lifetime: time.Minute})
 	require.NoError(t, err)
 	require.NoError(t, persistence.UpsertNode(ctx, &node))
@@ -242,13 +242,14 @@ func TestSettingsDataKeyFinishWaitsForOldLiveNodesUsingDatabaseClock(t *testing.
 	}
 	require.NoError(t, persistence.ResealSettingsHistoryAndCertificates(ctx, store.SettingsHistoryReseal{Ring: ring}))
 	require.ErrorContains(t, persistence.FinishSettingsDataKey(ctx, rotation), "a live node uses an earlier data key")
-	live, err := persistence.ListLiveNodes(ctx)
+	live, err := persistence.ListNodes(ctx)
 	require.NoError(t, err)
 	require.Len(t, live, 1)
 
 	storetest.AdvanceClock(t, db, 2*time.Minute)
-	live, err = persistence.ListLiveNodes(ctx)
+	live, err = persistence.ListNodes(ctx)
 	require.NoError(t, err)
-	require.Empty(t, live)
+	require.Len(t, live, 1)
+	require.Equal(t, store.SettingsNodeOffline, live[0].State)
 	require.NoError(t, persistence.FinishSettingsDataKey(ctx, rotation))
 }

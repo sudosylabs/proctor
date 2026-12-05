@@ -50,10 +50,14 @@ Exam-affecting changes can wait until no exam is running. Installation status re
 
 ## What reloads
 
-`Log` and `Authentication.External` apply on running nodes. Other settings
-apply on restart. A node records the revisions it is running and any
-categories waiting for restart. PostgreSQL notifications prompt nodes to
-check for new revisions. They also check periodically.
+`FileContent`, `Execution`, `Assistant`, `Authentication`, `Localization`,
+`Log`, `Mail`, `Metrics` and `Tracing` apply while the server runs. All other
+categories require a restart. The schema marks each field with `apply: live`
+or `apply: restart`. See the [operator settings table](../operator/configuration-and-secrets.mdx#change-settings-from-desktop).
+
+A node records the revisions it is running and any categories waiting for
+restart. PostgreSQL notifications prompt nodes to check for new revisions.
+They also check periodically.
 
 Runtime node IDs are generated on each start. The optional
 `PROCTOR_CLUSTER_ADVERTISE_ADDRESS` names a node's address when auto-detection

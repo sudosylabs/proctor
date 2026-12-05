@@ -152,7 +152,7 @@ func openRuntimeInfrastructure(
 	overrides TestingOverrides,
 	schema schemaPolicy,
 ) (result ownedInfrastructure, resultErr error) {
-	result = ownedInfrastructure{nodeID: model.NewID(), resources: platform.OwnedResources{
+	result = ownedInfrastructure{nodeID: model.NewID(), hostname: overrides.Hostname, resources: platform.OwnedResources{
 		Configuration: overrides.Configuration,
 		Logger:        overrides.Logger,
 		Persistence:   overrides.Persistence,
@@ -225,9 +225,15 @@ func openRuntimeInfrastructure(
 func (i *ownedInfrastructure) acquireConfigurationAndLogger(
 	ctx context.Context, environment config.Environment, schema schemaPolicy,
 ) error {
-	i.hostname, _ = os.Hostname()
 	if i.resources.Cluster != nil {
 		i.nodeID = i.resources.Cluster.NodeID()
+	}
+	if i.hostname == "" {
+		hostname, err := os.Hostname()
+		if err != nil || hostname == "" {
+			hostname = i.nodeID
+		}
+		i.hostname = hostname
 	}
 
 	if i.resources.Logger == nil {

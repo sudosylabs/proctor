@@ -23661,6 +23661,7 @@
           "settings.data_key_conflict",
           "settings.editing_unavailable",
           "settings.invalid",
+          "settings.node_online",
           "settings.not_found",
           "settings.revision_conflict",
           "settings.storage_move_conflict",
@@ -27649,6 +27650,100 @@
           "sitting_count",
           "matching_sitting_count",
           "sitting_summary"
+        ],
+        "type": "object"
+      },
+      "ExecutionHostListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionHostResponse"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "$ref": "#/components/schemas/NextCursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ExecutionHostResources": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu_millis": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "disk_bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "memory_bytes": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cpu_millis",
+          "memory_bytes",
+          "disk_bytes"
+        ],
+        "type": "object"
+      },
+      "ExecutionHostResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "free": {
+            "$ref": "#/components/schemas/ExecutionHostResources",
+            "description": "Resources available on the host now."
+          },
+          "grant_max": {
+            "$ref": "#/components/schemas/ExecutionHostResources",
+            "description": "Resources one machine may request. A zero value means the host sets no per-machine limit for that resource."
+          },
+          "images": {
+            "description": "Available image names in sorted order.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "Name in Execution settings.",
+            "type": "string"
+          },
+          "networks": {
+            "description": "Available network policies in sorted order.",
+            "items": {
+              "enum": [
+                "allowlist",
+                "none"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "reachable": {
+            "description": "Whether the serving node received a readiness report. If false, usable is false, both arrays are empty, and resource values are zero.",
+            "type": "boolean"
+          },
+          "usable": {
+            "description": "Whether the host accepts new placements.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "reachable",
+          "usable",
+          "images",
+          "networks",
+          "free",
+          "grant_max"
         ],
         "type": "object"
       },
@@ -38710,16 +38805,18 @@
               "minimum": 0,
               "type": "integer"
             },
+            "description": "Applied revisions. For stopped and offline servers these are the last known values.",
             "type": "object"
           },
           "apply_errors": {
             "additionalProperties": {
               "type": "string"
             },
-            "description": "A stable failure code per category this node could not apply.",
+            "description": "A stable failure code per category this node could not apply. Last known values for stopped and offline servers.",
             "type": "object"
           },
           "fallbacks": {
+            "description": "Fallbacks to earlier revisions. Last known values for stopped and offline servers.",
             "items": {
               "additionalProperties": false,
               "properties": {
@@ -38747,12 +38844,20 @@
             "type": "array"
           },
           "hostname": {
+            "description": "Identity of the server across restarts.",
             "type": "string"
           },
           "id": {
+            "description": "Node ID of the server's most recent run. A restart generates a new ID.",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "description": "Current database time for an online server, shutdown time for a stopped server, or the latest report or lease renewal for an offline server.",
+            "format": "date-time",
             "type": "string"
           },
           "pending_restarts": {
+            "description": "Categories awaiting restart. Last known values for stopped and offline servers.",
             "items": {
               "$ref": "#/components/schemas/SettingsCategoryKey"
             },
@@ -38761,12 +38866,29 @@
           "settings_key_id": {
             "pattern": "^[0-9a-f]{32}$",
             "type": "string"
+          },
+          "started_at": {
+            "description": "When the server's most recent run started reporting settings.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "Online means the node holds a serving lease. Stopped means it released its lease on shutdown. Offline means it has no live lease and did not report a stop.",
+            "enum": [
+              "online",
+              "stopped",
+              "offline"
+            ],
+            "type": "string"
           }
         },
         "required": [
           "id",
           "settings_key_id",
           "hostname",
+          "state",
+          "started_at",
+          "last_seen_at",
           "advertised_address",
           "applied_revisions",
           "apply_errors",
@@ -62173,6 +62295,87 @@
         "x-proctor-idempotency": "required"
       }
     },
+    "/api/v1/execution-hosts": {
+      "get": {
+        "description": "Lists hosts in the current Execution settings revision in name order, as seen by the serving node. Hosts that did not respond are included. The list is empty when execution is disabled or this node runs no environments. Requires a System Administrator session with settings.view.",
+        "operationId": "listExecutionHosts",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionHostListResponse"
+                }
+              }
+            },
+            "description": "A page of execution hosts",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/PrivateNoStore"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List the execution hosts",
+        "tags": [
+          "Settings"
+        ],
+        "x-proctor-auth": "session_required",
+        "x-proctor-error-codes": [
+          "authorization.denied",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "settings.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
     "/api/v1/institution": {
       "get": {
         "description": "Returns the one Institution this Proctor installation serves, to a caller allowed to see it. An installation always serves exactly one Institution. The response contains no deployment secrets or infrastructure settings.",
@@ -68026,6 +68229,109 @@
         "x-proctor-idempotency": "none"
       }
     },
+    "/api/v1/settings/nodes/{hostname}": {
+      "delete": {
+        "description": "Removes a stopped or offline server's retained status by hostname. An online server cannot be removed. Requires cluster_settings.manage, a strong recent System Administrator session, and an Idempotency-Key. The removal is audited.",
+        "operationId": "forgetSettingsNode",
+        "parameters": [
+          {
+            "description": "Hostname in the settings status response.",
+            "in": "path",
+            "name": "hostname",
+            "required": true,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/RequiredIdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Server removed from settings status",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Remove a server from settings status",
+        "tags": [
+          "Settings"
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "Shell",
+            "source": "curl --fail-with-body \\\n  --request DELETE \\\n  --url 'https://proctor.example.edu/api/v1/settings/nodes/proctor-5.internal.example.edu' \\\n  --header 'Authorization: Bearer \u003cinteractive-system-administrator-session\u003e' \\\n  --header 'Idempotency-Key: docs-forget-server-001'"
+          }
+        ],
+        "x-proctor-auth": "strong_recent_session_required",
+        "x-proctor-error-codes": [
+          "authorization.denied",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "resource.not_found",
+          "settings.unavailable",
+          "settings.not_found",
+          "settings.node_online",
+          "request.invalid",
+          "audit.unavailable",
+          "audit.internal",
+          "idempotency.key_required",
+          "idempotency.key_invalid",
+          "idempotency.conflict",
+          "idempotency.in_progress",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "authentication.csrf.invalid",
+          "authentication.strong_required",
+          "authentication.reauthentication_required"
+        ],
+        "x-proctor-idempotency": "required"
+      }
+    },
     "/api/v1/settings/pending/{pending_id}": {
       "delete": {
         "description": "Cancels a pending change. Requires the author's session or the category manage permission.",
@@ -68190,7 +68496,7 @@
     },
     "/api/v1/settings/status": {
       "get": {
-        "description": "Returns live nodes with their applied revisions, pending restarts, and fallbacks. Includes the computed setup checklist.",
+        "description": "Returns online, stopped, and offline servers keyed by hostname. Online servers appear first, followed by the other servers in descending order of last seen, with hostname breaking ties. Stopped and offline entries are retained for seven days from last seen unless a System Administrator removes them earlier. Includes the computed setup checklist.",
         "operationId": "getInstallationSettingsStatus",
         "responses": {
           "200": {
@@ -68201,7 +68507,7 @@
                 }
               }
             },
-            "description": "Get live settings status",
+            "description": "Installation settings status",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/PrivateNoStore"
@@ -68238,7 +68544,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Get live settings status",
+        "summary": "Get installation settings status",
         "tags": [
           "Settings"
         ],

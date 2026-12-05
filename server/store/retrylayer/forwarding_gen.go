@@ -1220,9 +1220,9 @@ func (s *settingsStore) ListHistoryPage(ctx context.Context, category string, be
 	})
 }
 
-func (s *settingsStore) ListLiveNodes(ctx context.Context) ([]store.SettingsNode, error) {
+func (s *settingsStore) ListNodes(ctx context.Context) ([]store.SettingsNode, error) {
 	return retryCall1(ctx, s.layer, func() ([]store.SettingsNode, error) {
-		return s.SettingsStore.ListLiveNodes(ctx)
+		return s.SettingsStore.ListNodes(ctx)
 	})
 }
 
@@ -1250,9 +1250,9 @@ func (s *settingsStore) UpsertNode(ctx context.Context, arg1 *store.SettingsNode
 	})
 }
 
-func (s *settingsStore) DeleteInactiveNodes(ctx context.Context) error {
+func (s *settingsStore) DeleteForgottenNodes(ctx context.Context) error {
 	return retryCall0(ctx, s.layer, func() error {
-		return s.SettingsStore.DeleteInactiveNodes(ctx)
+		return s.SettingsStore.DeleteForgottenNodes(ctx)
 	})
 }
 

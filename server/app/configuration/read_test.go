@@ -14,6 +14,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/access/accesstest"
+	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
@@ -137,8 +140,12 @@ func (s *checklistStore) ListPending(context.Context) ([]store.PendingSettings, 
 	return nil, nil
 }
 
-func (s *checklistStore) ListLiveNodes(context.Context) ([]store.SettingsNode, error) {
-	return make([]store.SettingsNode, s.nodes), nil
+func (s *checklistStore) ListNodes(context.Context) ([]store.SettingsNode, error) {
+	nodes := make([]store.SettingsNode, s.nodes, s.nodes+2)
+	for i := range nodes {
+		nodes[i].State = store.SettingsNodeOnline
+	}
+	return append(nodes, store.SettingsNode{State: store.SettingsNodeOffline}, store.SettingsNode{State: store.SettingsNodeStopped}), nil
 }
 
 type checklistInstallation struct {
@@ -235,4 +242,55 @@ func TestSettingsSetupChecklist(t *testing.T) {
 			require.ElementsMatch(t, test.done, done)
 		})
 	}
+}
+
+type inventorySpy struct {
+	hosts []environment.HostStatus
+	calls int
+}
+
+func (s *inventorySpy) Inventory(context.Context) []environment.HostStatus {
+	s.calls++
+	return s.hosts
+}
+
+func TestExecutionHostsAuthorizesAndAuditsTheRead(t *testing.T) {
+	t.Parallel()
+	admin, outsider := model.NewUserID(), model.NewUserID()
+	fixture := accesstest.New(t, accesstest.Options{Grants: []accesstest.Grant{
+		{UserID: admin, Actions: []model.Action{model.ActionSettingsView}},
+		{UserID: outsider, Actions: []model.Action{model.ActionInstitutionManage}},
+	}})
+	session := func(id model.UserID) invocation.Invocation {
+		return invocation.New(model.Principal{
+			UserID: id, SessionID: model.NewSessionID(), CredentialID: model.PrincipalCredentialID(model.NewID()),
+			CredentialType: model.CredentialSessionAccess, AuthenticationMethod: "password",
+			AuthenticationStrength: model.AuthenticationSingleFactor, AuthenticatedAt: model.NowUTC().Add(-time.Hour),
+			ClientType: model.SessionClientWeb,
+		}, model.RequestMetadata{})
+	}
+	spy := &inventorySpy{hosts: []environment.HostStatus{
+		{HostReport: environment.HostReport{Name: "exec-ready", Usable: true}, Reachable: true},
+	}}
+	service := New(nil, nil, fixture.Authorizer, time.Now)
+	service.EnableAPI(Reads{ExecutionHosts: spy}, nil)
+
+	_, err := service.ExecutionHosts(t.Context(), session(outsider))
+	require.True(t, apperror.Is(err, "authorization.denied"), "%v", err)
+	require.Zero(t, spy.calls)
+
+	hosts, err := service.ExecutionHosts(t.Context(), session(admin))
+	require.NoError(t, err)
+	require.Equal(t, spy.hosts, hosts)
+	require.Equal(t, 1, spy.calls)
+	events := fixture.Audits.Decisions()
+	require.Len(t, events, 2)
+	require.Equal(t, string(model.ActionSettingsView), events[1].Action)
+	require.Equal(t, model.AuditStatusSuccess, events[1].Status)
+	require.Empty(t, fixture.Audits.Attempts())
+
+	service.EnableAPI(Reads{}, nil)
+	hosts, err = service.ExecutionHosts(t.Context(), session(admin))
+	require.NoError(t, err)
+	require.Equal(t, []environment.HostStatus{}, hosts)
 }

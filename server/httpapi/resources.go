@@ -36,6 +36,7 @@ func productionResources(
 		systemResourceWithApplication(health, buildInfo, plugins, application.Identity, time.Now),
 		bootstrapResource(application.Identity),
 		settingsResource(settingsAPI),
+		executionHostsResource(settingsAPI),
 		accessPolicyResource(application.Administration),
 		desktopCompatibilityPolicyResource(application.Identity, application.DesktopPolicyPeople),
 		retentionPolicyResource(application.Administration),

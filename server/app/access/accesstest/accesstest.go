@@ -35,6 +35,8 @@ type Grant struct {
 // Options describe the records the authorizer decides over.
 type Options struct {
 	Grants []Grant
+	// InstitutionLookupError fails the singleton lookup before authorization.
+	InstitutionLookupError error
 	// Units are the academic units grants and resources may name. The
 	// fixture keeps its own copies, so parallel tests may share them: a copy
 	// with no institution joins the fixture's, and Fixture.Units returns the
@@ -156,7 +158,7 @@ func New(t testing.TB, options Options) *Fixture {
 		})
 	}
 
-	institutions := institutionStore{institution: institution}
+	institutions := institutionStore{institution: institution, lookupErr: options.InstitutionLookupError}
 	audits := &Audits{observe: observe}
 	auditor, err := access.NewAuditor(access.AuditorDependencies{Audits: audits, Institutions: institutions, NodeID: "test-node"})
 	require.NoError(t, err)
@@ -300,6 +302,7 @@ func (a *Audits) Complete(_ context.Context, completion *store.AuditCompletion) 
 type institutionStore struct {
 	store.InstitutionStore
 	institution *model.Institution
+	lookupErr   error
 }
 
 func (s institutionStore) Get(context.Context, model.InstitutionID) (*model.Institution, error) {
@@ -307,6 +310,9 @@ func (s institutionStore) Get(context.Context, model.InstitutionID) (*model.Inst
 }
 
 func (s institutionStore) GetSingleton(context.Context) (*model.Institution, error) {
+	if s.lookupErr != nil {
+		return nil, s.lookupErr
+	}
 	return s.institution, nil
 }
 

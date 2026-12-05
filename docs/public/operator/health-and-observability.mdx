@@ -49,6 +49,26 @@ last renewed lease expires. So a PostgreSQL interruption of about 15 seconds
 doesn't stop the node. These are the timings in the current implementation,
 not recommended alert thresholds.
 
+## Check server status
+
+`GET /api/v1/settings/status` identifies servers by hostname. Each entry
+shows when the server started, its current or most recent node ID, and when
+it was last seen.
+
+- `online` means the server holds a serving lease. Last seen is the time of
+  the status read.
+- `stopped` means the server released its lease during shutdown. Last seen
+  is when the lease was released.
+- `offline` means the server has no live lease and recorded no clean stop.
+  Last seen is the later of its latest settings report and its last lease
+  renewal.
+
+Entries for stopped and offline servers show their last known settings state
+and remain visible for seven days after they were last seen. A System
+Administrator can remove an entry earlier with the audited
+`DELETE /api/v1/settings/nodes/{hostname}` operation, a strong recent session,
+and an `Idempotency-Key`.
+
 ## Metrics
 
 Metrics have their own listener on each node, by default `127.0.0.1:8067`. It
@@ -62,9 +82,8 @@ If you bind the listener to anything other than loopback, the configuration
 must use static TLS and a random bearer token of 32 to 512 bytes. Keep the
 token through standard input with `proctor config set Metrics.BearerToken`.
 Don't put it in scrape URLs or logs. The scraper sends it as
-`Authorization: Bearer <token>`. On loopback the token is optional. Listener
-settings take effect only after a restart, and every `Metrics` field has a
-settings stored in PostgreSQL.
+`Authorization: Bearer <token>`. On loopback the token is optional. Metrics
+listener settings are stored in PostgreSQL and apply while the server runs.
 
 Add your own target labels in Prometheus. Proctor's labels never contain raw
 request or VFS paths, cache keys, host, node, User, Session or Exam
@@ -257,9 +276,12 @@ Jaeger that keeps them in memory. Open the Jaeger UI at
 3. Check PostgreSQL and the other dependencies the node needs, using their own
    trusted diagnostics, without printing credentials.
 4. Compare `proctor version --json` with the hosted build identity.
-5. In a cluster, check the stable Node ID, Redis and shared VFS, that the
-   Memberlist keys overlap, that bind and advertise addresses resolve, and that
-   peer versions are compatible.
+5. In a cluster, find each online node's current ID in the `nodes` array from
+   `GET /api/v1/settings/status`. Proctor generates the ID at startup, with
+   no setting to configure, and a restarted node has a new ID. Check Redis,
+   shared S3-compatible VFS, overlapping Memberlist keys, reachable bind and
+   advertise addresses, and compatible peer versions. Set
+   `PROCTOR_CLUSTER_ADVERTISE_ADDRESS` if automatic detection is unsuitable.
 6. Fix the dependency or configuration at fault, then restart and wait for
    readiness. Never force the load balancer to ignore readiness.
 

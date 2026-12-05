@@ -39,6 +39,8 @@ const (
 	// dialTimeout and readyTimeout bound connecting and one readiness call.
 	dialTimeout  = 15 * time.Second
 	readyTimeout = 5 * time.Second
+	// inventoryWait bounds the settings read even if a probe is still running.
+	inventoryWait = 5 * time.Second
 )
 
 // Dialer connects to one configured execution host.
@@ -75,13 +77,14 @@ type hostPool struct {
 }
 
 type host struct {
-	pools      int
-	config     config.ExecutionHost
-	client     execenv.Host
-	failedAt   time.Time
-	report     execenv.Report
-	reportErr  error
-	reportedAt time.Time
+	pools       int
+	config      config.ExecutionHost
+	client      execenv.Host
+	failedAt    time.Time
+	report      execenv.Report
+	reportErr   error
+	reportedAt  time.Time
+	inventoryMu sync.Mutex
 }
 
 var _ environment.Hosts = (*Hosts)(nil)

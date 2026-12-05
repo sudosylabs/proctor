@@ -4568,6 +4568,14 @@
     "translation": "This settings category cannot be edited in Desktop"
   },
   {
+    "id": "problem.settings.node_online.detail",
+    "translation": "The server still holds a serving lease. Stop it or wait for its lease to expire before removing it."
+  },
+  {
+    "id": "problem.settings.node_online.title",
+    "translation": "The server is online"
+  },
+  {
     "id": "problem.settings.storage_move_conflict.detail",
     "translation": "Changing the file storage location would leave existing files behind."
   },

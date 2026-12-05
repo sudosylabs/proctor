@@ -10,6 +10,7 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -138,8 +139,23 @@ func (s SQLServingNodeLeaseStore) Delete(ctx context.Context, input *store.Servi
 		if err := lockServingNodeLease(ctx, tx, nodeID, false); err != nil {
 			return struct{}{}, err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM serving_node_leases WHERE node_id = ? AND lease_id = ?`, nodeID, leaseID); err != nil {
+		var renewedAt time.Time
+		err := tx.Get(ctx, &renewedAt, `DELETE FROM serving_node_leases WHERE node_id = ? AND lease_id = ?
+			RETURNING updated_at`, nodeID, leaseID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return struct{}{}, nil
+		}
+		if err != nil {
 			return struct{}{}, fmt.Errorf("delete serving node lease: %w", err)
+		}
+		at, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return struct{}{}, err
+		}
+		_, err = tx.Exec(ctx, `UPDATE node_settings SET stopped_at = GREATEST(seen_at, ?, ?) WHERE node_id = ?`,
+			at, renewedAt, nodeID)
+		if err != nil {
+			return struct{}{}, fmt.Errorf("record stopped settings node: %w", err)
 		}
 		return struct{}{}, nil
 	})

@@ -37,7 +37,11 @@ Proctor for production.
   networks that should reach them.
 - The load balancer uses readiness and respects the drain.
 - When you use Memberlist, you have checked the shared PostgreSQL, Redis and
-  VFS, and that every node has a unique stable Node ID.
+  S3-compatible VFS, and set `PROCTOR_CLUSTER_ADVERTISE_ADDRESS` wherever
+  automatic address detection is unsuitable. Each node generates its ID at
+  startup with no setting to configure. Check the current IDs in the `nodes`
+  array from `GET /api/v1/settings/status`. A restarted node has a new ID.
+  Rehearse the [procedures to add and remove a node](./topology-and-dependencies.mdx#add-a-node-to-a-running-cluster).
 - Nobody presents the single-container Compose example from the repository as
   highly available.
 

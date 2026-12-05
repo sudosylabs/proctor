@@ -32,8 +32,18 @@ authentication. This example edits `Log`. The same workflow applies to every cat
    An invalid draft returns the preview's validation problems keyed by field
    path. A successful response gives the category and its new revision.
 6. Read `GET /api/v1/settings/status` to see which live nodes have applied
-   the revision. The response includes pending restarts, fallback revisions
-   and the setup checklist. An apply failure leaves the node at its previous working revision.
+   the revision. Check the entries with `state: online`. The response
+   includes pending restarts, fallback revisions, and the setup checklist.
+   An apply failure leaves the node at its previous working revision.
+
+The status response identifies servers by hostname. `online` means the
+server holds a serving lease, `stopped` means it released that lease during a
+clean shutdown, and `offline` means its lease expired without a clean stop.
+Stopped and offline servers show their last known settings state for seven
+days after `last_seen_at`. A System Administrator can remove either entry
+with the audited `DELETE /api/v1/settings/nodes/{hostname}` endpoint. Send an
+`Idempotency-Key` with a strong recent session. `settings.node_online` means
+the host is still serving.
 
 For an exam-affecting draft, send `apply_when_idle: true` with the save to defer it until exam activity clears. The response identifies the pending change. The worker rechecks the author's permission and revision map. Use `DELETE /api/v1/settings/pending/{pending_id}` to cancel it.
 

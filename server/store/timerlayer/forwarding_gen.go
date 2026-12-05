@@ -144,7 +144,7 @@ const (
 	methodDelete                                   methodName = "delete"
 	methodDeleteCertificate                        methodName = "delete_certificate"
 	methodDeleteExpired                            methodName = "delete_expired"
-	methodDeleteInactiveNodes                      methodName = "delete_inactive_nodes"
+	methodDeleteForgottenNodes                     methodName = "delete_forgotten_nodes"
 	methodDeleteLapsedExamCopies                   methodName = "delete_lapsed_exam_copies"
 	methodDeleteTerminalHistory                    methodName = "delete_terminal_history"
 	methodDeliverScreenClip                        methodName = "deliver_screen_clip"
@@ -179,6 +179,7 @@ const (
 	methodFinishSealing                            methodName = "finish_sealing"
 	methodFinishSettingsDataKey                    methodName = "finish_settings_data_key"
 	methodFinishWriter                             methodName = "finish_writer"
+	methodForgetNode                               methodName = "forget_node"
 	methodGet                                      methodName = "get"
 	methodGetAcademicUnitID                        methodName = "get_academic_unit_id"
 	methodGetActiveByHash                          methodName = "get_active_by_hash"
@@ -281,7 +282,6 @@ const (
 	methodListKeys                                 methodName = "list_keys"
 	methodListLifecycleDue                         methodName = "list_lifecycle_due"
 	methodListLive                                 methodName = "list_live"
-	methodListLiveNodes                            methodName = "list_live_nodes"
 	methodListLiveTimeline                         methodName = "list_live_timeline"
 	methodListMFAStates                            methodName = "list_mfa_states"
 	methodListMailRecipients                       methodName = "list_mail_recipients"
@@ -293,6 +293,7 @@ const (
 	methodListNames                                methodName = "list_names"
 	methodListNativeConditions                     methodName = "list_native_conditions"
 	methodListNoShows                              methodName = "list_no_shows"
+	methodListNodes                                methodName = "list_nodes"
 	methodListNotices                              methodName = "list_notices"
 	methodListOnboardingImportRows                 methodName = "list_onboarding_import_rows"
 	methodListOnboardingImports                    methodName = "list_onboarding_imports"
@@ -1759,9 +1760,9 @@ func (s *timedSettingsStore) ListHistoryPage(ctx context.Context, category strin
 	})
 }
 
-func (s *timedSettingsStore) ListLiveNodes(arg0 context.Context) ([]store.SettingsNode, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSettings, methodListLiveNodes), func(callCtx context.Context) ([]store.SettingsNode, error) {
-		return s.next.ListLiveNodes(callCtx)
+func (s *timedSettingsStore) ListNodes(arg0 context.Context) ([]store.SettingsNode, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSettings, methodListNodes), func(callCtx context.Context) ([]store.SettingsNode, error) {
+		return s.next.ListNodes(callCtx)
 	})
 }
 
@@ -1819,9 +1820,15 @@ func (s *timedSettingsStore) UpsertNode(arg0 context.Context, arg1 *store.Settin
 	})
 }
 
-func (s *timedSettingsStore) DeleteInactiveNodes(arg0 context.Context) error {
-	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateSettings, methodDeleteInactiveNodes), func(callCtx context.Context) error {
-		return s.next.DeleteInactiveNodes(callCtx)
+func (s *timedSettingsStore) DeleteForgottenNodes(arg0 context.Context) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateSettings, methodDeleteForgottenNodes), func(callCtx context.Context) error {
+		return s.next.DeleteForgottenNodes(callCtx)
+	})
+}
+
+func (s *timedSettingsStore) ForgetNode(arg0 context.Context, arg1 *store.SettingsNodeForget, arg2 *store.CommandIdempotency) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateSettings, methodForgetNode), func(callCtx context.Context) error {
+		return s.next.ForgetNode(callCtx, arg1, arg2)
 	})
 }
 

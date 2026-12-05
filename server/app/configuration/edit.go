@@ -42,11 +42,18 @@ type Service struct {
 	changed     func(context.Context, store.SettingsCategory)
 	auditor     *access.Auditor
 	notify      func(context.Context, model.Resource, model.UserID, store.SettingsCategory, []string)
+
+	recentAuthenticationTTL func() time.Duration
 }
 
 // New constructs the shared configuration use case.
 func New(persistence store.SettingsStore, sealer *settings.SettingsSealer, authorizer *access.Authorizer, now func() time.Time) *Service {
 	return &Service{persistence: persistence, sealer: sealer, authorizer: authorizer, now: now}
+}
+
+// SetRecentAuthenticationTTL supplies the running sign-in window for server removal.
+func (s *Service) SetRecentAuthenticationTTL(ttl func() time.Duration) {
+	s.recentAuthenticationTTL = ttl
 }
 
 // GetField reads a setting with stored secrets masked.
@@ -134,11 +141,8 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 
 	author := store.SettingsAuthor{Kind: store.SettingsAuthorOperator, OSUser: inv.OSUser()}
 	if author.OSUser == "" {
-		if s.authorizer == nil {
-			return ChangeResult{}, apperror.New("authorization.denied")
-		}
 		var err error
-		institution, err = s.authorizer.AuthorizeInstitution(ctx, inv, model.Action(category.ManagePermission()))
+		institution, err = s.authorizeInstitution(ctx, inv, model.Action(category.ManagePermission()))
 		if err != nil {
 			return ChangeResult{}, err
 		}
@@ -334,11 +338,19 @@ func (s *Service) authorize(ctx context.Context, inv invocation.Invocation, acti
 	if inv.OSUser() != "" {
 		return nil
 	}
-	if s.authorizer == nil {
-		return apperror.New("authorization.denied")
-	}
-	_, err := s.authorizer.AuthorizeInstitution(ctx, inv, action)
+	_, err := s.authorizeInstitution(ctx, inv, action)
 	return err
+}
+
+func (s *Service) authorizeInstitution(ctx context.Context, inv invocation.Invocation, action model.Action) (model.Resource, error) {
+	if s.authorizer == nil {
+		return model.Resource{}, apperror.New("authorization.denied")
+	}
+	resource, err := s.authorizer.AuthorizeInstitution(ctx, inv, action)
+	if apperror.Is(err, "administration.unavailable") {
+		return model.Resource{}, apperror.New("authorization.unavailable").Wrap(err)
+	}
+	return resource, err
 }
 
 func (s *Service) current(ctx context.Context, category config.Category) (store.SettingsCategory, error) {

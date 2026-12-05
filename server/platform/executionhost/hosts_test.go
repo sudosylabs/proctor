@@ -9,9 +9,11 @@ package executionhost
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -352,4 +354,104 @@ func TestRotatedCredentialsReachExistingGrant(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, before.Epoch(), after.Epoch())
 	require.Equal(t, host, used[len(used)-1])
+}
+
+type inventoryClient struct {
+	execenv.Host
+	ready func(context.Context) (execenv.Report, error)
+}
+
+func (c inventoryClient) Capabilities() execenv.Capabilities {
+	return execenv.Capabilities{Isolated: true}
+}
+
+func (c inventoryClient) Ready(ctx context.Context) (execenv.Report, error) {
+	return c.ready(ctx)
+}
+
+func TestInventoryListsEveryHostAndReusesReadiness(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		readyCalls := 0
+		hosts, err := New(Config{
+			Revision: 7,
+			Hosts:    []config.ExecutionHost{{Name: "exec-ready"}, {Name: "exec-down"}, {Name: "exec-draining"}},
+			Dial: func(_ context.Context, host config.ExecutionHost) (execenv.Host, error) {
+				if host.Name == "exec-down" {
+					return nil, errors.New("dial failed")
+				}
+				return inventoryClient{ready: func(context.Context) (execenv.Report, error) {
+					usable := host.Name == "exec-ready"
+					if usable {
+						readyCalls++
+					}
+					return execenv.Report{Usable: usable, Isolation: execenv.IsolationVM}, nil
+				}}, nil
+			},
+		})
+		require.NoError(t, err)
+		defer hosts.Close()
+
+		want := []environment.HostStatus{
+			{HostReport: environment.HostReport{Name: "exec-ready", Revision: 7, Usable: true}, Reachable: true},
+			{HostReport: environment.HostReport{Name: "exec-down", Revision: 7}},
+			{HostReport: environment.HostReport{Name: "exec-draining", Revision: 7}, Reachable: true},
+		}
+		require.Equal(t, want, hosts.Inventory(t.Context()))
+		time.Sleep(time.Second)
+		require.Equal(t, want, hosts.Inventory(t.Context()))
+		require.Equal(t, 1, readyCalls)
+
+		require.NoError(t, hosts.Apply(8, nil))
+		require.Equal(t, []environment.HostStatus{}, hosts.Inventory(t.Context()))
+	})
+}
+
+func TestInventoryReturnsWhileLateProbeFillsCache(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		unblock := make(chan struct{})
+		hosts, err := New(Config{
+			Hosts: []config.ExecutionHost{{Name: "exec-slow"}, {Name: "exec-fast"}},
+			Dial: func(_ context.Context, host config.ExecutionHost) (execenv.Host, error) {
+				return inventoryClient{ready: func(context.Context) (execenv.Report, error) {
+					if host.Name == "exec-slow" {
+						<-unblock
+					}
+					return execenv.Report{Usable: true, Isolation: execenv.IsolationVM}, nil
+				}}, nil
+			},
+		})
+		require.NoError(t, err)
+		defer hosts.Close()
+
+		start := time.Now()
+		first := hosts.Inventory(t.Context())
+		elapsed := time.Since(start)
+		close(unblock)
+		synctest.Wait()
+		require.LessOrEqual(t, elapsed, inventoryWait)
+		require.False(t, first[0].Reachable)
+		require.True(t, first[1].Reachable)
+
+		second := hosts.Inventory(t.Context())
+		require.True(t, second[0].Reachable)
+		require.True(t, second[0].Usable)
+		require.False(t, first[0].Reachable, "a late probe cannot change the returned snapshot")
+	})
+}
+
+func TestInventoryMarksAnUnisolatedReportUnusableInProduction(t *testing.T) {
+	hosts, err := New(Config{
+		Hosts: []config.ExecutionHost{{Name: "exec-unisolated"}},
+		Dial: func(context.Context, config.ExecutionHost) (execenv.Host, error) {
+			return inventoryClient{ready: func(context.Context) (execenv.Report, error) {
+				return execenv.Report{Usable: true, Isolation: execenv.IsolationNone}, nil
+			}}, nil
+		},
+	})
+	require.NoError(t, err)
+	defer hosts.Close()
+
+	require.Equal(t, []environment.HostStatus{
+		{HostReport: environment.HostReport{Name: "exec-unisolated"}, Reachable: true},
+	}, hosts.Inventory(t.Context()))
 }

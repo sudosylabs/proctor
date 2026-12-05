@@ -55,13 +55,13 @@ func TestSettingsStorageMoveRequiresEmptyInstallation(t *testing.T) {
 	}
 	cfg.VFS.S3.Bucket = "new-bucket"
 	require.NoError(t, save("VFS.S3.Bucket"))
-	node := store.SettingsNode{NodeID: model.NewID(), SettingsKeyID: seed.WrappingKey.ID(), DataKeyID: keys[0].DataKeyID, AppliedRevisions: map[string]int64{"VFS": 1}}
+	node := store.SettingsNode{NodeID: model.NewID(), Hostname: "storage-first", SettingsKeyID: seed.WrappingKey.ID(), DataKeyID: keys[0].DataKeyID, AppliedRevisions: map[string]int64{"VFS": 1}}
 	lease := store.ServingNodeLeaseClaim{NodeID: node.NodeID, LeaseID: model.NewID(), Lifetime: time.Minute}
 	_, err = db.ServingNodeLease().Upsert(ctx, &lease)
 	require.NoError(t, err)
 	require.NoError(t, persistence.UpsertNode(ctx, &node))
 	second := node
-	second.NodeID = model.NewID()
+	second.NodeID, second.Hostname = model.NewID(), "storage-second"
 	lease.NodeID, lease.LeaseID = second.NodeID, model.NewID()
 	_, err = db.ServingNodeLease().Upsert(ctx, &lease)
 	require.NoError(t, err)

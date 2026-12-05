@@ -158,7 +158,7 @@ func composeConsumers(
 	applicationDeps.SupportsLocale = localizer.SupportsLocale
 	applicationDeps.AssistantCluster = capabilities.cluster
 	applicationDeps.Plugins = pluginhost.Catalog(capabilities.plugins, reconciler)
-	environments, err := composeEnvironments(snapshot, capabilities, input)
+	environments, executionHosts, err := composeEnvironments(snapshot, capabilities, input)
 	if err != nil {
 		return nil, err
 	}
@@ -168,6 +168,7 @@ func composeConsumers(
 		applicationDeps.EnvironmentSettles = environments.Settles()
 		applicationDeps.EnvironmentDiagnostics = environments.Report
 		applicationDeps.EnvironmentHosts = environments.Hosts()
+		applicationDeps.ExecutionHostInventory = executionHosts
 		applicationDeps.KillSealedAssistantSessions = environments.KillSealedAssistantSessions
 	}
 
@@ -306,10 +307,10 @@ func composeEnvironments(
 	snapshot config.Config,
 	capabilities constructionCapabilities,
 	input compositionInput,
-) (*environment.Node, error) {
+) (*environment.Node, *executionhost.Hosts, error) {
 	persistence := capabilities.persistence
 	if persistence.AttemptEnvironment() == nil || (!snapshot.Execution.Enabled && capabilities.configuration == nil) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	dial := input.overrides.ExecutionHostDial
 	version := int64(0)
@@ -320,7 +321,7 @@ func composeEnvironments(
 	hosts, err := executionhost.New(executionhost.Config{Hosts: placementHosts(snapshot.Execution), Dial: dial, Revision: version, History: loader.hosts,
 		AllowUnisolated: input.serviceEnvironment == ServiceEnvironmentDev || dial != nil})
 	if err != nil {
-		return nil, fmt.Errorf("construct execution hosts: %w", err)
+		return nil, nil, fmt.Errorf("construct execution hosts: %w", err)
 	}
 	node, err := environment.NewNode(environment.NodeDependencies{
 		Cluster:           capabilities.cluster,
@@ -334,7 +335,7 @@ func composeEnvironments(
 		Logger:            capabilities.logger,
 	})
 	if err != nil {
-		return nil, errors.Join(err, hosts.Close())
+		return nil, nil, errors.Join(err, hosts.Close())
 	}
 	if capabilities.configuration != nil {
 		capabilities.configuration.AddCategoryListener("Execution", func(_, next config.Config) error {
@@ -354,7 +355,7 @@ func composeEnvironments(
 			return nil
 		})
 	}
-	return node, nil
+	return node, hosts, nil
 }
 
 func bindLocalizationSettings(configuration *config.Store, localizer *localization.Localizer) {

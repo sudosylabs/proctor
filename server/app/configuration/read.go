@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
+	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
@@ -24,11 +25,18 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
+// ExecutionHostInventory reports the execution hosts in use. It is a port
+// because configuration must not import platform/executionhost.
+type ExecutionHostInventory interface {
+	Inventory(ctx context.Context) []environment.HostStatus
+}
+
 // Reads supplies the live information that settings previews and status use.
 type Reads struct {
-	Activity     store.SystemActivityStore
-	Installation store.InstallationStore
-	AccessPolicy store.AccessPolicyStore
+	Activity       store.SystemActivityStore
+	Installation   store.InstallationStore
+	AccessPolicy   store.AccessPolicyStore
+	ExecutionHosts ExecutionHostInventory
 }
 
 // EnableAPI attaches the live readers and the post-commit change callback.
@@ -118,6 +126,17 @@ func (s *Service) List(ctx context.Context, inv invocation.Invocation) ([]Catego
 		views = append(views, view)
 	}
 	return views, nil
+}
+
+// ExecutionHosts reads the current execution host inventory as seen by this node.
+func (s *Service) ExecutionHosts(ctx context.Context, inv invocation.Invocation) ([]environment.HostStatus, error) {
+	if err := s.authorize(ctx, inv, model.ActionSettingsView); err != nil {
+		return nil, err
+	}
+	if s.reads.ExecutionHosts == nil {
+		return []environment.HostStatus{}, nil
+	}
+	return s.reads.ExecutionHosts.Inventory(ctx), nil
 }
 
 // Get reads the current masked value of a category.

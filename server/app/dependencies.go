@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/administration"
+	"github.com/sudosylabs/proctor/server/app/configuration"
 	"github.com/sudosylabs/proctor/server/app/exam"
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/app/exam/attempt"
@@ -129,6 +130,8 @@ type Dependencies struct {
 	// EnvironmentHosts lets any node serve a candidate's terminals. Nil
 	// serves none.
 	EnvironmentHosts environment.Hosts
+	// ExecutionHostInventory gives settings the current host inventory. Nil lists no hosts.
+	ExecutionHostInventory configuration.ExecutionHostInventory
 	// KillSealedAssistantSessions stops the committed seal's remaining PTYs.
 	KillSealedAssistantSessions func(context.Context, model.ExamAttemptID, []string) error
 	// SupportAddress is the help mailbox public discovery publishes; empty

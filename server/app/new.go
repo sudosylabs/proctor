@@ -133,6 +133,7 @@ func New(deps Dependencies) (*App, error) {
 		})
 		settingsService.EnableAPI(configuration.Reads{
 			Activity: deps.Store.SystemActivity(), Installation: deps.Store.Installation(), AccessPolicy: deps.Store.AccessPolicy(),
+			ExecutionHosts: deps.ExecutionHostInventory,
 		}, func(ctx context.Context, saved store.SettingsCategory) {
 			ctx = context.WithoutCancel(ctx)
 			installation, publishErr := deps.Store.Installation().Get(ctx)

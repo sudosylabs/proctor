@@ -223,7 +223,7 @@ func settingsResource(service settingsService) route.Resource {
 			Auth:        route.AuthStrongRecentSessionRequired,
 			Idempotency: route.IdempotencyRequired,
 			Errors: append(append([]string{}, byCategory...),
-				"settings.node_online", "request.invalid", "audit.unavailable", "audit.internal",
+				"settings.node_online", "request.invalid", "administration.unavailable", "audit.unavailable", "audit.internal",
 				"idempotency.key_required", "idempotency.key_invalid", "idempotency.conflict", "idempotency.in_progress"),
 			Handle: h.forgetNode,
 		},

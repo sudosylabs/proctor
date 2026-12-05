@@ -68312,6 +68312,7 @@
           "settings.not_found",
           "settings.node_online",
           "request.invalid",
+          "administration.unavailable",
           "audit.unavailable",
           "audit.internal",
           "idempotency.key_required",

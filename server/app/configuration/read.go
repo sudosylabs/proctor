@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
+	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/config"
@@ -132,6 +133,9 @@ func (s *Service) List(ctx context.Context, inv invocation.Invocation) ([]Catego
 // ExecutionHosts reads the current execution host inventory as seen by this node.
 func (s *Service) ExecutionHosts(ctx context.Context, inv invocation.Invocation) ([]environment.HostStatus, error) {
 	if err := s.authorize(ctx, inv, model.ActionSettingsView); err != nil {
+		if apperror.Is(err, "administration.unavailable") {
+			return nil, apperror.New("authorization.unavailable").Wrap(err)
+		}
 		return nil, err
 	}
 	if s.reads.ExecutionHosts == nil {

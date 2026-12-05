@@ -133,8 +133,7 @@ func New(deps Dependencies) (*App, error) {
 		})
 		settingsService.EnableAPI(configuration.Reads{
 			Activity: deps.Store.SystemActivity(), Installation: deps.Store.Installation(), AccessPolicy: deps.Store.AccessPolicy(),
-			ExecutionHosts:          deps.ExecutionHostInventory,
-			RecentAuthenticationTTL: func() time.Duration { return deps.LiveAuthentication.Recent(deps.RecentAuthenticationTTL) },
+			ExecutionHosts: deps.ExecutionHostInventory,
 		}, func(ctx context.Context, saved store.SettingsCategory) {
 			ctx = context.WithoutCancel(ctx)
 			installation, publishErr := deps.Store.Installation().Get(ctx)
@@ -154,6 +153,9 @@ func New(deps Dependencies) (*App, error) {
 			Mail: shared.mail, Delivery: deps.Store.Mail(), Wake: wake.Wake, Report: shared.realtime.Report,
 		}
 		settingsService.EnableAuditAndNotices(shared.audit, notices.Send)
+		settingsService.SetRecentAuthenticationTTL(func() time.Duration {
+			return deps.LiveAuthentication.Recent(deps.RecentAuthenticationTTL)
+		})
 		settingsService.EnableDeferred(configuration.DeferredWork{Jobs: deps.Store.Job(), Users: deps.Store.User(), Mail: shared.mail, Wake: wake.Wake})
 	}
 	var runtime jobRuntime

@@ -274,6 +274,7 @@ func TestSettingsForgetNodePassesHostnameAndIdempotencyToStore(t *testing.T) {
 	persistence := &settingsForgetStoreSpy{}
 	service := configuration.New(persistence, nil, fixture.Authorizer, func() time.Time { return at })
 	service.EnableAuditAndNotices(fixture.Auditor, nil)
+	service.SetRecentAuthenticationTTL(func() time.Duration { return time.Minute })
 	api := newFocusedResourceAPIAt(t, at, logger, routetest.Authenticator{Principal: principal}, settingsResource(service))
 	const path = "/api/v1/settings/nodes/proctor-5.internal.example.edu"
 	withoutKey := serveOperatorRequest(t, api, http.MethodDelete, path, "", true)

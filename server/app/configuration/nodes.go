@@ -10,6 +10,7 @@ package configuration
 import (
 	"context"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -17,7 +18,6 @@ import (
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
-	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -33,17 +33,14 @@ var forgetNodeErrors = apperror.StoreTable{
 // ForgetNode removes the retained settings status of a stopped or offline server.
 func (s *Service) ForgetNode(ctx context.Context, inv invocation.Invocation, hostname, idempotencyKey string) error {
 	now := s.now()
-	ttl := config.Default().Authentication.RecentAuthenticationTTL.Duration
-	if s.reads.RecentAuthenticationTTL != nil {
-		ttl = s.reads.RecentAuthenticationTTL()
+	var ttl time.Duration
+	if s.recentAuthenticationTTL != nil {
+		ttl = s.recentAuthenticationTTL()
 	}
 	if err := access.RequireStrongRecentSession(inv.Principal(), now, ttl); err != nil {
 		return err
 	}
-	if s.authorizer == nil {
-		return apperror.New("authorization.denied")
-	}
-	resource, err := s.authorizer.AuthorizeInstitution(ctx, inv, model.ActionClusterSettingsManage)
+	resource, err := s.authorizeInstitution(ctx, inv, model.ActionClusterSettingsManage)
 	if err != nil {
 		return err
 	}

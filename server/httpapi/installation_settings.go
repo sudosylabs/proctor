@@ -223,7 +223,7 @@ func settingsResource(service settingsService) route.Resource {
 			Auth:        route.AuthStrongRecentSessionRequired,
 			Idempotency: route.IdempotencyRequired,
 			Errors: append(append([]string{}, byCategory...),
-				"settings.node_online", "request.invalid", "administration.unavailable", "audit.unavailable", "audit.internal",
+				"settings.node_online", "request.invalid", "audit.unavailable", "audit.internal",
 				"idempotency.key_required", "idempotency.key_invalid", "idempotency.conflict", "idempotency.in_progress"),
 			Handle: h.forgetNode,
 		},
@@ -565,7 +565,7 @@ func (h settingsHandlers) forgetNode(r route.Request) (route.Result, error) {
 		return route.Result{}, err
 	}
 	if err := h.service.ForgetNode(r.Context, r.Invocation(), r.Params["hostname"], r.IdempotencyKey); err != nil {
-		return route.Result{}, err
+		return route.Result{}, settingsPresentationError(err)
 	}
 	return route.NoContent(), nil
 }

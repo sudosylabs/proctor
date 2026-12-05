@@ -52,16 +52,16 @@ func TestForgetNodeRequiresClusterPermissionAndStrongRecentSession(t *testing.T)
 	persistence := &forgetNodeStore{audit: fixture.Audits}
 	service := New(persistence, nil, fixture.Authorizer, func() time.Time { return now })
 	service.EnableAuditAndNotices(fixture.Auditor, nil)
-	service.EnableAPI(Reads{RecentAuthenticationTTL: func() time.Duration { return time.Minute }}, nil)
-	principal := model.Principal{
-		UserID: admin, SessionID: model.NewSessionID(), CredentialID: model.PrincipalCredentialID(model.NewID()),
-		CredentialType: model.CredentialSessionAccess, AuthenticationMethod: "password",
-		AuthenticationStrength: model.AuthenticationMultiFactor, AuthenticatedAt: now,
-		MFACompletedAt: model.OptionalTimeFrom(now), ClientType: model.SessionClientWeb,
-	}
+	principal := settingsAdminPrincipal(admin, now)
 	remove := func(p model.Principal, key string) error {
 		return service.ForgetNode(t.Context(), invocation.New(p, model.RequestMetadata{}), "server-a", key)
 	}
+	unwired := remove(principal, "remove-server")
+	require.True(t, apperror.Is(unwired, "authentication.reauthentication_required"), "%v", unwired)
+	require.Zero(t, persistence.calls)
+	require.Empty(t, fixture.Audits.Attempts())
+
+	service.SetRecentAuthenticationTTL(func() time.Duration { return time.Minute })
 	for _, test := range []struct {
 		code   string
 		change func(*model.Principal)
@@ -100,4 +100,42 @@ func TestForgetNodeRequiresClusterPermissionAndStrongRecentSession(t *testing.T)
 	fixture.Audits.FailAttempts(errors.New("audit unavailable"))
 	require.True(t, apperror.Is(remove(principal, "remove-server"), "audit.unavailable"))
 	require.Equal(t, 2, persistence.calls)
+}
+
+func TestSettingsAuthorizationLookupFailure(t *testing.T) {
+	t.Parallel()
+	now, admin := model.NowUTC(), model.NewUserID()
+	lookupErr := errors.New("institution lookup failed")
+	fixture := accesstest.New(t, accesstest.Options{
+		Grants: []accesstest.Grant{{UserID: admin, Actions: []model.Action{
+			model.ActionSettingsView, model.ActionClusterSettingsManage,
+		}}},
+		InstitutionLookupError: lookupErr,
+	})
+	inventory, persistence := &inventorySpy{}, &forgetNodeStore{audit: fixture.Audits}
+	service := New(persistence, nil, fixture.Authorizer, func() time.Time { return now })
+	service.EnableAuditAndNotices(fixture.Auditor, nil)
+	service.EnableAPI(Reads{ExecutionHosts: inventory}, nil)
+	service.SetRecentAuthenticationTTL(func() time.Duration { return time.Minute })
+	inv := invocation.New(settingsAdminPrincipal(admin, now), model.RequestMetadata{})
+
+	_, err := service.ExecutionHosts(t.Context(), inv)
+	require.True(t, apperror.Is(err, "authorization.unavailable"), "%v", err)
+	require.ErrorIs(t, err, lookupErr)
+
+	err = service.ForgetNode(t.Context(), inv, "server-a", "remove-server")
+	require.True(t, apperror.Is(err, "authorization.unavailable"), "%v", err)
+	require.ErrorIs(t, err, lookupErr)
+	require.Zero(t, inventory.calls)
+	require.Zero(t, persistence.calls)
+	require.Empty(t, fixture.Audits.Attempts())
+}
+
+func settingsAdminPrincipal(userID model.UserID, now time.Time) model.Principal {
+	return model.Principal{
+		UserID: userID, SessionID: model.NewSessionID(), CredentialID: model.PrincipalCredentialID(model.NewID()),
+		CredentialType: model.CredentialSessionAccess, AuthenticationMethod: "password",
+		AuthenticationStrength: model.AuthenticationMultiFactor, AuthenticatedAt: now,
+		MFACompletedAt: model.OptionalTimeFrom(now), ClientType: model.SessionClientWeb,
+	}
 }

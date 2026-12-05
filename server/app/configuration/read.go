@@ -83,7 +83,7 @@ type Activity struct {
 	LiveEnvironments int64 `json:"live_environments"`
 }
 
-// Status reports the live nodes and computed setup checklist.
+// Status reports the servers and computed setup checklist.
 type Status struct {
 	Pending   []store.PendingSettings
 	Nodes     []store.SettingsNode `json:"nodes"`
@@ -286,12 +286,12 @@ func sameValidationMember(jsonKey, validatorName string) bool {
 	return strings.EqualFold(jsonKey, strings.ReplaceAll(validatorName, "_", ""))
 }
 
-// Status reads the serving nodes and computes the setup checklist.
+// Status reads the servers and computes the setup checklist.
 func (s *Service) Status(ctx context.Context, inv invocation.Invocation) (Status, error) {
 	if err := s.authorize(ctx, inv, model.ActionSettingsView); err != nil {
 		return Status{}, err
 	}
-	nodes, err := s.persistence.ListLiveNodes(ctx)
+	nodes, err := s.persistence.ListNodes(ctx)
 	if err != nil {
 		return Status{}, err
 	}
@@ -320,10 +320,16 @@ func (s *Service) Status(ctx context.Context, inv invocation.Invocation) (Status
 		return Status{}, err
 	}
 	return Status{Nodes: nodes, Pending: pending, Checklist: []ChecklistItem{
+	online := 0
+	for _, node := range nodes {
+		if node.State == store.SettingsNodeOnline {
+			online++
+		}
+	}
 		{Key: "public_url", Done: cfg.Server.PublicURL != config.Default().Server.PublicURL},
 		{Key: "mail", Done: cfg.Mail.Enabled},
 		{Key: "sign_in", Done: signIn},
-		{Key: "shared_file_storage", Done: len(nodes) <= 1 || cfg.VFS.Backend == "s3"},
+		{Key: "shared_file_storage", Done: online <= 1 || cfg.VFS.Backend == "s3"},
 		{Key: "setup_secret", Done: initialized || cfg.Authentication.Bootstrap.Secret != ""},
 	}}, nil
 }

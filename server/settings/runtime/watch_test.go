@@ -10,6 +10,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -57,7 +58,7 @@ func (s watcherStore) PreviousRevision(_ context.Context, category string, befor
 }
 
 func (watcherStore) UpsertNode(context.Context, *store.SettingsNode) error { return nil }
-func (watcherStore) DeleteInactiveNodes(context.Context) error             { return nil }
+func (watcherStore) DeleteForgottenNodes(context.Context) error            { return nil }
 
 func newWatcherFixture(t *testing.T) (*Watcher, func(config.Category, config.Config)) {
 	t.Helper()
@@ -155,4 +156,26 @@ func TestWatcherReportsAndRetriesFailedApply(t *testing.T) {
 	require.Equal(t, "debug", watcher.configuration.Get().Log.Targets[0].Level)
 	require.Equal(t, int64(2), watcher.node.AppliedRevisions["Log"])
 	require.Empty(t, watcher.node.ApplyErrors)
+}
+
+type duplicateHostnameStore struct {
+	store.SettingsStore
+}
+
+func (duplicateHostnameStore) UpsertNode(_ context.Context, node *store.SettingsNode) error {
+	return fmt.Errorf("another running node uses hostname %q: %w", node.Hostname,
+		store.NewErrConflict("node_settings", "node_settings_hostname", nil))
+}
+
+func TestWatcherStartReturnsDuplicateHostnameError(t *testing.T) {
+	t.Parallel()
+	watcher, _ := newWatcherFixture(t)
+	watcher.persistence = duplicateHostnameStore{watcher.persistence}
+	watcher.node.Hostname = "server-a"
+
+	err := watcher.Start(t.Context())
+	require.ErrorContains(t, err, `another running node uses hostname "server-a"`)
+	var conflict *store.ErrConflict
+	require.ErrorAs(t, err, &conflict)
+	require.Equal(t, "node_settings_hostname", conflict.Constraint)
 }

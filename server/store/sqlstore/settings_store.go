@@ -22,7 +22,6 @@ import (
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/logging"
 	"github.com/sudosylabs/proctor/server/model"
-	"github.com/sudosylabs/proctor/server/secretseal"
 	"github.com/sudosylabs/proctor/server/settings"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -103,47 +102,6 @@ func (s SQLSettingsStore) ListHistoryPage(ctx context.Context, category string, 
 		history = append(history, row.history())
 	}
 	return history, nil
-}
-
-// ListLiveNodes reports settings state for nodes that hold unexpired serving leases.
-func (s SQLSettingsStore) ListLiveNodes(ctx context.Context) ([]store.SettingsNode, error) {
-	db := s.GetMaster()
-	at, err := databaseWallTime(ctx, db)
-	if err != nil {
-		return nil, err
-	}
-	var rows []struct {
-		ID            string          `db:"node_id"`
-		SettingsKeyID string          `db:"settings_key_id"`
-		Hostname      string          `db:"hostname"`
-		Address       string          `db:"advertise_address"`
-		Revisions     json.RawMessage `db:"applied_revisions"`
-		Pending       pq.StringArray  `db:"restart_pending"`
-		ApplyErrors   json.RawMessage `db:"apply_errors"`
-		Fallbacks     json.RawMessage `db:"fallbacks"`
-	}
-	if readErr := db.Select(ctx, &rows, `SELECT node.node_id, node.settings_key_id, node.hostname, node.advertise_address,
-		node.applied_revisions, node.restart_pending, node.fallbacks, node.apply_errors FROM node_settings node
-		JOIN serving_node_leases lease ON lease.node_id = node.node_id
-		WHERE lease.expires_at > ? ORDER BY node.node_id`, at); readErr != nil {
-		return nil, readErr
-	}
-	nodes := make([]store.SettingsNode, 0, len(rows))
-	for _, row := range rows {
-		node := store.SettingsNode{NodeID: row.ID, SettingsKeyID: row.SettingsKeyID, Hostname: row.Hostname, AdvertiseAddress: row.Address,
-			RestartPending: append([]string{}, row.Pending...)}
-		if decodeErr := json.Unmarshal(row.Revisions, &node.AppliedRevisions); decodeErr != nil {
-			return nil, decodeErr
-		}
-		if decodeErr := json.Unmarshal(row.Fallbacks, &node.Fallbacks); decodeErr != nil {
-			return nil, decodeErr
-		}
-		if decodeErr := json.Unmarshal(row.ApplyErrors, &node.ApplyErrors); decodeErr != nil {
-			return nil, decodeErr
-		}
-		nodes = append(nodes, node)
-	}
-	return nodes, nil
 }
 
 type settingsRevisionRow struct {
@@ -490,91 +448,6 @@ func insertSettingsKey(ctx context.Context, db sqlxExecutor, key *store.Settings
 		return fmt.Errorf("insert sealed settings key: %w", err)
 	}
 	return nil
-}
-
-func (s SQLSettingsStore) UpsertNode(ctx context.Context, node *store.SettingsNode) error {
-	if node == nil || !model.IsValidOpaqueID(node.NodeID) || !secretseal.ValidKeyID(node.SettingsKeyID) || !secretseal.ValidKeyID(node.DataKeyID) {
-		return store.NewErrInvalidInput("node_settings", "upsert", nil)
-	}
-	revisions := node.AppliedRevisions
-	if revisions == nil {
-		revisions = map[string]int64{}
-	}
-	applied, marshalErr := json.Marshal(revisions)
-	if marshalErr != nil {
-		return errors.New("encode applied settings revisions")
-	}
-	fallbacks, marshalErr := json.Marshal(append([]store.SettingsFallback{}, node.Fallbacks...))
-	if marshalErr != nil {
-		return marshalErr
-	}
-	applyErrors := node.ApplyErrors
-	if applyErrors == nil {
-		applyErrors = map[string]string{}
-	}
-	encodedErrors, marshalErr := json.Marshal(applyErrors)
-	if marshalErr != nil {
-		return marshalErr
-	}
-	pending := node.RestartPending
-	if pending == nil {
-		pending = []string{}
-	}
-	started, err := runSQLTransaction(ctx, s.GetMaster().Begin, "record settings node", func(ctx context.Context, tx *sqlxTxWrapper) (time.Time, error) {
-		if err := lockAdvisoryShared(ctx, tx, advisoryLockKey("seed-settings")); err != nil {
-			return time.Time{}, err
-		}
-		var available bool
-		if err := tx.Get(ctx, &available, `SELECT EXISTS (
-			SELECT 1 FROM key_settings WHERE settings_key_id = ? AND data_key_id = ?
-		)`, node.SettingsKeyID, node.DataKeyID); err != nil {
-			return time.Time{}, err
-		}
-		if !available {
-			return time.Time{}, settings.ErrSettingsKeyMismatch
-		}
-		at, err := databaseWallTime(ctx, tx)
-		if err != nil {
-			return time.Time{}, err
-		}
-		started := node.StartedAt
-		if started.IsZero() {
-			started = at
-		}
-		var persisted time.Time
-		err = tx.Get(ctx, &persisted, `INSERT INTO node_settings (node_id, settings_key_id, data_key_id, hostname, advertise_address,
-			applied_revisions, restart_pending, fallbacks, apply_errors, started_at, seen_at)
-			SELECT ?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?::jsonb, ?, ?
-			WHERE EXISTS (SELECT 1 FROM serving_node_leases WHERE node_id = ? AND expires_at > ?)
-			ON CONFLICT (node_id) DO UPDATE SET settings_key_id = EXCLUDED.settings_key_id, data_key_id = EXCLUDED.data_key_id,
-			hostname = EXCLUDED.hostname, advertise_address = EXCLUDED.advertise_address,
-			applied_revisions = EXCLUDED.applied_revisions, restart_pending = EXCLUDED.restart_pending,
-			fallbacks = EXCLUDED.fallbacks, apply_errors = EXCLUDED.apply_errors,
-			started_at = LEAST(node_settings.started_at, EXCLUDED.started_at),
-			seen_at = GREATEST(node_settings.seen_at, EXCLUDED.seen_at)
-			RETURNING started_at`, node.NodeID, node.SettingsKeyID, node.DataKeyID, node.Hostname, node.AdvertiseAddress,
-			string(applied), pq.Array(pending), string(fallbacks), string(encodedErrors), model.TimeUTC(started), at, node.NodeID, at)
-		if errors.Is(err, sql.ErrNoRows) {
-			return node.StartedAt, nil
-		}
-		return model.TimeUTC(persisted), err
-	})
-	if err == nil {
-		node.StartedAt = started
-	}
-	return err
-}
-
-func (s SQLSettingsStore) DeleteInactiveNodes(ctx context.Context) error {
-	db := s.GetMaster()
-	at, err := databaseWallTime(ctx, db)
-	if err != nil {
-		return err
-	}
-	_, err = db.Exec(ctx, `DELETE FROM node_settings node WHERE NOT EXISTS (
-		SELECT 1 FROM serving_node_leases lease WHERE lease.node_id = node.node_id AND lease.expires_at > ?
-	)`, at)
-	return err
 }
 
 func (s SQLSettingsStore) GetCertificate(ctx context.Context, name string) ([]byte, error) {

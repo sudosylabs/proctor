@@ -3834,7 +3834,7 @@ CREATE INDEX pending_settings_category ON pending_settings(category);
 CREATE INDEX pending_settings_author_id ON pending_settings(author_id);
 
 CREATE TABLE node_settings (
-    node_id varchar(128) PRIMARY KEY,
+    node_id varchar(128) NOT NULL UNIQUE,
     settings_key_id varchar(32) NOT NULL CHECK (settings_key_id ~ '^[0-9a-f]{32}$'),
     data_key_id varchar(32) NOT NULL CHECK (data_key_id ~ '^[0-9a-f]{32}$'),
     hostname varchar(255) NOT NULL,
@@ -3845,6 +3845,9 @@ CREATE TABLE node_settings (
     fallbacks jsonb NOT NULL DEFAULT '[]'::jsonb,
     started_at timestamptz NOT NULL,
     seen_at timestamptz NOT NULL CHECK (seen_at >= started_at),
+    stopped_at timestamptz,
+    CONSTRAINT node_settings_hostname PRIMARY KEY (hostname),
+    CONSTRAINT node_settings_hostname_check CHECK (char_length(btrim(hostname)) > 0),
     CONSTRAINT node_settings_node_id_check CHECK (char_length(btrim(node_id)) > 0)
 );
 

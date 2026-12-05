@@ -161,7 +161,7 @@ func TestSettingsWatcherAppliesNotificationsAndKeepsPolling(t *testing.T) {
 	require.NoError(t, err)
 	running, err = config.NewRuntimeStore(restarted.Config)
 	require.NoError(t, err)
-	reload := NewWatcher(reader.Settings(), sealer, running, nil, logger, store.SettingsNode{NodeID: id}, nil, restarted)
+	reload := NewWatcher(reader.Settings(), sealer, running, nil, logger, store.SettingsNode{NodeID: id, Hostname: "test"}, nil, restarted)
 	reload.pollInterval = 60 * time.Millisecond
 	require.NoError(t, reload.Start(ctx))
 	t.Cleanup(func() { _ = reload.Close() })
@@ -171,7 +171,7 @@ func TestSettingsWatcherAppliesNotificationsAndKeepsPolling(t *testing.T) {
 	listenerID := running.AddCategoryListener("Log", func(_, _ config.Config) error { return errors.New("private fixture") })
 	save("Log", 3, candidate)
 	require.Eventually(t, func() bool {
-		nodes, listErr := reader.Settings().ListLiveNodes(ctx)
+		nodes, listErr := reader.Settings().ListNodes(ctx)
 		return listErr == nil && len(nodes) == 1 && nodes[0].ApplyErrors["Log"] == "settings.apply_failed" && nodes[0].AppliedRevisions["Log"] == 2
 	}, 10*time.Second, 15*time.Millisecond)
 	running.RemoveListener(listenerID)

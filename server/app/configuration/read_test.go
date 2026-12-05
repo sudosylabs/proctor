@@ -140,8 +140,12 @@ func (s *checklistStore) ListPending(context.Context) ([]store.PendingSettings, 
 	return nil, nil
 }
 
-func (s *checklistStore) ListLiveNodes(context.Context) ([]store.SettingsNode, error) {
-	return make([]store.SettingsNode, s.nodes), nil
+func (s *checklistStore) ListNodes(context.Context) ([]store.SettingsNode, error) {
+	nodes := make([]store.SettingsNode, s.nodes, s.nodes+2)
+	for i := range nodes {
+		nodes[i].State = store.SettingsNodeOnline
+	}
+	return append(nodes, store.SettingsNode{State: store.SettingsNodeOffline}, store.SettingsNode{State: store.SettingsNodeStopped}), nil
 }
 
 type checklistInstallation struct {

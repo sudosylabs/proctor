@@ -225,10 +225,14 @@ func openRuntimeInfrastructure(
 func (i *ownedInfrastructure) acquireConfigurationAndLogger(
 	ctx context.Context, environment config.Environment, schema schemaPolicy,
 ) error {
-	i.hostname, _ = os.Hostname()
 	if i.resources.Cluster != nil {
 		i.nodeID = i.resources.Cluster.NodeID()
 	}
+	hostname, err := os.Hostname()
+	if err != nil || hostname == "" {
+		hostname = i.nodeID
+	}
+	i.hostname = hostname
 
 	if i.resources.Logger == nil {
 		logger, err := logging.New()

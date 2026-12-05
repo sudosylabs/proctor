@@ -19,39 +19,6 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-func TestSettingsNodeKeepsItsStartTimeAfterCleanup(t *testing.T) {
-	db := openTestStore(t)
-	ctx := t.Context()
-	var now time.Time
-	require.NoError(t, db.GetMaster().Get(ctx, &now, "SELECT clock_timestamp()"))
-	seed := newSettingsSeed(t)
-	_, err := db.Settings().Seed(ctx, seed)
-	require.NoError(t, err)
-	copies, err := db.Settings().ListKeys(ctx)
-	require.NoError(t, err)
-	require.Len(t, copies, 1)
-	node := store.SettingsNode{NodeID: model.NewID(), SettingsKeyID: seed.WrappingKey.ID(), DataKeyID: copies[0].DataKeyID, StartedAt: model.TimeUTC(now.Add(-time.Hour))}
-	lease := store.ServingNodeLeaseClaim{NodeID: node.NodeID, LeaseID: model.NewID(), Lifetime: time.Minute}
-	_, err = db.ServingNodeLease().Upsert(ctx, &lease)
-	require.NoError(t, err)
-	require.NoError(t, db.Settings().UpsertNode(ctx, &node))
-	_, err = db.GetMaster().Exec(ctx, `UPDATE serving_node_leases SET updated_at = ?, expires_at = ? WHERE node_id = ?`,
-		now.Add(-time.Minute), now.Add(-time.Second), node.NodeID)
-	require.NoError(t, err)
-	require.NoError(t, db.Settings().DeleteInactiveNodes(ctx))
-	var count int
-	require.NoError(t, db.GetMaster().Get(ctx, &count, "SELECT count(*) FROM node_settings WHERE node_id = ?", node.NodeID))
-	require.Zero(t, count)
-
-	lease.LeaseID = model.NewID()
-	_, err = db.ServingNodeLease().Upsert(ctx, &lease)
-	require.NoError(t, err)
-	require.NoError(t, db.Settings().UpsertNode(ctx, &node))
-	var restarted time.Time
-	require.NoError(t, db.GetMaster().Get(ctx, &restarted, "SELECT started_at FROM node_settings WHERE node_id = ?", node.NodeID))
-	require.True(t, node.StartedAt.Equal(restarted))
-}
-
 func TestSettingsPreviousRevisionStaysInsideCategory(t *testing.T) {
 	db := openTestStore(t)
 	ctx := t.Context()

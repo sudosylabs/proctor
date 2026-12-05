@@ -117,6 +117,65 @@ func (h *Hosts) Reports(ctx context.Context) []environment.HostReport {
 	return reports
 }
 
+// Inventory lists all hosts in the current revision, including hosts that did not answer.
+func (h *Hosts) Inventory(ctx context.Context) []environment.HostStatus {
+	h.mu.Lock()
+	p := h.pools[h.current]
+	if p == nil {
+		h.mu.Unlock()
+		return []environment.HostStatus{}
+	}
+	// The probes hold the pool even after the read returns or settings change.
+	p.users += len(p.order)
+	h.mu.Unlock()
+
+	wait, cancel := context.WithTimeout(ctx, inventoryWait)
+	defer cancel()
+	type answer struct {
+		index  int
+		report environment.HostReport
+	}
+	answers := make(chan answer, len(p.order))
+	statuses := make([]environment.HostStatus, len(p.order))
+	for index, name := range p.order {
+		statuses[index].Name = name
+		statuses[index].Revision = p.revision
+		go func() {
+			defer h.release(p)
+			probe, stop := context.WithTimeout(context.WithoutCancel(ctx), readyTimeout)
+			defer stop()
+			target := p.byName[name]
+			// Concurrent inventory reads share readiness work through the cache.
+			target.inventoryMu.Lock()
+			defer target.inventoryMu.Unlock()
+			if probe.Err() != nil {
+				answers <- answer{index: index}
+				return
+			}
+			report, ok := p.ready(probe, name)
+			if !ok {
+				answers <- answer{index: index}
+				return
+			}
+			view := toReport(name, report)
+			view.Revision = p.revision
+			answers <- answer{index: index, report: view}
+		}()
+	}
+
+	for range statuses {
+		select {
+		case received := <-answers:
+			if received.report.Name != "" {
+				statuses[received.index] = environment.HostStatus{HostReport: received.report, Reachable: true}
+			}
+		case <-wait.Done():
+			return statuses
+		}
+	}
+	return statuses
+}
+
 func (h *Hosts) acquire(ctx context.Context, grant environment.GrantRef, newPlacement bool) (*hostPool, error) {
 	rev := grant.Revision
 	h.mu.Lock()

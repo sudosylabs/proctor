@@ -71,6 +71,13 @@ type HostReport struct {
 	GrantMax model.EnvironmentResources
 }
 
+// HostStatus is one configured host as this node sees it now. A host that
+// did not answer has Reachable false and an otherwise empty report.
+type HostStatus struct {
+	HostReport
+	Reachable bool
+}
+
 // Offers reports whether the host can place a machine of this image,
 // network and size now.
 func (r HostReport) Offers(image string, network model.EnvironmentNetwork, resources model.EnvironmentResources) bool {

@@ -384,6 +384,7 @@ var applicationErrorMappings = map[string]applicationErrorMapping{
 	"settings.data_key_conflict":                                  {status: http.StatusConflict},
 	"settings.editing_unavailable":                                {status: http.StatusConflict},
 	"settings.invalid":                                            {status: http.StatusBadRequest},
+	"settings.node_online":                                        {status: http.StatusConflict},
 	"settings.not_found":                                          {status: http.StatusNotFound},
 	"settings.revision_conflict":                                  {status: http.StatusConflict},
 	"settings.storage_move_conflict":                              {status: http.StatusConflict},

@@ -33,10 +33,11 @@ type ExecutionHostInventory interface {
 
 // Reads supplies the live information that settings previews and status use.
 type Reads struct {
-	Activity       store.SystemActivityStore
-	Installation   store.InstallationStore
-	AccessPolicy   store.AccessPolicyStore
-	ExecutionHosts ExecutionHostInventory
+	Activity                store.SystemActivityStore
+	Installation            store.InstallationStore
+	AccessPolicy            store.AccessPolicyStore
+	ExecutionHosts          ExecutionHostInventory
+	RecentAuthenticationTTL func() time.Duration
 }
 
 // EnableAPI attaches the live readers and the post-commit change callback.
@@ -309,9 +310,9 @@ func (s *Service) Status(ctx context.Context, inv invocation.Invocation) (Status
 		return provider.Enabled
 	})
 	if initialized {
-		policy, err := s.reads.AccessPolicy.Get(ctx, 0)
-		if err != nil {
-			return Status{}, err
+		policy, policyErr := s.reads.AccessPolicy.Get(ctx, 0)
+		if policyErr != nil {
+			return Status{}, policyErr
 		}
 		signIn = signIn || policy.Policy.LocalLoginEnabled
 	}
@@ -319,13 +320,13 @@ func (s *Service) Status(ctx context.Context, inv invocation.Invocation) (Status
 	if err != nil {
 		return Status{}, err
 	}
-	return Status{Nodes: nodes, Pending: pending, Checklist: []ChecklistItem{
 	online := 0
 	for _, node := range nodes {
 		if node.State == store.SettingsNodeOnline {
 			online++
 		}
 	}
+	return Status{Nodes: nodes, Pending: pending, Checklist: []ChecklistItem{
 		{Key: "public_url", Done: cfg.Server.PublicURL != config.Default().Server.PublicURL},
 		{Key: "mail", Done: cfg.Mail.Enabled},
 		{Key: "sign_in", Done: signIn},

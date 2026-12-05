@@ -33,13 +33,13 @@ func TestSettingsAPISavesAndRollsBackOnAnotherNode(t *testing.T) {
 	environment := startupSettingsEnvironment(t, ctx)
 	idA, idB := model.NewID(), model.NewID()
 	first, err := composeNode(ctx, compositionInput{
-		environment: environment, serviceEnvironment: ServiceEnvironmentDev, overrides: TestingOverrides{NodeID: idA},
+		environment: environment, serviceEnvironment: ServiceEnvironmentDev, overrides: TestingOverrides{NodeID: idA, Hostname: "settings-a"},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = first.server.Close() })
 	db := openSeededConfigurationDatabase(t, ctx, environment)
 	second, err := composeNode(ctx, compositionInput{
-		environment: environment, serviceEnvironment: ServiceEnvironmentDev, overrides: TestingOverrides{NodeID: idB},
+		environment: environment, serviceEnvironment: ServiceEnvironmentDev, overrides: TestingOverrides{NodeID: idB, Hostname: "settings-b"},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = second.server.Close() })

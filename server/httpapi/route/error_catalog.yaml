@@ -919,8 +919,11 @@ codes:
     transport: true
   - code: settings.invalid
     description: "The draft is invalid. The fields map names each rejected settings path and its validation problems."
+  - code: settings.node_online
+    description: "The server is online and cannot be removed from settings status."
+    transport: true
   - code: settings.not_found
-    description: "The requested settings category or revision could not be found."
+    description: "The requested settings category, revision, or server could not be found."
     transport: true
   - code: settings.revision_conflict
     description: "A category revision changed since this draft was validated."

@@ -30,6 +30,7 @@ const (
 	parameterPluginID
 	parameterAssistantTag
 	parameterSettingsCategory
+	parameterHostname
 )
 
 type pathPart interface {
@@ -94,6 +95,9 @@ func (p pathParameter) compile() (string, string, error) {
 	case parameterSettingsCategory:
 		pattern = "[A-Za-z][A-Za-z0-9]{0,63}"
 		normalized = "settings_category"
+	case parameterHostname:
+		pattern = "[^/]{1,255}"
+		normalized = "hostname"
 	case parameterAssistantTag:
 		pattern = "assistant:[1-9][0-9]{0,9}"
 		normalized = "assistant_tag"
@@ -166,6 +170,8 @@ func parsePathTemplate(template string) ([]pathPart, error) {
 			parts = append(parts, positiveSequence(name))
 		case kind == "settings_category":
 			parts = append(parts, pathParameter{name: name, kind: parameterSettingsCategory})
+		case kind == "hostname":
+			parts = append(parts, pathParameter{name: name, kind: parameterHostname})
 		case kind == "provider":
 			parts = append(parts, providerID(name))
 		case kind == "assistant-tag":

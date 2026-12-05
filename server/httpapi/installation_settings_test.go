@@ -9,14 +9,17 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/access/accesstest"
 	"github.com/sudosylabs/proctor/server/app/configuration"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/config"
@@ -220,4 +223,74 @@ func TestSettingsScheduleAndCancel(t *testing.T) {
 	response = serveOperatorRequest(t, api, http.MethodDelete, "/api/v1/settings/pending/"+id, "", true)
 	require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
 	require.Equal(t, id, spy.pendingID)
+}
+
+type settingsStatusSpy struct{ settingsService }
+
+func (settingsStatusSpy) Status(context.Context, invocation.Invocation) (configuration.Status, error) {
+	lastSeen := settingsWireTestTime()
+	return configuration.Status{Nodes: []store.SettingsNode{{
+		NodeID: model.NewID(), Hostname: "server-a", State: store.SettingsNodeStopped,
+		StartedAt: lastSeen.Add(-time.Hour), LastSeenAt: lastSeen,
+		AppliedRevisions: map[string]int64{"Cluster": 3},
+	}}}, nil
+}
+
+func TestSettingsStatusShowsServerStateAndTimestamps(t *testing.T) {
+	t.Parallel()
+	logger, _ := routetest.NewLogger(t)
+	api := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: operatorTestPrincipal()}, settingsResource(settingsStatusSpy{}))
+	response := serveOperatorRequest(t, api, http.MethodGet, "/api/v1/settings/status", "", true)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var body settingsStatusResponse
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	require.Len(t, body.Nodes, 1)
+	require.Equal(t, "server-a", body.Nodes[0].Hostname)
+	require.Equal(t, store.SettingsNodeStopped, body.Nodes[0].State)
+	require.Equal(t, "2026-12-02T10:00:00.123456Z", body.Nodes[0].StartedAt)
+	require.Equal(t, "2026-12-02T11:00:00.123456Z", body.Nodes[0].LastSeenAt)
+	require.Equal(t, map[string]int64{"Cluster": 3}, body.Nodes[0].AppliedRevisions)
+}
+
+type settingsForgetStoreSpy struct {
+	store.SettingsStore
+	node *store.SettingsNodeForget
+	key  *store.CommandIdempotency
+}
+
+func (s *settingsForgetStoreSpy) ForgetNode(_ context.Context, node *store.SettingsNodeForget, key *store.CommandIdempotency) error {
+	s.node, s.key = node, key
+	return nil
+}
+
+func TestSettingsForgetNodePassesHostnameAndIdempotencyToStore(t *testing.T) {
+	t.Parallel()
+	logger, _ := routetest.NewLogger(t)
+	principal := administrationStrongPrincipal()
+	at := principal.AuthenticatedAt
+	fixture := accesstest.New(t, accesstest.Options{Grants: []accesstest.Grant{
+		institutionWide(principal.UserID, model.ActionClusterSettingsManage),
+	}})
+	persistence := &settingsForgetStoreSpy{}
+	service := configuration.New(persistence, nil, fixture.Authorizer, func() time.Time { return at })
+	service.EnableAuditAndNotices(fixture.Auditor, nil)
+	api := newFocusedResourceAPIAt(t, at, logger, routetest.Authenticator{Principal: principal}, settingsResource(service))
+	const path = "/api/v1/settings/nodes/proctor-5.internal.example.edu"
+	withoutKey := serveOperatorRequest(t, api, http.MethodDelete, path, "", true)
+	require.Equal(t, http.StatusBadRequest, withoutKey.Code, withoutKey.Body.String())
+	require.Nil(t, persistence.node)
+
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodDelete, path, nil)
+	request.Header.Set("Authorization", "Bearer credential")
+	request.Header.Set("Idempotency-Key", "fixture-remove-server")
+	response := httptest.NewRecorder()
+	api.ServeHTTP(response, request)
+	require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
+	require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
+	require.Equal(t, "proctor-5.internal.example.edu", persistence.node.Hostname)
+	require.True(t, persistence.node.AuditEventID.IsValid())
+	require.Equal(t, at, persistence.node.AuditAt)
+	require.Equal(t, principal.UserID, persistence.key.UserID)
+	require.Equal(t, store.SettingsForgetNodeOperation, persistence.key.Operation)
+	require.Equal(t, sha256.Sum256([]byte("fixture-remove-server")), persistence.key.KeyDigest)
 }

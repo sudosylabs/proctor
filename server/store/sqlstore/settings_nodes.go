@@ -80,7 +80,8 @@ func (s SQLSettingsStore) ListNodes(ctx context.Context) ([]store.SettingsNode, 
 }
 
 func (s SQLSettingsStore) UpsertNode(ctx context.Context, node *store.SettingsNode) error {
-	if node == nil || !model.IsValidOpaqueID(node.NodeID) || strings.TrimSpace(node.Hostname) == "" || !secretseal.ValidKeyID(node.SettingsKeyID) || !secretseal.ValidKeyID(node.DataKeyID) {
+	if node == nil || !model.IsValidOpaqueID(node.NodeID) || strings.TrimSpace(node.Hostname) == "" ||
+		!secretseal.ValidKeyID(node.SettingsKeyID) || !secretseal.ValidKeyID(node.DataKeyID) {
 		return store.NewErrInvalidInput("node_settings", "upsert", nil)
 	}
 	revisions := node.AppliedRevisions
@@ -128,9 +129,9 @@ func (s SQLSettingsStore) UpsertNode(ctx context.Context, node *store.SettingsNo
 			return time.Time{}, err
 		}
 		var live bool
-		if err := tx.Get(ctx, &live, `SELECT EXISTS (SELECT 1 FROM serving_node_leases WHERE node_id = ? AND expires_at > ?)`,
-			node.NodeID, at); err != nil {
-			return time.Time{}, err
+		if liveErr := tx.Get(ctx, &live, `SELECT EXISTS (SELECT 1 FROM serving_node_leases WHERE node_id = ? AND expires_at > ?)`,
+			node.NodeID, at); liveErr != nil {
+			return time.Time{}, liveErr
 		}
 		if !live {
 			return node.StartedAt, nil

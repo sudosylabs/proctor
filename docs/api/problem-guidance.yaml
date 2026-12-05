@@ -181,3 +181,11 @@ exam.attempt.unavailable:
     - Retry after a short backoff. For a write, keep the same `Idempotency-Key`.
     - If it continues, tell the operator of the installation.
   retry: Yes, after a short wait.
+
+settings.node_online:
+  means: The named server has an unexpired serving lease, so its status entry is still in use.
+  fix:
+    - Remove the server from the load balancer and stop it if it is still running.
+    - Check `GET /api/v1/settings/status` until the server shows as `stopped` or `offline`.
+    - Retry the request to remove the status entry.
+  retry: Yes, once the server stops serving.

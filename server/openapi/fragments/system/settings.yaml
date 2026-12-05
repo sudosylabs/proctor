@@ -885,8 +885,12 @@ paths:
   /api/v1/settings/status:
     get:
       operationId: getInstallationSettingsStatus
-      summary: Get live settings status
-      description: Returns live nodes with their applied revisions, pending restarts, and fallbacks. Includes the computed setup checklist.
+      summary: Get installation settings status
+      description: >-
+        Returns online, stopped, and offline servers keyed by hostname. Online servers appear first, followed by
+        the other servers in descending order of last seen, with hostname breaking ties. Stopped and offline entries
+        are retained for seven days from last seen unless a System Administrator removes them earlier. Includes the
+        computed setup checklist.
       tags:
         - Settings
       x-proctor-auth: session_required
@@ -910,7 +914,7 @@ paths:
         - sessionCookie: []
       responses:
         '200':
-          description: Get live settings status
+          description: Installation settings status
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -926,6 +930,86 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/settings/nodes/{hostname}:
+    delete:
+      operationId: forgetSettingsNode
+      summary: Remove a server from settings status
+      description: >-
+        Removes a stopped or offline server's retained status by hostname. An online server cannot be removed.
+        Requires cluster_settings.manage, a strong recent System Administrator session, and an Idempotency-Key.
+        The removal is audited.
+      tags:
+        - Settings
+      x-codeSamples:
+        - lang: Shell
+          source: |-
+            curl --fail-with-body \
+              --request DELETE \
+              --url 'https://proctor.example.edu/api/v1/settings/nodes/proctor-5.internal.example.edu' \
+              --header 'Authorization: Bearer <interactive-system-administrator-session>' \
+              --header 'Idempotency-Key: docs-forget-server-001'
+      x-proctor-auth: strong_recent_session_required
+      x-proctor-idempotency: required
+      x-proctor-error-codes:
+        - authorization.denied
+        - authorization.request.invalid
+        - authorization.unavailable
+        - resource.not_found
+        - settings.unavailable
+        - settings.not_found
+        - settings.node_online
+        - request.invalid
+        - audit.unavailable
+        - audit.internal
+        - idempotency.key_required
+        - idempotency.key_invalid
+        - idempotency.conflict
+        - idempotency.in_progress
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+        - authentication.csrf.invalid
+        - authentication.strong_required
+        - authentication.reauthentication_required
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: hostname
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+          description: Hostname in the settings status response.
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
+      responses:
+        '204':
+          description: Server removed from settings status
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -1378,6 +1462,9 @@ components:
         - id
         - settings_key_id
         - hostname
+        - state
+        - started_at
+        - last_seen_at
         - advertised_address
         - applied_revisions
         - apply_errors
@@ -1386,30 +1473,47 @@ components:
       properties:
         id:
           type: string
+          description: Node ID of the server's most recent run. A restart generates a new ID.
         settings_key_id:
           type: string
           pattern: ^[0-9a-f]{32}$
         hostname:
           type: string
+          description: Identity of the server across restarts.
+        state:
+          type: string
+          enum: [online, stopped, offline]
+          description: Online means the node holds a serving lease. Stopped means it released its lease on shutdown. Offline means it has no live lease and did not report a stop.
+        started_at:
+          type: string
+          format: date-time
+          description: When the server's most recent run started reporting settings.
+        last_seen_at:
+          type: string
+          format: date-time
+          description: Current database time for an online server, shutdown time for a stopped server, or the latest report or lease renewal for an offline server.
         advertised_address:
           type: string
         applied_revisions:
           type: object
+          description: Applied revisions. For stopped and offline servers these are the last known values.
           additionalProperties:
             type: integer
             format: int64
             minimum: 0
         apply_errors:
           type: object
-          description: A stable failure code per category this node could not apply.
+          description: A stable failure code per category this node could not apply. Last known values for stopped and offline servers.
           additionalProperties:
             type: string
         pending_restarts:
           type: array
+          description: Categories awaiting restart. Last known values for stopped and offline servers.
           items:
             $ref: '#/components/schemas/SettingsCategoryKey'
         fallbacks:
           type: array
+          description: Fallbacks to earlier revisions. Last known values for stopped and offline servers.
           items:
             type: object
             additionalProperties: false

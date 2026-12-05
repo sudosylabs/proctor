@@ -49,6 +49,26 @@ last renewed lease expires. So a PostgreSQL interruption of about 15 seconds
 doesn't stop the node. These are the timings in the current implementation,
 not recommended alert thresholds.
 
+## Check server status
+
+`GET /api/v1/settings/status` identifies servers by hostname. Each entry
+shows when the server started, its current or most recent node ID, and when
+it was last seen.
+
+- `online` means the server holds a serving lease. Last seen is the time of
+  the status read.
+- `stopped` means the server released its lease during shutdown. Last seen
+  is when the lease was released.
+- `offline` means the server has no live lease and recorded no clean stop.
+  Last seen is the later of its latest settings report and its last lease
+  renewal.
+
+Entries for stopped and offline servers show their last known settings state
+and remain visible for seven days after they were last seen. A System
+Administrator can remove an entry earlier with the audited
+`DELETE /api/v1/settings/nodes/{hostname}` operation, a strong recent session,
+and an `Idempotency-Key`.
+
 ## Metrics
 
 Metrics have their own listener on each node, by default `127.0.0.1:8067`. It

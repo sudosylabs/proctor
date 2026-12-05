@@ -37,6 +37,10 @@ balancer, and send traffic only to nodes that are ready. Configure:
 - the same checked application and policy configuration on every node;
 - shared SMTP and identity-provider services, if you use them.
 
+Give each node a distinct hostname. A node refuses to start while another
+running node uses that hostname. Assign a fixed hostname to each container so
+settings status recognizes the server after the container is recreated.
+
 Each node generates its ID at startup with no setting to configure. The
 `nodes` array from `GET /api/v1/settings/status` gives the current ID of each
 online node. A restarted node has a new ID.

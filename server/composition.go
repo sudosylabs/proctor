@@ -167,8 +167,7 @@ func composeConsumers(
 		applicationDeps.WorkspaceObservers = []func(context.Context, workspace.Changed){environment.WorkspaceObserver(environments.Waker())}
 		applicationDeps.EnvironmentSettles = environments.Settles()
 		applicationDeps.EnvironmentDiagnostics = environments.Report
-		applicationDeps.EnvironmentHosts = environments.Hosts()
-		applicationDeps.ExecutionHostInventory = executionHosts
+		applicationDeps.EnvironmentHosts, applicationDeps.ExecutionHostInventory = environments.Hosts(), executionHosts
 		applicationDeps.KillSealedAssistantSessions = environments.KillSealedAssistantSessions
 	}
 

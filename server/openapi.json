@@ -27652,6 +27652,100 @@
         ],
         "type": "object"
       },
+      "ExecutionHostListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionHostResponse"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "$ref": "#/components/schemas/NextCursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ExecutionHostResources": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu_millis": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "disk_bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "memory_bytes": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cpu_millis",
+          "memory_bytes",
+          "disk_bytes"
+        ],
+        "type": "object"
+      },
+      "ExecutionHostResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "free": {
+            "$ref": "#/components/schemas/ExecutionHostResources",
+            "description": "Resources available on the host now."
+          },
+          "grant_max": {
+            "$ref": "#/components/schemas/ExecutionHostResources",
+            "description": "Resources one machine may request. A zero value means the host sets no per-machine limit for that resource."
+          },
+          "images": {
+            "description": "Available image names in sorted order.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "Name in Execution settings.",
+            "type": "string"
+          },
+          "networks": {
+            "description": "Available network policies in sorted order.",
+            "items": {
+              "enum": [
+                "allowlist",
+                "none"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "reachable": {
+            "description": "Whether the serving node received a readiness report. If false, usable is false, both arrays are empty, and resource values are zero.",
+            "type": "boolean"
+          },
+          "usable": {
+            "description": "Whether the host accepts new placements.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "reachable",
+          "usable",
+          "images",
+          "networks",
+          "free",
+          "grant_max"
+        ],
+        "type": "object"
+      },
       "ExecutionPolicy": {
         "additionalProperties": false,
         "description": "Whether the Exam's Attempts get an execution environment and which. A disabled policy names no profile, records nothing and opens no terminal. Terminal output is never recorded.",
@@ -62171,6 +62265,87 @@
           "authentication.csrf.invalid"
         ],
         "x-proctor-idempotency": "required"
+      }
+    },
+    "/api/v1/execution-hosts": {
+      "get": {
+        "description": "Lists hosts in the current Execution settings revision in name order, as seen by the serving node. Hosts that did not respond are included. The list is empty when execution is disabled or this node runs no environments. Requires a System Administrator session with settings.view.",
+        "operationId": "listExecutionHosts",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionHostListResponse"
+                }
+              }
+            },
+            "description": "A page of execution hosts",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/PrivateNoStore"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List the execution hosts",
+        "tags": [
+          "Settings"
+        ],
+        "x-proctor-auth": "session_required",
+        "x-proctor-error-codes": [
+          "authorization.denied",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "settings.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
       }
     },
     "/api/v1/institution": {

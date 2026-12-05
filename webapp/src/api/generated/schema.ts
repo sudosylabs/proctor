@@ -4815,6 +4815,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/execution-hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the execution hosts
+         * @description Lists hosts in the current Execution settings revision in name order, as seen by the serving node. Hosts that did not respond are included. The list is empty when execution is disabled or this node runs no environments. Requires a System Administrator session with settings.view.
+         */
+        get: operations["listExecutionHosts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/institution": {
         parameters: {
             query?: never;
@@ -13702,6 +13722,34 @@ export interface components {
              * @description When the Exam record last changed. The list is sorted by this value, newest first.
              */
             updated_at: string;
+        };
+        ExecutionHostListResponse: {
+            items: components["schemas"]["ExecutionHostResponse"][];
+            next_cursor?: components["schemas"]["NextCursor"];
+        };
+        ExecutionHostResources: {
+            /** Format: int64 */
+            cpu_millis: number;
+            /** Format: int64 */
+            disk_bytes: number;
+            /** Format: int64 */
+            memory_bytes: number;
+        };
+        ExecutionHostResponse: {
+            /** @description Resources available on the host now. */
+            free: components["schemas"]["ExecutionHostResources"];
+            /** @description Resources one machine may request. A zero value means the host sets no per-machine limit for that resource. */
+            grant_max: components["schemas"]["ExecutionHostResources"];
+            /** @description Available image names in sorted order. */
+            images: string[];
+            /** @description Name in Execution settings. */
+            name: string;
+            /** @description Available network policies in sorted order. */
+            networks: ("allowlist" | "none")[];
+            /** @description Whether the serving node received a readiness report. If false, usable is false, both arrays are empty, and resource values are zero. */
+            reachable: boolean;
+            /** @description Whether the host accepts new placements. */
+            usable: boolean;
         };
         /** @description Whether the Exam's Attempts get an execution environment and which. A disabled policy names no profile, records nothing and opens no terminal. Terminal output is never recorded. */
         ExecutionPolicy: {
@@ -35726,6 +35774,38 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listExecutionHosts: {
+        parameters: {
+            query?: {
+                /** @description Maximum number of items to return in this page. */
+                limit?: components["parameters"]["PageLimit"];
+                /** @description The `next_cursor` from the previous page, sent back exactly as received. Omit it to get the first page. */
+                cursor?: components["parameters"]["PageCursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of execution hosts */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["PrivateNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExecutionHostListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
         };

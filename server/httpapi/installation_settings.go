@@ -17,6 +17,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/configuration"
+	"github.com/sudosylabs/proctor/server/app/exam/environment"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
@@ -25,6 +26,7 @@ import (
 )
 
 type settingsService interface {
+	ExecutionHosts(context.Context, invocation.Invocation) ([]environment.HostStatus, error)
 	Schedule(context.Context, invocation.Invocation, config.Category, json.RawMessage, map[string]int64) (configuration.ChangeResult, error)
 	CancelPending(context.Context, invocation.Invocation, string) error
 	Schema(context.Context, invocation.Invocation) ([]config.SettingsDescription, error)

@@ -1,0 +1,121 @@
+# ---------------------------------------------------------------------------------------------
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
+# Licensed under the GNU Affero General Public License, version 3 only.
+# See LICENSE in the server module root for license information.
+# SPDX-License-Identifier: AGPL-3.0-only
+# ---------------------------------------------------------------------------------------------
+
+paths:
+  /api/v1/execution-hosts:
+    get:
+      operationId: listExecutionHosts
+      summary: List the execution hosts
+      description: >-
+        Lists hosts in the current Execution settings revision in name order, as seen by the serving node.
+        Hosts that did not respond are included. The list is empty when execution is disabled or this node
+        runs no environments. Requires a System Administrator session with settings.view.
+      tags:
+        - Settings
+      parameters:
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageCursor'
+      x-proctor-auth: session_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - authorization.denied
+        - authorization.request.invalid
+        - authorization.unavailable
+        - request.invalid
+        - resource.not_found
+        - settings.unavailable
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: A page of execution hosts
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecutionHostListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  schemas:
+    ExecutionHostListResponse:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExecutionHostResponse'
+        next_cursor:
+          $ref: '#/components/schemas/NextCursor'
+    ExecutionHostResponse:
+      type: object
+      additionalProperties: false
+      required: [name, reachable, usable, images, networks, free, grant_max]
+      properties:
+        name:
+          type: string
+          description: Name in Execution settings.
+        reachable:
+          type: boolean
+          description: Whether the serving node received a readiness report. If false, usable is false, both arrays are empty, and resource values are zero.
+        usable:
+          type: boolean
+          description: Whether the host accepts new placements.
+        images:
+          type: array
+          description: Available image names in sorted order.
+          items:
+            type: string
+        networks:
+          type: array
+          description: Available network policies in sorted order.
+          items:
+            type: string
+            enum: [allowlist, none]
+        free:
+          description: Resources available on the host now.
+          $ref: '#/components/schemas/ExecutionHostResources'
+        grant_max:
+          description: Resources one machine may request. A zero value means the host sets no per-machine limit for that resource.
+          $ref: '#/components/schemas/ExecutionHostResources'
+    ExecutionHostResources:
+      type: object
+      additionalProperties: false
+      required: [cpu_millis, memory_bytes, disk_bytes]
+      properties:
+        cpu_millis:
+          type: integer
+          format: int64
+        memory_bytes:
+          type: integer
+          format: int64
+        disk_bytes:
+          type: integer
+          format: int64

@@ -60,6 +60,20 @@ its own CPU, memory and disk, restored from a per-image template in about
 What execenv leaves to the caller is placement across hosts, recovery from a
 lost host, and every decision about what a change means.
 
+## Execution host inventory
+
+A System Administrator session can call `GET /api/v1/execution-hosts` to
+see the hosts in the current Execution settings revision from the serving
+node's perspective. The collection is ordered by name and supports `limit`
+and `cursor`. It includes unreachable hosts and is empty when execution is
+disabled or the node runs no environments.
+
+The response uses the same cached readiness reports as placement. The node
+checks hosts concurrently and waits up to five seconds. A reachable host
+reports whether it is usable, its available images and networks, free
+resources, and its per-machine ceilings in `grant_max`. A zero ceiling means
+the host sets no per-machine limit for that resource.
+
 ## The Attempt Workspace changes
 
 Execution turns the Attempt Workspace into a store with several writers that

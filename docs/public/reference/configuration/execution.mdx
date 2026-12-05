@@ -22,6 +22,13 @@ is suspended, and the most terminals one Attempt may open, with
 `POST /api/v1/environment-profiles/{environment_profile_id}/retire`. An
 Exam's execution policy names one profile.
 
+To check what each host offers, call `GET /api/v1/execution-hosts` with a
+System Administrator session. It reports the serving node's view of the
+configured hosts, including reachability, available images and networks, and
+free resources. A zero value in `grant_max` means the host sets no per-machine
+limit for that resource. Use `POST /api/v1/settings/Execution/test` to test a
+draft host before saving it.
+
 | Path and default | Meaning and accepted value |
 | --- | --- |
 | `Execution.Enabled`<br />Default: `false` | Whether Exams may be published with execution. While it is off, no environment is created and publishing an Exam whose execution policy is enabled is refused with `exam.execution.disabled`. Turning it on needs at least one host. |

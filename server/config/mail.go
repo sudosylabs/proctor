@@ -18,13 +18,13 @@ type MailSMTP struct {
 	ServerName      string   `json:"ServerName"`
 	LocalName       string   `json:"LocalName"`
 	Security        string   `json:"Security"`
-	Username        string   `json:"Username"`
-	Password        string   `json:"Password" secret:"Address,Security,Authentication,Username"`
+	Username        string   `json:"Username" help:"-"`
+	Password        string   `json:"Password" secret:"Address,Security,Authentication,Username" help:"-"`
 	Authentication  string   `json:"Authentication"`
-	Timeout         Duration `json:"Timeout"`
+	Timeout         Duration `json:"Timeout" help:"-"`
 	MessageIDDomain string   `json:"MessageIDDomain"`
 	MaxMessageBytes int64    `json:"MaxMessageBytes"`
-	MaxRecipients   int      `json:"MaxRecipients"`
+	MaxRecipients   int      `json:"MaxRecipients" help:"-"`
 }
 
 // SecretSealing holds the AES-256 key that seals new values and the bounded
@@ -35,10 +35,10 @@ type SecretSealing struct {
 }
 
 type Mail struct {
-	Enabled     bool   `json:"Enabled"`
-	Backend     string `json:"Backend"`
+	Enabled     bool   `json:"Enabled" help:"-"`
+	Backend     string `json:"Backend" help:"-"`
 	FromAddress string `json:"FromAddress"`
-	FromName    string `json:"FromName"`
+	FromName    string `json:"FromName" help:"-"`
 	// SupportAddress is shown in every message footer when set.
 	SupportAddress string `json:"SupportAddress"`
 	// DisplayTimezone is the IANA zone for message times when the recipient

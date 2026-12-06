@@ -41,7 +41,7 @@ func TestPermissionCatalogueDescribesEveryGrantableAction(t *testing.T) {
 		byName[permission.Name] = permission
 	}
 	require.Equal(t, permissionResponse{
-		Name: "exam.manage.override", Title: "Manage any exam",
+		Name: "exam.manage.override", Title: "Edit any exam",
 		Description: byName["exam.manage.override"].Description, Area: model.ActionAreaExams,
 		ScopeTypes: []model.RoleScopeType{model.RoleScopeInstitution, model.RoleScopeAcademicUnit},
 		OverrideOf: "exam.manage",

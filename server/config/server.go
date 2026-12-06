@@ -20,10 +20,10 @@ type Server struct {
 	DocumentationURL  string    `json:"DocumentationURL"`
 	WebappDirectory   string    `json:"WebappDirectory"`
 	TLS               ServerTLS `json:"TLS"`
-	ReadHeaderTimeout Duration  `json:"ReadHeaderTimeout"`
+	ReadHeaderTimeout Duration  `json:"ReadHeaderTimeout" help:"-"`
 	ReadTimeout       Duration  `json:"ReadTimeout"`
 	WriteTimeout      Duration  `json:"WriteTimeout"`
-	IdleTimeout       Duration  `json:"IdleTimeout"`
+	IdleTimeout       Duration  `json:"IdleTimeout" help:"-"`
 	ShutdownTimeout   Duration  `json:"ShutdownTimeout"`
 	MaxHeaderBytes    int       `json:"MaxHeaderBytes"`
 	MaxBodyBytes      int64     `json:"MaxBodyBytes"`

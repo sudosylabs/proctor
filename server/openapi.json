@@ -38614,6 +38614,7 @@
             "type": "string"
           },
           "help_key": {
+            "description": "Empty when the label needs no explanation; help is then empty too.",
             "type": "string"
           },
           "label": {

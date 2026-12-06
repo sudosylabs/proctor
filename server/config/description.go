@@ -139,8 +139,13 @@ func describeSetting(field reflect.StructField, path string) []SettingDescriptio
 		apply = SettingsLive
 	}
 	notify := settingsAffectsAdministration(path)
+	helpKey := key + ".help"
+	// A field whose label says everything, such as a timeout, carries no help.
+	if field.Tag.Get("help") == "-" {
+		helpKey = ""
+	}
 	description := SettingDescription{
-		Path: path, Type: kind, LabelKey: key + ".label", HelpKey: key + ".help",
+		Path: path, Type: kind, LabelKey: key + ".label", HelpKey: helpKey,
 		Limits: definition.Limits, VisibleWhen: definition.VisibleWhen, Secret: secret != "",
 		Apply: apply,
 		AffectsExams: category == "Execution" || category == "Assistant" || apply == SettingsRestart ||

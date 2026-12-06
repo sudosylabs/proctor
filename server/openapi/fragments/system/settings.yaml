@@ -1093,6 +1093,7 @@ components:
           type: string
         help_key:
           type: string
+          description: Empty when the label needs no explanation; help is then empty too.
         label:
           type: string
         help:

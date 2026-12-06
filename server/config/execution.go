@@ -26,7 +26,7 @@ type Execution struct {
 	// Enabled, when false, creates no environment and refuses to publish an
 	// exam that asks for one.
 	Enabled bool            `json:"Enabled"`
-	Hosts   []ExecutionHost `json:"Hosts"`
+	Hosts   []ExecutionHost `json:"Hosts" help:"-"`
 	// Owners bounds the environments this node owns at once; other nodes take
 	// the rest.
 	Owners int `json:"Owners"`
@@ -43,7 +43,7 @@ type ExecutionHost struct {
 	// CAPEM is the PEM certificate authority that issued that certificate.
 	CAPEM string `json:"CAPEM"`
 	// Token authenticates Proctor to the host. It is never logged or shown.
-	Token string `json:"Token" secret:"Name,Address,ServerName,CAPEM"`
+	Token string `json:"Token" secret:"Name,Address,ServerName,CAPEM" help:"-"`
 }
 
 func defaultExecution() Execution {

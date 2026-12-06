@@ -17,7 +17,7 @@ import (
 // Assistant is operator-owned; provider credentials never enter application storage.
 type Assistant struct {
 	Enabled   bool                `json:"Enabled"`
-	Providers []AssistantProvider `json:"Providers"`
+	Providers []AssistantProvider `json:"Providers" help:"-"`
 }
 
 // AssistantCapabilities declare what one provider's server accepts; false omits the parameter.
@@ -35,7 +35,7 @@ type AssistantProvider struct {
 	BaseURL          string                `json:"BaseURL"`
 	APIKey           string                `json:"APIKey" secret:"Name,Kind,BaseURL"`
 	Capabilities     AssistantCapabilities `json:"Capabilities"`
-	Timeout          Duration              `json:"Timeout"`
+	Timeout          Duration              `json:"Timeout" help:"-"`
 	MaxResponseBytes int64                 `json:"MaxResponseBytes"`
 }
 

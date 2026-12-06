@@ -20,11 +20,11 @@ type Metrics struct {
 	ListenAddress            string     `json:"ListenAddress"`
 	BearerToken              string     `json:"BearerToken" secret:"ListenAddress"`
 	TLS                      MetricsTLS `json:"TLS"`
-	ReadHeaderTimeout        Duration   `json:"ReadHeaderTimeout"`
-	ReadTimeout              Duration   `json:"ReadTimeout"`
-	WriteTimeout             Duration   `json:"WriteTimeout"`
-	IdleTimeout              Duration   `json:"IdleTimeout"`
-	ShutdownTimeout          Duration   `json:"ShutdownTimeout"`
+	ReadHeaderTimeout        Duration   `json:"ReadHeaderTimeout" help:"-"`
+	ReadTimeout              Duration   `json:"ReadTimeout" help:"-"`
+	WriteTimeout             Duration   `json:"WriteTimeout" help:"-"`
+	IdleTimeout              Duration   `json:"IdleTimeout" help:"-"`
+	ShutdownTimeout          Duration   `json:"ShutdownTimeout" help:"-"`
 	MaximumConcurrentScrapes int        `json:"MaximumConcurrentScrapes"`
 	// ProfilingEnabled serves the Go runtime profiles under /debug/pprof/ on
 	// this listener, behind the same bearer authentication as /metrics.

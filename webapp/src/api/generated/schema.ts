@@ -17727,6 +17727,7 @@ export interface components {
             destination_fields?: string[];
             enables_feature: boolean;
             help: string;
+            /** @description Empty when the label needs no explanation; help is then empty too. */
             help_key: string;
             label: string;
             label_key: string;

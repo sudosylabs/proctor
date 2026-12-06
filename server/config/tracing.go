@@ -54,7 +54,7 @@ type Tracing struct {
 	// secrets: always redacted, never logged, and refused over plain http
 	// unless the collector is on loopback.
 	Headers         map[string]string `json:"Headers" secret:"EndpointURL"`
-	ExportTimeout   Duration          `json:"ExportTimeout"`
+	ExportTimeout   Duration          `json:"ExportTimeout" help:"-"`
 	ShutdownTimeout Duration          `json:"ShutdownTimeout"`
 }
 

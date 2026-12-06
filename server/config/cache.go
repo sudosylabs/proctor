@@ -13,11 +13,11 @@ import (
 
 type CacheRedis struct {
 	Addresses      []string `json:"Addresses"`
-	Username       string   `json:"Username"`
-	Password       string   `json:"Password" secret:"Addresses,Username,TLS"`
-	Database       int      `json:"Database"`
+	Username       string   `json:"Username" help:"-"`
+	Password       string   `json:"Password" secret:"Addresses,Username,TLS" help:"-"`
+	Database       int      `json:"Database" help:"-"`
 	TLS            bool     `json:"TLS"`
-	ConnectTimeout Duration `json:"ConnectTimeout"`
+	ConnectTimeout Duration `json:"ConnectTimeout" help:"-"`
 }
 
 // CacheMemory bounds the process-local cache. MaxBytes counts key and encoded

@@ -16,9 +16,10 @@ import (
 func LocalizationDefinitions() []localization.Definition {
 	var definitions []localization.Definition
 	add := func(label, help string) {
-		definitions = append(definitions,
-			localization.Definition{ID: label, Origin: "settings.schema"},
-			localization.Definition{ID: help, Origin: "settings.schema"})
+		definitions = append(definitions, localization.Definition{ID: label, Origin: "settings.schema"})
+		if help != "" {
+			definitions = append(definitions, localization.Definition{ID: help, Origin: "settings.schema"})
+		}
 	}
 	for _, category := range config.DescribeSettings() {
 		add(category.LabelKey, category.HelpKey)

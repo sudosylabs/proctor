@@ -14,25 +14,25 @@ import (
 )
 
 type LogTarget struct {
-	Name       string `json:"Name"`
-	Type       string `json:"Type"`
+	Name       string `json:"Name" help:"-"`
+	Type       string `json:"Type" help:"-"`
 	Level      string `json:"Level"`
 	Format     string `json:"Format"`
 	File       string `json:"File"`
-	QueueSize  int    `json:"QueueSize"`
+	QueueSize  int    `json:"QueueSize" help:"-"`
 	MaxSizeMB  int    `json:"MaxSizeMB"`
 	MaxAgeDays int    `json:"MaxAgeDays"`
 	MaxBackups int    `json:"MaxBackups"`
-	Compress   bool   `json:"Compress"`
+	Compress   bool   `json:"Compress" help:"-"`
 }
 
 type Log struct {
 	MaxFieldBytes   int         `json:"MaxFieldBytes"`
 	QueueSize       int         `json:"QueueSize"`
 	EnqueueTimeout  Duration    `json:"EnqueueTimeout"`
-	FlushTimeout    Duration    `json:"FlushTimeout"`
-	ShutdownTimeout Duration    `json:"ShutdownTimeout"`
-	Targets         []LogTarget `json:"Targets"`
+	FlushTimeout    Duration    `json:"FlushTimeout" help:"-"`
+	ShutdownTimeout Duration    `json:"ShutdownTimeout" help:"-"`
+	Targets         []LogTarget `json:"Targets" help:"-"`
 }
 
 func validateLog(log Log, add func(string, string)) {

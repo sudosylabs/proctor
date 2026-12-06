@@ -14,13 +14,13 @@ import (
 type Database struct {
 	MaxOpenConnections    int      `json:"MaxOpenConnections"`
 	MaxIdleConnections    int      `json:"MaxIdleConnections"`
-	ConnectionMaxLifetime Duration `json:"ConnectionMaxLifetime"`
-	ConnectionMaxIdleTime Duration `json:"ConnectionMaxIdleTime"`
+	ConnectionMaxLifetime Duration `json:"ConnectionMaxLifetime" help:"-"`
+	ConnectionMaxIdleTime Duration `json:"ConnectionMaxIdleTime" help:"-"`
 	// ControlConnections sizes a second, always-open pool kept for the serving
 	// node lease, so ordinary load can never starve the lease renewal that
 	// keeps this node serving.
 	ControlConnections int      `json:"ControlConnections"`
-	QueryTimeout       Duration `json:"QueryTimeout"`
+	QueryTimeout       Duration `json:"QueryTimeout" help:"-"`
 	MigrationTimeout   Duration `json:"MigrationTimeout"`
 	// SlowOperationThreshold logs store operations at least this slow, by name
 	// and duration only. Zero disables the log.

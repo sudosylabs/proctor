@@ -22,7 +22,7 @@ type ClusterMemberlist struct {
 	EncryptionKey      string   `json:"EncryptionKey" secret:"-"`
 	DecryptionKeys     []string `json:"DecryptionKeys" secret:"-"`
 	SeedAddresses      []string `json:"SeedAddresses"`
-	DiscoveryTTL       Duration `json:"DiscoveryTTL"`
+	DiscoveryTTL       Duration `json:"DiscoveryTTL" help:"-"`
 	DiscoveryHeartbeat Duration `json:"DiscoveryHeartbeat"`
 	AllowPublicBind    bool     `json:"AllowPublicBind"`
 }

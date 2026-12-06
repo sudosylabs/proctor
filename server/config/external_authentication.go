@@ -19,25 +19,25 @@ import (
 // ExternalAuthenticationProvider configures one core sign-in protocol.
 type ExternalAuthenticationProvider struct {
 	ID               string       `json:"ID"`
-	Type             string       `json:"Type"`
+	Type             string       `json:"Type" help:"-"`
 	DisplayName      string       `json:"DisplayName"`
-	Enabled          bool         `json:"Enabled"`
+	Enabled          bool         `json:"Enabled" help:"-"`
 	AutoProvision    bool         `json:"AutoProvision"`
-	BaseURL          string       `json:"BaseURL"`
+	BaseURL          string       `json:"BaseURL" help:"-"`
 	ValidationPath   string       `json:"ValidationPath"`
 	Issuer           string       `json:"Issuer"`
-	ClientID         string       `json:"ClientID"`
+	ClientID         string       `json:"ClientID" help:"-"`
 	Scopes           []string     `json:"Scopes"`
 	UseUserInfo      bool         `json:"UseUserInfo"`
-	Timeout          Duration     `json:"Timeout"`
+	Timeout          Duration     `json:"Timeout" help:"-"`
 	MaxResponseBytes int64        `json:"MaxResponseBytes"`
 	Claims           ClaimMapping `json:"Claims"`
-	ClientSecret     string       `json:"ClientSecret" secret:"ID,Type,Issuer"`
+	ClientSecret     string       `json:"ClientSecret" secret:"ID,Type,Issuer" help:"-"`
 }
 
 type ExternalAuthentication struct {
 	LoginStateTTL Duration                         `json:"LoginStateTTL"`
-	Providers     []ExternalAuthenticationProvider `json:"Providers"`
+	Providers     []ExternalAuthenticationProvider `json:"Providers" help:"-"`
 }
 
 func validateExternalAuthentication(
@@ -108,14 +108,14 @@ func isLoopbackHost(host string) bool {
 // ClaimMapping names attributes released by the identity provider.
 type ClaimMapping struct {
 	Subject                  string   `json:"Subject"`
-	Username                 string   `json:"Username"`
-	Email                    string   `json:"Email"`
-	EmailVerifiedClaim       string   `json:"EmailVerifiedClaim"`
-	FirstName                string   `json:"FirstName"`
-	LastName                 string   `json:"LastName"`
-	DisplayName              string   `json:"DisplayName"`
-	HomeOrganization         string   `json:"HomeOrganization"`
-	Affiliation              string   `json:"Affiliation"`
+	Username                 string   `json:"Username" help:"-"`
+	Email                    string   `json:"Email" help:"-"`
+	EmailVerifiedClaim       string   `json:"EmailVerifiedClaim" help:"-"`
+	FirstName                string   `json:"FirstName" help:"-"`
+	LastName                 string   `json:"LastName" help:"-"`
+	DisplayName              string   `json:"DisplayName" help:"-"`
+	HomeOrganization         string   `json:"HomeOrganization" help:"-"`
+	Affiliation              string   `json:"Affiliation" help:"-"`
 	AllowedHomeOrganizations []string `json:"AllowedHomeOrganizations"`
 	TrustEmail               bool     `json:"TrustEmail"`
 	MultiFactorAttribute     string   `json:"MultiFactorAttribute"`

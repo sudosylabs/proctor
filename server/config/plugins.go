@@ -25,7 +25,7 @@ const maxPluginSecretsBytes = 64 << 10
 type Plugin struct {
 	// Secrets is validated by the plugin when it activates; the server only
 	// bounds its size and always redacts it.
-	Secrets json.RawMessage `json:"Secrets" secret:"-"`
+	Secrets json.RawMessage `json:"Secrets" secret:"-" help:"-"`
 }
 
 // SecretsDocument returns Secrets, or nil when it is absent or JSON null.

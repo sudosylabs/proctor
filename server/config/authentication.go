@@ -18,10 +18,10 @@ import (
 type Password struct {
 	MaximumConcurrentOperations int `json:"MaximumConcurrentOperations"`
 	MinimumLength               int `json:"MinimumLength"`
-	MaximumLength               int `json:"MaximumLength"`
+	MaximumLength               int `json:"MaximumLength" help:"-"`
 	ArgonMemoryKiB              int `json:"ArgonMemoryKiB"`
-	ArgonIterations             int `json:"ArgonIterations"`
-	ArgonParallelism            int `json:"ArgonParallelism"`
+	ArgonIterations             int `json:"ArgonIterations" help:"-"`
+	ArgonParallelism            int `json:"ArgonParallelism" help:"-"`
 	ArgonSaltBytes              int `json:"ArgonSaltBytes"`
 	ArgonKeyBytes               int `json:"ArgonKeyBytes"`
 	// HistoryCount is how many recent passwords a new one must differ from.
@@ -31,11 +31,11 @@ type Password struct {
 
 type Sessions struct {
 	AccessTTL              Duration `json:"AccessTTL"`
-	RefreshTTL             Duration `json:"RefreshTTL"`
+	RefreshTTL             Duration `json:"RefreshTTL" help:"-"`
 	IdleTTL                Duration `json:"IdleTTL"`
 	AbsoluteTTL            Duration `json:"AbsoluteTTL"`
 	ActivityUpdateInterval Duration `json:"ActivityUpdateInterval"`
-	MaximumPerUser         int      `json:"MaximumPerUser"`
+	MaximumPerUser         int      `json:"MaximumPerUser" help:"-"`
 	// RetiredRetention is how long a revoked or expired session, or a
 	// superseded credential, is kept before maintenance deletes it.
 	RetiredRetention Duration `json:"RetiredRetention"`
@@ -46,7 +46,7 @@ type Sessions struct {
 // delay that starts after AccountFailuresBeforeDelay and doubles up to
 // MaximumAccountFailureDelay; the delay never refuses a correct password.
 type LoginRateLimit struct {
-	Window                     Duration `json:"Window"`
+	Window                     Duration `json:"Window" help:"-"`
 	MaximumAttempts            int      `json:"MaximumAttempts"`
 	MaximumSourceAttempts      int      `json:"MaximumSourceAttempts"`
 	AccountFailuresBeforeDelay int      `json:"AccountFailuresBeforeDelay"`
@@ -56,14 +56,14 @@ type LoginRateLimit struct {
 // AttemptRateLimit bounds attempts in fixed windows by one identity and by
 // one source.
 type AttemptRateLimit struct {
-	Window                Duration `json:"Window"`
-	MaximumAttempts       int      `json:"MaximumAttempts"`
-	MaximumSourceAttempts int      `json:"MaximumSourceAttempts"`
+	Window                Duration `json:"Window" help:"-"`
+	MaximumAttempts       int      `json:"MaximumAttempts" help:"-"`
+	MaximumSourceAttempts int      `json:"MaximumSourceAttempts" help:"-"`
 }
 
 type AccountRecovery struct {
-	EmailVerificationTTL Duration `json:"EmailVerificationTTL"`
-	PasswordResetTTL     Duration `json:"PasswordResetTTL"`
+	EmailVerificationTTL Duration `json:"EmailVerificationTTL" help:"-"`
+	PasswordResetTTL     Duration `json:"PasswordResetTTL" help:"-"`
 	// EmailChangeUndoTTL is how long the previous address may undo an email
 	// change with the link Proctor sends it.
 	EmailChangeUndoTTL Duration         `json:"EmailChangeUndoTTL"`
@@ -71,10 +71,10 @@ type AccountRecovery struct {
 }
 
 type PersonalAccessTokens struct {
-	MinimumLifetime        Duration `json:"MinimumLifetime"`
+	MinimumLifetime        Duration `json:"MinimumLifetime" help:"-"`
 	MaximumLifetime        Duration `json:"MaximumLifetime"`
-	LastUsedUpdateInterval Duration `json:"LastUsedUpdateInterval"`
-	MaximumPerUser         int      `json:"MaximumPerUser"`
+	LastUsedUpdateInterval Duration `json:"LastUsedUpdateInterval" help:"-"`
+	MaximumPerUser         int      `json:"MaximumPerUser" help:"-"`
 }
 
 // Bootstrap protects the one-time public installation route. DevelopmentMode
@@ -92,7 +92,7 @@ type MFA struct {
 	Issuer            string   `json:"Issuer"`
 	EncryptionKey     string   `json:"EncryptionKey" secret:"-"`
 	DecryptionKeys    []string `json:"DecryptionKeys" secret:"-"`
-	SetupTTL          Duration `json:"SetupTTL"`
+	SetupTTL          Duration `json:"SetupTTL" help:"-"`
 	RecoveryCodeCount int      `json:"RecoveryCodeCount"`
 }
 

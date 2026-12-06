@@ -17,12 +17,12 @@ type VFSLocal struct {
 
 type VFSS3 struct {
 	Endpoint     string `json:"Endpoint"`
-	AccessKey    string `json:"AccessKey" secret:"Endpoint,Bucket,Region,Secure"`
-	SecretKey    string `json:"SecretKey" secret:"Endpoint,Bucket,Region,Secure"`
+	AccessKey    string `json:"AccessKey" secret:"Endpoint,Bucket,Region,Secure" help:"-"`
+	SecretKey    string `json:"SecretKey" secret:"Endpoint,Bucket,Region,Secure" help:"-"`
 	SessionToken string `json:"SessionToken" secret:"Endpoint,Bucket,Region,Secure"`
-	Bucket       string `json:"Bucket"`
+	Bucket       string `json:"Bucket" help:"-"`
 	Prefix       string `json:"Prefix"`
-	Region       string `json:"Region"`
+	Region       string `json:"Region" help:"-"`
 	Secure       bool   `json:"Secure"`
 }
 

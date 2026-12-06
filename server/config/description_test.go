@@ -46,7 +46,9 @@ func TestSettingsDescriptionCoversConfiguration(t *testing.T) {
 			require.False(t, paths[field.Path], field.Path)
 			paths[field.Path] = true
 			require.NotEmpty(t, text[field.LabelKey], field.LabelKey)
-			require.NotEmpty(t, text[field.HelpKey], field.HelpKey)
+			if field.HelpKey != "" {
+				require.NotEmpty(t, text[field.HelpKey], field.HelpKey)
+			}
 			parsed, err := ParseSettingPath(strings.NewReplacer("[]", ".0", ".*", ".example").Replace(field.Path))
 			require.NoError(t, err, field.Path)
 			require.Equal(t, category.Category, parsed.Category)

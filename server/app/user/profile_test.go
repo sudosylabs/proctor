@@ -228,7 +228,7 @@ func TestScopedUserSearchReturnsOnlySafeDirectoryFields(t *testing.T) {
 	events := []string{}
 	user := &model.User{
 		ID: model.NewUserID(), Username: "student", Email: "private@example.edu", EmailVerified: true,
-		DisplayName: "Student", FirstName: "Private", LastName: "Person", Locale: "fr", Timezone: "Europe/Paris",
+		DisplayName: "Student", FirstName: "Private", LastName: "Person", Locale: "en", Timezone: "Europe/Paris",
 		LastLoginAt: model.OptionalTimeFromMillis(100), LastActivityAt: model.OptionalTimeFromMillis(200),
 		DisabledAt: model.OptionalTimeFromMillis(300), DisabledByUserID: model.NewUserID(), DisabledReason: "Left the school",
 	}

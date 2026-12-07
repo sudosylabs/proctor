@@ -424,7 +424,7 @@ func TestAcademicUnitVisibilityIsBoundedAcrossUsersBindingsAndAudits(t *testing.
 		t.Helper()
 		user, appErr := helper.App.Identity.CreateLocalUser(ctx, identity.CreateLocalUserCommand{User: &model.User{
 			Username: username, Email: username + "@example.edu", DisplayName: username,
-			EmailVerified: true, Locale: "fr", Timezone: "Europe/Paris",
+			EmailVerified: true, Locale: "en", Timezone: "Europe/Paris",
 		}, Password: password})
 		require.NoError(t, appErr)
 		return user

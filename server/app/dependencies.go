@@ -68,7 +68,6 @@ type Dependencies struct {
 	ValidatePluginSecrets func(context.Context, string, json.RawMessage) error
 	CompiledPluginIDs     func() []string
 	MetricsServingAddress func(string) bool
-	SupportsLocale        func(string) bool
 	LiveAuthentication    *identity.LiveAuthentication
 	SettingsSealer        *settings.SettingsSealer
 	Store                 store.Catalog

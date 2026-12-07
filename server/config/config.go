@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sudosylabs/proctor/server/model"
 )
 
 const SchemaVersion = 1
@@ -276,8 +278,8 @@ func (c Config) Validate() error {
 	validateAuthentication(c.Authentication, add)
 	validateBootstrap(c.Server, c.Authentication.Bootstrap, add)
 	validateSecretKeySeparation(c, add)
-	if !validLocaleIdentifier(c.Localization.DefaultLocale) {
-		add("localization.default_locale", "must be a valid locale identifier")
+	if !model.IsLocale(c.Localization.DefaultLocale) {
+		add("localization.default_locale", "must be a supported language")
 	}
 
 	validateLog(c.Log, add)

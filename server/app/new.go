@@ -120,7 +120,7 @@ func New(deps Dependencies) (*App, error) {
 				"Metrics":        drafttest.Metrics(deps.MetricsServingAddress),
 				"Execution":      drafttest.Execution,
 				"Tracing":        drafttest.Tracing,
-				"Localization":   drafttest.Localization(deps.SupportsLocale),
+				"Localization":   drafttest.Validation,
 				"FileContent":    drafttest.Validation,
 				"Server":         drafttest.Server(deps.RunningSettings),
 				"Cluster":        drafttest.Cluster(deps.RunningSettings),

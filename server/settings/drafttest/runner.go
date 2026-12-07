@@ -33,13 +33,6 @@ func Validation(context.Context, config.Config) []Check {
 	return []Check{{Code: "settings.check.validation", Passed: true}}
 }
 
-// Localization checks the draft against the catalogs installed on this node.
-func Localization(supports func(string) bool) Tester {
-	return func(_ context.Context, cfg config.Config) []Check {
-		return []Check{{Code: "settings.check.validation", Passed: supports != nil && supports(cfg.Localization.DefaultLocale)}}
-	}
-}
-
 // Log checks the configured file targets using the server process credentials.
 func Log(ctx context.Context, cfg config.Config) []Check {
 	checks := Validation(ctx, cfg)

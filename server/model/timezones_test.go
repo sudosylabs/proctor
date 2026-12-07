@@ -49,3 +49,19 @@ func TestUserTimezoneMustBeSupported(t *testing.T) {
 		}
 	}
 }
+
+func TestUserLanguageMustBeListed(t *testing.T) {
+	t.Parallel()
+
+	for _, tag := range []string{"", "fr", "en-GB", "EN", " en"} {
+		user := &User{Username: "alex.morgan", Email: "alex.morgan@example.edu", Locale: tag}
+		user.PrepareCreate(NewUserID(), time.UnixMilli(1_700_000_000_000).UTC())
+		if tag == "" {
+			require.NoError(t, user.Validate(), "an empty language defaults to %s", DefaultLocale)
+			continue
+		}
+		require.ErrorContains(t, user.Validate(), "locale", tag)
+	}
+	require.Error(t, validateInvitationSuggestions(InvitationProfileSuggestions{Locale: "fr"}))
+	require.NoError(t, validateInvitationSuggestions(InvitationProfileSuggestions{Locale: "en"}))
+}

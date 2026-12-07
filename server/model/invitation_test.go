@@ -33,7 +33,7 @@ func TestNewStudentClassInvitationFreezesSafePackage(t *testing.T) {
 		IntendedEndsAt:   OptionalTimeFrom(issuedAt.Add(90 * 24 * time.Hour)),
 		Suggestions: InvitationProfileSuggestions{
 			Username: "STUDENT.ONE", DisplayName: " Student One ",
-			FirstName: " Student ", LastName: " One ", Locale: "en-GB",
+			FirstName: " Student ", LastName: " One ", Locale: "en",
 		},
 		InviterUserID: NewUserID(),
 		ScopeType:     RoleScopeClass,

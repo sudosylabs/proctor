@@ -108,3 +108,44 @@ func TestRestartDraftRequiresPassingTestAndFlagsLockout(t *testing.T) {
 	_, err = service.checkBeforeSave(t.Context(), invocation.Operator("test"), category, preparedDraft{previous: cfg, candidate: candidate, changes: changes})
 	require.True(t, apperror.Is(err, "settings.test.failed"), "%v", err)
 }
+
+func TestInvalidDraftTestNamesTheFieldsWithoutTheirValues(t *testing.T) {
+	const category = config.Category("Assistant")
+	cfg := config.Default()
+	rawKey, err := settings.GenerateSettingsSecret()
+	require.NoError(t, err)
+	key, err := settings.NewSettingsKey(rawKey)
+	require.NoError(t, err)
+	sealer, _, err := key.NewDataKey(model.NewID())
+	require.NoError(t, err)
+	sealed, err := sealer.SealCategory(category, cfg)
+	require.NoError(t, err)
+	service := New(&editStore{rows: []store.SettingsCategory{{Category: "Assistant", Revision: 1, Value: sealed}}}, sealer, nil, time.Now)
+	service.EnableDraftTests(DraftTests{
+		Node:    TestNode{ID: model.NewID(), Hostname: "node-a"},
+		Account: func(context.Context, model.UserID, time.Duration, int) (bool, error) { return false, nil },
+	})
+	service.EnableAPI(Reads{Activity: &activitySpy{}}, nil)
+	inv := invocation.Operator("tester")
+
+	candidate := cfg.Clone()
+	candidate.Assistant.Providers = []config.AssistantProvider{{Name: "campus", Kind: "openai_compatible",
+		BaseURL: "https://models.example.test/v1", APIKey: "fixture-secret\nsecond line", Timeout: config.Duration{Duration: time.Hour},
+		MaxResponseBytes: 1 << 20}}
+	draft, err := category.Document(candidate)
+	require.NoError(t, err)
+
+	result, err := service.TestDraft(t.Context(), inv, category, draft, map[string]int64{"Assistant": 1}, false)
+	require.NoError(t, err)
+	require.Equal(t, []drafttest.Check{{Code: "settings.check.validation"}}, result.Checks)
+	require.Equal(t, []FieldProblem{
+		{Path: "Assistant.Providers.0.APIKey", Key: "credential"},
+		{Path: "Assistant.Providers.0.Timeout", Key: "between", Values: map[string]string{"Minimum": "1s", "Maximum": "10m"}},
+	}, result.Errors)
+	preview, err := service.Preview(t.Context(), inv, category, draft, map[string]int64{"Assistant": 1})
+	require.NoError(t, err)
+	require.Equal(t, preview.Errors, result.Errors, "the test and the preview report the same problems")
+	output, err := json.Marshal(result)
+	require.NoError(t, err)
+	require.NotContains(t, string(output), "fixture-secret")
+}

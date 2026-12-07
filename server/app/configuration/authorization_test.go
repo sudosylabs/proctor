@@ -96,7 +96,9 @@ func TestSettingsPermissionsAndAssurance(t *testing.T) {
 	problem, ok := apperror.As(err)
 	require.True(t, ok, "%v", err)
 	require.Equal(t, "settings.invalid", problem.Code())
-	require.Equal(t, map[string]string{preview.Errors[0].Path: preview.Errors[0].Message}, problem.Fields())
+	var refused *InvalidDraftError
+	require.ErrorAs(t, err, &refused)
+	require.Equal(t, preview.Errors, refused.Problems, "a save refuses with the problems the preview shows")
 	require.Nil(t, persistence.save)
 
 	candidate = cfg.Clone()

@@ -27,9 +27,12 @@ type TestNode struct {
 }
 
 // DraftTestResult carries only public check outcomes and the answering node.
+// Errors holds the same problems a preview reports when the draft is
+// invalid, and is empty otherwise.
 type DraftTestResult struct {
 	TestedOn TestNode
 	Checks   []drafttest.Check
+	Errors   []FieldProblem
 }
 
 // DraftTests supplies node-local probes and installation-wide rate accounting.
@@ -62,6 +65,7 @@ func (s *Service) TestDraft(ctx context.Context, inv invocation.Invocation, cate
 	result := DraftTestResult{TestedOn: s.tests.Node}
 	if prepared.draftError != nil {
 		result.Checks = []drafttest.Check{{Code: "settings.check.validation"}}
+		result.Errors = draftProblems(category, prepared.draftError)
 		return result, nil
 	}
 	if err != nil {

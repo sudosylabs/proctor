@@ -63,61 +63,61 @@ func (s Server) StrictTransportSecurity() string {
 	return "max-age=" + strconv.FormatInt(int64(maxAge/time.Second), 10)
 }
 
-func validateServerTLS(server Server, add func(string, string)) {
+func validateServerTLS(server Server, add func(string, message)) {
 	settings := server.TLS
 	parsedPublicURL, _ := url.Parse(server.PublicURL)
 
 	if maxAge := settings.StrictTransportSecurityMaxAge.Duration; maxAge < 0 ||
 		maxAge > maximumStrictTransportSecurityMaxAge ||
 		maxAge%time.Second != 0 {
-		add("server.tls.strict_transport_security_max_age", "must be whole seconds between 0 and 17520h")
+		add("server.tls.strict_transport_security_max_age", problemWith("whole_seconds_between", "Minimum", "0", "Maximum", "17520h"))
 	}
 
 	if settings.LetsEncrypt.Email != "" && !validMailbox(settings.LetsEncrypt.Email) {
-		add("server.tls.lets_encrypt.email", "must be a plain email address")
+		add("server.tls.lets_encrypt.email", problem("email"))
 	}
 
 	switch settings.Mode {
 	case ServerTLSModeDisabled:
 	case ServerTLSModeStatic:
 		if strings.TrimSpace(settings.CertificatePEM) == "" {
-			add("server.tls.certificate_pem", "is required when TLS mode is static")
+			add("server.tls.certificate_pem", problem("required_for_static_tls"))
 		}
 		if strings.TrimSpace(settings.PrivateKeyPEM) == "" {
-			add("server.tls.private_key_pem", "is required when TLS mode is static")
+			add("server.tls.private_key_pem", problem("required_for_static_tls"))
 		}
 		if settings.CertificatePEM != "" && settings.PrivateKeyPEM != "" {
 			if _, err := tls.X509KeyPair([]byte(settings.CertificatePEM), []byte(settings.PrivateKeyPEM)); err != nil {
-				add("server.tls", "certificate and private key must be a matching PEM pair")
+				add("server.tls", problem("pem_pair"))
 			}
 		}
 	case ServerTLSModeLetsEncrypt:
 
 		if server.LetsEncryptHostname() == "" {
-			add("server.public_url", "must use a fully qualified DNS hostname for Let's Encrypt")
+			add("server.public_url", problem("url_lets_encrypt_host"))
 		}
 		if !settings.ForwardHTTPToHTTPS {
-			add("server.tls.forward_http_to_https", "must be enabled for Let's Encrypt HTTP-01 challenges")
+			add("server.tls.forward_http_to_https", problem("forward_for_lets_encrypt"))
 		}
 		if !settings.LetsEncrypt.AcceptTermsOfService {
-			add("server.tls.lets_encrypt.accept_terms_of_service", "must be true to accept the Let's Encrypt Subscriber Agreement")
+			add("server.tls.lets_encrypt.accept_terms_of_service", problem("accept_terms"))
 		}
 	default:
-		add("server.tls.mode", "must be disabled, static, or lets_encrypt")
+		add("server.tls.mode", oneOf("disabled", "static", "lets_encrypt"))
 	}
 
 	if settings.Mode != ServerTLSModeDisabled && (parsedPublicURL == nil || parsedPublicURL.Scheme != "https") {
-		add("server.public_url", "scheme must be https when built-in TLS is enabled")
+		add("server.public_url", problem("url_https_with_tls"))
 	}
 
 	if settings.ForwardHTTPToHTTPS {
 		if settings.Mode == ServerTLSModeDisabled {
-			add("server.tls.forward_http_to_https", "requires static or lets_encrypt TLS mode")
+			add("server.tls.forward_http_to_https", problem("forward_needs_tls"))
 		}
 
 		validateTCPListenAddress("server.tls.http_listen_address", settings.HTTPListenAddress, false, add)
 		if settings.HTTPListenAddress == server.ListenAddress {
-			add("server.tls.http_listen_address", "must differ from server.listen_address")
+			add("server.tls.http_listen_address", problem("differs_from_listen_address"))
 		}
 	}
 }

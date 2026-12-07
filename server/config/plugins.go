@@ -14,6 +14,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strconv"
 
 	"github.com/sudosylabs/proctor/server/plugin"
 )
@@ -34,22 +35,22 @@ func (p Plugin) SecretsDocument() json.RawMessage {
 }
 
 // Whether a key names a compiled-in plugin is checked at activation, not here.
-func validatePlugins(plugins map[string]Plugin, add func(string, string)) {
+func validatePlugins(plugins map[string]Plugin, add func(string, message)) {
 	ids := slices.Collect(maps.Keys(plugins))
 	sort.Strings(ids)
 	for _, id := range ids {
 		prefix := fmt.Sprintf("plugins[%q]", id)
 		if !plugin.IsValidID(id) {
-			add(prefix, "must be 1-64 lowercase letters, digits, dots or hyphens, starting with a letter")
+			add(prefix, problem("plugin_id"))
 		}
 		secrets := plugins[id].SecretsDocument()
 		if secrets == nil {
 			continue
 		}
 		if len(secrets) > maxPluginSecretsBytes {
-			add(prefix+".secrets", fmt.Sprintf("must be at most %d bytes", maxPluginSecretsBytes))
+			add(prefix+".secrets", problemWith("at_most_bytes", "Maximum", strconv.Itoa(maxPluginSecretsBytes)))
 		} else if !json.Valid(secrets) || !bytes.HasPrefix(bytes.TrimSpace(secrets), []byte("{")) {
-			add(prefix+".secrets", "must be a JSON object")
+			add(prefix+".secrets", problem("json_object"))
 		}
 	}
 }

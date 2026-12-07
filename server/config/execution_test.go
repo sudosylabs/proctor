@@ -40,7 +40,7 @@ func validExecutionHost(t *testing.T, name string) ExecutionHost {
 
 func executionFieldErrors(execution Execution) []string {
 	var fields []string
-	validateExecution(execution, func(field, _ string) { fields = append(fields, field) })
+	validateExecution(execution, func(field string, _ message) { fields = append(fields, field) })
 	return fields
 }
 

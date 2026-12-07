@@ -33,7 +33,7 @@ func TestExternalAuthenticationProviderCountIsBounded(t *testing.T) {
 	require.Len(t, cfg.Authentication.External.Providers, 64, "Clone() exposed the provider list")
 	err := tooMany.Validate()
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "authentication.external.providers: must contain at most 64 providers")
+	require.Contains(t, err.Error(), "authentication.external.providers: at_most_items map[Maximum:64]")
 }
 
 func validTestProvider(id string) ExternalAuthenticationProvider {

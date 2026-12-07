@@ -54,47 +54,47 @@ func defaultServer() Server {
 	}
 }
 
-func validateDocumentationURL(raw string, add func(string, string)) {
+func validateDocumentationURL(raw string, add func(string, message)) {
 	if raw == "" {
 		return
 	}
 	parsed, err := url.Parse(raw)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		add("server.documentation_url", "must be empty or an absolute HTTP or HTTPS URL")
+		add("server.documentation_url", problem("optional_absolute_url"))
 		return
 	}
 	if parsed.User != nil {
-		add("server.documentation_url", "user information is forbidden")
+		add("server.documentation_url", problem("url_credentials"))
 	}
 	if parsed.RawQuery != "" || parsed.Fragment != "" || parsed.ForceQuery {
-		add("server.documentation_url", "query and fragment are forbidden")
+		add("server.documentation_url", problem("url_query"))
 	}
 }
 
-func validatePublicURL(raw string, add func(string, string)) {
+func validatePublicURL(raw string, add func(string, message)) {
 	parsed, err := url.Parse(raw)
 	if err != nil {
-		add("server.public_url", "must be an absolute HTTP or HTTPS URL")
+		add("server.public_url", problem("absolute_url"))
 		return
 	}
 	if parsed.Scheme != "https" && (parsed.Scheme != "http" || !isLoopbackPublicURL(raw)) {
-		add("server.public_url", "must use HTTPS outside loopback")
+		add("server.public_url", problem("url_https_outside_loopback"))
 	}
 	if parsed.Host == "" {
-		add("server.public_url", "host is required")
+		add("server.public_url", problem("url_host_required"))
 	}
 	if parsed.User != nil {
-		add("server.public_url", "user information is forbidden")
+		add("server.public_url", problem("url_credentials"))
 	}
 	if parsed.RawQuery != "" || parsed.Fragment != "" {
-		add("server.public_url", "query and fragment are forbidden")
+		add("server.public_url", problem("url_query"))
 	}
 	if parsed.Path != "" && parsed.Path != "/" {
-		add("server.public_url", "path is unsupported; host Proctor at the origin root")
+		add("server.public_url", problem("url_path"))
 	}
 }
 
-func validateServerLimits(server Server, add func(string, string)) {
+func validateServerLimits(server Server, add func(string, message)) {
 	durations := []struct {
 		field string
 		value time.Duration
@@ -107,16 +107,16 @@ func validateServerLimits(server Server, add func(string, string)) {
 	}
 	for _, item := range durations {
 		if item.value <= 0 {
-			add(item.field, "must be greater than zero")
+			add(item.field, problem("positive"))
 		}
 	}
 	if server.MaxHeaderBytes < 1024 || server.MaxHeaderBytes > 16<<20 {
-		add("server.max_header_bytes", "must be between 1024 and 16777216")
+		add("server.max_header_bytes", between("1024", "16777216"))
 	}
 	if server.MaxBodyBytes < 1024 || server.MaxBodyBytes > 100<<20 {
-		add("server.max_body_bytes", "must be between 1024 and 104857600")
+		add("server.max_body_bytes", between("1024", "104857600"))
 	}
 	if _, err := ParseTrustedProxies(server.TrustedProxies); err != nil {
-		add("server.trusted_proxies", err.Error())
+		add("server.trusted_proxies", problem("trusted_proxies"))
 	}
 }

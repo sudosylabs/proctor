@@ -30,17 +30,17 @@ func TestValidatePlugins(t *testing.T) {
 		{
 			name:    "invalid id",
 			plugins: map[string]Plugin{"Code_Run": {}},
-			want:    []FieldError{{Field: `plugins["Code_Run"]`, Message: "must be 1-64 lowercase letters, digits, dots or hyphens, starting with a letter"}},
+			want:    []FieldError{{Field: `plugins["Code_Run"]`, Key: "plugin_id"}},
 		},
 		{
 			name:    "secrets that are not an object",
 			plugins: map[string]Plugin{"reports": {Secrets: json.RawMessage(`["x"]`)}},
-			want:    []FieldError{{Field: `plugins["reports"].secrets`, Message: "must be a JSON object"}},
+			want:    []FieldError{{Field: `plugins["reports"].secrets`, Key: "json_object"}},
 		},
 		{
 			name:    "secrets too large",
 			plugins: map[string]Plugin{"reports": {Secrets: json.RawMessage(`{"x":"` + strings.Repeat("a", maxPluginSecretsBytes) + `"}`)}},
-			want:    []FieldError{{Field: `plugins["reports"].secrets`, Message: "must be at most 65536 bytes"}},
+			want:    []FieldError{{Field: `plugins["reports"].secrets`, Key: "at_most_bytes", Values: map[string]string{"Maximum": "65536"}}},
 		},
 	}
 	for _, test := range tests {
@@ -48,8 +48,8 @@ func TestValidatePlugins(t *testing.T) {
 			t.Parallel()
 
 			var got []FieldError
-			validatePlugins(test.plugins, func(field, message string) {
-				got = append(got, FieldError{Field: field, Message: message})
+			validatePlugins(test.plugins, func(field string, problem message) {
+				got = append(got, FieldError{Field: field, Key: problem.key, Values: problem.values})
 			})
 			require.Equal(t, test.want, got)
 		})

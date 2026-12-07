@@ -16,12 +16,13 @@ import (
 )
 
 // MaskedDraftError identifies a draft field whose mask cannot restore a stored secret.
+// Key names its message under settings.validation.
 type MaskedDraftError struct {
-	Path    string
-	message string
+	Path string
+	Key  string
 }
 
-func (e *MaskedDraftError) Error() string { return e.message }
+func (e *MaskedDraftError) Error() string { return "masked secret at " + e.Path + ": " + e.Key }
 
 // RestoreMaskedDraft keeps a secret only at its original path and destination.
 func (c Category) RestoreMaskedDraft(previous Config, draft json.RawMessage, candidate *Config) error {
@@ -47,7 +48,7 @@ func (c Category) RestoreMaskedDraft(previous Config, draft json.RawMessage, can
 		oldName, _ := settingDocumentValue(beforeDocument, []string{"SMTP", "ServerName"})
 		newName, _ := settingDocumentValue(draftDocument, []string{"SMTP", "ServerName"})
 		if password == SecretMask && !reflect.DeepEqual(oldName, newName) {
-			return &MaskedDraftError{Path: "Mail.SMTP.Password", message: "changing this destination requires supplying its secret again"}
+			return &MaskedDraftError{Path: "Mail.SMTP.Password", Key: "masked_destination_changed"}
 		}
 	}
 	// A secret inside a list item is matched by its path without the item's
@@ -83,7 +84,7 @@ func (c Category) RestoreMaskedDraft(previous Config, draft json.RawMessage, can
 			previous, _ := original.([]any)
 			if len(previous) != len(proposed) {
 				return nil, &MaskedDraftError{
-					Path: strings.Join(path, "."), message: "changing this list length requires supplying its remaining secrets again",
+					Path: strings.Join(path, "."), Key: "masked_list_length",
 				}
 			}
 		}
@@ -92,9 +93,9 @@ func (c Category) RestoreMaskedDraft(previous Config, draft json.RawMessage, can
 		case exists && !old.ambiguous && old.value != nil && old.value != "":
 			return old.value, nil
 		case storedPaths[maskedSecretPath(draftDocument, path)]:
-			return nil, &MaskedDraftError{Path: strings.Join(path, "."), message: "changing this destination requires supplying its secret again"}
+			return nil, &MaskedDraftError{Path: strings.Join(path, "."), Key: "masked_destination_changed"}
 		default:
-			return nil, &MaskedDraftError{Path: strings.Join(path, "."), message: "a masked secret has no stored value"}
+			return nil, &MaskedDraftError{Path: strings.Join(path, "."), Key: "masked_missing"}
 		}
 	})
 	if err != nil {

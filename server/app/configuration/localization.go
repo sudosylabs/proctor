@@ -67,5 +67,8 @@ func LocalizationDefinitions() []localization.Definition {
 	} {
 		definitions = append(definitions, localization.Definition{ID: "settings.check." + outcome, Origin: "settings.check"})
 	}
+	for id, values := range config.ValidationMessages() {
+		definitions = append(definitions, localization.Definition{ID: id, Origin: "settings.validation", Variables: values})
+	}
 	return definitions
 }

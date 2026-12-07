@@ -21,7 +21,7 @@ func TestAssistantConfigurationBoundsProvidersAndRedactsWithoutMutation(t *testi
 		Capabilities: AssistantCapabilities{Streaming: true}}
 	fields := func(value Assistant) []string {
 		var result []string
-		validateAssistant(value, func(field, _ string) { result = append(result, field) })
+		validateAssistant(value, func(field string, _ message) { result = append(result, field) })
 		return result
 	}
 	require.Empty(t, fields(Default().Assistant))

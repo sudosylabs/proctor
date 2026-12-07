@@ -49,9 +49,9 @@ type Mail struct {
 	SecretSealing   SecretSealing `json:"SecretSealing"`
 }
 
-func validateMail(mailConfig Mail, add func(string, string)) {
+func validateMail(mailConfig Mail, add func(string, message)) {
 	if mailConfig.Backend != "smtp" {
-		add("mail.backend", "must be smtp")
+		add("mail.backend", oneOf("smtp"))
 	}
 
 	validateSecretSealing(
@@ -60,12 +60,12 @@ func validateMail(mailConfig Mail, add func(string, string)) {
 		add,
 	)
 	if mailConfig.SupportAddress != "" && !validMailbox(mailConfig.SupportAddress) {
-		add("mail.support_address", "must be empty or a plain email address")
+		add("mail.support_address", problem("optional_email"))
 	}
 
 	if zone := mailConfig.DisplayTimezone; zone != "" {
 		if !model.IsTimezone(zone) {
-			add("mail.display_timezone", "must be empty or an IANA time zone name such as UTC or Africa/Lagos")
+			add("mail.display_timezone", problem("timezone"))
 		}
 	}
 
@@ -73,78 +73,75 @@ func validateMail(mailConfig Mail, add func(string, string)) {
 		return
 	}
 	if mailConfig.SecretSealing.EncryptionKey == "" {
-		add("mail.secret_sealing.encryption_key", "is required when mail is enabled")
+		add("mail.secret_sealing.encryption_key", problem("required_when_mail_enabled"))
 	}
 	if !validMailbox(mailConfig.FromAddress) {
-		add("mail.from_address", "must be a plain email address")
+		add("mail.from_address", problem("email"))
 	}
 	if strings.ContainsAny(mailConfig.FromName, "\x00\r\n") {
-		add("mail.from_name", "contains invalid characters")
+		add("mail.from_name", problem("invalid_characters"))
 	}
 	if !validHostPort(mailConfig.SMTP.Address) {
-		add("mail.smtp.address", "must be a host:port TCP address")
+		add("mail.smtp.address", problem("host_port"))
 	}
 	if strings.ContainsAny(mailConfig.SMTP.ServerName, "\x00\r\n") {
-		add("mail.smtp.server_name", "contains invalid characters")
+		add("mail.smtp.server_name", problem("invalid_characters"))
 	}
 	if strings.ContainsAny(mailConfig.SMTP.LocalName, "\x00\r\n") {
-		add("mail.smtp.local_name", "contains invalid characters")
+		add("mail.smtp.local_name", problem("invalid_characters"))
 	}
 
 	switch mailConfig.SMTP.Security {
 	case "none", "starttls", "tls":
 	default:
-		add("mail.smtp.security", "must be none, starttls, or tls")
+		add("mail.smtp.security", oneOf("none", "starttls", "tls"))
 	}
 
 	switch mailConfig.SMTP.Authentication {
 	case "none":
 		if mailConfig.SMTP.Username != "" || mailConfig.SMTP.Password != "" {
-			add("mail.smtp.authentication", "cannot be none when credentials are configured")
+			add("mail.smtp.authentication", problem("smtp_authentication_with_credentials"))
 		}
 	case "auto", "plain", "login":
 		if mailConfig.SMTP.Username == "" {
-			add("mail.smtp.username", "is required when authentication is enabled")
+			add("mail.smtp.username", problem("required_with_smtp_authentication"))
 		}
 		if mailConfig.SMTP.Security == "none" {
-			add("mail.smtp.security", "must use TLS when authentication is enabled")
+			add("mail.smtp.security", problem("smtp_authentication_needs_tls"))
 		}
 	default:
-		add("mail.smtp.authentication", "must be none, auto, plain, or login")
+		add("mail.smtp.authentication", oneOf("none", "auto", "plain", "login"))
 	}
 
 	if mailConfig.SMTP.Timeout.Duration <= 0 {
-		add("mail.smtp.timeout", "must be greater than zero")
+		add("mail.smtp.timeout", problem("positive"))
 	}
 
 	if mailConfig.SMTP.MessageIDDomain == "" ||
 		strings.ContainsAny(mailConfig.SMTP.MessageIDDomain, "\x00\r\n @") {
-		add("mail.smtp.message_id_domain", "has an invalid format")
+		add("mail.smtp.message_id_domain", problem("domain"))
 	}
 
 	if mailConfig.SMTP.MaxMessageBytes < 1024 || mailConfig.SMTP.MaxMessageBytes > 100<<20 {
-		add("mail.smtp.max_message_bytes", "must be between 1024 and 104857600")
+		add("mail.smtp.max_message_bytes", between("1024", "104857600"))
 	}
 	if mailConfig.SMTP.MaxRecipients < 1 || mailConfig.SMTP.MaxRecipients > 1000 {
-		add("mail.smtp.max_recipients", "must be between 1 and 1000")
+		add("mail.smtp.max_recipients", between("1", "1000"))
 	}
 }
 
 func validateSecretSealing(
 	prefix string,
 	settings SecretSealing,
-	add func(string, string),
+	add func(string, message),
 ) {
 	const maximumFallbackKeys = 8
 	if len(settings.DecryptionKeys) > maximumFallbackKeys {
-		add(
-			prefix+".decryption_keys",
-			"must contain at most 8 fallback keys",
-		)
+		add(prefix+".decryption_keys", problemWith("at_most_items", "Maximum", "8"))
 	}
 
 	if settings.EncryptionKey == "" && len(settings.DecryptionKeys) > 0 {
-		add(prefix+".encryption_key", "is required")
+		add(prefix+".encryption_key", problem("required"))
 	}
 
 	keys := make([]string, 0, 1+len(settings.DecryptionKeys))
@@ -163,12 +160,12 @@ func validateSecretSealing(
 
 		material, ok := decodeCanonicalAES256Key(encoded)
 		if !ok {
-			add(field, "must be canonical standard base64 encoding of exactly 32 bytes")
+			add(field, problem("base64_key"))
 			continue
 		}
 
 		if _, duplicate := seen[material]; duplicate {
-			add(prefix+".decryption_keys", "must not contain duplicate decoded keys")
+			add(prefix+".decryption_keys", problem("duplicate_keys"))
 			continue
 		}
 

@@ -63,6 +63,7 @@ var openAPIDTOs = map[string]reflect.Type{
 	"SettingsHistoryResponse":                        reflect.TypeOf(settingsHistoryResponse{}),
 	"SettingsCategoryResponse":                       reflect.TypeOf(settingsCategoryResponse{}),
 	"SettingsPreviewResponse":                        reflect.TypeOf(settingsPreviewResponse{}),
+	"SettingsFieldProblem":                           reflect.TypeOf(settingsFieldProblem{}),
 	"SettingsNode":                                   reflect.TypeOf(settingsNodeResponse{}),
 	"SettingsStatusResponse":                         reflect.TypeOf(settingsStatusResponse{}),
 	"SystemActivityResponse":                         reflect.TypeOf(systemActivityResponse{}),

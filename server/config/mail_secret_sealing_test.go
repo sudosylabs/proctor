@@ -245,7 +245,7 @@ func TestSecretSealingRejectsDecodedKeyReuseAcrossDomains(t *testing.T) {
 			var validation *ValidationError
 			require.ErrorAs(t, err, &validation, "Validate() error")
 			for _, failure := range validation.Fields {
-				if failure.Field == test.field && strings.Contains(failure.Message, "must not reuse") {
+				if failure.Field == test.field && failure.Key == "key_reuse" {
 					return
 				}
 			}

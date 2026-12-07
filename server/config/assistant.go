@@ -43,40 +43,40 @@ type AssistantProvider struct {
 	MaxResponseBytes int64                 `json:"MaxResponseBytes"`
 }
 
-func validateAssistant(assistant Assistant, add func(string, string)) {
+func validateAssistant(assistant Assistant, add func(string, message)) {
 	if len(assistant.Providers) > 64 {
-		add("assistant.providers", "must list at most 64 providers")
+		add("assistant.providers", problemWith("at_most_items", "Maximum", "64"))
 	}
 	if assistant.Enabled && len(assistant.Providers) == 0 {
-		add("assistant.providers", "must list a provider when enabled")
+		add("assistant.providers", problem("provider_when_enabled"))
 	}
 	seen := make(map[string]bool, len(assistant.Providers))
 	for index, provider := range assistant.Providers {
 		field := fmt.Sprintf("assistant.providers[%d]", index)
 		if !executionHostNamePattern.MatchString(provider.Name) || seen[provider.Name] {
-			add(field+".name", "must be a unique lowercase name of at most 63 bytes")
+			add(field+".name", problem("unique_host_name"))
 		}
 		seen[provider.Name] = true
 		if utf8.RuneCountInString(provider.DisplayName) > 64 || strings.TrimSpace(provider.DisplayName) != provider.DisplayName ||
 			strings.ContainsFunc(provider.DisplayName, unicode.IsControl) {
-			add(field+".display_name", "must be at most 64 characters without surrounding spaces or control characters")
+			add(field+".display_name", problemWith("text_length", "Minimum", "0", "Maximum", "64"))
 		}
 		if provider.Kind != "openai_compatible" && provider.Kind != "openai_responses" && provider.Kind != "anthropic" {
-			add(field+".kind", "must be openai_compatible, openai_responses or anthropic")
+			add(field+".kind", oneOf("openai_compatible", "openai_responses", "anthropic"))
 		}
 		base, err := url.Parse(provider.BaseURL)
 		if err != nil || base.Hostname() == "" || (base.Scheme != "https" && base.Scheme != "http") ||
 			base.User != nil || base.RawQuery != "" || base.ForceQuery || base.Fragment != "" || base.Opaque != "" {
-			add(field+".base_url", "must be an absolute HTTP or HTTPS URL without credentials, query or fragment")
+			add(field+".base_url", problem("plain_url"))
 		}
 		if strings.ContainsAny(provider.APIKey, "\r\n") || len(provider.APIKey) > 8192 {
-			add(field+".api_key", "must be a bounded single-line credential")
+			add(field+".api_key", problem("credential"))
 		}
 		if provider.Timeout.Duration < time.Second || provider.Timeout.Duration > 10*time.Minute {
-			add(field+".timeout", "must be from one second to ten minutes")
+			add(field+".timeout", between("1s", "10m"))
 		}
 		if provider.MaxResponseBytes < 1024 || provider.MaxResponseBytes > 64<<20 {
-			add(field+".max_response_bytes", "must be from 1024 bytes to 64 MiB")
+			add(field+".max_response_bytes", between("1024", "67108864"))
 		}
 	}
 }

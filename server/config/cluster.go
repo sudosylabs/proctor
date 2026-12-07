@@ -35,55 +35,52 @@ type Cluster struct {
 	Memberlist ClusterMemberlist `json:"Memberlist"`
 }
 
-func validateCluster(cluster Cluster, add func(string, string)) {
+func validateCluster(cluster Cluster, add func(string, message)) {
 	switch cluster.Backend {
 	case "local":
 	case "memberlist":
 		if !validHostPort(cluster.Memberlist.BindAddress) {
-			add("cluster.memberlist.bind_address", "must be a host:port TCP address")
+			add("cluster.memberlist.bind_address", problem("host_port"))
 		}
 
 		validateMemberlistKeyring(cluster.Memberlist, add)
 		if cluster.Memberlist.DiscoveryTTL.Duration < 3*time.Second {
-			add("cluster.memberlist.discovery_ttl", "must be at least 3s")
+			add("cluster.memberlist.discovery_ttl", problemWith("at_least", "Minimum", "3s"))
 		}
 
 		if cluster.Memberlist.DiscoveryHeartbeat.Duration <= 0 ||
 			cluster.Memberlist.DiscoveryHeartbeat.Duration*2 >= cluster.Memberlist.DiscoveryTTL.Duration {
-			add("cluster.memberlist.discovery_heartbeat", "must be greater than zero and less than half the discovery TTL")
+			add("cluster.memberlist.discovery_heartbeat", problem("discovery_heartbeat"))
 		}
 
 		if len(cluster.Memberlist.SeedAddresses) > 32 {
-			add("cluster.memberlist.seed_addresses", "must contain at most 32 entries")
+			add("cluster.memberlist.seed_addresses", problemWith("at_most_items", "Maximum", "32"))
 		}
 
 		for index, address := range cluster.Memberlist.SeedAddresses {
 			if !validHostPort(address) {
-				add(
-					fmt.Sprintf("cluster.memberlist.seed_addresses[%d]", index),
-					"must be a host:port TCP address",
-				)
+				add(fmt.Sprintf("cluster.memberlist.seed_addresses[%d]", index), problem("host_port"))
 			}
 		}
 
 		if !cluster.Memberlist.AllowPublicBind {
 			if isPublicClusterBind(cluster.Memberlist.BindAddress) {
-				add("cluster.memberlist.bind_address", "public-interface binding is rejected by default")
+				add("cluster.memberlist.bind_address", problem("public_bind"))
 			}
 		}
 	default:
-		add("cluster.backend", "must be local or memberlist")
+		add("cluster.backend", oneOf("local", "memberlist"))
 	}
 
 }
 
-func validateMemberlistKeyring(settings ClusterMemberlist, add func(string, string)) {
+func validateMemberlistKeyring(settings ClusterMemberlist, add func(string, message)) {
 	const maximumFallbackKeys = 8
 	if len(settings.DecryptionKeys) > maximumFallbackKeys {
-		add("cluster.memberlist.decryption_keys", "must contain at most 8 fallback keys")
+		add("cluster.memberlist.decryption_keys", problemWith("at_most_items", "Maximum", "8"))
 	}
 	if strings.TrimSpace(settings.EncryptionKey) == "" {
-		add("cluster.memberlist.encryption_key", "is required")
+		add("cluster.memberlist.encryption_key", problem("required"))
 	}
 	keys := append([]string{settings.EncryptionKey}, settings.DecryptionKeys...)
 	seen := make(map[string]struct{}, len(keys))
@@ -94,11 +91,11 @@ func validateMemberlistKeyring(settings ClusterMemberlist, add func(string, stri
 		}
 		key, err := DecodeMemberlistKey(encoded)
 		if err != nil {
-			add(field, err.Error())
+			add(field, problem("memberlist_key"))
 			continue
 		}
 		if _, duplicate := seen[string(key)]; duplicate {
-			add("cluster.memberlist.decryption_keys", "must not contain duplicate decoded keys")
+			add("cluster.memberlist.decryption_keys", problem("duplicate_keys"))
 			continue
 		}
 		seen[string(key)] = struct{}{}

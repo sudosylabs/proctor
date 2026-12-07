@@ -31,13 +31,13 @@ func TestBootstrapProtectionRejectsWeakOrNonLoopbackDevelopmentConfiguration(t *
 	cfg.Authentication.Bootstrap.Secret = "too-short"
 	err := cfg.Validate()
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "between 32 and 512 bytes")
+	require.Contains(t, err.Error(), "authentication.bootstrap.secret: between_bytes")
 
 	cfg = Default()
 	cfg.Authentication.Bootstrap.Secret = "operator-provided\tbootstrap-secret-32-bytes"
 	err = cfg.Validate()
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "control characters")
+	require.Contains(t, err.Error(), "authentication.bootstrap.secret: control_characters")
 
 	cfg = Default()
 	cfg.Authentication.Bootstrap.DevelopmentMode = true

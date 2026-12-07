@@ -38923,6 +38923,30 @@
         },
         "type": "object"
       },
+      "SettingsFieldProblem": {
+        "additionalProperties": false,
+        "description": "One invalid setting. The message is translated for the caller's language and never repeats the setting's value.",
+        "properties": {
+          "code": {
+            "description": "The stable problem, such as `between` or `required`, for clients that map it themselves.",
+            "type": "string"
+          },
+          "message": {
+            "description": "A sentence that says what to enter.",
+            "type": "string"
+          },
+          "path": {
+            "description": "The draft path with list positions as numbers, such as `Assistant.Providers.0.Timeout`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
       "SettingsHistoryItem": {
         "additionalProperties": false,
         "properties": {
@@ -39170,20 +39194,7 @@
           },
           "errors": {
             "items": {
-              "additionalProperties": false,
-              "properties": {
-                "message": {
-                  "type": "string"
-                },
-                "path": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "path",
-                "message"
-              ],
-              "type": "object"
+              "$ref": "#/components/schemas/SettingsFieldProblem"
             },
             "type": "array"
           },
@@ -39399,6 +39410,13 @@
             },
             "type": "array"
           },
+          "errors": {
+            "description": "When the draft is invalid, the same problems a preview reports, next to a failed `settings.check.validation` check. Empty otherwise.",
+            "items": {
+              "$ref": "#/components/schemas/SettingsFieldProblem"
+            },
+            "type": "array"
+          },
           "tested_on": {
             "additionalProperties": false,
             "properties": {
@@ -39418,7 +39436,8 @@
         },
         "required": [
           "tested_on",
-          "checks"
+          "checks",
+          "errors"
         ],
         "type": "object"
       },
@@ -69911,6 +69930,7 @@
                       "passed": true
                     }
                   ],
+                  "errors": [],
                   "tested_on": {
                     "hostname": "node-a",
                     "id": "ybndrfg8ejkmcpqxot1uwisza3"

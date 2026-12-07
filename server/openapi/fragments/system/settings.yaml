@@ -535,6 +535,7 @@ paths:
                   - code: settings.check.validation
                     passed: true
                     message: The draft passed validation.
+                errors: []
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1337,16 +1338,7 @@ components:
         errors:
           type: array
           items:
-            type: object
-            additionalProperties: false
-            required:
-              - path
-              - message
-            properties:
-              path:
-                type: string
-              message:
-                type: string
+            $ref: '#/components/schemas/SettingsFieldProblem'
         changes:
           type: array
           items:
@@ -1387,6 +1379,7 @@ components:
       required:
         - tested_on
         - checks
+        - errors
       properties:
         tested_on:
           type: object
@@ -1406,6 +1399,33 @@ components:
               code: {type: string}
               passed: {type: boolean}
               message: {type: string}
+        errors:
+          type: array
+          description: >-
+            When the draft is invalid, the same problems a preview reports, next to a failed
+            `settings.check.validation` check. Empty otherwise.
+          items:
+            $ref: '#/components/schemas/SettingsFieldProblem'
+    SettingsFieldProblem:
+      description: >-
+        One invalid setting. The message is translated for the caller's language and never repeats the
+        setting's value.
+      type: object
+      additionalProperties: false
+      required:
+        - path
+        - code
+        - message
+      properties:
+        path:
+          type: string
+          description: The draft path with list positions as numbers, such as `Assistant.Providers.0.Timeout`.
+        code:
+          type: string
+          description: The stable problem, such as `between` or `required`, for clients that map it themselves.
+        message:
+          type: string
+          description: A sentence that says what to enter.
     SettingsHistoryItem:
       type: object
       additionalProperties: false

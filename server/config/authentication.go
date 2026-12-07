@@ -168,7 +168,7 @@ func defaultAuthentication() Authentication {
 	}
 }
 
-func validateAuthentication(authentication Authentication, add func(string, string)) {
+func validateAuthentication(authentication Authentication, add func(string, message)) {
 	validateAuthenticationPassword(authentication.Password, add)
 	validateAuthenticationSessions(authentication, add)
 	validateAuthenticationLoginRateLimit(authentication.LoginRateLimit, add)
@@ -178,37 +178,37 @@ func validateAuthentication(authentication Authentication, add func(string, stri
 	validateExternalAuthentication(authentication.External, add)
 }
 
-func validateAuthenticationPassword(password Password, add func(string, string)) {
+func validateAuthenticationPassword(password Password, add func(string, message)) {
 	if password.MaximumConcurrentOperations < 1 {
-		add("authentication.password.maximum_concurrent_operations", "must be greater than zero")
+		add("authentication.password.maximum_concurrent_operations", problem("positive"))
 	}
 	if password.MinimumLength < 8 || password.MinimumLength > 128 {
-		add("authentication.password.minimum_length", "must be between 8 and 128")
+		add("authentication.password.minimum_length", between("8", "128"))
 	}
 	if password.MaximumLength < password.MinimumLength || password.MaximumLength > model.PasswordMaximumBytes {
-		add("authentication.password.maximum_length", "must be between minimum_length and 1024")
+		add("authentication.password.maximum_length", problem("password_maximum_length"))
 	}
 	if password.ArgonMemoryKiB < 19*1024 || password.ArgonMemoryKiB > 1024*1024 {
-		add("authentication.password.argon_memory_kib", "must be between 19456 and 1048576")
+		add("authentication.password.argon_memory_kib", between("19456", "1048576"))
 	}
 	if password.ArgonIterations < 1 || password.ArgonIterations > 20 {
-		add("authentication.password.argon_iterations", "must be between 1 and 20")
+		add("authentication.password.argon_iterations", between("1", "20"))
 	}
 	if password.ArgonParallelism < 1 || password.ArgonParallelism > 64 {
-		add("authentication.password.argon_parallelism", "must be between 1 and 64")
+		add("authentication.password.argon_parallelism", between("1", "64"))
 	}
 	if password.ArgonSaltBytes < 16 || password.ArgonSaltBytes > 64 {
-		add("authentication.password.argon_salt_bytes", "must be between 16 and 64")
+		add("authentication.password.argon_salt_bytes", between("16", "64"))
 	}
 	if password.ArgonKeyBytes < 16 || password.ArgonKeyBytes > 64 {
-		add("authentication.password.argon_key_bytes", "must be between 16 and 64")
+		add("authentication.password.argon_key_bytes", between("16", "64"))
 	}
 	if password.HistoryCount < 0 || password.HistoryCount > 24 {
-		add("authentication.password.history_count", "must be between 0 and 24")
+		add("authentication.password.history_count", between("0", "24"))
 	}
 }
 
-func validateAuthenticationSessions(authentication Authentication, add func(string, string)) {
+func validateAuthenticationSessions(authentication Authentication, add func(string, message)) {
 	sessions := authentication.Sessions
 	for _, item := range []struct {
 		field string
@@ -221,47 +221,41 @@ func validateAuthenticationSessions(authentication Authentication, add func(stri
 		{"authentication.sessions.activity_update_interval", sessions.ActivityUpdateInterval.Duration},
 	} {
 		if item.value <= 0 {
-			add(item.field, "must be greater than zero")
+			add(item.field, problem("positive"))
 		}
 	}
 
 	if sessions.AccessTTL.Duration > sessions.IdleTTL.Duration {
-		add("authentication.sessions.access_ttl", "must not exceed idle_ttl")
+		add("authentication.sessions.access_ttl", problem("not_after_idle_ttl"))
 	}
 	if sessions.IdleTTL.Duration > sessions.AbsoluteTTL.Duration {
-		add("authentication.sessions.idle_ttl", "must not exceed absolute_ttl")
+		add("authentication.sessions.idle_ttl", problem("not_after_absolute_ttl"))
 	}
 	if sessions.RefreshTTL.Duration > sessions.AbsoluteTTL.Duration {
-		add("authentication.sessions.refresh_ttl", "must not exceed absolute_ttl")
+		add("authentication.sessions.refresh_ttl", problem("not_after_absolute_ttl"))
 	}
 	if sessions.ActivityUpdateInterval.Duration >= sessions.IdleTTL.Duration {
-		add("authentication.sessions.activity_update_interval", "must be less than idle_ttl")
+		add("authentication.sessions.activity_update_interval", problem("before_idle_ttl"))
 	}
 	if sessions.MaximumPerUser < 1 || sessions.MaximumPerUser > 1000 {
-		add("authentication.sessions.maximum_per_user", "must be between 1 and 1000")
+		add("authentication.sessions.maximum_per_user", between("1", "1000"))
 	}
 	if sessions.RetiredRetention.Duration < time.Hour || sessions.RetiredRetention.Duration > 8760*time.Hour {
-		add("authentication.sessions.retired_retention", "must be between 1h and 8760h")
+		add("authentication.sessions.retired_retention", between("1h", "8760h"))
 	}
 
 	if authentication.RecentAuthenticationTTL.Duration < time.Minute ||
 		authentication.RecentAuthenticationTTL.Duration > 24*time.Hour {
-		add(
-			"authentication.recent_authentication_ttl",
-			"must be between 1m and 24h",
-		)
+		add("authentication.recent_authentication_ttl", between("1m", "24h"))
 	}
 
 	if authentication.RecentAuthenticationTTL.Duration >
 		sessions.AbsoluteTTL.Duration {
-		add(
-			"authentication.recent_authentication_ttl",
-			"must not exceed sessions.absolute_ttl",
-		)
+		add("authentication.recent_authentication_ttl", problem("not_after_absolute_ttl"))
 	}
 }
 
-func validateAuthenticationLoginRateLimit(rateLimit LoginRateLimit, add func(string, string)) {
+func validateAuthenticationLoginRateLimit(rateLimit LoginRateLimit, add func(string, message)) {
 	validateAuthenticationRateLimit(
 		"authentication.login_rate_limit", AttemptRateLimit{
 			Window:                rateLimit.Window,
@@ -270,36 +264,27 @@ func validateAuthenticationLoginRateLimit(rateLimit LoginRateLimit, add func(str
 		}, add,
 	)
 	if rateLimit.AccountFailuresBeforeDelay < 1 || rateLimit.AccountFailuresBeforeDelay > 10_000 {
-		add("authentication.login_rate_limit.account_failures_before_delay", "must be between 1 and 10000")
+		add("authentication.login_rate_limit.account_failures_before_delay", between("1", "10000"))
 	}
 
 	if rateLimit.MaximumAccountFailureDelay.Duration < 250*time.Millisecond ||
 		rateLimit.MaximumAccountFailureDelay.Duration > 30*time.Second {
-		add("authentication.login_rate_limit.maximum_account_failure_delay", "must be between 250ms and 30s")
+		add("authentication.login_rate_limit.maximum_account_failure_delay", between("250ms", "30s"))
 	}
 }
 
-func validateAuthenticationAccountRecovery(recovery AccountRecovery, add func(string, string)) {
+func validateAuthenticationAccountRecovery(recovery AccountRecovery, add func(string, message)) {
 	if recovery.EmailVerificationTTL.Duration < 5*time.Minute ||
 		recovery.EmailVerificationTTL.Duration > 30*24*time.Hour {
-		add(
-			"authentication.account_recovery.email_verification_ttl",
-			"must be between 5m and 720h",
-		)
+		add("authentication.account_recovery.email_verification_ttl", between("5m", "720h"))
 	}
 	if recovery.PasswordResetTTL.Duration < 5*time.Minute ||
 		recovery.PasswordResetTTL.Duration > 24*time.Hour {
-		add(
-			"authentication.account_recovery.password_reset_ttl",
-			"must be between 5m and 24h",
-		)
+		add("authentication.account_recovery.password_reset_ttl", between("5m", "24h"))
 	}
 	if recovery.EmailChangeUndoTTL.Duration < time.Hour ||
 		recovery.EmailChangeUndoTTL.Duration > 7*24*time.Hour {
-		add(
-			"authentication.account_recovery.email_change_undo_ttl",
-			"must be between 1h and 168h",
-		)
+		add("authentication.account_recovery.email_change_undo_ttl", between("1h", "168h"))
 	}
 	validateAuthenticationRateLimit(
 		"authentication.account_recovery.rate_limit",
@@ -308,55 +293,40 @@ func validateAuthenticationAccountRecovery(recovery AccountRecovery, add func(st
 	)
 }
 
-func validateAuthenticationPersonalAccessTokens(tokens PersonalAccessTokens, add func(string, string)) {
+func validateAuthenticationPersonalAccessTokens(tokens PersonalAccessTokens, add func(string, message)) {
 	if tokens.MinimumLifetime.Duration < 5*time.Minute ||
 		tokens.MinimumLifetime.Duration > 24*time.Hour {
-		add(
-			"authentication.personal_access_tokens.minimum_lifetime",
-			"must be between 5m and 24h",
-		)
+		add("authentication.personal_access_tokens.minimum_lifetime", between("5m", "24h"))
 	}
 	if tokens.MaximumLifetime.Duration < tokens.MinimumLifetime.Duration ||
 		tokens.MaximumLifetime.Duration > 365*24*time.Hour {
-		add(
-			"authentication.personal_access_tokens.maximum_lifetime",
-			"must be between minimum_lifetime and 8760h",
-		)
+		add("authentication.personal_access_tokens.maximum_lifetime", problem("token_maximum_lifetime"))
 	}
 	if tokens.LastUsedUpdateInterval.Duration <= 0 ||
 		tokens.LastUsedUpdateInterval.Duration >= tokens.MinimumLifetime.Duration {
-		add(
-			"authentication.personal_access_tokens.last_used_update_interval",
-			"must be greater than zero and less than minimum_lifetime",
-		)
+		add("authentication.personal_access_tokens.last_used_update_interval", problem("token_update_interval"))
 	}
 	if tokens.MaximumPerUser < 1 || tokens.MaximumPerUser > 1000 {
-		add(
-			"authentication.personal_access_tokens.maximum_per_user",
-			"must be between 1 and 1000",
-		)
+		add("authentication.personal_access_tokens.maximum_per_user", between("1", "1000"))
 	}
 }
 
-func validateAuthenticationMFA(mfa MFA, add func(string, string)) {
+func validateAuthenticationMFA(mfa MFA, add func(string, message)) {
 	if len(mfa.Issuer) == 0 ||
 		len(mfa.Issuer) > 128 ||
 		strings.ContainsAny(mfa.Issuer, "\x00\r\n") {
-		add("authentication.mfa.issuer", "must contain between 1 and 128 safe characters")
+		add("authentication.mfa.issuer", problemWith("text_length", "Minimum", "1", "Maximum", "128"))
 	}
 
 	if mfa.SetupTTL.Duration < time.Minute || mfa.SetupTTL.Duration > time.Hour {
-		add("authentication.mfa.setup_ttl", "must be between 1m and 1h")
+		add("authentication.mfa.setup_ttl", between("1m", "1h"))
 	}
 	if mfa.RecoveryCodeCount < 5 || mfa.RecoveryCodeCount > 20 {
-		add("authentication.mfa.recovery_code_count", "must be between 5 and 20")
+		add("authentication.mfa.recovery_code_count", between("5", "20"))
 	}
 
 	if mfa.Enabled && mfa.EncryptionKey == "" {
-		add(
-			"authentication.mfa.encryption_key",
-			"is required when MFA is enabled",
-		)
+		add("authentication.mfa.encryption_key", problem("required_when_mfa_enabled"))
 	}
 
 	validateSecretSealing("authentication.mfa", SecretSealing{
@@ -368,31 +338,31 @@ func validateAuthenticationMFA(mfa MFA, add func(string, string)) {
 func validateAuthenticationRateLimit(
 	prefix string,
 	rateLimit AttemptRateLimit,
-	add func(string, string),
+	add func(string, message),
 ) {
 	if rateLimit.Window.Duration < time.Second || rateLimit.Window.Duration > 24*time.Hour {
-		add(prefix+".window", "must be between 1s and 24h")
+		add(prefix+".window", between("1s", "24h"))
 	}
 	if rateLimit.MaximumAttempts < 1 || rateLimit.MaximumAttempts > 10000 {
-		add(prefix+".maximum_attempts", "must be between 1 and 10000")
+		add(prefix+".maximum_attempts", between("1", "10000"))
 	}
 	if rateLimit.MaximumSourceAttempts < rateLimit.MaximumAttempts ||
 		rateLimit.MaximumSourceAttempts > 1_000_000 {
-		add(prefix+".maximum_source_attempts", "must be between maximum_attempts and 1000000")
+		add(prefix+".maximum_source_attempts", problem("source_attempts"))
 	}
 }
 
-func validateBootstrap(server Server, bootstrap Bootstrap, add func(string, string)) {
+func validateBootstrap(server Server, bootstrap Bootstrap, add func(string, message)) {
 	secret := bootstrap.Secret
 	if secret != "" {
 		if strings.TrimSpace(secret) != secret {
-			add("authentication.bootstrap.secret", "must not contain surrounding whitespace")
+			add("authentication.bootstrap.secret", problem("surrounding_whitespace"))
 		}
 		if len(secret) < 32 || len(secret) > 512 {
-			add("authentication.bootstrap.secret", "must be between 32 and 512 bytes")
+			add("authentication.bootstrap.secret", problemWith("between_bytes", "Minimum", "32", "Maximum", "512"))
 		}
 		if strings.ContainsFunc(secret, unicode.IsControl) {
-			add("authentication.bootstrap.secret", "must not contain control characters")
+			add("authentication.bootstrap.secret", problem("control_characters"))
 		}
 	}
 
@@ -400,6 +370,6 @@ func validateBootstrap(server Server, bootstrap Bootstrap, add func(string, stri
 		isLiteralLoopbackListenAddress(server.ListenAddress) &&
 		isLoopbackPublicURL(server.PublicURL)
 	if bootstrap.DevelopmentMode && !loopbackDevelopment {
-		add("authentication.bootstrap.development_mode", "requires a loopback listener and loopback public URL")
+		add("authentication.bootstrap.development_mode", problem("development_mode_loopback"))
 	}
 }

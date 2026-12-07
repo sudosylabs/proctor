@@ -10,6 +10,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"time"
 
@@ -42,30 +43,24 @@ type ExternalAuthentication struct {
 
 func validateExternalAuthentication(
 	external ExternalAuthentication,
-	add func(string, string),
+	add func(string, message),
 ) {
 	if external.LoginStateTTL.Duration < time.Minute ||
 		external.LoginStateTTL.Duration > 30*time.Minute {
-		add(
-			"authentication.external.login_state_ttl",
-			"must be between 1m and 30m",
-		)
+		add("authentication.external.login_state_ttl", between("1m", "30m"))
 	}
 
 	if len(external.Providers) > model.IdentityProviderMaxCount {
-		add(
-			"authentication.external.providers",
-			fmt.Sprintf("must contain at most %d providers", model.IdentityProviderMaxCount),
-		)
+		add("authentication.external.providers", problemWith("at_most_items", "Maximum", strconv.Itoa(model.IdentityProviderMaxCount)))
 	}
 
 	seen := make(map[string]struct{}, len(external.Providers))
 	for index, provider := range external.Providers {
 		prefix := fmt.Sprintf("authentication.external.providers[%d]", index)
 		if !model.IsValidIdentityProviderID(provider.ID) {
-			add(prefix+".id", "must contain 1-64 lowercase letters, numbers, dots, underscores, or hyphens")
+			add(prefix+".id", problem("provider_id"))
 		} else if _, exists := seen[provider.ID]; exists {
-			add(prefix+".id", "must be unique")
+			add(prefix+".id", problem("unique"))
 		} else {
 			seen[provider.ID] = struct{}{}
 		}
@@ -73,11 +68,11 @@ func validateExternalAuthentication(
 		if len(provider.DisplayName) == 0 ||
 			len(provider.DisplayName) > 128 ||
 			strings.ContainsAny(provider.DisplayName, "\x00\r\n") {
-			add(prefix+".display_name", "must contain between 1 and 128 safe characters")
+			add(prefix+".display_name", problemWith("text_length", "Minimum", "1", "Maximum", "128"))
 		}
 
 		if provider.Type != "oidc" && provider.Type != "cas" {
-			add(prefix+".type", "must be cas or oidc")
+			add(prefix+".type", oneOf("cas", "oidc"))
 		}
 		if provider.Enabled {
 			var err error
@@ -88,11 +83,11 @@ func validateExternalAuthentication(
 				err = provider.ValidateOIDC()
 			}
 			if err != nil {
-				add(prefix, err.Error())
+				add(prefix, problem("provider_settings"))
 			}
 		}
 		if provider.Type == "cas" && provider.ClientSecret != "" {
-			add(prefix+".client_secret", "CAS does not take a client secret")
+			add(prefix+".client_secret", problem("cas_client_secret"))
 		}
 	}
 }

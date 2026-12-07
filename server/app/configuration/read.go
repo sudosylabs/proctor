@@ -71,10 +71,20 @@ type Preview struct {
 }
 
 // FieldProblem identifies an invalid setting by its draft path.
+// FieldProblem is one invalid setting at its draft path. Key names a message
+// under settings.validation and Values fill it.
 type FieldProblem struct {
-	Path    string `json:"path"`
-	Message string `json:"message"`
+	Path   string
+	Key    string
+	Values map[string]string
 }
+
+// InvalidDraftError carries the problems of a draft that failed validation.
+type InvalidDraftError struct {
+	Problems []FieldProblem
+}
+
+func (e *InvalidDraftError) Error() string { return "settings are invalid" }
 
 // Activity counts live exams across the installation.
 type Activity struct {
@@ -224,24 +234,19 @@ func (s *Service) Preview(ctx context.Context, inv invocation.Invocation, catego
 
 func draftProblems(category config.Category, err error) []FieldProblem {
 	if masked, ok := errors.AsType[*config.MaskedDraftError](err); ok {
-		return []FieldProblem{{Path: masked.Path, Message: masked.Error()}}
+		return []FieldProblem{{Path: masked.Path, Key: masked.Key}}
 	}
 	var validation *config.ValidationError
 	if !errors.As(err, &validation) {
-		return []FieldProblem{{Path: string(category), Message: "Enter a valid settings document and supply any secret whose destination changed."}}
+		return []FieldProblem{{Path: string(category), Key: "invalid_document"}}
 	}
 	problems := make([]FieldProblem, 0, len(validation.Fields))
 	for _, field := range validation.Fields {
 		path := settingsValidationPath(field.Field)
-		message := "Check the format, limits and related settings for this field."
-		// Log validation uses only fixed messages and numeric limits.
-		if strings.HasPrefix(path, "Log.") {
-			message = field.Message
-		}
 		if path == "" {
 			path = string(category)
 		}
-		problems = append(problems, FieldProblem{Path: path, Message: message})
+		problems = append(problems, FieldProblem{Path: path, Key: field.Key, Values: field.Values})
 	}
 	return problems
 }

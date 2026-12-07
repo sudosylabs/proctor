@@ -141,6 +141,7 @@ paths:
           csrfToken: []
       requestBody:
         required: true
+        description: The newest `sync_cursor` the reader was shown.
         content:
           application/json:
             schema:
@@ -168,6 +169,12 @@ paths:
         - Users
       description: >-
         Marks one notification in your inbox read and returns it. A notification that isn't in your inbox gives `resource.not_found`. Sending the same request again changes nothing.
+      x-codeSamples:
+        - lang: Shell
+          source: |-
+            curl --request POST \
+              --url 'https://proctor.example.edu/api/v1/users/me/notifications/rn8g4qz7xbfkjdy3w1m6c5hpae/read' \
+              --header 'Authorization: Bearer <token>'
       x-proctor-auth: principal_required
       x-proctor-idempotency: none
       x-proctor-error-codes:
@@ -217,6 +224,12 @@ paths:
         - Users
       description: >-
         Removes one notification from your inbox on every device. A notification that isn't in your inbox gives `resource.not_found`. Sending the same request again changes nothing.
+      x-codeSamples:
+        - lang: Shell
+          source: |-
+            curl --request POST \
+              --url 'https://proctor.example.edu/api/v1/users/me/notifications/rn8g4qz7xbfkjdy3w1m6c5hpae/dismiss' \
+              --header 'Authorization: Bearer <token>'
       x-proctor-auth: principal_required
       x-proctor-idempotency: none
       x-proctor-error-codes:

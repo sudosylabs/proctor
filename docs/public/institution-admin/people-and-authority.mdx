@@ -217,5 +217,25 @@ administration views it affects. If the guard returns
 to sign in, check it works, and then try again. Never get around the lockout
 protection.
 
+## What each Role is told about
+
+Proctor sends notifications by permission, at the moment it has news, and
+checks the permission again whenever the inbox is read. Someone who loses the
+permission stops seeing the notifications that came with it.
+
+- Exam managers who can manage a Sitting hear when candidates are waiting for
+  help, when a candidate needs attention, and when the Sitting closes.
+- Whoever started a Job or an import hears when it fails, or when an import
+  finishes with rows it couldn't import.
+- `access_policy.view` holders hear when a policy change revokes Desktop
+  releases that were allowed before.
+- `mail.view` holders hear when mail stops being delivered, once, until a
+  delivery succeeds again.
+- `settings.view` holders hear when an execution host hasn't answered for two
+  minutes.
+
+Giving or ending someone's Role also tells that person, unless they did it
+themself.
+
 For the exact operations and retry rules, see
 <Link to="/api/recipes/roles-and-scopes">Roles and Scoped Bindings</Link>.

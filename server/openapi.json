@@ -74070,6 +74070,7 @@
               }
             }
           },
+          "description": "The newest `sync_cursor` the reader was shown.",
           "required": true
         },
         "responses": {
@@ -74178,6 +74179,12 @@
         "tags": [
           "Users"
         ],
+        "x-codeSamples": [
+          {
+            "lang": "Shell",
+            "source": "curl --request POST \\\n  --url 'https://proctor.example.edu/api/v1/users/me/notifications/rn8g4qz7xbfkjdy3w1m6c5hpae/dismiss' \\\n  --header 'Authorization: Bearer \u003ctoken\u003e'"
+          }
+        ],
         "x-proctor-auth": "principal_required",
         "x-proctor-error-codes": [
           "request.invalid",
@@ -74248,6 +74255,12 @@
         "summary": "Mark one notification read",
         "tags": [
           "Users"
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "Shell",
+            "source": "curl --request POST \\\n  --url 'https://proctor.example.edu/api/v1/users/me/notifications/rn8g4qz7xbfkjdy3w1m6c5hpae/read' \\\n  --header 'Authorization: Bearer \u003ctoken\u003e'"
+          }
         ],
         "x-proctor-auth": "principal_required",
         "x-proctor-error-codes": [

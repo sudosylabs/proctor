@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
+	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/mail"
 	"github.com/sudosylabs/proctor/server/app/people"
@@ -49,9 +50,9 @@ type Dependencies struct {
 	// session lengths.
 	Sessions identity.SessionPolicy
 	// Plugins nil makes plugin administration unavailable.
-	Plugins            PluginCatalog
-	AssistantProviders []string
-	CurrentAssistant   func() (bool, []string)
+	Plugins PluginCatalog
+	// CurrentAssistant is the live provider view. Nil configures no providers.
+	CurrentAssistant func() assistant.ProviderSettings
 	// AuditExportContent nil makes audit exports unavailable.
 	AuditExportContent AuditExportContent
 	Now                func() time.Time
@@ -76,8 +77,8 @@ type Service struct {
 	// administration unavailable.
 	environmentProfiles store.EnvironmentProfileStore
 	assistantProfiles   store.AssistantProfileStore
-	assistantProviders  []string
-	currentAssistant    func() (bool, []string)
+	currentAssistant    func() assistant.ProviderSettings
+	assistantModels     *assistantModelCache
 	// auditExports and auditExportContent are both needed for audit exports.
 	auditExports       store.AuditExportStore
 	auditExportContent AuditExportContent
@@ -153,7 +154,7 @@ func New(deps Dependencies) (*Service, error) {
 		pluginSettings:      catalog.PluginSettings(),
 		environmentProfiles: catalog.EnvironmentProfile(),
 		assistantProfiles:   catalog.AssistantProfile(),
-		currentAssistant:    deps.CurrentAssistant, assistantProviders: append([]string(nil), deps.AssistantProviders...),
+		currentAssistant:    deps.CurrentAssistant, assistantModels: newAssistantModelCache(deps.Now),
 		auditExports:            catalog.AuditExport(),
 		auditExportContent:      deps.AuditExportContent,
 		retention:               catalog.Retention(),

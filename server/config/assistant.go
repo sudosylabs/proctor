@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Assistant is operator-owned; provider credentials never enter application storage.
@@ -30,7 +32,9 @@ type AssistantCapabilities struct {
 }
 
 type AssistantProvider struct {
-	Name             string                `json:"Name"`
+	Name string `json:"Name"`
+	// DisplayName is what people see in pickers; empty shows Name.
+	DisplayName      string                `json:"DisplayName"`
 	Kind             string                `json:"Kind"`
 	BaseURL          string                `json:"BaseURL"`
 	APIKey           string                `json:"APIKey" secret:"Name,Kind,BaseURL"`
@@ -53,6 +57,10 @@ func validateAssistant(assistant Assistant, add func(string, string)) {
 			add(field+".name", "must be a unique lowercase name of at most 63 bytes")
 		}
 		seen[provider.Name] = true
+		if utf8.RuneCountInString(provider.DisplayName) > 64 || strings.TrimSpace(provider.DisplayName) != provider.DisplayName ||
+			strings.ContainsFunc(provider.DisplayName, unicode.IsControl) {
+			add(field+".display_name", "must be at most 64 characters without surrounding spaces or control characters")
+		}
 		if provider.Kind != "openai_compatible" && provider.Kind != "openai_responses" && provider.Kind != "anthropic" {
 			add(field+".kind", "must be openai_compatible, openai_responses or anthropic")
 		}

@@ -94,7 +94,11 @@ codes:
   - code: assistant_profile.not_found
     description: "No assistant profile has that ID."
   - code: assistant_profile.unavailable
-    description: "Environment profiles cannot be read or changed now; retry later."
+    description: "Assistant profiles cannot be read or changed now; retry later."
+  - code: assistant_provider.not_found
+    description: "No assistant provider with that name is configured."
+  - code: assistant_provider.unavailable
+    description: "The assistant provider didn't list its models, or its answer was unusable; retry later."
   - code: audit.export.expired
     description: "The audit export's fixed expiry has passed, so it can't be downloaded."
   - code: audit.export.limit

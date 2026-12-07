@@ -5076,6 +5076,14 @@
     "translation": "Tool choice"
   },
   {
+    "id": "settings.schema.fields.assistant.providers.display_name.help",
+    "translation": "What people see when they choose a provider. Leave it empty to show the name."
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.display_name.label",
+    "translation": "Display name"
+  },
+  {
     "id": "settings.schema.fields.assistant.providers.kind.help",
     "translation": "openai_compatible covers vLLM, Ollama and LiteLLM."
   },

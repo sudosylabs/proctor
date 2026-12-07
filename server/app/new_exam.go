@@ -197,7 +197,7 @@ func newExamPublication(
 		ExecutionEnabled:  deps.ExecutionEnabled, CurrentExecutionEnabled: deps.CurrentExecutionEnabled,
 		AssistantEnabled:   deps.AssistantEnabled,
 		CurrentAssistant:   deps.assistantAvailability,
-		AssistantProviders: deps.AssistantProviders,
+		AssistantProviders: assistant.ProviderNames(deps.AssistantProviders),
 		Operational:        deps.OperationalRecorder,
 	})
 }

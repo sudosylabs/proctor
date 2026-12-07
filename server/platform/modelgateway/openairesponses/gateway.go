@@ -24,6 +24,11 @@ type Gateway struct {
 }
 
 // New binds a gateway to an operator-configured transport.
+// ListModels lists the models this provider serves.
+func (g *Gateway) ListModels(ctx context.Context) ([]assistant.Model, error) {
+	return g.client.ListModels(ctx, modelgateway.Responses)
+}
+
 func New(config modelgateway.Config) (*Gateway, error) {
 	client, err := modelgateway.NewClient(config)
 	if err != nil {

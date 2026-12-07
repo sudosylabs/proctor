@@ -22,6 +22,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/academic"
 	"github.com/sudosylabs/proctor/server/app/access/accesstest"
 	"github.com/sudosylabs/proctor/server/app/administration"
+	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/mail"
@@ -95,8 +96,10 @@ func newAdministrationFixture(t *testing.T, grants ...accesstest.Grant) *adminis
 		PasswordMinimumLength:   12,
 		RecentAuthenticationTTL: administrationRecentAuthentication,
 		Sessions:                administrationSessions(),
-		AssistantProviders:      []string{"campus"},
-		Now:                     time.Now,
+		CurrentAssistant: func() assistant.ProviderSettings {
+			return assistant.ProviderSettings{Providers: []assistant.Provider{{Name: "campus", DisplayName: "campus", Kind: "openai_compatible"}}}
+		},
+		Now: time.Now,
 	})
 	require.NoError(t, err)
 	fixture.service = service

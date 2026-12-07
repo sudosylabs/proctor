@@ -29,7 +29,10 @@ func TestAssistantReloadPublishesEnabledAndDisabledProviders(t *testing.T) {
 	require.Empty(t, change.RestartRequired)
 	first := current()
 	require.NotNil(t, first.Gateway)
-	require.Equal(t, []string{"campus"}, first.Providers)
+	require.Equal(t, []assistant.Provider{{Name: "campus", DisplayName: "campus", Kind: "openai_compatible"}}, first.Providers,
+		"a provider without a display name is shown by its name")
+	_, lists := first.Gateway.(assistant.ModelLister)
+	require.True(t, lists, "every configured gateway can list its models")
 	cfg.Assistant.Enabled = false
 	_, err = runtime.ApplyReload(cfg)
 	require.NoError(t, err)

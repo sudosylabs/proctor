@@ -13,6 +13,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/app/idempotency"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
@@ -67,11 +68,7 @@ func (s *Service) CreateAssistantProfile(
 	if err != nil {
 		return nil, apperror.Invalid("assistant_profile.invalid", "profile").Wrap(err)
 	}
-	providers := s.assistantProviders
-	if s.currentAssistant != nil {
-		_, providers = s.currentAssistant()
-	}
-	if !slices.Contains(providers, proposed.Provider) {
+	if !slices.Contains(assistant.ProviderNames(s.assistantSettings().Providers), proposed.Provider) {
 		return nil, apperror.Invalid("assistant_profile.invalid", "provider")
 	}
 	prepared, err := idempotency.Require(inv, store.AssistantProfileCreateOperation, command.IdempotencyKey, proposed.AssistantProfileSpecification)

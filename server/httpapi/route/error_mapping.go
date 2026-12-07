@@ -40,6 +40,8 @@ var applicationErrorMappings = map[string]applicationErrorMapping{
 	"assistant_profile.name_in_use":                               {status: http.StatusConflict},
 	"assistant_profile.not_found":                                 {status: http.StatusNotFound},
 	"assistant_profile.unavailable":                               {status: http.StatusServiceUnavailable},
+	"assistant_provider.not_found":                                {status: http.StatusNotFound},
+	"assistant_provider.unavailable":                              {status: http.StatusServiceUnavailable},
 	"audit.export.expired":                                        {status: http.StatusGone},
 	"audit.export.limit":                                          {status: http.StatusConflict},
 	"audit.export.not_found":                                      {status: http.StatusNotFound},

@@ -111,7 +111,7 @@ type Dependencies struct {
 	AssistantCluster        cluster.Transport
 	AssistantEnabled        bool
 	CurrentAssistant        func() assistant.ProviderSettings
-	AssistantProviders      []string
+	AssistantProviders      []assistant.Provider
 	// AssistantGateway reaches the configured model providers. Nil, as when
 	// the assistant is off, builds no assistant.
 	AssistantGateway assistant.ModelGateway
@@ -165,7 +165,16 @@ func (d Dependencies) CurrentRecentTTL() time.Duration {
 func (d Dependencies) assistantAvailability() (bool, []string) {
 	if d.CurrentAssistant != nil {
 		settings := d.CurrentAssistant()
-		return settings.Gateway != nil, settings.Providers
+		return settings.Gateway != nil, assistant.ProviderNames(settings.Providers)
 	}
-	return d.AssistantEnabled, d.AssistantProviders
+	return d.AssistantEnabled, assistant.ProviderNames(d.AssistantProviders)
+}
+
+// assistantSettings is the current provider view, or the startup one when
+// settings never change.
+func (d Dependencies) assistantSettings() assistant.ProviderSettings {
+	if d.CurrentAssistant != nil {
+		return d.CurrentAssistant()
+	}
+	return assistant.ProviderSettings{Gateway: d.AssistantGateway, Providers: d.AssistantProviders, Limits: d.AssistantLimits}
 }

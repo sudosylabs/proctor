@@ -1289,6 +1289,8 @@ components:
         - assistant_profile.name_in_use
         - assistant_profile.not_found
         - assistant_profile.unavailable
+        - assistant_provider.not_found
+        - assistant_provider.unavailable
         - audit.export.expired
         - audit.export.limit
         - audit.export.not_found

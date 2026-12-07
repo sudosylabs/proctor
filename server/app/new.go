@@ -460,8 +460,7 @@ func newAdministration(
 		RecentAuthenticationTTL: deps.RecentAuthenticationTTL,
 		Sessions:                deps.Sessions,
 		Plugins:                 deps.Plugins,
-		AssistantProviders:      deps.AssistantProviders,
-		CurrentAssistant:        deps.assistantAvailability,
+		CurrentAssistant:        deps.assistantSettings,
 		AuditExportContent:      deps.FileContent,
 		Now:                     time.Now,
 	})

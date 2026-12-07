@@ -24,6 +24,11 @@ type Gateway struct {
 	capabilities modelgateway.Capabilities
 }
 
+// ListModels lists the models this provider serves.
+func (g *Gateway) ListModels(ctx context.Context) ([]assistant.Model, error) {
+	return g.client.ListModels(ctx, modelgateway.Messages)
+}
+
 func New(config modelgateway.Config) (*Gateway, error) {
 	client, err := modelgateway.NewClient(config)
 	if err != nil {

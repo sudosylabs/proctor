@@ -22,11 +22,7 @@ func bindAssistantSettings(configuration *config.Store, initial assistant.Provid
 		if err != nil {
 			return err
 		}
-		names := make([]string, 0, len(next.Assistant.Providers))
-		for _, provider := range next.Assistant.Providers {
-			names = append(names, provider.Name)
-		}
-		current.Store(&assistant.ProviderSettings{Gateway: gateway, Providers: names, Limits: initial.Limits})
+		current.Store(&assistant.ProviderSettings{Gateway: gateway, Providers: assistantProviders(next.Assistant), Limits: initial.Limits})
 		return nil
 	})
 	return func() assistant.ProviderSettings { return *current.Load() }

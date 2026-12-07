@@ -3403,6 +3403,29 @@
         },
         "description": "One page of the User's Affiliations."
       },
+      "AssistantModelListOK": {
+        "content": {
+          "application/json": {
+            "example": {
+              "items": [
+                {
+                  "display_name": "Claude Sonnet 4.5",
+                  "id": "claude-sonnet-4-5"
+                }
+              ]
+            },
+            "schema": {
+              "$ref": "#/components/schemas/AssistantModelListResponse"
+            }
+          }
+        },
+        "description": "The models the provider serves.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/PrivateNoStore"
+          }
+        }
+      },
       "AssistantProfileListOK": {
         "content": {
           "application/json": {
@@ -3473,6 +3496,30 @@
           }
         },
         "description": "The assistant profile.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/PrivateNoStore"
+          }
+        }
+      },
+      "AssistantProviderListOK": {
+        "content": {
+          "application/json": {
+            "example": {
+              "items": [
+                {
+                  "display_name": "Campus models",
+                  "kind": "openai_compatible",
+                  "name": "campus"
+                }
+              ]
+            },
+            "schema": {
+              "$ref": "#/components/schemas/AssistantProviderListResponse"
+            }
+          }
+        },
+        "description": "The configured assistant providers.",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/PrivateNoStore"
@@ -14192,6 +14239,47 @@
         ],
         "type": "object"
       },
+      "AssistantModel": {
+        "additionalProperties": false,
+        "description": "One model a provider serves.",
+        "properties": {
+          "display_name": {
+            "description": "The provider's name for the model, or its ID when the provider gives none.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "id": {
+            "description": "The model ID to put in an assistant profile's `model`.",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "type": "object"
+      },
+      "AssistantModelListResponse": {
+        "additionalProperties": false,
+        "description": "One page of a provider's models, ordered by ID.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AssistantModel"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "$ref": "#/components/schemas/NextCursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "AssistantPolicy": {
         "additionalProperties": false,
         "description": "Frozen assistant allowances. Instructions and avoided concepts are visible to managers only. Only Tutor is currently available.",
@@ -14517,6 +14605,58 @@
           "tool_calls",
           "commands",
           "command_milliseconds"
+        ],
+        "type": "object"
+      },
+      "AssistantProvider": {
+        "additionalProperties": false,
+        "description": "One configured model provider.",
+        "properties": {
+          "display_name": {
+            "description": "What people see; the name when the operator set none.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "description": "The protocol the server speaks to the provider.",
+            "enum": [
+              "openai_compatible",
+              "openai_responses",
+              "anthropic"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The provider's configured name, which an assistant profile's `provider` names.",
+            "maxLength": 63,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "display_name",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "AssistantProviderListResponse": {
+        "additionalProperties": false,
+        "description": "One page of the configured assistant providers, ordered by name.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AssistantProvider"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "$ref": "#/components/schemas/NextCursor"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -23369,6 +23509,8 @@
           "assistant_profile.name_in_use",
           "assistant_profile.not_found",
           "assistant_profile.unavailable",
+          "assistant_provider.not_found",
+          "assistant_provider.unavailable",
           "audit.export.expired",
           "audit.export.limit",
           "audit.export.not_found",
@@ -44805,6 +44947,157 @@
           "authentication.dpop.unavailable",
           "assistant_profile.invalid",
           "assistant_profile.not_found"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
+    "/api/v1/assistant-providers": {
+      "get": {
+        "description": "Lists the model providers the operator configured, ordered by name. They are exactly the providers an assistant profile may name. It needs assistant_profile.manage on the Institution, as creating a profile does. Credentials and addresses are never listed.",
+        "operationId": "listAssistantProviders",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AssistantProviderListOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List the configured assistant providers",
+        "tags": [
+          "Administration"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.denied",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "assistant_profile.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
+    "/api/v1/assistant-providers/{provider_name}/models": {
+      "get": {
+        "description": "Asks the configured provider which models it serves and lists them by ID, at most 1000. The list only helps people pick: a profile accepts any well-formed model ID, and a provider that lists nothing is an empty page. Each node keeps a provider's answer for up to a minute. It needs assistant_profile.manage on the Institution.",
+        "operationId": "listAssistantProviderModels",
+        "parameters": [
+          {
+            "description": "The provider's configured name.",
+            "in": "path",
+            "name": "provider_name",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AssistantModelListOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List the models a provider serves",
+        "tags": [
+          "Administration"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.denied",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "assistant_profile.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "assistant_provider.not_found",
+          "assistant_provider.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
         ],
         "x-proctor-idempotency": "none"
       }

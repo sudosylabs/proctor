@@ -82,7 +82,7 @@ func (s *Service) SendMessage(ctx context.Context, inv invocation.Invocation, co
 	if providers.Gateway == nil {
 		return SendMessageResult{}, unavailable()
 	}
-	input := store.AssistantMessageStart{Text: command.Text, AvailableProviders: providers.Providers}
+	input := store.AssistantMessageStart{Text: command.Text, AvailableProviders: ProviderNames(providers.Providers)}
 	if input.Validate() != nil {
 		return SendMessageResult{}, apperror.Invalid("exam.attempt.invalid", "text")
 	}

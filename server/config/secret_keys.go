@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-func validateSecretKeySeparation(c Config, add func(string, string)) {
+func validateSecretKeySeparation(c Config, add func(string, message)) {
 	memberlistMaterial := make(map[[32]byte]struct{}, 1+len(c.Cluster.Memberlist.DecryptionKeys))
 	memberlistKeys := append(
 		[]string{c.Cluster.Memberlist.EncryptionKey},
@@ -52,7 +52,7 @@ func validateSecretKeySeparation(c Config, add func(string, string)) {
 			if index > 0 {
 				field = fmt.Sprintf("authentication.mfa.decryption_keys[%d]", index-1)
 			}
-			add(field, "must not reuse Memberlist key material")
+			add(field, problem("key_reuse"))
 		}
 		reserved[material] = struct{}{}
 	}
@@ -71,7 +71,7 @@ func validateSecretKeySeparation(c Config, add func(string, string)) {
 		if index > 0 {
 			field = fmt.Sprintf("mail.secret_sealing.decryption_keys[%d]", index-1)
 		}
-		add(field, "must not reuse MFA or Memberlist key material")
+		add(field, problem("key_reuse"))
 	}
 }
 

@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/access/accesstest"
+	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/configuration"
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/config"
@@ -38,12 +39,17 @@ type settingsCommandSpy struct {
 	actor     model.UserID
 	revision  int64
 	limit     int
+	// problems makes previews and tests report them and saves refuse with them.
+	problems []configuration.FieldProblem
 }
 
 func (s *settingsCommandSpy) Save(_ context.Context, inv invocation.Invocation, category config.Category,
 	draft json.RawMessage, revisions map[string]int64,
 ) (configuration.ChangeResult, error) {
 	s.category, s.draft, s.revisions, s.actor = category, draft, revisions, inv.Principal().UserID
+	if s.problems != nil {
+		return configuration.ChangeResult{}, apperror.New("settings.invalid").Wrap(&configuration.InvalidDraftError{Problems: s.problems})
+	}
 	return configuration.ChangeResult{SettingsCategory: store.SettingsCategory{Category: string(category), Revision: 8, Value: []byte(`"sealed-document-never-sent"`)}}, nil
 }
 
@@ -72,7 +78,7 @@ func (s *settingsCommandSpy) Preview(_ context.Context, inv invocation.Invocatio
 	draft json.RawMessage, revisions map[string]int64,
 ) (configuration.Preview, error) {
 	s.category, s.draft, s.revisions, s.actor = category, draft, revisions, inv.Principal().UserID
-	return configuration.Preview{}, nil
+	return configuration.Preview{Errors: s.problems}, nil
 }
 
 func (s *settingsCommandSpy) Rollback(_ context.Context, inv invocation.Invocation, category config.Category, revision int64,
@@ -170,7 +176,35 @@ func (s *settingsCommandSpy) TestDraft(_ context.Context, inv invocation.Invocat
 	return configuration.DraftTestResult{
 		TestedOn: configuration.TestNode{ID: "node", Hostname: "example"},
 		Checks:   []drafttest.Check{{Code: "settings.check.smtp", Passed: false}},
+		Errors:   s.problems,
 	}, nil
+}
+
+func TestSettingsProblemsAreSentencesInTheCallersLanguage(t *testing.T) {
+	t.Parallel()
+	logger, _ := routetest.NewLogger(t)
+	spy := &settingsCommandSpy{problems: []configuration.FieldProblem{
+		{Path: "Assistant.Providers.0.Timeout", Key: "between", Values: map[string]string{"Minimum": "1s", "Maximum": "10m"}},
+	}}
+	api := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: operatorTestPrincipal()}, settingsResource(spy))
+	want := `[{"path":"Assistant.Providers.0.Timeout","code":"between","message":"Must be between 1s and 10m."}]`
+	input := `{"value":{},"expected_revisions":{"Assistant":1}}`
+
+	response := serveOperatorRequest(t, api, http.MethodPost, "/api/v1/settings/Assistant/preview", input, true)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var preview struct{ Errors json.RawMessage }
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &preview))
+	require.JSONEq(t, want, string(preview.Errors))
+
+	response = serveOperatorRequest(t, api, http.MethodPost, "/api/v1/settings/Assistant/test", input, true)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var tested struct{ Errors json.RawMessage }
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &tested))
+	require.JSONEq(t, want, string(tested.Errors), "a failed test names the same fields as the preview")
+
+	response = serveOperatorRequest(t, api, http.MethodPut, "/api/v1/settings/Assistant", input, true)
+	require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+	require.Contains(t, response.Body.String(), `"Assistant.Providers.0.Timeout":"Must be between 1s and 10m."`)
 }
 
 func TestSettingsDraftEndpointReportsNodeAndChecks(t *testing.T) {

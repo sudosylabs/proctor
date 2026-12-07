@@ -8,6 +8,7 @@
 package server
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/url"
@@ -82,10 +83,6 @@ func applicationDependencies(
 		return app.Dependencies{}, err
 	}
 
-	providerNames := make([]string, len(cfg.Assistant.Providers))
-	for index, provider := range cfg.Assistant.Providers {
-		providerNames[index] = provider.Name
-	}
 	gateway, err := assistantGateway(cfg.Assistant)
 	if err != nil {
 		return app.Dependencies{}, err
@@ -111,7 +108,7 @@ func applicationDependencies(
 		PublicURL:            cfg.Server.PublicURL,
 		ExecutionEnabled:     cfg.Execution.Enabled,
 		AssistantEnabled:     cfg.Assistant.Enabled,
-		AssistantProviders:   providerNames,
+		AssistantProviders:   assistantProviders(cfg.Assistant),
 		SupportAddress:       cfg.Mail.SupportAddress, CurrentSupportAddress: currentSupportAddress,
 		LoopbackHTTPDevelopment:   explicitLoopbackHTTPDevelopment(cfg.Server.PublicURL),
 		Password:                  policies.Password,
@@ -192,6 +189,18 @@ func explicitLoopbackHTTPDevelopment(raw string) bool {
 // assistantGateway builds one adapter per configured provider behind a
 // router that picks by name. It is nil when the assistant is off, so the
 // application builds no assistant at all.
+// assistantProviders describes the configured providers; a provider without
+// a display name is shown by its name.
+func assistantProviders(cfg config.Assistant) []assistant.Provider {
+	providers := make([]assistant.Provider, len(cfg.Providers))
+	for index, provider := range cfg.Providers {
+		providers[index] = assistant.Provider{
+			Name: provider.Name, DisplayName: cmp.Or(provider.DisplayName, provider.Name), Kind: provider.Kind,
+		}
+	}
+	return providers
+}
+
 func assistantGateway(cfg config.Assistant) (assistant.ModelGateway, error) {
 	if !cfg.Enabled {
 		return nil, nil

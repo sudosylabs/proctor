@@ -26,6 +26,6 @@ func TestEmailChangeUndoTTLIsBounded(t *testing.T) {
 	for _, ttl := range []time.Duration{time.Hour - time.Nanosecond, 7*24*time.Hour + time.Nanosecond} {
 		cfg := Default()
 		cfg.Authentication.AccountRecovery.EmailChangeUndoTTL = Duration{Duration: ttl}
-		require.ErrorContains(t, cfg.Validate(), "authentication.account_recovery.email_change_undo_ttl: must be between 1h and 168h", "EmailChangeUndoTTL=%s", ttl)
+		require.ErrorContains(t, cfg.Validate(), "authentication.account_recovery.email_change_undo_ttl: between", "EmailChangeUndoTTL=%s", ttl)
 	}
 }

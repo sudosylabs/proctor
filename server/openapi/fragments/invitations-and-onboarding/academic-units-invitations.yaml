@@ -232,9 +232,9 @@ components:
         suggested_locale:
           type: string
           maxLength: 35
-          description: The language of the Invitation email, as a language tag such as `en`.
+          description: The language of the Invitation email, as a tag from `GET /api/v1/system/locales` such as `en`.
         suggested_timezone:
           type: string
           maxLength: 64
           description: >-
-            The time zone the new account gets if the invitee gives none when accepting, such as `Europe/Paris`.
+            The time zone the new account gets if the invitee gives none when accepting, a name from `GET /api/v1/system/timezones` such as `Europe/Paris`.

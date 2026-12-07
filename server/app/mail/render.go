@@ -227,7 +227,7 @@ func newRenderer(deps templateRendererDependencies) (*TemplateRenderer, error) {
 // the installation display zone.
 func (r *TemplateRenderer) clockFor(timezone string) clock {
 	timezone = strings.TrimSpace(timezone)
-	if timezone != "" && timezone != model.DefaultTimezone && timezone != "Local" {
+	if timezone != model.DefaultTimezone && model.IsTimezone(timezone) {
 		if location, err := time.LoadLocation(timezone); err == nil {
 			return clock{location: location}
 		}

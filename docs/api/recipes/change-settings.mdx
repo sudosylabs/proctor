@@ -25,12 +25,15 @@ authentication. This example edits `Log`. The same workflow applies to every cat
    `expected_revisions`. Check the returned field errors and changes.
    The preview signals when recent strong authentication is needed.
    For drafts that affect exams, it also returns current activity counts.
-4. Test the unsaved value and expected revisions with `POST /api/v1/settings/Log/test`. Inspect the answering node and each check. Enabling a feature and changing a restart field both require a successful check when saving.
+4. Test the unsaved value and expected revisions with `POST /api/v1/settings/Log/test`. Inspect the answering node and each check. An invalid draft is not tested: the response has no checks, and its `errors` list names the failing fields in the same form as a refused save. Enabling a feature and changing a restart field both require a successful check when saving.
 5. Send that draft to `PUT /api/v1/settings/Log`. On
    `settings.revision_conflict`, fetch a fresh snapshot and review the draft
    again. If the server reports `settings.data_key_conflict`, retry the draft.
-   An invalid draft returns the preview's validation problems keyed by field
-   path. A successful response gives the category and its new revision.
+   An invalid draft is refused with `settings.invalid`. Its `errors` list
+   gives each problem's field `path`, a stable `code` such as
+   `settings.validation.between`, and a `message` in the caller's language.
+   Key your own copy on `code`, never on `message`. A successful response
+   gives the category and its new revision.
 6. Read `GET /api/v1/settings/status` to see which live nodes have applied
    the revision. Check the entries with `state: online`. The response
    includes pending restarts, fallback revisions, and the setup checklist.

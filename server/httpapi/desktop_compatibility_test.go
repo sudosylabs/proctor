@@ -395,12 +395,17 @@ func TestDesktopReleasesHTTPPagesTheCompiledCatalogue(t *testing.T) {
 	})
 	httpAPI := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal},
 		desktopCompatibilityPolicyResource(fixture.service, nil))
-	read := func(target string) map[string]any {
+	serve := func(target string) *httptest.ResponseRecorder {
 		t.Helper()
 		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
 		request.Header.Set("Authorization", "Bearer session")
 		response := httptest.NewRecorder()
 		httpAPI.ServeHTTP(response, request)
+		return response
+	}
+	read := func(target string) map[string]any {
+		t.Helper()
+		response := serve(target)
 		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 		var body map[string]any
 		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
@@ -408,11 +413,18 @@ func TestDesktopReleasesHTTPPagesTheCompiledCatalogue(t *testing.T) {
 	}
 	first := read("/api/v1/desktop-releases?limit=1")
 	require.Equal(t, []any{map[string]any{"release": "1.4.0", "build_id": "darwin-42", "platform": "darwin", "architecture": "arm64",
-		"released_at": "2026-09-01T13:00:00Z", "newest": true}}, first["items"])
+		"released_at": "2026-09-01T13:00:00Z", "newest": true, "blocked": false}}, first["items"])
 	second := read("/api/v1/desktop-releases?limit=1&cursor=" + first["next_cursor"].(string))
 	items := second["items"].([]any)
 	require.Len(t, items, 1)
 	require.Equal(t, "darwin-41", items[0].(map[string]any)["build_id"])
 	require.Equal(t, false, items[0].(map[string]any)["newest"])
 	require.NotContains(t, second, "next_cursor")
+
+	searched := read("/api/v1/desktop-releases?q=+1.2+")
+	require.Len(t, searched["items"], 1, "the search text is trimmed and matches a release prefix")
+	require.Equal(t, "darwin-41", searched["items"].([]any)[0].(map[string]any)["build_id"])
+	require.Equal(t, http.StatusBadRequest, serve("/api/v1/desktop-releases?q=darwin&limit=1&cursor="+first["next_cursor"].(string)).Code,
+		"a cursor continues only the search it came from")
+	require.Equal(t, http.StatusBadRequest, serve("/api/v1/desktop-releases?q="+strings.Repeat("a", 65)).Code)
 }

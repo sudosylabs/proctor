@@ -1,0 +1,214 @@
+# ---------------------------------------------------------------------------------------------
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
+# Licensed under the GNU Affero General Public License, version 3 only.
+# See LICENSE in the server module root for license information.
+# SPDX-License-Identifier: AGPL-3.0-only
+# ---------------------------------------------------------------------------------------------
+
+paths:
+  /api/v1/assistant-providers:
+    get:
+      operationId: listAssistantProviders
+      summary: List the configured assistant providers
+      tags:
+        - Administration
+      description: >-
+        Lists the model providers the operator configured, ordered by name. They are exactly the providers an
+        assistant profile may name. It needs assistant_profile.manage on the Institution, as creating a profile
+        does. Credentials and addresses are never listed.
+      parameters:
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageCursor'
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - authorization.denied
+        - authorization.request.invalid
+        - authorization.unavailable
+        - assistant_profile.unavailable
+        - request.invalid
+        - resource.not_found
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          $ref: '#/components/responses/AssistantProviderListOK'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/assistant-providers/{provider_name}/models:
+    get:
+      operationId: listAssistantProviderModels
+      summary: List the models a provider serves
+      tags:
+        - Administration
+      description: >-
+        Asks the configured provider which models it serves and lists them by ID, at most 1000. The list only
+        helps people pick: a profile accepts any well-formed model ID, and a provider that lists nothing is an
+        empty page. Each node keeps a provider's answer for up to a minute. It needs assistant_profile.manage
+        on the Institution.
+      parameters:
+        - name: provider_name
+          in: path
+          required: true
+          description: The provider's configured name.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 63
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageCursor'
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - authorization.denied
+        - authorization.request.invalid
+        - authorization.unavailable
+        - assistant_profile.unavailable
+        - request.invalid
+        - resource.not_found
+        - assistant_provider.not_found
+        - assistant_provider.unavailable
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+      responses:
+        '200':
+          $ref: '#/components/responses/AssistantModelListOK'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  responses:
+    AssistantProviderListOK:
+      description: The configured assistant providers.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AssistantProviderListResponse'
+          example:
+            items:
+              - name: campus
+                display_name: Campus models
+                kind: openai_compatible
+    AssistantModelListOK:
+      description: The models the provider serves.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AssistantModelListResponse'
+          example:
+            items:
+              - id: claude-sonnet-4-5
+                display_name: Claude Sonnet 4.5
+  schemas:
+    AssistantProviderListResponse:
+      description: One page of the configured assistant providers, ordered by name.
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssistantProvider'
+        next_cursor:
+          $ref: '#/components/schemas/NextCursor'
+    AssistantProvider:
+      description: One configured model provider.
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - display_name
+        - kind
+      properties:
+        name:
+          type: string
+          description: The provider's configured name, which an assistant profile's `provider` names.
+          minLength: 1
+          maxLength: 63
+        display_name:
+          type: string
+          description: What people see; the name when the operator set none.
+          minLength: 1
+          maxLength: 64
+        kind:
+          type: string
+          description: The protocol the server speaks to the provider.
+          enum:
+            - openai_compatible
+            - openai_responses
+            - anthropic
+    AssistantModelListResponse:
+      description: One page of a provider's models, ordered by ID.
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssistantModel'
+        next_cursor:
+          $ref: '#/components/schemas/NextCursor'
+    AssistantModel:
+      description: One model a provider serves.
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - display_name
+      properties:
+        id:
+          type: string
+          description: The model ID to put in an assistant profile's `model`.
+          minLength: 1
+          maxLength: 128
+        display_name:
+          type: string
+          description: The provider's name for the model, or its ID when the provider gives none.
+          minLength: 1

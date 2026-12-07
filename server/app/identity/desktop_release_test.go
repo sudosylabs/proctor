@@ -36,7 +36,7 @@ func TestDesktopReleasesListTheCatalogueNewestFirst(t *testing.T) {
 	}
 	require.NoError(t, service.requireDesktopCompatibility(builds))
 
-	releases, err := service.ListDesktopReleases(context.Background(), inv)
+	releases, err := service.ListDesktopReleases(context.Background(), inv, "")
 	require.NoError(t, err)
 	require.Len(t, releases, 3)
 	require.Equal(t, []string{"darwin-new", "linux-only", "darwin-old"},
@@ -46,9 +46,37 @@ func TestDesktopReleasesListTheCatalogueNewestFirst(t *testing.T) {
 	require.True(t, builds[1].ReleasedAt.Equal(releases[0].Build.ReleasedAt))
 
 	require.NoError(t, service.requireDesktopCompatibility(nil))
-	empty, err := service.ListDesktopReleases(context.Background(), inv)
+	empty, err := service.ListDesktopReleases(context.Background(), inv, "")
 	require.NoError(t, err)
 	require.Empty(t, empty, "the production catalogue is empty until signed releases exist")
+}
+
+func TestDesktopReleasesSearchAndMarkRevokedBuilds(t *testing.T) {
+	t.Parallel()
+	service, persistence, _, inv := desktopCompatibilityServiceFixture(t)
+	require.NoError(t, service.requireDesktopCompatibility([]model.DesktopBuildTuple{
+		testDesktopBuildTuple("1.2.3", "darwin-old", model.DesktopPlatformDarwin, model.DesktopArchitectureARM64, 1),
+		testDesktopBuildTuple("1.4.0", "darwin-new", model.DesktopPlatformDarwin, model.DesktopArchitectureARM64, 1),
+		testDesktopBuildTuple("1.3.0", "linux-only", model.DesktopPlatformLinux, model.DesktopArchitectureX64, 1),
+	}))
+	persistence.policy.RevokedDesktopBuilds = []model.DesktopBuildRevocation{{BuildID: "darwin-old", Reason: "Revoked"}}
+
+	ids := func(query string) []string {
+		t.Helper()
+		releases, err := service.ListDesktopReleases(context.Background(), inv, query)
+		require.NoError(t, err)
+		var listed []string
+		for _, release := range releases {
+			listed = append(listed, release.Build.DesktopBuildID)
+			require.Equal(t, release.Build.DesktopBuildID == "darwin-old", release.Blocked, release.Build.DesktopBuildID)
+		}
+		return listed
+	}
+	require.Equal(t, []string{"darwin-new", "linux-only", "darwin-old"}, ids(""))
+	require.Equal(t, []string{"darwin-new", "darwin-old"}, ids("darwin"), "a platform or a build ID part matches")
+	require.Equal(t, []string{"darwin-old"}, ids("1.2"), "a release matches by prefix")
+	require.Equal(t, []string{"darwin-new", "darwin-old"}, ids("DARWIN"), "case is ignored")
+	require.Empty(t, ids("2.3"), "a release does not match from the middle")
 }
 
 func TestDesktopReleasesAndOpenSittingsNeedTheirGrants(t *testing.T) {
@@ -75,7 +103,7 @@ func TestDesktopReleasesAndOpenSittingsNeedTheirGrants(t *testing.T) {
 	outsiderInv := invocation.New(outsider, model.RequestMetadata{RequestID: "request-2"})
 	_, err = service.CountOpenSittings(context.Background(), outsiderInv, 1000)
 	require.True(t, apperror.Is(err, "authorization.denied"), "a unit-scoped grant is not Institution-wide: %v", err)
-	_, err = service.ListDesktopReleases(context.Background(), outsiderInv)
+	_, err = service.ListDesktopReleases(context.Background(), outsiderInv, "")
 	require.True(t, apperror.Is(err, "authorization.denied"), "the list needs access_policy.view: %v", err)
 
 	viewer := accessWith(t, nil, accesstest.Options{Grants: []accesstest.Grant{

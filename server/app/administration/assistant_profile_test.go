@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
+	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -60,7 +61,9 @@ func assistantProfileFixture(t *testing.T) (pluginFixture, *assistantProfileStor
 	fixture := newPluginFixture(t)
 	profiles := &assistantProfileStoreFake{}
 	fixture.service.assistantProfiles = profiles
-	fixture.service.assistantProviders = []string{"campus"}
+	fixture.service.currentAssistant = func() assistant.ProviderSettings {
+		return assistant.ProviderSettings{Providers: []assistant.Provider{{Name: "campus", DisplayName: "Campus models", Kind: "openai_compatible"}}}
+	}
 	return fixture, profiles
 }
 

@@ -189,3 +189,26 @@ settings.node_online:
     - Check `GET /api/v1/settings/status` until the server shows as `stopped` or `offline`.
     - Retry the request to remove the status entry.
   retry: Yes, once the server stops serving.
+
+assistant_provider.unavailable:
+  means: >-
+    Proctor asked the provider for its models and got no usable answer. The
+    model list only helps you pick; the profile itself does not depend on it.
+  causes:
+    - The provider is down, slow, or unreachable from the application nodes.
+    - The API key is missing or refused.
+    - The server does not offer a `models` route, as some self-hosted servers don't.
+  fix:
+    - Type the model ID the provider expects. A profile accepts a model the list doesn't show.
+    - Ask the operator to check the provider's `BaseURL` and `APIKey`.
+  retry: Yes, after a short wait. A failed answer is not cached.
+
+settings.invalid:
+  means: >-
+    The draft breaks one or more setting rules, so nothing was saved. The
+    `errors` list names each field by `path`, with a stable `code` and a
+    `message` in your language.
+  fix:
+    - Correct each field the `errors` list names.
+    - Preview the draft again, then save it.
+  retry: No, not until the draft is corrected.

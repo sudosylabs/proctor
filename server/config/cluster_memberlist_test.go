@@ -49,7 +49,7 @@ func TestMemberlistKeyringRejectsDuplicatesAndExcessFallbacks(t *testing.T) {
 	cfg.Cluster.Memberlist.DecryptionKeys = []string{memberlistTestKey('a')}
 	err := cfg.Validate()
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "duplicate decoded keys")
+	require.Contains(t, err.Error(), "decryption_keys: duplicate_keys")
 
 	cfg.Cluster.Memberlist.DecryptionKeys = cfg.Cluster.Memberlist.DecryptionKeys[:0]
 	for index := range 9 {
@@ -60,5 +60,5 @@ func TestMemberlistKeyringRejectsDuplicatesAndExcessFallbacks(t *testing.T) {
 	}
 	err = cfg.Validate()
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "at most 8 fallback keys")
+	require.Contains(t, err.Error(), "decryption_keys: at_most_items map[Maximum:8]")
 }

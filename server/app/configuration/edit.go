@@ -13,7 +13,6 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/access"
@@ -177,7 +176,7 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 	prepared, err := s.prepare(ctx, category, expected, submitted, change)
 	if err != nil {
 		if prepared.draftError != nil && inv.OSUser() == "" {
-			return ChangeResult{}, apperror.New("settings.invalid").WithFields(draftProblemFields(category, prepared.draftError))
+			return ChangeResult{}, apperror.New("settings.invalid").Wrap(&InvalidDraftError{Problems: draftProblems(category, prepared.draftError)})
 		}
 		if _, invalid := errors.AsType[*config.ValidationError](err); invalid {
 			return ChangeResult{}, errors.New("settings are invalid")
@@ -225,18 +224,6 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 		}
 	}
 	return ChangeResult{LockoutRisk: lockoutRisk, SettingsCategory: saved, Warnings: warnings}, err
-}
-
-func draftProblemFields(category config.Category, err error) map[string]string {
-	messages := make(map[string][]string)
-	for _, problem := range draftProblems(category, err) {
-		messages[problem.Path] = append(messages[problem.Path], problem.Message)
-	}
-	fields := make(map[string]string, len(messages))
-	for path, atPath := range messages {
-		fields[path] = strings.Join(atPath, "\n")
-	}
-	return fields
 }
 
 func (s *Service) saveWithCurrentDataKey(ctx context.Context, candidate config.Config, input *store.SettingsSave) (store.SettingsCategory, error) {

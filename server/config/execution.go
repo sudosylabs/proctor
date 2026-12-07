@@ -9,7 +9,6 @@ package config
 
 import (
 	"crypto/x509"
-	"fmt"
 	"net"
 	"regexp"
 	"strconv"
@@ -50,36 +49,36 @@ func defaultExecution() Execution {
 	return Execution{Hosts: []ExecutionHost{}, Owners: 512}
 }
 
-func validateExecution(execution Execution, add func(string, string)) {
+func validateExecution(execution Execution, add func(string, message)) {
 	if execution.Owners < 1 || execution.Owners > 100_000 {
-		add("execution.owners", "must be from 1 to 100000")
+		add("execution.owners", between("1", "100000"))
 	}
 	if len(execution.Hosts) > MaximumExecutionHosts {
-		add("execution.hosts", fmt.Sprintf("must list at most %d hosts", MaximumExecutionHosts))
+		add("execution.hosts", problemWith("at_most_items", "Maximum", strconv.Itoa(MaximumExecutionHosts)))
 	}
 	if execution.Enabled && len(execution.Hosts) == 0 {
-		add("execution.hosts", "must list at least one host when execution is enabled")
+		add("execution.hosts", problem("host_when_enabled"))
 	}
 	seen := make(map[string]struct{}, len(execution.Hosts))
 	for index, host := range execution.Hosts {
 		field := "execution.hosts[" + strconv.Itoa(index) + "]"
 		if !executionHostNamePattern.MatchString(host.Name) {
-			add(field+".name", "must be a lowercase letter, then up to 62 lowercase letters, digits or hyphens")
+			add(field+".name", problem("host_name"))
 		} else if _, repeated := seen[host.Name]; repeated {
-			add(field+".name", "must be unique")
+			add(field+".name", problem("unique"))
 		}
 		seen[host.Name] = struct{}{}
 		if _, port, err := net.SplitHostPort(host.Address); err != nil || port == "" {
-			add(field+".address", "must be host:port")
+			add(field+".address", problem("host_port"))
 		}
 		if host.ServerName == "" {
-			add(field+".server_name", "is required")
+			add(field+".server_name", problem("required"))
 		}
 		if host.Token == "" {
-			add(field+".token", "is required")
+			add(field+".token", problem("required"))
 		}
 		if !x509.NewCertPool().AppendCertsFromPEM([]byte(host.CAPEM)) {
-			add(field+".ca_pem", "must hold at least one PEM certificate")
+			add(field+".ca_pem", problem("pem_certificate"))
 		}
 	}
 }

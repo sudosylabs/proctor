@@ -122,6 +122,80 @@ paths:
           $ref: '#/components/responses/InternalError'
         "503":
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/system/locales:
+    get:
+      operationId: listSystemLocales
+      summary: List the languages people can choose
+      tags:
+        - System
+      description: >-
+        Lists the languages this server has messages for, ordered by tag. A profile, an invitation, an import row and the default language accept only these tags. Any signed-in caller may read the list; it changes only with a server release.
+      parameters:
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageCursor'
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - request.invalid
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+      responses:
+        "200":
+          $ref: '#/components/responses/SystemLocalesOK'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/system/timezones:
+    get:
+      operationId: listSystemTimezones
+      summary: List the time zones people can choose
+      tags:
+        - System
+      description: >-
+        Lists the IANA time zones a profile, an invitation or an import row may name, ordered by name. Aliases such as `US/Eastern` are not listed and are refused. No offset is returned, because it depends on the date; clients compute it. Any signed-in caller may read the list; it changes only with a server release.
+      parameters:
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageCursor'
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - request.invalid
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+      responses:
+        "200":
+          $ref: '#/components/responses/SystemTimezonesOK'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/system/activity:
     get:
       operationId: getSystemActivity
@@ -198,6 +272,35 @@ components:
             maximum_desktop_release: 1.6.2
             minimum_realtime_protocol: 2
             maximum_realtime_protocol: 3
+    SystemLocalesOK:
+      description: The languages people can choose
+      headers:
+        Cache-Control:
+          description: Always `private, max-age=3600`. The list changes only with a server release.
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SystemLocalesResponse'
+          example:
+            items:
+              - tag: en
+    SystemTimezonesOK:
+      description: The time zones people can choose
+      headers:
+        Cache-Control:
+          description: Always `private, max-age=3600`. The list changes only with a server release.
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SystemTimezonesResponse'
+          example:
+            items:
+              - name: Africa/Abidjan
+              - name: Africa/Accra
     SystemPluginsOK:
       description: The active plugins
       headers:
@@ -334,6 +437,56 @@ components:
           type: integer
           minimum: 1
           description: Newest realtime protocol version this server accepts for the platform and architecture. Omitted with `unsupported_target` or `compatibility_unavailable`.
+    SystemLocalesResponse:
+      description: One page of the languages people can choose, ordered by tag.
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SystemLocale'
+        next_cursor:
+          $ref: '#/components/schemas/NextCursor'
+    SystemLocale:
+      description: One language people can choose.
+      type: object
+      additionalProperties: false
+      required:
+        - tag
+      properties:
+        tag:
+          type: string
+          description: The BCP 47 tag, as profiles and invitations store it.
+          minLength: 1
+          maxLength: 35
+    SystemTimezonesResponse:
+      description: One page of the time zones people can choose, ordered by name.
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SystemTimezone'
+        next_cursor:
+          $ref: '#/components/schemas/NextCursor'
+    SystemTimezone:
+      description: One time zone people can choose.
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          description: The IANA zone name, such as `Africa/Lagos` or `UTC`.
+          minLength: 1
+          maxLength: 64
     SystemPluginsResponse:
       description: One page of the active plugins, ordered by name.
       type: object

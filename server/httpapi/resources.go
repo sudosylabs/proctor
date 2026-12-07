@@ -43,6 +43,7 @@ func productionResources(
 		pluginAdministrationResource(application.Administration),
 		environmentProfileResource(application.Administration),
 		assistantProfileResource(application.Administration),
+		assistantProviderResource(application.Administration),
 		retentionResource(application.Administration, application.AdministrationPeople),
 		examRecordsResource(application.ExamRecords, application.ExamPeople),
 		examExportsResource(application.ExamExports),

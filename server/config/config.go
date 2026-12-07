@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sudosylabs/proctor/server/model"
 )
 
 const SchemaVersion = 1
@@ -216,9 +218,13 @@ func (c Config) RedactedJSON() ([]byte, error) {
 	return json.MarshalIndent(c.Redacted(), "", "  ")
 }
 
+// FieldError is one invalid setting. Key names a message under
+// settings.validation in the i18n catalogs, and Values fill it; neither
+// holds a setting's value.
 type FieldError struct {
-	Field   string
-	Message string
+	Field  string
+	Key    string
+	Values map[string]string
 }
 
 type ValidationError struct {
@@ -232,25 +238,28 @@ func (e *ValidationError) Error() string {
 		builder.WriteString("; ")
 		builder.WriteString(field.Field)
 		builder.WriteString(": ")
-		builder.WriteString(field.Message)
+		builder.WriteString(field.Key)
+		if len(field.Values) != 0 {
+			fmt.Fprintf(&builder, " %v", field.Values)
+		}
 	}
 	return builder.String()
 }
 
 func (c Config) Validate() error {
 	var fields []FieldError
-	add := func(field, message string) {
-		fields = append(fields, FieldError{Field: field, Message: message})
+	add := func(field string, problem message) {
+		fields = append(fields, FieldError{Field: field, Key: problem.key, Values: problem.values})
 	}
 
 	if c.Version != SchemaVersion {
-		add("version", fmt.Sprintf("must be %d", SchemaVersion))
+		add("version", problemWith("schema_version", "Version", strconv.Itoa(SchemaVersion)))
 	}
 	validateListenAddress(c.Server.ListenAddress, add)
 	validatePublicURL(c.Server.PublicURL, add)
 	validateDocumentationURL(c.Server.DocumentationURL, add)
 	if strings.TrimSpace(c.Server.WebappDirectory) == "" || strings.ContainsRune(c.Server.WebappDirectory, '\x00') {
-		add("server.webapp_directory", "must be a non-empty path without null bytes")
+		add("server.webapp_directory", problem("path"))
 	}
 	validateServerTLS(c.Server, add)
 	validateMetrics(c.Metrics, c.Server, add)
@@ -263,21 +272,21 @@ func (c Config) Validate() error {
 	validateMail(c.Mail, add)
 	validateVFS(c.VFS, add)
 	if c.FileContent.MaximumConcurrentOperations < 1 {
-		add("file_content.maximum_concurrent_operations", "must be greater than zero")
+		add("file_content.maximum_concurrent_operations", problem("positive"))
 	}
 	if c.Cluster.Backend == "memberlist" {
 		if c.Cache.Backend != "redis" {
-			add("cache.backend", "must be redis when cluster.backend is memberlist")
+			add("cache.backend", problem("redis_for_cluster"))
 		}
 		if c.VFS.Backend == "local" {
-			add("vfs.backend", "must be shared when cluster.backend is multi-node")
+			add("vfs.backend", problem("shared_storage_for_cluster"))
 		}
 	}
 	validateAuthentication(c.Authentication, add)
 	validateBootstrap(c.Server, c.Authentication.Bootstrap, add)
 	validateSecretKeySeparation(c, add)
-	if !validLocaleIdentifier(c.Localization.DefaultLocale) {
-		add("localization.default_locale", "must be a valid locale identifier")
+	if !model.IsLocale(c.Localization.DefaultLocale) {
+		add("localization.default_locale", problem("language"))
 	}
 
 	validateLog(c.Log, add)
@@ -305,7 +314,7 @@ func validMailbox(value string) bool {
 	return err == nil && address.Name == "" && address.Address == value
 }
 
-func validateListenAddress(address string, add func(string, string)) {
+func validateListenAddress(address string, add func(string, message)) {
 	validateTCPListenAddress("server.listen_address", address, true, add)
 }
 
@@ -313,15 +322,15 @@ func validateTCPListenAddress(
 	field string,
 	address string,
 	allowEphemeralPort bool,
-	add func(string, string),
+	add func(string, message),
 ) {
 	host, portText, err := net.SplitHostPort(address)
 	if err != nil {
-		add(field, "must be a host:port TCP address")
+		add(field, problem("host_port"))
 		return
 	}
 	if strings.ContainsAny(host, "\r\n") {
-		add(field, "host contains invalid characters")
+		add(field, problem("invalid_characters"))
 	}
 	port, err := strconv.Atoi(portText)
 	minimumPort := 1
@@ -329,7 +338,7 @@ func validateTCPListenAddress(
 		minimumPort = 0
 	}
 	if err != nil || port < minimumPort || port > 65535 {
-		add(field, fmt.Sprintf("port must be between %d and 65535", minimumPort))
+		add(field, problemWith("port_between", "Minimum", strconv.Itoa(minimumPort)))
 	}
 }
 

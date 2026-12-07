@@ -22,7 +22,7 @@ func TestMetricsExposureRequiresTLSAndAuthenticationBeyondLoopback(t *testing.T)
 	cfg.Metrics.ListenAddress = "0.0.0.0:8067"
 	err := cfg.Validate()
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "non-loopback metrics require TLS")
+	require.Contains(t, err.Error(), "metrics.listen_address: metrics_needs_tls")
 	cfg.Metrics.TLS.CertificateFile = "metrics.crt"
 	cfg.Metrics.TLS.PrivateKeyFile = "metrics.key"
 	cfg.Metrics.BearerToken = strings.Repeat("s", 32)
@@ -53,7 +53,7 @@ func TestMetricsListenerCannotCollideWithHTTPForwarding(t *testing.T) {
 	cfg.Metrics.ListenAddress = cfg.Server.TLS.HTTPListenAddress
 	err := cfg.Validate()
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "server.tls.http_listen_address")
+	require.Contains(t, err.Error(), "metrics.listen_address: differs_from_http_listen_address")
 }
 
 func TestMetricsProfilingRequiresTheAuthenticatedMetricsListener(t *testing.T) {
@@ -65,8 +65,8 @@ func TestMetricsProfilingRequiresTheAuthenticatedMetricsListener(t *testing.T) {
 		token   string
 		message string
 	}{
-		{name: "metrics disabled", enabled: false, token: strings.Repeat("s", 32), message: "metrics.profiling_enabled: requires metrics.enabled"},
-		{name: "no bearer token", enabled: true, token: "", message: "metrics.profiling_enabled: requires metrics.bearer_token"},
+		{name: "metrics disabled", enabled: false, token: strings.Repeat("s", 32), message: "metrics.profiling_enabled: profiling_needs_metrics"},
+		{name: "no bearer token", enabled: true, token: "", message: "metrics.profiling_enabled: profiling_needs_token"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()

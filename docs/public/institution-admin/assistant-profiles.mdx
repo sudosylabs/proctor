@@ -32,8 +32,8 @@ can't use a personal access token. Each change is recorded in the
 | --- | --- |
 | `name` | A short unique name among the profiles that aren't retired: a lowercase letter, then up to 62 lowercase letters, digits or hyphens. |
 | `display_name` | What Exam Managers and candidates see, up to 160 bytes. Candidates are shown it, with the model, so they know what they are talking to. |
-| `provider` | The name of a provider in the installation configuration. If the operator later removes it, Exams can no longer be published with this profile. |
-| `model` | The model ID the provider expects, up to 256 bytes, such as `example-coder-32b`. |
+| `provider` | The name of a provider in the installation configuration. `GET /api/v1/assistant-providers` lists them, with the display name the operator gave each. If the operator later removes it, Exams can no longer be published with this profile. |
+| `model` | The model ID the provider expects, up to 256 bytes, such as `example-coder-32b`. `GET /api/v1/assistant-providers/{provider_name}/models` asks the provider which models it serves, so you can pick one. The list is only a suggestion: a model it doesn't show is still accepted, and a provider that doesn't answer gives `assistant_provider.unavailable`. |
 | `max_level` | The highest help level an Exam using this profile may choose: `tutor`, `reviewer`, `pair` or `agent`. See [help levels](../exam-manager/assistant.mdx#help-levels). |
 | `budgets` | Ceilings for each Attempt. An Exam's budgets must be at or below each of them. |
 | `data_handling` | The provider's retention terms: `self_hosted`, `zero_retention`, `standard_30d` or `other`. |

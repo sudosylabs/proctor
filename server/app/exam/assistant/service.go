@@ -30,7 +30,7 @@ import (
 // ProviderSettings is an immutable view of the models and limits for new assistant work.
 type ProviderSettings struct {
 	Gateway   ModelGateway
-	Providers []string
+	Providers []Provider
 	Limits    Limits
 }
 
@@ -42,7 +42,7 @@ type Dependencies struct {
 	Participation    *participation.Service
 	Workspace        *workspace.Service
 	Terminals        *environment.Terminals
-	Providers        []string
+	Providers        []Provider
 	Gateway          ModelGateway
 	Auditor          *access.Auditor
 	Publisher        realtime.Publisher
@@ -107,7 +107,7 @@ type Service struct {
 	participation    *participation.Service
 	workspaces       *workspace.Service
 	terminals        *environment.Terminals
-	providerNames    []string
+	providers        []Provider
 	gateway          ModelGateway
 	auditor          access.MutationAuditAdapter
 	publisher        realtime.Publisher
@@ -137,7 +137,7 @@ func New(deps Dependencies) (*Service, error) {
 	base, shutdown := context.WithCancel(context.Background())
 	service := &Service{currentProviders: deps.CurrentProviders,
 		cluster: deps.Cluster, transcripts: deps.Transcripts, attempts: deps.Attempts, participation: deps.Participation,
-		workspaces: deps.Workspace, terminals: deps.Terminals, gateway: deps.Gateway, providerNames: deps.Providers,
+		workspaces: deps.Workspace, terminals: deps.Terminals, gateway: deps.Gateway, providers: deps.Providers,
 		auditor: deps.Auditor.MutationAudit(), publisher: deps.Publisher, now: deps.Now, limits: deps.Limits.withDefaults(),
 		newConversationID: deps.NewConversationID, newTurnID: deps.NewTurnID, newCallID: deps.NewCallID,
 		newOwnerToken: deps.NewOwnerToken, base: base, shutdown: shutdown, runs: map[model.ExamAttemptID]*turnRun{},
@@ -219,5 +219,5 @@ func (s *Service) providerSettings() ProviderSettings {
 		settings.Limits = settings.Limits.withDefaults()
 		return settings
 	}
-	return ProviderSettings{Gateway: s.gateway, Providers: s.providerNames, Limits: s.limits}
+	return ProviderSettings{Gateway: s.gateway, Providers: s.providers, Limits: s.limits}
 }

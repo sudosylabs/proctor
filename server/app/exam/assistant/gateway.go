@@ -19,6 +19,35 @@ type ModelGateway interface {
 	Stream(context.Context, ModelRequest) (ModelStream, error)
 }
 
+// Provider is one operator-configured model provider as people see it.
+type Provider struct {
+	Name        string
+	DisplayName string
+	Kind        string
+}
+
+// ProviderNames returns the names of providers in order.
+func ProviderNames(providers []Provider) []string {
+	names := make([]string, len(providers))
+	for index, provider := range providers {
+		names[index] = provider.Name
+	}
+	return names
+}
+
+// Model is one model a provider says it serves.
+type Model struct {
+	ID          string
+	DisplayName string
+}
+
+// ModelLister is an optional ModelGateway capability. It asks the named
+// provider which models it serves; a failure is a *ModelError and carries no
+// provider text.
+type ModelLister interface {
+	ListModels(ctx context.Context, provider string) ([]Model, error)
+}
+
 // ModelStream is owned by one conversation loop and must be closed to release its request.
 type ModelStream interface {
 	Next() (ModelEvent, error)

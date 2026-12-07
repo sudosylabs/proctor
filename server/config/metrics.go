@@ -36,19 +36,19 @@ type MetricsTLS struct {
 	PrivateKeyFile  string `json:"PrivateKeyFile"`
 }
 
-func validateMetrics(metrics Metrics, server Server, add func(string, string)) {
+func validateMetrics(metrics Metrics, server Server, add func(string, message)) {
 	if !validHostPort(metrics.ListenAddress) {
-		add("metrics.listen_address", "must be a host:port TCP address")
+		add("metrics.listen_address", problem("host_port"))
 	} else {
 		metricsHost, _, _ := net.SplitHostPort(metrics.ListenAddress)
 		if metrics.Enabled && listenAddressesConflict(metrics.ListenAddress, server.ListenAddress) {
-			add("metrics.listen_address", "must differ from server.listen_address")
+			add("metrics.listen_address", problem("differs_from_listen_address"))
 		}
 
 		if metrics.Enabled &&
 			server.TLS.ForwardHTTPToHTTPS &&
 			listenAddressesConflict(metrics.ListenAddress, server.TLS.HTTPListenAddress) {
-			add("metrics.listen_address", "must differ from server.tls.http_listen_address")
+			add("metrics.listen_address", problem("differs_from_http_listen_address"))
 		}
 
 		ip := net.ParseIP(metricsHost)
@@ -56,15 +56,15 @@ func validateMetrics(metrics Metrics, server Server, add func(string, string)) {
 		hasCertificate := strings.TrimSpace(metrics.TLS.CertificateFile) != ""
 		hasKey := strings.TrimSpace(metrics.TLS.PrivateKeyFile) != ""
 		if metrics.Enabled && hasCertificate != hasKey {
-			add("metrics.tls", "certificate_file and private_key_file must be configured together")
+			add("metrics.tls", problem("files_together"))
 		}
 		if metrics.Enabled && !loopback && (!hasCertificate || !hasKey || len(metrics.BearerToken) < 32) {
-			add("metrics.listen_address", "non-loopback metrics require TLS and a bearer token of at least 32 bytes")
+			add("metrics.listen_address", problem("metrics_needs_tls"))
 		}
 	}
 
 	if metrics.BearerToken != "" && (len(metrics.BearerToken) < 32 || len(metrics.BearerToken) > 512) {
-		add("metrics.bearer_token", "must contain between 32 and 512 bytes when configured")
+		add("metrics.bearer_token", problemWith("between_bytes", "Minimum", "32", "Maximum", "512"))
 	}
 
 	for _, timeout := range []struct {
@@ -78,18 +78,18 @@ func validateMetrics(metrics Metrics, server Server, add func(string, string)) {
 		{"metrics.shutdown_timeout", metrics.ShutdownTimeout.Duration},
 	} {
 		if timeout.value <= 0 {
-			add(timeout.field, "must be greater than zero")
+			add(timeout.field, problem("positive"))
 		}
 	}
 
 	if metrics.ProfilingEnabled && !metrics.Enabled {
-		add("metrics.profiling_enabled", "requires metrics.enabled")
+		add("metrics.profiling_enabled", problem("profiling_needs_metrics"))
 	}
 	if metrics.ProfilingEnabled && metrics.BearerToken == "" {
-		add("metrics.profiling_enabled", "requires metrics.bearer_token")
+		add("metrics.profiling_enabled", problem("profiling_needs_token"))
 	}
 	if metrics.MaximumConcurrentScrapes < 1 || metrics.MaximumConcurrentScrapes > 32 {
-		add("metrics.maximum_concurrent_scrapes", "must be between 1 and 32")
+		add("metrics.maximum_concurrent_scrapes", between("1", "32"))
 	}
 }
 

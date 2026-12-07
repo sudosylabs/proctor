@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/configuration"
@@ -21,6 +22,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
+	"github.com/sudosylabs/proctor/server/localization"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -97,7 +99,18 @@ type settingsHistoryAuthor struct {
 
 type settingsFieldProblem struct {
 	Path    string `json:"path"`
+	Code    string `json:"code"`
 	Message string `json:"message"`
+}
+
+// settingsProblems translates each problem for the caller's language.
+func settingsProblems(r *http.Request, problems []configuration.FieldProblem) []settingsFieldProblem {
+	out := make([]settingsFieldProblem, 0, len(problems))
+	for _, problem := range problems {
+		out = append(out, settingsFieldProblem{Path: problem.Path, Code: problem.Key, Message: route.TranslateRequest(r,
+			localization.Request{ID: config.ValidationMessageID(problem.Key), TemplateData: problem.Values}, "Check this setting.")})
+	}
+	return out
 }
 
 type settingsPreviewResponse struct {
@@ -163,6 +176,7 @@ type settingsTestResponse struct {
 		Hostname string `json:"hostname"`
 	} `json:"tested_on"`
 	Checks []settingsCheckResponse `json:"checks"`
+	Errors []settingsFieldProblem  `json:"errors"`
 }
 
 type settingsCheckResponse struct {
@@ -262,7 +276,18 @@ func settingsDraftError(err error) error {
 	return settingsLookupError(err)
 }
 
-func settingsWriteError(err error) error {
+func settingsWriteError(r *http.Request, err error) error {
+	// The service refuses an invalid draft with settings.invalid; its fields
+	// are the problems in the caller's language.
+	if invalid, ok := errors.AsType[*configuration.InvalidDraftError](err); ok {
+		if refusal, isApplication := apperror.As(err); isApplication {
+			fields := make(map[string]string, len(invalid.Problems))
+			for _, problem := range settingsProblems(r, invalid.Problems) {
+				fields[problem.Path] = strings.TrimSpace(fields[problem.Path] + "\n" + problem.Message)
+			}
+			return refusal.WithFields(fields)
+		}
+	}
 	if store.IsSettingsStorageMoveConflict(err) {
 		return apperror.New("settings.storage_move_conflict")
 	}
@@ -360,12 +385,9 @@ func (h settingsHandlers) preview(r route.Request) (route.Result, error) {
 		return route.Result{}, settingsDraftError(err)
 	}
 	out := settingsPreviewResponse{
-		Errors:      make([]settingsFieldProblem, 0, len(result.Errors)),
+		Errors:      settingsProblems(r.HTTP, result.Errors),
 		Changes:     make([]settingsChangeResponse, 0, len(result.Changes)),
 		LockoutRisk: result.LockoutRisk, AffectsExams: result.AffectsExams, Reauthenticate: result.Reauthenticate,
-	}
-	for _, problem := range result.Errors {
-		out.Errors = append(out.Errors, settingsFieldProblem(problem))
 	}
 	for _, change := range result.Changes {
 		out.Changes = append(out.Changes, settingsChangeResponse(change))
@@ -391,10 +413,10 @@ func (h settingsHandlers) save(r route.Request) (route.Result, error) {
 	}
 	if input.ApplyWhenIdle {
 		result, scheduleErr := h.service.Schedule(r.Context, r.Invocation(), category, input.Value, input.Revisions)
-		return settingsSaved(result), settingsWriteError(scheduleErr)
+		return settingsSaved(result), settingsWriteError(r.HTTP, scheduleErr)
 	}
 	result, err := h.service.Save(r.Context, r.Invocation(), category, input.Value, input.Revisions)
-	return settingsSaved(result), settingsWriteError(err)
+	return settingsSaved(result), settingsWriteError(r.HTTP, err)
 }
 
 func (h settingsHandlers) cancelPending(r route.Request) (route.Result, error) {
@@ -426,7 +448,7 @@ func (h settingsHandlers) test(r route.Request) (route.Result, error) {
 	if err != nil {
 		return route.Result{}, settingsDraftError(err)
 	}
-	out := settingsTestResponse{Checks: make([]settingsCheckResponse, 0, len(result.Checks))}
+	out := settingsTestResponse{Checks: make([]settingsCheckResponse, 0, len(result.Checks)), Errors: settingsProblems(r.HTTP, result.Errors)}
 	out.TestedOn.ID, out.TestedOn.Hostname = result.TestedOn.ID, result.TestedOn.Hostname
 	for _, check := range result.Checks {
 		outcome := ".failed"
@@ -522,7 +544,7 @@ func (h settingsHandlers) rollback(r route.Request) (route.Result, error) {
 		return route.Result{}, route.InvalidRequest(nil)
 	}
 	result, err := h.service.Rollback(r.Context, r.Invocation(), category, input.Revision, input.Revisions)
-	return settingsSaved(result), settingsWriteError(err)
+	return settingsSaved(result), settingsWriteError(r.HTTP, err)
 }
 
 func (h settingsHandlers) status(r route.Request) (route.Result, error) {

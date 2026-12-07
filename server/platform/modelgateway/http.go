@@ -10,6 +10,7 @@ package modelgateway
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
 )
@@ -125,6 +127,59 @@ func (c *Client) Send(ctx context.Context, endpoint Endpoint, body any) (*http.R
 		return nil, failure
 	}
 	return response, nil
+}
+
+// ListModels reads the provider's model list. The endpoint picks the
+// protocol's authentication headers; Messages servers page their list, so
+// the largest page is asked for.
+func (c *Client) ListModels(ctx context.Context, endpoint Endpoint) ([]assistant.Model, error) {
+	target := c.base
+	target.Path = strings.TrimRight(target.Path, "/") + "/models"
+	target.RawPath = ""
+	if endpoint == Messages {
+		target.RawQuery = "limit=1000"
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	if err != nil {
+		return nil, &assistant.ModelError{Class: assistant.ModelInvalid}
+	}
+	request.Header.Set("Accept", "application/json")
+	if endpoint == Messages {
+		request.Header.Set("anthropic-version", "2023-06-01")
+		if c.key != "" {
+			request.Header.Set("x-api-key", c.key)
+		}
+	} else if c.key != "" {
+		request.Header.Set("Authorization", "Bearer "+c.key)
+	}
+	response, err := c.http.Do(request)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, &assistant.ModelError{Class: assistant.ModelUnavailable}
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, HTTPFailure(response)
+	}
+	var list struct {
+		Data []struct {
+			ID          string `json:"id"`
+			DisplayName string `json:"display_name"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(&boundedBody{source: response.Body, remaining: c.maximum}).Decode(&list); err != nil || list.Data == nil {
+		return nil, &assistant.ModelError{Class: assistant.ModelUnavailable}
+	}
+	models := make([]assistant.Model, 0, len(list.Data))
+	for _, entry := range list.Data {
+		if entry.ID == "" || len(entry.ID) > 128 || strings.ContainsFunc(entry.ID+entry.DisplayName, unicode.IsControl) {
+			continue
+		}
+		models = append(models, assistant.Model{ID: entry.ID, DisplayName: cmp.Or(entry.DisplayName, entry.ID)})
+	}
+	return models, nil
 }
 
 var ErrResponseTooLarge = errors.New("model response exceeds configured limit")
@@ -281,4 +336,16 @@ func (r *Router) Stream(ctx context.Context, request assistant.ModelRequest) (as
 		return nil, &assistant.ModelError{Class: assistant.ModelUnavailable}
 	}
 	return provider.Stream(ctx, request)
+}
+
+// ListModels asks a configured provider for its models, when its protocol
+// can list them.
+func (r *Router) ListModels(ctx context.Context, provider string) ([]assistant.Model, error) {
+	lister, ok := r.providers[provider].(interface {
+		ListModels(context.Context) ([]assistant.Model, error)
+	})
+	if !ok {
+		return nil, &assistant.ModelError{Class: assistant.ModelUnavailable}
+	}
+	return lister.ListModels(ctx)
 }

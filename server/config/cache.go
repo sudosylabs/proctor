@@ -37,9 +37,9 @@ type Cache struct {
 	Redis     CacheRedis  `json:"Redis"`
 }
 
-func validateNamespace(field, namespace string, add func(string, string)) {
+func validateNamespace(field, namespace string, add func(string, message)) {
 	if len(namespace) == 0 || len(namespace) > 128 {
-		add(field, "must contain between 1 and 128 characters")
+		add(field, problemWith("text_length", "Minimum", "1", "Maximum", "128"))
 		return
 	}
 
@@ -50,43 +50,43 @@ func validateNamespace(field, namespace string, add func(string, string)) {
 			character != '.' &&
 			character != '_' &&
 			character != '-' {
-			add(field, "contains an invalid character")
+			add(field, problem("invalid_characters"))
 			return
 		}
 	}
 }
 
-func validateCache(cache Cache, add func(string, string)) {
+func validateCache(cache Cache, add func(string, message)) {
 	switch cache.Backend {
 	case "memory":
 		if cache.Memory.MaxEntries < 1 || cache.Memory.MaxEntries > 1_000_000 {
-			add("cache.memory.max_entries", "must be between 1 and 1000000")
+			add("cache.memory.max_entries", between("1", "1000000"))
 		}
 		if cache.Memory.MaxBytes < 1<<20 || cache.Memory.MaxBytes > 1<<30 {
-			add("cache.memory.max_bytes", "must be between 1048576 and 1073741824")
+			add("cache.memory.max_bytes", between("1048576", "1073741824"))
 		}
 		if cache.Memory.MaxCounters < 1 || cache.Memory.MaxCounters > 1_000_000 {
-			add("cache.memory.max_counters", "must be between 1 and 1000000")
+			add("cache.memory.max_counters", between("1", "1000000"))
 		}
 	case "redis":
 		if len(cache.Redis.Addresses) == 0 {
-			add("cache.redis.addresses", "must contain at least one address")
+			add("cache.redis.addresses", problem("at_least_one_item"))
 		}
 
 		for index, address := range cache.Redis.Addresses {
 			if !validHostPort(address) {
-				add(fmt.Sprintf("cache.redis.addresses[%d]", index), "must be a host:port TCP address")
+				add(fmt.Sprintf("cache.redis.addresses[%d]", index), problem("host_port"))
 			}
 		}
 
 		if cache.Redis.Database < 0 {
-			add("cache.redis.database", "must not be negative")
+			add("cache.redis.database", problem("not_negative"))
 		}
 		if cache.Redis.ConnectTimeout.Duration <= 0 {
-			add("cache.redis.connect_timeout", "must be greater than zero")
+			add("cache.redis.connect_timeout", problem("positive"))
 		}
 	default:
-		add("cache.backend", "must be memory or redis")
+		add("cache.backend", oneOf("memory", "redis"))
 	}
 
 	validateNamespace("cache.namespace", cache.Namespace, add)

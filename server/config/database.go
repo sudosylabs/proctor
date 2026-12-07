@@ -27,19 +27,19 @@ type Database struct {
 	SlowOperationThreshold Duration `json:"SlowOperationThreshold"`
 }
 
-func validateDatabase(database Database, add func(string, string)) {
+func validateDatabase(database Database, add func(string, message)) {
 
 	if database.MaxOpenConnections < 2 {
-		add("database.max_open_connections", "must be at least 2 for locked migrations")
+		add("database.max_open_connections", problemWith("at_least", "Minimum", "2"))
 	}
 	// database/sql closes a released connection above the idle limit at
 	// once, so an idle limit well below the open limit reopens connections on
 	// every burst of load: each one a backend start and an authentication.
 	if database.MaxIdleConnections < database.MaxOpenConnections/2 || database.MaxIdleConnections > database.MaxOpenConnections {
-		add("database.max_idle_connections", "must be between half of max_open_connections and max_open_connections")
+		add("database.max_idle_connections", problem("idle_connections"))
 	}
 	if database.ControlConnections < 2 || database.ControlConnections > 4 {
-		add("database.control_connections", "must be between 2 and 4")
+		add("database.control_connections", between("2", "4"))
 	}
 
 	for _, item := range []struct {
@@ -52,11 +52,11 @@ func validateDatabase(database Database, add func(string, string)) {
 		{"database.migration_timeout", database.MigrationTimeout.Duration},
 	} {
 		if item.value <= 0 {
-			add(item.field, "must be greater than zero")
+			add(item.field, problem("positive"))
 		}
 	}
 
 	if database.SlowOperationThreshold.Duration < 0 {
-		add("database.slow_operation_threshold", "must be zero (disabled) or greater")
+		add("database.slow_operation_threshold", problem("zero_or_positive"))
 	}
 }

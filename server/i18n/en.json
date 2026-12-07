@@ -5076,6 +5076,14 @@
     "translation": "Tool choice"
   },
   {
+    "id": "settings.schema.fields.assistant.providers.display_name.help",
+    "translation": "What people see when they choose a provider. Leave it empty to show the name."
+  },
+  {
+    "id": "settings.schema.fields.assistant.providers.display_name.label",
+    "translation": "Display name"
+  },
+  {
     "id": "settings.schema.fields.assistant.providers.kind.help",
     "translation": "openai_compatible covers vLLM, Ollama and LiteLLM."
   },
@@ -6366,6 +6374,382 @@
   {
     "id": "settings.schema.fields.vfs.s3.session_token.label",
     "translation": "Session token"
+  },
+  {
+    "id": "settings.validation.absolute_url",
+    "translation": "Enter an absolute HTTP or HTTPS URL."
+  },
+  {
+    "id": "settings.validation.accept_terms",
+    "translation": "Accept the Let's Encrypt Subscriber Agreement to continue."
+  },
+  {
+    "id": "settings.validation.at_least",
+    "translation": "Must be at least {{.Minimum}}."
+  },
+  {
+    "id": "settings.validation.at_least_one_item",
+    "translation": "Add at least one."
+  },
+  {
+    "id": "settings.validation.at_most_bytes",
+    "translation": "Must be at most {{.Maximum}} bytes."
+  },
+  {
+    "id": "settings.validation.at_most_items",
+    "translation": "Add at most {{.Maximum}}."
+  },
+  {
+    "id": "settings.validation.before_idle_ttl",
+    "translation": "Must be shorter than the idle timeout."
+  },
+  {
+    "id": "settings.validation.between",
+    "translation": "Must be between {{.Minimum}} and {{.Maximum}}."
+  },
+  {
+    "id": "settings.validation.between_bytes",
+    "translation": "Must be between {{.Minimum}} and {{.Maximum}} bytes."
+  },
+  {
+    "id": "settings.validation.bucket_name",
+    "translation": "Enter a bucket name."
+  },
+  {
+    "id": "settings.validation.cas_client_secret",
+    "translation": "CAS takes no client secret, so leave it empty."
+  },
+  {
+    "id": "settings.validation.console_no_file",
+    "translation": "Leave this empty for a console target."
+  },
+  {
+    "id": "settings.validation.control_characters",
+    "translation": "Remove line breaks and other control characters."
+  },
+  {
+    "id": "settings.validation.credential",
+    "translation": "Enter the credential on one line, at most 8192 bytes."
+  },
+  {
+    "id": "settings.validation.development_mode_loopback",
+    "translation": "Development mode needs a loopback listener and a loopback public URL."
+  },
+  {
+    "id": "settings.validation.differs_from_http_listen_address",
+    "translation": "Use a different address from the HTTP listen address."
+  },
+  {
+    "id": "settings.validation.differs_from_listen_address",
+    "translation": "Use a different address from the server's listen address."
+  },
+  {
+    "id": "settings.validation.discovery_heartbeat",
+    "translation": "Must be greater than zero and less than half the discovery lifetime."
+  },
+  {
+    "id": "settings.validation.domain",
+    "translation": "Enter a domain name, such as example.edu."
+  },
+  {
+    "id": "settings.validation.duplicate_keys",
+    "translation": "Remove the duplicate keys."
+  },
+  {
+    "id": "settings.validation.email",
+    "translation": "Enter a plain email address, such as help@example.edu."
+  },
+  {
+    "id": "settings.validation.files_together",
+    "translation": "Set both the certificate file and the private key file, or neither."
+  },
+  {
+    "id": "settings.validation.forward_for_lets_encrypt",
+    "translation": "Turn this on, because Let's Encrypt checks the address over HTTP."
+  },
+  {
+    "id": "settings.validation.forward_needs_tls",
+    "translation": "Turn on static or Let's Encrypt TLS first."
+  },
+  {
+    "id": "settings.validation.header_names",
+    "translation": "Header names must be HTTP tokens of at most 256 bytes."
+  },
+  {
+    "id": "settings.validation.header_names_unique",
+    "translation": "Header names must be unique, ignoring case."
+  },
+  {
+    "id": "settings.validation.header_reserved",
+    "translation": "Remove headers the transport sets, such as Content-Type and Host."
+  },
+  {
+    "id": "settings.validation.header_values",
+    "translation": "Header values must be one line, without surrounding spaces, and at most 8192 bytes."
+  },
+  {
+    "id": "settings.validation.headers_need_https",
+    "translation": "Headers need an HTTPS endpoint unless the collector is on this computer."
+  },
+  {
+    "id": "settings.validation.host_name",
+    "translation": "Use a lowercase letter, then up to 62 lowercase letters, digits or hyphens."
+  },
+  {
+    "id": "settings.validation.host_port",
+    "translation": "Enter a host and port, such as proctor.example.edu:443."
+  },
+  {
+    "id": "settings.validation.host_when_enabled",
+    "translation": "Add a host, or turn execution off."
+  },
+  {
+    "id": "settings.validation.idle_connections",
+    "translation": "Must be between half the maximum open connections and the maximum."
+  },
+  {
+    "id": "settings.validation.invalid_characters",
+    "translation": "Remove the characters that aren't allowed here."
+  },
+  {
+    "id": "settings.validation.invalid_document",
+    "translation": "Check the settings document and enter any secret whose destination changed."
+  },
+  {
+    "id": "settings.validation.json_object",
+    "translation": "Must be a JSON object."
+  },
+  {
+    "id": "settings.validation.key_reuse",
+    "translation": "Use a key that no other setting uses."
+  },
+  {
+    "id": "settings.validation.language",
+    "translation": "Choose a supported language."
+  },
+  {
+    "id": "settings.validation.masked_destination_changed",
+    "translation": "Enter the secret again, because where it's sent has changed."
+  },
+  {
+    "id": "settings.validation.masked_list_length",
+    "translation": "Enter these secrets again, because the list changed length."
+  },
+  {
+    "id": "settings.validation.masked_missing",
+    "translation": "Enter the secret. None is stored."
+  },
+  {
+    "id": "settings.validation.memberlist_key",
+    "translation": "Enter the standard base64 encoding of 16, 24 or 32 bytes."
+  },
+  {
+    "id": "settings.validation.metrics_needs_tls",
+    "translation": "A metrics address other computers can reach needs TLS and a bearer token of at least 32 bytes."
+  },
+  {
+    "id": "settings.validation.not_after_absolute_ttl",
+    "translation": "Must be no longer than the absolute session lifetime."
+  },
+  {
+    "id": "settings.validation.not_after_idle_ttl",
+    "translation": "Must be no longer than the idle timeout."
+  },
+  {
+    "id": "settings.validation.not_negative",
+    "translation": "Must not be negative."
+  },
+  {
+    "id": "settings.validation.one_of",
+    "translation": "Must be one of: {{.Values}}."
+  },
+  {
+    "id": "settings.validation.optional_absolute_url",
+    "translation": "Leave this empty, or enter an absolute HTTP or HTTPS URL."
+  },
+  {
+    "id": "settings.validation.optional_email",
+    "translation": "Leave this empty, or enter a plain email address."
+  },
+  {
+    "id": "settings.validation.password_maximum_length",
+    "translation": "Must be between the minimum length and 1024."
+  },
+  {
+    "id": "settings.validation.path",
+    "translation": "Enter a path without null characters."
+  },
+  {
+    "id": "settings.validation.pem_certificate",
+    "translation": "Enter at least one PEM certificate."
+  },
+  {
+    "id": "settings.validation.pem_pair",
+    "translation": "The certificate and private key must be a matching PEM pair."
+  },
+  {
+    "id": "settings.validation.plain_url",
+    "translation": "Enter an absolute HTTP or HTTPS URL without a user name, query or fragment."
+  },
+  {
+    "id": "settings.validation.plugin_id",
+    "translation": "Use 1 to 64 lowercase letters, digits, dots or hyphens, starting with a letter."
+  },
+  {
+    "id": "settings.validation.port_between",
+    "translation": "The port must be between {{.Minimum}} and 65535."
+  },
+  {
+    "id": "settings.validation.positive",
+    "translation": "Must be greater than zero."
+  },
+  {
+    "id": "settings.validation.positive_at_most",
+    "translation": "Must be greater than zero and at most {{.Maximum}}."
+  },
+  {
+    "id": "settings.validation.profiling_needs_metrics",
+    "translation": "Turn metrics on to use profiling."
+  },
+  {
+    "id": "settings.validation.profiling_needs_token",
+    "translation": "Set a metrics bearer token to use profiling."
+  },
+  {
+    "id": "settings.validation.provider_id",
+    "translation": "Use 1 to 64 lowercase letters, digits, dots, underscores or hyphens."
+  },
+  {
+    "id": "settings.validation.provider_settings",
+    "translation": "Check this provider's addresses and settings."
+  },
+  {
+    "id": "settings.validation.provider_when_enabled",
+    "translation": "Add a provider, or turn the assistant off."
+  },
+  {
+    "id": "settings.validation.public_bind",
+    "translation": "Bind to a private or loopback address. Public interfaces are refused."
+  },
+  {
+    "id": "settings.validation.redis_for_cluster",
+    "translation": "Use Redis when the cluster runs on more than one node."
+  },
+  {
+    "id": "settings.validation.required",
+    "translation": "Required."
+  },
+  {
+    "id": "settings.validation.required_for_file_target",
+    "translation": "Required for a file target."
+  },
+  {
+    "id": "settings.validation.required_for_static_tls",
+    "translation": "Required when TLS uses your own certificate."
+  },
+  {
+    "id": "settings.validation.required_single_line",
+    "translation": "Required, on one line."
+  },
+  {
+    "id": "settings.validation.required_when_mail_enabled",
+    "translation": "Required when mail is on."
+  },
+  {
+    "id": "settings.validation.required_when_mfa_enabled",
+    "translation": "Required when multi-factor authentication is on."
+  },
+  {
+    "id": "settings.validation.required_with_smtp_authentication",
+    "translation": "Required when SMTP authentication is on."
+  },
+  {
+    "id": "settings.validation.schema_version",
+    "translation": "Must be {{.Version}}."
+  },
+  {
+    "id": "settings.validation.shared_storage_for_cluster",
+    "translation": "Use shared storage when the cluster runs on more than one node."
+  },
+  {
+    "id": "settings.validation.smtp_authentication_needs_tls",
+    "translation": "Use STARTTLS or TLS when authentication is on."
+  },
+  {
+    "id": "settings.validation.smtp_authentication_with_credentials",
+    "translation": "Choose an authentication method, or remove the user name and password."
+  },
+  {
+    "id": "settings.validation.source_attempts",
+    "translation": "Must be between the maximum attempts and 1000000."
+  },
+  {
+    "id": "settings.validation.surrounding_whitespace",
+    "translation": "Remove the spaces at the start and end."
+  },
+  {
+    "id": "settings.validation.text_length",
+    "translation": "Use between {{.Minimum}} and {{.Maximum}} characters, without line breaks."
+  },
+  {
+    "id": "settings.validation.timezone",
+    "translation": "Leave this empty, or choose a supported time zone."
+  },
+  {
+    "id": "settings.validation.token_maximum_lifetime",
+    "translation": "Must be between the minimum lifetime and 8760h."
+  },
+  {
+    "id": "settings.validation.token_update_interval",
+    "translation": "Must be greater than zero and shorter than the minimum lifetime."
+  },
+  {
+    "id": "settings.validation.trusted_proxies",
+    "translation": "Enter IP addresses or CIDR ranges, such as 10.0.0.0/8."
+  },
+  {
+    "id": "settings.validation.unique",
+    "translation": "Must be unique."
+  },
+  {
+    "id": "settings.validation.unique_host_name",
+    "translation": "Use a unique name: a lowercase letter, then up to 62 lowercase letters, digits or hyphens."
+  },
+  {
+    "id": "settings.validation.url_credentials",
+    "translation": "Remove the user name and password from the URL."
+  },
+  {
+    "id": "settings.validation.url_host_required",
+    "translation": "Include a host in the URL."
+  },
+  {
+    "id": "settings.validation.url_https_outside_loopback",
+    "translation": "Use HTTPS unless the address is on this computer."
+  },
+  {
+    "id": "settings.validation.url_https_with_tls",
+    "translation": "Use HTTPS when built-in TLS is on."
+  },
+  {
+    "id": "settings.validation.url_lets_encrypt_host",
+    "translation": "Use a fully qualified domain name for Let's Encrypt."
+  },
+  {
+    "id": "settings.validation.url_path",
+    "translation": "Remove the path. Proctor is served at the root of its address."
+  },
+  {
+    "id": "settings.validation.url_query",
+    "translation": "Remove the query and fragment from the URL."
+  },
+  {
+    "id": "settings.validation.whole_seconds_between",
+    "translation": "Use whole seconds between {{.Minimum}} and {{.Maximum}}."
+  },
+  {
+    "id": "settings.validation.zero_or_positive",
+    "translation": "Must be zero, which turns it off, or greater."
   },
   {
     "id": "webapp.authorization_complete.checking.body",

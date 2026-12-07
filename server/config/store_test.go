@@ -231,7 +231,7 @@ func TestMemberlistClusterRequiresRedisAndSharedVFS(t *testing.T) {
 	require.ErrorAs(t, err, &validationError, "Validate() error")
 	fields := make(map[string]string, len(validationError.Fields))
 	for _, field := range validationError.Fields {
-		fields[field.Field] = field.Message
+		fields[field.Field] = field.Key
 	}
 	require.NotEmpty(t, fields["cache.backend"], "cluster cache field = %#v, want Redis requirement", validationError.Fields)
 	require.NotEmpty(t, fields["vfs.backend"], "cluster shared-infrastructure fields = %#v", validationError.Fields)

@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
@@ -155,7 +156,6 @@ func composeConsumers(
 	applicationDeps.ValidatePluginSecrets = capabilities.plugins.ValidateSecrets
 	applicationDeps.CompiledPluginIDs = capabilities.plugins.PluginIDs
 	applicationDeps.MetricsServingAddress = capabilities.metrics.ServingAddress
-	applicationDeps.SupportsLocale = localizer.SupportsLocale
 	applicationDeps.AssistantCluster = capabilities.cluster
 	applicationDeps.Plugins = pluginhost.Catalog(capabilities.plugins, reconciler)
 	environments, executionHosts, err := composeEnvironments(snapshot, capabilities, input)
@@ -370,6 +370,11 @@ func composeLocalization(snapshot config.Config) (*localization.Localizer, *mail
 	localizer, err := localization.New(catalogFiles, snapshot.Localization.DefaultLocale)
 	if err != nil {
 		return nil, nil, fmt.Errorf("construct localizer: %w", err)
+	}
+	// model.Locales is the rule for every saved language, so a catalog it does
+	// not name would never be chosen and a name without a catalog would fail.
+	if catalogs, supported := localizer.SupportedLocales(), model.Locales(); !slices.Equal(catalogs, supported) {
+		return nil, nil, fmt.Errorf("i18n catalogs %v differ from the supported languages %v", catalogs, supported)
 	}
 
 	templateFiles, err := runtimeAssetDirectory("templates")

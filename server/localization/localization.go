@@ -398,12 +398,6 @@ func (l *Localizer) DefaultLocale() string {
 	return ""
 }
 
-// SupportsLocale reports whether the installation supplies a catalog for the locale or its base language.
-func (l *Localizer) SupportsLocale(raw string) bool {
-	locale, ok := normalizeLocale(raw)
-	return l != nil && ok && hasCatalogCandidate(l.catalogs, locale)
-}
-
 // SetDefaultLocale changes the fallback for subsequent translations.
 func (l *Localizer) SetDefaultLocale(raw string) error {
 	locale, ok := normalizeLocale(raw)

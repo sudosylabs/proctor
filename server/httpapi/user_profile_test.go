@@ -215,7 +215,7 @@ func TestEmailMutationResponsesUseNarrowAccountStateProjection(t *testing.T) {
 		AuthenticationMethod: "password", AuthenticationStrength: model.AuthenticationMultiFactor,
 		AuthenticatedAt: now, MFACompletedAt: model.OptionalTimeFrom(now), ClientType: model.SessionClientWeb}
 	subject := &model.User{Revision: 9, Username: "private-user", Email: "private@example.edu", EmailVerified: false,
-		DisplayName: "Private User", Locale: "fr", Timezone: "Europe/Paris",
+		DisplayName: "Private User", Locale: "en", Timezone: "Europe/Paris",
 		LastLoginAt: model.OptionalTimeFrom(now.Add(-time.Minute)), LastActivityAt: model.OptionalTimeFrom(now)}
 	subject.PrepareCreate(model.NewUserID(), now.Add(-time.Hour))
 	userID := subject.ID
@@ -476,7 +476,7 @@ func TestFullUserProfileRetainsFalseEmailVerification(t *testing.T) {
 	t.Parallel()
 	encoded, err := json.Marshal(userProfileResponseFromModel(&model.User{
 		ID: model.NewUserID(), Username: "student", Email: "student@example.edu",
-		DisplayName: "Student", EmailVerified: false, Locale: "fr", Timezone: "Europe/Paris",
+		DisplayName: "Student", EmailVerified: false, Locale: "en", Timezone: "Europe/Paris",
 	}))
 	require.NoError(t, err)
 	var fields map[string]json.RawMessage

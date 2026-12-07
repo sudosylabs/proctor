@@ -26,8 +26,8 @@ func (s *Service) resolveAndValidateImportRow(
 	values map[string]string,
 	row *store.OnboardingImportRow,
 ) error {
-	if row.Timezone != "" && len(row.Timezone) > model.UserTimezoneMaxLength {
-		return errors.New("timezone is too long")
+	if row.Timezone != "" && !model.IsTimezone(row.Timezone) {
+		return errors.New("timezone is not supported")
 	}
 	if current.Mode == model.OnboardingImportAcademicAdministration {
 		return s.resolveAcademicAdministrationImportRow(ctx, inv, current, values, row)

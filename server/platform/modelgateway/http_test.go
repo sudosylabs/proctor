@@ -177,3 +177,52 @@ func TestProviderRouterDoesNotFallBack(t *testing.T) {
 	require.ErrorAs(t, err, &failure)
 	require.Equal(t, assistant.ModelUnavailable, failure.Class)
 }
+
+func TestModelListsUseTheProtocolCredentialsAndStayBounded(t *testing.T) {
+	t.Parallel()
+	body := `{"data":[{"id":"claude-sonnet-4-5","display_name":"Claude Sonnet 4.5"},{"id":"local"},{"id":""},{"id":"bad\nid"}]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/v1/models", r.URL.Path)
+		if r.Header.Get("anthropic-version") != "" {
+			assert.Equal(t, "synthetic-key", r.Header.Get("x-api-key"))
+			assert.Empty(t, r.Header.Get("Authorization"))
+			assert.Equal(t, "1000", r.URL.Query().Get("limit"), "the Messages API pages its list")
+		} else {
+			assert.Equal(t, "Bearer synthetic-key", r.Header.Get("Authorization"))
+		}
+		_, _ = io.WriteString(w, body)
+	}))
+	defer server.Close()
+
+	for _, endpoint := range []Endpoint{Messages, ChatCompletions} {
+		client, err := NewClient(Config{BaseURL: server.URL + "/v1", APIKey: "synthetic-key", Timeout: time.Second, MaxResponseBytes: 4096})
+		require.NoError(t, err)
+		models, err := client.ListModels(t.Context(), endpoint)
+		require.NoError(t, err)
+		require.Equal(t, []assistant.Model{{ID: "claude-sonnet-4-5", DisplayName: "Claude Sonnet 4.5"}, {ID: "local", DisplayName: "local"}}, models)
+	}
+
+	small, err := NewClient(Config{BaseURL: server.URL + "/v1", APIKey: "synthetic-key", Timeout: time.Second, MaxResponseBytes: 16})
+	require.NoError(t, err)
+	_, err = small.ListModels(t.Context(), ChatCompletions)
+	var failure *assistant.ModelError
+	require.ErrorAs(t, err, &failure, "an oversized list is unusable")
+}
+
+func TestModelListFailuresCarryNoProviderText(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"error":{"message":"key sk-secret is invalid"}}`)
+	}))
+	defer server.Close()
+	client, err := NewClient(Config{BaseURL: server.URL, Timeout: time.Second, MaxResponseBytes: 4096})
+	require.NoError(t, err)
+	_, err = client.ListModels(t.Context(), ChatCompletions)
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "sk-secret")
+
+	router := NewRouter(map[string]assistant.ModelGateway{})
+	_, err = router.ListModels(t.Context(), "missing")
+	require.Error(t, err)
+}

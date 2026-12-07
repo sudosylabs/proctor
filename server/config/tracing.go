@@ -58,21 +58,21 @@ type Tracing struct {
 	ShutdownTimeout Duration          `json:"ShutdownTimeout"`
 }
 
-func validateTracing(tracing Tracing, add func(string, string)) {
+func validateTracing(tracing Tracing, add func(string, message)) {
 	parsed, err := url.Parse(tracing.EndpointURL)
 	switch {
 	case err != nil || strings.ContainsAny(tracing.EndpointURL, "\x00\r\n"):
-		add("tracing.endpoint_url", "must be an absolute http or https URL")
+		add("tracing.endpoint_url", problem("absolute_url"))
 	case parsed.Scheme != "http" && parsed.Scheme != "https", parsed.Host == "", parsed.Opaque != "":
-		add("tracing.endpoint_url", "must be an absolute http or https URL")
+		add("tracing.endpoint_url", problem("absolute_url"))
 	case parsed.User != nil:
-		add("tracing.endpoint_url", "must not contain credentials")
+		add("tracing.endpoint_url", problem("url_credentials"))
 	case parsed.RawQuery != "" || parsed.Fragment != "":
-		add("tracing.endpoint_url", "must not contain a query or fragment")
+		add("tracing.endpoint_url", problem("url_query"))
 	}
 	validateTracingHeaders(tracing.Headers, err == nil && parsed.Scheme == "http" && !isLoopbackHost(parsed.Hostname()), add)
 	if math.IsNaN(tracing.SampleRatio) || tracing.SampleRatio < 0 || tracing.SampleRatio > 1 {
-		add("tracing.sample_ratio", "must be between 0 and 1")
+		add("tracing.sample_ratio", between("0", "1"))
 	}
 	for _, timeout := range []struct {
 		field string
@@ -82,42 +82,42 @@ func validateTracing(tracing Tracing, add func(string, string)) {
 		{"tracing.shutdown_timeout", tracing.ShutdownTimeout.Duration},
 	} {
 		if timeout.value <= 0 || timeout.value > time.Minute {
-			add(timeout.field, "must be positive and no greater than one minute")
+			add(timeout.field, problemWith("positive_at_most", "Maximum", "1m"))
 		}
 	}
 }
 
 // Messages never repeat a header name or value: the values are credentials.
-func validateTracingHeaders(headers map[string]string, plaintextRemoteEndpoint bool, add func(string, string)) {
+func validateTracingHeaders(headers map[string]string, plaintextRemoteEndpoint bool, add func(string, message)) {
 	if len(headers) == 0 {
 		return
 	}
 	if len(headers) > maximumTracingHeaders {
-		add("tracing.headers", "must contain at most 16 headers")
+		add("tracing.headers", problemWith("at_most_items", "Maximum", "16"))
 	}
 	if plaintextRemoteEndpoint {
-		add("tracing.headers", "require an https endpoint_url unless the collector is on loopback")
+		add("tracing.headers", problem("headers_need_https"))
 	}
 
 	canonical := make(map[string]struct{}, len(headers))
 	for name, value := range headers {
 		switch {
 		case len(name) > maximumTracingHeaderNameBytes || !httpguts.ValidHeaderFieldName(name):
-			add("tracing.headers", "names must be HTTP header tokens of at most 256 bytes")
+			add("tracing.headers", problem("header_names"))
 			continue
 		case value == "" ||
 			len(value) > maximumTracingHeaderValueBytes ||
 			!httpguts.ValidHeaderFieldValue(value) ||
 			strings.TrimSpace(value) != value:
-			add("tracing.headers", "values must be non-empty HTTP header values without surrounding whitespace, at most 8192 bytes")
+			add("tracing.headers", problem("header_values"))
 		}
 
 		key := http.CanonicalHeaderKey(name)
 		if _, reserved := reservedTracingHeaders[key]; reserved {
-			add("tracing.headers", "must not set transport-controlled headers such as Content-Type or Host")
+			add("tracing.headers", problem("header_reserved"))
 		}
 		if _, duplicate := canonical[key]; duplicate {
-			add("tracing.headers", "names must be unique ignoring case")
+			add("tracing.headers", problem("header_names_unique"))
 		}
 
 		canonical[key] = struct{}{}

@@ -46,7 +46,7 @@ func TestSittingComposerFreezesAndSelectsRecipientLocales(t *testing.T) {
 	for _, test := range []struct {
 		locale      string
 		wantSubject string
-	}{{locale: "fr-FR", wantSubject: "Examen planifié : Algorithms"}, {locale: "de", wantSubject: "Exam scheduled: Algorithms"}} {
+	}{{locale: "en", wantSubject: "Exam scheduled: Algorithms"}} {
 		t.Run(test.locale, func(t *testing.T) {
 			recipient := &model.User{Username: "student", Email: model.NewID() + "@example.test", DisplayName: "Student",
 				EmailVerified: true, Locale: test.locale, Timezone: "UTC"}

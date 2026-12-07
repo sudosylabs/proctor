@@ -770,11 +770,11 @@ func validateInvitationSuggestions(value InvitationProfileSuggestions) error {
 	if ContainsControlCharacter(value.DisplayName) || ContainsControlCharacter(value.FirstName) || ContainsControlCharacter(value.LastName) {
 		return invalidModelError("validateInvitationSuggestions", "invitation", "", "profile name must not contain control characters", "")
 	}
-	if value.Locale != "" && (len(value.Locale) > UserLocaleMaxLength || !validLocale.MatchString(value.Locale)) {
-		return invalidModelError("validateInvitationSuggestions", "invitation", "", "locale has an invalid format", "")
+	if value.Locale != "" && !IsLocale(value.Locale) {
+		return invalidModelError("validateInvitationSuggestions", "invitation", "", "locale is not supported", "")
 	}
-	if len(value.Timezone) > UserTimezoneMaxLength {
-		return invalidModelError("validateInvitationSuggestions", "invitation", "", "timezone is too long", "")
+	if value.Timezone != "" && !IsTimezone(value.Timezone) {
+		return invalidModelError("validateInvitationSuggestions", "invitation", "", "timezone is not supported", "")
 	}
 	return nil
 }

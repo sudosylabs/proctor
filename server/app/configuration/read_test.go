@@ -59,7 +59,7 @@ func TestSettingsPreviewUsesDraftRulesAndReadsActivityOnlyForExamChanges(t *test
 	require.NoError(t, err)
 	preview, err := s.Preview(t.Context(), inv, "Log", value, revisions)
 	require.NoError(t, err)
-	require.Equal(t, []FieldProblem{{Path: "Log.MaxFieldBytes", Message: "must be between 256 and 1048576"}}, preview.Errors)
+	require.Equal(t, []FieldProblem{{Path: "Log.MaxFieldBytes", Key: "between", Values: map[string]string{"Minimum": "256", "Maximum": "1048576"}}}, preview.Errors)
 	require.False(t, preview.LockoutRisk)
 	require.False(t, preview.AffectsExams)
 	require.False(t, preview.Reauthenticate)

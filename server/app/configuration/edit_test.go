@@ -70,7 +70,7 @@ func TestMaskedDraftKeepsSecretOnlyAtItsDestination(t *testing.T) {
 
 	moved := bytes.Replace(draft, []byte(cfg.Mail.SMTP.Address), []byte("elsewhere.example.org:587"), 1)
 	_, err = service.Save(t.Context(), inv, category, moved, revisions)
-	require.ErrorContains(t, err, "supplying its secret again")
+	require.ErrorContains(t, err, "masked_destination_changed")
 	require.Nil(t, persistence.save)
 
 	saved, err := service.Save(t.Context(), inv, category, draft, revisions)

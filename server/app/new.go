@@ -173,7 +173,7 @@ func New(deps Dependencies) (*App, error) {
 			assistantFacts.Module(),
 			academics.Module(),
 			jobs.UserModule(users),
-			notifications.Module(),
+			notifications.Module(deps.ExecutionHostInventory),
 			jobs.SittingModule(jobs.SittingModuleDependencies{
 				Sittings: exams.sittings, Submission: exams.attempts.submission, Persistence: deps.Store.ExamSitting(),
 				Mail: exams.sittingMail, ScheduleMail: exams.sittingMailPreparation, Queue: queue, Now: now,

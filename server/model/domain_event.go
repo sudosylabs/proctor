@@ -73,6 +73,11 @@ var domainEventTopics = map[DomainEventTopic]func(json.RawMessage) bool{
 	DomainEventTopicExamSittingContentCorrected:     validateEventData[examSittingData],
 	DomainEventTopicExamSittingClosed:               validateEventData[examSittingData],
 	DomainEventTopicExamAttemptAttentionChanged:     validateEventData[AttemptAttentionChanged],
+	DomainEventTopicJobFailed:                       validateEventData[JobFailed],
+	DomainEventTopicOnboardingImportFinished:        validateEventData[OnboardingImportFinished],
+	DomainEventTopicDesktopBuildsRevoked:            validateEventData[DesktopBuildsRevoked],
+	DomainEventTopicMailDeliveryFailed:              validateEventData[MailDeliveryOutcome],
+	DomainEventTopicMailDeliveryRecovered:           validateEventData[MailDeliveryOutcome],
 	DomainEventTopicClassMembershipChanged:          validateEventData[ClassMembershipChanged],
 }
 

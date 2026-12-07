@@ -1297,6 +1297,9 @@ func (s SQLMailStore) mutateDelivery(
 		if err = updateMailDelivery(ctx, tx, current, updated); err != nil {
 			return nil, err
 		}
+		if err = insertMailOutcomeEvent(ctx, tx, current, updated); err != nil {
+			return nil, err
+		}
 
 		if sittingFence != nil && updated.State == model.MailDeliveryAccepted {
 			if err = markSittingMailCommunicated(ctx, tx, sittingFence, updated.UpdatedAt); err != nil {
@@ -1490,4 +1493,36 @@ func mailNullableJSON(value json.RawMessage) any {
 		return nil
 	}
 	return value
+}
+
+// insertMailOutcomeEvent records a delivery that failed for good, and an
+// accepted one only while failing mail is still reported, so ordinary mail
+// adds nothing to the outbox.
+func insertMailOutcomeEvent(ctx context.Context, tx *sqlxTxWrapper, current, updated *model.MailDelivery) error {
+	if current.State == updated.State {
+		return nil
+	}
+	var topic model.DomainEventTopic
+	switch updated.State {
+	case model.MailDeliveryFailed:
+		topic = model.DomainEventTopicMailDeliveryFailed
+	case model.MailDeliveryAccepted:
+		var failing bool
+		if err := tx.Get(ctx, &failing, `SELECT EXISTS (
+				SELECT 1 FROM notifications WHERE group_key = ? AND resolved_at IS NULL
+			)`, model.MailDeliveryFailingGroup); err != nil {
+			return fmt.Errorf("read failing mail notification: %w", err)
+		}
+		if !failing {
+			return nil
+		}
+		topic = model.DomainEventTopicMailDeliveryRecovered
+	default:
+		return nil
+	}
+	event, err := model.NewAdministrationEvent(topic, updated.UpdatedAt, model.MailDeliveryOutcome{DeliveryID: updated.ID})
+	if err != nil {
+		return fmt.Errorf("build mail outcome event: %w", err)
+	}
+	return insertDomainEvent(ctx, tx, event, model.NewJobID())
 }

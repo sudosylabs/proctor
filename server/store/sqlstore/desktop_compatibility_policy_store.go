@@ -259,6 +259,9 @@ func replaceDesktopCompatibilityPolicy(
 		if err = updateDesktopCompatibilityPolicy(ctx, tx, candidate, current.Revision); err != nil {
 			return desktopCompatibilityPolicyReplacementOutcome{}, err
 		}
+		if err = insertDesktopBuildsRevokedEvent(ctx, tx, current, candidate, input.ActorID); err != nil {
+			return desktopCompatibilityPolicyReplacementOutcome{}, err
+		}
 	}
 
 	outcome := desktopCompatibilityPolicyReplacementOutcome{
@@ -467,4 +470,31 @@ func (s SQLDesktopCompatibilityPolicyStore) CountOpenSittings(ctx context.Contex
 	}
 	return countBoundedSQL(ctx, s.GetMaster(),
 		`SELECT 1 FROM exam_sittings WHERE state IN ('open', 'paused', 'closing')`, nil, maximum, "open sittings")
+}
+
+// insertDesktopBuildsRevokedEvent records the builds this revision revokes
+// that the previous one allowed.
+func insertDesktopBuildsRevokedEvent(ctx context.Context, tx *sqlxTxWrapper, previous, replaced *model.DesktopCompatibilityPolicy,
+	actor model.UserID,
+) error {
+	before := make(map[string]struct{}, len(previous.RevokedDesktopBuilds))
+	for _, build := range previous.RevokedDesktopBuilds {
+		before[build.BuildID] = struct{}{}
+	}
+	revoked := 0
+	for _, build := range replaced.RevokedDesktopBuilds {
+		if _, known := before[build.BuildID]; !known {
+			revoked++
+		}
+	}
+	if revoked == 0 {
+		return nil
+	}
+	event, err := model.NewAdministrationEvent(model.DomainEventTopicDesktopBuildsRevoked, replaced.UpdatedAt, model.DesktopBuildsRevoked{
+		Revision: replaced.Revision, ActorUserID: actor, Revoked: revoked,
+	})
+	if err != nil {
+		return fmt.Errorf("build desktop builds revoked event: %w", err)
+	}
+	return insertDomainEvent(ctx, tx, event, model.NewJobID())
 }

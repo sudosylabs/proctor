@@ -1251,6 +1251,11 @@ func refreshOnboardingImportCounts(
 		stateSQL = `CASE WHEN ` + fmt.Sprint(counts.Failed) + `> 0 THEN 'completed_with_errors' ELSE 'completed' END`
 	}
 
+	var previous string
+	if err := tx.Get(ctx, &previous, `SELECT state FROM onboarding_imports WHERE id = ?`, id.String()); err != nil {
+		return nil, translateError("onboarding_import", id.String(), err)
+	}
+
 	var updated onboardingImportRow
 	// Row outcomes record PostgreSQL time while the import carries node clocks.
 	query := `UPDATE onboarding_imports
@@ -1262,7 +1267,11 @@ func refreshOnboardingImportCounts(
 		return nil, translateError("onboarding_import", id.String(), err)
 	}
 
-	return updated.value()
+	result, err := updated.value()
+	if err != nil || result.State == model.OnboardingImportState(previous) {
+		return result, err
+	}
+	return result, insertOnboardingImportFinishedEvent(ctx, tx, result, at)
 }
 
 func lockOnboardingImportCommand(ctx context.Context, tx *sqlxTxWrapper, command *store.CommandIdempotency) error {
@@ -2009,15 +2018,36 @@ func (s SQLInvitationStore) FailOnboardingImport(
 	if !id.IsValid() || !onboardingImportPublicCode.MatchString(code) || at.IsZero() {
 		return nil, store.NewErrInvalidInput("onboarding_import", "failure", nil)
 	}
-	row, readErr2 := getOne[onboardingImportRow](ctx, s.GetMaster(), "onboarding_import", id.String(), `UPDATE onboarding_imports
-		SET state = 'failed', failure_code = ?, updated_at = ?, revision = revision+1
-		WHERE id = ?
-			AND state IN ('uploading', 'parsing', 'executing')
-		RETURNING `+onboardingImportColumns, code, at, id.String())
-	if readErr2 != nil {
-		return nil, readErr2
+	return runSQLTransaction(ctx, s.GetMaster().Begin, "fail onboarding import", func(ctx context.Context, tx *sqlxTxWrapper) (*store.OnboardingImport, error) {
+		row, err := getOne[onboardingImportRow](ctx, tx, "onboarding_import", id.String(), `UPDATE onboarding_imports
+			SET state = 'failed', failure_code = ?, updated_at = ?, revision = revision+1
+			WHERE id = ?
+				AND state IN ('uploading', 'parsing', 'executing')
+			RETURNING `+onboardingImportColumns, code, at, id.String())
+		if err != nil {
+			return nil, err
+		}
+		failed, err := row.value()
+		if err != nil {
+			return nil, err
+		}
+		return failed, insertOnboardingImportFinishedEvent(ctx, tx, failed, at)
+	})
+}
+
+// insertOnboardingImportFinishedEvent tells the import's owner that it
+// failed or left rows behind; a clean finish is shown on the import page.
+func insertOnboardingImportFinishedEvent(ctx context.Context, tx *sqlxTxWrapper, finished *store.OnboardingImport, at time.Time) error {
+	if finished.State != model.OnboardingImportFailed && finished.State != model.OnboardingImportCompletedWithErrors {
+		return nil
 	}
-	return row.value()
+	event, err := model.NewAdministrationEvent(model.DomainEventTopicOnboardingImportFinished, at, model.OnboardingImportFinished{
+		ImportID: finished.ID, UserID: finished.ActorUserID, State: finished.State, FailedRows: finished.FailedRows,
+	})
+	if err != nil {
+		return fmt.Errorf("build onboarding import finished event: %w", err)
+	}
+	return insertDomainEvent(ctx, tx, event, model.NewJobID())
 }
 
 func (s SQLInvitationStore) ListExpiredOnboardingImports(ctx context.Context, limit int, at time.Time) ([]model.OnboardingImportID, error) {

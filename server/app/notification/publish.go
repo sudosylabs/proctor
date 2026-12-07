@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/sudosylabs/proctor/server/app/configuration"
 	"github.com/sudosylabs/proctor/server/app/job"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -26,13 +27,18 @@ const (
 	purgeBatches = 20
 )
 
-// Module registers the handlers that turn domain events into notifications
-// and the hourly purge.
-func (s *Service) Module() job.Module {
-	return job.Module{
-		Subscriptions: s.subscriptions(),
+// Module registers the handlers that turn domain events into notifications,
+// the hourly purge and, when the installation has execution hosts, the
+// watcher that reports one gone quiet.
+func (s *Service) Module(hosts configuration.ExecutionHostInventory) job.Module {
+	module := job.Module{
+		Subscriptions: append(s.subscriptions(), s.administrationSubscriptions()...),
 		Tasks:         []job.PeriodicTask{{Name: "notification.purge", Interval: time.Hour, Runner: purge{s.inbox}}},
 	}
+	if hosts != nil {
+		module.Tasks = append(module.Tasks, s.hostWatcherTask(hosts))
+	}
+	return module
 }
 
 // news is one occurrence of a notification before its audience is known.

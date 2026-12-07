@@ -37,6 +37,7 @@ const (
 	aggregateAuditExport                aggregateName = "audit_export"
 	aggregateDesktopRegistration        aggregateName = "desktop_registration"
 	aggregateDomainEvent                aggregateName = "domain_event"
+	aggregateNotification               aggregateName = "notification"
 	aggregateExternalIdentity           aggregateName = "external_identity"
 	aggregateExternalLoginState         aggregateName = "external_login_state"
 	aggregateExamAuthoring              aggregateName = "exam_authoring"

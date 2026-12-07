@@ -211,6 +211,9 @@ type MailDeliveryID string
 // DomainEventID identifies one committed domain event awaiting delivery.
 type DomainEventID string
 
+// NotificationID identifies one piece of news in users' inboxes.
+type NotificationID string
+
 // ExternalLoginStateID identifies a one-use external login transaction.
 type ExternalLoginStateID string
 

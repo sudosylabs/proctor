@@ -27,6 +27,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/job"
 	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/app/mail"
+	"github.com/sudosylabs/proctor/server/app/notification"
 	"github.com/sudosylabs/proctor/server/app/onboarding"
 	"github.com/sudosylabs/proctor/server/app/people"
 	"github.com/sudosylabs/proctor/server/app/realtime"
@@ -158,6 +159,11 @@ func New(deps Dependencies) (*App, error) {
 		})
 		settingsService.EnableDeferred(configuration.DeferredWork{Jobs: deps.Store.Job(), Users: deps.Store.User(), Mail: shared.mail, Wake: wake.Wake})
 	}
+	notifications, err := notification.New(deps.Store.Notification(), authorizer, exams.sittings, shared.realtime)
+	if err != nil {
+		return nil, err
+	}
+
 	var runtime jobRuntime
 	if queue != nil {
 		now := time.Now
@@ -167,6 +173,7 @@ func New(deps Dependencies) (*App, error) {
 			assistantFacts.Module(),
 			academics.Module(),
 			jobs.UserModule(users),
+			notifications.Module(deps.ExecutionHostInventory),
 			jobs.SittingModule(jobs.SittingModuleDependencies{
 				Sittings: exams.sittings, Submission: exams.attempts.submission, Persistence: deps.Store.ExamSitting(),
 				Mail: exams.sittingMail, ScheduleMail: exams.sittingMailPreparation, Queue: queue, Now: now,
@@ -231,6 +238,7 @@ func New(deps Dependencies) (*App, error) {
 
 	return &App{
 		Settings:             settingsService,
+		Notifications:        notifications,
 		ExamPeople:           people.New(deps.Store, authorizer).Reporting("exam.unavailable"),
 		ReviewPeople:         people.New(deps.Store, authorizer).Reporting("exam.integrity_review.unavailable"),
 		SittingPeople:        people.New(deps.Store, authorizer).Reporting("exam.sitting.unavailable"),

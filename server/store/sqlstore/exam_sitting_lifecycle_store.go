@@ -530,6 +530,8 @@ func persistExamSittingLifecycle(
 		topic, at = model.DomainEventTopicExamSittingResumed, sitting.UpdatedAt
 	case sitting.State == model.ExamSittingClosing:
 		topic, at = model.DomainEventTopicExamSittingClosing, sitting.ClosingAt.Time
+	case sitting.State == model.ExamSittingClosed:
+		topic, at = model.DomainEventTopicExamSittingClosed, sitting.ClosedAt.Time
 	default:
 		return nil
 	}

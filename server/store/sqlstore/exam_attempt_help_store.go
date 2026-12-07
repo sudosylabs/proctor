@@ -219,6 +219,9 @@ func requestHelp(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamAttemp
 		outcome.Generation, outcome.Sequence, now); err != nil {
 		return zero, fmt.Errorf("insert Exam Attempt help request: %w", translateError("exam_attempt_help_request", outcome.RequestID.String(), err))
 	}
+	if err = insertAttemptAttentionEvent(ctx, tx, outcome.AttemptID, model.AttemptAttentionHelpRequested, now); err != nil {
+		return zero, err
+	}
 	if !outcome.result().ConsistentWith(input.Access.AttemptID) {
 		return zero, invalidPersistedState("exam_attempt_help_request", "outcome", errors.New("inconsistent help request"))
 	}
@@ -363,6 +366,9 @@ func answerHelpRequest(ctx context.Context, tx *sqlxTxWrapper, input *store.Exam
 		WHERE id = ? AND state = 'waiting'`,
 		string(input.State), now, input.ActorUserID.String(), input.RequestID.String()); err != nil {
 		return zero, fmt.Errorf("answer Exam Attempt help request: %w", err)
+	}
+	if err = insertAttemptAttentionEvent(ctx, tx, input.AttemptID, model.AttemptAttentionHelpAnswered, now); err != nil {
+		return zero, err
 	}
 	outcome := helpAnswerOutcome{
 		ExamID: input.ExamID, SittingID: input.SittingID, ClassID: model.ClassID(row.ClassID),

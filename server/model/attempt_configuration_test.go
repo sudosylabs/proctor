@@ -20,7 +20,7 @@ func configurationCandidate() AttemptConfigurationCandidate {
 	return AttemptConfigurationCandidate{ManifestFingerprint: CurrentAttemptConfigurationManifestFingerprint(),
 		RegistryFingerprint: "fnv1a64:" + strings.Repeat("a", 16), DesktopBuild: "desktop-test", DesktopTarget: "darwin-arm64",
 		UserSettingsRevision: NewUserSettingsRevision(), Presentation: AttemptConfigurationPresentation{ColorTheme: "dark", ZoomPercent: 100,
-			EditorFontSizePX: 14, EditorLineHeightPX: 22, ScreenReaderMode: "auto", AnnouncementMode: "auto", CursorStyle: "line", CursorBlinking: "blink"},
+			EditorFontSizePX: 14, EditorLineHeightPX: 22, ScreenReaderMode: "auto", AnnouncementMode: "auto", CursorStyle: "line", CursorBlinking: "blink", UIFontFamily: "ibm-plex-sans", EditorFontFamily: "ibm-plex-mono"},
 		ApprovedCommands: []string{}, ApprovedKeybindings: []string{}}
 }
 
@@ -73,10 +73,13 @@ func TestAttemptConfigurationStrictCanonicalRoundTrip(t *testing.T) {
 		"exponent":            bytes.Replace(candidateDocument, []byte(`"zoom_percent":100`), []byte(`"zoom_percent":1e2`), 1),
 		"fraction":            bytes.Replace(candidateDocument, []byte(`"zoom_percent":100`), []byte(`"zoom_percent":100.0`), 1),
 		"frozen in candidate": document,
+		"omitted ligatures":   bytes.Replace(candidateDocument, []byte(`"editor_font_ligatures":false,`), nil, 1),
+		"null font":           bytes.Replace(candidateDocument, []byte(`"ui_font_family":"ibm-plex-sans"`), []byte(`"ui_font_family":null`), 1),
 		"null commands":       bytes.Replace(candidateDocument, []byte(`"approved_commands":[]`), []byte(`"approved_commands":null`), 1),
 		"old format":          []byte(`{"schema_version":1,"preferences":{}}`),
 	} {
 		t.Run(name, func(t *testing.T) {
+			require.NotEqual(t, candidateDocument, document, "the case changed nothing")
 			var value AttemptConfigurationCandidate
 			require.Error(t, json.Unmarshal(document, &value), "accepted invalid candidate")
 		})
@@ -100,17 +103,20 @@ func TestAttemptConfigurationPresentationBounds(t *testing.T) {
 		}
 	}
 	for name, mutate := range map[string]func(*AttemptConfigurationCandidate){
-		"font low":         func(c *AttemptConfigurationCandidate) { c.Presentation.EditorFontSizePX = 11 },
-		"font high":        func(c *AttemptConfigurationCandidate) { c.Presentation.EditorFontSizePX = 25 },
-		"line low":         func(c *AttemptConfigurationCandidate) { c.Presentation.EditorLineHeightPX = 15 },
-		"line high":        func(c *AttemptConfigurationCandidate) { c.Presentation.EditorLineHeightPX = 41 },
-		"zoom low":         func(c *AttemptConfigurationCandidate) { c.Presentation.ZoomPercent = 79 },
-		"zoom high":        func(c *AttemptConfigurationCandidate) { c.Presentation.ZoomPercent = 201 },
-		"old theme":        func(c *AttemptConfigurationCandidate) { c.Presentation.ColorTheme = "follow_system" },
-		"old announcement": func(c *AttemptConfigurationCandidate) { c.Presentation.AnnouncementMode = "standard" },
-		"duplicate ID":     func(c *AttemptConfigurationCandidate) { c.ApprovedCommands = []string{"a", "a"} },
-		"unsorted IDs":     func(c *AttemptConfigurationCandidate) { c.ApprovedCommands = []string{"z", "a"} },
-		"key chord":        func(c *AttemptConfigurationCandidate) { c.ApprovedKeybindings = []string{"Ctrl+S"} },
+		"font low":          func(c *AttemptConfigurationCandidate) { c.Presentation.EditorFontSizePX = 11 },
+		"font high":         func(c *AttemptConfigurationCandidate) { c.Presentation.EditorFontSizePX = 25 },
+		"line low":          func(c *AttemptConfigurationCandidate) { c.Presentation.EditorLineHeightPX = 15 },
+		"line high":         func(c *AttemptConfigurationCandidate) { c.Presentation.EditorLineHeightPX = 41 },
+		"zoom low":          func(c *AttemptConfigurationCandidate) { c.Presentation.ZoomPercent = 79 },
+		"zoom high":         func(c *AttemptConfigurationCandidate) { c.Presentation.ZoomPercent = 201 },
+		"old theme":         func(c *AttemptConfigurationCandidate) { c.Presentation.ColorTheme = "follow_system" },
+		"old announcement":  func(c *AttemptConfigurationCandidate) { c.Presentation.AnnouncementMode = "standard" },
+		"installed font":    func(c *AttemptConfigurationCandidate) { c.Presentation.UIFontFamily = "Comic Sans MS" },
+		"editor font in UI": func(c *AttemptConfigurationCandidate) { c.Presentation.UIFontFamily = "fira-code" },
+		"no editor font":    func(c *AttemptConfigurationCandidate) { c.Presentation.EditorFontFamily = "" },
+		"duplicate ID":      func(c *AttemptConfigurationCandidate) { c.ApprovedCommands = []string{"a", "a"} },
+		"unsorted IDs":      func(c *AttemptConfigurationCandidate) { c.ApprovedCommands = []string{"z", "a"} },
+		"key chord":         func(c *AttemptConfigurationCandidate) { c.ApprovedKeybindings = []string{"Ctrl+S"} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := configurationCandidate()
@@ -123,6 +129,14 @@ func TestAttemptConfigurationPresentationBounds(t *testing.T) {
 			c := configurationCandidate()
 			c.Presentation.ColorTheme = theme
 			c.Presentation.CursorBlinking = blink
+			_, err := c.Freeze(NewID())
+			require.NoError(t, err)
+		}
+	}
+	for _, ui := range attemptUIFontFamilies {
+		for _, editor := range attemptEditorFontFamilies {
+			c := configurationCandidate()
+			c.Presentation.UIFontFamily, c.Presentation.EditorFontFamily, c.Presentation.EditorFontLigatures = ui, editor, true
 			_, err := c.Freeze(NewID())
 			require.NoError(t, err)
 		}

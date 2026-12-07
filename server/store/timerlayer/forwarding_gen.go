@@ -151,6 +151,7 @@ const (
 	methodDeliveryBudget                           methodName = "delivery_budget"
 	methodDisable                                  methodName = "disable"
 	methodDiscardProfilePictureUpload              methodName = "discard_profile_picture_upload"
+	methodDismiss                                  methodName = "dismiss"
 	methodEarlyClose                               methodName = "early_close"
 	methodEnd                                      methodName = "end"
 	methodEndByManager                             methodName = "end_by_manager"
@@ -238,6 +239,7 @@ const (
 	methodListAcademicAdministrationPreviewRows    methodName = "list_academic_administration_preview_rows"
 	methodListAcademicUnitAdministrators           methodName = "list_academic_unit_administrators"
 	methodListAcrossExams                          methodName = "list_across_exams"
+	methodListActionCandidates                     methodName = "list_action_candidates"
 	methodListActiveByUser                         methodName = "list_active_by_user"
 	methodListAncestors                            methodName = "list_ancestors"
 	methodListAttemptEvidence                      methodName = "list_attempt_evidence"
@@ -257,6 +259,7 @@ const (
 	methodListCandidateBoardTargets                methodName = "list_candidate_board_targets"
 	methodListCandidateStarterWorkspace            methodName = "list_candidate_starter_workspace"
 	methodListCategories                           methodName = "list_categories"
+	methodListChanges                              methodName = "list_changes"
 	methodListChildren                             methodName = "list_children"
 	methodListCorrections                          methodName = "list_corrections"
 	methodListCreationScope                        methodName = "list_creation_scope"
@@ -266,10 +269,12 @@ const (
 	methodListDiscrepancies                        methodName = "list_discrepancies"
 	methodListDisplayNames                         methodName = "list_display_names"
 	methodListEvidence                             methodName = "list_evidence"
+	methodListExamManagers                         methodName = "list_exam_managers"
 	methodListExpiredDeliveries                    methodName = "list_expired_deliveries"
 	methodListExpiredOnboardingImports             methodName = "list_expired_onboarding_imports"
 	methodListExpiredParticipations                methodName = "list_expired_participations"
 	methodListExpiries                             methodName = "list_expiries"
+	methodListExpiringTokens                       methodName = "list_expiring_tokens"
 	methodListExpiryRecords                        methodName = "list_expiry_records"
 	methodListFlags                                methodName = "list_flags"
 	methodListForAttempt                           methodName = "list_for_attempt"
@@ -277,6 +282,7 @@ const (
 	methodListHistoryPage                          methodName = "list_history_page"
 	methodListHolds                                methodName = "list_holds"
 	methodListIdentities                           methodName = "list_identities"
+	methodListInbox                                methodName = "list_inbox"
 	methodListInvalidationTargets                  methodName = "list_invalidation_targets"
 	methodListJournal                              methodName = "list_journal"
 	methodListKeys                                 methodName = "list_keys"
@@ -321,15 +327,19 @@ const (
 	methodListVisibleDisplayNames                  methodName = "list_visible_display_names"
 	methodListVisibleSummariesByUsers              methodName = "list_visible_summaries_by_users"
 	methodListWithinSubtrees                       methodName = "list_within_subtrees"
+	methodMailFailing                              methodName = "mail_failing"
 	methodMaintain                                 methodName = "maintain"
 	methodMaintainMailExpansions                   methodName = "maintain_mail_expansions"
 	methodMaintainMutationPreparations             methodName = "maintain_mutation_preparations"
+	methodMarkAllRead                              methodName = "mark_all_read"
 	methodMarkObjectReclaimable                    methodName = "mark_object_reclaimable"
 	methodMarkObjectsReady                         methodName = "mark_objects_ready"
 	methodMarkObjectsReclaimable                   methodName = "mark_objects_reclaimable"
+	methodMarkRead                                 methodName = "mark_read"
 	methodMarkResourceStageReady                   methodName = "mark_resource_stage_ready"
 	methodMatchVisibility                          methodName = "match_visibility"
 	methodMoveEntry                                methodName = "move_entry"
+	methodNames                                    methodName = "names"
 	methodNativeDeliveryReceipt                    methodName = "native_delivery_receipt"
 	methodNativeDeliveryStatus                     methodName = "native_delivery_status"
 	methodNextDue                                  methodName = "next_due"
@@ -347,6 +357,7 @@ const (
 	methodProveRekey                               methodName = "prove_rekey"
 	methodPublish                                  methodName = "publish"
 	methodPublishProfilePicture                    methodName = "publish_profile_picture"
+	methodPurge                                    methodName = "purge"
 	methodPurgeOnboardingImport                    methodName = "purge_onboarding_import"
 	methodPurgeRetired                             methodName = "purge_retired"
 	methodPutCertificate                           methodName = "put_certificate"
@@ -422,6 +433,7 @@ const (
 	methodResolveCorrectionAcknowledgementTarget   methodName = "resolve_correction_acknowledgement_target"
 	methodResolveDesktopAuthorizationExchange      methodName = "resolve_desktop_authorization_exchange"
 	methodResolveEndedFocusLossTarget              methodName = "resolve_ended_focus_loss_target"
+	methodResolveExcept                            methodName = "resolve_except"
 	methodResolveFile                              methodName = "resolve_file"
 	methodResolveFocusLossTarget                   methodName = "resolve_focus_loss_target"
 	methodResolveInvitation                        methodName = "resolve_invitation"
@@ -459,6 +471,7 @@ const (
 	methodSearchVisible                            methodName = "search_visible"
 	methodSeed                                     methodName = "seed"
 	methodSetDisabled                              methodName = "set_disabled"
+	methodSittingAttention                         methodName = "sitting_attention"
 	methodStart                                    methodName = "start"
 	methodStartBrowserActivity                     methodName = "start_browser_activity"
 	methodStartDelivery                            methodName = "start_delivery"
@@ -567,6 +580,8 @@ type timedStores struct {
 	jobOnce                        sync.Once
 	domainEvent                    store.DomainEventStore
 	domainEventOnce                sync.Once
+	notification                   store.NotificationStore
+	notificationOnce               sync.Once
 	mail                           store.MailStore
 	mailOnce                       sync.Once
 	externalIdentity               store.ExternalIdentityStore
@@ -803,6 +818,11 @@ type timedJobStore struct {
 type timedDomainEventStore struct {
 	layer *Layer
 	next  store.DomainEventStore
+}
+
+type timedNotificationStore struct {
+	layer *Layer
+	next  store.NotificationStore
 }
 
 type timedMailStore struct {
@@ -1308,6 +1328,16 @@ func (l *Layer) DomainEvent() store.DomainEventStore {
 		}
 	})
 	return l.stores.domainEvent
+}
+
+func (l *Layer) Notification() store.NotificationStore {
+	l.stores.notificationOnce.Do(func() {
+		next := l.next.Notification()
+		if next != nil {
+			l.stores.notification = &timedNotificationStore{layer: l, next: next}
+		}
+	})
+	return l.stores.notification
 }
 
 func (l *Layer) Mail() store.MailStore {
@@ -3710,6 +3740,96 @@ func (s *timedDomainEventStore) Delete(arg0 context.Context, arg1 model.DomainEv
 	})
 }
 
+func (s *timedNotificationStore) Publish(arg0 context.Context, arg1 *store.NotificationPublication) (*store.NotificationChange, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodPublish), func(callCtx context.Context) (*store.NotificationChange, error) {
+		return s.next.Publish(callCtx, arg1)
+	})
+}
+
+func (s *timedNotificationStore) Resolve(arg0 context.Context, arg1 string) (*store.NotificationChange, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodResolve), func(callCtx context.Context) (*store.NotificationChange, error) {
+		return s.next.Resolve(callCtx, arg1)
+	})
+}
+
+func (s *timedNotificationStore) ResolveExcept(arg0 context.Context, arg1 model.NotificationKind, arg2 []string) (*store.NotificationChange, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodResolveExcept), func(callCtx context.Context) (*store.NotificationChange, error) {
+		return s.next.ResolveExcept(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedNotificationStore) ListInbox(arg0 context.Context, arg1 store.NotificationInboxQuery) (*store.NotificationInboxPage, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodListInbox), func(callCtx context.Context) (*store.NotificationInboxPage, error) {
+		return s.next.ListInbox(callCtx, arg1)
+	})
+}
+
+func (s *timedNotificationStore) ListChanges(arg0 context.Context, arg1 store.NotificationChangesQuery) (*store.NotificationChangesPage, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodListChanges), func(callCtx context.Context) (*store.NotificationChangesPage, error) {
+		return s.next.ListChanges(callCtx, arg1)
+	})
+}
+
+func (s *timedNotificationStore) MarkRead(arg0 context.Context, arg1 model.UserID, arg2 model.NotificationID) (*store.NotificationItem, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodMarkRead), func(callCtx context.Context) (*store.NotificationItem, error) {
+		return s.next.MarkRead(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedNotificationStore) MarkAllRead(arg0 context.Context, arg1 model.UserID, arg2 int64) (*store.NotificationInboxState, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodMarkAllRead), func(callCtx context.Context) (*store.NotificationInboxState, error) {
+		return s.next.MarkAllRead(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedNotificationStore) Dismiss(arg0 context.Context, arg1 model.UserID, arg2 []model.NotificationID) (*store.NotificationDismissal, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodDismiss), func(callCtx context.Context) (*store.NotificationDismissal, error) {
+		return s.next.Dismiss(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedNotificationStore) Purge(arg0 context.Context, arg1 int) (int, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodPurge), func(callCtx context.Context) (int, error) {
+		return s.next.Purge(callCtx, arg1)
+	})
+}
+
+func (s *timedNotificationStore) Names(arg0 context.Context, arg1 store.NotificationNameQuery) (*store.NotificationNames, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodNames), func(callCtx context.Context) (*store.NotificationNames, error) {
+		return s.next.Names(callCtx, arg1)
+	})
+}
+
+func (s *timedNotificationStore) ListExamManagers(arg0 context.Context, arg1 model.ExamSittingID, arg2 model.UserID, arg3 int) ([]model.UserID, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodListExamManagers), func(callCtx context.Context) ([]model.UserID, error) {
+		return s.next.ListExamManagers(callCtx, arg1, arg2, arg3)
+	})
+}
+
+func (s *timedNotificationStore) ListActionCandidates(arg0 context.Context, arg1 model.Action, arg2 model.UserID, arg3 int) ([]model.UserID, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodListActionCandidates), func(callCtx context.Context) ([]model.UserID, error) {
+		return s.next.ListActionCandidates(callCtx, arg1, arg2, arg3)
+	})
+}
+
+func (s *timedNotificationStore) SittingAttention(arg0 context.Context, arg1 model.ExamSittingID) (*store.NotificationSittingAttention, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodSittingAttention), func(callCtx context.Context) (*store.NotificationSittingAttention, error) {
+		return s.next.SittingAttention(callCtx, arg1)
+	})
+}
+
+func (s *timedNotificationStore) ListExpiringTokens(arg0 context.Context, arg1 time.Duration) ([]store.NotificationExpiringToken, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodListExpiringTokens), func(callCtx context.Context) ([]store.NotificationExpiringToken, error) {
+		return s.next.ListExpiringTokens(callCtx, arg1)
+	})
+}
+
+func (s *timedNotificationStore) MailFailing(arg0 context.Context) (bool, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodMailFailing), func(callCtx context.Context) (bool, error) {
+		return s.next.MailFailing(callCtx)
+	})
+}
+
 func (s *timedMailStore) EnqueueSettingsNotice(arg0 context.Context, arg1 *store.PreparedMail) error {
 	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateMail, methodEnqueueSettingsNotice), func(callCtx context.Context) error {
 		return s.next.EnqueueSettingsNotice(callCtx, arg1)
@@ -5492,6 +5612,7 @@ var (
 	_ store.FileStore                       = (*timedFileStore)(nil)
 	_ store.JobStore                        = (*timedJobStore)(nil)
 	_ store.DomainEventStore                = (*timedDomainEventStore)(nil)
+	_ store.NotificationStore               = (*timedNotificationStore)(nil)
 	_ store.MailStore                       = (*timedMailStore)(nil)
 	_ store.ExternalIdentityStore           = (*timedExternalIdentityStore)(nil)
 	_ store.ExternalLoginStateStore         = (*timedExternalLoginStateStore)(nil)

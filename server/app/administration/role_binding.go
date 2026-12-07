@@ -483,6 +483,7 @@ func (s *Service) EndRoleBinding(
 			input := &store.RoleBindingEnd{
 				ID:           id,
 				EndAt:        reference.MutationAt,
+				ActorUserID:  inv.Principal().UserID,
 				Recipient:    recipient,
 				Notice:       notice,
 				Capabilities: identity.AccessDeploymentCapabilities(s.capabilities.Snapshot()),

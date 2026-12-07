@@ -1,0 +1,20 @@
+{
+  "title": "Notifications changed",
+  "description": "The User's notification inbox changed. sync_cursor is the highest change the inbox holds; a client whose own cursor is lower reads the changes after its own.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "sync_cursor"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "sync_cursor": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

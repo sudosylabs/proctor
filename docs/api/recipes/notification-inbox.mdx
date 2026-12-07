@@ -1,0 +1,82 @@
+---
+title: Keep a notification inbox in sync
+description: Read the signed-in User's notifications, follow changes from a sync cursor, and mark items read or dismissed.
+audience: api-consumer
+maturity: preview
+sidebar_position: 3
+---
+
+import Link from '@docusaurus/Link';
+
+# Keep a notification inbox in sync
+
+Each User has one inbox on the server. Proctor writes to it when something
+happens that the User should hear about, and translates every item into the
+reader's language when it is read. Your client keeps a copy, and the server
+tells it when the copy is out of date.
+
+## 1. Load the inbox
+
+Call
+<Link to="/api/reference/list-current-user-notifications">List the signed-in User's notifications</Link>.
+Items come newest first, at most `limit` per page, with `next_cursor` when
+there are more. The first page also gives:
+
+- `unread_count`, for a badge;
+- `sync_cursor`, which marks how far this read has seen.
+
+Keep the `sync_cursor` from the first page. An inbox holds at most 500
+items; when a new one arrives, the oldest read item goes first.
+
+Each item has a `kind`, a `severity` (`info`, `attention` or `failure`), a
+translated `title` and `body`, and a `subject` to open. Use `kind` to choose
+an icon or a destination, never to build text: the `title` and `body` are
+already written for the reader. `params` holds IDs and counts only.
+
+## 2. Follow changes from the cursor
+
+The realtime event `current_user.notifications.changed` carries the new
+`sync_cursor` and nothing else. When it arrives, or when you reconnect, call
+<Link to="/api/reference/list-current-user-notification-changes">List what changed in the signed-in User's notifications</Link>
+with `cursor` set to the highest value you hold. Each returned item replaces
+your copy. Repeat with `next_cursor` until the response has none, then keep
+the last page's `sync_cursor`.
+
+Changes include items that were read, dismissed or settled, so a change made
+on another device reaches this one. An item with `resolved_at` is settled:
+whatever it reported is over, for example a help request that was answered.
+
+Proctor checks the reader's current permissions on every read. If the reader
+can no longer see what an item is about, it comes back with `dismissed_at`
+set, no `subject` and no `params`. Remove it from your copy.
+
+Proctor deletes items past retention without reporting a change, so load
+the inbox again from step 1 each time your client starts.
+
+## 3. Mark items read or dismissed
+
+- <Link to="/api/reference/mark-current-user-notification-read">Mark one notification read</Link>
+  when the reader opens it.
+- <Link to="/api/reference/mark-current-user-notifications-read">Mark the signed-in User's notifications read</Link>
+  with `up_to` set to the `sync_cursor` you showed. Items that arrived after
+  it stay unread.
+- <Link to="/api/reference/dismiss-current-user-notification">Dismiss one notification</Link>
+  to take it out of the inbox.
+
+Each call is safe to repeat, and each sends the realtime event to the
+reader's other connections.
+
+## What each user hears about
+
+| Who | Kinds |
+| --- | --- |
+| Everyone who can manage the Sitting: the Exam's managers, and holders of `exam.sitting.manage.override` whose scope covers it | `exam_sitting.help_waiting`, `exam_sitting.needs_attention`, `exam_sitting.closed` |
+| The person who started a Job or an import | `job.failed`, `onboarding_import.failed`, `onboarding_import.completed_with_errors` |
+| Holders of `access_policy.view` | `desktop_release.revoked` |
+| Holders of `mail.view` | `mail.delivery_failing` |
+| Holders of `settings.view` | `execution_host.unreachable` |
+| The account's owner | `account.desktop_registered`, `account.session_ended`, `account.role_changed`, `account.token_expiring` |
+
+A revoked Desktop release, a role change and an ended Session are not
+reported to the person who made the change. Items are kept for 90 days, or
+30 days after they were read, dismissed or settled.

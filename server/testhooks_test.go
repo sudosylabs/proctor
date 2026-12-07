@@ -149,7 +149,10 @@ func (s *hookStore) UserSettings() store.UserSettingsStore {
 func (s *hookStore) File() store.FileStore               { return nil }
 func (s *hookStore) Job() store.JobStore                 { return nil }
 func (s *hookStore) DomainEvent() store.DomainEventStore { return nil }
-func (s *hookStore) Session() store.SessionStore         { return hookSessionStore{} }
+func (s *hookStore) Notification() store.NotificationStore {
+	return struct{ store.NotificationStore }{}
+}
+func (s *hookStore) Session() store.SessionStore { return hookSessionStore{} }
 func (s *hookStore) SessionCredential() store.SessionCredentialStore {
 	return hookSessionCredentialStore{}
 }

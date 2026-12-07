@@ -56,6 +56,7 @@ func productionResources(
 		browserInvitationResource(application.Onboarding, cookies),
 		userProfileResource(application.Users, application.Attempts, application.Identity, application.AdministrationPeople),
 		userSettingsResource(application.Users),
+		notificationResource(application.Notifications),
 		userAdministrationResource(application.Identity, application.AdministrationPeople),
 		sessionResource(application.Identity, cookies),
 		sessionReauthenticationResource(application.Identity, cookies),

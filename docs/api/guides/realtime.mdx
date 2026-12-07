@@ -50,6 +50,7 @@ and a revision. Fetch the resource over HTTP to read it.
 | `job.changed` | Operator and administrator views | `job.view` on the institution |
 | `onboarding_import.changed` | Operator and administrator views | `onboarding_batch.view` on the institution, an academic unit or a class |
 | `current_user.sessions.changed` | The User's own connections, when one of their Sessions is revoked or renamed | |
+| `current_user.notifications.changed` | The User's own connections, when their notification inbox changes; carries the new `sync_cursor` | |
 | `invitation.changed` | The User's own connections, when an Invitation they issued is accepted | |
 
 Proctor announces an onboarding import at its own scope and at every scope

@@ -112,6 +112,20 @@ func TestAuthorizeManageReportsOrdinaryAndOverrideDecision(t *testing.T) {
 	fixture.requireDecision(t, model.ActionExamSittingManageOverride, sittingResource, model.AuditStatusSuccess)
 }
 
+func TestCanManageSittingAdmitsTheOverride(t *testing.T) {
+	t.Parallel()
+	fixture := newFixture(t)
+	fixture.persistence.snapshot = &store.ExamSittingSnapshot{Sitting: fixture.sitting(t)}
+	userID := fixture.inv.Principal().UserID
+	manager, err := fixture.service.CanManageSitting(context.Background(), userID, fixture.sittingID)
+	require.NoError(t, err)
+	require.True(t, manager, "an exam manager")
+	fixture.memberships.items = nil
+	override, err := fixture.service.CanManageSitting(context.Background(), userID, fixture.sittingID)
+	require.NoError(t, err)
+	require.True(t, override, "an override holder outside the exam's managers")
+}
+
 func TestAuthorizeSubmissionViewUsesCanonicalSubmissionResourceAndCurrentManagerRelationship(t *testing.T) {
 	t.Parallel()
 	fixture := newFixture(t)

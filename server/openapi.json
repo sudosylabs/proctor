@@ -4515,11 +4515,14 @@
                     "color_theme": "dark",
                     "cursor_blinking": "blink",
                     "cursor_style": "line",
+                    "editor_font_family": "ibm-plex-mono",
+                    "editor_font_ligatures": false,
                     "editor_font_size_px": 14,
                     "editor_line_height_px": 22,
                     "prefer_high_contrast": false,
                     "reduced_motion": false,
                     "screen_reader_mode": "auto",
+                    "ui_font_family": "ibm-plex-sans",
                     "zoom_percent": 100
                   }
                 },
@@ -5892,11 +5895,14 @@
                     "color_theme": "dark",
                     "cursor_blinking": "blink",
                     "cursor_style": "line",
+                    "editor_font_family": "ibm-plex-mono",
+                    "editor_font_ligatures": false,
                     "editor_font_size_px": 14,
                     "editor_line_height_px": 22,
                     "prefer_high_contrast": false,
                     "reduced_motion": false,
                     "screen_reader_mode": "auto",
+                    "ui_font_family": "ibm-plex-sans",
                     "zoom_percent": 100
                   }
                 },
@@ -9304,6 +9310,130 @@
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/NoStore"
+          }
+        }
+      },
+      "NotificationChangesOK": {
+        "content": {
+          "application/json": {
+            "example": {
+              "items": [
+                {
+                  "body": "2 candidates are waiting for help in Data Structures Midterm.",
+                  "created_at": "2026-09-14T09:12:40Z",
+                  "id": "5ebqfbnezgahdbx9oy7rfr6oro",
+                  "kind": "exam_sitting.help_waiting",
+                  "params": {
+                    "count": "2"
+                  },
+                  "read_at": "2026-09-14T09:15:30Z",
+                  "resolved_at": "2026-09-14T09:20:11Z",
+                  "severity": "attention",
+                  "subject": {
+                    "id": "39kqk53i4cswfzbi7hbai1r8qg",
+                    "type": "exam_sitting"
+                  },
+                  "title": "Help requested",
+                  "updated_at": "2026-09-14T09:20:11Z"
+                }
+              ],
+              "sync_cursor": 1209
+            },
+            "schema": {
+              "$ref": "#/components/schemas/NotificationChangesResponse"
+            }
+          }
+        },
+        "description": "Notification changes after a sync cursor",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/PrivateNoStore"
+          }
+        }
+      },
+      "NotificationInboxOK": {
+        "content": {
+          "application/json": {
+            "example": {
+              "items": [
+                {
+                  "body": "2 candidates are waiting for help in Data Structures Midterm.",
+                  "created_at": "2026-09-14T09:12:40Z",
+                  "id": "5ebqfbnezgahdbx9oy7rfr6oro",
+                  "kind": "exam_sitting.help_waiting",
+                  "params": {
+                    "count": "2"
+                  },
+                  "severity": "attention",
+                  "subject": {
+                    "id": "39kqk53i4cswfzbi7hbai1r8qg",
+                    "type": "exam_sitting"
+                  },
+                  "title": "Help requested",
+                  "updated_at": "2026-09-14T09:14:02Z"
+                }
+              ],
+              "sync_cursor": 1207,
+              "unread_count": 1
+            },
+            "schema": {
+              "$ref": "#/components/schemas/NotificationInboxResponse"
+            }
+          }
+        },
+        "description": "A page of the notification inbox",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/PrivateNoStore"
+          }
+        }
+      },
+      "NotificationInboxStateOK": {
+        "content": {
+          "application/json": {
+            "example": {
+              "sync_cursor": 1210,
+              "unread_count": 0
+            },
+            "schema": {
+              "$ref": "#/components/schemas/NotificationInboxState"
+            }
+          }
+        },
+        "description": "The inbox after the change",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/PrivateNoStore"
+          }
+        }
+      },
+      "NotificationOK": {
+        "content": {
+          "application/json": {
+            "example": {
+              "body": "Lab laptop 4 was registered to your account. If this wasn't you, end its session.",
+              "created_at": "2026-09-14T08:02:11Z",
+              "id": "8kpous3h9nfemqtwz47ydgjcx1",
+              "kind": "account.desktop_registered",
+              "params": {},
+              "read_at": "2026-09-14T08:40:00Z",
+              "severity": "attention",
+              "subject": {
+                "id": "qtwz47ydgjcx1ia56br8kpous3",
+                "type": "desktop_registration"
+              },
+              "title": "New Desktop signed in",
+              "updated_at": "2026-09-14T08:02:11Z"
+            },
+            "schema": {
+              "$ref": "#/components/schemas/Notification"
+            }
+          }
+        },
+        "description": "The notification",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/PrivateNoStore"
           }
         }
       },
@@ -15164,6 +15294,23 @@
             ],
             "type": "string"
           },
+          "editor_font_family": {
+            "description": "Font for the code editor, from the fonts the Desktop bundles.",
+            "enum": [
+              "ibm-plex-mono",
+              "jetbrains-mono",
+              "fira-code",
+              "cascadia-code",
+              "source-code-pro",
+              "atkinson-hyperlegible-mono",
+              "opendyslexic-mono"
+            ],
+            "type": "string"
+          },
+          "editor_font_ligatures": {
+            "description": "Whether the code editor joins character pairs such as =\u003e into ligatures, where the font has them.",
+            "type": "boolean"
+          },
           "editor_font_size_px": {
             "default": 14,
             "description": "Editor font size, in pixels.",
@@ -15195,6 +15342,16 @@
             ],
             "type": "string"
           },
+          "ui_font_family": {
+            "description": "Font for the interface, from the fonts the Desktop bundles. system uses the operating system's interface font. Identifiers and codes keep the Desktop's monospace font.",
+            "enum": [
+              "ibm-plex-sans",
+              "atkinson-hyperlegible",
+              "opendyslexic",
+              "system"
+            ],
+            "type": "string"
+          },
           "zoom_percent": {
             "default": 100,
             "description": "Interface zoom, as a percentage.",
@@ -15213,7 +15370,10 @@
           "screen_reader_mode",
           "announcement_mode",
           "cursor_style",
-          "cursor_blinking"
+          "cursor_blinking",
+          "ui_font_family",
+          "editor_font_family",
+          "editor_font_ligatures"
         ],
         "type": "object"
       },
@@ -23813,6 +23973,7 @@
           "mail.test.rate_limited",
           "mail.unavailable",
           "mfa.required_by_policy",
+          "notification.unavailable",
           "onboarding_batch.duplicate",
           "onboarding_import.conflict",
           "onboarding_import.file_invalid",
@@ -33356,6 +33517,235 @@
         "maxLength": 2048,
         "minLength": 1,
         "type": "string"
+      },
+      "Notification": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "description": "One or two sentences in your preferred language.",
+            "type": "string"
+          },
+          "created_at": {
+            "description": "When the news first happened.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "dismissed_at": {
+            "description": "When you dismissed it.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/NotificationID"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NotificationKind"
+          },
+          "params": {
+            "additionalProperties": {
+              "maxLength": 128,
+              "type": "string"
+            },
+            "description": "The values the text was written from, for a client that formats its own: `count` for the counted kinds, `host` for an execution host, `role_id` and `change` (`granted` or `ended`) for a role change, and `ended_by` (`administrator` or `account`) for an ended session, and `mail_delivery_id`, the newest failed delivery, for failing mail. Values are strings; IDs and counts only, never a person's name.",
+            "maxProperties": 8,
+            "type": "object"
+          },
+          "read_at": {
+            "description": "When you read it.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "resolved_at": {
+            "description": "When what it reports was settled, for example when the last help request was answered.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/NotificationSeverity"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/NotificationSubject"
+          },
+          "title": {
+            "description": "A short title in your preferred language. It never names a person.",
+            "type": "string"
+          },
+          "updated_at": {
+            "description": "When it last changed, for example when it happened again or was resolved.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "severity",
+          "title",
+          "body",
+          "params",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "NotificationChangesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Notification"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "next_cursor": {
+            "description": "Present when more changes follow; send it as `cursor`.",
+            "type": "string"
+          },
+          "sync_cursor": {
+            "description": "The last change in this page; send it as `cursor` when you next sync.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "sync_cursor"
+        ],
+        "type": "object"
+      },
+      "NotificationID": {
+        "description": "A notification ID.",
+        "pattern": "^[a-z0-9]{26}$",
+        "type": "string"
+      },
+      "NotificationInboxResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Notification"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "next_cursor": {
+            "description": "Present when more notifications may follow.",
+            "type": "string"
+          },
+          "sync_cursor": {
+            "description": "The latest change in your inbox. Send it as `cursor` to `/changes`, or as `up_to` to mark all read.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unread_count": {
+            "description": "How many undismissed, unresolved items you haven't read.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "unread_count",
+          "sync_cursor"
+        ],
+        "type": "object"
+      },
+      "NotificationInboxState": {
+        "additionalProperties": false,
+        "properties": {
+          "sync_cursor": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unread_count": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unread_count",
+          "sync_cursor"
+        ],
+        "type": "object"
+      },
+      "NotificationKind": {
+        "description": "What the notification is about. New kinds may be added; show an unknown kind by its title and body.",
+        "enum": [
+          "account.desktop_registered",
+          "account.role_changed",
+          "account.session_ended",
+          "account.token_expiring",
+          "desktop_release.revoked",
+          "exam_sitting.closed",
+          "exam_sitting.help_waiting",
+          "exam_sitting.needs_attention",
+          "execution_host.unreachable",
+          "job.failed",
+          "mail.delivery_failing",
+          "onboarding_import.completed_with_errors",
+          "onboarding_import.failed"
+        ],
+        "type": "string"
+      },
+      "NotificationReadAllRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "up_to": {
+            "description": "A `sync_cursor` you were shown. Items changed after it stay unread.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "up_to"
+        ],
+        "type": "object"
+      },
+      "NotificationSeverity": {
+        "description": "How much the notification asks of you: `info` tells you something happened, `attention` asks you to look or act, and `failure` reports that something failed.",
+        "enum": [
+          "info",
+          "attention",
+          "failure"
+        ],
+        "type": "string"
+      },
+      "NotificationSubject": {
+        "additionalProperties": false,
+        "description": "What to open for this notification. Absent when you can no longer see it.",
+        "properties": {
+          "id": {
+            "description": "The subject's ID, or its name for an execution host.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "type": {
+            "description": "What kind of thing the ID names. New types may be added.",
+            "enum": [
+              "desktop_compatibility_policy",
+              "desktop_registration",
+              "exam_sitting",
+              "execution_host",
+              "job",
+              "mail_deliveries",
+              "onboarding_import",
+              "personal_access_token",
+              "role_binding",
+              "session"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id"
+        ],
+        "type": "object"
       },
       "OnboardingImportCommitRequest": {
         "additionalProperties": false,
@@ -73548,6 +73938,379 @@
           "authentication.dpop.unavailable",
           "authentication.csrf.invalid",
           "authentication.reauthentication_required"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
+    "/api/v1/users/me/notifications": {
+      "get": {
+        "description": "Lists your notification inbox, newest change first, without the items you dismissed. Titles and bodies are written in your preferred language when you read them. An item you may no longer see, because you lost access to its subject, is dismissed and left out. `unread_count` and `sync_cursor` describe the whole inbox; keep `sync_cursor` to read later changes from `/changes`.",
+        "operationId": "listCurrentUserNotifications",
+        "parameters": [
+          {
+            "description": "Maximum number of notifications to return in this page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The `next_cursor` from the previous page, sent back unchanged. If the server rejects it, start again from the first page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/NotificationInboxOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List the signed-in User's notifications",
+        "tags": [
+          "Users"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "request.invalid",
+          "notification.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
+    "/api/v1/users/me/notifications/changes": {
+      "get": {
+        "description": "Returns every notification whose state changed for you after `cursor`, oldest change first, including items you read, dismissed or that were resolved, so another device can catch up. Send a `sync_cursor` you hold as `cursor`, or none to read every change. While `next_cursor` is present, read again with it; then keep `sync_cursor`. An item you may no longer see is returned dismissed, with neutral text and without its params or subject.",
+        "operationId": "listCurrentUserNotificationChanges",
+        "parameters": [
+          {
+            "description": "Maximum number of changes to return.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "A `sync_cursor` from this API or from a `current_user.notifications.changed` event, or the `next_cursor` of the previous page. Leave it out to read every change.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "pattern": "^[0-9]{1,19}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/NotificationChangesOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List what changed in the signed-in User's notifications",
+        "tags": [
+          "Users"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "request.invalid",
+          "notification.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
+    "/api/v1/users/me/notifications/read": {
+      "post": {
+        "description": "Marks read every notification at or before `up_to`, a `sync_cursor` you were shown. News that arrived after it stays unread. Sending the same request again changes nothing.",
+        "operationId": "markCurrentUserNotificationsRead",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "up_to": 1207
+              },
+              "schema": {
+                "$ref": "#/components/schemas/NotificationReadAllRequest"
+              }
+            }
+          },
+          "description": "The newest `sync_cursor` the reader was shown.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/NotificationInboxStateOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Mark the signed-in User's notifications read",
+        "tags": [
+          "Users"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "request.invalid",
+          "notification.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.csrf.invalid",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
+    "/api/v1/users/me/notifications/{notification_id}/dismiss": {
+      "post": {
+        "description": "Removes one notification from your inbox on every device. A notification that isn't in your inbox gives `resource.not_found`. Sending the same request again changes nothing.",
+        "operationId": "dismissCurrentUserNotification",
+        "parameters": [
+          {
+            "description": "The notification's ID.",
+            "in": "path",
+            "name": "notification_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NotificationID"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The notification is dismissed."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Dismiss one notification",
+        "tags": [
+          "Users"
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "Shell",
+            "source": "curl --request POST \\\n  --url 'https://proctor.example.edu/api/v1/users/me/notifications/rn8g4qz7xbfkjdy3w1m6c5hpae/dismiss' \\\n  --header 'Authorization: Bearer \u003ctoken\u003e'"
+          }
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "request.invalid",
+          "resource.not_found",
+          "notification.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.csrf.invalid",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
+    "/api/v1/users/me/notifications/{notification_id}/read": {
+      "post": {
+        "description": "Marks one notification in your inbox read and returns it. A notification that isn't in your inbox gives `resource.not_found`. Sending the same request again changes nothing.",
+        "operationId": "markCurrentUserNotificationRead",
+        "parameters": [
+          {
+            "description": "The notification's ID.",
+            "in": "path",
+            "name": "notification_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/NotificationID"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/NotificationOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Mark one notification read",
+        "tags": [
+          "Users"
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "Shell",
+            "source": "curl --request POST \\\n  --url 'https://proctor.example.edu/api/v1/users/me/notifications/rn8g4qz7xbfkjdy3w1m6c5hpae/read' \\\n  --header 'Authorization: Bearer \u003ctoken\u003e'"
+          }
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "request.invalid",
+          "resource.not_found",
+          "notification.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.csrf.invalid",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
         ],
         "x-proctor-idempotency": "none"
       }

@@ -51,6 +51,7 @@ var (
 	candidateExamActivityChangedMessage       = declare("candidate.exam_activity.changed", "candidate.exam_activity.changed")
 	currentUserContextChangedMessage          = declare("current_user.context.changed", "current_user.context.changed")
 	currentUserSessionsChangedMessage         = declare("current_user.sessions.changed", "current_user.sessions.changed")
+	currentUserNotificationsChangedMessage    = declare("current_user.notifications.changed", "current_user.notifications.changed")
 	invitationChangedMessage                  = declare("invitation.changed", "invitation.changed")
 	userChangedMessage                        = declare("user.changed", "user.changed")
 	classChangedMessage                       = declare("class.changed", "class.changed")

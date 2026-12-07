@@ -139,16 +139,22 @@ func (s *Authorizer) CurrentInstitutionGrant(ctx context.Context, userID model.U
 	if err != nil {
 		return model.Resource{}, false, err
 	}
+	allowed, err := s.CurrentGrant(ctx, userID, action, resource)
+	return resource, allowed, err
+}
+
+// CurrentGrant reports whether the user's role bindings grant the action on
+// the resource now, whatever credential they last used. It records nothing.
+func (s *Authorizer) CurrentGrant(ctx context.Context, userID model.UserID, action model.Action, resource model.Resource) (bool, error) {
 	definition, ok := model.DefinitionForAction(action)
-	if !userID.IsValid() || !ok || definition.RelationshipOnly || !definition.AcceptsResource(resource.Type) {
-		return model.Resource{}, false, apperror.New("authorization.request.invalid")
+	if !userID.IsValid() || !ok || definition.RelationshipOnly || resource.Validate() != nil || !definition.AcceptsResource(resource.Type) {
+		return false, apperror.New("authorization.request.invalid")
 	}
 	resolved, err := s.deps.Resolver.resolve(ctx, resource)
 	if err != nil {
-		return model.Resource{}, false, err
+		return false, err
 	}
-	allowed, err := s.currentRoleGrant(ctx, userID, action, resource, definition, resolved)
-	return resource, allowed, err
+	return s.currentRoleGrant(ctx, userID, action, resource, definition, resolved)
 }
 
 func (s *Authorizer) currentRoleGrant(ctx context.Context, userID model.UserID, action model.Action, resource model.Resource,

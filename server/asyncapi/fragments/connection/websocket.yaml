@@ -21,6 +21,8 @@ channels:
         $ref: '#/components/messages/current_user.context.changed'
       current_user.sessions.changed:
         $ref: '#/components/messages/current_user.sessions.changed'
+      current_user.notifications.changed:
+        $ref: '#/components/messages/current_user.notifications.changed'
       user_settings_changed:
         $ref: '#/components/messages/user_settings_changed'
       user_profile_picture_changed:
@@ -230,6 +232,7 @@ operations:
       - $ref: '#/channels/websocket/messages/resync_required'
       - $ref: '#/channels/websocket/messages/current_user.context.changed'
       - $ref: '#/channels/websocket/messages/current_user.sessions.changed'
+      - $ref: '#/channels/websocket/messages/current_user.notifications.changed'
       - $ref: '#/channels/websocket/messages/user_settings_changed'
       - $ref: '#/channels/websocket/messages/user_profile_picture_changed'
       - $ref: '#/channels/websocket/messages/settings.changed'

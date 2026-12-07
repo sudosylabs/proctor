@@ -546,8 +546,10 @@ func (s SQLJobStore) RecoverLostAttempts(ctx context.Context, limit int) (int, e
 		}
 
 		var recovered []struct {
-			Type   model.JobType   `db:"type"`
-			Status model.JobStatus `db:"status"`
+			ID        model.JobID     `db:"id"`
+			Type      model.JobType   `db:"type"`
+			Status    model.JobStatus `db:"status"`
+			StartedBy sql.NullString  `db:"created_by_user_id"`
 		}
 		if err = tx.Select(
 			ctx,
@@ -572,7 +574,7 @@ func (s SQLJobStore) RecoverLostAttempts(ctx context.Context, limit int) (int, e
 				revision = revision + 1
 			WHERE id = ANY(?)
 				AND status IN ('running', 'cancel_requested')
-			RETURNING type, status`,
+			RETURNING id, type, status, created_by_user_id`,
 			databaseNow,
 			databaseNow,
 			databaseNow,
@@ -584,6 +586,11 @@ func (s SQLJobStore) RecoverLostAttempts(ctx context.Context, limit int) (int, e
 		for _, job := range recovered {
 			if job.Status == model.JobStatusQueued {
 				types = append(types, job.Type)
+			}
+			if job.Status == model.JobStatusFailed && job.StartedBy.Valid {
+				if err = insertJobFailedEvent(ctx, tx, job.ID, job.Type, model.UserID(job.StartedBy.String), databaseNow); err != nil {
+					return 0, err
+				}
 			}
 		}
 		if err = notifyJobsQueued(ctx, tx, types...); err != nil {
@@ -801,8 +808,23 @@ func (s SQLJobStore) Complete(ctx context.Context, input *store.JobCompletion) (
 		if err = updateJob(ctx, tx, updated); err != nil {
 			return nil, err
 		}
+		if updated.Status == model.JobStatusFailed {
+			if err = insertJobFailedEvent(ctx, tx, updated.ID, updated.Type, updated.CreatedByUserID, jobAt); err != nil {
+				return nil, err
+			}
+		}
 		return updated, nil
 	})
+}
+
+// insertJobFailedEvent records the failure of a job a person started. A
+// system job records nothing: domain event dispatch is itself a system job,
+// so its failure must not queue another dispatch.
+func insertJobFailedEvent(ctx context.Context, tx *sqlxTxWrapper, id model.JobID, jobType model.JobType, startedBy model.UserID, at time.Time) error {
+	if startedBy.IsZero() {
+		return nil
+	}
+	return insertDomainEventAt(ctx, tx, model.DomainEventTopicJobFailed, at, model.JobFailed{JobID: id, JobType: jobType, UserID: startedBy})
 }
 
 func (s SQLJobStore) Get(ctx context.Context, id model.JobID) (*model.Job, error) {

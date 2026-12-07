@@ -121,6 +121,14 @@ func TestExamAttemptHelpStore(t *testing.T, ss store.Store) {
 	require.Equal(t, first.Request.ID, boardHelp.Waiting.ID)
 	require.NotNil(t, statuses.Counts)
 	require.Equal(t, int64(1), statuses.Counts.HelpWaiting)
+	attention, err := ss.Notification().SittingAttention(ctx, fixture.sitting.ID)
+	require.NoError(t, err)
+	require.Equal(t, store.NotificationSittingAttention{Live: true, HelpWaiting: 1}, *attention,
+		"the inbox counts the request the board shows")
+	managers, err := ss.Notification().ListExamManagers(ctx, fixture.sitting.ID, "", 500)
+	require.NoError(t, err)
+	require.Contains(t, managers, fixture.manager.ID)
+	require.NotContains(t, managers, fixture.candidate.ID)
 
 	// The candidate can't answer their own request, even as a manager of
 	// another exam would.
@@ -140,6 +148,9 @@ func TestExamAttemptHelpStore(t *testing.T, ss store.Store) {
 	require.True(t, replayedAnswer.Replayed)
 	require.Equal(t, acknowledged.Request.AnsweredAt, replayedAnswer.Request.AnsweredAt)
 	requireSuccessfulAudit(t, ctx, ss, replayInput.AuditEventID)
+	attention, err = ss.Notification().SittingAttention(ctx, fixture.sitting.ID)
+	require.NoError(t, err)
+	require.Zero(t, attention.HelpWaiting, "an answered request waits no longer")
 	_, _, err = answerHelp(t, ctx, ss, fixture, fixture.manager.ID, attemptID, first.Request.ID, model.HelpRequestDisregarded, "help-second-answer")
 	requireConflictConstraint(t, err, "help_request_state")
 

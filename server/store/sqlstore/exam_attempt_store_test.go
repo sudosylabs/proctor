@@ -53,7 +53,7 @@ func TestExistingAttemptConfigurationRetainsOriginalProvenanceOnPatchedBuild(t *
 	candidate := model.AttemptConfigurationCandidate{ManifestFingerprint: manifest.Fingerprint(), RegistryFingerprint: "fnv1a64:aaaaaaaaaaaaaaaa",
 		DesktopBuild: "original-build", DesktopTarget: "original-target", UserSettingsRevision: model.NewUserSettingsRevision(),
 		Presentation: model.AttemptConfigurationPresentation{ColorTheme: "hcDark", ZoomPercent: 100, EditorFontSizePX: 24, EditorLineHeightPX: 16,
-			ScreenReaderMode: "on", AnnouncementMode: "minimal", CursorStyle: "underline", CursorBlinking: "phase"}, ApprovedCommands: []string{}, ApprovedKeybindings: []string{}}
+			ScreenReaderMode: "on", AnnouncementMode: "minimal", CursorStyle: "underline", CursorBlinking: "phase", UIFontFamily: "ibm-plex-sans", EditorFontFamily: "ibm-plex-mono"}, ApprovedCommands: []string{}, ApprovedKeybindings: []string{}}
 	frozen, err := candidate.Freeze(model.NewID())
 	require.NoError(t, err)
 	canonical, err := frozen.CanonicalAdmission()

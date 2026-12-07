@@ -236,7 +236,7 @@ func TestAssistantTutorEndToEnd(t *testing.T) {
 		RegistryFingerprint: build.DesktopSettingsRegistryFingerprint, UserSettingsRevision: settings.Revision,
 		DesktopBuild: build.DesktopBuildID, DesktopTarget: build.DesktopTarget,
 		Presentation: model.AttemptConfigurationPresentation{ColorTheme: "dark", ZoomPercent: 100, EditorFontSizePX: 14,
-			EditorLineHeightPX: 22, ScreenReaderMode: "auto", AnnouncementMode: "auto", CursorStyle: "line", CursorBlinking: "blink"},
+			EditorLineHeightPX: 22, ScreenReaderMode: "auto", AnnouncementMode: "auto", CursorStyle: "line", CursorBlinking: "blink", UIFontFamily: "ibm-plex-sans", EditorFontFamily: "ibm-plex-mono"},
 		ApprovedCommands: []string{}, ApprovedKeybindings: []string{}}
 	connected, err := helper.App.AttemptParticipation.ConnectExamAttempt(ctx, desktop.inv, participation.ConnectCommand{
 		Security:  model.ConnectSecurity{Kind: "preflight", PreflightID: prepared.Challenge.PreflightID, ReportDigest: eligible.ReportDigest},

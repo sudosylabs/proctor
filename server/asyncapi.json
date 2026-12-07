@@ -38,6 +38,9 @@
         "current_user.context.changed": {
           "$ref": "#/components/messages/current_user.context.changed"
         },
+        "current_user.notifications.changed": {
+          "$ref": "#/components/messages/current_user.notifications.changed"
+        },
         "current_user.sessions.changed": {
           "$ref": "#/components/messages/current_user.sessions.changed"
         },
@@ -868,6 +871,68 @@
           }
         ],
         "title": "Current user context changed"
+      },
+      "current_user.notifications.changed": {
+        "description": "The current user's notification inbox changed. Read `GET /api/v1/users/me/notifications/changes` with your own sync cursor as `cursor`, unless it already equals the event's. Delivered to the addressed User's connections.",
+        "examples": [
+          {
+            "name": "example",
+            "payload": {
+              "data": {
+                "schema_version": 1,
+                "sync_cursor": 1207
+              },
+              "event": "current_user.notifications.changed",
+              "id": "8kpous3h9nfemqtwz47ydgjcx1",
+              "resource": {
+                "id": "",
+                "type": ""
+              },
+              "sequence": 44,
+              "user_id": "qtwz47ydgjcx1ia56br8kpous3"
+            }
+          }
+        ],
+        "name": "current_user.notifications.changed",
+        "payload": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/event_frame"
+            },
+            {
+              "not": {
+                "required": [
+                  "action"
+                ]
+              },
+              "properties": {
+                "data": {
+                  "$ref": "#/components/schemas/notifications_changed"
+                },
+                "event": {
+                  "const": "current_user.notifications.changed",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "event",
+                "user_id",
+                "data"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "summary": "Read the current user's notification changes.",
+        "tags": [
+          {
+            "name": "event"
+          },
+          {
+            "name": "Users"
+          }
+        ],
+        "title": "Current user notifications changed"
       },
       "current_user.sessions.changed": {
         "description": "Refetch the current user's Sessions; one of them was revoked, ended or renamed. The connections of a revoked Session close instead. Delivered to the addressed User's connections.",
@@ -9445,6 +9510,26 @@
         ],
         "type": "object"
       },
+      "notifications_changed": {
+        "additionalProperties": false,
+        "description": "The User's notification inbox changed. sync_cursor is the highest change the inbox holds; a client whose own cursor is lower reads the changes after its own.",
+        "properties": {
+          "schema_version": {
+            "const": 1,
+            "type": "integer"
+          },
+          "sync_cursor": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_version",
+          "sync_cursor"
+        ],
+        "title": "Notifications changed",
+        "type": "object"
+      },
       "onboarding_import_changed": {
         "additionalProperties": false,
         "description": "Names an onboarding import that entered a new state. Rows, counts and the file name are never included.",
@@ -10451,6 +10536,9 @@
         },
         {
           "$ref": "#/channels/websocket/messages/current_user.sessions.changed"
+        },
+        {
+          "$ref": "#/channels/websocket/messages/current_user.notifications.changed"
         },
         {
           "$ref": "#/channels/websocket/messages/user_settings_changed"

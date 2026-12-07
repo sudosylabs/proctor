@@ -120,6 +120,11 @@ func TestParticipationAndSittingEventDataIsStrict(t *testing.T) {
 		{"closing", DomainEventTopicExamSittingClosing, `{` + sitting + `}`, true},
 		{"closing without its Exam", DomainEventTopicExamSittingClosing, `{"sitting_id":"` + NewExamSittingID().String() + `"}`, false},
 		{"paused with a Participation", DomainEventTopicExamSittingPaused, `{` + sitting + `,"generation":1}`, false},
+		{"closed", DomainEventTopicExamSittingClosed, `{` + sitting + `}`, true},
+		{"help requested", DomainEventTopicExamAttemptAttentionChanged,
+			`{"attempt_id":"` + NewExamAttemptID().String() + `",` + sitting + `,"change":"help_requested"}`, true},
+		{"attention of an unknown kind", DomainEventTopicExamAttemptAttentionChanged,
+			`{"attempt_id":"` + NewExamAttemptID().String() + `",` + sitting + `,"change":"bored"}`, false},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -134,7 +139,7 @@ func TestParticipationAndSittingEventDataIsStrict(t *testing.T) {
 }
 
 func TestDomainEventTopicVocabularyIsClosed(t *testing.T) {
-	require.Len(t, domainEventTopics, 8)
+	require.Len(t, domainEventTopics, 17)
 	for topic := range domainEventTopics {
 		require.True(t, topic.IsValid(), "topic %q", topic)
 	}
@@ -224,4 +229,29 @@ func TestDomainEventDispatchCheckpointRejectsInvalidDocuments(t *testing.T) {
 			require.Error(t, decodeErr)
 		})
 	}
+}
+
+func TestSessionsEndedEventsTellOnlyWhatTheOwnerDidNotDo(t *testing.T) {
+	t.Parallel()
+	user, actor := NewUserID(), NewSessionID()
+	many := make([]SessionID, SessionsEndedPerEvent+1)
+	for i := range many {
+		many[i] = NewSessionID()
+	}
+
+	events := SessionsEndedEvents(user, SessionRevocationAdministratorAllSessions, "", many)
+	require.Len(t, events, 2, "a large revocation is split under the event size bound")
+	require.Len(t, events[0].SessionIDs, SessionsEndedPerEvent)
+	require.True(t, events[1].ByAdministrator)
+	for _, event := range events {
+		_, err := NewDomainEvent(DomainEventTopicSessionsEnded, NowUTC(), event)
+		require.NoError(t, err)
+	}
+
+	other := NewSessionID()
+	events = SessionsEndedEvents(user, SessionRevocationUserOtherSessions, actor, []SessionID{actor, other})
+	require.Equal(t, []SessionsEnded{{UserID: user, SessionIDs: []SessionID{other}}}, events, "the session that asked is not told")
+	require.Empty(t, SessionsEndedEvents(user, SessionRevocationUserSession, actor, []SessionID{actor}))
+	require.Empty(t, SessionsEndedEvents(user, SessionRevocationUserLogout, "", []SessionID{other}))
+	require.Empty(t, SessionsEndedEvents(user, SessionRevocationPasswordChanged, "", []SessionID{other}))
 }

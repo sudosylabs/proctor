@@ -59,7 +59,7 @@ func prepareExamAttemptConnect(t *testing.T, ctx context.Context, ss store.Store
 	settings, err := ss.UserSettings().Get(ctx, input.CandidateUserID)
 	require.NoError(t, err)
 	manifest := model.CurrentAttemptConfigurationManifestFingerprint()
-	configuration := model.AttemptConfigurationCandidate{ManifestFingerprint: manifest, RegistryFingerprint: "fnv1a64:" + strings.Repeat("b", 16), UserSettingsRevision: settings.Revision, DesktopBuild: session.DesktopBuildID, DesktopTarget: string(session.DesktopPlatform) + "-" + string(session.DesktopArchitecture), Presentation: model.AttemptConfigurationPresentation{ColorTheme: "dark", ZoomPercent: 100, EditorFontSizePX: 14, EditorLineHeightPX: 22, ScreenReaderMode: "auto", AnnouncementMode: "auto", CursorStyle: "line", CursorBlinking: "blink"}, ApprovedCommands: []string{}, ApprovedKeybindings: []string{}}
+	configuration := model.AttemptConfigurationCandidate{ManifestFingerprint: manifest, RegistryFingerprint: "fnv1a64:" + strings.Repeat("b", 16), UserSettingsRevision: settings.Revision, DesktopBuild: session.DesktopBuildID, DesktopTarget: string(session.DesktopPlatform) + "-" + string(session.DesktopArchitecture), Presentation: model.AttemptConfigurationPresentation{ColorTheme: "dark", ZoomPercent: 100, EditorFontSizePX: 14, EditorLineHeightPX: 22, ScreenReaderMode: "auto", AnnouncementMode: "auto", CursorStyle: "line", CursorBlinking: "blink", UIFontFamily: "ibm-plex-sans", EditorFontFamily: "ibm-plex-mono"}, ApprovedCommands: []string{}, ApprovedKeybindings: []string{}}
 	err = configuration.Validate()
 	require.NoError(t, err)
 	input.ConfigurationManifestFingerprint = manifest

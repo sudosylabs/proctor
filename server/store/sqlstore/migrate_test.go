@@ -135,6 +135,8 @@ var baselineTables = []string{
 	"mfa_recovery_codes",
 	"native_condition_evidence",
 	"node_settings",
+	"notification_recipients",
+	"notifications",
 	"onboarding_import_rows",
 	"onboarding_imports",
 	"password_credentials",

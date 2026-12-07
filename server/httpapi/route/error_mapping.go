@@ -342,6 +342,7 @@ var applicationErrorMappings = map[string]applicationErrorMapping{
 	"mail.test.rate_limited":                                      {status: http.StatusTooManyRequests},
 	"mail.unavailable":                                            {status: http.StatusServiceUnavailable},
 	"mfa.required_by_policy":                                      {status: http.StatusConflict},
+	"notification.unavailable":                                    {status: http.StatusServiceUnavailable},
 	"onboarding_batch.duplicate":                                  {status: http.StatusConflict},
 	"onboarding_import.conflict":                                  {status: http.StatusConflict},
 	"onboarding_import.file_invalid":                              {status: http.StatusBadRequest},

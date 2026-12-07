@@ -4456,6 +4456,168 @@
     "translation": "You received this message because you are a System Administrator."
   },
   {
+    "id": "notification.account.desktop_registered.body",
+    "translation": "{{.Name}} was registered to your account. If this wasn't you, end its session."
+  },
+  {
+    "id": "notification.account.desktop_registered.body.unnamed",
+    "translation": "A new Desktop was registered to your account. If this wasn't you, end its session."
+  },
+  {
+    "id": "notification.account.desktop_registered.title",
+    "translation": "New Desktop signed in"
+  },
+  {
+    "id": "notification.account.role_changed.body.ended",
+    "translation": "Your {{.Name}} role has ended."
+  },
+  {
+    "id": "notification.account.role_changed.body.ended.unnamed",
+    "translation": "One of your roles has ended."
+  },
+  {
+    "id": "notification.account.role_changed.body.granted",
+    "translation": "You were given the {{.Name}} role."
+  },
+  {
+    "id": "notification.account.role_changed.body.granted.unnamed",
+    "translation": "You were given a new role."
+  },
+  {
+    "id": "notification.account.role_changed.title",
+    "translation": "Your access changed"
+  },
+  {
+    "id": "notification.account.session_ended.body.account",
+    "translation": "One of your sessions was ended from another session."
+  },
+  {
+    "id": "notification.account.session_ended.body.administrator",
+    "translation": "An administrator ended one of your sessions."
+  },
+  {
+    "id": "notification.account.session_ended.title",
+    "translation": "Session ended"
+  },
+  {
+    "id": "notification.account.token_expiring.body",
+    "translation": "A personal access token expires within 7 days. Replace it before it stops working."
+  },
+  {
+    "id": "notification.account.token_expiring.title",
+    "translation": "Token expiring soon"
+  },
+  {
+    "id": "notification.desktop_release.revoked.body",
+    "translation": {
+      "one": "{{.Count}} Desktop release was revoked. People using it must update before they can sign in.",
+      "other": "{{.Count}} Desktop releases were revoked. People using them must update before they can sign in."
+    }
+  },
+  {
+    "id": "notification.desktop_release.revoked.title",
+    "translation": "Desktop release revoked"
+  },
+  {
+    "id": "notification.exam_sitting.closed.body",
+    "translation": "{{.Name}} has closed."
+  },
+  {
+    "id": "notification.exam_sitting.closed.body.unnamed",
+    "translation": "A sitting you manage has closed."
+  },
+  {
+    "id": "notification.exam_sitting.closed.title",
+    "translation": "Sitting closed"
+  },
+  {
+    "id": "notification.exam_sitting.help_waiting.body",
+    "translation": {
+      "one": "{{.Count}} candidate is waiting for help in {{.Name}}.",
+      "other": "{{.Count}} candidates are waiting for help in {{.Name}}."
+    }
+  },
+  {
+    "id": "notification.exam_sitting.help_waiting.body.unnamed",
+    "translation": {
+      "one": "{{.Count}} candidate is waiting for help in a sitting you manage.",
+      "other": "{{.Count}} candidates are waiting for help in a sitting you manage."
+    }
+  },
+  {
+    "id": "notification.exam_sitting.help_waiting.title",
+    "translation": "Help requested"
+  },
+  {
+    "id": "notification.exam_sitting.needs_attention.body",
+    "translation": {
+      "one": "{{.Count}} candidate needs attention in {{.Name}}.",
+      "other": "{{.Count}} candidates need attention in {{.Name}}."
+    }
+  },
+  {
+    "id": "notification.exam_sitting.needs_attention.body.unnamed",
+    "translation": {
+      "one": "{{.Count}} candidate needs attention in a sitting you manage.",
+      "other": "{{.Count}} candidates need attention in a sitting you manage."
+    }
+  },
+  {
+    "id": "notification.exam_sitting.needs_attention.title",
+    "translation": "Candidates need attention"
+  },
+  {
+    "id": "notification.execution_host.unreachable.body",
+    "translation": "{{.Name}} has not answered for 2 minutes."
+  },
+  {
+    "id": "notification.execution_host.unreachable.title",
+    "translation": "Execution host unreachable"
+  },
+  {
+    "id": "notification.hidden.body",
+    "translation": "You can no longer see this notification."
+  },
+  {
+    "id": "notification.hidden.title",
+    "translation": "Notification withdrawn"
+  },
+  {
+    "id": "notification.job.failed.body",
+    "translation": "A job you started has failed. Open it to see why."
+  },
+  {
+    "id": "notification.job.failed.title",
+    "translation": "Job failed"
+  },
+  {
+    "id": "notification.mail.delivery_failing.body",
+    "translation": "Recent mail could not be delivered. Check the mail delivery log."
+  },
+  {
+    "id": "notification.mail.delivery_failing.title",
+    "translation": "Mail isn't being delivered"
+  },
+  {
+    "id": "notification.onboarding_import.completed_with_errors.body",
+    "translation": {
+      "one": "Your import finished, but {{.Count}} row could not be imported.",
+      "other": "Your import finished, but {{.Count}} rows could not be imported."
+    }
+  },
+  {
+    "id": "notification.onboarding_import.completed_with_errors.title",
+    "translation": "Import finished with errors"
+  },
+  {
+    "id": "notification.onboarding_import.failed.body",
+    "translation": "Your import has failed. Open it to see why."
+  },
+  {
+    "id": "notification.onboarding_import.failed.title",
+    "translation": "Import failed"
+  },
+  {
     "id": "problem.authentication.external.second_factor_expired.detail",
     "translation": "Your verification step expired. Sign in again."
   },

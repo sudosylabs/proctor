@@ -1,0 +1,547 @@
+# ---------------------------------------------------------------------------------------------
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
+# Licensed under the GNU Affero General Public License, version 3 only.
+# See LICENSE in the server module root for license information.
+# SPDX-License-Identifier: AGPL-3.0-only
+# ---------------------------------------------------------------------------------------------
+
+paths:
+  /api/v1/users/me/notifications:
+    get:
+      operationId: listCurrentUserNotifications
+      summary: List the signed-in User's notifications
+      tags:
+        - Users
+      description: >-
+        Lists your notification inbox, newest change first, without the items you dismissed. Titles and bodies are written in your preferred language when you read them. An item you may no longer see, because you lost access to its subject, is dismissed and left out. `unread_count` and `sync_cursor` describe the whole inbox; keep `sync_cursor` to read later changes from `/changes`.
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - request.invalid
+        - notification.unavailable
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of notifications to return in this page.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: cursor
+          in: query
+          required: false
+          description: >-
+            The `next_cursor` from the previous page, sent back unchanged. If the server rejects it, start again
+            from the first page.
+          schema:
+            type: string
+      responses:
+        "200":
+          $ref: '#/components/responses/NotificationInboxOK'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/users/me/notifications/changes:
+    get:
+      operationId: listCurrentUserNotificationChanges
+      summary: List what changed in the signed-in User's notifications
+      tags:
+        - Users
+      description: >-
+        Returns every notification whose state changed for you after `cursor`, oldest change first, including items you read, dismissed or that were resolved, so another device can catch up. Send a `sync_cursor` you hold as `cursor`, or none to read every change. While `next_cursor` is present, read again with it; then keep `sync_cursor`. An item you may no longer see is returned dismissed, with neutral text and without its params or subject.
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - request.invalid
+        - notification.unavailable
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of changes to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: cursor
+          in: query
+          required: false
+          description: >-
+            A `sync_cursor` from this API or from a `current_user.notifications.changed` event, or the `next_cursor`
+            of the previous page. Leave it out to read every change.
+          schema:
+            type: string
+            pattern: '^[0-9]{1,19}$'
+      responses:
+        "200":
+          $ref: '#/components/responses/NotificationChangesOK'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/users/me/notifications/read:
+    post:
+      operationId: markCurrentUserNotificationsRead
+      summary: Mark the signed-in User's notifications read
+      tags:
+        - Users
+      description: >-
+        Marks read every notification at or before `up_to`, a `sync_cursor` you were shown. News that arrived after it stays unread. Sending the same request again changes nothing.
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - request.invalid
+        - notification.unavailable
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.csrf.invalid
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        description: The newest `sync_cursor` the reader was shown.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationReadAllRequest'
+            example:
+              up_to: 1207
+      responses:
+        "200":
+          $ref: '#/components/responses/NotificationInboxStateOK'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/users/me/notifications/{notification_id}/read:
+    post:
+      operationId: markCurrentUserNotificationRead
+      summary: Mark one notification read
+      tags:
+        - Users
+      description: >-
+        Marks one notification in your inbox read and returns it. A notification that isn't in your inbox gives `resource.not_found`. Sending the same request again changes nothing.
+      x-codeSamples:
+        - lang: Shell
+          source: |-
+            curl --request POST \
+              --url 'https://proctor.example.edu/api/v1/users/me/notifications/rn8g4qz7xbfkjdy3w1m6c5hpae/read' \
+              --header 'Authorization: Bearer <token>'
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - request.invalid
+        - resource.not_found
+        - notification.unavailable
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.csrf.invalid
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: notification_id
+          in: path
+          required: true
+          description: The notification's ID.
+          schema:
+            $ref: '#/components/schemas/NotificationID'
+      responses:
+        "200":
+          $ref: '#/components/responses/NotificationOK'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/users/me/notifications/{notification_id}/dismiss:
+    post:
+      operationId: dismissCurrentUserNotification
+      summary: Dismiss one notification
+      tags:
+        - Users
+      description: >-
+        Removes one notification from your inbox on every device. A notification that isn't in your inbox gives `resource.not_found`. Sending the same request again changes nothing.
+      x-codeSamples:
+        - lang: Shell
+          source: |-
+            curl --request POST \
+              --url 'https://proctor.example.edu/api/v1/users/me/notifications/rn8g4qz7xbfkjdy3w1m6c5hpae/dismiss' \
+              --header 'Authorization: Bearer <token>'
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - request.invalid
+        - resource.not_found
+        - notification.unavailable
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.csrf.invalid
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: notification_id
+          in: path
+          required: true
+          description: The notification's ID.
+          schema:
+            $ref: '#/components/schemas/NotificationID'
+      responses:
+        "204":
+          description: The notification is dismissed.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  responses:
+    NotificationInboxOK:
+      description: A page of the notification inbox
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/NotificationInboxResponse'
+          example:
+            items:
+              - id: 5ebqfbnezgahdbx9oy7rfr6oro
+                kind: exam_sitting.help_waiting
+                severity: attention
+                title: Help requested
+                body: 2 candidates are waiting for help in Data Structures Midterm.
+                params:
+                  count: '2'
+                subject:
+                  type: exam_sitting
+                  id: 39kqk53i4cswfzbi7hbai1r8qg
+                created_at: '2026-09-14T09:12:40Z'
+                updated_at: '2026-09-14T09:14:02Z'
+            unread_count: 1
+            sync_cursor: 1207
+    NotificationChangesOK:
+      description: Notification changes after a sync cursor
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/NotificationChangesResponse'
+          example:
+            items:
+              - id: 5ebqfbnezgahdbx9oy7rfr6oro
+                kind: exam_sitting.help_waiting
+                severity: attention
+                title: Help requested
+                body: 2 candidates are waiting for help in Data Structures Midterm.
+                params:
+                  count: '2'
+                subject:
+                  type: exam_sitting
+                  id: 39kqk53i4cswfzbi7hbai1r8qg
+                created_at: '2026-09-14T09:12:40Z'
+                updated_at: '2026-09-14T09:20:11Z'
+                read_at: '2026-09-14T09:15:30Z'
+                resolved_at: '2026-09-14T09:20:11Z'
+            sync_cursor: 1209
+    NotificationOK:
+      description: The notification
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Notification'
+          example:
+            id: 8kpous3h9nfemqtwz47ydgjcx1
+            kind: account.desktop_registered
+            severity: attention
+            title: New Desktop signed in
+            body: Lab laptop 4 was registered to your account. If this wasn't you, end its session.
+            params: {}
+            subject:
+              type: desktop_registration
+              id: qtwz47ydgjcx1ia56br8kpous3
+            created_at: '2026-09-14T08:02:11Z'
+            updated_at: '2026-09-14T08:02:11Z'
+            read_at: '2026-09-14T08:40:00Z'
+    NotificationInboxStateOK:
+      description: The inbox after the change
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/NotificationInboxState'
+          example:
+            unread_count: 0
+            sync_cursor: 1210
+  schemas:
+    NotificationID:
+      type: string
+      description: A notification ID.
+      pattern: '^[a-z0-9]{26}$'
+    NotificationKind:
+      type: string
+      description: >-
+        What the notification is about. New kinds may be added; show an unknown kind by its title and body.
+      enum:
+        - account.desktop_registered
+        - account.role_changed
+        - account.session_ended
+        - account.token_expiring
+        - desktop_release.revoked
+        - exam_sitting.closed
+        - exam_sitting.help_waiting
+        - exam_sitting.needs_attention
+        - execution_host.unreachable
+        - job.failed
+        - mail.delivery_failing
+        - onboarding_import.completed_with_errors
+        - onboarding_import.failed
+    NotificationSeverity:
+      type: string
+      description: >-
+        How much the notification asks of you: `info` tells you something happened, `attention` asks you to look
+        or act, and `failure` reports that something failed.
+      enum:
+        - info
+        - attention
+        - failure
+    Notification:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - kind
+        - severity
+        - title
+        - body
+        - params
+        - created_at
+        - updated_at
+      properties:
+        id:
+          $ref: '#/components/schemas/NotificationID'
+        kind:
+          $ref: '#/components/schemas/NotificationKind'
+        severity:
+          $ref: '#/components/schemas/NotificationSeverity'
+        title:
+          type: string
+          description: A short title in your preferred language. It never names a person.
+        body:
+          type: string
+          description: One or two sentences in your preferred language.
+        params:
+          type: object
+          description: >-
+            The values the text was written from, for a client that formats its own: `count` for the counted kinds,
+            `host` for an execution host, `role_id` and `change` (`granted` or `ended`) for a role change, and
+            `ended_by` (`administrator` or `account`) for an ended session, and `mail_delivery_id`, the newest failed
+            delivery, for failing mail. Values are strings; IDs and counts only,
+            never a person's name.
+          maxProperties: 8
+          additionalProperties:
+            type: string
+            maxLength: 128
+        subject:
+          $ref: '#/components/schemas/NotificationSubject'
+        created_at:
+          type: string
+          format: date-time
+          description: When the news first happened.
+        updated_at:
+          type: string
+          format: date-time
+          description: When it last changed, for example when it happened again or was resolved.
+        read_at:
+          type: string
+          format: date-time
+          description: When you read it.
+        dismissed_at:
+          type: string
+          format: date-time
+          description: When you dismissed it.
+        resolved_at:
+          type: string
+          format: date-time
+          description: When what it reports was settled, for example when the last help request was answered.
+    NotificationSubject:
+      type: object
+      description: What to open for this notification. Absent when you can no longer see it.
+      additionalProperties: false
+      required:
+        - type
+        - id
+      properties:
+        type:
+          type: string
+          description: What kind of thing the ID names. New types may be added.
+          enum:
+            - desktop_compatibility_policy
+            - desktop_registration
+            - exam_sitting
+            - execution_host
+            - job
+            - mail_deliveries
+            - onboarding_import
+            - personal_access_token
+            - role_binding
+            - session
+        id:
+          type: string
+          maxLength: 200
+          description: The subject's ID, or its name for an execution host.
+    NotificationInboxResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - unread_count
+        - sync_cursor
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/Notification'
+        unread_count:
+          type: integer
+          minimum: 0
+          description: How many undismissed, unresolved items you haven't read.
+        sync_cursor:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The latest change in your inbox. Send it as `cursor` to `/changes`, or as `up_to` to mark all read.
+        next_cursor:
+          type: string
+          description: Present when more notifications may follow.
+    NotificationChangesResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - sync_cursor
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/Notification'
+        sync_cursor:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The last change in this page; send it as `cursor` when you next sync.
+        next_cursor:
+          type: string
+          description: Present when more changes follow; send it as `cursor`.
+    NotificationInboxState:
+      type: object
+      additionalProperties: false
+      required:
+        - unread_count
+        - sync_cursor
+      properties:
+        unread_count:
+          type: integer
+          minimum: 0
+        sync_cursor:
+          type: integer
+          format: int64
+          minimum: 0
+    NotificationReadAllRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - up_to
+      properties:
+        up_to:
+          type: integer
+          format: int64
+          minimum: 0
+          description: A `sync_cursor` you were shown. Items changed after it stay unread.

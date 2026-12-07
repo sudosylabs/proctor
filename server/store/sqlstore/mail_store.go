@@ -1297,6 +1297,9 @@ func (s SQLMailStore) mutateDelivery(
 		if err = updateMailDelivery(ctx, tx, current, updated); err != nil {
 			return nil, err
 		}
+		if err = insertMailFailedEvent(ctx, tx, current, updated); err != nil {
+			return nil, err
+		}
 
 		if sittingFence != nil && updated.State == model.MailDeliveryAccepted {
 			if err = markSittingMailCommunicated(ctx, tx, sittingFence, updated.UpdatedAt); err != nil {
@@ -1490,4 +1493,14 @@ func mailNullableJSON(value json.RawMessage) any {
 		return nil
 	}
 	return value
+}
+
+// insertMailFailedEvent records a delivery that failed for good. Accepted
+// deliveries record nothing, so ordinary mail adds nothing to the outbox.
+func insertMailFailedEvent(ctx context.Context, tx *sqlxTxWrapper, current, updated *model.MailDelivery) error {
+	if current.State == updated.State || updated.State != model.MailDeliveryFailed {
+		return nil
+	}
+	return insertDomainEventAt(ctx, tx, model.DomainEventTopicMailDeliveryFailed, updated.UpdatedAt,
+		model.MailDeliveryOutcome{DeliveryID: updated.ID})
 }

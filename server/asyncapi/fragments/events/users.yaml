@@ -82,6 +82,44 @@ components:
               id: ''
             data:
               schema_version: 1
+    current_user.notifications.changed:
+      name: current_user.notifications.changed
+      title: Current user notifications changed
+      summary: Read the current user's notification changes.
+      description: The current user's notification inbox changed. Read `GET /api/v1/users/me/notifications/changes` with your own sync cursor as `cursor`, unless it already equals the event's. Delivered to the addressed User's connections.
+      tags:
+        - name: event
+        - name: Users
+      payload:
+        allOf:
+          - $ref: '../../../schemas/realtime/event_frame.json'
+          - type: object
+            required:
+              - event
+              - user_id
+              - data
+            properties:
+              event:
+                type: string
+                const: current_user.notifications.changed
+              data:
+                $ref: '../../../schemas/realtime/notifications_changed.json'
+            not:
+              required:
+                - action
+      examples:
+        - name: example
+          payload:
+            id: '8kpous3h9nfemqtwz47ydgjcx1'
+            event: current_user.notifications.changed
+            sequence: 44
+            user_id: qtwz47ydgjcx1ia56br8kpous3
+            resource:
+              type: ''
+              id: ''
+            data:
+              schema_version: 1
+              sync_cursor: 1207
     user_settings_changed:
       name: user_settings_changed
       title: User Settings changed

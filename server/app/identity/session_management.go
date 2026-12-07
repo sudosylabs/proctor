@@ -188,9 +188,10 @@ func (s *Service) RevokeSession(
 			At:         s.now(),
 		},
 		&store.SessionRevocation{
-			SessionID: session.ID,
-			UserID:    principal.UserID,
-			Reason:    model.SessionRevocationUserSession,
+			SessionID:      session.ID,
+			UserID:         principal.UserID,
+			ActorSessionID: principal.SessionID,
+			Reason:         model.SessionRevocationUserSession,
 		},
 		selfSessionRevocationStoreErrors.Translate,
 	)

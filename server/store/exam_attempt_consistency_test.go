@@ -480,6 +480,8 @@ func attemptPresentationFixture() model.AttemptConfigurationPresentation {
 		AnnouncementMode:   "auto",
 		CursorStyle:        "line",
 		CursorBlinking:     "blink",
+		UIFontFamily:       "ibm-plex-sans",
+		EditorFontFamily:   "ibm-plex-mono",
 	}
 }
 

@@ -86,6 +86,9 @@ type RoleBindingCreation struct {
 type RoleBindingEnd struct {
 	ID    model.RoleBindingID
 	EndAt time.Time
+	// ActorUserID is who ended it; the bound user hears of it unless it was
+	// them.
+	ActorUserID model.UserID
 	// Recipient is the User the Notice was written for; the write refuses it
 	// if anything the mail was written from has changed since.
 	Recipient    *model.User

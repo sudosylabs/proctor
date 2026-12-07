@@ -226,6 +226,9 @@ components:
                   announcement_mode: auto
                   cursor_style: line
                   cursor_blinking: blink
+                  ui_font_family: ibm-plex-sans
+                  editor_font_family: ibm-plex-mono
+                  editor_font_ligatures: false
                 approved_commands: []
                 approved_keybindings: []
                 digest: sha256:af0e275da6b68d95fa034c87358d9736e4502c8602f32f8b89ee4e04ce5ac137

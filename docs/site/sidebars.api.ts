@@ -33,6 +33,7 @@ const sidebars: SidebarsConfig = {
         'recipes/change-settings',
         'recipes/account-entry-and-recovery',
         'recipes/account-security',
+        'recipes/notification-inbox',
         'recipes/access-policy',
         'recipes/retention-policy',
         'recipes/exam-exports',

@@ -742,6 +742,9 @@ func (s SQLSessionStore) Revoke(
 		// Revocation SQL clamps the instant to the session's creation.
 		session.RevokedAt = model.OptionalTimeFrom(latestTime(session.CreatedAt, revokedAt))
 		session.RevocationReason = reason
+		if err = insertSessionsEndedEvents(ctx, tx, input.UserID, reason, revokedAt, input.ActorSessionID, session.ID); err != nil {
+			return nil, err
+		}
 		if !selfRevocation {
 			if err := insertSecurityNoticeMail(ctx, tx, input.Occurrence, input.Delivery, input.DeliveryJob, payloadKeyID); err != nil {
 				return nil, err
@@ -875,6 +878,14 @@ func revokeUserSessions(
 
 	sessions, err := revokedSessionModels(rows, input.RevokedAt, plan.reason)
 	if err != nil {
+		return nil, err
+	}
+
+	ended := make([]model.SessionID, 0, len(sessions))
+	for _, session := range sessions {
+		ended = append(ended, session.ID)
+	}
+	if err = insertSessionsEndedEvents(ctx, tx, input.UserID, plan.reason, input.RevokedAt, input.KeepSessionID, ended...); err != nil {
 		return nil, err
 	}
 
@@ -1325,3 +1336,22 @@ func (row sessionRow) model() (*model.Session, error) {
 }
 
 var _ store.SessionStore = (*SQLSessionStore)(nil)
+
+// insertSessionsEndedEvents records what a revocation tells the account's
+// owner; model.SessionsEndedEvents decides which revocations those are.
+func insertSessionsEndedEvents(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	userID model.UserID,
+	reason model.SessionRevocationReason,
+	at time.Time,
+	actor model.SessionID,
+	sessions ...model.SessionID,
+) error {
+	for _, ended := range model.SessionsEndedEvents(userID, reason, actor, sessions) {
+		if err := insertDomainEventAt(ctx, tx, model.DomainEventTopicSessionsEnded, at, ended); err != nil {
+			return err
+		}
+	}
+	return nil
+}

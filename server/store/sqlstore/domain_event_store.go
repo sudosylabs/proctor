@@ -177,6 +177,16 @@ func insertExamAttemptSubmittedEvent(ctx context.Context, tx *sqlxTxWrapper, ids
 	return insertDomainEvent(ctx, tx, event, ids.JobID)
 }
 
+// insertDomainEventAt records a fact in the transaction that made it true, so
+// subscribers hear of every committed change and of no rolled-back one.
+func insertDomainEventAt(ctx context.Context, tx *sqlxTxWrapper, topic model.DomainEventTopic, at time.Time, data any) error {
+	event, err := model.NewDomainEvent(topic, at, data)
+	if err != nil {
+		return fmt.Errorf("build %s event: %w", topic, err)
+	}
+	return insertDomainEvent(ctx, tx, event, model.NewJobID())
+}
+
 // insertDomainEvent records the fact and its dispatch job in the mutation's transaction.
 func insertDomainEvent(ctx context.Context, tx *sqlxTxWrapper, event *model.DomainEvent, jobID model.JobID) error {
 	if err := event.Validate(); err != nil {

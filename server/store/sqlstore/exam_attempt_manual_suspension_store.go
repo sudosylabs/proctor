@@ -366,6 +366,9 @@ func suspendExamAttemptByManager(
 	); err != nil {
 		return zero, fmt.Errorf("create manual Attempt Suspension: %w", translateError("attempt_suspension", suspension.ID.String(), err))
 	}
+	if err = insertAttemptAttentionEvent(ctx, tx, suspension.AttemptID, model.AttemptAttentionSuspended, suspension.StartedAt); err != nil {
+		return zero, err
+	}
 
 	if err = completeCommandAudit(ctx, tx, input.AuditEventID, input.AuditAt, examAttemptManualSuspensionAudit(outcome, false, "")); err != nil {
 		return zero, err

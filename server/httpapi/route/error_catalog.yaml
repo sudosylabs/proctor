@@ -812,6 +812,8 @@ codes:
     description: "Mail processing failed; retry later."
   - code: mfa.required_by_policy
     description: "The Access Policy requires this account to keep two-step verification, so it cannot be turned off."
+  - code: notification.unavailable
+    description: "The notification inbox could not be read or changed; retry later."
   - code: onboarding_batch.duplicate
     description: "The batch item repeats an earlier item in the same batch."
   - code: onboarding_import.conflict

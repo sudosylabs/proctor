@@ -46,7 +46,7 @@ func (s *Service) ListDesktopReleases(ctx context.Context, inv invocation.Invoca
 	}
 	policy, err := s.desktopCompatibilityPolicies.Get(ctx)
 	if err != nil || policy == nil {
-		return nil, desktopCompatibilityPolicyError(err)
+		return nil, desktopCompatibilityPolicyStoreErrors.Translate(err)
 	}
 	revoked := make(map[string]bool, len(policy.RevokedDesktopBuilds))
 	for _, revocation := range policy.RevokedDesktopBuilds {

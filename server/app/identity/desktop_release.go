@@ -11,6 +11,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/sudosylabs/proctor/server/app/access"
 	"github.com/sudosylabs/proctor/server/app/invocation"
@@ -18,10 +19,12 @@ import (
 )
 
 // DesktopRelease is one build of the catalogue compiled into this server.
-// Newest marks the highest release for its platform and architecture.
+// Newest marks the highest release for its platform and architecture, and
+// Blocked a build the current policy revokes.
 type DesktopRelease struct {
-	Build  model.DesktopBuildTuple
-	Newest bool
+	Build   model.DesktopBuildTuple
+	Newest  bool
+	Blocked bool
 }
 
 // DesktopCompatibilityPolicyView is the policy with the catalogue entry of
@@ -35,9 +38,19 @@ type DesktopCompatibilityPolicyView struct {
 // ListDesktopReleases needs access_policy.view at the Institution, as reading
 // the policy does. The catalogue is compiled in, so the list is short and
 // complete: newest release first, then by platform, architecture and build.
-func (s *Service) ListDesktopReleases(ctx context.Context, inv invocation.Invocation) ([]DesktopRelease, error) {
+// A non-empty query keeps the builds whose release starts with it, whose
+// build ID contains it, or whose platform is it, ignoring case.
+func (s *Service) ListDesktopReleases(ctx context.Context, inv invocation.Invocation, query string) ([]DesktopRelease, error) {
 	if _, _, err := s.authorizeInstitutionAction(ctx, inv, model.ActionAccessPolicyView); err != nil {
 		return nil, err
+	}
+	policy, err := s.desktopCompatibilityPolicies.Get(ctx)
+	if err != nil || policy == nil {
+		return nil, desktopCompatibilityPolicyError(err)
+	}
+	revoked := make(map[string]bool, len(policy.RevokedDesktopBuilds))
+	for _, revocation := range policy.RevokedDesktopBuilds {
+		revoked[revocation.BuildID] = true
 	}
 	var entries []model.DesktopBuildTuple
 	if s.desktopBuilds != nil {
@@ -52,10 +65,17 @@ func (s *Service) ListDesktopReleases(ctx context.Context, inv invocation.Invoca
 		}
 	}
 
+	query = strings.ToLower(query)
 	releases := make([]DesktopRelease, 0, len(entries))
 	for _, entry := range entries {
+		if query != "" && !strings.HasPrefix(strings.ToLower(entry.DesktopRelease), query) &&
+			!strings.Contains(strings.ToLower(entry.DesktopBuildID), query) && string(entry.Platform) != query {
+			continue
+		}
 		target := [2]string{string(entry.Platform), string(entry.Architecture)}
-		releases = append(releases, DesktopRelease{Build: entry, Newest: newest[target] == entry.DesktopRelease})
+		releases = append(releases, DesktopRelease{
+			Build: entry, Newest: newest[target] == entry.DesktopRelease, Blocked: revoked[entry.DesktopBuildID],
+		})
 	}
 	slices.SortStableFunc(releases, func(left, right DesktopRelease) int {
 		if order := compareReleases(right.Build.DesktopRelease, left.Build.DesktopRelease); order != 0 {

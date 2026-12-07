@@ -10,6 +10,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -65,7 +66,11 @@ type desktopReleaseResponse struct {
 	Architecture string `json:"architecture"`
 	ReleasedAt   string `json:"released_at"`
 	Newest       bool   `json:"newest"`
+	Blocked      bool   `json:"blocked"`
 }
+
+// desktopReleaseQueryMaxLength bounds the release search text.
+const desktopReleaseQueryMaxLength = 64
 
 type desktopReleaseCursor struct {
 	BuildID string `json:"build_id"`
@@ -155,11 +160,16 @@ func (h desktopCompatibilityPolicyHandlers) releases(request route.Request) (rou
 	if err != nil {
 		return route.Result{}, err
 	}
-	cursor, present, err := route.DecodePageCursor(requested, desktopReleaseCursorSpec())
+	query := strings.ToLower(strings.TrimSpace(request.HTTP.URL.Query().Get("q")))
+	if len(query) > desktopReleaseQueryMaxLength {
+		return route.Result{}, apperror.New("request.invalid").WithField("field", "q")
+	}
+	spec := route.BindCursorFilters(desktopReleaseCursorSpec(), request.HTTP.URL.Path, url.Values{"q": {query}})
+	cursor, present, err := route.DecodePageCursor(requested, spec)
 	if err != nil {
 		return route.Result{}, err
 	}
-	releases, err := h.app.ListDesktopReleases(request.Context, request.Invocation())
+	releases, err := h.app.ListDesktopReleases(request.Context, request.Invocation(), query)
 	if err != nil {
 		return route.Result{}, err
 	}
@@ -184,9 +194,10 @@ func (h desktopCompatibilityPolicyHandlers) releases(request route.Request) (rou
 			Architecture: string(release.Build.Architecture),
 			ReleasedAt:   model.FormatRFC3339(release.Build.ReleasedAt),
 			Newest:       release.Newest,
+			Blocked:      release.Blocked,
 		}
 	}, func(last identity.DesktopRelease) (string, error) {
-		return route.EncodeCursor(desktopReleaseCursor{BuildID: last.Build.DesktopBuildID}, desktopReleaseCursorSpec())
+		return route.EncodeCursor(desktopReleaseCursor{BuildID: last.Build.DesktopBuildID}, spec)
 	})
 	if err != nil {
 		return route.Result{}, err

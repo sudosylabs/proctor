@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+
 	// Time zones load the same way on images without a zoneinfo database.
 	_ "time/tzdata"
 

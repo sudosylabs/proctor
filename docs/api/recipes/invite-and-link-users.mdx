@@ -37,6 +37,14 @@ with the Class ID in the path.
 }
 ```
 
+`suggested_locale` must be a tag that
+<Link to="/api/reference/list-system-locales">`GET /api/v1/system/locales`</Link>
+lists, and `suggested_timezone` a name that
+<Link to="/api/reference/list-system-timezones">`GET /api/v1/system/timezones`</Link>
+lists. The same rule holds for the language and time zone an invitee gives
+when accepting. Any signed-in User can read both lists, so a client can offer
+them as pickers instead of free text.
+
 Proctor sends the one-time invitation claim through the configured mail
 delivery. Never show that claim in an administrator UI log or an analytics
 event.

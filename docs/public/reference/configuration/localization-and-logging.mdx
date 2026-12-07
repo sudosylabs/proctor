@@ -15,7 +15,7 @@ Logging sets one or more places where logs go, each with limits. Both categories
 
 | Path and default | What it does and accepted values |
 | --- | --- |
-| `Localization.DefaultLocale`<br />Default: `en` | The fallback locale for the whole installation. It must be a language tag with no leading or trailing spaces, no longer than `35` characters. Each part between hyphens must be `1` to `8` letters, and parts after the first can also contain digits. At startup, Proctor also needs a bundled catalog that matches. |
+| `Localization.DefaultLocale`<br />Default: `en` | The fallback locale for the whole installation. It must be one of the languages Proctor ships, which `GET /api/v1/system/locales` lists. Today that is only `en`. |
 
 Use a locale that ships with the server. Checking the format can't tell
 whether a catalog exists. The localization module checks that when the server

@@ -151,6 +151,12 @@ can set a minimum release, a limited list of revoked build IDs, an availability
 state, an optional time to try again, and a short message from the
 administrator. It cannot make an unknown build valid.
 
+To choose builds to revoke, search the verified builds with
+`GET /api/v1/desktop-releases?q=`. The query matches the start of a release,
+part of a build ID, or a whole platform name, ignoring case. Each build says
+whether the current policy already blocks it. An installation that ships no
+verified builds returns an empty list.
+
 When you are helping one person with their client, use the `system/ping`
 result for their request. When you are reviewing what the Institution intends,
 use the policy view, which needs you to be signed in. Don't publish update URLs,

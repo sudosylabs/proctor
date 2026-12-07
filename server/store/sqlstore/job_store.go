@@ -817,17 +817,14 @@ func (s SQLJobStore) Complete(ctx context.Context, input *store.JobCompletion) (
 	})
 }
 
-// insertJobFailedEvent tells the person who started a job that it failed.
-// System jobs have nobody to tell.
+// insertJobFailedEvent records the failure of a job a person started. A
+// system job records nothing: domain event dispatch is itself a system job,
+// so its failure must not queue another dispatch.
 func insertJobFailedEvent(ctx context.Context, tx *sqlxTxWrapper, id model.JobID, jobType model.JobType, startedBy model.UserID, at time.Time) error {
 	if startedBy.IsZero() {
 		return nil
 	}
-	event, err := model.NewDomainEvent(model.DomainEventTopicJobFailed, at, model.JobFailed{JobID: id, JobType: jobType, UserID: startedBy})
-	if err != nil {
-		return fmt.Errorf("build job failed event: %w", err)
-	}
-	return insertDomainEvent(ctx, tx, event, model.NewJobID())
+	return insertDomainEventAt(ctx, tx, model.DomainEventTopicJobFailed, at, model.JobFailed{JobID: id, JobType: jobType, UserID: startedBy})
 }
 
 func (s SQLJobStore) Get(ctx context.Context, id model.JobID) (*model.Job, error) {

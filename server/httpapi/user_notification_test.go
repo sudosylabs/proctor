@@ -123,9 +123,9 @@ func (f *notificationInbox) MarkAllRead(_ context.Context, _ model.UserID, upTo 
 	return &store.NotificationInboxState{SyncCursor: 42}, nil
 }
 
-func (f *notificationInbox) Dismiss(_ context.Context, _ model.UserID, ids []model.NotificationID) (*store.NotificationInboxState, error) {
+func (f *notificationInbox) Dismiss(_ context.Context, _ model.UserID, ids []model.NotificationID) (*store.NotificationDismissal, error) {
 	f.dismissed = append(f.dismissed, ids...)
-	return &store.NotificationInboxState{SyncCursor: 43}, nil
+	return &store.NotificationDismissal{NotificationInboxState: store.NotificationInboxState{SyncCursor: 43}}, nil
 }
 
 func (f *notificationInbox) Names(context.Context, store.NotificationNameQuery) (*store.NotificationNames, error) {

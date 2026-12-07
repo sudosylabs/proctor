@@ -29,7 +29,6 @@ func (s *Service) administrationSubscriptions() []events.Subscription {
 		{Key: "notification:onboarding_import_finished", Topic: model.DomainEventTopicOnboardingImportFinished, Handle: s.onImportFinished},
 		{Key: "notification:desktop_builds_revoked", Topic: model.DomainEventTopicDesktopBuildsRevoked, Handle: s.onBuildsRevoked},
 		{Key: "notification:mail_delivery_failed", Topic: model.DomainEventTopicMailDeliveryFailed, Handle: s.onMailFailed},
-		{Key: "notification:mail_delivery_recovered", Topic: model.DomainEventTopicMailDeliveryRecovered, Handle: s.onMailRecovered},
 	}
 }
 
@@ -71,22 +70,44 @@ func (s *Service) onBuildsRevoked(ctx context.Context, event model.DomainEvent) 
 	})
 }
 
-// onMailFailed keeps one item open while mail fails; more failures add the
-// newest readers without making it unread again.
+// mailFailingGroup is the one open group for failing mail.
+const mailFailingGroup = "mail:delivery_failing"
+
+// onMailFailed reports failing mail. The item stays open while the newest
+// finished delivery failed, and each new failure makes it unread again.
 func (s *Service) onMailFailed(ctx context.Context, event model.DomainEvent) error {
-	if _, err := model.DecodeDomainEventData[model.MailDeliveryOutcome](&event, model.DomainEventTopicMailDeliveryFailed); err != nil {
+	failed, err := model.DecodeDomainEventData[model.MailDeliveryOutcome](&event, model.DomainEventTopicMailDeliveryFailed)
+	if err != nil {
 		return err
 	}
+	// Failures are recorded in the order they commit, not handled in it: a
+	// failure handled after a later delivery was accepted is old news.
+	failing, err := s.inbox.MailFailing(ctx)
+	if err != nil || !failing {
+		return err
+	}
+	// Naming the delivery makes each failure new news, and the same failure
+	// delivered twice the same news.
 	return s.publishToActionHolders(ctx, model.ActionMailView, "", news{
-		kind: model.NotificationMailDeliveryFailing, group: model.MailDeliveryFailingGroup, subject: "deliveries",
+		kind: model.NotificationMailDeliveryFailing, group: mailFailingGroup, subject: "deliveries",
+		params: map[string]string{paramDelivery: failed.DeliveryID.String()}, renotify: true,
 	})
 }
 
-func (s *Service) onMailRecovered(ctx context.Context, event model.DomainEvent) error {
-	if _, err := model.DecodeDomainEventData[model.MailDeliveryOutcome](&event, model.DomainEventTopicMailDeliveryRecovered); err != nil {
+// mailRecovery settles the failing mail item once the newest finished
+// delivery was accepted. Accepted mail records no event, so this is a task.
+type mailRecovery struct{ service *Service }
+
+func (s *Service) mailRecoveryTask() job.PeriodicTask {
+	return job.PeriodicTask{Name: "notification.mail_recovery", Interval: time.Minute, Runner: mailRecovery{s}}
+}
+
+func (m mailRecovery) Run(ctx context.Context) error {
+	failing, err := m.service.inbox.MailFailing(ctx)
+	if err != nil || failing {
 		return err
 	}
-	return s.resolve(ctx, model.MailDeliveryFailingGroup)
+	return m.service.resolve(ctx, mailFailingGroup)
 }
 
 // hostWatcher reports execution hosts this node has seen unreachable for a
@@ -140,9 +161,12 @@ func (w *hostWatcher) Run(ctx context.Context) error {
 			w.down[name] = now
 			continue
 		}
-		if w.reported[name] || now.Sub(since) < hostLossNotice {
+		if now.Sub(since) < hostLossNotice {
 			continue
 		}
+		// Publish on every pass while the host stays down. The open item makes
+		// it a no-op, and another node that restarted and found the host
+		// reachable may have settled the item, which reopens it here.
 		if err := w.service.publishToActionHolders(ctx, model.ActionSettingsView, "", news{
 			kind: model.NotificationExecutionHostUnreachable, group: hostGroup(name), subject: name,
 			params: map[string]string{paramHost: name},

@@ -23,7 +23,7 @@ import (
 )
 
 // PageMaximum is the most items one inbox or changes read returns.
-const PageMaximum = 200
+const PageMaximum = store.NotificationListMaximum - 1
 
 var storeErrors = apperror.StoreTable{
 	NotFound:    "resource.not_found",
@@ -112,15 +112,12 @@ func (s *Service) Inbox(ctx context.Context, inv invocation.Invocation, after *I
 			result.Items = append(result.Items, item)
 		}
 	}
-	if len(gone) > 0 {
-		state, err := s.inbox.Dismiss(ctx, userID, gone)
-		if err != nil && !store.IsNotFound(err) {
-			return nil, storeErrors.Translate(err)
-		}
-		if err == nil {
-			result.Unread, result.SyncCursor = state.Unread, state.SyncCursor
-			s.announce(ctx, userID, state.SyncCursor)
-		}
+	dismissal, err := s.dismissGone(ctx, userID, gone)
+	if err != nil {
+		return nil, err
+	}
+	if dismissal != nil {
+		result.Unread, result.SyncCursor = dismissal.Unread, dismissal.SyncCursor
 	}
 	return result, nil
 }
@@ -152,25 +149,36 @@ func (s *Service) Changes(ctx context.Context, inv invocation.Invocation, after 
 		return nil, err
 	}
 	result.Items = items
-	if len(gone) == 0 {
-		return result, nil
-	}
-	state, err := s.inbox.Dismiss(ctx, userID, gone)
-	if err != nil && !store.IsNotFound(err) {
-		return nil, storeErrors.Translate(err)
-	}
-	if err == nil {
-		s.announce(ctx, userID, state.SyncCursor)
+	dismissal, err := s.dismissGone(ctx, userID, gone)
+	if err != nil || dismissal == nil {
+		return result, err
 	}
 	// The device sees the dismissal now; the change it made comes again on
 	// the next read and changes nothing there.
-	dismissedAt := model.OptionalTime{Time: time.Now().UTC(), Valid: true}
 	for i := range result.Items {
 		if result.Items[i].Hidden && slices.Contains(gone, result.Items[i].Notification.ID) {
-			result.Items[i].DismissedAt = dismissedAt
+			result.Items[i].DismissedAt = model.OptionalTimeFrom(dismissal.DismissedAt)
 		}
 	}
 	return result, nil
+}
+
+// dismissGone dismisses for the reader the items they may no longer see. It
+// returns nil when there were none, or when another device dismissed them
+// first.
+func (s *Service) dismissGone(ctx context.Context, userID model.UserID, gone []model.NotificationID) (*store.NotificationDismissal, error) {
+	if len(gone) == 0 {
+		return nil, nil
+	}
+	dismissal, err := s.inbox.Dismiss(ctx, userID, gone)
+	if store.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, storeErrors.Translate(err)
+	}
+	s.announce(ctx, userID, dismissal.SyncCursor)
+	return dismissal, nil
 }
 
 // MarkRead marks one item read. An item not in the reader's inbox is

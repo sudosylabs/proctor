@@ -217,7 +217,7 @@ func getOrCreateDesktopRegistration(
 	); err != nil {
 		return nil, translateError("desktop_registration", candidate.ID.String(), err)
 	}
-	if err = insertAccountEvent(ctx, tx, model.DomainEventTopicDesktopRegistrationCreated, now,
+	if err = insertDomainEventAt(ctx, tx, model.DomainEventTopicDesktopRegistrationCreated, now,
 		model.DesktopRegistrationCreated{RegistrationID: candidate.ID, UserID: candidate.UserID}); err != nil {
 		return nil, err
 	}

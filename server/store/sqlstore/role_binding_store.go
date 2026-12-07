@@ -1359,8 +1359,8 @@ func validatePersistedScopeID(entity string, scopeType model.RoleScopeType, raw 
 
 var _ store.RoleBindingStore = (*SQLRoleBindingStore)(nil)
 
-// insertRoleBindingChangedEvent tells the bound user of a binding someone
-// else created or ended.
+// insertRoleBindingChangedEvent records a binding created or ended, and by
+// whom, so its user can be told when someone else did it.
 func insertRoleBindingChangedEvent(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
@@ -1369,10 +1369,7 @@ func insertRoleBindingChangedEvent(
 	ended bool,
 	at time.Time,
 ) error {
-	if actor == binding.UserID {
-		return nil
-	}
-	return insertAccountEvent(ctx, tx, model.DomainEventTopicRoleBindingChanged, at, model.RoleBindingChanged{
-		BindingID: binding.ID, UserID: binding.UserID, RoleID: binding.RoleID, Ended: ended,
+	return insertDomainEventAt(ctx, tx, model.DomainEventTopicRoleBindingChanged, at, model.RoleBindingChanged{
+		BindingID: binding.ID, UserID: binding.UserID, RoleID: binding.RoleID, Ended: ended, ActorUserID: actor,
 	})
 }

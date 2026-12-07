@@ -76,7 +76,9 @@ func TestHostIsReportedAfterTwoQuietMinutesAndSettledWhenItAnswers(t *testing.T)
 	require.Equal(t, []model.UserID{admin}, inbox.published[0].Recipients)
 	require.Equal(t, map[string]string{paramHost: "runner-1"}, inbox.published[0].Notification.Params)
 	tick(false, 30*time.Second)
-	require.Len(t, inbox.published, 1, "one outage is reported once")
+	require.Len(t, inbox.published, 2, "the outage stays reported, even if another node settled it")
+	require.Equal(t, inbox.published[0].Notification.GroupKey, inbox.published[1].Notification.GroupKey,
+		"the open group keeps one item")
 	tick(true, 30*time.Second)
 	require.Equal(t, []string{hostGroup("runner-1"), hostGroup("runner-1")}, inbox.resolved)
 	tick(true, 30*time.Second)
@@ -86,3 +88,32 @@ func TestHostIsReportedAfterTwoQuietMinutesAndSettledWhenItAnswers(t *testing.T)
 type fakeHosts struct{ statuses []environment.HostStatus }
 
 func (h *fakeHosts) Inventory(context.Context) []environment.HostStatus { return h.statuses }
+
+func TestFailingMailIsReportedOnlyWhileTheNewestDeliveryFailed(t *testing.T) {
+	admin := model.NewUserID()
+	inbox := &fakeInbox{candidates: []model.UserID{admin}}
+	service, _ := newTestService(t, inbox, accesstest.Options{Grants: []accesstest.Grant{
+		{UserID: admin, Actions: []model.Action{model.ActionMailView}},
+	}})
+	delivery := model.NewMailDeliveryID()
+	event, err := model.NewDomainEvent(model.DomainEventTopicMailDeliveryFailed, model.NowUTC(),
+		model.MailDeliveryOutcome{DeliveryID: delivery})
+	require.NoError(t, err)
+	recovery := service.mailRecoveryTask().Runner
+
+	require.NoError(t, service.onMailFailed(t.Context(), *event))
+	require.Empty(t, inbox.published, "a failure handled after a later delivery was accepted is old news")
+
+	inbox.mailFailing = true
+	require.NoError(t, service.onMailFailed(t.Context(), *event))
+	require.NoError(t, recovery.Run(t.Context()))
+	require.Len(t, inbox.published, 1)
+	require.True(t, inbox.published[0].Renotify, "another failure is unread again")
+	require.Equal(t, map[string]string{paramDelivery: delivery.String()}, inbox.published[0].Notification.Params,
+		"each failure is new news, and the same one delivered twice is not")
+	require.Empty(t, inbox.resolved, "mail still failing stays reported")
+
+	inbox.mailFailing = false
+	require.NoError(t, recovery.Run(t.Context()))
+	require.Equal(t, []string{mailFailingGroup}, inbox.resolved)
+}

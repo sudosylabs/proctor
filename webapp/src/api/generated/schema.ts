@@ -15787,7 +15787,7 @@ export interface components {
             dismissed_at?: string;
             id: components["schemas"]["NotificationID"];
             kind: components["schemas"]["NotificationKind"];
-            /** @description The values the text was written from, for a client that formats its own: `count` for the counted kinds, `host` for an execution host, `role_id` and `change` (`granted` or `ended`) for a role change, and `ended_by` (`administrator` or `account`) for an ended session. Values are strings; IDs and counts only, never a person's name. */
+            /** @description The values the text was written from, for a client that formats its own: `count` for the counted kinds, `host` for an execution host, `role_id` and `change` (`granted` or `ended`) for a role change, and `ended_by` (`administrator` or `account`) for an ended session, and `mail_delivery_id`, the newest failed delivery, for failing mail. Values are strings; IDs and counts only, never a person's name. */
             params: {
                 [key: string]: string;
             };

@@ -111,42 +111,46 @@ func (s *SQLNotificationStore) Publish(ctx context.Context, input *store.Notific
 			opened = open.ID == input.Notification.ID
 		}
 
-		// Existing readers are touched only when the news itself changed.
+		// Existing readers are touched only when the news itself changed, so
+		// the same news delivered again changes nothing.
+		changed := !opened && !maps.Equal(open.Params, input.Notification.Params)
 		var existing []model.UserID
-		if !opened && !maps.Equal(open.Params, input.Notification.Params) {
+		if changed {
 			if existing, err = notificationReaders(ctx, tx, open.ID); err != nil {
 				return nil, err
 			}
 		}
-		paramsChanged := !opened && !maps.Equal(open.Params, input.Notification.Params)
 		added := slices.DeleteFunc(slices.Clone(input.Recipients), func(id model.UserID) bool { return slices.Contains(existing, id) })
 		affected := append(slices.Clone(existing), added...)
 		if err = lockInboxes(ctx, tx, affected); err != nil {
 			return nil, err
 		}
 
-		changed := []model.UserID{}
-		if paramsChanged {
-			params, _ := (&model.Notification{Params: input.Notification.Params}).ParamsJSON()
+		users := []model.UserID{}
+		if changed {
+			params, paramsErr := input.Notification.ParamsJSON()
+			if paramsErr != nil {
+				return nil, store.NewErrInvalidInput("notification", "params", nil).Wrap(paramsErr)
+			}
 			if _, err = tx.Exec(ctx, `UPDATE notifications SET params = ?, updated_at = ? WHERE id = ?`,
 				jsonValue(params), now, open.ID.String()); err != nil {
 				return nil, fmt.Errorf("update notification: %w", err)
 			}
-			touched, touchErr := touchNotificationReaders(ctx, tx, open.ID, input.Renotify)
-			if touchErr != nil {
-				return nil, touchErr
+			var touched []model.UserID
+			if touched, err = touchNotificationReaders(ctx, tx, open.ID, input.Renotify); err != nil {
+				return nil, err
 			}
-			changed = append(changed, touched...)
+			users = append(users, touched...)
 		}
 		inserted, err := insertNotificationRecipients(ctx, tx, open.ID, added)
 		if err != nil {
 			return nil, err
 		}
-		changed = append(changed, inserted...)
-		if err = trimInboxes(ctx, tx, changed, now); err != nil {
+		users = append(users, inserted...)
+		if err = trimInboxes(ctx, tx, users, now); err != nil {
 			return nil, err
 		}
-		cursors, err := inboxCursors(ctx, tx, changed)
+		cursors, err := inboxCursors(ctx, tx, users)
 		if err != nil {
 			return nil, err
 		}
@@ -404,7 +408,7 @@ func resolveNotifications(ctx context.Context, tx *sqlxTxWrapper, ids []model.No
 }
 
 func (s *SQLNotificationStore) ListInbox(ctx context.Context, query store.NotificationInboxQuery) (*store.NotificationInboxPage, error) {
-	if !query.UserID.IsValid() || query.Limit < 1 || query.Limit > 201 ||
+	if !query.UserID.IsValid() || query.Limit < 1 || query.Limit > store.NotificationListMaximum ||
 		query.AfterUpdatedAt.IsZero() != query.AfterID.IsZero() || !query.AfterID.IsZero() && !query.AfterID.IsValid() {
 		return nil, store.NewErrInvalidInput("notification", "inbox_query", nil)
 	}
@@ -432,7 +436,7 @@ func (s *SQLNotificationStore) ListInbox(ctx context.Context, query store.Notifi
 }
 
 func (s *SQLNotificationStore) ListChanges(ctx context.Context, query store.NotificationChangesQuery) (*store.NotificationChangesPage, error) {
-	if !query.UserID.IsValid() || query.After < 0 || query.Limit < 1 || query.Limit > 201 {
+	if !query.UserID.IsValid() || query.After < 0 || query.Limit < 1 || query.Limit > store.NotificationListMaximum {
 		return nil, store.NewErrInvalidInput("notification", "changes_query", nil)
 	}
 	items, err := selectNotificationItems(ctx, s.GetMaster(), `SELECT `+notificationItemColumns+` FROM notification_recipients r
@@ -530,7 +534,7 @@ func (s *SQLNotificationStore) MarkAllRead(ctx context.Context, userID model.Use
 		})
 }
 
-func (s *SQLNotificationStore) Dismiss(ctx context.Context, userID model.UserID, ids []model.NotificationID) (*store.NotificationInboxState, error) {
+func (s *SQLNotificationStore) Dismiss(ctx context.Context, userID model.UserID, ids []model.NotificationID) (*store.NotificationDismissal, error) {
 	if !userID.IsValid() || len(ids) == 0 || len(ids) > notificationRecipientsPerCall {
 		return nil, store.NewErrInvalidInput("notification", "ids", nil)
 	}
@@ -540,7 +544,7 @@ func (s *SQLNotificationStore) Dismiss(ctx context.Context, userID model.UserID,
 		}
 	}
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "dismiss notifications",
-		func(ctx context.Context, tx *sqlxTxWrapper) (*store.NotificationInboxState, error) {
+		func(ctx context.Context, tx *sqlxTxWrapper) (*store.NotificationDismissal, error) {
 			if err := lockInboxes(ctx, tx, []model.UserID{userID}); err != nil {
 				return nil, err
 			}
@@ -562,7 +566,11 @@ func (s *SQLNotificationStore) Dismiss(ctx context.Context, userID model.UserID,
 				now, userID.String(), pq.Array(idStrings(ids))); err != nil {
 				return nil, fmt.Errorf("dismiss notifications: %w", err)
 			}
-			return inboxState(ctx, tx, userID)
+			state, err := inboxState(ctx, tx, userID)
+			if err != nil {
+				return nil, err
+			}
+			return &store.NotificationDismissal{NotificationInboxState: *state, DismissedAt: now}, nil
 		})
 }
 
@@ -571,7 +579,7 @@ func (s *SQLNotificationStore) Dismiss(ctx context.Context, userID model.UserID,
 // is no change a client must see: dismissed rows have already said goodbye,
 // and the rest are past any inbox a client keeps.
 func (s *SQLNotificationStore) Purge(ctx context.Context, limit int) (int, error) {
-	if limit < 1 || limit > 10000 {
+	if limit < 1 || limit > store.NotificationPurgeMaximum {
 		return 0, store.NewErrInvalidInput("notification", "limit", nil)
 	}
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "purge notifications", func(ctx context.Context, tx *sqlxTxWrapper) (int, error) {
@@ -750,4 +758,17 @@ func (s *SQLNotificationStore) ListExpiringTokens(ctx context.Context, within ti
 		return nil, fmt.Errorf("list expiring personal access tokens: %w", err)
 	}
 	return tokens, nil
+}
+
+func (s *SQLNotificationStore) MailFailing(ctx context.Context) (bool, error) {
+	var failing bool
+	// Each newest-of-state lookup is one step down the terminal retention
+	// index; a delivery's update time is when it finished.
+	if err := s.GetMaster().Get(ctx, &failing, `SELECT COALESCE(
+		(SELECT max(updated_at) FROM mail_deliveries WHERE state = ?) >
+		COALESCE((SELECT max(updated_at) FROM mail_deliveries WHERE state = ?), '-infinity'::timestamptz),
+		false)`, string(model.MailDeliveryFailed), string(model.MailDeliveryAccepted)); err != nil {
+		return false, fmt.Errorf("read mail outcome: %w", err)
+	}
+	return failing, nil
 }

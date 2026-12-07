@@ -2041,13 +2041,9 @@ func insertOnboardingImportFinishedEvent(ctx context.Context, tx *sqlxTxWrapper,
 	if finished.State != model.OnboardingImportFailed && finished.State != model.OnboardingImportCompletedWithErrors {
 		return nil
 	}
-	event, err := model.NewDomainEvent(model.DomainEventTopicOnboardingImportFinished, at, model.OnboardingImportFinished{
+	return insertDomainEventAt(ctx, tx, model.DomainEventTopicOnboardingImportFinished, at, model.OnboardingImportFinished{
 		ImportID: finished.ID, UserID: finished.ActorUserID, State: finished.State, FailedRows: finished.FailedRows,
 	})
-	if err != nil {
-		return fmt.Errorf("build onboarding import finished event: %w", err)
-	}
-	return insertDomainEvent(ctx, tx, event, model.NewJobID())
 }
 
 func (s SQLInvitationStore) ListExpiredOnboardingImports(ctx context.Context, limit int, at time.Time) ([]model.OnboardingImportID, error) {

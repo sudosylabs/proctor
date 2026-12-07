@@ -1297,7 +1297,7 @@ func (s SQLMailStore) mutateDelivery(
 		if err = updateMailDelivery(ctx, tx, current, updated); err != nil {
 			return nil, err
 		}
-		if err = insertMailOutcomeEvent(ctx, tx, current, updated); err != nil {
+		if err = insertMailFailedEvent(ctx, tx, current, updated); err != nil {
 			return nil, err
 		}
 
@@ -1495,34 +1495,12 @@ func mailNullableJSON(value json.RawMessage) any {
 	return value
 }
 
-// insertMailOutcomeEvent records a delivery that failed for good, and an
-// accepted one only while failing mail is still reported, so ordinary mail
-// adds nothing to the outbox.
-func insertMailOutcomeEvent(ctx context.Context, tx *sqlxTxWrapper, current, updated *model.MailDelivery) error {
-	if current.State == updated.State {
+// insertMailFailedEvent records a delivery that failed for good. Accepted
+// deliveries record nothing, so ordinary mail adds nothing to the outbox.
+func insertMailFailedEvent(ctx context.Context, tx *sqlxTxWrapper, current, updated *model.MailDelivery) error {
+	if current.State == updated.State || updated.State != model.MailDeliveryFailed {
 		return nil
 	}
-	var topic model.DomainEventTopic
-	switch updated.State {
-	case model.MailDeliveryFailed:
-		topic = model.DomainEventTopicMailDeliveryFailed
-	case model.MailDeliveryAccepted:
-		var failing bool
-		if err := tx.Get(ctx, &failing, `SELECT EXISTS (
-				SELECT 1 FROM notifications WHERE group_key = ? AND resolved_at IS NULL
-			)`, model.MailDeliveryFailingGroup); err != nil {
-			return fmt.Errorf("read failing mail notification: %w", err)
-		}
-		if !failing {
-			return nil
-		}
-		topic = model.DomainEventTopicMailDeliveryRecovered
-	default:
-		return nil
-	}
-	event, err := model.NewDomainEvent(topic, updated.UpdatedAt, model.MailDeliveryOutcome{DeliveryID: updated.ID})
-	if err != nil {
-		return fmt.Errorf("build mail outcome event: %w", err)
-	}
-	return insertDomainEvent(ctx, tx, event, model.NewJobID())
+	return insertDomainEventAt(ctx, tx, model.DomainEventTopicMailDeliveryFailed, updated.UpdatedAt,
+		model.MailDeliveryOutcome{DeliveryID: updated.ID})
 }

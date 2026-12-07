@@ -22,20 +22,21 @@ const (
 	// audiencePage is how many recipients one Publish adds. A large audience
 	// takes several, each idempotent, so a retried handler repeats no news.
 	audiencePage = 500
-	purgeBatch   = 10000
+	purgeBatch   = store.NotificationPurgeMaximum
 	// purgeBatches bounds one purge pass; the next hour finishes the rest.
 	purgeBatches = 20
 )
 
 // Module registers the handlers that turn domain events into notifications,
-// the hourly purge and token expiry tasks and, when the installation has execution hosts, the
-// watcher that reports one gone quiet.
+// the purge, token expiry and mail recovery tasks and, when the installation
+// has execution hosts, the watcher that reports one gone quiet.
 func (s *Service) Module(hosts configuration.ExecutionHostInventory) job.Module {
 	module := job.Module{
 		Subscriptions: append(append(s.subscriptions(), s.administrationSubscriptions()...), s.accountSubscriptions()...),
 		Tasks: []job.PeriodicTask{
 			{Name: "notification.purge", Interval: time.Hour, Runner: purge{s.inbox}},
 			s.tokenExpiryTask(),
+			s.mailRecoveryTask(),
 		},
 	}
 	if hosts != nil {

@@ -2131,8 +2131,8 @@ func (s *notificationStore) MarkAllRead(ctx context.Context, arg1 model.UserID, 
 	})
 }
 
-func (s *notificationStore) Dismiss(ctx context.Context, arg1 model.UserID, arg2 []model.NotificationID) (*store.NotificationInboxState, error) {
-	return retryCall1(ctx, s.layer, func() (*store.NotificationInboxState, error) {
+func (s *notificationStore) Dismiss(ctx context.Context, arg1 model.UserID, arg2 []model.NotificationID) (*store.NotificationDismissal, error) {
+	return retryCall1(ctx, s.layer, func() (*store.NotificationDismissal, error) {
 		return s.NotificationStore.Dismiss(ctx, arg1, arg2)
 	})
 }
@@ -2170,6 +2170,12 @@ func (s *notificationStore) SittingAttention(ctx context.Context, arg1 model.Exa
 func (s *notificationStore) ListExpiringTokens(ctx context.Context, arg1 time.Duration) ([]store.NotificationExpiringToken, error) {
 	return retryCall1(ctx, s.layer, func() ([]store.NotificationExpiringToken, error) {
 		return s.NotificationStore.ListExpiringTokens(ctx, arg1)
+	})
+}
+
+func (s *notificationStore) MailFailing(ctx context.Context) (bool, error) {
+	return retryCall1(ctx, s.layer, func() (bool, error) {
+		return s.NotificationStore.MailFailing(ctx)
 	})
 }
 

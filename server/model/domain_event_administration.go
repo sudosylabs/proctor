@@ -24,9 +24,6 @@ const (
 	// DomainEventTopicMailDeliveryFailed is recorded when a delivery fails
 	// for good.
 	DomainEventTopicMailDeliveryFailed DomainEventTopic = "mail.delivery.failed"
-	// DomainEventTopicMailDeliveryRecovered is recorded when a delivery is
-	// accepted while failing mail is still being reported.
-	DomainEventTopicMailDeliveryRecovered DomainEventTopic = "mail.delivery.recovered"
 )
 
 // JobFailed names a failed job and who started it.

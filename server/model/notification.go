@@ -34,10 +34,6 @@ const (
 	NotificationTokenExpiring             NotificationKind = "account.token_expiring"
 )
 
-// MailDeliveryFailingGroup is the one open group for failing mail; the mail
-// store reads it to tell a recovery worth reporting from ordinary mail.
-const MailDeliveryFailingGroup = "mail:delivery_failing"
-
 // NotificationSeverity says how much a notification asks of its reader.
 type NotificationSeverity string
 

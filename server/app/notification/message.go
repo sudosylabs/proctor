@@ -24,6 +24,7 @@ const (
 	paramRoleID    = "role_id"
 	paramChange    = "change"
 	paramEndedBy   = "ended_by"
+	paramDelivery  = "mail_delivery_id"
 	changeGranted  = "granted"
 	changeEnded    = "ended"
 	endedByAdmin   = "administrator"

@@ -81,7 +81,7 @@ func TestChangesReturnAWithdrawnItemDismissedAndNameless(t *testing.T) {
 
 	withdrawn := changes.Items[0]
 	require.True(t, withdrawn.Hidden)
-	require.True(t, withdrawn.DismissedAt.Valid)
+	require.Equal(t, model.OptionalTimeFrom(dismissedAt), withdrawn.DismissedAt, "the device sees the time the store recorded")
 	require.Empty(t, withdrawn.Notification.Params)
 	require.Empty(t, withdrawn.Notification.SubjectID)
 	require.Equal(t, hiddenMessage(), withdrawn.Message)
@@ -197,6 +197,7 @@ type fakeInbox struct {
 	expiring       []store.NotificationExpiringToken
 	expiringWithin time.Duration
 	keptOpen       []string
+	mailFailing    bool
 }
 
 func (f *fakeInbox) ListInbox(_ context.Context, query store.NotificationInboxQuery) (*store.NotificationInboxPage, error) {
@@ -209,12 +210,19 @@ func (f *fakeInbox) ListChanges(_ context.Context, query store.NotificationChang
 	return &store.NotificationChangesPage{Items: f.changes[:min(len(f.changes), query.Limit)]}, nil
 }
 
-func (f *fakeInbox) Dismiss(_ context.Context, _ model.UserID, ids []model.NotificationID) (*store.NotificationInboxState, error) {
+func (f *fakeInbox) Dismiss(_ context.Context, _ model.UserID, ids []model.NotificationID) (*store.NotificationDismissal, error) {
 	f.dismissed = append(f.dismissed, ids...)
 	f.unread -= len(ids)
 	f.cursor++
-	return &store.NotificationInboxState{Unread: f.unread, SyncCursor: f.cursor}, nil
+	return &store.NotificationDismissal{
+		NotificationInboxState: store.NotificationInboxState{Unread: f.unread, SyncCursor: f.cursor}, DismissedAt: dismissedAt,
+	}, nil
 }
+
+// dismissedAt is when the fake store dismisses anything.
+var dismissedAt = time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+
+func (f *fakeInbox) MailFailing(context.Context) (bool, error) { return f.mailFailing, nil }
 
 func (f *fakeInbox) MarkRead(context.Context, model.UserID, model.NotificationID) (*store.NotificationItem, error) {
 	return nil, f.markReadErr

@@ -25,7 +25,8 @@ type NotificationStore interface {
 	// Publish opens the group's item, or updates the open one, and adds the
 	// recipients not already on it. An update that changes params marks the
 	// item unread again for everyone on it when Renotify is set; one that
-	// changes nothing touches no existing recipient.
+	// changes nothing touches no existing recipient, so the same news
+	// delivered twice is one occurrence.
 	Publish(context.Context, *NotificationPublication) (*NotificationChange, error)
 	// Resolve closes the group's open item. Without one it changes nothing.
 	Resolve(context.Context, string) (*NotificationChange, error)
@@ -40,7 +41,7 @@ type NotificationStore interface {
 	// MarkAllRead marks read every item whose change sequence is at most upTo.
 	MarkAllRead(context.Context, model.UserID, int64) (*NotificationInboxState, error)
 	// Dismiss returns ErrNotFound when none of the items is in the inbox.
-	Dismiss(context.Context, model.UserID, []model.NotificationID) (*NotificationInboxState, error)
+	Dismiss(context.Context, model.UserID, []model.NotificationID) (*NotificationDismissal, error)
 	// Purge deletes up to limit recipient rows past retention, then the
 	// notifications no recipient holds, and reports the rows deleted.
 	Purge(context.Context, int) (int, error)
@@ -60,6 +61,8 @@ type NotificationStore interface {
 	// ListExpiringTokens returns every enabled personal access token of an
 	// enabled user that expires within the window, by the database clock.
 	ListExpiringTokens(context.Context, time.Duration) ([]NotificationExpiringToken, error)
+	// MailFailing reports whether the newest delivery to finish failed.
+	MailFailing(context.Context) (bool, error)
 }
 
 // NotificationExpiringToken is a token whose owner should renew it soon.
@@ -109,10 +112,24 @@ type NotificationItem struct {
 	DismissedAt  model.OptionalTime
 }
 
+// NotificationListMaximum bounds one inbox or changes read, a page and the
+// row that says another follows.
+const NotificationListMaximum = 201
+
+// NotificationPurgeMaximum bounds the rows one Purge deletes.
+const NotificationPurgeMaximum = 10000
+
 // NotificationInboxState is what a reader write leaves behind.
 type NotificationInboxState struct {
 	Unread     int
 	SyncCursor int64
+}
+
+// NotificationDismissal is the inbox after a dismissal, and when the
+// dismissed items left it.
+type NotificationDismissal struct {
+	NotificationInboxState
+	DismissedAt time.Time
 }
 
 // NotificationInboxQuery pages undismissed items, newest first, after the

@@ -327,6 +327,7 @@ const (
 	methodListVisibleDisplayNames                  methodName = "list_visible_display_names"
 	methodListVisibleSummariesByUsers              methodName = "list_visible_summaries_by_users"
 	methodListWithinSubtrees                       methodName = "list_within_subtrees"
+	methodMailFailing                              methodName = "mail_failing"
 	methodMaintain                                 methodName = "maintain"
 	methodMaintainMailExpansions                   methodName = "maintain_mail_expansions"
 	methodMaintainMutationPreparations             methodName = "maintain_mutation_preparations"
@@ -3781,8 +3782,8 @@ func (s *timedNotificationStore) MarkAllRead(arg0 context.Context, arg1 model.Us
 	})
 }
 
-func (s *timedNotificationStore) Dismiss(arg0 context.Context, arg1 model.UserID, arg2 []model.NotificationID) (*store.NotificationInboxState, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodDismiss), func(callCtx context.Context) (*store.NotificationInboxState, error) {
+func (s *timedNotificationStore) Dismiss(arg0 context.Context, arg1 model.UserID, arg2 []model.NotificationID) (*store.NotificationDismissal, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodDismiss), func(callCtx context.Context) (*store.NotificationDismissal, error) {
 		return s.next.Dismiss(callCtx, arg1, arg2)
 	})
 }
@@ -3820,6 +3821,12 @@ func (s *timedNotificationStore) SittingAttention(arg0 context.Context, arg1 mod
 func (s *timedNotificationStore) ListExpiringTokens(arg0 context.Context, arg1 time.Duration) ([]store.NotificationExpiringToken, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodListExpiringTokens), func(callCtx context.Context) ([]store.NotificationExpiringToken, error) {
 		return s.next.ListExpiringTokens(callCtx, arg1)
+	})
+}
+
+func (s *timedNotificationStore) MailFailing(arg0 context.Context) (bool, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodMailFailing), func(callCtx context.Context) (bool, error) {
+		return s.next.MailFailing(callCtx)
 	})
 }
 

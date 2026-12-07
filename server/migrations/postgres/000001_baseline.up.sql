@@ -5965,7 +5965,14 @@ CREATE TABLE notifications (
     id varchar(26) PRIMARY KEY
         CONSTRAINT notifications_id_canonical_check
         CHECK (id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
-    kind varchar(64) NOT NULL,
+    kind varchar(64) NOT NULL
+        CHECK (kind IN (
+            'exam_sitting.help_waiting', 'exam_sitting.needs_attention', 'exam_sitting.closed',
+            'job.failed', 'onboarding_import.failed', 'onboarding_import.completed_with_errors',
+            'desktop_release.revoked', 'mail.delivery_failing', 'execution_host.unreachable',
+            'account.desktop_registered', 'account.session_ended', 'account.role_changed',
+            'account.token_expiring'
+        )),
     group_key varchar(200) NOT NULL CHECK (group_key <> ''),
     subject_id varchar(200) NOT NULL CHECK (subject_id <> ''),
     params jsonb NOT NULL CHECK (jsonb_typeof(params) = 'object' AND octet_length(params::text) <= 2048),

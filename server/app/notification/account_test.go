@@ -77,3 +77,17 @@ func (f *fakeInbox) ResolveExcept(_ context.Context, _ model.NotificationKind, k
 	f.keptOpen = keep
 	return &store.NotificationChange{}, nil
 }
+
+func TestChangingYourOwnRoleTellsNobody(t *testing.T) {
+	inbox := &fakeInbox{}
+	service, _ := newTestService(t, inbox, accesstest.Options{})
+	user := model.NewUserID()
+	event, err := model.NewDomainEvent(model.DomainEventTopicRoleBindingChanged, model.NowUTC(), model.RoleBindingChanged{
+		BindingID: model.NewRoleBindingID(), UserID: user, RoleID: model.NewRoleID(), ActorUserID: user,
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, service.onRoleBindingChanged(t.Context(), *event))
+
+	require.Empty(t, inbox.published)
+}

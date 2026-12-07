@@ -195,6 +195,37 @@ func TestNotificationStore(t *testing.T, ss store.Store) {
 		require.Empty(t, expiring(), "a disabled token needs no renewal")
 	})
 
+	t.Run("MailFailsWhileTheNewestFinishedDeliveryFailed", func(t *testing.T) {
+		user, institution := saveUser(t, ctx, ss), saveInstitution(t, ctx, ss)
+		// Far enough ahead that deliveries other tests finish come before.
+		at := DatabaseNow(t, ss).Add(365 * 24 * time.Hour)
+		finish := func(kind store.MailDeliveryCompletionKind, offset time.Duration) {
+			t.Helper()
+			delivery, err := ss.Mail().EnqueueTest(ctx, mailTestEnqueueFixture(t, user, institution, at.Add(offset)))
+			require.NoError(t, err)
+			delivery, err = ss.Mail().StartDelivery(ctx, &store.MailDeliveryStart{ID: delivery.ID, ExpectedRevision: delivery.Revision, At: at.Add(offset + time.Second)})
+			require.NoError(t, err)
+			completion := &store.MailDeliveryCompletion{DeliveryID: delivery.ID, ExpectedRevision: delivery.Revision, Kind: kind, At: at.Add(offset + 2*time.Second)}
+			if kind == store.MailDeliveryCompletionFailed {
+				completion.PublicFailureCode = "mail.transport.permanent"
+			}
+			_, err = ss.Mail().CompleteDelivery(ctx, completion)
+			require.NoError(t, err)
+		}
+		failing := func() bool {
+			failing, err := inbox.MailFailing(ctx)
+			require.NoError(t, err)
+			return failing
+		}
+
+		finish(store.MailDeliveryCompletionFailed, 0)
+		require.True(t, failing())
+		finish(store.MailDeliveryCompletionAccepted, time.Minute)
+		require.False(t, failing(), "a later accepted delivery means mail works again")
+		finish(store.MailDeliveryCompletionFailed, 2*time.Minute)
+		require.True(t, failing())
+	})
+
 	t.Run("RefusesInvalidInput", func(t *testing.T) {
 		var invalid *store.ErrInvalidInput
 		_, err := inbox.Publish(ctx, &store.NotificationPublication{Notification: model.Notification{

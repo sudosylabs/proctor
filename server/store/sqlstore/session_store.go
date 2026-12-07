@@ -742,7 +742,7 @@ func (s SQLSessionStore) Revoke(
 		// Revocation SQL clamps the instant to the session's creation.
 		session.RevokedAt = model.OptionalTimeFrom(latestTime(session.CreatedAt, revokedAt))
 		session.RevocationReason = reason
-		if err = insertSessionsEndedEvent(ctx, tx, input.UserID, reason, revokedAt, input.ActorSessionID, session.ID); err != nil {
+		if err = insertSessionsEndedEvents(ctx, tx, input.UserID, reason, revokedAt, input.ActorSessionID, session.ID); err != nil {
 			return nil, err
 		}
 		if !selfRevocation {
@@ -885,7 +885,7 @@ func revokeUserSessions(
 	for _, session := range sessions {
 		ended = append(ended, session.ID)
 	}
-	if err = insertSessionsEndedEvent(ctx, tx, input.UserID, plan.reason, input.RevokedAt, input.KeepSessionID, ended...); err != nil {
+	if err = insertSessionsEndedEvents(ctx, tx, input.UserID, plan.reason, input.RevokedAt, input.KeepSessionID, ended...); err != nil {
 		return nil, err
 	}
 
@@ -1337,11 +1337,9 @@ func (row sessionRow) model() (*model.Session, error) {
 
 var _ store.SessionStore = (*SQLSessionStore)(nil)
 
-// insertSessionsEndedEvent tells the user of sessions an administrator ended,
-// or that they ended from another session. Signing out, ending every session
-// at once and the security revocations that send their own mail record
-// nothing; neither does the session that asked.
-func insertSessionsEndedEvent(
+// insertSessionsEndedEvents records what a revocation tells the account's
+// owner; model.SessionsEndedEvents decides which revocations those are.
+func insertSessionsEndedEvents(
 	ctx context.Context,
 	tx *sqlxTxWrapper,
 	userID model.UserID,
@@ -1350,23 +1348,10 @@ func insertSessionsEndedEvent(
 	actor model.SessionID,
 	sessions ...model.SessionID,
 ) error {
-	byAdministrator := false
-	switch reason {
-	case model.SessionRevocationAdministratorSession, model.SessionRevocationAdministratorAllSessions:
-		byAdministrator = true
-	case model.SessionRevocationUserSession, model.SessionRevocationUserOtherSessions:
-	default:
-		return nil
-	}
-	ended := make([]model.SessionID, 0, len(sessions))
-	for _, id := range sessions {
-		if id != actor {
-			ended = append(ended, id)
+	for _, ended := range model.SessionsEndedEvents(userID, reason, actor, sessions) {
+		if err := insertDomainEventAt(ctx, tx, model.DomainEventTopicSessionsEnded, at, ended); err != nil {
+			return err
 		}
 	}
-	if len(ended) == 0 {
-		return nil
-	}
-	return insertAccountEvent(ctx, tx, model.DomainEventTopicSessionsEnded, at,
-		model.SessionsEnded{UserID: userID, SessionIDs: ended, ByAdministrator: byAdministrator})
+	return nil
 }

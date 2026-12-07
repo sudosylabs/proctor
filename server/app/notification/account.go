@@ -63,6 +63,10 @@ func (s *Service) onRoleBindingChanged(ctx context.Context, event model.DomainEv
 	if err != nil {
 		return err
 	}
+	// A person who changed their own role already knows.
+	if changed.ActorUserID == changed.UserID {
+		return nil
+	}
 	change := changeGranted
 	if changed.Ended {
 		change = changeEnded

@@ -19,12 +19,12 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 )
 
-func TestAccountEventsSkipWhatTheUserDidThemself(t *testing.T) {
+func TestAccountEventsFitTheOutbox(t *testing.T) {
 	t.Parallel()
 	persistence := openTestStore(t)
 	resetTestStore(t, persistence)
 	ctx := context.Background()
-	user, other, here, there := model.NewUserID(), model.NewUserID(), model.NewSessionID(), model.NewSessionID()
+	user, other := model.NewUserID(), model.NewUserID()
 	binding := &model.RoleBinding{ID: model.NewRoleBindingID(), UserID: user, RoleID: model.NewRoleID()}
 
 	recorded := func(t *testing.T, write func(context.Context, *sqlxTxWrapper) error) []model.DomainEvent {
@@ -51,45 +51,32 @@ func TestAccountEventsSkipWhatTheUserDidThemself(t *testing.T) {
 		require.ErrorIs(t, err, errRollbackAccountEvent)
 		return events
 	}
-	ended := func(t *testing.T, events []model.DomainEvent) model.SessionsEnded {
-		t.Helper()
-		require.Len(t, events, 1)
-		data, err := model.DecodeDomainEventData[model.SessionsEnded](&events[0], model.DomainEventTopicSessionsEnded)
-		require.NoError(t, err)
-		return data
-	}
 	now := model.NowUTC()
 
-	require.Empty(t, recorded(t, func(ctx context.Context, tx *sqlxTxWrapper) error {
-		return insertSessionsEndedEvent(ctx, tx, user, model.SessionRevocationUserSession, now, here, here)
-	}), "signing this session out")
-	require.Empty(t, recorded(t, func(ctx context.Context, tx *sqlxTxWrapper) error {
-		return insertSessionsEndedEvent(ctx, tx, user, model.SessionRevocationUserAllSessions, now, "", here, there)
-	}), "signing out everywhere")
-	require.Empty(t, recorded(t, func(ctx context.Context, tx *sqlxTxWrapper) error {
-		return insertSessionsEndedEvent(ctx, tx, user, model.SessionRevocationPasswordChanged, now, "", there)
-	}), "a security revocation sends its own mail")
-
-	fromHere := ended(t, recorded(t, func(ctx context.Context, tx *sqlxTxWrapper) error {
-		return insertSessionsEndedEvent(ctx, tx, user, model.SessionRevocationUserSession, now, here, there)
-	}))
-	require.Equal(t, []model.SessionID{there}, fromHere.SessionIDs)
-	require.False(t, fromHere.ByAdministrator)
-
-	byAdministrator := ended(t, recorded(t, func(ctx context.Context, tx *sqlxTxWrapper) error {
-		return insertSessionsEndedEvent(ctx, tx, user, model.SessionRevocationAdministratorAllSessions, now, "", here, there)
-	}))
-	require.Equal(t, []model.SessionID{here, there}, byAdministrator.SessionIDs)
-	require.True(t, byAdministrator.ByAdministrator)
-
-	require.Empty(t, recorded(t, func(ctx context.Context, tx *sqlxTxWrapper) error {
-		return insertRoleBindingChangedEvent(ctx, tx, binding, user, true, now)
-	}), "the user ended their own binding")
+	// The most sessions a user may hold must still fit the outbox's bound.
+	sessions := make([]model.SessionID, 1000)
+	for i := range sessions {
+		sessions[i] = model.NewSessionID()
+	}
 	events := recorded(t, func(ctx context.Context, tx *sqlxTxWrapper) error {
+		return insertSessionsEndedEvents(ctx, tx, user, model.SessionRevocationAdministratorAllSessions, now, "", sessions...)
+	})
+	require.Len(t, events, 10)
+	var told []model.SessionID
+	for i := range events {
+		data, err := model.DecodeDomainEventData[model.SessionsEnded](&events[i], model.DomainEventTopicSessionsEnded)
+		require.NoError(t, err)
+		told = append(told, data.SessionIDs...)
+	}
+	require.ElementsMatch(t, sessions, told)
+
+	events = recorded(t, func(ctx context.Context, tx *sqlxTxWrapper) error {
 		return insertRoleBindingChangedEvent(ctx, tx, binding, other, true, now)
 	})
 	require.Len(t, events, 1)
-	require.Equal(t, model.DomainEventTopicRoleBindingChanged, events[0].Topic)
+	changed, err := model.DecodeDomainEventData[model.RoleBindingChanged](&events[0], model.DomainEventTopicRoleBindingChanged)
+	require.NoError(t, err)
+	require.Equal(t, other, changed.ActorUserID, "the handler tells the user only of what someone else did")
 }
 
 // errRollbackAccountEvent rolls each case back so the next starts clean.

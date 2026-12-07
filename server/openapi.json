@@ -11597,6 +11597,31 @@
           }
         }
       },
+      "SystemLocalesOK": {
+        "content": {
+          "application/json": {
+            "example": {
+              "items": [
+                {
+                  "tag": "en"
+                }
+              ]
+            },
+            "schema": {
+              "$ref": "#/components/schemas/SystemLocalesResponse"
+            }
+          }
+        },
+        "description": "The languages people can choose",
+        "headers": {
+          "Cache-Control": {
+            "description": "Always `private, max-age=3600`. The list changes only with a server release.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "SystemPingOK": {
         "content": {
           "application/json": {
@@ -11652,6 +11677,34 @@
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/NoStore"
+          }
+        }
+      },
+      "SystemTimezonesOK": {
+        "content": {
+          "application/json": {
+            "example": {
+              "items": [
+                {
+                  "name": "Africa/Abidjan"
+                },
+                {
+                  "name": "Africa/Accra"
+                }
+              ]
+            },
+            "schema": {
+              "$ref": "#/components/schemas/SystemTimezonesResponse"
+            }
+          }
+        },
+        "description": "The time zones people can choose",
+        "headers": {
+          "Cache-Control": {
+            "description": "Always `private, max-age=3600`. The list changes only with a server release.",
+            "schema": {
+              "type": "string"
+            }
           }
         }
       },
@@ -40216,6 +40269,41 @@
         ],
         "type": "object"
       },
+      "SystemLocale": {
+        "additionalProperties": false,
+        "description": "One language people can choose.",
+        "properties": {
+          "tag": {
+            "description": "The BCP 47 tag, as profiles and invitations store it.",
+            "maxLength": 35,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag"
+        ],
+        "type": "object"
+      },
+      "SystemLocalesResponse": {
+        "additionalProperties": false,
+        "description": "One page of the languages people can choose, ordered by tag.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SystemLocale"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "$ref": "#/components/schemas/NextCursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "SystemPingResponse": {
         "additionalProperties": false,
         "description": "Whether the server is available, and whether the Desktop build in the request can use it.",
@@ -40343,6 +40431,41 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/SystemPlugin"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "$ref": "#/components/schemas/NextCursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "SystemTimezone": {
+        "additionalProperties": false,
+        "description": "One time zone people can choose.",
+        "properties": {
+          "name": {
+            "description": "The IANA zone name, such as `Africa/Lagos` or `UTC`.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "SystemTimezonesResponse": {
+        "additionalProperties": false,
+        "description": "One page of the time zones people can choose, ordered by name.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SystemTimezone"
             },
             "type": "array"
           },
@@ -71589,6 +71712,64 @@
         "x-proctor-idempotency": "none"
       }
     },
+    "/api/v1/system/locales": {
+      "get": {
+        "description": "Lists the languages this server has messages for, ordered by tag. A profile, an invitation, an import row and the default language accept only these tags. Any signed-in caller may read the list; it changes only with a server release.",
+        "operationId": "listSystemLocales",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SystemLocalesOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List the languages people can choose",
+        "tags": [
+          "System"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "request.invalid",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
     "/api/v1/system/ping": {
       "get": {
         "description": "Tells a Proctor Desktop build whether the server is available and whether that build can work with it. When the server can't decide, the answer is not compatible. The build details are what Desktop reports about itself, and the server does not verify the binary. Every well-formed request gets 200, even for an unsupported build or while the server is unavailable. Malformed parameters get a Problem Details error. The response never reveals the installation's identity, sign-in settings, identity providers, build details or update locations.",
@@ -71721,6 +71902,64 @@
           "System"
         ],
         "x-proctor-auth": "session_required",
+        "x-proctor-error-codes": [
+          "request.invalid",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
+    "/api/v1/system/timezones": {
+      "get": {
+        "description": "Lists the IANA time zones a profile, an invitation or an import row may name, ordered by name. Aliases such as `US/Eastern` are not listed and are refused. No offset is returned, because it depends on the date; clients compute it. Any signed-in caller may read the list; it changes only with a server release.",
+        "operationId": "listSystemTimezones",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SystemTimezonesOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List the time zones people can choose",
+        "tags": [
+          "System"
+        ],
+        "x-proctor-auth": "principal_required",
         "x-proctor-error-codes": [
           "request.invalid",
           "authentication.required",

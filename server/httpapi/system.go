@@ -108,6 +108,20 @@ func systemResourceWithApplication(
 		},
 		route.Endpoint{
 			Method: http.MethodGet,
+			Path:   "/system/locales",
+			Auth:   route.AuthPrincipalRequired,
+			Errors: []string{"request.invalid"},
+			Handle: h.locales,
+		},
+		route.Endpoint{
+			Method: http.MethodGet,
+			Path:   "/system/timezones",
+			Auth:   route.AuthPrincipalRequired,
+			Errors: []string{"request.invalid"},
+			Handle: h.timezones,
+		},
+		route.Endpoint{
+			Method: http.MethodGet,
 			Path:   "/system/activity",
 			Auth:   route.AuthSessionRequired,
 			Errors: []string{
@@ -212,6 +226,45 @@ func (h systemHandlers) activePlugins(request route.Request) (route.Result, erro
 	return route.JSON(http.StatusOK, response).WithHeaders(http.Header{
 		"Cache-Control": {"no-store"},
 	}), nil
+}
+
+type localeResponse struct {
+	Tag string `json:"tag"`
+}
+
+type timezoneResponse struct {
+	Name string `json:"name"`
+}
+
+// The lists change only with a server release, so a client may keep a page
+// for an hour.
+func catalogHeaders() http.Header {
+	return http.Header{"Cache-Control": {"private, max-age=3600"}}
+}
+
+// locales pages the languages a person may choose, which are also the only
+// ones a profile, invitation or the default language accepts.
+func (h systemHandlers) locales(request route.Request) (route.Result, error) {
+	response, err := route.BoundedList(request, "locale", model.Locales(),
+		func(tag string) route.BoundedKey { return route.BoundedKey{Name: tag, ID: tag} },
+		func(tag string) localeResponse { return localeResponse{Tag: tag} },
+	)
+	if err != nil {
+		return route.Result{}, err
+	}
+	return route.JSON(http.StatusOK, response).WithHeaders(catalogHeaders()), nil
+}
+
+// timezones pages the IANA zones a person may choose, by name.
+func (h systemHandlers) timezones(request route.Request) (route.Result, error) {
+	response, err := route.BoundedList(request, "timezone", model.Timezones(),
+		func(name string) route.BoundedKey { return route.BoundedKey{Name: name, ID: name} },
+		func(name string) timezoneResponse { return timezoneResponse{Name: name} },
+	)
+	if err != nil {
+		return route.Result{}, err
+	}
+	return route.JSON(http.StatusOK, response).WithHeaders(catalogHeaders()), nil
 }
 
 func (h systemHandlers) ping(request route.Request) (route.Result, error) {

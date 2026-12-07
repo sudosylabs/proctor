@@ -156,6 +156,7 @@ func runLayerConformance(
 		{"File", plain(storetest.TestFileStore)},
 		{"Job", plain(storetest.TestJobStore)},
 		{"DomainEvent", plain(storetest.TestDomainEventStore)},
+		{"Notification", plain(storetest.TestNotificationStore)},
 		{"Mail", plain(storetest.TestMailStore)},
 		{"ExternalIdentity", plain(storetest.TestExternalIdentityStore)},
 		{"ExternalLoginState", plain(storetest.TestExternalLoginStateStore)},

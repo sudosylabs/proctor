@@ -85,6 +85,7 @@ var entityIDs = []idSpec{
 	{typeName: "MailOccurrenceID", fieldName: "mail_occurrence_id", constructorSubject: "mail-occurrence"},
 	{typeName: "MailDeliveryID", fieldName: "mail_delivery_id", constructorSubject: "mail-delivery"},
 	{typeName: "DomainEventID", fieldName: "domain_event_id", constructorSubject: "domain-event"},
+	{typeName: "NotificationID", fieldName: "notification_id", constructorSubject: "notification"},
 	{typeName: "ExternalLoginStateID", fieldName: "external_login_state_id", constructorSubject: "external-login-state"},
 	{typeName: "ExternalSecondFactorStateID", fieldName: "external_second_factor_state_id", constructorSubject: "external-second-factor-state"},
 	{

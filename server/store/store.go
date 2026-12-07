@@ -54,6 +54,7 @@ type Catalog interface {
 	File() FileStore
 	Job() JobStore
 	DomainEvent() DomainEventStore
+	Notification() NotificationStore
 	Mail() MailStore
 	ExternalIdentity() ExternalIdentityStore
 	ExternalLoginState() ExternalLoginStateStore

@@ -142,6 +142,7 @@ type SQLStoreStores struct {
 	file                       store.FileStore
 	job                        store.JobStore
 	domainEvent                store.DomainEventStore
+	notification               store.NotificationStore
 	mail                       store.MailStore
 	externalIdentity           store.ExternalIdentityStore
 	externalLoginState         store.ExternalLoginStateStore
@@ -334,6 +335,7 @@ func New(ctx context.Context, settings Settings) (*SQLStore, error) {
 	sqlStore.stores.servingNodeLease = newSQLServingNodeLeaseStore(sqlStore)
 	sqlStore.stores.commandOutcome = newSQLCommandOutcomeStore(sqlStore)
 	sqlStore.stores.domainEvent = newSQLDomainEventStore(sqlStore)
+	sqlStore.stores.notification = newSQLNotificationStore(sqlStore)
 	return sqlStore, nil
 }
 
@@ -605,6 +607,8 @@ func (ss *SQLStore) CommandOutcome() store.CommandOutcomeStore { return ss.store
 
 // DomainEvent returns the domain-event outbox adapter.
 func (ss *SQLStore) DomainEvent() store.DomainEventStore { return ss.stores.domainEvent }
+
+func (ss *SQLStore) Notification() store.NotificationStore { return ss.stores.notification }
 
 func (ss *SQLStore) GetMaster() *sqlxDBWrapper {
 	return ss.masterX

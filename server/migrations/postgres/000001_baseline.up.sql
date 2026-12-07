@@ -5952,3 +5952,43 @@ CREATE TABLE exam_attempt_preview_usage (
     PRIMARY KEY (exam_attempt_id, port)
 );
 CREATE INDEX exam_attempt_preview_usage_submission_idx ON exam_attempt_preview_usage (submission_id, port);
+
+-- ---------------------------------------------------------------------------
+-- Notifications
+-- ---------------------------------------------------------------------------
+
+-- A notification stores no text: each reader's title and body are rendered
+-- from kind and params in their language. Params hold IDs, counts, times and
+-- host names, never a person's name or free text. One open item per group;
+-- a resolved group opens a new item on its next occurrence.
+CREATE TABLE notifications (
+    id varchar(26) PRIMARY KEY
+        CONSTRAINT notifications_id_canonical_check
+        CHECK (id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    kind varchar(64) NOT NULL,
+    group_key varchar(200) NOT NULL CHECK (group_key <> ''),
+    subject_id varchar(200) NOT NULL CHECK (subject_id <> ''),
+    params jsonb NOT NULL CHECK (jsonb_typeof(params) = 'object' AND octet_length(params::text) <= 2048),
+    created_at timestamptz NOT NULL,
+    updated_at timestamptz NOT NULL CHECK (updated_at >= created_at),
+    resolved_at timestamptz CHECK (resolved_at >= created_at)
+);
+
+CREATE UNIQUE INDEX notifications_open_group_key ON notifications (group_key) WHERE resolved_at IS NULL;
+CREATE INDEX notifications_created_at_idx ON notifications (created_at);
+
+-- Every change a reader should see takes the next value, so a client syncs
+-- by asking for its rows after the highest value it holds.
+CREATE SEQUENCE notification_changes;
+
+CREATE TABLE notification_recipients (
+    user_id varchar(26) NOT NULL REFERENCES users(id),
+    notification_id varchar(26) NOT NULL REFERENCES notifications(id),
+    change_seq bigint NOT NULL,
+    read_at timestamptz,
+    dismissed_at timestamptz,
+    PRIMARY KEY (user_id, notification_id)
+);
+
+CREATE UNIQUE INDEX notification_recipients_change_key ON notification_recipients (user_id, change_seq);
+CREATE INDEX notification_recipients_notification_idx ON notification_recipients (notification_id);

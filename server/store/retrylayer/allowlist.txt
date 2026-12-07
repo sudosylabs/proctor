@@ -279,3 +279,18 @@ SettingsStore.UpsertNode                                   always
 SettingsStore.DeleteForgottenNodes                          always
 SettingsStore.GetCertificate                               always
 SettingsStore.DeleteCertificate                            always
+
+# Every notification write is idempotent: Publish finds the open group and
+# skips recipients it already holds; the reader writes set state, not deltas.
+NotificationStore.Publish                                  always
+NotificationStore.Resolve                                  always
+NotificationStore.ResolveExcept                            always
+NotificationStore.ListInbox                                always
+NotificationStore.ListChanges                              always
+NotificationStore.MarkRead                                 always
+NotificationStore.MarkAllRead                              always
+NotificationStore.Dismiss                                  always
+NotificationStore.Purge                                    always
+NotificationStore.Names                                    always
+NotificationStore.ListExamManagers                         always
+NotificationStore.ListActionCandidates                     always

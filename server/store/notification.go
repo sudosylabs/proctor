@@ -1,0 +1,132 @@
+// ---------------------------------------------------------------------------------------------
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
+// Licensed under the GNU Affero General Public License, version 3 only.
+// See LICENSE in the server module root for license information.
+// SPDX-License-Identifier: AGPL-3.0-only
+// ---------------------------------------------------------------------------------------------
+
+package store
+
+import (
+	"context"
+	"time"
+
+	"github.com/sudosylabs/proctor/server/model"
+)
+
+// NotificationStore keeps each user's inbox. The store reads the time of
+// every change from the database clock. Every change a reader should see
+// takes a new change sequence value on that reader's row, so a client syncs
+// from the highest value it holds.
+//
+// Publish, Resolve and the reader writes are idempotent: a domain event
+// delivered twice, or a request sent twice, leaves the same state.
+type NotificationStore interface {
+	// Publish opens the group's item, or updates the open one, and adds the
+	// recipients not already on it. An update that changes params marks the
+	// item unread again for everyone on it when Renotify is set; one that
+	// changes nothing touches no existing recipient.
+	Publish(context.Context, *NotificationPublication) (*NotificationChange, error)
+	// Resolve closes the group's open item. Without one it changes nothing.
+	Resolve(context.Context, string) (*NotificationChange, error)
+	// ResolveExcept closes the open items of a kind whose group keys are not
+	// listed, for producers that recompute the full open set.
+	ResolveExcept(context.Context, model.NotificationKind, []string) (*NotificationChange, error)
+
+	ListInbox(context.Context, NotificationInboxQuery) (*NotificationInboxPage, error)
+	ListChanges(context.Context, NotificationChangesQuery) (*NotificationChangesPage, error)
+	// MarkRead returns ErrNotFound when the item is not in the user's inbox.
+	MarkRead(context.Context, model.UserID, model.NotificationID) (*NotificationItem, error)
+	// MarkAllRead marks read every item whose change sequence is at most upTo.
+	MarkAllRead(context.Context, model.UserID, int64) (*NotificationInboxState, error)
+	// Dismiss returns ErrNotFound when none of the items is in the inbox.
+	Dismiss(context.Context, model.UserID, []model.NotificationID) (*NotificationInboxState, error)
+	// Purge deletes up to limit recipient rows past retention, then the
+	// notifications no recipient holds, and reports the rows deleted.
+	Purge(context.Context, int) (int, error)
+
+	// Names returns the display names a rendered notification needs.
+	Names(context.Context, NotificationNameQuery) (*NotificationNames, error)
+	// ListExamManagers pages the current managers of the sitting's exam, by
+	// user ID. It is a superset; the caller checks each one's authority.
+	ListExamManagers(context.Context, model.ExamSittingID, model.UserID, int) ([]model.UserID, error)
+	// ListActionCandidates pages enabled users with a current binding to an
+	// unarchived role that lists the action, by user ID. It is a superset;
+	// the caller checks each one's authority at the resource.
+	ListActionCandidates(context.Context, model.Action, model.UserID, int) ([]model.UserID, error)
+}
+
+// NotificationPublication is one occurrence of news for some recipients.
+// Notification.ID is used only when the group has no open item.
+type NotificationPublication struct {
+	Notification model.Notification
+	Recipients   []model.UserID
+	Renotify     bool
+}
+
+// NotificationChange names the open or resolved item and the users whose
+// inbox changed, who get a realtime hint after commit.
+type NotificationChange struct {
+	NotificationID model.NotificationID
+	Changed        []model.UserID
+}
+
+// NotificationItem is one notification as one reader holds it.
+type NotificationItem struct {
+	Notification model.Notification
+	ChangeSeq    int64
+	ReadAt       model.OptionalTime
+	DismissedAt  model.OptionalTime
+}
+
+// NotificationInboxState is what a reader write leaves behind.
+type NotificationInboxState struct {
+	Unread     int
+	SyncCursor int64
+}
+
+// NotificationInboxQuery pages undismissed items, newest first, after the
+// keyset (AfterUpdatedAt, AfterID) when it is set.
+type NotificationInboxQuery struct {
+	UserID         model.UserID
+	AfterUpdatedAt time.Time
+	AfterID        model.NotificationID
+	Limit          int
+}
+
+// NotificationInboxPage holds at most Limit items. Unread and SyncCursor
+// describe the whole inbox at the time of the read.
+type NotificationInboxPage struct {
+	Items      []NotificationItem
+	Unread     int
+	SyncCursor int64
+}
+
+// NotificationChangesQuery pages the reader's rows whose change sequence is
+// above After, oldest change first.
+type NotificationChangesQuery struct {
+	UserID model.UserID
+	After  int64
+	Limit  int
+}
+
+// NotificationChangesPage holds at most Limit items, including dismissed and
+// resolved ones.
+type NotificationChangesPage struct {
+	Items []NotificationItem
+}
+
+// NotificationNameQuery lists what a page of notifications needs named.
+type NotificationNameQuery struct {
+	SittingIDs             []model.ExamSittingID
+	RoleIDs                []model.RoleID
+	DesktopRegistrationIDs []model.DesktopRegistrationID
+}
+
+// NotificationNames maps each found ID to its display name. A missing ID has
+// no entry; the renderer falls back to neutral wording.
+type NotificationNames struct {
+	ExamTitles           map[model.ExamSittingID]string
+	RoleNames            map[model.RoleID]string
+	DesktopRegistrations map[model.DesktopRegistrationID]string
+}

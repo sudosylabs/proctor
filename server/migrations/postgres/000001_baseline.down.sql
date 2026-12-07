@@ -8,6 +8,10 @@
 -- Rolls back the pre-release schema baseline. Development databases should
 -- normally be dropped and recreated rather than rolled back.
 
+DROP TABLE IF EXISTS notification_recipients;
+DROP SEQUENCE IF EXISTS notification_changes;
+DROP TABLE IF EXISTS notifications;
+
 DROP TABLE IF EXISTS certificate_settings;
 DROP TABLE IF EXISTS key_rotation_settings;
 DROP TABLE IF EXISTS pending_settings;

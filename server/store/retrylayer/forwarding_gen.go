@@ -87,6 +87,8 @@ type retryStores struct {
 	jobOnce                        sync.Once
 	domainEvent                    store.DomainEventStore
 	domainEventOnce                sync.Once
+	notification                   store.NotificationStore
+	notificationOnce               sync.Once
 	mail                           store.MailStore
 	mailOnce                       sync.Once
 	externalIdentity               store.ExternalIdentityStore
@@ -322,6 +324,11 @@ type jobStore struct {
 
 type domainEventStore struct {
 	store.DomainEventStore
+	layer *Layer
+}
+
+type notificationStore struct {
+	store.NotificationStore
 	layer *Layer
 }
 
@@ -828,6 +835,16 @@ func (l *Layer) DomainEvent() store.DomainEventStore {
 		}
 	})
 	return l.stores.domainEvent
+}
+
+func (l *Layer) Notification() store.NotificationStore {
+	l.stores.notificationOnce.Do(func() {
+		next := l.Store.Notification()
+		if next != nil {
+			l.stores.notification = &notificationStore{NotificationStore: next, layer: l}
+		}
+	})
+	return l.stores.notification
 }
 
 func (l *Layer) Mail() store.MailStore {
@@ -2072,6 +2089,78 @@ func (s *jobStore) QueueDepth(ctx context.Context, types []model.JobType) (map[m
 	})
 }
 
+func (s *notificationStore) Publish(ctx context.Context, arg1 *store.NotificationPublication) (*store.NotificationChange, error) {
+	return retryCall1(ctx, s.layer, func() (*store.NotificationChange, error) {
+		return s.NotificationStore.Publish(ctx, arg1)
+	})
+}
+
+func (s *notificationStore) Resolve(ctx context.Context, arg1 string) (*store.NotificationChange, error) {
+	return retryCall1(ctx, s.layer, func() (*store.NotificationChange, error) {
+		return s.NotificationStore.Resolve(ctx, arg1)
+	})
+}
+
+func (s *notificationStore) ResolveExcept(ctx context.Context, arg1 model.NotificationKind, arg2 []string) (*store.NotificationChange, error) {
+	return retryCall1(ctx, s.layer, func() (*store.NotificationChange, error) {
+		return s.NotificationStore.ResolveExcept(ctx, arg1, arg2)
+	})
+}
+
+func (s *notificationStore) ListInbox(ctx context.Context, arg1 store.NotificationInboxQuery) (*store.NotificationInboxPage, error) {
+	return retryCall1(ctx, s.layer, func() (*store.NotificationInboxPage, error) {
+		return s.NotificationStore.ListInbox(ctx, arg1)
+	})
+}
+
+func (s *notificationStore) ListChanges(ctx context.Context, arg1 store.NotificationChangesQuery) (*store.NotificationChangesPage, error) {
+	return retryCall1(ctx, s.layer, func() (*store.NotificationChangesPage, error) {
+		return s.NotificationStore.ListChanges(ctx, arg1)
+	})
+}
+
+func (s *notificationStore) MarkRead(ctx context.Context, arg1 model.UserID, arg2 model.NotificationID) (*store.NotificationItem, error) {
+	return retryCall1(ctx, s.layer, func() (*store.NotificationItem, error) {
+		return s.NotificationStore.MarkRead(ctx, arg1, arg2)
+	})
+}
+
+func (s *notificationStore) MarkAllRead(ctx context.Context, arg1 model.UserID, arg2 int64) (*store.NotificationInboxState, error) {
+	return retryCall1(ctx, s.layer, func() (*store.NotificationInboxState, error) {
+		return s.NotificationStore.MarkAllRead(ctx, arg1, arg2)
+	})
+}
+
+func (s *notificationStore) Dismiss(ctx context.Context, arg1 model.UserID, arg2 []model.NotificationID) (*store.NotificationInboxState, error) {
+	return retryCall1(ctx, s.layer, func() (*store.NotificationInboxState, error) {
+		return s.NotificationStore.Dismiss(ctx, arg1, arg2)
+	})
+}
+
+func (s *notificationStore) Purge(ctx context.Context, arg1 int) (int, error) {
+	return retryCall1(ctx, s.layer, func() (int, error) {
+		return s.NotificationStore.Purge(ctx, arg1)
+	})
+}
+
+func (s *notificationStore) Names(ctx context.Context, arg1 store.NotificationNameQuery) (*store.NotificationNames, error) {
+	return retryCall1(ctx, s.layer, func() (*store.NotificationNames, error) {
+		return s.NotificationStore.Names(ctx, arg1)
+	})
+}
+
+func (s *notificationStore) ListExamManagers(ctx context.Context, arg1 model.ExamSittingID, arg2 model.UserID, arg3 int) ([]model.UserID, error) {
+	return retryCall1(ctx, s.layer, func() ([]model.UserID, error) {
+		return s.NotificationStore.ListExamManagers(ctx, arg1, arg2, arg3)
+	})
+}
+
+func (s *notificationStore) ListActionCandidates(ctx context.Context, arg1 model.Action, arg2 model.UserID, arg3 int) ([]model.UserID, error) {
+	return retryCall1(ctx, s.layer, func() ([]model.UserID, error) {
+		return s.NotificationStore.ListActionCandidates(ctx, arg1, arg2, arg3)
+	})
+}
+
 func (s *externalIdentityStore) Get(ctx context.Context, arg1 model.ExternalIdentityID) (*model.ExternalIdentity, error) {
 	return retryCall1(ctx, s.layer, func() (*model.ExternalIdentity, error) {
 		return s.ExternalIdentityStore.Get(ctx, arg1)
@@ -2543,6 +2632,7 @@ var (
 	_ store.FileStore                       = (*fileStore)(nil)
 	_ store.JobStore                        = (*jobStore)(nil)
 	_ store.DomainEventStore                = (*domainEventStore)(nil)
+	_ store.NotificationStore               = (*notificationStore)(nil)
 	_ store.MailStore                       = (*mailStore)(nil)
 	_ store.ExternalIdentityStore           = (*externalIdentityStore)(nil)
 	_ store.ExternalLoginStateStore         = (*externalLoginStateStore)(nil)

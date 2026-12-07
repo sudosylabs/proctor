@@ -223,14 +223,16 @@ Proctor sends notifications by permission, at the moment it has news, and
 checks the permission again whenever the inbox is read. Someone who loses the
 permission stops seeing the notifications that came with it.
 
-- Exam managers who can manage a Sitting hear when candidates are waiting for
-  help, when a candidate needs attention, and when the Sitting closes.
+- Everyone who can manage a Sitting hears when candidates are waiting for
+  help, when a candidate needs attention, and when the Sitting closes. That
+  is the Exam's managers, and holders of the manage override whose scope
+  covers the Sitting.
 - Whoever started a Job or an import hears when it fails, or when an import
   finishes with rows it couldn't import.
 - `access_policy.view` holders hear when a policy change revokes Desktop
   releases that were allowed before.
-- `mail.view` holders hear when mail stops being delivered, once, until a
-  delivery succeeds again.
+- `mail.view` holders hear when mail stops being delivered. Each further
+  failure marks the notification unread again, until a delivery succeeds.
 - `settings.view` holders hear when an execution host hasn't answered for two
   minutes.
 

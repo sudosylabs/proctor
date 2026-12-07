@@ -70,7 +70,7 @@ reader's other connections.
 
 | Who | Kinds |
 | --- | --- |
-| Managers of an Exam who can manage its Sitting | `exam_sitting.help_waiting`, `exam_sitting.needs_attention`, `exam_sitting.closed` |
+| Everyone who can manage the Sitting: the Exam's managers, and holders of `exam.sitting.manage.override` whose scope covers it | `exam_sitting.help_waiting`, `exam_sitting.needs_attention`, `exam_sitting.closed` |
 | The person who started a Job or an import | `job.failed`, `onboarding_import.failed`, `onboarding_import.completed_with_errors` |
 | Holders of `access_policy.view` | `desktop_release.revoked` |
 | Holders of `mail.view` | `mail.delivery_failing` |

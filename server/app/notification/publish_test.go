@@ -46,6 +46,18 @@ func TestClosedSittingSettlesWhatWasWaiting(t *testing.T) {
 	require.Empty(t, inbox.published, "the exam has no managers to tell")
 }
 
+func TestSittingNewsAlsoLooksForOverrideHolders(t *testing.T) {
+	inbox := &fakeInbox{}
+	service, _ := newTestService(t, inbox, accesstest.Options{})
+
+	require.NoError(t, service.publishToSittingManagers(t.Context(), model.NewExamSittingID(), news{
+		kind: model.NotificationExamSittingClosed, group: "exam_sitting:closed", subject: model.NewExamSittingID().String(),
+	}))
+
+	require.Equal(t, []model.Action{model.ActionExamSittingManageOverride}, inbox.actionsListed,
+		"CanManageSitting decides which of them the sitting's scope admits")
+}
+
 func TestActionHoldersAreCheckedOneByOne(t *testing.T) {
 	holder, actor, stranger := model.NewUserID(), model.NewUserID(), model.NewUserID()
 	inbox := &fakeInbox{candidates: []model.UserID{holder, actor, stranger}}
@@ -94,7 +106,8 @@ func (f *fakeInbox) ListExamManagers(context.Context, model.ExamSittingID, model
 	return nil, nil
 }
 
-func (f *fakeInbox) ListActionCandidates(_ context.Context, _ model.Action, after model.UserID, _ int) ([]model.UserID, error) {
+func (f *fakeInbox) ListActionCandidates(_ context.Context, action model.Action, after model.UserID, _ int) ([]model.UserID, error) {
+	f.actionsListed = append(f.actionsListed, action)
 	if after != "" {
 		return nil, nil
 	}

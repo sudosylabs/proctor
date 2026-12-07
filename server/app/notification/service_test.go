@@ -198,6 +198,7 @@ type fakeInbox struct {
 	expiringWithin time.Duration
 	keptOpen       []string
 	mailFailing    bool
+	actionsListed  []model.Action
 }
 
 func (f *fakeInbox) ListInbox(_ context.Context, query store.NotificationInboxQuery) (*store.NotificationInboxPage, error) {

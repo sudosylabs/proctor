@@ -73,17 +73,24 @@ func (s *Service) publish(ctx context.Context, n news, recipients []model.UserID
 	return nil
 }
 
-// publishToSittingManagers sends the news to each current manager of the
-// sitting's exam who may still manage the sitting. Override holders are not
-// told: they act on a sitting only when they choose to.
+// publishToSittingManagers sends the news to everyone who may manage the
+// sitting now: the exam's managers, and holders of the override whose scope
+// covers it. CanManageSitting decides for both, so the audience is exactly
+// who the sitting's manage actions would admit.
 func (s *Service) publishToSittingManagers(ctx context.Context, sittingID model.ExamSittingID, n news) error {
-	return s.publishToCandidates(ctx, n,
-		func(after model.UserID) ([]model.UserID, error) {
-			return s.inbox.ListExamManagers(ctx, sittingID, after, audiencePage)
-		},
-		func(userID model.UserID) (bool, error) {
-			return s.sittings.CanManageSitting(ctx, userID, sittingID)
-		})
+	allowed := func(userID model.UserID) (bool, error) {
+		return s.sittings.CanManageSitting(ctx, userID, sittingID)
+	}
+	if err := s.publishToCandidates(ctx, n, func(after model.UserID) ([]model.UserID, error) {
+		return s.inbox.ListExamManagers(ctx, sittingID, after, audiencePage)
+	}, allowed); err != nil {
+		return err
+	}
+	// A manager who also holds the override is already on the item, and
+	// publishing to them again changes nothing.
+	return s.publishToCandidates(ctx, n, func(after model.UserID) ([]model.UserID, error) {
+		return s.inbox.ListActionCandidates(ctx, model.ActionExamSittingManageOverride, after, audiencePage)
+	}, allowed)
 }
 
 // publishToActionHolders sends the news to every user who holds the action

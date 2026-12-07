@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -159,6 +160,20 @@ func TestRunDistinguishesUsageAndOperationalFailures(t *testing.T) {
 	code, _, stderr = executeForTest(context.Background(), []string{"serve", "extra"}, nil, testExecutors())
 	require.Equal(t, 2, code, "serve usage failure: code")
 	require.Contains(t, stderr, "unknown command \"extra\"", "serve usage failure: code")
+}
+
+func TestRunWritesConfigurationProblemsAsSentences(t *testing.T) {
+	t.Parallel()
+
+	execute := testExecutors()
+	execute.configuration.get = func(context.Context, config.Environment, config.SettingPath) (json.RawMessage, error) {
+		return nil, fmt.Errorf("load settings: %w", &config.ValidationError{Fields: []config.FieldError{
+			{Field: "log.max_bytes", Key: "between", Values: map[string]string{"Minimum": "1", "Maximum": "10"}},
+		}})
+	}
+	code, _, stderr := executeForTest(context.Background(), []string{"config", "get", "Log"}, nil, execute)
+	require.Equal(t, 1, code, "code")
+	require.Equal(t, "proctor: configuration is invalid\n  log.max_bytes: Must be between 1 and 10.\n", stderr)
 }
 
 func TestDatabaseAndSettingsKeyComeOnlyFromTheEnvironment(t *testing.T) {

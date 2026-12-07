@@ -118,6 +118,11 @@ func runWithText(ctx context.Context, args []string, stdin io.Reader, stdout, st
 		_, _ = fmt.Fprintln(stderr, "proctor:", err)
 		return 2
 	}
+	if problems, ok := text.configurationProblems(err); ok {
+		_, _ = fmt.Fprintln(stderr, "proctor: configuration is invalid")
+		_, _ = fmt.Fprint(stderr, problems)
+		return 1
+	}
 	_, _ = fmt.Fprintln(stderr, "proctor:", err)
 	return 1
 }

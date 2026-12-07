@@ -9,11 +9,14 @@ package commands
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"text/template"
 
 	"github.com/sudosylabs/proctor/server"
+	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/localization"
 )
 
@@ -40,6 +43,28 @@ func (t commandText) value(id, fallback string, args any) string {
 		}
 	}
 	return fallback
+}
+
+// configurationProblems writes one line per invalid setting. The error text
+// carries message keys, so the sentences come from the catalogs here.
+func (t commandText) configurationProblems(err error) (string, bool) {
+	var lines strings.Builder
+	if masked, ok := errors.AsType[*config.MaskedDraftError](err); ok {
+		fmt.Fprintf(&lines, "  %s: %s\n", masked.Path, t.value(config.ValidationMessageID(masked.Key), masked.Key, nil))
+		return lines.String(), true
+	}
+	invalid, ok := errors.AsType[*config.ValidationError](err)
+	if !ok {
+		return "", false
+	}
+	for _, field := range invalid.Fields {
+		var values any
+		if len(field.Values) != 0 {
+			values = field.Values
+		}
+		fmt.Fprintf(&lines, "  %s: %s\n", field.Field, t.value(config.ValidationMessageID(field.Key), field.Key, values))
+	}
+	return lines.String(), true
 }
 
 func productionCommandText() commandText {

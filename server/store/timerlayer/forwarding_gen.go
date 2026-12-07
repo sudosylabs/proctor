@@ -303,6 +303,7 @@ const (
 	methodListNotices                              methodName = "list_notices"
 	methodListOnboardingImportRows                 methodName = "list_onboarding_import_rows"
 	methodListOnboardingImports                    methodName = "list_onboarding_imports"
+	methodListOpenGroups                           methodName = "list_open_groups"
 	methodListPageByAcademicUnit                   methodName = "list_page_by_academic_unit"
 	methodListPageByClass                          methodName = "list_page_by_class"
 	methodListPending                              methodName = "list_pending"
@@ -433,7 +434,6 @@ const (
 	methodResolveCorrectionAcknowledgementTarget   methodName = "resolve_correction_acknowledgement_target"
 	methodResolveDesktopAuthorizationExchange      methodName = "resolve_desktop_authorization_exchange"
 	methodResolveEndedFocusLossTarget              methodName = "resolve_ended_focus_loss_target"
-	methodResolveExcept                            methodName = "resolve_except"
 	methodResolveFile                              methodName = "resolve_file"
 	methodResolveFocusLossTarget                   methodName = "resolve_focus_loss_target"
 	methodResolveInvitation                        methodName = "resolve_invitation"
@@ -3752,9 +3752,9 @@ func (s *timedNotificationStore) Resolve(arg0 context.Context, arg1 string) (*st
 	})
 }
 
-func (s *timedNotificationStore) ResolveExcept(arg0 context.Context, arg1 model.NotificationKind, arg2 []string) (*store.NotificationChange, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodResolveExcept), func(callCtx context.Context) (*store.NotificationChange, error) {
-		return s.next.ResolveExcept(callCtx, arg1, arg2)
+func (s *timedNotificationStore) ListOpenGroups(ctx context.Context, kind model.NotificationKind, after string, limit int) ([]string, error) {
+	return timeStoreCall1(ctx, s.layer, storeOperation(aggregateNotification, methodListOpenGroups), func(callCtx context.Context) ([]string, error) {
+		return s.next.ListOpenGroups(callCtx, kind, after, limit)
 	})
 }
 
@@ -3818,9 +3818,9 @@ func (s *timedNotificationStore) SittingAttention(arg0 context.Context, arg1 mod
 	})
 }
 
-func (s *timedNotificationStore) ListExpiringTokens(arg0 context.Context, arg1 time.Duration) ([]store.NotificationExpiringToken, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodListExpiringTokens), func(callCtx context.Context) ([]store.NotificationExpiringToken, error) {
-		return s.next.ListExpiringTokens(callCtx, arg1)
+func (s *timedNotificationStore) ListExpiringTokens(ctx context.Context, within time.Duration, after model.PersonalAccessTokenID, limit int) ([]store.NotificationExpiringToken, error) {
+	return timeStoreCall1(ctx, s.layer, storeOperation(aggregateNotification, methodListExpiringTokens), func(callCtx context.Context) ([]store.NotificationExpiringToken, error) {
+		return s.next.ListExpiringTokens(callCtx, within, after, limit)
 	})
 }
 

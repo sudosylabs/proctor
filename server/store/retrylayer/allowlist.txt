@@ -284,7 +284,7 @@ SettingsStore.DeleteCertificate                            always
 # skips recipients it already holds; the reader writes set state, not deltas.
 NotificationStore.Publish                                  always
 NotificationStore.Resolve                                  always
-NotificationStore.ResolveExcept                            always
+NotificationStore.ListOpenGroups                           always
 NotificationStore.ListInbox                                always
 NotificationStore.ListChanges                              always
 NotificationStore.MarkRead                                 always

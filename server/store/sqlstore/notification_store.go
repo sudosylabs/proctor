@@ -331,30 +331,18 @@ func (s *SQLNotificationStore) Resolve(ctx context.Context, groupKey string) (*s
 	})
 }
 
-func (s *SQLNotificationStore) ResolveExcept(ctx context.Context, kind model.NotificationKind, keep []string) (*store.NotificationChange, error) {
-	if !kind.IsValid() {
-		return nil, store.NewErrInvalidInput("notification", "kind", nil)
+func (s *SQLNotificationStore) ListOpenGroups(ctx context.Context, kind model.NotificationKind, after string, limit int) ([]string, error) {
+	if !kind.IsValid() || limit < 1 || limit > notificationRecipientsPerCall {
+		return nil, store.NewErrInvalidInput("notification", "open_groups", nil)
 	}
-	return runSQLTransaction(ctx, s.GetMaster().Begin, "resolve notifications", func(ctx context.Context, tx *sqlxTxWrapper) (*store.NotificationChange, error) {
-		var ids []model.NotificationID
-		if err := tx.Select(ctx, &ids, `SELECT id FROM notifications
-			WHERE kind = ? AND resolved_at IS NULL AND NOT (group_key = ANY(?))
-			ORDER BY id FOR UPDATE`, string(kind), pq.Array(keep)); err != nil {
-			return nil, fmt.Errorf("lock open notifications: %w", err)
-		}
-		if len(ids) == 0 {
-			return &store.NotificationChange{}, nil
-		}
-		changed, err := resolveNotifications(ctx, tx, ids)
-		if err != nil {
-			return nil, err
-		}
-		cursors, err := inboxCursors(ctx, tx, changed)
-		if err != nil {
-			return nil, err
-		}
-		return &store.NotificationChange{Changed: cursors}, nil
-	})
+	groups := []string{}
+	// The open-group index holds only open items, in key order.
+	if err := s.GetMaster().Select(ctx, &groups, `SELECT group_key FROM notifications
+		WHERE resolved_at IS NULL AND kind = ? AND group_key > ?
+		ORDER BY group_key LIMIT ?`, string(kind), after, limit); err != nil {
+		return nil, fmt.Errorf("list open notification groups: %w", err)
+	}
+	return groups, nil
 }
 
 // inboxCursors reads each changed user's newest change. The caller holds
@@ -414,16 +402,8 @@ func (s *SQLNotificationStore) ListInbox(ctx context.Context, query store.Notifi
 	}
 	return executeSQLTransaction(ctx, s.GetMaster().Begin, rawSQLTransactionPolicy[*store.NotificationInboxPage](false, nil),
 		func(ctx context.Context, tx *sqlxTxWrapper) (*store.NotificationInboxPage, error) {
-			sqlQuery := `SELECT ` + notificationItemColumns + ` FROM notification_recipients r
-				JOIN notifications n ON n.id = r.notification_id
-				WHERE r.user_id = ? AND r.dismissed_at IS NULL`
-			args := []any{query.UserID.String()}
-			if !query.AfterID.IsZero() {
-				sqlQuery += ` AND (n.updated_at, n.id) < (?, ?)`
-				args = append(args, query.AfterUpdatedAt, query.AfterID.String())
-			}
-			sqlQuery += ` ORDER BY n.updated_at DESC, n.id DESC LIMIT ?`
-			items, err := selectNotificationItems(ctx, tx, sqlQuery, append(args, query.Limit)...)
+			sqlQuery, args := notificationInboxQuery(query)
+			items, err := selectNotificationItems(ctx, tx, sqlQuery, args...)
 			if err != nil {
 				return nil, err
 			}
@@ -433,6 +413,20 @@ func (s *SQLNotificationStore) ListInbox(ctx context.Context, query store.Notifi
 			}
 			return &store.NotificationInboxPage{Items: items, Unread: state.Unread, SyncCursor: state.SyncCursor}, nil
 		})
+}
+
+// notificationInboxQuery reads a page of undismissed items. The inbox index
+// bounds the rows it reads to the inbox cap; they are joined and sorted.
+func notificationInboxQuery(query store.NotificationInboxQuery) (string, []any) {
+	sqlQuery := `SELECT ` + notificationItemColumns + ` FROM notification_recipients r
+		JOIN notifications n ON n.id = r.notification_id
+		WHERE r.user_id = ? AND r.dismissed_at IS NULL`
+	args := []any{query.UserID.String()}
+	if !query.AfterID.IsZero() {
+		sqlQuery += ` AND (n.updated_at, n.id) < (?, ?)`
+		args = append(args, query.AfterUpdatedAt, query.AfterID.String())
+	}
+	return sqlQuery + ` ORDER BY n.updated_at DESC, n.id DESC LIMIT ?`, append(args, query.Limit)
 }
 
 func (s *SQLNotificationStore) ListChanges(ctx context.Context, query store.NotificationChangesQuery) (*store.NotificationChangesPage, error) {
@@ -470,12 +464,14 @@ func inboxState(ctx context.Context, executor sqlxExecutor, userID model.UserID)
 		Unread     int   `db:"unread"`
 		SyncCursor int64 `db:"sync_cursor"`
 	}
+	// The count reads undismissed rows only, and the cursor is the top of
+	// the change index, so neither grows with dismissed rows awaiting purge.
 	if err := executor.Get(ctx, &state, `SELECT
-			COUNT(*) FILTER (WHERE r.dismissed_at IS NULL AND r.read_at IS NULL AND n.resolved_at IS NULL) AS unread,
-			COALESCE(MAX(r.change_seq), 0) AS sync_cursor
-		FROM notification_recipients r
-		JOIN notifications n ON n.id = r.notification_id
-		WHERE r.user_id = ?`, userID.String()); err != nil {
+			(SELECT COUNT(*) FROM notification_recipients r
+				JOIN notifications n ON n.id = r.notification_id
+				WHERE r.user_id = ? AND r.dismissed_at IS NULL AND r.read_at IS NULL AND n.resolved_at IS NULL) AS unread,
+			COALESCE((SELECT MAX(change_seq) FROM notification_recipients WHERE user_id = ?), 0) AS sync_cursor`,
+		userID.String(), userID.String()); err != nil {
 		return nil, fmt.Errorf("read notification inbox state: %w", err)
 	}
 	return &store.NotificationInboxState{Unread: state.Unread, SyncCursor: state.SyncCursor}, nil
@@ -739,9 +735,11 @@ func (s *SQLNotificationStore) SittingAttention(ctx context.Context, sittingID m
 	})
 }
 
-func (s *SQLNotificationStore) ListExpiringTokens(ctx context.Context, within time.Duration) ([]store.NotificationExpiringToken, error) {
-	if within <= 0 {
-		return nil, store.NewErrInvalidInput("notification", "within", nil)
+func (s *SQLNotificationStore) ListExpiringTokens(
+	ctx context.Context, within time.Duration, after model.PersonalAccessTokenID, limit int,
+) ([]store.NotificationExpiringToken, error) {
+	if within <= 0 || !after.IsZero() && !after.IsValid() || limit < 1 || limit > notificationRecipientsPerCall {
+		return nil, store.NewErrInvalidInput("notification", "expiring_tokens", nil)
 	}
 	db := s.GetMaster()
 	now, err := databaseWallTime(ctx, db)
@@ -753,8 +751,8 @@ func (s *SQLNotificationStore) ListExpiringTokens(ctx context.Context, within ti
 		FROM personal_access_tokens t
 		JOIN users u ON u.id = t.user_id AND u.disabled_at IS NULL
 		WHERE t.archived_at IS NULL AND t.disabled_at IS NULL AND t.revoked_at IS NULL
-			AND t.expires_at > ? AND t.expires_at <= ?
-		ORDER BY t.id`, now, now.Add(within)); err != nil {
+			AND t.expires_at > ? AND t.expires_at <= ? AND t.id > ?
+		ORDER BY t.id LIMIT ?`, now, now.Add(within), after.String(), limit); err != nil {
 		return nil, fmt.Errorf("list expiring personal access tokens: %w", err)
 	}
 	return tokens, nil

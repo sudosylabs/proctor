@@ -2101,9 +2101,9 @@ func (s *notificationStore) Resolve(ctx context.Context, arg1 string) (*store.No
 	})
 }
 
-func (s *notificationStore) ResolveExcept(ctx context.Context, arg1 model.NotificationKind, arg2 []string) (*store.NotificationChange, error) {
-	return retryCall1(ctx, s.layer, func() (*store.NotificationChange, error) {
-		return s.NotificationStore.ResolveExcept(ctx, arg1, arg2)
+func (s *notificationStore) ListOpenGroups(ctx context.Context, kind model.NotificationKind, after string, limit int) ([]string, error) {
+	return retryCall1(ctx, s.layer, func() ([]string, error) {
+		return s.NotificationStore.ListOpenGroups(ctx, kind, after, limit)
 	})
 }
 
@@ -2167,9 +2167,9 @@ func (s *notificationStore) SittingAttention(ctx context.Context, arg1 model.Exa
 	})
 }
 
-func (s *notificationStore) ListExpiringTokens(ctx context.Context, arg1 time.Duration) ([]store.NotificationExpiringToken, error) {
+func (s *notificationStore) ListExpiringTokens(ctx context.Context, within time.Duration, after model.PersonalAccessTokenID, limit int) ([]store.NotificationExpiringToken, error) {
 	return retryCall1(ctx, s.layer, func() ([]store.NotificationExpiringToken, error) {
-		return s.NotificationStore.ListExpiringTokens(ctx, arg1)
+		return s.NotificationStore.ListExpiringTokens(ctx, within, after, limit)
 	})
 }
 

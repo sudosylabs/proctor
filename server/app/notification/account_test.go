@@ -9,6 +9,8 @@ package notification
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,26 +58,42 @@ func TestEndingARoleReopensItsGrantNotice(t *testing.T) {
 }
 
 func TestTokenExpiryKeepsOnlyTokensStillExpiring(t *testing.T) {
-	token := store.NotificationExpiringToken{ID: model.NewPersonalAccessTokenID(), UserID: model.NewUserID()}
-	inbox := &fakeInbox{expiring: []store.NotificationExpiringToken{token}}
+	// More tokens than one page, so the task must page through them.
+	tokens := make([]store.NotificationExpiringToken, audiencePage+1)
+	for i := range tokens {
+		tokens[i] = store.NotificationExpiringToken{ID: model.NewPersonalAccessTokenID(), UserID: model.NewUserID()}
+	}
+	slices.SortFunc(tokens, func(a, b store.NotificationExpiringToken) int { return strings.Compare(string(a.ID), string(b.ID)) })
+	revoked := tokenExpiryGroup(model.NewPersonalAccessTokenID())
+	still := tokenExpiryGroup(tokens[len(tokens)-1].ID)
+	open := []string{revoked, still}
+	slices.Sort(open)
+	inbox := &fakeInbox{expiring: tokens, openGroups: open}
 	service, _ := newTestService(t, inbox, accesstest.Options{})
 
 	require.NoError(t, service.tokenExpiryTask().Runner.Run(t.Context()))
 
-	group := "personal_access_token:" + token.ID.String() + ":expiring"
 	require.Equal(t, 7*24*time.Hour, inbox.expiringWithin)
-	require.Equal(t, group, inbox.published[0].Notification.GroupKey)
-	require.Equal(t, []string{group}, inbox.keptOpen, "a revoked, disabled or expired token's notice settles")
+	require.Len(t, inbox.published, len(tokens), "every page of tokens is told")
+	require.Equal(t, still, inbox.published[len(tokens)-1].Notification.GroupKey)
+	require.Equal(t, []string{revoked}, inbox.resolved, "a revoked, disabled or expired token's notice settles")
 }
 
-func (f *fakeInbox) ListExpiringTokens(_ context.Context, within time.Duration) ([]store.NotificationExpiringToken, error) {
+func (f *fakeInbox) ListExpiringTokens(_ context.Context, within time.Duration, after model.PersonalAccessTokenID, limit int) ([]store.NotificationExpiringToken, error) {
 	f.expiringWithin = within
-	return f.expiring, nil
+	start := 0
+	for start < len(f.expiring) && after != "" && f.expiring[start].ID <= after {
+		start++
+	}
+	return f.expiring[start:min(len(f.expiring), start+limit)], nil
 }
 
-func (f *fakeInbox) ResolveExcept(_ context.Context, _ model.NotificationKind, keep []string) (*store.NotificationChange, error) {
-	f.keptOpen = keep
-	return &store.NotificationChange{}, nil
+func (f *fakeInbox) ListOpenGroups(_ context.Context, _ model.NotificationKind, after string, limit int) ([]string, error) {
+	start := 0
+	for start < len(f.openGroups) && f.openGroups[start] <= after {
+		start++
+	}
+	return f.openGroups[start:min(len(f.openGroups), start+limit)], nil
 }
 
 func TestChangingYourOwnRoleTellsNobody(t *testing.T) {

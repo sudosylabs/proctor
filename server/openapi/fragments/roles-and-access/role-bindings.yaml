@@ -48,8 +48,12 @@ paths:
           in: query
           schema:
             type: string
+            enum:
+              - institution
+              - academic_unit
+              - class
           description: >-
-            Return only Bindings at this kind of scope, `institution`, `academic_unit` or `class`. Send it with
+            Return only Bindings at this kind of scope. Send it with
             `scope_id`.
         - name: scope_id
           in: query

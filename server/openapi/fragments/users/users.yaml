@@ -663,10 +663,10 @@ components:
           description: Family name. It can be empty.
         locale:
           type: string
-          description: Preferred language tag, such as `en`.
+          description: Preferred language, a tag from `GET /api/v1/system/locales` such as `en`.
         timezone:
           type: string
-          description: Preferred time zone name, such as `Europe/Paris`.
+          description: Preferred time zone, a name from `GET /api/v1/system/timezones` such as `Europe/Paris`.
         last_login_at:
           type: string
           format: date-time
@@ -872,9 +872,9 @@ components:
           type:
             - string
             - "null"
-          description: New language tag, such as `en` or `fr-CA`. Omit or send null to keep it.
+          description: New language, a tag from `GET /api/v1/system/locales` such as `en`. Omit or send null to keep it.
         timezone:
           type:
             - string
             - "null"
-          description: New time zone name, such as `Europe/Paris`. Omit or send null to keep it.
+          description: New time zone, a name from `GET /api/v1/system/timezones` such as `Europe/Paris`. Omit or send null to keep it.

@@ -526,10 +526,10 @@ components:
           description: Family name. It can be empty.
         locale:
           type: string
-          description: Preferred language tag, such as `en` or `fr-CA`. Defaults to `en`.
+          description: Preferred language, a tag from `GET /api/v1/system/locales` such as `en`. Defaults to `en`.
         timezone:
           type: string
-          description: Preferred time zone name, such as `Europe/Paris`. Defaults to `UTC`.
+          description: Preferred time zone, a name from `GET /api/v1/system/timezones` such as `Europe/Paris`. Defaults to `UTC`.
         last_login_at:
           type: string
           format: date-time

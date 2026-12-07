@@ -166,12 +166,12 @@ components:
           type: string
           maxLength: 35
           description: >-
-            The language of the Invitation email, as a language tag such as `en`. Only for `student_class.create` and `teacher_academic_unit.create`.
+            The language of the Invitation email, as a tag from `GET /api/v1/system/locales` such as `en`. Only for `student_class.create` and `teacher_academic_unit.create`.
         suggested_timezone:
           type: string
           maxLength: 64
           description: >-
-            The time zone the new account gets if the invitee gives none when accepting, such as `Europe/Paris`.
+            The time zone the new account gets if the invitee gives none when accepting, a name from `GET /api/v1/system/timezones` such as `Europe/Paris`.
             Only for `student_class.create` and `teacher_academic_unit.create`.
     InvitationBatchRequest:
       type: object

@@ -229,10 +229,10 @@ components:
           description: Optional family name.
         locale:
           type: string
-          description: Optional language tag, such as `en`. Defaults to `en`.
+          description: Optional language, a tag from `GET /api/v1/system/locales` such as `en`. Defaults to `en`.
         timezone:
           type: string
-          description: Optional time zone name, such as `Europe/Paris`. Defaults to `UTC`.
+          description: Optional time zone, a name from `GET /api/v1/system/timezones` such as `Europe/Paris`. Defaults to `UTC`.
     BootstrapInstallationRequest:
       description: Everything needed to set up the installation.
       type: object

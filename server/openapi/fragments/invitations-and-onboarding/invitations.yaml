@@ -584,12 +584,12 @@ components:
         locale:
           type: string
           maxLength: 35
-          description: The account's language, as a language tag such as `en`.
+          description: The account's language, as a tag from `GET /api/v1/system/locales` such as `en`.
         timezone:
           type: string
           maxLength: 64
           description: >-
-            The account's time zone, such as `Europe/Paris`. Omit it to use the time zone the inviter suggested.
+            The account's time zone, a name from `GET /api/v1/system/timezones` such as `Europe/Paris`. Omit it to use the time zone the inviter suggested.
     AcceptTeacherAcademicUnitInvitationRequest:
       $ref: '#/components/schemas/AcceptStudentClassInvitationRequest'
       description: The same fields as accepting a student Class Invitation.

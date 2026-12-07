@@ -13247,7 +13247,7 @@
             "type": "string"
           },
           "locale": {
-            "description": "The account's language, as a language tag such as `en`.",
+            "description": "The account's language, as a tag from `GET /api/v1/system/locales` such as `en`.",
             "maxLength": 35,
             "type": "string"
           },
@@ -13256,7 +13256,7 @@
             "type": "string"
           },
           "timezone": {
-            "description": "The account's time zone, such as `Europe/Paris`. Omit it to use the time zone the inviter suggested.",
+            "description": "The account's time zone, a name from `GET /api/v1/system/timezones` such as `Europe/Paris`. Omit it to use the time zone the inviter suggested.",
             "maxLength": 64,
             "type": "string"
           },
@@ -15981,11 +15981,11 @@
             "type": "string"
           },
           "locale": {
-            "description": "Optional language tag, such as `en`. Defaults to `en`.",
+            "description": "Optional language, a tag from `GET /api/v1/system/locales` such as `en`. Defaults to `en`.",
             "type": "string"
           },
           "timezone": {
-            "description": "Optional time zone name, such as `Europe/Paris`. Defaults to `UTC`.",
+            "description": "Optional time zone, a name from `GET /api/v1/system/timezones` such as `Europe/Paris`. Defaults to `UTC`.",
             "type": "string"
           },
           "username": {
@@ -16910,7 +16910,7 @@
             "type": "string"
           },
           "locale": {
-            "description": "The account's language, as a language tag such as `en`.",
+            "description": "The account's language, as a tag from `GET /api/v1/system/locales` such as `en`.",
             "maxLength": 35,
             "type": "string"
           },
@@ -16919,7 +16919,7 @@
             "type": "string"
           },
           "timezone": {
-            "description": "The account's time zone, such as `Europe/Paris`. Omit it to use the time zone the inviter suggested.",
+            "description": "The account's time zone, a name from `GET /api/v1/system/timezones` such as `Europe/Paris`. Omit it to use the time zone the inviter suggested.",
             "maxLength": 64,
             "type": "string"
           },
@@ -28898,12 +28898,12 @@
             "type": "string"
           },
           "suggested_locale": {
-            "description": "The language of the Invitation email, as a language tag such as `en`. Only for `student_class.create` and `teacher_academic_unit.create`.",
+            "description": "The language of the Invitation email, as a tag from `GET /api/v1/system/locales` such as `en`. Only for `student_class.create` and `teacher_academic_unit.create`.",
             "maxLength": 35,
             "type": "string"
           },
           "suggested_timezone": {
-            "description": "The time zone the new account gets if the invitee gives none when accepting, such as `Europe/Paris`. Only for `student_class.create` and `teacher_academic_unit.create`.",
+            "description": "The time zone the new account gets if the invitee gives none when accepting, a name from `GET /api/v1/system/timezones` such as `Europe/Paris`. Only for `student_class.create` and `teacher_academic_unit.create`.",
             "maxLength": 64,
             "type": "string"
           },
@@ -29306,12 +29306,12 @@
             "type": "string"
           },
           "suggested_locale": {
-            "description": "The language of the Invitation email, as a language tag such as `en`.",
+            "description": "The language of the Invitation email, as a tag from `GET /api/v1/system/locales` such as `en`.",
             "maxLength": 35,
             "type": "string"
           },
           "suggested_timezone": {
-            "description": "The time zone the new account gets if the invitee gives none when accepting, such as `Europe/Paris`.",
+            "description": "The time zone the new account gets if the invitee gives none when accepting, a name from `GET /api/v1/system/timezones` such as `Europe/Paris`.",
             "maxLength": 64,
             "type": "string"
           },
@@ -29373,12 +29373,12 @@
             "type": "string"
           },
           "suggested_locale": {
-            "description": "The language of the Invitation email, as a language tag such as `en`.",
+            "description": "The language of the Invitation email, as a tag from `GET /api/v1/system/locales` such as `en`.",
             "maxLength": 35,
             "type": "string"
           },
           "suggested_timezone": {
-            "description": "The time zone the new account gets if the invitee gives none when accepting, such as `Europe/Paris`.",
+            "description": "The time zone the new account gets if the invitee gives none when accepting, a name from `GET /api/v1/system/timezones` such as `Europe/Paris`.",
             "maxLength": 64,
             "type": "string"
           },
@@ -35451,12 +35451,12 @@
             "type": "string"
           },
           "suggested_locale": {
-            "description": "The language of the Invitation email, as a language tag such as `en`.",
+            "description": "The language of the Invitation email, as a tag from `GET /api/v1/system/locales` such as `en`.",
             "maxLength": 35,
             "type": "string"
           },
           "suggested_timezone": {
-            "description": "The time zone the new account gets if the invitee gives none when accepting, such as `Europe/Paris`.",
+            "description": "The time zone the new account gets if the invitee gives none when accepting, a name from `GET /api/v1/system/timezones` such as `Europe/Paris`.",
             "maxLength": 64,
             "type": "string"
           },
@@ -41181,14 +41181,14 @@
             ]
           },
           "locale": {
-            "description": "New language tag, such as `en` or `fr-CA`. Omit or send null to keep it.",
+            "description": "New language, a tag from `GET /api/v1/system/locales` such as `en`. Omit or send null to keep it.",
             "type": [
               "string",
               "null"
             ]
           },
           "timezone": {
-            "description": "New time zone name, such as `Europe/Paris`. Omit or send null to keep it.",
+            "description": "New time zone, a name from `GET /api/v1/system/timezones` such as `Europe/Paris`. Omit or send null to keep it.",
             "type": [
               "string",
               "null"
@@ -41321,7 +41321,7 @@
             "type": "string"
           },
           "locale": {
-            "description": "Preferred language tag, such as `en`.",
+            "description": "Preferred language, a tag from `GET /api/v1/system/locales` such as `en`.",
             "type": "string"
           },
           "mfa": {
@@ -41343,7 +41343,7 @@
             "$ref": "#/components/schemas/UserDirectorySummary"
           },
           "timezone": {
-            "description": "Preferred time zone name, such as `Europe/Paris`.",
+            "description": "Preferred time zone, a name from `GET /api/v1/system/timezones` such as `Europe/Paris`.",
             "type": "string"
           },
           "updated_at": {
@@ -41683,7 +41683,7 @@
             "type": "string"
           },
           "locale": {
-            "description": "Preferred language tag, such as `en` or `fr-CA`. Defaults to `en`.",
+            "description": "Preferred language, a tag from `GET /api/v1/system/locales` such as `en`. Defaults to `en`.",
             "type": "string"
           },
           "mfa": {
@@ -41702,7 +41702,7 @@
             "type": "string"
           },
           "timezone": {
-            "description": "Preferred time zone name, such as `Europe/Paris`. Defaults to `UTC`.",
+            "description": "Preferred time zone, a name from `GET /api/v1/system/timezones` such as `Europe/Paris`. Defaults to `UTC`.",
             "type": "string"
           },
           "updated_at": {
@@ -67785,10 +67785,15 @@
             }
           },
           {
-            "description": "Return only Bindings at this kind of scope, `institution`, `academic_unit` or `class`. Send it with `scope_id`.",
+            "description": "Return only Bindings at this kind of scope. Send it with `scope_id`.",
             "in": "query",
             "name": "scope_type",
             "schema": {
+              "enum": [
+                "institution",
+                "academic_unit",
+                "class"
+              ],
               "type": "string"
             }
           },

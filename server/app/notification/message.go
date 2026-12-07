@@ -31,6 +31,29 @@ const (
 	endedByAccount = "account"
 )
 
+// Params are an item's params with their types, for a client that formats
+// its own text. A field a kind doesn't use is zero, and a hidden item has
+// none.
+type Params struct {
+	Count          *int64
+	Host           string
+	RoleID         string
+	Change         string
+	EndedBy        string
+	MailDeliveryID string
+}
+
+// Params returns the item's params with their types.
+func (i *Item) Params() Params {
+	p := i.Notification.Params
+	params := Params{Host: p[paramHost], RoleID: p[paramRoleID], Change: p[paramChange], EndedBy: p[paramEndedBy], MailDeliveryID: p[paramDelivery]}
+	// Counts are written from integers, so one that doesn't parse is absent.
+	if count, err := strconv.ParseInt(p[paramCount], 10, 64); err == nil {
+		params.Count = &count
+	}
+	return params
+}
+
 // Template variables.
 const (
 	variableCount = "Count"

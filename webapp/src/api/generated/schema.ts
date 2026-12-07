@@ -15787,10 +15787,7 @@ export interface components {
             dismissed_at?: string;
             id: components["schemas"]["NotificationID"];
             kind: components["schemas"]["NotificationKind"];
-            /** @description The values the text was written from, for a client that formats its own: `count` for the counted kinds, `host` for an execution host, `role_id` and `change` (`granted` or `ended`) for a role change, and `ended_by` (`administrator` or `account`) for an ended session, and `mail_delivery_id`, the newest failed delivery, for failing mail. Values are strings; IDs and counts only, never a person's name. */
-            params: {
-                [key: string]: string;
-            };
+            params: components["schemas"]["NotificationParams"];
             /**
              * Format: date-time
              * @description When you read it.
@@ -15845,6 +15842,30 @@ export interface components {
          * @enum {string}
          */
         NotificationKind: "account.desktop_registered" | "account.role_changed" | "account.session_ended" | "account.token_expiring" | "desktop_release.revoked" | "exam_sitting.closed" | "exam_sitting.help_waiting" | "exam_sitting.needs_attention" | "execution_host.unreachable" | "job.failed" | "mail.delivery_failing" | "onboarding_import.completed_with_errors" | "onboarding_import.failed";
+        /** @description The values the text was written from, for a client that formats its own. Each kind sets only the fields it uses; a hidden item has none. They hold IDs, counts and fixed words, never a person's name. */
+        NotificationParams: {
+            /**
+             * @description What happened to the role, for `account.role_changed`.
+             * @enum {string}
+             */
+            change?: "granted" | "ended";
+            /**
+             * Format: int64
+             * @description How many, for the counted kinds.
+             */
+            count?: number;
+            /**
+             * @description Who ended the session, for `account.session_ended`.
+             * @enum {string}
+             */
+            ended_by?: "administrator" | "account";
+            /** @description The execution host's name, for `execution_host.unreachable`. */
+            host?: string;
+            /** @description The newest failed delivery, for `mail.delivery_failing`. */
+            mail_delivery_id?: string;
+            /** @description The role, for `account.role_changed`. */
+            role_id?: string;
+        };
         NotificationReadAllRequest: {
             /**
              * Format: int64
@@ -25253,7 +25274,7 @@ export interface components {
                  *           "id": "5ebqfbnezgahdbx9oy7rfr6oro",
                  *           "kind": "exam_sitting.help_waiting",
                  *           "params": {
-                 *             "count": "2"
+                 *             "count": 2
                  *           },
                  *           "read_at": "2026-09-14T09:15:30Z",
                  *           "resolved_at": "2026-09-14T09:20:11Z",
@@ -25288,7 +25309,7 @@ export interface components {
                  *           "id": "5ebqfbnezgahdbx9oy7rfr6oro",
                  *           "kind": "exam_sitting.help_waiting",
                  *           "params": {
-                 *             "count": "2"
+                 *             "count": 2
                  *           },
                  *           "severity": "attention",
                  *           "subject": {

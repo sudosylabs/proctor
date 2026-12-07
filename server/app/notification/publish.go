@@ -28,12 +28,15 @@ const (
 )
 
 // Module registers the handlers that turn domain events into notifications,
-// the hourly purge and, when the installation has execution hosts, the
+// the hourly purge and token expiry tasks and, when the installation has execution hosts, the
 // watcher that reports one gone quiet.
 func (s *Service) Module(hosts configuration.ExecutionHostInventory) job.Module {
 	module := job.Module{
-		Subscriptions: append(s.subscriptions(), s.administrationSubscriptions()...),
-		Tasks:         []job.PeriodicTask{{Name: "notification.purge", Interval: time.Hour, Runner: purge{s.inbox}}},
+		Subscriptions: append(append(s.subscriptions(), s.administrationSubscriptions()...), s.accountSubscriptions()...),
+		Tasks: []job.PeriodicTask{
+			{Name: "notification.purge", Interval: time.Hour, Runner: purge{s.inbox}},
+			s.tokenExpiryTask(),
+		},
 	}
 	if hosts != nil {
 		module.Tasks = append(module.Tasks, s.hostWatcherTask(hosts))

@@ -2041,7 +2041,7 @@ func insertOnboardingImportFinishedEvent(ctx context.Context, tx *sqlxTxWrapper,
 	if finished.State != model.OnboardingImportFailed && finished.State != model.OnboardingImportCompletedWithErrors {
 		return nil
 	}
-	event, err := model.NewAdministrationEvent(model.DomainEventTopicOnboardingImportFinished, at, model.OnboardingImportFinished{
+	event, err := model.NewDomainEvent(model.DomainEventTopicOnboardingImportFinished, at, model.OnboardingImportFinished{
 		ImportID: finished.ID, UserID: finished.ActorUserID, State: finished.State, FailedRows: finished.FailedRows,
 	})
 	if err != nil {

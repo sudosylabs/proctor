@@ -490,7 +490,7 @@ func insertDesktopBuildsRevokedEvent(ctx context.Context, tx *sqlxTxWrapper, pre
 	if revoked == 0 {
 		return nil
 	}
-	event, err := model.NewAdministrationEvent(model.DomainEventTopicDesktopBuildsRevoked, replaced.UpdatedAt, model.DesktopBuildsRevoked{
+	event, err := model.NewDomainEvent(model.DomainEventTopicDesktopBuildsRevoked, replaced.UpdatedAt, model.DesktopBuildsRevoked{
 		Revision: replaced.Revision, ActorUserID: actor, Revoked: revoked,
 	})
 	if err != nil {

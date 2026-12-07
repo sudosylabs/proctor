@@ -192,6 +192,11 @@ type fakeInbox struct {
 	published    []store.NotificationPublication
 	resolved     []string
 	purged       []int
+	// expiring answers ListExpiringTokens; expiringWithin and keptOpen
+	// record what the token task asked.
+	expiring       []store.NotificationExpiringToken
+	expiringWithin time.Duration
+	keptOpen       []string
 }
 
 func (f *fakeInbox) ListInbox(_ context.Context, query store.NotificationInboxQuery) (*store.NotificationInboxPage, error) {

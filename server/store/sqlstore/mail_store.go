@@ -1520,7 +1520,7 @@ func insertMailOutcomeEvent(ctx context.Context, tx *sqlxTxWrapper, current, upd
 	default:
 		return nil
 	}
-	event, err := model.NewAdministrationEvent(topic, updated.UpdatedAt, model.MailDeliveryOutcome{DeliveryID: updated.ID})
+	event, err := model.NewDomainEvent(topic, updated.UpdatedAt, model.MailDeliveryOutcome{DeliveryID: updated.ID})
 	if err != nil {
 		return fmt.Errorf("build mail outcome event: %w", err)
 	}

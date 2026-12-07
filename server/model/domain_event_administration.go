@@ -70,9 +70,9 @@ type MailDeliveryOutcome struct {
 
 func (d MailDeliveryOutcome) valid() bool { return d.DeliveryID.IsValid() }
 
-// NewAdministrationEvent builds one of the administration facts above; data
-// must be the topic's payload type.
-func NewAdministrationEvent(topic DomainEventTopic, at time.Time, data any) (*DomainEvent, error) {
+// NewDomainEvent builds an event for a topic whose payload is decoded with
+// DecodeDomainEventData; data must be the topic's payload type.
+func NewDomainEvent(topic DomainEventTopic, at time.Time, data any) (*DomainEvent, error) {
 	return newDomainEvent(NewDomainEventID(), topic, at, data)
 }
 

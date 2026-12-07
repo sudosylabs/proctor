@@ -730,3 +730,24 @@ func (s *SQLNotificationStore) SittingAttention(ctx context.Context, sittingID m
 		return result, nil
 	})
 }
+
+func (s *SQLNotificationStore) ListExpiringTokens(ctx context.Context, within time.Duration) ([]store.NotificationExpiringToken, error) {
+	if within <= 0 {
+		return nil, store.NewErrInvalidInput("notification", "within", nil)
+	}
+	db := s.GetMaster()
+	now, err := databaseWallTime(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	tokens := []store.NotificationExpiringToken{}
+	if err = db.Select(ctx, &tokens, `SELECT t.id, t.user_id
+		FROM personal_access_tokens t
+		JOIN users u ON u.id = t.user_id AND u.disabled_at IS NULL
+		WHERE t.archived_at IS NULL AND t.disabled_at IS NULL AND t.revoked_at IS NULL
+			AND t.expires_at > ? AND t.expires_at <= ?
+		ORDER BY t.id`, now, now.Add(within)); err != nil {
+		return nil, fmt.Errorf("list expiring personal access tokens: %w", err)
+	}
+	return tokens, nil
+}

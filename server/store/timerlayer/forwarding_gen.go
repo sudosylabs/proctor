@@ -274,6 +274,7 @@ const (
 	methodListExpiredOnboardingImports             methodName = "list_expired_onboarding_imports"
 	methodListExpiredParticipations                methodName = "list_expired_participations"
 	methodListExpiries                             methodName = "list_expiries"
+	methodListExpiringTokens                       methodName = "list_expiring_tokens"
 	methodListExpiryRecords                        methodName = "list_expiry_records"
 	methodListFlags                                methodName = "list_flags"
 	methodListForAttempt                           methodName = "list_for_attempt"
@@ -3813,6 +3814,12 @@ func (s *timedNotificationStore) ListActionCandidates(arg0 context.Context, arg1
 func (s *timedNotificationStore) SittingAttention(arg0 context.Context, arg1 model.ExamSittingID) (*store.NotificationSittingAttention, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodSittingAttention), func(callCtx context.Context) (*store.NotificationSittingAttention, error) {
 		return s.next.SittingAttention(callCtx, arg1)
+	})
+}
+
+func (s *timedNotificationStore) ListExpiringTokens(arg0 context.Context, arg1 time.Duration) ([]store.NotificationExpiringToken, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodListExpiringTokens), func(callCtx context.Context) ([]store.NotificationExpiringToken, error) {
+		return s.next.ListExpiringTokens(callCtx, arg1)
 	})
 }
 

@@ -2167,6 +2167,12 @@ func (s *notificationStore) SittingAttention(ctx context.Context, arg1 model.Exa
 	})
 }
 
+func (s *notificationStore) ListExpiringTokens(ctx context.Context, arg1 time.Duration) ([]store.NotificationExpiringToken, error) {
+	return retryCall1(ctx, s.layer, func() ([]store.NotificationExpiringToken, error) {
+		return s.NotificationStore.ListExpiringTokens(ctx, arg1)
+	})
+}
+
 func (s *externalIdentityStore) Get(ctx context.Context, arg1 model.ExternalIdentityID) (*model.ExternalIdentity, error) {
 	return retryCall1(ctx, s.layer, func() (*model.ExternalIdentity, error) {
 		return s.ExternalIdentityStore.Get(ctx, arg1)

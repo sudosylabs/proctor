@@ -171,6 +171,30 @@ func TestNotificationStore(t *testing.T, ss store.Store) {
 		require.Empty(t, pageAllIDs(t, ctx, inbox, reader), "nothing outlives 90 days")
 	})
 
+	t.Run("ListsEnabledTokensExpiringSoon", func(t *testing.T) {
+		saveInstitution(t, ctx, ss)
+		owner, _ := saveLocalUser(t, ctx, ss)
+		now := DatabaseNow(t, ss)
+		token := func(expiresIn time.Duration) *model.PersonalAccessToken {
+			candidate := newPersonalAccessToken(owner.ID.String(), model.NewCredentialToken(), now)
+			candidate.ExpiresAt = now.Add(expiresIn)
+			created, err := createPersonalAccessTokenWithNotice(t, ctx, ss, candidate, 10)
+			require.NoError(t, err)
+			return created
+		}
+		soon, later := token(2*time.Hour), token(40*time.Hour)
+		expiring := func() []store.NotificationExpiringToken {
+			tokens, err := inbox.ListExpiringTokens(ctx, 24*time.Hour)
+			require.NoError(t, err)
+			return slices.DeleteFunc(tokens, func(t store.NotificationExpiringToken) bool { return t.UserID != owner.ID })
+		}
+		require.Equal(t, []store.NotificationExpiringToken{{ID: soon.ID, UserID: owner.ID}}, expiring(), later.ID)
+
+		_, err := changePersonalAccessTokenStateWithNotice(t, ctx, ss, soon, true, 10)
+		require.NoError(t, err)
+		require.Empty(t, expiring(), "a disabled token needs no renewal")
+	})
+
 	t.Run("RefusesInvalidInput", func(t *testing.T) {
 		var invalid *store.ErrInvalidInput
 		_, err := inbox.Publish(ctx, &store.NotificationPublication{Notification: model.Notification{

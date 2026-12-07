@@ -78,6 +78,9 @@ var domainEventTopics = map[DomainEventTopic]func(json.RawMessage) bool{
 	DomainEventTopicDesktopBuildsRevoked:            validateEventData[DesktopBuildsRevoked],
 	DomainEventTopicMailDeliveryFailed:              validateEventData[MailDeliveryOutcome],
 	DomainEventTopicMailDeliveryRecovered:           validateEventData[MailDeliveryOutcome],
+	DomainEventTopicDesktopRegistrationCreated:      validateEventData[DesktopRegistrationCreated],
+	DomainEventTopicSessionsEnded:                   validateEventData[SessionsEnded],
+	DomainEventTopicRoleBindingChanged:              validateEventData[RoleBindingChanged],
 	DomainEventTopicClassMembershipChanged:          validateEventData[ClassMembershipChanged],
 }
 

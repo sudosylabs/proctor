@@ -139,7 +139,7 @@ func TestParticipationAndSittingEventDataIsStrict(t *testing.T) {
 }
 
 func TestDomainEventTopicVocabularyIsClosed(t *testing.T) {
-	require.Len(t, domainEventTopics, 15)
+	require.Len(t, domainEventTopics, 18)
 	for topic := range domainEventTopics {
 		require.True(t, topic.IsValid(), "topic %q", topic)
 	}

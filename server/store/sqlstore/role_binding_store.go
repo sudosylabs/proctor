@@ -187,6 +187,9 @@ func (s SQLRoleBindingStore) Save(
 		if insertErr := insertRoleBinding(ctx, tx, &candidate); insertErr != nil {
 			return nil, insertErr
 		}
+		if err = insertRoleBindingChangedEvent(ctx, tx, &candidate, candidate.GrantedByUserID, false, at); err != nil {
+			return nil, err
+		}
 
 		if input.Notice != nil {
 			if err = insertRecoveryMail(ctx, tx, input.Notice.Occurrence, input.Notice.Delivery, input.Notice.Job, payloadKeyID); err != nil {
@@ -1037,6 +1040,9 @@ func (s SQLRoleBindingStore) End(
 		if err != nil {
 			return nil, err
 		}
+		if err = insertRoleBindingChangedEvent(ctx, tx, ended, input.ActorUserID, true, model.TimeUTC(input.EndAt)); err != nil {
+			return nil, err
+		}
 
 		if input.Notice != nil {
 			if err = insertRecoveryMail(ctx, tx, input.Notice.Occurrence, input.Notice.Delivery, input.Notice.Job, payloadKeyID); err != nil {
@@ -1352,3 +1358,21 @@ func validatePersistedScopeID(entity string, scopeType model.RoleScopeType, raw 
 }
 
 var _ store.RoleBindingStore = (*SQLRoleBindingStore)(nil)
+
+// insertRoleBindingChangedEvent tells the bound user of a binding someone
+// else created or ended.
+func insertRoleBindingChangedEvent(
+	ctx context.Context,
+	tx *sqlxTxWrapper,
+	binding *model.RoleBinding,
+	actor model.UserID,
+	ended bool,
+	at time.Time,
+) error {
+	if actor == binding.UserID {
+		return nil
+	}
+	return insertAccountEvent(ctx, tx, model.DomainEventTopicRoleBindingChanged, at, model.RoleBindingChanged{
+		BindingID: binding.ID, UserID: binding.UserID, RoleID: binding.RoleID, Ended: ended,
+	})
+}

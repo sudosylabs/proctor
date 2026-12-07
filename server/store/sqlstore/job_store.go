@@ -823,7 +823,7 @@ func insertJobFailedEvent(ctx context.Context, tx *sqlxTxWrapper, id model.JobID
 	if startedBy.IsZero() {
 		return nil
 	}
-	event, err := model.NewAdministrationEvent(model.DomainEventTopicJobFailed, at, model.JobFailed{JobID: id, JobType: jobType, UserID: startedBy})
+	event, err := model.NewDomainEvent(model.DomainEventTopicJobFailed, at, model.JobFailed{JobID: id, JobType: jobType, UserID: startedBy})
 	if err != nil {
 		return fmt.Errorf("build job failed event: %w", err)
 	}

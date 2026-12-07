@@ -24,7 +24,7 @@ func TestImportJobsAreReportedByTheirImport(t *testing.T) {
 	inbox := &fakeInbox{}
 	service, _ := newTestService(t, inbox, accesstest.Options{})
 	for _, jobType := range []model.JobType{model.JobTypeOnboardingImportParse, model.JobTypeMailRekey} {
-		event, err := model.NewAdministrationEvent(model.DomainEventTopicJobFailed, model.NowUTC(),
+		event, err := model.NewDomainEvent(model.DomainEventTopicJobFailed, model.NowUTC(),
 			model.JobFailed{JobID: model.NewJobID(), JobType: jobType, UserID: owner})
 		require.NoError(t, err)
 		require.NoError(t, service.onJobFailed(t.Context(), *event))
@@ -38,7 +38,7 @@ func TestImportJobsAreReportedByTheirImport(t *testing.T) {
 func TestImportWithFailedRowsCountsThem(t *testing.T) {
 	inbox := &fakeInbox{}
 	service, _ := newTestService(t, inbox, accesstest.Options{})
-	event, err := model.NewAdministrationEvent(model.DomainEventTopicOnboardingImportFinished, model.NowUTC(), model.OnboardingImportFinished{
+	event, err := model.NewDomainEvent(model.DomainEventTopicOnboardingImportFinished, model.NowUTC(), model.OnboardingImportFinished{
 		ImportID: model.NewOnboardingImportID(), UserID: model.NewUserID(), State: model.OnboardingImportCompletedWithErrors, FailedRows: 3,
 	})
 	require.NoError(t, err)

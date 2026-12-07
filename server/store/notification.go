@@ -57,6 +57,15 @@ type NotificationStore interface {
 	// SittingAttention counts what a sitting's managers are waiting on now.
 	// It returns ErrNotFound for an unknown sitting.
 	SittingAttention(context.Context, model.ExamSittingID) (*NotificationSittingAttention, error)
+	// ListExpiringTokens returns every enabled personal access token of an
+	// enabled user that expires within the window, by the database clock.
+	ListExpiringTokens(context.Context, time.Duration) ([]NotificationExpiringToken, error)
+}
+
+// NotificationExpiringToken is a token whose owner should renew it soon.
+type NotificationExpiringToken struct {
+	ID     model.PersonalAccessTokenID `db:"id"`
+	UserID model.UserID                `db:"user_id"`
 }
 
 // NotificationSittingAttention is what the sitting notifications count. A

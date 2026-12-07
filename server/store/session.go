@@ -20,15 +20,18 @@ import (
 // revoked session succeeds as an audited no-op; any other reason returns
 // ErrNotFound for an inactive or another user's session.
 type SessionRevocation struct {
-	SessionID    model.SessionID
-	UserID       model.UserID
-	Occurrence   *model.MailOccurrence
-	Delivery     *model.MailDelivery
-	DeliveryJob  *model.Job
-	RevokedAt    time.Time
-	Reason       model.SessionRevocationReason
-	AuditEventID model.AuditEventID
-	AuditAt      time.Time
+	SessionID model.SessionID
+	UserID    model.UserID
+	// ActorSessionID is the session that asked; the user hears of a session
+	// ended from another one, but not of signing a session out itself.
+	ActorSessionID model.SessionID
+	Occurrence     *model.MailOccurrence
+	Delivery       *model.MailDelivery
+	DeliveryJob    *model.Job
+	RevokedAt      time.Time
+	Reason         model.SessionRevocationReason
+	AuditEventID   model.AuditEventID
+	AuditAt        time.Time
 }
 
 // Validate checks the revocation reason before preparing the mutation.

@@ -5982,8 +5982,12 @@ CREATE INDEX notifications_created_at_idx ON notifications (created_at);
 CREATE SEQUENCE notification_changes;
 
 CREATE TABLE notification_recipients (
-    user_id varchar(26) NOT NULL REFERENCES users(id),
-    notification_id varchar(26) NOT NULL REFERENCES notifications(id),
+    user_id varchar(26) NOT NULL REFERENCES users(id)
+        CONSTRAINT notification_recipients_user_id_canonical_check
+        CHECK (user_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    notification_id varchar(26) NOT NULL REFERENCES notifications(id)
+        CONSTRAINT notification_recipients_notification_id_canonical_check
+        CHECK (notification_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
     change_seq bigint NOT NULL,
     read_at timestamptz,
     dismissed_at timestamptz,

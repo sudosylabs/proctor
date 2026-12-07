@@ -294,3 +294,4 @@ NotificationStore.Purge                                    always
 NotificationStore.Names                                    always
 NotificationStore.ListExamManagers                         always
 NotificationStore.ListActionCandidates                     always
+NotificationStore.SittingAttention                         always

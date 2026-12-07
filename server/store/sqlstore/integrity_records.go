@@ -39,6 +39,9 @@ func insertIntegrityFlag(ctx context.Context, tx *sqlxTxWrapper, flag *model.Int
 	); err != nil {
 		return false, translateError("integrity_flag", flag.ID.String(), err)
 	}
+	if err := insertAttemptAttentionEvent(ctx, tx, flag.AttemptID, model.AttemptAttentionFlagged, flag.CreatedAt); err != nil {
+		return false, err
+	}
 
 	return requestIncidentScreenClip(ctx, tx, flag)
 }
@@ -134,7 +137,7 @@ func insertPolicySuspension(
 		return translateError("attempt_suspension", suspension.ID.String(), err)
 	}
 
-	return nil
+	return insertAttemptAttentionEvent(ctx, tx, suspension.AttemptID, model.AttemptAttentionSuspended, suspension.StartedAt)
 }
 
 // canonicalBrowserIntegrityEvidence is the stored form of Browser evidence:

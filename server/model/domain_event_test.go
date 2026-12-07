@@ -120,6 +120,11 @@ func TestParticipationAndSittingEventDataIsStrict(t *testing.T) {
 		{"closing", DomainEventTopicExamSittingClosing, `{` + sitting + `}`, true},
 		{"closing without its Exam", DomainEventTopicExamSittingClosing, `{"sitting_id":"` + NewExamSittingID().String() + `"}`, false},
 		{"paused with a Participation", DomainEventTopicExamSittingPaused, `{` + sitting + `,"generation":1}`, false},
+		{"closed", DomainEventTopicExamSittingClosed, `{` + sitting + `}`, true},
+		{"help requested", DomainEventTopicExamAttemptAttentionChanged,
+			`{"attempt_id":"` + NewExamAttemptID().String() + `",` + sitting + `,"change":"help_requested"}`, true},
+		{"attention of an unknown kind", DomainEventTopicExamAttemptAttentionChanged,
+			`{"attempt_id":"` + NewExamAttemptID().String() + `",` + sitting + `,"change":"bored"}`, false},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -134,7 +139,7 @@ func TestParticipationAndSittingEventDataIsStrict(t *testing.T) {
 }
 
 func TestDomainEventTopicVocabularyIsClosed(t *testing.T) {
-	require.Len(t, domainEventTopics, 8)
+	require.Len(t, domainEventTopics, 10)
 	for topic := range domainEventTopics {
 		require.True(t, topic.IsValid(), "topic %q", topic)
 	}

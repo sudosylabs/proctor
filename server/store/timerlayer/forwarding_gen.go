@@ -469,6 +469,7 @@ const (
 	methodSearchVisible                            methodName = "search_visible"
 	methodSeed                                     methodName = "seed"
 	methodSetDisabled                              methodName = "set_disabled"
+	methodSittingAttention                         methodName = "sitting_attention"
 	methodStart                                    methodName = "start"
 	methodStartBrowserActivity                     methodName = "start_browser_activity"
 	methodStartDelivery                            methodName = "start_delivery"
@@ -3806,6 +3807,12 @@ func (s *timedNotificationStore) ListExamManagers(arg0 context.Context, arg1 mod
 func (s *timedNotificationStore) ListActionCandidates(arg0 context.Context, arg1 model.Action, arg2 model.UserID, arg3 int) ([]model.UserID, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodListActionCandidates), func(callCtx context.Context) ([]model.UserID, error) {
 		return s.next.ListActionCandidates(callCtx, arg1, arg2, arg3)
+	})
+}
+
+func (s *timedNotificationStore) SittingAttention(arg0 context.Context, arg1 model.ExamSittingID) (*store.NotificationSittingAttention, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodSittingAttention), func(callCtx context.Context) (*store.NotificationSittingAttention, error) {
+		return s.next.SittingAttention(callCtx, arg1)
 	})
 }
 

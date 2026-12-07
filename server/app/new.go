@@ -159,6 +159,11 @@ func New(deps Dependencies) (*App, error) {
 		})
 		settingsService.EnableDeferred(configuration.DeferredWork{Jobs: deps.Store.Job(), Users: deps.Store.User(), Mail: shared.mail, Wake: wake.Wake})
 	}
+	notifications, err := notification.New(deps.Store.Notification(), authorizer, exams.sittings, shared.realtime)
+	if err != nil {
+		return nil, err
+	}
+
 	var runtime jobRuntime
 	if queue != nil {
 		now := time.Now
@@ -168,6 +173,7 @@ func New(deps Dependencies) (*App, error) {
 			assistantFacts.Module(),
 			academics.Module(),
 			jobs.UserModule(users),
+			notifications.Module(),
 			jobs.SittingModule(jobs.SittingModuleDependencies{
 				Sittings: exams.sittings, Submission: exams.attempts.submission, Persistence: deps.Store.ExamSitting(),
 				Mail: exams.sittingMail, ScheduleMail: exams.sittingMailPreparation, Queue: queue, Now: now,
@@ -226,11 +232,6 @@ func New(deps Dependencies) (*App, error) {
 		Operational: deps.OperationalRecorder,
 		Rules:       append(rules, exams.sittings.Subscriptions()...),
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	notifications, err := notification.New(deps.Store.Notification(), authorizer, exams.sittings, shared.realtime)
 	if err != nil {
 		return nil, err
 	}

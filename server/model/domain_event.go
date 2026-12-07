@@ -48,6 +48,13 @@ const (
 	// DomainEventTopicExamSittingClosing is recorded when a sitting starts
 	// closing, before its unfinished attempts are sealed.
 	DomainEventTopicExamSittingClosing DomainEventTopic = "exam.sitting.closing"
+	// DomainEventTopicExamSittingClosed is recorded when a sitting has
+	// closed, after its attempts are sealed.
+	DomainEventTopicExamSittingClosed DomainEventTopic = "exam.sitting.closed"
+	// DomainEventTopicExamAttemptAttentionChanged is recorded when an attempt
+	// starts or stops waiting on a manager: a help request is raised or
+	// answered, the attempt is suspended, or an integrity flag is raised.
+	DomainEventTopicExamAttemptAttentionChanged DomainEventTopic = "exam.attempt.attention.changed"
 	// DomainEventTopicExamSittingContentCorrected is recorded with a live correction.
 	DomainEventTopicExamSittingContentCorrected DomainEventTopic = "exam.sitting.content_corrected"
 	// DomainEventTopicClassMembershipChanged is recorded with changes to Class enrollment.
@@ -64,6 +71,8 @@ var domainEventTopics = map[DomainEventTopic]func(json.RawMessage) bool{
 	DomainEventTopicExamSittingResumed:              validateEventData[examSittingData],
 	DomainEventTopicExamSittingClosing:              validateEventData[examSittingData],
 	DomainEventTopicExamSittingContentCorrected:     validateEventData[examSittingData],
+	DomainEventTopicExamSittingClosed:               validateEventData[examSittingData],
+	DomainEventTopicExamAttemptAttentionChanged:     validateEventData[AttemptAttentionChanged],
 	DomainEventTopicClassMembershipChanged:          validateEventData[ClassMembershipChanged],
 }
 
@@ -157,6 +166,54 @@ func NewExamAttemptSubmittedEvent(spec ExamAttemptSubmittedEvent) (*DomainEvent,
 	data := examAttemptSubmittedData{SubmissionID: spec.SubmissionID, AttemptID: spec.AttemptID,
 		SittingID: spec.SittingID, ExamID: spec.ExamID}
 	return newDomainEvent(spec.ID, DomainEventTopicExamAttemptSubmitted, spec.OccurredAt, data)
+}
+
+// AttemptAttentionChange says what changed about an attempt's call on a
+// manager.
+type AttemptAttentionChange string
+
+const (
+	AttemptAttentionHelpRequested AttemptAttentionChange = "help_requested"
+	AttemptAttentionHelpAnswered  AttemptAttentionChange = "help_answered"
+	AttemptAttentionSuspended     AttemptAttentionChange = "suspended"
+	AttemptAttentionFlagged       AttemptAttentionChange = "flagged"
+)
+
+// Raises reports whether the change adds to what managers are waiting on.
+func (c AttemptAttentionChange) Raises() bool { return c != AttemptAttentionHelpAnswered }
+
+// AttemptAttentionChanged names the attempt whose call on a manager changed.
+type AttemptAttentionChanged struct {
+	AttemptID ExamAttemptID          `json:"attempt_id"`
+	SittingID ExamSittingID          `json:"sitting_id"`
+	ExamID    ExamID                 `json:"exam_id"`
+	Change    AttemptAttentionChange `json:"change"`
+}
+
+func (d AttemptAttentionChanged) valid() bool {
+	switch d.Change {
+	case AttemptAttentionHelpRequested, AttemptAttentionHelpAnswered, AttemptAttentionSuspended, AttemptAttentionFlagged:
+		return d.AttemptID.IsValid() && d.SittingID.IsValid() && d.ExamID.IsValid()
+	}
+	return false
+}
+
+// NewAttemptAttentionChangedEvent records a change in an attempt's call on a
+// manager.
+func NewAttemptAttentionChangedEvent(id DomainEventID, at time.Time, data AttemptAttentionChanged) (*DomainEvent, error) {
+	return newDomainEvent(id, DomainEventTopicExamAttemptAttentionChanged, at, data)
+}
+
+// AttemptAttentionChanged decodes an attention change.
+func (e *DomainEvent) AttemptAttentionChanged() (AttemptAttentionChanged, error) {
+	var data AttemptAttentionChanged
+	if err := e.Validate(); err != nil {
+		return data, err
+	}
+	if e.Topic != DomainEventTopicExamAttemptAttentionChanged || !decodeStrictDomainEventData(e.Data, &data) || !data.valid() {
+		return data, invalidModelError("DomainEvent.AttemptAttentionChanged", "domain_event", "data", "not an attention change", "")
+	}
+	return data, nil
 }
 
 // NewExamSittingEvent builds a sitting lifecycle or content-correction fact.

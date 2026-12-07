@@ -47,24 +47,25 @@ func TestNotificationStore(t *testing.T, ss store.Store) {
 	t.Run("RepeatsCollapseIntoTheOpenItem", func(t *testing.T) {
 		reader, other := saveUser(t, ctx, ss), saveUser(t, ctx, ss)
 		first := publish(t, "repeat", map[string]string{"count": "1"}, true, reader.ID)
-		require.Equal(t, []model.UserID{reader.ID}, first.Changed)
+		require.Equal(t, []model.UserID{reader.ID}, changedUsers(first))
+		require.Equal(t, page(t, reader.ID).SyncCursor, first.Changed[0].SyncCursor, "the change reports the reader's new cursor")
 
 		_, err := inbox.MarkRead(ctx, reader.ID, first.NotificationID)
 		require.NoError(t, err)
 		redelivered := publish(t, "repeat", map[string]string{"count": "1"}, true, reader.ID)
 		require.Equal(t, first.NotificationID, redelivered.NotificationID)
-		require.Empty(t, redelivered.Changed, "the same news delivered again changes nobody's inbox")
+		require.Empty(t, changedUsers(redelivered), "the same news delivered again changes nobody's inbox")
 		require.Zero(t, page(t, reader.ID).Unread)
 
 		again := publish(t, "repeat", map[string]string{"count": "2"}, true, reader.ID, other.ID)
 		require.Equal(t, first.NotificationID, again.NotificationID)
-		require.ElementsMatch(t, []model.UserID{reader.ID, other.ID}, again.Changed)
+		require.ElementsMatch(t, []model.UserID{reader.ID, other.ID}, changedUsers(again))
 		readerPage := page(t, reader.ID)
 		require.Equal(t, 1, readerPage.Unread, "news that happened again is unread again")
 		require.Equal(t, "2", readerPage.Items[0].Notification.Params["count"])
 
 		quiet := publish(t, "repeat", map[string]string{"count": "1"}, false)
-		require.ElementsMatch(t, []model.UserID{reader.ID, other.ID}, quiet.Changed)
+		require.ElementsMatch(t, []model.UserID{reader.ID, other.ID}, changedUsers(quiet))
 		_, err = inbox.MarkRead(ctx, reader.ID, first.NotificationID)
 		require.NoError(t, err)
 		require.Zero(t, page(t, reader.ID).Unread)
@@ -75,12 +76,12 @@ func TestNotificationStore(t *testing.T, ss store.Store) {
 		first := publish(t, "resolved", nil, true, reader)
 		resolved, err := inbox.Resolve(ctx, "resolved")
 		require.NoError(t, err)
-		require.Equal(t, []model.UserID{reader}, resolved.Changed)
+		require.Equal(t, []model.UserID{reader}, changedUsers(resolved))
 		require.Zero(t, page(t, reader).Unread, "a resolved item no longer counts as unread")
 
 		nothing, err := inbox.Resolve(ctx, "resolved")
 		require.NoError(t, err)
-		require.Empty(t, nothing.Changed)
+		require.Empty(t, changedUsers(nothing))
 
 		second := publish(t, "resolved", nil, true, reader)
 		require.NotEqual(t, first.NotificationID, second.NotificationID)
@@ -93,7 +94,7 @@ func TestNotificationStore(t *testing.T, ss store.Store) {
 		publish(t, "keep-b", nil, true, reader)
 		change, err := inbox.ResolveExcept(ctx, model.NotificationJobFailed, []string{"keep-a"})
 		require.NoError(t, err)
-		require.Contains(t, change.Changed, reader)
+		require.Contains(t, changedUsers(change), reader)
 		items := page(t, reader).Items
 		for _, item := range items {
 			require.Equal(t, item.Notification.GroupKey == "keep-a", !item.Notification.ResolvedAt.Valid, item.Notification.GroupKey)
@@ -180,6 +181,14 @@ func TestNotificationStore(t *testing.T, ss store.Store) {
 			Params: map[string]string{"name": "line\nbreak"}}})
 		require.ErrorAs(t, err, &invalid)
 	})
+}
+
+func changedUsers(change *store.NotificationChange) []model.UserID {
+	users := make([]model.UserID, 0, len(change.Changed))
+	for _, cursor := range change.Changed {
+		users = append(users, cursor.UserID)
+	}
+	return users
 }
 
 func notificationIDs(items []store.NotificationItem) []model.NotificationID {

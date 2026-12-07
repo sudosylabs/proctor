@@ -187,6 +187,11 @@ type fakeInbox struct {
 	changesQuery store.NotificationChangesQuery
 	dismissed    []model.NotificationID
 	markReadErr  error
+	attention    *store.NotificationSittingAttention
+	candidates   []model.UserID
+	published    []store.NotificationPublication
+	resolved     []string
+	purged       []int
 }
 
 func (f *fakeInbox) ListInbox(_ context.Context, query store.NotificationInboxQuery) (*store.NotificationInboxPage, error) {

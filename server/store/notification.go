@@ -54,6 +54,20 @@ type NotificationStore interface {
 	// unarchived role that lists the action, by user ID. It is a superset;
 	// the caller checks each one's authority at the resource.
 	ListActionCandidates(context.Context, model.Action, model.UserID, int) ([]model.UserID, error)
+	// SittingAttention counts what a sitting's managers are waiting on now.
+	// It returns ErrNotFound for an unknown sitting.
+	SittingAttention(context.Context, model.ExamSittingID) (*NotificationSittingAttention, error)
+}
+
+// NotificationSittingAttention is what the sitting notifications count. A
+// sitting that is no longer open or paused has nothing waiting.
+// NeedsAttention counts suspended candidates and unresolved integrity
+// attention; failing checks come from time, not events, so the board alone
+// shows them.
+type NotificationSittingAttention struct {
+	Live           bool
+	HelpWaiting    int64
+	NeedsAttention int64
 }
 
 // NotificationPublication is one occurrence of news for some recipients.
@@ -68,7 +82,14 @@ type NotificationPublication struct {
 // inbox changed, who get a realtime hint after commit.
 type NotificationChange struct {
 	NotificationID model.NotificationID
-	Changed        []model.UserID
+	Changed        []NotificationInboxCursor
+}
+
+// NotificationInboxCursor is a user's sync cursor after a change, in user ID
+// order within a NotificationChange.
+type NotificationInboxCursor struct {
+	UserID     model.UserID
+	SyncCursor int64
 }
 
 // NotificationItem is one notification as one reader holds it.

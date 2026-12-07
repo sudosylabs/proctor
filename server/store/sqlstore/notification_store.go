@@ -146,7 +146,11 @@ func (s *SQLNotificationStore) Publish(ctx context.Context, input *store.Notific
 		if err = trimInboxes(ctx, tx, changed, now); err != nil {
 			return nil, err
 		}
-		return &store.NotificationChange{NotificationID: open.ID, Changed: sortedUsers(changed)}, nil
+		cursors, err := inboxCursors(ctx, tx, changed)
+		if err != nil {
+			return nil, err
+		}
+		return &store.NotificationChange{NotificationID: open.ID, Changed: cursors}, nil
 	})
 }
 
@@ -315,7 +319,11 @@ func (s *SQLNotificationStore) Resolve(ctx context.Context, groupKey string) (*s
 		if err != nil {
 			return nil, err
 		}
-		return &store.NotificationChange{NotificationID: open.ID, Changed: changed}, nil
+		cursors, err := inboxCursors(ctx, tx, changed)
+		if err != nil {
+			return nil, err
+		}
+		return &store.NotificationChange{NotificationID: open.ID, Changed: cursors}, nil
 	})
 }
 
@@ -337,8 +345,34 @@ func (s *SQLNotificationStore) ResolveExcept(ctx context.Context, kind model.Not
 		if err != nil {
 			return nil, err
 		}
-		return &store.NotificationChange{Changed: changed}, nil
+		cursors, err := inboxCursors(ctx, tx, changed)
+		if err != nil {
+			return nil, err
+		}
+		return &store.NotificationChange{Changed: cursors}, nil
 	})
+}
+
+// inboxCursors reads each changed user's newest change. The caller holds
+// their inbox locks, so no later change can commit before this one.
+func inboxCursors(ctx context.Context, tx *sqlxTxWrapper, users []model.UserID) ([]store.NotificationInboxCursor, error) {
+	cursors := []store.NotificationInboxCursor{}
+	if len(users) == 0 {
+		return cursors, nil
+	}
+	var rows []struct {
+		UserID     model.UserID `db:"user_id"`
+		SyncCursor int64        `db:"sync_cursor"`
+	}
+	if err := tx.Select(ctx, &rows, `SELECT user_id, MAX(change_seq) AS sync_cursor
+		FROM notification_recipients WHERE user_id = ANY(?)
+		GROUP BY user_id ORDER BY user_id`, pq.Array(idStrings(sortedUsers(users)))); err != nil {
+		return nil, fmt.Errorf("read notification inbox cursors: %w", err)
+	}
+	for _, row := range rows {
+		cursors = append(cursors, store.NotificationInboxCursor{UserID: row.UserID, SyncCursor: row.SyncCursor})
+	}
+	return cursors, nil
 }
 
 // resolveNotifications closes locked open items. Their place in the inbox
@@ -659,4 +693,40 @@ func sortedUsers(users []model.UserID) []model.UserID {
 	sorted := slices.Clone(users)
 	slices.Sort(sorted)
 	return slices.Compact(sorted)
+}
+
+func (s *SQLNotificationStore) SittingAttention(ctx context.Context, sittingID model.ExamSittingID) (*store.NotificationSittingAttention, error) {
+	if !sittingID.IsValid() {
+		return nil, store.NewErrInvalidInput("notification", "exam_sitting_id", nil)
+	}
+	return runSQLTransaction(ctx, s.GetMaster().Begin, "count sitting attention", func(ctx context.Context,
+		tx *sqlxTxWrapper,
+	) (*store.NotificationSittingAttention, error) {
+		state, err := getOne[string](ctx, tx, "exam_sitting", sittingID.String(), `SELECT state FROM exam_sittings WHERE id = ?`, sittingID.String())
+		if err != nil {
+			return nil, err
+		}
+		result := &store.NotificationSittingAttention{Live: state == string(model.ExamSittingOpen) || state == string(model.ExamSittingPaused)}
+		if !result.Live {
+			return result, nil
+		}
+		now, err := databaseWallTime(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		cte, args := candidateStatusCTE(now, "",
+			`SELECT id, class_id, state, scheduled_start_at, opened_at FROM exam_sittings WHERE id = ?`, sittingID.String())
+		var counts struct {
+			HelpWaiting    int64 `db:"help_waiting"`
+			NeedsAttention int64 `db:"needs_attention"`
+		}
+		if err = tx.Get(ctx, &counts, cte+`
+			SELECT COUNT(*) FILTER (WHERE status.help_request_id IS NOT NULL) AS help_waiting,
+				COUNT(*) FILTER (WHERE status.suspension_id IS NOT NULL OR status.integrity_attention_count > 0) AS needs_attention
+			FROM candidate_status status`, args...); err != nil {
+			return nil, fmt.Errorf("count sitting attention: %w", err)
+		}
+		result.HelpWaiting, result.NeedsAttention = counts.HelpWaiting, counts.NeedsAttention
+		return result, nil
+	})
 }

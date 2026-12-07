@@ -37,7 +37,20 @@ type AttemptConfigurationPresentation struct {
 	AnnouncementMode   string `json:"announcement_mode"`
 	CursorStyle        string `json:"cursor_style"`
 	CursorBlinking     string `json:"cursor_blinking"`
+	// The fonts are ones the Desktop bundles. They change only how text
+	// looks; identifiers and codes keep the Desktop's own monospace font.
+	UIFontFamily        string `json:"ui_font_family"`
+	EditorFontFamily    string `json:"editor_font_family"`
+	EditorFontLigatures bool   `json:"editor_font_ligatures"`
 }
+
+var (
+	attemptUIFontFamilies     = []string{"ibm-plex-sans", "atkinson-hyperlegible", "opendyslexic", "system"}
+	attemptEditorFontFamilies = []string{
+		"ibm-plex-mono", "jetbrains-mono", "fira-code", "cascadia-code", "source-code-pro",
+		"atkinson-hyperlegible-mono", "opendyslexic-mono",
+	}
+)
 
 func (p AttemptConfigurationPresentation) Validate() error {
 	if !slices.Contains([]string{"light", "dark", "hcLight", "hcDark"}, p.ColorTheme) ||
@@ -50,7 +63,9 @@ func (p AttemptConfigurationPresentation) Validate() error {
 		!slices.Contains([]string{"auto", "on", "off"}, p.ScreenReaderMode) ||
 		!slices.Contains([]string{"auto", "verbose", "minimal"}, p.AnnouncementMode) ||
 		!slices.Contains([]string{"line", "block", "underline"}, p.CursorStyle) ||
-		!slices.Contains([]string{"blink", "smooth", "phase", "expand", "solid"}, p.CursorBlinking) {
+		!slices.Contains([]string{"blink", "smooth", "phase", "expand", "solid"}, p.CursorBlinking) ||
+		!slices.Contains(attemptUIFontFamilies, p.UIFontFamily) ||
+		!slices.Contains(attemptEditorFontFamilies, p.EditorFontFamily) {
 		return errAttemptConfiguration
 	}
 
@@ -298,7 +313,7 @@ func validateConfigurationShape(document []byte, fields int) error {
 	}
 
 	var presentation map[string]json.RawMessage
-	if json.Unmarshal(root["presentation"], &presentation) != nil || len(presentation) != 10 {
+	if json.Unmarshal(root["presentation"], &presentation) != nil || len(presentation) != 13 {
 		return errAttemptConfiguration
 	}
 
@@ -313,6 +328,9 @@ func validateConfigurationShape(document []byte, fields int) error {
 		"announcement_mode",
 		"cursor_style",
 		"cursor_blinking",
+		"ui_font_family",
+		"editor_font_family",
+		"editor_font_ligatures",
 	} {
 		if _, ok := presentation[key]; !ok {
 			return errAttemptConfiguration

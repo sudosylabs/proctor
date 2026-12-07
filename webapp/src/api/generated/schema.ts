@@ -9031,6 +9031,13 @@ export interface components {
              */
             cursor_style: "line" | "block" | "underline";
             /**
+             * @description Font for the code editor, from the fonts the Desktop bundles.
+             * @enum {string}
+             */
+            editor_font_family: "ibm-plex-mono" | "jetbrains-mono" | "fira-code" | "cascadia-code" | "source-code-pro" | "atkinson-hyperlegible-mono" | "opendyslexic-mono";
+            /** @description Whether the code editor joins character pairs such as => into ligatures, where the font has them. */
+            editor_font_ligatures: boolean;
+            /**
              * @description Editor font size, in pixels.
              * @default 14
              */
@@ -9049,6 +9056,11 @@ export interface components {
              * @enum {string}
              */
             screen_reader_mode: "auto" | "on" | "off";
+            /**
+             * @description Font for the interface, from the fonts the Desktop bundles. system uses the operating system's interface font. Identifiers and codes keep the Desktop's monospace font.
+             * @enum {string}
+             */
+            ui_font_family: "ibm-plex-sans" | "atkinson-hyperlegible" | "opendyslexic" | "system";
             /**
              * @description Interface zoom, as a percentage.
              * @default 100
@@ -20925,11 +20937,14 @@ export interface components {
                  *             "color_theme": "dark",
                  *             "cursor_blinking": "blink",
                  *             "cursor_style": "line",
+                 *             "editor_font_family": "ibm-plex-mono",
+                 *             "editor_font_ligatures": false,
                  *             "editor_font_size_px": 14,
                  *             "editor_line_height_px": 22,
                  *             "prefer_high_contrast": false,
                  *             "reduced_motion": false,
                  *             "screen_reader_mode": "auto",
+                 *             "ui_font_family": "ibm-plex-sans",
                  *             "zoom_percent": 100
                  *           }
                  *         },
@@ -22173,11 +22188,14 @@ export interface components {
                  *             "color_theme": "dark",
                  *             "cursor_blinking": "blink",
                  *             "cursor_style": "line",
+                 *             "editor_font_family": "ibm-plex-mono",
+                 *             "editor_font_ligatures": false,
                  *             "editor_font_size_px": 14,
                  *             "editor_line_height_px": 22,
                  *             "prefer_high_contrast": false,
                  *             "reduced_motion": false,
                  *             "screen_reader_mode": "auto",
+                 *             "ui_font_family": "ibm-plex-sans",
                  *             "zoom_percent": 100
                  *           }
                  *         },

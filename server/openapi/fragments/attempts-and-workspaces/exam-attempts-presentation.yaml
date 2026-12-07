@@ -97,6 +97,9 @@ components:
                   announcement_mode: auto
                   cursor_style: line
                   cursor_blinking: blink
+                  ui_font_family: ibm-plex-sans
+                  editor_font_family: ibm-plex-mono
+                  editor_font_ligatures: false
                 approved_commands:
                   - editor.action.formatDocument
                   - workbench.action.files.save
@@ -550,6 +553,9 @@ components:
         - announcement_mode
         - cursor_style
         - cursor_blinking
+        - ui_font_family
+        - editor_font_family
+        - editor_font_ligatures
       properties:
         color_theme:
           description: Color theme. hcLight and hcDark are the high-contrast themes.
@@ -613,6 +619,28 @@ components:
             - phase
             - expand
             - solid
+        ui_font_family:
+          description: Font for the interface, from the fonts the Desktop bundles. system uses the operating system's interface font. Identifiers and codes keep the Desktop's monospace font.
+          type: string
+          enum:
+            - ibm-plex-sans
+            - atkinson-hyperlegible
+            - opendyslexic
+            - system
+        editor_font_family:
+          description: Font for the code editor, from the fonts the Desktop bundles.
+          type: string
+          enum:
+            - ibm-plex-mono
+            - jetbrains-mono
+            - fira-code
+            - cascadia-code
+            - source-code-pro
+            - atkinson-hyperlegible-mono
+            - opendyslexic-mono
+        editor_font_ligatures:
+          description: Whether the code editor joins character pairs such as => into ligatures, where the font has them.
+          type: boolean
     CandidateBrowserCapability:
       description: Whether the integrated browser can be used right now. Policy details are left out when the browser is disabled.
       type: object

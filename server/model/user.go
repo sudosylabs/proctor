@@ -29,7 +29,6 @@ const (
 	UserDisplayNameMaxRunes  = 128
 	UserPersonalNameMaxRunes = 64
 	UserLocaleMaxLength      = 35
-	UserTimezoneMaxLength    = 64
 	ProfilePictureSeedLength = 64
 
 	DefaultLocale   = "en"
@@ -243,8 +242,8 @@ func (u *User) Validate() error {
 	if len(u.Locale) == 0 || len(u.Locale) > UserLocaleMaxLength || !validLocale.MatchString(u.Locale) {
 		return invalidModelError(where, "user", "locale", "has an invalid format", details)
 	}
-	if len(u.Timezone) == 0 || len(u.Timezone) > UserTimezoneMaxLength {
-		return invalidModelError(where, "user", "timezone", "has an invalid length", details)
+	if !IsTimezone(u.Timezone) {
+		return invalidModelError(where, "user", "timezone", "must be a supported time zone", details)
 	}
 	if u.ArchivedAt.Valid && u.ArchivedAt.Time.Before(u.CreatedAt) {
 		return invalidModelError(where, "user", "archived_at", "must not precede created_at", details)

@@ -10,7 +10,8 @@ package config
 import (
 	"fmt"
 	"strings"
-	"time"
+
+	"github.com/sudosylabs/proctor/server/model"
 )
 
 type MailSMTP struct {
@@ -63,7 +64,7 @@ func validateMail(mailConfig Mail, add func(string, string)) {
 	}
 
 	if zone := mailConfig.DisplayTimezone; zone != "" {
-		if _, err := time.LoadLocation(zone); err != nil || zone == "Local" {
+		if !model.IsTimezone(zone) {
 			add("mail.display_timezone", "must be empty or an IANA time zone name such as UTC or Africa/Lagos")
 		}
 	}

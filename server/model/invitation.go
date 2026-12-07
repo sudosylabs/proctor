@@ -773,8 +773,8 @@ func validateInvitationSuggestions(value InvitationProfileSuggestions) error {
 	if value.Locale != "" && (len(value.Locale) > UserLocaleMaxLength || !validLocale.MatchString(value.Locale)) {
 		return invalidModelError("validateInvitationSuggestions", "invitation", "", "locale has an invalid format", "")
 	}
-	if len(value.Timezone) > UserTimezoneMaxLength {
-		return invalidModelError("validateInvitationSuggestions", "invitation", "", "timezone is too long", "")
+	if value.Timezone != "" && !IsTimezone(value.Timezone) {
+		return invalidModelError("validateInvitationSuggestions", "invitation", "", "timezone is not supported", "")
 	}
 	return nil
 }

@@ -8,6 +8,7 @@
 package httpapi
 
 import (
+	"github.com/sudosylabs/proctor/server/app/notification"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/localization"
 	"github.com/sudosylabs/proctor/server/model"
@@ -59,6 +60,7 @@ func resourceLocalizationDefinitions() []localization.Definition {
 	definitions = append(definitions, accessPolicyLocalizationDefinitions()...)
 	definitions = append(definitions, integrityFlagSummaryLocalizationDefinitions()...)
 	definitions = append(definitions, previewSocketLocalizationDefinition())
+	definitions = append(definitions, notification.LocalizationDefinitions()...)
 	return append(definitions, auditSummaryLocalizationDefinitions()...)
 }
 

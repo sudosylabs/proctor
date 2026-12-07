@@ -66,6 +66,25 @@ func NewCurrentUserSessionsChangedEvent(userID model.UserID) (Event, error) {
 	return Event{Name: currentUserSessionsChangedMessage.name, UserID: userID, Data: data}, nil
 }
 
+type notificationsChangedData struct {
+	SchemaVersion int   `json:"schema_version"`
+	SyncCursor    int64 `json:"sync_cursor"`
+}
+
+// NewCurrentUserNotificationsChangedEvent tells the user's devices to read
+// their inbox changes; it carries the cursor so a device already there skips
+// the read.
+func NewCurrentUserNotificationsChangedEvent(userID model.UserID, syncCursor int64) (Event, error) {
+	if !userID.IsValid() || syncCursor < 0 {
+		return Event{}, errors.New("notification inbox change event requires a valid User identity and cursor")
+	}
+	data, err := json.Marshal(notificationsChangedData{SchemaVersion: 1, SyncCursor: syncCursor})
+	if err != nil {
+		return Event{}, fmt.Errorf("encode notification inbox change: %w", err)
+	}
+	return Event{Name: currentUserNotificationsChangedMessage.name, UserID: userID, Data: data}, nil
+}
+
 // NewUserSettingsChangedEvent is a content-free refetch hint; no settings or
 // client details travel.
 func NewUserSettingsChangedEvent(

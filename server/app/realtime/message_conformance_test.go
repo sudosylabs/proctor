@@ -126,8 +126,9 @@ func conformanceConstructors() map[string]func() (Event, error) {
 		"candidate.exam_activity.changed": func() (Event, error) {
 			return NewCandidateExamActivityChangedEvent(candidateID)
 		},
-		"current_user.context.changed":  func() (Event, error) { return NewCurrentUserContextChangedEvent(candidateID) },
-		"current_user.sessions.changed": func() (Event, error) { return NewCurrentUserSessionsChangedEvent(candidateID) },
+		"current_user.context.changed":       func() (Event, error) { return NewCurrentUserContextChangedEvent(candidateID) },
+		"current_user.sessions.changed":      func() (Event, error) { return NewCurrentUserSessionsChangedEvent(candidateID) },
+		"current_user.notifications.changed": func() (Event, error) { return NewCurrentUserNotificationsChangedEvent(candidateID, 1207) },
 		"invitation.changed": func() (Event, error) {
 			return NewInvitationChangedEvent(model.NewInvitationID(), model.InvitationAccepted,
 				model.RoleScopeClass, model.NewClassID().String(),

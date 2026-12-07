@@ -450,3 +450,32 @@ func (s *Service) examSittingResource(
 	}
 	return model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()}, nil
 }
+
+// CanManageSitting reports whether the user may manage the sitting now, as
+// AuthorizeSittingManage decides for a request of theirs. It records nothing,
+// so it serves background readers such as the notification inbox.
+func (s *Service) CanManageSitting(ctx context.Context, userID model.UserID, sittingID model.ExamSittingID) (bool, error) {
+	if !userID.IsValid() || !sittingID.IsValid() {
+		return false, apperror.Invalid("exam.sitting.invalid", "exam_sitting_id")
+	}
+	snapshot, err := s.sittings.Resolve(ctx, sittingID)
+	if store.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, storeErrors.Translate(err)
+	}
+	examAccess, err := s.exams.Access(ctx, snapshot.Sitting.ExamID, userID)
+	if store.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, storeErrors.Translate(err)
+	}
+	action, err := manageraccess.SelectAction(ctx, s.academicUnitMembers, userID, examAccess, model.TimeUTC(s.now()),
+		model.ActionExamSittingManage, model.ActionExamSittingManageOverride)
+	if err != nil {
+		return false, apperror.New("exam.sitting.unavailable").Wrap(err)
+	}
+	return s.authorizer.CurrentGrant(ctx, userID, action, model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()})
+}

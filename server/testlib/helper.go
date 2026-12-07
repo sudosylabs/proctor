@@ -394,8 +394,15 @@ func (s *LifecycleStore) UserSettings() store.UserSettingsStore {
 func (s *LifecycleStore) File() store.FileStore               { return nil }
 func (s *LifecycleStore) Job() store.JobStore                 { return nil }
 func (s *LifecycleStore) DomainEvent() store.DomainEventStore { return nil }
-func (s *LifecycleStore) Notification() store.NotificationStore { return nil }
-func (s *LifecycleStore) Mail() store.MailStore               { return nil }
+func (s *LifecycleStore) Notification() store.NotificationStore {
+	return lifecycleNotificationStore{}
+}
+
+// lifecycleNotificationStore lets the application graph build; a test that
+// reads an inbox panics here and should use a real store.
+type lifecycleNotificationStore struct{ store.NotificationStore }
+
+func (s *LifecycleStore) Mail() store.MailStore { return nil }
 func (s *LifecycleStore) ExternalIdentity() store.ExternalIdentityStore {
 	return lifecycleExternalIdentityStore{}
 }

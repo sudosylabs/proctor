@@ -1593,6 +1593,7 @@ components:
         - mail.test.rate_limited
         - mail.unavailable
         - mfa.required_by_policy
+        - notification.unavailable
         - onboarding_batch.duplicate
         - onboarding_import.conflict
         - onboarding_import.file_invalid

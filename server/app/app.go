@@ -31,6 +31,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/identity"
 	"github.com/sudosylabs/proctor/server/app/job"
 	"github.com/sudosylabs/proctor/server/app/mail"
+	"github.com/sudosylabs/proctor/server/app/notification"
 	"github.com/sudosylabs/proctor/server/app/onboarding"
 	"github.com/sudosylabs/proctor/server/app/people"
 	"github.com/sudosylabs/proctor/server/app/realtime"
@@ -69,6 +70,7 @@ type App struct {
 	Corrections       *correction.Service
 	StarterWorkspaces *workspace.Service
 	Users             *user.Service
+	Notifications     *notification.Service
 	Search            *search.Service
 	Counts            *administration.Counts
 	// The People resolvers name the people and records an authorized record

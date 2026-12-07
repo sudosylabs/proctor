@@ -1988,3 +1988,31 @@ func requireSittingLifecycleFor(t *testing.T, result *store.ExamSittingLifecycle
 		}, result.Transition)
 	}
 }
+
+// ScheduledExamSitting is a scheduled sitting and where it sits, for a test
+// outside this package that authorizes against one.
+type ScheduledExamSitting struct {
+	SittingID      model.ExamSittingID
+	InstitutionID  model.InstitutionID
+	AcademicUnitID model.AcademicUnitID
+}
+
+// ScheduleExamSittingFixture schedules a sitting of a new exam for a new
+// class, seeding the institution the fixture needs.
+func ScheduleExamSittingFixture(t *testing.T, ss store.Store) ScheduledExamSitting {
+	t.Helper()
+	ctx := context.Background()
+	fixture := newExamSittingFixture(t, ctx, ss)
+	start := fixture.period.StartsAt.Add(time.Hour)
+	end := start.Add(2 * time.Hour)
+	sitting, err := model.NewExamSitting(model.NewExamSittingID(), fixture.examID, fixture.revisionID, fixture.class.ID, start, end, model.ExamSittingJoinWindow{}, DatabaseNow(t, ss))
+	require.NoError(t, err)
+	openJob, deadlineJob := newExamSittingLifecycleJobs(t, sitting.ID, 1, start, end)
+	audit := saveExamSittingAudit(t, ctx, ss, fixture.actor.ID, fixture.examID, fixture.unitID)
+	_, err = ss.ExamSitting().Schedule(ctx, &store.ExamSittingSchedule{Sitting: sitting, OpenJob: openJob, DeadlineJob: deadlineJob, ActorUserID: fixture.actor.ID,
+		AuditEventID: audit.ID, AuditAt: DatabaseNow(t, ss),
+		Mail: newExamSittingMailFanout(t, fixture.actor.ID, store.ExamSittingMailScheduled, model.MailTemplateExamSittingScheduled)},
+		examCommand(fixture.actor.ID, "exam.sitting.schedule", "sitting-fixture", "sitting-fixture-"+model.NewID()))
+	require.NoError(t, err)
+	return ScheduledExamSitting{SittingID: sitting.ID, InstitutionID: fixture.institutionID, AcademicUnitID: fixture.unitID}
+}

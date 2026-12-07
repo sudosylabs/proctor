@@ -30,9 +30,9 @@ type NotificationStore interface {
 	Publish(context.Context, *NotificationPublication) (*NotificationChange, error)
 	// Resolve closes the group's open item. Without one it changes nothing.
 	Resolve(context.Context, string) (*NotificationChange, error)
-	// ResolveExcept closes the open items of a kind whose group keys are not
-	// listed, for producers that recompute the full open set.
-	ResolveExcept(context.Context, model.NotificationKind, []string) (*NotificationChange, error)
+	// ListOpenGroups pages the group keys of a kind's open items in key order,
+	// after the given key, for producers that recompute the open set.
+	ListOpenGroups(ctx context.Context, kind model.NotificationKind, after string, limit int) ([]string, error)
 
 	ListInbox(context.Context, NotificationInboxQuery) (*NotificationInboxPage, error)
 	ListChanges(context.Context, NotificationChangesQuery) (*NotificationChangesPage, error)
@@ -58,9 +58,10 @@ type NotificationStore interface {
 	// SittingAttention counts what a sitting's managers are waiting on now.
 	// It returns ErrNotFound for an unknown sitting.
 	SittingAttention(context.Context, model.ExamSittingID) (*NotificationSittingAttention, error)
-	// ListExpiringTokens returns every enabled personal access token of an
-	// enabled user that expires within the window, by the database clock.
-	ListExpiringTokens(context.Context, time.Duration) ([]NotificationExpiringToken, error)
+	// ListExpiringTokens pages, in ID order after the given ID, the enabled
+	// personal access tokens of enabled users that expire within the window,
+	// by the database clock.
+	ListExpiringTokens(ctx context.Context, within time.Duration, after model.PersonalAccessTokenID, limit int) ([]NotificationExpiringToken, error)
 	// MailFailing reports whether the newest delivery to finish failed.
 	MailFailing(context.Context) (bool, error)
 }

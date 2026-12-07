@@ -22,6 +22,7 @@ import (
 	"github.com/sudosylabs/proctor/server/app/exam/sitting"
 	"github.com/sudosylabs/proctor/server/app/notification"
 	"github.com/sudosylabs/proctor/server/app/realtime/realtimetest"
+	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/httpapi/route/routetest"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -74,6 +75,8 @@ func TestNotificationInboxIsTranslatedAndSyncs(t *testing.T) {
 	require.Equal(t, "Your access changed", page.Items[0].Title)
 	require.Equal(t, "You were given the Invigilator role.", page.Items[0].Body)
 	require.Equal(t, &notificationSubjectResponse{Type: "role_binding", ID: "b"}, page.Items[0].Subject)
+	require.JSONEq(t, `{"change":"granted","role_id":"`+role.String()+`"}`, string(mustJSON(t, page.Items[0].Params)),
+		"params carry only what the kind uses")
 	require.NotContains(t, listed.Body.String(), "read_at", "an absent instant is omitted")
 
 	changes := call(http.MethodGet, "/api/v1/users/me/notifications/changes?cursor=40&limit=1", "")
@@ -130,4 +133,13 @@ func (f *notificationInbox) Dismiss(_ context.Context, _ model.UserID, ids []mod
 
 func (f *notificationInbox) Names(context.Context, store.NotificationNameQuery) (*store.NotificationNames, error) {
 	return f.names, nil
+}
+
+func TestNotificationCountIsANumber(t *testing.T) {
+	t.Parallel()
+	item := notification.Item{NotificationItem: store.NotificationItem{Notification: model.Notification{
+		Kind: model.NotificationExamSittingHelpWaiting, Params: map[string]string{"count": "3"},
+	}}}
+	response := notificationResponseFrom(route.Request{HTTP: httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)}, &item)
+	require.JSONEq(t, `{"count":3}`, string(mustJSON(t, response.Params)))
 }

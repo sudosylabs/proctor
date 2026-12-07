@@ -23,13 +23,22 @@ type notificationSubjectResponse struct {
 	ID   string `json:"id"`
 }
 
+type notificationParamsResponse struct {
+	Count          *int64 `json:"count,omitempty"`
+	Host           string `json:"host,omitempty"`
+	RoleID         string `json:"role_id,omitempty"`
+	Change         string `json:"change,omitempty"`
+	EndedBy        string `json:"ended_by,omitempty"`
+	MailDeliveryID string `json:"mail_delivery_id,omitempty"`
+}
+
 type notificationResponse struct {
 	ID          string                       `json:"id"`
 	Kind        string                       `json:"kind"`
 	Severity    string                       `json:"severity"`
 	Title       string                       `json:"title"`
 	Body        string                       `json:"body"`
-	Params      map[string]string            `json:"params"`
+	Params      notificationParamsResponse   `json:"params"`
 	Subject     *notificationSubjectResponse `json:"subject,omitempty"`
 	CreatedAt   string                       `json:"created_at"`
 	UpdatedAt   string                       `json:"updated_at"`
@@ -267,15 +276,16 @@ func notificationResponseFrom(request route.Request, item *notification.Item) no
 		Body: route.TranslateRequest(request.HTTP, localization.Request{
 			ID: message.BodyID, TemplateData: message.Values, PluralCount: message.Count,
 		}, ""),
-		Params:      n.Params,
 		CreatedAt:   model.FormatRFC3339(n.CreatedAt),
 		UpdatedAt:   model.FormatRFC3339(n.UpdatedAt),
 		ReadAt:      retentionOptionalTime(item.ReadAt),
 		DismissedAt: retentionOptionalTime(item.DismissedAt),
 		ResolvedAt:  retentionOptionalTime(n.ResolvedAt),
 	}
-	if response.Params == nil {
-		response.Params = map[string]string{}
+	params := item.Params()
+	response.Params = notificationParamsResponse{
+		Count: params.Count, Host: params.Host, RoleID: params.RoleID,
+		Change: params.Change, EndedBy: params.EndedBy, MailDeliveryID: params.MailDeliveryID,
 	}
 	if !item.Hidden {
 		response.Subject = &notificationSubjectResponse{Type: string(n.Kind.Subject()), ID: n.SubjectID}

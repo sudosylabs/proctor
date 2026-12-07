@@ -6003,3 +6003,7 @@ CREATE TABLE notification_recipients (
 
 CREATE UNIQUE INDEX notification_recipients_change_key ON notification_recipients (user_id, change_seq);
 CREATE INDEX notification_recipients_notification_idx ON notification_recipients (notification_id);
+-- The inbox and its unread count read only undismissed rows, which the cap
+-- keeps to 500 a user; dismissed rows wait up to 30 days for purge.
+CREATE INDEX notification_recipients_inbox_idx ON notification_recipients (user_id, notification_id)
+    WHERE dismissed_at IS NULL;

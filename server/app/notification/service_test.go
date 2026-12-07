@@ -192,11 +192,11 @@ type fakeInbox struct {
 	published    []store.NotificationPublication
 	resolved     []string
 	purged       []int
-	// expiring answers ListExpiringTokens; expiringWithin and keptOpen
-	// record what the token task asked.
+	// expiring and openGroups answer the token task's reads; expiringWithin
+	// records the window it asked for.
 	expiring       []store.NotificationExpiringToken
 	expiringWithin time.Duration
-	keptOpen       []string
+	openGroups     []string
 	mailFailing    bool
 	actionsListed  []model.Action
 }

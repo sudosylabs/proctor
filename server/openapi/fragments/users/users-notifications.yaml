@@ -290,7 +290,7 @@ components:
                 title: Help requested
                 body: 2 candidates are waiting for help in Data Structures Midterm.
                 params:
-                  count: '2'
+                  count: 2
                 subject:
                   type: exam_sitting
                   id: 39kqk53i4cswfzbi7hbai1r8qg
@@ -315,7 +315,7 @@ components:
                 title: Help requested
                 body: 2 candidates are waiting for help in Data Structures Midterm.
                 params:
-                  count: '2'
+                  count: 2
                 subject:
                   type: exam_sitting
                   id: 39kqk53i4cswfzbi7hbai1r8qg
@@ -416,17 +416,7 @@ components:
           type: string
           description: One or two sentences in your preferred language.
         params:
-          type: object
-          description: >-
-            The values the text was written from, for a client that formats its own: `count` for the counted kinds,
-            `host` for an execution host, `role_id` and `change` (`granted` or `ended`) for a role change, and
-            `ended_by` (`administrator` or `account`) for an ended session, and `mail_delivery_id`, the newest failed
-            delivery, for failing mail. Values are strings; IDs and counts only,
-            never a person's name.
-          maxProperties: 8
-          additionalProperties:
-            type: string
-            maxLength: 128
+          $ref: '#/components/schemas/NotificationParams'
         subject:
           $ref: '#/components/schemas/NotificationSubject'
         created_at:
@@ -449,6 +439,38 @@ components:
           type: string
           format: date-time
           description: When what it reports was settled, for example when the last help request was answered.
+    NotificationParams:
+      type: object
+      description: >-
+        The values the text was written from, for a client that formats its own. Each kind sets only the fields
+        it uses; a hidden item has none. They hold IDs, counts and fixed words, never a person's name.
+      additionalProperties: false
+      properties:
+        count:
+          type: integer
+          format: int64
+          minimum: 0
+          description: How many, for the counted kinds.
+        host:
+          type: string
+          maxLength: 128
+          description: The execution host's name, for `execution_host.unreachable`.
+        role_id:
+          type: string
+          maxLength: 128
+          description: The role, for `account.role_changed`.
+        change:
+          type: string
+          enum: [granted, ended]
+          description: What happened to the role, for `account.role_changed`.
+        ended_by:
+          type: string
+          enum: [administrator, account]
+          description: Who ended the session, for `account.session_ended`.
+        mail_delivery_id:
+          type: string
+          maxLength: 128
+          description: The newest failed delivery, for `mail.delivery_failing`.
     NotificationSubject:
       type: object
       description: What to open for this notification. Absent when you can no longer see it.

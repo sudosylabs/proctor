@@ -81,32 +81,56 @@ func (s *Service) onRoleBindingChanged(ctx context.Context, event model.DomainEv
 }
 
 // tokenExpiry recomputes the open expiry notices: one for each enabled token
-// expiring soon, and none for a token revoked, disabled or expired since.
+// expiring soon, and none for a token revoked, disabled or expired since. It
+// reads both sets a page at a time, so its queries stay bounded however many
+// tokens there are.
 type tokenExpiry struct{ service *Service }
 
 func (s *Service) tokenExpiryTask() job.PeriodicTask {
 	return job.PeriodicTask{Name: "notification.token_expiry", Interval: time.Hour, Runner: tokenExpiry{s}}
 }
 
+func tokenExpiryGroup(id model.PersonalAccessTokenID) string {
+	return "personal_access_token:" + id.String() + ":expiring"
+}
+
 func (t tokenExpiry) Run(ctx context.Context) error {
-	tokens, err := t.service.inbox.ListExpiringTokens(ctx, tokenExpiryNotice)
-	if err != nil {
-		return err
-	}
-	open := make([]string, 0, len(tokens))
-	for _, token := range tokens {
-		id := token.ID.String()
-		group := "personal_access_token:" + id + ":expiring"
-		if err = t.service.publish(ctx, news{kind: model.NotificationTokenExpiring, group: group, subject: id},
-			[]model.UserID{token.UserID}); err != nil {
+	expiring := map[string]bool{}
+	var after model.PersonalAccessTokenID
+	for {
+		tokens, err := t.service.inbox.ListExpiringTokens(ctx, tokenExpiryNotice, after, audiencePage)
+		if err != nil {
 			return err
 		}
-		open = append(open, group)
+		for _, token := range tokens {
+			group := tokenExpiryGroup(token.ID)
+			if err = t.service.publish(ctx, news{kind: model.NotificationTokenExpiring, group: group, subject: token.ID.String()},
+				[]model.UserID{token.UserID}); err != nil {
+				return err
+			}
+			expiring[group] = true
+		}
+		if len(tokens) < audiencePage {
+			break
+		}
+		after = tokens[len(tokens)-1].ID
 	}
-	change, err := t.service.inbox.ResolveExcept(ctx, model.NotificationTokenExpiring, open)
-	if err != nil {
-		return err
+	var afterGroup string
+	for {
+		groups, err := t.service.inbox.ListOpenGroups(ctx, model.NotificationTokenExpiring, afterGroup, audiencePage)
+		if err != nil {
+			return err
+		}
+		for _, group := range groups {
+			if !expiring[group] {
+				if err = t.service.resolve(ctx, group); err != nil {
+					return err
+				}
+			}
+		}
+		if len(groups) < audiencePage {
+			return nil
+		}
+		afterGroup = groups[len(groups)-1]
 	}
-	t.service.announceChange(ctx, change)
-	return nil
 }

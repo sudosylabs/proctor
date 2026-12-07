@@ -9324,7 +9324,7 @@
                   "id": "5ebqfbnezgahdbx9oy7rfr6oro",
                   "kind": "exam_sitting.help_waiting",
                   "params": {
-                    "count": "2"
+                    "count": 2
                   },
                   "read_at": "2026-09-14T09:15:30Z",
                   "resolved_at": "2026-09-14T09:20:11Z",
@@ -9362,7 +9362,7 @@
                   "id": "5ebqfbnezgahdbx9oy7rfr6oro",
                   "kind": "exam_sitting.help_waiting",
                   "params": {
-                    "count": "2"
+                    "count": 2
                   },
                   "severity": "attention",
                   "subject": {
@@ -33542,13 +33542,7 @@
             "$ref": "#/components/schemas/NotificationKind"
           },
           "params": {
-            "additionalProperties": {
-              "maxLength": 128,
-              "type": "string"
-            },
-            "description": "The values the text was written from, for a client that formats its own: `count` for the counted kinds, `host` for an execution host, `role_id` and `change` (`granted` or `ended`) for a role change, and `ended_by` (`administrator` or `account`) for an ended session, and `mail_delivery_id`, the newest failed delivery, for failing mail. Values are strings; IDs and counts only, never a person's name.",
-            "maxProperties": 8,
-            "type": "object"
+            "$ref": "#/components/schemas/NotificationParams"
           },
           "read_at": {
             "description": "When you read it.",
@@ -33690,6 +33684,50 @@
           "onboarding_import.failed"
         ],
         "type": "string"
+      },
+      "NotificationParams": {
+        "additionalProperties": false,
+        "description": "The values the text was written from, for a client that formats its own. Each kind sets only the fields it uses; a hidden item has none. They hold IDs, counts and fixed words, never a person's name.",
+        "properties": {
+          "change": {
+            "description": "What happened to the role, for `account.role_changed`.",
+            "enum": [
+              "granted",
+              "ended"
+            ],
+            "type": "string"
+          },
+          "count": {
+            "description": "How many, for the counted kinds.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ended_by": {
+            "description": "Who ended the session, for `account.session_ended`.",
+            "enum": [
+              "administrator",
+              "account"
+            ],
+            "type": "string"
+          },
+          "host": {
+            "description": "The execution host's name, for `execution_host.unreachable`.",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "mail_delivery_id": {
+            "description": "The newest failed delivery, for `mail.delivery_failing`.",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "role_id": {
+            "description": "The role, for `account.role_changed`.",
+            "maxLength": 128,
+            "type": "string"
+          }
+        },
+        "type": "object"
       },
       "NotificationReadAllRequest": {
         "additionalProperties": false,

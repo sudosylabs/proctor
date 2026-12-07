@@ -11,6 +11,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,17 +89,20 @@ func TestNotificationStore(t *testing.T, ss store.Store) {
 		require.Equal(t, 1, page(t, reader).Unread)
 	})
 
-	t.Run("ResolveExceptKeepsTheListedGroups", func(t *testing.T) {
+	t.Run("ListsOpenGroupsOfAKindInKeyOrder", func(t *testing.T) {
 		reader := saveUser(t, ctx, ss).ID
-		publish(t, "keep-a", nil, true, reader)
-		publish(t, "keep-b", nil, true, reader)
-		change, err := inbox.ResolveExcept(ctx, model.NotificationJobFailed, []string{"keep-a"})
+		publish(t, "open-groups-a", nil, true, reader)
+		publish(t, "open-groups-b", nil, true, reader)
+		publish(t, "open-groups-c", nil, true, reader)
+		_, err := inbox.Resolve(ctx, "open-groups-b")
 		require.NoError(t, err)
-		require.Contains(t, changedUsers(change), reader)
-		items := page(t, reader).Items
-		for _, item := range items {
-			require.Equal(t, item.Notification.GroupKey == "keep-a", !item.Notification.ResolvedAt.Valid, item.Notification.GroupKey)
-		}
+		groups, err := inbox.ListOpenGroups(ctx, model.NotificationJobFailed, "open-groups-", 500)
+		require.NoError(t, err)
+		groups = slices.DeleteFunc(groups, func(g string) bool { return !strings.HasPrefix(g, "open-groups-") })
+		require.Equal(t, []string{"open-groups-a", "open-groups-c"}, groups, "a resolved group is not open")
+		next, err := inbox.ListOpenGroups(ctx, model.NotificationJobFailed, "open-groups-a", 1)
+		require.NoError(t, err)
+		require.Equal(t, []string{"open-groups-c"}, next)
 	})
 
 	t.Run("ChangesSyncAnotherDevice", func(t *testing.T) {
@@ -184,7 +188,7 @@ func TestNotificationStore(t *testing.T, ss store.Store) {
 		}
 		soon, later := token(2*time.Hour), token(40*time.Hour)
 		expiring := func() []store.NotificationExpiringToken {
-			tokens, err := inbox.ListExpiringTokens(ctx, 24*time.Hour)
+			tokens, err := inbox.ListExpiringTokens(ctx, 24*time.Hour, "", 500)
 			require.NoError(t, err)
 			return slices.DeleteFunc(tokens, func(t store.NotificationExpiringToken) bool { return t.UserID != owner.ID })
 		}

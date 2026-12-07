@@ -45,10 +45,10 @@ type AttemptConfigurationPresentation struct {
 }
 
 var (
-	attemptUIFontFamilies     = []string{"ibm-plex-sans", "atkinson-hyperlegible", "opendyslexic", "system"}
+	attemptUIFontFamilies     = []string{"ibm-plex-sans", "atkinson-hyperlegible", "lexend", "opendyslexic", "system"}
 	attemptEditorFontFamilies = []string{
 		"ibm-plex-mono", "jetbrains-mono", "fira-code", "cascadia-code", "source-code-pro",
-		"atkinson-hyperlegible-mono", "opendyslexic-mono",
+		"atkinson-hyperlegible-mono", "comic-mono",
 	}
 )
 

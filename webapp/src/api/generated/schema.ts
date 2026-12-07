@@ -9034,7 +9034,7 @@ export interface components {
              * @description Font for the code editor, from the fonts the Desktop bundles.
              * @enum {string}
              */
-            editor_font_family: "ibm-plex-mono" | "jetbrains-mono" | "fira-code" | "cascadia-code" | "source-code-pro" | "atkinson-hyperlegible-mono" | "opendyslexic-mono";
+            editor_font_family: "ibm-plex-mono" | "jetbrains-mono" | "fira-code" | "cascadia-code" | "source-code-pro" | "atkinson-hyperlegible-mono" | "comic-mono";
             /** @description Whether the code editor joins character pairs such as => into ligatures, where the font has them. */
             editor_font_ligatures: boolean;
             /**
@@ -9060,7 +9060,7 @@ export interface components {
              * @description Font for the interface, from the fonts the Desktop bundles. system uses the operating system's interface font. Identifiers and codes keep the Desktop's monospace font.
              * @enum {string}
              */
-            ui_font_family: "ibm-plex-sans" | "atkinson-hyperlegible" | "opendyslexic" | "system";
+            ui_font_family: "ibm-plex-sans" | "atkinson-hyperlegible" | "lexend" | "opendyslexic" | "system";
             /**
              * @description Interface zoom, as a percentage.
              * @default 100

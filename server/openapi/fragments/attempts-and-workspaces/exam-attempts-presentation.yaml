@@ -625,6 +625,7 @@ components:
           enum:
             - ibm-plex-sans
             - atkinson-hyperlegible
+            - lexend
             - opendyslexic
             - system
         editor_font_family:
@@ -637,7 +638,7 @@ components:
             - cascadia-code
             - source-code-pro
             - atkinson-hyperlegible-mono
-            - opendyslexic-mono
+            - comic-mono
         editor_font_ligatures:
           description: Whether the code editor joins character pairs such as => into ligatures, where the font has them.
           type: boolean

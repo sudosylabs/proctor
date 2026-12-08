@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copyright 2026 SudoSylabs
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-only
 
 # Fail when the server's go.mod pins a repository module (packages/*) at a

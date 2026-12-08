@@ -6,6 +6,7 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -183,10 +184,15 @@ func (s *Store[V]) key(key string) string {
 }
 
 func isInvalidCounterError(err error) bool {
-	message := strings.ToLower(err.Error())
-	return strings.Contains(message, "integer") ||
-		strings.Contains(message, "wrongtype") ||
-		strings.Contains(message, "overflow")
+	var response *rueidis.RedisError
+	if !errors.As(err, &response) || response.IsNil() {
+		return false
+	}
+	message := strings.TrimPrefix(response.Error(), "ERR ")
+	message, _, _ = strings.Cut(message, " script:")
+	return strings.HasPrefix(message, "WRONGTYPE ") ||
+		message == "value is not an integer or out of range" ||
+		message == "increment or decrement would overflow"
 }
 
 var (

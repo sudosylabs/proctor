@@ -151,20 +151,19 @@ func Run(t *testing.T, factory Factory) {
 			t.Skip("backend lacks TTL or atomic counters")
 		}
 		counter := store.(cache.Counter)
-		window := cache.CounterOptions{TTL: 100 * time.Millisecond}
+		window := cache.CounterOptions{TTL: time.Second}
 		value, err := counter.Add(context.Background(), "counter", 1, window)
 		require.NoError(t, err, "Add()")
 		require.Equal(t, int64(1), value, "Add()")
-		time.Sleep(50 * time.Millisecond)
 		value, err = counter.Add(context.Background(), "counter", 1, cache.CounterOptions{TTL: time.Minute})
 		require.NoError(t, err, "second Add()")
 		require.Equal(t, int64(2), value, "second Add()")
 		value, err = counter.Add(context.Background(), "counter", 0, cache.CounterOptions{})
 		require.NoError(t, err, "zero-TTL Add()")
 		require.Equal(t, int64(2), value, "zero-TTL Add()")
-		// 120ms after creation: past the original deadline, which neither a
+		// After the original window: past the original deadline, which neither a
 		// longer TTL nor a zero TTL on later increments may extend or remove.
-		time.Sleep(70 * time.Millisecond)
+		time.Sleep(window.TTL + 50*time.Millisecond)
 		value, err = counter.Add(context.Background(), "counter", 1, window)
 		require.NoError(t, err, "Add() after the window")
 		require.Equal(t, int64(1), value, "Add() after the window")

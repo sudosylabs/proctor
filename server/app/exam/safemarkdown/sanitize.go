@@ -22,6 +22,21 @@ import (
 // Sanitize keeps inert Markdown formatting and removes anything that can run
 // HTML, navigate to an unsafe scheme, or fetch remote content on its own.
 func Sanitize(value string) string {
+	// Removing markup may bring delimiters together. Require stable output
+	// before returning Markdown and keep the original text if it does not
+	// settle within the bounded number of passes.
+	cleaned := value
+	for range 3 {
+		next := sanitize(cleaned)
+		if next == cleaned {
+			return next
+		}
+		cleaned = next
+	}
+	return escapeMarkdown(value)
+}
+
+func sanitize(value string) string {
 	value, code := protectMarkdownCode(value)
 	value = removeActiveHTMLElements(value)
 	value = stripRawHTML(value)
@@ -43,7 +58,7 @@ func protectMarkdownCode(value string) (string, protectedMarkdownCode) {
 	var output strings.Builder
 	output.Grow(len(value))
 	for index := 0; index < len(value); {
-		if value[index] != '`' {
+		if value[index] != '`' || escaped(value, index) {
 			output.WriteByte(value[index])
 			index++
 			continue
@@ -76,7 +91,7 @@ func (p protectedMarkdownCode) restore(value string) string {
 func removeActiveHTMLElements(value string) string {
 	for _, tag := range []string{"script", "style", "iframe", "object", "embed", "svg", "math", "form", "video", "audio"} {
 		for {
-			lower := strings.ToLower(value)
+			lower := asciiLower(value)
 			start := findHTMLTag(lower, tag, 0)
 			if start < 0 {
 				break
@@ -115,6 +130,16 @@ func removeActiveHTMLElements(value string) string {
 	return value
 }
 
+func asciiLower(value string) string {
+	lowered := []byte(value)
+	for index, letter := range lowered {
+		if letter >= 'A' && letter <= 'Z' {
+			lowered[index] = letter + ('a' - 'A')
+		}
+	}
+	return string(lowered)
+}
+
 func findHTMLTag(lower, tag string, offset int) int {
 	needle := "<" + tag
 	for offset < len(lower) {
@@ -124,7 +149,8 @@ func findHTMLTag(lower, tag string, offset int) int {
 		}
 		found += offset
 		after := found + len(needle)
-		if after == len(lower) || lower[after] == '>' || lower[after] == '/' || unicode.IsSpace(rune(lower[after])) {
+		if !escaped(lower, found) &&
+			(after == len(lower) || lower[after] == '>' || lower[after] == '/' || unicode.IsSpace(rune(lower[after]))) {
 			return found
 		}
 		offset = after
@@ -136,15 +162,17 @@ func stripRawHTML(value string) string {
 	var output strings.Builder
 	output.Grow(len(value))
 	for index := 0; index < len(value); {
-		if strings.HasPrefix(value[index:], "<!--") {
+		if strings.HasPrefix(value[index:], "<!--") && !escaped(value, index) {
 			end := strings.Index(value[index+4:], "-->")
 			if end < 0 {
-				break
+				output.WriteString("&lt;")
+				index++
+				continue
 			}
 			index += 4 + end + 3
 			continue
 		}
-		if value[index] == '<' {
+		if value[index] == '<' && !escaped(value, index) {
 			end := strings.IndexByte(value[index+1:], '>')
 			if end >= 0 {
 				end += index + 1
@@ -211,13 +239,13 @@ func sanitizeMarkdownDestinations(value string) string {
 
 		image := value[index] == '!' && index+1 < len(value) && value[index+1] == '['
 		link := value[index] == '['
-		if image || link {
+		if (image || link) && !escaped(value, index) {
 			labelStart := index + 1
 			if image {
 				labelStart++
 			}
 
-			labelEnd := findUnescaped(value, ']', labelStart)
+			labelEnd := findLabelEnd(value, labelStart)
 			if labelEnd >= 0 {
 				label := value[labelStart:labelEnd]
 				next := labelEnd + 1
@@ -229,14 +257,14 @@ func sanitizeMarkdownDestinations(value string) string {
 								output.WriteByte('[')
 								output.WriteString(label)
 								output.WriteString("](")
-								output.WriteString(destination)
+								output.WriteString(serializeDestination(destination))
 								output.WriteByte(')')
 								index = end + 1
 								continue
 							}
 						}
 
-						output.WriteString(label)
+						output.WriteString(escapeBrackets(label))
 						index = end + 1
 						continue
 					}
@@ -244,17 +272,27 @@ func sanitizeMarkdownDestinations(value string) string {
 
 				if next < len(value) && value[next] == '[' {
 					if referenceEnd := findUnescaped(value, ']', next+1); referenceEnd >= 0 {
-						output.WriteString(label)
+						output.WriteString(escapeBrackets(label))
 						index = referenceEnd + 1
 						continue
 					}
 				}
 
 				if image {
-					output.WriteString(label)
+					output.WriteString(escapeBrackets(label))
 					index = labelEnd + 1
 					continue
 				}
+			}
+			if image {
+				output.WriteString("!\\[")
+				index += 2
+				continue
+			}
+			if link {
+				// Shortcut and collapsed references can resolve against a
+				// definition elsewhere, including inside a container.
+				output.WriteByte('\\')
 			}
 		}
 
@@ -263,6 +301,57 @@ func sanitizeMarkdownDestinations(value string) string {
 	}
 
 	return output.String()
+}
+
+func escaped(value string, index int) bool {
+	start := index
+	for start > 0 && value[start-1] == '\\' {
+		start--
+	}
+	return (index-start)%2 != 0
+}
+
+func findLabelEnd(value string, start int) int {
+	for index := start; index < len(value); index++ {
+		switch value[index] {
+		case '\\':
+			index++
+		case '[':
+			return -1
+		case ']':
+			return index
+		}
+	}
+	return -1
+}
+
+func escapeBrackets(value string) string {
+	var result strings.Builder
+	for index := range len(value) {
+		if (value[index] == '[' || value[index] == ']') && !escaped(value, index) {
+			result.WriteByte('\\')
+		}
+		result.WriteByte(value[index])
+	}
+	return result.String()
+}
+
+func serializeDestination(value string) string {
+	return strings.NewReplacer("&", "&amp;", "(", "%28", ")", "%29",
+		"[", "%5B", "]", "%5D", "<", "%3C", ">", "%3E").Replace(value)
+}
+
+func escapeMarkdown(value string) string {
+	var result strings.Builder
+	for index := range len(value) {
+		letter := value[index]
+		if letter >= '!' && letter <= '~' &&
+			!(letter >= '0' && letter <= '9' || letter >= 'A' && letter <= 'Z' || letter >= 'a' && letter <= 'z') {
+			result.WriteByte('\\')
+		}
+		result.WriteByte(letter)
+	}
+	return result.String()
 }
 
 func repeatedByte(value string, target byte) int {

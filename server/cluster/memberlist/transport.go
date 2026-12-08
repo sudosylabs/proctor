@@ -314,8 +314,14 @@ func (t *Transport) Start(ctx context.Context) error {
 		return err
 	}
 
+	network, err := newBoundedNetwork(config)
+	if err != nil {
+		return err
+	}
+	config.Transport = network
 	list, err := hashimemberlist.Create(config)
 	if err != nil {
+		_ = network.Shutdown()
 		return fmt.Errorf("create memberlist: %w", err)
 	}
 
@@ -371,6 +377,53 @@ func (t *Transport) Start(ctx context.Context) error {
 		})
 	}()
 	return nil
+}
+
+// boundedNetwork retains Memberlist's native transport, with a write
+// deadline on established outbound streams as well as a dial timeout.
+type boundedNetwork struct{ *hashimemberlist.NetTransport }
+
+func newBoundedNetwork(config *hashimemberlist.Config) (*boundedNetwork, error) {
+	attempts := 1
+	if config.BindPort == 0 {
+		// Binding TCP and UDP to the same ephemeral port can race with a
+		// different process claiming that port between the two binds.
+		attempts = 10
+	}
+	for attempt := 1; ; attempt++ {
+		network, err := hashimemberlist.NewNetTransport(&hashimemberlist.NetTransportConfig{
+			BindAddrs: []string{config.BindAddr}, BindPort: config.BindPort,
+			Logger: config.Logger, MetricLabels: config.MetricLabels,
+		})
+		if err == nil {
+			if config.BindPort == 0 {
+				config.BindPort = network.GetAutoBindPort()
+				if config.AdvertisePort == 0 {
+					config.AdvertisePort = config.BindPort
+				}
+			}
+			return &boundedNetwork{network}, nil
+		}
+		if attempt == attempts || !strings.Contains(err.Error(), "address already in use") {
+			return nil, fmt.Errorf("create memberlist network transport: %w", err)
+		}
+	}
+}
+
+func (n *boundedNetwork) DialTimeout(address string, timeout time.Duration) (net.Conn, error) {
+	return n.DialAddressTimeout(hashimemberlist.Address{Addr: address}, timeout)
+}
+
+func (n *boundedNetwork) DialAddressTimeout(address hashimemberlist.Address, timeout time.Duration) (net.Conn, error) {
+	conn, err := n.NetTransport.DialAddressTimeout(address, timeout)
+	if err != nil {
+		return nil, err
+	}
+	if err = conn.SetWriteDeadline(time.Now().Add(timeout)); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return conn, nil
 }
 
 func (t *Transport) memberlistConfig(ctx context.Context) (*hashimemberlist.Config, *admissionDelegate, error) {
@@ -559,8 +612,9 @@ func (t *Transport) Stop(ctx context.Context) error {
 		t.mu.Unlock()
 	}
 	if reliable != nil {
-		// Shutdown makes a send still inside memberlist fail; ctx bounds the wait.
-		_ = reliable.wait(ctx)
+		// Queues are closed and outbound network writes have a deadline.
+		// Join the workers even if the graceful leave budget has expired.
+		reliable.workers.Wait()
 	}
 	if ctx.Err() == nil {
 		t.discovery.withdraw(ctx)

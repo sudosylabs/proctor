@@ -43,13 +43,13 @@ func Commands(participations *participation.Service, integrity *integrity.Servic
 	}
 	cmd := commandSet{participations: participations, integrity: integrity}
 	return []websocket.Command{
-		{Name: examAttemptConnectAction, MaxBytes: websocket.MaxMessageBytes, Handle: cmd.connect},
-		{Name: examAttemptSecurityUpdateAction, MaxBytes: websocket.MaxMessageBytes, Handle: cmd.updateSecurity},
-		{Name: examAttemptRenewAction, MaxBytes: websocket.MaxMessageBytes, Handle: cmd.renew},
-		{Name: examAttemptFocusLossAction, MaxBytes: websocket.MaxMessageBytes, Handle: cmd.focusLoss},
-		{Name: examAttemptBrowserStartAction, MaxBytes: websocket.MaxMessageBytes, Handle: cmd.startBrowserActivity},
+		{Name: examAttemptConnectAction, Auth: websocket.CommandSession, MaxBytes: websocket.MaxMessageBytes, Handle: cmd.connect},
+		{Name: examAttemptSecurityUpdateAction, Auth: websocket.CommandSession, MaxBytes: websocket.MaxMessageBytes, Handle: cmd.updateSecurity},
+		{Name: examAttemptRenewAction, Auth: websocket.CommandSession, MaxBytes: websocket.MaxMessageBytes, Handle: cmd.renew},
+		{Name: examAttemptFocusLossAction, Auth: websocket.CommandSession, MaxBytes: websocket.MaxMessageBytes, Handle: cmd.focusLoss},
+		{Name: examAttemptBrowserStartAction, Auth: websocket.CommandSession, MaxBytes: websocket.MaxMessageBytes, Handle: cmd.startBrowserActivity},
 		{
-			Name: examAttemptBrowserAppendAction, MaxBytes: websocket.MaxMessageBytes,
+			Name: examAttemptBrowserAppendAction, Auth: websocket.CommandSession, MaxBytes: websocket.MaxMessageBytes,
 			Execution: websocket.Serial(func(c *websocket.Conn) websocket.Reply {
 				// No intake occurred, so this refusal has no recovery snapshot.
 				return deliveryError(c, "exam.delivery.append_rate_limited", nil)

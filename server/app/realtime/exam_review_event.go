@@ -70,10 +70,11 @@ func NewExamIntegrityDiscrepancyRecordedEvent(
 	}
 
 	return Event{
-		Name:     examIntegrityDiscrepancyRecordedMessage.name,
-		Action:   model.ActionSubmissionView,
-		Resource: model.Resource{Type: model.ResourceSubmission, ID: submissionID.String()},
-		Data:     data,
+		Name:           examIntegrityDiscrepancyRecordedMessage.name,
+		Action:         model.ActionSubmissionView,
+		ExcludedUserID: candidateID,
+		Resource:       model.Resource{Type: model.ResourceSubmission, ID: submissionID.String()},
+		Data:           data,
 	}, nil
 }
 
@@ -194,9 +195,10 @@ func newManagerExamIntegrityReviewEvent(name string, fact ExamIntegrityReviewEve
 	}
 
 	return Event{
-		Name:     name,
-		Action:   model.ActionSubmissionView,
-		Resource: model.Resource{Type: model.ResourceSubmission, ID: fact.SubmissionID.String()},
-		Data:     data,
+		Name:           name,
+		Action:         model.ActionSubmissionView,
+		ExcludedUserID: fact.CandidateID,
+		Resource:       model.Resource{Type: model.ResourceSubmission, ID: fact.SubmissionID.String()},
+		Data:           data,
 	}, nil
 }

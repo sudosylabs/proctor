@@ -1,6 +1,6 @@
 {
   "title": "Command error",
-  "description": "A refused command. sequence is the request's, or 0 when the request had none.",
+  "description": "A refused command. sequence is the request's, or 0 when the request had no usable sequence.",
   "type": "object",
   "additionalProperties": false,
   "required": [

@@ -16,6 +16,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/realtime"
 	"github.com/sudosylabs/proctor/server/internal/asyncapitest"
 	"github.com/sudosylabs/proctor/server/model"
@@ -66,8 +67,18 @@ func TestProtocolFramesMatchAsyncAPI(t *testing.T) {
 	contract.RequireFrame(t, "command_error", nextInboundResponse(t, connection))
 	connection.handleRequest(context.Background(), &Request{Sequence: 5, Action: "teleport"})
 	contract.RequireFrame(t, "command_error", nextInboundResponse(t, connection))
-	connection.enqueueError(6, "websocket.rate_limited", websocketErrorRateLimited)
-	contract.RequireFrame(t, "command_error", nextInboundResponse(t, connection))
+	for _, failure := range []struct {
+		code         apperror.Code
+		presentation websocketErrorPresentation
+	}{
+		{"websocket.rate_limited", websocketErrorRateLimited},
+		{"websocket.request.invalid", websocketErrorRequestInvalid},
+	} {
+		connection.enqueueError(-1, failure.code, failure.presentation)
+		refusal := nextInboundResponse(t, connection)
+		require.Zero(t, refusal.Sequence)
+		contract.RequireFrame(t, "command_error", refusal)
+	}
 	connection.handleRequest(context.Background(), requestWithData(t, 7, "subscribe", validInboundSubscription()))
 	contract.RequireFrame(t, "command_error", nextInboundResponse(t, connection))
 }

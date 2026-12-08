@@ -65,7 +65,7 @@ func newLocalizedTestClient(t *testing.T, fixture *attemptFixture, localizer *lo
 	logger, _ := realtimeadmissiontest.Logger(t)
 	captured := make(chan *websocket.Conn, 1)
 	commands := append(Commands(fixture.participations, fixture.integrity), websocket.Command{
-		Name: "test.capture", MaxBytes: 2,
+		Name: "test.capture", Auth: websocket.CommandSession, MaxBytes: 2,
 		Handle: func(_ context.Context, c *websocket.Conn, _ websocket.Request) websocket.Reply {
 			captured <- c
 			return websocket.Reply{}

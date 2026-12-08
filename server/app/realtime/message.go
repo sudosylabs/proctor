@@ -20,18 +20,24 @@ type message struct {
 
 var (
 	declaredMessages = map[string]message{}
-	declaredNames    = map[string]struct{}{}
+	declaredNames    = map[string]bool{}
 )
 
 // declare panics on a repeated key, so the mistake fails before the server
 // starts.
-func declare(key, name string) message {
+func declare(key, name string) message { return declareAudience(key, name, false) }
+
+// declareExcludingSubject marks manager messages whose resource audience
+// must exclude their subject. Candidate copies use an explicit user target.
+func declareExcludingSubject(key, name string) message { return declareAudience(key, name, true) }
+
+func declareAudience(key, name string, excludeSubject bool) message {
 	if _, exists := declaredMessages[key]; exists {
 		panic(fmt.Sprintf("realtime message %q is declared twice", key))
 	}
 	declared := message{key: key, name: name}
 	declaredMessages[key] = declared
-	declaredNames[name] = struct{}{}
+	declaredNames[name] = declaredNames[name] || excludeSubject
 	return declared
 }
 
@@ -80,20 +86,20 @@ var (
 	candidateExamSittingLifecycleMessage      = declare("exam_sitting_lifecycle_changed_for_candidate", "exam_sitting_lifecycle_changed")
 	examSittingContentCorrectedMessage        = declare("exam_sitting_content_corrected", "exam_sitting_content_corrected")
 	candidateExamSittingCorrectionMessage     = declare("exam_sitting_content_corrected_for_candidate", "exam_sitting_content_corrected")
-	examAttemptConnectionOpenedMessage        = declare("exam_attempt_connection_opened", "exam_attempt_connection_opened")
-	examAttemptConnectionClosedMessage        = declare("exam_attempt_connection_closed", "exam_attempt_connection_closed")
-	examAttemptSuspendedMessage               = declare("exam_attempt_suspended", "exam_attempt_suspended")
-	examAttemptReallowedMessage               = declare("exam_attempt_reallowed", "exam_attempt_reallowed")
+	examAttemptConnectionOpenedMessage        = declareExcludingSubject("exam_attempt_connection_opened", "exam_attempt_connection_opened")
+	examAttemptConnectionClosedMessage        = declareExcludingSubject("exam_attempt_connection_closed", "exam_attempt_connection_closed")
+	examAttemptSuspendedMessage               = declareExcludingSubject("exam_attempt_suspended", "exam_attempt_suspended")
+	examAttemptReallowedMessage               = declareExcludingSubject("exam_attempt_reallowed", "exam_attempt_reallowed")
 	examAttemptAccessSuspendedMessage         = declare("exam_attempt_access_suspended", "exam_attempt_access_suspended")
 	examAttemptAccessReallowedMessage         = declare("exam_attempt_access_reallowed", "exam_attempt_access_reallowed")
 	examAttemptWorkspaceChangedMessage        = declare("exam_attempt_workspace_changed", "exam_attempt_workspace_changed")
 	examAttemptFocusWarningMessage            = declare("exam_attempt_focus_warning", "exam_attempt_focus_warning")
 	examAttemptScreenClipsRequestedMessage    = declare("exam_attempt_screen_clips_requested", "exam_attempt_screen_clips_requested")
-	examAttemptIntegrityFlaggedMessage        = declare("exam_attempt_integrity_flagged", "exam_attempt_integrity_flagged")
-	examAttemptHelpRequestedMessage           = declare("exam_attempt_help_requested", "exam_attempt_help_requested")
-	examAttemptHelpAnsweredMessage            = declare("exam_attempt_help_answered", "exam_attempt_help_answered")
+	examAttemptIntegrityFlaggedMessage        = declareExcludingSubject("exam_attempt_integrity_flagged", "exam_attempt_integrity_flagged")
+	examAttemptHelpRequestedMessage           = declareExcludingSubject("exam_attempt_help_requested", "exam_attempt_help_requested")
+	examAttemptHelpAnsweredMessage            = declareExcludingSubject("exam_attempt_help_answered", "exam_attempt_help_answered")
 	candidateExamAttemptHelpAnsweredMessage   = declare("exam_attempt_help_answered_for_candidate", "exam_attempt_help_answered")
-	examAttemptSubmittedMessage               = declare("exam_attempt_submitted", "exam_attempt_submitted")
+	examAttemptSubmittedMessage               = declareExcludingSubject("exam_attempt_submitted", "exam_attempt_submitted")
 	candidateExamAttemptSubmittedMessage      = declare("exam_attempt_submitted_for_candidate", "exam_attempt_submitted")
 	examAttemptAssistantTurnStartedMessage    = declare("exam_attempt_assistant_turn_started", "exam_attempt_assistant_turn_started")
 	examAttemptAssistantTextDeltaMessage      = declare("exam_attempt_assistant_text_delta", "exam_attempt_assistant_text_delta")
@@ -103,10 +109,10 @@ var (
 	examAttemptAssistantUnavailableMessage    = declare("exam_attempt_assistant_unavailable", "exam_attempt_assistant_unavailable")
 	examAttemptAssistantSessionStartedMessage = declare("exam_attempt_assistant_session_started", "exam_attempt_assistant_session_started")
 	examAttemptAssistantSessionEndedMessage   = declare("exam_attempt_assistant_session_ended", "exam_attempt_assistant_session_ended")
-	examIntegrityDiscrepancyRecordedMessage   = declare("exam_integrity_discrepancy_recorded", "exam_integrity_discrepancy_recorded")
-	examIntegrityReviewChangedMessage         = declare("exam_integrity_review_changed", "exam_integrity_review_changed")
-	examIntegrityReviewFinalizedMessage       = declare("exam_integrity_review_finalized", "exam_integrity_review_finalized")
-	examStudentResultReleasedMessage          = declare("exam_student_result_released", "exam_student_result_released")
+	examIntegrityDiscrepancyRecordedMessage   = declareExcludingSubject("exam_integrity_discrepancy_recorded", "exam_integrity_discrepancy_recorded")
+	examIntegrityReviewChangedMessage         = declareExcludingSubject("exam_integrity_review_changed", "exam_integrity_review_changed")
+	examIntegrityReviewFinalizedMessage       = declareExcludingSubject("exam_integrity_review_finalized", "exam_integrity_review_finalized")
+	examStudentResultReleasedMessage          = declareExcludingSubject("exam_student_result_released", "exam_student_result_released")
 	candidateExamStudentResultReleasedMessage = declare("exam_student_result_released_for_candidate", "exam_student_result_released")
 	sittingSubmissionsChangedMessage          = declare("exam_sitting.submissions.changed", "exam_sitting.submissions.changed")
 	examCountsChangedMessage                  = declare("exam.counts.changed", "exam.counts.changed")

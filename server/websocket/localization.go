@@ -24,6 +24,7 @@ const (
 	websocketErrorActionUnknown       websocketErrorPresentation = "action_unknown"
 	websocketErrorRequestInvalid      websocketErrorPresentation = "request_invalid"
 	websocketErrorRateLimited         websocketErrorPresentation = "rate_limited"
+	websocketErrorCommandDenied       websocketErrorPresentation = "command_denied"
 	websocketErrorSubscriptionDenied  websocketErrorPresentation = "subscription_denied"
 	websocketErrorSubscriptionFailed  websocketErrorPresentation = "subscription_failed"
 	websocketErrorSubscriptionInvalid websocketErrorPresentation = "subscription_invalid"
@@ -34,6 +35,7 @@ var websocketErrorMessages = map[websocketErrorPresentation]localizedMessage{
 	websocketErrorActionUnknown:       {id: "websocket.error.action.unknown", fallback: "Unknown WebSocket action."},
 	websocketErrorRequestInvalid:      {id: "websocket.error.request.invalid", fallback: "Invalid WebSocket request."},
 	websocketErrorRateLimited:         {id: "websocket.error.rate_limited", fallback: "Too many WebSocket requests. Retry shortly."},
+	websocketErrorCommandDenied:       {id: "websocket.error.command.denied", fallback: "WebSocket command denied."},
 	websocketErrorSubscriptionDenied:  {id: "websocket.error.subscription.denied", fallback: "WebSocket subscription denied."},
 	websocketErrorSubscriptionFailed:  {id: "websocket.error.subscription.failed", fallback: "WebSocket subscription failed."},
 	websocketErrorSubscriptionInvalid: {id: "websocket.error.subscription.invalid", fallback: "Invalid subscription."},

@@ -37,15 +37,16 @@ const (
 // Event is a wire event. Each connection stamps its own Sequence, which never
 // crosses the cluster transport.
 type Event struct {
-	binding   *bindingSlot
-	ID        string          `json:"id"`
-	Event     string          `json:"event"`
-	Sequence  int64           `json:"sequence"`
-	UserID    string          `json:"user_id,omitempty"`
-	SessionID string          `json:"-"`
-	Action    model.Action    `json:"action,omitempty"`
-	Resource  Resource        `json:"resource,omitempty"`
-	Data      json.RawMessage `json:"data,omitempty"`
+	binding        *bindingSlot
+	excludedUserID string
+	ID             string          `json:"id"`
+	Event          string          `json:"event"`
+	Sequence       int64           `json:"sequence"`
+	UserID         string          `json:"user_id,omitempty"`
+	SessionID      string          `json:"-"`
+	Action         model.Action    `json:"action,omitempty"`
+	Resource       Resource        `json:"resource,omitempty"`
+	Data           json.RawMessage `json:"data,omitempty"`
 }
 
 // Resource is the wire form of an authorization resource. It is a separate
@@ -90,6 +91,10 @@ func (e *Event) ValidateForPublish() error {
 	}
 	if e.UserID != "" && !model.UserID(e.UserID).IsValid() {
 		return errors.New("websocket event user ID is invalid")
+	}
+
+	if e.excludedUserID != "" && (!model.UserID(e.excludedUserID).IsValid() || e.Action == "" || e.UserID != "") {
+		return errors.New("websocket exclusion requires an authorized resource and a valid subject")
 	}
 
 	if e.SessionID != "" && (!model.SessionID(e.SessionID).IsValid() || e.UserID == "") {

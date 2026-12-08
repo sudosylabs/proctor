@@ -79,10 +79,11 @@ func newManagerHelpEvent(
 		return Event{}, err
 	}
 	return Event{
-		Name:     name,
-		Action:   model.ActionExamSittingView,
-		Resource: model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()},
-		Data:     data,
+		Name:           name,
+		Action:         model.ActionExamSittingView,
+		ExcludedUserID: candidateID,
+		Resource:       model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()},
+		Data:           data,
 	}, nil
 }
 

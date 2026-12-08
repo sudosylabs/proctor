@@ -96,6 +96,10 @@ func TestAdministratorRecoveryStore(t *testing.T, ss store.Store, probes ...Admi
 	before, err := ss.PasswordCredential().GetByUser(ctx, installed.Administrator.ID)
 	require.NoError(t, err)
 
+	claim, err := issueUserToken(t, ss, ctx, newUserToken(installed.Administrator, model.UserTokenPasswordReset),
+		userTokenAudit("authentication.password_reset.request", installed.Administrator.ID.String(), installed.Institution.ID.String()))
+	require.NoError(t, err)
+
 	input := &store.AdministratorRecovery{ //nolint:gosec // G101: fixture recovery input, not a credential.
 		InstitutionID:      installed.Institution.ID,
 		UserID:             installed.Administrator.ID,
@@ -120,6 +124,14 @@ func TestAdministratorRecoveryStore(t *testing.T, ss store.Store, probes ...Admi
 	activeMFA, err := ss.MFA().GetByUser(ctx, installed.Administrator.ID)
 	require.NoError(t, err)
 	require.True(t, activeMFA.IsActive())
+	_, err = ss.UserToken().ConsumePasswordReset(ctx, passwordResetCompletion(t, installed.Administrator, claim.TokenHash,
+		"synthetic-unused-password-hash", model.NowUTC(),
+		userTokenCompletionAudit("authentication.password_reset.complete", installed.Institution.ID.String())))
+	require.True(t, store.IsNotFound(err), "the pre-recovery claim cannot replace the recovered password: %v", err)
+	newClaim, err := issueUserToken(t, ss, ctx, newUserToken(installed.Administrator, model.UserTokenPasswordReset),
+		userTokenAudit("authentication.password_reset.request", installed.Administrator.ID.String(), installed.Institution.ID.String()))
+	require.NoError(t, err)
+	require.NotEqual(t, claim.ID, newClaim.ID)
 	events, listErr := ss.Audit().List(ctx, store.AuditListOptions{
 		Actions: []string{"authentication.administrator_recovery"}, Limit: 10,
 		Visibility: store.AuditVisibilityScope{InstitutionWide: true},

@@ -373,19 +373,8 @@ func (s SQLPasswordCredentialStore) Remove(
 			credential.UpdatedAt,
 			at,
 		), model.OptionalTimeFrom(latestTime(credential.CreatedAt, at))
-		if _, err = tx.Exec(
-			ctx,
-			`UPDATE user_tokens
-			SET updated_at = GREATEST(updated_at, ?), archived_at = GREATEST(created_at, ?)
-			WHERE user_id = ?
-				AND purpose = 'password_reset'
-				AND archived_at IS NULL
-				AND consumed_at IS NULL`,
-			at,
-			at,
-			input.UserID.String(),
-		); err != nil {
-			return nil, fmt.Errorf("invalidate password recovery state: %w", err)
+		if err = archiveOutstandingPasswordResets(ctx, tx, input.UserID, at); err != nil {
+			return nil, err
 		}
 
 		rows, hashes, fenced, err := revokeUserSessionsForAuthenticationMethod(ctx, tx, input.UserID.String(), "password", "", at, input.RevocationReason)
@@ -743,3 +732,14 @@ func revokeUserSessionsForAuthenticationMethod(
 }
 
 func normalizeProviderID(value string) string { return strings.ToLower(strings.TrimSpace(value)) }
+
+func archiveOutstandingPasswordResets(ctx context.Context, tx *sqlxTxWrapper, userID model.UserID, at time.Time) error {
+	_, err := tx.Exec(ctx, `UPDATE user_tokens
+		SET updated_at = GREATEST(updated_at, ?), archived_at = GREATEST(created_at, ?)
+		WHERE user_id = ? AND purpose = 'password_reset' AND archived_at IS NULL AND consumed_at IS NULL`,
+		at, at, userID.String())
+	if err != nil {
+		return fmt.Errorf("invalidate password recovery state: %w", err)
+	}
+	return nil
+}

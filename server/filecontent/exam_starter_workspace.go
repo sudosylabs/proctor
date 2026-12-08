@@ -94,11 +94,7 @@ func (c *Content) RemoveStarterWorkspaceObject(ctx context.Context, objectID mod
 	if c == nil || c.filesystem == nil || !objectID.IsValid() {
 		return fmt.Errorf("invalid Starter Workspace object identity")
 	}
-	err := c.filesystem.Remove(ctx, starterWorkspaceObjectKey(objectID), vfs.RemoveOptions{})
-	if errors.Is(err, vfs.ErrNotFound) {
-		return nil
-	}
-	return sanitize("remove Starter Workspace object", err)
+	return c.removeVerified(ctx, starterWorkspaceObjectKey(objectID), "Starter Workspace object")
 }
 
 func starterWorkspaceObjectKey(objectID model.StarterWorkspaceObjectID) string {

@@ -62,7 +62,7 @@ func TestMissingSTARTTLSOfferIsTemporary(t *testing.T) {
 	})
 	sender, err := mailsmtp.New(mailsmtp.Config{
 		Address: address, Security: mailsmtp.SecuritySTARTTLS,
-		Username: "test-user", Password: "test-credential", Authentication: mailsmtp.AuthenticationPlain,
+		Username: "test-user", Password: t.Name(), Authentication: mailsmtp.AuthenticationPlain,
 		Timeout: 2 * time.Second, MessageIDDomain: "example.test",
 	})
 	if err != nil {

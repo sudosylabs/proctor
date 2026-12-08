@@ -19,6 +19,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha1" //nolint:gosec // G505: RFC 6238 TOTP uses HMAC-SHA1, the algorithm authenticator apps implement.
+	"crypto/subtle"
 	"encoding/base32"
 	"encoding/binary"
 	"encoding/json"
@@ -279,7 +280,7 @@ func verifyTOTP(
 		if err != nil {
 			return 0, false
 		}
-		if expected == code {
+		if subtle.ConstantTimeCompare([]byte(expected), []byte(code)) == 1 {
 			return timeStep, true
 		}
 	}

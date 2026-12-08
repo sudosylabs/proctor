@@ -19,7 +19,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/model"
 )
 
@@ -92,7 +91,7 @@ func (s *Service) checkLoginRateLimit(
 		return authenticationAttemptReceipt{}, RateLimitUnavailableAppError(err)
 	}
 	if limited {
-		return authenticationAttemptReceipt{}, apperror.New("authentication.rate_limited")
+		return authenticationAttemptReceipt{}, RateLimitedAppError(settings.Window)
 	}
 	return receipt, nil
 }

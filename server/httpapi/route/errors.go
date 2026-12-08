@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/logging"
@@ -247,8 +248,12 @@ func WriteError(writer http.ResponseWriter, request *http.Request, err error) {
 
 	if failure, ok := apperror.As(err); ok {
 		mapping := applicationErrorMappings[failure.Code()]
-		if mapping.retryAfter > 0 {
-			writer.Header().Set("Retry-After", strconv.Itoa(mapping.retryAfter))
+		retryAfter := int64(mapping.retryAfter)
+		if delay := failure.RetryAfter(); delay > 0 {
+			retryAfter = int64((delay-1)/time.Second) + 1
+		}
+		if retryAfter > 0 {
+			writer.Header().Set("Retry-After", strconv.FormatInt(retryAfter, 10))
 		}
 
 		problem := problemFromApplicationFailure(request, failure)

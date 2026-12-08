@@ -151,7 +151,7 @@ func (s *Service) checkAccountRecoveryRateLimit(
 		return RateLimitUnavailableAppError(err)
 	}
 	if limited {
-		return apperror.New("authentication.rate_limited")
+		return RateLimitedAppError(settings.Window)
 	}
 	return nil
 }

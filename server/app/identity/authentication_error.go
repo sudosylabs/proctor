@@ -15,6 +15,8 @@
 package identity
 
 import (
+	"time"
+
 	"github.com/sudosylabs/proctor/server/app/apperror"
 )
 
@@ -36,6 +38,12 @@ func authenticationUnavailable(err error) error {
 // unavailable, rather than admitting it unbounded.
 func RateLimitUnavailableAppError(err error) error {
 	return apperror.New("authentication.rate_limit_unavailable").Wrap(err)
+}
+
+// RateLimitedAppError attaches the fixed-window upper bound. Cache adapters
+// return the count but do not expose the remaining time on the window.
+func RateLimitedAppError(window time.Duration) error {
+	return apperror.New("authentication.rate_limited").WithRetryAfter(window)
 }
 
 func appErrorCode(err error) string {

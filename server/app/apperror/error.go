@@ -14,6 +14,7 @@ package apperror
 import (
 	"errors"
 	"strings"
+	"time"
 )
 
 // Code is a dotted snake_case `<domain>[.<subdomain>].<condition>` name such
@@ -24,9 +25,10 @@ type Code string
 // Error is a transport-neutral application failure; only its code and fields
 // are safe to show a caller.
 type Error struct {
-	code   Code
-	fields map[string]string
-	cause  error
+	code       Code
+	fields     map[string]string
+	cause      error
+	retryAfter time.Duration
 }
 
 // New panics if code is empty.
@@ -87,6 +89,15 @@ func (e *Error) WithFields(fields map[string]string) *Error {
 	}
 	return e
 }
+
+// WithRetryAfter carries an application-supplied retry delay.
+func (e *Error) WithRetryAfter(delay time.Duration) *Error {
+	e.retryAfter = delay
+	return e
+}
+
+// RetryAfter returns the positive delay before a caller should retry, if known.
+func (e *Error) RetryAfter() time.Duration { return max(e.retryAfter, 0) }
 
 // Wrap attaches a cause that is for operators only and must never be
 // serialized to a client.

@@ -166,7 +166,7 @@ func (s *Service) checkPublicRegistrationAttempt(ctx context.Context, registrant
 		return apperror.New("authentication.rate_limit_unavailable").Wrap(err)
 	}
 	if limited {
-		return apperror.New("authentication.rate_limited")
+		return identity.RateLimitedAppError(s.recoveryLimit().Window)
 	}
 
 	return nil

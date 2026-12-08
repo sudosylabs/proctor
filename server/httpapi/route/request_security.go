@@ -9,7 +9,6 @@ package route
 
 import (
 	"errors"
-	"mime"
 	"net/http"
 	"strings"
 
@@ -64,12 +63,22 @@ func RequireJSONMediaType(request *http.Request) error {
 	if len(values) != 1 {
 		return errors.New("one application/json Content-Type is required")
 	}
-	mediaType, params, err := mime.ParseMediaType(values[0])
-	if err != nil || mediaType != "application/json" {
+	// Accept only the small grammar used by JSON clients. Bound whitespace
+	// as well as tokens before scanning the header.
+	const maximumContentTypeBytes = 128
+	raw := values[0]
+	if len(raw) > maximumContentTypeBytes || strings.IndexFunc(raw, func(r rune) bool { return r > 127 }) >= 0 {
 		return errors.New("application/json Content-Type is required")
 	}
-	for key, value := range params {
-		if key != "charset" || !strings.EqualFold(value, "utf-8") {
+	mediaType, parameter, hasParameter := strings.Cut(raw, ";")
+	if !strings.EqualFold(strings.Trim(mediaType, " \t"), "application/json") {
+		return errors.New("application/json Content-Type is required")
+	}
+	if hasParameter {
+		key, value, found := strings.Cut(parameter, "=")
+		value = strings.Trim(value, " \t")
+		if !found || !strings.EqualFold(strings.Trim(key, " \t"), "charset") ||
+			(!strings.EqualFold(value, "utf-8") && !strings.EqualFold(value, `"utf-8"`)) {
 			return errors.New("JSON supports only an optional UTF-8 charset")
 		}
 	}

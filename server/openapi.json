@@ -15303,7 +15303,7 @@
               "cascadia-code",
               "source-code-pro",
               "atkinson-hyperlegible-mono",
-              "opendyslexic-mono"
+              "comic-mono"
             ],
             "type": "string"
           },
@@ -15347,6 +15347,7 @@
             "enum": [
               "ibm-plex-sans",
               "atkinson-hyperlegible",
+              "lexend",
               "opendyslexic",
               "system"
             ],

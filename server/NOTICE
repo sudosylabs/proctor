@@ -403,6 +403,9 @@ Corresponding Proctor paths:
 - server/app/identity/diagnostics.go
 - server/integration/authentication_integration_test.go
 - server/app/identity/account_recovery.go
+- server/app/identity/account_token_inspection.go
+- server/app/identity/password_reset.go
+- server/app/identity/email_verification.go
 - server/integration/account_recovery_integration_test.go
 - server/app/identity/session_management.go
 - server/app/identity/personal_access_token.go
@@ -1115,3 +1118,7 @@ their upstream license and notice texts. See LICENSES/release-dependencies.json
 for the exact dependency versions and their corresponding complete texts in
 LICENSES/release/. The sqlx v1.4.0, React 19.3.1 and React DOM 19.3.1 notices are
 included in that inventory.
+
+The corresponding source of Memberlist v0.7.0 (MPL-2.0) is available at
+https://github.com/hashicorp/memberlist/tree/v0.7.0
+The inventory also lists the corresponding source of other MPL dependencies.

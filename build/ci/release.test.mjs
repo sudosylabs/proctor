@@ -1,4 +1,4 @@
-// Copyright 2026 SudoSylabs
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import assert from "node:assert/strict";
@@ -142,6 +142,16 @@ test("the local and release images share one package recipe and Dockerfile", asy
   assert.match(container, /\$\(call package-linux,/);
   const dockerfiles = await readdir(new URL("../docker/", import.meta.url));
   assert.deepEqual(dockerfiles.filter((name) => name !== "Dockerfile.buildenv").sort(), ["Dockerfile.release"]);
+});
+
+test("the release artifact job builds without restoring dependency caches", async () => {
+  const ci = await readFile(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const setup = await readFile(new URL("../../.github/actions/setup/action.yml", import.meta.url), "utf8");
+  const release = /^  release:\n([\s\S]*?)(?=^  \w|$(?![\s\S]))/m.exec(ci)?.[1];
+  assert.ok(release);
+  assert.match(release, /uses: \.\/\.github\/actions\/setup[\s\S]*?cache: "false"[\s\S]*?run: make VERSION=.* dist/);
+  assert.match(setup, /cache: \$\{\{ inputs\.cache \}\}/);
+  assert.match(setup, /package-manager-cache: \$\{\{ inputs\.cache \}\}/);
 });
 
 test("checksum manifests are written and strictly verified without platform tools", async (t) => {

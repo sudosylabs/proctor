@@ -108,23 +108,25 @@ E2E_ARGS ?=
 PROCTOR_UID ?= $(shell id -u 2>/dev/null || printf 1000)
 PROCTOR_GID ?= $(shell id -g 2>/dev/null || printf 1000)
 
-PROCTOR_POSTGRES_IMAGE ?= postgres:16.6-alpine3.20@sha256:1e59919c179e296eaf3cc701f4d50bab5c393d7ed9746c188c9d519489c998dc
-PROCTOR_REDIS_IMAGE ?= redis:7.2.15-alpine3.21@sha256:05a97a479bc73de66f087dc05b569010772880f778cc8671fa6b8aadee32e5c6
-# MinIO no longer publishes images; Chainguard's free tier serves only a daily
-# `latest`, so the digest (MinIO RELEASE.2026-10-23T20-06-51Z) is the version.
-PROCTOR_MINIO_IMAGE ?= cgr.dev/chainguard/minio:latest@sha256:cee9a8e35885e93f14b3cb32960e5017aff74e2adfb52ba87c65003b0163886b
-PROCTOR_MAILPIT_IMAGE ?= axllent/mailpit:v1.30.5@sha256:b868afa176bfd6cce2323ea316cd99ccad77915e51e595748f6d786700ecf109
-PROCTOR_PROMETHEUS_IMAGE ?= prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996
-PROCTOR_GRAFANA_IMAGE ?= grafana/grafana:12.1.1@sha256:a1701c2180249361737a99a01bc770db39381640e4d631825d38ff4535efa47d
-PROCTOR_LOKI_IMAGE ?= grafana/loki:3.5.3@sha256:3165cecce301ce5b9b6e3530284b080934a05cd5cafac3d3d82edcb887b45ecd
-PROCTOR_OTEL_IMAGE ?= otel/opentelemetry-collector-contrib:0.145.0@sha256:a7343f01869071ea3f4c5e1e97df1bb1b3c4d5c77247db80e053a80b9df530c4
-PROCTOR_JAEGER_IMAGE ?= jaegertracing/jaeger:2.22.0@sha256:836b967b5abcf1f7758066aa6b348619267a2f1459f72d472840570f9bd88a17
-PROCTOR_HAPROXY_IMAGE ?= haproxy:3.2.7-alpine@sha256:3b80483d47e1c7d1fc7eb4b9104f33d9a51259769be299eb675524dca2bc8157
+# Read the Compose defaults so Dependabot updates both Compose and Make users.
+compose-image = $(shell sed -n 's|^.*image: .*{$(1):-\([^}]*\)}[[:space:]]*$$|\1|p' "$(ROOT_DIR)/build/compose/compose-$(2).yaml" | head -n 1)
+PROCTOR_POSTGRES_IMAGE ?= $(call compose-image,PROCTOR_POSTGRES_IMAGE,dependencies)
+PROCTOR_REDIS_IMAGE ?= $(call compose-image,PROCTOR_REDIS_IMAGE,dependencies)
+PROCTOR_MINIO_IMAGE ?= $(call compose-image,PROCTOR_MINIO_IMAGE,dependencies)
+PROCTOR_MAILPIT_IMAGE ?= $(call compose-image,PROCTOR_MAILPIT_IMAGE,dependencies)
+PROCTOR_PROMETHEUS_IMAGE ?= $(call compose-image,PROCTOR_PROMETHEUS_IMAGE,observability)
+PROCTOR_GRAFANA_IMAGE ?= $(call compose-image,PROCTOR_GRAFANA_IMAGE,observability)
+PROCTOR_LOKI_IMAGE ?= $(call compose-image,PROCTOR_LOKI_IMAGE,observability)
+PROCTOR_OTEL_IMAGE ?= $(call compose-image,PROCTOR_OTEL_IMAGE,observability)
+PROCTOR_JAEGER_IMAGE ?= $(call compose-image,PROCTOR_JAEGER_IMAGE,observability)
+PROCTOR_HAPROXY_IMAGE ?= $(call compose-image,PROCTOR_HAPROXY_IMAGE,cluster)
 
-PROCTOR_GO_IMAGE ?= golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0
-PROCTOR_BUILDENV_IMAGE ?= proctor-buildenv:go$(GO_VERSION)-node26.8.1
+PROCTOR_GO_IMAGE ?= golang:$(GO_VERSION)-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff
+NODE_VERSION := $(strip $(shell cat "$(ROOT_DIR)/webapp/.nvmrc"))
+PROCTOR_NODE_IMAGE ?= node:$(NODE_VERSION)-bookworm-slim@sha256:367679cf9792759492a486e4aa4b421764d71a9546a6dae8aab81a99eb797b3e
+PROCTOR_BUILDENV_IMAGE ?= proctor-buildenv:go$(GO_VERSION)-node$(NODE_VERSION)
 PROCTOR_RUNTIME_IMAGE ?= proctor:dev
-PROCTOR_TRIVY_IMAGE ?= aquasec/trivy:0.75.0@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa
+PROCTOR_TRIVY_IMAGE ?= $(shell awk '$$1 == "FROM" { print $$2; exit }' "$(ROOT_DIR)/build/scanner/Dockerfile")
 PROCTOR_BUILDENV_RUN_FLAGS ?=
 
 DEV_CONFIG_DIR := $(DEV_DIR)/config
@@ -152,9 +154,9 @@ DEBUG_PROFILE ?= cpu
 TEST_DIAGNOSTICS := "$(ROOT_DIR)/build/scripts/test-diagnostics"
 TEST_DIAGNOSTIC_CONTEXT = "$(ROOT_DIR)" "$(DEBUG_MODULE)" "$(DEBUG_PACKAGE)" "$(DEBUG_TEST)" "$(DEV_DIAGNOSTICS_DIR)"
 
-DEPENDENCIES_COMPOSE := $(ROOT_DIR)/build/compose/dependencies.yaml
-OBSERVABILITY_COMPOSE := $(ROOT_DIR)/build/compose/observability.yaml
-CLUSTER_COMPOSE := $(ROOT_DIR)/build/compose/cluster.yaml
+DEPENDENCIES_COMPOSE := $(ROOT_DIR)/build/compose/compose-dependencies.yaml
+OBSERVABILITY_COMPOSE := $(ROOT_DIR)/build/compose/compose-observability.yaml
+CLUSTER_COMPOSE := $(ROOT_DIR)/build/compose/compose-cluster.yaml
 
 DEV_COMPOSE = PROCTOR_COMPOSE_PROJECT_NAME='$(PROCTOR_COMPOSE_PROJECT_NAME)' \
 	PROCTOR_POSTGRES_PORT='$(PROCTOR_POSTGRES_PORT)' \

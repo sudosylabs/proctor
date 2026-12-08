@@ -5,8 +5,11 @@
 
 buildenv: ## Build the exact Go and Node maintainer environment.
 	$(DOCKER) build --file "$(ROOT_DIR)/build/docker/Dockerfile.buildenv" \
+		--build-arg NODE_IMAGE='$(PROCTOR_NODE_IMAGE)' \
 		--build-arg GO_IMAGE='$(PROCTOR_GO_IMAGE)' \
 		--tag "$(PROCTOR_BUILDENV_IMAGE)" "$(ROOT_DIR)"
+	test "$$($(DOCKER) run --rm "$(PROCTOR_BUILDENV_IMAGE)" node --version)" = "v$(NODE_VERSION)"
+	test "$$($(DOCKER) run --rm "$(PROCTOR_BUILDENV_IMAGE)" go env GOVERSION)" = "go$(GO_VERSION)"
 
 buildenv-check: buildenv ## Run the hermetic product gate in the pinned maintainer environment.
 	$(DOCKER) run --rm --user '$(PROCTOR_UID):$(PROCTOR_GID)' \

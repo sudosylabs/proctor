@@ -1,4 +1,4 @@
-// Copyright 2026 SudoSylabs
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import assert from "node:assert/strict";
@@ -34,7 +34,9 @@ test("the release and scheduled scans share the pinned make recipe", async () =>
   const container = await readFile(new URL("../make/container.mk", import.meta.url), "utf8");
   const release = await readFile(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8");
   const scan = await readFile(new URL("../../.github/workflows/container-scan.yml", import.meta.url), "utf8");
-  assert.match(config, /^PROCTOR_TRIVY_IMAGE \?= aquasec\/trivy:\d+\.\d+\.\d+@sha256:[a-f0-9]{64}$/m);
+  assert.match(config, /^PROCTOR_TRIVY_IMAGE \?=.*build\/scanner\/Dockerfile/m);
+  const scanner = await readFile(new URL("../scanner/Dockerfile", import.meta.url), "utf8");
+  assert.match(scanner, /^FROM aquasec\/trivy:\d+\.\d+\.\d+@sha256:[a-f0-9]{64}$/m);
   assert.match(container, /build\/ci\/container-scan\.mjs/);
   assert.match(scan, /make container\b/);
   assert.match(scan, /make container-scan\b/);

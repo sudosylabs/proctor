@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copyright 2026 SudoSylabs
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-only
 
 set -eu
@@ -20,6 +20,8 @@ mkdir -p "$package_dir/deploy/systemd"
 cp "$root/deploy/README.md" "$package_dir/deploy/README.md"
 cp "$root/deploy/systemd/proctor.service" "$package_dir/deploy/systemd/proctor.service"
 cp "$root/LICENSING.md" "$package_dir/LICENSING.md"
+cp "$root/SECURITY.md" "$package_dir/SECURITY.md"
+cp "$root/deploy/proctor-release.pub" "$package_dir/deploy/proctor-release.pub"
 {
     printf 'version=%s\n' "$version"
     printf 'commit=%s\n' "$commit"

@@ -10,6 +10,7 @@ package commands
 import (
 	"archive/tar"
 	"compress/gzip"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +22,9 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/sudosylabs/proctor/server/desktoprelease"
+	"github.com/sudosylabs/proctor/server/model"
 )
 
 type archiveOptions struct {
@@ -35,8 +39,32 @@ func newReleaseCommand() *cobra.Command {
 		Use:   "release",
 		Short: "Build reproducible Proctor release artifacts",
 	}
-	command.AddCommand(newReleaseArchiveCommand())
+	command.AddCommand(newReleaseArchiveCommand(), newDesktopAdmissionCommand())
 	return command
+}
+
+func newDesktopAdmissionCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "desktop-admission",
+		Short: "Report the verified platform catalog used for protected Attempts",
+		Args:  cobra.NoArgs,
+		RunE: func(command *cobra.Command, _ []string) error {
+			builds, err := desktoprelease.VerifiedCatalog()
+			if err != nil {
+				return err
+			}
+			platforms := map[model.DesktopPlatform]bool{
+				model.DesktopPlatformDarwin: false, model.DesktopPlatformLinux: false, model.DesktopPlatformWindows: false,
+			}
+			for _, build := range builds {
+				platforms[build.Platform] = true
+			}
+			return json.NewEncoder(command.OutOrStdout()).Encode(struct {
+				SchemaVersion           int                            `json:"schema_version"`
+				ProtectedAttemptCatalog map[model.DesktopPlatform]bool `json:"protected_attempt_catalog"`
+			}{SchemaVersion: 1, ProtectedAttemptCatalog: platforms})
+		},
+	}
 }
 
 func newReleaseArchiveCommand() *cobra.Command {

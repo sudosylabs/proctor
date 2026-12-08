@@ -553,14 +553,22 @@ func (s *Authorizer) accumulateBindingScope(
 			return resolveErr
 		}
 
-		if !principal.AcademicUnitID.IsZero() {
-			if _, withinCeiling := resolved.academicUnitID[principal.AcademicUnitID]; !withinCeiling {
-				return nil
+		root := model.AcademicUnitID(binding.ScopeID)
+		if ceiling := principal.AcademicUnitID; !ceiling.IsZero() {
+			if _, withinCeiling := resolved.academicUnitID[ceiling]; !withinCeiling {
+				narrower, err := s.deps.Resolver.resolve(ctx, model.Resource{Type: model.ResourceAcademicUnit, ID: ceiling.String()})
+				if err != nil {
+					return err
+				}
+				if _, withinBinding := narrower.academicUnitID[root]; !withinBinding {
+					return nil
+				}
+				root = ceiling
 			}
 		}
 
 		constraint.InstitutionID = resolved.institutionID
-		unitRoots[model.AcademicUnitID(binding.ScopeID)] = struct{}{}
+		unitRoots[root] = struct{}{}
 	case model.RoleScopeClass:
 		if !definition.AcceptsResource(model.ResourceClass) {
 			return nil

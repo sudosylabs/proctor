@@ -263,10 +263,13 @@ func TestAccessScopeConstraintsAreBoundedAndRespectPATCeiling(t *testing.T) {
 	institutionID := model.NewInstitutionID()
 	rootID := model.NewAcademicUnitID()
 	childID := model.NewAcademicUnitID()
+	unrelated := model.NewAcademicUnitID()
 	roleID := model.RoleID(model.NewID())
 	userID := model.NewUserID()
 	resolver, err := NewScopeResolver(ScopeResolverDependencies{Institutions: &accessInstitutionStoreFake{institution: &model.Institution{ID: institutionID}}, AcademicUnits: &accessAcademicUnitStoreFake{ancestors: map[string][]*model.AcademicUnit{
-		childID.String(): {{ID: rootID, InstitutionID: institutionID}, {ID: childID, InstitutionID: institutionID}},
+		rootID.String():    {{ID: rootID, InstitutionID: institutionID}},
+		childID.String():   {{ID: rootID, InstitutionID: institutionID}, {ID: childID, InstitutionID: institutionID}},
+		unrelated.String(): {{ID: unrelated, InstitutionID: institutionID}},
 	}}, Classes: &accessClassStoreFake{}, Users: &accessUserStoreFake{}, ClassMembers: &accessClassMemberStoreFake{}, Exams: &accessExamAuthoringStoreFake{}, Sittings: &accessExamSittingStoreFake{}, Submissions: &accessExamSubmissionStoreFake{}, AcademicPeriods: &accessAcademicPeriodStoreFake{}})
 	require.NoError(t, err)
 	authorization, err := NewAuthorizer(AuthorizerDependencies{Roles: &accessRoleStoreFake{roles: []*model.Role{{ID: roleID, Permissions: []string{string(model.ActionAcademicUnitView)}}}}, Bindings: &accessRoleBindingStoreFake{bindings: []*model.RoleBinding{{RoleID: roleID, UserID: userID, ScopeType: model.RoleScopeAcademicUnit, ScopeID: childID.String()}}}, Resolver: resolver, Audit: decisionAuditor()})
@@ -286,6 +289,17 @@ func TestAccessScopeConstraintsAreBoundedAndRespectPATCeiling(t *testing.T) {
 	require.Len(t, query.AcademicUnitRootIDs, 1)
 	require.Equal(t, childID, query.AcademicUnitRootIDs[0])
 	require.False(t, query.InstitutionWide)
+	binding := authorization.deps.Bindings.(*accessRoleBindingStoreFake).bindings[0]
+	binding.ScopeID = rootID.String()
+	principal.AcademicUnitID = childID
+	query, err = authorization.GrantedScopes(t.Context(), principal, model.ActionAcademicUnitView, model.ResourceAcademicUnit)
+	require.NoError(t, err)
+	require.Equal(t, []model.AcademicUnitID{childID}, query.AcademicUnitRootIDs)
+	principal.AcademicUnitID = unrelated
+	query, err = authorization.GrantedScopes(t.Context(), principal, model.ActionAcademicUnitView, model.ResourceAcademicUnit)
+	require.NoError(t, err)
+	require.Empty(t, query.AcademicUnitRootIDs)
+
 	principal.CredentialScopes = []string{string(model.ActionClassView)}
 	query, err = authorization.GrantedScopes(context.Background(), principal, model.ActionAcademicUnitView, model.ResourceAcademicUnit)
 	require.NoError(t, err, "ceiling query=%#v err", query)

@@ -132,10 +132,20 @@ cancellation, and retry where a type explicitly supports it. They never show
 the raw command, checkpoint, result, deduplication key, claim token, internal
 error, mail body, file content or student work.
 
-`job.view` protects safe inspection, and `job.manage` protects cancellation
-and retry. Neither action lets anyone create arbitrary Job Types, and neither
+`job.view` protects safe inspection. Cancellation and retry require
+`job.manage` and a recently verified Session. Neither action lets anyone create arbitrary Job Types, and neither
 grants access to a payload that belongs to a domain, such as an onboarding
 roster.
+
+## Recover domain events
+
+A recovery pass requeues stranded facts and preserves the dispatch Job's
+subscriber checkpoint. An unreadable fact is parked and re-checked after a
+day so a node that can read it can resume delivery. A fact that reaches the
+recovery attempt limit stays parked for operator investigation.
+
+The metrics endpoint reports `proctor_outbox_oldest_undelivered_age_seconds`
+and `proctor_outbox_parked` after the first recovery pass.
 
 ## Treat mail as its own durable domain
 

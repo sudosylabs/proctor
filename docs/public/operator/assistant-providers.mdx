@@ -57,8 +57,8 @@ Use `Kind: "openai_compatible"` for vLLM, Ollama and LiteLLM.
   Enable `ToolChoice` after testing the installed server and model; leave it
   off for versions that reject or ignore it.
 - **Either:** set `APIKey` only if you put the server behind an
-  authenticating proxy. Use TLS between Proctor and the server, even inside
-  your network, because prompts carry candidates' work.
+  authenticating proxy. Use HTTPS between Proctor and the server, including on an internal network,
+  because prompts carry candidates' work. HTTP is available for loopback development.
 
 ### Hosted vendors
 
@@ -87,7 +87,8 @@ doesn't support usually makes every request fail, so start conservative.
 
 ## Check a provider before an Exam uses it
 
-1. Save the provider settings and restart the nodes.
+1. Save the provider settings. Check that each serving node has applied the
+   new Assistant revision in installation status before using the provider.
 2. Ask a System Administrator to create an
    [assistant profile](../institution-admin/assistant-profiles.mdx) that
    names the provider and a model.
@@ -117,5 +118,15 @@ Submission: when an Attempt is sealed, any running turn is cancelled and
 recorded first.
 
 API keys appear in configuration only, and `proctor config get` redacts
-them. Rotate a key by replacing it in the file or the secret store and
-restarting the nodes.
+them. Update the persisted Assistant settings with the new key on standard
+input. For the first provider in the list, run this from the service's
+configuration environment:
+
+```sh
+proctor config set Assistant.Providers.0.APIKey < /run/secrets/proctor-assistant-key-next
+```
+
+Check the new Assistant revision on every serving node in installation
+status, then run a practice turn with the provider. Retire the old key after
+the nodes have applied the revision and the new key works. The nodes reload
+the Assistant settings without a restart.

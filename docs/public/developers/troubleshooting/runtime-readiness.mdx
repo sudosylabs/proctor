@@ -49,12 +49,12 @@ command path and cached versions are up to date.
 
 ```sh
 docker compose \
-  -f build/compose/dependencies.yaml \
-  -f build/compose/observability.yaml \
+  -f build/compose/compose-dependencies.yaml \
+  -f build/compose/compose-observability.yaml \
   ps
 docker compose \
-  -f build/compose/dependencies.yaml \
-  -f build/compose/observability.yaml \
+  -f build/compose/compose-dependencies.yaml \
+  -f build/compose/compose-observability.yaml \
   logs --no-color --tail=100 postgres redis minio
 ```
 

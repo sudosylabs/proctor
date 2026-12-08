@@ -32,8 +32,8 @@ Work out which of the three is wrong before you clear or repair anything.
 Check the container and the end of its logs first:
 
 ```sh
-docker compose -f build/compose/dependencies.yaml ps postgres
-docker compose -f build/compose/dependencies.yaml \
+docker compose -f build/compose/compose-dependencies.yaml ps postgres
+docker compose -f build/compose/compose-dependencies.yaml \
   logs --no-color --tail=100 postgres
 ```
 
@@ -59,10 +59,10 @@ on purpose, against a new baseline. Read
 Check that the service is reachable:
 
 ```sh
-docker compose -f build/compose/dependencies.yaml ps redis
-docker compose -f build/compose/dependencies.yaml \
+docker compose -f build/compose/compose-dependencies.yaml ps redis
+docker compose -f build/compose/compose-dependencies.yaml \
   logs --no-color --tail=100 redis
-docker compose -f build/compose/dependencies.yaml \
+docker compose -f build/compose/compose-dependencies.yaml \
   exec redis redis-cli ping
 ```
 
@@ -86,7 +86,7 @@ contain:
 
 ```sh
 curl --fail --silent --show-error http://127.0.0.1:19000/minio/health/live
-docker compose -f build/compose/dependencies.yaml \
+docker compose -f build/compose/compose-dependencies.yaml \
   logs --no-color --tail=100 minio
 make -C server integration-s3
 ```

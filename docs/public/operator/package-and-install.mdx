@@ -34,19 +34,37 @@ any checkout into a supported release.
 
 ## Verify a release you received
 
-1. Get the archive or image, and its checksum or manifest, through the release
-   channel you chose.
-2. Check the archive's SHA-256 before you extract it. For an image, select it
-   by tag and digest, not by a tag alone, since a tag can move.
-3. Run `proctor version --json`. Keep the version, commit, build time and Go
-   version in your deployment records.
-4. Check that `BUILD_METADATA` and `webapp/dist/webapp-build.json` belong to
-   the same commit as the binary.
-5. Copy the configuration example. Never edit the extracted example in place
-   and use it as your active file with secrets in it.
+Download the intended [GitHub release](https://github.com/sudosylabs/proctor/releases).
+Get `proctor-release.pub` from the [Proctor security policy](https://github.com/sudosylabs/proctor/blob/main/SECURITY.md),
+using a channel you already trust. Compare its fingerprint with the value
+below before using it to verify the manifest.
+
+```sh
+openssl pkey -pubin -in proctor-release.pub -outform DER | openssl dgst -sha256
+# 6f3f3af7a1f9ff01cfe5c93f61920990d56f573c54583c7f043e3e1f146b9166
+cosign verify-blob --key proctor-release.pub --insecure-ignore-tlog \
+  --bundle SHA256SUMS.sigstore.json SHA256SUMS
+sha256sum --check --strict SHA256SUMS
+```
+
+Download the assets named in the manifest to check them all. For a container,
+verify the image at the signed digest and use that reference in your deployment.
+
+```sh
+cosign verify --key proctor-release.pub --insecure-ignore-tlog "$(cat image-digest.txt)"
+```
+
+The release uses a pinned key without a transparency log. Check the source
+commit in the signed provenance, then record the installed build identity
+with `proctor version --json`.
 
 At startup, Proctor checks the hosted build identity. If it doesn't match the
 binary, the server stops before it becomes ready.
+
+The packaged `desktop-admission.json` reports which platforms have a
+verified Desktop build for protected Attempts in that server release. A
+serving installation can further restrict those builds through its Desktop
+compatibility policy.
 
 ## Install files the service can't change
 
@@ -59,7 +77,3 @@ Don't run the service from a source checkout it can write to. Don't let the
 service account replace its own executable or hosted application. To deploy a
 new version, install another complete matched set and restart, as a planned
 and reviewed change.
-
-{/* TODO(operator-release-verification): Define the signed release-manifest and
-artifact-signature policy before describing authenticity verification beyond
-the implemented SHA-256 and embedded build-identity checks. */}

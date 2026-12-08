@@ -74,6 +74,23 @@ func (s SQLExamAuthoringStore) FindCopy(ctx context.Context, command *store.Comm
 	return result.Value, nil
 }
 
+func (s SQLExamAuthoringStore) ReplayCopy(ctx context.Context, command *store.CommandIdempotency, audit store.ExamCopyReplay) (*store.ExamAuthoringSnapshot, error) {
+	if !audit.SourceExamID.IsValid() || !audit.CreateAuditEventID.IsValid() || !audit.SourceAuditEventID.IsValid() ||
+		audit.CreateAuditEventID == audit.SourceAuditEventID || audit.AuditAt.IsZero() {
+		return nil, store.NewErrInvalidInput("exam", "copy_replay_audit", nil)
+	}
+	result, err := replayIdempotentMutation(ctx, s.SQLStore, "replay exam copy", idempotentMutation[*store.ExamAuthoringSnapshot]{
+		command:        command,
+		auditEventID:   audit.CreateAuditEventID,
+		decode:         decodeExamCopyOutcome,
+		completeReplay: completeExamCopyReplay(audit),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result.Value, nil
+}
+
 func decodeExamCopyOutcome(data []byte) (*store.ExamAuthoringSnapshot, error) {
 	var outcome examAuthoringOutcome
 	if err := decodeOutcome(data, &outcome); err != nil {
@@ -102,29 +119,34 @@ func (s SQLExamAuthoringStore) CommitCopy(
 		},
 		encode: encodeExamAuthoringOutcome,
 		decode: decodeExamCopyOutcome,
-		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, snapshot *store.ExamAuthoringSnapshot, originalAuditID string) error {
-			for _, auditID := range []model.AuditEventID{input.CreateAuditEventID, input.SourceAuditEventID} {
-				encoded, encodeErr := model.EncodeAuditData(map[string]any{
-					"exam_id":                 snapshot.Exam.ID.String(),
-					"source_exam_id":          input.SourceExamID.String(),
-					"idempotency_replayed":    true,
-					"original_audit_event_id": originalAuditID,
-				})
-				if encodeErr != nil {
-					return encodeErr
-				}
-				if _, completeErr := completeAuditEvent(ctx, tx, auditID, model.AuditStatusSuccess, "", encoded, input.AuditAt); completeErr != nil {
-					return completeErr
-				}
-			}
-			return nil
-		},
+		completeReplay: completeExamCopyReplay(store.ExamCopyReplay{
+			SourceExamID: input.SourceExamID, CreateAuditEventID: input.CreateAuditEventID,
+			SourceAuditEventID: input.SourceAuditEventID, AuditAt: input.AuditAt,
+		}),
 	})
 	if err != nil {
 		return nil, err
 	}
 
 	return &store.ExamAuthoringCommandResult{Value: result.Value, Replayed: result.Replayed}, nil
+}
+
+func completeExamCopyReplay(audit store.ExamCopyReplay) func(context.Context, *sqlxTxWrapper, *store.ExamAuthoringSnapshot, string) error {
+	return func(ctx context.Context, tx *sqlxTxWrapper, snapshot *store.ExamAuthoringSnapshot, originalAuditID string) error {
+		encoded, err := model.EncodeAuditData(map[string]any{
+			"exam_id": snapshot.Exam.ID.String(), "source_exam_id": audit.SourceExamID.String(),
+			"idempotency_replayed": true, "original_audit_event_id": originalAuditID,
+		})
+		if err != nil {
+			return err
+		}
+		for _, id := range []model.AuditEventID{audit.CreateAuditEventID, audit.SourceAuditEventID} {
+			if _, err = completeAuditEvent(ctx, tx, id, model.AuditStatusSuccess, "", encoded, audit.AuditAt); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 }
 
 func validateExamCopyCommit(input *store.ExamCopyCommit) error {

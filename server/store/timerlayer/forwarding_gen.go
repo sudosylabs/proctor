@@ -375,6 +375,7 @@ const (
 	methodReconcileExpiry                          methodName = "reconcile_expiry"
 	methodReconcileFailedDeliveries                methodName = "reconcile_failed_deliveries"
 	methodReconcileMail                            methodName = "reconcile_mail"
+	methodReconcileSittingAttention                methodName = "reconcile_sitting_attention"
 	methodReconcileSubmission                      methodName = "reconcile_submission"
 	methodReconcileSystemAdministratorRole         methodName = "reconcile_system_administrator_role"
 	methodRecordBatchDuplicate                     methodName = "record_batch_duplicate"
@@ -406,6 +407,7 @@ const (
 	methodReplaceRecoveryCodes                     methodName = "replace_recovery_codes"
 	methodReplaceRekeyTarget                       methodName = "replace_rekey_target"
 	methodReplayAdministration                     methodName = "replay_administration"
+	methodReplayCopy                               methodName = "replay_copy"
 	methodReplayIssue                              methodName = "replay_issue"
 	methodReportSecurityPreflight                  methodName = "report_security_preflight"
 	methodRequestHelp                              methodName = "request_help"
@@ -2090,6 +2092,12 @@ func (s *timedExamAuthoringStore) FindCopy(arg0 context.Context, arg1 *store.Com
 	})
 }
 
+func (s *timedExamAuthoringStore) ReplayCopy(arg0 context.Context, arg1 *store.CommandIdempotency, arg2 store.ExamCopyReplay) (*store.ExamAuthoringSnapshot, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodReplayCopy), func(callCtx context.Context) (*store.ExamAuthoringSnapshot, error) {
+		return s.next.ReplayCopy(callCtx, arg1, arg2)
+	})
+}
+
 func (s *timedExamAuthoringStore) CommitCopy(arg0 context.Context, arg1 *store.ExamCopyCommit, arg2 *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateExamAuthoring, methodCommitCopy), func(callCtx context.Context) (*store.ExamAuthoringCommandResult, error) {
 		return s.next.CommitCopy(callCtx, arg1, arg2)
@@ -3722,8 +3730,8 @@ func (s *timedJobStore) DeleteTerminalHistory(arg0 context.Context, arg1 *store.
 	})
 }
 
-func (s *timedDomainEventStore) RecoverDispatches(arg0 context.Context, arg1 int) (int, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateDomainEvent, methodRecoverDispatches), func(callCtx context.Context) (int, error) {
+func (s *timedDomainEventStore) RecoverDispatches(arg0 context.Context, arg1 int) (store.DomainEventRecovery, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateDomainEvent, methodRecoverDispatches), func(callCtx context.Context) (store.DomainEventRecovery, error) {
 		return s.next.RecoverDispatches(callCtx, arg1)
 	})
 }
@@ -3809,6 +3817,12 @@ func (s *timedNotificationStore) ListExamManagers(arg0 context.Context, arg1 mod
 func (s *timedNotificationStore) ListActionCandidates(arg0 context.Context, arg1 model.Action, arg2 model.UserID, arg3 int) ([]model.UserID, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodListActionCandidates), func(callCtx context.Context) ([]model.UserID, error) {
 		return s.next.ListActionCandidates(callCtx, arg1, arg2, arg3)
+	})
+}
+
+func (s *timedNotificationStore) ReconcileSittingAttention(arg0 context.Context, arg1 *store.NotificationSittingProjection) (*store.NotificationChange, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodReconcileSittingAttention), func(callCtx context.Context) (*store.NotificationChange, error) {
+		return s.next.ReconcileSittingAttention(callCtx, arg1)
 	})
 }
 

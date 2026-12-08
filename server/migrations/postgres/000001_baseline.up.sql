@@ -261,9 +261,18 @@ CREATE TABLE domain_events (
     topic varchar(64) NOT NULL,
     data jsonb NOT NULL,
     occurred_at timestamptz NOT NULL,
+    recovery_attempts integer NOT NULL DEFAULT 0 CHECK (recovery_attempts >= 0),
+    parked_at timestamptz,
+    park_reason varchar(32) NOT NULL DEFAULT '',
+    CONSTRAINT domain_events_park_check CHECK (
+        (parked_at IS NULL AND park_reason = '') OR
+        (parked_at IS NOT NULL AND park_reason IN ('unreadable_event', 'recovery_limit'))
+    ),
     CONSTRAINT domain_events_id_canonical_check CHECK (id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
     CONSTRAINT domain_events_data_check CHECK (jsonb_typeof(data) = 'object' AND octet_length(data::text) <= 4096)
 );
+
+CREATE INDEX domain_events_occurred_idx ON domain_events (occurred_at, id);
 
 -- ---------------------------------------------------------------------------
 -- Identity domain

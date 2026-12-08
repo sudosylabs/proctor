@@ -10,6 +10,7 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -70,52 +71,85 @@ func (s *SQLDomainEventStore) Delete(ctx context.Context, id model.DomainEventID
 	return nil
 }
 
-// RecoverDispatches brings stranded facts back into the queue. An existing
-// job keeps its subscriber checkpoint and gets one new attempt per recovery.
-func (s *SQLDomainEventStore) RecoverDispatches(ctx context.Context, limit int) (int, error) {
+const domainEventRecoveryLimit = 24
+
+// RecoverDispatches isolates unreadable facts, retains their bytes and
+// checkpoint, and gives later facts an independent chance to recover.
+func (s *SQLDomainEventStore) RecoverDispatches(ctx context.Context, limit int) (store.DomainEventRecovery, error) {
 	if limit < 1 || limit > 100 {
-		return 0, store.NewErrInvalidInput("domain_event", "recovery_limit", nil)
+		return store.DomainEventRecovery{}, store.NewErrInvalidInput("domain_event", "recovery_limit", nil)
 	}
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "recover domain event dispatches", func(
 		ctx context.Context, tx *sqlxTxWrapper,
-	) (int, error) {
+	) (store.DomainEventRecovery, error) {
+		var result store.DomainEventRecovery
 		now, err := databaseWallTime(ctx, tx)
 		if err != nil {
-			return 0, err
+			return result, err
 		}
 		var rows []struct {
-			EventID string         `db:"event_id"`
-			JobID   sql.NullString `db:"job_id"`
+			domainEventRow
+			JobID      sql.NullString `db:"job_id"`
+			Recoveries int            `db:"recovery_attempts"`
 		}
-		err = tx.Select(ctx, &rows, `SELECT e.id AS event_id, latest.id AS job_id FROM domain_events e
+		err = tx.Select(ctx, &rows, `SELECT e.id, e.topic, e.data, e.occurred_at, e.recovery_attempts, latest.id AS job_id
+			FROM domain_events e
 			LEFT JOIN LATERAL (
 				SELECT j.id, j.status, j.completed_at FROM jobs j
 				WHERE j.type = 'domain_event.dispatch' AND j.dedupe_key = e.id
 				ORDER BY j.created_at DESC, j.id DESC LIMIT 1
 			) latest ON TRUE
-			WHERE latest.id IS NULL OR (
-				latest.status IN ('failed', 'canceled') AND latest.completed_at <= ?
-			)
-			ORDER BY COALESCE(latest.completed_at, e.occurred_at), e.id LIMIT ?
-			FOR UPDATE OF e SKIP LOCKED`, now.Add(-time.Hour), limit)
+			WHERE (e.parked_at IS NULL OR (e.park_reason = 'unreadable_event' AND e.parked_at <= ?))
+				AND (latest.id IS NULL OR (
+					latest.status IN ('failed', 'canceled') AND latest.completed_at <= ?
+				))
+			ORDER BY e.parked_at NULLS FIRST, COALESCE(latest.completed_at, e.occurred_at), e.id LIMIT ?
+			FOR UPDATE OF e SKIP LOCKED`, now.Add(-24*time.Hour), now.Add(-time.Hour), limit)
 		if err != nil {
-			return 0, err
+			return result, err
 		}
-		queued := 0
 		for _, row := range rows {
-			changed, recoverErr := recoverDomainEventDispatch(ctx, tx, row.EventID, row.JobID, now)
+			event, decodeErr := row.model()
+			reason := ""
+			switch {
+			case errors.Is(decodeErr, store.ErrInvalidState):
+				reason = "unreadable_event"
+			case decodeErr != nil:
+				return result, decodeErr
+			case row.Recoveries >= domainEventRecoveryLimit:
+				reason = "recovery_limit"
+			}
+			if reason != "" {
+				if _, err = tx.Exec(ctx, `UPDATE domain_events SET parked_at=?, park_reason=? WHERE id=?`, now, reason, row.ID); err != nil {
+					return result, fmt.Errorf("park domain event: %w", err)
+				}
+				continue
+			}
+			changed, recoverErr := recoverDomainEventDispatch(ctx, tx, event, row.JobID, now)
 			if recoverErr != nil {
-				return 0, recoverErr
+				return result, recoverErr
 			}
 			if changed {
-				queued++
+				if _, err = tx.Exec(ctx, `UPDATE domain_events SET recovery_attempts=recovery_attempts+1,
+					parked_at=NULL, park_reason='' WHERE id=?`, row.ID); err != nil {
+					return result, fmt.Errorf("record domain event recovery: %w", err)
+				}
+				result.Queued++
 			}
 		}
-		return queued, nil
+		var oldest sql.NullTime
+		if err = tx.Get(ctx, &oldest, `SELECT MIN(occurred_at) FROM domain_events`); err != nil {
+			return result, fmt.Errorf("read oldest domain event: %w", err)
+		}
+		if err = tx.Get(ctx, &result.Parked, `SELECT COUNT(*) FROM domain_events WHERE parked_at IS NOT NULL`); err != nil {
+			return result, fmt.Errorf("count parked domain events: %w", err)
+		}
+		result.OldestAt = model.TimeUTC(oldest.Time)
+		return result, nil
 	})
 }
 
-func recoverDomainEventDispatch(ctx context.Context, tx *sqlxTxWrapper, eventID string, jobID sql.NullString, now time.Time) (bool, error) {
+func recoverDomainEventDispatch(ctx context.Context, tx *sqlxTxWrapper, event *model.DomainEvent, jobID sql.NullString, now time.Time) (bool, error) {
 	if jobID.Valid {
 		current, err := getJob(ctx, tx, model.JobID(jobID.String), true)
 		if err == nil {
@@ -132,15 +166,6 @@ func recoverDomainEventDispatch(ctx context.Context, tx *sqlxTxWrapper, eventID 
 		if !store.IsNotFound(err) {
 			return false, err
 		}
-	}
-
-	row, err := getOne[domainEventRow](ctx, tx, "domain_event", eventID, `SELECT id,topic,data,occurred_at FROM domain_events WHERE id=?`, eventID)
-	if err != nil {
-		return false, err
-	}
-	event, err := row.model()
-	if err != nil {
-		return false, err
 	}
 	proposed, err := model.NewDomainEventDispatchJob(model.NewJobID(), event)
 	if err != nil {

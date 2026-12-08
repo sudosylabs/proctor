@@ -9,6 +9,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -23,7 +24,14 @@ import (
 type DomainEventStore interface {
 	// RecoverDispatches queues up to limit undelivered facts with an old
 	// failed or canceled dispatch, or a dispatch no longer in Job history.
-	RecoverDispatches(context.Context, int) (int, error)
+	RecoverDispatches(context.Context, int) (DomainEventRecovery, error)
 	Get(context.Context, model.DomainEventID) (*model.DomainEvent, error)
 	Delete(context.Context, model.DomainEventID) error
+}
+
+// DomainEventRecovery reports one recovery pass and the remaining outbox.
+type DomainEventRecovery struct {
+	Queued   int
+	Parked   int64
+	OldestAt time.Time
 }

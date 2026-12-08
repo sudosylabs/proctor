@@ -55,6 +55,9 @@ type NotificationStore interface {
 	// unarchived role that lists the action, by user ID. It is a superset;
 	// the caller checks each one's authority at the resource.
 	ListActionCandidates(context.Context, model.Action, model.UserID, int) ([]model.UserID, error)
+	// ReconcileSittingAttention reads and applies the current sitting count
+	// in one transaction. Recipients are a page of authorized managers.
+	ReconcileSittingAttention(context.Context, *NotificationSittingProjection) (*NotificationChange, error)
 	// SittingAttention counts what a sitting's managers are waiting on now.
 	// It returns ErrNotFound for an unknown sitting.
 	SittingAttention(context.Context, model.ExamSittingID) (*NotificationSittingAttention, error)
@@ -81,6 +84,14 @@ type NotificationSittingAttention struct {
 	Live           bool
 	HelpWaiting    int64
 	NeedsAttention int64
+}
+
+// NotificationSittingProjection identifies one counted sitting notification.
+type NotificationSittingProjection struct {
+	SittingID  model.ExamSittingID
+	ID         model.NotificationID
+	Kind       model.NotificationKind
+	Recipients []model.UserID
 }
 
 // NotificationPublication is one occurrence of news for some recipients.

@@ -118,6 +118,19 @@ func TestExamCopyStore(t *testing.T, ss store.Store, lapse ExamCopyLapse) {
 	require.Equal(t, copyID, replayed.Value.Exam.ID, "a replay returns the first copy")
 	requireSuccessfulAudit(t, ctx, ss, replay.CreateAuditEventID)
 
+	requireSuccessfulAudit(t, ctx, ss, replay.SourceAuditEventID)
+	fast := store.ExamCopyReplay{
+		SourceExamID:       source.Value.Exam.ID,
+		CreateAuditEventID: saveExamCopyAudit(t, ctx, ss, manager.ID, model.ResourceAcademicUnit, unit.ID.String(), unit.ID),
+		SourceAuditEventID: saveExamCopyAudit(t, ctx, ss, manager.ID, model.ResourceExam, source.Value.Exam.ID.String(), unit.ID),
+		AuditAt:            DatabaseNow(t, ss),
+	}
+	retained, err := ss.ExamAuthoring().ReplayCopy(ctx, command, fast)
+	require.NoError(t, err)
+	require.Equal(t, copyID, retained.Exam.ID)
+	requireSuccessfulAudit(t, ctx, ss, fast.CreateAuditEventID)
+	requireSuccessfulAudit(t, ctx, ss, fast.SourceAuditEventID)
+
 	// The replay's own reservation was never committed. Once it lapses, the
 	// purge path removes its staged objects and then the exam.
 	assertRemoved := lapse(t, ctx, replay.ExamID)

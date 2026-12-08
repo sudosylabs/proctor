@@ -78,19 +78,27 @@ func (s *Service) publish(ctx context.Context, n news, recipients []model.UserID
 // covers it. CanManageSitting decides for both, so the audience is exactly
 // who the sitting's manage actions would admit.
 func (s *Service) publishToSittingManagers(ctx context.Context, sittingID model.ExamSittingID, n news) error {
+	return s.forEachSittingManagerPage(ctx, sittingID, n.kind, func(recipients []model.UserID) error {
+		return s.publish(ctx, n, recipients)
+	})
+}
+
+func (s *Service) forEachSittingManagerPage(ctx context.Context, sittingID model.ExamSittingID,
+	kind model.NotificationKind, deliver func([]model.UserID) error,
+) error {
 	allowed := func(userID model.UserID) (bool, error) {
 		return s.sittings.CanManageSitting(ctx, userID, sittingID)
 	}
-	if err := s.publishToCandidates(ctx, n, func(after model.UserID) ([]model.UserID, error) {
+	if err := s.forEachAllowedAudience(ctx, kind, func(after model.UserID) ([]model.UserID, error) {
 		return s.inbox.ListExamManagers(ctx, sittingID, after, audiencePage)
-	}, allowed); err != nil {
+	}, allowed, deliver); err != nil {
 		return err
 	}
 	// A manager who also holds the override is already on the item, and
 	// publishing to them again changes nothing.
-	return s.publishToCandidates(ctx, n, func(after model.UserID) ([]model.UserID, error) {
+	return s.forEachAllowedAudience(ctx, kind, func(after model.UserID) ([]model.UserID, error) {
 		return s.inbox.ListActionCandidates(ctx, model.ActionExamSittingManageOverride, after, audiencePage)
-	}, allowed)
+	}, allowed, deliver)
 }
 
 // publishToActionHolders sends the news to every user who holds the action
@@ -118,24 +126,35 @@ func (s *Service) publishToCandidates(
 	list func(after model.UserID) ([]model.UserID, error),
 	allowed func(model.UserID) (bool, error),
 ) error {
+	return s.forEachAllowedAudience(ctx, n.kind, list, allowed, func(recipients []model.UserID) error {
+		return s.publish(ctx, n, recipients)
+	})
+}
+
+func (s *Service) forEachAllowedAudience(ctx context.Context, kind model.NotificationKind,
+	list func(model.UserID) ([]model.UserID, error), allowed func(model.UserID) (bool, error),
+	deliver func([]model.UserID) error,
+) error {
 	var after model.UserID
 	for {
 		candidates, err := list(after)
 		if err != nil {
-			return fmt.Errorf("list audience of %s: %w", n.kind, err)
+			return fmt.Errorf("list audience of %s: %w", kind, err)
 		}
 		recipients := make([]model.UserID, 0, len(candidates))
 		for _, userID := range candidates {
 			ok, checkErr := allowed(userID)
 			if checkErr != nil {
-				return fmt.Errorf("check audience of %s: %w", n.kind, checkErr)
+				return fmt.Errorf("check audience of %s: %w", kind, checkErr)
 			}
 			if ok {
 				recipients = append(recipients, userID)
 			}
 		}
-		if err = s.publish(ctx, n, recipients); err != nil {
-			return err
+		if len(recipients) > 0 {
+			if err = deliver(recipients); err != nil {
+				return err
+			}
 		}
 		if len(candidates) < audiencePage {
 			return nil

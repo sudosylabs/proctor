@@ -1029,7 +1029,10 @@ func (s SQLJobStore) mutateOperatorJob(
 const unreferencedJob = `
 			AND NOT EXISTS (SELECT 1 FROM onboarding_imports WHERE parse_job_id = jobs.id)
 			AND NOT EXISTS (SELECT 1 FROM onboarding_imports WHERE execution_job_id = jobs.id)
-			AND NOT EXISTS (SELECT 1 FROM mail_deliveries WHERE job_id = jobs.id)`
+			AND NOT EXISTS (SELECT 1 FROM mail_deliveries WHERE job_id = jobs.id)
+			AND NOT (jobs.type = 'domain_event.dispatch' AND EXISTS (
+				SELECT 1 FROM domain_events WHERE id = jobs.dedupe_key
+			))`
 
 func (s SQLJobStore) DeleteTerminalHistory(ctx context.Context, input *store.JobHistoryCleanup) (*store.JobHistoryCleanupResult, error) {
 	if input == nil ||
@@ -1107,9 +1110,8 @@ func (s SQLJobStore) DeleteTerminalHistory(ctx context.Context, input *store.Job
 			arguments = append(arguments, string(policy.Type), databaseNow.Add(-policy.SucceededCanceledAge), databaseNow.Add(-policy.FailedAge))
 		}
 
-		// A job that an onboarding import or a mail delivery still references
-		// stays until that row is removed; its NO ACTION foreign key would
-		// otherwise fail every page that reaches it.
+		// Keep Job history while an import or delivery holds its foreign key,
+		// or an undelivered outbox fact still needs its subscriber checkpoint.
 		query := `SELECT id, completed_at FROM jobs WHERE id <> ? AND status IN ('succeeded', 'failed', 'canceled') AND completed_at IS NOT NULL
 			AND id <> COALESCE((SELECT active_rekey_job_id FROM mail_key_state WHERE singleton = TRUE), '')
 			AND id <> COALESCE((SELECT active_rekey_job_id FROM mfa_key_state WHERE singleton = TRUE), '')` + unreferencedJob

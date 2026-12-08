@@ -53,7 +53,9 @@ type Module struct {
 	// certificate serves the TLS key pair once Start loads it; nil without TLS.
 	certificate *tlscert.Static
 
-	ready atomic.Bool
+	ready            atomic.Bool
+	outboxOldestUnix atomic.Int64
+	outboxParked     atomic.Int64
 
 	httpRequests           *prometheus.CounterVec
 	httpDuration           *prometheus.HistogramVec
@@ -248,6 +250,11 @@ func (m *Module) registerCollectors(registry *prometheus.Registry, build BuildIn
 			prometheus.GaugeOpts{Namespace: "proctor", Subsystem: "cluster", Name: "peers", Help: "Known peer nodes, excluding this node."},
 			m.currentClusterPeers,
 		),
+		prometheus.NewGaugeFunc(prometheus.GaugeOpts{Namespace: "proctor", Subsystem: "outbox", Name: "oldest_undelivered_age_seconds",
+			Help: "Age of the oldest undelivered domain event observed at the last recovery pass."}, m.outboxOldestAge),
+		prometheus.NewGaugeFunc(prometheus.GaugeOpts{Namespace: "proctor", Subsystem: "outbox", Name: "parked",
+			Help: "Parked domain events observed at the last recovery pass."}, func() float64 { return float64(m.outboxParked.Load()) }),
+
 		m.jobExecutions,
 		m.jobDuration,
 		m.jobsActive,

@@ -132,3 +132,21 @@ func aggregateMailQueueMetrics(values []mail.QueueMetric) (map[mailQueueMetricId
 func (r *mailRecorder) RecordMailHealth(_ context.Context, metric mail.HealthMetric) {
 	r.metrics.SetMailHealth(metric.Code)
 }
+
+// ObserveDomainEventRecovery publishes only outbox age and counts.
+func (m *Module) ObserveDomainEventRecovery(result store.DomainEventRecovery) {
+	var oldest int64
+	if !result.OldestAt.IsZero() {
+		oldest = result.OldestAt.Unix()
+	}
+	m.outboxOldestUnix.Store(oldest)
+	m.outboxParked.Store(result.Parked)
+}
+
+func (m *Module) outboxOldestAge() float64 {
+	oldest := m.outboxOldestUnix.Load()
+	if oldest == 0 {
+		return 0
+	}
+	return float64(max(time.Now().Unix()-oldest, 0))
+}

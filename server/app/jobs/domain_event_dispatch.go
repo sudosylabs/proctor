@@ -103,18 +103,24 @@ func NewDomainEventDispatch(outbox store.DomainEventStore, dispatcher *events.Di
 	return job.Registration{Descriptor: domainEventDispatchDescriptor(domainEventDispatchHandler{outbox: outbox, dispatcher: dispatcher})}
 }
 
-type domainEventRecovery struct{ outbox store.DomainEventStore }
+type domainEventRecovery struct {
+	outbox  store.DomainEventStore
+	observe func(store.DomainEventRecovery)
+}
 
 func (r domainEventRecovery) Run(ctx context.Context) error {
 	if r.outbox == nil {
 		return nil
 	}
-	_, err := r.outbox.RecoverDispatches(ctx, 100)
+	result, err := r.outbox.RecoverDispatches(ctx, 100)
+	if err == nil && r.observe != nil {
+		r.observe(result)
+	}
 	return err
 }
 
 // NewDomainEventRecoveryTask recovers undelivered facts whose dispatch job
 // exhausted its budget or disappeared from Job history.
-func NewDomainEventRecoveryTask(outbox store.DomainEventStore) job.PeriodicTask {
-	return job.PeriodicTask{Name: "domain-event-recovery", Interval: time.Minute, Runner: domainEventRecovery{outbox}}
+func NewDomainEventRecoveryTask(outbox store.DomainEventStore, observe func(store.DomainEventRecovery)) job.PeriodicTask {
+	return job.PeriodicTask{Name: "domain-event-recovery", Interval: time.Minute, Runner: domainEventRecovery{outbox: outbox, observe: observe}}
 }

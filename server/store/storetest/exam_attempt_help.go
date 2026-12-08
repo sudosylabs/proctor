@@ -168,8 +168,24 @@ func TestExamAttemptHelpStore(t *testing.T, ss store.Store) {
 	second, err := requestHelp(ctx, ss, fixture, proof, "help-second")
 	require.NoError(t, err)
 	require.Equal(t, 2, second.Request.Sequence)
+	projection := &store.NotificationSittingProjection{
+		SittingID: fixture.sitting.ID, ID: model.NewNotificationID(),
+		Kind: model.NotificationExamSittingHelpWaiting, Recipients: []model.UserID{fixture.manager.ID},
+	}
+	projected, err := ss.Notification().ReconcileSittingAttention(ctx, projection)
+	require.NoError(t, err)
+	_, err = ss.Notification().MarkRead(ctx, fixture.manager.ID, projected.NotificationID)
+	require.NoError(t, err)
+	late, err := ss.Notification().ReconcileSittingAttention(ctx, projection)
+	require.NoError(t, err)
+	require.Equal(t, projected.NotificationID, late.NotificationID)
+	require.Empty(t, late.Changed, "a repeated or earlier recount leaves the open request and read marker intact")
 	_, _, err = answerHelp(t, ctx, ss, fixture, fixture.manager.ID, attemptID, second.Request.ID, model.HelpRequestDisregarded, "help-disregard")
 	require.NoError(t, err)
+	resolved, err := ss.Notification().ReconcileSittingAttention(ctx, projection)
+	require.NoError(t, err)
+	require.Equal(t, projected.NotificationID, resolved.NotificationID)
+	require.Len(t, resolved.Changed, 1)
 	_, err = requestHelp(ctx, ss, fixture, proof, "help-third")
 	requireConflictConstraint(t, err, "help_limit")
 }

@@ -9,7 +9,6 @@ package notification
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/sudosylabs/proctor/server/app/events"
 	"github.com/sudosylabs/proctor/server/model"
@@ -22,7 +21,7 @@ func (s *Service) subscriptions() []events.Subscription {
 		if err != nil {
 			return err
 		}
-		return s.recountSitting(ctx, target.SittingID, "")
+		return s.recountSitting(ctx, target.SittingID)
 	}
 	return []events.Subscription{
 		{Key: "notification:attempt_attention", Topic: model.DomainEventTopicExamAttemptAttentionChanged, Handle: s.onAttentionChanged},
@@ -44,42 +43,33 @@ func (s *Service) onAttentionChanged(ctx context.Context, event model.DomainEven
 	if err != nil {
 		return err
 	}
-	return s.recountSitting(ctx, change.SittingID, change.Change)
+	return s.recountSitting(ctx, change.SittingID)
 }
 
 // recountSitting brings the sitting's help and attention items to what the
 // sitting holds now, so a repeated or late event changes nothing. Only a
 // change that adds to the count makes the item unread again.
-func (s *Service) recountSitting(ctx context.Context, sittingID model.ExamSittingID, change model.AttemptAttentionChange) error {
-	attention, err := s.inbox.SittingAttention(ctx, sittingID)
-	if store.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	counts := []struct {
-		kind    model.NotificationKind
-		group   string
-		count   int64
-		raising bool
-	}{
-		{model.NotificationExamSittingHelpWaiting, sittingGroup(sittingID, "help"), attention.HelpWaiting,
-			change == model.AttemptAttentionHelpRequested},
-		{model.NotificationExamSittingNeedsAttention, sittingGroup(sittingID, "attention"), attention.NeedsAttention,
-			change == model.AttemptAttentionSuspended || change == model.AttemptAttentionFlagged},
-	}
-	for _, c := range counts {
-		if !attention.Live || c.count == 0 {
-			err = s.resolve(ctx, c.group)
-		} else {
-			err = s.publishToSittingManagers(ctx, sittingID, news{
-				kind: c.kind, group: c.group, subject: sittingID.String(),
-				params: map[string]string{paramCount: strconv.FormatInt(c.count, 10)}, renotify: c.raising,
+func (s *Service) recountSitting(ctx context.Context, sittingID model.ExamSittingID) error {
+	for _, kind := range []model.NotificationKind{model.NotificationExamSittingHelpWaiting, model.NotificationExamSittingNeedsAttention} {
+		projected := false
+		project := func(recipients []model.UserID) error {
+			change, err := s.inbox.ReconcileSittingAttention(ctx, &store.NotificationSittingProjection{
+				SittingID: sittingID, ID: model.NewNotificationID(), Kind: kind, Recipients: recipients,
 			})
+			if err != nil {
+				return err
+			}
+			projected = true
+			s.announceChange(ctx, change)
+			return nil
 		}
-		if err != nil {
+		if err := s.forEachSittingManagerPage(ctx, sittingID, kind, project); err != nil {
 			return err
+		}
+		if !projected {
+			if err := project(nil); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -90,10 +80,8 @@ func (s *Service) onSittingClosed(ctx context.Context, event model.DomainEvent) 
 	if err != nil {
 		return err
 	}
-	for _, suffix := range []string{"help", "attention"} {
-		if err = s.resolve(ctx, sittingGroup(target.SittingID, suffix)); err != nil {
-			return err
-		}
+	if err = s.recountSitting(ctx, target.SittingID); err != nil {
+		return err
 	}
 	return s.publishToSittingManagers(ctx, target.SittingID, news{
 		kind: model.NotificationExamSittingClosed, group: sittingGroup(target.SittingID, "closed"), subject: target.SittingID.String(),

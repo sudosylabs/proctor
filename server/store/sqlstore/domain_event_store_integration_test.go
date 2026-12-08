@@ -161,8 +161,21 @@ func TestDomainEventRecoveryRequeuesFailedAndMissingDispatches(t *testing.T) {
 	for _, expected := range []int{1, 1, 0} {
 		got, recoverErr := persistence.DomainEvent().RecoverDispatches(ctx, 1)
 		require.NoError(t, recoverErr)
-		require.Equal(t, expected, got)
+		require.Equal(t, expected, got.Queued)
 	}
+	unknown := model.NewDomainEventID()
+	_, err = persistence.GetMaster().Exec(ctx, `INSERT INTO domain_events (id, topic, data, occurred_at) VALUES (?, ?, '{}'::jsonb, ?)`,
+		unknown.String(), "historical.event", now.Add(-4*time.Hour))
+	require.NoError(t, err)
+	_, stranded := create(now.Add(-3 * time.Hour))
+	_, err = persistence.GetMaster().Exec(ctx, `DELETE FROM jobs WHERE id=?`, stranded.String())
+	require.NoError(t, err)
+	recovery, err := persistence.DomainEvent().RecoverDispatches(ctx, 2)
+	require.NoError(t, err)
+	require.Equal(t, 1, recovery.Queued)
+	require.EqualValues(t, 1, recovery.Parked)
+	require.WithinDuration(t, now.Add(-4*time.Hour), recovery.OldestAt, time.Millisecond)
+
 	job, err := persistence.Job().Get(ctx, failedJob)
 	require.NoError(t, err)
 	require.Equal(t, model.JobStatusQueued, job.Status)

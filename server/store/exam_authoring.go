@@ -355,6 +355,8 @@ type ExamAuthoringStore interface {
 	// FindCopy returns the retained outcome. It returns ErrNotFound before
 	// a copy has committed for the command.
 	FindCopy(context.Context, *CommandIdempotency) (*ExamAuthoringSnapshot, error)
+	// ReplayCopy acknowledges the retained outcome and commits both audit receipts.
+	ReplayCopy(context.Context, *CommandIdempotency, ExamCopyReplay) (*ExamAuthoringSnapshot, error)
 	CommitCopy(context.Context, *ExamCopyCommit, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
 	UpdateDraftText(context.Context, *ExamDraftTextUpdate, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
 	UpdateDraftFocusLoss(context.Context, *ExamDraftFocusLossUpdate, *CommandIdempotency) (*ExamAuthoringCommandResult, error)
@@ -492,4 +494,12 @@ func (o ExamListOptions) Validate() error {
 	}
 
 	return nil
+}
+
+// ExamCopyReplay identifies the two audit attempts for an authorized replay.
+type ExamCopyReplay struct {
+	SourceExamID       model.ExamID
+	CreateAuditEventID model.AuditEventID
+	SourceAuditEventID model.AuditEventID
+	AuditAt            time.Time
 }

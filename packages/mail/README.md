@@ -167,12 +167,12 @@ message.Attachments = []mail.Attachment{
     {
         Filename:    "logo.png",
         ContentType: "image/png",
-        ContentID:   "school-logo",
+        ContentID:   "school-logo@example.test",
         Inline:      true,
         Data:        logoBytes,
     },
 }
-message.HTML = `<img src="cid:school-logo" alt="School logo">`
+message.HTML = `<img src="cid:school-logo@example.test" alt="School logo">`
 ```
 
 Inline attachments require HTML and a unique content ID. Filenames may not

@@ -45,7 +45,8 @@ type Receipt struct {
 }
 
 // Attachment is an encoded file part. Inline attachments require a ContentID
-// referenced by the HTML body, for example "cid:school-logo".
+// referenced by the HTML body, for example "cid:school-logo@example.test".
+// An inline ContentID is a Message-ID without the angle brackets.
 type Attachment struct {
 	Filename    string
 	ContentType string

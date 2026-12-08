@@ -214,8 +214,7 @@ func validateAttachments(attachments []Attachment, hasHTML bool) error {
 			}
 		}
 		if attachment.Inline {
-			if !hasHTML || attachment.ContentID == "" || unsafeHeaderValue(attachment.ContentID) ||
-				strings.ContainsAny(attachment.ContentID, "<> \t") {
+			if !hasHTML || validateMessageID("content-id", "<"+attachment.ContentID+">", false) != nil {
 				return fmt.Errorf("%w: attachment[%d] has invalid inline metadata", ErrInvalidMessage, i)
 			}
 			if _, exists := contentIDs[attachment.ContentID]; exists {

@@ -74,7 +74,11 @@ func (s SQLExamAuthoringStore) FindCopy(ctx context.Context, command *store.Comm
 	return result.Value, nil
 }
 
-func (s SQLExamAuthoringStore) ReplayCopy(ctx context.Context, command *store.CommandIdempotency, audit store.ExamCopyReplay) (*store.ExamAuthoringSnapshot, error) {
+func (s SQLExamAuthoringStore) ReplayCopy(
+	ctx context.Context,
+	command *store.CommandIdempotency,
+	audit store.ExamCopyReplay,
+) (*store.ExamAuthoringSnapshot, error) {
 	if !audit.SourceExamID.IsValid() || !audit.CreateAuditEventID.IsValid() || !audit.SourceAuditEventID.IsValid() ||
 		audit.CreateAuditEventID == audit.SourceAuditEventID || audit.AuditAt.IsZero() {
 		return nil, store.NewErrInvalidInput("exam", "copy_replay_audit", nil)

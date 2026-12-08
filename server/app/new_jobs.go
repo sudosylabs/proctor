@@ -165,7 +165,12 @@ type applicationJobDefinitions struct {
 	observers     []job.ChangeListener
 }
 
-func buildApplicationJobDefinitions(catalog store.Catalog, now func() time.Time, modules []job.Module, observeRecovery func(store.DomainEventRecovery)) (applicationJobDefinitions, error) {
+func buildApplicationJobDefinitions(
+	catalog store.Catalog,
+	now func() time.Time,
+	modules []job.Module,
+	observeRecovery func(store.DomainEventRecovery),
+) (applicationJobDefinitions, error) {
 	var registrations []job.Registration
 	var subscriptions []events.Subscription
 	var definitions applicationJobDefinitions

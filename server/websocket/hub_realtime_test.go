@@ -120,17 +120,17 @@ func TestManagerFlagIsExcludedFromTheCandidatesLiveAndParkedConnections(t *testi
 		return &replayState{userID: user.String(), subscriptions: subs}
 	}
 	candidateConn, managerConn := connection(candidate), connection(manager)
-	shard := shard{
+	audience := shard{
 		conns:  map[string]*Conn{"candidate": candidateConn, "manager": managerConn},
 		replay: replayCatalog{candidate.String(): {parked(candidate)}, manager.String(): {parked(manager)}},
 	}
-	recipients := shard.collect(event, nil)
+	recipients := audience.collect(event, nil)
 	for _, conn := range recipients {
 		conn.release()
 	}
 	require.Equal(t, []*Conn{managerConn}, recipients)
-	require.Empty(t, shard.replay[candidate.String()][0].history)
-	require.Len(t, shard.replay[manager.String()][0].history, 1)
+	require.Empty(t, audience.replay[candidate.String()][0].history)
+	require.Len(t, audience.replay[manager.String()][0].history, 1)
 
 	fact.ExcludedUserID = ""
 	require.Error(t, fact.ValidateForPublish(), "an old cluster message must not reopen the manager feed to its subject")

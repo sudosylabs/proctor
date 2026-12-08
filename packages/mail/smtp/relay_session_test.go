@@ -53,13 +53,29 @@ func TestRejectedRelayGreetingAndHelloAreTemporary(t *testing.T) {
 func TestMissingSTARTTLSOfferIsTemporary(t *testing.T) {
 	t.Parallel()
 
+	var commands []string
 	address, wait := startSMTPServer(t, func(connection net.Conn) error {
-		return serveSMTP(connection, nil)
+		return serveSMTP(connection, func(command string) string {
+			commands = append(commands, command)
+			return ""
+		})
 	})
-	sender := newTestSender(t, address, mailsmtp.SecuritySTARTTLS)
-	_, err := sender.Send(t.Context(), testMessage())
+	sender, err := mailsmtp.New(mailsmtp.Config{
+		Address: address, Security: mailsmtp.SecuritySTARTTLS,
+		Username: "test-user", Password: "test-credential", Authentication: mailsmtp.AuthenticationPlain,
+		Timeout: 2 * time.Second, MessageIDDomain: "example.test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = sender.Send(t.Context(), testMessage())
 	requireRelaySessionOutage(t, err, mail.ErrTLS)
 	wait()
+	for _, command := range commands {
+		if !strings.HasPrefix(command, "EHLO ") && command != "QUIT" {
+			t.Fatalf("sent a command that needs TLS: %q", strings.Fields(command)[0])
+		}
+	}
 }
 
 func TestUntrustedRelayCertificateIsTemporary(t *testing.T) {

@@ -61,6 +61,28 @@ func TestRejectedModelStartupRefundsReservation(t *testing.T) {
 	require.Equal(t, int64(500), run.remainingOutput)
 }
 
+type interruptedModelGateway struct{}
+
+func (interruptedModelGateway) Stream(context.Context, ModelRequest) (ModelStream, error) {
+	return nil, &ModelError{Class: ModelUnavailable, UsageUnknown: true}
+}
+
+func TestAmbiguousModelStartupRetainsEstimatedReservation(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	probe := &modelSettlementProbe{}
+	run := &turnRun{ctx: ctx, cancel: cancel, remainingInput: 10_000, remainingOutput: 500,
+		providers: ProviderSettings{Gateway: interruptedModelGateway{}, Limits: Limits{MaxOutputTokens: 250}},
+		service:   &Service{transcripts: probe}}
+	_, end := run.call("prompt", nil, nil)
+	require.Equal(t, "unavailable", end.reason)
+	require.True(t, probe.usage.Estimated)
+	require.Positive(t, probe.usage.Input)
+	require.EqualValues(t, 250, probe.usage.Output)
+	require.Equal(t, int64(10_000)-probe.usage.Input, run.remainingInput)
+	require.EqualValues(t, 250, run.remainingOutput)
+}
+
 func TestFailedModelSettlementIsRetriedWithTheFinalTurn(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	defer cancel(nil)

@@ -6751,7 +6751,7 @@
   },
   {
     "id": "settings.validation.plain_url",
-    "translation": "Enter an absolute HTTP or HTTPS URL without a user name, query or fragment."
+    "translation": "Enter an absolute HTTPS URL without a user name, query or fragment. HTTP is allowed for loopback development."
   },
   {
     "id": "settings.validation.plugin_id",
@@ -9532,6 +9532,10 @@
   {
     "id": "websocket.error.action.unknown",
     "translation": "Unknown WebSocket action."
+  },
+  {
+    "id": "websocket.error.command.denied",
+    "translation": "WebSocket command denied."
   },
   {
     "id": "websocket.error.exam_attempt.browser_activity.failed",

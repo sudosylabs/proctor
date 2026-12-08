@@ -9,11 +9,12 @@ package config
 
 import (
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/sudosylabs/proctor/server/internal/weborigin"
 )
 
 // Assistant is operator-owned; provider credentials never enter application storage.
@@ -64,9 +65,7 @@ func validateAssistant(assistant Assistant, add func(string, message)) {
 		if provider.Kind != "openai_compatible" && provider.Kind != "openai_responses" && provider.Kind != "anthropic" {
 			add(field+".kind", oneOf("openai_compatible", "openai_responses", "anthropic"))
 		}
-		base, err := url.Parse(provider.BaseURL)
-		if err != nil || base.Hostname() == "" || (base.Scheme != "https" && base.Scheme != "http") ||
-			base.User != nil || base.RawQuery != "" || base.ForceQuery || base.Fragment != "" || base.Opaque != "" {
+		if _, err := weborigin.ParseServiceURL(provider.BaseURL); err != nil {
 			add(field+".base_url", problem("plain_url"))
 		}
 		if strings.ContainsAny(provider.APIKey, "\r\n") || len(provider.APIKey) > 8192 {

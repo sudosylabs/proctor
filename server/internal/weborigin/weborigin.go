@@ -11,6 +11,7 @@ package weborigin
 
 import (
 	"errors"
+	"net"
 	"net/url"
 	"strings"
 )
@@ -61,4 +62,20 @@ func serialize(parsed *url.URL) string {
 		host = strings.TrimSuffix(host, ":"+parsed.Port())
 	}
 	return scheme + "://" + host
+}
+
+// ParseServiceURL accepts a remote HTTPS base URL or a local development
+// endpoint. Credentials and endpoint parameters belong to the caller.
+func ParseServiceURL(raw string) (*url.URL, error) {
+	base, err := url.Parse(raw)
+	if err != nil || base.Hostname() == "" || base.User != nil || base.Opaque != "" ||
+		base.RawQuery != "" || base.ForceQuery || base.Fragment != "" {
+		return nil, errors.New("invalid service base URL")
+	}
+	host := base.Hostname()
+	local := strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
+	if base.Scheme != "https" && !(base.Scheme == "http" && local) {
+		return nil, errors.New("service base URL requires HTTPS outside loopback")
+	}
+	return base, nil
 }

@@ -24,6 +24,7 @@ import (
 	"unicode"
 
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
+	"github.com/sudosylabs/proctor/server/internal/weborigin"
 )
 
 // Capabilities describe what one configured server accepts. The zero value is the most conservative
@@ -58,9 +59,8 @@ type Client struct {
 }
 
 func NewClient(config Config) (*Client, error) {
-	base, err := url.Parse(config.BaseURL)
-	if err != nil || base.Hostname() == "" || (base.Scheme != "https" && base.Scheme != "http") || base.User != nil ||
-		base.RawQuery != "" || base.ForceQuery || base.Fragment != "" || config.Timeout <= 0 || config.Timeout > 10*time.Minute ||
+	base, err := weborigin.ParseServiceURL(config.BaseURL)
+	if err != nil || config.Timeout <= 0 || config.Timeout > 10*time.Minute ||
 		config.MaxResponseBytes < 1 || config.MaxResponseBytes > 64<<20 || strings.ContainsAny(config.APIKey, "\r\n") {
 		return nil, errors.New("model provider transport configuration is invalid")
 	}
@@ -115,10 +115,7 @@ func (c *Client) Send(ctx context.Context, endpoint Endpoint, body any) (*http.R
 	}
 	response, err := c.http.Do(request)
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, &assistant.ModelError{Class: assistant.ModelUnavailable}
+		return nil, &assistant.ModelError{Class: assistant.ModelUnavailable, UsageUnknown: true}
 	}
 	response.Body = &boundedBody{source: response.Body, remaining: c.maximum}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {

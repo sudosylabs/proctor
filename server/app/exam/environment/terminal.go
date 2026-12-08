@@ -406,6 +406,9 @@ func (s *terminalSession) Write(ctx context.Context, offset uint64, data []byte)
 	if !s.author {
 		return 0, ErrTerminalNotAuthor
 	}
+	if err := s.Check(ctx); err != nil {
+		return 0, err
+	}
 	var written InputWrite
 	at := s.at
 	err := s.terminals.deps.Access.fenced(ctx, &at, func(fence Fence) error {
@@ -456,6 +459,9 @@ func (s *terminalSession) Resize(ctx context.Context, window Window) error {
 	}
 	if !window.Valid() {
 		return errors.New("the terminal window is out of bounds")
+	}
+	if err := s.Check(ctx); err != nil {
+		return err
 	}
 	at := s.at
 	err := s.terminals.deps.Access.fenced(ctx, &at, func(fence Fence) error {

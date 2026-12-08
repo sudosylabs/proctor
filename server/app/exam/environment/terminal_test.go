@@ -235,6 +235,9 @@ func TestTerminalsOverAnExecutionHost(t *testing.T) {
 	require.True(t, apperror.Is(reattached.Check(ctx), "exam.attempt.unavailable"))
 	candidates.refuseWith("exam.attempt.invalid")
 	require.ErrorIs(t, reattached.Check(ctx), environment.ErrTerminalAccessEnded)
+	_, err = reattached.Write(ctx, uint64(len(line)), []byte("blocked"))
+	require.ErrorIs(t, err, environment.ErrTerminalAccessEnded)
+
 	candidates.refuseWith("")
 	require.NoError(t, reattached.Check(ctx))
 

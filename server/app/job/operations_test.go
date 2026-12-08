@@ -123,12 +123,13 @@ func newJobOperationsFixture(t *testing.T, events *[]string, persistence store.J
 		operator: operator,
 		engine:   engine,
 		deps: OperationsDependencies{
-			Jobs:          engine,
-			Authorization: InstitutionAuthorization{Authorizer: fixture.Authorizer, Institutions: jobInstitutionStoreFake{institution: fixture.Institution}},
-			Audit:         fixture.Auditor,
-			Users:         &jobUserStoreFake{},
-			ExamExports:   &jobExamExportStoreFake{},
-			Now:           time.Now,
+			Jobs:                    engine,
+			Authorization:           InstitutionAuthorization{Authorizer: fixture.Authorizer, Institutions: jobInstitutionStoreFake{institution: fixture.Institution}},
+			Audit:                   fixture.Auditor,
+			Users:                   &jobUserStoreFake{},
+			ExamExports:             &jobExamExportStoreFake{},
+			RecentAuthenticationTTL: 15 * time.Minute,
+			Now:                     time.Now,
 		},
 	}
 }
@@ -221,7 +222,13 @@ func TestJobOperationsAuditAfterPreparationAndBeforeTransition(t *testing.T) {
 	attempts = fixture.access.Audits.Attempts()
 	require.Len(t, attempts, 2, "failed-transition attempts")
 	require.Equal(t, model.AuditStatusFail, attempts[1].Status, "failed-transition attempt")
-	require.Equal(t, "job.conflict", attempts[1].ErrorCode, "failed-transition attempt")
+	require.Equal(t, "job.unavailable", attempts[1].ErrorCode, "failed-transition attempt")
+
+	failedAudit := errors.New("cannot close audit")
+	fixture.access.Audits.FailCompletions(failedAudit)
+	_, appErr = service.RetryJob(t.Context(), fixture.operator, record.ID)
+	require.ErrorIs(t, appErr, persistence.transitionErr)
+	require.ErrorIs(t, appErr, failedAudit)
 }
 
 func TestJobOperationsTranslateEnginePolicyErrors(t *testing.T) {

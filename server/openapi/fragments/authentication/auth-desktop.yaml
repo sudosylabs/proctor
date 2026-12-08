@@ -390,7 +390,7 @@ components:
           type: string
           format: uri
           maxLength: 1024
-          description: The Desktop's loopback callback address. It must use http, the host 127.0.0.1 or [::1], a port from 49152 through 65535, and a path made of one random token of 43 URL-safe base64 characters. A query, fragment or user name is not allowed. Leading zeroes in a valid port are kept as sent.
+          description: The Desktop's loopback callback address. It must use http, the host 127.0.0.1 or [::1], a bound port from 1 through 65535, and a path made of one random token of 43 URL-safe base64 characters. A query, fragment or user name is not allowed. Leading zeroes in a valid port are kept as sent.
         state: {description: "A random value the Desktop makes for this sign-in: 32 random bytes as 43 URL-safe base64 characters. The hosted page and the code exchange must send the same value back.", type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
         code_challenge: {description: "The PKCE S256 challenge: the URL-safe base64 SHA-256 hash of the code_verifier the Desktop will send to the token exchange, without padding.", type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
         device_id: {description: "An identifier the Desktop chooses for its device, up to 128 bytes. It is recorded on the new Session.", type: string, maxLength: 128}

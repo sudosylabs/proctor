@@ -168,7 +168,7 @@ func pumpTerminalOutput(
 		switch {
 		case errors.Is(err, io.EOF), ctx.Err() != nil:
 			return websocket.BinarySocketDone
-		case errors.Is(err, environment.ErrTerminalEnded):
+		case errors.Is(err, environment.ErrTerminalEnded), errors.Is(err, environment.ErrTerminalAccessEnded):
 			return websocket.BinarySocketAccessEnded
 		case err != nil:
 			logger.WarnContext(ctx, "terminal output failed", logging.Err(err))
@@ -269,7 +269,7 @@ func applyTerminalFrame(
 // machine that ended ends the access.
 func terminalRefusal(err error) (websocket.BinarySocketOutcome, bool) {
 	switch {
-	case errors.Is(err, environment.ErrTerminalEnded):
+	case errors.Is(err, environment.ErrTerminalEnded), errors.Is(err, environment.ErrTerminalAccessEnded):
 		return websocket.BinarySocketAccessEnded, true
 	case errors.Is(err, context.Canceled):
 		return websocket.BinarySocketDone, true

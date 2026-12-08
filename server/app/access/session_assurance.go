@@ -33,3 +33,14 @@ func RequireStrongRecentSession(
 	}
 	return nil
 }
+
+// RequireRecentSession requires a valid Session with recent user verification.
+func RequireRecentSession(principal model.Principal, now time.Time, ttl time.Duration) error {
+	if principal.Validate() != nil || principal.CredentialType != model.CredentialSessionAccess {
+		return InvalidTokenAppError()
+	}
+	if !principal.IsRecentlyAuthenticated(now, ttl) {
+		return apperror.New("authentication.reauthentication_required")
+	}
+	return nil
+}

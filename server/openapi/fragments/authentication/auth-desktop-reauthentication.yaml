@@ -261,7 +261,7 @@ components:
           type: string
           format: uri
           maxLength: 1024
-          description: The Desktop's loopback callback address, checked by the same rules as Desktop authorization. It must use http, the host 127.0.0.1 or [::1], a port from 49152 through 65535, and a path made of one random token of 43 URL-safe base64 characters.
+          description: The Desktop's loopback callback address, checked by the same rules as Desktop authorization. It must use http, the host 127.0.0.1 or [::1], a bound port from 1 through 65535, and a path made of one random token of 43 URL-safe base64 characters.
         state: {description: "A random value the Desktop makes for this reauthentication: 32 random bytes as 43 URL-safe base64 characters. The hosted page and the complete call must send the same value back.", type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
         code_challenge: {description: "The PKCE S256 challenge: the URL-safe base64 SHA-256 hash of the code_verifier the Desktop will send to the complete call, without padding.", type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
     DesktopReauthenticationPasswordRequest:

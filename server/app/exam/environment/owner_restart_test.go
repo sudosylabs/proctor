@@ -17,6 +17,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -156,7 +157,7 @@ func TestTerminalResizeCanRefreshFenceDuringAccessCheck(t *testing.T) {
 		GrantID: "same-grant", Epoch: "same-epoch", ControlFence: 1}
 	fresh := attached
 	fresh.ControlFence = 2
-	access := &Access{environments: &ownerRowProbe{row: fresh}}
+	access := &Access{environments: &ownerRowProbe{row: fresh}, candidates: resizeCandidateProbe{}}
 	session := &terminalSession{terminals: &Terminals{deps: TerminalsDependencies{Access: access}},
 		at: reached{row: &attached, machine: resizeFenceProbe{}}, author: true}
 
@@ -175,4 +176,10 @@ func TestTerminalResizeCanRefreshFenceDuringAccessCheck(t *testing.T) {
 	group.Wait()
 	require.NoError(t, resizeErr)
 	require.NoError(t, <-checkErr)
+}
+
+type resizeCandidateProbe struct{}
+
+func (resizeCandidateProbe) VerifyCandidate(context.Context, invocation.Invocation, CandidateAccess) (CandidateAttempt, error) {
+	return CandidateAttempt{}, nil
 }

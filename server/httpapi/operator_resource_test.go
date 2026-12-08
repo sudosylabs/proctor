@@ -149,7 +149,7 @@ func TestJobResourcePreservesPrivateProjectionAndBoundedControls(t *testing.T) {
 	fixture := newJobFixture(t, principal.UserID, failedOperatorJob(t, now), model.ActionJobView, model.ActionJobManage)
 	jobID := fixture.jobs.job.ID
 	jobs := fixture.jobs
-	httpAPI := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, jobResource(fixture.service))
+	httpAPI := newFocusedResourceAPIAt(t, now, logger, routetest.Authenticator{Principal: principal}, jobResource(fixture.service))
 
 	list := serveOperatorRequest(t, httpAPI, http.MethodGet, "/api/v1/jobs?limit=1", "", true)
 	require.Equal(t, http.StatusOK, list.Code, "list status = %d: %s", list.Code, list.Body.String())
@@ -197,7 +197,21 @@ func TestJobResourcePreservesPrivateProjectionAndBoundedControls(t *testing.T) {
 	malformedAttempts := serveOperatorRequest(t, httpAPI, http.MethodGet, "/api/v1/jobs/"+jobID.String()+"/attempts?cursor=not-a-cursor", "", true)
 	assertHTTPProblem(t, malformedAttempts, http.StatusBadRequest, "request.invalid")
 	require.Len(t, jobs.attemptLists, 1, "a malformed attempt cursor reaches no listing")
+	stale := principal
+	stale.AuthenticatedAt = now.Add(-time.Hour)
+	token := model.Principal{
+		UserID: principal.UserID, CredentialID: model.PrincipalCredentialID(model.NewID()),
+		CredentialType: model.CredentialPersonalAccessToken, ClientType: model.SessionClientCLI,
+		CredentialScopes: []string{string(model.ActionJobManage)}, AuthenticationMethod: "personal_access_token",
+	}
 	for _, action := range []string{"cancel", "retry"} {
+		path := "/api/v1/jobs/" + jobID.String() + "/" + action
+		staleAPI := newFocusedResourceAPIAt(t, now, logger, routetest.Authenticator{Principal: stale}, jobResource(fixture.service))
+		assertHTTPProblem(t, serveOperatorRequest(t, staleAPI, http.MethodPost, path, "", true),
+			http.StatusForbidden, "authentication.reauthentication_required")
+		tokenAPI := newFocusedResourceAPIAt(t, now, logger, routetest.Authenticator{Principal: token}, jobResource(fixture.service))
+		assertHTTPProblem(t, serveOperatorRequest(t, tokenAPI, http.MethodPost, path, "", true),
+			http.StatusForbidden, "authentication.reauthentication_required")
 		response := serveOperatorRequest(t, httpAPI, http.MethodPost, "/api/v1/jobs/"+jobID.String()+"/"+action, "", true)
 		require.Equal(t, http.StatusOK, response.Code, "%s status = %d: %s", action, response.Code, response.Body.String())
 	}

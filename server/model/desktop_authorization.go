@@ -27,7 +27,6 @@ const (
 	BrowserAuthenticationTransactionLifetime = 5 * time.Minute
 	DesktopAuthorizationCodeLifetime         = time.Minute
 	BrowserAuthenticationRetention           = 24 * time.Hour
-	DesktopAuthorizationEphemeralPortMinimum = 49152
 	DesktopAuthorizationCallbackMaximumBytes = 1024
 )
 
@@ -654,7 +653,7 @@ func ValidateDesktopAuthorizationCallback(callback string) error {
 	}
 
 	port, err := strconv.Atoi(portText)
-	if err != nil || port < DesktopAuthorizationEphemeralPortMinimum || port > 65535 {
+	if err != nil || port < 1 || port > 65535 {
 		return ErrInvalidDesktopAuthorizationCallback
 	}
 

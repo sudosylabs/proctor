@@ -20,3 +20,20 @@ export function navigateToProvider(url: string, location: Pick<Location, "origin
     throw new Error("provider navigation must begin on the Proctor origin");
   }
 }
+
+export function externalProviderRedirect(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.length > 8192 || value.includes("\\") || !/^https?:\/\//i.test(value)) {
+    return undefined;
+  }
+  try {
+    const target = new URL(value);
+    const loopback = target.hostname === "localhost" || target.hostname === "[::1]" ||
+      /^127(?:\.\d{1,3}){3}$/.test(target.hostname);
+    if (target.username || target.password || (target.protocol !== "https:" && !loopback)) {
+      return undefined;
+    }
+    return target.href;
+  } catch {
+    return undefined;
+  }
+}

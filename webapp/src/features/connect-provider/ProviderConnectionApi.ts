@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Sudosy Labs. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { externalProviderRedirect } from "../../auth/navigation";
 import { apiClient } from "../../api/client";
 import type { components } from "../../api/generated/schema";
 import { readProblemValue } from "../../api/problem";
@@ -100,10 +101,10 @@ export async function beginProviderConnection(
     );
     if (
       response.status === 201 &&
-      isRecord(data) &&
-      typeof data.redirect_url === "string"
+      isRecord(data)
     ) {
-      return { kind: "redirect", url: data.redirect_url };
+      const url = externalProviderRedirect(data.redirect_url);
+      return url === undefined ? { kind: "unavailable" } : { kind: "redirect", url };
     }
     const code = readProblemValue(error)?.code;
     if (

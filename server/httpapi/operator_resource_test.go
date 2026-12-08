@@ -141,6 +141,31 @@ func TestAuditResourcePreservesOpaqueCursorAndSafeErrors(t *testing.T) {
 	require.NotContains(t, errorResponse.Body.String(), "10.0.0.7", "the Store's failure stayed private")
 }
 
+func TestJobAndMailMutationAssurance(t *testing.T) {
+	t.Parallel()
+
+	want := map[string]route.AuthRequirement{
+		"POST /api/v1/jobs/{job_id}/cancel":                      route.AuthRecentSessionRequired,
+		"POST /api/v1/jobs/{job_id}/retry":                       route.AuthRecentSessionRequired,
+		"POST /api/v1/mail/deliveries/{mail_delivery_id}/cancel": route.AuthRecentSessionRequired,
+		"POST /api/v1/mail/deliveries/{mail_delivery_id}/retry":  route.AuthRecentSessionRequired,
+		"POST /api/v1/mail/rekey":                                route.AuthStrongRecentSessionRequired,
+		"POST /api/v1/mail/test":                                 route.AuthRecentSessionRequired,
+	}
+	got := make(map[string]route.AuthRequirement)
+	for _, entry := range newProductionCatalogAPI(t).Routes() {
+		if entry.Method == http.MethodGet || entry.Method == http.MethodHead || entry.Method == http.MethodOptions {
+			continue
+		}
+		path := normalizeRuntimeRoutePath(entry.Path)
+		if strings.HasPrefix(path, "/api/v1/jobs/") || strings.HasPrefix(path, "/api/v1/mail/") ||
+			path == "/api/v1/jobs" || path == "/api/v1/mail" {
+			got[entry.Method+" "+path] = entry.Auth
+		}
+	}
+	require.Equal(t, want, got)
+}
+
 func TestJobResourcePreservesPrivateProjectionAndBoundedControls(t *testing.T) {
 	t.Parallel()
 	logger, _ := routetest.NewLogger(t)

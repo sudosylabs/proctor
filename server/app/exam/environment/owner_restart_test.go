@@ -158,7 +158,7 @@ func TestTerminalResizeCanRefreshFenceDuringAccessCheck(t *testing.T) {
 	fresh := attached
 	fresh.ControlFence = 2
 	access := &Access{environments: &ownerRowProbe{row: fresh}, candidates: resizeCandidateProbe{}}
-	session := &terminalSession{terminals: &Terminals{deps: TerminalsDependencies{Access: access}},
+	session := &terminalSession{terminals: &Terminals{deps: TerminalsDependencies{Access: access, Now: time.Now}},
 		at: reached{row: &attached, machine: resizeFenceProbe{}}, author: true}
 
 	var group sync.WaitGroup

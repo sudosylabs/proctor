@@ -17,9 +17,11 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -113,9 +115,20 @@ func (c *Client) Send(ctx context.Context, endpoint Endpoint, body any) (*http.R
 	} else if c.key != "" {
 		request.Header.Set("Authorization", "Bearer "+c.key)
 	}
+	// A failure before the whole request was written (dial, DNS, TLS) means
+	// the provider never saw the call, so its reservation is refunded. After
+	// the write, the provider may have processed it.
+	var sent atomic.Bool
+	request = request.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		WroteRequest: func(info httptrace.WroteRequestInfo) {
+			if info.Err == nil {
+				sent.Store(true)
+			}
+		},
+	}))
 	response, err := c.http.Do(request)
 	if err != nil {
-		return nil, &assistant.ModelError{Class: assistant.ModelUnavailable, UsageUnknown: true}
+		return nil, &assistant.ModelError{Class: assistant.ModelUnavailable, UsageUnknown: sent.Load()}
 	}
 	response.Body = &boundedBody{source: response.Body, remaining: c.maximum}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {

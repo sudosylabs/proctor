@@ -226,3 +226,33 @@ func TestModelListFailuresCarryNoProviderText(t *testing.T) {
 	_, err = router.ListModels(t.Context(), "missing")
 	require.Error(t, err)
 }
+
+func TestProviderUsageIsUnknownOnlyAfterTheRequestWasSent(t *testing.T) {
+	t.Parallel()
+	failure := func(baseURL string) *assistant.ModelError {
+		client, err := NewClient(Config{BaseURL: baseURL, Timeout: time.Second, MaxResponseBytes: 1024})
+		require.NoError(t, err)
+		response, err := client.Send(t.Context(), ChatCompletions, struct{}{})
+		if response != nil {
+			_ = response.Body.Close()
+		}
+		var modelErr *assistant.ModelError
+		require.ErrorAs(t, err, &modelErr)
+		require.Equal(t, assistant.ModelUnavailable, modelErr.Class)
+		return modelErr
+	}
+
+	unreachable := httptest.NewServer(http.NotFoundHandler())
+	unreachable.Close()
+	require.False(t, failure(unreachable.URL).UsageUnknown, "a provider that was never reached charged nothing")
+
+	dropped := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if assert.NoError(t, err) {
+			_ = conn.Close()
+		}
+	}))
+	defer dropped.Close()
+	require.True(t, failure(dropped.URL).UsageUnknown, "a provider that took the request may have charged for it")
+}

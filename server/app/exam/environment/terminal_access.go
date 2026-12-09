@@ -157,6 +157,17 @@ func (t *Terminals) ViewTerminal(
 // Check reports ErrTerminalAccessEnded for revoked access and returns other
 // errors when the session's access cannot be verified.
 func (s *terminalSession) Check(ctx context.Context) error {
+	at := s.terminals.deps.Now()
+	err := s.check(ctx)
+	if err != nil {
+		s.verifiedAt.Store(0)
+	} else {
+		s.verifiedAt.Store(at.UnixNano())
+	}
+	return err
+}
+
+func (s *terminalSession) check(ctx context.Context) error {
 	if err := s.ended(ctx); errors.Is(err, ErrTerminalEnded) {
 		return ErrTerminalAccessEnded
 	} else if err != nil {

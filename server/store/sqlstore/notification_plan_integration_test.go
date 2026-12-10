@@ -36,8 +36,10 @@ func TestNotificationInboxReadsAreBoundedByTheCap(t *testing.T) {
 	}
 
 	// The reader holds a full inbox and a month of dismissed rows; the
-	// others hold the rest of the table. Each row has its own notification,
-	// so no row shares a join with another.
+	// others hold the rest of the table. Like every user, the others keep
+	// at most a full inbox, so most of their rows are dismissed too and the
+	// planner sees the inbox index as the narrow read it is. Each row has
+	// its own notification, so no row shares a join with another.
 	var users, ids, groups []string
 	var at []time.Time
 	var dismissedAt []*time.Time
@@ -59,8 +61,8 @@ func TestNotificationInboxReadsAreBoundedByTheCap(t *testing.T) {
 		add(reader, true)
 	}
 	for _, other := range others {
-		for range 4000 {
-			add(other, false)
+		for i := range 4000 {
+			add(other, i >= model.NotificationInboxMaximum)
 		}
 	}
 	// Chunks keep each statement inside the test store's statement timeout.

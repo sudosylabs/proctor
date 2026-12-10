@@ -163,33 +163,45 @@ type UserDirectoryEntry struct {
 	MFA         *UserMFA
 }
 
+// UserDirectoryPage carries the visibility used to authorize this page, including empty pages.
+type UserDirectoryPage struct {
+	paging.Counted[UserDirectoryEntry]
+	InstitutionWide bool
+}
+
 // SearchUsers counts the total only on the first page, read without a keyset.
 func (s *Service) SearchUsers(
 	ctx context.Context,
 	inv invocation.Invocation,
 	query SearchUsersQuery,
-) (paging.Counted[UserDirectoryEntry], error) {
+) (UserDirectoryPage, error) {
 	page, options, err := s.listUsers(ctx, inv, query)
 	if err != nil {
-		return paging.Counted[UserDirectoryEntry]{}, err
+		return UserDirectoryPage{}, err
 	}
 
 	total, consistent, err := paging.CountFirst(query.AfterID == "", len(page.Items), func(maximum int) (int, error) {
 		return s.users.Count(ctx, options, maximum)
 	})
 	if err != nil {
-		return paging.Counted[UserDirectoryEntry]{}, StoreErrors.Translate(err)
+		return UserDirectoryPage{}, StoreErrors.Translate(err)
 	}
 	if !consistent {
-		return paging.Counted[UserDirectoryEntry]{}, apperror.New("administration.unavailable").WithField("resource", "user")
+		return UserDirectoryPage{}, apperror.New("administration.unavailable").WithField("resource", "user")
 	}
 
 	entries, err := s.summarizeUsers(ctx, inv, page.Items, options.Visibility)
 	if err != nil {
-		return paging.Counted[UserDirectoryEntry]{}, err
+		return UserDirectoryPage{}, err
 	}
 
-	return paging.Counted[UserDirectoryEntry]{Page: paging.Page[UserDirectoryEntry]{Items: entries, HasMore: page.HasMore}, Total: total}, nil
+	return UserDirectoryPage{
+		Counted: paging.Counted[UserDirectoryEntry]{
+			Page:  paging.Page[UserDirectoryEntry]{Items: entries, HasMore: page.HasMore},
+			Total: total,
+		},
+		InstitutionWide: options.Visibility.InstitutionWide,
+	}, nil
 }
 
 // summarizeUsers reads at the visibility's own instant so the summary and the

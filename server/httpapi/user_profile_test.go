@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -77,6 +78,55 @@ func TestCurrentUserContextHTTPReturnsClosedNoStoreDTO(t *testing.T) {
 	}
 	require.Equal(t, "null", string(body["unresolved_attempt"]))
 	require.Equal(t, "null", string(body["current_desktop_registration_id"]))
+}
+
+func TestDirectoryPicturesOmitTheProfileTheCallerCannotRead(t *testing.T) {
+	t.Parallel()
+	logger, _ := routetest.NewLogger(t)
+	caller := directoryCaller()
+	hidden := model.NewUserID()
+	fixture := newUserFixture(t)
+	fixture.users.add(
+		&model.User{ID: caller.UserID, CustomProfilePictureFileID: model.NewFileEntryID()},
+		&model.User{ID: hidden, CustomProfilePictureFileID: model.NewFileEntryID()},
+	)
+	rendition, err := model.NewFileRendition(model.NewFileRenditionID(), model.NewFileRevisionID(), "profile_256", "image/jpeg", 4, 256, 256, strings.Repeat("a", 64), time.Now())
+	require.NoError(t, err)
+	fixture.files.rendition = rendition
+	api := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: caller}, userResource(fixture))
+	query := url.Values{"user_id": {hidden.String(), caller.UserID.String()}}
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/users/profile-pictures?"+query.Encode(), nil)
+	request.Header.Set("Authorization", "Bearer credential")
+	response := httptest.NewRecorder()
+	api.ServeHTTP(response, request)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
+	var body directoryProfilePicturesResponse
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	require.Equal(t, map[string][]byte{caller.UserID.String(): []byte("jpeg")}, body.Pictures)
+	require.Equal(t, "profile_256", fixture.files.renditionName)
+}
+
+func TestDirectoryPicturesRejectInvalidBatches(t *testing.T) {
+	t.Parallel()
+	logger, _ := routetest.NewLogger(t)
+	caller := directoryCaller()
+	api := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: caller}, userResource(newUserFixture(t)))
+	for name, query := range map[string]url.Values{
+		"missing":           {},
+		"unknown parameter": {"unexpected": {caller.UserID.String()}},
+		"invalid id":        {"user_id": {"invalid"}},
+		"duplicate":         {"user_id": {caller.UserID.String(), caller.UserID.String()}},
+		"over limit":        {"user_id": slices.Repeat([]string{caller.UserID.String()}, 51)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/users/profile-pictures?"+query.Encode(), nil)
+			request.Header.Set("Authorization", "Bearer credential")
+			response := httptest.NewRecorder()
+			api.ServeHTTP(response, request)
+			assertHTTPProblem(t, response, http.StatusBadRequest, "request.invalid")
+		})
+	}
 }
 
 func TestUserProfileHTTPUsesAllowlistedDTOAndRouteID(t *testing.T) {
@@ -818,6 +868,9 @@ func TestUserSearchTransportCarriesTheOrderInItsCursor(t *testing.T) {
 		request.Header.Set("Authorization", "Bearer credential")
 		response := httptest.NewRecorder()
 		httpAPI.ServeHTTP(response, request)
+		if response.Code == http.StatusOK {
+			require.Equal(t, "true", response.Header().Get("Proctor-Directory-Institution-Wide"))
+		}
 		return response
 	}
 	nextCursor := func(query string) string {

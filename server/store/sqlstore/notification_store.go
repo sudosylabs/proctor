@@ -714,23 +714,22 @@ func sortedUsers(users []model.UserID) []model.UserID {
 	return slices.Compact(sorted)
 }
 
-func (s *SQLNotificationStore) SittingAttention(ctx context.Context, sittingID model.ExamSittingID) (*store.NotificationSittingAttention, error) {
-	if !sittingID.IsValid() {
-		return nil, store.NewErrInvalidInput("notification", "exam_sitting_id", nil)
-	}
-	return runSQLTransaction(ctx, s.GetMaster().Begin, "count sitting attention", func(ctx context.Context,
-		tx *sqlxTxWrapper,
-	) (*store.NotificationSittingAttention, error) {
-		return countSittingAttention(ctx, tx, sittingID)
-	})
+// sittingAttention is what the sitting notifications count. A sitting that is
+// no longer open or paused has nothing waiting. NeedsAttention counts
+// suspended candidates and unresolved integrity attention; failing checks
+// come from time, not events, so the board alone shows them.
+type sittingAttention struct {
+	Live           bool
+	HelpWaiting    int64
+	NeedsAttention int64
 }
 
-func countSittingAttention(ctx context.Context, tx *sqlxTxWrapper, sittingID model.ExamSittingID) (*store.NotificationSittingAttention, error) {
+func countSittingAttention(ctx context.Context, tx *sqlxTxWrapper, sittingID model.ExamSittingID) (*sittingAttention, error) {
 	state, err := getOne[string](ctx, tx, "exam_sitting", sittingID.String(), `SELECT state FROM exam_sittings WHERE id = ?`, sittingID.String())
 	if err != nil {
 		return nil, err
 	}
-	result := &store.NotificationSittingAttention{Live: state == string(model.ExamSittingOpen) || state == string(model.ExamSittingPaused)}
+	result := &sittingAttention{Live: state == string(model.ExamSittingOpen) || state == string(model.ExamSittingPaused)}
 	if !result.Live {
 		return result, nil
 	}

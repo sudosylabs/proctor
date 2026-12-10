@@ -473,7 +473,6 @@ const (
 	methodSearchVisible                            methodName = "search_visible"
 	methodSeed                                     methodName = "seed"
 	methodSetDisabled                              methodName = "set_disabled"
-	methodSittingAttention                         methodName = "sitting_attention"
 	methodStart                                    methodName = "start"
 	methodStartBrowserActivity                     methodName = "start_browser_activity"
 	methodStartDelivery                            methodName = "start_delivery"
@@ -3823,12 +3822,6 @@ func (s *timedNotificationStore) ListActionCandidates(arg0 context.Context, arg1
 func (s *timedNotificationStore) ReconcileSittingAttention(arg0 context.Context, arg1 *store.NotificationSittingProjection) (*store.NotificationChange, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodReconcileSittingAttention), func(callCtx context.Context) (*store.NotificationChange, error) {
 		return s.next.ReconcileSittingAttention(callCtx, arg1)
-	})
-}
-
-func (s *timedNotificationStore) SittingAttention(arg0 context.Context, arg1 model.ExamSittingID) (*store.NotificationSittingAttention, error) {
-	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateNotification, methodSittingAttention), func(callCtx context.Context) (*store.NotificationSittingAttention, error) {
-		return s.next.SittingAttention(callCtx, arg1)
 	})
 }
 

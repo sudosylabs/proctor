@@ -58,9 +58,6 @@ type NotificationStore interface {
 	// ReconcileSittingAttention reads and applies the current sitting count
 	// in one transaction. Recipients are a page of authorized managers.
 	ReconcileSittingAttention(context.Context, *NotificationSittingProjection) (*NotificationChange, error)
-	// SittingAttention counts what a sitting's managers are waiting on now.
-	// It returns ErrNotFound for an unknown sitting.
-	SittingAttention(context.Context, model.ExamSittingID) (*NotificationSittingAttention, error)
 	// ListExpiringTokens pages, in ID order after the given ID, the enabled
 	// personal access tokens of enabled users that expire within the window,
 	// by the database clock.
@@ -73,17 +70,6 @@ type NotificationStore interface {
 type NotificationExpiringToken struct {
 	ID     model.PersonalAccessTokenID `db:"id"`
 	UserID model.UserID                `db:"user_id"`
-}
-
-// NotificationSittingAttention is what the sitting notifications count. A
-// sitting that is no longer open or paused has nothing waiting.
-// NeedsAttention counts suspended candidates and unresolved integrity
-// attention; failing checks come from time, not events, so the board alone
-// shows them.
-type NotificationSittingAttention struct {
-	Live           bool
-	HelpWaiting    int64
-	NeedsAttention int64
 }
 
 // NotificationSittingProjection identifies one counted sitting notification.

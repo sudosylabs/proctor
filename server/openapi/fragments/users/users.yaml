@@ -423,6 +423,11 @@ components:
             current_desktop_registration_id: null
     UserProfileListOK:
       description: User profile collection
+      headers:
+        Proctor-Directory-Institution-Wide:
+          description: Whether the caller has institution-wide user directory visibility and may use the corresponding directory filters and sort order.
+          schema:
+            type: boolean
       content:
         application/json:
           schema:

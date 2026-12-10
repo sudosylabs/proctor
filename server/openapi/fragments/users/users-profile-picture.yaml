@@ -6,6 +6,75 @@
 # ---------------------------------------------------------------------------------------------
 
 paths:
+  /api/v1/users/profile-pictures:
+    get:
+      operationId: listUserProfilePictures
+      summary: Get the custom profile pictures for a directory page
+      tags:
+        - Users
+      description: >-
+        Returns the 256-pixel JPEG renditions for up to 50 distinct User IDs. Every User is checked separately using the same profile-read authorization as the single-picture operation. Users who are missing, hidden, or have no custom JPEG are omitted. A custom picture that exists but can't be read fails the request with profile_picture.unavailable. An omitted ID may be shown with initials. The response is not stored by HTTP caches.
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - authorization.request.invalid
+        - authorization.unavailable
+        - request.invalid
+        - profile_picture.unavailable
+        - administration.unavailable
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: user_id
+          in: query
+          required: true
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 50
+            uniqueItems: true
+            items:
+              $ref: '#/components/schemas/ID'
+          description: Repeat for each User ID, at most once per User.
+      responses:
+        "200":
+          description: A lookup of authorized custom JPEG profile pictures by User ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - pictures
+                additionalProperties: false
+                properties:
+                  pictures:
+                    type: object
+                    maxProperties: 50
+                    propertyNames:
+                      $ref: '#/components/schemas/ID'
+                    additionalProperties:
+                      type: string
+                      minLength: 4
+                      maxLength: 174764
+                      pattern: '^[A-Za-z0-9+/]+={0,2}$'
+                      description: Base64-encoded JPEG bytes.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/users/{user_id}/profile-picture:
     parameters:
       - $ref: '#/components/parameters/UserID'

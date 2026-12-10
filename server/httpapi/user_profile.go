@@ -324,6 +324,19 @@ func userProfileResource(users *user.Service, attempts *attempt.Service, emails 
 			Handle: h.verifyEmail,
 		},
 		route.Endpoint{
+			Method: http.MethodGet,
+			Path:   "/users/profile-pictures",
+			Auth:   route.AuthPrincipalRequired,
+			Errors: []string{
+				"authorization.request.invalid",
+				"authorization.unavailable",
+				"request.invalid",
+				"profile_picture.unavailable",
+				"administration.unavailable",
+			},
+			Handle: h.listProfilePictures,
+		},
+		route.Endpoint{
 			Method:       http.MethodGet,
 			Path:         picture,
 			Auth:         route.AuthPrincipalRequired,
@@ -677,6 +690,37 @@ func profilePictureIfMatch(header string, required bool) (string, error) {
 	return checksum, nil
 }
 
+type directoryProfilePicturesResponse struct {
+	Pictures map[string][]byte `json:"pictures"`
+}
+
+func (h userProfileHandlers) listProfilePictures(request route.Request) (route.Result, error) {
+	query, err := url.ParseQuery(request.HTTP.URL.RawQuery)
+	if err != nil || len(query) != 1 || len(query["user_id"]) > user.MaxProfilePictureBatch {
+		return route.Result{}, route.InvalidRequest(err)
+	}
+	ids := make([]model.UserID, 0, len(query["user_id"]))
+	for _, raw := range query["user_id"] {
+		id, parseErr := model.ParseUserID(raw)
+		if parseErr != nil {
+			return route.Result{}, route.InvalidRequest(parseErr)
+		}
+		ids = append(ids, id)
+	}
+
+	pictures, err := h.users.ListProfilePictures(request.Context, request.Invocation(), ids)
+	if err != nil {
+		return route.Result{}, err
+	}
+	byUser := make(map[string][]byte, len(pictures))
+	for _, picture := range pictures {
+		byUser[picture.UserID.String()] = picture.JPEG
+	}
+	return route.JSON(http.StatusOK, directoryProfilePicturesResponse{Pictures: byUser}).WithHeaders(http.Header{
+		"Cache-Control": {"no-store"},
+	}), nil
+}
+
 func (h userProfileHandlers) downloadPicture(request route.Request) (route.ProtocolResult, error) {
 	userID, err := route.PathID[model.UserID](request, "user_id")
 	if err != nil {
@@ -800,7 +844,9 @@ func (h userProfileHandlers) search(request route.Request) (route.Result, error)
 		return route.Result{}, err
 	}
 
-	return route.JSON(http.StatusOK, response), nil
+	return route.JSON(http.StatusOK, response).WithHeaders(http.Header{
+		"Proctor-Directory-Institution-Wide": {strconv.FormatBool(page.InstitutionWide)},
+	}), nil
 }
 
 // userDirectoryEntryResponseFromApplication presents one directory row. Each

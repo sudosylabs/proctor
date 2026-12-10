@@ -12047,7 +12047,15 @@
             }
           }
         },
-        "description": "User profile collection"
+        "description": "User profile collection",
+        "headers": {
+          "Proctor-Directory-Institution-Wide": {
+            "description": "Whether the caller has institution-wide user directory visibility and may use the corresponding directory filters and sort order.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        }
       },
       "UserProfileOK": {
         "content": {
@@ -75313,6 +75321,103 @@
           "authentication.dpop.unavailable",
           "authentication.csrf.invalid",
           "authentication.reauthentication_required"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
+    "/api/v1/users/profile-pictures": {
+      "get": {
+        "description": "Returns the 256-pixel JPEG renditions for up to 50 distinct User IDs. Every User is checked separately using the same profile-read authorization as the single-picture operation. Users who are missing, hidden, or have no custom JPEG are omitted. A custom picture that exists but can't be read fails the request with profile_picture.unavailable. An omitted ID may be shown with initials. The response is not stored by HTTP caches.",
+        "operationId": "listUserProfilePictures",
+        "parameters": [
+          {
+            "description": "Repeat for each User ID, at most once per User.",
+            "explode": true,
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "items": {
+                "$ref": "#/components/schemas/ID"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "pictures": {
+                      "additionalProperties": {
+                        "description": "Base64-encoded JPEG bytes.",
+                        "maxLength": 174764,
+                        "minLength": 4,
+                        "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+                        "type": "string"
+                      },
+                      "maxProperties": 50,
+                      "propertyNames": {
+                        "$ref": "#/components/schemas/ID"
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "pictures"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A lookup of authorized custom JPEG profile pictures by User ID"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get the custom profile pictures for a directory page",
+        "tags": [
+          "Users"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "request.invalid",
+          "profile_picture.unavailable",
+          "administration.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
         ],
         "x-proctor-idempotency": "none"
       }

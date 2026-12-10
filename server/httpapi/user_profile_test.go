@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sudosylabs/proctor/server/app/access/accesstest"
+	"github.com/sudosylabs/proctor/server/app/user"
 	"github.com/sudosylabs/proctor/server/httpapi/route"
 	"github.com/sudosylabs/proctor/server/httpapi/route/routetest"
 	"github.com/sudosylabs/proctor/server/model"
@@ -103,8 +104,32 @@ func TestDirectoryPicturesOmitTheProfileTheCallerCannotRead(t *testing.T) {
 	require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 	var body directoryProfilePicturesResponse
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
-	require.Equal(t, map[string][]byte{caller.UserID.String(): []byte("jpeg")}, body.Pictures)
+	require.Equal(t, map[string]directoryProfilePictureDTO{
+		caller.UserID.String(): {MediaType: "image/jpeg", Content: []byte("jpeg")},
+	}, body.Pictures)
 	require.Equal(t, "profile_256", fixture.files.renditionName)
+}
+
+func TestDirectoryPicturesIncludeTheDefaultPicture(t *testing.T) {
+	t.Parallel()
+	logger, _ := routetest.NewLogger(t)
+	caller := directoryCaller()
+	seed := strings.Repeat("0", model.ProfilePictureSeedLength)
+	fixture := newUserFixture(t)
+	fixture.users.add(&model.User{ID: caller.UserID, DefaultProfilePictureSeed: seed})
+	api := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: caller}, userResource(fixture))
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/users/profile-pictures?user_id="+caller.UserID.String(), nil)
+	request.Header.Set("Authorization", "Bearer credential")
+	response := httptest.NewRecorder()
+	api.ServeHTTP(response, request)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var body directoryProfilePicturesResponse
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	picture, err := user.DefaultProfilePictureSVG(seed)
+	require.NoError(t, err)
+	require.Equal(t, map[string]directoryProfilePictureDTO{
+		caller.UserID.String(): {MediaType: "image/svg+xml", Content: picture},
+	}, body.Pictures)
 }
 
 func TestDirectoryPicturesFailWhenAStoredPictureCannotBeRead(t *testing.T) {

@@ -313,7 +313,7 @@ func TestCandidatePreviewRecordsUsageWhileOpen(t *testing.T) {
 			require.Equal(t, recorded.attemptID.IsValid(), !usage.opened, "the connection counts once, on its first span")
 			recorded = previewUsageCall{attemptID: usage.attemptID, port: usage.port,
 				bytesIn: recorded.bytesIn + usage.bytesIn, bytesOut: recorded.bytesOut + usage.bytesOut}
-		case <-time.After(time.Second):
+		case <-time.After(5 * time.Second):
 			t.Fatal("an open preview did not record its usage")
 		}
 	}

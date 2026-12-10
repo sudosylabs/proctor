@@ -13,10 +13,12 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"image"
+	"image/color"
+	"image/draw"
+	"image/jpeg"
 	"io"
 	"time"
 
-	"github.com/HugoSmits86/nativewebp"
 	"github.com/disintegration/imaging"
 	_ "golang.org/x/image/webp"
 
@@ -25,8 +27,8 @@ import (
 )
 
 const (
-	maximumProfilePicturePixels = 25_000_000
-	maximumProfilePictureBytes  = int64(5 << 20)
+	maximumProfilePictureBytes = int64(5 << 20)
+	profilePictureJPEGQuality  = 85
 )
 
 var profilePictureSizes = [...]int{128, 256, 512}
@@ -83,8 +85,7 @@ func (c *Content) NormalizeAndStoreProfilePicture(
 
 	if err != nil ||
 		imageValue.Bounds().Dx() <= 0 ||
-		imageValue.Bounds().Dy() <= 0 ||
-		imageValue.Bounds().Dx() > maximumProfilePicturePixels/imageValue.Bounds().Dy() {
+		imageValue.Bounds().Dy() <= 0 {
 		return nil, user.ErrInvalidProfilePicture
 	}
 
@@ -106,7 +107,7 @@ func (c *Content) NormalizeAndStoreProfilePicture(
 		}
 
 		var encoded bytes.Buffer
-		if err = nativewebp.Encode(&encoded, normalized, &nativewebp.Options{CompressionLevel: nativewebp.DefaultCompression}); err != nil {
+		if err = jpeg.Encode(&encoded, onWhite(normalized), &jpeg.Options{Quality: profilePictureJPEGQuality}); err != nil {
 			_ = c.RemoveProfilePictureRenditions(ctx, revisionID, renditions)
 			return nil, err
 		}
@@ -120,7 +121,7 @@ func (c *Content) NormalizeAndStoreProfilePicture(
 			model.NewFileRenditionID(),
 			revisionID,
 			fmt.Sprintf("profile_%d", target),
-			"image/webp",
+			"image/jpeg",
 			int64(encoded.Len()),
 			dimension,
 			dimension,
@@ -156,4 +157,13 @@ func (c *Content) RemoveProfilePictureRenditions(
 	}
 
 	return c.removeRenditions(ctx, revisionID, ids)
+}
+
+// onWhite flattens transparency onto white, because JPEG has no alpha and
+// would otherwise turn transparent areas black.
+func onWhite(source image.Image) image.Image {
+	canvas := image.NewRGBA(source.Bounds())
+	draw.Draw(canvas, canvas.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
+	draw.Draw(canvas, canvas.Bounds(), source, source.Bounds().Min, draw.Over)
+	return canvas
 }

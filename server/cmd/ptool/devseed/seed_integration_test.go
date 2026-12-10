@@ -229,9 +229,8 @@ func TestDevelopmentSeedIntegration(t *testing.T) {
 				require.True(t, bytes.HasPrefix(content, []byte("<svg")), "default picture %s/%s unavailable", alias, size)
 				continue
 			}
-			require.Equal(t, "image/webp", headers.Get("Content-Type"), "profile picture %s/%s unavailable", alias, size)
-			require.GreaterOrEqual(t, len(content), 12, "profile picture %s/%s unavailable", alias, size)
-			require.Equal(t, "WEBP", string(content[8:12]), "profile picture %s/%s unavailable", alias, size)
+			require.Equal(t, "image/jpeg", headers.Get("Content-Type"), "profile picture %s/%s unavailable", alias, size)
+			require.True(t, bytes.HasPrefix(content, []byte{0xff, 0xd8, 0xff}), "profile picture %s/%s unavailable", alias, size)
 		}
 	}
 	for key, expected := range map[string]string{

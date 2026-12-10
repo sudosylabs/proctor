@@ -166,6 +166,11 @@ module when a change is not server-only. No module has been released yet.
 
 ### Changed
 
+- **Server (breaking)**. Custom profile pictures are stored and served as
+  JPEG instead of lossless WebP, about a fifth of the size. Uploads still
+  accept PNG, JPEG and WebP; transparent areas become white. Existing
+  pictures are not converted, so recreate development data.
+
 - **Server (breaking)**. Configuration lives in PostgreSQL. Start the server
   with `PROCTOR_DATABASE` and `PROCTOR_SETTINGS_KEY`, plus
   `PROCTOR_CLUSTER_ADVERTISE_ADDRESS` when needed. The configuration file,

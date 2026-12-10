@@ -11,12 +11,6 @@
       "sha256": "2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067"
     }
   ],
-  "go:github.com/HugoSmits86/nativewebp@v1.3.0": [
-    {
-      "file": "release/github.com-HugoSmits86-nativewebp-LICENSE-c991f2fb.txt",
-      "sha256": "c991f2fb57a8be578efdd78ef403a7ac878982e4d5acfb3695923851e4df2e92"
-    }
-  ],
   "go:github.com/Masterminds/squirrel@v1.5.4": [
     {
       "file": "release/github.com-Masterminds-squirrel-LICENSE-11ac92da.txt",

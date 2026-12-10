@@ -60,7 +60,7 @@ func TestFileStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	renditions := make([]model.FileRendition, 0, 3)
 	for _, size := range []int{128, 256, 512} {
-		rendition, renditionErr := model.NewFileRendition(model.NewFileRenditionID(), revision.ID, fmt.Sprintf("profile_%d", size), "image/webp", 8, size, size, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", at)
+		rendition, renditionErr := model.NewFileRendition(model.NewFileRenditionID(), revision.ID, fmt.Sprintf("profile_%d", size), "image/jpeg", 8, size, size, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", at)
 		require.NoError(t, renditionErr)
 		renditions = append(renditions, *rendition)
 	}
@@ -96,7 +96,7 @@ func TestFileStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	replacementRenditions := make([]model.FileRendition, 0, 3)
 	for _, size := range []int{128, 256, 512} {
-		rendition, renditionErr := model.NewFileRendition(model.NewFileRenditionID(), replacementRevision.ID, fmt.Sprintf("profile_%d", size), "image/webp", 9, size, size, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", replacementAt)
+		rendition, renditionErr := model.NewFileRendition(model.NewFileRenditionID(), replacementRevision.ID, fmt.Sprintf("profile_%d", size), "image/jpeg", 9, size, size, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", replacementAt)
 		require.NoError(t, renditionErr)
 		replacementRenditions = append(replacementRenditions, *rendition)
 	}
@@ -130,7 +130,7 @@ func TestFileStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	rollbackRenditions := make([]model.FileRendition, 0, 3)
 	for _, size := range []int{128, 256, 512} {
-		rendition, renditionErr := model.NewFileRendition(model.NewFileRenditionID(), rollbackRevision.ID, fmt.Sprintf("profile_%d", size), "image/webp", 10, size, size, "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", rollbackAt)
+		rendition, renditionErr := model.NewFileRendition(model.NewFileRenditionID(), rollbackRevision.ID, fmt.Sprintf("profile_%d", size), "image/jpeg", 10, size, size, "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", rollbackAt)
 		require.NoError(t, renditionErr)
 		rollbackRenditions = append(rollbackRenditions, *rendition)
 	}
@@ -170,7 +170,7 @@ func TestFileStore(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	expiredRenditions := make([]model.FileRendition, 0, 3)
 	for _, size := range []int{128, 256, 512} {
-		rendition, renditionErr := model.NewFileRendition(model.NewFileRenditionID(), expiredRevision.ID, fmt.Sprintf("profile_%d", size), "image/webp", 8, size, size, "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", expiredAt)
+		rendition, renditionErr := model.NewFileRendition(model.NewFileRenditionID(), expiredRevision.ID, fmt.Sprintf("profile_%d", size), "image/jpeg", 8, size, size, "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", expiredAt)
 		require.NoError(t, renditionErr)
 		expiredRenditions = append(expiredRenditions, *rendition)
 	}

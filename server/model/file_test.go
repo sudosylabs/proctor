@@ -26,7 +26,7 @@ func TestProfilePictureFileModelsPreserveIdentityAndAvailability(t *testing.T) {
 	require.NoError(t, err)
 	revision, err := model.NewFileRevision(model.NewFileRevisionID(), entry.ID, model.FileAvailabilityPending, model.FileIndexingNotRequired, at)
 	require.NoError(t, err)
-	rendition, err := model.NewFileRendition(model.NewFileRenditionID(), revision.ID, "profile_128", "image/webp", 1234, 128, 128, strings.Repeat("a", 64), at)
+	rendition, err := model.NewFileRendition(model.NewFileRenditionID(), revision.ID, "profile_128", "image/jpeg", 1234, 128, 128, strings.Repeat("a", 64), at)
 	require.NoError(t, err)
 	require.Equal(t, revision.ID, rendition.RevisionID)
 	require.Equal(t, 128, rendition.Width)

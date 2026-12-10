@@ -18,14 +18,13 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/HugoSmits86/nativewebp"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/image/tiff"
-	"golang.org/x/image/webp"
 
 	"github.com/sudosylabs/proctor/packages/vfs"
 	"github.com/sudosylabs/proctor/packages/vfs/local"
@@ -55,10 +54,10 @@ func TestContentStoresCanonicalProfilePictureRenditionsWithoutUpscaling(t *testi
 			for _, rendition := range renditions {
 				require.Equal(t, 20, rendition.Width)
 				require.Equal(t, 20, rendition.Height)
-				require.Equal(t, "image/webp", rendition.MediaType)
+				require.Equal(t, "image/jpeg", rendition.MediaType)
 				body, openErr := content.OpenProfilePictureRendition(context.Background(), revisionID, rendition.ID)
 				require.NoError(t, openErr)
-				decoded, decodeErr := webp.Decode(body)
+				decoded, decodeErr := jpeg.Decode(body)
 				_ = body.Close()
 				require.NoError(t, decodeErr)
 				require.Equal(t, 20, decoded.Bounds().Dx(), "decoded")
@@ -133,7 +132,11 @@ func TestContentAcceptsSupportedProfilePictureFormatsAndRejectsOversizedDimensio
 	}{
 		{name: "png", encode: func(output *bytes.Buffer) error { return png.Encode(output, source) }},
 		{name: "jpeg", encode: func(output *bytes.Buffer) error { return jpeg.Encode(output, source, nil) }},
-		{name: "webp", encode: func(output *bytes.Buffer) error { return nativewebp.Encode(output, source, nil) }},
+		{name: "webp", encode: func(output *bytes.Buffer) error {
+			fixture, err := os.ReadFile(filepath.Join("testdata", "profile-picture.webp"))
+			output.Write(fixture)
+			return err
+		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var input bytes.Buffer
@@ -201,7 +204,7 @@ func TestContentAppliesEXIFOrientationBeforeProfilePictureCropping(t *testing.T)
 	require.NoError(t, err)
 	body, err := content.OpenProfilePictureRendition(context.Background(), revisionID, renditions[0].ID)
 	require.NoError(t, err)
-	decoded, err := webp.Decode(body)
+	decoded, err := jpeg.Decode(body)
 	_ = body.Close()
 	require.NoError(t, err)
 	topLeft := color.NRGBAModel.Convert(decoded.At(2, 2)).(color.NRGBA)
@@ -229,4 +232,31 @@ func jpegWithEXIFOrientation(t *testing.T, jpegBytes []byte, orientation uint16)
 	result := append([]byte(nil), jpegBytes[:2]...)
 	result = append(result, segment...)
 	return append(result, jpegBytes[2:]...)
+}
+
+func TestContentFlattensProfilePictureTransparencyOntoWhite(t *testing.T) {
+	t.Parallel()
+
+	source := image.NewNRGBA(image.Rect(0, 0, 20, 20))
+	for y := 5; y < 15; y++ {
+		for x := 5; x < 15; x++ {
+			source.Set(x, y, color.NRGBA{B: 200, A: 255})
+		}
+	}
+	var input bytes.Buffer
+	require.NoError(t, png.Encode(&input, source))
+	content, err := filecontent.New(memory.New(), filecontent.Policy{MaximumConcurrentOperations: 2}, nil)
+	require.NoError(t, err)
+	revisionID := model.NewFileRevisionID()
+	renditions, err := content.NormalizeAndStoreProfilePicture(context.Background(), revisionID, bytes.NewReader(input.Bytes()), int64(input.Len()), time.Unix(1, 0))
+	require.NoError(t, err)
+	body, err := content.OpenProfilePictureRendition(context.Background(), revisionID, renditions[0].ID)
+	require.NoError(t, err)
+	decoded, err := jpeg.Decode(body)
+	_ = body.Close()
+	require.NoError(t, err)
+	corner := color.NRGBAModel.Convert(decoded.At(0, 0)).(color.NRGBA)
+	center := color.NRGBAModel.Convert(decoded.At(10, 10)).(color.NRGBA)
+	require.GreaterOrEqual(t, min(corner.R, corner.G, corner.B), uint8(245), "transparent corner should be white, got %#v", corner)
+	require.Greater(t, center.B, center.R+100, "opaque center should stay blue, got %#v", center)
 }

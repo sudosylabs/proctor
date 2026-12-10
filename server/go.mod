@@ -10,7 +10,6 @@ module github.com/sudosylabs/proctor/server
 go 1.26.12
 
 require (
-	github.com/HugoSmits86/nativewebp v1.3.0
 	github.com/Masterminds/squirrel v1.5.4
 	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/disintegration/imaging v1.6.2

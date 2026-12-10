@@ -7706,12 +7706,12 @@ export interface paths {
         };
         /**
          * Get a profile picture
-         * @description Returns the User's profile picture, served directly rather than through a public or signed storage link. A custom picture is a square WebP image at the size you ask for. A User without one gets their default picture, a square SVG drawn from their account, which is the same at every size. The response has an ETag and may be cached privately. Send If-None-Match to get 304 when the image has not changed. Every request checks again that you can see the User, so disabled Users stay hidden from scoped viewers.
+         * @description Returns the User's profile picture, served directly rather than through a public or signed storage link. A custom picture is a square JPEG image at the size you ask for. A User without one gets their default picture, a square SVG drawn from their account, which is the same at every size. The response has an ETag and may be cached privately. Send If-None-Match to get 304 when the image has not changed. Every request checks again that you can see the User, so disabled Users stay hidden from scoped viewers.
          */
         get: operations["getUserProfilePicture"];
         /**
          * Upload and normalize a custom profile picture
-         * @description Uploads a new custom profile picture for a User. Proctor checks the image and converts it to WebP at 128, 256 and 512 pixels before saving it. When you replace an existing custom picture, send If-Match so you can't overwrite a newer upload by mistake.
+         * @description Uploads a new custom profile picture for a User. Proctor checks the image and converts it to JPEG at 128, 256 and 512 pixels before saving it. Transparent areas become white. When you replace an existing custom picture, send If-Match so you can't overwrite a newer upload by mistake.
          */
         put: operations["uploadUserProfilePicture"];
         post?: never;
@@ -25812,7 +25812,7 @@ export interface components {
                 "application/json": components["schemas"]["PluginResponse"];
             };
         };
-        /** @description The profile picture, a WebP custom picture or the SVG default */
+        /** @description The profile picture, a JPEG custom picture or the SVG default */
         ProfilePictureOK: {
             headers: {
                 /** @description Always `private, max-age=86400`. Only this caller may cache the image, for up to a day. */
@@ -25822,8 +25822,8 @@ export interface components {
                 [name: string]: unknown;
             };
             content: {
+                "image/jpeg": string;
                 "image/svg+xml": string;
-                "image/webp": string;
             };
         };
         /** @description Programme archived */
@@ -40624,7 +40624,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description The image file as raw PNG, JPEG or WebP bytes. The server checks it and stores WebP copies at 128, 256 and 512 pixels. */
+        /** @description The image file as raw PNG, JPEG or WebP bytes. The server checks it and stores JPEG copies at 128, 256 and 512 pixels, with transparent areas made white. */
         requestBody: {
             content: {
                 "image/jpeg": string;

@@ -184,7 +184,7 @@ func (c *Content) removeVerified(ctx context.Context, key, label string) error {
 }
 
 func renditionKey(revisionID model.FileRevisionID, renditionID model.FileRenditionID) string {
-	return revisionPrefix(revisionID) + renditionID.String() + ".webp"
+	return revisionPrefix(revisionID) + renditionID.String() + ".jpg"
 }
 
 func revisionPrefix(revisionID model.FileRevisionID) string {

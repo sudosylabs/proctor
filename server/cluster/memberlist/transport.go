@@ -404,6 +404,8 @@ func newBoundedNetwork(config *hashimemberlist.Config) (*boundedNetwork, error) 
 			}
 			return &boundedNetwork{network}, nil
 		}
+		// Memberlist formats the listener error with %v, so errors.Is can't
+		// see EADDRINUSE and the message text is the only signal.
 		if attempt == attempts || !strings.Contains(err.Error(), "address already in use") {
 			return nil, fmt.Errorf("create memberlist network transport: %w", err)
 		}

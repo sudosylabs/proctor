@@ -54,48 +54,6 @@ type UserSettingsAuditAdapter struct{ audit *Auditor }
 // MailAuditAdapter audits mail delivery control.
 type MailAuditAdapter struct{ audit *Auditor }
 
-// Fail completes a mail control attempt as failed; errorCode is the public
-// error code.
-func (a MailAuditAdapter) Fail(ctx context.Context, auditID model.AuditEventID, errorCode string) error {
-	_, appErr := a.audit.CompleteCriticalAction(ctx, auditID, model.AuditStatusFail, errorCode, nil)
-	return appErr
-}
-
-// PrepareControl begins the attempt of canceling or retrying a delivery.
-func (a MailAuditAdapter) PrepareControl(
-	ctx context.Context,
-	inv invocation.Invocation,
-	institution model.Resource,
-	delivery *model.MailDelivery,
-	operation string,
-) (model.AuditEventID, error) {
-	if a.audit == nil ||
-		institution.Type != model.ResourceInstitution ||
-		!model.InstitutionID(institution.ID).IsValid() ||
-		delivery == nil ||
-		delivery.Validate() != nil ||
-		(operation != "cancel" && operation != "retry") {
-		return "", AuditUnavailable(errors.New("mail control audit dependencies are invalid"))
-	}
-
-	event, appErr := a.audit.BeginCriticalActionAtScope(
-		ctx,
-		inv.Principal(),
-		model.ActionMailManage,
-		model.Resource{Type: model.ResourceMailDelivery, ID: delivery.ID.String()},
-		model.RoleScopeInstitution,
-		institution.ID,
-		inv.RequestMetadata(),
-		map[string]any{"operation": operation, "value": delivery.Auditable()},
-		delivery.Auditable(),
-	)
-	if appErr != nil {
-		return "", appErr
-	}
-
-	return event.ID, nil
-}
-
 // PrepareTest builds the audit event of a test message.
 func (a MailAuditAdapter) PrepareTest(
 	ctx context.Context,

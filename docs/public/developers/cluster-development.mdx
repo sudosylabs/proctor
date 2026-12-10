@@ -148,7 +148,7 @@ doesn't delete shared data or volumes.
 
 ## 5. Inspect Memberlist and node identity
 
-The node definitions and seed addresses are in `build/compose/cluster.yaml`.
+The node definitions and seed addresses are in `build/compose/compose-cluster.yaml`.
 Each node has:
 
 - a new random node ID on each start;
@@ -186,9 +186,9 @@ time to debug, stop one node yourself:
 
 ```sh
 docker compose \
-  -f build/compose/dependencies.yaml \
-  -f build/compose/observability.yaml \
-  -f build/compose/cluster.yaml \
+  -f build/compose/compose-dependencies.yaml \
+  -f build/compose/compose-observability.yaml \
+  -f build/compose/compose-cluster.yaml \
   stop node-b
 ```
 
@@ -197,9 +197,9 @@ must keep going through `node-a` and `node-c`. Then bring the node back:
 
 ```sh
 docker compose \
-  -f build/compose/dependencies.yaml \
-  -f build/compose/observability.yaml \
-  -f build/compose/cluster.yaml \
+  -f build/compose/compose-dependencies.yaml \
+  -f build/compose/compose-observability.yaml \
+  -f build/compose/compose-cluster.yaml \
   up --detach --no-deps --wait node-b
 ```
 

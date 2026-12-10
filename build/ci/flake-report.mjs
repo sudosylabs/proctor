@@ -1,4 +1,4 @@
-// Copyright 2026 SudoSylabs
+// Copyright (c) 2026 Sudosy Labs. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // flake-report reads the Go test report directories go-test.mjs writes, as CI

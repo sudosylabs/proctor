@@ -121,7 +121,7 @@ func (s *Service) RequestScreenClip(
 	if !stored.Replayed {
 		effects.PublishScreenClipsRequested(ctx, s.publisher, command.ExamID, stored.SittingID,
 			stored.Clip.AttemptID, stored.CandidateUserID, stored.Clip.RequestedAt)
-		s.publishScreenClipChanged(ctx, stored.ExamID, stored.SittingID, stored.Clip.AttemptID, stored.Clip.ID)
+		s.publishScreenClipChanged(ctx, stored.ExamID, stored.SittingID, stored.Clip.AttemptID, stored.Clip.ID, stored.CandidateUserID)
 	}
 	return RequestScreenClipResult{Clip: stored.Clip, Replayed: stored.Replayed}, nil
 }
@@ -134,8 +134,9 @@ func (s *Service) publishScreenClipChanged(
 	sittingID model.ExamSittingID,
 	attemptID model.ExamAttemptID,
 	clipID model.ScreenClipID,
+	candidateID model.UserID,
 ) {
-	event, err := realtime.NewScreenClipChangedEvent(examID, sittingID, attemptID, clipID)
+	event, err := realtime.NewScreenClipChangedEvent(examID, sittingID, attemptID, clipID, candidateID)
 	if err == nil {
 		err = s.publisher.Publish(ctx, event)
 	}
@@ -153,7 +154,7 @@ func (s *Service) publishCandidateScreenClipChanged(ctx context.Context, clip st
 		s.publisher.Report(ctx, "exam_attempt.screen_clip.changed", err)
 		return
 	}
-	s.publishScreenClipChanged(ctx, target.ExamID, target.SittingID, clip.AttemptID, clip.ID)
+	s.publishScreenClipChanged(ctx, target.ExamID, target.SittingID, clip.AttemptID, clip.ID, target.CandidateUserID)
 }
 
 // PendingScreenClips returns the requests Desktop has not taken yet.

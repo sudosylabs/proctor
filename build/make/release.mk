@@ -14,6 +14,7 @@ package: webapp-build ## Assemble the current-platform Proctor release directory
 		GO_BUILD_FLAGS='$(GOFLAGS) -trimpath' \
 		GO_LDFLAGS='$(SERVER_LDFLAGS)'
 	@"$(ROOT_DIR)/build/scripts/package-support" "$(ROOT_DIR)" "$(PACKAGE_DIR)" "$(VERSION)" "$(COMMIT)" "$(BUILD_TIME)" "$(SOURCE_DATE_EPOCH)"
+	$(call desktop-admission,$(abspath $(PACKAGE_DIR)))
 
 package-verify: package ## Verify packaged identity, configuration, hosted assets, and dependency notices.
 	@test -x "$(PACKAGE_DIR)/proctor"
@@ -23,6 +24,7 @@ package-verify: package ## Verify packaged identity, configuration, hosted asset
 	@test -f "$(PACKAGE_DIR)/LICENSES/Apache-2.0.txt"
 	@test -f "$(PACKAGE_DIR)/LICENSES/BSD-3-Clause.txt"
 	@test -f "$(PACKAGE_DIR)/BUILD_METADATA"
+	@test -s "$(PACKAGE_DIR)/desktop-admission.json"
 	@node "$(ROOT_DIR)/build/ci/package-notices.mjs" --go="$(GO)" "$(PACKAGE_DIR)"
 	@"$(PACKAGE_DIR)/proctor" version | grep -F '$(COMMIT)' >/dev/null
 
@@ -43,6 +45,11 @@ define package-linux
 		GO_BUILD_FLAGS='$(GOFLAGS) -trimpath' \
 		GO_LDFLAGS='$(SERVER_LDFLAGS)'
 	@"$(ROOT_DIR)/build/scripts/package-support" "$(ROOT_DIR)" "$(2)" "$(VERSION)" "$(COMMIT)" "$(BUILD_TIME)" "$(SOURCE_DATE_EPOCH)"
+	$(call desktop-admission,$(2))
+endef
+
+define desktop-admission
+	cd "$(SERVER_DIR)" && GOOS=$(GO_HOST_OS) GOARCH=$(GO_HOST_ARCH) $(GO) run $(GOFLAGS) ./cmd/ptool release desktop-admission > "$(1)/desktop-admission.json"
 endef
 
 package-linux-amd64: webapp-build ## Assemble the Linux amd64 release directory.

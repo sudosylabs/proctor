@@ -30,6 +30,8 @@ func TestDesktopAuthorizationLoopbackCallbackValidation(t *testing.T) {
 	for _, callback := range []string{
 		"http://127.0.0.1:49152/" + randomPath,
 		"http://[::1]:61843/" + randomPath,
+		"http://[::1]:32768/" + randomPath,
+		"http://127.0.0.1:49151/" + randomPath,
 		"http://127.0.0.1:65535/" + randomPath,
 		"http://127.0.0.1:055000/" + randomPath,
 		"http://[::1]:055000/" + randomPath,
@@ -49,7 +51,7 @@ func TestDesktopAuthorizationLoopbackCallbackValidation(t *testing.T) {
 		"http://user@127.0.0.1:49152/" + randomPath,
 		"http://127.0.0.1/" + randomPath,
 		"http://127.0.0.1:0/" + randomPath,
-		"http://127.0.0.1:49151/" + randomPath,
+		"http://127.0.0.1:65536/" + randomPath,
 		"http://127.0.0.1:49152/" + randomPath + "?command=open",
 		"http://127.0.0.1:49152/" + randomPath + "#fragment",
 		"http://127.0.0.1:49152/short",

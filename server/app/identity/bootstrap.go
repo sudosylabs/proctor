@@ -351,7 +351,7 @@ func (s *Service) checkBootstrapRateLimit(ctx context.Context, source string) er
 		return apperror.New("administration.unavailable").Wrap(err)
 	}
 	if limited {
-		return apperror.New("authentication.rate_limited")
+		return RateLimitedAppError(s.bootstrapRateLimitWindow)
 	}
 	return nil
 }

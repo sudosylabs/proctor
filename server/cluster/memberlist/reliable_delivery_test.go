@@ -13,6 +13,7 @@ import (
 	"maps"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	hashimemberlist "github.com/hashicorp/memberlist"
@@ -135,6 +136,24 @@ func TestReliableSessionRevocationSurvivesRealtimeQueueSaturation(t *testing.T) 
 			require.FailNow(t, "timed out waiting for reliable delivery", want)
 		}
 	}
+}
+
+func TestStopJoinsAnActiveReliableSenderAfterGracefulDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sender := newStallingSender("peer")
+		defer sender.releaseAll()
+		active := &Transport{state: stateStarted, reliable: newReliableDelivery(sender.SendReliable)}
+		active.reliable.enqueue(&hashimemberlist.Node{Name: "peer"}, []byte("message"), false, func(error) {})
+		<-sender.started
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		stopped := make(chan error, 1)
+		go func() { stopped <- active.Stop(ctx) }()
+		synctest.Wait()
+		require.Empty(t, stopped, "Stop still owns the active delivery")
+		sender.releaseAll()
+		require.ErrorIs(t, <-stopped, context.Canceled)
+	})
 }
 
 func TestReliableDeliveryRetiresAnIdlePeerAndRestartsIt(t *testing.T) {

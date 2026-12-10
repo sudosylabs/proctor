@@ -84,7 +84,7 @@ func (r *runner) profilePicture(alias string) error {
 	}
 
 	// Normalization belongs to the server, so the client cannot derive the
-	// resulting WebP checksum from its PNG. Never adopt an intervening picture
+	// resulting JPEG checksum from its PNG. Never adopt an intervening picture
 	// or replace it with a new ETag after an ambiguous upload outcome.
 	_, err := r.step(key, token, "PUT", path, nil, nil, func() (json.RawMessage, bool, error) {
 		_, headers, err := r.request(r.state.Server, "GET", path, token, "", nil, nil)

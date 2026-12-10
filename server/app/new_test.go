@@ -333,7 +333,7 @@ func TestApplicationJobDefinitionsIncludeSittingLifecycleAndDailyRecovery(t *tes
 		identity.Module(catalog, nil, nil, time.Now),
 		(onboarding.Ports{ImportJobs: constructionOnboardingImportJobsStub{}}).Module(catalog, constructionFileContentStub{}, time.Now),
 	}
-	definitions, err := buildApplicationJobDefinitions(catalog, time.Now, modules)
+	definitions, err := buildApplicationJobDefinitions(catalog, time.Now, modules, nil)
 	require.NoError(t, err)
 	_, err = job.NewRegistry(definitions.descriptors)
 	require.NoError(t, err)

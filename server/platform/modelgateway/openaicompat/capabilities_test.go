@@ -372,3 +372,17 @@ func TestStreamedErrorsAreClassified(t *testing.T) {
 		require.Equal(t, assistant.ModelContextTooLong, failure.Class)
 	})
 }
+
+func TestIncompleteModelResponseHasUnknownUsage(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{http.StatusOK, http.StatusTooManyRequests} {
+		gateway := fixtureGateway(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, `{"choices":`)
+		}, modelgateway.Capabilities{}, 1<<20)
+		_, err := gateway.Stream(t.Context(), request())
+		var failure *assistant.ModelError
+		require.ErrorAs(t, err, &failure)
+		require.Equal(t, status == http.StatusOK, failure.UsageUnknown)
+	}
+}

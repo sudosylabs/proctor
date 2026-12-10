@@ -55,9 +55,9 @@ type NotificationStore interface {
 	// unarchived role that lists the action, by user ID. It is a superset;
 	// the caller checks each one's authority at the resource.
 	ListActionCandidates(context.Context, model.Action, model.UserID, int) ([]model.UserID, error)
-	// SittingAttention counts what a sitting's managers are waiting on now.
-	// It returns ErrNotFound for an unknown sitting.
-	SittingAttention(context.Context, model.ExamSittingID) (*NotificationSittingAttention, error)
+	// ReconcileSittingAttention reads and applies the current sitting count
+	// in one transaction. Recipients are a page of authorized managers.
+	ReconcileSittingAttention(context.Context, *NotificationSittingProjection) (*NotificationChange, error)
 	// ListExpiringTokens pages, in ID order after the given ID, the enabled
 	// personal access tokens of enabled users that expire within the window,
 	// by the database clock.
@@ -72,15 +72,12 @@ type NotificationExpiringToken struct {
 	UserID model.UserID                `db:"user_id"`
 }
 
-// NotificationSittingAttention is what the sitting notifications count. A
-// sitting that is no longer open or paused has nothing waiting.
-// NeedsAttention counts suspended candidates and unresolved integrity
-// attention; failing checks come from time, not events, so the board alone
-// shows them.
-type NotificationSittingAttention struct {
-	Live           bool
-	HelpWaiting    int64
-	NeedsAttention int64
+// NotificationSittingProjection identifies one counted sitting notification.
+type NotificationSittingProjection struct {
+	SittingID  model.ExamSittingID
+	ID         model.NotificationID
+	Kind       model.NotificationKind
+	Recipients []model.UserID
 }
 
 // NotificationPublication is one occurrence of news for some recipients.

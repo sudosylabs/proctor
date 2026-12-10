@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -147,6 +148,28 @@ func Run(t *testing.T, factory Factory) {
 				_, err = filesystem.Stat(ctx, "copies/copied.txt")
 				require.ErrorIs(t, err, vfs.ErrNotFound)
 			})
+		}
+	})
+
+	t.Run("declared write size is exact", func(t *testing.T) {
+		filesystem := factory(t)
+		ctx := t.Context()
+		for _, reader := range []func(string) io.Reader{
+			func(value string) io.Reader { return strings.NewReader(value) },
+			func(value string) io.Reader { return bytes.NewBufferString(value) },
+		} {
+			const name = "declared-size.txt"
+			initial, err := filesystem.Write(ctx, name, reader("kept"), vfs.WriteOptions{})
+			require.NoError(t, err)
+			for _, declared := range []int64{0, 3, 5} {
+				_, err = filesystem.Write(ctx, name, reader("body"), vfs.WriteOptions{Size: &declared})
+				require.Error(t, err, "declared %d for four bytes", declared)
+				assertRevision(t, filesystem, name, initial.Revision)
+			}
+			size := int64(4)
+			info, err := filesystem.Write(ctx, name, reader("body"), vfs.WriteOptions{Size: &size})
+			require.NoError(t, err)
+			require.Equal(t, size, info.Size)
 		}
 	})
 

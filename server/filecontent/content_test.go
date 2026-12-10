@@ -31,7 +31,7 @@ func TestContentStoresAndOpensAnExactRenditionAtTheCompatiblePrivateKey(t *testi
 			require.NoError(t, err)
 			revisionID := model.FileRevisionID("yyyyyyyyyyyyyyyyyyyyyyyyyy")
 			renditionID := model.FileRenditionID("bbbbbbbbbbbbbbbbbbbbbbbbbb")
-			body := []byte("normalized-webp")
+			body := []byte("normalized-jpeg")
 
 			err = content.storeRendition(context.Background(), revisionID, renditionID, bytes.NewReader(body), int64(len(body)))
 			require.NoError(t, err)
@@ -42,7 +42,7 @@ func TestContentStoresAndOpensAnExactRenditionAtTheCompatiblePrivateKey(t *testi
 			require.NoError(t, err)
 			require.True(t, bytes.Equal(actual, body), "opened bytes = %q, want %q", actual, body)
 
-			const compatibleKey = "files/yy/yy/revisions/yyyyyyyyyyyyyyyyyyyyyyyyyy/renditions/bbbbbbbbbbbbbbbbbbbbbbbbbb.webp"
+			const compatibleKey = "files/yy/yy/revisions/yyyyyyyyyyyyyyyyyyyyyyyyyy/renditions/bbbbbbbbbbbbbbbbbbbbbbbbbb.jpg"
 			_, err = filesystem.Stat(context.Background(), compatibleKey)
 			require.NoError(t, err)
 		})

@@ -52,7 +52,7 @@ type pictureStoreFake struct {
 func TestNormalizedProfilePictureEqualityRequiresTheCompleteCanonicalManifest(t *testing.T) {
 	t.Parallel()
 
-	current := model.FileRendition{Name: "profile_128", MediaType: "image/webp", Size: 42, Width: 128, Height: 128, SHA256: strings.Repeat("a", 64)}
+	current := model.FileRendition{Name: "profile_128", MediaType: "image/jpeg", Size: 42, Width: 128, Height: 128, SHA256: strings.Repeat("a", 64)}
 	state := &store.ProfilePictureState{Renditions: []model.FileRendition{current}}
 	require.True(t, sameNormalizedProfilePicture(state, []model.FileRendition{current}), "identical canonical manifest was not a no-op")
 	for _, changed := range []model.FileRendition{
@@ -160,7 +160,7 @@ func (s *pictureContentFake) NormalizeAndStoreProfilePicture(_ context.Context, 
 	}
 	result := make([]model.FileRendition, 0, 3)
 	for _, size := range []int{128, 256, 512} {
-		rendition, err := model.NewFileRendition(model.NewFileRenditionID(), revisionID, fmt.Sprintf("profile_%d", size), "image/webp", 10, 20, 20, strings.Repeat("a", 64), at)
+		rendition, err := model.NewFileRendition(model.NewFileRenditionID(), revisionID, fmt.Sprintf("profile_%d", size), "image/jpeg", 10, 20, 20, strings.Repeat("a", 64), at)
 		if err != nil {
 			return nil, err
 		}
@@ -174,7 +174,7 @@ func (s *pictureContentFake) OpenProfilePictureRendition(_ context.Context, revi
 	if s.events != nil {
 		*s.events = append(*s.events, "open")
 	}
-	return io.NopCloser(strings.NewReader("webp")), nil
+	return io.NopCloser(strings.NewReader("jpeg")), nil
 }
 func (s *pictureContentFake) RemoveProfilePictureRenditions(context.Context, model.FileRevisionID, []model.FileRendition) error {
 	s.removed = true
@@ -428,7 +428,7 @@ func profilePictureState(entryID model.FileEntryID, checksum string) *store.Prof
 	revisionID := model.NewFileRevisionID()
 	renditions := make([]model.FileRendition, 0, 3)
 	for _, size := range []int{128, 256, 512} {
-		renditions = append(renditions, model.FileRendition{RevisionID: revisionID, Name: fmt.Sprintf("profile_%d", size), MediaType: "image/webp", Size: 10, Width: 20, Height: 20, SHA256: checksum})
+		renditions = append(renditions, model.FileRendition{RevisionID: revisionID, Name: fmt.Sprintf("profile_%d", size), MediaType: "image/jpeg", Size: 10, Width: 20, Height: 20, SHA256: checksum})
 	}
 	return &store.ProfilePictureState{EntryID: entryID, RevisionID: revisionID, Renditions: renditions}
 }
@@ -458,7 +458,7 @@ func TestGetProfilePictureAuthorizesAndMapsRendition(t *testing.T) {
 	user.PrepareCreate(userID, at)
 	user.CustomProfilePictureFileID = model.NewFileEntryID()
 	revisionID := model.NewFileRevisionID()
-	rendition, err := model.NewFileRendition(model.NewFileRenditionID(), revisionID, "profile_256", "image/webp", 4, 256, 256, strings.Repeat("a", 64), at)
+	rendition, err := model.NewFileRendition(model.NewFileRenditionID(), revisionID, "profile_256", "image/jpeg", 4, 256, 256, strings.Repeat("a", 64), at)
 	require.NoError(t, err)
 	events := []string{}
 	persistence := &pictureStoreFake{user: user, rendition: rendition, events: &events}
@@ -476,7 +476,7 @@ func TestGetProfilePictureAuthorizesAndMapsRendition(t *testing.T) {
 	require.Equal(t, revisionID, contentAdapter.openedRevision, "Get() mapping: content=%#v lookup=%q events", content, persistence.lookupName)
 	require.Equal(t, rendition.ID, contentAdapter.openedRendition, "Get() mapping: content=%#v lookup=%q events", content, persistence.lookupName)
 	require.Equal(t, `"`+rendition.SHA256+`"`, content.ETag, "Get() mapping: content=%#v lookup=%q events", content, persistence.lookupName)
-	require.Equal(t, "image/webp", content.MediaType, "Get() mapping: content=%#v lookup=%q events", content, persistence.lookupName)
+	require.Equal(t, "image/jpeg", content.MediaType, "Get() mapping: content=%#v lookup=%q events", content, persistence.lookupName)
 	require.Equal(t, int64(4), content.Size, "Get() mapping: content=%#v lookup=%q events", content, persistence.lookupName)
 	require.Equal(t, fmt.Sprint(wantEvents), fmt.Sprint(events), "Get() mapping: content=%#v lookup=%q events", content, persistence.lookupName)
 

@@ -291,11 +291,12 @@ paths:
         - `0x85` SCREEN `offset:u64` `cols:u16` `rows:u16` `cursor_row:u16` `cursor_col:u16` `flags:u8` `data`: the screen as of offset; flag bit 0 is the alternate screen, bit 1 a hidden cursor, and data redraws it on a blank terminal of that size.
         - `0x86` ERROR `code`: a refused frame, by its public error code in UTF-8, such as exam.attempt.invalid for input past the terminal's input offset; the socket stays open.
 
-        Several sockets may read one terminal, such as the candidate's two windows; they share one input offset. The socket closes normally after EXIT or a malformed frame, with 4003 once the Attempt is sealed, its Participation ends, or its machine ends or is replaced, and with 1011 on a server failure. Access is checked again every 15 seconds while the socket is open. Terminal bytes never travel between Proctor nodes, and output is never recorded.
+        Several sockets may read one terminal, such as the candidate's two windows; they share one input offset. The socket closes normally after EXIT or a malformed frame, with 4003 once the Attempt is sealed, its Participation ends, or its machine ends or is replaced, and with 1011 on a server failure. Access is checked before each input or resize and again every 15 seconds while the socket is open. The native client sends the configured public HTTP origin in the Origin header. Terminal bytes never travel between Proctor nodes, and output is never recorded.
       x-codeSamples:
         - lang: Shell
           source: |-
             websocat --binary \
+              --header='Origin: https://proctor.example.edu' \
               --header='Authorization: DPoP <desktop-session-access-credential>' \
               --header='DPoP: <fresh-proof-for-this-get-target-and-current-nonce>' \
               --header='X-Proctor-Attempt-Credential: <attempt-credential>' \

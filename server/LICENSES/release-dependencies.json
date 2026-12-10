@@ -11,12 +11,6 @@
       "sha256": "2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067"
     }
   ],
-  "go:github.com/HugoSmits86/nativewebp@v1.3.0": [
-    {
-      "file": "release/github.com-HugoSmits86-nativewebp-LICENSE-c991f2fb.txt",
-      "sha256": "c991f2fb57a8be578efdd78ef403a7ac878982e4d5acfb3695923851e4df2e92"
-    }
-  ],
   "go:github.com/Masterminds/squirrel@v1.5.4": [
     {
       "file": "release/github.com-Masterminds-squirrel-LICENSE-11ac92da.txt",
@@ -102,7 +96,8 @@
   "go:github.com/go-sql-driver/mysql@v1.8.1": [
     {
       "file": "release/github.com-go-sql-driver-mysql-LICENSE-fab3dd6b.txt",
-      "sha256": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85"
+      "sha256": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85",
+      "source": "https://github.com/go-sql-driver/mysql/tree/v1.8.1"
     }
   ],
   "go:github.com/google/btree@v1.1.3": [
@@ -138,13 +133,15 @@
   "go:github.com/hashicorp/errwrap@v1.1.0": [
     {
       "file": "release/github.com-hashicorp-errwrap-LICENSE-bef1747e.txt",
-      "sha256": "bef1747eda88b9ed46e94830b0d978c3499dad5dfe38d364971760881901dadd"
+      "sha256": "bef1747eda88b9ed46e94830b0d978c3499dad5dfe38d364971760881901dadd",
+      "source": "https://github.com/hashicorp/errwrap/tree/v1.1.0"
     }
   ],
   "go:github.com/hashicorp/go-immutable-radix@v1.3.1": [
     {
       "file": "release/github.com-hashicorp-go-immutable-radix-LICENSE-60222c28.txt",
-      "sha256": "60222c28c1a7f6a92c7df98e5c5f4459e624e6e285e0b9b94467af5f6ab3343d"
+      "sha256": "60222c28c1a7f6a92c7df98e5c5f4459e624e6e285e0b9b94467af5f6ab3343d",
+      "source": "https://github.com/hashicorp/go-immutable-radix/tree/v1.3.1"
     }
   ],
   "go:github.com/hashicorp/go-metrics@v0.7.0": [
@@ -162,25 +159,29 @@
   "go:github.com/hashicorp/go-multierror@v1.1.1": [
     {
       "file": "release/github.com-hashicorp-go-multierror-LICENSE-a8300169.txt",
-      "sha256": "a830016911a348a54e89bd54f2f8b0d8fffdeac20aecfba8e36ebbf38a03f5ff"
+      "sha256": "a830016911a348a54e89bd54f2f8b0d8fffdeac20aecfba8e36ebbf38a03f5ff",
+      "source": "https://github.com/hashicorp/go-multierror/tree/v1.1.1"
     }
   ],
   "go:github.com/hashicorp/go-sockaddr@v1.0.7": [
     {
       "file": "release/github.com-hashicorp-go-sockaddr-LICENSE-9b97ec15.txt",
-      "sha256": "9b97ec15fc0ca7cfa85d944361c7e0c989592462edaacc5a1d4fc8f6210cf361"
+      "sha256": "9b97ec15fc0ca7cfa85d944361c7e0c989592462edaacc5a1d4fc8f6210cf361",
+      "source": "https://github.com/hashicorp/go-sockaddr/tree/v1.0.7"
     }
   ],
   "go:github.com/hashicorp/golang-lru@v1.0.2": [
     {
       "file": "release/github.com-hashicorp-golang-lru-LICENSE-6c7088eb.txt",
-      "sha256": "6c7088eb877b5d7e6e0e9d27e822ea25fcda2e83f9eba59bb5f1418a656796e0"
+      "sha256": "6c7088eb877b5d7e6e0e9d27e822ea25fcda2e83f9eba59bb5f1418a656796e0",
+      "source": "https://github.com/hashicorp/golang-lru/tree/v1.0.2"
     }
   ],
   "go:github.com/hashicorp/memberlist@v0.7.0": [
     {
       "file": "release/github.com-hashicorp-memberlist-LICENSE-cdac3567.txt",
-      "sha256": "cdac356782ac15f1f37b8afc2a9ed38fb8b42fe2a9b600aa88ee0f841f59be12"
+      "sha256": "cdac356782ac15f1f37b8afc2a9ed38fb8b42fe2a9b600aa88ee0f841f59be12",
+      "source": "https://github.com/hashicorp/memberlist/tree/v0.7.0"
     }
   ],
   "go:github.com/hhrutter/tiff@v1.0.7": [
@@ -731,7 +732,7 @@
       "sha256": "2766dec1874ab68acb200d6dd68c846482250d7fa245710eced29f6348c51d44"
     }
   ],
-  "toolchain:go1.26.11": [
+  "toolchain:go1.26.12": [
     {
       "file": "release/golang.org-x-crypto-LICENSE-911f8f57.txt",
       "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"

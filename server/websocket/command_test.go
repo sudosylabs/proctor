@@ -20,11 +20,15 @@ import (
 func TestCommandRegistryRejectsDuplicateAndBuiltinNames(t *testing.T) {
 	t.Parallel()
 	command := Command{
-		Name: "example.run", MaxBytes: 2,
+		Name: "example.run", Auth: CommandSession, MaxBytes: 2,
 		Handle: func(context.Context, *Conn, Request) Reply { return Reply{} },
 	}
 	_, err := newCommandRegistry([]Command{command, command})
 	require.ErrorContains(t, err, "duplicate WebSocket command")
+	undeclared := command
+	undeclared.Auth = 0
+	_, err = newCommandRegistry([]Command{undeclared})
+	require.ErrorContains(t, err, "requires a credential declaration")
 	for name := range builtinCommands {
 		command.Name = name
 		_, err = newCommandRegistry([]Command{command})
@@ -36,7 +40,7 @@ func TestRegisteredCommandDispatchBoundsDataAndMetricLabel(t *testing.T) {
 	t.Parallel()
 	called := false
 	commands, err := newCommandRegistry([]Command{{
-		Name: "example.run", MaxBytes: 2,
+		Name: "example.run", Auth: CommandSession, MaxBytes: 2,
 		Handle: func(_ context.Context, _ *Conn, request Request) Reply {
 			called = true
 			return Reply{Data: request.Data}

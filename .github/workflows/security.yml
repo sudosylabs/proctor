@@ -19,6 +19,8 @@ on:
       - 'docs/site/package.json'
       - 'docs/site/package-lock.json'
       - 'build/ci/npm-audit.mjs'
+      - 'server/templates/package.json'
+      - 'server/templates/package-lock.json'
       - '.github/actions/setup/**'
       - '.golangci.yml'
       - 'build/make/config.mk'
@@ -40,6 +42,8 @@ on:
       - 'docs/site/package.json'
       - 'docs/site/package-lock.json'
       - 'build/ci/npm-audit.mjs'
+      - 'server/templates/package.json'
+      - 'server/templates/package-lock.json'
       - '.github/actions/setup/**'
       - '.golangci.yml'
       - 'build/make/config.mk'
@@ -119,3 +123,21 @@ jobs:
         run: |
           npm audit --omit=dev --json > "$RUNNER_TEMP/docs-audit.json" || true
           node ../../build/ci/npm-audit.mjs "$RUNNER_TEMP/docs-audit.json"
+
+  templates-audit:
+    name: Template authoring npm advisories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: webapp/.nvmrc
+          package-manager-cache: false
+      - name: Audit the template build lockfile
+        working-directory: server/templates
+        run: |
+          npm audit --json > "$RUNNER_TEMP/templates-audit.json" || true
+          node ../../build/ci/npm-audit.mjs "$RUNNER_TEMP/templates-audit.json"

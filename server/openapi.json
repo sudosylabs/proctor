@@ -9923,20 +9923,20 @@
       },
       "ProfilePictureOK": {
         "content": {
-          "image/svg+xml": {
+          "image/jpeg": {
             "schema": {
               "format": "binary",
               "type": "string"
             }
           },
-          "image/webp": {
+          "image/svg+xml": {
             "schema": {
               "format": "binary",
               "type": "string"
             }
           }
         },
-        "description": "The profile picture, a WebP custom picture or the SVG default",
+        "description": "The profile picture, a JPEG custom picture or the SVG default",
         "headers": {
           "Cache-Control": {
             "description": "Always `private, max-age=86400`. Only this caller may cache the image, for up to a day.",
@@ -21543,7 +21543,7 @@
             "type": "string"
           },
           "callback_url": {
-            "description": "The Desktop's loopback callback address. It must use http, the host 127.0.0.1 or [::1], a port from 49152 through 65535, and a path made of one random token of 43 URL-safe base64 characters. A query, fragment or user name is not allowed. Leading zeroes in a valid port are kept as sent.",
+            "description": "The Desktop's loopback callback address. It must use http, the host 127.0.0.1 or [::1], a bound port from 1 through 65535, and a path made of one random token of 43 URL-safe base64 characters. A query, fragment or user name is not allowed. Leading zeroes in a valid port are kept as sent.",
             "format": "uri",
             "maxLength": 1024,
             "type": "string"
@@ -21974,7 +21974,7 @@
         "additionalProperties": false,
         "properties": {
           "callback_url": {
-            "description": "The Desktop's loopback callback address, checked by the same rules as Desktop authorization. It must use http, the host 127.0.0.1 or [::1], a port from 49152 through 65535, and a path made of one random token of 43 URL-safe base64 characters.",
+            "description": "The Desktop's loopback callback address, checked by the same rules as Desktop authorization. It must use http, the host 127.0.0.1 or [::1], a bound port from 1 through 65535, and a path made of one random token of 43 URL-safe base64 characters.",
             "format": "uri",
             "maxLength": 1024,
             "type": "string"
@@ -52286,7 +52286,7 @@
     },
     "/api/v1/exam-attempts/{exam_attempt_id}/environment/terminals/{terminal}/socket": {
       "get": {
-        "description": "Upgrades to a binary WebSocket attached to one terminal. Any Proctor node serves it by reaching the execution machine itself, so a reconnect may land on another node and resume exactly. The terminal is attached before the upgrade: a refusal answers as a problem.\n\nEvery message is one binary frame whose first byte is its type; integers are big-endian. The client's first message is ATTACH or SCREEN.\n\nClient frames:\n- `0x01` ATTACH `offset:u64`: stream output from offset. A reconnecting client sends the output offset it holds, and output still in the terminal's history is replayed, so full-screen programs come back intact.\n- `0x02` SCREEN: answer with the screen. As the first message, also stream output from the screen's offset; a client with no screen of its own draws it, then continues.\n- `0x03` INPUT `offset:u64` `data` (1 to 16,384 bytes): input written at offset. Bytes the terminal already took are dropped, so after a lost connection the client resends everything after the last INPUT offset it saw, and nothing types twice.\n- `0x04` RESIZE `cols:u16` `rows:u16`: the terminal's new window, 1 to 1,000 each way.\n\nServer frames:\n- `0x81` OUTPUT `offset:u64` `data`: output bytes at offset, at most 32 KiB.\n- `0x82` TRUNCATED `from:u64` `to:u64`: output from to to that the history no longer holds.\n- `0x83` EXIT `code:i32` `signal:i32`: the terminal exited; the socket then closes normally.\n- `0x84` INPUT `offset:u64`: the terminal's input offset after an INPUT, accepted or not.\n- `0x85` SCREEN `offset:u64` `cols:u16` `rows:u16` `cursor_row:u16` `cursor_col:u16` `flags:u8` `data`: the screen as of offset; flag bit 0 is the alternate screen, bit 1 a hidden cursor, and data redraws it on a blank terminal of that size.\n- `0x86` ERROR `code`: a refused frame, by its public error code in UTF-8, such as exam.attempt.invalid for input past the terminal's input offset; the socket stays open.\n\nSeveral sockets may read one terminal, such as the candidate's two windows; they share one input offset. The socket closes normally after EXIT or a malformed frame, with 4003 once the Attempt is sealed, its Participation ends, or its machine ends or is replaced, and with 1011 on a server failure. Access is checked again every 15 seconds while the socket is open. Terminal bytes never travel between Proctor nodes, and output is never recorded.",
+        "description": "Upgrades to a binary WebSocket attached to one terminal. Any Proctor node serves it by reaching the execution machine itself, so a reconnect may land on another node and resume exactly. The terminal is attached before the upgrade: a refusal answers as a problem.\n\nEvery message is one binary frame whose first byte is its type; integers are big-endian. The client's first message is ATTACH or SCREEN.\n\nClient frames:\n- `0x01` ATTACH `offset:u64`: stream output from offset. A reconnecting client sends the output offset it holds, and output still in the terminal's history is replayed, so full-screen programs come back intact.\n- `0x02` SCREEN: answer with the screen. As the first message, also stream output from the screen's offset; a client with no screen of its own draws it, then continues.\n- `0x03` INPUT `offset:u64` `data` (1 to 16,384 bytes): input written at offset. Bytes the terminal already took are dropped, so after a lost connection the client resends everything after the last INPUT offset it saw, and nothing types twice.\n- `0x04` RESIZE `cols:u16` `rows:u16`: the terminal's new window, 1 to 1,000 each way.\n\nServer frames:\n- `0x81` OUTPUT `offset:u64` `data`: output bytes at offset, at most 32 KiB.\n- `0x82` TRUNCATED `from:u64` `to:u64`: output from to to that the history no longer holds.\n- `0x83` EXIT `code:i32` `signal:i32`: the terminal exited; the socket then closes normally.\n- `0x84` INPUT `offset:u64`: the terminal's input offset after an INPUT, accepted or not.\n- `0x85` SCREEN `offset:u64` `cols:u16` `rows:u16` `cursor_row:u16` `cursor_col:u16` `flags:u8` `data`: the screen as of offset; flag bit 0 is the alternate screen, bit 1 a hidden cursor, and data redraws it on a blank terminal of that size.\n- `0x86` ERROR `code`: a refused frame, by its public error code in UTF-8, such as exam.attempt.invalid for input past the terminal's input offset; the socket stays open.\n\nSeveral sockets may read one terminal, such as the candidate's two windows; they share one input offset. The socket closes normally after EXIT or a malformed frame, with 4003 once the Attempt is sealed, its Participation ends, or its machine ends or is replaced, and with 1011 on a server failure. Access is checked before each input or resize and again every 15 seconds while the socket is open. The native client sends the configured public HTTP origin in the Origin header. Terminal bytes never travel between Proctor nodes, and output is never recorded.",
         "operationId": "connectCandidateTerminal",
         "parameters": [
           {
@@ -52340,7 +52340,7 @@
         "x-codeSamples": [
           {
             "lang": "Shell",
-            "source": "websocat --binary \\\n  --header='Authorization: DPoP \u003cdesktop-session-access-credential\u003e' \\\n  --header='DPoP: \u003cfresh-proof-for-this-get-target-and-current-nonce\u003e' \\\n  --header='X-Proctor-Attempt-Credential: \u003cattempt-credential\u003e' \\\n  --header='X-Proctor-Attempt-Connection-ID: \u003cattempt-connection-id\u003e' \\\n  'wss://proctor.example.edu/api/v1/exam-attempts/\u003cexam-attempt-id\u003e/environment/terminals/1/socket'"
+            "source": "websocat --binary \\\n  --header='Origin: https://proctor.example.edu' \\\n  --header='Authorization: DPoP \u003cdesktop-session-access-credential\u003e' \\\n  --header='DPoP: \u003cfresh-proof-for-this-get-target-and-current-nonce\u003e' \\\n  --header='X-Proctor-Attempt-Credential: \u003cattempt-credential\u003e' \\\n  --header='X-Proctor-Attempt-Connection-ID: \u003cattempt-connection-id\u003e' \\\n  'wss://proctor.example.edu/api/v1/exam-attempts/\u003cexam-attempt-id\u003e/environment/terminals/1/socket'"
           }
         ],
         "x-proctor-auth": "session_required",
@@ -64743,7 +64743,7 @@
         }
       ],
       "post": {
-        "description": "Asks a Job to stop. Only Job types that support cancellation accept the request. A queued Job is canceled at once. A running Job moves to `cancel_requested` and stops when its worker next checks, so a successful response returns the Job's current state but doesn't mean the work has already stopped. A Job that has already finished, or whose type doesn't support cancellation, is rejected and its history is left unchanged.",
+        "description": "Requires a recently verified Session. Asks a Job to stop. Only Job types that support cancellation accept the request. A queued Job is canceled at once. A running Job moves to `cancel_requested` and stops when its worker next checks, so a successful response returns the Job's current state but doesn't mean the work has already stopped. A Job that has already finished, or whose type doesn't support cancellation, is rejected and its history is left unchanged.",
         "operationId": "cancelJob",
         "responses": {
           "200": {
@@ -64790,10 +64790,10 @@
         "x-codeSamples": [
           {
             "lang": "Shell",
-            "source": "curl --request POST \\\n  --url 'https://proctor.example.edu/api/v1/jobs/\u003cjob-id\u003e/cancel' \\\n  --header 'Authorization: Bearer \u003ctoken\u003e' \\\n  --header 'X-Proctor-CSRF-Token: \u003csession-csrf-token\u003e'"
+            "source": "curl --request POST \\\n  --url 'https://proctor.example.edu/api/v1/jobs/\u003cjob-id\u003e/cancel' \\\n  --cookie 'PROCTOR_ACCESS=\u003crecent-session\u003e' \\\n  --header 'X-Proctor-CSRF-Token: \u003csession-csrf-token\u003e'"
           }
         ],
-        "x-proctor-auth": "principal_required",
+        "x-proctor-auth": "recent_session_required",
         "x-proctor-error-codes": [
           "authorization.denied",
           "authorization.request.invalid",
@@ -64811,7 +64811,8 @@
           "authentication.dpop.replayed",
           "authentication.dpop.use_nonce",
           "authentication.dpop.unavailable",
-          "authentication.csrf.invalid"
+          "authentication.csrf.invalid",
+          "authentication.reauthentication_required"
         ],
         "x-proctor-idempotency": "none"
       }
@@ -64829,7 +64830,7 @@
         }
       ],
       "post": {
-        "description": "Puts a finished Job back in the queue so it runs again. Earlier Attempts stay in the history unchanged. The request is rejected for a Job whose type doesn't allow a retry from its current status, for a Job that is still queued or running, and for exhausted or incompatible work.",
+        "description": "Requires a recently verified Session. Puts a finished Job back in the queue so it runs again. Earlier Attempts stay in the history unchanged. The request is rejected for a Job whose type doesn't allow a retry from its current status, for a Job that is still queued or running, and for exhausted or incompatible work.",
         "operationId": "retryJob",
         "responses": {
           "200": {
@@ -64876,10 +64877,10 @@
         "x-codeSamples": [
           {
             "lang": "Shell",
-            "source": "curl --request POST \\\n  --url 'https://proctor.example.edu/api/v1/jobs/\u003cjob-id\u003e/retry' \\\n  --header 'Authorization: Bearer \u003ctoken\u003e' \\\n  --header 'X-Proctor-CSRF-Token: \u003csession-csrf-token\u003e'"
+            "source": "curl --request POST \\\n  --url 'https://proctor.example.edu/api/v1/jobs/\u003cjob-id\u003e/retry' \\\n  --cookie 'PROCTOR_ACCESS=\u003crecent-session\u003e' \\\n  --header 'X-Proctor-CSRF-Token: \u003csession-csrf-token\u003e'"
           }
         ],
-        "x-proctor-auth": "principal_required",
+        "x-proctor-auth": "recent_session_required",
         "x-proctor-error-codes": [
           "authorization.denied",
           "authorization.request.invalid",
@@ -64897,7 +64898,8 @@
           "authentication.dpop.replayed",
           "authentication.dpop.use_nonce",
           "authentication.dpop.unavailable",
-          "authentication.csrf.invalid"
+          "authentication.csrf.invalid",
+          "authentication.reauthentication_required"
         ],
         "x-proctor-idempotency": "none"
       }
@@ -76184,7 +76186,7 @@
         "x-proctor-idempotency": "none"
       },
       "get": {
-        "description": "Returns the User's profile picture, served directly rather than through a public or signed storage link. A custom picture is a square WebP image at the size you ask for. A User without one gets their default picture, a square SVG drawn from their account, which is the same at every size. The response has an ETag and may be cached privately. Send If-None-Match to get 304 when the image has not changed. Every request checks again that you can see the User, so disabled Users stay hidden from scoped viewers.",
+        "description": "Returns the User's profile picture, served directly rather than through a public or signed storage link. A custom picture is a square JPEG image at the size you ask for. A User without one gets their default picture, a square SVG drawn from their account, which is the same at every size. The response has an ETag and may be cached privately. Send If-None-Match to get 304 when the image has not changed. Every request checks again that you can see the User, so disabled Users stay hidden from scoped viewers.",
         "operationId": "getUserProfilePicture",
         "parameters": [
           {
@@ -76284,7 +76286,7 @@
         }
       ],
       "put": {
-        "description": "Uploads a new custom profile picture for a User. Proctor checks the image and converts it to WebP at 128, 256 and 512 pixels before saving it. When you replace an existing custom picture, send If-Match so you can't overwrite a newer upload by mistake.",
+        "description": "Uploads a new custom profile picture for a User. Proctor checks the image and converts it to JPEG at 128, 256 and 512 pixels before saving it. Transparent areas become white. When you replace an existing custom picture, send If-Match so you can't overwrite a newer upload by mistake.",
         "operationId": "uploadUserProfilePicture",
         "parameters": [
           {
@@ -76318,7 +76320,7 @@
               }
             }
           },
-          "description": "The image file as raw PNG, JPEG or WebP bytes. The server checks it and stores WebP copies at 128, 256 and 512 pixels.",
+          "description": "The image file as raw PNG, JPEG or WebP bytes. The server checks it and stores JPEG copies at 128, 256 and 512 pixels, with transparent areas made white.",
           "required": true
         },
         "responses": {

@@ -438,7 +438,7 @@ func (s *Service) checkInvitationAttempt(ctx context.Context, claimIdentity, sou
 		return identity.RateLimitUnavailableAppError(err)
 	}
 	if limited {
-		return apperror.New("authentication.rate_limited")
+		return identity.RateLimitedAppError(policy.Window)
 	}
 
 	return nil

@@ -3,7 +3,7 @@
 
 module github.com/sudosylabs/proctor/build/tools
 
-go 1.26.11
+go 1.26.12
 
 tool (
 	github.com/go-delve/delve/cmd/dlv

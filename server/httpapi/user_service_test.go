@@ -238,7 +238,7 @@ func pictureState(entryID model.FileEntryID, checksum string) *store.ProfilePict
 	renditions := make([]model.FileRendition, 0, 3)
 	for _, size := range []int{128, 256, 512} {
 		renditions = append(renditions, model.FileRendition{
-			RevisionID: revisionID, Name: fmt.Sprintf("profile_%d", size), MediaType: "image/webp",
+			RevisionID: revisionID, Name: fmt.Sprintf("profile_%d", size), MediaType: "image/jpeg",
 			Size: 10, Width: 20, Height: 20, SHA256: checksum,
 		})
 	}
@@ -260,7 +260,7 @@ func (c *pictureContent) NormalizeAndStoreProfilePicture(_ context.Context, revi
 	c.body, c.size = read, size
 	renditions := make([]model.FileRendition, 0, 3)
 	for _, pixels := range []int{128, 256, 512} {
-		rendition, err := model.NewFileRendition(model.NewFileRenditionID(), revisionID, fmt.Sprintf("profile_%d", pixels), "image/webp", 10, 20, 20, strings.Repeat("e", 64), at)
+		rendition, err := model.NewFileRendition(model.NewFileRenditionID(), revisionID, fmt.Sprintf("profile_%d", pixels), "image/jpeg", 10, 20, 20, strings.Repeat("e", 64), at)
 		if err != nil {
 			return nil, err
 		}
@@ -274,7 +274,7 @@ func (c *pictureContent) RemoveProfilePictureRenditions(context.Context, model.F
 }
 
 func (c *pictureContent) OpenProfilePictureRendition(context.Context, model.FileRevisionID, model.FileRenditionID) (io.ReadCloser, error) {
-	return io.NopCloser(strings.NewReader("webp")), nil
+	return io.NopCloser(strings.NewReader("jpeg")), nil
 }
 
 // settingsDocumentStore holds the caller's settings document and records the

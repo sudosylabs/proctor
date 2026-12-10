@@ -350,7 +350,7 @@ func (s *Service) checkInitiationRateLimit(
 		return RateLimitUnavailableAppError(err)
 	}
 	if limited {
-		return apperror.New("authentication.rate_limited")
+		return RateLimitedAppError(settings.Window)
 	}
 	return nil
 }

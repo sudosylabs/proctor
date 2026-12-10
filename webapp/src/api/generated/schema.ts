@@ -2450,7 +2450,7 @@ export interface paths {
          *     - `0x85` SCREEN `offset:u64` `cols:u16` `rows:u16` `cursor_row:u16` `cursor_col:u16` `flags:u8` `data`: the screen as of offset; flag bit 0 is the alternate screen, bit 1 a hidden cursor, and data redraws it on a blank terminal of that size.
          *     - `0x86` ERROR `code`: a refused frame, by its public error code in UTF-8, such as exam.attempt.invalid for input past the terminal's input offset; the socket stays open.
          *
-         *     Several sockets may read one terminal, such as the candidate's two windows; they share one input offset. The socket closes normally after EXIT or a malformed frame, with 4003 once the Attempt is sealed, its Participation ends, or its machine ends or is replaced, and with 1011 on a server failure. Access is checked again every 15 seconds while the socket is open. Terminal bytes never travel between Proctor nodes, and output is never recorded.
+         *     Several sockets may read one terminal, such as the candidate's two windows; they share one input offset. The socket closes normally after EXIT or a malformed frame, with 4003 once the Attempt is sealed, its Participation ends, or its machine ends or is replaced, and with 1011 on a server failure. Access is checked before each input or resize and again every 15 seconds while the socket is open. The native client sends the configured public HTTP origin in the Origin header. Terminal bytes never travel between Proctor nodes, and output is never recorded.
          */
         get: operations["connectCandidateTerminal"];
         put?: never;
@@ -5215,7 +5215,7 @@ export interface paths {
         put?: never;
         /**
          * Request cancellation of a supported Job
-         * @description Asks a Job to stop. Only Job types that support cancellation accept the request. A queued Job is canceled at once. A running Job moves to `cancel_requested` and stops when its worker next checks, so a successful response returns the Job's current state but doesn't mean the work has already stopped. A Job that has already finished, or whose type doesn't support cancellation, is rejected and its history is left unchanged.
+         * @description Requires a recently verified Session. Asks a Job to stop. Only Job types that support cancellation accept the request. A queued Job is canceled at once. A running Job moves to `cancel_requested` and stops when its worker next checks, so a successful response returns the Job's current state but doesn't mean the work has already stopped. A Job that has already finished, or whose type doesn't support cancellation, is rejected and its history is left unchanged.
          */
         post: operations["cancelJob"];
         delete?: never;
@@ -5238,7 +5238,7 @@ export interface paths {
         put?: never;
         /**
          * Explicitly retry a supported terminal Job
-         * @description Puts a finished Job back in the queue so it runs again. Earlier Attempts stay in the history unchanged. The request is rejected for a Job whose type doesn't allow a retry from its current status, for a Job that is still queued or running, and for exhausted or incompatible work.
+         * @description Requires a recently verified Session. Puts a finished Job back in the queue so it runs again. Earlier Attempts stay in the history unchanged. The request is rejected for a Job whose type doesn't allow a retry from its current status, for a Job that is still queued or running, and for exhausted or incompatible work.
          */
         post: operations["retryJob"];
         delete?: never;
@@ -7706,12 +7706,12 @@ export interface paths {
         };
         /**
          * Get a profile picture
-         * @description Returns the User's profile picture, served directly rather than through a public or signed storage link. A custom picture is a square WebP image at the size you ask for. A User without one gets their default picture, a square SVG drawn from their account, which is the same at every size. The response has an ETag and may be cached privately. Send If-None-Match to get 304 when the image has not changed. Every request checks again that you can see the User, so disabled Users stay hidden from scoped viewers.
+         * @description Returns the User's profile picture, served directly rather than through a public or signed storage link. A custom picture is a square JPEG image at the size you ask for. A User without one gets their default picture, a square SVG drawn from their account, which is the same at every size. The response has an ETag and may be cached privately. Send If-None-Match to get 304 when the image has not changed. Every request checks again that you can see the User, so disabled Users stay hidden from scoped viewers.
          */
         get: operations["getUserProfilePicture"];
         /**
          * Upload and normalize a custom profile picture
-         * @description Uploads a new custom profile picture for a User. Proctor checks the image and converts it to WebP at 128, 256 and 512 pixels before saving it. When you replace an existing custom picture, send If-Match so you can't overwrite a newer upload by mistake.
+         * @description Uploads a new custom profile picture for a User. Proctor checks the image and converts it to JPEG at 128, 256 and 512 pixels before saving it. Transparent areas become white. When you replace an existing custom picture, send If-Match so you can't overwrite a newer upload by mistake.
          */
         put: operations["uploadUserProfilePicture"];
         post?: never;
@@ -11596,7 +11596,7 @@ export interface components {
             architecture: "arm64" | "x64";
             /**
              * Format: uri
-             * @description The Desktop's loopback callback address. It must use http, the host 127.0.0.1 or [::1], a port from 49152 through 65535, and a path made of one random token of 43 URL-safe base64 characters. A query, fragment or user name is not allowed. Leading zeroes in a valid port are kept as sent.
+             * @description The Desktop's loopback callback address. It must use http, the host 127.0.0.1 or [::1], a bound port from 1 through 65535, and a path made of one random token of 43 URL-safe base64 characters. A query, fragment or user name is not allowed. Leading zeroes in a valid port are kept as sent.
              */
             callback_url: string;
             /** @description The PKCE S256 challenge: the URL-safe base64 SHA-256 hash of the code_verifier the Desktop will send to the token exchange, without padding. */
@@ -11791,7 +11791,7 @@ export interface components {
         DesktopReauthenticationStartRequest: {
             /**
              * Format: uri
-             * @description The Desktop's loopback callback address, checked by the same rules as Desktop authorization. It must use http, the host 127.0.0.1 or [::1], a port from 49152 through 65535, and a path made of one random token of 43 URL-safe base64 characters.
+             * @description The Desktop's loopback callback address, checked by the same rules as Desktop authorization. It must use http, the host 127.0.0.1 or [::1], a bound port from 1 through 65535, and a path made of one random token of 43 URL-safe base64 characters.
              */
             callback_url: string;
             /** @description The PKCE S256 challenge: the URL-safe base64 SHA-256 hash of the code_verifier the Desktop will send to the complete call, without padding. */
@@ -25812,7 +25812,7 @@ export interface components {
                 "application/json": components["schemas"]["PluginResponse"];
             };
         };
-        /** @description The profile picture, a WebP custom picture or the SVG default */
+        /** @description The profile picture, a JPEG custom picture or the SVG default */
         ProfilePictureOK: {
             headers: {
                 /** @description Always `private, max-age=86400`. Only this caller may cache the image, for up to a day. */
@@ -25822,8 +25822,8 @@ export interface components {
                 [name: string]: unknown;
             };
             content: {
+                "image/jpeg": string;
                 "image/svg+xml": string;
-                "image/webp": string;
             };
         };
         /** @description Programme archived */
@@ -40624,7 +40624,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description The image file as raw PNG, JPEG or WebP bytes. The server checks it and stores WebP copies at 128, 256 and 512 pixels. */
+        /** @description The image file as raw PNG, JPEG or WebP bytes. The server checks it and stores JPEG copies at 128, 256 and 512 pixels, with transparent areas made white. */
         requestBody: {
             content: {
                 "image/jpeg": string;

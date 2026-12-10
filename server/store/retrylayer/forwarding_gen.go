@@ -2161,12 +2161,6 @@ func (s *notificationStore) ListActionCandidates(ctx context.Context, arg1 model
 	})
 }
 
-func (s *notificationStore) SittingAttention(ctx context.Context, arg1 model.ExamSittingID) (*store.NotificationSittingAttention, error) {
-	return retryCall1(ctx, s.layer, func() (*store.NotificationSittingAttention, error) {
-		return s.NotificationStore.SittingAttention(ctx, arg1)
-	})
-}
-
 func (s *notificationStore) ListExpiringTokens(ctx context.Context, within time.Duration, after model.PersonalAccessTokenID, limit int) ([]store.NotificationExpiringToken, error) {
 	return retryCall1(ctx, s.layer, func() ([]store.NotificationExpiringToken, error) {
 		return s.NotificationStore.ListExpiringTokens(ctx, within, after, limit)

@@ -180,8 +180,8 @@ func (d *reliableDelivery) deliver(name string, peer *reliablePeer) {
 	}
 }
 
-// close fails every waiting envelope with cluster.ErrStopped. A send already
-// inside memberlist cannot be interrupted; memberlist shutdown makes it fail.
+// close fails waiting envelopes with cluster.ErrStopped. An active send ends
+// when its bounded network write completes.
 func (d *reliableDelivery) close() {
 	d.mu.Lock()
 	if d.stopped {

@@ -97,7 +97,12 @@ system-administrator User identifiers. Then use the host-only commands
 described in the [CLI reference](../reference/command-line.mdx):
 
 - `administrator recover` can turn local login back on, read a replacement
-  password from private standard input, or both.
+  password from private standard input, or both. Rotating the password
+  invalidates outstanding password-reset claims. This host procedure keeps
+  active Sessions and enrolled MFA. Choose a new password under your
+  Institution's policy. The host command uses private input and the password
+  hasher. The normal password content and history checks run in the interactive
+  password flows.
 - `administrator reset-mfa` retires lost MFA material and revokes the
   administrator's existing access. The administrator then has to sign in
   again with their primary method and enroll again. MFA must be on, and a

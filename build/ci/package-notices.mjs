@@ -65,14 +65,29 @@ function verify(directory, required) {
     if (!Array.isArray(records) || records.length === 0) {
       throw new Error(`Missing release notice for ${dependency}. Run make package-notices-update.`);
     }
-    for (const { file, sha256: expected } of records) {
+    for (const { file, sha256: expected, source } of records) {
       const content = readFileSync(join(licenses, file));
       if (content.length === 0 || sha256(content) !== expected) {
         throw new Error(`Incomplete release notice for ${dependency} in ${file}.`);
       }
+      const expectedSource = correspondingSource(dependency);
+      if (isMPL(content) && (!source || (expectedSource && source !== expectedSource))) {
+        throw new Error(`Missing exact corresponding source for ${dependency} in ${file}.`);
+      }
     }
   }
   console.log(`Verified release notices for ${required.size} dependencies and toolchain entries.`);
+}
+
+function correspondingSource(dependency) {
+  const match = /^go:(github\.com\/[^/@]+\/[^/@]+)(?:\/[^@]+)?@(.+)$/.exec(dependency);
+  if (!match) return undefined;
+  const revision = /-[0-9]{14}-([0-9a-f]{12})(?:\+incompatible)?$/.exec(match[2])?.[1];
+  return `https://${match[1]}/tree/${revision ?? match[2].replace(/\+incompatible$/, "")}`;
+}
+
+function isMPL(content) {
+  return /Mozilla Public License,? version 2\.0/i.test(content.subarray(0, 600).toString());
 }
 
 function updateInventory(root, required) {
@@ -121,6 +136,13 @@ function updateInventory(root, required) {
 
   const removed = Object.keys(inventory).filter((key) => !required.has(key));
   for (const key of removed) delete inventory[key];
+  for (const [dependency, records] of Object.entries(inventory)) {
+    const source = correspondingSource(dependency);
+    if (!source) continue;
+    for (const record of records) {
+      if (isMPL(readFileSync(join(licenses, record.file)))) record.source = source;
+    }
+  }
   const sorted = Object.fromEntries(Object.keys(inventory).sort().map((key) => [key, inventory[key]]));
   writeFileSync(inventoryPath, `${JSON.stringify(sorted, null, 2)}\n`);
 

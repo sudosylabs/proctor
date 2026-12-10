@@ -54,6 +54,12 @@ func (s SQLInstallationStore) RecoverAdministratorAccess(
 			return nil, err
 		}
 
+		if input.RotatePasswordHash != "" {
+			if err = lockUserTokenPurpose(ctx, tx, input.UserID.String(), model.UserTokenPasswordReset); err != nil {
+				return nil, err
+			}
+		}
+
 		var credential passwordCredentialRow
 		if err := tx.Get(
 			ctx,
@@ -108,6 +114,9 @@ func (s SQLInstallationStore) RecoverAdministratorAccess(
 				input.UserID.String(),
 			); err != nil {
 				return nil, fmt.Errorf("rotate recovery password: %w", translateError("password_credential", credential.ID, err))
+			}
+			if archiveErr := archiveOutstandingPasswordResets(ctx, tx, input.UserID, databaseNow); archiveErr != nil {
+				return nil, archiveErr
 			}
 		}
 

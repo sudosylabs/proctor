@@ -154,6 +154,8 @@ const (
 type ModelError struct {
 	Class      ModelErrorClass
 	RetryAfter time.Duration
+	// UsageUnknown means the provider may have processed the call without reporting usage.
+	UsageUnknown bool
 }
 
 func (e *ModelError) Error() string { return "model request failed: " + string(e.Class) }

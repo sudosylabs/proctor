@@ -35,7 +35,7 @@ func TestComposerRichMessage(t *testing.T) {
 		ReplyTo: []mail.Address{{Name: "Support", Address: "support@example.test"}},
 		Subject: "Résultats disponibles",
 		Text:    "Hello,\nYour results are ready.",
-		HTML:    `<p>Hello, <img src="cid:logo"> your results are ready.</p>`,
+		HTML:    `<p>Hello, <img src="cid:logo@example.test"> your results are ready.</p>`,
 		Headers: map[string][]string{
 			"X-Category": {"results"},
 		},
@@ -43,7 +43,7 @@ func TestComposerRichMessage(t *testing.T) {
 			{
 				Filename:    "logo.png",
 				ContentType: "image/png",
-				ContentID:   "logo",
+				ContentID:   "logo@example.test",
 				Inline:      true,
 				Data:        []byte{0x89, 'P', 'N', 'G'},
 			},
@@ -160,7 +160,7 @@ func TestComposerRejectsUnsafeAndLargeMessages(t *testing.T) {
 			name: "inline without html",
 			mutate: func(message *mail.Message) {
 				message.Attachments = []mail.Attachment{{
-					Filename: "logo.png", ContentID: "logo", Inline: true,
+					Filename: "logo.png", ContentID: "logo@example.test", Inline: true,
 				}}
 			},
 			wantErr: mail.ErrInvalidMessage,
@@ -184,6 +184,31 @@ func TestComposerRejectsUnsafeAndLargeMessages(t *testing.T) {
 				t.Fatalf("Compose() error = %v, want %v", err, test.wantErr)
 			}
 		})
+	}
+}
+
+func TestInlineContentIDStaysWithinThePhysicalLineLimit(t *testing.T) {
+	t.Parallel()
+	composer := mustComposer(t, mail.ComposerConfig{MessageIDDomain: "example.test"})
+	message := basicMessage()
+	message.HTML = "<p>A logo</p>"
+	const domain = "@example.test"
+	message.Attachments = []mail.Attachment{{
+		Filename: "logo.png", Inline: true, Data: []byte("logo"),
+		ContentID: strings.Repeat("a", 898-len(domain)) + domain,
+	}}
+	composed, err := composer.Compose(message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range bytes.Split(composed.Data, []byte("\r\n")) {
+		if len(line) > 998 {
+			t.Fatalf("physical line has %d bytes", len(line))
+		}
+	}
+	message.Attachments[0].ContentID = "a" + message.Attachments[0].ContentID
+	if _, err := composer.Compose(message); !errors.Is(err, mail.ErrInvalidMessage) {
+		t.Fatalf("Compose() error = %v, want invalid inline message", err)
 	}
 }
 

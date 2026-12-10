@@ -220,11 +220,8 @@ func (s *Operations) SendTestMail(ctx context.Context, inv invocation.Invocation
 	}
 
 	principal := inv.Principal()
-	if principal.Validate() != nil || principal.CredentialType != model.CredentialSessionAccess {
-		return DeliveryView{}, access.InvalidTokenAppError()
-	}
-	if !principal.IsRecentlyAuthenticated(s.deps.Now(), s.currentRecentTTL()) {
-		return DeliveryView{}, apperror.New("authentication.reauthentication_required")
+	if err := access.RequireRecentSession(principal, s.deps.Now(), s.currentRecentTTL()); err != nil {
+		return DeliveryView{}, err
 	}
 
 	institutionResource, err := s.deps.Authorization.AuthorizeInstitution(ctx, inv, model.ActionMailManage)
@@ -485,12 +482,8 @@ func (s *Operations) mutate(
 	retry bool,
 	apply func(context.Context, *store.MailDeliveryMutation) (*model.MailDelivery, error),
 ) (DeliveryView, error) {
-	principal := inv.Principal()
-	if principal.Validate() != nil || principal.CredentialType != model.CredentialSessionAccess {
-		return DeliveryView{}, access.InvalidTokenAppError()
-	}
-	if !principal.IsRecentlyAuthenticated(s.deps.Now(), s.currentRecentTTL()) {
-		return DeliveryView{}, apperror.New("authentication.reauthentication_required")
+	if err := access.RequireRecentSession(inv.Principal(), s.deps.Now(), s.currentRecentTTL()); err != nil {
+		return DeliveryView{}, err
 	}
 
 	institutionResource, err := s.deps.Authorization.AuthorizeInstitution(ctx, inv, model.ActionMailManage)
@@ -518,20 +511,26 @@ func (s *Operations) mutate(
 		}
 	}
 
-	auditID, err := s.audit.PrepareControl(ctx, inv, institutionResource, delivery, operation)
+	updated, err := access.RunAudited(ctx, s.deps.Audit.MutationAudit(), access.Mutation{
+		Invocation: inv,
+		Action:     model.ActionMailManage,
+		Resource:   model.Resource{Type: model.ResourceMailDelivery, ID: delivery.ID.String()},
+		ScopeType:  model.RoleScopeInstitution,
+		ScopeID:    institutionResource.ID,
+		Operation:  operation,
+		Value:      delivery.Auditable(),
+		Prior:      delivery.Auditable(),
+		At:         now,
+	}, func(ctx context.Context, audit access.MutationReference) (*model.MailDelivery, error) {
+		return apply(ctx, &store.MailDeliveryMutation{
+			ID:               delivery.ID,
+			ExpectedRevision: delivery.Revision,
+			AuditEventID:     audit.ID,
+			AuditAt:          audit.MutationAt,
+		})
+	}, storeErrors.Translate)
 	if err != nil {
 		return DeliveryView{}, err
-	}
-
-	updated, err := apply(ctx, &store.MailDeliveryMutation{
-		ID:               delivery.ID,
-		ExpectedRevision: delivery.Revision,
-		AuditEventID:     auditID,
-		AuditAt:          now,
-	})
-	if err != nil {
-		_ = s.audit.Fail(ctx, auditID, "mail.conflict")
-		return DeliveryView{}, storeErrors.Translate(err)
 	}
 
 	if retry && s.wake != nil {

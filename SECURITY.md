@@ -15,6 +15,12 @@ response or remediation service-level agreement.
 This section will be replaced with an explicit supported-version table before
 the first supported release.
 
+## Release signing key
+
+The Proctor release verification key is in [deploy/proctor-release.pub](deploy/proctor-release.pub).
+Its SHA-256 fingerprint, computed over DER-encoded SubjectPublicKeyInfo, is
+`6f3f3af7a1f9ff01cfe5c93f61920990d56f573c54583c7f043e3e1f146b9166`. Verify it through a trusted copy of this policy before using it. [Release verification instructions](deploy/README.md).
+
 ## Report a Vulnerability Privately
 
 Use either of these private channels:

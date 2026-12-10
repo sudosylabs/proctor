@@ -133,7 +133,7 @@ func jobResource(application *job.Operations) route.Resource {
 		route.Endpoint{
 			Method: http.MethodPost,
 			Path:   "/jobs/{job_id}/cancel",
-			Auth:   route.AuthPrincipalRequired,
+			Auth:   route.AuthRecentSessionRequired,
 			Errors: []string{
 				"authorization.denied",
 				"authorization.request.invalid",
@@ -150,7 +150,7 @@ func jobResource(application *job.Operations) route.Resource {
 		route.Endpoint{
 			Method: http.MethodPost,
 			Path:   "/jobs/{job_id}/retry",
-			Auth:   route.AuthPrincipalRequired,
+			Auth:   route.AuthRecentSessionRequired,
 			Errors: []string{
 				"authorization.denied",
 				"authorization.request.invalid",

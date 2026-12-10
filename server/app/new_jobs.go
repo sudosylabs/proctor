@@ -52,7 +52,7 @@ func newJobRuntime(
 		}
 	}
 
-	definitions, err := buildApplicationJobDefinitions(deps.Store, time.Now, modules)
+	definitions, err := buildApplicationJobDefinitions(deps.Store, time.Now, modules, deps.ObserveDomainEventRecovery)
 	if err != nil {
 		return jobRuntime{}, err
 	}
@@ -98,12 +98,13 @@ func newJobRuntime(
 	}
 
 	operations, err := job.NewOperations(job.OperationsDependencies{
-		Jobs:          engine,
-		Authorization: job.InstitutionAuthorization{Authorizer: authorizer, Institutions: deps.Store.Institution()},
-		Audit:         shared.audit,
-		Users:         deps.Store.User(),
-		ExamExports:   deps.Store.ExamExport(),
-		Now:           time.Now,
+		Jobs:                    engine,
+		Authorization:           job.InstitutionAuthorization{Authorizer: authorizer, Institutions: deps.Store.Institution()},
+		Audit:                   shared.audit,
+		Users:                   deps.Store.User(),
+		ExamExports:             deps.Store.ExamExport(),
+		RecentAuthenticationTTL: deps.RecentAuthenticationTTL, CurrentRecentTTL: deps.CurrentRecentTTL,
+		Now: time.Now,
 	})
 	if err != nil {
 		return jobRuntime{}, err
@@ -164,7 +165,12 @@ type applicationJobDefinitions struct {
 	observers     []job.ChangeListener
 }
 
-func buildApplicationJobDefinitions(catalog store.Catalog, now func() time.Time, modules []job.Module) (applicationJobDefinitions, error) {
+func buildApplicationJobDefinitions(
+	catalog store.Catalog,
+	now func() time.Time,
+	modules []job.Module,
+	observeRecovery func(store.DomainEventRecovery),
+) (applicationJobDefinitions, error) {
 	var registrations []job.Registration
 	var subscriptions []events.Subscription
 	var definitions applicationJobDefinitions
@@ -180,7 +186,7 @@ func buildApplicationJobDefinitions(catalog store.Catalog, now func() time.Time,
 	}
 	outbox := catalog.DomainEvent()
 	registrations = append(registrations, jobs.NewDomainEventDispatch(outbox, dispatcher))
-	definitions.periodicTasks = append(definitions.periodicTasks, jobs.NewDomainEventRecoveryTask(outbox))
+	definitions.periodicTasks = append(definitions.periodicTasks, jobs.NewDomainEventRecoveryTask(outbox, observeRecovery))
 	definitions.descriptors, definitions.recurrences = job.SplitRegistrations(registrations)
 
 	// History cleanup must see retention policies from all registered jobs.

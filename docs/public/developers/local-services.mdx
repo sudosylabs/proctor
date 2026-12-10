@@ -25,18 +25,18 @@ command configures Proctor to use them all, so none of them is optional here.
 
 | Service | Loopback address | State in the default stack | Where it's configured |
 | --- | --- | --- | --- |
-| PostgreSQL | `127.0.0.1:15432` | Required, persistent | `build/compose/dependencies.yaml` |
-| Redis | `127.0.0.1:16379` | Required, thrown away on purpose | `build/compose/dependencies.yaml` |
-| MinIO API | `http://127.0.0.1:19000` | Required, persistent | `build/compose/dependencies.yaml` |
-| MinIO console | `http://127.0.0.1:19001` | Web UI for inspection | `build/compose/dependencies.yaml` |
-| Mailpit SMTP | `127.0.0.1:11025` | Required when local mail is turned on | `build/compose/dependencies.yaml` |
-| Mailpit UI/API | `http://127.0.0.1:18025` | Captured mail, persistent | `build/compose/dependencies.yaml` |
+| PostgreSQL | `127.0.0.1:15432` | Required, persistent | `build/compose/compose-dependencies.yaml` |
+| Redis | `127.0.0.1:16379` | Required, thrown away on purpose | `build/compose/compose-dependencies.yaml` |
+| MinIO API | `http://127.0.0.1:19000` | Required, persistent | `build/compose/compose-dependencies.yaml` |
+| MinIO console | `http://127.0.0.1:19001` | Web UI for inspection | `build/compose/compose-dependencies.yaml` |
+| Mailpit SMTP | `127.0.0.1:11025` | Required when local mail is turned on | `build/compose/compose-dependencies.yaml` |
+| Mailpit UI/API | `http://127.0.0.1:18025` | Captured mail, persistent | `build/compose/compose-dependencies.yaml` |
 | Prometheus | `http://127.0.0.1:19090` | Required by the tracked lifecycle | `build/observability/prometheus/` |
 | Grafana | `http://127.0.0.1:13000` | Required by the tracked lifecycle | `build/observability/grafana/` |
 | Loki | `http://127.0.0.1:13100` | Required by the tracked lifecycle | `build/observability/loki/` |
 | OpenTelemetry health | `http://127.0.0.1:13133` | Required log and trace pipeline | `build/observability/otel/collector.yaml` |
 | OpenTelemetry OTLP/HTTP | `http://127.0.0.1:14318/v1/traces` | Receives traces from the local server | `build/observability/otel/collector.yaml` |
-| Jaeger UI | `http://127.0.0.1:16686` | Required trace store, in memory | `build/compose/observability.yaml` |
+| Jaeger UI | `http://127.0.0.1:16686` | Required trace store, in memory | `build/compose/compose-observability.yaml` |
 
 Every published port listens on loopback only. The credentials, endpoints,
 anonymous dashboards and insecure protocols here are choices for development.
@@ -48,8 +48,8 @@ List each service and its health:
 
 ```sh
 docker compose \
-  -f build/compose/dependencies.yaml \
-  -f build/compose/observability.yaml \
+  -f build/compose/compose-dependencies.yaml \
+  -f build/compose/compose-observability.yaml \
   ps
 ```
 
@@ -63,8 +63,8 @@ To see recent logs from one service, name its container and limit the output:
 
 ```sh
 docker compose \
-  -f build/compose/dependencies.yaml \
-  -f build/compose/observability.yaml \
+  -f build/compose/compose-dependencies.yaml \
+  -f build/compose/compose-observability.yaml \
   logs --tail=100 postgres
 ```
 
@@ -83,7 +83,7 @@ this state from Redis or from cluster messages.
 same quick check yourself without opening a SQL shell:
 
 ```sh
-docker compose -f build/compose/dependencies.yaml \
+docker compose -f build/compose/compose-dependencies.yaml \
   exec postgres pg_isready -U proctor -d proctor
 ```
 
@@ -113,7 +113,7 @@ node is separate: a size-limited LRU.
 **Checking it.** Compose uses `redis-cli ping`:
 
 ```sh
-docker compose -f build/compose/dependencies.yaml \
+docker compose -f build/compose/compose-dependencies.yaml \
   exec redis redis-cli ping
 ```
 

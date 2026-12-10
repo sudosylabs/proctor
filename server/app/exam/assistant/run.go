@@ -284,7 +284,11 @@ func (r *turnRun) stream(request ModelRequest) (modelResponse, *ModelUsage, *Mod
 	var response modelResponse
 	stream, err := r.providers.Gateway.Stream(r.ctx, request)
 	if err != nil {
-		return response, &ModelUsage{}, modelFailure(err)
+		failure := modelFailure(err)
+		if failure.UsageUnknown {
+			return response, nil, failure
+		}
+		return response, &ModelUsage{}, failure
 	}
 	defer func() { _ = stream.Close() }()
 	var usage *ModelUsage

@@ -12,11 +12,22 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+
+	"github.com/sudosylabs/proctor/server/model"
+)
+
+// CommandAuth is the credential assurance a registered command requires.
+type CommandAuth uint8
+
+const (
+	CommandSession CommandAuth = iota + 1
+	CommandStrongSession
 )
 
 // Command declares a bounded operation installed when the hub is constructed.
 type Command struct {
 	Name      string
+	Auth      CommandAuth
 	MaxBytes  int
 	Execution ExecutionPolicy
 	Handle    func(context.Context, *Conn, Request) Reply
@@ -67,6 +78,9 @@ func newCommandRegistry(commands []Command) (commandRegistry, error) {
 		if command.Handle == nil || command.MaxBytes <= 0 || command.MaxBytes > MaxMessageBytes {
 			return nil, fmt.Errorf("invalid WebSocket command declaration for %q", command.Name)
 		}
+		if command.Auth != CommandSession && command.Auth != CommandStrongSession {
+			return nil, fmt.Errorf("WebSocket command %q requires a credential declaration", command.Name)
+		}
 		if command.Execution.serial && command.Execution.busy == nil {
 			return nil, fmt.Errorf("serial WebSocket command %q requires a busy reply", command.Name)
 		}
@@ -88,6 +102,11 @@ func (r commandRegistry) metricAction(name string) string {
 func (c *Conn) runCommand(ctx context.Context, command Command, request Request) {
 	if len(request.Data) > command.MaxBytes {
 		c.enqueueError(request.Sequence, "websocket.request.invalid", websocketErrorRequestInvalid)
+		return
+	}
+	if c.principal.CredentialType != model.CredentialSessionAccess ||
+		(command.Auth == CommandStrongSession && !c.principal.HasStrongAuthentication()) {
+		c.enqueueError(request.Sequence, "authorization.denied", websocketErrorCommandDenied)
 		return
 	}
 	c.enqueueReply(request.Sequence, command.Handle(ctx, c, request))

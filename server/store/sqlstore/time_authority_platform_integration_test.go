@@ -261,7 +261,7 @@ func TestTimeAuthorityPlatformUploadConsumptionAfterLeadingCreation(t *testing.T
 	leadPlatformRow(t, ctx, persistence, "upload_leases", "created_at,updated_at", lease.ID.String())
 	renditions := make([]model.FileRendition, 0, 3)
 	for _, size := range []int{128, 256, 512} {
-		rendition, renditionErr := model.NewFileRendition(model.NewFileRenditionID(), revision.ID, fmt.Sprintf("profile_%d", size), "image/webp", 11, size, size, strings.Repeat("d", 64), at)
+		rendition, renditionErr := model.NewFileRendition(model.NewFileRenditionID(), revision.ID, fmt.Sprintf("profile_%d", size), "image/jpeg", 11, size, size, strings.Repeat("d", 64), at)
 		require.NoError(t, renditionErr)
 		renditions = append(renditions, *rendition)
 	}

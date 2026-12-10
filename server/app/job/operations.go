@@ -34,12 +34,14 @@ type Operations struct {
 // OperationsDependencies are the collaborators of Operations, validated once
 // by NewOperations.
 type OperationsDependencies struct {
-	Jobs          *Engine
-	Authorization InstitutionAuthorization
-	Audit         *access.Auditor
-	Users         store.UserStore
-	ExamExports   store.ExamExportStore
-	Now           func() time.Time
+	Jobs                    *Engine
+	Authorization           InstitutionAuthorization
+	Audit                   *access.Auditor
+	Users                   store.UserStore
+	ExamExports             store.ExamExportStore
+	Now                     func() time.Time
+	RecentAuthenticationTTL time.Duration
+	CurrentRecentTTL        func() time.Duration
 }
 
 // InstitutionAuthorization authorizes a job operator action on the
@@ -201,6 +203,14 @@ func (s *Operations) controlJob(
 	prepare func(context.Context, model.JobID) (ControlTarget, error),
 	apply func(context.Context, ControlTarget, AuditReference) (View, error),
 ) (View, error) {
+	now := s.deps.Now()
+	ttl := s.deps.RecentAuthenticationTTL
+	if s.deps.CurrentRecentTTL != nil {
+		ttl = s.deps.CurrentRecentTTL()
+	}
+	if err := access.RequireRecentSession(inv.Principal(), now, ttl); err != nil {
+		return View{}, err
+	}
 	resource, err := s.deps.Authorization.AuthorizeInstitution(ctx, inv, model.ActionJobManage)
 	if err != nil {
 		return View{}, err
@@ -212,24 +222,16 @@ func (s *Operations) controlJob(
 	}
 
 	view := target.View()
-	auditID, err := s.audit.Begin(ctx, access.Mutation{
+	return access.RunAudited(ctx, s.audit, access.Mutation{
 		Invocation: inv,
 		Action:     model.ActionJobManage,
 		Resource:   resource,
 		Operation:  operation,
 		Value:      map[string]any{"job_id": view.ID.String(), "type": string(view.Type), "status": string(view.Status)},
-	})
-	if err != nil {
-		return View{}, err
-	}
-
-	updated, err := apply(ctx, target, AuditReference{EventID: auditID, At: s.deps.Now()})
-	if err != nil {
-		_ = s.audit.Fail(ctx, auditID, "job.conflict")
-		return View{}, operationsStoreErrors.Translate(err)
-	}
-
-	return updated, nil
+		At:         now,
+	}, func(ctx context.Context, audit access.MutationReference) (View, error) {
+		return apply(ctx, target, AuditReference{EventID: audit.ID, At: audit.MutationAt})
+	}, operationsStoreErrors.Translate)
 }
 
 // presentJobs reads each kind of fact once for the whole page. A reader of

@@ -58,10 +58,11 @@ func newJobFixture(t *testing.T, operator model.UserID, record *model.Job, actio
 		Authorization: job.InstitutionAuthorization{
 			Authorizer: fixture.access.Authorizer, Institutions: identityInstitution{institution: fixture.access.Institution},
 		},
-		Audit:       fixture.access.Auditor,
-		Users:       &directoryUserStore{byID: map[model.UserID]*model.User{}},
-		ExamExports: struct{ store.ExamExportStore }{},
-		Now:         time.Now,
+		Audit:                   fixture.access.Auditor,
+		Users:                   &directoryUserStore{byID: map[model.UserID]*model.User{}},
+		ExamExports:             struct{ store.ExamExportStore }{},
+		RecentAuthenticationTTL: 15 * time.Minute,
+		Now:                     time.Now,
 	})
 	require.NoError(t, err)
 	return fixture

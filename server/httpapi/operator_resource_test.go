@@ -141,6 +141,31 @@ func TestAuditResourcePreservesOpaqueCursorAndSafeErrors(t *testing.T) {
 	require.NotContains(t, errorResponse.Body.String(), "10.0.0.7", "the Store's failure stayed private")
 }
 
+func TestJobAndMailMutationAssurance(t *testing.T) {
+	t.Parallel()
+
+	want := map[string]route.AuthRequirement{
+		"POST /api/v1/jobs/{job_id}/cancel":                      route.AuthRecentSessionRequired,
+		"POST /api/v1/jobs/{job_id}/retry":                       route.AuthRecentSessionRequired,
+		"POST /api/v1/mail/deliveries/{mail_delivery_id}/cancel": route.AuthRecentSessionRequired,
+		"POST /api/v1/mail/deliveries/{mail_delivery_id}/retry":  route.AuthRecentSessionRequired,
+		"POST /api/v1/mail/rekey":                                route.AuthStrongRecentSessionRequired,
+		"POST /api/v1/mail/test":                                 route.AuthRecentSessionRequired,
+	}
+	got := make(map[string]route.AuthRequirement)
+	for _, entry := range newProductionCatalogAPI(t).Routes() {
+		if entry.Method == http.MethodGet || entry.Method == http.MethodHead || entry.Method == http.MethodOptions {
+			continue
+		}
+		path := normalizeRuntimeRoutePath(entry.Path)
+		if strings.HasPrefix(path, "/api/v1/jobs/") || strings.HasPrefix(path, "/api/v1/mail/") ||
+			path == "/api/v1/jobs" || path == "/api/v1/mail" {
+			got[entry.Method+" "+path] = entry.Auth
+		}
+	}
+	require.Equal(t, want, got)
+}
+
 func TestJobResourcePreservesPrivateProjectionAndBoundedControls(t *testing.T) {
 	t.Parallel()
 	logger, _ := routetest.NewLogger(t)
@@ -149,7 +174,7 @@ func TestJobResourcePreservesPrivateProjectionAndBoundedControls(t *testing.T) {
 	fixture := newJobFixture(t, principal.UserID, failedOperatorJob(t, now), model.ActionJobView, model.ActionJobManage)
 	jobID := fixture.jobs.job.ID
 	jobs := fixture.jobs
-	httpAPI := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: principal}, jobResource(fixture.service))
+	httpAPI := newFocusedResourceAPIAt(t, now, logger, routetest.Authenticator{Principal: principal}, jobResource(fixture.service))
 
 	list := serveOperatorRequest(t, httpAPI, http.MethodGet, "/api/v1/jobs?limit=1", "", true)
 	require.Equal(t, http.StatusOK, list.Code, "list status = %d: %s", list.Code, list.Body.String())
@@ -197,7 +222,21 @@ func TestJobResourcePreservesPrivateProjectionAndBoundedControls(t *testing.T) {
 	malformedAttempts := serveOperatorRequest(t, httpAPI, http.MethodGet, "/api/v1/jobs/"+jobID.String()+"/attempts?cursor=not-a-cursor", "", true)
 	assertHTTPProblem(t, malformedAttempts, http.StatusBadRequest, "request.invalid")
 	require.Len(t, jobs.attemptLists, 1, "a malformed attempt cursor reaches no listing")
+	stale := principal
+	stale.AuthenticatedAt = now.Add(-time.Hour)
+	token := model.Principal{
+		UserID: principal.UserID, CredentialID: model.PrincipalCredentialID(model.NewID()),
+		CredentialType: model.CredentialPersonalAccessToken, ClientType: model.SessionClientCLI,
+		CredentialScopes: []string{string(model.ActionJobManage)}, AuthenticationMethod: "personal_access_token",
+	}
 	for _, action := range []string{"cancel", "retry"} {
+		path := "/api/v1/jobs/" + jobID.String() + "/" + action
+		staleAPI := newFocusedResourceAPIAt(t, now, logger, routetest.Authenticator{Principal: stale}, jobResource(fixture.service))
+		assertHTTPProblem(t, serveOperatorRequest(t, staleAPI, http.MethodPost, path, "", true),
+			http.StatusForbidden, "authentication.reauthentication_required")
+		tokenAPI := newFocusedResourceAPIAt(t, now, logger, routetest.Authenticator{Principal: token}, jobResource(fixture.service))
+		assertHTTPProblem(t, serveOperatorRequest(t, tokenAPI, http.MethodPost, path, "", true),
+			http.StatusForbidden, "authentication.reauthentication_required")
 		response := serveOperatorRequest(t, httpAPI, http.MethodPost, "/api/v1/jobs/"+jobID.String()+"/"+action, "", true)
 		require.Equal(t, http.StatusOK, response.Code, "%s status = %d: %s", action, response.Code, response.Body.String())
 	}

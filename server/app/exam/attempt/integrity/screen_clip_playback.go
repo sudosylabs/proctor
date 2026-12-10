@@ -36,8 +36,8 @@ func (q ScreenClipQuery) clips() store.ExamAttemptClips {
 }
 
 // PlayScreenClipResult is a ready clip. Open takes a start and a length in
-// bytes and refuses a range past the clip's end. Opening from the first byte
-// is audited as a playback; the ranges a player then reads are not.
+// bytes and refuses a range past the clip's end. Each opened range is audited
+// before an object reader is returned.
 type PlayScreenClipResult struct {
 	MediaType string
 	SizeBytes int64
@@ -97,13 +97,11 @@ func (s *Service) PlayScreenClip(
 		SizeBytes: upload.SizeBytes,
 		Open: func(start, length int64) (_ io.ReadCloser, openErr error) {
 			defer func() { openErr = attemptfault.PublicFailures.Conceal(openErr) }()
-			if start < 0 || length < 1 || start+length > upload.SizeBytes {
+			if start < 0 || length < 1 || start >= upload.SizeBytes || length > upload.SizeBytes-start {
 				return nil, apperror.Invalid("exam.attempt.invalid", "screen_clip_range")
 			}
-			if start == 0 {
-				if err := s.auditScreenClipPlayback(ctx, inv, viewer, query); err != nil {
-					return nil, err
-				}
+			if err := s.auditScreenClipPlayback(ctx, inv, viewer, query); err != nil {
+				return nil, err
 			}
 			return &screenClipReader{ctx: ctx, content: s.content, clipID: query.ClipID, upload: upload, offset: start, remaining: length}, nil
 		},

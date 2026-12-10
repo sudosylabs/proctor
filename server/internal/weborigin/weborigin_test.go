@@ -55,3 +55,14 @@ func TestFromHeaderAcceptsOnlyExactOrigins(t *testing.T) {
 		require.False(t, ok, "FromHeader(%q) = %q, want rejection", invalid, got)
 	}
 }
+
+func TestParseServiceURLRequiresTLSForRemoteHosts(t *testing.T) {
+	for _, raw := range []string{"https://gateway.example.test/v1", "http://127.0.0.1:8000/v1", "http://[::1]:8000", "http://localhost:8000"} {
+		_, err := ParseServiceURL(raw)
+		require.NoError(t, err, raw)
+	}
+	for _, raw := range []string{"http://gateway.example.test/v1", "https://user@gateway.example.test/v1", "https://gateway.example.test/v1?query=value"} {
+		_, err := ParseServiceURL(raw)
+		require.Error(t, err, raw)
+	}
+}

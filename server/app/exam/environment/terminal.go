@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/sudosylabs/proctor/server/app/invocation"
@@ -363,6 +364,25 @@ type terminalSession struct {
 	// inv and access are the candidate's, rechecked by Check.
 	inv    invocation.Invocation
 	access CandidateAccess
+	// verifiedAt is when Check last passed, in Unix nanoseconds; zero after
+	// a failed check.
+	verifiedAt atomic.Int64
+}
+
+// terminalInputRecheck bounds how long input keeps reaching the machine
+// after candidate access ends. A full check reads the database, so it runs
+// at most this often instead of on every keystroke.
+const terminalInputRecheck = time.Second
+
+// recheck runs Check unless one passed within terminalInputRecheck.
+func (s *terminalSession) recheck(ctx context.Context) error {
+	now := s.terminals.deps.Now()
+	if last := s.verifiedAt.Load(); last != 0 {
+		if elapsed := now.Sub(time.Unix(0, last)); elapsed >= 0 && elapsed < terminalInputRecheck {
+			return nil
+		}
+	}
+	return s.Check(ctx)
 }
 
 // Output reads the terminal's output from offset, replaying what its
@@ -405,6 +425,9 @@ func (s *terminalSession) Screen(ctx context.Context) (Screen, error) {
 func (s *terminalSession) Write(ctx context.Context, offset uint64, data []byte) (uint64, error) {
 	if !s.author {
 		return 0, ErrTerminalNotAuthor
+	}
+	if err := s.recheck(ctx); err != nil {
+		return 0, err
 	}
 	var written InputWrite
 	at := s.at
@@ -456,6 +479,9 @@ func (s *terminalSession) Resize(ctx context.Context, window Window) error {
 	}
 	if !window.Valid() {
 		return errors.New("the terminal window is out of bounds")
+	}
+	if err := s.recheck(ctx); err != nil {
+		return err
 	}
 	at := s.at
 	err := s.terminals.deps.Access.fenced(ctx, &at, func(fence Fence) error {

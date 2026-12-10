@@ -70,7 +70,7 @@ func Run(t *testing.T, factory Factory) {
 		}
 		message := basicMessage("rich")
 		message.Text = "Plain fallback"
-		message.HTML = `<p>Hello <img src="cid:logo"></p>`
+		message.HTML = `<p>Hello <img src="cid:logo@example.test"></p>`
 		message.CC = []mail.Address{{Name: "Teacher", Address: "teacher@example.test"}}
 		message.BCC = []mail.Address{{Address: "audit@example.test"}}
 		message.ReplyTo = []mail.Address{{Address: "support@example.test"}}
@@ -79,7 +79,7 @@ func Run(t *testing.T, factory Factory) {
 			{
 				Filename:    "logo.png",
 				ContentType: "image/png",
-				ContentID:   "logo",
+				ContentID:   "logo@example.test",
 				Inline:      true,
 				Data:        []byte("not-a-real-png"),
 			},

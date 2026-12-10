@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/lib/pq"
@@ -95,67 +96,77 @@ func (s *SQLNotificationStore) Publish(ctx context.Context, input *store.Notific
 		return nil, err
 	}
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "publish notification", func(ctx context.Context, tx *sqlxTxWrapper) (*store.NotificationChange, error) {
-		open, err := lockOpenNotification(ctx, tx, input.Notification.GroupKey)
-		if err != nil {
-			return nil, err
-		}
-		now, err := databaseWallTime(ctx, tx)
-		if err != nil {
-			return nil, err
-		}
-		opened := open == nil
-		if opened {
-			if open, err = insertNotification(ctx, tx, input.Notification, now); err != nil {
-				return nil, err
-			}
-			opened = open.ID == input.Notification.ID
-		}
-
-		// Existing readers are touched only when the news itself changed, so
-		// the same news delivered again changes nothing.
-		changed := !opened && !maps.Equal(open.Params, input.Notification.Params)
-		var existing []model.UserID
-		if changed {
-			if existing, err = notificationReaders(ctx, tx, open.ID); err != nil {
-				return nil, err
-			}
-		}
-		added := slices.DeleteFunc(slices.Clone(input.Recipients), func(id model.UserID) bool { return slices.Contains(existing, id) })
-		affected := append(slices.Clone(existing), added...)
-		if err = lockInboxes(ctx, tx, affected); err != nil {
-			return nil, err
-		}
-
-		users := []model.UserID{}
-		if changed {
-			params, paramsErr := input.Notification.ParamsJSON()
-			if paramsErr != nil {
-				return nil, store.NewErrInvalidInput("notification", "params", nil).Wrap(paramsErr)
-			}
-			if _, err = tx.Exec(ctx, `UPDATE notifications SET params = ?, updated_at = ? WHERE id = ?`,
-				jsonValue(params), now, open.ID.String()); err != nil {
-				return nil, fmt.Errorf("update notification: %w", err)
-			}
-			var touched []model.UserID
-			if touched, err = touchNotificationReaders(ctx, tx, open.ID, input.Renotify); err != nil {
-				return nil, err
-			}
-			users = append(users, touched...)
-		}
-		inserted, err := insertNotificationRecipients(ctx, tx, open.ID, added)
-		if err != nil {
-			return nil, err
-		}
-		users = append(users, inserted...)
-		if err = trimInboxes(ctx, tx, users, now); err != nil {
-			return nil, err
-		}
-		cursors, err := inboxCursors(ctx, tx, users)
-		if err != nil {
-			return nil, err
-		}
-		return &store.NotificationChange{NotificationID: open.ID, Changed: cursors}, nil
+		return publishNotification(ctx, tx, input, false)
 	})
+}
+
+func publishNotification(ctx context.Context, tx *sqlxTxWrapper, input *store.NotificationPublication, onIncrease bool) (*store.NotificationChange, error) {
+	open, err := lockOpenNotification(ctx, tx, input.Notification.GroupKey)
+	if err != nil {
+		return nil, err
+	}
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	opened := open == nil
+	if opened {
+		if open, err = insertNotification(ctx, tx, input.Notification, now); err != nil {
+			return nil, err
+		}
+		opened = open.ID == input.Notification.ID
+	}
+
+	// Existing readers are touched only when the news itself changed, so
+	// the same news delivered again changes nothing.
+	changed := !opened && !maps.Equal(open.Params, input.Notification.Params)
+	var existing []model.UserID
+	if changed {
+		if existing, err = notificationReaders(ctx, tx, open.ID); err != nil {
+			return nil, err
+		}
+	}
+	added := slices.DeleteFunc(slices.Clone(input.Recipients), func(id model.UserID) bool { return slices.Contains(existing, id) })
+	affected := append(slices.Clone(existing), added...)
+	if err = lockInboxes(ctx, tx, affected); err != nil {
+		return nil, err
+	}
+
+	users := []model.UserID{}
+	if changed {
+		params, paramsErr := input.Notification.ParamsJSON()
+		if paramsErr != nil {
+			return nil, store.NewErrInvalidInput("notification", "params", nil).Wrap(paramsErr)
+		}
+		if _, err = tx.Exec(ctx, `UPDATE notifications SET params = ?, updated_at = ? WHERE id = ?`,
+			jsonValue(params), now, open.ID.String()); err != nil {
+			return nil, fmt.Errorf("update notification: %w", err)
+		}
+		renotify := input.Renotify
+		if onIncrease {
+			before, _ := strconv.ParseInt(open.Params["count"], 10, 64)
+			after, _ := strconv.ParseInt(input.Notification.Params["count"], 10, 64)
+			renotify = after > before
+		}
+		var touched []model.UserID
+		if touched, err = touchNotificationReaders(ctx, tx, open.ID, renotify); err != nil {
+			return nil, err
+		}
+		users = append(users, touched...)
+	}
+	inserted, err := insertNotificationRecipients(ctx, tx, open.ID, added)
+	if err != nil {
+		return nil, err
+	}
+	users = append(users, inserted...)
+	if err = trimInboxes(ctx, tx, users, now); err != nil {
+		return nil, err
+	}
+	cursors, err := inboxCursors(ctx, tx, users)
+	if err != nil {
+		return nil, err
+	}
+	return &store.NotificationChange{NotificationID: open.ID, Changed: cursors}, nil
 }
 
 func validateNotificationPublication(input *store.NotificationPublication) error {
@@ -315,20 +326,24 @@ func (s *SQLNotificationStore) Resolve(ctx context.Context, groupKey string) (*s
 		return nil, store.NewErrInvalidInput("notification", "group_key", nil)
 	}
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "resolve notification", func(ctx context.Context, tx *sqlxTxWrapper) (*store.NotificationChange, error) {
-		open, err := lockOpenNotification(ctx, tx, groupKey)
-		if err != nil || open == nil {
-			return &store.NotificationChange{}, err
-		}
-		changed, err := resolveNotifications(ctx, tx, []model.NotificationID{open.ID})
-		if err != nil {
-			return nil, err
-		}
-		cursors, err := inboxCursors(ctx, tx, changed)
-		if err != nil {
-			return nil, err
-		}
-		return &store.NotificationChange{NotificationID: open.ID, Changed: cursors}, nil
+		return resolveNotification(ctx, tx, groupKey)
 	})
+}
+
+func resolveNotification(ctx context.Context, tx *sqlxTxWrapper, groupKey string) (*store.NotificationChange, error) {
+	open, err := lockOpenNotification(ctx, tx, groupKey)
+	if err != nil || open == nil {
+		return &store.NotificationChange{}, err
+	}
+	changed, err := resolveNotifications(ctx, tx, []model.NotificationID{open.ID})
+	if err != nil {
+		return nil, err
+	}
+	cursors, err := inboxCursors(ctx, tx, changed)
+	if err != nil {
+		return nil, err
+	}
+	return &store.NotificationChange{NotificationID: open.ID, Changed: cursors}, nil
 }
 
 func (s *SQLNotificationStore) ListOpenGroups(ctx context.Context, kind model.NotificationKind, after string, limit int) ([]string, error) {
@@ -699,39 +714,93 @@ func sortedUsers(users []model.UserID) []model.UserID {
 	return slices.Compact(sorted)
 }
 
-func (s *SQLNotificationStore) SittingAttention(ctx context.Context, sittingID model.ExamSittingID) (*store.NotificationSittingAttention, error) {
-	if !sittingID.IsValid() {
-		return nil, store.NewErrInvalidInput("notification", "exam_sitting_id", nil)
+// sittingAttention is what the sitting notifications count. A sitting that is
+// no longer open or paused has nothing waiting. NeedsAttention counts
+// suspended candidates and unresolved integrity attention; failing checks
+// come from time, not events, so the board alone shows them.
+type sittingAttention struct {
+	Live           bool
+	HelpWaiting    int64
+	NeedsAttention int64
+}
+
+func countSittingAttention(ctx context.Context, tx *sqlxTxWrapper, sittingID model.ExamSittingID) (*sittingAttention, error) {
+	state, err := getOne[string](ctx, tx, "exam_sitting", sittingID.String(), `SELECT state FROM exam_sittings WHERE id = ?`, sittingID.String())
+	if err != nil {
+		return nil, err
 	}
-	return runSQLTransaction(ctx, s.GetMaster().Begin, "count sitting attention", func(ctx context.Context,
-		tx *sqlxTxWrapper,
-	) (*store.NotificationSittingAttention, error) {
-		state, err := getOne[string](ctx, tx, "exam_sitting", sittingID.String(), `SELECT state FROM exam_sittings WHERE id = ?`, sittingID.String())
-		if err != nil {
-			return nil, err
-		}
-		result := &store.NotificationSittingAttention{Live: state == string(model.ExamSittingOpen) || state == string(model.ExamSittingPaused)}
-		if !result.Live {
-			return result, nil
-		}
-		now, err := databaseWallTime(ctx, tx)
-		if err != nil {
-			return nil, err
-		}
-		cte, args := candidateStatusCTE(now, "",
-			`SELECT id, class_id, state, scheduled_start_at, opened_at FROM exam_sittings WHERE id = ?`, sittingID.String())
-		var counts struct {
-			HelpWaiting    int64 `db:"help_waiting"`
-			NeedsAttention int64 `db:"needs_attention"`
-		}
-		if err = tx.Get(ctx, &counts, cte+`
-			SELECT COUNT(*) FILTER (WHERE status.help_request_id IS NOT NULL) AS help_waiting,
-				COUNT(*) FILTER (WHERE status.suspension_id IS NOT NULL OR status.integrity_attention_count > 0) AS needs_attention
-			FROM candidate_status status`, args...); err != nil {
-			return nil, fmt.Errorf("count sitting attention: %w", err)
-		}
-		result.HelpWaiting, result.NeedsAttention = counts.HelpWaiting, counts.NeedsAttention
+	result := &sittingAttention{Live: state == string(model.ExamSittingOpen) || state == string(model.ExamSittingPaused)}
+	if !result.Live {
 		return result, nil
+	}
+	now, err := databaseWallTime(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	cte, args := candidateStatusCTE(now, "",
+		`SELECT id, class_id, state, scheduled_start_at, opened_at FROM exam_sittings WHERE id = ?`, sittingID.String())
+	var counts struct {
+		HelpWaiting    int64 `db:"help_waiting"`
+		NeedsAttention int64 `db:"needs_attention"`
+	}
+	if err = tx.Get(ctx, &counts, cte+`
+		SELECT COUNT(*) FILTER (WHERE status.help_request_id IS NOT NULL) AS help_waiting,
+			COUNT(*) FILTER (WHERE status.suspension_id IS NOT NULL OR status.integrity_attention_count > 0) AS needs_attention
+		FROM candidate_status status`, args...); err != nil {
+		return nil, fmt.Errorf("count sitting attention: %w", err)
+	}
+	result.HelpWaiting, result.NeedsAttention = counts.HelpWaiting, counts.NeedsAttention
+	return result, nil
+}
+
+// ReconcileSittingAttention serializes the read and update by the group key,
+// including when the group has no open row.
+func (s *SQLNotificationStore) ReconcileSittingAttention(ctx context.Context, input *store.NotificationSittingProjection) (*store.NotificationChange, error) {
+	if input == nil || !input.SittingID.IsValid() || !input.ID.IsValid() {
+		return nil, store.NewErrInvalidInput("notification", "sitting_projection", nil)
+	}
+	var suffix string
+	switch input.Kind {
+	case model.NotificationExamSittingHelpWaiting:
+		suffix = "help"
+	case model.NotificationExamSittingNeedsAttention:
+		suffix = "attention"
+	default:
+		return nil, store.NewErrInvalidInput("notification", "sitting_projection_kind", nil)
+	}
+	group := "exam_sitting:" + input.SittingID.String() + ":" + suffix
+	return runSQLTransaction(ctx, s.GetMaster().Begin, "reconcile sitting attention", func(ctx context.Context,
+		tx *sqlxTxWrapper,
+	) (*store.NotificationChange, error) {
+		if err := lockAdvisory(ctx, tx, advisoryLockKey("notification-sitting", group)); err != nil {
+			return nil, err
+		}
+		attention, err := countSittingAttention(ctx, tx, input.SittingID)
+		if store.IsNotFound(err) {
+			return resolveNotification(ctx, tx, group)
+		}
+		if err != nil {
+			return nil, err
+		}
+		count := attention.HelpWaiting
+		if input.Kind == model.NotificationExamSittingNeedsAttention {
+			count = attention.NeedsAttention
+		}
+		if !attention.Live || count == 0 {
+			return resolveNotification(ctx, tx, group)
+		}
+		if len(input.Recipients) == 0 {
+			return &store.NotificationChange{}, nil
+		}
+		publication := &store.NotificationPublication{
+			Notification: model.Notification{ID: input.ID, Kind: input.Kind, GroupKey: group, SubjectID: input.SittingID.String(),
+				Params: map[string]string{"count": strconv.FormatInt(count, 10)}},
+			Recipients: input.Recipients,
+		}
+		if err = validateNotificationPublication(publication); err != nil {
+			return nil, err
+		}
+		return publishNotification(ctx, tx, publication, true)
 	})
 }
 

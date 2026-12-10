@@ -115,10 +115,12 @@ func (c *Copier) CopyExam(ctx context.Context, inv invocation.Invocation, comman
 	}
 
 	at := model.TimeUTC(c.now())
-	if _, _, err = c.authorizeSource(ctx, inv, command.SourceExamID, at); err != nil {
+	sourceAction, sourceUnitID, err := c.authorizeSource(ctx, inv, command.SourceExamID, at)
+	if err != nil {
 		return View{}, err
 	}
-	if _, err = c.authorizeTarget(ctx, inv, command.AcademicUnitID, at); err != nil {
+	createAction, err := c.authorizeTarget(ctx, inv, command.AcademicUnitID, at)
+	if err != nil {
 		return View{}, err
 	}
 
@@ -128,7 +130,18 @@ func (c *Copier) CopyExam(ctx context.Context, inv invocation.Invocation, comman
 		if prior == nil || !prior.Consistent() {
 			return View{}, apperror.New("exam.unavailable").Wrap(errors.New("exam store returned no retained copy"))
 		}
-		return projectView(prior), nil
+		audit, auditErr := c.beginCopyAudits(ctx, inv, command, prior.Exam.ID, sourceAction, sourceUnitID, createAction, at)
+		if auditErr != nil {
+			return View{}, auditErr
+		}
+		replayed, replayErr := c.exams.ReplayCopy(ctx, commandIdempotency, audit)
+		if replayErr != nil {
+			return View{}, c.failAudits(ctx, examStoreErrors.Translate(replayErr), audit.CreateAuditEventID, audit.SourceAuditEventID)
+		}
+		if replayed == nil || !replayed.Consistent() {
+			return View{}, apperror.New("exam.unavailable")
+		}
+		return projectView(replayed), nil
 	case !store.IsNotFound(err):
 		return View{}, examStoreErrors.Translate(err)
 	}
@@ -162,11 +175,11 @@ func (c *Copier) CopyExam(ctx context.Context, inv invocation.Invocation, comman
 	}
 
 	auditAt := model.TimeUTC(c.now())
-	sourceAction, sourceUnitID, err := c.authorizeSource(ctx, inv, command.SourceExamID, auditAt)
+	sourceAction, sourceUnitID, err = c.authorizeSource(ctx, inv, command.SourceExamID, auditAt)
 	if err != nil {
 		return View{}, err
 	}
-	createAction, err := c.authorizeTarget(ctx, inv, command.AcademicUnitID, auditAt)
+	createAction, err = c.authorizeTarget(ctx, inv, command.AcademicUnitID, auditAt)
 	if err != nil {
 		return View{}, err
 	}
@@ -186,24 +199,9 @@ func (c *Copier) CopyExam(ctx context.Context, inv invocation.Invocation, comman
 
 	// Long-running file copies leave no incomplete mutation audit if the
 	// process stops before reaching the database commit.
-	createAudit, err := c.auditor.Begin(ctx, access.Mutation{
-		Invocation: inv, Action: createAction,
-		Resource:  model.Resource{Type: model.ResourceAcademicUnit, ID: command.AcademicUnitID.String()},
-		ScopeType: model.RoleScopeAcademicUnit, ScopeID: command.AcademicUnitID.String(), Operation: "copy",
-		Value: map[string]any{"exam_id": plan.exam.ID.String(), "academic_unit_id": command.AcademicUnitID.String(),
-			"source_exam_id": command.SourceExamID.String(), "creator_user_id": principal.UserID.String()},
-	})
+	audit, err := c.beginCopyAudits(ctx, inv, command, plan.exam.ID, sourceAction, sourceUnitID, createAction, auditAt)
 	if err != nil {
 		return View{}, err
-	}
-	sourceAudit, err := c.auditor.Begin(ctx, access.Mutation{
-		Invocation: inv, Action: sourceAction,
-		Resource:  model.Resource{Type: model.ResourceExam, ID: command.SourceExamID.String()},
-		ScopeType: model.RoleScopeAcademicUnit, ScopeID: sourceUnitID.String(), Operation: "copy_source",
-		Value: map[string]any{"exam_id": command.SourceExamID.String(), "copy_exam_id": plan.exam.ID.String()},
-	})
-	if err != nil {
-		return View{}, c.failAudits(ctx, err, createAudit)
 	}
 
 	result, err := c.exams.CommitCopy(ctx, &store.ExamCopyCommit{
@@ -211,10 +209,10 @@ func (c *Copier) CopyExam(ctx context.Context, inv invocation.Invocation, comman
 		SourceManagerOverride:       sourceAction == model.ActionExamManageOverride,
 		ExpectedSourceDraftRevision: source.Draft.Revision,
 		Resources:                   plan.committedResources(), StarterEntries: plan.committedEntries(),
-		ChangedAt: at, CreateAuditEventID: createAudit, SourceAuditEventID: sourceAudit, AuditAt: auditAt,
+		ChangedAt: at, CreateAuditEventID: audit.CreateAuditEventID, SourceAuditEventID: audit.SourceAuditEventID, AuditAt: audit.AuditAt,
 	}, commandIdempotency)
 	if err != nil {
-		return View{}, c.failAudits(ctx, examStoreErrors.Translate(err), createAudit, sourceAudit)
+		return View{}, c.failAudits(ctx, examStoreErrors.Translate(err), audit.CreateAuditEventID, audit.SourceAuditEventID)
 	}
 	if result == nil || result.Value == nil || !result.Value.Consistent() {
 		return View{}, apperror.New("exam.unavailable").Wrap(errors.New("exam store returned no copy"))
@@ -231,6 +229,32 @@ func (c *Copier) CopyExam(ctx context.Context, inv invocation.Invocation, comman
 	}
 
 	return projectView(result.Value), nil
+}
+
+func (c *Copier) beginCopyAudits(ctx context.Context, inv invocation.Invocation, command CopyCommand,
+	copyID model.ExamID, sourceAction model.Action, sourceUnitID model.AcademicUnitID, createAction model.Action, at time.Time,
+) (store.ExamCopyReplay, error) {
+	createAudit, err := c.auditor.Begin(ctx, access.Mutation{
+		Invocation: inv, Action: createAction,
+		Resource:  model.Resource{Type: model.ResourceAcademicUnit, ID: command.AcademicUnitID.String()},
+		ScopeType: model.RoleScopeAcademicUnit, ScopeID: command.AcademicUnitID.String(), Operation: "copy",
+		Value: map[string]any{"exam_id": copyID.String(), "academic_unit_id": command.AcademicUnitID.String(),
+			"source_exam_id": command.SourceExamID.String(), "creator_user_id": inv.Principal().UserID.String()},
+	})
+	if err != nil {
+		return store.ExamCopyReplay{}, err
+	}
+	sourceAudit, err := c.auditor.Begin(ctx, access.Mutation{
+		Invocation: inv, Action: sourceAction,
+		Resource:  model.Resource{Type: model.ResourceExam, ID: command.SourceExamID.String()},
+		ScopeType: model.RoleScopeAcademicUnit, ScopeID: sourceUnitID.String(), Operation: "copy_source",
+		Value: map[string]any{"exam_id": command.SourceExamID.String(), "copy_exam_id": copyID.String()},
+	})
+	if err != nil {
+		return store.ExamCopyReplay{}, c.failAudits(ctx, err, createAudit)
+	}
+
+	return store.ExamCopyReplay{SourceExamID: command.SourceExamID, CreateAuditEventID: createAudit, SourceAuditEventID: sourceAudit, AuditAt: at}, nil
 }
 
 func (c *Copier) authorizeSource(

@@ -22,9 +22,11 @@ type Event struct {
 	Name      string
 	SessionID model.SessionID
 	UserID    model.UserID
-	Action    model.Action
-	Resource  model.Resource
-	Data      json.RawMessage
+	// ExcludedUserID identifies the subject of a manager-only event.
+	ExcludedUserID model.UserID
+	Action         model.Action
+	Resource       model.Resource
+	Data           json.RawMessage
 }
 
 const (
@@ -55,6 +57,13 @@ func (e Event) ValidateForPublish() error {
 
 	if e.UserID != "" && !e.UserID.IsValid() {
 		return errors.New("realtime event user ID is invalid")
+	}
+
+	if declaredNames[e.Name] && e.UserID.IsZero() && e.ExcludedUserID.IsZero() {
+		return errors.New("manager realtime event requires the excluded subject")
+	}
+	if !e.ExcludedUserID.IsZero() && (!e.ExcludedUserID.IsValid() || e.Action == "" || !e.UserID.IsZero()) {
+		return errors.New("realtime exclusion requires an authorized resource and a valid subject")
 	}
 
 	if !e.SessionID.IsZero() && (!e.SessionID.IsValid() || e.UserID.IsZero()) {

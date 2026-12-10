@@ -109,6 +109,8 @@ jobs:
           cosign public-key --key env://COSIGN_PRIVATE_KEY > "$RUNNER_TEMP/derived.pub"
           openssl pkey -pubin -in "$RUNNER_TEMP/release.pub" -outform DER -out "$RUNNER_TEMP/expected.der"
           openssl pkey -pubin -in "$RUNNER_TEMP/derived.pub" -outform DER -out "$RUNNER_TEMP/derived.der"
+          openssl pkey -pubin -in deploy/proctor-release.pub -outform DER -out "$RUNNER_TEMP/published.der"
+          cmp "$RUNNER_TEMP/expected.der" "$RUNNER_TEMP/published.der"
           cmp "$RUNNER_TEMP/expected.der" "$RUNNER_TEMP/derived.der"
           # No OIDC, certificate, transparency-log, or timestamp services.
           cosign signing-config create --out "$RUNNER_TEMP/private-signing.json"
@@ -128,6 +130,7 @@ jobs:
             tar -xzf "proctor-$RELEASE_VERSION-linux-$arch.tar.gz" -C "$RUNNER_TEMP/release-image/$arch"
             test -x "$RUNNER_TEMP/release-image/$arch/proctor/proctor"
             test -x "$RUNNER_TEMP/release-image/$arch/proctor/proctor-healthcheck"
+            test -s "$RUNNER_TEMP/release-image/$arch/proctor/desktop-admission.json"
           done
       - name: Archive the exact corresponding source
         env:

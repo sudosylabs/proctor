@@ -20,15 +20,15 @@ paths:
       tags:
         - Jobs
       description: >-
-        Puts a finished Job back in the queue so it runs again. Earlier Attempts stay in the history unchanged. The request is rejected for a Job whose type doesn't allow a retry from its current status, for a Job that is still queued or running, and for exhausted or incompatible work.
+        Requires a recently verified Session. Puts a finished Job back in the queue so it runs again. Earlier Attempts stay in the history unchanged. The request is rejected for a Job whose type doesn't allow a retry from its current status, for a Job that is still queued or running, and for exhausted or incompatible work.
       x-codeSamples:
         - lang: Shell
           source: |-
             curl --request POST \
               --url 'https://proctor.example.edu/api/v1/jobs/<job-id>/retry' \
-              --header 'Authorization: Bearer <token>' \
+              --cookie 'PROCTOR_ACCESS=<recent-session>' \
               --header 'X-Proctor-CSRF-Token: <session-csrf-token>'
-      x-proctor-auth: principal_required
+      x-proctor-auth: recent_session_required
       x-proctor-error-codes:
         - authorization.denied
         - authorization.request.invalid
@@ -47,6 +47,7 @@ paths:
         - authentication.dpop.use_nonce
         - authentication.dpop.unavailable
         - authentication.csrf.invalid
+        - authentication.reauthentication_required
       x-proctor-idempotency: none
       security:
         - bearerAuth: []

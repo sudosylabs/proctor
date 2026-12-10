@@ -82,7 +82,7 @@ func (s *Service) checkDesktopAuthorizationAttempt(
 		return RateLimitUnavailableAppError(err)
 	}
 	if limited {
-		return apperror.New("authentication.rate_limited")
+		return RateLimitedAppError(s.loginRateLimit.Window)
 	}
 
 	return nil

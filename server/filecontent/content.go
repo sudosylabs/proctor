@@ -115,11 +115,7 @@ func (c *Content) removeRenditions(ctx context.Context, revisionID model.FileRev
 	}
 	var joined error
 	for _, renditionID := range renditionIDs {
-		err := c.filesystem.Remove(ctx, renditionKey(revisionID, renditionID), vfs.RemoveOptions{})
-		if errors.Is(err, vfs.ErrNotFound) {
-			continue
-		}
-		joined = errors.Join(joined, sanitize("remove rendition", err))
+		joined = errors.Join(joined, c.removeVerified(ctx, renditionKey(revisionID, renditionID), "file rendition"))
 	}
 	return joined
 }
@@ -159,19 +155,36 @@ func (c *Content) purgeAbandonedRevision(ctx context.Context, revisionID model.F
 		if !strings.HasPrefix(entry.Path, prefix) {
 			return errors.New("file content: backend returned object outside revision prefix")
 		}
-		err = c.filesystem.Remove(ctx, entry.Path, vfs.RemoveOptions{})
-		if errors.Is(err, vfs.ErrNotFound) {
-			continue
+		if err = c.removeVerified(ctx, entry.Path, "abandoned revision object"); err != nil {
+			return err
 		}
-		if err != nil {
-			return sanitize("purge abandoned revision", err)
-		}
+	}
+	page, err = c.filesystem.List(ctx, vfs.ListOptions{Prefix: prefix, Limit: maximumRevisionObjects})
+	if err != nil {
+		return sanitize("verify abandoned revision absence", err)
+	}
+	if page.NextCursor != "" || len(page.Entries) != 0 {
+		return errors.New("abandoned revision prefix remains present")
 	}
 	return nil
 }
 
+func (c *Content) removeVerified(ctx context.Context, key, label string) error {
+	if err := c.filesystem.Remove(ctx, key, vfs.RemoveOptions{}); err != nil && !errors.Is(err, vfs.ErrNotFound) {
+		return sanitize("remove "+label, err)
+	}
+	_, err := c.filesystem.Stat(ctx, key)
+	if errors.Is(err, vfs.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return sanitize("verify "+label+" absence", err)
+	}
+	return errors.New(label + " remains present")
+}
+
 func renditionKey(revisionID model.FileRevisionID, renditionID model.FileRenditionID) string {
-	return revisionPrefix(revisionID) + renditionID.String() + ".webp"
+	return revisionPrefix(revisionID) + renditionID.String() + ".jpg"
 }
 
 func revisionPrefix(revisionID model.FileRevisionID) string {

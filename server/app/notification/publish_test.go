@@ -20,7 +20,7 @@ import (
 
 func TestSittingRecountResolvesWhatNoLongerWaits(t *testing.T) {
 	sittingID := model.NewExamSittingID()
-	inbox := &fakeInbox{attention: &store.NotificationSittingAttention{Live: true}}
+	inbox := &fakeInbox{}
 	service, _ := newTestService(t, inbox, accesstest.Options{})
 	event, err := model.NewAttemptAttentionChangedEvent(model.NewDomainEventID(), model.NowUTC(), model.AttemptAttentionChanged{
 		AttemptID: model.NewExamAttemptID(), SittingID: sittingID, ExamID: model.NewExamID(), Change: model.AttemptAttentionHelpAnswered,
@@ -98,8 +98,12 @@ func (f *fakeInbox) Resolve(_ context.Context, group string) (*store.Notificatio
 	return &store.NotificationChange{}, nil
 }
 
-func (f *fakeInbox) SittingAttention(context.Context, model.ExamSittingID) (*store.NotificationSittingAttention, error) {
-	return f.attention, nil
+func (f *fakeInbox) ReconcileSittingAttention(ctx context.Context, projection *store.NotificationSittingProjection) (*store.NotificationChange, error) {
+	suffix := "attention"
+	if projection.Kind == model.NotificationExamSittingHelpWaiting {
+		suffix = "help"
+	}
+	return f.Resolve(ctx, sittingGroup(projection.SittingID, suffix))
 }
 
 func (f *fakeInbox) ListExamManagers(context.Context, model.ExamSittingID, model.UserID, int) ([]model.UserID, error) {

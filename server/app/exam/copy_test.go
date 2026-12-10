@@ -123,7 +123,7 @@ func TestCopyExamRetainedOutcomeSkipsReservationAndWrites(t *testing.T) {
 	require.Same(t, initialReservation, f.persistence.copyReservation)
 	require.Same(t, initialCommit, f.persistence.copyCommit)
 	require.Len(t, files.resourceUploads, 1)
-	require.Len(t, f.access.Audits.Attempts(), 2)
+	require.Len(t, f.access.Audits.Attempts(), 4)
 	require.Len(t, copier.publisher.(*realtimetest.Publisher).Calls(), 1)
 }
 
@@ -270,6 +270,10 @@ func (f *authoringStoreFake) FindCopy(_ context.Context, _ *store.CommandIdempot
 		return nil, store.NewErrNotFound("command_outcome", "idempotency_key")
 	}
 	return f.copyOutcome, nil
+}
+
+func (f *authoringStoreFake) ReplayCopy(ctx context.Context, command *store.CommandIdempotency, _ store.ExamCopyReplay) (*store.ExamAuthoringSnapshot, error) {
+	return f.FindCopy(ctx, command)
 }
 
 func (f *authoringStoreFake) CommitCopy(_ context.Context, input *store.ExamCopyCommit, _ *store.CommandIdempotency) (*store.ExamAuthoringCommandResult, error) {

@@ -111,8 +111,9 @@ are not profile fields. Each has its own operation.
 
 ## Replace or remove a profile picture safely
 
-Proctor turns PNG, JPEG and WebP images into private WebP copies at 128, 256 and
-512 pixels. They are protected content, not public URLs. A user without a
+Proctor turns PNG, JPEG and WebP images into private JPEG copies at 128, 256 and
+512 pixels, with transparent areas made white. They are protected content, not
+public URLs. A user without a
 custom picture shows their default picture, an SVG drawn from their account.
 
 Every picture has a strong ETag. A replacement sends the current one in

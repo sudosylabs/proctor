@@ -83,6 +83,7 @@ type candidatesFake struct {
 	mu     sync.Mutex
 	userID model.UserID
 	refuse string
+	calls  int
 }
 
 func (c *candidatesFake) VerifyCandidate(
@@ -92,6 +93,7 @@ func (c *candidatesFake) VerifyCandidate(
 ) (environment.CandidateAttempt, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.calls++
 	if c.refuse != "" {
 		return environment.CandidateAttempt{}, apperror.New(apperror.Code(c.refuse))
 	}
@@ -104,12 +106,22 @@ func (c *candidatesFake) refuseWith(code string) {
 	c.refuse = code
 }
 
-func newTerminals(t *testing.T, r *rig, candidates environment.CandidateVerifier) *environment.Terminals {
+func (c *candidatesFake) verified() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.calls
+}
+
+func newTerminals(t *testing.T, r *rig, candidates environment.CandidateVerifier, now ...func() time.Time) *environment.Terminals {
 	t.Helper()
 	access, err := environment.NewAccess(r.environments, r.hosts, candidates)
 	require.NoError(t, err)
+	var clock func() time.Time
+	if len(now) > 0 {
+		clock = now[0]
+	}
 	terminals, err := environment.NewTerminals(environment.TerminalsDependencies{
-		Access: access, Evidence: r.evidence, InputFlush: 20 * time.Millisecond,
+		Access: access, Evidence: r.evidence, InputFlush: 20 * time.Millisecond, Now: clock,
 	})
 	require.NoError(t, err)
 	return terminals
@@ -235,6 +247,9 @@ func TestTerminalsOverAnExecutionHost(t *testing.T) {
 	require.True(t, apperror.Is(reattached.Check(ctx), "exam.attempt.unavailable"))
 	candidates.refuseWith("exam.attempt.invalid")
 	require.ErrorIs(t, reattached.Check(ctx), environment.ErrTerminalAccessEnded)
+	_, err = reattached.Write(ctx, uint64(len(line)), []byte("blocked"))
+	require.ErrorIs(t, err, environment.ErrTerminalAccessEnded)
+
 	candidates.refuseWith("")
 	require.NoError(t, reattached.Check(ctx))
 
@@ -432,4 +447,46 @@ func TestTerminalRecordsOnlyTheInputItsSessionTyped(t *testing.T) {
 		recorded[detail.Offset] = string(data)
 	}
 	require.Equal(t, map[uint64]string{0: "ec", 2: "ho hi\n"}, recorded)
+}
+
+func TestTerminalInputRechecksAccessAtMostOncePerSecond(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, environment.OwnerTiming{})
+	r.running()
+	ctx := t.Context()
+	var mu sync.Mutex
+	now := time.Now()
+	clock := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+	advance := func(by time.Duration) {
+		mu.Lock()
+		defer mu.Unlock()
+		now = now.Add(by)
+	}
+	candidates := &candidatesFake{userID: model.NewUserID()}
+	terminals := newTerminals(t, r, candidates, clock)
+	var inv invocation.Invocation
+	access := environment.CandidateAccess{AttemptID: r.attemptID, ConnectionID: model.NewAttemptConnectionID()}
+	opened, err := terminals.OpenTerminal(ctx, inv, access, environment.Window{})
+	require.NoError(t, err)
+	session, err := terminals.AttachTerminal(ctx, inv, access, opened.Tag)
+	require.NoError(t, err)
+	defer session.Close(ctx)
+
+	before := candidates.verified()
+	offset, err := session.Write(ctx, 0, []byte("a"))
+	require.NoError(t, err)
+	offset, err = session.Write(ctx, offset, []byte("b"))
+	require.NoError(t, err)
+	require.Equal(t, before+1, candidates.verified(), "keystrokes within a second share one access check")
+
+	candidates.refuseWith("exam.attempt.invalid")
+	advance(time.Second)
+	_, err = session.Write(ctx, offset, []byte("c"))
+	require.ErrorIs(t, err, environment.ErrTerminalAccessEnded, "input stops within a second of access ending")
+	require.ErrorIs(t, session.Resize(ctx, environment.Window{Cols: 90, Rows: 30}), environment.ErrTerminalAccessEnded,
+		"a failed check is not remembered as a pass")
 }

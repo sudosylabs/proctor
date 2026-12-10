@@ -299,13 +299,14 @@ type realtimePublication struct {
 // realtimeEventMessage is a separate type so domain field renames cannot
 // change the snake_case cluster wire format.
 type realtimeEventMessage struct {
-	ID        string                  `json:"id"`
-	Name      string                  `json:"event"`
-	UserID    string                  `json:"user_id,omitempty"`
-	SessionID string                  `json:"session_id,omitempty"`
-	Action    model.Action            `json:"action,omitempty"`
-	Resource  realtimeResourceMessage `json:"resource,omitempty"`
-	Data      json.RawMessage         `json:"data,omitempty"`
+	ID             string                  `json:"id"`
+	Name           string                  `json:"event"`
+	UserID         string                  `json:"user_id,omitempty"`
+	ExcludedUserID string                  `json:"excluded_user_id,omitempty"`
+	SessionID      string                  `json:"session_id,omitempty"`
+	Action         model.Action            `json:"action,omitempty"`
+	Resource       realtimeResourceMessage `json:"resource,omitempty"`
+	Data           json.RawMessage         `json:"data,omitempty"`
 }
 
 type realtimeResourceMessage struct {
@@ -315,25 +316,27 @@ type realtimeResourceMessage struct {
 
 func realtimeEventMessageFromModel(event Event) realtimeEventMessage {
 	return realtimeEventMessage{
-		ID:        event.ID,
-		Name:      event.Name,
-		UserID:    event.UserID.String(),
-		SessionID: event.SessionID.String(),
-		Action:    event.Action,
-		Resource:  realtimeResourceMessage{Type: event.Resource.Type, ID: event.Resource.ID},
-		Data:      append(json.RawMessage(nil), event.Data...),
+		ID:             event.ID,
+		Name:           event.Name,
+		UserID:         event.UserID.String(),
+		ExcludedUserID: event.ExcludedUserID.String(),
+		SessionID:      event.SessionID.String(),
+		Action:         event.Action,
+		Resource:       realtimeResourceMessage{Type: event.Resource.Type, ID: event.Resource.ID},
+		Data:           append(json.RawMessage(nil), event.Data...),
 	}
 }
 
 func (m realtimeEventMessage) toModel() Event {
 	return Event{
-		ID:        m.ID,
-		Name:      m.Name,
-		UserID:    model.UserID(m.UserID),
-		SessionID: model.SessionID(m.SessionID),
-		Action:    m.Action,
-		Resource:  model.Resource{Type: m.Resource.Type, ID: m.Resource.ID},
-		Data:      append(json.RawMessage(nil), m.Data...),
+		ID:             m.ID,
+		Name:           m.Name,
+		UserID:         model.UserID(m.UserID),
+		ExcludedUserID: model.UserID(m.ExcludedUserID),
+		SessionID:      model.SessionID(m.SessionID),
+		Action:         m.Action,
+		Resource:       model.Resource{Type: m.Resource.Type, ID: m.Resource.ID},
+		Data:           append(json.RawMessage(nil), m.Data...),
 	}
 }
 

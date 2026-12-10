@@ -25,7 +25,11 @@ type Capabilities struct {
 	RangeRead        bool
 }
 
-// Info describes a path at a point in time. Revision is opaque and may only be
+// Info describes a path at a point in time. A local Write or Copy can fail
+// while syncing the directory after publication. After such an error, Stat
+// the destination and compare its revision with the one observed before the
+// operation before retrying. Visibility and crash durability are separate.
+// Revision is opaque and may only be
 // compared for equality or passed back in conditional operation options.
 type Info struct {
 	Path       string

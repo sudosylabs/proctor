@@ -17,13 +17,16 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
+	"github.com/sudosylabs/proctor/server/internal/weborigin"
 )
 
 // Capabilities describe what one configured server accepts. The zero value is the most conservative
@@ -58,9 +61,8 @@ type Client struct {
 }
 
 func NewClient(config Config) (*Client, error) {
-	base, err := url.Parse(config.BaseURL)
-	if err != nil || base.Hostname() == "" || (base.Scheme != "https" && base.Scheme != "http") || base.User != nil ||
-		base.RawQuery != "" || base.ForceQuery || base.Fragment != "" || config.Timeout <= 0 || config.Timeout > 10*time.Minute ||
+	base, err := weborigin.ParseServiceURL(config.BaseURL)
+	if err != nil || config.Timeout <= 0 || config.Timeout > 10*time.Minute ||
 		config.MaxResponseBytes < 1 || config.MaxResponseBytes > 64<<20 || strings.ContainsAny(config.APIKey, "\r\n") {
 		return nil, errors.New("model provider transport configuration is invalid")
 	}
@@ -113,12 +115,20 @@ func (c *Client) Send(ctx context.Context, endpoint Endpoint, body any) (*http.R
 	} else if c.key != "" {
 		request.Header.Set("Authorization", "Bearer "+c.key)
 	}
+	// A failure before the whole request was written (dial, DNS, TLS) means
+	// the provider never saw the call, so its reservation is refunded. After
+	// the write, the provider may have processed it.
+	var sent atomic.Bool
+	request = request.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		WroteRequest: func(info httptrace.WroteRequestInfo) {
+			if info.Err == nil {
+				sent.Store(true)
+			}
+		},
+	}))
 	response, err := c.http.Do(request)
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, &assistant.ModelError{Class: assistant.ModelUnavailable}
+		return nil, &assistant.ModelError{Class: assistant.ModelUnavailable, UsageUnknown: sent.Load()}
 	}
 	response.Body = &boundedBody{source: response.Body, remaining: c.maximum}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {

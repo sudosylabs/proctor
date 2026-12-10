@@ -20,7 +20,7 @@ func TestFileRenditionRowRehydrationRejectsInvalidPersistedState(t *testing.T) {
 	t.Parallel()
 	valid := fileRenditionRow{
 		ID: model.NewFileRenditionID().String(), RevisionID: model.NewFileRevisionID().String(),
-		CreatedAt: model.TimeFromMillis(1), Name: "profile_128", MediaType: "image/webp",
+		CreatedAt: model.TimeFromMillis(1), Name: "profile_128", MediaType: "image/jpeg",
 		Size: 1, Width: 128, Height: 128,
 		SHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 	}

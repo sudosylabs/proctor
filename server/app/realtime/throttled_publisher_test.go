@@ -43,7 +43,7 @@ func TestThrottledPublisherSendsTheFirstAndTheLastOfABurst(t *testing.T) {
 	examID, sittingID := model.NewExamID(), model.NewExamSittingID()
 	attempt, other := model.NewExamAttemptID(), model.NewExamAttemptID()
 	event := func(attemptID model.ExamAttemptID, at time.Time) Event {
-		value, eventErr := NewAttemptEvidenceChangedEvent(examID, sittingID, attemptID, at)
+		value, eventErr := NewAttemptEvidenceChangedEvent(examID, sittingID, attemptID, model.NewUserID(), at)
 		require.NoError(t, eventErr)
 		return value
 	}

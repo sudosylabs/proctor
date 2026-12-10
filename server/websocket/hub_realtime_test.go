@@ -103,6 +103,39 @@ func TestHubMetricsObserveBroadcastFanoutAndResumeOutcome(t *testing.T) {
 	require.NotContains(t, observed, `proctor_websocket_replays_total{outcome="resumed"}`, "one replay outcome")
 }
 
+func TestManagerFlagIsExcludedFromTheCandidatesLiveAndParkedConnections(t *testing.T) {
+	t.Parallel()
+	candidate, manager := model.NewUserID(), model.NewUserID()
+	fact, err := realtime.NewExamAttemptIntegrityFlaggedEvent(model.NewExamID(), model.NewExamSittingID(), model.NewExamAttemptID(),
+		candidate, model.NewIntegrityFlagID(), model.IntegrityPolicyKind("native.display_topology"), model.IntegrityOutcomeFlag, 1, 0, time.Now())
+	require.NoError(t, err)
+	fact.ID = model.NewID()
+	event := eventFromRealtime(fact)
+	subscription := Subscription{Action: event.Action, Resource: event.Resource}
+	subs := map[string]Subscription{subscription.Key(): subscription}
+	connection := func(user model.UserID) *Conn {
+		return &Conn{principal: model.Principal{UserID: user}, subscriptions: subs}
+	}
+	parked := func(user model.UserID) *replayState {
+		return &replayState{userID: user.String(), subscriptions: subs}
+	}
+	candidateConn, managerConn := connection(candidate), connection(manager)
+	audience := shard{
+		conns:  map[string]*Conn{"candidate": candidateConn, "manager": managerConn},
+		replay: replayCatalog{candidate.String(): {parked(candidate)}, manager.String(): {parked(manager)}},
+	}
+	recipients := audience.collect(event, nil)
+	for _, conn := range recipients {
+		conn.release()
+	}
+	require.Equal(t, []*Conn{managerConn}, recipients)
+	require.Empty(t, audience.replay[candidate.String()][0].history)
+	require.Len(t, audience.replay[manager.String()][0].history, 1)
+
+	fact.ExcludedUserID = ""
+	require.Error(t, fact.ValidateForPublish(), "an old cluster message must not reopen the manager feed to its subject")
+}
+
 func TestHubReplaysEventsPublishedWhileDisconnected(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

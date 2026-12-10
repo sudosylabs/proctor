@@ -5,19 +5,44 @@ Set the shared `PROCTOR_DATABASE` URL and a canonical 32-byte
 settings key once per installation with `openssl rand -base64 32`.
 Back it up separately from PostgreSQL. Without it, stored secrets are lost.
 
+## Verify the release
+
+Download the assets for the intended version. Use the public key and compare
+its fingerprint against a trusted copy of the
+[Proctor security policy](../SECURITY.md) before installing.
+
+```sh
+openssl pkey -pubin -in proctor-release.pub -outform DER | openssl dgst -sha256
+cosign verify-blob --key proctor-release.pub --insecure-ignore-tlog \
+  --bundle SHA256SUMS.sigstore.json SHA256SUMS
+sha256sum --check --strict SHA256SUMS
+# For container deployments, verify the image before setting PROCTOR_IMAGE_REF.
+cosign verify --key proctor-release.pub --insecure-ignore-tlog "$(cat image-digest.txt)"
+```
+
 ## Systemd
 
 Install the release in `/opt/proctor`. Place the environment in
-`/etc/proctor/proctor.env` with permissions restricted to the service
-administrator. Use the same environment for recovery commands. Before the
-first start, configure a state directory writable by the service user.
+`/etc/proctor/proctor.env`, owned by root with mode `0600`. The systemd
+manager reads that file and starts Proctor as the dedicated `proctor` user.
+Create the service account and prepare its state directory before first use.
+Run these commands in a root shell so the redirection can read the bootstrap
+secret:
 
 ```sh
-proctor migrate up
-proctor config set VFS.Local.Root /var/lib/proctor
-proctor config set Authentication.Bootstrap.Secret < /run/secrets/proctor-bootstrap
+install -d -o proctor -g proctor -m 0700 /var/lib/proctor
+proctor_host() {
+  systemd-run --wait --pipe --collect --uid=proctor --gid=proctor \
+    --property=EnvironmentFile=/etc/proctor/proctor.env \
+    --working-directory=/opt/proctor /opt/proctor/proctor "$@"
+}
+proctor_host migrate up
+proctor_host config set VFS.Local.Root /var/lib/proctor
+proctor_host config set Authentication.Bootstrap.Secret < /run/secrets/proctor-bootstrap
 systemctl enable --now proctor
 ```
+
+Use the same service identity and environment for host recovery commands.
 
 ## Compose
 

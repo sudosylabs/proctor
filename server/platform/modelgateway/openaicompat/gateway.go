@@ -386,11 +386,11 @@ func (s *modelStream) readComplete() error {
 	var value chunk
 	decoder := json.NewDecoder(s.body)
 	if err := decoder.Decode(&value); err != nil {
-		return &assistant.ModelError{Class: assistant.ModelUnavailable}
+		return &assistant.ModelError{Class: assistant.ModelUnavailable, UsageUnknown: true}
 	}
 	var extra any
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		return &assistant.ModelError{Class: assistant.ModelUnavailable}
+		return &assistant.ModelError{Class: assistant.ModelUnavailable, UsageUnknown: true}
 	}
 	if hasError(value.Error) {
 		return modelgateway.StreamFailure(value.Error)
@@ -402,6 +402,7 @@ func (s *modelStream) readComplete() error {
 		}
 	}
 	if failure := s.accept(value); failure != nil {
+		failure.UsageUnknown = true
 		return failure
 	}
 	// A complete response carries its usage with the choices, so it is final.

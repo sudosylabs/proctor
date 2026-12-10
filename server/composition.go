@@ -491,6 +491,7 @@ func attachApplicationTelemetry(
 ) {
 	if capabilities.metrics != nil {
 		applicationDeps.JobRecorder = capabilities.metrics.JobRecorder()
+		applicationDeps.ObserveDomainEventRecovery = capabilities.metrics.ObserveDomainEventRecovery
 		applicationDeps.OperationalRecorder = capabilities.metrics
 		applicationDeps.PasswordWorkRecorder = capabilities.metrics.WorkRecorder("password")
 	}

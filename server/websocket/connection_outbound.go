@@ -166,7 +166,7 @@ func (c *Conn) enqueueReply(sequence int64, reply Reply) {
 		return
 	}
 	c.enqueueOutbound(outboundMessage{response: &Response{
-		Status: "error", Sequence: sequence, Error: reply.Error,
+		Status: "error", Sequence: max(0, sequence), Error: reply.Error,
 	}})
 }
 

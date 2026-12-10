@@ -7,10 +7,9 @@
 
 module github.com/sudosylabs/proctor/server
 
-go 1.26.11
+go 1.26.12
 
 require (
-	github.com/HugoSmits86/nativewebp v1.3.0
 	github.com/Masterminds/squirrel v1.5.4
 	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/disintegration/imaging v1.6.2
@@ -31,9 +30,9 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
 	github.com/sudosylabs/execenv v0.9.1
-	github.com/sudosylabs/proctor/packages/cache v0.0.0-20261203161759-33cdfbb92cbd
-	github.com/sudosylabs/proctor/packages/mail v0.0.0-20261203151452-689976b7d5c7
-	github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261203161514-da735965a166
+	github.com/sudosylabs/proctor/packages/cache v0.0.0-20261208211756-2e0f6eae03ca
+	github.com/sudosylabs/proctor/packages/mail v0.0.0-20261208213732-dccb0441c4dd
+	github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261208211757-f8f1d09be600
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.47.0
 	go.opentelemetry.io/otel/sdk v1.47.0

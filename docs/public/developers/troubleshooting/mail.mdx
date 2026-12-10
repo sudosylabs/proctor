@@ -46,8 +46,8 @@ It isn't a Mailpit problem.
 
 ```sh
 make dev-doctor
-docker compose -f build/compose/dependencies.yaml ps mailpit
-docker compose -f build/compose/dependencies.yaml \
+docker compose -f build/compose/compose-dependencies.yaml ps mailpit
+docker compose -f build/compose/compose-dependencies.yaml \
   logs --no-color --tail=100 mailpit
 ```
 

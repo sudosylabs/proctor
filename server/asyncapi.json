@@ -1340,7 +1340,7 @@
         "title": "Connect to the Exam Attempt"
       },
       "exam_attempt.evidence.changed": {
-        "description": "Refetch an Attempt's live integrity Flags, evidence, native conditions and timeline. Sent at most once per Attempt every 5 seconds; the last change in a burst is always sent. Delivered to connections that subscribe to exam.sitting.manage on the exam sitting. This subscription also requires submission.view.",
+        "description": "Refetch an Attempt's live integrity Flags, evidence, native conditions and timeline. Sent at most once per Attempt every 5 seconds; the last change in a burst is always sent. Delivered to connections that subscribe to exam.sitting.manage on the exam sitting. It is never delivered to the Attempt's candidate. This subscription also requires submission.view.",
         "examples": [
           {
             "name": "example",
@@ -1517,7 +1517,7 @@
         "title": "Renew the Exam Attempt Participation"
       },
       "exam_attempt.screen_clip.changed": {
-        "description": "Refetch an Attempt's screen clips, because one was requested or changed state. Delivered to connections that subscribe to exam.sitting.manage on the exam sitting. This subscription also requires submission.view. Reviewers can read clips through the submitted Attempt without receiving this Sitting-wide hint.",
+        "description": "Refetch an Attempt's screen clips, because one was requested or changed state. Delivered to connections that subscribe to exam.sitting.manage on the exam sitting. It is never delivered to the Attempt's candidate. This subscription also requires submission.view. Reviewers can read clips through the submitted Attempt without receiving this Sitting-wide hint.",
         "examples": [
           {
             "name": "example",
@@ -6894,7 +6894,7 @@
       },
       "command_error": {
         "additionalProperties": false,
-        "description": "A refused command. sequence is the request's, or 0 when the request had none.",
+        "description": "A refused command. sequence is the request's, or 0 when the request had no usable sequence.",
         "properties": {
           "error": {
             "$ref": "#/components/schemas/protocol_error"

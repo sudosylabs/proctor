@@ -59,7 +59,7 @@ func (s *Service) ReauthenticatePassword(
 		return nil, RateLimitUnavailableAppError(err)
 	}
 	if limited {
-		return nil, apperror.New("authentication.rate_limited")
+		return nil, RateLimitedAppError(s.loginRateLimit.Window)
 	}
 
 	allowed, err := s.accessPolicy.AllowsLocalLogin(ctx)

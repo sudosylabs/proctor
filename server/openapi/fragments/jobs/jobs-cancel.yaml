@@ -20,15 +20,15 @@ paths:
       tags:
         - Jobs
       description: >-
-        Asks a Job to stop. Only Job types that support cancellation accept the request. A queued Job is canceled at once. A running Job moves to `cancel_requested` and stops when its worker next checks, so a successful response returns the Job's current state but doesn't mean the work has already stopped. A Job that has already finished, or whose type doesn't support cancellation, is rejected and its history is left unchanged.
+        Requires a recently verified Session. Asks a Job to stop. Only Job types that support cancellation accept the request. A queued Job is canceled at once. A running Job moves to `cancel_requested` and stops when its worker next checks, so a successful response returns the Job's current state but doesn't mean the work has already stopped. A Job that has already finished, or whose type doesn't support cancellation, is rejected and its history is left unchanged.
       x-codeSamples:
         - lang: Shell
           source: |-
             curl --request POST \
               --url 'https://proctor.example.edu/api/v1/jobs/<job-id>/cancel' \
-              --header 'Authorization: Bearer <token>' \
+              --cookie 'PROCTOR_ACCESS=<recent-session>' \
               --header 'X-Proctor-CSRF-Token: <session-csrf-token>'
-      x-proctor-auth: principal_required
+      x-proctor-auth: recent_session_required
       x-proctor-error-codes:
         - authorization.denied
         - authorization.request.invalid
@@ -47,6 +47,7 @@ paths:
         - authentication.dpop.use_nonce
         - authentication.dpop.unavailable
         - authentication.csrf.invalid
+        - authentication.reauthentication_required
       x-proctor-idempotency: none
       security:
         - bearerAuth: []

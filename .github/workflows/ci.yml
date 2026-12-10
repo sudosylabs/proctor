@@ -280,6 +280,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           token: ${{ github.token }}
+          cache: "false"
       - name: Build archives and checksums
         env:
           RELEASE_VERSION: ${{ inputs.version || format('0.0.0-ci.{0}', github.run_id) }}

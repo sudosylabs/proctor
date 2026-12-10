@@ -134,7 +134,7 @@ func TestUserProfileHTTPUsesAllowlistedDTOAndRouteID(t *testing.T) {
 	require.Equal(t, model.UserID(userID), fixture.files.removed.UserID)
 	require.Equal(t, account.CustomProfilePictureFileID, fixture.files.removed.EntryID)
 	checksum := strings.Repeat("c", 64)
-	rendition, err := model.NewFileRendition(model.NewFileRenditionID(), model.NewFileRevisionID(), "profile_128", "image/webp", 4, 128, 128, checksum, time.Now())
+	rendition, err := model.NewFileRendition(model.NewFileRenditionID(), model.NewFileRevisionID(), "profile_128", "image/jpeg", 4, 128, 128, checksum, time.Now())
 	require.NoError(t, err)
 	fixture.files.rendition = rendition
 	pictureRequest := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/users/"+userID+"/profile-picture?size=128", nil)
@@ -725,9 +725,9 @@ func TestUserProfileOpenAPIDocument(t *testing.T) {
 	picturePath := model.APIURLSuffix + "/users/{user_id}/profile-picture"
 	download := decodeOpenAPIOperationForProfile(t, document, picturePath, "get")
 	response := document.Components.Responses["ProfilePictureOK"]
-	// A custom picture is WebP; the default is drawn as SVG.
+	// A custom picture is JPEG; the default is drawn as SVG.
 	require.Len(t, response.Content, 2, "GET %s media types", picturePath)
-	for _, mediaType := range []string{"image/webp", "image/svg+xml"} {
+	for _, mediaType := range []string{"image/jpeg", "image/svg+xml"} {
 		shape := response.Content[mediaType].Schema
 		assert.Equal(t, "string", shape.Type, "GET %s %s response", picturePath, mediaType)
 		assert.Equal(t, "binary", shape.Format, "GET %s %s response", picturePath, mediaType)

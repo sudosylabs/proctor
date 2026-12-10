@@ -11,6 +11,7 @@
 package s3
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -171,6 +172,10 @@ func (f *FS) Write(ctx context.Context, name string, body io.Reader, options vfs
 	size := int64(-1)
 	if options.Size != nil {
 		size = *options.Size
+		body, err = exactUploadBody(body, size)
+		if err != nil {
+			return vfs.Info{}, vfs.Error(op, name, err)
+		}
 	}
 	uploaded, err := f.client.PutObject(ctx, f.bucket, f.key(name), body, size, putObjectOptions(size))
 	if err != nil {
@@ -186,6 +191,64 @@ func (f *FS) Write(ctx context.Context, name string, body io.Reader, options vfs
 		ModifiedAt: modifiedAt,
 		Revision:   revision(uploaded.VersionID, uploaded.ETag),
 	}, nil
+}
+
+// exactUploadBody preserves seekable uploads while checking their remaining
+// length. For streams, withholding the last byte prevents publication until
+// EOF has confirmed the declared size.
+func exactUploadBody(body io.Reader, size int64) (io.Reader, error) {
+	if seeker, ok := body.(io.Seeker); ok {
+		start, err := seeker.Seek(0, io.SeekCurrent)
+		if err != nil {
+			return nil, err
+		}
+		end, endErr := seeker.Seek(0, io.SeekEnd)
+		_, resetErr := seeker.Seek(start, io.SeekStart)
+		if err := errors.Join(endErr, resetErr); err != nil {
+			return nil, err
+		}
+		if end-start != size {
+			return nil, fmt.Errorf("size mismatch: expected %d bytes, received %d", size, end-start)
+		}
+		return body, nil
+	}
+	if size == 0 {
+		return bytes.NewReader(nil), requireUploadEOF(body)
+	}
+	return io.MultiReader(io.LimitReader(body, size-1), &uploadTail{source: body}), nil
+}
+
+type uploadTail struct {
+	source io.Reader
+	done   bool
+}
+
+func (r *uploadTail) Read(buffer []byte) (int, error) {
+	if r.done {
+		return 0, io.EOF
+	}
+	if len(buffer) == 0 {
+		return 0, nil
+	}
+	if _, err := io.ReadFull(r.source, buffer[:1]); err != nil {
+		return 0, fmt.Errorf("size mismatch reading the final upload byte: %w", err)
+	}
+	if err := requireUploadEOF(r.source); err != nil {
+		return 0, err
+	}
+	r.done = true
+	return 1, nil
+}
+
+func requireUploadEOF(body io.Reader) error {
+	var extra [1]byte
+	if _, err := io.ReadFull(body, extra[:]); !errors.Is(err, io.EOF) {
+		if err != nil {
+			return err
+		}
+		return errors.New("size mismatch: upload is longer than declared")
+	}
+	return nil
 }
 
 // unsizedPartSize is the multipart part size used when a write does not

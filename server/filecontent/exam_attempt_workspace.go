@@ -187,28 +187,12 @@ func (c *Content) RemoveAttemptWorkspaceObject(ctx context.Context,
 	if c == nil || c.filesystem == nil || !objectID.IsValid() {
 		return errors.New("invalid Attempt Workspace object identity")
 	}
-	err := c.filesystem.Remove(ctx, attemptWorkspaceObjectKey(objectID), vfs.RemoveOptions{})
-	if errors.Is(err, vfs.ErrNotFound) {
-		return nil
-	}
-	return sanitize("remove Attempt Workspace object", err)
+	return c.removeVerified(ctx, attemptWorkspaceObjectKey(objectID), "Attempt Workspace object")
 }
 
-// PurgeRetiredAttemptWorkspaceObject removes the object and then checks it is
-// gone, since a backend acknowledgement alone is not a verified purge. It says
-// nothing about open streams, media erasure, backups or old object versions.
+// PurgeRetiredAttemptWorkspaceObject verifies absence of the current object.
 func (c *Content) PurgeRetiredAttemptWorkspaceObject(ctx context.Context, objectID model.AttemptWorkspaceObjectID) error {
-	if err := c.RemoveAttemptWorkspaceObject(ctx, objectID); err != nil {
-		return err
-	}
-	_, err := c.filesystem.Stat(ctx, attemptWorkspaceObjectKey(objectID))
-	if errors.Is(err, vfs.ErrNotFound) {
-		return nil
-	}
-	if err != nil {
-		return sanitize("verify retired Attempt Workspace object absence", err)
-	}
-	return errors.New("retired Attempt Workspace object remains present")
+	return c.RemoveAttemptWorkspaceObject(ctx, objectID)
 }
 
 func attemptWorkspaceObjectKey(objectID model.AttemptWorkspaceObjectID) string {

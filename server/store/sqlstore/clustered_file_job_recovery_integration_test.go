@@ -256,7 +256,7 @@ func prepareConcurrentProfilePicturePublication(t *testing.T, ctx context.Contex
 	require.NoError(t, err)
 	renditions := make([]model.FileRendition, 0, 3)
 	for _, size := range []int{128, 256, 512} {
-		rendition, renditionErr := model.NewFileRendition(model.NewFileRenditionID(), revision.ID, fmt.Sprintf("profile_%d", size), "image/webp", int64(size), size, size, strings.Repeat(checksumCharacter, 64), at)
+		rendition, renditionErr := model.NewFileRendition(model.NewFileRenditionID(), revision.ID, fmt.Sprintf("profile_%d", size), "image/jpeg", int64(size), size, size, strings.Repeat(checksumCharacter, 64), at)
 		require.NoError(t, renditionErr)
 		renditions = append(renditions, *rendition)
 	}

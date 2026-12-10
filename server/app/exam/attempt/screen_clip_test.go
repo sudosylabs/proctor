@@ -9,6 +9,7 @@ package attempt
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -49,7 +50,7 @@ func TestScreenClipRequestAuthorizesFirstAndKeepsItsReasonPrivate(t *testing.T) 
 		"authorization precedes the audit, which precedes the request; the candidate is told after it")
 	require.Equal(t, []realtimetest.Call{
 		published(t)(realtime.NewCandidateScreenClipsRequestedEvent(f.sitting.ExamID, f.sitting.ID, f.attemptID, f.userID, input.Clip.RequestedAt)),
-		published(t)(realtime.NewScreenClipChangedEvent(f.sitting.ExamID, f.sitting.ID, f.attemptID, input.Clip.ID)),
+		published(t)(realtime.NewScreenClipChangedEvent(f.sitting.ExamID, f.sitting.ID, f.attemptID, input.Clip.ID, f.userID)),
 	}, f.publisher.Calls(),
 		"the candidate's Desktop is told to read its requests, and the sitting's managers to refetch the clips; neither hint carries the reason")
 }
@@ -207,7 +208,7 @@ func TestScreenClipChunksAreStagedAgainstTheirDeclaredHashThenRecorded(t *testin
 	require.True(t, apperror.Is(chunk(1, 3), "exam.attempt.state_conflict"), "a finished clip takes no more chunks")
 }
 
-func TestScreenClipPlaybackIsAuditedFromItsFirstByteOnly(t *testing.T) {
+func TestScreenClipPlaybackAuditsEveryRange(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	useManagerCall(f)
@@ -224,7 +225,7 @@ func TestScreenClipPlaybackIsAuditedFromItsFirstByteOnly(t *testing.T) {
 	require.Equal(t, []string{"grants", "decision:exam.sitting.manage:success", "grants", "decision:submission.view:success", "sitting"}, f.order, "both managing and viewing Submissions are checked before playback")
 	require.Empty(t, f.audit().operation, "nothing is played yet")
 
-	body, err := clip.Open(0, 100)
+	body, err := clip.Open(1, 99)
 	require.NoError(t, err)
 	require.NoError(t, body.Close())
 	require.Equal(t, integrity.ScreenClipPlaybackOperation, f.audit().operation, "starting a playback is audited")
@@ -238,8 +239,14 @@ func TestScreenClipPlaybackIsAuditedFromItsFirstByteOnly(t *testing.T) {
 	body, err = clip.Open(40, 10)
 	require.NoError(t, err)
 	require.NoError(t, body.Close())
-	require.Len(t, f.control.Audits.Attempts(), 1, "the ranges a player reads after the start are not audited again")
-	require.Empty(t, f.order)
+	require.Len(t, f.control.Audits.Attempts(), 2)
+	require.Equal(t, []string{"audit-begin:exam.sitting.manage", "audit-success"}, f.order)
+
+	f.control.Audits.FailCompletions(errors.New("audit unavailable"))
+	body, err = clip.Open(1, 99)
+	require.True(t, apperror.Is(err, "audit.unavailable"))
+	require.Nil(t, body)
+	f.control.Audits.FailCompletions(nil)
 
 	for name, r := range map[string][2]int64{"past the end": {95, 10}, "empty": {0, 0}, "negative": {-1, 5}} {
 		_, err = clip.Open(r[0], r[1])

@@ -1403,7 +1403,7 @@ func validProfilePictureRenditions(revisionID model.FileRevisionID, renditions [
 	seen := make(map[string]bool, 3)
 	for index := range renditions {
 		r := &renditions[index]
-		if r.Validate() != nil || r.RevisionID != revisionID || r.MediaType != "image/webp" || r.Size <= 0 {
+		if r.Validate() != nil || r.RevisionID != revisionID || r.MediaType != "image/jpeg" || r.Size <= 0 {
 			return false
 		}
 		nominal, exists := want[r.Name]

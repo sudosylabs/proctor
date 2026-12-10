@@ -101,6 +101,9 @@ type replayState struct {
 // received it. A parked connection holds no binding: closing finalized it and
 // removed its pinned subscriptions.
 func (s *replayState) withEvent(event *Event) *replayState {
+	if event.excludedUserID != "" && event.excludedUserID == s.userID {
+		return s
+	}
 	if event.SessionID != "" && event.SessionID != s.sessionID {
 		return s
 	}

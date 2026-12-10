@@ -84,7 +84,7 @@ services:
       - proctor-dev
 
   minio:
-    image: ${PROCTOR_MINIO_IMAGE:-cgr.dev/chainguard/minio:latest@sha256:cee9a8e35885e93f14b3cb32960e5017aff74e2adfb52ba87c65003b0163886b}
+    image: ${PROCTOR_MINIO_IMAGE:-cgr.dev/chainguard/minio:latest@sha256:a297e7c5e7f9f28dc7915cccf952f9a0acda26a1e22f667a502b1c751eee7096}
     command: [server, /data, --console-address, ":9001"]
     environment:
       MINIO_ROOT_USER: proctorminio
@@ -113,7 +113,7 @@ services:
       - proctor-dev
 
   minio-init:
-    image: ${PROCTOR_MINIO_IMAGE:-cgr.dev/chainguard/minio:latest@sha256:cee9a8e35885e93f14b3cb32960e5017aff74e2adfb52ba87c65003b0163886b}
+    image: ${PROCTOR_MINIO_IMAGE:-cgr.dev/chainguard/minio:latest@sha256:a297e7c5e7f9f28dc7915cccf952f9a0acda26a1e22f667a502b1c751eee7096}
     entrypoint: [/bin/sh, -ec]
     command:
       - |

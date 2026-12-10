@@ -158,10 +158,10 @@ func conformanceConstructors() map[string]func() (Event, error) {
 			return NewSittingSubmissionsChangedEvent(examID, sittingID)
 		},
 		"exam_attempt.screen_clip.changed": func() (Event, error) {
-			return NewScreenClipChangedEvent(examID, sittingID, attemptID, model.NewScreenClipID())
+			return NewScreenClipChangedEvent(examID, sittingID, attemptID, model.NewScreenClipID(), candidateID)
 		},
 		"exam_attempt.evidence.changed": func() (Event, error) {
-			return NewAttemptEvidenceChangedEvent(examID, sittingID, attemptID, at)
+			return NewAttemptEvidenceChangedEvent(examID, sittingID, attemptID, candidateID, at)
 		},
 		"user_settings_changed": func() (Event, error) {
 			return NewUserSettingsChangedEvent(candidateID, model.NewUserSettingsRevision(), 1, at)

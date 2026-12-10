@@ -130,7 +130,8 @@ func (s *Service) DeclareBrowserDeliveryGaps(
 	}
 
 	if value.Status.InterpretationAdvanced {
-		s.effects.EvidenceChanged(ctx, value.Status.ExamID, value.Status.SittingID, deliveryAccess.Access.AttemptID, value.Status.ServerTime)
+		s.effects.EvidenceChanged(ctx, value.Status.ExamID, value.Status.SittingID, deliveryAccess.Access.AttemptID,
+			deliveryAccess.Access.CandidateUserID, value.Status.ServerTime)
 	}
 
 	return value, nil
@@ -194,7 +195,7 @@ func (s *Service) SealBrowserDelivery(
 	}
 
 	if value.InterpretationAdvanced {
-		s.effects.EvidenceChanged(ctx, value.ExamID, value.SittingID, deliveryAccess.Access.AttemptID, value.ServerTime)
+		s.effects.EvidenceChanged(ctx, value.ExamID, value.SittingID, deliveryAccess.Access.AttemptID, deliveryAccess.Access.CandidateUserID, value.ServerTime)
 	}
 
 	return value, nil
@@ -370,7 +371,7 @@ func (s *Service) AppendHistoricalBrowserDelivery(
 	}
 
 	if value.InterpretationAdvanced {
-		s.effects.EvidenceChanged(ctx, value.ExamID, value.SittingID, deliveryAccess.Access.AttemptID, value.ServerTime)
+		s.effects.EvidenceChanged(ctx, value.ExamID, value.SittingID, deliveryAccess.Access.AttemptID, deliveryAccess.Access.CandidateUserID, value.ServerTime)
 	}
 
 	return value, nil

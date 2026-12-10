@@ -49,15 +49,17 @@ type screenClipChangedData struct {
 }
 
 // NewScreenClipChangedEvent tells a sitting's managers that one clip was
-// requested or changed state. It carries no reason, range or state.
+// requested or changed state. It carries no reason, range or state. The
+// candidate never receives it, even when they also manage the sitting.
 func NewScreenClipChangedEvent(
 	examID model.ExamID,
 	sittingID model.ExamSittingID,
 	attemptID model.ExamAttemptID,
 	clipID model.ScreenClipID,
+	candidateID model.UserID,
 ) (Event, error) {
-	if !examID.IsValid() || !sittingID.IsValid() || !attemptID.IsValid() || !clipID.IsValid() {
-		return Event{}, errors.New("screen clip event requires valid Exam, Sitting, Attempt and clip identities")
+	if !examID.IsValid() || !sittingID.IsValid() || !attemptID.IsValid() || !clipID.IsValid() || !candidateID.IsValid() {
+		return Event{}, errors.New("screen clip event requires valid Exam, Sitting, Attempt, clip and candidate identities")
 	}
 	data, err := json.Marshal(screenClipChangedData{SchemaVersion: 1, ExamID: examID.String(), ExamSittingID: sittingID.String(),
 		ExamAttemptID: attemptID.String(), ScreenClipID: clipID.String()})
@@ -65,10 +67,11 @@ func NewScreenClipChangedEvent(
 		return Event{}, fmt.Errorf("encode screen clip event: %w", err)
 	}
 	return Event{
-		Name:     screenClipChangedMessage.name,
-		Action:   model.ActionExamSittingManage,
-		Resource: model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()},
-		Data:     data,
+		Name:           screenClipChangedMessage.name,
+		Action:         model.ActionExamSittingManage,
+		ExcludedUserID: candidateID,
+		Resource:       model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()},
+		Data:           data,
 	}, nil
 }
 
@@ -83,14 +86,16 @@ type attemptEvidenceChangedData struct {
 // NewAttemptEvidenceChangedEvent tells a sitting's managers that an attempt
 // gained flags, evidence or native conditions, as of asOf. It goes only to
 // subscribers who manage the sitting, because the reads it points to do.
+// The candidate is excluded, even when they also manage the sitting.
 func NewAttemptEvidenceChangedEvent(
 	examID model.ExamID,
 	sittingID model.ExamSittingID,
 	attemptID model.ExamAttemptID,
+	candidateID model.UserID,
 	asOf time.Time,
 ) (Event, error) {
-	if !examID.IsValid() || !sittingID.IsValid() || !attemptID.IsValid() || asOf.IsZero() {
-		return Event{}, errors.New("Attempt evidence event requires valid Exam, Sitting and Attempt identities and a time")
+	if !examID.IsValid() || !sittingID.IsValid() || !attemptID.IsValid() || !candidateID.IsValid() || asOf.IsZero() {
+		return Event{}, errors.New("Attempt evidence event requires valid Exam, Sitting, Attempt and candidate identities and a time")
 	}
 	data, err := json.Marshal(attemptEvidenceChangedData{SchemaVersion: 1, ExamID: examID.String(), ExamSittingID: sittingID.String(),
 		ExamAttemptID: attemptID.String(), AsOf: model.FormatRFC3339(asOf)})
@@ -98,9 +103,10 @@ func NewAttemptEvidenceChangedEvent(
 		return Event{}, fmt.Errorf("encode Attempt evidence event: %w", err)
 	}
 	return Event{
-		Name:     attemptEvidenceChangedMessage.name,
-		Action:   model.ActionExamSittingManage,
-		Resource: model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()},
-		Data:     data,
+		Name:           attemptEvidenceChangedMessage.name,
+		Action:         model.ActionExamSittingManage,
+		ExcludedUserID: candidateID,
+		Resource:       model.Resource{Type: model.ResourceExamSitting, ID: sittingID.String()},
+		Data:           data,
 	}, nil
 }

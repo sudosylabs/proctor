@@ -481,7 +481,7 @@ func (s *Service) AppendNativeDelivery(
 	// A newly retained batch may add native conditions when a missing
 	// position is repaired. Retained receipts on replay announce nothing.
 	if value.Accepted {
-		s.effects.EvidenceChanged(ctx, target.ExamID, target.SittingID, deliveryAccess.Access.AttemptID,
+		s.effects.EvidenceChanged(ctx, target.ExamID, target.SittingID, deliveryAccess.Access.AttemptID, deliveryAccess.Access.CandidateUserID,
 			value.Acknowledgement.Receipt.ReceivedAt)
 	}
 	if slices.ContainsFunc(value.Flagged, func(f store.NativeIntegrityFlagged) bool { return f.ScreenClipRequested }) {

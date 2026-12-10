@@ -91,9 +91,10 @@ func (s Integrity) EvidenceChanged(
 	examID model.ExamID,
 	sittingID model.ExamSittingID,
 	attemptID model.ExamAttemptID,
+	candidateID model.UserID,
 	at time.Time,
 ) {
-	event, err := realtime.NewAttemptEvidenceChangedEvent(examID, sittingID, attemptID, at)
+	event, err := realtime.NewAttemptEvidenceChangedEvent(examID, sittingID, attemptID, candidateID, at)
 	if err == nil {
 		err = s.Hints.Publish(ctx, attemptID.String(), "exam_attempt.evidence.changed", event)
 	}
@@ -221,7 +222,7 @@ func (s Integrity) Publish(ctx context.Context, effects Outcome) error {
 		joined = errors.Join(joined, s.Bindings.Unbind(ctx, ConnectionBindingKey, effects.ClosedConnection.ID.String()))
 	}
 	if effects.EvidenceChanged && effects.ExamID.IsValid() {
-		s.EvidenceChanged(ctx, effects.ExamID, effects.SittingID, effects.AttemptID, effects.At)
+		s.EvidenceChanged(ctx, effects.ExamID, effects.SittingID, effects.AttemptID, effects.CandidateUserID, effects.At)
 	}
 
 	return joined

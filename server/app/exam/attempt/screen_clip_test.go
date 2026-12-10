@@ -50,7 +50,7 @@ func TestScreenClipRequestAuthorizesFirstAndKeepsItsReasonPrivate(t *testing.T) 
 		"authorization precedes the audit, which precedes the request; the candidate is told after it")
 	require.Equal(t, []realtimetest.Call{
 		published(t)(realtime.NewCandidateScreenClipsRequestedEvent(f.sitting.ExamID, f.sitting.ID, f.attemptID, f.userID, input.Clip.RequestedAt)),
-		published(t)(realtime.NewScreenClipChangedEvent(f.sitting.ExamID, f.sitting.ID, f.attemptID, input.Clip.ID)),
+		published(t)(realtime.NewScreenClipChangedEvent(f.sitting.ExamID, f.sitting.ID, f.attemptID, input.Clip.ID, f.userID)),
 	}, f.publisher.Calls(),
 		"the candidate's Desktop is told to read its requests, and the sitting's managers to refetch the clips; neither hint carries the reason")
 }

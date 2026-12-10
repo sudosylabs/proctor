@@ -383,7 +383,7 @@ components:
       name: exam_attempt.screen_clip.changed
       title: Screen clip changed
       summary: Refetch an Attempt's screen clips.
-      description: Refetch an Attempt's screen clips, because one was requested or changed state. Delivered to connections that subscribe to exam.sitting.manage on the exam sitting. This subscription also requires submission.view. Reviewers can read clips through the submitted Attempt without receiving this Sitting-wide hint.
+      description: Refetch an Attempt's screen clips, because one was requested or changed state. Delivered to connections that subscribe to exam.sitting.manage on the exam sitting. It is never delivered to the Attempt's candidate. This subscription also requires submission.view. Reviewers can read clips through the submitted Attempt without receiving this Sitting-wide hint.
       tags:
         - name: event
         - name: Sittings
@@ -424,7 +424,7 @@ components:
       name: exam_attempt.evidence.changed
       title: Attempt evidence changed
       summary: Refetch an Attempt's live evidence.
-      description: Refetch an Attempt's live integrity Flags, evidence, native conditions and timeline. Sent at most once per Attempt every 5 seconds; the last change in a burst is always sent. Delivered to connections that subscribe to exam.sitting.manage on the exam sitting. This subscription also requires submission.view.
+      description: Refetch an Attempt's live integrity Flags, evidence, native conditions and timeline. Sent at most once per Attempt every 5 seconds; the last change in a burst is always sent. Delivered to connections that subscribe to exam.sitting.manage on the exam sitting. It is never delivered to the Attempt's candidate. This subscription also requires submission.view.
       tags:
         - name: event
         - name: Sittings

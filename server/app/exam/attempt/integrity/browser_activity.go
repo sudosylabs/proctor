@@ -205,7 +205,8 @@ func (s *Service) AppendExamAttemptBrowserActivity(
 	}
 
 	if acknowledgement.InterpretationAdvanced {
-		s.effects.EvidenceChanged(ctx, acknowledgement.ExamID, acknowledgement.SittingID, candidateAccess.AttemptID, acknowledgement.ServerTime)
+		s.effects.EvidenceChanged(ctx, acknowledgement.ExamID, acknowledgement.SittingID, candidateAccess.AttemptID,
+			candidateAccess.CandidateUserID, acknowledgement.ServerTime)
 	}
 
 	return *acknowledgement, nil

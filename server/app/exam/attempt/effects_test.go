@@ -103,7 +103,7 @@ func expiryCalls(t *testing.T, result participation.ParticipationExpiry, closedC
 	if closedConnection {
 		calls = append(calls, realtimetest.Call{Method: realtimetest.Unbind, BindingKey: participation.ConnectionBindingKey, BindingID: result.Connection.ID.String()})
 	}
-	return append(calls, pub(realtime.NewAttemptEvidenceChangedEvent(result.ExamID, result.SittingID, result.Attempt.ID, result.DatabaseTime)))
+	return append(calls, pub(realtime.NewAttemptEvidenceChangedEvent(result.ExamID, result.SittingID, result.Attempt.ID, result.CandidateUserID, result.DatabaseTime)))
 }
 
 // reallowedCalls are the calls of a re-allowed Attempt: managers, then the
@@ -307,7 +307,7 @@ func TestFocusLossWarningEffectPublishesBoundedManagerFlagAndNeutralCandidateWar
 			model.IntegrityPolicyFocusLoss, result.PolicyOutcome, result.RetainedEvidenceCount, result.EvidenceOverflowCount, at)),
 		pub(realtime.NewCandidateExamAttemptFocusLossWarningEvent(result.ExamID, result.SittingID, result.AttemptID, result.CandidateUserID, at)),
 		sittingBoardChangedCall(t, result.ExamID, result.SittingID),
-		pub(realtime.NewAttemptEvidenceChangedEvent(result.ExamID, result.SittingID, result.AttemptID, at)),
+		pub(realtime.NewAttemptEvidenceChangedEvent(result.ExamID, result.SittingID, result.AttemptID, result.CandidateUserID, at)),
 	}, calls)
 	require.Equal(t, "exam_attempt_integrity_flagged", calls[0].Event.Name)
 	require.Equal(t, "exam_attempt_focus_warning", calls[1].Event.Name)
@@ -350,7 +350,7 @@ func TestFocusLossSuspensionEffectPublishesCloseFlagAndSeparatedSuspensions(t *t
 		sittingBoardChangedCall(t, result.ExamID, result.SittingID),
 		pub(realtime.NewCandidateExamActivityChangedEvent(result.CandidateUserID)),
 		{Method: realtimetest.Unbind, BindingKey: participation.ConnectionBindingKey, BindingID: result.Connection.ID.String()},
-		pub(realtime.NewAttemptEvidenceChangedEvent(result.ExamID, result.SittingID, result.AttemptID, at)),
+		pub(realtime.NewAttemptEvidenceChangedEvent(result.ExamID, result.SittingID, result.AttemptID, result.CandidateUserID, at)),
 	}, calls)
 	require.Equal(t, "exam_attempt_connection_closed", calls[0].Event.Name)
 	require.Equal(t, "exam_attempt_integrity_flagged", calls[1].Event.Name)

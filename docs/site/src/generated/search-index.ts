@@ -5603,6 +5603,17 @@ export const searchEntries = [
     "searchText": "enablepersonalaccesstoken enable a personal access token enables a disabled personal access token that has not expired. the interactive session must have signed in or reauthenticated recently, and proctor checks again that the user may still grant the token's scopes. a revoked token can't be enabled. authentication post /api/v1/users/me/tokens/{personal_access_token_id}/enable recent_session_required none request.invalid resource.not_found personal_access_token.maximum_reached personal_access_token.unavailable audit.unavailable authentication.session_required personal_access_token.invalid authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid authentication.reauthentication_required"
   },
   {
+    "id": "operation:listUserProfilePictures",
+    "kind": "endpoint",
+    "group": "Users",
+    "title": "Get the custom profile pictures for a directory page",
+    "description": "Returns the 256-pixel JPEG renditions for up to 50 distinct User IDs. Every User is checked separately using the same profile-read authorization as the single-picture operation. Users who are missing, hidden, or have no custom JPEG are omitted. A custom picture that exists but can't be read fails the request with profile_picture.unavailable. An omitted ID may be shown with initials. The response is not stored by HTTP caches.",
+    "href": "/api/reference/list-user-profile-pictures",
+    "method": "GET",
+    "path": "/api/v1/users/profile-pictures",
+    "searchText": "listuserprofilepictures get the custom profile pictures for a directory page returns the 256-pixel jpeg renditions for up to 50 distinct user ids. every user is checked separately using the same profile-read authorization as the single-picture operation. users who are missing, hidden, or have no custom jpeg are omitted. a custom picture that exists but can't be read fails the request with profile_picture.unavailable. an omitted id may be shown with initials. the response is not stored by http caches. users get /api/v1/users/profile-pictures principal_required none authorization.request.invalid authorization.unavailable request.invalid profile_picture.unavailable administration.unavailable authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable"
+  },
+  {
     "id": "operation:getUserProfile",
     "kind": "endpoint",
     "group": "Users",

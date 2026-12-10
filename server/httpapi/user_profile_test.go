@@ -107,6 +107,24 @@ func TestDirectoryPicturesOmitTheProfileTheCallerCannotRead(t *testing.T) {
 	require.Equal(t, "profile_256", fixture.files.renditionName)
 }
 
+func TestDirectoryPicturesFailWhenAStoredPictureCannotBeRead(t *testing.T) {
+	t.Parallel()
+	logger, _ := routetest.NewLogger(t)
+	caller := directoryCaller()
+	fixture := newUserFixture(t)
+	fixture.users.add(&model.User{ID: caller.UserID, CustomProfilePictureFileID: model.NewFileEntryID()})
+	// The content fake serves 4 bytes, so a recorded size of 5 is a truncated read.
+	rendition, err := model.NewFileRendition(model.NewFileRenditionID(), model.NewFileRevisionID(), "profile_256", "image/jpeg", 5, 256, 256, strings.Repeat("a", 64), time.Now())
+	require.NoError(t, err)
+	fixture.files.rendition = rendition
+	api := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: caller}, userResource(fixture))
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/users/profile-pictures?user_id="+caller.UserID.String(), nil)
+	request.Header.Set("Authorization", "Bearer credential")
+	response := httptest.NewRecorder()
+	api.ServeHTTP(response, request)
+	assertHTTPProblem(t, response, http.StatusServiceUnavailable, "profile_picture.unavailable")
+}
+
 func TestDirectoryPicturesRejectInvalidBatches(t *testing.T) {
 	t.Parallel()
 	logger, _ := routetest.NewLogger(t)

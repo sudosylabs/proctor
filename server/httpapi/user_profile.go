@@ -331,6 +331,7 @@ func userProfileResource(users *user.Service, attempts *attempt.Service, emails 
 				"authorization.request.invalid",
 				"authorization.unavailable",
 				"request.invalid",
+				"profile_picture.unavailable",
 				"administration.unavailable",
 			},
 			Handle: h.listProfilePictures,
@@ -700,9 +701,9 @@ func (h userProfileHandlers) listProfilePictures(request route.Request) (route.R
 	}
 	ids := make([]model.UserID, 0, len(query["user_id"]))
 	for _, raw := range query["user_id"] {
-		id, err := model.ParseUserID(raw)
-		if err != nil {
-			return route.Result{}, route.InvalidRequest(err)
+		id, parseErr := model.ParseUserID(raw)
+		if parseErr != nil {
+			return route.Result{}, route.InvalidRequest(parseErr)
 		}
 		ids = append(ids, id)
 	}

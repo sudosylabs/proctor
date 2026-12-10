@@ -7502,6 +7502,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/profile-pictures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the custom profile pictures for a directory page
+         * @description Returns the 256-pixel JPEG renditions for up to 50 distinct User IDs. Every User is checked separately using the same profile-read authorization as the single-picture operation. Users who are missing, hidden, or have no custom JPEG are omitted. A custom picture that exists but can't be read fails the request with profile_picture.unavailable. An omitted ID may be shown with initials. The response is not stored by HTTP caches.
+         */
+        get: operations["listUserProfilePictures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/{user_id}": {
         parameters: {
             query?: never;
@@ -27553,6 +27573,8 @@ export interface components {
         /** @description User profile collection */
         UserProfileListOK: {
             headers: {
+                /** @description Whether the caller has institution-wide user directory visibility and may use the corresponding directory filters and sort order. */
+                "Proctor-Directory-Institution-Wide"?: boolean;
                 [name: string]: unknown;
             };
             content: {
@@ -40335,6 +40357,36 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listUserProfilePictures: {
+        parameters: {
+            query: {
+                /** @description Repeat for each User ID, at most once per User. */
+                user_id: components["schemas"]["ID"][];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A lookup of authorized custom JPEG profile pictures by User ID */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        pictures: {
+                            [key: string]: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };

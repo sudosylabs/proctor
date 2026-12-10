@@ -426,7 +426,12 @@ func (s *Service) GetProfilePicture(
 	return s.getProfilePicture(ctx, inv, query, false)
 }
 
-func (s *Service) getProfilePicture(ctx context.Context, inv invocation.Invocation, query GetProfilePictureQuery, customOnly bool) (*ProfilePictureContent, error) {
+func (s *Service) getProfilePicture(
+	ctx context.Context,
+	inv invocation.Invocation,
+	query GetProfilePictureQuery,
+	customOnly bool,
+) (*ProfilePictureContent, error) {
 	lookup := store.ProfilePictureRenditionLookup{UserID: query.UserID, Name: fmt.Sprintf("profile_%d", query.Size)}
 	id := lookup.UserID
 	if lookup.Validate() != nil || (query.Size != 128 && query.Size != 256 && query.Size != 512) {
@@ -478,13 +483,16 @@ const (
 	maxDirectoryPictureBytes   = 128 << 10
 )
 
+// DirectoryProfilePicture is one authorized custom picture in a directory batch.
 type DirectoryProfilePicture struct {
 	UserID model.UserID
 	JPEG   []byte
 }
 
 // ListProfilePictures reads the custom 256-pixel pictures for one directory page.
-// A missing or hidden User is indistinguishable from one without a custom picture.
+// A missing or hidden User is indistinguishable from one without a custom picture,
+// but a picture that exists and can't be read fails the whole batch rather than
+// passing for a User without one.
 func (s *Service) ListProfilePictures(ctx context.Context, inv invocation.Invocation, ids []model.UserID) ([]DirectoryProfilePicture, error) {
 	if len(ids) == 0 || len(ids) > MaxProfilePictureBatch {
 		return nil, apperror.New("request.invalid")
@@ -534,7 +542,7 @@ func (s *Service) readDirectoryProfilePicture(ctx context.Context, inv invocatio
 	content, err := s.getProfilePicture(ctx, inv, GetProfilePictureQuery{UserID: id, Size: 256}, true)
 	if fault, ok := apperror.As(err); ok {
 		switch fault.Code() {
-		case "authorization.denied", "resource.not_found", "profile_picture.unavailable":
+		case "authorization.denied", "resource.not_found":
 			return nil, nil
 		}
 	}
@@ -542,12 +550,18 @@ func (s *Service) readDirectoryProfilePicture(ctx context.Context, inv invocatio
 		return nil, err
 	}
 	defer content.Body.Close()
+	// Renditions are stored as JPEG well under this cap; anything else is left
+	// for the single-picture route rather than inflating the batch.
 	if content.MediaType != "image/jpeg" || content.Size < 1 || content.Size > maxDirectoryPictureBytes {
 		return nil, nil
 	}
 	jpeg, err := io.ReadAll(io.LimitReader(content.Body, content.Size+1))
-	if err != nil || int64(len(jpeg)) != content.Size {
-		return nil, nil
+	if err != nil {
+		return nil, apperror.New("profile_picture.unavailable").Wrap(err)
+	}
+	if int64(len(jpeg)) != content.Size {
+		return nil, apperror.New("profile_picture.unavailable").
+			Wrap(fmt.Errorf("profile picture rendition is %d bytes, recorded as %d", len(jpeg), content.Size))
 	}
 	return jpeg, nil
 }

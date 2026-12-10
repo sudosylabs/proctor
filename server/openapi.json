@@ -75327,7 +75327,7 @@
     },
     "/api/v1/users/profile-pictures": {
       "get": {
-        "description": "Returns the 256-pixel JPEG renditions for up to 50 distinct User IDs. Every User is checked separately using the same profile-read authorization as the single-picture operation. Users who are missing, hidden, or have no available custom JPEG are omitted. An omitted ID may be shown with initials. The response is not stored by HTTP caches.",
+        "description": "Returns the 256-pixel JPEG renditions for up to 50 distinct User IDs. Every User is checked separately using the same profile-read authorization as the single-picture operation. Users who are missing, hidden, or have no custom JPEG are omitted. A custom picture that exists but can't be read fails the request with profile_picture.unavailable. An omitted ID may be shown with initials. The response is not stored by HTTP caches.",
         "operationId": "listUserProfilePictures",
         "parameters": [
           {
@@ -75409,6 +75409,7 @@
           "authorization.request.invalid",
           "authorization.unavailable",
           "request.invalid",
+          "profile_picture.unavailable",
           "administration.unavailable",
           "authentication.required",
           "authentication.token_invalid",

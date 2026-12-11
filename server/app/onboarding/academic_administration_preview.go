@@ -240,8 +240,11 @@ func (s *Service) ListAcademicAdministrationPreviewRows(
 	if !query.Class.IsValid() {
 		return paging.Page[store.AcademicAdministrationPreviewRow]{}, apperror.Invalid("request.invalid", "group")
 	}
-	if query.Reason != "" && (query.Class != store.AcademicAdministrationPreviewSkipped ||
-		!slices.Contains(AcademicAdministrationPreviewSkipReasons(), query.Reason)) {
+	reasons := AcademicAdministrationPreviewSkipReasons()
+	if query.Class == store.AcademicAdministrationPreviewFailed {
+		reasons = OnboardingImportRowCodes()
+	}
+	if query.Reason != "" && (!query.Class.HasReason() || !slices.Contains(reasons, query.Reason)) {
 		return paging.Page[store.AcademicAdministrationPreviewRow]{}, apperror.Invalid("request.invalid", "reason")
 	}
 	if query.AfterRowNumber < 0 {
@@ -720,6 +723,9 @@ func (s *Service) prepareAcademicAdministrationBatchAudit(
 	for _, group := range groups {
 		if group.Class == store.AcademicAdministrationPreviewSkipped {
 			skipped[group.Reason] += group.Rows
+			continue
+		}
+		if group.Class == store.AcademicAdministrationPreviewFailed {
 			continue
 		}
 		counts[string(group.Class)] = group.Rows

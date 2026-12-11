@@ -198,8 +198,10 @@ func TestAcademicAdministrationPreviewResponseSummarizesGroups(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 9, 1, 9, 0, 0, 0, time.UTC)
 	response := academicAdministrationPreviewResponseFromView(onboarding.AcademicAdministrationPreviewView{
-		Import: onboarding.OnboardingImportView{ID: model.NewOnboardingImportID(), State: model.OnboardingImportPreviewReady, CreatedAt: at,
-			UpdatedAt: at, ExpiresAt: at.Add(7 * 24 * time.Hour), TotalRows: 6, Revision: 2},
+		Import: onboarding.OnboardingImportView{ID: model.NewOnboardingImportID(), State: model.OnboardingImportCanceled, CreatedAt: at,
+			UpdatedAt: at, ExpiresAt: at.Add(7 * 24 * time.Hour), TotalRows: 6, Revision: 2,
+			ToProcessRows: 2, ProcessedRows: 1,
+			CommittedAt: model.OptionalTimeFrom(at.Add(time.Minute)), FinishedAt: model.OptionalTimeFrom(at.Add(2 * time.Minute))},
 		Filter:           store.AcademicAdministrationFilter{Operation: "user.disable", Affiliations: []model.AffiliationKind{model.AffiliationStudent}},
 		PreviewExpiresAt: model.OptionalTimeFrom(at.Add(15 * time.Minute)),
 		Groups: []store.AcademicAdministrationPreviewGroup{
@@ -207,11 +209,18 @@ func TestAcademicAdministrationPreviewResponseSummarizesGroups(t *testing.T) {
 			{Class: store.AcademicAdministrationPreviewSkipped, Reason: "academic_administration_preview.self", Rows: 1},
 			{Class: store.AcademicAdministrationPreviewSkipped, Reason: "academic_administration_preview.system_administrator", Rows: 2},
 			{Class: store.AcademicAdministrationPreviewWillChange, Rows: 2},
+			{Class: store.AcademicAdministrationPreviewFailed, Reason: "academic_administration_preview.authorization_lost", Rows: 1},
 		},
 	})
 	require.Equal(t, &academicAdministrationPreviewSummaryResponse{WillChange: 2, NoOp: 1, Skipped: 3, SkipReasons: []academicAdministrationPreviewSkipResponse{
 		{Reason: "academic_administration_preview.self", Rows: 1}, {Reason: "academic_administration_preview.system_administrator", Rows: 2},
-	}}, response.Summary)
+	}, Failed: 1, FailureReasons: []academicAdministrationPreviewSkipResponse{
+		{Reason: "academic_administration_preview.authorization_lost", Rows: 1},
+	}}, response.Summary, "a failed row stays counted in will_change and is also grouped by its code")
+	require.Equal(t, 2, response.ToProcess)
+	require.Equal(t, 1, response.ProcessedRows, "a canceled change keeps the rows that ran before it stopped")
+	require.Equal(t, "2026-09-01T09:01:00Z", response.StartedAt)
+	require.Equal(t, "2026-09-01T09:02:00Z", response.FinishedAt)
 	require.Equal(t, "2026-09-01T09:15:00Z", response.PreviewExpiresAt)
 	require.Equal(t, []string{"student"}, response.Filter.Affiliation)
 }

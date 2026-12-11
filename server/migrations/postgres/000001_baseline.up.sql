@@ -552,6 +552,11 @@ CREATE TABLE onboarding_imports (
     no_op_rows integer NOT NULL DEFAULT 0 CHECK (no_op_rows >= 0),
     failed_rows integer NOT NULL DEFAULT 0 CHECK (failed_rows >= 0),
     skipped_rows integer NOT NULL DEFAULT 0 CHECK (skipped_rows >= 0),
+    -- to_process_rows is how many rows the commit admitted for execution;
+    -- processed_rows is how many of them have left pending in any outcome
+    -- other than cancellation, so "512 of 1,269" survives a stop.
+    to_process_rows integer NOT NULL DEFAULT 0 CHECK (to_process_rows >= 0),
+    processed_rows integer NOT NULL DEFAULT 0 CHECK (processed_rows >= 0 AND processed_rows <= to_process_rows),
     commit_policy varchar(32) CHECK (commit_policy IN ('require_all_valid', 'valid_rows_only')),
     commit_expected_revision bigint CHECK (commit_expected_revision > 0),
     commit_at timestamptz,
@@ -571,6 +576,7 @@ CREATE TABLE onboarding_imports (
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL,
     expires_at timestamptz NOT NULL,
+    finished_at timestamptz,
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
     CONSTRAINT onboarding_imports_progression_package_check CHECK (
         (mode = 'student_progression' AND source_period_id IS NOT NULL AND source_class_id IS NOT NULL AND
@@ -598,7 +604,9 @@ CREATE TABLE onboarding_imports (
         (state NOT IN ('uploading', 'parsing') OR preview_digest = '') AND
         (state NOT IN ('preview_ready', 'executing', 'completed', 'completed_with_errors') OR preview_digest <> '') AND
         ((state IN ('executing', 'completed', 'completed_with_errors') AND execution_job_id IS NOT NULL) OR
-         state NOT IN ('executing', 'completed', 'completed_with_errors'))
+         state NOT IN ('executing', 'completed', 'completed_with_errors')) AND
+        ((state IN ('completed', 'completed_with_errors', 'canceled', 'failed')) = (finished_at IS NOT NULL)) AND
+        (finished_at IS NULL OR finished_at >= created_at)
     )
 );
 
@@ -610,6 +618,10 @@ CREATE UNIQUE INDEX onboarding_imports_active_progression_source_idx
     WHERE mode = 'student_progression' AND state = 'executing';
 CREATE INDEX onboarding_imports_expiry_idx ON onboarding_imports (expires_at, id);
 CREATE INDEX onboarding_imports_created_at_id_idx ON onboarding_imports (created_at DESC, id DESC);
+-- A person lists their own filter previews to bring back a change after a relaunch.
+CREATE INDEX onboarding_imports_filter_actor_idx
+    ON onboarding_imports (actor_user_id, created_at DESC, id DESC)
+    WHERE mode = 'academic_administration_filter';
 -- The student progression list filters by either Class newest first.
 CREATE INDEX onboarding_imports_progression_destination_idx
     ON onboarding_imports (destination_class_id, created_at DESC, id DESC)

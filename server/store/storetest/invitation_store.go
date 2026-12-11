@@ -530,14 +530,27 @@ func testOnboardingImportLifecycle(t *testing.T, ss store.Store) {
 	require.NoError(t, err)
 	require.Equal(t, model.OnboardingImportCompleted, noOpImport.State)
 	require.Equal(t, 1, noOpImport.NoOpRows)
+	require.Equal(t, 1, noOpImport.ToProcessRows, "the commit admitted the one row")
+	require.Equal(t, 1, noOpImport.ProcessedRows, "a no-op outcome is processed")
+	require.True(t, noOpImport.CommittedAt.Valid)
+	require.True(t, noOpImport.FinishedAt.Valid, "completing the last row finishes the import")
 	_, err = ss.Mail().GetDelivery(ctx, unusedDeliveryID)
 	require.True(t, store.IsNotFound(err), "no-op delivery error")
 
 	cancelRaceID := createExecutingStudentOnboardingImport(t, ctx, ss, actor, principal, class, at.Add(-2*time.Minute), "canceled-row@example.edu")
 	cancelRaceAudit := saveOnboardingImportAuditAttempt(t, ctx, ss, actor.ID, model.RoleScopeClass, class.ID.String(), "onboarding_import.cancel")
-	_, err = ss.OnboardingImport().CancelOnboardingImport(ctx, &store.OnboardingImportCancellation{ID: cancelRaceID, ActorUserID: actor.ID, Principal: principal,
+	runningBeforeCancel, err := ss.OnboardingImport().GetOnboardingImport(ctx, cancelRaceID)
+	require.NoError(t, err)
+	require.Equal(t, 1, runningBeforeCancel.ToProcessRows)
+	require.Zero(t, runningBeforeCancel.ProcessedRows)
+	require.False(t, runningBeforeCancel.FinishedAt.Valid, "an executing import has not finished")
+	stoppedRunning, err := ss.OnboardingImport().CancelOnboardingImport(ctx, &store.OnboardingImportCancellation{ID: cancelRaceID, ActorUserID: actor.ID, Principal: principal,
 		At: at, AuditEventID: cancelRaceAudit.ID, AuditAt: at})
 	require.NoError(t, err)
+	require.Equal(t, model.OnboardingImportCanceled, stoppedRunning.State)
+	require.Equal(t, 1, stoppedRunning.ToProcessRows, "a stop keeps the admitted count")
+	require.Zero(t, stoppedRunning.ProcessedRows, "a canceled row was not processed")
+	require.True(t, stoppedRunning.FinishedAt.Valid)
 	canceledIssue := studentClassInvitationIssueFixture(t, ss, actor, class, fixture.period, at)
 	canceledIssue.Invitation.TargetEmail = "canceled-row@example.edu"
 	require.NoError(t, canceledIssue.Invitation.Validate())
@@ -573,6 +586,8 @@ func testOnboardingImportLifecycle(t *testing.T, ss store.Store) {
 	require.Equal(t, model.OnboardingImportExecuting, emptyExecuting.State, "all-invalid import = %#v / %#v", emptyExecuting, emptyFinished)
 	require.Equal(t, model.OnboardingImportCompleted, emptyFinished.State, "all-invalid import = %#v / %#v", emptyExecuting, emptyFinished)
 	require.Equal(t, 1, emptyFinished.SkippedRows, "all-invalid import = %#v / %#v", emptyExecuting, emptyFinished)
+	require.Zero(t, emptyFinished.ToProcessRows, "an invalid row is never admitted")
+	require.True(t, emptyFinished.FinishedAt.Valid)
 
 	cancelID := model.NewOnboardingImportID()
 	cancelJob, err := model.NewJob(model.NewJobID(), model.JobTypeOnboardingImportParse, json.RawMessage(`{"import_id":"`+cancelID.String()+`"}`), "parse:"+cancelID.String(), at, at, 3)
@@ -590,6 +605,8 @@ func testOnboardingImportLifecycle(t *testing.T, ss store.Store) {
 	storedJob, err := ss.Job().Get(ctx, cancelJob.ID)
 	require.NoError(t, err)
 	require.Equal(t, model.OnboardingImportCanceled, canceled.State, "canceled import/job = %#v / %#v", canceled, storedJob)
+	require.True(t, canceled.FinishedAt.Valid, "a cancel before commit still finishes the import")
+	require.False(t, canceled.CommittedAt.Valid)
 	require.Equal(t, model.JobStatusCanceled, storedJob.Status, "canceled import/job = %#v / %#v", canceled, storedJob)
 
 	purged, err := ss.OnboardingImport().PurgeOnboardingImport(ctx, &store.OnboardingImportPurge{ID: importID, At: at})

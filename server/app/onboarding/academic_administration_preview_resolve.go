@@ -24,6 +24,11 @@ import (
 const (
 	academicAdministrationPreviewSelf                = "academic_administration_preview.self"
 	academicAdministrationPreviewSystemAdministrator = "academic_administration_preview.system_administrator"
+	// academicAdministrationPreviewAuthorizationLost fails a row whose user the
+	// creator could see when the preview froze but no longer can, or every row
+	// once the creator lost the authority the filter needs. The rest of the
+	// change keeps running.
+	academicAdministrationPreviewAuthorizationLost = "academic_administration_preview.authorization_lost"
 	// academicAdministrationPreviewEnrollmentConflict: the user is in another
 	// class of the same period, which an enrollment would silently turn into a
 	// transfer.
@@ -515,8 +520,11 @@ func (s *Service) checkAcademicAdministrationFilterRow(
 	if guard == nil || current.Filter == nil {
 		return "", apperror.New("onboarding_import.unavailable")
 	}
-	if guard.denied || row.UserID == current.Principal.UserID {
+	if row.UserID == current.Principal.UserID {
 		return "authorization.denied", nil
+	}
+	if guard.denied {
+		return academicAdministrationPreviewAuthorizationLost, nil
 	}
 
 	visible, err := s.users.List(ctx, store.UserListOptions{
@@ -529,7 +537,7 @@ func (s *Service) checkAcademicAdministrationFilterRow(
 		return "", apperror.New("onboarding_import.unavailable").Wrap(err)
 	}
 	if len(visible) != 1 {
-		return "authorization.denied", nil
+		return academicAdministrationPreviewAuthorizationLost, nil
 	}
 
 	at := model.TimeUTC(s.now())

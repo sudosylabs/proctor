@@ -66,14 +66,19 @@ type OnboardingImport struct {
 	NoOpRows                  int
 	FailedRows                int
 	SkippedRows               int
-	CommitPolicy              model.OnboardingImportCommitPolicy
-	ParseJobID                model.JobID
-	ExecutionJobID            model.JobID
-	CreatedAt                 time.Time
-	UpdatedAt                 time.Time
-	ExpiresAt                 time.Time
-	Revision                  int64
-	FailureCode               string
+	// ToProcessRows is how many rows the commit admitted for execution, and
+	// ProcessedRows how many of them have run, in any outcome but
+	// cancellation. Both are zero before the commit.
+	ToProcessRows  int
+	ProcessedRows  int
+	CommitPolicy   model.OnboardingImportCommitPolicy
+	ParseJobID     model.JobID
+	ExecutionJobID model.JobID
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	ExpiresAt      time.Time
+	Revision       int64
+	FailureCode    string
 	// FileName is the uploaded file's base name as the uploader gave it, or
 	// empty when none was given; a student progression has none.
 	FileName  string
@@ -84,6 +89,10 @@ type OnboardingImport struct {
 	// PreviewExpiresAt is when a ready filter preview stops admitting its
 	// commit, set by PostgreSQL; absent for every other mode.
 	PreviewExpiresAt model.OptionalTime
+	// CommittedAt is when execution was admitted, and FinishedAt when the
+	// import reached a final state; each is absent until then.
+	CommittedAt model.OptionalTime
+	FinishedAt  model.OptionalTime
 }
 
 // AcademicAdministrationFilter is one academic administration operation
@@ -278,23 +287,33 @@ type OnboardingImportPage struct {
 }
 
 // AcademicAdministrationPreviewClass says whether a filter preview row will
-// change, already holds, or is skipped.
+// change, already holds, or is skipped. Failed is not a preview class: it
+// selects the will_change rows whose execution failed, by their public code.
 type AcademicAdministrationPreviewClass string
 
 const (
 	AcademicAdministrationPreviewWillChange AcademicAdministrationPreviewClass = "will_change"
 	AcademicAdministrationPreviewNoOp       AcademicAdministrationPreviewClass = "no_op"
 	AcademicAdministrationPreviewSkipped    AcademicAdministrationPreviewClass = "skipped"
+	AcademicAdministrationPreviewFailed     AcademicAdministrationPreviewClass = "failed"
 )
 
 // IsValid reports whether c is a known preview class.
 func (c AcademicAdministrationPreviewClass) IsValid() bool {
-	return c == AcademicAdministrationPreviewWillChange || c == AcademicAdministrationPreviewNoOp || c == AcademicAdministrationPreviewSkipped
+	return c == AcademicAdministrationPreviewWillChange || c == AcademicAdministrationPreviewNoOp ||
+		c == AcademicAdministrationPreviewSkipped || c == AcademicAdministrationPreviewFailed
 }
 
-// AcademicAdministrationPreviewGroup counts the rows of one preview class
-// and reason. Reason is the skip reason of a skipped group and empty for
-// the other classes.
+// HasReason reports whether rows of c are grouped by a reason: a skipped
+// row by its skip reason, a failed row by its public code.
+func (c AcademicAdministrationPreviewClass) HasReason() bool {
+	return c == AcademicAdministrationPreviewSkipped || c == AcademicAdministrationPreviewFailed
+}
+
+// AcademicAdministrationPreviewGroup counts the rows of one class and
+// reason. Reason is the skip reason of a skipped group, the public code of
+// a failed group, and empty for the other classes. A failed group's rows
+// are also counted in will_change.
 type AcademicAdministrationPreviewGroup struct {
 	Class  AcademicAdministrationPreviewClass
 	Reason string

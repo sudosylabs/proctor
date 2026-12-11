@@ -66,6 +66,10 @@ type academicAdministrationPreviewSummaryResponse struct {
 	NoOp        int                                         `json:"no_op"`
 	Skipped     int                                         `json:"skipped"`
 	SkipReasons []academicAdministrationPreviewSkipResponse `json:"skip_reasons"`
+	// Failed counts will_change rows whose execution failed, and
+	// FailureReasons groups them by the public code each recorded.
+	Failed         int                                         `json:"failed"`
+	FailureReasons []academicAdministrationPreviewSkipResponse `json:"failure_reasons"`
 }
 
 type academicAdministrationPreviewResponse struct {
@@ -87,11 +91,17 @@ type academicAdministrationPreviewResponse struct {
 	NoOpRows        int                                           `json:"no_op_rows"`
 	FailedRows      int                                           `json:"failed_rows"`
 	SkippedRows     int                                           `json:"skipped_rows"`
-	PreviewJobID    string                                        `json:"preview_job_id"`
-	ExecutionJobID  string                                        `json:"execution_job_id,omitempty"`
-	FailureCode     string                                        `json:"failure_code,omitempty"`
-	CreatedAt       string                                        `json:"created_at"`
-	UpdatedAt       string                                        `json:"updated_at"`
+	// ToProcess is how many rows the commit admitted, and ProcessedRows how
+	// many of them have run. A stopped change ends with fewer processed.
+	ToProcess      int    `json:"to_process"`
+	ProcessedRows  int    `json:"processed_rows"`
+	StartedAt      string `json:"started_at,omitempty"`
+	FinishedAt     string `json:"finished_at,omitempty"`
+	PreviewJobID   string `json:"preview_job_id"`
+	ExecutionJobID string `json:"execution_job_id,omitempty"`
+	FailureCode    string `json:"failure_code,omitempty"`
+	CreatedAt      string `json:"created_at"`
+	UpdatedAt      string `json:"updated_at"`
 	// PreviewExpiresAt is when a ready preview stops admitting its commit.
 	PreviewExpiresAt string `json:"preview_expires_at,omitempty"`
 	ExpiresAt        string `json:"expires_at"`
@@ -444,6 +454,10 @@ func academicAdministrationPreviewResponseFromView(view onboarding.AcademicAdmin
 		NoOpRows:        value.NoOpRows,
 		FailedRows:      value.FailedRows,
 		SkippedRows:     value.SkippedRows,
+		ToProcess:       value.ToProcessRows,
+		ProcessedRows:   value.ProcessedRows,
+		StartedAt:       optionalRFC3339(value.CommittedAt),
+		FinishedAt:      optionalRFC3339(value.FinishedAt),
 		PreviewJobID:    value.ParseJobID.String(),
 		ExecutionJobID:  value.ExecutionJobID.String(),
 		FailureCode:     value.FailureCode,
@@ -474,7 +488,10 @@ func academicAdministrationPreviewResponseFromView(view onboarding.AcademicAdmin
 	}
 
 	if view.Groups != nil {
-		summary := &academicAdministrationPreviewSummaryResponse{SkipReasons: []academicAdministrationPreviewSkipResponse{}}
+		summary := &academicAdministrationPreviewSummaryResponse{
+			SkipReasons:    []academicAdministrationPreviewSkipResponse{},
+			FailureReasons: []academicAdministrationPreviewSkipResponse{},
+		}
 		for _, group := range view.Groups {
 			switch group.Class {
 			case store.AcademicAdministrationPreviewWillChange:
@@ -484,6 +501,9 @@ func academicAdministrationPreviewResponseFromView(view onboarding.AcademicAdmin
 			case store.AcademicAdministrationPreviewSkipped:
 				summary.Skipped += group.Rows
 				summary.SkipReasons = append(summary.SkipReasons, academicAdministrationPreviewSkipResponse{Reason: group.Reason, Rows: group.Rows})
+			case store.AcademicAdministrationPreviewFailed:
+				summary.Failed += group.Rows
+				summary.FailureReasons = append(summary.FailureReasons, academicAdministrationPreviewSkipResponse{Reason: group.Reason, Rows: group.Rows})
 			}
 		}
 		response.Summary = summary

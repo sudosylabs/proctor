@@ -342,7 +342,7 @@ func TestAcademicAdministrationPreviewRefusesAFilterTheCreatorMayNoLongerApply(t
 	code, err := service.checkAcademicAdministrationFilterRow(context.Background(), value, guard,
 		store.OnboardingImportRow{UserID: model.NewUserID(), Operation: value.Filter.Operation})
 	require.NoError(t, err)
-	require.Equal(t, "authorization.denied", code, "a remaining row fails once the filter is no longer admitted")
+	require.Equal(t, academicAdministrationPreviewAuthorizationLost, code, "a remaining row fails once the filter is no longer admitted")
 	require.Empty(t, users.options, "the directory refuses the stored activity filter before reading any User")
 }
 
@@ -363,9 +363,9 @@ func TestAcademicAdministrationFilterRowCheckRefusesWhatThePreviewWouldNotAdmitN
 		code  string
 	}{
 		"visible":           {guard, visible, ""},
-		"no longer visible": {guard, hidden, "authorization.denied"},
+		"no longer visible": {guard, hidden, academicAdministrationPreviewAuthorizationLost},
 		"the caller":        {guard, actor.UserID, "authorization.denied"},
-		"no visibility":     {&academicAdministrationFilterRowGuard{denied: true}, visible, "authorization.denied"},
+		"no visibility":     {&academicAdministrationFilterRowGuard{denied: true}, visible, academicAdministrationPreviewAuthorizationLost},
 	} {
 		t.Run(name, func(t *testing.T) {
 			code, err := service.checkAcademicAdministrationFilterRow(context.Background(), current, test.guard,

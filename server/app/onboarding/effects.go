@@ -113,7 +113,11 @@ func (s *Service) publishImportChanged(ctx context.Context, value *store.Onboard
 // publishCreatorImportChanged announces a filter preview to its creator
 // alone, because only the creator may read it.
 func (s *Service) publishCreatorImportChanged(ctx context.Context, value *store.OnboardingImport) {
-	event, err := realtime.NewCreatorOnboardingImportChangedEvent(value.ActorUserID, value.ID, value.State)
+	event, err := realtime.NewCreatorOnboardingImportChangedEvent(value.ActorUserID, value.ID, value.State, realtime.OnboardingImportProgress{
+		ProcessedRows: value.ProcessedRows,
+		ToProcess:     value.ToProcessRows,
+		Revision:      value.Revision,
+	})
 	if err == nil {
 		err = s.publisher.Publish(ctx, event)
 	}

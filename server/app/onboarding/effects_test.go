@@ -9,6 +9,7 @@ package onboarding
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -229,12 +230,12 @@ func TestFilterPreviewTransitionsTellOnlyTheirCreator(t *testing.T) {
 	creatorID := model.NewUserID()
 	value := &store.OnboardingImport{ID: model.NewOnboardingImportID(), Mode: model.OnboardingImportAcademicAdministrationFilter,
 		State: model.OnboardingImportPreviewReady, ScopeType: model.RoleScopeClass, ScopeID: f.classID.String(),
-		ActorUserID: creatorID}
+		ActorUserID: creatorID, Revision: 2}
 
 	_, err := f.imports(value, nil).CompleteOnboardingImportPreview(context.Background(), &store.OnboardingImportPreviewCompletion{})
 
 	require.NoError(t, err)
-	event, err := realtime.NewCreatorOnboardingImportChangedEvent(creatorID, value.ID, value.State)
+	event, err := realtime.NewCreatorOnboardingImportChangedEvent(creatorID, value.ID, value.State, realtime.OnboardingImportProgress{Revision: 2})
 	require.NoError(t, err)
 	require.Equal(t, []realtimetest.Call{{Method: realtimetest.Publish, Event: event}}, f.publisher.Calls())
 	require.Equal(t, creatorID, f.publisher.Calls()[0].Event.UserID)
@@ -334,4 +335,54 @@ func (f *replayedScopedRoleStoreFake) AcceptScopedRole(
 	}
 	result.Replayed = true
 	return result, nil
+}
+
+type progressReadFake struct {
+	store.OnboardingImportStore
+	value *store.OnboardingImport
+}
+
+func (f *progressReadFake) GetOnboardingImport(context.Context, model.OnboardingImportID) (*store.OnboardingImport, error) {
+	copied := *f.value
+	return &copied, nil
+}
+
+// A running filter preview tells its creator how far it has come at most
+// once a second, with counts only, whatever the row rate.
+func TestRunningFilterPreviewAnnouncesProgressAtMostOnceASecond(t *testing.T) {
+	t.Parallel()
+
+	f := newImportEffectsFixture()
+	creatorID := model.NewUserID()
+	value := &store.OnboardingImport{ID: model.NewOnboardingImportID(), Mode: model.OnboardingImportAcademicAdministrationFilter,
+		State: model.OnboardingImportExecuting, ActorUserID: creatorID, ToProcessRows: 1269, Revision: 10}
+	f.service.imports = &progressReadFake{value: value}
+	start := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	now := start
+	f.service.now = func() time.Time { return now }
+
+	var announcedAt time.Time
+	for row := 1; row <= 25; row++ {
+		value.ProcessedRows, value.Revision = row, int64(10+row)
+		now = start.Add(time.Duration(row) * 100 * time.Millisecond)
+		announcedAt = f.service.announceCreatorProgress(context.Background(), value.ID, announcedAt)
+	}
+
+	calls := f.publisher.Calls()
+	require.Len(t, calls, 3, "rows at 0.1 s, 1.1 s and 2.1 s are announced; the other 22 are not")
+	var data struct {
+		ProcessedRows int    `json:"processed_rows"`
+		ToProcess     int    `json:"to_process"`
+		Revision      int64  `json:"revision"`
+		State         string `json:"state"`
+	}
+	require.NoError(t, json.Unmarshal(calls[2].Event.Data, &data))
+	require.Equal(t, 21, data.ProcessedRows)
+	require.Equal(t, 1269, data.ToProcess)
+	require.Equal(t, int64(31), data.Revision)
+	for _, call := range calls {
+		require.Equal(t, creatorID, call.Event.UserID, "only the creator hears progress")
+		require.Empty(t, call.Event.Action, "no scoped subscription receives it")
+		require.NotContains(t, string(call.Event.Data), "user", "the payload names no one")
+	}
 }

@@ -3474,6 +3474,33 @@
         },
         "description": "One page of the User's Affiliations."
       },
+      "AllowedActionsOK": {
+        "content": {
+          "application/json": {
+            "example": {
+              "items": [
+                {
+                  "actions": [
+                    "user.disable",
+                    "role_binding.create"
+                  ],
+                  "id": "dfa1x1n7mkthyoziwxnupsmyia",
+                  "type": "user"
+                },
+                {
+                  "actions": [],
+                  "id": "6xoche483hwrx5rpu8jzjoe7qg",
+                  "type": "class"
+                }
+              ]
+            },
+            "schema": {
+              "$ref": "#/components/schemas/AllowedActionsResponse"
+            }
+          }
+        },
+        "description": "Each requested item with the actions the caller may take on it now, in request order."
+      },
       "AssistantModelListOK": {
         "content": {
           "application/json": {
@@ -14259,6 +14286,105 @@
         ],
         "type": "object"
       },
+      "AllowedAction": {
+        "description": "Something a client may offer to do with an item. The first four apply to Users, `class_member.create` to Classes and `invitation.revoke` to Invitations.",
+        "enum": [
+          "user.disable",
+          "user.enable",
+          "user.mfa_reset",
+          "role_binding.create",
+          "class_member.create",
+          "invitation.revoke"
+        ],
+        "type": "string"
+      },
+      "AllowedActionItem": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The item's identifier."
+          },
+          "type": {
+            "$ref": "#/components/schemas/AllowedActionItemType"
+          }
+        },
+        "required": [
+          "type",
+          "id"
+        ],
+        "type": "object"
+      },
+      "AllowedActionItemType": {
+        "description": "The kind of item an action applies to.",
+        "enum": [
+          "user",
+          "class",
+          "invitation"
+        ],
+        "type": "string"
+      },
+      "AllowedActionsItem": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "description": "The actions the caller may take on the item now, possibly none.",
+            "items": {
+              "$ref": "#/components/schemas/AllowedAction"
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
+          "id": {
+            "$ref": "#/components/schemas/ID",
+            "description": "The item's identifier."
+          },
+          "type": {
+            "$ref": "#/components/schemas/AllowedActionItemType"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "actions"
+        ],
+        "type": "object"
+      },
+      "AllowedActionsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "The items to ask about.",
+            "items": {
+              "$ref": "#/components/schemas/AllowedActionItem"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "AllowedActionsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "One answer per requested item, in request order.",
+            "items": {
+              "$ref": "#/components/schemas/AllowedActionsItem"
+            },
+            "maxItems": 20,
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "ApplyExamSittingCorrectionRequest": {
         "additionalProperties": false,
         "description": "The corrected content for one open or paused Sitting.",
@@ -23849,6 +23975,7 @@
           "affiliation.conflict",
           "affiliation.invalid",
           "affiliation.student_has_active_enrollment",
+          "allowed_actions.invalid",
           "assistant_profile.invalid",
           "assistant_profile.limit_reached",
           "assistant_profile.name_in_use",
@@ -45787,6 +45914,90 @@
           "$ref": "#/components/parameters/AffiliationID"
         }
       ]
+    },
+    "/api/v1/allowed-actions": {
+      "post": {
+        "description": "Answers, for up to 20 items, which actions the caller may take on each one now, so a menu offers only what the server would accept. Each answer comes from the same decision the action's own operation makes, and also needs the item to be in a state the action applies to: `user.disable` an enabled User other than the caller, `user.enable` a disabled User, `user.mfa_reset` a User other than the caller when MFA is on, and `invitation.revoke` a pending Invitation. `role_binding.create` means the caller may grant roles at some scope and can see the User; the grant is checked at the scope it names. An item that is missing or hidden from the caller answers no actions, the same as one the caller may do nothing with. Nothing is changed or recorded, and an answer is not authority: each action is checked again when it runs.",
+        "operationId": "listAllowedActions",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "items": [
+                  {
+                    "id": "dfa1x1n7mkthyoziwxnupsmyia",
+                    "type": "user"
+                  },
+                  {
+                    "id": "6xoche483hwrx5rpu8jzjoe7qg",
+                    "type": "class"
+                  }
+                ]
+              },
+              "schema": {
+                "$ref": "#/components/schemas/AllowedActionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AllowedActionsOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get the actions the caller may take on items",
+        "tags": [
+          "Roles and access"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "allowed_actions.invalid",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "authentication.csrf.invalid"
+        ],
+        "x-proctor-idempotency": "none"
+      }
     },
     "/api/v1/assistant-profiles": {
       "get": {

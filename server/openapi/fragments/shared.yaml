@@ -1286,6 +1286,7 @@ components:
         - affiliation.conflict
         - affiliation.invalid
         - affiliation.student_has_active_enrollment
+        - allowed_actions.invalid
         - assistant_profile.invalid
         - assistant_profile.limit_reached
         - assistant_profile.name_in_use

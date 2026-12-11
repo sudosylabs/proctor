@@ -432,6 +432,16 @@ func (s *Authorizer) AuthorizeAccountStateManage(
 	return s.authorizeInstitutionUser(ctx, inv, userID, model.ActionUserManage)
 }
 
+// CanManageAccountState is AuthorizeAccountStateManage without recording a
+// decision. A missing or archived user is not allowed.
+func (s *Authorizer) CanManageAccountState(ctx context.Context, inv invocation.Invocation, userID model.UserID) (bool, error) {
+	allowed, _, err := s.decideInstitutionUser(ctx, inv.Principal(), userID, model.ActionUserManage)
+	if apperror.Is(err, "resource.not_found") {
+		return false, nil
+	}
+	return allowed, err
+}
+
 // authorizeInstitutionUser checks an institution-level action on any
 // unarchived account, including a disabled account the admin can manage.
 func (s *Authorizer) authorizeInstitutionUser(
@@ -441,36 +451,7 @@ func (s *Authorizer) authorizeInstitutionUser(
 	action model.Action,
 ) error {
 	principal := inv.Principal()
-	resource := model.Resource{Type: model.ResourceUser, ID: userID.String()}
-	definition, known := model.DefinitionForAction(action)
-	if principal.Validate() != nil {
-		return InvalidTokenAppError()
-	}
-	if !known || resource.Validate() != nil || !definition.AcceptsResource(resource.Type) {
-		return apperror.New("authorization.request.invalid")
-	}
-
-	user, err := s.deps.Resolver.deps.Users.Get(ctx, userID)
-	if err != nil {
-		return ResourceError("user", err)
-	}
-	if user == nil || user.IsArchived() {
-		return apperror.New("resource.not_found").WithField("resource", "user")
-	}
-
-	institution, err := s.deps.Resolver.deps.Institutions.GetSingleton(ctx)
-	if err != nil {
-		return ResourceError("institution", err)
-	}
-	if institution == nil || institution.IsArchived() {
-		return apperror.New("resource.not_found").WithField("resource", "institution")
-	}
-
-	resolved := resolvedAuthorizationResource{
-		institutionID:  institution.ID,
-		academicUnitID: make(map[model.AcademicUnitID]struct{}),
-	}
-	allowed, appErr := s.evaluateResolved(ctx, principal, action, resource, definition, resolved)
+	allowed, institutionID, appErr := s.decideInstitutionUser(ctx, principal, userID, action)
 	if appErr != nil {
 		return appErr
 	}
@@ -479,9 +460,9 @@ func (s *Authorizer) authorizeInstitutionUser(
 		ctx,
 		principal,
 		action,
-		resource,
+		model.Resource{Type: model.ResourceUser, ID: userID.String()},
 		model.RoleScopeInstitution,
-		institution.ID.String(),
+		institutionID.String(),
 		inv.RequestMetadata(),
 		allowed,
 	); appErr != nil {
@@ -493,6 +474,46 @@ func (s *Authorizer) authorizeInstitutionUser(
 	}
 
 	return nil
+}
+
+// decideInstitutionUser is the decision authorizeInstitutionUser records.
+func (s *Authorizer) decideInstitutionUser(
+	ctx context.Context,
+	principal model.Principal,
+	userID model.UserID,
+	action model.Action,
+) (bool, model.InstitutionID, error) {
+	resource := model.Resource{Type: model.ResourceUser, ID: userID.String()}
+	definition, known := model.DefinitionForAction(action)
+	if principal.Validate() != nil {
+		return false, "", InvalidTokenAppError()
+	}
+	if !known || resource.Validate() != nil || !definition.AcceptsResource(resource.Type) {
+		return false, "", apperror.New("authorization.request.invalid")
+	}
+
+	user, err := s.deps.Resolver.deps.Users.Get(ctx, userID)
+	if err != nil {
+		return false, "", ResourceError("user", err)
+	}
+	if user == nil || user.IsArchived() {
+		return false, "", apperror.New("resource.not_found").WithField("resource", "user")
+	}
+
+	institution, err := s.deps.Resolver.deps.Institutions.GetSingleton(ctx)
+	if err != nil {
+		return false, "", ResourceError("institution", err)
+	}
+	if institution == nil || institution.IsArchived() {
+		return false, "", apperror.New("resource.not_found").WithField("resource", "institution")
+	}
+
+	resolved := resolvedAuthorizationResource{
+		institutionID:  institution.ID,
+		academicUnitID: make(map[model.AcademicUnitID]struct{}),
+	}
+	allowed, appErr := s.evaluateResolved(ctx, principal, action, resource, definition, resolved)
+	return allowed, institution.ID, appErr
 }
 
 // authorizeCurrentStateWithScope returns the scope it recorded, so the

@@ -1,0 +1,166 @@
+# ---------------------------------------------------------------------------------------------
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
+# Licensed under the GNU Affero General Public License, version 3 only.
+# See LICENSE in the server module root for license information.
+# SPDX-License-Identifier: AGPL-3.0-only
+# ---------------------------------------------------------------------------------------------
+
+paths:
+  /api/v1/allowed-actions:
+    post:
+      operationId: listAllowedActions
+      summary: Get the actions the caller may take on items
+      tags:
+        - Roles and access
+      description: >-
+        Answers, for up to 20 items, which actions the caller may take on each one now, so a menu offers only
+        what the server would accept. Each answer comes from the same decision the action's own operation makes,
+        and also needs the item to be in a state the action applies to: `user.disable` an enabled User other
+        than the caller, `user.enable` a disabled User, `user.mfa_reset` a User other than the caller when MFA
+        is on, and `invitation.revoke` a pending Invitation. `role_binding.create` means the caller may grant
+        roles at some scope and can see the User; the grant is checked at the scope it names. An item that is
+        missing or hidden from the caller answers no actions, the same as one the caller may do nothing with.
+        Nothing is changed or recorded, and an answer is not authority: each action is checked again when it
+        runs.
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - allowed_actions.invalid
+        - authorization.request.invalid
+        - authorization.unavailable
+        - request.invalid
+        - resource.not_found
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+        - authentication.csrf.invalid
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AllowedActionsRequest'
+            example:
+              items:
+                - type: user
+                  id: dfa1x1n7mkthyoziwxnupsmyia
+                - type: class
+                  id: 6xoche483hwrx5rpu8jzjoe7qg
+      responses:
+        "200":
+          $ref: '#/components/responses/AllowedActionsOK'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  responses:
+    AllowedActionsOK:
+      description: Each requested item with the actions the caller may take on it now, in request order.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AllowedActionsResponse'
+          example:
+            items:
+              - type: user
+                id: dfa1x1n7mkthyoziwxnupsmyia
+                actions:
+                  - user.disable
+                  - role_binding.create
+              - type: class
+                id: 6xoche483hwrx5rpu8jzjoe7qg
+                actions: []
+  schemas:
+    AllowedActionItemType:
+      type: string
+      enum:
+        - user
+        - class
+        - invitation
+      description: The kind of item an action applies to.
+    AllowedAction:
+      type: string
+      enum:
+        - user.disable
+        - user.enable
+        - user.mfa_reset
+        - role_binding.create
+        - class_member.create
+        - invitation.revoke
+      description: >-
+        Something a client may offer to do with an item. The first four apply to Users, `class_member.create` to
+        Classes and `invitation.revoke` to Invitations.
+    AllowedActionsRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/AllowedActionItem'
+          description: The items to ask about.
+    AllowedActionItem:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - id
+      properties:
+        type:
+          $ref: '#/components/schemas/AllowedActionItemType'
+        id:
+          $ref: '#/components/schemas/ID'
+          description: The item's identifier.
+    AllowedActionsResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/AllowedActionsItem'
+          description: One answer per requested item, in request order.
+    AllowedActionsItem:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - id
+        - actions
+      properties:
+        type:
+          $ref: '#/components/schemas/AllowedActionItemType'
+        id:
+          $ref: '#/components/schemas/ID'
+          description: The item's identifier.
+        actions:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/AllowedAction'
+          description: The actions the caller may take on the item now, possibly none.

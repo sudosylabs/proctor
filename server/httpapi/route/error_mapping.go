@@ -35,6 +35,7 @@ var applicationErrorMappings = map[string]applicationErrorMapping{
 	"affiliation.conflict":                                        {status: http.StatusConflict},
 	"affiliation.invalid":                                         {status: http.StatusBadRequest},
 	"affiliation.student_has_active_enrollment":                   {status: http.StatusConflict},
+	"allowed_actions.invalid":                                     {status: http.StatusBadRequest},
 	"assistant_profile.invalid":                                   {status: http.StatusBadRequest},
 	"assistant_profile.limit_reached":                             {status: http.StatusConflict},
 	"assistant_profile.name_in_use":                               {status: http.StatusConflict},

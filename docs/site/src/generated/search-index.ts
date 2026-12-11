@@ -1764,6 +1764,17 @@ export const searchEntries = [
     "searchText": "endaffiliation end an affiliation while retaining history ends one affiliation that is in effect, after checking that you may manage the user. the user's other affiliations stay in effect, and ending this one never revokes credentials or permissions. membership and progression delete /api/v1/affiliations/{affiliation_id} principal_required none authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.csrf.invalid authorization.denied authorization.request.invalid authorization.unavailable audit.unavailable request.invalid resource.not_found affiliation.student_has_active_enrollment affiliation.conflict administration.unavailable authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable"
   },
   {
+    "id": "operation:listAllowedActions",
+    "kind": "endpoint",
+    "group": "Roles and access",
+    "title": "Get the actions the caller may take on items",
+    "description": "Answers, for up to 20 items, which actions the caller may take on each one now, so a menu offers only what the server would accept. Each answer comes from the same decision the action's own operation makes, and also needs the item to be in a state the action applies to: `user.disable` an enabled User other than the caller, `user.enable` a disabled User, `user.mfa_reset` a User other than the caller when MFA is on, and `invitation.revoke` a pending Invitation. `role_binding.create` means the caller may grant roles at some scope and can see the User; the grant is checked at the scope it names. An item that is missing or hidden from the caller answers no actions, the same as one the caller may do nothing with. Nothing is changed or recorded, and an answer is not authority: each action is checked again when it runs.",
+    "href": "/api/reference/list-allowed-actions",
+    "method": "POST",
+    "path": "/api/v1/allowed-actions",
+    "searchText": "listallowedactions get the actions the caller may take on items answers, for up to 20 items, which actions the caller may take on each one now, so a menu offers only what the server would accept. each answer comes from the same decision the action's own operation makes, and also needs the item to be in a state the action applies to: `user.disable` an enabled user other than the caller, `user.enable` a disabled user, `user.mfa_reset` a user other than the caller when mfa is on, and `invitation.revoke` a pending invitation. `role_binding.create` means the caller may grant roles at some scope and can see the user; the grant is checked at the scope it names. an item that is missing or hidden from the caller answers no actions, the same as one the caller may do nothing with. nothing is changed or recorded, and an answer is not authority: each action is checked again when it runs. roles and access post /api/v1/allowed-actions principal_required none allowed_actions.invalid authorization.request.invalid authorization.unavailable request.invalid resource.not_found authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid"
+  },
+  {
     "id": "operation:listAssistantProfiles",
     "kind": "endpoint",
     "group": "Administration",

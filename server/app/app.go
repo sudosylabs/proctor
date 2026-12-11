@@ -12,6 +12,7 @@ import (
 
 	"github.com/sudosylabs/proctor/server/app/academic"
 	"github.com/sudosylabs/proctor/server/app/administration"
+	"github.com/sudosylabs/proctor/server/app/allowedaction"
 	"github.com/sudosylabs/proctor/server/app/configuration"
 	"github.com/sudosylabs/proctor/server/app/exam"
 	"github.com/sudosylabs/proctor/server/app/exam/assistant"
@@ -72,6 +73,7 @@ type App struct {
 	Users             *user.Service
 	Notifications     *notification.Service
 	Search            *search.Service
+	AllowedActions    *allowedaction.Service
 	Counts            *administration.Counts
 	// The People resolvers name the people and records an authorized record
 	// refers to. Each reports a failed read with the unavailable code its

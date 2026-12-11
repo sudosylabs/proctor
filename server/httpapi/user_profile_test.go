@@ -10,6 +10,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -132,22 +133,47 @@ func TestDirectoryPicturesIncludeTheDefaultPicture(t *testing.T) {
 	}, body.Pictures)
 }
 
-func TestDirectoryPicturesFailWhenAStoredPictureCannotBeRead(t *testing.T) {
+func TestDirectoryPicturesLeaveOutAStoredPictureThatCannotBeRead(t *testing.T) {
 	t.Parallel()
-	logger, _ := routetest.NewLogger(t)
-	caller := directoryCaller()
-	fixture := newUserFixture(t)
-	fixture.users.add(&model.User{ID: caller.UserID, CustomProfilePictureFileID: model.NewFileEntryID()})
 	// The content fake serves 4 bytes, so a recorded size of 5 is a truncated read.
-	rendition, err := model.NewFileRendition(model.NewFileRenditionID(), model.NewFileRevisionID(), "profile_256", "image/jpeg", 5, 256, 256, strings.Repeat("a", 64), time.Now())
-	require.NoError(t, err)
-	fixture.files.rendition = rendition
-	api := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: caller}, userResource(fixture))
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/users/profile-pictures?user_id="+caller.UserID.String(), nil)
-	request.Header.Set("Authorization", "Bearer credential")
-	response := httptest.NewRecorder()
-	api.ServeHTTP(response, request)
-	assertHTTPProblem(t, response, http.StatusServiceUnavailable, "profile_picture.unavailable")
+	for name, broken := range map[string]struct {
+		size    int64
+		openErr error
+	}{
+		"missing file": {size: 4, openErr: errors.New("object not found")},
+		"short read":   {size: 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			logger, _ := routetest.NewLogger(t)
+			caller := directoryCaller()
+			other := model.NewUserID()
+			seed := strings.Repeat("0", model.ProfilePictureSeedLength)
+			fixture := newUserFixture(t, institutionWide(caller.UserID, model.ActionUserView))
+			fixture.users.add(
+				&model.User{ID: caller.UserID, CustomProfilePictureFileID: model.NewFileEntryID()},
+				&model.User{ID: other, DefaultProfilePictureSeed: seed},
+			)
+			rendition, err := model.NewFileRendition(model.NewFileRenditionID(), model.NewFileRevisionID(), "profile_256", "image/jpeg", broken.size, 256, 256, strings.Repeat("a", 64), time.Now())
+			require.NoError(t, err)
+			fixture.files.rendition = rendition
+			fixture.pictures.openErr = broken.openErr
+			api := newFocusedResourceAPI(t, logger, routetest.Authenticator{Principal: caller}, userResource(fixture))
+			query := url.Values{"user_id": {caller.UserID.String(), other.String()}}
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/users/profile-pictures?"+query.Encode(), nil)
+			request.Header.Set("Authorization", "Bearer credential")
+			response := httptest.NewRecorder()
+			api.ServeHTTP(response, request)
+			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			var body directoryProfilePicturesResponse
+			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+			picture, err := user.DefaultProfilePictureSVG(seed)
+			require.NoError(t, err)
+			require.Equal(t, map[string]directoryProfilePictureDTO{
+				other.String(): {MediaType: "image/svg+xml", Content: picture},
+			}, body.Pictures)
+		})
+	}
 }
 
 func TestDirectoryPicturesRejectInvalidBatches(t *testing.T) {

@@ -465,11 +465,14 @@ func (s *Service) getProfilePicture(
 
 	body, err := s.pictures.OpenProfilePictureRendition(ctx, rendition.RevisionID, rendition.ID)
 	if err != nil {
-		return nil, apperror.New("profile_picture.unavailable").Wrap(err)
+		return nil, apperror.New("profile_picture.unavailable").Wrap(errors.Join(errUnreadablePicture, err))
 	}
 
 	return &ProfilePictureContent{Body: body, MediaType: rendition.MediaType, Size: rendition.Size, ETag: `"` + rendition.SHA256 + `"`}, nil
 }
+
+// errUnreadablePicture marks a stored picture whose content can't be opened.
+var errUnreadablePicture = errors.New("profile picture content can't be read")
 
 // MaxProfilePictureBatch bounds the authorized directory picture read.
 const MaxProfilePictureBatch = 50
@@ -488,9 +491,9 @@ type DirectoryProfilePicture struct {
 }
 
 // ListProfilePictures reads the 256-pixel pictures for one directory page,
-// custom or default. A missing or hidden User is left out, but a picture that
-// exists and can't be read fails the whole batch rather than passing for a
-// hidden User.
+// custom or default. A missing or hidden User is left out, and so is a custom
+// picture that can't be read, so one broken file doesn't cost the rest of the
+// page its pictures. The single-picture route still reports that fault.
 func (s *Service) ListProfilePictures(ctx context.Context, inv invocation.Invocation, ids []model.UserID) ([]DirectoryProfilePicture, error) {
 	if len(ids) == 0 || len(ids) > MaxProfilePictureBatch {
 		return nil, apperror.New("request.invalid")
@@ -542,6 +545,9 @@ func (s *Service) readDirectoryProfilePicture(ctx context.Context, inv invocatio
 			return DirectoryProfilePicture{}, nil
 		}
 	}
+	if errors.Is(err, errUnreadablePicture) {
+		return DirectoryProfilePicture{}, nil
+	}
 	if err != nil {
 		return DirectoryProfilePicture{}, err
 	}
@@ -554,12 +560,8 @@ func (s *Service) readDirectoryProfilePicture(ctx context.Context, inv invocatio
 		return DirectoryProfilePicture{}, nil
 	}
 	body, err := io.ReadAll(io.LimitReader(content.Body, content.Size+1))
-	if err != nil {
-		return DirectoryProfilePicture{}, apperror.New("profile_picture.unavailable").Wrap(err)
-	}
-	if int64(len(body)) != content.Size {
-		return DirectoryProfilePicture{}, apperror.New("profile_picture.unavailable").
-			Wrap(fmt.Errorf("profile picture is %d bytes, recorded as %d", len(body), content.Size))
+	if err != nil || int64(len(body)) != content.Size {
+		return DirectoryProfilePicture{}, nil
 	}
 	return DirectoryProfilePicture{UserID: id, MediaType: content.MediaType, Content: body}, nil
 }

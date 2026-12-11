@@ -7511,7 +7511,7 @@ export interface paths {
         };
         /**
          * Get the profile pictures for a directory page
-         * @description Returns the picture of up to 50 distinct User IDs, as the single-picture operation serves it at 256 pixels: the custom JPEG rendition, or the default SVG drawn from the User's seed. Every User is checked separately using the same profile-read authorization as the single-picture operation. Users who are missing or hidden are omitted. A custom picture that exists but can't be read fails the request with profile_picture.unavailable. The response is not stored by HTTP caches.
+         * @description Returns the picture of up to 50 distinct User IDs, as the single-picture operation serves it at 256 pixels: the custom JPEG rendition, or the default SVG drawn from the User's seed. Every User is checked separately using the same profile-read authorization as the single-picture operation. Users who are missing or hidden are omitted, and so are custom pictures that can't be read; the single-picture operation reports those with profile_picture.unavailable. The response is not stored by HTTP caches.
          */
         get: operations["listUserProfilePictures"];
         put?: never;

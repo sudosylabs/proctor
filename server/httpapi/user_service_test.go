@@ -248,8 +248,9 @@ func pictureState(entryID model.FileEntryID, checksum string) *store.ProfilePict
 // pictureContent stands in for file content, recording the bytes it was
 // asked to normalize.
 type pictureContent struct {
-	body []byte
-	size int64
+	body    []byte
+	size    int64
+	openErr error
 }
 
 func (c *pictureContent) NormalizeAndStoreProfilePicture(_ context.Context, revisionID model.FileRevisionID, body io.Reader, size int64, at time.Time) ([]model.FileRendition, error) {
@@ -274,6 +275,9 @@ func (c *pictureContent) RemoveProfilePictureRenditions(context.Context, model.F
 }
 
 func (c *pictureContent) OpenProfilePictureRendition(context.Context, model.FileRevisionID, model.FileRenditionID) (io.ReadCloser, error) {
+	if c.openErr != nil {
+		return nil, c.openErr
+	}
 	return io.NopCloser(strings.NewReader("jpeg")), nil
 }
 

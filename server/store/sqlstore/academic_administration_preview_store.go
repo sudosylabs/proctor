@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	sq "github.com/Masterminds/squirrel"
+	"github.com/lib/pq"
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -353,6 +354,63 @@ func (s SQLInvitationStore) CountAcademicAdministrationPreviewGroups(
 		})
 	}
 	return groups, nil
+}
+
+// ListAcademicAdministrationPreviews reads one page of a creator's own
+// unexpired filter previews, newest first. The expiry test matches
+// GetOnboardingImport, so a listed preview can be read.
+func (s SQLInvitationStore) ListAcademicAdministrationPreviews(
+	ctx context.Context,
+	options store.AcademicAdministrationPreviewListOptions,
+) ([]*store.OnboardingImport, error) {
+	if err := options.Validate(); err != nil {
+		return nil, err
+	}
+	if !validOnboardingImportVisibility(options.Visibility) {
+		return nil, store.NewErrInvalidInput("academic_administration_preview", "list_options", nil)
+	}
+	at, err := databaseWallTime(ctx, s.GetMaster())
+	if err != nil {
+		return nil, err
+	}
+
+	conditions := []string{"oi.mode = 'academic_administration_filter'", "oi.actor_user_id = ?", "oi.expires_at > ?"}
+	args := []any{options.ActorUserID.String(), at}
+	if !options.Visibility.InstitutionWide {
+		condition, scopeArgs := onboardingImportScopeCondition(options.Visibility)
+		conditions = append(conditions, condition)
+		args = append(args, scopeArgs...)
+	}
+	if len(options.States) > 0 {
+		states := make([]string, 0, len(options.States))
+		for _, state := range options.States {
+			states = append(states, string(state))
+		}
+		conditions = append(conditions, "oi.state = ANY(?)")
+		args = append(args, pq.Array(states))
+	}
+
+	order := keysetOrder{first: "oi.created_at", second: "oi.id", descending: true}
+	var cursor *keysetCursor
+	if options.BeforeID.IsValid() {
+		cursor = &keysetCursor{model.TimeUTC(options.BeforeCreatedAt), options.BeforeID.String()}
+	}
+	query, args := order.appendPage(`SELECT `+onboardingImportColumns+` FROM onboarding_imports oi WHERE `+
+		strings.Join(conditions, " AND "), args, cursor, options.Limit)
+	rows, err := list[onboardingImportRow](ctx, s.GetMaster(), "academic_administration_preview", "", query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list academic administration previews: %w", err)
+	}
+
+	values := make([]*store.OnboardingImport, 0, len(rows))
+	for _, row := range rows {
+		value, err := row.value()
+		if err != nil {
+			return nil, err
+		}
+		values = append(values, value)
+	}
+	return values, nil
 }
 
 // ListAcademicAdministrationPreviewRows reads one page of a filter preview's

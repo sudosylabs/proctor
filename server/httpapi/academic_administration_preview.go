@@ -120,6 +120,28 @@ type academicAdministrationPreviewRowResponse struct {
 	ResourceID  string `json:"resource_id,omitempty"`
 }
 
+// academicAdministrationPreviewCursor is the last listed preview, newest
+// first.
+type academicAdministrationPreviewCursor struct {
+	CreatedAt string `json:"created_at"`
+	ID        string `json:"id"`
+}
+
+func academicAdministrationPreviewCursorSpec() route.CursorSpec[academicAdministrationPreviewCursor] {
+	return route.CursorSpec[academicAdministrationPreviewCursor]{
+		Label:                "academic administration preview",
+		MaximumEncodedLength: route.DefaultMaximumCursorLength,
+		Members:              []string{"created_at", "id"},
+		Validate: func(cursor academicAdministrationPreviewCursor) error {
+			createdAt, err := model.ParseRFC3339(cursor.CreatedAt)
+			if err != nil || createdAt.IsZero() || !model.OnboardingImportID(cursor.ID).IsValid() {
+				return errors.New("invalid academic administration preview keyset")
+			}
+			return nil
+		},
+	}
+}
+
 // academicAdministrationPreviewRowCursor is the last listed row and the
 // group and reason it was listed in; a cursor is refused for another group.
 type academicAdministrationPreviewRowCursor struct {
@@ -179,6 +201,21 @@ func academicAdministrationPreviewResource(app *onboarding.Service) route.Resour
 				"student_progression.unavailable",
 			},
 			Handle: h.create,
+		},
+		route.Endpoint{
+			Method: http.MethodGet,
+			Path:   "/academic-administration-previews",
+			Auth:   route.AuthSessionRequired,
+			Errors: []string{
+				"authorization.denied",
+				"authorization.request.invalid",
+				"authorization.unavailable",
+				"request.invalid",
+				"resource.not_found",
+				"invitation.unavailable",
+				"onboarding_import.unavailable",
+			},
+			Handle: h.list,
 		},
 		route.Endpoint{
 			Method: http.MethodGet,
@@ -304,6 +341,53 @@ func (h academicAdministrationPreviewHandlers) create(request route.Request) (ro
 	}
 
 	return route.JSON(http.StatusAccepted, academicAdministrationPreviewResponseFromView(view)).WithHeaders(noStoreHeaders()), nil
+}
+
+func (h academicAdministrationPreviewHandlers) list(request route.Request) (route.Result, error) {
+	page, err := request.Page()
+	if err != nil {
+		return route.Result{}, err
+	}
+	values := request.HTTP.URL.Query()
+	for key := range values {
+		if key != "state" && key != "limit" && key != "cursor" {
+			return route.Result{}, route.InvalidRequest(errors.New("unknown academic administration preview query parameter"))
+		}
+	}
+	query := onboarding.ListAcademicAdministrationPreviewsQuery{Limit: page.Limit}
+	for _, raw := range values["state"] {
+		if raw == "" {
+			return route.Result{}, route.InvalidRequest(errors.New("state must be non-empty"))
+		}
+		query.States = append(query.States, model.OnboardingImportState(raw))
+	}
+	cursor, continued, err := route.DecodePageCursor(page, academicAdministrationPreviewCursorSpec())
+	if err != nil {
+		return route.Result{}, err
+	}
+	if continued {
+		query.BeforeCreatedAt, _ = model.ParseRFC3339(cursor.CreatedAt)
+		query.BeforeID = model.OnboardingImportID(cursor.ID)
+	}
+
+	result, err := h.app.ListAcademicAdministrationPreviews(request.Context, request.Invocation(), query)
+	if err != nil {
+		return route.Result{}, err
+	}
+	if len(result.Items) > query.Limit {
+		return route.Result{}, route.ErrUnpresentable
+	}
+	response, err := route.NewList(result.Items, result.HasMore, academicAdministrationPreviewResponseFromView,
+		func(last onboarding.AcademicAdministrationPreviewView) (string, error) {
+			return route.EncodeCursor(academicAdministrationPreviewCursor{
+				CreatedAt: model.FormatRFC3339(last.Import.CreatedAt),
+				ID:        last.Import.ID.String(),
+			}, academicAdministrationPreviewCursorSpec())
+		})
+	if err != nil {
+		return route.Result{}, err
+	}
+	return route.JSON(http.StatusOK, response).WithHeaders(noStoreHeaders()), nil
 }
 
 func (h academicAdministrationPreviewHandlers) get(request route.Request) (route.Result, error) {

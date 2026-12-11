@@ -225,6 +225,76 @@ func (s *Service) GetAcademicAdministrationPreview(
 	return academicAdministrationPreviewView(value, groups), nil
 }
 
+// ListAcademicAdministrationPreviewsQuery pages the caller's own previews,
+// optionally only in some states. BeforeCreatedAt and BeforeID continue
+// after the previous page's last preview.
+type ListAcademicAdministrationPreviewsQuery struct {
+	States          []model.OnboardingImportState
+	BeforeCreatedAt time.Time
+	BeforeID        model.OnboardingImportID
+	Limit           int
+}
+
+// ListAcademicAdministrationPreviews lists the caller's own unexpired
+// previews, newest first, so a client can bring back a change that is still
+// running or show one that finished while it was away. Only the creator sees
+// a preview, and only where they may still view onboarding batches; the
+// scope is one recorded decision for the page. Items carry progress but no
+// summary, which needs the directory once per preview: read one preview for
+// its summary.
+func (s *Service) ListAcademicAdministrationPreviews(
+	ctx context.Context,
+	inv invocation.Invocation,
+	query ListAcademicAdministrationPreviewsQuery,
+) (paging.Page[AcademicAdministrationPreviewView], error) {
+	limit, probe, err := paging.ResolveLimit(query.Limit, "limit")
+	if err != nil {
+		return paging.Page[AcademicAdministrationPreviewView]{}, err
+	}
+	states := make([]model.OnboardingImportState, 0, len(query.States))
+	for _, state := range query.States {
+		if !state.IsValid() || state == model.OnboardingImportUploading {
+			return paging.Page[AcademicAdministrationPreviewView]{}, apperror.Invalid("request.invalid", "state")
+		}
+		if !slices.Contains(states, state) {
+			states = append(states, state)
+		}
+	}
+	if query.BeforeID.IsZero() != query.BeforeCreatedAt.IsZero() || (!query.BeforeID.IsZero() && !query.BeforeID.IsValid()) {
+		return paging.Page[AcademicAdministrationPreviewView]{}, apperror.Invalid("request.invalid", "cursor")
+	}
+	if err = s.requireAcademicAdministrationPreviews(); err != nil {
+		return paging.Page[AcademicAdministrationPreviewView]{}, err
+	}
+
+	scope, err := s.visibility(ctx, inv, model.ActionOnboardingBatchView)
+	if err != nil {
+		return paging.Page[AcademicAdministrationPreviewView]{}, err
+	}
+	options := store.AcademicAdministrationPreviewListOptions{
+		ActorUserID: inv.Principal().UserID,
+		Visibility:  store.OnboardingImportVisibilityScope(scope),
+		States:      states,
+		Limit:       probe,
+	}
+	if query.BeforeID.IsValid() {
+		options.BeforeCreatedAt, options.BeforeID = model.TimeUTC(query.BeforeCreatedAt), query.BeforeID
+	}
+	values, err := s.imports.ListAcademicAdministrationPreviews(ctx, options)
+	if err != nil {
+		return paging.Page[AcademicAdministrationPreviewView]{}, academicAdministrationPreviewStoreErrors.Translate(err)
+	}
+	if len(values) > probe {
+		return paging.Page[AcademicAdministrationPreviewView]{}, apperror.New("onboarding_import.unavailable")
+	}
+
+	items := make([]AcademicAdministrationPreviewView, 0, len(values))
+	for _, value := range values {
+		items = append(items, academicAdministrationPreviewView(value, nil))
+	}
+	return paging.New(items, limit), nil
+}
+
 // ListAcademicAdministrationPreviewRows pages one class of rows of the
 // creator's own preview, hiding users the creator can no longer see since
 // the preview froze.

@@ -2816,6 +2816,71 @@
           }
         }
       },
+      "AcademicAdministrationPreviewListOK": {
+        "content": {
+          "application/json": {
+            "example": {
+              "items": [
+                {
+                  "created_at": "2026-09-01T09:00:00Z",
+                  "execution_job_id": "kq3hx8sd5mwz9yb7fjtc1ue4ra",
+                  "expires_at": "2026-09-08T09:00:00Z",
+                  "failed_rows": 1,
+                  "filter": {
+                    "affiliation": [
+                      "student"
+                    ],
+                    "never_signed_in": true
+                  },
+                  "id": "yu7twx6xxb4udbc94foq5zq9ni",
+                  "no_op_rows": 3,
+                  "operation": "user.disable",
+                  "preview_digest": "3946ca64ff78d93ca61090a437cbb6b3d2ca0d488f5f9ccf3059608368b27693",
+                  "preview_expires_at": "2026-09-01T09:15:06Z",
+                  "preview_job_id": "dpbj4ddm3hw8fkicm7nuazihkg",
+                  "processed_rows": 19,
+                  "revision": 23,
+                  "scope_id": "ybndrfg8ejkmcpqxot1uwisza3",
+                  "scope_type": "institution",
+                  "skipped_rows": 1,
+                  "started_at": "2026-09-01T09:02:00Z",
+                  "state": "executing",
+                  "succeeded_rows": 18,
+                  "to_process": 41,
+                  "total_rows": 45,
+                  "updated_at": "2026-09-01T09:02:09Z"
+                }
+              ]
+            },
+            "schema": {
+              "additionalProperties": false,
+              "properties": {
+                "items": {
+                  "description": "The previews on this page. None carries `summary`.",
+                  "items": {
+                    "$ref": "#/components/schemas/AcademicAdministrationPreviewResponse"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                "next_cursor": {
+                  "$ref": "#/components/schemas/NextCursor"
+                }
+              },
+              "required": [
+                "items"
+              ],
+              "type": "object"
+            }
+          }
+        },
+        "description": "One page of your own academic administration previews, newest first.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        }
+      },
       "AcademicAdministrationPreviewOK": {
         "content": {
           "application/json": {
@@ -42553,6 +42618,98 @@
       }
     },
     "/api/v1/academic-administration-previews": {
+      "get": {
+        "description": "Lists the previews you created that have not expired, newest first, so you can bring back a change that is still running after a relaunch or on another device, or show one that finished while you were away. Only previews you created are listed, and only where you can still see onboarding batches at their scope. Each item is the same as reading that preview, with its progress, but without `summary`: read the preview for its counts by group and its failure reasons. Previews are kept for seven days after they are created.",
+        "operationId": "listAcademicAdministrationPreviews",
+        "parameters": [
+          {
+            "description": "Return only previews in these states. Repeat the parameter to select several; omit it for all.",
+            "explode": true,
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "items": {
+                "enum": [
+                  "parsing",
+                  "preview_ready",
+                  "executing",
+                  "completed",
+                  "completed_with_errors",
+                  "canceled",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              "maxItems": 7,
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AcademicAdministrationPreviewListOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List your own academic administration previews",
+        "tags": [
+          "Membership and progression"
+        ],
+        "x-proctor-auth": "session_required",
+        "x-proctor-error-codes": [
+          "authorization.denied",
+          "authorization.request.invalid",
+          "authorization.unavailable",
+          "request.invalid",
+          "resource.not_found",
+          "invitation.unavailable",
+          "onboarding_import.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
+      },
       "post": {
         "description": "Previews one academic administration operation applied to every existing User that a User directory filter matches. The filter takes the same fields as the User directory, with the same validation and visibility rules, including the fields only an Institution-wide viewer may use. A filter the directory would refuse is refused here too.\nNothing changes yet. A background Job applies the filter with your visibility at that moment, saves the ordered list of matching Users, and puts each row in `will_change`, `no_op` or `skipped`, with a reason for each skipped row. Your own account is always skipped, and a disable or Session revocation also skips System Administrators. If more than 10,000 Users match, the preview fails with `academic_administration_preview.too_many_users`; narrow the filter and try again.\nPoll the preview until it is `preview_ready` or `failed`. `class.transfer` is not offered, because a transfer must name the exact enrollment it replaces; a Student Progression does that instead. Requires a strong, recent interactive Session.",
         "operationId": "createAcademicAdministrationPreview",

@@ -35,7 +35,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List your own academic administration previews
+         * @description Lists the previews you created that have not expired, newest first, so you can bring back a change that is still running after a relaunch or on another device, or show one that finished while you were away. Only previews you created are listed, and only where you can still see onboarding batches at their scope. Each item is the same as reading that preview, with its progress, but without `summary`: read the preview for its counts by group and its failure reasons. Previews are kept for seven days after they are created.
+         */
+        get: operations["listAcademicAdministrationPreviews"];
         put?: never;
         /**
          * Preview one academic administration operation over the Users a directory filter matches
@@ -19425,6 +19429,55 @@ export interface components {
                 "application/json": components["schemas"]["AcademicAdministrationPreviewResponse"];
             };
         };
+        /** @description One page of your own academic administration previews, newest first. */
+        AcademicAdministrationPreviewListOK: {
+            headers: {
+                "Cache-Control": components["headers"]["NoStore"];
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "items": [
+                 *         {
+                 *           "created_at": "2026-09-01T09:00:00Z",
+                 *           "execution_job_id": "kq3hx8sd5mwz9yb7fjtc1ue4ra",
+                 *           "expires_at": "2026-09-08T09:00:00Z",
+                 *           "failed_rows": 1,
+                 *           "filter": {
+                 *             "affiliation": [
+                 *               "student"
+                 *             ],
+                 *             "never_signed_in": true
+                 *           },
+                 *           "id": "yu7twx6xxb4udbc94foq5zq9ni",
+                 *           "no_op_rows": 3,
+                 *           "operation": "user.disable",
+                 *           "preview_digest": "3946ca64ff78d93ca61090a437cbb6b3d2ca0d488f5f9ccf3059608368b27693",
+                 *           "preview_expires_at": "2026-09-01T09:15:06Z",
+                 *           "preview_job_id": "dpbj4ddm3hw8fkicm7nuazihkg",
+                 *           "processed_rows": 19,
+                 *           "revision": 23,
+                 *           "scope_id": "ybndrfg8ejkmcpqxot1uwisza3",
+                 *           "scope_type": "institution",
+                 *           "skipped_rows": 1,
+                 *           "started_at": "2026-09-01T09:02:00Z",
+                 *           "state": "executing",
+                 *           "succeeded_rows": 18,
+                 *           "to_process": 41,
+                 *           "total_rows": 45,
+                 *           "updated_at": "2026-09-01T09:02:09Z"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": {
+                    /** @description The previews on this page. None carries `summary`. */
+                    items: components["schemas"]["AcademicAdministrationPreviewResponse"][];
+                    next_cursor?: components["schemas"]["NextCursor"];
+                };
+            };
+        };
         /** @description Your academic administration preview. */
         AcademicAdministrationPreviewOK: {
             headers: {
@@ -29667,6 +29720,31 @@ export interface operations {
         requestBody: components["requestBodies"]["RunAcademicAdministrationBatch"];
         responses: {
             200: components["responses"]["AcademicAdministrationBatchOK"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listAcademicAdministrationPreviews: {
+        parameters: {
+            query?: {
+                /** @description Return only previews in these states. Repeat the parameter to select several; omit it for all. */
+                state?: ("parsing" | "preview_ready" | "executing" | "completed" | "completed_with_errors" | "canceled" | "failed")[];
+                /** @description Maximum number of items to return in this page. */
+                limit?: components["parameters"]["PageLimit"];
+                /** @description The `next_cursor` from the previous page, sent back exactly as received. Omit it to get the first page. */
+                cursor?: components["parameters"]["PageCursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["AcademicAdministrationPreviewListOK"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];

@@ -245,6 +245,36 @@ type OnboardingImportListOptions struct {
 	Limit           int
 }
 
+// AcademicAdministrationPreviewListOptions lists one creator's unexpired
+// filter previews inside Visibility, newest first by creation time then ID.
+// A filter preview names the users it froze, so only its creator may list
+// it, and only where they may still view onboarding batches, as a read of
+// one preview requires. Limit is 1..OnboardingImportListMaximum; an empty
+// States matches every state; BeforeCreatedAt and BeforeID are both set or
+// both zero.
+type AcademicAdministrationPreviewListOptions struct {
+	ActorUserID     model.UserID
+	Visibility      OnboardingImportVisibilityScope
+	States          []model.OnboardingImportState
+	BeforeCreatedAt time.Time
+	BeforeID        model.OnboardingImportID
+	Limit           int
+}
+
+// Validate checks the creator, the states and the page bounds.
+func (o AcademicAdministrationPreviewListOptions) Validate() error {
+	if !o.ActorUserID.IsValid() || o.Limit < 1 || o.Limit > OnboardingImportListMaximum || len(o.States) > 8 ||
+		o.BeforeID.IsZero() != o.BeforeCreatedAt.IsZero() || (!o.BeforeID.IsZero() && !o.BeforeID.IsValid()) {
+		return NewErrInvalidInput("academic_administration_preview", "list_options", nil)
+	}
+	for _, state := range o.States {
+		if !state.IsValid() {
+			return NewErrInvalidInput("academic_administration_preview", "list_options", nil)
+		}
+	}
+	return nil
+}
+
 // StudentProgressionVisibilityScope is the academic_progression.manage
 // authority of a progression listing: every class institution-wide, the
 // classes whose programme lies under a named academic unit subtree, and the
@@ -363,6 +393,7 @@ type OnboardingImportStore interface {
 	CreateOnboardingImport(context.Context, *OnboardingImportCreation) (*OnboardingImport, error)
 	GetOnboardingImport(context.Context, model.OnboardingImportID) (*OnboardingImport, error)
 	ListOnboardingImports(context.Context, OnboardingImportListOptions) ([]*OnboardingImport, error)
+	ListAcademicAdministrationPreviews(context.Context, AcademicAdministrationPreviewListOptions) ([]*OnboardingImport, error)
 	// CountOpenOnboardingImports counts the unexpired, non-terminal imports
 	// within the visibility, excluding progressions and filter previews. It
 	// stops at maximum (see MaximumListCount).

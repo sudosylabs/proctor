@@ -2214,6 +2214,7 @@ func onboardingImportCommittedSnapshot(current onboardingImportRow, noOpRows int
 	committed.State = string(model.OnboardingImportExecuting)
 	committed.SucceededRows, committed.NoOpRows, committed.FailedRows = 0, noOpRows, 0
 	committed.SkippedRows = committed.InvalidRows - noOpRows
+	committed.ProcessedRows, committed.FinishedAt = 0, sql.NullTime{}
 	committed.FailureCode = ""
 	committed.UpdatedAt = committed.CommitAt.Time
 	committed.Revision = committed.CommitExpectedRevision.Int64 + 1

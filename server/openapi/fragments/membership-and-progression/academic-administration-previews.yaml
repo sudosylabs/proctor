@@ -308,6 +308,14 @@ paths:
         operation, filter, counts and preview ID. Each row also gets its own audit entry naming the preview and row,
         whether it succeeds or fails. The response is the preview as the commit recorded it, and repeating the request
         with the same Idempotency-Key returns that same commit. Requires a strong, recent interactive Session.
+
+        The server runs the rows, so the change keeps going when you quit or lose your connection. Each row acts as
+        the Session that committed and checks it again first: once that Session ends, for example when you sign out,
+        the rows not yet run fail with `authentication.token_invalid` and change nothing. Rows run in row order. If the
+        server stops, another one resumes after the last finished row and never runs a row twice. Each server runs two
+        committed imports or previews at a time, and a third waits for a free slot. While the rows run,
+        `processed_rows` counts toward `to_process`, and `onboarding_import.changed_for_creator` reports it to your
+        connections at most once a second.
       x-proctor-auth: strong_recent_session_required
       x-proctor-idempotency: required
       x-proctor-error-codes:

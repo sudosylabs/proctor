@@ -32,16 +32,16 @@ require (
 	github.com/sudosylabs/execenv v0.9.1
 	github.com/sudosylabs/proctor/packages/cache v0.0.0-20261208211756-2e0f6eae03ca
 	github.com/sudosylabs/proctor/packages/mail v0.0.0-20261208213732-dccb0441c4dd
-	github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261208211757-f8f1d09be600
+	github.com/sudosylabs/proctor/packages/vfs v0.0.0-20261211001824-a926d4e5cef0
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.47.0
 	go.opentelemetry.io/otel/sdk v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0
 	go.opentelemetry.io/proto/otlp v1.11.1
 	go.uber.org/goleak v1.3.0
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/image v0.48.0
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/text v0.44.0
 	golang.org/x/tools v0.53.0

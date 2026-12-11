@@ -691,7 +691,12 @@ func profilePictureIfMatch(header string, required bool) (string, error) {
 }
 
 type directoryProfilePicturesResponse struct {
-	Pictures map[string][]byte `json:"pictures"`
+	Pictures map[string]directoryProfilePictureDTO `json:"pictures"`
+}
+
+type directoryProfilePictureDTO struct {
+	MediaType string `json:"media_type"`
+	Content   []byte `json:"content"`
 }
 
 func (h userProfileHandlers) listProfilePictures(request route.Request) (route.Result, error) {
@@ -712,9 +717,9 @@ func (h userProfileHandlers) listProfilePictures(request route.Request) (route.R
 	if err != nil {
 		return route.Result{}, err
 	}
-	byUser := make(map[string][]byte, len(pictures))
+	byUser := make(map[string]directoryProfilePictureDTO, len(pictures))
 	for _, picture := range pictures {
-		byUser[picture.UserID.String()] = picture.JPEG
+		byUser[picture.UserID.String()] = directoryProfilePictureDTO{MediaType: picture.MediaType, Content: picture.Content}
 	}
 	return route.JSON(http.StatusOK, directoryProfilePicturesResponse{Pictures: byUser}).WithHeaders(http.Header{
 		"Cache-Control": {"no-store"},

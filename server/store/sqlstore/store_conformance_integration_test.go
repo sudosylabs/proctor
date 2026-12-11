@@ -198,6 +198,7 @@ func runLayerConformance(
 		{"EnvironmentProfile", plain(storetest.TestEnvironmentProfileStore)},
 		{"RetentionPolicy", plain(storetest.TestRetentionPolicyStore)},
 		{"CommandOutcome", plain(storetest.TestCommandOutcomeStore)},
+		{"Search", plain(storetest.TestSearchStore)},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

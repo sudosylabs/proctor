@@ -454,6 +454,7 @@ func (s *LifecycleStore) ServingNodeLease() store.ServingNodeLeaseStore {
 	return noopServingNodeLeaseStore{}
 }
 func (s *LifecycleStore) CommandOutcome() store.CommandOutcomeStore { return noopCommandOutcomeStore{} }
+func (s *LifecycleStore) Search() store.SearchStore                 { return nil }
 
 type noopCommandOutcomeStore struct{}
 

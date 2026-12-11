@@ -88,6 +88,7 @@ type Catalog interface {
 	ClusterDiscovery() ClusterDiscoveryStore
 	ServingNodeLease() ServingNodeLeaseStore
 	CommandOutcome() CommandOutcomeStore
+	Search() SearchStore
 }
 
 // Store is the Catalog plus the schema and lifecycle methods held by the node

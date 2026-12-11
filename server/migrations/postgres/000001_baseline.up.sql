@@ -13,6 +13,17 @@
 -- concurrency where applicable.
 
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE EXTENSION IF NOT EXISTS unaccent;
+
+-- proctor_fold is the text normalisation search matches on: accents removed,
+-- lower case, and every run of non-alphanumeric characters one space, so
+-- "Zoë O'Neil" and "zoe o neil" fold alike and a word is a space-separated
+-- token. The dictionary form of unaccent is immutable; search_path is pinned
+-- so a generated column folds the same under any caller's path.
+CREATE FUNCTION proctor_fold(value text) RETURNS text
+    LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+    SET search_path FROM CURRENT
+    RETURN btrim(regexp_replace(lower(unaccent('unaccent'::regdictionary, value)), '[^[:alnum:]]+', ' ', 'g'));
 
 -- ---------------------------------------------------------------------------
 -- Structural academic domain
@@ -55,9 +66,14 @@ CREATE TABLE academic_units (
     name varchar(64) NOT NULL,
     display_name varchar(512) NOT NULL,
     description varchar(4096) NOT NULL DEFAULT '',
+    -- What search matches: see proctor_fold.
+    search_text text GENERATED ALWAYS AS (proctor_fold(name || ' ' || display_name)) STORED,
     CONSTRAINT academic_units_parent_id_not_self_check CHECK (parent_id IS NULL OR parent_id <> id),
     CONSTRAINT academic_units_lifecycle_check CHECK (updated_at >= created_at)
 );
+
+CREATE INDEX academic_units_search_text_idx
+    ON academic_units USING gin (search_text gin_trgm_ops) WHERE archived_at IS NULL;
 
 CREATE UNIQUE INDEX academic_units_institution_id_parent_id_name_key
     ON academic_units (institution_id, name) WHERE archived_at IS NULL;
@@ -79,8 +95,13 @@ CREATE TABLE programmes (
     name varchar(64) NOT NULL,
     display_name varchar(512) NOT NULL,
     description varchar(4096) NOT NULL DEFAULT '',
+    -- What search matches: see proctor_fold.
+    search_text text GENERATED ALWAYS AS (proctor_fold(name || ' ' || display_name)) STORED,
     CONSTRAINT programmes_lifecycle_check CHECK (updated_at >= created_at)
 );
+
+CREATE INDEX programmes_search_text_idx
+    ON programmes USING gin (search_text gin_trgm_ops) WHERE archived_at IS NULL;
 
 CREATE UNIQUE INDEX programmes_academic_unit_id_name_key
     ON programmes (academic_unit_id, name) WHERE archived_at IS NULL;
@@ -98,8 +119,13 @@ CREATE TABLE programme_levels (
     name varchar(64) NOT NULL,
     display_name varchar(512) NOT NULL,
     description varchar(4096) NOT NULL DEFAULT '',
+    -- What search matches: see proctor_fold.
+    search_text text GENERATED ALWAYS AS (proctor_fold(name || ' ' || display_name)) STORED,
     CONSTRAINT programme_levels_lifecycle_check CHECK (updated_at >= created_at)
 );
+
+CREATE INDEX programme_levels_search_text_idx
+    ON programme_levels USING gin (search_text gin_trgm_ops) WHERE archived_at IS NULL;
 
 CREATE UNIQUE INDEX programme_levels_programme_id_name_key
     ON programme_levels (programme_id, name) WHERE archived_at IS NULL;
@@ -121,6 +147,8 @@ CREATE TABLE academic_periods (
     description varchar(4096) NOT NULL DEFAULT '',
     start_at timestamptz NOT NULL,
     end_at timestamptz NOT NULL,
+    -- What search matches: see proctor_fold.
+    search_text text GENERATED ALWAYS AS (proctor_fold(name || ' ' || display_name)) STORED,
     CONSTRAINT academic_periods_owner_check CHECK (
         (owner_type = 'institution' AND institution_id IS NOT NULL AND academic_unit_id IS NULL)
         OR (owner_type = 'academic_unit' AND institution_id IS NULL AND academic_unit_id IS NOT NULL)
@@ -128,6 +156,9 @@ CREATE TABLE academic_periods (
     CONSTRAINT academic_periods_start_at_end_at_check CHECK (end_at > start_at),
     CONSTRAINT academic_periods_lifecycle_check CHECK (updated_at >= created_at)
 );
+
+CREATE INDEX academic_periods_search_text_idx
+    ON academic_periods USING gin (search_text gin_trgm_ops) WHERE archived_at IS NULL;
 
 -- Period pages order by start, and the active_at filter narrows by it.
 CREATE INDEX academic_periods_start_at_idx
@@ -154,9 +185,14 @@ CREATE TABLE classes (
     name varchar(64) NOT NULL,
     display_name varchar(512) NOT NULL,
     description varchar(4096) NOT NULL DEFAULT '',
+    -- What search matches: see proctor_fold.
+    search_text text GENERATED ALWAYS AS (proctor_fold(name || ' ' || display_name)) STORED,
     CONSTRAINT classes_id_academic_period_id_key UNIQUE (id, academic_period_id),
     CONSTRAINT classes_lifecycle_check CHECK (updated_at >= created_at)
 );
+
+CREATE INDEX classes_search_text_idx
+    ON classes USING gin (search_text gin_trgm_ops) WHERE archived_at IS NULL;
 
 CREATE UNIQUE INDEX classes_programme_level_id_academic_period_id_name_key
     ON classes (programme_level_id, academic_period_id, name) WHERE archived_at IS NULL;
@@ -369,6 +405,8 @@ CREATE TABLE users (
     sort_name text GENERATED ALWAYS AS (
         lower(left(CASE WHEN display_name <> '' THEN display_name ELSE username END, 64))
     ) STORED,
+    -- What search matches: see proctor_fold.
+    search_text text GENERATED ALWAYS AS (proctor_fold(display_name || ' ' || first_name || ' ' || last_name || ' ' || username)) STORED,
     CONSTRAINT users_lifecycle_check CHECK (updated_at >= created_at),
     CONSTRAINT users_disabled_record_check CHECK (
         disabled_at IS NOT NULL OR (disabled_by_user_id IS NULL AND disabled_reason IS NULL)
@@ -388,6 +426,9 @@ CREATE TABLE users (
         AND last_name !~ '[\x01-\x1f\x7f-\x9f]'
     )
 );
+
+CREATE INDEX users_search_text_idx
+    ON users USING gin (search_text gin_trgm_ops) WHERE archived_at IS NULL;
 
 CREATE UNIQUE INDEX users_username_key ON users (username) WHERE archived_at IS NULL;
 -- Managed-file purge proves a profile picture is unreferenced before removal.
@@ -462,6 +503,8 @@ CREATE TABLE invitations (
     accepted_class_member_id varchar(26),
     accepted_academic_unit_member_id varchar(26),
     accepted_role_binding_id varchar(26),
+    -- What search matches: see proctor_fold.
+    search_text text GENERATED ALWAYS AS (proctor_fold(target_email || ' ' || suggested_display_name || ' ' || suggested_first_name || ' ' || suggested_last_name)) STORED,
     CONSTRAINT invitations_package_check CHECK (
         (purpose = 'student_class' AND class_id IS NOT NULL AND academic_period_id IS NOT NULL
             AND academic_unit_id IS NULL AND role_id IS NULL AND role_actions = '{}' AND scope_type = 'class' AND scope_id = class_id) OR
@@ -494,6 +537,9 @@ CREATE TABLE invitations (
         (accepted_at IS NULL OR (accepted_at >= created_at AND accepted_at < expires_at))
     )
 );
+
+CREATE INDEX invitations_search_text_idx
+    ON invitations USING gin (search_text gin_trgm_ops);
 
 CREATE UNIQUE INDEX invitations_pending_student_period_key
     ON invitations (target_email, academic_period_id)
@@ -578,6 +624,8 @@ CREATE TABLE onboarding_imports (
     expires_at timestamptz NOT NULL,
     finished_at timestamptz,
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    -- What search matches: see proctor_fold.
+    search_text text GENERATED ALWAYS AS (proctor_fold(COALESCE(file_name, ''))) STORED,
     CONSTRAINT onboarding_imports_progression_package_check CHECK (
         (mode = 'student_progression' AND source_period_id IS NOT NULL AND source_class_id IS NOT NULL AND
          destination_period_id IS NOT NULL AND destination_class_id IS NOT NULL AND
@@ -609,6 +657,9 @@ CREATE TABLE onboarding_imports (
         (finished_at IS NULL OR finished_at >= created_at)
     )
 );
+
+CREATE INDEX onboarding_imports_search_text_idx
+    ON onboarding_imports USING gin (search_text gin_trgm_ops) WHERE file_name IS NOT NULL;
 
 CREATE UNIQUE INDEX onboarding_imports_active_scope_idx
     ON onboarding_imports (mode, scope_type, scope_id)
@@ -1587,8 +1638,13 @@ CREATE TABLE roles (
     -- The person who last created, changed or archived the Role. Built-in
     -- roles change only with the server, so theirs stays empty.
     updated_by_user_id varchar(26) REFERENCES users(id),
+    -- What search matches: see proctor_fold.
+    search_text text GENERATED ALWAYS AS (proctor_fold(name || ' ' || display_name)) STORED,
     CONSTRAINT roles_lifecycle_check CHECK (updated_at >= created_at)
 );
+
+CREATE INDEX roles_search_text_idx
+    ON roles USING gin (search_text gin_trgm_ops) WHERE archived_at IS NULL;
 
 -- Removing a User checks the roles they last changed.
 CREATE INDEX roles_updated_by_user_id_idx

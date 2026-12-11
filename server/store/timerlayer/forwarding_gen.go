@@ -469,8 +469,17 @@ const (
 	methodSealForSittingClose                      methodName = "seal_for_sitting_close"
 	methodSealNativeDelivery                       methodName = "seal_native_delivery"
 	methodSearch                                   methodName = "search"
+	methodSearchAcademicPeriods                    methodName = "search_academic_periods"
+	methodSearchAcademicUnits                      methodName = "search_academic_units"
 	methodSearchByAcademicUnit                     methodName = "search_by_academic_unit"
 	methodSearchByProgramme                        methodName = "search_by_programme"
+	methodSearchClasses                            methodName = "search_classes"
+	methodSearchInvitations                        methodName = "search_invitations"
+	methodSearchOnboardingImports                  methodName = "search_onboarding_imports"
+	methodSearchProgrammeLevels                    methodName = "search_programme_levels"
+	methodSearchProgrammes                         methodName = "search_programmes"
+	methodSearchRoles                              methodName = "search_roles"
+	methodSearchUsers                              methodName = "search_users"
 	methodSearchVisible                            methodName = "search_visible"
 	methodSeed                                     methodName = "seed"
 	methodSetDisabled                              methodName = "set_disabled"
@@ -650,6 +659,8 @@ type timedStores struct {
 	servingNodeLeaseOnce           sync.Once
 	commandOutcome                 store.CommandOutcomeStore
 	commandOutcomeOnce             sync.Once
+	search                         store.SearchStore
+	searchOnce                     sync.Once
 }
 
 type timedInstitutionStore struct {
@@ -990,6 +1001,11 @@ type timedServingNodeLeaseStore struct {
 type timedCommandOutcomeStore struct {
 	layer *Layer
 	next  store.CommandOutcomeStore
+}
+
+type timedSearchStore struct {
+	layer *Layer
+	next  store.SearchStore
 }
 
 func (l *Layer) Institution() store.InstitutionStore {
@@ -1670,6 +1686,16 @@ func (l *Layer) CommandOutcome() store.CommandOutcomeStore {
 		}
 	})
 	return l.stores.commandOutcome
+}
+
+func (l *Layer) Search() store.SearchStore {
+	l.stores.searchOnce.Do(func() {
+		next := l.next.Search()
+		if next != nil {
+			l.stores.search = &timedSearchStore{layer: l, next: next}
+		}
+	})
+	return l.stores.search
 }
 
 func (l *Layer) Ping(arg0 context.Context) error {
@@ -5590,6 +5616,60 @@ func (s *timedCommandOutcomeStore) DeleteExpired(arg0 context.Context, arg1 int)
 	})
 }
 
+func (s *timedSearchStore) SearchUsers(arg0 context.Context, arg1 store.SearchQuery, arg2 store.UserVisibilityScope) ([]store.UserSearchHit, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSearch, methodSearchUsers), func(callCtx context.Context) ([]store.UserSearchHit, error) {
+		return s.next.SearchUsers(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedSearchStore) SearchClasses(arg0 context.Context, arg1 store.SearchQuery, arg2 store.ClassVisibilityScope) ([]store.ClassSearchHit, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSearch, methodSearchClasses), func(callCtx context.Context) ([]store.ClassSearchHit, error) {
+		return s.next.SearchClasses(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedSearchStore) SearchAcademicUnits(arg0 context.Context, arg1 store.SearchQuery, arg2 store.AcademicSubtreeScope) ([]store.AcademicUnitSearchHit, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSearch, methodSearchAcademicUnits), func(callCtx context.Context) ([]store.AcademicUnitSearchHit, error) {
+		return s.next.SearchAcademicUnits(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedSearchStore) SearchProgrammes(arg0 context.Context, arg1 store.SearchQuery, arg2 store.AcademicSubtreeScope) ([]store.ProgrammeSearchHit, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSearch, methodSearchProgrammes), func(callCtx context.Context) ([]store.ProgrammeSearchHit, error) {
+		return s.next.SearchProgrammes(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedSearchStore) SearchProgrammeLevels(arg0 context.Context, arg1 store.SearchQuery, arg2 store.AcademicSubtreeScope) ([]store.ProgrammeLevelSearchHit, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSearch, methodSearchProgrammeLevels), func(callCtx context.Context) ([]store.ProgrammeLevelSearchHit, error) {
+		return s.next.SearchProgrammeLevels(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedSearchStore) SearchAcademicPeriods(arg0 context.Context, arg1 store.SearchQuery, arg2 store.AcademicPeriodVisibilityScope) ([]store.AcademicPeriodSearchHit, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSearch, methodSearchAcademicPeriods), func(callCtx context.Context) ([]store.AcademicPeriodSearchHit, error) {
+		return s.next.SearchAcademicPeriods(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedSearchStore) SearchRoles(arg0 context.Context, arg1 store.SearchQuery) ([]store.RoleSearchHit, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSearch, methodSearchRoles), func(callCtx context.Context) ([]store.RoleSearchHit, error) {
+		return s.next.SearchRoles(callCtx, arg1)
+	})
+}
+
+func (s *timedSearchStore) SearchInvitations(arg0 context.Context, arg1 store.SearchQuery, arg2 store.InvitationVisibilityScope) ([]store.InvitationSearchHit, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSearch, methodSearchInvitations), func(callCtx context.Context) ([]store.InvitationSearchHit, error) {
+		return s.next.SearchInvitations(callCtx, arg1, arg2)
+	})
+}
+
+func (s *timedSearchStore) SearchOnboardingImports(arg0 context.Context, arg1 store.SearchQuery, arg2 store.OnboardingImportVisibilityScope) ([]store.OnboardingImportSearchHit, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateSearch, methodSearchOnboardingImports), func(callCtx context.Context) ([]store.OnboardingImportSearchHit, error) {
+		return s.next.SearchOnboardingImports(callCtx, arg1, arg2)
+	})
+}
+
 var (
 	_ store.Store                           = (*Layer)(nil)
 	_ store.InstitutionStore                = (*timedInstitutionStore)(nil)
@@ -5660,4 +5740,5 @@ var (
 	_ store.ClusterDiscoveryStore           = (*timedClusterDiscoveryStore)(nil)
 	_ store.ServingNodeLeaseStore           = (*timedServingNodeLeaseStore)(nil)
 	_ store.CommandOutcomeStore             = (*timedCommandOutcomeStore)(nil)
+	_ store.SearchStore                     = (*timedSearchStore)(nil)
 )

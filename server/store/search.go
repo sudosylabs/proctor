@@ -141,6 +141,8 @@ type InvitationSearchHit struct {
 	ID          model.InvitationID
 	Purpose     model.InvitationPurpose
 	State       model.InvitationState
+	ScopeType   model.RoleScopeType
+	ScopeID     string
 	TargetEmail string
 	DisplayName string
 	CreatedAt   time.Time

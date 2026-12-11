@@ -114,7 +114,7 @@ func searchCase(whens []searchWhen, otherwise, alias string) sq.Sqlizer {
 // failedSearchSQL carries a rendering error to the statement that uses it.
 type failedSearchSQL struct{ err error }
 
-func (f failedSearchSQL) ToSql() (string, []any, error) { return "", nil, f.err }
+func (f failedSearchSQL) ToSql() (string, []any, error) { return "", nil, f.err } //nolint:revive,staticcheck // squirrel.Sqlizer names it
 
 // quoteSearchField quotes a field name the code itself declares; it never
 // carries caller input.

@@ -379,6 +379,7 @@ var applicationErrorMappings = map[string]applicationErrorMapping{
 	"role_binding.scope_member_required":                          {status: http.StatusConflict},
 	"role_binding.system_admin_scope_invalid":                     {status: http.StatusBadRequest},
 	"search.query.invalid":                                        {status: http.StatusBadRequest},
+	"search.rate_limited":                                         {status: http.StatusTooManyRequests, retryAfter: 1},
 	"service.busy":                                                {status: http.StatusServiceUnavailable, retryAfter: 1},
 	"session.desktop_named_by_registration":                       {status: http.StatusConflict},
 	"session.id.invalid":                                          {status: http.StatusBadRequest},

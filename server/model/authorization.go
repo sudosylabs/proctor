@@ -945,6 +945,7 @@ var actionDefinitions = map[Action]ActionDefinition{
 	ActionRoleSystemAdminReconcile:                {Action: ActionRoleSystemAdminReconcile, AuditKind: AuditKindChange, EventOnly: true},
 	ActionInvitationAccept:                        {Action: ActionInvitationAccept, AuditKind: AuditKindChange, EventOnly: true},
 	ActionUserSearch:                              {Action: ActionUserSearch, AuditKind: AuditKindRead, EventOnly: true, AcademicAudit: true},
+	ActionSearch:                                  {Action: ActionSearch, AuditKind: AuditKindRead, EventOnly: true},
 	ActionUserSettingsReplace:                     {Action: ActionUserSettingsReplace, AuditKind: AuditKindChange, EventOnly: true},
 	ActionDesktopRegistrationRename:               {Action: ActionDesktopRegistrationRename, AuditKind: AuditKindChange, EventOnly: true},
 	ActionPersonalAccessTokenCreate:               {Action: ActionPersonalAccessTokenCreate, AuditKind: AuditKindChange, EventOnly: true},

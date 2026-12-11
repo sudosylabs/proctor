@@ -1635,6 +1635,7 @@ components:
         - route.method_not_allowed
         - route.not_found
         - search.query.invalid
+        - search.rate_limited
         - server.internal
         - service.busy
         - session.desktop_named_by_registration
@@ -1786,6 +1787,7 @@ components:
         - role.view
         - role_binding.manage
         - role_binding.view
+        - search.run
         - server_settings.manage
         - session.manage
         - session.view

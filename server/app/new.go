@@ -209,10 +209,11 @@ func New(deps Dependencies) (*App, error) {
 	}
 
 	searches := search.New(search.Dependencies{
-		Exams:              exams.authoring,
-		Users:              users,
-		ClassAuthorization: authorizer,
-		Classes:            deps.Store.Class(),
+		Authorizer: authorizer,
+		Store:      deps.Store.Search(),
+		Users:      deps.Store.User(),
+		Exams:      exams.authoring,
+		Now:        time.Now,
 	})
 	counts := administration.NewCounts(administrationCountsDependencies(onboardingPorts, runtime, identities))
 

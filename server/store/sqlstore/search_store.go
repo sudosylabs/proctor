@@ -379,7 +379,7 @@ func (s SQLSearchStore) SearchInvitations(
 		return nil, err
 	}
 	selection := s.getQueryBuilder().
-		Select("id", "purpose", "state", "target_email", "suggested_display_name", "created_at", "expires_at").
+		Select("id", "purpose", "state", "scope_type", "scope_id", "target_email", "suggested_display_name", "created_at", "expires_at").
 		From("invitations").Where(sq.Expr(conditions, args...))
 	rank := searchRank{
 		text:   "search_text",
@@ -391,6 +391,8 @@ func (s SQLSearchStore) SearchInvitations(
 		ID          string    `db:"id"`
 		Purpose     string    `db:"purpose"`
 		State       string    `db:"state"`
+		ScopeType   string    `db:"scope_type"`
+		ScopeID     string    `db:"scope_id"`
 		TargetEmail string    `db:"target_email"`
 		DisplayName string    `db:"suggested_display_name"`
 		CreatedAt   time.Time `db:"created_at"`
@@ -403,7 +405,8 @@ func (s SQLSearchStore) SearchInvitations(
 	hits := make([]store.InvitationSearchHit, 0, len(rows))
 	for _, row := range rows {
 		hits = append(hits, store.InvitationSearchHit{SearchMatch: row.match(), ID: model.InvitationID(row.ID),
-			Purpose: model.InvitationPurpose(row.Purpose), State: model.InvitationState(row.State), TargetEmail: row.TargetEmail,
+			Purpose: model.InvitationPurpose(row.Purpose), State: model.InvitationState(row.State),
+			ScopeType: model.RoleScopeType(row.ScopeType), ScopeID: row.ScopeID, TargetEmail: row.TargetEmail,
 			DisplayName: row.DisplayName, CreatedAt: model.TimeUTC(row.CreatedAt), ExpiresAt: model.TimeUTC(row.ExpiresAt)})
 	}
 	return hits, nil

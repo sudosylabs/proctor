@@ -473,6 +473,7 @@ var auditActionSummaryVariables = map[model.Action][]string{
 	model.ActionUserMFAReset:                            {"Actor", "Resource"},
 	model.ActionUserProfilePictureManage:                {"Actor", "Resource"},
 	model.ActionUserSearch:                              {"Actor"},
+	model.ActionSearch:                                  {"Actor"},
 	model.ActionUserSettingsReplace:                     {"Actor"},
 	model.ActionUserView:                                {"Actor", "Resource"},
 }

@@ -25,6 +25,9 @@ Proctor is a multi-module repository with licenses applied by directory.
 - [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) is adapted from Contributor
   Covenant 3.0 and is licensed separately under CC-BY-SA-4.0 as declared in
   that file.
+- Original Proctor diagrams and product screenshots listed in
+  [the documentation asset registry](docs/public/assets.json) follow the
+  repository documentation license, AGPL-3.0-only.
 - Third-party dependencies remain under their respective licenses.
 
 ## File headers and copied source

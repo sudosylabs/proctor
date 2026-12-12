@@ -17,6 +17,10 @@ import (
 	"github.com/sudosylabs/proctor/server/settings"
 )
 
+// ListenersPerNode counts the dedicated Job and settings connections
+// outside the application and control pools.
+const ListenersPerNode = 2
+
 // DatabaseCapacity describes the installation-wide connection budget on the main PostgreSQL server.
 type DatabaseCapacity struct {
 	Nodes    int64 `db:"nodes"`

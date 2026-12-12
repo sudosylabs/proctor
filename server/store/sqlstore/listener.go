@@ -16,12 +16,13 @@ import (
 	"time"
 
 	"github.com/lib/pq"
+
+	"github.com/sudosylabs/proctor/server/store"
 )
 
 const (
-	// ListenersPerNode counts the dedicated Job and settings connections
-	// outside the application and control pools.
-	ListenersPerNode = 2
+	// ListenersPerNode is the connection budget for the dedicated listeners.
+	ListenersPerNode = store.ListenersPerNode
 
 	// PoolListener names both dedicated connections in pg_stat_activity.
 	PoolListener             = "proctor-listener"

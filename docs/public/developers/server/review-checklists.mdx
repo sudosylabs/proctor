@@ -13,6 +13,67 @@ checks that cross boundaries. A checklist helps your judgment. It doesn't
 replace reading the current code, the tests and the contract that owns the
 behavior.
 
+## Trace one examination change
+
+Before review, fill in one row for each obligation below. Name the code and
+the regression test, or say why the feature leaves that part unchanged.
+Start with the command that changes the record. Follow each way the record
+can be read, copied or retired.
+
+| Obligation | Evidence to bring to review |
+| --- | --- |
+| Entry | HTTP operation, socket command, CLI or Job and its public contract |
+| Principal and assurance | Credential class, assurance and behaviour on expiry |
+| Authority | Use case, action, resource and any recheck under lock |
+| Durable state | Store guarantee, constraints, numbered migration and upgrade test |
+| Concurrent changes | Lock order, revision, generation and authoritative time |
+| Audit | Safe fields and outcome if the audit write fails |
+| Idempotency | Command identity, bounded replay result and one-time effects |
+| Outbox | Committed fact, subscriber key, retry and recovery |
+| Realtime | Audience, fallback read and what happens if a wake is lost |
+| Review | Who sees the record, when and after which corrections |
+| Export | Authorisation, snapshot membership, redaction and expiry |
+| Retention | Categories, holds, references, retirement and physical deletion |
+| Operations | Bounded metrics, safe failure codes and recovery procedure |
+| Proof | Success, refusal, replay, competing writers and recovery after a restart |
+
+### Follow a Submission
+
+Start at `server/httpapi/exam_attempt_submission.go`. The Desktop request
+passes its principal and selection to `SubmitExamAttempt` in
+`app/exam/attempt/submission`. Follow the current candidate, connection and
+generation through preparation to `SQLExamSubmissionStore.Seal`. The Store
+checks the admitted intent, freezes the manifest and commits the terminal
+record. A retry of that intent gets the saved receipt. A different selection
+must earn its own admission.
+
+For a manager or the closing Job, read `exam_submission_manager_store.go`
+and `exam_submission_automatic_store.go` together. The locked
+`resolveSealEpisode` decision preserves an earlier interruption. Follow the
+settlement evidence into the Submission before reviewing notifications.
+Check `TestExamSubmissionStore`, `TestExamSubmissionSealWritesOneDomainEvent`
+and `TestDesktopExamAttemptNativeFlow` for the Store, outbox and client views.
+
+### Follow a membership change
+
+For a durable reaction, start with the committed Class membership change and
+the dispatch Job. Copy the pattern of `ClassMembershipSubscription` in
+`server/app/user/membership_events.go`. Choose a stable, unique subscriber key,
+decode the typed event and return the handler error so delivery can retry.
+Register the subscription through the feature's Job module as `UserModule`
+does in `app/jobs/modules.go`. Test a delivery where one subscriber accepts
+and another fails. The dispatcher checkpoints accepted keys. A handler can
+run twice if saving that checkpoint fails, so make duplicate delivery safe.
+See `TestDomainEventDispatchRemembersWhoAcceptedAndRetriesTheRest`.
+
+For an optional wake, follow `WorkspaceObserver` in
+`app/exam/environment/attempt_workspace.go`. Composition supplies a typed
+callback in `WorkspaceObservers`. A committed editor write wakes the owner.
+An environment write skips that wake to avoid a loop. The owner reads the
+Workspace again and can catch up even if the wake is lost. Exercise this
+with `TestOwnerSyncsTheWorkspaceBothWays`. If losing the wake would lose
+required work, commit a Job or fact with the change instead.
+
 ## Domain model
 
 - Does the name keep its exact Proctor meaning?
@@ -54,7 +115,7 @@ behavior.
   their own purpose?
 - Is retry limited to an operation that is explicitly safe to retry?
 - Do conformance tests and a PostgreSQL race test prove the guarantee?
-- Does migration work follow the current pre-release baseline policy?
+- Does the next numbered migration leave the frozen baseline intact?
 
 ## HTTP resource
 

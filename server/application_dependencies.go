@@ -57,7 +57,7 @@ func applicationDependencies(
 		return app.Dependencies{}, errors.New("mail template renderer is nil")
 	}
 
-	if err := mailRenderer.CheckReceipts(cfg.Mail); err != nil {
+	if err = mailRenderer.CheckReceipts(cfg.Mail); err != nil {
 		return app.Dependencies{}, fmt.Errorf("prepare submission receipts: %w", err)
 	}
 	assetFiles, err := runtimeAssetDirectory("templates")

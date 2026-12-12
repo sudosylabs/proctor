@@ -120,7 +120,8 @@ func (s *SQLExamExportStore) BeginBuild(ctx context.Context, input *store.ExamEx
 		}
 		var count int
 		if err = tx.Get(ctx, &count, `SELECT count(*) FROM retention_source_protections WHERE export_id=?
-            AND submission_id = ANY(?) AND category = ANY(?) AND expires_at > ?`, e.ID.String(), pq.Array(sources.submissions), pq.Array(categories), at); err != nil {
+            AND submission_id = ANY(?) AND category = ANY(?) AND expires_at > ?`,
+			e.ID.String(), pq.Array(sources.submissions), pq.Array(categories), at); err != nil {
 			return nil, err
 		}
 		if count != len(selected)*len(categories) {

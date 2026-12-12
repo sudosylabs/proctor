@@ -106,7 +106,7 @@ func TestExportSnapshotBatches(t *testing.T) {
 	ctx := t.Context()
 	tx, err := db.GetMaster().Begin(ctx)
 	require.NoError(t, err)
-	defer tx.Rollback()
+	defer func() { require.NoError(t, tx.Rollback()) }()
 	selected := make([]store.ExamSubmissionAuthorization, model.ExamExportMaximumSubmissions)
 	for i := range selected {
 		selected[i] = store.ExamSubmissionAuthorization{SubmissionID: model.NewSubmissionID(), AttemptID: model.NewExamAttemptID(), CandidateUserID: model.NewUserID()}

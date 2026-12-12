@@ -46,7 +46,10 @@ func (m *liveMail) Close() error { return nil }
 
 func bindMailSettings(capabilities constructionCapabilities, cfg config.Mail, renderer *mail.TemplateRenderer, ring *secretseal.Sealer) *liveMail {
 	live := &liveMail{}
-	live.current.Store(&mailSettingsSnapshot{transport: capabilities.mailer, renderer: renderer, sealer: ring, supportAddress: cfg.SupportAddress, messageIDDomain: cfg.SMTP.MessageIDDomain})
+	live.current.Store(&mailSettingsSnapshot{
+		transport: capabilities.mailer, renderer: renderer, sealer: ring,
+		supportAddress: cfg.SupportAddress, messageIDDomain: cfg.SMTP.MessageIDDomain,
+	})
 	capabilities.configuration.AddCategoryListener("Mail", func(_, next config.Config) error {
 		if err := renderer.CheckReceipts(next.Mail); err != nil {
 			return err
@@ -73,7 +76,10 @@ func bindMailSettings(capabilities constructionCapabilities, cfg config.Mail, re
 				return err
 			}
 		}
-		live.current.Store(&mailSettingsSnapshot{transport: transport, renderer: presentation, sealer: sealer, supportAddress: next.Mail.SupportAddress, messageIDDomain: next.Mail.SMTP.MessageIDDomain})
+		live.current.Store(&mailSettingsSnapshot{
+			transport: transport, renderer: presentation, sealer: sealer,
+			supportAddress: next.Mail.SupportAddress, messageIDDomain: next.Mail.SMTP.MessageIDDomain,
+		})
 		return nil
 	})
 	return live

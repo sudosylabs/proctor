@@ -175,7 +175,10 @@ func captureExamExportSnapshot(ctx context.Context, tx sqlxExecutor, e *model.Ex
 	return encoded, nil
 }
 
-func (s *exportSelection) captureCollections(ctx context.Context, tx sqlxExecutor, records []map[string]any, category string, queries []exportCollection) error {
+func (s *exportSelection) captureCollections(
+	ctx context.Context, tx sqlxExecutor, records []map[string]any,
+	category string, queries []exportCollection,
+) error {
 	groups := make([]map[string][]json.RawMessage, len(records))
 	for i := range records {
 		groups[i] = make(map[string][]json.RawMessage, len(queries))

@@ -5619,12 +5619,12 @@ CREATE TABLE retired_execution_grants (
     host_revision bigint NOT NULL CHECK (host_revision >= 0),
     grant_id varchar(128) NOT NULL,
     retry_at timestamptz NOT NULL,
-    PRIMARY KEY (exam_attempt_id, incarnation),
+    PRIMARY KEY (exam_attempt_id, incarnation, host),
     CONSTRAINT retired_execution_grants_exam_attempt_id_canonical_check CHECK (exam_attempt_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$')
 );
 
 CREATE INDEX retired_execution_grants_due_idx
-    ON retired_execution_grants (retry_at, exam_attempt_id, incarnation);
+    ON retired_execution_grants (retry_at, exam_attempt_id, incarnation, host);
 CREATE INDEX exam_attempt_environments_sitting_idx ON exam_attempt_environments (exam_sitting_id);
 CREATE INDEX exam_attempt_environments_profile_idx ON exam_attempt_environments (environment_profile_id);
 CREATE INDEX exam_attempt_environments_live_idx ON exam_attempt_environments (exam_attempt_id)

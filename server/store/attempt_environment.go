@@ -181,8 +181,8 @@ type AttemptEnvironmentStore interface {
 	ApplyFact(context.Context, model.AttemptEnvironmentFact) (*AttemptEnvironmentFactResult, error)
 	Get(context.Context, model.ExamAttemptID) (*model.AttemptEnvironment, error)
 	SaveOwner(context.Context, *AttemptEnvironmentOwnerSave) (*model.AttemptEnvironment, error)
-	// QueueSupersededGrants admits only observed grants for a known
-	// Attempt whose saved incarnation has advanced past that grant.
+	// QueueSupersededGrants queues older incarnations and copies of the
+	// current grant on hosts other than its committed owner.
 	QueueSupersededGrants(context.Context, *ObservedExecutionGrants) error
 	// ClaimRetiredGrants reserves a bounded batch for one minute. Unconfirmed
 	// grants are automatically eligible again after a crash or a failed call.

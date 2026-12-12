@@ -152,3 +152,48 @@ func TestRetiredExecutionGrantSurvivesOwnerAndCleanupFailure(t *testing.T) {
 	require.Equal(t, advanced.GrantID, winner.GrantID)
 	require.Equal(t, advanced.Revision, winner.Revision)
 }
+
+func TestInventoryQueuesOnlyNonOwnerCopiesOfCurrentGrant(t *testing.T) {
+	t.Parallel()
+	db := openTestStore(t)
+	resetTestStore(t, db)
+	ctx := t.Context()
+	lease, access := storetest.NewAttemptEnvironmentOwnerFixture(t, ctx, db)
+	environments := db.AttemptEnvironment()
+	current, err := environments.Get(ctx, access.AttemptID)
+	require.NoError(t, err)
+	id := model.AttemptEnvironmentGrantID(access.AttemptID, current.Incarnation)
+	observe := func(host string) store.RetiredExecutionGrant {
+		t.Helper()
+		require.NoError(t, environments.QueueSupersededGrants(ctx, &store.ObservedExecutionGrants{
+			Host: host, HostRevision: 17, GrantIDs: []string{id},
+		}))
+		return store.RetiredExecutionGrant{AttemptID: access.AttemptID, Incarnation: current.Incarnation,
+			Host: host, HostRevision: 17, GrantID: id}
+	}
+	claim := func() []store.RetiredExecutionGrant {
+		t.Helper()
+		grants, claimErr := environments.ClaimRetiredGrants(ctx)
+		require.NoError(t, claimErr)
+		return grants
+	}
+	observe("a")
+	require.Empty(t, claim(), "placement is still undecided")
+	current.Host, current.HostRevision, current.Epoch, current.GrantID = "b", 17, "epoch", id
+	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{
+		Lease: lease, ExpectedRevision: current.Revision, Environment: *current,
+	})
+	require.NoError(t, err)
+	observe("b")
+	require.Empty(t, claim(), "the recorded owner keeps the grant")
+	a := observe("a")
+	observe("a")
+	c := observe("c")
+	require.ElementsMatch(t, []store.RetiredExecutionGrant{a, c}, claim())
+	require.NoError(t, environments.ConfirmGrantRevoked(ctx, a))
+	storetest.AdvanceClock(t, db, time.Minute)
+	require.Equal(t, []store.RetiredExecutionGrant{c}, claim())
+	require.NoError(t, environments.ConfirmGrantRevoked(ctx, c))
+	storetest.AdvanceClock(t, db, time.Minute)
+	require.Empty(t, claim())
+}

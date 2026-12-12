@@ -55,8 +55,8 @@ func retireExecutionGrant(ctx context.Context, tx *sqlxTxWrapper, current, next 
 	return nil
 }
 
-// QueueSupersededGrants uses the committed incarnation to identify orphaned
-// grants. Absence of a row never proves ownership.
+// QueueSupersededGrants recovers copies left by a timed-out Ensure. A NULL
+// host leaves the current incarnation alone until placement commits.
 func (s SQLAttemptEnvironmentStore) QueueSupersededGrants(ctx context.Context, observed *store.ObservedExecutionGrants) error {
 	if observed == nil || observed.Host == "" || len(observed.Host) > 63 || observed.HostRevision < 0 ||
 		len(observed.GrantIDs) > store.MaximumObservedGrants {
@@ -80,11 +80,12 @@ func (s SQLAttemptEnvironmentStore) QueueSupersededGrants(ctx context.Context, o
 		SELECT g.attempt, g.generation, ?, ?, g.attempt || '.' || g.generation, `+sqlClockNow+`
 		FROM unnest(?::varchar[], ?::bigint[]) AS g(attempt, generation)
 		JOIN exam_attempt_environments e ON e.exam_attempt_id=g.attempt
-		WHERE e.incarnation > g.generation
-			AND e.grant_id IS DISTINCT FROM (g.attempt || '.' || g.generation)
-		ON CONFLICT (exam_attempt_id, incarnation) DO NOTHING`,
+		WHERE (e.incarnation > g.generation
+			AND e.grant_id IS DISTINCT FROM (g.attempt || '.' || g.generation))
+			OR (e.incarnation = g.generation AND e.host <> ?)
+		ON CONFLICT (exam_attempt_id, incarnation, host) DO NOTHING`,
 		observed.Host, observed.HostRevision, s.GetMaster().clock().offsetMicroseconds(),
-		pq.Array(attempts), pq.Array(incarnations))
+		pq.Array(attempts), pq.Array(incarnations), observed.Host)
 	if err != nil {
 		return fmt.Errorf("queue superseded execution grants: %w", err)
 	}
@@ -103,12 +104,12 @@ func (s SQLAttemptEnvironmentStore) ClaimRetiredGrants(ctx context.Context) ([]s
 	}
 	offset := s.GetMaster().clock().offsetMicroseconds()
 	err := s.GetMaster().Select(ctx, &rows, `WITH due AS (
-			SELECT exam_attempt_id, incarnation FROM retired_execution_grants
+			SELECT exam_attempt_id, incarnation, host FROM retired_execution_grants
 			WHERE retry_at <= `+sqlClockNow+`
-			ORDER BY retry_at, exam_attempt_id, incarnation LIMIT 16 FOR UPDATE SKIP LOCKED
+			ORDER BY retry_at, exam_attempt_id, incarnation, host LIMIT 16 FOR UPDATE SKIP LOCKED
 		)
 		UPDATE retired_execution_grants g SET retry_at = `+sqlClockNow+` + interval '1 minute'
-		FROM due WHERE g.exam_attempt_id = due.exam_attempt_id AND g.incarnation = due.incarnation
+		FROM due WHERE g.exam_attempt_id = due.exam_attempt_id AND g.incarnation = due.incarnation AND g.host = due.host
 		RETURNING g.exam_attempt_id, g.incarnation, g.host, g.host_revision, g.grant_id`, offset, offset)
 	if err != nil {
 		return nil, fmt.Errorf("claim retired execution grants: %w", err)

@@ -151,8 +151,13 @@ window. Schedule the change outside active Sittings.
   admission lacks the command digest needed to finish after the deadline.
   An open Sitting can admit a new request.
 - Compare execution host inventory with the running installation. Keep old
-  hosts available for pending revocations. The new cleanup queue cannot
-  reconstruct grant identities the old version already discarded.
+  hosts available for pending revocations. Proctor can recover an older
+  grant from a configured host when it can verify a newer incarnation in
+  PostgreSQL. Reconcile unknown grant IDs, missing Attempt records and
+  unreachable or removed hosts before retiring the old infrastructure.
+- Let CSV uploads finish before stopping the nodes. Allow pending cleanup
+  to complete before a rollback removes upload reservations. Preserve
+  staged files with the database until their ownership is resolved.
 - Record outstanding export requests by identifier. The privacy migration
   withdraws queued and ready exports containing integrity records. Queued
   audit exports also fail because their original membership can't be proven.

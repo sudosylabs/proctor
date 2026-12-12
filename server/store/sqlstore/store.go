@@ -177,6 +177,7 @@ type SQLStoreStores struct {
 	servingNodeLease           store.ServingNodeLeaseStore
 	commandOutcome             store.CommandOutcomeStore
 	search                     store.SearchStore
+	recentItem                 store.RecentItemStore
 }
 
 // SQLStore owns PostgreSQL connections and all concrete model stores.
@@ -336,6 +337,7 @@ func New(ctx context.Context, settings Settings) (*SQLStore, error) {
 	sqlStore.stores.servingNodeLease = newSQLServingNodeLeaseStore(sqlStore)
 	sqlStore.stores.commandOutcome = newSQLCommandOutcomeStore(sqlStore)
 	sqlStore.stores.search = newSQLSearchStore(sqlStore)
+	sqlStore.stores.recentItem = newSQLRecentItemStore(sqlStore)
 	sqlStore.stores.domainEvent = newSQLDomainEventStore(sqlStore)
 	sqlStore.stores.notification = newSQLNotificationStore(sqlStore)
 	return sqlStore, nil
@@ -608,6 +610,8 @@ func (ss *SQLStore) ServingNodeLease() store.ServingNodeLeaseStore {
 func (ss *SQLStore) CommandOutcome() store.CommandOutcomeStore { return ss.stores.commandOutcome }
 
 func (ss *SQLStore) Search() store.SearchStore { return ss.stores.search }
+
+func (ss *SQLStore) RecentItem() store.RecentItemStore { return ss.stores.recentItem }
 
 // DomainEvent returns the domain-event outbox adapter.
 func (ss *SQLStore) DomainEvent() store.DomainEventStore { return ss.stores.domainEvent }

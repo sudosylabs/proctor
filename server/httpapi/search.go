@@ -42,11 +42,12 @@ func (i searchItemResponse) MarshalJSON() ([]byte, error) {
 	return json.Marshal(i.variant)
 }
 
-// searchItemHeadResponse leads every variant.
+// searchItemHeadResponse leads every variant. A recent item matched
+// nothing, so it has no matched.
 type searchItemHeadResponse struct {
 	Type    string `json:"type"`
 	ID      string `json:"id"`
-	Matched string `json:"matched"`
+	Matched string `json:"matched,omitempty"`
 }
 
 // searchUserItemResponse names the user and what the directory row shows of

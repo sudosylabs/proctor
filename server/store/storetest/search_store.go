@@ -26,6 +26,7 @@ func TestSearchStore(t *testing.T, ss store.Store) {
 	t.Run("FoldsAccentsAndPunctuation", func(t *testing.T) { testSearchFoldsAccentsAndPunctuation(t, ss) })
 	t.Run("MatchesEmailAndDisabledUsersOnlyInstitutionWide", func(t *testing.T) { testSearchUserInstitutionWideFields(t, ss) })
 	t.Run("KeepsAcademicStructureToItsScope", func(t *testing.T) { testSearchAcademicScope(t, ss) })
+	t.Run("LooksUpItemsThroughTheSameVisibility", func(t *testing.T) { testSearchLookup(t, ss) })
 	t.Run("RefusesAnUnboundedQuery", func(t *testing.T) { testSearchRefusesUnboundedQuery(t, ss) })
 }
 
@@ -172,6 +173,33 @@ func testSearchAcademicScope(t *testing.T, ss store.Store) {
 	require.Equal(t, unit.DisplayName, units[0].ParentName)
 }
 
+func testSearchLookup(t *testing.T, ss store.Store) {
+	ctx := context.Background()
+	token := searchToken()
+	first := searchUser(t, ctx, ss, "a-"+token, "First "+token)
+	second := searchUser(t, ctx, ss, "b-"+token, "Second "+token)
+	lookup := store.NewSearchLookup([]string{second.ID.String(), model.NewID(), first.ID.String()})
+
+	hits, err := ss.Search().SearchUsers(ctx, lookup, everyUser)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []model.UserID{first.ID, second.ID}, searchedUserIDs(t, hits), "an unknown ID is left out")
+	require.Empty(t, hits[0].Matched, "a lookup matched no field")
+
+	hidden, err := ss.Search().SearchUsers(ctx, lookup, store.UserVisibilityScope{
+		AcademicUnitRootIDs: []model.AcademicUnitID{model.NewAcademicUnitID()}, ActiveAt: model.NowUTC()})
+	require.NoError(t, err)
+	require.Empty(t, hidden, "a lookup keeps to the same visibility as a search")
+
+	unit, programme := saveProgrammeParents(t, ctx, ss, "prog-"+token)
+	programmeLookup := store.NewSearchLookup([]string{programme.ID.String()})
+	programmes, err := ss.Search().SearchProgrammes(ctx, programmeLookup, store.AcademicSubtreeScope{AcademicUnitRootIDs: []model.AcademicUnitID{unit.ID}})
+	require.NoError(t, err)
+	require.Len(t, programmes, 1)
+	programmes, err = ss.Search().SearchProgrammes(ctx, programmeLookup, store.AcademicSubtreeScope{AcademicUnitRootIDs: []model.AcademicUnitID{model.NewAcademicUnitID()}})
+	require.NoError(t, err)
+	require.Empty(t, programmes)
+}
+
 func testSearchRefusesUnboundedQuery(t *testing.T, ss store.Store) {
 	ctx := context.Background()
 	for name, query := range map[string]store.SearchQuery{
@@ -179,6 +207,9 @@ func testSearchRefusesUnboundedQuery(t *testing.T, ss store.Store) {
 		"no limit":       store.NewSearchQuery("ada", 0),
 		"too many hits":  store.NewSearchQuery("ada", store.SearchMaximumLimit+1),
 		"too many words": store.NewSearchQuery("a b c d e f g h i", 5),
+		"empty lookup":   store.NewSearchLookup([]string{}),
+		"malformed ID":   store.NewSearchLookup([]string{"not-an-id"}),
+		"text and IDs":   {Text: "ada", Words: []string{"ada"}, IDs: []string{model.NewID()}, Limit: 1},
 	} {
 		_, err := ss.Search().SearchRoles(ctx, query)
 		var invalid *store.ErrInvalidInput

@@ -1615,6 +1615,8 @@ components:
         - programme.invalid
         - programme_level.conflict
         - programme_level.invalid
+        - recent_items.invalid
+        - recent_items.unavailable
         - request.invalid
         - request.too_large
         - resource.not_found

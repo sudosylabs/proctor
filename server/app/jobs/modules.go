@@ -107,13 +107,14 @@ func MailModule(deps MailDeliveryDependencies, sittings store.ExamSittingStore, 
 // OperationsModule registers shared maintenance and committed operator hints.
 func OperationsModule(
 	outcomes store.CommandOutcomeStore,
+	recentItems store.RecentItemStore,
 	queue store.JobStore,
 	recorder job.Recorder,
 	changes *JobChangePublisher,
 	now func() time.Time,
 ) job.Module {
 	module := job.Module{
-		Jobs:  []job.Registration{NewCommandOutcomeCleanup(outcomes, queue, now)},
+		Jobs:  []job.Registration{NewCommandOutcomeCleanup(outcomes, queue, now), NewRecentItemCleanup(recentItems, queue, now)},
 		Tasks: []job.PeriodicTask{NewLostAttemptSweepTask(queue, recorder)},
 	}
 	if changes != nil {

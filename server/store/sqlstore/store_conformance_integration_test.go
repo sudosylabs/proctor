@@ -199,6 +199,7 @@ func runLayerConformance(
 		{"RetentionPolicy", plain(storetest.TestRetentionPolicyStore)},
 		{"CommandOutcome", plain(storetest.TestCommandOutcomeStore)},
 		{"Search", plain(storetest.TestSearchStore)},
+		{"RecentItem", plain(storetest.TestRecentItemStore)},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -1828,4 +1829,33 @@ func refillDeliveryRate(sqlStore *SQLStore) storetest.DeliveryRateRefill {
 		require.NoError(t, err)
 		require.Equal(t, int64(1), refilled, "the Attempt has a delivery budget to refill")
 	}
+}
+
+func TestRecentItemsExpireAfterRetention(t *testing.T) {
+	t.Parallel()
+	persistence := openTestStore(t)
+	ctx := context.Background()
+	person := saveIntegrationUser(t, ctx, persistence, &model.User{
+		Username: "recent-items-" + strings.ToLower(model.NewID()[:8]),
+		Email:    "recent-items-" + strings.ToLower(model.NewID()[:8]) + "@example.test",
+	})
+	stale, fresh := model.NewID(), model.NewID()
+	require.NoError(t, persistence.RecentItem().Open(ctx, person.ID, "class", stale))
+	require.NoError(t, persistence.RecentItem().Open(ctx, person.ID, "class", fresh))
+	_, err := persistence.GetMaster().Exec(ctx,
+		"UPDATE user_recent_items SET opened_at = opened_at - interval '91 days' WHERE user_id = $1 AND item_id = $2",
+		person.ID.String(), stale)
+	require.NoError(t, err)
+
+	for {
+		deleted, deleteErr := persistence.RecentItem().DeleteExpired(ctx, 500)
+		require.NoError(t, deleteErr)
+		if deleted < 500 {
+			break
+		}
+	}
+	items, err := persistence.RecentItem().List(ctx, person.ID)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, fresh, items[0].ID)
 }

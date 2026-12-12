@@ -31,6 +31,7 @@ const (
 	parameterAssistantTag
 	parameterSettingsCategory
 	parameterHostname
+	parameterItemType
 )
 
 type pathPart interface {
@@ -104,6 +105,9 @@ func (p pathParameter) compile() (string, string, error) {
 	case parameterPluginID:
 		pattern = "[a-z][a-z0-9.-]{0,63}"
 		normalized = "plugin_id"
+	case parameterItemType:
+		pattern = "[a-z][a-z_]{0,31}"
+		normalized = "item_type"
 	default:
 		return "", "", fmt.Errorf("path parameter %q has unsupported parameter kind %d", p.name, p.kind)
 	}
@@ -122,7 +126,8 @@ type routePath struct {
 // with "/" and has no trailing slash. A plain segment is a canonical literal;
 // "{name}" is a canonical identifier parameter; "{name:uuid}",
 // "{name:sequence}" and "{name:provider}" select a canonical UUID, a positive
-// sequence number and a provider identifier.
+// sequence number and a provider identifier; "{name:item_type}" is a
+// lowercase type name such as academic_unit, which the use case checks.
 func path(template string) routePath {
 	parts, err := parsePathTemplate(template)
 	return routePath{parts: parts, err: err}
@@ -178,6 +183,8 @@ func parsePathTemplate(template string) ([]pathPart, error) {
 			parts = append(parts, pathParameter{name: name, kind: parameterAssistantTag})
 		case kind == "plugin":
 			parts = append(parts, pluginID(name))
+		case kind == "item_type":
+			parts = append(parts, pathParameter{name: name, kind: parameterItemType})
 		default:
 			return nil, fmt.Errorf("route template %q has unknown parameter kind %q", template, kind)
 		}

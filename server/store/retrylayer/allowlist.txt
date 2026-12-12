@@ -146,6 +146,7 @@ ClassStore.ListByProgrammeLevel                            always
 ClassStore.ListByAcademicPeriod                            always
 ClassStore.SearchByAcademicUnit                            always
 ClassStore.SearchVisible                                   always
+RecentItemStore.List                                       always
 ClassStore.GetAcademicUnitID                               always
 
 UserStore.Get                                              always

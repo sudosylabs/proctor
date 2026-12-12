@@ -231,7 +231,8 @@ components:
       type: string
       description: >-
         The field that matched, so a row can show it, such as `name`, `display_name`, `username`, `email`,
-        `file_name` or `title`. A close spelling names the field it was closest to.
+        `file_name` or `title`. A close spelling names the field it was closest to. Always present in search
+        results; absent from recent items.
     SearchUserItem:
       description: A User visible in the caller's User directory, with what its directory row shows. The email address is never included.
       type: object
@@ -239,7 +240,6 @@ components:
       required:
         - type
         - id
-        - matched
         - username
         - display_name
         - disabled
@@ -292,7 +292,6 @@ components:
       required:
         - type
         - id
-        - matched
         - name
         - display_name
         - programme_level_id
@@ -337,7 +336,6 @@ components:
       required:
         - type
         - id
-        - matched
         - name
         - display_name
       properties:
@@ -368,7 +366,6 @@ components:
       required:
         - type
         - id
-        - matched
         - name
         - display_name
         - academic_unit_id
@@ -401,7 +398,6 @@ components:
       required:
         - type
         - id
-        - matched
         - name
         - display_name
         - programme_id
@@ -434,7 +430,6 @@ components:
       required:
         - type
         - id
-        - matched
         - name
         - display_name
         - start_at
@@ -473,7 +468,6 @@ components:
       required:
         - type
         - id
-        - matched
         - name
         - display_name
         - built_in
@@ -511,7 +505,6 @@ components:
       required:
         - type
         - id
-        - matched
         - purpose
         - state
         - email
@@ -559,7 +552,6 @@ components:
       required:
         - type
         - id
-        - matched
         - mode
         - state
         - file_name
@@ -595,7 +587,6 @@ components:
       required:
         - type
         - id
-        - matched
         - title
         - academic_unit_id
       properties:

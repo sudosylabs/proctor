@@ -362,6 +362,8 @@ var applicationErrorMappings = map[string]applicationErrorMapping{
 	"programme.invalid":                                           {status: http.StatusBadRequest},
 	"programme_level.conflict":                                    {status: http.StatusConflict},
 	"programme_level.invalid":                                     {status: http.StatusBadRequest},
+	"recent_items.invalid":                                        {status: http.StatusBadRequest},
+	"recent_items.unavailable":                                    {status: http.StatusServiceUnavailable},
 	"request.invalid":                                             {status: http.StatusBadRequest},
 	"resource.not_found":                                          {status: http.StatusNotFound},
 	"retention.conflict":                                          {status: http.StatusConflict},

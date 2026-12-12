@@ -5471,6 +5471,39 @@ export const searchEntries = [
     "searchText": "markcurrentusernotificationread mark one notification read marks one notification in your inbox read and returns it. a notification that isn't in your inbox gives `resource.not_found`. sending the same request again changes nothing. users post /api/v1/users/me/notifications/{notification_id}/read principal_required none request.invalid resource.not_found notification.unavailable authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.csrf.invalid authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable"
   },
   {
+    "id": "operation:clearOwnRecentItems",
+    "kind": "endpoint",
+    "group": "Search",
+    "title": "Clear the caller's recent items",
+    "description": "Forgets every item the caller opened, on every device they use, such as before handing a shared computer to someone else. Another person's items are never touched. Nothing is audited.",
+    "href": "/api/reference/clear-own-recent-items",
+    "method": "DELETE",
+    "path": "/api/v1/users/me/recents",
+    "searchText": "clearownrecentitems clear the caller's recent items forgets every item the caller opened, on every device they use, such as before handing a shared computer to someone else. another person's items are never touched. nothing is audited. search delete /api/v1/users/me/recents principal_required none recent_items.unavailable authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid"
+  },
+  {
+    "id": "operation:listOwnRecentItems",
+    "kind": "endpoint",
+    "group": "Search",
+    "title": "List the caller's recent items",
+    "description": "Lists what the caller opened most recently, newest first, so a command palette can offer it on every device the person uses. Each item is read again through the visibility the caller's search of its type applies, and comes back in the shape search returns, without `matched`. An item the caller can no longer see is left out and forgotten. An item whose type could not be read in time is left out of this answer only. Only the caller's own items are ever returned, administrators included. Each person keeps their newest 20 items, an item is forgotten 90 days after it was last opened, and nothing about recent items is audited.",
+    "href": "/api/reference/list-own-recent-items",
+    "method": "GET",
+    "path": "/api/v1/users/me/recents",
+    "searchText": "listownrecentitems list the caller's recent items lists what the caller opened most recently, newest first, so a command palette can offer it on every device the person uses. each item is read again through the visibility the caller's search of its type applies, and comes back in the shape search returns, without `matched`. an item the caller can no longer see is left out and forgotten. an item whose type could not be read in time is left out of this answer only. only the caller's own items are ever returned, administrators included. each person keeps their newest 20 items, an item is forgotten 90 days after it was last opened, and nothing about recent items is audited. search get /api/v1/users/me/recents principal_required none request.invalid recent_items.unavailable authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable"
+  },
+  {
+    "id": "operation:openOwnRecentItem",
+    "kind": "endpoint",
+    "group": "Search",
+    "title": "Record that the caller opened an item",
+    "description": "Records that the caller opened the item now, moving it first among their recent items; the oldest beyond 20 is forgotten. Opening an item again is safe to repeat. Only the item's type and identifier are checked here: whether the caller may see it is decided each time the list is read. Nothing is audited.",
+    "href": "/api/reference/open-own-recent-item",
+    "method": "PUT",
+    "path": "/api/v1/users/me/recents/{type}/{id}",
+    "searchText": "openownrecentitem record that the caller opened an item records that the caller opened the item now, moving it first among their recent items; the oldest beyond 20 is forgotten. opening an item again is safe to repeat. only the item's type and identifier are checked here: whether the caller may see it is decided each time the list is read. nothing is audited. search put /api/v1/users/me/recents/{type}/{id} principal_required none request.invalid recent_items.invalid recent_items.unavailable authentication.required authentication.token_invalid authentication.credential_ambiguous authentication.dpop.invalid authentication.dpop.replayed authentication.dpop.use_nonce authentication.dpop.unavailable authentication.csrf.invalid"
+  },
+  {
     "id": "operation:listRetentionNotices",
     "kind": "endpoint",
     "group": "Data retention",
@@ -9822,6 +9855,24 @@ export const searchEntries = [
     "description": "A Programme field or reference is invalid; fields names the rejected input when known.",
     "href": "/problems/programme.invalid",
     "searchText": "programme.invalid programme invalid 400 a programme field or reference is invalid; `fields` names the rejected input when known."
+  },
+  {
+    "id": "problem:recent_items.invalid",
+    "kind": "problem",
+    "group": "Error codes / Recent items",
+    "title": "recent_items.invalid",
+    "description": "The recent item is invalid; fields names the rejected type or id.",
+    "href": "/problems/recent_items.invalid",
+    "searchText": "recent_items.invalid recent items invalid 400 the recent item is invalid; `fields` names the rejected `type` or `id`."
+  },
+  {
+    "id": "problem:recent_items.unavailable",
+    "kind": "problem",
+    "group": "Error codes / Recent items",
+    "title": "recent_items.unavailable",
+    "description": "Recent items could not be read or saved; retry later.",
+    "href": "/problems/recent_items.unavailable",
+    "searchText": "recent_items.unavailable recent items unavailable 503 recent items could not be read or saved; retry later."
   },
   {
     "id": "problem:request.invalid",

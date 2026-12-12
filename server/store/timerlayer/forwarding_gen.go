@@ -77,6 +77,7 @@ const (
 	methodClaimPurgeCandidate                      methodName = "claim_purge_candidate"
 	methodClaimResultReleaseBatch                  methodName = "claim_result_release_batch"
 	methodCleanupTerminal                          methodName = "cleanup_terminal"
+	methodClear                                    methodName = "clear"
 	methodClose                                    methodName = "close"
 	methodCloseConnection                          methodName = "close_connection"
 	methodCommitCopy                               methodName = "commit_copy"
@@ -180,6 +181,7 @@ const (
 	methodFinishSealing                            methodName = "finish_sealing"
 	methodFinishSettingsDataKey                    methodName = "finish_settings_data_key"
 	methodFinishWriter                             methodName = "finish_writer"
+	methodForget                                   methodName = "forget"
 	methodForgetNode                               methodName = "forget_node"
 	methodGet                                      methodName = "get"
 	methodGetAcademicUnitID                        methodName = "get_academic_unit_id"
@@ -345,6 +347,7 @@ const (
 	methodNativeDeliveryReceipt                    methodName = "native_delivery_receipt"
 	methodNativeDeliveryStatus                     methodName = "native_delivery_status"
 	methodNextDue                                  methodName = "next_due"
+	methodOpen                                     methodName = "open"
 	methodPause                                    methodName = "pause"
 	methodPendingDraft                             methodName = "pending_draft"
 	methodPing                                     methodName = "ping"
@@ -661,6 +664,8 @@ type timedStores struct {
 	commandOutcomeOnce             sync.Once
 	search                         store.SearchStore
 	searchOnce                     sync.Once
+	recentItem                     store.RecentItemStore
+	recentItemOnce                 sync.Once
 }
 
 type timedInstitutionStore struct {
@@ -1006,6 +1011,11 @@ type timedCommandOutcomeStore struct {
 type timedSearchStore struct {
 	layer *Layer
 	next  store.SearchStore
+}
+
+type timedRecentItemStore struct {
+	layer *Layer
+	next  store.RecentItemStore
 }
 
 func (l *Layer) Institution() store.InstitutionStore {
@@ -1696,6 +1706,16 @@ func (l *Layer) Search() store.SearchStore {
 		}
 	})
 	return l.stores.search
+}
+
+func (l *Layer) RecentItem() store.RecentItemStore {
+	l.stores.recentItemOnce.Do(func() {
+		next := l.next.RecentItem()
+		if next != nil {
+			l.stores.recentItem = &timedRecentItemStore{layer: l, next: next}
+		}
+	})
+	return l.stores.recentItem
 }
 
 func (l *Layer) Ping(arg0 context.Context) error {
@@ -5670,6 +5690,36 @@ func (s *timedSearchStore) SearchOnboardingImports(arg0 context.Context, arg1 st
 	})
 }
 
+func (s *timedRecentItemStore) Open(ctx context.Context, userID model.UserID, itemType string, itemID string) error {
+	return timeStoreCall0(ctx, s.layer, storeOperation(aggregateRecentItem, methodOpen), func(callCtx context.Context) error {
+		return s.next.Open(callCtx, userID, itemType, itemID)
+	})
+}
+
+func (s *timedRecentItemStore) List(ctx context.Context, userID model.UserID) ([]store.RecentItem, error) {
+	return timeStoreCall1(ctx, s.layer, storeOperation(aggregateRecentItem, methodList), func(callCtx context.Context) ([]store.RecentItem, error) {
+		return s.next.List(callCtx, userID)
+	})
+}
+
+func (s *timedRecentItemStore) Forget(ctx context.Context, userID model.UserID, items []store.RecentItem) error {
+	return timeStoreCall0(ctx, s.layer, storeOperation(aggregateRecentItem, methodForget), func(callCtx context.Context) error {
+		return s.next.Forget(callCtx, userID, items)
+	})
+}
+
+func (s *timedRecentItemStore) Clear(ctx context.Context, userID model.UserID) error {
+	return timeStoreCall0(ctx, s.layer, storeOperation(aggregateRecentItem, methodClear), func(callCtx context.Context) error {
+		return s.next.Clear(callCtx, userID)
+	})
+}
+
+func (s *timedRecentItemStore) DeleteExpired(ctx context.Context, limit int) (int64, error) {
+	return timeStoreCall1(ctx, s.layer, storeOperation(aggregateRecentItem, methodDeleteExpired), func(callCtx context.Context) (int64, error) {
+		return s.next.DeleteExpired(callCtx, limit)
+	})
+}
+
 var (
 	_ store.Store                           = (*Layer)(nil)
 	_ store.InstitutionStore                = (*timedInstitutionStore)(nil)
@@ -5741,4 +5791,5 @@ var (
 	_ store.ServingNodeLeaseStore           = (*timedServingNodeLeaseStore)(nil)
 	_ store.CommandOutcomeStore             = (*timedCommandOutcomeStore)(nil)
 	_ store.SearchStore                     = (*timedSearchStore)(nil)
+	_ store.RecentItemStore                 = (*timedRecentItemStore)(nil)
 )

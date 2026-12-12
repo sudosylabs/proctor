@@ -103,6 +103,7 @@ type Dependencies struct {
 	Authorizer *access.Authorizer
 	Store      store.SearchStore
 	Users      store.UserStore
+	Recents    store.RecentItemStore
 	Exams      *exam.Authoring
 	Now        func() time.Time
 }

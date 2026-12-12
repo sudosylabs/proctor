@@ -490,6 +490,7 @@ var openAPIDTOs = map[string]reflect.Type{
 	"ScheduleExamSittingRequest":        reflect.TypeOf(scheduleExamSittingRequest{}),
 	"ExamSittingJoinWindow":             reflect.TypeOf(examSittingJoinWindowRequest{}),
 	"ScreenRecordingDisclosure":         reflect.TypeOf(model.ScreenRecordingDisclosure{}),
+	"RecentItemsResponse":               reflect.TypeOf(recentItemsResponse{}),
 	"SearchResponse":                    reflect.TypeOf(searchResponse{}),
 	"SecurityCatalogBinding":            reflect.TypeOf(model.SecurityCatalogBinding{}),
 	"SecurityControlResult":             reflect.TypeOf(securityControlResponse{}),

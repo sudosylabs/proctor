@@ -467,6 +467,30 @@ CREATE TABLE user_settings_documents (
     CONSTRAINT user_settings_documents_lifecycle_check CHECK (updated_at >= created_at)
 );
 
+-- What one person opened most recently, for the command palette on every
+-- device they use. Only the person reads it, it is never audited, and an item
+-- is re-read through the person's current visibility before it is shown.
+-- The store keeps the newest 20 per person; a daily job removes rows older
+-- than 90 days.
+CREATE TABLE user_recent_items (
+    user_id varchar(26) NOT NULL REFERENCES users(id) ON DELETE CASCADE
+        CONSTRAINT user_recent_items_user_id_canonical_check
+        CHECK (user_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    item_type varchar(32) NOT NULL
+        CONSTRAINT user_recent_items_item_type_check
+        CHECK (item_type IN (
+            'user', 'class', 'academic_unit', 'programme', 'programme_level', 'academic_period', 'role', 'invitation',
+            'onboarding_import'
+        )),
+    item_id varchar(26) NOT NULL
+        CONSTRAINT user_recent_items_item_id_canonical_check
+        CHECK (item_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    opened_at timestamptz NOT NULL,
+    PRIMARY KEY (user_id, item_type, item_id)
+);
+CREATE INDEX user_recent_items_user_opened_idx ON user_recent_items (user_id, opened_at DESC, item_type, item_id);
+CREATE INDEX user_recent_items_opened_idx ON user_recent_items (opened_at);
+
 -- An Invitation exists before its recipient has a User row. It freezes one
 -- exact relationship package and stores only a domain-separated
 -- digest of the 256-bit claim delivered by mail. Its inviter chooses a

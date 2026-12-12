@@ -47,10 +47,19 @@ const (
 // SearchQuery is one ranked search. Text is the trimmed query; Words are its
 // letter-and-digit runs, every one of which an item must contain to match
 // below the similar tier. Matching ignores case and accents.
+//
+// A lookup sets IDs instead of Text: it returns those of the items that the
+// same visibility admits, unranked, with an empty Matched.
 type SearchQuery struct {
 	Text  string
 	Words []string
+	IDs   []string
 	Limit int
+}
+
+// NewSearchLookup reads the named items through a search's visibility.
+func NewSearchLookup(ids []string) SearchQuery {
+	return SearchQuery{IDs: ids, Limit: len(ids)}
 }
 
 // NewSearchQuery splits text into its words. It does not validate.
@@ -62,6 +71,17 @@ func NewSearchQuery(text string, limit int) SearchQuery {
 
 // Validate checks the bounds every search statement relies on.
 func (q SearchQuery) Validate() error {
+	if q.IDs != nil {
+		if q.Text != "" || q.Words != nil || len(q.IDs) == 0 || len(q.IDs) > SearchMaximumLimit || q.Limit != len(q.IDs) {
+			return NewErrInvalidInput("search", "lookup", nil)
+		}
+		for _, id := range q.IDs {
+			if !model.IsValidOpaqueID(id) {
+				return NewErrInvalidInput("search", "lookup", nil)
+			}
+		}
+		return nil
+	}
 	if q.Text == "" || !utf8.ValidString(q.Text) || utf8.RuneCountInString(q.Text) > SearchMaximumRunes ||
 		len(q.Words) == 0 || len(q.Words) > SearchMaximumWords || q.Limit < 1 || q.Limit > SearchMaximumLimit {
 		return NewErrInvalidInput("search", "query", nil)

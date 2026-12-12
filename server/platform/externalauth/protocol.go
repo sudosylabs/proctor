@@ -20,6 +20,9 @@ var (
 	// ErrAuthenticationRejected means the provider or the person declined
 	// the authentication.
 	ErrAuthenticationRejected = errors.New("external authentication rejected")
+	// ErrAuthorizationDenied distinguishes an explicit denial from a
+	// malformed callback or an assertion that failed policy checks.
+	ErrAuthorizationDenied = errors.New("provider denied authorization")
 	// ErrInvalidResponse means the provider's response failed validation.
 	ErrInvalidResponse = errors.New("external authentication response is invalid")
 	// ErrProviderUnavailable means the provider could not be reached or

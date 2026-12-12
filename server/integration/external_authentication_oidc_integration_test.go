@@ -72,6 +72,16 @@ func TestOIDCExternalAuthenticationIntegration(t *testing.T) {
 		writer http.ResponseWriter,
 		request *http.Request,
 	) {
+		if request.URL.Path == "/auth" {
+			query := request.URL.Query()
+			denial := url.Values{
+				"state":             {query.Get("state")},
+				"error":             {"access_denied"},
+				"error_description": {"sensitive-provider-detail"},
+			}
+			http.Redirect(writer, request, query.Get("redirect_uri")+"?"+denial.Encode(), http.StatusFound)
+			return
+		}
 		if request.URL.Path != "/token" {
 			oidcServer.ServeHTTP(writer, request)
 			return
@@ -306,7 +316,7 @@ func TestOIDCExternalAuthenticationIntegration(t *testing.T) {
 		helper.Handler(),
 		http.MethodGet,
 		"/api/v1/auth/providers/"+providerID+
-			"/login?client_type=web",
+			"/login?client_type=web&return_to=%2Fauthorization%2Fcomplete",
 		nil,
 		"",
 	)
@@ -322,22 +332,35 @@ func TestOIDCExternalAuthenticationIntegration(t *testing.T) {
 		}
 	}
 	require.NotNil(t, deniedBindingCookie, "denied-flow external login binding cookie is missing")
-	deniedCallbackRequest := httptest.NewRequestWithContext(
-		t.Context(),
-		http.MethodGet,
-		model.APIURLSuffix+"/auth/providers/"+providerID+
-			"/callback?state="+url.QueryEscape(
-			deniedAuthorizationURL.Query().Get("state"),
-		)+"&error=access_denied",
-		nil,
-	)
+	client := providerServer.Client()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	authorize, err := http.NewRequestWithContext(t.Context(), http.MethodGet, deniedAuthorizationURL.String(), nil)
+	require.NoError(t, err)
+	denied, err := client.Do(authorize)
+	require.NoError(t, err)
+	require.NoError(t, denied.Body.Close())
+	require.Equal(t, http.StatusFound, denied.StatusCode)
+	callbackLocation, err := denied.Location()
+	require.NoError(t, err)
+	require.Equal(t, "sensitive-provider-detail", callbackLocation.Query().Get("error_description"))
+	deniedCallbackRequest := httptest.NewRequestWithContext(t.Context(), http.MethodGet, callbackLocation.RequestURI(), nil)
 	deniedCallbackRequest.AddCookie(deniedBindingCookie)
 	deniedCallback := httptest.NewRecorder()
 	helper.Handler().ServeHTTP(
 		deniedCallback,
 		deniedCallbackRequest,
 	)
-	require.Equal(t, http.StatusUnauthorized, deniedCallback.Code, "denied-flow callback status=%d body=%s", deniedCallback.Code, deniedCallback.Body.String())
+	require.Equal(t, http.StatusSeeOther, deniedCallback.Code)
+	require.Equal(t, "/login#external_login=failed", deniedCallback.Header().Get("Location"))
+	require.Equal(t, "no-store", deniedCallback.Header().Get("Cache-Control"))
+	require.NotContains(t, deniedCallback.Body.String(), "sensitive-provider-detail")
+	require.Len(t, deniedCallback.Result().Cookies(), 1)
+	require.Equal(t, route.BrowserExternalLoginCookieName, deniedCallback.Result().Cookies()[0].Name)
+	require.Negative(t, deniedCallback.Result().Cookies()[0].MaxAge)
+	deniedReplay := httptest.NewRecorder()
+	helper.Handler().ServeHTTP(deniedReplay, deniedCallbackRequest.Clone(t.Context()))
+	require.Equal(t, http.StatusUnauthorized, deniedReplay.Code)
+	require.Empty(t, deniedReplay.Header().Get("Location"))
 	loginAudits, err := persistence.Audit().List(
 		context.Background(),
 		store.AuditListOptions{
@@ -466,6 +489,7 @@ func TestOIDCExternalAuthenticationIntegration(t *testing.T) {
 		"conflicting-oidc-subject",
 		bindingCookie.Value,
 		"provider-access-token",
+		"sensitive-provider-detail",
 	} {
 		require.NotContains(t, helper.Logs.String(), secret, "OIDC secret appeared in logs")
 	}

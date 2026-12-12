@@ -128,7 +128,7 @@ func (p *Provider) Complete(
 	if providerError != "" {
 		return externalauth.Assertion{}, externalauth.Rejected(
 			"complete OIDC authorization",
-			errors.New("provider denied authorization"),
+			externalauth.ErrAuthorizationDenied,
 		)
 	}
 

@@ -336,7 +336,7 @@ func lockExamExportAuthority(
 		}
 	}
 
-	if !ordinary && slices.Contains(a.Categories, model.RetentionCategoryBrowserActivity) {
+	if !ordinary && model.ExamExportNeedsBrowserAccess(a.Categories) {
 		err = lockExamManager(ctx, tx, a.Scope.ExamID, a.Principal.UserID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return time.Time{}, store.NewErrConflict("authorization", "authority", nil)
@@ -362,7 +362,7 @@ func lockExamExportAuthority(
 	if a.Scope.SubmissionID.IsZero() {
 		actions = append(actions, sittingView)
 	}
-	if slices.Contains(a.Categories, model.RetentionCategoryBrowserActivity) {
+	if model.ExamExportNeedsBrowserAccess(a.Categories) {
 		actions = append(actions, model.ActionExamAttemptBrowserActivityView)
 	}
 

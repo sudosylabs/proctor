@@ -10,7 +10,6 @@ package exam
 import (
 	"context"
 	"errors"
-	"slices"
 
 	"github.com/sudosylabs/proctor/server/app/apperror"
 	"github.com/sudosylabs/proctor/server/app/exam/manageraccess"
@@ -79,10 +78,10 @@ func (s *Exports) authorizeSources(
 		}
 	}
 
-	// Browsing history also needs exact manager membership: a scoped role that
+	// Integrity and browsing history also need exact manager membership: a scoped role that
 	// may export work must not see where candidates browsed. This runs on every
 	// read and retry, not only at creation.
-	if slices.Contains(categories, model.RetentionCategoryBrowserActivity) {
+	if model.ExamExportNeedsBrowserAccess(categories) {
 		examAccess, err := s.exams.Access(ctx, scope.ExamID, inv.Principal().UserID)
 		if err != nil {
 			return examExportStoreErrors.Translate(err)

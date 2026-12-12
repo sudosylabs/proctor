@@ -15,11 +15,10 @@ paths:
         Needs an interactive Session and the separate `exam.records.export` permission, held through current
         Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The
         caller also needs ordinary view access to every selected Submission, and a Sitting export also needs
-        Sitting view access. An integrity export also needs current Exam Manager status on this exact Exam and
-        the dedicated Browser Activity view permission. These are checked when the export is created,
+        Sitting view access. Integrity and Browser Activity exports also need current Exam Manager status on this
+        exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created,
         replayed, read and downloaded, and the general export override can't bypass them. Candidates can't
-        export their own records. Personal Access Tokens are rejected. Choose work, integrity or both
-        explicitly. The whole selected scope is captured at once, so a Sitting archive is never partial. The
+        export their own records. Personal Access Tokens are rejected. Choose work, integrity, both or Browser Activity alone. The whole selected scope is captured at once, so a Sitting archive is never partial. The
         limits are 200 Submissions, 50,000 workspace entries, 50,000 structured records, 8 GiB of original
         files and 64 MiB of structured JSON. A request over any limit is rejected. The policy's export
         lifetime must be set to 1 to 7 days. While it is 0, exports can't be created until someone changes it.
@@ -94,8 +93,8 @@ paths:
         Needs an interactive Session and the separate `exam.records.export` permission, held through current
         Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The
         caller also needs ordinary view access to every selected Submission, and a Sitting export also needs
-        Sitting view access. An integrity export also needs current Exam Manager status on this exact Exam and
-        the dedicated Browser Activity view permission. These are checked when the export is created,
+        Sitting view access. Integrity and Browser Activity exports also need current Exam Manager status on this
+        exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created,
         replayed, read and downloaded, and the general export override can't bypass them. Candidates can't
         export their own records. Personal Access Tokens are rejected. Only the User who requested the export
         can read it. Credentials, ordinary read access and the exact scope are checked again on every read.
@@ -156,8 +155,8 @@ paths:
         Needs an interactive Session and the separate `exam.records.export` permission, held through current
         Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The
         caller also needs ordinary view access to every selected Submission, and a Sitting export also needs
-        Sitting view access. An integrity export also needs current Exam Manager status on this exact Exam and
-        the dedicated Browser Activity view permission. These are checked when the export is created,
+        Sitting view access. Integrity and Browser Activity exports also need current Exam Manager status on this
+        exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created,
         replayed, read and downloaded, and the general export override can't bypass them. Candidates can't
         export their own records. Personal Access Tokens are rejected. Only the User who requested the export
         can download it, while it is ready and unexpired, with current credentials and ordinary read access.
@@ -226,11 +225,10 @@ paths:
         Needs an interactive Session and the separate `exam.records.export` permission, held through current
         Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The
         caller also needs ordinary view access to every selected Submission, and a Sitting export also needs
-        Sitting view access. An integrity export also needs current Exam Manager status on this exact Exam and
-        the dedicated Browser Activity view permission. These are checked when the export is created,
+        Sitting view access. Integrity and Browser Activity exports also need current Exam Manager status on this
+        exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created,
         replayed, read and downloaded, and the general export override can't bypass them. Candidates can't
-        export their own records. Personal Access Tokens are rejected. Choose work, integrity or both
-        explicitly. The whole selected scope is captured at once, so a Sitting archive is never partial. The
+        export their own records. Personal Access Tokens are rejected. Choose work, integrity, both or Browser Activity alone. The whole selected scope is captured at once, so a Sitting archive is never partial. The
         limits are 200 Submissions, 50,000 workspace entries, 50,000 structured records, 8 GiB of original
         files and 64 MiB of structured JSON. A request over any limit is rejected. The policy's export
         lifetime must be set to 1 to 7 days. While it is 0, exports can't be created until someone changes it.
@@ -306,8 +304,8 @@ paths:
         Needs an interactive Session and the separate `exam.records.export` permission, held through current
         Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The
         caller also needs ordinary view access to every selected Submission, and a Sitting export also needs
-        Sitting view access. An integrity export also needs current Exam Manager status on this exact Exam and
-        the dedicated Browser Activity view permission. These are checked when the export is created,
+        Sitting view access. Integrity and Browser Activity exports also need current Exam Manager status on this
+        exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created,
         replayed, read and downloaded, and the general export override can't bypass them. Candidates can't
         export their own records. Personal Access Tokens are rejected. Only the User who requested the export
         can read it. Credentials, ordinary read access and the exact scope are checked again on every read.
@@ -369,8 +367,8 @@ paths:
         Needs an interactive Session and the separate `exam.records.export` permission, held through current
         Exam Manager status and membership of the exact Academic Unit, or through its scoped override. The
         caller also needs ordinary view access to every selected Submission, and a Sitting export also needs
-        Sitting view access. An integrity export also needs current Exam Manager status on this exact Exam and
-        the dedicated Browser Activity view permission. These are checked when the export is created,
+        Sitting view access. Integrity and Browser Activity exports also need current Exam Manager status on this
+        exact Exam and the dedicated Browser Activity view permission. These are checked when the export is created,
         replayed, read and downloaded, and the general export override can't bypass them. Candidates can't
         export their own records. Personal Access Tokens are rejected. Only the User who requested the export
         can download it, while it is ready and unexpired, with current credentials and ordinary read access.
@@ -568,7 +566,7 @@ components:
               - integrity
               - browser_activity
           description: >-
-            What to export: work, integrity, or both, or Browser Activity on its own. Browser Activity needs
+            What to export: work, integrity, or both, or Browser Activity on its own. Integrity and Browser Activity both need
             current Exam Manager status on this exact Exam and the dedicated history permission. Other exports
             never contain browsing URLs.
     ExamExportResponse:
@@ -613,7 +611,7 @@ components:
               - integrity
               - browser_activity
           description: >-
-            What to export: work, integrity, or both, or Browser Activity on its own. Browser Activity needs
+            What to export: work, integrity, or both, or Browser Activity on its own. Integrity and Browser Activity both need
             current Exam Manager status on this exact Exam and the dedicated history permission. Other exports
             never contain browsing URLs.
         state:

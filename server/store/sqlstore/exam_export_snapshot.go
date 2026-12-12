@@ -253,10 +253,13 @@ func captureExamExportIntegrity(
 		{"evidence", `SELECT id, integrity_flag_id, participation_id, generation, policy_kind,
 				focus_loss_signal_id, sequence, duration_milliseconds, source, missing_before,
 				observed_at, recorded_at,
-				CASE
-					WHEN browser_detail_canonical IS NULL THEN NULL
-					ELSE convert_from(browser_detail_canonical, 'UTF8')::jsonb
-				END AS browser, detail
+                CASE WHEN browser_detail_canonical IS NOT NULL THEN
+                    jsonb_build_object(
+                        'source_session_id', convert_from(browser_detail_canonical, 'UTF8')::jsonb -> 'source_session_id',
+                        'rule_id', convert_from(browser_detail_canonical, 'UTF8')::jsonb -> 'rule_id',
+                        'policy_revision_id', convert_from(browser_detail_canonical, 'UTF8')::jsonb -> 'policy_revision_id'
+                    )
+                END AS browser, detail
 			FROM integrity_evidence
 			WHERE exam_attempt_id = ?
 			ORDER BY id`, a.AttemptID.String()},

@@ -9,6 +9,7 @@ package model
 
 import (
 	"encoding/hex"
+	"slices"
 	"time"
 )
 
@@ -53,6 +54,11 @@ type ExamExport struct {
 	ArchiveSizeBytes int64
 	ArchiveSHA256    string
 	ReadyAt          OptionalTime
+}
+
+// ExamExportNeedsBrowserAccess applies even when no events survived retention.
+func ExamExportNeedsBrowserAccess(categories []RetentionCategory) bool {
+	return slices.Contains(categories, RetentionCategoryIntegrity) || slices.Contains(categories, RetentionCategoryBrowserActivity)
 }
 
 func ValidExamExportCategories(categories []RetentionCategory) bool {

@@ -18,6 +18,8 @@ import (
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/configuration"
+	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/job"
 	"github.com/sudosylabs/proctor/server/config"
 	"github.com/sudosylabs/proctor/server/model"
@@ -33,6 +35,68 @@ func newSettingsSeed(t *testing.T) *store.SettingsSeed {
 	key, err := settings.NewSettingsKey(raw)
 	require.NoError(t, err)
 	return &store.SettingsSeed{WrappingKey: key, OSUser: "test-operator"}
+}
+
+func checkSettingsRecovery(t *testing.T, db *SQLStore, seed *store.SettingsSeed, field, replacement string) {
+	t.Helper()
+	ctx := t.Context()
+	persistence := db.Settings()
+	copies, err := persistence.ListKeys(ctx)
+	require.NoError(t, err)
+	ring, err := store.OpenSettingsKeyRing(copies, seed.WrappingKey)
+	require.NoError(t, err)
+	service := configuration.New(persistence, ring, nil, time.Now)
+	operator := invocation.Operator(seed.OSUser)
+	path, err := config.ParseSettingPath(field)
+	require.NoError(t, err)
+	category := string(path.Category)
+
+	// Change only a non-secret field so both revisions use the post-retirement keys.
+	previous := readSettingsRevisions(t, persistence)[category]
+	original, err := service.GetField(ctx, operator, path)
+	require.NoError(t, err)
+	latest, err := service.SetField(ctx, operator, path, []byte(replacement))
+	require.NoError(t, err)
+	require.Equal(t, previous+1, latest.Revision)
+	_, err = db.GetMaster().Exec(ctx, "DELETE FROM category_settings WHERE category = ?", category)
+	require.NoError(t, err)
+
+	seeded, err := persistence.Seed(ctx, seed)
+	require.NoError(t, err)
+	require.True(t, seeded)
+	require.Equal(t, latest.Revision, readSettingsRevisions(t, persistence)[category])
+	restored, err := service.GetField(ctx, operator, path)
+	require.NoError(t, err)
+	require.JSONEq(t, replacement, string(restored))
+
+	rolledBack, err := service.Rollback(ctx, operator, path.Category, previous, nil)
+	require.NoError(t, err)
+	require.Equal(t, latest.Revision+1, rolledBack.Revision)
+	current, err := service.GetField(ctx, operator, path)
+	require.NoError(t, err)
+	require.JSONEq(t, string(original), string(current))
+}
+
+func checkIncompatibleSettingsRecovery(t *testing.T, db *SQLStore, seed *store.SettingsSeed, category string, conflict func(error) bool) {
+	t.Helper()
+	ctx := t.Context()
+	latest := readSettingsRevisions(t, db.Settings())[category]
+	// The initial document lacks the current key. Make it the newest history
+	// entry while keeping the valid revision immediately below it.
+	_, err := db.GetMaster().Exec(ctx, `INSERT INTO revision_settings
+		(category, revision, value, author_kind, author_os_user, changed_paths, created_at)
+		SELECT category, ?, value, author_kind, author_os_user, changed_paths, now()
+		FROM revision_settings WHERE category = ? AND revision = 1`, latest+1, category)
+	require.NoError(t, err)
+	// Server is seeded first. A conflict must roll back both restorations.
+	_, err = db.GetMaster().Exec(ctx, "DELETE FROM category_settings WHERE category IN ('Server', ?)", category)
+	require.NoError(t, err)
+	seeded, err := db.Settings().Seed(ctx, seed)
+	require.True(t, conflict(err), "expected a key conflict, got %v", err)
+	require.False(t, seeded)
+	current := readSettingsRevisions(t, db.Settings())
+	require.NotContains(t, current, category)
+	require.NotContains(t, current, "Server")
 }
 
 func TestSettingsSeedSerializesConcurrentStarters(t *testing.T) {

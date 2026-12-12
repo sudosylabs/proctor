@@ -115,8 +115,25 @@ func raceMFASettingsAndEnrollment(t *testing.T, saveFirst bool) {
 	require.Equal(t, !saveFirst, persisted.HasKey(old.PrimaryKeyID()))
 }
 
+func TestAuthenticationSeedRestoresLatestRevisionAfterRetirement(t *testing.T) {
+	t.Parallel()
+	db, seed := retireMFAFallbacks(t)
+	checkSettingsRecovery(t, db, seed, "Authentication.Password.MinimumLength", "18")
+}
+
+func TestAuthenticationSeedRejectsIncompatibleLatestRevision(t *testing.T) {
+	t.Parallel()
+	db, seed := retireMFAFallbacks(t)
+	checkIncompatibleSettingsRecovery(t, db, seed, "Authentication", store.IsSettingsMFAKeyConflict)
+}
+
 func TestRetireMFAFallbackAfterAnotherRotation(t *testing.T) {
 	t.Parallel()
+	retireMFAFallbacks(t)
+}
+
+func retireMFAFallbacks(t *testing.T) (*SQLStore, *store.SettingsSeed) {
+	t.Helper()
 	ctx := t.Context()
 	db := openTestStore(t)
 	resetTestStore(t, db)
@@ -188,4 +205,5 @@ func TestRetireMFAFallbackAfterAnotherRotation(t *testing.T) {
 	credential, err := db.MFA().GetByUser(ctx, user.ID)
 	require.NoError(t, err)
 	require.Equal(t, third.PrimaryKeyID(), credential.EncryptionKeyID)
+	return db, seed
 }

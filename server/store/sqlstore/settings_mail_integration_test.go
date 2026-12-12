@@ -271,22 +271,26 @@ func TestMailSettingsMovePrimaryOnlyAfterRekeyProof(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestMailSeedCannotRestoreRetiredKey(t *testing.T) {
+func TestMailSeedRestoresLatestRevisionAfterRetirement(t *testing.T) {
 	t.Parallel()
+	db, seed := retireMailFallback(t)
+	checkSettingsRecovery(t, db, seed, "Mail.SMTP.MaxRecipients", "80")
+}
+
+func TestMailSeedRejectsIncompatibleLatestRevision(t *testing.T) {
+	t.Parallel()
+	db, seed := retireMailFallback(t)
+	checkIncompatibleSettingsRecovery(t, db, seed, "Mail", store.IsSettingsMailKeyConflict)
+}
+
+func retireMailFallback(t *testing.T) (*SQLStore, *store.SettingsSeed) {
+	t.Helper()
 	r := promoteMailKey(t)
 	r.startRekey(t)
 	r.completeRekey(t)
 	r.cfg.Mail.SecretSealing.DecryptionKeys = nil
 	require.NoError(t, r.save())
-
-	ctx := t.Context()
-	_, err := r.db.GetMaster().Exec(ctx, "DELETE FROM category_settings WHERE category = 'Mail'")
-	require.NoError(t, err)
-	_, err = r.db.Settings().Seed(ctx, r.seed)
-	require.True(t, store.IsSettingsMailKeyConflict(err), "restoring a K1-only seed would lose K2: %v", err)
-	var count int
-	require.NoError(t, r.db.GetMaster().Get(ctx, &count, "SELECT count(*) FROM category_settings WHERE category = 'Mail'"))
-	require.Zero(t, count)
+	return r.db, r.seed
 }
 
 func TestSubmissionReceiptDuringMailRotation(t *testing.T) {

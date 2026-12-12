@@ -380,40 +380,41 @@ func seedSettingsMaterial(ctx context.Context, tx *sqlxTxWrapper, key *settings.
 	return cfg, sealer, nil
 }
 
+// seedSettingsCategory restores the newest revision because a key rotation
+// or retirement can leave older documents unable to cover keys still in use.
+// Only a category with no history gets a new revision 1.
 func seedSettingsCategory(ctx context.Context, tx *sqlxTxWrapper, category config.Category, cfg config.Config,
 	sealer *settings.SettingsSealer, author store.SettingsAuthor, at time.Time,
 ) error {
-	// If only the current row was lost, restore its original seed document
-	// with its original secrets and leave the author and history intact.
-	var value json.RawMessage
-	err := tx.Get(ctx, &value, `SELECT value FROM revision_settings WHERE category = ? AND revision = 1`, string(category))
+	row := settingsCategoryRow{Category: string(category), UpdatedAt: at}
+	err := tx.Get(ctx, &row, `SELECT revision, value FROM revision_settings
+		WHERE category = ? ORDER BY revision DESC LIMIT 1`, row.Category)
 	newCategory := errors.Is(err, sql.ErrNoRows)
 	if newCategory {
-		value, err = sealer.SealCategory(category, cfg)
+		row.Revision = 1
+		row.Value, err = sealer.SealCategory(category, cfg)
 	}
 	if err != nil {
 		return err
 	}
 	if !newCategory && category == "Mail" {
-		if guardErr := guardMailSettings(ctx, tx, sealer, value, at, true); guardErr != nil {
+		if guardErr := guardMailSettings(ctx, tx, sealer, row.Value, at, true); guardErr != nil {
 			return guardErr
 		}
 	}
 	if !newCategory && category == "Authentication" {
-		if guardErr := guardMFASettings(ctx, tx, sealer, value, "", at); guardErr != nil {
+		if guardErr := guardMFASettings(ctx, tx, sealer, row.Value, "", at); guardErr != nil {
 			return guardErr
 		}
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO category_settings (category, revision, value, updated_at)
-		VALUES (?, 1, ?::jsonb, ?)`, string(category), string(value), at); err != nil {
-		return fmt.Errorf("insert default settings category: %w", err)
+		VALUES (?, ?, ?::jsonb, ?)`, row.Category, row.Revision, string(row.Value), at); err != nil {
+		return fmt.Errorf("seed settings category: %w", err)
 	}
 	if !newCategory {
 		return nil
 	}
-	return insertSettingsHistory(ctx, tx, store.SettingsCategory{
-		Category: string(category), Revision: 1, Value: value, UpdatedAt: at,
-	}, author, nil)
+	return insertSettingsHistory(ctx, tx, row.category(), author, nil)
 }
 
 func seedSettingsDefaults() (config.Config, error) {

@@ -173,6 +173,7 @@ jobs:
       - name: Scan each platform of the built image before publishing it
         if: needs.metadata.outputs.server == 'true'
         run: |
+          set -eu
           for arch in amd64 arm64; do
             image="proctor-release-scan:$arch"
             skopeo copy --quiet --override-os linux --override-arch "$arch" \

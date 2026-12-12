@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -94,6 +93,7 @@ type Transport struct {
 	handlers map[cluster.Event]cluster.Handler
 	incoming chan receivedMessage
 	list     *hashimemberlist.Memberlist
+	events   *eventDelegate
 	// packetLimit is the largest envelope sent as one UDP packet; larger ones
 	// go through reliable over TCP.
 	packetLimit int
@@ -256,8 +256,11 @@ func (t *Transport) AdvertiseAddress() string {
 	if t.list == nil {
 		return ""
 	}
-	local := t.list.LocalNode()
-	return net.JoinHostPort(local.Addr.String(), strconv.Itoa(int(local.Port)))
+	local := t.events.lookup(t.cfg.NodeID)
+	if local == nil {
+		return ""
+	}
+	return local.Address()
 }
 
 // PeerCount reports how many peers this node currently sees; 0 before Start.
@@ -295,6 +298,8 @@ func (t *Transport) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	events := &eventDelegate{transport: t, nodes: make(map[string]*hashimemberlist.Node)}
+	config.Events = events
 	config.Transport = network
 	list, err := hashimemberlist.Create(config)
 	if err != nil {
@@ -302,7 +307,11 @@ func (t *Transport) Start(ctx context.Context) error {
 		return fmt.Errorf("create memberlist: %w", err)
 	}
 
-	local := list.LocalNode()
+	local := events.lookup(t.cfg.NodeID)
+	if local == nil {
+		_ = list.Shutdown()
+		return fmt.Errorf("%w: local member is missing", errAdmissionMetadataInvalid)
+	}
 	if t.cfg.RequireNonLoopback && !local.Addr.IsGlobalUnicast() {
 		_ = list.Shutdown()
 		return errors.New("Memberlist cannot advertise a loopback or non-routable address; set PROCTOR_CLUSTER_ADVERTISE_ADDRESS or Cluster.Memberlist.BindAddress")
@@ -310,7 +319,7 @@ func (t *Transport) Start(ctx context.Context) error {
 
 	advertisement := t.cfg.AdvertiseAddress
 	if advertisement == "" {
-		advertisement = net.JoinHostPort(local.Addr.String(), strconv.Itoa(int(local.Port)))
+		advertisement = local.Address()
 	}
 	t.discovery.cfg.advertiseAddress = advertisement
 	seeds, err := t.discovery.prepare(ctx)
@@ -324,7 +333,7 @@ func (t *Transport) Start(ctx context.Context) error {
 		_ = list.Shutdown()
 		return err
 	}
-	if err := t.admitJoinedPeers(list.LocalNode(), list.Members()); err != nil {
+	if err := t.admitJoinedPeers(local, events.members()); err != nil {
 		if t.cfg.Metrics != nil {
 			t.cfg.Metrics.ObserveClusterAdmission(admissionReason(err))
 		}
@@ -335,6 +344,7 @@ func (t *Transport) Start(ctx context.Context) error {
 
 	runCtx, cancel := context.WithCancel(context.Background())
 	t.list = list
+	t.events = events
 	t.packetLimit = config.UDPBufferSize - packetOverheadBytes
 	t.reliable = newReliableDelivery(list.SendReliable)
 	t.cancel = cancel
@@ -429,7 +439,6 @@ func (t *Transport) memberlistConfig(ctx context.Context) (*hashimemberlist.Conf
 	admission := newAdmissionDelegate(t)
 	config.Keyring = keyring
 	config.Delegate = &delegate{transport: t}
-	config.Events = &eventDelegate{transport: t}
 	config.Alive = admission
 	config.Merge = admission
 	config.Conflict = admission
@@ -599,6 +608,7 @@ func (t *Transport) Stop(ctx context.Context) error {
 	t.done = nil
 	t.cancel = nil
 	t.list = nil
+	t.events = nil
 	t.mu.Unlock()
 	return ctx.Err()
 }
@@ -664,12 +674,12 @@ func (t *Transport) Broadcast(ctx context.Context, message *cluster.Message) err
 		return err
 	}
 	t.mu.RLock()
-	list, packetLimit := t.list, t.packetLimit
+	list, events, packetLimit := t.list, t.events, t.packetLimit
 	t.mu.RUnlock()
 	if list == nil {
 		return cluster.ErrNotStarted
 	}
-	members := list.Members()
+	members := events.members()
 	recipients := 0
 	for _, member := range members {
 		if member != nil && member.Name != t.cfg.NodeID {
@@ -775,20 +785,18 @@ func (t *Transport) SendToNode(ctx context.Context, nodeID string, message *clus
 	}
 
 	t.mu.RLock()
-	list, packetLimit := t.list, t.packetLimit
+	list, events, packetLimit := t.list, t.events, t.packetLimit
 	t.mu.RUnlock()
 	if list == nil {
 		return cluster.ErrNotStarted
 	}
 
-	for _, member := range list.Members() {
-		meta, metaErr := decodeNodeMeta(member.Meta)
-		if (metaErr != nil && member.Name == nodeID) || (metaErr == nil && (meta.NodeID == nodeID || member.Name == nodeID)) {
-			return t.sendToMember(list, member, payload, packetLimit, message.Event, message.Priority)
-		}
+	// Admission requires the advertised node ID to match the member name.
+	member := events.lookup(nodeID)
+	if member == nil {
+		return fmt.Errorf("%w: %s", cluster.ErrNodeUnavailable, nodeID)
 	}
-
-	return fmt.Errorf("%w: %s", cluster.ErrNodeUnavailable, nodeID)
+	return t.sendToMember(list, member, payload, packetLimit, message.Event, message.Priority)
 }
 
 // sendToMember routes by size the same way as fanOut.

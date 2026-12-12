@@ -247,3 +247,52 @@ func TestAbruptStableIDRestartReclaimsDeadAddress(t *testing.T) {
 	}
 	require.NotEqual(t, int32(0), received.Load(), "replacement did not reclaim the stable node ID after abrupt shutdown")
 }
+
+func TestSendingDuringPeerIncarnationUpdates(t *testing.T) {
+	discovery := NewMemoryDiscovery()
+	start := func(name string) *Transport {
+		cfg := validInternalConfig(make([]byte, 32))
+		cfg.NodeID, cfg.Discovery = name, discovery
+		cfg.BindAddress = net.JoinHostPort("127.0.0.1", fmt.Sprint(admissionFreePort(t)))
+		cfg.AdvertiseAddress = cfg.BindAddress
+		node, err := New(cfg)
+		require.NoError(t, err)
+		require.NoError(t, node.Start(t.Context()))
+		t.Cleanup(func() { _ = node.Stop(context.Background()) })
+		return node
+	}
+	peer := start("peer")
+	local := start("local")
+	require.Equal(t, 1, local.PeerCount())
+
+	// Even an update with identical metadata rewrites Memberlist's internal
+	// node in place. Exercise both send paths under the race detector.
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		tick := time.NewTicker(time.Millisecond)
+		defer tick.Stop()
+		msg := &cluster.Message{Event: "test.churn"}
+		for {
+			select {
+			case <-ctx.Done():
+				done <- nil
+				return
+			case <-tick.C:
+				if err := local.SendToNode(t.Context(), "peer", msg); err != nil {
+					done <- err
+					return
+				}
+				if err := local.Broadcast(t.Context(), msg); err != nil {
+					done <- err
+					return
+				}
+			}
+		}
+	}()
+	defer func() {
+		cancel()
+		require.NoError(t, <-done)
+	}()
+	require.NoError(t, peer.list.UpdateNode(5*time.Second))
+}

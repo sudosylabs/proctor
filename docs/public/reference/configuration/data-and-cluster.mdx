@@ -73,7 +73,7 @@ data the application needs to keep.
 | Path and default | What it does and accepted values |
 | --- | --- |
 | `Cluster.Backend`<br />Default: `local` | How nodes talk to each other: `local` for a single node, or `memberlist` for an installation with several nodes. |
-| `Cluster.Memberlist.BindAddress`<br />Default: `127.0.0.1:7946` | The local address that receives Memberlist traffic. Must be `host:port` with a port from `1` to `65535`. A public or unspecified address needs you to set `AllowPublicBind` as well. |
+| `Cluster.Memberlist.BindAddress`<br />Default: `127.0.0.1:7946` | The local address that receives Memberlist traffic. Use a literal IPv4 or bracketed IPv6 address and a port from `1` to `65535`. Hostnames are accepted only for seeds and advertisement. A public or unspecified address needs you to set `AllowPublicBind` as well. |
 | `Cluster.Memberlist.EncryptionKey`<br />Default: empty | The primary key that encrypts Memberlist traffic. Required with the `memberlist` backend. It must be standard base64 that decodes to `16`, `24` or `32` bytes. Secret. |
 | `Cluster.Memberlist.DecryptionKeys[]`<br />Default: empty list | Up to eight unique older Memberlist keys that Proctor still accepts during a rotation. Each follows the same base64 and length rules, and must differ from the primary. |
 | `Cluster.Memberlist.SeedAddresses[]`<br />Default: empty list | Up to `32` `host:port` peers that a node contacts to join the cluster. Entries must be valid, and distinct enough for the layout you plan. |

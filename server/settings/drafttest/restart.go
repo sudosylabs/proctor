@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/sudosylabs/proctor/server/config"
+	"github.com/sudosylabs/proctor/server/internal/clusterbind"
 	"github.com/sudosylabs/proctor/server/store"
 )
 
@@ -84,8 +85,9 @@ func Cluster(running func() config.Config) Tester {
 			current := running().Cluster
 			own = current.Backend == "memberlist" && current.Memberlist.BindAddress == gossip.BindAddress
 		}
-		bound := own
-		if !own && canBind(ctx, gossip.BindAddress) {
+		_, bindErr := clusterbind.Parse(gossip.BindAddress, gossip.AllowPublicBind)
+		bound := bindErr == nil && own
+		if bindErr == nil && !own && canBind(ctx, gossip.BindAddress) {
 			packet, err := (&net.ListenConfig{}).ListenPacket(ctx, "udp", gossip.BindAddress)
 			bound = err == nil
 			if err == nil {

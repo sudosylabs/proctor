@@ -5803,7 +5803,7 @@
   },
   {
     "id": "settings.schema.fields.cluster.memberlist.bind_address.help",
-    "translation": "Host and port for traffic between servers."
+    "translation": "IP address and port for traffic between servers. Use an IP literal, such as 10.0.0.2:7946."
   },
   {
     "id": "settings.schema.fields.cluster.memberlist.bind_address.label",
@@ -6680,6 +6680,10 @@
   {
     "id": "settings.validation.invalid_document",
     "translation": "Check the settings document and enter any secret whose destination changed."
+  },
+  {
+    "id": "settings.validation.ip_port",
+    "translation": "Enter an IP address and a port from 1 to 65535, such as 10.0.0.2:7946."
   },
   {
     "id": "settings.validation.json_object",

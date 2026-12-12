@@ -84,6 +84,16 @@ func TestClusterDraftChecksUDPAndKeys(t *testing.T) {
 	require.True(t, checks[1].Passed)
 }
 
+func TestClusterDraftRejectsHostnameEvenOnAnOwnedListener(t *testing.T) {
+	t.Parallel()
+	cfg := config.Default()
+	cfg.Cluster.Backend = "memberlist"
+	cfg.Cluster.Memberlist.BindAddress = "localhost:7946"
+	cfg.Cluster.Memberlist.AllowPublicBind = true
+	checks := Cluster(func() config.Config { return cfg })(t.Context(), cfg)
+	require.False(t, checks[1].Passed)
+}
+
 func TestLocalDraftRemovesOnlyItsProbe(t *testing.T) {
 	cfg := config.Default()
 	cfg.VFS.Backend = "local"

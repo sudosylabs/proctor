@@ -158,12 +158,11 @@ func TestMemberlistDeliversRealtimeSizedMessagesBeyondOneUDPPacket(t *testing.T)
 	}
 }
 
-func TestMemberlistRejectsPublicBindByDefault(t *testing.T) {
+func TestMemberlistValidatesTheListenerIndependentlyOfAdvertisement(t *testing.T) {
 	t.Parallel()
 
-	_, err := memberlist.New(memberlist.Config{
+	cfg := memberlist.Config{
 		NodeID:             "node-a",
-		BindAddress:        "0.0.0.0:7946",
 		AdvertiseAddress:   "10.0.0.1:7946",
 		EncryptionKey:      make([]byte, 32),
 		Discovery:          memberlist.NewMemoryDiscovery(),
@@ -171,8 +170,20 @@ func TestMemberlistRejectsPublicBindByDefault(t *testing.T) {
 		DiscoveryHeartbeat: time.Second,
 		ServerVersion:      "test",
 		Logger:             testLogger{},
-	})
-	require.Error(t, err, "expected public bind rejection")
+	}
+	for _, allow := range []bool{false, true} {
+		cfg.AllowPublicBind = allow
+		cfg.BindAddress = "localhost:7946"
+		_, err := memberlist.New(cfg)
+		require.Error(t, err)
+		cfg.BindAddress = "0.0.0.0:7946"
+		_, err = memberlist.New(cfg)
+		if allow {
+			require.NoError(t, err)
+		} else {
+			require.Error(t, err)
+		}
+	}
 }
 
 func TestMemberlistConstructionIsInertUntilStart(t *testing.T) {

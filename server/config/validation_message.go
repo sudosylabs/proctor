@@ -88,6 +88,7 @@ var validationValues = map[string][]string{
 	"idle_connections":                     nil,
 	"invalid_characters":                   nil,
 	"invalid_document":                     nil,
+	"ip_port":                              nil,
 	"json_object":                          nil,
 	"key_reuse":                            nil,
 	"language":                             nil,

@@ -22,6 +22,7 @@ import (
 	hashimemberlist "github.com/hashicorp/memberlist"
 
 	"github.com/sudosylabs/proctor/server/cluster"
+	"github.com/sudosylabs/proctor/server/internal/clusterbind"
 )
 
 const (
@@ -40,7 +41,7 @@ const (
 
 // Config configures the transport. EncryptionKey encrypts; DecryptionKeys are
 // fallbacks accepted during a key rotation. Every key is 16, 24 or 32 bytes.
-// BindAddress and AdvertiseAddress are host:port.
+// BindAddress requires an IP literal and port. AdvertiseAddress may use DNS.
 type Config struct {
 	NodeID             string
 	BindAddress        string
@@ -133,17 +134,11 @@ func validateConfig(cfg Config) error {
 	if err := validateEncryptionKeys(cfg.EncryptionKey, cfg.DecryptionKeys); err != nil {
 		return err
 	}
-	if err := validateHostPort("bind_address", cfg.BindAddress); err != nil {
+	if _, err := clusterbind.Parse(cfg.BindAddress, cfg.AllowPublicBind); err != nil {
 		return err
 	}
 	if cfg.AdvertiseAddress != "" {
 		if err := validateHostPort("advertise_address", cfg.AdvertiseAddress); err != nil {
-			return err
-		}
-	}
-
-	if !cfg.AllowPublicBind {
-		if err := rejectPublicBind(cfg.BindAddress); err != nil {
 			return err
 		}
 	}
@@ -247,24 +242,6 @@ func validateHostPort(field, value string) error {
 		return fmt.Errorf("%s must be a host:port address", field)
 	}
 	return nil
-}
-
-func rejectPublicBind(bindAddress string) error {
-	host, _, err := net.SplitHostPort(bindAddress)
-	if err != nil {
-		return err
-	}
-	if host == "0.0.0.0" || host == "::" || host == "[::]" {
-		return errors.New("binding the cluster transport to a public interface is rejected by default")
-	}
-	ip := net.ParseIP(host)
-	if ip == nil {
-		return nil
-	}
-	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
-		return nil
-	}
-	return errors.New("binding the cluster transport to a public interface is rejected by default")
 }
 
 // NodeID returns cfg.NodeID.
@@ -429,13 +406,9 @@ func (n *boundedNetwork) DialAddressTimeout(address hashimemberlist.Address, tim
 }
 
 func (t *Transport) memberlistConfig(ctx context.Context) (*hashimemberlist.Config, *admissionDelegate, error) {
-	bindHost, bindPort, err := net.SplitHostPort(t.cfg.BindAddress)
+	bind, err := clusterbind.Parse(t.cfg.BindAddress, t.cfg.AllowPublicBind)
 	if err != nil {
 		return nil, nil, err
-	}
-	bindPortNumber, err := (&net.Resolver{}).LookupPort(ctx, "tcp", bindPort)
-	if err != nil {
-		return nil, nil, fmt.Errorf("bind port: %w", err)
 	}
 
 	config := hashimemberlist.DefaultLANConfig()
@@ -443,9 +416,9 @@ func (t *Transport) memberlistConfig(ctx context.Context) (*hashimemberlist.Conf
 	// it is declared dead before its name may move to another address.
 	config.DeadNodeReclaimTime = t.cfg.DiscoveryTTL
 	config.Name = t.cfg.NodeID
-	config.BindAddr = bindHost
-	config.BindPort = bindPortNumber
-	config.AdvertisePort = bindPortNumber
+	config.BindAddr = bind.Addr().String()
+	config.BindPort = int(bind.Port())
+	config.AdvertisePort = config.BindPort
 	if advertiseErr := t.configureAdvertiseAddress(ctx, config); advertiseErr != nil {
 		return nil, nil, advertiseErr
 	}

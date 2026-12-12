@@ -11,9 +11,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"net"
 	"strings"
 	"time"
+
+	"github.com/sudosylabs/proctor/server/internal/clusterbind"
 )
 
 // ClusterMemberlist configures the built-in multi-node gossip transport.
@@ -39,8 +40,11 @@ func validateCluster(cluster Cluster, add func(string, message)) {
 	switch cluster.Backend {
 	case "local":
 	case "memberlist":
-		if !validHostPort(cluster.Memberlist.BindAddress) {
-			add("cluster.memberlist.bind_address", problem("host_port"))
+		bind, err := clusterbind.Parse(cluster.Memberlist.BindAddress, cluster.Memberlist.AllowPublicBind)
+		if errors.Is(err, clusterbind.ErrPublic) {
+			add("cluster.memberlist.bind_address", problem("public_bind"))
+		} else if err != nil || bind.Port() == 0 {
+			add("cluster.memberlist.bind_address", problem("ip_port"))
 		}
 
 		validateMemberlistKeyring(cluster.Memberlist, add)
@@ -60,12 +64,6 @@ func validateCluster(cluster Cluster, add func(string, message)) {
 		for index, address := range cluster.Memberlist.SeedAddresses {
 			if !validHostPort(address) {
 				add(fmt.Sprintf("cluster.memberlist.seed_addresses[%d]", index), problem("host_port"))
-			}
-		}
-
-		if !cluster.Memberlist.AllowPublicBind {
-			if isPublicClusterBind(cluster.Memberlist.BindAddress) {
-				add("cluster.memberlist.bind_address", problem("public_bind"))
 			}
 		}
 	default:
@@ -120,19 +118,4 @@ func DecodeMemberlistKey(encoded string) ([]byte, error) {
 		return nil, errors.New("must decode to 16, 24, or 32 bytes")
 	}
 	return key, nil
-}
-
-func isPublicClusterBind(address string) bool {
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		return false
-	}
-	if host == "0.0.0.0" || host == "::" || host == "[::]" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	if ip == nil {
-		return false
-	}
-	return !(ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast())
 }

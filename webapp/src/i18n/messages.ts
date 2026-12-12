@@ -9,9 +9,9 @@ export function message(
   id: MessageID,
   values: Readonly<Record<string, string>> = {},
 ): string {
-  let translation: string = catalogs.en[id];
-  for (const [name, value] of Object.entries(values)) {
-    translation = translation.replaceAll(`{{.${name}}}`, value);
-  }
-  return translation;
+  // Substitute once. User-provided text may itself contain placeholders
+  // or replacement syntax such as $&.
+  return catalogs.en[id].replace(/\{\{\.(\w+)\}\}/g, (token, name: string) =>
+    Object.hasOwn(values, name) ? values[name] ?? token : token,
+  );
 }

@@ -50,7 +50,20 @@ func TestStudentProgressionPreviewRejectsUnexecutableTransferAndMissingAffiliati
 	require.True(t, progressionTransferDateConflict(member, effectiveAt), "bounded source transfer was accepted")
 	member.EndsAt = model.OptionalTime{}
 	require.False(t, progressionTransferDateConflict(member, effectiveAt), "open earlier source transfer was rejected")
-	require.False(t, studentProgressionEligibleAffiliation([]*model.Affiliation{{Kind: model.AffiliationStaff}}), "non-Student affiliation was accepted")
-	require.True(t, studentProgressionEligibleAffiliation([]*model.Affiliation{{Kind: model.AffiliationStudent}}), "Student affiliation was rejected")
-	require.False(t, studentProgressionEligibleAffiliation([]*model.Affiliation{{Kind: model.AffiliationStudent, EndsAt: model.OptionalTimeFrom(effectiveAt.Add(time.Hour))}}), "bounded Student affiliation was accepted")
+	destination := &model.Class{ID: model.NewClassID()}
+	current := &store.OnboardingImport{EffectiveAt: effectiveAt, DestinationClassID: destination.ID}
+	entry := store.StudentProgressionMember{Member: member, UserActive: true}
+	preview := func() store.OnboardingImportRow {
+		return previewProgressionRow(model.NewOnboardingImportID(), current, destination, 0, entry)
+	}
+	require.Equal(t, "student_progression.ineligible_target", preview().PreviewCode)
+	entry.OpenStudentAffiliation = true
+	require.Equal(t, model.OnboardingImportRowValid, preview().Status)
+	entry.DestinationID = model.NewClassMemberID()
+	entry.DestinationClassID = model.NewClassID()
+	require.Equal(t, "student_progression.destination_conflict", preview().PreviewCode)
+	entry.DestinationClassID = destination.ID
+	require.Equal(t, "student_progression.destination_exists", preview().PreviewCode)
+	entry.UserActive = false
+	require.Equal(t, "student_progression.ineligible_target", preview().PreviewCode)
 }

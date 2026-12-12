@@ -40,8 +40,8 @@ type MailKeyState struct {
 	RequiredPrimaryKeyID string
 	// PrimaryPromotionAllowed is true only once the rekey that installed
 	// RequiredPrimaryKeyID proved no references remain to the retiring key. A
-	// node may then stage a new primary while keeping the required key for
-	// reads, but its writes are rejected until the next rekey moves the fence.
+	// settings save may then move the write fence to a new primary while
+	// keeping all keys still used by stored mail available for reads.
 	PrimaryPromotionAllowed bool
 	Active                  []MailPayloadKeyUsage
 }

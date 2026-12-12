@@ -27,11 +27,11 @@ import (
 	"github.com/sudosylabs/proctor/server/platform/externalauth"
 )
 
-const Type = "cas"
+const Type = config.ExternalProtocolCAS
 
 // New builds the CAS provider definition describes. CAS takes no secrets.
 func New(settings config.ExternalAuthenticationProvider) (externalauth.IdentityProvider, error) {
-	if err := settings.ValidateCAS(); err != nil {
+	if err := settings.ValidateProtocol(Type); err != nil {
 		return nil, err
 	}
 	base, err := url.Parse(settings.BaseURL)

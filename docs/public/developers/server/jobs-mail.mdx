@@ -147,6 +147,38 @@ recovery attempt limit stays parked for operator investigation.
 The metrics endpoint reports `proctor_outbox_oldest_undelivered_age_seconds`
 and `proctor_outbox_parked` after the first recovery pass.
 
+### Investigate a parked event
+
+1. On a rise in the parked count or age, check worker availability and the
+   deployed versions on every node. Record the time and the affected
+   release. Keep payloads, checkpoints and recipient details out of logs.
+2. With read-only database access, group the parked facts by reason. This
+   query gives a count and the oldest occurrence without reading the data.
+
+   ```sql
+   SELECT park_reason, count(*), min(occurred_at)
+   FROM domain_events
+   WHERE parked_at IS NOT NULL
+   GROUP BY park_reason
+   ORDER BY park_reason;
+   ```
+
+3. For `unreadable_event`, check decoder compatibility on a protected
+   restore. Deploy a compatible reader to all workers. The next eligible
+   recovery pass can retry after 24 hours. An ordinary failed or cancelled
+   dispatch becomes eligible after one hour. Missing dispatches have no
+   such delay.
+4. For `recovery_limit`, automatic recovery stops after 24 recoveries.
+   Preserve the backup and escalate to the maintainers with the release,
+   reason and counts. Identify the failing subscriber and reconcile its
+   effects on an isolated restore before preparing a reviewed repair.
+   There is no generic operator replay command. Never delete the event,
+   clear its checkpoint or insert a second dispatch by hand.
+5. Verify the affected subscriber's durable result and the age and parked
+   metrics after recovery. Keep the incident open for any stranded facts.
+   Exercise the automatic path with
+   `TestDomainEventRecoveryRequeuesFailedAndMissingDispatches`.
+
 ## Treat mail as its own durable domain
 
 Transactional mail tells one specific recipient about one bounded application

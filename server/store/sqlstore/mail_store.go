@@ -131,30 +131,51 @@ func (s SQLMailStore) EnqueueTest(ctx context.Context, input *store.MailTestEnqu
 	})
 }
 
-// requireMailPayloadPrimary takes a shared lock on the durable primary-key
-// fence for the lifetime of the caller's transaction. StartRekey takes the
-// corresponding exclusive lock, so every encrypted insertion is ordered
-// wholly before or wholly after promotion: an old-primary transaction cannot
-// commit behind the rekey page scan or zero-reference proof.
+// Hold the shared settings fence until commit. Retirement takes it exclusively
+// before checking references, so it sees every earlier fallback write.
 func requireMailPayloadPrimary(ctx context.Context, tx *sqlxTxWrapper, payloadKeyID string) error {
-	var requiredPrimary sql.NullString
-	if err := tx.Get(
-		ctx,
-		&requiredPrimary,
-		`SELECT required_primary_key_id
-		FROM mail_key_state
-		WHERE singleton = TRUE
-		FOR SHARE`,
-	); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return invalidPersistedState("mail_rekey", "key_state", errors.New("mail primary-key fence is missing"))
-		}
-		return fmt.Errorf("lock mail primary-key fence: %w", err)
+	if payloadKeyID == "" {
+		// A validated suppressed delivery has no ciphertext or key reference.
+		return nil
 	}
-	if requiredPrimary.Valid && requiredPrimary.String != payloadKeyID {
+	disabled, err := lockMailPayloadPrimary(ctx, tx, payloadKeyID)
+	if disabled {
 		return store.NewErrConflict("mail_delivery", "stale_primary_key", nil)
 	}
-	return nil
+	return err
+}
+
+// lockMailPayloadPrimary reports a concurrent disable separately so that
+// sealing can persist a suppressed receipt without retaining ciphertext.
+func lockMailPayloadPrimary(ctx context.Context, tx *sqlxTxWrapper, payloadKeyID string) (disabled bool, err error) {
+	var fence struct {
+		Required sql.NullString `db:"required_primary_key_id"`
+		Settings sql.NullString `db:"settings_primary_key_id"`
+		Fallback bool           `db:"fallback"`
+	}
+	if err = tx.Get(ctx, &fence, `SELECT required_primary_key_id, settings_primary_key_id,
+		? = ANY(settings_fallback_key_ids) AS fallback
+		FROM mail_key_state WHERE singleton = TRUE FOR SHARE`, payloadKeyID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, invalidPersistedState("mail_rekey", "key_state", errors.New("mail primary-key fence is missing"))
+		}
+		return false, fmt.Errorf("lock mail primary-key fence: %w", err)
+	}
+	if fence.Settings.Valid {
+		if fence.Settings.String == "" {
+			return true, nil
+		}
+		// During a rotation even a node awaiting reload can write a
+		// receipt, provided the persisted ring can still decrypt it.
+		if fence.Settings.String == payloadKeyID || fence.Fallback {
+			return false, nil
+		}
+		return false, store.NewErrConflict("mail_delivery", "stale_primary_key", nil)
+	}
+	if fence.Required.Valid && fence.Required.String != payloadKeyID {
+		return false, store.NewErrConflict("mail_delivery", "stale_primary_key", nil)
+	}
+	return false, nil
 }
 
 // insertPreparedMailJob persists either claimable mail work or the exact

@@ -11,6 +11,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -322,4 +323,38 @@ func TestChangingOwnerLimitKeepsHeldLeasesAndClaimsNewCapacity(t *testing.T) {
 	require.True(t, r.Holds(first) && r.Holds(second))
 	r.setOwnerLimit(3)
 	require.Eventually(t, func() bool { return r.Holds(third) }, time.Second, time.Millisecond)
+}
+
+func TestRuntimeShutdownJoinsOwnersAfterDeadline(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		id := model.NewExamAttemptID()
+		leases := newLeaseStoreFake(id)
+		started, release := make(chan struct{}), make(chan struct{})
+		runtime, err := NewRuntime(RuntimeDependencies{Leases: leases, NodeID: "node-a", Owners: 1,
+			NewOwner: func(model.ExamAttemptID) Owner {
+				return ownerFunc(func(context.Context, store.AttemptRuntimeLease, <-chan struct{}) error {
+					close(started)
+					<-release
+					return nil
+				})
+			}})
+		require.NoError(t, err)
+		require.NoError(t, runtime.Start(t.Context()))
+		<-started
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		result := make(chan error, 1)
+		go func() { result <- runtime.Close(ctx) }()
+		synctest.Wait()
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		early := len(result) != 0
+		close(release)
+		err = <-result
+		require.False(t, early, "Close returned while an owner still held its lease")
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Len(t, leases.released, 1)
+		require.Equal(t, id, leases.released[0].AttemptID)
+	})
 }

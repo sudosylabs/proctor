@@ -28,7 +28,7 @@ func TestSittingMailPreparerFreezesAllFourSafeRenderVariants(t *testing.T) {
 	sitting, err := model.NewExamSitting(model.NewExamSittingID(), model.NewExamID(), model.NewExamRevisionID(), model.NewClassID(),
 		at.Add(24*time.Hour), at.Add(26*time.Hour), model.ExamSittingJoinWindow{}, at)
 	require.NoError(t, err)
-	preparer, err := newSittingMailPreparer(mailtest.NewRenderer(t), &mailSenderFake{enabled: true,
+	preparer, err := newSittingMailPreparer(nil, mailtest.NewRenderer(t), &mailSenderFake{enabled: true,
 		from: mail.Address{Name: "Proctor", Address: "no-reply@example.test"}}, mailTestSealer(t), func() time.Time { return at }, nil)
 	require.NoError(t, err)
 	prepared, err := preparer.Prepare(model.NewUserID(), sitting, store.ExamSittingMailScheduled,

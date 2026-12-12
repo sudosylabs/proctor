@@ -839,6 +839,7 @@ type attemptSubmissionLedger struct {
 	submission *model.ExamSubmission
 	manifest   []store.ExamSubmissionManifestItem
 
+	replay         *store.ExamSubmissionReceipt
 	sealTargets    []store.ExamSubmissionSealAccess
 	seals          []*store.ExamSubmissionSeal
 	endPreparation []store.ExamSubmissionManagerEndRequest
@@ -935,7 +936,7 @@ func (s *attemptSubmissionLedger) ResolveFile(_ context.Context, id model.Submis
 
 func (s *attemptSubmissionLedger) ResolveSealTarget(_ context.Context, access store.ExamSubmissionSealAccess) (*store.ExamSubmissionSealTarget, error) {
 	s.sealTargets = append(s.sealTargets, access)
-	return &store.ExamSubmissionSealTarget{ExamID: s.f.examID, SittingID: s.f.sitting.ID, ClassID: s.f.sitting.ClassID,
+	return &store.ExamSubmissionSealTarget{Replayed: s.replay != nil, ExamID: s.f.examID, SittingID: s.f.sitting.ID, ClassID: s.f.sitting.ClassID,
 		CandidateUserID: s.f.candidate.UserID, WorkspaceID: s.f.workspace.ID, CurrentRevisionID: s.f.attempt.AdmissionRevisionID,
 		SealAt: attemptFixtureTime.Add(time.Minute)}, nil
 }
@@ -948,9 +949,13 @@ func (s *attemptSubmissionLedger) receipt(id model.SubmissionID, code model.Subm
 
 func (s *attemptSubmissionLedger) Seal(_ context.Context, input *store.ExamSubmissionSeal, command *store.CommandIdempotency) (*store.ExamSubmissionSealResult, error) {
 	s.seals, s.commands = append(s.seals, input), append(s.commands, command)
+	receipt := s.receipt(input.SubmissionID, input.ReceiptCode, input.Access.ExpectedWorkspaceCursor, input.AuditAt)
+	if s.replay != nil {
+		receipt = *s.replay
+	}
 	return &store.ExamSubmissionSealResult{
-		Receipt: s.receipt(input.SubmissionID, input.ReceiptCode, input.Access.ExpectedWorkspaceCursor, input.AuditAt),
-		ExamID:  s.f.examID, SittingID: s.f.sitting.ID, ClassID: s.f.sitting.ClassID, CandidateUserID: s.f.candidate.UserID,
+		Receipt: receipt, Replayed: s.replay != nil,
+		ExamID: s.f.examID, SittingID: s.f.sitting.ID, ClassID: s.f.sitting.ClassID, CandidateUserID: s.f.candidate.UserID,
 		ParticipationID: input.Access.ParticipationID, Generation: input.Access.Generation, ConnectionID: input.Access.ConnectionID,
 	}, nil
 }

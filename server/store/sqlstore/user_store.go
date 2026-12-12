@@ -452,8 +452,6 @@ func validUserListOptions(options store.UserListOptions) bool {
 		!validUserListActivityFilter(options) ||
 		(options.MFA != "" && !options.MFA.IsValid()) ||
 		(options.RoleHolder && (!options.Visibility.InstitutionWide || options.Visibility.ActiveAt.IsZero())) ||
-		len(options.Visibility.ClassIDs)+len(options.Visibility.AcademicUnitRootIDs)+
-			len(options.Visibility.ClassMemberAcademicUnitRootIDs) > 256 ||
 		!validVisibilityIDs(options.Visibility.ClassIDs) ||
 		!validVisibilityIDs(options.Visibility.AcademicUnitRootIDs) ||
 		!validVisibilityIDs(options.Visibility.ClassMemberAcademicUnitRootIDs))
@@ -536,7 +534,6 @@ func validUserListRoleFilter(options store.UserListOptions) bool {
 	return len(options.RoleIDs) <= store.MaximumUserListRoles &&
 		validVisibilityIDs(options.RoleIDs) &&
 		!options.Visibility.ActiveAt.IsZero() &&
-		len(scope.AcademicUnitRootIDs)+len(scope.ClassIDs) <= 256 &&
 		validVisibilityIDs(scope.AcademicUnitRootIDs) &&
 		validVisibilityIDs(scope.ClassIDs)
 }
@@ -1012,7 +1009,6 @@ func (s SQLUserStore) MatchVisibility(
 	if !userID.IsValid() ||
 		visibility.InstitutionWide ||
 		visibility.ActiveAt.IsZero() ||
-		len(visibility.ClassIDs)+len(visibility.AcademicUnitRootIDs)+len(visibility.ClassMemberAcademicUnitRootIDs) > 256 ||
 		!validVisibilityIDs(visibility.ClassIDs) ||
 		!validVisibilityIDs(visibility.AcademicUnitRootIDs) ||
 		!validVisibilityIDs(visibility.ClassMemberAcademicUnitRootIDs) {

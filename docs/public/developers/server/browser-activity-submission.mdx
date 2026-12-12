@@ -98,7 +98,10 @@ Seeing ordinary history needs both the exact Exam Manager relationship and
 `exam.attempt.browser_activity.view`. A scoped override cannot grant it.
 Review works from its own minimized copies, kept separately and read under
 Review authorization. Deleting ordinary Browser history does not delete those
-copies.
+copies. Integrity exports require the same exact manager relationship and
+Browser Activity permission as history exports. They include rule and source
+references without browsing locations. Only a separate Browser Activity
+export carries the recorded URLs.
 
 ## Seal only acknowledged Workspace state
 

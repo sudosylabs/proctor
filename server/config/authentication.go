@@ -112,7 +112,7 @@ func defaultAuthentication() Authentication {
 	return Authentication{
 		Password: Password{
 			MaximumConcurrentOperations: 2,
-			MinimumLength:               12,
+			MinimumLength:               15,
 			MaximumLength:               128,
 			ArgonMemoryKiB:              64 * 1024,
 			ArgonIterations:             3,

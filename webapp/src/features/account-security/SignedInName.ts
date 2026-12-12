@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 
 import { apiClient } from "../../api/client";
-import { boundedText, isRecord } from "./AccountSecurityApi";
+import { boundedText, isRecord, type SecurityContext } from "./AccountSecurityApi";
 
 /**
  * Reads the current User's display name for the hosted-shell footer. It
@@ -12,10 +12,10 @@ import { boundedText, isRecord } from "./AccountSecurityApi";
  * signed-in line. The value is presentation only and never retained beyond
  * component memory.
  */
-export async function requestSignedInName(): Promise<string | undefined> {
+export async function requestSignedInName(userID: string): Promise<string | undefined> {
   try {
     const { data, response } = await apiClient.GET("/api/v1/users/me");
-    return response.status === 200 ? signedInName(data) : undefined;
+    return response.status === 200 && data?.id === userID ? signedInName(data) : undefined;
   } catch { return undefined; }
 }
 
@@ -27,17 +27,24 @@ export function signedInName(value: unknown): string | undefined {
 }
 
 /**
- * Loads the signed-in name once `enabled` becomes true. Pages enable it only
- * after the security status confirms an ordinary Session, so a recovery-
- * restricted Session never calls ordinary account APIs.
+ * Bind the label to this status snapshot. An older response cannot label
+ * another account or survive a failed refresh or a restricted Session.
  */
-export function useSignedInName(enabled: boolean, load = requestSignedInName): string | undefined {
-  const [name, setName] = useState<string>();
+export function useSignedInName(context: SecurityContext | undefined): string | undefined {
+  const [label, setLabel] = useState<{ context: SecurityContext; name: string | undefined }>();
   useEffect(() => {
-    if (!enabled || name !== undefined) return;
+    setLabel(undefined);
+    if (!context?.userID || context.recoveryRequired || context.enrollmentRequired) return;
     let current = true;
-    void load().then((value) => { if (current) setName(value); });
-    return () => { current = false; };
-  }, [enabled, load, name]);
-  return enabled ? name : undefined;
+    function discard() { current = false; setLabel(undefined); }
+    window.addEventListener("pagehide", discard);
+    void requestSignedInName(context.userID).then((name) => {
+      if (current) setLabel({ context, name });
+    });
+    return () => {
+      current = false;
+      window.removeEventListener("pagehide", discard);
+    };
+  }, [context]);
+  return label?.context === context ? label?.name : undefined;
 }

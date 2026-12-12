@@ -144,6 +144,16 @@ test('accepts a complete diagram and screenshot', async () => {
   assert.deepEqual(result.counts, {assets: 2, files: 2, references: 2});
 });
 
+test('publication refuses unresolved assets without blocking draft reviews', async () => {
+  const draft = await fixture();
+  const rejected = await auditAssetRegistry({repoRoot: draft, today, publication: true});
+  assert.equal(rejected.failures.filter((item) => item.includes('resolved license')).length, 2);
+  const license = {status: 'resolved', expression: 'AGPL-3.0-only'};
+  const ready = await fixture({diagramEntry: {license}, screenshotEntry: {license}});
+  const allowed = await auditAssetRegistry({repoRoot: ready, today, publication: true});
+  assert.deepEqual(allowed.failures, []);
+});
+
 test('rejects unregistered diagram sources and asset files', async () => {
   const result = await audit({
     extraFiles: {

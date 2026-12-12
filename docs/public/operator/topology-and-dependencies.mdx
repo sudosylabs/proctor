@@ -54,7 +54,7 @@ PostgreSQL as the record of durable state.
 To add a fifth node to a four-node cluster behind a load balancer:
 
 1. Deploy exactly the build running on the other nodes. See the same-build
-   rule in [Back up, restore and upgrade](./backup-restore-and-upgrade.mdx).
+   rule in [Back up and restore Proctor](./backup-restore-and-upgrade.mdx).
 2. Give the new node a distinct hostname. Set the same `PROCTOR_DATABASE` and
    `PROCTOR_SETTINGS_KEY` as the existing nodes. Set
    `PROCTOR_CLUSTER_ADVERTISE_ADDRESS` to the new node's private `host:port` if

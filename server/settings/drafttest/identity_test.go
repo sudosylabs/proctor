@@ -8,6 +8,7 @@
 package drafttest
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"strings"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/sudosylabs/proctor/server/config"
+	"github.com/sudosylabs/proctor/server/store"
 )
 
 type draftTestTransport func(*http.Request) (*http.Response, error)
@@ -52,8 +54,15 @@ func TestIdentityDraftReadsBothProtocolEndpoints(t *testing.T) {
 
 func TestAuthenticationDraftDecodesMFAKeys(t *testing.T) {
 	cfg := config.Default()
+	state := &store.MFAKeyState{}
+	test := Authentication(func(context.Context) (*store.MFAKeyState, error) { return state, nil })
 	cfg.Authentication.MFA.EncryptionKey = "invalid"
-	require.Contains(t, Authentication(t.Context(), cfg), Check{Code: "settings.check.mfa_keys"})
+	require.Contains(t, test(t.Context(), cfg), Check{Code: "settings.check.mfa_keys"})
 	cfg.Authentication.MFA.EncryptionKey = ""
-	require.Contains(t, Authentication(t.Context(), cfg), Check{Code: "settings.check.mfa_keys", Passed: true})
+	require.Contains(t, test(t.Context(), cfg), Check{Code: "settings.check.mfa_keys", Passed: true})
+	state.Active = []store.MFASecretKeyUsage{{KeyID: strings.Repeat("a", 32), Credentials: 1}}
+	require.Contains(t, test(t.Context(), cfg), Check{Code: "settings.check.mfa_keys"})
+	state.Active = nil
+	state.RequiredPrimaryKeyID = strings.Repeat("b", 32)
+	require.Contains(t, test(t.Context(), cfg), Check{Code: "settings.check.mfa_keys"})
 }

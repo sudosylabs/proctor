@@ -35,7 +35,7 @@ Choose the categories explicitly:
 | Category | What it includes |
 | --- | --- |
 | `work` | The preserved Workspace manifest, directory paths and original file bytes. |
-| `integrity` | The integrity summary, observations and discrepancies, private Review text and decisions, frozen Review inventories, waivers, reduced copies of Browser evidence and native condition records. |
+| `integrity` | The integrity summary, observations and discrepancies, private Review text and decisions, frozen Review inventories, waivers, Browser flag and rule identifiers without locations and native condition records. |
 | `browser_activity` | Ordinary Browser history, which you select separately. |
 
 Choose only the categories you need. Private Review records stay private even
@@ -49,10 +49,15 @@ The requester needs:
 - the ordinary read permissions for every selected record.
 
 Scoped override access uses the matching override permissions instead. Sitting
-exports also need permission to read the Sitting. Integrity exports need Review
-permission, and don't include ordinary Browser history unless you ask for it.
-Choosing `browser_activity` also needs the exact Exam Manager relationship and
-the dedicated Browser Activity permission. Scoped overrides can't grant it.
+exports also need permission to read the Sitting. Choosing `integrity` or
+`browser_activity` requires both current Exam Manager status on the exact Exam
+and `exam.attempt.browser_activity.view`. Scoped overrides cannot replace
+either check. Only `browser_activity` includes browsing locations. Free text
+and student work remain as authored.
+
+After upgrading, request a new archive if a previous integrity export shows
+as failed. The upgrade withdraws older archives that could contain locations.
+The underlying records keep their original retention policy.
 
 These routes accept Sessions, not Personal Access Tokens. Proctor checks the
 current credentials, permissions and scope again each time you read the

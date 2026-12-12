@@ -115,6 +115,7 @@ func testExamRevisionStore(t *testing.T, ss store.Store, probe *ExamRevisionRete
 	first, err := ss.ExamRevision().Publish(ctx, firstInput, firstCommand)
 	require.NoError(t, err)
 	require.False(t, first.Replayed)
+	requireSuccessfulAudit(t, ctx, ss, firstInput.AuditEventID)
 	require.Equal(t, int64(1), first.Revision.Number)
 	require.Equal(t, int64(4), first.Revision.SourceDraftRevision)
 	require.Equal(t, int64(5), first.DraftRevision)
@@ -137,7 +138,8 @@ func testExamRevisionStore(t *testing.T, ss store.Store, probe *ExamRevisionRete
 	replayed, err := ss.ExamRevision().Publish(ctx, retry, firstCommand)
 	require.NoError(t, err)
 	require.True(t, replayed.Replayed)
-	require.Equal(t, first.Revision.ID, replayed.Revision.ID)
+	require.Equal(t, first.Revision, replayed.Revision)
+	requireSuccessfulAudit(t, ctx, ss, retry.AuditEventID)
 	require.Equal(t, int64(5), replayed.DraftRevision)
 	require.Equal(t, int64(2), replayed.ExamRevision)
 

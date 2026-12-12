@@ -245,9 +245,9 @@ codes:
   - code: authentication.mfa.unavailable
     description: "Multi-factor processing failed; retry later."
   - code: authentication.password.common_invalid
-    description: "The new password appears on the bundled list of commonly used passwords, alone or followed only by digits and symbols."
+    description: "The new password appears on the bundled list of common passwords and predictable variants."
   - code: authentication.password.identity_invalid
-    description: "The new password equals or contains the account's username, email local part, or name."
+    description: "The new password matches the account's username, email address, email local part, or name after normalization."
   - code: authentication.password.invalid
     description: "The password is not valid UTF-8 or falls outside the configured length bounds."
   - code: authentication.password.pattern_invalid

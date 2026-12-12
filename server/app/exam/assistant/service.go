@@ -24,9 +24,6 @@ import (
 	"github.com/sudosylabs/proctor/server/store"
 )
 
-// Dependencies are the collaborators New validates once. Terminals is nil
-// when the installation runs no execution environments; the assistant then
-// offers no terminal or command tool.
 // ProviderSettings is an immutable view of the models and limits for new assistant work.
 type ProviderSettings struct {
 	Gateway   ModelGateway
@@ -34,6 +31,9 @@ type ProviderSettings struct {
 	Limits    Limits
 }
 
+// Dependencies are the collaborators New validates once. Terminals is nil
+// when the installation runs no execution environments; the assistant then
+// offers no terminal or command tool.
 type Dependencies struct {
 	CurrentProviders func() ProviderSettings
 	Cluster          cluster.Transport

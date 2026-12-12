@@ -362,8 +362,8 @@ type roleBindingStore struct {
 	bindings []*model.RoleBinding
 }
 
-// ListActiveByUser ignores the time because test grants never end.
-func (s *roleBindingStore) ListActiveByUser(_ context.Context, userID model.UserID, _ time.Time) ([]*model.RoleBinding, error) {
+// ListCurrentGrants returns the fixture's active grants.
+func (s *roleBindingStore) ListCurrentGrants(_ context.Context, userID model.UserID, _ store.RoleGrantQuery) ([]*model.RoleBinding, error) {
 	s.observe("grants")
 	var bindings []*model.RoleBinding
 	for _, binding := range s.bindings {

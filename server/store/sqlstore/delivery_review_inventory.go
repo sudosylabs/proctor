@@ -69,7 +69,7 @@ func invalidateDeliveryReviewInventory(ctx context.Context, tx *sqlxTxWrapper, a
 	}
 
 	var inventoryRevision int64
-	if err := tx.Get(ctx, &inventoryRevision, `UPDATE exam_attempt_delivery_budgets
+	if err = tx.Get(ctx, &inventoryRevision, `UPDATE exam_attempt_delivery_budgets
 		SET review_inventory_revision = review_inventory_revision+1
 		WHERE exam_attempt_id = ?
 		RETURNING review_inventory_revision`, attempt.String()); err != nil {

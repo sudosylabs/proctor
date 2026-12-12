@@ -682,6 +682,17 @@ CREATE TABLE onboarding_imports (
     )
 );
 
+-- Hold the CSV identity until the parse Job commits or removal succeeds.
+CREATE TABLE onboarding_import_uploads (
+    import_id varchar(26) PRIMARY KEY,
+    parse_job_id varchar(26) NOT NULL UNIQUE,
+    cleanup_pending boolean NOT NULL DEFAULT false,
+    cleanup_at timestamptz NOT NULL,
+    CONSTRAINT onboarding_import_uploads_import_id_canonical_check CHECK (import_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    CONSTRAINT onboarding_import_uploads_parse_job_id_canonical_check CHECK (parse_job_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$')
+);
+CREATE INDEX onboarding_import_uploads_cleanup_idx ON onboarding_import_uploads (cleanup_at, import_id);
+
 CREATE INDEX onboarding_imports_search_text_idx
     ON onboarding_imports USING gin (search_text gin_trgm_ops) WHERE file_name IS NOT NULL;
 
@@ -924,6 +935,11 @@ CREATE TABLE mail_fanout_bundles (
 -- when a later operation promotes the same primary again.
 CREATE TABLE mail_key_state (
     singleton boolean PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    settings_fallback_key_ids varchar(32)[] NOT NULL DEFAULT '{}'
+        CHECK (cardinality(settings_fallback_key_ids) <= 8 AND
+               array_position(settings_fallback_key_ids, NULL) IS NULL),
+    settings_primary_key_id varchar(32)
+        CHECK (settings_primary_key_id = '' OR settings_primary_key_id ~ '^[0-9a-f]{32}$'),
     required_primary_key_id char(32)
         CHECK (required_primary_key_id ~ '^[0-9a-f]{32}$'),
     active_rekey_job_id varchar(26) REFERENCES jobs(id),
@@ -1881,6 +1897,11 @@ CREATE TABLE exam_attempts (
     updated_at timestamptz NOT NULL,
     submitted_at timestamptz,
     submit_admitted_at timestamptz,
+    submit_admission_digest bytea,
+    CONSTRAINT exam_attempts_submit_admission_check CHECK (
+        (submit_admitted_at IS NULL) = (submit_admission_digest IS NULL)
+        AND octet_length(submit_admission_digest) = 32
+    ),
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
     UNIQUE (exam_sitting_id, candidate_user_id),
     UNIQUE (exam_sitting_id, id),
@@ -3108,6 +3129,8 @@ CREATE INDEX mfa_recovery_codes_user_id_idx
 -- cannot write behind the rekey scan or its zero-reference proof.
 CREATE TABLE mfa_key_state (
     singleton boolean PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    settings_primary_key_id varchar(32)
+        CHECK (settings_primary_key_id = '' OR settings_primary_key_id ~ '^[0-9a-f]{32}$'),
     required_primary_key_id char(32)
         CHECK (required_primary_key_id ~ '^[0-9a-f]{32}$'),
     active_rekey_job_id varchar(26) REFERENCES jobs(id),
@@ -5051,6 +5074,16 @@ CREATE TABLE audit_exports (
     CHECK ((state = 'ready' AND archive_attempt_id IS NOT NULL AND archive_size_bytes >= 0 AND archive_sha256 ~ '^[0-9a-f]{64}$' AND ready_at >= created_at AND ready_at < expires_at) OR
         (state <> 'ready' AND archive_attempt_id IS NULL AND archive_size_bytes IS NULL AND archive_sha256 IS NULL AND ready_at IS NULL))
 );
+
+-- Keep only identities during construction. A selection must never prevent
+-- the audit retention policy from deleting an event.
+CREATE TABLE audit_export_members (
+    export_id varchar(26) NOT NULL REFERENCES audit_exports(id),
+    event_id varchar(26) NOT NULL,
+    PRIMARY KEY (export_id, event_id),
+    CONSTRAINT audit_export_members_export_id_canonical_check CHECK (export_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$'),
+    CONSTRAINT audit_export_members_event_id_canonical_check CHECK (event_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$')
+);
 CREATE INDEX audit_exports_requester_user_id_idx ON audit_exports (requester_user_id);
 CREATE INDEX audit_exports_cleanup_idx ON audit_exports (expires_at, id);
 CREATE TABLE audit_export_artifacts (
@@ -5579,6 +5612,22 @@ CREATE TABLE exam_attempt_environments (
         (settle_requested = 0) = (settle_requested_at IS NULL)
     )
 );
+
+-- A replacement commits the old placement here before releasing its lease.
+-- Cleanup outlives the Attempt and any retention of its Workspace.
+CREATE TABLE retired_execution_grants (
+    exam_attempt_id varchar(26) NOT NULL,
+    incarnation bigint NOT NULL CHECK (incarnation >= 0),
+    host varchar(63) NOT NULL,
+    host_revision bigint NOT NULL CHECK (host_revision >= 0),
+    grant_id varchar(128) NOT NULL,
+    retry_at timestamptz NOT NULL,
+    PRIMARY KEY (exam_attempt_id, incarnation, host),
+    CONSTRAINT retired_execution_grants_exam_attempt_id_canonical_check CHECK (exam_attempt_id ~ '^[ybndrfg8ejkmcpqxot1uwisza345h769]{26}$')
+);
+
+CREATE INDEX retired_execution_grants_due_idx
+    ON retired_execution_grants (retry_at, exam_attempt_id, incarnation, host);
 CREATE INDEX exam_attempt_environments_sitting_idx ON exam_attempt_environments (exam_sitting_id);
 CREATE INDEX exam_attempt_environments_profile_idx ON exam_attempt_environments (environment_profile_id);
 CREATE INDEX exam_attempt_environments_live_idx ON exam_attempt_environments (exam_attempt_id)
@@ -6021,6 +6070,7 @@ CREATE TABLE exam_attempt_assistant_sessions (
  reserved_milliseconds bigint NOT NULL CHECK (reserved_milliseconds >= 0),
  read_offset bigint NOT NULL DEFAULT 0 CHECK (read_offset >= 0),
  state varchar(8) NOT NULL CHECK (state IN ('running','ended')),
+ stop_requested boolean NOT NULL DEFAULT false,
  started_at timestamptz NOT NULL,
  ended_at timestamptz,
  PRIMARY KEY (exam_attempt_id,tag),

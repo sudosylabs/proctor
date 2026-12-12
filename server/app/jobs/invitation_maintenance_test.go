@@ -24,21 +24,33 @@ import (
 type invitationMaintenanceStoreFake struct {
 	store.OnboardingImportStore
 	store.InvitationStore
-	results []*store.InvitationMaintenanceResult
-	calls   int
-	state   model.OnboardingImportState
+	results            []*store.InvitationMaintenanceResult
+	calls              int
+	used               bool
+	cleanup, confirmed []store.OnboardingUpload
+}
+
+func (*invitationMaintenanceStoreFake) ReconcileFailedOnboardingImports(context.Context, int) (int, error) {
+	return 1, nil
 }
 
 func (f *invitationMaintenanceStoreFake) ListExpiredOnboardingImports(context.Context, int, time.Time) ([]model.OnboardingImportID, error) {
 	return nil, nil
 }
-func (f *invitationMaintenanceStoreFake) GetOnboardingImport(context.Context, model.OnboardingImportID) (*store.OnboardingImport, error) {
-	state := f.state
-	if state == "" {
-		state = model.OnboardingImportParsing
-	}
-	return &store.OnboardingImport{State: state}, nil
+
+func (f *invitationMaintenanceStoreFake) ClaimOnboardingUploadCleanup(context.Context, int) ([]store.OnboardingUpload, error) {
+	return f.cleanup, nil
 }
+
+func (f *invitationMaintenanceStoreFake) ConfirmOnboardingUploadCleanup(_ context.Context, upload store.OnboardingUpload) error {
+	f.confirmed = append(f.confirmed, upload)
+	return nil
+}
+
+func (f *invitationMaintenanceStoreFake) OnboardingFileInUse(context.Context, model.OnboardingImportID) (bool, error) {
+	return f.used, nil
+}
+
 func (f *invitationMaintenanceStoreFake) PurgeOnboardingImport(ctx context.Context, input *store.OnboardingImportPurge) (bool, error) {
 	return true, nil
 }
@@ -83,6 +95,7 @@ func TestInvitationMaintenanceJobConsumesBoundedPages(t *testing.T) {
 	require.NoError(t, json.Unmarshal(outcome.Result, &result), "result = %#v", result)
 	require.Equal(t, 27, result.Expired, "result = %#v", result)
 	require.Equal(t, 3, result.Purged, "result = %#v", result)
+	require.Equal(t, 2, result.OnboardingFailed)
 	descriptor := invitationMaintenanceDescriptor(handler)
 	require.Equal(t, 1, descriptor.Concurrency)
 	require.LessOrEqual(t, descriptor.Timeout, 5*time.Minute)
@@ -95,13 +108,28 @@ func TestInvitationMaintenanceRemovesSourceForTerminalImport(t *testing.T) {
 	id := model.NewOnboardingImportID()
 	command, _ := json.Marshal(InvitationMaintenanceCommand{PageSize: 25, MaxPages: 1})
 	record, _ := model.NewJob(model.NewJobID(), model.JobTypeInvitationMaintenance, command, "maintenance", at, at, 5)
-	persistence := &invitationMaintenanceStoreFake{results: []*store.InvitationMaintenanceResult{{}}, state: model.OnboardingImportPreviewReady}
+	persistence := &invitationMaintenanceStoreFake{results: []*store.InvitationMaintenanceResult{{}}}
 	files := &onboardingImportFilesMaintenanceFake{staged: []model.OnboardingImportID{id}}
 	outcome := (invitationMaintenanceHandler{invitations: persistence, imports: persistence, content: files, now: func() time.Time { return at }}).
 		Run(context.Background(), job.NewExecution(record, nil, nil, nil))
 	require.Equal(t, job.OutcomeSucceeded, outcome.Kind, "terminal source cleanup = %#v", outcome)
 	require.Len(t, files.removed, 1, "terminal source cleanup = %#v", outcome)
 	require.Equal(t, id, files.removed[0], "terminal source cleanup = %#v", outcome)
+}
+
+func TestInvitationMaintenanceConfirmsAbandonedUploadAndPreservesLiveFile(t *testing.T) {
+	t.Parallel()
+	at := model.TimeFromMillis(1_800_000_000_000)
+	command, _ := json.Marshal(InvitationMaintenanceCommand{PageSize: 25, MaxPages: 1})
+	record, _ := model.NewJob(model.NewJobID(), model.JobTypeInvitationMaintenance, command, "maintenance", at, at, 5)
+	abandoned := store.OnboardingUpload{ID: model.NewOnboardingImportID(), ParseJobID: model.NewJobID()}
+	persistence := &invitationMaintenanceStoreFake{results: []*store.InvitationMaintenanceResult{{}}, used: true, cleanup: []store.OnboardingUpload{abandoned}}
+	files := &onboardingImportFilesMaintenanceFake{staged: []model.OnboardingImportID{model.NewOnboardingImportID()}}
+	outcome := (invitationMaintenanceHandler{invitations: persistence, imports: persistence, content: files, now: func() time.Time { return at }}).
+		Run(t.Context(), job.NewExecution(record, nil, nil, nil))
+	require.Equal(t, job.OutcomeSucceeded, outcome.Kind)
+	require.Equal(t, []model.OnboardingImportID{abandoned.ID}, files.removed)
+	require.Equal(t, []store.OnboardingUpload{abandoned}, persistence.confirmed)
 }
 
 func TestInvitationMaintenanceProposalIsDurablyDeduplicatedAcrossNodes(t *testing.T) {

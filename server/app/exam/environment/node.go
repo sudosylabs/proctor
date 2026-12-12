@@ -11,6 +11,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"time"
 
 	"github.com/sudosylabs/proctor/server/app/exam/attempt/workspace"
 	"github.com/sudosylabs/proctor/server/cluster"
@@ -34,6 +36,7 @@ type Node struct {
 // NodeHosts are the execution host clients; the Node closes them last.
 type NodeHosts interface {
 	Hosts
+	ListGrants(context.Context, HostReport) ([]string, error)
 	Close() error
 }
 
@@ -116,11 +119,13 @@ func (n *Node) Complete(workspaces *workspace.Service, assistantEnded AssistantS
 		return fmt.Errorf("construct attempt environment owners: %w", err)
 	}
 	runtime, err := NewRuntime(RuntimeDependencies{
-		Leases:   n.deps.Leases,
-		NodeID:   n.deps.NodeID,
-		NewOwner: owners,
-		Owners:   n.deps.Owners,
-		Report:   n.Report,
+		Leases:          n.deps.Leases,
+		NodeID:          n.deps.NodeID,
+		NewOwner:        owners,
+		CleanupGrants:   n.cleanupGrants,
+		ReconcileGrants: n.reconcileGrants,
+		Owners:          n.deps.Owners,
+		Report:          n.Report,
 	})
 	if err != nil {
 		return fmt.Errorf("construct attempt environment runtime: %w", err)
@@ -128,6 +133,57 @@ func (n *Node) Complete(workspaces *workspace.Service, assistantEnded AssistantS
 	n.waker.attach(runtime)
 	n.runtime = runtime
 	return nil
+}
+
+// reconcileGrants only submits observations for verification. A grant
+// missing from an inventory or the database is never a reason to revoke.
+func (n *Node) reconcileGrants(ctx context.Context) error {
+	for _, report := range n.hosts.Reports(ctx) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+		ids, err := n.hosts.ListGrants(probe, report)
+		cancel()
+		if err != nil {
+			n.Report("", err)
+			continue
+		}
+		for batch := range slices.Chunk(ids, store.MaximumObservedGrants) {
+			observed := store.ObservedExecutionGrants{Host: report.Name, HostRevision: report.Revision, GrantIDs: batch}
+			if err = n.deps.Environments.QueueSupersededGrants(ctx, &observed); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// cleanupGrants does not need a live Attempt or access to a Workspace.
+func (n *Node) cleanupGrants(ctx context.Context) error {
+	grants, err := n.deps.Environments.ClaimRetiredGrants(ctx)
+	if err != nil {
+		return err
+	}
+	for _, grant := range grants {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err := revokeRetiredGrant(ctx, n.hosts, n.deps.Environments, grant); err != nil {
+			n.Report(grant.AttemptID, err)
+		}
+	}
+	return nil
+}
+
+func revokeRetiredGrant(ctx context.Context, hosts Hosts, environments store.AttemptEnvironmentStore, grant store.RetiredExecutionGrant) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	ref := GrantRef{Revision: grant.HostRevision, Host: grant.Host, GrantID: grant.GrantID}
+	if err := hosts.Revoke(ctx, ref); err != nil && !errors.Is(err, ErrMachineRevoked) {
+		return err
+	}
+	return environments.ConfirmGrantRevoked(ctx, grant)
 }
 
 // Start begins broadcasting wakes and settles and owning environments.

@@ -90,12 +90,15 @@ type examRevisionWorkspaceRow struct {
 }
 
 type examRevisionPublicationOutcomeRow struct {
-	RevisionID    string `json:"revision_id"`
-	ExamID        string `json:"exam_id"`
-	Number        int64  `json:"number"`
-	ExamRevision  int64  `json:"exam_revision"`
-	DraftRevision int64  `json:"draft_revision"`
-	PolicyDigest  string `json:"policy_digest"`
+	// Resolve display data inside the transaction. Only the immutable
+	// selector and revision fences belong in the persisted outcome.
+	Summary       *store.ExamRevisionSummary `json:"-"`
+	RevisionID    string                     `json:"revision_id"`
+	ExamID        string                     `json:"exam_id"`
+	Number        int64                      `json:"number"`
+	ExamRevision  int64                      `json:"exam_revision"`
+	DraftRevision int64                      `json:"draft_revision"`
+	PolicyDigest  string                     `json:"policy_digest"`
 }
 
 func (examRevisionPublicationOutcomeRow) outcomeDocument() {}
@@ -139,6 +142,15 @@ func (s SQLExamRevisionStore) Publish(
 
 			return outcome, nil
 		},
+		hydrateReplay: func(ctx context.Context, tx *sqlxTxWrapper, outcome examRevisionPublicationOutcomeRow) (examRevisionPublicationOutcomeRow, error) {
+			revisionID, parseErr := model.ParseExamRevisionID(outcome.RevisionID)
+			if parseErr != nil {
+				return outcome, invalidPersistedState("exam_revision", "outcome_revision_id", parseErr)
+			}
+			summary, readErr := getExamRevisionSummary(ctx, tx, prepared.ExamID, revisionID)
+			outcome.Summary = summary
+			return outcome, readErr
+		},
 		completeReplay: func(ctx context.Context, tx *sqlxTxWrapper, outcome examRevisionPublicationOutcomeRow, originalAuditID string) error {
 			data, encodeErr := model.EncodeAuditData(map[string]any{
 				"exam_id":                 outcome.ExamID,
@@ -160,18 +172,8 @@ func (s SQLExamRevisionStore) Publish(
 		return nil, err
 	}
 
-	revisionID, err := model.ParseExamRevisionID(result.Value.RevisionID)
-	if err != nil {
-		return nil, invalidPersistedState("exam_revision", "outcome_revision_id", err)
-	}
-
-	summary, err := s.GetSummary(ctx, prepared.ExamID, revisionID)
-	if err != nil {
-		return nil, err
-	}
-
 	return &store.ExamRevisionPublicationResult{
-		Revision:      summary,
+		Revision:      result.Value.Summary,
 		ExamRevision:  result.Value.ExamRevision,
 		DraftRevision: result.Value.DraftRevision,
 		Replayed:      result.Replayed,
@@ -259,7 +261,12 @@ func publishExamRevision(
 		return examRevisionPublicationOutcomeRow{}, err
 	}
 
+	summary, err := getExamRevisionSummary(ctx, tx, revision.ExamID, revision.ID)
+	if err != nil {
+		return examRevisionPublicationOutcomeRow{}, err
+	}
 	return examRevisionPublicationOutcomeRow{
+		Summary:       summary,
 		RevisionID:    revision.ID.String(),
 		ExamID:        revision.ExamID.String(),
 		Number:        revision.Number,
@@ -870,7 +877,11 @@ func (s SQLExamRevisionStore) GetSummary(
 	examID model.ExamID,
 	revisionID model.ExamRevisionID,
 ) (*store.ExamRevisionSummary, error) {
-	row, err := getOne[examRevisionHeaderRow](ctx, s.GetMaster(), "exam_revision", revisionID.String(),
+	return getExamRevisionSummary(ctx, s.GetMaster(), examID, revisionID)
+}
+
+func getExamRevisionSummary(ctx context.Context, db sqlxExecutor, examID model.ExamID, revisionID model.ExamRevisionID) (*store.ExamRevisionSummary, error) {
+	row, err := getOne[examRevisionHeaderRow](ctx, db, "exam_revision", revisionID.String(),
 		examRevisionHeaderSelect+` WHERE exam_id = ? AND id = ?`, examID.String(), revisionID.String())
 	if err != nil {
 		return nil, err

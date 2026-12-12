@@ -11,7 +11,6 @@ package app
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"testing"
@@ -19,29 +18,48 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/sudosylabs/proctor/server/app/configuration"
+	"github.com/sudosylabs/proctor/server/app/invocation"
 	"github.com/sudosylabs/proctor/server/app/job"
 	"github.com/sudosylabs/proctor/server/app/jobs"
 	"github.com/sudosylabs/proctor/server/app/user"
+	"github.com/sudosylabs/proctor/server/internal/testdb"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/secretseal"
+	"github.com/sudosylabs/proctor/server/settings"
+	"github.com/sudosylabs/proctor/server/settings/runtime"
 	"github.com/sudosylabs/proctor/server/store"
 	"github.com/sudosylabs/proctor/server/store/sqlstore"
 )
 
 func TestMFARekeyJobResealsEveryLiveSecretAndProvesRetirement(t *testing.T) {
+	t.Setenv(testdb.Variable, testdb.Isolated(t, func(string) error { return nil }))
 	persistence := openClusteredJobIntegrationStore(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	at := model.NowUTC().Add(-time.Second)
 	institution, err := persistence.SeedInstitution(ctx, &model.Institution{Name: "mfa-rekey", DisplayName: "MFA Rekey"})
 	require.NoError(t, err)
 	operator := createMFARekeyIntegrationUser(t, ctx, persistence, "mfa-rekey-operator", at)
 
-	oldKey := base64.StdEncoding.EncodeToString([]byte("old-mfa-rekey-key-material-00001"))
-	newKey := base64.StdEncoding.EncodeToString([]byte("new-mfa-rekey-key-material-00001"))
-	oldSealer, err := secretseal.New(secretseal.Settings{EncryptionKey: oldKey, MaximumPlaintext: 128})
+	raw, err := settings.GenerateSettingsSecret()
 	require.NoError(t, err)
-	newSealer, err := secretseal.New(secretseal.Settings{EncryptionKey: newKey, DecryptionKeys: []string{oldKey}, MaximumPlaintext: 128})
+	wrapping, err := settings.NewSettingsKey(raw)
 	require.NoError(t, err)
+	_, err = persistence.Settings().Seed(ctx, &store.SettingsSeed{WrappingKey: wrapping, OSUser: "test-operator"})
+	require.NoError(t, err)
+	load := func() (*configuration.Service, *secretseal.Sealer) {
+		t.Helper()
+		sealer, loadErr := runtime.OpenDataKey(ctx, persistence.Settings(), wrapping)
+		require.NoError(t, loadErr)
+		head, loadErr := runtime.Load(ctx, persistence.Settings(), sealer)
+		require.NoError(t, loadErr)
+		require.Empty(t, head.Fallbacks)
+		keys, loadErr := secretseal.NewMFASealer(head.Config.Authentication.MFA)
+		require.NoError(t, loadErr)
+		require.NotNil(t, keys)
+		return configuration.New(persistence.Settings(), sealer, nil, time.Now), keys
+	}
+	configure, oldSealer := load()
 	secrets := map[model.UserID]string{}
 	for index := range 3 {
 		user := createMFARekeyIntegrationUser(t, ctx, persistence, fmt.Sprintf("mfa-rekey-user-%d", index), at)
@@ -56,6 +74,15 @@ func TestMFARekeyJobResealsEveryLiveSecretAndProvesRetirement(t *testing.T) {
 		require.NoError(t, err)
 		secrets[user.ID] = secret
 	}
+
+	host := invocation.Operator("test-operator")
+	_, err = configure.RotateMFAKey(ctx, host, "")
+	require.NoError(t, err)
+	configure, newSealer := load()
+	require.NotEqual(t, oldSealer.PrimaryKeyID(), newSealer.PrimaryKeyID())
+	require.True(t, newSealer.HasKey(oldSealer.PrimaryKeyID()))
+	_, err = configure.RotateMFAKey(ctx, host, oldSealer.PrimaryKeyID())
+	require.ErrorContains(t, err, "retirement proof")
 
 	command, err := json.Marshal(jobs.MFARekeyCommand{PrimaryKeyID: newSealer.PrimaryKeyID(), RetiringKeyID: oldSealer.PrimaryKeyID()})
 	require.NoError(t, err)
@@ -87,14 +114,17 @@ func TestMFARekeyJobResealsEveryLiveSecretAndProvesRetirement(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, jobs.MFARekeyResult{PrimaryKeyID: newSealer.PrimaryKeyID(), RetiringKeyID: oldSealer.PrimaryKeyID(),
 		Processed: 3, Resealed: 3, RetirementSafe: true}, result)
+	_, err = configure.RotateMFAKey(ctx, host, oldSealer.PrimaryKeyID())
+	require.NoError(t, err)
+	_, retiredRing := load()
+	require.False(t, retiredRing.HasKey(oldSealer.PrimaryKeyID()))
+	require.Equal(t, newSealer.PrimaryKeyID(), retiredRing.PrimaryKeyID())
 	for userID, secret := range secrets {
 		credential, getErr := persistence.MFA().GetByUser(ctx, userID)
 		require.NoError(t, getErr)
 		require.Equal(t, newSealer.PrimaryKeyID(), credential.EncryptionKeyID)
 		var envelope secretseal.Envelope
 		require.NoError(t, json.Unmarshal([]byte(credential.EncryptedSecret), &envelope))
-		retiredRing, ringErr := secretseal.New(secretseal.Settings{EncryptionKey: newKey, MaximumPlaintext: 128})
-		require.NoError(t, ringErr)
 		plaintext, openErr := retiredRing.Open(secretseal.Binding{Purpose: jobs.MFASealingPurpose, Owner: userID.String()}, envelope)
 		require.NoError(t, openErr, "the secret opens without the retired key")
 		require.Equal(t, secret, string(plaintext))

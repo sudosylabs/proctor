@@ -122,13 +122,19 @@ func TestCandidateSubmitExamAttemptUsesStrictCausalSelectorsAndReturnsSafeReceip
 	httpAPI := f.api(t, f.resource())
 	body := `{"participation_id":"` + f.participation.ID.String() + `","generation":1,"expected_current_revision_id":"` +
 		f.attempt.AdmissionRevisionID.String() + `","expected_workspace_cursor":4,"final_focus_loss_sequence":0}`
-	request := f.candidateRequest(t, http.MethodPost, f.candidatePath("/submissions"))
-	request.Body = io.NopCloser(strings.NewReader(body))
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Idempotency-Key", "submit-once")
-	response := httptest.NewRecorder()
-	httpAPI.ServeHTTP(response, request)
-	require.Equal(t, http.StatusCreated, response.Code, "status=%d headers=%v body=%s", response.Code, response.Header(), response.Body.String())
+	contract := publishedOperation(t, http.MethodPost, "/api/v1/exam-attempts/{exam_attempt_id}/submissions")
+	require.NoError(t, contract.requestError(t, body))
+	submit := func() *httptest.ResponseRecorder {
+		request := f.candidateRequest(t, http.MethodPost, f.candidatePath("/submissions"))
+		request.Body = io.NopCloser(strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Idempotency-Key", "submit-once")
+		response := httptest.NewRecorder()
+		httpAPI.ServeHTTP(response, request)
+		contract.checkResponse(t, response, http.StatusCreated, "")
+		return response
+	}
+	response := submit()
 	require.Len(t, f.submissionStore.seals, 1, "the Submission was not sealed")
 	seal := f.submissionStore.seals[0].Access
 	require.Equal(t, "no-store", response.Header().Get("Cache-Control"), "status=%d headers=%v seal=%#v body=%s", response.Code, response.Header(), seal, response.Body.String())
@@ -148,6 +154,16 @@ func TestCandidateSubmitExamAttemptUsesStrictCausalSelectorsAndReturnsSafeReceip
 	require.Equal(t, "4", string(payload["workspace_cursor"]), "receipt")
 	assertNoForbiddenJSONTerms(t, response.Body.Bytes(),
 		"participation", "generation", "connection", "credential", "integrity", "gap", "path", "content", "evidence")
+
+	first := f.submissionStore.seals[0]
+	saved := f.submissionStore.receipt(first.SubmissionID, first.ReceiptCode, seal.ExpectedWorkspaceCursor, first.AuditAt)
+	f.submissionStore.replay = &saved
+	repeated := submit()
+	require.JSONEq(t, response.Body.String(), repeated.Body.String())
+	require.Equal(t, "no-store", repeated.Header().Get("Cache-Control"))
+	require.Len(t, f.submissionStore.seals, 2)
+	require.Equal(t, seal, f.submissionStore.seals[1].Access)
+	require.Nil(t, f.submissionStore.seals[1].Notice, "replay prepared a second receipt notice")
 }
 
 func TestCandidateAcknowledgesExactCorrectionWithBoundSessionFences(t *testing.T) {
@@ -693,6 +709,8 @@ func TestManagerScreenClipRequestNeverReturnsItsPrivateReason(t *testing.T) {
 	require.Equal(t, time.Date(2026, 11, 12, 9, 58, 0, 0, time.UTC), requested.Range.Start)
 
 	for name, body := range map[string]string{
+		"missing flag":     `{"start":"2026-11-12T09:58:00Z","end":"2026-11-12T10:00:00Z","reason":"r"}`,
+		"null flag":        `{"from_session_start":null,"start":"2026-11-12T09:58:00Z","end":"2026-11-12T10:00:00Z","reason":"r"}`,
 		"both start forms": `{"from_session_start":true,"start":"2026-11-12T09:58:00Z","end":"2026-11-12T10:00:00Z","reason":"r"}`,
 		"no start":         `{"from_session_start":false,"end":"2026-11-12T10:00:00Z","reason":"r"}`,
 		"bad end":          `{"from_session_start":true,"end":"soon","reason":"r"}`,

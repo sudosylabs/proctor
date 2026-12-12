@@ -233,7 +233,7 @@ func TestAccessControlUsesNativeRoleBindingDecisionTime(t *testing.T) {
 				unitID.String(): {{ID: unitID, InstitutionID: institutionID}},
 			}}, Classes: &accessClassStoreFake{}, Users: &accessUserStoreFake{}, ClassMembers: &accessClassMemberStoreFake{}, Exams: &accessExamAuthoringStoreFake{}, Sittings: &accessExamSittingStoreFake{}, Submissions: &accessExamSubmissionStoreFake{}, AcademicPeriods: &accessAcademicPeriodStoreFake{}})
 			require.NoError(t, err)
-			bindings := &accessRoleBindingStoreFake{lookup: func(at time.Time) ([]*model.RoleBinding, error) {
+			bindings := &accessRoleBindingStoreFake{decisionAt: model.TimeUTC(test.at), lookup: func(at time.Time) ([]*model.RoleBinding, error) {
 				if binding.IsActiveAt(at) {
 					return []*model.RoleBinding{binding}, nil
 				}
@@ -241,13 +241,13 @@ func TestAccessControlUsesNativeRoleBindingDecisionTime(t *testing.T) {
 			}}
 			authorization, err := NewAuthorizer(AuthorizerDependencies{Roles: &accessRoleStoreFake{roles: []*model.Role{{ID: roleID, Permissions: []string{string(model.ActionAcademicUnitView)}}}}, Bindings: bindings, Resolver: resolver, Audit: decisionAuditor()})
 			require.NoError(t, err)
-			authorization.now = func() time.Time { return test.at }
+			authorization.now = func() time.Time { return test.at.Add(-time.Hour) }
 			allowed, err := authorization.Can(context.Background(), principal, model.ActionAcademicUnitView,
 				model.Resource{Type: model.ResourceAcademicUnit, ID: unitID.String()})
 			require.NoError(t, err, "Can")
 			require.Equal(t, test.want, allowed, "Can")
-			scope, err := authorization.GrantedScopesAt(context.Background(), principal,
-				model.ActionAcademicUnitView, model.ResourceAcademicUnit, test.at)
+			scope, err := authorization.GrantedScopes(context.Background(), principal,
+				model.ActionAcademicUnitView, model.ResourceAcademicUnit)
 			require.NoError(t, err, "authorizedScopesAt = %#v, %v; want institution-wide", scope, err)
 			require.Equal(t, test.want, scope.InstitutionWide, "authorizedScopesAt = %#v, %v; want institution-wide", scope, err)
 			wantAt := model.TimeUTC(test.at)
@@ -321,7 +321,7 @@ func TestUserVisibilityScopeKeepsRelationshipAndClassMemberAuthoritySeparate(t *
 		unitID.String(): {{ID: unitID, InstitutionID: institutionID}},
 	}}, Classes: &accessClassStoreFake{}, Users: &accessUserStoreFake{}, ClassMembers: &accessClassMemberStoreFake{}, Exams: &accessExamAuthoringStoreFake{}, Sittings: &accessExamSittingStoreFake{}, Submissions: &accessExamSubmissionStoreFake{}, AcademicPeriods: &accessAcademicPeriodStoreFake{}})
 	require.NoError(t, err)
-	bindings := &accessRoleBindingStoreFake{bindings: []*model.RoleBinding{
+	bindings := &accessRoleBindingStoreFake{decisionAt: model.TimeUTC(now), bindings: []*model.RoleBinding{
 		{RoleID: userViewRoleID, UserID: userID, ScopeType: model.RoleScopeAcademicUnit, ScopeID: unitID.String()},
 		{RoleID: classMembersRoleID, UserID: userID, ScopeType: model.RoleScopeInstitution, ScopeID: institutionID.String()},
 	}}
@@ -545,12 +545,14 @@ func (s *accessRoleStoreFake) GetByIDs(context.Context, []model.RoleID) ([]*mode
 
 type accessRoleBindingStoreFake struct {
 	store.RoleBindingStore
-	bindings []*model.RoleBinding
-	activeAt []time.Time
-	lookup   func(time.Time) ([]*model.RoleBinding, error)
+	bindings   []*model.RoleBinding
+	decisionAt time.Time
+	activeAt   []time.Time
+	lookup     func(time.Time) ([]*model.RoleBinding, error)
 }
 
-func (s *accessRoleBindingStoreFake) ListActiveByUser(_ context.Context, _ model.UserID, at time.Time) ([]*model.RoleBinding, error) {
+func (s *accessRoleBindingStoreFake) ListCurrentGrants(_ context.Context, _ model.UserID, _ store.RoleGrantQuery) ([]*model.RoleBinding, error) {
+	at := s.decisionAt
 	s.activeAt = append(s.activeAt, at)
 	if s.lookup != nil {
 		return s.lookup(at)
@@ -562,4 +564,61 @@ func (s *accessRoleBindingStoreFake) ListActiveByUser(_ context.Context, _ model
 // decision, so the authorizer records decisions as production does.
 func decisionAuditor() *Auditor {
 	return &Auditor{deps: AuditorDependencies{Audits: &savingAuditStore{}, NodeID: "test-node"}, now: time.Now}
+}
+
+type pagedDecisionGrants struct {
+	store.RoleBindingStore
+	first, next []*model.RoleBinding
+}
+
+func (s pagedDecisionGrants) ListCurrentGrants(_ context.Context, _ model.UserID, query store.RoleGrantQuery) ([]*model.RoleBinding, error) {
+	if len(query.Actions) != 1 || query.Actions[0] != string(model.ActionAcademicUnitView) {
+		return nil, errors.New("unexpected grant filter")
+	}
+	if query.AfterID == "" {
+		return s.first, nil
+	}
+	if query.AfterID != s.first[len(s.first)-1].ID {
+		return nil, errors.New("unexpected grant cursor")
+	}
+	return s.next, nil
+}
+
+func TestScopedGrantsUseEveryPageAndDeduplicateRoots(t *testing.T) {
+	t.Parallel()
+	inst := model.NewInstitutionID()
+	root, other := model.NewAcademicUnitID(), model.NewAcademicUnitID()
+	roleID := model.NewRoleID()
+	principal := model.Principal{
+		UserID: model.NewUserID(), CredentialID: model.PrincipalCredentialID(model.NewID()),
+		CredentialType: model.CredentialSessionAccess, SessionID: model.NewSessionID(),
+		AuthenticationMethod: "password", AuthenticationStrength: model.AuthenticationSingleFactor,
+		AuthenticatedAt: model.NowUTC(), ClientType: model.SessionClientWeb,
+	}
+	resolver, err := NewScopeResolver(ScopeResolverDependencies{
+		Institutions: &accessInstitutionStoreFake{institution: &model.Institution{ID: inst}},
+		AcademicUnits: &accessAcademicUnitStoreFake{ancestors: map[string][]*model.AcademicUnit{
+			root.String(): {{ID: root, InstitutionID: inst}}, other.String(): {{ID: other, InstitutionID: inst}},
+		}},
+		Classes: &accessClassStoreFake{}, Users: &accessUserStoreFake{}, ClassMembers: &accessClassMemberStoreFake{},
+		Exams: &accessExamAuthoringStoreFake{}, Sittings: &accessExamSittingStoreFake{},
+		Submissions: &accessExamSubmissionStoreFake{}, AcademicPeriods: &accessAcademicPeriodStoreFake{},
+	})
+	require.NoError(t, err)
+	grant := func(id model.AcademicUnitID) *model.RoleBinding {
+		return &model.RoleBinding{ID: model.NewRoleBindingID(), UserID: principal.UserID, RoleID: roleID,
+			ScopeType: model.RoleScopeAcademicUnit, ScopeID: id.String()}
+	}
+	pages := pagedDecisionGrants{next: []*model.RoleBinding{grant(other)}}
+	for range store.RoleGrantPageSize {
+		pages.first = append(pages.first, grant(root))
+	}
+	authorizer, err := NewAuthorizer(AuthorizerDependencies{Resolver: resolver, Audit: decisionAuditor(), Bindings: pages,
+		Roles: &accessRoleStoreFake{roles: []*model.Role{{ID: roleID, Permissions: []string{string(model.ActionAcademicUnitView)}}}},
+	})
+	require.NoError(t, err)
+	scope, err := authorizer.GrantedScopes(t.Context(), principal, model.ActionAcademicUnitView, model.ResourceAcademicUnit)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []model.AcademicUnitID{root, other}, scope.AcademicUnitRootIDs)
+	require.False(t, scope.InstitutionWide)
 }

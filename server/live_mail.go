@@ -27,10 +27,23 @@ type liveMail struct {
 }
 
 type mailSettingsSnapshot struct {
-	transport      platform.Mailer
-	renderer       *mail.TemplateRenderer
-	sealer         *secretseal.Sealer
-	supportAddress string
+	transport       platform.Mailer
+	renderer        *mail.TemplateRenderer
+	sealer          *secretseal.Sealer
+	supportAddress  string
+	messageIDDomain string
+}
+
+func (s *mailSettingsSnapshot) origin() mail.Address {
+	from := s.transport.From()
+	return mail.Address{Name: from.Name, Address: from.Address, MessageIDDomain: s.messageIDDomain}
+}
+
+func (m *liveMail) preparation() mail.PreparationSettings {
+	s := m.current.Load()
+	return mail.PreparationSettings{
+		Enabled: s.transport.Enabled(), From: s.origin(), Renderer: s.renderer, Sealer: s.sealer,
+	}
 }
 
 func (m *liveMail) Enabled() bool         { return m.current.Load().transport.Enabled() }
@@ -45,8 +58,14 @@ func (m *liveMail) Close() error { return nil }
 
 func bindMailSettings(capabilities constructionCapabilities, cfg config.Mail, renderer *mail.TemplateRenderer, ring *secretseal.Sealer) *liveMail {
 	live := &liveMail{}
-	live.current.Store(&mailSettingsSnapshot{transport: capabilities.mailer, renderer: renderer, sealer: ring, supportAddress: cfg.SupportAddress})
+	live.current.Store(&mailSettingsSnapshot{
+		transport: capabilities.mailer, renderer: renderer, sealer: ring,
+		supportAddress: cfg.SupportAddress, messageIDDomain: cfg.SMTP.MessageIDDomain,
+	})
 	capabilities.configuration.AddCategoryListener("Mail", func(_, next config.Config) error {
+		if err := renderer.CheckReceipts(next.Mail); err != nil {
+			return err
+		}
 		transport, err := newMailer(next.Mail)
 		if err != nil {
 			return err
@@ -69,7 +88,10 @@ func bindMailSettings(capabilities constructionCapabilities, cfg config.Mail, re
 				return err
 			}
 		}
-		live.current.Store(&mailSettingsSnapshot{transport: transport, renderer: presentation, sealer: sealer, supportAddress: next.Mail.SupportAddress})
+		live.current.Store(&mailSettingsSnapshot{
+			transport: transport, renderer: presentation, sealer: sealer,
+			supportAddress: next.Mail.SupportAddress, messageIDDomain: next.Mail.SMTP.MessageIDDomain,
+		})
 		return nil
 	})
 	return live

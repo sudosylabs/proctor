@@ -842,6 +842,18 @@ func (s *onboardingImportRecords) put(value *store.OnboardingImport) {
 	s.byID[value.ID] = value
 }
 
+func (*onboardingImportRecords) ReserveOnboardingUpload(context.Context, store.OnboardingUpload) error {
+	return nil
+}
+
+func (*onboardingImportRecords) ResolveOnboardingUpload(context.Context, store.OnboardingUpload) (store.OnboardingUploadResolution, error) {
+	return store.OnboardingUploadResolution{CleanupPending: true}, nil
+}
+
+func (*onboardingImportRecords) ConfirmOnboardingUploadCleanup(context.Context, store.OnboardingUpload) error {
+	return nil
+}
+
 func (s *onboardingImportRecords) CreateOnboardingImport(_ context.Context, input *store.OnboardingImportCreation) (*store.OnboardingImport, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

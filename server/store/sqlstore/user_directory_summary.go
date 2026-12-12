@@ -42,7 +42,6 @@ func (s SQLUserStore) ListDirectorySummaries(
 		options.AffiliationLimit > 10 ||
 		options.AcademicUnitLimit < 1 ||
 		options.AcademicUnitLimit > 10 ||
-		len(visibility.AcademicUnitRootIDs) > 256 ||
 		!validVisibilityIDs(visibility.AcademicUnitRootIDs) {
 		return nil, store.NewErrInvalidInput("user", "directory_summary_options", nil)
 	}

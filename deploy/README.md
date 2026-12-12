@@ -22,7 +22,8 @@ cosign verify --key proctor-release.pub --insecure-ignore-tlog "$(cat image-dige
 
 ## Systemd
 
-Install the release in `/opt/proctor`. Place the environment in
+Install the release in `/opt/proctor`. Use `deploy/compose/proctor.env.example`
+as the template for
 `/etc/proctor/proctor.env`, owned by root with mode `0600`. The systemd
 manager reads that file and starts Proctor as the dedicated `proctor` user.
 Create the service account and prepare its state directory before first use.
@@ -46,8 +47,11 @@ Use the same service identity and environment for host recovery commands.
 
 ## Compose
 
-Choose a tag and digest for `PROCTOR_IMAGE_REF`. Copy the supplied
-environment example to `proctor.env`, and copy `.env.example` to `.env`.
+Copy `deploy/compose/compose.yaml`, `deploy/compose/proctor.env.example`
+and `deploy/compose/.env.example` to a private, writable directory.
+Set `umask 077` and copy `proctor.env.example` to `proctor.env` and
+`.env.example` to `.env`. Replace the placeholders and pin the verified tag
+and digest in `PROCTOR_IMAGE_REF`.
 Prepare the data directory for the runtime user and create a private
 `secrets/proctor-bootstrap` file containing the first-administrator bootstrap
 secret. Run these commands from the Compose directory:

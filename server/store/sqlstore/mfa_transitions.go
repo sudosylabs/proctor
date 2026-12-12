@@ -69,7 +69,7 @@ func currentMFASession(
 			principal.CredentialID.String(),
 			at,
 		).Suffix("FOR UPDATE")
-	if err := tx.GetBuilder(ctx, &row, query); err != nil {
+	if err = tx.GetBuilder(ctx, &row, query); err != nil {
 		return nil, at, translateError("session", principal.SessionID.String(), err)
 	}
 

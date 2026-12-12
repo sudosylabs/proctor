@@ -63,8 +63,7 @@ func (s SQLSearchStore) SearchUsers(
 	if err := query.Validate(); err != nil {
 		return nil, err
 	}
-	if len(visibility.AcademicUnitRootIDs)+len(visibility.ClassMemberAcademicUnitRootIDs)+len(visibility.ClassIDs) > 768 ||
-		!validVisibilityIDs(visibility.AcademicUnitRootIDs) || !validVisibilityIDs(visibility.ClassMemberAcademicUnitRootIDs) ||
+	if !validVisibilityIDs(visibility.AcademicUnitRootIDs) || !validVisibilityIDs(visibility.ClassMemberAcademicUnitRootIDs) ||
 		!validVisibilityIDs(visibility.ClassIDs) {
 		return nil, store.NewErrInvalidInput("search", "user_visibility", nil)
 	}
@@ -149,8 +148,7 @@ func (s SQLSearchStore) SearchClasses(
 	if err := query.Validate(); err != nil {
 		return nil, err
 	}
-	if len(visibility.AcademicUnitRootIDs)+len(visibility.ClassIDs) > 256 ||
-		!validVisibilityIDs(visibility.AcademicUnitRootIDs) || !validVisibilityIDs(visibility.ClassIDs) {
+	if !validVisibilityIDs(visibility.AcademicUnitRootIDs) || !validVisibilityIDs(visibility.ClassIDs) {
 		return nil, store.NewErrInvalidInput("search", "class_visibility", nil)
 	}
 
@@ -186,7 +184,7 @@ func (s SQLSearchStore) SearchClasses(
 // filterAcademicSubtree keeps the rows whose academic unit column lies in
 // the scope's subtrees. The subtree CTE is the selection's only prefix.
 func filterAcademicSubtree(selection sq.SelectBuilder, scope store.AcademicSubtreeScope, unitColumn string) (sq.SelectBuilder, error) {
-	if len(scope.AcademicUnitRootIDs) > 256 || !validVisibilityIDs(scope.AcademicUnitRootIDs) {
+	if !validVisibilityIDs(scope.AcademicUnitRootIDs) {
 		return selection, store.NewErrInvalidInput("search", "academic_visibility", nil)
 	}
 	if scope.InstitutionWide {
@@ -316,7 +314,7 @@ func (s SQLSearchStore) SearchAcademicPeriods(
 	if err := query.Validate(); err != nil {
 		return nil, err
 	}
-	if !visibility.InstitutionID.IsValid() || len(visibility.AcademicUnitRootIDs) > 256 || !validVisibilityIDs(visibility.AcademicUnitRootIDs) {
+	if !visibility.InstitutionID.IsValid() || !validVisibilityIDs(visibility.AcademicUnitRootIDs) {
 		return nil, store.NewErrInvalidInput("search", "academic_period_visibility", nil)
 	}
 	selection := filterAcademicPeriodVisibility(s.getQueryBuilder().Select(academicPeriodSliceColumns()...).
@@ -378,8 +376,7 @@ func (s SQLSearchStore) SearchInvitations(
 	if err := query.Validate(); err != nil {
 		return nil, err
 	}
-	if len(visibility.AcademicUnitRootIDs) > 256 || len(visibility.ClassIDs) > 256 ||
-		(!visibility.InstitutionWide && len(visibility.AcademicUnitRootIDs) == 0 && len(visibility.ClassIDs) == 0) ||
+	if (!visibility.InstitutionWide && len(visibility.AcademicUnitRootIDs) == 0 && len(visibility.ClassIDs) == 0) ||
 		!validVisibilityIDs(visibility.AcademicUnitRootIDs) || !validVisibilityIDs(visibility.ClassIDs) {
 		return nil, store.NewErrInvalidInput("search", "invitation_visibility", nil)
 	}

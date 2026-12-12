@@ -37,6 +37,26 @@ func testPasswordPolicy() PasswordPolicy {
 	}
 }
 
+func TestPasswordMinimumChangesOnlyNewCredentials(t *testing.T) {
+	policy := testPasswordPolicy()
+	require.Equal(t, 15, policy.MinimumLength)
+	current, err := NewPasswordHasher(PasswordHasherDependencies{Settings: policy})
+	require.NoError(t, err)
+	policy.MinimumLength = 12
+	existing, err := NewPasswordHasher(PasswordHasherDependencies{Settings: policy})
+	require.NoError(t, err)
+	const previous = "twelve chars"
+	hash, err := existing.Hash(t.Context(), previous)
+	require.NoError(t, err)
+	require.NoError(t, current.Verify(t.Context(), hash, previous))
+	require.Error(t, current.Validate(strings.Repeat("é", 14)))
+	require.NoError(t, current.Validate(strings.Repeat("é", 15)))
+	require.Error(t, current.Validate(previous))
+	upgraded, err := current.hashVerified(t.Context(), previous)
+	require.NoError(t, err)
+	require.NoError(t, current.Verify(t.Context(), upgraded, previous))
+}
+
 func TestPasswordHasherRoundTripAndRehash(t *testing.T) {
 	settings := testPasswordPolicy()
 	hasher, err := NewPasswordHasher(PasswordHasherDependencies{Settings: settings, Recorder: nil})

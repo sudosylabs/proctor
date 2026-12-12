@@ -10,6 +10,7 @@ package storetest
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +25,7 @@ import (
 // export would capture for a sealed submission. Building a whole export is
 // another suite's concern, so the adapter supplies its own capture.
 type AttemptEvidenceExportProbe func(t *testing.T, ctx context.Context, submissionID model.SubmissionID,
-	attemptID model.ExamAttemptID) map[string][]json.RawMessage
+	attemptID model.ExamAttemptID, appendLate func() error) map[string][]json.RawMessage
 
 // TestAttemptEvidence verifies the environment evidence append, its
 // owner check, its author's streams, repeat and conflict handling and
@@ -154,7 +155,7 @@ func TestAttemptEvidence(t *testing.T, ss store.Store, export AttemptEvidenceExp
 	require.ErrorAs(t, err, &invalid, "unbounded page")
 
 	if export != nil {
-		records := export(t, ctx, submissionID, connected.Attempt.ID)
+		records := export(t, ctx, submissionID, connected.Attempt.ID, nil)
 		require.Len(t, records["attempt_evidence"], 3, "the export carries every sealed record")
 		require.Len(t, records["attempt_evidence_inventory"], 1)
 		var inventory model.AttemptEvidenceInventory
@@ -223,9 +224,31 @@ func TestAttemptEvidence(t *testing.T, ss store.Store, export AttemptEvidenceExp
 
 		// The serving node may still be writing input it took before the
 		// seal: that is kept, though the seal ended the environment.
-		late, err := workspaces.AppendTerminalInput(ctx, inputAt(1, 2, "terminal:1", `{}`))
-		require.NoError(t, err)
-		require.False(t, late.Repeated)
+		lateInput := inputAt(1, 2, "terminal:1", `{}`)
+		appendLate := func() error {
+			late, appendErr := workspaces.AppendTerminalInput(ctx, lateInput)
+			if appendErr == nil && late.Repeated {
+				return errors.New("unexpected repeated input")
+			}
+			return appendErr
+		}
+		if export == nil {
+			require.NoError(t, appendLate())
+		} else {
+			capture := func(write func() error) model.AttemptEvidenceInventory {
+				rows := export(t, ctx, sealed.Receipt.SubmissionID, terminalConnected.Attempt.ID, write)
+				require.Len(t, rows["attempt_evidence_inventory"], 1)
+				var inventory model.AttemptEvidenceInventory
+				require.NoError(t, json.Unmarshal(rows["attempt_evidence_inventory"][0], &inventory))
+				require.Len(t, rows["attempt_evidence"], int(inventory.Records))
+				return inventory
+			}
+			before := capture(nil)
+			require.Equal(t, before, capture(appendLate), "late input split the evidence and its digest")
+			after := capture(nil)
+			require.Equal(t, before.Records+1, after.Records)
+			require.NotEqual(t, before.Digest, after.Digest)
+		}
 		afterSeal := inputAt(1, 3, "terminal:1", `{}`)
 		afterSeal.ObservedAt = sealed.Receipt.SubmittedAt.Add(time.Millisecond)
 		_, err = workspaces.AppendTerminalInput(ctx, afterSeal)

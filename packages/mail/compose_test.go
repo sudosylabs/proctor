@@ -257,6 +257,9 @@ func collectParts(t *testing.T, headers stdmail.Header, body io.Reader) []decode
 	if err != nil {
 		t.Fatalf("ParseMediaType(%q): %v", contentType, err)
 	}
+	if mediaType == "multipart/related" && parameters["type"] != "text/html" {
+		t.Fatalf("missing HTML root type in %q", contentType)
+	}
 	if strings.HasPrefix(mediaType, "multipart/") {
 		reader := multipart.NewReader(body, parameters["boundary"])
 		var parts []decodedPart

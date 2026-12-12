@@ -90,4 +90,4 @@ components:
           description: The account email address. It is stored in lower case, and the verification link is sent to it.
         password:
           type: string
-          description: The new local password. It must meet the password rules and must not contain the username, the part of the email address before the @, or the person's name.
+          description: The new local password. It must meet the password rules and must not match the username, email address, the part before the @, or the person's name.

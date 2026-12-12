@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/lib/pq"
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -112,41 +113,32 @@ func (s *SQLExamExportStore) BeginBuild(ctx context.Context, input *store.ExamEx
 			return nil, store.NewErrConflict("exam_export", "source_changed", nil)
 		}
 
-		count := 0
+		sources := selectExportSources(selected)
+		categories := make([]string, len(e.Categories))
+		for i, c := range e.Categories {
+			categories[i] = string(c)
+		}
+		var count int
+		if err = tx.Get(ctx, &count, `SELECT count(*) FROM retention_source_protections WHERE export_id=?
+            AND submission_id = ANY(?) AND category = ANY(?) AND expires_at > ?`,
+			e.ID.String(), pq.Array(sources.submissions), pq.Array(categories), at); err != nil {
+			return nil, err
+		}
+		if count != len(selected)*len(categories) {
+			return nil, store.NewErrConflict("exam_export", "source_expired", nil)
+		}
 		var size int64
-		for _, a := range selected {
-			for _, c := range e.Categories {
-				var protected bool
-				if err = tx.Get(ctx, &protected, `SELECT EXISTS(
-						SELECT 1
-						FROM retention_source_protections
-						WHERE export_id = ?
-							AND submission_id = ?
-							AND category = ?
-							AND expires_at > ?
-					)`, e.ID.String(), a.SubmissionID.String(), string(c), at); err != nil {
-					return nil, err
-				}
-
-				if !protected {
-					return nil, store.NewErrConflict("exam_export", "source_expired", nil)
-				}
-			}
-
-			if !slices.Contains(e.Categories, model.RetentionCategoryWork) {
-				continue
-			}
-
-			entries, loadErr := loadExamExportEntries(ctx, tx, a.SubmissionID, model.ExamExportMaximumEntries-count)
+		if slices.Contains(e.Categories, model.RetentionCategoryWork) {
+			entries, loadErr := loadExamExportEntries(ctx, tx, sources.submissions)
 			if loadErr != nil {
 				return nil, loadErr
 			}
-
-			count += len(entries)
-			for _, entry := range entries {
-				if entry.Kind == model.StarterWorkspaceEntryFile {
-					result.Files = append(result.Files, store.ExamExportFile{SubmissionID: a.SubmissionID, Entry: entry})
-					size += entry.SizeBytes
+			for _, a := range selected {
+				for _, entry := range entries[a.SubmissionID.String()] {
+					if entry.Kind == model.StarterWorkspaceEntryFile {
+						result.Files = append(result.Files, store.ExamExportFile{SubmissionID: a.SubmissionID, Entry: entry})
+						size += entry.SizeBytes
+					}
 				}
 			}
 		}

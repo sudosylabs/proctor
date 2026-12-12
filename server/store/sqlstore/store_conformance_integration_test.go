@@ -937,6 +937,17 @@ func examAttemptSQLProbe(t *testing.T, persistence *SQLStore) storetest.ExamAtte
 	}}
 }
 
+func TestExamCorrectionStoreLimits(t *testing.T) {
+	t.Parallel()
+	for _, limit := range []int{10, 11} {
+		t.Run(fmt.Sprintf("frozen resource limit %d", limit), func(t *testing.T) {
+			persistence := openTestStore(t)
+			resetTestStore(t, persistence)
+			storetest.TestExamCorrectionStoreLimits(t, persistence, examCorrectionSQLProbe(t, persistence), limit)
+		})
+	}
+}
+
 func TestExamCorrectionStore(t *testing.T) {
 	t.Parallel()
 	persistence := openTestStore(t)

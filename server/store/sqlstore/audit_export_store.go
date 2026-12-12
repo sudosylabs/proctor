@@ -15,6 +15,9 @@ import (
 	"fmt"
 	"time"
 
+	sq "github.com/Masterminds/squirrel"
+	"github.com/lib/pq"
+
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
 )
@@ -246,6 +249,7 @@ func (s *SQLAuditExportStore) Create(
 ) (*model.AuditExport, error) {
 	if input == nil ||
 		input.Export == nil ||
+		!input.Query.FrozenExportID.IsZero() ||
 		!input.Export.ID.IsValid() ||
 		!input.Export.RequesterUserID.IsValid() ||
 		!input.Export.Format.IsValid() ||
@@ -340,6 +344,31 @@ func createAuditExport(ctx context.Context, tx *sqlxTxWrapper, input *store.Audi
 		return nil, err
 	}
 
+	// The public preflight count is advisory. Only the identity set
+	// inserted by this single statement defines membership, even when an
+	// event with an earlier created_at commits between two build pages.
+	members, err := filterAuditList(sq.Select().Column(sq.Expr("? AS export_id", e.ID.String())).Column("audit_events.id").From("audit_events"), input.Query)
+	if err != nil {
+		return nil, err
+	}
+	inserted, err := tx.ExecBuilder(ctx, members.Prefix("INSERT INTO audit_export_members (export_id, event_id)").Limit(model.AuditExportMaximumEvents+1))
+	if err != nil {
+		return nil, err
+	}
+	count, err := inserted.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if count > model.AuditExportMaximumEvents {
+		return nil, store.NewErrConflict("audit_export", "limit", nil)
+	}
+	if int64(e.EventCount) != count {
+		e.EventCount = int(count)
+		if _, err = tx.Exec(ctx, `UPDATE audit_exports SET event_count=? WHERE id=?`, count, e.ID.String()); err != nil {
+			return nil, err
+		}
+	}
+
 	payload, _ := json.Marshal(struct {
 		ExportID model.AuditExportID `json:"export_id"`
 	}{e.ID})
@@ -359,7 +388,7 @@ func createAuditExport(ctx context.Context, tx *sqlxTxWrapper, input *store.Audi
 }
 
 func auditExportAudit(input *store.AuditExportCreation, e *model.AuditExport, original string) commandAudit {
-	data := map[string]any{"audit_export_id": e.ID.String(), "format": string(input.Export.Format), "event_count": input.Export.EventCount}
+	data := map[string]any{"audit_export_id": e.ID.String(), "format": string(input.Export.Format), "event_count": e.EventCount}
 	if original != "" {
 		data["replayed"] = true
 		data["original_audit_event_id"] = original
@@ -471,6 +500,7 @@ func (s *SQLAuditExportStore) BeginBuild(ctx context.Context, input *store.Audit
 		if result.Query, err = decodeAuditExportQuery(query); err != nil {
 			return nil, err
 		}
+		result.Query.FrozenExportID = e.ID
 		if err = registerExportArtifact(ctx, tx, auditExportKind, auditExportArtifactRef(input.AuditExportArtifact), at); err != nil {
 			return nil, err
 		}
@@ -518,6 +548,9 @@ func (s *SQLAuditExportStore) Publish(ctx context.Context, input *store.AuditExp
 			input.ExportID.String()); err != nil {
 			return false, err
 		}
+		if _, err = tx.Exec(ctx, `DELETE FROM audit_export_members WHERE export_id=?`, input.ExportID.String()); err != nil {
+			return false, err
+		}
 		return true, markExportWriterPublished(ctx, tx, auditExportKind, ref)
 	})
 	return err
@@ -560,6 +593,11 @@ func (s *SQLAuditExportStore) Reconcile(ctx context.Context, limit int) (int, er
 					query = NULL, archive_attempt_id = NULL, archive_size_bytes = NULL,
 					archive_sha256 = NULL, ready_at = NULL
 				WHERE id = ?`, at, id); err != nil {
+				return 0, err
+			}
+		}
+		if len(ids) > 0 {
+			if _, err := tx.Exec(ctx, `DELETE FROM audit_export_members WHERE export_id=ANY(?)`, pq.Array(ids)); err != nil {
 				return 0, err
 			}
 		}

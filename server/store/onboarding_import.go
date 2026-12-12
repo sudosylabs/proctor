@@ -160,6 +160,19 @@ type OnboardingImportRow struct {
 	UpdatedAt                       time.Time
 }
 
+// OnboardingUpload pairs a staged CSV with its intended parse Job.
+type OnboardingUpload struct {
+	ID         model.OnboardingImportID
+	ParseJobID model.JobID
+}
+
+// OnboardingUploadResolution distinguishes a confirmed commit from a
+// reservation fenced for removal. Neither is set when the outcome is unknown.
+type OnboardingUploadResolution struct {
+	Committed      *OnboardingImport
+	CleanupPending bool
+}
+
 type OnboardingImportCreation struct {
 	Import             *OnboardingImport
 	ParseJob           *model.Job
@@ -387,9 +400,42 @@ type AcademicAdministrationPreviewRow struct {
 	ResourceID  string
 }
 
+// StudentProgressionRosterQuery separates the source roster instant from
+// the date on which the destination and affiliation checks apply.
+type StudentProgressionRosterQuery struct {
+	ClassID             model.ClassID
+	DestinationPeriodID model.AcademicPeriodID
+	RosterAt            time.Time
+	EffectiveAt         time.Time
+	Limit               int
+}
+
+// StudentProgressionMember is a source member and the facts needed to
+// preview their progression, read together in one database snapshot.
+type StudentProgressionMember struct {
+	Member                 *model.ClassMember
+	UserActive             bool
+	OpenStudentAffiliation bool
+	DestinationID          model.ClassMemberID
+	DestinationClassID     model.ClassID
+	DestinationRevision    int64
+}
+
 // OnboardingImportStore keeps imports and progressions, with their private
 // rows, for seven days.
 type OnboardingImportStore interface {
+	// ReserveOnboardingUpload must succeed before writing a CSV. Creation
+	// consumes the matching live reservation with the import and parse Job.
+	ReserveOnboardingUpload(context.Context, OnboardingUpload) error
+	// ResolveOnboardingUpload fences a failed creator before permitting
+	// cleanup, or reads the committed import after a lost acknowledgement.
+	ResolveOnboardingUpload(context.Context, OnboardingUpload) (OnboardingUploadResolution, error)
+	// ClaimOnboardingUploadCleanup fences expired reservations and retries
+	// interrupted cleanups. Only acknowledge after the object is absent.
+	ClaimOnboardingUploadCleanup(context.Context, int) ([]OnboardingUpload, error)
+	ConfirmOnboardingUploadCleanup(context.Context, OnboardingUpload) error
+	// OnboardingFileInUse checks reservations and parse ownership together.
+	OnboardingFileInUse(context.Context, model.OnboardingImportID) (bool, error)
 	CreateOnboardingImport(context.Context, *OnboardingImportCreation) (*OnboardingImport, error)
 	GetOnboardingImport(context.Context, model.OnboardingImportID) (*OnboardingImport, error)
 	ListOnboardingImports(context.Context, OnboardingImportListOptions) ([]*OnboardingImport, error)
@@ -403,7 +449,7 @@ type OnboardingImportStore interface {
 	// would return, ignoring the keyset and limit, and stops at maximum (see
 	// MaximumListCount).
 	CountStudentProgressions(context.Context, StudentProgressionListOptions, int) (int, error)
-	ListStudentProgressionRoster(context.Context, model.ClassID, time.Time, int) ([]*model.ClassMember, error)
+	ListStudentProgressionRoster(context.Context, StudentProgressionRosterQuery) ([]StudentProgressionMember, error)
 	// CompleteOnboardingImportPreview freezes a parsing import's rows. For a
 	// filter preview it refuses more than
 	// AcademicAdministrationPreviewMaximumRows rows or a row outside the
@@ -428,6 +474,9 @@ type OnboardingImportStore interface {
 	FinishOnboardingImport(context.Context, *OnboardingImportFinish) (*OnboardingImport, error)
 	CancelOnboardingImport(context.Context, *OnboardingImportCancellation) (*OnboardingImport, error)
 	FailOnboardingImport(context.Context, *OnboardingImportFailure) (*OnboardingImport, error)
+	// ReconcileFailedOnboardingImports fails a bounded page of unfinished
+	// imports whose current parse or execution job is terminally unsuccessful.
+	ReconcileFailedOnboardingImports(context.Context, int) (int, error)
 	ListExpiredOnboardingImports(context.Context, int, time.Time) ([]model.OnboardingImportID, error)
 	PurgeOnboardingImport(context.Context, *OnboardingImportPurge) (bool, error)
 }

@@ -169,17 +169,19 @@ func (s *Service) UploadOnboardingImport(
 		},
 		func(ctx context.Context, reference access.MutationReference) (*store.OnboardingImport, error) {
 			id := model.NewOnboardingImportID()
-			if _, _, stageErr := s.content.StageOnboardingImport(ctx, id, command.Body, store.OnboardingImportMaximumBytes); stageErr != nil {
-				if s.content.IsOnboardingImportTooLarge(stageErr) {
-					return nil, apperror.New("onboarding_import.file_invalid").Wrap(stageErr)
-				}
-				return nil, apperror.New("onboarding_import.unavailable").Wrap(stageErr)
-			}
-
 			job, jobErr := newOnboardingImportJob(model.JobTypeOnboardingImportParse, id, at)
 			if jobErr != nil {
-				_ = s.content.RemoveOnboardingImport(ctx, id)
 				return nil, jobErr
+			}
+			upload := store.OnboardingUpload{ID: id, ParseJobID: job.ID}
+			if err := s.imports.ReserveOnboardingUpload(ctx, upload); err != nil {
+				return nil, err
+			}
+			if _, _, stageErr := s.content.StageOnboardingImport(ctx, id, command.Body, store.OnboardingImportMaximumBytes); stageErr != nil {
+				if s.content.IsOnboardingImportTooLarge(stageErr) {
+					return s.resolveUpload(ctx, upload, apperror.New("onboarding_import.file_invalid").Wrap(stageErr))
+				}
+				return s.resolveUpload(ctx, upload, apperror.New("onboarding_import.unavailable").Wrap(stageErr))
 			}
 
 			value := &store.OnboardingImport{
@@ -201,17 +203,16 @@ func (s *Service) UploadOnboardingImport(
 				value.RoleID = command.RoleID
 			}
 
-			created, createErr := s.imports.CreateOnboardingImport(ctx, &store.OnboardingImportCreation{
+			saved, createErr := s.imports.CreateOnboardingImport(ctx, &store.OnboardingImportCreation{
 				Import:       value,
 				ParseJob:     job,
 				AuditEventID: reference.ID,
 				AuditAt:      reference.MutationAt,
 			})
 			if createErr != nil {
-				_ = s.content.RemoveOnboardingImport(ctx, id)
+				return s.resolveUpload(ctx, upload, createErr)
 			}
-
-			return created, createErr
+			return saved, nil
 		},
 		onboardingImportStoreErrors.Translate,
 	)
@@ -223,6 +224,22 @@ func (s *Service) UploadOnboardingImport(
 	}
 
 	return onboardingImportView(created), nil
+}
+
+// resolveUpload never infers a rollback from a failed commit or read.
+// Maintenance retries any cleanup not confirmed here.
+func (s *Service) resolveUpload(ctx context.Context, upload store.OnboardingUpload, cause error) (*store.OnboardingImport, error) {
+	outcome, err := s.imports.ResolveOnboardingUpload(ctx, upload)
+	if err != nil {
+		return nil, cause
+	}
+	if outcome.Committed != nil {
+		return outcome.Committed, nil
+	}
+	if outcome.CleanupPending && s.content.RemoveOnboardingImport(ctx, upload.ID) == nil {
+		_ = s.imports.ConfirmOnboardingUploadCleanup(ctx, upload)
+	}
+	return nil, cause
 }
 
 func newOnboardingImportJob(kind model.JobType, id model.OnboardingImportID, at time.Time) (*model.Job, error) {

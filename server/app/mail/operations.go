@@ -126,6 +126,7 @@ type testLimiter interface {
 // by NewOperations. Without RekeyJobs and Wake, payload-key rotation and the
 // post-queue job wake answer that mail is unavailable.
 type OperationsDependencies struct {
+	CurrentPreparation      CurrentPreparation
 	Mail                    store.MailStore
 	Users                   store.UserStore
 	Authorization           InstitutionAuthorization
@@ -182,6 +183,7 @@ func NewOperations(deps OperationsDependencies) (*Operations, error) {
 	}
 
 	composer, err := NewComposer(ComposerDependencies{
+		Current:     deps.CurrentPreparation,
 		Renderer:    deps.Renderer,
 		Sender:      deps.Sender,
 		Sealer:      deps.Sealer,
@@ -253,6 +255,9 @@ func (s *Operations) SendTestMail(ctx context.Context, inv invocation.Invocation
 	prepared, err := s.composer.PrepareOperatorTest(NoticePreparation{Recipient: user, At: now})
 	if err != nil {
 		return DeliveryView{}, apperror.New("mail.unavailable").Wrap(err)
+	}
+	if prepared.Delivery.State != model.MailDeliveryQueued {
+		return DeliveryView{}, apperror.New("mail.unavailable")
 	}
 
 	audit, err := s.audit.PrepareTest(ctx, inv, institutionResource, prepared.Delivery.ID)

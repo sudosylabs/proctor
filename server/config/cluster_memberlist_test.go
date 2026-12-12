@@ -62,3 +62,31 @@ func TestMemberlistKeyringRejectsDuplicatesAndExcessFallbacks(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "decryption_keys: at_most_items map[Maximum:8]")
 }
+
+func TestMemberlistBindRequiresAnExplicitIP(t *testing.T) {
+	t.Parallel()
+	cfg := Default()
+	cfg.Cache.Backend = "redis"
+	cfg.Cluster.Backend = "memberlist"
+	cfg.Cluster.Memberlist.EncryptionKey = memberlistTestKey('a')
+	cfg.Cluster.Memberlist.SeedAddresses = []string{"peer.example.edu:7946"}
+	cfg.VFS.Backend = "s3"
+	cfg.VFS.S3.Endpoint = "127.0.0.1:9000"
+	cfg.VFS.S3.Bucket = "proctor"
+
+	for _, address := range []string{"127.0.0.1:7946", "[::1]:7946", "[fd00::1]:7946", "10.0.0.2:7946"} {
+		cfg.Cluster.Memberlist.BindAddress = address
+		require.NoError(t, cfg.Validate(), address)
+	}
+	for _, address := range []string{"0.0.0.0:7946", "[::]:7946", "192.0.2.1:7946"} {
+		cfg.Cluster.Memberlist.BindAddress = address
+		cfg.Cluster.Memberlist.AllowPublicBind = false
+		require.ErrorContains(t, cfg.Validate(), "cluster.memberlist.bind_address", address)
+		cfg.Cluster.Memberlist.AllowPublicBind = true
+		require.NoError(t, cfg.Validate(), address)
+	}
+	for _, address := range []string{"localhost:7946", "[fe80::1%eth0]:7946", "127.0.0.1:0"} {
+		cfg.Cluster.Memberlist.BindAddress = address
+		require.ErrorContains(t, cfg.Validate(), "cluster.memberlist.bind_address", address)
+	}
+}

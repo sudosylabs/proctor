@@ -142,10 +142,17 @@ connections on every node.
 
 ## Design replay and resynchronization
 
+A fresh connection starts with `hello` at sequence 1. To resume, send
+`connection_id` and the last processed `sequence_number`. On success, process
+the missed events in sequence order. The server sends a new `hello` with
+`resumed: true` **after** the replay, before any new live events. The connection
+ID stays the same and the sequence continues.
+
 Replay is bounded and local to one node. Reconnecting to the same node can
 recover only the events still in that node's queue. If the requested sequence
 is too old, or the client lands on another node, the server creates a fresh
-connection and requires a full resynchronization over HTTP.
+connection and sends `hello` followed by `resync_required`. Refresh the
+authoritative state over HTTP before applying further events.
 
 Don't move replay queues between nodes, and don't claim that cluster messages
 make up a durable event log. A client must already know how to rebuild each

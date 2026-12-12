@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -79,7 +80,7 @@ func TestServingNodeLeaseConstructionIsInert(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, runtime.claim.RequireSoleNode)
 	require.Equal(t, 0, persistence.upserts, "construction upserts")
-	require.NoError(t, runtime.Close())
+	require.NoError(t, runtime.Close(t.Context()))
 	require.Equal(t, 0, persistence.deletes, "inert Close deletes")
 }
 
@@ -104,7 +105,7 @@ func TestServingNodeLeaseRenewalSurvivesTransientFailureShorterThanSlack(t *test
 		require.False(t, time.Now().After(deadline), "renewal did not resume after the transient failure")
 		time.Sleep(5 * time.Millisecond)
 	}
-	require.NoError(t, runtime.Close())
+	require.NoError(t, runtime.Close(t.Context()))
 	_, deletes := persistence.calls()
 	require.Equal(t, 1, deletes, "recovered lease withdrawals")
 }
@@ -128,7 +129,7 @@ func TestServingNodeLeaseRenewalFailsBeforeLastProvenLeaseExpires(t *testing.T) 
 	elapsed := time.Since(startedAt)
 	require.Less(t, elapsed, runtime.claim.Lifetime, "failure surfaced after")
 	require.GreaterOrEqual(t, elapsed, runtime.renewalInterval+runtime.retryInterval, "failure surfaced after")
-	require.NoError(t, runtime.Close())
+	require.NoError(t, runtime.Close(t.Context()))
 	upserts, deletes := persistence.calls()
 	require.GreaterOrEqual(t, upserts, 3, "lease persistence calls = upserts")
 	require.Equal(t, 0, deletes, "lease persistence calls = upserts")
@@ -141,7 +142,7 @@ func TestServingNodeLeaseNormalCloseWithdrawsExactIncarnation(t *testing.T) {
 	runtime, err := NewServingLease(persistence, "node-a", nil, false)
 	require.NoError(t, err)
 	require.NoError(t, runtime.Start(context.Background()))
-	require.NoError(t, runtime.Close())
+	require.NoError(t, runtime.Close(t.Context()))
 	require.Equal(t, 1, persistence.upserts, "lease persistence calls = upserts")
 	require.Equal(t, 1, persistence.deletes, "lease persistence calls = upserts")
 	require.Equal(t, runtime.claim.NodeID, persistence.deletedNode, "lease persistence calls = upserts")
@@ -165,7 +166,7 @@ func TestServingNodeLeaseExpiredIncarnationRejectionIsTerminal(t *testing.T) {
 	case <-time.After(time.Second):
 		require.FailNow(t, "expired incarnation rejection was not terminal")
 	}
-	require.NoError(t, runtime.Close())
+	require.NoError(t, runtime.Close(t.Context()))
 }
 
 func TestServingNodeLeaseProductionTimingHasBoundedExpiryMargin(t *testing.T) {
@@ -191,7 +192,7 @@ func TestServingNodeLeaseKeepsRenewingAfterStartContextEndsUntilClose(t *testing
 		upserts, _ := persistence.calls()
 		return upserts >= upsertsAtShutdown+3
 	}, 5*time.Second, 5*time.Millisecond, "serving lease stopped renewing when shutdown began")
-	require.NoError(t, runtime.Close())
+	require.NoError(t, runtime.Close(t.Context()))
 	_, deletes := persistence.calls()
 	require.Equal(t, 1, deletes, "lease withdrawals")
 }
@@ -218,7 +219,7 @@ func TestServingNodeLeaseRecordsEachRenewal(t *testing.T) {
 		upserts, _ := persistence.calls()
 		return upserts >= 3
 	}, 5*time.Second, time.Millisecond)
-	require.NoError(t, runtime.Close())
+	require.NoError(t, runtime.Close(t.Context()))
 	mu.Lock()
 	require.Equal(t, []string{"renewed", "failed", "renewed"}, outcomes[:3])
 	mu.Unlock()
@@ -229,4 +230,34 @@ func TestServingNodeLeaseRecordsEachRenewal(t *testing.T) {
 	require.NoError(t, err)
 	require.Error(t, runtime.Start(context.Background()))
 	require.Equal(t, []string{"rejected"}, rejections)
+}
+
+type blockedLeaseWithdrawal struct {
+	servingNodeLeasePersistenceFake
+	attempted bool
+}
+
+func (f *blockedLeaseWithdrawal) Delete(ctx context.Context, _ *store.ServingNodeLeaseDeletion) error {
+	f.attempted = true
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestServingLeaseWithdrawalUsesOnlyRemainingBudget(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		for _, remaining := range []time.Duration{0, 40 * time.Millisecond} {
+			persistence := &blockedLeaseWithdrawal{}
+			lease, err := NewServingLease(persistence, "node-a", nil, false)
+			require.NoError(t, err)
+			require.NoError(t, lease.Start(t.Context()))
+			started := time.Now()
+			ctx, cancel := context.WithTimeout(t.Context(), remaining)
+			err = lease.Close(ctx)
+			cancel()
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+			require.Equal(t, remaining > 0, persistence.attempted)
+			require.Equal(t, remaining, time.Since(started))
+		}
+	})
 }

@@ -139,6 +139,16 @@ type AssistantSessionSlot struct {
 // AssistantSessionAccess fences model reads and writes by the running turn.
 type AssistantSessionAccess = AssistantRunAccess
 
+// AssistantSessionStop commits a candidate's audited stop request or a
+// model's fenced tool request without releasing the process reservation.
+type AssistantSessionStop struct {
+	Editor       ExamAttemptWorkspaceEditorAccess
+	Run          *AssistantRunAccess
+	Tag          string
+	AuditEventID model.AuditEventID
+	AuditAt      time.Time
+}
+
 type AssistantSessionEnd struct {
 	// EndedAt is the host exit time when known. A zero value uses database time.
 	EndedAt              time.Time
@@ -233,6 +243,7 @@ type AssistantTranscriptStore interface {
 	ReserveCommand(context.Context, *AssistantCommandReservation) (*AssistantCommandSlot, error)
 	ReserveSession(context.Context, *AssistantSessionReservation) (*AssistantSessionSlot, error)
 	AdvanceSessionRead(context.Context, AssistantSessionAccess, string, uint64, bool) error
+	RequestSessionStop(context.Context, AssistantSessionStop) error
 	EndSession(context.Context, *AssistantSessionEnd) (*AssistantSessionEndResult, error)
 	ListSessions(context.Context, AssistantSessionQuery) ([]model.AssistantSession, error)
 	Decide(context.Context, AssistantCallDecision) (*model.AssistantRecord, error)

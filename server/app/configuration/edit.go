@@ -215,6 +215,18 @@ func (s *Service) edit(ctx context.Context, inv invocation.Invocation, category 
 			PendingID: pending.ID, Warnings: warnings}, scheduleErr
 	}
 	saved, err := s.saveWithCurrentDataKey(ctx, prepared.candidate, input)
+	if store.IsSettingsMailKeyConflict(err) {
+		if inv.OSUser() != "" {
+			return ChangeResult{}, errors.New("keep mail keys in use configured until queued deliveries finish or rekey succeeds")
+		}
+		return ChangeResult{}, apperror.New("settings.test.failed").WithField("settings.check.mail_keys", "failed")
+	}
+	if store.IsSettingsMFAKeyConflict(err) {
+		if inv.OSUser() != "" {
+			return ChangeResult{}, errors.New("MFA keys still in use must remain configured until rekey succeeds")
+		}
+		return ChangeResult{}, apperror.New("settings.test.failed").WithField("settings.check.mfa_keys", "failed")
+	}
 	if err == nil {
 		if s.changed != nil {
 			s.changed(ctx, saved)
@@ -233,6 +245,9 @@ func (s *Service) saveWithCurrentDataKey(ctx context.Context, candidate config.C
 			return store.SettingsCategory{}, err
 		}
 		input.Value = document
+		if input.Category == "Authentication" || input.Category == "Mail" {
+			input.Ring = s.sealer
+		}
 		return s.persistence.Save(ctx, input)
 	}
 	saved, err := sealAndSave()
@@ -318,6 +333,9 @@ func (s *Service) prepare(ctx context.Context, category config.Category, expecte
 		recentAuthenticationTTL: snapshot.Config.Authentication.RecentAuthenticationTTL.Duration,
 	}
 	draft.draftError = candidate.Validate()
+	if draft.draftError == nil && category == "Mail" && s.tests.PrepareReceipts != nil {
+		draft.draftError = s.tests.PrepareReceipts(candidate.Mail)
+	}
 	return draft, draft.draftError
 }
 

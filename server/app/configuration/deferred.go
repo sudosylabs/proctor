@@ -185,6 +185,9 @@ func (s *Service) applyPending(ctx context.Context, id string, parent model.JobI
 			}
 			return nil
 		}
+		if store.IsSettingsMFAKeyConflict(conflict) || store.IsSettingsMailKeyConflict(conflict) {
+			return s.persistence.FinishPending(ctx, id, "failed", "settings.test.failed", draft.Author, nil)
+		}
 		if store.IsSettingsStorageMoveConflict(conflict) {
 			return s.persistence.FinishPending(ctx, id, "failed", "settings.storage_move_conflict", draft.Author, nil)
 		}

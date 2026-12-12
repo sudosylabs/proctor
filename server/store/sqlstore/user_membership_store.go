@@ -130,7 +130,6 @@ func validUserMembershipListOptions(options store.UserMembershipListOptions) boo
 		!options.ActiveAt.IsZero() &&
 		options.Limit >= 1 && options.Limit <= 201 &&
 		(!continued || (options.AfterKind.IsValid() && model.IsValidOpaqueID(options.AfterID) && !options.AfterStartAt.IsZero())) &&
-		len(unit.AcademicUnitRootIDs)+len(class.AcademicUnitRootIDs)+len(class.ClassIDs) <= 256 &&
 		validVisibilityIDs(unit.AcademicUnitRootIDs) &&
 		validVisibilityIDs(class.AcademicUnitRootIDs) &&
 		validVisibilityIDs(class.ClassIDs)

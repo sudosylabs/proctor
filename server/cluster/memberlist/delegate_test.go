@@ -145,3 +145,35 @@ func TestMemberlistReceiveContinuesWhileAnotherHandlerWaits(t *testing.T) {
 		t.Fatal("second handler was blocked")
 	}
 }
+
+func TestDeliverySnapshotsSurvivePeerUpdatesAndDeparture(t *testing.T) {
+	t.Parallel()
+	transport, err := New(validInternalConfig(make([]byte, 32)))
+	require.NoError(t, err)
+	events := &eventDelegate{transport: transport, nodes: make(map[string]*hashimemberlist.Node)}
+	source := admissionPeer(t, "node-b", "v1", 1, 1)
+	source.Addr, source.Port = []byte{127, 0, 0, 1}, 1000
+	events.NotifyJoin(source)
+	first := events.lookup(source.Name)
+	require.NotNil(t, first)
+	broadcast := events.members()
+	require.Len(t, broadcast, 1)
+
+	// Memberlist may reuse the struct and its slices as soon as the callback
+	// returns. A queued send must keep the original destination and metadata.
+	source.Addr[3], source.Port = 2, 2000
+	copy(source.Meta, admissionPeer(t, "node-b", "v2", 1, 1).Meta)
+	events.NotifyUpdate(source)
+	second := events.lookup(source.Name)
+	require.NotNil(t, second)
+	events.NotifyLeave(source)
+	require.Nil(t, events.lookup(source.Name))
+	require.Empty(t, events.members())
+
+	for _, snapshot := range []*hashimemberlist.Node{first, broadcast[0]} {
+		require.Equal(t, "127.0.0.1:1000", snapshot.Address())
+		require.Contains(t, string(snapshot.Meta), "v1")
+	}
+	require.Equal(t, "127.0.0.2:2000", second.Address())
+	require.Contains(t, string(second.Meta), "v2")
+}

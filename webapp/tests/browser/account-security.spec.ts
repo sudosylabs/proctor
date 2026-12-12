@@ -7,6 +7,7 @@ import jsQR from "jsqr";
 import { PNG } from "pngjs";
 
 const baseContext = {
+  user_id: "user",
   enabled: false, pending: false, recovery_codes_remaining: 0, recovery_codes_total: 10,
   recent_authentication_minutes: 20, password_changed_at: "2026-07-01T09:30:00Z",
   service_enabled: true, mfa_recovery_required: false, mfa_enrollment_required: false,
@@ -162,6 +163,56 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
   }
 }
+
+test("security switches principals without keeping the first profile or setup key", async ({ page }) => {
+  const state = await mockSecurity(page);
+  await page.goto("/account/security");
+  const banner = page.getByRole("banner");
+  await expect(banner).toContainText("Signed in as Person");
+  await startSetup(page);
+  await expect(page.locator("#authenticator-secret")).toBeAttached();
+  state.context.user_id = "another-user";
+  state.context.pending = false;
+  // The profile is still for the previous principal while the Session changes.
+  const profile = page.waitForResponse("**/api/v1/users/me");
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await profile;
+  await expect(banner).not.toContainText("Signed in as");
+  await expect(page.locator("#authenticator-secret")).toHaveCount(0);
+  await page.route("**/api/v1/users/me", route => route.fulfill({ json: { id: "another-user", display_name: "Another" } }));
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  });
+  await expect(banner).toContainText("Signed in as Another");
+  await expect(banner).not.toContainText("Signed in as Person");
+});
+
+test("setup expires while the page is open without user input", async ({ page }) => {
+  await page.clock.install();
+  await mockSecurity(page);
+  await page.goto("/account/security");
+  await startSetup(page);
+  const expiry = page.locator("#authenticator-setup-expiry");
+  await expect(expiry).toHaveText("Finish within 10 minutes.");
+  await page.clock.fastForward(9 * 60_000);
+  await expect(expiry).toHaveText("Finish within 1 minute.");
+  await page.clock.fastForward(60_000);
+  await expect(expiry).toHaveText("This setup has expired. Cancel and start again.");
+});
+
+test("reauthentication stops promising fresh proof when the window expires", async ({ page }) => {
+  await page.clock.install();
+  const state = await mockSecurity(page);
+  Object.assign(state.context, { recently_authenticated_until: new Date(Date.now() + 2 * 60_000).toISOString() });
+  await page.goto("/account/reauthenticate?task=security");
+  await expect(page.getByText("You won’t be asked to confirm again for 2 minutes.", { exact: false })).toBeVisible();
+  await page.clock.fastForward(60_000);
+  await expect(page.getByText("You won’t be asked to confirm again for 1 minute.", { exact: false })).toBeVisible();
+  await page.clock.fastForward(60_000);
+  await expect(page.getByRole("heading", { name: "You’re confirmed" })).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Password" })).toBeVisible();
+});
 
 test("an unavailable profile still permits signing out", async ({ page }) => {
   const state = await mockSecurity(page);

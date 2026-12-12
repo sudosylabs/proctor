@@ -17,6 +17,56 @@ import (
 	"github.com/sudosylabs/proctor/server/model"
 )
 
+const (
+	// ExternalProtocolCAS and ExternalProtocolOIDC are the persisted protocol names.
+	ExternalProtocolCAS  = "cas"
+	ExternalProtocolOIDC = "oidc"
+)
+
+// The configuration layer can validate and describe a protocol even when no
+// server is running. Network clients and probes belong to the adapters.
+type externalProtocol struct {
+	name                      string
+	validate                  func(ExternalAuthenticationProvider) error
+	unsupportedClientAuthCode string
+}
+
+var externalProtocols = [...]externalProtocol{
+	{name: ExternalProtocolCAS, validate: ExternalAuthenticationProvider.ValidateCAS, unsupportedClientAuthCode: "cas_client_secret"},
+	{name: ExternalProtocolOIDC, validate: ExternalAuthenticationProvider.ValidateOIDC},
+}
+
+// ExternalProtocolNames returns the supported protocol types in settings order.
+func ExternalProtocolNames() []string {
+	names := make([]string, len(externalProtocols))
+	for i, protocol := range externalProtocols {
+		names[i] = protocol.name
+	}
+	return names
+}
+
+func externalProtocolFor(name string) (externalProtocol, bool) {
+	for _, protocol := range externalProtocols {
+		if protocol.name == name {
+			return protocol, true
+		}
+	}
+	return externalProtocol{}, false
+}
+
+// ValidateProtocol applies the settings validator for a specific adapter.
+// Configuration errors never include a supplied URL or credential.
+func (s ExternalAuthenticationProvider) ValidateProtocol(expected string) error {
+	protocol, ok := externalProtocolFor(expected)
+	if !ok || s.Type != expected {
+		return fmt.Errorf("unexpected external authentication protocol")
+	}
+	if protocol.unsupportedClientAuthCode != "" && s.ClientSecret != "" {
+		return fmt.Errorf("ClientSecret: unsupported by this authentication protocol")
+	}
+	return protocol.validate(s)
+}
+
 // ExternalAuthenticationProvider configures one core sign-in protocol.
 type ExternalAuthenticationProvider struct {
 	ID               string       `json:"ID"`
@@ -71,23 +121,16 @@ func validateExternalAuthentication(
 			add(prefix+".display_name", problemWith("text_length", "Minimum", "1", "Maximum", "128"))
 		}
 
-		if provider.Type != "oidc" && provider.Type != "cas" {
-			add(prefix+".type", oneOf("cas", "oidc"))
+		protocol, known := externalProtocolFor(provider.Type)
+		if !known {
+			add(prefix+".type", oneOf(ExternalProtocolNames()...))
+			continue
 		}
-		if provider.Enabled {
-			var err error
-			switch provider.Type {
-			case "cas":
-				err = provider.ValidateCAS()
-			case "oidc":
-				err = provider.ValidateOIDC()
-			}
-			if err != nil {
-				add(prefix, problem("provider_settings"))
-			}
+		if provider.Enabled && protocol.validate(provider) != nil {
+			add(prefix, problem("provider_settings"))
 		}
-		if provider.Type == "cas" && provider.ClientSecret != "" {
-			add(prefix+".client_secret", problem("cas_client_secret"))
+		if protocol.unsupportedClientAuthCode != "" && provider.ClientSecret != "" {
+			add(prefix+".client_secret", problem(protocol.unsupportedClientAuthCode))
 		}
 	}
 }

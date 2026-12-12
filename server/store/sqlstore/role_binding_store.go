@@ -515,14 +515,13 @@ func (s SQLRoleBindingStore) ListByUser(ctx context.Context, userID model.UserID
 
 // ListVisibleByUser returns the unarchived role bindings of userID whose scope
 // lies within visibility: everything when InstitutionWide, otherwise bindings
-// on the listed academic unit subtrees or classes (at most 256 IDs in total).
+// on the listed academic unit subtrees or classes.
 func (s SQLRoleBindingStore) ListVisibleByUser(
 	ctx context.Context,
 	userID model.UserID,
 	visibility store.UserVisibilityScope,
 ) ([]*model.RoleBinding, error) {
 	if !userID.IsValid() ||
-		len(visibility.AcademicUnitRootIDs)+len(visibility.ClassIDs) > 256 ||
 		!validVisibilityIDs(visibility.AcademicUnitRootIDs) ||
 		!validVisibilityIDs(visibility.ClassIDs) {
 		return nil, store.NewErrInvalidInput("role_binding", "visibility", nil)
@@ -582,7 +581,6 @@ func (s SQLRoleBindingStore) ListVisibleSummariesByUsers(
 		options.Limit < 1 ||
 		options.Limit > 10 ||
 		visibility.ActiveAt.IsZero() ||
-		len(visibility.AcademicUnitRootIDs)+len(visibility.ClassIDs) > 256 ||
 		!validVisibilityIDs(visibility.AcademicUnitRootIDs) ||
 		!validVisibilityIDs(visibility.ClassIDs) ||
 		(options.ScopeType != "" || options.ScopeID != "") && (!options.ScopeType.IsValid() || !model.IsValidOpaqueID(options.ScopeID)) {
@@ -794,7 +792,6 @@ const currentRoleBindingScopePredicate = `(
 func validRoleBindingRoleVisibility(roleIDs []model.RoleID, visibility store.UserVisibilityScope) bool {
 	return validVisibilityIDs(roleIDs) &&
 		!visibility.ActiveAt.IsZero() &&
-		len(visibility.AcademicUnitRootIDs)+len(visibility.ClassIDs) <= 256 &&
 		validVisibilityIDs(visibility.AcademicUnitRootIDs) &&
 		validVisibilityIDs(visibility.ClassIDs)
 }
@@ -933,6 +930,29 @@ func (s SQLRoleBindingStore) CountHoldersByRoles(
 	return counts, nil
 }
 
+// ListCurrentGrants filters before paging. The same SQL statement reads
+// the database clock and the grant rows, independent of the calling node.
+func (s SQLRoleBindingStore) ListCurrentGrants(
+	ctx context.Context,
+	userID model.UserID,
+	options store.RoleGrantQuery,
+) ([]*model.RoleBinding, error) {
+	if !userID.IsValid() || len(options.Actions) == 0 || (options.AfterID != "" && !options.AfterID.IsValid()) {
+		return nil, store.NewErrInvalidInput("role_binding", "grant_query", nil)
+	}
+	query := s.bindingsQuery.
+		Join("roles r ON r.id = role_bindings.role_id AND r.archived_at IS NULL").
+		CrossJoin("(SELECT "+sqlClockNow+" AS at) decision", s.GetMaster().clock().offsetMicroseconds()).
+		Where(sq.Eq{"role_bindings.user_id": userID, "role_bindings.archived_at": nil}).
+		Where("role_bindings.start_at <= decision.at AND (role_bindings.end_at IS NULL OR role_bindings.end_at > decision.at)").
+		Where("r.permissions && ?::text[]", pq.Array(options.Actions)).
+		OrderBy("role_bindings.id").Limit(store.RoleGrantPageSize)
+	if options.AfterID != "" {
+		query = query.Where(sq.Gt{"role_bindings.id": options.AfterID.String()})
+	}
+	return s.selectBindings(ctx, query, "list current role grants")
+}
+
 // ListActiveByUser returns the unarchived role bindings of userID active at at.
 func (s SQLRoleBindingStore) ListActiveByUser(ctx context.Context, userID model.UserID, at time.Time) ([]*model.RoleBinding, error) {
 	at = model.TimeUTC(at)
@@ -986,7 +1006,37 @@ func (s SQLRoleBindingStore) End(
 			return nil, err
 		}
 
-		if current.CanceledBeforeStart() || (current.EndsAt.Valid && !current.EndsAt.Time.After(model.TimeUTC(input.EndAt))) {
+		if err = lockSystemAdministratorAuthenticationPaths(ctx, tx); err != nil {
+			return nil, err
+		}
+		if input.Notice != nil {
+			if err = lockPreparedMailRecipient(
+				ctx,
+				tx,
+				"role_binding",
+				current.UserID,
+				input.Recipient,
+				input.Notice,
+			); err != nil {
+				return nil, err
+			}
+
+		}
+		endAt := model.TimeUTC(input.EndAt)
+		if input.Immediate {
+			var currentEnd sql.NullTime
+			if err = tx.Get(ctx, &currentEnd, `SELECT end_at FROM role_bindings
+				WHERE id = ? AND archived_at IS NULL FOR UPDATE`, input.ID.String()); err != nil {
+				return nil, translateError("role_binding", input.ID.String(), err)
+			}
+			current.EndsAt = OptionalTimeFromNullTime(currentEnd)
+			endAt, err = databaseWallTime(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
+		}
+
+		if current.CanceledBeforeStart() || (current.EndsAt.Valid && !current.EndsAt.Time.After(endAt)) {
 			if input.Command == nil {
 				return nil, store.NewErrConflict("role_binding", "end_at", nil)
 			}
@@ -1002,17 +1052,6 @@ func (s SQLRoleBindingStore) End(
 
 		payloadKeyID := ""
 		if input.Notice != nil {
-			if err = lockPreparedMailRecipient(
-				ctx,
-				tx,
-				"role_binding",
-				current.UserID,
-				input.Recipient,
-				input.Notice,
-			); err != nil {
-				return nil, err
-			}
-
 			allowedEnded := model.MailTemplateAuthorizationScopedRoleEnded
 			if current.ScopeType == model.RoleScopeInstitution {
 				allowedEnded = model.MailTemplateAuthorizationInstitutionRoleEnded
@@ -1036,11 +1075,11 @@ func (s SQLRoleBindingStore) End(
 			}
 		}
 
-		ended, err := endRoleBinding(ctx, tx, input.ID.String(), input.EndAt, input.Capabilities)
+		ended, err := endRoleBinding(ctx, tx, input.ID.String(), endAt, input.Capabilities)
 		if err != nil {
 			return nil, err
 		}
-		if err = insertRoleBindingChangedEvent(ctx, tx, ended, input.ActorUserID, true, model.TimeUTC(input.EndAt)); err != nil {
+		if err = insertRoleBindingChangedEvent(ctx, tx, ended, input.ActorUserID, true, endAt); err != nil {
 			return nil, err
 		}
 

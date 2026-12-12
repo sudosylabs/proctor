@@ -116,6 +116,62 @@ this repository. While the repository is private, Git must be signed in to
 Go skips the public module proxy and checksum database for these
 dependencies.
 
+#### Measure a synthetic Sitting
+
+Use an isolated PostgreSQL server where the test user can create databases.
+Set `PROCTOR_TEST_DATABASE_URL` to that server. Run from `server/` on an
+otherwise idle host. Start with 10 candidates to check the setup. Then use
+250, 1000 and 3000 in separate runs. These are sample sizes. Agree on
+deadlines, recovery objectives and representative hardware before using any
+result to plan an installation.
+
+```sh
+PROCTOR_CAPACITY_CANDIDATES=250 go test -tags=integration -count=1 \
+  -parallel=8 -timeout=90m -run '^TestExamCapacity$' -v ./store/sqlstore
+PROCTOR_CAPACITY_CANDIDATES=250 go test -tags=integration -count=1 \
+  -parallel=8 -timeout=90m -run '^TestExamCapacitySealRace$' -v ./store/sqlstore
+go test -run '^$' -bench '^BenchmarkWebSocket(Upgrade|LargeFrame)$' \
+  -benchmem -count=3 ./websocket
+```
+
+All candidates share a Sitting. `-parallel` controls concurrent candidate
+workflows. It does not open one socket per candidate. Each candidate
+connects, renews, repeats the renewal and saves a file. Record the two
+workloads separately.
+
+- `TestExamCapacity` has half the candidates submit voluntarily. It closes
+  the first pool after acknowledgements and checks that the peer can close
+  the Sitting and automatically seal exactly the remaining Attempts.
+- `TestExamCapacitySealRace` admits a voluntary submission for every candidate
+  before closing. Then it starts two competing transactions for each Attempt
+  on separate pools. The automatic transaction must either create the only
+  Submission or return the voluntary winner's receipt. If the automatic
+  transaction wins, the voluntary submit must return an Attempt state conflict.
+  The test checks the acknowledged file digest and workspace cursor in the
+  retained Submission. The seal percentiles include conflicts and replays,
+  and the logs count each outcome. At most `-parallel` pairs run at once.
+
+The second workload starts a dedicated test process against its isolated
+database. It waits until that process has inserted a manifest and is blocked
+on its audit update. It then terminates that process, checks that PostgreSQL
+rolled the transaction back and races both seals for the interrupted Attempt
+first. Record process exit and rollback separately from peer recovery and
+verification. A failed assertion fails the run. Keep failed runs and the
+candidate counts with the successful results.
+
+Record hardware, database version and transport, pool settings, client
+concurrency and competing load. Compare p50, p95 and p99 with the lease
+duration. Record missed renewals, duplicates, pool waits, the sampled
+number of blocked backends, queue age and finalization time. Lock samples
+at 50 ms intervals can miss short waits. Queue age includes setup and the
+fixture clock advance. No worker drains the queue during this profile.
+
+The Store profile uses real transactions and synthetic file metadata.
+Measure identity-provider latency, full file transfers, worker throughput
+and loss of a serving node with connected clients separately. WebSocket benchmarks report
+allocation and throughput. Measure retained heap with separate client and
+server processes before setting a per-connection budget.
+
 ### 4. Browser journeys against a real server
 
 ```sh

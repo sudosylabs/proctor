@@ -21,8 +21,8 @@ import (
 
 var storageMovePaths = []string{"VFS.Backend", "VFS.Local.Root", "VFS.S3.Endpoint", "VFS.S3.Bucket", "VFS.S3.Prefix"}
 
-// A reserved upload already has a file entry. Serialize its creation with the
-// empty-installation check so an upload cannot slip past the settings commit.
+// Serialize uploads and CSV reservations with the empty-installation check
+// so an upload cannot slip past the settings commit.
 func guardStorageMove(ctx context.Context, tx *sqlxTxWrapper, input *store.SettingsSave) error {
 	if input.Category != "VFS" || input.Author.Kind != store.SettingsAuthorUser {
 		return nil
@@ -40,6 +40,7 @@ func guardStorageMove(ctx context.Context, tx *sqlxTxWrapper, input *store.Setti
   OR EXISTS (SELECT 1 FROM exam_attempt_screen_clip_chunks)
   OR EXISTS (SELECT 1 FROM exam_export_artifacts WHERE observed_absent_at IS NULL)
   OR EXISTS (SELECT 1 FROM audit_export_artifacts WHERE observed_absent_at IS NULL)
+  OR EXISTS (SELECT 1 FROM onboarding_import_uploads)
   OR EXISTS (SELECT 1 FROM onboarding_imports
              WHERE mode NOT IN ('student_progression', 'academic_administration_filter')
                AND state IN ('uploading', 'parsing'))`); err != nil {

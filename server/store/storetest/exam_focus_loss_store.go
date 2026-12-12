@@ -499,13 +499,19 @@ func testExamAttemptFocusLossPolicies(t *testing.T, ctx context.Context, ss stor
 
 func connectFocusLossFixture(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture, key string) (*store.ExamAttemptConnectResult, store.CandidateAttemptProof) {
 	t.Helper()
+	return connectAttemptFixture(t, ctx, ss, fixture, key, false)
+}
+
+func connectAttemptFixture(t *testing.T, ctx context.Context, ss store.Store, fixture examAttemptFixture, key string, firstAdmission bool,
+) (*store.ExamAttemptConnectResult, store.CandidateAttemptProof) {
+	t.Helper()
 	credentialHash := model.HashToken(model.NewCredentialToken())
 	input := &store.ExamAttemptConnect{SittingID: fixture.sitting.ID, CandidateUserID: fixture.candidate.ID, SessionID: fixture.session.ID,
 		DesktopRegistrationID: fixture.session.DesktopRegistrationID, DPoPKeyThumbprint: fixture.session.DPoPKeyThumbprint,
 		AttemptID: model.NewExamAttemptID(), WorkspaceID: model.NewExamAttemptWorkspaceID(), ParticipationID: model.NewAttemptParticipationID(),
 		ConnectionID: model.NewAttemptConnectionID(), ContinuityCredentialHash: credentialHash,
 		AuditEventID: saveExamAttemptAudit(t, ctx, ss, fixture).ID, AuditAt: DatabaseNow(t, ss)}
-	prepareExamAttemptConnect(t, ctx, ss, input)
+	configureAttemptConnection(t, ctx, ss, input, firstAdmission)
 	connected, err := ss.ExamAttemptParticipation().Connect(ctx, input, examCommand(fixture.candidate.ID, store.ExamAttemptConnectOperation, key, key))
 	require.NoError(t, err)
 	require.True(t, connected.ConsistentWith(fixture.class.ID, fixture.candidate.ID, fixture.session.ID, fixture.sitting.ID), "Connect returned a result inconsistent with its request")

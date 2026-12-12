@@ -5,7 +5,7 @@ name: ${PROCTOR_COMPOSE_PROJECT_NAME:-proctor-dev}
 
 services:
   volume-init:
-    image: ${PROCTOR_POSTGRES_IMAGE:-postgres:16.6-alpine3.20@sha256:1e59919c179e296eaf3cc701f4d50bab5c393d7ed9746c188c9d519489c998dc}
+    image: ${PROCTOR_POSTGRES_IMAGE:-postgres:16.16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6}
     entrypoint: [/bin/sh, -ec]
     command:
       - |
@@ -30,7 +30,7 @@ services:
       - proctor-dev
 
   postgres:
-    image: ${PROCTOR_POSTGRES_IMAGE:-postgres:16.6-alpine3.20@sha256:1e59919c179e296eaf3cc701f4d50bab5c393d7ed9746c188c9d519489c998dc}
+    image: ${PROCTOR_POSTGRES_IMAGE:-postgres:16.16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6}
     environment:
       POSTGRES_DB: proctor
       POSTGRES_USER: proctor
@@ -44,7 +44,8 @@ services:
       volume-init:
         condition: service_completed_successfully
     healthcheck:
-      test: [CMD-SHELL, pg_isready -U proctor -d proctor]
+      # Only the final server accepts TCP connections during initialization.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, proctor, -d, proctor]
       interval: 2s
       timeout: 3s
       retries: 30

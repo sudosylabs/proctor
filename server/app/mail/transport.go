@@ -13,6 +13,7 @@ import (
 	"net/mail"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/sudosylabs/proctor/server/model"
 )
@@ -22,6 +23,8 @@ import (
 type Address struct {
 	Name    string
 	Address string
+	// MessageIDDomain travels with the sender in frozen fan-out bundles.
+	MessageIDDomain string `json:"message_id_domain,omitempty"`
 }
 
 // Outbound is one message handed to a Sender, opened from a delivery's sealed
@@ -52,11 +55,16 @@ const (
 	TransportAcceptanceUncertain TransportOutcome = "acceptance_uncertain"
 )
 
+// Origin supplies the frozen envelope without permission to send.
+type Origin interface {
+	Enabled() bool
+	From() Address
+}
+
 // Sender is the outbound transport. When Enabled reports false, composers
 // still record each delivery but suppress it instead of queuing it.
 type Sender interface {
-	Enabled() bool
-	From() Address
+	Origin
 	Send(context.Context, Outbound) (TransportOutcome, error)
 }
 
@@ -73,15 +81,11 @@ func ValidateAddress(address Address) error {
 	return nil
 }
 
-// StableMessageID derives the Message-ID from the delivery ID, so every retry
-// of one delivery reuses it. The domain comes from from, or localhost when
-// from does not parse.
-func StableMessageID(id model.MailDeliveryID, from string) string {
-	domain := "localhost"
-	if parsed, err := mail.ParseAddress(from); err == nil {
-		if at := strings.LastIndexByte(parsed.Address, '@'); at >= 0 {
-			domain = parsed.Address[at+1:]
-		}
+// StableMessageID is fixed when preparing the delivery. Old fan-out bundles
+// and suppressed mail have no configured domain.
+func StableMessageID(id model.MailDeliveryID, domain string) string {
+	if domain == "" {
+		domain = "localhost"
 	}
 	return "<mail." + id.String() + "@" + strings.ToLower(domain) + ">"
 }
@@ -96,8 +100,12 @@ func MaskAddress(address string) string {
 	}
 	local := []rune(address[:at])
 	prefix := "***"
-	if len(local) > 1 {
+	if len(local) > 1 && local[0] != '*' && local[0] != '@' && !unicode.IsSpace(local[0]) {
 		prefix = string(local[0]) + strings.Repeat("*", min(3, len(local)-1))
+	}
+	// Even a one-character mailbox can have a near-limit domain.
+	if strings.ContainsAny(address[at+1:], "*@") || len(prefix)+len(address)-at > model.MailMaskedRecipientMaximumBytes {
+		return "***@redacted"
 	}
 	return prefix + address[at:]
 }

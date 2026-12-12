@@ -39,14 +39,23 @@ type examAttemptConnectOutcome struct {
 	Generation         int64     `json:"g"`
 	FirstAdmission     bool      `json:"f"`
 	ConnectionOpened   bool      `json:"o"`
-	RevokedSessionIDs  []string  `json:"i,omitempty"`
-	RevokedTokenHashes []string  `json:"h,omitempty"`
+	RevokedSessionIDs  []string  `json:"-"`
+	RevokedTokenHashes []string  `json:"-"`
 
-	// Suspension facts describe this commit and have no effect on replay.
+	// Revocation and suspension facts describe this commit and have no effect on replay.
 	RevokedFencedAttempts []model.SessionFencedAttempt `json:"-"`
 }
 
 func (examAttemptConnectOutcome) outcomeDocument() {}
+
+func encodeExamAttemptConnectOutcome(outcome examAttemptConnectOutcome) ([]byte, error) {
+	encoded, err := encodeOutcome(outcome)
+	if err == nil && len(encoded) > examAttemptConnectOutcomeMaximumBytes {
+		return nil, store.NewErrInvalidInput("exam_attempt", "connect_outcome", len(encoded))
+	}
+
+	return encoded, err
+}
 
 // Connect admits the candidate to the attempt under command, creating the
 // first attempt and workspace when needed. Admission commits atomically with
@@ -67,14 +76,7 @@ func (s *SQLExamAttemptParticipationStore) Connect(
 		execute: func(ctx context.Context, tx *sqlxTxWrapper) (examAttemptConnectOutcome, error) {
 			return s.connect(ctx, tx, input)
 		},
-		encode: func(outcome examAttemptConnectOutcome) ([]byte, error) {
-			encoded, encodeErr := encodeOutcome(outcome)
-			if encodeErr == nil && len(encoded) > examAttemptConnectOutcomeMaximumBytes {
-				return nil, store.NewErrInvalidInput("exam_attempt", "connect_outcome", len(encoded))
-			}
-
-			return encoded, encodeErr
-		},
+		encode: encodeExamAttemptConnectOutcome,
 		decode: func(encoded []byte) (examAttemptConnectOutcome, error) {
 			var outcome examAttemptConnectOutcome
 			if err := decodeOutcome(encoded, &outcome); err != nil {

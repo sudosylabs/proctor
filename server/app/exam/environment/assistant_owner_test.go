@@ -280,3 +280,67 @@ func TestOwnerRecordsTheHostExitTimeWhenPollingLater(t *testing.T) {
 	require.Equal(t, exited, end.EndedAt)
 	require.Equal(t, exited.Sub(started).Milliseconds(), end.DurationMilliseconds)
 }
+
+type partitionedAssistantHost struct {
+	environment.Hosts
+	offline *atomic.Bool
+	failed  chan struct{}
+}
+
+func (h partitionedAssistantHost) Ensure(ctx context.Context, ref environment.GrantRef, spec environment.MachineSpec) (environment.Machine, error) {
+	machine, err := h.Hosts.Ensure(ctx, ref, spec)
+	if err != nil {
+		return nil, err
+	}
+	return partitionedAssistantMachine{Machine: machine, host: h}, nil
+}
+
+type partitionedAssistantMachine struct {
+	environment.Machine
+	host partitionedAssistantHost
+}
+
+func (m partitionedAssistantMachine) SignalProcess(ctx context.Context, fence environment.Fence, tag model.AttemptEnvironmentProcessTag, signal environment.ProcessSignal) error {
+	if m.host.offline.Load() {
+		select {
+		case m.host.failed <- struct{}{}:
+		default:
+		}
+		return environment.ErrHostUnavailable
+	}
+	return m.Machine.SignalProcess(ctx, fence, tag, signal)
+}
+
+func TestOwnerReconcilesPendingStopsAndLostConnectionWakeAfterPartition(t *testing.T) {
+	t.Parallel()
+	sessions := &ownerSessions{}
+	var offline atomic.Bool
+	failed := make(chan struct{}, 1)
+	r := newPreparedRig(t, environment.OwnerTiming{ReconcileInterval: 25 * time.Millisecond},
+		func(r *rig) { r.sessions = sessions },
+		func(hosts environment.Hosts) environment.Hosts {
+			return partitionedAssistantHost{Hosts: hosts, offline: &offline, failed: failed}
+		})
+	r.running()
+	machine := r.startAssistantProcesses(sessions, "assistant:1", "assistant:2")
+	offline.Store(true)
+	sessions.mu.Lock()
+	sessions.rows[0].StopRequested = true
+	sessions.rows[1].AccessEnded = true
+	sessions.mu.Unlock()
+	// No wake hint for either change.
+	select {
+	case <-failed:
+	case <-time.After(eventually):
+		t.Fatal("the owner never rechecked its sessions")
+	}
+	require.Empty(t, sessions.finished())
+	offline.Store(false)
+	waitAssistantProcessesKilled(t, machine, "assistant:1", "assistant:2")
+	require.Eventually(t, func() bool { return len(sessions.finished()) == 2 }, eventually, tick)
+	outcomes := map[string]string{}
+	for _, end := range sessions.finished() {
+		outcomes[end.Tag] = end.Outcome
+	}
+	require.Equal(t, map[string]string{"assistant:1": "stopped", "assistant:2": "ended"}, outcomes)
+}

@@ -112,11 +112,12 @@ func New(deps Dependencies) (*App, error) {
 	if deps.SettingsSealer != nil {
 		settingsService = configuration.New(deps.Store.Settings(), deps.SettingsSealer, authorizer, time.Now)
 		settingsService.EnableDraftTests(configuration.DraftTests{
-			User: deps.Store.User().Get, MailTo: drafttest.MailTo,
+			PrepareReceipts: deps.MailTemplateRenderer.CheckReceipts,
+			User:            deps.Store.User().Get, MailTo: drafttest.MailTo,
 			Node: configuration.TestNode{ID: deps.NodeID, Hostname: deps.Hostname},
 			Registry: drafttest.Registry{
 				"Assistant":      drafttest.Assistant,
-				"Authentication": drafttest.Authentication,
+				"Authentication": drafttest.Authentication(deps.Store.MFA().InspectKeyState),
 				"Mail":           drafttest.Mail,
 				"Log":            drafttest.Log,
 				"Metrics":        drafttest.Metrics(deps.MetricsServingAddress),
@@ -397,6 +398,7 @@ func newSharedMechanics(deps Dependencies) (sharedMechanics, error) {
 	}
 
 	composer, err := mail.NewComposer(mail.ComposerDependencies{
+		Current:     deps.CurrentMailPreparation,
 		Renderer:    deps.MailTemplateRenderer,
 		Sender:      deps.MailDeliverySender,
 		Sealer:      deps.MailSecretSealer,

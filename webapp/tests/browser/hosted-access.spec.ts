@@ -599,6 +599,23 @@ test("login offers account creation only while public registration is open", asy
   await expect(page.getByRole("link", { name: "Create an account" })).toHaveCount(0);
 });
 
+test("login retry reloads discovery after an empty set of sign-in methods", async ({ page }) => {
+  let requests = 0;
+  await page.route("**/api/v1/discovery", async (route) => {
+    requests++;
+    await route.fulfill({ json: requests === 1 ? {
+      ...defaultDiscovery,
+      capabilities: { ...defaultDiscovery.capabilities, local_login: false },
+      providers: [],
+    } : defaultDiscovery });
+  });
+  await page.goto("/login");
+  await expect(page.getByRole("heading", { name: "Sign-in isn’t available" })).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByLabel("Email or username")).toBeVisible();
+  expect(requests).toBe(2);
+});
+
 test("local validation focuses the first invalid field", { tag: "@cross-browser" }, async ({ page }) => {
   await mockDiscovery(page, { ...defaultDiscovery, providers: [] });
   await page.goto("/login");
@@ -608,6 +625,52 @@ test("local validation focuses the first invalid field", { tag: "@cross-browser"
   await expect(page.getByText("Enter your email or username.")).toBeVisible();
   await expect(page.getByText("Enter your password.")).toBeVisible();
 });
+
+for (const flow of [
+  {
+    name: "login",
+    url: "/login",
+    endpoint: "**/api/v1/auth/login",
+    fields: [["#login-id", "student@example.edu"], ["#password", "private-password"]],
+    button: "Sign in",
+  },
+  {
+    name: "password reset",
+    url: "/account/reset-password#token=private-reset-token",
+    endpoint: "**/api/v1/auth/password-reset/complete",
+    fields: [["#new-password", "new-private-password"], ["#confirm-new-password", "new-private-password"]],
+    button: "Save password",
+  },
+] as const) {
+  test(`${flow.name} keeps submitted credentials unchanged until the response arrives`, { tag: "@cross-browser" }, async ({ page }) => {
+    await mockDiscovery(page, { ...defaultDiscovery, providers: [] });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route(flow.endpoint, async (route) => {
+      await held;
+      await route.fulfill({ status: 500 });
+    });
+    await page.goto(flow.url);
+    for (const [selector, value] of flow.fields) {
+      await page.locator(selector).fill(value);
+    }
+    await page.getByRole("button", { name: flow.button }).click();
+    try {
+      for (const [selector, value] of flow.fields) {
+        const field = page.locator(selector);
+        await expect(field).not.toBeEditable();
+        await field.focus();
+        await page.keyboard.type("B");
+        await expect(field).toHaveValue(value);
+      }
+    } finally {
+      release();
+    }
+    for (const [selector] of flow.fields) {
+      await expect(page.locator(selector)).toBeEditable();
+    }
+  });
+}
 
 test("login failure stays beside the action without moving the credentials", { tag: "@cross-browser" }, async ({
   page,

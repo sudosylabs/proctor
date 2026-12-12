@@ -4,6 +4,7 @@
 package s3_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -60,6 +61,26 @@ func TestIntegrationConformance(t *testing.T) {
 		return filesystem
 	}
 	vfstest.Run(t, func(t *testing.T) vfs.FileSystem { return newFS(t, bucket) })
+
+	for _, size := range []int64{4096, 17 << 20} {
+		t.Run(fmt.Sprintf("positioned-%d", size), func(t *testing.T) {
+			filesystem := newFS(t, bucket)
+			data := make([]byte, size+4)
+			copy(data, "HEAD")
+			copy(data[size:], "TAIL")
+			reader := bytes.NewReader(data)
+			_, err := reader.Seek(4, io.SeekStart)
+			require.NoError(t, err)
+			_, err = filesystem.Write(t.Context(), "positioned", reader, vfs.WriteOptions{Size: &size})
+			require.NoError(t, err)
+			file, err := filesystem.Open(t.Context(), "positioned", vfs.OpenOptions{})
+			require.NoError(t, err)
+			defer file.Body.Close()
+			got, err := io.ReadAll(file.Body)
+			require.NoError(t, err)
+			require.True(t, bytes.Equal(got, data[4:]), "upload did not preserve the positioned bytes")
+		})
+	}
 
 	t.Run("open consistent with stat", func(t *testing.T) {
 		testOpenObjectVersion(t, newFS(t, bucket))

@@ -24,9 +24,7 @@ var ErrShutdownForced = errors.New("shutdown was forced before the graceful drai
 
 var errHTTPServerStopTimeout = errors.New("HTTP server did not stop after graceful shutdown")
 
-// forcedServeExitWait bounds the wait for Serve to return once HTTP has been
-// closed rather than drained. A closed server returns promptly, so this wait
-// is independent of whatever shutdown budget remains.
+// forcedServeExitWait caps the remaining budget for Serve after a forced close.
 const forcedServeExitWait = 2 * time.Second
 
 // stoppingNotificationTimeout bounds the host shutdown notification so a
@@ -55,99 +53,70 @@ func (s *Server) shutdown(plan stopPlan, endRun context.CancelFunc) error {
 }
 
 // runShutdown withdraws readiness and closes every part in reverse dependency
-// order under one budget of Server.ShutdownTimeout, starting now. Each step
-// draws its deadline from what remains, so a slow step shortens the later
-// ones rather than extending shutdown. The serving lease keeps renewing until
-// HTTP has stopped, so the node never serves without a proven lease.
+// order. One budget bounds graceful waits from the first shutdown action.
+// Owned callbacks and workers must still release their dependencies before
+// disposal. Report the first exhausted phase even if all its closers succeed.
 func (s *Server) runShutdown(plan stopPlan, endRun context.CancelFunc) error {
-	running := endRun != nil
-	s.beginStopping(running)
 	budget, cancelBudget := s.shutdownBudget()
 	defer cancelBudget()
 
-	steps := []func(context.Context) error{
-		func(context.Context) error { return s.closeOwnedListener() },
-		func(ctx context.Context) error { return s.stopHTTP(ctx, plan) },
-		func(context.Context) error {
-			if endRun != nil {
-				endRun()
-			}
-			return nil
-		},
-		// Turns end before the stores they record into close.
-		func(ctx context.Context) error { return s.components.assistant.Close(ctx) },
-		draining(s.components.jobs),
-		draining(s.components.environments),
-		func(ctx context.Context) error {
-			if s.components.stopRealtimeHints == nil {
-				return nil
-			}
-			return s.components.stopRealtimeHints(ctx)
-		},
-		draining(s.components.websocket),
-		closing(s.components.transport),
-		func(ctx context.Context) error {
-			if s.components.pluginReconciler == nil {
-				return nil
-			}
-			return s.components.pluginReconciler.Close(ctx)
-		},
-		draining(s.components.plugins),
-		func(context.Context) error { return s.components.settingsWatcher.Close() },
-		closing(s.components.servingLease),
-		draining(s.components.metrics),
-		// Tracing closes after every span producer so their final spans are
-		// flushed, and before the platform so the exporter never outlives
-		// logging.
-		func(ctx context.Context) error {
-			if s.components.tracing == nil {
-				return nil
-			}
-			return s.components.tracing.Close(ctx)
-		},
-		func(ctx context.Context) error {
-			if running {
-				s.components.logger.Info("server stopped")
-			}
-			if s.components.platform == nil {
-				return nil
-			}
-			return s.components.platform.Close(ctx)
-		},
-	}
 	var result error
-	for _, step := range steps {
-		result = errors.Join(result, step(budget))
+	exhausted := false
+	record := func(phase string, err error) {
+		result = errors.Join(result, err)
+		if !exhausted && errors.Is(budget.Err(), context.DeadlineExceeded) {
+			exhausted = true
+			result = errors.Join(result, fmt.Errorf("shutdown budget exhausted during %s: %w", phase, budget.Err()))
+		}
 	}
+	drain := func(phase string, owner interface{ Close(context.Context) error }) {
+		if owner != nil {
+			record(phase, owner.Close(budget))
+		}
+	}
+
+	// Withdraw readiness and stop HTTP while the serving lease still renews.
+	running := endRun != nil
+	s.beginStopping(budget, running)
+	record("readiness withdrawal", s.closeOwnedListener())
+	record("HTTP shutdown", s.stopHTTP(budget, plan))
+	if endRun != nil {
+		endRun()
+	}
+
+	// Stop consumers before execution clients, persistence and logging.
+	drain("assistant turns", s.components.assistant)
+	drain("jobs", s.components.jobs)
+	if s.components.stopRealtimeHints != nil {
+		record("realtime hints", s.components.stopRealtimeHints(budget))
+	}
+	drain("WebSocket callbacks", s.components.websocket)
+	drain("execution environments", s.components.environments)
+	if s.components.transport != nil {
+		record("HTTP transport", s.components.transport.Close())
+	}
+	if s.components.pluginReconciler != nil {
+		drain("plugin reconciliation", s.components.pluginReconciler)
+	}
+	drain("plugins", s.components.plugins)
+	record("settings watcher", s.components.settingsWatcher.Close())
+	drain("serving lease", s.components.servingLease)
+
+	// Flush traces after every span producer and before platform logging.
+	drain("metrics", s.components.metrics)
+	drain("tracing", s.components.tracing)
+	if running {
+		s.components.logger.Info("server stopped")
+	}
+	drain("platform", s.components.platform)
 	if s.forceRequested() {
 		result = errors.Join(result, ErrShutdownForced)
 	}
 	return result
 }
 
-// draining closes a component that waits for its work to end, within the
-// remainder of the shutdown budget.
-func draining(component interface{ Close(context.Context) error }) func(context.Context) error {
-	return func(budget context.Context) error {
-		if component == nil {
-			return nil
-		}
-		return component.Close(budget)
-	}
-}
-
-// closing closes a component whose Close does not wait on the budget.
-func closing(component interface{ Close() error }) func(context.Context) error {
-	return func(context.Context) error {
-		if component == nil {
-			return nil
-		}
-		return component.Close()
-	}
-}
-
 // beginStopping refuses any later listener handoff and withdraws readiness.
-func (s *Server) beginStopping(running bool) {
+func (s *Server) beginStopping(budget context.Context, running bool) {
 	s.lifecycleMu.Lock()
 	if s.state != nodeClosed {
 		s.state = nodeStopping
@@ -161,7 +130,7 @@ func (s *Server) beginStopping(running bool) {
 	if s.stoppingNotifier == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), stoppingNotificationTimeout)
+	ctx, cancel := context.WithTimeout(budget, stoppingNotificationTimeout)
 	defer cancel()
 	if err := s.stoppingNotifier(ctx); err != nil {
 		s.components.logger.ErrorContext(ctx, "host shutdown notification failed", logging.Err(err))
@@ -185,8 +154,8 @@ func (s *Server) shutdownBudget() (context.Context, context.CancelFunc) {
 
 // ForceStop demands an immediate stop: a running node begins shutting down,
 // and a graceful drain already in progress ends at once by closing the
-// connections that remain. The shutdown budget ends with it, so no part waits
-// for its work any longer. Run and Close then report ErrShutdownForced.
+// connections that remain. Expiring the graceful budget still leaves mandatory
+// ownership cleanup. Run and Close report ErrShutdownForced.
 // ForceStop is safe to call concurrently and more than once.
 func (s *Server) ForceStop() {
 	s.forceOnce.Do(func() { close(s.forcedSignal()) })
@@ -244,7 +213,7 @@ func (s *Server) stopHTTP(budget context.Context, plan stopPlan) error {
 	forced := plan.force
 	switch {
 	case plan.force:
-		closed, cancel := context.WithCancel(context.Background())
+		closed, cancel := context.WithCancel(budget)
 		cancel()
 		if err := httpServer.Stop(closed); err != nil {
 			stopErr = fmt.Errorf("force close HTTP: %w", err)
@@ -298,7 +267,7 @@ func awaitServeExit(budget context.Context, exit <-chan error, forced bool) erro
 	wait := budget
 	if forced {
 		var cancel context.CancelFunc
-		wait, cancel = context.WithTimeout(context.Background(), forcedServeExitWait)
+		wait, cancel = context.WithTimeout(budget, forcedServeExitWait)
 		defer cancel()
 	}
 	var serveErr error

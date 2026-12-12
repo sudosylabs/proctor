@@ -84,7 +84,10 @@ func (s *Service) previewProgression(ctx context.Context, id model.OnboardingImp
 	}
 
 	rosterAt := studentProgressionRosterInstant(current, sourcePeriod)
-	members, err := s.imports.ListStudentProgressionRoster(ctx, sourceClass.ID, rosterAt, store.OnboardingImportMaximumRows+1)
+	members, err := s.imports.ListStudentProgressionRoster(ctx, store.StudentProgressionRosterQuery{
+		ClassID: sourceClass.ID, RosterAt: rosterAt, EffectiveAt: current.EffectiveAt,
+		DestinationPeriodID: current.DestinationPeriodID, Limit: store.OnboardingImportMaximumRows + 1,
+	})
 	if err != nil {
 		return err
 	}
@@ -94,12 +97,7 @@ func (s *Service) previewProgression(ctx context.Context, id model.OnboardingImp
 
 	rows := make([]store.OnboardingImportRow, 0, len(members))
 	for index, member := range members {
-		row, rowErr := s.previewProgressionRow(ctx, id, current, destinationClass, index, member)
-		if rowErr != nil {
-			return rowErr
-		}
-
-		rows = append(rows, row)
+		rows = append(rows, previewProgressionRow(id, current, destinationClass, index, member))
 	}
 
 	document, err := json.Marshal(rows)
@@ -121,14 +119,14 @@ func (s *Service) previewProgression(ctx context.Context, id model.OnboardingImp
 	return err
 }
 
-func (s *Service) previewProgressionRow(
-	ctx context.Context,
+func previewProgressionRow(
 	id model.OnboardingImportID,
 	current *store.OnboardingImport,
 	destinationClass *model.Class,
 	index int,
-	member *model.ClassMember,
-) (store.OnboardingImportRow, error) {
+	entry store.StudentProgressionMember,
+) store.OnboardingImportRow {
+	member := entry.Member
 	row := store.OnboardingImportRow{
 		ImportID:             id,
 		RowNumber:            index + 1,
@@ -151,77 +149,39 @@ func (s *Service) previewProgressionRow(
 				model.OnboardingImportRowInvalid,
 				model.OnboardingImportRowInvalid,
 				"student_progression.effective_date_conflict"
-			return row, nil
+			return row
 		}
 	} else {
 		row.Operation = string(AcademicAdministrationClassEnroll)
 	}
 
-	user, userErr := s.users.Get(ctx, member.UserID)
-	if userErr != nil {
-		return store.OnboardingImportRow{}, userErr
-	}
-
-	if !user.IsActive() {
+	if !entry.UserActive || !entry.OpenStudentAffiliation {
 		row.PreviewStatus, row.Status, row.PreviewCode =
 			model.OnboardingImportRowInvalid,
 			model.OnboardingImportRowInvalid,
 			"student_progression.ineligible_target"
-		return row, nil
+		return row
 	}
 
-	affiliations, affiliationErr := s.affiliations.ListActiveByUser(ctx, member.UserID, current.EffectiveAt)
-	if affiliationErr != nil {
-		return store.OnboardingImportRow{}, affiliationErr
-	}
-
-	if !studentProgressionEligibleAffiliation(affiliations) {
-		row.PreviewStatus, row.Status, row.PreviewCode =
-			model.OnboardingImportRowInvalid,
-			model.OnboardingImportRowInvalid,
-			"student_progression.ineligible_target"
-		return row, nil
-	}
-
-	active, activeErr := s.classMembers.ListActiveByUser(ctx, member.UserID, current.EffectiveAt)
-	if activeErr != nil {
-		return store.OnboardingImportRow{}, activeErr
-	}
-
-	for _, existing := range active {
-		if existing.AcademicPeriodID != current.DestinationPeriodID {
-			continue
-		}
-
-		if existing.ClassID == current.DestinationClassID {
+	if !entry.DestinationID.IsZero() {
+		if entry.DestinationClassID == current.DestinationClassID {
 			row.Operation = string(AcademicAdministrationClassEnroll)
 			row.PreviewCode = "student_progression.destination_exists"
-			row.DestinationRelationshipID = existing.ID.String()
-			row.DestinationRelationshipRevision = existing.Revision
-		} else if existing.ID != member.ID {
+			row.DestinationRelationshipID = entry.DestinationID.String()
+			row.DestinationRelationshipRevision = entry.DestinationRevision
+		} else if entry.DestinationID != member.ID {
 			row.PreviewStatus, row.Status, row.PreviewCode =
 				model.OnboardingImportRowInvalid,
 				model.OnboardingImportRowInvalid,
 				"student_progression.destination_conflict"
 		}
-
-		break
 	}
 
-	return row, nil
+	return row
 }
 
 func progressionTransferDateConflict(member *model.ClassMember, effectiveAt time.Time) bool {
 	return member == nil || member.EndsAt.Valid || !effectiveAt.After(member.StartsAt)
-}
-
-func studentProgressionEligibleAffiliation(affiliations []*model.Affiliation) bool {
-	for _, affiliation := range affiliations {
-		if affiliation != nil && affiliation.Kind == model.AffiliationStudent && !affiliation.EndsAt.Valid {
-			return true
-		}
-	}
-	return false
 }
 
 func studentProgressionRosterInstant(value *store.OnboardingImport, sourcePeriod *model.AcademicPeriod) time.Time {

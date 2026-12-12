@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -43,6 +44,56 @@ func TestClassArchiveSerializesWithDependentCreation(t *testing.T) {
 	require.NoError(t, err)
 	role, err := storetest.SaveRole(ctx, persistence, &model.Role{Name: "class-reader", DisplayName: "Class Reader", Permissions: []string{string(model.ActionClassView)}})
 	require.NoError(t, err)
+
+	for _, kind := range []string{"membership", "binding"} {
+		for _, interval := range []struct {
+			name       string
+			start, end time.Duration
+			block      bool
+		}{
+			{"finite", -time.Hour, time.Hour, true},
+			{"open", -time.Hour, 0, true},
+			{"scheduled", time.Hour, 2 * time.Hour, true},
+			{"ended", -time.Hour, -time.Minute, false},
+		} {
+			t.Run(kind+"-"+interval.name, func(t *testing.T) {
+				at := storetest.DatabaseNow(t, persistence)
+				name := kind + "-" + interval.name
+				testPeriod, createErr := storetest.SaveAcademicPeriod(ctx, persistence, &model.AcademicPeriod{
+					Owner: model.NewInstitutionAcademicPeriodOwner(institution.ID), Name: name, DisplayName: name,
+					StartsAt: at.Add(-24 * time.Hour), EndsAt: at.Add(24 * time.Hour),
+				})
+				require.NoError(t, createErr)
+				class := saveLifecycleClass(t, ctx, persistence, level.ID.String(), testPeriod.ID.String(), name)
+				var end model.OptionalTime
+				if interval.end != 0 {
+					end = model.OptionalTimeFrom(at.Add(interval.end))
+				}
+				start := at.Add(interval.start)
+				if kind == "membership" {
+					_, createErr = persistence.SeedClassEnrollment(ctx, &model.ClassMember{ClassID: class.ID, UserID: user.ID, StartsAt: start, EndsAt: end})
+				} else {
+					_, createErr = storetest.SaveRoleBinding(ctx, persistence, &model.RoleBinding{
+						UserID: user.ID, RoleID: role.ID, ScopeType: model.RoleScopeClass, ScopeID: class.ID.String(), StartsAt: start, EndsAt: end,
+					})
+				}
+				require.NoError(t, createErr)
+				// Neither a fast nor a slow node determines dependency validity.
+				archiveAt := at.Add(-2 * time.Hour)
+				if interval.block {
+					archiveAt = at.Add(3 * time.Hour)
+				}
+				_, archiveErr := storetest.ArchiveClass(ctx, persistence, class.ID, archiveAt)
+				if interval.block {
+					require.True(t, store.IsConflict(archiveErr), "archive with %s: %v", name, archiveErr)
+					return
+				}
+				require.NoError(t, archiveErr)
+				_, archiveErr = storetest.ArchiveAcademicPeriod(ctx, persistence, testPeriod.ID, at)
+				require.NoError(t, archiveErr)
+			})
+		}
+	}
 
 	t.Run("enrollment", func(t *testing.T) {
 		baseStart := model.GetMillis() + 1_000

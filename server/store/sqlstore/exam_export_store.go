@@ -336,7 +336,7 @@ func lockExamExportAuthority(
 		}
 	}
 
-	if !ordinary && slices.Contains(a.Categories, model.RetentionCategoryBrowserActivity) {
+	if !ordinary && model.ExamExportNeedsBrowserAccess(a.Categories) {
 		err = lockExamManager(ctx, tx, a.Scope.ExamID, a.Principal.UserID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return time.Time{}, store.NewErrConflict("authorization", "authority", nil)
@@ -362,7 +362,7 @@ func lockExamExportAuthority(
 	if a.Scope.SubmissionID.IsZero() {
 		actions = append(actions, sittingView)
 	}
-	if slices.Contains(a.Categories, model.RetentionCategoryBrowserActivity) {
+	if model.ExamExportNeedsBrowserAccess(a.Categories) {
 		actions = append(actions, model.ActionExamAttemptBrowserActivityView)
 	}
 
@@ -563,30 +563,26 @@ func createExamExport(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamE
 		return nil, err
 	}
 
-	for _, a := range selected {
-		if _, err = tx.Exec(ctx, `INSERT INTO exam_export_submissions (export_id, submission_id)
-			VALUES (?, ?)`, e.ID.String(), a.SubmissionID.String()); err != nil {
+	sources := selectExportSources(selected)
+	if _, err = tx.Exec(ctx, `INSERT INTO exam_export_submissions (export_id,submission_id)
+        SELECT ?, id FROM unnest(?::text[]) AS sub(id)`, e.ID.String(), pq.Array(sources.submissions)); err != nil {
+		return nil, err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO retention_source_protections(export_id,submission_id,category,created_at,expires_at)
+        SELECT ?, sub.id, c.category, ?, ? FROM unnest(?::text[]) AS sub(id)
+        CROSS JOIN unnest(?::text[]) AS c(category)`,
+		e.ID.String(), e.CreatedAt, e.SourceExpiresAt, pq.Array(sources.submissions), pq.Array(categories)); err != nil {
+		return nil, err
+	}
+	var grace []string
+	if err = tx.Select(ctx, &grace, `SELECT id FROM retention_retirements
+        WHERE submission_id = ANY(?) AND category = ANY(?) AND state = 'grace'
+        ORDER BY id FOR UPDATE`, pq.Array(sources.submissions), pq.Array(categories)); err != nil {
+		return nil, err
+	}
+	if len(grace) > 0 {
+		if err = cancelRetirements(ctx, tx, grace, at, "source_protected"); err != nil {
 			return nil, err
-		}
-
-		for _, c := range e.Categories {
-			if _, err = tx.Exec(ctx, `INSERT INTO retention_source_protections(
-					export_id, submission_id, category, created_at, expires_at
-				)
-				VALUES (?, ?, ?, ?, ?)`, e.ID.String(), a.SubmissionID.String(), string(c), e.CreatedAt, e.SourceExpiresAt); err != nil {
-				return nil, err
-			}
-
-			retirement, getErr := getActiveRetirement(ctx, tx, a.SubmissionID, c)
-			if getErr != nil {
-				return nil, getErr
-			}
-
-			if retirement != nil && retirement.State == model.RetentionRetirementGrace {
-				if cancelErr := cancelOneRetirement(ctx, tx, retirement.ID, at, "source_protected"); cancelErr != nil {
-					return nil, cancelErr
-				}
-			}
 		}
 	}
 
@@ -659,8 +655,7 @@ func getAuthorizedExamExport(ctx context.Context, tx *sqlxTxWrapper, a store.Exa
 		return nil, err
 	}
 
-	at, err := lockExamExportAuthority(ctx, tx, a, selected)
-	if err != nil {
+	if _, err = lockExamExportAuthority(ctx, tx, a, selected); err != nil {
 		return nil, err
 	}
 
@@ -669,7 +664,7 @@ func getAuthorizedExamExport(ctx context.Context, tx *sqlxTxWrapper, a store.Exa
 	if err != nil {
 		return nil, err
 	}
-	at, err = databaseWallTime(ctx, tx)
+	at, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return nil, err
 	}

@@ -59,7 +59,11 @@ func (s *Service) StopSession(ctx context.Context, inv invocation.Invocation, co
 	if s == nil {
 		return model.AssistantSession{}, unavailable()
 	}
-	candidate, session, err := s.candidateSession(ctx, inv, command)
+	candidate, err := s.participation.VerifyAssistantCandidate(ctx, inv, command.Access)
+	if err != nil {
+		return model.AssistantSession{}, err
+	}
+	session, err := s.sessionForStop(ctx, candidate.Editor, command.Tag)
 	if err != nil || session.State == "ended" {
 		return session, err
 	}
@@ -67,20 +71,23 @@ func (s *Service) StopSession(ctx context.Context, inv invocation.Invocation, co
 	if err != nil {
 		return model.AssistantSession{}, err
 	}
+	if err = s.transcripts.RequestSessionStop(ctx, store.AssistantSessionStop{
+		Editor: candidate.Editor, Tag: session.Tag, AuditEventID: auditID, AuditAt: model.TimeUTC(s.now()),
+	}); err != nil {
+		return model.AssistantSession{}, s.failAudit(ctx, auditID, err)
+	}
 	output, err := s.terminals.StopAssistantSession(ctx, inv, sessionEnvironmentAccess(command.Access),
 		model.AttemptEnvironmentProcessTag(command.Tag), session.ReadOffset)
 	outcome := "stopped"
 	if err != nil {
-		switch {
-		case errors.Is(err, environment.ErrEnvironmentNotRunning), errors.Is(err, environment.ErrNoEnvironment),
-			errors.Is(err, environment.ErrTerminalNotFound), errors.Is(err, environment.ErrTerminalEnded):
-			outcome = "ended"
-		default:
-			return model.AssistantSession{}, s.failAudit(ctx, auditID, err)
+		if !errors.Is(err, environment.ErrTerminalNotFound) {
+			// A frozen or unreachable host cannot confirm that a process
+			// has exited. The owner will retry the persisted request.
+			return model.AssistantSession{}, err
 		}
+		outcome = "ended"
 	}
 	end := store.AssistantSessionEnd{Editor: candidate.Editor, Tag: session.Tag, Outcome: outcome,
-		AuditEventID: auditID, AuditAt: model.TimeUTC(s.now()),
 		DurationMilliseconds: max(0, s.now().Sub(session.StartedAt).Milliseconds())}
 	if output.Exit != nil {
 		end.Signal = output.Exit.Signal
@@ -90,7 +97,7 @@ func (s *Service) StopSession(ctx context.Context, inv invocation.Invocation, co
 	}
 	ended, err := s.transcripts.EndSession(ctx, &end)
 	if err != nil {
-		return model.AssistantSession{}, s.failAudit(ctx, auditID, err)
+		return model.AssistantSession{}, storeFailure(err)
 	}
 	if ended.Changed {
 		s.publishSessionEnded(ctx, candidate.ExamID, candidate.SittingID, candidate.Editor.AttemptID, session.CandidateUserID, ended)
@@ -100,6 +107,21 @@ func (s *Service) StopSession(ctx context.Context, inv invocation.Invocation, co
 		return model.AssistantSession{}, storeFailure(err)
 	}
 	if len(rows) != 1 {
+		return model.AssistantSession{}, sessionNotFound()
+	}
+	return rows[0], nil
+}
+
+// A stop must reach durable storage even while execution control is down.
+func (s *Service) sessionForStop(ctx context.Context, editor store.ExamAttemptWorkspaceEditorAccess, tag string) (model.AssistantSession, error) {
+	if !model.ValidAssistantProcessTag(tag) {
+		return model.AssistantSession{}, sessionNotFound()
+	}
+	rows, err := s.transcripts.ListSessions(ctx, store.AssistantSessionQuery{Owner: sessionOwner(editor), Tag: tag})
+	if err != nil {
+		return model.AssistantSession{}, storeFailure(err)
+	}
+	if len(rows) != 1 || rows[0].Starting {
 		return model.AssistantSession{}, sessionNotFound()
 	}
 	return rows[0], nil
@@ -117,7 +139,7 @@ func (s *Service) ViewSession(ctx context.Context, inv invocation.Invocation, co
 	if err != nil {
 		return nil, err
 	}
-	if session.State != "running" {
+	if session.State != "running" || session.StopRequested {
 		return nil, sessionNotFound()
 	}
 	rows, err := s.terminals.ViewAssistantSession(ctx, inv, sessionEnvironmentAccess(command.Access), model.AttemptEnvironmentProcessTag(session.Tag))

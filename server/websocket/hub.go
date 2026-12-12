@@ -37,6 +37,9 @@ import (
 )
 
 const (
+	// A frame may span many reads. Reserve a small buffer on each open
+	// socket and borrow the write buffer only while sending.
+	socketBufferSize    = 4 << 10
 	sendQueueSize       = 256
 	replayQueueSize     = 128
 	writeWait           = 30 * time.Second
@@ -86,13 +89,15 @@ type Hub struct {
 	// subscription value, payload or close reason. Nil records nothing.
 	recorder *metrics.Module
 
-	mu        sync.RWMutex
-	state     hubState
-	shards    []*shard
-	stop      chan struct{}
-	done      chan struct{}
-	closeOnce sync.Once
-	closeErr  error
+	writeBuffers sync.Pool
+	mu           sync.RWMutex
+	state        hubState
+	shards       []*shard
+	binary       map[*BinarySocket]struct{}
+	stop         chan struct{}
+	done         chan struct{}
+	closeOnce    sync.Once
+	closeErr     error
 }
 
 // AttachRecorder installs the optional metrics module while the hub is still
@@ -153,6 +158,7 @@ func NewHub(
 		hashSeed:     maphash.MakeSeed(),
 		state:        hubCreated,
 		shards:       make([]*shard, shardCount),
+		binary:       make(map[*BinarySocket]struct{}),
 	}
 	for index := range hub.shards {
 		hub.shards[index] = &shard{
@@ -202,6 +208,20 @@ func (h *Hub) OriginAllowed(origin string, allowMissingOrigin bool) bool {
 	return ok && serialized == h.publicOrigin
 }
 
+// upgrader is used only after the credential-aware origin check. Handshake
+// refusals leave the response available for HTTP Problem Details.
+func (h *Hub) upgrader(refusedStatus *int) websocket.Upgrader {
+	return websocket.Upgrader{
+		ReadBufferSize:  socketBufferSize,
+		WriteBufferSize: socketBufferSize,
+		WriteBufferPool: &h.writeBuffers,
+		CheckOrigin:     func(*http.Request) bool { return true },
+		Error: func(_ http.ResponseWriter, _ *http.Request, status int, _ error) {
+			*refusedStatus = status
+		},
+	}
+}
+
 // Accept upgrades a request the caller has already authenticated with a
 // session. It refuses until Start has succeeded.
 func (h *Hub) Accept(
@@ -227,21 +247,8 @@ func (h *Hub) Accept(
 		return apperror.New("websocket.origin.invalid")
 	}
 
-	// A handshake refused before the connection is hijacked leaves the
-	// response uncommitted, so the HTTP transport answers it with Problem
-	// Details instead of the upgrader's plain-text error.
 	refusedStatus := 0
-	upgrader := websocket.Upgrader{
-		ReadBufferSize:  MaxMessageBytes,
-		WriteBufferSize: MaxMessageBytes,
-		CheckOrigin: func(*http.Request) bool {
-			// Credential-aware origin decision was made immediately above.
-			return true
-		},
-		Error: func(_ http.ResponseWriter, _ *http.Request, status int, _ error) {
-			refusedStatus = status
-		},
-	}
+	upgrader := h.upgrader(&refusedStatus)
 	socket, err := upgrader.Upgrade(writer, request, nil)
 	if err != nil {
 		if h.recorder != nil {
@@ -264,7 +271,7 @@ func (h *Hub) Accept(
 		locale = localization.PreferredLocale(request.Header.Get("Accept-Language"), h.localizer.SupportedLocales())
 	}
 
-	connection, resumed := h.register(
+	connection, _ := h.register(
 		request.Context(),
 		socket,
 		principal,
@@ -291,7 +298,6 @@ func (h *Hub) Accept(
 		h.recorder.ConnectionOpened("success")
 	}
 
-	connection.enqueueHello(resumed, connectionID != "" && !resumed)
 	connection.run(request.Context())
 	h.unregister(connection)
 	if h.recorder != nil {
@@ -367,6 +373,9 @@ func (h *Hub) register(
 	connection.commands = h.commands
 	connection.recorder = h.recorder
 	attachFrameBudgetLocked(shard, connection, principal)
+	// Replay is already queued. Add hello and any resync marker before
+	// concurrent live publishers can see the new connection.
+	connection.enqueueHello(resume.resumed, requestedID != "" && !resume.resumed)
 	shard.conns[resume.connectionID] = connection
 	if h.recorder != nil {
 		if requestedID != "" {
@@ -670,15 +679,15 @@ func (h *Hub) closeMatching(
 }
 
 // Close stops admission, closes sockets and waits for connection work,
-// including binding finalization, until ctx ends; ctx's deadline
-// bounds every finalization. An ended ctx cancels finalization and its error
-// is returned to concurrent and repeated callers too.
+// including binding finalization. The context bounds graceful draining.
+// Binary callbacks must release their dependencies even if that budget
+// expires. All callers receive the same shutdown error.
 func (h *Hub) Close(ctx context.Context) error {
 	h.closeOnce.Do(func() { h.closeErr = h.shutdown(ctx) })
 	return h.closeErr
 }
 
-func (h *Hub) shutdown(ctx context.Context) error {
+func (h *Hub) shutdown(ctx context.Context) (result error) {
 	deadline, bounded := ctx.Deadline()
 	shutdownError := func() error {
 		if err := ctx.Err(); err != nil {
@@ -706,7 +715,19 @@ func (h *Hub) shutdown(ctx context.Context) error {
 		h.state = hubStopped
 		close(h.stop)
 		done := h.done
+		// Transfer ownership under the same lock used to admit callbacks.
+		binary := h.binary
+		h.binary = nil
 		h.mu.Unlock()
+		for socket := range binary {
+			socket.cancel()
+			_ = socket.conn.Close() // interrupt a blocked ping, read or write
+		}
+		defer func() {
+			if err := joinBinary(ctx, binary); err != nil {
+				result = errors.Join(result, err)
+			}
+		}()
 		var connections []*Conn
 		for _, shard := range h.shards {
 			shard.mu.Lock()

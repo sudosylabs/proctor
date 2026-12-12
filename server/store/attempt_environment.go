@@ -78,10 +78,12 @@ type AttemptRuntimeLeaseStore interface {
 // AttemptEnvironmentFactResult is the environment a fact left, and whether
 // the fact changed it. Environment is nil when the fact named an attempt
 // whose exam revision does not enable execution. Changed lists every
-// environment a sitting fact changed.
+// environment a sitting fact changed. PendingSettles lists unchanged
+// environments still waiting for the wake after a closing transaction.
 type AttemptEnvironmentFactResult struct {
-	Environment *model.AttemptEnvironment
-	Changed     []model.ExamAttemptID
+	Environment    *model.AttemptEnvironment
+	Changed        []model.ExamAttemptID
+	PendingSettles []model.ExamAttemptID
 }
 
 // AttemptEnvironmentOwnerSave is what an owner writes back: the whole owner
@@ -92,6 +94,30 @@ type AttemptEnvironmentOwnerSave struct {
 	Lease            AttemptRuntimeLease
 	ExpectedRevision int64
 	Environment      model.AttemptEnvironment
+	// Retiring names the prior grant, including a lost placement that
+	// never reached the running state. It commits with the new incarnation.
+	Retiring *RetiredExecutionGrant
+}
+
+// RetiredExecutionGrant pins a superseded grant to its original host settings
+// until a node confirms revocation. No active owner lease is needed to retry.
+type RetiredExecutionGrant struct {
+	AttemptID    model.ExamAttemptID
+	Incarnation  int64
+	Host         string
+	HostRevision int64
+	GrantID      string
+}
+
+// MaximumObservedGrants bounds a single inventory reconciliation statement.
+const MaximumObservedGrants = 128
+
+// ObservedExecutionGrants is one batch from a configured host. The host
+// can report unrelated workloads and grants still being placed.
+type ObservedExecutionGrants struct {
+	Host         string
+	HostRevision int64
+	GrantIDs     []string
 }
 
 // PreviewUsage is what one preview connection moved between From and To.
@@ -155,6 +181,14 @@ type AttemptEnvironmentStore interface {
 	ApplyFact(context.Context, model.AttemptEnvironmentFact) (*AttemptEnvironmentFactResult, error)
 	Get(context.Context, model.ExamAttemptID) (*model.AttemptEnvironment, error)
 	SaveOwner(context.Context, *AttemptEnvironmentOwnerSave) (*model.AttemptEnvironment, error)
+	// QueueSupersededGrants queues older incarnations and copies of the
+	// current grant on hosts other than its committed owner. After teardown
+	// it queues every reported copy of the current grant.
+	QueueSupersededGrants(context.Context, *ObservedExecutionGrants) error
+	// ClaimRetiredGrants reserves a bounded batch for one minute. Unconfirmed
+	// grants are automatically eligible again after a crash or a failed call.
+	ClaimRetiredGrants(context.Context) ([]RetiredExecutionGrant, error)
+	ConfirmGrantRevoked(context.Context, RetiredExecutionGrant) error
 	RequestSettle(context.Context, model.ExamAttemptID) (int64, error)
 	RecordSettleIncomplete(context.Context, *AttemptEnvironmentSettleGap) error
 	Replace(context.Context, *AttemptEnvironmentReplacement, *CommandIdempotency) (*AttemptEnvironmentReplacementResult, error)

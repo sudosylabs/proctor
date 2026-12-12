@@ -40,6 +40,20 @@ type MFAKeyState struct {
 	Active               []MFASecretKeyUsage
 }
 
+// CoveredBy reports whether a candidate ring can open every live credential
+// and includes the primary required by the last rekey.
+func (s *MFAKeyState) CoveredBy(hasKey func(string) bool) bool {
+	if s == nil || (s.RequiredPrimaryKeyID != "" && !hasKey(s.RequiredPrimaryKeyID)) {
+		return false
+	}
+	for _, usage := range s.Active {
+		if !hasKey(usage.KeyID) {
+			return false
+		}
+	}
+	return true
+}
+
 // MFARekeyTarget is a live credential sealed with a non-primary key.
 // EncryptedSecret must never leave the rekey Job.
 type MFARekeyTarget struct {

@@ -181,6 +181,15 @@ components:
     Unauthorized:
       description: Authentication required
       headers:
+        WWW-Authenticate:
+          description: The available credential schemes or a challenge to renew a DPoP proof.
+          required: true
+          schema:
+            type: string
+        DPoP-Nonce:
+          description: The server nonce for a new DPoP proof when challenged with use_dpop_nonce.
+          schema:
+            type: string
         Cache-Control:
           $ref: '#/components/headers/NoStore'
       content:

@@ -109,6 +109,22 @@ four modules without the Go workspace:
 make independent-modules
 ```
 
+### Check the server outside the checkout
+
+Turning off the workspace still leaves sibling directories visible. A
+consumer of a Go module only gets its own files and the dependencies pinned
+in `go.mod`. Run `build/scripts/check-standalone-healthcheck server` from the
+root. It copies the healthcheck command, its test fixtures and module
+metadata into a fresh directory, then runs the tests with the workspace
+disabled. A relative path into the deployment tree fails there.
+
+Keep the command's supported inputs in its own test data. Use
+`build/ci/compose-healthcheck.test.mjs` to check the actual deployment files
+against that fixture in the repository. The web application, deployment
+examples, templates and notices are part of the server release package.
+Use `make package-verify` to check what operators receive and
+`make package-rehearse` to exercise local installation and restore.
+
 ## Add a backend
 
 A new backend must:

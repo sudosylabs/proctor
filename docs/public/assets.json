@@ -7,9 +7,9 @@
       "source": "diagrams/installation-authority-topology.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -58,9 +58,9 @@
       "source": "diagrams/protected-request-assurance-flow.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -109,9 +109,9 @@
       "source": "diagrams/desktop-authorization-handoff.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -159,9 +159,9 @@
       "source": "diagrams/desktop-dpop-boundary.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -210,9 +210,9 @@
       "source": "diagrams/invitation-lifecycle.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -261,9 +261,9 @@
       "source": "diagrams/onboarding-import-timeline.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -316,9 +316,9 @@
       "source": "diagrams/sitting-lifecycle-controls.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -368,9 +368,9 @@
       "source": "diagrams/correction-acknowledgement-sequence.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -420,9 +420,9 @@
       "source": "diagrams/academic-structure-ownership-map.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -470,9 +470,9 @@
       "source": "diagrams/exam-publication-delivery-lifecycle.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -522,9 +522,9 @@
       "source": "diagrams/developer-repository-boundaries.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -574,9 +574,9 @@
       "source": "diagrams/developer-local-runtime.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -626,9 +626,9 @@
       "source": "diagrams/developer-request-diagnostic-path.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -677,9 +677,9 @@
       "source": "diagrams/developer-user-settings-vertical-slice.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -731,9 +731,9 @@
       "source": "diagrams/developer-webapp-feature-ownership.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -784,9 +784,9 @@
       "source": "diagrams/developer-password-reset-browser-flow.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -837,9 +837,9 @@
       "source": "diagrams/developer-webapp-feedback-placement.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -890,9 +890,9 @@
       "kind": "screenshot",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor product screenshot; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor product screenshot covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Deterministic Chromium capture of the actual /account/reset-password ready state at 1440x1024 CSS pixels, 100% scale, light theme, reduced motion, English locale, and UTC. The tracked fixture supplies one synthetic fragment credential that the root removes before rendering.",
       "privacy_review": {
@@ -946,9 +946,9 @@
       "kind": "screenshot",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor product screenshot; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor product screenshot covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Deterministic Chromium capture of the implemented /authorize/desktop authenticated confirmation state at 1440x1024 CSS pixels, 100% scale, light theme, and reduced motion. The hosted-access browser test supplies the tracked synthetic fixture, waits for local fonts, and captures before approval.",
       "privacy_review": {
@@ -1001,9 +1001,9 @@
       "source": "diagrams/candidate-trust-chain.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -1052,9 +1052,9 @@
       "source": "diagrams/participation-lease-timeline.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -1106,9 +1106,9 @@
       "source": "diagrams/browser-activity-privacy-boundary.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -1158,9 +1158,9 @@
       "source": "diagrams/submission-provenance-boundary.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -1209,9 +1209,9 @@
       "source": "diagrams/integrity-review-release-boundary.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {
@@ -1261,9 +1261,9 @@
       "source": "diagrams/node-readiness-lifecycle.yaml",
       "owner": "Proctor documentation maintainers",
       "license": {
-        "status": "pending",
-        "expression": null,
-        "note": "Original Proctor artwork; publication waits for the repository documentation-license decision."
+        "status": "resolved",
+        "expression": "AGPL-3.0-only",
+        "note": "Original Proctor artwork covered by the repository documentation license in LICENSING.md."
       },
       "provenance": "Original diagram layout authored for the Proctor documentation and drawn by the site Diagram component.",
       "privacy_review": {

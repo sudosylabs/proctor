@@ -268,10 +268,16 @@ func buildMultipart(subtype string, parts []mimeEntity) (mimeEntity, error) {
 	if err := writer.Close(); err != nil {
 		return mimeEntity{}, err
 	}
+	parameters := map[string]string{"boundary": writer.Boundary()}
+	if subtype == "related" {
+		// The HTML body is always the first (root) entity. RFC 2387 §3.1
+		// requires its media type on the multipart container.
+		parameters["type"] = "text/html"
+	}
 	return mimeEntity{
 		header: textproto.MIMEHeader{
 			"Content-Type": {
-				mime.FormatMediaType("multipart/"+subtype, map[string]string{"boundary": writer.Boundary()}),
+				mime.FormatMediaType("multipart/"+subtype, parameters),
 			},
 		},
 		body: body.Bytes(),

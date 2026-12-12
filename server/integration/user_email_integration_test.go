@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -183,6 +184,20 @@ func TestEmailTransitionsUseRealServerGraphAndFrozenRecipients(t *testing.T) {
 	for _, mailbox := range []string{"first-old@example.edu", "first-new@example.edu", "second-old@example.edu", "second-new@example.edu"} {
 		require.NotContains(t, string(encodedAudits), mailbox, "email-transition audit exposed mailbox")
 	}
+
+	// If the first response never reaches the browser, retrying sees an
+	// invalid token even though the previous address is already restored.
+	undo := func() *httptest.ResponseRecorder {
+		return performJSONRequest(t, helper.Handler(), http.MethodPost, "/api/v1/auth/email-change/undo",
+			map[string]any{"token": undoToken}, "")
+	}
+	require.Equal(t, http.StatusNoContent, undo().Code)
+	retry := undo()
+	require.Equal(t, http.StatusBadRequest, retry.Code)
+	require.Contains(t, retry.Body.String(), "authentication.account_token.invalid")
+	restored, err := persistence.User().Get(ctx, first.ID)
+	require.NoError(t, err)
+	require.Equal(t, "first-old@example.edu", restored.Email)
 }
 
 func assertNarrowEmailTransitionResponse(t *testing.T, body []byte, userID model.UserID, verified bool) {

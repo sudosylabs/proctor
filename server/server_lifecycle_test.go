@@ -99,6 +99,7 @@ type lifecycleJobs struct {
 }
 
 type lifecycleServingNodeLease struct {
+	onClose  func(context.Context)
 	startErr error
 	closeErr error
 	events   *lifecycleEvents
@@ -148,8 +149,11 @@ func (l *lifecycleServingNodeLease) Start(context.Context) error {
 
 func (l *lifecycleServingNodeLease) Failures() <-chan error { return l.failures }
 
-func (l *lifecycleServingNodeLease) Close() error {
+func (l *lifecycleServingNodeLease) Close(ctx context.Context) error {
 	l.events.record("serving-lease-close")
+	if l.onClose != nil {
+		l.onClose(ctx)
+	}
 	return l.closeErr
 }
 

@@ -10,6 +10,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ import (
 // so this package never imports a concrete protocol.
 var (
 	ErrExternalAuthenticationRejected    = errors.New("external authentication rejected")
+	ErrExternalAuthorizationDenied       = fmt.Errorf("%w: provider denied authorization", ErrExternalAuthenticationRejected)
 	ErrExternalAuthenticationInvalid     = errors.New("external authentication response is invalid")
 	ErrExternalAuthenticationUnavailable = errors.New("external authentication provider is unavailable")
 )

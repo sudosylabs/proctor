@@ -1,10 +1,11 @@
 // Copyright (c) 2026 Sudosy Labs. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import type { SecurityContextResult } from "../../features/account-security/AccountSecurityApi";
-import { formatMinutes, minutesUntil } from "../../features/account-security/presentation";
+import { formatMinutes, useMinutesUntil } from "../../features/account-security/presentation";
+import { useSecurityView } from "../../features/account-security/useSecurityView";
 import { reauthenticationDestination, type ReauthenticationActions, type ReauthenticationFailure, type ReauthenticationTask } from "../../features/reauthenticate/ReauthenticationApi";
 import { message } from "../../i18n/messages";
 import { RailItem, TaskRail } from "../AccessPageShell/AccessPageShell";
@@ -33,24 +34,11 @@ export function ReauthenticationContent({ actions, externalProofFailed, loading,
   const [focusHeading, setFocusHeading] = useState(false);
   const [showExternalFailure, setShowExternalFailure] = useState(externalProofFailed);
   const [formGeneration, setFormGeneration] = useState(0);
-  const viewGeneration = useRef(0);
-
-  useEffect(() => {
-    function discardSensitiveView() {
-      viewGeneration.current += 1;
-      setFormGeneration((current) => current + 1); setPending(false); setFailure(undefined);
-    }
-    function restore(event: PageTransitionEvent) {
-      if (event.persisted) { discardSensitiveView(); onRefresh(); }
-    }
-    window.addEventListener("pagehide", discardSensitiveView);
-    window.addEventListener("pageshow", restore);
-    return () => {
-      viewGeneration.current += 1;
-      window.removeEventListener("pagehide", discardSensitiveView);
-      window.removeEventListener("pageshow", restore);
-    };
-  }, [onRefresh]);
+  const status = state.kind === "ready" ? state.context : undefined;
+  const viewGeneration = useSecurityView(status?.userID, onRefresh, () => {
+    setFormGeneration((current) => current + 1); setPending(false); setFailure(undefined);
+  });
+  const remaining = useMinutesUntil(status?.recentlyAuthenticatedUntil);
 
   function refresh() {
     setFailure(undefined); setFocusHeading(true); onRefresh();
@@ -107,14 +95,14 @@ export function ReauthenticationContent({ actions, externalProofFailed, loading,
   // Neither restricted Session may connect a provider; each must first set
   // up two-step verification.
   const requiresRecovery = (context.recoveryRequired || context.enrollmentRequired) && task === "connect-provider";
-  const needsPrimary = !context.recentlyAuthenticated;
+  const needsPrimary = !context.recentlyAuthenticated || remaining === 0;
   const needsStrong = !context.recoveryRequired && context.authenticationStrength !== "multi_factor" && (context.enabled || task === "connect-provider");
   const complete = !requiresRecovery && !needsPrimary && !needsStrong;
   const step = requiresRecovery ? "recovery" : needsPrimary ? "primary" : needsStrong ? "strong" : "complete";
   // Before proof the lede states the configured window; once confirmed it
   // states what is actually left of this Session's window.
-  const duration = formatMinutes(complete && context.recentlyAuthenticatedUntil !== undefined
-    ? Math.max(1, minutesUntil(context.recentlyAuthenticatedUntil))
+  const duration = formatMinutes(complete && remaining !== undefined
+    ? remaining
     : context.recentAuthenticationMinutes);
   const destination = reauthenticationDestination(task);
   const cancel = <a className={styles.cancel} href={destination}>{message("webapp.reauthenticate.cancel")}</a>;

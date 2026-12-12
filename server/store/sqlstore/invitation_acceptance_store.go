@@ -693,9 +693,10 @@ func ensureInvitationClassMember(
 			return nil, modelErr
 		}
 
+		// Acceptance may reuse full coverage but never silently extend or
+		// shorten a separately authorized enrollment.
 		if existing.ClassID != invitation.ClassID ||
-			existing.StartsAt.After(effectiveStart) ||
-			(invitation.IntendedEndsAt.Valid && existing.EndsAt.Valid && existing.EndsAt.Time.Before(invitation.IntendedEndsAt.Time)) {
+			!invitationEffectiveIntervalCovered(existing.StartsAt, existing.EndsAt, effectiveStart, invitation.IntendedEndsAt) {
 			return nil, store.NewErrConflict("invitation", "invitation_class_membership_conflict", nil)
 		}
 

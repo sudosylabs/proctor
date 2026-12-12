@@ -48,6 +48,10 @@ jobs:
       - name: Install the locked documentation toolchain
         working-directory: docs/site
         run: npm ci --include=dev
+      - name: Check publication rights before staging assets
+        if: env.DOCS_PUBLISH_ENABLED == 'true'
+        working-directory: docs/site
+        run: npm run validate:publication
       - name: Build the site
         working-directory: docs/site
         run: |

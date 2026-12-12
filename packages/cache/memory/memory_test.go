@@ -4,6 +4,7 @@
 package memory_test
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -92,4 +93,62 @@ func TestEncodedIsolation(t *testing.T) {
 	second, err := store.Get(t.Context(), "key")
 	require.NoError(t, err)
 	require.Equal(t, "value", string(second), "stored value was aliased")
+}
+
+func BenchmarkFullValueInsertion(b *testing.B) {
+	for _, capacity := range []int{1000, 100000} {
+		b.Run(strconv.Itoa(capacity), func(b *testing.B) {
+			store, err := memory.New(cache.StringCodec(), memory.Config{MaxEntries: capacity, MaxBytes: 64 << 20})
+			require.NoError(b, err)
+			ctx := b.Context()
+			for i := range capacity {
+				if err := store.Set(ctx, strconv.Itoa(i), "v", cache.SetOptions{TTL: time.Hour}); err != nil {
+					b.Fatal(err)
+				}
+			}
+			key := capacity
+			for b.Loop() {
+				if err := store.Set(ctx, strconv.Itoa(key), "v", cache.SetOptions{TTL: time.Hour}); err != nil {
+					b.Fatal(err)
+				}
+				key++
+			}
+		})
+	}
+}
+
+func TestExpiredValuesLeaveBeforeLiveLRUAfterTTLChanges(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	store, err := memory.New(cache.StringCodec(), memory.Config{MaxEntries: 3, MaxBytes: 1024, MaxCounters: 1})
+	require.NoError(t, err)
+	now := time.Now()
+	memory.SetClock(store, func() time.Time { return now })
+	put := func(key string, ttl time.Duration) {
+		t.Helper()
+		require.NoError(t, store.Set(ctx, key, "1", cache.SetOptions{TTL: ttl}))
+	}
+	put("old", time.Second)
+	put("old", 0)
+	put("new", time.Hour)
+	put("expired", 0)
+	put("expired", time.Hour)
+	put("expired", time.Second)
+	now = now.Add(time.Second)
+	put("insert", time.Minute)
+	_, err = store.Get(ctx, "old")
+	require.NoError(t, err)
+	_, err = store.Get(ctx, "expired")
+	require.ErrorIs(t, err, cache.ErrNotFound)
+	_, err = store.Add(ctx, "insert", 1, cache.CounterOptions{})
+	require.NoError(t, err)
+	put("insert", time.Hour)
+	require.NoError(t, store.Delete(ctx, "new"))
+	require.NoError(t, store.Purge(ctx))
+	now = now.Add(time.Hour)
+	for _, key := range []string{"old", "insert", "new", "overflow"} {
+		put(key, 0)
+	}
+	_, err = store.Get(ctx, "insert")
+	require.NoError(t, err)
 }

@@ -3,7 +3,7 @@
 
 import {auditAssetRegistry} from './asset-registry.mjs';
 
-const result = await auditAssetRegistry();
+const result = await auditAssetRegistry({publication: process.argv.includes('--publication')});
 
 if (result.failures.length > 0) {
   console.error(result.failures.join('\n'));

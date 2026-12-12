@@ -55,7 +55,7 @@ func lockOfflineAdministratorRecovery(
 	}
 
 	var serving bool
-	if err := tx.Get(ctx, &serving, `SELECT EXISTS(
+	if err = tx.Get(ctx, &serving, `SELECT EXISTS(
 			SELECT 1 FROM serving_node_leases WHERE expires_at > ?
 		)`, at); err != nil {
 		return fmt.Errorf("check live serving nodes: %w", err)
@@ -64,7 +64,7 @@ func lockOfflineAdministratorRecovery(
 		return store.NewErrConflict("administrator_recovery", "serving_node_active", nil)
 	}
 
-	if _, err := getPendingAdministratorRecovery(ctx, tx); err == nil {
+	if _, err = getPendingAdministratorRecovery(ctx, tx); err == nil {
 		return store.NewErrConflict("administrator_recovery", "pending", nil)
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("read pending administrator recovery: %w", err)

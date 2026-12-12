@@ -100,6 +100,8 @@ func (a identityProvider) Complete(
 // sentinel; an unclassified failure passes through unchanged.
 func mapExternalProviderError(err error) error {
 	switch {
+	case errors.Is(err, externalauth.ErrAuthorizationDenied):
+		return identity.ErrExternalAuthorizationDenied
 	case errors.Is(err, externalauth.ErrAuthenticationRejected):
 		return identity.ErrExternalAuthenticationRejected
 	case errors.Is(err, externalauth.ErrInvalidResponse):

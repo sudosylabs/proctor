@@ -26,6 +26,21 @@ func testAttemptEnvironment() *AttemptEnvironment {
 	}
 }
 
+func TestAttemptEnvironmentGrantIDRequiresCanonicalGeneration(t *testing.T) {
+	t.Parallel()
+	id := NewExamAttemptID()
+	for _, generation := range []int64{0, 1, 123, 1<<63 - 1} {
+		got, incarnation, ok := ParseAttemptEnvironmentGrantID(AttemptEnvironmentGrantID(id, generation))
+		require.True(t, ok)
+		require.Equal(t, id, got)
+		require.Equal(t, generation, incarnation)
+	}
+	for _, suffix := range []string{"", ".", ".00", ".+1", ".-1", ".1.0", ".9223372036854775808"} {
+		_, _, ok := ParseAttemptEnvironmentGrantID(id.String() + suffix)
+		require.False(t, ok, suffix)
+	}
+}
+
 func TestAttemptEnvironmentFollowsItsAttemptFacts(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 11, 15, 9, 1, 0, 0, time.UTC)

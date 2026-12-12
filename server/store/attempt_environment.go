@@ -182,7 +182,8 @@ type AttemptEnvironmentStore interface {
 	Get(context.Context, model.ExamAttemptID) (*model.AttemptEnvironment, error)
 	SaveOwner(context.Context, *AttemptEnvironmentOwnerSave) (*model.AttemptEnvironment, error)
 	// QueueSupersededGrants queues older incarnations and copies of the
-	// current grant on hosts other than its committed owner.
+	// current grant on hosts other than its committed owner. After teardown
+	// it queues every reported copy of the current grant.
 	QueueSupersededGrants(context.Context, *ObservedExecutionGrants) error
 	// ClaimRetiredGrants reserves a bounded batch for one minute. Unconfirmed
 	// grants are automatically eligible again after a crash or a failed call.

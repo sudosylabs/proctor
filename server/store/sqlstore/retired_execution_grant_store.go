@@ -56,7 +56,7 @@ func retireExecutionGrant(ctx context.Context, tx *sqlxTxWrapper, current, next 
 }
 
 // QueueSupersededGrants recovers copies left by a timed-out Ensure. A NULL
-// host leaves the current incarnation alone until placement commits.
+// host protects pending placement, but after teardown every copy is stale.
 func (s SQLAttemptEnvironmentStore) QueueSupersededGrants(ctx context.Context, observed *store.ObservedExecutionGrants) error {
 	if observed == nil || observed.Host == "" || len(observed.Host) > 63 || observed.HostRevision < 0 ||
 		len(observed.GrantIDs) > store.MaximumObservedGrants {
@@ -82,7 +82,7 @@ func (s SQLAttemptEnvironmentStore) QueueSupersededGrants(ctx context.Context, o
 		JOIN exam_attempt_environments e ON e.exam_attempt_id=g.attempt
 		WHERE (e.incarnation > g.generation
 			AND e.grant_id IS DISTINCT FROM (g.attempt || '.' || g.generation))
-			OR (e.incarnation = g.generation AND e.host <> ?)
+			OR (e.incarnation = g.generation AND (e.state = 'ended' OR e.host <> ?))
 		ON CONFLICT (exam_attempt_id, incarnation, host) DO NOTHING`,
 		observed.Host, observed.HostRevision, s.GetMaster().clock().offsetMicroseconds(),
 		pq.Array(attempts), pq.Array(incarnations), observed.Host)

@@ -185,7 +185,8 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 
 	// The owner writes under its lease and the revision it read.
 	owned := *environment
-	owned.State, owned.Incarnation, owned.Host, owned.GrantID, owned.Epoch = model.AttemptEnvironmentRunning, 1, "exec-1", "grant-1", "epoch-1"
+	owned.State, owned.Incarnation, owned.Host, owned.Epoch = model.AttemptEnvironmentRunning, 1, "exec-1", "epoch-1"
+	owned.GrantID = model.AttemptEnvironmentGrantID(attemptID, owned.Incarnation)
 	owned.HostRevision = 7
 	owned.ProjectionCursor, owned.EvidenceSequence = 3, 2
 	projectedFile := model.NewAttemptWorkspaceEntryID()
@@ -200,7 +201,15 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 		ExpectedRevision: environment.Revision, Environment: owned})
 	require.NoError(t, err)
 	require.Equal(t, environment.Revision+1, saved.Revision)
-	require.Equal(t, "grant-1", saved.GrantID)
+	require.Equal(t, owned.GrantID, saved.GrantID)
+	t.Run("inventory protects the live owner", func(t *testing.T) {
+		require.NoError(t, environments.QueueSupersededGrants(ctx, &store.ObservedExecutionGrants{
+			Host: saved.Host, HostRevision: saved.HostRevision, GrantIDs: []string{saved.GrantID},
+		}))
+		grants, claimErr := environments.ClaimRetiredGrants(ctx)
+		require.NoError(t, claimErr)
+		require.Empty(t, grants)
+	})
 	reread, err := environments.Get(ctx, attemptID)
 	require.NoError(t, err)
 	require.Equal(t, owned.ProjectedVersions, reread.ProjectedVersions, "the projected versions round-trip")
@@ -307,10 +316,22 @@ func TestAttemptEnvironmentStore(t *testing.T, ss store.Store) {
 
 	finished := *environment
 	finished.State = model.AttemptEnvironmentEnded
+	finished.Host, finished.HostRevision, finished.GrantID, finished.Epoch = "", 0, "", ""
 	_, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{Lease: *next,
 		ExpectedRevision: environment.Revision, Environment: finished})
 	require.NoError(t, err)
 	require.NoError(t, leases.Release(ctx, &store.AttemptRuntimeLeaseRelease{Lease: *next}))
+	t.Run("inventory discovers a copy after teardown", func(t *testing.T) {
+		require.NoError(t, environments.QueueSupersededGrants(ctx, &store.ObservedExecutionGrants{
+			Host: "exec-2", HostRevision: 8, GrantIDs: []string{owned.GrantID},
+		}))
+		grants, claimErr := environments.ClaimRetiredGrants(ctx)
+		require.NoError(t, claimErr)
+		require.Equal(t, []store.RetiredExecutionGrant{{
+			AttemptID: attemptID, Incarnation: owned.Incarnation, Host: "exec-2", HostRevision: 8, GrantID: owned.GrantID,
+		}}, grants)
+		require.NoError(t, environments.ConfirmGrantRevoked(ctx, grants[0]))
+	})
 	available, err = leases.ClaimAvailable(ctx, &store.AttemptRuntimeLeaseAvailableClaim{NodeID: "node-c", Lifetime: time.Minute, Limit: 1000})
 	require.NoError(t, err)
 	for _, claimed := range available {

@@ -256,9 +256,9 @@ func (c Bootstrap) String() string       { return formatSettings(c) }
 func (c Bootstrap) GoString() string     { return c.String() }
 func (c Bootstrap) LogValue() slog.Value { return slog.StringValue(c.String()) }
 
-func (p ExternalAuthenticationProvider) String() string       { return formatSettings(p) }
-func (p ExternalAuthenticationProvider) GoString() string     { return p.String() }
-func (p ExternalAuthenticationProvider) LogValue() slog.Value { return slog.StringValue(p.String()) }
+func (s ExternalAuthenticationProvider) String() string       { return formatSettings(s) }
+func (s ExternalAuthenticationProvider) GoString() string     { return s.String() }
+func (s ExternalAuthenticationProvider) LogValue() slog.Value { return slog.StringValue(s.String()) }
 
 func (c ExecutionHost) String() string       { return formatSettings(c) }
 func (c ExecutionHost) GoString() string     { return c.String() }

@@ -570,7 +570,8 @@ func createExamExport(ctx context.Context, tx *sqlxTxWrapper, input *store.ExamE
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO retention_source_protections(export_id,submission_id,category,created_at,expires_at)
         SELECT ?, sub.id, c.category, ?, ? FROM unnest(?::text[]) AS sub(id)
-        CROSS JOIN unnest(?::text[]) AS c(category)`, e.ID.String(), e.CreatedAt, e.SourceExpiresAt, pq.Array(sources.submissions), pq.Array(categories)); err != nil {
+        CROSS JOIN unnest(?::text[]) AS c(category)`,
+		e.ID.String(), e.CreatedAt, e.SourceExpiresAt, pq.Array(sources.submissions), pq.Array(categories)); err != nil {
 		return nil, err
 	}
 	var grace []string
@@ -654,8 +655,7 @@ func getAuthorizedExamExport(ctx context.Context, tx *sqlxTxWrapper, a store.Exa
 		return nil, err
 	}
 
-	at, err := lockExamExportAuthority(ctx, tx, a, selected)
-	if err != nil {
+	if _, err = lockExamExportAuthority(ctx, tx, a, selected); err != nil {
 		return nil, err
 	}
 
@@ -664,7 +664,7 @@ func getAuthorizedExamExport(ctx context.Context, tx *sqlxTxWrapper, a store.Exa
 	if err != nil {
 		return nil, err
 	}
-	at, err = databaseWallTime(ctx, tx)
+	at, err := databaseWallTime(ctx, tx)
 	if err != nil {
 		return nil, err
 	}

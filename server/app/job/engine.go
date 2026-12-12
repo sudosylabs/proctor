@@ -207,14 +207,14 @@ func (r *Engine) Start(ctx context.Context) error {
 	return nil
 }
 
-// Close cancels claiming and every running execution, then waits for the
-// workers until ctx ends or the longest registered job timeout passes,
-// whichever is first. No execution may legitimately outlive its timeout. An
-// ended wait returns an error while workers may still be returning.
+// Close cancels claiming and every running execution. The caller budget and
+// longest job timeout bound graceful shutdown. Workers must still release
+// their dependencies before Close returns, even if that takes longer.
 func (r *Engine) Close(ctx context.Context) error {
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
+		r.wg.Wait()
 		return nil
 	}
 	r.closed = true
@@ -223,19 +223,13 @@ func (r *Engine) Close(ctx context.Context) error {
 	if cancel != nil {
 		cancel()
 	}
-	drained := make(chan struct{})
-	go func() {
-		r.wg.Wait()
-		close(drained)
-	}()
 	wait, cancelWait := context.WithTimeout(ctx, r.registry.MaximumTimeout())
 	defer cancelWait()
-	select {
-	case <-drained:
-		return nil
-	case <-wait.Done():
-		return fmt.Errorf("durable job engine shutdown deadline exceeded: %w", wait.Err())
+	r.wg.Wait()
+	if err := wait.Err(); err != nil {
+		return fmt.Errorf("durable job engine shutdown deadline exceeded: %w", err)
 	}
+	return nil
 }
 
 // Wake makes every type's workers look for work now rather than at the next

@@ -10,6 +10,7 @@ package environment
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -137,12 +138,13 @@ func (r *Runtime) startMaintenance(ctx context.Context, interval time.Duration, 
 	})
 }
 
-// Close stops every owner, releases its lease, and waits for them within
-// ctx. Later calls do nothing.
+// Close cancels owners and maintenance, then joins them through lease
+// release. The grace period can expire while they still need the host or store.
 func (r *Runtime) Close(ctx context.Context) error {
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
+		r.wg.Wait()
 		return nil
 	}
 	r.closed = true
@@ -150,17 +152,11 @@ func (r *Runtime) Close(ctx context.Context) error {
 		r.cancel()
 	}
 	r.mu.Unlock()
-	done := make(chan struct{})
-	go func() {
-		r.wg.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-		return nil
-	case <-ctx.Done():
-		return errors.New("attempt environment owners did not stop in time")
+	r.wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("attempt environment owners did not stop in time: %w", err)
 	}
+	return nil
 }
 
 // Wake wakes the owner of attemptID when this node holds it, and otherwise

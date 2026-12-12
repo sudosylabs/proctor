@@ -82,7 +82,7 @@ func (s SQLSessionStore) ReauthenticatePassword(
 				at,
 			).
 			Suffix("FOR UPDATE")
-		if err := tx.GetBuilder(ctx, &row, query); err != nil {
+		if err = tx.GetBuilder(ctx, &row, query); err != nil {
 			return nil, translateError("session", input.SessionID.String(), err)
 		}
 

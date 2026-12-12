@@ -513,7 +513,7 @@ func revokeReplayedSession(
 		return nil, nil, err
 	}
 
-	if _, err := executor.Exec(
+	if _, err = executor.Exec(
 		ctx,
 		`
 		UPDATE session_credentials

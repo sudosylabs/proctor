@@ -170,4 +170,23 @@ func TestSearchIntegrationScopesEveryTypeToTheCaller(t *testing.T) {
 		_, appErr = helper.App.Search.Search(ctx, physicistCall, query)
 		require.True(t, apperror.Is(appErr, "search.query.invalid"), "query %#v error = %v", query, appErr)
 	}
+
+	// Recent items are read again through the same visibility: the class
+	// the physicist cannot see is left out and forgotten.
+	require.NoError(t, helper.App.Search.OpenRecent(ctx, physicistCall, search.TypeClass, physics.class.ID.String()))
+	require.NoError(t, helper.App.Search.OpenRecent(ctx, physicistCall, search.TypeClass, chemistry.class.ID.String()))
+	require.NoError(t, helper.App.Search.OpenRecent(ctx, physicistCall, search.TypeUser, physicist.ID.String()))
+	recents, appErr := helper.App.Search.Recents(ctx, physicistCall)
+	require.NoError(t, appErr)
+	require.Equal(t, map[search.Type][]string{
+		search.TypeClass: {physics.class.ID.String()},
+		search.TypeUser:  {physicist.ID.String()},
+	}, ids(search.Result{Items: recents}))
+	require.Equal(t, search.TypeUser, recents[0].Type, "newest first")
+	stored, err := persistence.RecentItem().List(ctx, physicist.ID)
+	require.NoError(t, err)
+	require.Len(t, stored, 2, "the hidden class is forgotten")
+	chemistRecents, appErr := helper.App.Search.Recents(ctx, chemistCall)
+	require.NoError(t, appErr)
+	require.Empty(t, chemistRecents, "recent items are each person's own")
 }

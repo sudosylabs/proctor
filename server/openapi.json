@@ -10299,6 +10299,36 @@
           }
         }
       },
+      "RecentItemsOK": {
+        "content": {
+          "application/json": {
+            "example": {
+              "items": [
+                {
+                  "academic_period_id": "3wnfd4i1gjfbixbbg7ukw3otwc",
+                  "academic_period_name": "2026–2027",
+                  "display_name": "Data Structures",
+                  "id": "6xoche483hwrx5rpu8jzjoe7qg",
+                  "name": "cs-204",
+                  "programme_level_id": "9t1ofmxgzpbbjqyc7ipcjkfwke",
+                  "programme_level_name": "Year 2",
+                  "programme_name": "Computer Science",
+                  "type": "class"
+                }
+              ]
+            },
+            "schema": {
+              "$ref": "#/components/schemas/RecentItemsResponse"
+            }
+          }
+        },
+        "description": "The caller's recent items that they can still see, newest first.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/PrivateNoStore"
+          }
+        }
+      },
       "RetentionControlOK": {
         "content": {
           "application/json": {
@@ -24304,6 +24334,8 @@
           "programme.invalid",
           "programme_level.conflict",
           "programme_level.invalid",
+          "recent_items.invalid",
+          "recent_items.unavailable",
           "request.invalid",
           "request.too_large",
           "resource.not_found",
@@ -30242,6 +30274,7 @@
           "mfa.rekey",
           "onboarding_import.execute",
           "onboarding_import.parse",
+          "recent_item.cleanup",
           "retention.expire",
           "retention.notices",
           "retention.purge",
@@ -35868,6 +35901,43 @@
         ],
         "type": "object"
       },
+      "RecentItemType": {
+        "description": "The kind of item a recent item names.",
+        "enum": [
+          "user",
+          "class",
+          "academic_unit",
+          "programme",
+          "programme_level",
+          "academic_period",
+          "role",
+          "invitation",
+          "onboarding_import"
+        ],
+        "type": "string"
+      },
+      "RecentItemsResponse": {
+        "additionalProperties": false,
+        "description": "At most `limit` items, newest first. The list never continues, so `next_cursor` is always omitted.",
+        "properties": {
+          "items": {
+            "description": "The items, most recently opened first.",
+            "items": {
+              "$ref": "#/components/schemas/SearchItem"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "next_cursor": {
+            "$ref": "#/components/schemas/NextCursor",
+            "description": "Never present. The list does not continue past its single page."
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "ReleaseRetentionHoldRequest": {
         "additionalProperties": false,
         "description": "Send the same scope that was used to create the hold. Releasing never restores content already retired.",
@@ -38228,7 +38298,6 @@
         "required": [
           "type",
           "id",
-          "matched",
           "name",
           "display_name",
           "start_at",
@@ -38272,7 +38341,6 @@
         "required": [
           "type",
           "id",
-          "matched",
           "name",
           "display_name"
         ],
@@ -38325,7 +38393,6 @@
         "required": [
           "type",
           "id",
-          "matched",
           "name",
           "display_name",
           "programme_level_id",
@@ -38363,7 +38430,6 @@
         "required": [
           "type",
           "id",
-          "matched",
           "title",
           "academic_unit_id"
         ],
@@ -38431,7 +38497,6 @@
         "required": [
           "type",
           "id",
-          "matched",
           "purpose",
           "state",
           "email",
@@ -38492,7 +38557,7 @@
         ]
       },
       "SearchMatched": {
-        "description": "The field that matched, so a row can show it, such as `name`, `display_name`, `username`, `email`, `file_name` or `title`. A close spelling names the field it was closest to.",
+        "description": "The field that matched, so a row can show it, such as `name`, `display_name`, `username`, `email`, `file_name` or `title`. A close spelling names the field it was closest to. Always present in search results; absent from recent items.",
         "type": "string"
       },
       "SearchOnboardingImportItem": {
@@ -38546,7 +38611,6 @@
         "required": [
           "type",
           "id",
-          "matched",
           "mode",
           "state",
           "file_name",
@@ -38589,7 +38653,6 @@
         "required": [
           "type",
           "id",
-          "matched",
           "name",
           "display_name",
           "academic_unit_id",
@@ -38632,7 +38695,6 @@
         "required": [
           "type",
           "id",
-          "matched",
           "name",
           "display_name",
           "programme_id",
@@ -38712,7 +38774,6 @@
         "required": [
           "type",
           "id",
-          "matched",
           "name",
           "display_name",
           "built_in",
@@ -38793,7 +38854,6 @@
         "required": [
           "type",
           "id",
-          "matched",
           "username",
           "display_name",
           "disabled",
@@ -75329,6 +75389,212 @@
           "authentication.dpop.replayed",
           "authentication.dpop.use_nonce",
           "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
+    "/api/v1/users/me/recents": {
+      "delete": {
+        "description": "Forgets every item the caller opened. Nothing is audited.",
+        "operationId": "clearOwnRecentItems",
+        "responses": {
+          "204": {
+            "description": "The caller has no recent items."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Clear the caller's recent items",
+        "tags": [
+          "Search"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "recent_items.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "authentication.csrf.invalid"
+        ],
+        "x-proctor-idempotency": "none"
+      },
+      "get": {
+        "description": "Lists what the caller opened most recently, newest first, so a command palette can offer it on every device the person uses. Each item is read again through the visibility the caller's search of its type applies, and comes back in the shape search returns, without `matched`. An item the caller can no longer see is left out and forgotten. An item whose type could not be read in time is left out of this answer only.\n\nOnly the caller's own items are ever returned, administrators included. Each person keeps their newest 20 items, an item is forgotten 90 days after it was last opened, and nothing about recent items is audited.",
+        "operationId": "listOwnRecentItems",
+        "parameters": [
+          {
+            "description": "The most items to return.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 20,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Not accepted. The list is a single page and never issues `next_cursor`, so any cursor is rejected with `request.invalid`.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RecentItemsOK"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List the caller's recent items",
+        "tags": [
+          "Search"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "request.invalid",
+          "recent_items.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable"
+        ],
+        "x-proctor-idempotency": "none"
+      }
+    },
+    "/api/v1/users/me/recents/{type}/{id}": {
+      "put": {
+        "description": "Records that the caller opened the item now, moving it first among their recent items; the oldest beyond 20 is forgotten. Opening an item again is safe to repeat. Only the item's type and identifier are checked here: whether the caller may see it is decided each time the list is read. Nothing is audited.",
+        "operationId": "openOwnRecentItem",
+        "parameters": [
+          {
+            "description": "The item's type.",
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RecentItemType"
+            }
+          },
+          {
+            "description": "The item's identifier.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ID"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The item is first among the caller's recent items."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "dpopAuth": []
+          },
+          {
+            "csrfToken": [],
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Record that the caller opened an item",
+        "tags": [
+          "Search"
+        ],
+        "x-proctor-auth": "principal_required",
+        "x-proctor-error-codes": [
+          "request.invalid",
+          "recent_items.invalid",
+          "recent_items.unavailable",
+          "authentication.required",
+          "authentication.token_invalid",
+          "authentication.credential_ambiguous",
+          "authentication.dpop.invalid",
+          "authentication.dpop.replayed",
+          "authentication.dpop.use_nonce",
+          "authentication.dpop.unavailable",
+          "authentication.csrf.invalid"
         ],
         "x-proctor-idempotency": "none"
       }

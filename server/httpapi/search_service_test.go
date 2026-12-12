@@ -32,6 +32,7 @@ type searchFixture struct {
 	access  *accesstest.Fixture
 	exams   *searchExamRecords
 	records *searchRecords
+	recents *recentItemRecords
 	users   *directoryUserStore
 	clock   *searchClock
 	service *search.Service
@@ -48,6 +49,7 @@ func newSearchFixture(t *testing.T, grants ...accesstest.Grant) *searchFixture {
 	fixture := &searchFixture{
 		exams:   &searchExamRecords{},
 		records: &searchRecords{},
+		recents: &recentItemRecords{items: map[model.UserID][]store.RecentItem{}},
 		users:   &directoryUserStore{byID: map[model.UserID]*model.User{}},
 		clock:   &searchClock{at: time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)},
 	}
@@ -63,7 +65,7 @@ func newSearchFixture(t *testing.T, grants ...accesstest.Grant) *searchFixture {
 	require.NoError(t, err)
 
 	fixture.service = search.New(search.Dependencies{
-		Authorizer: fixture.access.Authorizer, Store: fixture.records, Users: fixture.users, Exams: authoring, Now: fixture.clock.now,
+		Authorizer: fixture.access.Authorizer, Store: fixture.records, Users: fixture.users, Recents: fixture.recents, Exams: authoring, Now: fixture.clock.now,
 	})
 	return fixture
 }
@@ -146,7 +148,7 @@ func (s *searchRecords) SearchClasses(ctx context.Context, query store.SearchQue
 	s.mu.Lock()
 	s.classVisibility = append(s.classVisibility, visibility)
 	s.mu.Unlock()
-	return slices.Clone(s.classes), s.record(ctx, "class", query)
+	return lookedUp(query, s.classes, func(hit store.ClassSearchHit) string { return hit.Class.ID.String() }), s.record(ctx, "class", query)
 }
 
 func (s *searchRecords) SearchAcademicUnits(ctx context.Context, query store.SearchQuery, _ store.AcademicSubtreeScope) ([]store.AcademicUnitSearchHit, error) {
@@ -166,7 +168,7 @@ func (s *searchRecords) SearchAcademicPeriods(ctx context.Context, query store.S
 }
 
 func (s *searchRecords) SearchRoles(ctx context.Context, query store.SearchQuery) ([]store.RoleSearchHit, error) {
-	return slices.Clone(s.roles), s.record(ctx, "role", query)
+	return lookedUp(query, s.roles, func(hit store.RoleSearchHit) string { return hit.Role.ID.String() }), s.record(ctx, "role", query)
 }
 
 func (s *searchRecords) SearchInvitations(ctx context.Context, query store.SearchQuery, _ store.InvitationVisibilityScope) ([]store.InvitationSearchHit, error) {
@@ -175,6 +177,71 @@ func (s *searchRecords) SearchInvitations(ctx context.Context, query store.Searc
 
 func (s *searchRecords) SearchOnboardingImports(ctx context.Context, query store.SearchQuery, _ store.OnboardingImportVisibilityScope) ([]store.OnboardingImportSearchHit, error) {
 	return nil, s.record(ctx, "onboarding_import", query)
+}
+
+// lookedUp answers a search with every hit, and a lookup with the hits it
+// names, as the Store's visibility would admit them.
+func lookedUp[T any](query store.SearchQuery, hits []T, id func(T) string) []T {
+	if query.IDs == nil {
+		return slices.Clone(hits)
+	}
+	found := []T{}
+	for _, hit := range hits {
+		if slices.Contains(query.IDs, id(hit)) {
+			found = append(found, hit)
+		}
+	}
+	return found
+}
+
+// recentItemRecords keeps each person's recent items, newest first.
+type recentItemRecords struct {
+	store.RecentItemStore
+	mu     sync.Mutex
+	items  map[model.UserID][]store.RecentItem
+	opened int
+}
+
+func (r *recentItemRecords) Open(_ context.Context, userID model.UserID, itemType, itemID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.opened++
+	kept := slices.DeleteFunc(slices.Clone(r.items[userID]), func(item store.RecentItem) bool {
+		return item.Type == itemType && item.ID == itemID
+	})
+	opened := store.RecentItem{Type: itemType, ID: itemID, OpenedAt: time.Unix(int64(r.opened), 0).UTC()}
+	r.items[userID] = append([]store.RecentItem{opened}, kept[:min(len(kept), store.RecentItemsKept-1)]...)
+	return nil
+}
+
+func (r *recentItemRecords) List(_ context.Context, userID model.UserID) ([]store.RecentItem, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.items[userID]), nil
+}
+
+func (r *recentItemRecords) Forget(_ context.Context, userID model.UserID, items []store.RecentItem) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.items[userID] = slices.DeleteFunc(r.items[userID], func(item store.RecentItem) bool { return slices.Contains(items, item) })
+	return nil
+}
+
+func (r *recentItemRecords) Clear(_ context.Context, userID model.UserID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.items, userID)
+	return nil
+}
+
+func (r *recentItemRecords) ids(userID model.UserID) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ids := []string{}
+	for _, item := range r.items[userID] {
+		ids = append(ids, item.ID)
+	}
+	return ids
 }
 
 // The Exam catalog reads none of these when it lists.

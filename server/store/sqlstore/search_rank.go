@@ -22,6 +22,8 @@ import (
 // and the stored text can never fold differently; a folded word holds only
 // letters, digits and spaces, so it needs no LIKE escaping.
 type searchRank struct {
+	// id is the table's identifier column, which a lookup matches.
+	id string
 	// text is the table's search_text column.
 	text string
 	// admit are exact matches that select a row on their own; each must be

@@ -198,7 +198,7 @@ func New(deps Dependencies) (*App, error) {
 			onboardingPorts.Module(deps.Store, deps.FileContent, now),
 			administrations.Module(deps.Store, deps.FileContent, shared.audit, shared.mail, now),
 			shared.realtime.Module(deps.Store.RoleBinding()),
-			jobs.OperationsModule(deps.Store.CommandOutcome(), queue, deps.JobRecorder, changes, now),
+			jobs.OperationsModule(deps.Store.CommandOutcome(), deps.Store.RecentItem(), queue, deps.JobRecorder, changes, now),
 		}
 		if settingsService != nil {
 			modules = append(modules, settingsService.DeferredModule())
@@ -213,6 +213,7 @@ func New(deps Dependencies) (*App, error) {
 		Authorizer: authorizer,
 		Store:      deps.Store.Search(),
 		Users:      deps.Store.User(),
+		Recents:    deps.Store.RecentItem(),
 		Exams:      exams.authoring,
 		Now:        time.Now,
 	})

@@ -59,6 +59,7 @@ components:
         - mfa.rekey
         - onboarding_import.execute
         - onboarding_import.parse
+        - recent_item.cleanup
         - retention.expire
         - retention.notices
         - retention.purge

@@ -1,0 +1,213 @@
+# ---------------------------------------------------------------------------------------------
+# Copyright (c) 2026 Sudosy Labs. All rights reserved.
+# Licensed under the GNU Affero General Public License, version 3 only.
+# See LICENSE in the server module root for license information.
+# SPDX-License-Identifier: AGPL-3.0-only
+# ---------------------------------------------------------------------------------------------
+
+paths:
+  /api/v1/users/me/recents:
+    get:
+      operationId: listOwnRecentItems
+      summary: List the caller's recent items
+      tags:
+        - Search
+      description: >-
+        Lists what the caller opened most recently, newest first, so a command palette can offer it on every
+        device the person uses. Each item is read again through the visibility the caller's search of its type
+        applies, and comes back in the shape search returns, without `matched`. An item the caller can no
+        longer see is left out and forgotten. An item whose type could not be read in time is left out of this
+        answer only.
+
+
+        Only the caller's own items are ever returned, administrators included. Each person keeps their newest
+        20 items, an item is forgotten 90 days after it was last opened, and nothing about recent items is
+        audited.
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - request.invalid
+        - recent_items.unavailable
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: The most items to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          description: Not accepted. The list is a single page and never issues `next_cursor`, so any cursor is rejected with `request.invalid`.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 2048
+      responses:
+        "200":
+          $ref: '#/components/responses/RecentItemsOK'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      operationId: clearOwnRecentItems
+      summary: Clear the caller's recent items
+      tags:
+        - Search
+      description: Forgets every item the caller opened. Nothing is audited.
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - recent_items.unavailable
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+        - authentication.csrf.invalid
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        "204":
+          description: The caller has no recent items.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/users/me/recents/{type}/{id}:
+    put:
+      operationId: openOwnRecentItem
+      summary: Record that the caller opened an item
+      tags:
+        - Search
+      description: >-
+        Records that the caller opened the item now, moving it first among their recent items; the oldest beyond
+        20 is forgotten. Opening an item again is safe to repeat. Only the item's type and identifier are
+        checked here: whether the caller may see it is decided each time the list is read. Nothing is audited.
+      x-proctor-auth: principal_required
+      x-proctor-idempotency: none
+      x-proctor-error-codes:
+        - request.invalid
+        - recent_items.invalid
+        - recent_items.unavailable
+        - authentication.required
+        - authentication.token_invalid
+        - authentication.credential_ambiguous
+        - authentication.dpop.invalid
+        - authentication.dpop.replayed
+        - authentication.dpop.use_nonce
+        - authentication.dpop.unavailable
+        - authentication.csrf.invalid
+      security:
+        - bearerAuth: []
+        - dpopAuth: []
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: type
+          in: path
+          required: true
+          description: The item's type.
+          schema:
+            $ref: '#/components/schemas/RecentItemType'
+        - name: id
+          in: path
+          required: true
+          description: The item's identifier.
+          schema:
+            $ref: '#/components/schemas/ID'
+      responses:
+        "204":
+          description: The item is first among the caller's recent items.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  responses:
+    RecentItemsOK:
+      description: The caller's recent items that they can still see, newest first.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/PrivateNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RecentItemsResponse'
+          example:
+            items:
+              - type: class
+                id: 6xoche483hwrx5rpu8jzjoe7qg
+                name: cs-204
+                display_name: Data Structures
+                programme_level_id: 9t1ofmxgzpbbjqyc7ipcjkfwke
+                programme_name: Computer Science
+                programme_level_name: Year 2
+                academic_period_id: 3wnfd4i1gjfbixbbg7ukw3otwc
+                academic_period_name: 2026–2027
+  schemas:
+    RecentItemType:
+      type: string
+      enum:
+        - user
+        - class
+        - academic_unit
+        - programme
+        - programme_level
+        - academic_period
+        - role
+        - invitation
+        - onboarding_import
+      description: The kind of item a recent item names.
+    RecentItemsResponse:
+      description: At most `limit` items, newest first. The list never continues, so `next_cursor` is always omitted.
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/SearchItem'
+          description: The items, most recently opened first.
+        next_cursor:
+          $ref: '#/components/schemas/NextCursor'
+          description: Never present. The list does not continue past its single page.

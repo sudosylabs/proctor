@@ -852,6 +852,10 @@ codes:
     description: "The Programme Level conflicts with an existing level or its current state."
   - code: programme_level.invalid
     description: "A Programme Level field or reference is invalid; `fields` names the rejected input when known."
+  - code: recent_items.invalid
+    description: "The recent item is invalid; `fields` names the rejected `type` or `id`."
+  - code: recent_items.unavailable
+    description: "Recent items could not be read or saved; retry later."
   - code: request.invalid
     description: "The request encoding, shape, or a parameter is invalid; `fields` names the rejected input when known."
     transport: true

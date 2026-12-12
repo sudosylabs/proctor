@@ -10,6 +10,7 @@ package sqlstore
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -41,6 +42,11 @@ func (c searchHitColumns) match() store.SearchMatch { return searchHitMatch(c.Ti
 // rankedSelect adds the rank's columns, condition and order to a selection,
 // bounded to the query's limit.
 func rankedSelect(selection sq.SelectBuilder, rank searchRank, query store.SearchQuery, order ...string) sq.SelectBuilder {
+	if query.IDs != nil {
+		return selection.Column(strconv.Itoa(int(store.SearchTierExact)) + " AS search_tier").Column("'' AS search_matched").
+			Where(sq.Eq{rank.id: query.IDs}).OrderBy(order...).
+			Limit(uint64(query.Limit)) //nolint:gosec // G115: SearchQuery.Validate bounds Limit to 1..20.
+	}
 	for _, column := range rank.columns(query) {
 		selection = selection.Column(column)
 	}
@@ -66,6 +72,7 @@ func (s SQLSearchStore) SearchUsers(
 	// Email is shown, and so may be matched, only Institution-wide; a scoped
 	// search matching it would make a hidden address a lookup oracle.
 	rank := searchRank{
+		id:     "users.id",
 		text:   "users.search_text",
 		admit:  []sq.Sqlizer{sq.Expr("users.username = lower(?)", query.Text)},
 		labels: []string{"users.display_name", "users.username"},
@@ -114,6 +121,7 @@ func (s SQLSearchStore) SearchUsers(
 // "CS-204" exactly.
 func academicSearchRank(table string) searchRank {
 	return searchRank{
+		id:   table + ".id",
 		text: table + ".search_text",
 		exact: []sq.Sqlizer{sq.Expr(
 			"replace(proctor_fold("+table+".name), ' ', '') = replace(proctor_fold(?), ' ', '')", nil)},
@@ -338,6 +346,7 @@ func (s SQLSearchStore) SearchRoles(ctx context.Context, query store.SearchQuery
 	}
 	selection := s.getQueryBuilder().Select(roleSliceColumns()...).From("roles").Where(sq.Eq{"roles.archived_at": nil})
 	rank := searchRank{
+		id:     "roles.id",
 		text:   "roles.search_text",
 		admit:  []sq.Sqlizer{sq.Expr("roles.name = lower(?)", query.Text)},
 		labels: []string{"roles.display_name", "roles.name"},
@@ -382,6 +391,7 @@ func (s SQLSearchStore) SearchInvitations(
 		Select("id", "purpose", "state", "scope_type", "scope_id", "target_email", "suggested_display_name", "created_at", "expires_at").
 		From("invitations").Where(sq.Expr(conditions, args...))
 	rank := searchRank{
+		id:     "id",
 		text:   "search_text",
 		admit:  []sq.Sqlizer{sq.Expr("target_email = lower(?)", query.Text)},
 		labels: []string{"target_email", "suggested_display_name"},
@@ -439,6 +449,7 @@ func (s SQLSearchStore) SearchOnboardingImports(
 	selection := s.getQueryBuilder().Select("oi.id", "oi.mode", "oi.state", "oi.file_name", "oi.created_at").
 		From("onboarding_imports oi").Where(sq.Expr(strings.Join(conditions, " AND "), args...))
 	rank := searchRank{
+		id:     "oi.id",
 		text:   "oi.search_text",
 		exact:  []sq.Sqlizer{sq.Expr("proctor_fold(oi.file_name) = proctor_fold(?)", query.Text)},
 		labels: []string{"oi.file_name"},

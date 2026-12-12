@@ -142,6 +142,33 @@ If you cannot establish compatibility, preserve the original database, settings
 keys, files and binary together and rehearse recovery on an isolated copy.
 Do not start a newer binary against that database until compatibility is known.
 
+### Moving from the frozen baseline
+
+Rehearse the following checks on the restored copy before the maintenance
+window. Schedule the change outside active Sittings.
+
+- Confirm there are no unfinished submission requests. A pre-upgrade
+  admission lacks the command digest needed to finish after the deadline.
+  An open Sitting can admit a new request.
+- Compare execution host inventory with the running installation. Keep old
+  hosts available for pending revocations. The new cleanup queue cannot
+  reconstruct grant identities the old version already discarded.
+- Record outstanding export requests by identifier. The privacy migration
+  withdraws queued and ready exports containing integrity records. Queued
+  audit exports also fail because their original membership can't be proven.
+  Ask the original requesters to request fresh exports after upgrade.
+  Previously downloaded files remain subject to the institution's handling
+  rules. Rolling back migrations does not republish withdrawn archives.
+- Check `Mail.SMTP.MaxMessageBytes` against the 4 MiB minimum and test a
+  receipt with the configured relay. Check the PostgreSQL connection budget
+  and validate the concrete Memberlist bind address on each node.
+- Keep the existing MFA keys available. Test an enrolled account and the
+  [offline recovery procedure](./maintenance-and-recovery.mdx) before
+  attempting a key rotation. Verify that a dated retention hold still
+  shows its original review date after a retry.
+
+### Change all nodes
+
 Until a supported release says otherwise, upgrade **all nodes together**:
 
 1. Take a backup as described above, and keep the matching old binary.

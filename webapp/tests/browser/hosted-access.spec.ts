@@ -599,6 +599,23 @@ test("login offers account creation only while public registration is open", asy
   await expect(page.getByRole("link", { name: "Create an account" })).toHaveCount(0);
 });
 
+test("login retry reloads discovery after an empty set of sign-in methods", async ({ page }) => {
+  let requests = 0;
+  await page.route("**/api/v1/discovery", async (route) => {
+    requests++;
+    await route.fulfill({ json: requests === 1 ? {
+      ...defaultDiscovery,
+      capabilities: { ...defaultDiscovery.capabilities, local_login: false },
+      providers: [],
+    } : defaultDiscovery });
+  });
+  await page.goto("/login");
+  await expect(page.getByRole("heading", { name: "Sign-in isn’t available" })).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByLabel("Email or username")).toBeVisible();
+  expect(requests).toBe(2);
+});
+
 test("local validation focuses the first invalid field", { tag: "@cross-browser" }, async ({ page }) => {
   await mockDiscovery(page, { ...defaultDiscovery, providers: [] });
   await page.goto("/login");

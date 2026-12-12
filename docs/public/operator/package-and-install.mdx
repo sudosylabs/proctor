@@ -55,8 +55,10 @@ selected file before extraction and compares the build commit with the checkout.
 Both paths start an isolated installation. The fixture client creates 15
 synthetic accounts and schedules four Exams over loopback. The rehearsal
 stops the node, backs up PostgreSQL and local files, then checks the restored
-fixtures with a new database, storage root and Redis namespace. It checks
-that an unrelated Redis key survived.
+fixtures with a new database, storage root and Redis namespace. On the
+restored node it rotates the generated MFA key, checks the rekey proof,
+retires the old key and tests fresh authenticator codes after restart.
+It checks that an unrelated Redis key survived.
 
 A separate pair of private databases exercises the packaged migrator and
 the application services at that revision. A synthetic Desktop completes a

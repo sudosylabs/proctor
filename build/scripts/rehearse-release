@@ -147,7 +147,20 @@ configure Cache.Namespace rehearsal-restored
 configure VFS.Local.Root "$sandbox/restored"
 start_node
 exercise
+mfa_drill() {
+    "$ptool" dev rehearse-mfa --server "http://$address" --state-dir "$sandbox/seed" --phase "$1"
+}
+mfa_drill prepare
 stop_node
+./proctor keys rotate-mfa
+start_node
+mfa_drill rekey
+stop_node
+./proctor keys rotate-mfa --retire "$(cat "$sandbox/seed/retire-key-id")"
+start_node
+mfa_drill verify
+stop_node
+
 # Exercise an actual submission and restore its receipt on two other,
 # test-owned databases. The installed catalog remains untouched.
 (

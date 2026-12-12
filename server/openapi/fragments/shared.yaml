@@ -908,9 +908,11 @@ components:
         Why a row failed when an onboarding import, student progression or academic administration preview ran. It
         is the code the Invitation or academic administration operation for that row returned, or
         `academic_administration_preview.system_administrator` when the row's User became a System Administrator
-        after the preview was taken. Later versions may add values. Show your own label for each value, and a
+        after the preview was taken, or `academic_administration_preview.authorization_lost` when the preview's
+        creator can no longer see the row's User or apply the filter. Later versions may add values. Show your own label for each value, and a
         general message for one you don't recognize.
       enum:
+        - academic_administration_preview.authorization_lost
         - academic_administration_preview.system_administrator
         - academic_unit_member.conflict
         - academic_unit_member.invalid

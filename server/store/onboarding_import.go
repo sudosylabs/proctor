@@ -66,14 +66,19 @@ type OnboardingImport struct {
 	NoOpRows                  int
 	FailedRows                int
 	SkippedRows               int
-	CommitPolicy              model.OnboardingImportCommitPolicy
-	ParseJobID                model.JobID
-	ExecutionJobID            model.JobID
-	CreatedAt                 time.Time
-	UpdatedAt                 time.Time
-	ExpiresAt                 time.Time
-	Revision                  int64
-	FailureCode               string
+	// ToProcessRows is how many rows the commit admitted for execution, and
+	// ProcessedRows how many of them have run, in any outcome but
+	// cancellation. Both are zero before the commit.
+	ToProcessRows  int
+	ProcessedRows  int
+	CommitPolicy   model.OnboardingImportCommitPolicy
+	ParseJobID     model.JobID
+	ExecutionJobID model.JobID
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	ExpiresAt      time.Time
+	Revision       int64
+	FailureCode    string
 	// FileName is the uploaded file's base name as the uploader gave it, or
 	// empty when none was given; a student progression has none.
 	FileName  string
@@ -84,6 +89,10 @@ type OnboardingImport struct {
 	// PreviewExpiresAt is when a ready filter preview stops admitting its
 	// commit, set by PostgreSQL; absent for every other mode.
 	PreviewExpiresAt model.OptionalTime
+	// CommittedAt is when execution was admitted, and FinishedAt when the
+	// import reached a final state; each is absent until then.
+	CommittedAt model.OptionalTime
+	FinishedAt  model.OptionalTime
 }
 
 // AcademicAdministrationFilter is one academic administration operation
@@ -236,6 +245,36 @@ type OnboardingImportListOptions struct {
 	Limit           int
 }
 
+// AcademicAdministrationPreviewListOptions lists one creator's unexpired
+// filter previews inside Visibility, newest first by creation time then ID.
+// A filter preview names the users it froze, so only its creator may list
+// it, and only where they may still view onboarding batches, as a read of
+// one preview requires. Limit is 1..OnboardingImportListMaximum; an empty
+// States matches every state; BeforeCreatedAt and BeforeID are both set or
+// both zero.
+type AcademicAdministrationPreviewListOptions struct {
+	ActorUserID     model.UserID
+	Visibility      OnboardingImportVisibilityScope
+	States          []model.OnboardingImportState
+	BeforeCreatedAt time.Time
+	BeforeID        model.OnboardingImportID
+	Limit           int
+}
+
+// Validate checks the creator, the states and the page bounds.
+func (o AcademicAdministrationPreviewListOptions) Validate() error {
+	if !o.ActorUserID.IsValid() || o.Limit < 1 || o.Limit > OnboardingImportListMaximum || len(o.States) > 8 ||
+		o.BeforeID.IsZero() != o.BeforeCreatedAt.IsZero() || (!o.BeforeID.IsZero() && !o.BeforeID.IsValid()) {
+		return NewErrInvalidInput("academic_administration_preview", "list_options", nil)
+	}
+	for _, state := range o.States {
+		if !state.IsValid() {
+			return NewErrInvalidInput("academic_administration_preview", "list_options", nil)
+		}
+	}
+	return nil
+}
+
 // StudentProgressionVisibilityScope is the academic_progression.manage
 // authority of a progression listing: every class institution-wide, the
 // classes whose programme lies under a named academic unit subtree, and the
@@ -278,23 +317,33 @@ type OnboardingImportPage struct {
 }
 
 // AcademicAdministrationPreviewClass says whether a filter preview row will
-// change, already holds, or is skipped.
+// change, already holds, or is skipped. Failed is not a preview class: it
+// selects the will_change rows whose execution failed, by their public code.
 type AcademicAdministrationPreviewClass string
 
 const (
 	AcademicAdministrationPreviewWillChange AcademicAdministrationPreviewClass = "will_change"
 	AcademicAdministrationPreviewNoOp       AcademicAdministrationPreviewClass = "no_op"
 	AcademicAdministrationPreviewSkipped    AcademicAdministrationPreviewClass = "skipped"
+	AcademicAdministrationPreviewFailed     AcademicAdministrationPreviewClass = "failed"
 )
 
 // IsValid reports whether c is a known preview class.
 func (c AcademicAdministrationPreviewClass) IsValid() bool {
-	return c == AcademicAdministrationPreviewWillChange || c == AcademicAdministrationPreviewNoOp || c == AcademicAdministrationPreviewSkipped
+	return c == AcademicAdministrationPreviewWillChange || c == AcademicAdministrationPreviewNoOp ||
+		c == AcademicAdministrationPreviewSkipped || c == AcademicAdministrationPreviewFailed
 }
 
-// AcademicAdministrationPreviewGroup counts the rows of one preview class
-// and reason. Reason is the skip reason of a skipped group and empty for
-// the other classes.
+// HasReason reports whether rows of c are grouped by a reason: a skipped
+// row by its skip reason, a failed row by its public code.
+func (c AcademicAdministrationPreviewClass) HasReason() bool {
+	return c == AcademicAdministrationPreviewSkipped || c == AcademicAdministrationPreviewFailed
+}
+
+// AcademicAdministrationPreviewGroup counts the rows of one class and
+// reason. Reason is the skip reason of a skipped group, the public code of
+// a failed group, and empty for the other classes. A failed group's rows
+// are also counted in will_change.
 type AcademicAdministrationPreviewGroup struct {
 	Class  AcademicAdministrationPreviewClass
 	Reason string
@@ -344,6 +393,7 @@ type OnboardingImportStore interface {
 	CreateOnboardingImport(context.Context, *OnboardingImportCreation) (*OnboardingImport, error)
 	GetOnboardingImport(context.Context, model.OnboardingImportID) (*OnboardingImport, error)
 	ListOnboardingImports(context.Context, OnboardingImportListOptions) ([]*OnboardingImport, error)
+	ListAcademicAdministrationPreviews(context.Context, AcademicAdministrationPreviewListOptions) ([]*OnboardingImport, error)
 	// CountOpenOnboardingImports counts the unexpired, non-terminal imports
 	// within the visibility, excluding progressions and filter previews. It
 	// stops at maximum (see MaximumListCount).

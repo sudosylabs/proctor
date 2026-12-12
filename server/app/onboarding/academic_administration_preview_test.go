@@ -293,6 +293,56 @@ func TestAcademicAdministrationPreviewIsReadOnlyByItsCreatorThroughItsOwnSurface
 	require.Equal(t, value.ID, read.ID)
 }
 
+// previewListStoreFake records the listing the service asked for and
+// returns what it was given.
+type previewListStoreFake struct {
+	store.OnboardingImportStore
+	values []*store.OnboardingImport
+	asked  *store.AcademicAdministrationPreviewListOptions
+}
+
+func (f previewListStoreFake) ListAcademicAdministrationPreviews(
+	_ context.Context,
+	options store.AcademicAdministrationPreviewListOptions,
+) ([]*store.OnboardingImport, error) {
+	*f.asked = options
+	return f.values, nil
+}
+
+func TestAcademicAdministrationPreviewListAsksForTheCallersOwnOnly(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 9, 1, 9, 0, 0, 0, time.UTC)
+	caller := sessionPrincipal(model.AuthenticationMultiFactor, now)
+	authorization := permissiveAccess(t, accesstest.Options{}, []model.UserID{caller.UserID})
+	value := &store.OnboardingImport{ID: model.NewOnboardingImportID(), Mode: model.OnboardingImportAcademicAdministrationFilter,
+		State: model.OnboardingImportExecuting, ActorUserID: caller.UserID, ToProcessRows: 1269, ProcessedRows: 512, Revision: 517,
+		Filter: &store.AcademicAdministrationFilter{Operation: "user.disable"}}
+	asked := &store.AcademicAdministrationPreviewListOptions{}
+	service := &Service{imports: previewListStoreFake{values: []*store.OnboardingImport{value}, asked: asked},
+		directory: directoryFor(t, caller.UserID, newDirectoryUsers(0)), authorizer: authorization.Authorizer,
+		auditor: authorization.Auditor.MutationAudit(), now: func() time.Time { return now }}
+	inv := invocation.New(caller, model.RequestMetadata{})
+
+	page, err := service.ListAcademicAdministrationPreviews(context.Background(), inv, ListAcademicAdministrationPreviewsQuery{
+		States: []model.OnboardingImportState{model.OnboardingImportExecuting, model.OnboardingImportExecuting}, Limit: 20})
+	require.NoError(t, err)
+	require.Equal(t, caller.UserID, asked.ActorUserID)
+	require.True(t, asked.Visibility.InstitutionWide)
+	require.Equal(t, []model.OnboardingImportState{model.OnboardingImportExecuting}, asked.States)
+	require.Equal(t, 21, asked.Limit, "one past the page tells whether there is more")
+	require.Len(t, page.Items, 1)
+	require.Equal(t, 512, page.Items[0].Import.ProcessedRows)
+	require.Nil(t, page.Items[0].Groups, "a listed preview carries no summary")
+
+	for name, query := range map[string]ListAcademicAdministrationPreviewsQuery{
+		"uploading is never a preview state": {States: []model.OnboardingImportState{model.OnboardingImportUploading}},
+		"half a cursor":                      {BeforeID: value.ID},
+	} {
+		_, err = service.ListAcademicAdministrationPreviews(context.Background(), inv, query)
+		require.True(t, apperror.Is(err, "request.invalid"), "%s: %v", name, err)
+	}
+}
+
 // TestAcademicAdministrationPreviewRefusesAFilterTheCreatorMayNoLongerApply
 // re-admits the stored filter through the User directory whenever the
 // creator acts on the preview: once the directory refuses it (here an
@@ -342,7 +392,7 @@ func TestAcademicAdministrationPreviewRefusesAFilterTheCreatorMayNoLongerApply(t
 	code, err := service.checkAcademicAdministrationFilterRow(context.Background(), value, guard,
 		store.OnboardingImportRow{UserID: model.NewUserID(), Operation: value.Filter.Operation})
 	require.NoError(t, err)
-	require.Equal(t, "authorization.denied", code, "a remaining row fails once the filter is no longer admitted")
+	require.Equal(t, academicAdministrationPreviewAuthorizationLost, code, "a remaining row fails once the filter is no longer admitted")
 	require.Empty(t, users.options, "the directory refuses the stored activity filter before reading any User")
 }
 
@@ -363,9 +413,9 @@ func TestAcademicAdministrationFilterRowCheckRefusesWhatThePreviewWouldNotAdmitN
 		code  string
 	}{
 		"visible":           {guard, visible, ""},
-		"no longer visible": {guard, hidden, "authorization.denied"},
+		"no longer visible": {guard, hidden, academicAdministrationPreviewAuthorizationLost},
 		"the caller":        {guard, actor.UserID, "authorization.denied"},
-		"no visibility":     {&academicAdministrationFilterRowGuard{denied: true}, visible, "authorization.denied"},
+		"no visibility":     {&academicAdministrationFilterRowGuard{denied: true}, visible, academicAdministrationPreviewAuthorizationLost},
 	} {
 		t.Run(name, func(t *testing.T) {
 			code, err := service.checkAcademicAdministrationFilterRow(context.Background(), current, test.guard,

@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	sq "github.com/Masterminds/squirrel"
+	"github.com/lib/pq"
 
 	"github.com/sudosylabs/proctor/server/model"
 	"github.com/sudosylabs/proctor/server/store"
@@ -315,14 +316,35 @@ func (s SQLInvitationStore) CountAcademicAdministrationPreviewGroups(
 	}
 	query = query.GroupBy("1", "2").OrderBy("1", "2")
 
-	rows, readErr := listBuilder[struct {
+	// Failed rows are grouped again by the public code their execution
+	// recorded; they stay counted in will_change above.
+	failed := s.getQueryBuilder().
+		Select("'failed' AS class", "r.public_code AS reason", "count(*) AS rows").
+		From("onboarding_import_rows r").
+		Join("onboarding_imports oi ON oi.id = r.import_id AND oi.mode = 'academic_administration_filter'").
+		Where(sq.Eq{"r.import_id": options.ImportID.String(), "r.status": string(model.OnboardingImportRowFailed)})
+	if options.Visibility != nil {
+		var err error
+		if failed, err = filterAcademicAdministrationPreviewRowVisibility(failed, *options.Visibility); err != nil {
+			return nil, err
+		}
+	}
+	failed = failed.GroupBy("2").OrderBy("2")
+
+	type groupRow struct {
 		Class  string `db:"class"`
 		Reason string `db:"reason"`
 		Rows   int    `db:"rows"`
-	}](ctx, s.GetMaster(), "academic_administration_preview", "", query)
+	}
+	rows, readErr := listBuilder[groupRow](ctx, s.GetMaster(), "academic_administration_preview", "", query)
 	if readErr != nil {
 		return nil, fmt.Errorf("count academic administration preview groups: %w", readErr)
 	}
+	failedRows, readErr := listBuilder[groupRow](ctx, s.GetMaster(), "academic_administration_preview", "", failed)
+	if readErr != nil {
+		return nil, fmt.Errorf("count academic administration preview failures: %w", readErr)
+	}
+	rows = append(rows, failedRows...)
 	groups := make([]store.AcademicAdministrationPreviewGroup, 0, len(rows))
 	for _, row := range rows {
 		groups = append(groups, store.AcademicAdministrationPreviewGroup{
@@ -332,6 +354,63 @@ func (s SQLInvitationStore) CountAcademicAdministrationPreviewGroups(
 		})
 	}
 	return groups, nil
+}
+
+// ListAcademicAdministrationPreviews reads one page of a creator's own
+// unexpired filter previews, newest first. The expiry test matches
+// GetOnboardingImport, so a listed preview can be read.
+func (s SQLInvitationStore) ListAcademicAdministrationPreviews(
+	ctx context.Context,
+	options store.AcademicAdministrationPreviewListOptions,
+) ([]*store.OnboardingImport, error) {
+	if err := options.Validate(); err != nil {
+		return nil, err
+	}
+	if !validOnboardingImportVisibility(options.Visibility) {
+		return nil, store.NewErrInvalidInput("academic_administration_preview", "list_options", nil)
+	}
+	at, err := databaseWallTime(ctx, s.GetMaster())
+	if err != nil {
+		return nil, err
+	}
+
+	conditions := []string{"oi.mode = 'academic_administration_filter'", "oi.actor_user_id = ?", "oi.expires_at > ?"}
+	args := []any{options.ActorUserID.String(), at}
+	if !options.Visibility.InstitutionWide {
+		condition, scopeArgs := onboardingImportScopeCondition(options.Visibility)
+		conditions = append(conditions, condition)
+		args = append(args, scopeArgs...)
+	}
+	if len(options.States) > 0 {
+		states := make([]string, 0, len(options.States))
+		for _, state := range options.States {
+			states = append(states, string(state))
+		}
+		conditions = append(conditions, "oi.state = ANY(?)")
+		args = append(args, pq.Array(states))
+	}
+
+	order := keysetOrder{first: "oi.created_at", second: "oi.id", descending: true}
+	var cursor *keysetCursor
+	if options.BeforeID.IsValid() {
+		cursor = &keysetCursor{model.TimeUTC(options.BeforeCreatedAt), options.BeforeID.String()}
+	}
+	query, args := order.appendPage(`SELECT `+onboardingImportColumns+` FROM onboarding_imports oi WHERE `+
+		strings.Join(conditions, " AND "), args, cursor, options.Limit)
+	rows, err := list[onboardingImportRow](ctx, s.GetMaster(), "academic_administration_preview", "", query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list academic administration previews: %w", err)
+	}
+
+	values := make([]*store.OnboardingImport, 0, len(rows))
+	for _, row := range rows {
+		value, err := row.value()
+		if err != nil {
+			return nil, err
+		}
+		values = append(values, value)
+	}
+	return values, nil
 }
 
 // ListAcademicAdministrationPreviewRows reads one page of a filter preview's
@@ -345,7 +424,7 @@ func (s SQLInvitationStore) ListAcademicAdministrationPreviewRows(
 	visibility := options.Visibility
 	if !options.ImportID.IsValid() ||
 		!options.Class.IsValid() ||
-		(options.Reason != "" && options.Class != store.AcademicAdministrationPreviewSkipped) ||
+		(options.Reason != "" && !options.Class.HasReason()) ||
 		len(options.Reason) > 128 ||
 		options.AfterRowNumber < 0 ||
 		options.Limit < 1 ||
@@ -363,10 +442,16 @@ func (s SQLInvitationStore) ListAcademicAdministrationPreviewRows(
 		From("onboarding_import_rows r").
 		Join("onboarding_imports oi ON oi.id = r.import_id AND oi.mode = 'academic_administration_filter'").
 		Where(sq.Eq{"r.import_id": options.ImportID.String()}).
-		Where(keysetOrder{first: "r.row_number"}.predicate(), options.AfterRowNumber).
-		Where(academicAdministrationPreviewClassSQL+" = ?", string(options.Class))
+		Where(keysetOrder{first: "r.row_number"}.predicate(), options.AfterRowNumber)
+	reasonColumn := "r.preview_code"
+	if options.Class == store.AcademicAdministrationPreviewFailed {
+		query = query.Where(sq.Eq{"r.status": string(model.OnboardingImportRowFailed)})
+		reasonColumn = "r.public_code"
+	} else {
+		query = query.Where(academicAdministrationPreviewClassSQL+" = ?", string(options.Class))
+	}
 	if options.Reason != "" {
-		query = query.Where(sq.Eq{"r.preview_code": options.Reason})
+		query = query.Where(sq.Eq{reasonColumn: options.Reason})
 	}
 	query, err := filterAcademicAdministrationPreviewRowVisibility(query, visibility)
 	if err != nil {
@@ -400,7 +485,10 @@ func (s SQLInvitationStore) ListAcademicAdministrationPreviewRows(
 			PublicCode:  row.PublicCode,
 			ResourceID:  row.ResourceID,
 		}
-		if value.Class == store.AcademicAdministrationPreviewSkipped {
+		switch {
+		case options.Class == store.AcademicAdministrationPreviewFailed:
+			value.Class, value.Reason = store.AcademicAdministrationPreviewFailed, row.PublicCode
+		case value.Class == store.AcademicAdministrationPreviewSkipped:
 			value.Reason = row.PreviewCode
 		}
 		values = append(values, value)

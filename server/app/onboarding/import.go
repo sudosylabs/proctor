@@ -63,6 +63,8 @@ type OnboardingImportView struct {
 	NoOpRows             int
 	FailedRows           int
 	SkippedRows          int
+	ToProcessRows        int
+	ProcessedRows        int
 	CommitPolicy         model.OnboardingImportCommitPolicy
 	ParseJobID           model.JobID
 	ExecutionJobID       model.JobID
@@ -74,6 +76,8 @@ type OnboardingImportView struct {
 	FileName             string
 	// CreatedByUserID is who uploaded the import or started the progression.
 	CreatedByUserID model.UserID
+	CommittedAt     model.OptionalTime
+	FinishedAt      model.OptionalTime
 }
 
 // OnboardingImportRowView shows the person a row names only as the file
@@ -443,6 +447,8 @@ func onboardingImportView(value *store.OnboardingImport) OnboardingImportView {
 		NoOpRows:            value.NoOpRows,
 		FailedRows:          value.FailedRows,
 		SkippedRows:         value.SkippedRows,
+		ToProcessRows:       value.ToProcessRows,
+		ProcessedRows:       value.ProcessedRows,
 		CommitPolicy:        value.CommitPolicy,
 		ParseJobID:          value.ParseJobID,
 		ExecutionJobID:      value.ExecutionJobID,
@@ -453,6 +459,8 @@ func onboardingImportView(value *store.OnboardingImport) OnboardingImportView {
 		FailureCode:         value.FailureCode,
 		FileName:            value.FileName,
 		CreatedByUserID:     value.ActorUserID,
+		CommittedAt:         value.CommittedAt,
+		FinishedAt:          value.FinishedAt,
 	}
 }
 

@@ -35,7 +35,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List your own academic administration previews
+         * @description Lists the previews you created that have not expired, newest first, so you can bring back a change that is still running after a relaunch or on another device, or show one that finished while you were away. Only previews you created are listed, and only where you can still see onboarding batches at their scope. Each item is the same as reading that preview, with its progress, but without `summary`: read the preview for its counts by group and its failure reasons. Previews are kept for seven days after they are created.
+         */
+        get: operations["listAcademicAdministrationPreviews"];
         put?: never;
         /**
          * Preview one academic administration operation over the Users a directory filter matches
@@ -88,7 +92,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel one unfinished academic administration preview
-         * @description Cancels your own preview before it finishes. Rows that have not run yet are canceled. A row that is already running finishes, and rows that already completed are never undone.
+         * @description Cancels your own preview before it finishes, including while its rows run. Rows that have not run yet are canceled. A row that is already running finishes, and rows that already completed are never undone. The preview becomes `canceled` with its counts and `finished_at`, so `processed_rows` says how many ran before it stopped. Only the preview's creator can cancel it; the cancel is audited with the counts at that moment. A preview that already finished answers `onboarding_import.conflict`.
          */
         post: operations["cancelAcademicAdministrationPreview"];
         delete?: never;
@@ -112,7 +116,8 @@ export interface paths {
         /**
          * Commit one exact academic administration preview
          * @description Commits your own ready preview if its revision and digest still match, within 15 minutes of it becoming ready, measured by the server's database clock. After that the commit is refused with `academic_administration_preview.expired`, and you need a new preview. A preview another User created reads as not found, and the commit is refused with `academic_administration_preview.authorization_lost` once your User directory would refuse the preview's filter.
-         *     One background Job then runs the saved rows. It never runs the filter again, so a User who starts matching after the preview is not changed. Each row is authorized again when it runs. A row whose User your directory no longer shows fails with `authorization.denied`, and once your directory would refuse the filter, every remaining row fails the same way. The first commit records one audit entry for the whole batch, with the operation, filter, counts and preview ID. Each row also gets its own audit entry naming the preview and row, whether it succeeds or fails. The response is the preview as the commit recorded it, and repeating the request with the same Idempotency-Key returns that same commit. Requires a strong, recent interactive Session.
+         *     One background Job then runs the saved rows. It never runs the filter again, so a User who starts matching after the preview is not changed. Each row is authorized again when it runs. A row whose User your directory no longer shows fails with `academic_administration_preview.authorization_lost`, and once your directory would refuse the filter, every remaining row fails the same way. The rest of the change keeps running. The first commit records one audit entry for the whole batch, with the operation, filter, counts and preview ID. Each row also gets its own audit entry naming the preview and row, whether it succeeds or fails. The response is the preview as the commit recorded it, and repeating the request with the same Idempotency-Key returns that same commit. Requires a strong, recent interactive Session.
+         *     The server runs the rows, so the change keeps going when you quit or lose your connection. Each row acts as the Session that committed and checks it again first: once that Session ends, for example when you sign out, the rows not yet run fail with `authentication.token_invalid` and change nothing. Rows run in row order. If the server stops, another one resumes after the last finished row and never runs a row twice. Each server runs two committed imports or previews at a time, and a third waits for a free slot. While the rows run, `processed_rows` counts toward `to_process`, and `onboarding_import.changed_for_creator` reports it to your connections at most once a second.
          */
         post: operations["commitAcademicAdministrationPreview"];
         delete?: never;
@@ -133,7 +138,7 @@ export interface paths {
         };
         /**
          * Show who is in one group of an academic administration preview
-         * @description Pages through the saved rows of one group of your own preview, in row order. Each row names its User and, after commit, its outcome. A row appears only while your User directory still shows its User, so if your visibility has narrowed since the preview was made, you no longer see the Users you lost. Once your directory would refuse the preview's filter, the read is refused with `academic_administration_preview.authorization_lost`. A cursor only continues the group and reason it was issued for.
+         * @description Pages through the saved rows of one group of your own preview, in row order. Each row names its User and, after commit, its outcome. The `failed` group lists the `will_change` rows that failed when they ran, and its `reason` is the code each one failed with. A row appears only while your User directory still shows its User, so if your visibility has narrowed since the preview was made, you no longer see the Users you lost. Once your directory would refuse the preview's filter, the read is refused with `academic_administration_preview.authorization_lost`. A cursor only continues the group and reason it was issued for.
          */
         get: operations["listAcademicAdministrationPreviewRows"];
         put?: never;
@@ -8062,6 +8067,11 @@ export interface components {
             failure_code?: string | components["schemas"]["OnboardingImportFailureCode"];
             /** @description The User directory filter the preview resolved. */
             filter: components["schemas"]["AcademicAdministrationPreviewFilter"];
+            /**
+             * Format: date-time
+             * @description When the preview reached `completed`, `completed_with_errors`, `canceled` or `failed`. Present only then.
+             */
+            finished_at?: string;
             /** @description The ID of the preview. */
             id: components["schemas"]["ID"];
             /** @description Rows that changed nothing because the change already held. Zero until the preview is committed. */
@@ -8077,6 +8087,8 @@ export interface components {
             preview_expires_at?: string;
             /** @description The Job that resolves the filter and builds the rows. */
             preview_job_id: components["schemas"]["ID"];
+            /** @description Admitted rows that have run, in any outcome. It never goes down. It equals `to_process` once the preview is `completed` or `completed_with_errors`, and stays below it when the preview was canceled or failed first. */
+            processed_rows: number;
             /** @description The reason a `user.disable` preview was given. Omitted when none was. */
             reason?: string;
             /**
@@ -8101,6 +8113,11 @@ export interface components {
              */
             start_at?: string;
             /**
+             * Format: date-time
+             * @description When the commit started the rows. Present once the preview is committed.
+             */
+            started_at?: string;
+            /**
              * @description Where the preview stands: `parsing` while the filter is resolved, `preview_ready` when it can be reviewed and committed, `executing` while its rows run, and then `completed`, `completed_with_errors`, `canceled` or `failed`.
              * @enum {string}
              */
@@ -8109,6 +8126,8 @@ export interface components {
             succeeded_rows: number;
             /** @description The rows you can see, counted by group. Present once the preview is ready. */
             summary?: components["schemas"]["AcademicAdministrationPreviewSummary"];
+            /** @description Rows the commit admitted to run. Use it, not `total_rows`, as the whole when showing progress. Zero until the preview is committed. */
+            to_process: number;
             /** @description How many rows the preview saved, one for each matching User. */
             total_rows: number;
             /**
@@ -8127,14 +8146,14 @@ export interface components {
             /** @description The User's display name. */
             display_name: string;
             /**
-             * @description The group the row is in.
+             * @description The group the row was listed in.
              * @enum {string}
              */
-            group: "will_change" | "no_op" | "skipped";
+            group: "will_change" | "no_op" | "skipped" | "failed";
             /** @description Why the row failed when it ran. Present only for failed rows. */
             public_code?: string | components["schemas"]["OnboardingImportRowCode"];
-            /** @description Why the row is skipped. Present only for skipped rows. */
-            reason?: string | components["schemas"]["AcademicAdministrationPreviewSkipReason"];
+            /** @description Why the row is skipped, or the code it failed with. Present only for skipped rows and rows listed in `failed`. */
+            reason?: string | components["schemas"]["AcademicAdministrationPreviewSkipReason"] | components["schemas"]["OnboardingImportRowCode"];
             /** @description The Affiliation, membership, enrollment, Role Binding or User the row created or changed. Present once the row has run successfully. */
             resource_id?: components["schemas"]["ID"];
             /** @description The row's number in the preview, starting at 1. */
@@ -8154,8 +8173,17 @@ export interface components {
          * @enum {string}
          */
         AcademicAdministrationPreviewSkipReason: "academic_administration_preview.ambiguous" | "academic_administration_preview.enrollment_conflict" | "academic_administration_preview.self" | "academic_administration_preview.student_affiliation_required" | "academic_administration_preview.system_administrator";
-        /** @description A ready preview's row counts by group, and its skipped rows counted by reason. */
+        /** @description A ready preview's row counts by group, its skipped rows counted by reason, and after it runs, its failed rows counted by the code they failed with. */
         AcademicAdministrationPreviewSummary: {
+            /** @description Rows of `will_change` that failed when they ran. Zero until the preview is committed. */
+            failed: number;
+            /** @description The failed rows, counted by the code they failed with. List them with `group=failed` and that `reason`. */
+            failure_reasons: {
+                /** @description The code these rows failed with. */
+                reason: string | components["schemas"]["OnboardingImportRowCode"];
+                /** @description How many rows failed with this code. */
+                rows: number;
+            }[];
             /** @description Rows where the change already holds, so the operation leaves them as they are. */
             no_op: number;
             /** @description The skipped rows, counted by reason. */
@@ -16042,10 +16070,10 @@ export interface components {
             valid_rows: number;
         };
         /**
-         * @description Why a row failed when an onboarding import, student progression or academic administration preview ran. It is the code the Invitation or academic administration operation for that row returned, or `academic_administration_preview.system_administrator` when the row's User became a System Administrator after the preview was taken. Later versions may add values. Show your own label for each value, and a general message for one you don't recognize.
+         * @description Why a row failed when an onboarding import, student progression or academic administration preview ran. It is the code the Invitation or academic administration operation for that row returned, or `academic_administration_preview.system_administrator` when the row's User became a System Administrator after the preview was taken, or `academic_administration_preview.authorization_lost` when the preview's creator can no longer see the row's User or apply the filter. Later versions may add values. Show your own label for each value, and a general message for one you don't recognize.
          * @enum {string}
          */
-        OnboardingImportRowCode: "academic_administration_preview.system_administrator" | "academic_unit_member.conflict" | "academic_unit_member.invalid" | "administration.unavailable" | "affiliation.conflict" | "affiliation.invalid" | "affiliation.student_has_active_enrollment" | "audit.unavailable" | "authentication.reauthentication_required" | "authentication.strong_required" | "authentication.token_invalid" | "authorization.denied" | "authorization.request.invalid" | "authorization.unavailable" | "class.enrollment_conflict" | "class_member.invalid" | "class_member.student_affiliation_required" | "idempotency.conflict" | "idempotency.in_progress" | "invitation.class_period_conflict" | "invitation.conflict" | "invitation.invalid" | "invitation.mail_unavailable" | "invitation.role_not_delegable" | "invitation.unavailable" | "mail.unavailable" | "onboarding_batch.duplicate" | "request.invalid" | "resource.not_found" | "role_binding.conflict" | "role_binding.invalid" | "role_binding.last_system_admin" | "role_binding.scope_member_required" | "role_binding.system_admin_scope_invalid" | "session.not_found" | "student_progression.conflict" | "student_progression.target_conflict" | "user.conflict" | "user.invalid" | "user.last_system_admin";
+        OnboardingImportRowCode: "academic_administration_preview.authorization_lost" | "academic_administration_preview.system_administrator" | "academic_unit_member.conflict" | "academic_unit_member.invalid" | "administration.unavailable" | "affiliation.conflict" | "affiliation.invalid" | "affiliation.student_has_active_enrollment" | "audit.unavailable" | "authentication.reauthentication_required" | "authentication.strong_required" | "authentication.token_invalid" | "authorization.denied" | "authorization.request.invalid" | "authorization.unavailable" | "class.enrollment_conflict" | "class_member.invalid" | "class_member.student_affiliation_required" | "idempotency.conflict" | "idempotency.in_progress" | "invitation.class_period_conflict" | "invitation.conflict" | "invitation.invalid" | "invitation.mail_unavailable" | "invitation.role_not_delegable" | "invitation.unavailable" | "mail.unavailable" | "onboarding_batch.duplicate" | "request.invalid" | "resource.not_found" | "role_binding.conflict" | "role_binding.invalid" | "role_binding.last_system_admin" | "role_binding.scope_member_required" | "role_binding.system_admin_scope_invalid" | "session.not_found" | "student_progression.conflict" | "student_progression.target_conflict" | "user.conflict" | "user.invalid" | "user.last_system_admin";
         /** @description One row of an import: where it sits, what it does, how it ended and who it is about. It never repeats the email address the row holds: `person` shows only a masked form of it. */
         OnboardingImportRowResponse: {
             /** @description The Invitation the row created, for rows that invite someone. */
@@ -19387,17 +19415,68 @@ export interface components {
                  *       "no_op_rows": 0,
                  *       "operation": "user.disable",
                  *       "preview_job_id": "dpbj4ddm3hw8fkicm7nuazihkg",
+                 *       "processed_rows": 0,
                  *       "revision": 1,
                  *       "scope_id": "ybndrfg8ejkmcpqxot1uwisza3",
                  *       "scope_type": "institution",
                  *       "skipped_rows": 0,
                  *       "state": "parsing",
                  *       "succeeded_rows": 0,
+                 *       "to_process": 0,
                  *       "total_rows": 0,
                  *       "updated_at": "2026-09-01T09:00:00Z"
                  *     }
                  */
                 "application/json": components["schemas"]["AcademicAdministrationPreviewResponse"];
+            };
+        };
+        /** @description One page of your own academic administration previews, newest first. */
+        AcademicAdministrationPreviewListOK: {
+            headers: {
+                "Cache-Control": components["headers"]["NoStore"];
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "items": [
+                 *         {
+                 *           "created_at": "2026-09-01T09:00:00Z",
+                 *           "execution_job_id": "kq3hx8sd5mwz9yb7fjtc1ue4ra",
+                 *           "expires_at": "2026-09-08T09:00:00Z",
+                 *           "failed_rows": 1,
+                 *           "filter": {
+                 *             "affiliation": [
+                 *               "student"
+                 *             ],
+                 *             "never_signed_in": true
+                 *           },
+                 *           "id": "yu7twx6xxb4udbc94foq5zq9ni",
+                 *           "no_op_rows": 3,
+                 *           "operation": "user.disable",
+                 *           "preview_digest": "3946ca64ff78d93ca61090a437cbb6b3d2ca0d488f5f9ccf3059608368b27693",
+                 *           "preview_expires_at": "2026-09-01T09:15:06Z",
+                 *           "preview_job_id": "dpbj4ddm3hw8fkicm7nuazihkg",
+                 *           "processed_rows": 19,
+                 *           "revision": 23,
+                 *           "scope_id": "ybndrfg8ejkmcpqxot1uwisza3",
+                 *           "scope_type": "institution",
+                 *           "skipped_rows": 1,
+                 *           "started_at": "2026-09-01T09:02:00Z",
+                 *           "state": "executing",
+                 *           "succeeded_rows": 18,
+                 *           "to_process": 41,
+                 *           "total_rows": 45,
+                 *           "updated_at": "2026-09-01T09:02:09Z"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": {
+                    /** @description The previews on this page. None carries `summary`. */
+                    items: components["schemas"]["AcademicAdministrationPreviewResponse"][];
+                    next_cursor?: components["schemas"]["NextCursor"];
+                };
             };
         };
         /** @description Your academic administration preview. */
@@ -19424,6 +19503,7 @@ export interface components {
                  *       "preview_digest": "3946ca64ff78d93ca61090a437cbb6b3d2ca0d488f5f9ccf3059608368b27693",
                  *       "preview_expires_at": "2026-09-01T09:15:06Z",
                  *       "preview_job_id": "dpbj4ddm3hw8fkicm7nuazihkg",
+                 *       "processed_rows": 0,
                  *       "revision": 2,
                  *       "scope_id": "ybndrfg8ejkmcpqxot1uwisza3",
                  *       "scope_type": "institution",
@@ -19431,6 +19511,8 @@ export interface components {
                  *       "state": "preview_ready",
                  *       "succeeded_rows": 0,
                  *       "summary": {
+                 *         "failed": 0,
+                 *         "failure_reasons": [],
                  *         "no_op": 3,
                  *         "skip_reasons": [
                  *           {
@@ -19441,6 +19523,7 @@ export interface components {
                  *         "skipped": 1,
                  *         "will_change": 41
                  *       },
+                 *       "to_process": 0,
                  *       "total_rows": 45,
                  *       "updated_at": "2026-09-01T09:00:06Z"
                  *     }
@@ -29646,6 +29729,31 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    listAcademicAdministrationPreviews: {
+        parameters: {
+            query?: {
+                /** @description Return only previews in these states. Repeat the parameter to select several; omit it for all. */
+                state?: ("parsing" | "preview_ready" | "executing" | "completed" | "completed_with_errors" | "canceled" | "failed")[];
+                /** @description Maximum number of items to return in this page. */
+                limit?: components["parameters"]["PageLimit"];
+                /** @description The `next_cursor` from the previous page, sent back exactly as received. Omit it to get the first page. */
+                cursor?: components["parameters"]["PageCursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["AcademicAdministrationPreviewListOK"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     createAcademicAdministrationPreview: {
         parameters: {
             query?: never;
@@ -29739,9 +29847,9 @@ export interface operations {
         parameters: {
             query: {
                 /** @description The group of rows to list. */
-                group: "will_change" | "no_op" | "skipped";
-                /** @description Only with `group=skipped`. List only the rows skipped for this reason. */
-                reason?: components["schemas"]["AcademicAdministrationPreviewSkipReason"];
+                group: "will_change" | "no_op" | "skipped" | "failed";
+                /** @description Only with `group=skipped` or `group=failed`. List only the rows skipped for this reason, or the rows that failed with this code. */
+                reason?: string | components["schemas"]["AcademicAdministrationPreviewSkipReason"] | components["schemas"]["OnboardingImportRowCode"];
                 /** @description Maximum number of items to return in this page. */
                 limit?: components["parameters"]["PageLimit"];
                 /** @description The `next_cursor` from the previous page, sent back exactly as received. Omit it to get the first page. */

@@ -21,6 +21,23 @@ type onboardingImportChangedData struct {
 	State         model.OnboardingImportState `json:"state"`
 }
 
+type creatorOnboardingImportChangedData struct {
+	SchemaVersion int                         `json:"schema_version"`
+	ImportID      string                      `json:"import_id"`
+	State         model.OnboardingImportState `json:"state"`
+	ProcessedRows int                         `json:"processed_rows"`
+	ToProcess     int                         `json:"to_process"`
+	Revision      int64                       `json:"revision"`
+}
+
+// OnboardingImportProgress is how far an import's execution has come, as
+// counts only, so the event never names a row or a person.
+type OnboardingImportProgress struct {
+	ProcessedRows int
+	ToProcess     int
+	Revision      int64
+}
+
 type invitationChangedData struct {
 	SchemaVersion int                   `json:"schema_version"`
 	InvitationID  string                `json:"invitation_id"`
@@ -65,12 +82,23 @@ func NewCreatorOnboardingImportChangedEvent(
 	creatorID model.UserID,
 	importID model.OnboardingImportID,
 	state model.OnboardingImportState,
+	progress OnboardingImportProgress,
 ) (Event, error) {
 	if !creatorID.IsValid() || !importID.IsValid() || !state.IsValid() {
 		return Event{}, errors.New("onboarding import change event requires a valid creator, import and state")
 	}
+	if progress.ProcessedRows < 0 || progress.ProcessedRows > progress.ToProcess || progress.Revision < 1 {
+		return Event{}, errors.New("onboarding import change event requires consistent progress")
+	}
 
-	data, err := json.Marshal(onboardingImportChangedData{SchemaVersion: 1, ImportID: importID.String(), State: state})
+	data, err := json.Marshal(creatorOnboardingImportChangedData{
+		SchemaVersion: 1,
+		ImportID:      importID.String(),
+		State:         state,
+		ProcessedRows: progress.ProcessedRows,
+		ToProcess:     progress.ToProcess,
+		Revision:      progress.Revision,
+	})
 	if err != nil {
 		return Event{}, fmt.Errorf("encode onboarding import change event: %w", err)
 	}

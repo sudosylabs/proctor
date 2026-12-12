@@ -46,7 +46,7 @@ func OnboardingImportPreviewCodes() []string {
 // record.
 func OnboardingImportRowCodes() []string {
 	return sortedCodes(
-		[]string{"authentication.token_invalid", academicAdministrationPreviewSystemAdministrator},
+		[]string{"authentication.token_invalid", academicAdministrationPreviewSystemAdministrator, academicAdministrationPreviewAuthorizationLost},
 		invitationRowErrorCodes(),
 		AcademicAdministrationBatchErrorCodes(),
 	)

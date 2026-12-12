@@ -194,12 +194,69 @@ func TestAcademicAdministrationPreviewRowsPageOneGroupWithABoundCursor(t *testin
 	}
 }
 
+func TestAcademicAdministrationPreviewListPagesTheCallersOwnNewestFirst(t *testing.T) {
+	t.Parallel()
+	fixture := newOnboardingFixture(t)
+	newer := fixture.storedFilterPreview(model.OnboardingImportExecuting)
+	newer.ToProcessRows, newer.ProcessedRows = 1269, 512
+	older := fixture.storedFilterPreview(model.OnboardingImportCompleted)
+	older.CreatedAt = newer.CreatedAt.Add(-time.Minute)
+	fixture.imports.previews = []*store.OnboardingImport{newer, older}
+	api := academicAdministrationPreviewAPI(t, fixture, model.AuthenticationMultiFactor)
+	path := "/api/v1/academic-administration-previews"
+
+	response := httptest.NewRecorder()
+	api.ServeHTTP(response, authenticatedCatalogRequest(http.MethodGet, path+"?state=executing&state=completed&limit=1"))
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Len(t, fixture.imports.previewOptions, 1, "the listing reached the Store")
+	options := fixture.imports.previewOptions[0]
+	require.Equal(t, fixture.callerID, options.ActorUserID)
+	require.Equal(t, []model.OnboardingImportState{model.OnboardingImportExecuting, model.OnboardingImportCompleted}, options.States)
+	require.Equal(t, 2, options.Limit)
+	require.True(t, options.BeforeCreatedAt.IsZero())
+	var page struct {
+		Items      []academicAdministrationPreviewResponse `json:"items"`
+		NextCursor string                                  `json:"next_cursor"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &page))
+	require.Len(t, page.Items, 1)
+	require.Equal(t, newer.ID.String(), page.Items[0].ID)
+	require.Equal(t, 512, page.Items[0].ProcessedRows)
+	require.Equal(t, 1269, page.Items[0].ToProcess)
+	require.Nil(t, page.Items[0].Summary, "a listed preview carries no summary")
+	require.NotEmpty(t, page.NextCursor)
+
+	continued := httptest.NewRecorder()
+	api.ServeHTTP(continued, authenticatedCatalogRequest(http.MethodGet, path+"?cursor="+page.NextCursor))
+	require.Equal(t, http.StatusOK, continued.Code, continued.Body.String())
+	require.Len(t, fixture.imports.previewOptions, 2)
+	require.Equal(t, newer.ID, fixture.imports.previewOptions[1].BeforeID)
+	require.True(t, newer.CreatedAt.Equal(fixture.imports.previewOptions[1].BeforeCreatedAt))
+
+	for name, query := range map[string]string{
+		"unknown parameter": "?order=asc",
+		"empty state":       "?state=",
+		"unknown state":     "?state=paused",
+		"uploading":         "?state=uploading",
+		"foreign cursor":    "?cursor=eyJyb3ciOjF9",
+	} {
+		t.Run(name, func(t *testing.T) {
+			rejected := httptest.NewRecorder()
+			api.ServeHTTP(rejected, authenticatedCatalogRequest(http.MethodGet, path+query))
+			require.Equal(t, http.StatusBadRequest, rejected.Code, rejected.Body.String())
+			require.Len(t, fixture.imports.previewOptions, 2, "a refused listing reached the Store")
+		})
+	}
+}
+
 func TestAcademicAdministrationPreviewResponseSummarizesGroups(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 9, 1, 9, 0, 0, 0, time.UTC)
 	response := academicAdministrationPreviewResponseFromView(onboarding.AcademicAdministrationPreviewView{
-		Import: onboarding.OnboardingImportView{ID: model.NewOnboardingImportID(), State: model.OnboardingImportPreviewReady, CreatedAt: at,
-			UpdatedAt: at, ExpiresAt: at.Add(7 * 24 * time.Hour), TotalRows: 6, Revision: 2},
+		Import: onboarding.OnboardingImportView{ID: model.NewOnboardingImportID(), State: model.OnboardingImportCanceled, CreatedAt: at,
+			UpdatedAt: at, ExpiresAt: at.Add(7 * 24 * time.Hour), TotalRows: 6, Revision: 2,
+			ToProcessRows: 2, ProcessedRows: 1,
+			CommittedAt: model.OptionalTimeFrom(at.Add(time.Minute)), FinishedAt: model.OptionalTimeFrom(at.Add(2 * time.Minute))},
 		Filter:           store.AcademicAdministrationFilter{Operation: "user.disable", Affiliations: []model.AffiliationKind{model.AffiliationStudent}},
 		PreviewExpiresAt: model.OptionalTimeFrom(at.Add(15 * time.Minute)),
 		Groups: []store.AcademicAdministrationPreviewGroup{
@@ -207,11 +264,18 @@ func TestAcademicAdministrationPreviewResponseSummarizesGroups(t *testing.T) {
 			{Class: store.AcademicAdministrationPreviewSkipped, Reason: "academic_administration_preview.self", Rows: 1},
 			{Class: store.AcademicAdministrationPreviewSkipped, Reason: "academic_administration_preview.system_administrator", Rows: 2},
 			{Class: store.AcademicAdministrationPreviewWillChange, Rows: 2},
+			{Class: store.AcademicAdministrationPreviewFailed, Reason: "academic_administration_preview.authorization_lost", Rows: 1},
 		},
 	})
 	require.Equal(t, &academicAdministrationPreviewSummaryResponse{WillChange: 2, NoOp: 1, Skipped: 3, SkipReasons: []academicAdministrationPreviewSkipResponse{
 		{Reason: "academic_administration_preview.self", Rows: 1}, {Reason: "academic_administration_preview.system_administrator", Rows: 2},
-	}}, response.Summary)
+	}, Failed: 1, FailureReasons: []academicAdministrationPreviewSkipResponse{
+		{Reason: "academic_administration_preview.authorization_lost", Rows: 1},
+	}}, response.Summary, "a failed row stays counted in will_change and is also grouped by its code")
+	require.Equal(t, 2, response.ToProcess)
+	require.Equal(t, 1, response.ProcessedRows, "a canceled change keeps the rows that ran before it stopped")
+	require.Equal(t, "2026-09-01T09:01:00Z", response.StartedAt)
+	require.Equal(t, "2026-09-01T09:02:00Z", response.FinishedAt)
 	require.Equal(t, "2026-09-01T09:15:00Z", response.PreviewExpiresAt)
 	require.Equal(t, []string{"student"}, response.Filter.Affiliation)
 }

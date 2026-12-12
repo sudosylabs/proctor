@@ -237,6 +237,7 @@ const (
 	methodLink                                     methodName = "link"
 	methodList                                     methodName = "list"
 	methodListAcademicAdministrationPreviewRows    methodName = "list_academic_administration_preview_rows"
+	methodListAcademicAdministrationPreviews       methodName = "list_academic_administration_previews"
 	methodListAcademicUnitAdministrators           methodName = "list_academic_unit_administrators"
 	methodListAcrossExams                          methodName = "list_across_exams"
 	methodListActionCandidates                     methodName = "list_action_candidates"
@@ -4386,6 +4387,12 @@ func (s *timedOnboardingImportStore) GetOnboardingImport(arg0 context.Context, a
 func (s *timedOnboardingImportStore) ListOnboardingImports(arg0 context.Context, arg1 store.OnboardingImportListOptions) ([]*store.OnboardingImport, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodListOnboardingImports), func(callCtx context.Context) ([]*store.OnboardingImport, error) {
 		return s.next.ListOnboardingImports(callCtx, arg1)
+	})
+}
+
+func (s *timedOnboardingImportStore) ListAcademicAdministrationPreviews(arg0 context.Context, arg1 store.AcademicAdministrationPreviewListOptions) ([]*store.OnboardingImport, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateOnboardingImport, methodListAcademicAdministrationPreviews), func(callCtx context.Context) ([]*store.OnboardingImport, error) {
+		return s.next.ListAcademicAdministrationPreviews(callCtx, arg1)
 	})
 }
 

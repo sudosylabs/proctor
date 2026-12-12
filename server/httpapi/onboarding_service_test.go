@@ -820,17 +820,19 @@ type onboardingImportRecords struct {
 	// listed is what ListOnboardingImports returns; progressions and
 	// progressionTotal are what ListStudentProgressions and its count
 	// return; previewRows is what ListAcademicAdministrationPreviewRows
-	// returns.
+	// returns, and previews what ListAcademicAdministrationPreviews does.
 	listed           []*store.OnboardingImport
 	progressions     []*store.StudentProgressionSummary
 	progressionTotal int
 	previewRows      []store.AcademicAdministrationPreviewRow
+	previews         []*store.OnboardingImport
 
 	creations          []*store.OnboardingImportCreation
 	commits            []*store.OnboardingImportCommit
 	listOptions        []store.OnboardingImportListOptions
 	progressionOptions []store.StudentProgressionListOptions
 	previewRowOptions  []store.AcademicAdministrationPreviewRowListOptions
+	previewOptions     []store.AcademicAdministrationPreviewListOptions
 	reads              []model.OnboardingImportID
 }
 
@@ -916,6 +918,13 @@ func (s *onboardingImportRecords) ListAcademicAdministrationPreviewRows(_ contex
 		}
 	}
 	return rows, nil
+}
+
+func (s *onboardingImportRecords) ListAcademicAdministrationPreviews(_ context.Context, options store.AcademicAdministrationPreviewListOptions) ([]*store.OnboardingImport, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.previewOptions = append(s.previewOptions, options)
+	return s.previews[:min(len(s.previews), options.Limit)], nil
 }
 
 // lastCreation is the most recent import creation.

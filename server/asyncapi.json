@@ -5040,15 +5040,18 @@
         "title": "Onboarding import changed"
       },
       "onboarding_import.changed_for_creator": {
-        "description": "Refetch an onboarding import you created; it entered a new state. Imports that only their creator may read, such as academic administration filter previews, are delivered to the creator's connections alone instead of to onboarding_batch.view subscribers.",
+        "description": "An onboarding import that only its creator may read, such as an academic administration filter preview, entered a new state or, while it executes, made progress. It goes to the creator's connections alone, instead of to onboarding_batch.view subscribers. Progress is sent at most once a second per import, and always on a state change. The counts are enough to draw progress without a read; refetch for the rest, and ignore an event whose revision is lower than one you already have.",
         "examples": [
           {
             "name": "example",
             "payload": {
               "data": {
                 "import_id": "z47ydgjcx1ia56br8kpous3h9n",
+                "processed_rows": 512,
+                "revision": 517,
                 "schema_version": 1,
-                "state": "preview_ready"
+                "state": "executing",
+                "to_process": 1269
               },
               "event": "onboarding_import.changed",
               "id": "9kpous3h9nfemqtwz47ydgjcx1",
@@ -5075,7 +5078,7 @@
               },
               "properties": {
                 "data": {
-                  "$ref": "#/components/schemas/onboarding_import_changed"
+                  "$ref": "#/components/schemas/onboarding_import_changed_for_creator"
                 },
                 "event": {
                   "const": "onboarding_import.changed",
@@ -5091,7 +5094,7 @@
             }
           ]
         },
-        "summary": "Refetch an onboarding import you created; it entered a new state.",
+        "summary": "An onboarding import you created entered a new state or made progress.",
         "tags": [
           {
             "name": "event"
@@ -9561,6 +9564,57 @@
           "state"
         ],
         "title": "Onboarding import changed",
+        "type": "object"
+      },
+      "onboarding_import_changed_for_creator": {
+        "additionalProperties": false,
+        "description": "Names an onboarding import its creator alone may read, with how far its execution has come. Sent when the import enters a new state and, while it executes, at most once a second per import. Only counts are included: never rows, people or the file name.",
+        "properties": {
+          "import_id": {
+            "$ref": "#/components/schemas/id"
+          },
+          "processed_rows": {
+            "description": "Admitted rows that have run, in any outcome. It never goes down.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "revision": {
+            "description": "The import's revision when the event was sent. A read with a higher revision is newer.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "schema_version": {
+            "const": 1,
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "uploading",
+              "parsing",
+              "preview_ready",
+              "executing",
+              "completed",
+              "completed_with_errors",
+              "canceled",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "to_process": {
+            "description": "Rows the commit admitted to run. Zero before the commit.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_version",
+          "import_id",
+          "state",
+          "processed_rows",
+          "to_process",
+          "revision"
+        ],
+        "title": "Onboarding import changed (creator)",
         "type": "object"
       },
       "plugin_settings_changed": {

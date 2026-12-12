@@ -224,6 +224,36 @@ func TestAuditExportStore(t *testing.T, ss store.Store, probe AuditExportSQLProb
 	require.NoError(t, exports.CompletePurge(ctx, failedBuild.AuditExportArtifact))
 	require.Equal(t, 0, probe.ArtifactCount(t, ctx, failedExport.ID), "a finished writer kept its cleanup reference")
 
+	t.Run("completion does not remove a selected attempt", func(t *testing.T) {
+		attempt, saveErr := ss.Audit().Save(ctx, &model.AuditEvent{
+			ActorID: requester.ID, Action: query.Actions[0], Resource: *query.Resource,
+			ScopeType: model.RoleScopeAcademicUnit, ScopeID: root.String(), Status: model.AuditStatusAttempt, NodeID: "test-node",
+		})
+		require.NoError(t, saveErr)
+		pending := newCreation(t, model.AuditExportCSV)
+		pending.Query.Status = model.AuditStatusAttempt
+		pending.Query.Until = DatabaseNow(t, ss).Add(time.Second)
+		file, createErr := exports.Create(ctx, pending, examCommand(requester.ID, store.AuditExportCreateOperation, "pending-export", "pending-export"))
+		require.NoError(t, createErr)
+		require.Equal(t, 1, file.EventCount)
+		_, completeErr := ss.Audit().Complete(ctx, &store.AuditCompletion{ID: attempt.ID, Status: model.AuditStatusSuccess, UpdateAt: DatabaseNow(t, ss)})
+		require.NoError(t, completeErr)
+		claimed := claim(t, file)
+		selected, beginErr := exports.BeginBuild(ctx, &claimed)
+		require.NoError(t, beginErr)
+		selection := selected.Query
+		selection.Limit = 10
+		rows, listErr := ss.Audit().List(ctx, selection)
+		require.NoError(t, listErr)
+		require.Len(t, rows, 1)
+		require.Equal(t, attempt.ID, rows[0].ID)
+		require.Equal(t, model.AuditStatusSuccess, rows[0].Status)
+		selection.Visibility.AcademicUnitRootIDs = []model.AcademicUnitID{otherRoot}
+		hidden, listErr := ss.Audit().List(ctx, selection)
+		require.NoError(t, listErr)
+		require.Empty(t, hidden, "membership must never bypass visibility")
+	})
+
 	scoped, err := exports.Create(ctx, newCreation(t, model.AuditExportCSV),
 		examCommand(requester.ID, store.AuditExportCreateOperation, "audit-move-build", "audit-move-build"))
 	require.NoError(t, err)

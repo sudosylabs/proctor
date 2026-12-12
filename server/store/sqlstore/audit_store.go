@@ -435,6 +435,12 @@ func filterAuditList(query sq.SelectBuilder, options store.AuditListOptions) (sq
 		}
 	}
 
+	// Visibility still applies to every page. All selection filters,
+	// including the mutable status, ran when these identities were frozen.
+	if !options.FrozenExportID.IsZero() {
+		return query, nil
+	}
+
 	if options.ActorID != "" {
 		query = query.Where(sq.Eq{"audit_events.actor_id": options.ActorID})
 	}

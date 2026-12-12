@@ -16,7 +16,9 @@ paths:
         Queues a CSV or JSON Lines file of the audit Events the audit listing would show you for the same filters.
         Your audit visibility is frozen when you ask: with Institution-wide `audit.view` the file has every matching
         Event, and an Academic Unit auditor's file has the same redacted Events their listing shows. The request fixes Event
-        identities in one database snapshot. Events committed later are excluded even when their timestamps
+        identities in one database snapshot. Each selected Event shows its values when the builder reads it.
+        An attempt completed after selection remains in the file with its updated status.
+        Events committed later are excluded even when their timestamps
         precede the request. Retention can still remove a selected Event before the file is built. The file has the listing's fields under the listing's names, except
         `summary`, `actor` and `repeat`. Both formats flatten `resource` into `resource_type` and `resource_id`.
         It never has raw request parameters, earlier state or results. At most

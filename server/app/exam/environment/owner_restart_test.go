@@ -183,3 +183,23 @@ type resizeCandidateProbe struct{}
 func (resizeCandidateProbe) VerifyCandidate(context.Context, invocation.Invocation, CandidateAccess) (CandidateAttempt, error) {
 	return CandidateAttempt{}, nil
 }
+
+type placementConflictStore struct{ ownerRowProbe }
+
+func (s *placementConflictStore) SaveOwner(ctx context.Context, in *store.AttemptEnvironmentOwnerSave) (*model.AttemptEnvironment, error) {
+	if in.ExpectedRevision != s.row.Revision {
+		return nil, store.NewErrConflict("attempt_environment", "attempt_environment_revision", nil)
+	}
+	return s.ownerRowProbe.SaveOwner(ctx, in)
+}
+
+func TestOwnerPlacementKeepsHostRevisionAcrossConcurrentFact(t *testing.T) {
+	t.Parallel()
+	fresh := model.AttemptEnvironment{Revision: 2, Desired: model.AttemptEnvironmentDesiredFrozen}
+	persistence := &placementConflictStore{ownerRowProbe{row: fresh}}
+	placement := model.AttemptEnvironment{Revision: 1, Host: "lab", HostRevision: 17, GrantID: "original", Epoch: "epoch"}
+	o := &owner{deps: OwnerDependencies{Environments: persistence}, row: &placement}
+	require.NoError(t, o.save(t.Context()))
+	require.Equal(t, grantOf(&placement), grantOf(&persistence.row))
+	require.Equal(t, fresh.Desired, persistence.row.Desired)
+}

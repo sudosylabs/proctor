@@ -813,7 +813,8 @@ func (o *owner) save(ctx context.Context) error {
 // were last written.
 func (o *owner) ownerStateChanged() bool {
 	row, saved := o.row, o.saved
-	return row.State != saved.State || row.Incarnation != saved.Incarnation || row.GrantID != saved.GrantID ||
+	return row.State != saved.State || row.Incarnation != saved.Incarnation ||
+		grantOf(row) != grantOf(&saved) || row.Epoch != saved.Epoch ||
 		row.ControlFence != saved.ControlFence || row.ProjectionCursor != saved.ProjectionCursor ||
 		row.ObservationCursor != saved.ObservationCursor || row.ProcessCursor != saved.ProcessCursor ||
 		row.EvidenceSequence != saved.EvidenceSequence || !row.WaitingSince.Equal(saved.WaitingSince) ||
@@ -824,7 +825,8 @@ func (o *owner) ownerStateChanged() bool {
 // copyOwnerState puts the owner's fields of from onto to.
 func copyOwnerState(to, from *model.AttemptEnvironment) {
 	to.State, to.Incarnation = from.State, from.Incarnation
-	to.Host, to.GrantID, to.Epoch = from.Host, from.GrantID, from.Epoch
+	to.Host, to.HostRevision = from.Host, from.HostRevision
+	to.GrantID, to.Epoch = from.GrantID, from.Epoch
 	to.ControlFence, to.ProjectionCursor = from.ControlFence, from.ProjectionCursor
 	to.ObservationCursor, to.ProcessCursor = from.ObservationCursor, from.ProcessCursor
 	to.ProjectedVersions, to.EvidenceSequence = from.ProjectedVersions, from.EvidenceSequence

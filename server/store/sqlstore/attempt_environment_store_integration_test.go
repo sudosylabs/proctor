@@ -74,3 +74,63 @@ func TestDisabledExecutionAdmission(t *testing.T) {
 	require.NoError(t, err)
 	storetest.TestDisabledExecutionAdmission(t, db)
 }
+
+func TestRetiredExecutionGrantSurvivesOwnerAndCleanupFailure(t *testing.T) {
+	t.Parallel()
+	db := openTestStore(t)
+	resetTestStore(t, db)
+	ctx := t.Context()
+	lease, access := storetest.NewAttemptEnvironmentOwnerFixture(t, ctx, db)
+	environments := db.AttemptEnvironment()
+	current, err := environments.Get(ctx, access.AttemptID)
+	require.NoError(t, err)
+	current.Host, current.HostRevision, current.GrantID, current.Epoch = "lab", 17, "old", "epoch"
+	current, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{
+		Lease: lease, ExpectedRevision: current.Revision, Environment: *current,
+	})
+	require.NoError(t, err)
+	old := store.RetiredExecutionGrant{AttemptID: access.AttemptID, Incarnation: current.Incarnation,
+		Host: current.Host, HostRevision: current.HostRevision, GrantID: current.GrantID}
+	replacement := *current
+	replacement.Incarnation++
+	replacement.Host, replacement.HostRevision, replacement.GrantID, replacement.Epoch = "", 0, "", ""
+	replacement.State = model.AttemptEnvironmentLost
+	input := &store.AttemptEnvironmentOwnerSave{Lease: lease, ExpectedRevision: current.Revision, Environment: replacement}
+	_, err = environments.SaveOwner(ctx, input)
+	require.Error(t, err, "cannot forget the prior grant")
+	input.Retiring = &old
+	input.Lease.Fence++
+	_, err = environments.SaveOwner(ctx, input)
+	require.ErrorIs(t, err, store.ErrAttemptRuntimeLeaseLost)
+	input.Lease = lease
+	advanced, err := environments.SaveOwner(ctx, input)
+	require.NoError(t, err)
+	advanced.Host, advanced.HostRevision, advanced.GrantID, advanced.Epoch = "lab", 18, "new", "successor"
+	advanced.State = model.AttemptEnvironmentRunning
+	advanced, err = environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{
+		Lease: lease, ExpectedRevision: advanced.Revision, Environment: *advanced,
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.AttemptRuntimeLease().Release(ctx, &store.AttemptRuntimeLeaseRelease{Lease: lease}))
+
+	claim := func(wait time.Duration) []store.RetiredExecutionGrant {
+		t.Helper()
+		storetest.AdvanceClock(t, db, wait)
+		grants, claimErr := environments.ClaimRetiredGrants(ctx)
+		require.NoError(t, claimErr)
+		return grants
+	}
+	require.Equal(t, []store.RetiredExecutionGrant{old}, claim(11*time.Second))
+	require.Empty(t, claim(time.Second), "a peer already claimed this batch")
+	wrong := old
+	wrong.HostRevision = 18
+	require.NoError(t, environments.ConfirmGrantRevoked(ctx, wrong))
+	require.Equal(t, []store.RetiredExecutionGrant{old}, claim(time.Minute))
+	require.NoError(t, environments.ConfirmGrantRevoked(ctx, old))
+	require.NoError(t, environments.ConfirmGrantRevoked(ctx, old))
+	require.Empty(t, claim(2*time.Minute))
+	winner, err := environments.Get(ctx, access.AttemptID)
+	require.NoError(t, err)
+	require.Equal(t, advanced.GrantID, winner.GrantID)
+	require.Equal(t, advanced.Revision, winner.Revision)
+}

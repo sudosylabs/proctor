@@ -426,6 +426,9 @@ func (s SQLAttemptEnvironmentStore) SaveOwner(
 		if err = saved.Validate(); err != nil {
 			return nil, store.NewErrInvalidInput("attempt_environment", "owner_save", nil).Wrap(err)
 		}
+		if err = retireExecutionGrant(ctx, tx, current, &saved, input.Retiring); err != nil {
+			return nil, err
+		}
 		versions, err := encodeProjectedVersions(saved.ProjectedVersions)
 		if err != nil {
 			return nil, err

@@ -76,6 +76,7 @@ const (
 	methodClaimObjectsForCleanup                   methodName = "claim_objects_for_cleanup"
 	methodClaimPurgeCandidate                      methodName = "claim_purge_candidate"
 	methodClaimResultReleaseBatch                  methodName = "claim_result_release_batch"
+	methodClaimRetiredGrants                       methodName = "claim_retired_grants"
 	methodCleanupTerminal                          methodName = "cleanup_terminal"
 	methodClear                                    methodName = "clear"
 	methodClose                                    methodName = "close"
@@ -97,6 +98,7 @@ const (
 	methodCompleteRecords                          methodName = "complete_records"
 	methodCompleteResultReleaseBatch               methodName = "complete_result_release_batch"
 	methodCompleteScreenClipUpload                 methodName = "complete_screen_clip_upload"
+	methodConfirmGrantRevoked                      methodName = "confirm_grant_revoked"
 	methodConnect                                  methodName = "connect"
 	methodConsume                                  methodName = "consume"
 	methodConsumeEmailChangeUndo                   methodName = "consume_email_change_undo"
@@ -5423,6 +5425,18 @@ func (s *timedAttemptEnvironmentStore) Get(arg0 context.Context, arg1 model.Exam
 func (s *timedAttemptEnvironmentStore) SaveOwner(arg0 context.Context, arg1 *store.AttemptEnvironmentOwnerSave) (*model.AttemptEnvironment, error) {
 	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateAttemptEnvironment, methodSaveOwner), func(callCtx context.Context) (*model.AttemptEnvironment, error) {
 		return s.next.SaveOwner(callCtx, arg1)
+	})
+}
+
+func (s *timedAttemptEnvironmentStore) ClaimRetiredGrants(arg0 context.Context) ([]store.RetiredExecutionGrant, error) {
+	return timeStoreCall1(arg0, s.layer, storeOperation(aggregateAttemptEnvironment, methodClaimRetiredGrants), func(callCtx context.Context) ([]store.RetiredExecutionGrant, error) {
+		return s.next.ClaimRetiredGrants(callCtx)
+	})
+}
+
+func (s *timedAttemptEnvironmentStore) ConfirmGrantRevoked(arg0 context.Context, arg1 store.RetiredExecutionGrant) error {
+	return timeStoreCall0(arg0, s.layer, storeOperation(aggregateAttemptEnvironment, methodConfirmGrantRevoked), func(callCtx context.Context) error {
+		return s.next.ConfirmGrantRevoked(callCtx, arg1)
 	})
 }
 

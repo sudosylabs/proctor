@@ -94,6 +94,19 @@ type AttemptEnvironmentOwnerSave struct {
 	Lease            AttemptRuntimeLease
 	ExpectedRevision int64
 	Environment      model.AttemptEnvironment
+	// Retiring names the prior grant, including a lost placement that
+	// never reached the running state. It commits with the new incarnation.
+	Retiring *RetiredExecutionGrant
+}
+
+// RetiredExecutionGrant pins a superseded grant to its original host settings
+// until a node confirms revocation. No active owner lease is needed to retry.
+type RetiredExecutionGrant struct {
+	AttemptID    model.ExamAttemptID
+	Incarnation  int64
+	Host         string
+	HostRevision int64
+	GrantID      string
 }
 
 // PreviewUsage is what one preview connection moved between From and To.
@@ -157,6 +170,10 @@ type AttemptEnvironmentStore interface {
 	ApplyFact(context.Context, model.AttemptEnvironmentFact) (*AttemptEnvironmentFactResult, error)
 	Get(context.Context, model.ExamAttemptID) (*model.AttemptEnvironment, error)
 	SaveOwner(context.Context, *AttemptEnvironmentOwnerSave) (*model.AttemptEnvironment, error)
+	// ClaimRetiredGrants reserves a bounded batch for one minute. Unconfirmed
+	// grants are automatically eligible again after a crash or a failed call.
+	ClaimRetiredGrants(context.Context) ([]RetiredExecutionGrant, error)
+	ConfirmGrantRevoked(context.Context, RetiredExecutionGrant) error
 	RequestSettle(context.Context, model.ExamAttemptID) (int64, error)
 	RecordSettleIncomplete(context.Context, *AttemptEnvironmentSettleGap) error
 	Replace(context.Context, *AttemptEnvironmentReplacement, *CommandIdempotency) (*AttemptEnvironmentReplacementResult, error)

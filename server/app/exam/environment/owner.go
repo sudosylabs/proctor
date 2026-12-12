@@ -746,19 +746,26 @@ func (o *owner) restart(ctx context.Context, restart restartError) error {
 	o.row.ProjectionCursor, o.row.ObservationCursor, o.row.ProcessCursor, o.row.ProjectedVersions = 0, 0, 0, nil
 	// A new machine holds only the workspace.
 	o.row.SyncPaths = nil
-	if err := o.save(ctx); err != nil {
+	var retiring *store.RetiredExecutionGrant
+	if grant.GrantID != "" {
+		retiring = &store.RetiredExecutionGrant{
+			AttemptID: o.attemptID, Incarnation: previous.Incarnation, Host: grant.Host,
+			HostRevision: grant.Revision, GrantID: grant.GrantID,
+		}
+	}
+	if err := o.saveRetiring(ctx, retiring); err != nil {
 		o.row = previous
 		return err
 	}
 
 	o.dropMachine()
 	o.resetSync()
-	if grant.GrantID == "" {
+	if retiring == nil {
 		return nil
 	}
 	// The committed incarnation names a different grant. No successor can
 	// adopt this one after the fenced replacement.
-	if err := o.deps.Hosts.Revoke(ctx, grant); err != nil {
+	if err := revokeRetiredGrant(ctx, o.deps.Hosts, o.deps.Environments, *retiring); err != nil {
 		o.report(err)
 	}
 	return o.gap(ctx, gapRestarted, o.deps.Now(), map[string]any{"reason": restart.reason})
@@ -797,9 +804,13 @@ func (o *owner) saveState(ctx context.Context, state model.AttemptEnvironmentSta
 // save writes the owner's state under the lease. A fact that moved the row
 // on since it was read is kept: the owner's fields go onto the newer row.
 func (o *owner) save(ctx context.Context) error {
+	return o.saveRetiring(ctx, nil)
+}
+
+func (o *owner) saveRetiring(ctx context.Context, retiring *store.RetiredExecutionGrant) error {
 	for range 8 {
 		saved, err := o.deps.Environments.SaveOwner(ctx, &store.AttemptEnvironmentOwnerSave{
-			Lease: o.lease, ExpectedRevision: o.row.Revision, Environment: *o.row,
+			Lease: o.lease, ExpectedRevision: o.row.Revision, Environment: *o.row, Retiring: retiring,
 		})
 		if err == nil {
 			o.row, o.saved = saved, *saved

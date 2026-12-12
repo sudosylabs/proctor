@@ -203,3 +203,26 @@ func TestOwnerPlacementKeepsHostRevisionAcrossConcurrentFact(t *testing.T) {
 	require.Equal(t, grantOf(&placement), grantOf(&persistence.row))
 	require.Equal(t, fresh.Desired, persistence.row.Desired)
 }
+
+type revokedGrantProbe struct {
+	store.AttemptEnvironmentStore
+	confirmed store.RetiredExecutionGrant
+}
+
+func (p *revokedGrantProbe) ConfirmGrantRevoked(_ context.Context, grant store.RetiredExecutionGrant) error {
+	p.confirmed = grant
+	return nil
+}
+
+func TestRetiredGrantRemainsPendingUntilHostConfirms(t *testing.T) {
+	t.Parallel()
+	grant := store.RetiredExecutionGrant{AttemptID: model.NewExamAttemptID(), Host: "lab", HostRevision: 17, GrantID: "original"}
+	hosts := &ownerGrantProbe{revokeErr: ErrHostUnavailable}
+	persistence := &revokedGrantProbe{}
+	require.ErrorIs(t, revokeRetiredGrant(t.Context(), hosts, persistence, grant), ErrHostUnavailable)
+	require.Equal(t, GrantRef{Host: "lab", Revision: 17, GrantID: "original"}, hosts.revoked)
+	require.Zero(t, persistence.confirmed)
+	hosts.revokeErr = ErrMachineRevoked
+	require.NoError(t, revokeRetiredGrant(t.Context(), hosts, persistence, grant))
+	require.Equal(t, grant, persistence.confirmed)
+}

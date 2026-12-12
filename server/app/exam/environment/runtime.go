@@ -51,6 +51,8 @@ type RuntimeDependencies struct {
 	// Backstop is how often the node claims environments nobody holds. Zero
 	// means DefaultBackstop.
 	Backstop time.Duration
+	// CleanupGrants retries revocations independently of lease capacity.
+	CleanupGrants func(context.Context) error
 	// Report receives failures the runtime cannot return to anyone. Nil
 	// drops them.
 	Report func(attemptID model.ExamAttemptID, err error)
@@ -109,6 +111,20 @@ func (r *Runtime) Start(context.Context) error {
 	r.cancel = cancel
 	r.wg.Add(1)
 	go r.claimLoop(ctx)
+	if r.deps.CleanupGrants != nil {
+		r.wg.Go(func() {
+			ticker := time.NewTicker(r.deps.Backstop)
+			defer ticker.Stop()
+			for {
+				r.report("", r.deps.CleanupGrants(ctx))
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		})
+	}
 	return nil
 }
 

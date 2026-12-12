@@ -312,7 +312,7 @@ export const catalogs = {
     "webapp.login_verify.unavailable.retry": "Try again",
     "webapp.login_verify.unavailable.status": "Sign-in not checked",
     "webapp.password_policy.common": "That password is too common. Choose something longer or less predictable, such as several unrelated words.",
-    "webapp.password_policy.identity": "Don’t use your name, username, or email address in your password.",
+    "webapp.password_policy.identity": "Choose a password different from your name, username, or email address.",
     "webapp.password_policy.pattern": "That password is a repeated character or a simple sequence. Choose something less predictable.",
     "webapp.password_policy.reused": "You used that password recently. Choose a password you haven’t used before.",
     "webapp.reauthenticate.action": "Confirm it’s you",

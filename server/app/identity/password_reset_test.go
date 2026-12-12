@@ -177,7 +177,7 @@ func TestCompletePasswordResetCommitsBeforeEffects(t *testing.T) {
 
 	got, err := app.CompletePasswordReset(
 		context.Background(), invocation.Invocation{},
-		CompletePasswordResetCommand{Token: accountTokenTestRawToken, Password: "new password"},
+		CompletePasswordResetCommand{Token: accountTokenTestRawToken, Password: "new password chosen"},
 	)
 	require.NoError(t, err, "complete password reset")
 	require.Same(t, user, got, "complete password reset")
@@ -188,7 +188,7 @@ func TestCompletePasswordResetCommitsBeforeEffects(t *testing.T) {
 		Method: realtimetest.SessionsRevoked, UserID: user.ID,
 		SessionIDs: []model.SessionID{session.ID}, AccessTokenHashes: []string{"access-hash"},
 	}}, effects.Calls())
-	require.Equal(t, []string{"new password"}, hashed, "the reset hashed another password")
+	require.Equal(t, []string{"new password chosen"}, hashed, "the reset hashed another password")
 }
 
 func TestCompletePasswordResetMapsTerminalAccessPolicyFenceToInvalidCredential(t *testing.T) {

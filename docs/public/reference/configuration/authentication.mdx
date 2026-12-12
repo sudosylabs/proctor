@@ -28,7 +28,7 @@ Authentication changes apply to new operations on each node. Existing sessions a
 | Path and default | What it does and accepted values |
 | --- | --- |
 | `Authentication.Password.MaximumConcurrentOperations`<br />Default: `2` | How many expensive password hashes and checks each node runs at once. Must be greater than zero. Size it against CPU and memory, because each operation uses the Argon2 resources you set. |
-| `Authentication.Password.MinimumLength`<br />Default: `12` | The shortest password Proctor accepts. Must be between `8` and `128`. Proctor publishes it in public discovery, so hosted password forms can show the requirement. |
+| `Authentication.Password.MinimumLength`<br />Default: `15` | The shortest password Proctor accepts. Must be between `8` and `128`. Proctor publishes it in public discovery, so hosted password forms can show the requirement. |
 | `Authentication.Password.MaximumLength`<br />Default: `128` | The longest password Proctor accepts, which also limits how much input it hashes. Must be at least `MinimumLength` and no more than `1024`. |
 | `Authentication.Password.ArgonMemoryKiB`<br />Default: `65536` | The Argon2 memory cost for each operation, in KiB. Must be between `19456` and `1048576`. When you plan capacity, multiply it by the number of concurrent operations and the number of application nodes. |
 | `Authentication.Password.ArgonIterations`<br />Default: `3` | The Argon2 time cost. Must be between `1` and `20`. |

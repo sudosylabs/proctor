@@ -150,7 +150,7 @@ paths:
       operationId: changePassword
       summary: Replace the current User's local password after strong recent authentication
       description: >-
-        Replaces the current User's local password. This works only when the Access Policy allows local sign-in and the interactive Session has passed two-step verification and has signed in or reauthenticated recently. The new password must meet the password rules. It must fit the configured length limits and must not be a common password or a simple pattern. It must not contain the username, the part of the email address before the @, or the person's name, and it must not match one of the account's recent passwords. The calling Session stays signed in. Every other Session of the User is revoked, outstanding password-reset links stop working, and the account's email address receives a password-changed notice.
+        Replaces the current User's local password. This works only when the Access Policy allows local sign-in and the interactive Session has passed two-step verification and has signed in or reauthenticated recently. The new password must meet the password rules. It must fit the configured length limits and must not be a common password or a simple pattern. It must not match the username, email address, the part before the @, or the person's name, and it must not match one of the account's recent passwords. The calling Session stays signed in. Every other Session of the User is revoked, outstanding password-reset links stop working, and the account's email address receives a password-changed notice.
       x-codeSamples:
         - lang: Shell
           label: Change the local password
@@ -320,7 +320,7 @@ components:
       properties:
         password:
           type: string
-          description: "The new local password. It must meet the password rules and must not contain the username, the part of the email address before the @, or the person's name. When the server keeps a password history, it must not match a recent password."
+          description: "The new local password. It must meet the password rules and must not match the username, email address, the part before the @, or the person's name. When the server keeps a password history, it must not match a recent password."
     EnrollPasswordRequest:
       type: object
       additionalProperties: false
@@ -329,7 +329,7 @@ components:
       properties:
         password:
           type: string
-          description: "The local password to add. It must meet the password rules and must not contain the username, the part of the email address before the @, or the person's name."
+          description: "The local password to add. It must meet the password rules and must not match the username, email address, the part before the @, or the person's name."
     AuthenticationProviderMethodResponse:
       type: object
       additionalProperties: false

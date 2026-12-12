@@ -8167,7 +8167,7 @@
   },
   {
     "id": "webapp.password_policy.identity",
-    "translation": "Don’t use your name, username, or email address in your password."
+    "translation": "Choose a password different from your name, username, or email address."
   },
   {
     "id": "webapp.password_policy.pattern",

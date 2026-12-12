@@ -5,10 +5,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // ---------------------------------------------------------------------------------------------
 //
-// The new-password policy follows NIST SP 800-63B section 3.1.1.2: it imposes
-// no composition rules and no periodic rotation, and instead refuses values
-// that are commonly used, expected, or derived from the account itself. The
-// blocklist is bundled data (see NOTICE); no password ever leaves the process.
+// New passwords are checked locally against complete common and expected
+// values. The blocklist is bundled data (see NOTICE).
 
 package identity
 
@@ -35,15 +33,15 @@ var passwordBlocklist = func() map[string]struct{} {
 	for _, entry := range entries {
 		if entry = strings.ToLower(strings.TrimSpace(entry)); entry != "" {
 			set[entry] = struct{}{}
+			// Include predictable longer variants as complete values.
+			// Never strip arbitrary digits or symbols from a candidate.
+			for _, ending := range []string{"1234", "123456", "12345678", "12345678!", "123456789", "1234567890"} {
+				set[entry+ending] = struct{}{}
+			}
 		}
 	}
 	return set
 }()
-
-// passwordIdentityMinimumRunes is the shortest account attribute the policy
-// looks for inside a password. Shorter attributes, such as two-letter given
-// names, would reject ordinary passphrases by coincidence.
-const passwordIdentityMinimumRunes = 4
 
 // passwordKeyboardRows are the unshifted QWERTY rows; a password that is a run
 // of one of them, in either direction, is a simple sequence.
@@ -73,8 +71,8 @@ func passwordIdentityOf(user *model.User) PasswordIdentity {
 }
 
 // CheckNewPassword applies the content policy where a new password is chosen.
-// Length bounds stay with the hasher, which also applies them on a login
-// rehash. Each rejection has its own public code so clients can explain it.
+// Hash enforces the configured length. Verifying and rehashing a proven
+// credential leave the original password valid across policy changes.
 func CheckNewPassword(password string, identity PasswordIdentity) error {
 	if !utf8.ValidString(password) {
 		return apperror.Invalid("authentication.password.invalid", "password")
@@ -83,27 +81,13 @@ func CheckNewPassword(password string, identity PasswordIdentity) error {
 	if isSimplePasswordPattern(folded) {
 		return apperror.Invalid("authentication.password.pattern_invalid", "password")
 	}
-	if isCommonPassword(folded) {
+	if _, common := passwordBlocklist[folded]; common {
 		return apperror.Invalid("authentication.password.common_invalid", "password")
 	}
-	if containsPasswordIdentity(folded, identity) {
+	if matchesPasswordIdentity(folded, identity) {
 		return apperror.Invalid("authentication.password.identity_invalid", "password")
 	}
 	return nil
-}
-
-// isCommonPassword reports whether the password, or the password without a
-// trailing run of digits and symbols ("password2024!"), is on the blocklist.
-func isCommonPassword(folded string) bool {
-	if _, ok := passwordBlocklist[folded]; ok {
-		return true
-	}
-	base := strings.TrimRightFunc(folded, func(r rune) bool { return !unicode.IsLetter(r) })
-	if base == folded || utf8.RuneCountInString(base) < passwordIdentityMinimumRunes {
-		return false
-	}
-	_, ok := passwordBlocklist[base]
-	return ok
 }
 
 // isSimplePasswordPattern reports a single repeated character, a repetition
@@ -161,9 +145,9 @@ func reverseString(value string) string {
 	return string(runes)
 }
 
-// containsPasswordIdentity compares letters and digits only, so separators
-// and spacing ("Ada Lovelace" against "ada.lovelace!") do not hide a match.
-func containsPasswordIdentity(folded string, identity PasswordIdentity) bool {
+// matchesPasswordIdentity compares the complete normalized values. Differences
+// in case, spacing and separators alone do not distinguish an account name.
+func matchesPasswordIdentity(folded string, identity PasswordIdentity) bool {
 	compactPassword := compactPasswordText(folded)
 	if compactPassword == "" {
 		return false
@@ -176,9 +160,9 @@ func containsPasswordIdentity(folded string, identity PasswordIdentity) bool {
 		localPart = localPart[:plus]
 	}
 	fullName := strings.TrimSpace(identity.FirstName + " " + identity.LastName)
-	for _, attribute := range []string{identity.Username, localPart, identity.DisplayName, fullName} {
-		fragment := compactPasswordText(strings.ToLower(attribute))
-		if utf8.RuneCountInString(fragment) >= passwordIdentityMinimumRunes && strings.Contains(compactPassword, fragment) {
+	for _, attribute := range []string{identity.Username, identity.Email, localPart, identity.DisplayName, fullName} {
+		value := compactPasswordText(strings.ToLower(attribute))
+		if value == compactPassword {
 			return true
 		}
 	}

@@ -55,6 +55,10 @@ server checks both the old and the new position in one step. It rejects a move
 that would create a loop, cross into another Institution, or rely on
 out-of-date dependencies.
 
+Proctor refuses a move if a Class below the Unit, Programme or Programme
+Level would lose access to its Academic Period. Choose a destination under
+the Unit that owns the Period, or resolve the affected Classes first.
+
 Before you move a Unit:
 
 - list its child Units, Programmes, Periods it owns, active memberships and

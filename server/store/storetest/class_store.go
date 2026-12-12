@@ -38,6 +38,7 @@ func TestClassStore(t *testing.T, ss store.Store) {
 	t.Run("RejectUnknownAcademicPeriod", func(t *testing.T) {
 		testClassStoreRejectUnknownAcademicPeriod(t, ss)
 	})
+	t.Run("MovesPreserveClassPeriods", func(t *testing.T) { testMovesPreserveClassPeriods(t, ss) })
 	t.Run("EnforceAcademicPeriodApplicability", func(t *testing.T) {
 		testClassStoreEnforceAcademicPeriodApplicability(t, ss)
 	})
@@ -520,4 +521,49 @@ func saveClass(
 	})
 	require.NoError(t, err)
 	return class
+}
+
+func testMovesPreserveClassPeriods(t *testing.T, ss store.Store) {
+	t.Helper()
+	ctx := t.Context()
+	inst := saveInstitution(t, ctx, ss)
+	owner := saveAcademicUnit(t, ctx, ss, inst.ID.String(), "", "period-owner")
+	child := saveAcademicUnit(t, ctx, ss, inst.ID.String(), owner.ID.String(), "period-child")
+	leaf := saveAcademicUnit(t, ctx, ss, inst.ID.String(), child.ID.String(), "period-leaf")
+	outside := saveAcademicUnit(t, ctx, ss, inst.ID.String(), "", "outside")
+	programme := saveProgramme(t, ctx, ss, leaf.ID.String(), "inside")
+	other := saveProgramme(t, ctx, ss, outside.ID.String(), "another")
+	level := saveProgrammeLevel(t, ctx, ss, programme.ID.String(), "level")
+	at := DatabaseNow(t, ss)
+	period, err := SaveAcademicPeriod(ctx, ss, &model.AcademicPeriod{
+		Owner: model.NewAcademicUnitAcademicPeriodOwner(owner.ID), Name: "local", DisplayName: "Local",
+		StartsAt: at.Add(-time.Hour), EndsAt: at.Add(24 * time.Hour),
+	})
+	require.NoError(t, err)
+	class := saveClass(t, ctx, ss, level.ID.String(), period.ID.String(), "local-class")
+	movedUnit := *child
+	movedUnit.ParentID = outside.ID
+	_, err = UpdateAcademicUnit(ctx, ss, &movedUnit)
+	requireConflictConstraint(t, err, "descendant_class_period_not_applicable")
+	movedProgramme := *programme
+	movedProgramme.AcademicUnitID = outside.ID
+	_, err = seeder(ss).SeedProgrammeUpdate(ctx, &movedProgramme)
+	requireConflictConstraint(t, err, "descendant_class_period_not_applicable")
+	movedLevel := *level
+	movedLevel.ProgrammeID = other.ID
+	_, err = seeder(ss).SeedProgrammeLevelUpdate(ctx, &movedLevel)
+	requireConflictConstraint(t, err, "descendant_class_period_not_applicable")
+
+	// Moving within the owner subtree still permits ordinary class edits.
+	movedProgramme.AcademicUnitID = child.ID
+	_, err = seeder(ss).SeedProgrammeUpdate(ctx, &movedProgramme)
+	require.NoError(t, err)
+	class.DisplayName = "Renamed"
+	_, err = UpdateClass(ctx, ss, class)
+	require.NoError(t, err)
+	user := saveUser(t, ctx, ss)
+	_, err = seeder(ss).SeedAffiliation(ctx, &model.Affiliation{UserID: user.ID, Kind: model.AffiliationStudent, StartsAt: at})
+	require.NoError(t, err)
+	_, err = seeder(ss).SeedClassEnrollment(ctx, &model.ClassMember{UserID: user.ID, ClassID: class.ID, StartsAt: at})
+	require.NoError(t, err)
 }

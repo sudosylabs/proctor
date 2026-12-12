@@ -453,6 +453,9 @@ func (s SQLAcademicUnitStore) updateAcademicUnit(
 		}
 
 		if moved {
+			if err := validateDescendantClassPeriods(ctx, tx, "academic_unit", candidate.ID.String()); err != nil {
+				return nil, err
+			}
 			if err := bumpAcademicTopologyRevision(ctx, tx); err != nil {
 				return nil, err
 			}

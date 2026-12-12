@@ -89,6 +89,9 @@ func (s SQLClassStore) Create(ctx context.Context, input *store.ClassCreation) (
 
 func (s SQLClassStore) createClass(ctx context.Context, candidate *model.Class, audit *academicMutationAudit) (*model.Class, error) {
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "class creation", func(ctx context.Context, tx *sqlxTxWrapper) (*model.Class, error) {
+		if err := lockAcademicUnitHierarchy(ctx, tx); err != nil {
+			return nil, err
+		}
 		if err := lockProgrammeLevelLifecycle(ctx, tx); err != nil {
 			return nil, err
 		}
@@ -337,6 +340,9 @@ func (s SQLClassStore) updateClass(
 	audit *academicMutationAudit,
 ) (*model.Class, error) {
 	return runSQLTransaction(ctx, s.GetMaster().Begin, "class update", func(ctx context.Context, tx *sqlxTxWrapper) (*model.Class, error) {
+		if err := lockAcademicUnitHierarchy(ctx, tx); err != nil {
+			return nil, err
+		}
 		if err := lockProgrammeLifecycle(ctx, tx); err != nil {
 			return nil, err
 		}
@@ -606,6 +612,52 @@ func (s SQLClassStore) validateInstitution(
 	return validateAcademicPeriodApplicable(
 		ctx, s.GetMaster(), class.ProgrammeLevelID.String(), class.AcademicPeriodID.String(),
 	)
+}
+
+// Validate the proposed placement before committing the topology revision.
+// Class creation, placement changes and ancestor moves hold the same
+// hierarchy lock. Walk each affected unit's lineage once for all its classes.
+func validateDescendantClassPeriods(ctx context.Context, tx *sqlxTxWrapper, entity, id string) error {
+	var invalid bool
+	err := tx.Get(ctx, &invalid, `WITH RECURSIVE descendants AS (
+			SELECT id FROM academic_units WHERE ? = 'academic_unit' AND id = ?
+			UNION ALL
+			SELECT u.id FROM academic_units u JOIN descendants d ON d.id = u.parent_id WHERE u.archived_at IS NULL
+		), affected AS (
+			SELECT DISTINCT p.academic_unit_id AS unit_id, c.academic_period_id AS period_id
+			FROM programmes p
+			JOIN programme_levels l ON l.programme_id = p.id AND l.archived_at IS NULL
+			JOIN classes c ON c.programme_level_id = l.id AND c.archived_at IS NULL
+			WHERE p.archived_at IS NULL AND (
+				p.academic_unit_id IN (SELECT id FROM descendants)
+				OR (? = 'programme' AND p.id = ?)
+				OR (? = 'programme_level' AND l.id = ?)
+			)
+		), lineage AS (
+			SELECT id AS root_id, id, parent_id, institution_id FROM academic_units
+			WHERE archived_at IS NULL AND id IN (SELECT unit_id FROM affected)
+			UNION ALL
+			SELECT child.root_id, u.id, u.parent_id, u.institution_id
+			FROM academic_units u JOIN lineage child ON child.parent_id = u.id
+			WHERE u.archived_at IS NULL
+		)
+		SELECT EXISTS (
+			SELECT 1 FROM affected a WHERE NOT EXISTS (
+				SELECT 1 FROM academic_periods ap
+				JOIN lineage l ON l.root_id = a.unit_id
+				WHERE ap.id = a.period_id AND ap.archived_at IS NULL AND (
+					(ap.owner_type = 'institution' AND ap.institution_id = l.institution_id)
+					OR (ap.owner_type = 'academic_unit' AND ap.academic_unit_id = l.id)
+				)
+			)
+		)`, entity, id, entity, id, entity, id)
+	if err != nil {
+		return fmt.Errorf("validate descendant class periods: %w", err)
+	}
+	if invalid {
+		return store.NewErrConflict(entity, "descendant_class_period_not_applicable", nil)
+	}
+	return nil
 }
 
 func validateAcademicPeriodApplicable(ctx context.Context, executor sqlxExecutor, levelID, periodID string) error {

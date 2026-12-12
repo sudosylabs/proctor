@@ -149,8 +149,6 @@ func composeConsumers(
 	}
 	if capabilities.configuration != nil {
 		applicationDeps.CurrentExecutionEnabled = func() bool { return capabilities.configuration.Get().Execution.Enabled }
-	}
-	if capabilities.configuration != nil {
 		applicationDeps.RunningSettings = capabilities.configuration.Get
 	}
 	applicationDeps.ValidatePluginSecrets = capabilities.plugins.ValidateSecrets
@@ -199,27 +197,9 @@ func composeConsumers(
 	}
 
 	buildInfo := resolveBuildInfo(input.overrides.BuildInfo)
-	webSocketHub, err := websocket.NewHub(
-		application.RealtimeAdmission,
-		attemptws.Commands(application.AttemptParticipation, application.AttemptIntegrity),
-		capabilities.logger,
-		snapshot.Server.PublicURL,
-		capabilities.nodeID,
-		localizer,
-	)
+	webSocketHub, err := composeRealtimeHub(application, capabilities, snapshot.Server.PublicURL, localizer, release)
 	if err != nil {
-		return nil, fmt.Errorf("construct WebSocket hub: %w", err)
-	}
-
-	release.websocket = webSocketHub.Close
-	if capabilities.metrics != nil {
-		if err = webSocketHub.AttachRecorder(capabilities.metrics); err != nil {
-			return nil, fmt.Errorf("attach WebSocket metrics: %w", err)
-		}
-	}
-
-	if err = application.Realtime.AttachSink(webSocketHub); err != nil {
-		return nil, fmt.Errorf("attach realtime sink: %w", err)
+		return nil, err
 	}
 
 	httpSettings, err := httpAPISettings(readiness, buildInfo, snapshot, capabilities, webSocketHub, localizer)
@@ -297,6 +277,39 @@ func composeConsumers(
 		newHTTP:          newHTTPServer,
 	}}
 	return &compositionResult{server: node, application: application, handler: rootTransport}, nil
+}
+
+func composeRealtimeHub(
+	application *app.App,
+	capabilities constructionCapabilities,
+	publicURL string,
+	localizer *localization.Localizer,
+	release *compositionRelease,
+) (*websocket.Hub, error) {
+	webSocketHub, err := websocket.NewHub(
+		application.RealtimeAdmission,
+		attemptws.Commands(application.AttemptParticipation, application.AttemptIntegrity),
+		capabilities.logger,
+		publicURL,
+		capabilities.nodeID,
+		localizer,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("construct WebSocket hub: %w", err)
+	}
+
+	release.websocket = webSocketHub.Close
+	if capabilities.metrics != nil {
+		if err = webSocketHub.AttachRecorder(capabilities.metrics); err != nil {
+			return nil, fmt.Errorf("attach WebSocket metrics: %w", err)
+		}
+	}
+
+	if err = application.Realtime.AttachSink(webSocketHub); err != nil {
+		return nil, fmt.Errorf("attach realtime sink: %w", err)
+	}
+
+	return webSocketHub, nil
 }
 
 // composeEnvironments builds this node's execution environments, or nil when

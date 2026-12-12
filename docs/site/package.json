@@ -34,6 +34,7 @@
     "test:problems": "node --test problems/index.test.mjs",
     "audit:openapi": "node scripts/audit-openapi.mjs",
     "validate:assets": "node scripts/validate-assets.mjs",
+    "validate:publication": "node scripts/validate-assets.mjs --publication",
     "test:assets": "node --test scripts/asset-registry.test.mjs",
     "test:openapi-audit": "node --test scripts/openapi-audit.test.mjs",
     "test:openapi-reference": "node --test api-reference/index.test.mjs",

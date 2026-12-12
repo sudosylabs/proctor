@@ -10,7 +10,24 @@ const advisory = (id, severity, name) => ({
   source: 1, name, title: `${name} advisory`, severity, range: "<1.0.1", url: `https://github.com/advisories/${id}`,
 });
 
+const lock = {
+  lockfileVersion: 3,
+  packages: { "": {}, "node_modules/accepted": {}, "node_modules/dependent": {}, "node_modules/fixable": {},
+    "node_modules/critical": {}, "node_modules/moderate": {} },
+};
+const clean = {
+  auditReportVersion: 2,
+  vulnerabilities: {},
+  metadata: {
+    dependencies: { total: 5 },
+    vulnerabilities: { info: 0, low: 0, moderate: 0, high: 0, critical: 0, total: 0 },
+  },
+};
 const report = {
+  metadata: {
+    dependencies: { total: 5 },
+    vulnerabilities: { info: 0, low: 0, moderate: 1, high: 3, critical: 1, total: 5 },
+  },
   auditReportVersion: 2,
   vulnerabilities: {
     accepted: { name: "accepted", severity: "high", via: [advisory("GHSA-qxc2-j82w-r537", "high", "accepted")] },
@@ -22,26 +39,44 @@ const report = {
 };
 
 test("high and critical advisories block unless accepted by ID", () => {
-  const { blocking, allowed } = evaluateReport(report, ["GHSA-qxc2-j82w-r537"]);
+  const { blocking, allowed } = evaluateReport(report, 1, lock, ["GHSA-qxc2-j82w-r537"]);
   assert.deepEqual(blocking.map(({ id }) => id), ["GHSA-4528-x5fx-h6hg", "GHSA-mrwp-f3q8-3g9p"]);
   assert.deepEqual(allowed.map(({ id }) => id), ["GHSA-qxc2-j82w-r537"]);
-  assert.deepEqual(evaluateReport(report, ["GHSA-qxc2-j82w-r537", "GHSA-4528-x5fx-h6hg", "GHSA-mrwp-f3q8-3g9p"]).blocking, []);
+  assert.deepEqual(evaluateReport(report, 1, lock, ["GHSA-qxc2-j82w-r537", "GHSA-4528-x5fx-h6hg", "GHSA-mrwp-f3q8-3g9p"]).blocking, []);
 });
 
-test("a clean report passes and malformed input is rejected", () => {
-  assert.deepEqual(evaluateReport({ vulnerabilities: {} }), { blocking: [], allowed: [] });
-  for (const value of [null, [], {}, { vulnerabilities: null }, { error: { code: "ENOAUDIT" }, vulnerabilities: {} }]) {
-    assert.throws(() => evaluateReport(value), /npm audit JSON report/);
+test("clean scans require the correct schema, lockfile coverage, totals and scanner status", () => {
+  assert.deepEqual(evaluateReport(clean, 0, lock), { blocking: [], allowed: [] });
+  for (const value of [null, [], {}, { ...clean, vulnerabilities: [] }, { ...clean, auditReportVersion: 3 },
+    { ...clean, error: { code: "ENOAUDIT" } }, { ...clean, metadata: {} }]) {
+    assert.throws(() => evaluateReport(value, 0, lock), /npm audit JSON report/);
   }
-  assert.throws(() => evaluateReport({ vulnerabilities: {} }, ["CVE-2026-1"]), /Invalid accepted advisory ID/);
-  assert.throws(() => evaluateReport({ vulnerabilities: { x: { via: [{ name: "x", severity: "high" }] } } }),
-    /without a GitHub advisory URL/);
+  assert.throws(() => evaluateReport(clean, 0, lock, ["CVE-2026-1"]), /Invalid accepted advisory ID/);
+  assert.throws(() => evaluateReport(clean, 0, { ...lock, packages: { "": {} } }), /coverage/);
+  assert.throws(() => evaluateReport({ ...clean, metadata: report.metadata }, 0, lock), /totals/);
+  for (const status of [1, 2, 127, null]) assert.throws(() => evaluateReport(clean, status, lock), /exit status/);
+  for (const status of [0, 2, 127]) assert.throws(() => evaluateReport(report, status, lock), /exit status/);
 });
 
-test("both npm audits fail on high, and the docs audit accepts only documented advisories", async () => {
+test("high findings need valid advisory evidence, including indirect dependencies", () => {
+  const valid = report.vulnerabilities.accepted.via[0];
+  for (const via of [undefined, [], {}, [null], ["missing"], ["dependent"], ["moderate"],
+    [{ ...valid, severity: "unknown" }], [{ ...valid, range: "" }], [{ ...valid, url: `https://invalid/${valid.url}` }]]) {
+    const malformed = structuredClone(report);
+    malformed.vulnerabilities.accepted.via = via;
+    assert.throws(() => evaluateReport(malformed, 1, lock), /Malformed|Missing/);
+  }
+  const cycle = structuredClone(report);
+  cycle.vulnerabilities.accepted.via.push("dependent");
+  assert.deepEqual(evaluateReport(cycle, 1, lock), evaluateReport(report, 1, lock));
+});
+
+test("all npm audit jobs retain their scanner status and accept only documented advisories", async () => {
   const workflow = await readFile(new URL("../../.github/workflows/security.yml", import.meta.url), "utf8");
   const readme = await readFile(new URL("../../docs/site/README.md", import.meta.url), "utf8");
-  assert.match(workflow, /npm audit --omit=dev --audit-level=high/);
+  assert.equal(workflow.match(/npm audit (?:--omit=dev )?--audit-level=high --json .* \|\| audit_status=\$\?/g)?.length, 3);
+  assert.equal(workflow.match(/node .*npm-audit\.mjs .* "\$audit_status"/g)?.length, 3);
+  assert.doesNotMatch(workflow, /npm audit .*\|\| true/);
   assert.doesNotMatch(workflow, /--audit-level=(?:info|low|moderate|critical|none)/);
   const command = workflow.match(/node \.\.\/\.\.\/build\/ci\/npm-audit\.mjs [^\n]+/)?.[0];
   assert.ok(command, "the docs audit step runs build/ci/npm-audit.mjs");

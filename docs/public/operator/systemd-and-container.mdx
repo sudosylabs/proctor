@@ -115,23 +115,26 @@ through these steps in order:
 
 1. It marks itself unready.
 2. It drains HTTP.
-3. It stops Jobs and WebSocket.
+3. It stops Jobs, joins WebSocket callbacks and closes execution clients.
 4. It closes the transport.
 5. It withdraws its serving lease.
 6. It closes metrics.
 7. It flushes traces.
 8. It closes shared infrastructure.
 
-A single `Server.ShutdownTimeout` budget covers the whole sequence, counted
-from the moment shutdown starts. Each step that waits gets only what is left
-of the budget. A slow step shortens the steps after it instead of making
-shutdown longer. Keep `TimeoutStopSec` and the container's stop window longer
-than `Server.ShutdownTimeout` plus the time to flush logs
-(`Log.ShutdownTimeout`). The units in the repository already do.
+The graceful shutdown budget, `Server.ShutdownTimeout`, starts before host
+notification. Each step receives the time left. If the budget runs out,
+Proctor reports the phase that exhausted it, stops graceful waits and lets
+any remaining leases expire. It still waits for work that owns shared
+resources, including terminal evidence recording, settings listeners and
+cluster delivery workers. Those joins can extend the time to exit.
+
+Allow for this cleanup and the final log flush (`Log.ShutdownTimeout`) when
+setting `TimeoutStopSec` or the container stop window. Measure shutdown under
+load before choosing the supervisor's hard deadline.
 
 A second SIGTERM or SIGINT during the drain forces the stop. Remaining HTTP
-connections close at once and the shutdown budget ends, so Jobs, WebSocket and
-metrics stop waiting for work in progress. The process exits with status 1, so
+connections close at once. Mandatory cleanup still runs. The process exits with status 1, so
 the supervisor records that the drain didn't finish. A third signal exits
 immediately without further cleanup. The serving and discovery leases then
 expire on their own.

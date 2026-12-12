@@ -287,7 +287,7 @@ func (o *budgetObservation) observe(ctx context.Context) {
 func TestShutdownSlowDrainingStepCannotExtendTheSharedBudget(t *testing.T) {
 	t.Parallel()
 
-	steps := []string{"jobs", "websocket", "metrics"}
+	steps := []string{"notification", "jobs", "websocket", "lease", "metrics"}
 	for slowIndex, slow := range steps {
 		t.Run(slow, func(t *testing.T) {
 			t.Parallel()
@@ -316,12 +316,16 @@ func TestShutdownSlowDrainingStepCannotExtendTheSharedBudget(t *testing.T) {
 				jobs:         &lifecycleJobs{events: events, onClose: hooks["jobs"]},
 				websocket:    &lifecycleWebSocket{events: events, onClose: hooks["websocket"]},
 				transport:    &lifecycleTransport{events: events},
-				servingLease: &lifecycleServingNodeLease{events: events, failures: make(chan error)},
+				servingLease: &lifecycleServingNodeLease{events: events, failures: make(chan error), onClose: hooks["lease"]},
 				metrics:      &lifecycleMetrics{events: events, failures: make(chan error), onClose: hooks["metrics"]},
 				tracing:      &lifecycleTracing{events: events}, readiness: &lifecycleReadiness{events: events},
 				listen:  func(string, string) (net.Listener, error) { return &lifecycleListener{}, nil },
 				newHTTP: func(httpServerSettings) httpRuntime { return httpService },
 			})
+			node.stoppingNotifier = func(ctx context.Context) error {
+				hooks["notification"](ctx)
+				return nil
+			}
 			node.components.settings.shutdownTimeout = budget
 			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan error, 1)
@@ -330,14 +334,20 @@ func TestShutdownSlowDrainingStepCannotExtendTheSharedBudget(t *testing.T) {
 
 			stopStarted := time.Now()
 			cancel()
-			require.NoError(t, receiveLifecycleResult(t, done, "Run"))
+			err := receiveLifecycleResult(t, done, "Run")
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+			require.ErrorContains(t, err, "shutdown budget exhausted during")
 			elapsed := time.Since(stopStarted)
 			require.GreaterOrEqual(t, elapsed, budget, "the slow %s step did not wait for its budget", slow)
 			// A fresh timeout per step would add at least another budget.
 			require.Less(t, elapsed, budget+budget/2, "shutdown took %s for a %s budget", elapsed, budget)
+			httpStop := "http-shutdown"
+			if slow == "notification" {
+				httpStop = "http-force-close"
+			}
 			assertLifecycleEvents(t, events,
 				"platform-start", "metrics-start", "serving-lease-start", "jobs-start", "websocket-start",
-				"http-serve", "ready", "unready", "http-shutdown", "jobs-close", "websocket-close",
+				"http-serve", "ready", "unready", httpStop, "jobs-close", "websocket-close",
 				"transport-close", "serving-lease-close", "metrics-close", "tracing-close", "platform-close",
 			)
 			for index, step := range steps {
@@ -371,6 +381,7 @@ func TestShutdownJoinsSocketsBeforeExecutionAndPlatformClose(t *testing.T) {
 			events.record("callback-finalized")
 		}},
 		environments: &lifecycleEnvironments{events: events},
+		readiness:    &lifecycleReadiness{},
 	})
 	require.NoError(t, node.Close())
 	assertLifecycleEvents(t, events, "websocket-close", "callback-finalized", "environments-close", "platform-close")

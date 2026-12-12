@@ -27,8 +27,9 @@ specific security controls. For backup, restore, upgrade and rollback, see
 
 A normal shutdown marks the node unready before the HTTP drain. It then closes
 Jobs, WebSocket, the transport, the serving lease, metrics, tracing and the
-platform, in the reverse of the order they were started. All of this fits
-within one `Server.ShutdownTimeout` budget.
+platform. `Server.ShutdownTimeout` bounds graceful waiting. Allow additional
+time for mandatory cleanup and the final log flush. See
+[Shutdown](./systemd-and-container.mdx#shutdown).
 
 ## Rotate Memberlist keys
 

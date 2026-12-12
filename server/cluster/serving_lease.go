@@ -133,7 +133,9 @@ func (r *ServingLease) Failures() <-chan error {
 	return r.failure
 }
 
-func (r *ServingLease) Close() error {
+// Close joins renewal before releasing persistence. Only withdraw while
+// graceful shutdown time remains. An unwithdrawn lease expires on its own.
+func (r *ServingLease) Close(ctx context.Context) error {
 	if r == nil {
 		return nil
 	}
@@ -157,7 +159,10 @@ func (r *ServingLease) Close() error {
 	if !started || failed {
 		return nil
 	}
-	ctx, cancelDelete := context.WithTimeout(context.Background(), r.operationLimit)
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("withdraw serving node lease: %w", err)
+	}
+	ctx, cancelDelete := context.WithTimeout(ctx, r.operationLimit)
 	defer cancelDelete()
 	if err := r.store.Delete(ctx, &store.ServingNodeLeaseDeletion{NodeID: r.claim.NodeID, LeaseID: r.claim.LeaseID}); err != nil {
 		return fmt.Errorf("withdraw serving node lease: %w", err)
